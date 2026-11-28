@@ -610,18 +610,8 @@ internal fun fluidMenuOriginFrame(rest: Rect, pressed: Rect): Rect {
 
 /** [fluidPressedBounds] con la pressione di adesso di [press]. Fuori dal disegno: e' un'istantanea. */
 internal fun fluidPressedBounds(rest: Rect, press: FluidPressState, density: Float): Rect =
-  fluidPressedBounds(
-    rest,
-    fluidPressTransform(
-      feedback = press.feedback,
-      progress = press.progress,
-      lean = press.lean,
-      width = rest.width,
-      height = rest.height,
-      dp = density,
-      reducedMotion = press.reducedMotion,
-    ),
-  )
+  // F7.35: la stessa tenuta dentro lo schermo del tasto disegnato, perche' il menu nasca da dove il tasto e' davvero.
+  fluidPressedBounds(rest, press.pressTransform(rest.width, rest.height, density))
 
 // --- Il pannello: misure e posto ----------------------------------------------------------
 

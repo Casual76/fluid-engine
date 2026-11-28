@@ -24,9 +24,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -142,7 +151,7 @@ fun FluidWidgetShowcaseCard(
   Column(
     modifier
       .fillMaxWidth()
-      .clip(ContinuousCornerShape(FluidRadius.Group))
+      .showcaseClip(ContinuousCornerShape(FluidRadius.Group))
       .background(colors.surfaceContainerLow)
       .padding(FluidWidgetShowcaseDimens.Padding)
       .testTag(FluidWidgetShowcaseTags.card(entry.title))
@@ -180,7 +189,7 @@ fun FluidWidgetShowcaseCard(
         Modifier
           .fillMaxWidth()
           .height(tallest + FluidWidgetShowcaseDimens.Padding * 2)
-          .clip(ContinuousCornerShape(FluidRadius.Card))
+          .showcaseClip(ContinuousCornerShape(FluidRadius.Card))
           .let { if (home == null) it.background(homeBrush) else it },
       ) {
         if (home != null) Box(Modifier.matchParentSize()) { home() }
@@ -240,3 +249,35 @@ fun FluidWidgetShowcaseCard(
 
 /** Quanto l'accento tinge la «Home» dietro l'anteprima. A occhio, 26/11/2026: si vede che è un fondo, non compete col widget. */
 private const val HomeTint = 0.22f
+
+/**
+ * F7.34 · Il ritaglio della scheda e della «Home» alla forma continua, fatto dalla **GPU** e non dalla CPU. Ritaglia
+ * come `clip(shape)` (contenuto, fondo e il gel del tasto premuto si fermano alla stessa curva), ma il modo è un altro.
+ *
+ * `clip` con una forma continua grande (sopra i 256 px è un path, vedi `ContinuousCornerShape`) diventa un ritaglio
+ * antialias a path di Skia, e sulla GPU di Android Skia lo fa con una **maschera disegnata dalla CPU** sul RenderThread e
+ * caricata come texture: una per ogni disegno sotto quel ritaglio, rifatta a **ogni fotogramma** in cui il contenuto si
+ * ridisegna, perché non sopravvive al fotogramma. Sfogliando le taglie il pager si muove dentro la «Home» dentro la
+ * scheda: sul Tab S9 erano 10–28 maschere a fotogramma (la scheda intera, 974×1586 px, la «Home», e una per ogni pezzo
+ * del widget sotto di loro), 1,5–2,4 ms di caricamenti su 6–8 ms di RenderThread (F7.34, le tracce di R4-prestazioni).
+ *
+ * Qui il nodo si compone in un layer suo ([CompositingStrategy.Offscreen], grande quanto il nodo: un limite, mai la
+ * finestra) e la forma si stampa sopra con `DstIn` in un `saveLayer` della stessa misura: un riempimento convesso con
+ * l'antialias della GPU, senza maschere. A riposo il layer resta in cache e non costa niente; quando il contenuto si
+ * muove costa due passate della GPU della taglia del nodo, che il RenderThread non sente.
+ */
+private fun Modifier.showcaseClip(shape: Shape): Modifier = this
+  .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+  .drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val bounds = Rect(0f, 0f, size.width, size.height)
+    val stamp = Paint().apply { blendMode = BlendMode.DstIn }
+    onDrawWithContent {
+      drawContent()
+      drawIntoCanvas { canvas ->
+        canvas.saveLayer(bounds, stamp)
+        drawOutline(outline, Color.Black)
+        canvas.restore()
+      }
+    }
+  }

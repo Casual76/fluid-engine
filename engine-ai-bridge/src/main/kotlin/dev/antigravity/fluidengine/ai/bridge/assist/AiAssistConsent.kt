@@ -74,16 +74,17 @@ data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssi
  * come un permesso di Android e' del sistema. Sono due, e stanno **in un foglio solo** quando servono tutte e due (F9.1b,
  * scelta di Alessio):
  *
- * - **la prima volta che un'app usa PampAI**: «Fluid Weather vuole usare PampAI: quando le chiedi qualcosa da Fluid
- *   Weather, la domanda va a PampAI e al tuo fornitore di IA, con la tua chiave. Consenti?»;
- * - **la pagina**: «ClasseViva vuole mandare a PampAI la pagina che hai davanti quando le chiedi qualcosa…»;
+ * - **la prima volta che un'app usa PampAI**: «Fluid Weather vuole usare Aria: quando le chiedi qualcosa da Fluid
+ *   Weather, la domanda va ad Aria e al tuo fornitore di IA, con la tua chiave. Consenti?»;
+ * - **la pagina**: «ClasseViva vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa…»;
  * - **tutte e due** (la prima domanda porta anche la pagina): una domanda sola, coi tasti «Consenti», «Senza la pagina»
  *   e «Non consentire» ([Step.Ask.choices]).
  *
  * Chi chiede lo dice il sistema: l'app apre l'Activity con `startActivityForResult` (`AiAssistClient.consentIntent`) e
  * PampAI legge `Activity.callingPackage` con la firma ([callerOf]). Aperta in un altro modo, non chiede niente
  * ([Step.Refused]). **Dopo un «no» non chiede piu'**: un'app rifiutata riceve `not_authorized`, e l'utente cambia idea
- * da «App che usano PampAI». La grafica e' di PampAI; qui c'e' la logica.
+ * da «App che usano PampAI». La grafica e' di PampAI; qui c'e' la logica. F9.11 e F9.11b: cio' che l'app vuole usare e'
+ * l'assistente e il permesso e' suo, quindi le frasi dicono Aria; PampAI resta solo il nome dell'app e delle sue pagine.
  */
 class AiAssistConsent(private val host: AiAssistHost) {
 
@@ -95,11 +96,11 @@ class AiAssistConsent(private val host: AiAssistHost) {
     data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean) : Step {
       val question: String
         get() = when {
-          askApp && askPage -> "$appName vuole usare PampAI e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
+          askApp && askPage -> "$appName vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
             "Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?"
-          askApp -> "$appName vuole usare PampAI: quando le chiedi qualcosa da $appName, la domanda va a PampAI e al tuo " +
+          askApp -> "$appName vuole usare Aria: quando le chiedi qualcosa da $appName, la domanda va ad Aria e al tuo " +
             "fornitore di IA, con la tua chiave. Consenti?"
-          else -> "$appName vuole mandare a PampAI la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?"
+          else -> "$appName vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?"
         }
 
       /** I tasti, il primo e' quello principale. */

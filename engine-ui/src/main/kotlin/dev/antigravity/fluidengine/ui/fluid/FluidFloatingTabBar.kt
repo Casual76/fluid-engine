@@ -1815,10 +1815,10 @@ private fun Modifier.tabBarPane(
         val glass = joined.fluidGlassPanel(field.backdrop, field.tint, shape)
         if (piece == TabBarPiece.Group && bridge == null) glass.graphicsLayer { alpha = if (field.travellingBounds() == null) 1f else 0f } else glass
     } else {
-        panel.barShadow(shape, elevation, pane !== Modifier).background(background, shape).clip(shape).then(pane)
+        panel.barShadow(shape, elevation, pane !== Modifier).background(background, shape).fluidClip(shape).then(pane)
     }
     if (bridge == null || stage == null) return surface
-    return surface.clip(shape).layout { child, _ ->
+    return surface.fluidClip(shape).layout { child, _ ->
         val face = child.measure(bridge.constraints)
         bridge.natural = IntSize(face.width, face.height)
         val sourceRect = stage.sources[piece]

@@ -106,7 +106,7 @@ import kotlinx.coroutines.withContext
 /** Le tre scene di F9.3. */
 internal val F9p3Section = NewElementSection(
   pack = "F9.3",
-  title = "La memoria di PampAI",
+  title = "La memoria di Aria",
   detail = "I ricordi nascono dopo i turni, si vedono, si correggono, si revocano; solo quelli che c'entrano entrano nella domanda",
   scenes = listOf(
     NewElementScene(

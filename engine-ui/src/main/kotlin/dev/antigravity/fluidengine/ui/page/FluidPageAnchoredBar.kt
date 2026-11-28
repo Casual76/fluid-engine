@@ -127,6 +127,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTopBarActions
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarControls
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarBackground
 import dev.antigravity.fluidengine.ui.fluid.NoScrollEdgeShade
+import dev.antigravity.fluidengine.ui.fluid.FluidBarShadePublish
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidBarShadeSink
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollEdgeShade
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidScrollEdgeShade
 import dev.antigravity.fluidengine.ui.fluid.fluidScrollEdgeInk
@@ -134,6 +136,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidScrollEdgeShade
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarRow
 import dev.antigravity.fluidengine.ui.fluid.viewer.ViewerToolbarSubtitle
 import dev.antigravity.fluidengine.ui.fluid.viewer.ViewerBoardTopInset
+import dev.antigravity.fluidengine.ui.fluid.viewer.LocalViewerSheet
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerSize
 import dev.antigravity.fluidengine.ui.fluid.fluidChromeScrollEdge
 import dev.antigravity.fluidengine.ui.fluid.fluidTopBarChromeHeight
@@ -400,6 +403,9 @@ internal fun BoxScope.FluidAnchoredBar(
   } else {
     NoScrollEdgeShade
   }
+  // F7.33f: la pagina di cui la barra legge la registrazione (il visore a riposo) sa la decisione della barra, per l'ora e
+  // le icone di sistema. Fra due pagine (le registrazioni impilate) nessuna: la pagina tiene l'ultima decisione.
+  FluidBarShadePublish(shown.lastOrNull { it.second.backdrop === barBackdrop }?.second?.shadeSink, shade)
   // La variante del gesto che segue il dito (interruttore delle prove, spento di serie): solo col modello, solo mentre
   // il dito tiene la pagina, e solo fra due pagine che la barra conosce.
   val fingerLayer = followFinger && modelMode && moving && state.kind == FluidPageMove.Back &&
@@ -1244,12 +1250,14 @@ internal fun FluidPageChromeContent(
         toolbar = toolbar,
         minimize = minimize,
         search = search,
+        shadeSink = LocalFluidBarShadeSink.current,
       ),
     )
     return
   }
 
-  val minimumTopInset = if (toolbar?.viewerLayout == true) ViewerBoardTopInset else 0.dp
+  // F8.27: nel foglio del visore la barra comincia dal bordo del foglio, per ogni tipo di file (nessun minimo della tavola).
+  val minimumTopInset = if (toolbar?.viewerLayout == true && LocalViewerSheet.current == null) ViewerBoardTopInset else 0.dp
   val statusBar = maxOf(fluidTopChromeInset(), minimumTopInset)
   // F6C.19: il titolo che diventa selettore anche fuori dall'host (il nome del file con «⌄» di un visore da solo).
   val titleSelector = rememberFluidTitleSelector(toolbar?.titleSelector, title, compactStyle)
@@ -1262,6 +1270,8 @@ internal fun FluidPageChromeContent(
   val tint = barTint ?: GlassDefaults.barTint()
   val scrollEdge = fluidChromeScrollEdge()
   val shade = if (backdrop != null && scrollEdge) key(backdrop) { rememberFluidScrollEdgeShade(backdrop) } else NoScrollEdgeShade
+  // F7.33f: la pagina (il visore) sa la decisione della sua barra, per l'ora e le icone di sistema.
+  FluidBarShadePublish(LocalFluidBarShadeSink.current, shade)
   Box(
     modifier = modifier
       .fillMaxWidth()

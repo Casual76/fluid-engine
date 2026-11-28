@@ -298,6 +298,16 @@ internal class GlassProbeRest(
     lastRevisionAt = nowMillis
   }
 
+  /**
+   * F7.33e · La finestra ha disegnato ([GlassProbeWindowFrames]) dopo [quietMillis] di silenzio: un cambio possibile che
+   * nessuna sorgente annuncia (uno strato figlio che si ridisegna: un video, una foto che finisce di caricarsi). Dopo un
+   * silenzio più lungo di [freshMillis] è un cambio vero, come una revisione dopo un silenzio; durante un disegno continuo
+   * il riposo resta (la finestra disegna per qualcosa che sta altrove). Non tocca il conto del silenzio delle revisioni.
+   */
+  fun onWindowFrame(quietMillis: Long) {
+    if (quietMillis > freshMillis) wake()
+  }
+
   /** Il vetro si è spostato rispetto alle sorgenti, o il contenuto sotto di lui scorre: niente riposo. */
   fun onMoved() = wake()
 
@@ -824,7 +834,8 @@ internal class GlassProbeNode(
   GlobalPositionAwareModifierNode,
   CompositionLocalConsumerModifierNode,
   ObserverModifierNode,
-  GlassProbeClient {
+  GlassProbeClient,
+  GlassProbeFrameClient {
 
   override val shouldAutoInvalidate: Boolean = false
 
@@ -888,6 +899,28 @@ internal class GlassProbeNode(
   private val revisionListener = LayerRevisionListener { _, _ ->
     revisionSeen = true
     FluidGlassProbeDiagnostics.onWake(GlassProbeWake.Revision)
+    signal()
+  }
+
+  /**
+   * F7.33e · I fotogrammi della finestra ([GlassProbeWindowFrames]): un cambio dentro lo strato di un figlio della
+   * sorgente (una riga di una lista, una pagina del pager, la foto o il video del visore) non fa registrare la sorgente,
+   * ma fa disegnare la finestra. La sonda se ne arma a ogni lettura partita, e il primo fotogramma dopo la sveglia una
+   * volta: [frameSeen], con l'istante e il silenzio di prima.
+   */
+  private var frames: GlassProbeWindowFrames? = null
+  private var frameSeen = false
+  private var frameAt = Long.MIN_VALUE
+  private var frameQuietMillis = Long.MAX_VALUE
+
+  override fun onWindowFrame(nowMillis: Long, quietMillis: Long) {
+    if (!isAttached) return
+    if (!frameSeen) {
+      frameSeen = true
+      frameAt = nowMillis
+      frameQuietMillis = quietMillis
+    }
+    FluidGlassProbeDiagnostics.onWake(GlassProbeWake.Frame)
     signal()
   }
 
@@ -998,11 +1031,18 @@ internal class GlassProbeNode(
     sampledLayers = reads
     for (layer in reads) layer.addReader()
     subscribed = true
+    // F7.33e: i fotogrammi della finestra, da quando la sonda può leggere.
+    if (GlassFieldLevers.probeFrames) {
+      view?.let { target -> frames = GlassProbeWindowFrames.obtain(target).also { it.add(this); it.arm(this) } }
+    }
   }
 
   private var sampledLayers: Set<LayerBackdrop> = emptySet()
 
   private fun unsubscribe() {
+    frames?.remove(this)
+    frames = null
+    frameSeen = false
     for (layer in sampledLayers) layer.removeReader()
     sampledLayers = emptySet()
     for (layer in sources) layer.removeRevisionListener(revisionListener)
@@ -1035,6 +1075,17 @@ internal class GlassProbeNode(
     }
     val unannounced = sourcesUnannounced || sources.any { !it.announcesRevisions }
     scheduler.setUnannounced(unannounced)
+    if (frameSeen) {
+      // F7.33e: la finestra ha disegnato dopo l'ultima lettura partita: un cambio possibile, come una revisione (dal suo
+      // istante, per l'attesa del filtro contata una volta). Le sorgenti che non avvisano hanno già la cadenza fissa; oltre
+      // il tetto delle letture a vuoto di fila (F2.3c: un fondale che nessuno registra, un lettore che non risponde) si
+      // aspetta un avviso vero, come prima.
+      frameSeen = false
+      if (!unannounced && scheduler.emptyReadsLeft) {
+        scheduler.onWindowFrame(minOf(now, frameAt))
+        rest?.onWindowFrame(frameQuietMillis)
+      }
+    }
     // F7.4: il contenuto che scorre sotto il vetro non lascia riposare la sonda, anche dove due letture tornano uguali.
     if (contentScrolling(now)) rest?.onMoved()
     val suspended = (quality?.level ?: 1f) < GlassProbeQualityFloor
@@ -1139,6 +1190,7 @@ internal class GlassProbeNode(
       // coordinate, come `prepareThumbnail` la registra per il lettore della finestra). Al messaggio dopo, sul principale.
       scheduler.onReadSent(now, rerecord)
       rest?.onReadSent(now)
+      frames?.arm(this)
       FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
       FluidGlassProbeDiagnostics.onRequest()
       if (rerecord) thumbnailDirty = true
@@ -1161,6 +1213,7 @@ internal class GlassProbeNode(
       val where = if (fakeAt != null) probedWindowRect() else null
       scheduler.onReadSent(now, rerecord)
       rest?.onReadSent(now)
+      frames?.arm(this)
       FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
       FluidGlassProbeDiagnostics.onRequest()
       handler.post {
@@ -1190,6 +1243,8 @@ internal class GlassProbeNode(
     readerRetryAt = Long.MIN_VALUE
     scheduler.onReadSent(now, rerecord)
     rest?.onReadSent(now)
+    // F7.33e: i fotogrammi della finestra da qui in poi chiedono un'altra lettura (una volta).
+    frames?.arm(this)
     FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
     if (rerecord) thumbnailDirty = true
     // Una richiesta che il lettore non accetta chiude subito la lettura: una sonda «in volo» per sempre non legge più.
@@ -1259,6 +1314,8 @@ internal class GlassProbeNode(
   private fun onReaderMissed(now: Long) {
     readerMisses++
     readerRetryAt = now + glassProbeReaderRetryMillis(readerMisses)
+    // F7.33e: anche un fotogramma della finestra è un evento dopo cui riprovare.
+    frames?.arm(this)
   }
 
   private fun releaseSlot() {
@@ -1400,6 +1457,11 @@ internal class GlassProbeNode(
       signal()
     } else {
       armTimer(now, scheduler.afterSkipMillis(now))
+      // F7.33e: il prossimo evento può essere un fotogramma della finestra, e la sonda non è più armata (l'ha speso
+      // mentre la lettura era in volo): senza riarmarla, una sonda nata prima che la sua sorgente fosse disegnata restava
+      // ferma per sempre su una pagina che cambia solo dentro lo strato di un figlio. Entro il tetto delle letture a
+      // vuoto di fila (F2.3c), così una sorgente che non è mai pronta non chiede una lettura a ogni fotogramma.
+      if (scheduler.emptyReadsLeft) frames?.arm(this)
     }
   }
 
@@ -2064,8 +2126,11 @@ internal class GlassProbeWindowReader private constructor(private val root: View
  * `Rested` (F7.4): un giro in cui lo schedulatore avrebbe letto e la sonda ha aspettato perché le sue ultime letture
  * erano uguali ([GlassProbeRest]). Uno per giro, non per lettura risparmiata: con una pagina che si ridisegna a ogni
  * fotogramma cresce di uno a fotogramma.
+ *
+ * `Frame` (F7.33e): un fotogramma della finestra dopo una lettura partita ([GlassProbeWindowFrames]), al più uno per
+ * lettura: un cambio possibile dentro lo strato di un figlio della sorgente, che nessuna sorgente annuncia.
  */
-internal enum class GlassProbeWake { Revision, Positioned, ObservedReads, Timer, Read, ReadRerecord, Rested }
+internal enum class GlassProbeWake { Revision, Positioned, ObservedReads, Timer, Read, ReadRerecord, Rested, Frame }
 
 /**
  * Una lettura della sonda, come la vede una prova sul dispositivo. Non è un'API per le app.
@@ -2170,8 +2235,9 @@ object FluidGlassProbeDiagnostics {
 
   /**
    * Perché le sonde si sono svegliate, per motivo (F2.3): una revisione di una sorgente, un riposizionamento, una
-   * lettura osservata cambiata, il timer (cadenza o scadenza del filtro), e le letture partite (con o senza miniatura
-   * nuova). Su una pagina ferma, dopo la prima misura, non deve crescere niente.
+   * lettura osservata cambiata, il timer (cadenza o scadenza del filtro), le letture partite (con o senza miniatura
+   * nuova) e, dalla F7.33e, i fotogrammi della finestra (`Frame`, al più uno per lettura). Su una pagina ferma, dopo la
+   * prima misura, non deve crescere niente.
    */
   fun wakes(): Map<String, Long> = GlassProbeWake.entries.associate { it.name to wakes[it.ordinal].get() }
 

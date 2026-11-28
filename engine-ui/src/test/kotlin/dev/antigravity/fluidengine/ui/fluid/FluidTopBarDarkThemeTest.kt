@@ -57,4 +57,33 @@ class FluidTopBarDarkThemeTest {
     assertFalse(side.lightStatusBars(themeLightBars = false))
     assertTrue(side.lightStatusBars(themeLightBars = true))
   }
+
+  @Test
+  fun theViewerCoversTheScreenAndGivesItBack() {
+    // F7.33f: il visore copre la schermata (la sua barra sopra un file bianco vuole le icone scure); la schermata sotto
+    // intanto cambia la sua richiesta, ma vince il visore; quando il visore se ne va torna la schermata, non il tema.
+    val side = FluidStatusBarSide()
+    val screen = Any()
+    val viewer = Any()
+    side.claim(screen, darkUnder = true)
+    side.cover(viewer, darkUnder = false)
+    assertTrue(side.lightStatusBars(themeLightBars = true))
+    side.claim(screen, darkUnder = true)
+    assertTrue("la schermata sotto non passa davanti al visore", side.lightStatusBars(themeLightBars = true))
+    side.cover(viewer, darkUnder = true)
+    assertFalse(side.lightStatusBars(themeLightBars = true))
+    side.uncover(viewer)
+    assertFalse("torna la richiesta della schermata (scuro sotto)", side.lightStatusBars(themeLightBars = true))
+    side.release(screen)
+    assertTrue(side.lightStatusBars(themeLightBars = true))
+    // Un secondo visore sopra il primo: l'ultimo arrivato vince, e all'uscita torna il primo.
+    val second = Any()
+    side.cover(viewer, darkUnder = true)
+    side.cover(second, darkUnder = false)
+    assertTrue(side.lightStatusBars(themeLightBars = false))
+    side.uncover(second)
+    assertFalse(side.lightStatusBars(themeLightBars = true))
+    side.uncover(viewer)
+    assertTrue(side.lightStatusBars(themeLightBars = true))
+  }
 }

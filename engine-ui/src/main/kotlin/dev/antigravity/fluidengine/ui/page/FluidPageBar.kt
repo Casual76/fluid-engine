@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.text.TextStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSink
 import dev.antigravity.fluidengine.ui.fluid.FluidTitleMorphState
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
@@ -69,6 +70,11 @@ internal data class FluidPageBarSpec(
   val minimize: FluidToolbarMinimizeProgress? = null,
   /** Il campo di questa pagina, anche quando il ritiro prende il posto del titolo ancorato. */
   internal val search: ToolbarSearch? = null,
+  /**
+   * F7.33f · Dove la pagina vuole la striscia della barra dell'host quando la barra legge la sua registrazione (il visore
+   * di file, per l'ora e le icone di sistema). Null: la pagina non la chiede.
+   */
+  internal val shadeSink: FluidBarShadeSink? = null,
 )
 
 /**

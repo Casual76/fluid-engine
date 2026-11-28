@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.recordLayer
+import kotlinx.coroutines.launch
 
 fun Modifier.layerBackdrop(
     backdrop: LayerBackdrop,
@@ -116,8 +117,28 @@ private class LayerBackdropNode(
     var page: LayerBackdrop? by mutableStateOf(null)
         private set
     private var coordinates: LayoutCoordinates? = null
-    var recorded by mutableStateOf(false)
-        private set
+
+    /**
+     * Fluid Engine addition (4.0.0, F7.29c, D5): se la pagina ha una registrazione. [hasRecording] è la verità, scritta nel
+     * disegno e letta dal disegno di questo nodo senza iscriversi; [recordedState] è lo stesso per chi lo legge da fuori
+     * (i vetri che campionano la pagina, [hasPageRecording]), uno stato scritto **fuori dal disegno**. Fino a F7.29c era
+     * uno stato solo, scritto nel disegno subito dopo averlo letto: un'applicazione a metà disegno (uno stato derivato
+     * che si ricalcola, un osservatore che parte) sporcava il layer del nodo stesso, che si registrava di nuovo nello
+     * stesso fotogramma (il ritorno dello zoom dalla card, l'entrata delle pagine).
+     */
+    private var hasRecording = false
+    private var recordedState by mutableStateOf(false)
+
+    /**
+     * Vero se la pagina è registrata. Chi lo legge si iscrive sempre allo stato (lo sveglia sia la registrazione nuova sia
+     * quella dimenticata, come prima), ma chi disegna dopo il nodo nello stesso fotogramma la vede già ([hasRecording]).
+     */
+    val recorded: Boolean get() = recordedState or hasRecording
+
+    private fun forgetRecording() {
+        hasRecording = false
+        recordedState = false
+    }
 
     fun updateDemand() {
         if (!backdrop.onDemand) return
@@ -126,7 +147,7 @@ private class LayerBackdropNode(
             val layer = requireGraphicsContext().createGraphicsLayer()
             layer.compositingStrategy = backdrop.graphicsLayer.compositingStrategy
             page = LayerBackdrop(layer, backdrop.onDraw).also { it.layerCoordinates = coordinates }
-            recorded = false
+            forgetRecording()
             // F8.10, diagnostica: una pagina privata nuova per i lettori di un layer su richiesta.
             GlassFrameDiagnostics.event("pageNew", backdrop) { "page=${System.identityHashCode(page)} layer=${System.identityHashCode(layer)}" }
         } else {
@@ -143,7 +164,7 @@ private class LayerBackdropNode(
             it.layerCoordinates = null
             requireGraphicsContext().releaseGraphicsLayer(it.graphicsLayer)
         }
-        recorded = false
+        forgetRecording()
     }
 
     override fun ContentDrawScope.draw() {
@@ -162,9 +183,14 @@ private class LayerBackdropNode(
             if (!replay) drawContent()
             // Held still: the tree is drawn the ordinary way, which reuses every child that did not
             // change, and the glass goes on sampling the capture from before the movement started.
-            if (recorded && frozen()) return
+            if (hasRecording && frozen()) return
             recordLayer(this@LayerBackdropNode, target.graphicsLayer) { backdrop.onDraw(this@draw) }
-            recorded = true
+            if (!hasRecording) {
+                hasRecording = true
+                // F7.29c: lo stato dopo il disegno. Chi l'ha trovato falso in questo fotogramma si ridisegna al prossimo,
+                // come quando lo stato era scritto qui e applicato dopo il fotogramma; chi disegna dopo legge [hasRecording].
+                coroutineScope.launch { if (hasRecording) recordedState = true }
+            }
             if (replay) {
                 FluidGlassDiagnostics.onExport()
                 drawLayer(target.graphicsLayer)
@@ -207,7 +233,7 @@ private class LayerBackdropNode(
      * and `recorded` (the flag that makes `frozen` keep the registration) belonged to that one.
      */
     override fun onReset() {
-        recorded = false
+        forgetRecording()
     }
 
     override fun onDetach() {

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileActions
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoAction
 
@@ -64,7 +65,18 @@ fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands =
     duplicate = commands.duplicate?.let { { it(file) } },
     delete = commands.delete?.let { { it(file) } },
     more = commands.more?.invoke(file).orEmpty(),
+    shareItem = fluidViewerShareItem(file, address),
   )
+}
+
+/**
+ * F8.27 · Il file come oggetto del foglio di condivisione (il tasto in alto a destra del foglio del visore): l'indirizzo
+ * che le altre app leggono se c'è, altrimenti il file dell'app (`file://`), che il foglio copia nella sua cartella quando
+ * si apre. Null per un indirizzo che non è un file (una pagina web, uno schema dell'app). Pura.
+ */
+internal fun fluidViewerShareItem(file: FluidViewerFile, address: Uri?): FluidShareItem? {
+  val uri = address ?: file.uri.takeIf { it.scheme == ContentResolver.SCHEME_FILE } ?: return null
+  return FluidShareItem.file(uri, file.name, file.mimeType ?: "application/octet-stream", sizeBytes = file.sizeBytes)
 }
 
 /** Se un'altra app può leggere [uri]: un `content://` o una risorsa dell'app, mai un `file://`. Pura. */

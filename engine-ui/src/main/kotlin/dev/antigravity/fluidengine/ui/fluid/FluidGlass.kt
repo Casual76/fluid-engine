@@ -190,6 +190,9 @@ fun Modifier.fluidGlass(
       // Il contenuto cresce e segue il dito col vetro, che lo fa nella sua superficie con lo stesso blocco.
       .then(if (geometry != null) Modifier.gelContent(geometry, null, true) else Modifier)
       .then(if (press != null) Modifier.fluidPressTracking(press, ownsPress = true) else Modifier)
+      // F7.35: il posto del pezzo fermo (il contenuto lo trasla nel disegno, non in un layer), perche' premuto e
+      // trascinato resti dentro lo schermo.
+      .then(if (press != null) Modifier.fluidPressPlacement(press) else Modifier)
   }
   return marked.fluidGlassAlone(glass, shape, backdrop, baseTint)
 }
@@ -349,15 +352,8 @@ internal fun fluidGlassTouchLight(press: FluidPressState, reducedMotion: Boolean
 
 /** Trasformazione storica del controllo per il renderer Classic. */
 internal fun fluidGlassPressLayer(press: FluidPressState, reducedMotion: Boolean): GraphicsLayerScope.() -> Unit = {
-  val transform = fluidPressTransform(
-    feedback = press.feedback,
-    progress = press.progress,
-    lean = press.lean,
-    width = size.width,
-    height = size.height,
-    dp = density,
-    reducedMotion = reducedMotion,
-  )
+  // F7.35: tenuta dentro lo schermo (`FluidPressState.room`).
+  val transform = press.pressTransform(size.width, size.height, density, reducedMotion)
   scaleX = transform.scaleX
   scaleY = transform.scaleY
   translationX = transform.translationX

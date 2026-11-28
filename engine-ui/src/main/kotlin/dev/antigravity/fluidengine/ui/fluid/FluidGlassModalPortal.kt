@@ -271,7 +271,7 @@ internal fun fluidModalAdaptsPopover(compact: Boolean, adaptation: FluidCompactA
   compact && adaptation == FluidCompactAdaptation.Sheet
 
 @Composable
-private fun FluidGlassModalPortalEntry(
+internal fun FluidGlassModalPortalEntry(
   visible: Boolean,
   onDismissRequest: () -> Unit,
   origin: () -> Rect?,
@@ -282,6 +282,8 @@ private fun FluidGlassModalPortalEntry(
   pageColor: Color?,
   source: FluidTransitionSource?,
   mode: FluidPresentationMode?,
+  /** F8.27b · Un foglio pagina ([FluidGlassPageSheet]): l'host lo sa prima di comporlo (vedi `FluidGlassModalEntry.pageSheet`). */
+  pageSheet: Boolean = false,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val host = LocalFluidGlassModalHostState.current ?: return
@@ -301,6 +303,7 @@ private fun FluidGlassModalPortalEntry(
     entry.pageColor = pageColor
     entry.footer = footer
     entry.content = content
+    entry.pageSheet = pageSheet
     // Il popover sceglie l'adattamento all'apertura. Un cambio di larghezza durante la corsa
     // non sposta il contenuto in un altro layer e non restituisce il tasto in anticipo.
     if (mode == null || opening || (!visible && !entry.lifted)) {

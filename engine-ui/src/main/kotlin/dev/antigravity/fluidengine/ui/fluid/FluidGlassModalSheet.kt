@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -38,6 +39,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -50,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -116,6 +117,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 // Il foglio dal basso e la pagina intera: il pannello che arriva viaggiando e si congeda col dito, con la
 // barra in cima della pagina intera. Spezzato da `FluidGlassModal.kt` in F5A.0; lo chiama
@@ -159,6 +161,8 @@ internal fun FluidGlassModalSheet(
   footer: (@Composable ColumnScope.() -> Unit)?,
   content: @Composable ColumnScope.() -> Unit,
   sheetBackground: FluidSheetBackground,
+  /** F8.27b · Un foglio pagina, detto dal portale: ha la sua forma dal primo fotogramma. */
+  page: Boolean = false,
 ) {
   if (fullScreen) {
     FluidFullScreenPane(
@@ -185,6 +189,7 @@ internal fun FluidGlassModalSheet(
       footer = footer,
       content = content,
       sheetBackground = sheetBackground,
+      page = page,
     )
   }
 }
@@ -322,7 +327,10 @@ private fun FluidFullScreenPane(
           transformOrigin = TransformOrigin(0.5f, 1f)
         }
         .background(page, shape)
-        .clip(shape)
+        // F7.35: un tasto premuto e trascinato in cima al foglio resta dentro la sua forma.
+        .fluidPressClip(shape)
+        // F7.37: il ritaglio sulla GPU; la sagoma continua la disegna il fondo qui sopra.
+        .fluidClip(shape)
         .semantics {
           paneTitle?.let { this.paneTitle = it }
           isTraversalGroup = true
@@ -446,6 +454,12 @@ private class FluidSheetMotion {
    */
   var detentedLook: Boolean by mutableStateOf(false)
 
+  /**
+   * F8.27 · Il foglio è una pagina ([FluidSheetSpec.page]): niente vetro, niente scena, niente maniglia, a tutta larghezza.
+   * Come [detentedLook] lo scrive il layout quando cambia; nel primo fotogramma il foglio è ancora sotto lo schermo.
+   */
+  var pageLook: Boolean by mutableStateOf(false)
+
   fun restIndex(stops: FluidSheetStops, selected: FluidSheetDetent?): Int {
     val rest = stops.indexOf(restDetent)
     if (rest >= 0) return rest
@@ -477,6 +491,7 @@ private fun FluidSheetPane(
   footer: (@Composable ColumnScope.() -> Unit)?,
   content: @Composable ColumnScope.() -> Unit,
   sheetBackground: FluidSheetBackground,
+  page: Boolean,
 ) {
   val density = LocalDensity.current
   val view = LocalView.current
@@ -492,13 +507,17 @@ private fun FluidSheetPane(
   // tasto che campiona il niente.
   val sheetFill = if (backdrop == null) rememberGlassOpaquePanel() else null
   val sink = remember { FluidSheetSink() }
-  val motion = remember { FluidSheetMotion() }
+  // F8.27b: un foglio pagina ha la sua forma dal primo fotogramma (lo dice il portale, `page`). Se la scrivesse il primo
+  // layout, come per gli altri fogli coi detent, il primo fotogramma comporrebbe il contenuto dentro il vetro del foglio e
+  // il secondo, il primo della salita, lo butterebbe via per ricomporlo fuori (rami diversi più sotto).
+  val motion = remember { FluidSheetMotion().apply { if (page) { detentedLook = true; pageLook = true } } }
   // F7.26h: il foglio sotto il dito, e la molla che lo porta al detent, sono moto come uno scorrimento: il vetro rimanda
   // alla posa i suoi cambi, e dal gradino più basso esce a gesto finito. Un booleano derivato: niente ricomposizioni per
   // fotogramma.
   val sheetMoving by remember(motion) { derivedStateOf { motion.drag != 0f || motion.job != null } }
   ObserveGlassMotion(sheetMoving)
-  val scene = if (backdrop != null && motion.detentedLook && isRenderEffectSupported()) {
+  // F8.27: un foglio pagina non ha vetro, quindi nemmeno la scena a tutto schermo che il vetro campionerebbe.
+  val scene = if (backdrop != null && motion.detentedLook && !motion.pageLook && isRenderEffectSupported()) {
     rememberSheetScene(backdrop)
   } else null
   val currentOnDismiss by rememberUpdatedState(onDismiss)
@@ -517,7 +536,7 @@ private fun FluidSheetPane(
   var screen by remember { mutableStateOf(FluidSheetScreen.Unknown) }
   val topRadiusPx = with(density) { FluidRadius.Sheet.toPx() }
   val restInsetPx = fluidSheetInsetPx(0f, density.density)
-  val bottomRadiusPx = if (!motion.detentedLook || sink.spec?.edgeToEdge == true) {
+  val bottomRadiusPx = if (!motion.detentedLook || motion.pageLook || sink.spec?.edgeToEdge == true) {
     0f
   } else if (screen.size == Size.Zero) {
     topRadiusPx
@@ -577,7 +596,11 @@ private fun FluidSheetPane(
     motion.hold(stops, sink.spec?.selected)
   }
 
+  /** F8.27: il contenuto di un foglio pagina lo tiene (il visore col pannello info aperto): il dito non lo muove. */
+  fun held(): Boolean = sink.spec?.held?.invoke() == true
+
   fun dragBy(deltaDown: Float) {
+    if (held()) return
     val next = motion.drag - deltaDown
     // Il foglio alto quanto il contenuto non sale: come prima, il dito lo può solo spingere giù.
     motion.drag = if (motion.detented) next else next.coerceAtMost(0f)
@@ -587,9 +610,33 @@ private fun FluidSheetPane(
     val stops = motion.stops ?: return
     val position = motion.position(stops, sink.spec?.selected)
     val target = fluidSheetSettleTarget(stops, position, velocityUp, density.density)
+    if (target == FluidSheetDismiss && held()) {
+      animateTo(0, 0f)
+      return
+    }
     if (target == FluidSheetDismiss) {
       motion.job?.cancel()
       motion.job = null
+      if (motion.pageLook && !currentReduced) {
+        // F8.27: il foglio pagina lasciato andare verso il basso parte alla velocità del dito, come il foglio di Apple che
+        // esce dal colpo; la molla d'uscita dell'host parte da ferma, e da sola il foglio si fermava un istante sotto il
+        // dito. Il dito qui si spegne da solo (una molla critica col bersaglio a v/ω: parte a v e decade, monotona), e
+        // l'uscita dell'host porta il foglio da dove l'ha lasciato il dito al fondo (vedi la traslazione sotto): le due
+        // corse non si sommano. Se l'app lo tiene aperto, il ritorno qui sotto (due fotogrammi dopo) ferma questa corsa.
+        val from = motion.drag
+        val omega = sqrt(FluidPageSheetFlingStiffness)
+        val down = velocityUp.coerceAtMost(0f)
+        motion.job = scope.launch {
+          animate(from, from + down / omega, down, spring(1f, FluidPageSheetFlingStiffness)) { value, _ -> motion.drag = value }
+        }
+        currentOnDismiss()
+        scope.launch {
+          withFrameNanos { }
+          withFrameNanos { }
+          if (currentVisible) animateTo(0, 0f)
+        }
+        return
+      }
       currentOnDismiss()
       // F8.26: un foglio che l'app tiene aperto (il foglio sopra la mappa, che come in Mappe non si chiude) torna al
       // detent piu' basso con la molla, invece di restare dove l'ha lasciato il dito. Due fotogrammi: il tempo perche'
@@ -729,7 +776,7 @@ private fun FluidSheetPane(
       override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         // Il dito scende e la lista e' in cima: il resto del gesto abbassa il foglio.
         if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
-        if (motion.stops == null) return Offset.Zero
+        if (motion.stops == null || held()) return Offset.Zero
         grab()
         motion.drag -= available.y
         return Offset(0f, available.y)
@@ -756,7 +803,17 @@ private fun FluidSheetPane(
         if (next != screen) screen = next
       },
     content = {
-      val sharedMaterial = motion.detentedLook
+      val pageSheet = motion.pageLook
+      // F8.27: il velo della pagina sotto un foglio pagina segue quanto il foglio è in scena (la salita, il dito, l'uscita).
+      SideEffect {
+        sheetBackground.travel = if (!pageSheet) null else ({
+          val stops = motion.stops
+          val sunk = if (stops != null) fluidSheetSinkPx(motion.position(stops, sink.spec?.selected), stops) else 0f
+          // La parte in scena, con la stessa traslazione del foglio qui sotto: la corsa per il resto lasciato dal dito.
+          (fluidPageSheetTravel(slide()) * (1f - sunk / max(1f, motion.largePx))).coerceIn(0f, 1f)
+        })
+      }
+      val sharedMaterial = motion.detentedLook && !pageSheet
       // Read the same value in the glass painter and in content that needs to adapt its ink.
       fun paintedVeil(height: Float): Float {
         val stops = motion.stops
@@ -784,6 +841,8 @@ private fun FluidSheetPane(
           .draggable(
             orientation = Orientation.Vertical,
             state = rememberDraggableState { delta -> dragBy(delta) },
+            // F8.27: un foglio pagina che il contenuto tiene non prende il dito (lo lascia al pannello info).
+            enabled = !held(),
             startDragImmediately = motion.detented && motion.job != null,
             onDragStarted = { grab() },
             onDragStopped = { velocity -> settle(-velocity) },
@@ -825,18 +884,29 @@ private fun FluidSheetPane(
               alpha = fluidSheetCrossFadeAlpha(slide())
             } else {
               // Below the screen at 0, home at 1, and the drag is added on top in raw pixels so it
-              // tracks the finger exactly rather than through an eased curve.
-              translationY = if (reducedMotion) sinkPx else size.height * (1f - travelled) + sinkPx
+              // tracks the finger exactly rather than through an eased curve. F8.27: a page sheet lands softly.
+              val course = if (pageSheet) fluidPageSheetTravel(slide()) else travelled
+              translationY = when {
+                reducedMotion -> sinkPx
+                // F8.27: il foglio pagina esce da dove l'ha lasciato il dito (la corsa dell'host va da lì al fondo).
+                pageSheet -> fluidPageSheetTranslation(sinkPx, size.height, course)
+                else -> size.height * (1f - course) + sinkPx
+              }
               // The alpha only covers the last sliver of the exit; the travel is the animation.
               alpha = (travelled * 4f).coerceIn(0f, 1f)
             }
+            // F8.27b: un foglio pagina è grande quanto lo schermo. Con l'opacità sotto 1 (il primo quarto della salita,
+            // l'ultimo dell'uscita) Android lo disegnava in uno strato suo, intero (1080 × 2245 sul Tab S9): allocato e
+            // riempito con tutto il visore, anche la parte ancora sotto lo schermo, nei primi fotogrammi della salita
+            // (17–22 ms di RenderThread). Qui l'opacità passa a ogni disegno: si disegna solo la striscia in scena.
+            if (pageSheet) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             val retreat = 1f - backProgress() * 0.06f
             scaleX = retreat
             scaleY = retreat
             transformOrigin = TransformOrigin(0.5f, 1f)
           }
           .then(
-            if (sharedMaterial) Modifier
+            if (sharedMaterial || pageSheet) Modifier
             else sheetBaseMaterial(backdrop, sheetFill, sheetGlass, sheetInk, paneTint, shape, motion),
           )
           .semantics {
@@ -863,12 +933,14 @@ private fun FluidSheetPane(
         Column(
           Modifier
             .then(if (sharedMaterial) Modifier.glassContainer(sheetGlass) else Modifier)
-            .clip(shape)
+            // F7.35: un tasto premuto e trascinato in cima al foglio resta dentro la sua forma.
+            .fluidPressClip(shape)
+            .fluidClip(shape)
             .drawWithCache {
               onDrawBehind {
                 val glow = motion.glow.value.coerceIn(0f, 1f)
                 val touch = motion.touch
-                if (motion.detented && glow > 0.001f && touch.isSpecified) {
+                if (motion.detented && !pageSheet && glow > 0.001f && touch.isSpecified) {
                   val sinkPx = motion.stops?.let { fluidSheetSinkPx(motion.position(it, sink.spec?.selected), it) } ?: 0f
                   drawRect(Brush.radialGradient(
                     colors = listOf(Color.White.copy(alpha = glowAlpha * glow), Color.Transparent),
@@ -939,13 +1011,13 @@ private fun FluidSheetPane(
             LocalFluidTopChromeBand provides 0.dp,
           ) {
             // La maniglia: c'e' sempre (lo spazio in cima e' lo stesso di prima); un foglio che non la vuole la nasconde
-            // in disegno. Toccata, passa al detent successivo.
-            FluidGrabber(
+            // in disegno. Toccata, passa al detent successivo. F8.27: un foglio pagina non ha né la maniglia né il suo spazio.
+            if (!pageSheet) FluidGrabber(
               modifier = Modifier
                 .graphicsLayer { alpha = if (sink.spec?.dragIndicator == false) 0f else 1f }
                 .pointerInput(motion, sink) { detectTapGestures { cycle() } },
             )
-            if (backdrop != null) {
+            if (backdrop != null && !pageSheet) {
               // Come nel pop-up: il canvas del contenuto e' il foglio, e il vetro che ci sta sopra e'
               // vetro impilato (`LocalFluidCanvasIsGlass`), non una card su una pagina.
               CompositionLocalProvider(
@@ -989,6 +1061,7 @@ private fun FluidSheetPane(
         }
       motion.detented = true
       if (!motion.detentedLook) motion.detentedLook = true
+      if (motion.pageLook != spec.page) motion.pageLook = spec.page
       val position = motion.position(stops, spec.selected)
       // La soglia di `undimmedUpTo`: il tocco e il fuoco cambiano di colpo alla quota, il velo cresce con la strada fino al
       // detent sopra (F5B, giro di correzione). Senza un detent sopra la pagina resta attiva e chiara a ogni altezza.
@@ -998,8 +1071,9 @@ private fun FluidSheetPane(
       sheetBackground.dim = fluidSheetDim(position, backgroundLimit, dimCeiling)
       val visible = fluidSheetVisibleHeight(position, stops, windowHeight)
       val largeness = fluidSheetLargeness(visible, stops, large)
-      val inset = if (spec.edgeToEdge) 0f else fluidSheetInsetPx(largeness, scale)
-      val width = min(windowWidth - 2f * inset, maxWidth).coerceAtLeast(0f).roundToInt()
+      val inset = if (spec.edgeToEdge || spec.page) 0f else fluidSheetInsetPx(largeness, scale)
+      // F8.27: un foglio pagina è a tutta larghezza anche sul tablet (il visore «a tutto schermo» di Alessio).
+      val width = (if (spec.page) windowWidth else min(windowWidth - 2f * inset, maxWidth)).coerceAtLeast(0f).roundToInt()
       val height = visible.roundToInt().coerceAtLeast(0)
       val left = ((windowWidth - width) / 2f).roundToInt()
       val top = (windowHeight - inset).roundToInt() - height

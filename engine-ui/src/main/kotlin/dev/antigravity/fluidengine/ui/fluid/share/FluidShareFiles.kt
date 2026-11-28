@@ -202,6 +202,39 @@ internal class FluidShareStagedFiles(val key: String, val paths: List<String>, v
   }
 }
 
+/**
+ * F8.29b · Il file dietro un Uri del FileProvider dell'engine (`content://<app>.fluid.share/fluid_share/…`, la cartella
+ * di `res/xml/fluid_share_paths.xml`), o null per un Uri di altri. Il file puo' non esserci: lo guarda chi chiama. Un Uri
+ * dell'engine fuori da quella cartella, o con `.` e `..` nel percorso, da' la radice stessa, che non e' un file: il
+ * FileProvider non lo aprirebbe. Niente percorsi canonici: sul PC costano un millisecondo a file, e il nome che il
+ * FileProvider da' non ha mai `..`.
+ */
+internal fun fluidShareOwnFile(context: Context, uri: Uri): File? {
+  if (!"content".equals(uri.scheme, ignoreCase = true) || uri.authority != FluidShareFiles.authority(context)) return null
+  val root = FluidShareFiles.root(context)
+  val segments = uri.pathSegments
+  if (segments.size < 2 || segments[0] != FluidShareProviderPath) return root
+  val rest = segments.drop(1)
+  if (rest.any { it == ".." || it == "." || it.isEmpty() }) return root
+  return File(root, rest.joinToString(File.separator))
+}
+
+/** Il nome della cartella nel FileProvider dell'engine (`name` in `res/xml/fluid_share_paths.xml`). */
+internal const val FluidShareProviderPath: String = "fluid_share"
+
+/**
+ * F8.29b · Vero se a [item] manca un file da mandare: un Uri dell'engine il cui file non c'e' piu', o un file dell'app
+ * sparito senza una copia intatta in [staged] (quella partirebbe al suo posto). Gli Uri di altri non si guardano: li
+ * legge chi riceve, come all'apertura. Legge il disco (un `stat` per file): una volta, dopo una ricreazione.
+ */
+internal fun fluidShareLost(context: Context, item: FluidShareItem, staged: FluidShareStagedFiles?): Boolean {
+  val gone = item.uris.any { uri -> fluidShareOwnFile(context, uri)?.isFile == false }
+  if (gone) return true
+  val locals = item.localFiles + item.uris.filter(::fluidIsFileUri).map(::fluidFileOf)
+  if (locals.all { it.isFile }) return false
+  return staged?.filesUnder(FluidShareFiles.root(context), locals.size) == null
+}
+
 /** L'esito della copia dei file, senza Android: la prova al JVM la legge cosi' com'e'. */
 internal sealed class FluidStageResult {
   class Done(val files: List<File>, val totalBytes: Long) : FluidStageResult()

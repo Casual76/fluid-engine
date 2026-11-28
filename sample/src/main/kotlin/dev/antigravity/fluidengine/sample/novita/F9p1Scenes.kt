@@ -136,11 +136,11 @@ internal const val F9p1LogTag = "F9p1"
 /** Le scene di F9.1. */
 internal val F9p1Section = NewElementSection(
   pack = "F9.1",
-  title = "PampAI per le app",
+  title = "Aria nelle app",
   scenes = listOf(
     NewElementScene(
       "pampai-chiedi", "Chiedi da una pagina",
-      "ClasseViva finta · la domanda a PampAI con «Questa pagina», il sì la prima volta, la risposta a pezzi e la ricevuta",
+      "ClasseViva finta · la domanda ad Aria con «Questa pagina», il sì la prima volta, la risposta a pezzi e la ricevuta",
     ) { onBack -> F9p1AskScene(onBack) },
     NewElementScene(
       "pampai-assente", "Senza PampAI",
@@ -148,14 +148,14 @@ internal val F9p1Section = NewElementSection(
     ) { onBack -> F9p1AbsentScene(onBack) },
     NewElementScene(
       "pampai-errori", "Gli errori",
-      "PampAI che non c'è, l'app non autorizzata, il sì che manca, il limite, l'annullamento, il tempo scaduto, PampAI che si ferma",
+      "PampAI che non c'è, l'app non autorizzata, il sì che manca, il limite, l'annullamento, il tempo scaduto, Aria che si ferma",
     ) { onBack -> F9p1ErrorsScene(onBack) },
     NewElementScene(
       "pampai-misure", "Le misure del ponte",
       "Un giro di call fra due processi, i pezzi col canale di ritorno e con assist_poll, la memoria",
     ) { onBack -> F9p1MeasureScene(onBack) },
   ),
-  detail = "Il contratto inverso: un'app chiede a PampAI e riceve la risposta, con un PampAI finto e un modello finto",
+  detail = "Il contratto inverso: un'app chiede ad Aria e riceve la risposta, con un PampAI finto e un modello finto",
 )
 
 /** Le voci da provare a mano. */
@@ -163,23 +163,23 @@ internal val F9p1TryItems: List<TryItem> = listOf(
   TryItem(
     "f9-1-chiedi", TryArea.Pages, "Chiedi da una pagina",
     "Nella pagina dei voti tocca «Perché questo voto abbassa la media?» col chip «Questa pagina» acceso: la prima volta " +
-      "PampAI finto chiede il permesso, poi la risposta arriva a pezzi con la riga «Controllo i voti» e l'icona dell'app, " +
+      "Aria chiede il permesso, poi la risposta arriva a pezzi con la riga «Controllo i voti» e l'icona dell'app, " +
       "e l'inizio del ragionamento troncato su una riga (R4): tocca la riga per aprire il ragionamento intero (riassunti, " +
-      "passi e strumenti con l'icona), che cresce mentre PampAI lavora e a risposta finita resta come «Ci ho lavorato …», " +
+      "passi e strumenti con l'icona), che cresce mentre Aria lavora e a risposta finita resta come «Ci ho lavorato …», " +
       "richiudibile; giudica le frasi giocose e prova anche «aggiungi la verifica al calendario»; tocca il chip per " +
       "vedere cosa passa, la X per toglierlo, e chiedi di nuovo senza pagina.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Chiedi da una pagina"),
   ),
   TryItem(
-    "f9-1b-primo-uso", TryArea.Pages, "La prima volta con PampAI",
-    "Da «Apri PampAI finto» tocca «Dimentica le scelte», poi chiedi dalla pagina dei voti col chip acceso: PampAI finto " +
-      "chiede in un foglio solo se la galleria può usarla e mandare la pagina, con «Consenti», «Senza la pagina» e «Non " +
+    "f9-1b-primo-uso", TryArea.Pages, "La prima volta con Aria",
+    "Da «Apri PampAI finto» tocca «Dimentica le scelte», poi chiedi dalla pagina dei voti col chip acceso: Aria " +
+      "chiede in un foglio solo se la galleria può usarla e mandarle la pagina, con «Consenti», «Senza la pagina» e «Non " +
       "consentire»; prova anche il no, che si ricorda, e rimettilo da «App che usano PampAI».",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Chiedi da una pagina"),
   ),
   TryItem(
     "f9-1b-assente", TryArea.Pages, "Senza PampAI",
-    "Nella scena «Senza PampAI» il tasto «Chiedi a PampAI» si vede spento con «PampAI non c'è»; tocca «Installa PampAI»: " +
+    "Nella scena «Senza PampAI» il tasto «Chiedi ad Aria» si vede spento con «PampAI non c'è»; tocca «Installa PampAI»: " +
       "senza Pampa Store compare la spiegazione breve.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Senza PampAI"),
   ),
@@ -191,9 +191,9 @@ internal val F9p1TryItems: List<TryItem> = listOf(
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Chiedi da una pagina"),
   ),
   TryItem(
-    "f9-1-errori", TryArea.Pages, "Gli errori di PampAI",
+    "f9-1-errori", TryArea.Pages, "Gli errori di Aria",
     "Prova le righe una per una: «PampAI non c'è», «Non autorizzata» (riscrivere non è concesso alla galleria), «Serve il sì» " +
-      "(nega la pagina da «Apri PampAI finto»), «Limite raggiunto», «Annullata», «Tempo scaduto» e «PampAI si è fermata», " +
+      "(nega la pagina da «Apri PampAI finto»), «Limite raggiunto», «Annullata», «Tempo scaduto» e «Aria si è fermata», " +
       "e controlla che ogni messaggio sia chiaro e senza nomi di modelli o chiavi.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Gli errori"),
   ),
@@ -388,7 +388,7 @@ internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor 
             "e ti dico quanto sposta la media.")
         }
       }
-      else -> words(sink, "Sono il PampAI finto della galleria: rispondo con frasi preparate, senza rete e senza chiavi. Prova a " +
+      else -> words(sink, "Sono Aria, nella versione finta della galleria: rispondo con frasi preparate, senza rete e senza chiavi. Prova a " +
         "chiedermi della media o di aggiungere la verifica al calendario.")
     }
   }
@@ -399,14 +399,14 @@ internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor 
   }
 
   private companion object {
-    const val LongParagraph = "Una risposta lunga arriva a pezzi, parola dopo parola, e si può fermare in ogni momento: PampAI " +
+    const val LongParagraph = "Una risposta lunga arriva a pezzi, parola dopo parola, e si può fermare in ogni momento: Aria " +
       "smette di lavorare e non spende altro. "
   }
 }
 
 /**
  * La pagina del PampAI finto, nel suo processo: il foglio del sì (aperto da un'app con `startActivityForResult`, come
- * farebbe PampAI: la prima volta per usare PampAI, e per la pagina, **in un foglio solo** se servono tutte e due),
+ * farebbe PampAI: la prima volta per usare Aria, e per la pagina, **in un foglio solo** se servono tutte e due),
  * oppure le sue impostazioni, «App che usano PampAI» e la chat «Dalle app».
  */
 class F9p1FakePampaiActivity : ComponentActivity() {
@@ -441,7 +441,7 @@ class F9p1FakePampaiActivity : ComponentActivity() {
 }
 
 @Composable
-private fun F9p1ConsentPage(ask: AiAssistConsent.Step.Ask, onAnswer: (AiAssistConsent.Choice) -> Unit, onBack: () -> Unit) {
+internal fun F9p1ConsentPage(ask: AiAssistConsent.Step.Ask, onAnswer: (AiAssistConsent.Choice) -> Unit, onBack: () -> Unit) {
   FluidScreen(title = "PampAI", subtitle = "PampAI finto della galleria", onBack = onBack) {
     item(key = "domanda") {
       Column(Modifier.padding(top = 24.dp).testTag(F9p1Tags.ConsentSheet), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -470,7 +470,7 @@ private fun consentLine(state: AiAssistConsentState, allowed: String, denied: St
 }
 
 @Composable
-private fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
+internal fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
   val context = LocalContext.current
   val pkg = context.packageName
   var app by remember { mutableStateOf(host.consents.appConsent(pkg)) }
@@ -482,8 +482,8 @@ private fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
         FluidSectionHeader(title = "Fluid Glass")
         FluidListGroup {
           FluidToggleRow(
-            title = "Può chiedere a PampAI",
-            subtitle = consentLine(app, "Rispondere, riassumere e usare i suoi tool", "No: riceve «non autorizzata»", "Non ancora chiesto: alla prima domanda PampAI chiede"),
+            title = "Può chiedere ad Aria",
+            subtitle = consentLine(app, "Rispondere, riassumere e usare i suoi tool", "No: riceve «non autorizzata»", "Non ancora chiesto: alla prima domanda Aria chiede"),
             checked = app == AiAssistConsentState.Allowed,
             onCheckedChange = { allow ->
               val value = if (allow) AiAssistConsentState.Allowed else AiAssistConsentState.Denied
@@ -501,11 +501,11 @@ private fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
             },
           )
           FluidListDivider()
-          FluidListRow(title = "Dimentica le scelte", subtitle = "Alla prossima domanda PampAI chiede di nuovo, in un foglio solo", onClick = {
+          FluidListRow(title = "Dimentica le scelte", subtitle = "Alla prossima domanda Aria chiede di nuovo, in un foglio solo", onClick = {
             host.forget(pkg); app = AiAssistConsentState.NotAsked; page = AiAssistConsentState.NotAsked
           })
         }
-        FluidSectionFootnote("Le scelte stanno in PampAI, non nell'app: un'app non può rispondersi da sola. Dire no o revocare ferma anche le domande in corso.")
+        FluidSectionFootnote("Le scelte le tiene Aria, non l'app: un'app non può rispondersi da sola. Dire no o revocare ferma anche le domande in corso.")
       }
     }
     item(key = "dalle-app") {
@@ -566,7 +566,7 @@ private fun F9p1AskScene(onBack: () -> Unit) = F9p1PageScene(onBack, absent = fa
 private fun F9p1AbsentScene(onBack: () -> Unit) = F9p1PageScene(onBack, absent = true)
 
 /**
- * La pagina dei voti con «Chiedi a PampAI». Con [absent] il cliente cerca un PampAI che non c'e': il tasto si vede
+ * La pagina dei voti con «Chiedi ad Aria». Con [absent] il cliente cerca un PampAI che non c'e': il tasto si vede
  * spento con «Installa PampAI» (F9.1b, scelta di Alessio), che apre Pampa Store o, senza lo Store, una spiegazione.
  */
 @Composable
@@ -616,7 +616,7 @@ private fun F9p1PageScene(onBack: () -> Unit, absent: Boolean) {
     job = scope.launch {
       client.ask(AiAssistRequest(task, page = page)).collect { p ->
         val error = p.error
-        // PampAI chiede un sì che la scena non sapeva (le scelte dimenticate dalle sue impostazioni): il foglio, una volta.
+        // Aria chiede un sì che la scena non sapeva (le scelte dimenticate dalle sue impostazioni): il foglio, una volta.
         val intent = if (error?.code == AiAssistError.ConsentRequired && !retried) client.consentIntent(page = AiAssistError.NeedsPage in error.needs) else null
         if (intent != null) {
           waiting = question
@@ -690,7 +690,7 @@ private fun F9p1PageScene(onBack: () -> Unit, absent: Boolean) {
             action = fluidComposerAction(hasInput = composer.text.isNotBlank(), busy = busy, listening = false, speaking = false, micAvailable = false),
             onSend = { send(composer.text.trim()) },
             onStop = { job?.cancel(); progress = progress?.copy(error = AiAssistError(AiAssistError.Cancelled)) },
-            placeholder = "Chiedi a PampAI…",
+            placeholder = "Chiedi ad Aria…",
             requestMicPermission = false,
             modifier = Modifier.testTag(F9p1Tags.Composer),
             pills = {
@@ -737,8 +737,8 @@ private fun F9p1PageScene(onBack: () -> Unit, absent: Boolean) {
           }
         }
         FluidSectionFootnote(
-          if (absent) "Senza PampAI il tasto si vede spento, con «Installa PampAI». Se PampAI c'è ma non ha autorizzato l'app, il tasto dice solo «non autorizzata»."
-          else "La prima volta PampAI chiede se la galleria può usarla e, con la pagina, anche quella: un foglio solo. Le chiavi e i modelli restano in PampAI.",
+          if (absent) "Senza PampAI il tasto si vede spento, con «Installa PampAI». Se PampAI c'è ma Aria non è autorizzata per l'app, il tasto dice solo «non autorizzata»."
+          else "La prima volta Aria chiede se la galleria può usarla e, con la pagina, anche quella: un foglio solo. Le chiavi e i modelli restano in PampAI.",
         )
       }
     }
@@ -757,9 +757,9 @@ private fun F9p1PageScene(onBack: () -> Unit, absent: Boolean) {
     }
   }
 
-  FluidGlassSheet(visible = showPage, onDismissRequest = { showPage = false }, detents = setOf(FluidSheetDetent.Medium), paneTitle = "Cosa vede PampAI") {
+  FluidGlassSheet(visible = showPage, onDismissRequest = { showPage = false }, detents = setOf(FluidSheetDetent.Medium), paneTitle = "Cosa vede Aria") {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp).testTag(F9p1Tags.PageSheet), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-      Text("Cosa vede PampAI", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+      Text("Cosa vede Aria", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
       Text(F9p1Page.preview(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
       FluidSectionFootnote("${F9p1Page.length} caratteri su ${AiAssistPage.MaxTotalChars}. Passa solo con la domanda.")
       FluidButton("Togli la pagina", onClick = { withPage = false; showPage = false }, style = FluidButtonStyle.Tinted, fillWidth = true)
@@ -775,7 +775,7 @@ private fun F9p1PageScene(onBack: () -> Unit, absent: Boolean) {
 }
 
 /**
- * Il tasto «Chiedi a PampAI» spento (F9.1b): la riga di [AiAssistEntry.note] e, se c'e', l'azione («Installa PampAI»).
+ * Il tasto «Chiedi ad Aria» spento (F9.1b): la riga di [AiAssistEntry.note] e, se c'e', l'azione («Installa PampAI»).
  * Per TalkBack il tasto e' un nodo disattivato con la sua ragione.
  */
 @Composable
@@ -784,7 +784,7 @@ private fun F9p1DisabledEntry(entry: AiAssistEntry, onAction: () -> Unit, modifi
     Row(
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier.clearAndSetSemantics {
-        contentDescription = "Chiedi a PampAI" + (entry.note?.let { ": $it" } ?: "")
+        contentDescription = "Chiedi ad Aria" + (entry.note?.let { ": $it" } ?: "")
         role = Role.Button
         disabled()
       },
@@ -792,7 +792,7 @@ private fun F9p1DisabledEntry(entry: AiAssistEntry, onAction: () -> Unit, modifi
       FluidIcon(FluidIcons.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f), modifier = Modifier.size(20.dp))
       Spacer(Modifier.width(10.dp))
       Column {
-        Text("Chiedi a PampAI", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
+        Text("Chiedi ad Aria", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f))
         entry.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
       }
     }
@@ -808,7 +808,7 @@ private fun pampaiLine(status: AiAssistStatus): String = when {
     " · la pagina: " + consentLine(status.pageConsent, "consentita", "negata", "da chiedere")
 }
 
-/** La risposta di PampAI sopra il composer: la domanda, la riga di stato con l'icona dell'app, il testo che arriva sfocato, le ricevute, l'errore. */
+/** La risposta di Aria sopra il composer: la domanda, la riga di stato con l'icona dell'app, il testo che arriva sfocato, le ricevute, l'errore. */
 @Composable
 private fun F9p1AnswerCard(question: String?, progress: AiAssistProgress, onRetry: () -> Unit, modifier: Modifier = Modifier) {
   Column(
@@ -821,7 +821,7 @@ private fun F9p1AnswerCard(question: String?, progress: AiAssistProgress, onRetr
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     question?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    // R4: il ragionamento dell'engine. Mentre PampAI lavora l'intestazione e' la riga di stato (con la regione viva per
+    // R4: il ragionamento dell'engine. Mentre Aria lavora l'intestazione e' la riga di stato (con la regione viva per
     // TalkBack), a lavoro finito «Ci ho lavorato …»; al tocco si apre la sequenza dei riassunti e degli strumenti.
     FluidAssistantReasoning(
       steps = progress.steps,
@@ -919,7 +919,7 @@ private fun F9p1ErrorsScene(onBack: () -> Unit) {
         FluidListDivider()
         FluidListRow(
           title = "Annullata",
-          subtitle = results.value["annullata"] ?: "Una risposta lunga, fermata dopo un secondo: PampAI smette di lavorare",
+          subtitle = results.value["annullata"] ?: "Una risposta lunga, fermata dopo un secondo: Aria smette di lavorare",
           subtitleMaxLines = 3,
           modifier = Modifier.testTag(F9p1Tags.errorRow("annullata")),
           onClick = { ensure {
@@ -935,7 +935,7 @@ private fun F9p1ErrorsScene(onBack: () -> Unit) {
         )
         FluidListDivider()
         FluidListRow(
-          title = "PampAI si è fermata",
+          title = "Aria si è fermata",
           subtitle = results.value["fermata"] ?: "Il processo del PampAI finto muore a metà risposta (solo sul telefono)",
           subtitleMaxLines = 3,
           modifier = Modifier.testTag(F9p1Tags.errorRow("fermata")),

@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -493,7 +492,10 @@ internal fun FluidAnchoredPopover(
               Modifier
             },
           )
-          .clip(shape)
+          // F7.35: un tasto premuto e trascinato resta dentro il popover.
+          .fluidPressClip(shape)
+          // F7.37: il ritaglio sulla GPU; la sagoma continua la disegnano il fondo o il vetro.
+          .fluidClip(shape)
           .semantics {
             paneTitle?.let { this.paneTitle = it }
             isTraversalGroup = true

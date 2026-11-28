@@ -117,6 +117,8 @@ pop-up): i connettori con lo stato («Collegato · 3 strumenti», «Serve l'acce
 connettore» col campo dell'indirizzo e la riga del QR; il dettaglio (nella stessa pagina, il back torna alla lista) con
 «Entra»/«Esci», «Aggiorna», le note del servizio, gli strumenti, «Togli connettore» con la conferma in riga. Le parole
 sono `FluidConnectorsLabels` (italiano di serie). Con «Riduci movimento» il lavoro è una parola ferma, senza rotella.
+Le parole di serie dicono «l'assistente» (generiche, come il resto del modulo); nei testi per la persona l'assistente è
+**Aria** e PampAI è l'app (F9.11, [ai-bridge.md](ai-bridge.md), «Aria e PampAI»): PampAI può passare le etichette col nome.
 
 **Gli strumenti** (R4, scelta A di Alessio) sono **una riga ciascuno in una lista pigra** (`fluidGroupedItems`): un
 servizio ne può avere fino a 128 (`McpClient.MAX_TOOLS`), e se ne compongono solo quelli in vista. La riga ha l'icona

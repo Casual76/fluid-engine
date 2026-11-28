@@ -89,6 +89,12 @@ scegliere:
   di 2,2 dp sullo schermo. Al rilascio la molla riparte dalla posa e dalla velocità raggiunte e la taglia compie
   un solo piccolo sottopasso, anche quando il dito si solleva prima della crescita completa. Con il movimento
   ridotto la crescita si dimezza, la flessione e la deriva si azzerano e la taglia rientra senza sottopasso.
+- **Un tasto che cresce o si allunga sotto il dito resta dentro lo schermo** (F7.35, F7.35b). Premuto e trascinato
+  verso un bordo o un angolo, il vetro ci arriva, si posa sul bordo e **si schiaccia** contro di lui: si appiattisce
+  lungo la spinta e si allarga lungo il bordo, più il dito spinge e con un limite, e l'icona si schiaccia solo per un
+  quarto. Se crescendo uscirebbe anche fermo, cresce verso l'interno. Negli angoli arrotondati dello schermo segue
+  l'arco, e dentro un foglio, un avviso o un popover resta nella loro forma. Lontano dai bordi non cambia niente. Vedi
+  «Ai bordi» sotto.
 - **Il tasto tiene il dito** (`FluidPressGrip.HoldsFinger`, di serie): finché il dito è giù la pagina sotto —
   `LazyColumn`, `verticalScroll`, pager, back a scorrimento — non parte. Per scorrere si parte *fuori* dai pulsanti.
   Un dito che ha trascinato clicca ancora se si solleva sul tasto più 16 dp di margine.
@@ -101,6 +107,58 @@ scegliere:
   il suo colpo (un microfono, un menu). È l'unica eccezione, voluta, a «una vibrazione per momento».
 - Un dito che trascina veloce sul tasto fa sentire la grana (`SegmentFrequentTick` per evento del puntatore); lento
   non suona niente.
+
+### Ai bordi (F7.35, F7.35b)
+
+Il primo e l'ultimo tasto delle barre in alto e in basso, la X di un foglio, i comandi del visore e le capsule stanno a
+16 dp dal bordo (8–16 dp dentro un foglio). Premuto, il tondo Liquid cresce del 35% (8 dp per lato su 46 dp), la capsula
+dei gruppi del 10%, il tondo Classic del 50%, e il gel segue il dito con l'elastico fino a 0,75 lati: fino a F7.35 il dito
+portato al bordo faceva uscire il vetro dallo schermo: 10,4 dp il tondo Liquid (4,4 nell'angolo), 3,9 la capsula, 1,2 il
+tondo Classic (misure di `F7p35EdgeGlassTest` su `d9a1c42`).
+
+- **Dove**: la pressione comune (`FluidPress.kt`), per tutte le strade del vetro premuto: il tondo e la capsula Liquid
+  da soli, i pezzi di un `FluidGlassContainer` (anche fusi in una barra), il vetro Classic e di ripiego
+  (`fluidGlassPressLayer`), i pulsanti che disegnano la propria pressione (`fluidPressable` con `expands`) e l'origine
+  del menu che nasce dal tasto premuto.
+- **Come**: il nodo del vetro fermo (`fluidPressPlacement`, a sinistra del layer della pressione) dice alla pressione
+  dove sta; **al contatto** (e alla pressione da tastiera) la pressione legge lo spazio fino ai bordi della vista che lo
+  ritaglia (lo schermo, per una pagina a tutto schermo) e i raggi degli angoli dello schermo (`displayCornerRadii`,
+  Android 12+). Nessun lavoro a ogni fotogramma, nessun richiamo di layout.
+- **La posa, lontano dai bordi**: quella di F7.23 al bit, la stessa istanza. Finché il vetro non tocca un bordo si muove
+  come sempre (non frena prima: la F7.35 lo faceva, ed era la scelta A; Alessio ha scelto B il 28/11).
+- **Si schiaccia contro il bordo** (F7.35b, `FluidGelPose.keptIn`): quando il dito spinge il vetro oltre il bordo, la
+  spinta in più (`FluidPressRoom.push`, solo quella del dito: la crescita da ferma non schiaccia) diventa un elastico
+  `p·d/(d + p)` con `d` = 0,3 del mezzo lato lungo la spinta (`FluidGel.SquashReach`, `fluidPressSquash`): pendenza 1 al
+  contatto, nessuno scalino, mai oltre il 30%. Il vetro si appiattisce lungo la spinta di quel tanto e si allarga lungo
+  il bordo con l'area di prima (uno schiacciamento simmetrico di determinante 1 composto con la flessione di F7.23; lo
+  shader riceve la stessa matrice di sempre, la parte simmetrica della composizione, esatta per il tondo), e il lato
+  verso il bordo resta posato sul bordo. Col dito al bordo il tondo da 46 dp a 16 dp dal lato si appiattisce al 87% e si
+  allarga al 115%; nell'angolo la spinta è diagonale e si posa su tutti e due i lati (11% più stretto lungo la
+  diagonale). Al rilascio la spinta torna con la molla della deriva, e il vetro torna tondo con lei.
+- **L'icona** si schiaccia solo per un quarto del vetro (`FluidGel.SquashContentShare`, `contentScaleX/Y` letti da
+  `gelContent`): resta leggibile.
+- **Il Classic e i pulsanti che disegnano la loro pressione** (`FluidPressTransform.keptIn`) hanno solo le due scale del
+  layer: si schiacciano asse per asse (area costante), contro due lati insieme restano tenuti senza deformarsi, e il
+  contenuto, che sta nello stesso layer, si schiaccia col vetro.
+- **Ciò che cresce fuori da fermo**: se il vetro cresciuto uscirebbe già senza il dito si sposta dentro di quanto esce
+  (F7.35), senza schiacciarsi.
+- **Gli angoli arrotondati**: dove il tondo dell'angolo del vetro entra nell'arco dell'angolo dello schermo, il centro
+  scorre lungo l'arco (proiezione: continua nella posizione), e la spinta lungo l'arco schiaccia come quella di un lato.
+- **I contenitori che ritagliano**: un componente dell'engine che ritaglia il contenuto alla sua forma lo dichiara con
+  `Modifier.fluidPressClip(shape)` subito prima del suo `.clip(shape)`: oggi il foglio (`FluidGlassModalSheet`, le due
+  forme), l'avviso di `FluidSheet` e il popover. Un contenitore nuovo che ritaglia deve farlo anche lui, altrimenti il
+  tasto premuto resta dentro lo schermo ma il ritaglio lo taglia.
+- **Ciò che esce già da fermo** (posato così da chi lo usa) può uscire quanto da fermo, non di più.
+- **Il costo**: nessun lavoro per fotogramma in più. Un vetro a filo di un bordo che cresce verso l'interno però si sposta
+  mentre la molla della crescita sale, e un vetro che si sposta ricattura: una cattura in più per fotogramma per quella
+  durata (`GlassNodeCountTest`, `menu-gruppo/apre`: la barra in alto senza barra di stato).
+- **Le prove**: `F7p35EdgeGlassTest` (sample, il tasto vero ai quattro angoli, quattro strade, rosso su `d9a1c42`; e il
+  tondo spinto che si schiaccia, rosso sulla F7.35), `F7p35SheetClipTest` (sample, la X di un foglio staccato),
+  `F7p35EdgeRoomTest` e `F7p35bSquashTest` (engine-ui, la geometria pura) e `F7p35bFramesTest` (sample: le pose di ogni
+  fotogramma per i fogli del banco, `sessioni/f7-35/strumenti/fogli_f735b.py`).
+- **Apple**: iOS 26 non pubblica il comportamento. La sessione WWDC25 356 (5:44–5:57) chiede margine in più vicino ai
+  bordi del telefono; nella 284 (12:32) il tasto indietro in alto a sinistra è solo toccato, mai tenuto e trascinato.
+  Lo schiacciamento e i suoi numeri sono a occhio sui fotogrammi del banco (fiducia bassa).
 
 ### Stato disattivato
 
@@ -660,6 +718,20 @@ FluidSegmentedControl(
   col dito, che non specchia nessuno: i due versi li dice `segmentedDirection` (internal, puro). Vedi il test.
 - La selezione che arriva da fuori (stato ripristinato, reset di un filtro) fa viaggiare la goccia **senza** chiamare `onSelect`.
 - Se `selected` non è in `options` la goccia sta sul primo segmento. Con `options` vuota non disegna niente.
+- **Le voci non scelte sopra uno sfondo vivo** (4.0, F8.28). Sulla pagina sono nel grigio del tema
+  (`onSurfaceVariant`), fatto per il fondo piatto. Sopra uno sfondo vivo prendono l'inchiostro pieno (`onSurface`),
+  come le voci non scelte di iOS 26: le distingue la goccia, non il colore. Lo sfondo vivo è
+  `FluidScreen(ambient = FluidAmbient(…, live = …))` o un `FluidAmbientSurface` con `live`. Sull'aurora il grigio
+  scendeva a 2,8–3,3:1 in chiaro e a 1,6–2,3:1 in scuro; ora misura 9,4–11,3:1 in chiaro e 3,2–4,7:1 in scuro
+  (telefono, Tab S9 in verticale e in orizzontale, l'aurora in quattro istanti).
+  - In scuro sotto la pista c'è un verde acqua di luminanza media, dove nemmeno il bianco arriva a 4,5:1. All'85%,
+    l'inchiostro del testo secondario sul vetro, in una pagina alta scendeva a 2,8:1.
+  - La voce scelta sta sulla goccia piena e non cambia.
+  - Non cambiano le pagine senza sfondo vivo, comprese quelle con la lavata (`FluidAmbient` senza `live`), né i fogli e
+    i pop-up sopra: lì sotto c'è il loro vetro.
+- Lo sfondo vivo dipinto a mano dietro il canvas (`FluidLiveBackgroundCanvas` in un `Box` con `LocalFluidCanvasBackdrop`,
+  come la scena «traguardo») l'engine non lo vede: lì resta il grigio. Nel traguardo misura 4,2:1 in chiaro, come su ogni
+  pagina, e 3,5–4,2:1 in scuro, perché la pista sta dove lo sfondo è già sfumato nel fondo.
 
 **Trappole.**
 
@@ -677,7 +749,7 @@ FluidSegmentedControl(
 (`FluidTabBar`, `FluidFloatingTabBar`).
 
 **Versione.** Goccia e pista di vetro: 3.0 (fase 9); dito scivolato da un altro segmento: 3.0; contatto sempre consumato: 3.0.1;
-da destra a sinistra corretto: 3.0.
+da destra a sinistra corretto: 3.0; voci non scelte leggibili sopra uno sfondo vivo: 4.0 (F8.28).
 
 ---
 
@@ -1037,6 +1109,13 @@ I numeri di slider, interruttore e scrubber sono in [controlli-gesto.md](control
 - **`F7p23GlassDragTest`** (`sample`, Robolectric, col dito vero e il vetro Liquid) e **`F7p23GelDragTest`** (`engine-ui`): il tondo da 62 dp trascinato fino a sei lati va sempre avanti e sempre meno, in diagonale come in orizzontale, nel verso del dito; sotto un dito rumoroso (±1,5 px, un evento ogni 4 ms) che gira attorno al contatto l'asse dell'ellisse non salta più di 10° per fotogramma (col codice di F6.1: 90°); la curva è l'elastico di iOS coi numeri della scheda; un pezzo fuso resta nel margine del suo grappolo; a dito fermo la velocità torna a zero e non chiede fotogrammi; la manopola del bianco `pressglow`.
 - **`FluidButtonDragTest`, `FluidButtonGripTest`** (`sample`, Robolectric): un pulsante in `LazyColumn`/`verticalScroll`/pager non li fa scorrere e segue il dito; un tap fa tre colpi in ordine; il click vale fino a 16 dp oltre il bordo; `haptic = null` clicca in silenzio; `HoldsFinger`/`YieldsToScroll` sui quattro pulsanti (`FluidButton`, `FluidGlassButton`, `FluidGlassIconButton`, `FluidCapsuleAction`); un chip in `LazyRow` si scioglie e non clicca, un tocco clicca una volta sola.
 - **`AllGlassTest`, `FluidMatrixTest`** (`sample`): un chip su canvas è un tasto di vetro che clicca ed è scelto, su pagina piatta è la pastiglia opaca, spento non clicca; segmentato: il tocco sceglie una volta (su vetro e su pagina piatta), il trascinamento suona un tick per segmento e si posa sul più vicino, un dito che atterra su un altro segmento e scivola prende la goccia, in verticale non sceglie nulla, da destra a sinistra.
+- **`F8p28SegmentedLiveTest`** (`sample`, Robolectric, vetro vero, formato telefono): sopra lo sfondo vivo ogni voce del
+  segmentato, scelta e non scelta, fa almeno 4,5:1 in chiaro e 3:1 in scuro. Le scene sono «sfondi-vivi» (l'aurora in
+  quattro istanti, poi onde e stelle) e una `FluidScreen` dentro `FluidAmbientSurface`; nel «traguardo» basta il 3:1.
+  Il contrasto si misura nei pixel come le prove di F7.33. **`F8p28SegmentedLiveTabletTest`**: l'aurora nel formato del
+  Tab S9, in verticale e in orizzontale.
+  **`F8p28SegmentedSweepTest`** (solo con `F8P28_GIRO`): il giro di tutte le pagine della galleria col segmentato, con
+  l'impronta dei pixel di ogni controllo per confrontare due giri.
 - **`FluidGapsTest`, `FluidGlassFreeSizeTest`** (`sample`): un tasto tondo da 40 dp occupa 48 dp e il margine clicca; il tasto con testo non è mai più basso di 48; il campo segreto è una password finché non si tocca l'occhio, e con una tastiera scelta dal chiamante resta nascosto; un campo normale non ha l'occhio; la misura libera: vetro di `size` dp, riquadro ≥ 48, una taglia dell'enum e la stessa misura in dp sono lo stesso tasto.
 - **`FluidTokenFieldTest`** (`engine-ui`, 9): `update` conferma solo porzioni terminate da separatore e mai durante la composizione, `commitRemainder`, deduplica vista da `createToken`, `null` che conserva il testo con il separatore,
   cancellazione a due tempi (seleziona, poi rimuove; non agisce con testo o composizione). **`FluidTokenFieldInteractionTest`** (`sample`, 7): suggerimenti in pagina, frecce e Invio senza perdere il fuoco, azioni di TalkBack del gettone.

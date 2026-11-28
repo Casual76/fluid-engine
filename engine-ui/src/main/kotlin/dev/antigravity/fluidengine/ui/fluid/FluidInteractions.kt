@@ -204,6 +204,8 @@ fun Modifier.fluidPressable(
   val currentLongClick by rememberUpdatedState(longClick)
 
   return this
+    // F7.35: un pulsante che cresce e disegna la sua pressione dice dove sta, per crescere dentro lo schermo.
+    .then(if (drawsPress && expands) Modifier.fluidPressPlacement(press, touchTarget = true) else Modifier)
     .drawWithContent {
       if (focusShape != null && focusWash > 0.001f) {
         val bounds = press.visualBounds
@@ -216,15 +218,10 @@ fun Modifier.fluidPressable(
         }
       }
       val transform = if (drawsPress) {
-        fluidPressTransform(
-          feedback = press.feedback,
-          progress = press.progress,
-          lean = press.lean,
-          width = size.width,
-          height = size.height,
-          dp = density,
-          reducedMotion = press.reducedMotion,
-        )
+        // F7.35: tenuta dentro lo schermo; cio' che si disegna premuto e' la lente, se il bersaglio e' piu' grande.
+        val lens = press.visualBounds
+        press.pressTransform(size.width, size.height, density, press.reducedMotion,
+          drawnWidth = lens?.width ?: size.width, drawnHeight = lens?.height ?: size.height)
       } else {
         FluidPressTransform.Identity
       }

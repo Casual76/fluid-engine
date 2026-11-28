@@ -21,11 +21,13 @@ contratto e il disegno stanno qui. Catalogo delle firme: [../api/condivisione.md
 | ho bisogno di… | uso |
 |---|---|
 | il foglio di condivisione che nasce dal tasto Condividi della barra | `FluidShareSheet(item, onDismissRequest = { item = null }, source = rememberFluidToolbarTransitionSource("condividi"))` |
+| il foglio aperto che resta aperto dopo la ricreazione (rotazione senza `configChanges`, «Non conservare attività», il processo ripristinato) | `var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }`; **non** `remember`, che torna null e chiude il foglio |
 | condividere un file che l'app ha appena prodotto | `FluidShareItem.file(context, file, "image/png")`: l'Uri lo da' il FileProvider dell'engine (`FluidShareFiles`) |
 | condividere un file qualsiasi dell'app (una foto in `filesDir`) | lo stesso `FluidShareItem.file(context, file, …)`: il foglio lo copia nella cartella dell'engine quando si apre, col tetto `FluidShareOptions(copyLimitBytes = …)` |
 | mandare un file dell'app senza il foglio | `FluidShareFiles.stage(context, item)` (sospesa), poi `FluidShareIntents` con l'oggetto pronto |
 | un file gia' esposto dall'app, un link, un testo, piu' foto | `FluidShareItem.file(uri, nome, tipo)`, `.link(url, titolo)`, `.text(testo)`, `.files(uris, "3 foto", "image/*")` |
 | un'azione dell'app nel foglio («Aggiungi a Nota rapida») | `actions = listOf(FluidShareAction(id, titolo, icona) { item -> … })` |
+| «Apri nell'app predefinita» (il file nell'app che Android usa per quel tipo; il visore nel foglio la mette da sé) | `actions = listOf(FluidShareActions.openInDefaultApp(context))` |
 | le app Pampa nella fila, anche da una build di prova | `trust = FluidShareTrust.certificates(setOf(impronta))` (di serie `SameSigner`) |
 | «Mostra come QR» | il modulo `engine-qr` e `ProvideFluidQr { … }` attorno alla pagina |
 | le azioni dell'app dentro il foglio di Android (Android 14+) | `chooserActions = listOf(FluidShareChooserAction(etichetta, icona, pendingIntent))` |
@@ -96,6 +98,13 @@ Dall'alto:
   L'azione c'e' per un testo che entra in un QR versione 40 con correzione M: al massimo 1200 caratteri e 2331 byte.
 - **Stampa**: l'anteprima di stampa di Android (`FluidPrint`), poi il foglio si chiude. Un `item.print` con viste
   Compose si stampa col PDF del foglio (`FluidPdfWriter`): prima il tasto c'era ma non faceva niente (R2).
+- **«Apri nell'app predefinita»** (F8.27, scelta di Alessio del 28/11, `FluidShareActions.openInDefaultApp`): una riga
+  della lista, come le azioni dell'app. Manda `ACTION_VIEW` sull'Uri del file e sul suo tipo, col permesso di lettura:
+  Android apre l'app che usa di serie per quel tipo, e se non ce n'è una scelta chiede quale (con «Sempre» la prossima
+  volta va lì); se nessuna app apre quel tipo, lo dice il foglio di Android. Riceve l'oggetto **pronto** (un file
+  dell'app già copiato nella cartella dell'engine: un `content://`). La mette da sé il foglio del visore di file
+  ([visori.md](visori.md), «Il foglio»), aperto dal tasto in alto a destra; «Apri con…», che chiede sempre, resta nel
+  menu del nome del visore. `FluidShareActions.defaultAppIntent(item)` dà l'intent per chi lo vuole usare da sé.
 - **Un'app della fila**: `SEND` diretto a quell'attivita' (`FluidShareIntents.sendTo`), e il foglio si chiude. Un'app
   che non parte (disinstallata nel frattempo, un permesso) fa sentire l'aptica d'errore e il foglio resta.
 - **Un esito solo.** Dopo il primo esito (la spunta di «Copiato» o «Salvato» resta 450 ms) le altre azioni non
@@ -162,7 +171,8 @@ delle app che ricevono (le «persone» e i quaderni) compaiono nel foglio di And
   copia come un file dell'app: fuori parte un `content://` (R2). Chi usa `FluidShareIntents` senza il foglio chiama
   prima `FluidShareFiles.stage`.
 - **Rischi che restano** (R4, Muse, non corretti). Un'uscita che Android cancella dalla cache **dopo** che il foglio ha
-  preparato l'oggetto parte ancora col suo Uri, che non si apre: la finestra e' stretta. Un «Salva in File» su un
+  preparato l'oggetto, a foglio aperto, parte ancora col suo Uri, che non si apre: la finestra e' stretta (dopo una
+  ricreazione, invece, il foglio lo guarda e non si riapre: F8.29b, sotto). Un «Salva in File» su un
   provider che non risponde mai tiene il foglio aperto finche' non risponde: si esce con Home o ruotando, e il file resta
   quello che il provider ha scritto. Una rotazione **durante** «Salva in File» lascia finire la scrittura, ma l'esito non
   arriva all'app.
@@ -176,6 +186,24 @@ delle app che ricevono (le «persone» e i quaderni) compaiono nel foglio di And
   dopo la rotazione «Stampa» spariva; il tetto valeva solo per il testo). Si salvano anche la pagina «Opzioni» aperta e
   la scelta non ancora confermata (R4): dopo una rotazione la pagina resta aperta e gli interruttori restano come li ha
   lasciati il dito, invece di tornare alla condivisione e perdere la modifica.
+- **Il foglio aperto resta aperto dopo la ricreazione** (F8.29b), se l'app tiene l'oggetto in uno stato salvato:
+  `var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }`. Aperto
+  lo decide l'oggetto (`null` chiude), quindi con un `remember` l'oggetto tornava null e il foglio spariva: sul tablet il
+  28/11, «Opzioni» aperte e Home con «Non conservare attività», al ritorno il foglio non c'era più, e con lui quello che
+  il foglio ricorda (la pagina «Opzioni», la scelta, la copia). Nel `Bundle` vanno nome, tipo, Uri, testo, oggetto,
+  peso, nome del file, la riga sotto il nome, i file dell'app e «delicato»; **non** l'anteprima (la miniatura si rilegge
+  dal file ed entra sfocata) ne' il documento da stampare. Un oggetto con `print`, o con piu' di 20 000 caratteri di
+  testo in tutto (lo stesso tetto della copia), non si salva: dopo la ricreazione e' null e il foglio resta chiuso, come
+  prima. Un'app che tiene l'oggetto altrove (un ViewModel, i suoi dati) lo ripassa uguale e ottiene lo stesso.
+- **Dopo la ricreazione il foglio torna intero o non torna** (F8.29b). Alla prima composizione dopo il ripristino il
+  foglio guarda se i file che mandava ci sono ancora: le uscite dell'engine (gli Uri del suo FileProvider, sotto
+  `cacheDir/fluid-share`), la copia confermata nelle opzioni, e un file dell'app insieme alla sua copia gia' fatta (se
+  c'e' la copia, parte lei, come prima). Se ne manca uno (Android ha svuotato la cache mentre l'app era dietro, o il
+  processo e' tornato dopo giorni), **il foglio non si riapre** e chiama `onDismissRequest`: niente foglio che manda a
+  un'altra app un Uri che non si apre, niente foglio che si riapre solo per dire che il file non c'e'. Riaperto
+  dal tasto, riparte da capo e l'app rifa' il file (l'immagine, il PDF). Gli Uri di altre app non si guardano (li legge
+  chi riceve, come all'apertura). Costa un `stat` per file, una volta, senza percorsi canonici (`..` nell'Uri conta come
+  sparito): sul PC un'uscita 0,09 ms, 100 uscite 8 ms, 100 file dell'app 3 ms.
 
 ## Prepara la copia: `FluidPrepareCopySheet`
 
@@ -358,6 +386,14 @@ In `sample/src/testDebug/…/novita/`, Robolectric con la grafica vera:
   la posizione tolta e non ancora confermata, e una copia col documento da stampare tiene «Stampa»; mentre «Salva in
   File» scrive il foglio dice «Salvo…», la «x», il back e «Copia» non fanno niente, e a scrittura finita arriva un esito
   solo e il foglio si chiude; una copia con una nota o verifiche enormi non va nello stato salvato.
+- `F8p29bShareRecreateTest` (F8.29b, la ricreazione vera con `ActivityScenario.recreate()`): nella scena «Una foto senza
+  posizione» il foglio resta aperto su «Opzioni» con «Più leggera» e «Posizione» spenta non confermate; nella scena del
+  link il foglio resta aperto; il benvenuto in Note resta aperto; un'uscita dell'engine sparita, o un file dell'app
+  sparito con la sua copia, e il foglio non si riapre (ne' col messaggio) e l'app riceve `onDismissRequest` una volta;
+  coi file al loro posto, o col file dell'app senza la sua copia (si ricopia), torna intero.
+  `F8p29bShareItemSaverTest`: `FluidShareItem.Saver` attraverso un `Parcel` vero (tutti i campi tranne l'anteprima; un
+  testo, un link; `print` e il testo oltre il tetto non si salvano), l'Uri del FileProvider dell'engine portato al suo
+  file (un'altra app no, `..` conta come sparito), e quanto costa il controllo di 100 file sul PC.
 - `engine-qr`: il QR si rilegge con ZXing (link, testo con gli accenti), un testo troppo lungo non da' un codice.
 Il PDF vero (con `PdfDocument`, che Robolectric non ha) si rilegge sul dispositivo nella scena «La pagella in PDF»: le
 pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
@@ -365,7 +401,8 @@ pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
 ## Dove guardare
 
 - `engine-ui/…/ui/fluid/share/`: `FluidShareItem.kt`, `FluidShareIntents.kt`, `FluidShareTargets.kt`, `FluidShareFiles.kt`,
-  `FluidShareSheet.kt`, `FluidPrepareCopy.kt`, `FluidQr.kt`.
+  `FluidShareSheet.kt`, `FluidPrepareCopy.kt`, `FluidQr.kt`, `FluidShareActions.kt` (le azioni pronte: «Apri nell'app
+  predefinita», F8.27).
 - `engine-ui/…/ui/fluid/output/`: `FluidOffscreen.kt` (la vista fuori dallo schermo), `FluidPrintPanel.kt`,
   `FluidShareImage.kt`, `FluidPdfDocument.kt`, `FluidPdf.kt`, `FluidPrint.kt`.
 - Il manifest di `engine-ui`: il `<queries>` e il provider delle uscite.

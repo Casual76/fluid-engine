@@ -1293,6 +1293,12 @@ class GlassNodeCountTest {
     // flessione: senza la tirata verso il dito, e con la deriva di prima, restano 130. La flessione ora cambia con
     // continuità anche dove il dito quasi si ferma, e un vetro che cambia ricattura. Stessa cattura per fotogramma (una,
     // 198 × 94 px).
+    // F7.35: `menu-gruppo/apre` da 3 a 4 catture per fotogramma e da 59 a 72 nella fase. Qui non c'è la barra di stato e il
+    // vetro del gruppo in alto sta a filo dello schermo (la riga dei comandi parte da `fluidTopChromeInset()`, zero):
+    // premuto cresce del 10% e prima sporgeva di 2,3 dp sopra lo schermo (il difetto di F7.35); ora cresce verso
+    // l'interno, cioè scende di quanto sporgerebbe mentre la molla della crescita sale, e un vetro che si sposta ricattura.
+    // Una cattura in più per fotogramma solo durante la crescita (13 fotogrammi), e solo per un vetro a filo di un bordo:
+    // con la barra di stato (il telefono, il tablet) un tocco non lo sposta.
     // Massimi osservati a 800 × 1280 px con il clock della prova. Ordine di Peak.counters:
     // Liquid/nodi/ombre · layer cattura/posa/materiale/ombra · catture/frame e a piena finestra ·
     // cattura L/H · finiture/frame, L/H e a piena finestra · catture totali · layer espliciti e
@@ -1314,7 +1320,7 @@ class GlassNodeCountTest {
       menu-tasto/dopo-chiude       1/1/1   1/1/0/1   0/0     0/0        0/0/0/0         0      2/1    800/1280
       menu-gruppo/monta            2/4/1   4/4/0/1   2/1     800/1280   0/0/0/0         4      8/0    800/110
       menu-gruppo/fermo            1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    800/110
-      menu-gruppo/apre             3/5/2   5/5/0/2   3/0     620/992    1/476/428/0     59     11/1   800/1280
+      menu-gruppo/apre             3/5/2   5/5/0/2   4/0     620/992    1/476/428/0     72     11/1   800/1280
       menu-gruppo/dopo-apre        3/5/2   5/5/0/2   1/0     244/44     0/0/0/0         6      10/1    800/1280
       menu-gruppo/chiude           3/5/2   5/5/0/2   2/0     476/428    1/476/428/0     17     11/1   800/1280
       menu-gruppo/dopo-chiude      1/2/1   2/2/0/1   0/0     0/0        0/0/0/0         0      6/0    800/110

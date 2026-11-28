@@ -97,9 +97,10 @@ object FluidComposerAttachmentDefaults {
  * }
  * ```
  *
- * Il tocco sul riquadro toglie l'allegato, come la pillola di prima ([FluidComposerPill]): il bersaglio è il riquadro,
- * 64 dp. Con [onOpen] il riquadro apre l'allegato e la X ha un suo bersaglio da 48 dp nell'angolo. Finché l'anteprima
- * non c'è il riquadro mostra il suo fondo.
+ * Il tocco sul riquadro apre l'allegato ([onOpen]); senza [onOpen] non fa niente. **Toglierlo è solo della X**, che ha
+ * sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima, senza [onOpen], il tocco sul riquadro toglieva
+ * l'allegato come la pillola di prima, e sul Tab S9 chi toccava la foto per aprirla la perdeva, nella scena «Messaggio»
+ * della galleria). Finché l'anteprima non c'è il riquadro mostra il suo fondo.
  *
  * **Quando compare si fa vedere intero** (F6B.16, dopo le riprese sul tablet del 23 novembre 2026): chiede al vassoio
  * che lo tiene di scorrere finché il riquadro, con la sua X, sta tutto dentro. Il vassoio dell'assistente scorre di lato
@@ -123,7 +124,6 @@ fun FluidComposerAttachment(
   val shape = ContinuousCornerShape(FluidComposerAttachmentDefaults.Radius)
   val well = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
   val ink = MaterialTheme.colorScheme.onSurface
-  val tap = onOpen ?: onRemove
   // L'allegato appena aggiunto si porta in vista nel vassoio, X compresa: al primo fotogramma, quando il riquadro è
   // posato e il vassoio sa quanto è lungo.
   val reveal = remember { BringIntoViewRequester() }
@@ -136,14 +136,13 @@ fun FluidComposerAttachment(
     .height(FluidComposerAttachmentDefaults.Height)
     .clip(shape)
     .background(well)
-    .fluidPressable(onClick = tap, role = Role.Button, haptic = null)
-    .semantics {
-      contentDescription = if (onOpen == null) "$label, $removeDescription" else label
-    }
+    // F8.27b: il riquadro apre e basta; senza `onOpen` non prende il tocco (togliere è della X).
+    .then(if (onOpen != null) Modifier.fluidPressable(onClick = onOpen, role = Role.Button, haptic = null) else Modifier)
+    .semantics { contentDescription = label }
   when (style) {
     FluidComposerAttachmentStyle.Photo -> Box(tile.size(FluidComposerAttachmentDefaults.Height)) {
       Box(Modifier.matchParentSize(), content = preview)
-      ComposerAttachmentRemove(onRemove, removeDescription, onOpen != null, Modifier.align(Alignment.TopEnd)) {
+      ComposerAttachmentRemove(onRemove, removeDescription, Modifier.align(Alignment.TopEnd)) {
         Box(
           Modifier.padding(5.dp).size(FluidComposerAttachmentDefaults.RemoveDisc)
             .background(FluidComposerAttachmentDefaults.RemoveVeil, FluidCapsuleShape),
@@ -162,7 +161,7 @@ fun FluidComposerAttachment(
         label, Modifier.widthIn(max = FluidComposerAttachmentDefaults.FileLabelMaxWidth),
         style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
       )
-      ComposerAttachmentRemove(onRemove, removeDescription, onOpen != null, Modifier.fillMaxHeight()) {
+      ComposerAttachmentRemove(onRemove, removeDescription, Modifier.fillMaxHeight()) {
         Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
           FluidIcon(FluidIcons.Close, null, tint = ink.copy(alpha = 0.7f), size = FluidComposerAttachmentDefaults.RemoveGlyph + 2.dp)
         }
@@ -172,21 +171,16 @@ fun FluidComposerAttachment(
 }
 
 /**
- * La X dell'allegato: un segno solo se il tocco sul riquadro già toglie l'allegato; un tasto con il suo bersaglio da 48 dp
- * se il riquadro apre ([separate]).
+ * La X dell'allegato: un tasto con il suo bersaglio da 48 dp, l'unico modo di togliere l'allegato (F8.27b: prima, col
+ * riquadro che toglieva, era solo un segno).
  */
 @Composable
 private fun ComposerAttachmentRemove(
   onRemove: () -> Unit,
   description: String,
-  separate: Boolean,
   modifier: Modifier,
   glyph: @Composable () -> Unit,
 ) {
-  if (!separate) {
-    Box(modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) { glyph() }
-    return
-  }
   Box(
     modifier
       .size(FluidComposerAttachmentDefaults.RemoveTarget)

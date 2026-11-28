@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.navigationevent.NavigationEventDispatcherOwner
@@ -52,5 +53,8 @@ internal fun rememberFluidGlassModalEntry(key: Any? = null): FluidGlassModalEntr
   val scope = LocalModalBackScope.current
   val inPage = scope != null && scope.inPage && scope.host === LocalFluidGlassModalHostState.current &&
     LocalFluidPageTransition.current != null
-  return remember(key, inPage) { FluidGlassModalEntry(atRoot = !inPage) }
+  // F8.29: il punto della dichiarazione, lo stesso dopo una ricreazione. L'host ci da' il nome allo stato salvato dentro
+  // il modale (vedi `FluidModalSavedState`).
+  val declaration = currentCompositeKeyHashCode
+  return remember(key, inPage) { FluidGlassModalEntry(atRoot = !inPage, declaration = declaration) }
 }

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.sample.catalog
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -37,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.sample.material.LocalGalleryGlassSwitches
 import dev.antigravity.fluidengine.sample.measure.generateMeasurePhoto
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.fluidClip
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidBarAction
@@ -241,7 +243,8 @@ internal fun GroupMenuStage(pick: (String) -> Unit) {
   val photo = remember { generateMeasurePhoto() }
   FluidScreen(
     title = "Foto",
-    modifier = Modifier.height(320.dp).clip(ContinuousCornerShape(FluidRadius.Group)).testTag("menus-group"),
+    // F7.37: il ritaglio del palco sulla GPU (col path continuo, una maschera della CPU per ogni disegno della pagina).
+    modifier = Modifier.height(320.dp).fluidClip(ContinuousCornerShape(FluidRadius.Group)).testTag("menus-group"),
     toolbar = {
       group(id = "photo-tools", placement = FluidToolbarPlacement.BottomBar) {
         button("share-photo", FluidIcons.Share, "Condividi foto", { pick("Condividi foto") })
@@ -379,8 +382,9 @@ private fun CardSection(pick: (String) -> Unit) {
     modifier = Modifier
       .fillMaxWidth()
       .height(96.dp)
-      .clip(ContinuousCornerShape(FluidRadius.Card))
-      .drawBehind { drawRect(Color(0xFF3A7BD5).copy(alpha = 0.18f)) }
+      // F7.37: la sagoma continua dal fondo, il ritaglio sulla GPU dopo di lui.
+      .background(Color(0xFF3A7BD5).copy(alpha = 0.18f), ContinuousCornerShape(FluidRadius.Card))
+      .fluidClip(ContinuousCornerShape(FluidRadius.Card))
       .fluidContextMenu(actions = {
         listOf(
           FluidContextAction(label = "Copia", icon = FluidIcons.Share) { pick("Copia") },
@@ -686,7 +690,9 @@ private fun Stage(
     modifier = Modifier
       .fillMaxWidth()
       .height(height)
-      .clip(ContinuousCornerShape(FluidRadius.Group)),
+      // F7.37: il ritaglio del palco sulla GPU. Il colore va fino al bordo (e' anche il fondale del vetro): negli angoli il
+      // palco segue il rettangolo arrotondato al raggio nominale, a meno di mezzo pixel dalla curva continua.
+      .fluidClip(ContinuousCornerShape(FluidRadius.Group)),
   ) {
     Box(
       modifier = Modifier

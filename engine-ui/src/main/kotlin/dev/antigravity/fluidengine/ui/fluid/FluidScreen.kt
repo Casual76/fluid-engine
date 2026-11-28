@@ -1117,6 +1117,9 @@ private fun FluidScreenLayout(
     if (paintsOwnCanvas) rememberGlassBackdrop() else null
   }
   val canvasBackdrop = ownCanvas ?: inheritedCanvas
+  // Lo sfondo vivo sotto il corpo (F8.28): quello del canvas proprio, o quello che dice chi dipinge il canvas ereditato
+  // (FluidAmbientSurface). Senza canvas la pagina e' opaca, e un segnale venuto da fuori non vale.
+  val vividCanvas = if (ownCanvas != null) ambient?.live != null else inheritedCanvas != null && LocalFluidVividCanvas.current
   // What the *chrome* refracts. With a canvas that has to be both layers, because the body alone is
   // now transparent everywhere the content is not — and a bar blurring transparency produces a smear
   // the sharp original still shows through, which is the artefact the recording exists to avoid.
@@ -1445,18 +1448,15 @@ private fun FluidScreenLayout(
     // be glass. This layer is closed before a single item of the body is composed, so it is
     // structurally incapable of containing one.
     if (ambient != null && ownCanvas != null) {
-      Box(
-        modifier = Modifier
-          .fillMaxSize()
-          .glassBackdropSource(ownCanvas),
-      ) {
-        FluidAmbientCanvas(ambient)
-      }
+      // F7.38: con uno sfondo vivo il vetro lo vede un passo su tre, e mentre la lista scorre non lo rilegge.
+      val scrolling = remember(listState) { { listState.isScrollInProgress } }
+      FluidAmbientSource(ambient, ownCanvas, held = scrolling)
     }
 
     val body: @Composable () -> Unit = {
       CompositionLocalProvider(
         LocalFluidItemSpacing provides itemSpacing,
+        LocalFluidVividCanvas provides vividCanvas,
       ) {
       LazyColumn(
         modifier = Modifier
@@ -2479,6 +2479,46 @@ private fun FluidStatusBarFollowsShade(shade: FluidScrollEdgeShade) {
       .collect { (isFront, dark) -> if (isFront) statusBar.claim(owner, dark) else statusBar.release(owner) }
   }
   DisposableEffect(statusBar, owner) { onDispose { statusBar.release(owner) } }
+}
+
+/**
+ * F7.33f · Dove una pagina che non è una `FluidScreen` (il visore di file) riceve la striscia della sua barra in alto, per
+ * farle seguire l'ora e le icone di sistema: la scrive chi disegna la barra, la sua (`FluidPageChromeContent`) o quella
+ * dell'host quando legge la registrazione della pagina. Null finché nessuna barra la legge (o fra due pagine).
+ */
+@Stable
+internal class FluidBarShadeSink {
+  var shade: FluidScrollEdgeShade? by mutableStateOf(null)
+
+  /**
+   * L'ultima decisione per le icone di sistema ([fluidStatusBarLightOver]), tenuta da chi le comanda fra due letture (una
+   * striscia nuova, la pagina che passa dietro e torna davanti durante un indietro annullato). Null prima della prima.
+   */
+  var lastStatusLight: Boolean? = null
+}
+
+/** Vedi [FluidBarShadeSink]. Lo fornisce il visore attorno alla sua chrome; null altrove. */
+internal val LocalFluidBarShadeSink = staticCompositionLocalOf<FluidBarShadeSink?> { null }
+
+/** F7.33f · Mette [shade] in [sink] finché resta; null non fa niente. */
+@Composable
+internal fun FluidBarShadePublish(sink: FluidBarShadeSink?, shade: FluidScrollEdgeShade) {
+  if (sink == null) return
+  DisposableEffect(sink, shade) {
+    sink.shade = shade
+    onDispose { if (sink.shade === shade) sink.shade = null }
+  }
+}
+
+/**
+ * F7.33f · Le icone di sistema scure (`isAppearanceLightStatusBars`) sopra la barra [shade]: quelle del lato dove sta
+ * l'inchiostro della barra, che cambia una volta per giro nel fotogramma in cui il titolo è trasparente (come in
+ * [FluidStatusBarFollowsShade]). Null finché la sonda non ha letto, o senza la sonda (sotto Android 13, `Classic`): chi
+ * la chiede tiene allora la decisione di prima, o il suo lato di partenza. Letta in un `snapshotFlow`, segue la decisione.
+ */
+internal fun fluidStatusBarLightOver(shade: FluidScrollEdgeShade?): Boolean? {
+  val appearance = shade?.host?.appearance ?: return null
+  return if (appearance.isMeasured) !appearance.isDark else null
 }
 
 @Composable

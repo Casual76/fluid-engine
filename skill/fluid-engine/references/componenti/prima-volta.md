@@ -33,6 +33,7 @@ d'avvio di Android non si tocca.
 | **non così**: una schermata d'avvio dell'engine che trattiene l'icona, un'uscita animata dall'avvio | la schermata d'avvio resta di Android (nota di Alessio, 24 novembre 2026) |
 | **non così**: uno sfondo vivo in una pagina di tutti i giorni | solo pagine speciali: distrae e consuma |
 | il sottotitolo sopra lo sfondo vivo | ci pensa `FluidScreen` (R4): con `ambient.live` il sottotitolo prende l'inchiostro pieno all'85% invece del grigio del tema, che sui colori dell'aurora scendeva a 1,8–2:1 |
+| le voci di un segmentato sopra lo sfondo vivo | ci pensano `FluidScreen` e `FluidAmbientSurface` (F8.28): con `live` le voci non scelte prendono l'inchiostro pieno, come in iOS 26 (sull'aurora da 1,6–2,3:1 a 3,2–4,7:1 in scuro, da 2,8–3,3:1 a 9,4–11,3:1 in chiaro). Uno sfondo vivo dipinto a mano dietro il canvas (`FluidLiveBackgroundCanvas` in un `Box`) l'engine non lo vede: lì restano grigie ([controlli.md](controlli.md)) |
 
 ## Il benvenuto e le novità: `FluidWelcomeSheet`, `rememberFluidWelcomeState`
 
@@ -50,6 +51,11 @@ d'avvio di Android non si tocca.
   Una sfumatura del colore del fondo dice che il corpo continua sotto il tasto.
 - **I passi** scorrono col dito (nitidi: è il dito che li muove), i pallini (`FluidPagerDots`, «Passo 2 di 3» per
   TalkBack) stanno sopra il tasto, il tasto porta al passo dopo e l'ultimo chiama `onFinish`.
+- **Il passo resta dopo una ricreazione** (4.0, F8.29): una rotazione, il tema scuro o la finestra divisa a foglio aperto
+  lo lasciano al passo a cui era, come su iOS. Il passo sta nel pager dentro il foglio (`rememberPagerState`), e l'host
+  dei modali tiene lo stato salvato del contenuto (vedi [menu-modali.md](menu-modali.md), «Lo stato dentro un modale
+  sopravvive alla ricreazione»). Serve che il foglio torni in scena: chi passa a `FluidWelcomeSheet` un suo `visible` lo
+  tiene in un `rememberSaveable`.
 - **Quando si mostra.** `rememberFluidWelcomeState` decide con `fluidWelcomeKind` (in `engine-foundation`): il benvenuto
   a un'installazione nuova (prima installazione e ultimo aggiornamento alla stessa ora, dal `PackageManager`, se l'app
   non dice `freshInstall`), le novità a un aggiornamento che ne ha (`hasNews`; null = non si sa ancora, la decisione
@@ -60,9 +66,8 @@ d'avvio di Android non si tocca.
   istanti non lo rivede). `forget()` lo fa rivedere (per le prove, o per una voce «Novità»).
 - **La ricreazione a foglio aperto** (una rotazione, il tema scuro, la finestra divisa) non lo fa sparire (R4): lo stato
   ricorda nel `Bundle` che il foglio era in scena, e lo rimette in scena. Prima la decisione nuova trovava la versione
-  già vista e il foglio non tornava più. Chiuso, resta chiuso anche dopo una ricreazione. Con più passi il foglio può
-  ripartire dal primo: lo stato dentro un foglio non si salva, perché l'host dei modali lo compone sotto una chiave che
-  cambia a ogni ricreazione (chi scrive un foglio salva il suo stato dove lo dichiara, come `FluidDateTimeSheet`).
+  già vista e il foglio non tornava più. Chiuso, resta chiuso anche dopo una ricreazione. Con più passi resta anche al
+  passo a cui era (F8.29).
 - **Se la memoria non risponde** (il file del DataStore corrotto, un errore di IO): una memoria che non si legge decide
   «niente» (`isDecided` vero, nessun foglio: meglio niente che lo stesso foglio a ogni avvio), una che non si scrive non
   ferma il foglio. L'app non cade (R2).
@@ -124,6 +129,16 @@ d'avvio di Android non si tocca.
   legge nel disegno), e il tempo avanza a **30 Hz** (`FluidLiveBackgroundDefaults.FrameRateHz`),
   non a ogni vsync: sotto il vetro è una sorgente che cambia, e così il vetro ricampiona un quarto delle volte che a 120 Hz.
   Le misure sono nel rapporto di F8.11.
+- **Il vetro sopra, un passo su tre (F7.38).** Ogni volta che la sorgente cambia si rifà **tutto** il vetro della pagina:
+  le catture dei gruppi e del segmentato con le loro sfocature, il corpo della lista che le contiene, la barra. Sul Tab S9
+  erano circa 10 ms di RenderThread a passo, con la CPU fredda fra un passo e l'altro, e la pagina perdeva 245 fotogrammi
+  su 390 in 10 s. Così `FluidScreen` e `FluidAmbientSurface` con `live` tengono lo sfondo in due strati: quello che si
+  vede avanza a 30 Hz, quello che il vetro campiona (registrato e non mostrato) **un passo su tre**, 10 Hz, in un
+  fotogramma suo a metà fra due passi visibili; mentre la lista scorre non si rilegge (al più una volta al secondo). Sotto
+  la smerigliatura un passo di 3–7 pixel ogni 100 ms non si vede. Nessuna memoria in più: lo strato che si vede non è
+  fuori schermo. **Messo a mano** (`FluidLiveBackgroundCanvas` in un `Box` sotto un `glassBackdropSource`, come la scena
+  «traguardo») il vetro lo rilegge a ogni passo: sotto il vetro si usa il fondale. Le maschere degli angoli continui nei
+  gruppi (16 a passo sul tablet, 1,5–1,8 ms) le toglie F7.37.
 
 ## Il primo fotogramma pronto: `Theme.Fluid`, `fluidFirstFrame()`
 

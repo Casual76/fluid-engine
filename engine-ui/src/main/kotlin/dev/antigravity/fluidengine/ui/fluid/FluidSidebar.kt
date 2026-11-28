@@ -105,7 +105,8 @@ fun FluidSidebar(
         shape = shape,
         role = GlassRole.Floating,
       )
-      .clip(shape)
+      // F7.37: il ritaglio sulla GPU; la sagoma continua la disegna il vetro qui sopra.
+      .fluidClip(shape)
       .sidebarContentLight({ sidebarInk.state }) { 1f },
   ) {
     GlassInkContent(sidebarInk, LocalContentColor.current) {
@@ -283,8 +284,8 @@ fun FluidSidebarRow(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .clip(shape)
-      .background(wash)
+      .background(wash, shape)
+      .fluidClip(shape)
       .then(if (contextMenu != null) Modifier.fluidContextMenuAnchor(contextMenu) else Modifier)
       .fluidPressable(
         onClick = onClick,

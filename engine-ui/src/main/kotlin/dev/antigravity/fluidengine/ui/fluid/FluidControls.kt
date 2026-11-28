@@ -294,7 +294,8 @@ fun FluidButton(
         feedback = FluidPressFeedback.Expand,
         grip = grip,
       )
-      .then(if (tinted) Modifier.fluidTintedGlassFill(shape, scheme.primary) else Modifier.clip(shape).background(container))
+      // F7.37: il ritaglio sulla GPU, la sagoma continua dal fondo (un tasto largo supera i 256 px ed era un path).
+      .then(if (tinted) Modifier.fluidTintedGlassFill(shape, scheme.primary) else Modifier.background(container, shape).fluidClip(shape))
       .heightIn(min = if (below) FluidButtonDefaults.BelowHeight else FluidButtonDefaults.height(size))
       .padding(horizontal = if (below) 6.dp else FluidButtonDefaults.horizontalPadding(size), vertical = if (below) 8.dp else 0.dp),
     contentAlignment = Alignment.Center,
@@ -563,6 +564,15 @@ fun <T> FluidSegmentedControl(
       }
     }
 
+    // Le voci non scelte: il grigio del tema e' fatto per la pagina piatta. Sopra uno sfondo vivo (F8.28; R4, W4 opus 7:
+    // «Onde» e «Stelle» a 2,9 e 1,8:1 sull'aurora) prendono l'inchiostro pieno, come le voci non scelte di iOS 26. La voce
+    // scelta sta sulla goccia piena e non cambia; dentro un foglio o un pop-up sotto c'e' il loro vetro.
+    val restingInk = segmentedRestingInk(
+      scheme.onSurface,
+      scheme.onSurfaceVariant,
+      vivid = LocalFluidVividCanvas.current && !LocalFluidCanvasIsGlass.current,
+    )
+
     // Un segmento com'e': l'etichetta, o la figura che l'app ha dato. Chiamata dalla pista, dalla
     // copia invisibile e dalla goccia a riposo, e deve disegnare sempre la stessa cosa.
     val face: @Composable (T, Boolean) -> Unit = { option, isSelected ->
@@ -576,7 +586,7 @@ fun <T> FluidSegmentedControl(
           ),
           // Flat, in all the copies. The accent copy is tinted wholesale by a colour filter, and a
           // per-segment colour animation underneath it would only fight the filter.
-          color = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
+          color = if (isSelected) scheme.onSurface else restingInk,
           maxLines = 1,
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = 6.dp),
@@ -736,6 +746,18 @@ fun <T> FluidSegmentedControl(
  * sinistra. Pura, perche' e' un errore che non si vede finche' qualcuno non apre l'app in arabo.
  */
 internal fun segmentedDirection(rtl: Boolean): Float = if (rtl) -1f else 1f
+
+/**
+ * Il colore delle voci non scelte (F8.28): il grigio del tema [variant] sulla pagina, l'inchiostro pieno [ink] sopra uno
+ * sfondo vivo ([vivid]).
+ *
+ * Pieno e non all'85% come il testo secondario sul vetro ([FluidSecondaryInkOnBusy]): in scuro, dove un alone
+ * dell'aurora passa dietro la pista, il fondo e' un verde acqua di luminanza media su cui nemmeno il bianco arriva a
+ * 4,5:1. All'85% una pagina alta scendeva a 2,8:1, sotto il 3:1 delle prove del vetro; piena fa 3,2:1 nel caso
+ * peggiore e 3,7–4,1:1 sul telefono (`F8p28SegmentedLiveTest`, `F8p28SegmentedLiveTabletTest`). Ed e' cio' che fa
+ * Apple: in iOS 26 la voce non scelta ha l'inchiostro della scelta, la distingue la goccia.
+ */
+internal fun segmentedRestingInk(ink: Color, variant: Color, vivid: Boolean): Color = if (vivid) ink else variant
 
 /**
  * Dove sta la goccia del segmentato, in pixel dal punto in cui il layout l'ha messa (il primo segmento).

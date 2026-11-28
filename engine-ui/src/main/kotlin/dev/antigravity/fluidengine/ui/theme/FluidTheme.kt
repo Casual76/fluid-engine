@@ -60,6 +60,7 @@ import dev.antigravity.fluidengine.foundation.ThemeMode
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -368,21 +369,45 @@ private fun SystemBarsAppearance(isDark: Boolean, statusBar: FluidStatusBarSide,
  * schermata la cui barra in alto **scurisce** sopra un contenuto scuro (il bordo dello scorrimento, tema chiaro) le
  * vuole chiare, come Apple sopra una foto che riempie la barra. La chiede una schermata alla volta, quella davanti
  * ([claim]); lascia quando torna indietro o se ne va ([release]).
+ *
+ * F7.33f · Sopra le schermate, chi **copre** la pagina a schermo intero ([cover]): il visore di file, che sta sopra la
+ * pagina dell'app e ha la sua barra in alto. Vince sulle schermate finché resta ([uncover]); l'ultimo arrivato sta sopra.
+ * La richiesta della schermata sotto resta in piedi intanto, e all'uscita del visore torna lei, non il tema.
  */
 @Stable
 internal class FluidStatusBarSide {
   private var owner: Any? by mutableStateOf(null)
   private var dark: Boolean by mutableStateOf(false)
 
-  /** Vero se la schermata davanti dice che sotto la barra di stato è scuro. */
-  val darkUnder: Boolean get() = owner != null && dark
+  /** Le coperture in piedi, dalla più vecchia: (chi, scuro sotto). */
+  private val covers = mutableStateListOf<Pair<Any, Boolean>>()
+
+  /** Vero se chi sta davanti (una copertura, o la schermata davanti) dice che sotto la barra di stato è scuro. */
+  val darkUnder: Boolean get() = covers.lastOrNull()?.second ?: (owner != null && dark)
 
   /**
-   * Le icone di sistema scure (`isAppearanceLightStatusBars`): quelle del lato sotto la barra se una schermata lo dice,
-   * altrimenti quelle del tema ([themeLightBars]). Nei due versi (G1, D-R9): sul tema chiaro una barra scurita le vuole
-   * chiare, sul tema scuro una barra girata verso il chiaro le vuole scure.
+   * Le icone di sistema scure (`isAppearanceLightStatusBars`): quelle del lato sotto la barra se una copertura o una
+   * schermata lo dice, altrimenti quelle del tema ([themeLightBars]). Nei due versi (G1, D-R9): sul tema chiaro una barra
+   * scurita le vuole chiare, sul tema scuro una barra girata verso il chiaro le vuole scure.
    */
-  fun lightStatusBars(themeLightBars: Boolean): Boolean = if (owner != null) !dark else themeLightBars
+  fun lightStatusBars(themeLightBars: Boolean): Boolean {
+    covers.lastOrNull()?.let { return !it.second }
+    return if (owner != null) !dark else themeLightBars
+  }
+
+  /** F7.33f · [owner] copre la pagina, e sotto la barra di stato è scuro ([darkUnder]) o no. Resta al suo posto nella pila. */
+  fun cover(owner: Any, darkUnder: Boolean) {
+    val index = covers.indexOfFirst { it.first === owner }
+    when {
+      index < 0 -> covers += owner to darkUnder
+      covers[index].second != darkUnder -> covers[index] = owner to darkUnder
+    }
+  }
+
+  /** F7.33f · [owner] non copre più: torna chi c'era sotto (un'altra copertura, la schermata davanti o il tema). */
+  fun uncover(owner: Any) {
+    covers.removeAll { it.first === owner }
+  }
 
   /** La schermata [owner] è davanti, e sotto la barra di stato è scuro ([darkUnder]) o no. */
   fun claim(owner: Any, darkUnder: Boolean) {

@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -11,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -132,6 +135,32 @@ open class ContinuousCornerShape(
     val bottomRight = if (rtl) bottomStart else bottomEnd
     val bottomLeft = if (rtl) bottomEnd else bottomStart
 
+    // F7.37 · Quando nessun angolo ha più un raccordo da spalmare (una capsula: il raggio è metà del lato corto, e lo
+    // smoothing finisce proprio lì, vedi [continuousCornerSmoothing]), la curva che il path disegnerebbe è un quarto di
+    // cerchio per angolo: un rettangolo arrotondato, lo stesso al pixel. Detto come `Outline.Rounded`, HWUI lo ritaglia
+    // e lo riempie sulla GPU. Come path, sopra i 256 px, ogni `clip` di una capsula lunga (la pista di uno scrubber o di
+    // un cursore, un campo di ricerca, una barra) era una maschera disegnata dalla CPU per ogni disegno sotto di lei, a
+    // ogni fotogramma in cui sotto si ridisegnava qualcosa: sul Tab S9 la pista dello scrubber della lezione, 1472×13
+    // px, a ogni fotogramma dell'ascolto (tracce di F7.31, rilette in F7.37).
+    val minDimension = size.minDimension
+    if (
+      continuousCornerSmoothing(topLeft, minDimension, smoothing) == 0f &&
+      continuousCornerSmoothing(topRight, minDimension, smoothing) == 0f &&
+      continuousCornerSmoothing(bottomRight, minDimension, smoothing) == 0f &&
+      continuousCornerSmoothing(bottomLeft, minDimension, smoothing) == 0f
+    ) {
+      val half = minDimension / 2f
+      return Outline.Rounded(
+        RoundRect(
+          rect = Rect(Offset.Zero, size),
+          topLeft = CornerRadius(topLeft.coerceIn(0f, half)),
+          topRight = CornerRadius(topRight.coerceIn(0f, half)),
+          bottomRight = CornerRadius(bottomRight.coerceIn(0f, half)),
+          bottomLeft = CornerRadius(bottomLeft.coerceIn(0f, half)),
+        ),
+      )
+    }
+
     val path = Path()
     // Clockwise from the top-right corner. Each corner is handed the direction it is entered from
     // and the direction it leaves along, so one emitter serves all four without special cases.
@@ -224,6 +253,68 @@ val FluidCapsuleShape: Shape =
 internal val FluidGlassCapsuleShape: Shape get() = FluidCapsuleShape
 
 internal fun FluidGlassRoundedShape(radius: Dp): Shape = ContinuousCornerShape(radius)
+
+/**
+ * Ritaglia a [shape] come [clip], ma con un contorno che la GPU sa ritagliare da sola (4.0, F7.37).
+ *
+ * `clip` con una [ContinuousCornerShape] sopra i 256 px ritaglia al path continuo. Su Android HWUI lo passa a Skia come
+ * un `clipPath` antialias, e Skia, sui bersagli senza MSAA di HWUI, lo fa con una **maschera disegnata dalla CPU** e
+ * caricata come texture, una per ogni disegno sotto il ritaglio (un testo, un'icona, un separatore, il fondo), rifatta a
+ * ogni fotogramma in cui sotto qualcosa si ridisegna. Sul Tab S9 erano da 6 a 53 maschere a fotogramma secondo la scena.
+ * Un rettangolo arrotondato invece Skia lo ritaglia sulla GPU con un effetto analitico, senza maschere.
+ *
+ * Qui il ritaglio è il rettangolo arrotondato ai **raggi nominali** della forma (lo stesso che usa da sempre il vetro per
+ * il suo layer, `ShapeProvider.fastClipShape`): contiene la forma continua e la tocca a metà di ogni angolo, e se ne
+ * stacca al più di poco più di mezzo pixel nei tratti dove la curvatura sale (0,6 px per un gruppo da 22 dp a 2,1
+ * pixel per dp, 1,3 px per un foglio da 38 dp a 2,6). Per questo la **sagoma che si vede la disegna chi ritaglia**: il
+ * fondo con `background(colore, shape)`, il vetro, il bordo e l'ombra con la loro forma continua, prima o dopo il
+ * ritaglio. Il ritaglio ferma solo il contenuto che arriva agli angoli (una foto a filo, la tinta di una riga premuta),
+ * e lì la differenza è quel mezzo pixel. Sotto i 256 px e per le capsule il contorno è già un rettangolo arrotondato,
+ * e questo ritaglio è uguale a `clip`.
+ *
+ * Per ogni altra forma è [clip].
+ */
+fun Modifier.fluidClip(shape: Shape): Modifier = clip(shape.fluidClipShape)
+
+/**
+ * La forma con cui ritagliare questa forma sulla GPU (F7.37): per una [ContinuousCornerShape] il rettangolo arrotondato
+ * ai suoi raggi nominali, quando il suo contorno è un path; per ogni altra forma sé stessa. Serve dove il ritaglio non si
+ * chiede con un modificatore (la `shape` di una `Surface`, di un `graphicsLayer`). Vedi [fluidClip].
+ */
+val Shape.fluidClipShape: Shape
+  get() = if (this is ContinuousCornerShape) ContinuousCornerClipShape(this) else this
+
+/**
+ * Il contorno di ritaglio di [source] (F7.37): il suo, quando è già un rettangolo o un rettangolo arrotondato (sotto i
+ * 256 px, le capsule); se no il rettangolo arrotondato ai raggi nominali, limitati a metà del lato corto come fa il path.
+ * Uguale per valore a un'altra con la stessa forma, come la forma: una chiave stabile per `remember` e per i modificatori.
+ */
+@Stable
+private class ContinuousCornerClipShape(private val source: ContinuousCornerShape) : Shape {
+
+  override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    val exact = source.createOutline(size, layoutDirection, density)
+    if (exact !is Outline.Generic) return exact
+    val half = size.minDimension / 2f
+    fun radius(corner: CornerSize): CornerRadius = CornerRadius(corner.toPx(size, density).coerceIn(0f, half))
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    return Outline.Rounded(
+      RoundRect(
+        rect = Rect(Offset.Zero, size),
+        topLeft = radius(if (rtl) source.topEnd else source.topStart),
+        topRight = radius(if (rtl) source.topStart else source.topEnd),
+        bottomRight = radius(if (rtl) source.bottomStart else source.bottomEnd),
+        bottomLeft = radius(if (rtl) source.bottomEnd else source.bottomStart),
+      ),
+    )
+  }
+
+  override fun equals(other: Any?): Boolean = other is ContinuousCornerClipShape && other.source == source
+
+  override fun hashCode(): Int = 31 * source.hashCode() + 1
+
+  override fun toString(): String = "ContinuousCornerClipShape($source)"
+}
 
 /**
  * Aggiunge a questo path un rettangolo a raccordo continuo posato su [rect], come **sotto-path**.

@@ -111,7 +111,7 @@ class AiAssistClient internal constructor(
   /** PampAI, se c'e' e ha la firma giusta. */
   fun host(): AiAssistHostInfo? = (locate() as? Located.Found)?.host
 
-  /** Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi a PampAI», quali compiti, il sì per la pagina. */
+  /** Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. */
   suspend fun check(): AiAssistStatus = withContext(io) {
     val host = when (val l = locate()) {
       is Located.Found -> l.host

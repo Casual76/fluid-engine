@@ -18,6 +18,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -243,7 +244,60 @@ internal data class FluidSheetSpec(
   val source: FluidTransitionSource? = null,
   val undimmedUpTo: FluidSheetDetent? = null,
   val edgeToEdge: Boolean = false,
+  /**
+   * F8.27 · Il foglio è una **pagina** ([FluidGlassPageSheet]): alto fino in cima, a tutta larghezza, senza vetro né scena
+   * (il contenuto dipinge il suo fondo), senza maniglia e senza lo spazio della barra di navigazione; il velo della pagina
+   * sotto segue la sua corsa, anche sotto il dito.
+   */
+  val page: Boolean = false,
+  /**
+   * F8.27 · Per un foglio pagina: vero mentre il contenuto tiene il foglio (il visore col pannello info o uno strumento
+   * aperti). Il dito allora non lo trascina e lo scorrimento annidato non lo abbassa. Letta nella composizione e nei
+   * gesti: legge stati.
+   */
+  val held: (() -> Boolean)? = null,
 )
+
+/**
+ * F8.27 · Il foglio come pagina (il visore di file «di serie», come Quick Look in Mail di iOS 26): sale dal basso fino
+ * sotto la barra di stato, la pagina dietro si scurisce col velo dei fogli (23%, 31% sullo scuro) in proporzione a quanto
+ * il foglio è salito, e si chiude tirandolo giù o da [onDismissRequest]. È lo stesso foglio di [FluidGlassSheet] con
+ * `detents = Large` (molle, soglie della chiusura, back predittivo), con tre differenze: non disegna vetro (il contenuto è
+ * opaco e ha il suo fondo, e a tutta altezza il vetro sarebbe coperto: niente sorgenti a schermo intero in più), il
+ * contenuto riempie il foglio fino al fondo dello schermo (la barra di navigazione è del contenuto) e non c'è la maniglia.
+ */
+@Composable
+internal fun FluidGlassPageSheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  paneTitle: String?,
+  held: () -> Boolean = { false },
+  content: @Composable () -> Unit,
+) {
+  val heldNow = androidx.compose.runtime.rememberUpdatedState(held)
+  val spec = remember {
+    FluidSheetSpec(listOf(FluidSheetDetent.Large), null, false, FluidSheetTransition.Slide, page = true,
+      held = { heldNow.value() })
+  }
+  // F8.27b: l'host sa che è un foglio pagina prima di comporlo (`pageSheet`), così il primo fotogramma lo compone già
+  // nella sua forma e il primo della salita non ricompone il contenuto.
+  FluidGlassModalPortalEntry(
+    visible = visible,
+    onDismissRequest = onDismissRequest,
+    origin = { null },
+    presentation = FluidGlassModalPresentation.Sheet,
+    paneTitle = paneTitle,
+    paneTint = null,
+    footer = null,
+    pageColor = null,
+    source = null,
+    mode = FluidPresentationMode.Modal,
+    pageSheet = true,
+  ) {
+    FluidSheetDeclaration(spec) {}
+    androidx.compose.foundation.layout.Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+  }
+}
 
 /**
  * Ciò che il foglio dice all'host della pagina sotto di lui, scritto dal suo layout a ogni fotogramma.
@@ -259,6 +313,15 @@ internal class FluidSheetBackground {
 
   /** La frazione del velo, da 0 (pagina chiara) a 1 (velo intero): vedi [fluidSheetDim]. Letta solo nel disegno. */
   var dim by mutableFloatStateOf(1f)
+
+  /**
+   * F8.27 · Per un foglio pagina ([FluidSheetSpec.page]): quanto del foglio è in scena, da 0 (sotto lo schermo) a 1 (al
+   * suo posto), letto nel disegno dello scrim. Il velo della pagina segue la corsa del foglio invece della sola
+   * dissolvenza (Apple: WWDC25 284, f25409–f25417, il velo arriva al 22,5% con il foglio), e si schiarisce col dito che lo
+   * tira giù. Null per gli altri fogli: il velo resta quello di [dim]. Un campo semplice, non uno stato: la lambda legge
+   * stati che il disegno osserva.
+   */
+  var travel: (() -> Float)? = null
 }
 
 internal fun fluidSheetIsUndimmed(positionPx: Float, limitPx: Float?): Boolean =
@@ -668,6 +731,41 @@ internal fun fluidSheetZoomBlurFraction(elapsedMillis: Float, slide: Float): Flo
 /** Il fuoco del ritorno parte col congedo, anche quando la molla è ancora vicina alla posa aperta. */
 internal fun fluidSheetZoomContentBlurDp(elapsedMillis: Float, travel: Float, focus: Float): Float =
   maxOf(FluidSheetZoomBlur.value * fluidSheetZoomBlurFraction(elapsedMillis, travel), fluidMenuLensBlurDp(focus))
+
+/**
+ * F8.27 · La corsa di un foglio pagina a viaggio [slide] della molla con cui l'host lo porta in scena. La molla supera
+ * (0,74 / 260: 3% oltre, a 297 ms) e il foglio di sempre la taglia a 1: arrivava in cima a ≈2000 px/s e si fermava di colpo
+ * nel fotogramma dopo. Qui l'ultimo quinto è un arrivo morbido (una cubica con la stessa pendenza all'ingresso e zero
+ * all'arrivo): il foglio è al 99% a 198 ms come prima (Apple: 95% a 200 ms, WWDC25 219), atterra fermo in cima a 222 ms e
+ * non la supera mai, nemmeno mentre la molla è oltre (i contenitori non rimbalzano). Monotona: la corsa non torna
+ * indietro mentre la molla rientra. Pura.
+ */
+internal fun fluidPageSheetTravel(slide: Float): Float {
+  val s = slide.finiteOr(1f)
+  if (s <= FluidPageSheetLanding) return s.coerceAtLeast(0f)
+  if (s >= 1f) return 1f
+  val u = (s - FluidPageSheetLanding) / (1f - FluidPageSheetLanding)
+  return FluidPageSheetLanding + (1f - FluidPageSheetLanding) * (u + u * u - u * u * u)
+}
+
+/** Dove comincia l'arrivo morbido del foglio pagina ([fluidPageSheetTravel]): l'ultimo quinto della corsa. A occhio. */
+internal const val FluidPageSheetLanding: Float = 0.8f
+
+/**
+ * F8.27 · La discesa di un foglio pagina alto [height], abbassato dal dito di [sinkPx] e in scena per [course]
+ * ([fluidPageSheetTravel]): l'uscita dell'host porta il foglio **da dove l'ha lasciato il dito** al fondo, invece di
+ * sommare la sua corsa intera a quella del dito. Sommate, lasciato col dito il foglio usciva in tre fotogrammi (≈70 ms, un
+ * passo di 970 px su 1800). Col dito fermo (`sinkPx = 0`) e col foglio in scena (`course = 1`) è la traslazione di sempre.
+ * Pura.
+ */
+internal fun fluidPageSheetTranslation(sinkPx: Float, height: Float, course: Float): Float =
+  sinkPx + (height - sinkPx) * (1f - course)
+
+/**
+ * La rigidezza della corsa del dito dopo il rilascio di un foglio pagina: quella della molla d'uscita dei fogli
+ * (`FluidMotion.PopoverExit`, critica), così che il dito si spenga col ritmo dell'uscita che gli subentra.
+ */
+internal const val FluidPageSheetFlingStiffness: Float = 420f
 
 /** L'opacità di un foglio che entra in dissolvenza ([FluidSheetTransition.CrossFade]) a viaggio [slide] della molla. */
 internal fun fluidSheetCrossFadeAlpha(slide: Float): Float = slide.finiteOr(0f).coerceIn(0f, 1f)

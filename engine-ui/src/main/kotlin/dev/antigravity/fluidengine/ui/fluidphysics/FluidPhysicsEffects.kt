@@ -3,9 +3,6 @@ package dev.antigravity.fluidengine.ui.fluidphysics
 import dev.antigravity.fluidengine.ui.fluid.gelPose
 import dev.antigravity.fluidengine.ui.fluid.fluidPressGrowth
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.isSpecified
@@ -1295,17 +1292,14 @@ internal class PhysicsLiquidSurface(
     return largeVeil.next(origin = origin, target = veilGain(target), nowNanos = t)
   }
 
-  // Il vetro annidato, come in `GlassLiquidSurface`: lo dice il nodo (o il fondo), al primo giro degli effetti.
+  // Il vetro annidato, come in `GlassLiquidSurface`: lo dice il nodo (o il fondo), al primo giro degli effetti. Lo legge
+  // solo il corpo, qui negli effetti: un campo semplice. F7.29c (D5): fino a F7.29c c'era anche uno stato, che nessuno
+  // leggeva e che gli effetti scrivevano nel disegno.
   private var nestedSeen = false
-  private var nestedState by mutableStateOf(false)
 
   private fun noteNesting(scope: BackdropEffectScope) {
     val panel = onPanel()
-    val onGlass = (scope as? GlassNestingScope)?.standsOnGlass == true || panel
-    if (onGlass != nestedSeen) {
-      nestedSeen = onGlass
-      nestedState = onGlass
-    }
+    nestedSeen = (scope as? GlassNestingScope)?.standsOnGlass == true || panel
   }
 
   /**

@@ -13,7 +13,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -355,7 +354,7 @@ private fun FluidGroupedRow(
         )
         // La tinta di pressione di una riga si ferma sugli angoli del pezzo, come in un gruppo. Una riga di mezzo
         // e' un rettangolo: niente layer di ritaglio per lei.
-        .then(if (segment == FluidGroupSegment.Middle) Modifier else Modifier.clip(shape))
+        .then(if (segment == FluidGroupSegment.Middle) Modifier else Modifier.fluidClip(shape))
         .then(if (parentSwipeGroup == null) Modifier.observeFluidSwipeGroup(defaultSwipeGroup) else Modifier)
         .then(
           if (!showDivider) {

@@ -81,7 +81,9 @@ class FluidComposerTrayUiTest {
     advance(900)
   }
 
-  private val pdf = hasContentDescription("Quaderno di campo", substring = true) and hasClickAction()
+  // Il riquadro del PDF: per TalkBack si chiama col nome del file, e la X dentro di lui è un tasto suo («Togli Quaderno di
+  // campo», F8.27b). Col nome per intero: «Quaderno di campo» come pezzo di un nome trova anche la X, e i nodi sono due.
+  private val pdf = hasContentDescription("Quaderno di campo") and hasClickAction()
 
   private fun checkTray(width: String) {
     openAssistant()

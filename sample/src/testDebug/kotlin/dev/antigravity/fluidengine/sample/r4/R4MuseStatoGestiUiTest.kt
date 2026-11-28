@@ -113,9 +113,8 @@ class R4MuseStatoGestiUiTest {
     settle()
     // Prima: la lettura trovava «gia' visto» e il foglio spariva per sempre, senza che l'utente l'avesse chiuso.
     assertTrue("dopo la ricreazione il benvenuto e' ancora in scena", state.isShowing)
-    // Il passo dentro il foglio non si salva (l'host dei modali lo compone sotto una chiave che cambia): puo' ripartire
-    // dal primo, ma il foglio c'e'.
-    assertTrue("il foglio si vede", shows("Benvenuto in Note") || shows("Le note su tutti i dispositivi"))
+    // F8.29: l'host dei modali tiene lo stato salvato dentro il foglio, e il benvenuto resta al passo a cui era.
+    assertTrue("il foglio resta al passo 2 di 3", shows("Le note su tutti i dispositivi"))
 
     // Chiuso, non torna: ne' con un'altra ricreazione, ne' alla prossima apertura.
     compose.runOnIdle { state.dismiss() }

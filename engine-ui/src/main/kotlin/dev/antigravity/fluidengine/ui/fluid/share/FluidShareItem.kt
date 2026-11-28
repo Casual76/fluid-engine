@@ -8,6 +8,7 @@ package dev.antigravity.fluidengine.ui.fluid.share
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.ui.graphics.ImageBitmap
 import dev.antigravity.fluidengine.ui.fluid.output.FluidPdfDocument
 import java.io.File
@@ -129,6 +130,25 @@ data class FluidShareItem(
     /** Piu' file insieme (le foto di un album): `SEND_MULTIPLE`. [mimeType] e' il tipo comune (per foto miste «image» con l'asterisco). */
     fun files(uris: List<Uri>, title: String, mimeType: String, sizeBytes: Long? = null, preview: ImageBitmap? = null): FluidShareItem =
       FluidShareItem(title = title, mimeType = mimeType, uris = uris, sizeBytes = sizeBytes, preview = preview)
+
+    /**
+     * F8.29b · L'oggetto del foglio in uno stato che sopravvive alla ricreazione dell'attivita' (la rotazione in un'app
+     * senza `configChanges`, il tema, la lingua, il ritorno con «Non conservare attivita'», il processo ripristinato):
+     *
+     * `var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }`
+     *
+     * Con un `remember` l'oggetto torna null a ogni ricreazione, e null chiude il foglio: il foglio aperto spariva.
+     *
+     * Nel `Bundle` vanno il nome, il tipo, gli Uri, il testo, l'oggetto, il peso, il nome del file, la riga sotto il nome,
+     * i file dell'app e «delicato»; non [preview] (la miniatura si rilegge dal file) ne' [print]. Un oggetto col documento
+     * da stampare, o con piu' di 20 000 caratteri di testo, non si salva: dopo la ricreazione e' null e il foglio resta
+     * chiuso, come prima. Se dopo la ricreazione un file che il foglio mandava non c'e' piu' (la cache svuotata da
+     * Android), il foglio non si riapre e chiama `onDismissRequest`: torna intero o non torna.
+     */
+    val Saver: Saver<FluidShareItem?, Any> = Saver(
+      save = { item -> item?.let { fluidSaveCopy(FluidPreparedCopy(it, emptyList())) } },
+      restore = { saved -> runCatching { fluidRestoreCopy(saved)?.item }.getOrNull() },
+    )
   }
 }
 

@@ -26,7 +26,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareActions
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
@@ -57,6 +60,7 @@ import dev.antigravity.fluidengine.ui.page.LocalSharedPage
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -93,6 +97,8 @@ data class FluidViewerStrings(
   val duplicate: String = "Duplica",
   val delete: String = "Elimina",
   val fileMenu: String = "Mostra le azioni del file",
+  /** F8.27 · La riga del foglio di condivisione che apre il file nell'app che Android usa di serie per quel tipo. */
+  val openInDefaultApp: String = "Apri nell'app predefinita",
 )
 
 internal class ViewerTool(
@@ -134,7 +140,7 @@ internal object ViewerChromeMotion {
     ((if (hidden) HideMillis else ShowMillis) * distance.coerceIn(0f, 1f) * scale).roundToInt()
 }
 
-private enum class ViewerButton { Info, Tools, Done, More, BoardDock, TextShare, TextReading }
+private enum class ViewerButton { Info, Tools, Done, More, BoardDock, TextShare, TextReading, Share }
 private data class ToolButton(val id: String)
 internal val ViewerBoardTopInset = 44.dp
 
@@ -215,8 +221,20 @@ internal fun BoxScope.ViewerChrome(
     if (!wantsFileMenu) null
     else viewerFileMenuEntries(fileActions, info?.actions.orEmpty(), print, onInfo, dock, strings).ifEmpty { null }
   }
+  // F8.27 · Nel foglio (il modo di serie per aprire un file): la X a sinistra, condividi a destra (il foglio di
+  // condivisione, con «Apri nell'app predefinita»), «i» nella fila in basso al posto di condividi.
+  val sheet = LocalViewerSheet.current
+  // F8.27b (trovato da F8.29b): il foglio di condivisione aperto resta aperto quando Android rifà la pagina (una
+  // rotazione, il tema). Si salva solo l'«aperto»: l'oggetto da condividere torna da sé dalle azioni del file.
+  var sharing by rememberSaveable(index) { mutableStateOf(false) }
+  val engineShare = fileActions?.shareItem.takeIf { sheet != null && count > 0 }
   val declarationBase = buildFluidToolbar(onBack) {
     var menu: List<ViewerFileEntry>? = null
+    // L'azione del tasto in alto a destra nel foglio: il foglio di condivisione dell'engine se il file ha un indirizzo,
+    // altrimenti il «Condividi» che l'app ha dato (nella barra, nelle azioni del file o in quelle del pannello).
+    var appShare: (() -> Unit)? = null
+    var infoPlaced = false
+    if (sheet != null) close(onBack, strings.close)
     if (count > 0 && tool == null) {
       if (splitDock) {
         val app = FluidToolbarScope().apply { toolbar(index) }
@@ -229,6 +247,10 @@ internal fun BoxScope.ViewerChrome(
         val share = app.entries.filterIsInstance<FluidToolbarButtonEntry>().firstOrNull {
           it.placement == FluidToolbarPlacement.BottomBar && (it.icon == FluidIcons.IosShare || it.icon == FluidIcons.Share)
         }
+        // F8.27: nel foglio condividi sta in alto a destra; il posto a destra della fila va a «i».
+        val dockShare = if (sheet != null) null else share
+        if (sheet != null) appShare = share?.onClick
+        val sheetShareLabel = strings.share.takeIf { sheet != null && (engineShare != null || share != null || fileActions?.share != null) }
         val archiveSearch = page.entries.filterIsInstance<FluidToolbarButtonEntry>().firstOrNull {
           isArchive && it.id == CustomPresetButton.Find
         }
@@ -238,7 +260,7 @@ internal fun BoxScope.ViewerChrome(
           it.id == ViewerTypeActionsId || it.icon == FluidIcons.MoreHoriz && it.menu != null
         }
         menu = fileMenu(viewerEntryLabels(page.entries.filter { it.declaresBottomAction(false) && it !== typeEntry }) +
-          listOfNotNull(share?.label))
+          listOfNotNull(share?.label, sheetShareLabel))
         // «•••» tiene solo le azioni del tipo: quelle del file stanno nel titolo, senza doppioni.
         val typeMenu = typeEntry?.withoutMenuLabels(menu?.mapTo(HashSet()) { it.label }.orEmpty())
         entries += app.entries.filterNot { it === share }
@@ -276,17 +298,39 @@ internal fun BoxScope.ViewerChrome(
             entries += center.flatMap { (it as? FluidToolbarGroupEntry)?.children ?: listOf(it) }
           } else entries += center
           if (textDock) {
-            if (share != null) group(ViewerButton.TextShare) { entries += share }
+            if (sheet != null && onInfo != null) {
+              group(ViewerButton.TextShare) { button(ViewerButton.Info, FluidIcons.Info, strings.info, onInfo) }
+              infoPlaced = true
+            } else if (dockShare != null) group(ViewerButton.TextShare) { entries += dockShare }
             flexibleSpacer()
           } else {
             flexibleSpacer()
-            (archiveSearch ?: share)?.let { entries += it }
+            when {
+              archiveSearch != null -> entries += archiveSearch
+              sheet != null && onInfo != null -> {
+                button(ViewerButton.Info, FluidIcons.Info, strings.info, onInfo)
+                infoPlaced = true
+              }
+              dockShare != null -> entries += dockShare
+            }
           }
         }
       } else {
         toolbar(index)
         preset?.invoke(this)
-        menu = fileMenu(viewerEntryLabels(entries.filter { it.declaresBottomAction(false) }))
+        var sheetShareLabel: String? = null
+        if (sheet != null) {
+          // F8.27: il «Condividi» che l'app mette nella fila sale in alto a destra (se l'engine non ha il suo foglio).
+          val bottomShare = entries.filterIsInstance<FluidToolbarButtonEntry>().firstOrNull {
+            it.placement == FluidToolbarPlacement.BottomBar && (it.icon == FluidIcons.IosShare || it.icon == FluidIcons.Share)
+          }
+          if (bottomShare != null) {
+            entries.remove(bottomShare)
+            appShare = bottomShare.onClick
+          }
+          if (engineShare != null || appShare != null || fileActions?.share != null) sheetShareLabel = strings.share
+        }
+        menu = fileMenu(viewerEntryLabels(entries.filter { it.declaresBottomAction(false) }) + listOfNotNull(sheetShareLabel))
       }
     }
     val fileEntries = menu
@@ -309,8 +353,19 @@ internal fun BoxScope.ViewerChrome(
       // Senza niente da dire non c'e' la seconda riga: il nome resta al centro della barra.
       if (line.isNotEmpty()) subtitle(line)
     }
-    if (tool == null && onInfo != null) button(ViewerButton.Info, FluidIcons.Info, strings.info,
-      placement = FluidToolbarPlacement.Trailing, onClick = onInfo)
+    if (tool == null && onInfo != null && !infoPlaced) button(ViewerButton.Info, FluidIcons.Info, strings.info,
+      placement = if (sheet != null && !splitDock) FluidToolbarPlacement.BottomBar else FluidToolbarPlacement.Trailing,
+      onClick = onInfo)
+    if (sheet != null && tool == null && count > 0) {
+      val shareClick: (() -> Unit)? = when {
+        engineShare != null -> ({ sharing = true })
+        appShare != null -> appShare
+        fileActions?.share != null -> fileActions.share
+        else -> info?.actions?.firstOrNull { it.label == strings.share }?.onClick
+      }
+      if (shareClick != null) button(ViewerButton.Share, FluidIcons.IosShare, strings.share,
+        placement = FluidToolbarPlacement.Trailing, onClick = { runFileAction(shareClick) })
+    }
     group(ViewerButton.Tools, placement = FluidToolbarPlacement.BottomBar) {
       if (tool == null) {
         if (count > 0) for (item in tools) button(ToolButton(item.id), item.icon, item.label, { select(item.id) })
@@ -361,6 +416,19 @@ internal fun BoxScope.ViewerChrome(
     if (!anchored) {
       if (search?.occupiesBottom != true) FluidBottomBar(declaration, backdrop, minimize, Modifier.align(Alignment.BottomCenter))
       if (search != null) FluidToolbarSearchOverlay(search, declaration, backdrop, minimize)
+    }
+    // F8.27: il foglio di condivisione del tasto in alto a destra, nato dal tasto, con «Apri nell'app predefinita».
+    if (engineShare != null) {
+      val context = LocalContext.current
+      val openDefault = remember(context, strings.openInDefaultApp) {
+        FluidShareActions.openInDefaultApp(context, strings.openInDefaultApp)
+      }
+      FluidShareSheet(
+        item = engineShare.takeIf { sharing },
+        onDismissRequest = { sharing = false },
+        source = rememberFluidToolbarTransitionSource(ViewerButton.Share),
+        actions = listOf(openDefault),
+      )
     }
     if (actionFailed && visible) Text(strings.actionFailed,
       Modifier.align(Alignment.BottomCenter).padding(bottom = viewerBottomCapsuleTop() + 16.dp)
@@ -492,16 +560,37 @@ internal fun BoxScope.ViewerInfo(
   }
 }
 
-/** Restore status and navigation visibility independently, including the host's original icon contrast. */
+/**
+ * Restore status and navigation visibility independently, including the host's original icon contrast.
+ *
+ * F7.33f (scelta di Alessio, D6 di F7.33: B) · **L'ora e le icone di sistema seguono la striscia della barra in alto**
+ * ([bar]), come in `FluidScreen` e come Quick Look di iOS 26: scure sopra un file chiaro (la carta di una foto, una pagina
+ * bianca, anche in tema scuro), chiare sopra una foto scura. La decisione è quella della barra, con la sua sonda e i suoi
+ * tempi (il giro di F7.33, la rilettura quando la pagina cambia da sola di F7.33e): le icone cambiano una volta per giro,
+ * nel fotogramma in cui il titolo della barra è trasparente. Finché la barra non ha letto, o senza la sonda (sotto
+ * Android 13, `Classic`), il lato di partenza di sempre: chiare sulle foto, del tema sul resto; fra due letture (una
+ * pagina che arriva, lo zoom di una rotta) resta l'ultima decisione, senza ripassare dal lato di partenza. Prima il
+ * visore le fissava dal tipo di file: sul Tab S9, in scuro, l'ora era bianca sopra il PDF bianco.
+ *
+ * Le scrive il tema che governa la finestra (`FluidStatusBarSide.cover`): così una rotazione o un cambio di tema col
+ * visore aperto non le rimette del tema, e all'uscita torna la richiesta della schermata sotto. Senza un tema che governa
+ * la finestra le scrive il visore e le rimette com'erano.
+ */
 @Composable
 @Suppress("DEPRECATION")
-internal fun ViewerSystemBars(visible: Boolean, photo: Boolean) {
+internal fun ViewerSystemBars(visible: Boolean, photo: Boolean, sheet: Boolean = false, bar: FluidBarShadeSink? = null) {
   val window = LocalActivity.current?.window ?: return
   val view = LocalView.current
   val light = !photo && MaterialTheme.colorScheme.surface.luminance() > 0.5f
   val controller = remember(window, view) { WindowCompat.getInsetsController(window, view) }
-  val status = WindowInsetsCompat.Type.statusBars()
+  // F8.27: nel foglio la barra di stato sta sopra la pagina dell'app scurita, non sopra il file: resta com'è (visibile,
+  // coi colori dell'app). Il visore governa solo la barra di navigazione, che sta sopra il fondo del file. F7.33f: come
+  // il foglio di Mail di iOS 26 (WWDC25 284, f25405–f25425): l'ora resta quella dell'app sopra la pagina scurita.
+  val status = if (sheet) 0 else WindowInsetsCompat.Type.statusBars()
   val navigation = WindowInsetsCompat.Type.navigationBars()
+  val side = if (sheet) null else LocalFluidStatusBarSide.current
+  // Nessun tema governa la finestra: le icone della barra di stato le scrive il visore, e le rimette all'uscita.
+  val ownsStatusIcons = !sheet && side == null
   DisposableEffect(window, view) {
     val original = ViewCompat.getRootWindowInsets(view)
     // Before R a gesture bar can have no inset even when requested. Preserve the actual window flags.
@@ -513,15 +602,29 @@ internal fun ViewerSystemBars(visible: Boolean, photo: Boolean) {
     val statusLight = controller.isAppearanceLightStatusBars
     val navigationLight = controller.isAppearanceLightNavigationBars
     onDispose {
-      if (statusVisible) controller.show(status) else controller.hide(status)
+      if (!sheet) if (statusVisible) controller.show(status) else controller.hide(status)
       if (navigationVisible) controller.show(navigation) else controller.hide(navigation)
-      controller.isAppearanceLightStatusBars = statusLight
+      if (ownsStatusIcons) controller.isAppearanceLightStatusBars = statusLight
       controller.isAppearanceLightNavigationBars = navigationLight
     }
   }
   LaunchedEffect(controller, visible, light) {
-    controller.isAppearanceLightStatusBars = light
     controller.isAppearanceLightNavigationBars = light
     if (visible) controller.show(status or navigation) else controller.hide(status or navigation)
   }
+  if (sheet) return
+  val start by rememberUpdatedState(light)
+  val owner = remember { Any() }
+  LaunchedEffect(controller, side, owner, bar) {
+    snapshotFlow { fluidStatusBarLightOver(bar?.shade) to start }.collect { (decided, fallback) ->
+      if (decided != null) bar?.lastStatusLight = decided
+      val lightIcons = bar?.lastStatusLight ?: fallback
+      if (side != null) {
+        side.cover(owner, darkUnder = !lightIcons)
+      } else {
+        controller.isAppearanceLightStatusBars = lightIcons
+      }
+    }
+  }
+  if (side != null) DisposableEffect(side, owner) { onDispose { side.uncover(owner) } }
 }

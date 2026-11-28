@@ -53,13 +53,13 @@ fun Modifier.fluidViewerThumbnail(thumbnail: FluidViewerThumbnail, shape: Shape 
 
 private const val PageKey = "fluid.viewer.currentPage"
 
-private class ViewerRoute(
+internal class ViewerRoute(
   val entry: NavBackStackEntry,
   val initial: Int,
   val thumbnail: (Int) -> FluidViewerThumbnail?,
 )
 
-private val LocalViewerRoute = staticCompositionLocalOf<ViewerRoute?> { null }
+internal val LocalViewerRoute = staticCompositionLocalOf<ViewerRoute?> { null }
 
 /**
  * Register the destination on a FluidNavHost. [initial] resolves the file requested by a deep link.
@@ -140,10 +140,14 @@ fun FluidFileViewer(
   }
   val openInfo = { if (hasInfo) infoOpen = true }
   val toggle = { chromeVisible = !chromeVisible }
+  // F8.27: dentro il foglio (il modo di serie per aprire un file) la X e il back, finiti pannello e strumento, chiudono il
+  // foglio con la sua uscita; l'app lo sa a uscita finita.
+  val sheet = LocalViewerSheet.current
   val goBack = {
     when {
       infoOpen -> infoOpen = false
       tool != null -> selected = null
+      sheet != null -> sheet.close()
       else -> onBack()
     }
   }
@@ -151,6 +155,12 @@ fun FluidFileViewer(
   val pageSpace = LocalSharedPage.current
   val density = LocalDensity.current.density
   val dismissState = rememberUpdatedState(infoOpen || tool != null)
+  // F8.27: nel foglio, col pannello info o uno strumento aperti il dito in giu' e' loro: il foglio resta (come la rotta,
+  // che col pannello aperto non si chiude dal dito).
+  if (sheet != null) DisposableEffect(sheet) {
+    sheet.holds.value = { dismissState.value }
+    onDispose { sheet.holds.value = { false } }
+  }
   val mediaDismiss = remember { mutableStateOf(false) }
   DisposableEffect(pageSpace, density) {
     pageSpace?.host?.verticalDismissRelease?.set(pageSpace.page) { travel, speed ->
@@ -169,10 +179,13 @@ fun FluidFileViewer(
   }
 
   val backdrop = rememberGlassBackdrop()
+  val barShade = remember { FluidBarShadeSink() }
   val presetBar = remember { ViewerPresetBar() }
   // F8.17: l'accessorio della pagina (il tasto di «Leggi testo»), nello spazio dello schermo.
   val accessories = remember { ViewerAccessories() }
-  val outerModal = LocalFluidGlassModalHostState.current
+  // F8.27: nel foglio il visore ha il suo host, come da solo: il menu del nome, il pannello info e il foglio di
+  // condivisione stanno dentro il foglio e campionano il file, non la pagina dell'app scurita sotto.
+  val outerModal = LocalFluidGlassModalHostState.current.takeIf { sheet == null }
   val modal = outerModal ?: rememberFluidGlassModalHostState()
   // Opening a file can start asynchronous work in the owner's registry. A speculative pager
   // subcomposition may be discarded: it must not be the first caller that opens the file.
@@ -337,12 +350,15 @@ fun FluidFileViewer(
         }
       }
       if (pager != null) ViewerAccessory(accessories, index, chromeVisible && tool == null && !infoOpen, backdrop)
+      // F7.33f: la barra in alto (la sua o quella dell'host) dice qui la sua decisione, per l'ora e le icone di sistema.
       BlackMediaAppearance(photo) {
+        CompositionLocalProvider(LocalFluidBarShadeSink provides barShade) {
         ViewerChrome(index, count, ink, chromeVisible, backdrop, toolbar, available, tool,
         select = { selected = it }, onBack = goBack, onInfo = openInfo.takeIf { hasInfo }, strings = strings,
           preset = presetBar.of(index), width = maxWidth, fileName = suppliedInfo?.file?.name,
           documentRoute = documentRoute, file = file, info = suppliedInfo, fileActions = pageActions[index],
           print = printFor(index), onHideControls = { chromeVisible = false })
+        }
       }
       // F7.33d: il livello dello schermo della pagina (il menu della selezione di «Leggi testo»), fuori dalla sorgente.
       // F7.33d2: sopra il telaio, sotto il pannello informazioni e i modali. Sotto il telaio la striscia della barra in alto
@@ -357,7 +373,7 @@ fun FluidFileViewer(
       if (outerModal == null) FluidGlassModalHost(modal, backdrop)
     }
   }
-  if (front && !LocalFluidPagePreparing.current) ViewerSystemBars(chromeVisible, photo)
+  if (front && !LocalFluidPagePreparing.current) ViewerSystemBars(chromeVisible, photo, sheet = sheet != null, bar = barShade)
 }
 
 /**
@@ -409,10 +425,18 @@ internal fun Modifier.viewerBackdrop(color: Color, fullyArrivedOnly: Boolean = f
 internal fun viewerUnanchoredOpacity(exit: Float): Float = 1f - exit.coerceIn(0f, 1f)
 
 /**
- * Standalone variant. With [onDismissRequest], a downward drag or an inward pinch at 1× shrinks the
- * media into the underlying app and calls the owner after the exit. Pass null, or use the overload
- * without the callback, to leave standalone dismissal off. Inside a page host its route owns dismissal.
- * [onBack] continues to handle the explicit back button. Video playback controls stay outside the zoom.
+ * The viewer outside a route, with its own dismissal: [onDismissRequest] arrives **after the exit** (the app can then
+ * remove the viewer from composition without cutting the animation). Pass null, or use the overload without the
+ * callback, to leave standalone dismissal off.
+ *
+ * F8.27 · [presentation] chooses the form. **[FluidViewerPresentation.Sheet] is the default** (Alessio, 28/11/2026, like
+ * Quick Look in Mail on iOS 26): a sheet from the bottom up to the status bar, the page behind dimmed, the X at the top
+ * left, the share sheet (with «Apri nell'app predefinita») at the top right, «i» and the other commands at the bottom;
+ * it closes with the X, back, or a pull down when the content does not want the finger (a photo at 1×, a document at its
+ * top, no info panel open). It needs a `FluidGlassModalHost`; without one it falls back to the overlay.
+ * [FluidViewerPresentation.Overlay] is the overlay of before: a downward drag or an inward pinch at 1× shrinks the media
+ * into the underlying app; inside a page host its route owns dismissal. Grids that open from a thumbnail use
+ * [fluidFileViewerRoute] (the zoom). [onBack] still handles the explicit back button of the overlay.
  */
 @Composable
 fun FluidFileViewer(
@@ -429,10 +453,16 @@ fun FluidFileViewer(
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
   onDismissRequest: (() -> Unit)?,
+  presentation: FluidViewerPresentation = FluidViewerPresentation.Sheet,
 ) {
   val body: @Composable (Modifier) -> Unit = { slot ->
     FluidFileViewer(count, initial, content, toolbar, tools, info, onBack, slot, onPageChange, strings, fileActions,
       renderContent)
+  }
+  if (onDismissRequest != null && presentation == FluidViewerPresentation.Sheet &&
+    LocalFluidGlassModalHostState.current != null) {
+    ViewerSheet(onDismissRequest, paneTitle = strings.file) { body(modifier) }
+    return
   }
   if (onDismissRequest == null || LocalSharedPage.current != null) {
     body(modifier)

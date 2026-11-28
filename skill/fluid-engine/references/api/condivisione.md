@@ -131,6 +131,13 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `val LocalFluidQrEncoder: ProvidableCompositionLocal<FluidQrEncoder?>` — Il codificatore dei QR della composizione; null (di serie) toglie «Mostra come QR» dal foglio.
 - `@Composable fun FluidQrCode(matrix: FluidQrMatrix, contentDescription: String?, modifier: Modifier = Modifier, color: Color = Color.Black, background: Color = Color.White)` — Un QR disegnato: moduli [color] su [background], con la zona vuota di 4 moduli che i lettori chiedono (ISO/IEC 18004). Il codice si fa bitmap una volta sola, un pixel per modulo, e si ingrandisce senza filtro: i bordi restano netti a ogni taglia, e un ridisegno non ricalcola niente. Il contrasto e' quello dell'app: [color] scuro su [background] chiaro, mai il contrario (molti lettori non leggono un QR invertito).
 
+## `engine-ui/ui/fluid/share/FluidShareActions.kt`
+
+- `object FluidShareActions` — Azioni pronte per il foglio di condivisione ([FluidShareSheet], parametro `actions`).
+  - `const val OpenInDefaultAppId: String` — L'`id` di [openInDefaultApp], anche per i tag di prova ([FluidShareSheetTags.action]).
+  - `fun openInDefaultApp(context: Context, title: String = "Apri nell'app predefinita", icon: ImageVector = FluidIcons.OpenInNew): FluidShareAction` — F8.27 · **«Apri nell'app predefinita»** (la scelta di Alessio del 28/11 per il foglio del visore): il file nell'app che Android usa di serie per quel tipo (`ACTION_VIEW` sull'Uri e sul tipo, col permesso di lettura). Se non c'è un'app di serie, Android chiede quale usare (e se l'utente ne sceglie una «Sempre», la prossima volta va lì); se nessuna app apre quel tipo, Android lo dice nel suo foglio.
+  - `fun defaultAppIntent(item: FluidShareItem): Intent?` — L'intent di [openInDefaultApp] per [item], o null se l'oggetto non ha un file. Puro, per le prove.
+
 ## `engine-ui/ui/fluid/share/FluidShareFiles.kt`
 
 - `class FluidShareFileProvider : FileProvider()` — Il FileProvider dell'engine per cio' che l'app manda fuori (4.0, F8.10): le immagini da condividere, i PDF, le copie preparate. Una sottoclasse propria, con l'autorita' `<applicationId>.fluid.share`, cosi' non litiga con il `FileProvider` che l'app dichiara gia' (due provider con lo stesso nome di classe non si fondono nel manifest).
@@ -175,6 +182,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `fun file(context: Context, file: File, mimeType: String, preview: ImageBitmap? = null, title: String = file.name): FluidShareItem` — Un file qualsiasi dell'app. Nella cartella dell'engine ([FluidShareFiles.newFile]) l'Uri c'e' subito; altrove (una foto in `filesDir`, un documento dell'app) il file resta in [localFiles] e si copia quando si condivide. Non lancia mai: un file che non c'e' o non si legge lo dice il foglio, al posto delle azioni.
     - `fun files(context: Context, files: List<File>, title: String, mimeType: String, preview: ImageBitmap? = null): FluidShareItem` — Piu' file dell'app insieme, dentro o fuori la cartella dell'engine, come [file]: quelli fuori si copiano quando si condivide.
     - `fun files(uris: List<Uri>, title: String, mimeType: String, sizeBytes: Long? = null, preview: ImageBitmap? = null): FluidShareItem` — Piu' file insieme (le foto di un album): `SEND_MULTIPLE`. [mimeType] e' il tipo comune (per foto miste «image» con l'asterisco).
+    - `val Saver: Saver<FluidShareItem?, Any>` — F8.29b · L'oggetto del foglio in uno stato che sopravvive alla ricreazione dell'attivita' (la rotazione in un'app senza `configChanges`, il tema, la lingua, il ritorno con «Non conservare attivita'», il processo ripristinato):
 
 ## `engine-ui/ui/fluid/share/FluidShareSheet.kt`
 

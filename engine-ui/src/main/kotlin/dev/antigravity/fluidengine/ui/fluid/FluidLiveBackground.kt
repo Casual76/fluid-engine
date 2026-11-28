@@ -8,6 +8,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -29,6 +31,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
@@ -138,7 +141,46 @@ class FluidLiveBackgroundState internal constructor() {
     internal set
 
   internal var seconds by mutableFloatStateOf(FluidLiveBackgroundDefaults.RestSeconds)
+
+  /**
+   * F7.38 · L'istante che vede il vetro sopra lo sfondo, quando l'engine lo tiene separato da quello che si vede
+   * ([FluidLiveAmbientLayers]): avanza un passo su [FluidLiveGlass.Every]. Altrove non lo legge nessuno.
+   */
+  internal var glassSeconds by mutableFloatStateOf(FluidLiveBackgroundDefaults.RestSeconds)
+
+  /** F7.38 · Quanti istanti nuovi ha visto il vetro (per le prove, come [framesDrawn]). */
+  internal var glassFramesDrawn: Long = 0L
 }
+
+/**
+ * F7.38 · Il ritmo dello sfondo vivo **sotto il vetro** della pagina, separato da quello che si vede.
+ *
+ * Sul Tab S9 (tablet-r8, 28/11/2026) la pagina «sfondi vivi» perdeva circa 245 fotogrammi su 390 in 10 s. A ogni passo
+ * dello sfondo (30 al secondo) cambiava la sorgente che il vetro campiona, e con lei si rifaceva **tutto** il vetro della
+ * pagina: le cinque catture dei gruppi e del segmentato con le loro sfocature (una trentina di passate), il corpo della lista
+ * che le contiene (uno strato a schermo intero) e la barra. Circa 10 ms di RenderThread a fotogramma, con la CPU che fra un
+ * passo e l'altro torna lenta (1,45 GHz; gli stessi fotogrammi in fila, a 2,4 GHz, costavano 6,8 ms).
+ *
+ * Lo sfondo è lentissimo: l'alone più svelto fa 30 pixel al secondo sul telefono, 72 sul tablet in orizzontale, su gradienti
+ * larghi mille pixel; l'onda più svelta 20. Sotto la smerigliatura del vetro un passo di 3–7 pixel ogni 100 ms non si vede
+ * (meno di un livello di colore). Così il vetro legge lo sfondo **un passo su tre** (10 Hz), in un fotogramma suo a metà fra
+ * due passi visibili, e lo sfondo che si vede resta a 30 Hz e in tempo: il fotogramma pesante, se arriva tardi, non porta
+ * niente che si muova.
+ */
+internal object FluidLiveGlass {
+  /** Un passo del vetro ogni [Every] passi dello sfondo: a 30 Hz, 10 al secondo. */
+  const val Every: Int = 3
+
+  /**
+   * Mentre la pagina scorre (chi la possiede lo dice con `held`) il vetro non rilegge lo sfondo: lo scorrimento rifà già il
+   * corpo e la barra a ogni fotogramma, e un passo del vetro in più è il fotogramma che cade. Al più ogni 1000 ms lo rilegge
+   * lo stesso: in un secondo l'alone si sposta di 30–72 pixel, ancora sotto il livello di colore sotto la smerigliatura, e il
+   * ritorno alla fine non fa un salto.
+   */
+  const val HeldRefreshMillis: Long = 1_000L
+}
+
+private val NeverHeld: () -> Boolean = { false }
 
 /** Lo stato di uno sfondo vivo, da passare a [FluidLiveBackgroundCanvas] quando lo si vuole leggere. */
 @Composable
@@ -157,6 +199,9 @@ fun rememberFluidLiveBackgroundState(): FluidLiveBackgroundState = remember { Fl
  *   nessuna allocazione per fotogramma, nessuna ricomposizione (il tempo si legge nel disegno), e il tempo avanza a
  *   [frameRateHz] (30 di serie), non a ogni fotogramma dello schermo. Sotto il vetro è una sorgente che cambia: il costo
  *   misurato è nel rapporto di F8.11.
+ * - **Sotto il vetro, meglio dal fondale.** Messo a mano in un `Box` sotto un `glassBackdropSource`, il vetro lo rilegge a
+ *   ogni passo, e ogni passo rifà tutto il vetro che c'è sopra. Con `FluidScreen(ambient = FluidAmbient(…, live = …))` o
+ *   [FluidAmbientSurface] l'engine tiene separato quello che vede il vetro, che avanza un passo su tre (F7.38).
  * - È decorativo: TalkBack non lo vede.
  *
  * @param intensity quanto colore: 1 pieno, 0 il fondo piatto (il fotogramma resta opaco).
@@ -172,34 +217,116 @@ fun FluidLiveBackgroundCanvas(
 ) {
   val scheme = MaterialTheme.colorScheme
   val colors = remember(scheme, tone, intensity) { liveColors(scheme, tone, intensity) }
+  LiveClock(state, frameRateHz, glassEvery = 0, glassHeld = NeverHeld)
+  LiveCanvas(background, modifier, colors, state, glass = false)
+}
+
+/**
+ * F7.38 · Lo sfondo vivo di un fondale ([FluidAmbient.live]) con la sua registrazione per il vetro, in due strati: quello
+ * che il vetro campiona ([source]: registrato e non mostrato) avanza un passo su [FluidLiveGlass.Every], quello che si
+ * vede a 30 Hz, in uno strato suo fuori dalla sorgente. Perché e numeri in [FluidLiveGlass].
+ *
+ * Lo strato che si vede deve essere suo: senza, un passo ridisegnerebbe il contenitore, e con lui la registrazione della
+ * sorgente, cioè tutto il vetro. Non è fuori schermo: il suo disegno costa poche operazioni (cinque gradienti, tre
+ * tracciati, novanta puntini) e una texture a schermo intero in più non vale la memoria.
+ *
+ * @param held vero mentre la pagina scorre: il vetro intanto non rilegge lo sfondo (al più ogni
+ *   [FluidLiveGlass.HeldRefreshMillis]).
+ */
+@Composable
+internal fun FluidLiveAmbientLayers(
+  background: FluidLiveBackground,
+  source: GlassBackdropState,
+  tone: FluidHeroTone,
+  intensity: Float,
+  held: () -> Boolean = NeverHeld,
+  state: FluidLiveBackgroundState = rememberFluidLiveBackgroundState(),
+) {
+  val scheme = MaterialTheme.colorScheme
+  val colors = remember(scheme, tone, intensity) { liveColors(scheme, tone, intensity) }
+  LiveClock(state, FluidLiveBackgroundDefaults.FrameRateHz, glassEvery = FluidLiveGlass.Every, glassHeld = held)
+  // Quello che il vetro campiona: lo stesso disegno all'istante del vetro. Alfa zero: la finestra non lo compone (Android
+  // salta un nodo trasparente), la registrazione della sorgente lo tiene lo stesso, e la tiene opaca.
+  Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0f }.glassBackdropSource(source)) {
+    LiveCanvas(background, Modifier.fillMaxSize(), colors, state, glass = true)
+  }
+  LiveCanvas(background, Modifier.fillMaxSize().graphicsLayer(), colors, state, glass = false)
+}
+
+/**
+ * L'orologio dello sfondo: avanza [FluidLiveBackgroundState.seconds] a [frameRateHz] e, con [glassEvery] sopra zero,
+ * [FluidLiveBackgroundState.glassSeconds] un passo su [glassEvery], in un fotogramma a metà fra due passi visibili (su uno
+ * schermo a 30 Hz, dove in mezzo non c'è posto, nel fotogramma del passo visibile dopo).
+ */
+@Composable
+private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEvery: Int, glassHeld: () -> Boolean) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val power = rememberPowerConditions()
   val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
   val running = !reduced && !power.saving && !power.batteryLow && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
-  LaunchedEffect(running, frameRateHz, state) {
+  val held by rememberUpdatedState(glassHeld)
+  LaunchedEffect(running, frameRateHz, state, glassEvery) {
     state.isRunning = running
     if (!running) {
       // Fermo: col movimento ridotto la posa di riposo; negli altri casi resta dov'era, e ripartirà da lì.
       if (reduced) state.seconds = FluidLiveBackgroundDefaults.RestSeconds
+      // Il vetro raggiunge la posa che si vede: da fermi sono lo stesso istante.
+      if (glassEvery > 0) state.glassSeconds = state.seconds
       return@LaunchedEffect
     }
     val periodNanos = 1_000_000_000L / frameRateHz.coerceIn(1, 120)
     var origin = Long.MIN_VALUE
     val resumeAt = state.seconds
+    fun secondsAt(now: Long): Float = (((now - origin) / 1e9) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
+    var steps = 0
+    var glassAt = Long.MIN_VALUE
     while (true) {
-      withFrameNanos { now ->
+      val stepAt = withFrameNanos { now ->
         if (origin == Long.MIN_VALUE) origin = now - (resumeAt * 1e9f).toLong()
-        state.seconds = (((now - origin) / 1e9) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
+        state.seconds = secondsAt(now)
         state.framesDrawn++
+        now
+      }
+      var spent = 0L
+      if (glassEvery > 0 && ++steps % glassEvery == 0 &&
+        (glassAt == Long.MIN_VALUE || !held() || stepAt - glassAt >= FluidLiveGlass.HeldRefreshMillis * 1_000_000L)
+      ) {
+        // Il passo del vetro in un fotogramma suo, circa a metà del periodo: il passo che si vede non lo aspetta mai.
+        delay(periodNanos * 3 / 10 / 1_000_000)
+        val glassStep = withFrameNanos { now ->
+          state.glassSeconds = secondsAt(now)
+          state.glassFramesDrawn++
+          // Su uno schermo lento (il Tab S9 fermo va a 30 Hz) fra due passi non c'è un fotogramma libero: quello del vetro
+          // è già l'ora del passo visibile, e lo fa lui, invece di spingerlo al fotogramma dopo.
+          if (now - stepAt >= periodNanos * 8 / 10) {
+            state.seconds = state.glassSeconds
+            state.framesDrawn++
+          }
+          now
+        }
+        glassAt = glassStep
+        // Se il passo visibile l'ha fatto il fotogramma del vetro, il periodo riparte da lì.
+        spent = if (glassStep - stepAt >= periodNanos * 8 / 10) 0L else glassStep - stepAt
       }
       // Non si chiede un fotogramma a ogni vsync: si dorme quasi tutto il periodo e si prende il vsync dopo. A 120 Hz il
-      // passo cade fra 27 e 35 ms, a 60 e a 30 Hz su 33,3.
-      delay(periodNanos * 8 / 10 / 1_000_000)
+      // passo cade fra 27 e 35 ms, a 60 e a 30 Hz su 33,3; il passo del vetro, quando c'è, sta dentro lo stesso periodo.
+      delay(((periodNanos * 8 / 10 - spent) / 1_000_000).coerceAtLeast(0L))
     }
   }
+}
+
+/** Il disegno dello sfondo, all'istante che si vede o a quello del vetro ([glass]). */
+@Composable
+private fun LiveCanvas(
+  background: FluidLiveBackground,
+  modifier: Modifier,
+  colors: LiveColors,
+  state: FluidLiveBackgroundState,
+  glass: Boolean,
+) {
   val draw = Modifier.drawWithCache {
     val painter = CanvasLive(background, size.width, size.height, colors)
-    onDrawBehind { painter.draw(this, state.seconds) }
+    onDrawBehind { painter.draw(this, if (glass) state.glassSeconds else state.seconds) }
   }
   Box(modifier.then(draw).semantics { hideFromAccessibility() })
 }

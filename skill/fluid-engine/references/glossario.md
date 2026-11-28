@@ -55,6 +55,7 @@ c'è cosa vogliono dire. Per l'implementazione, la scheda indicata.
 
 | parola | significato |
 |---|---|
+| **Aria** | l'assistente delle app Pampa, col suo nome (F9.11): nei testi per la persona l'assistente è Aria («Chiedi ad Aria»), **PampAI** è l'app dove sta («Installa PampAI»); regole ed esempi in `moduli/ai-bridge.md`, «Aria e PampAI» |
 | **BYOK** | *bring your own key*: le chiavi dei provider (Groq, Gemini, OpenRouter) sono dell'utente e stanno cifrate nel Keystore |
 | **tool** (`AiTool<C>`) | una funzione che l'assistente può chiamare, col contesto `C` dell'app |
 | **gruppo** (`AiToolGroup`) | un insieme di tool: il router sceglie il gruppo, l'orchestratore i tool |

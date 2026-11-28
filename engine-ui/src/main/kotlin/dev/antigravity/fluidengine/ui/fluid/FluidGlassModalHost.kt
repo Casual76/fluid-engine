@@ -28,7 +28,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -167,12 +170,42 @@ class FluidGlassModalHostState internal constructor() {
     snapshotFlow { !rootOnScreen }.first { it }
   }
 
+  /** F8.29 · I nomi dello stato salvato delle voci tolte, da buttare dopo la prossima composizione ([dropOrphans]). */
+  private val orphans = ArrayList<String>()
+
   internal fun register(entry: FluidGlassModalEntry) {
-    if (entries.none { it === entry }) entries.add(entry)
+    if (entries.any { it === entry }) return
+    entry.saved = FluidModalSavedKey(freeSavedName(entry.declaration))
+    entries.add(entry)
   }
 
   internal fun unregister(entry: FluidGlassModalEntry) {
-    entries.removeAll { it === entry }
+    if (entries.removeAll { it === entry }) entry.saved?.let { orphans += it.name }
+  }
+
+  /**
+   * Il primo nome libero per una voce dichiarata in [declaration]: il punto, e un numero per due voci nate nello stesso
+   * punto (una lista senza `key`, un modale rifatto mentre quello di prima esce ancora).
+   */
+  private fun freeSavedName(declaration: Long): String {
+    val base = declaration.toString(36)
+    var slot = 0
+    while (true) {
+      val name = "$base.$slot"
+      if (entries.none { it.saved?.name == name }) return name
+      slot++
+    }
+  }
+
+  /**
+   * F8.29 · Butta lo stato salvato delle voci tolte, se nessuna voce viva ha preso il loro nome. Lo chiama l'host dopo una
+   * composizione, mai `unregister`: quando l'attività si distrugge i portali si tolgono dopo il salvataggio, e in una
+   * rotazione la mappa salvata può essere la stessa che il `Bundle` porta alla nuova attività.
+   */
+  internal fun dropOrphans(holder: SaveableStateHolder) {
+    if (orphans.isEmpty()) return
+    for (name in orphans) if (entries.none { it.saved?.name == name }) holder.removeState(name)
+    orphans.clear()
   }
 
   /**
@@ -233,8 +266,29 @@ fun rememberFluidGlassModalHostState(): FluidGlassModalHostState =
 val LocalFluidGlassModalHostState: ProvidableCompositionLocal<FluidGlassModalHostState?> =
   staticCompositionLocalOf { null }
 
+/**
+ * F8.29 · La chiave di una voce nell'host, per il suo layer e per lo stato salvato dentro il modale.
+ *
+ * Compose dà il nome allo stato di `rememberSaveable` con gli `hashCode` delle chiavi lungo il cammino. Il layer stava
+ * sotto `key(entry)`, e la voce è un oggetto nuovo a ogni ricreazione dell'attività (rotazione, tema, lingua): il nome
+ * cambiava, e lo stato dentro un foglio, un pop-up, un avviso o una pagina intera non si ritrovava. Questa chiave ha
+ * l'`hashCode` del suo [name], che dopo una ricreazione è lo stesso, ma è uguale solo a se stessa, come la voce: una voce
+ * rifatta nello stesso punto è un layer nuovo, e non eredita le molle e il contenuto tenuto di quella di prima.
+ */
+internal class FluidModalSavedKey(val name: String) {
+  override fun hashCode(): Int = name.hashCode()
+
+  override fun equals(other: Any?): Boolean = other === this
+}
+
 @Stable
-internal class FluidGlassModalEntry(val atRoot: Boolean = true) {
+internal class FluidGlassModalEntry(
+  val atRoot: Boolean = true,
+  /** Il punto della composizione in cui il modale è dichiarato (F8.29): lo stesso dopo una ricreazione. */
+  val declaration: Long = 0L,
+) {
+  /** Il nome dello stato salvato dentro il modale: lo dà l'host alla registrazione ([FluidModalSavedKey]). */
+  var saved: FluidModalSavedKey? = null
   val rootOnScreen get() = atRoot && (visible || lifted || retiring)
   var visible by mutableStateOf(false)
   var openedAt by mutableIntStateOf(0)
@@ -244,6 +298,14 @@ internal class FluidGlassModalEntry(val atRoot: Boolean = true) {
   var source: FluidTransitionSource? by mutableStateOf(null)
   var mode: FluidPresentationMode? by mutableStateOf(null)
   var inlineConfirmation by mutableStateOf(false)
+
+  /**
+   * F8.27b · La voce è un foglio pagina ([FluidGlassPageSheet]): lo scrive il portale prima che l'host la componga, così il
+   * foglio ha la forma di pagina dal primo fotogramma. Prima lo sapeva solo dal layout del primo fotogramma: il primo
+   * fotogramma componeva il foglio col vetro, la maniglia e l'inchiostro del vetro, e il secondo (il primo della salita)
+   * buttava via il contenuto e lo ricomponeva da capo (sul Tab S9 il visore: 3,5 ms di composizione e 9–10 ms di misura).
+   */
+  var pageSheet by mutableStateOf(false)
   val sheetBackground = FluidSheetBackground()
   val outsideTapArea = FluidModalHitArea()
   val blocksPage: Boolean get() =
@@ -330,6 +392,10 @@ fun FluidGlassModalHost(
   backdrop: GlassBackdropState?,
   modifier: Modifier = Modifier,
 ) {
+  // F8.29: lo stato salvato dentro i modali, uno per voce ([FluidModalSavedState]). Prima del ritorno qui sotto: anche
+  // l'ultima voce che se ne va lascia il suo stato da buttare.
+  val saved = rememberSaveableStateHolder()
+  SideEffect { state.dropOrphans(saved) }
   if (state.entries.isEmpty() && state.outsideCatchers.isEmpty()) return
   // Chi disegna il pannello dichiara il colore di quello che ci sta sopra (3.0.1), come
   // `FluidSheetScaffold` e `FluidScreen`. L'host sta alla radice, quasi sempre fuori da una `Surface`,
@@ -355,7 +421,9 @@ fun FluidGlassModalHost(
       // nothing at all and costs one float animation.
       FluidLayerModalBackScope(state) {
         state.entries.sortedBy { it.openedAt }.forEach { entry ->
-          key(entry) { FluidGlassModalLayer(entry = entry, backdrop = backdrop, host = state) }
+          key(entry.saved ?: entry) {
+            FluidModalSavedState(saved, entry) { FluidGlassModalLayer(entry = entry, backdrop = backdrop, host = state) }
+          }
         }
       }
       // Sopra tutto: un menu che si trasforma aperto in un palco si chiude toccando ovunque fuori.
@@ -364,6 +432,33 @@ fun FluidGlassModalHost(
       }
     }
   }
+}
+
+/**
+ * F8.29 · Lo stato salvato dentro un modale (un `rememberSaveable` in un foglio, un pop-up, un avviso, una pagina intera):
+ * ogni voce ha il suo, col nome della voce, e sopravvive alla ricreazione dell'attività mentre il modale è in scena. Su iOS
+ * una rotazione non rifà niente, e un foglio resta com'era: qui lo stesso.
+ *
+ * Chiuso, il contenuto esce dalla composizione e non lascia niente da salvare; una voce tolta la butta l'host
+ * ([FluidGlassModalHostState.dropOrphans]). Una voce che **nasce chiusa** butta quello che trova col suo nome: è di un
+ * modale aperto quando l'attività si è salvata e che l'app dopo non ha riaperto (il suo `visible` era in un `remember`).
+ * Alla prossima apertura il contenuto parte da zero, come prima.
+ */
+@Composable
+private fun FluidModalSavedState(
+  holder: SaveableStateHolder,
+  entry: FluidGlassModalEntry,
+  content: @Composable () -> Unit,
+) {
+  val name = entry.saved?.name
+  if (name == null) {
+    content()
+    return
+  }
+  remember<Unit>(holder, name) {
+    if (!Snapshot.withoutReadObservation { entry.visible }) holder.removeState(name)
+  }
+  holder.SaveableStateProvider(name, content)
 }
 
 /**
@@ -691,6 +786,7 @@ private fun FluidGlassModalPaneLayer(
         footer = lastFooter,
         content = lastContent,
         sheetBackground = entry.sheetBackground,
+        page = entry.pageSheet,
       )
       return@Box
     }
@@ -773,7 +869,8 @@ internal fun FluidPresentationScrim(
       .then(exports.layerBackdrop?.let { Modifier.scrimBackdrop(it) } ?: Modifier)
       .drawBehind {
         if (entry.blocksPage) {
-          val dim = if (sheet) entry.sheetBackground.dim.coerceIn(0f, 1f) else 1f
+          // F8.27: sotto un foglio pagina il velo segue la corsa del foglio (la salita, il dito, l'uscita), come Apple.
+          val dim = if (sheet) (entry.sheetBackground.travel?.invoke() ?: entry.sheetBackground.dim).coerceIn(0f, 1f) else 1f
           drawRect(tint.copy(alpha = tint.alpha * intensity().coerceIn(0f, 1f) * dim))
         }
       },

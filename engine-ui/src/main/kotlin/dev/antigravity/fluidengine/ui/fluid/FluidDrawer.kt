@@ -50,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
@@ -469,7 +468,8 @@ fun FluidDrawer(
                 Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh, shape)
               },
             )
-            .clip(shape),
+            // F7.37: il ritaglio sulla GPU; la sagoma continua la disegnano il vetro o il fondo qui sopra.
+            .fluidClip(shape),
         ) {
           GlassInkContent(drawerInk, LocalContentColor.current) {
             if (header != null) {

@@ -123,7 +123,7 @@ UI_FLUID_FILES = {
     "prima-volta": ["FluidWelcome", "FluidPermission", "FluidLiveBackground", "FluidFirstFrame", "FluidFirstUseLabels"],
     # pressione, gesto, molle
     "movimento": [
-        "FluidPress", "FluidButtonGesture", "FluidInteractions", "FluidMotion",
+        "FluidPress", "FluidPressContainment", "FluidButtonGesture", "FluidInteractions", "FluidMotion",
         "FluidMotionPolicy", "FluidClock", "FluidGooey",
         # F8.5: la festa (i coriandoli di un successo)
         "FluidCelebration",

@@ -158,7 +158,7 @@ class AiAssistClientTest {
     val host = host(ScriptedExecutor { _, _ -> awaitCancellation() })
     val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 2_000))
     assertEquals(AiAssistError.Timeout, last.error?.code)
-    assertEquals("PampAI non ha risposto in tempo", last.error?.message())
+    assertEquals("Aria non ha risposto in tempo", last.error?.message())
   }
 
   @Test fun `PampAI che muore a meta' - interrupted, col testo arrivato fin li'`() = runTest {
@@ -167,7 +167,7 @@ class AiAssistClientTest {
     val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q")))
     assertEquals(AiAssistError.Interrupted, last.error?.code)
     assertTrue(last.text.startsWith("parola0 "))
-    assertEquals("PampAI si è fermata", last.error?.message())
+    assertEquals("Aria si è fermata", last.error?.message())
   }
 
   @Test fun `un invio perso si recupera con assist_poll, anche l'ultimo`() = runTest {
@@ -200,7 +200,7 @@ class AiAssistClientTest {
     val host = host(words(1))
     val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Voti")))
     assertEquals(AiAssistError.ConsentRequired, last.error?.code)
-    assertEquals("Per mandare la pagina serve il tuo sì in PampAI", last.error?.message())
+    assertEquals("Per mandare la pagina ad Aria serve il tuo sì", last.error?.message())
   }
 
   @Test fun `un ospite dei tool (v1 e v2) chiamato per sbaglio - needs_update`() = runTest {

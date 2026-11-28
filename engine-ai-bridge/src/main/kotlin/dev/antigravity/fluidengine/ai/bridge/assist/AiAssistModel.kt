@@ -331,7 +331,7 @@ enum class AiAssistConsentState { NotAsked, Allowed, Denied }
 /**
  * Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo'
  * usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto
- * «Chiedi a PampAI» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo
+ * «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo
  * `not_authorized`, senza nient'altro.
  */
 data class AiAssistStatus(
@@ -347,13 +347,13 @@ data class AiAssistStatus(
 )
 
 /**
- * Come si mostra il tasto «Chiedi a PampAI» (F9.1b, scelta di Alessio del 26/11/2026: **spento, non nascosto**, quando
+ * Come si mostra il tasto «Chiedi ad Aria» (F9.1b, scelta di Alessio del 26/11/2026: **spento, non nascosto**, quando
  * PampAI non c'e'). [enabled] dice se si puo' toccare; [note] e' la riga sotto («PampAI non c'è»); [action] il tasto
  * accanto: [ActionInstall] («Installa PampAI», `AiAssistClient.installIntent()`), [ActionUpdate] («Aggiorna PampAI»,
  * lo stesso Store), [ActionOpen] («Apri PampAI», per aggiungere una chiave), o null.
  *
- * Un'app **non autorizzata** (fuori tabella, rifiutata o bloccata dall'utente) ha il tasto spento con «PampAI non ha
- * autorizzato quest'app» e **nessuna azione**: non le si propone di installare una PampAI che c'e', ne' le si dice
+ * Un'app **non autorizzata** (fuori tabella, rifiutata o bloccata dall'utente) ha il tasto spento con «Aria non è
+ * autorizzata per quest'app» (F9.11b) e **nessuna azione**: non le si propone di installare una PampAI che c'e', ne' le si dice
  * altro di lei.
  */
 data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val action: String? = null, val actionLabel: String? = null) {

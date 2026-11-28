@@ -108,7 +108,7 @@ internal val F8p1Section = NewElementSection(
     ) { NumbersScene(it) },
     NewElementScene(
       "testo-arriva", "Testo che arriva",
-      "La risposta di PampAI parola per parola, un testo che compare riga per riga: sfocati, si mettono a fuoco",
+      "La risposta di Aria parola per parola, un testo che compare riga per riga: sfocati, si mettono a fuoco",
     ) { ArrivingTextScene(it) },
     NewElementScene(
       "espandibile", "Testo che si espande",
@@ -351,7 +351,7 @@ internal const val F8p1Answer =
 
 private val ArrivingParagraphs = listOf(
   "Il testo che arriva non compare tutto insieme: le righe entrano una dopo l'altra, sfocate, e si mettono a fuoco " +
-    "mentre la cornice si apre. È lo stesso arrivo delle risposte di PampAI.",
+    "mentre la cornice si apre. È lo stesso arrivo delle risposte di Aria.",
   "Una descrizione caricata dalla rete, una nota riaperta, una risposta che cambia: ciò che resta uguale non si muove, " +
     "il resto arriva riga per riga dal primo carattere diverso.",
   "Col movimento ridotto il testo compare intero, senza sfocatura e senza passo: il risultato è fermo e leggibile.",
@@ -401,7 +401,7 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
       }
     }
     item("bolla-titolo") {
-      FluidSectionHeader("La risposta di PampAI", detail = "La bolla vera dell'assistente (engine-ai-ui): le parole arrivano sfocate.")
+      FluidSectionHeader("La risposta di Aria", detail = "La bolla vera dell'assistente (engine-ai-ui): le parole arrivano sfocate.")
     }
     item("bolla") {
       Box(Modifier.padding(horizontal = 16.dp)) {

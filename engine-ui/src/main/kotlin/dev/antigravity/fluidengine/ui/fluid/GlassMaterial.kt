@@ -163,7 +163,9 @@ class GlassBackdropState internal constructor(
    *   `LaunchedEffect(listState) { snapshotFlow { listState.firstVisibleItemScrollOffset }.collect { backdrop.notifyChanged() } }`;
    * - **un figlio con un layer suo** che cambia mentre la pagina è ferma (un `graphicsLayer` animato, un video, una
    *   `Canvas` che si ridisegna da sola): si ridisegna lui, non chi registra la pagina. Una chiamata per fotogramma che
-   *   cambia basta: la sonda raccoglie gli avvisi (al più una lettura ogni 120 ms) e tace nei movimenti veloci.
+   *   cambia basta: la sonda raccoglie gli avvisi (al più una lettura ogni 120 ms) e tace nei movimenti veloci. Dalla
+   *   F7.33e non serve più: la sonda lo sa dai fotogrammi della finestra (`GlassProbeWindowFrames`), e la chiamata resta
+   *   valida.
    *
    * Senza, il vetro sopra resta sul lato di prima finché qualcos'altro non fa ridisegnare la pagina. Costa un avviso
    * (nessuna lettura se nessun vetro adattivo campiona la sorgente). Dal filo principale. Su uno stato combinato
@@ -284,8 +286,8 @@ fun rememberCombinedGlassBackdrop(
  * Il vetro adattivo sopra rilegge lo sfondo quando questa sorgente si registra di nuovo, quando ciò che disegna si
  * ridisegna (dalla 4.0, F3.10: anche se cambia solo un colore nel disegno, sotto un antenato col suo layer) o quando un
  * suo figlio scorre col dito. Lo scorrimento fatto dal codice e un figlio con un layer suo che cambia a pagina ferma non
- * li vede: lì l'app chiama [GlassBackdropState.notifyChanged] (4.0, G1). A pagina ferma niente si ridisegna, e nessuna
- * sonda rilegge.
+ * li vede: lì l'app chiama [GlassBackdropState.notifyChanged] (4.0, G1). Dalla F7.33e la sonda li sente anche dai
+ * fotogrammi della finestra, che quei cambi fanno disegnare. A pagina ferma niente si ridisegna, e nessuna sonda rilegge.
  */
 fun Modifier.glassBackdropSource(
   state: GlassBackdropState,

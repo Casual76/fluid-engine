@@ -533,6 +533,19 @@ def field_contour(x: float, y: float, w: float, h: float, radii, smoothing: floa
     return path
 
 
+def all_circular(radii, w: float, h: float, smoothing: float = IOS_SMOOTHING) -> bool:
+    """F7.37 · Nessun angolo ha un raccordo da spalmare (`continuousCornerSmoothing` zero per tutti): il raggio
+    arriva a meta' del lato corto, o e' zero, o lo smoothing e' zero. Il path e' allora un rettangolo arrotondato."""
+    budget = min(w, h) / 2.0
+    for r in radii:
+        radius = max(min(r, budget), 0.0)
+        if radius <= 0:
+            continue
+        if min(min(max(smoothing, 0.0), 1.0), max(budget / radius - 1.0, 0.0)) != 0.0:
+            return False
+    return True
+
+
 def rounded_equivalent(radii, w: float, h: float) -> list[float]:
     """`ContinuousCornerShape.roundedEquivalent`: il raggio circolare che sembra uguale. Una
     capsula (raggio >= mezzo lato corto) non si tocca."""
@@ -568,6 +581,12 @@ class Outline:
             self.draw_radii = list(radii)
         elif corner == "engine" and small:
             self.clip_radii = rounded_equivalent(radii, w, h)
+            self.draw_radii = list(self.clip_radii)
+        elif corner == "engine" and all_circular(radii, w, h, smoothing):
+            # F7.37: una capsula (nessun angolo con raccordo da spalmare) e' un rettangolo arrotondato anche sopra la
+            # soglia, come `ContinuousCornerShape.createOutline`.
+            half = min(w, h) / 2.0
+            self.clip_radii = [min(max(r, 0.0), half) for r in radii]
             self.draw_radii = list(self.clip_radii)
         else:
             self.clip_radii = list(radii) if corner == "engine" else None

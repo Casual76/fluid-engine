@@ -35,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
@@ -370,8 +369,9 @@ internal fun FluidTextFieldCore(
         Row(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(wellShape)
-            .background(wellColor)
+            // F7.37: la sagoma continua dal fondo, il ritaglio sulla GPU dopo di lui.
+            .background(wellColor, wellShape)
+            .fluidClip(wellShape)
             .heightIn(min = minHeight)
             .padding(horizontal = FluidTextFieldHorizontalPadding, vertical = FluidTextFieldVerticalPadding),
           verticalAlignment = Alignment.CenterVertically,

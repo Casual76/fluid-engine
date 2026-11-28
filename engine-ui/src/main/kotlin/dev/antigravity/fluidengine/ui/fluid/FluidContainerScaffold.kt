@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -68,8 +67,9 @@ fun FluidContainerScaffold(
         Column(
           modifier = Modifier
             .fillMaxWidth()
-            .clip(ContinuousCornerShape(FluidRadius.Group))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            // F7.37: la sagoma continua dal fondo, il ritaglio sulla GPU dopo di lui.
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh, ContinuousCornerShape(FluidRadius.Group))
+            .fluidClip(ContinuousCornerShape(FluidRadius.Group))
             .padding(20.dp),
           verticalArrangement = Arrangement.spacedBy(14.dp),
           content = body,

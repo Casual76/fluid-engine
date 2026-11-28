@@ -546,6 +546,8 @@ internal fun FluidAlertDialog(
         .then(if (liquid) Modifier.glassShadow(alertShape, GlassDefaults.panelOptics()) else Modifier)
         .widthIn(max = 280.dp)
         .heightIn(max = windowHeight * AlertMaxHeightFraction)
+        // F7.35: un tasto premuto e trascinato resta dentro l'avviso.
+        .fluidPressClip(alertShape)
         .clip(alertShape)
         // Dialog is another platform window: use the painted glass (F1B.5, the same material as the
         // glass alert in the host, painted) rather than pretending the screen's live sample can

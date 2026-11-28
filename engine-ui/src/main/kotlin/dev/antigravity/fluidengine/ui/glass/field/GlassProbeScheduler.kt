@@ -180,6 +180,17 @@ internal class GlassProbeScheduler(
   }
 
   /**
+   * F7.33e · La finestra ha disegnato (`GlassProbeWindowFrames`): un cambio possibile che nessuna sorgente annuncia (lo
+   * strato di un figlio che si ridisegna), da leggere come una revisione. A differenza di [onRevision] non è un avviso vero
+   * e non azzera le letture a vuoto di fila: una sorgente che non è pronta non si ritenta a ogni fotogramma oltre il tetto
+   * ([maxRetries], F2.3c).
+   */
+  fun onWindowFrame(nowMillis: Long) {
+    pendingRead = true
+    if (changedSince == Long.MIN_VALUE) changedSince = nowMillis
+  }
+
+  /**
    * Il vetro si è spostato di [movedPx] pixel rispetto alle sorgenti (o è cambiata la taglia: chi chiama passa lo
    * spostamento più grande dei quattro lati). La prima chiamata è la nascita della sonda: niente velocità.
    */
@@ -324,6 +335,13 @@ internal class GlassProbeScheduler(
    */
   fun afterSkipMillis(nowMillis: Long): Long =
     if (unannounced && unproductive <= maxRetries) nowMillis + cadenceMillis else Long.MAX_VALUE
+
+  /**
+   * F7.33e · Le letture a vuoto di fila non hanno ancora passato il tetto ([maxRetries], F2.3c): dopo una lettura saltata la
+   * sonda può ancora farsi svegliare da un fotogramma della finestra (`GlassProbeWindowFrames`). Oltre, come la cadenza
+   * fissa, aspetta un avviso vero (una revisione, uno spostamento).
+   */
+  val emptyReadsLeft: Boolean get() = unproductive <= maxRetries
 
   /** Lo spazio minimo fra due letture adesso: la cadenza massima, raddoppiata a ogni fallimento di fila. */
   fun interval(): Long {

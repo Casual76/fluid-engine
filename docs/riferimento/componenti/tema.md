@@ -34,6 +34,7 @@ righe e le card di questa scheda sono i mattoni di `FluidScreen` ([schermata.md]
 | una pillola che si adatta all'altezza | `FluidCapsuleShape` (raggio = meta' del lato corto) |
 | un angolo che segue quello del contenitore (un tasto in una capsula, una barra in un foglio) | `FluidConcentricShape(minimum)` sul pezzo e `Modifier.fluidContainerShape(forma)` sul contenitore (4.0); chi disegna da se' `rememberFluidConcentricRadii` + `Modifier.fluidConcentricRadii`; dentro il piano flottante: [piano-flottante.md](piano-flottante.md) |
 | un angolo di un rettangolo piccolo (sotto ~256 px) | la stessa `ContinuousCornerShape`: da sola ripiega su un `Outline.Rounded` nativo |
+| ritagliare un contenuto alla forma continua (un gruppo, una card, un foglio, un palco che scorre) | `Modifier.fluidClip(forma)` invece di `clip(forma)` (4.0): il ritaglio lo fa la GPU; la sagoma la disegna il fondo, `background(colore, forma)` **prima** del ritaglio. In una `Surface`: `shape = forma.fluidClipShape` e il fondo nel modificatore |
 | il testo con la scala iOS | `MaterialTheme.typography.<slot>`: gli slot Material risolvono la rampa Apple (34/28/22/20/17/15/13/11) |
 | cifre che non ballano (colonna di conteggi, date) | `FluidTextStyles.numeric` / `largeNumeric` (cifre tabulari) |
 | intestazione di sezione in maiuscolo con tracking | `FluidTextStyles.uppercaseCaption` |
@@ -119,7 +120,7 @@ setContent {
   anteprima di Studio non fa niente. Dalla 4.0 le **icone della barra di stato seguono la barra in alto** di `FluidScreen`:
   dove il bordo dello scorrimento scurisce sopra un contenuto scuro (tema chiaro) e il titolo passa al bianco, anche orologio
   e icone passano al chiaro, e tornano scuri quando la barra torna chiara. Dalla 4.0 G1 nei **due versi**: sul tema scuro,
-  dove la barra gira verso il chiaro sopra un contenuto chiaro, le icone passano allo scuro. Lo chiede solo la schermata davanti; lo governa
+  dove la barra gira verso il chiaro sopra un contenuto chiaro, le icone passano allo scuro. Lo chiede solo la schermata davanti, e sopra di lei il visore di file a schermo intero (F7.33f: le icone seguono la barra del visore e all'uscita torna la richiesta della schermata); lo governa
   solo il tema con `systemBars = true` (un tema annidato passa quello di fuori). La barra di navigazione resta del tema.
 - **Forme Material.** `extraSmall` = `FluidRadius.Small`, `small` = `Control`, `medium` = `Card`, `large` = `Group`,
   `extraLarge` = `Sheet`, tutte continue. Un componente Material che legge `MaterialTheme.shapes.*` ha gia' l'angolo giusto.
@@ -266,6 +267,26 @@ Comportamento che il nome non dice:
   estremita' piatte (corretto nella 1.4.0). Lo smoothing si esaurisce proprio quando l'angolo e' un semicerchio.
 - E' una `CornerBasedShape`: **il vetro ne legge i raggi** (la lente segue la stessa sagoma), quindi vetro e superfici di pagina
   condividono la silhouette.
+- **Una capsula e' un `Outline.Rounded` a ogni taglia** (4.0, F7.37), e cosi' ogni forma in cui nessun angolo ha piu' raccordo
+  da spalmare (raggio a meta' del lato corto, o `smoothing = 0`): il path sarebbe un quarto di cerchio per angolo, lo stesso al
+  pixel. Sopra i 256 px un `clip` a path e' una **maschera disegnata dalla CPU** per ogni disegno sotto di lui, a ogni
+  fotogramma in cui sotto qualcosa si ridisegna (HWUI lo passa a Skia come `clipPath` antialias, e sui bersagli senza MSAA
+  Skia lo fa in software): la pista lunga di uno scrubber o di un cursore era una maschera a ogni fotogramma dell'ascolto.
+- **Per ritagliare, `Modifier.fluidClip(forma)`** (4.0, F7.37). `clip` con la forma continua sopra i 256 px e' un ritaglio a
+  path, e sul Tab S9 erano da 6 a 53 maschere della CPU a fotogramma secondo la scena (la lezione, il cursore, il menu, i
+  simboli, la mappa: tracce di F7.31 e R4). `fluidClip` ritaglia col rettangolo arrotondato ai **raggi nominali**, che Skia fa
+  sulla GPU: contiene la forma continua, la tocca a meta' dell'angolo e se ne stacca al piu' di 0,6 px (gruppo da 22 dp a 2,1
+  px per dp) o 1,3 px (foglio da 38 dp a 2,6). E' la regola che il vetro usa da sempre per il suo layer
+  (`ShapeProvider.fastClipShape`). Per questo la sagoma che si vede la disegna chi ritaglia, con la forma continua: il fondo
+  (`background(colore, forma)` prima del ritaglio, cosi' il suo bordo non prende un secondo antialias), il vetro, il bordo,
+  l'ombra. Il ritaglio ferma solo il contenuto che arriva negli angoli (una foto a filo, la tinta di una riga premuta, il
+  colore di un palco), e li' la differenza e' quel mezzo pixel. Lo usano `FluidCard`, `FluidListGroup`, `FluidEditorialCard`,
+  `FluidMetricTile`, `FluidStatChip`, i pezzi di `FluidGroupedItems`, i fogli, il popover, il cassetto, la barra laterale,
+  la barra delle schede, `FluidHero`, i campi di testo e i tasti grandi. Per una `Surface` (che ritaglia alla sua `shape`):
+  `shape = forma.fluidClipShape`, `color = Color.Transparent` e il fondo `background(colore, forma)` nel modificatore.
+  Restano a path, e quindi maschere se sotto si ridisegna qualcosa, i `clip` delle app e quelli dell'engine non ancora passati
+  (l'elenco e' nel rapporto di F7.37): una prova lo dice, `F7p37PathClipTest` (galleria) conta i ritagli a percorso
+  sull'albero dei RenderNode.
 
 **`FluidCapsuleShape`.** Raggio sempre meta' del lato corto: interruttori, segmentati, pillole, badge. Non dare mai un raggio
 fisso a una pillola: si vede appena il controllo cambia altezza.

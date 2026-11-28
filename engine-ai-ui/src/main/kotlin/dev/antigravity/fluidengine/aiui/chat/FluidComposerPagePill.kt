@@ -33,7 +33,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 
 /**
- * Le parole del chip «Questa pagina» (F9.1), con i default italiani e [english].
+ * Le parole del chip «Questa pagina» (F9.1), con i default italiani e [english]. La pagina passa all'assistente, Aria
+ * (F9.11: PampAI è l'app, Aria l'assistente).
  *
  * @param description per TalkBack, col titolo della pagina in `%1$s`.
  */
@@ -41,7 +42,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 data class FluidPageContextStrings(
   val label: String = "Questa pagina",
   val addLabel: String = "Aggiungi questa pagina",
-  val included: String = "Passa a PampAI con la domanda",
+  val included: String = "Passa ad Aria con la domanda",
   val excluded: String = "Non passa",
   val description: String = "Questa pagina: %1\$s",
   val show: String = "Mostra cosa passa",
@@ -52,7 +53,7 @@ data class FluidPageContextStrings(
     fun english(): FluidPageContextStrings = FluidPageContextStrings(
       label = "This page",
       addLabel = "Add this page",
-      included = "Goes to PampAI with the question",
+      included = "Goes to Aria with the question",
       excluded = "Not sent",
       description = "This page: %1\$s",
       show = "Show what is sent",

@@ -321,13 +321,17 @@ fuori, attorno a lei: [ai-ui-overlay.md](ai-ui-overlay.md), «Il vetro e il lato
 ### Il chip «Questa pagina» (F9.1)
 
 `FluidComposerPagePill(title, included, onIncludedChange, onShowContents, modifier, strings = FluidPageContextStrings())` sta fra le **pillole** del composer
-(`pills = { … }`) e dice se la pagina che l'utente ha davanti parte con la domanda a PampAI (`AiAssistPage` di `engine-ai-bridge`, [ai-bridge.md](ai-bridge.md),
+(`pills = { … }`) e dice se la pagina che l'utente ha davanti parte con la domanda ad Aria, l'assistente di PampAI (`AiAssistPage` di `engine-ai-bridge`, [ai-bridge.md](ai-bridge.md),
 «L'assistenza»). **Acceso** e' la pillola dell'accento con l'icona del documento, «Questa pagina» e la X: un tocco sul nome chiama `onShowContents` (l'app mostra un foglio
 con `AiAssistPage.preview()`, lo stesso testo che passa), un tocco sulla X chiama `onIncludedChange(false)`. **Spento** e' «+ Aggiungi questa pagina», e un tocco la rimette.
 Alto come le altre pillole (30 dp in `FluidComposer`, 40 nel composer del campo) col bersaglio da 48 dp; la X ha il suo bersaglio largo 40. Non si anima.
 
-- **TalkBack**: un nodo solo (`clearAndSetSemantics`), «Questa pagina: <titolo>», lo stato («Passa a PampAI con la domanda» / «Non passa»), il tocco (mostra o aggiunge)
+- **TalkBack**: un nodo solo (`clearAndSetSemantics`), «Questa pagina: <titolo>», lo stato («Passa ad Aria con la domanda» / «Non passa»), il tocco (mostra o aggiunge)
   e le azioni «Mostra cosa passa» e «Togli la pagina» (spento: «Aggiungi la pagina»). Le parole in `FluidPageContextStrings` (`english()` per l'inglese).
+- **Aria, non PampAI** (F9.11): nei testi per la persona l'assistente è Aria («Passa ad Aria», «Cosa vede Aria» nel foglio
+  dell'app, «Chiedi ad Aria» nel campo e nel tasto), PampAI è l'app; le regole e gli esempi in [ai-bridge.md](ai-bridge.md),
+  «Aria e PampAI». Le parole generiche dei componenti di questo modulo («Assistente» sopra le bolle, «Chiudi l'assistente»)
+  restano generiche: il nome lo passa l'app.
 - **Trappola**: il chip non decide niente. Il sì per la pagina lo chiede PampAI (`AiAssistClient.consentIntent()`); l'app manda `page` solo se il chip e' acceso.
 
 ### Il ragionamento di PampAI (R4)
@@ -385,7 +389,8 @@ FluidScreen(
     onStop = vm::cancel, onVoice = vm::startListening, onStopListening = vm::stopListening, onAdd = { menu = true },
     chips = { FluidComposerChip("Modello · Auto", onClick = {}) },
     pills = if (allegato != null) { {
-      FluidComposerAttachment(allegato.nome, onRemove = togli, style = FluidComposerAttachmentStyle.Photo) {
+      FluidComposerAttachment(allegato.nome, onRemove = togli, onOpen = { aperto = allegato },   // il riquadro apre, la X toglie
+        style = FluidComposerAttachmentStyle.Photo) {
         rememberFluidFileThumbnail(allegato.file, px)?.let { FluidFileThumbnailImage(it) }   // engine-viewer, F6C.17
       }
     } } else null,
@@ -404,9 +409,11 @@ a 40 dp, l'altezza della pillola, una foto ritagliata non si riconosce): con `Fl
 riempie il riquadro, ritagliata, senza scritta (il nome lo legge TalkBack) e con la X in un cerchio scuro nell'angolo; con
 `File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X in fondo. L'anteprima la dà l'app
 (`preview`): il composer non legge file; con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` con la sua cache
-(`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. Il tocco sul riquadro
-toglie l'allegato, come la pillola: il bersaglio è il riquadro; con `onOpen` il riquadro apre e la X ha un bersaglio suo da
-48 dp. Il vassoio cresce sopra il testo quanto il riquadro: il campo non cambia. **L'allegato che compare si porta in
+(`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. **Il tocco sul
+riquadro apre l'allegato** (`onOpen`, di solito il foglio del visore: `FluidFileViewer(…, onDismissRequest)`); senza `onOpen`
+non fa niente. **Togliere è solo della X**, che ha sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima,
+senza `onOpen`, il riquadro toglieva l'allegato come la pillola, e sul Tab S9 chi toccava la foto per aprirla la perdeva).
+Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro: il campo non cambia. **L'allegato che compare si porta in
 vista** (`BringIntoViewRequester`): nel vassoio dell'assistente, che scorre di lato sotto il chip del modello, l'ultimo
 aggiunto si vede intero con la sua X anche a 360 dp (prima, sul telefono, il PDF usciva a destra finché non si scorreva a
 mano); un vassoio che non scorre non si muove. `FluidComposerPill` resta per ciò che non è un file (il plugin, la

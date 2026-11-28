@@ -556,7 +556,8 @@ private fun LiveScene(onBack: () -> Unit) {
       item(key = "nota") {
         FluidSectionFootnote(
           text = "Si ferma da solo anche col risparmio energetico, con la batteria scarica e quando la pagina non si vede. Il " +
-            "tempo avanza a 30 Hz: sotto il vetro è una sorgente che cambia, e così il vetro ricampiona un quarto delle volte.",
+            "tempo avanza a 30 Hz, e il vetro sopra lo rilegge un passo su tre: sotto la smerigliatura non si vede, e il " +
+            "vetro rifà il suo lavoro un terzo delle volte.",
         )
       }
     }

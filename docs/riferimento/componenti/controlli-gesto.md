@@ -784,6 +784,16 @@ di un righello e un `semantics { stateDescription = … }` lo fanno a ogni tacca
   finisce, o al più una volta al secondo in un gesto lungo (`FluidSettledSemanticsLook.SlowPaceMillis`). Un valore cambiato
   da TalkBack («aumenta», «imposta») o dall'app arriva subito. La usano `FluidSlider`, `FluidRangeSlider`, `FluidScrubber`,
   `FluidWheelPicker`, `FluidRulerDial`, il numero di `FluidNumericText` e, da R1, `FluidAudioWaveform` e `FluidAudioTimeline`.
+- **Ferma vuol dire anche non riletta** (F7.31c). Compose, quando l'elemento di un nodo di semantica si aggiorna (un
+  chiamante che si ricompone a ogni valore, come `FluidSlider` sotto il dito, gli passa una lambda nuova a ogni passo),
+  segna la semantica del nodo da rileggere, e con un servizio di accessibilità acceso **ogni semantica da rileggere è un
+  ricontrollo della pagina postato subito** (`Owner.onSemanticsChange`, senza i 100 ms della strada del layout), anche se
+  il risultato è uguale: sulla scheda «Controlli» del Tab S9 un ricontrollo a ogni movimento del dito, ~250 per gesto.
+  Il nodo di `fluidSettledSemantics` ha `shouldAutoInvalidate = false` e decide lui quando farla rileggere: a un valore
+  nuovo senza dito, al passo lento, a fine gesto. Le azioni nuove di un chiamante ricomposto col dito giù (lambde che
+  possono chiudere valori nuovi) Compose le riprende a fine gesto. Un `semantics { }` qualsiasi di Compose non ha questa
+  guardia: un elemento che cambia a ogni fotogramma (una lambda che chiude il valore) fa ricontrollare la pagina a ogni
+  fotogramma.
 - **Anche un layout che cambia** a ogni fotogramma sotto un nodo di semantica (una barra che si allarga con `Modifier.layout`),
   e anche un `graphicsLayer` che cambia **traslazione o scala** (`translationX`, `scaleX`: le proprietà di posizione dello
   strato), fanno ricontrollare la semantica della pagina ogni 100 ms, anche se nessuna semantica cambia (Compose li tratta

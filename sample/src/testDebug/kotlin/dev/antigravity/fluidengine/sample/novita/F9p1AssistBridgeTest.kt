@@ -205,7 +205,7 @@ class F9p1AssistBridgeTest {
     assertEquals(AiAssistError(AiAssistError.LimitReached, retryAfterMillis = 120_000), limit.error)
     assertEquals("Limite raggiunto: riprova fra 2 minuti", limit.error?.message())
     val rewrite = client.run(AiAssistRequest(AiAssistTask.rewrite("ciao prof", AiAssistTask.StyleProfessional)))
-    assertEquals("PampAI non ha autorizzato quest'app", rewrite.error?.message())
+    assertEquals("Aria non è autorizzata per quest'app", rewrite.error?.message())
   }
 
   @Test fun `la pagina del PampAI finto aperta senza startActivityForResult non chiede niente`() {
@@ -229,7 +229,7 @@ class F9p1AssistBridgeTest {
     val consent = AiAssistConsent(F9p1FakePampai.host(context))
     val step = consent.begin(pkg, withPage = true) as AiAssistConsent.Step.Ask
     assertFalse("la galleria ha gia' il sì per l'app", step.askApp)
-    assertEquals("Fluid Glass vuole mandare a PampAI la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?", step.question)
+    assertEquals("Fluid Glass vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?", step.question)
     assertEquals(AiAssistConsentState.Denied, consent.answer(step, step.choices.last()).page)
     assertEquals(AiAssistConsent.Step.Decided(AiAssistConsentState.Allowed, AiAssistConsentState.Denied), consent.begin(pkg, withPage = true))
     assertEquals(AiAssistConsent.Step.Refused, consent.begin("dev.prova.altra"))
@@ -290,7 +290,7 @@ class F9p1AssistBridgeTest {
     // Il PampAI finto c'e' ma la galleria e' bloccata: nessun «Installa».
     F9p1FakePampai.host(context).setAppConsent(pkg, AiAssistConsentState.Denied)
     val blocked = AiAssistEntry.of(F9p1FakePampai.client(context).check())
-    assertEquals(AiAssistEntry(false, "PampAI non ha autorizzato quest'app"), blocked)
+    assertEquals(AiAssistEntry(false, "Aria non è autorizzata per quest'app"), blocked)
   }
 
   @Test fun `le domande finiscono in Dalle app, senza le righe della pagina`() = runBlocking {

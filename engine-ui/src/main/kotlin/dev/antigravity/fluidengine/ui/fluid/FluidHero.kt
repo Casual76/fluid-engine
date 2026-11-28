@@ -31,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -553,14 +552,16 @@ fun FluidHeroBand(
   Box(
     modifier = modifier
       .fillMaxWidth()
-      .clip(shape)
+      // F7.37: la sagoma continua dal fondo, il ritaglio sulla GPU dopo di lui.
       .background(
         Brush.linearGradient(
           colors = listOf(colors.start, colors.end),
           start = Offset.Zero,
           end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
         ),
-      ),
+        shape,
+      )
+      .fluidClip(shape),
   ) {
     FluidHeroDecoration(
       motif = motif,

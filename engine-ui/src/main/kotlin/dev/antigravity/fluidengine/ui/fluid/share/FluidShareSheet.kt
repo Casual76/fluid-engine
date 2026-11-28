@@ -263,7 +263,9 @@ object FluidShareSheetTags {
  * ([FluidSheetPages]): arriva da destra, si torna con indietro in alto, e confermata la copia nuova prende il posto
  * dell'oggetto (anteprima, riga sotto il nome, azioni). Il foglio non si chiude e non si riapre.
  *
- * @param item l'oggetto da condividere; null chiude il foglio.
+ * @param item l'oggetto da condividere; null chiude il foglio. Perche' il foglio aperto resti aperto dopo una
+ *   ricreazione dell'attivita', l'app lo tiene in uno stato salvato ([FluidShareItem.Saver], F8.29b): con un `remember`
+ *   torna null e il foglio si chiude.
  * @param copyOptions le opzioni della copia ([FluidShareCopyOptions]); null per nessuna «Opzioni ›».
  * @param onShared cosa e' successo, dopo che e' successo.
  * @param people F10.6 · la fila delle persone in cima, sopra le app («I tuoi dispositivi» per primi, scelta Q1): la
@@ -288,18 +290,33 @@ fun FluidShareSheet(
   // CompositionLocal della pagina (un ProvideFluidQr intorno alla sola pagina deve bastare).
   val encoder = LocalFluidQrEncoder.current
   // R2 · La copia confermata nelle opzioni si salva qui, dove il foglio e' dichiarato, e non nel contenuto: quello lo
-  // compone l'host dei modali alla radice, e alla rotazione (o col processo ripristinato) ripartiva da zero, cioe'
-  // dall'originale col GPS che la persona aveva appena tolto. Un'apertura nuova, o un altro oggetto, riparte da capo.
+  // compone l'host dei modali alla radice, e fino a F8.29 alla rotazione (o col processo ripristinato) ripartiva da zero,
+  // cioe' dall'originale col GPS che la persona aveva appena tolto. Resta qui anche dopo F8.29: si azzera da se' a
+  // un'apertura nuova, o con un altro oggetto.
   val memory = rememberSaveable(saver = FluidShareMemory.Saver) { FluidShareMemory() }
   val origin = remember(item) { item?.let(::fluidShareOrigin) }
-  SideEffect { memory.follow(origin) }
+  // F8.29b · Dopo una ricreazione il foglio torna intero o non torna. Se un file che mandava non c'e' piu' (la cache
+  // svuotata da Android mentre l'app era dietro: l'uscita dell'engine, la copia confermata nelle opzioni, o il file
+  // dell'app insieme alla sua copia), il foglio non si riapre a dire che manca, ne' con un Uri morto: resta chiuso e lo
+  // dice all'app. Riaperto dal tasto, riparte da capo e rifa' cio' che serve. Una volta, alla prima composizione dopo
+  // il ripristino: qualche `stat`, come [FluidShareItem.file] quando l'app costruisce l'oggetto.
+  val declared = LocalContext.current
+  val lost = remember(item) {
+    item != null && memory.restored && memory.origin == origin &&
+      (fluidShareLost(declared, item, memory.staged) || memory.copy?.let { fluidShareLost(declared, it.item, null) } == true)
+  }
+  SideEffect {
+    memory.restored = false
+    memory.follow(if (lost) null else origin)
+  }
+  if (lost) LaunchedEffect(item) { onDismissRequest() }
   // R4 · Mentre «Salva in File» scrive, niente chiude il foglio: ne' la «x», ne' il back, ne' il velo, ne' il dito (il
   // foglio torna su con la molla). Chiuso a meta', il file si finiva di scrivere lo stesso, ma nessuno diceva com'era
   // andata. Il foglio si chiude da se' dopo la spunta di «Salvato»; con un errore resta aperto e lo dice.
   val saving = remember { mutableStateOf(false) }
   val dismiss: () -> Unit = { if (!saving.value) onDismissRequest() }
   FluidGlassSheet(
-    item = item,
+    item = item.takeUnless { lost },
     onDismissRequest = dismiss,
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.chooserTitle,
@@ -415,6 +432,12 @@ internal class FluidShareMemory {
   var optionsOpen by mutableStateOf(false)
   var draft by mutableStateOf<FluidCopyChoice?>(null)
 
+  /**
+   * F8.29b · Vero da quando lo stato di un foglio aperto torna dal `Bundle` fino alla prima composizione dopo: li' il
+   * foglio guarda se i suoi file ci sono ancora. Non e' uno stato di Compose e non si salva.
+   */
+  var restored: Boolean = false
+
   /** L'oggetto dell'app di adesso ([origin] null: il foglio si chiude, e la copia resta per l'uscita). */
   fun follow(origin: String?) {
     if (origin == null) {
@@ -464,6 +487,7 @@ internal class FluidShareMemory {
             staged = FluidShareStagedFiles.restore(list.getOrNull(5))
             optionsOpen = list.getOrNull(6) as? Boolean ?: false
             draft = fluidRestoreChoice(list.getOrNull(7))
+            restored = true
           }
         }
       },

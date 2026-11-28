@@ -434,6 +434,10 @@ Chrome → Navigazione).
   sorgente; annullato, torna intera, e un dito la riprende a metà.
 - **La sorgente nascosta.** Si nasconde nel fotogramma in cui la pagina compare sulla sua sagoma (non prima: nel
   fotogramma del cambio di pila la pagina non è ancora composta) e rinasce quando la pagina esce dalla pila, a riposo.
+  Il passaggio di consegne (la sorgente nascosta, la pagina posata) si decide **prima del disegno**, al posizionamento
+  della pagina, con le stesse condizioni con cui il disegno la mostrerà (F7.29c): ogni layer di quel fotogramma si
+  registra una volta sola, già con la sorgente nascosta. Il disegno lo decide ancora solo quando prima non si poteva
+  (la fotografia della sorgente non c'era).
   Il ritorno finisce quando la sagoma è **arrivata** sulla sorgente (entro 1 dp, `FluidZoom.ArrivalDp`), non alla coda
   della molla: nessun salto di forma alla fine. Il modificatore nasconde ciò che gli sta **dopo** nella catena: va messo
   prima di forma, fondo e contenuto.

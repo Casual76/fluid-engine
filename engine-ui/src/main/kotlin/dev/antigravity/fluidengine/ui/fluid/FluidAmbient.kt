@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -68,6 +69,37 @@ data class FluidAmbient(
    */
   val live: FluidLiveBackground? = null,
 )
+
+/**
+ * Sotto il contenuto c'e' uno sfondo vivo (F8.28): il canvas della pagina e' un [FluidAmbient] con [FluidAmbient.live].
+ * Lo danno [FluidScreen] (al suo corpo, quando dipinge il canvas da se') e [FluidAmbientSurface] (a tutta la finestra).
+ *
+ * Lo legge chi di serie scrive in grigio del tema (`onSurfaceVariant`), che e' fatto per la pagina piatta: sui colori
+ * dell'aurora le voci non scelte del controllo segmentato scendevano a 1,8:1 (R4, W4 opus 7), e con questo segnale
+ * prendono l'inchiostro pieno. Dentro un foglio o un pop-up (`LocalFluidCanvasIsGlass`) sotto c'e' il loro vetro, non
+ * lo sfondo: li' non vale. Uno sfondo vivo dipinto dall'app dietro il canvas (`FluidLiveBackgroundCanvas` in un `Box`)
+ * non lo dice nessuno.
+ */
+internal val LocalFluidVividCanvas = staticCompositionLocalOf { false }
+
+/**
+ * Il fondale a schermo intero e la sua registrazione per il vetro ([source]), come li vogliono [FluidScreen] e
+ * [FluidAmbientSurface]. Fermo, è il canvas dentro la sorgente com'è sempre stato. Vivo ([FluidAmbient.live]), sono due
+ * strati (F7.38, [FluidLiveAmbientLayers]): il vetro vede lo sfondo un passo su tre, l'occhio a 30 Hz.
+ *
+ * @param held vero mentre la pagina scorre (vedi [FluidLiveGlass.HeldRefreshMillis]).
+ */
+@Composable
+internal fun FluidAmbientSource(ambient: FluidAmbient, source: GlassBackdropState, held: () -> Boolean = { false }) {
+  val live = ambient.live
+  if (live != null) {
+    FluidLiveAmbientLayers(live, source, ambient.tone, ambient.intensity, held)
+    return
+  }
+  Box(modifier = Modifier.fillMaxSize().glassBackdropSource(source)) {
+    FluidAmbientCanvas(ambient)
+  }
+}
 
 /**
  * Il fondale, disegnato a schermo intero.

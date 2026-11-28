@@ -410,6 +410,8 @@ internal fun Modifier.glassControlSurfaceInked(
         Modifier
       },
     )
+    // F7.35: dove sta il vetro fermo, a sinistra del layer della pressione, perche' premuto e trascinato resti dentro.
+    .then(if (interactive) Modifier.fluidPressPlacement(press) else Modifier)
     .then(
       if (materialSuppressed) {
         Modifier
@@ -538,6 +540,8 @@ private fun Modifier.glassControlPiece(
     .fluidGlassPiece(container, look, attributes, labelAnchor)
     .then(if (pressGeometry != null) Modifier.gelContent(pressGeometry, iconBlur, true) else Modifier)
     .then(if (interactive && tracksOwnPress) Modifier.fluidPressTracking(press, ownsPress = true) else Modifier)
+    // F7.35: il posto del pezzo fermo (il contenuto lo trasla nel disegno, non in un layer).
+    .then(if (interactive) Modifier.fluidPressPlacement(press) else Modifier)
 }
 
 @Composable
@@ -576,13 +580,14 @@ internal fun Modifier.gelContent(geometry: FluidGlassPressGeometry, iconBlur: St
       val pivot = center
       withTransform({
         if (translates) translate(pose.drift.x, pose.drift.y)
-        scale(pose.scaleX, pose.scaleY, pivot)
+        // F7.35b: contro un bordo il vetro si schiaccia, l'icona solo per un quarto.
+        scale(pose.contentScaleX, pose.contentScaleY, pivot)
       }) { this@onDrawWithContent.drawContent() }
     }
   }.graphicsLayer {
     renderEffect = if (iconBlur != null && iconBlur.value > 0f) {
       val pose = geometry.pose(size.width, size.height, density)
-      iconBlurEffect(iconBlur.value * FluidGel.BlurDp * density, pose.scaleX, pose.scaleY)
+      iconBlurEffect(iconBlur.value * FluidGel.BlurDp * density, pose.contentScaleX, pose.contentScaleY)
     } else null
     // F8.10, diagnostica: la sfocatura che lo strato del contenuto del tasto ha davvero adesso.
     GlassFrameDiagnostics.event("buttonLayer", geometry) {

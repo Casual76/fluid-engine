@@ -928,6 +928,7 @@ internal class GlassTravelCapture(
 
   override val shape: Shape get() = parent.shape
   override val standsOnGlass: Boolean get() = (parent as? GlassNestingScope)?.standsOnGlass == true
+  override val drawing: Boolean get() = (parent as? GlassNestingScope)?.drawing == true
 
   override val fallbackBody get() = (parent as? GlassBodyFallbackScope)?.fallbackBody
   override val optics get() = (parent as? GlassRenderQuality)?.optics ?: ResourceOptics.Full
@@ -1139,6 +1140,9 @@ internal fun BackdropEffectScope.glassBody(inputs: GlassDrawInputs, chain: Glass
 internal const val GlassFloorInflatePx = 2f
 
 private val FilmUniformNames = Array(GlassFieldMaxPieces) { "film$it" }
+
+/** F7.29c (D5) · Dove una lastra pubblica, subito dopo il disegno, lo stato che ha scoperto nel disegno (vedi `noteNesting`). */
+private val AfterDraw = android.os.Handler(android.os.Looper.getMainLooper())
 
 /** Lo stesso elenco alimenta la chiave e il programma Android, inclusi gli array mutabili. */
 private fun RuntimeShader.setGlassBodyUniforms(inputs: GlassDrawInputs, films: List<GlassTint>?) {
@@ -1587,11 +1591,35 @@ internal class GlassLiquidSurface(
    */
   private fun noteNesting(scope: BackdropEffectScope) {
     val panel = onPanel()
-    val onGlass = (scope as? GlassNestingScope)?.standsOnGlass == true || panel
+    val node = scope as? GlassNestingScope
+    val onGlass = node?.standsOnGlass == true || panel
     if (onGlass != nestedSeen) {
       nestedSeen = onGlass
-      nestedState = onGlass
+      // F7.29c (D5): dal disegno del nodo lo stato si pubblica subito dopo, fuori dal disegno. Scritto qui, un'applicazione
+      // a metà disegno sporcava l'ombra (disegnata prima, con la risposta vecchia) che si registrava di nuovo nello stesso
+      // fotogramma. La luce, che si disegna dopo gli effetti, legge già la risposta nuova ([nestedNow]); l'ombra la
+      // prende al fotogramma dopo, come prima.
+      if (node?.drawing == true) publishNestingAfterDraw() else nestedState = onGlass
     }
+  }
+
+  /** F7.29c · Luce e ombra si iscrivono allo stato, ma disegnano la risposta di adesso (forse arrivata in questo disegno). */
+  private fun nestedNow(): Boolean {
+    nestedState
+    return nestedSeen
+  }
+
+  private val publishNesting = Runnable {
+    if (nestedState != nestedSeen) {
+      nestedState = nestedSeen
+      Snapshot.sendApplyNotifications()
+    }
+  }
+
+  private fun publishNestingAfterDraw() {
+    AfterDraw.removeCallbacks(publishNesting)
+    // Asincrono: passa davanti alla barriera della traversata, e lo stato arriva prima del prossimo fotogramma.
+    AfterDraw.sendMessage(android.os.Message.obtain(AfterDraw, publishNesting).apply { isAsynchronous = true })
   }
 
   // ---- Il ritaglio hardware --------------------------------------------------------------------------------
@@ -1691,7 +1719,7 @@ internal class GlassLiquidSurface(
   private fun fillLight(size: Size, density: Density, layoutDirection: LayoutDirection): Boolean {
     val d = density.density
     if (!size.isSpecified || !(size.width > 0f) || !(size.height > 0f) || !(d > 0f)) return false
-    val recipe = recipe(size.width / d, size.height / d, nestedState, lightRecipe, lightAdaptive, lightSide)
+    val recipe = recipe(size.width / d, size.height / d, nestedNow(), lightRecipe, lightAdaptive, lightSide)
     val finger = touch()
     inputs.setLight(
       recipe = recipe,
@@ -1786,7 +1814,7 @@ internal class GlassLiquidSurface(
    * numeri non cambiano, e a riposo non cambiano mai.
    */
   val shadow: () -> GlassShadowSpec? = shadow@{
-    val recipe = recipe(shadowWidthDp, shadowHeightDp, nestedState, shadowRecipe, shadowAdaptive, shadowSide)
+    val recipe = recipe(shadowWidthDp, shadowHeightDp, nestedNow(), shadowRecipe, shadowAdaptive, shadowSide)
     if (!recipe.drawsShadow) return@shadow null
     val held = shadowSpec
     if (held != null &&

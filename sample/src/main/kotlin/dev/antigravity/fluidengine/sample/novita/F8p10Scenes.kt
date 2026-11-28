@@ -309,7 +309,9 @@ private fun GradeShareScene(onBack: () -> Unit) {
   val renderer = rememberFluidShareImageRenderer()
   val scope = rememberCoroutineScope()
   var format by rememberSaveable { mutableIntStateOf(1) }
-  var item by remember { mutableStateOf<FluidShareItem?>(null) }
+  // F8.29b · L'oggetto da condividere si salva con la pagina, in tutte le scene: con un `remember`, dopo una ricreazione
+  // (Home con «Non conservare attività», il processo ripristinato) tornava null e il foglio aperto spariva.
+  var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var outcome by remember { mutableStateOf("Nessuna condivisione") }
   val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
   ProvideFluidQr {
@@ -366,7 +368,7 @@ private fun FormatsScene(onBack: () -> Unit) {
   val context = LocalContext.current
   val renderer = rememberFluidShareImageRenderer()
   var images by remember { mutableStateOf<List<RenderedImage>>(emptyList()) }
-  var item by remember { mutableStateOf<FluidShareItem?>(null) }
+  var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   val dark = MaterialTheme.colorScheme.surface.red < 0.5f
   LaunchedEffect(dark) {
     val out = ArrayList<RenderedImage>()
@@ -440,8 +442,9 @@ private fun samplePhotoWithLocation(context: Context): File {
 @Composable
 private fun PrepareScene(onBack: () -> Unit) {
   val context = LocalContext.current
-  var options by remember { mutableStateOf(false) }
-  var item by remember { mutableStateOf<FluidShareItem?>(null) }
+  // F8.29b · Anche il foglio «Le opzioni prima del foglio» resta aperto dopo una ricreazione.
+  var options by rememberSaveable { mutableStateOf(false) }
+  var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var broken by rememberSaveable { mutableStateOf(false) }
   var slow by rememberSaveable { mutableStateOf(true) }
   val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
@@ -645,7 +648,7 @@ private fun PdfScene(onBack: () -> Unit) {
   val context = LocalContext.current
   val writer = rememberFluidPdfWriter()
   val scope = rememberCoroutineScope()
-  var item by remember { mutableStateOf<FluidShareItem?>(null) }
+  var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var check by remember { mutableStateOf("Non ancora scritto") }
   val document = remember { sampleReportCard() }
   ShareScreen("La pagella in PDF e in stampa", onBack, onShare = null) {
@@ -692,7 +695,7 @@ private fun PdfScene(onBack: () -> Unit) {
 @Composable
 private fun LinkScene(onBack: () -> Unit) {
   val context = LocalContext.current
-  var item by remember { mutableStateOf<FluidShareItem?>(null) }
+  var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var outcome by remember { mutableStateOf("Nessuna condivisione") }
   val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
   val url = "https://pampa.example.org/app/dev.antigravity.fluidglass"

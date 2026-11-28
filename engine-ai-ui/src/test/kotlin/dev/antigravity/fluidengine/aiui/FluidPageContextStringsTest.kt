@@ -21,6 +21,15 @@ class FluidPageContextStringsTest {
     it.forEach { (name, value) -> assertNotEquals("$name non e' tradotto", value, en[name]) }
   }
 
+  /** F9.11 · PampAI è l'app, Aria l'assistente: la pagina passa ad Aria, con la domanda. */
+  @Test fun `la pagina passa ad Aria, non a PampAI`() {
+    assertEquals("Passa ad Aria con la domanda", FluidPageContextStrings().included)
+    assertEquals("Goes to Aria with the question", FluidPageContextStrings.english().included)
+    (fields(FluidPageContextStrings()).values + fields(FluidPageContextStrings.english()).values).forEach {
+      assertTrue("«$it» non nomina l'app come assistente", !it.contains("PampAI"))
+    }
+  }
+
   @Test fun `la descrizione per TalkBack porta il titolo`() {
     assertTrue(FluidPageContextStrings().description.contains("%1\$s"))
     assertTrue(FluidPageContextStrings.english().description.contains("%1\$s"))

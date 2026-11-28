@@ -121,6 +121,11 @@ app che lo distribuisce è GPL-3.0). Cosa vale, e cosa è cambiato dalla 2.12:
   tetto sul lato lungo (16 dp) fa il lavoro del `maxScale = 0,05` che LibrePods dà a mano ai suoi
   tasti a tutta larghezza. Il rilascio parte subito dal valore e dalla velocità che trova: **non
   aspetta più** di arrivare in cima (restava la regola per le superfici e per le animazioni ridotte);
+- **un tasto che cresce o si allunga sotto il dito resta dentro lo schermo** (F7.35, F7.35b): il vetro premuto e
+  trascinato contro un bordo ci si posa e si schiaccia (con un limite, l'icona molto meno), cresce verso l'interno se
+  serve, sta nell'arco degli angoli arrotondati e nella forma di un foglio, un avviso o un popover che lo ritaglia. Lo fa la pressione comune; un contenitore nuovo dell'engine che
+  ritaglia il contenuto lo dichiara con `fluidPressClip(shape)` prima del suo `.clip`. I dettagli in
+  [componenti/controlli.md](componenti/controlli.md), «Ai bordi»;
 - **l'aptica è una coreografia, con le costanti di sistema.** `PressDown` al contatto
   (`SegmentFrequentTick`), un `SegmentFrequentTick` per ogni evento che si sposta di più di
   sqrt(350) px (stile di grana `LibrePods`, di serie), `PressRelease` al rilascio (`Reject`), `PressClick`

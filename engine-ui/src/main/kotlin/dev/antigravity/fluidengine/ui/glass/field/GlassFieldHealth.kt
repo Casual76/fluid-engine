@@ -393,6 +393,14 @@ internal object GlassFieldLevers {
   var probeRest: Boolean = !flag("FluidF74NoProbeRest")
 
   /**
+   * F7.33e: la sonda rilegge anche quando la finestra disegna senza che una sorgente si registri di nuovo (un video, una
+   * foto o una pagina che finisce di caricarsi dentro lo strato di un figlio, [GlassProbeWindowFrames]). Spento: come
+   * prima, la barra resta sulla lettura di prima finché qualcosa non scorre. `log.tag.FluidF733eNoProbeFrames`.
+   */
+  @Volatile
+  var probeFrames: Boolean = !flag("FluidF733eNoProbeFrames")
+
+  /**
    * Leva 9, tenuta: la cattura della striscia tiene la sua taglia mentre l'altezza del bordo si anima (la tab bar che si
    * piega) e i soli uniform seguono il bordo dei tasti. `log.tag.FluidF74NoEdgeHold`.
    */
@@ -418,6 +426,7 @@ internal object GlassFieldLevers {
   fun resetForTesting() {
     earlyWarmUp = false
     probeRest = true
+    probeFrames = true
     edgeHold = true
     edgeLean = true
     edgeHalf = false

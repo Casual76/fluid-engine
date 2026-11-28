@@ -35,9 +35,11 @@ fun FluidAmbientSurface(
   }
   val canvas = rememberGlassBackdrop()
   Box(modifier = modifier.fillMaxSize()) {
-    Box(modifier = Modifier.fillMaxSize().glassBackdropSource(canvas)) {
-      FluidAmbientCanvas(ambient)
-    }
-    CompositionLocalProvider(LocalFluidCanvasBackdrop provides canvas) { content() }
+    // F7.38: con uno sfondo vivo il vetro lo vede un passo su tre (vedi FluidAmbientSource).
+    FluidAmbientSource(ambient, canvas)
+    CompositionLocalProvider(
+      LocalFluidCanvasBackdrop provides canvas,
+      LocalFluidVividCanvas provides (ambient.live != null),
+    ) { content() }
   }
 }

@@ -563,8 +563,10 @@ il limpido è il vetro di serie. `Clear` e `Regular` nello stesso contenitore no
   pagina): si cambia lo stato dei pezzi, e il piano viaggia.
 - **Una sorgente che cambia solo nel disegno** (un fondo che passa da chiaro a scuro in `drawBehind`, sotto un antenato
   col suo layer): dalla 4.0 (F3.10) `glassBackdropSource` lo annuncia da sé (`glassSourceRedraws`, dentro il suo layer),
-  e la sonda del contenitore rilegge. Non serve più `GlassBackdropState.notifyChanged()` nel disegno; resta per lo
-  scorrimento fatto dal codice e per un figlio con un suo layer che cambia a pagina ferma.
+  e la sonda del contenitore rilegge. Non serve più `GlassBackdropState.notifyChanged()` nel disegno. Dalla F7.33e
+  nemmeno per un figlio con un suo layer che cambia a pagina ferma (un video, una foto che finisce di caricarsi, la riga
+  di una lista): la sonda lo sa dai fotogrammi della finestra ([vetro.md](vetro.md), «Un cambio dentro lo strato di un
+  figlio»). La chiamata resta valida e costa un avviso.
 - **La luce del dito nei grappoli**: un pezzo di un grappolo di più pezzi a riposo non mostra ancora il bagliore della
   pressione (F6.1); toccato, il suo viaggio porta il bagliore da zero, in ~70 ms, invece che da quello del vetro fermo.
   Un `fluidGlassPanel` non è interattivo: il suo tocco non porta luce.

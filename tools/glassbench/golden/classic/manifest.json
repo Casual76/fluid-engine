@@ -7,7 +7,7 @@
       "name": "pagina-chiara",
       "scene": "scenes/rif/pagina-chiara.json",
       "png": "pagina-chiara.png",
-      "sha256": "71b38573016ae277035e78dd1a2e08cffffa6d6df05ff2b1b783d696ded9f8e8",
+      "sha256": "9a6a4662a6abfaae218d9a4dc5052a70bd23553b02e025c6b067858db1bc1bd9",
       "size": [
         960,
         540
@@ -17,7 +17,7 @@
       "name": "pagina-scura",
       "scene": "scenes/rif/pagina-scura.json",
       "png": "pagina-scura.png",
-      "sha256": "290760962dc29871206c8ff215d64c24f5ecbdaec88ab50309dec7baf5caa4c0",
+      "sha256": "2b7c4acb16e099368aa03b6ccc74be2d6bd61a111feec2abee66c32b77d511e4",
       "size": [
         960,
         540
@@ -27,7 +27,7 @@
       "name": "pagina-nera",
       "scene": "scenes/rif/pagina-nera.json",
       "png": "pagina-nera.png",
-      "sha256": "9c3cc54080698e29a70bf7e0d8f6b1c3f6eca0ca6737ff9309dbdb335d3d43e4",
+      "sha256": "1c9166c7755d024408879d943ab95c85202deaa225da79bbc43911cadcc89386",
       "size": [
         960,
         540
@@ -37,7 +37,7 @@
       "name": "pagina-bianca",
       "scene": "scenes/rif/pagina-bianca.json",
       "png": "pagina-bianca.png",
-      "sha256": "6f2ab1a537d5902bf3c9e265bba86a19076a7a7f96614a3d87584f9a15e6237d",
+      "sha256": "30672a27e774f639f8d9fcbfedc8c53dfcfb271f9a47ae6c912ce770f9a5935e",
       "size": [
         960,
         540
@@ -47,7 +47,7 @@
       "name": "pagina-testo",
       "scene": "scenes/rif/pagina-testo.json",
       "png": "pagina-testo.png",
-      "sha256": "5eda684c93eec7e4de4f2d553d8785172642e06962f8ab54287fed4d7f32926a",
+      "sha256": "2cbbd81e317b08ee7b68c68e447fa0263b60f38bf38b2f9c526c17e13b9209ea",
       "size": [
         960,
         540
@@ -57,7 +57,7 @@
       "name": "pagina-foto",
       "scene": "scenes/rif/pagina-foto.json",
       "png": "pagina-foto.png",
-      "sha256": "447fbf08f106d7a73589fbed61c6ea9bc508282f6718f010f9aaabd0d4f25dc1",
+      "sha256": "e6339975c09195db1a00d2d2256beb4848b5081f76c5387db69fd2514b241f51",
       "size": [
         960,
         540
@@ -67,7 +67,7 @@
       "name": "rif-bianco-nero",
       "scene": "scenes/rif/rif-bianco-nero.json",
       "png": "rif-bianco-nero.png",
-      "sha256": "b6c2fc873f98ef80f91a93e94c9628c50e7c2963517d1c78a30d937dbcc1e582",
+      "sha256": "73716543dd9936c5f0c0b8da117f8f507096657ab8fbc2a0c11190dc7df72648",
       "size": [
         960,
         600
@@ -87,7 +87,7 @@
       "name": "rif-lente-griglia",
       "scene": "scenes/rif/rif-lente-griglia.json",
       "png": "rif-lente-griglia.png",
-      "sha256": "9572eedd10400d83514263b8a9a857f59054471c11955504051727a0bd04316a",
+      "sha256": "2b3ac1b15e1d6b5fae2ddf301a27bfb1a9b11218f61c501aa7edccf28267fde9",
       "size": [
         600,
         600
@@ -97,7 +97,7 @@
       "name": "rif27-tabbar",
       "scene": "scenes/rif/rif27-tabbar.json",
       "png": "rif27-tabbar.png",
-      "sha256": "ae4d5f3d8c39091880ddd43e4ea07dcbc29a49a3e1d42614cbfbef06db348d53",
+      "sha256": "528f9bf2fe0e144458f73cf9dfb72c43b159342ce964733e45114f311be7c1f8",
       "size": [
         800,
         340

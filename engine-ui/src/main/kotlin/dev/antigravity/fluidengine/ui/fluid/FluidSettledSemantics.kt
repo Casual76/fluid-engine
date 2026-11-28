@@ -93,10 +93,7 @@ private data class FluidSettledSemanticsElement(
   override fun create() = FluidSettledSemanticsNode(mergeDescendants, properties)
 
   override fun update(node: FluidSettledSemanticsNode) {
-    node.mergeDescendants = mergeDescendants
-    node.properties = properties
-    // Un chiamante che si ricompone a ogni valore passa una lambda nuova: conta come un cambio letto.
-    node.refresh(force = false)
+    node.update(mergeDescendants, properties)
   }
 
   override fun InspectorInfo.inspectableProperties() {
@@ -116,7 +113,19 @@ internal class FluidSettledSemanticsNode(
   private var pending = false
   private var pace: Job? = null
 
+  /** Azioni nuove del chiamante (lambde) che Compose non ha ancora riletto: si danno quando il dito si ferma. */
+  private var actionsBehind = false
+
   override val shouldMergeDescendantSemantics: Boolean get() = mergeDescendants
+
+  /**
+   * F7.31c · Niente invalidazione automatica. Di serie Compose, a ogni aggiornamento dell'elemento, segna da rileggere la
+   * semantica del nodo, e con un servizio di accessibilità acceso ogni semantica da rileggere è un ricontrollo della pagina,
+   * postato subito (`onSemanticsChange`), anche se quello che il nodo dice resta uguale. Un chiamante che si ricompone a
+   * ogni valore (`FluidSlider` sotto il dito) passa una lambda nuova a ogni passo: un ricontrollo a ogni passo del dito.
+   * Quando rileggerla lo decide [refresh].
+   */
+  override val shouldAutoInvalidate: Boolean get() = false
 
   override fun onAttach() {
     refresh(force = true)
@@ -126,12 +135,24 @@ internal class FluidSettledSemanticsNode(
     pace = null
     pending = false
     latest = null
+    actionsBehind = false
+  }
+
+  /** L'elemento aggiornato: un chiamante che si ricompone a ogni valore passa una lambda nuova, che conta come un cambio letto. */
+  fun update(mergeDescendants: Boolean, properties: SemanticsPropertyReceiver.() -> Unit) {
+    val merge = mergeDescendants != this.mergeDescendants
+    this.mergeDescendants = mergeDescendants
+    this.properties = properties
+    refresh(force = merge, freshActions = true)
   }
 
   override fun onObservedReadsChanged() = refresh(force = false)
 
-  /** Rilegge [properties] (osservando le letture) e decide se dare subito il risultato o aspettare la fine del gesto. */
-  fun refresh(force: Boolean) {
+  /**
+   * Rilegge [properties] (osservando le letture) e decide se dare subito il risultato o aspettare la fine del gesto.
+   * [freshActions]: le lambde vengono da un elemento nuovo, e Compose deve rileggerle (non a ogni passo del dito).
+   */
+  fun refresh(force: Boolean, freshActions: Boolean = false) {
     if (!isAttached) return
     val next = SemanticsConfiguration()
     observeReads {
@@ -142,7 +163,17 @@ internal class FluidSettledSemanticsNode(
     val print = next.fingerprint()
     when {
       force -> publish(next, print)
-      !pending && print == shownPrint -> shown = next // Solo le azioni nuove (lambde): niente da dire al sistema.
+      !pending && print == shownPrint -> {
+        // Gli stessi valori: per TalkBack niente da dire. Le azioni nuove di un chiamante che si è ricomposto (lambde che
+        // possono chiudere valori nuovi) Compose le prende rileggendo la semantica, ma non col dito giù: a fine gesto,
+        // che risveglia il nodo (F7.31c).
+        shown = next
+        if (freshActions) actionsBehind = true
+        if (actionsBehind && !FluidFingerDrive.holding) {
+          actionsBehind = false
+          invalidateSemantics()
+        }
+      }
       FluidFingerDrive.holding -> {
         latest = next
         if (!pending) FluidSettledSemanticsDiagnostics.deferred++
@@ -158,6 +189,7 @@ internal class FluidSettledSemanticsNode(
     shownPrint = print
     pending = false
     latest = null
+    actionsBehind = false
     FluidSettledSemanticsDiagnostics.publishes++
     invalidateSemantics()
   }

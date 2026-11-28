@@ -124,7 +124,7 @@ class F9p1AssistUiTest {
     advance(200)
     val node = pill()
     assertEquals(listOf("Questa pagina: ${F9p1Page.title}"), node.config.getOrNull(SemanticsProperties.ContentDescription))
-    assertEquals("Passa a PampAI con la domanda", node.config.getOrNull(SemanticsProperties.StateDescription))
+    assertEquals("Passa ad Aria con la domanda", node.config.getOrNull(SemanticsProperties.StateDescription))
     assertEquals(listOf("Mostra cosa passa", "Togli la pagina"), actions())
     // Il bersaglio sta dentro la misura della pillola (che al genitore dice 30 dp, l'altezza disegnata): la sua altezza e'
     // quella dei modificatori interni del nodo.
@@ -289,7 +289,7 @@ class F9p1AssistUiTest {
     val decided = AiAssistConsent(host).answer(step, step.choices.single { !it.allowApp })
     compose.runOnUiThread { shadowOf(compose.activity).receiveResult(started.intent, android.app.Activity.RESULT_OK, AiAssistConsent.resultIntent(decided)) }
     waitFor("la risposta che dice non autorizzata, e il tasto spento") { has(F9p1Tags.Error) && has(F9p1Tags.DisabledEntry) }
-    assertTrue(compose.onAllNodes(hasTestTag(F9p1Tags.Error) and hasAnyDescendant(hasText("non ha autorizzato", substring = true)), useUnmergedTree = true)
+    assertTrue(compose.onAllNodes(hasTestTag(F9p1Tags.Error) and hasAnyDescendant(hasText("non è autorizzata", substring = true)), useUnmergedTree = true)
       .fetchSemanticsNodes().isNotEmpty())
     repeat(10) { assertFalse("niente «Riprova» per non autorizzata", has(F9p1Tags.Retry)); advance(48) }
   }
@@ -321,8 +321,8 @@ class F9p1AssistUiTest {
     waitFor("il tasto spento") { has(F9p1Tags.DisabledEntry) }
     assertFalse("niente composer senza PampAI", has(F9p1Tags.Composer))
     val node = compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Disabled), useUnmergedTree = true).fetchSemanticsNodes()
-      .single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.startsWith("Chiedi a PampAI") == true }
-    assertEquals(listOf("Chiedi a PampAI: PampAI non c'è"), node.config.getOrNull(SemanticsProperties.ContentDescription))
+      .single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.startsWith("Chiedi ad Aria") == true }
+    assertEquals(listOf("Chiedi ad Aria: PampAI non c'è"), node.config.getOrNull(SemanticsProperties.ContentDescription))
     compose.onNodeWithTag(F9p1Tags.EntryAction, useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
     waitFor("la spiegazione") { has(F9p1Tags.InstallSheet) }
     assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasText("si installa da Pampa Store", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())

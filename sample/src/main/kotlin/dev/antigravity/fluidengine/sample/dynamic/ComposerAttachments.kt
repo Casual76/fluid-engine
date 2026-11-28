@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -14,6 +16,11 @@ import dev.antigravity.fluidengine.sample.viewer.VisoreFile
 import dev.antigravity.fluidengine.sample.viewer.VisoriFiles
 import dev.antigravity.fluidengine.viewer.FluidFileThumbnailImage
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoProvider
+import dev.antigravity.fluidengine.viewer.fileActions
+import dev.antigravity.fluidengine.viewer.rememberFluidViewerFiles
 import dev.antigravity.fluidengine.viewer.rememberFluidFileThumbnail
 
 // F6B.16: gli allegati del composer con l'anteprima. Le scene «Messaggio» e «assistente» allegano file veri della galleria
@@ -51,15 +58,34 @@ internal fun ComposerFileAttachment(
   photo: Boolean,
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
+  /** F8.27: il tocco sul riquadro apre l'allegato nel foglio del visore ([ComposerAttachmentPreview]). */
+  onOpen: (() -> Unit)? = null,
 ) {
   val px = with(LocalDensity.current) { FluidComposerAttachmentDefaults.Height.roundToPx() }
   FluidComposerAttachment(
     label = label,
     onRemove = onRemove,
+    onOpen = onOpen,
     modifier = modifier,
     style = if (photo) FluidComposerAttachmentStyle.Photo else FluidComposerAttachmentStyle.File,
   ) {
     val thumbnail = rememberFluidFileThumbnail(file, px)
     if (thumbnail != null) FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize(), contentDescription = null)
+  }
+}
+
+/**
+ * F8.27 · L'anteprima di un allegato del composer nel foglio del visore (il modo di serie per aprire un file, come Quick
+ * Look in Messaggi e in Mail): la X in alto a sinistra, condividi a destra. Niente se [file] è null.
+ */
+@Composable
+internal fun ComposerAttachmentPreview(file: FluidViewerFile?, onDismiss: () -> Unit) {
+  if (file == null) return
+  key(file) {
+    val opened = rememberFluidViewerFiles(remember(file) { listOf(file) })
+    FluidViewerInfoProvider(info = { i -> opened.document(i)?.let { FluidViewerInfo(it.file.info) } }) {
+      FluidFileViewer(count = opened.count, content = opened::content, fileActions = { i -> opened.fileActions(i) },
+        onDismissRequest = onDismiss)
+    }
   }
 }

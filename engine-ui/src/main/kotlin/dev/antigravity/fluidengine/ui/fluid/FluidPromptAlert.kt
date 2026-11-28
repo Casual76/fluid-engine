@@ -9,6 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -116,7 +117,10 @@ fun FluidPromptAlert(
   selectAll: Boolean = true,
   singleLine: Boolean = true,
 ) {
-  var field by remember(initialValue) {
+  // F8.29b · Il testo scritto si salva dove l'avviso e' dichiarato: dopo una ricreazione (una rotazione senza
+  // `configChanges`, il ritorno con «Non conservare attivita'») l'avviso che l'app riapre ha ancora il testo di prima.
+  // Con un `remember` tornava al testo iniziale. Un altro [initialValue] riparte da lui, come prima.
+  var field by rememberSaveable(initialValue, stateSaver = TextFieldValue.Saver) {
     mutableStateOf(
       TextFieldValue(
         text = initialValue,

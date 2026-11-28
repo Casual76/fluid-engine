@@ -217,6 +217,16 @@ un valore immutabile intero**. Una lista o una mappa di stato cambiata da un fil
 dà `ConcurrentModificationException` e liste a metà, anche dentro un'istantanea (Compose 1.10.5); il lavoro va su
 `Dispatchers.IO`, la scrittura fuori dal `withContext`. Il perché e i numeri sono in `regole.md`.
 
+Una regola per i testi dell'IA (F9.11, scelta di Alessio del 27/11/2026): **PampAI è l'app, Aria è l'assistente.** Nei
+testi per la persona, dove l'assistente risponde, aspetta, si ferma, riceve la domanda o la pagina, **e anche nel
+permesso** (F9.11b), si chiama **Aria** («Chiedi ad Aria», «Cosa vede Aria», «Aria non ha risposto in tempo», «Aria non è
+autorizzata per quest'app», «Per mandare la pagina ad Aria serve il tuo sì», «Ask Aria»); resta PampAI **solo dove si
+parla dell'app da installare, aggiornare o aprire** («Installa PampAI», «Apri PampAI», «PampAI non c'è») e nei nomi delle
+sue pagine («App che usano PampAI»). Davanti al nome si scrive «ad Aria». I nomi nel codice non cambiano (classi, pacchetti, intent, `dev.pampa.pampai`, il ponte), e le parole generiche
+dei componenti («Assistente», «Chiedi all'assistente») restano generiche: il nome lo passa l'app. La persona non vede
+mai nomi o descrizioni tecniche degli strumenti, solo frasi brevi («Leggo il meteo»). Frase per frase:
+`moduli/ai-bridge.md`, «Aria e PampAI».
+
 ## Compiti frequenti
 
 Ogni compito ha la sua ricetta con i passi e il perché in `ricette.md`. Qui, il filo.

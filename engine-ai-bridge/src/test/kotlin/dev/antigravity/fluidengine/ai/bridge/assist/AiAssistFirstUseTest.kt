@@ -31,7 +31,7 @@ class AiAssistFirstUseTest {
     val plain = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"))), null).response)!!
     assertEquals(AiAssistError.ConsentRequired, plain.code)
     assertEquals(setOf(AiAssistError.NeedsApp), plain.needs)
-    assertEquals("Per usare PampAI da quest'app serve il tuo sì", plain.message())
+    assertEquals("Per usare Aria da quest'app serve il tuo sì", plain.message())
     val withPage = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = AiAssistPage("Voti"))), null).response)!!
     assertEquals(setOf(AiAssistError.NeedsApp, AiAssistError.NeedsPage), withPage.needs)
     advanceUntilIdle()
@@ -50,7 +50,7 @@ class AiAssistFirstUseTest {
     assertTrue(ask.askApp && ask.askPage)
     assertEquals(listOf("Consenti", "Senza la pagina", "Non consentire"), ask.choices.map { it.label })
     assertEquals(
-      "Scuola vuole usare PampAI e mandarle la pagina che hai davanti quando le chiedi qualcosa. Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?",
+      "Scuola vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?",
       ask.question,
     )
     // «Senza la pagina»: l'app sì, la pagina no.
@@ -61,7 +61,7 @@ class AiAssistFirstUseTest {
     assertTrue(weather.askApp)
     assertFalse(weather.askPage)
     assertEquals(listOf("Consenti", "Non consentire"), weather.choices.map { it.label })
-    assertTrue(weather.question.startsWith("Meteo vuole usare PampAI: quando le chiedi qualcosa da Meteo"))
+    assertTrue(weather.question.startsWith("Meteo vuole usare Aria: quando le chiedi qualcosa da Meteo"))
     assertEquals(AiAssistConsent.Step.Refused, consent.begin(Apps.Stranger))
   }
 
@@ -103,7 +103,7 @@ class AiAssistFirstUseTest {
     assertEquals(AiAssistEntry.ActionUpdate, old.action)
     assertEquals("Aggiorna PampAI", old.actionLabel)
     val blocked = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotAuthorized)))
-    assertEquals("non autorizzata: niente «Installa», niente altro", AiAssistEntry(false, "PampAI non ha autorizzato quest'app"), blocked)
+    assertEquals("non autorizzata: niente «Installa», niente altro", AiAssistEntry(false, "Aria non è autorizzata per quest'app"), blocked)
     val notReady = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotReady)))
     assertEquals(AiAssistEntry.ActionOpen, notReady.action)
     assertEquals("Install PampAI", AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotInstalled)), "en").actionLabel)

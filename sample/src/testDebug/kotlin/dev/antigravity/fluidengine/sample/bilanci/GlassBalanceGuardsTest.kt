@@ -424,6 +424,9 @@ class GlassBalanceGuardsTest {
    * una display list: `drawLayer` del vetro dentro lo registrava vuoto, e il pannello, svegliato dal suo primo lettore,
    * lo registrava di nuovo nello stesso fotogramma (in `GlassBalanceScenesTest` la barra di selezione lo faceva in
    * alcune corse sì e in altre no). Rosso sulla base R3, verde con il materiale che nasce già registrato.
+   *
+   * F7.29c · E nessun altro layer due volte: l'osservatore dell'export non parte più nel disegno, e la risposta «sto
+   * su un vetro» si pubblica come stato fuori dal disegno (D5).
    */
   @Test
   fun unPannelloCheEntraColVetroDentroRegistraIlSuoMaterialeUnaVolta() {
@@ -459,14 +462,14 @@ class GlassBalanceGuardsTest {
     compose.runOnUiThread { shown.value = true }
     repeat(12) { harness.frame(meter) }
     meter.end()
-    // La seconda registrazione del materiale viene dall'export del pannello (`DrawBackdropNode.drawGlass`). Nello stesso
-    // fotogramma un altro layer del pannello si registra due volte per un'altra causa, la stessa di D5 (uno stato scritto
-    // nel disegno e applicato a metà disegno quando il pannello avvia l'osservatore del suo export): resta scritto, non
-    // corretto qui (rapporto F7.29, cause-d2-d5.md), e la prova lo stampa.
+    // La seconda registrazione del materiale veniva dall'export del pannello (`DrawBackdropNode.drawGlass`, D4). Fino a
+    // F7.29c nello stesso fotogramma un altro layer del pannello si registrava due volte per la causa di D5 (uno stato
+    // scritto nel disegno e applicato a metà disegno quando il pannello avviava l'osservatore del suo export), e la prova
+    // lo stampava soltanto. Ora nessun layer si registra due volte.
     val doubles = meter.violations.filter { "registrato" in it }
-    doubles.filter { "drawGlass" !in it }.forEach { println("Bilancio pannello col vetro dentro, nota (causa di D5): $it") }
     assertEquals("all'entrata il pannello registra il suo materiale una volta per fotogramma", emptyList<String>(),
       doubles.filter { "drawGlass" in it })
+    assertEquals("all'entrata nessun layer del pannello si registra due volte (D5, F7.29c)", emptyList<String>(), doubles)
   }
 
   // ---- F7.32d · La posa dopo il gesto ---------------------------------------------------------------------------

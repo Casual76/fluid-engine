@@ -378,7 +378,16 @@ open class DataTypeActionsTest {
     assertEquals("il foglio ha i due allegati", listOf("preventivo.pdf", "riepilogo spese €.csv"), sheet)
     tap(compose.onAllNodes(hasText("riepilogo spese €.csv", substring = true) and hasClickAction() and inPane("Allegati"))
       .fetchSemanticsNodes().single())
-    waitFor("l'allegato aperto col suo preset") { shown("Torna al messaggio") }
+    // F8.27: l'allegato si apre nel foglio del visore, sopra il messaggio (prima, dentro la pagina con «Torna al messaggio»).
+    waitFor("l'allegato aperto nel foglio, col suo nome in cima") {
+      compose.onAllNodes(hasText("riepilogo spese €", substring = true) and inPane("File")).fetchSemanticsNodes().isNotEmpty()
+    }
+    assertFalse("non più la pagina annidata", shown("Torna al messaggio"))
+    val close = compose.onAllNodes(hasContentDescription("Chiudi") and hasClickAction() and inPane("File")).fetchSemanticsNodes()
+    assertTrue("la X del foglio", close.isNotEmpty())
+    tap(close.first())
+    waitFor("il foglio chiuso") { compose.onAllNodes(inPane("File")).fetchSemanticsNodes().isEmpty() }
+    assertTrue("il messaggio è rimasto sotto", shown("Preventivo"))
   }
 
   @Test fun `Mail con le immagini remote permesse, Carica immagini resta il tasto della barra`() {

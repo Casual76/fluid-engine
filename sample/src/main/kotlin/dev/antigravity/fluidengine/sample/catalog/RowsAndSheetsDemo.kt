@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -85,9 +86,10 @@ fun RowsAndSheetsDemo(bottomInset: Dp = 0.dp, onBack: (() -> Unit)? = null) {
   var notifications by remember { mutableStateOf(true) }
   var background by remember { mutableStateOf(false) }
   var sort by remember { mutableStateOf(DemoSort.Date) }
-  var overlay by remember { mutableStateOf<DemoOverlay?>(null) }
+  // F8.29b · L'avviso aperto e il nome restano dopo una ricreazione (Home con «Non conservare attività»).
+  var overlay by rememberSaveable { mutableStateOf<DemoOverlay?>(null) }
   var lastResult by remember { mutableStateOf("Nessuna azione ancora") }
-  var name by remember { mutableStateOf("Cucina") }
+  var name by rememberSaveable { mutableStateOf("Cucina") }
   val presentations = rememberPresentationsDemoState()
   // La sorgente del popover nel contesto della pagina che dichiara la barra (fuori dal tema annidato e dall'host).
   val popoverSource = rememberFluidToolbarTransitionSource(PresentationsPopoverButton)

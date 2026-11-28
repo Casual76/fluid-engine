@@ -75,7 +75,8 @@ fun FluidDateTimeSheet(
     FluidDateTimeMath.initialMinute(initialInstant ?: clock.instant().plusSeconds(3600), clock.instant(), minimumInstant, maximumInstant)
       ?: clock.instant()
   }
-  // Save at the declaration site: the modal host keys its layers by transient entry identity.
+  // Saved at the declaration site, and reset on every new opening below. Before F8.29 this was the only way: the modal
+  // host keyed its layers by transient entry identity. Now state saved inside the sheet would come back too.
   val state = rememberSaveable(zone.id, initialInstant, minimumInstant, maximumInstant, saver = DateTimeState.Saver) {
     DateTimeState(seed.atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString(), quickOptions.isEmpty())
   }

@@ -300,17 +300,25 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   }
   if (session.pending != null) ArchivePassword(session)
   if (viewer.active) session.preview?.let { document ->
-    Dialog(session::dismissPreview, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-      CompositionLocalProvider(LocalFluidGlassModalHostState provides null) {
-        FluidViewerInfoProvider(info = {
-          document.fluidArchiveViewerInfo() ?: FluidViewerInfo(document.file.info, actions = listOfNotNull(
-            (document.content as? FluidViewerContent.Unknown)?.openWith
-              ?.let { FluidViewerInfoAction(strings.openWith, it) },
-          ))
-        }) {
-          FluidFileViewer(count = 1, initial = 0, content = { document.content }, onBack = session::dismissPreview,
-            onDismissRequest = session::dismissPreview, modifier = Modifier.fillMaxSize())
-        }
+    val preview: @Composable () -> Unit = {
+      FluidViewerInfoProvider(info = {
+        document.fluidArchiveViewerInfo() ?: FluidViewerInfo(document.file.info, actions = listOfNotNull(
+          (document.content as? FluidViewerContent.Unknown)?.openWith
+            ?.let { FluidViewerInfoAction(strings.openWith, it) },
+        ))
+      }) {
+        FluidFileViewer(count = 1, initial = 0, content = { document.content }, onBack = session::dismissPreview,
+          onDismissRequest = session::dismissPreview, modifier = Modifier.fillMaxSize())
+      }
+    }
+    // F8.27: un file dentro l'archivio si apre nel foglio del visore (il modo di serie), sopra l'archivio, e l'archivio
+    // chiude il documento a uscita finita. Senza un host dei modali (una prova del modulo da sola) resta la finestra di
+    // prima con la sovrapposizione.
+    if (LocalFluidGlassModalHostState.current != null) {
+      androidx.compose.runtime.key(document) { preview() }
+    } else {
+      Dialog(session::dismissPreview, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        preview()
       }
     }
   }

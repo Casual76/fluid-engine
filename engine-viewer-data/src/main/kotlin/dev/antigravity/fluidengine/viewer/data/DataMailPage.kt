@@ -54,7 +54,11 @@ import dev.antigravity.fluidengine.ui.fluid.icons.TableChart
 import dev.antigravity.fluidengine.ui.fluid.icons.VideoFile
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidWebContentState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerCustomScope
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoProvider
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerTypeActions
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -131,7 +135,8 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
 /**
  * F6C.13 · Una mail come in Mail: la scheda delle intestazioni (oggetto, mittente con l'avatar, destinatari, data), il
  * corpo HTML in `FluidWebContent` (le immagini `cid:` dalle parti, le remote bloccate) o il testo, e gli allegati come
- * righe di un gruppo. Un allegato si apre col risolutore, col suo preset, dentro questa pagina: il back torna al messaggio.
+ * righe di un gruppo. Un allegato si apre col risolutore, col suo preset, nel foglio del visore sopra il messaggio (F8.27,
+ * come Quick Look in Mail); senza un host dei modali dentro questa pagina, e il back torna al messaggio.
  */
 @Composable
 internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, settings: FluidDataSettings) {
@@ -148,13 +153,27 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
   val open = rememberDataLinkOpener(settings)
   val dark = dataDark()
   val current = nested
+  val releaseNested: (FluidViewerDocument, Boolean) -> Unit = { document, rebuild ->
+    if (nested === document) nested = null
+    // La pagina annidata toglieva il messaggio: al ritorno si ricostruisce. Il foglio lo lascia sotto, intero.
+    if (rebuild) generation++
+    model.release(document)
+  }
   if (current != null) {
-    DataNested(scope, current, strings.backToMessage) {
-      nested = null
-      generation++
-      model.release(current)
+    if (LocalFluidGlassModalHostState.current != null) {
+      // F8.27: un allegato si apre nel foglio del visore, sopra il messaggio, come in Mail (Quick Look); la mail resta
+      // sotto, scurita. Il documento si chiude a uscita finita.
+      androidx.compose.runtime.key(current) {
+        FluidViewerInfoProvider(info = { FluidViewerInfo(current.file.info) }) {
+          FluidFileViewer(count = 1, initial = 0, content = { current.content },
+            onDismissRequest = { releaseNested(current, false) })
+        }
+      }
+    } else {
+      // Senza un host dei modali (una prova del modulo da sola) resta la pagina annidata di prima.
+      DataNested(scope, current, strings.backToMessage) { releaseNested(current, true) }
+      return
     }
-    return
   }
   // Un allegato si apre col risolutore, col suo preset, dentro questa pagina: dalla riga del messaggio o dal foglio.
   val openAttachment: (MimePart, Int) -> Unit = { part, i ->

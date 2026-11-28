@@ -560,6 +560,8 @@ private fun <K : Any> PageLayer(
   } else {
     LocalContentColor.current
   }
+  // F7.29c: se [zoomCrossfade] disegna le facce di questa pagina (le sue stesse condizioni, lette in composizione).
+  val crossfades = state.zoomCrossfade && state.upper == page && (state.zoom != null || page in state.zoomFaceOverrides)
 
   Box(
     modifier = Modifier
@@ -573,6 +575,14 @@ private fun <K : Any> PageLayer(
           Modifier.onGloballyPositioned {
             if (state.pendingPlacement == page && state.zoom == null) {
               fluidGlassTraced("FluidPage.pushPlaced") { state.pagePlaced(page, System.nanoTime()) }
+            } else if (crossfades && state.pendingPlacement == page &&
+              state.zoomFrontWillDraw(page, Size(it.size.width.toFloat(), it.size.height.toFloat()))) {
+              // F7.29c (D5): il passaggio di consegne dello zoom (la sorgente si nasconde, la pagina è posata) deciso
+              // qui, prima del disegno, con le condizioni del disegno: le scritture arrivano a chi le legge prima che
+              // si registri, e ogni layer si registra una volta sola. Scritte nel disegno, un'applicazione a metà
+              // disegno (un osservatore che parte, uno stato derivato che si ricalcola) faceva registrare di nuovo i
+              // layer che le avevano già lette. La chiamata nel disegno resta come rete.
+              state.zoomFrontDrawn(page)
             }
           }
         } else Modifier,
@@ -732,6 +742,37 @@ private fun Modifier.zoomCrossfade(state: FluidPageHostState, page: Any, pageCol
     } else false
     if (state.sharedPair == null && !clip.isEmpty && (drewSource || face.alpha > 0f)) state.zoomFrontDrawn(page)
   }
+}
+
+/**
+ * F7.29c · Se il disegno di [zoomCrossfade] in questo fotogramma chiamerà [FluidPageHostState.zoomFrontDrawn] per [page],
+ * grande [size]: le sue stesse condizioni, ramo per ramo, senza disegnare. Serve a decidere il passaggio di consegne prima
+ * del disegno; quando qui non si può ancora (la fotografia della sorgente non c'è), lo decide il disegno come prima.
+ */
+private fun FluidPageHostState.zoomFrontWillDraw(page: Any, size: Size): Boolean {
+  val zoom = zoomShape()
+  val target = Rect(Offset.Zero, size)
+  val faceOverride = zoomFaceOverrides[page]
+  if (faceOverride != null && upper == page && !reducedMotion && sharedPair == null && growing == null &&
+    (zoom != null || !isMoving)) {
+    val source = zoomSnapshot()?.takeUnless { it.size.isEmpty() }
+    val look = faceOverride(1f - upperExitFraction())
+    if (source != null && (zoom != null || look.sourceAlpha > 0f || look.pageBlur > 0f || look.pageAlpha < 1f)) {
+      val clip = zoom?.let { FluidZoom.contentClip(it, target, FluidZoom.content(it, target)).bounds } ?: target
+      return !clip.isEmpty
+    }
+    if (zoom != null && source == null && awaitingZoomDraw(page) && look.sourceAlpha > 0f) return false
+  }
+  if (zoom == null || roleOf(page) != PageRole.Upper) return false
+  if (page in ownPageBackground && sharedPair == null) return !size.isEmpty()
+  val clip = FluidZoom.contentClip(zoom, target, FluidZoom.content(zoom, target)).bounds
+  if (sharedPair != null || clip.isEmpty) return false
+  val look = zoomFaces()
+  if ((if (growing != null) solidOpacity else look.pageAlpha) > 0f) return true
+  // La faccia della sorgente: `drawPageInk` disegna se il layer ha una misura e il riquadro non è vuoto.
+  val snapshot = zoomSnapshot()?.takeIf { look.sourceAlpha > 0f && !it.size.isEmpty() } ?: return false
+  val layer = snapshot.layer.size
+  return layer.width > 0 && layer.height > 0 && !FluidZoom.snapshotRect(clip, snapshot.size).isEmpty
 }
 
 /**

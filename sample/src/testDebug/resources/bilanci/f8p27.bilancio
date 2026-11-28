@@ -1,0 +1,25 @@
+# F8.27b · I bilanci di F8.27, il visore in un foglio: il frammento del pacchetto (lo possiede il pacchetto; F7 lo legge). Formato: LEGGIMI.txt.
+# Scritto da F8.27b sopra l'unione R8 (4bc2034), dopo la correzione della salita del foglio: all'unione il frammento mancava
+# (GlassBalanceRegistryTest, F8BalanceTest.pacchettiNuovi, BalanceOrderTest.unPcCaricoNonCambiaNessunBilancioDiF8).
+# Lo misura F8BalanceTest (pacchettiNuovi, finché F8.27 non ha il suo metodo): la scena com'è nella pagina «Elementi nuovi»,
+# 411 × 891 px a densità 1, profilo Pieno, verdetti degli shader accettati, la sonda che legge come sul dispositivo. Il moto è
+# il dito che trascina dal centro in su.
+# La scena è la lista degli allegati (il messaggio con quattro allegati, la loro miniatura, l'interruttore «Foglio |
+# Sovrapposizione»): il banco non tocca un allegato, quindi il foglio del visore qui non si apre e non si misura. La sua
+# nascita e la sua salita le provano F8p27bSheetBirthTest, F8p27SheetFramesTest e il tablet.
+# I tetti di catture, filtri e fabbriche in entrata, moto e uscita sono il massimo di tre corse più un margine (catture 10%,
+# almeno 2; filtri e fabbriche 50%, almeno 3). Nodi, layer, pixel, byte e il rilascio sono la misura esatta. Nelle pose
+# (posa e posa:dopo) il tetto è la misura, con un disegno a ogni fotogramma: zero è zero. Il motivo di ogni riga dice la
+# misura vera.
+#
+# I file degli allegati si copiano nella cartella dell'app su Dispatchers.IO (F8p27AttachmentsScene, produceState con
+# VisoriFiles.prepare) e le miniature si fanno in sottofondo: col PC carico (BalanceOrderTest) arrivavano nella posa.
+@sottofondo visore-foglio | i quattro allegati si copiano su Dispatchers.IO (VisoriFiles.prepare) e le miniature si fanno in sottofondo; col PC carico arrivavano nella posa (23 fabbriche, 30 ridisegni in 4 fotogrammi su 125)
+#
+# id                       fase              nodi   layer   cat/f catture   pixel     KiB     fab      fx     rid alloc/f  ver   prova
+visore-foglio              entrata              5       8       3       5   45210       0      99      11       -       -  F8.27b F8BalanceTest | entrata (F8.27b, 28/11): 5 nodi e 8 layer del vetro, 3 catture (al più 3 per fotogramma, la più grande 45210 px), 0 KiB del vetro, 66 layer, bitmap o programmi nuovi e 6 filtri, uguali in quattro corse col sottofondo sull'orologio della prova (tre e una col PC carico); senza @sottofondo erano 61–66 e 6–7, e i tetti vengono da lì: catture 3 più 2, fabbriche 66 e filtri 7 più il 50%. La lista arriva coi file e le miniature in sottofondo.
+visore-foglio              moto                 5       8       0       2       0       0       3       3       -       -  F8.27b F8BalanceTest | moto (F8.27b, 28/11), il dito che trascina dal centro in su per 24 fotogrammi: 0 catture, nel tratto stabile 0 fabbriche e 0 filtri nuovi per fotogramma, in tre corse.
+visore-foglio              posa                 5       8       0       0       0       0       0       0       0       -  F8.27b F8BalanceTest | posa (F8.27b, 28/11): ferma; fra due campioni separati da 2 s, con un disegno a ogni fotogramma, niente catture, fabbriche, filtri o ridisegni: zero è zero.
+visore-foglio              posa:dopo            5       8       0       0       0       0       0       0       0       -  F8.27b F8BalanceTest | posa dopo il gesto (F8.27b, 28/11): 1,2 s dopo il dito alzato, fra due campioni separati da 2 s niente catture, fabbriche, filtri o ridisegni: zero è zero.
+visore-foglio              uscita               5       8       0       2       0       0       3       3       -       -  F8.27b F8BalanceTest | uscita (F8.27b, 28/11): 0 catture, 0 fabbriche e 0 filtri nei 20 fotogrammi dopo aver tolto l'elemento, in tre corse.
+visore-foglio              rilascio             0       0       0       0       0       0       0       0       -       -  F8.27b F8BalanceTest | rilascio (F8.27b, 28/11): dopo 1 s nodi, layer e byte del vetro tornano dov'erano prima dell'elemento.

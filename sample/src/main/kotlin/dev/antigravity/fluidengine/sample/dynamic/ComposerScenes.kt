@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import dev.antigravity.fluidengine.viewer.FluidViewerFile
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -108,6 +109,9 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
   val attachments = remember { mutableStateListOf<String>() }
   // F6B.16: allegati veri con l'anteprima (una foto, poi il PDF del quaderno, poi l'altra foto…).
   val files by rememberComposerAttachmentFiles()
+  // F8.27b: un tocco sull'allegato lo apre nel foglio del visore, come in «Aria»; la X lo toglie.
+  var preview by remember { mutableStateOf<FluidViewerFile?>(null) }
+  ComposerAttachmentPreview(preview) { preview = null }
   val send = rememberFluidActionRunner(FluidActionPreset.Send)
   val trailing = if (listening) {
     FluidSearchTrailing.stop(onStop = { listening = false; text = "Ci vediamo domani alle dieci" }, label = "Smetti di dettare")
@@ -128,7 +132,9 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
             val index = name.substringAfter(' ').toIntOrNull() ?: 1
             val source = if (photo) ComposerAttachmentFiles.photos[(index / 2) % ComposerAttachmentFiles.photos.size]
             else ComposerAttachmentFiles.document
-            ComposerFileAttachment(files?.get(source.id), name, photo, onRemove = { attachments.remove(name) })
+            val file = files?.get(source.id)
+            ComposerFileAttachment(file, name, photo, onRemove = { attachments.remove(name) },
+              onOpen = file?.let { { preview = it } })
           }
         }
       }
@@ -163,7 +169,8 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
     item(key = "nota") {
       FluidSectionFootnote(
         "Scrivi più righe: il campo cresce fino a cinque col bordo alto, poi il testo scorre dentro. Il «+» aggiunge un " +
-          "allegato sopra il testo; toccato, se ne va. A fine lista l'ultimo messaggio resta sopra il campo, anche con la tastiera.",
+          "allegato sopra il testo; toccato, si apre nel foglio del visore, e la X lo toglie. A fine lista l'ultimo " +
+          "messaggio resta sopra il campo, anche con la tastiera.",
       )
     }
   }
@@ -194,6 +201,8 @@ internal fun AssistantComposerScene(onBack: () -> Unit) {
   var attached by remember { mutableStateOf(false) }
   // F6B.16: l'allegato è una foto vera con la sua anteprima, e il quaderno in PDF con la prima pagina.
   val files by rememberComposerAttachmentFiles()
+  var preview by remember { mutableStateOf<FluidViewerFile?>(null) }
+  ComposerAttachmentPreview(preview) { preview = null }
   var job by remember { mutableStateOf<Job?>(null) }
   val turns = remember { mutableStateListOf<AssistantTurn>().apply { addAll(AssistantOpening) } }
   val action = fluidComposerAction(composer.text.isNotBlank(), busy = busy, listening = listening, speaking = false)
@@ -240,10 +249,13 @@ internal fun AssistantComposerScene(onBack: () -> Unit) {
         chips = { FluidComposerChip("Modello · Auto", onClick = {}) },
         pills = if (attached) {
           {
-            ComposerFileAttachment(files?.get(ComposerAttachmentFiles.photos.first().id), "Pianta del secondo piano", photo = true,
-              onRemove = { attached = false })
-            ComposerFileAttachment(files?.get(ComposerAttachmentFiles.document.id), "Quaderno di campo", photo = false,
-              onRemove = { attached = false })
+            // F8.27: un tocco sull'allegato lo apre nel foglio del visore, come un file in PampAI.
+            val photoFile = files?.get(ComposerAttachmentFiles.photos.first().id)
+            val documentFile = files?.get(ComposerAttachmentFiles.document.id)
+            ComposerFileAttachment(photoFile, "Pianta del secondo piano", photo = true,
+              onRemove = { attached = false }, onOpen = photoFile?.let { { preview = it } })
+            ComposerFileAttachment(documentFile, "Quaderno di campo", photo = false,
+              onRemove = { attached = false }, onOpen = documentFile?.let { { preview = it } })
           }
         } else null,
         voiceLine = { FluidComposerVoiceLine(partial = null, transcribing = false, amplitude = { 0.5f }, onTap = { listening = false }) },

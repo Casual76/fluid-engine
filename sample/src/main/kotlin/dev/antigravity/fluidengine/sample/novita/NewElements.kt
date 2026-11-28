@@ -76,6 +76,7 @@ internal val NewElementSections: List<NewElementSection> = listOf(
   F8p17Section,
   F8p25Section,
   F8p26Section,
+  F8p27Section,
   F8p24Section,
   F9p1Section,
   F9p2Section,

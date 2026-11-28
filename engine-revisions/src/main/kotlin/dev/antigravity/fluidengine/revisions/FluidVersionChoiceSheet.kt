@@ -161,8 +161,9 @@ fun FluidVersionChoiceSheet(
   locale: Locale = Locale.getDefault(),
 ) {
   // R4 (Muse 25): la scelta e il blocco del doppio tocco sopravvivono alla rotazione. Si salvano qui, dove il foglio e'
-  // dichiarato, come in `FluidDateTimeSheet`: l'host dei modali compone il contenuto sotto una chiave che cambia a ogni
-  // ricreazione, e uno stato salvato la' dentro non si ritroverebbe. Una nuova apertura riparte da zero.
+  // dichiarato, come in `FluidDateTimeSheet`: fino a F8.29 l'host dei modali componeva il contenuto sotto una chiave che
+  // cambiava a ogni ricreazione. Ora tornerebbe anche uno stato salvato la' dentro; qui resta, e una nuova apertura
+  // riparte da zero.
   val picks = rememberSaveable(saver = VersionPicks.Saver) { VersionPicks() }
   var wasOpen by rememberSaveable { mutableStateOf(choice != null) }
   if (choice != null && !wasOpen) picks.clear()

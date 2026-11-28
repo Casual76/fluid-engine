@@ -15,6 +15,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.fluid.icons.IosShare
 import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 
 /**
  * F6C.19 · **Il menu del file.** In cima al visore il titolo è il nome del file senza estensione con «⌄» (il titolo
@@ -41,6 +42,12 @@ data class FluidViewerFileActions(
   val delete: (() -> Unit)? = null,
   /** Le voci dell'app che non hanno un posto qui sopra («Salva in Download», «Converti in…»), dopo [rename]. */
   val more: List<FluidViewerInfoAction> = emptyList(),
+  /**
+   * F8.27 · Il file come oggetto da condividere: nel foglio del visore il tasto in alto a destra apre con lui il foglio di
+   * condivisione dell'engine (`FluidShareSheet`, con «Apri nell'app predefinita»). Con `engine-viewer` lo dà
+   * `FluidViewerFiles.fileActions(index)`. Null: il tasto usa [share], se c'è.
+   */
+  val shareItem: FluidShareItem? = null,
 )
 
 /** Che cosa fa una voce del menu del file: l'ordine dei gruppi e le prove lo leggono da qui. */

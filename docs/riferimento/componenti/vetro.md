@@ -418,7 +418,9 @@ l'opacità: la goccia della maniglia, posata ma trasparente, resta lettrice, qui
 Gli eventi sono tre: una **revisione** della sorgente (il layer che il vetro
 campiona si è registrato di nuovo, ed è l'unico modo di sapere che sotto un vetro fermo lo sfondo è cambiato), un cambio di
 **geometria** (il vetro si è spostato rispetto allo sfondo) e, per le sorgenti che non avvisano (un `CanvasBackdrop`), una
-cadenza fissa di 500 ms. Al più una lettura ogni 120 ms; la sonda tace durante un movimento veloce (sopra 500 dp/s di
+cadenza fissa di 500 ms. Dalla F7.33e c'è un quarto evento, il **fotogramma della finestra** (un cambio dentro lo strato
+di un figlio: un video, una foto che finisce di caricarsi; vedi «Un cambio dentro lo strato di un figlio»). Al più una
+lettura ogni 120 ms; la sonda tace durante un movimento veloce (sopra 500 dp/s di
 spostamento relativo, e per 100 ms dopo) e sotto il livello 0,9 di `FluidGlassQuality`, cioè mentre la pagina corre. Una
 lettura fallita raddoppia l'attesa fino a 2 s e si ritenta al più tre volte, poi si aspetta un evento. Dalla 4.0 (F2.3c) lo
 stesso tetto vale per **ogni lettura a vuoto** di fila: fallita, saltata, o tornata senza niente da leggere (la miniatura
@@ -444,10 +446,10 @@ figli: quando un figlio che è a sua volta una sorgente si registra di nuovo da 
 pagina), la registrazione di fuori mostra già il contenuto nuovo ma non lo sapeva. Adesso un layer che si disegna dentro la
 registrazione di un altro lo ricorda, e quando avvisa avvisa anche lui. Resta il limite per un figlio che ha un layer suo
 ma non è una sorgente (un'animazione dentro un `graphicsLayer`, un video, una `Canvas` che si ridisegna da sola): la
-registrazione di fuori non lo sa finché qualcosa non la ridisegna. **Lì l'app chiama `notifyChanged()`** sullo stato che ha
-passato a `glassBackdropSource`, una volta per fotogramma che cambia (la sonda raccoglie gli avvisi: al più una lettura ogni
-120 ms). A costo zero a riposo l'engine non può accorgersene da solo: il layer del figlio si ridisegna senza passare dal
-nodo che registra la pagina.
+registrazione di fuori non lo sa finché qualcosa non la ridisegna, perché il layer del figlio si ridisegna senza passare
+dal nodo che registra la pagina. Fino alla F7.33e lì l'app doveva chiamare `notifyChanged()` sullo stato che ha passato a
+`glassBackdropSource`; dalla F7.33e la sonda lo sa dai fotogrammi della finestra («Un cambio dentro lo strato di un
+figlio», più sotto), e la chiamata resta valida ma non serve più.
 
 **Lo zoom di un visore è un cambio dello sfondo** (4.0, F7.33). Il pizzico, il doppio tocco e lo spostamento di una foto o
 di un video in `FluidFileViewer` cambiano solo lo strato del file (scala e spostamento in un `graphicsLayer`): la sorgente
@@ -455,6 +457,35 @@ del visore non si registra di nuovo. Fino a F7.33 la sonda della barra restava s
 S9 (R1-B) la foto di una lettera aveva il nero del visore sopra e sotto, la barra l'aveva letto, e ingrandita la carta
 bianca stava sotto la barra mentre la barra restava scura con l'inchiostro chiaro (il titolo a 2,4:1, i tasti a 3,1:1). Ora il telaio avvisa la
 sorgente a ogni passo dello zoom, come fa lo scorrimento annidato; a zoom fermo non arriva niente.
+
+**Un cambio dentro lo strato di un figlio** (4.0, F7.33e). In Compose 1.10 ogni riga di una lista pigra e ogni pagina di
+un pager si posano con uno strato loro (`placeWithLayer`), come la foto e il video del visore (lo strato dello zoom). Un
+video che va, una foto o una pagina che finisce di caricarsi, un contenuto che si aggiorna da solo ridisegnano solo quello
+strato: la sorgente non si registra di nuovo e non avvisa. Fino alla F7.33e la sonda non rileggeva finché qualcosa non
+scorreva o non veniva toccato: sul Tab S9 (prova di F7.33d, 27/11/2026), sopra una pagina passata da scura a chiara, le
+scritte della barra restavano chiare sul chiaro. Ora la sonda ascolta anche **i fotogrammi della finestra**
+(`GlassProbeWindowFrames.kt`, un `ViewTreeObserver.OnDrawListener` per finestra): ogni strato che cambia fa disegnare la
+finestra, e un fotogramma è un cambio possibile, come una revisione. Le regole:
+
+- a pagina ferma la finestra non disegna, e non arriva niente (nessun timer, nessun fotogramma chiesto);
+- una sonda si arma a ogni lettura partita e sente il primo fotogramma dopo, una volta sola: **un avviso per lettura, non
+  per fotogramma**. Un video a 30 fotogrammi al secondo dà al più una lettura ogni 120 ms, la cadenza dello zoom (F7.33,
+  scelta 4 A di Alessio);
+- il riposo di F7.4 vale anche qui: se la finestra disegna per qualcosa che sta altrove (un indicatore che gira, il vetro
+  che gira lui stesso) le letture tornano uguali e lo spazio fra due letture sale fino a 480 ms; un fotogramma dopo un
+  silenzio della finestra più lungo di 240 ms (la foto che arriva su una pagina ferma) si legge subito;
+- il lato lo decide il filtro di sempre (le soglie 0,45 e 0,62 sulla media di 200 ms, la permanenza di 1 s, i tempi di
+  Apple): un video che cambia di poco sposta la media dentro la fascia, e il vetro non gira avanti e indietro; il materiale
+  non insegue una lettura che cambia meno di un centesimo (`GlassReadingDeadBand`);
+- le sorgenti che non avvisano (un `CanvasBackdrop`) hanno già la loro cadenza fissa e ignorano il fotogramma; un video in
+  una `SurfaceView` (`FluidMedia3Video(surfaceView = true)`) non fa disegnare la finestra, e il vetro non lo vede comunque;
+- dopo una lettura saltata (la sorgente non ancora disegnata: una sonda nata prima della sua pagina) la sonda si riarma,
+  perché il prossimo evento può essere proprio un fotogramma; oltre il tetto delle letture a vuoto di fila (F2.3c: un
+  fondale che nessuno registra, un lettore che non risponde) il fotogramma non chiede più niente e si aspetta un avviso
+  vero, come prima. Il fotogramma non azzera quel conto (`GlassProbeScheduler.onWindowFrame`).
+
+La leva `log.tag.FluidF733eNoProbeFrames` lo spegne, per il prima e dopo sul tablet. Le misure sono in
+`artifacts/liquid-glass/sessioni/f7-33e/rapporto.md`.
 
 **La chrome sopra una pagina qualunque** (4.0, F2.3c). La shell dà alla tab bar, ai modali e ai menu il fondale della
 pagina davanti (`activeBackdrop`) o, se la pagina non ne dichiara uno, un `fallback`. Se la pagina davanti non è una
@@ -691,7 +722,9 @@ se la sonda può esistere.
   annidato non ne ha. Con il bordo dello scorrimento in alto, in tema chiaro, la striscia monta una sonda sua per decidere se
   scurire.
 - **Letture:** nessuna a pagina ferma; durante un cambio, al più una ogni 120 ms per finestra, e una richiesta al lettore
-  legge tutte le sonde che la chiedono nello stesso fotogramma. Sul Tab S9 una lettura costa 2–2,7 ms sul filo principale nel
+  legge tutte le sonde che la chiedono nello stesso fotogramma. Dalla F7.33e anche la finestra che disegna sveglia le
+  sonde, una volta per lettura: un video legge al più ogni 120 ms, una pagina che si anima altrove arriva al riposo di F7.4
+  (una lettura ogni 480 ms). Sul Tab S9 una lettura costa 2–2,7 ms sul filo principale nel
   tempo morto dopo il disegno e 0,2–0,4 ms sul filo di lavoro; letta in modo sincrono ne costerebbe circa 5, e quattro sonde
   ogni 100 ms farebbero perdere il 10% dei fotogrammi.
 - **Memoria del lettore:** un lettore per finestra con **64 caselle** in una griglia 8×8, un'immagine da 512×512 px (1 MiB
@@ -1620,6 +1653,11 @@ il contenuto nuovo. Solo il **padding** della catena invalida (non i numeri degl
   non conta: `sampleOnce` aspetta la prima valida (1.22: una tessera montata nel fotogramma sbagliato restava un rettangolo di tinta per sempre).
 - `resampleIntervalMillis` — un tetto alla frequenza di ricattura. 0 = «quando serve», che sopra uno sfondo animato è **a ogni fotogramma**. Su un Galaxy S25: 44 ms per fotogramma con una
   cattura ciascuno, 61 ms con nove vive (1.22.0); sotto una sfocatura larga una cattura vecchia di 100 ms non si distingue, e costa un dodicesimo.
+  **Non ferma una sorgente che si ridisegna da sola** (F7.38): la cattura tiene la sorgente per riferimento, e quando lo strato della sorgente si rifà Android rifà
+  lo strato filtrato di **ogni** vetro che la rigioca (un nodo già cambiato, visto da un secondo genitore, li sporca per intero), il corpo che li contiene e la
+  barra sopra, con `sampleOnce` o senza. Sul Tab S9 lo sfondo vivo a 30 Hz sotto cinque vetri di contenuto e la barra: una trentina di passate di sfocatura e due
+  strati a schermo intero a ogni passo, circa 10 ms di RenderThread. Il ritmo si mette alla **sorgente**: il fondale vivo di `FluidScreen` registra per il
+  vetro un passo su tre (scheda [prima-volta.md](prima-volta.md), «Il vetro sopra, un passo su tre»).
 - `frozen` — finché `true` tiene la cattura che ha, **ma la rinfresca comunque ogni 110 ms** (`HoldRefreshMillis`): una cattura congelata per tutta un'animazione è un riflesso da correggere alla fine, e quella
   correzione è un salto visibile. Uscire da un congelamento riprende sempre una cattura fresca. È il caso di una barra che si piega (misurato: 9 fotogrammi da 250–450 ms contro 77 da 42 ms col
   congelamento). Tiene solo se il pannello è ancora dov'era; `heldWhileMoving` tiene anche mentre si muove (per una sagoma che cambia forma: un riflesso in ritardo per la durata di un morph non lo vede nessuno,
@@ -2034,7 +2072,15 @@ colonna sono in `bilanci/LEGGIMI.txt`.
   sorgente che cambia arriva al vetro al fotogramma dopo. Le due cause trovate (F7.29b): un layer che un altro disegna
   prima che il suo proprietario lo registri (`drawLayer` di Compose lo registra vuoto al suo posto: il layer deve nascere
   già registrato, con `rememberRecordedGraphicsLayer` o `recordEmpty()` quando nasce, fuori dal disegno), e uno stato
-  scritto nel disegno che qualcuno applica a metà disegno (i layer che l'avevano già letto si registrano di nuovo);
+  scritto nel disegno che qualcuno applica a metà disegno (i layer che l'avevano già letto si registrano di nuovo).
+  Le scritture fatte **prima** del disegno (composizione, misura, posizionamento) Compose le applica prima di
+  disegnare; quelle fatte **nel** disegno arrivano a metà disegno appena qualcuno avvia un osservatore
+  (`SnapshotStateObserver.start()`) o ricalcola uno stato derivato (`derivedStateOf` letto nel disegno). Quindi, per chi
+  scrive componenti (F7.29c, D5): una decisione che cambia ciò che altri disegnano si prende prima del disegno (lo zoom
+  delle pagine decide il passaggio di consegne al posizionamento); un osservatore si avvia fuori dal disegno (quello dei
+  materiali pubblicati è uno per il processo, avviato dal primo vetro che si attacca); un flag che il disegno scopre
+  (la pagina registrata di `layerBackdrop`, «sto su un vetro» della lastra) è un campo semplice per chi disegna dopo, e
+  diventa stato subito dopo il disegno per chi l'aveva letto prima;
 - **in moto stabile** zero layer, bitmap e programmi nuovi per fotogramma (le ombre di Robolectric che contano le
   fabbriche, in `sample/src/testDebug/java/…/bilanci/`), e il banco ripetibile delle allocazioni: il vetro sul percorso
   caldo meno la stessa scena senza vetro, rosso solo se l'incremento si ripete nelle tre ripetizioni. Una lista o una
@@ -2113,6 +2159,17 @@ prova che dorme 3 ms prima di ogni passo dell'orologio, così un'attesa in tempo
 di costo conta (layer, misure, letture), non cronometra: un tetto in millisecondi cade sul PC carico (la prova dei segni
 dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
 
+### Il vetro premuto ai bordi (F7.35)
+
+**Un tasto che cresce o si allunga sotto il dito resta dentro lo schermo.** La pressione comune legge al contatto lo spazio
+del vetro fermo fino ai bordi della vista che lo ritaglia e agli angoli arrotondati dello schermo, e la posa (deriva
+elastica, crescita, flessione) lo tiene dentro: lontano dai bordi la posa è quella di sempre al bit; spinto contro un
+bordo si posa su di lui e si schiaccia (F7.35b, la flessione composta con uno schiacciamento ad area costante), e se serve
+cresce verso l'interno. Per chi aggiunge un componente: il vetro premuto deve passare
+da `glassControlSurface`, `fluidGlass` o `fluidPressable` (che si iscrivono con `fluidPressPlacement`), e un contenitore
+che ritaglia il suo contenuto dichiara `Modifier.fluidPressClip(shape)` subito prima del suo `.clip(shape)`, come il
+foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), «Ai bordi».
+
 ## Token, costanti, `GlassDefaults`
 
 - `DefaultGlassBlurRadius` = **2,5 dp**: raggio di riferimento, per i pannelli *piccoli*; i grandi ne pagano di più per la regola della taglia. Solo per il vetro di prima: il materiale nuovo non lo legge.
@@ -2177,6 +2234,13 @@ dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
   ingrandita, ha le voci scure a 4,5:1; la barra in alto conta l'attesa una volta sola e il suo simbolo svanisce e
   risale; a cavallo fra carta e nero la barra segue il tema dell'app nei due temi; alla ricreazione un tasto girato resta
   del suo lato.
+- Il contenuto che cambia da solo (F7.33e): `F7p33eSelfChangingContentTest` (sample, lettura vera della sonda; il disegno
+  della finestra come `ViewRootImpl.draw`, prima `dispatchOnDraw` e poi la registrazione) prova la foto del visore che
+  finisce di caricarsi (dal segnaposto scuro al bianco, senza zoom: la barra gira al chiaro col simbolo scuro), un
+  contenuto in uno strato suo che diventa scuro sotto un tasto (gira una volta), il video finto chiaro che cambia poco
+  (gira una volta e resta), quello in mezzo alle soglie (non gira) e la pagina che disegna altrove (riposa). In
+  `engine-ui`, `GlassProbeWindowFramesTest`: il ponte vero (un avviso per armo, il silenzio fra due fotogrammi, l'ultimo
+  cliente che stacca l'ascolto) e, sul banco dello schedulatore, le letture di un video di 10 s prima e dopo.
 - **Non verificato dai test**: com'è il vetro. Gli host dei test non hanno fondale; sfocatura, lente, bordo e ombra si guardano in mano (dimensione D1 di `docs/10-coerenza.md`), e le tre costanti della taglia sono da giudicare su un dispositivo. Il materiale nuovo è misurato sul banco (`tools/glassbench`) e **visto su un solo dispositivo, un Tab S9** (vedi «I limiti dichiarati oggi»).
 
 ## Dove guardare
@@ -2187,6 +2251,7 @@ dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
 - `…/ui/theme/FluidComponents.kt` (`fluidContentGlass`: come una card chiede il vetro), `…/ui/fluid/FluidScreen.kt` (le due registrazioni e la qualità), `FluidAmbientSurface.kt`.
 - Il materiale nuovo: `…/ui/fluid/FluidGlassModel.kt` (i due modelli e la scelta), il ramo `glassLiquidSurface` in `GlassMaterial.kt`, e `…/ui/glass/field/`: `GlassLiquidProfile.kt` (i numeri di gusto e le loro fonti), `GlassRecipe.kt` (dal profilo ai numeri di una lastra),
   `GlassFieldEffects.kt` (la catena, i due disegni della luce, la superficie), `GlassFieldPlan.kt` (forma → piano, il ritaglio), `GlassFieldKernel.kt` e `GlassFieldGeometry.kt` (il campo e i suoi specchi in Kotlin), `GlassBodyShader.kt`, `GlassLightShader.kt`, `GlassShadow.kt`,
-  `GlassFieldHealth.kt` (la sonda e l'elenco delle sorgenti), `GlassWarmUp.kt` (il riscaldamento). Il banco che rende le scene: `tools/glassbench/README.md`.
+  `GlassFieldHealth.kt` (la sonda e l'elenco delle sorgenti), `GlassProbeWindowFrames.kt` (i fotogrammi della finestra
+  per la sonda, F7.33e), `GlassWarmUp.kt` (il riscaldamento). Il banco che rende le scene: `tools/glassbench/README.md`.
 - La libreria sotto, con gli effetti, il bordo, le ombre, il vetro su vetro e le goccie: [vetro-backdrop.md](vetro-backdrop.md). Il perché lungo di ogni regola: [../regole.md](../regole.md) e `docs/03-design-system.md`, `docs/10-coerenza.md`.
 - Esempi: `sample/…/GlassOnGlassDemo.kt` (pannello + controlli, pannello di un altro motore), `catalog/AllGlassDemo.kt` (palco con testo nitido dietro), `GalleryActivity.kt` (diagnostica).

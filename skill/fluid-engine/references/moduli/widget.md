@@ -298,6 +298,13 @@ FluidWidgetShowcase(
   principale, e quella che usciva si buttava: sul Tab S9 nel formato telefono 3 sfogli su 4 avevano un buco di 63–82 ms.
 - **La «Home» dietro l'anteprima** e' di serie una sfumatura dell'accento e del terziario sulla superficie; `home =` mette
   altro (lo sfondo della Home, una foto), riempiendo la «Home».
+- **La scheda e la «Home» ritagliano sulla GPU** (F7.34). Hanno gli angoli continui, e un `clip` con una forma continua
+  grande (sopra i 256 px e' un path) su Android diventa un ritaglio a maschera: Skia la disegna con la CPU sul
+  RenderThread e la carica come texture, una per ogni disegno sotto il ritaglio, a **ogni fotogramma** in cui il contenuto
+  si ridisegna. Sfogliando, il pager si muove dentro la «Home» dentro la scheda: sul Tab S9 erano 12 maschere a
+  fotogramma (fino a 32), 1,3–2 ms del RenderThread. Ora i due nodi si compongono in un layer loro della loro misura e la
+  forma si stampa sopra con `DstIn` (un riempimento della GPU): lo stesso ritaglio, anche del gel del tasto premuto, senza
+  maschere. Il pager non sta sotto ritagli a path (`FluidWidgetShowcaseF734Test`).
 - **L'esito, trattato con prudenza** (`FluidWidgetPinState`, la frase con `strings.messageFor(state, appName)`; arriva
   sfocata come ogni testo che cambia l'app, ferma con «Riduci movimento»):
 
@@ -347,7 +354,8 @@ FluidWidgetShowcase(
 vetrina non mostra il riquadro rapido, e la scheda del riquadro (sotto). `FluidWidgetShowcaseR4Test` (2, R4): la
 composizione e il gonfiaggio fuori dal filo principale, e una composizione per taglia sfogliando avanti e indietro. Nella
 galleria `WidgetSwipeBalanceTest` (R4) e' la guardia di F7.28 dello sfoglio: la riga `widget-vetrina moto:sfoglio` di
-`f8p25.bilancio`, niente layer, bitmap o programmi nuovi mentre si sfoglia.
+`f8p25.bilancio`, niente layer, bitmap o programmi nuovi mentre si sfoglia. `FluidWidgetShowcaseF734Test` (2, F7.34):
+nessun ritaglio a path sopra il pager delle taglie, con la «Home» di serie e con la foto.
 
 ### Il riquadro delle Impostazioni rapide, nelle impostazioni dell'app: `FluidQuickTileCard` (F8.25b)
 

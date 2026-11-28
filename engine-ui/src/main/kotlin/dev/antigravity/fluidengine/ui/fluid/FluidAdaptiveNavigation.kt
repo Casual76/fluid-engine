@@ -361,7 +361,7 @@ private fun AdaptiveTabs(
   val slots = AdaptiveCells(r, u)
   // Le icone e le scritte prendono l'inchiostro da qui (FluidIcon e Text leggono LocalContentColor).
   CompositionLocalProvider(LocalContentColor provides ink) {
-  Box(Modifier.fillMaxSize().clip(if (u == 0f) FluidCapsuleShape else ContinuousCornerShape(FluidRadius.Group))) {
+  Box(Modifier.fillMaxSize().fluidClip(if (u == 0f) FluidCapsuleShape else ContinuousCornerShape(FluidRadius.Group))) {
     Box(Modifier.offset(slots.toggleX.dp, pad.dp).size(row.dp)
       .fluidPressable(onClick = toggle, role = Role.Button), contentAlignment = Alignment.Center) {
       FluidIcon(if (u > 0f) FluidIcons.GridView else FluidIcons.Menu, if (sidebar) labels.closeDrawer else labels.drawer,

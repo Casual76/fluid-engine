@@ -60,7 +60,26 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.util.fastFirstOrNull
+import android.view.View
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.node.requireView
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.modifier.ModifierLocalMap
+import androidx.compose.ui.modifier.ModifierLocalModifierNode
+import androidx.compose.ui.modifier.modifierLocalMapOf
+import androidx.compose.ui.modifier.modifierLocalOf
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutDirection
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticGrain
+import dev.antigravity.fluidengine.ui.fluidphysics.FluidCornerRadii
+import dev.antigravity.fluidengine.ui.page.FluidPageCorners
+import dev.antigravity.fluidengine.ui.page.displayCornerRadii
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticGrainConfig
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHapticGrainConfig
@@ -445,12 +464,45 @@ class FluidPressState internal constructor(
     }
   }
 
-  internal fun press() = motion.press()
+  /**
+   * F7.35 · Il nodo a riposo del vetro che questa pressione disegna ([fluidPressPlacement]): fuori dal layer della
+   * pressione, quindi dice dove sta il vetro **fermo**. Nessuno: la pressione non sa dove sta, e non tiene niente.
+   */
+  private var placement: FluidPressPlacementNode? = null
+
+  /**
+   * F7.35 · Lo spazio attorno al vetro fermo, fino ai bordi della vista che lo ritaglia (lo schermo, per una pagina
+   * a tutto schermo) e ai suoi angoli arrotondati. Letto al contatto e alla pressione, mai in un fotogramma: un tasto
+   * fermo non costa niente. La posa ([gelPose], [pressTransform]) tiene il vetro premuto e trascinato dentro.
+   */
+  internal var room: FluidPressRoom? = null
+    private set
+
+  internal fun place(node: FluidPressPlacementNode) {
+    placement = node
+  }
+
+  internal fun unplace(node: FluidPressPlacementNode) {
+    if (placement !== node) return
+    placement = null
+    room = null
+  }
+
+  private fun measureRoom() {
+    placement?.let { room = it.measure() }
+  }
+
+  internal fun press() {
+    // Anche la pressione da tastiera, senza un contatto: il tasto cresce, e cresce dentro.
+    measureRoom()
+    motion.press()
+  }
 
   internal fun release() = motion.release()
 
   /** Il dito e' sceso in [position]. Da qui si misura la strada percorsa. */
   internal fun touchDown(position: Offset, uptimeMillis: Long? = null) {
+    measureRoom()
     lastMoveMs = uptimeMillis
     flexLoop?.cancel()
     flexLoop = null
@@ -799,6 +851,410 @@ internal object FluidGel {
    * 44 dp a 420 dpi, la flessione cambia di circa un decimo di pixel: oltre non si vede, e un vetro fermo non ridisegna.
    */
   const val FlexRestSpeed = 2f
+
+  /**
+   * F7.35b · Quanto al più il vetro premuto si schiaccia contro un bordo, in frazione del suo mezzo lato lungo la spinta:
+   * 0,3, mai raggiunto (l'elastico p·d/(d + p)). Col dito al bordo un tondo da 46 dp a 16 dp dal lato si appiattisce del
+   * 15% circa e si allarga del 18% lungo il bordo. A occhio sui fotogrammi del banco (F7.35b): iOS 26 non lo pubblica.
+   */
+  const val SquashReach = 0.3f
+
+  /** F7.35b · La parte dello schiacciamento che arriva al contenuto (l'icona): un quarto, così resta leggibile. */
+  const val SquashContentShare = 0.25f
+}
+
+/**
+ * F7.35 · Lo spazio di un vetro premuto: dal suo centro **fermo** ai quattro bordi della vista che lo ritaglia, in pixel
+ * (lo schermo, per una pagina a tutto schermo), e i raggi dei quattro angoli arrotondati dello schermo (zero se la vista
+ * non ne tocca uno, o sotto Android 12). Lo legge [FluidPressPlacementNode] al contatto. Puro dato.
+ */
+@Immutable
+internal data class FluidPressRoom(
+  val left: Float,
+  val top: Float,
+  val right: Float,
+  val bottom: Float,
+  val topLeftRadius: Float = 0f,
+  val topRightRadius: Float = 0f,
+  val bottomRightRadius: Float = 0f,
+  val bottomLeftRadius: Float = 0f,
+)
+
+/**
+ * F7.35 · Lo spostamento [d] del centro su un asse, tenuto fra [lo] e [hi] (gli spostamenti con cui il vetro tocca i due
+ * bordi). Identità lontano dai bordi; nella fascia [knee] prima di un bordo cede con `tanh` (pendenza 1 all'ingresso) e
+ * non lo raggiunge mai. La fascia non supera lo spazio fra il riposo e il bordo, così un vetro fermo resta dov'è anche
+ * a filo del bordo. Se il vetro cresciuto esce già da fermo ([hi] negativo o [lo] positivo) si sposta dentro di quanto
+ * esce: è il tasto che **cresce verso l'interno**. Più largo dello spazio: al centro. Continua in tutti gli argomenti.
+ * Pura.
+ *
+ * Dalla F7.35b la posa la usa senza fascia ([knee] zero): il vetro arriva al bordo e ci si schiaccia ([keptIn]).
+ */
+internal fun fluidPressEdgeClamp(d: Float, lo: Float, hi: Float, knee: Float): Float {
+  if (!d.isFinite() || !lo.isFinite() || !hi.isFinite()) return d
+  if (lo > hi) return (lo + hi) / 2f
+  val span = hi - lo
+  val wHi = minOf(knee, max(hi, 0f), span)
+  val wLo = minOf(knee, max(-lo, 0f), span)
+  val upper = hi - wHi
+  val lower = lo + wLo
+  return when {
+    d > upper -> if (wHi > 0f) upper + wHi * tanh((d - upper) / wHi) else hi
+    d < lower -> if (wLo > 0f) lower - wLo * tanh((lower - d) / wLo) else lo
+    else -> d
+  }
+}
+
+/**
+ * F7.35 · [drift], lo spostamento del centro di un vetro premuto, tenuto in modo che il vetro (una capsula di mezzi
+ * lati [halfX] e [halfY], quelli premuti) resti intero dentro lo spazio: sui quattro bordi con [fluidPressEdgeClamp],
+ * e negli angoli arrotondati dello schermo con il tondo dell'angolo del vetro dentro quello dello schermo. Ciò che esce
+ * già da fermo (mezzi lati [restHalfX] e [restHalfY], posato così da chi lo usa) può uscire quanto da fermo, non di più.
+ * Lontano da bordi e angoli restituisce [drift] stesso. Pura.
+ */
+internal fun FluidPressRoom.keep(
+  drift: Offset,
+  halfX: Float,
+  halfY: Float,
+  restHalfX: Float,
+  restHalfY: Float,
+  knee: Float,
+): Offset {
+  val l = max(left, restHalfX)
+  val t = max(top, restHalfY)
+  val r = max(right, restHalfX)
+  val b = max(bottom, restHalfY)
+  var x = fluidPressEdgeClamp(drift.x, halfX - l, r - halfX, knee)
+  var y = fluidPressEdgeClamp(drift.y, halfY - t, b - halfY, knee)
+  val corner = min(halfX, halfY)
+  val restCorner = min(restHalfX, restHalfY)
+  for (k in 0 until 4) {
+    val radius = when (k) {
+      0 -> topLeftRadius
+      1 -> topRightRadius
+      2 -> bottomRightRadius
+      else -> bottomLeftRadius
+    }
+    if (!(radius > corner)) continue
+    val sx = if (k == 1 || k == 2) 1f else -1f
+    val sy = if (k >= 2) 1f else -1f
+    // Il centro dell'arco dello schermo e quello del tondo dell'angolo del vetro, dal centro fermo del vetro.
+    val ax = sx * ((if (sx > 0f) r else l) - radius)
+    val ay = sy * ((if (sy > 0f) b else t) - radius)
+    val gx = x + sx * (halfX - corner)
+    val gy = y + sy * (halfY - corner)
+    if (sx * (gx - ax) <= 0f || sy * (gy - ay) <= 0f) continue
+    // Quanto il vetro fermo entrava già nell'angolo: quello resta permesso.
+    val rx = sx * (restHalfX - restCorner) - ax
+    val ry = sy * (restHalfY - restCorner) - ay
+    val restInside = sx * rx > 0f && sy * ry > 0f
+    val restPoke = if (restInside) kotlin.math.hypot(rx, ry) + restCorner - radius else 0f
+    val limit = radius - corner + max(restPoke, 0f)
+    val dx = gx - ax
+    val dy = gy - ay
+    val distance = kotlin.math.hypot(dx, dy)
+    if (distance <= limit || !(distance > 0f)) continue
+    val k2 = limit / distance
+    x += ax + dx * k2 - gx
+    y += ay + dy * k2 - gy
+  }
+  return if (x == drift.x && y == drift.y) drift else Offset(x, y)
+}
+
+/**
+ * F7.35b · La spinta del dito oltre il bordo: lo spostamento [drift] che il vetro (mezzi lati [halfX], [halfY]) chiederebbe
+ * oltre lo spazio, verso fuori, in pixel; zero se il vetro ci sta. **Solo quella del dito**: il vetro che crescendo uscirebbe
+ * da fermo si sposta dentro ([fluidPressEdgeClamp]) e non si schiaccia, e un vetro posato fuori da chi lo usa può uscire
+ * quanto da fermo. Negli angoli arrotondati vale lo spostamento che l'arco toglie, se il dito tira verso di lui. [held] è
+ * lo spostamento già tenuto dentro ([keep] senza fascia). Pura.
+ */
+internal fun FluidPressRoom.push(
+  drift: Offset,
+  halfX: Float,
+  halfY: Float,
+  restHalfX: Float,
+  restHalfY: Float,
+  held: Offset,
+): Offset {
+  val l = max(left, restHalfX)
+  val t = max(top, restHalfY)
+  val r = max(right, restHalfX)
+  val b = max(bottom, restHalfY)
+  fun along(d: Float, lo: Float, hi: Float): Float = when {
+    lo > hi -> 0f
+    d > max(hi, 0f) -> d - max(hi, 0f)
+    d < min(lo, 0f) -> d - min(lo, 0f)
+    else -> 0f
+  }
+  val px = along(drift.x, halfX - l, r - halfX)
+  val py = along(drift.y, halfY - t, b - halfY)
+  // L'arco dell'angolo: quanto la proiezione sull'arco ha tolto dopo i lati, verso fuori.
+  val sideX = fluidPressEdgeClamp(drift.x, halfX - l, r - halfX, 0f)
+  val sideY = fluidPressEdgeClamp(drift.y, halfY - t, b - halfY, 0f)
+  val arcX = sideX - held.x
+  val arcY = sideY - held.y
+  val outward = arcX * drift.x + arcY * drift.y > 0f
+  return Offset(px + if (outward) arcX else 0f, py + if (outward) arcY else 0f)
+}
+
+/**
+ * F7.35b · Quanto il vetro cede lungo una spinta [push] (pixel) contro un bordo, con [extent] il suo mezzo lato in quella
+ * direzione: l'elastico p·d/(d + p) con d = SquashReach · extent. Pendenza 1 al contatto, quindi il lato verso il bordo si
+ * posa senza scalino e il vetro continua per un poco verso il bordo mentre si appiattisce; non arriva mai a d. Il fattore è
+ * il mezzo lato schiacciato diviso per quello di prima. Pura.
+ */
+internal fun fluidPressSquash(push: Float, extent: Float): Float {
+  if (!(push > 0f) || !(extent > 0f)) return 1f
+  val reach = FluidGel.SquashReach * extent
+  val give = push * reach / (reach + push)
+  return ((extent - give) / extent).coerceIn(1f - FluidGel.SquashReach, 1f)
+}
+
+/**
+ * F7.35b · La posa tenuta dentro [room], che **si schiaccia contro il bordo** (la scelta di Alessio del 28/11, B):
+ *
+ *  * finché il vetro non tocca un bordo la posa è quella di sempre, al bit (la stessa istanza);
+ *  * quando il dito lo spinge oltre, il lato verso il bordo resta appoggiato al bordo (o all'arco dell'angolo dello
+ *    schermo) e il vetro si appiattisce lungo la spinta e si allarga lungo il bordo, con l'area di prima: la flessione di
+ *    F7.23 composta con uno schiacciamento simmetrico k·n·nᵀ + (1/k)·t·tᵀ ([fluidPressSquash]). Nell'angolo la spinta è
+ *    diagonale e il vetro si schiaccia contro tutti e due i lati. La forma è la parte simmetrica della composizione
+ *    (√(T·Tᵀ)), esatta per il tondo: lo shader riceve la stessa matrice di sempre;
+ *  * il vetro che crescendo uscirebbe da fermo si sposta dentro senza schiacciarsi (F7.35);
+ *  * il contenuto si schiaccia solo per [FluidGel.SquashContentShare] ([FluidGelPose.contentX]).
+ *
+ * I mezzi lati sono quelli del tondo flesso più il rigonfiamento verso il dito, per eccesso. Pura.
+ */
+internal fun FluidGelPose.keptIn(room: FluidPressRoom?, width: Float, height: Float): FluidGelPose {
+  if (room == null || !(width > 0f) || !(height > 0f)) return this
+  val restX = width / 2f
+  val restY = height / 2f
+  val hx = restX * scaleX + abs(tip.x)
+  val hy = restY * scaleY + abs(tip.y)
+  val held = room.keep(drift, hx, hy, restX, restY, knee = 0f)
+  val push = room.push(drift, hx, hy, restX, restY, held)
+  val strength = push.getDistance()
+  if (!(strength > 0f)) return if (held == drift) this else copy(drift = held)
+  val nx = push.x / strength
+  val ny = push.y / strength
+  val k = fluidPressSquash(strength, kotlin.math.hypot(hx * nx, hy * ny))
+  if (!(k < 1f)) return if (held == drift) this else copy(drift = held)
+  // Lo schiacciamento S (simmetrico, determinante 1) dopo la flessione F, l'inversa di quella della posa.
+  val inv = 1f / k
+  val sxx = k * nx * nx + inv * ny * ny
+  val sxy = (k - inv) * nx * ny
+  val syy = k * ny * ny + inv * nx * nx
+  val fxx = invYY
+  val fxy = -invXY
+  val fyy = invXX
+  val txx = sxx * fxx + sxy * fxy
+  val txy = sxx * fxy + sxy * fyy
+  val tyx = sxy * fxx + syy * fxy
+  val tyy = sxy * fxy + syy * fyy
+  // M = T·Tᵀ, P = √M = (M + I) / √(tr M + 2) col determinante 1, e la posa porta l'inversa di P.
+  val mxx = txx * txx + txy * txy
+  val mxy = txx * tyx + txy * tyy
+  val myy = tyx * tyx + tyy * tyy
+  val norm = 1f / kotlin.math.sqrt(mxx + myy + 2f)
+  val pxx = (mxx + 1f) * norm
+  val pxy = mxy * norm
+  val pyy = (myy + 1f) * norm
+  val flat = copy(invXX = pyy, invXY = -pxy, invYY = pxx)
+  val kept = room.keep(drift, restX * flat.scaleX + abs(tip.x), restY * flat.scaleY + abs(tip.y), restX, restY, knee = 0f)
+  val share = (1f - FluidGel.SquashContentShare).toDouble()
+  val contentX = Math.pow((scaleX / flat.scaleX).toDouble(), share).toFloat()
+  val contentY = Math.pow((scaleY / flat.scaleY).toDouble(), share).toFloat()
+  return flat.copy(drift = kept, contentX = contentX, contentY = contentY)
+}
+
+/**
+ * F7.35b · [keptIn] per la trasformazione storica ([fluidPressTransform]), su un vetro largo [width] e alto [height]: il
+ * layer ha solo le due scale, quindi lo schiacciamento è asse per asse (kx/ky e ky/kx: area costante; contro due lati
+ * insieme resta tenuto e non si deforma), e il contenuto, che sta nello stesso layer, si schiaccia col vetro.
+ */
+internal fun FluidPressTransform.keptIn(room: FluidPressRoom?, width: Float, height: Float): FluidPressTransform {
+  if (room == null || !(width > 0f) || !(height > 0f)) return this
+  val drift = Offset(translationX, translationY)
+  val restX = width / 2f
+  val restY = height / 2f
+  val hx = restX * scaleX
+  val hy = restY * scaleY
+  val held = room.keep(drift, hx, hy, restX, restY, knee = 0f)
+  val push = room.push(drift, hx, hy, restX, restY, held)
+  if (push == Offset.Zero) return if (held == drift) this else copy(translationX = held.x, translationY = held.y)
+  val kx = fluidPressSquash(abs(push.x), hx)
+  val ky = fluidPressSquash(abs(push.y), hy)
+  val sx = scaleX * kx / ky
+  val sy = scaleY * ky / kx
+  val kept = room.keep(drift, restX * sx, restY * sy, restX, restY, knee = 0f)
+  return FluidPressTransform(sx, sy, kept.x, kept.y)
+}
+
+/**
+ * F7.35 · [fluidPressTransform] con la pressione di adesso di [this], tenuta dentro lo schermo ([FluidPressState.room]).
+ * [drawnWidth] e [drawnHeight] sono la taglia di ciò che si disegna premuto, se è più piccola del nodo (la lente dentro
+ * il bersaglio da 48 dp).
+ */
+internal fun FluidPressState.pressTransform(
+  width: Float,
+  height: Float,
+  dp: Float,
+  reduced: Boolean = reducedMotion,
+  drawnWidth: Float = width,
+  drawnHeight: Float = height,
+): FluidPressTransform =
+  fluidPressTransform(feedback, progress, lean, width, height, dp, reduced).keptIn(room, drawnWidth, drawnHeight)
+
+/**
+ * F7.35 · Dice a [press] dove sta il vetro che disegna: va sul nodo del vetro **fermo**, a sinistra del layer della
+ * pressione (o, con [touchTarget], sul bersaglio che disegna la lente in `visualBounds`). Non ha richiami di layout né
+ * di disegno: al contatto la pressione gli chiede lo spazio ([FluidPressState.room]), e basta.
+ */
+internal fun Modifier.fluidPressPlacement(press: FluidPressState, touchTarget: Boolean = false): Modifier =
+  this then FluidPressPlacementElement(press, touchTarget)
+
+private data class FluidPressPlacementElement(
+  val press: FluidPressState,
+  val touchTarget: Boolean,
+) : ModifierNodeElement<FluidPressPlacementNode>() {
+  override fun create() = FluidPressPlacementNode(press, touchTarget)
+
+  override fun update(node: FluidPressPlacementNode) {
+    node.update(press, touchTarget)
+  }
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidPressPlacement"
+  }
+}
+
+internal class FluidPressPlacementNode(
+  private var press: FluidPressState,
+  private var touchTarget: Boolean,
+) : Modifier.Node(), ModifierLocalModifierNode {
+
+  override fun onAttach() {
+    press.place(this)
+  }
+
+  override fun onDetach() {
+    press.unplace(this)
+  }
+
+  fun update(press: FluidPressState, touchTarget: Boolean) {
+    this.touchTarget = touchTarget
+    if (press === this.press) return
+    if (isAttached) this.press.unplace(this)
+    this.press = press
+    if (isAttached) press.place(this)
+  }
+
+  /** Lo spazio di adesso, o null se il nodo non è posato. Fuori da un fotogramma: al contatto. */
+  fun measure(): FluidPressRoom? {
+    if (!isAttached) return null
+    // Il nodo è a sinistra dei layer della pressione: le sue coordinate sono quelle del vetro fermo.
+    val here = runCatching { requireLayoutCoordinates() }.getOrNull() ?: return null
+    if (!here.isAttached) return null
+    val root = here.findRootCoordinates()
+    val width = root.size.width.toFloat()
+    val height = root.size.height.toFloat()
+    if (!(width > 0f) || !(height > 0f)) return null
+    val lens = if (touchTarget) press.visualBounds else null
+    val local = lens?.center ?: Offset(here.size.width / 2f, here.size.height / 2f)
+    val center = root.localPositionOf(here, local)
+    if (!center.x.isFinite() || !center.y.isFinite()) return null
+    val corners = fluidPressScreenCorners(requireView(), root)
+    var left = 0f
+    var top = 0f
+    var right = width
+    var bottom = height
+    var topLeft = corners?.topLeft ?: 0f
+    var topRight = corners?.topRight ?: 0f
+    var bottomRight = corners?.bottomRight ?: 0f
+    var bottomLeft = corners?.bottomLeft ?: 0f
+    // Dentro un contenitore che ritaglia (un foglio, un avviso, un popover) vale la sua forma: dove il suo angolo sta
+    // su quello dello schermo vale il più tondo dei due, altrove il suo.
+    val clip = ModifierLocalFluidPressClip.current?.area(root)
+    if (clip != null) {
+      val box = clip.bounds
+      fun near(a: Float, b: Float) = abs(a - b) <= 1f
+      topLeft = if (near(box.left, 0f) && near(box.top, 0f)) max(topLeft, clip.radii.topLeft) else clip.radii.topLeft
+      topRight = if (near(box.right, width) && near(box.top, 0f)) max(topRight, clip.radii.topRight) else clip.radii.topRight
+      bottomRight = if (near(box.right, width) && near(box.bottom, height)) max(bottomRight, clip.radii.bottomRight)
+        else clip.radii.bottomRight
+      bottomLeft = if (near(box.left, 0f) && near(box.bottom, height)) max(bottomLeft, clip.radii.bottomLeft)
+        else clip.radii.bottomLeft
+      left = max(left, box.left)
+      top = max(top, box.top)
+      right = min(right, box.right)
+      bottom = min(bottom, box.bottom)
+    }
+    return FluidPressRoom(
+      left = center.x - left,
+      top = center.y - top,
+      right = right - center.x,
+      bottom = bottom - center.y,
+      topLeftRadius = topLeft,
+      topRightRadius = topRight,
+      bottomRightRadius = bottomRight,
+      bottomLeftRadius = bottomLeft,
+    )
+  }
+}
+
+/**
+ * F7.35 · Dichiara che questo contenitore ritaglia il suo contenuto alla forma [shape] (un foglio, un avviso, un
+ * popover): un vetro premuto e trascinato là dentro resta dentro quella forma, oltre che dentro lo schermo. Va subito
+ * prima del `.clip(shape)` del contenitore. Non disegna e non ha richiami: il vetro lo legge al contatto
+ * ([FluidPressPlacementNode]). Un `ModifierLocal` e non un `CompositionLocal`, come il contenitore delle forme
+ * concentriche: il riquadro si sa solo al layout.
+ */
+internal fun Modifier.fluidPressClip(shape: Shape): Modifier = this then FluidPressClipElement(shape)
+
+/** Il contenitore che ritaglia più vicino sopra un nodo. */
+internal val ModifierLocalFluidPressClip = modifierLocalOf<FluidPressClipNode?> { null }
+
+/** Il riquadro di un contenitore che ritaglia, nelle coordinate della radice, e i raggi dei suoi angoli in pixel. */
+internal class FluidPressClipArea(val bounds: Rect, val radii: FluidCornerRadii)
+
+private data class FluidPressClipElement(val shape: Shape) : ModifierNodeElement<FluidPressClipNode>() {
+  override fun create() = FluidPressClipNode(shape)
+
+  override fun update(node: FluidPressClipNode) {
+    node.shape = shape
+  }
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidPressClip"
+  }
+}
+
+internal class FluidPressClipNode(var shape: Shape) : Modifier.Node(), ModifierLocalModifierNode {
+  override val providedValues: ModifierLocalMap = modifierLocalMapOf(ModifierLocalFluidPressClip to this)
+
+  /** Dove ritaglia adesso, in [root]; null se non è posato. */
+  fun area(root: LayoutCoordinates): FluidPressClipArea? {
+    if (!isAttached) return null
+    val here = runCatching { requireLayoutCoordinates() }.getOrNull()?.takeIf { it.isAttached } ?: return null
+    val size = Size(here.size.width.toFloat(), here.size.height.toFloat())
+    if (!(size.width > 0f) || !(size.height > 0f)) return null
+    return FluidPressClipArea(
+      bounds = root.localBoundingBoxOf(here, clipBounds = false),
+      radii = cornerRadiiOf(shape, size, requireDensity(), requireLayoutDirection()),
+    )
+  }
+}
+
+/**
+ * I raggi degli angoli arrotondati dello schermo (`displayCornerRadii`, quelli del gesto indietro delle pagine), se la
+ * vista radice [root] copre la finestra intera; null altrimenti: una vista che non arriva agli angoli ritaglia comunque
+ * le sue cose al proprio rettangolo.
+ */
+private fun fluidPressScreenCorners(view: View, root: LayoutCoordinates): FluidPageCorners? {
+  val window = view.rootView
+  val origin = root.positionInWindow()
+  if (abs(origin.x) > 0.5f || abs(origin.y) > 0.5f) return null
+  if (abs(root.size.width - window.width) > 1 || abs(root.size.height - window.height) > 1) return null
+  return displayCornerRadii(window).takeUnless { it.isZero }
 }
 
 /**
@@ -828,10 +1284,18 @@ internal suspend fun FluidPressState.animateIconBlur(amount: Animatable<Float, A
 internal data class FluidGelPose(
   val growth: Float, val invXX: Float, val invXY: Float, val invYY: Float,
   val tip: Offset, val drift: Offset,
+  /**
+   * F7.35b · Quanto il contenuto (l'icona) disfa lo schiacciamento contro un bordo, asse per asse: 1 senza schiacciamento.
+   * Il vetro si schiaccia tutto, il contenuto solo per [FluidGel.SquashContentShare] (vedi [keptIn]).
+   */
+  val contentX: Float = 1f, val contentY: Float = 1f,
 ) {
   // Proiezioni sui due assi del layer di contenuto e dei pezzi di un campo multiplo.
   val scaleX get() = growth * kotlin.math.hypot(invYY, invXY)
   val scaleY get() = growth * kotlin.math.hypot(invXX, invXY)
+  /** F7.35b · La scala del contenuto: quella del vetro, con lo schiacciamento contro il bordo in buona parte disfatto. */
+  val contentScaleX get() = scaleX * contentX
+  val contentScaleY get() = scaleY * contentY
   val transform get() = FluidPressTransform(scaleX, scaleY, drift.x, drift.y)
 }
 
@@ -861,6 +1325,7 @@ internal fun fluidGelPose(
   feedback: FluidPressFeedback, progress: Float, lean: Offset, speed: Offset, finger: Offset,
   width: Float, height: Float, dp: Float, reduced: Boolean,
   driftReach: Float = FluidGel.DriftReach,
+  edges: FluidPressRoom? = null,
 ): FluidGelPose {
   val short = min(width, height)
   val long = max(width, height)
@@ -868,7 +1333,9 @@ internal fun fluidGelPose(
   val delta = growth * (if (reduced) ReducedAmplitude else 1f) * progress
   // B4: fino al 2,7% sotto riposo. Pendenza continua a zero.
   val size = 1f + if (!reduced && feedback.expands && delta < 0f) 0.027f * tanh(delta / 0.027f) else delta
-  if (reduced || !feedback.followsFinger || short <= 0f) return FluidGelPose(size, 1f, 0f, 1f, Offset.Zero, Offset.Zero)
+  if (reduced || !feedback.followsFinger || short <= 0f) {
+    return FluidGelPose(size, 1f, 0f, 1f, Offset.Zero, Offset.Zero).keptIn(edges, width, height)
+  }
   val drift = fluidGelDrift(lean, short, driftReach)
   // La tirata e la velocità nella stessa unità: la velocità come in F6.1 (`speed / 4 lati`), la tirata in lati di strada.
   val flex = lean * (FluidGel.PullFlex / short) + speed / (short * 4f)
@@ -881,13 +1348,14 @@ internal fun fluidGelPose(
   val toward = Offset((finger.x - width / 2f).coerceIn(-width / 2f, width / 2f),
     (finger.y - height / 2f).coerceIn(-height / 2f, height / 2f))
   val tip = toward / max(short / 2f, toward.getDistance()) * (short * room * 0.075f * progress.coerceIn(0f, 1f))
+  // F7.35: il vetro premuto e trascinato resta dentro lo schermo (e dentro la vista che lo ritaglia).
   return FluidGelPose(size, stretch + (across - stretch) * axis.x * axis.x,
-    (across - stretch) * axis.x * axis.y, stretch + (across - stretch) * axis.y * axis.y, tip, drift)
+    (across - stretch) * axis.x * axis.y, stretch + (across - stretch) * axis.y * axis.y, tip, drift).keptIn(edges, width, height)
 }
 
 internal fun FluidPressState.gelPose(width: Float, height: Float, density: Float, reduced: Boolean = reducedMotion,
   value: Float = progress, driftReach: Float = FluidGel.DriftReach) =
-  fluidGelPose(feedback, value, lean, fingerSpeed, glow, width, height, density, reduced, driftReach)
+  fluidGelPose(feedback, value, lean, fingerSpeed, glow, width, height, density, reduced, driftReach, room)
 
 /** La scala massima di un tasto con testo: `StyledButton.kt:95`. */
 internal const val TextMaxScale = 0.10f

@@ -154,6 +154,13 @@ internal interface GlassNestingScope {
      * barra, la capsula sopra la pagina), e per chi ha chiesto di non appoggiarsi (`nestInContainer` falso).
      */
     val standsOnGlass: Boolean
+
+    /**
+     * F7.29c (D5): vero mentre il nodo disegna. Gli effetti girano anche nel disegno, e uno stato scritto lì può
+     * arrivare a metà disegno a chi l'ha già letto, che si registra di nuovo: chi scopre una risposta nuova la
+     * pubblica come stato subito dopo, fuori dal disegno.
+     */
+    val drawing: Boolean get() = false
 }
 
 /**
@@ -874,6 +881,9 @@ private class DrawBackdropNode(
 
             // Fluid Engine addition (F1A, voce 18): vedi [GlassNestingScope].
             override val standsOnGlass: Boolean get() = this@DrawBackdropNode.standsOnGlass
+
+            // F7.29c: vedi [GlassNestingScope.drawing].
+            override val drawing: Boolean get() = this@DrawBackdropNode.drawing
         }
 
     /**
@@ -1111,10 +1121,10 @@ private class DrawBackdropNode(
     private var exportedHeight = -1f
     private var exportedPadding = -1f
     private var exportedScale = -1f
-    private var exportObserver: SnapshotStateObserver? = null
-    private val onExportReadChanged: (DrawBackdropNode) -> Unit = { node ->
-        node.exportDirty = true
-        node.requestRedraw("exportRead")
+    /** F7.29c: da [ExportReads], quando cambia uno stato che i disegni del materiale hanno letto. */
+    fun onExportReadChanged() {
+        exportDirty = true
+        requestRedraw("exportRead")
     }
 
     /**
@@ -2177,12 +2187,9 @@ private class DrawBackdropNode(
                 exportedHeight = size.height
                 exportedPadding = padding
                 exportedScale = effectiveScale
-                val observer = exportObserver
-                    ?: SnapshotStateObserver(OnMainThread).also {
-                        it.start()
-                        exportObserver = it
-                    }
-                observer.observeReads(this@DrawBackdropNode, onExportReadChanged) {
+                // F7.29c (D5): l'osservatore è già avviato ([onAttach]). Avviato qui, al primo export, applicava a metà
+                // disegno le scritture in sospeso, e i layer che le avevano già lette si registravano di nuovo.
+                ExportReads.observer().observeReads(this@DrawBackdropNode, OnExportReadChanged) {
                     recordLayer(this@DrawBackdropNode, export.graphicsLayer) {
                         onDrawBehind?.invoke(this)
                         drawBackdropLayer()
@@ -2352,6 +2359,8 @@ private class DrawBackdropNode(
 
     override fun onAttach() {
         val view = requireView()
+        // F7.29c: fuori dal disegno (vedi [ExportReads]).
+        ExportReads.start()
         readsSuspended = false
         filterNeedsCredit = false
         window = glassWindowFor(view, true)
@@ -2465,11 +2474,7 @@ private class DrawBackdropNode(
         layoutCoordinates = null
         lastCoordinates = null
         unbindExport()
-        exportObserver?.let {
-            it.stop()
-            it.clear()
-        }
-        exportObserver = null
+        ExportReads.clear(this)
         exportedInto = null
         exportDirty = true
 
@@ -2704,6 +2709,37 @@ private val MainHandler = Handler(Looper.getMainLooper())
 private val OnMainThread: (() -> Unit) -> Unit = { callback ->
     if (Looper.myLooper() === Looper.getMainLooper()) callback() else MainHandler.post(callback)
 }
+
+/**
+ * Fluid Engine addition (4.0.0, F7.29c, D5): l'osservatore delle letture dei materiali pubblicati
+ * ([DrawBackdropNode.exportDirty]), uno per il processo, avviato dal primo nodo che si attacca e mai dal disegno.
+ *
+ * `SnapshotStateObserver.start()` iscrive un osservatore delle applicazioni, e Compose per iscriverlo applica subito le
+ * scritture di stato in sospeso. Fino a F7.29c ogni pannello avviava il suo al primo export, dentro il disegno: le
+ * scritture fatte prima nello stesso disegno (il passaggio di consegne dello zoom) arrivavano a metà disegno, e i layer
+ * che le avevano già lette si registravano di nuovo nello stesso fotogramma. Uno solo, poi, è anche meno lavoro a ogni
+ * applicazione che uno per pannello.
+ */
+private object ExportReads {
+    private var started: SnapshotStateObserver? = null
+
+    /** Dal ciclo di vita del nodo ([DrawBackdropNode.onAttach]), sul filo principale. */
+    fun start(): SnapshotStateObserver = started ?: SnapshotStateObserver(OnMainThread).also {
+        it.start()
+        started = it
+    }
+
+    /** Già avviato da [start] quando il nodo si è attaccato; l'avvio qui è solo la rete. */
+    fun observer(): SnapshotStateObserver = started ?: start()
+
+    /** Il nodo se ne va: le sue letture non contano più. */
+    fun clear(node: DrawBackdropNode) {
+        started?.clear(node)
+    }
+}
+
+/** Una funzione sola per tutti i nodi: l'osservatore tiene una mappa delle letture per funzione. */
+private val OnExportReadChanged: (DrawBackdropNode) -> Unit = { node -> node.onExportReadChanged() }
 
 /** Il fondale vuoto: in una pila non disegna niente, quindi non ci entra. */
 private val EmptyStack: Backdrop = emptyBackdrop()

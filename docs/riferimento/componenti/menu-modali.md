@@ -188,6 +188,37 @@ Con le animazioni di sistema a zero (`LocalFluidMotionPolicy.current.reducedMoti
 viaggiare: le molle diventano `snapTo`, il foglio non scorre (resta solo il trascinamento col dito), il menu e
 l'avviso sono presenti o assenti.
 
+### Lo stato dentro un modale sopravvive alla ricreazione (4.0, F8.29)
+
+Un `rememberSaveable` scritto **dentro** il contenuto di un modale dell'host (un foglio, un pop-up, un avviso, una pagina
+intera, le pagine di un `FluidSheetPages`) torna com'era quando l'attività si ricrea: una rotazione in un'app senza
+`configChanges`, il tema scuro, la lingua, la finestra divisa. Come su iOS, dove una rotazione non rifà niente: il campo
+scritto in un foglio resta scritto, il benvenuto resta al passo a cui era, la pagina interna del foglio resta aperta.
+
+- **Il modale deve tornare in scena.** Lo decide l'app: il `visible` (o l'`item`) del portale sta in un
+  `rememberSaveable` o in un ViewModel. Con un `remember` il foglio dopo la ricreazione è chiuso, e lo stato che aveva si
+  butta. Per un `item` che non sta da solo in un `Bundle` serve il suo `Saver`: per il foglio di condivisione
+  `rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }` (F8.29b, vedi
+  [condivisione.md](condivisione.md)). Sul tablet il 28/11 la scena della galleria lo teneva in un `remember`: con
+  «Non conservare attività» il foglio aperto su «Opzioni» spariva al ritorno da Home.
+- **Come.** L'host dà a ogni voce un nome che dopo una ricreazione è lo stesso: il punto in cui il modale è dichiarato
+  (`currentCompositeKeyHashCode` nel portale) e un numero per due modali nati nello stesso punto. Il contenuto sta in un
+  `SaveableStateHolder` dell'host con quel nome. Fino a F8.29 la chiave del layer era l'oggetto della voce, nuovo a ogni
+  ricreazione, e lo stato si perdeva senza errori: il benvenuto ripartiva dal primo passo, un campo scritto si svuotava,
+  `FluidSheetPages` tornava alla prima pagina.
+- **Chiuso, si butta.** A uscita finita il contenuto esce dalla composizione e non lascia niente: alla prossima apertura
+  parte da zero, come prima. Lo stesso per un portale tolto dalla composizione, e per una voce che dopo la ricreazione
+  nasce chiusa (lo stato trovato col suo nome era di un modale che l'app non ha riaperto).
+- **Due modali nello stesso punto** (una lista senza `key`) si distinguono per posizione, come i `rememberSaveable` di
+  una lista senza `key`. In una lista che cambia, la `key` di Compose attorno al portale tiene ogni stato col suo
+  elemento.
+- **Cosa resta all'app.** Un `remember` dentro il modale riparte, come ovunque: quello che deve tornare va in
+  `rememberSaveable`. Quello che deve restare anche **fra una chiusura e l'altra** (una bozza) si salva dove il modale è
+  dichiarato. `FluidDateTimeSheet` e il foglio di condivisione salvano ancora lì la loro scelta: per la rotazione non
+  serve più, e resta perché funziona e si azzera da sé a una nuova apertura.
+- **Costo.** Niente a fotogramma. Ogni voce registrata ha nell'host un `SaveableStateProvider`, composto una volta; nel
+  `Bundle` va solo lo stato dei modali aperti.
+
 ### La trappola: le lambda composable sono contenitori mutabili
 
 È la prima cosa da sapere sui modali. Una lambda `@Composable` passata a una funzione è **un contenitore
@@ -616,6 +647,18 @@ ora) è ancora alto quanto il contenuto e a filo dei bordi, con lo scrim di vetr
 contenuto delle app di 10 dp, e un contenuto che non scorre e sta vicino al tetto di 640 dp andrebbe a capo e perderebbe
 il fondo. Il foglio staccato è quello di `FluidGlassSheet`.
 
+**Il foglio pagina del visore (F8.27).** Il visore di file aperto «nel foglio» ([visori.md](visori.md), «Il foglio») usa
+questo foglio al solo detent `Large` in una variante interna (`FluidGlassPageSheet`, `FluidSheetSpec.page`): niente vetro
+né scena a tutto schermo (il contenuto è opaco), niente maniglia, a tutta larghezza anche sul tablet, il contenuto fino in
+fondo; il velo della pagina segue la corsa del foglio (`FluidSheetBackground.travel`) invece della sola dissolvenza;
+lasciato andare verso il basso continua alla velocità del dito; l'ultimo quinto della salita rallenta fino a zero
+(`fluidPageSheetTravel`) invece di tagliare la molla a 1. Gli altri fogli non cambiano. Da F8.27b l'host sa che è un
+foglio pagina prima di comporlo (`FluidGlassModalEntry.pageSheet`, dal portale `FluidGlassModalPortalEntry(pageSheet =
+true)`): gli altri fogli coi detent prendono la loro forma dal layout del primo fotogramma, e per il foglio pagina questo
+voleva dire comporre il contenuto dentro il vetro e ricomporlo fuori nel primo fotogramma della salita. E sfuma con
+`CompositingStrategy.ModulateAlpha`: grande quanto lo schermo, con l'opacità sotto 1 Android lo disegnava in uno strato
+suo intero (17–22 ms di RenderThread sul Tab S9).
+
 #### Il foglio che nasce dal tasto (`source`)
 
 `navigationTransition(.zoom)` su un foglio, con `matchedTransitionSource` sul tasto (anche della barra: UIKit
@@ -1009,8 +1052,11 @@ if (overlay == DemoOverlay.Calibrate) {
 - `onConfirm` riceve il testo già ritagliato e **non chiude** l'avviso.
 - Sta nell'host come ogni `FluidAlert`, e sale sopra la tastiera.
 
-**Trappole.** Il campo è ricordato con `remember(initialValue)`: **cambiare `initialValue` mentre l'avviso è aperto azzera
-quello che l'utente ha scritto**. Un `FluidPromptAlert` è composto = aperto, come ogni avviso.
+**Trappole.** Il campo è ricordato con `rememberSaveable(initialValue)`: **cambiare `initialValue` mentre l'avviso è aperto
+azzera quello che l'utente ha scritto**. Un `FluidPromptAlert` è composto = aperto, come ogni avviso: perché resti aperto
+dopo una ricreazione dell'attività, la condizione che lo compone va in un `rememberSaveable` (o in un ViewModel). Allora
+torna **col testo scritto** (F8.29b: prima il campo stava in un `remember` e tornava a `initialValue`; nella galleria
+«Rinomina» e «Calibra» di «Righe e fogli» tenevano anche l'«aperto» in un `remember`, e sparivano).
 
 **Versione.** 3.0.0 (KDoc ripulito in 3.0.1).
 
@@ -1102,7 +1148,7 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
 - **Lingua e formato.** `locale` decide il primo giorno della settimana e i formati delle date; il sistema decide 12/24 ore, salvo `use24Hour`. Le parole sono `FluidLabels.dateTime` (`FluidDateTimeLabels`, con la versione
   inglese di `FluidLabels.english()`).
 - **Dichiarazione e chiusura.** Resta **composto** mentre `visible` diventa falso, così l'host può invertire l'apertura. L'app lo chiude in `onDismissRequest` o `onConfirm`; **annullare non conferma mai** (il back annulla).
-  La scelta in corso sopravvive al ripristino dello stato (`rememberSaveable`: l'ora locale, il mese, l'offset, tutto come stringhe).
+  La scelta in corso sopravvive al ripristino dello stato (`rememberSaveable`: l'ora locale, il mese, l'offset, tutto come stringhe), salvata dove il foglio è dichiarato: da F8.29 anche lo stato dentro il foglio tornerebbe da solo.
 
 **Trappole.** Un `minimumInstant` dopo `maximumInstant` fallisce subito (`require`). Passare `clock = Clock.systemUTC()` e uno `zone` diverso da quello dell'utente sposta i giorni: la zona è quella in cui si legge il
 calendario. Le proposte con istanti **già passati** sono scartate dalla conferma, non nascoste: calcolale al momento di mostrare il foglio, non alla creazione della schermata. Il foglio non sa nulla di ricorrenze, promemoria
@@ -1195,6 +1241,16 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   tasti; tasti in vista sotto un corpo più lungo del foglio; larghezza massima; conferma e annulla sono due cose;
   il tasto invio conferma solo se valido; un valore fuori misura mostra la frase e tiene spento il tasto.
 - `FluidPromptAlertTest`: vuoto = `Incomplete`; trim uguale per validare e confermare; selezione d'apertura.
+- `F8p29ModalStateUiTest` (`sample`, Robolectric, F8.29): dopo una ricreazione (`StateRestorationTester`, e una volta
+  `ActivityScenario.recreate()`) tornano il campo scritto e il contatore in un foglio, lo stato di un pop-up, di una
+  pagina intera e del contenuto di un avviso, ognuno il suo per due pop-up dichiarati nello stesso punto, il passo del
+  benvenuto e la pagina aperta di `FluidSheetPages`; un contatore nella pagina, fuori dal modale, dice che la ricreazione
+  salva davvero. Chiuso e riaperto il foglio riparte da zero, anche dopo una ricreazione; un foglio che l'app non riapre
+  dopo la ricreazione, o tolto dalla composizione, non riporta lo stato vecchio.
+- `F8p29bPromptRecreateTest` (`sample`, F8.29b, `ActivityScenario.recreate()`): un `FluidPromptAlert` che l'app riapre
+  tiene il testo scritto; nella galleria «Rinomina» di «Righe e fogli» resta aperto col testo. Il foglio di condivisione
+  e il benvenuto della galleria con la ricreazione vera: `F8p29bShareRecreateTest`, vedi
+  [condivisione.md](condivisione.md).
 - `FluidContextLiftTest` (engine-ui): lo scrim dei modali è quello dei pannelli dipinti; i tre livelli del contestuale
   sono più scuri, in ordine e sotto il tetto della sfocatura; la manopola `ctxscrim`; la geometria del sollevamento (vedi
   [menu-liquidi.md](menu-liquidi.md)).
@@ -1245,7 +1301,7 @@ Sorgenti in `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 | file | cosa c'è dentro |
 |---|---|
 | `FluidGlassModalPortal.kt` | il lato di chi dichiara: `FluidGlassModalPresentation`, `FluidCompactAdaptation`, `FluidPresentationMode`, `FluidContextAction`, il portale (con e senza sorgente, a `visible` e a `item`), `fluidExpandOrigin` |
-| `FluidGlassModalHost.kt` | il lato della radice: lo stato dell'host, la voce che ogni modale vi registra (`FluidGlassModalEntry`: sorgente, modo, conferma in linea, soglia del foglio), `FluidGlassModalHost`, `fluidGlassModalObscured`, i layer per famiglia (`FluidGlassModalLayer`, `FluidGlassModalPaneLayer`), il velo dei fogli e delle presentazioni dalla sorgente (`FluidPresentationScrim`), il tocco fuori da un compito parallelo |
+| `FluidGlassModalHost.kt` | il lato della radice: lo stato dell'host, la voce che ogni modale vi registra (`FluidGlassModalEntry`: sorgente, modo, conferma in linea, soglia del foglio), `FluidGlassModalHost`, `fluidGlassModalObscured`, lo stato salvato dentro i modali (`FluidModalSavedKey`, F8.29), i layer per famiglia (`FluidGlassModalLayer`, `FluidGlassModalPaneLayer`), il velo dei fogli e delle presentazioni dalla sorgente (`FluidPresentationScrim`), il tocco fuori da un compito parallelo |
 | `FluidGlassModalScrim.kt` | lo scrim di vetro (`FluidGlassModalScrim`) e i suoi livelli: `FluidScrimLook` (`Modal`), i tre del contestuale (`FluidContextScrimLevel`, di serie `FluidContextScrimLook`, in vigore `FluidContextScrimTuning`), il tetto della sfocatura |
 | `FluidGlassModalPopover.kt` | la finestra ancorata (`FluidAnchoredPopover`), il suo posto e il ritaglio del contenuto in viaggio; il viaggio dalla sorgente lo legge da `FluidSourceJourney` (raccolta, faccia e inchiostro, lente, tempi), estratto in `FluidSourceJourney.kt` da F6B.4 perché lo usa anche l'avviso che nasce dal tasto; qui restano i numeri privati del moto |
 | `FluidGlassSheet.kt` | `FluidGlassSheet`, `FluidSheetDetent`, `FluidSheetTransition`; la logica pura dei detent (altezze, elastico, rilascio, «grandezza», rientro, angoli concentrici, soglia e velo della pagina: `fluidSheetDim`, `FluidSheetDimLight`) e i suoi numeri; lo zoom dal tasto: sagoma, sfocatura, molla |

@@ -46,6 +46,8 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `fun ContinuousCornerShape(radius: Dp, smoothing: Float = ContinuousCornerShape.IosSmoothing): ContinuousCornerShape`
 - `fun ContinuousCornerShape(topStart: Dp = 0.dp, topEnd: Dp = 0.dp, bottomEnd: Dp = 0.dp, bottomStart: Dp = 0.dp, smoothing: Float = ContinuousCornerShape.IosSmoothing): ContinuousCornerShape`
 - `val FluidCapsuleShape: Shape` — A capsule: the radius is always half the shorter side.
+- `fun Modifier.fluidClip(shape: Shape): Modifier` — Ritaglia a [shape] come [clip], ma con un contorno che la GPU sa ritagliare da sola (4.0, F7.37).
+- `val Shape.fluidClipShape: Shape` — La forma con cui ritagliare questa forma sulla GPU (F7.37): per una [ContinuousCornerShape] il rettangolo arrotondato ai suoi raggi nominali, quando il suo contorno è un path; per ogni altra forma sé stessa. Serve dove il ritaglio non si chiede con un modificatore (la `shape` di una `Surface`, di un `graphicsLayer`). Vedi [fluidClip].
 - `object FluidRadius` — The radii the app uses.
   - `val Small: Dp`
   - `val Control: Dp`

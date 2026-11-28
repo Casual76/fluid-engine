@@ -132,6 +132,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import dev.antigravity.fluidengine.ui.fluid.fluidAccessibilityActions
+import dev.antigravity.fluidengine.ui.fluid.fluidClip
+import dev.antigravity.fluidengine.ui.fluid.fluidClipShape
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
@@ -344,8 +346,10 @@ fun FluidEditorialCard(
     Column(
       modifier = modifier
         .fillMaxWidth()
-        .clip(ContinuousCornerShape(FluidRadius.Group))
-        .background(color)
+        // F7.37: la sagoma continua dal fondo, il ritaglio sulla GPU (il fondo prima del ritaglio: il suo bordo resta il
+        // suo, senza un secondo antialias sopra).
+        .background(color, ContinuousCornerShape(FluidRadius.Group))
+        .fluidClip(ContinuousCornerShape(FluidRadius.Group))
         .padding(20.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
       content = content,
@@ -529,10 +533,11 @@ fun FluidMetricTile(
     modifier = clickableModifier
       .animateContentSize(animationSpec = FluidMotion.intSize())
       .fluidContentGlass(glass, shape)
-      .clip(shape)
       // A tile's tone is the tile: on glass the container is kept, at a fraction, so a Warning tile
       // is still visibly a Warning tile instead of becoming the same pane as its neighbours.
-      .background(if (onGlass) colors.container.copy(alpha = 0.34f) else colors.container),
+      .background(if (onGlass) colors.container.copy(alpha = 0.34f) else colors.container, shape)
+      // F7.37: il ritaglio sulla GPU, dopo il fondo della forma continua.
+      .fluidClip(shape),
   ) {
     Column(
       modifier = Modifier
@@ -607,18 +612,22 @@ fun FluidCard(
     baseModifier
   }
 
+  val color = when {
+    // `highlighted` survives onto glass as a wash rather than as a fill. A highlighted card that
+    // simply went opaque would be the one card on the page not made of the same material, which
+    // reads as an error rather than as emphasis.
+    onGlass && highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f)
+    onGlass -> Color.Transparent
+    highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
+    else -> MaterialTheme.colorScheme.surfaceContainerLow
+  }
+  // F7.37 · La `Surface` ritaglia alla sua forma: con la forma continua (una card è sopra i 256 px) era una maschera
+  // della CPU per ogni testo e icona della card a ogni fotogramma in cui la pagina si ridisegna. Il fondo resta della
+  // forma continua, disegnato qui; la `Surface` ritaglia col rettangolo arrotondato della GPU ([fluidClip]).
   Surface(
-    modifier = clickableModifier.fluidContentGlass(glass, shape, sampleOnce, resampleIntervalMillis),
-    shape = shape,
-    color = when {
-        // `highlighted` survives onto glass as a wash rather than as a fill. A highlighted card that
-        // simply went opaque would be the one card on the page not made of the same material, which
-        // reads as an error rather than as emphasis.
-        onGlass && highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f)
-        onGlass -> Color.Transparent
-        highlighted -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerLow
-      },
+    modifier = clickableModifier.fluidContentGlass(glass, shape, sampleOnce, resampleIntervalMillis).background(color, shape),
+    shape = shape.fluidClipShape,
+    color = Color.Transparent,
     contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
     Column(
@@ -1281,9 +1290,13 @@ fun FluidListGroup(
         },
       )
       .fluidContentGlass(glass, shape)
-      .then(if (cornerClip) Modifier.background(fill, shape).clipListCorners(shape, radius) else Modifier),
-    shape = if (cornerClip) RectangleShape else shape,
-    color = if (cornerClip) Color.Transparent else fill,
+      // F7.37 · Il fondo della forma continua lo disegna il gruppo; la `Surface` ritaglia col rettangolo arrotondato
+      // della GPU ([fluidClipShape]): col path continuo ogni titolo, icona e separatore del gruppo era una maschera della
+      // CPU a ogni fotogramma in cui la pagina si ridisegna.
+      .background(fill, shape)
+      .then(if (cornerClip) Modifier.clipListCorners(shape, radius) else Modifier),
+    shape = if (cornerClip) RectangleShape else shape.fluidClipShape,
+    color = Color.Transparent,
     contentColor = MaterialTheme.colorScheme.onSurface,
   ) {
     // Le righe dicono dove comincia il loro testo, i separatori del gruppo lo leggono (F6.6).
@@ -1972,8 +1985,8 @@ fun FluidStatChip(
 ) {
   Box(
     modifier = modifier
-      .clip(ContinuousCornerShape(FluidRadius.Card))
-      .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+      .background(MaterialTheme.colorScheme.surfaceContainerHigh, ContinuousCornerShape(FluidRadius.Card))
+      .fluidClip(ContinuousCornerShape(FluidRadius.Card)),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

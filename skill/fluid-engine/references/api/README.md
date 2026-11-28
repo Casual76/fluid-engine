@@ -8,17 +8,17 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
 | [Barre di navigazione e di azione](barre.md) | 21 | 292 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 56 | 489 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 57 | 490 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
-| [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 13 | 165 |
+| [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 14 | 169 |
 | [Controlli](controlli.md) | 29 | 361 |
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 123 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 69 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 210 |
 | [Vetro](vetro.md) | 33 | 267 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
-| [Tema, forma, tipo](tema.md) | 11 | 149 |
+| [Tema, forma, tipo](tema.md) | 11 | 151 |
 | [Icone (FluidIcons)](icone.md) | 5 | 217 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 14 | 163 |

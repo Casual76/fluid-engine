@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.widget
 import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -33,6 +35,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.withContext
 
 /**
  * Una taglia di widget, come nella galleria dei widget di iPhone: piccola, media, grande.
@@ -122,6 +128,15 @@ data class FluidWidgetEntry(
  *
  * Un contenuto che lancia (legge uno stato che sul telefono c'è e in vetrina no, RemoteViews che non si applicano) lascia
  * l'anteprima **vuota**, alla sua misura: la pagina resta (R3; prima cadeva la composizione intera).
+ *
+ * **Fuori dal filo principale** (R4). La composizione di Glance e il gonfiaggio delle viste vanno in sottofondo, su un filo
+ * solo per tutte le anteprime ([PreviewWork]): sul filo principale resta l'aggancio. Prima tutte e due giravano sul principale (`GlanceRemoteViews.compose` resta sul dispatcher di chi chiama)
+ * e una pagina della vetrina che entrava costava, sul Tab S9, un buco di 63–82 ms fra due fotogrammi. Il contenuto di
+ * [FluidWidgetPreview.Glance] gira quindi in sottofondo, come nel widget vero (Glance compone nel suo lavoro in
+ * sottofondo); un contenuto che lì lancia (legge qualcosa che vale solo sul filo principale) si ricompone sul principale,
+ * come prima, e lo stesso le viste che in sottofondo non si applicano. Le `RemoteViews` di [FluidWidgetPreview.Remote]
+ * l'app le costruisce sul filo principale, come in `onUpdate`, e si gonfiano in sottofondo anche loro. Finché l'anteprima
+ * non arriva il riquadro resta vuoto, alla sua misura.
  */
 @OptIn(ExperimentalGlanceRemoteViewsApi::class)
 @Composable
@@ -159,7 +174,7 @@ fun FluidWidgetPreviewBox(
           is FluidWidgetPreview.Glance -> {
             val context = LocalContext.current
             val views by produceState<RemoteViews?>(null, preview, size.dpSize) {
-              value = previewOrNull { GlanceRemoteViews().compose(context, size.dpSize, content = preview.content).remoteViews }
+              value = composeGlance(context, size.dpSize, preview.content)
             }
             views?.let { RemoteViewsHost(it, size) }
           }
@@ -173,6 +188,32 @@ fun FluidWidgetPreviewBox(
         }
       }
     }
+  }
+}
+
+/**
+ * R4 · Il filo delle anteprime: la composizione di Glance e il gonfiaggio delle `RemoteViews`, una cosa alla volta per
+ * tutto il processo. Uno solo, non tutti quelli di `Default`: la vetrina prepara insieme le taglie di ogni scheda, e
+ * più fili accesi insieme toglierebbero i core al filo principale e al RenderThread proprio mentre la pagina entra.
+ */
+internal val PreviewWork: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
+
+/** [PreviewWork] come `Executor`, per il gonfiaggio delle viste ([PreviewFrame]). */
+private val PreviewInflation = PreviewWork.asExecutor()
+
+/**
+ * R4 · Le `RemoteViews` di un contenuto Glance alla taglia [size], o null se il contenuto lancia: composte su
+ * [PreviewWork]. Un contenuto che lì lancia (legge qualcosa che vale solo sul filo principale) si ricompone sul
+ * principale, come prima di R4: la vetrina non rompe un'anteprima che prima si vedeva. Il risultato torna sempre dal
+ * filo principale (`Dispatchers.Main.immediate`: sul telefono si è già lì e non costa un giro), perché chi lo scrive in
+ * uno stato lo scriva da lì: con un dispatcher che non riporta indietro (le prove Compose) il seguito di `withContext`
+ * resterebbe sul filo delle anteprime.
+ */
+@OptIn(ExperimentalGlanceRemoteViewsApi::class)
+private suspend fun composeGlance(context: Context, size: DpSize, content: @Composable () -> Unit): RemoteViews? {
+  val made = previewOrNull { withContext(PreviewWork) { GlanceRemoteViews().compose(context, size, content = content).remoteViews } }
+  return withContext(Dispatchers.Main.immediate) {
+    made ?: previewOrNull { GlanceRemoteViews().compose(context, size, content = content).remoteViews }
   }
 }
 
@@ -203,21 +244,53 @@ private fun RemoteViewsHost(views: RemoteViews, size: FluidWidgetSize) {
 /**
  * Il telaio dell'anteprima: applica le `RemoteViews` come farebbe l'host del launcher, ferma i tocchi (un'anteprima non
  * apre niente) e nasconde l'albero a TalkBack (la descrizione è del contenitore Compose).
+ *
+ * R4 · Le applica in sottofondo ([PreviewWork]), come fa `AsyncLayoutInflater`: `RemoteViews.apply` gonfia e regola le
+ * viste su un genitore staccato, e sul filo principale resta l'aggancio. (Il gonfiaggio a metà dei launcher,
+ * `RemoteViews.applyAsync`, non è un'API pubblica.) Se in sottofondo le viste non si applicano (un'azione che vuole il
+ * filo principale, come un adattatore di lista col suo `Intent`), si riprova sul principale, come prima di R4.
  */
 @SuppressLint("ViewConstructor")
 internal class PreviewFrame(context: Context) : FrameLayout(context) {
   private var shown: RemoteViews? = null
+  private val main = Handler(Looper.getMainLooper())
 
   init {
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
   }
 
-  /** Mostra [views]; le stesse `RemoteViews` non si riapplicano. RemoteViews che non si applicano lasciano il telaio vuoto. */
+  /**
+   * Mostra [views]; le stesse `RemoteViews` non si riapplicano. Le viste di prima restano finché arrivano le nuove.
+   * RemoteViews che non si applicano lasciano il telaio vuoto.
+   */
   fun show(views: RemoteViews) {
     if (views === shown) return
     shown = views
-    removeAllViews()
-    runCatching { views.apply(context, this) }.getOrNull()?.let { addView(it) }
+    PreviewInflation.execute {
+      // Un genitore staccato, solo per le LayoutParams: il telaio vero si tocca dal filo principale.
+      val inflated = runCatching { views.apply(context, FrameLayout(context)) }.getOrNull()
+      main.post {
+        if (shown !== views) return@post
+        removeAllViews()
+        (inflated ?: runCatching { views.apply(context, this) }.getOrNull())?.let { put(it) }
+      }
+    }
+  }
+
+  /**
+   * Aggancia [view] e, se il telaio ha già la sua misura, la dispone subito a quella misura: le viste arrivano fra due
+   * fotogrammi, e chi guarda il telaio (TalkBack, una prova) le trova già disposte, come quando si gonfiavano dentro
+   * `update`. È la stessa disposizione che farebbe il passaggio dopo.
+   */
+  private fun put(view: View) {
+    addView(view)
+    if (width > 0 && height > 0) {
+      measure(
+        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+      )
+      layout(left, top, right, bottom)
+    }
   }
 
   override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean = true

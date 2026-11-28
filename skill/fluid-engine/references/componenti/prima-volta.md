@@ -32,6 +32,7 @@ d'avvio di Android non si tocca.
 | la struttura della pagina subito e il contenuto quando arriva | `FluidScreen` + `FluidContentState(stato, loading = { FluidSkeletonList() })` ([contenuto-righe-liste.md](contenuto-righe-liste.md)) |
 | **non così**: una schermata d'avvio dell'engine che trattiene l'icona, un'uscita animata dall'avvio | la schermata d'avvio resta di Android (nota di Alessio, 24 novembre 2026) |
 | **non così**: uno sfondo vivo in una pagina di tutti i giorni | solo pagine speciali: distrae e consuma |
+| il sottotitolo sopra lo sfondo vivo | ci pensa `FluidScreen` (R4): con `ambient.live` il sottotitolo prende l'inchiostro pieno all'85% invece del grigio del tema, che sui colori dell'aurora scendeva a 1,8–2:1 |
 
 ## Il benvenuto e le novità: `FluidWelcomeSheet`, `rememberFluidWelcomeState`
 
@@ -57,6 +58,11 @@ d'avvio di Android non si tocca.
   **mai** con `suppressed` (link, notifica, condivisione), **mai** con `busy` o con un altro modale aperto nell'host, e la
   versione si segna come vista **appena prima che compaia** (il foglio aspetta la scrittura: chi chiude l'app nei primi
   istanti non lo rivede). `forget()` lo fa rivedere (per le prove, o per una voce «Novità»).
+- **La ricreazione a foglio aperto** (una rotazione, il tema scuro, la finestra divisa) non lo fa sparire (R4): lo stato
+  ricorda nel `Bundle` che il foglio era in scena, e lo rimette in scena. Prima la decisione nuova trovava la versione
+  già vista e il foglio non tornava più. Chiuso, resta chiuso anche dopo una ricreazione. Con più passi il foglio può
+  ripartire dal primo: lo stato dentro un foglio non si salva, perché l'host dei modali lo compone sotto una chiave che
+  cambia a ogni ricreazione (chi scrive un foglio salva il suo stato dove lo dichiara, come `FluidDateTimeSheet`).
 - **Se la memoria non risponde** (il file del DataStore corrotto, un errore di IO): una memoria che non si legge decide
   «niente» (`isDecided` vero, nessun foglio: meglio niente che lo stesso foglio a ogni avvio), una che non si scrive non
   ferma il foglio. L'app non cade (R2).
@@ -88,7 +94,10 @@ d'avvio di Android non si tocca.
   primo dialogo chiuso senza scegliere (indietro, un tocco fuori) non conta come un no; **la seconda risposta di fila
   così è un no** (R2): Android risponde allo stesso modo, senza mostrare niente, a un permesso già negato per sempre
   prima dell'engine o assente dal manifest. Lo stato diventa `DeniedForever` e la spiegazione con «Apri Impostazioni»
-  compare subito. Una richiesta interrotta (le liste vuote di Android) non conta. Senza `EngineFirstUseStore` alla
+  compare subito. Il conto delle risposte mute sta nella stessa memoria (`FluidFirstUseKeys.permissionUnanswered`):
+  vale anche se fra le due volte la pagina o l'app si sono chiuse, e una risposta vera lo cancella (R4). Un'app che fa
+  dimenticare «chiesto» e «spiegato» cancella anche questa chiave. Una richiesta interrotta (le liste vuote di Android)
+  non conta. Senza `EngineFirstUseStore` alla
   radice la memoria dura quanto il processo; una memoria che non risponde vale «mai chiesto», e l'app non cade.
 - **I preset** (`FluidPermission`): `Microphone`, `Camera`, `Notifications` (da Android 13; prima porta alle impostazioni
   delle notifiche se sono spente), `Photos` e `PhotosAndVideos` (`READ_MEDIA_*`, `READ_MEDIA_VISUAL_USER_SELECTED` da

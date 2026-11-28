@@ -404,6 +404,16 @@ internal val FluidGlassInkOnLight: Color = Color(0xFF121214)
 /** L'inchiostro sul vetro scuro che ha girato da un tema chiaro: il testo del tema scuro dell'engine (R4 A6: 236). */
 internal val FluidGlassInkOnDark: Color = Color(0xFFF2F2F5)
 
+/**
+ * Il testo secondario dove sotto non c'e' la pagina del tema (R4, W4 opus 6 e 7): il vetro sopra una foto, lo sfondo
+ * vivo. Prende l'inchiostro pieno del contenuto (`onSurface`) a questa opacita', invece del grigio del tema
+ * (`onSurfaceVariant`), che e' fatto per il fondo piatto: sul vetro grigio medio di una foto chiara il valore delle
+ * sezioni scendeva a 1,7:1 e il sottotitolo sullo sfondo vivo a 1,8–2:1. All'85% resta un gradino sotto il titolo e
+ * segue il fondo come lui; all'80% il sottotitolo sull'aurora in scuro restava al filo del 3:1 (il titolo bianco stesso
+ * li' non arriva a 4:1). Misure in `R4ElementiGraficaTest` (sample).
+ */
+internal const val FluidSecondaryInkOnBusy: Float = 0.85f
+
 // ------------------------------------------------------------------------------------------------------------
 // Dalla sonda al materiale
 // ------------------------------------------------------------------------------------------------------------

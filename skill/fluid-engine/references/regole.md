@@ -39,6 +39,12 @@ Due cose la fanno leggere come San Francisco e non come "un grottesco carino":
 Non scrivere `fontSize` a mano. Se manca uno stile, aggiungilo a `FluidTextStyles` con la stessa
 curva, non nella schermata.
 
+Non partire da un `TextStyle(...)` vuoto: non ha famiglia, e il testo esce nel carattere del sistema (su un Samsung con
+lo «stile del carattere» scelto, in quello). Il calendario, la capsula della data, l'onda audio e la mappa di F8 erano
+così, accanto a una pagina in Inter (R4). Uno stile nasce da `MaterialTheme.typography.<slot>.copy(…)` o da
+`FluidTextStyles`; un corpo fuori scala (i crediti della mappa a 10,5 sp) si scrive nella `copy` dello stile più vicino.
+`R4TextStyleSourceTest` (engine-ui) lo controlla in `engine-ui` e `engine-map`.
+
 Per numeri in colonna (voti, date, conteggi) usa `FluidTextStyles.numeric` o `largeNumeric`: hanno
 le cifre tabulari, altrimenti la colonna balla mentre i numeri cambiano.
 

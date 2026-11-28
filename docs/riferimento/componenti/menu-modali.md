@@ -147,7 +147,10 @@ trasforma, poi le notifiche. **Un host che non c'è non è un errore**: è la ca
 `FluidGlassModalHost` non compone niente finché non ha voci registrate: una voce si registra anche da chiusa (in un
 `DisposableEffect` del portale), e una voce chiusa e finita di uscire non disegna nulla e costa una animazione di un
 float. Un **menu** dell'host (contestuale o `Expand`) dalla 4.0 (F7.30) resta invece composto fra un'apertura e l'altra,
-parcheggiato e senza vetro: vedi «Il menu tenuto pronto» in [menu-liquidi.md](menu-liquidi.md).
+parcheggiato e senza vetro: vedi «Il menu tenuto pronto» in [menu-liquidi.md](menu-liquidi.md). **Una voce mai aperta non anima niente** (R4): fino a R4 il pannello animava la dissolvenza da 0 a 0 appena la
+voce arrivava, e per tutta la sua durata si componeva intero e nascosto (velo, vetro, contenuto), un centinaio di
+millisecondi a ogni portale nuovo: a ogni `FluidPickerRow` che entra in una lista che scorre, a ogni pagina che ne
+dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test` per il costo nel moto.
 
 ### Il fuoco, il back, la semantica
 

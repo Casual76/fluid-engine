@@ -38,6 +38,8 @@ object FluidInkCodec {
 
   /** I tratti su [output] (non lo chiude). */
   fun write(strokes: List<FluidInkStroke>, output: OutputStream) {
+    if (strokes.size > MaxStrokes || strokes.sumOf { it.points.size.toLong() } > MaxPoints)
+      throw IOException("Disegno oltre il limite di tratti o punti")
     val head = DataOutputStream(output)
     head.writeInt(Magic)
     head.writeShort(Version)
@@ -86,7 +88,8 @@ object FluidInkCodec {
     val data = DataInputStream(InflaterInputStream(input))
     val count = data.readInt()
     if (count < 0 || count > MaxStrokes) throw IOException("Numero di tratti non valido: $count")
-    val strokes = ArrayList<FluidInkStroke>(count)
+    val strokes = ArrayList<FluidInkStroke>()
+    var pointsLeft = MaxPoints
     repeat(count) {
       val id = data.readLong()
       val tool = FluidInkTool.fromId(data.readUnsignedShort())
@@ -96,8 +99,9 @@ object FluidInkCodec {
       val shape = FluidInkShapeKind.fromId(data.readUnsignedByte())
       val flags = data.readUnsignedByte()
       val n = data.readInt()
-      if (n < 0 || n > MaxPoints) throw IOException("Numero di punti non valido: $n")
-      val builder = FluidInkPointsBuilder(n)
+      if (n !in 0..pointsLeft) throw IOException("Numero di punti non valido o oltre il limite del disegno: $n")
+      pointsLeft -= n
+      val builder = FluidInkPointsBuilder(minOf(n, 64))
       for (i in 0 until n) {
         val x = data.readFloat()
         val y = data.readFloat()
@@ -115,8 +119,9 @@ object FluidInkCodec {
     return strokes
   }
 
-  private const val MaxStrokes = 1_000_000
-  private const val MaxPoints = 10_000_000
+  private const val MaxStrokes = 100_000
+  // Un milione di punti corrisponde a circa 24 MB di coordinate e proprietà salvate in memoria.
+  private const val MaxPoints = 1_000_000
 
   private class NonClosing(private val target: OutputStream) : OutputStream() {
     override fun write(b: Int) = target.write(b)

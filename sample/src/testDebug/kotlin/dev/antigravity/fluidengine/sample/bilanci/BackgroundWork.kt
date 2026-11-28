@@ -27,6 +27,13 @@ internal object BackgroundWork {
    */
   private const val CapNanos = 10_000_000_000L
 
+  /** F7.32e · Solo per `GlassBalanceGuardsTest`: un tetto più corto, per far scadere un'attesa apposta. */
+  @Volatile
+  var capNanosForTesting: Long? = null
+
+  /** Il tetto di un'attesa in vigore, in millisecondi (per i messaggi). */
+  val capMillis: Long get() = (capNanosForTesting ?: CapNanos) / 1_000_000L
+
   private val scheduler: Any? = runCatching {
     val owner = Class.forName("kotlinx.coroutines.scheduling.DefaultScheduler")
     val instance = owner.getField("INSTANCE").get(null)
@@ -71,8 +78,10 @@ internal object BackgroundWork {
    * (Tesseract, `fluid-ocr`), gli indici di ricerca (`fluid-search-<nome>`), il modello dei vettori (`fluid-embedder`). Sono
    * esecutori a filo singolo: fermi aspettano il prossimo compito (`WAITING`), al lavoro sono `RUNNABLE` (o `BLOCKED`).
    */
+  // F7.32e · Anche il filo del documento dei visori PDF («FluidPdf», `FluidPageRenderQueue`): ci si apre PdfRenderer.
   private fun isOwnThread(name: String): Boolean =
-    name.startsWith("fluid-ocr") || name.startsWith("fluid-search-") || name.startsWith("fluid-embedder")
+    name.startsWith("fluid-ocr") || name.startsWith("fluid-search-") || name.startsWith("fluid-embedder") ||
+      name.startsWith("FluidPdf")
 
   private fun ownThreadsBusy(): Boolean {
     var group = Thread.currentThread().threadGroup
@@ -109,22 +118,54 @@ internal object BackgroundWork {
   @Volatile
   private var occupiedUntil = 0L
 
+  /**
+   * F7.32g · Per [BalanceOrderTest]: il PC carico al suo peggio, per le scene che non dichiarano il loro sottofondo. Ogni
+   * filo di `Default` e di `IO` resta fermo su un cancello finché [release] non lo apre (al più [HoldCapMillis]): il lavoro
+   * che la scena chiede entrando arriva solo quando il banco apre, all'inizio della posa, cioè dopo l'assestamento. Una
+   * scena che ha un lavoro in sottofondo non dichiarato cambia così la sua posa a ogni corsa, invece che a volte.
+   */
+  fun hold() {
+    if (gate != null) return
+    val latch = java.util.concurrent.CountDownLatch(1)
+    gate = latch
+    val wait = Runnable { latch.await(HoldCapMillis, java.util.concurrent.TimeUnit.MILLISECONDS) }
+    val cores = Runtime.getRuntime().availableProcessors()
+    repeat(cores) { kotlinx.coroutines.Dispatchers.Default.dispatch(kotlin.coroutines.EmptyCoroutineContext, wait) }
+    repeat(IoThreads) { kotlinx.coroutines.Dispatchers.IO.dispatch(kotlin.coroutines.EmptyCoroutineContext, wait) }
+  }
+
+  /** Apre il cancello di [hold], se c'è. */
+  fun release() {
+    gate?.countDown()
+    gate = null
+  }
+
+  @Volatile
+  private var gate: java.util.concurrent.CountDownLatch? = null
+
+  /** Al più quanto resta chiuso il cancello di [hold]: una prova che cade a metà non lascia i fili fermi per sempre. */
+  private const val HoldCapMillis = 30_000L
+
   /** I fili di `Dispatchers.IO` di serie (`kotlinx.coroutines.io.parallelism`). */
   private const val IoThreads = 64
 
-  /** Aspetta che `Default` e `IO` siano fermi (al più [CapNanos]). Dal filo della prova, prima di un fotogramma. */
-  fun await() {
-    if (!available) return
-    val end = System.nanoTime() + CapNanos
+  /**
+   * Aspetta che `Default` e `IO` siano fermi (al più [CapNanos]). Dal filo della prova, prima di un fotogramma. Vero se
+   * l'attesa è arrivata al tetto: il lavoro in sottofondo non è finito (F7.32f).
+   */
+  fun await(): Boolean {
+    if (!available) return false
+    val end = System.nanoTime() + (capNanosForTesting ?: CapNanos)
     // Fermi due volte di fila, a un millisecondo: un compito appena consegnato a un filo proprio lo sveglia un attimo dopo.
     var quiet = 0
     while (quiet < 2) {
       if (System.nanoTime() > end) {
         cappedWaits++
-        return
+        return true
       }
       quiet = if (busyOrNull() == true) 0 else quiet + 1
       if (quiet < 2) Thread.sleep(1)
     }
+    return false
   }
 }

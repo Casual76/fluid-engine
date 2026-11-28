@@ -5,16 +5,15 @@ import dev.antigravity.fluidengine.viewer.FluidTextDocument
 
 /**
  * Un albero scritto come testo: JSON rientrato per oggetti ed elenchi (il «Testo» di un plist binario, che non ha un
- * testo suo, e la copia di un ramo con la pressione lunga), XML per gli elementi. Con un tetto di caratteri.
+ * testo suo, e la copia di un ramo con la pressione lunga), XML per gli elementi. Al tetto si chiude l'anteprima.
  */
 internal object DataTreeText {
   private const val MaxChars = 4 * 1024 * 1024
+  private const val Cut = "… (testo tagliato)"
+  private const val JsonCut = "\"$Cut\""
+  private const val XmlCut = "<!-- $Cut -->"
 
-  fun render(node: DataNode): String {
-    val out = StringBuilder()
-    write(node, 0, out, key = false)
-    return out.toString()
-  }
+  fun render(node: DataNode): String = Preview().render(node)
 
   fun document(tree: DataTree, name: String): FluidTextDocument? {
     val root = tree.root ?: return null
@@ -22,60 +21,162 @@ internal object DataTreeText {
     return FluidTextDecoder.decode(bytes, fileName = "$name.json", mimeType = "application/json")
   }
 
-  private fun quote(s: String): String = buildString {
-    append('"')
-    for (c in s) when (c) {
-      '"' -> append("\\\"")
-      '\\' -> append("\\\\")
-      '\n' -> append("\\n")
-      '\r' -> append("\\r")
-      '\t' -> append("\\t")
-      else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
-    }
-    append('"')
-  }
+  private class TextLimit : RuntimeException(null, null, false, false)
 
-  private fun write(node: DataNode, depth: Int, out: StringBuilder, key: Boolean) {
-    if (out.length > MaxChars) return
-    val pad = "  ".repeat(depth)
-    if (key) out.append(pad).append(quote(node.name.orEmpty())).append(": ") else out.append(pad)
-    when (node.kind) {
-      DataKind.Object, DataKind.Array -> {
-        val children = node.children.orEmpty()
-        val (open, close) = if (node.kind == DataKind.Object) "{" to "}" else "[" to "]"
-        if (children.isEmpty()) {
-          out.append(open).append(close)
-          return
-        }
-        out.append(open).append('\n')
-        children.forEachIndexed { i, child ->
-          write(child, depth + 1, out, key = node.kind == DataKind.Object)
-          if (i < children.lastIndex) out.append(',')
-          out.append('\n')
-        }
-        out.append(pad).append(close)
+  private class Preview {
+    private val out = StringBuilder()
+    private var limit = MaxChars
+    private var truncated = false
+
+    fun render(node: DataNode): String {
+      try {
+        write(node, 0, key = false)
+      } catch (_: TextLimit) {
+        // Il nodo di radice da solo non entra, per esempio un valore scalare o un tag con attributi enormi.
+        return if (node.kind == DataKind.Element) "<anteprima>$XmlCut</anteprima>" else JsonCut
       }
-      DataKind.Element -> {
-        val attributes = node.children.orEmpty().filter { it.kind == DataKind.Attribute }
-        val others = node.children.orEmpty().filter { it.kind != DataKind.Attribute }
-        out.append('<').append(node.name)
-        attributes.forEach { out.append(' ').append(it.name).append("=").append(quote(it.value.orEmpty())) }
-        when {
-          node.value != null -> out.append('>').append(node.value).append("</").append(node.name).append('>')
-          others.isEmpty() -> out.append("/>")
-          else -> {
-            out.append(">\n")
-            others.forEach { write(it, depth + 1, out, key = false); out.append('\n') }
-            out.append(pad).append("</").append(node.name).append('>')
+      return out.toString()
+    }
+
+    private fun append(text: String) {
+      if (text.length > limit - out.length) throw TextLimit()
+      out.append(text)
+    }
+
+    private fun append(char: Char) {
+      if (out.length >= limit) throw TextLimit()
+      out.append(char)
+    }
+
+    private fun quote(text: String) {
+      append('"')
+      for (c in text) when (c) {
+        '"' -> append("\\\"")
+        '\\' -> append("\\\\")
+        '\n' -> append("\\n")
+        '\r' -> append("\\r")
+        '\t' -> append("\\t")
+        else -> if (c < ' ') append("\\u%04x".format(c.code)) else append(c)
+      }
+      append('"')
+    }
+
+    private fun xml(text: String, attribute: Boolean = false) {
+      for (c in text) when (c) {
+        '&' -> append("&amp;")
+        '<' -> append("&lt;")
+        '>' -> append("&gt;")
+        '"' -> if (attribute) append("&quot;") else append(c)
+        else -> append(c)
+      }
+    }
+
+    private fun write(node: DataNode, depth: Int, key: Boolean) {
+      val pad = "  ".repeat(depth)
+      append(pad)
+      if (key) {
+        quote(node.name.orEmpty())
+        append(": ")
+      }
+      when (node.kind) {
+        DataKind.Object, DataKind.Array -> {
+          val objectKeys = node.kind == DataKind.Object
+          val close = if (objectKeys) '}' else ']'
+          append(if (objectKeys) '{' else '[')
+          val children = node.children.orEmpty()
+          if (children.isEmpty()) append(close)
+          else writeChildren(children, depth, objectKeys, ",", "\n$pad$close", if (objectKeys) "$JsonCut: true" else JsonCut)
+        }
+        DataKind.Element -> {
+          val name = node.name.orEmpty()
+          append('<')
+          append(name)
+          val children = node.children.orEmpty()
+          // DataXml aggiunge gli attributi prima dei figli: basta scorrere il prefisso.
+          var firstChild = 0
+          while (firstChild < children.size) {
+            val child = children[firstChild]
+            if (child.kind != DataKind.Attribute) break
+            append(' ')
+            append(child.name.orEmpty())
+            append("=\"")
+            xml(child.value.orEmpty(), attribute = true)
+            append('"')
+            firstChild++
+          }
+          val value = node.value
+          when {
+            value != null -> {
+              append('>')
+              xml(value)
+              append("</$name>")
+            }
+            firstChild == children.size -> append("/>")
+            else -> {
+              append('>')
+              writeChildren(children.subList(firstChild, children.size), depth, false, "", "\n$pad</$name>", XmlCut)
+            }
           }
         }
+        DataKind.String, DataKind.Date, DataKind.Data -> quote(node.value.orEmpty())
+        DataKind.Text -> xml(node.value.orEmpty())
+        DataKind.Comment -> {
+          append("<!-- ")
+          append(node.value.orEmpty())
+          append(" -->")
+        }
+        DataKind.Instruction -> {
+          append("<?")
+          append(node.value.orEmpty())
+          append("?>")
+        }
+        DataKind.Attribute -> {
+          append(node.name.orEmpty())
+          append("=\"")
+          xml(node.value.orEmpty(), attribute = true)
+          append('"')
+        }
+        else -> append(node.value.orEmpty())
       }
-      DataKind.String, DataKind.Date, DataKind.Data -> out.append(quote(node.value.orEmpty()))
-      DataKind.Text -> out.append(node.value.orEmpty())
-      DataKind.Comment -> out.append("<!-- ").append(node.value.orEmpty()).append(" -->")
-      DataKind.Instruction -> out.append("<?").append(node.value.orEmpty()).append("?>")
-      DataKind.Attribute -> out.append(node.name).append('=').append(quote(node.value.orEmpty()))
-      else -> out.append(node.value.orEmpty())
+    }
+
+    private fun writeChildren(
+      children: List<DataNode>,
+      depth: Int,
+      objectKeys: Boolean,
+      separator: String,
+      closing: String,
+      marker: String,
+    ) {
+      val parentLimit = limit
+      limit -= closing.length
+      val cutLine = "\n" + "  ".repeat(depth + 1) + marker
+      var checkpoint = -1
+      var checkpointNeedsSeparator = false
+      try {
+        for ((index, child) in children.withIndex()) {
+          val more = index > 0
+          val prefix = if (more) separator else ""
+          if (prefix.length + cutLine.length <= limit - out.length) {
+            checkpoint = out.length
+            checkpointNeedsSeparator = more
+          }
+          append(prefix)
+          append('\n')
+          write(child, depth + 1, key = objectKeys)
+          if (truncated) break
+        }
+      } catch (error: TextLimit) {
+        // Torna all'ultimo confine fra figli dove l'avviso entra. Gli antenati hanno già riservato le loro chiusure.
+        if (checkpoint < 0) throw error
+        out.setLength(checkpoint)
+        if (checkpointNeedsSeparator) append(separator)
+        append(cutLine)
+        truncated = true
+      } finally {
+        limit = parentLimit
+      }
+      append(closing)
     }
   }
 }

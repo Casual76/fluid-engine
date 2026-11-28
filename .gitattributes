@@ -1,0 +1,4 @@
+# Gli script per bash restano con le righe in formato LF anche dove Git le converte per Windows
+# (core.autocrlf): un bash che non toglie i ritorni a capo (quello di Linux) si ferma alle prime righe.
+*.sh text eol=lf
+gradlew text eol=lf

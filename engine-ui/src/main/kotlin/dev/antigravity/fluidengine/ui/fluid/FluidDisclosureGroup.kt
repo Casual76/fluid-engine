@@ -230,6 +230,13 @@ fun FluidDisclosureGroup(
   // L'altezza del titolo e quella del contenuto, lette nello stesso passo di misura in cui le misura il piano (campi
   // semplici, non stato: chi le legge e' il layout qui sotto, subito dopo).
   val extents = remember { DisclosureExtents() }
+  // Il riepilogo e la freccia: sul vetro l'inchiostro pieno attenuato, come il titolo segue il fondo (R4, W4 opus 6: sul
+  // vetro sopra una foto chiara il grigio del tema scendeva a 1,7:1); senza vetro il grigio del tema, come prima.
+  val secondaryInk = if (backdrop != null) {
+    MaterialTheme.colorScheme.onSurface.copy(alpha = FluidSecondaryInkOnBusy)
+  } else {
+    MaterialTheme.colorScheme.onSurfaceVariant
+  }
 
   val header: @Composable (Modifier) -> Unit = { glassModifier ->
     Row(
@@ -278,7 +285,7 @@ fun FluidDisclosureGroup(
         Text(
           text = summary,
           style = MaterialTheme.typography.bodyMedium,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = secondaryInk,
           maxLines = 1,
           // Sparisce aprendo con la freccia: il contenuto aperto dice la stessa cosa per intero. Anche per TalkBack (R2):
           // aperta, il titolo non ripete il riepilogo.
@@ -292,7 +299,7 @@ fun FluidDisclosureGroup(
       FluidIcon(
         imageVector = FluidIcons.ChevronRight,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = secondaryInk,
         size = 16.dp,
         modifier = Modifier.graphicsLayer { rotationZ = 90f * chevron.value },
       )

@@ -939,6 +939,13 @@ internal class FluidWheelDriver(
         follow(selected)
       }
     }
+    // R4 (Muse 19): le voci sono calate mentre la ruota correva (una lista filtrata dalla rete) e l'app aveva gia' portato
+    // la scelta dentro. La posa e' fuori dalle voci e la ruota sarebbe vuota: nessun cambio la richiamerebbe, perche' la
+    // scelta e' gia' quella al centro. Torna sulla scelta come fa `follow`.
+    if (!dragging && !cyclic && (position < 0f || position > lastIndex)) {
+      job = null
+      follow(selected)
+    }
   }
 
   /**

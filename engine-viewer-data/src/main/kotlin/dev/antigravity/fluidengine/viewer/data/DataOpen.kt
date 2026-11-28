@@ -186,7 +186,7 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
           }
         }
         val channel = RandomAccessFile(file, "r").channel
-        DataCsvGrid(name, channel, { FileInputStream(file) }, 0L, dialect, Charsets.UTF_8, header, widths, columns,
+        DataCsvGrid(name, channel, null, 0L, dialect, Charsets.UTF_8, header, widths, columns,
           closeResources = { file.delete() }, onFinished = finish)
       }
     } catch (e: Exception) {

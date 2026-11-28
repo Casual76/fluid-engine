@@ -202,13 +202,22 @@ object FluidFeedbackFile {
   /** Lo screenshot di [file] per la miniatura del foglio, ridotto a [maxSide] pixel. Da un filo in sottofondo. */
   fun loadScreenshot(file: File, maxSide: Int = 1600): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, bounds)
+    decode(file, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
-    val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val bitmap = decode(file, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
     return bitmap.asImageBitmap()
   }
+
+  /**
+   * R7 · Il PNG si legge con un flusso nostro, chiuso appena letto, e non con `BitmapFactory.decodeFile`: la miniatura non
+   * tiene aperto il file, che si cancella subito quando «Segna» o «Togli» lo sostituiscono (lo scanner fa lo stesso dal
+   * R4). Sul telefono `decodeFile` lo chiude da sé; in Robolectric il suo descrittore resta aperto fino al prossimo giro
+   * del garbage collector, e su Windows un file aperto non si cancella.
+   */
+  private fun decode(file: File, options: BitmapFactory.Options): Bitmap? =
+    runCatching { file.inputStream().buffered().use { BitmapFactory.decodeStream(it, null, options) } }.getOrNull()
 
   /**
    * Copia lo screenshot nella cartella Download del telefono col nome [name], per allegarlo alla issue di GitHub dal
@@ -245,9 +254,16 @@ object FluidFeedbackFile {
    */
   private val processStartMillis = System.currentTimeMillis()
 
-  /** R3 · Cancella [file] se è un file della cartella di lavoro (lo screenshot di una bozza dimenticata). */
-  internal fun deleteWorkFile(file: File) {
-    if (file.parentFile?.name == WorkDirName) runCatching { file.delete() }
+  /** R4 · La cartella di lavoro è quella della cache dell'app, anche se un'altra cartella ha lo stesso nome. */
+  internal fun deleteWorkFile(file: File, cacheDir: File, keep: File? = null) {
+    runCatching {
+      val root = File(cacheDir.canonicalFile, WorkDirName)
+      if (file.parentFile?.canonicalFile != root) return@runCatching
+      val candidate = file.canonicalFile
+      if (candidate.parentFile == root && candidate != keep?.canonicalFile && file.isFile) {
+        file.delete()
+      }
+    }
   }
 
   /**
@@ -256,9 +272,9 @@ object FluidFeedbackFile {
    * li usa). Da un filo in sottofondo.
    */
   internal fun deleteOrphanWorkFiles(context: Context) {
-    val files = File(context.cacheDir, WorkDirName).listFiles() ?: return
-    for (file in files) {
-      if (file.isFile && file.lastModified() < processStartMillis) runCatching { file.delete() }
+    val cacheDir = context.cacheDir
+    for (file in File(cacheDir, WorkDirName).listFiles().orEmpty()) {
+      if (file.isFile && file.lastModified() < processStartMillis) deleteWorkFile(file, cacheDir)
     }
   }
 }

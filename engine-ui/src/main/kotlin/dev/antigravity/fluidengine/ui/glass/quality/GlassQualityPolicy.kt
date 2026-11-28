@@ -149,6 +149,32 @@ internal class GlassQualityPolicy(
     else -> GlassOptics.Reduced
   }
 
+  /**
+   * F7.26h2 · **Il freno della risalita** (review R4, D-2, la scelta A di Alessio). Sopra i 60 Hz una finestra buona
+   * ammette due ritardi dell'app su 120 e una cattiva ne vuole quattro (F7.26g): un telefono fra il 2 e il 3 % di scatti
+   * risaliva dopo trenta secondi, a Pieno tornava a quattro su 120 e riscendeva, ogni mezzo minuto. Se dopo una risalita
+   * coi fotogrammi il vetro riscende per i fotogrammi entro [QuickFallNs], la risalita dopo vuole il doppio del tempo di
+   * moto (e il doppio ancora a ogni ricaduta, fino a [MaxRecoveryBrake] volte, quattro minuti). Una risalita che regge più
+   * di un minuto toglie il freno: alla posa dopo quel minuto, o alla discesa dopo. Le discese e le risalite da segnale non
+   * lo toccano.
+   */
+  private var frameRiseAt = -1L
+  private var recoveryBrake = 1
+
+  /** Una risalita coi fotogrammi che ha retto più di [QuickFallNs] toglie il freno, anche senza una discesa. */
+  private fun releaseBrake(nowNs: Long) {
+    if (recoveryBrake == 1 || frameRiseAt < 0 || nowNs - frameRiseAt <= QuickFallNs) return
+    recoveryBrake = 1
+    frames.recoveryNs = GlassFrameHistory.RecoveryNs
+  }
+
+  private fun brakeOnFall() {
+    if (frameRiseAt < 0) return
+    recoveryBrake = if (clock - frameRiseAt <= QuickFallNs) minOf(MaxRecoveryBrake, recoveryBrake * 2) else 1
+    frameRiseAt = -1L
+    frames.recoveryNs = GlassFrameHistory.RecoveryNs * recoveryBrake
+  }
+
   /** Il livello più alto che i segnali di adesso lascerebbero, sotto il tetto dei fotogrammi e i tetti tecnici. */
   private val signalCeiling get() = minOf(frameLevel, technicalLimit ?: GlassOptics.Full, appLimit)
 
@@ -292,23 +318,30 @@ internal class GlassQualityPolicy(
     retryFits: Boolean,
   ): GlassQualityReason? {
     if (!observeClock(nowNs)) return null
-    val changed = visible != isVisible || display != displayId || period != periodNs
+    // F7.26h2 (review R4, Muse, P1): un altro display o la finestra che torna visibile aprono un'epoca nuova; un cambio di
+    // sola frequenza no (GlassFrameHistory.refreshChanged): i trenta secondi e le finestre buone restano.
+    val epochChanged = visible != isVisible || display != displayId
+    val refreshChanged = period != periodNs
+    val changed = epochChanged || refreshChanged
     val wasMoving = moving
     visible = isVisible
     display = displayId
     period = periodNs
     moving = visible && inMotion && display >= 0 && period in 1..1_000_000_000L
-    if (changed) frames.newEpoch()
+    if (epochChanged) frames.newEpoch() else if (refreshChanged) frames.refreshChanged()
     if (changed || moving != wasMoving) {
       frames.breakSequence()
       motionStart = nowNs
     }
     if (!changed && wasMoving && !moving && canRecover && cooldownOver() &&
       retryFits && (rollbackAt < 0 || nowNs - rollbackAt >= retryDelayNs)) {
+      releaseBrake(nowNs)
       if (frames.recoveryReady) {
         prefetch = true
+        val before = decision.optics
         val reason = publish(nextOptics, GlassQualityReason.SettledRecovery)
         frameLevel = maxOf(frameLevel, decision.optics)
+        if (decision.optics > before) frameRiseAt = nowNs
         return reason
       }
       // F7.26 (R2): la distanza dai segnali si recupera alla posa senza la prova dei fotogrammi. Un livello alla volta,
@@ -353,9 +386,16 @@ internal class GlassQualityPolicy(
     val reason = frames.record(frameTimeNs, period, totalDurationNs, deadlineNs, workNs, evidence, droppedReports, canRecover)
       ?: return null
     if (reason == GlassQualityReason.TwoBadWindows && !cooldownOver()) return null
+    brakeOnFall()
     val published = publish(decision.optics.lower(), reason)
     // Una discesa da fotogrammi abbassa il tetto dei fotogrammi: da qui si risale solo col moto misurato.
     frameLevel = minOf(frameLevel, decision.optics)
     return published
   }
 }
+
+/** F7.26h2 · Una ricaduta entro un minuto da una risalita coi fotogrammi tira il freno ([GlassQualityPolicy]). */
+private const val QuickFallNs = 60_000_000_000L
+
+/** F7.26h2 · Il freno arriva al più a otto volte i trenta secondi: quattro minuti di moto. */
+internal const val MaxRecoveryBrake = 8

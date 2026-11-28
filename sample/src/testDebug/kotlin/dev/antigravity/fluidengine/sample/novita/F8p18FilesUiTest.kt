@@ -278,7 +278,8 @@ class F8p18FilesUiTest {
     assertFalse(state.sort.descending)
 
     // La ricerca non bada a maiuscole e accenti. La pillola si apre col dito.
-    val pill = compose.onNode(hasText("Cerca in In Fluid Glass"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+    // R4: il campo dice «Cerca» (prima «Cerca in In Fluid Glass»).
+    val pill = compose.onAllNodes(hasText("Cerca"), useUnmergedTree = true).fetchSemanticsNodes().first().boundsInRoot.center
     finger.down(pill)
     advance(48)
     finger.up(pill)
@@ -305,11 +306,12 @@ class F8p18FilesUiTest {
     waitFor("la prima pagina, su Sfoglia") { has(FluidFileBrowserTags.Browse) && has(FluidFileBrowserTags.location("prova")) }
     settle()
     tapTab("Recenti")
+    val recentTag = FluidFileBrowserTags.item(Uri.fromFile(File(root, "alfa.txt").canonicalFile).toString())
     waitFor("la scheda Recenti col file") {
-      has(FluidFileBrowserTags.Recents) && has(FluidFileBrowserTags.item("alfa.txt")) && !has(FluidFileBrowserTags.Browse)
+      has(FluidFileBrowserTags.Recents) && has(recentTag) && !has(FluidFileBrowserTags.Browse)
     }
     advance(400)
-    tap(FluidFileBrowserTags.item("alfa.txt"))
+    tap(recentTag)
     waitFor("il file riaperto dai Recenti") {
       compose.onAllNodes(hasText("Prima riga di alfa", substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
     }
@@ -324,7 +326,8 @@ class F8p18FilesUiTest {
     FluidFileRecents.get(compose.activity).record("prova", FluidFileItem("alfa.txt", "alfa.txt", mimeType = "text/plain",
       sizeBytes = alfa.length(), modifiedAtMillis = alfa.lastModified(), uri = Uri.fromFile(alfa)))
     show()
-    waitFor("la scheda Recenti") { has(FluidFileBrowserTags.Recents) && has(FluidFileBrowserTags.item("alfa.txt")) }
+    val recentTag = FluidFileBrowserTags.item(Uri.fromFile(alfa).toString())
+    waitFor("la scheda Recenti") { has(FluidFileBrowserTags.Recents) && has(recentTag) }
     assertTrue(has(FluidFileBrowserTags.Tabs))
     assertFalse(has(FluidFileBrowserTags.location("prova")))
     // La scheda scelta si annuncia come scheda, con lo stato «selezionata».

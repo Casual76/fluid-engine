@@ -664,6 +664,25 @@ def summarize_session(folder: Path, options: RunOptions) -> tuple[list[dict], st
     runs_root = folder / "corse"
     run_folders = sorted(p for p in (runs_root.iterdir() if runs_root.exists() else []) if p.is_dir())
     rows = [summarize_run(p, options) for p in run_folders]
+    # Un archivio ripreso con il vecchio pilota può avere due tentativi validi dello stesso giro.
+    by_round: dict[tuple[str, str, str], list[tuple[Path, dict]]] = {}
+    for path, row in zip(run_folders, rows):
+        key = (row["giro"], row["scenario"], row["apk"])
+        if row["valida"] == "si" and all(key):
+            by_round.setdefault(key, []).append((path, row))
+    for attempts in by_round.values():
+        if len(attempts) == 1:
+            continue
+
+        def completed(attempt: tuple[Path, dict]) -> tuple[str, str, str]:
+            path, _ = attempt
+            meta = read_meta(path / "meta.txt")
+            return (meta.get("fine") or "~", meta.get("inizio") or "~", path.name)
+
+        kept, *duplicates = sorted(attempts, key=completed)
+        for _, row in duplicates:
+            row["valida"] = "no"
+            row["motivo"] = f"tentativo duplicato del giro, conservato {kept[0].name}"
     apks = session_apks(folder, rows)
     scenarios: list[str] = []
     for row in rows:

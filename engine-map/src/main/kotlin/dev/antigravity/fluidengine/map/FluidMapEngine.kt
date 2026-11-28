@@ -207,6 +207,10 @@ data class FluidMapLabels(
   val visiblePlaces: (count: Int) -> String = { if (it == 1) "Mappa, un luogo in vista" else "Mappa, $it luoghi in vista" },
   /** La scritta corta del tasto della copia nella scheda del luogo (TalkBack dice [copyCoordinates]). */
   val copyShort: String = "Copia",
+  /** La posizione precedente, mentre manca un rilevamento nuovo. */
+  val lastKnownLocation: String = "Ultima posizione nota",
+  /** Il centraggio richiesto aspetta un nuovo rilevamento. */
+  val locationWaiting: String = "In attesa della posizione",
 ) {
   companion object {
     /** Le stesse parole in inglese. */
@@ -219,6 +223,7 @@ data class FluidMapLabels(
       copyCoordinates = "Copy coordinates", copied = "Coordinates copied", openMap = "Open map",
       postcard = { "Map of $it" }, loading = "Loading the map", unavailable = "Map unavailable",
       visiblePlaces = { if (it == 1) "Map, one place in view" else "Map, $it places in view" }, copyShort = "Copy",
+      lastKnownLocation = "Last known location", locationWaiting = "Waiting for location",
     )
   }
 }

@@ -13,8 +13,8 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import kotlin.math.abs
@@ -132,7 +132,7 @@ internal object ScanFiles {
  * orizzontale), come Note di iOS.
  */
 internal object ScanPdfWriter {
-  class Page(val jpeg: ByteArray, val width: Int, val height: Int)
+  class Page(val jpeg: File, val width: Int, val height: Int)
 
   /** La misura in punti di una pagina di [width] × [height] pixel. */
   fun pageSize(width: Int, height: Int): Pair<Float, Float> {
@@ -147,10 +147,18 @@ internal object ScanPdfWriter {
   }
 
   fun write(pages: List<Page>, title: String, out: OutputStream) {
-    val body = ByteArrayOutputStream()
-    val offsets = ArrayList<Int>()
-    fun obj(text: String) { offsets.add(body.size()); body.write(text.toByteArray(StandardCharsets.ISO_8859_1)) }
-    body.write("%PDF-1.4\n%âãÏÓ\n".toByteArray(StandardCharsets.ISO_8859_1))
+    var position = 0L
+    val offsets = ArrayList<Long>()
+    fun writeText(text: String) {
+      val bytes = text.toByteArray(StandardCharsets.ISO_8859_1)
+      out.write(bytes)
+      position += bytes.size
+    }
+    fun obj(text: String) {
+      offsets.add(position)
+      writeText(text)
+    }
+    writeText("%PDF-1.4\n%âãÏÓ\n")
     // 1 catalogo, 2 pagine, 3 informazioni; poi per ogni pagina: pagina, contenuto, immagine.
     val kids = pages.indices.joinToString(" ") { "${4 + it * 3} 0 R" }
     obj("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
@@ -165,20 +173,20 @@ internal object ScanPdfWriter {
       obj("$pageId 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${fmt(w)} ${fmt(h)}] " +
         "/Resources << /XObject << /Im0 $imageId 0 R >> >> /Contents $contentId 0 R >>\nendobj\n")
       obj("$contentId 0 obj\n<< /Length ${draw.length} >>\nstream\n${draw}endstream\nendobj\n")
-      offsets.add(body.size())
-      body.write(("$imageId 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} " +
-        "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${page.jpeg.size} >>\nstream\n")
-        .toByteArray(StandardCharsets.ISO_8859_1))
-      body.write(page.jpeg)
-      body.write("\nendstream\nendobj\n".toByteArray(StandardCharsets.ISO_8859_1))
+      val length = page.jpeg.length()
+      obj("$imageId 0 obj\n<< /Type /XObject /Subtype /Image /Width ${page.width} /Height ${page.height} " +
+        "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length $length >>\nstream\n")
+      val copied = page.jpeg.inputStream().use { it.copyTo(out) }
+      if (copied != length || copied == 0L) throw IOException("La pagina ${i + 1} è cambiata durante il salvataggio")
+      position += copied
+      writeText("\nendstream\nendobj\n")
     }
-    val xref = body.size()
+    val xref = position
     val count = offsets.size + 1
     val table = StringBuilder("xref\n0 $count\n0000000000 65535 f \n")
     for (offset in offsets) table.append(String.format(java.util.Locale.ROOT, "%010d 00000 n \n", offset))
     table.append("trailer\n<< /Size $count /Root 1 0 R /Info 3 0 R >>\nstartxref\n$xref\n%%EOF\n")
-    body.write(table.toString().toByteArray(StandardCharsets.ISO_8859_1))
-    body.writeTo(out)
+    writeText(table.toString())
   }
 
   private fun fmt(v: Float): String = String.format(java.util.Locale.ROOT, "%.2f", v)

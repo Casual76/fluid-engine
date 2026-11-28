@@ -87,6 +87,11 @@ interruttore.
 | Evidenziatore | `StockBrushes.highlighter(SelfOverlap.DISCARD)` (non si somma con se stesso) | giallo a metà, 18 dp |
 | Matita | una famiglia dell'engine: più chiara se si preme poco, più larga e chiara inclinata | nero all'86 %, 2 dp |
 
+## Salvare e riaprire i tratti
+
+Il formato di `FluidInkCodec` ammette al più 100.000 tratti e un milione di punti per disegno.
+Una lettura oltre questi limiti restituisce `IOException`. Il lettore fa crescere la memoria man mano che riceve i punti.
+
 ## La consegna: `FluidInkExport`
 
 Sempre un **file nuovo**, sull'`OutputStream` che dà l'app, fuori dal thread principale.
@@ -96,6 +101,9 @@ Sempre un **file nuovo**, sull'`OutputStream` che dà l'app, fuori dal thread pr
 | `image(context, sheet, strokes, output, format, quality, maxPixels)` | la foto intera (fino a 50 MP, sopra si riduce) coi tratti alla stessa scala del foglio; il verso dell'EXIF applicato, **senza EXIF** nel file nuovo (posizione e data non escono) |
 | `drawing(strokes, output, size, scale, background, cropToContent, margin)` | il solo disegno, sulla carta o trasparente, intero o ritagliato attorno ai tratti (una firma) |
 | `pdf(sheet, strokes, output, renderScale)` | un PDF nuovo con le stesse pagine e le stesse misure: la pagina sotto come immagine ad alta risoluzione, i tratti sopra **come vettori** |
+
+Per un PDF annotato, termina l'esportazione prima di chiudere il foglio. Se la sorgente non dà una pagina,
+`FluidInkExport.pdf` lancia `IOException` senza consegnare il documento.
 
 ## Il contratto con F8.14 e F8.15
 

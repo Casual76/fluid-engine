@@ -58,7 +58,11 @@ internal fun rememberFluidModalAddressQueue(
   val modals = LocalFluidGlassModalHostState.current ?: return null
   val queue = rememberSaveable(nav, modals, saver = listSaver(
     save = { it: FluidModalAddressQueue -> it.savedFor(declared) },
-    restore = { FluidModalAddressQueue(modals, FluidAddressRequest(it[0] as String, it[1] as Boolean), declared) },
+    // Una lista senza i due valori (R4, difesa: Compose oggi non salva una lista vuota) e' una coda vuota.
+    restore = {
+      if (it.size < 2) FluidModalAddressQueue(modals)
+      else FluidModalAddressQueue(modals, FluidAddressRequest(it[0] as String, it[1] as Boolean), declared)
+    },
   )) { FluidModalAddressQueue(modals) }
   DisposableEffect(navigator, queue) {
     navigator.addressQueue = queue

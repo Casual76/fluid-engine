@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.sample.bilanci
 import dev.antigravity.fluidengine.sample.measure.MeasureScenario
 import dev.antigravity.fluidengine.sample.novita.NewElementSections
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,7 +45,14 @@ class GlassBalanceRegistryTest {
     for (name in names) {
       val file = GlassBalanceRegistry.require(name)
       for (row in file.rows) {
-        assertTrue("${row.where}: la prova «${row.proof}» non è una classe di prova", row.proof.endsWith("Test"))
+        // F7.32f (W1 muse 5 della review R4) · La prova della riga deve esistere, e una riga NV nomina nel motivo la prova
+        // vera, che deve esistere anche lei (una classe delle prove, o una prova strumentata in `src/androidTest`).
+        assertTrue("${row.where}: la prova «${row.proof}» non c'è", GlassBalanceRegistry.proofExists(row.proof))
+        if (row.values.values.any { it == BalanceValue.NotVerifiable }) {
+          val named = GlassBalanceRegistry.namedProofs(row.reason)
+          assertTrue("${row.where}: una riga NV nomina la prova vera", named.isNotEmpty())
+          for (proof in named) assertTrue("${row.where}: la prova «$proof» del motivo non c'è", GlassBalanceRegistry.proofExists(proof))
+        }
       }
     }
     // Il banco non ha le cinque fasi (misura solo il moto), ma ogni sua scena ha la riga.
@@ -52,6 +60,15 @@ class GlassBalanceRegistryTest {
     for (scene in GlassHotPathAllocationTest.Scenes) {
       assertTrue("banco.bilancio: manca la riga $scene moto", bench.row(scene, "moto") != null)
     }
+  }
+
+  /** F7.32f (W1 muse 5 della review R4) · Una prova inventata non passa per il suo nome: deve esistere. */
+  @Test
+  fun unaProvaCheNonEsisteNonPassa() {
+    assertTrue(GlassBalanceRegistry.proofExists("F8BalanceTest"))
+    assertTrue(GlassBalanceRegistry.proofExists("BalanceNotVerifiableTest"))
+    assertTrue("una prova strumentata del sample", GlassBalanceRegistry.proofExists("GlassNodeCountInstrumentedTest"))
+    assertFalse("una prova inventata", GlassBalanceRegistry.proofExists("BilancioInventatoTest"))
   }
 
   // ---- Rosso → verde della completezza --------------------------------------------------------------------------
@@ -119,7 +136,11 @@ class GlassBalanceRegistryTest {
     assertThrows(BalanceFormatException::class.java) {
       GlassBalanceRegistry.parse("x", "a entrata NV NV NV NV NV NV NV NV - - F7.28 F8BalanceTest | non si monta al PC; NV")
     }
-    GlassBalanceRegistry.parse("x", "a entrata NV NV NV NV NV NV NV NV - - F7.32d F8BalanceTest | NV, la misura vera è sul tablet")
+    // F7.32f · E neanche «tablet» da solo: il motivo nomina la prova che la verifica.
+    assertThrows(BalanceFormatException::class.java) {
+      GlassBalanceRegistry.parse("x", "a entrata NV NV NV NV NV NV NV NV - - F7.32d F8BalanceTest | NV, la misura vera è sul tablet")
+    }
+    GlassBalanceRegistry.parse("x", "a entrata NV NV NV NV NV NV NV NV - - F7.32f F8BalanceTest | NV sul tablet; al PC BalanceNotVerifiableTest")
     GlassBalanceRegistry.parse("x", "a entrata NV NV NV NV NV NV NV NV - - F7.32d F8BalanceTest | NV, la misura vera è in GlassNodeCountInstrumentedTest")
     // F7.32d · A riposo zero vuol dire zero: nelle pose di F8 e F9 un tetto sopra zero vuole la cadenza nel motivo.
     assertThrows(BalanceFormatException::class.java) {
@@ -129,7 +150,13 @@ class GlassBalanceRegistryTest {
       GlassBalanceRegistry.parse("f9p99.bilancio", "a posa:dopo 1 1 0 0 0 0 0 0 1 - F7.32d F8BalanceTest | ferma dopo il gesto")
     }
     GlassBalanceRegistry.parse("f8p99.bilancio", "a posa 1 1 0 0 0 0 0 0 0 - F7.32d F8BalanceTest | ferma: zero è zero")
-    GlassBalanceRegistry.parse("f8p99.bilancio", "a posa 1 1 0 0 0 0 1 0 31 - F7.32d F8BalanceTest | la cadenza: un secondo che scende")
+    // F7.32f · La cadenza non è una parola: il motivo dice in quanti fotogrammi si registra, e la misura lo controlla.
+    assertThrows(BalanceFormatException::class.java) {
+      GlassBalanceRegistry.parse("f8p99.bilancio", "a posa 1 1 0 0 0 0 1 0 31 - F7.32d F8BalanceTest | la cadenza: un secondo che scende")
+    }
+    val cadence = GlassBalanceRegistry.parse("f8p99.bilancio",
+      "a posa 1 1 0 0 0 0 1 0 31 - F7.32f F8BalanceTest | la cadenza: un secondo che scende, registrazioni in 20–24 fotogrammi su 125")
+    assertEquals(20..24, cadence.rows.single().cadence)
     GlassBalanceRegistry.parse("vetro.bilancio", "a posa 1 1 0 2 0 0 3 3 3 - F7.28 GlassBalanceScenesTest | il vetro non ha la regola")
     val row = GlassBalanceRegistry.parse("x", "a entrata 1 2 1 1 1 1 0 0 - - F7.28 F8BalanceTest | il tetto di prova").rows.single()
     assertEquals(listOf("layer 3 (tetto 2)"), row.exceeded(mapOf(BalanceColumn.Layers to 3L, BalanceColumn.Nodes to 1L)))

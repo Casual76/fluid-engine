@@ -1,10 +1,10 @@
 # Il contratto del server dell'Account Pampa, per le prove di engine-auth
 
-- `contract/v1/` è la copia, senza modifiche, di `C:\VibeCoded Projects\Pampa-account\contract\v1\` al commit
-  `f4f23b2` (F10.1, 25 novembre 2026). Quando il server cambia il contratto, si ricopia da lì e si rilanciano le prove.
+- I cinque JSON in `contract/v1/` vengono da `Pampa-account/contract/v1/` su F10.7b (`ccffc83`) con le
+  correzioni R4-server e R4 C-1. Quando cambia il contratto, si ricopiano i JSON e si rilanciano le prove.
 - `webauthn-vectors.json` lo scrive `engine-auth/tools/webauthn-vectors.mjs` con le funzioni vere del server
   (`src/webauthn.ts`, `@simplewebauthn/server` 14.1.0) e il suo autenticatore finto (`test/fake/authenticator.ts`), allo
-  stesso commit, tutto in locale:
+  commit originale dei vettori, `f4f23b2` (F10.1). Si generano in locale con questi comandi.
 
   ```
   git -C "C:\VibeCoded Projects\Pampa-account" archive f4f23b2 src test contract | tar -x -C <cartella vuota>

@@ -455,6 +455,7 @@ private fun PermissionScene(onBack: () -> Unit) {
               for (id in listOf(photos, notifications, location).map { it.permission.id }) {
                 memory.write(FluidFirstUseKeys.permissionAsked(id), null)
                 memory.write(FluidFirstUseKeys.permissionExplained(id), null)
+                memory.write(FluidFirstUseKeys.permissionUnanswered(id), null)
               }
               epoch++
             }

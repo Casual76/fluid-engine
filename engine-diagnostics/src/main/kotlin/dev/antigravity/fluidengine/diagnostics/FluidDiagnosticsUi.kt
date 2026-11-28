@@ -14,9 +14,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.RetainObserver
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -34,6 +37,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidItemSpacing
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
@@ -52,7 +56,10 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -328,15 +335,26 @@ fun FluidDiagnosticsDataPage(
   val read by produceState<List<FluidDiagnosticsRecord>?>(initialValue = null, diagnostics, count) {
     value = withContext(Dispatchers.IO) {
       diagnostics.queue.refreshCount()
-      diagnostics.queue.records().asReversed()
+      // Dal più recente. Le righe doppie nel file (due rapporti con lo stesso id) si vedono una volta: la chiave di una
+      // riga è il suo id.
+      diagnostics.queue.records().asReversed().distinctBy { it.id }
     }
   }
   val records = read.orEmpty()
-  val scope = rememberCoroutineScope()
-  var shown by remember { mutableStateOf<FluidDiagnosticsRecord?>(null) }
-  var outcome by remember { mutableStateOf<String?>(null) }
-  var confirmClear by remember { mutableStateOf(false) }
-  var sending by remember { mutableStateOf(false) }
+  // R4 (Muse 44): girando il telefono il rapporto aperto e la conferma restano (il rapporto per id: si ritrova quando la
+  // coda e' letta di nuovo), e «Invia ora» continua. Prima la rotazione chiudeva il rapporto e annullava l'invio senza
+  // dire niente.
+  var shownId by rememberSaveable { mutableStateOf<String?>(null) }
+  val shown = shownId?.let { id -> records.firstOrNull { it.id == id } }
+  var confirmClear by rememberSaveable { mutableStateOf(false) }
+  val run = retain(diagnostics) { DiagnosticsSendRun() }
+  val sending = run.sending
+  val outcome = when (val result = run.result) {
+    null -> null
+    is FluidDiagnosticsSendResult.Sent -> labels.sent(result.count)
+    is FluidDiagnosticsSendResult.Failed -> labels.sendFailed
+    else -> labels.nothingToSend
+  }
   FluidScreen(title = labels.dataTitle, onBack = onBack, modifier = modifier.testTag(FluidDiagnosticsTags.DataPage)) {
     item(key = "what") {
       Column {
@@ -345,15 +363,15 @@ fun FluidDiagnosticsDataPage(
       }
     }
     item(key = "phone") {
-      Column {
+      Column(if (records.isEmpty()) Modifier else Modifier.rowsSectionHeader()) {
         FluidSectionHeader(labels.onPhoneHeader)
         if (read?.isEmpty() == true) {
           FluidEmptyState(labels.emptyTitle, labels.emptyDetail, Modifier.testTag(FluidDiagnosticsTags.Empty))
         }
       }
     }
-    // La chiave porta anche il posto: gli id vengono dal file della coda, e una riga doppia non deve far cadere la lista.
-    fluidGroupedItems(count = records.size, key = { i -> "rapporto:$i:${records[i].id}" }, animateItems = false) { i ->
+    // La chiave è l'id, non il posto: un rapporto nuovo in cima non fa saltare la lista che si sta leggendo.
+    fluidGroupedItems(count = records.size, key = { i -> "rapporto:${records[i].id}" }, animateItems = false) { i ->
       val record = records[i]
       FluidListRow(
         title = fluidDiagnosticsTitle(record, labels),
@@ -365,7 +383,7 @@ fun FluidDiagnosticsDataPage(
           FluidDiagnosticsKind.Exit -> FluidTone.Warning
           FluidDiagnosticsKind.Frames -> FluidTone.Info
         },
-        onClick = { shown = record },
+        onClick = { shownId = record.id },
       )
     }
     item(key = "actions") {
@@ -373,18 +391,7 @@ fun FluidDiagnosticsDataPage(
         if (consent == FluidDiagnosticsConsent.Granted && diagnostics.config.endpoint != null) {
           FluidButton(
             text = labels.sendNow,
-            onClick = {
-              sending = true
-              scope.launch {
-                val result = diagnostics.send()
-                outcome = when (result) {
-                  is FluidDiagnosticsSendResult.Sent -> labels.sent(result.count)
-                  is FluidDiagnosticsSendResult.Failed -> labels.sendFailed
-                  else -> labels.nothingToSend
-                }
-                sending = false
-              }
-            },
+            onClick = { run.start(diagnostics) },
             modifier = Modifier.testTag(FluidDiagnosticsTags.SendNow),
             loading = sending,
             enabled = !sending && records.isNotEmpty(),
@@ -407,7 +414,7 @@ fun FluidDiagnosticsDataPage(
   }
   FluidGlassSheet(
     item = shown,
-    onDismissRequest = { shown = null },
+    onDismissRequest = { shownId = null },
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.dataTitle,
   ) { record ->
@@ -415,7 +422,7 @@ fun FluidDiagnosticsDataPage(
       title = fluidDiagnosticsTitle(record, labels),
       message = fluidDiagnosticsSubtitle(record, labels),
       actions = {
-        FluidButton(text = labels.close, onClick = { shown = null }, style = FluidButtonStyle.Tinted, fillWidth = true)
+        FluidButton(text = labels.close, onClick = { shownId = null }, style = FluidButtonStyle.Tinted, fillWidth = true)
       },
     ) {
       Text(
@@ -437,6 +444,61 @@ fun FluidDiagnosticsDataPage(
 }
 
 private val PrettyJson = Json { prettyPrint = true }
+
+/**
+ * «Invia ora» che sopravvive alla ricreazione della pagina (R4, Muse 44): e' tenuto con `retain`, quindi una rotazione
+ * non annulla l'invio, e l'esito arriva alla pagina nuova. Se la pagina si chiude davvero, l'invio si annulla come
+ * prima. Non tiene `Context` ne' la pagina: solo il proprio scope e l'esito.
+ */
+private class DiagnosticsSendRun : RetainObserver {
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  var sending: Boolean by mutableStateOf(false)
+    private set
+
+  var result: FluidDiagnosticsSendResult? by mutableStateOf(null)
+    private set
+
+  fun start(diagnostics: FluidDiagnostics) {
+    if (sending) return
+    sending = true
+    scope.launch {
+      try {
+        result = diagnostics.send()
+      } finally {
+        sending = false
+      }
+    }
+  }
+
+  override fun onRetired() = scope.cancel()
+
+  override fun onUnused() = scope.cancel()
+
+  override fun onRetained() = Unit
+
+  override fun onEnteredComposition() = Unit
+
+  override fun onExitedComposition() = Unit
+}
+
+/** Lo spazio fra un titolo di sezione e il suo gruppo, quello di [FluidDiagnosticsWhat] nella stessa pagina. */
+private val SectionHeaderGap = 8.dp
+
+/**
+ * Il titolo di una sezione fatta di righe della lista (item separati): la prima riga sta a [SectionHeaderGap], come nelle
+ * sezioni intere, e non allo spazio fra gli item della lista. L'item dichiara meno di quello che disegna della differenza,
+ * come le righe di `fluidGroupedItems`.
+ */
+@Composable
+private fun Modifier.rowsSectionHeader(): Modifier {
+  val spacing = LocalFluidItemSpacing.current
+  return layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val cut = (spacing - SectionHeaderGap).roundToPx().coerceAtLeast(0)
+    layout(placeable.width, (placeable.height - cut).coerceAtLeast(0)) { placeable.place(0, 0) }
+  }
+}
 
 /** Il titolo di un rapporto nella pagina dei dati. */
 internal fun fluidDiagnosticsTitle(record: FluidDiagnosticsRecord, labels: FluidDiagnosticsLabels): String = when (record.kind) {

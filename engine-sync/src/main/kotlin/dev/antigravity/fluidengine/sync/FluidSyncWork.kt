@@ -22,9 +22,10 @@ interface FluidSyncHost {
 }
 
 /**
- * Il lavoro in sottofondo: sincronizza tutti gli spazi ([FluidSync.syncAll]). Senza rete o con il relay occupato chiede di
- * riprovare (WorkManager riparte quando torna la rete, con pause crescenti); un rifiuto del relay lo ferma. Se mentre
- * lavorava sono arrivate modifiche nuove, fa un altro giro (al massimo [MaxRounds]).
+ * Il lavoro in sottofondo: sincronizza tutti gli spazi ([FluidSync.syncAll]). Riparte con il backoff di WorkManager
+ * per errori temporanei, anche mentre una riga illeggibile raggiunge la soglia dei tentativi. Fa al più [MaxRounds]
+ * giri per esecuzione e chiede un seguito se resta lavoro inviabile. Le righe messe da parte aspettano la chiave o
+ * una versione leggibile al prossimo giro richiesto dall'app o programmato con [FluidSyncWork.schedulePeriodic].
  */
 class FluidSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
   override suspend fun doWork(): Result {
@@ -32,10 +33,10 @@ class FluidSyncWorker(context: Context, params: WorkerParameters) : CoroutineWor
     repeat(MaxRounds) {
       val report = sync.syncAll()
       if (report.shouldRetry) return Result.retry()
-      if (report.failure != null) return Result.failure()
-      if (sync.overview.value.pending == 0) return Result.success()
+      val hasMore = report.spaces.any { it.failure == null && sync.space(it.space).hasSendableChanges() }
+      if (!hasMore) return if (report.failure == null) Result.success() else Result.failure()
     }
-    return Result.success()
+    return Result.retry()
   }
 
   private companion object {

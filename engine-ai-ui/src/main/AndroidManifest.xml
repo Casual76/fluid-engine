@@ -2,4 +2,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!-- Nessun permesso: RECORD_AUDIO arriva con engine-ai, e l'overlay lo chiede a runtime solo
        quando l'utente tocca il microfono. -->
+
+  <!-- R4 · La riga di stato di PampAI (`FluidAssistantStatusRow`) mostra l'icona dell'app di cui PampAI usa gli
+       strumenti: «Leggo il meteo» con l'icona di Fluid Weather. Per leggerla l'app che chiede deve vedere quelle app
+       (Android 11+): le app Pampa per nome, niente QUERY_ALL_PACKAGES. Un'app che non si vede ha il glifo
+       dell'ambito al suo posto. -->
+  <queries>
+    <package android:name="dev.pampa.pampai" />
+    <package android:name="dev.antigravity.classevivaexpressive" />
+    <package android:name="dev.antigravity.fluidtransit" />
+    <package android:name="dev.pampa.fluidweather" />
+    <package android:name="dev.pampa.pampanotes" />
+    <package android:name="dev.pampa.mail" />
+    <package android:name="dev.pampa.mycloudgallery" />
+    <package android:name="com.p2r3.convert" />
+    <package android:name="dev.pampa.fluidify" />
+  </queries>
 </manifest>

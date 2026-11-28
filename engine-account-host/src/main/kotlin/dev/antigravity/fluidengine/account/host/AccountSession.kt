@@ -146,19 +146,25 @@ class AccountSession(
    * Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete;
    * [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
    */
-  suspend fun storeToken(): String = mutex.withLock {
+  suspend fun storeToken(): String = checkNotNull(storeTokenForGeneration(null))
+
+  private suspend fun storeTokenForGeneration(expectedGeneration: Long?): String? = mutex.withLock {
     while (true) {
-      val gen = generationNow()
-      tokens.get(STORE_KEY, "account", emptySet())?.let { return it.token }
-      val session = sessions.load() ?: throw AccountServerException(401, "unauthorized", "Non sei entrato nell'Account Pampa.")
+      val (gen, session) = synchronized(lock) {
+        if (expectedGeneration != null && generation != expectedGeneration) return null
+        tokens.get(STORE_KEY, "account", emptySet())?.let { return it.token }
+        val saved = sessions.load() ?: throw AccountServerException(401, "unauthorized", "Non sei entrato nell'Account Pampa.")
+        generation to saved
+      }
       val url = baseUrl.trimEnd('/') + REFRESH_PATH
       val proof = DeviceProof.create(deviceKey, "POST", url, session.refreshToken, client.serverNow())
       val r = try {
         client.call("POST", REFRESH_PATH, buildJsonObject { put("refreshToken", session.refreshToken) }, headers = mapOf("pampa-device-proof" to proof))
       } catch (e: AccountServerException) {
         // R2 · Un «revocata» della sessione di prima non pulisce quella entrata nel frattempo.
-        if (generationNow() != gen) continue
-        if (e.isSessionRevoked) revokedLocked(e.reason)
+        if (e.isSessionRevoked) {
+          if (!revokedLocked(e.reason, gen)) continue
+        } else if (generationNow() != gen) continue
         throw e
       }
       val token = (r["accessToken"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -227,36 +233,38 @@ class AccountSession(
     }
   }
 
-  /** «Esci da questo dispositivo»: revoca sul server (se c'è rete) e pulisce le chiavi. Le copie restano (R1). */
+  /** «Esci da questo dispositivo»: revoca la sessione che ha iniziato l'uscita e ne pulisce le chiavi. Le copie restano. */
   suspend fun signOut() {
-    runCatching { client.call("POST", "/v1/session/logout", JsonObject(emptyMap()), token = storeToken()) }
-    mutex.withLock { clearLocked(ExitKind.VOLUNTARY) }
+    val gen = generationNow()
+    runCatching {
+      val token = storeTokenForGeneration(gen) ?: return
+      client.call("POST", "/v1/session/logout", JsonObject(emptyMap()), token = token)
+    }
+    mutex.withLock { clearLocked(ExitKind.VOLUNTARY, gen) }
   }
 
   /** Il server ha detto `session_revoked` (anche dal campanello): pulisce secondo il motivo. */
-  suspend fun onRevoked(reason: String?) = mutex.withLock { revokedLocked(reason) }
-
-  private fun revokedLocked(reason: String?) {
-    clearLocked(if (reason in REMOTE_REASONS) ExitKind.REMOTE else ExitKind.VOLUNTARY)
+  suspend fun onRevoked(reason: String?) {
+    mutex.withLock { revokedLocked(reason) }
   }
 
-  private fun clearLocked(kind: ExitKind) {
-    val gen = synchronized(lock) {
+  private fun revokedLocked(reason: String?, expectedGeneration: Long? = null): Boolean =
+    clearLocked(if (reason in REMOTE_REASONS) ExitKind.REMOTE else ExitKind.VOLUNTARY, expectedGeneration)
+
+  private fun clearLocked(kind: ExitKind, expectedGeneration: Long?): Boolean {
+    synchronized(lock) {
+      if (expectedGeneration != null && generation != expectedGeneration) return false
       tokens.clear()
       sessions.clear()
-      ++generation
+      generation++
+      // La pulizia e l'ingresso si escludono anche mentre si tolgono le chiavi condivise.
+      keyring.wipe()
+      deviceKey.destroy()
+      if (kind == ExitKind.REMOTE) sessions.markRemoteExit(System.currentTimeMillis())
+      _state.value = HostSession.SignedOut
     }
-    keyring.wipe()
-    deviceKey.destroy()
-    // R3 · «Fuori» si pubblica dopo le chiavi, come prima, ma solo se nel frattempo nessuno è entrato: non ricopre
-    // un'entrata già pubblicata.
-    synchronized(lock) { if (generation == gen) _state.value = HostSession.SignedOut }
-    if (kind == ExitKind.REMOTE) {
-      sessions.markRemoteExit(System.currentTimeMillis())
-      notify(listOf("state", "wiped"))
-    } else {
-      notify(listOf("state"))
-    }
+    notify(if (kind == ExitKind.REMOTE) listOf("state", "wiped") else listOf("state"))
+    return true
   }
 
   companion object {

@@ -61,6 +61,15 @@ che tutti i lavori sono finiti senza errori (R2): se l'app muore a metà o un la
 Store di forma inattesa dà l'esito «non disponibile» (`AppKeyResult.NoStore`, `TokenResult.Unavailable`,
 `PlacesResult.NoStore`), mai un crash.
 
+**Uscita da remoto e nuovo accesso (R4).** Dopo aver letto il segno locale, il client riconferma lo stesso Store e
+la stessa uscita. Se il nuovo accesso è già visibile la pulizia viene scartata. Una pulizia già ammessa finisce prima
+di pubblicare il nuovo accesso o consegnarne gettoni e chiavi. Un lavoro `onWiped` che rilegge lo stato nello stesso
+contesto vede l'uscita confermata. Durante la pulizia, le chiamate al client da scope indipendenti aspettano la fine
+del lavoro. Il callback deve quindi usare il suo contesto quando chiama il client.
+
+All'avvio, la prima risposta valida dello Store vale per il dato che contiene. La copia locale colma separatamente
+lo stato o l'aspetto quando la rispettiva lettura è ancora indisponibile.
+
 **Il tema comune (F10.8).** `engine-storage` cerca con `ServiceLoader` una `EngineSharedAppearance`, e questo modulo
 la dichiara (`PampaSharedAppearance`, in `META-INF/services`): un'app con `engine-account` che usa `EngineSettingsStore`
 ha il tema di Pampa Store **senza scrivere niente**. La regola di chi vince, campo per campo: **l'eccezione dell'app**
@@ -105,8 +114,10 @@ rilegge da sé agli avvisi `places`, `state` e `wiped`: un permesso tolto si ved
 Le scadenze dei token si contano con l'orologio monotono (`expiresAtElapsed`).
 
 **Le chiavi dell'app** (K3). `appKey` da' le chiavi **di quest'app** per tutte le epoche, mai quelle di un'altra.
-`Locked` vuol dire che il telefono non e' stato sbloccato dall'accensione (o, con la risposta B o C a Q7, che e'
-bloccato): si riprova dopo. `NoE2e`: la cifratura non e' partita, l'app lavora in locale.
+`Locked` chiede di riprovare più tardi. Succede prima del primo sblocco, quando serve la madre o se il Keystore è
+temporaneamente indisponibile. Con `NoE2e` la cifratura deve ancora partire e l'app lavora in locale. Per i luoghi,
+`PlacesResult.NoStore` e `PlacesAccess.NO_STORE` coprono anche lo Store temporaneamente indisponibile. In quel caso si
+rilegge più tardi. Le risposte `DENIED` e `NEVER` riguardano la scelta salvata o la tabella delle app.
 
 **La busta** (`PampaEnvelope`, contratto `e2e.json`). `{ v: 1, e: <epoca>, alg: "A256GCM", n, c }`, in base64url
 nel campo `ciphertext`; i dati associati `accountId|pacchetto|raccolta|idRiga|versione` li ricostruisce chi apre (K4).
@@ -135,6 +146,10 @@ due volte che mai). La prima volta in assoluto arriva tutta la posta già presen
 **Raccolte e id delle righe senza «|» (R2).** `PampaLabels.recordAad` (e quindi `PampaRecordCipher`) rifiuta con
 `PampaCryptoException` una raccolta o un id che contengono «|»: il separatore non ha lunghezze, e `a|b` + `c` darebbe gli
 stessi dati associati di `a` + `b|c`.
+
+Con R4 il blocco locale silenzia anche i messaggi di gruppo già in casella e quelli in attesa di una chiave,
+anche quando il telefono blocca la persona offline. La rubrica cifrata resta al suo posto se la custodia non
+risponde. La rilettura fallisce per quel giro e può riuscire al successivo.
 
 ## Usarlo in un'app
 

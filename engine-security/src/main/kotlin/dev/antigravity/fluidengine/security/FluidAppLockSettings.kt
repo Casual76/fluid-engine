@@ -192,6 +192,7 @@ fun FluidAppLockSettingsGroup(
         FluidPinSetup(
           length = pinLength,
           hasPin = settings.hasPin,
+          removalDisablesLock = settings.enabled && !capability.deviceCredential,
           labels = labels,
           error = pinError,
           onDone = { pin ->
@@ -244,6 +245,7 @@ fun FluidAppLockSettingsGroup(
 private fun FluidPinSetup(
   length: Int,
   hasPin: Boolean,
+  removalDisablesLock: Boolean,
   labels: FluidSecurityLabels,
   error: String?,
   onDone: (CharArray?) -> Unit,
@@ -286,6 +288,14 @@ private fun FluidPinSetup(
       },
     )
     if (hasPin) {
+      if (removalDisablesLock) {
+        Text(
+          labels.pinRemoveDisablesLock,
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          textAlign = TextAlign.Center,
+        )
+      }
       FluidButton(text = labels.pinRemove, onClick = { onDone(null) }, style = FluidButtonStyle.Destructive)
     }
     FluidButton(text = labels.cancel, onClick = onCancel, style = FluidButtonStyle.Plain)

@@ -96,6 +96,8 @@ class FluidCropAspect private constructor(
  *
  * @property angle il raddrizzamento, −45…45 gradi come il righello di «Raddrizza» in Foto (F8.2).
  * @property aspect le proporzioni bloccate (di serie libere), ricordate per la prossima apertura.
+ *
+ * I numeri devono essere finiti, e [width] e [height] maggiori di zero: se no `IllegalArgumentException` (R4).
  */
 data class FluidCropGeometry(
   val quarterTurns: Int = 0,
@@ -109,6 +111,11 @@ data class FluidCropGeometry(
 ) {
   init {
     require(quarterTurns in 0..3) { "quarterTurns fuori da 0..3: $quarterTurns" }
+    require(angle.isFinite()) { "angle non e' un numero finito: $angle" }
+    require(centerX.isFinite()) { "centerX non e' un numero finito: $centerX" }
+    require(centerY.isFinite()) { "centerY non e' un numero finito: $centerY" }
+    require(width.isFinite() && width > 0f) { "width deve essere un numero finito maggiore di zero: $width" }
+    require(height.isFinite() && height > 0f) { "height deve essere un numero finito maggiore di zero: $height" }
   }
 
   /** Vero se la geometria lascia la foto com'e' (le proporzioni scelte non contano finche' il ritaglio e' intero). */
@@ -162,7 +169,11 @@ data class FluidCropGeometry(
     val room = min(min(cx, ow - cx) / ex, min(cy, oh - cy) / ey)
     val scale = min(1f, room)
     if (scale >= 1f && cx == geo.cx && cy == geo.cy) return this
-    return copy(centerX = cx / ow, centerY = cy / oh, width = width * scale, height = height * scale)
+    // Col centro sul bordo non resta spazio: il ritaglio si riduce quasi a niente (il file esce di 1 pixel), non a zero.
+    return copy(
+      centerX = cx / ow, centerY = cy / oh,
+      width = max(width * scale, MinSide), height = max(height * scale, MinSide),
+    )
   }
 
   /**
@@ -260,6 +271,9 @@ data class FluidCropGeometry(
   }
 
   internal companion object {
+    /** Il lato piu' piccolo che [fitted] lascia a un ritaglio, in frazioni della foto: molto meno di un pixel. */
+    private const val MinSide = 1e-6f
+
     fun near(a: Float, b: Float) = abs(a - b) < 1e-4f
 
     /**

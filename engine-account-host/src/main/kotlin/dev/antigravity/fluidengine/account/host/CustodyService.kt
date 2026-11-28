@@ -24,6 +24,8 @@ import dev.antigravity.fluidengine.account.host.server.AccountHeaders
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.AccountServerException
 import dev.antigravity.fluidengine.account.host.server.SessionKind
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -34,7 +36,7 @@ sealed interface AppKeyOutcome {
   data class Ok(val keys: AppKeySet) : AppKeyOutcome
   /** La cifratura non è partita (nessuna cosa cifrata ancora, Q11): l'app lavora in locale. */
   data object NoE2e : AppKeyOutcome
-  /** Le chiavi di lavoro non sono pronte perché il telefono non è stato sbloccato dall'accensione, o serve la madre. */
+  /** Le chiavi di lavoro sono temporaneamente indisponibili, anche in caso di guasto del Keystore. */
   data object Locked : AppKeyOutcome
   /** Il Keystore ha perso la custodia, o l'app è nuova: lo Store deve aprire una porta (a telefono sbloccato). */
   data object NeedsDoor : AppKeyOutcome
@@ -328,6 +330,16 @@ class CustodyService(
   }
 
   /**
+   * Il telefono **vecchio** segnala «Non sono io». Il server chiude il passaggio, registra l'evento e restituisce
+   * l'id del dispositivo che l'utente può far uscire con una prova forte. Del QR parte solo il numero.
+   */
+  suspend fun refuseTransfer(qr: TransferQr): String {
+    val response = client.call("POST", "/v1/keys/transfers/${qr.transferId}/refuse", JsonObject(emptyMap()), session.storeToken())
+    val id = (response["device"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+    return id?.takeIf(DEVICE_ID::matches) ?: throw CustodyTamperedException("dispositivo del passaggio illeggibile")
+  }
+
+  /**
    * Il telefono **nuovo** guarda se il vecchio ha già sigillato. Finché il server non ha il sigillo (`waiting`) risponde
    * `null` e l'offerta resta com'è: lo Store riprova ogni pochi secondi, mentre il QR è sullo schermo. Col sigillo fa
    * come [completeTransfer]. Se il passaggio è finito senza sigillo (rifiutato, o già ritirato) dimentica l'offerta e
@@ -341,6 +353,9 @@ class CustodyService(
    * ai 10 minuti. Se la risposta del ritiro si perde, l'errore di rete esce e l'offerta resta buona: il [pollTransfer]
    * dopo ritrova lo stesso sigillo, con lo stesso QR. Dopo la conferma il server risponde `taken`, e qui è
    * [TransferEndedException].
+   *
+   * R4 · La custodia salvata è l'esito del passaggio. Se la propria porta non si registra, resterà da scrivere
+   * con [ensureDeviceDoor] alla prossima prova forte.
    */
   suspend fun pollTransfer(offer: TransferOffer): KeyCustody? {
     offer.heldSeal?.let { return receiveTransfer(offer, it) }
@@ -379,7 +394,17 @@ class CustodyService(
     offer.forget()
     confirmReceived(offer.transferId)
     dropHalfStart()
-    return ensureDeviceDoor(custody)
+    if (recoverySession()) return custody
+    return try {
+      ensureDeviceDoor(custody)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      // Il ritiro è già riuscito. La custodia su disco resta senza porta e permette di riprovare dopo una prova forte.
+      val revoked = e is AccountServerException && e.isSessionRevoked
+      if (revoked || accountId() != custody.accountId || !keyring.hasCustody) throw e
+      custody
+    }
   }
 
   /**
@@ -390,7 +415,7 @@ class CustodyService(
   private suspend fun confirmReceived(transferId: String) {
     try {
       client.call("POST", "/v1/keys/transfers/$transferId/received", JsonObject(emptyMap()), session.storeToken())
-    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+    } catch (e: CancellationException) {
       throw e
     } catch (_: Exception) {
       // La chiave è già al sicuro: il passaggio è riuscito lo stesso.
@@ -414,6 +439,8 @@ class CustodyService(
       AppKeyOutcome.Locked
     } catch (_: CustodyKeyLostException) {
       AppKeyOutcome.NeedsDoor
+    } catch (_: IOException) {
+      AppKeyOutcome.Locked
     } catch (_: PampaCryptoException) {
       // R2 · Le chiavi di lavoro si aprono ma non si leggono: come non ancora ricavate, si rifanno dalla madre.
       AppKeyOutcome.Locked
@@ -428,6 +455,8 @@ class CustodyService(
   }
 
   private companion object {
+    val DEVICE_ID = Regex("dev_[a-z2-7]{26}")
+
     /** I motivi di `conflict` che vogliono dire «il corpo preparato è vecchio» (`errors.json`, rotte delle porte). */
     val STALE_REASONS = setOf("seals_mismatch", "tag_epoch", "door_required", "epoch_changed")
   }

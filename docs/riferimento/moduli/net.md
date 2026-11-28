@@ -80,9 +80,9 @@ class FakeHttp(private val body: String) : EngineHttp() {
   (`http` → `https`): un URL `http://` che reindirizza a `https://` finisce in «Richiesta non riuscita (301)». Usa direttamente `https://`.
 
 **Comportamento — `download`.**
-- **Scrive in `<nome>.part` e rinomina alla fine.** Un file mezzo scritto col nome definitivo e' indistinguibile da uno completo, e il giro dopo qualcuno proverebbe a
-  installarlo. Il `.part` precedente viene cancellato prima di cominciare, e rimosso nel `finally` se qualcosa va storto. La cartella di destinazione viene creata
-  (`mkdirs`); un `target` gia' esistente viene sostituito solo a download completato.
+- **Ogni tentativo scrive in un `.part` distinto nella cartella di destinazione** (R4). A download completo uno
+  spostamento atomico sostituisce il file in un'unica operazione. Se la sostituzione fallisce, la destinazione resta
+  al suo posto. Ogni tentativo toglie il proprio provvisorio nel `finally`.
 - **Redirect a mano, fino a 5.** `HttpURLConnection` non segue un redirect che cambia protocollo, ed e' esattamente cio' che fa un host di release quando passa
   alla sua CDN (GitHub Releases → storage): seguirli a mano non e' opzionale. La `Location` si risolve contro l'indirizzo di adesso (anche relativa, «/file.apk»).
   Alla sesta redirezione, o con un `3xx` senza `Location`, lancia «Download non riuscito (<codice>).».

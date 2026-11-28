@@ -109,5 +109,6 @@ class FluidFirstUseTest {
     memory.write(FluidFirstUseKeys.welcomeSeen(), null)
     assertNull(memory.read(FluidFirstUseKeys.welcomeSeen()))
     assertEquals("permission.mic.asked", FluidFirstUseKeys.permissionAsked("mic"))
+    assertEquals("permission.mic.unanswered", FluidFirstUseKeys.permissionUnanswered("mic"))
   }
 }

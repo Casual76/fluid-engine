@@ -363,7 +363,9 @@ class FluidFileViewerUiTest {
   @Test fun oneOrZeroFilesStillHaveAnExitAndNeverResolveAnInvalidPage() {
     count = 1
     show(0)
-    compose.onNodeWithText("1 di 1").assertIsDisplayed()
+    compose.onNodeWithTag("file-0").assertIsDisplayed()
+    // R4: con un file solo il visore non dice «1 di 1».
+    compose.onAllNodesWithText("1 di 1").assertCountEquals(0)
     compose.runOnIdle { count = 0 }
     compose.onNodeWithText("Nessun file").assertIsDisplayed()
     back()

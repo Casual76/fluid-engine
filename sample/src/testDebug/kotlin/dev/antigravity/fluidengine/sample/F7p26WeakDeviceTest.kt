@@ -84,7 +84,9 @@ import org.robolectric.util.ReflectionHelpers
  * 3. **l'isteresi**: due ritardi sparsi in una finestra da 120, o un picco solo, non cambiano niente;
  * 4. **la discesa in moto**: tre ritardi di fila scendono di un livello a metà gesto; la cattura del gesto resta quella
  *    (nessuna nuova scala prima della posa), e la scala nuova arriva alla posa;
- * 5. **niente pulsazioni**: dopo una discesa, dieci secondi buoni non bastano per risalire.
+ * 5. **niente pulsazioni**: dopo una discesa, dieci secondi buoni non bastano per risalire; e poiché la discesa è arrivata
+ *    entro un minuto dalla risalita, il freno di F7.26h2 chiede sessanta secondi e non trenta. Una risalita che regge un
+ *    minuto lo toglie: da lì trenta secondi portano al Pieno.
  *
  * Il vetro è quello di ripiego (verdetti degli shader rifiutati): il corpo `Liquid` non compila nel Robolectric. Le
  * immagini dei momenti prima, durante e dopo ogni cambio, nella stessa posizione della pagina, finiscono in
@@ -369,18 +371,24 @@ class F7p26WeakDeviceTest {
       val down = difference(reducedRest, protectedRest)
       println("F726E2E | Ridotto → Protetto alla posa: scarto sotto il pannello media %.2f max %d".format(down.first, down.second))
 
-      // 5 · Niente pulsazioni: dieci secondi buoni non bastano, trenta sì.
+      // 5 · Niente pulsazioni: dieci secondi buoni non bastano. La discesa è arrivata entro un minuto dalla risalita: col
+      // freno (F7.26h2) nemmeno trenta; un gesto da sessanta sì. (In questa prova il tempo attivo non si somma
+      // fra un gesto e l'altro, e la causa non l'ho cercata; sul Tab S9 si somma, finestra 5 della F7.26.)
       now += 6_000_000_000L
       gesture("dieci-secondi", 1_200)
       assertEquals(GlassOptics.Protected, owner.policy.decision.optics)
       now += 6_000_000_000L
-      cursor = logCursor()
       gesture("trenta-secondi", 3_700)
+      assertEquals("col freno trenta secondi dopo una ricaduta non bastano", GlassOptics.Protected, owner.policy.decision.optics)
+      now += 6_000_000_000L
+      cursor = logCursor()
+      gesture("sessanta-secondi", 7_300)
       assertEquals(GlassOptics.Reduced, owner.policy.decision.optics)
       val riseAgain = captures(cursor)
       println("F726E2E | Protetto → Ridotto, seconda volta | catture $riseAgain")
       assertTrue("risale anche la seconda volta: $riseAgain", riseAgain.isNotEmpty() && riseAgain.last() > 0.5f)
-      now += 6_000_000_000L
+      // La risalita regge più di un minuto: il freno si toglie, e trenta secondi bastano di nuovo.
+      now += 61_000_000_000L
       gesture("ancora-trenta", 3_700)
       assertEquals("se regge arriva al Pieno, con la riga della memoria", GlassOptics.Full, owner.policy.decision.optics)
       assertEquals(GlassMemoryProfile.Reduced, owner.policy.decision.memoryProfile)

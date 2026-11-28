@@ -3,7 +3,8 @@ package dev.antigravity.fluidengine.account.host
 import dev.antigravity.fluidengine.account.Place
 import dev.antigravity.fluidengine.account.PlacesAccess
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyKind
-import dev.antigravity.fluidengine.account.host.custody.CustodyLockedException
+import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
+import dev.antigravity.fluidengine.account.host.custody.CustodyKeyLostException
 import dev.antigravity.fluidengine.account.host.custody.CustodyVault
 import dev.antigravity.fluidengine.account.host.custody.KeyClassPolicy
 import dev.antigravity.fluidengine.sync.BlobSyncStore
@@ -16,6 +17,7 @@ import dev.antigravity.fluidengine.sync.SyncPushBatch
 import dev.antigravity.fluidengine.sync.SyncPushResult
 import dev.antigravity.fluidengine.sync.SyncRelay
 import dev.antigravity.fluidengine.sync.SyncRelayException
+import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSealContext
 import dev.antigravity.fluidengine.sync.SyncSealException
 import dev.antigravity.fluidengine.sync.SyncSealedPayload
@@ -33,6 +35,7 @@ import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -93,7 +96,7 @@ class PlacesStore(
     dir.mkdirs()
     return FluidSync(
       store = BlobSyncStore(
-        load = { if (registryFile.exists()) openOrSetAside(registryFile) { vault.open(keyClass, it, REGISTRY_AAD) } else null },
+        load = { if (registryFile.exists()) openOrSetAside(registryFile, REGISTRY_AAD) else null },
         save = { writeReplacing(registryFile, vault.seal(keyClass, it, REGISTRY_AAD)) },
       ),
       relay = relay,
@@ -116,15 +119,22 @@ class PlacesStore(
   @Synchronized
   private fun readFile(): JsonObject? {
     if (!file.exists()) return null
-    return openOrSetAside(file) { Json.parseToJsonElement(vault.open(keyClass, it, AAD).decodeToString()) as JsonObject }
+    val opened = openOrSetAside(file, AAD) ?: return null
+    return try {
+      Json.parseToJsonElement(opened.decodeToString()).jsonObject
+    } catch (_: IllegalArgumentException) {
+      setAside = setAsideBroken(file)
+      null
+    } finally {
+      opened.fill(0)
+    }
   }
 
-  /** Apre [f] con [open]; se non si apre più (non per la classe chiusa) lo mette da parte e rende `null`. */
-  private fun <T : Any> openOrSetAside(f: File, open: (ByteArray) -> T): T? = try {
-    open(f.readBytes())
-  } catch (e: CustodyLockedException) {
-    throw e
+  /** Una chiave persa o un file corrotto si mettono da parte. Gli errori di lettura escono per il prossimo tentativo. */
+  private fun openOrSetAside(f: File, aad: ByteArray): ByteArray? = try {
+    vault.open(keyClass, f.readBytes(), aad)
   } catch (e: Exception) {
+    if (e !is CustodyKeyLostException && e !is PampaCryptoException) throw e
     setAside = setAsideBroken(f)
     null
   }
@@ -278,10 +288,14 @@ class PlacesStore(
   private fun newest(doc: SyncDocument) = doc.fields.values.maxOf { it.stamp }
 
   /** Il relay dello spazio: quello del server quando c'è l'account, altrimenti «offline». */
-  private class SwitchRelay : SyncRelay {
+  private class SwitchRelay : SyncSnapshotRelay {
     @Volatile var target: SyncRelay? = null
     override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
       (target ?: throw SyncRelayException(SyncFailure.Offline)).pull(space, since, limit)
+    override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult {
+      val relay = target ?: throw SyncRelayException(SyncFailure.Offline)
+      return (relay as? SyncSnapshotRelay)?.pullSnapshot(space, since, limit) ?: relay.pull(space, since, limit)
+    }
     override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult =
       (target ?: throw SyncRelayException(SyncFailure.Offline)).push(space, batch)
   }

@@ -6,7 +6,13 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.OpenOption
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -15,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -365,6 +372,96 @@ class FluidAudioWavTest {
     val short = cutWith("bext-corto.wav", ByteArray(100) { 7 })
     assertEquals(listOf("fmt ", "data"), short.map { it.first })
     assertArrayEquals(data.copyOfRange(24_000 * 2, 36_000 * 2), short[1].second)
+  }
+
+  @Test
+  fun aLockedNeighborCannotDestroyTheOriginal() {
+    val lock = windowsNoShareDelete()
+    val original = wav(chunk("fmt ", fmt(1, 1, 48_000, 16)), chunk("data", samples(48_000, 1, 16)))
+    val source = file("registrazione.wav", original)
+    val neighbor = file("registrazione.wav.taglio", byteArrayOf(17, 19))
+    FileChannel.open(neighbor.toPath(), StandardOpenOption.READ, lock).use {
+      val cut = FluidAudioTrim.trim(source, FluidRecordingFormat.Wav, 100L, 500L)
+      assertTrue("taglio = $cut, originale sparito", source.isFile)
+      assertTrue("un file vicino tenuto aperto non impedisce il taglio", cut)
+      assertEquals(38_400, chunks(source.readBytes()).last().second.size)
+      assertArrayEquals(byteArrayOf(17, 19), neighbor.readBytes())
+    }
+  }
+
+  @Test
+  fun anAtomicReplacementDeniedByTheFileSystemLeavesTheOriginal() {
+    val lock = windowsNoShareDelete()
+    val original = wav(chunk("fmt ", fmt(1, 1, 48_000, 16)), chunk("data", samples(48_000, 1, 16)))
+    val source = file("in-uso.wav", original)
+    FileChannel.open(source.toPath(), StandardOpenOption.READ, lock).use {
+      assertFalse(FluidAudioTrim.trim(source, FluidRecordingFormat.Wav, 100L, 500L))
+      assertArrayEquals(original, source.readBytes())
+      assertEquals(listOf(source.name), folder.list()!!.toList())
+    }
+  }
+
+  @Test
+  fun twoCutsOnTheSameRecordingAreAppliedInOrder() {
+    val data = samples(48_000, 1, 16)
+    val source = file("insieme.wav", wav(chunk("fmt ", fmt(1, 1, 48_000, 16)), chunk("data", data)))
+    val ready = CountDownLatch(2)
+    val start = CountDownLatch(1)
+    val pool = Executors.newFixedThreadPool(2)
+    try {
+      val cuts = List(2) {
+        pool.submit<Boolean> {
+          ready.countDown()
+          check(start.await(5, TimeUnit.SECONDS))
+          FluidAudioTrim.trim(source, FluidRecordingFormat.Wav, 100L, 700L)
+        }
+      }
+      assertTrue(ready.await(5, TimeUnit.SECONDS))
+      start.countDown()
+      for (cut in cuts) assertTrue(cut.get(10, TimeUnit.SECONDS))
+      assertArrayEquals(data.copyOfRange(19_200, 67_200), chunks(source.readBytes()).last().second)
+      assertEquals(listOf(source.name), folder.list()!!.toList())
+    } finally {
+      pool.shutdownNow()
+    }
+  }
+
+  private fun windowsNoShareDelete(): OpenOption {
+    assumeTrue(System.getProperty("os.name").startsWith("Windows"))
+    // Opzione del JDK desktop, assente dal classpath Android usato per compilare i test.
+    return Class.forName("com.sun.nio.file.ExtendedOpenOption").getField("NOSHARE_DELETE").get(null) as OpenOption
+  }
+
+  @Test
+  fun trimCleansOldTemporariesButKeepsItsInput() {
+    val original = wav(chunk("fmt ", fmt(1, 1, 48_000, 16)), chunk("data", samples(48_000, 1, 16)))
+    val source = file(".fluid-trim-100.taglio", original)
+    val abandoned = file(".fluid-trim-101.taglio", byteArrayOf(1))
+    val recent = file(".fluid-trim-102.taglio", byteArrayOf(2))
+    val other = file(".fluid-trim-memo.taglio", byteArrayOf(3))
+    val old = System.currentTimeMillis() - 48 * 60 * 60 * 1_000L
+    for (file in listOf(source, abandoned, other)) assertTrue(file.setLastModified(old))
+    assertTrue(FluidAudioTrim.trim(source, FluidRecordingFormat.Wav, 100L, 500L))
+    assertEquals(38_400, chunks(source.readBytes()).last().second.size)
+    assertFalse(abandoned.exists())
+    assertTrue(recent.isFile)
+    assertTrue(other.isFile)
+  }
+
+  @Test
+  fun broadcastTimeIsAdjustedOnBothSidesOfTheSamples() {
+    val format = chunk("fmt ", fmt(1, 1, 48_000, 16))
+    val data = chunk("data", samples(48_000, 1, 16))
+    val broadcast = chunk("bext", bext("Intervista", 300L, version = 1))
+    val before = file("prima.wav", wav(format, broadcast, data))
+    val after = file("dopo.wav", wav(format, data, broadcast))
+    for (source in listOf(before, after)) {
+      assertTrue(FluidAudioTrim.trim(source, FluidRecordingFormat.Wav, 100L, 500L))
+      val block = chunks(source.readBytes()).singleOrNull { it.first == "bext" }
+      assertTrue("manca bext in ${source.name}", block != null)
+      assertEquals(5_100L, ByteBuffer.wrap(block!!.second).order(ByteOrder.LITTLE_ENDIAN).getLong(338))
+    }
+    assertEquals(listOf("fmt ", "data", "bext"), chunks(after.readBytes()).map { it.first })
   }
 
   // --- Difetto 9: le misure dell'intestazione ---------------------------------------------------------------------------

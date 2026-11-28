@@ -18,13 +18,16 @@ import android.print.PrintJob
 import android.print.PrintManager
 import dev.antigravity.fluidengine.ui.fluid.share.FluidImageSample
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.FileOutputStream
+import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.min
 
@@ -35,8 +38,10 @@ import kotlin.math.min
  *
  * **I thread** (R2). Android chiama l'adattatore sul thread principale, ma lascia finire il lavoro altrove e rispondere da
  * li': l'impaginazione di un documento senza viste Compose, la sua scrittura, la lettura di un'immagine e la copia di un
- * PDF vanno su `Dispatchers.Default`, e l'annullamento dello spooler li ferma. Un documento con viste Compose resta sul
- * thread principale, dove le viste si compongono.
+ * PDF vanno su `Dispatchers.Default`. L'annullamento dello spooler (o la chiusura dell'anteprima) li ferma al primo pezzo
+ * dopo (un paragrafo, una pagina, un blocco di byte), e la risposta «annullato» arriva allora, non a lavoro finito (R4).
+ * Solo la scrittura finale di `PdfDocument`, nativa, non si ferma a meta': va avanti senza scrivere piu' niente. Un
+ * documento con viste Compose resta sul thread principale, dove le viste si compongono.
  */
 object FluidPrint {
   /**
@@ -94,14 +99,19 @@ object FluidPrint {
 /**
  * Un adattatore di stampa che lavora fuori dal thread principale (R2): [background] fa il lavoro su `Dispatchers.Default`
  * e risponde **una volta sola**, da li': fatto, fallito, o annullato (dallo spooler col [CancellationSignal], o da
- * [onFinish]). Il lavoro bloccante non si interrompe a meta', ma un lavoro annullato non risponde mai «fatto».
+ * [onFinish]). Un lavoro annullato non risponde mai «fatto».
+ *
+ * R4 · Il lavoro riceve un controllo da chiamare a ogni pezzo: annullato, il controllo lancia e il lavoro si ferma li', e
+ * la risposta «annullato» parte subito dopo. Prima il lavoro bloccante andava fino in fondo, e lo spooler aspettava la
+ * risposta a lavoro finito. La risposta non parte prima che il lavoro si fermi: dopo la risposta Android chiude il file
+ * dello spooler, e un lavoro ancora in corsa scriverebbe in un descrittore chiuso, o gia' riusato da un altro file.
  */
 internal abstract class FluidBackgroundPrintAdapter : PrintDocumentAdapter() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
   protected fun <T> background(
     signal: CancellationSignal?,
-    work: () -> T,
+    work: (checkpoint: () -> Unit) -> T,
     cancelled: () -> Unit,
     answer: (Result<T>) -> Unit,
   ) {
@@ -110,7 +120,9 @@ internal abstract class FluidBackgroundPrintAdapter : PrintDocumentAdapter() {
       if (once.compareAndSet(false, true)) block()
     }
     val job = scope.launch {
-      val result = runCatching(work)
+      val self = coroutineContext.job
+      val checkpoint = { if (!self.isActive || signal?.isCanceled == true) throw CancellationException("Stampa annullata") }
+      val result = runCatching { work(checkpoint) }
       if (!isActive || signal?.isCanceled == true) reply(cancelled) else reply { answer(result) }
     }
     // Annullato prima di partire, o a meta': la risposta («annullato») c'e' sempre, e una volta sola.
@@ -120,6 +132,32 @@ internal abstract class FluidBackgroundPrintAdapter : PrintDocumentAdapter() {
 
   override fun onFinish() {
     scope.cancel()
+  }
+}
+
+/**
+ * R4 · Il flusso verso il file dello spooler: a stampa annullata non scrive piu' niente. La prima scrittura dopo
+ * l'annullamento lancia, cosi' una copia in Kotlin si ferma li'; le altre si buttano in silenzio, perche' dentro
+ * `PdfDocument.writeTo`, nativo, un'eccezione non ferma la scrittura e finirebbe nel log a ogni pezzo.
+ */
+internal class FluidPrintStream(private val out: OutputStream, private val checkpoint: () -> Unit) : OutputStream() {
+  private var stopped = false
+
+  override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+  override fun write(b: ByteArray, off: Int, len: Int) {
+    if (stopped) return
+    try {
+      checkpoint()
+    } catch (e: CancellationException) {
+      stopped = true
+      throw e
+    }
+    out.write(b, off, len)
+  }
+
+  override fun flush() {
+    if (!stopped) out.flush()
   }
 }
 
@@ -139,7 +177,9 @@ internal class FluidPdfFilePrintAdapter(
 
   override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor, cancellationSignal: CancellationSignal?, callback: WriteResultCallback) {
     if (cancellationSignal?.isCanceled == true) return callback.onWriteCancelled()
-    background(cancellationSignal, { FileOutputStream(destination.fileDescriptor).use(copy) }, callback::onWriteCancelled) { result ->
+    background(cancellationSignal, { checkpoint ->
+      FileOutputStream(destination.fileDescriptor).use { copy(FluidPrintStream(it, checkpoint)) }
+    }, callback::onWriteCancelled) { result ->
       if (result.isSuccess) callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES)) else callback.onWriteFailed("Il PDF non si legge")
     }
   }
@@ -182,16 +222,16 @@ internal class FluidDocumentPrintAdapter(
     }
     // Le viste Compose si compongono sul thread principale; il resto no (R2).
     if (composer != null) answer(runCatching { fluidLayoutPdf(sized, style, composer) })
-    else background(cancellationSignal, { fluidLayoutPdf(sized, style, null) }, callback::onLayoutCancelled, ::answer)
+    else background(cancellationSignal, { checkpoint -> fluidLayoutPdf(sized, style, null, checkpoint) }, callback::onLayoutCancelled, ::answer)
   }
 
   override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor, cancellationSignal: CancellationSignal?, callback: WriteResultCallback) {
     if (cancellationSignal?.isCanceled == true) return callback.onWriteCancelled()
     val budget = FluidGlassResources.get(context).budget
     val document = laidOut
-    val write = {
-      val built = fluidBuildPdf(document, style, composer, budget)
-      FileOutputStream(destination.fileDescriptor).use { built.writeAndClose(it) }
+    val write = { checkpoint: () -> Unit ->
+      val built = fluidBuildPdf(document, style, composer, budget, checkpoint)
+      FileOutputStream(destination.fileDescriptor).use { built.writeAndClose(FluidPrintStream(it, checkpoint)) }
     }
     fun answer(result: Result<FluidPdfResult>) {
       when {
@@ -200,7 +240,7 @@ internal class FluidDocumentPrintAdapter(
         else -> callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
       }
     }
-    if (composer != null) answer(runCatching(write)) else background(cancellationSignal, write, callback::onWriteCancelled, ::answer)
+    if (composer != null) answer(runCatching { write {} }) else background(cancellationSignal, write, callback::onWriteCancelled, ::answer)
   }
 }
 
@@ -220,7 +260,7 @@ internal class FluidImagePrintAdapter(private val jobName: String, private val i
   override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor, cancellationSignal: CancellationSignal?, callback: WriteResultCallback) {
     if (cancellationSignal?.isCanceled == true) return callback.onWriteCancelled()
     val page = size
-    background(cancellationSignal, { fluidWriteImagePdf(image, page, destination) }, callback::onWriteCancelled) { result ->
+    background(cancellationSignal, { checkpoint -> fluidWriteImagePdf(image, page, destination, checkpoint) }, callback::onWriteCancelled) { result ->
       val error = result.exceptionOrNull()
       if (error != null) callback.onWriteFailed(error.message) else callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
     }
@@ -228,14 +268,15 @@ internal class FluidImagePrintAdapter(private val jobName: String, private val i
 }
 
 /** La pagina di un'immagine nel file dello spooler; lancia se l'immagine non si legge o il PDF non si scrive. */
-private fun fluidWriteImagePdf(image: () -> Bitmap?, size: FluidPdfPageSize, destination: ParcelFileDescriptor) {
+private fun fluidWriteImagePdf(image: () -> Bitmap?, size: FluidPdfPageSize, destination: ParcelFileDescriptor, checkpoint: () -> Unit) {
   val bitmap = runCatching { image() }.getOrNull() ?: throw IllegalStateException("L'immagine non si legge")
+  checkpoint()
   val pdf = PdfDocument()
   try {
     val page = pdf.startPage(PdfDocument.PageInfo.Builder(size.widthPt, size.heightPt, 1).create())
     fluidDrawImageOnPage(page.canvas, bitmap, size, margin = 36f)
     pdf.finishPage(page)
-    FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(it) }
+    FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(FluidPrintStream(it, checkpoint)) }
   } finally {
     pdf.close()
   }

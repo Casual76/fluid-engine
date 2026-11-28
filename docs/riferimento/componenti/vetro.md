@@ -412,7 +412,9 @@ bolla dello scorrimento rapido a maniglia libera, non sente le revisioni, non ch
 della finestra e non conta fra i lettori della pagina. Prima ci riprovava a ogni ridisegno della pagina, sempre a vuoto.
 Dalla F7.25f vale anche per il disegno del vetro: una superficie non posata non conta fra i lettori dei layer su
 richiesta (la pagina di `rememberGlassBackdrop`), quindi non tiene la pagina registrata in un layer. Prima, dove la
-bolla nascosta era l'unico vetro, la pagina restava registrata anche a maniglia libera.
+bolla nascosta era l'unico vetro, la pagina restava registrata anche a maniglia libera. La regola guarda la posa, non
+l'opacità: la goccia della maniglia, posata ma trasparente, resta lettrice, quindi dove lo scorrimento rapido ha il
+`backdrop` la pagina resta registrata anche a maniglia nascosta (il costo si paga solo quando la pagina si ridisegna).
 Gli eventi sono tre: una **revisione** della sorgente (il layer che il vetro
 campiona si è registrato di nuovo, ed è l'unico modo di sapere che sotto un vetro fermo lo sfondo è cambiato), un cambio di
 **geometria** (il vetro si è spostato rispetto allo sfondo) e, per le sorgenti che non avvisano (un `CanvasBackdrop`), una
@@ -469,7 +471,14 @@ chiede mai la riserva: campionerebbe una registrazione che contiene sé stesso.
 0,45 il vetro va sul lato scuro, sopra 0,62 torna sul chiaro, in mezzo resta dove sta; dopo ogni giro non ne fa un altro
 per 1000 ms (400 fino alla chiusura di F2). Così un fondo che sta a metà, una scacchiera che passa sotto, una lettura che trema di un centesimo non lo
 fanno saltare avanti e indietro. La **prima lettura decide subito** (un vetro che nasce sopra una foto scura non si mostra
-prima chiaro), con le stesse soglie partendo dal lato del tema. Il filtro ha una scadenza: dopo l'ultima lettura la media
+prima chiaro), con le stesse soglie partendo dal lato del tema. **Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
+difetto 5) la sonda riparte dall'ultima decisione salvata (il lato e la media, in un `rememberSaveable`), non dal lato
+del tema: prima una barra girata sopra una foto scura tornava chiara per qualche fotogramma e poi scattava. **L'attesa
+si conta una volta sola, dal cambio dello sfondo** (F7.33d): una lettura vale dal primo cambio dopo la lettura di prima
+(`GlassProbeScheduler.lastReadChangedAt`), non da quando i numeri arrivano. Prima la cadenza della sonda (fino a 120 ms)
+e il lettore (10–30 ms) si sommavano all'attesa del filtro (197 ms da uno scalino), e sul Tab S9 il corpo partiva circa
+320 ms dopo lo sfondo nuovo; ora a circa 200. Apple parte a 130: la differenza è la costante del filtro, una scelta di
+S3 e G1 (domanda D10 di F7.33d). Il filtro ha una scadenza: dopo l'ultima lettura la media
 continua a muoversi, e se attraverserà una soglia lo farà a un istante calcolabile, quando nessuna lettura nuova arriverà
 a ricordarlo. Soglie e attesa sono state guardate sul tablet in S3 e restano queste (scelta 2 di S3; in G1
 l'attesa di 100 ms, più svelta, è stata provata e scartata: nel caso veloce la tab bar girava 60 volte con 34 doppi giri in
@@ -589,6 +598,11 @@ doveva aiutare. Il patto lo danno i componenti dell'engine che possiedono il pro
   gira una volta sola, quando tutti i grappoli sono passati dall'altra parte. Con un grappolo solo niente cambia. Menu, fogli e pop-up staccati non sono di un gruppo: non girano, come Apple. Per questo anche la riga
   di «Leggi testo» (azione rapida, «Testo», «Copia tutto» e il tasto di Testo attivo) è un contenitore solo: sopra la
   carta e il tavolo scuro della foto di una lettera i comandi non girano più ognuno per conto suo.
+  **Il tema, a cavallo** (F7.33d, D9 di Alessio: B) è quello dell'app (`LocalFluidThemeSides`), anche sopra una superficie
+  nera dei media come il visore delle foto, che per il resto tiene i suoi vetri sul lato scuro. Un contenitore **ospitato
+  da una barra** (i tasti della barra in alto: la barra decide per loro, `GlassSharedHost`) fa svanire e risalire il
+  contenuto dei pezzi con l'inchiostro della barra (F7.33d): prima il simbolo restava pieno e cambiava colore in un
+  fotogramma (sul Tab S9 il bianco fino al cambio, poi il nero intero), mentre il titolo svaniva.
   Così girano, **da soli sulla pagina**, i pezzi piccoli di `engine-ai-ui` (F3.2b): `FluidGlassRoundButton`,
   `FluidStopPill`, `FluidChipPill` e la capsula di `FluidListeningHint` si fanno un contenitore con un pezzo solo, e
   l'icona o la scritta sono l'inchiostro del lato. Dalla F3.2e anche **i pannelli** di `engine-ai-ui`, ognuno un
@@ -1843,7 +1857,14 @@ e la salita coi segnali non serve più. **Sopra i 60 Hz** (F7.26g, review R3) un
 un fotogramma è «lento» se il lavoro dell'app supera due periodi (16,7 ms a 120 Hz), e la finestra ammette fino a due
 ritardi dell'app su 120 (una cattiva ne vuole quattro). A ogni frequenza un fotogramma non attribuito si salta: non vota
 e non azzera più i trenta secondi. Sui fotogrammi veri del Tab S9 sano la risalita arriva appena maturano i trenta
-secondi; col carico vero della GPU no (`GlassFrameVotesTest`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
+secondi; col carico vero della GPU no (`GlassFrameVotesTest`), e lo stesso per una GPU media o sconosciuta, che parte
+Ridotta e arriva a Pieno. **Il freno** (F7.26h2, review R4): se dopo una risalita coi fotogrammi il vetro riscende per i
+fotogrammi entro un minuto, la risalita dopo vuole il doppio del tempo di moto (e il doppio ancora a ogni ricaduta, fino a
+otto volte, quattro minuti); una risalita che regge più di un minuto lo toglie. Così un telefono fra il 2 e il 3 % di
+scatti non sale e scende ogni mezzo minuto (`GlassRecoveryBrakeTest`). **Un cambio di frequenza** (un pannello adattivo
+60/90/120 Hz, il Tab S9 che da fermo scende a 30 Hz) rompe la serie dei ritardi ma non azzera i trenta secondi e le
+finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile. Nelle
+build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=`, `frequenze=`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
 (`socReadNs`).
 
 **Il telefono debole simulato** (F7.26, solo debug e bench, niente proprietà di sistema): l'extra
@@ -1946,6 +1967,13 @@ Gli aiuti interni dell'engine (`glass/backdrop/GlassDrawPlacement.kt`):
   contenitore (`fluidGlass`) resta nel layout: il contenitore legge la geometria dal layout.
 - **Un nodo che c'è solo per TalkBack e segue un valore** (le due maniglie di `FluidRangeSlider`) si sposta quando il dito si
   ferma, come la sua semantica (`FluidSettledPosition`, F7.24).
+- **Un vetro senza niente dietro non ricattura mentre corre** (R7). Spostato nel disegno, il vetro si ridisegna a ogni
+  fotogramma del dito. Se campiona registrazioni (`LayerBackdrop`) ricattura solo se si sposta rispetto a loro, come
+  sempre; se il suo fondale non disegna niente (`emptyBackdrop()`, il fondale di serie di `fluidGlass` dove nessuno ne dà
+  uno, come il pomello del «prima e dopo» dentro il visore) la cattura è la stessa dovunque sia, e non si rifà. Fino a R7 il
+  «non so dire» dei fondali senza registrazioni la rifaceva a ogni fotogramma: 24 catture in 24 fotogrammi di tendina
+  (`confronto-tendina`, F8.15, nel bilancio del moto). Gli altri fondali senza registrazioni (`rememberCanvasBackdrop`) la
+  rifanno ancora a ogni disegno, perché il loro disegno può cambiare senza che il vetro lo sappia.
 
 Come si verifica: `F7p31GlassHandlesTest` (`sample`, l'accessibilità accesa in Robolectric) conta gli eventi
 `TYPE_WINDOW_CONTENT_CHANGED` col dito giù sul cursore, sul cursore a due maniglie, sullo scrubber e sull'interruttore (zero),
@@ -1967,7 +1995,10 @@ colonna sono in `bilanci/LEGGIMI.txt`.
    «Misure» o, se sta da solo, un metodo di `GlassBalanceScenesTest` col suo nome nel catalogo di
    `GlassBalanceRegistryTest` (`GlassComponents`). La misura usa un copione solo (`BalanceRuns`): entrata, due campioni di posa separati da 2 s, il moto (il
    tratto della scena, o il dito che trascina dal centro), l'uscita, il rilascio. Gli elementi nuovi hanno anche la
-   **posa dopo il gesto** (`posa:dopo`, F7.32d): il dito alzato, 1,2 s, l'assestamento e di nuovo due campioni.
+   **posa dopo il gesto** (`posa:dopo`, F7.32d): il dito alzato, 1,2 s fissi e di nuovo due campioni. Dal F7.32e la posa
+   dopo il gesto non aspetta l'assestamento: aspettava fino a 6 s che le catture smettessero, cioè la fine del difetto da
+   contare. Una scena che non si muove col dito dal centro in su dichiara il suo gesto (`F8BalanceTest.Gestures`,
+   `BalanceGesture`: la tendina di `confronto-tendina` in orizzontale, col controllo che si sia spostata).
 2. Si lancia la prova del proprietario (`F8BalanceTest` o `GlassBalanceScenesTest`). Senza righe
    cade, e nell'uscita stampa le righe misurate (`Bilancio misurato | …`): si copiano nel file, con la sigla del
    pacchetto in `ver`, la prova, e dopo `|` il motivo, cioè che cosa costa e perché.
@@ -1977,19 +2008,26 @@ colonna sono in `bilanci/LEGGIMI.txt`.
 4. Una scena che al PC non si monta (una libreria nativa, un servizio di sistema) ha le sue righe `NV` in ogni colonna e
    nel motivo il posto dove si misura davvero: «tablet», o il nome della prova che la misura («…Test»); dal F7.32d
    «NV» da solo non basta. `BalanceNotVerifiableTest` prova a montare ogni scena tutta `NV` a ogni corsa, e cade se ci
-   riesce («la scena ora si misura: togliere NV»), con le righe misurate da copiare. Il visore dei PDF, che nelle scene
+   riesce («la scena ora si misura: togliere NV»), con le righe misurate da copiare. Dal F7.32e la NV è confermata solo
+   dalla **causa nota** della scena (`NotVerifiableVerdict.KnownCauses`: il tipo, il messaggio e un fotogramma del suo
+   lavoro), col lavoro in sottofondo sull'orologio della prova; un errore del banco o di un altro lavoro fa cadere la
+   prova. Una scena NV nuova scrive lì la sua causa, e dal F7.32f il motivo della riga nomina la prova che la verifica
+   («…Test»), che deve esistere: `GlassBalanceRegistryTest` la cerca fra le classi delle prove o in `src/androidTest`
+   (lo stesso per la colonna della prova di ogni riga). Il visore dei PDF, che nelle scene
    della galleria al PC non si apre (PdfRenderer), si misura su pagine finte: `pdf-finto` in `GlassBalanceScenesTest`.
 
 **Le guardie**, tutte con una prova che le fa cadere apposta (`GlassBalanceGuardsTest`, `GlassHotPathAllocationTest`,
 `GlassBalanceRegistryTest`):
 - **in quiete**, due campioni separati da 2 s con un disegno a ogni fotogramma (F7.32d; prima uno ogni 25): niente
   catture, fabbriche, filtri o ridisegni nuovi fra i due, e nodi, layer e byte uguali. Il tetto della posa è la misura
-  (zero resta zero); un video, un cursore o un orologio visibile dichiara nella riga di posa la sua **cadenza**, con la
-  parola nel motivo (nei frammenti di F8 e F9 il registro non si legge senza). Un lavoro in sottofondo che arriva nella
+  (zero resta zero); un video, un cursore o un orologio visibile dichiara nella riga di posa la sua **cadenza misurata**,
+  «registrazioni in N fotogrammi su M» o «in N–K» (F7.32f; nei frammenti di F8 e F9 il registro non si legge senza), e
+  la misura la controlla. Un'attesa del lavoro in sottofondo arrivata al tetto (10 s) è una violazione: la misura non
+  decide più in silenzio sul tempo vero (F7.32f). Un lavoro in sottofondo che arriva nella
   posa non è una cadenza: si dichiara `@sottofondo`, o la scena si aspetta (`F8BalanceTest.Ready`);
-- **dopo il gesto** (F7.32d), la stessa quiete dopo il dito alzato e l'assestamento: un componente che dopo il rilascio
-  continua a disegnare (il righello di F7.24b prima della correzione, 120 fps per 2,4 s) o un'animazione partita col
-  tocco che non si ferma cade nella riga `posa:dopo`;
+- **dopo il gesto** (F7.32d), la stessa quiete 1,2 s dopo il dito alzato (un istante fisso, F7.32e): un componente che
+  dopo il rilascio continua a disegnare (il righello di F7.24b prima della correzione, 120 fps per 2,4 s), un'animazione
+  partita col tocco che non si ferma, o una ricattura che dura ancora un paio di secondi, cade nella riga `posa:dopo`;
 - **in moto**: nessun layer registrato due volte nello stesso fotogramma e nessun vetro che cattura due volte nello
   stesso fotogramma (lo stesso campo alla stessa revisione); nessuna colonna oltre il tetto; nessuna cattura più grande
   del vetro (o della sua finestra) alla scala scelta più il margine ottico (`@margine`, di serie zero); un figlio della
@@ -2044,16 +2082,34 @@ componente le rispetta:
   al lavoro sono `RUNNABLE`. Oggi lo dichiarano i dati nel testo di F8.9, la sincronia di F8.21 (i suoi motori finti, nel
   banco, girano anche sul filo principale: i salti fra due fili rientravano a volte nello stesso fotogramma), «Senza
   PampAI» di F9.1, la griglia dei file di F8.4, lo scanner e il testo letto di F8.17, la ricerca di F8.22, la salute di
-  F8.26 e la ricerca dei tool di F9.2. Le attese in tempo vero su un filo proprio (una fotocamera finta) restano fuori: per
+  F8.26 e la ricerca dei tool di F9.2. F7.32g (il PC carico provato su tutte le scene): anche la copertina di F8.7, le
+  immagini e la foto di F8.10, l'editor e il ritaglio tondo di F8.15, le condizioni del telefono di F8.20
+  (`EngineConditions.install`, il codice vero), la mappa, le fonti e i permessi della salute di F8.26, «Chiedi da una
+  pagina» di F9.1 e le misure della memoria di F9.3. Le attese in tempo vero su un filo proprio restano fuori: per
   quelle c'è l'assestamento. Con la barriera il sottofondo arriva dentro l'entrata: una scena che la dichiara rimisura
   le sue righe sulla scena intera, non sull'attesa;
+- **i motori finti girano sull'orologio della prova.** Un motore finto di una scena (la sincronia e il relay finti, la
+  fotocamera finta) prende il suo filo da `LocalDemoSyncDispatcher`: di serie `Default`, come in un'app; nel banco il
+  filo principale, che avanza coi fotogrammi della prova. Così fanno la sincronia di F8.21 (F7.32c), la capsula della
+  rete di F8.20 e la fotocamera finta dello scanner di F8.17 (`FluidStillScanCamera(dispatcher = …)`, F7.32g). Su
+  `Default` un'attesa del motore finto (il relay finto aspetta 1,2 s a chiamata) andava in tempo vero, e il risultato
+  di un'analisi arrivava al filo principale nello stesso fotogramma o in quello dopo, secondo il tempo vero;
+- **la fase dei respiri viene dall'ora del sistema.** `rememberFluidPulse` (i segnaposto, `FluidLiveDot`) allinea il
+  respiro all'ora, perché tutti i pallini battano insieme: 900 ms d'andata e 900 di ritorno. Quando l'ora di partenza,
+  in millisecondi, è un multiplo di 4, una volta ogni 3,6 s il respiro si gira esattamente a metà fra due fotogrammi, e
+  i due fotogrammi disegnano la stessa opacità: il secondo non si registra. Una posa che respira scrive la cadenza
+  «registrazioni in 124–125 fotogrammi su 125» (`stati` di F8.1, F7.32g);
 - **le decisioni di cattura del vetro sono sull'orologio della prova.** La cattura tenuta (110 ms), l'intervallo fra
   due ricampionamenti e la sorgente sparita leggono `GlassCaptureClock`: sul telefono `System.currentTimeMillis()`, nelle
   prove dei bilanci l'orologio della prova. Con l'orologio di sistema le catture dipendevano da quanto il PC ci metteva a
   disegnare un fotogramma (F7.32c).
 
 `BalanceOrderTest` lo prova: un timbro lasciato a 4 s da una prova di prima fa cadere le pose coi segnali di serie e non
-col banco; un PC carico (i fili in sottofondo occupati per 1,5 s quando entra una scena) non cambia le righe. Una prova
+col banco; un PC carico non cambia le righe di nessuna scena di F8 (`unPcCaricoNonCambiaNessunBilancioDiF8`, F7.32g; fino
+a F7.32f solo F8.9 e F8.21). Il PC carico sono tre cose insieme: per le scene `@sottofondo` i fili in sottofondo occupati
+per 1,5 s quando entra la scena; per le altre il caso peggiore, il sottofondo fermo dall'entrata fino alla posa
+(`BackgroundWork.hold`), così un lavoro non dichiarato cade nella posa a ogni corsa invece che a volte; e il filo della
+prova che dorme 3 ms prima di ogni passo dell'orologio, così un'attesa in tempo vero cade in un altro punto. Una prova
 di costo conta (layer, misure, letture), non cronometra: un tetto in millisecondi cade sul PC carico (la prova dei segni
 dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
 
@@ -2095,9 +2151,15 @@ dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
   `GlassBalanceScenesTest` (le diciotto scene di «Misure» e tasto, gruppo, popover, tab bar), `F8BalanceTest` (ogni scena
   di «Elementi nuovi»), `GlassHotPathAllocationTest` (il banco delle allocazioni) e `GlassBalanceGuardsTest` (ogni
   guardia con la mutazione che la fa cadere); sul dispositivo la quiete in `GlassNodeCountInstrumentedTest`.
-  `BalanceOrderTest` (F7.32): le stesse righe con una prova di prima che lascia un timbro e col PC carico.
+  `BalanceOrderTest` (F7.32): le stesse righe con una prova di prima che lascia un timbro e col PC carico (F7.32g: tutte
+  le scene di F8, col sottofondo non dichiarato fermo fino alla posa).
   F7.32d: `BalanceNotVerifiableTest` (le scene `NV` provate a montare), `pdf-finto` (il visore su 5000 pagine finte) e
   in `GlassBalanceGuardsTest` la lastra che dopo il rilascio continua a disegnare, rossa nella posa dopo il gesto.
+  F7.32e: in `GlassBalanceGuardsTest` la ricattura che dura 2 s dopo il rilascio e la tendina che il gesto verticale non
+  sposta; `NotVerifiableVerdictTest` (quali errori confermano una NV) e la prova NV col PC carico. F7.32f: l'attesa al
+  tetto della barriera e la cadenza scritta diversa da quella misurata (`GlassBalanceGuardsTest`), la prova che non
+  c'è (`GlassBalanceRegistryTest`), e in `MeasureScenarioUiTest` il segno d'effetto di `capsula-premuta` (le
+  pressioni sulla capsula) e di `f1b-c` (i viaggi e la forma del palco).
 - Il contrasto sopra il chiaro (F7.33): `F7p33LightContentTest` (sample, Robolectric, vetro vero e lettore della sonda
   finto) misura nei pixel ogni scritta e ogni simbolo del visore e del menu di «Leggi testo» contro il fondo vero, sopra
   una foto bianca e una pagina bianca nei due temi (4,5:1 le scritte, 3:1 i simboli), e la foto che si ingrandisce sotto
@@ -2108,7 +2170,13 @@ dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
   F7.33c cella per cella). `F7p33cStraddleTest` (F7.33c): la stessa riga a cavallo fra la carta e il tavolo resta del tema
   nei due temi, con ogni comando a 4,5:1 (le scritte) o 3:1 (il tasto) nei pixel, e un confine che scorre in 6 s sotto
   tre tasti fa girare il gruppo una volta sola, solo quando il bianco li copre tutti. `FluidGlassGroupSidesTest`
-  (engine-ui, JVM): i lati sotto i grappoli, l'isteresi, la media solo sotto i grappoli.
+  (engine-ui, JVM): i lati sotto i grappoli, l'isteresi, la media solo sotto i grappoli. `F7p33dViewerGlassTest`
+  (F7.33d), nel visore vero e con **la lettura vera della sonda** (`FluidGlassProbeDiagnostics.thumbnailReaderForTesting`:
+  la miniatura che la sonda registra, resa in una bitmap hardware; i lettori finti davano un colore da sé e non vedevano
+  una sonda legata al fondale sbagliato): il menu della selezione di «Leggi testo» sopra la carta, con la foto
+  ingrandita, ha le voci scure a 4,5:1; la barra in alto conta l'attesa una volta sola e il suo simbolo svanisce e
+  risale; a cavallo fra carta e nero la barra segue il tema dell'app nei due temi; alla ricreazione un tasto girato resta
+  del suo lato.
 - **Non verificato dai test**: com'è il vetro. Gli host dei test non hanno fondale; sfocatura, lente, bordo e ombra si guardano in mano (dimensione D1 di `docs/10-coerenza.md`), e le tre costanti della taglia sono da giudicare su un dispositivo. Il materiale nuovo è misurato sul banco (`tools/glassbench`) e **visto su un solo dispositivo, un Tab S9** (vedi «I limiti dichiarati oggi»).
 
 ## Dove guardare

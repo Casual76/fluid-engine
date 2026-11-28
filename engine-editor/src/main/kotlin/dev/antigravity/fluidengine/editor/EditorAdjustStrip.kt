@@ -38,9 +38,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.editor.icons.AutoFixHigh
 import dev.antigravity.fluidengine.editor.icons.Brightness1
 import dev.antigravity.fluidengine.editor.icons.Brightness6
@@ -259,9 +257,8 @@ private fun SelectedValue(state: FluidImageEditorState, a: FluidAdjustment, acce
         val value = state.edit.adjustments[a].roundToInt()
         if (value < 0) "−${-value}" else value.toString()
       },
-      style = MaterialTheme.typography.labelLarge.copy(
-        fontFeatureSettings = "tnum", fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-      ),
+      // labelLarge è già 15 sp semibold: solo le cifre tabulari (R4, niente corpi a mano).
+      style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
       color = accent,
       textAlign = TextAlign.Center,
     )

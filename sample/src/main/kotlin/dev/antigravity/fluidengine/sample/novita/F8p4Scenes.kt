@@ -287,7 +287,14 @@ private fun RowsSelectionScene(onBack: () -> Unit) {
             FluidSelectionMark(selected = selected, modifier = Modifier.padding(end = 12.dp))
           }
           Column(Modifier.weight(1f)) {
-            Text(Senders[id % Senders.size], style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            // R4 (W4 opus 10): il colore del tema. Fuori da una FluidScreen e da un Surface il Text di serie è nero, e in
+            // scuro i nomi sparivano sul fondo.
+            Text(
+              Senders[id % Senders.size],
+              style = MaterialTheme.typography.bodyLarge,
+              color = MaterialTheme.colorScheme.onSurface,
+              maxLines = 1,
+            )
             Text(
               "Messaggio ${id + 1} · ${(id * 7) % 12 + 8}:${((id * 13) % 60).toString().padStart(2, '0')}",
               style = MaterialTheme.typography.bodySmall,

@@ -14,13 +14,16 @@ import android.os.Build
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /**
  * La posizione del telefono con `LocationManager`, senza Play Services: il fornitore «fused» di Android 12 quando c'e',
@@ -72,31 +75,97 @@ class FluidSystemLocation(context: Context) {
    * come se fosse adesso, e la mappa che segue non ci vola (R3). Senza, il punto arriva col primo rilevamento.
    */
   @SuppressLint("MissingPermission")
-  fun updates(intervalMillis: Long = 2_000): Flow<FluidMapUserLocation> = callbackFlow {
+  fun updates(intervalMillis: Long = 2_000): Flow<FluidMapUserLocation> =
+    fixes(intervalMillis, includeRecent = true).filterNotNull()
+
+  @SuppressLint("MissingPermission")
+  internal fun fixes(intervalMillis: Long, includeRecent: Boolean): Flow<FluidMapUserLocation?> = callbackFlow {
     val m = manager
     val p = if (hasPermission()) provider() else null
     if (m == null || p == null) {
       awaitClose { }
       return@callbackFlow
     }
-    runCatching { m.getLastKnownLocation(p) }.getOrNull()?.takeIf { it.ageMillis() <= LastKnownMaxAgeMillis }?.let { trySend(it.toFluid()) }
-    val listener = LocationListener { location -> trySend(location.toFluid()) }
-    m.requestLocationUpdates(p, intervalMillis, 0f, listener, Looper.getMainLooper())
+    var after = if (includeRecent) 0L else SystemClock.elapsedRealtimeNanos()
+    val listener = object : LocationListener {
+      override fun onLocationChanged(location: Location) {
+        if (after > 0L) {
+          val taken = location.elapsedRealtimeNanos
+          val tooOld = if (taken > 0L) taken < after else location.ageMillis() > LastKnownMaxAgeMillis
+          if (tooOld) return
+        }
+        trySend(location.toFluid())
+      }
+
+      override fun onProviderEnabled(provider: String) = Unit
+
+      @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+      override fun onStatusChanged(provider: String, status: Int, extras: android.os.Bundle?) = Unit
+
+      override fun onProviderDisabled(provider: String) {
+        after = SystemClock.elapsedRealtimeNanos()
+        trySend(null)
+      }
+    }
+    try {
+      m.requestLocationUpdates(p, intervalMillis, 0f, listener, Looper.getMainLooper())
+    } catch (_: SecurityException) {
+      trySend(null)
+      close()
+      return@callbackFlow
+    }
+    if (includeRecent) {
+      runCatching { m.getLastKnownLocation(p) }.getOrNull()
+        ?.takeIf { it.ageMillis() <= LastKnownMaxAgeMillis }
+        ?.let(listener::onLocationChanged)
+    }
     awaitClose { m.removeUpdates(listener) }
   }
 }
 
 /**
- * Tiene [state] sulla posizione vera mentre [enabled] (di solito: il permesso c'e' e la mappa si vede). Fuori dal
- * permesso non fa niente.
+ * Tiene [state] sulla posizione vera mentre [enabled]. Quando l'acquisizione si ferma, il punto precedente è solo
+ * l'ultima posizione nota, se resta il permesso. Per centrare o seguire serve un nuovo rilevamento.
  */
 @Composable
 fun FluidSystemLocationEffect(state: FluidMapState, enabled: Boolean, intervalMillis: Long = 2_000) {
   val context = LocalContext.current
   val location = remember(context) { FluidSystemLocation(context) }
-  LaunchedEffect(location, enabled, intervalMillis) {
-    if (!enabled || !location.hasPermission()) return@LaunchedEffect
-    location.updates(intervalMillis).collect { state.userLocation = it }
+  val scope = rememberCoroutineScope()
+  DisposableEffect(location, state, enabled, intervalMillis) {
+    var ownedFix: FluidMapUserLocation? = null
+    fun stopShowingCurrentFix() {
+      if (ownedFix != null && state.userLocation == ownedFix) {
+        state.lastSystemLocation = ownedFix
+        state.userLocation = null
+        state.tracking = FluidMapTracking.Off
+      }
+      ownedFix = null
+      if (!location.hasPermission()) {
+        state.lastSystemLocation = null
+        state.centerOnNextLocation = false
+      }
+    }
+    val job = if (enabled && location.hasPermission()) {
+      val includeRecent = state.lastSystemLocation == null
+      scope.launch {
+        location.fixes(intervalMillis, includeRecent).collect { fix ->
+          if (fix == null) stopShowingCurrentFix()
+          else {
+            ownedFix = fix
+            state.lastSystemLocation = null
+            state.userLocation = fix
+          }
+        }
+      }
+    } else {
+      stopShowingCurrentFix()
+      null
+    }
+    onDispose {
+      job?.cancel()
+      stopShowingCurrentFix()
+    }
   }
 }
 

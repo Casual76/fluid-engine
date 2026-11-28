@@ -20,7 +20,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val isCollecting: Boolean get()` — Vero se i rapporti si raccolgono (prima della scelta e col sì; col no mai).
   - `fun setConsent(granted: Boolean)` — La scelta dell'utente: [granted] vero per il sì, falso per il no. Col no la coda si svuota subito e non si raccoglie più niente; col sì parte un invio (se c'è un indirizzo e qualcosa in coda).
   - `fun askAgain()` — Torna a «non ancora chiesta»: il foglio del consenso si riapre. Per quando cambia cosa si raccoglie (una scelta data per una cosa non vale per un'altra). La coda resta com'è: col no di prima è già vuota.
-  - `fun clear()` — Cancella i rapporti in coda e i fotogrammi non ancora passati alla coda («Cancella i dati»).
+  - `fun clear()` — Cancella i rapporti in coda e i fotogrammi non ancora passati alla coda («Cancella i dati»). I gruppi in attesa si fermano subito. Quello già affidato al trasporto può arrivare.
   - `fun pendingFrames(): List<FluidPageFrames>` — I fotogrammi di oggi non ancora passati alla coda, per pagina (la galleria li mostra dal vivo).
   - `suspend fun send(): FluidDiagnosticsSendResult` — Manda i rapporti in coda adesso, se l'utente ha detto di sì e c'è un indirizzo. A gruppi di [BatchSize]; il server li prende per [FluidDiagnosticsRecord.id], quindi un gruppo mandato due volte conta una volta sola.
   - `companion object`

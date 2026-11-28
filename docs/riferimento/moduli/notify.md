@@ -55,7 +55,7 @@ class App : Application() {
 gestore deve esserci. Crea i canali, rimette promemoria e riepilogo, e comincia a seguire l'app dentro e fuori.
 
 Il manifest del modulo porta solo permessi **normali**: `RECEIVE_BOOT_COMPLETED` (il ricevitore del ripristino è spento
-finché non c'è un promemoria) e `POST_PROMOTED_NOTIFICATIONS` (i Live Update; l'utente li spegne nelle impostazioni). L'app
+finché non c'è un promemoria o un riepilogo in attesa) e `POST_PROMOTED_NOTIFICATIONS` (i Live Update; l'utente li spegne nelle impostazioni). L'app
 dichiara quelli che l'utente concede, quando li usa:
 
 | permesso | quando | se manca |
@@ -102,7 +102,8 @@ restano pulite:
 - al più `getMaxShortcutCountPerActivity` in tutto; a tetto pieno esce la conversazione usata meno di recente, **mai una
   scorciatoia dell'app** (se il menu è pieno di quelle, la notifica resta un messaggio senza conversazione);
 - una conversazione senza più notifiche a schermo (letta e tolta dall'app con `cancel`/`cancelThread`, o tolta
-  dall'utente) esce dal menu, e così le conversazioni di un processo di prima all'avvio. Esce la scorciatoia dinamica
+  dall'utente) esce dal menu. L'engine ricontrolla anche all'avvio e poco dopo che una pagina dell'app torna in primo
+  piano, per il tocco che apre la notifica e la fa sparire dalla tendina. Esce la scorciatoia dinamica
   (`removeDynamicShortcuts`): la copia che Android tiene per la conversazione resta, e con lei la scelta «prioritaria»
   dell'utente per il messaggio dopo (da vedere sul telefono);
 - la persona si riconosce dal nome (`person`, senza maiuscole e spazi ai lati).
@@ -116,20 +117,28 @@ risposta dell'assistente). Chi mostra tutti i contenuti vede tutto, come per ogn
 
 **I tasti e la risposta** portano una chiave, non una funzione (una notifica sopravvive al processo): il tocco arriva al
 gestore `onEvent` come `FluidNotifyEvent.Action`, `Reply`, `ReminderAction`, `Unfollowed`, `LiveDismissed`, sul thread
-principale. Un tasto che apre l'app (`opensApp = true`) porta l'evento nell'`Intent`: l'attività chiama
-`FluidNotify.get(this).handleIntent(intent)` da `onCreate` e `onNewIntent`. Dopo una risposta rapida, o un tasto di un
-promemoria, la notifica se ne va. Un tocco che fa ripartire il processo prima che l'app chiami `install` (l'install in
-un'attività, come nella galleria) non si perde: l'evento aspetta e arriva al gestore all'`install`.
+principale. Un tasto che apre l'app (`opensApp = true`) usa un `PendingIntent` immutabile diretto a un'attività
+dell'app. L'attività chiama `FluidNotify.get(this).handleIntent(intent)` da `onCreate` e `onNewIntent`: la chiamata
+accetta solo i dati firmati con una chiave privata dell'app e toglie quei dati dall'intent dopo la verifica. La chiave
+resta valida se il processo riparte. I tasti delle notifiche pubblicate prima di questo aggiornamento possono
+ancora aprire l'app. L'azione torna disponibile quando la notifica viene ripubblicata. I ricevitori interni sono
+privati. La risposta rapida usa un `PendingIntent` esplicito e mutabile per permettere ad Android di allegare il testo.
+Dopo una risposta rapida o un tasto di un promemoria, la notifica se ne va. Se il tocco fa ripartire il processo prima
+di `install`, l'evento aspetta e arriva al gestore all'`install`. Possono aspettare fino a 32 eventi in memoria.
+Una chiusura del processo prima dell'installazione li perde.
 
-**L'indirizzo** (`open`) si apre nell'app se una sua attività lo apre; un `http`/`https` che l'app non apre va al browser;
-un altro indirizzo apre l'app.
+**L'indirizzo** (`open`) si apre nell'app se una sua attività lo apre. Toccando il corpo, un `http`/`https` che
+l'app non apre va al browser. Un tasto che apre l'app usa l'attività di avvio quando l'indirizzo è esterno.
 
 **Il riepilogo** (`center.setDigest`, `center.setChannelInDigest`) è **spento di serie**. Acceso, le notifiche non urgenti
 dei canali scelti aspettano gli orari (di serie 8:00 e 18:00, come il Riepilogo programmato di iOS) e arrivano raccolte,
 con un riassunto che suona una volta. Un canale `Urgent`, o una notifica con `urgent = true`, arriva sempre subito.
-Spegnerlo consegna subito ciò che aspettava. Dalla coda esce solo ciò che è stato pubblicato, una notifica alla volta:
-con le notifiche (o il canale) spente all'ora del riepilogo le attese restano per quello dopo, e un processo che muore a
-metà non perde le altre. In coda ne aspettano al più 50, le più recenti; `cancelThread` toglie anche quelle del filo.
+Spegnerlo consegna subito ciò che aspettava. Dalla coda esce solo ciò che è stato pubblicato, una notifica alla volta.
+Al proprio turno si ricontrollano il permesso, il canale del messaggio e quello del riepilogo. Le attese restano per
+il riepilogo dopo se una di queste impostazioni è spenta. Il riassunto mostra solo i messaggi pubblicati nel giro.
+Un processo che muore a metà lascia in coda quelle in attesa. In coda ne aspettano al più 50, le più recenti.
+`cancelThread` toglie quelle del filo sia dalla coda del riepilogo sia dalla fila per il ritmo. La pagina mostra un
+selettore per ogni orario salvato e cambiare una riga conserva gli altri orari.
 
 ## Le attività fuori dall'app (Live Update)
 
@@ -173,8 +182,10 @@ promossa, si chiude al tocco e resta **4 ore**, come una Live Activity finita su
 la toglie. L'esito non ascolta chi lo toglie, e ogni attività (anche una nuova con lo stesso `id`) ha il suo numero nei
 tasti e nel `deleteIntent`: un tocco su una notifica di un'attività finita non comanda quella nuova (R2).
 
-**Il permesso che torna.** Un'attività pubblicata con le notifiche spente compare da sola quando tornano (la pagina si
-rilegge, `center.refresh()`, o l'app torna in primo piano), senza aspettare che l'app ripubblichi.
+**Il permesso che torna.** Un'attività ancora in corso compare da sola quando le notifiche tornano (la pagina si
+rilegge, `center.refresh()`, o l'app torna in primo piano). Se nel frattempo è finita, il suo esito non ricompare
+quando si riaccendono le notifiche (scelta di Alessio). Un timer messo in pausa si ferma all'istante della pausa,
+anche se in quel momento l'app è aperta o le notifiche sono spente.
 
 **Dentro e fuori.** `liveUpdates` è il modo **diretto** (la notifica si vede sempre: un servizio in primo piano).
 `liveUpdates.whenOutside` è lo **specchio della pillola**: la notifica si vede solo quando l'app non è in primo piano
@@ -210,14 +221,28 @@ fun trip(s: NavState) = FluidLiveUpdate(
 
 `FluidReminders.schedule(id, quando, contenuto)` salva il promemoria (`noBackupFilesDir/fluid_notify.json`), sceglie
 l'allarme e lo rimette dopo riavvio, aggiornamento dell'app, cambio d'ora e di fuso e cambio del permesso degli allarmi
-esatti (il ricevitore `FluidNotifyRestoreReceiver`, acceso solo finché c'è un promemoria). Si può chiamare a ogni avvio
-dell'app con gli stessi promemoria (ciò che è già arrivato non arriva di nuovo) e da un filo qualsiasi.
+esatti (il ricevitore `FluidNotifyRestoreReceiver`, acceso quando ci sono promemoria o un riepilogo in attesa). Si può
+chiamare a ogni avvio dell'app con gli stessi promemoria (ciò che è già arrivato non arriva di nuovo) e da un filo qualsiasi.
 
 **Le notifiche spente** (R2, la scelta di Alessio del 26/11/2026). Un promemoria che scade con le notifiche o il suo
 canale spenti è **perso**: il registro lo segna «non mostrato» (`FluidReminderDelivery.shown` falso, «Le notifiche erano
 spente»; in «Cosa succederà» il segno «Non mostrato»), e quando le notifiche tornano non arriva niente di vecchio. Una
 ripetizione suona di nuovo alla sua occorrenza dopo. `FluidNotifyEvent.ReminderDelivered` arriva solo per un promemoria
 mostrato.
+
+**«Mostrato» vuol dire uscito** (R4, 27/11/2026). Un promemoria passa dalla porta del ritmo come tutto il resto (al più
+quattro al secondo per l'app intera): il registro, `ReminderDelivered` e il prossimo appuntamento arrivano quando la
+notifica esce davvero, e al turno si ricontrolla il canale (spento nel frattempo: «non mostrato»). Chi lo toglie mentre
+aspetta non lo vede e non lo trova nel registro. Se il processo muore in attesa, il promemoria resta in programma e il
+prossimo avvio dell'app (o il ripristino dopo un riavvio) lo consegna in ritardo.
+
+Il ricevitore tiene attivo il processo mentre il filo in sottofondo gestisce le scritture già richieste dall'allarme o
+dal ripristino. Quando l'app mette un promemoria nuovo in programma, la scrittura parte in sottofondo: una chiusura
+del processo prima che finisca può ancora far perdere quell'ultima modifica.
+
+**Un allarme che fa ripartire l'app** (R4, 27/11/2026). A processo morto l'allarme riavvia l'app: l'avvio consegna
+l'occorrenza di oggi e arma quella dopo, poi arriva il ricevitore dell'allarme. Non sapendo l'ora e trovando solo un
+appuntamento futuro, riarma e basta: la ripetizione di domani suona domani.
 
 **Dopo un riavvio, al primo sblocco.** La memoria sta nello spazio dell'app che Android apre solo al primo sblocco, e il
 ricevitore del ripristino non è `directBootAware`: un promemoria (anche una sveglia, `alarm = true`) che cade fra
@@ -250,10 +275,15 @@ UI «App in sospensione»: il secchio di standby «raro» o «limitato», o le r
 sono promemoria), Non disturbare, i Live Update. Ogni riga porta nel punto giusto
 (`center.open(fix)`): la pagina del canale, «Sveglie e promemoria», la pagina dell'app con «Batteria» (su One UI «Senza
 restrizioni»), i Live Update dell'app, Non disturbare; se una pagina non c'è, quella delle notifiche dell'app o la pagina
-dell'app. Un tocco che non apre nessuna pagina (`open` falso) lo dice la pagina stessa, con la strada a mano.
+dell'app. Un tocco che non apre nessuna pagina (`open` falso) lo dice la pagina stessa, con la strada a mano, anche
+dopo una rotazione (R4).
 
 **La memoria** (`fluid_notify.json`) si scrive su un filo suo subito dopo ogni cambio, in un file nuovo rinominato in un
-colpo solo; la copia in memoria resta la verità del processo anche se il disco rifiuta.
+colpo solo; la copia in memoria resta la verità del processo anche se il disco rifiuta. La riga «Memoria dei
+promemoria» si spegne alla prima scrittura riuscita, che riscrive tutto: per una scrittura fallita, la prossima; per un
+file rovinato, la prima di un cambio venuto dopo l'avvio (R4: le scritture che l'avvio fa da sé, rimettendo i
+promemoria, non la spengono, se no la pagina non avrebbe il tempo di dirlo). La copia `.bak` resta nello spazio
+privato dell'app senza scadenza.
 
 ## I numeri
 

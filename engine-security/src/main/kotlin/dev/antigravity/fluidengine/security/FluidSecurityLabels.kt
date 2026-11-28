@@ -98,6 +98,8 @@ data class FluidSecurityLabels(
   val pinCurrentTitle: String = "Scrivi il PIN attuale",
   /** Il titolo del dialogo di sistema prima di spegnere il blocco o di cambiare il PIN. */
   val confirmTitle: String = "Conferma che sei tu",
+  /** Prima di togliere il PIN che è l'unico modo per sbloccare l'app. */
+  val pinRemoveDisablesLock: String = "Senza un blocco schermo, anche il blocco dell'app si spegne.",
 ) {
   /** Il nome di un tempo di blocco: «Subito», «Dopo 5 min», «Dopo 1 h». */
   fun timeout(duration: Duration): String = when {
@@ -161,6 +163,7 @@ data class FluidSecurityLabels(
       settingSaveFailed = "Couldn't save. Try again.",
       pinCurrentTitle = "Enter your current app PIN",
       confirmTitle = "Confirm it's you",
+      pinRemoveDisablesLock = "Without a screen lock, the app lock will also turn off.",
     )
   }
 }

@@ -54,7 +54,9 @@ arrivati: segreto.jpg (non sicuro)»), invece di farli sparire (R2). Tutti insic
 
 **Un tipo sbagliato.** Un intent che mette in `EXTRA_STREAM` un oggetto che non è un Uri (prima di Android 13 le letture
 non controllano il tipo, e nemmeno quelle nuove gli elementi di una lista non ancora letta da un Parcel) non fa cadere
-l'attività: si tengono solo gli Uri (R2).
+l'attività: si tengono solo gli Uri (R2). **Resta un rischio** (R4, Muse, non corretto): un intent con un `Parcelable` di
+una classe che l'app non conosce in un **altro** extra puo' far lanciare la lettura del `Bundle` alla prima
+`getStringExtra`, prima di Android 13. Al piu' cade l'attivita' di ricezione, non l'app che condivide.
 
 ## La copia
 
@@ -85,8 +87,9 @@ col dominio, i file con il loro stato), la riga di stato («Copio 2 di 3…», �
 la barra dell'avanzamento, e le destinazioni (la prima, o quella della scorciatoia). «Salva» chiama `onSave` (il
 salvataggio dell'app, sospeso): «Salvo…», la spunta, poi `onClose`. Un errore lascia il foglio aperto con «Non si è
 salvato». **Mentre salva, niente chiude il foglio**: «Annulla» è spento, il velo e il dito non lo chiudono (il foglio
-torna su), perché l'attività che si chiude cancellerebbe il salvataggio a metà senza dirlo (R2). La destinazione scelta
-si salva per chiave e resta dopo una rotazione.
+torna su), perché l'attività che si chiude cancellerebbe il salvataggio a metà senza dirlo (R2). Anche **Indietro**:
+mentre salva lo prende il foglio e non fa niente; fuori dal salvataggio Android chiude l'attività come sempre (R4). La
+destinazione scelta si salva per chiave e resta dopo una rotazione.
 
 - **Vetro fermo.** Il foglio vive nella finestra trasparente di un'attività sopra un'altra app: lì il vetro non può
   piegare ciò che sta sotto, perché l'altra app non si cattura. Il foglio è il materiale del modale dell'engine sopra il
@@ -143,4 +146,6 @@ review R2: un provider che lancia `IllegalStateException` perde solo il suo file
 lista come `UnsafeUri` e non si apre; un oggetto che non è un Uri in `EXTRA_STREAM` non fa cadere niente; un provider
 dell'app con un'autorità senza il nome del pacchetto è dell'app; durante il salvataggio né «Annulla» né il dito chiudono
 il foglio; dopo una rotazione (`StateRestorationTester`) la destinazione resta e la copia non apre una cartella nuova.
+Dopo la review R4: `sample/…/r4/R4MuseP3UiTest` preme Indietro durante il salvataggio (non arriva all'attività, il
+salvataggio finisce e il foglio si chiude da sé), poi a salvataggio finito (arriva all'attività).
 Le regole pure (tipi, link, nomi) sulla JVM in `engine-share-in/src/test`.

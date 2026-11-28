@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -194,6 +195,8 @@ data class FluidShareLabels(
   val fileTooLarge: String = "Il file è troppo grande da condividere da qui: %1\$s, al massimo %2\$s.",
   /** Il peso da copiare. */
   val fileNoSpace: String = "Non c'è abbastanza spazio libero per preparare il file (%1\$s).",
+  /** R4 · «Salva in File» mentre scrive: intanto il foglio non si chiude. */
+  val saving: String = "Salvo…",
 ) {
   companion object {
     fun english(): FluidShareLabels = FluidShareLabels(
@@ -206,6 +209,7 @@ data class FluidShareLabels(
       fileUnreadable = "The file can't be read, so it can't be shared.",
       fileTooLarge = "The file is too large to share from here: %1\$s, at most %2\$s.",
       fileNoSpace = "There isn't enough free space to prepare the file (%1\$s).",
+      saving = "Saving…",
     )
   }
 }
@@ -289,9 +293,14 @@ fun FluidShareSheet(
   val memory = rememberSaveable(saver = FluidShareMemory.Saver) { FluidShareMemory() }
   val origin = remember(item) { item?.let(::fluidShareOrigin) }
   SideEffect { memory.follow(origin) }
+  // R4 · Mentre «Salva in File» scrive, niente chiude il foglio: ne' la «x», ne' il back, ne' il velo, ne' il dito (il
+  // foglio torna su con la molla). Chiuso a meta', il file si finiva di scrivere lo stesso, ma nessuno diceva com'era
+  // andata. Il foglio si chiude da se' dopo la spunta di «Salvato»; con un errore resta aperto e lo dice.
+  val saving = remember { mutableStateOf(false) }
+  val dismiss: () -> Unit = { if (!saving.value) onDismissRequest() }
   FluidGlassSheet(
     item = item,
-    onDismissRequest = onDismissRequest,
+    onDismissRequest = dismiss,
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.chooserTitle,
     source = source,
@@ -303,7 +312,13 @@ fun FluidShareSheet(
     val required = memory.choice?.takeIf { mine } ?: copyOptions?.strictStart
     val kept = memory.copy?.takeIf { mine && required != null && memory.copyChoice == required }
     val current: FluidShareItem? = if (required == null) shown else kept?.item
-    var pages by remember(shown) { mutableStateOf(listOf(SharePage.Share)) }
+    // R4 · La pagina «Opzioni» aperta e la scelta non ancora confermata si salvano qui come la copia confermata: dopo una
+    // rotazione la pagina resta aperta e gli interruttori restano come li ha lasciati il dito.
+    val pages = if (copyOptions != null && mine && memory.optionsOpen) listOf(SharePage.Share, SharePage.Options) else listOf(SharePage.Share)
+    fun closeOptions() {
+      memory.optionsOpen = false
+      memory.draft = null
+    }
     // Una scelta senza la sua copia (la partenza, o una copia troppo grande per lo stato salvato): si prepara adesso.
     val check = if (required != null && kept == null && copyOptions != null) {
       rememberFluidShareCheck(copyOptions, shownOrigin, required) { copy ->
@@ -318,9 +333,15 @@ fun FluidShareSheet(
     // delle opzioni; l'esito vale solo per l'oggetto da cui e' partito.
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
+    // R4 · La copia fatta si ricorda col foglio: dopo una rotazione si riusa se i file sono ancora li', invece di ricopiare
+    // da capo (un video, centinaia di MB) e lasciare la copia di prima orfana nella cache.
     val staging by produceState<Pair<FluidShareItem, FluidShareStaged>?>(null, current, options.copyLimitBytes) {
       val now = current
-      if (now != null && now.needsCopy) value = now to FluidShareFiles.stage(context, now, options.copyLimitBytes)
+      if (now != null && now.needsCopy) {
+        val outcome = FluidShareFiles.fluidStage(context, now, options.copyLimitBytes, keep = memory.staged)
+        outcome.files?.let { memory.staged = it }
+        value = now to outcome.staged
+      }
     }
     val result = staging?.takeIf { it.first === current }?.second
     val ready = current?.let { now -> if (!now.needsCopy) now else (result as? FluidShareStaged.Ready)?.item }
@@ -334,33 +355,39 @@ fun FluidShareSheet(
     }
     FluidSheetPages(
       pages = pages,
-      onBack = { pages = pages.dropLast(1).ifEmpty { listOf(SharePage.Share) } },
+      onBack = ::closeOptions,
       modifier = Modifier.fillMaxWidth().weight(1f),
     ) { page ->
       when (page) {
         SharePage.Share -> Column(Modifier.fillMaxSize()) {
           ShareSheetBody(
-            ready ?: current ?: shown, onDismissRequest, actions, options, trust, chooserActions, labels, onShared, encoder,
+            ready ?: current ?: shown, dismiss, actions, options, trust, chooserActions, labels, onShared, encoder,
             header = current ?: shown,
-            onOptions = if (copyOptions != null) ({ pages = listOf(SharePage.Share, SharePage.Options) }) else null,
+            onOptions = if (copyOptions != null) ({ if (!saving.value) memory.optionsOpen = true }) else null,
             copying = ready == null && problem == null,
             problem = problem,
             people = people,
+            saving = saving,
           )
         }
-        SharePage.Options -> if (copyOptions != null) FluidShareOptionsPage(
-          copyOptions = copyOptions,
-          start = required,
-          startCopy = kept,
-          onBack = { pages = listOf(SharePage.Share) },
-          onConfirm = { confirmed, copy ->
-            memory.origin = shownOrigin
-            memory.choice = confirmed
-            memory.copyChoice = confirmed
-            memory.copy = copy
-            pages = listOf(SharePage.Share)
-          },
-        )
+        SharePage.Options -> if (copyOptions != null) {
+          // La pagina riparte dalla scelta in corso, se c'e'; la copia gia' fatta vale solo per la scelta confermata.
+          val start = memory.draft?.takeIf { mine } ?: required
+          FluidShareOptionsPage(
+            copyOptions = copyOptions,
+            start = start,
+            startCopy = kept?.takeIf { start == required },
+            onBack = ::closeOptions,
+            onConfirm = { confirmed, copy ->
+              memory.origin = shownOrigin
+              memory.choice = confirmed
+              memory.copyChoice = confirmed
+              memory.copy = copy
+              closeOptions()
+            },
+            onChoice = { memory.draft = it },
+          )
+        }
       }
     }
   }
@@ -371,7 +398,11 @@ fun FluidShareSheet(
  * verificata, per l'oggetto dell'app di [origin]. Sopravvive alla rotazione e al processo ucciso; un'apertura nuova o un
  * altro oggetto la dimenticano. La copia si salva senza l'anteprima e senza il documento da stampare (non stanno in un
  * `Bundle`): la miniatura si rilegge dal file. Una copia col testo troppo lungo per lo stato salvato non si salva, e al
- * ritorno il foglio la rifa' dalla scelta, con l'attesa e la verifica: l'originale non torna mai.
+ * ritorno il foglio la rifa' dalla scelta, con l'attesa e la verifica: l'originale non torna mai. Lo stesso per una copia
+ * col documento da stampare: salvata senza, dopo la rotazione «Stampa» sparirebbe (R4).
+ *
+ * R4 · In piu': i file gia' copiati nella cartella dell'engine ([staged]), la pagina «Opzioni» aperta ([optionsOpen]) e la
+ * scelta non ancora confermata ([draft]).
  */
 @Stable
 internal class FluidShareMemory {
@@ -380,6 +411,9 @@ internal class FluidShareMemory {
   var choice by mutableStateOf<FluidCopyChoice?>(null)
   var copyChoice by mutableStateOf<FluidCopyChoice?>(null)
   var copy by mutableStateOf<FluidPreparedCopy?>(null)
+  var staged by mutableStateOf<FluidShareStagedFiles?>(null)
+  var optionsOpen by mutableStateOf(false)
+  var draft by mutableStateOf<FluidCopyChoice?>(null)
 
   /** L'oggetto dell'app di adesso ([origin] null: il foglio si chiude, e la copia resta per l'uscita). */
   fun follow(origin: String?) {
@@ -393,6 +427,9 @@ internal class FluidShareMemory {
       choice = null
       copyChoice = null
       copy = null
+      staged = null
+      optionsOpen = false
+      draft = null
     }
   }
 
@@ -409,6 +446,9 @@ internal class FluidShareMemory {
             memory.choice?.let(::fluidSaveChoice),
             memory.copyChoice?.takeIf { copy != null }?.let(::fluidSaveChoice),
             copy,
+            memory.staged?.save(),
+            memory.optionsOpen,
+            memory.draft?.let(::fluidSaveChoice),
           )
         }
       },
@@ -421,6 +461,9 @@ internal class FluidShareMemory {
             choice = fluidRestoreChoice(list[2])
             copyChoice = fluidRestoreChoice(list[3])
             copy = fluidRestoreCopy(list[4])
+            staged = FluidShareStagedFiles.restore(list.getOrNull(5))
+            optionsOpen = list.getOrNull(6) as? Boolean ?: false
+            draft = fluidRestoreChoice(list.getOrNull(7))
           }
         }
       },
@@ -450,10 +493,17 @@ internal fun fluidShareOrigin(item: FluidShareItem): String {
   return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-/** Una copia nel `Bundle`: solo stringhe, numeri e liste. Null se il testo e' troppo lungo per lo stato salvato. */
+/**
+ * Una copia nel `Bundle`: solo stringhe, numeri e liste. Null se il testo e' troppo lungo per lo stato salvato (R4: tutto
+ * il testo della copia, non solo `text`), o se la copia ha il documento da stampare, che in un `Bundle` non sta.
+ */
 internal fun fluidSaveCopy(copy: FluidPreparedCopy): ArrayList<Any?>? {
   val item = copy.item
-  if ((item.text?.length ?: 0) > FluidShareSavedTextChars) return null
+  if (item.print != null) return null
+  val chars = listOfNotNull(item.title, item.mimeType, item.text, item.subject, item.fileName, item.detail).sumOf { it.length } +
+    item.uris.sumOf { it.toString().length } + item.localFiles.sumOf { it.path.length } +
+    copy.checks.sumOf { it.label.length + it.value.length + (it.option?.length ?: 0) }
+  if (chars > FluidShareSavedTextChars) return null
   return arrayListOf(
     item.title, item.mimeType, ArrayList(item.uris.map { it.toString() }), item.text, item.subject, item.sizeBytes,
     item.fileName, item.detail, ArrayList(item.localFiles.map { it.path }),
@@ -537,6 +587,7 @@ private fun ColumnScope.ShareSheetBody(
   problem: String? = null,
   header: FluidShareItem = item,
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
+  saving: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
   val context = LocalContext.current
   val haptics = rememberFluidHaptics()
@@ -562,12 +613,19 @@ private fun ColumnScope.ShareSheetBody(
     if (after <= 0L) dismiss() else scope.launch { delay(after); dismiss() }
   }
 
-  /** Un tocco su un'azione: niente, se il foglio ha gia' un esito. */
-  fun act(block: () -> Unit): () -> Unit = { if (!done[0]) block() }
+  /** Un tocco su un'azione: niente, se il foglio ha gia' un esito o se sta salvando (R4). */
+  fun act(block: () -> Unit): () -> Unit = { if (!done[0] && !saving.value) block() }
 
+  // R4 · «Salva in File» mostra «Salvo…» finche' il file non e' scritto: intanto le altre azioni non rispondono e il
+  // foglio non si chiude (vedi FluidShareSheet).
   val saveOne = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(fluidSaveMime(item))) { uri ->
     if (uri != null) scope.launch {
-      val ok = withContext(Dispatchers.IO) { runCatching { fluidSaveInto(context.contentResolver, item, uri) }.isSuccess }
+      saving.value = true
+      val ok = try {
+        withContext(Dispatchers.IO) { runCatching { fluidSaveInto(context.contentResolver, item, uri) }.isSuccess }
+      } finally {
+        saving.value = false
+      }
       saved = ok
       haptics.play(if (ok) FluidHapticEvent.Success else FluidHapticEvent.Error)
       if (ok) finish(FluidShareOutcome.Saved(listOf(uri)), FluidShareDoneMillis)
@@ -575,7 +633,12 @@ private fun ColumnScope.ShareSheetBody(
   }
   val saveMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
     if (tree != null) scope.launch {
-      val written = withContext(Dispatchers.IO) { runCatching { fluidSaveAllInto(context, item, tree) }.getOrDefault(emptyList()) }
+      saving.value = true
+      val written = try {
+        withContext(Dispatchers.IO) { runCatching { fluidSaveAllInto(context, item, tree) }.getOrDefault(emptyList()) }
+      } finally {
+        saving.value = false
+      }
       saved = written.size == item.uris.size
       haptics.play(if (saved == true) FluidHapticEvent.Success else FluidHapticEvent.Error)
       if (saved == true) finish(FluidShareOutcome.Saved(written), FluidShareDoneMillis)
@@ -592,7 +655,7 @@ private fun ColumnScope.ShareSheetBody(
   Column(Modifier.testTag(FluidShareSheetTags.Sheet).fillMaxWidth().weight(1f, fill = false)) {
     // La testata legge l'oggetto com'era prima della copia: la miniatura viene dal file al suo posto e non si rilegge
     // dall'Uri della copia quando la copia e' pronta (e' la stessa immagine).
-    ShareHeader(header, labels, onClose = onDismissRequest, onOptions = onOptions, busy = copying)
+    ShareHeader(header, labels, onClose = onDismissRequest, onOptions = onOptions, busy = copying, closeEnabled = !saving.value)
     Spacer(Modifier.height(14.dp))
     // Il corpo cambia identita' (azioni o QR) per un tocco che chiede un'altra cosa: entra sfocato, come le ruote del
     // calendario (F8.8); la fila delle app dentro scorre col dito ed e' nitida.
@@ -654,7 +717,7 @@ private fun ColumnScope.ShareSheetBody(
             if (options.saveToFiles && (item.hasFiles || item.text != null)) add(
               ShareCommand(
                 FluidShareSheetTags.Save,
-                when (saved) { true -> labels.saved; false -> labels.saveFailed; null -> labels.saveToFiles },
+                if (saving.value) labels.saving else when (saved) { true -> labels.saved; false -> labels.saveFailed; null -> labels.saveToFiles },
                 when (saved) { true -> FluidIcons.Check; false -> FluidIcons.Warning; null -> FluidIcons.Save },
                 changed = saved != null,
                 onClick = act { runCatching { if (item.uris.size > 1) saveMany.launch(null) else saveOne.launch(fluidSaveName(item)) } },
@@ -752,6 +815,7 @@ private fun ShareHeader(
   onClose: () -> Unit,
   onOptions: (() -> Unit)?,
   busy: Boolean = false,
+  closeEnabled: Boolean = true,
 ) {
   val locale = LocalConfiguration.current.locales[0]
   Row(
@@ -799,6 +863,7 @@ private fun ShareHeader(
     FluidGlassIconButton(
       onClick = onClose,
       size = 36.dp,
+      enabled = closeEnabled,
       modifier = Modifier.testTag(FluidShareSheetTags.Close).semantics { contentDescription = labels.close },
       haptic = FluidHapticEvent.Close,
     ) {

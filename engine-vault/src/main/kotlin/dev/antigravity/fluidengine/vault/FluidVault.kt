@@ -212,7 +212,6 @@ class FluidVault internal constructor(
   internal val secretIterations: Int,
 ) {
   private val sections = LinkedHashMap<String, VaultSection>()
-  internal val dataStores = HashMap<String, Any>()
 
   /**
    * Dove si chiede il dialogo ([VaultAuthenticator] promette il thread principale, R2): il principale, o il filo di chi

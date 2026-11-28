@@ -8,6 +8,7 @@ import android.os.SystemClock
 import dev.antigravity.fluidengine.vault.FluidVault
 import dev.antigravity.fluidengine.vault.VaultAccess
 import dev.antigravity.fluidengine.vault.VaultException
+import dev.antigravity.fluidengine.vault.VaultUnavailability
 import dev.antigravity.fluidengine.vault.VaultSection
 import dev.antigravity.fluidengine.vault.VaultValues
 import java.lang.ref.WeakReference
@@ -98,6 +99,7 @@ class FluidAppLock internal constructor(
   private val pinIterations: Int,
   private val lockVaultOnLock: Boolean,
   private val wallClock: () -> Long = System::currentTimeMillis,
+  private val hasDeviceCredential: () -> Boolean = { true },
 ) {
   /**
    * Il blocco dell'app [context], con le impostazioni nella cassaforte [vault] (sezione `fluid-lock-<name>`). [name]
@@ -115,6 +117,9 @@ class FluidAppLock internal constructor(
     scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     pinIterations = FluidAppLockDefaults.PinIterations,
     lockVaultOnLock = lockVaultOnLock,
+    hasDeviceCredential = context.applicationContext.let { app ->
+      { FluidBiometrics.capability(app).deviceCredential }
+    },
   ) {
     FluidAppForeground.attach(context, this)
   }
@@ -141,6 +146,7 @@ class FluidAppLock internal constructor(
 
   private suspend fun load() {
     var wait = FirstRetryMillis
+    var keystoreFailures = 0
     while (true) {
       val loaded = try {
         val v = section.values
@@ -152,17 +158,19 @@ class FluidAppLock internal constructor(
         )
       } catch (e: CancellationException) {
         throw e
-      } catch (e: VaultException.Invalidated) {
-        // La chiave non c'è più (Keystore azzerato): le impostazioni sono perse, e il blocco riparte spento come su un
-        // telefono nuovo invece di chiudere fuori la persona.
-        FluidAppLockSettings()
-      } catch (e: VaultException.Corrupt) {
-        // La scheda è rovinata: persa anche lei. Chi ha i file dell'app potrebbe comunque cancellarla (vedi la scheda).
-        FluidAppLockSettings()
       } catch (e: Exception) {
-        // R2 · Un errore passeggero (il Keystore che non risponde, il disco): non si apre l'app. Resta coperta
-        // (`Loading`) e si riprova, da mezzo secondo a 30 s.
-        null
+        keystoreFailures = if (e is VaultException.Unavailable && e.reason == VaultUnavailability.KeystoreError) {
+          keystoreFailures + 1
+        } else {
+          0
+        }
+        // Con una chiave persa o una scheda corrotta si riparte spenti. Dopo otto guasti consecutivi del Keystore
+        // si usa lo stesso ripiego per questo avvio. Gli altri errori di lettura tengono l'app coperta e si riprovano.
+        if (e is VaultException.Invalidated || e is VaultException.Corrupt || keystoreFailures >= MaxKeystoreAttempts) {
+          FluidAppLockSettings()
+        } else {
+          null
+        }
       }
       if (loaded != null) {
         _settings.value = loaded
@@ -195,11 +203,13 @@ class FluidAppLock internal constructor(
 
   /**
    * Imposta il PIN dell'app ([pin], solo cifre, 4–8), o lo toglie (null). Si tiene solo la sua impronta (PBKDF2 con un
-   * sale, calcolato su `Dispatchers.Default`), mai il PIN. Chi lo passa lo azzera dopo.
+   * sale, calcolato su `Dispatchers.Default`), mai il PIN. Chi lo passa lo azzera dopo. Se il telefono non offre un
+   * blocco schermo, togliere il PIN spegne prima il blocco dell'app.
    */
   suspend fun setPin(pin: CharArray?) {
     val values = section.values
     if (pin == null) {
+      if (!hasDeviceCredential() && values.getString(KeyEnabled) == "1") setEnabled(false)
       values.remove(KeyPin)
       values.remove(KeyPinLength)
       _settings.value = _settings.value.copy(hasPin = false)
@@ -340,6 +350,7 @@ class FluidAppLock internal constructor(
     /** La prima e l'ultima attesa prima di rileggere le impostazioni dopo un errore passeggero (R2). */
     const val FirstRetryMillis = 500L
     const val MaxRetryMillis = 30_000L
+    private const val MaxKeystoreAttempts = 8
 
     /** Per i test: un blocco con la sezione, l'orologio e lo scope scelti a mano, fuori dal conto delle attività. */
     fun forTests(

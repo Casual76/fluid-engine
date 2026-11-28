@@ -643,7 +643,7 @@ sull'altro: il 16% dell'inchiostro non e' il suo riempimento). Il contenuto rice
 
 ### FluidInlineMessage
 
-**Cos'e'.** Un messaggio dentro la pagina: titolo, frase e, se serve, qualcosa da toccare. E' una `FluidCard(highlighted = tone != Neutral)`.
+**Cos'e'.** Un messaggio dentro la pagina: una frase, se serve un titolo, e se serve qualcosa da toccare. E' una `FluidCard(highlighted = tone != Neutral)`.
 
 ```kotlin
 FluidInlineMessage(
@@ -661,7 +661,9 @@ FluidInlineMessage(
   `onClick`**: da sola sarebbe una riga di testo che finge di essere cliccabile.
 - `onDismiss` sostituisce la chevron (un messaggio che si puo' chiudere e toccare tiene la chiusura: l'azione che non si puo' sbagliare);
   la X ha il nome `LocalFluidLabels.hide` («Nascondi»).
-- Senza `title` dice `LocalFluidLabels.message` («Messaggio», 3.0.4: era un titolo italiano scritto dentro).
+- **Senza `title` si vede solo la frase** (R4, scelta di Alessio del 27/11/2026), come gli avvisi in linea delle Impostazioni di
+  iOS: l'icona, la chevron e la X stanno al centro della frase. Prima compariva la parola di ripiego «Messaggio», che non
+  diceva niente: dove serve un titolo lo si scrive.
 - `leading` e' una `FluidToneTile` del tono (distingue un avviso da un errore senza leggere); `glass` come `FluidCard` (3.0.1, era
   l'unico gruppo opaco di una pagina di vetro).
 

@@ -318,8 +318,13 @@ open class FluidViewerFileMenuUiTest {
       assertTrue("$label: il titolo $title e l'indietro $back", title.left >= back.right - 0.5f)
       assertTrue("$label: il titolo $title e «i» $info", title.right <= info.left + 0.5f)
       if (current.kind == Kind.Pdf) {
+        // R4: sotto il nome di un PDF stanno solo le pagine; la posizione nella raccolta la dice TalkBack dalla stessa riga.
+        val pages = compose.onAllNodesWithText("6 pagine").fetchSemanticsNodes().single().dp()
+        assertTrue("$label: «6 pagine» $pages sotto il centro del titolo $title", pages.center.y > title.center.y)
         val counter = compose.onAllNodesWithText("6 di 10").fetchSemanticsNodes().single().dp()
         assertTrue("$label: «6 di 10» $counter sotto il centro del titolo $title", counter.center.y > title.center.y)
+        assertTrue("$label: la posizione non si scrive più accanto alle pagine",
+          compose.onAllNodesWithText("· 6 di 10", substring = true).fetchSemanticsNodes().isEmpty())
       }
       val screen = screenDp()
       val targets = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.dp() to it }

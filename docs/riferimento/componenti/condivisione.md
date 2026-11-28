@@ -89,6 +89,11 @@ Dall'alto:
   dito, la tastiera, TalkBack: la stessa azione) e per la copia confermata nelle opzioni, anche dopo una rotazione (R2).
 - **Salva in File**: il selettore di Android (`ACTION_CREATE_DOCUMENT`) per un oggetto solo, la cartella
   (`ACTION_OPEN_DOCUMENT_TREE`) per piu' file; la copia dei byte va su `Dispatchers.IO`. «Salvato» o «Non si è salvato».
+  **Mentre scrive** (R4) l'azione dice «Salvo…» (`FluidShareLabels.saving`), le altre azioni non rispondono e niente
+  chiude il foglio: la «x» e' spenta, e il back, il velo e il dito non lo chiudono (il foglio torna su con la molla).
+  Prima un video lento su un provider in rete non diceva niente, e un tocco chiudeva il foglio: il file si finiva di
+  scrivere, ma nessuno diceva com'era andata. Finito, la spunta e la chiusura come sempre; con un errore il foglio resta
+  aperto e lo dice.
 - **Mostra come QR**: il corpo del foglio cambia (sfocato) nel codice grande, il testo sotto e «Fine». Il codice si
   calcola **alla pressione, su `Dispatchers.Default`**: aprire il foglio non codifica niente sul thread principale (R2).
   L'azione c'e' per un testo che entra in un QR versione 40 con correzione M: al massimo 1200 caratteri e 2331 byte.
@@ -141,6 +146,11 @@ confrontati cartella per cartella) ha subito il suo Uri; uno fuori (una foto in 
   `FluidShareStaged.Failed` (il motivo), poi `FluidShareIntents`.
 - Le prove: sul JVM di Windows il `FileProvider` vero non trova le sue radici, quindi le prove danno gli Uri con
   `FluidShareFiles.overrideUrisForTesting` (mai in un'app). Il caso vero si guarda sul dispositivo.
+- **Dopo una rotazione la copia si riusa** (R4). Il foglio ricorda nello stato salvato i file gia' copiati (il percorso e
+  il peso di ognuno, per quell'oggetto e quel tetto): ruotando, o col processo ripristinato, se sono ancora tutti li' e
+  col loro peso parte quella copia, senza ricopiare. Prima ogni rotazione ricopiava il file in una cartella nuova (un
+  video di centinaia di MB: l'attesa da capo) e la copia di prima restava orfana nella cache. Una rotazione **durante** la
+  copia la annulla e la cancella, e il foglio ricopia da capo; un file sparito o di peso diverso si ricopia.
 
 **Le persone.** La fila delle persone recenti di iOS non c'e': Android non le da' a un'app. Le scorciatoie di condivisione
 delle app che ricevono (le «persone» e i quaderni) compaiono nel foglio di Android, «Altre app…».
@@ -154,12 +164,21 @@ delle app che ricevono (le «persone» e i quaderni) compaiono nel foglio di And
   `file://` finisce lo stesso fra gli `uris` (`FluidShareItem.file(uri, …)`), l'oggetto ha `needsCopy` e il foglio lo
   copia come un file dell'app: fuori parte un `content://` (R2). Chi usa `FluidShareIntents` senza il foglio chiama
   prima `FluidShareFiles.stage`.
+- **Rischi che restano** (R4, Muse, non corretti). Un'uscita che Android cancella dalla cache **dopo** che il foglio ha
+  preparato l'oggetto parte ancora col suo Uri, che non si apre: la finestra e' stretta. Un «Salva in File» su un
+  provider che non risponde mai tiene il foglio aperto finche' non risponde: si esce con Home o ruotando, e il file resta
+  quello che il provider ha scritto. Una rotazione **durante** «Salva in File» lascia finire la scrittura, ma l'esito non
+  arriva all'app.
 - **Il foglio ricorda la copia confermata** (R2). La scelta delle opzioni e la copia verificata si salvano dove il foglio
   e' dichiarato, non nel suo contenuto (che l'host dei modali compone alla radice e che alla rotazione ripartirebbe da
   zero): dopo una rotazione, o col processo ripristinato e l'app che ripassa lo stesso oggetto (riconosciuto da titolo,
   tipo, testo, Uri e file), il foglio riparte dalla copia, **mai dall'originale**. Un'apertura nuova o un altro oggetto
-  ripartono da capo. La copia si salva senza l'anteprima (si rilegge dal file) e senza `print`; una col testo oltre i
-  20 000 caratteri non sta nello stato salvato, e al ritorno il foglio la rifa' dalla scelta, con l'attesa e la verifica.
+  ripartono da capo. La copia si salva senza l'anteprima (si rilegge dal file); una col documento da stampare (`print`)
+  o con piu' di 20 000 caratteri di testo in tutto (titolo, testo, nota, Uri, verifiche) non sta nello stato salvato, e
+  al ritorno il foglio la rifa' dalla scelta, con l'attesa e la verifica (R4: prima la copia si salvava senza `print`, e
+  dopo la rotazione «Stampa» spariva; il tetto valeva solo per il testo). Si salvano anche la pagina «Opzioni» aperta e
+  la scelta non ancora confermata (R4): dopo una rotazione la pagina resta aperta e gli interruttori restano come li ha
+  lasciati il dito, invece di tornare alla condivisione e perdere la modifica.
 
 ## Prepara la copia: `FluidPrepareCopySheet`
 
@@ -196,11 +215,13 @@ condivisione: `onReady` riceve l'oggetto da condividere, e di solito l'app chiud
 lui. La scelta si salva col foglio: dopo una rotazione gli interruttori restano come li ha lasciati il dito (la posizione
 tolta resta tolta) e la copia si rifa' per quella scelta (R2).
 
-`FluidCopyTools` porta gli attrezzi delle foto: `copyWithoutLocation` (copia il JPEG e svuota i campi GPS dell'EXIF) e
-`hasLocation` (legge il file), con `android.media.ExifInterface`. Una ricompressione perde tutto l'EXIF: chi riduce una
-foto rimette i dati che l'utente ha chiesto di tenere. Una foto modificata con `engine-editor` tiene di serie la
-posizione, come Foto (R3): è qui, con «Posizione» nelle opzioni, che la persona la toglie, e il foglio lo verifica sul file
-([`../moduli/editor.md`](../moduli/editor.md)).
+R4. `FluidCopyTools.copyWithoutLocation` ricrea il JPEG dai pixel e rimette solo orientamento, marca e modello. La
+ricodifica può cambiare il peso e rimuove anche XMP, commenti e gli altri metadati della sorgente. Il file diventa
+disponibile solo dopo la verifica dell'EXIF e dei segmenti effettivamente scritti. Da Android 14 si conserva il
+gain map Ultra HDR. La verifica controlla i due JPEG, l'indice MPF e i soli campi HDR ammessi in XMP e ISO 21496-1.
+`hasLocation` legge i campi GPS EXIF dal file. Una foto modificata con `engine-editor` tiene di serie la posizione,
+come Foto (R3). Per toglierla,
+si spegne «Posizione» nelle opzioni del foglio. [`engine-editor`](../moduli/editor.md)
 
 ## L'immagine da condividere: `FluidShareImageRenderer`
 
@@ -243,8 +264,9 @@ una tela software non ci sono.
   o piu'; un titolo non resta solo in fondo; una riga «etichetta — valore» e una vista Compose non si spezzano (una vista
   piu' alta di una pagina si riduce; una riga piu' alta di una pagina, un'etichetta lunghissima, si spezza fra le sue
   righe come un paragrafo e ogni pagina ne mostra solo la sua fetta: R2, prima sbordava oltre il fondo e si ripeteva in
-  cima alla pagina dopo). Nel taglio la riga dopo non finisce nel file ritagliata via: nel testo che si seleziona non
-  c'e' niente di invisibile.
+  cima alla pagina dopo). Lo stesso per un **valore** lunghissimo accanto a un'etichetta corta (R4: un commento di
+  novecento parole si tagliava al bordo, a meta' riga). Nel taglio la riga dopo non finisce nel file ritagliata via: nel
+  testo che si seleziona non c'e' niente di invisibile.
 - **A pezzi, nella memoria.** Si impagina un paragrafo alla volta; `PdfDocument` tiene ogni pagina finche' il file non e'
   scritto, e ogni pagina si prenota prima nel registro (`FluidMemoryBudget`, `VIEWER`: 24 KB per una pagina di testo, 96
   KB in piu' per ogni vista Compose). Un documento che non ci sta si ferma con `FluidOutputTooLargeException` invece di
@@ -265,8 +287,12 @@ un'immagine intera al centro della pagina (da un Uri si legge a non piu' di 3508
 
 **I thread** (R2). Android chiama l'adattatore di stampa sul thread principale, ma lascia finire il lavoro altrove e
 rispondere da li': l'impaginazione e la scrittura di un documento senza viste Compose, la lettura dell'immagine e la
-copia del PDF vanno su `Dispatchers.Default`, rispondono una volta sola, e l'annullamento dello spooler (o la chiusura
-dell'anteprima) le ferma. Un documento con viste Compose resta sul principale, dove le viste si compongono.
+copia del PDF vanno su `Dispatchers.Default` e rispondono una volta sola. **L'annullamento** dello spooler (o la
+chiusura dell'anteprima) le ferma al primo pezzo dopo, un paragrafo, una pagina o un blocco di byte, e la risposta
+«annullata» arriva allora (R4: prima il lavoro andava fino in fondo, e la risposta arrivava a lavoro finito). Solo la
+scrittura finale di `PdfDocument`, nativa, non si interrompe: va avanti senza scrivere piu' niente nel file dello
+spooler. La risposta non parte prima che il lavoro si fermi, perche' dopo la risposta Android chiude quel file. Un
+documento con viste Compose resta sul principale, dove le viste si compongono.
 **Le pagine scelte** nell'anteprima («2–3»): l'adattatore scrive tutte le pagine e lo dice (`PageRange.ALL_PAGES`), e
 lo spooler di Android tiene quelle scelte da un documento che le contiene. Da verificare su un servizio di stampa vero.
 
@@ -282,7 +308,7 @@ lo spooler di Android tiene quelle scelte da un documento che le contiene. Da ve
 | app nella fila | al massimo 8 (`FluidShareTargets.MaxTargets`) | a occhio |
 | spunta di «Copiato» / «Salvato» | 450 ms, poi il foglio esce | a occhio, 24 novembre 2026 |
 | QR | correzione M, zona vuota 4 moduli, al massimo 1200 caratteri e 2331 byte in UTF-8 | ISO/IEC 18004 (2331: versione 40, M, modo byte); a occhio per la lunghezza |
-| testo di una copia nello stato salvato | al massimo 20 000 caratteri (`FluidShareSavedTextChars`); oltre, la copia si rifa' dalla scelta | a occhio: 40 KB nel `Bundle` |
+| testo di una copia nello stato salvato | al massimo 20 000 caratteri in tutto (`FluidShareSavedTextChars`: titolo, testo, nota, Uri, verifiche); oltre, o con `print`, la copia si rifa' dalla scelta | a occhio: 40 KB nel `Bundle` |
 | attesa prima della copia | 180 ms | a occhio |
 | tetto della copia di un file dell'app | 512 MB (`FluidShareFiles.DefaultCopyLimitBytes`), piu' 16 MB lasciati liberi | a occhio, 24 novembre 2026: un video di qualche minuto in 4K ci sta |
 | attesa della copia, prima di farsi vedere | 150 ms | a occhio: una foto si copia prima |
@@ -328,6 +354,13 @@ In `sample/src/testDebug/…/novita/`, Robolectric con la grafica vera:
   testo), lo scuro; il PDF di molte pagine con l'intestazione e il numero su ognuna, ogni riga intera dentro i margini,
   ogni paragrafo una volta sola e nessuna bitmap; la pagella della galleria col grafico Compose che scrive testo vero;
   una riga piu' alta di una pagina resta nei margini e ogni sua parola compare una volta sola.
+- `R4MuseShareTest` (R4, i rilievi di Muse): una riga col **valore** piu' alto di una pagina resta nei margini e ogni
+  parola compare una volta sola; una copia di PDF annullata a meta' si ferma al pezzo dopo e risponde «annullata» subito,
+  e un'impaginazione annullata risponde in molto meno del tempo dell'impaginazione intera; dopo una rotazione il foglio
+  riusa la copia del file gia' fatta (una cartella sola nella cache, lo stesso Uri), la pagina «Opzioni» resta aperta con
+  la posizione tolta e non ancora confermata, e una copia col documento da stampare tiene «Stampa»; mentre «Salva in
+  File» scrive il foglio dice «Salvo…», la «x», il back e «Copia» non fanno niente, e a scrittura finita arriva un esito
+  solo e il foglio si chiude; una copia con una nota o verifiche enormi non va nello stato salvato.
 - `engine-qr`: il QR si rilegge con ZXing (link, testo con gli accenti), un testo troppo lungo non da' un codice.
 Il PDF vero (con `PdfDocument`, che Robolectric non ha) si rilegge sul dispositivo nella scena «La pagella in PDF»: le
 pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.

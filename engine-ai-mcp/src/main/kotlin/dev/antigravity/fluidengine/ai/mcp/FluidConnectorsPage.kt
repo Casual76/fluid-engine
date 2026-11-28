@@ -23,28 +23,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidPickerOption
+import dev.antigravity.fluidengine.ui.fluid.FluidPickerRow
+import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Link
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import kotlinx.coroutines.CancellationException
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 /**
@@ -86,19 +91,30 @@ data class FluidConnectorsLabels(
   val policyAlways: String = "Sempre",
   val policyOff: String = "Spento",
   val policyLabel: String = "Prima di usarlo",
-  val warning: String = "Descrizione sospetta: all'assistente arriva solo il nome",
   val heldNew: String = "Nuovo: l'assistente non lo usa finche' non lo approvi",
   val heldChanged: String = "Cambiato dal servizio: rivedilo e approvalo",
   val approve: String = "Approva",
+  /** Dalla R4 la riga di uno strumento non lo mostra (solo il nome e la regola): resta per le app che lo usano. */
   val readOnly: String = "legge e basta, secondo il servizio",
+  /** Dalla R4 la riga di uno strumento non lo mostra (solo il nome e la regola): resta per le app che lo usano. */
   val writes: String = "puo' cambiare dati, secondo il servizio",
 )
 
 /**
  * La pagina «Connettori» (4.0, F9.2): l'elenco dei connettori, l'aggiunta da indirizzo o da QR, l'accesso
- * con l'account, gli strumenti di ognuno com'e' scritto dal servizio (con gli avvisi delle difese) e la
- * regola di ognuno (chiedi, sempre, spento), il tasto per toglierlo. Sul vetro dell'engine: la pagina e'
- * una [FluidScreen] con i gruppi di righe di sempre.
+ * con l'account, gli strumenti di ognuno (col nome e la regola: chiedi, sempre, spento), il tasto per toglierlo.
+ * Le difese sulle descrizioni ([McpGuard.review]) lavorano in silenzio: nessun avviso sotto uno strumento
+ * (scelta di Alessio del 28/11/2026). La pagina e' una [FluidScreen] con i
+ * gruppi di righe di sempre e senza fondale, come le impostazioni di iOS (R4, D5): il vetro sta nella barra e
+ * nei pop-up.
+ *
+ * **Gli strumenti** (R4, D1, scelta A di Alessio) sono una riga ciascuno, in una lista pigra: un servizio ne puo'
+ * avere fino a [McpClient.MAX_TOOLS], e se ne compongono solo quelli in vista. La riga ha l'icona del connettore
+ * e un nome breve e umano ([mcpToolDisplayName]: il titolo del servizio o il nome tecnico reso leggibile), mai la
+ * descrizione che il servizio scrive per il modello (risposta di Alessio: la persona vede solo «che cosa si usa»);
+ * a destra la regola, e al tocco un pop-up con le scelte (`FluidPickerRow`), come le righe di Impostazioni › Privacy
+ * di iOS. TalkBack legge il nome e la regola. Nessun controllo di vetro per riga. Il pop-up passa dall'host dei modali alla
+ * radice (`FluidGlassModalHost`), come ogni portale: senza, la regola si legge ma non si cambia.
  *
  * - [onOpenUrl] apre l'indirizzo dell'accesso nel browser o in una Custom Tab (mai in una WebView
  *   dell'app: la specifica OAuth lo chiede). Al ritorno l'app chiama [McpConnectors.completeSignIn] con
@@ -245,7 +261,13 @@ fun FluidConnectorsPage(
         WorkingLine(busy, message, labels)
       }
       item(key = "tools-header") { FluidSectionHeader(labels.toolsHeader, detail = labels.tools(current.tools.size)) }
-      item(key = "tools") { ToolsGroup(current, connectors, labels) { tag, block -> run(tag, block) } }
+      // Uno strumento per elemento della lista (R4, D1): con 100 strumenti se ne compongono quelli in vista, non 100.
+      val id = current.connector.id
+      val tools = current.tools
+      val keys = toolKeys(tools)
+      fluidGroupedItems(count = tools.size, key = { index -> keys[index] }) { index ->
+        ToolRow(id, tools[index], connectors, labels) { tag, block -> run(tag, block) }
+      }
     }
   }
 }
@@ -312,50 +334,125 @@ private fun DetailActions(
   }
 }
 
+/** Quanti caratteri al piu' ha il nome di uno strumento nella sua riga; oltre, i puntini. A occhio, 28/11/2026. */
+internal const val ToolNameChars = 48
+
+/** Dove comincia il testo di una riga con la piastrella dell'icona: 16 + 32 + 16 dp, come in `FluidListRow`. */
+private val ToolTextInset = 64.dp
+
+/**
+ * Il nome di uno strumento nella sua riga (R4, risposta di Alessio alla domanda 1): breve e umano, e niente altro del
+ * servizio. La pagina la guarda la persona, e la regola e' quella delle righe di stato di PampAI («sto usando il
+ * calendario»), non la descrizione che il servizio scrive per il modello (quella resta al modello, in [McpGuard.review]).
+ *
+ * - Il titolo leggibile, se il servizio lo da' (`title` dello strumento, o quello delle annotazioni MCP), pulito dai
+ *   caratteri invisibili e al piu' [ToolNameChars] caratteri.
+ * - Altrimenti il nome tecnico reso leggibile ([mcpReadableToolName]: «calendar_list_events» → «Calendar list events»),
+ *   senza inventare niente.
+ *
+ * **Il punto dove agganciare il catalogo delle frasi di stato di PampAI** (R4-pampai-stato: «Leggo il meteo», «Uso
+ * Fluid Weather»), quando entra nel ramo: un nome umano per lo strumento, se il catalogo lo conosce, prima del titolo
+ * del servizio. Oggi non c'e', e questa funzione e' l'unico posto da cambiare (la riga e TalkBack la usano).
+ */
+internal fun mcpToolDisplayName(info: McpToolInfo): String {
+  val title = (info.title ?: info.annotations.title)?.let { McpGuard.clean(it).trim() }?.takeIf { it.isNotEmpty() }
+  val name = title ?: mcpReadableToolName(McpGuard.clean(info.name))
+  return if (name.length <= ToolNameChars) name else name.take(ToolNameChars - 1).trimEnd() + "…"
+}
+
+/**
+ * Un nome tecnico reso leggibile, senza tradurre e senza inventare: le parole separate (trattini bassi, trattini, punti,
+ * barre, il camelCase), in minuscolo salvo le sigle, la prima maiuscola. «calendar_list_events» → «Calendar list events»,
+ * «getHTTPStatus» → «Get HTTP status». Un nome senza parole resta com'e'.
+ */
+internal fun mcpReadableToolName(name: String): String {
+  val words = name
+    .replace(Regex("([a-z0-9])([A-Z])"), "$1 $2")
+    .replace(Regex("([A-Z]+)([A-Z][a-z])"), "$1 $2")
+    .split(Regex("[\\s_\\-.:/]+"))
+    .filter { it.isNotEmpty() }
+  if (words.isEmpty()) return name
+  return words.mapIndexed { index, word ->
+    val shaped = if (word.length > 1 && word.all { it.isUpperCase() || it.isDigit() }) word else word.lowercase(Locale.ROOT)
+    if (index == 0) shaped.replaceFirstChar { it.titlecase(Locale.ROOT) } else shaped
+  }.joinToString(" ")
+}
+
+/**
+ * Le chiavi delle righe degli strumenti: il nome, con davanti quante volte e' gia' comparso. Un servizio puo' mandare due
+ * strumenti con lo stesso nome, e due chiavi uguali in una lista pigra la fanno cadere; il numero sta prima del nome,
+ * cosi' nessun nome ne imita un altro.
+ */
+internal fun toolKeys(tools: List<McpToolView>): List<String> {
+  val seen = HashMap<String, Int>()
+  return tools.map { tool ->
+    val n = (seen[tool.info.name] ?: 0) + 1
+    seen[tool.info.name] = n
+    "tool:$n:${tool.info.name}"
+  }
+}
+
+/**
+ * Uno strumento in una riga (R4, D1, scelta A di Alessio, e la risposta alla domanda 1): l'icona del connettore, il nome
+ * breve e umano ([mcpToolDisplayName]) e a destra la regola; al tocco il pop-up con le scelte ([FluidPickerRow]), come le
+ * righe di Impostazioni › Privacy di iOS. Niente descrizione del servizio, ne' sullo schermo ne' per TalkBack, che legge il
+ * nome e la regola. Il vetro c'e' solo nel pop-up aperto. «Sempre» solo per chi legge e basta, secondo il servizio: una
+ * scrittura chiede sempre. Uno strumento nuovo o cambiato non ha ancora una regola: la riga dice perche' e ha «Approva».
+ * Una descrizione truccata non mette avvisi (scelta di Alessio del 28/11/2026): la difesa resta, all'assistente arriva
+ * solo il nome ([McpGuard.review]).
+ */
 @Composable
-private fun ToolsGroup(view: McpConnectorView, connectors: McpConnectors, labels: FluidConnectorsLabels, run: (String, suspend () -> Unit) -> Unit) {
-  if (view.tools.isEmpty()) return
-  val id = view.connector.id
-  FluidListGroup(glass = true) {
-    view.tools.forEachIndexed { index, tool ->
-      if (index > 0) FluidListDivider()
-      Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val title = McpGuard.clean(tool.info.title ?: tool.info.annotations.title ?: tool.info.name)
-        val hint = if (tool.info.annotations.readOnlyHint == true) labels.readOnly else labels.writes
-        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-        if (tool.review.userDescription.isNotBlank()) {
-          Text(tool.review.userDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 6)
-        }
-        Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (tool.review.replaced) {
-          Text(
-            labels.warning,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.semantics { contentDescription = "${labels.warning}: $title" },
-          )
-        }
-        when (tool.held) {
-          McpHeld.NEW, McpHeld.CHANGED -> {
-            Text(if (tool.held == McpHeld.NEW) labels.heldNew else labels.heldChanged, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)
-            FluidButton(labels.approve, onClick = { run("approve") { connectors.approve(id, tool.info.name) } }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small)
-          }
-          else -> {
-            // «Sempre» solo per chi legge e basta, secondo il servizio: una scrittura chiede sempre.
-            val options = if (tool.info.annotations.readOnlyHint()) listOf(McpToolPolicy.ASK, McpToolPolicy.ALWAYS, McpToolPolicy.OFF) else listOf(McpToolPolicy.ASK, McpToolPolicy.OFF)
-            val label: (McpToolPolicy) -> String = { p -> when (p) { McpToolPolicy.ASK -> labels.policyAsk; McpToolPolicy.ALWAYS -> labels.policyAlways; McpToolPolicy.OFF -> labels.policyOff } }
-            FluidSegmentedControl(
-              options = options,
-              selected = tool.policy,
-              onSelect = { p -> run("policy") { connectors.setPolicy(id, tool.info.name, p) } },
-              modifier = Modifier.fillMaxWidth().semantics {
-                contentDescription = "${labels.policyLabel}: $title"
-                stateDescription = label(tool.policy)
-              },
-              label = label,
+private fun ToolRow(
+  connectorId: String,
+  tool: McpToolView,
+  connectors: McpConnectors,
+  labels: FluidConnectorsLabels,
+  run: (String, suspend () -> Unit) -> Unit,
+) {
+  val title = mcpToolDisplayName(tool.info)
+  // L'icona del connettore: il protocollo non porta quella del servizio, quindi il segno dei connettori, uguale per tutti
+  // gli strumenti dello stesso connettore.
+  val icon: @Composable () -> Unit = { FluidIcon(FluidIcons.Link, contentDescription = null) }
+  Column(Modifier.fillMaxWidth()) {
+    when (tool.held) {
+      McpHeld.NEW, McpHeld.CHANGED -> {
+        FluidListRow(
+          title = title,
+          subtitle = "",
+          leading = icon,
+          disclosure = false,
+          badge = {
+            FluidButton(
+              labels.approve,
+              onClick = { run("approve") { connectors.approve(connectorId, tool.info.name) } },
+              style = FluidButtonStyle.Tinted,
+              size = FluidButtonSize.Small,
+              // Un tasto su una riga di una lista lunga: il dito che scende qui deve poter scorrere.
+              grip = FluidPressGrip.YieldsToScroll,
             )
-          }
-        }
+          },
+        )
+        Text(
+          if (tool.held == McpHeld.NEW) labels.heldNew else labels.heldChanged,
+          style = MaterialTheme.typography.labelMedium,
+          color = MaterialTheme.colorScheme.tertiary,
+          modifier = Modifier.padding(start = ToolTextInset, end = 16.dp, bottom = 12.dp),
+        )
+      }
+      else -> {
+        val options = if (tool.info.annotations.readOnlyHint()) listOf(McpToolPolicy.ASK, McpToolPolicy.ALWAYS, McpToolPolicy.OFF) else listOf(McpToolPolicy.ASK, McpToolPolicy.OFF)
+        val label: (McpToolPolicy) -> String = { p -> when (p) { McpToolPolicy.ASK -> labels.policyAsk; McpToolPolicy.ALWAYS -> labels.policyAlways; McpToolPolicy.OFF -> labels.policyOff } }
+        FluidPickerRow(
+          title = title,
+          selectedKey = tool.policy,
+          options = options.map { FluidPickerOption(it, label(it)) },
+          onSelected = { p -> run("policy") { connectors.setPolicy(connectorId, tool.info.name, p) } },
+          leading = icon,
+          paneTitle = "${labels.policyLabel}: $title",
+          // La riga e' un nodo solo (un elenco a discesa con la regola come stato): per TalkBack il nome di sempre,
+          // «Prima di usarlo: Crea evento», e la regola. Sta fuori dalla semantica della riga, e la vince.
+          modifier = Modifier.semantics { contentDescription = "${labels.policyLabel}: $title" },
+        )
       }
     }
   }

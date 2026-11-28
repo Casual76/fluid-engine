@@ -46,6 +46,13 @@ object FluidFirstUseKeys {
 
   /** La spiegazione del permesso [id] è già stata mostrata una volta («1»): da lì in poi, il dialogo diretto. */
   fun permissionExplained(id: String): String = "permission.$id.explained"
+
+  /**
+   * Le risposte mute di fila al permesso [id] («1»): il dialogo di Android tornato senza permesso e senza spiegazione,
+   * prima che il permesso sia mai stato chiesto davvero. Alla seconda il tasto offre «Apri Impostazioni», anche se fra le
+   * due l'app si è chiusa; una risposta vera la cancella (R4).
+   */
+  fun permissionUnanswered(id: String): String = "permission.$id.unanswered"
 }
 
 /** Che foglio mostrare all'apertura (F8.11, `benvenuto-e-novita`). */

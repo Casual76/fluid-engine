@@ -195,12 +195,18 @@ class McpTokenStore(
   })
 
   /** L'accesso cominciato, che aspetta il ritorno dal browser. */
-  suspend fun pending(id: String): McpAuthRequest? = read(PENDING + id)?.let { json ->
-    fun s(key: String) = (json[key] as? JsonPrimitive)?.contentOrNull
-    McpAuthRequest(
+  suspend fun pending(id: String): McpAuthRequest? = pendingEntry(id)?.second
+
+  private suspend fun pendingEntry(id: String): Pair<String, McpAuthRequest>? {
+    val key = stringPreferencesKey(PENDING + id)
+    val blob = store.data.first()[key] ?: return null
+    val json = read(key, blob) ?: return null
+    fun s(field: String) = (json[field] as? JsonPrimitive)?.contentOrNull
+    val request = McpAuthRequest(
       s("url") ?: return null, s("state") ?: return null, s("verifier") ?: return null, s("client") ?: return null,
       authServer(json["server"] as? JsonObject) ?: return null, s("resource") ?: return null, s("redirect") ?: return null,
     )
+    return blob to request
   }
 
   suspend fun setPending(id: String, request: McpAuthRequest?) = write(PENDING + id, request?.let {
@@ -238,14 +244,16 @@ class McpTokenStore(
    * e' ancora [generation] e l'accesso a meta' e' ancora quello con [state]. Vero se e' entrato.
    */
   internal suspend fun completeSignIn(id: String, generation: Long, state: String, tokens: McpTokens): Boolean {
-    if (pending(id)?.state != state) return false
+    val pendingBlob = pendingEntry(id)?.takeIf { it.second.state == state }?.first ?: return false
+    val key = stringPreferencesKey(PENDING + id)
     val blob = withContext(Dispatchers.IO) { cipher.encrypt(tokensJson(tokens).toString()) }
     var wrote = false
     store.edit { prefs ->
       if ((prefs[longPreferencesKey(GENERATION + id)] ?: 0L) != generation) return@edit
-      if (prefs[stringPreferencesKey(PENDING + id)] == null) return@edit
+      // Si confronta lo stesso blob appena decifrato: se è stato sostituito, è un altro accesso.
+      if (prefs[key] != pendingBlob) return@edit
       prefs[stringPreferencesKey(TOKENS + id)] = blob
-      prefs -= stringPreferencesKey(PENDING + id)
+      prefs -= key
       wrote = true
     }
     return wrote
@@ -253,7 +261,9 @@ class McpTokenStore(
 
   /** Toglie l'accesso a meta' di [id] se e' ancora quello con [state] (un ritorno fallito non cancella uno piu' nuovo). */
   internal suspend fun dropPending(id: String, state: String) {
-    if (pending(id)?.state == state) setPending(id, null)
+    val pendingBlob = pendingEntry(id)?.takeIf { it.second.state == state }?.first ?: return
+    val key = stringPreferencesKey(PENDING + id)
+    store.edit { prefs -> if (prefs[key] == pendingBlob) prefs -= key }
   }
 
   /** L'uscita: gettoni e accesso a meta' via, e la generazione avanza, in una scrittura sola. */
@@ -285,10 +295,15 @@ class McpTokenStore(
   }
 
   private suspend fun read(key: String): JsonObject? {
-    val blob = store.data.first()[stringPreferencesKey(key)] ?: return null
+    val pref = stringPreferencesKey(key)
+    val blob = store.data.first()[pref] ?: return null
+    return read(pref, blob)
+  }
+
+  private suspend fun read(key: Preferences.Key<String>, blob: String): JsonObject? {
     val plain = withContext(Dispatchers.IO) { cipher.decrypt(blob) }
     if (plain == null) {
-      store.edit { it -= stringPreferencesKey(key) }
+      store.edit { prefs -> if (prefs[key] == blob) prefs -= key }
       return null
     }
     return runCatching { Json.parseToJsonElement(plain) as? JsonObject }.getOrNull()

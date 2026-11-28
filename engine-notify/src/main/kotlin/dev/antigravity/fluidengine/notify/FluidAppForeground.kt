@@ -32,6 +32,7 @@ internal class FluidAppForeground(private val handler: Handler) : Application.Ac
 
   /** Chiamata a ogni cambio, sul thread principale. */
   var onChange: ((Boolean) -> Unit)? = null
+  var onResume: (() -> Unit)? = null
 
   private fun set(outside: Boolean) {
     if (state.value == outside) return
@@ -59,6 +60,7 @@ internal class FluidAppForeground(private val handler: Handler) : Application.Ac
   /** Riprendere o andare in pausa vuol dire essere avviata: un'attività di prima dell'install entra nel conto. */
   override fun onActivityResumed(activity: Activity) {
     if (activity !in startedActivities) count(activity)
+    onResume?.invoke()
   }
 
   override fun onActivityPaused(activity: Activity) {

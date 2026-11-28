@@ -29,9 +29,13 @@ class EngineUiDecoderFreeTest {
    * Le sole eccezioni, per file e per import esatto (F8.10). Scrivere un PDF non e' decodificarlo: `PdfDocument` in
    * `FluidPdf` e `FluidPrint`. La lettura a campioni di un'immagine (la miniatura del foglio di condivisione,
    * l'immagine da stampare) sta in un file solo, `FluidImageSample`, e non legge mai l'immagine intera.
+   * L'unica lettura intera e' quella di «Senza posizione» (R4-media, 28/11): per riscrivere una foto senza EXIF ne' XMP
+   * e tenere il gain map di Ultra HDR, `FluidPrepareCopy` la decodifica una volta, solo a quel gesto e fuori dal filo
+   * principale. E' un'API della piattaforma, non una libreria: il peso di engine-ui non cambia.
    */
   private val allowed = setOf(
     "src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/share/FluidImageSample.kt: import android.graphics.BitmapFactory",
+    "src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/share/FluidPrepareCopy.kt: import android.graphics.BitmapFactory",
     "src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/output/FluidPdf.kt: import android.graphics.pdf.PdfDocument",
     "src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/output/FluidPrint.kt: import android.graphics.pdf.PdfDocument",
   )

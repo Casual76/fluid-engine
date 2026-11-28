@@ -51,6 +51,7 @@ internal object FakeAndroidKeyStore {
   }
 
   val entries = LinkedHashMap<String, Entry>()
+  var failNextCipherInit = false
   var strongBoxAvailable = false
   var deviceSecure = true
   var biometricsEnrolled = true
@@ -71,6 +72,7 @@ internal object FakeAndroidKeyStore {
 
   fun reset() {
     entries.clear()
+    failNextCipherInit = false
     strongBoxAvailable = false
     deviceSecure = true
     biometricsEnrolled = true
@@ -237,6 +239,10 @@ abstract class FakeKeystoreCipherSpi(private val transformation: String) : Ciphe
     })
 
   private fun init(opmode: Int, key: Key?, params: AlgorithmParameterSpec?) {
+    if (FakeAndroidKeyStore.failNextCipherInit && key is FakeSecretKey) {
+      FakeAndroidKeyStore.failNextCipherInit = false
+      throw InvalidKeyException("Keystore operation failed")
+    }
     val alias = when (key) {
       is FakeSecretKey -> key.alias
       is FakePrivateKey -> key.alias

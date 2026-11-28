@@ -54,6 +54,17 @@ class FakeSharedServer {
   var offline = false
   var keyEpoch = 1
   val bodies = ArrayList<String>()
+  val pulls = ArrayList<Long>()
+  var pullLimit = Int.MAX_VALUE
+  var pullOverride: String? = null
+  var pushOverride: String? = null
+  var allowStaleInsert = false
+  private var prunedThrough = 0L
+
+  fun purgeTombstones() {
+    rows.values.filter { it.deleted }.forEach { prunedThrough = maxOf(prunedThrough, it.seq) }
+    rows.values.removeAll { it.deleted }
+  }
 
   private data class Pref(val value: JsonElement, val hlc: String, val seq: Long)
   private val prefs = LinkedHashMap<String, Pair<Pair<String, String>, Pref>>()
@@ -81,8 +92,8 @@ class FakeSharedServer {
         buildJsonObject { put("token", "tok-" + path.removePrefix("/v1/apps/").removeSuffix("/token")); put("expiresIn", 900) }.toString()
       r.method == "GET" && path == "/v1/prefs" -> getPrefs(query["since"]?.toLong() ?: 0)
       r.method == "POST" && path == "/v1/prefs" -> postPrefs(json!!)
-      r.method == "GET" && path == "/v1/sync/places" -> getRows(query["since"]?.toLong() ?: 0, query["limit"]?.toInt() ?: 500)
-      r.method == "POST" && path == "/v1/sync/places" -> postRows(json!!) ?: return error(409, "conflict", "key_version")
+      r.method == "GET" && path == "/v1/sync/places" -> getRows(query["since"]?.toLong() ?: 0, query["limit"]?.toInt() ?: 500, query["rescan"] == "1")
+      r.method == "POST" && path == "/v1/sync/places" -> pushOverride ?: postRows(json!!) ?: return error(409, "conflict", "key_version")
       else -> return error(404, "not_found", null)
     }
     if (key != null) idempotent["${r.method} $path $key"] = out
@@ -155,12 +166,19 @@ class FakeSharedServer {
     r.ciphertext?.let { put("ciphertext", PampaBase64.encode(it)) }
   }
 
-  private fun getRows(since: Long, limit: Int): String {
+  private fun getRows(since: Long, limit: Int, rescan: Boolean): String {
+    pulls += since
+    pullOverride?.let { return it }
+    if (!rescan && since in 1 until prunedThrough) return """{"records":[],"next":null,"cursorExpired":true}"""
     val all = rows.values.filter { it.seq > since }.sortedWith(compareBy({ it.seq }, { it.recordId }))
-    val page = all.take(limit)
+    val page = all.take(minOf(limit, pullLimit))
     return buildJsonObject {
       putJsonArray("records") { for (r in page) add(view(r)) }
-      if (all.size > limit) put("next", page.last().seq) else put("next", JsonNull)
+      if (all.size > page.size) put("next", page.last().seq)
+      else {
+        put("next", JsonNull)
+        if (prunedThrough > 0) put("checkpoint", prunedThrough)
+      }
     }.toString()
   }
 
@@ -175,8 +193,8 @@ class FakeSharedServer {
       val id = (c["recordId"] as JsonPrimitive).content
       val base = (c["baseVersion"] as JsonPrimitive).longOrNull!!
       val cur = rows[id]
-      if ((cur?.version ?: 0L) != base) {
-        conflicts += cur!!
+      if ((cur?.version ?: 0L) != base && !(cur == null && allowStaleInsert)) {
+        conflicts += cur ?: Row(id, 0, seq, true, keyEpoch, null)
         continue
       }
       val deleted = (c["deleted"] as? JsonPrimitive)?.booleanOrNull == true

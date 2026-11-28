@@ -1,9 +1,11 @@
 package dev.antigravity.fluidengine.people
 
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
+import dev.antigravity.fluidengine.account.crypto.PampaCryptoException
 import dev.antigravity.fluidengine.people.client.OutEnvelope
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import java.io.File
+import java.security.UnrecoverableKeyException
 import java.util.TreeMap
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -400,20 +402,33 @@ class PeopleStateStore(private val file: File, private val vault: PersonVault) {
     return state
   }
 
-  private fun read(): PeopleState = try {
-    PeopleState.fromJson(Json.parseToJsonElement(vault.open(PersonKeyRole.WORK, file.readBytes(), AAD).decodeToString()).jsonObject)
-  } catch (e: PersonLockedException) {
-    // La classe consegna è chiusa (prima del primo sblocco): è di passaggio, si riprova dopo senza toccare niente.
-    throw e
-  } catch (e: Exception) {
-    // La chiave persa o invalidata, il file troncato o cambiato, il JSON rotto: via dai piedi, mai buttato.
+  private fun read(): PeopleState {
+    val bytes = file.readBytes()
+    val opened = try {
+      vault.open(PersonKeyRole.WORK, bytes, AAD)
+    } catch (_: UnrecoverableKeyException) {
+      return quarantine()
+    } catch (_: PampaCryptoException) {
+      return quarantine()
+    }
+    return try {
+      PeopleState.fromJson(Json.parseToJsonElement(opened.decodeToString()).jsonObject)
+    } catch (_: Exception) {
+      quarantine()
+    } finally {
+      opened.fill(0)
+    }
+  }
+
+  private fun quarantine(): PeopleState {
+    // Solo chiave persa, cifrato corrotto o formato illeggibile. Il file originale resta consultabile.
     val aside = File(file.parentFile, "${file.name}.rotto-${System.currentTimeMillis()}")
     if (!file.renameTo(aside)) {
       file.copyTo(aside, overwrite = true)
       file.delete()
     }
     setAside = aside
-    PeopleState()
+    return PeopleState()
   }
 
   @Synchronized

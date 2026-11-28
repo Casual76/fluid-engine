@@ -129,11 +129,23 @@ class SyncRelayException(val failure: SyncFailure, cause: Throwable? = null) :
  * memoria, fedele al contratto) e `testing.FakeSyncRelay` (la destinazione finta delle prove, che sa perdere la rete a meta').
  */
 interface SyncRelay {
-  /** Le righe di [space] cambiate dopo [since] (0 = tutte), al massimo [limit]. */
+  /**
+   * Le righe di [space] cambiate dopo [since] (0 = tutte). [limit] è la dimensione richiesta per pagina.
+   * Il cursore [since] è esclusivo, quindi una pagina contiene per intero le righe con lo stesso [SyncRemoteRow.seq].
+   */
   suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult
 
   /** Manda le modifiche di [batch] a [space]. Lo stesso [SyncPushBatch.idempotencyKey] da' la stessa risposta. */
   suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult
+}
+
+/**
+ * Un relay che deve distinguere le pagine di una rilettura completa dalle letture incrementali.
+ * La prima pagina si apre con [SyncRelay.pull] da zero, le successive passano da [pullSnapshot].
+ */
+interface SyncSnapshotRelay : SyncRelay {
+  /** Continua la rilettura completa di [space] dal cursore [since] della pagina precedente. */
+  suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult
 }
 
 /**
@@ -166,9 +178,11 @@ class SyncSealException(message: String, cause: Throwable? = null) : Exception(m
  *
  * Cosa garantisce l'engine:
  * - **verso il relay passano solo i byte di [seal]**: l'adattatore ([SyncRelay]) accetta solo [SyncSealedPayload], e la
- *   coda salvata per rimandare un invio contiene solo byte sigillati;
- * - un contenuto che [open] rifiuta ([SyncSealException]) non si applica, non sostituisce niente e finisce nello stato
- *   come errore.
+ *   coda salvata per il rinvio tiene il documento sigillato insieme ai metadati dell'invio.
+ * - un contenuto che [open] rifiuta ([SyncSealException]) resta da parte al termine dei tentativi e si applica
+ *   solo quando si apre.
+ * - dopo un riavvio, per registrare la conferma di un invio si riapre il contenuto con la chiave della sua epoca.
+ *   Se la chiave manca ancora, l'invio e le modifiche locali aspettano nel registro.
  *
  * Il registro sul telefono e' invece la verita' locale dell'app, come il suo database: sta nella cartella privata
  * dell'app, fuori dal backup. Chi lo vuole cifrato anche li' passa un [SyncStore] che cifra (`engine-vault`, F8.23).

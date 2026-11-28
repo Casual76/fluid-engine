@@ -18,6 +18,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 /**
@@ -148,6 +149,7 @@ class FluidMediaPickerState internal constructor(
   private val feeds = HashMap<Pair<String, FluidMediaQuery>, FluidMediaFeed>()
   private val albumLists = mutableStateMapOf<String, List<FluidMediaAlbum>>()
   private val albumFailures = mutableStateMapOf<String, Boolean>()
+  private val albumRequests = HashMap<String, Job>()
 
   /** La sorgente di partenza (la prima). */
   val primary: FluidMediaSource get() = sources.first()
@@ -175,16 +177,19 @@ class FluidMediaPickerState internal constructor(
    * chiedere, e [albumsOf] resta null finché non arrivano.
    */
   fun loadAlbums(source: FluidMediaSource, force: Boolean = false) {
-    if (!force && albumLists.containsKey(source.id)) return
-    scope.launch {
+    if (albumRequests[source.id]?.isActive == true || (!force && albumLists.containsKey(source.id))) return
+    albumRequests[source.id] = scope.launch {
+      if (!source.access.allowsListing()) return@launch
       val list = try {
         source.albums()
       } catch (e: CancellationException) {
         throw e
       } catch (_: Exception) {
+        ensureActive()
         albumFailures[source.id] = true
         return@launch
       }
+      ensureActive()
       list.forEach { album -> album.cover?.let { known[it.key] = it } }
       albumFailures.remove(source.id)
       albumLists[source.id] = list
@@ -205,6 +210,10 @@ class FluidMediaPickerState internal constructor(
         if (s.access != before) {
           albumLists.remove(s.id)
           albumFailures.remove(s.id)
+          albumRequests[s.id]?.let {
+            it.cancel()
+            loadAlbums(s)
+          }
           feeds.filterKeys { it.first == s.id }.values.forEach { it.reload() }
         }
       }

@@ -14,11 +14,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +160,13 @@ fun FluidVersionChoiceSheet(
   zone: ZoneId = ZoneId.systemDefault(),
   locale: Locale = Locale.getDefault(),
 ) {
+  // R4 (Muse 25): la scelta e il blocco del doppio tocco sopravvivono alla rotazione. Si salvano qui, dove il foglio e'
+  // dichiarato, come in `FluidDateTimeSheet`: l'host dei modali compone il contenuto sotto una chiave che cambia a ogni
+  // ricreazione, e uno stato salvato la' dentro non si ritroverebbe. Una nuova apertura riparte da zero.
+  val picks = rememberSaveable(saver = VersionPicks.Saver) { VersionPicks() }
+  var wasOpen by rememberSaveable { mutableStateOf(choice != null) }
+  if (choice != null && !wasOpen) picks.clear()
+  wasOpen = choice != null
   FluidGlassModalPortal(
     item = choice,
     onDismissRequest = onDismissRequest,
@@ -164,7 +175,7 @@ fun FluidVersionChoiceSheet(
     source = source,
     compactAdaptation = FluidCompactAdaptation.Sheet,
   ) { shown ->
-    FluidVersionChoicePane(shown, onDecision, onDismissRequest, labels, zone, locale)
+    VersionChoicePane(shown, onDecision, onDismissRequest, labels, zone, locale, Modifier, picks)
   }
 }
 
@@ -179,13 +190,29 @@ fun FluidVersionChoicePane(
   locale: Locale = Locale.getDefault(),
   modifier: Modifier = Modifier,
 ) {
+  val picks = rememberSaveable(saver = VersionPicks.Saver) { VersionPicks() }
+  VersionChoicePane(choice, onDecision, onDismissRequest, labels, zone, locale, modifier, picks)
+}
+
+@Composable
+private fun VersionChoicePane(
+  choice: FluidVersionChoice,
+  onDecision: (FluidVersionDecision) -> Unit,
+  onDismissRequest: () -> Unit,
+  labels: FluidVersionLabels,
+  zone: ZoneId,
+  locale: Locale,
+  modifier: Modifier,
+  picks: VersionPicks,
+) {
   val ids = choice.ids
   val openedWith = remember(choice.key) { ids }
   val updated = ids != openedWith
-  var selected by remember(choice.key, ids) { mutableStateOf(emptySet<String>()) }
+  // La scelta vale per le revisioni per cui e' nata: una revisione nuova la azzera (R2).
+  val selected = picks.selectedFor(ids)
   // Dopo «Tieni…» il tasto si spegne finche' l'app non chiude il foglio (R2): due tocchi rapidi mentre l'app salva non
   // decidono due volte. Una revisione nuova o un cambio della scelta lo riaccendono (un salvataggio non riuscito).
-  var decided by remember(choice.key, ids) { mutableStateOf(false) }
+  val decided = picks.decidedFor(ids)
   // Il confronto: subito per i testi corti (pochi microsecondi), fuori dal thread principale per quelli lunghi.
   val short = remember(choice.versions) { choice.versions.all { it.text.length <= ShortText } }
   val immediate = remember(choice.versions) { if (short) fluidVersionExcerpts(choice.versions) else null }
@@ -248,10 +275,7 @@ fun FluidVersionChoicePane(
           selected = version.id in selected,
           labels = labels,
           time = fluidVersionTime(version.timeMillis, zone, locale, today, labels),
-          onToggle = {
-            selected = if (version.id in selected) selected - version.id else selected + version.id
-            decided = false
-          },
+          onToggle = { picks.toggle(ids, version.id) },
         )
       }
     }
@@ -264,9 +288,9 @@ fun FluidVersionChoicePane(
         else -> labels.keepSome(count)
       },
       onClick = {
-        if (!decided) {
-          decided = true
-          onDecision(FluidVersionDecision(keep = ids.filter { it in selected }, shown = ids))
+        if (picks.decide(ids)) {
+          val kept = picks.selectedFor(ids)
+          onDecision(FluidVersionDecision(keep = ids.filter { it in kept }, shown = ids))
         }
       },
       enabled = count > 0 && !decided,
@@ -387,3 +411,55 @@ private const val ShortText = 2_000
 
 /** L'inizio del testo mostrato mentre il confronto di un testo lungo gira fuori dal thread principale. */
 private const val PlainPreview = 280
+
+/**
+ * La scelta del foglio (R4): le revisioni scelte e il tasto spento dopo «Tieni…», per le revisioni [ids] a cui valgono.
+ * Sta nel `Bundle`. Si legge e si scrive sempre con le revisioni di adesso: con revisioni nuove la scelta torna vuota.
+ */
+@Stable
+internal class VersionPicks {
+  private var ids: List<String> by mutableStateOf(emptyList())
+  private var selected: Set<String> by mutableStateOf(emptySet())
+  private var decided: Boolean by mutableStateOf(false)
+
+  fun selectedFor(ids: List<String>): Set<String> = if (this.ids == ids) selected else emptySet()
+
+  fun decidedFor(ids: List<String>): Boolean = this.ids == ids && decided
+
+  /** Una card toccata: entra o esce dalla scelta, e il tasto si riaccende. */
+  fun toggle(ids: List<String>, id: String) {
+    val now = selectedFor(ids)
+    this.ids = ids
+    selected = if (id in now) now - id else now + id
+    decided = false
+  }
+
+  /** «Tieni…»: vero solo la prima volta, finche' la scelta non cambia. */
+  fun decide(ids: List<String>): Boolean {
+    if (decidedFor(ids)) return false
+    val now = selectedFor(ids)
+    this.ids = ids
+    selected = now
+    decided = true
+    return true
+  }
+
+  fun clear() {
+    ids = emptyList()
+    selected = emptySet()
+    decided = false
+  }
+
+  companion object {
+    val Saver: Saver<VersionPicks, Any> = listSaver(
+      save = { listOf(it.decided, ArrayList(it.ids), ArrayList(it.selected)) },
+      restore = { saved ->
+        VersionPicks().apply {
+          decided = saved[0] as Boolean
+          ids = (saved[1] as List<*>).filterIsInstance<String>()
+          selected = (saved[2] as List<*>).filterIsInstance<String>().toSet()
+        }
+      },
+    )
+  }
+}

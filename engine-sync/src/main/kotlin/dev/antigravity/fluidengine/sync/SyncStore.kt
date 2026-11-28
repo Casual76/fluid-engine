@@ -233,7 +233,7 @@ internal object SyncStoreCodec {
   fun decodeHlc(bytes: ByteArray?): SyncHlc? = bytes?.let { SyncDocumentCodec.read(it) { input -> SyncDocumentCodec.readHlc(input) } }
 
   fun encodeInflight(inflight: SyncInflight): ByteArray = SyncDocumentCodec.write { out ->
-    out.writeByte(1)
+    out.writeByte(2)
     SyncDocumentCodec.writeString(out, inflight.key)
     out.writeInt(inflight.changes.size)
     for (c in inflight.changes) {
@@ -245,14 +245,13 @@ internal object SyncStoreCodec {
         out.writeInt(it.keyVersion)
         SyncDocumentCodec.writeBytes(out, it.raw)
       }
-      SyncDocumentCodec.writeDocument(out, c.document)
       out.writeLong(c.throughSeq)
     }
   }
 
   fun decodeInflight(bytes: ByteArray): SyncInflight = SyncDocumentCodec.read(bytes) { input ->
     val version = input.readUnsignedByte()
-    if (version != 1) throw SyncFormatException("invio in volo in formato $version")
+    if (version !in 1..2) throw SyncFormatException("invio in volo in formato $version")
     val key = SyncDocumentCodec.readString(input)
     val n = input.readInt()
     if (n < 0 || n > 100_000) throw SyncFormatException("modifiche in volo: $n")
@@ -264,7 +263,7 @@ internal object SyncStoreCodec {
         val keyVersion = input.readInt()
         SyncSealedPayload(SyncDocumentCodec.readBytes(input), keyVersion)
       } else null
-      val document = SyncDocumentCodec.readDocument(input)
+      val document = if (version == 1) SyncDocumentCodec.readDocument(input) else null
       SyncInflightChange(id, base, deleted, payload, document, input.readLong())
     })
   }
@@ -318,8 +317,6 @@ internal fun SyncStoreCodec.decodeUnreadable(bytes: ByteArray): LinkedHashMap<St
 /** Un invio salvato prima di partire: si rimanda identico, con la stessa chiave, finche' non arriva la risposta. */
 internal class SyncInflight(val key: String, val changes: List<SyncInflightChange>) {
   fun batch(): SyncPushBatch = SyncPushBatch(key, changes.map { SyncPushChange(it.recordId, it.baseVersion, it.deleted, it.payload) })
-
-  fun change(recordId: String): SyncInflightChange? = changes.firstOrNull { it.recordId == recordId }
 }
 
 /** Una modifica in volo: il documento sigillato e mandato, e fin dove arriva nel registro ([throughSeq]). */
@@ -328,6 +325,7 @@ internal class SyncInflightChange(
   val baseVersion: Long,
   val deleted: Boolean,
   val payload: SyncSealedPayload?,
-  val document: SyncDocument,
+  /** Solo in memoria per un invio appena preparato o letto dal vecchio formato. */
+  val document: SyncDocument?,
   val throughSeq: Long,
 )

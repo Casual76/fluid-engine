@@ -103,21 +103,31 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
     ),
   )
 
-  override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? = withContext(Dispatchers.IO) {
-    val open = DataOpen(request, settings)
-    when (request.type.id) {
-      Markdown -> open.markdown()
-      Html -> open.html()
-      Csv, Tsv -> open.csv()
-      Json -> open.tree(DataTreeFormat.Json)
-      Ndjson -> open.tree(DataTreeFormat.Ndjson)
-      Xml -> open.tree(DataTreeFormat.Xml)
-      Plist -> open.tree(DataTreeFormat.Plist)
-      Epub -> open.epub()
-      Eml -> open.mail()
-      Ics -> open.calendar()
-      Vcf -> open.contacts()
-      else -> null
+  override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? {
+    // Il dispatcher può annullare la ripresa dopo che la griglia ha preso possesso della copia e del canale.
+    var opened: FluidViewerOpened? = null
+    try {
+      withContext(Dispatchers.IO) {
+        val open = DataOpen(request, settings)
+        opened = when (request.type.id) {
+          Markdown -> open.markdown()
+          Html -> open.html()
+          Csv, Tsv -> open.csv()
+          Json -> open.tree(DataTreeFormat.Json)
+          Ndjson -> open.tree(DataTreeFormat.Ndjson)
+          Xml -> open.tree(DataTreeFormat.Xml)
+          Plist -> open.tree(DataTreeFormat.Plist)
+          Epub -> open.epub()
+          Eml -> open.mail()
+          Ics -> open.calendar()
+          Vcf -> open.contacts()
+          else -> null
+        }
+      }
+      return opened
+    } catch (error: Throwable) {
+      runCatching { opened?.close() }.exceptionOrNull()?.let(error::addSuppressed)
+      throw error
     }
   }
 

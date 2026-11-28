@@ -1393,7 +1393,10 @@ internal class PhysicsLiquidSurface(
     pressState?.let { state ->
       if (state.progress != 0f || state.lean != Offset.Zero || state.fingerSpeed != Offset.Zero) {
         val pose = state.gelPose(bounds.width, bounds.height, screenDensity)
-        inputs.bodyGel = pose
+        // F7.26h2: la punta (il rigonfiamento verso il dito) è in pixel di layout: nelle unità della cattura, come il
+        // centro e la deriva qui sotto e come `glassSurface`. Con l'uscita ridotta (il campione separato, il gradino più
+        // basso) era 2, 4 o 8 volte più grande del dovuto. A scala piena resta quella di prima, al bit.
+        inputs.bodyGel = if (scale == 1f) pose else pose.copy(tip = pose.tip * scale)
         inputs.gelCenter = bounds.center * scale
         growPhysicsField(inputs, inputs.gelCenter, pose.growth)
         val margin = kotlin.math.ceil((bounds.maxDimension * fluidPressGrowth(state.feedback, bounds.width, bounds.height, screenDensity) * 0.5f +

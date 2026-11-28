@@ -1025,7 +1025,10 @@ private fun FluidSyncDetails(
 }
 
 /**
- * Un messaggio dentro la pagina: un titolo, una frase e, se serve, qualcosa da toccare.
+ * Un messaggio dentro la pagina: una frase, se serve un titolo, e se serve qualcosa da toccare.
+ *
+ * Senza [title] si vede solo la frase, come gli avvisi in linea delle Impostazioni di iOS (R4, la scelta di Alessio del
+ * 27/11/2026: prima compariva la parola di ripiego «Messaggio»); l'icona, la chevron e la X stanno al centro della frase.
  *
  * Senza [onClick] e' quello di sempre, un riquadro che dice una cosa. Con [onClick] **tutto il
  * messaggio e' un bersaglio**: cede sotto il dito come ogni superficie ([FluidCard]) e dice che si
@@ -1069,19 +1072,22 @@ fun FluidInlineMessage(
     Row(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(12.dp),
-      verticalAlignment = Alignment.Top,
+      // Senza titolo la frase puo' essere piu' bassa dell'icona e della X: si centrano l'una sulle altre.
+      verticalAlignment = if (title == null) Alignment.CenterVertically else Alignment.Top,
     ) {
       if (leading != null) FluidToneTile(tone = tone, content = leading)
       Column(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        Text(
-          text = title ?: LocalFluidLabels.current.message,
-          style = MaterialTheme.typography.titleMedium,
-          color = toneColor,
-          fontWeight = FontWeight.SemiBold,
-        )
+        if (title != null) {
+          Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = toneColor,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
         Text(
           text = message,
           style = MaterialTheme.typography.bodyMedium,

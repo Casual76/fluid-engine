@@ -19,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -212,9 +215,10 @@ data class FluidPampaSearchLabels(
 
 /** Lo stato di «Cerca in Pampa» in una pagina: il testo, il campo aperto e i risultati per app. */
 @Stable
-class FluidPampaSearchState internal constructor() {
-  var query: String by mutableStateOf("")
-  var active: Boolean by mutableStateOf(false)
+class FluidPampaSearchState internal constructor(query: String = "", active: Boolean = false) {
+  /** Il testo del campo. Sopravvive alla ricreazione dell'attivita' (R4), come [active]. */
+  var query: String by mutableStateOf(query)
+  var active: Boolean by mutableStateOf(active)
 
   /** I risultati di adesso, per app. */
   var results: FluidPampaResults by mutableStateOf(FluidPampaResults.Empty)
@@ -246,7 +250,8 @@ class FluidPampaSearchState internal constructor() {
 /** Lo stato di «Cerca in Pampa» con [search] (null: ancora da creare). */
 @Composable
 fun rememberFluidPampaSearchState(search: FluidPampaSearch?): FluidPampaSearchState {
-  val state = remember { FluidPampaSearchState() }
+  // R4 (Muse 41): il testo e il campo aperto stanno nel `Bundle`; i risultati si richiedono alle app dalla domanda.
+  val state = rememberSaveable(saver = PampaSearchSaver) { FluidPampaSearchState() }
   LaunchedEffect(search) {
     snapshotFlow { state.query }.distinctUntilChanged().collectLatest { query ->
       if (search == null || query.isBlank()) {
@@ -266,6 +271,12 @@ fun rememberFluidPampaSearchState(search: FluidPampaSearch?): FluidPampaSearchSt
  * avviare il processo di un'app chiusa; meno del ritardo del significato, che parte dopo).
  */
 private const val PampaDebounceMillis = 250L
+
+/** Il campo di «Cerca in Pampa» nel `Bundle`: il testo e se e' aperto (R4). */
+private val PampaSearchSaver: Saver<FluidPampaSearchState, Any> = listSaver(
+  save = { listOf(it.query, it.active) },
+  restore = { saved -> FluidPampaSearchState(query = saved[0] as String, active = saved[1] as Boolean) },
+)
 
 /**
  * I risultati di «Cerca in Pampa» in una pagina: sopra «Cercato sul telefono, in 5 app» (o «Cerco in 2 app…»), poi un

@@ -302,6 +302,30 @@ class GlassFrameVotesTest {
     }
   }
 
+  /**
+   * F7.26h2 (review R4, W5, difetto 1: «la risalita coi fotogrammi a 120 Hz resta irraggiungibile fuori dalla GPU bassa»).
+   * La chiude F7.26g: una GPU media (l'S22) e una sconosciuta partono Ridotte, e coi fotogrammi veri dello scorrimento sano
+   * del Tab S9 (V1, 120 Hz) arrivano a Pieno alla posa, quando sono maturati i trenta secondi.
+   */
+  @Test fun unaGpuMediaPartitaRidottaArrivaAPienoCoiFotogrammiSani() = sanoFinoAPieno("s22")
+
+  @Test fun unaGpuSconosciutaPartitaRidottaArrivaAPienoCoiFotogrammiSani() = sanoFinoAPieno("ignoto")
+
+  private fun sanoFinoAPieno(profile: String) {
+    val phone = scene(profile)
+    try {
+      val start = phone.optics
+      phone.frames.scrolling(true)
+      repeat(4) { for (frame in real("V1-vero")) phone.replay(frame) }
+      phone.frames.scrolling(false)
+      println("F726H2 | $profile, V1 sano | da $start a ${phone.optics} | ${lastPose()}")
+      assertEquals("$profile: Ridotto all'avvio", GlassOptics.Reduced, start)
+      assertEquals("$profile: lo scorrimento sano porta a Pieno", GlassOptics.Full, phone.optics)
+    } finally {
+      phone.close()
+    }
+  }
+
   @Test fun lePartiSaneDiV3NonScendono() {
     val s22 = scene("s22")
     try {

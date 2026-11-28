@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -94,7 +95,8 @@ internal fun FluidMapControlsColumn(
   modifier: Modifier,
 ) {
   val scope = rememberCoroutineScope()
-  val showLocation = controls.location && (state.userLocation != null || onLocationRequest != null)
+  val showLocation = controls.location &&
+    (state.userLocation != null || state.lastSystemLocation != null || onLocationRequest != null)
   val showLayers = controls.layers && styles.size > 1
   Column(modifier.testTag(FluidMapTags.Controls), horizontalAlignment = Alignment.End) {
     // Sopra il foglio (Mappe di iOS 26) la bussola sta sopra la capsula; in alto, sotto.
@@ -127,15 +129,23 @@ internal fun FluidMapControlsColumn(
             icon = if (following) FluidIcons.Filled.NearMe else FluidIcons.NearMe,
             // Come il tasto di Mappe: «Posizione» anche prima che l'app la sappia (il tocco la chiede). Fino alla F8.26b
             // diceva «Posizione non disponibile», che e' falso: il tasto e' li' proprio per averla.
-            contentDescription = if (following) labels.locationFollowing else labels.location,
+            contentDescription = when {
+              following -> labels.locationFollowing
+              state.centerOnNextLocation -> labels.locationWaiting
+              else -> labels.location
+            },
             onClick = {
-              if (state.userLocation == null) onLocationRequest?.invoke()
-              else if (following) state.tracking = FluidMapTracking.Off
-              else scope.launch { state.centerOnUser() }
+              when {
+                state.userLocation == null && state.lastSystemLocation != null ->
+                  state.centerOnNextLocation = !state.centerOnNextLocation
+                state.userLocation == null -> onLocationRequest?.invoke()
+                following -> state.tracking = FluidMapTracking.Off
+                else -> scope.launch { state.centerOnUser() }
+              }
             },
             modifier = Modifier.testTag(FluidMapTags.Location),
             size = FluidMapControlsDefaults.Button,
-            selected = following,
+            selected = following || state.centerOnNextLocation,
           )
         }
       }
@@ -285,7 +295,11 @@ internal fun FluidMapAttributionChip(
 ) {
   var open by remember { mutableStateOf(false) }
   var origin by remember { mutableStateOf<Rect?>(null) }
-  val textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
+  // R4 (W4 opus 3): i crediti in Inter, dal più piccolo del tema; l'altezza della riga resta quella del carattere, come
+  // prima (la capsula sta accanto ai comandi).
+  val textStyle = MaterialTheme.typography.labelSmall.copy(
+    color = MaterialTheme.colorScheme.onSurface, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, lineHeight = TextUnit.Unspecified,
+  )
   val measurer = rememberTextMeasurer()
   val density = LocalDensity.current
   BoxWithConstraints(

@@ -78,6 +78,9 @@ object FluidWidgetShowcaseDimens {
  * è l'app a cambiarlo. Con «Riduci movimento» l'esito compare fermo e le azioni di TalkBack cambiano taglia senza
  * scorrere.
  *
+ * Le anteprime di tutte le taglie si preparano in sottofondo quando la scheda entra, e restano: sfogliare non costruisce
+ * niente (R4).
+ *
  * @param appName il nome dell'app, per la strada a mano quando il launcher non permette la richiesta.
  * @param home il fondo «Home» dietro le anteprime ([FluidWidgetShowcaseCard]).
  */
@@ -184,6 +187,11 @@ fun FluidWidgetShowcaseCard(
         HorizontalPager(
           state = pager,
           modifier = Modifier.fillMaxSize().testTag(FluidWidgetShowcaseTags.Pager),
+          // R4 · Tutte le taglie composte e tenute finché c'è la scheda: ogni anteprima si prepara una volta, in
+          // sottofondo, quando la scheda entra, e sfogliare non rifà niente. Prima la pagina che entrava componeva
+          // Glance e gonfiava le viste sul filo principale, e quella che usciva si buttava: tornando a una taglia si
+          // rifaceva tutto (63–82 ms fra due fotogrammi sul Tab S9). Le taglie sono poche (tre di serie).
+          beyondViewportPageCount = entry.sizes.lastIndex,
         ) { page ->
           val pageSize = entry.sizes[page.coerceIn(0, entry.sizes.lastIndex)]
           FluidWidgetPreviewBox(

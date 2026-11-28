@@ -10,17 +10,25 @@ import dev.antigravity.fluidengine.account.CallResult
 import dev.antigravity.fluidengine.account.KeyPurpose
 import dev.antigravity.fluidengine.account.PampaAccountClient
 import dev.antigravity.fluidengine.account.Place
+import dev.antigravity.fluidengine.account.PlacesAccess
 import dev.antigravity.fluidengine.account.PlacesResult
 import dev.antigravity.fluidengine.account.StoreHost
 import dev.antigravity.fluidengine.account.TokenResult
 import dev.antigravity.fluidengine.account.host.custody.AppKeyPurpose
 import dev.antigravity.fluidengine.account.host.custody.CustodyKeyring
+import dev.antigravity.fluidengine.account.host.custody.CustodyVault
+import dev.antigravity.fluidengine.account.host.custody.KeystoreCustodyVault
 import dev.antigravity.fluidengine.account.host.custody.RecoveryCode
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.SessionStore
 import dev.antigravity.fluidengine.account.host.server.TokenCache
 import dev.antigravity.fluidengine.account.host.testing.MemoryCustodyVault
 import dev.antigravity.fluidengine.account.host.testing.SoftwareDeviceKey
+import dev.antigravity.fluidengine.vault.MemoryVaultKeystore
+import dev.antigravity.fluidengine.vault.VaultCipherOp
+import dev.antigravity.fluidengine.vault.VaultException
+import dev.antigravity.fluidengine.vault.VaultKeystore
+import dev.antigravity.fluidengine.vault.VaultUnavailability
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
@@ -77,7 +85,22 @@ class AccountHostProviderTest {
   private val shared = 10_005
   private val weather = 10_006
 
-  private inner class Store {
+  private class IntermittentKeystore(private val memory: MemoryVaultKeystore = MemoryVaultKeystore()) :
+    VaultKeystore by memory {
+    var failNextOpen = false
+
+    override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
+      if (failNextOpen) {
+        failNextOpen = false
+        throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
+      }
+      return memory.aesDecrypt(alias, iv)
+    }
+
+    fun custody() = KeystoreCustodyVault(this, isDeviceLocked = { false }, sdkInt = 35)
+  }
+
+  private inner class Store(vaultOverride: CustodyVault? = null) {
     val fake = FakeAccountHttp()
     val base: String
     init {
@@ -87,12 +110,13 @@ class AccountHostProviderTest {
     val client = AccountServerClient(base, "1.10.0")
     val vault = MemoryCustodyVault()
     val dir: File = tmp.newFolder()
-    val keyring = CustodyKeyring(vault, File(dir, "chiavi"))
+    private val custodyVault = vaultOverride ?: vault
+    val keyring = CustodyKeyring(custodyVault, File(dir, "chiavi"))
     val deviceKey = SoftwareDeviceKey()
     val notified = mutableListOf<List<String>>()
-    val session = AccountSession(client, base, SessionStore(vault, File(dir, "s")), deviceKey, TokenCache({ 0L }), keyring, AppPolicy()) { notified += it }
+    val session = AccountSession(client, base, SessionStore(custodyVault, File(dir, "s")), deviceKey, TokenCache({ 0L }), keyring, AppPolicy()) { notified += it }
     val custody = CustodyService(client, session, keyring, AppPolicy(), { fake.accountId })
-    val places = PlacesStore(vault, File(dir, "luoghi"), AppPolicy())
+    val places = PlacesStore(custodyVault, File(dir, "luoghi"), AppPolicy())
     val appearance = AppearanceStore(File(dir, "aspetto"))
     val handler = AccountProtocolHandler(session, custody, AppPolicy(), places, appearance, { emptyList() }, "1.10.0")
     val provider = TestProvider(
@@ -199,6 +223,40 @@ class AccountHostProviderTest {
     assertEquals(AppKeyResult.NotAllowed, store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.APP))
     assertTrue(store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.BACKUP) is AppKeyResult.Ok)
     assertEquals(AppKeyResult.NotAllowed, store.clientFor(notes).also { it.refresh() }.appKey(KeyPurpose.APP))
+  }
+
+  @Test
+  fun transientKeystoreFailureAsksTheAppToRetryItsKeys() = runBlocking {
+    val keystore = IntermittentKeystore()
+    val store = Store(keystore.custody())
+    store.signIn()
+    store.custody.startEncryption(RecoveryCode.generate())
+    val client = store.clientFor(pampai).also { it.refresh() }
+
+    keystore.failNextOpen = true
+    assertEquals(AppKeyResult.Locked, client.appKey(KeyPurpose.APP))
+    assertTrue(client.appKey(KeyPurpose.APP) is AppKeyResult.Ok)
+  }
+
+  @Test
+  fun transientKeystoreFailureDoesNotBecomeADecisionAboutPlaces() = runBlocking {
+    val keystore = IntermittentKeystore()
+    val store = Store(keystore.custody())
+    val place = Place("casa", "Casa", Place.HOME, 43.77, 11.25)
+    assertTrue(store.places.setAccess("dev.pampa.pampai", PlaceAccess.READ_WRITE))
+    val client = store.clientFor(pampai).also { it.refresh() }
+
+    keystore.failNextOpen = true
+    assertEquals(PlacesAccess.NO_STORE, client.placesAccess())
+    keystore.failNextOpen = true
+    assertEquals(PlacesResult.NoStore, client.places())
+    keystore.failNextOpen = true
+    assertEquals(PlacesResult.NoStore, client.putPlace(place))
+    assertEquals(listOf(place), (client.putPlace(place) as PlacesResult.Ok).places)
+    keystore.failNextOpen = true
+    assertEquals(PlacesResult.NoStore, client.deletePlace(place.id))
+    assertEquals(emptyList<Place>(), (client.deletePlace(place.id) as PlacesResult.Ok).places)
+    assertEquals(PlacesAccess.READ_WRITE, client.placesAccess())
   }
 
   @Test

@@ -79,6 +79,8 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
 
   /** La posizione di chi guarda, se l'app la conosce (e ha il permesso). Null: il tasto della posizione la chiede. */
   var userLocation: FluidMapUserLocation? by mutableStateOf(null)
+  internal var lastSystemLocation: FluidMapUserLocation? by mutableStateOf(null)
+  internal var centerOnNextLocation: Boolean by mutableStateOf(false)
 
   /** Se la mappa segue la posizione. Il dito che la sposta la spegne, come in Mappe. */
   var tracking: FluidMapTracking by mutableStateOf(FluidMapTracking.Off)

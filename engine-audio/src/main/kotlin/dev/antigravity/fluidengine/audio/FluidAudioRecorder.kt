@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.foundation.audio.FluidAudioSilence
 import dev.antigravity.fluidengine.foundation.audio.FluidGrowingAudioEnvelope
 import dev.antigravity.fluidengine.foundation.audio.FluidRecordingQuality
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -248,6 +249,10 @@ class FluidAudioRecorder(
           trimmed = true
         }
       }
+    }
+    if (!target.isFile) {
+      _status.value = FluidRecorderStatus.Failed(FluidMicrophoneFailure.Unknown, IOException("Registrazione non disponibile: ${target.name}"))
+      return@withContext null
     }
     if (config.saveEnvelope) runCatching { FluidAudioEnvelopes.save(target, shape) }
     accumulatedNanos = duration * 1_000_000L

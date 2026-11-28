@@ -16,8 +16,9 @@ data class FluidFeedbackLabels(
   val noDescription: String = "(nessuna descrizione)",
   val untitled: String = "Segnalazione",
   val screenshot: String = "Screenshot",
-  val capturePage: String = "Cattura una pagina",
-  val pickPhoto: String = "Scegli dalle foto",
+  /** R4 (scelta B di Alessio): etichette corte, perché i due tasti affiancati stiano su una riga anche a 360 dp. */
+  val capturePage: String = "Cattura",
+  val pickPhoto: String = "Dalle foto",
   val markAgain: String = "Segna",
   val removeScreenshot: String = "Togli",
   val screenshotDescription: String = "Lo screenshot della segnalazione",
@@ -88,8 +89,9 @@ data class FluidFeedbackLabels(
       noDescription = "(no description)",
       untitled = "Report",
       screenshot = "Screenshot",
-      capturePage = "Capture a page",
-      pickPhoto = "Choose from photos",
+      capturePage = "Capture",
+      // R4: «From photos» andava a capo a 360 dp; l'icona della libreria dice già da dove.
+      pickPhoto = "Photos",
       markAgain = "Mark up",
       removeScreenshot = "Remove",
       screenshotDescription = "The report's screenshot",

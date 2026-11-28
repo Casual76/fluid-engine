@@ -8,23 +8,23 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
 | [Barre di navigazione e di azione](barre.md) | 21 | 292 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 56 | 488 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 56 | 489 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 13 | 165 |
 | [Controlli](controlli.md) | 29 | 361 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 122 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 123 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 69 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 210 |
-| [Vetro](vetro.md) | 33 | 265 |
+| [Vetro](vetro.md) | 33 | 267 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
 | [Tema, forma, tipo](tema.md) | 11 | 149 |
 | [Icone (FluidIcons)](icone.md) | 5 | 217 |
-| [Fluid-physics](fluid-physics.md) | 9 | 47 |
+| [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 14 | 163 |
 | [Aptica](aptica.md) | 4 | 70 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 30 |
-| [engine-foundation](foundation.md) | 28 | 407 |
+| [engine-foundation](foundation.md) | 28 | 408 |
 | [engine-storage](storage.md) | 4 | 30 |
 | [engine-net](net.md) | 4 | 32 |
 | [engine-config](config.md) | 1 | 10 |
@@ -35,8 +35,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 10 | 125 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 40 | 314 |
-| [engine-sync](sync.md) | 13 | 162 |
+| [engine-viewer](viewer.md) | 41 | 315 |
+| [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
@@ -47,7 +47,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-editor](editor.md) | 14 | 145 |
 | [engine-notify](notify.md) | 9 | 65 |
 | [engine-account](account.md) | 11 | 267 |
-| [engine-account-host](account-host.md) | 25 | 308 |
+| [engine-account-host](account-host.md) | 25 | 309 |
 | [engine-account-ui](account-ui.md) | 2 | 20 |
 | [engine-people](people.md) | 20 | 372 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
@@ -64,12 +64,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-diagnostics](diagnostics.md) | 9 | 107 |
 | [engine-feedback](feedback.md) | 4 | 63 |
 | [engine-ai: provider e modelli](ai-provider.md) | 13 | 131 |
-| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 13 | 206 |
-| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 14 | 149 |
-| [engine-ai-bridge](ai-bridge.md) | 12 | 194 |
+| [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 236 |
+| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 15 | 154 |
+| [engine-ai-bridge](ai-bridge.md) | 12 | 198 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 158 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 35 | 314 |
+| [engine-ai-ui](ai-ui.md) | 36 | 323 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

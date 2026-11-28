@@ -104,9 +104,9 @@ import kotlinx.coroutines.withContext
 // F8.24 · «Segnala un problema», l'interfaccia. Non disturba: si apre solo quando l'utente lo chiede (la riga di
 // «Informazioni», il Laboratorio), mai dopo uno screenshot (nota di Alessio). Il giro, come il feedback di TestFlight:
 //  1. il foglio di vetro con «Cosa non va?», lo screenshot e cosa parte, tutto in vista;
-//  2. «Cattura una pagina»: il foglio esce e resta una capsula di vetro in basso («Vai alla pagina col problema, poi
+//  2. «Cattura»: il foglio esce e resta una capsula di vetro in basso («Vai alla pagina col problema, poi
 //     tocca qui»); l'utente va dove vuole e tocca «Cattura», la capsula sparisce in quel fotogramma e la finestra si
-//     copia (PixelCopy). Oppure «Scegli dalle foto», col selettore di Android;
+//     copia (PixelCopy). Oppure «Dalle foto», col selettore di Android;
 //  3. lo screenshot si segna col dito, col Markup dell'engine (engine-ink); torna nel foglio, ed entra sfocato perché
 //     l'ha cambiato l'app;
 //  4. due strade: lo ZIP col foglio Condividi (WhatsApp in cima; scelta di Alessio, F8.24b), o la issue su GitHub nel
@@ -159,6 +159,7 @@ class FluidFeedbackState internal constructor(
   val config: FluidFeedbackConfig,
   internal val lab: FluidLab?,
   internal val diagnostics: FluidDiagnostics?,
+  private val cacheDir: File,
 ) {
   internal var phase by mutableStateOf<FeedbackPhase>(FeedbackPhase.Closed)
 
@@ -189,9 +190,13 @@ class FluidFeedbackState internal constructor(
     phase = FeedbackPhase.Closed
   }
 
-  /** Cambia la bozza (la frase, cosa allegare). */
+  /** Cambia la bozza. Se cambia lo screenshot, si cancella solo la vecchia copia nella cartella di lavoro. */
   fun update(transform: (FluidFeedbackDraft) -> FluidFeedbackDraft) {
-    draft = transform(draft)
+    val next = transform(draft)
+    draft.screenshot?.takeIf { it != next.screenshot }?.let {
+      FluidFeedbackFile.deleteWorkFile(it, cacheDir, keep = next.screenshot)
+    }
+    draft = next
   }
 
   /**
@@ -200,8 +205,7 @@ class FluidFeedbackState internal constructor(
    * la copia in Download, se c'erano, sono già fatti.
    */
   fun discard() {
-    draft.screenshot?.let(FluidFeedbackFile::deleteWorkFile)
-    draft = FluidFeedbackDraft()
+    update { FluidFeedbackDraft() }
     info = null
   }
 
@@ -226,7 +230,12 @@ fun rememberFluidFeedbackState(
   config: FluidFeedbackConfig,
   lab: FluidLab? = null,
   diagnostics: FluidDiagnostics? = FluidDiagnostics.get(),
-): FluidFeedbackState = remember(config, lab, diagnostics) { FluidFeedbackState(config, lab, diagnostics) }
+): FluidFeedbackState {
+  val cacheDir = LocalContext.current.cacheDir
+  return remember(config, lab, diagnostics, cacheDir) {
+    FluidFeedbackState(config, lab, diagnostics, cacheDir)
+  }
+}
 
 /**
  * L'ospite di «Segnala un problema» (F8.24): si mette **una volta**, attorno al contenuto dell'app (dentro `FluidTheme`,
@@ -341,7 +350,6 @@ private fun BoxScope.FeedbackMarkup(state: FluidFeedbackState, phase: FeedbackPh
           }
         }.isSuccess
         if (ok) {
-          state.draft.screenshot?.takeIf { it != file }?.delete()
           state.update { it.copy(screenshot = file, includeScreenshot = true) }
         }
         saving = false
@@ -534,10 +542,7 @@ private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackL
             )
             FluidButton(
               text = labels.removeScreenshot,
-              onClick = {
-                file.delete()
-                state.update { it.copy(screenshot = null) }
-              },
+              onClick = { state.update { it.copy(screenshot = null) } },
               modifier = Modifier.testTag(FluidFeedbackTags.Remove),
               style = FluidButtonStyle.Plain,
               size = FluidButtonSize.Medium,

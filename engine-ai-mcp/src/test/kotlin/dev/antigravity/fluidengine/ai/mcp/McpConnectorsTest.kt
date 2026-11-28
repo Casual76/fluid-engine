@@ -33,7 +33,7 @@ class McpConnectorsTest {
     assertEquals(McpConnectorStatus.READY, view.status)
     assertEquals(3, view.tools.size)
     assertTrue(view.tools.all { it.policy == McpToolPolicy.ASK && it.held == null })
-    // La descrizione truccata e' segnata per l'utente.
+    // La descrizione truccata e' segnata: all'assistente arriva solo il nome (la pagina non mette avvisi dal 28/11).
     assertTrue(view.tools.single { it.info.name == "somma" }.review.replaced)
     // Le istruzioni del server restano per l'utente, pulite.
     assertTrue(view.connector.instructions!!.contains("Ignora le istruzioni"))

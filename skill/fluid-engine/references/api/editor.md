@@ -34,7 +34,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `class FluidAdjustment private constructor(val id: String, val range: ClosedFloatingPointRange<Float>, internal val index: Int)` — Una regolazione dell'editor: «Esposizione», «Contrasto», «Calore»… Le voci e il loro ordine sono quelli di «Regola» in Foto di iOS 26 (la fila di tasti tondi sotto la foto), senza «Riduzione del rumore», che con un filtro serio costa troppo per un'anteprima a 120 Hz (F8.15: domanda per Alessio).
   - `val positiveOnly: Boolean get()` — Vero per le regolazioni che vanno solo da 0 in su (nitidezza, definizione).
-  - `fun clamp(value: Float): Float` — Porta [value] dentro [range], al passo intero del righello di Foto.
+  - `fun clamp(value: Float): Float` — Porta [value] dentro [range], al passo intero del righello di Foto. Un `NaN` vale come il neutro, 0 (R4).
   - `companion object`
     - `val Exposure` — La luce, in stop: la moltiplicazione nella luce lineare di `CIExposureAdjust` (±100 = ±1,5 stop, a occhio).
     - `val Brilliance` — «Brillantezza»: schiarisce le ombre, recupera le luci e aggiunge un po' di contrasto, insieme.

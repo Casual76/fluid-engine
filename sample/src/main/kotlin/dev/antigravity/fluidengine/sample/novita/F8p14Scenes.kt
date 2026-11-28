@@ -43,9 +43,11 @@ import dev.antigravity.fluidengine.media.FluidAttachmentSource
 import dev.antigravity.fluidengine.media.FluidDeviceMediaSource
 import dev.antigravity.fluidengine.media.FluidFakeMediaSource
 import dev.antigravity.fluidengine.media.FluidMediaAccess
+import dev.antigravity.fluidengine.media.FluidMediaDelivery
 import dev.antigravity.fluidengine.media.FluidMediaItem
 import dev.antigravity.fluidengine.media.FluidMediaKind
 import dev.antigravity.fluidengine.media.FluidMediaPicker
+import dev.antigravity.fluidengine.media.FluidMediaProgress
 import dev.antigravity.fluidengine.media.FluidMediaRequest
 import dev.antigravity.fluidengine.media.FluidMediaSource
 import dev.antigravity.fluidengine.media.FluidPickedMedia
@@ -83,6 +85,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarTitleMode
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import kotlinx.coroutines.delay
 
 // F8.14 · Foto e allegati (`scelta-foto-e-video`, `pannello-allegati`), le scene della pagina «Elementi nuovi». Le foto
 // sono **solo immagini di prova**: le sorgenti delle scene sono finte (`FluidFakeMediaSource`), anche quella che fa la
@@ -129,12 +132,46 @@ internal object F8p14Tags {
   const val Ground = "f8p14:fondo"
   const val Regime = "f8p14:regime"
   const val Tray = "f8p14:vassoio"
+  const val Delivery = "f8p14:consegna"
 
   fun tray(index: Int) = "f8p14:vassoio:$index"
 }
 
 /** Il fondo della conversazione nelle scene del pannello. */
 internal enum class F8p14Ground(val label: String) { Page("Pagina"), LightPhoto("Foto chiara"), DarkPhoto("Foto scura") }
+
+/**
+ * Come consegna le foto la striscia del «+» (R4): subito come il telefono, o lenta come MyCloud Gallery dal NAS, senza
+ * dire quanto manca (come tutte le sorgenti di oggi) o con l'avanzamento in byte.
+ */
+internal enum class F8p14Delivery(val label: String, val millis: Long, val progress: Boolean) {
+  Now("Subito, come il telefono", 0L, false),
+  Slow("Lenta, senza avanzamento", 4_000L, false),
+  Progress("Lenta, con l'avanzamento", 5_000L, true),
+}
+
+/**
+ * La striscia con la consegna lenta del NAS (R4): [mode] dice quanto aspetta e se dice l'avanzamento, a pezzi di file
+ * di grandezza diversa come arrivano dalla rete.
+ */
+internal class F8p14SlowDelivery(private val inner: FluidMediaSource, private val mode: F8p14Delivery) : FluidMediaSource by inner {
+  override suspend fun deliver(
+    items: List<FluidMediaItem>,
+    request: FluidMediaRequest,
+    onProgress: (FluidMediaProgress) -> Unit,
+  ): FluidMediaDelivery {
+    val pieces = List(24) { i -> 3L + (i * 37L) % 11L }
+    val total = pieces.sum()
+    var done = 0L
+    onProgress(FluidMediaProgress(0, items.size, 0L, if (mode.progress) total else 0L))
+    for (piece in pieces) {
+      delay(mode.millis / pieces.size)
+      done += piece
+      if (mode.progress) onProgress(FluidMediaProgress(0, items.size, done, total))
+    }
+    return inner.deliver(items, request, onProgress)
+  }
+}
 
 /**
  * Le immagini di prova della galleria (le cinque dei visori), ridotte una volta: le sorgenti finte le usano come miniature
@@ -197,6 +234,16 @@ internal class F8p14Sources(context: Context) {
   }
 
   val all: List<FluidMediaSource> = listOf(phone, cloud)
+
+  private val slow = F8p14SlowDelivery(phone, F8p14Delivery.Slow)
+  private val withProgress = F8p14SlowDelivery(phone, F8p14Delivery.Progress)
+
+  /** La striscia del «+» con la consegna [mode] (R4). */
+  fun recents(mode: F8p14Delivery): FluidMediaSource = when (mode) {
+    F8p14Delivery.Now -> phone
+    F8p14Delivery.Slow -> slow
+    F8p14Delivery.Progress -> withProgress
+  }
 }
 
 @Composable
@@ -383,6 +430,7 @@ private fun F8p14MenuScene(onBack: () -> Unit) {
   var text by rememberSaveable { mutableStateOf("") }
   var menu by rememberSaveable { mutableStateOf(false) }
   var picker by rememberSaveable { mutableStateOf(false) }
+  var delivery by rememberSaveable { mutableStateOf(F8p14Delivery.Now) }
   val attached = remember { mutableStateListOf<FluidPickedMedia>() }
   if (picker) {
     val state = rememberFluidMediaPickerState(sources.all, FluidMediaRequest.attachments(10))
@@ -428,12 +476,23 @@ private fun F8p14MenuScene(onBack: () -> Unit) {
             "In cima le foto recenti: un tocco allega, un altro toglie. «Foto» apre il selettore intero.",
         )
       }
+      // R4: la consegna lenta del NAS, per vedere la foto che arriva dal rumore e la barra.
+      item(key = "consegna") {
+        FluidListGroup {
+          FluidListRow(
+            title = "Consegna delle foto",
+            subtitle = delivery.label,
+            onClick = { delivery = F8p14Delivery.entries[(delivery.ordinal + 1) % F8p14Delivery.entries.size] },
+            modifier = Modifier.testTag(F8p14Tags.Delivery),
+          )
+        }
+      }
     }
     FluidAttachmentMenu(
       visible = menu,
       onDismissRequest = { menu = false },
       source = FluidTransitionSource(F8p14PlusId, ns),
-      recents = sources.phone,
+      recents = sources.recents(delivery),
       sources = listOf(
         FluidAttachmentSource.camera(onClick = {}),
         FluidAttachmentSource.photos(onClick = { picker = true }),
@@ -568,5 +627,12 @@ internal val F8p14TryItems: List<TryItem> = listOf(
     "Apri «Allegati al posto della tastiera», apri la tastiera e tocca il «+»: giudica se il campo resta fermo mentre la " +
       "tastiera lascia il posto al pannello, e tornando alla tastiera.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Allegati al posto della tastiera"),
+  ),
+  TryItem(
+    "r4-allegati-consegna", TryArea.ContentData, "La foto che arriva dal rumore",
+    "Apri «Il «+» di Messaggi», tocca «Consegna delle foto» fino a «Lenta», poi il «+» e una foto: giudica se il rumore coi " +
+      "colori della foto si scioglie bene in lei, se la barra in basso si legge su foto chiare e scure, e se con «Subito» " +
+      "non lampeggia niente; prova anche due o tre foto insieme.",
+    TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Il «+» di Messaggi"),
   ),
 )

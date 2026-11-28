@@ -64,7 +64,11 @@ class AiAssistHostTest {
     val listener = RecordingListener({ testScheduler.currentTime })
     host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ok"))), listener)
     runCurrent()
-    assertEquals(AiAssistStatusLine("Controllo il meteo", "dev.pampa.fluidweather"), listener.progress().status)
+    // R4: la riga scritta a mano non esce com'e': esce la frase fissa del meteo, con l'app per l'icona.
+    assertEquals(
+      AiAssistStatusLine("Leggo il meteo", "dev.pampa.fluidweather", dev.antigravity.fluidengine.ai.tools.AiStatusPhrases.KindTool, "weather"),
+      listener.progress().status,
+    )
     advanceUntilIdle()
     val p = listener.progress()
     assertEquals(listOf("dev.pampa.pampanotes", null), p.receipts.map { it.app })
@@ -281,8 +285,9 @@ class AiAssistHostTest {
     val wire = listener.batches.joinToString { AiAssistProtocol.batch(it.second.requestId, it.second.events) }
     listOf("gsk_", "AIza", "sk-or-", "QQQQ").forEach { assertFalse("«$it» e' arrivato all'app: $wire", wire.contains(it)) }
     assertTrue(listener.progress().text.contains(AiAssistRedaction.Hidden))
-    // Il formato non ha campi per fornitore, modello o chiave.
-    listener.events.flatMap { it.toJson().keys }.toSet().forEach { assertTrue(it, it in setOf("seq", "type", "line", "app", "delta", "outcome", "text", "code", "retryAfterMillis", "reason")) }
+    // Il formato non ha campi per fornitore, modello o chiave. R4: `kind` e `icon` sono parole fisse dell'engine, `thought`
+    // le prime parole del riassunto (che non esce se porta una chiave o un modello: `AiAssistR4StatoTest`).
+    listener.events.flatMap { it.toJson().keys }.toSet().forEach { assertTrue(it, it in setOf("seq", "type", "line", "app", "delta", "outcome", "text", "code", "retryAfterMillis", "reason", "kind", "icon", "thought")) }
   }
 
   @Test fun `una risposta oltre il tetto si chiude con quello che c'e'`() = runTest {

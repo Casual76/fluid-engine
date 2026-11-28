@@ -31,7 +31,7 @@ Il primo cliente è **Pampa Sounds**, che scrive il sonno quando si usa il timer
 | i passi di oggi, senza contare due volte telefono e orologio | `gateway.day(FluidHealthMetric.Steps, oggi)` → `FluidHealthReading.NoData` o `Value(valore, fonti, buchi)`: il totale di Health Connect |
 | una notte vista da Sounds e dall'orologio | `gateway.night(oggi)` → i minuti di sonno di Health Connect, una notte sola, con le app che l'hanno scritta |
 | il battito, il peso, gli allenamenti | `FluidHealthReadings.heart(gateway.aggregate(FluidHealthMetric.HeartRate, da, a))`, `gateway.latest(FluidHealthMetric.Weight, da, a)`, `gateway.day(FluidHealthMetric.Exercise, oggi)` (i minuti) e `gateway.read(…)` (l'elenco) |
-| gli anelli del giorno | `FluidHealthRings(listOf(FluidHealthRing("Passi", 7412.0, 10_000.0, "7.412", "10.000"), …))` o `FluidHealthDayCard(anelli, title = "Oggi")` |
+| gli anelli del giorno | `FluidHealthRings(listOf(FluidHealthRing("Passi", 7412.0, 10_000.0, "7.412", "10.000", metric = FluidHealthMetric.Steps), …))` o `FluidHealthDayCard(anelli, title = "Oggi")`; con `metric` l'anello ha il colore della misura, lo stesso delle card (R4: una misura, un colore) |
 | la card di una misura con la fonte | `FluidHealthCard(FluidHealthMetric.Steps, value = "7.412", numeric = 7412.0, unit = "passi", sources = fonti, note = labels.gapLine(buchi))` |
 | la settimana | `FluidHealthWeek(FluidHealthFormat.week(gateway.week(FluidHealthMetric.Steps, lunedi), lunedi), FluidHealthMetric.Steps, goal = 10_000.0)` |
 | provare senza Health Connect (prove, galleria) | `FluidMemoryHealthGateway(sourcePriority = …).apply { grant(…); put(…) }` (aggrega come Health Connect) e `FluidMemoryHealthStore()` |
@@ -148,8 +148,11 @@ L'app dichiara solo ciò che usa (Sounds: solo la scrittura del sonno):
 - **Gli anelli del giorno** (`FluidHealthRings`): uno, due o tre archi concentrici **aperti in basso** (300°, come il
   quadrante di `FluidGauge`), a tinta piena, senza sfumature e senza frecce, con la traccia chiara sotto. **Non sono
   quelli di Fitness** (cerchi chiusi rossi, verdi e blu con la sfumatura e il secondo giro sovrapposto): oltre
-  l'obiettivo l'arco resta pieno e la percentuale lo dice. I colori di serie sono l'accento e due tinte della palette
-  d'identità (verde acqua, arancio). Quando i valori arrivano gli archi crescono con una molla; col movimento ridotto
+  l'obiettivo l'arco resta pieno e la percentuale lo dice. **Una misura, un colore** (R4, scelta di Alessio): un anello
+  con `metric` prende il colore della sua misura, lo stesso della card (`FluidHealthColors`); senza misura i colori di
+  serie vanno per posizione (l'accento e due tinte della palette d'identità, verde acqua e arancio), e un arancio di
+  serie accanto alla card dei passi direbbe «passi» per un'altra misura: con le misure di Health Connect si passa sempre
+  `metric`. Quando i valori arrivano gli archi crescono con una molla; col movimento ridotto
   sono già al posto; fermi non ridisegnano. TalkBack: «Passi, 7.412 su 10.000, 74%».
 - **La card del giorno** (`FluidHealthDayCard`): gli anelli e, accanto, il nome e «7.412 / 10.000» col numero che scorre
   sfocato quando arriva (è l'app che lo cambia), e sotto la fonte.

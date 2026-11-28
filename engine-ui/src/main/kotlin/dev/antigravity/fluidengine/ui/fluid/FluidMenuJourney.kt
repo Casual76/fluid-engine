@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -34,8 +35,13 @@ import dev.antigravity.fluidengine.ui.fluidphysics.dropRestSlab
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmFamily
 import dev.antigravity.fluidengine.ui.glass.field.GlassWarmUp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -56,6 +62,30 @@ import kotlin.math.roundToInt
  * finestra di Fluid-physics. Un menu che nasce da un tasto, quello di una riga e quello di una barra
  * fanno lo stesso viaggio perche' e' lo stesso oggetto a farlo.
  */
+
+/**
+ * Il viaggio e le sue animazioni sono finiti. Solo chi ha chiesto la posa aspetta anche la coda della goccia.
+ * Il congedo, la sostituzione del menu e l'annullamento della misura fermano questa lettura.
+ */
+internal suspend fun CompletableDeferred<Unit>.publishWhenMenuQuiet(
+  stillOpening: () -> Boolean,
+  glassQuiet: () -> Boolean,
+) = coroutineScope {
+  val pose = this@publishWhenMenuQuiet
+  val settled = async(start = CoroutineStart.UNDISPATCHED) {
+    snapshotFlow { !stillOpening() || glassQuiet() }.first { it }
+  }
+  try {
+    select<Unit> {
+      pose.onJoin { }
+      settled.onAwait {
+        if (stillOpening()) pose.complete(Unit)
+      }
+    }
+  } finally {
+    settled.cancel()
+  }
+}
 
 // --- Finestre di opacita' -------------------------------------------------------------
 

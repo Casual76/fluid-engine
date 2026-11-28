@@ -193,7 +193,7 @@ class AndroidVaultKeystore(context: Context? = null) : VaultKeystore {
       throw VaultException.Invalidated(VaultInvalidation.KeyLost, e)
     } catch (e: InvalidKeyException) {
       if (needsAuthentication(e)) throw VaultException.NeedsAuthentication(e)
-      throw VaultException.Invalidated(invalidationReason(), e)
+      throw VaultException.Unavailable(VaultUnavailability.KeystoreError, e)
     }
   }
 

@@ -375,7 +375,13 @@ istante la striscia scurisce col corpo del giro, il titolo e le azioni cambiano 
 (col tema del lato: un'icona in `onSurface` segue anche lei), e i tasti della barra sono **ospitati**: niente sonda loro,
 il lato e la misura dalla barra, il contenuto che svanisce con lei. Prima la striscia decideva da se' e scuriva in 800 ms,
 il titolo cambiava a meta' della striscia e ogni tasto decideva con la sua sonda: sul tablet il titolo restava scuro su una
-striscia gia' scura per circa 200 ms. Lo stesso vale per la barra ancorata fra due pagine. **In tema scuro lo specchio**
+striscia gia' scura per circa 200 ms. Lo stesso vale per la barra ancorata fra due pagine. **A cavallo di un confine**
+(F7.33d: D7, D9 e D-3 di Alessio) la striscia si legge in tre parti (i tasti a sinistra, il titolo, i tasti a destra), ognuna
+col suo lato con le soglie e l'isteresi del filtro: se non sono d'accordo vince il tema dell'app, anche nel visore nero,
+titolo compreso (in tema scuro la barra resta scura col titolo bianco, in tema chiaro chiara col titolo scuro); se sono
+d'accordo decide la striscia intera, come prima. Fino a F7.33c la barra sopra la carta e il legno girava quando la carta
+passava il 60%. I tasti ospitati fanno svanire e risalire il simbolo con l'inchiostro della barra (F7.33d).
+**In tema scuro lo specchio**
 (4.0, G1): il lato di riposo e' lo scuro, e sopra un contenuto chiaro che riempie la barra la decisione gira verso il chiaro;
 la striscia vela allora verso il fondo del tema chiaro, il titolo e le azioni prendono l'inchiostro scuro e il tema chiaro,
 i tasti ospitati girano con lei. Fino a F2.3c in tema scuro la sonda non si montava: il titolo bianco restava circa 0,7 s su

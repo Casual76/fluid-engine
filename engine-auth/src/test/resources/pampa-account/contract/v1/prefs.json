@@ -17,7 +17,11 @@
       "key": "appearance.accent",
       "scopes": "global+app",
       "value": {
-        "type": "color"
+        "type": "color",
+        "keywords": [
+          "app",
+          "system"
+        ]
       },
       "since": 1
     },
@@ -25,12 +29,21 @@
       "key": "appearance.glass",
       "scopes": "global+app",
       "value": {
-        "type": "enum",
-        "values": [
-          "clear",
-          "tinted",
-          "reduced"
-        ]
+        "type": "number",
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      },
+      "since": 1
+    },
+    {
+      "key": "appearance.textScale",
+      "scopes": "global",
+      "value": {
+        "type": "number",
+        "min": 0.8,
+        "max": 1.6,
+        "step": 0.05
       },
       "since": 1
     },
@@ -47,7 +60,7 @@
       "since": 1
     },
     {
-      "key": "icon.variant",
+      "key": "icon.set",
       "scopes": "global+app",
       "value": {
         "type": "enum",
@@ -63,6 +76,14 @@
     {
       "key": "motion.reduced",
       "scopes": "global",
+      "value": {
+        "type": "bool"
+      },
+      "since": 1
+    },
+    {
+      "key": "app.followGlobal",
+      "scopes": "app",
       "value": {
         "type": "bool"
       },

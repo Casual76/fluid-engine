@@ -119,7 +119,11 @@ class PeopleDispatcher(private val people: PeopleClient, private val notifier: A
   private fun handleMessage(st: PeopleState, e: PeopleEvent.Message, apps: MutableSet<String>, notices: MutableList<StoreNotice>) {
     val p = e.payload
     fun s(k: String) = (p[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
-    val sender = st.contacts[e.code]?.name ?: st.groups[e.group]?.members?.get(e.code)?.name ?: "Qualcuno"
+    val contact = st.contacts[e.code]
+    val member = e.group?.let { st.groups[it]?.members?.get(e.code) }
+    val mailbox = member?.mailbox ?: contact?.card?.mailbox
+    if (mailbox != null && mailbox in st.blocked) return
+    val sender = contact?.name ?: member?.name ?: "Qualcuno"
     when (s("t")) {
       "condivisione" -> {
         val app = s("app") ?: return

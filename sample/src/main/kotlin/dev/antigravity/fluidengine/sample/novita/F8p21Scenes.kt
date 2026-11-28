@@ -192,6 +192,7 @@ private val DemoSpace = SyncSpaceId("gita")
  * come in un'app. Le prove dei bilanci ci mettono il filo principale di Robolectric, che avanza coi fotogrammi della
  * prova: su `Default` la sincronia fa più salti fra due fili, e un salto che finisce in pochi microsecondi rientrava a
  * volte nello stesso fotogramma, a volte in quello dopo (le catture dell'entrata di `sync-due-dispositivi`, 7, 9 o 11).
+ * F7.32g: anche la capsula della rete di F8.20 (`rete-capsula`), con l'attesa del suo relay finto.
  */
 internal val LocalDemoSyncDispatcher = staticCompositionLocalOf<CoroutineDispatcher> { Dispatchers.Default }
 

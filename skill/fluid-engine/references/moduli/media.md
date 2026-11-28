@@ -89,6 +89,7 @@ Ogni sorgente dice il suo `FluidMediaAccess` come stato; il selettore mostra la 
 | `Locked` | «MyCloud Gallery è bloccata» con «Sblocca»: apre lo sblocco dell'app sorgente (`PendingIntent`), poi rilegge |
 | `Unavailable` | «… non è disponibile» con «Riprova» |
 | una pagina che non arriva (il NAS spento, una scadenza, un errore della sorgente) | lo stesso «… non è disponibile» con «Riprova» al posto di «Nessuna foto»; a metà lista una capsula in fondo con «Riprova». Gli elementi arrivati restano (`FluidMediaFeed.failed`, `retry()`: R1). Vale anche per il MediaStore del telefono che lancia o non risponde e per la risposta `error` di una sorgente di un'altra app (R3) |
+| concedere l'accesso mentre Album è aperto | gli album della sorgente si ricaricano nella stessa pagina |
 | gli album che non arrivano (R3) | nella pagina Album, al posto del gruppo della sorgente, «… non è disponibile» con «Riprova»; un errore non si tiene come «nessun album», e tornando sulla pagina si richiedono |
 
 L'accesso si **rilegge da solo** dopo il dialogo di Android, al ritorno dalle impostazioni (lo stato del permesso) e dopo
@@ -207,9 +208,18 @@ La **striscia delle recenti**: 30 foto da 84 dp con 2 dp fra l'una e l'altra (il
 `onAttach`) e la foto porta il **numero** del vassoio finché è fra gli allegati (`attached`, le chiavi in ordine), un altro
 tocco la toglie (`onRemove`); a `maxAttachments` le altre si spengono; in fondo «Tutte le foto» (`onAllPhotos`, di solito il
 selettore). Senza permesso, al posto della striscia il tasto «Consenti l'accesso». Mentre una sorgente lenta (il NAS)
-consegna, la foto porta la rotella, un secondo tocco non la consegna di nuovo e conta già per `maxAttachments`; una
-consegna rifiutata o che fallisce lo dice con l'avviso del selettore (le stesse frasi), e una sorgente chiusa apre lo
-sblocco come nel selettore (R3).
+consegna, la foto **parte dal rumore coi suoi colori e si scioglie piano in se stessa**, con **una capsula di 3 dp sul
+bordo inferiore** (bianca su una pista scura, a 8 dp dai lati e 6 dp dal fondo) che si riempie con l'avanzamento vero (`FluidMediaProgress` coi byte) o va
+da sola quando non si sa (R4); una consegna che finisce entro 150 ms (il telefono) non mostra niente, e con «Riduci
+movimento» il rumore sta fermo a metà. La foto in consegna conta già per `maxAttachments` ma non prende il velo del tetto,
+e un secondo tocco non la consegna di nuovo; una consegna rifiutata o che fallisce lo dice con l'avviso del selettore (le
+stesse frasi), e una sorgente chiusa apre lo sblocco come nel selettore (R3). Il rumore è uno shader AGSL da Android 13,
+uno per processo; sotto, o se il compilatore lo rifiuta, la foto si dissolve da un velo del segnaposto. I numeri (attesa,
+tempi, grana, barra) stanno in `FluidDeliveryLookProfile`, interno. Le consegne stanno in un ViewModel
+(`FluidAttachmentDeliveries`, interno): una rotazione non le annulla e la foto arriva all'app ricomposta; chiudere il
+pannello le annulla. La durata dei video, in basso a sinistra dove passa la barra, sfuma con lei. Una striscia che non
+arriva (il NAS spento, il MediaStore che lancia) dice «… non è disponibile» con «Riprova», come la griglia del selettore,
+e un elemento doppio di una sorgente si scarta (R4).
 
 Le **fonti** (`FluidAttachmentSource`) sono un elenco aperto: i preset danno icona e tono della piastrella (fotocamera,
 foto, file, posizione, audio), `other` una dell'app. Cosa fanno lo decide l'app: la fotocamera vuole un `FileProvider`
@@ -225,6 +235,9 @@ suo per `ACTION_IMAGE_CAPTURE`, i file `OpenMultipleDocuments`, la posizione il 
 - **L'anteprima** legge un'immagine grande (al più 2048 px) solo per la pagina in vista e le vicine del visore, senza cache.
 - **Il pannello** al posto della tastiera registra la schermata come sorgente del vetro, ma il vetro c'è solo a pannello
   aperto.
+- **Una foto in consegna** (R4) si ridisegna a ogni fotogramma finché arriva, come faceva la rotella: un rettangolo con lo
+  shader del rumore e due della barra nel layer della cella, senza layer, bitmap o filtri nuovi e senza ricomporre. Il
+  programma AGSL nasce una volta per processo, alla prima consegna lenta; arrivata la foto il disegno si ferma.
 
 ## Trappole
 
@@ -255,9 +268,16 @@ suo per `ACTION_IMAGE_CAPTURE`, i file `OpenMultipleDocuments`, la posizione il 
   al posto della tastiera anche col movimento ridotto); `R1cMediaPickerTest` (la scelta oltre la prima pagina che
   sopravvive alla ricreazione e si consegna intera, la chiave senza elemento che si dice, la sorgente che non risponde);
   `R3m1MediaTest` (gli album che non arrivano dicono «Riprova»; nel pannello tre tocchi svelti su una sorgente lenta
-  allegano una foto sola, col tetto contato; il rifiuto e l'errore della consegna si dicono).
+  allegano una foto sola, col tetto contato; il rifiuto e l'errore della consegna si dicono); `R4AttachmentDeliveryTest`
+  (col disegno vero nel formato del telefono: la foto in consegna senza il velo del tetto, il rumore coi colori della foto
+  che finisce nella foto uguale a prima, la barra che si riempie coi byte e va da sola senza, niente lampi con una consegna
+  svelta, il rumore fermo con «Riduci movimento») e `R4DeliveryBalanceTest` (tre consegne insieme con le guardie di F7.28);
+  `R4AttachmentStripTest` (la durata del video che non lampeggia al tocco, la striscia che non arriva e «Riprova», i
+  doppioni, la consegna che sopravvive alla rotazione).
+  In `engine-media`, `FluidDeliveryLookTest`: i tempi del rumore e della barra fotogramma per fotogramma.
 - In galleria: «Elementi nuovi» › F8.14, scene `selettore-foto`, `foto-profilo`, `accesso-foto`, `allegati-piu`,
-  `allegati-tastiera` (`sample/…/novita/F8p14Scenes.kt`).
+  `allegati-tastiera` (`sample/…/novita/F8p14Scenes.kt`). In `allegati-piu` la riga «Consegna delle foto» rende lenta la
+  striscia del «+», senza o con l'avanzamento (R4).
 
 ## Dove guardare
 

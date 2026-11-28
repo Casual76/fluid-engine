@@ -478,6 +478,8 @@ class FluidNotifyR2Test {
 
   @Test
   fun r2m_unTastoCheApreLApp_toglieIlPromemoria() {
+    // Il test ha un'Application senza launcher. I tasti che aprono l'app richiedono una destinazione esplicita.
+    notify = FluidNotify.install(app, FluidNotifyConfig(onEvent = { events += it }, launchActivity = Activity::class.java))
     val now = millis("2099-11-25T10:00")
     notify.wallNow = { now }
     notify.reminders.schedule(

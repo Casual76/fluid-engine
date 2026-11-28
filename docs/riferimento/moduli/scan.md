@@ -116,6 +116,8 @@ data class FluidScanResult(val pdf: Uri?, val images: List<Uri>, val pageCount: 
   `PdfDocument` di Android ricomprimerebbe senza perdita: una pagina peserebbe megabyte. Il formato della pagina è A4 o
   Letter se le proporzioni ci stanno entro il 3%, altrimenti la larghezza di un A4 e l'altezza della pagina, come Note.
   PdfRenderer (i visori), Anteprima e Acrobat lo leggono.
+- **R4.** Il salvataggio copia i JPEG dal disco uno per volta in un PDF temporaneo. In memoria restano gli offset della
+  tabella e un piccolo buffer di copia. Il PDF prende il nome finale solo dopo che la scrittura è stata chiusa.
 - Il titolo di serie è «Scansione 25 nov 2026, 14.32»: la data nella lingua del telefono, la parola in italiano come le
   altre parole di serie (`FluidScanStrings`). Un'app in un'altra lingua passa il suo nome con `FluidScanOptions.title`
   (o `FluidScanRequest.title` col contratto), che è anche il nome dei file.
@@ -124,16 +126,13 @@ data class FluidScanResult(val pdf: Uri?, val images: List<Uri>, val pageCount: 
 - **«Salva» che non riesce** (R1): una pagina che non si legge o il documento che non si scrive (il disco pieno) non
   chiudono lo scanner: un avviso dice quali pagine rifare. `state.export()` rifà una volta le pagine fallite e lancia
   `IOException`, col numero delle pagine nel messaggio; la scansione resta com'è.
-- **Un JPEG scritto a metà** (R3): `Bitmap.compress` col disco pieno non lancia, torna falso con una parte dei byte già
-  scritta. Uno scatto così non entra nella fila (`add` e `retake` lanciano `IOException`, lo scanner dice «scatto non
-  riuscito» e la foto di prima resta); una pagina pulita così si toglie dal disco ed è da rifare, come una che non si
-  legge. Una pagina pulita rotta sul disco (senza nemmeno le misure) non va nel PDF: «Salva» la toglie, dice quale, e la
-  volta dopo la rifà dalla foto.
-- **La pulizia delle pagine ha un tetto** (R3): al più due pagine insieme in tutto il processo. Ognuna tiene la foto
-  (fino a 8 MP), la pagina raddrizzata (2400 px,
-  ~17 MB) e le mappe del filtro: il filtro cambiato a cento pagine, o cento pagine ritrovate, prima partivano tutte
-  insieme. **Al ripristino** (la morte del processo, la ricreazione) una pagina la cui pagina pulita era pronta quando
-  l'attività si è salvata ne legge solo la miniatura dal disco; le altre (una pulizia in corso, fallita) si rifanno.
+- **Un JPEG scritto a metà**: foto e pagine pulite si scrivono in un temporaneo accanto al file finale e prendono
+  il nome finale a scrittura chiusa. Se la codifica fallisce, lo scatto dà `IOException` e la pagina pulita è da rifare.
+  «Salva» controlla sia le misure sia il marcatore di fine dei JPEG già in cache. Se ne trova uno troncato, indica la
+  pagina e al tentativo successivo la rifà dalla foto.
+- **La pulizia delle pagine ha un tetto**: al più due pagine insieme in tutto il processo. Chi aspetta tiene solo il
+  percorso della foto. La foto si decodifica dopo aver ottenuto un posto. Al ripristino si usa la miniatura di un JPEG
+  pulito ancora intero. Le altre pagine si rifanno dalla foto.
 
 **Universal Converter** apre il PDF (o le immagini) con l'URI che riceve, come oggi da «Apri con…». **Pampa Notes** mette
 le immagini (`FluidScanOutput.Images`) nella nota, o il PDF come allegato.
@@ -150,7 +149,10 @@ scatto. Due di serie:
   resta. Se l'app tiene già la fotocamera e le sorgenti insieme non ci stanno, `problem` dice «non disponibile».
 - **`FluidStillScanCamera(sheets, table)`**: foto di fogli già scattate, una per volta, con la mano che trema un poco e
   si ferma, e il tavolo vuoto fra un foglio e l'altro. Per le prove, la galleria (che non chiede la fotocamera) e un
-  telefono senza fotocamera.
+  telefono senza fotocamera. Il suo lavoro (l'analisi di ogni fotogramma, la foto preparata, la copia dello scatto) gira
+  su `dispatcher`, di serie `Dispatchers.Default`: una prova che vuole tutto sull'orologio del test ci passa il filo
+  principale (F7.32g: i bilanci del vetro della galleria, dove su `Default` il risultato dell'analisi arrivava al filo
+  principale nello stesso fotogramma o in quello dopo, secondo il tempo vero).
 
 L'app che usa la fotocamera vera scrive nel suo manifest:
 
@@ -183,8 +185,11 @@ Lo scanner chiede il permesso col tasto, quando serve. Il modulo non lo dichiara
   dello 0,27% della diagonale e lasciavano un filo di tavolo che il filtro «Documento» faceva nero e tratteggiato (visto
   sul Tab S9): sulle foto di prova la striscia più scura del bordo passa da 1–74 a 236–255 su 255. Un A4 perde un
   millimetro per lato; `straighten(…, edgeInset = 0f)` raddrizza gli angoli esatti.
-- **Le etichette** dei comandi tondi (Flash, Filtri, Automatico) hanno un'ombra corta (nera al 55%, 1 dp in basso,
-  sfumata di 4 dp), perché si leggano anche sopra un foglio chiaro che riempie l'inquadratura (F8.17d).
+- **Le etichette** dei comandi tondi (Flash, Filtri, Automatico) stanno in una **capsula nera al 60%** (R4), come la
+  scritta che guida e i tasti scuri di Note in iOS 26: su un telefono il foglio arriva fin sotto i comandi, e l'ombra corta
+  di F8.17d le lasciava a 1,4:1 sul bianco; ora restano sopra 4,5:1 anche sul foglio bianco pieno. I raggi delle
+  miniature e del volo della pagina sono `FluidRadius.Small`, quello della fila dei filtri `FluidRadius.Group`, e il
+  numero sulla pila delle pagine prende `labelSmall`: niente corpi né raggi scritti a mano (R4).
 - **La pagina pulita** ha al più 2400 px sul lato lungo (circa 205 dpi su un A4) e si scrive in JPEG a qualità 85: una
   pagina A4 pesa 300–600 KB. In memoria stanno solo le miniature (480 px).
 

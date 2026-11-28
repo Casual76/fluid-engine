@@ -176,6 +176,7 @@ internal class GlassProbeScheduler(
   fun onRevision(nowMillis: Long) {
     pendingRead = true
     unproductive = 0
+    if (changedSince == Long.MIN_VALUE) changedSince = nowMillis
   }
 
   /**
@@ -186,6 +187,7 @@ internal class GlassProbeScheduler(
     pendingRead = true
     pendingRerecord = true
     unproductive = 0
+    if (changedSince == Long.MIN_VALUE) changedSince = nowMillis
     val previous = lastGeometryAt
     lastGeometryAt = nowMillis
     if (previous == Long.MIN_VALUE || !movedPx.isFinite() || movedPx <= 0f) return
@@ -211,6 +213,22 @@ internal class GlassProbeScheduler(
 
   /** Il movimento veloce è ancora in corso a [nowMillis]. */
   fun isMovingFast(nowMillis: Long): Boolean = nowMillis < fastUntil
+
+  /**
+   * F7.33d · Da quando vale l'ultima lettura chiesta: il primo cambio (una sorgente registrata di nuovo, il vetro
+   * spostato) dopo la lettura di prima, o l'istante della richiesta se niente era cambiato; `Long.MIN_VALUE` senza
+   * letture. Lo sfondo letto è quello da lì: il filtro conta l'attesa del giro dal cambio, una volta sola. Prima la
+   * contava da quando i numeri arrivavano, e la cadenza (fino a 120 ms) e il lettore (10–30 ms) si sommavano: sul Tab
+   * S9 il corpo partiva a circa 320 ms dallo sfondo nuovo invece che a 200.
+   */
+  var lastReadChangedAt: Long = Long.MIN_VALUE
+    private set
+
+  /** Il primo cambio non ancora coperto da una lettura partita (`Long.MIN_VALUE` se nessuno). */
+  private var changedSince = Long.MIN_VALUE
+
+  /** [lastReadChangedAt] della lettura di prima, per una lettura saltata. */
+  private var previousChangedAt = Long.MIN_VALUE
 
   /** Che cosa fare a [nowMillis]. Non cambia niente: solo [onReadSent] e [onReadDone] lo fanno. */
   fun next(nowMillis: Long): GlassProbeDecision {
@@ -247,6 +265,9 @@ internal class GlassProbeScheduler(
     }
     previousSentAt = lastSentAt
     lastSentAt = nowMillis
+    previousChangedAt = lastReadChangedAt
+    lastReadChangedAt = if (changedSince != Long.MIN_VALUE) minOf(changedSince, nowMillis) else nowMillis
+    changedSince = Long.MIN_VALUE
     reads++
   }
 
@@ -280,6 +301,9 @@ internal class GlassProbeScheduler(
         if (sentRerecord) pendingRerecord = true
         // Lo spazio fra due letture conta da quelle vere: una lettura saltata non deve ritardare la prossima.
         lastSentAt = previousSentAt
+        // F7.33d: il cambio che aspettava resta da leggere, dal suo istante.
+        if (changedSince == Long.MIN_VALUE || lastReadChangedAt < changedSince) changedSince = lastReadChangedAt
+        lastReadChangedAt = previousChangedAt
         reads--
       }
     }

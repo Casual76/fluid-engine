@@ -46,7 +46,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun cancel(messageId: String)` — Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo).
   - `fun cancelThread(thread: String)` — Toglie tutte le notifiche del filo [thread], anche quelle che aspettano il riepilogo.
   - `fun badgeCount(): Int` — Quante notifiche dell'app contano nel pallino dell'icona: quelle a schermo dei canali col pallino, messaggi e promemoria (i riassunti e le attività in corso no).
-  - `fun handleIntent(intent: Intent?): Boolean` — Un'attività dell'app aperta da una notifica (un tasto che apre l'app, `FluidNotifyAction.opensApp`) porta l'evento nell'`Intent`: l'attività lo passa qui da `onCreate` e `onNewIntent`. Vero se c'era un evento.
+  - `fun handleIntent(intent: Intent?): Boolean` — Un'attività dell'app aperta da una notifica (un tasto che apre l'app, `FluidNotifyAction.opensApp`) porta l'evento nell'`Intent`: l'attività lo passa qui da `onCreate` e `onNewIntent`. Vero solo se l'azione è stata autorizzata dall'engine.
   - `companion object`
     - `fun install(context: Context, config: FluidNotifyConfig): FluidNotify` — Installa engine-notify con [config] (dall'`Application.onCreate`): crea i canali, rimette promemoria e riepilogo, e comincia a seguire l'app dentro e fuori. Una seconda chiamata cambia la configurazione.
     - `fun get(context: Context): FluidNotify` — engine-notify dell'app; se l'app non l'ha installato, con la configurazione di serie. Un tocco arrivato prima dell'[install] (un processo fatto ripartire da una notifica, con l'install in un'attività) aspetta l'install: il suo evento arriva allora al gestore dell'app, invece di perdersi.

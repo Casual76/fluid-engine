@@ -77,7 +77,7 @@ data class FluidViewerStrings(
   val openWith: String = "Apri con…",
   val share: String = "Condividi",
   val actionFailed: String = "Impossibile completare l’azione",
-  val pages: (Int) -> String = { "$it pagine" },
+  val pages: (Int) -> String = { if (it == 1) "1 pagina" else "$it pagine" },
   val lines: (Int) -> String = { "$it righe" },
   val location: String = "Luogo",
   val coordinates: String = "Coordinate",
@@ -187,13 +187,16 @@ internal fun BoxScope.ViewerChrome(
   }
   // Both lines have to fit the shared glass row. At large font scales give the title its whole height.
   val singleLineTitle = LocalDensity.current.fontScale >= 1.5f
-  val counter = if (count > 0) strings.counter(index + 1, count) else ""
+  // R4: con un file solo non c'e' una posizione da dire. Vuoto, il contatore sparisce da ogni punto della barra: niente
+  // «1 di 1» sotto il nome, nel titolo o per TalkBack, per tutti i tipi di file.
+  val counter = if (count > 1) strings.counter(index + 1, count) else ""
   val board = fileName != null && file !is FluidViewerContent.Image &&
     (file !is FluidViewerContent.Media || file.videoSurface == null)
   val isText = file is FluidViewerContent.Text
   val language = (file as? FluidViewerContent.Text)?.source?.language?.takeIf(String::isNotBlank)
   val splitDock = board && tool == null && file !is FluidViewerContent.Unknown
   val isArchive = info?.file?.kind == FluidFileKind.Archive
+  val isPdf = file is FluidViewerContent.Pages && info?.file?.kind == FluidFileKind.Pdf
   var actionFailed by remember(index, fileName) { mutableStateOf(false) }
   val measure = rememberTextMeasurer()
   val density = LocalDensity.current
@@ -291,15 +294,20 @@ internal fun BoxScope.ViewerChrome(
       title(titleMode, menu = { fileEntries.toContextActions(runFileAction) }, selectorHint = strings.fileMenu)
     }
     if (fileName != null && count > 0 && !singleLineTitle) {
-      subtitle(when (file) {
+      val line = when (file) {
         is FluidViewerContent.Text -> listOfNotNull(language?.replaceFirstChar { it.titlecase() }, file.source.lineCount?.let(strings.lines))
           .joinToString(" · ").ifBlank { counter }
         is FluidViewerContent.Grid -> listOfNotNull(info?.subtitle, strings.sheets(file.source.sheets.size))
           .joinToString(" · ")
-        is FluidViewerContent.Pages -> info?.subtitle?.takeIf { info.file.mimeType != "application/pdf" } ?: counter
+        // R4 (`review/R4/w5/opus.md` D4, le scelte di Alessio del 27/11/2026): sotto il nome di un PDF solo quante pagine
+        // ha. La pagina che si legge sta nella capsula in basso, e prima «6 di 10» (il file) stava sopra «1 di 6» (la
+        // pagina); in una raccolta la posizione la dice TalkBack, dal `subtitleOrdinal`.
+        is FluidViewerContent.Pages -> if (isPdf) strings.pages(file.source.count) else info?.subtitle ?: counter
         is FluidViewerContent.Custom -> info?.subtitle?.takeUnless { isArchive } ?: counter
         else -> counter
-      })
+      }
+      // Senza niente da dire non c'e' la seconda riga: il nome resta al centro della barra.
+      if (line.isNotEmpty()) subtitle(line)
     }
     if (tool == null && onInfo != null) button(ViewerButton.Info, FluidIcons.Info, strings.info,
       placement = FluidToolbarPlacement.Trailing, onClick = onInfo)
@@ -326,7 +334,8 @@ internal fun BoxScope.ViewerChrome(
   val shownName = fileName?.let(::fluidViewerTitleName)
   val title = when {
     shownName == null -> counter
-    singleLineTitle -> "$counter · $shownName"
+    // Coi caratteri grandi la riga e' una sola: la posizione, quando c'e', sta davanti al nome.
+    singleLineTitle -> if (counter.isEmpty()) shownName else "$counter · $shownName"
     else -> shownName
   }
   val front by LocalFluidRouteFront.current

@@ -27,7 +27,22 @@ internal class GlassFrameHistory {
   var peakOverrunNs = 0L
     private set
 
-  val recoveryReady get() = goodWindows >= 3 && activeNs >= RecoveryNs
+  /**
+   * F7.26h2 · Il tempo di moto che la risalita chiede: [RecoveryNs], oppure un multiplo quando la politica tira il freno
+   * (un telefono che dopo una risalita ricade entro un minuto, [GlassQualityPolicy]).
+   */
+  var recoveryNs = RecoveryNs
+
+  val recoveryReady get() = goodWindows >= 3 && activeNs >= recoveryNs
+
+  /**
+   * F7.26h2 (review R4, Muse, P1), diagnostica: le epoche aperte (un altro display, la finestra che torna visibile) e i
+   * cambi di frequenza, che non ne aprono più una. Per vedere sul dispositivo quante volte succede.
+   */
+  var epochs = 0L
+    private set
+  var refreshChanges = 0L
+    private set
 
   /** F7.26d, diagnostica delle build di prova: i fotogrammi arrivati qui e quelli che hanno votato. Due somme, niente altro. */
   var calls = 0L
@@ -37,7 +52,9 @@ internal class GlassFrameHistory {
 
   /** F7.26d: lo stato delle finestre, per la riga dei voti delle build di prova. Mai sul percorso di un fotogramma. */
   fun describe() = "finestra=$count tardi=$lateCount lenti=$slowWorkCount sana=$wholeWindowHealthy " +
-    "buone=$goodWindows cattive=$badWindows attivoMs=${activeNs / 1_000_000}"
+    "buone=$goodWindows cattive=$badWindows attivoMs=${activeNs / 1_000_000}" +
+    (if (recoveryNs != RecoveryNs) " chiestoMs=${recoveryNs / 1_000_000}" else "") +
+    " epoche=$epochs frequenze=$refreshChanges"
 
   fun resetVotes() {
     count = 0
@@ -50,9 +67,21 @@ internal class GlassFrameHistory {
   }
 
   fun newEpoch() {
+    epochs++
     resetVotes()
     peakOverrunNs = 0
     lastFrameTime = -1
+  }
+
+  /**
+   * F7.26h2 (review R4, Muse, P1) · **Un cambio di frequenza non è un'epoca nuova.** Un pannello adattivo (60/90/120 Hz) o
+   * il Tab S9, che da fermo scende a 30 Hz, cambia frequenza fra un gesto e l'altro: fino a F7.26h ogni cambio azzerava
+   * le finestre buone e i trenta secondi, e con gesti brevi il vetro sceso non risaliva più. Ogni fotogramma si misura già
+   * col suo periodo, quindi qui si rompe solo la serie dei ritardi, come a ogni pausa.
+   */
+  fun refreshChanged() {
+    refreshChanges++
+    breakSequence()
   }
 
   fun invalidateRecovery() {
@@ -90,7 +119,7 @@ internal class GlassFrameHistory {
     votes++
     if (healthy && lastObservation >= 0) {
       // Un callback dopo una pausa testimonia al più un periodo di moto, mai tutta l'attesa.
-      activeNs = minOf(RecoveryNs, activeNs + minOf(period, frameTime - lastObservation))
+      activeNs = minOf(recoveryNs, activeNs + minOf(period, frameTime - lastObservation))
     }
     lastObservation = frameTime
     val late = total > deadline
@@ -123,7 +152,9 @@ internal class GlassFrameHistory {
 
   companion object {
     private const val WindowSize = 120
-    private const val RecoveryNs = 30_000_000_000L
+
+    /** I trenta secondi di moto della risalita di F7. */
+    const val RecoveryNs = 30_000_000_000L
 
     /** F7.26g: sotto questo periodo (sopra i 60 Hz, con margine per i 59,94) valgono le due soglie qui sotto. */
     private const val HighRefreshPeriodNs = 16_000_000L

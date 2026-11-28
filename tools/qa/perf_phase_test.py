@@ -80,6 +80,19 @@ SCENARIO FINE id=s ciclo=2/2 fase=apre
     assert windows["1/2:apre"].pose and windows["1/2:apre"].end == BASE + 3 * PERIOD
     assert windows["1/2:chiude"].end is None
     assert windows["2/2:apre"].issue and windows["2/2:chiude"].issue
+    source, window = sequence(1000, double=5)
+    prefix = f"SCENARIO INIZIO id=menu-gruppo ciclo=1/2 fase=apre t_ns={BASE}"
+    fine = f"SCENARIO FINE id=menu-gruppo ciclo=1/2 fase=apre t_ns={window.end + PERIOD}"
+    pose = f"SCENARIO POSA id=menu-gruppo ciclo=1/2 fase=apre t_ns={window.end}"
+    historical, = marker_windows(f"{prefix}\n{fine}", "menu-gruppo", {})
+    qualified, = marker_windows(f"{prefix}\n{pose}\n{fine}", "menu-gruppo", {})
+    before = read_window(source, historical)
+    after = read_window(source, qualified)
+    assert before["passo_n"] == after["passo_n"] == 1000
+    assert before["passo_p99_stato"].startswith("NV") and before["slot_persi"] is None
+    assert after["passo_p99_ms"] == PERIOD / 1e6
+    assert after["slot_attesi_fra_presentazioni"] == 1005 and after["slot_persi"] == 5
+
     no_data = Source("FrameTimeline")
     row = read_window(no_data, Window("0:apre", BASE, BASE + PERIOD, True), hz="")
     assert row["finestre_valide"] == 0 and row["app_n"] == row["passo_n"] == 0
@@ -175,6 +188,7 @@ def self_test(legacy):
 if __name__ == "__main__":
     import sys
 
+    sys.stdout.reconfigure(encoding="utf-8")
     results = fixture_results()
     writer = csv.DictWriter(sys.stdout, list(results[0]), lineterminator="\n")
     writer.writeheader()

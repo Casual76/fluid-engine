@@ -579,7 +579,8 @@ FluidWheelPicker(
   ogni voce. Un chiamante che rifiuta vede la ruota tornare. Un `selected` cambiato da fuori la porta con la molla (0,38 s);
   se cambia ancora mentre la molla corre (A → B → C), a molla ferma la ruota raggiunge l'ultimo (R2: prima restava su
   B). Un `selected` fuori dalle voci di una ruota che non gira la posa sull'ultima voce (o sulla prima), di colpo: prima
-  la ruota restava vuota. Su una ruota che gira, a ruota ferma e oltre 16 384 voci dallo zero la posizione torna nel primo
+  la ruota restava vuota. Vale anche per le voci che calano mentre un lancio corre (una lista filtrata dalla rete): a
+  fine corsa la ruota torna sulla scelta, anche se l'app l'aveva già portata dentro (R4). Su una ruota che gira, a ruota ferma e oltre 16 384 voci dallo zero la posizione torna nel primo
   giro: girata a lungo non perde la precisione dei `Float`, e sotto la soglia resta continua.
 - **Le voci spente** (`isEnabled`) sono al 35%; una ruota che si ferma su una di loro scivola alla più vicina.
 - **Sempre nitida** (F8.2b, scelta di Alessio): la ruota la muove il dito, e ciò che muove l'utente resta nitido anche

@@ -64,7 +64,10 @@ data class FluidLabels(
   val hide: String = "Nascondi",
   /** Il tasto che svuota un campo di testo (`FluidTextField`, su una riga): per TalkBack. */
   val clear: String = "Cancella",
-  /** Il titolo di un `FluidInlineMessage` che non ne riceve uno (3.0.4). */
+  /**
+   * La parola «Messaggio»: il segnaposto di un campo di messaggio della barra che non ne dichiara uno. Dalla R4 non è
+   * più il titolo di ripiego di un `FluidInlineMessage`: senza titolo si vede solo la frase.
+   */
   val message: String = "Messaggio",
   /** Le frasi dell'indicatore di sincronizzazione, dell'avviso e del suo dettaglio (3.0.4). */
   val sync: FluidSyncStrings = FluidSyncStrings(),

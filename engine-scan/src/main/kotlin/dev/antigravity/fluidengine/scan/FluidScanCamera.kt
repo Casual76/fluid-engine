@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -113,6 +114,13 @@ class FluidStillScanCamera(
   private val shakeAmount: Float = 0.025f,
   /** La cadenza dei fotogrammi d'analisi. */
   private val frameMillis: Long = 66L,
+  /**
+   * Dove gira il lavoro della fotocamera finta: l'analisi di ogni fotogramma, la preparazione della foto, la copia dello
+   * scatto. Di serie `Dispatchers.Default`, come una fotocamera vera. Una prova che vuole tutto sull'orologio del test ci
+   * passa il filo principale: su `Default` il risultato dell'analisi arrivava al filo principale nello stesso
+   * fotogramma o in quello dopo, secondo il tempo vero (i bilanci del vetro della galleria, F7.32g).
+   */
+  private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : FluidScanCamera {
   private var index by mutableIntStateOf(0)
   private var showing by mutableStateOf<Bitmap?>(null)
@@ -167,7 +175,7 @@ class FluidStillScanCamera(
       val amount = if (sheetVisible) shakeAmount * fade else 0f
       shakeX = amount * sin(2 * PI * t / 700.0).toFloat()
       shakeY = amount * 0.6f * sin(2 * PI * t / 530.0 + 1.0).toFloat()
-      if (frame != null) withContext(Dispatchers.Default) { analyzer(FluidScanFrame(frame.width, frame.height, frame.luma, frame.stride, 0, clock)) }
+      if (frame != null) withContext(dispatcher) { analyzer(FluidScanFrame(frame.width, frame.height, frame.luma, frame.stride, 0, clock)) }
       delay(frameMillis)
       clock += frameMillis
     }
@@ -175,7 +183,7 @@ class FluidStillScanCamera(
 
   override suspend fun capture(): Bitmap {
     val bitmap = showing ?: error("Nessuna foto da scattare")
-    val copy = withContext(Dispatchers.Default) { bitmap.copy(Bitmap.Config.ARGB_8888, false) }
+    val copy = withContext(dispatcher) { bitmap.copy(Bitmap.Config.ARGB_8888, false) }
     // Il foglio scattato se ne va: un momento di tavolo vuoto, poi il foglio dopo (nel giro dei fotogrammi).
     pendingNext = true
     return copy
@@ -192,7 +200,7 @@ class FluidStillScanCamera(
       arrivedAt = clock
       var waited = 0L
       while (waited < TableMillis) {
-        current?.let { frame -> withContext(Dispatchers.Default) { lastAnalyzer?.invoke(FluidScanFrame(frame.width, frame.height, frame.luma, frame.stride, 0, clock)) } }
+        current?.let { frame -> withContext(dispatcher) { lastAnalyzer?.invoke(FluidScanFrame(frame.width, frame.height, frame.luma, frame.stride, 0, clock)) } }
         delay(frameMillis)
         clock += frameMillis
         waited += frameMillis
@@ -215,7 +223,7 @@ class FluidStillScanCamera(
   private suspend fun updateFrame() {
     val bitmap = showing ?: return
     aspect = bitmap.width.toFloat() / bitmap.height
-    current = withContext(Dispatchers.Default) { FluidScanFrame.of(bitmap) }
+    current = withContext(dispatcher) { FluidScanFrame.of(bitmap) }
   }
 
   private companion object {

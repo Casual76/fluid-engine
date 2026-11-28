@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.media
 
+import android.app.PendingIntent
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,13 +35,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +66,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -84,7 +92,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMarkDefaults
-import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
@@ -106,7 +113,12 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
@@ -341,9 +353,12 @@ private class ReservedInsets(private val bottom: () -> Int) : WindowInsets {
  *
  * Una foto toccata si allega subito ([onAttach], gia' consegnata dalla sorgente, pronta da leggere) e porta il suo numero
  * finche' e' fra gli allegati dell'app ([attached], le chiavi nell'ordine del vassoio); toccata di nuovo si toglie
- * ([onRemove]). A [maxAttachments] le altre si spengono. Mentre una sorgente lenta (il NAS) la consegna, la foto porta la
- * rotella, un secondo tocco non la consegna di nuovo e conta gia' per il tetto; una consegna rifiutata lo dice con
- * l'avviso del selettore, e una sorgente chiusa chiede lo sblocco (R3).
+ * ([onRemove]). A [maxAttachments] le altre si spengono. Mentre una sorgente lenta (il NAS) la consegna, la foto diventa
+ * rumore coi suoi colori e si scioglie piano in se stessa, con una barra sul bordo inferiore che si riempie con
+ * l'avanzamento (R4; una consegna che finisce entro 150 ms non mostra niente); un secondo tocco non la consegna di nuovo
+ * e conta gia' per il tetto, ma il velo del tetto resta alle altre. Una consegna rifiutata lo dice con l'avviso del
+ * selettore, e una sorgente chiusa chiede lo sblocco (R3). Una rotazione durante la consegna non la annulla (le consegne
+ * stanno in un ViewModel), chiudere il pannello si'; una striscia che non arriva lo dice con «Riprova» (R4).
  *
  * @param recents la sorgente della striscia (di solito il telefono, [FluidDeviceMediaSource]); null: niente striscia.
  *   Senza accesso alle foto la striscia lascia il posto al tasto del permesso (F8.11).
@@ -415,13 +430,34 @@ private fun AttachmentRecents(
   LaunchedEffect(permission.status) { source.refresh() }
   // R3: le foto che si stanno consegnando (una sorgente lenta, il NAS) e l'avviso dell'ultima consegna non riuscita. Una
   // foto in consegna non si consegna una seconda volta e conta per il tetto finché non arriva; un rifiuto si dice con la
-  // frase del selettore, e una sorgente chiusa chiede lo sblocco come nel selettore.
-  var pending by remember(source) { mutableStateOf(emptySet<String>()) }
-  var notice by remember(source) { mutableStateOf<FluidMediaPickerNotice?>(null) }
+  // frase del selettore, e una sorgente chiusa chiede lo sblocco come nel selettore. R4 (W3 muse 33): tutto questo sta in
+  // un ViewModel, e una rotazione durante una consegna lenta non la annulla più in silenzio.
+  val owner = LocalViewModelStoreOwner.current
+  val deliveries = if (owner != null) {
+    viewModel(viewModelStoreOwner = owner, key = "fluid-attach-recenti:${source.id}") { FluidAttachmentDeliveries() }
+  } else {
+    remember(source) { FluidAttachmentDeliveries() }
+  }
+  val activity = LocalActivity.current
+  val currentOnAttach by rememberUpdatedState(onAttach)
+  DisposableEffect(deliveries) {
+    deliveries.attach { currentOnAttach(it) }
+    // Una rotazione tiene le consegne; chiudere il pannello le annulla, come prima.
+    onDispose { deliveries.detach(keep = owner != null && activity?.isChangingConfigurations == true) }
+  }
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val placeholder = MaterialTheme.colorScheme.surfaceContainerHigh
   val unlocker = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
     scope.launch { source.refresh() }
   }
-  notice?.let { MediaNoticeAlert(it, labels, request.limit) { notice = null } }
+  val unlock = deliveries.unlock
+  LaunchedEffect(unlock) {
+    if (unlock != null) {
+      runCatching { unlocker.launch(IntentSenderRequest.Builder(unlock.intentSender).build()) }
+      deliveries.unlock = null
+    }
+  }
+  deliveries.notice?.let { MediaNoticeAlert(it, labels, request.limit) { deliveries.notice = null } }
   val access = source.access
   if (!access.allowsListing()) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
@@ -436,18 +472,38 @@ private fun AttachmentRecents(
     }
     return
   }
+  // R4 (W3 muse 31): una pagina che non arriva (il NAS spento, il MediaStore che lancia) non è una striscia vuota: lo
+  // dice con «Riprova», come la griglia del selettore. W4 muse 5: un elemento doppio (una sorgente distratta) non fa
+  // cadere la striscia, che ha le chiavi uniche.
   var items by remember(source, access) { mutableStateOf<List<FluidMediaItem>?>(null) }
-  LaunchedEffect(source, access) {
-    items = try {
-      source.page(request.query(), null, FluidAttachmentPanelDefaults.RecentCount).items.filter { request.accepts(it) }
+  var failed by remember(source, access) { mutableStateOf(false) }
+  var attempt by remember(source, access) { mutableIntStateOf(0) }
+  LaunchedEffect(source, access, attempt) {
+    try {
+      items = source.page(request.query(), null, FluidAttachmentPanelDefaults.RecentCount).items
+        .filter { request.accepts(it) }
+        .distinctBy { it.key }
+      failed = false
+    } catch (e: CancellationException) {
+      throw e
     } catch (_: Exception) {
-      emptyList()
+      failed = true
     }
   }
-  val list = items ?: return
+  val list = items
+  if (list == null) {
+    if (failed) {
+      RecentsUnavailable(source.label, labels) {
+        failed = false
+        attempt++
+      }
+    }
+    return
+  }
   val cellPx = with(LocalDensity.current) { FluidAttachmentPanelDefaults.RecentSize.roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Control)
   val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+  val pending = deliveries.pending
   val atLimit = attached.size + pending.count { it !in attached } >= maxAttachments
   LazyRow(
     Modifier.fillMaxWidth().testTag(FluidAttachmentPanelTags.Recents),
@@ -458,6 +514,7 @@ private fun AttachmentRecents(
       val index = attached.indexOf(item.key)
       val chosen = index >= 0
       val delivering = item.key in pending
+      val delivery = deliveries.looks[item.key]
       val description = remember(item.key, locale) { pickerDescription(item, labels, locale) }
       Box(
         Modifier
@@ -467,6 +524,7 @@ private fun AttachmentRecents(
           .semantics {
             contentDescription = description
             selected = chosen
+            if (delivering) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
           }
           .clickable(
             interactionSource = remember { MutableInteractionSource() },
@@ -475,48 +533,31 @@ private fun AttachmentRecents(
           ) {
             if (chosen) {
               onRemove(item.key)
-            } else if (item.key !in pending) {
-              pending = pending + item.key
-              scope.launch {
-                try {
-                  when (val result = source.deliver(listOf(item), request)) {
-                    is FluidMediaDelivery.Ready -> {
-                      val media = result.media.firstOrNull()
-                      if (media != null) onAttach(media) else notice = FluidMediaPickerNotice(FluidMediaRefusal.NothingAvailable, result.skipped)
-                    }
-                    is FluidMediaDelivery.Refused -> notice = FluidMediaPickerNotice(result.reason, skipped = 0)
-                    is FluidMediaDelivery.NeedsUnlock -> {
-                      val intent = result.unlock
-                      if (intent != null) {
-                        runCatching { unlocker.launch(IntentSenderRequest.Builder(intent.intentSender).build()) }
-                      } else {
-                        source.refresh()
-                      }
-                    }
-                  }
-                } catch (e: CancellationException) {
-                  throw e
-                } catch (_: Exception) {
-                  notice = FluidMediaPickerNotice(FluidMediaRefusal.Failed, skipped = 0)
-                } finally {
-                  pending = pending - item.key
-                }
-              }
+            } else {
+              deliveries.deliver(source, item, request)
             }
           },
       ) {
         val phase = rememberFluidMediaThumbnail(source, item, cellPx)
         FluidAsyncImage(phase, contentDescription = null, modifier = Modifier.fillMaxSize())
-        if (delivering) FluidSpinner(Modifier.align(Alignment.Center), size = 20.dp)
+        if (delivery != null) {
+          // R4: il rumore coi colori della foto che si scioglie in lei, e la barra sul bordo inferiore.
+          FluidDeliveryClock(delivery, reduced) { deliveries.lookDone(item.key, delivery) }
+          val photo = remember(phase) { FluidMediaThumbnails.cached(item, cellPx) }
+          Spacer(Modifier.matchParentSize().fluidDeliveryLook(delivery, photo, placeholder))
+        }
         if (item.kind == FluidMediaKind.Video) {
-          Text(
+          // R4 (controllo 3, difetto 4): la durata sta dove passa la barra e sfuma con lei, col colore letto nel disegno.
+          // Una consegna svelta non la fa lampeggiare, e il tocco non ricompone la cella.
+          BasicText(
             fluidMediaDurationText(item.durationMillis ?: 0L),
-            color = Color.White,
             style = MaterialTheme.typography.labelSmall,
+            color = { Color.White.copy(alpha = 1f - (delivery?.barAlpha ?: 0f)) },
             modifier = Modifier.align(Alignment.BottomStart).padding(5.dp),
           )
         }
-        if (atLimit && !chosen) {
+        // R4: la foto in consegna conta per il tetto ma non si spegne: il velo e' per quelle che non si possono piu' scegliere.
+        if (atLimit && !chosen && !delivering) {
           Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = FluidPreviewGridDefaults.LimitVeilAlpha)))
         }
         FluidSelectionMark(
@@ -543,6 +584,116 @@ private fun AttachmentRecents(
         }
       }
     }
+  }
+}
+
+/** R4 (W3 muse 31): la striscia delle recenti che non è arrivata, con «Riprova», come la griglia del selettore. */
+@Composable
+private fun RecentsUnavailable(sourceLabel: String, labels: FluidMediaLabels, onRetry: () -> Unit) {
+  Row(
+    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    Text(
+      labels.unavailableTitle(sourceLabel),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.weight(1f),
+    )
+    FluidButton(text = labels.retry, onClick = onRetry, style = FluidButtonStyle.Tinted)
+  }
+}
+
+/**
+ * Le consegne della striscia delle recenti (R3, R4): quali foto si stanno consegnando ([pending]), il loro aspetto
+ * ([looks], il rumore e la barra), l'avviso dell'ultima consegna non riuscita ([notice]) e lo sblocco da chiedere
+ * ([unlock]).
+ *
+ * Sta in un ViewModel per W3 muse 33: una rotazione durante una consegna lenta (il NAS, fino a 120 s) la annullava in
+ * silenzio, perché la consegna viveva nello scope della composizione. Ora continua, e la foto arriva all'app ricomposta
+ * ([attach]); se arriva proprio mentre l'app si ricompone, aspetta la composizione nuova. Chiudere il pannello invece
+ * annulla le consegne ([detach]), come prima: una foto toccata e lasciata non arriva più tardi da sola.
+ *
+ * Tutto dal filo principale: il tocco, la fine della consegna (`viewModelScope`, sul principale) e l'orologio dell'aspetto.
+ */
+internal class FluidAttachmentDeliveries : ViewModel() {
+  var pending: Set<String> by mutableStateOf(emptySet())
+    private set
+  val looks: SnapshotStateMap<String, FluidDelivery> = mutableStateMapOf()
+  var notice: FluidMediaPickerNotice? by mutableStateOf(null)
+  var unlock: PendingIntent? by mutableStateOf(null)
+
+  private val jobs = HashMap<String, Job>()
+  private val arrived = ArrayList<FluidPickedMedia>()
+  private var sink: ((FluidPickedMedia) -> Unit)? = null
+
+  /** La composizione che riceve le foto arrivate: anche quelle arrivate mentre non c'era (una rotazione). */
+  fun attach(onAttach: (FluidPickedMedia) -> Unit) {
+    sink = onAttach
+    if (arrived.isNotEmpty()) {
+      val ready = arrived.toList()
+      arrived.clear()
+      ready.forEach(onAttach)
+    }
+  }
+
+  /** La composizione se ne va: con [keep] (una rotazione) le consegne continuano, se no si annullano. */
+  fun detach(keep: Boolean) {
+    sink = null
+    if (keep) return
+    jobs.values.toList().forEach { it.cancel() }
+    jobs.clear()
+    arrived.clear()
+    looks.clear()
+    pending = emptySet()
+  }
+
+  /** Consegna [item]; una foto già in consegna non si consegna una seconda volta. */
+  fun deliver(source: FluidMediaSource, item: FluidMediaItem, request: FluidMediaRequest) {
+    val key = item.key
+    if (key in pending) return
+    val look = FluidDelivery()
+    looks[key] = look
+    pending = pending + key
+    jobs[key] = viewModelScope.launch {
+      try {
+        when (val result = source.deliver(listOf(item), request) { look.progress = it }) {
+          is FluidMediaDelivery.Ready -> {
+            val media = result.media.firstOrNull()
+            if (media != null) {
+              look.delivered = true
+              hand(media)
+            } else {
+              notice = FluidMediaPickerNotice(FluidMediaRefusal.NothingAvailable, result.skipped)
+            }
+          }
+          is FluidMediaDelivery.Refused -> notice = FluidMediaPickerNotice(result.reason, skipped = 0)
+          is FluidMediaDelivery.NeedsUnlock -> {
+            val intent = result.unlock
+            if (intent != null) unlock = intent else source.refresh()
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        notice = FluidMediaPickerNotice(FluidMediaRefusal.Failed, skipped = 0)
+      } finally {
+        look.finished = true
+        pending = pending - key
+        jobs.remove(key)
+      }
+    }
+  }
+
+  /** L'aspetto di [key] ha finito di disegnarsi: si toglie, se è ancora quello ([look]) e non uno nuovo. */
+  fun lookDone(key: String, look: FluidDelivery) {
+    if (looks[key] === look) looks.remove(key)
+  }
+
+  private fun hand(media: FluidPickedMedia) {
+    val to = sink
+    if (to != null) to(media) else arrived += media
   }
 }
 

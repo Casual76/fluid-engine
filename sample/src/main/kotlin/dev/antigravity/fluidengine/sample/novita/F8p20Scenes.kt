@@ -192,9 +192,13 @@ private val NotesSpace = SyncSpaceId("note")
 @Composable
 private fun CapsuleScene(onBack: () -> Unit) {
   val scope = rememberCoroutineScope()
+  // F7.32g · La sincronia finta e l'attesa del relay finto (1,2 s a chiamata) girano su `LocalDemoSyncDispatcher`: di
+  // serie `Default`, come in un'app; nelle prove dei bilanci il filo principale, che avanza coi fotogrammi della prova.
+  // Su `Default` l'attesa andava in tempo vero, e la rotella della barra girava nella posa o no secondo il carico del PC.
+  val work = LocalDemoSyncDispatcher.current
   val nets = remember { FakeNetworks() }
   val relay = remember { FakeSyncRelay(MemorySyncRelay()).apply { latencyMillis = 1_200L } }
-  val sync = remember { FluidSync(InMemorySyncStore(), relay, PlainSealer, node = "telefono", dispatcher = Dispatchers.Default) }
+  val sync = remember { FluidSync(InMemorySyncStore(), relay, PlainSealer, node = "telefono", dispatcher = work) }
   val notes = remember { sync.space(NotesSpace) }
   val network by remember { nets.states }.collectAsState(initial = nets.raw.value)
   val status by sync.status.collectAsState()
@@ -205,7 +209,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
   // La rete del relay finto segue quella senza tenuta (come un socket vero); quando la rete torna si sincronizza (come
   // farebbe WorkManager, con la rete come vincolo).
   LaunchedEffect(nets) { nets.raw.collect { relay.online = it.online } }
-  LaunchedEffect(network.online) { if (network.online) withContext(Dispatchers.Default) { sync.syncAll() } }
+  LaunchedEffect(network.online) { if (network.online) withContext(work) { sync.syncAll() } }
 
   fun choose(next: SimulatedNet) {
     simulated = next
@@ -234,7 +238,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
         online = network.online,
         status = status,
         connected = network.connected,
-        onSyncNow = { withContext(Dispatchers.Default) { sync.syncAll() } },
+        onSyncNow = { withContext(work) { sync.syncAll() } },
         backdrop = pageGlass,
         modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 16.dp),
       )
@@ -255,7 +259,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
           text = "Scrivi una modifica",
           onClick = {
             written++
-            scope.launch(Dispatchers.Default) {
+            scope.launch(work) {
               notes.create { text("titolo", "Nota $written"); longText("testo", "Scritta alle ${System.currentTimeMillis() % 100_000}") }
               delay(700)
               sync.syncAll()
@@ -286,7 +290,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
         )
       }
     }
-    item(key = "avviso") { FluidSyncNotice(status, onRetry = { scope.launch(Dispatchers.Default) { sync.syncAll() } }) }
+    item(key = "avviso") { FluidSyncNotice(status, onRetry = { scope.launch(work) { sync.syncAll() } }) }
     item(key = "cornice") { NotesFrame(ground) }
     item(key = "nota") {
       FluidSectionFootnote(

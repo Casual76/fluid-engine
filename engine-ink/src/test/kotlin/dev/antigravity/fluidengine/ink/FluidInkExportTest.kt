@@ -140,6 +140,21 @@ class FluidInkExportTest {
     assertTrue("il documento si chiude anche se la consegna si ferma", writer.closed)
   }
 
+  @Test fun aClosedSourcePdfDoesNotExportBlankPages() = runBlocking {
+    val pages = FakePages(listOf(Size(300f, 400f)))
+    val sheet = FluidInkSheet.pdf(pages, uri = null)
+    pages.close()
+    val writer = RecordingWriter()
+    val output = ByteArrayOutputStream()
+
+    val error = runCatching { FluidInkExport.pdfWith(sheet, emptyList(), output, 1f, writer) }.exceptionOrNull()
+    assertTrue("esito: $error", error is java.io.IOException)
+    assertTrue(writer.pages.isEmpty())
+    assertFalse(writer.finished)
+    assertTrue(writer.closed)
+    assertEquals(0, output.size())
+  }
+
   @Test fun aCancelledExportClosesThePdf() = runBlocking {
     // La seconda pagina e' lenta (un PDF pesante): l'annullo arriva mentre si disegna.
     val pages = object : InkPdfPages(List(4) { Size(300f, 400f) }) {

@@ -129,6 +129,59 @@ class ScanStateR3Test {
     assertFalse("una pagina senza misure nel PDF", text.contains("/Width -1") || text.contains("/Width 0 "))
   }
 
+  @Test fun laPuliziaInCodaUsaLaFotoSalvata() {
+    val s = FluidScanState(context, scope, FluidScanOptions(filter = FluidScanFilter.Photo), "queue-${UUID.randomUUID()}")
+    val page = onMain {
+      val photo = sheet(640, 800, android.graphics.Color.BLUE)
+      // Il chiamante riusa la sua bitmap dopo che lo scatto ? sul disco, prima che parta il lavoro in coda.
+      s.add(photo, FluidScanQuad.Full)!!.also { photo.eraseColor(android.graphics.Color.RED) }
+    }
+    onMain { withTimeout(20_000) { s.awaitProcessed() } }
+    assertFalse(onMain { s.failed(page.id) })
+    val cleaned = checkNotNull(onMain { s.cleanPage(page.id) })
+    try {
+      val pixel = cleaned.getPixel(cleaned.width / 2, cleaned.height / 2)
+      assertTrue("La pagina deve provenire dallo scatto blu", android.graphics.Color.blue(pixel) > android.graphics.Color.red(pixel))
+    } finally {
+      cleaned.recycle()
+    }
+  }
+
+  @Test fun unaPaginaTroncaConMisureNonFinisceNelPdf() {
+    val s = state()
+    val page = onMain {
+      s.add(sheet(640, 800, android.graphics.Color.LTGRAY), FluidScanQuad.Full)!!.also {
+        withTimeout(20_000) { s.awaitProcessed() }
+      }
+    }
+    val jpeg = clean(s, page.id)
+    // Simula una scrittura interrotta a fine file, dopo l'intestazione e prima del marcatore di fine.
+    val full = jpeg.readBytes()
+    jpeg.writeBytes(full.copyOf(full.size - 2))
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    jpeg.inputStream().use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+    assertTrue(bounds.outWidth > 0 && bounds.outHeight > 0)
+
+    val error = runCatching { onMain { s.export(title = "Tronca") } }.exceptionOrNull()
+    assertEquals(listOf(1), (error as? ScanUnreadablePages)?.pages)
+    assertFalse(File(dir(s), "Tronca.pdf").exists())
+    assertEquals(1, onMain { s.export(title = "Tronca") }.pageCount)
+  }
+
+  @Test fun unaScritturaJpegFallitaLasciaLaCopiaEsistente() {
+    val jpeg = File.createTempFile("scan-existing-", ".jpg", context.cacheDir)
+    val photo = sheet(32, 32, android.graphics.Color.LTGRAY)
+    FluidScanState.writeJpeg(jpeg, photo, 85)
+    val original = jpeg.readBytes()
+    FailingCompressBitmap.failJpegQuality = 85
+
+    val error = runCatching { FluidScanState.writeJpeg(jpeg, photo, 85) }.exceptionOrNull()
+
+    assertTrue(error is IOException)
+    assertTrue("La pagina precedente deve essere ancora su disco", jpeg.isFile)
+    assertArrayEquals(original, jpeg.readBytes())
+  }
+
   // --- Muse 7: il tetto della pulizia --------------------------------------------------------------------------------
 
   /** Quanti fili lavorano adesso a una pagina pulita (decodifica, raddrizzamento, filtro), letti dai loro stack. */

@@ -408,7 +408,8 @@ class FluidViewerPresetsUiTest {
     }
     compose.onNodeWithTag("tile-0").performClick()
     compose.waitForIdle()
-    compose.onNodeWithText("1 di 1").assertIsDisplayed()
+    // R4: un file solo non dice «1 di 1»; il visore è aperto, con «Trova».
+    compose.onAllNodesWithText("1 di 1").assertCountEquals(0)
     compose.onNodeWithContentDescription("Trova").performClick()
     compose.waitForIdle()
     compose.onNode(hasSetTextAction()).performTextInput("lago")

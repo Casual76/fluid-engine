@@ -141,9 +141,7 @@ object Pmx1 {
  * dello spazio all'epoca e i dati associati `"pampa/v1/spazio|<spazio>|<epoca>|<record>|<versione>"`. Dentro c'è la
  * firma di chi scrive, così «aggiunto da Marco» non si falsifica e il server non sa chi ha scritto cosa:
  * `{ "d": dati, "w": codice di chi scrive, "e": sua epoca di lavoro, "s": Ed25519(sign, "pampa/v1/spazio-firma|…|" ‖ d) }`.
- *
- * Nota per il contratto: `e2e.json` dice che `w` è «la radice di chi scrive», il telefono finto del server ci mette il
- * codice. Qui si segue il telefono finto (il codice), ed è scritto nel rapporto di F10.6.
+ * Il campo facoltativo `k` porta le chiavi di lavoro pubbliche di chi scrive, firmate dalla sua radice.
  */
 object SpaceRecordCipher {
   /**
@@ -157,7 +155,7 @@ object SpaceRecordCipher {
   fun seal(key: ByteArray, spaceId: String, epoch: Int, recordId: String, version: Long, data: String, writerCode: String, writer: WorkKeys): ByteArray =
     sealWith(key, spaceId, epoch, recordId, version, data, writerCode, writer, PampaCrypto.random(PampaCrypto.NONCE_BYTES), carryKeys = true)
 
-  /** Con [carryKeys] falso è il record del contratto così com'è (`d`, `w`, `e`, `s`): i vettori del server lo usano. */
+  /** I vettori del server coprono anche il formato precedente, con [carryKeys] falso e i soli campi `d`, `w`, `e`, `s`. */
   internal fun sealWith(key: ByteArray, spaceId: String, epoch: Int, recordId: String, version: Long, data: String, writerCode: String, writer: WorkKeys, nonce: ByteArray, carryKeys: Boolean = false): ByteArray {
     val sig = writer.sign.sign(signatureInput(spaceId, epoch, recordId, version, data))
     val plain = kotlinx.serialization.json.buildJsonObject {

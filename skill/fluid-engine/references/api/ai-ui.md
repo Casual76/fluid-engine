@@ -7,6 +7,19 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `val domani`
 - `fun LazyListScope.fluidAiUiDemoItems()` — La pagina di prova: aureola, card, pannello ancorato, Markdown (con lo stream), bolle e composer, e le impostazioni con dati finti. Chiamala dentro un `FluidScreen`; ognuna delle sezioni si prova anche da sola.
 
+## `engine-ai-ui/aiui/chat/FluidAssistantStatusRow.kt`
+
+- `@Composable fun FluidAssistantStatusRow(step: AiStatusStep, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.bodyMedium, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, iconTint: Color = MaterialTheme.colorScheme.primary, iconSize: Dp = 20.dp)` — La riga chiusa di cosa fa PampAI, per un passo [step] (`AiAssistProgress.steps.last()` di `engine-ai-bridge`): l'icona dell'app dello strumento (Fluid Weather accanto a «Leggo il meteo») o il glifo dell'ambito, e **una riga sola**, troncata coi puntini: la frase fissa, o l'inizio del riassunto del ragionamento quando c'e' (il titolo, se il modello ne mette uno).
+- `data class FluidAssistantReasoningStrings(val worked: String = "Ci ho lavorato %1\$s", val show: String = "Mostra il ragionamento", val hide: String = "Nascondi il ragionamento", val expanded: String = "Aperto", val collapsed: String = "Chiuso", val lessThanSecond: String = "meno di un secondo", val seconds: String = "%1\$d s", val minutes: String = "%1\$d min", val hours: String = "%1\$d h")` — Le parole del ragionamento, coi default italiani e [english]. [worked] ha la durata in `%1$s` («Ci ho lavorato 8 s»: Aria che parla in prima persona, scelta del 28/11); [seconds], [minutes] e [hours] il numero in `%1$d`.
+  - `fun workedFor(millis: Long): String` — «Ci ho lavorato 22 min 10 s»: ore e minuti, minuti e secondi, o secondi (arrotondati per eccesso).
+  - `fun duration(millis: Long): String` — La durata: «meno di un secondo», «8 s», «1 min 5 s», «22 min», «1 h 3 min».
+  - `companion object`
+    - `fun english(): FluidAssistantReasoningStrings`
+- `@Composable fun FluidAssistantReasoning(steps: List<AiStatusStep>, working: Boolean, modifier: Modifier = Modifier, workMillis: Long? = null, headerModifier: Modifier = Modifier, initiallyExpanded: Boolean = false, strings: FluidAssistantReasoningStrings = FluidAssistantReasoningStrings(), style: TextStyle = MaterialTheme.typography.bodyMedium)` — Il ragionamento di PampAI in un'app che le ha chiesto (R4, sul modello di ChatGPT web): un'intestazione che si apre e si chiude al tocco, e sotto la **sequenza** di [steps] (`AiAssistProgress.steps` di `engine-ai-bridge`), in ordine: - i **riassunti** del ragionamento come paragrafi in testo pieno, col titolo (se c'e') come passo breve sopra;
+- `val FluidAssistantStatusShown` — La frase che la riga mostra in questo momento (la frase fissa o l'inizio del riassunto): per le prove, TalkBack non la legge.
+- `val FluidAssistantStatusAppIcon` — Il pacchetto dell'app di cui la riga mostra l'icona, quando l'icona c'e' (non il glifo): per le prove, TalkBack non la legge.
+- `val FluidAssistantReasoningOpen` — Vero sulla sequenza aperta di [FluidAssistantReasoning]: per le prove.
+
 ## `engine-ai-ui/aiui/chat/FluidChatActions.kt`
 
 - `@Composable fun FluidSmallAction(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true)` — Un'azione sotto un messaggio: quarantotto dp di bersaglio, il minimo di Android per un dito (erano 32, poi 44), e icone leggibili, non un grigio al 55% che si perdeva sul fondo. Spenta, l'icona sbiadisce e il tocco non passa.
@@ -204,7 +217,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun row(id: String): String`
   - `fun forgetApp(app: String): String`
   - `fun blockApp(app: String): String`
-- `@Composable fun FluidMemoryPage(memories: List<AiMemory>?, actions: FluidMemoryActions, onBack: (() -> Unit)?, modifier: Modifier = Modifier, strings: FluidMemoryStrings = FluidMemoryStrings(), blockedApps: Set<String> = emptySet(), nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), secretLike: (AiMemory) -> Boolean = { false }, listState: LazyListState = rememberLazyListState(), ambient: FluidAmbient? = remember { FluidAmbient(tone = FluidHeroTone.Pr…, pending: List<AiMemoryNotice> = emptyList(), autoSave: Boolean? = null, exclusions: List<AiMemoryExclusion> = emptyList(), appLabel: (String) -> String? = { null })` — **«Cosa ricordo di te»** (F9.3, F9.3b): la pagina che elenca la memoria e la fa correggere e revocare, sul vetro dell'engine.
+- `@Composable fun FluidMemoryPage(memories: List<AiMemory>?, actions: FluidMemoryActions, onBack: (() -> Unit)?, modifier: Modifier = Modifier, strings: FluidMemoryStrings = FluidMemoryStrings(), blockedApps: Set<String> = emptySet(), nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), secretLike: (AiMemory) -> Boolean = { false }, listState: LazyListState = rememberLazyListState(), ambient: FluidAmbient? = null, pending: List<AiMemoryNotice> = emptyList(), autoSave: Boolean? = null, exclusions: List<AiMemoryExclusion> = emptyList(), appLabel: (String) -> String? = { null })` — **«Cosa ricordo di te»** (F9.3, F9.3b): la pagina che elenca la memoria e la fa correggere e revocare, sul vetro dell'engine.
 
 ## `engine-ai-ui/aiui/memory/FluidMemoryStrings.kt`
 

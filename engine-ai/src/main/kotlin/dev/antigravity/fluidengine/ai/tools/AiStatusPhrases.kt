@@ -1,0 +1,587 @@
+package dev.antigravity.fluidengine.ai.tools
+
+import java.text.Normalizer
+
+/**
+ * Le **frasi fisse** di cosa fa l'assistente, per le righe di stato che PampAI manda alle altre app (R4, scelta di
+ * Alessio del 27/11/2026): «Tante frasi fisse, con i riassunti del thinking generati dai modelli visibili almeno nelle
+ * prime parole, come nelle chat ChatGPT o Claude. E per i tool una piccola frase come "Leggo il meteo" con l'icona di
+ * Fluid Weather accanto».
+ *
+ * Le righe **non contengono mai testo libero**: ne' quello del modello, ne' gli argomenti di un tool (un nome, una
+ * mail, una nota), ne' il nome del modello o del fornitore. Si sceglie da qui:
+ * - **il ragionamento**: [thinking], una frase da un insieme di [ThinkingCount]. **Una sola per ragionamento** (scelta
+ *   di Alessio): si sceglie all'inizio e resta; il ragionamento dopo prende la seguente ([nextThinking]), cosi' una
+ *   domanda non ripete la stessa. Il riassunto del ragionamento, se il modello lo da', va a parte ([thought] e
+ *   [thoughtPreview]);
+ * - **gli strumenti**: [tool] legge il **nome** del tool (un identificatore dello sviluppatore, non testo della
+ *   persona), ne ricava l'ambito (il meteo, i voti, il calendario…) e l'azione (leggere, scrivere, togliere, mandare,
+ *   riprodurre, aprire) e restituisce la frase fissa con la chiave dell'icona ([AiStatusPhrase.icon]). Uno strumento
+ *   fuori catalogo dice «Uso Fluid Weather»: «Uso» col nome dell'app che lo fornisce (scelta di Alessio).
+ *
+ * Le frasi sono in italiano e in inglese (una lingua che comincia per `en`; ogni altra cade sull'italiano, come
+ * `AiAssistTexts`). Le parole sono «a occhio» (27/11/2026): prima persona al presente, come «Leggo il meteo»; quelle
+ * del ragionamento sono **giocose** alla maniera di Claude Code (scelta di Alessio: vivaci ma brevi, mai battute che
+ * sembrino un errore o una presa in giro), coi puntini; quelle degli strumenti sono sobrie e senza.
+ */
+object AiStatusPhrases {
+
+  /** La riga dice che l'assistente pensa ([thinking]). */
+  const val KindThinking = "thinking"
+
+  /** La riga dice che l'assistente usa uno strumento ([tool]). */
+  const val KindTool = "tool"
+
+  /** Le chiavi delle icone di [AiStatusPhrase.icon]: l'app le disegna quando non ha l'icona dell'app. */
+  const val IconThinking = "thinking"
+  const val IconTool = "tool"
+
+  // ── I passi dell'engine (non sono strumenti di un'app): si passano a [tool] col loro nome. ──────────────────────
+
+  /** Legge la pagina che l'app ha mandato. */
+  const val StepPage = "step.page"
+
+  /** Riassume il testo. */
+  const val StepSummarize = "step.summarize"
+
+  /** Riscrive il testo (gli stili di Writing Tools). */
+  const val StepRewrite = "step.rewrite"
+
+  /** Scrive la risposta. */
+  const val StepWrite = "step.write"
+
+  /** Cerca lo strumento giusto (`cerca_strumenti`, `altri_tool`, `apri_categoria`). */
+  const val StepSearchTools = "step.search_tools"
+
+  /** Passa al ragionamento piu' profondo (`modello_avanzato`). */
+  const val StepDeep = "step.deep"
+
+  // ── Il ragionamento ─────────────────────────────────────────────────────────────────────────────────────────
+
+  private val ThinkingIt = listOf(
+    "Rimugino…", "Ci rimugino su…", "Frullo le idee…", "Macino pensieri…", "Sbroglio la matassa…", "Annodo i fili…",
+    "Collego i puntini…", "Metto in fila i pezzi…", "Assemblo i tasselli…", "Accendo la lampadina…", "Spremo le meningi…",
+    "Sgranchisco i neuroni…", "Scaldo i neuroni…", "Faccio girare gli ingranaggi…", "Lucido le idee…", "Distillo le idee…",
+    "Impasto le idee…", "Lascio lievitare l'idea…", "Do forma ai pensieri…", "Tesso il filo…", "Seguo il filo…",
+    "Sciolgo i nodi…", "Peso le parole…", "Cesello la risposta…", "Rifinisco i dettagli…", "Faccio due più due…",
+    "Metto a fuoco…", "Esploro le possibilità…", "Rovisto tra le idee…", "Scarto le ipotesi deboli…", "Allineo i pianeti…",
+    "Ci penso su…", "Faccio ordine nelle idee…", "Trovo la quadra…", "Lavoro di fino…", "Scompongo il problema…",
+    "Ricompongo il puzzle…", "Riordino i pensieri…", "Do una lucidata…", "Accordo le idee…",
+  )
+  private val ThinkingEn = listOf(
+    "Pondering…", "Mulling it over…", "Noodling…", "Percolating…", "Untangling…", "Tying threads…",
+    "Connecting the dots…", "Lining up the pieces…", "Fitting tiles together…", "Lighting the bulb…", "Brainstorming…",
+    "Stretching neurons…", "Warming up neurons…", "Turning the gears…", "Polishing ideas…", "Distilling…",
+    "Kneading ideas…", "Letting it rise…", "Shaping thoughts…", "Weaving…", "Following the thread…",
+    "Untying knots…", "Weighing words…", "Chiseling the answer…", "Fine-tuning…", "Putting two and two together…",
+    "Focusing…", "Exploring options…", "Rummaging through ideas…", "Pruning weak ideas…", "Aligning the stars…",
+    "Thinking it over…", "Tidying up thoughts…", "Squaring it away…", "Crafting…", "Breaking it down…",
+    "Solving the puzzle…", "Sorting thoughts…", "Buffing it up…", "Tuning ideas…",
+  )
+
+  /** Quante frasi del ragionamento ci sono (le stesse in ogni lingua). */
+  val ThinkingCount: Int = ThinkingIt.size
+
+  /** Il passo fra due frasi del ragionamento: primo con [ThinkingCount] (40), quindi il giro le tocca tutte. */
+  private const val ThinkingStride = 7
+
+  /** La frase del ragionamento numero [index] (qualunque intero: si prende il resto). */
+  fun thinking(index: Int, language: String = "it"): String =
+    (if (en(language)) ThinkingEn else ThinkingIt)[Math.floorMod(index, ThinkingCount)]
+
+  /** La prima frase per una domanda: [seed] e' qualcosa della domanda (il suo id), cosi' ogni domanda parte altrove. */
+  fun firstThinking(seed: Int): Int = Math.floorMod(seed, ThinkingCount)
+
+  /** La frase dopo [previous]: mai la stessa, e il giro le tocca tutte prima di ripeterne una. */
+  fun nextThinking(previous: Int): Int = Math.floorMod(previous + ThinkingStride, ThinkingCount)
+
+  /** L'indice di [line] fra le frasi del ragionamento, in una lingua qualunque; null se non e' una di loro. */
+  fun thinkingIndexOf(line: String): Int? {
+    val i = ThinkingIt.indexOf(line).takeIf { it >= 0 } ?: ThinkingEn.indexOf(line).takeIf { it >= 0 }
+    return i
+  }
+
+  // ── Gli strumenti ───────────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * La frase fissa per lo strumento [name] (il nome del tool: `meteo_previsioni`, `evento_crea`, `getForecast`, il nome
+   * con il dominio davanti dei tool delle altre app, un passo `Step*`). Fuori catalogo: «Uso [appName]» («Uso Fluid
+   * Weather»), «Uso un'app» se c'e' l'app ([hasApp]) ma non il suo nome, «Uso uno strumento» senza app. [appName] e' il
+   * nome dell'app (la sua etichetta), mai testo della persona: chi la passa la controlla.
+   */
+  fun tool(name: String, language: String = "it", hasApp: Boolean = false, appName: String? = null): AiStatusPhrase {
+    val english = en(language)
+    Steps[name.trim().lowercase()]?.let { return it.phrase(Action.Read, english) }
+    val tokens = tokens(name)
+    val action = action(tokens)
+    val domain = Domains.firstOrNull { it.matches(tokens) }
+    return domain?.phrase(action, english) ?: generic(english, hasApp || appName != null, appName)
+  }
+
+  /**
+   * La frase fissa per una riga scritta a mano dall'esecutore («Controllo il meteo», «Scrivo a Gemma Rossi»): la riga
+   * stessa se e' una frase di questo catalogo, altrimenti l'ambito e l'azione letti dalle sue parole, come per un nome
+   * di tool. **La riga non esce mai**: esce solo una frase fissa. Senza un ambito riconosciuto: con un'app «Uso
+   * [appName]», senza una frase del ragionamento (chi scrive «Chiedo a un modello» sta pensando).
+   */
+  fun fromLine(line: String, language: String = "it", hasApp: Boolean = false, seed: Int = 0, appName: String? = null): AiStatusPhrase {
+    val clean = line.trim()
+    val english = en(language)
+    thinkingIndexOf(clean)?.let { return AiStatusPhrase(thinking(it, language), IconThinking, KindThinking, known = true) }
+    Known[clean]?.let { return it.domain.phrase(it.action, english) }
+    val tokens = tokens(clean)
+    val action = action(tokens)
+    Domains.firstOrNull { it.matches(tokens) }?.let { return it.phrase(action, english) }
+    if (hasApp || appName != null) return generic(english, true, appName)
+    return AiStatusPhrase(thinking(firstThinking(seed), language), IconThinking, KindThinking, known = false)
+  }
+
+  /** Vero se [line] e' una frase di questo catalogo (in una lingua qualunque); «Uso <app>» no, perche' porta un nome. */
+  fun isPhrase(line: String): Boolean = thinkingIndexOf(line) != null || line in Known || line in GenericLines
+
+  /** Tutte le frasi degli strumenti nella lingua [language], senza doppioni: per le prove e per chi le vuole mostrare. */
+  fun toolLines(language: String = "it"): List<String> {
+    val english = en(language)
+    val out = LinkedHashSet<String>()
+    (Steps.values + Domains).forEach { d -> Action.entries.forEach { a -> out += d.phrase(a, english).line } }
+    out += generic(english, true, null).line
+    out += generic(english, false, null).line
+    return out.toList()
+  }
+
+  // ── Il riassunto del ragionamento ───────────────────────────────────────────────────────────────────────────
+
+  /** Il tetto di [thoughtPreview]: l'inizio, per la riga chiusa (che lo tronca ancora alla sua larghezza). */
+  const val ThoughtMaxChars = 120
+
+  /**
+   * Il tetto di [thought]: qualche paragrafo, quanto si legge nella sequenza aperta. «A occhio» (27/11/2026): un
+   * riassunto di Gemini o di OpenAI e' di solito un titolo e un paragrafo di 300–600 caratteri.
+   */
+  const val ThoughtTextMaxChars = 1_500
+
+  private val LeadingTitle = Regex("^\\s*\\*\\*([^*\\n]{2,160}?)\\*\\*")
+  private val ParagraphBreak = Regex("\\n\\s*\\n")
+
+  /**
+   * Il riassunto del ragionamento [summary] come lo mostra la sequenza aperta: [AiStatusThought.title] il titolo in
+   * grassetto con cui comincia (Gemini e OpenAI ne mettono uno: «**Analizzo il peso del voto**»), [AiStatusThought.text]
+   * il resto a paragrafi (separati da una riga vuota), ognuno su una riga, senza i segni del markdown, al piu' [maxChars]
+   * caratteri tagliati fra due parole («…» in fondo). Null se non resta niente.
+   *
+   * E' solo la forma: le chiavi e i nomi dei modelli li guarda chi manda il riassunto (in `engine-ai-bridge`, che lo
+   * toglie intero piuttosto che riscriverlo).
+   */
+  fun thought(summary: String, maxChars: Int = ThoughtTextMaxChars): AiStatusThought? {
+    val normalized = summary.replace("\r\n", "\n").replace('\r', '\n')
+    val match = LeadingTitle.find(normalized)
+    val title = match?.groupValues?.get(1)?.let { oneLine(it) }?.takeIf { it.isNotEmpty() }
+    val rest = if (match != null) normalized.substring(match.range.last + 1) else normalized
+    var text = rest.split(ParagraphBreak).map { oneLine(it) }.filter { it.isNotEmpty() }.joinToString("\n\n")
+    if (text.length > maxChars) {
+      val cut = text.lastIndexOf(' ', maxChars - 1).takeIf { it > maxChars / 2 } ?: (maxChars - 1)
+      text = text.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-', '\n') + "…"
+    }
+    return if (title == null && text.isEmpty()) null else AiStatusThought(title, text.ifEmpty { null })
+  }
+
+  /** Su una riga, senza i segni del markdown (tolti, non sostituiti: «*peso*:» resta «peso:»). */
+  private fun oneLine(text: String): String = text.replace(Control, " ").replace(Markup, "").replace(Space, " ").trim()
+
+  private val BoldTitle = Regex("\\*\\*([^*\\n]{2,160}?)\\*\\*")
+  /**
+   * I segni del markdown: asterischi, apici inversi, cancelletti, citazioni, tabelle, barrati, i link; il trattino basso
+   * solo ai bordi di una parola (`_corsivo_`), mai dentro (`meteo_previsioni`, e una chiave `gsk_…` resta riconoscibile).
+   */
+  private val Markup = Regex("[*`#>|~]+|(?<![\\p{L}\\p{N}])_+|_+(?![\\p{L}\\p{N}])|\\[(?=[^\\]]*\\]\\()|\\]\\([^)]*\\)")
+  private val Space = Regex("[\\s\\p{Z}]+")
+  private val Control = Regex("[\\p{Cc}\\p{Cf}]")
+
+  /**
+   * Le prime parole del riassunto del ragionamento [summary], su una riga: il titolo in grassetto se il modello ne mette
+   * uno (Gemini e i riassunti di OpenAI cominciano con «**Titolo**»), altrimenti l'inizio del testo; senza i segni del
+   * markdown, senza a capo, al piu' [maxChars] caratteri tagliati fra due parole («…» in fondo). Null se non resta niente.
+   *
+   * E' solo la forma: le chiavi e i nomi dei modelli li guarda chi manda la riga (in `engine-ai-bridge`, che la toglie
+   * intera piuttosto che riscriverla).
+   */
+  fun thoughtPreview(summary: String, maxChars: Int = ThoughtMaxChars): String? {
+    val source = BoldTitle.find(summary)?.groupValues?.get(1) ?: summary
+    val flat = oneLine(source)
+    if (flat.isEmpty()) return null
+    if (flat.length <= maxChars) return flat
+    val cut = flat.lastIndexOf(' ', maxChars - 1).takeIf { it > maxChars / 2 } ?: (maxChars - 1)
+    return flat.substring(0, cut).trimEnd(' ', ',', ';', ':', '.', '-') + "…"
+  }
+
+  // ── dentro ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private fun en(language: String) = language.lowercase().startsWith("en")
+
+  internal enum class Action { Read, Write, Edit, Delete, Send, Play, Stop, Open }
+
+  /** Le parole di un nome o di una riga: minuscole, senza accenti, spezzate su tutto cio' che non e' lettera o cifra e fra `camelCase`. */
+  internal fun tokens(text: String): List<String> {
+    val camel = text.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ")
+    val plain = Normalizer.normalize(camel, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+    return plain.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+  }
+
+  /**
+   * Una regola di parola: `radice` vale per ogni parola che comincia cosi', `=parola` solo per quella parola, `a+b`
+   * quando ci sono tutte e due.
+   */
+  private fun matchesRule(rule: String, tokens: List<String>): Boolean = when {
+    '+' in rule -> rule.split('+').all { part -> matchesRule(part, tokens) }
+    rule.startsWith("=") -> rule.substring(1) in tokens
+    else -> tokens.any { it.startsWith(rule) }
+  }
+
+  private val Verbs: List<Pair<Action, List<String>>> = listOf(
+    Action.Delete to listOf("elimin", "delete", "rimuov", "remove", "cancell", "=togli", "dimentic", "forget", "=annulla",
+      "=cancel", "disattiv", "disable", "chiud", "dismiss", "=clear", "svuot"),
+    Action.Send to listOf("=invia", "=invio", "=send", "=manda", "=mando", "condivid", "=share", "inoltr", "forward", "rispond", "reply", "=chiama",
+      "=call", "pubblic", "=post"),
+    Action.Write to listOf("=crea", "create", "aggiung", "=add", "nuov", "=new", "=salva", "=save", "scriv", "=write",
+      "=imposta", "=set", "prepar", "compose", "=segna", "=mark", "programm", "=registra", "=ricorda", "remember", "genera",
+      "=attiva", "=enable", "=insert", "=put"),
+    Action.Edit to listOf("modific", "=edit", "=update", "=aggiorna", "=cambia", "=change", "spost", "=move", "rinomin",
+      "rename", "posticip", "snooze"),
+    Action.Stop to listOf("=ferma", "=stop", "=pausa", "=pause", "=termina", "=end"),
+    Action.Play to listOf("riprodu", "=play", "=avvia", "=start", "=riprendi", "=resume", "shuffle", "ripet", "=skip",
+      "=next", "=controllo"),
+    Action.Open to listOf("=apri", "=apro", "=open", "=mostra", "=show", "naviga"),
+  )
+
+  private fun action(tokens: List<String>): Action =
+    Verbs.firstOrNull { (_, rules) -> rules.any { matchesRule(it, tokens) } }?.first ?: Action.Read
+
+  /** Le frasi di un ambito in una lingua: [read] sempre, le altre azioni quando hanno una frase loro. */
+  private class Lines(
+    val read: String,
+    val write: String? = null,
+    val edit: String? = null,
+    val delete: String? = null,
+    val send: String? = null,
+    val play: String? = null,
+    val open: String? = null,
+    val stop: String? = null,
+  ) {
+    fun of(action: Action): String = when (action) {
+      Action.Read -> read
+      Action.Write -> write ?: read
+      Action.Edit -> edit ?: write ?: read
+      Action.Delete -> delete ?: write ?: read
+      Action.Send -> send ?: write ?: read
+      Action.Play -> play ?: read
+      Action.Stop -> stop ?: play ?: read
+      Action.Open -> open ?: read
+    }
+  }
+
+  private class Domain(val id: String, val icon: String, val rules: List<String>, val italian: Lines, val english: Lines) {
+    fun matches(tokens: List<String>) = rules.any { rule -> matchesRule(rule, tokens) }
+    fun phrase(action: Action, inEnglish: Boolean) =
+      AiStatusPhrase((if (inEnglish) english else italian).of(action), icon, KindTool, known = true)
+  }
+
+  /** Fuori catalogo: «Uso Fluid Weather» col nome dell'app, «Uso un'app» senza il nome, «Uso uno strumento» senza app. */
+  private fun generic(english: Boolean, hasApp: Boolean, appName: String?): AiStatusPhrase {
+    val line = when {
+      appName != null -> if (english) "Using $appName" else "Uso $appName"
+      hasApp -> if (english) "Using an app" else "Uso un'app"
+      else -> if (english) "Using a tool" else "Uso uno strumento"
+    }
+    return AiStatusPhrase(line, IconTool, KindTool, known = false)
+  }
+
+  private val GenericLines: Set<String> = buildSet {
+    for (english in listOf(false, true)) {
+      add(generic(english, true, null).line)
+      add(generic(english, false, null).line)
+    }
+  }
+
+  private val Steps: Map<String, Domain> = listOf(
+    Domain(StepPage, "page", emptyList(), Lines("Leggo la pagina"), Lines("Reading the page")),
+    Domain(StepSummarize, "summary", emptyList(), Lines("Riassumo il testo"), Lines("Summarizing the text")),
+    Domain(StepRewrite, "rewrite", emptyList(), Lines("Riscrivo il testo"), Lines("Rewriting the text")),
+    Domain(StepWrite, "write", emptyList(), Lines("Scrivo la risposta"), Lines("Writing the answer")),
+    Domain(StepSearchTools, "search", emptyList(), Lines("Cerco lo strumento giusto"), Lines("Finding the right tool")),
+    Domain(StepDeep, "thinking", emptyList(), Lines("Ci penso più a fondo"), Lines("Thinking it through more deeply")),
+  ).associateBy { it.id }
+
+  /**
+   * Gli ambiti, **dal piu' specifico**: vince il primo che riconosce una parola del nome. Coprono gli strumenti
+   * dell'engine (i passi, la ricerca dei tool, la memoria), di PampAI (telefono, musica, sveglie, contatti…), delle app
+   * Pampa (ClasseViva, Fluid Weather, Fluid Transit, Pampa Notes, Pampa Mail, MyCloud Gallery, Universal Converter) e
+   * dei connettori piu' comuni (GitHub, Notion, Slack, Linear, Jira, Google).
+   */
+  private val Domains: List<Domain> = listOf(
+    Domain("search_tools", "search", listOf("strument", "=tool", "=tools", "categori", "sottocategori"),
+      Lines("Cerco lo strumento giusto"), Lines("Finding the right tool")),
+    Domain("deep", "thinking", listOf("modello+avanzat", "=deep", "=reasoning"),
+      Lines("Ci penso più a fondo"), Lines("Thinking it through more deeply")),
+    Domain("conversations", "chat", listOf("conversazion", "conversation", "=chats"),
+      Lines("Cerco nelle conversazioni"), Lines("Searching past chats")),
+    Domain("usage", "usage", listOf("consum", "=usage", "=quota"),
+      Lines("Controllo i consumi"), Lines("Checking usage")),
+    Domain("help", "help", listOf("aiut", "=help", "=guida", "=guide", "manual", "faq"),
+      Lines("Leggo la guida"), Lines("Reading the guide")),
+    Domain("translate", "translate", listOf("tradu", "translat"),
+      Lines("Traduco"), Lines("Translating")),
+    Domain("screenshot", "screen", listOf("screenshot", "=cattura"),
+      Lines("Faccio uno screenshot"), Lines("Taking a screenshot")),
+    Domain("screen", "screen", listOf("schermo", "=screen"),
+      Lines("Guardo lo schermo"), Lines("Looking at the screen")),
+    Domain("flashlight", "flashlight", listOf("torcia", "flashlight", "=torch"),
+      Lines("Uso la torcia"), Lines("Using the flashlight")),
+    Domain("battery", "battery", listOf("batteri", "battery", "=ricarica", "charging"),
+      Lines("Controllo la batteria"), Lines("Checking the battery")),
+    Domain("brightness", "device", listOf("luminos", "brightness"),
+      Lines("Controllo la luminosità", "Regolo la luminosità"), Lines("Checking the brightness", "Adjusting the brightness")),
+    Domain("volume", "volume", listOf("=volume", "=audio_level"),
+      Lines("Controllo il volume", "Regolo il volume"), Lines("Checking the volume", "Adjusting the volume")),
+    Domain("ringer", "volume", listOf("suoner", "ringer", "silenzios", "vibraz", "=vibrate"),
+      Lines("Controllo la suoneria", "Cambio la suoneria"), Lines("Checking the ringer", "Changing the ringer")),
+    Domain("dnd", "dnd", listOf("disturb", "=dnd", "=focus"),
+      Lines("Controllo Non disturbare", "Imposto Non disturbare"), Lines("Checking Do Not Disturb", "Setting Do Not Disturb")),
+    Domain("device", "device", listOf("dispositiv", "device", "=telefono", "=phone", "rotazion", "rotation", "=wifi", "bluetooth",
+      "connession", "connectivity", "=rete", "=network", "memoria+dispositiv", "=storage", "spazio"),
+      Lines("Controllo il telefono", "Regolo il telefono"), Lines("Checking the phone", "Adjusting the phone")),
+    Domain("memory", "memory", listOf("ricord", "memori", "memory", "memories", "remember", "dimentic", "forget"),
+      Lines("Consulto i ricordi", "Mi segno un ricordo", "Correggo un ricordo", "Dimentico un ricordo"),
+      Lines("Checking memories", "Saving a memory", "Fixing a memory", "Forgetting a memory")),
+    Domain("call", "call", listOf("chiamat", "=chiama", "=call", "=calls", "telefonat", "registro+chiamat"),
+      Lines("Guardo le chiamate", "Preparo la chiamata", send = "Preparo la chiamata"),
+      Lines("Checking calls", "Getting the call ready", send = "Getting the call ready")),
+    Domain("weather", "weather", listOf("meteo", "weather", "forecast", "previsio", "pioggi", "=rain", "temperatur",
+      "=vento", "=wind", "umidit", "humidity", "=uv", "allert", "neve", "=snow"),
+      Lines("Leggo il meteo", "Salvo la località del meteo", delete = "Tolgo una località del meteo"),
+      Lines("Reading the weather", "Saving a weather place", delete = "Removing a weather place")),
+    Domain("grades", "grades", listOf("=voti", "=voto", "grade", "pagell", "valutazion", "=media+voti", "scrutin"),
+      Lines("Controllo i voti"), Lines("Checking grades")),
+    Domain("homework", "homework", listOf("compit", "homework", "assignment", "=test", "interrogaz"),
+      Lines("Guardo i compiti"), Lines("Checking homework")),
+    Domain("absences", "school", listOf("assenz", "absence", "giustific", "presenz", "attendance"),
+      Lines("Controllo le assenze", "Giustifico un'assenza"), Lines("Checking absences", "Justifying an absence")),
+    Domain("lessons", "school", listOf("lezion", "lesson", "materi", "subject", "=orario+scuol", "timetable", "argoment"),
+      Lines("Guardo le lezioni"), Lines("Checking lessons")),
+    Domain("school", "school", listOf("scuol", "school", "registro", "classevi", "docent", "teacher", "bachec", "circolar",
+      "=note+disciplinar", "studen", "=classe"),
+      Lines("Guardo il registro"), Lines("Checking the school register")),
+    Domain("alarm", "alarm", listOf("svegli", "alarm"),
+      Lines("Guardo le sveglie", "Imposto una sveglia", "Sposto la sveglia", "Spengo una sveglia"),
+      Lines("Checking alarms", "Setting an alarm", "Moving the alarm", "Turning off an alarm")),
+    Domain("timer", "timer", listOf("timer", "cronometr", "stopwatch", "countdown", "=conto+rovescia"),
+      Lines("Guardo i timer", "Avvio un timer", "Cambio un timer", "Tolgo un timer", play = "Avvio un timer", stop = "Fermo un timer"),
+      Lines("Checking timers", "Starting a timer", "Changing a timer", "Removing a timer", play = "Starting a timer", stop = "Stopping a timer")),
+    Domain("calendar", "calendar", listOf("calendar", "=evento", "=eventi", "=event", "=events", "agenda", "appuntament",
+      "appointment", "riunion", "meeting", "impegn"),
+      Lines("Guardo il calendario", "Aggiungo un evento", "Modifico un evento", "Tolgo un evento", "Invio un invito"),
+      Lines("Checking the calendar", "Adding an event", "Changing an event", "Removing an event", "Sending an invite")),
+    Domain("shopping", "shopping", listOf("=spesa", "shopping", "carrell", "=cart", "acquist", "=ordine", "=ordini", "=order", "=orders"),
+      Lines("Guardo la lista della spesa", "Aggiungo alla spesa", delete = "Tolgo dalla spesa"),
+      Lines("Checking the shopping list", "Adding to the shopping list", delete = "Removing from the shopping list")),
+    Domain("tasks", "tasks", listOf("=ticket", "=tickets", "=jira", "=linear", "=issue", "=issues", "=todoist", "=asana", "=trello"),
+      Lines("Guardo le attività", "Creo un'attività", "Aggiorno un'attività", "Chiudo un'attività"),
+      Lines("Checking tasks", "Creating a task", "Updating a task", "Closing a task")),
+    Domain("reminders", "reminders", listOf("promemori", "reminder", "=todo", "=todos", "attivit", "checklist", "=lista", "=list+todo"),
+      Lines("Guardo i promemoria", "Aggiungo un promemoria", "Modifico un promemoria", "Tolgo un promemoria"),
+      Lines("Checking reminders", "Adding a reminder", "Changing a reminder", "Removing a reminder")),
+    Domain("dates", "calendar", listOf("=data+calcol", "=date", "=dates", "=giorni", "=days", "festivit", "holiday"),
+      Lines("Calcolo le date"), Lines("Working out dates")),
+    Domain("time", "time", listOf("fuso", "timezone", "=ora", "=ore", "orolog", "=clock", "=time", "=now"),
+      Lines("Guardo l'ora"), Lines("Checking the time")),
+    Domain("mail", "mail", listOf("mail", "email", "=posta", "inbox", "gmail", "outlook", "=pec"),
+      Lines("Leggo la posta", "Preparo una mail", "Sistemo la posta", "Cancello una mail", "Invio la mail"),
+      Lines("Reading mail", "Drafting an email", "Tidying the inbox", "Deleting an email", "Sending the email")),
+    Domain("messages", "chat", listOf("messagg", "message", "=sms", "=chat", "whatsapp", "telegram", "slack", "discord", "=teams"),
+      Lines("Leggo i messaggi", "Preparo un messaggio", delete = "Cancello un messaggio", send = "Invio un messaggio"),
+      Lines("Reading messages", "Drafting a message", delete = "Deleting a message", send = "Sending a message")),
+    Domain("contacts", "person", listOf("contatt", "contact", "rubric", "=persona", "=persone", "people", "=person", "compleann", "birthday"),
+      Lines("Cerco nei contatti", "Salvo un contatto", "Aggiorno un contatto", "Tolgo un contatto"),
+      Lines("Searching contacts", "Saving a contact", "Updating a contact", "Removing a contact")),
+    Domain("notes", "notes", listOf("=note", "=nota", "notes", "notebook", "appunt", "quadern", "=memo", "taccuin", "=keep"),
+      Lines("Cerco nelle note", "Scrivo una nota", "Modifico una nota", "Tolgo una nota", "Condivido una nota"),
+      Lines("Searching notes", "Writing a note", "Editing a note", "Removing a note", "Sharing a note")),
+    Domain("imagegen", "image", listOf("genera+immagin", "generat+image", "disegn", "=draw", "illustraz", "=dalle", "=imagen"),
+      Lines("Creo un'immagine"), Lines("Creating an image")),
+    Domain("photos", "photos", listOf("=foto", "photo", "immagin", "=image", "=images", "galler", "=album", "=albums", "=video",
+      "=videos", "scatt", "picture", "=selfie"),
+      Lines("Cerco nelle foto", "Sistemo le foto", "Sistemo le foto", "Tolgo delle foto", "Condivido una foto"),
+      Lines("Searching photos", "Organizing photos", "Organizing photos", "Removing photos", "Sharing a photo")),
+    Domain("music", "music", listOf("musica", "music", "=brano", "=brani", "=song", "=songs", "playlist", "canzon", "=radio",
+      "artist", "podcast", "spotify", "=media", "=traccia", "=track", "riproduzion"),
+      Lines("Cerco la musica", "Salvo il brano", play = "Metto la musica", open = "Apro la musica", stop = "Metto in pausa la musica"),
+      Lines("Looking for music", "Saving the track", play = "Playing music", open = "Opening music", stop = "Pausing the music")),
+    Domain("route", "route", listOf("itinerar", "percors", "viaggi", "journey", "=route", "=routes", "direction", "naviga", "tragitt", "=trip"),
+      Lines("Cerco il percorso", "Salvo il percorso", play = "Avvio la navigazione", open = "Avvio la navigazione", stop = "Fermo la navigazione"),
+      Lines("Finding the route", "Saving the route", play = "Starting navigation", open = "Starting navigation", stop = "Stopping navigation")),
+    Domain("transit", "transit", listOf("trasport", "transit", "=bus", "autobus", "=tram", "=metro", "=treno", "=treni", "=train",
+      "fermat", "=linea", "=linee", "=line", "passagg", "partenz", "departure", "=corsa", "=corse", "ritard", "=mezzi",
+      "=orari", "=live", "routine"),
+      Lines("Guardo gli orari dei mezzi", "Salvo una fermata", delete = "Tolgo una fermata"),
+      Lines("Checking transit times", "Saving a stop", delete = "Removing a stop")),
+    Domain("position", "location", listOf("posizion", "location", "=gps", "=dove", "=where", "my+location"),
+      Lines("Guardo la posizione"), Lines("Checking the location")),
+    Domain("places", "map", listOf("luog", "=place", "=places", "indirizz", "address", "mappa", "=map", "=maps", "=posti", "=posto",
+      "vicin", "nearby", "geocod", "ristorant", "negoz"),
+      Lines("Cerco il luogo", "Salvo il posto", delete = "Tolgo un posto", open = "Apro la mappa"),
+      Lines("Finding the place", "Saving the place", delete = "Removing a place", open = "Opening the map")),
+    Domain("health", "health", listOf("salut", "health", "=passi", "=steps", "sonno", "=sleep", "battit", "heart", "allenament",
+      "workout", "calori", "fitness", "=peso", "=weight"),
+      Lines("Controllo i dati di salute", "Registro un dato di salute"), Lines("Checking health data", "Logging health data")),
+    Domain("scan", "scan", listOf("scansion", "=scan", "=scanner", "=ocr", "=qr", "barcod", "codice+barre"),
+      Lines("Leggo la scansione"), Lines("Reading the scan")),
+    Domain("transcribe", "mic", listOf("trascri", "transcri", "dettat", "dictat"),
+      Lines("Trascrivo l'audio"), Lines("Transcribing the audio")),
+    Domain("recording", "mic", listOf("registrazion", "recording", "=audio", "=voce", "=voice", "vocal", "microfon"),
+      Lines("Ascolto la registrazione", "Registro l'audio"), Lines("Listening to the recording", "Recording audio")),
+    Domain("convert", "convert", listOf("conver", "convert", "formato", "=format", "=unita", "=units", "=unit",
+      "misur", "measure"),
+      Lines("Faccio la conversione", delete = "Fermo la conversione", open = "Apro il convertitore", stop = "Fermo la conversione"),
+      Lines("Converting", delete = "Stopping the conversion", open = "Opening the converter", stop = "Stopping the conversion")),
+    Domain("currency", "money", listOf("valut", "currency", "=cambio", "exchange", "=euro", "=dollari"),
+      Lines("Controllo il cambio"), Lines("Checking exchange rates")),
+    Domain("calc", "calculate", listOf("calcol", "calculat", "=math", "=conti", "percentual", "percent", "=somma", "=sum"),
+      Lines("Faccio due conti"), Lines("Doing the math")),
+    Domain("finance", "money", listOf("=spese", "expense", "budget", "=conto", "=bank", "banca", "bancari",
+      "pagament", "payment", "=saldo", "balance", "fattur", "invoice", "abbonament", "subscription"),
+      Lines("Controllo le spese", "Registro una spesa"), Lines("Checking expenses", "Logging an expense")),
+    Domain("download", "download", listOf("scaric", "download", "=pacchetto", "=package"),
+      Lines("Scarico un file"), Lines("Downloading a file")),
+    Domain("docs", "docs", listOf("notion", "confluence", "=docs", "=doc", "document", "=wiki", "=gdoc", "=sheet", "=sheets",
+      "foglio", "spreadsheet", "presentazion", "=slides"),
+      Lines("Cerco nei documenti", "Scrivo un documento", "Modifico un documento", "Tolgo un documento", "Condivido un documento"),
+      Lines("Searching documents", "Writing a document", "Editing a document", "Removing a document", "Sharing a document")),
+    Domain("files", "folder", listOf("=file", "=files", "cartell", "folder", "archivi", "=drive", "dropbox", "onedrive", "=pdf",
+      "allegat", "attachment", "=zip"),
+      Lines("Cerco nei file", "Salvo il file", "Sposto il file", "Tolgo un file", "Condivido un file", open = "Apro il file"),
+      Lines("Searching files", "Saving the file", "Moving the file", "Removing a file", "Sharing a file", open = "Opening the file")),
+    Domain("code", "code", listOf("github", "gitlab", "bitbucket", "=repo", "=repos", "repositor", "=pull", "=commit", "=commits",
+      "=branch", "codic", "=code", "=codebase"),
+      Lines("Guardo il codice", "Apro una proposta di modifica", "Aggiorno il codice"),
+      Lines("Looking at the code", "Opening a change", "Updating the code")),
+    Domain("wiki", "web", listOf("wikipedi", "enciclopedi", "encyclopedia"),
+      Lines("Leggo Wikipedia"), Lines("Reading Wikipedia")),
+    Domain("definition", "book", listOf("definizion", "definition", "dizionari", "dictionary", "significat", "meaning",
+      "sinonim", "synonym", "vocabolari"),
+      Lines("Cerco la definizione"), Lines("Looking up the definition")),
+    Domain("news", "news", listOf("notizi", "=news", "giornal", "headline", "titoli"),
+      Lines("Leggo le notizie"), Lines("Reading the news")),
+    Domain("sport", "sport", listOf("=sport", "sports", "partit", "=match", "classific", "standing", "calcio", "football",
+      "campionat", "risultati+partit"),
+      Lines("Controllo i risultati"), Lines("Checking the scores")),
+    Domain("recipes", "food", listOf("ricett", "recipe", "cucin", "=cook", "cooking", "ingredient"),
+      Lines("Cerco una ricetta"), Lines("Looking for a recipe")),
+    Domain("books", "book", listOf("=libro", "=libri", "=book", "=books", "lettur", "=ebook", "=kindle"),
+      Lines("Cerco nei libri"), Lines("Searching books")),
+    Domain("web", "web", listOf("=web", "internet", "=sito", "=siti", "=site", "website", "=url", "=browse", "browser", "=link",
+      "=google", "=bing", "=search+web", "=fetch"),
+      Lines("Cerco sul web", open = "Apro la pagina web"), Lines("Searching the web", open = "Opening the web page")),
+    Domain("page", "page", listOf("pagin", "=page"),
+      Lines("Leggo la pagina"), Lines("Reading the page")),
+    Domain("notifications", "notifications", listOf("notific", "notification", "=avvisi", "=alerts"),
+      Lines("Guardo le notifiche", delete = "Chiudo una notifica"), Lines("Checking notifications", delete = "Dismissing a notification")),
+    Domain("widget", "widget", listOf("widget"),
+      Lines("Guardo il widget", "Aggiorno il widget"), Lines("Checking the widget", "Updating the widget")),
+    Domain("updates", "update", listOf("aggiornament", "=updates", "=store", "=versione", "=version", "=release"),
+      Lines("Controllo gli aggiornamenti"), Lines("Checking for updates")),
+    Domain("account", "account", listOf("=account", "profil", "=login", "accesso", "passkey", "=password", "abbonat"),
+      Lines("Controllo l'account"), Lines("Checking the account")),
+    Domain("settings", "settings", listOf("impostazion", "setting", "preferenz", "preference", "=config", "configuraz", "=opzioni"),
+      Lines("Controllo le impostazioni", "Cambio un'impostazione", open = "Apro le impostazioni"),
+      Lines("Checking settings", "Changing a setting", open = "Opening settings")),
+    Domain("share", "share", listOf("condivi", "=share", "=sharing"),
+      Lines("Preparo la condivisione"), Lines("Getting it ready to share")),
+    Domain("summary", "summary", listOf("riassu", "summar", "sintesi", "=tldr"),
+      Lines("Riassumo il testo"), Lines("Summarizing the text")),
+    Domain("rewrite", "rewrite", listOf("riscriv", "rewrit", "corregg", "proofread", "riformul", "rephrase"),
+      Lines("Riscrivo il testo"), Lines("Rewriting the text")),
+    Domain("answer", "write", listOf("=risposta", "=answer"),
+      Lines("Scrivo la risposta"), Lines("Writing the answer")),
+    Domain("apps", "apps", listOf("=app", "=apps", "applicazion", "install", "primo+piano", "=launcher"),
+      Lines("Guardo le app", open = "Apro l'app"), Lines("Checking apps", open = "Opening the app")),
+  )
+
+  /** Ogni frase del catalogo, con l'ambito e l'azione: per riconoscere una riga gia' fissa ([fromLine], [isPhrase]). */
+  private class KnownLine(val domain: Domain, val action: Action)
+
+  private val Known: Map<String, KnownLine> = buildMap {
+    for (d in Steps.values + Domains) for (a in Action.entries) for (english in listOf(true, false)) {
+      val line = d.phrase(a, english).line
+      if (line !in this) put(line, KnownLine(d, a))
+    }
+  }
+}
+
+/**
+ * Una riga di stato fissa: [line], le parole; [icon], la chiave dell'icona da disegnare quando non c'e' quella
+ * dell'app (`weather`, `grades`, `calendar`, `mail`…, `tool` per uno strumento fuori catalogo, `thinking`); [kind],
+ * [AiStatusPhrases.KindThinking] o [AiStatusPhrases.KindTool]; [known], falso per la frase generica («Uso …»).
+ */
+data class AiStatusPhrase(val line: String, val icon: String, val kind: String, val known: Boolean = true)
+
+/** Il riassunto del ragionamento a pezzi ([AiStatusPhrases.thought]): il titolo, se c'e', e i paragrafi. */
+data class AiStatusThought(val title: String?, val text: String?)
+
+/**
+ * Un passo del lavoro dell'assistente, nella **sequenza** che le app mostrano quando si apre il ragionamento (R4,
+ * scelta di Alessio del 27/11/2026, sul modello di ChatGPT web): i riassunti del ragionamento come paragrafi, i passi
+ * brevi come righe, gli strumenti come righe con l'icona.
+ *
+ * - [kind]: [AiStatusPhrases.KindThinking] (un ragionamento) o [AiStatusPhrases.KindTool] (uno strumento);
+ * - [line]: la frase fissa («Rimugino…», «Leggo il meteo», «Uso Fluid Weather»);
+ * - [app]: il pacchetto dell'app dello strumento, per l'icona; [icon]: la chiave del glifo quando l'icona non c'e';
+ * - [title] e [text]: il riassunto del ragionamento, quando il modello lo da' (il titolo diventa un passo breve, il
+ *   testo un paragrafo).
+ *
+ * Kotlin puro: lo scrive `engine-ai-bridge` (`AiAssistProgress.steps`) e lo disegna `engine-ai-ui`
+ * (`FluidAssistantReasoning`).
+ */
+data class AiStatusStep(
+  val kind: String,
+  val line: String,
+  val app: String? = null,
+  val icon: String? = null,
+  val title: String? = null,
+  val text: String? = null,
+) {
+  /** Un ragionamento (non uno strumento). */
+  val thinking: Boolean get() = kind == AiStatusPhrases.KindThinking
+
+  /** Vero se c'e' un riassunto del ragionamento da mostrare. */
+  val hasThought: Boolean get() = title != null || text != null
+
+  companion object {
+    /** Quanti passi tiene una sequenza: oltre, i piu' vecchi lasciano il posto. Una domanda dura al piu' 120 s. */
+    const val MaxSteps = 300
+
+    /**
+     * Vero se [next] continua [last] invece di aggiungersi: lo stesso ragionamento (la stessa frase) senza un
+     * riassunto nuovo, o col riassunto di prima che cresce (comincia come il precedente, con lo stesso titolo).
+     */
+    fun continues(last: AiStatusStep, next: AiStatusStep): Boolean {
+      if (!last.thinking || !next.thinking || last.line != next.line) return false
+      if (!next.hasThought || !last.hasThought) return true
+      if (next.title != last.title) return false
+      val before = last.text ?: return true
+      return next.text?.startsWith(before.removeSuffix("…")) == true
+    }
+
+    /**
+     * [steps] con [next] in coda: un ragionamento che continua prende il posto dell'ultimo passo (tenendo il riassunto se
+     * il nuovo non ne ha), un passo uguale all'ultimo non si ripete, e oltre [MaxSteps] i piu' vecchi lasciano il posto.
+     */
+    fun append(steps: List<AiStatusStep>, next: AiStatusStep): List<AiStatusStep> {
+      val last = steps.lastOrNull() ?: return listOf(next)
+      if (next == last) return steps
+      if (continues(last, next)) {
+        val merged = if (next.hasThought) next else next.copy(title = last.title, text = last.text)
+        return steps.dropLast(1) + merged
+      }
+      return (steps + next).takeLast(MaxSteps)
+    }
+  }
+}

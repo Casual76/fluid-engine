@@ -147,6 +147,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveFilter
 import dev.antigravity.fluidengine.ui.glass.field.GlassBackdropStats
 import dev.antigravity.fluidengine.ui.glass.field.GlassProbeGroupReading
 import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
+import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
@@ -427,9 +428,14 @@ fun FluidGlassContainer(
   val ink = rememberGlassInk(large)
   if (probes) ink.bind(adaptive, darkSide) else ink.unbind()
   state.adaptive = if (probes) adaptive else null
-  // F7.33c (D7): il gruppo legge la lettura prima del filtro; a cavallo di un confine vince il tema.
+  // F7.33d: ospitato da una barra (la striscia della barra in alto, `GlassSharedHost`) il contenitore non misura, e il
+  // contenuto dei suoi pezzi svanisce e risale con l'inchiostro della barra. Prima restava pieno: sul Tab S9 il simbolo
+  // bianco dei tasti del visore restava fino al cambio e il nero compariva intero in un fotogramma.
+  state.hostFade = if (probes) null else outerShared?.fade
+  // F7.33c (D7): il gruppo legge la lettura prima del filtro; a cavallo di un confine vince il tema. F7.33d (D9, scelta
+  // di Alessio: B): il tema dell'app, anche sopra una superficie nera dei media (il visore delle foto).
   val groupReading = remember(state, adaptive) { FluidGlassGroupReading(state, adaptive) }
-  groupReading.darkTheme = darkSide
+  groupReading.darkTheme = LocalFluidThemeSides.current?.isDark ?: darkSide
   probe.group = if (probes) groupReading else null
   val shared = remember(adaptive) { GlassSharedHost { adaptive.inkAlpha() } }
   val backdrop = currentGlassBackdrop()
@@ -2600,6 +2606,12 @@ internal class FluidGlassContainerState {
   /** Lo stato adattivo del contenitore, se misura: i tasti dell'engine che ci stanno dentro ci legano il loro inchiostro. */
   var adaptive: GlassAdaptiveState? = null
 
+  /**
+   * F7.33d · La dissolvenza dell'inchiostro di chi ospita il contenitore quando lui non misura (la barra in alto,
+   * `GlassSharedHost.fade`), letta in disegno da [contentFade]. Null se il contenitore misura da sé, o fuori da una barra.
+   */
+  var hostFade: (() -> Float)? = null
+
   /** Se il grappolo più grande è un grande (scurisce in continuo invece di girare). */
   var large: Boolean by mutableStateOf(false)
     private set
@@ -2821,8 +2833,11 @@ internal class FluidGlassContainerState {
   /** Il riquadro della sonda unica (F3-g), in pixel del nodo del contenitore; letto dalla sonda sotto osservazione. */
   fun probeRegion(): Rect? = probeRect
 
-  /** La dissolvenza dell'inchiostro dei pezzi al giro, in disegno: uno senza la decisione del contenitore. */
-  fun contentFade(): Float = adaptive?.inkAlpha() ?: 1f
+  /**
+   * La dissolvenza dell'inchiostro dei pezzi al giro, in disegno: quella del contenitore se misura, se no quella di chi
+   * lo ospita ([hostFade], F7.33d), uno senza decisione.
+   */
+  fun contentFade(): Float = adaptive?.inkAlpha() ?: hostFade?.invoke() ?: 1f
 
   /** Il progresso del viaggio per Fluid-physics: letto in disegno dalla guida esterna. */
   val progressNow: () -> Float = { travelProgress.floatValue }

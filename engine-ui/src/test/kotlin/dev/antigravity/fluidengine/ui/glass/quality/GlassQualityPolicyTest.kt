@@ -384,8 +384,12 @@ class GlassQualityPolicyTest {
     assertNull(r.window(false))
   }
 
-  @Test fun backgroundDisplayRefreshAndClockRestartEachDiscardPartialHistory() {
-    for (change in listOf("background", "display", "refresh", "clock")) {
+  /**
+   * F7.26h2 (review R4, Muse, P1): la finestra in fondo, un altro display e l'orologio che riparte buttano la storia; un
+   * cambio di sola frequenza no (vedi sotto).
+   */
+  @Test fun backgroundDisplayAndClockRestartEachDiscardPartialHistory() {
+    for (change in listOf("background", "display", "clock")) {
       val r = Run(shader = null)
       r.window()
       r.timely(3600)
@@ -398,7 +402,6 @@ class GlassQualityPolicyTest {
           r.window()
         }
         "display" -> { r.display++; r.window() }
-        "refresh" -> { r.period = 16_666_667; r.window() }
         "clock" -> { r.now = 0; r.window() }
       }
       assertNull(r.window(false))
@@ -406,6 +409,19 @@ class GlassQualityPolicyTest {
       r.recoveryFrames()
       assertEquals(change, GlassQualityReason.SettledRecovery, r.window(false))
     }
+  }
+
+  /**
+   * F7.26h2 (review R4, Muse, P1): un cambio di sola frequenza (un pannello adattivo, il Tab S9 a 30 Hz da fermo) rompe la
+   * serie dei ritardi ma tiene i trenta secondi e le finestre buone. Fino a F7.26h li buttava, come un altro display.
+   */
+  @Test fun aRefreshChangeKeepsTheEarnedHistory() {
+    val r = Run(shader = null)
+    r.window()
+    r.timely(3600)
+    r.period = 16_666_667
+    r.window()
+    assertEquals("i trenta secondi già fatti restano dopo il cambio di frequenza", GlassQualityReason.SettledRecovery, r.window(false))
   }
 
   @Test fun oldAndFutureCallbacksAreIgnoredAndSilentTimeDoesNotEarnRecovery() {

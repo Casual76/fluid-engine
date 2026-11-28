@@ -5,7 +5,8 @@
       "audiences": {
         "sync": [
           "sync.places",
-          "sync.backup"
+          "sync.backup",
+          "sync.data"
         ],
         "persone": [
           "persone"
@@ -30,8 +31,7 @@
       "audiences": {
         "sync": [
           "sync.data",
-          "sync.backup",
-          "sync.places"
+          "sync.backup"
         ]
       },
       "googleServices": [
@@ -43,8 +43,7 @@
       "name": "ClasseViva Expressive",
       "audiences": {
         "sync": [
-          "sync.backup",
-          "sync.places"
+          "sync.backup"
         ]
       },
       "googleServices": []
@@ -54,8 +53,7 @@
       "audiences": {
         "sync": [
           "sync.data",
-          "sync.backup",
-          "sync.places"
+          "sync.backup"
         ]
       },
       "googleServices": []
@@ -64,8 +62,7 @@
       "name": "Fluid Weather",
       "audiences": {
         "sync": [
-          "sync.backup",
-          "sync.places"
+          "sync.backup"
         ]
       },
       "googleServices": []

@@ -86,10 +86,41 @@ object FluidLiveBackgroundDefaults {
   /**
    * Ogni quanto il tempo ricomincia: **200π s** (10 min e 28 s). Tiene i seni precisi in `float`, e il ritorno a zero non
    * si vede: tutte le frequenze del disegno sono multipli di 0,01 rad/s, quindi in 200π secondi ogni onda fa un numero
-   * intero di giri (R2: con 30 minuti gli aloni saltavano fino a un decimo della pagina). Una frequenza nuova deve
-   * restare un multiplo di 0,01 rad/s (`F8p11LiveBackgroundWrapTest`).
+   * intero di giri (R2: con 30 minuti gli aloni saltavano fino a un decimo della pagina). Una frequenza nuova sta in
+   * `FluidLiveRates` e deve restare un multiplo di 0,01 rad/s (`F8p11LiveBackgroundWrapTest`).
    */
   const val WrapSeconds: Float = 628.31854f
+}
+
+/**
+ * Le frequenze del disegno, in radianti al secondo. Il disegno le prende da qui, e anche la prova del ritorno a zero
+ * (R4: prima le ricopiava, e un numero cambiato nel disegno non la faceva cadere).
+ */
+internal object FluidLiveRates {
+  /** Quanti aloni ha l'aurora e quante creste le onde. */
+  const val Layers: Int = 3
+
+  /** I ritmi diversi delle stelle. */
+  const val StarRhythms: Int = 7
+
+  /** L'increspatura delle creste. */
+  const val Ripple: Float = 0.11f
+
+  /** L'alone [i] che va di lato. */
+  fun glowX(i: Int): Float = 0.14f + 0.03f * i
+
+  /** L'alone [i] che va su e giu'. */
+  fun glowY(i: Int): Float = 0.09f + 0.02f * i
+
+  /** La cresta [i]. */
+  fun crest(i: Int): Float = 0.16f + 0.04f * i
+
+  /** Il respiro della stella [i]. */
+  fun star(i: Int): Float = 0.6f + (i % StarRhythms) * 0.2f
+
+  /** Tutte le frequenze del disegno. */
+  fun all(): List<Float> =
+    (0 until Layers).flatMap { listOf(glowX(it), glowY(it), crest(it)) } + Ripple + (0 until StarRhythms).map { star(it) }
 }
 
 /**
@@ -303,8 +334,8 @@ private class CanvasLive(
     when (background.kind) {
       0 -> {
         for (i in glows.indices) {
-          val x = width * (0.15f + 0.37f * i + 0.14f * sin(seconds * (0.14f + 0.03f * i) + i * 1.7f))
-          val y = height * (0.06f + 0.08f * (i % 2) + 0.035f * sin(seconds * (0.09f + 0.02f * i) + i))
+          val x = width * (0.15f + 0.37f * i + 0.14f * sin(seconds * FluidLiveRates.glowX(i) + i * 1.7f))
+          val y = height * (0.06f + 0.08f * (i % 2) + 0.035f * sin(seconds * FluidLiveRates.glowY(i) + i))
           // Gli aloni sono schiacciati: larghi il doppio di quanto sono alti, come veli e non come lune.
           translate(x, y) { scale(1.6f, 0.62f, Offset.Zero) { drawCircle(glows[i], radius = glowRadius, center = Offset.Zero) } }
         }
@@ -317,8 +348,8 @@ private class CanvasLive(
         for (s in 0..steps) {
           val u = s / steps.toFloat()
           val h = 0.60f + 0.10f * i +
-            0.035f * sin(u * (3f + i) * PI.toFloat() + seconds * (0.16f + 0.04f * i) + i * 2.1f) +
-            0.012f * sin(u * 9f - seconds * 0.11f + i)
+            0.035f * sin(u * (3f + i) * PI.toFloat() + seconds * FluidLiveRates.crest(i) + i * 2.1f) +
+            0.012f * sin(u * 9f - seconds * FluidLiveRates.Ripple + i)
           path.lineTo(u * width, h * height)
         }
         path.lineTo(width, height)
@@ -330,7 +361,7 @@ private class CanvasLive(
         drawRect(sky)
         val star = lerp(colors.b, Color.White, colors.dark * 0.65f)
         for (i in 0 until StarCount) {
-          val twinkle = 0.55f + 0.45f * sin(seconds * (0.6f + (i % 7) * 0.2f) + stars[i * 4 + 3])
+          val twinkle = 0.55f + 0.45f * sin(seconds * FluidLiveRates.star(i) + stars[i * 4 + 3])
           drawCircle(
             star.copy(alpha = twinkle * (0.45f + 0.45f * colors.dark)),
             radius = stars[i * 4 + 2] * density,

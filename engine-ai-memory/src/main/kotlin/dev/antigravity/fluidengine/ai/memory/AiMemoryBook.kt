@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.vault.FluidVault
 import dev.antigravity.fluidengine.vault.VaultAccess
 import java.time.ZoneId
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -382,7 +383,9 @@ class AiMemoryBook private constructor(
    * La risposta a una domanda «Vuoi che ricordi…?»: [accept] vero (Ricorda) e il fatto entra, con «Ho ricordato…» e
    * Annulla al posto della domanda; falso (No) e non entra, e con [exclude] la memoria non chiede piu' di quell'argomento.
    * Con [app] risponde solo se la domanda e' nata da quell'app (il ponte). [AiMemoryProposalResult.OutcomeNotFound] se la
-   * domanda non c'e' (gia' risposta, scaduta, di un'altra app).
+   * domanda non c'e' (gia' risposta, scaduta, di un'altra app). Una domanda piu' vecchia di
+   * [AiMemoryLimits.pendingDays] e' scaduta anche se [maintain] non l'ha ancora tolta: Ricorda non la fa entrare; un No
+   * vale sempre (anche con [exclude]).
    */
   suspend fun answer(noticeId: String, accept: Boolean, exclude: Boolean = false, app: String? = null): AiMemoryOutcome = mutex.withLock {
     val current = state
@@ -398,11 +401,14 @@ class AiMemoryBook private constructor(
       return@withLock AiMemoryOutcome(AiMemoryProposalResult.OutcomeDeclined, notice = declined)
     }
     // Ricorda vale con le regole di adesso, non con quelle di quando e' nata la domanda (R3-S1): un'app bloccata, un
-    // argomento escluso dopo, un fatto gia' scaduto chiudono la domanda senza che il fatto entri.
+    // argomento escluso dopo, un fatto gia' scaduto chiudono la domanda senza che il fatto entri. Cosi' anche una domanda
+    // senza risposta da troppo tempo (R4).
     val now = clock()
     val refused = when {
+      entry.atMillis < pendingCutoff(now) -> AiMemoryProposalResult.OutcomeNotFound
       entry.source.fromApp && entry.source.app in current.blockedApps -> AiMemoryProposalResult.OutcomeNotAllowed
       current.exclusions.any { it.matches(entry.proposal.key, entry.source.app, entry.proposal.evidence) } -> AiMemoryProposalResult.OutcomeExcluded
+      AiMemoryPolicy.looksSecret(entry.proposal.text) -> AiMemoryProposalResult.OutcomeRefused
       (entry.proposal.expiresAtMillis ?: Long.MAX_VALUE) <= now -> AiMemoryProposalResult.OutcomeRefused
       else -> null
     }
@@ -635,14 +641,15 @@ class AiMemoryBook private constructor(
 
   /**
    * La manutenzione: toglie i ricordi scaduti da piu' di [AiMemoryLimits.keepExpiredDays] giorni e le domande senza
-   * risposta da piu' di [AiMemoryLimits.pendingDays]. Torna quanti ricordi.
+   * risposta da piu' di [AiMemoryLimits.pendingDays]. Torna quanti ricordi. La fa gia' [open]; un'app che resta aperta
+   * per giorni puo' richiamarla.
    */
   suspend fun maintain(): Int {
     val now = clock()
     val cutoff = now - config.limits.keepExpiredDays * DayMillis
     val n = forgetWhere { m -> (m.expiresAtMillis ?: Long.MAX_VALUE) < cutoff }
     mutex.withLock {
-      val fresh = state.pending.filter { it.atMillis >= now - config.limits.pendingDays * DayMillis }
+      val fresh = state.pending.filter { it.atMillis >= pendingCutoff(now) }
       if (fresh.size != state.pending.size) {
         val gone = (state.pending - fresh.toSet()).map { it.noticeId }.toSet()
         commit(state.copy(pending = fresh))
@@ -651,6 +658,9 @@ class AiMemoryBook private constructor(
     }
     return n
   }
+
+  /** Una domanda nata prima di questo momento e' scaduta. */
+  private fun pendingCutoff(now: Long): Long = now - config.limits.pendingDays * DayMillis
 
   /**
    * Porta dentro la memoria di prima (Room v7 di PampAI, [AiMemoryLegacyImport]) **senza perdere niente**: ogni riga
@@ -833,7 +843,8 @@ class AiMemoryBook private constructor(
     /**
      * La memoria nel deposito [store] (per le prove e la galleria: [AiMemoryStore.inMemory], o una cassaforte di prova).
      * Un file che non si legge (una versione futura, byte rovinati) fa lanciare l'eccezione: la memoria non si azzera da
-     * sola. [clock] e' l'ora del muro, in millisecondi.
+     * sola. All'apertura fa la manutenzione ([maintain]); se il disco la rifiuta la memoria si apre com'e'. [clock] e'
+     * l'ora del muro, in millisecondi.
      */
     suspend fun open(store: AiMemoryStore, config: AiMemoryConfig = AiMemoryConfig(), clock: () -> Long = System::currentTimeMillis): AiMemoryBook {
       val bytes = store.read()
@@ -842,7 +853,16 @@ class AiMemoryBook private constructor(
       val fresh = index.rebuild(initial.memories, initial.vectors)
       val state = if (fresh.isEmpty()) initial else initial.copy(vectors = initial.vectors + fresh)
       if (fresh.isNotEmpty()) store.write(MemoryCodec.encode(state))
-      return AiMemoryBook(store, index, config, clock, state)
+      val book = AiMemoryBook(store, index, config, clock, state)
+      // R4: la pulizia che la scheda promette. Prima non la chiamava nessuno.
+      try {
+        book.maintain()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        // La scrittura non e' riuscita: resta tutto com'era (e una domanda scaduta non si accetta comunque).
+      }
+      return book
     }
 
     /** Le parole di un campo del profilo: «musica.artista_preferito» → «musica artista preferito». */

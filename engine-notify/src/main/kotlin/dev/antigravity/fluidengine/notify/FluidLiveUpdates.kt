@@ -105,15 +105,18 @@ class FluidLiveUpdates internal constructor(private val notify: FluidNotify) : F
    * notifica a parte, che resta.
    */
   fun foreground(update: FluidLiveUpdate, notificationId: Int): Notification {
-    val plan = fluidLivePlan(update, notify.sdk, notify.elapsedNow(), notify.wallNow(), notify.config.labels)!!
     // Il numero dell'attività si sceglie qui, sul filo di chi chiama, perché la notifica restituita lo porta già. Le
     // attività si leggono solo dal principale (di solito `startForeground` sta lì); da un altro filo, un numero nuovo.
     val running = if (Looper.myLooper() == Looper.getMainLooper()) entries[update.id]?.takeIf { it.outcome == null } else null
+    val now = notify.elapsedNow()
+    val pausedAt = if (update.paused) running?.pausedAt ?: now else null
+    val plan = fluidLivePlan(update, notify.sdk, pausedAt ?: now, notify.wallNow(), notify.config.labels)!!
     val epoch = running?.epoch ?: lastEpoch.incrementAndGet()
     notify.onMain {
       val entry = entries[update.id]?.takeIf { it.outcome == null && it.epoch == epoch }
         ?: Entry(update.id, update, mirrored = false, epoch = epoch).also { entries[update.id] = it }
       entry.update = update
+      entry.pausedAt = pausedAt
       entry.mirrored = false
       entry.bound = true
       entry.tag = null
@@ -189,6 +192,8 @@ class FluidLiveUpdates internal constructor(private val notify: FluidNotify) : F
         if (!it.bound) it.mirrored = mirrored
       }
     }
+    // La pausa conta quando cambia lo stato, anche se la notifica in questo momento non si vede.
+    entry.pausedAt = if (update.paused) entry.pausedAt ?: notify.elapsedNow() else null
     publishRunning()
     schedule(entry)
   }
@@ -232,11 +237,8 @@ class FluidLiveUpdates internal constructor(private val notify: FluidNotify) : F
    * Il piano di adesso di [entry]. In pausa il tempo si legge all'istante della pausa: resta fermo anche se l'app lo dà
    * come un tempo che corre (R2).
    */
-  private fun planOf(entry: Entry, outcome: FluidLiveOutcome? = null): FluidLivePlan? {
-    val now = notify.elapsedNow()
-    entry.pausedAt = if (entry.update.paused) entry.pausedAt ?: now else null
-    return fluidLivePlan(entry.update, notify.sdk, entry.pausedAt ?: now, notify.wallNow(), notify.config.labels, outcome)
-  }
+  private fun planOf(entry: Entry, outcome: FluidLiveOutcome? = null): FluidLivePlan? =
+    fluidLivePlan(entry.update, notify.sdk, entry.pausedAt ?: notify.elapsedNow(), notify.wallNow(), notify.config.labels, outcome)
 
   /**
    * Le notifiche sono tornate (R2): le attività che si dovrebbero vedere e non sono a schermo, perché il permesso o il

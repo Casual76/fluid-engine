@@ -144,6 +144,13 @@ sfocate (`FluidGlassContentTransition`).
 di una regola ricca (giorni del mese, mesi, posizioni), e prima «ogni mese il 15» tornava «ogni mese il giorno
 dell'inizio». **La bozza resiste alla rotazione e al processo ucciso** (`rememberSaveable`), come il calendario accanto.
 
+**Ogni controllo cambia solo la sua parte della regola** (R4, scelta di Alessio). Una regola che il pannello non sa
+mostrare tutta, per esempio «l'ultimo giorno lavorativo del mese» importata da un altro calendario, non si semplifica
+più al primo tocco: la fine cambia solo la fine, «Ogni N» solo l'intervallo, i giorni della settimana solo i giorni.
+Una riga del giorno del mese toccata («il 24», «il quarto martedì», anche quella già accesa) sostituisce giorni e
+posizioni, e ogni anno il mese; una scelta pronta, o un'altra frequenza, tutta la regola tranne la fine. Le parti mai
+toccate restano com'erano, anche il primo giorno della settimana. La frase sopra il tasto dice sempre la regola vera.
+
 ```kotlin
 FluidRecurrenceSheet(
   visible: Boolean, onDismissRequest: () -> Unit,
@@ -173,6 +180,7 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
 | `FluidCalendarDefaults.MaxColumnWidth` | 64 dp | a occhio (24 novembre 2026) |
 | `FluidCalendarDefaults.CircleFraction` | 0,82 della colonna | render di `graphicalStyle` (0,815) e HIG (0,86) |
 | `FluidCalendarDefaults.DayFontSp`, `SelectedDayScale` | 20 sp, ×1,07 | `DatePicker` (media) |
+| i caratteri (R4) | tutto in Inter dagli stili del tema: il mese `titleMedium`, le iniziali `labelMedium` semibold, i giorni `titleLarge` col taglio del testo (Inter Display non ha il peso normale), il conto dei segni `labelSmall`, la capsula `bodyLarge` | regola 1 di `regole.md`; prima un `TextStyle` vuoto, cioè il carattere del sistema accanto alla pagina in Inter |
 | `FluidCalendarDefaults.SelectedTintAlpha`, `RangeTintAlpha` | 12% | render di SwiftUI e HIG (alta) |
 | `FluidCalendarDefaults.PageResponseSeconds` | 0,38 s, critica | `FluidMotion.ResponseStandard` |
 | `FluidCalendarDefaults.CollapseResponseSeconds` | 0,30 s, critica | come l'assestamento della ruota |
@@ -195,7 +203,9 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
   gesto, le frecce, TalkBack sui giorni coi segni, i segni che ricompongono solo i giorni toccati, le tre scelte, la
   striscia e il ritorno, «Riduci movimento», la capsula che apre il popover e scrive subito il valore, la ruota della durata, il
   pannello «Ripeti» personalizzato. `R2F5aFieldsUiTest`: «Ripeti» aperto e chiuso restituisce la regola com'era, la bozza
-  dopo la ricreazione, la capsula di una durata negativa.
+  dopo la ricreazione, la capsula di una durata negativa. `r4/R4MuseP3UiTest`: su una regola importata si cambia solo
+  la fine. `engine-ui/src/test/…/R4MuseP3RecurrenceDraftTest` (JVM): ogni controllo e la sua parte, anche dopo una
+  ricreazione.
 
 ## Dove guardare
 

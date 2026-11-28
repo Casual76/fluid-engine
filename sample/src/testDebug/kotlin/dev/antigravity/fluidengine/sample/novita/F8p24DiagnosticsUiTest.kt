@@ -119,6 +119,16 @@ class F8p24DiagnosticsUiTest {
     }
   }
 
+  /** Fotogrammi dell'orologio della prova finché [condition] non è vera, con un tetto in tempo vero (un lavoro su IO). */
+  private fun awaitReal(timeoutMillis: Long, condition: () -> Boolean) {
+    val end = System.nanoTime() + timeoutMillis * 1_000_000
+    while (!condition()) {
+      assertTrue("non è successo in $timeoutMillis ms veri", System.nanoTime() < end)
+      advance(16)
+      Thread.sleep(5)
+    }
+  }
+
   private fun themed(reduced: Boolean = false, content: @Composable () -> Unit) {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
@@ -366,18 +376,16 @@ class F8p24DiagnosticsUiTest {
       field(FluidFeedbackTags.Description).performTextInput("La foto non si carica")
       advance(400)
       compose.onNodeWithTag(FluidFeedbackTags.SendFile).performSemanticsAction(SemanticsActions.OnClick)
-      // Lo ZIP si scrive su Dispatchers.IO: si aspetta che ci sia, con un tetto.
+      // Lo ZIP si scrive su Dispatchers.IO, in tempo vero: si aspetta il foglio Condividi pronto, con un tetto. R7 · Fino
+      // a qui si aspettava solo che il file ci fosse; ma il file c'è già quando si comincia a scriverlo, e col PC carico
+      // (il lotto dell'unione R7) il foglio arrivava dopo gli 800 ms dell'orologio della prova che seguivano.
       val shareDir = File(app.cacheDir, FluidShareFiles.Folder)
-      var zip: File? = null
-      repeat(50) {
-        if (zip == null) {
-          advance(64)
-          Thread.sleep(10)
-          zip = shareDir.walkTopDown().firstOrNull { it.isFile && it.name.endsWith(".zip") }
-        }
+      awaitReal(8_000) {
+        compose.onAllNodesWithTag(FluidShareSheetTags.Sheet).fetchSemanticsNodes().isNotEmpty() &&
+          compose.onAllNodesWithTag(FluidShareSheetTags.Preparing).fetchSemanticsNodes().isEmpty()
       }
       advance(800)
-      val file = zip!!
+      val file = shareDir.walkTopDown().first { it.isFile && it.name.endsWith(".zip") }
       assertTrue(file.name, file.name.matches(Regex("Segnalazione-fluid-glass-\\d{8}-\\d{4}\\.zip")))
       // Il foglio Condividi si apre con lo ZIP; il foglio della segnalazione esce.
       compose.onNodeWithTag(FluidShareSheetTags.Sheet).assertExists()

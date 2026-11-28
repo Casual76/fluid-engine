@@ -51,7 +51,7 @@ private val italianStreet = Regex(
 /**
  * «via», «corso» e «largo» sono anche parole di tutti i giorni («via posta il 12», «corso di inglese 10»,
  * «largo di 3 metri»): con loro serve un nome con la maiuscola («via Roma 12») o un segno di civico (la
- * virgola, «n.», «12/A»). Le altre (viale, piazza…) bastano da sole (R2).
+ * virgola, «n.», «12/A», «3-bis»; un intervallo come «18-19» no). Le altre (viale, piazza…) bastano da sole (R2).
  */
 private fun MatchResult.isPlausibleItalianStreet(): Boolean {
   if (groupValues[1].lowercase(Locale.ROOT) !in ambiguousStreetWords) return true
@@ -59,7 +59,10 @@ private fun MatchResult.isPlausibleItalianStreet(): Boolean {
   if (names.any { it.firstOrNull()?.isUpperCase() == true }) return true
   // «n.» puo' finire fra le parole del nome (e' una parola anche lei): conta come segno di civico.
   val civic = groupValues[3]
-  return civic.startsWith(",") || groups[4] != null || groups[5] != null || names.last().equals("n.", ignoreCase = true)
+  // Il suffisso conta se e' «/…» o ha una lettera («12/A», «3-bis»): «18-19» e' un intervallo, non un civico (R4).
+  val suffix = groups[5]?.value
+  val civicSuffix = suffix != null && (suffix.startsWith('/') || suffix.any { it.isLetter() })
+  return civic.startsWith(",") || groups[4] != null || civicSuffix || names.last().equals("n.", ignoreCase = true)
 }
 
 private val ambiguousStreetWords = setOf("via", "corso", "largo")

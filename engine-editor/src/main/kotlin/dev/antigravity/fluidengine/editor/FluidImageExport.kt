@@ -139,7 +139,7 @@ object FluidImageExport {
     val temp = File.createTempFile("fluid-edit", ".tmp", context.cacheDir)
     try {
       val result = export(context, source, edit, temp, format, maxPixels, keepLocation)
-      val out = context.contentResolver.openOutputStream(target, "wt") ?: error("Impossibile scrivere in $target")
+      val out = context.contentResolver.openOutputStream(target, "wt") ?: throw IOException("Impossibile scrivere in $target")
       out.use { o -> temp.inputStream().use { it.copyTo(o) } }
       result
     } finally {
@@ -219,7 +219,7 @@ object FluidImageExport {
     }.getOrNull()
     if (decoder == null) {
       // Un formato che non si legge a pezzi (HEIF prima di Android 9, GIF): tutto insieme, ridotto quanto basta.
-      val decoded = EditorDecode.decode(context, uri, sample) ?: error("Impossibile leggere la foto: $uri")
+      val decoded = EditorDecode.decode(context, uri, sample) ?: throw IOException("Impossibile leggere la foto: $uri")
       val m = if (decoded.oriented) {
         // ImageDecoder l'ha gia' girata: dai suoi pixel a quelli dritti del file, poi come sopra.
         rawToFinal.then(info.exif(info.rawWidth.toFloat(), info.rawHeight.toFloat()).inverted())
@@ -243,7 +243,7 @@ object FluidImageExport {
         lastStrips++
         val y1 = min(region.bottom, y0 + stripRows)
         val rect = Rect(region.left, max(region.top, y0 - overlap), region.right, min(region.bottom, y1 + overlap))
-        val strip = decoder.decodeRegion(rect, opts) ?: error("Striscia illeggibile: $rect")
+        val strip = decoder.decodeRegion(rect, opts) ?: throw IOException("Striscia illeggibile: $rect")
         val sx = rect.width().toFloat() / strip.width
         val sy = rect.height().toFloat() / strip.height
         val m = rawToFinal.then(FluidAffine(sx, 0f, 0f, sy, rect.left.toFloat(), rect.top.toFloat()))

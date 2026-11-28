@@ -48,6 +48,11 @@ uguale a `contract/v1/apps.json`). `negotiate`, `state` e `appearance` rispondon
 token, chiavi e luoghi solo a chi e' nella tabella, e solo per cio' che e' suo (K3). Lo Store ha `sync.places`,
 `sync.backup` e, da F10.7, `sync.data`, per le copie della persona e della rubrica (raccolte `persona` e `rubrica`).
 
+**Backup e allegati delle raccolte (R4).** Il Worker conserva i byte del primo salvataggio accettato. Un backup
+ripetuto con lo stesso numero riceve ancora `409 backup_order` e si può scaricare la copia accettata. Per un allegato,
+il tentativo che rende pronta la versione pubblica la sua chiave R2 insieme a `ready`. Un tentativo concorrente
+respinto può rimuovere soltanto il proprio oggetto.
+
 **La sessione.** Il token di rinnovo sta solo nel file della sessione (`SessionStore`), chiuso con la cassaforte e
 dentro `noBackupFilesDir`: escluso dal backup di Android. Ogni rinnovo porta la **prova del dispositivo**
 (`DeviceProof`, JWS ES256 con la chiave P-256 del Keystore, `rth` = hash del token di rinnovo, `iat` dall'ora del
@@ -58,7 +63,9 @@ cambio non entrano in cache e non puliscono la sessione nuova; chi li aspettava 
 `unauthorized` sul token di un'app toglie dalla cache il token dello Store e rinnova una volta. La chiave del
 dispositivo nasce una volta sola (cerca-o-genera sotto un lucchetto) e la pubblica si rilegge sempre dal Keystore.
 Lo stato che vedono lo Store e le app (`state`) si pubblica sotto lo stesso lucchetto che scrive la sessione (R3):
-`adopt`, `promote` e `restore` nello stesso giro, l'uscita dopo le chiavi e solo se nessuno è entrato nel frattempo.
+`adopt`, `promote` e `restore` nello stesso giro, l'uscita dopo le chiavi. Un'uscita lenta usa il token della sessione
+che l'ha avviata e cancella sessione e chiavi solo se la generazione è ancora quella (R4). Il controllo e la pulizia
+si svolgono sotto lo stesso lucchetto di `adopt`.
 Così `promote` non rimette in vista il conto di prima quando un'entrata con un altro account gli passa in mezzo.
 
 **La custodia** (`KeyCustody`, logica pura). La chiave dei dati `CD` a epoche, nata sul telefono. Le porte (il codice
@@ -106,6 +113,15 @@ averlo chiuso nel Keystore, o fino ai 10 minuti: la conferma (`POST /v1/keys/tra
 QR. Resta il processo ucciso prima della custodia: `n` e `s` stanno solo in memoria, e serve un QR nuovo. Con un server
 di prima di F10.7b la conferma risponde 404, e il passaggio riesce lo stesso.
 
+**R4 · Il passaggio è concluso quando la custodia è salvata.** L'engine prova a scrivere la porta del dispositivo
+dopo il salvataggio. Se la richiesta di scrittura fallisce, `pollTransfer` restituisce la custodia già aperta.
+Una custodia senza `deviceDoorId` conserva su disco la condizione per il prossimo tentativo. Lo Store chiama
+`ensureDeviceDoor` alla successiva prova forte dello stesso account, anche dopo un riavvio.
+
+**R4 · «Non sono io».** Il telefono vecchio chiama `CustodyService.refuseTransfer(qr)`. Al server va il numero del
+passaggio. La rotta registra l'evento e restituisce l'id del telefono nuovo. Il telefono nuovo riceve `refused` al
+prossimo controllo e chiude il QR. Sul vecchio lo Store offre di far uscire il dispositivo con una nuova prova forte.
+
 **La sessione di recupero** (`SessionKind.RECOVERY`, entrata col codice). Il server la tiene ridotta (`b\api.md` § 2)
 finche' non si aggiunge una passkey o si collega Google, e non le lascia scrivere la porta del dispositivo
 (`not_this_device`): `openWithDoor` allora apre e chiude la chiave dei dati ma salta quella porta. Quando la sessione
@@ -133,7 +149,9 @@ sua**, con un prefisso d'alias diverso dalla custodia: l'uscita volontaria cance
 luoghi (R1); solo un'uscita da remoto li cancella (`PlacesStore.wipe()`). Il permesso: mancante = mai chiesto, `NONE`
 scritto = negato; la domanda è dello Store (`PlacesConsent`), dopo un «no» non si ripete. Fra i dispositivi viaggiano
 sopra `/v1/sync/places` (ambito `sync.places`, solo dello Store) con `K_com(places)` e i dati associati del contratto
-(`AccountSyncRelay`, `PlacesSealer`); due creazioni dello stesso luogo senza vedersi lasciano la più recente.
+(`AccountSyncRelay`, `PlacesSealer`). Due creazioni dello stesso luogo senza vedersi lasciano la più recente.
+Da R4 C-1, dopo la potatura delle cancellazioni il Worker segnala i cursori vecchi e il relay rilegge i luoghi
+in tutte le pagine. La cancellazione prevale anche sulle modifiche fatte mentre il dispositivo era offline.
 
 **I file dei luoghi e dell'aspetto** (R1 e R2). Si scrivono accanto e poi si scambiano, come la custodia e la sessione:
 un processo che muore a metà lascia il file di prima. Un file che non si apre più (una chiave persa, un file a metà)
@@ -155,6 +173,12 @@ il blocco schermo e non si creavano senza. Sotto, il controllo «bloccato» lo f
 errori della cassaforte diventano quelli della custodia: `Invalidated` → `CustodyKeyLostException` (lo Store riapre da
 una porta), `NeedsAuthentication` → `CustodyLockedException`, `Corrupt` → `PampaCryptoException`.
 Sul Tab S9 (Android 16, 25/11): TEE ~8 ms a chiusura o apertura, StrongBox ~120 ms; la madre si usa di rado.
+
+**Letture temporaneamente indisponibili (R4).** La custodia espone un errore del Keystore come `IOException`.
+I luoghi tengono i file originali per la prossima lettura. Il file in chiaro dell'aspetto segue la stessa regola
+per un errore di I/O. Il client tiene l'ultimo aspetto ricevuto anche quando il provider risponde che è indisponibile. I dati corrotti e le chiavi perse continuano a passare dal recupero con `setAside`.
+Durante un guasto passeggero, `appKey` risponde `locked`. Il provider risponde `unavailable` per le operazioni
+dei luoghi che al momento non riesce a completare.
 
 ## I limiti, scritti
 
@@ -197,7 +221,9 @@ Sul Tab S9 (Android 16, 25/11): TEE ~8 ms a chiusura o apertura, StrongBox ~120 
 - `AppearanceSyncTest` (F10.8): due dispositivi e il server finto con le regole di `choices.ts`; il conflitto sullo
   stesso campo, gli orologi sfasati di tre ore, l'orologio avanti di due giorni, le lapidi delle eccezioni, il contratto.
 - `PlacesSyncTest` (F10.8): i luoghi cifrati fra due dispositivi, il conflitto per campo, la cancellazione che vince, il
-  doppione, il server che scambia due righe, l'uscita che non li toglie.
+  doppione, il server che scambia due righe, l'uscita che non li toglie. R4 C-1: il cursore scaduto dopo 100 giorni (tutte
+  le pagine rilette, la cancellazione resta), l'invio su una riga già tolta che torna come cancellazione, le risposte
+  illeggibili del server.
 - `PlacesConsentTest` (F10.8, Robolectric): negato, concesso, revocato, «chiedi di nuovo», la scrittura in più, Gallery
   mai; l'avviso solo alle app con la firma dello Store.
 - `PlacesAccessRaceTest` (R1): quattro scelte dei luoghi insieme, da quattro fili, restano tutte. `LocalStoresRecoveryTest`

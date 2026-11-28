@@ -131,6 +131,17 @@ class F8p23VaultAndroidTest {
   private val app: Application = ApplicationProvider.getApplicationContext()
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+  @Test fun aTransientCipherInitErrorDoesNotInvalidateTheKey() {
+    val key = FluidKeystoreKey("errore-di-passaggio", AndroidVaultKeystore())
+    val plaintext = byteArrayOf(7, 11, 23)
+    val aad = byteArrayOf(51)
+    val sealed = key.seal(plaintext, aad)
+    FakeAndroidKeyStore.failNextCipherInit = true
+    val failure = runCatching { key.open(sealed, aad) }.exceptionOrNull()
+    assertTrue("Esito: $failure", failure is VaultException.Unavailable)
+    assertTrue(key.open(sealed, aad).contentEquals(plaintext))
+  }
+
   @Before fun start() {
     FakeAndroidKeyStore.install()
     shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)

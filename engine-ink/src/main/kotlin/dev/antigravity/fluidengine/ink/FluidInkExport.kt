@@ -92,7 +92,10 @@ object FluidInkExport {
     FluidInkExportResult(bitmap.width, bitmap.height, mimeOf(format)).also { bitmap.recycle() }
   }
 
-  /** Il PDF annotato: le pagine di [sheet] (un PDF, o il foglio bianco come pagina) coi [strokes] sopra. */
+  /**
+   * Il PDF annotato: le pagine di [sheet] (un PDF, o il foglio bianco come pagina) coi [strokes] sopra.
+   * Esporta prima di chiudere il foglio: se la sorgente non dà una pagina, lancia [IOException].
+   */
   suspend fun pdf(
     sheet: FluidInkSheet,
     strokes: List<FluidInkStroke>,
@@ -131,20 +134,26 @@ object FluidInkExport {
       val w = max(1, page.width.roundToInt())
       val h = max(1, page.height.roundToInt())
       maxW = max(maxW, w); maxH = max(maxH, h)
-      val under = sheet.pdf?.render(index, (w * renderScale).roundToInt())
-      withContext(Dispatchers.Default) {
-        writer.page(w, h) { canvas ->
-          if (under != null) {
-            canvas.drawBitmap(under, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
-          } else {
-            canvas.drawColor((sheet.paper ?: Color.White).toArgb())
+      val under = sheet.pdf?.let { pdf ->
+        pdf.render(index, (w * renderScale).roundToInt())
+          ?: throw IOException("Pagina ${index + 1} del PDF non leggibile")
+      }
+      try {
+        withContext(Dispatchers.Default) {
+          writer.page(w, h) { canvas ->
+            if (under != null) {
+              canvas.drawBitmap(under, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+            } else {
+              canvas.drawColor((sheet.paper ?: Color.White).toArgb())
+            }
+            canvas.save()
+            canvas.clipRect(0f, 0f, w.toFloat(), h.toFloat())
+            val onPage = strokes.filter { it.bounds.overlaps(page) }
+            drawStrokes(canvas, onPage, Matrix().apply { setTranslate(-page.left, -page.top) }, 1f)
+            canvas.restore()
           }
-          canvas.save()
-          canvas.clipRect(0f, 0f, w.toFloat(), h.toFloat())
-          val onPage = strokes.filter { it.bounds.overlaps(page) }
-          drawStrokes(canvas, onPage, Matrix().apply { setTranslate(-page.left, -page.top) }, 1f)
-          canvas.restore()
         }
+      } finally {
         under?.recycle()
       }
     }

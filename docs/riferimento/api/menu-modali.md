@@ -53,6 +53,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-ui/ui/fluid/FluidGlassModalHost.kt`
 
 - `class FluidGlassModalHostState internal constructor()` — A modal that lives *inside* the app's composition.
+  - `suspend fun awaitNextMenuOpeningPose()` — Attende la fine della prossima apertura, compreso l'assestamento del vetro. Per le misure: chiamare sul filo principale prima del gesto. Un solo osservatore alla volta, che il chiamante può annullare se il menu non si apre.
   - `val isPresenting: Boolean get()` — Whether anything is currently open. An app can use it to obscure the page behind.
   - `val isOnScreen: Boolean get()` — Whether anything still has pixels on screen, the exit animation included.
   - `fun dismissTop()` — Asks whatever is innermost to close. This is what back and a tap on the scrim call.

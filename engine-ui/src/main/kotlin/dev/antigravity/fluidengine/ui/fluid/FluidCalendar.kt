@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -746,7 +745,9 @@ private fun CalendarHeader(state: FluidCalendarState, locale: Locale, labels: Fl
     ) {
       BasicText(
         title,
-        style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (open) scheme.primary else scheme.onSurface),
+        // R4 (W4 opus 3): gli stili nascono da quelli del tema, in Inter col suo tracking; un TextStyle vuoto era il
+        // carattere del sistema accanto al titolo della pagina in Inter. 17 sp semibold: il titolo del mese di iOS.
+        style = MaterialTheme.typography.titleMedium.copy(color = if (open) scheme.primary else scheme.onSurface),
         maxLines = 1,
       )
       if (canOpen || open) {
@@ -867,7 +868,7 @@ private fun WeekdayRow(weekStart: DayOfWeek, locale: Locale, column: Dp) {
   Row(Modifier.height(FluidCalendarDefaults.WeekdayRowHeight).clearAndSetSemantics {}) {
     letters.forEach { letter ->
       Box(Modifier.width(column), contentAlignment = Alignment.Center) {
-        BasicText(letter, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color), maxLines = 1)
+        BasicText(letter, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = color), maxLines = 1)
       }
     }
   }
@@ -1138,7 +1139,9 @@ private fun CalendarDay(
     val fontSp = FluidCalendarDefaults.DayFontSp * if (selected || ends) FluidCalendarDefaults.SelectedDayScale else 1f
     BasicText(
       cells.numbers[date.dayOfMonth - 1],
-      style = TextStyle(
+      // Dal titolo di 20 sp, ma col taglio del testo: Inter Display nell'engine non ha il peso normale (come le ruote).
+      style = MaterialTheme.typography.titleLarge.copy(
+        fontFamily = FluidFontFamily,
         fontSize = fontSp.sp,
         fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
         color = ink,
@@ -1190,7 +1193,7 @@ private fun CalendarMark(mark: FluidCalendarMark, color: Color, reveal: FluidCal
     }
     FluidCalendarMarkStyle.Count -> BasicText(
       mark.count.toString(),
-      style = TextStyle(fontSize = FluidCalendarDefaults.MarkCountFontSp.sp, fontWeight = FontWeight.SemiBold, color = color),
+      style = MaterialTheme.typography.labelSmall.copy(fontSize = FluidCalendarDefaults.MarkCountFontSp.sp, color = color),
       maxLines = 1,
       modifier = modifier.then(arriving),
     )

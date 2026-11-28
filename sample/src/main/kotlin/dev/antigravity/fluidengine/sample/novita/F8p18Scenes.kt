@@ -143,7 +143,7 @@ internal val F8p18Section = NewElementSection(
 internal val F8p18TryItems = listOf(
   TryItem(
     "f8-18-sfoglia", TryArea.Pages, "Sfoglia i file",
-    "Nella scheda «Sfoglia» apri «In Fluid Glass» e poi «Documenti» (le miniature sono il contenuto vero), da «•••» " +
+    "Nella scheda «Sfoglia» apri «Fluid Glass» e poi «Documenti» (le miniature sono il contenuto vero), da «•••» " +
       "passa a «Elenco» e ordina per «Data» (un secondo tocco inverte), cerca «quaderno» e apri il PDF: nasce dalla sua " +
       "miniatura, chiudendolo col dito ci torna, e da allora la scheda «Recenti» lo mostra per primo.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Sfoglia i file"),
@@ -427,7 +427,9 @@ private fun F8p18BrowserScene(onBack: () -> Unit) {
     return
   }
   val source = remember(folder) {
-    FluidFileSources.appFolder(folder, id = "fluid-glass", title = "In Fluid Glass",
+    // Il nome dell'app, come le cartelle delle app in File di iOS: il campo di ricerca dice «Cerca in Fluid Glass»
+    // (R4: con «In Fluid Glass» diceva «Cerca in In Fluid Glass»).
+    FluidFileSources.appFolder(folder, id = "fluid-glass", title = "Fluid Glass",
       subtitle = "La cartella dell'app", icon = FluidIcons.PhoneAndroid)
   }
   // Sul tablet di Alessio (solo in debug): il selettore delle cartelle apre già nella cartella di prova, così le sue

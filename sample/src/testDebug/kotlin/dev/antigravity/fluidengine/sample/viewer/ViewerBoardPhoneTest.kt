@@ -260,7 +260,10 @@ open class ViewerBoardPhoneTest {
       }
       "info" -> {
         val close = action("Chiudi")
-        val facts = text("6 pagine")
+        // R4: anche il sottotitolo del PDF dice «6 pagine»: i fatti si cercano dentro il pannello.
+        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Informazioni")
+        val facts = compose.onNode(hasText("6 pagine") and hasAnyAncestor(pane)).assertIsDisplayed()
+          .fetchSemanticsNode().boundsInRoot
         assertTrue("$scene $screen: $close $facts", close.bottom < facts.top)
         assertTrue(text("DOCUMENTO").top >= facts.bottom)
       }

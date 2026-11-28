@@ -169,6 +169,29 @@ class F8p23LockR2Test {
     return lock
   }
 
+  @Test fun removingTheLastPinDisablesLockAndPersistsIt() {
+    secure(false)
+    val lock = lock(locked = false, pin = "4821")
+    runBlocking { lock.setPin(null) }
+    assertFalse(lock.settings.value.hasPin)
+    assertFalse(lock.settings.value.enabled)
+    lock.lock()
+    assertEquals(FluidAppLockState.Unlocked, lock.state.value)
+    lock.close()
+    vault.lockAll()
+    val reopened = lock(enabled = false, locked = false)
+    assertFalse(reopened.settings.value.enabled)
+    assertFalse(reopened.settings.value.hasPin)
+    assertEquals(FluidAppLockState.Unlocked, reopened.state.value)
+  }
+
+  @Test fun removingThePinKeepsLockWhenThePhoneHasAScreenCredential() {
+    val lock = lock(locked = false, pin = "4821")
+    runBlocking { lock.setPin(null) }
+    assertFalse(lock.settings.value.hasPin)
+    assertTrue(lock.settings.value.enabled)
+  }
+
   private fun hasNode(matcher: SemanticsMatcher): Boolean =
     compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
@@ -363,6 +386,7 @@ class F8p23LockR2Test {
     typeCode("4821")
     awaitMain("la scelta del PIN") { hasNode(hasText(labels.pinRemove)) }
     assertTrue(lock.settings.value.hasPin)
+    assertTrue(hasNode(hasText("Senza un blocco schermo, anche il blocco dell'app si spegne.")))
   }
 
   // --- minore: il dialogo della cassaforte sul thread principale -----------------------------------------------------

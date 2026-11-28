@@ -98,6 +98,10 @@ orizzontale dopo, il centro e le misure del ritaglio nella foto orientata, l'ang
 bloccate. `sourceToOutput(sw, sh)` dà la matrice dai pixel della foto a quelli del file (per un'app che deve portare un
 punto, un volto, un'etichetta nella foto ritagliata).
 
+**I numeri impossibili** (R4): una ricetta costruita dall'app con `NaN`, un infinito, una larghezza o un'altezza zero o
+negativa è rifiutata dal costruttore di `FluidCropGeometry` (`IllegalArgumentException` che dice quale numero);
+`decode` di una ricetta così torna nulla. Una regolazione `NaN` vale come quella neutra (0).
+
 `FluidAdjustment` **non è un enum** (la regola 3.11): domani una regolazione nuova non rompe il `when` di un'app.
 
 ## Come si calcolano i pixel
@@ -123,7 +127,10 @@ punto, un volto, un'etichetta nella foto ritagliata).
   `FluidImageExportR3Test`).
 - **Un salvataggio che non riesce** (il disco pieno: `Bitmap.compress` torna falso a metà, senza lanciare) lancia
   `IOException`: il file si scrive accanto a quello chiesto e prende il suo posto solo intero, quindi un file che c'era
-  resta com'era (R3). Prima usciva un `Result` di successo coi byte di un file tronco.
+  resta com'era (R3). Prima usciva un `Result` di successo coi byte di un file tronco. Un file o un indirizzo che non si
+  apre lancia anch'esso `IOException` (R4). **In un `Uri` non vale la stessa garanzia**: il documento si apre in
+  scrittura da capo (`"wt"`), che lo svuota subito, quindi se la copia fallisce a metà resta tronco. Si passa un `Uri`
+  **nuovo** (un file appena creato nel MediaStore o in «Salva come»), non quello di un file da conservare.
 - **Cosa resta del file**: il profilo colore (una foto Display P3 esce P3), i metadati di scatto (date, fotocamera,
   obiettivo, esposizione) e la posizione (di serie sì, come Foto di iOS; `keepLocation = false` la toglie, R3); il
   verso dell'EXIF si scrive normale (la rotazione è nei pixel). **Non resta l'HDR** delle foto Ultra HDR: il file esce

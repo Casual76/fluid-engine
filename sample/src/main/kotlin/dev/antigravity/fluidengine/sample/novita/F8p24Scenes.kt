@@ -206,7 +206,7 @@ internal val F8p24TryItems: List<TryItem> = listOf(
   ),
   TryItem(
     "f8-24-segnala", TryArea.AppParts, "Segnala un problema",
-    "Tocca la riga, scrivi due parole e «Cattura una pagina»: vai alla foto, tocca «Cattura», segna col dito e " +
+    "Tocca la riga, scrivi due parole e «Cattura»: vai alla foto, tocca «Cattura», segna col dito e " +
       "conferma, poi «Manda un file» e scegli WhatsApp senza inviare; giudica se il foglio disturba.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Segnala un problema"),
   ),
@@ -363,7 +363,7 @@ private fun FeedbackScene(onBack: () -> Unit) {
                 FluidListDivider()
                 FluidListRow(
                   title = "Una pagina con una foto",
-                  subtitle = "Da catturare con «Cattura una pagina»",
+                  subtitle = "Da catturare con «Cattura»",
                   modifier = Modifier.testTag(F8p24Tags.OpenPhoto),
                   onClick = { nav.navigate("foto") },
                 )

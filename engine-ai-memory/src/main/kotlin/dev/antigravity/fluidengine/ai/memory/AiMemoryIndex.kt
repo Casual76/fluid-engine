@@ -35,14 +35,15 @@ internal class AiMemoryIndex private constructor(
   /** Rifa' l'indice con [memories]; i vettori gia' calcolati arrivano da [vectors] e quelli nuovi tornano indietro. */
   suspend fun rebuild(memories: List<AiMemory>, vectors: Map<String, StoredVector>): Map<String, StoredVector> {
     index.deleteAll()
-    if (memories.isNotEmpty()) index.put(memories.map(::document))
-    return meaning(vectors)
+    return put(memories, vectors)
   }
 
   /** Mette (o sostituisce) [memories]; torna i vettori nuovi da aggiungere a quelli salvati. */
   suspend fun put(memories: List<AiMemory>, vectors: Map<String, StoredVector>): Map<String, StoredVector> {
-    if (memories.isEmpty()) return emptyMap()
-    index.put(memories.map(::document))
+    val (secrets, searchable) = memories.partition { AiMemoryPolicy.looksSecret(it.text) }
+    delete(secrets.map { it.id })
+    if (searchable.isEmpty()) return emptyMap()
+    index.put(searchable.map(::document))
     return meaning(vectors)
   }
 

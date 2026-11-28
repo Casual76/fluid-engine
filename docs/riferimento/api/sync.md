@@ -23,7 +23,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `fun SyncOverview.toSyncStatus(phrases: SyncPhrases = SyncPhrases(), label: (SyncSpaceId) -> String = { it.value }): SyncStatus` — Lo stato da mostrare con i componenti che ci sono gia' (`FluidSyncIndicator`, `FluidSyncNotice`, `FluidSyncAction`): - in corso: [SyncState.SYNCING]; - senza rete: [SyncState.OFFLINE], con le modifiche in attesa nella frase; - un errore in tutti gli spazi: [SyncState.ERROR]; in alcuni: [SyncState.PARTIAL] con gli spazi in `failedSections`; - altrimenti [SyncState.IDLE], con l'ora dell'ultima riuscita.
 - `class SyncReport(val spaces: List<SyncSpaceReport>)` — Cosa ha fatto [FluidSync.syncAll]: un resoconto per spazio.
   - `val failure: SyncFailure? get()` — Il primo errore, o null.
-  - `val shouldRetry: Boolean` — Vero se conviene riprovare piu' tardi (rete o relay occupato); falso se e' andato tutto bene o se il relay ha rifiutato.
+  - `val shouldRetry: Boolean` — Vero per rete assente, relay occupato o una riga illeggibile che deve ancora raggiungere la soglia dei tentativi.
 - `class FluidSync internal constructor(internal val store: SyncStore, private val relay: SyncRelay, internal val sealer: SyncSealer, private val nodeProvider: () -> String, private val wall: () -> Long, internal val dispatcher: CoroutineDispatcher, val config: SyncConfig, private val scheduler: SyncScheduler)` — Il motore della sincronizzazione di un dispositivo: apre gli spazi ([space]), li sincronizza ([syncAll]) e ne riassume lo stato ([overview], [status]).
   - `val clock: SyncClock by lazy` — L'orologio logico del dispositivo. Nasce alla prima scrittura o lettura, e alla prima apertura di uno spazio riprende l'ultimo stamp salvato nel registro: monotono anche fra un avvio e l'altro. Il nodo si legge solo allora, fuori dal thread principale.
   - `val overview: StateFlow<SyncOverview>` — Lo stato di tutti gli spazi aperti.
@@ -39,7 +39,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `interface FluidSyncHost` — L'app che sincronizza in sottofondo: di solito l'`Application`. Il lavoro di WorkManager parte anche a app chiusa, in un processo nuovo, e chiede qui il motore.
   - `val fluidSync: FluidSync`
-- `class FluidSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params)` — Il lavoro in sottofondo: sincronizza tutti gli spazi ([FluidSync.syncAll]). Senza rete o con il relay occupato chiede di riprovare (WorkManager riparte quando torna la rete, con pause crescenti); un rifiuto del relay lo ferma. Se mentre lavorava sono arrivate modifiche nuove, fa un altro giro (al massimo [MaxRounds]).
+- `class FluidSyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params)` — Il lavoro in sottofondo: sincronizza tutti gli spazi ([FluidSync.syncAll]). Riparte con il backoff di WorkManager per errori temporanei, anche mentre una riga illeggibile raggiunge la soglia dei tentativi. Fa al più [MaxRounds] giri per esecuzione e chiede un seguito se resta lavoro inviabile.
 - `object FluidSyncWork` — L'invio con WorkManager: dopo una modifica parte un lavoro unico ([UniqueName]) con la rete come vincolo e un piccolo ritardo ([DebounceMillis]), cosi' una raffica di modifiche (chi scrive una nota) diventa un invio solo. Un lavoro periodico ([schedulePeriodic]) fa da rete di sicurezza e porta le novita' degli altri dispositivi.
   - `const val UniqueName: String` — Il nome del lavoro unico dopo una modifica.
   - `const val PeriodicName: String` — Il nome del lavoro periodico.
@@ -51,7 +51,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-sync/sync/MemorySyncRelay.kt`
 
-- `class MemorySyncRelay(private val now: () -> Long = System::currentTimeMillis, val tombstoneRetentionMillis: Long = 90L * 24 * 60 * 60 * 1000, val idempotencyMillis: Long = 24L * 60 * 60 * 1000) : SyncRelay` — La destinazione in memoria: un relay completo dentro il processo, fedele al contratto del relay dell'Account Pampa (`b/api.md` § 4.10, `b/architettura.md` § 5.3): - una riga per elemento, con la versione che cresce di uno a ogni scrittura accettata; - una scrittura passa solo se la riga e' ancora alla `baseVersion` dell'invio, altrimenti torna come conflitto;
+- `class MemorySyncRelay(private val now: () -> Long = System::currentTimeMillis, val tombstoneRetentionMillis: Long = 90L * 24 * 60 * 60 * 1000, val idempotencyMillis: Long = 24L * 60 * 60 * 1000) : SyncSnapshotRelay` — La destinazione in memoria: un relay completo dentro il processo, fedele al contratto del relay dell'Account Pampa (`b/api.md` § 4.10, `b/architettura.md` § 5.3): - una riga per elemento, con la versione che cresce di uno a ogni scrittura accettata; - una scrittura passa solo se la riga e' ancora alla `baseVersion` dell'invio, altrimenti torna come conflitto;
   - `fun purge(): Int` — Il lavoro di ogni notte: toglie le pietre tombali piu' vecchie di [tombstoneRetentionMillis]. Risponde quante. Dopo, un dispositivo con un cursore piu' vecchio dell'ultima tolta rilegge tutto.
   - `fun rows(space: SyncSpaceId): List<SyncRemoteRow>` — Le righe di [space] come le tiene il relay, in ordine: per le prove e per la scena che mostra cosa vede il relay.
   - `fun counts(space: SyncSpaceId): Pair<Int, Int>` — Quanti invii ha ricevuto [space] (ripetizioni comprese) e quante scritture ha applicato davvero.
@@ -140,8 +140,10 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `data class Rejected(val code: String, val message: String? = null) : SyncFailure()` — Il relay ha rifiutato (accesso scaduto, app scollegata, spazio pieno): riprovare non basta. [code] e' il suo codice.
 - `class SyncRelayException(val failure: SyncFailure, cause: Throwable? = null) :` — Il relay non ha risposto come doveva.
 - `interface SyncRelay` — L'adattatore verso una destinazione: il **relay cifrato dell'Account Pampa** (F10.3, rotte `/v1/sync/…` di `api.md` § 4.10) e, un giorno, una cartella dell'utente (Drive, WebDAV, un NAS), che oggi non servono.
-  - `suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult` — Le righe di [space] cambiate dopo [since] (0 = tutte), al massimo [limit].
+  - `suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult` — Le righe di [space] cambiate dopo [since] (0 = tutte). [limit] è la dimensione richiesta per pagina. Il cursore [since] è esclusivo, quindi una pagina contiene per intero le righe con lo stesso [SyncRemoteRow.seq].
   - `suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult` — Manda le modifiche di [batch] a [space]. Lo stesso [SyncPushBatch.idempotencyKey] da' la stessa risposta.
+- `interface SyncSnapshotRelay : SyncRelay` — Un relay che deve distinguere le pagine di una rilettura completa dalle letture incrementali. La prima pagina si apre con [SyncRelay.pull] da zero, le successive passano da [pullSnapshot].
+  - `suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult` — Continua la rilettura completa di [space] dal cursore [since] della pagina precedente.
 - `class SyncSealContext(val space: SyncSpaceId, val recordId: String, val version: Long)` — Dove e cosa si sigilla: lo spazio, l'elemento e la versione che avra' sul relay. Il [SyncSealer] lo lega ai byte come dati associati ([associatedData]): cosi' il relay non puo' spostare un contenuto su un altro elemento o in un altro spazio, ne' servirlo come una versione diversa, senza che l'apertura fallisca (`b/chiavi.md`, K4: «ogni dato cifrato porta con se' di chi e' e dove sta»).
   - `fun associatedData(): ByteArray` — I dati associati: `fluid-sync/1`, lo spazio, l'elemento e la versione, separati da uno zero.
 - `class SyncSealException(message: String, cause: Throwable? = null) : Exception(message, cause)` — Un contenuto che non si apre: chiave sbagliata, byte toccati, oppure spostato su un altro elemento o un'altra versione.
@@ -211,6 +213,6 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-sync/sync/testing/FakeSyncRelay.kt`
 
-- `class FakeSyncRelay(val inner: SyncRelay = MemorySyncRelay()) : SyncRelay` — La destinazione finta per le prove: sta davanti a un relay vero ([MemorySyncRelay] di serie) e sa comportarsi come la rete di tutti i giorni. - [online] falso: ogni chiamata fallisce prima di partire ([SyncFailure.Offline]). - [dropRequests]: le prossime N chiamate si perdono all'andata (il relay non le vede).
+- `class FakeSyncRelay(val inner: SyncRelay = MemorySyncRelay()) : SyncSnapshotRelay` — La destinazione finta per le prove: sta davanti a un relay vero ([MemorySyncRelay] di serie) e sa comportarsi come la rete di tutti i giorni. - [online] falso: ogni chiamata fallisce prima di partire ([SyncFailure.Offline]). - [dropRequests]: le prossime N chiamate si perdono all'andata (il relay non le vede).
   - `val pushes: List<SyncPushBatch> get()` — Ogni invio partito (anche quelli persi al ritorno), nell'ordine.
   - `val payloadBytes: List<ByteArray> get()` — Tutti i byte di contenuto passati da qui, all'andata e al ritorno.

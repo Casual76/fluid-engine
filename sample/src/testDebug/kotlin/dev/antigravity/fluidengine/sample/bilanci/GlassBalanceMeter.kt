@@ -44,6 +44,12 @@ internal class GlassBalanceMeter(
   /** Le invarianti violate (doppie registrazioni, filtri oltre il margine), con fase e fotogramma. */
   val violations = ArrayList<String>()
 
+  /** F7.32f · Il nome dell'elemento misurato. */
+  val id: String get() = label
+
+  /** F7.32f · Per ogni posa, i fotogrammi in cui qualcosa si è registrato (la cadenza misurata). */
+  val cadences = LinkedHashMap<String, Int>()
+
   /** Le catture di cui non si è trovato il vetro nell'albero (il filtro non si è potuto controllare). */
   var uncheckedCaptures = 0
     private set
@@ -238,6 +244,7 @@ internal class GlassBalanceMeter(
     if (quiet != null) measured[BalanceColumn.Redraws] = recordings
     // F7.32d · La cadenza a riposo, per il motivo della riga: a ogni fotogramma (un'animazione che non si ferma) o a
     // scatti (un passo al secondo con la sua molla).
+    if (quiet != null) cadences[name] = quietRecordedFrames
     if (quiet != null && quietRecordedFrames > 0) {
       notes += "$name: registrazioni in $quietRecordedFrames fotogrammi su $quietFrames, il tratto più lungo di fila $quietLongestRun"
     }
@@ -271,6 +278,14 @@ internal class GlassBalanceMeter(
       if (row == null) {
         problems += "$id/$name: fase misurata senza riga in ${file.name}. Misurato: ${measured.entries.joinToString { "${it.key.label} ${it.value}" }}"
         continue
+      }
+      // F7.32f (W1 muse 5 della review R4) · La cadenza scritta nel motivo è quella misurata: i fotogrammi della posa in cui
+      // qualcosa si è registrato.
+      val cadence = row.cadence
+      val frames = cadences[name]
+      if (cadence != null && frames != null && frames !in cadence) {
+        val written = if (cadence.first == cadence.last) "${cadence.first}" else "${cadence.first}–${cadence.last}"
+        problems += "$id/$name (${row.where}): la cadenza scritta è «registrazioni in $written fotogrammi», misurata in $frames"
       }
       val over = row.exceeded(measured)
       if (over.isNotEmpty()) {

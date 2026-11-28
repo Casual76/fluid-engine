@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Le regole di lavoro della sincronizzazione. I valori di serie vengono dall'Account Pampa (`b/architettura.md` § 5.3). */
 data class SyncConfig(
-  /** Righe per pagina in lettura (il relay ne da' al massimo 500). */
+  /** Numero di righe richieste per pagina (da 1 a 500). */
   val pageSize: Int = 200,
   /** Elementi per invio (il relay accetta 1 MB per invio). */
   val pushBatchSize: Int = 100,
@@ -139,9 +139,15 @@ class SyncReport(val spaces: List<SyncSpaceReport>) {
   /** Il primo errore, o null. */
   val failure: SyncFailure? get() = spaces.firstNotNullOfOrNull { it.failure }
 
-  /** Vero se conviene riprovare piu' tardi (rete o relay occupato); falso se e' andato tutto bene o se il relay ha rifiutato. */
+  /** Vero per rete assente, relay occupato o una riga illeggibile che deve ancora raggiungere la soglia dei tentativi. */
   val shouldRetry: Boolean
-    get() = spaces.any { it.failure == SyncFailure.Offline || it.failure is SyncFailure.RetryLater }
+    get() = spaces.any {
+      when (val failure = it.failure) {
+        SyncFailure.Offline, is SyncFailure.RetryLater -> true
+        is SyncFailure.Rejected -> failure.code == "unreadable"
+        null -> false
+      }
+    }
 
   override fun toString(): String = "SyncReport($spaces)"
 }
@@ -240,9 +246,13 @@ class FluidSync internal constructor(
 
   internal fun requestSync() = scheduler.requestSync()
 
-  internal suspend fun callPull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult {
+  internal suspend fun callPull(space: SyncSpaceId, since: Long, limit: Int, full: Boolean): SyncPullResult {
     val before = clock.wallMillis() - clock.offsetMillis
-    val result = relay.pull(space, since, limit)
+    val result = if (full && since > 0 && relay is SyncSnapshotRelay) {
+      relay.pullSnapshot(space, since, limit)
+    } else {
+      relay.pull(space, since, limit)
+    }
     adjustClock(before, result.serverTimeMillis)
     return result
   }

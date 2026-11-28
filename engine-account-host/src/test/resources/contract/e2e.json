@@ -105,6 +105,16 @@
       "pair": "pampa/v1/coppia",
       "gem": "pampa/v1/gemma",
       "words": "pampa/v1/parole",
+      "wordsCommit": "pampa/v1/parole-impegno|",
+      "wordsSalt": "pampa/v1/parole-sale|",
+      "wordsResponderNonce": "pampa/v1/parole-nonce",
+      "qrProof": "pampa/v1/qr-prova",
+      "nearbyName": "pampa/v1/vicino-nome|<day>",
+      "nearbyAuth": "pampa/v1/vicino-firma",
+      "nearbyRune": "pampa/v1/vicino-runa",
+      "nearbyChat": "pampa/v1/vicino-chat",
+      "nearbyKey": "pampa/v1/vicino-chiave",
+      "nearbyMaterial": "pampa/v1/vicino-materiale",
       "spaceAad": "pampa/v1/spazio|<spaceId>|<epoch>|<recordId>|<version>",
       "spaceSig": "pampa/v1/spazio-firma|<spaceId>|<epoch>|<recordId>|<version>|"
     },
@@ -121,9 +131,14 @@
       "pmx1KeyInput": "HKDF-SHA256(ikm = chiave della conversazione all'epoca, salt = id del messaggio, info = pmx1Key)",
       "pmx1AadInput": "i 36 byte di testa || utf8(pmx1Aad): la casella del mittente e quella del destinatario stanno nei dati associati",
       "pairKey": "HKDF-SHA256(ikm = X25519(mia enc, sua enc), salt = SHA-256(min(rootA, rootB) || max(rootA, rootB)), info = pair)",
-      "gem": "HKDF-SHA256(ikm = chiave di coppia, salt = vuoto, info = gem, 16 byte): il seme del disegno, uguale sui due telefoni",
-      "words": "HKDF-SHA256(ikm = chiave di coppia, salt = vuoto, info = words, 6 byte): i primi 44 bit, 4 indici da 11 bit nell'elenco italiano di 2.048 parole",
-      "spaceRecord": "AES-256-GCM(K_spazio(epoca), nonce 12, aad = utf8(spaceAad)); dentro: {\"d\": dati, \"w\": radice di chi scrive, \"e\": sua epoca di lavoro, \"s\": Ed25519(sign, utf8(spaceSig) || utf8(d))}"
+      "pairKeyOrder": "min e max confrontano le due radici scritte in base64url, come stringhe (non i byte): così fanno il telefono finto del banco ed engine-people",
+      "gem": "HKDF-SHA256(ikm = chiave di coppia, salt = wordsSaltValue, info = gem, 16 byte): il seme del disegno, uguale sui due telefoni",
+      "words": "HKDF-SHA256(ikm = chiave di coppia, salt = wordsSaltValue, info = words, 6 byte): i primi 44 bit, 4 indici da 11 bit nell'elenco italiano di 2.048 parole",
+      "wordsCommitValue": "SHA-256(utf8(wordsCommit) || nonce di chi comincia(16) || sua radice || sua enc || enc dell'altro): chi comincia (chi manda la richiesta, o chi rinnova le chiavi) manda solo questo, prima di vedere il nonce dell'altro",
+      "wordsResponderNonceValue": "HMAC-SHA256(HKDF-SHA256(ikm = chiave privata di firma all'epoca, salt = vuoto, info = wordsResponderNonce), impegno ricevuto || utf8(\"|<mia epoca>|<sua epoca>\"))[0..16]: uguale su tutti i dispositivi della stessa persona",
+      "wordsSaltValue": "SHA-256(utf8(wordsSalt) || nonce di chi comincia || nonce di chi risponde). Chi comincia rivela il suo nonce solo dopo aver ricevuto quello dell'altro, e l'altro controlla che torni con l'impegno. Il sale vuoto vale solo per le prove d'interoperabilità",
+      "qrProofValue": "base64url(HMAC-SHA256(HKDF-SHA256(ikm = segreto del QR(16), salt = vuoto, info = qrProof), utf8(scheda di chi chiede, raw)))",
+      "spaceRecord": "AES-256-GCM(K_spazio(epoca), nonce 12, aad = utf8(spaceAad)); dentro: {\"d\": dati, \"w\": codice PMP- di chi scrive, \"e\": sua epoca di lavoro, \"s\": Ed25519(sign, utf8(spaceSig) || utf8(d)), \"k\": {\"epoch\", \"enc\", \"sign\", \"sig\"}, le chiavi di lavoro pubbliche di chi scrive, firmate dalla sua radice (facoltativo, R2-AC2: servono a controllare la firma di chi ha rinnovato le chiavi dopo l'invio dello spazio; un record di un engine più vecchio non le ha)}"
     },
     "envelope": {
       "to": "<id della casella del destinatario>",
@@ -142,6 +157,38 @@
         "invite.link",
         "invite.group"
       ]
+    },
+    "envelopeKinds": {
+      "cdxb": [
+        "richiesta",
+        "accetta",
+        "parole",
+        "parole-nonce",
+        "chiave-chat",
+        "rubrica",
+        "rubrica-via",
+        "dispositivi",
+        "ingresso",
+        "gruppo",
+        "fuori"
+      ],
+      "pmx1": [
+        "condivisione",
+        "risposta",
+        "messaggio"
+      ]
+    },
+    "copies": {
+      "persona": {
+        "collection": "persona",
+        "recordId": "chiavi",
+        "aad": "recordAad(accountId, \"com.pampa.store\", \"persona\", \"chiavi\", version)"
+      },
+      "rubrica": {
+        "collection": "rubrica",
+        "recordId": "contatti",
+        "aad": "recordAad(accountId, \"com.pampa.store\", \"rubrica\", \"contatti\", version)"
+      }
     }
   }
 }

@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -265,7 +267,25 @@ internal data class AiAssistWireEvent(
   val retryAfterMillis: Long? = null,
   val reason: String? = null,
   val needs: Set<String> = emptySet(),
+  /** R4: per `status`, `thinking` o `tool` ([dev.antigravity.fluidengine.ai.tools.AiStatusPhrases]). */
+  val kind: String? = null,
+  /** R4: per `status`, la chiave del glifo quando l'icona dell'app non c'e'. */
+  val icon: String? = null,
+  /** R4: per `status`, il riassunto del ragionamento (i paragrafi, senza il titolo). */
+  val thought: String? = null,
+  /** R4: per `status`, il titolo del riassunto del ragionamento. */
+  val title: String? = null,
 ) {
+  /** Una riga di stato come passo della sequenza (R4). */
+  fun step(): AiStatusStep = AiStatusStep(
+    kind = kind ?: if (app != null) AiStatusPhrases.KindTool else AiStatusPhrases.KindThinking,
+    line = line.orEmpty(),
+    app = app,
+    icon = icon,
+    title = title,
+    text = thought,
+  )
+
   fun toJson(): JsonObject = buildJsonObject {
     put("seq", seq)
     put("type", type)
@@ -278,6 +298,10 @@ internal data class AiAssistWireEvent(
     retryAfterMillis?.let { put("retryAfterMillis", it) }
     reason?.let { put("reason", it) }
     if (needs.isNotEmpty()) put("needs", buildJsonArray { needs.sorted().forEach { add(JsonPrimitive(it)) } })
+    kind?.let { put("kind", it) }
+    icon?.let { put("icon", it) }
+    thought?.let { put("thought", it) }
+    title?.let { put("title", it) }
   }
 
   val terminal: Boolean get() = type == AiAssistProtocol.TYPE_DONE || type == AiAssistProtocol.TYPE_FAILED
@@ -299,6 +323,10 @@ internal data class AiAssistWireEvent(
         retryAfterMillis = json["retryAfterMillis"].long(),
         reason = json["reason"].str(),
         needs = needsOf(json["needs"] as? JsonArray),
+        kind = json["kind"].str(),
+        icon = json["icon"].str(),
+        thought = json["thought"].str(),
+        title = json["title"].str(),
       )
     }
   }
@@ -307,8 +335,11 @@ internal data class AiAssistWireEvent(
 /**
  * Mette insieme gli eventi in un [AiAssistProgress], nell'ordine di [AiAssistWireEvent.seq]: un doppione si scarta, un
  * evento che arriva dopo un buco aspetta ([missingAfter] dice da dove chiedere).
+ *
+ * R4: ogni riga di stato e' anche un passo di [AiAssistProgress.steps] (`AiStatusStep.append`), e [clock] misura
+ * [AiAssistProgress.workMillis], dalla nascita dell'assemblatore (la domanda) al primo pezzo di risposta o alla fine.
  */
-internal class AiAssistAssembler {
+internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
   var progress: AiAssistProgress = AiAssistProgress()
     private set
 
@@ -317,6 +348,21 @@ internal class AiAssistAssembler {
     private set
 
   private val waiting = java.util.TreeMap<Long, AiAssistWireEvent>()
+  private val startedAt = clock()
+
+  private companion object {
+    /** Il tetto del riassunto che l'app accetta: quello dell'ospite con un po' di margine. */
+    const val MaxThoughtChars = AiStatusPhrases.ThoughtTextMaxChars + 100
+    const val MaxTitleChars = 200
+    const val MaxKeyChars = 32
+  }
+
+  /**
+   * Il lavoro fin qui, se non e' gia' fissato e se PampAI ha fatto qualcosa (un passo o un pezzo di risposta): una
+   * domanda rifiutata prima di partire non ha un «Ci ho lavorato».
+   */
+  private fun AiAssistProgress.timed(): AiAssistProgress =
+    if (workMillis != null || (steps.isEmpty() && text.isEmpty())) this else copy(workMillis = (clock() - startedAt).coerceAtLeast(0L))
 
   /** Aggiunge [events]; vero se [progress] e' cambiato. */
   fun add(events: List<AiAssistWireEvent>): Boolean {
@@ -336,21 +382,31 @@ internal class AiAssistAssembler {
   /** Chiude con un errore del cliente (tempo scaduto, ospite morto), se non e' gia' finito. */
   fun fail(error: AiAssistError): Boolean {
     if (progress.finished) return false
-    progress = progress.copy(error = error)
+    progress = progress.copy(error = error).timed()
     return true
   }
 
   private fun apply(p: AiAssistProgress, e: AiAssistWireEvent): AiAssistProgress = when (e.type) {
-    AiAssistProtocol.TYPE_STATUS -> p.copy(status = e.line?.let { AiAssistStatusLine(it, e.app) })
-    AiAssistProtocol.TYPE_TEXT -> p.copy(text = p.text + (e.delta ?: ""))
+    AiAssistProtocol.TYPE_STATUS -> e.line?.let {
+      val line = AiAssistStatusLine(
+        it,
+        e.app,
+        e.kind,
+        e.icon?.take(MaxKeyChars),
+        e.thought?.take(MaxThoughtChars),
+        e.title?.replace('\n', ' ')?.take(MaxTitleChars),
+      )
+      p.copy(status = line, steps = AiStatusStep.append(p.steps, line.step()))
+    } ?: p
+    AiAssistProtocol.TYPE_TEXT -> p.copy(text = p.text + (e.delta ?: "")).let { if (e.delta.isNullOrEmpty()) it else it.timed() }
     AiAssistProtocol.TYPE_RECEIPT -> e.line?.let { p.copy(receipts = p.receipts + AiAssistReceipt(it, e.app, e.outcome ?: AiAssistReceipt.OutcomeDone)) } ?: p
-    AiAssistProtocol.TYPE_DONE -> p.copy(text = e.text ?: p.text, status = null, done = true)
+    AiAssistProtocol.TYPE_DONE -> p.copy(text = e.text ?: p.text, status = null, done = true).timed()
     AiAssistProtocol.TYPE_FAILED -> p.copy(status = null, error = AiAssistError(
       code = e.code?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed,
       retryAfterMillis = e.retryAfterMillis,
       reason = e.reason?.take(AiAssistProtocol.MaxReasonChars),
       needs = e.needs,
-    ))
+    )).timed()
     else -> p // un tipo futuro: si ignora
   }
 }

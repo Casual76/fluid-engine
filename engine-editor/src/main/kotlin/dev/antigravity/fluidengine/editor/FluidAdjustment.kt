@@ -24,8 +24,9 @@ class FluidAdjustment private constructor(
   /** Vero per le regolazioni che vanno solo da 0 in su (nitidezza, definizione). */
   val positiveOnly: Boolean get() = range.start >= 0f
 
-  /** Porta [value] dentro [range], al passo intero del righello di Foto. */
-  fun clamp(value: Float): Float = value.coerceIn(range.start, range.endInclusive).roundToInt().toFloat()
+  /** Porta [value] dentro [range], al passo intero del righello di Foto. Un `NaN` vale come il neutro, 0 (R4). */
+  fun clamp(value: Float): Float =
+    if (value.isNaN()) 0f else value.coerceIn(range.start, range.endInclusive).roundToInt().toFloat()
 
   override fun toString(): String = "FluidAdjustment($id)"
 

@@ -85,7 +85,7 @@ while [ $# -gt 0 ]; do
     --durata-max) RUN_TIMEOUT="$2"; shift 2 ;;
     --sondaggio) POLL="$2"; shift 2 ;;
     --tentativi) RETRIES="$2"; shift 2 ;;
-    --riprendi) RESUME=1; shift ;;
+    --riprendi|--resume) RESUME=1; shift ;;
     --sessione) SESSION_NAME="$2"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "opzione sconosciuta: $1" >&2; usage 1 ;;
@@ -243,10 +243,11 @@ wait_log() {
 # ---------------------------------------------------------------------------------------------------------------------
 # Perfetto, a richiesta
 # ---------------------------------------------------------------------------------------------------------------------
-TRACE_PID=""; TRACE_REMOTE=""
+TRACE_PID=""; TRACE_REMOTE=""; TRACE_RUN_DIR=""
 trace_start() {
   local dir="$1" package="$2" name="$3"
-  TRACE_REMOTE="$TRACE_DIR/perf-glass-$name-$(date +%s).pftrace"
+  TRACE_RUN_DIR="$dir"
+  TRACE_REMOTE="$TRACE_DIR/perf-glass-$name-$(date +%s.%N)-$$.pftrace"
   cat > "$dir/perfetto.pbtxt" <<EOF
 buffers { size_kb: 65536 fill_policy: RING_BUFFER }
 duration_ms: $(( (RUN_TIMEOUT + 30) * 1000 ))
@@ -262,19 +263,32 @@ EOF
   [ -n "$TRACE_PID" ] || say "Perfetto non e' partito"
 }
 trace_stop() {
-  local dir="$1"
-  [ -n "$TRACE_PID" ] || return 0
-  sh_dev kill -TERM "$TRACE_PID" > /dev/null 2>&1
-  for _ in $(seq 1 60); do
-    [ -z "$(sh_dev "if [ -d /proc/$TRACE_PID ]; then echo vivo; fi")" ] && break
-    sleep 0.2
-  done
-  adb pull "$TRACE_REMOTE" "$dir/trace.pftrace" > /dev/null 2>&1 || say "traccia non scaricata: $TRACE_REMOTE"
-  sh_dev rm -f "$TRACE_REMOTE" > /dev/null
-  TRACE_PID=""; TRACE_REMOTE=""
+  [ -n "$TRACE_RUN_DIR" ] || return 0
+  local meta="$TRACE_RUN_DIR/meta.txt" temp="" outcome=NV
+  if [ -n "$TRACE_PID" ]; then
+    sh_dev kill -TERM "$TRACE_PID" > /dev/null 2>&1
+    for _ in $(seq 1 60); do
+      if [ -z "$(sh_dev "if [ -d /proc/$TRACE_PID ]; then echo vivo; fi")" ]; then
+        temp="$(mktemp "$TRACE_RUN_DIR/.trace.pftrace.XXXXXX")" || break
+        if adb pull "$TRACE_REMOTE" "$temp" >> "$LOG" 2>&1 && [ -s "$temp" ] &&
+           mv -f "$temp" "$TRACE_RUN_DIR/trace.pftrace"; then
+          outcome=ok
+          adb shell rm -f "$TRACE_REMOTE" >> "$LOG" 2>&1
+        fi
+        break
+      fi
+      sleep 0.2
+    done
+  fi
+  [ -z "$temp" ] || rm -f "$temp"
+  echo "traccia=$outcome" >> "$meta"
+  if [ "$outcome" = NV ]; then
+    echo "traccia_remota=$TRACE_REMOTE" >> "$meta"
+    say "traccia NV: percorso remoto per il recupero $TRACE_REMOTE"
+  fi
+  # Una ripartenza non pulisce le tracce sul dispositivo: i nomi sono unici e possono servire al recupero.
+  TRACE_PID=""; TRACE_REMOTE=""; TRACE_RUN_DIR=""
 }
-# Le tracce di questo script rimaste da una corsa interrotta.
-trace_cleanup() { sh_dev "rm -f $TRACE_DIR/perf-glass-*.pftrace" > /dev/null 2>&1; }
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Una corsa
@@ -428,7 +442,7 @@ run_once() {  # run_once giro indice-apk scenario nome
   local pid_after
   pid_after="$(sh_dev pidof "$package")"
   stop_background
-  [ "$PERFETTO" = 1 ] && trace_stop "$dir"
+  [ "$PERFETTO" = 1 ] && trace_stop
   local after after_status after_skin after_battery
   after="$(read_thermal "$dir/dopo.thermal")"
   read -r after_status after_skin after_battery <<< "$after"
@@ -459,8 +473,7 @@ run_once() {  # run_once giro indice-apk scenario nome
 
 finish() {
   stop_background
-  [ -n "$TRACE_PID" ] && trace_stop "$OUT_ABS"
-  trace_cleanup
+  trace_stop
   if [ -n "${STATE_BEFORE:-}" ]; then
     local now
     now="$(device_state)"
@@ -493,17 +506,31 @@ STATE_BEFORE="$(device_state)"
 case "$STATE_BEFORE" in *"resta_sveglio=0"*)
   say "AVVISO: «resta sveglio» e' spento: durante le attese al freddo lo schermo potrebbe spegnersi e lo script si fermerebbe." ;;
 esac
-trace_cleanup
+# Cerca anche i tentativi termici già conclusi, limitandosi al giro, scenario e braccio richiesti.
+has_valid_attempt() {
+  local base="$OUT_ABS/corse/$1" round="$2" scenario="$3" label="$4" run suffix
+  for run in "$base" "$base"-t*; do
+    suffix="${run#"$base"}"
+    [[ -z "$suffix" || "$suffix" =~ ^-t[0-9]+$ ]] || continue
+    local meta="$run/meta.txt"
+    [ -f "$meta" ] || continue
+    if grep -Fxq 'esito=valida' "$meta" && grep -Fxq "giro=$round" "$meta" &&
+       grep -Fxq "scenario=$scenario" "$meta" && grep -Fxq "apk=$label" "$meta"; then
+      return 0
+    fi
+  done
+  return 1
+}
 
 COUNT=${#LABELS[@]}
 for round in $(seq 1 "$ROUNDS"); do
   for k in $(seq 0 $((COUNT - 1))); do
     i=$(( (k + round - 1) % COUNT ))   # l'ordine ruota a ogni giro: nessun APK parte sempre per primo
     [ -f "$OUT_ABS/STOP" ] && { say "STOP trovato"; finish 2; }
-    install_apk "$i"
     for scenario in "${SCENARIO_LIST[@]}"; do
       name="$round-$scenario-${LABELS[$i]}"
-      if [ "$RESUME" = 1 ] && grep -q '^esito=valida' "$OUT_ABS/corse/$name/meta.txt" 2> /dev/null; then continue; fi
+      if [ "$RESUME" = 1 ] && has_valid_attempt "$name" "$round" "$scenario" "${LABELS[$i]}"; then continue; fi
+      install_apk "$i"
       attempt=0
       while true; do
         [ -f "$OUT_ABS/STOP" ] && { say "STOP trovato"; finish 2; }

@@ -1,32 +1,125 @@
 {
   "_readme": "Esempi del contratto v1: cosa manda uno Store e cosa legge. I valori sono finti; contano i campi e i tipi. Un valore null vuol dire «può mancare o essere null». test/compat.test.ts controlla che il server di oggi risponda con almeno questi campi, degli stessi tipi (un server nuovo può aggiungere campi, mai toglierli o cambiarli).",
   "POST /v1/passkeys/register/options": {
-    "request": { "displayName": "Persona", "ageConfirmed": true },
+    "request": {
+      "displayName": "Persona",
+      "ageConfirmed": true
+    },
     "response": {
       "challengeId": "chl_aaaaaaaaaaaaaaaaaaaaaaaaaa",
       "expiresIn": 300,
-      "options": { "challenge": "b64url", "rp": { "id": "pampa-apps.com", "name": "Account Pampa" }, "user": { "id": "b64url", "name": "Persona", "displayName": "Persona" }, "pubKeyCredParams": [{ "alg": -8, "type": "public-key" }] }
+      "options": {
+        "challenge": "b64url",
+        "rp": {
+          "id": "pampa-apps.com",
+          "name": "Account Pampa"
+        },
+        "user": {
+          "id": "b64url",
+          "name": "Persona",
+          "displayName": "Persona"
+        },
+        "pubKeyCredParams": [
+          {
+            "alg": -8,
+            "type": "public-key"
+          }
+        ]
+      }
     }
   },
   "POST /v1/passkeys/register/verify": {
-    "request": { "challengeId": "chl_…", "credential": { "id": "…", "rawId": "…", "type": "public-key", "response": {}, "clientExtensionResults": { "prf": { "enabled": true } } }, "device": { "name": "Galaxy S25", "deviceKey": { "kty": "EC", "crv": "P-256", "x": "…", "y": "…" } } },
-    "response": { "accountId": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaa", "deviceId": "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa", "accessToken": "jwt", "expiresIn": 900, "refreshToken": "b64url", "backedUp": true }
+    "request": {
+      "challengeId": "chl_…",
+      "credential": {
+        "id": "…",
+        "rawId": "…",
+        "type": "public-key",
+        "response": {},
+        "clientExtensionResults": {
+          "prf": {
+            "enabled": true
+          }
+        }
+      },
+      "device": {
+        "name": "Galaxy S25",
+        "deviceKey": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "…",
+          "y": "…"
+        }
+      }
+    },
+    "response": {
+      "accountId": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deviceId": "dev_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "accessToken": "jwt",
+      "expiresIn": 900,
+      "refreshToken": "b64url",
+      "backedUp": true
+    }
   },
   "POST /v1/passkeys/login/verify": {
-    "request": { "challengeId": "chl_…", "credential": { "id": "…", "type": "public-key", "response": {} }, "device": { "name": "Galaxy S25", "deviceKey": {} } },
-    "response": { "accountId": "acc_…", "deviceId": "dev_…", "accessToken": "jwt", "expiresIn": 900, "refreshToken": "b64url", "status": "active", "prfDoor": false }
+    "request": {
+      "challengeId": "chl_…",
+      "credential": {
+        "id": "…",
+        "type": "public-key",
+        "response": {}
+      },
+      "device": {
+        "name": "Galaxy S25",
+        "deviceKey": {}
+      }
+    },
+    "response": {
+      "accountId": "acc_…",
+      "deviceId": "dev_…",
+      "accessToken": "jwt",
+      "expiresIn": 900,
+      "refreshToken": "b64url",
+      "status": "active",
+      "prfDoor": false
+    }
   },
   "POST /v1/google/nonce": {
     "request": {},
-    "response": { "nonceId": "chl_…", "nonce": "b64url", "expiresIn": 300 }
+    "response": {
+      "nonceId": "chl_…",
+      "nonce": "b64url",
+      "expiresIn": 300
+    }
   },
   "POST /v1/recovery/redeem": {
-    "request": { "auth": "43 caratteri base64url: HKDF(codice, \"pampa/v1/recovery-auth\")", "device": { "name": "Telefono nuovo", "deviceKey": {} } },
-    "response": { "accountId": "acc_…", "deviceId": "dev_…", "accessToken": "jwt", "expiresIn": 900, "refreshToken": "b64url", "kind": "recovery", "otherDevices": 1 }
+    "request": {
+      "auth": "43 caratteri base64url: HKDF(codice, \"pampa/v1/recovery-auth\")",
+      "device": {
+        "name": "Telefono nuovo",
+        "deviceKey": {}
+      }
+    },
+    "response": {
+      "accountId": "acc_…",
+      "deviceId": "dev_…",
+      "accessToken": "jwt",
+      "expiresIn": 900,
+      "refreshToken": "b64url",
+      "kind": "recovery",
+      "otherDevices": 1
+    }
   },
   "POST /v1/session/refresh": {
-    "request": { "refreshToken": "b64url" },
-    "response": { "accessToken": "jwt", "expiresIn": 900, "kind": "full", "status": "active" }
+    "request": {
+      "refreshToken": "b64url"
+    },
+    "response": {
+      "accessToken": "jwt",
+      "expiresIn": 900,
+      "kind": "full",
+      "status": "active"
+    }
   },
   "GET /v1/account": {
     "response": {
@@ -34,30 +127,389 @@
       "displayName": "Persona",
       "createdAt": 1795000000000,
       "status": "active",
-      "methods": { "passkeys": 1, "syncedPasskeys": 1, "google": false, "recovery": false },
-      "e2e": { "enabled": false, "keyVersion": 0 },
-      "session": { "deviceId": "dev_…", "kind": "full" },
+      "methods": {
+        "passkeys": 1,
+        "syncedPasskeys": 1,
+        "google": false,
+        "recovery": false
+      },
+      "e2e": {
+        "enabled": false,
+        "keyVersion": 0
+      },
+      "session": {
+        "deviceId": "dev_…",
+        "kind": "full"
+      },
       "pending": []
     }
   },
   "GET /v1/devices": {
-    "response": { "devices": [{ "id": "dev_…", "name": "Galaxy S25", "platform": "android", "osApi": null, "storeVersion": null, "devStore": false, "kind": "full", "createdAt": 1795000000000, "lastSeenDay": 20788, "current": true, "pending": null }] }
+    "response": {
+      "devices": [
+        {
+          "id": "dev_…",
+          "name": "Galaxy S25",
+          "platform": "android",
+          "osApi": null,
+          "storeVersion": null,
+          "devStore": false,
+          "kind": "full",
+          "createdAt": 1795000000000,
+          "lastSeenDay": 20788,
+          "current": true,
+          "pending": null
+        }
+      ]
+    }
   },
   "POST /v1/apps/{package}/token": {
-    "request": { "audience": "notes", "scopes": ["notes.sync"] },
-    "response": { "token": "jwt", "expiresIn": 900, "scopes": ["notes.sync"] }
+    "request": {
+      "audience": "notes",
+      "scopes": [
+        "notes.sync"
+      ]
+    },
+    "response": {
+      "token": "jwt",
+      "expiresIn": 900,
+      "scopes": [
+        "notes.sync"
+      ]
+    }
   },
   "POST /v1/grants": {
-    "request": { "changes": [{ "package": "dev.pampa.pampai", "service": "calendar.events", "state": "granted", "hlc": "1795000000000-00001-a1" }] },
-    "response": { "seq": 1, "grants": [{ "package": "dev.pampa.pampai", "service": "calendar.events", "state": "granted", "hlc": "1795000000000-00001-a1", "seq": 1 }], "rejected": [] }
+    "request": {
+      "changes": [
+        {
+          "package": "dev.pampa.pampai",
+          "service": "calendar.events",
+          "state": "granted",
+          "hlc": "1795000000000-00001-a1"
+        }
+      ]
+    },
+    "response": {
+      "seq": 1,
+      "grants": [
+        {
+          "package": "dev.pampa.pampai",
+          "service": "calendar.events",
+          "state": "granted",
+          "hlc": "1795000000000-00001-a1",
+          "seq": 1
+        }
+      ],
+      "rejected": []
+    }
   },
   "GET /v1/prefs": {
-    "response": { "seq": 0, "accepted": [{ "key": "appearance.mode", "scopes": "global+app", "value": { "type": "enum", "values": ["system", "light", "dark"] }, "since": 1 }], "prefs": [] }
+    "response": {
+      "seq": 0,
+      "accepted": [
+        {
+          "key": "appearance.mode",
+          "scopes": "global+app",
+          "value": {
+            "type": "enum",
+            "values": [
+              "system",
+              "light",
+              "dark"
+            ]
+          },
+          "since": 1
+        }
+      ],
+      "prefs": []
+    }
   },
   "error": {
-    "response": { "error": "unauthorized", "message": "Accesso scaduto. Riprova." }
+    "response": {
+      "error": "unauthorized",
+      "message": "Accesso scaduto. Riprova."
+    }
   },
   "error 429": {
-    "response": { "error": "rate_limited", "message": "Troppi tentativi. Riprova fra poco.", "retryAfter": 60 }
+    "response": {
+      "error": "rate_limited",
+      "message": "Troppi tentativi. Riprova fra poco.",
+      "retryAfter": 60
+    }
+  },
+  "GET /v1/keys": {
+    "response": {
+      "epoch": 2,
+      "root": 1,
+      "reference": 1,
+      "epochs": [
+        {
+          "epoch": 1,
+          "kind": "first",
+          "link": null,
+          "createdAt": 1795000000000
+        }
+      ],
+      "doors": [
+        {
+          "doorId": "recovery",
+          "kind": "recovery",
+          "pub": "b64url 32 byte",
+          "salt": "b64url",
+          "tag": "b64url 32 byte",
+          "tagEpoch": 1,
+          "check": "b64url 32 byte",
+          "seals": [
+            {
+              "epoch": 1,
+              "sealed": "b64url: enc (32 byte) || testo cifrato"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "POST /v1/keys/epochs": {
+    "request": {
+      "epoch": 2,
+      "kind": "normal",
+      "link": "b64url 32 byte",
+      "seals": [
+        {
+          "doorId": "recovery",
+          "sealed": "b64url"
+        }
+      ]
+    },
+    "response": {
+      "epoch": 2,
+      "kind": "normal"
+    }
+  },
+  "POST /v1/keys/transfers": {
+    "request": {},
+    "response": {
+      "transferId": "xfr_…",
+      "expiresIn": 600
+    }
+  },
+  "GET /v1/keys/transfers/{id}": {
+    "response": {
+      "transferId": "xfr_…",
+      "state": "sealed",
+      "sealed": "b64url",
+      "mac": "b64url 32 byte"
+    }
+  },
+  "POST /v1/keys/transfers/{id}/received": {
+    "request": {},
+    "response": {
+      "transferId": "xfr_…",
+      "state": "taken"
+    }
+  },
+  "POST /v1/sync/{collection}": {
+    "request": {
+      "changes": [
+        {
+          "recordId": "casuale",
+          "baseVersion": 0,
+          "keyVersion": 1,
+          "ciphertext": "b64url della busta {v,e,alg,n,c}"
+        }
+      ]
+    },
+    "response": {
+      "seq": 1,
+      "accepted": [
+        {
+          "recordId": "casuale",
+          "version": 1
+        }
+      ],
+      "applied": [],
+      "conflicts": []
+    }
+  },
+  "GET /v1/sync/{collection}": {
+    "response": {
+      "records": [
+        {
+          "recordId": "casuale",
+          "version": 1,
+          "deleted": false,
+          "keyVersion": 1,
+          "seq": 1
+        }
+      ],
+      "next": null
+    }
+  },
+  "GET /v1/sync/usage": {
+    "response": {
+      "app": {
+        "bytes": 0,
+        "records": 0,
+        "cap": 20971520
+      },
+      "account": {
+        "bytes": 0,
+        "cap": 52428800
+      }
+    }
+  },
+  "GET /v1/backups": {
+    "response": {
+      "backups": [
+        {
+          "package": "dev.pampa.pampai",
+          "n": 1,
+          "epoch": 1,
+          "size": 100,
+          "createdAt": 1795000000000
+        }
+      ]
+    }
+  },
+  "PUT /v1/people/card": {
+    "request": {
+      "card": "eyJ2IjoxLCJjb2RlIjoiUE1QLTdLM1AtMk05USJ9",
+      "sig": "c2lnbmF0dXJl",
+      "findable": true
+    },
+    "response": {
+      "code": "PMP-7K3P-2M9Q",
+      "mailbox": "AAAAAAAAAAAAAAAAAAAAAA",
+      "findable": true,
+      "created": true
+    }
+  },
+  "POST /v1/people/card/lookup": {
+    "request": {
+      "personCode": "PMP-7K3P-2M9Q"
+    },
+    "response": {
+      "card": "eyJ2IjoxfQ",
+      "sig": "c2lnbmF0dXJl"
+    }
+  },
+  "POST /v1/casella/{id}/buste": {
+    "request": {
+      "envelopes": [
+        {
+          "token": "gettone",
+          "data": "Q0RYQi4uLg",
+          "minStore": "1.0.0",
+          "priority": "high"
+        }
+      ]
+    },
+    "response": {
+      "accepted": 1
+    }
+  },
+  "POST /v1/casella/consegne": {
+    "request": {
+      "envelopes": [
+        {
+          "to": "AAAAAAAAAAAAAAAAAAAAAA",
+          "token": "gettone",
+          "data": "UE1YMS4uLg",
+          "minStore": "1.0.0",
+          "priority": "normal"
+        }
+      ]
+    },
+    "response": {
+      "accepted": 1,
+      "delivered": 1,
+      "queued": 0,
+      "results": [
+        "accepted"
+      ]
+    }
+  },
+  "GET /v1/casella/buste": {
+    "response": {
+      "envelopes": [
+        {
+          "n": 1,
+          "kind": "envelope",
+          "from": "AAAAAAAAAAAAAAAAAAAAAA",
+          "size": 100,
+          "data": "UE1YMS4uLg",
+          "via": null,
+          "minStore": "1.0.0",
+          "priority": "high",
+          "at": 1795000000000
+        }
+      ],
+      "more": false,
+      "last": 1
+    }
+  },
+  "POST /v1/casella/gettoni": {
+    "request": {
+      "kind": "delivery",
+      "print": "impronta"
+    },
+    "response": {
+      "kind": "delivery",
+      "print": "impronta"
+    }
+  },
+  "POST /v1/spazi": {
+    "request": {
+      "spaceId": "AAAAAAAAAAAAAAAAAAAAAA",
+      "kind": "lista",
+      "epoch": 1,
+      "writePrint": "impronta"
+    },
+    "response": {
+      "spaceId": "AAAAAAAAAAAAAAAAAAAAAA",
+      "kind": "lista",
+      "epoch": 1
+    }
+  },
+  "POST /v1/spazi/{id}/record": {
+    "request": {
+      "writeToken": "gettone",
+      "recordId": "pane",
+      "baseVersion": 0,
+      "epoch": 1,
+      "ciphertext": "bm9uY2UuLi4"
+    },
+    "response": {
+      "recordId": "pane",
+      "version": 1,
+      "seq": 1
+    }
+  },
+  "GET /v1/spazi/{id}": {
+    "response": {
+      "spaceId": "AAAAAAAAAAAAAAAAAAAAAA",
+      "kind": "lista",
+      "epoch": 1,
+      "readOnly": false,
+      "records": [
+        {
+          "recordId": "pane",
+          "version": 1,
+          "epoch": 1,
+          "ciphertext": "bm9uY2UuLi4",
+          "deleted": false,
+          "seq": 1
+        }
+      ],
+      "last": 1,
+      "more": false
+    }
+  },
+  "PUT /v1/people/file": {
+    "response": {
+      "fileId": "f_AAAAAAAAAAAAAAAAAAAAAA",
+      "size": 100,
+      "expiresAt": 1797600000000
+    }
   }
 }

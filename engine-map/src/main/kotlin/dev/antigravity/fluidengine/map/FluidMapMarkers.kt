@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,7 +112,8 @@ internal fun FluidMapPin(
       BasicText(
         text = marker.title,
         modifier = Modifier.widthIn(max = FluidMapPinDefaults.LabelWidth),
-        style = TextStyle(
+        // R4 (W4 opus 3): il nome in Inter, dal più piccolo del tema, alla misura delle etichette di Mappe.
+        style = MaterialTheme.typography.labelSmall.copy(
           color = scheme.onSurface,
           fontSize = 11.5.sp,
           lineHeight = 13.sp,
@@ -185,7 +185,7 @@ internal fun FluidMapClusterBubble(cluster: FluidMapCluster, labels: FluidMapLab
     }
     BasicText(
       text = clusterCountText(cluster.count),
-      style = TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+      style = MaterialTheme.typography.labelMedium.copy(color = Color.White, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
       maxLines = 1,
     )
   }

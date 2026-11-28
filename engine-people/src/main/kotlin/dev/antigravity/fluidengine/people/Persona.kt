@@ -41,7 +41,11 @@ enum class PersonKeyRole { ROOT, WORK }
 interface PersonVault {
   fun seal(role: PersonKeyRole, plaintext: ByteArray, aad: ByteArray): ByteArray
 
-  /** Apre ciò che ha chiuso [seal]; [PersonLockedException] se la classe è chiusa (la madre a telefono bloccato). */
+  /**
+   * Apre ciò che ha chiuso [seal]. [PersonLockedException] se la classe è chiusa, [java.io.IOException] per errori
+   * temporanei, [java.security.UnrecoverableKeyException] se la chiave è persa,
+   * [dev.antigravity.fluidengine.account.crypto.PampaCryptoException] se il cifrato è corrotto.
+   */
   fun open(role: PersonKeyRole, sealed: ByteArray, aad: ByteArray): ByteArray
 }
 

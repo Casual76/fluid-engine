@@ -188,6 +188,10 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassScrollEdgeSplit
 import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
 import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
 import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
+import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveFilter
+import dev.antigravity.fluidengine.ui.glass.field.GlassBackdropStats
+import dev.antigravity.fluidengine.ui.glass.field.GlassProbeGroupReading
+import androidx.compose.ui.geometry.Rect
 
 /**
  * Coordinates chrome that lives above the navigation host without sharing render layers between
@@ -1504,6 +1508,7 @@ private fun FluidScreenLayout(
               fontScale = density.fontScale,
               reducedMotion = reducedMotion,
               selector = titleSelector,
+              vivid = ambient?.live != null,
             )
           }
         }
@@ -1631,6 +1636,7 @@ private fun FluidScreenLayout(
               fontScale = density.fontScale,
               reducedMotion = reducedMotion,
               selector = titleSelector,
+              vivid = ambient?.live != null,
             )
           }
         }
@@ -2007,6 +2013,12 @@ internal fun FluidLargeTitle(
   reducedMotion: Boolean,
   /** Il titolo che diventa selettore (F6B.11): il disco con la freccia dopo l'ultima riga e il tocco che apre. */
   selector: FluidTitleSelectorState? = null,
+  /**
+   * R4 (W4 opus 7): sotto la testata c'e' uno sfondo vivo (`FluidAmbient.live`), non la pagina del tema. Il sottotitolo
+   * prende allora l'inchiostro pieno attenuato ([FluidSecondaryInkOnBusy]): il grigio del tema sui colori dell'aurora
+   * scendeva a 1,8–2:1.
+   */
+  vivid: Boolean = false,
 ) {
   val largeLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
   val largeFontPx = with(LocalDensity.current) { if (style.fontSize.isSpecified) style.fontSize.toPx() else 0f }
@@ -2081,7 +2093,8 @@ internal fun FluidLargeTitle(
           )
         },
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (vivid) MaterialTheme.colorScheme.onSurface.copy(alpha = FluidSecondaryInkOnBusy)
+          else MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
       )
@@ -2489,6 +2502,11 @@ internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState): FluidSc
   )
   val ink = rememberGlassInk(large = false)
   ink.bind(host, darkSide = darkTheme)
+  // F7.33d (D7, D9 e D-3 di Alessio): una barra a cavallo di un confine resta del tema dell'app, anche sopra la superficie
+  // nera dei media (il visore delle foto), titolo compreso.
+  val stripReading = remember(probe) { FluidScrollEdgeStripReading() }
+  stripReading.darkTheme = LocalFluidThemeSides.current?.isDark ?: darkTheme
+  probe.group = stripReading
   val probed = backdrop.backdrop
   return remember(probe, host, ink, probed, darkTheme, darkVeil, lightVeil) {
     FluidScrollEdgeShade(
@@ -2508,6 +2526,49 @@ internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState): FluidSc
 }
 
 private val NoShadeDarkness: () -> Float = { 0f }
+
+/**
+ * F7.33d · La lettura della striscia della barra in alto prima del filtro della sua sonda (D7, «ci sta una priorità per
+ * il tema impostato, sennò il gruppo»; D9, B: il tema dell'app anche nel visore; D-3, B: anche per il titolo). La
+ * striscia si legge in tre parti (i tasti a sinistra, il titolo, i tasti a destra), ognuna col suo lato, con le soglie
+ * del filtro e la sua isteresi ([fluidGlassGroupSides]). Se le parti non sono d'accordo la barra è **a cavallo** e il
+ * filtro riceve il capo del lato del tema dell'app ([darkTheme]), coi suoi tempi: in tema scuro resta scura col titolo
+ * bianco, in tema chiaro chiara col titolo scuro. Se sono d'accordo, la luminanza di tutta la striscia, come prima. Fino
+ * a F7.33c la barra decideva solo sulla media: sopra la carta da un lato e il legno dall'altro girava quando la carta
+ * passava il 60%, e nel visore nero non sapeva del tema chiaro dell'app.
+ */
+internal class FluidScrollEdgeStripReading : GlassProbeGroupReading {
+  /** Il lato del tema dell'app. Scritto in composizione. */
+  var darkTheme: Boolean = false
+
+  private var previous: List<Boolean?> = emptyList()
+
+  override fun value(stats: GlassBackdropStats, filter: GlassAdaptiveFilter): Float {
+    val cells = stats.cells?.values
+    if (cells == null) {
+      previous = emptyList()
+      return Float.NaN
+    }
+    val side = kotlin.math.sqrt(cells.size.toFloat()).toInt()
+    if (side * side != cells.size || side < FluidScrollEdgeStripParts.size) return Float.NaN
+    val sides = fluidGlassGroupSides(
+      cells, side, FluidScrollEdgeStripArea, FluidScrollEdgeStripParts,
+      previous.takeIf { it.size == FluidScrollEdgeStripParts.size }.orEmpty(), filter.darkBelow, filter.lightAbove,
+    )
+    previous = sides.sides
+    return if (sides.straddles) (if (darkTheme) 0f else 1f) else Float.NaN
+  }
+}
+
+/** La striscia letta, in frazioni della miniatura della sonda. */
+private val FluidScrollEdgeStripArea = Rect(0f, 0f, 1f, 1f)
+
+/** Le tre parti della striscia: i tasti a sinistra, il titolo, i tasti a destra. */
+private val FluidScrollEdgeStripParts = listOf(
+  Rect(0f, 0f, 1f / 3f, 1f),
+  Rect(1f / 3f, 0f, 2f / 3f, 1f),
+  Rect(2f / 3f, 0f, 1f, 1f),
+)
 
 /** Il fondo del tema chiaro quando il tema non dà l'altro lato (`LocalFluidThemeSides`): quello dell'engine. */
 private val FluidScrollEdgeLightVeilFallback = Color(0xFFF2F2F7)

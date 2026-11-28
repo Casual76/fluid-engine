@@ -5,8 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 
-// F8.19 · I ricevitori dell'engine. Non esportati, tranne quello del ripristino, che riceve gli annunci del sistema
-// (riavvio, aggiornamento dell'app, cambio d'ora e di fuso, permesso degli allarmi esatti) ed è spento finché non serve.
+// F8.19 · I ricevitori dell'engine. Il ripristino riceve gli annunci del sistema ed è spento finché non serve.
 
 /** I tocchi sulle notifiche, i promemoria che scadono e il riepilogo. */
 class FluidNotifyReceiver : BroadcastReceiver() {
@@ -15,8 +14,10 @@ class FluidNotifyReceiver : BroadcastReceiver() {
     val id = intent.getStringExtra(ExtraId)
     val key = intent.getStringExtra(ExtraKey)
     when (intent.action) {
-      ActionReminder -> if (id != null) notify.onMain { notify.reminders.deliver(id, scheduledHint = null, afterRestore = false) }
-      ActionDigest -> notify.deliverDigest()
+      ActionReminder -> if (id != null) afterNotifyWrites(notify) {
+        notify.reminders.deliver(id, scheduledHint = null, afterRestore = false)
+      }
+      ActionDigest -> afterNotifyWrites(notify) { notify.deliverDigest() }
       ActionMessageAction -> if (id != null && key != null) notify.onMain { notify.onMessageAction(id, key) }
       // Una conversazione tolta dall'utente: se non ha più notifiche esce dal menu dell'icona.
       ActionMessageDismissed -> notify.onMain { notify.tidyConversations() }
@@ -66,10 +67,22 @@ class FluidNotifyRestoreReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val notify = FluidNotify.get(context)
     val afterBoot = intent.action == Intent.ACTION_BOOT_COMPLETED
-    notify.onMain {
+    afterNotifyWrites(notify) {
       notify.reminders.restore(afterBoot = afterBoot)
       notify.armDigest()
       notify.center.refresh()
+    }
+  }
+}
+
+/** Il processo resta attivo finché lo scrittore ha gestito i cambi già richiesti dall'annuncio. */
+private fun BroadcastReceiver.afterNotifyWrites(notify: FluidNotify, block: () -> Unit) {
+  val pending = goAsync()
+  notify.onMain {
+    try {
+      block()
+    } finally {
+      if (pending != null) notify.store.afterWrites(pending::finish)
     }
   }
 }

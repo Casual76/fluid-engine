@@ -122,7 +122,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun putPlace(context: Context, place: Place): PlacesResult`
   - `suspend fun availableBackups(context: Context): List<BackupInfo>`
   - `fun storeIntent(context: Context, section: String): Intent?` — L'intent che apre lo Store sulla pagina [section] (`AccountSections`), o `null` senza Store.
-  - `fun onWiped(context: Context, handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma un'uscita da remoto: cancellare le copie sincronizzate e le chiavi.
+  - `fun onWiped(context: Context, handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma un'uscita da remoto, come cancellare le copie sincronizzate e le chiavi. Durante il lavoro, chiama l'account dallo stesso contesto di coroutine. Vedi [PampaAccountClient.onWiped].
 - `class PampaAccountChangedReceiver : BroadcastReceiver()` — L'avviso `dev.pampa.account.CHANGED` dello Store (`b\api.md` § 5.4). Esportato senza permesso di proposito: chiunque può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider. Un avviso falso costa una lettura in più.
 
 ## `engine-account/account/PampaAccountClient.kt`
@@ -159,7 +159,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, quando l'app torna in primo piano, e a ogni avviso `CHANGED`.
   - `suspend fun onChanged(what: List<String>)` — Un avviso `CHANGED` dello Store: non ci si fida del contenuto, si rilegge. `wiped` si conferma con lo Store: è la rilettura ([refresh]) a guardare se lo Store dice «uscita da remoto, nessuno dentro» (R2).
   - `val storeCapabilities: Set<String> get()` — Le capacità che lo Store ha annunciato all'ultima lettura.
-  - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto: di solito cancellare le copie di `engine-sync`.
+  - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia.
   - `suspend fun token(audience: String, scopes: Set<String>): TokenResult` — Un token per il servizio di quest'app (`audience`) con gli ambiti dati. Sta solo in memoria.
   - `suspend fun appKey(purpose: KeyPurpose): AppKeyResult` — Le chiavi di quest'app per [purpose], una per epoca (per `engine-sync` e per il backup). Mai di un'altra app.
   - `suspend fun places(): PlacesResult` — I luoghi comuni, se l'utente ha dato il permesso a quest'app. Funziona anche senza account.

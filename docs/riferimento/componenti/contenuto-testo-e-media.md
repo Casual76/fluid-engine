@@ -334,8 +334,9 @@ testo arrivato e mantiene i link dell'autore e il codice in linea.
 
 **Indirizzi e link, dalla review R2.** «via», «corso» e «largo» sono anche parole di tutti i giorni: con loro
 la regola italiana vuole un nome con la maiuscola («via Roma 12», «Corso Vittorio Emanuele II 5») o un segno di
-civico (la virgola, «n.», «12/A»), così «mandato via posta il 12» o «corso di inglese 10» non diventano un
-indirizzo; «via roma 12» scritto tutto minuscolo non si sottolinea più, «via roma, 12» sì. Le altre parole
+civico (la virgola, «n.», «12/A», «3-bis»), così «mandato via posta il 12» o «corso di inglese 10» non diventano un
+indirizzo; nemmeno un intervallo di numeri col trattino («corso di yoga 18-19», «via posta il 10-12»: R4). «via roma
+12» scritto tutto minuscolo non si sottolinea più, «via roma, 12» sì. Le altre parole
 (viale, vicolo, piazza, piazzale) bastano da sole. Un link con lettere accentate (`https://città.it/menu`), col
 trattino basso nell'host o con un carattere che `java.net.URI` non accetta (`|`) si sottolinea e si apre; l'host
 resta obbligatorio (con un punto), nome e password nell'indirizzo restano rifiutati.

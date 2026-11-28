@@ -26,20 +26,23 @@ internal class ArchiveBudget(compressedSize: Long?) {
   }
 }
 
-internal enum class ArchiveProblem(val label: String) {
-  Broken("Archivio danneggiato o incompleto"),
-  Limit("Superato il limite di estrazione"),
-  Locked("Archivio protetto"),
-  WrongPassword("Password sbagliata"),
-  Changed("L’archivio è cambiato. Riaprilo per continuare."),
-  Unsafe("Questa voce non può essere estratta in sicurezza"),
-  Unreadable("Non è stato possibile leggere il file"),
-  NoApp("Nessuna app disponibile per questo file");
+/** Un problema dell'archivio. Le parole sullo schermo sono quelle di [FluidArchiveStrings]. */
+internal enum class ArchiveProblem {
+  Broken,
+  Limit,
+  Locked,
+  WrongPassword,
+  Changed,
+  Unsafe,
+  Unreadable,
+  NoApp;
 
   fun error(cause: Throwable? = null) = ArchiveReadFailure(this, cause)
 }
 
-internal class ArchiveReadFailure(val problem: ArchiveProblem, cause: Throwable? = null) : IOException(problem.label, cause)
+/** Il messaggio dell'eccezione (per l'app che estrae e per i registri) è quello italiano di serie. */
+internal class ArchiveReadFailure(val problem: ArchiveProblem, cause: Throwable? = null) :
+  IOException(FluidArchiveStrings().problem(problem), cause)
 
 internal enum class ArchiveKind { File, Folder, Link, Special }
 internal enum class ArchiveEncoding(val label: String, val charsetName: String) {

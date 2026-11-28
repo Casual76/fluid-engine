@@ -76,6 +76,8 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistReceipt
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistRequest
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistSink
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistStatus
+import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
+import dev.antigravity.fluidengine.aiui.chat.FluidAssistantReasoning
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTask
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistConsentStore
 import dev.antigravity.fluidengine.ai.bridge.assist.SharedPreferencesAiAssistConsentStore
@@ -161,8 +163,11 @@ internal val F9p1TryItems: List<TryItem> = listOf(
   TryItem(
     "f9-1-chiedi", TryArea.Pages, "Chiedi da una pagina",
     "Nella pagina dei voti tocca «Perché questo voto abbassa la media?» col chip «Questa pagina» acceso: la prima volta " +
-      "PampAI finto chiede il permesso, poi la risposta arriva a pezzi con la riga «Controllo i voti» e l'icona della scuola; " +
-      "tocca il chip per vedere cosa passa, la X per toglierlo, e chiedi di nuovo senza pagina.",
+      "PampAI finto chiede il permesso, poi la risposta arriva a pezzi con la riga «Controllo i voti» e l'icona dell'app, " +
+      "e l'inizio del ragionamento troncato su una riga (R4): tocca la riga per aprire il ragionamento intero (riassunti, " +
+      "passi e strumenti con l'icona), che cresce mentre PampAI lavora e a risposta finita resta come «Ci ho lavorato …», " +
+      "richiudibile; giudica le frasi giocose e prova anche «aggiungi la verifica al calendario»; tocca il chip per " +
+      "vedere cosa passa, la X per toglierlo, e chiedi di nuovo senza pagina.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Chiedi da una pagina"),
   ),
   TryItem(
@@ -209,6 +214,9 @@ internal object F9p1Tags {
   const val Answer = "f9p1:risposta"
   const val AnswerText = "f9p1:risposta-testo"
   const val Status = "f9p1:stato"
+
+  /** R4: l'intestazione del ragionamento a lavoro finito («Ci ho lavorato …»). */
+  const val Reasoning = "f9p1:ragionamento"
   const val Error = "f9p1:errore"
   const val Receipt = "f9p1:ricevuta"
   const val PagePill = "f9p1:questa-pagina"
@@ -314,17 +322,17 @@ internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor 
     val q = call.task.text.trim()
     when {
       q.startsWith(F9p1FakePampai.AskLimit) -> {
-        sink.status("Penso…")
+        sink.thinking()
         delay(400)
         throw AiAssistException(AiAssistError(AiAssistError.LimitReached, retryAfterMillis = 120_000))
       }
       q.startsWith(F9p1FakePampai.AskSlow) -> {
-        sink.status("Penso…")
+        sink.thinking()
         delay(40_000)
         words(sink, "Eccomi, finalmente.")
       }
       q.startsWith(F9p1FakePampai.AskLong) -> {
-        sink.status("Scrivo una risposta lunga")
+        sink.tool(AiStatusPhrases.StepWrite)
         repeat(40) { words(sink, LongParagraph) }
       }
       q.startsWith(F9p1FakePampai.AskMeasure) -> {
@@ -339,7 +347,7 @@ internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor 
         sink.text("pss=${Debug.getPss()} heap=$heap ")
       }
       call.task.kind == AiAssistTask.KindSummarize -> {
-        sink.status("Riassumo")
+        sink.tool(AiStatusPhrases.StepSummarize)
         delay(300)
         val points = call.page?.lines?.takeIf { it.isNotEmpty() } ?: call.task.text.split(". ").filter { it.isNotBlank() }.take(4)
         words(sink, points.joinToString("\n") { "• $it" } + "\n")
@@ -351,18 +359,26 @@ internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor 
   private suspend fun answer(call: AiAssistCall, sink: AiAssistSink, q: String) {
     val page = call.page
     if (page != null) {
-      sink.status("Leggo la pagina")
+      sink.tool(AiStatusPhrases.StepPage)
       delay(350)
     }
     val tools = call.tools != AiAssistRequest.ToolsNone
     when {
       "calendario" in q || "aggiungi" in q -> {
-        if (tools) { sink.status("Apro il calendario", appPackage); delay(700) }
+        // R4: il ragionamento con le sue prime parole, poi lo strumento con la sua frase fissa e l'icona dell'app.
+        sink.thinking("**Trovo il giorno giusto per il recupero**\n\nLa verifica deve stare prima della fine del quadrimestre")
+        delay(300)
+        if (tools) { sink.tool("evento_crea", appPackage); delay(700) }
         sink.receipt(AiAssistReceipt("Verifica di recupero aggiunta al calendario: mercoledì 3 dicembre", appPackage))
         words(sink, "Fatto: ho messo la verifica di recupero di matematica nel calendario, mercoledì 3 dicembre alle 9. Te la ricordo il giorno prima.")
       }
       "media" in q || "voto" in q -> {
-        if (tools) { sink.status("Controllo i voti", appPackage); delay(800) }
+        // R4: una sequenza come quella vera: un ragionamento col suo riassunto, lo strumento, un altro ragionamento.
+        sink.thinking("**Capisco cosa pesa sulla media**\n\nIl voto della pagina ha peso pieno: devo vedere gli altri voti del quadrimestre.")
+        delay(150)
+        if (tools) { sink.tool("voti_materia", appPackage); delay(800) }
+        sink.thinking("Confronto il 5½ con la media degli altri voti e calcolo cosa servirebbe alla verifica di recupero per tornare sopra il 7.")
+        delay(150)
         if (page != null) {
           words(sink, "Nella pagina «${page.title}» c'è un 5½ con peso pieno. Gli altri voti del quadrimestre fanno 7,1 di media: " +
             "un voto sotto la media con peso 100% la tira giù di circa tre decimi, e infatti ora è 6,8. Con un 7 alla verifica di " +
@@ -805,13 +821,18 @@ private fun F9p1AnswerCard(question: String?, progress: AiAssistProgress, onRetr
     verticalArrangement = Arrangement.spacedBy(8.dp),
   ) {
     question?.let { Text(it, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    progress.status?.let { s ->
-      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag(F9p1Tags.Status).semantics { liveRegion = LiveRegionMode.Polite }) {
-        FluidIcon(if (s.app != null) FluidIcons.School else FluidIcons.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(s.line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-      }
-    }
+    // R4: il ragionamento dell'engine. Mentre PampAI lavora l'intestazione e' la riga di stato (con la regione viva per
+    // TalkBack), a lavoro finito «Ci ho lavorato …»; al tocco si apre la sequenza dei riassunti e degli strumenti.
+    FluidAssistantReasoning(
+      steps = progress.steps,
+      working = !progress.finished,
+      workMillis = progress.workMillis,
+      headerModifier = if (!progress.finished) {
+        Modifier.testTag(F9p1Tags.Status).semantics { liveRegion = LiveRegionMode.Polite }
+      } else {
+        Modifier.testTag(F9p1Tags.Reasoning)
+      },
+    )
     if (progress.text.isNotEmpty()) {
       // Il testo che arriva dall'app entra sfocato, parola per parola (F8); con «Riduci movimento» compare fermo.
       val arriving = !progress.finished && !LocalFluidMotionPolicy.current.reducedMotion

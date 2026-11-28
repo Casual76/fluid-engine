@@ -95,9 +95,14 @@ class McpClient(
   }
 
   /** Chiama uno strumento. Un errore del tool (`isError`) torna nel risultato; uno del protocollo lancia [McpError]. */
-  suspend fun callTool(name: String, arguments: JsonObject): McpCallResult = lock.withLock {
-    ensureSession()
-    val result = call("tools/call", buildJsonObject { put("name", name); put("arguments", arguments) })
+  suspend fun callTool(name: String, arguments: JsonObject): McpCallResult = callTool(name, arguments, null)
+
+  internal suspend fun callTool(
+    name: String,
+    arguments: JsonObject,
+    beforeSend: (suspend () -> Unit)?,
+  ): McpCallResult = lock.withLock {
+    val result = call("tools/call", buildJsonObject { put("name", name); put("arguments", arguments) }, beforeSend)
     McpCodec.callResult(result)
   }
 
@@ -164,12 +169,12 @@ class McpClient(
   }
 
   /** Una richiesta con la sua risposta, dentro la sessione di adesso; una sessione scaduta si riapre una volta. */
-  private suspend fun call(method: String, params: JsonObject?): JsonObject {
+  private suspend fun call(method: String, params: JsonObject?, beforeSend: (suspend () -> Unit)? = null): JsonObject {
     repeat(2) { attempt ->
       val session = sessionState.value ?: ensureSession()
       val id = ids.getAndIncrement()
       try {
-        return roundTrip(id, McpProtocol.request(id, method, params), session).first
+        return roundTrip(id, McpProtocol.request(id, method, params), session, beforeSend).first
       } catch (e: SessionExpired) {
         sessionState.value = null
         if (attempt == 1) throw McpError.Http(404, "sessione scaduta")
@@ -184,7 +189,12 @@ class McpClient(
    * Manda un messaggio e aspetta la risposta con il suo [id]: gestisce l'accesso (un rinnovo e una
    * riprova), la ripresa di un flusso interrotto e il tempo.
    */
-  private suspend fun roundTrip(id: Long, message: JsonObject, session: McpSession?): Pair<JsonObject, McpExchange> {
+  private suspend fun roundTrip(
+    id: Long,
+    message: JsonObject,
+    session: McpSession?,
+    beforeSend: (suspend () -> Unit)? = null,
+  ): Pair<JsonObject, McpExchange> {
     var response: JsonObject? = null
     var lastExchange: McpExchange? = null
     var refreshed = false
@@ -209,6 +219,7 @@ class McpClient(
     val outcome = withTimeoutOrNull(requestTimeoutMillis) {
       while (true) {
         val token = credentials?.bearer()
+        beforeSend?.invoke()
         val exchange = transport.send(McpHttpRequest("POST", message, headers(session, token)), handler)
         lastExchange = exchange
         when {

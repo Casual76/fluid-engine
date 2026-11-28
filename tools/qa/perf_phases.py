@@ -573,8 +573,11 @@ def load_run(legacy, args, folder, identity):
         except (OSError, ValueError) as exc:
             sources.append(Source("FrameTimeline", issues={str(exc)}))
     else:
+        issue = "traccia continua FrameTimeline assente"
+        if meta.get("traccia") == "NV" and meta.get("traccia_remota"):
+            issue += f' (recupero: {meta["traccia_remota"]})'
         for source in sources:
-            source.issues.add("traccia continua FrameTimeline assente")
+            source.issues.add(issue)
     if not sources:
         sources = [Source("nessuna", issues={"mancano framestats e FrameTimeline"})]
     windows = marker_windows(log, meta.get("scenario"), meta)

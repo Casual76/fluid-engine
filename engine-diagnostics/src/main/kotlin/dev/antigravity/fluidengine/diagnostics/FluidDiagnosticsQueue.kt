@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.diagnostics
 
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +26,19 @@ class FluidDiagnosticsQueue internal constructor(
 ) {
   private val lock = Any()
   private val mutableCount = MutableStateFlow(0)
+  private val requestedClear = AtomicLong()
+  private var appliedClear = 0L
+
+  internal val clearVersion: Long get() = requestedClear.get()
+
+  /** Invalida subito gli invii e mette la cancellazione davanti alle prossime operazioni sulla coda. */
+  internal fun requestClear() {
+    requestedClear.incrementAndGet()
+  }
+
+  internal fun finishClear() {
+    synchronized(lock) { applyClearUnlocked() }
+  }
 
   init {
     require(maxRecords > 0 && maxBytes > 0) { "Il tetto della coda dev'essere positivo" }
@@ -35,18 +49,25 @@ class FluidDiagnosticsQueue internal constructor(
 
   /** Rilegge il file e aggiorna [count]. Da un filo in sottofondo. */
   fun refreshCount() {
-    synchronized(lock) { mutableCount.value = readUnlocked().size }
+    synchronized(lock) {
+      if (applyClearUnlocked()) mutableCount.value = readUnlocked().size
+    }
   }
 
   /** Tutti i rapporti in coda, dal più vecchio. Legge il file: da un filo in sottofondo. */
-  fun records(): List<FluidDiagnosticsRecord> = synchronized(lock) { readUnlocked() }
+  fun records(): List<FluidDiagnosticsRecord> = synchronized(lock) {
+    if (applyClearUnlocked()) readUnlocked() else emptyList()
+  }
 
   /**
    * Aggiunge [record] in fondo. [durable] chiede al disco di scriverlo davvero prima di tornare (il crash: il processo sta
    * per finire). Poi applica il tetto.
    */
-  fun append(record: FluidDiagnosticsRecord, durable: Boolean = false) {
+  fun append(record: FluidDiagnosticsRecord, durable: Boolean = false) = append(record, durable, clearVersion)
+
+  internal fun append(record: FluidDiagnosticsRecord, durable: Boolean, version: Long) {
     synchronized(lock) {
+      if (!applyClearUnlocked() || version != clearVersion) return
       file.parentFile?.mkdirs()
       FileOutputStream(file, true).use { out ->
         out.write((record.toJsonString() + "\n").toByteArray(Charsets.UTF_8))
@@ -57,9 +78,13 @@ class FluidDiagnosticsQueue internal constructor(
   }
 
   /** Somma [frames] alla riga della stessa pagina, giorno e versione, o ne apre una nuova con [source]. */
-  fun mergeFrames(source: FluidDiagnosticsSource, now: Long, frames: List<FluidPageFrames>) {
+  fun mergeFrames(source: FluidDiagnosticsSource, now: Long, frames: List<FluidPageFrames>) =
+    mergeFrames(source, now, frames, clearVersion)
+
+  internal fun mergeFrames(source: FluidDiagnosticsSource, now: Long, frames: List<FluidPageFrames>, version: Long) {
     if (frames.isEmpty()) return
     synchronized(lock) {
+      if (!applyClearUnlocked() || version != clearVersion) return
       val records = readUnlocked().toMutableList()
       for (more in frames) {
         if (more.frames <= 0) continue
@@ -72,9 +97,12 @@ class FluidDiagnosticsQueue internal constructor(
   }
 
   /** Toglie i rapporti con questi [ids] (quelli che il server ha preso). */
-  fun remove(ids: Set<String>) {
+  fun remove(ids: Set<String>) = remove(ids, clearVersion)
+
+  internal fun remove(ids: Set<String>, version: Long) {
     if (ids.isEmpty()) return
     synchronized(lock) {
+      if (!applyClearUnlocked() || version != clearVersion) return
       val before = readUnlocked()
       val after = before.filterNot { it.id in ids }
       if (after.size != before.size) writeUnlocked(after)
@@ -83,10 +111,18 @@ class FluidDiagnosticsQueue internal constructor(
 
   /** Svuota la coda (il no dell'utente, «Cancella i dati»). */
   fun clear() {
-    synchronized(lock) {
-      file.delete()
-      mutableCount.value = 0
-    }
+    requestClear()
+    finishClear()
+  }
+
+  private fun applyClearUnlocked(): Boolean {
+    val requested = clearVersion
+    if (requested == appliedClear) return true
+    // Se il disco rifiuta la cancellazione, le vecchie righe restano fuori da letture e invii. Si riprova al giro dopo.
+    if (!file.delete() && file.exists()) return false
+    appliedClear = requested
+    mutableCount.value = 0
+    return true
   }
 
   private fun enforceCapUnlocked(records: List<FluidDiagnosticsRecord>, force: Boolean) {

@@ -56,7 +56,7 @@ class ScanStateR1Test {
 
   private fun size(file: File): Pair<Int, Int> {
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeFile(file.path, o)
+    file.inputStream().use { BitmapFactory.decodeStream(it, null, o) }
     return o.outWidth to o.outHeight
   }
 

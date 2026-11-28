@@ -39,6 +39,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `class FluidMorphMenuState internal constructor()` — Il tasto che SI ESPANDE nel proprio menù contestuale — la prima integrazione vera di Fluid-physics nell'interfaccia.
   - `var isOpen by mutableStateOf(false)` — Vero dal gesto d'apertura alla richiesta di congedo.
   - `var isOnScreen by mutableStateOf(false)` — Vero finché c'è qualcosa in scena, viaggio di ritorno compreso: l'ancora resta nascosta.
+  - `suspend fun awaitNextMenuOpeningPose()` — Attende la fine della prossima apertura, compreso l'assestamento del vetro. Per le misure: chiamare sul filo principale prima del gesto. Un solo osservatore alla volta, che il chiamante può annullare se il menu non si apre.
   - `fun dismiss()` — Chiede il viaggio di ritorno. Il tasto riappare quando la superficie è tornata capsula.
   - `fun open(bounds: Rect, text: String?, icon: ImageVector?, items: List<FluidContextAction>, content: (@Composable () -> Unit)? = null)` — Apre il menu dalla sagoma di [bounds] (pixel della radice). Il gesto e' affare del chiamante: un tasto il cui UNICO mestiere e' il menu puo' aprirlo al tocco — pubblico dalla 1.13.0 per quello (dalla 3.0 [FluidMorphMenuButton] lo fa da se', con `opensOnTap`). Chi chiama da un'ancora propria deve anche nascondersi mentre [isOnScreen] e' vero, come fa quella di casa.
 - `@Composable fun rememberFluidMorphMenuState(): FluidMorphMenuState`

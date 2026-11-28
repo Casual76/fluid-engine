@@ -189,10 +189,14 @@ class FluidDiagnostics internal constructor(
     mutableConsent.value = FluidDiagnosticsConsent.NotAsked
   }
 
-  /** Cancella i rapporti in coda e i fotogrammi non ancora passati alla coda («Cancella i dati»). */
+  /**
+   * Cancella i rapporti in coda e i fotogrammi non ancora passati alla coda («Cancella i dati»).
+   * I gruppi in attesa si fermano subito. Quello già affidato al trasporto può arrivare.
+   */
   fun clear() {
     frameAggregator.snapshot(FluidDiagnosticsRecord.dayOf(clock()), reset = true)
-    scope.launch { queue.clear() }
+    queue.requestClear()
+    scope.launch { queue.finishClear() }
   }
 
   /** I fotogrammi di oggi non ancora passati alla coda, per pagina (la galleria li mostra dal vivo). */
@@ -217,24 +221,28 @@ class FluidDiagnostics internal constructor(
   private fun sendUnlocked(): FluidDiagnosticsSendResult {
     val endpoint = config.endpoint
     if (mutableConsent.value != FluidDiagnosticsConsent.Granted || endpoint == null) return FluidDiagnosticsSendResult.NotAllowed
+    val version = queue.clearVersion
     val records = queue.records()
     if (records.isEmpty()) return FluidDiagnosticsSendResult.NothingToSend
     var sent = 0
     for (batch in batches(records)) {
-      // R3 · Il consenso si rilegge prima di ogni gruppo: un no detto mentre parte il primo ferma quelli dopo (il gruppo
-      // già in volo non si può richiamare).
-      if (mutableConsent.value != FluidDiagnosticsConsent.Granted) break
       val body = buildJsonObject {
         put("schema", SchemaVersion)
         put("reports", JsonArray(batch.map { it.toJson() }))
       }.toString().toByteArray(Charsets.UTF_8)
+      // Un «no» o «Cancella i dati» ferma i gruppi ancora in attesa. Il POST già in volo termina per conto suo.
+      if (mutableConsent.value != FluidDiagnosticsConsent.Granted || version != queue.clearVersion) break
       val status = transport.post(endpoint, body)
       if (status !in 200..299) return FluidDiagnosticsSendResult.Failed(status)
-      queue.remove(batch.map { it.id }.toSet())
+      queue.remove(batch.map { it.id }.toSet(), version)
       sent += batch.size
     }
-    if (sent == 0) return FluidDiagnosticsSendResult.NotAllowed
-    preferences.edit().putLong(KeyLastSent, clock()).apply()
+    if (sent == 0) return if (mutableConsent.value == FluidDiagnosticsConsent.Granted) {
+      FluidDiagnosticsSendResult.NothingToSend
+    } else {
+      FluidDiagnosticsSendResult.NotAllowed
+    }
+    if (version == queue.clearVersion) preferences.edit().putLong(KeyLastSent, clock()).apply()
     return FluidDiagnosticsSendResult.Sent(sent)
   }
 
@@ -259,12 +267,14 @@ class FluidDiagnostics internal constructor(
 
   /** Scrive il crash di [error] nella coda, se si raccoglie. Dal filo che muore: sincrono. */
   internal fun recordCrash(error: Throwable, mainThread: Boolean) {
+    val version = queue.clearVersion
     if (!isCollecting) return
-    queue.append(FluidDiagnosticsRecord.crash(source, clock(), FluidCrash.describe(error, mainThread)), durable = true)
+    queue.append(FluidDiagnosticsRecord.crash(source, clock(), FluidCrash.describe(error, mainThread)), durable = true, version = version)
   }
 
   /** Legge le chiusure decise dal sistema dopo l'ultimo avvio (Android 11+) e le mette in coda. */
   internal fun readSystemExits() {
+    val version = queue.clearVersion
     if (Build.VERSION.SDK_INT < 30) return
     val manager = context.getSystemService(ActivityManager::class.java) ?: return
     val since = preferences.getLong(KeyExitsSeen, -1)
@@ -276,14 +286,15 @@ class FluidDiagnostics internal constructor(
     val (exits, newest) = FluidExitReasons.read(manager, context.packageName, since)
     if (newest > since) preferences.edit().putLong(KeyExitsSeen, newest).apply()
     if (!isCollecting) return
-    exits.forEach { (at, info) -> queue.append(FluidDiagnosticsRecord.exit(source, at, info)) }
+    exits.forEach { (at, info) -> queue.append(FluidDiagnosticsRecord.exit(source, at, info), durable = false, version = version) }
   }
 
   /** Passa i fotogrammi sommati alla coda (l'app è uscita dallo schermo). */
   internal fun flushFrames() {
+    val version = queue.clearVersion
     val frames = frameAggregator.snapshot(FluidDiagnosticsRecord.dayOf(clock()), reset = true)
     if (!isCollecting) return
-    queue.mergeFrames(source, clock(), frames)
+    queue.mergeFrames(source, clock(), frames, version)
   }
 
   internal fun launchBackground(block: suspend () -> Unit) {

@@ -22,6 +22,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -148,6 +151,30 @@ object FluidSearchDefaults {
 internal data class SearchInput(val query: String, val kinds: Set<String>, val generation: Long)
 
 /**
+ * Il campo di una ricerca: il testo, i gettoni, se e' aperto (R4, Muse 41). Sta nel `Bundle`, quindi una rotazione a
+ * ricerca aperta non svuota campo e risultati, e resta lo stesso quando l'indice finisce di aprirsi. I risultati non si
+ * salvano: si rifanno dalla domanda.
+ */
+internal class SearchField {
+  var query: String by mutableStateOf("")
+  var tokens: List<FluidToken> by mutableStateOf(emptyList())
+  var active: Boolean by mutableStateOf(false)
+
+  companion object {
+    val Saver: Saver<SearchField, Any> = listSaver(
+      save = { input -> listOf(input.query, input.active) + input.tokens.flatMap { listOf(it.id, it.label, it.isError) } },
+      restore = { saved ->
+        SearchField().apply {
+          query = saved[0] as String
+          active = saved[1] as Boolean
+          tokens = saved.drop(2).chunked(3).map { FluidToken(it[0] as String, it[1] as String, it[2] as Boolean) }
+        }
+      },
+    )
+  }
+}
+
+/**
  * Lo stato di una ricerca nell'indice: il testo e i gettoni (dell'app, come in [FluidSearchSpec]), e i risultati. Si
  * crea con [rememberFluidSearchState]; [spec] da' il campo gia' agganciato, [fluidSearchResults] i risultati.
  *
@@ -159,15 +186,28 @@ class FluidSearchState internal constructor(
   private val scope: CoroutineScope,
   private val limit: Int,
   private val typos: Boolean,
+  private val input: SearchField = SearchField(),
 ) {
-  /** Il testo del campo. */
-  var query: String by mutableStateOf("")
+  /** Il testo del campo. Sopravvive alla ricreazione dell'attivita' (R4). */
+  var query: String
+    get() = input.query
+    set(value) {
+      input.query = value
+    }
 
   /** I gettoni del campo (i tipi: [FluidSearchDefaults.kindToken]). */
-  var tokens: List<FluidToken> by mutableStateOf(emptyList())
+  var tokens: List<FluidToken>
+    get() = input.tokens
+    set(value) {
+      input.tokens = value
+    }
 
   /** Il campo e' aperto. */
-  var active: Boolean by mutableStateOf(false)
+  var active: Boolean
+    get() = input.active
+    set(value) {
+      input.active = value
+    }
 
   /** I risultati dell'ultima domanda. */
   var results: FluidSearchResults by mutableStateOf(FluidSearchResults.Empty)
@@ -365,7 +405,9 @@ fun rememberFluidSearchState(
   typos: Boolean = true,
 ): FluidSearchState {
   val scope = rememberCoroutineScope()
-  val state = remember(index, limit, typos) { FluidSearchState(index, scope, limit, typos) }
+  // R4 (Muse 41): il campo e' salvabile e resta lo stesso anche quando l'indice cambia (null finche' si apre).
+  val input = rememberSaveable(saver = SearchField.Saver) { SearchField() }
+  val state = remember(index, limit, typos) { FluidSearchState(index, scope, limit, typos, input) }
   SideEffect { state.embedder = embedder }
   val generation: State<Long>? = index?.generation?.collectAsState()
   LaunchedEffect(state) {
@@ -464,11 +506,15 @@ fun LazyListScope.fluidSearchResults(
 private fun SearchResultsHeader(state: FluidSearchState, labels: FluidSearchLabels) {
   val results = state.results
   val count = results.hits.size
+  // La domanda di adesso non ha ancora la sua risposta (in corso, o appena scritta).
+  val pending = state.searching || results.query != state.query
   // R3: l'indice non ha risposto: lo si dice, a vista e a TalkBack (non «Nessun risultato»).
-  val failed = state.failure != null && !state.searching && results.query == state.query
+  val failed = state.failure != null && !pending
+  // R4 (Muse 38): «Nessun risultato» si dice solo a ricerca finita, come si scrive. Prima TalkBack lo annunciava alla
+  // prima domanda, mentre la ricerca era ancora in corso, e poi si correggeva.
   val spoken = when {
     failed -> labels.failed
-    count == 0 -> labels.noResults.format(state.query.trim())
+    count == 0 -> if (pending) null else labels.noResults.format(state.query.trim())
     count == 1 -> labels.oneResult
     else -> labels.results.format(count)
   }
@@ -476,7 +522,7 @@ private fun SearchResultsHeader(state: FluidSearchState, labels: FluidSearchLabe
   val visible = when {
     failed -> labels.failed
     corrected != null && count > 0 -> labels.corrected.format(corrected, results.query.trim())
-    count == 0 && !state.searching && results.query == state.query -> labels.noResults.format(state.query.trim())
+    count == 0 && !pending -> labels.noResults.format(state.query.trim())
     else -> null
   }
   Box(
@@ -484,7 +530,7 @@ private fun SearchResultsHeader(state: FluidSearchState, labels: FluidSearchLabe
       .fillMaxWidth()
       .semantics {
         liveRegion = LiveRegionMode.Polite
-        contentDescription = visible ?: spoken
+        (visible ?: spoken)?.let { contentDescription = it }
       },
   ) {
     if (visible != null) {

@@ -18,7 +18,7 @@ class MemorySyncRelay(
   private val now: () -> Long = System::currentTimeMillis,
   val tombstoneRetentionMillis: Long = 90L * 24 * 60 * 60 * 1000,
   val idempotencyMillis: Long = 24L * 60 * 60 * 1000,
-) : SyncRelay {
+) : SyncSnapshotRelay {
   private class Row(
     val version: Long,
     val deleted: Boolean,
@@ -38,16 +38,24 @@ class MemorySyncRelay(
 
   private val spaces = HashMap<String, Space>()
 
-  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult = synchronized(this) {
+  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    readPage(space, since, limit, rescan = false)
+
+  override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    readPage(space, since, limit, rescan = true)
+
+  private fun readPage(space: SyncSpaceId, since: Long, limit: Int, rescan: Boolean): SyncPullResult = synchronized(this) {
     require(limit > 0) { "limit positivo" }
     val s = spaces[space.value] ?: return@synchronized SyncPullResult.Rows(emptyList(), since, false, now())
-    if (since in 1 until s.purgedThrough) return@synchronized SyncPullResult.CursorExpired(now())
+    if (!rescan && since in 1 until s.purgedThrough) return@synchronized SyncPullResult.CursorExpired(now())
     val after = s.rows.entries.filter { it.value.seq > since }.sortedBy { it.value.seq }
     val page = after.take(limit)
+    val hasMore = after.size > page.size
+    val last = page.lastOrNull()?.value?.seq ?: since
     SyncPullResult.Rows(
       rows = page.map { (id, row) -> row.toRemote(id) },
-      next = page.lastOrNull()?.value?.seq ?: maxOf(since, 0),
-      hasMore = after.size > page.size,
+      next = if (hasMore) last else maxOf(last, s.purgedThrough),
+      hasMore = hasMore,
       serverTimeMillis = now(),
     )
   }

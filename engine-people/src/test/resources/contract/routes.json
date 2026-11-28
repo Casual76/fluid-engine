@@ -61,6 +61,13 @@
       "transferSeconds": 604800
     }
   },
+  "appSyncCursor": {
+    "rescanQuery": "rescan",
+    "rescanValue": "1",
+    "expiredField": "cursorExpired",
+    "checkpointField": "checkpoint",
+    "missingConflictVersion": 0
+  },
   "people": {
     "inviteLinks": {
       "mode": "request",

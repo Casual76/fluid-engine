@@ -149,10 +149,15 @@ private fun F8p17ScannerScene(onBack: () -> Unit, review: Boolean) {
     Box(Modifier.fillMaxSize().testTag(F8p17Tags.Preparing), contentAlignment = Alignment.Center) { FluidSpinner() }
     return
   }
+  // F7.32g · Il lavoro della fotocamera finta su `LocalDemoSyncDispatcher`: di serie `Default`, come in un'app; nelle
+  // prove dei bilanci il filo principale, che avanza coi fotogrammi della prova. Su `Default` il risultato dell'analisi
+  // arrivava al filo principale nello stesso fotogramma o in quello dopo, secondo il tempo vero.
+  val work = LocalDemoSyncDispatcher.current
   val camera = remember {
     FluidStillScanCamera(
       sheets = F8p17Assets.Sheets.map { name -> suspend { withContext(Dispatchers.IO) { F8p17Assets.bitmap(context, name) } } },
       table = { withContext(Dispatchers.IO) { F8p17Assets.bitmap(context, F8p17Assets.Table) } },
+      dispatcher = work,
     )
   }
   FluidDocumentScanner(

@@ -13,7 +13,8 @@ import kotlin.math.sqrt
 /**
  * Un segnaposto: `Marker` di MapKit per SwiftUI (iOS 17), il pallino colorato col simbolo bianco e il nome sotto.
  *
- * @param id unico fra i segnaposto della mappa: e' la chiave della selezione, dei grappoli e delle animazioni.
+ * @param id unico fra i segnaposto della mappa: e' la chiave della selezione, dei grappoli e delle animazioni. Se
+ *   l'elenco ne ha due uguali, `FluidMap` mostra il primo ([FluidMapClusterIndex.build] invece li rifiuta).
  * @param tint il colore del pallino; `Unspecified` prende l'accento del tema.
  * @param glyph il simbolo dentro il pallino; null mette il segno del luogo.
  * @param count quante cose rappresenta (le foto scattate in quel punto, in «Luoghi» di Foto): un grappolo somma i
@@ -33,6 +34,9 @@ data class FluidMapMarker(
     require(count >= 1) { "Un segnaposto rappresenta almeno una cosa: $count" }
   }
 }
+
+/** Il primo segnaposto di ogni [FluidMapMarker.id]: un doppione dell'app non fa cadere la mappa (R4). */
+internal fun List<FluidMapMarker>.onePerId(): List<FluidMapMarker> = distinctBy { it.id }
 
 /**
  * Un grappolo a un livello di zoom: uno o piu' segnaposto vicini sullo schermo, mostrati come uno solo (il cerchio col

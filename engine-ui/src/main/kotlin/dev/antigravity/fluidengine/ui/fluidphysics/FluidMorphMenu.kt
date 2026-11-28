@@ -114,6 +114,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuStructureMetrics
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuSubtitleMeasure
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.publishWhenMenuQuiet
 import dev.antigravity.fluidengine.ui.fluid.solveFluidMenuPanel
 import dev.antigravity.fluidengine.ui.fluid.unclippedBoundsInRoot
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -123,6 +124,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassControlSurfaceInked
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
 
@@ -166,6 +168,25 @@ class FluidMorphMenuState internal constructor() {
   /** Vero finché c'è qualcosa in scena, viaggio di ritorno compreso: l'ancora resta nascosta. */
   var isOnScreen by mutableStateOf(false)
     internal set
+
+  internal var menuOpeningPose: CompletableDeferred<Unit>? = null
+    private set
+
+  /**
+   * Attende la fine della prossima apertura, compreso l'assestamento del vetro. Per le misure: chiamare sul filo
+   * principale prima del gesto. Un solo osservatore alla volta, che il chiamante può annullare se il menu non si apre.
+   */
+  suspend fun awaitNextMenuOpeningPose() {
+    check(menuOpeningPose == null)
+    val pose = CompletableDeferred<Unit>()
+    menuOpeningPose = pose
+    try {
+      pose.await()
+    } finally {
+      menuOpeningPose = null
+      pose.cancel()
+    }
+  }
 
   internal val physics = FluidPhysicsState(FluidForm.circle(Offset(1f, 1f), 1f))
   internal val journey = FluidMenuJourney()
@@ -565,6 +586,7 @@ fun FluidMorphMenuHost(
   // Il conducente del viaggio: un verso alla volta, dal valore e dalla velocita' di adesso. Il
   // ritorno finito rimette il tasto e smonta, nello stesso istante.
   LaunchedEffect(state, state.journey.target, reducedMotion) {
+    val pose = state.menuOpeningPose?.takeIf { state.isOpen }
     state.journey.run(reducedMotion)
     if (state.journey.target == 0f) {
       // La goccia arriva dopo la molla (3.0): il tasto torna quando anche la coda si e' posata sulla
@@ -572,6 +594,8 @@ fun FluidMorphMenuHost(
       // in movimento.
       snapshotFlow { state.physics.liquid.quiet }.first { it }
       state.finishClose()
+    } else if (pose?.isActive == true) {
+      pose.publishWhenMenuQuiet(stillOpening = { state.isOpen }, glassQuiet = { state.physics.liquid.quiet })
     }
   }
 

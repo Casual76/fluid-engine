@@ -79,15 +79,31 @@ internal class FluidNotifyStore(private val file: File?) {
 
   /**
    * Quanti elementi (promemoria, arrivi, notifiche in attesa) non si sono potuti leggere dal file, o -1 se il file intero
-   * era illeggibile. Il file com'era sta in `fluid_notify.json.bak`.
+   * era illeggibile. Il file com'era sta in `fluid_notify.json.bak`. Torna a zero alla prima scrittura riuscita di un
+   * cambio venuto dopo l'avvio ([started]): da lì il file è di nuovo intero.
    */
   @Volatile
   var unreadable: Int = 0
     private set
 
+  /** Vero dopo [started]. */
+  private var running = false
+
+  /** Vero se [dirty] porta un cambio venuto dopo [started]. */
+  private var dirtyClears = false
+
   /** Chiamata (da un filo qualsiasi) quando [writeFailed] o [unreadable] cambiano. */
   @Volatile
   var onTrouble: (() -> Unit)? = null
+
+  /**
+   * L'avvio di engine-notify è finito (i canali, i promemoria rimessi, il riepilogo). Le scritture che l'avvio fa da sé
+   * non spengono [unreadable]: la pagina «Le notifiche non arrivano?» non avrebbe mai avuto il tempo di dirlo (R4).
+   */
+  @Synchronized
+  fun started() {
+    running = true
+  }
 
   @Synchronized
   fun read(): FluidNotifyMemory {
@@ -116,13 +132,19 @@ internal class FluidNotifyStore(private val file: File?) {
     cached = next
     if (file != null) {
       dirty = next
+      if (running) dirtyClears = true
       Writer.execute(::writeDirty)
     }
     return next
   }
 
   private fun writeDirty() {
-    val memory = synchronized(this) { dirty.also { dirty = null } } ?: return
+    var clears = false
+    val memory = synchronized(this) {
+      clears = dirtyClears
+      dirtyClears = false
+      dirty.also { dirty = null }
+    } ?: return
     val target = file ?: return
     val ok = runCatching {
       target.parentFile?.mkdirs()
@@ -131,7 +153,10 @@ internal class FluidNotifyStore(private val file: File?) {
       // In un colpo solo: niente «cancella e rinomina», che con una morte in mezzo lasciava la memoria vuota.
       Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }.isSuccess
-    if (writeFailed == ok) {
+    // Una scrittura riuscita riscrive tutto: dopo l'avvio spegne anche la spia del file rovinato (R2 n. 11, R4).
+    val healed = ok && clears && unreadable != 0
+    if (healed) unreadable = 0
+    if (writeFailed == ok || healed) {
       writeFailed = !ok
       onTrouble?.invoke()
     }
@@ -141,6 +166,11 @@ internal class FluidNotifyStore(private val file: File?) {
   fun flush() {
     if (file == null) return
     runCatching { Writer.submit(Runnable {}).get(5, TimeUnit.SECONDS) }
+  }
+
+  /** Esegue [done] sul filo delle scritture, dopo quelle già chieste. */
+  fun afterWrites(done: () -> Unit) {
+    Writer.execute(done)
   }
 
   /** Dimentica la copia in memoria (le prove simulano un processo nuovo). */

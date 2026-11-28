@@ -84,6 +84,11 @@ L'interruttore è **uno solo per tutto** (risposta 4 alle domande di F9.3b): la 
 imparati dalla ricerca del profilo** (risposta 2, C): spento, la ricerca chiede uno per uno («Da confermare»); acceso, i
 fatti entrano da soli e la pagina li segna «Imparato dai dati di …».
 
+**La manutenzione** (`book.maintain()`, R4): toglie i ricordi scaduti da più di 7 giorni e le domande senza risposta da
+più di 14. La fa `AiMemoryBook.open` da sé (se il disco rifiuta la scrittura la memoria si apre lo stesso e si riprova
+alla volta dopo); un'app che resta aperta per giorni può richiamarla. Anche prima della pulizia una domanda scaduta non si
+accetta più: `answer(id, true)` la toglie ed esce `not_found`. Un «No» (anche con `exclude`) vale sempre.
+
 Ogni ricordo nuovo o cambiato produce un `AiMemoryNotice` in `book.notices`: `KindRemembered`, `KindUpdated`,
 `KindKept` (e `KindAsk` per le domande). **Annulla** (`book.undo(id)`) toglie un ricordo nuovo o rimette quello di prima, intero; vale finché il fatto
 non cambia di nuovo (allora l'avviso è `stale` e la card non offre più Annulla). Gli annulla restano anche dopo un
@@ -95,6 +100,14 @@ sotto «prima: …» se ne ha sostituito uno, e il tasto Annulla da 48 dp. È ve
 il fondale una volta: da ferma non ridisegna). Il testo arriva sfocato (`FluidArrivingText`, R7: l'app lo cambia da sola);
 dopo Annulla la parola in testa diventa «Non lo ricordo più». **TalkBack**: un nodo solo che si annuncia (area viva
 gentile) con l'azione «Annulla», o «Ricorda» e «No» per la domanda. **Riduci movimento**: niente sfocatura e niente altezza animata, il cambio è di colpo.
+
+**La pagina** (`FluidMemoryPage`, «Cosa ricordo di te») regge la memoria piena (R4): ogni ricordo è un elemento della
+lista (`fluidGroupedItems`, coi pezzi del gruppo e il fondo dipinto), ogni domanda «Da confermare» anche, e se ne
+compongono solo quelli in vista; con 300 ricordi e 30 domande prima si componevano tutti all'apertura. Un ricordo
+dimenticato esce con l'animazione della lista. **Nessun fondale di serie** (R4, scelta A di Alessio): la pagina è piatta
+come le impostazioni di iOS e come «Connettori» (fino a R4 aveva il bagliore del primario; un'app che lo vuole passa
+`ambient`). Le chiavi degli elementi, per una prova che porta in vista: `gruppo-<app o titolo>`, `ricordo:<id>`,
+`gruppo-<app>:azioni`, `da-confermare`, `da-confermare:<id>`.
 
 ## Quando si ricorda (e quando no)
 
@@ -112,7 +125,9 @@ gentile) con l'azione «Annulla», o «Ricorda» e «No» per la domanda. **Ridu
 
 **Mai un segreto** (`looksSecret`): password, PIN, codici, IBAN, carte, codice fiscale, chiavi dei fornitori non diventano
 ricordi, nemmeno se chiesti; quelli della memoria di prima passano (li aveva chiesti l'utente) ma non entrano mai nel
-prompt e la pagina li segnala.
+prompt e la pagina li segnala. Da R4 memoria e ponte usano le stesse forme di credenziale in `AiCredentialText`
+([chiavi e rete](ai-chiavi-rete-voce.md)). Una vecchia proposta con un segreto è rifiutata anche se si tocca «Ricorda»,
+e un ricordo già salvato con un segreto resta fuori dal prompt e dall'indice usato dall'estrattore.
 
 ## L'estrattore dopo i turni
 
@@ -282,6 +297,9 @@ toglie con una migrazione dopo, quando il passaggio è andato bene.
 - `sample/src/testDebug/.../novita/F9p3MemoryUiTest` (Compose): la conversazione con la domanda, Ricorda e No, «Ricorda da
   solo», la card e Annulla, TalkBack, «Riduci movimento», la chat temporanea, ClasseViva col ponte, Pampa Notes e lo
   strumento, la pagina con «Da confermare», il fatto dedotto e le esclusioni.
+- `sample/src/testDebug/.../assistant/PampaiPagesR4Test` (Compose, R4): la pagina con la memoria piena (300 ricordi e 30
+  domande: si compone solo quello che si vede, un ricordo in fondo si dimentica con TalkBack) e senza fondale di serie;
+  il costo con l'imbracatura dei bilanci in `bilanci/PampaiPagesCostR4Test`.
 
 ## Dove guardare
 

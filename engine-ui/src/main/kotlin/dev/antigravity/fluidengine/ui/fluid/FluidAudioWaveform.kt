@@ -584,7 +584,8 @@ fun FluidAudioTimeline(
   }
   val labels = remember { FluidRulerLabels() }
   val measurer = rememberTextMeasurer(cacheSize = 0)
-  val labelStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", color = rulerColor)
+  // R4 (W4 opus 3): i tempi del righello in Inter, dal più piccolo del tema (11 sp), con le cifre tabulari.
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", color = rulerColor)
   // Il battito dei fotogrammi mentre la posizione avanza da sola: letto solo nel disegno.
   var frame by remember { mutableIntStateOf(0) }
   if (advancing) {

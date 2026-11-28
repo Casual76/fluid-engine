@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
 import dev.antigravity.fluidengine.sample.material.MaterialTarget
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,7 +53,12 @@ internal class LogScenarioSink(private val report: MeasureReport) : ScenarioSink
  */
 @Stable
 internal class ScenarioActions {
-  private val actions = HashMap<String, suspend () -> Unit>()
+  private data class Action(val perform: suspend () -> Unit, val settlesOnReturn: Boolean)
+
+  data class PoseObserver(val graceMillis: Long, val await: suspend () -> Boolean)
+
+  private val actions = HashMap<String, Action>()
+  private val poseObservers = HashMap<String, PoseObserver>()
 
   /** Vero quando la scena può partire. Lo dice la scena; il motore aspetta al più [ReadyTimeoutMillis]. */
   var ready by mutableStateOf(false)
@@ -63,11 +69,21 @@ internal class ScenarioActions {
   /** Un errore che ferma la corsa: la scena non sa fare il tratto (un bersaglio sparito, un host che manca). */
   var failure: String? = null
 
-  fun on(phase: String, action: suspend () -> Unit) {
-    actions[phase] = action
+  /** [settlesOnReturn] vale solo se l'azione sospende fino alla posa vera del componente. */
+  fun on(phase: String, settlesOnReturn: Boolean = false, action: suspend () -> Unit) {
+    actions[phase] = Action(action, settlesOnReturn)
   }
 
-  fun action(phase: String): (suspend () -> Unit)? = actions[phase]
+  /** Osserva la posa di un'animazione lanciata dal componente, mentre l'azione le dà il via. */
+  fun onPose(phase: String, graceMillis: Long = 0L, await: suspend () -> Boolean) {
+    poseObservers[phase] = PoseObserver(graceMillis, await)
+  }
+
+  fun action(phase: String): (suspend () -> Unit)? = actions[phase]?.perform
+
+  fun settlesOnReturn(phase: String): Boolean = actions[phase]?.settlesOnReturn == true
+
+  fun poseObserver(phase: String): PoseObserver? = poseObservers[phase]
 
   companion object {
     const val ReadyTimeoutMillis = 15_000L
@@ -163,8 +179,17 @@ private suspend fun runStep(
   // di stato fatto lì entra di solito nella ricomposizione di quello stesso fotogramma (da verificare in Perfetto in S5:
   // la sezione `Scenario …` e il primo `Choreographer#doFrame` che la segue).
   withFrameNanos { frame -> out.line(ScenarioLines.start(config, step, frame), hud = false) }
+  fun pose() {
+    if (actions.failure == null) out.line(ScenarioLines.pose(config, step, System.nanoTime()), hud = false)
+  }
+  val poseObserver = actions.poseObserver(step.phase.name)
+  val observer = poseObserver?.let {
+    launch(start = CoroutineStart.UNDISPATCHED) { if (it.await()) pose() }
+  }
+  val settlesOnReturn = actions.settlesOnReturn(step.phase.name)
   val job = launch(start = CoroutineStart.UNDISPATCHED) {
     measureAsyncSection("Scenario ${config.scenario.key} ${step.cycleLabel} ${step.phase.name}", index + 1) { action() }
+    if (settlesOnReturn) pose()
   }
   // Le attese contano da qui e non dal tempo del fotogramma: in prova quell'orologio è virtuale e `System.nanoTime()`
   // no. Sul dispositivo la differenza è il tratto fra il vsync del fotogramma e questa riga, pochi millisecondi.
@@ -176,6 +201,16 @@ private suspend fun runStep(
   delay(step.phase.journeyMillis - (probe ?: 0L))
   // Un'azione più lunga del suo viaggio lo allunga: due viaggi non si sovrappongono mai.
   job.join()
+  val graceMillis = poseObserver?.graceMillis ?: 0L
+  if (actions.failure == null && graceMillis > 0L && observer?.isActive == true) {
+    // Il viaggio dura più del previsto. Conserva i primi fotogrammi di gfxinfo al tempo usuale del dump.
+    if (probe == null && config.scenario.probes) {
+      out.line(ScenarioLines.probe(config, step, System.nanoTime()), hud = false)
+    }
+    withTimeoutOrNull(graceMillis) { observer.join() }
+  }
+  // Se anche il margine finisce senza un segnale, gli slot del tratto sono NV.
+  observer?.cancelAndJoin()
   out.line(ScenarioLines.end(config, step, System.nanoTime(), actions.note), hud = false)
   if (actions.failure != null) return@coroutineScope false
   delay(step.phase.pauseMillis)

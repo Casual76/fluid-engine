@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.scrimBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -114,6 +115,25 @@ class FluidGlassModalHostState internal constructor() {
   internal val outsideCatchers = mutableStateListOf<FluidOutsideTapCatcher>()
 
   private var sequence = 0
+
+  internal var menuOpeningPose: CompletableDeferred<Unit>? = null
+    private set
+
+  /**
+   * Attende la fine della prossima apertura, compreso l'assestamento del vetro. Per le misure: chiamare sul filo
+   * principale prima del gesto. Un solo osservatore alla volta, che il chiamante può annullare se il menu non si apre.
+   */
+  suspend fun awaitNextMenuOpeningPose() {
+    check(menuOpeningPose == null)
+    val pose = CompletableDeferred<Unit>()
+    menuOpeningPose = pose
+    try {
+      pose.await()
+    } finally {
+      menuOpeningPose = null
+      pose.cancel()
+    }
+  }
 
   /** Whether anything is currently open. An app can use it to obscure the page behind. */
   val isPresenting: Boolean get() = entries.any { it.visible }
@@ -420,7 +440,7 @@ private fun FluidGlassModalLayer(
   when {
     alert != null -> FluidAlertLayer(entry, alert, backdrop, host, sourceJourney)
     hasActions ->
-      FluidMenuLayer(entry = entry, backdrop = backdrop)
+      FluidMenuLayer(entry = entry, backdrop = backdrop, host = host)
     else -> FluidGlassModalPaneLayer(entry, backdrop, host, sourceJourney)
   }
 }
@@ -448,6 +468,11 @@ private fun FluidGlassModalPaneLayer(
     !fluidModalSlidesUp(entry.presentation)
 
   LaunchedEffect(entry.visible, reducedMotion) {
+    // R4 · Una voce mai aperta (o gia' chiusa del tutto) non ha niente da animare. Animare la dissolvenza da 0 a 0 la
+    // teneva «in corsa» per tutta la sua durata, e intanto [exitFinished] era falso: il pannello intero (velo, vetro,
+    // contenuto) si componeva nascosto per un centinaio di millisecondi a ogni voce nuova, cioe' a ogni `FluidPickerRow`
+    // che entra in composizione, anche scorrendo una lista lunga.
+    if (!entry.visible && fade.value == 0f && scaleX.value == 0f && scaleY.value == 0f) return@LaunchedEffect
     if (reducedMotion) {
       scaleX.snapTo(if (entry.visible) 1f else 0f)
       scaleY.snapTo(if (entry.visible) 1f else 0f)

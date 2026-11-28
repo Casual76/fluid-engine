@@ -132,7 +132,8 @@ data class FluidRecurrenceLabels(
  * - **La frase** della regola («Ogni lun e gio fino al 20 dicembre») e **le prossime date esatte** stanno sopra il tasto
  *   di conferma: le cambia la regola, non il dito, e cambiano sfocate ([FluidGlassContentTransition]).
  *
- * [onConfirm] riceve la regola, o nulla per «Mai»; l'annulla e il back non confermano.
+ * [onConfirm] riceve la regola, o nulla per «Mai»; l'annulla e il back non confermano. Una [initialRule] che il pannello
+ * non sa mostrare tutta (importata da un altro calendario) cambia solo nella parte che si tocca (R4).
  *
  * @param start il giorno da cui la regola parte: da' i giorni ai campi vuoti e la prima data della lista.
  * @param previewCount quante prossime date mostrare (Calendario non le mostra: e' la richiesta della scheda).
@@ -182,19 +183,20 @@ internal enum class FluidMonthlyMode { DayOfMonth, OrdinalWeekday, LastWeekday }
 internal enum class FluidEndMode { Never, OnDate, AfterCount }
 
 /**
- * La regola mentre si sceglie: semplici stati, e la regola vera solo quando serve ([rule]). Se la persona non cambia
- * niente, [rule] restituisce la regola di partenza com'era (R2, difetto 39): la bozza sa dire solo una parte di una
- * regola ricca (giorni del mese, mesi, posizioni), e riscriverla l'avrebbe cambiata.
+ * La regola mentre si sceglie: semplici stati, e la regola vera solo quando serve ([rule]).
+ *
+ * La bozza sa dire solo una parte di una regola ricca, per esempio importata da un altro calendario (giorni del mese,
+ * mesi, posizioni, il primo giorno della settimana). R4 (Muse W3 4, scelta A di Alessio): **ogni controllo cambia solo la
+ * sua parte** della regola di partenza, e le altre restano com'erano finché non si tocca il controllo che le sostituisce.
+ * La fine cambia solo la fine; «Ogni N» solo l'intervallo; i giorni della settimana solo i giorni; il giorno del mese
+ * («il 24», «il quarto martedì») i giorni, le posizioni e, ogni anno, il mese; una scelta pronta, o un'altra frequenza,
+ * tutta la regola tranne la fine. Se la persona non cambia niente, [rule] restituisce la regola com'era (R2, difetto 39).
  */
 @Stable
 internal class FluidRecurrenceDraft(private val initial: FluidRecurrenceRule?, val start: LocalDate, locale: Locale) {
-  var preset by mutableStateOf(fluidRecurrencePresetOf(initial))
-  var frequency by mutableStateOf(initial?.frequency ?: FluidRecurrenceFrequency.Weekly)
-  var interval by mutableIntStateOf(initial?.interval ?: 1)
-  var weekdays by mutableStateOf(
-    initial?.daysOfWeek?.map { it.dayOfWeek }?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf(start.dayOfWeek),
-  )
-  var monthly by mutableStateOf(
+  private val presetState = mutableStateOf(fluidRecurrencePresetOf(initial))
+  private val frequencyState = mutableStateOf(initial?.frequency ?: FluidRecurrenceFrequency.Weekly)
+  private val monthlyState = mutableStateOf(
     when {
       initial == null -> FluidMonthlyMode.DayOfMonth
       initial.daysOfWeek.any { it.ordinal < 0 } -> FluidMonthlyMode.LastWeekday
@@ -202,6 +204,37 @@ internal class FluidRecurrenceDraft(private val initial: FluidRecurrenceRule?, v
       else -> FluidMonthlyMode.DayOfMonth
     },
   )
+
+  /** Toccata una scelta pronta o un'altra frequenza: la regola nasce dal pannello. Resta anche tornando indietro. */
+  private var newPattern by mutableStateOf(false)
+
+  /** Toccata una riga del giorno del mese: giorni e posizioni nascono dal pannello. */
+  private var newMonthDays by mutableStateOf(false)
+
+  var preset: FluidRecurrencePreset
+    get() = presetState.value
+    set(value) {
+      if (value != presetState.value) newPattern = true
+      presetState.value = value
+    }
+  var frequency: FluidRecurrenceFrequency
+    get() = frequencyState.value
+    set(value) {
+      if (value != frequencyState.value) newPattern = true
+      frequencyState.value = value
+    }
+  var interval by mutableIntStateOf(initial?.interval ?: 1)
+  var weekdays by mutableStateOf(
+    initial?.daysOfWeek?.map { it.dayOfWeek }?.toSet()?.takeIf { it.isNotEmpty() } ?: setOf(start.dayOfWeek),
+  )
+
+  /** Toccare una riga la sceglie, anche quella già accesa: per «il 15» il pannello accende «il 24», il giorno dell'inizio. */
+  var monthly: FluidMonthlyMode
+    get() = monthlyState.value
+    set(value) {
+      monthlyState.value = value
+      newMonthDays = true
+    }
   var endMode by mutableStateOf(
     when (initial?.end) {
       is FluidRecurrenceEnd.OnDate -> FluidEndMode.OnDate
@@ -213,69 +246,84 @@ internal class FluidRecurrenceDraft(private val initial: FluidRecurrenceRule?, v
   var count by mutableIntStateOf((initial?.end as? FluidRecurrenceEnd.AfterCount)?.count ?: 10)
   val weekStart: DayOfWeek = FluidDates.firstDayOfWeek(locale)
 
-  /** I campi della bozza, nell'ordine del suo salvataggio ([fluidRecurrenceDraftSaver]). */
+  /** I giorni della settimana e la fine com'erano alla nascita: se tornano uguali, non sono cambiati. */
+  private val pristineWeekdays: Set<DayOfWeek> = weekdays
+  private val pristineEnd = Triple(endMode, endDate, count)
+
+  /** I campi della bozza, nell'ordine del suo salvataggio ([fluidRecurrenceDraftSaver]); in fondo, cosa è stato toccato. */
   internal fun fields(): List<Any> = listOf(
     preset.ordinal, frequency.ordinal, interval, weekdays.map { it.value }.sorted().toIntArray(), monthly.ordinal,
-    endMode.ordinal, endDate.toEpochDay(), count,
+    endMode.ordinal, endDate.toEpochDay(), count, (if (newPattern) 1 else 0) or (if (newMonthDays) 2 else 0),
   )
-
-  /** I campi com'erano alla nascita: se tornano uguali, la persona non ha cambiato niente. */
-  private val pristine: List<Any> = fields()
 
   /** Rimette i campi salvati da [fields]. */
   internal fun restore(saved: List<Any>) {
-    preset = FluidRecurrencePreset.entries[saved[0] as Int]
-    frequency = FluidRecurrenceFrequency.entries[saved[1] as Int]
+    presetState.value = FluidRecurrencePreset.entries[saved[0] as Int]
+    frequencyState.value = FluidRecurrenceFrequency.entries[saved[1] as Int]
     interval = saved[2] as Int
     weekdays = (saved[3] as IntArray).map { DayOfWeek.of(it) }.toSet()
-    monthly = FluidMonthlyMode.entries[saved[4] as Int]
+    monthlyState.value = FluidMonthlyMode.entries[saved[4] as Int]
     endMode = FluidEndMode.entries[saved[5] as Int]
     endDate = LocalDate.ofEpochDay(saved[6] as Long)
     count = saved[7] as Int
-  }
-
-  private fun untouched(): Boolean {
-    val now = fields()
-    return now.indices.all { i ->
-      val a = now[i]
-      val b = pristine[i]
-      if (a is IntArray && b is IntArray) a.contentEquals(b) else a == b
-    }
+    val touched = saved.getOrNull(8) as? Int ?: 0
+    newPattern = touched and 1 != 0
+    newMonthDays = touched and 2 != 0
   }
 
   /** La regola scelta, o nulla per «Mai». */
   fun rule(): FluidRecurrenceRule? {
-    if (initial != null && untouched()) return initial
-    val end = when (endMode) {
+    if (preset == FluidRecurrencePreset.Never) return null
+    val end = if (initial != null && Triple(endMode, endDate, count) == pristineEnd) initial.end else when (endMode) {
       FluidEndMode.Never -> FluidRecurrenceEnd.Never
       FluidEndMode.OnDate -> FluidRecurrenceEnd.OnDate(maxOf(endDate, start))
       FluidEndMode.AfterCount -> FluidRecurrenceEnd.AfterCount(count.coerceAtLeast(1))
     }
-    val base = when (preset) {
-      FluidRecurrencePreset.Never -> return null
-      FluidRecurrencePreset.Daily -> FluidRecurrenceRule(FluidRecurrenceFrequency.Daily)
-      FluidRecurrencePreset.Weekly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Weekly)
-      FluidRecurrencePreset.Biweekly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Weekly, interval = 2)
-      FluidRecurrencePreset.Monthly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Monthly)
-      FluidRecurrencePreset.Yearly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Yearly)
-      FluidRecurrencePreset.Custom -> customRule()
+    if (initial == null || newPattern) return panelRule()?.copy(end = end, weekStart = weekStart)
+    // La regola di partenza, con le sole parti toccate (R4).
+    var rule = initial.copy(interval = interval, end = end)
+    if (frequency == FluidRecurrenceFrequency.Weekly && weekdays != pristineWeekdays) {
+      rule = rule.copy(daysOfWeek = weeklyDays(rule.weekStart))
     }
-    return base.copy(end = end, weekStart = weekStart)
+    if (newMonthDays && (frequency == FluidRecurrenceFrequency.Monthly || frequency == FluidRecurrenceFrequency.Yearly)) {
+      rule = rule.copy(
+        daysOfWeek = monthlyDays(),
+        daysOfMonth = emptyList(),
+        setPositions = emptyList(),
+        monthsOfYear = if (frequency == FluidRecurrenceFrequency.Yearly) yearMonths() else rule.monthsOfYear,
+      )
+    }
+    return rule
+  }
+
+  /** La regola come la scrive il pannello, senza la fine. */
+  private fun panelRule(): FluidRecurrenceRule? = when (preset) {
+    FluidRecurrencePreset.Never -> null
+    FluidRecurrencePreset.Daily -> FluidRecurrenceRule(FluidRecurrenceFrequency.Daily)
+    FluidRecurrencePreset.Weekly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Weekly)
+    FluidRecurrencePreset.Biweekly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Weekly, interval = 2)
+    FluidRecurrencePreset.Monthly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Monthly)
+    FluidRecurrencePreset.Yearly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Yearly)
+    FluidRecurrencePreset.Custom -> customRule()
   }
 
   private fun customRule(): FluidRecurrenceRule = when (frequency) {
     FluidRecurrenceFrequency.Daily -> FluidRecurrenceRule(FluidRecurrenceFrequency.Daily, interval)
-    FluidRecurrenceFrequency.Weekly -> FluidRecurrenceRule(
-      FluidRecurrenceFrequency.Weekly, interval,
-      daysOfWeek = weekdays.sortedBy { Math.floorMod(it.value - weekStart.value, 7) }.map { FluidRecurrenceDay(it) },
-    )
+    FluidRecurrenceFrequency.Weekly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Weekly, interval, daysOfWeek = weeklyDays(weekStart))
     FluidRecurrenceFrequency.Monthly -> FluidRecurrenceRule(FluidRecurrenceFrequency.Monthly, interval, daysOfWeek = monthlyDays())
     FluidRecurrenceFrequency.Yearly -> FluidRecurrenceRule(
       FluidRecurrenceFrequency.Yearly, interval,
       daysOfWeek = monthlyDays(),
-      monthsOfYear = if (monthly == FluidMonthlyMode.DayOfMonth) emptyList() else listOf(start.month),
+      monthsOfYear = yearMonths(),
     )
   }
+
+  /** I giorni accesi, dal primo giorno della settimana [first]. */
+  private fun weeklyDays(first: DayOfWeek): List<FluidRecurrenceDay> =
+    weekdays.sortedBy { Math.floorMod(it.value - first.value, 7) }.map { FluidRecurrenceDay(it) }
+
+  /** Il mese di una regola annuale col giorno della settimana («l'ultimo martedì di novembre»). */
+  private fun yearMonths(): List<java.time.Month> = if (monthly == FluidMonthlyMode.DayOfMonth) emptyList() else listOf(start.month)
 
   private fun monthlyDays(): List<FluidRecurrenceDay> = when (monthly) {
     FluidMonthlyMode.DayOfMonth -> emptyList()

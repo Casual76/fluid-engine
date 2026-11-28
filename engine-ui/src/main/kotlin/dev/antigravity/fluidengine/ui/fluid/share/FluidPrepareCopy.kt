@@ -6,8 +6,12 @@
 package dev.antigravity.fluidengine.ui.fluid.share
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ColorSpace
 import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -71,6 +75,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /** Un formato fra cui scegliere («Originale», «JPEG piu' leggero», «PDF»). */
 @Immutable
@@ -418,6 +425,7 @@ private fun PrepareCopyBody(
 /**
  * La pagina «Opzioni» dentro il foglio di condivisione ([FluidShareCopyOptions]): la barra con indietro e la spunta, poi
  * i campi di [FluidPrepareCopySheet]. La spunta e' accesa solo con la copia pronta; «Rifai la copia» sta nell'esito.
+ * [onChoice] riceve ogni scelta del dito, anche non confermata: il foglio la salva per la rotazione (R4).
  */
 @Composable
 internal fun FluidShareOptionsPage(
@@ -426,9 +434,10 @@ internal fun FluidShareOptionsPage(
   startCopy: FluidPreparedCopy?,
   onBack: () -> Unit,
   onConfirm: (FluidCopyChoice, FluidPreparedCopy) -> Unit,
+  onChoice: ((FluidCopyChoice) -> Unit)? = null,
 ) {
   val labels = copyOptions.labels
-  val model = rememberPrepareCopyModel(copyOptions.prepare, copyOptions.formats, copyOptions.options, labels, start, startCopy)
+  val model = rememberPrepareCopyModel(copyOptions.prepare, copyOptions.formats, copyOptions.options, labels, start, startCopy, onChoice)
   val ready = model.ready
   Column(Modifier.fillMaxSize().testTag(FluidPrepareCopyTags.Page)) {
     FluidSheetPageBar(title = labels.title, onBack = onBack, backLabel = labels.back) {
@@ -595,6 +604,8 @@ private fun Checks(checks: List<FluidCopyCheck>) {
  * leggendo il file e non le opzioni. Usano `android.media.ExifInterface`; chiamare fuori dal thread principale.
  */
 object FluidCopyTools {
+  private val photoTemporaryName = Regex("""\.fluid-photo-\d+\.tmp""")
+
   /** I campi EXIF che dicono dove e quando e' stata fatta una foto col GPS. */
   val LocationTags: List<String> = listOf(
     ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
@@ -607,7 +618,7 @@ object FluidCopyTools {
     ExifInterface.TAG_GPS_IMG_DIRECTION, ExifInterface.TAG_GPS_SPEED, ExifInterface.TAG_GPS_TRACK,
   )
 
-  /** Vero se [file] porta ancora un dato di posizione. */
+  /** Vero se [file] porta un dato di posizione nell'EXIF. */
   fun hasLocation(file: File): Boolean {
     val exif = ExifInterface(file.path)
     return LocationTags.any { exif.getAttribute(it) != null }
@@ -620,11 +631,52 @@ object FluidCopyTools {
     }
   }
 
-  /** Copia un JPEG di [source] in [target] senza i dati di posizione; il resto dei metadati resta. */
+  /**
+   * Ricrea il JPEG di [source] in [target] senza ereditare EXIF, XMP o altri blocchi della sorgente. Ripristina
+   * orientamento, marca e modello. Da Android 14 conserva il gain map Ultra HDR. Lancia [IOException] se la copia
+   * non si può scrivere o verificare.
+   */
   fun copyWithoutLocation(resolver: ContentResolver, source: Uri, target: File) {
-    copy(resolver, source, target)
-    val exif = ExifInterface(target.path)
-    LocationTags.forEach { exif.setAttribute(it, null) }
-    exif.saveAttributes()
+    val exifSource = resolver.openInputStream(source) ?: throw IOException("La foto non si legge")
+    val metadata = exifSource.use { input ->
+      val original = ExifInterface(input)
+      listOf(ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL)
+        .mapNotNull { tag -> original.getAttribute(tag)?.let { tag to it } }
+    }
+    val output = target.absoluteFile
+    val folder = output.parentFile!!
+    val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1_000L
+    folder.listFiles { _, name ->
+      name != source.lastPathSegment && name != output.name && photoTemporaryName.matches(name)
+    }
+      ?.forEach { if (it.isFile && it.lastModified() in 1 until cutoff) it.delete() }
+    val temporary = File.createTempFile(".fluid-photo-", ".tmp", folder)
+    try {
+      val options = BitmapFactory.Options().apply { inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB) }
+      val pixelSource = resolver.openInputStream(source) ?: throw IOException("La foto non si legge")
+      val bitmap = pixelSource.use { input ->
+        BitmapFactory.decodeStream(input, null, options)
+      } ?: throw IOException("La foto non si legge")
+      val hdr = Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()
+      try {
+        if (options.outMimeType != "image/jpeg") throw IOException("La foto non è un JPEG")
+        val written = temporary.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
+        if (!written) throw IOException("La foto senza posizione non si scrive")
+      } finally {
+        bitmap.recycle()
+      }
+      if (metadata.isNotEmpty()) {
+        val exif = ExifInterface(temporary.path)
+        for ((tag, value) in metadata) exif.setAttribute(tag, value)
+        exif.saveAttributes()
+      }
+      if (verifyPrivateJpeg(temporary) != hdr) throw IOException("Il gain map del JPEG non è stato conservato")
+      Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+      temporary.delete()
+    }
   }
+
+  /** Controlla i blocchi effettivamente scritti e dice se il file contiene un gain map valido. */
+  private fun verifyPrivateJpeg(file: File): Boolean = FluidPrivateJpeg.verify(file)
 }

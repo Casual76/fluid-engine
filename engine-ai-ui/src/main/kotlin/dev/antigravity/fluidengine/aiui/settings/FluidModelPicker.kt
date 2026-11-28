@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,10 +35,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidItemSpacing
+import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.theme.FluidListDivider
-import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 
 /** Il nome di un modello per una riga delle impostazioni: dal catalogo se c'e', l'id altrimenti. */
@@ -149,6 +150,19 @@ fun FluidModelPickerPortal(
 private fun pickerTitle(request: FluidModelPickRequest, strings: FluidAiSettingsStrings): String =
   "${request.provider.label} · ${if (request.stt) strings.modelTranscription else request.tier?.let { strings.tierLabel(it) } ?: strings.tierChat}"
 
+/**
+ * Le chiavi delle righe dei modelli di una sezione (R4, D3): l'id, con davanti quante volte e' gia' comparso. Un catalogo
+ * puo' ripetere un modello, e due chiavi uguali in una lista pigra la fanno cadere.
+ */
+internal fun fluidModelKeys(prefix: String, models: List<ModelInfo>): List<String> {
+  val seen = HashMap<String, Int>()
+  return models.map { model ->
+    val n = (seen[model.id] ?: 0) + 1
+    seen[model.id] = n
+    "$prefix:$n:${model.id}"
+  }
+}
+
 /** L'elenco semplice di Groq e Gemini: il preferito in testa, un tocco sceglie. */
 @Composable
 fun FluidSimpleModelList(
@@ -162,13 +176,14 @@ fun FluidSimpleModelList(
     Text(strings.pickerNone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(8.dp))
     return
   }
-  LazyColumn(modifier = modifier.fillMaxWidth().heightIn(max = 460.dp)) {
-    item {
-      FluidListGroup {
-        models.forEachIndexed { index, model ->
-          if (index > 0) FluidListDivider()
-          ModelRow(model = model, selected = model.id == selected, extra = null, strings = strings, onClick = { onSelect(model.id) })
-        }
+  // R4, D3: una riga per elemento della lista, e se ne compongono quelle in vista. La lista non mette spazio fra gli
+  // elementi, e le righe del gruppo nemmeno ([LocalFluidItemSpacing] a zero): restano a filo come nel gruppo di prima.
+  CompositionLocalProvider(LocalFluidItemSpacing provides 0.dp) {
+    LazyColumn(modifier = modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+      val keys = fluidModelKeys("m", models)
+      fluidGroupedItems(count = models.size, key = { index -> keys[index] }, animateItems = false) { index ->
+        val model = models[index]
+        ModelRow(model = model, selected = model.id == selected, extra = null, strings = strings, onClick = { onSelect(model.id) })
       }
     }
   }
@@ -205,54 +220,61 @@ fun FluidOpenRouterList(
       FluidChip(label = strings.filterFree, selected = filter.onlyFree, onClick = { filter = filter.copy(onlyFree = !filter.onlyFree) })
       FluidChip(label = strings.filterVision, selected = filter.onlyVision, onClick = { filter = filter.copy(onlyVision = !filter.onlyVision) })
     }
-    LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
-      sections.forEach { (section, models) ->
-        val title = when (section) {
-          FluidModelSection.Recommended -> strings.sectionRecommended
-          FluidModelSection.Free -> strings.sectionFree
-          FluidModelSection.All -> strings.sectionAll
-        }
-        item(key = "h-$section") { FluidSectionHeader(title = title) }
-        item(key = "g-$section") {
-          FluidListGroup {
-            models.forEachIndexed { index, model ->
-              if (index > 0) FluidListDivider()
-              val isPrimary = model.id == primary
-              val isFallback = model.id in fallbacks
-              ModelRow(
-                model = model,
-                selected = isPrimary,
-                extra = if (isFallback) strings.fallbackTag else null,
-                strings = strings,
-                onClick = { onPrimary(model.id) },
-                badge = if (!withFallbacks || isPrimary) {
-                  null
-                } else {
-                  {
-                    FluidButton(
-                      text = if (isFallback) strings.fallbackRemove else strings.fallbackAdd,
-                      style = FluidButtonStyle.Plain,
-                      size = FluidButtonSize.Small,
-                      enabled = FluidModelPicker.canToggleFallback(fallbacks, model.id),
-                      onClick = { onFallbacks(FluidModelPicker.toggleFallback(fallbacks, model.id)) },
-                      // Un "Riserva" su ogni riga di una lista fino a 200 modelli: non c'e' un fuori da
-                      // cui partire, il dito che scende qui deve poter scorrere il catalogo.
-                      grip = FluidPressGrip.YieldsToScroll,
-                    )
-                  }
-                },
-              )
+    // R4, D3: una riga per elemento della lista (fino a 200 nella sezione «Tutti»), e se ne compongono quelle in vista;
+    // scrivere nella ricerca ricompone quelle, non la sezione intera. Spazio zero fra gli elementi, come nel gruppo di
+    // prima ([LocalFluidItemSpacing]): il vuoto dopo una sezione e' il suo elemento in fondo.
+    CompositionLocalProvider(LocalFluidItemSpacing provides 0.dp) {
+      LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+        sections.forEach { (section, models) ->
+          val title = when (section) {
+            FluidModelSection.Recommended -> strings.sectionRecommended
+            FluidModelSection.Free -> strings.sectionFree
+            FluidModelSection.All -> strings.sectionAll
+          }
+          item(key = "h-$section") { FluidSectionHeader(title = title) }
+          // Un modello puo' stare in piu' sezioni (un consigliato gratuito): la chiave porta la sezione.
+          val keys = fluidModelKeys("g-$section", models)
+          fluidGroupedItems(count = models.size, key = { index -> keys[index] }, animateItems = false) { index ->
+            val model = models[index]
+            val isPrimary = model.id == primary
+            val isFallback = model.id in fallbacks
+            ModelRow(
+              model = model,
+              selected = isPrimary,
+              extra = if (isFallback) strings.fallbackTag else null,
+              strings = strings,
+              onClick = { onPrimary(model.id) },
+              badge = if (!withFallbacks || isPrimary) {
+                null
+              } else {
+                {
+                  FluidButton(
+                    text = if (isFallback) strings.fallbackRemove else strings.fallbackAdd,
+                    style = FluidButtonStyle.Plain,
+                    size = FluidButtonSize.Small,
+                    enabled = FluidModelPicker.canToggleFallback(fallbacks, model.id),
+                    onClick = { onFallbacks(FluidModelPicker.toggleFallback(fallbacks, model.id)) },
+                    // Un "Riserva" su ogni riga di una lista fino a 200 modelli: non c'e' un fuori da
+                    // cui partire, il dito che scende qui deve poter scorrere il catalogo.
+                    grip = FluidPressGrip.YieldsToScroll,
+                  )
+                }
+              },
+            )
+          }
+          item(key = "f-$section") {
+            Column {
+              if (withFallbacks && section == FluidModelSection.Recommended && fallbacks.size >= FluidModelPicker.MaxFallbacks) {
+                Text(strings.fallbacksFull, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
+              }
+              Spacer(Modifier.height(8.dp))
             }
           }
-          if (withFallbacks && section == FluidModelSection.Recommended && fallbacks.size >= FluidModelPicker.MaxFallbacks) {
-            Text(strings.fallbacksFull, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp))
-          }
-          Spacer(Modifier.height(8.dp))
         }
-      }
-      if (sections.isEmpty()) {
-        item {
-          Text(strings.pickerNoMatch, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+        if (sections.isEmpty()) {
+          item {
+            Text(strings.pickerNoMatch, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+          }
         }
       }
     }

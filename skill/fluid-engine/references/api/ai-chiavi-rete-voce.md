@@ -2,6 +2,17 @@
 
 _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
+## `engine-ai/ai/keys/AiCredentialText.kt`
+
+- `object AiCredentialText` — Forme di credenziali riconosciute nei testi. La memoria e il ponte usano le stesse forme per rifiutare o oscurare una credenziale, anche quando il testo arriva a pezzi.
+  - `fun contains(text: String): Boolean` — Vero se almeno una forma di credenziale compare in [text].
+  - `fun scrub(text: String, replacement: String): String` — Sostituisce con [replacement] le forme di credenziali presenti in [text].
+  - `fun firstMarker(text: CharSequence): Int` — Indice del primo inizio possibile di credenziale, anche incompleta, o -1 se non ce n'è uno.
+  - `class Stream(private val replacement: String, private val maxHold: Int = 256, private val maxKeyHold: Int = 4_096)` — Oscura intere credenziali anche quando attraversano il confine tra due pezzi.
+    - `fun push(delta: String): String` — Restituisce il testo che si può emettere, tenendo indietro eventuali credenziali incomplete.
+    - `fun drain(complete: Boolean = true): String` — Svuota il buffer. Se il testo è stato interrotto, copre anche la credenziale incompleta in fondo.
+    - `val pending: Int get()` — Caratteri ancora nel buffer.
+
 ## `engine-ai/ai/keys/AiDataStores.kt`
 
 - `object AiDataStores` — I file DataStore dell'assistente (3.0.0). Servono a una cosa: **un file corrotto si butta**.

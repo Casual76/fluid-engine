@@ -111,6 +111,9 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 
 // ------------------------------------------------------------------------------------------------------------
 // I numeri
@@ -622,6 +625,22 @@ internal class GlassProbeState(
    */
   internal var group: GlassProbeGroupReading? = null
 
+  /**
+   * F7.33d · Riparte da una decisione salvata (vedi `rememberGlassProbeState`): il lato [dark] e la media [luminance], con
+   * una lettura uniforme di quella luminanza come statistiche finché non arriva quella vera. Solo prima della prima
+   * lettura. Dal filo principale.
+   */
+  internal fun restore(nowMillis: Long, dark: Boolean, luminance: Float) {
+    if (readings > 0 || !luminance.isFinite()) return
+    val value = luminance.coerceIn(0f, 1f)
+    val seed = GlassBackdropStats(
+      luminance = value, variance = 0f, gradientEnergy = 0f, red = value, green = value, blue = value, coverage = 1f,
+    )
+    filter.restore(nowMillis, dark, value)
+    stats = seed
+    target = filter.target(nowMillis, seed)
+  }
+
   /** Una lettura nuova a [nowMillis]. Dal filo principale, fuori dal disegno. */
   internal fun publish(nowMillis: Long, stats: GlassBackdropStats) {
     this.stats = stats
@@ -691,7 +710,33 @@ internal fun glassProbeStatsOfRegion(
 
 /** Uno stato di sonda che vive quanto la composizione. Per F2.2: il ramo `Liquid` della superficie radice. */
 @Composable
-internal fun rememberGlassProbeState(initialDark: Boolean): GlassProbeState = remember { GlassProbeState(initialDark) }
+internal fun rememberGlassProbeState(initialDark: Boolean): GlassProbeState {
+  // F7.33d (review R4, W5, difetto 5): alla ricreazione (la rotazione) la sonda nasceva sul lato del tema e ci restava
+  // fino alla prima lettura, fino a qualche decimo di secondo: una barra girata sopra una foto scura tornava chiara per
+  // un attimo e poi scattava. Ora l'ultima decisione (il lato e la media, due numeri) si salva e la sonda riparte da lì.
+  val savedSide = rememberSaveable { mutableStateOf(GlassProbeNoSavedSide) }
+  val savedLuminance = rememberSaveable { mutableStateOf(Float.NaN) }
+  val state = remember {
+    val side = savedSide.value
+    if (side == GlassProbeNoSavedSide) {
+      GlassProbeState(initialDark)
+    } else {
+      GlassProbeState(side == 1).also { it.restore(SystemClock.uptimeMillis(), side == 1, savedLuminance.value) }
+    }
+  }
+  LaunchedEffect(state) {
+    snapshotFlow { state.target }.collect { target ->
+      if (target.measured) {
+        savedSide.value = if (target.dark) 1 else 0
+        savedLuminance.value = target.smoothedLuminance
+      }
+    }
+  }
+  return state
+}
+
+/** Nessuna decisione salvata ([rememberGlassProbeState]). */
+private const val GlassProbeNoSavedSide: Int = -1
 
 // ------------------------------------------------------------------------------------------------------------
 // Il modificatore e il nodo
@@ -1088,6 +1133,26 @@ internal class GlassProbeNode(
 
   private fun startRead(now: Long, rerecord: Boolean) {
     val scheduler = scheduler ?: return
+    val thumbnails = FluidGlassProbeDiagnostics.thumbnailReaderForTesting
+    if (thumbnails != null) {
+      // F7.33d: il lettore delle prove che legge la miniatura vera (la sorgente a cui la sonda è legata, nelle sue
+      // coordinate, come `prepareThumbnail` la registra per il lettore della finestra). Al messaggio dopo, sul principale.
+      scheduler.onReadSent(now, rerecord)
+      rest?.onReadSent(now)
+      FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
+      FluidGlassProbeDiagnostics.onRequest()
+      if (rerecord) thumbnailDirty = true
+      // La miniatura si registra adesso, come quando il lettore vero la chiede; i numeri tornano dopo il ritardo delle
+      // prove ([FluidGlassProbeDiagnostics.thumbnailDelayMillisForTesting]), come dal filo di lavoro del lettore.
+      val rgba = if (prepareThumbnail()) thumbnailLayer?.let(thumbnails) else null
+      handler.postDelayed({
+        if (isAttached) {
+          if (rgba != null) onProbeResult(GlassProbeOutcome.Read, glassProbeStats(rgba))
+          else onProbeResult(GlassProbeOutcome.Skipped, null)
+        }
+      }, FluidGlassProbeDiagnostics.thumbnailDelayMillisForTesting)
+      return
+    }
     val fake = FluidGlassProbeDiagnostics.readerForTesting
     val fakeAt = FluidGlassProbeDiagnostics.readerInWindowForTesting
     if (fake != null || fakeAt != null) {
@@ -1317,7 +1382,10 @@ internal class GlassProbeNode(
     // per lo schedulatore è a vuoto, e dopo il tetto la cadenza fissa si ferma.
     scheduler.onReadDone(now, if (outcome == GlassProbeOutcome.Read && !delivered) GlassProbeOutcome.Empty else outcome)
     if (delivered && stats != null) {
-      state.publish(now, stats)
+      // F7.33d: la lettura vale dal cambio dello sfondo che l'ha chiesta, non da quando arriva: la cadenza della sonda
+      // (fino a 120 ms) e il lettore (10–30 ms) non si sommano più all'attesa del filtro.
+      val changedAt = scheduler.lastReadChangedAt
+      state.publish(if (changedAt == Long.MIN_VALUE) now else minOf(now, changedAt), stats)
       rest?.onReading(stats)
       FluidGlassProbeDiagnostics.onReading()
       onReading?.invoke(stats, state.target, true)
@@ -2072,6 +2140,25 @@ object FluidGlassProbeDiagnostics {
   var readerInWindowForTesting: ((Rect) -> Color)? = null
 
   /**
+   * F7.33d · Il lettore delle prove che legge **la miniatura vera**: la sonda registra la sua miniatura come per il
+   * lettore della finestra (la sorgente a cui è legata, nelle sue coordinate, [GlassProbeReadSide] pixel per lato) e
+   * questa funzione la rende in RGBA, quattro byte per pixel, per righe dall'alto (in Robolectric con un `RenderNode` e
+   * una bitmap hardware). La sonda ne fa i conti come col lettore vero. A differenza di [readerForTesting] e
+   * [readerInWindowForTesting], che danno un colore da sé, una sonda legata alla sorgente sbagliata, o che la legge nel
+   * posto sbagliato, qui vede quello che vedrebbe sul dispositivo. Null o un'immagine mancante: la lettura salta. Vince
+   * sui due lettori finti. Null di serie. Non è un'API per le app.
+   */
+  @Volatile
+  var thumbnailReaderForTesting: ((GraphicsLayer) -> ByteArray?)? = null
+
+  /**
+   * F7.33d · Dopo quanti millisecondi tornano i numeri di [thumbnailReaderForTesting] (la miniatura si registra subito):
+   * il ritardo del lettore vero, che sul Tab S9 va da 10 a 30 ms. Zero di serie.
+   */
+  @Volatile
+  var thumbnailDelayMillisForTesting: Long = 0L
+
+  /**
    * Le sonde attaccate adesso, in tutto il processo (F3.2): un nodo di sonda in scena, letto o no. Un
    * `FluidGlassContainer` ne ha **una** per tutti i suoi pezzi; ogni vetro radice fuori da un contenitore la sua.
    */
@@ -2119,6 +2206,8 @@ object FluidGlassProbeDiagnostics {
     sourceRedraws.set(0)
     readerForTesting = null
     readerInWindowForTesting = null
+    thumbnailReaderForTesting = null
+    thumbnailDelayMillisForTesting = 0L
     requests.set(0)
     readings.set(0)
     failures.set(0)

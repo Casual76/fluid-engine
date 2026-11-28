@@ -80,6 +80,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.PhotoCamera
 import dev.antigravity.fluidengine.ui.fluid.icons.RotateRight
 import dev.antigravity.fluidengine.ui.fluid.icons.Tune
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidReorderState
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -144,13 +145,13 @@ internal fun ScanReviewScreen(
         itemsIndexed(pages, key = { _, p -> p.id }) { index, p ->
           val thumb = state.thumbnail(p.id)
           val chosen = index == current
-          Box(fluidReorderable(reorder, key = p.id, shape = ContinuousCornerShape(6.dp),
+          Box(fluidReorderable(reorder, key = p.id, shape = ContinuousCornerShape(FluidRadius.Small),
             strings = FluidReorderStrings())
             .height(ReviewDefaults.StripThumbHeight).aspectRatio(ReviewDefaults.ThumbAspect)
             .testTag(FluidScanTags.stripPage(index))
-            .clip(ContinuousCornerShape(6.dp))
+            .clip(ContinuousCornerShape(FluidRadius.Small))
             .background(Color.White)
-            .border(if (chosen) 2.5.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f), ContinuousCornerShape(6.dp))
+            .border(if (chosen) 2.5.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.5f), ContinuousCornerShape(FluidRadius.Small))
             .fluidPressable(onClick = { scope.launch { pager.animateScrollToPage(index) } }, role = Role.Button)
             .semantics {
               contentDescription = strings.page(index + 1, count)
@@ -230,15 +231,15 @@ private fun ScanFilterStrip(state: FluidScanState, page: FluidScanPage, strings:
       }
     }
   }
-  Row(Modifier.fluidGlass(shape = ContinuousCornerShape(22.dp), backdrop = backdrop).padding(10.dp),
+  Row(Modifier.fluidGlass(shape = ContinuousCornerShape(FluidRadius.Group), backdrop = backdrop).padding(10.dp),
     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
     for (f in FluidScanFilter.All) {
       val chosen = f == page.filter
       Column(Modifier.width(ReviewDefaults.FilterWidth).fluidPressable(onClick = { onPick(f) }, role = Role.Button)
         .testTag(FluidScanTags.filter(f)).semantics(mergeDescendants = true) { selected = chosen },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ReviewDefaults.ThumbAspect).clip(ContinuousCornerShape(6.dp)).background(Color.White)
-          .border(if (chosen) 2.5.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, ContinuousCornerShape(6.dp))) {
+        Box(Modifier.fillMaxWidth().aspectRatio(ReviewDefaults.ThumbAspect).clip(ContinuousCornerShape(FluidRadius.Small)).background(Color.White)
+          .border(if (chosen) 2.5.dp else 0.dp, if (chosen) MaterialTheme.colorScheme.primary else Color.Transparent, ContinuousCornerShape(FluidRadius.Small))) {
           previews[f]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
         }
         Text(strings.filterNames(f), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface,

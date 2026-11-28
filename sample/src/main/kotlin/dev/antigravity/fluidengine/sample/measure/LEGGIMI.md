@@ -401,6 +401,7 @@ Le righe, tutte col tag `FluidMisure` e `t_ns` in `CLOCK_MONOTONIC` (lo stesso d
 | `SCENARIO PRONTO id=… cicli=… fasi=… sondaggi=si\|no t_ns=…` | la scena è composta e pronta; fra 1,5 s il primo viaggio |
 | `SCENARIO INIZIO id=… ciclo=k/N fase=… t_ns=…` | nel fotogramma in cui l'azione del tratto parte (`t_ns` è il tempo del fotogramma) |
 | `SCENARIO SONDA … t_ns=…` | a metà dei viaggi più lunghi di un secondo: lo script legge i framestats lì (il dump ne tiene 120) |
+| `SCENARIO POSA … t_ns=…` | il componente ha segnalato la fine del moto, nei tratti che hanno un segnale proprio |
 | `SCENARIO FINE … t_ns=… [nota=…]` | il viaggio è finito; segue la quiete, in cui lo script legge i framestats senza sporcare niente |
 | `SCENARIO CHIUSO id=… durata_ms=… t_ns=…` | la corsa è finita |
 | `SCENARIO ERRORE id=… motivo=…` | la scena non si è preparata o un bersaglio non c'era: la corsa non vale |
@@ -418,3 +419,9 @@ quelle di allora (niente sfondo animato di Chrome, niente altre demo nella stess
 Le corse e il riassunto: `tools/qa/perf-glass.sh` (giri alternati fra gli APK, tablet freddo, framestats e Perfetto a
 richiesta) e `tools/qa/perf-summary.py` (scadenze nei primi 100 ms, p50/p90/p95, jank, passi lunghi, colonne
 affiancate). Le definizioni stanno in testa allo script Python.
+
+Per la cadenza di F7.8, `POSA` viene dal morph del palco di `f1b-c`. In `menu-tasto`, `menu-gruppo`,
+`menu-gruppo-barra`, `contestuale` e `f1b-f` segna l'apertura a vetro fermo e la sparizione dopo la chiusura.
+Se il menu si muove ancora al termine nominale dell'apertura, la misura aspetta la posa per un massimo di altri
+due secondi. Se mancava una `SONDA`, al tempo nominale se ne fa una per conservare i primi fotogrammi di gfxinfo.
+`FINE` scandisce il dump finale. I tratti senza `POSA`, inclusi quelli degli archivi precedenti, hanno gli slot NV.

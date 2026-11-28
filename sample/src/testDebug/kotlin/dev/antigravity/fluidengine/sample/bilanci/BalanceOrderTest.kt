@@ -97,20 +97,48 @@ class BalanceOrderTest {
   }
 
   /**
-   * Il PC carico: quando entra una scena, i fili di `Dispatchers.Default` e `IO` restano occupati per 1,5 s (attese che
-   * dormono, nessuna CPU), e il lavoro in sottofondo delle scene parte solo dopo. Per le scene dichiarate con
-   * `@sottofondo` (la sincronia di F8.21, i dati nel testo di F8.9) il banco di F7.32 tiene fermo l'orologio della prova
-   * finché il sottofondo non ha finito ([BackgroundWork]), e i bilanci restano quelli del PC scarico. Senza la barriera
-   * cadevano: lo mostra [senzaLaBarrieraIlPcCaricoCambiaIBilanci], uno strumento (dipende dal tempo vero, quindi non è
-   * una prova fissa).
+   * Il PC carico, per tutte le scene di F8 (F7.32g; fino a F7.32f solo per F8.9 e F8.21). Tre cose insieme:
+   * - per le scene dichiarate con `@sottofondo`, quando entra la scena i fili di `Dispatchers.Default` e `IO` restano
+   *   occupati per 1,5 s (attese che dormono, nessuna CPU), e il loro lavoro parte solo dopo: il banco di F7.32 tiene
+   *   fermo l'orologio della prova finché il sottofondo non ha finito ([BackgroundWork]);
+   * - per le altre, il caso peggiore: i fili in sottofondo restano fermi dall'entrata fino alla posa
+   *   ([BalanceHarness.holdBackground]). Una scena che chiede un lavoro in sottofondo e non lo dichiara lo riceve così
+   *   nella posa, a ogni corsa;
+   * - il filo della prova dorme [SlowStepMillis] ms prima di ogni passo dell'orologio: il tempo vero corre più del solito
+   *   fra due fotogrammi, e un motore finto che lavora in tempo vero (un `delay` su `Default`) arriva in un altro punto.
+   *
+   * I bilanci devono restare quelli del PC scarico. Senza la barriera le scene di F8.9 e F8.21 cadevano: lo mostra
+   * [senzaLaBarrieraIlPcCaricoCambiaIBilanci], uno strumento (dipende dal tempo vero, quindi non è una prova fissa).
    */
   @Test
-  fun unPcCaricoNonCambiaIBilanciDelLavoroInSottofondo() {
+  fun unPcCaricoNonCambiaNessunBilancioDiF8() {
     assertTrue("lo stato dei fili in sottofondo non si legge più (kotlinx.coroutines cambiato?)", BackgroundWork.available)
     val failures = withProperty(BalanceHarness.BackgroundDelayProperty, LoadMillis.toString()) {
-      runInOrder(only(F8BalanceTest::class.java, *LoadedPacks))
+      withProperty(BalanceHarness.HoldUntilPoseProperty, "1") {
+        withProperty(BalanceHarness.SlowStepProperty, SlowStepMillis.toString()) {
+          runInOrder(Request.aClass(F8BalanceTest::class.java))
+        }
+      }
     }
-    assertTrue("col sottofondo in ritardo di $LoadMillis ms:\n  ${failures.joinToString("\n\n  ")}", failures.isEmpty())
+    assertTrue(
+      "col PC carico (sottofondo dichiarato in ritardo di $LoadMillis ms, quello non dichiarato fermo fino alla posa, " +
+        "$SlowStepMillis ms veri in più a ogni passo):\n  ${failures.joinToString("\n\n  ")}",
+      failures.isEmpty(),
+    )
+  }
+
+  /**
+   * Strumento (F7.32g): F8.17 tre volte di fila nella stessa JVM, la prima a JVM fredda. I tre giri devono stare nei
+   * tetti, e le righe misurate si leggono nell'uscita. La prima scena dello scanner in una JVM ha a volte un'entrata
+   * diversa (5 catture per fotogramma invece di 4, anche con la fotocamera finta sull'orologio della prova): la causa è da
+   * trovare, e il motivo della posa dello scanner in `f8p17.bilancio` dice quello che si sa.
+   */
+  @Test
+  fun loScannerTreVolteDiFila() {
+    tool()
+    val rounds = (1..3).map { runInOrder(only(F8BalanceTest::class.java, "f8p17")) }
+    rounds.forEachIndexed { i, failures -> println("Scanner, giro ${i + 1}:\n  ${failures.joinToString("\n\n  ")}") }
+    assertTrue(rounds.joinToString("\n\n") { it.joinToString("\n  ") }, rounds.all { it.isEmpty() })
   }
 
   /** Strumento: lo stesso PC carico senza la barriera, cioè com'era prima di F7.32. Deve cadere. */
@@ -167,7 +195,10 @@ class BalanceOrderTest {
     /** Quanto restano occupati i fili in sottofondo quando entra una scena, nel PC carico. */
     const val LoadMillis = 1_500L
 
-    /** I pacchetti con le scene dichiarate `@sottofondo`: i dati nel testo e la sincronia. */
+    /** F7.32g · I millisecondi veri di sonno prima di ogni passo dell'orologio, nel PC carico. */
+    const val SlowStepMillis = 3L
+
+    /** I pacchetti dello strumento senza barriera: i dati nel testo e la sincronia, dichiarati `@sottofondo`. */
     val LoadedPacks = arrayOf("f8p9", "f8p21")
 
     /**

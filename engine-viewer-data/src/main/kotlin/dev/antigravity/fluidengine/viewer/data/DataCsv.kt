@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.viewer.data
 
+import java.io.Reader
+import java.io.StringReader
 import java.util.Locale
 
 /** Come è scritto un CSV: il separatore e le virgolette (RFC 4180: le doppie, raddoppiate dentro un campo). */
@@ -55,66 +57,94 @@ internal object DataCsv {
    * vecchio Mac); dentro le virgolette resta nel campo, e `""` è una virgoletta. Con [dropLastPartial] l'ultimo record,
    * forse tagliato dal campione, non conta.
    */
-  fun records(text: String, dialect: CsvDialect, maxRecords: Int = Int.MAX_VALUE, dropLastPartial: Boolean = false): List<List<String>> {
-    val out = ArrayList<List<String>>()
+  fun records(text: String, dialect: CsvDialect, maxRecords: Int = Int.MAX_VALUE, dropLastPartial: Boolean = false): List<List<String>> =
+    buildList {
+      readRecords(StringReader(text), dialect, maxRecords, dropLastPartial = dropLastPartial) { _, fields ->
+        add(fields.toList())
+      }
+    }
+
+  /** Legge a pezzi e consegna, per riga, solo le colonne richieste. La lista è riusata dopo [emit]. */
+  fun readRecords(
+    reader: Reader,
+    dialect: CsvDialect,
+    maxRecords: Int,
+    columns: IntRange = 0..Int.MAX_VALUE,
+    dropLastPartial: Boolean = false,
+    checkActive: () -> Unit = {},
+    emit: (row: Int, fields: List<String>) -> Unit,
+  ) {
+    val buffer = CharArray(8 * 1024)
     val fields = ArrayList<String>()
     val field = StringBuilder()
+    var row = 0
+    var column = 0
+    var fieldStart = true
     var inQuotes = false
-    var quotedField = false
-    var i = 0
-    val n = text.length
-    // R2: un campo smette di crescere oltre il tetto di una cella (un carattere in più basta a sapere che va tagliato):
-    // un campo di centinaia di MB fra virgolette non si tiene tutto in memoria per mostrarne mille caratteri.
+    var pendingQuote = false
+    var pendingCr = false
+
+    // Anche dopo il tetto (o in una colonna non richiesta) il parser segue virgolette e separatori.
     fun add(c: Char) {
-      if (field.length <= DataProfile.MaxCellChars) field.append(c)
+      fieldStart = false
+      if (column in columns && field.length <= DataProfile.MaxCellChars) field.append(c)
     }
     fun endField() {
-      fields += if (field.length > DataProfile.MaxCellChars) field.substring(0, DataProfile.MaxCellChars) + "…" else field.toString()
-      field.setLength(0)
-      quotedField = false
+      if (column in columns) {
+        fields += if (field.length > DataProfile.MaxCellChars) {
+          field.substring(0, DataProfile.MaxCellChars) + "…"
+        } else field.toString()
+        field.setLength(0)
+      }
+      column++
+      fieldStart = true
     }
     fun endRecord() {
       endField()
-      out += fields.toList()
+      emit(row, fields)
+      row++
       fields.clear()
+      column = 0
     }
-    while (i < n && out.size < maxRecords) {
-      val c = text[i]
-      if (inQuotes) {
-        if (c == dialect.quote) {
-          if (i + 1 < n && text[i + 1] == dialect.quote) {
-            add(c)
-            i++
-          } else {
-            inQuotes = false
-          }
-        } else {
-          add(c)
+
+    while (row < maxRecords) {
+      checkActive()
+      val count = reader.read(buffer)
+      if (count < 0) break
+      for (index in 0 until count) {
+        val c = buffer[index]
+        if (pendingCr) {
+          pendingCr = false
+          if (c == '\n') continue
         }
-      } else {
-        when (c) {
-          dialect.quote -> if (field.isEmpty() && !quotedField) {
-            inQuotes = true
-            quotedField = true
-          } else {
-            // Una virgoletta in mezzo a un campo senza virgolette resta com'è (file scritti a mano).
+        if (pendingQuote) {
+          pendingQuote = false
+          if (c == dialect.quote) {
             add(c)
+            continue
           }
+          inQuotes = false
+        }
+        if (inQuotes) {
+          if (c == dialect.quote) pendingQuote = true else add(c)
+          continue
+        }
+        when (c) {
+          dialect.quote -> if (fieldStart) {
+            inQuotes = true
+            fieldStart = false
+          } else add(c)
           dialect.delimiter -> endField()
-          '\r' -> {
-            if (i + 1 < n && text[i + 1] == '\n') i++
+          '\r', '\n' -> {
             endRecord()
+            if (row == maxRecords) return
+            pendingCr = c == '\r'
           }
-          '\n' -> endRecord()
           else -> add(c)
         }
       }
-      i++
     }
-    if (out.size < maxRecords && (field.isNotEmpty() || fields.isNotEmpty() || quotedField)) {
-      if (!dropLastPartial) endRecord()
-    }
-    return out
+    if (!dropLastPartial && row < maxRecords && (!fieldStart || column > 0)) endRecord()
   }
 
   private val NumberPattern = Regex(

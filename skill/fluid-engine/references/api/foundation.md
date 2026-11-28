@@ -151,6 +151,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun welcomeSeen(scope: String = "app"): String` — L'ultima versione per cui il benvenuto (o le novità) di [scope] è stato mostrato o saltato apposta.
   - `fun permissionAsked(id: String): String` — Il permesso [id] è già stato chiesto almeno una volta col dialogo di Android («1»).
   - `fun permissionExplained(id: String): String` — La spiegazione del permesso [id] è già stata mostrata una volta («1»): da lì in poi, il dialogo diretto.
+  - `fun permissionUnanswered(id: String): String` — Le risposte mute di fila al permesso [id] («1»): il dialogo di Android tornato senza permesso e senza spiegazione, prima che il permesso sia mai stato chiesto davvero. Alla seconda il tasto offre «Apri Impostazioni», anche se fra le due l'app si è chiusa; una risposta vera la cancella (R4).
 - `enum class FluidWelcomeKind` — Che foglio mostrare all'apertura (F8.11, `benvenuto-e-novita`).
 - `fun fluidWelcomeKind(currentVersion: String, seenVersion: String?, freshInstall: Boolean, hasNews: Boolean, hasWelcome: Boolean = true): FluidWelcomeKind?` — Se all'apertura va mostrato il benvenuto, le novità o niente. Pura: la chiama lo stato del foglio in `engine-ui`.
 - `fun fluidWelcomeMarksSilently(currentVersion: String, seenVersion: String?): Boolean` — Se la versione corrente va segnata come vista anche senza mostrare niente: un aggiornamento senza novità, o una prima apertura senza benvenuto. Così una nota aggiunta dopo nel manifest non compare a chi quella versione l'ha già aperta.

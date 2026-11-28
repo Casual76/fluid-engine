@@ -75,6 +75,24 @@ class FluidDiagnosticsR3Test {
   }
 
   @Test
+  fun clearingDuringAnUploadStopsTheRemainingBatchesAndKeepsNewReports() {
+    val d = diagnostics()
+    repeat(60) { d.recordCrash(IllegalStateException(), mainThread = true) }
+    val oldIds = d.queue.records().map { it.id }.toSet()
+    assertTrue(d.batches(d.queue.records()).size >= 2)
+    onPost = {
+      onPost = null
+      d.clear()
+      d.recordCrash(IllegalArgumentException(), mainThread = true)
+    }
+    d.setConsent(true)
+    assertEquals("dopo la cancellazione non parte un altro gruppo", 1, posts.size)
+    assertEquals(FluidDiagnosticsConsent.Granted, d.consent.value)
+    val remaining = d.queue.records().single()
+    assertTrue(remaining.id !in oldIds)
+  }
+
+  @Test
   fun aSavedNoEmptiesTheQueueAtTheNextStart() {
     val before = diagnostics(io = NeverRuns)
     before.recordCrash(IllegalStateException(), mainThread = true)

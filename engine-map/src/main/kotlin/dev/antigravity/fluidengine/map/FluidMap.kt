@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.Layout
@@ -128,7 +129,8 @@ data class FluidMapControls(
  * luoghi»; ogni segnaposto e' un tasto col suo nome. **Riduci movimento**: i voli diventano salti e i grappoli cambiano
  * senza viaggio.
  *
- * @param markers i segnaposto. I grappoli si calcolano fuori dal thread principale quando l'elenco cambia.
+ * @param markers i segnaposto. I grappoli si calcolano fuori dal thread principale quando l'elenco cambia. L'`id` e'
+ *   unico: di due segnaposto con lo stesso id la mappa tiene il primo, come fanno l'elenco dei file e quello delle foto.
  * @param selectedMarkerId il segnaposto scelto (si ingrandisce, come in Mappe); null nessuno. La mappa lo porta in vista
  *   da se' (F8.26d): se il foglio lo copre o e' fuori dallo schermo lo centra nella parte che si vede, se sta in un
  *   grappolo avvicina fin dove e' da solo; se si vede gia' non si muove.
@@ -172,7 +174,11 @@ fun FluidMap(
   // I grappoli: fuori dal thread principale, scritti qui.
   var index by remember { mutableStateOf(FluidMapClusterIndex.Empty) }
   LaunchedEffect(markers) {
-    index = if (markers.isEmpty()) FluidMapClusterIndex.Empty else withContext(Dispatchers.Default) { FluidMapClusterIndex.build(markers) }
+    index = if (markers.isEmpty()) {
+      FluidMapClusterIndex.Empty
+    } else {
+      withContext(Dispatchers.Default) { FluidMapClusterIndex.build(markers.onePerId()) }
+    }
   }
 
   val currentMapClick by rememberUpdatedState(onMapClick)
@@ -183,13 +189,18 @@ fun FluidMap(
     onDispose {
       state.onTap = null
       state.onRendered = null
+      state.centerOnNextLocation = false
     }
   }
   // La mappa che segue la posizione: ogni posizione **nuova** la riporta li', senza toccare lo zoom. Solo la posizione:
   // l'accensione del tasto vola da se' (centerOnUser), e un secondo volo qui lo fermerebbe a meta' strada.
   LaunchedEffect(state) {
     snapshotFlow { state.userLocation }.collect { here ->
-      if (here != null && state.tracking == FluidMapTracking.Follow && !state.isGestureActive) {
+      if (here == null) return@collect
+      if (state.centerOnNextLocation) {
+        state.centerOnNextLocation = false
+        state.centerOnUser()
+      } else if (state.tracking == FluidMapTracking.Follow && !state.isGestureActive) {
         state.animateTo(state.shiftedForSheet(state.camera.copy(center = here.point)))
       }
     }
@@ -204,7 +215,7 @@ fun FluidMap(
     buildList {
       add(CustomAccessibilityAction(labels.zoomIn) { scope.launch { state.zoomBy(1.0) }; true })
       add(CustomAccessibilityAction(labels.zoomOut) { scope.launch { state.zoomBy(-1.0) }; true })
-      if (markers.isNotEmpty()) add(CustomAccessibilityAction(labels.showAll) { scope.launch { state.show(currentMarkers.map { it.point }) }; true })
+      if (markers.isNotEmpty()) add(CustomAccessibilityAction(labels.showAll) { scope.launch { state.show(currentMarkers.onePerId().map { it.point }) }; true })
     }
   }
 
@@ -300,7 +311,7 @@ fun FluidMap(
     // TalkBack. Fino alla R3 erano solo trasparenti (alfa a zero): restavano li', toccabili e letti. Il confine si conta
     // in uno stato derivato: la molla del foglio non ricompone a ogni fotogramma, solo quando i comandi escono o tornano.
     val controlsHidden by remember(state, aboveSheet, density) {
-      derivedStateOf { aboveSheet && with(density) { lift.value.toPx() } > state.sizePx.height * 0.6f }
+      derivedStateOf { aboveSheet && with(density) { lift.value.toPx() } > state.sizePx.height * ControlsGoneAt }
     }
     if (!controlsHidden) FluidMapControlsColumn(
       state = state,
@@ -317,6 +328,14 @@ fun FluidMap(
           .padding(bottom = contentPadding.calculateBottomPadding(), end = contentPadding.calculateEndPadding(layoutDirection))
           .padding(end = FluidMapControlsDefaults.EdgeMargin, bottom = FluidMapControlsDefaults.SheetGap)
           .offset { IntOffset(0, -lift.value.roundToPx()) }
+          // R4 (W4 opus 11): prima di uscire svaniscono, dal 50% al 60% dell'altezza, come in Mappe di iOS; la R3 li
+          // toglieva di colpo. L'alfa si legge nel layer (niente ricomposizioni mentre il foglio sale) e si applica a ogni
+          // disegno, senza uno strato fuori schermo che taglierebbe l'ombra del vetro ai bordi della colonna.
+          .graphicsLayer {
+            val height = state.sizePx.height
+            alpha = if (height <= 0) 1f else controlsFade(lift.value.toPx() / height)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+          }
       } else {
         Modifier
           .align(Alignment.TopEnd)
@@ -331,6 +350,16 @@ fun FluidMap(
  * Lo spazio che un segnaposto scelto vuole attorno per dirsi in vista: sopra il punto il pallino (fino a 72 dp con il
  * bordo), sotto il nome (32 dp), ai lati 24 dp.
  */
+/** Dove i comandi sopra il foglio escono (R3): al 60% dell'altezza della mappa coperta dal foglio. */
+private const val ControlsGoneAt = 0.6f
+
+/** Da dove cominciano a svanire (R4): dal 50%. A occhio sulle riprese di Mappe di iOS 26, 27/11/2026. */
+private const val ControlsFadeFrom = 0.5f
+
+/** L'alfa dei comandi col foglio a [covered] dell'altezza della mappa: 1 fino al 50%, 0 al 60%. */
+internal fun controlsFade(covered: Float): Float =
+  ((ControlsGoneAt - covered) / (ControlsGoneAt - ControlsFadeFrom)).coerceIn(0f, 1f)
+
 private val RevealTop = 72.dp
 private val RevealBottom = 32.dp
 private val RevealSide = 24.dp
@@ -515,25 +544,27 @@ private fun Modifier.fadeWhile(exiting: Boolean, progress: Animatable<Float, *>)
 /** Il punto di chi guarda: il pallino coi bordi bianchi, l'alone dell'incertezza e il cono della direzione. */
 @Composable
 private fun BoxScope.FluidMapUserDot(state: FluidMapState, labels: FluidMapLabels) {
-  val here = state.userLocation ?: return
-  val color = MaterialTheme.colorScheme.primary
+  val active = state.userLocation
+  val here = active ?: state.lastSystemLocation ?: return
+  val color = if (active != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+  val description = if (active != null) labels.userLocation else labels.lastKnownLocation
   val ring = Color.White
   Canvas(
     Modifier
       .matchParentSize()
       .testTag(FluidMapTags.UserDot)
-      .semantics { contentDescription = labels.userLocation },
+      .semantics { contentDescription = description },
   ) {
     val projector = FluidMapProjector(state.camera, size.width, size.height, density)
     val at = projector.toScreen(here.point)
-    val accuracy = here.accuracyMeters
+    val accuracy = active?.accuracyMeters
     if (accuracy != null && accuracy > 0f) {
       // I metri in pixel alla latitudine del punto: il mondo e' lungo 40 075 km all'equatore.
       val metersPerPx = 40_075_016.686 * kotlin.math.cos(Math.toRadians(here.point.latitude)) / projector.worldPx
       val r = (accuracy / metersPerPx).toFloat()
       if (r > FluidMapControlsDefaults.UserDot.toPx()) drawCircle(color.copy(alpha = 0.14f), r, at)
     }
-    here.headingDegrees?.let { heading ->
+    active?.headingDegrees?.let { heading ->
       val angle = (heading - projector.camera.bearing).toFloat()
       drawArc(
         color = color.copy(alpha = 0.28f),

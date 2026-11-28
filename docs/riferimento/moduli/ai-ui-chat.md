@@ -29,6 +29,7 @@ parole in [ai-ui-stringhe.md](ai-ui-stringhe.md); le firme complete in [../api/a
 | quale tasto mostrare a destra del composer | `fluidComposerAction(...)` |
 | il testo scritto dal composer, anche scritto da fuori | `FluidComposerState` / `rememberFluidComposerState()` |
 | il chip «Questa pagina» fra le pillole: la pagina passa a PampAI con la domanda (F9.1) | `FluidComposerPagePill(title, included, onIncludedChange, onShowContents)` |
+| il lavoro di PampAI in un'app che le chiede: la riga del passo in corso, al tocco il ragionamento intero, poi «Ci ho lavorato …» (R4) | `FluidAssistantReasoning(steps, working, workMillis = …)`; la sola riga: `FluidAssistantStatusRow(step)` |
 | l'alone mentre ascolta, e la riga con le parole che arrivano | `rememberFluidListeningGlow` + `FluidComposerVoiceLine` |
 | icona sotto un messaggio (Copia, Condividi) | `FluidSmallAction`; con la parola accanto `FluidPillAction` |
 | copiare o condividere una risposta | `fluidCopyToClipboard`, `fluidShareText` |
@@ -332,6 +333,35 @@ Alto come le altre pillole (30 dp in `FluidComposer`, 40 nel composer del campo)
   e le azioni «Mostra cosa passa» e «Togli la pagina» (spento: «Aggiungi la pagina»). Le parole in `FluidPageContextStrings` (`english()` per l'inglese).
 - **Trappola**: il chip non decide niente. Il sì per la pagina lo chiede PampAI (`AiAssistClient.consentIntent()`); l'app manda `page` solo se il chip e' acceso.
 
+### Il ragionamento di PampAI (R4)
+
+`FluidAssistantReasoning(steps, working, modifier, workMillis = null, headerModifier, initiallyExpanded = false, strings = FluidAssistantReasoningStrings(), style)`
+disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgress` di `engine-ai-bridge`, [ai-bridge.md](ai-bridge.md), «Le righe di stato e il ragionamento»):
+`FluidAssistantReasoning(steps = p.steps, working = !p.finished, workMillis = p.workMillis)`. Sono le scelte di Alessio del 27/11/2026, sul modello di ChatGPT web.
+
+- **Da chiuso** è un'intestazione alta 40 dp con una freccia. Mentre PampAI lavora mostra il passo in corso, **su una riga sola, troncata coi puntini**: l'icona
+  dell'app (o il glifo, che pulsa mentre pensa) e la frase fissa, o l'inizio del riassunto del ragionamento (il suo titolo, se c'è). A lavoro finito dice
+  «Ci ho lavorato 8 s» (`workMillis`; «22 min 10 s», «1 h 3 min»): è Aria che parla in prima persona (scelta di Alessio del 28/11; prima «Elaborato per»). Non scorre e non gira: la frase cambia solo quando cambia il passo, e arriva sfocata.
+- **Al tocco si apre la sequenza** di `steps`, in ordine:
+  - i riassunti come paragrafi in testo pieno, col titolo sopra come passo breve;
+  - i passi brevi come righe in testo secondario (un ragionamento senza riassunto: la sua frase);
+  - gli strumenti come righe con l'icona a sinistra («Leggo il meteo» con Fluid Weather, «Uso Fluid Weather»), troncate coi puntini.
+
+  Durante il lavoro la sequenza cresce; a lavoro finito si richiude da sola (come ChatGPT) e si riapre al tocco. Niente vetro per riga: testo e icone di `FluidIcons` o delle app.
+- **Il movimento**: aprire e chiudere lo chiede il dito e resta nitido, in altezza con la molla della chrome (niente rimbalzo); i passi che arrivano a
+  sequenza aperta li porta l'app ed entrano sfocati; l'altezza segue la sequenza senza salti, quindi la risposta sotto resta attaccata, scende e risale in una
+  direzione sola e torna dov'era. «Riduci movimento»: si apre e si chiude fermo.
+- **TalkBack**: l'intestazione è un tasto («Mostra il ragionamento» / «Nascondi il ragionamento», stato «Aperto» / «Chiuso») che legge la frase di PampAI
+  o «Ci ho lavorato …», non il riassunto che cresce; la regione viva la mette chi chiama in `headerModifier`. Le parole in `FluidAssistantReasoningStrings`
+  (`english()`: «Worked for 8s»).
+- **L'icona dell'app**: letta dal `PackageManager` fuori dal filo principale e tenuta (24 in memoria, anche il «non c'è»); il modulo dichiara i `<queries>`
+  delle app Pampa (PampAI, ClasseViva, Fluid Transit, Fluid Weather, Pampa Notes, Pampa Mail, MyCloud Gallery, Universal Converter, Fluidify). Senza l'app,
+  o finché l'icona non c'è, il glifo dell'ambito (`icon`: `weather` → il sole, `calendar` → il calendario…; una chiave sconosciuta è il glifo generico).
+
+`FluidAssistantStatusRow(step, modifier, style, color, iconTint, iconSize = 20.dp)` è la sola riga chiusa, per chi non vuole il blocco. Per le prove:
+`FluidAssistantStatusShown` (cosa dice la riga), `FluidAssistantStatusAppIcon` (l'icona d'app disegnata), `FluidAssistantReasoningOpen` (la sequenza aperta);
+TalkBack non le legge.
+
 ## Il composer dentro il campo
 
 **Cos'è.** Il composer **nuovo** dell'assistente (F6B.7), costruito sul campo della barra di `engine-ui` invece che su una
@@ -441,7 +471,7 @@ Bolle, card, dock, voce e condivisione lo passano da soli; chi disegna una rispo
 riaggancio tornando in fondo, molla per item lontani e inseguimento per crescite piccole, dito lasciato vicino al fondo resta fermo), la card che segue la risposta, le chiavi della lista (una per
 conversazione, la chat che nasce su disco **eredita**, una chat nuova senza domanda in corso non ruba la chiave), il tasto del composer per ogni combinazione (incl. «ascoltando e' sempre lo stop
 dell'ascolto» su tutte le 8 combinazioni e «senza microfono il campo vuoto non offre la voce»), `fill`/`sent`, la tabella degli esiti. `FluidEnglishStringsTest`: la riga della voce resta anche mentre
-trascrive (`fluidComposerShowsVoiceLine`). `FluidPageContextStringsTest`: le parole del chip «Questa pagina» tradotte tutte; il chip per TalkBack e il bersaglio da 48 dp sono in `F9p1AssistUiTest` (sample, Robolectric). **Non verificati** (si guardano in mano): il vetro del composer, l'alone, il movimento delle bolle, il fondo su una lista vera.
+trascrive (`fluidComposerShowsVoiceLine`). `FluidPageContextStringsTest`: le parole del chip «Questa pagina» tradotte tutte; il chip per TalkBack e il bersaglio da 48 dp sono in `F9p1AssistUiTest` (sample, Robolectric). `R4StatoRigheTest` (sample, Robolectric): la riga chiusa su una riga sola, troncata e ferma; l'icona dell'app e il glifo; il ragionamento che si apre al tocco con la sequenza in ordine e si richiude, «Ci ho lavorato 9 s» sullo schermo e per TalkBack; la sequenza che cresce durante il lavoro; la risposta sotto che resta attaccata al blocco, scende e risale in una direzione sola e torna dov'era; «Riduci movimento»; le catture prima e dopo, chiuso e aperto, in chiaro e in scuro, in `sample/build/r4-pampai-stato/`. **Non verificati** (si guardano in mano): il vetro del composer, l'alone, il movimento delle bolle, il fondo su una lista vera.
 
 ## Dove guardare
 
@@ -451,5 +481,6 @@ trascrive (`fluidComposerShowsVoiceLine`). `FluidPageContextStringsTest`: le par
 | `FluidChatBubbles.kt` | bolle, esiti (`FluidBubbleOutcome`, `fluidOutcomeLines`), `FluidLiveBubble`, `FluidEmptyGreeting`, `FluidMessageStyle` |
 | `FluidChatActions.kt` | `FluidSmallAction`, `FluidPillAction`, copia e condividi |
 | `FluidComposer.kt` | composer, stato, tasto, alone, riga della voce, chip e pillole |
+| `FluidAssistantStatusRow.kt` | il lavoro di PampAI nelle app (R4): `FluidAssistantReasoning`, `FluidAssistantReasoningStrings`, `FluidAssistantStatusRow`, le chiavi delle prove |
 | `FluidComposerInField.kt` | il composer nuovo dentro il campo: `fluidAssistantField`, il tasto a destra, l'alone e il suo profilo (F6B.7) |
 | `../markdown/FluidAssistantMarkdown.kt` | `FluidAssistantMarkdownOptions` |

@@ -94,7 +94,14 @@ internal fun fluidUnitEdit(
   allowNegative: Boolean,
 ): String {
   if (incoming == previous) return previous
-  val pasted = incoming.length - previous.length > 1
+  // Un incolla e' un cambio con piu' di un carattere nuovo: anche sopra un numero lungo uguale o piu' lungo (R4), non
+  // solo quando il testo cresce. Si guarda quello che sta fra l'inizio e la fine rimasti uguali.
+  val shorter = minOf(previous.length, incoming.length)
+  var head = 0
+  while (head < shorter && previous[head] == incoming[head]) head++
+  var tail = 0
+  while (tail < shorter - head && previous[previous.length - 1 - tail] == incoming[incoming.length - 1 - tail]) tail++
+  val pasted = incoming.length - head - tail > 1
   if (pasted) {
     FluidUnitFormat.parse(incoming, locale)?.let { parsed ->
       val value = if (!allowNegative && parsed.signum() < 0) parsed.negate() else parsed

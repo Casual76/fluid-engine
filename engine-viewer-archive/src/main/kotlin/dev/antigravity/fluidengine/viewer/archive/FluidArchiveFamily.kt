@@ -61,22 +61,32 @@ class FluidArchiveExtraction internal constructor(
  * Optional archive viewer discovered automatically by [FluidViewerRegistry]. Install a configured instance with
  * `FluidViewerRegistry.install(FluidArchiveFamily(onExtractAll = …))` when the app offers «Estrai tutto».
  * The callback runs on the UI dispatcher, and [FluidArchiveExtraction.writeFiles] copies on the I/O dispatcher.
+ *
+ * @property strings the words of the archive pages (R4): Italian by default.
  */
-class FluidArchiveFamily @JvmOverloads constructor(
-  private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null,
+class FluidArchiveFamily private constructor(
+  private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
+  val strings: FluidArchiveStrings,
 ) : FluidViewerFamily {
+  @JvmOverloads
+  constructor(onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) : this(onExtractAll, FluidArchiveStrings())
+
+  /** An app in another language passes its own [strings] (R4); [onExtractAll] as above. */
+  constructor(strings: FluidArchiveStrings, onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) :
+    this(onExtractAll, strings)
+
   override val id = "archive"
 
   override val types = listOf(
-    type(ArchiveFormat.Zip, "Archivio ZIP", setOf("zip"), setOf("application/zip", "application/x-zip-compressed"),
+    type(ArchiveFormat.Zip, strings.zip, setOf("zip"), setOf("application/zip", "application/x-zip-compressed"),
       FluidViewerSignature.anyOf(bytes(0x50, 0x4b, 3, 4), bytes(0x50, 0x4b, 5, 6))),
-    type(ArchiveFormat.SevenZip, "Archivio 7z", setOf("7z"), setOf("application/x-7z-compressed"),
+    type(ArchiveFormat.SevenZip, strings.sevenZip, setOf("7z"), setOf("application/x-7z-compressed"),
       bytes(0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c)),
-    type(ArchiveFormat.Rar, "Archivio RAR", setOf("rar"), setOf("application/vnd.rar", "application/x-rar-compressed"),
+    type(ArchiveFormat.Rar, strings.rar, setOf("rar"), setOf("application/vnd.rar", "application/x-rar-compressed"),
       FluidViewerSignature.anyOf(bytes(0x52, 0x61, 0x72, 0x21, 0x1a, 7, 0), bytes(0x52, 0x61, 0x72, 0x21, 0x1a, 7, 1, 0))),
-    type(ArchiveFormat.Tar, "Archivio TAR", setOf("tar"), setOf("application/x-tar"),
+    type(ArchiveFormat.Tar, strings.tar, setOf("tar"), setOf("application/x-tar"),
       FluidViewerSignature.ascii("ustar", offset = 257)),
-    type(ArchiveFormat.Compressed, "Archivio compresso",
+    type(ArchiveFormat.Compressed, strings.compressedArchive,
       setOf("gz", "tgz", "bz2", "tbz", "tbz2", "xz", "txz", "zst", "tzst"),
       setOf("application/gzip", "application/x-gzip", "application/x-bzip2", "application/x-xz", "application/zstd"),
       FluidViewerSignature.anyOf(bytes(0x1f, 0x8b, 8), bytes(0x42, 0x5a, 0x68), bytes(0xfd, 0x37, 0x7a, 0x58, 0x5a, 0),
@@ -86,9 +96,9 @@ class FluidArchiveFamily @JvmOverloads constructor(
   override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? = withContext(Dispatchers.IO) {
     val format = ArchiveFormat.valueOf(request.type.id)
     if (format == ArchiveFormat.Zip && request.source.name.hasDedicatedViewerWithoutModule()) return@withContext null
-    val reader = NativeArchive(request.source, format)
+    val reader = NativeArchive(request.source, format, strings)
     val index = reader.index(ArchiveEncoding.Cp437)
-    val session = ArchiveSession(request, format, reader, index, onExtractAll = onExtractAll)
+    val session = ArchiveSession(request, format, reader, index, onExtractAll = onExtractAll, strings = strings)
     val content = archivePageContent(session)
     ArchivePages[content] = session
     FluidViewerOpened(content, session.details) {
@@ -111,18 +121,19 @@ class FluidArchiveFamily @JvmOverloads constructor(
 
 internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Custom {
   val find = ArchiveFind(session)
+  val strings = session.strings
   return FluidViewerContent.Custom(find = find, actions = {
-    action("fluid.archive.options", FluidIcons.MoreHoriz, "Altro", placement = FluidToolbarPlacement.BottomBar) {
+    action("fluid.archive.options", FluidIcons.MoreHoriz, strings.more, placement = FluidToolbarPlacement.BottomBar) {
       buildList {
-        add(FluidContextAction(ArchiveMenu.Sort.title) { session.pageMenu = ArchiveMenu.Sort })
-        add(FluidContextAction(ArchiveMenu.Filter.title) { session.pageMenu = ArchiveMenu.Filter })
-        if (session.format == ArchiveFormat.Zip) add(FluidContextAction(ArchiveMenu.Encoding.title, enabled = !session.busy) {
+        add(FluidContextAction(strings.sortTitle) { session.pageMenu = ArchiveMenu.Sort })
+        add(FluidContextAction(strings.filterTitle) { session.pageMenu = ArchiveMenu.Filter })
+        if (session.format == ArchiveFormat.Zip) add(FluidContextAction(strings.encodingTitle, enabled = !session.busy) {
           session.pageMenu = ArchiveMenu.Encoding
         })
-        session.request.share?.let { add(FluidContextAction("Condividi", onClick = it)) }
+        session.request.share?.let { add(FluidContextAction(strings.share, onClick = it)) }
       }
     }
-    if (session.canExport) button("fluid.archive.extract", FluidIcons.Download, "Estrai tutto", session::requestExport,
+    if (session.canExport) button("fluid.archive.extract", FluidIcons.Download, strings.extractAll, session::requestExport,
       placement = FluidToolbarPlacement.BottomBar, enabled = !session.busy)
   }) { ArchivePage(session, this, find) }
 }
@@ -134,17 +145,18 @@ private val ArchivePages = Collections.synchronizedMap(WeakHashMap<FluidViewerCo
 fun FluidViewerDocument.fluidArchiveViewerInfo(): FluidViewerInfo? {
   val session = ArchivePages[content] ?: return null
   val details = session.details
+  val strings = session.strings
   return FluidViewerInfo(
     file = file.info.copy(kind = FluidFileKind.Archive),
     subtitle = listOfNotNull(session.index.format, session.index.compressedSize?.let(::fluidFormatFileSize)).joinToString(" · "),
-    facts = details.filter { it.section == null }.map { if (it.label == "Voci") "${it.value} voci" else it.value },
+    facts = details.filter { it.section == null }.map { if (it.label == strings.entries) strings.entriesFact(it.value) else it.value },
     sections = details.filter { it.section != null }.groupBy { it.section.orEmpty() }.map { (title, rows) ->
       FluidViewerInfoSection(title, rows.map { FluidViewerInfoRow(it.label, it.value) })
     },
     actions = buildList {
-      add(FluidViewerInfoAction("Apri con…", session::requestOpenOriginal))
-      session.request.share?.let { add(FluidViewerInfoAction("Condividi", it)) }
-      if (session.canExport) add(FluidViewerInfoAction("Estrai tutto", session::requestExport))
+      add(FluidViewerInfoAction(strings.openWith, session::requestOpenOriginal))
+      session.request.share?.let { add(FluidViewerInfoAction(strings.share, it)) }
+      if (session.canExport) add(FluidViewerInfoAction(strings.extractAll, session::requestExport))
     },
   )
 }
@@ -155,32 +167,36 @@ class ArchivePreviewProvider : FileProvider()
 internal fun ArchiveSession.archiveDetails(): List<FluidViewerDetail> {
   val info = index
   val protection = when (info.protection) {
-    ArchiveProtection.None -> "Nessuna rilevata"
-    ArchiveProtection.Entries -> if (unlocked) "Password inserita" else "Voci cifrate"
-    ArchiveProtection.SevenZipHeaders -> "Intestazioni e contenuto protetti"
-    ArchiveProtection.Rar -> "RAR protetto"
+    ArchiveProtection.None -> strings.noEncryption
+    ArchiveProtection.Entries -> if (unlocked) strings.passwordEntered else strings.encryptedEntries
+    ArchiveProtection.SevenZipHeaders -> strings.encryptedHeaders
+    ArchiveProtection.Rar -> strings.protectedRar
   }
-  val integrity = info.problem?.label ?: when {
-    info.protection == ArchiveProtection.Rar || info.protection == ArchiveProtection.SevenZipHeaders -> "Da verificare"
-    else -> "Indice leggibile"
+  val integrity = info.problem?.let { strings.problem(it) } ?: when {
+    info.protection == ArchiveProtection.Rar || info.protection == ArchiveProtection.SevenZipHeaders -> strings.toVerify
+    else -> strings.readableIndex
   }
   return buildList {
-    add(FluidViewerDetail("Voci", info.items.size.toString()))
-    info.compression?.let { add(FluidViewerDetail("Compressione", it)) }
-    add(FluidViewerDetail("Integrità", integrity))
-    add(FluidViewerDetail("Cartelle", info.tree.folderCount.toString(), "Contenuto"))
-    add(FluidViewerDetail("File", info.files.size.toString(), "Contenuto"))
-    add(FluidViewerDetail("Dimensione estratta", info.expandedSize?.let(::fluidFormatFileSize) ?: "Ignorata", "Contenuto"))
-    info.files.maxByOrNull { it.bytes ?: 0 }?.let { add(FluidViewerDetail("File più grande", it.name, "Contenuto")) }
-    add(FluidViewerDetail("Cifratura", protection, "Sicurezza"))
-    add(FluidViewerDetail("Percorsi ignorati", info.hiddenPaths.toString(), "Sicurezza"))
-    add(FluidViewerDetail("Collegamenti", info.items.count { it.kind == ArchiveKind.Link }.toString(), "Sicurezza"))
-    add(FluidViewerDetail("Formato", info.format, "Archivio"))
-    add(FluidViewerDetail("Dimensione compressa", info.compressedSize?.let(::fluidFormatFileSize) ?: "Ignorata", "Archivio"))
-    if (format == ArchiveFormat.Zip) add(FluidViewerDetail("Nomi senza Unicode", encoding.label, "Archivio"))
-    add(FluidViewerDetail("Decoder", "libarchive-android 1.1.7 · ${Archive.versionString().toString(Charsets.UTF_8)}", "Lettura"))
+    add(FluidViewerDetail(strings.entries, info.items.size.toString()))
+    info.compression?.let { add(FluidViewerDetail(strings.compression, it)) }
+    add(FluidViewerDetail(strings.integrity, integrity))
+    val content = strings.contentSection
+    add(FluidViewerDetail(strings.folders, info.tree.folderCount.toString(), content))
+    add(FluidViewerDetail(strings.files, info.files.size.toString(), content))
+    add(FluidViewerDetail(strings.expandedSize, info.expandedSize?.let(::fluidFormatFileSize) ?: strings.unknownSize, content))
+    info.files.maxByOrNull { it.bytes ?: 0 }?.let { add(FluidViewerDetail(strings.largestFile, it.name, content)) }
+    val security = strings.securitySection
+    add(FluidViewerDetail(strings.encryption, protection, security))
+    add(FluidViewerDetail(strings.ignoredPaths, info.hiddenPaths.toString(), security))
+    add(FluidViewerDetail(strings.links, info.items.count { it.kind == ArchiveKind.Link }.toString(), security))
+    val archive = strings.archiveSection
+    add(FluidViewerDetail(strings.format, info.format, archive))
+    add(FluidViewerDetail(strings.compressedSize, info.compressedSize?.let(::fluidFormatFileSize) ?: strings.unknownSize, archive))
+    if (format == ArchiveFormat.Zip) add(FluidViewerDetail(strings.namesWithoutUnicode, encoding.label, archive))
+    val reading = strings.readingSection
+    add(FluidViewerDetail(strings.decoder, "libarchive-android 1.1.7 · ${Archive.versionString().toString(Charsets.UTF_8)}", reading))
     if (info.sevenZipFallback && SevenZipAes.available) {
-      add(FluidViewerDetail("7z cifrati", "Apache Commons Compress · XZ", "Lettura"))
+      add(FluidViewerDetail(strings.encryptedSevenZip, "Apache Commons Compress · XZ", reading))
     }
   }
 }

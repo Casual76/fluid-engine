@@ -12,6 +12,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -188,6 +189,12 @@ class FluidLiveTextState(
 
   /** L'elenco delle righe (il foglio «Testo trovato») aperto. */
   var sheet by mutableStateOf(false)
+
+  /**
+   * R4 (W4 sol 7): la scala con cui la foto fa posto ai comandi in basso (1 se non serve). La scrive [LiveTextImage];
+   * il disegno, le maniglie e il menu la leggono insieme allo zoom del visore, per restare della stessa misura.
+   */
+  internal var room: Float by mutableFloatStateOf(1f)
 
   /** Vero se c'è qualcosa da mostrare: la lettura è finita e ha trovato parole. */
   val hasText: Boolean get() = status == FluidLiveTextStatus.Ready && text?.isEmpty == false

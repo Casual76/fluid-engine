@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -215,7 +214,11 @@ internal fun FluidPickerCapsule(
     ) {
       BasicText(
         text,
-        style = TextStyle(fontSize = FluidDateCapsuleDefaults.FontSp.sp, color = if (open) scheme.primary else scheme.onSurface),
+        // R4 (W4 opus 3): dal corpo del tema (Inter, 17 sp), come il titolo della riga accanto.
+        style = MaterialTheme.typography.bodyLarge.copy(
+          fontSize = FluidDateCapsuleDefaults.FontSp.sp,
+          color = if (open) scheme.primary else scheme.onSurface,
+        ),
         maxLines = 1,
       )
     }

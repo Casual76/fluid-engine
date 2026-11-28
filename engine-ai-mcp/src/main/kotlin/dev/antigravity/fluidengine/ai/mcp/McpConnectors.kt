@@ -93,8 +93,16 @@ class McpConnectors(
   suspend fun <C> toolSets(host: McpToolHost<C>, taken: Set<String> = emptySet()): List<McpToolSet<C>> {
     val names = taken.toMutableSet()
     return store.current().map { connector ->
-      McpToolSet.of(connector, client(connector), host, names).also { set -> names += set.tools.map { it.name } }
+      val policyHost = McpPolicyHost(host) { tool -> currentPolicy(connector, tool) }
+      McpToolSet.of(connector, client(connector), policyHost, names).also { set -> names += set.tools.map { it.name } }
     }
+  }
+
+  private suspend fun currentPolicy(connector: McpConnector, tool: McpToolInfo): McpToolPolicy? {
+    val current = store.get(connector.id)?.takeIf { it.url == connector.url } ?: return null
+    val approval = current.approvals[tool.name] ?: return null
+    val info = current.tools.firstOrNull { it.name == tool.name } ?: return null
+    return approval.policy.takeIf { approval.hash == McpGuard.hash(tool) && approval.hash == McpGuard.hash(info) }
   }
 
   /** Aggiunge un connettore da un indirizzo o da un QR; torna il suo id. Lo stesso indirizzo due volte non si duplica. */
@@ -176,11 +184,11 @@ class McpConnectors(
     // La generazione prima dell'accesso a meta': se intanto l'utente esce o toglie il connettore, i gettoni non si
     // salvano (R3-S1).
     val generation = tokens.generation(id)
-    val request = tokens.pending(id) ?: return null
+    val request = tokens.pending(id)?.takeIf { it.state == state } ?: return null
     val entered = try {
-      tokens.completeSignIn(id, generation, request.state, oauth.complete(request, callback))
+      tokens.completeSignIn(id, generation, state, oauth.complete(request, callback))
     } finally {
-      tokens.dropPending(id, request.state)
+      tokens.dropPending(id, state)
     }
     if (!entered) return null
     clients.remove(id)

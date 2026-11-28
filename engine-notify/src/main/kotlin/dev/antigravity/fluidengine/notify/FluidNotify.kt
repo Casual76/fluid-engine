@@ -8,9 +8,12 @@ import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -118,6 +121,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   internal var poster: FluidNotifyPoster = FluidNotifyPoster.System(this.context)
   internal val gate = FluidNotifyGate(clock = { elapsedNow() }, schedule = { delay, block -> handler.postDelayed(block, delay) })
   internal val foreground = FluidAppForeground(handler)
+  private val openActions = FluidNotifyOpenActions(this.context)
+  private val tidyAfterResume = Runnable { tidyConversations() }
 
   /** Il numero di questo processo: un tasto di una notifica di un processo morto non trova più la sua funzione. */
   internal val session: Long = Random.nextLong()
@@ -130,6 +135,9 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   /** L'ultima volta che ogni filo ha suonato (`elapsedRealtime`), per la raffica. Solo sul principale. */
   private val threadAlerts = HashMap<String, Long>()
+
+  /** I messaggi già pubblicati che aspettano ancora il loro riassunto. Solo sul principale. */
+  private val digestPublished = LinkedHashMap<String, FluidNotifyMessage>()
 
   /**
    * Gli eventi arrivati prima che l'app installasse engine-notify (un processo fatto ripartire da un tocco, con l'install
@@ -166,8 +174,14 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       liveUpdates.onOutsideChanged(outside)
       if (!outside) retryWaiting()
     }
+    foreground.onResume = {
+      // Il tocco con autoCancel non manda il deleteIntent. La tendina può togliere la notifica dopo il resume.
+      handler.removeCallbacks(tidyAfterResume)
+      handler.postDelayed(tidyAfterResume, ConversationCleanupDelayMs)
+    }
     reminders.restore()
     armDigest()
+    store.started()
   }
 
   /**
@@ -269,6 +283,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   /** Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo). */
   fun cancel(messageId: String) = onMain {
     gate.cancel("msg/$messageId")
+    digestPublished.remove(messageId)
     val thread = active().firstOrNull { it.tag == MessageTagPrefix + messageId }?.notification?.group
     poster.cancel(MessageTagPrefix + messageId, MessageNotificationId)
     store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.id == messageId }) }
@@ -280,6 +295,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   fun cancelThread(thread: String) = onMain {
     val key = ThreadGroupPrefix + thread
     gate.cancel("sum/$key")
+    gate.cancelGroup(thread)
+    digestPublished.values.removeAll { it.thread == thread }
     active().filter { it.notification.group == key }.forEach { poster.cancel(it.tag, it.id) }
     store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.thread == thread }) }
     centerImpl.refreshSettings()
@@ -335,9 +352,11 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    */
   internal fun tidyConversations(keep: String? = null) {
     runCatching {
+      val candidates = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
+        .filter { it.startsWith(ConversationShortcutPrefix) && it != keep }
+      if (candidates.isEmpty()) return@runCatching
       val live = active().mapNotNull { it.notification.shortcutId }.toSet()
-      val stale = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
-        .filter { it.startsWith(ConversationShortcutPrefix) && it != keep && it !in live }
+      val stale = candidates.filterNot { it in live }
       if (stale.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, stale)
     }
   }
@@ -366,20 +385,33 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   /**
    * Un'attività dell'app aperta da una notifica (un tasto che apre l'app, `FluidNotifyAction.opensApp`) porta l'evento
-   * nell'`Intent`: l'attività lo passa qui da `onCreate` e `onNewIntent`. Vero se c'era un evento.
+   * nell'`Intent`: l'attività lo passa qui da `onCreate` e `onNewIntent`. Vero solo se l'azione è stata autorizzata
+   * dall'engine.
    */
   fun handleIntent(intent: Intent?): Boolean {
-    val id = intent?.getStringExtra(FluidNotifyReceiver.ExtraOpenMessage) ?: return false
-    val key = intent.getStringExtra(FluidNotifyReceiver.ExtraKey) ?: return false
+    if (intent == null) return false
+    val (proof, id, key) = try {
+      Triple(
+        intent.getStringExtra(FluidNotifyOpenActions.ExtraProof) ?: return false,
+        intent.getStringExtra(FluidNotifyReceiver.ExtraOpenMessage) ?: return false,
+        intent.getStringExtra(FluidNotifyReceiver.ExtraKey) ?: return false,
+      )
+    } catch (_: BadParcelableException) {
+      return false
+    }
+    if (!openActions.accepts(id, key, proof)) return false
+    intent.removeExtra(FluidNotifyOpenActions.ExtraProof)
     intent.removeExtra(FluidNotifyReceiver.ExtraOpenMessage)
+    intent.removeExtra(FluidNotifyReceiver.ExtraKey)
     if (id.startsWith("reminder:")) {
       val reminderId = id.removePrefix("reminder:")
       dispatch(FluidNotifyEvent.ReminderAction(reminderId, key))
       // Eseguito: la notifica se ne va, come col tasto in sottofondo (R2).
       cancelReminderNotification(reminderId)
     } else {
-      dispatch(FluidNotifyEvent.Action(id, key))
-      cancel(id)
+      val messageId = id.removePrefix("message:")
+      dispatch(FluidNotifyEvent.Action(messageId, key))
+      cancel(messageId)
     }
     return true
   }
@@ -390,7 +422,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       message.thread != null -> ThreadGroupPrefix + message.thread
       else -> null
     }
-    gate.submit("msg/${message.id}") {
+    gate.submit("msg/${message.id}", group = message.thread) {
       // La raffica, decisa al turno della porta (quando le notifiche di prima sono già a schermo): dopo la prima del filo,
       // le altre entro la finestra arrivano in silenzio, raccolte. Se l'utente ha già scartato tutto il filo, la
       // notifica dopo suona di nuovo (R2).
@@ -399,6 +431,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
         thread == null -> true
         else -> threadAlert(thread)
       }
+      digestPublished.remove(message.id)
       poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, thread, alert))
       if (thread != null && !digest) summaryLater(thread)
     }
@@ -468,7 +501,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     }
     message.actions.take(if (message.reply != null) 2 else 3).forEach { action ->
       val pi = if (action.opensApp) {
-        openIntent(message.open, "msg:${message.id}:${action.key}", eventId = message.id, eventKey = action.key)
+        openIntent(message.open, "msg:${message.id}:${action.key}", eventId = "message:${message.id}", eventKey = action.key)
       } else {
         messagePendingIntent(FluidNotifyReceiver.ActionMessageAction, message.id, action.key, mutable = false)
       }
@@ -562,37 +595,48 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     if (queue.isEmpty() || !notificationsAllowed()) return@onMain
     val ready = queue.filter { channelAllowed(it.channel) }
     if (ready.isEmpty()) return@onMain
+    // Una nuova richiesta rimette il riassunto in fondo, dietro anche ai messaggi aggiunti alla coda.
+    gate.cancel("digest")
     ready.forEach { message ->
       val channel = channel(message.channel)!!
-      gate.submit("msg/${message.id}") {
+      gate.submit("msg/${message.id}", group = message.thread) {
+        if (!canPost(channel.id) || !channelAllowed(FluidNotifyChannel.DigestId)) return@submit
         poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, DigestGroup, alert = false))
+        digestPublished[message.id] = message
         // Uscita: via dalla coda (solo questa versione: una più nuova con lo stesso id arrivata nel frattempo resta).
         store.update { memory -> memory.copy(digestQueue = memory.digestQueue.filterNot { it == message }) }
       }
     }
     gate.submit("digest") {
-      val style = NotificationCompat.InboxStyle()
-      ready.takeLast(InboxLines).reversed().forEach { m ->
-        style.addLine(if (m.sensitive) channel(m.channel)!!.name else listOfNotNull(m.title, m.text).joinToString(" · "))
-      }
-      val title = config.labels.digestTitle(ready.size)
-      val last = ready.last()
-      val builder = NotificationCompat.Builder(context, FluidNotifyChannel.DigestId)
-        .setSmallIcon(smallIcon())
-        .setContentTitle(title)
-        .setContentText(if (last.sensitive) channel(last.channel)!!.name else last.title)
-        .setStyle(style.setBigContentTitle(title))
-        .setGroup(DigestGroup)
-        .setGroupSummary(true)
-        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
-        .setAutoCancel(true)
-        .setContentIntent(openIntent(null, "digest"))
-      if (ready.any { it.sensitive }) protect(builder, FluidNotifyChannel.DigestId, config.labels.digestChannel, ready.size)
-      poster.notify(DigestTag, SummaryNotificationId, builder.build())
-      // Tutto uscito: l'allarme del prossimo riepilogo serve solo se nel frattempo è arrivato altro.
+      val shown = digestPublished.values.toList()
+      digestPublished.clear()
+      if (shown.isNotEmpty() && canPost(FluidNotifyChannel.DigestId)) showDigestSummary(shown)
+      // L'allarme serve ancora se qualcosa è rimasto in coda o è arrivato nel frattempo.
       armDigest()
       centerImpl.refreshSettings()
     }
+  }
+
+  private fun showDigestSummary(shown: List<FluidNotifyMessage>) {
+    fun channelName(message: FluidNotifyMessage) = channel(message.channel)?.name ?: config.labels.digestChannel
+    val style = NotificationCompat.InboxStyle()
+    shown.takeLast(InboxLines).reversed().forEach { message ->
+      style.addLine(if (message.sensitive) channelName(message) else listOfNotNull(message.title, message.text).joinToString(" · "))
+    }
+    val title = config.labels.digestTitle(shown.size)
+    val last = shown.last()
+    val builder = NotificationCompat.Builder(context, FluidNotifyChannel.DigestId)
+      .setSmallIcon(smallIcon())
+      .setContentTitle(title)
+      .setContentText(if (last.sensitive) channelName(last) else last.title)
+      .setStyle(style.setBigContentTitle(title))
+      .setGroup(DigestGroup)
+      .setGroupSummary(true)
+      .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+      .setAutoCancel(true)
+      .setContentIntent(openIntent(null, "digest"))
+    if (shown.any { it.sensitive }) protect(builder, FluidNotifyChannel.DigestId, config.labels.digestChannel, shown.size)
+    poster.notify(DigestTag, SummaryNotificationId, builder.build())
   }
 
   /** Arma (o toglie) l'allarme del prossimo riepilogo. */
@@ -617,16 +661,21 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   /**
    * Mostra il promemoria (al turno della porta del ritmo, sempre sul principale: `schedule` e `restore` si possono
-   * chiamare da un filo di sottofondo, R2 n. 13). Falso se non si può mostrare: le notifiche o il canale sono spenti, e
-   * il promemoria è perso, segnato «non mostrato» (R2 n. 7).
+   * chiamare da un filo di sottofondo, R2 n. 13) e dice a [outcome] com'è andata, **quando si sa**, sul principale: vero
+   * appena la notifica esce; falso se non si può mostrare (le notifiche o il canale spenti, adesso o al turno), e allora
+   * il promemoria è perso (R2 n. 7). Se il promemoria è tolto mentre aspetta, non esce e [outcome] non arriva (R4).
    */
-  internal fun showReminder(reminder: FluidStoredReminder, scheduledMillis: Long): Boolean {
+  internal fun showReminder(reminder: FluidStoredReminder, scheduledMillis: Long, outcome: (shown: Boolean) -> Unit) = onMain {
     val content = reminder.content
     val channelId = content.channel?.takeIf { channel(it) != null } ?: FluidNotifyChannel.RemindersId
     val channel = channel(channelId)!!
+    val gateKey = "reminder/${reminder.id}"
     if (!canPost(channelId)) {
+      // Niente turno da aspettare (e un turno chiesto prima non serve più): si sa subito.
+      gate.cancel(gateKey)
       blocked(channelId)
-      return false
+      outcome(false)
+      return@onMain
     }
     val builder = NotificationCompat.Builder(context, channelId)
       .setSmallIcon(config.smallIcon.takeIf { it != 0 } ?: R.drawable.fluid_notify_reminder)
@@ -650,8 +699,13 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     }
     val tag = ReminderTagPrefix + reminder.id
     val notification = builder.build()
-    onMain { gate.submit("reminder/${reminder.id}") { poster.notify(tag, ReminderNotificationId, notification) } }
-    return true
+    gate.submit(gateKey) {
+      // Al turno: il promemoria può essere stato tolto, e il canale spento, mentre aspettava.
+      if (store.read().reminders.none { it.id == reminder.id }) return@submit
+      val shown = canPost(channelId)
+      if (shown) poster.notify(tag, ReminderNotificationId, notification) else blocked(channelId)
+      outcome(shown)
+    }
   }
 
   internal fun cancelReminderNotification(id: String) = onMain {
@@ -708,26 +762,41 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   /**
    * L'apertura al tocco: l'indirizzo [open] dentro l'app (`ACTION_VIEW` col pacchetto dell'app), o l'attività di avvio.
-   * Un indirizzo `http`/`https` che nessuna attività dell'app apre va al browser; un altro indirizzo che l'app non apre,
-   * all'attività di avvio (R2: prima il tocco non apriva niente). [eventId] e [eventKey] portano un tasto che apre l'app
-   * fino a [handleIntent]. [unique] distingue i `PendingIntent`.
+   * Un indirizzo `http`/`https` che nessuna attività dell'app apre va al browser al tocco del corpo. I tasti che aprono
+   * l'app usano invece un'attività del suo pacchetto e portano [eventId] e [eventKey] fino a [handleIntent].
+   * [unique] distingue i `PendingIntent` del corpo della notifica.
    */
   internal fun openIntent(open: String?, unique: String, eventId: String? = null, eventKey: String? = null): PendingIntent {
-    val inApp = open?.let { Intent(Intent.ACTION_VIEW, Uri.parse(it)).setPackage(context.packageName) }
-      ?.takeIf { runCatching { context.packageManager.resolveActivity(it, 0) != null }.getOrDefault(true) }
+    val inApp = open?.let { address ->
+      val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).setPackage(context.packageName)
+      val target = runCatching {
+        context.packageManager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+      }.getOrNull()
+      target?.takeIf { it.packageName == context.packageName }?.let {
+        view.setComponent(ComponentName(it.packageName, it.name))
+      }
+    }
     val web = open?.takeIf { inApp == null && (it.startsWith("https://") || it.startsWith("http://")) }
+    val actionIdentity = if (eventId != null && eventKey != null) "action:${eventId.length}:$eventId$eventKey" else null
     val intent = when {
       inApp != null -> inApp
-      web != null -> Intent(Intent.ACTION_VIEW, Uri.parse(web))
+      web != null && actionIdentity == null -> Intent(Intent.ACTION_VIEW, Uri.parse(web))
       config.launchActivity != null -> Intent(context, config.launchActivity)
       else -> context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?: Intent(Intent.ACTION_MAIN).setPackage(context.packageName)
     }
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-    intent.identifier = unique
-    if (eventId != null) {
+    val identity = actionIdentity ?: unique
+    if (Build.VERSION.SDK_INT >= 29) {
+      intent.identifier = identity
+    } else if (intent.component != null) {
+      // Su Android 8 e 9 non c'è Intent.identifier. Una categoria distingue gli intent espliciti senza cambiare l'URI.
+      intent.addCategory("${context.packageName}.fluid.notify.$identity")
+    }
+    if (eventId != null && eventKey != null && intent.component?.packageName == context.packageName) {
       intent.putExtra(FluidNotifyReceiver.ExtraOpenMessage, eventId)
       intent.putExtra(FluidNotifyReceiver.ExtraKey, eventKey)
+      intent.putExtra(FluidNotifyOpenActions.ExtraProof, openActions.sign(eventId, eventKey))
     }
     return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
@@ -774,6 +843,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     private const val ExtraLastUsed = "fluid.lastUsed"
     /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION`. */
     private const val ConversationCategory = "android.shortcut.conversation"
+    private const val ConversationCleanupDelayMs = 700L
     private const val LongTextChars = 60
     private const val InboxLines = 5
 

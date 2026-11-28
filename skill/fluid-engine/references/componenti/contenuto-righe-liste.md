@@ -435,6 +435,9 @@ ricomporre.
 - **TalkBack e fuoco**: il titolo è un pulsante con lo stato «Espanso»/«Compresso» e le azioni Espandi e Comprimi; il
   nodo resta lo stesso aprendo e chiudendo, quindi il fuoco non si sposta.
 - **La freccia** gira di 90° (molla 0,8 / 400, a occhio); la riga del titolo è alta almeno 44 dp.
+- **Il riepilogo e la freccia sul vetro** (R4): l'inchiostro pieno del contenuto all'85%, non il grigio del tema, che è
+  fatto per la pagina piatta (sul vetro grigio medio di una foto chiara scendeva a 1,7:1; ora 4,3–5,6:1, col titolo a
+  5,4–6,6). Senza vetro restano grigi come prima.
 - **A riposo** niente si scrive e niente si ridisegna (provato). **Movimento ridotto**: il piano cambia senza viaggio e
   l'altezza arriva in un fotogramma.
 - **Dove sta**: è un gruppo a sé, non una riga dentro `FluidListGroup` (il vetro va sul gruppo, e qui il gruppo si
@@ -453,7 +456,9 @@ Accanto a `fluidReorderable` e su `FluidSelectionState`: lo scorrimento automati
   nell'ordine della lista (per righe in una griglia) e **si stringe tornando indietro**: chi esce torna com'era prima del
   gesto. Un tic per passo che cambia la scelta.
 - **La lista che cambia sotto il dito** (una riga nuova in cima, una tolta): i capi dell'intervallo sono elementi, non
-  posti; a ogni passo si ritrovano per chiave (`keyAt`) vicino al posto di prima, e chi esce torna com'era (R2).
+  posti; a ogni passo si ritrovano per chiave (`keyAt`) vicino al posto di prima, e chi esce torna com'era (R2). Una
+  riga che arriva **dentro** l'intervallo (una foto sincronizzata mentre si sceglie) prende la scelta del gesto al passo
+  dopo, anche col dito fermo; una riga che l'app ha cambiato da sé durante il gesto resta com'è (R4).
 - `inSelectionMode`: di serie `selection.isActive`; un'app col tasto «Seleziona» lo tiene vero anche con zero scelte.
 - `keyAt(index)` dà la chiave di un indice, null per ciò che non si sceglie (un'intestazione).
 - Il gesto preso dalla selezione si consuma prima di tutti: la lista non scorre sotto il dito e la cella non riceve il
@@ -631,7 +636,11 @@ un elenco a discesa con il titolo come nome e la scelta come stato; nel pop-up l
 **Trappole.**
 - **Serve un `FluidGlassModalHost` alla radice**, come per ogni portale: senza, la riga c'è e il tocco non apre niente (e non va in crash).
 - Se `selectedKey` non è fra le chiavi di `options` il valore a destra è **vuoto**, senza errore.
-- Il pop-up è in vetro: il vetro lo dà l'host, non la riga.
+- Il pop-up è in vetro: il vetro lo dà l'host, non la riga. Chiuso non costa niente (R4: fino a R4 una riga nuova faceva
+  comporre all'host il pannello nascosto per un centinaio di millisecondi), quindi va bene anche **una riga per elemento di
+  una lista lunga**, come gli strumenti dei «Connettori» (fino a 128, in `fluidGroupedItems`).
+- Il nome per TalkBack si può cambiare da fuori: un `Modifier.semantics { contentDescription = … }` passato come
+  `modifier` sta fuori dalla semantica azzerata della riga e la vince (i «Connettori» dicono «Prima di usarlo: <nome>»).
 
 **Non usarlo quando.** Le alternative sono due o tre e conviene vederle (gruppo di `FluidChoiceRow`).
 

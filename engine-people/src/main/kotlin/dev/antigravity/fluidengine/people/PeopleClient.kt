@@ -11,6 +11,7 @@ import dev.antigravity.fluidengine.people.crypto.Cdxb
 import dev.antigravity.fluidengine.people.crypto.CdxbRecipient
 import dev.antigravity.fluidengine.people.crypto.PairCode
 import dev.antigravity.fluidengine.people.crypto.PeopleDetected
+import dev.antigravity.fluidengine.people.crypto.PeopleLabels
 import dev.antigravity.fluidengine.people.crypto.PeoplePrints
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import dev.antigravity.fluidengine.people.crypto.PersonQr
@@ -286,8 +287,14 @@ class PeopleClient(
    */
   suspend fun block(mailbox: String) = mutex.withLock {
     val st = state
-    st.contacts.values.firstOrNull { it.card.mailbox == mailbox }?.let { removeLocked(st, it) }
+    val contact = st.contacts.values.firstOrNull { it.card.mailbox == mailbox }
+    contact?.let { removeLocked(st, it) }
     st.requests.entries.removeIf { it.value.card.mailbox == mailbox }
+    st.waitingMessages.removeAll { it.from == mailbox }
+    st.undispatched.removeAll { event ->
+      event is PeopleEvent.Message &&
+        (event.code == contact?.code || event.group?.let { st.groups[it]?.members?.get(event.code)?.mailbox } == mailbox)
+    }
     st.pendingPrints += PrintOp(add = true, kind = "blocked", print = PeoplePrints.blocked(mailbox))
     st.blocked += mailbox
     stateStore.save(st)
@@ -389,7 +396,7 @@ class PeopleClient(
 
   // --- La coda in uscita ------------------------------------------------------------------------------------------
 
-  /** Riprova le buste in coda. Senza rete restano tutte; un rifiuto definitivo (`gone`, `not_found`) le toglie. */
+  /** Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie. */
   suspend fun flush(): FlushReport = mutex.withLock { flushLocked() }
 
   private suspend fun flushLocked(): FlushReport {
@@ -398,6 +405,13 @@ class PeopleClient(
     var sent = 0
     val undeliverable = ArrayList<String>()
     val due = st.outbox.filter { it.notBefore <= now }
+
+    fun deferFlush(retryAfterSeconds: Long?): FlushReport {
+      stateStore.save(st)
+      scheduler.requestFlush(retryAfterSeconds?.times(1000) ?: RETRY_BASE_MS)
+      return FlushReport(sent, st.outbox.size, undeliverable, offline = false)
+    }
+
     // Le buste di gruppo partono con le consegne a pezzi; le altre casella per casella, al massimo 45 per chiamata.
     try {
       // R2 · Prima le impronte della mia casella, nell'ordine: un gettone nuovo c'è già quando l'altro lo usa, e un
@@ -407,11 +421,7 @@ class PeopleClient(
         try {
           if (op.add) api.addPrint(op.kind, op.print) else api.removePrint(op.print)
         } catch (e: PeopleServerException) {
-          if (e.retryable || e.status in 401..403) {
-            stateStore.save(st)
-            scheduler.requestFlush(e.retryAfterSeconds?.times(1000) ?: RETRY_BASE_MS)
-            return FlushReport(0, st.outbox.size, emptyList(), offline = false)
-          }
+          if (e.retryable || e.status in 401..403) return deferFlush(e.retryAfterSeconds)
           // Un rifiuto definitivo (una richiesta sbagliata): riprovarla non cambia niente.
         }
         st.pendingPrints.removeAt(0)
@@ -421,6 +431,7 @@ class PeopleClient(
         val results = try {
           api.sendMany(chunk.map { it.envelope })
         } catch (e: PeopleServerException) {
+          if (e.waitsForRenewedAccess()) return deferFlush(e.retryAfterSeconds)
           if (e.retryable) { postpone(st, chunk, e, now); continue }
           chunk.forEach { undeliverable += it.label }
           st.outbox.removeAll(chunk.toSet())
@@ -450,6 +461,7 @@ class PeopleClient(
             val ok = (e.accepted ?: 0).coerceIn(0, batch.size)
             st.outbox.removeAll(batch.take(ok).toSet())
             sent += ok
+            if (e.waitsForRenewedAccess()) return deferFlush(e.retryAfterSeconds)
             if (e.retryable) {
               postpone(st, rest.drop(ok), e, now)
               break
@@ -469,6 +481,9 @@ class PeopleClient(
     st.outbox.minOfOrNull { it.notBefore }?.let { scheduler.requestFlush((it - now).coerceAtLeast(1_000)) }
     return FlushReport(sent, st.outbox.size, undeliverable, offline = false)
   }
+
+  private fun PeopleServerException.waitsForRenewedAccess(): Boolean =
+    (status == 401 || status == 403) && code != "suspended" && code != "app_disconnected"
 
   private fun isRequest(item: OutboxItem): Boolean =
     item.envelope.token == null && item.envelope.to != (persona.identity()?.mailbox ?: "") && !item.group
@@ -525,6 +540,7 @@ class PeopleClient(
   }
 
   private suspend fun openEnvelope(st: PeopleState, e: PickedEnvelope): List<PeopleEvent> {
+    if (e.from in st.blocked) return emptyList()
     if (newer(e.minStore, config.storeVersion)) return listOf(PeopleEvent.TooNew(e.n, e.minStore))
     val bytes = runCatching { PampaBase64.decode(e.data) }.getOrNull() ?: return listOf(PeopleEvent.Detected(e.n, "busta illeggibile"))
     return try {
@@ -600,6 +616,10 @@ class PeopleClient(
     val iter = st.waitingMessages.iterator()
     while (iter.hasNext()) {
       val w = iter.next()
+      if (w.from in st.blocked) {
+        iter.remove()
+        continue
+      }
       val data = runCatching { PampaBase64.decode(w.data) }.getOrNull()
       if (data == null) { iter.remove(); continue }
       val opened = try {
@@ -800,7 +820,7 @@ class PeopleClient(
   private fun responderNonce(me: PersonIdentity, theirCommit: ByteArray?, myEpoch: Int, theirEpoch: Int): ByteArray {
     val sign = me.works.getValue(myEpoch).sign.privateBytes()
     try {
-      val key = PampaCrypto.hkdf(sign, PampaCrypto.EMPTY, RESPONDER_NONCE)
+      val key = PampaCrypto.hkdf(sign, PampaCrypto.EMPTY, PeopleLabels.WORDS_RESPONDER_NONCE)
       val input = (theirCommit ?: ByteArray(0)) + "|$myEpoch|$theirEpoch".toByteArray()
       return PampaCrypto.hmacSha256(key, input).copyOf(PairCode.NONCE_BYTES)
     } finally {
@@ -1082,7 +1102,6 @@ class PeopleClient(
     private val RUBRICA_KEYS = setOf("v", "contacts", "blocked", "groups", "spaces", "removed")
     /** Il segno di una PMX1 già presa: non è un evento. */
     private val ALREADY_SEEN = PeopleEvent.Message(-1, "", "", JsonObject(emptyMap()), "")
-    private const val RESPONDER_NONCE = "pampa/v1/parole-nonce"
     private const val RETRY_OFFLINE_MS = 60_000L
     private const val RETRY_BASE_MS = 5_000L
 

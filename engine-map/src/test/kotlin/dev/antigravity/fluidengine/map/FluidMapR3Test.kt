@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -266,5 +267,55 @@ class FluidMapR3Test {
     // L'istante arriva alla mappa e all'app: prima si perdeva in toFluid().
     assertEquals(taken, first.timeMillis)
     assertEquals(taken, location.last()!!.timeMillis)
+  }
+
+  @Test
+  fun oldLocationDoesNotRemainActiveWhenTheEffectRestarts() {
+    val enabled = mutableStateOf(true)
+    val state = FluidMapState(FluidMapCamera(signoria, 14.0))
+    val location = prepareLocation(fix(System.currentTimeMillis()))
+    show {
+      FluidSystemLocationEffect(state, enabled.value)
+      FluidMap(state, Modifier.fillMaxSize(), labels = FluidMapLabels.English)
+    }
+    compose.mainClock.autoAdvance = true
+    compose.waitUntil(5_000) { state.userLocation != null }
+    val provider = location.provider()!!
+    val manager = shadowOf(compose.activity.application.getSystemService(LocationManager::class.java))
+    val oldListener = manager.getLocationUpdateListeners(provider).single()
+    compose.runOnIdle {
+      state.tracking = FluidMapTracking.Follow
+      enabled.value = false
+    }
+    compose.waitForIdle()
+    assertNull("punto ancora attivo ad acquisizione ferma", state.userLocation)
+    assertEquals(FluidMapTracking.Off, state.tracking)
+    assertFalse(runBlocking { state.centerOnUser() })
+    assertEquals(
+      listOf("Last known location"),
+      compose.onNodeWithTag(FluidMapTags.UserDot).fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+    )
+    compose.runOnIdle { enabled.value = true }
+    compose.waitForIdle()
+    val newListener = manager.getLocationUpdateListeners(provider).single()
+    assertTrue("la posizione deve essere riattivata con un nuovo ascolto", newListener !== oldListener)
+    assertNull("il dato ancora in cache è tornato attivo", state.userLocation)
+    assertFalse(runBlocking { state.centerOnUser() })
+    compose.onNodeWithTag(FluidMapTags.Location).performTouchInput { click() }
+    compose.waitForIdle()
+    assertEquals(FluidMapTracking.Off, state.tracking)
+    assertEquals(
+      listOf("Waiting for location"),
+      compose.onNodeWithTag(FluidMapTags.Location).fetchSemanticsNode().config[SemanticsProperties.ContentDescription],
+    )
+    compose.runOnIdle {
+      val fresh = fix(System.currentTimeMillis(), SystemClock.elapsedRealtimeNanos()).apply {
+        this.provider = provider
+        latitude = signoria.latitude
+      }
+      newListener.onLocationChanged(fresh)
+    }
+    compose.waitUntil(5_000) { state.userLocation?.point?.latitude == signoria.latitude }
+    compose.waitUntil(5_000) { state.tracking == FluidMapTracking.Follow }
   }
 }

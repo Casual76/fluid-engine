@@ -67,6 +67,10 @@ relativi compresi; il `308` è un rinvio come gli altri, tranne per i pezzi dei 
 browser e OkHttp. Un rinvio da https a http, o verso un protocollo che non è http, non si segue: è un errore del server, senza
 nuovi tentativi.
 
+**Le ricevute (R4).** Al `303 See Other` di un caricamento segue una lettura `GET` senza il corpo e le sue
+intestazioni. Se la ricevuta manca o fallisce, la coda mostra un errore e aspetta una decisione prima di ritentare.
+Un rinvio che conserva il corpo si segue solo nella stessa origine.
+
 **Il caricamento.** Di serie un invio solo (`PUT` o `POST`): dopo una pausa ricomincia. Con `resumable = true` a pezzi da 2 MiB
 (multipli di 256 KiB) con `Content-Range: bytes a-b/N`; ogni pezzo riceve `308` con il `Range` confermato; dopo una pausa o un
 riavvio si chiede al server a che punto è (un `PUT` vuoto con `Content-Range: bytes *` e il totale). Un server che non tiene i

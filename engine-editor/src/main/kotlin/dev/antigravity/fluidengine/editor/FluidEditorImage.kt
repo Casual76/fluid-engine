@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import java.io.IOException
 import java.io.InputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -112,7 +113,7 @@ internal class EditorImage(val preview: Bitmap, val sourceWidth: Int, val source
       val info = EditorDecode.info(context, uri)
       val sample = EditorDecode.sampleFor(max(info.rawWidth, info.rawHeight), maxSide)
       val decoded = EditorDecode.decode(context, uri, sample)
-        ?: error("Impossibile leggere la foto: $uri")
+        ?: throw IOException("Impossibile leggere la foto: $uri")
       return fromDecoded(decoded.bitmap, decoded.oriented, info, maxSide)
     }
 
@@ -143,7 +144,7 @@ internal object EditorDecode {
   class Decoded(val bitmap: Bitmap, val oriented: Boolean)
 
   fun open(context: Context, uri: Uri): InputStream =
-    context.contentResolver.openInputStream(uri) ?: error("Impossibile aprire $uri")
+    context.contentResolver.openInputStream(uri) ?: throw IOException("Impossibile aprire $uri")
 
   fun info(context: Context, uri: Uri): SourceInfo {
     val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }

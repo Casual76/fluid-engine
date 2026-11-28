@@ -25,6 +25,17 @@ Modello mentale in due frasi. **Una chiave e' un segreto che non esce mai da un 
   SpeechCapture -> WAV -> Transcriber  (voce: stesso failover, ordine STT)
 ```
 
+## Forme di credenziale nei testi
+
+`AiCredentialText` è la sorgente comune per `AiMemoryPolicy.looksSecret` e `AiAssistRedaction`. Riconosce
+le chiavi con prefisso dei fornitori, GitHub e Stripe, JWT, Bearer anche in Base64 e i valori di campi come
+`api_key`, `Authorization`, `access_token`, `refresh_token` e `client_secret`. I prefissi delle chiavi
+valgono all'inizio di un identificatore. Il filtro riconosce i valori lunghi dopo `token:` e `token=` e, dopo
+«token è» o «token is», richiede anche una cifra nel valore. I nomi di progetto con trattini, le frasi sui token
+e i codici brevi restano testo normale. Il buffer del ponte conserva il confine anche quando spezza una parola lunga.
+Per le anteprime, `AiCredentialText.firstMarker` dà l'indice del primo possibile inizio di una credenziale,
+anche incompleta, oppure `-1`. Nel ponte lo stesso controllo è disponibile come `AiAssistRedaction.firstMarker`.
+
 ## Scegliere in fretta
 
 | ho bisogno di... | uso |

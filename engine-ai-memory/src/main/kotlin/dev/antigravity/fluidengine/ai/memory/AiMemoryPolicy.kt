@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ai.memory
 
+import dev.antigravity.fluidengine.ai.keys.AiCredentialText
+
 /**
  * Un turno di chat visto dalla memoria: cosa ha scritto l'utente e in che condizioni. L'estrattore legge **solo**
  * [userText] (e, come contesto, [previousAnswer]): mai i risultati dei tool, le pagine, le notifiche, lo schermo o gli
@@ -75,12 +77,13 @@ object AiMemoryPolicy {
   /**
    * Vero se [text] sembra un segreto, che non si ricorda mai, nemmeno se l'utente lo chiede: i ricordi entrano nelle
    * domande e vanno al fornitore del modello. Password, PIN, codici di verifica, IBAN, numeri di carta, codice fiscale,
-   * chiavi dei fornitori. Meglio un fatto in meno che un segreto nel prompt di ogni domanda.
+   * chiavi dei fornitori e gettoni di accesso (le forme di [AiCredentialText]). Meglio un fatto in meno che un
+   * segreto nel prompt di ogni domanda.
    */
   fun looksSecret(text: String): Boolean {
     val t = text.lowercase()
     if (SecretWords.containsMatchIn(t)) return true
-    if (ProviderKey.containsMatchIn(text)) return true
+    if (AiCredentialText.contains(text)) return true
     if (Iban.containsMatchIn(text.replace(" ", ""))) return true
     if (FiscalCode.containsMatchIn(text.uppercase())) return true
     // Una carta o un conto: 12 cifre o piu' di fila, anche separate da spazi o trattini.
@@ -92,7 +95,6 @@ object AiMemoryPolicy {
     "\\b(password|passwd|passcode|pin|puk|otp|codice (di verifica|segreto|di sblocco|otp|pin|della carta|cvv)|cvv|cvc|" +
       "chiave (api|segreta|privata)|api key|secret key|seed phrase|frase di recupero|codice di recupero|recovery code)\\b",
   )
-  private val ProviderKey = Regex("\\b(gsk_[A-Za-z0-9]{8,}|AIza[0-9A-Za-z_-]{10,}|sk-or-[A-Za-z0-9-]{8,}|sk-[A-Za-z0-9]{16,}|Bearer\\s+[A-Za-z0-9._-]{12,})")
   private val Iban = Regex("\\b[A-Z]{2}\\d{2}[A-Z0-9]{11,30}\\b")
   private val FiscalCode = Regex("\\b[A-Z]{6}\\d{2}[A-Z]\\d{2}[A-Z]\\d{3}[A-Z]\\b")
   private val LongDigits = Regex("\\d[\\d -]{10,}\\d")

@@ -32,6 +32,10 @@ Catalogo completo delle firme: [`../api/people.md`](../api/people.md).
 
 ## Come funziona
 
+**La pulizia dei file condivisi (R4).** Il server toglie i file scaduti e quelli degli account eliminati in pagine da
+100. Prima rimuove gli oggetti R2 di ogni pagina, poi le relative righe D1. Dopo un errore il cron riparte dalle righe
+rimaste.
+
 **La crittografia** (`people.crypto`), con Bouncy Castle come tutto l'account. Le formule e le etichette sono quelle del
 contratto del server (`Pampa-account/contract/v1/e2e.json` → `people`); le prove rifanno al byte i vettori usciti dal
 codice del server e quelli di Codex.
@@ -62,9 +66,11 @@ sbloccato, per firmare la scheda e le chiavi nuove) e `WORK` (chiavi di lavoro, 
 primo sblocco). Lo Store lo collega alla sua `CustodyVault` con `KeyClassPolicy`.
 
 **La coda in uscita (critica M3).** Ogni busta si chiude e si firma quando la prepari e aspetta in
-`PeopleState.outbox`: senza rete resta, con un 429 o la casella piena aspetta, con `gone` o `not_found` si toglie e lo
-dice (`FlushReport`). Riprovarla non chiede chiavi, quindi va anche col telefono in tasca. Oltre a ogni invio, ritiro e
-campanello, la riprova `PeopleOutboxWorker` con WorkManager quando la rete torna (`PeopleWork.scheduler`).
+`PeopleState.outbox`. Senza rete resta, con un 429 o la casella piena aspetta. Quando l'accesso va rinnovato
+(R4), la coda salva le buste dirette e di gruppo ancora da mandare e chiede un nuovo giro. Un rifiuto definitivo
+(`gone`, `not_found`, `suspended` o `app_disconnected`) ricevuto durante l'invio compare fra le buste non
+consegnabili in `FlushReport`. Riprovarla non chiede chiavi, quindi va anche col telefono in tasca. Oltre a ogni invio,
+ritiro e campanello, la riprova `PeopleOutboxWorker` con WorkManager (`PeopleWork.scheduler`).
 
 **I dispositivi della stessa persona.** Le azioni fatte su un dispositivo (richiesta, accettazione, verifica, rimozione)
 vanno agli altri con una CDXB a sé stessi; un telefono nuovo riprende persona e rubrica dalle copie sotto

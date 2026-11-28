@@ -52,7 +52,8 @@ Measurement e Currency, Calcolatrice di iOS 18 con le conversioni), fatta una vo
 - oltre le cifre dell'unità il tasto non entra; il meno solo se `allowNegative` (vero di serie per le temperature);
 - un incolla si legge con `FluidUnitFormat.parse`, che accetta l'altra convenzione e il simbolo attaccato («1,234.56»
   in un campo italiano, «12,5 km»). Le migliaia devono essere gruppi veri (R2): «1.2.3» non è un numero (prima era 123);
-  i gruppi dell'India («1,00,000») si leggono.
+  i gruppi dell'India («1,00,000») si leggono. Si riconosce come incolla ogni cambio che porta **più di un carattere
+  nuovo**, anche se il testo non si allunga (un numero incollato sopra uno lungo uguale: R4, prima veniva rifiutato).
 
 **Le unità.** `FluidUnits` ha le più usate di Foundation (lunghezza, massa, temperatura, volume, superficie, velocità,
 durata, dati, energia, percentuale, tre valute), con i fattori delle definizioni (1 in = 2,54 cm, 1 lb = 0,45359237 kg):

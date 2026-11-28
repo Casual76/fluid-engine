@@ -86,6 +86,10 @@ vecchi, prima i fotogrammi e poi il resto. I fotogrammi della stessa pagina, gio
 che si somma: un mese di uso non riempie la coda. Il crash si scrive in modo sincrono e durevole (`fsync`) dal filo che
 muore, poi passa al gestore di prima.
 
+**Cancella i dati (R4).** La conferma invalida subito i gruppi già letti e ancora in attesa. Il gruppo già
+inviato può arrivare al server. I rapporti raccolti dopo la conferma entrano in una coda nuova e restano
+disponibili per l'invio successivo.
+
 ## Il gestore dei crash
 
 Si mette al posto del gestore di serie e **lo richiama sempre** (in un `finally`, anche se la scrittura fallisce): è
@@ -145,8 +149,15 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
 - **L'invio vuole INTERNET**, che il modulo non dichiara: un'app con un indirizzo ce l'ha già. Solo HTTPS (o
   `127.0.0.1`, `localhost`, `10.0.2.2` per le prove).
 - **Il foglio del consenso è un portale**: serve un `FluidGlassModalHost` alla radice.
+- **La pagina dei dati e la rotazione** (R4): il rapporto aperto e la conferma di «Cancella i dati» restano (il rapporto
+  si ritrova per id quando la coda è letta di nuovo). «Invia ora» continua dopo una rotazione e l'esito compare nella
+  pagina nuova; se la pagina si chiude davvero l'invio si annulla, come prima. Col processo ucciso l'esito non si sa:
+  la coda riletta dice cosa è rimasto.
 - **`FluidLog` è in memoria**: un crash lo perde, ed è voluto (niente dati personali sul disco). Si scrive cosa è
   successo, non i dati: un voto, un nome o il testo di una nota il filtro non li riconosce.
+- **Le credenziali nei testi** (R4). Il filtro copre anche i valori dei campi JSON come `"password"` e
+  `"access_token"`, gli IBAN in minuscolo e i codici di recupero Pampa a gruppi di cinque. La stessa pulizia si
+  applica al registro esportato e al testo delle segnalazioni.
 - **Gli IPv6** il filtro li toglie per intero e in forma compressa (`2001:db8::1`, `::1`, `fe80::1%wlan0`,
   `::ffff:192.0.2.10`), e fra parentesi quadre al posto del dominio (`http://[2001:db8::1]:8080/…` diventa
   `http://«[ip]»/«…»`; R3). Un `::` da solo e `Note::class` restano. Anche una parola di sole cifre esadecimali attorno
@@ -166,6 +177,8 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
   `Note::class` che restano), `FluidDiagnosticsR3Test` (il no detto mentre parte il primo gruppo ferma gli altri; il no
   salvato senza pulizia svuota la coda all'avvio), `FluidDiagnosticsConsentR3Test` (la scelta col nome fisso, il numero
   di prima migrato, un valore che non si legge che conta come no).
+- `FluidLogR4Test` (JVM). IBAN in minuscolo, credenziali in JSON e codici di recupero ripuliti anche dal registro
+  esportato. Le frasi comuni su codici e token restano leggibili.
 - `src/testDebug`: `FluidTraceDebugTest` (le sezioni, la chiusura quando il blocco lancia, gli intervalli fra i fili,
   i nomi). `src/testRelease`: `FluidTraceReleaseTest` (**nessuna** chiamata a Trace, e la classe della release non
   nomina AndroidX Tracing). Gira con `:engine-diagnostics:testReleaseUnitTest`.
@@ -174,6 +187,12 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
 - `F8p24DataPageR3Test` (galleria, R3): la pagina dei dati che sta leggendo la coda non dice «Niente da mandare» (lo
   dice solo quando sa che è vuota), e i rapporti sono una riga della lista l'uno, composti quando si vedono (prima,
   fino a 200, tutti in un elemento solo).
+- `R4RitocchiUiTest` (galleria, R4): fra «Sul telefono» e i rapporti c'è lo stesso spazio delle altre sezioni della
+  pagina; un rapporto nuovo in cima non fa saltare la lista che si sta leggendo (la chiave di una riga è il suo id, e una
+  riga doppia nel file si vede una volta).
+- `R4MuseRicercaDiagnosticaUiTest` (galleria, R4): il rapporto aperto e la conferma restano dopo una ricreazione;
+  «Invia ora» in attesa del suo turno continua dopo una rotazione vera (`ActivityScenario.recreate()`) e la pagina nuova
+  dice «Partito 1 rapporto».
 - Il Worker: `node engine-diagnostics/worker/test.mjs`.
 
 ## Dove guardare

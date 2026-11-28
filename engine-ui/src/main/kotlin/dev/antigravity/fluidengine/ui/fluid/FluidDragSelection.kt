@@ -93,7 +93,7 @@ internal class FluidDragSelectRange<K : Any>(
 
   /**
    * Porta l'intervallo fino a [index]. Restituisce quanti elementi hanno cambiato stato (zero se il dito e' rimasto
-   * sullo stesso elemento).
+   * sullo stesso elemento e la lista non e' cambiata).
    */
   fun extendTo(index: Int): Int {
     if (index < 0) return 0
@@ -102,7 +102,6 @@ internal class FluidDragSelectRange<K : Any>(
     anchorKey = keyAt(anchor)
     current = relocate(currentKey, current)
     currentKey = keyAt(current)
-    if (index == current) return 0
     val oldLow = minOf(anchor, current)
     val oldHigh = maxOf(anchor, current)
     val newLow = minOf(anchor, index)
@@ -118,9 +117,11 @@ internal class FluidDragSelectRange<K : Any>(
         changed++
       }
     }
-    // Entrano: prendono cio' che il gesto fa.
+    // Entrano: prendono cio' che il gesto fa. R4 (Muse 23): anche una riga arrivata dentro l'intervallo durante il gesto
+    // (una lista di foto o di chat che si aggiorna mentre si sceglie). Sta nel vecchio e nel nuovo intervallo, e prima
+    // nessuno dei due cicli la toccava: restava com'era in mezzo agli elementi scelti.
     for (i in newLow..newHigh) {
-      if (i in oldLow..oldHigh) continue
+      if (i in oldLow..oldHigh && keyAt(i).let { it == null || original.containsKey(it) }) continue
       if (apply(i)) changed++
     }
     current = index

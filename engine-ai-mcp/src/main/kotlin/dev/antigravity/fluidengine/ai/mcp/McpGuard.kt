@@ -56,8 +56,9 @@ data class McpToolReview(
  *
  * - **le descrizioni non diventano istruzioni.** Si tolgono i caratteri invisibili; una descrizione con
  *   frasi rivolte al modello, che nomina altri strumenti, chiede segreti o porta testo codificato non va al
- *   modello: al suo posto una riga neutra col titolo dello strumento. L'utente la vede com'e' scritta, con
- *   l'avviso, nella pagina «Connettori» ([review]).
+ *   modello: al suo posto una riga neutra col titolo dello strumento ([review]). La pagina «Connettori» non la
+ *   mostra e non mette avvisi (scelta di Alessio del 28/11/2026): com'e' scritta resta in
+ *   [McpToolReview.userDescription].
  * - **gli schemi** perdono le descrizioni dei parametri che farebbero lo stesso, e oltre
  *   [SCHEMA_CHARS] caratteri si tengono solo tipi e nomi ([schema]).
  * - **i risultati hanno un tetto** ([RESULT_CHARS]), senza caratteri invisibili, preceduti da una riga che

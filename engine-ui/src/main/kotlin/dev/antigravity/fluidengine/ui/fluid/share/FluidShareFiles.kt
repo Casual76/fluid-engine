@@ -73,29 +73,52 @@ object FluidShareFiles {
    * [FluidShareIntents] senza il foglio chiama questo prima.
    */
   suspend fun stage(context: Context, item: FluidShareItem, limitBytes: Long = DefaultCopyLimitBytes): FluidShareStaged =
+    fluidStage(context, item, limitBytes, keep = null).staged
+
+  /**
+   * [stage] che ricorda le copie fatte (R4): con [keep] (le copie dello stesso oggetto, gia' fatte prima di una
+   * rotazione) e i file ancora al loro posto e col loro peso, non copia niente di nuovo. Il foglio la usa per non
+   * ricopiare un video a ogni rotazione e non lasciare la copia di prima orfana nella cache.
+   */
+  internal suspend fun fluidStage(context: Context, item: FluidShareItem, limitBytes: Long, keep: FluidShareStagedFiles?): FluidStageOutcome =
     withContext(Dispatchers.IO) {
-      if (!item.needsCopy) return@withContext FluidShareStaged.Ready(item)
+      if (!item.needsCopy) return@withContext FluidStageOutcome(FluidShareStaged.Ready(item), null)
       // R2 · Un `file://` messo fra gli Uri si copia come un file dell'app: fuori dall'app parte solo `content://`.
       val fileUris = item.uris.filter(::fluidIsFileUri)
       val locals = item.localFiles + fileUris.map(::fluidFileOf)
       val root = root(context)
       root.mkdirs()
-      when (val result = fluidStageFiles(root, locals, limitBytes, root.usableSpace) { newFile(context, it) }) {
-        is FluidStageResult.Problem -> FluidShareStaged.Failed(result.problem, result.file.name, result.sizeBytes, limitBytes)
-        is FluidStageResult.Done -> {
-          val uris = try {
-            result.files.map { uriFor(context, it) }
-          } catch (_: IllegalArgumentException) {
-            return@withContext FluidShareStaged.Failed(FluidShareFileProblem.Unreadable, locals.first().name, null, limitBytes)
-          }
-          // Il peso detto dall'app vale per i file che non si sono copiati; quello delle copie e' quello vero (R2: un file
-          // che cresceva mentre si copiava mostrava il peso di prima).
-          val size = if (item.uris.size == fileUris.size) result.totalBytes else item.sizeBytes ?: result.totalBytes
-          FluidShareStaged.Ready(
-            item.copy(uris = (item.uris - fileUris.toSet()) + uris, localFiles = emptyList(), sizeBytes = size),
+      val key = "${fluidShareOrigin(item)}|$limitBytes"
+      val reuse = keep?.takeIf { it.key == key }
+      val kept = reuse?.filesUnder(root, locals.size)
+      val files: List<File>
+      val total: Long
+      if (reuse != null && kept != null) {
+        files = kept
+        total = reuse.totalBytes
+      } else {
+        when (val result = fluidStageFiles(root, locals, limitBytes, root.usableSpace) { newFile(context, it) }) {
+          is FluidStageResult.Problem -> return@withContext FluidStageOutcome(
+            FluidShareStaged.Failed(result.problem, result.file.name, result.sizeBytes, limitBytes), null,
           )
+          is FluidStageResult.Done -> {
+            files = result.files
+            total = result.totalBytes
+          }
         }
       }
+      val uris = try {
+        files.map { uriFor(context, it) }
+      } catch (_: IllegalArgumentException) {
+        return@withContext FluidStageOutcome(FluidShareStaged.Failed(FluidShareFileProblem.Unreadable, locals.first().name, null, limitBytes), null)
+      }
+      // Il peso detto dall'app vale per i file che non si sono copiati; quello delle copie e' quello vero (R2: un file
+      // che cresceva mentre si copiava mostrava il peso di prima).
+      val size = if (item.uris.size == fileUris.size) total else item.sizeBytes ?: total
+      FluidStageOutcome(
+        FluidShareStaged.Ready(item.copy(uris = (item.uris - fileUris.toSet()) + uris, localFiles = emptyList(), sizeBytes = size)),
+        FluidShareStagedFiles(key, files.map { it.path }, files.map { it.length() }, total),
+      )
     }
 
   /**
@@ -145,6 +168,39 @@ sealed class FluidShareStaged {
 
 @Volatile
 private var fluidShareUrisForTesting: ((File) -> Uri)? = null
+
+/** L'esito di [FluidShareFiles.fluidStage]: la consegna, e le copie da ricordare (null se non c'e' niente da ricordare). */
+internal class FluidStageOutcome(val staged: FluidShareStaged, val files: FluidShareStagedFiles?)
+
+/**
+ * R4 · Le copie pronte di un oggetto, da ricordare nello stato salvato del foglio: per quale oggetto e tetto ([key]), i
+ * file sotto la cartella dell'engine nell'ordine dell'oggetto, il peso di ognuno e il peso in tutto.
+ */
+internal class FluidShareStagedFiles(val key: String, val paths: List<String>, val sizes: List<Long>, val totalBytes: Long) {
+  /** I file, se sono ancora tutti sotto [root], quanti ne servono ([count]) e col loro peso; altrimenti null. */
+  fun filesUnder(root: File, count: Int): List<File>? {
+    if (paths.size != count || sizes.size != count) return null
+    val files = paths.map(::File)
+    val intact = files.indices.all { i -> files[i].isFile && files[i].length() == sizes[i] && fluidIsUnder(root, files[i]) }
+    return files.takeIf { intact }
+  }
+
+  /** Nel `Bundle`: solo stringhe e numeri. */
+  fun save(): ArrayList<Any?> = arrayListOf(key, ArrayList(paths), ArrayList(sizes), totalBytes)
+
+  companion object {
+    /** Il contrario di [save]; null per niente di salvato o per una forma che non e' questa. */
+    fun restore(saved: Any?): FluidShareStagedFiles? = runCatching {
+      val list = saved as? List<*> ?: return null
+      FluidShareStagedFiles(
+        list[0] as String,
+        (list[1] as List<*>).map { it as String },
+        (list[2] as List<*>).map { (it as Number).toLong() },
+        (list[3] as Number).toLong(),
+      )
+    }.getOrNull()
+  }
+}
 
 /** L'esito della copia dei file, senza Android: la prova al JVM la legge cosi' com'e'. */
 internal sealed class FluidStageResult {

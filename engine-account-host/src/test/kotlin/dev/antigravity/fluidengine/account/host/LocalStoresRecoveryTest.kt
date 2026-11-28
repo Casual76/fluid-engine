@@ -2,7 +2,14 @@ package dev.antigravity.fluidengine.account.host
 
 import dev.antigravity.fluidengine.account.host.custody.CustodyLockedException
 import dev.antigravity.fluidengine.account.host.testing.MemoryCustodyVault
+import dev.antigravity.fluidengine.account.host.custody.KeystoreCustodyVault
+import dev.antigravity.fluidengine.vault.MemoryVaultKeystore
+import dev.antigravity.fluidengine.vault.VaultCipherOp
+import dev.antigravity.fluidengine.vault.VaultException
+import dev.antigravity.fluidengine.vault.VaultKeystore
+import dev.antigravity.fluidengine.vault.VaultUnavailability
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -55,6 +62,47 @@ class LocalStoresRecoveryTest {
     assertArrayEquals(bytes, File(dir, "luoghi.bin").readBytes())
     vault.beforeFirstUnlock = false
     assertEquals(PlaceAccess.READ, locked.decision(weather))
+  }
+
+  @Test
+  fun transientKeystoreFailurePreservesPlacePermissions() {
+    val memory = MemoryVaultKeystore()
+    var unavailable = false
+    val keystore = object : VaultKeystore by memory {
+      override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
+        if (unavailable) throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
+        return memory.aesDecrypt(alias, iv)
+      }
+    }
+    val vault = KeystoreCustodyVault(keystore, isDeviceLocked = { false }, sdkInt = 35)
+    val store = PlacesStore(vault, dir, AppPolicy())
+    assertTrue(store.setAccess(weather, PlaceAccess.READ))
+    val file = File(dir, "luoghi.bin")
+    val bytes = file.readBytes()
+
+    unavailable = true
+    assertTrue(runCatching { store.decisions() }.exceptionOrNull() is IOException)
+    assertNull(store.setAside)
+    assertArrayEquals(bytes, file.readBytes())
+    unavailable = false
+    assertEquals(PlaceAccess.READ, store.decision(weather))
+  }
+
+  @Test
+  fun appearanceReadErrorDoesNotResetTheStore() {
+    val file = File(dir, "aspetto.json")
+    val original = File(dir, "aspetto-originale.json")
+    val expected = AppearanceStore(dir).setGlobal(mapOf("appearance.mode" to "dark"))
+    assertEquals("dark", expected.global["appearance.mode"])
+    assertTrue(file.renameTo(original))
+    assertTrue(file.mkdir()) // Il percorso esiste, ma il file non è leggibile.
+
+    val store = AppearanceStore(dir)
+    assertTrue(runCatching { store.snapshot() }.exceptionOrNull() is IOException)
+    assertNull(store.setAside)
+    assertTrue(file.delete())
+    assertTrue(original.renameTo(file))
+    assertEquals(expected, store.snapshot())
   }
 
   @Test

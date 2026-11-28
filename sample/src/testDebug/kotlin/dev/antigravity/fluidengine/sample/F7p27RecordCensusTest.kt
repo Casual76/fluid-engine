@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshots.Snapshot
@@ -34,7 +35,10 @@ import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -64,12 +68,37 @@ import org.robolectric.util.ReflectionHelpers
 )
 class F7p27RecordCensusTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+  private val censusState = F7p27Census()
 
   @Test fun groupBarFirstAndWarm() = withLargeBodies {
     census(MeasureScenario.MenuGroupBar, listOf("apre" to 70, "chiude" to 70, "apre" to 70, "chiude" to 70, "apre" to 70))
   }
 
   @Test fun sheetRise() = census(MeasureScenario.SheetRise, listOf("sale" to 80, "scende" to 70, "sale" to 80))
+
+  @Test fun eventsBelongToTheFrameThatCollectedThem() {
+    val lines = mutableListOf<String>()
+    census(MeasureScenario.SheetRise, listOf("sale" to 4), lines::add) { frame ->
+      if (frame == 74) {
+        censusState.moved += "movimento iniettato"
+        censusState.recomposed += "ricomposizione iniettata"
+      }
+    }
+    val moved = lines.single { "movimento iniettato" in it }
+    val recomposed = lines.single { "ricomposizione iniettata" in it }
+    assertTrue(moved, " f=2 " in moved)
+    assertTrue(recomposed, " f=2 " in recomposed)
+  }
+
+  @Test fun observerIsRemovedOnFailure() {
+    val failure = assertThrows(IllegalStateException::class.java) {
+      census(MeasureScenario.SheetRise, listOf("sale" to 4)) { error("prova interrotta") }
+    }
+    assertEquals("prova interrotta", failure.message)
+    val sentinel = mutableIntStateOf(0)
+    Snapshot.withMutableSnapshot { sentinel.intValue++ }
+    assertFalse("l'osservatore della prova interrotta è ancora attivo", sentinel in censusState.changed)
+  }
 
   /** Il compilatore Skia di Robolectric rifiuta i corpi a otto pezzi: come in `GlassCostScenarioTest`, cicli accorciati. */
   private fun withLargeBodies(block: () -> Unit) {
@@ -94,7 +123,12 @@ class F7p27RecordCensusTest {
     }
   }
 
-  private fun census(scene: MeasureScenario, steps: List<Pair<String, Int>>) {
+  private fun census(
+    scene: MeasureScenario,
+    steps: List<Pair<String, Int>>,
+    log: (String) -> Unit = ::println,
+    afterDraw: ((Int) -> Unit)? = null,
+  ) {
     val diagnostics = FluidGlassDiagnostics
     val enabled = diagnostics.enabled
     val warm = diagnostics.warmUpEnabled
@@ -105,6 +139,7 @@ class F7p27RecordCensusTest {
     val actions = ScenarioActions()
     val display = RenderNode("F7.27 censimento")
     lateinit var ui: CoroutineScope
+    val applies = Snapshot.registerApplyObserver { changed, _ -> censusState.changed.addAll(changed) }
     try {
       compose.mainClock.autoAdvance = false
       compose.setContent {
@@ -123,57 +158,63 @@ class F7p27RecordCensusTest {
           }
         }
       }
-      fun frame(): List<F7p27Record> {
+      var frameIndex = 0
+      fun frame(): CensusFrame {
         val dirty = LinkedHashMap<Any, F7p27Record>()
-        F7p27Census.changed.clear()
+        censusState.changed.clear()
         compose.mainClock.advanceTimeByFrame()
         Snapshot.sendApplyNotifications()
-        compose.runOnUiThread { F7p27Census.dirtyLayers(compose.activity.window.decorView, dirty) }
+        compose.runOnUiThread { censusState.dirtyLayers(compose.activity.window.decorView, dirty) }
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(8))
         Snapshot.sendApplyNotifications()
         compose.runOnUiThread {
           val view = compose.activity.window.decorView
-          F7p27Census.dirtyLayers(view, dirty)
+          censusState.dirtyLayers(view, dirty)
           display.setPosition(0, 0, view.width, view.height)
           val canvas = display.beginRecording()
           try { view.draw(canvas) } finally { display.endRecording() }
         }
-        return dirty.values.toList()
+        afterDraw?.invoke(frameIndex++)
+        val result = CensusFrame(
+          dirty.values.toList(),
+          censusState.moved.distinct().take(6),
+          censusState.recomposed.distinct().take(8),
+        )
+        censusState.moved.clear()
+        censusState.recomposed.clear()
+        return result
       }
-      val applies = Snapshot.registerApplyObserver { changed, _ -> F7p27Census.changed.addAll(changed) }
       repeat(60) { frame() }
       assertTrue("scena pronta: $scene", actions.ready)
-      assertTrue("nessun layer trovato: i nomi interni di Compose sono cambiati", F7p27Census.layersSeen > 0)
+      assertTrue("nessun layer trovato: i nomi interni di Compose sono cambiati", censusState.layersSeen > 0)
       val rest = (0 until 12).map { frame() }
-      println("F727 $scene riposo: registrazioni per fotogramma ${rest.map { it.size }}")
+      log("F727 $scene riposo: registrazioni per fotogramma ${rest.map { it.records.size }}")
       var cycle = 0
       for ((phase, frames) in steps) {
         if (phase == steps.first().first) cycle++
         compose.runOnUiThread { ui.launch { checkNotNull(actions.action(phase)).invoke() } }
         val all = (0 until frames).map { frame() }
         val label = "$scene ciclo=$cycle fase=$phase"
-        all.forEachIndexed { index, records ->
+        all.forEachIndexed { index, (records, moved, recomposed) ->
           val area = records.sumOf { it.width.toLong() * it.height }
-          if (F7p27Census.moved.isNotEmpty()) println("F727 MOSSI $label f=$index ${F7p27Census.moved.distinct().take(6).joinToString(" | ")}")
-          F7p27Census.moved.clear()
-          if (F7p27Census.recomposed.isNotEmpty()) println("F727 RICOMPOSTI $label f=$index ${F7p27Census.recomposed.distinct().take(8).joinToString(" | ")}")
-          F7p27Census.recomposed.clear()
+          if (moved.isNotEmpty()) log("F727 MOSSI $label f=$index ${moved.joinToString(" | ")}")
+          if (recomposed.isNotEmpty()) log("F727 RICOMPOSTI $label f=$index ${recomposed.joinToString(" | ")}")
           records.filter { it.culprits.isNotEmpty() }.forEach { record ->
-            println("F727 COLPA $label f=$index ${record.width}x${record.height} ${record.signature.take(60)} <- ${record.culprits}")
+            log("F727 COLPA $label f=$index ${record.width}x${record.height} ${record.signature.take(60)} <- ${record.culprits}")
           }
-          println("F727 $label f=$index n=${records.size} area=${area / 1000}k " +
+          log("F727 $label f=$index n=${records.size} area=${area / 1000}k " +
             records.groupingBy { "${it.width}x${it.height} ${it.signature}" }.eachCount().entries
               .sortedByDescending { it.value }.joinToString(" | ") { "${it.value}× ${it.key}" })
         }
         // In sintesi: per ogni registratore, in quanti fotogrammi del tratto si è registrato di nuovo.
         val bySignature = HashMap<String, Int>()
-        all.forEach { records -> records.map { "${it.width}x${it.height} ${it.signature}" }.toSet().forEach { bySignature.merge(it, 1, Int::plus) } }
-        println("F727 SINTESI $label fotogrammi=$frames " +
+        all.forEach { frame -> frame.records.map { "${it.width}x${it.height} ${it.signature}" }.toSet().forEach { bySignature.merge(it, 1, Int::plus) } }
+        log("F727 SINTESI $label fotogrammi=$frames " +
           bySignature.entries.sortedByDescending { it.value }.take(40).joinToString(" || ") { "${it.value}/$frames ${it.key}" })
         assertNull("gesto $phase", actions.failure)
       }
-      applies.dispose()
     } finally {
+      applies.dispose()
       display.discardDisplayList()
       diagnostics.enabled = enabled
       diagnostics.warmUpEnabled = warm
@@ -181,6 +222,12 @@ class F7p27RecordCensusTest {
     }
   }
 }
+
+private data class CensusFrame(
+  val records: List<F7p27Record>,
+  val moved: List<String>,
+  val recomposed: List<String>,
+)
 
 /** Un layer di Compose che si registrerà di nuovo: la sua taglia e i modificatori del nodo che lo porta. */
 internal data class F7p27Record(val width: Int, val height: Int, val signature: String, val culprits: String = "")
@@ -190,7 +237,7 @@ internal data class F7p27Record(val width: Int, val height: Int, val signature: 
  * ogni coordinatore con un layer, si legge `isDirty` (il layer rifarà la sua lista di disegno al prossimo disegno). I nomi
  * interni sono quelli di Compose 1.10/1.11; se cambiano la prova lo dice (nessun layer trovato).
  */
-internal object F7p27Census {
+private class F7p27Census {
   private fun call(target: Any, name: String): Any? =
     target.javaClass.methods.firstOrNull { it.name == name && it.parameterCount == 0 }?.invoke(target)
 

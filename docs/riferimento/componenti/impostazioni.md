@@ -457,7 +457,7 @@ dentro i componenti: un'app inglese li leggeva in italiano con TalkBack.
 | `sectionIndex`, `previousSection`, `nextSection`, `sectionPosition(label, position, total)` | l'indice di sezione («Marzo, 3 di 12») | |
 | `hide` | la X di `FluidInlineMessage(onDismiss)` | «Nascondi» |
 | `clear` | il tasto che svuota un campo di testo su una riga | «Cancella» |
-| `message` | il titolo di un `FluidInlineMessage` che non ne riceve uno (3.0.4) | «Messaggio» |
+| `message` | il segnaposto di un campo di messaggio della barra che non ne dà uno (dalla R4 non è più il titolo di un `FluidInlineMessage`: senza titolo si vede solo la frase) | «Messaggio» |
 | `sync` (`FluidSyncStrings`) | `FluidSyncIndicator`, `FluidSyncNotice`, `FluidSyncAction`, `lastSyncLabel` (3.0.4) | italiano |
 
 **Uso.** Una volta alla radice, **sopra gli host** (che le leggono dove sono composti: menu e pop-up compresi), e **tutte**:
@@ -561,7 +561,7 @@ numero in attesa scorre (`FluidNumericText`); con «Riduci movimento» cambia di
 |---|---|---|
 | `FluidNotificationSettingsPage(center, onBack, onOpenUpcoming, onOpenHealth)` | «Attiva le notifiche» col permesso dal tasto (`rememberFluidPermission`), i canali con parole comuni e la loro consegna (Subito, Nel riepilogo, Sempre subito, spento in Android: la riga porta alla pagina del canale), il **riepilogo programmato spento di serie** (due orari, i canali che ci vanno), i Live Update di Android 16, Non disturbare, i rimandi | le impostazioni delle notifiche di un'app, «Consegna» e Riepilogo programmato |
 | `FluidUpcomingRemindersPage(center, onBack)` | «Cosa succederà»: i promemoria in programma (oggi alle 20:00 · al minuto o entro 10 minuti · Ogni giorno), «Togli» nel menu della riga e come azione di TalkBack; sotto, quelli arrivati col ritardo vero e il perché | — |
-| `FluidNotificationHealthPage(center, onBack)` | «Le notifiche non arrivano?»: i controlli, prima ciò che non va (notifiche spente, app sospesa da One UI, un canale spento, allarmi esatti, Non disturbare, Live Update), ogni riga porta nel punto giusto | — |
+| `FluidNotificationHealthPage(center, onBack)` | «Le notifiche non arrivano?»: i controlli, prima ciò che non va (notifiche spente, app sospesa da One UI, un canale spento, allarmi esatti, Non disturbare, Live Update), ogni riga porta nel punto giusto; il segno sta nella piastrella a sinistra, a destra solo «A posto» (R4: niente seconda spunta) | — |
 
 Le parole: `FluidNotifyPageLabels` (`english()`). I tag dei test: `FluidNotifyPageTags`.
 
@@ -608,7 +608,9 @@ col riassunto sotto, «Ripristina tutto» con la conferma, e `onReportProblem` c
 `feedback.open()` di [`engine-feedback`](../moduli/feedback.md)). Senza funzioni dice «Niente in prova». Righe di
 impostazioni, niente vetro; gli interruttori li muove il dito e restano nitidi. **`FluidLabRow`** è la riga che la apre
 («Laboratorio», «2 funzioni accese»), e con `hideWhenEmpty` (di serie) non c'è se l'app non ha niente in prova. Le
-parole: `FluidLabLabels` (`english()`); i tag: `FluidLabTags`.
+parole: `FluidLabLabels` (`english()`); i tag: `FluidLabTags`. **Limite noto:** il conto della riga (`enabledCount`)
+guarda le scelte, non la scadenza: una funzione accesa che scade mentre l'app resta aperta sparisce dalla pagina e torna
+di serie, ma la riga la conta ancora finché l'app non riparte.
 
 ## Cosa e' verificato dai test
 

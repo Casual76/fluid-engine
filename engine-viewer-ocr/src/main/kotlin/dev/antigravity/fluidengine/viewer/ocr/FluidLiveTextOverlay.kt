@@ -16,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,13 +27,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,7 +49,9 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -62,9 +68,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
+import dev.antigravity.fluidengine.ui.fluid.FluidZoomState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageLayer
 import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerZoom
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -125,7 +133,7 @@ fun FluidLiveTextOverlay(
       .pointerInput(text, w, h) {
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
-          val scale = zoom?.scale ?: 1f
+          val scale = (zoom?.scale ?: 1f) * state.room
           val p = Offset(down.position.x / w, down.position.y / h)
           val handle = handleAt(state, text, down.position, size, HandleSlop.toPx() / scale)
           if (handle != null) {
@@ -158,12 +166,12 @@ fun FluidLiveTextOverlay(
           }
         }
       }) {
-      val scale = zoom?.scale ?: 1f
+      val scale = (zoom?.scale ?: 1f) * state.room
       drawLiveText(state, text, veil, accent, scale, holes)
     }
     if (state.active) LiveTextLines(state, text, strings, w, h)
     val selection = state.selection
-    if (selection != null) SelectionMenu(state, text, selection, strings, context, w, h, zoom?.scale ?: 1f)
+    if (selection != null) SelectionMenu(state, text, selection, strings, context, w, h, (zoom?.scale ?: 1f) * state.room)
   }
 }
 
@@ -347,7 +355,13 @@ private fun LiveTextLines(state: FluidLiveTextState, text: FluidRecognizedText, 
   }
 }
 
-/** Il menu della selezione (Copia, Seleziona tutto, Condividi): una capsula di vetro sopra la selezione, o sotto. */
+/**
+ * Il menu della selezione (Copia, Seleziona tutto, Condividi): una capsula di vetro sopra la selezione, o sotto.
+ *
+ * F7.33d: nel visore sta nel livello dello schermo della pagina ([FluidViewerPageLayer]), sopra la foto. Dentro la foto
+ * il suo vetro non aveva la pagina del visore sotto di sé (la foto è la sorgente stessa) e sul Tab S9 restava del tema
+ * sopra la carta bianca: voci bianche su un grigio di 188, 1,7:1, anche dopo F7.33. Fuori dal visore resta qui.
+ */
 @Composable
 private fun SelectionMenu(state: FluidLiveTextState, text: FluidRecognizedText, selection: FluidTextMatch, strings: FluidLiveTextStrings,
   context: Context, w: Float, h: Float, scale: Float) {
@@ -356,25 +370,24 @@ private fun SelectionMenu(state: FluidLiveTextState, text: FluidRecognizedText, 
   val bottom = rects.maxOf { it.bottom }
   val center = (rects.minOf { it.left } + rects.maxOf { it.right }) / 2f
   val zoom = currentFluidViewerZoom()
+  // Il nodo dell'immagine (grande quanto lei): da qui il livello dello schermo sa dove sta la selezione, zoom compreso.
+  val anchor = remember { SelectionAnchor() }
+  Box(Modifier.fillMaxSize().onPlaced { anchor.coordinates = it })
+  val selected = Rect(rects.minOf { it.left }, top, rects.maxOf { it.right }, bottom)
+  val hosted = FluidViewerPageLayer {
+    ScreenSelectionMenu(state, strings, context, anchor, selected, zoom)
+  }
+  if (hosted) return
   Layout(content = {
     // F7.33: un contenitore con un pezzo solo, come i tasti e le barre. Sopra la carta bianca in tema scuro il vetro passa
-    // al chiaro e le voci al nero (Apple, HIG «Liquid Glass color»: i vetri piccoli girano col contenuto sotto); da solo,
-    // `fluidGlass` restava del tema, e sul Tab S9 le voci bianche stavano a 1,7:1 su un grigio di 188.
+    // al chiaro e le voci al nero (Apple, HIG «Liquid Glass color»: i vetri piccoli girano col contenuto sotto).
     FluidGlassContainer(Modifier.graphicsLayer {
       // La misura sullo schermo resta la stessa a ogni zoom: il menu si rimpicciolisce quanto lo zoom ingrandisce.
-      val s = 1f / (zoom?.scale ?: 1f)
+      // R4: anche la scala con cui la foto fa posto ai comandi (`FluidLiveTextState.room`).
+      val s = 1f / ((zoom?.scale ?: 1f) * state.room)
       scaleX = s; scaleY = s
     }) {
-      Row(Modifier.fluidGlass(shape = FluidCapsuleShape).padding(horizontal = 4.dp).testTag(FluidLiveTextTags.Menu)) {
-        MenuItem(strings.copy, FluidLiveTextTags.MenuCopy) {
-          state.selectedText?.let { copy(context, it) }
-          state.selection = null
-        }
-        MenuItem(strings.selectAll, FluidLiveTextTags.MenuSelectAll) { state.selectAll() }
-        MenuItem(strings.share, null) {
-          state.selectedText?.let { share(context, it) }
-        }
-      }
+      SelectionMenuRow(state, strings, context)
     }
   }) { measurables, constraints ->
     val menu = measurables.first().measure(Constraints())
@@ -406,6 +419,62 @@ private fun SelectionMenu(state: FluidLiveTextState, text: FluidRecognizedText, 
         if (screenHi >= screenLo) middle.coerceIn(screenLo, screenHi) else middle
       }
       val x = visualLeft - (menu.width - visualW) / 2f
+      menu.place(x.roundToInt(), y.roundToInt())
+    }
+  }
+}
+
+/** F7.33d · Il nodo dell'immagine sotto la selezione, posato in layout: il livello dello schermo ci misura la selezione. */
+private class SelectionAnchor {
+  /** Scritto a ogni posa dal filo principale (sempre lo stesso oggetto: ogni scrittura deve far riposare il menu). */
+  var coordinates: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+}
+
+/** Le tre voci del menu nella sua capsula di vetro. */
+@Composable
+private fun SelectionMenuRow(state: FluidLiveTextState, strings: FluidLiveTextStrings, context: Context) {
+  Row(Modifier.fluidGlass(shape = FluidCapsuleShape).padding(horizontal = 4.dp).testTag(FluidLiveTextTags.Menu)) {
+    MenuItem(strings.copy, FluidLiveTextTags.MenuCopy) {
+      state.selectedText?.let { copy(context, it) }
+      state.selection = null
+    }
+    MenuItem(strings.selectAll, FluidLiveTextTags.MenuSelectAll) { state.selectAll() }
+    MenuItem(strings.share, null) {
+      state.selectedText?.let { share(context, it) }
+    }
+  }
+}
+
+/**
+ * F7.33d · Il menu nel livello dello schermo del visore: sopra la selezione [selected] (pixel del nodo [anchor]) se c'è
+ * posto, se no sotto, e almeno [MenuEdgeMargin] dentro lo schermo. Segue lo zoom e lo spostamento della foto ([zoom],
+ * letto nella posa) senza scalare: è già alla scala dello schermo.
+ */
+@Composable
+private fun BoxScope.ScreenSelectionMenu(state: FluidLiveTextState, strings: FluidLiveTextStrings, context: Context,
+  anchor: SelectionAnchor, selected: Rect, zoom: FluidZoomState?) {
+  Layout(content = {
+    FluidGlassContainer { SelectionMenuRow(state, strings, context) }
+  }, modifier = Modifier.matchParentSize()) { measurables, constraints ->
+    val menu = measurables.first().measure(Constraints())
+    layout(constraints.maxWidth, constraints.maxHeight) {
+      if (zoom != null) {
+        // Letti qui: lo zoom cambia solo lo strato della foto, e il menu deve riposarsi con lui.
+        zoom.scale
+        zoom.panX
+        zoom.panY
+      }
+      val here = coordinates ?: return@layout
+      val there = anchor.coordinates?.takeIf { it.isAttached } ?: return@layout
+      val start = here.localPositionOf(there, selected.topLeft)
+      val end = here.localPositionOf(there, selected.bottomRight)
+      val gap = 10.dp.toPx()
+      val margin = MenuEdgeMargin.toPx()
+      val above = minOf(start.y, end.y) - gap - menu.height
+      val y = if (above >= margin) above else maxOf(start.y, end.y) + gap
+      val center = (start.x + end.x) / 2f
+      val hi = constraints.maxWidth - margin - menu.width
+      val x = if (hi >= margin) (center - menu.width / 2f).coerceIn(margin, hi) else (constraints.maxWidth - menu.width) / 2f
       menu.place(x.roundToInt(), y.roundToInt())
     }
   }

@@ -130,7 +130,11 @@ import kotlin.math.roundToInt
  * una scelta — e' silenzioso (la scelta ha il suo Tap). A dito giu', il congedo scollega il dito.
  */
 @Composable
-internal fun FluidMenuLayer(entry: FluidGlassModalEntry, backdrop: GlassBackdropState?) {
+internal fun FluidMenuLayer(
+  entry: FluidGlassModalEntry,
+  backdrop: GlassBackdropState?,
+  host: FluidGlassModalHostState,
+) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val liquidMenu = backdrop != null && fluidMenuUsesField()
   val journey = remember { FluidMenuJourney() }
@@ -200,6 +204,8 @@ internal fun FluidMenuLayer(entry: FluidGlassModalEntry, backdrop: GlassBackdrop
 
   LaunchedEffect(entry.visible, reducedMotion) {
     if (keepsReady && !entry.visible && !everOpened[0]) return@LaunchedEffect
+    val pose = host.menuOpeningPose?.takeIf { entry.visible }
+    val openedAt = if (pose != null) entry.openedAt else 0
     // Il velo, la nascita e il congedo sull'orologio costante dei menu (S4f, NO 1): i primi fotogrammi di un menu, a 30 Hz e
     // i piu' cari, non fanno correre la nascita di nascosto. Lo stesso istante per tutti, e per la goccia (1/30 s al piu').
     withContext(fluidSteadyFrames(coroutineContext)) {
@@ -220,6 +226,12 @@ internal fun FluidMenuLayer(entry: FluidGlassModalEntry, backdrop: GlassBackdrop
         entry.visible -> birth.open(journey)
         else -> birth.close(journey, reducedMotion)
       }
+    }
+    if (pose?.isActive == true) {
+      pose.publishWhenMenuQuiet(
+        stillOpening = { entry.openedAt == openedAt && host.topEntry() === entry },
+        glassQuiet = { physics.liquid.quiet },
+      )
     }
   }
 

@@ -180,6 +180,24 @@ class FluidMediaPickerStateTest {
     }
   }
 
+  @Test fun gliAlbumArrivanoQuandoSiConcedeLAccessoNellaStessaPagina() = runTest {
+    val library = FluidFakeMediaSource.sample(count = 12)
+    val phone = object : FluidMediaSource by library {
+      override var access: FluidMediaAccess = FluidMediaAccess.NotAllowed()
+      var permission: FluidMediaAccess = access
+      override suspend fun refresh() { access = permission }
+      override suspend fun albums() = if (access == FluidMediaAccess.Full) library.albums() else emptyList()
+    }
+    val state = picker(10, phone)
+    state.loadAlbums(phone)
+    advanceUntilIdle()
+
+    phone.permission = FluidMediaAccess.Full
+    state.refreshAccess()
+    advanceUntilIdle()
+    assertEquals(library.albums(), state.albumsOf(phone))
+  }
+
   @Test fun gliAlbumCheNonArrivanoNonSiTengonoComeNessunAlbum() = runTest {
     // R3 (difetto 2c): prima l'errore diventava una lista vuota messa in cache come «gia' letti», e senza forzare non si
     // riprovava piu'.

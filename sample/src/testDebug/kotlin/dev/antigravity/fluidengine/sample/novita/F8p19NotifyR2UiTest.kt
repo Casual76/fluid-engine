@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -130,6 +131,31 @@ class F8p19NotifyR2UiTest {
     compose.onAllNodesWithText("13:00")[0].performClick()
     advance(800)
     assertEquals(listOf(8 * 60, 13 * 60, 18 * 60), center.saved.last())
+  }
+
+  @Test
+  fun r4m_unSoloOrario_siCambiaSenzaAggiungerneUnAltro() {
+    val center = Center(listOf(8 * 60))
+    themed { FluidNotificationSettingsPage(center = center, onBack = {}) }
+    advance(400)
+    assertTrue(compose.onAllNodes(stateIs("18:00")).fetchSemanticsNodes().isEmpty())
+    compose.onNode(stateIs("8:00")).performClick()
+    advance(800)
+    compose.onAllNodesWithText("9:00")[0].performClick()
+    advance(800)
+    assertEquals(listOf(9 * 60), center.saved.last())
+  }
+
+  @Test
+  fun r4m_ancheIlTerzoOrarioSiPuòCambiare() {
+    val center = Center(listOf(6 * 60, 7 * 60, 8 * 60))
+    themed { FluidNotificationSettingsPage(center = center, onBack = {}) }
+    advance(400)
+    compose.onNode(stateIs("8:00")).assertIsDisplayed().performClick()
+    advance(800)
+    compose.onAllNodesWithText("9:00")[0].assertIsDisplayed().performClick()
+    advance(800)
+    assertEquals(listOf(6 * 60, 7 * 60, 9 * 60), center.saved.singleOrNull())
   }
 
   @Test

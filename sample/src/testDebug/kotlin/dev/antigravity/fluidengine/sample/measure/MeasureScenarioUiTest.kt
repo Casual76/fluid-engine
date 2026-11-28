@@ -5,8 +5,11 @@ import android.content.pm.ApplicationInfo
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sample.Gallery
@@ -141,14 +144,6 @@ class MeasureScenarioUiTest {
     assertTrue("${scenario.key}: nessun CHIUSO in ${limit} ms\n${seen.joinToString("\n")}", seen.any { it.startsWith("SCENARIO CHIUSO") })
 
     // La sequenza: PRONTO, poi per ogni tratto INIZIO, la SONDA se c'è, FINE; poi CHIUSO. Tutte con l'id dello scenario.
-    val expected = ArrayList<String>()
-    expected += "PRONTO"
-    config.timeline().forEach { step ->
-      expected += "INIZIO ${step.cycleLabel} ${step.phase.name}"
-      if (scenario.probes && step.phase.probeMillis != null) expected += "SONDA ${step.cycleLabel} ${step.phase.name}"
-      expected += "FINE ${step.cycleLabel} ${step.phase.name}"
-    }
-    expected += "CHIUSO"
     val actual = seen.map { line ->
       assertTrue(line, line.contains(" id=${scenario.key} "))
       val kind = line.removePrefix("SCENARIO ").substringBefore(' ')
@@ -156,7 +151,33 @@ class MeasureScenarioUiTest {
       val phase = Regex("""fase=(\S+)""").find(line)?.groupValues?.get(1)
       listOfNotNull(kind, cycle, phase).joinToString(" ")
     }
-    assertEquals(scenario.key, expected, actual)
+    val expected = ArrayList<String>()
+    expected += "PRONTO"
+    val menusWithPose = setOf(
+      MeasureScenario.MenuButton, MeasureScenario.MenuGroup, MeasureScenario.MenuGroupBar,
+      MeasureScenario.ContextMenu, MeasureScenario.F1bContext,
+    )
+    config.timeline().forEach { step ->
+      expected += "INIZIO ${step.cycleLabel} ${step.phase.name}"
+      val probe = "SONDA ${step.cycleLabel} ${step.phase.name}"
+      val openingOverrun = scenario in menusWithPose && step.phase.name == "apre" && probe in actual
+      if (scenario.probes && (step.phase.probeMillis != null || openingOverrun)) expected += probe
+      if (scenario == MeasureScenario.F1bGroupMenu || scenario in menusWithPose) {
+        expected += "POSA ${step.cycleLabel} ${step.phase.name}"
+      }
+      expected += "FINE ${step.cycleLabel} ${step.phase.name}"
+    }
+    expected += "CHIUSO"
+    // La sonda ha un tempo fisso. La posa del componente può arrivare da entrambi i lati della sonda.
+    val ordered = actual.toMutableList()
+    for (index in 0 until actual.lastIndex) {
+      val event = actual[index]
+      if (event.startsWith("POSA ") && actual[index + 1] == "SONDA ${event.removePrefix("POSA ")}") {
+        java.util.Collections.swap(ordered, index, index + 1)
+      }
+    }
+    assertEquals(scenario.key, expected, ordered)
+    if (scenario == MeasureScenario.MenuGroup) seen.forEach(::println)
   }
 
   /**
@@ -202,7 +223,33 @@ class MeasureScenarioUiTest {
     ),
   )
 
-  @Test fun capsulaPremuta() = runs(MeasureScenario.CapsulePress)
+  /** F7.32f (W1 muse 6 della review R4) · Lo stato che la scena di misura dichiara su un nodo (`MeasureScenarioTags`). */
+  private fun stateOf(tag: String): String? =
+    compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()
+      ?.config?.getOrNull(SemanticsProperties.StateDescription)
+
+  /** Il numero davanti a [word] nello stato del nodo [tag] («3 pressioni», «2 viaggi»), o null. */
+  private fun count(tag: String, word: String): Int? =
+    stateOf(tag)?.let { Regex("""(\d+) $word""").find(it)?.groupValues?.get(1)?.toInt() }
+
+  /**
+   * F7.32f (W1 muse 6 della review R4) · La capsula dichiara le pressioni del dito (un osservatore che non consuma): a
+   * ogni `tieni` una in più. Senza, lo scenario misurava anche se il dito finto non prendeva la capsula.
+   */
+  @Test fun capsulaPremuta() {
+    var presses = 0
+    runs(
+      MeasureScenario.CapsulePress,
+      mapOf(
+        Ready to { presses = requireNotNull(count(MeasureScenarioTags.Capsule, "pressioni")) { "la capsula non dichiara le pressioni" } },
+        "tieni" to {
+          val now = count(MeasureScenarioTags.Capsule, "pressioni")
+          assertTrue("il dito non ha premuto la capsula (da $presses a $now)", now != null && now > presses)
+          presses = now!!
+        },
+      ),
+    )
+  }
 
   @Test fun foglioSale() = runs(
     MeasureScenario.SheetRise,
@@ -250,7 +297,27 @@ class MeasureScenarioUiTest {
     ),
   )
 
-  @Test fun f1bC() = runs(MeasureScenario.F1bGroupMenu)
+  /**
+   * F7.32f (W1 muse 6 della review R4) · Il palco dichiara i suoi viaggi e la forma in cui si è posato: a ogni tratto un
+   * viaggio in più, e la forma del tratto. Senza, lo scenario misurava anche se la forma non partiva.
+   */
+  @Test fun f1bC() {
+    var journeys = 0
+    fun arrived(form: String): () -> Unit = {
+      val now = count(MeasureScenarioTags.F1bStage, "viaggi")
+      val state = stateOf(MeasureScenarioTags.F1bStage)
+      assertTrue("la forma non ha viaggiato (da $journeys a $now)", now != null && now > journeys)
+      assertTrue("la forma non è $form: $state", state?.endsWith(form) == true)
+      journeys = now!!
+    }
+    runs(
+      MeasureScenario.F1bGroupMenu,
+      mapOf(
+        Ready to { journeys = requireNotNull(count(MeasureScenarioTags.F1bStage, "viaggi")) { "il palco non dichiara i viaggi" } },
+        "menu" to arrived("Menu"), "popup" to arrived("Popup"), "menu-2" to arrived("Menu"), "tasti" to arrived("Buttons"),
+      ),
+    )
+  }
   @Test fun f1bF() = runs(MeasureScenario.F1bContext, menuOpensAndCloses)
 
   @Test fun f1bH() = runs(

@@ -73,7 +73,10 @@ class F8BalanceTest {
         // F7.32: il lavoro in sottofondo sull'orologio della prova, per le scene che il frammento dichiara (`@sottofondo`).
         harness.awaitsBackground = file?.background?.contains(scene.id) == true
         // F7.29: le scene che arrivano da fili propri (la memoria di F9.3) aspettano di essere pronte ([Ready]).
-        BalanceRuns.measureNewElement(harness, scene, file?.margins?.get(scene.id) ?: 0, Ready[scene.id])
+        // F7.32e: le scene col loro gesto ([Gestures]); le altre trascinano dal centro in su.
+        BalanceRuns.measureNewElement(
+          harness, scene, file?.margins?.get(scene.id) ?: 0, Ready[scene.id], Gestures[scene.id] ?: BalanceGesture.Vertical,
+        )
       } catch (error: Throwable) {
         problems += "$name/${scene.id}: la scena non si misura al PC (${error.javaClass.simpleName}: ${error.message?.take(300)}). " +
           "Se è così per natura, righe NV col motivo nel frammento"
@@ -144,9 +147,26 @@ class F8BalanceTest {
       // La pagina «Cosa ricordo di te» apre la memoria e ci scrive i ricordi della scena (gli stessi fili): fino ad allora
       // il segnaposto, con lo stesso titolo e «apro la memoria…».
       "ricordi-pagina" to { nodes -> nodes.hasText("Cosa ricordo di te") && !nodes.hasText("apro la memoria") },
+      // F7.32e · Il confronto arriva quando le due foto sono decodificate (su IO): il gesto parte dalla sua tendina.
+      "confronto-tendina" to { nodes -> nodes.hasDescription(CompareDivider) },
+    )
+
+    /** La tendina del confronto prima e dopo di F8.15 (`FluidBeforeAfterLabels.divider` di serie). */
+    private const val CompareDivider = "Confronto prima e dopo"
+
+    /**
+     * F7.32e (W1 sol 4 della review R4) · Le scene col loro gesto: il trascinamento verticale di serie non muove la tendina
+     * di `confronto-tendina`, che si sposta solo in orizzontale dalla sua linea, e la posa dopo il gesto non ne misurava il
+     * rilascio. Il copione controlla che la tendina si sia spostata.
+     */
+    internal val Gestures: Map<String, BalanceGesture> = mapOf(
+      "confronto-tendina" to BalanceGesture.beforeAfter(CompareDivider),
     )
 
     private fun List<SemanticsNode>.hasText(part: String): Boolean =
       any { node -> node.config.getOrNull(SemanticsProperties.Text)?.any { part in it.text } == true }
+
+    private fun List<SemanticsNode>.hasDescription(part: String): Boolean =
+      any { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.any { part in it } == true }
   }
 }

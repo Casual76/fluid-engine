@@ -69,7 +69,7 @@ class FluidFeedbackR3Test {
 
   @Test
   fun forgettingTheDraftDeletesTheWorkingScreenshot() {
-    val state = FluidFeedbackState(config, lab = null, diagnostics = null)
+    val state = FluidFeedbackState(config, lab = null, diagnostics = null, cacheDir = context.cacheDir)
     val shot = File(FluidFeedbackFile.workDir(context), "screenshot-1.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
     // Lo screenshot è nella bozza ma spento: la segnalazione parte senza, poi la bozza si dimentica.
     state.update { it.copy(description = "Lento", screenshot = shot, includeScreenshot = false) }
@@ -82,7 +82,7 @@ class FluidFeedbackR3Test {
   fun forgettingTheDraftLeavesTheAppsOwnFiles() {
     // Un file dell'app messo nella bozza da lei, fuori dalla cartella di lavoro: non è nostro, resta.
     val own = File(context.cacheDir, "mia-immagine.png").apply { writeBytes(byteArrayOf(1)) }
-    val state = FluidFeedbackState(config, lab = null, diagnostics = null)
+    val state = FluidFeedbackState(config, lab = null, diagnostics = null, cacheDir = context.cacheDir)
     state.update { it.copy(screenshot = own) }
     state.discard()
     assertTrue(own.exists())

@@ -79,6 +79,8 @@ internal data class BalanceRow(
   val version: String,
   val proof: String,
   val reason: String,
+  /** F7.32f · La cadenza scritta nel motivo («registrazioni in N fotogrammi su M», o «in N–K»), se c'è. */
+  val cadence: IntRange? = null,
 ) {
   val where: String get() = "$file:$line"
 
@@ -135,6 +137,31 @@ internal object GlassBalanceRegistry {
   private val ProofName = Regex("""\b[A-Z]\w*Test\b""")
 
   /** F7.32d · Le colonne che a riposo devono essere zero, salvo una cadenza dichiarata. */
+  /** F7.32f · La cadenza scritta in un motivo: «registrazioni in 80 fotogrammi su 125», o «in 0–34 fotogrammi su 125». */
+  private val CadenceField = Regex("""registrazioni in (\d+)(?:[–-](\d+))? fotogrammi su (\d+)""")
+
+  /** F7.32f · I nomi di prova («…Test») scritti in un motivo. */
+  fun namedProofs(reason: String): List<String> = ProofName.findAll(reason).map { it.value }.toList()
+
+  /** F7.32f · I pacchetti delle prove JVM del sample in cui si cerca una prova per nome. */
+  private val ProofPackages = listOf(
+    "dev.antigravity.fluidengine.sample.bilanci", "dev.antigravity.fluidengine.sample",
+    "dev.antigravity.fluidengine.sample.measure", "dev.antigravity.fluidengine.sample.novita",
+  )
+
+  /**
+   * F7.32f (W1 muse 5 della review R4) · Se [name] è una prova che c'è: una classe delle prove JVM del sample
+   * (`Class.forName`, senza inizializzarla), o una prova strumentata, che non è nel classpath delle prove JVM: il suo file
+   * in `src/androidTest`. Fino a F7.32e bastava che il nome finisse con «Test», e una prova inventata passava.
+   */
+  fun proofExists(name: String): Boolean {
+    if (!ProofName.matches(name)) return false
+    val loader = GlassBalanceRegistry::class.java.classLoader
+    if (ProofPackages.any { runCatching { Class.forName("$it.$name", false, loader) }.isSuccess }) return true
+    val instrumented = java.io.File("src/androidTest")
+    return instrumented.isDirectory && instrumented.walkTopDown().any { it.isFile && it.name == "$name.kt" }
+  }
+
   private val QuietColumns = listOf(BalanceColumn.Captures, BalanceColumn.Factories, BalanceColumn.Effects, BalanceColumn.Redraws)
 
   /**
@@ -207,21 +234,26 @@ internal object GlassBalanceRegistry {
       val version = fields[2 + columns.size]
       if (!Version.matches(version)) fail("versione «$version» non valida (per esempio F7.28)")
       val proof = fields[3 + columns.size]
-      // F7.32d · Il posto dove si verifica davvero: «tablet», o il nome di una prova («…Test»). Fino a F7.32c bastava che il
-      // motivo contenesse «NV».
-      if (values.values.any { it == BalanceValue.NotVerifiable } && !reason.contains("tablet", ignoreCase = true) &&
-        !ProofName.containsMatchIn(reason)) {
-        fail("una colonna NV vuole nel motivo dove si verifica (per esempio «sul tablet», o il nome della prova)")
+      // F7.32d · Il posto dove si verifica davvero. F7.32f (W1 muse 5 della review R4): il nome della prova che la verifica
+      // («…Test», e `GlassBalanceRegistryTest` controlla che esista); «tablet» da solo non basta più.
+      if (values.values.any { it == BalanceValue.NotVerifiable } && !ProofName.containsMatchIn(reason)) {
+        fail("una colonna NV nomina nel motivo la prova che la verifica (per esempio BalanceNotVerifiableTest)")
+      }
+      val cadence = CadenceField.find(reason)?.let { m ->
+        val low = m.groupValues[1].toInt()
+        low..(m.groupValues[2].takeIf(String::isNotEmpty)?.toInt() ?: low)
       }
       // F7.32d · A riposo zero vuol dire zero (le pose di F8 e F9): un tetto sopra zero di catture, fabbriche, filtri o
-      // ridisegni dice nel motivo la cadenza della scena. Fino a F7.32c le righe «ferma» avevano 2, 3, 3 e 3.
+      // ridisegni dice nel motivo la cadenza della scena. Fino a F7.32c le righe «ferma» avevano 2, 3, 3 e 3. F7.32f: la
+      // cadenza misurata, «registrazioni in N fotogrammi su M» (o «in N–K»), che la misura controlla; fino a F7.32e bastava
+      // la parola «cadenza».
       if ((name.startsWith("f8p") || name.startsWith("f9p")) && phase.startsWith("posa") &&
-        QuietColumns.any { ((values[it] as? BalanceValue.Ceiling)?.value ?: 0L) > 0L } && !reason.contains("cadenza")
+        QuietColumns.any { ((values[it] as? BalanceValue.Ceiling)?.value ?: 0L) > 0L } && cadence == null
       ) {
-        fail("a riposo zero vuol dire zero: un tetto sopra zero nella posa vuole nel motivo la «cadenza» (che cosa lavora, quanto)")
+        fail("a riposo zero vuol dire zero: un tetto sopra zero nella posa vuole nel motivo la cadenza misurata («registrazioni in N fotogrammi su M»)")
       }
       if (rows.any { it.id == id && it.phase == phase }) fail("riga doppia per $id $phase")
-      rows += BalanceRow(name, line, id, phase, values, version, proof, reason)
+      rows += BalanceRow(name, line, id, phase, values, version, proof, reason, cadence)
     }
     return BalanceFile(name, rows, expected, margins, defects, background)
   }

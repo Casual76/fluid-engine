@@ -60,6 +60,15 @@ sull'elemento che si ascoltava (R1, 26 novembre 2026). All'avvio del servizio la
 (`restoreOnStart`): riaprendo l'app la lezione c'è e non suona da sola. La ripresa di sistema (Play sulle cuffie con l'app
 chiusa, `onPlaybackResumption`) riparte da lì.
 
+**Quanto costa salvarla** (R4). L'elenco si scrive **solo quando cambia**, e **fuori dal filo principale**: la copia della
+coda si prende sul principale (i `MediaItem` sono immutabili), il JSON e la scrittura vanno su un filo delle scritture
+del modulo, in fila. Ogni 5 secondi, a ogni salto e a ogni cambio di elemento si scrivono solo l'elemento e il punto, due
+valori in un file piccolo (`fluid-playback`); la coda ha un file suo (`fluid-playback-coda`). Prima ogni salvataggio
+rifaceva il JSON di tutta la coda sul principale (con 3 000 elementi 4–7 ms al PC, qualche fotogramma su un telefono, ogni
+5 secondi), e ogni `apply()` riscriveva su disco anche la coda. Una coda salvata prima di R4 si legge ancora e passa al
+file suo. Resta sul principale la lettura all'avvio del servizio (`restoreOnStart`) e alla ripresa: una volta, non a
+ogni fotogramma.
+
 **Chi si collega** (R1, 26 novembre 2026). Il servizio è esportato perché lo trovino il sistema, l'orologio e l'auto, ma
 non risponde a tutti allo stesso modo:
 
@@ -109,7 +118,9 @@ dopo il suo minuto, e quello a fine elemento; gli elementi che arrivano da un co
 che fa il giro in `MediaItem` resta uguale; la coda ricordata torna ferma e la ripresa la propone; la coda cambiata da ferma
 si ricorda, quella svuotata si dimentica, e un elemento senza indirizzo non sposta il punto di ripresa (R1); la
 configurazione dell'app (niente ripresa, salti da 30 s); lo stato del controllo sul lettore; la coda ricordata senza
-durate che si salta lo stesso, senza suonare né prepararsi (R3). Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
+durate che si salta lo stesso, senza suonare né prepararsi (R3). `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
+JSON una volta sola e fuori dal filo principale anche con salti e cambi di elemento, una coda nuova prende il posto della
+vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
 
 ## Dove guardare
 

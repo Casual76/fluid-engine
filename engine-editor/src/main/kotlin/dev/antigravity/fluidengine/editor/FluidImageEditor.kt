@@ -54,7 +54,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.editor.icons.AspectRatio
 import dev.antigravity.fluidengine.editor.icons.Compare
 import dev.antigravity.fluidengine.editor.icons.Crop
@@ -94,6 +93,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 
@@ -309,7 +309,7 @@ private fun EditorSecondBar(
         Text(
           strings.reset.uppercase(),
           color = if (changed) scheme.primary else Color.Transparent,
-          fontSize = 13.sp,
+          style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier
             .testTag(FluidImageEditorTags.Reset)
@@ -320,7 +320,7 @@ private fun EditorSecondBar(
         Text(
           strings.adjust.uppercase(),
           color = scheme.onBackground.copy(alpha = EditorChromeLook.TitleInk),
-          fontSize = 13.sp,
+          style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
           modifier = Modifier.semantics { heading() },
         )
@@ -407,7 +407,7 @@ private fun EditorPhotoLabel(state: FluidImageEditorState, strings: FluidImageEd
       .padding(horizontal = 10.dp, vertical = 4.dp),
   ) {
     FluidGlassContentTransition(text) { t ->
-      Text(t, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+      Text(t, color = Color.White, style = FluidTextStyles.uppercaseCaption)
     }
   }
 }
@@ -464,7 +464,7 @@ private fun EditorAspectPanel(
         Text(
           strings.aspectName(a).uppercase(),
           color = if (chosen) scheme.onBackground else scheme.onBackground.copy(alpha = 0.55f),
-          fontSize = 13.sp,
+          style = MaterialTheme.typography.labelMedium,
           fontWeight = FontWeight.SemiBold,
           textAlign = TextAlign.Center,
           modifier = Modifier
@@ -525,7 +525,7 @@ private fun ModeItem(state: FluidImageEditorState, mode: FluidEditorMode, icon: 
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     FluidIcon(icon, null, tint = ink, size = 22.dp)
-    Text(label, color = ink, fontSize = 11.sp, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)
+    Text(label, color = ink, style = MaterialTheme.typography.labelSmall, fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal)
   }
 }
 

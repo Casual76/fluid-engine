@@ -84,7 +84,7 @@ internal class FluidNotifyGate(
   private val maxPerWindow: Int = FluidNotifyProfile.MaxPostsPerSecond,
   private val windowMs: Long = FluidNotifyProfile.RateWindowMs,
 ) {
-  private class Pending(var notBefore: Long, var action: () -> Unit)
+  private class Pending(var notBefore: Long, var group: String?, var action: () -> Unit)
 
   private val pending = LinkedHashMap<String, Pending>()
   private val stamps = ArrayDeque<Long>()
@@ -105,14 +105,15 @@ internal class FluidNotifyGate(
    * Esegue [action] appena il ritmo lo permette, e non prima di [notBefore]. Se un'azione con la stessa [key] aspetta già,
    * la sostituisce e tiene il suo posto; il [notBefore] resta il più vicino dei due.
    */
-  fun submit(key: String, notBefore: Long = clock(), action: () -> Unit) {
+  fun submit(key: String, notBefore: Long = clock(), group: String? = null, action: () -> Unit) {
     val old = pending[key]
     if (old != null) {
       old.action = action
+      old.group = group
       old.notBefore = minOf(old.notBefore, notBefore)
       coalesced++
     } else {
-      pending[key] = Pending(notBefore, action)
+      pending[key] = Pending(notBefore, group, action)
     }
     drain()
   }
@@ -120,6 +121,11 @@ internal class FluidNotifyGate(
   /** Toglie l'azione [key] dalla fila, se aspetta. */
   fun cancel(key: String) {
     pending.remove(key)
+  }
+
+  /** Toglie tutte le azioni in fila per il gruppo [group]. */
+  fun cancelGroup(group: String) {
+    pending.values.removeAll { it.group == group }
   }
 
   /** Vero se l'azione [key] aspetta il suo turno. */

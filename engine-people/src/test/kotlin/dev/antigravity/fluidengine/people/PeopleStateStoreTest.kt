@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.people
 
 import dev.antigravity.fluidengine.people.testing.MemoryPersonVault
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -54,6 +55,27 @@ class PeopleStateStoreTest {
     val store = PeopleStateStore(file, vault)
     assertEquals(0, store.load().cursor)
     assertNotNull(store.setAside)
+  }
+
+  @Test
+  fun transientVaultFailurePreservesTheCompletePeopleState() {
+    val vault = MemoryPersonVault()
+    val bytes = written(vault)
+    var unavailable = true
+    val flaky = object : PersonVault by vault {
+      override fun open(role: PersonKeyRole, sealed: ByteArray, aad: ByteArray): ByteArray {
+        if (unavailable) throw IOException("Keystore temporaneamente indisponibile")
+        return vault.open(role, sealed, aad)
+      }
+    }
+    val store = PeopleStateStore(file, flaky)
+    assertTrue(runCatching { store.reload() }.exceptionOrNull() is IOException)
+    assertNull(store.setAside)
+    assertArrayEquals(bytes, file.readBytes())
+    unavailable = false
+    val recovered = store.reload()
+    assertEquals(42, recovered.cursor)
+    assertEquals(setOf("casella-di-qualcuno"), recovered.blocked)
   }
 
   @Test

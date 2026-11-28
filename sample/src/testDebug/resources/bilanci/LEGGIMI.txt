@@ -16,8 +16,10 @@ Una riga
 
 Le fasi: entrata, moto (o moto:<tratto>), posa (o posa:<tratto>), uscita, rilascio. Ogni elemento disponibile le ha
 tutte e cinque; un elemento senza moto proprio ha la riga moto con «-» e il motivo.
-Gli elementi nuovi (F8, F9) e pdf-finto hanno anche posa:dopo (F7.32d), la posa dopo il gesto: il dito alzato, 1,2 s,
-l'assestamento e due campioni separati da 2 s, come la posa. La posa prima del gesto misura la scena appena montata;
+Gli elementi nuovi (F8, F9) e pdf-finto hanno anche posa:dopo (F7.32d), la posa dopo il gesto: il dito alzato, 1,2 s
+fissi (F7.32e: senza l'assestamento, che aspettava la fine del difetto da contare) e due campioni separati da 2 s, come
+la posa. Il gesto di serie trascina dal centro in su; una scena che si muove in un altro modo dichiara il suo
+(F8BalanceTest.Gestures: la tendina di confronto-tendina in orizzontale, e il copione controlla che si sia spostata). La posa prima del gesto misura la scena appena montata;
 quella dopo chi, dopo il rilascio, continua a lavorare (il righello di F7.24b prima della correzione disegnava a
 120 fps per 2,4 s, un'animazione partita col tocco che non si ferma).
 
@@ -35,13 +37,26 @@ Le colonne
 Un numero è un tetto; «-» vuol dire che in quella fase la colonna non si misura; «NV» che al PC non si può verificare
 (il motivo dice dove si verifica: «tablet», o il nome della prova che misura davvero, «…Test»; dal F7.32d «NV» nel
 motivo da solo non basta). Le scene di F8 e F9 tutte NV le prova a montare BalanceNotVerifiableTest a ogni corsa:
-se il montaggio riesce cade, «la scena ora si misura: togliere NV», e stampa le righe misurate da scrivere.
+se il montaggio riesce cade, «la scena ora si misura: togliere NV», e stampa le righe misurate da scrivere. Dal F7.32e
+la NV la conferma solo la causa nota della scena (NotVerifiableVerdict.KnownCauses), col lavoro in sottofondo sempre
+sull'orologio della prova (anche col PC carico); un'altra causa fa cadere la prova. Dal F7.32f il motivo di una riga
+NV nomina la prova che la verifica («…Test»: BalanceNotVerifiableTest, o una prova strumentata), «tablet» da solo non
+basta, e GlassBalanceRegistryTest controlla che quella prova ci sia davvero (una classe delle prove, o un file in
+src/androidTest). Lo stesso per la colonna «prova» di ogni riga: una prova inventata non passa per il suo nome.
 
 Le pose (F7.32d). Nelle pose (posa, posa:dopo) il banco disegna ogni fotogramma (fino a F7.32c uno ogni 25: un
 ridisegno a ogni fotogramma ne contava 5 invece di 125). Nei frammenti di F8 e F9 il tetto della posa è la misura:
 zero resta zero, come in vetro.bilancio, e un tetto sopra zero di catture, fab, fx o rid vuole nel motivo la
-«cadenza» (che cosa lavora a riposo, e quanto), se no il registro non si legge. Un lavoro in sottofondo che arriva
+cadenza misurata: «registrazioni in N fotogrammi su M», o «in N–K» (F7.32f; prima bastava la parola «cadenza»). La
+misura la controlla: i fotogrammi della posa in cui qualcosa si registra devono stare lì dentro, se no la riga cade. Un lavoro in sottofondo che arriva
 nella posa non è una cadenza: la scena va dichiarata @sottofondo, o aspettata con F8BalanceTest.Ready.
+Una cadenza che dipende dall'ora del sistema si scrive come intervallo, e il motivo dice perché: il respiro dei
+segnaposto prende la fase dall'ora, e una volta ogni 3,6 s si gira a metà fra due fotogrammi (stati di F8.1,
+«in 124–125 fotogrammi su 125», F7.32g).
+
+La barriera al tetto (F7.32f). L'attesa del lavoro in sottofondo (@sottofondo) ha un tetto di 10 s per fotogramma. Se
+arriva al tetto, il lavoro non è finito e la misura andrebbe avanti sul tempo vero: dal F7.32f è una violazione
+(«…/barriera, il lavoro in sottofondo: N attese arrivate al tetto»), e la riga cade invece di decidere in silenzio.
 
 Un difetto vero trovato da una invariante (che non ha un tetto da alzare) si scrive così, finché non si corregge:
   @difetto <id> <fase> <chiave> | <motivo>   la violazione di <id> in <fase> che contiene <chiave> si stampa e non cade
@@ -84,16 +99,21 @@ L'ordine e il tempo vero (F7.32). Le regole del banco, perché una riga dica la 
   - ogni scena ha la sua memoria della prima volta (LocalFluidFirstUseMemory, F7.32d). Quella di serie dura quanto il
     processo, e il benvenuto di F8.11 si segna come visto quando compare: una prova di prima che l'aveva aperto toglieva
     il foglio alla scena dopo (benvenuto, 3 nodi o 4 secondo l'ordine delle classi);
-  - per le scene che il loro frammento dichiara con @sottofondo (F8.4 griglia-file, F8.9, F8.17 scanner-fila e
-    leggi-testo, F8.21, F8.22 cerca-in-pampa, F8.26 salute, F9.1 pampai-assente, F9.2 ricerca-tool), prima di ogni fotogramma il banco aspetta che Dispatchers.Default e IO abbiano finito (BackgroundWork): il
+  - per le scene che il loro frammento dichiara con @sottofondo (F8.4 griglia-file, F8.9, F8.17 scanner, scanner-fila e
+    leggi-testo, F8.21, F8.22 cerca-in-pampa, ricerca-significato e ricerca-note, F8.26 salute, F9.1 pampai-assente, F9.2 ricerca-tool;
+    dal F7.32g anche F8.7 pagina-brano, F8.10 immagini-tre-formati e prepara-foto, F8.15 modifica-subito e
+    foto-profilo-tonda, F8.20 rete-condizioni, F8.26 mappa-disegno, salute-fonti e salute-permessi, F9.1 pampai-chiedi,
+    F9.3 ricordi-misure; da R4 F8.25 widget-vetrina), prima di ogni fotogramma il banco aspetta che Dispatchers.Default e IO abbiano finito (BackgroundWork): il
     lavoro in sottofondo della scena arriva al fotogramma dopo, a ogni corsa, come sul telefono. Dal F7.32c anche i fili
-    propri dell'engine (fluid-ocr, fluid-search-*, fluid-embedder); le attese in tempo vero su un filo proprio (una
-    fotocamera finta) restano all'assestamento. I motori finti di F8.21 nel banco girano sul filo principale
-    (LocalDemoSyncDispatcher). Le decisioni di cattura del vetro (la cattura tenuta, 110 ms) seguono l'orologio della
+    propri dell'engine (fluid-ocr, fluid-search-*, fluid-embedder); le attese in tempo vero su un filo proprio restano
+    all'assestamento. I motori finti nel banco girano sul filo principale (LocalDemoSyncDispatcher): la sincronia di
+    F8.21 (F7.32c), la capsula della rete di F8.20 e la fotocamera finta dello scanner di F8.17 (F7.32g). Le decisioni di cattura del vetro (la cattura tenuta, 110 ms) seguono l'orologio della
     prova (GlassCaptureClock, F7.32c). Una scena con lavoro in sottofondo la
     dichiara, e il pacchetto misura di nuovo le sue righe: con la barriera il sottofondo arriva sempre dentro l'entrata.
-BalanceOrderTest lo prova: un timbro lasciato a 4 s da una prova di prima, e un PC carico (i fili in sottofondo occupati
-1,5 s quando entra una scena), non cambiano le righe. Con FLUID_BILANCI_ORDINE=1 fa anche gli ordini completi.
+BalanceOrderTest lo prova: un timbro lasciato a 4 s da una prova di prima, e un PC carico, non cambiano le righe. Il PC
+carico (F7.32g, su tutte le scene di F8): per le scene @sottofondo i fili in sottofondo occupati 1,5 s quando entra la
+scena; per le altre il sottofondo fermo dall'entrata fino alla posa, così un lavoro non dichiarato cade nella posa a ogni
+corsa; e 3 ms veri di sonno prima di ogni passo dell'orologio. Con FLUID_BILANCI_ORDINE=1 fa anche gli ordini completi.
 
 Se una riga diventa rossa
   1. Leggere il messaggio: dice elemento, fase, colonna, misura e tetto (e la riga misurata intera nell'uscita della

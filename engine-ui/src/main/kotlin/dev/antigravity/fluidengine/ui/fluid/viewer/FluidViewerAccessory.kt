@@ -51,10 +51,47 @@ fun FluidViewerPageAccessory(content: @Composable BoxScope.() -> Unit) {
   }
 }
 
+/**
+ * F7.33d · Un livello della pagina del visore **nello spazio dello schermo**, grande quanto il visore: sopra la foto e
+ * sopra il telaio (dalla F7.33d2: sotto, la striscia della barra in alto lo copriva), sotto il pannello informazioni e i
+ * modali. Il vetro che ci sta campiona la pagina del visore, come i tasti del telaio e l'accessorio
+ * ([FluidViewerPageAccessory]); dentro la foto, invece, un vetro non ha la pagina sotto di sé (la foto è la sorgente
+ * stessa) e sul Tab S9 il menu della selezione di «Leggi testo» restava del tema sopra la carta bianca (1,7:1). Non
+ * segue lo zoom né si ritira con le barre: chi ci disegna si mette dove serve (per esempio sopra una parola della foto
+ * ingrandita, con le coordinate del suo nodo). Vale solo per la pagina ferma.
+ *
+ * @return vero se il contenuto va nel livello; falso fuori dal visore, dove il chiamante lo disegna al suo posto.
+ */
+@Composable
+fun FluidViewerPageLayer(content: @Composable BoxScope.() -> Unit): Boolean {
+  val page = LocalViewerPage.current ?: return false
+  val accessories = LocalViewerAccessories.current ?: return false
+  val current = rememberUpdatedState(content)
+  val stable: @Composable BoxScope.() -> Unit = remember(current) { { current.value(this) } }
+  DisposableEffect(accessories, page.index, stable) {
+    accessories.setLayer(page.index, stable)
+    onDispose { accessories.removeLayer(page.index, stable) }
+  }
+  return true
+}
+
 /** Gli accessori delle pagine composte, uno per pagina; il telaio mostra quello della pagina corrente. */
 @Stable
 internal class ViewerAccessories {
   private val blocks = mutableStateMapOf<Int, @Composable BoxScope.() -> Unit>()
+
+  /** F7.33d · I livelli dello schermo delle pagine ([FluidViewerPageLayer]), uno per pagina. */
+  private val layers = mutableStateMapOf<Int, @Composable BoxScope.() -> Unit>()
+
+  fun layerOf(index: Int): (@Composable BoxScope.() -> Unit)? = layers[index]
+
+  fun setLayer(index: Int, block: @Composable BoxScope.() -> Unit) {
+    layers[index] = block
+  }
+
+  fun removeLayer(index: Int, block: @Composable BoxScope.() -> Unit) {
+    if (layers[index] === block) layers.remove(index)
+  }
 
   fun of(index: Int): (@Composable BoxScope.() -> Unit)? = blocks[index]
 
@@ -96,6 +133,18 @@ internal fun BoxScope.ViewerAccessory(
     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
     .padding(start = 14.dp, end = 14.dp, bottom = viewerBottomCapsuleTop() + 12.dp)
     .graphicsLayer { alpha = shown }, contentAlignment = Alignment.BottomEnd) {
+    CompositionLocalProvider(LocalGlassBackdrop provides backdrop, LocalFluidCanvasBackdrop provides null) { block() }
+  }
+}
+
+/**
+ * F7.33d · Il livello dello schermo della pagina [index] ([FluidViewerPageLayer]), grande quanto il visore. Il vetro che
+ * ci sta campiona [backdrop], la pagina del visore.
+ */
+@Composable
+internal fun BoxScope.ViewerPageLayer(accessories: ViewerAccessories, index: Int, backdrop: GlassBackdropState) {
+  val block = accessories.layerOf(index) ?: return
+  Box(Modifier.matchParentSize()) {
     CompositionLocalProvider(LocalGlassBackdrop provides backdrop, LocalFluidCanvasBackdrop provides null) { block() }
   }
 }

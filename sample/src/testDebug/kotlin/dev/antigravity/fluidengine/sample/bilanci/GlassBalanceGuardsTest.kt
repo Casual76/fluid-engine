@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sample.GlassBenchDevice
 import dev.antigravity.fluidengine.sample.GlassBenchHeap
+import dev.antigravity.fluidengine.ui.fluid.FluidBeforeAfter
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -59,6 +62,9 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.rememberCanvasBac
 import dev.antigravity.fluidengine.ui.glass.backdrop.drawPlainBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.blur
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -507,6 +513,141 @@ class GlassBalanceGuardsTest {
     assertTrue("la mutazione deve cadere nella posa dopo il gesto: $problems", problems.any { it.startsWith("gesto/posa:dopo") && "rid" in it })
     assertTrue("e nella posa prima del gesto non si vede (il copione di prima la lasciava passare): $problems",
       problems.none { it.startsWith("gesto/posa (") })
+  }
+
+  // ---- F7.32e · La posa dopo il gesto a un istante fisso, e il gesto orizzontale ---------------------------------------
+
+  /** Le due pose della lastra, a zero: la base di un elemento che dopo il gesto sta fermo. */
+  private val zeroPoses = GlassBalanceRegistry.parse(
+    "prova.bilancio",
+    "gesto posa 9 9 9 0 999999 9999 0 0 0 - F7.32e GlassBalanceGuardsTest | la lastra ferma prima del gesto\n" +
+      "gesto posa:dopo 9 9 9 0 999999 9999 0 0 0 - F7.32e GlassBalanceGuardsTest | la lastra ferma dopo il gesto",
+  )
+
+  private fun poseProblems(meter: GlassBalanceMeter) =
+    meter.compare(zeroPoses, "gesto").filter { it.startsWith("gesto/posa") && "senza riga" !in it }
+
+  /**
+   * La lastra su cui si trascina il dito; dal rilascio scivola di 120 px in 2 s e poi si ferma: il vetro ricattura a ogni
+   * fotogramma per 2 s, poi sta fermo (un componente che dopo il gesto «si assesta» col suo vetro, troppo a lungo).
+   */
+  @Composable
+  private fun RecapturesForTwoSeconds() {
+    var released by remember { mutableStateOf(false) }
+    val x = remember { Animatable(0f) }
+    LaunchedEffect(released) { if (released) x.animateTo(120f, tween(2_000, easing = LinearEasing)) }
+    Stage { backdrop ->
+      Box(Modifier.fillMaxSize().pointerInput(Unit) { detectDragGestures(onDragEnd = { released = true }) { _, _ -> } }) {
+        Slab(backdrop, x = x.value.roundToInt())
+      }
+    }
+  }
+
+  /**
+   * F7.32e (W1 sol 4 della review R4) · Un componente che dopo il rilascio ricattura il vetro per 2 s e poi smette. Fino a
+   * F7.32d la posa dopo il gesto partiva dopo l'assestamento, che aspettava (fino a 6 s) che catture e fabbriche
+   * smettessero di cambiare: cioè la fine del difetto, e la riga restava a zero. Ora la posa parte a un istante fisso, 1,2 s
+   * dopo il rilascio ([BalanceRuns.ReleaseToPoseMillis]), e la ricattura ci cade dentro.
+   */
+  @Test
+  fun unaRicatturaCheDopoIlRilascioDuraDueSecondiCadeNellaPosaDopo() {
+    // Il rosso: col copione di F7.32d (l'assestamento dopo il gesto) la ricattura finisce prima della posa, e la riga passa.
+    val before = BalanceRuns.measureElement(harness, "gesto", 0, settleAfterGesture = true) { RecapturesForTwoSeconds() }
+    assertEquals("col copione di F7.32d la posa dopo il gesto non vede la ricattura", emptyList<String>(), poseProblems(before))
+    val meter = BalanceRuns.measureElement(harness, "gesto", 0) { RecapturesForTwoSeconds() }
+    val after = checkNotNull(meter.results["posa:dopo"])
+    val problems = poseProblems(meter)
+    assertTrue(
+      "la ricattura deve cadere nella posa dopo il gesto (catture ${after[BalanceColumn.Captures]}): $problems",
+      problems.any { it.startsWith("gesto/posa:dopo") && "catture" in it },
+    )
+    assertEquals("prima del gesto la lastra è ferma", 0L, checkNotNull(meter.results["posa"]).getValue(BalanceColumn.Captures))
+  }
+
+  /** Un confronto prima e dopo (due colori pieni) con la sua tendina, sotto una lastra di vetro. */
+  @Composable
+  private fun Comparison() {
+    Stage { backdrop ->
+      Box(Modifier.fillMaxSize()) {
+        FluidBeforeAfter(
+          before = { Box(Modifier.fillMaxSize().background(Color(0xFFE0A050))) },
+          after = { Box(Modifier.fillMaxSize().background(Color(0xFF507FE0))) },
+        )
+        Slab(backdrop)
+      }
+    }
+  }
+
+  /**
+   * F7.32e (W1 sol 4 della review R4) · La tendina si trascina solo in orizzontale. Col gesto di serie (dal centro in su)
+   * non si sposta, e la riga di `confronto-tendina` non provava il suo rilascio: col controllo dello spostamento il copione
+   * lo dice. Col gesto orizzontale dalla sua linea la tendina si sposta.
+   */
+  @Test
+  fun ilGestoOrizzontaleSpostaLaTendinaEQuelloVerticaleNo() {
+    val horizontal = BalanceGesture.beforeAfter("Confronto prima e dopo")
+    val vertical = BalanceGesture("verticale", BalanceGesture.Vertical.start, BalanceGesture.Vertical.step, horizontal.moved)
+    val still = BalanceRuns.measureElement(harness, "tendina", 0, gesture = vertical) { Comparison() }
+    assertTrue("il gesto verticale non sposta la tendina: ${still.violations}", still.violations.any { "non si è spostata" in it })
+    val moved = BalanceRuns.measureElement(harness, "tendina", 0, gesture = horizontal) { Comparison() }
+    assertEquals("il gesto orizzontale la sposta", emptyList<String>(), moved.violations.filter { "il gesto" in it })
+  }
+
+  // ---- F7.32f · Le guardie che tacevano --------------------------------------------------------------------------------
+
+  /** Una lastra ferma; con [sleepMillis] la scena, quando entra, tiene occupato un filo di IO per quel tempo. */
+  @Composable
+  private fun BusyBackground(sleepMillis: Long) {
+    LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Thread.sleep(sleepMillis) } }
+    Stage { Slab(it) }
+  }
+
+  /**
+   * F7.32f (W1 muse 5 della review R4) · La barriera del lavoro in sottofondo ha un tetto (10 s): se un lavoro non finisce,
+   * l'attesa scade e la misura va avanti sul tempo vero. Fino a F7.32e `BackgroundWork.cappedWaits` contava le attese
+   * scadute e nessuno lo leggeva: la riga poteva decidere sul tempo vero in silenzio. Ora la misura le legge alla fine, e
+   * un'attesa al tetto è una violazione. Qui il tetto è 100 ms, e la scena tiene IO occupato 600 ms.
+   */
+  @Test
+  fun unAttesaAlTettoDellaBarrieraFaCadereLaMisura() {
+    BackgroundWork.capNanosForTesting = 100_000_000L
+    harness.awaitsBackground = true
+    try {
+      val base = BalanceRuns.measureElement(harness, "sottofondo", 0) { BusyBackground(sleepMillis = 10) }
+      assertEquals("base: nessuna attesa al tetto", emptyList<String>(), base.violations.filter { "al tetto" in it })
+      val stuck = BalanceRuns.measureElement(harness, "sottofondo", 0) { BusyBackground(sleepMillis = 600) }
+      assertTrue("un'attesa scaduta deve far cadere la misura: ${stuck.violations}", stuck.violations.any { "al tetto" in it })
+    } finally {
+      BackgroundWork.capNanosForTesting = null
+      harness.awaitsBackground = false
+    }
+  }
+
+  /**
+   * F7.32f (W1 muse 5 della review R4) · «A riposo zero vuol dire zero» chiedeva nel motivo la parola «cadenza», non una
+   * cadenza vera. Ora il motivo dice in quanti fotogrammi della posa qualcosa si registra, e la misura lo controlla: una
+   * lastra che respira a ogni fotogramma (125 su 125) non passa con una riga che dice 10.
+   */
+  @Test
+  fun unaCadenzaScrittaCheNonEQuellaMisurataCade() {
+    val breathing = mountAndRest("lastra che respira") {
+      Stage { backdrop ->
+        val alpha by rememberInfiniteTransition(label = "respiro").animateFloat(
+          0.2f, 1f, infiniteRepeatable(tween(600, easing = LinearEasing), RepeatMode.Reverse), label = "alpha",
+        )
+        Slab(backdrop, modifier = Modifier.drawBehind { drawRect(Color.White.copy(alpha = alpha)) })
+      }
+    }
+    fun rowSaying(frames: String) = GlassBalanceRegistry.parse(
+      "f8p99.bilancio",
+      "lastra posa 9 9 9 0 999999 9999 0 0 999 - F7.32f GlassBalanceGuardsTest | la cadenza del respiro, registrazioni in $frames fotogrammi su 125",
+    )
+    val measured = checkNotNull(breathing.cadences["posa"])
+    assertTrue("la lastra respira a ogni fotogramma ($measured)", measured >= 120)
+    assertEquals("la cadenza giusta passa", emptyList<String>(),
+      breathing.compare(rowSaying("$measured"), "lastra").filter { "posa" in it && "cadenza" in it })
+    val problems = breathing.compare(rowSaying("10"), "lastra").filter { "posa" in it }
+    assertTrue("una cadenza scritta diversa da quella misurata deve cadere: $problems", problems.any { "cadenza" in it })
   }
 
 }

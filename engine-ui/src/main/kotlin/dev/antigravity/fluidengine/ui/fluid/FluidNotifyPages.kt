@@ -10,10 +10,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -112,7 +114,7 @@ data class FluidNotifyPageLabels(
   val toFix: String = "Da sistemare",
   val ok: String = "A posto",
   /** Un tocco che doveva aprire le impostazioni di Android, ma nessuna pagina si è aperta (R2; in coda, con un valore di serie). */
-  val openFailed: String = "Non riesco ad aprire le impostazioni di Android da qui. Aprile tu: Impostazioni › App › questa app › Notifiche.",
+  val openFailed: String = "Non riesco ad aprire le impostazioni di Android da qui. Puoi aprirle tu: Impostazioni › App › questa app › Notifiche.",
   /** Il segno di un promemoria che all'ora giusta non si è potuto mostrare (R2; in coda, con un valore di serie). */
   val notShown: String = "Non mostrato",
 ) {
@@ -180,8 +182,8 @@ private fun RefreshOnResume(center: FluidNotifyCenter) {
  * (`FluidNotifyCenter.open` falso), perché la pagina lo dica invece di restare muta (R2).
  */
 @Stable
-private class SettingsOpener(private val center: FluidNotifyCenter) {
-  var failed by mutableStateOf(false)
+private class SettingsOpener(private val center: FluidNotifyCenter, failedState: MutableState<Boolean>) {
+  var failed by failedState
     private set
 
   fun open(fix: FluidNotifyFix) {
@@ -189,8 +191,12 @@ private class SettingsOpener(private val center: FluidNotifyCenter) {
   }
 }
 
+/** R4 · Il messaggio resta dopo una rotazione (Muse W3 45): con la strada a mano, che prima spariva. */
 @Composable
-private fun rememberSettingsOpener(center: FluidNotifyCenter): SettingsOpener = remember(center) { SettingsOpener(center) }
+private fun rememberSettingsOpener(center: FluidNotifyCenter): SettingsOpener {
+  val failed = rememberSaveable { mutableStateOf(false) }
+  return remember(center, failed) { SettingsOpener(center, failed) }
+}
 
 /** Il messaggio del tocco che non ha aperto le impostazioni, in cima alla pagina. */
 private fun LazyListScope.openFailedItem(opener: SettingsOpener, labels: FluidNotifyPageLabels) {
@@ -201,10 +207,10 @@ private fun LazyListScope.openFailedItem(opener: SettingsOpener, labels: FluidNo
 
 /** Il segno a destra di una riga: cambia sfocato quando lo cambia l'app (R7). */
 @Composable
-private fun StatusMark(ok: Boolean, text: String) {
+private fun StatusMark(ok: Boolean, text: String, icon: Boolean = true) {
   FluidGlassContentTransition(targetState = ok to text, key = { it }) { (good, label) ->
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-      FluidIcon(
+      if (icon) FluidIcon(
         if (good) FluidIcons.CheckCircle else FluidIcons.Warning,
         contentDescription = null,
         tint = if (good) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
@@ -312,22 +318,20 @@ fun FluidNotificationSettingsPage(
           )
           if (settings.digest.enabled) {
             val saved = settings.digest.times
-            val first = saved.getOrNull(0) ?: 8 * 60
-            val second = saved.getOrNull(1) ?: 18 * 60
-            // Si cambia un orario solo: gli altri (anche un terzo, dato con `center.setDigest`) restano com'erano.
-            val chosen = { index: Int, minutes: Int ->
-              center.setDigest(true, (if (saved.size >= 2) saved else listOf(first, second)).toMutableList().also { it[index] = minutes })
+            saved.forEachIndexed { index, minutes ->
+              val title = when (index) {
+                0 -> labels.digestFirst
+                1 -> labels.digestSecond
+                else -> "${labels.digestHeader} ${index + 1}"
+              }
+              FluidListDivider()
+              FluidPickerRow(
+                title = title, selectedKey = minutes, options = times,
+                onSelected = { chosen ->
+                  center.setDigest(true, saved.toMutableList().also { it[index] = chosen })
+                },
+              )
             }
-            FluidListDivider()
-            FluidPickerRow(
-              title = labels.digestFirst, selectedKey = first, options = times,
-              onSelected = { chosen(0, it) },
-            )
-            FluidListDivider()
-            FluidPickerRow(
-              title = labels.digestSecond, selectedKey = second, options = times,
-              onSelected = { chosen(1, it) },
-            )
             if (settings.digest.waiting > 0) {
               FluidListDivider()
               FluidListRow(
@@ -572,7 +576,9 @@ private fun HealthRow(check: FluidNotifyCheck, labels: FluidNotifyPageLabels, on
     modifier = modifier.testTag(FluidNotifyPageTags.check(check.id)),
     tone = if (check.ok) FluidTone.Success else FluidTone.Warning,
     leading = { FluidIcon(if (check.ok) FluidIcons.CheckCircle else FluidIcons.Warning, contentDescription = null) },
-    badge = { StatusMark(check.ok, mark) },
+    // R4 (W4 opus 15): il segno c'e' gia' nella piastrella a sinistra; a destra resta la parola («A posto»), e una riga
+    // da sistemare ha solo la freccia.
+    badge = { StatusMark(check.ok, mark, icon = false) },
     disclosure = check.fix != null,
     onClick = if (check.fix != null) onFix else null,
   )

@@ -10,6 +10,7 @@ import dev.antigravity.fluidengine.people.crypto.Cdxb
 import dev.antigravity.fluidengine.people.crypto.CdxbRecipient
 import dev.antigravity.fluidengine.people.crypto.PeopleDetected
 import dev.antigravity.fluidengine.people.crypto.PeoplePrints
+import dev.antigravity.fluidengine.people.crypto.Pmx1
 import dev.antigravity.fluidengine.people.crypto.SpaceRecordCipher
 import dev.antigravity.fluidengine.people.spaces.SharedListItem
 import dev.antigravity.fluidengine.people.spaces.SharedSpace
@@ -175,6 +176,43 @@ class PeopleR2Test {
     // La casella di Anna accetta ancora il gettone nuovo: il vecchio stato non l'ha tolto.
     prof.client.groupMessage(g.id, text("ci siete?"))
     assertEquals(1, anna.client.pickup().filterIsInstance<PeopleEvent.Message>().size)
+  }
+
+  @Test
+  fun blockingOfflineSilencesGroupMessagesAlreadyInTheMailboxAndWaitingForAKey() = runBlocking {
+    val server = FakePeopleServer()
+    val admin = BenchPerson(server, "Admin", deviceCount = 1)
+    val reader = BenchPerson(server, "Lettrice", deviceCount = 1)
+    val sender = BenchPerson(server, "Mittente", deviceCount = 1)
+    val group = admin.client.createGroup("Gita")
+    val invite = admin.client.groupInvite(group.id)
+    reader.client.joinGroup(invite)
+    sender.client.joinGroup(invite)
+    admin.client.approve(group.id, admin.client.pickup().filterIsInstance<PeopleEvent.Join>())
+    reader.client.pickup()
+    sender.client.pickup()
+
+    val oldGroup = reader.client.state.groups.getValue(group.id)
+    val nextKey = PampaCrypto.random(32)
+    val waitingText = text("gia in attesa").toString().toByteArray()
+    inject(server, reader, sender.mailbox, Pmx1.seal(nextKey, oldGroup.epoch + 1, sender.mailbox, reader.mailbox, group.id, waitingText))
+    assertTrue(reader.client.pickup().isEmpty())
+    assertEquals(1, reader.client.state.waitingMessages.size)
+
+    sender.client.groupMessage(group.id, text("gia in casella"))
+    admin.client.groupMessage(group.id, text("consentito"))
+    server.offline = true
+    reader.client.block(sender.mailbox)
+    server.offline = false
+
+    // È arrivata anche la chiave che mancava, come dopo la lettura della copia della rubrica.
+    val state = reader.client.state
+    state.groups[group.id] = oldGroup.copy(epoch = oldGroup.epoch + 1, keys = oldGroup.keys + (oldGroup.epoch + 1 to nextKey))
+    reader.first.stateStore.save(state)
+    val delivered = reader.client.pickup().filterIsInstance<PeopleEvent.Message>()
+    assertEquals(listOf(admin.code), delivered.map { it.code })
+    assertTrue(reader.client.state.waitingMessages.isEmpty())
+    assertTrue(sender.code in reader.client.state.groups.getValue(group.id).members)
   }
 
   // --- Maggiore · negli spazi, chi rinnova le chiavi diventa illeggibile -----------------------------------------------

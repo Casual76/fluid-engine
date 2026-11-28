@@ -60,11 +60,17 @@ interface McpToolHost<C> {
   }
 }
 
+internal class McpPolicyHost<C>(
+  host: McpToolHost<C>,
+  val currentPolicy: suspend (McpToolInfo) -> McpToolPolicy?,
+) : McpToolHost<C> by host
+
 /**
  * Uno strumento di un connettore visto dall'assistente (4.0, F9.2): lo stesso `AiTool` di sempre, con il
  * nome prefissato (`mcp_<connettore>_<tool>`), la descrizione passata dalle difese ([McpGuard.review]) e
  * lo schema ripulito ([McpGuard.schema]). [run] chiede prima la conferma (se la regola dell'utente e'
  * [McpToolPolicy.ASK]), poi chiama il server, e il risultato torna col suo tetto ([McpGuard.output]).
+ * Gli strumenti di [McpConnectors.toolSets] controllano la regola e l'approvazione correnti a ogni invio.
  *
  * Un collegamento interrotto a meta' e' **incerto**: il modello lo sa ("non so se e' stato fatto"), e la
  * chiamata non si ripete da sola.
@@ -90,11 +96,14 @@ class McpTool<C>(
    * Chiede conferma: sempre, tranne uno strumento che il server dice di sola lettura e a cui l'utente ha dato «Sempre».
    * Una scrittura chiede comunque, anche con «Sempre» salvato (la regola non si applica: [McpConnectors.setPolicy]).
    */
-  private val confirms: Boolean get() = policy != McpToolPolicy.ALWAYS || !readOnly
+  private fun confirms(policy: McpToolPolicy): Boolean = policy != McpToolPolicy.ALWAYS || !readOnly
+
+  private val policyHost = host as? McpPolicyHost<C>
 
   override val isAction: Boolean get() = !readOnly
-  override val needsConfirmation: Boolean get() = confirms
-  override val awaitsConfirmation: Boolean get() = confirms
+  override val needsConfirmation: Boolean get() = confirms(policy)
+  // Una regola live può diventare «Chiedi» dopo che lo strumento è entrato nel catalogo.
+  override val awaitsConfirmation: Boolean get() = policyHost != null || needsConfirmation
 
   override suspend fun describe(args: JsonObject, ctx: C): ConfirmationText = confirmation(args)
 
@@ -109,12 +118,32 @@ class McpTool<C>(
     return ConfirmationText("$verb «$title» di ${connector.name}?", detail)
   }
 
+  private suspend fun allowedPolicy(ctx: C): McpToolPolicy {
+    val current = if (policyHost == null) policy else policyHost.currentPolicy(info)
+    when {
+      current == null -> throw Blocked("strumento non più approvato: controlla la pagina dei connettori")
+      current == McpToolPolicy.OFF -> throw Blocked("strumento spento dall'utente nella pagina dei connettori")
+      !readOnly && !host.actionsEnabled(ctx) ->
+        throw Blocked("le azioni sono disattivate nelle impostazioni: dillo all'utente")
+    }
+    return current
+  }
+
+  private class Blocked(message: String) : Exception(message)
+
   override suspend fun run(args: JsonObject, ctx: C): ToolOutput {
-    if (policy == McpToolPolicy.OFF) return ToolOutput.error("strumento spento dall'utente nella pagina dei connettori")
-    if (!readOnly && !host.actionsEnabled(ctx)) return ToolOutput.error("le azioni sono disattivate nelle impostazioni: dillo all'utente")
-    if (confirms) host.confirm(ctx, confirmation(args))?.let { return it }
     return try {
-      McpGuard.output(client.callTool(info.name, args), connector.name, resultChars)
+      val confirmationRequired = confirms(allowedPolicy(ctx))
+      if (confirmationRequired) host.confirm(ctx, confirmation(args))?.let { return it }
+      val result = client.callTool(info.name, args) {
+        // Dopo la conferma e le attese del client, anche prima di un eventuale nuovo invio.
+        if (confirms(allowedPolicy(ctx)) && !confirmationRequired) {
+          throw Blocked("ora lo strumento chiede conferma: chiedila prima di riprovare")
+        }
+      }
+      McpGuard.output(result, connector.name, resultChars)
+    } catch (e: Blocked) {
+      ToolOutput.error(e.message.orEmpty())
     } catch (e: CancellationException) {
       throw e
     } catch (e: McpError.AuthRequired) {

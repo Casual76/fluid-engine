@@ -141,6 +141,7 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
    */
   fun show(content: @Composable () -> Unit) {
     if (awaitsBackground) System.getProperty(BackgroundDelayProperty)?.toLongOrNull()?.let(BackgroundWork::occupy)
+    slowStepMillis = System.getProperty(SlowStepProperty)?.toLongOrNull() ?: 0L
     if (!contentSet) {
       contentSet = true
       scene.value = content
@@ -181,7 +182,10 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
   /** La radice di Compose, o null se non c'è ancora. */
   fun root(): LayoutNode? = GlassBalanceMeter.composeRoot(compose.activity.window.decorView)
 
-  fun meter(label: String, margin: Int = 0) = GlassBalanceMeter(label, ::usage, ::root, margin)
+  fun meter(label: String, margin: Int = 0): GlassBalanceMeter {
+    cappedWaits = 0
+    return GlassBalanceMeter(label, ::usage, ::root, margin)
+  }
 
   /** Svuota il log del vetro (fra una scena e l'altra: il log di Robolectric non si svuota da solo). */
   fun clearLog() {
@@ -194,8 +198,13 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
    * per la prova dura meno di un fotogramma, come sul telefono, e arriva al fotogramma dopo a ogni corsa.
    */
   private fun awaitBackground() {
-    if (awaitsBackground && System.getProperty(NoBackgroundBarrierProperty) != "1") BackgroundWork.await()
+    if (awaitsBackground && System.getProperty(NoBackgroundBarrierProperty) != "1" && BackgroundWork.await()) cappedWaits++
   }
+
+  /** F7.32f · Le attese della barriera arrivate al tetto dall'ultima chiamata (la misura le legge alla fine). */
+  private var cappedWaits = 0
+
+  fun takeCappedWaits(): Int = cappedWaits.also { cappedWaits = 0 }
 
   /**
    * F7.32 · Se la scena di adesso ha il lavoro in sottofondo sull'orologio della prova: le scene che il loro frammento
@@ -206,12 +215,36 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
 
   /** Un fotogramma: l'orologio avanza di 16 ms, gli stati scritti si consegnano, la finestra si disegna. */
   fun frame(meter: GlassBalanceMeter? = null) {
+    advanceStep()
+    draw(meter)
+  }
+
+  /**
+   * Un passo dell'orologio della prova, senza disegno. F7.32g: con [SlowStepProperty] il filo della prova dorme prima di
+   * ogni passo (il PC carico: il tempo vero corre più del solito fra due fotogrammi).
+   */
+  private fun advanceStep() {
+    if (slowStepMillis > 0) Thread.sleep(slowStepMillis)
     awaitBackground()
     compose.mainClock.advanceTimeByFrame()
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FrameMillis))
     Snapshot.sendApplyNotifications()
-    draw(meter)
   }
+
+  /** F7.32g · I millisecondi veri di sonno prima di ogni passo ([SlowStepProperty]), letti quando entra una scena. */
+  private var slowStepMillis = 0L
+
+  /**
+   * F7.32g · Il PC carico al suo peggio ([BalanceOrderTest]), per una scena che non dichiara il suo sottofondo: i fili di
+   * `Default` e `IO` restano fermi da quando la scena entra fino a [releaseBackground] ([BackgroundWork.hold]). Le scene
+   * dichiarate hanno la barriera, e per loro il carico è il ritardo di [BackgroundDelayProperty].
+   */
+  fun holdBackground() {
+    if (!awaitsBackground && System.getProperty(HoldUntilPoseProperty) == "1") BackgroundWork.hold()
+  }
+
+  /** F7.32g · Apre i fili fermati da [holdBackground] (all'inizio dell'attesa della scena pronta, o della posa). */
+  fun releaseBackground() = BackgroundWork.release()
 
   /** Il disegno della finestra su un canvas hardware, e gli eventi del fotogramma al misuratore. */
   fun draw(meter: GlassBalanceMeter? = null) {
@@ -278,10 +311,7 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
   fun idle(millis: Long, drawEvery: Int, meter: GlassBalanceMeter? = null) {
     val steps = ((millis + FrameMillis - 1) / FrameMillis).toInt()
     for (step in 1..steps) {
-      awaitBackground()
-      compose.mainClock.advanceTimeByFrame()
-      shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(FrameMillis))
-      Snapshot.sendApplyNotifications()
+      advanceStep()
       // Con un misuratore gli eventi dei fotogrammi non disegnati arrivano al disegno dopo (le richieste di ridisegno).
       if (step % drawEvery == 0 || step == steps) draw(meter) else if (meter == null) discardEvents()
     }
@@ -357,6 +387,15 @@ internal class BalanceHarness(private val compose: AndroidComposeTestRule<*, Com
 
     /** F7.32 · Per `BalanceOrderTest`: i millisecondi per cui i fili in sottofondo restano occupati quando entra una scena. */
     const val BackgroundDelayProperty = "fluid.bilanci.ritardoSottofondo"
+
+    /**
+     * F7.32g · Per `BalanceOrderTest`: a `1` le scene senza `@sottofondo` hanno i fili in sottofondo fermi dall'entrata
+     * fino alla posa ([holdBackground]).
+     */
+    const val HoldUntilPoseProperty = "fluid.bilanci.trattieniFinoAllaPosa"
+
+    /** F7.32g · Per `BalanceOrderTest`: i millisecondi veri di sonno del filo della prova prima di ogni passo. */
+    const val SlowStepProperty = "fluid.bilanci.passoLento"
     const val FrameTag = "FluidGlassFrame"
 
     /** F7.32c · Dove comincia l'orologio delle catture del vetro nelle prove ([GlassCaptureClock]): un milione di ms. */

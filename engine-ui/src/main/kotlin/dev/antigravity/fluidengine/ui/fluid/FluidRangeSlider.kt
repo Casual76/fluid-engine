@@ -419,8 +419,10 @@ fun FluidRangeSlider(
     for (which in intArrayOf(RangeStart, RangeEnd)) {
       val drag = if (which == RangeStart) startDrag else endDrag
       val current = if (which == RangeStart) shownStart else shownEnd
-      val lower = if (which == RangeStart) valueRange.start else min(valueRange.endInclusive, shownStart + gap)
-      val upper = if (which == RangeStart) max(valueRange.start, shownEnd - gap) else valueRange.endInclusive
+      // Il bordo alto e' quello di [fluidRangeTop] (R4): con un intervallo al contrario i due nodi dicono lo stesso punto.
+      val top = fluidRangeTop(valueRange)
+      val lower = if (which == RangeStart) valueRange.start else min(top, shownStart + gap)
+      val upper = if (which == RangeStart) max(valueRange.start, shownEnd - gap) else top
       val name = (if (which == RangeStart) startContentDescription else endContentDescription)
         ?: if (which == RangeStart) FluidRangeSliderDefaults.StartDescription else FluidRangeSliderDefaults.EndDescription
       val state = if (which == RangeStart) startStateDescription else endStateDescription

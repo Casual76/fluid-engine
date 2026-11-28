@@ -112,7 +112,10 @@ object PampaAccount {
   /** L'intent che apre lo Store sulla pagina [section] (`AccountSections`), o `null` senza Store. */
   fun storeIntent(context: Context, section: String): Intent? = client(context).storeIntent(section)
 
-  /** Un lavoro da fare quando lo Store conferma un'uscita da remoto: cancellare le copie sincronizzate e le chiavi. */
+  /**
+   * Un lavoro da fare quando lo Store conferma un'uscita da remoto, come cancellare le copie sincronizzate e le
+   * chiavi. Durante il lavoro, chiama l'account dallo stesso contesto di coroutine. Vedi [PampaAccountClient.onWiped].
+   */
   fun onWiped(context: Context, handler: suspend () -> Unit) = client(context).onWiped(handler)
 
   internal fun onChanged(context: Context, what: List<String>, done: () -> Unit) {

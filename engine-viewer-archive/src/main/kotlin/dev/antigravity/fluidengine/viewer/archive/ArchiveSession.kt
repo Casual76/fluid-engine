@@ -46,6 +46,7 @@ internal class ArchiveSession(
   initialIndex: ArchiveIndex,
   private val readRowFile: (suspend (ArchiveItem, File) -> Unit)? = null,
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
+  val strings: FluidArchiveStrings = FluidArchiveStrings(),
 ) {
   var index by mutableStateOf(initialIndex)
     private set
@@ -291,7 +292,7 @@ internal class ArchiveSession(
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fluidviewer.archive", file, name)
       val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "application/octet-stream")
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      context.startActivity(Intent.createChooser(intent, "Apri con…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      context.startActivity(Intent.createChooser(intent, strings.openWith).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
       problem = ArchiveProblem.NoApp
     } catch (_: SecurityException) {

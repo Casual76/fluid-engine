@@ -58,6 +58,8 @@ UI_FLUID_FILES = {
     ],
     # righe, card, liste, testo ricco
     "contenuto": [
+        # F7.29: il ritaglio delle celle nel disegno, senza layer
+        "FluidCellImage",
         "FluidContent", "FluidGlassGroups", "FluidSettingRows", "FluidVividCard", "FluidHero",
         "FluidSkeleton", "FluidLiveDot", "FluidSelectionMark", "FluidMarkdown",
         "FluidMarkdownParser", "FluidDetectedText", "FluidDetectedTextActions",
@@ -128,6 +130,8 @@ UI_FLUID_FILES = {
     ],
     # il materiale
     "vetro": [
+        # F7.29b: il layer registrato vuoto, perche' un lettore non lo registri prima del proprietario
+        "FluidRecordedGraphicsLayer",
         "GlassMaterial", "GlassContrast", "FluidGlassQuality", "FluidFillContrast", "FluidGlassModel",
         # il vetro come configurazione (`FluidGlass`) e il vetro che si adatta: sonda, giro, inchiostro, cursore (4.0, F2)
         "FluidGlass", "FluidGlassAdaptive",

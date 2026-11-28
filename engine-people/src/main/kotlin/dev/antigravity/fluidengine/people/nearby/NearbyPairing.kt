@@ -10,6 +10,7 @@ import dev.antigravity.fluidengine.people.PeopleState
 import dev.antigravity.fluidengine.people.Verification
 import dev.antigravity.fluidengine.people.VerifyMethod
 import dev.antigravity.fluidengine.people.crypto.NearbyHandshake
+import dev.antigravity.fluidengine.people.crypto.PeopleLabels
 import dev.antigravity.fluidengine.people.crypto.PeoplePrints
 import dev.antigravity.fluidengine.people.crypto.PersonCard
 import dev.antigravity.fluidengine.people.crypto.X25519Key
@@ -121,9 +122,9 @@ class NearbySession internal constructor(
     val dh = eph.agree(peerEphemeral)
     val (lo, hi) = if (me.card.raw < peer.raw) me.card to peer else peer to me.card
     val salt = PampaCrypto.sha256(lo.raw.toByteArray(), hi.raw.toByteArray())
-    val chatId = PampaBase64.encode(PampaCrypto.hkdf(dh, salt, "pampa/v1/vicino-chat", 16))
-    val chatKey = PampaCrypto.hkdf(dh, salt, "pampa/v1/vicino-chiave")
-    val materialKey = PampaCrypto.hkdf(dh, salt, "pampa/v1/vicino-materiale")
+    val chatId = PampaBase64.encode(PampaCrypto.hkdf(dh, salt, PeopleLabels.NEARBY_CHAT, 16))
+    val chatKey = PampaCrypto.hkdf(dh, salt, PeopleLabels.NEARBY_KEY)
+    val materialKey = PampaCrypto.hkdf(dh, salt, PeopleLabels.NEARBY_MATERIAL)
     dh.fill(0)
     val myToken = PeoplePrints.newToken()
     val nonce = PampaCrypto.random(12)

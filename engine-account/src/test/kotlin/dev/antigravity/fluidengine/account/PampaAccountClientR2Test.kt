@@ -1,7 +1,11 @@
 package dev.antigravity.fluidengine.account
 
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -30,14 +34,18 @@ class PampaAccountClientR2Test {
     }
   }
 
-  private fun client(state: () -> JsonObject, cache: AccountCache?, answers: Map<String, JsonObject> = emptyMap()) = PampaAccountClient(
+  private fun client(state: () -> JsonObject?, cache: AccountCache?, answers: Map<String, JsonObject> = emptyMap()) = PampaAccountClient(
     { StoreHost("com.pampa.store", "com.pampa.store.account", "1.10.0") },
     { _, method, _ ->
       when (method) {
         AccountProtocol.METHOD_NEGOTIATE -> CallResult.Ok(buildJsonObject {
-          putJsonArray("capabilities") { for (c in listOf("state", "appKey")) add(JsonPrimitive(c)) }
+          putJsonArray("capabilities") {
+            add(JsonPrimitive("state"))
+            add(JsonPrimitive("appKey"))
+            if (AccountProtocol.METHOD_APPEARANCE in answers) add(JsonPrimitive("appearance"))
+          }
         })
-        AccountProtocol.METHOD_STATE -> CallResult.Ok(state())
+        AccountProtocol.METHOD_STATE -> state()?.let { CallResult.Ok(it) } ?: CallResult.Failed("stato indisponibile")
         else -> answers[method]?.let { CallResult.Ok(it) } ?: CallResult.Failed("nessuna risposta")
       }
     },
@@ -69,6 +77,134 @@ class PampaAccountClientR2Test {
     second.onChanged(listOf("wiped"))
     second.refresh()
     assertEquals(1, wiped)
+  }
+
+  @Test
+  fun aDelayedRemoteExitCannotWipeTheNewAccount() = runBlocking {
+    withTimeout(5_000) {
+      val readingMarker = CompletableDeferred<Unit>()
+      val releaseMarker = CompletableDeferred<Unit>()
+      val cache = object : AccountCache {
+        override suspend fun read(key: String): String? {
+          if (key == "wipedHandledAt") {
+            readingMarker.complete(Unit)
+            releaseMarker.await()
+          }
+          return null
+        }
+        override suspend fun write(key: String, value: String?) = Unit
+      }
+      val reply = AtomicReference(exited)
+      val account = client(reply::get, cache)
+      val copies = AtomicReference("copie-b")
+      account.onWiped { copies.set(null) }
+
+      val old = async { account.refresh() }
+      try {
+        readingMarker.await()
+        reply.set(buildJsonObject { put("signedIn", true); put("accountId", "account-b") })
+        assertTrue(account.refresh() is AccountState.SignedIn)
+      } finally {
+        releaseMarker.complete(Unit)
+      }
+      old.await()
+      assertEquals("copie-b", copies.get())
+    }
+  }
+
+  @Test
+  fun anAdmittedWipeCanRereadItsStateWithoutPublishingTheNewAccess() = runBlocking {
+    withTimeout(5_000) {
+      val next = buildJsonObject { put("signedIn", true); put("accountId", "account-b") }
+      val reply = AtomicReference(exited)
+      val account = client(reply::get, MemoryCache())
+      var calls = 0
+      account.onWiped {
+        calls++
+        reply.set(next)
+        assertEquals(AccountState.SignedOut, account.refresh())
+        assertEquals(AppKeyResult.SignedOut, account.appKey(KeyPurpose.APP))
+      }
+      assertEquals(AccountState.SignedOut, account.refresh())
+      assertEquals(1, calls)
+      assertEquals("account-b", (account.refresh() as AccountState.SignedIn).profile.id)
+    }
+  }
+
+  @Test
+  fun anUnavailableReplyFromTheStoreAsksForAKeyRetry() = runBlocking {
+    val unavailable = buildJsonObject { put("ok", false); put("reason", "unavailable") }
+    val account = client({ buildJsonObject { put("signedIn", true) } }, null, mapOf(AccountProtocol.METHOD_APP_KEY to unavailable))
+    assertEquals(AppKeyResult.Locked, account.appKey(KeyPurpose.APP))
+  }
+
+  @Test
+  fun aLocalAppearanceChangeWinsOverTheStartupCache() = runBlocking {
+    val cache = MemoryCache()
+    cache.write("appearance", """{"version":1,"global":{"appearance.mode":"dark"}}""")
+    val updated = buildJsonObject {
+      put("version", 2)
+      put("global", buildJsonObject { put("appearance.mode", "light") })
+    }
+    val account = client({ exited }, cache, mapOf(AccountProtocol.METHOD_SET_APPEARANCE to updated))
+
+    account.refresh()
+    account.setAppearanceException(true, null)
+    account.restoreCache()
+
+    assertEquals("light", account.appearance.value.global["appearance.mode"])
+  }
+
+  @Test
+  fun aFailedStartupReadStillRestoresTheCachedAccountWhileKeepingFreshAppearance() = runBlocking {
+    val cache = MemoryCache()
+    cache.write("state", """{"signedIn":true,"accountId":"account-cache"}""")
+    cache.write("appearance", """{"version":1,"global":{"appearance.mode":"dark"}}""")
+    val appearance = buildJsonObject {
+      put("version", 2)
+      put("global", buildJsonObject { put("appearance.mode", "light") })
+    }
+    val account = client({ null }, cache, mapOf(AccountProtocol.METHOD_APPEARANCE to appearance))
+
+    account.refresh()
+    account.restoreCache()
+
+    assertEquals("account-cache", (account.state.value as? AccountState.SignedIn)?.profile?.id)
+    assertEquals("light", account.appearance.value.global["appearance.mode"])
+  }
+
+  @Test
+  fun aFreshAccountStateKeepsTheCachedAppearanceWhenTheStoreCannotReadIt() = runBlocking {
+    val cache = MemoryCache()
+    cache.write("state", """{"signedIn":true,"accountId":"account-cache"}""")
+    cache.write("appearance", """{"version":1,"global":{"appearance.mode":"dark"}}""")
+    val answers = mapOf(AccountProtocol.METHOD_APPEARANCE to buildJsonObject { put("ok", false) })
+    val account = client({ exited }, cache, answers)
+
+    account.refresh()
+    account.restoreCache()
+
+    assertEquals(AccountState.SignedOut, account.state.value)
+    assertEquals("dark", account.appearance.value.global["appearance.mode"])
+  }
+
+  @Test
+  fun aFailedAppearanceReadKeepsTheLastGoodThemeAndItsOfflineCopy() = runBlocking {
+    val cache = MemoryCache()
+    val appearance = buildJsonObject {
+      put("version", 13)
+      put("global", buildJsonObject { put("appearance.mode", "dark") })
+    }
+    val answers = mutableMapOf(AccountProtocol.METHOD_APPEARANCE to appearance)
+    val account = client({ buildJsonObject { put("signedIn", true) } }, cache, answers)
+    account.refresh()
+    answers[AccountProtocol.METHOD_APPEARANCE] = buildJsonObject {
+      put("ok", false)
+      put("reason", "unavailable")
+    }
+    account.refresh()
+    assertEquals("dark", account.appearance.value.global["appearance.mode"])
+    assertEquals(appearance.toString(), cache.read("appearance"))
   }
 
   @Test

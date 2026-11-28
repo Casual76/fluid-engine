@@ -47,7 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
@@ -191,10 +191,15 @@ private fun FluidMapPostcardCredits(
 ) {
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer()
-  val textStyle = TextStyle(
+  // R4 (W4 opus 3): in Inter, dal più piccolo del tema; la riga alta quanto il carattere, come prima. Senza il tracking
+  // di labelSmall: è in sp e l'autosize non lo rimpicciolisce col corpo, e «© OpenStreetMap» a 7 sp non stava più nella
+  // cartolina più stretta (FluidMapR3Test, FluidMapCreditsRevealTest).
+  val textStyle = MaterialTheme.typography.labelSmall.copy(
     color = if (dark) Color.White.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.74f),
     fontSize = FluidMapPostcardDefaults.CreditsFontSize,
     fontWeight = FontWeight.Medium,
+    lineHeight = TextUnit.Unspecified,
+    letterSpacing = 0.sp,
   )
   val text = remember(attribution, postcardWidthPx, textStyle, density) {
     val room = postcardWidthPx - with(density) { ((PostcardCreditsOuter + PostcardCreditsInner) * 2).roundToPx() }
@@ -287,7 +292,8 @@ fun fluidViewerLocation(
 /**
  * La cache delle cartoline: in memoria (un sedicesimo della memoria dell'app, al piu' 16 MiB: una decina di cartoline grandi) e su
  * disco, nella cache dell'app (al piu' [DiskEntries] file, i piu' vecchi vanno via). La chiave e' lo stile, il tema, il
- * punto a cinque decimali, lo zoom e la misura: la stessa cartolina in un altro elenco non si rifa'.
+ * punto a cinque decimali, lo zoom, la misura e la lingua delle scritte: la stessa cartolina in un altro elenco non si
+ * rifa', e con il telefono in un'altra lingua si' (R4: prima una cartolina fatta in inglese restava anche dopo).
  */
 object FluidMapSnapshots {
   /** Quante cartoline restano su disco. */
@@ -353,9 +359,9 @@ object FluidMapSnapshots {
   }
 
   internal fun keyOf(r: FluidMapSnapshotRequest): String = String.format(
-    Locale.ROOT, "%s|%s|%.5f|%.5f|%.2f|%.1f|%dx%d|%.2f",
+    Locale.ROOT, "%s|%s|%.5f|%.5f|%.2f|%.1f|%dx%d|%.2f|%s",
     r.style.id, if (r.dark) "scuro" else "chiaro", r.camera.center.latitude, r.camera.center.wrappedLongitude,
-    r.camera.zoom, r.camera.normalizedBearing, r.widthPx, r.heightPx, r.density,
+    r.camera.zoom, r.camera.normalizedBearing, r.widthPx, r.heightPx, r.density, FluidMapStyleLoader.labelLanguage(),
   )
 
   private fun digest(key: String): String =

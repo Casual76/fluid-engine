@@ -23,7 +23,8 @@ package dev.antigravity.fluidengine.richtext
  * fino a [FluidRichTextParagraphStyle.MaxDepth] livelli, i titoli `#` (diventano un paragrafo in grassetto), i link automatici
  * `<https://…>`, il codice (resta testo, senza segni; dentro, al piu' uno spazio per lato se ci sono tutti e
  * due, come in CommonMark), i blocchi di codice recintati (testo, riga per riga; il recinto si chiude con
- * uno dello stesso segno lungo almeno quanto quello che l'ha aperto). Gli indirizzi dei link passano da [FluidRichTextLinks.sanitize]. Il Markdown non e' il formato
+ * uno dello stesso segno lungo almeno quanto quello che l'ha aperto, seguito al piu' da spazi e tab, come in
+ * CommonMark: dentro un blocco `~~~`, una riga `~~~bash` e' testo). Gli indirizzi dei link passano da [FluidRichTextLinks.sanitize]. Il Markdown non e' il formato
  * di riferimento dell'editor: se l'app puo' scegliere, per salvare usi [FluidRichTextHtml].
  */
 object FluidRichTextMarkdown {
@@ -59,7 +60,7 @@ object FluidRichTextMarkdown {
     var previous: List<MarkdownContainer> = emptyList()
     for (rawLine in text.split('\n')) {
       if (fence != null) {
-        if (rawLine.trimStart().startsWith(fence)) {
+        if (closesFence(rawLine, fence)) {
           fence = null
         } else {
           assembler.begin(FluidRichTextParagraphStyle.Plain)
@@ -91,6 +92,16 @@ object FluidRichTextMarkdown {
       assembler.end()
     }
     return assembler.build()
+  }
+
+  /** Vero se [line] chiude il blocco aperto da [fence]: almeno altrettanti segni, poi al piu' spazi e tab. */
+  private fun closesFence(line: String, fence: String): Boolean {
+    val rest = line.trimStart()
+    if (!rest.startsWith(fence)) return false
+    var index = fence.length
+    while (index < rest.length && rest[index] == fence[0]) index++
+    while (index < rest.length && (rest[index] == ' ' || rest[index] == '\t')) index++
+    return index == rest.length
   }
 
   /** Un contenitore di una riga letta: il suo tipo e la colonna dove comincia il suo contenuto. */
@@ -388,9 +399,14 @@ private class MarkdownInlineReader(
   private var link: String? = null
   private val pending = StringBuilder()
 
-  fun read() = parse(0, line.length)
+  private companion object {
+    // Anche una destinazione scartata può contenere altri candidati link nella sua etichetta.
+    const val MaxInlineLinkDepth = 32
+  }
 
-  private fun parse(from: Int, to: Int) {
+  fun read() = parse(0, line.length, depth = 0)
+
+  private fun parse(from: Int, to: Int, depth: Int) {
     var index = from
     while (index < to) {
       val char = line[index]
@@ -433,7 +449,7 @@ private class MarkdownInlineReader(
             index++
           }
         }
-        char == '[' && link == null -> {
+        char == '[' && link == null && depth < MaxInlineLinkDepth -> {
           val closeBracket = brackets().match(index, to)
           if (closeBracket > 0 && closeBracket + 1 < to && line[closeBracket + 1] == '(') {
             val closeParen = parens().match(closeBracket + 1, to)
@@ -441,7 +457,7 @@ private class MarkdownInlineReader(
               val target = line.substring(closeBracket + 2, closeParen).trim().substringBefore(' ').removePrefix("<").removeSuffix(">")
               val url = FluidRichTextLinks.sanitize(target.replace("\\(", "(").replace("\\)", ")"))
               setFormat { link = url }
-              parse(index + 1, closeBracket)
+              parse(index + 1, closeBracket, depth + 1)
               setFormat { link = null }
               index = closeParen + 1
               continue

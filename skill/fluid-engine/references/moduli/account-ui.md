@@ -47,6 +47,8 @@ dall'id dell'account, quindi uguale in ogni app; senza account, il glifo di una 
   lungo della riga. Vuota non compare (scelta D8).
 - **`FluidAttribution`**: il chip «Da Alessio» con l'avatar; un tocco apre il foglio di vetro con Rispondi, Apri la
   conversazione, Togli dai condivisi, Non mostrare più da Alessio in questa app.
+- Nelle due liste le righe sono separate dal filo, come negli altri gruppi dell'engine, e «Non mostrare più» è in
+  rosso sia nel menu della riga sia nel foglio (R4).
 - **`FluidQuickReply`**: il foglio piccolo con la cosa citata, il campo e «Invia».
 - **`FluidWordsChangedNotice`**: «Le parole con Marco sono cambiate perché Marco ha rinnovato le chiavi. Confrontatele
   di nuovo per tenere il segno «verificato».» Non è un allarme: le chiavi nuove sono firmate dalla stessa radice.

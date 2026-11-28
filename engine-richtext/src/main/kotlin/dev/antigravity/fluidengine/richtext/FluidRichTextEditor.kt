@@ -596,10 +596,12 @@ private fun blockIndentEm(block: FluidRichTextBlock): Float =
  * layout del testo, stile o tetto del rientro, non a ogni disegno. [draw] disegna solo i paragrafi che
  * toccano la parte del campo in vista (un campo alto quanto il testo li ha tutti in vista: la pagina che
  * scorre non lo ridisegna), e misura ogni segno una volta sola: i numeri di un elenco lungo sono tutti
- * diversi, e la cache del `TextMeasurer` (otto testi) li rimisurava tutti a ogni disegno.
+ * diversi, e la cache del `TextMeasurer` (otto testi) li rimisurava tutti a ogni disegno. Se ne tengono al piu' 1 024:
+ * oltre, se ne va il meno usato (R4: prima i numeri dopo il 1 024esimo si rimisuravano a ogni disegno).
  */
 internal class RichTextDecorations(private val measurer: TextMeasurer) {
-  private val markers = HashMap<String, TextLayoutResult>()
+  /** I segni misurati, in ordine d'uso: il primo e' il meno usato di recente. */
+  private val markers = java.util.LinkedHashMap<String, TextLayoutResult>(16, 0.75f, true)
   private var markerStyle: TextStyle? = null
 
   /** Dove vanno i segni dei paragrafi con un rientro, nell'ordine del documento (le righe crescono con lui). */
@@ -692,6 +694,9 @@ internal class RichTextDecorations(private val measurer: TextMeasurer) {
       val mid = (low + high) ushr 1
       if (plan.bottoms[mid] < visibleTop) low = mid + 1 else high = mid
     }
+    // Con piu' segni in vista di quanti se ne tengono (un campo alto quanto un elenco enorme) buttare il meno usato li
+    // butterebbe tutti a ogni disegno: allora quelli tenuti restano e gli altri si misurano quando servono.
+    val replace = low + MaxCachedMarkers >= plan.count || plan.tops[low + MaxCachedMarkers] > visibleBottom
     var slot = low
     while (slot < plan.count && plan.tops[slot] <= visibleBottom) {
       for (bar in plan.barStarts[slot] until plan.barStarts[slot + 1]) {
@@ -705,7 +710,7 @@ internal class RichTextDecorations(private val measurer: TextMeasurer) {
       }
       val marker = plan.markerTexts[slot]
       if (marker != null) {
-        val measured = markerLayout(marker)
+        val measured = markerLayout(marker, replace)
         val edge = plan.markerEdges[slot]
         val x = if (plan.rtl[slot]) edge else edge - measured.size.width
         scope.drawText(measured, topLeft = Offset(x, plan.baselines[slot] - measured.firstBaseline))
@@ -714,12 +719,15 @@ internal class RichTextDecorations(private val measurer: TextMeasurer) {
     }
   }
 
-  private fun markerLayout(marker: String): TextLayoutResult {
+  private fun markerLayout(marker: String, replace: Boolean): TextLayoutResult {
     markers[marker]?.let { return it }
     val measured = measurer.measure(marker, markerStyle ?: TextStyle.Default)
     markerMeasures++
-    // Oltre il tetto (un elenco di migliaia di voci) i numeri in piu' si misurano quando servono.
-    if (markers.size < MaxCachedMarkers) markers[marker] = measured
+    if (markers.size >= MaxCachedMarkers) {
+      if (!replace) return measured
+      markers.remove(markers.keys.first())
+    }
+    markers[marker] = measured
     return measured
   }
 

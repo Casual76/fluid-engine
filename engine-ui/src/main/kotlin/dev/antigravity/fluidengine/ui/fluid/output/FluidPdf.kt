@@ -236,8 +236,8 @@ internal class FluidPdfRowPiece(
   override val height: Float = max(label.height.toFloat() + (detail?.let { gap / 2 + it.height } ?: 0f), value.height.toFloat())
 
   /**
-   * Una riga che sta in una pagina non si spezza mai. Una piu' alta (un'etichetta lunghissima) si spezza solo dove
-   * nessuno dei tre testi ha una riga a meta': i fondi delle righe dell'etichetta e del dettaglio, sotto il valore.
+   * Una riga che sta in una pagina non si spezza mai. Una piu' alta (un'etichetta o un valore lunghissimi) si spezza
+   * solo dove nessuno dei tre testi ha una riga a meta': i fondi delle righe dell'etichetta, del valore e del dettaglio.
    */
   override val breaks: FloatArray = if (height <= maxHeight) floatArrayOf(height) else fluidRowBreaks()
 
@@ -247,6 +247,9 @@ internal class FluidPdfRowPiece(
     val detailTop = label.height + gap / 2
     val candidates = sortedSetOf(height)
     for (i in 0 until label.lineCount) candidates += label.getLineBottom(i).toFloat()
+    // R4 · Anche i fondi delle righe del valore: un commento lunghissimo accanto a un'etichetta corta non aveva punti di
+    // taglio, e la pagina lo tagliava al bordo, a meta' riga.
+    for (i in 0 until value.lineCount) candidates += value.getLineBottom(i).toFloat()
     detail?.let { d -> for (i in 0 until d.lineCount) candidates += detailTop + d.getLineBottom(i) }
     fun cutsALine(layout: StaticLayout, top: Float, y: Float): Boolean {
       if (y <= top + 0.01f || y >= top + layout.height - 0.01f) return false
@@ -335,13 +338,17 @@ internal object FluidPdfType {
   const val HeaderGap = 18f
 }
 
-/** Prepara i pezzi di [document] per una colonna larga [width] punti. */
+/**
+ * Prepara i pezzi di [document] per una colonna larga [width] punti. [checkpoint] si chiama prima di ogni pezzo: la
+ * stampa annullata lancia da li' e l'impaginazione si ferma (R4).
+ */
 internal fun fluidPdfPieces(
   document: FluidPdfDocument,
   style: FluidPdfStyle,
   width: Float,
   contentHeight: Float,
   composer: FluidPdfComposer?,
+  checkpoint: () -> Unit = {},
 ): List<FluidPdfPiece> {
   val w = width.toInt().coerceAtLeast(1)
   fun paint(size: Float, bold: Boolean, color: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -361,6 +368,7 @@ internal fun fluidPdfPieces(
 
   val pieces = ArrayList<FluidPdfPiece>()
   for ((index, block) in document.blocks.withIndex()) {
+    checkpoint()
     val first = index == 0
     when (block) {
       is FluidPdfBlock.Title -> {
@@ -532,11 +540,16 @@ internal fun fluidPdfHeaderHeight(document: FluidPdfDocument): Float =
 internal fun fluidPdfContentHeight(document: FluidPdfDocument): Float =
   document.pageSize.heightPt - document.marginPt * 2 - fluidPdfHeaderHeight(document)
 
-/** I pezzi e le pagine di [document]. */
-internal fun fluidLayoutPdf(document: FluidPdfDocument, style: FluidPdfStyle, composer: FluidPdfComposer?): List<FluidPdfPage> {
+/** I pezzi e le pagine di [document]; [checkpoint] come in [fluidPdfPieces]. */
+internal fun fluidLayoutPdf(
+  document: FluidPdfDocument,
+  style: FluidPdfStyle,
+  composer: FluidPdfComposer?,
+  checkpoint: () -> Unit = {},
+): List<FluidPdfPage> {
   val width = document.pageSize.widthPt - document.marginPt * 2
   val height = fluidPdfContentHeight(document)
-  return fluidPaginate(fluidPdfPieces(document, style, width, height, composer), height)
+  return fluidPaginate(fluidPdfPieces(document, style, width, height, composer, checkpoint), height)
 }
 
 /** Quanto si prenota per pagina: il disegno registrato di una pagina di testo pesa pochi KB, una vista Compose di piu'. */
@@ -558,9 +571,18 @@ internal class FluidBuiltPdf(private val pdf: PdfDocument, private val residents
   }
 }
 
-/** Impagina e disegna [document] in un `PdfDocument`, prenotando ogni pagina nel registro. */
-internal fun fluidBuildPdf(document: FluidPdfDocument, style: FluidPdfStyle, composer: FluidPdfComposer?, budget: FluidMemoryBudget): FluidBuiltPdf {
-  val pages = fluidLayoutPdf(document, style, composer)
+/**
+ * Impagina e disegna [document] in un `PdfDocument`, prenotando ogni pagina nel registro. [checkpoint] si chiama prima di
+ * ogni pezzo e di ogni pagina: la stampa annullata si ferma li' (R4).
+ */
+internal fun fluidBuildPdf(
+  document: FluidPdfDocument,
+  style: FluidPdfStyle,
+  composer: FluidPdfComposer?,
+  budget: FluidMemoryBudget,
+  checkpoint: () -> Unit = {},
+): FluidBuiltPdf {
+  val pages = fluidLayoutPdf(document, style, composer, checkpoint)
   val pdf = PdfDocument()
   val residents = ArrayList<FluidMemoryBudget.Resident>()
   var started: PdfDocument.Page? = null
@@ -577,6 +599,7 @@ internal fun fluidBuildPdf(document: FluidPdfDocument, style: FluidPdfStyle, com
         started = null
       }
     }, beforePage = { number ->
+      checkpoint()
       val composeOnPage = pages[number - 1].placements.count { it.piece is FluidPdfComposePiece }
       val bytes = FluidPdfPageBytes + composeOnPage * FluidPdfComposeBytes
       val reservation = budget.tryReserve(FluidMemoryCategory.VIEWER, bytes)

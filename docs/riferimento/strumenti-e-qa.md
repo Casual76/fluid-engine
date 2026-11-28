@@ -98,6 +98,26 @@ L'engine è un livello visivo e tattile; i suoi difetti veri non stanno nel comp
   confronta con le immagini di riferimento (`glassbench.py compare --golden classic|liquid`); il rivelatore di scatti
   `glassjerk.py` legge i fotogrammi del tablet e del banco (`tools/glassbench/SCATTI.md`).
 
+## Misure di cadenza e ripresa delle corse
+
+- `tools/qa/perf-glass.sh --riprendi` (anche `--resume`) salta il giro se uno dei tentativi di quello scenario e
+  braccio ha già esito valido. `perf-summary.py sessione` usa il primo tentativo valido concluso per giro, scenario e
+  braccio. Il riepilogo segnala gli eventuali duplicati e li lascia nell'archivio.
+- `perf-summary.py fasi` usa `POSA` per chiudere la finestra di moto continuo. In `f1b-c` il segnale viene dal ritorno del
+  morph sospeso. In `menu-tasto`, `menu-gruppo`, `menu-gruppo-barra`, `contestuale` e `f1b-f`, l'apertura aspetta
+  la fine dell'animazione e la quiete del vetro. La chiusura aspetta l'uscita di scena. La galleria chiede
+  `awaitNextMenuOpeningPose()` prima del gesto. L'osservatore esiste soltanto mentre la misura lo aspetta.
+  Se l'apertura supera il tempo nominale, la misura aspetta la posa per altri due secondi al massimo. Aggiunge una
+  `SONDA` al tempo nominale se non ne era prevista una. `FINE` scandisce il dump finale. Senza `POSA`, gli slot e i
+  percentili qualificati di cadenza sono NV.
+- Per le regressioni del pilota usa `python -B tools/qa/perf_glass_test.py` dalla radice, in PowerShell o Git Bash.
+  Su Windows serve Git for Windows nel `PATH`.
+- Se il trasferimento di Perfetto fallisce, `meta.txt` e il log della sessione riportano la traccia NV e il percorso
+  da passare a `adb pull` per recuperarla come `trace.pftrace` nella cartella della corsa. La traccia sul dispositivo
+  viene eliminata dopo che il file locale è stato scaricato e pubblicato. I framestats conservano il proprio esito.
+- `F7p27RecordCensusTest` scrive gli eventi `MOSSI` e `RICOMPOSTI` accanto al fotogramma che li ha raccolti. Il
+  numero `f` riparte da zero a ogni fase.
+
 ## Prima di dire «ho finito»
 
 1. `engine-doctor.ps1 -AppRoot .` (in un'app).

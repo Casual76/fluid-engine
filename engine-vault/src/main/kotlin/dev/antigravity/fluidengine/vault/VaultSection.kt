@@ -56,8 +56,7 @@ class VaultSection internal constructor(
   val labels: VaultLabels get() = vault.labels
   internal val vaultName: String get() = vault.name
 
-  /** I DataStore cifrati della cassaforte, uno per file. */
-  internal fun vaultDataStores(): HashMap<String, Any> = vault.dataStores
+  internal val dataStores = VaultDataStores()
 
   /** Lo stato della sezione: chiusa, aperta (fino a quando), persa. */
   val state: StateFlow<VaultSectionState> = _state.asStateFlow()
@@ -209,11 +208,14 @@ class VaultSection internal constructor(
 
   /**
    * Butta la sezione: le sue chiavi nel Keystore, la sua scheda e tutti i suoi dati. È la strada dopo
-   * [VaultUnlock.Lost]: si ricomincia da una sezione vuota.
+   * [VaultUnlock.Lost]: si ricomincia da una sezione vuota. Dopo il ripristino i vecchi DataStore
+   * rispondono con `CancellationException`. Vengono chiusi prima di cancellare i file. Per tornare a leggere o
+   * scrivere, chiedere un nuovo DataStore.
    */
-  suspend fun reset() {
-    lock()
+  suspend fun reset() = dataStores.reset {
+    // I DataStore si chiudono prima di prendere il mutex: una scrittura può averne bisogno per la chiave.
     mutex.withLock {
+      lock()
       withContext(vault.io) {
         readRecordOrNull()?.let { record ->
           listOfNotNull(record.biometricAlias, record.keyAlias, record.reserveAlias).forEach { vault.keystore.delete(it) }
@@ -221,8 +223,8 @@ class VaultSection internal constructor(
         recordFile.delete()
         dir.deleteRecursively()
       }
+      _state.value = VaultSectionState.Closed
     }
-    _state.value = VaultSectionState.Closed
   }
 
   // --- i byte di chi chiama (F10.4) -------------------------------------------------------------------------------

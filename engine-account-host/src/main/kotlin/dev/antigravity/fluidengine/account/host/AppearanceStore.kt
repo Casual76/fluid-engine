@@ -151,7 +151,8 @@ class AppearanceStore(
     cached?.let { return it }
     val st = if (!file.exists()) State() else try {
       read()
-    } catch (e: Exception) {
+    } catch (e: RuntimeException) {
+      if (e !is IllegalArgumentException && e !is ClassCastException && e !is NullPointerException) throw e
       setAside = setAsideBroken(file)
       State()
     }

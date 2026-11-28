@@ -1723,7 +1723,15 @@ private class DrawBackdropNode(
             // replay the whole screen on every frame of every swipe, for a picture that came out
             // identical. A layer transform on the surface (the lean of a pressed control) still
             // counts: it moves the surface relative to its source, and `localPositionOf` sees it.
-            val moved = !sameSources || !currentOffsets.offsets.contentEquals(recordedSourceOffsets.offsets)
+            //
+            // R7 (F7.31 × F7.32e): un fondale che non disegna niente (`emptyBackdrop()`, un vetro senza niente dietro da
+            // campionare, come il pomello di `FluidBeforeAfter` dentro il visore) da' la stessa cattura dovunque sia il
+            // vetro: spostarsi non e' un motivo. Da F7.31 un pomello si sposta nel disegno e si ridisegna a ogni
+            // fotogramma del dito, e il «non so dire» qui sopra ricatturava il niente ogni volta (24 catture in 24
+            // fotogrammi di tendina). Un campione in viaggio tiene le sue regole.
+            val drawsNothing = sampledBackdrop === EmptyStack && activeSample == null
+            val moved = !drawsNothing &&
+                (!sameSources || !currentOffsets.offsets.contentEquals(recordedSourceOffsets.offsets))
             val wanted = surfaceDirty ||
                 recordedSize != recordSize ||
                 if (sampleOnce) !sampled else moved

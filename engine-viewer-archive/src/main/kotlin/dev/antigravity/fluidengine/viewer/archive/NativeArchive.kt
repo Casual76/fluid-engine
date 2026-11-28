@@ -13,13 +13,12 @@ import java.util.Locale
 
 internal const val ArchiveBufferSize = 64 * 1024
 
-internal enum class ArchiveFormat(val label: String) {
-  Zip("ZIP"), SevenZip("7z"), Rar("RAR"), Tar("TAR"), Compressed("File compresso");
-}
+internal enum class ArchiveFormat { Zip, SevenZip, Rar, Tar, Compressed }
 
 internal class NativeArchive(
   private val source: FluidViewerSource,
   private val hint: ArchiveFormat,
+  private val strings: FluidArchiveStrings = FluidArchiveStrings(),
 ) {
   suspend fun index(encoding: ArchiveEncoding): ArchiveIndex {
     val index = scan(encoding, streamedZip = false)
@@ -35,7 +34,7 @@ internal class NativeArchive(
   private suspend fun scan(encoding: ArchiveEncoding, streamedZip: Boolean): ArchiveIndex {
     val items = mutableListOf<ArchiveItem>()
     val zipMethods = linkedSetOf<String>()
-    var result = ArchiveIndex(hint.label, null, source.sizeBytes, emptyList(), ArchiveProtection.None, null,
+    var result = ArchiveIndex(strings.formatName(hint), null, source.sizeBytes, emptyList(), ArchiveProtection.None, null,
       streamedZip = streamedZip)
     var hidden = 0
     try {
@@ -202,8 +201,8 @@ internal class NativeArchive(
       Archive.FORMAT_RAR -> "RAR 4"
       Archive.FORMAT_RAR_V5 -> "RAR 5"
       Archive.FORMAT_TAR -> "TAR"
-      Archive.FORMAT_RAW -> compression ?: hint.label
-      else -> hint.label
+      Archive.FORMAT_RAW -> compression ?: strings.formatName(hint)
+      else -> strings.formatName(hint)
     }
     val compression: String? get() = when (Archive.filterCode(archive, 0)) {
       Archive.FILTER_GZIP -> "gzip"
@@ -211,9 +210,9 @@ internal class NativeArchive(
       Archive.FILTER_XZ -> "xz"
       Archive.FILTER_ZSTD -> "Zstandard"
       else -> when (formatCode) {
-        Archive.FORMAT_ZIP -> "Per voce"
-        Archive.FORMAT_7ZIP, Archive.FORMAT_RAR, Archive.FORMAT_RAR_V5 -> "Interna al formato"
-        Archive.FORMAT_TAR -> "Nessuna"
+        Archive.FORMAT_ZIP -> strings.compressionPerEntry
+        Archive.FORMAT_7ZIP, Archive.FORMAT_RAR, Archive.FORMAT_RAR_V5 -> strings.compressionInFormat
+        Archive.FORMAT_TAR -> strings.compressionNone
         else -> null
       }
     }
@@ -232,7 +231,7 @@ internal class NativeArchive(
           else -> ArchiveKind.Special
         }
       }
-      val name = if (raw) source.name.substringAfterLast('/').substringBeforeLast('.').ifBlank { "contenuto" }
+      val name = if (raw) source.name.substringAfterLast('/').substringBeforeLast('.').ifBlank { strings.unnamedContent }
       else {
         val original = ArchiveEntry.pathname(entry)
         val utf8 = original?.toString(Charsets.UTF_8) ?: ArchiveEntry.pathnameUtf8(entry).orEmpty()

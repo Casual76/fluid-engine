@@ -201,7 +201,14 @@ object FluidHealthColors {
 
 /**
  * Un anello del giorno: quanto si e' fatto ([value]) rispetto all'obiettivo ([goal]), col nome e il testo del valore.
- * [color] `Unspecified` prende i colori di serie degli anelli (l'accento e due tinte dell'engine).
+ *
+ * Il colore (R4, scelta A di Alessio: una misura, un colore, in tutta la pagina):
+ * - [color] scritto vince;
+ * - se no, con [metric] l'anello prende il colore della misura, lo stesso delle card ([FluidHealthColors.of]): i passi
+ *   arancio, gli allenamenti verdi, l'acqua blu;
+ * - senza misura, i colori di serie per posizione (l'accento e due tinte dell'engine), come prima.
+ *
+ * @param metric la misura che l'anello conta, o null per un anello che non e' una misura di Health Connect.
  */
 @Immutable
 data class FluidHealthRing(
@@ -211,6 +218,7 @@ data class FluidHealthRing(
   val valueText: String,
   val goalText: String,
   val color: Color = Color.Unspecified,
+  val metric: FluidHealthMetric? = null,
 ) {
   init {
     require(goal > 0) { "Un obiettivo e' piu' di zero" }
@@ -297,7 +305,13 @@ internal val LocalFluidHealthRingsProbe = staticCompositionLocalOf<((List<Float>
 private fun ringColors(rings: List<FluidHealthRing>): List<Color> {
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val defaults = listOf(MaterialTheme.colorScheme.primary, FluidIdentityColors.colorAt(5).forTheme(dark), FluidIdentityColors.colorAt(1).forTheme(dark))
-  return rings.mapIndexed { i, r -> if (r.color == Color.Unspecified) defaults[i] else r.color }
+  return rings.mapIndexed { i, r ->
+    when {
+      r.color != Color.Unspecified -> r.color
+      r.metric != null -> FluidHealthColors.of(r.metric, dark)
+      else -> defaults[i]
+    }
+  }
 }
 
 /**

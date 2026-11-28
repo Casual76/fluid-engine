@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -265,8 +266,12 @@ fun FluidShareInSheet(
 
   LaunchedEffect(Unit) { if (!reduced) appear.animateTo(1f, FluidMotion.PopoverOpenY) }
 
+  // R4 · Anche il tasto Indietro (Muse W3 2): fuori dal salvataggio lo prende Android e l'attivita' si chiude come
+  // sempre; mentre l'app salva lo prende il foglio, e non fa niente.
+  BackHandler(enabled = state.phase == FluidShareInPhase.Saving) {}
+
   fun dismiss() {
-    // R2 · Mentre l'app salva, niente chiude il foglio (Annulla, il velo, il dito): l'attivita' che si chiude
+    // R2 · Mentre l'app salva, niente chiude il foglio (Annulla, il velo, il dito, Indietro): l'attivita' che si chiude
     // cancellerebbe il salvataggio a meta', in silenzio. Il foglio si chiude da se' quando ha salvato.
     if (state.phase == FluidShareInPhase.Saving) {
       scope.launch { drag.animateTo(0f, FluidMotion.SheetSettle) }

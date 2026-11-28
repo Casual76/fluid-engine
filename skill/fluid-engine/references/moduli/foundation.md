@@ -497,7 +497,8 @@ una `FluidRecurrenceRule`, il calendario sceglie un `FluidDateRange`.
     `daysOfMonth = listOf(-1)`), il 29 febbraio cade solo negli anni bisestili, il quinto lunedì salta i mesi che non lo
     hanno, l'inizio conta solo se rispetta la regola. Una regola che non cade mai finisce da sola dopo 400 anni vuoti.
   - `toRRule()` e `parseRRule()` parlano la sintassi di RFC 5545 (`FREQ`, `INTERVAL`, `BYDAY`, `BYMONTHDAY`, `BYMONTH`,
-    `BYSETPOS`, `UNTIL`, `COUNT`, `WKST`); le altre parti fanno fallire la lettura invece di essere ignorate.
+    `BYSETPOS`, `UNTIL`, `COUNT`, `WKST`); le altre parti fanno fallire la lettura invece di essere ignorate. **Limite
+    noto:** `FREQ=WEEKLY` con `BYMONTHDAY`, che la RFC vieta, si legge lo stesso e i giorni del mese non contano.
 - **`FluidRecurrenceText.describe`**: la frase in una riga, in italiano per `it` e in inglese per le altre lingue, con le
   parole scritte nell'engine (le stesse sul telefono e nelle prove): «Ogni lun e gio fino al 20 dicembre», «Ogni mese
   l'ultima domenica», «Ogni giorno fino all'8 dicembre», «Every month on the last Friday, 10 times».
@@ -586,7 +587,8 @@ Il pacchetto `foundation.audio` è il contratto fra chi registra o decodifica (`
   (`of`, `read`), il picco di un tratto lungo va su una piramide di massimi costruita alla prima domanda (un'onda di due ore
   mostrata intera non scorre 360 000 valori a fotogramma). Che cresce (`FluidGrowingAudioEnvelope`), un solo scrittore e
   lettori su altri thread: blocchi che non si spostano mai e `size` pubblicato per ultimo. Il formato di `write` è una firma,
-  il passo, il numero e un byte per valore.
+  il passo, il numero e un byte per valore. La lettura e la scrittura accettano al più 8.388.608 valori, quanto può
+  produrre il registratore. Una forma d'onda oltre il limite restituisce `IOException`.
 - **`FluidAudioLevel`**: la scala in decibel da -54 dBFS a 0, piegata sopra il ginocchio (0,72) con una tangente iperbolica:
   una voce normale sta a metà altezza, una forte ancora sotto il soffitto, il fondo scala a ~0,93. Il soffitto vero resta un
   segnale a parte, `isClipping` sul picco dei campioni.

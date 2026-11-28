@@ -157,7 +157,11 @@ data class FluidFileBrowserStrings(
   val oldestFirst: String = "Prima i meno recenti",
   val largestFirst: String = "Prima i più grandi",
   val smallestFirst: String = "Prima i più piccoli",
-  val searchIn: (String) -> String = { "Cerca in $it" },
+  /**
+   * Il campo di ricerca della cartella che si chiama così (R4: «Cerca», come File di iOS: il titolo della pagina dice già
+   * dove si cerca, e «Cerca in» davanti a un nome come «In Fluid Glass» o «Su iPhone» ripeteva la preposizione).
+   */
+  val searchIn: (String) -> String = { "Cerca" },
   val items: (Int) -> String = { if (it == 1) "1 elemento" else "$it elementi" },
   val loading: String = "Caricamento",
   val failedTitle: String = "Non riesco a leggere la cartella",
@@ -199,13 +203,18 @@ data class FluidFileBrowserStrings(
 /**
  * Lo stato dello sfoglia-file: come si mostrano le cartelle ([layout]) e in che ordine ([sort]), uguali per tutte come
  * in File, e le cartelle aperte, tenute (al più [MaxFolders]) perché tornando indietro siano ancora lì, allo stesso
- * punto. [layout] e [sort] sopravvivono alla ricreazione; le cartelle si rileggono.
+ * punto. [layout], [sort] e la ricerca di ogni cartella aperta sopravvivono alla ricreazione; le cartelle si rileggono.
  */
 @Stable
 class FluidFileBrowserState internal constructor(
   private val scope: CoroutineScope,
   layout: FluidFileLayout = FluidFileLayout.Grid,
   sort: FluidFileSort = FluidFileSort(),
+  /**
+   * R4 (Muse 41): le ricerche delle cartelle aperte prima di una ricreazione, per chiave di cartella. Ognuna torna quando
+   * la sua cartella si riapre; prima il campo si svuotava girando il telefono.
+   */
+  private val restoredQueries: MutableMap<String, String> = HashMap(),
 ) {
   var layout: FluidFileLayout by mutableStateOf(layout)
   var sort: FluidFileSort by mutableStateOf(sort)
@@ -226,7 +235,8 @@ class FluidFileBrowserState internal constructor(
     val key = "${source.id}/${folder.orEmpty()}"
     val recents = source.id == FluidFileRecents.SourceId
     val state = folders.getOrPut(key) {
-      FluidFileFolderState(source, folder, name, scope, if (recents) FluidFileSort.of(FluidFileSortKey.Date) else sort)
+      FluidFileFolderState(source, folder, name, scope, if (recents) FluidFileSort.of(FluidFileSortKey.Date) else sort,
+        initialQuery = restoredQueries.remove(key).orEmpty())
     }
     while (folders.size > MaxFolders) folders.remove(folders.keys.first())
     if (!recents) state.sortBy(sort)
@@ -241,11 +251,19 @@ class FluidFileBrowserState internal constructor(
     const val MaxFolders: Int = 12
 
     internal fun saver(scope: CoroutineScope) = listSaver<FluidFileBrowserState, Any>(
-      save = { listOf(it.layout.toString(), it.sort.key.toString(), it.sort.descending) },
+      save = { state ->
+        // Le ricerche in corso, a coppie «cartella, testo»: quelle delle cartelle aperte, piu' quelle non ancora riaperte
+        // da una ricreazione di prima.
+        val queries = LinkedHashMap(state.restoredQueries)
+        state.folders.forEach { (key, folder) -> if (folder.query.isBlank()) queries.remove(key) else queries[key] = folder.query }
+        listOf(state.layout.toString(), state.sort.key.toString(), state.sort.descending) +
+          queries.entries.take(MaxFolders).flatMap { listOf(it.key, it.value) }
+      },
       restore = { saved ->
         val layout = if (saved[0] == FluidFileLayout.List.toString()) FluidFileLayout.List else FluidFileLayout.Grid
         val key = FluidFileSortKey.all.firstOrNull { it.toString() == saved[1] } ?: FluidFileSortKey.Name
-        FluidFileBrowserState(scope, layout, FluidFileSort(key, saved[2] as Boolean))
+        val queries = saved.drop(3).chunked(2).filter { it.size == 2 }.associateTo(HashMap()) { it[0] as String to it[1] as String }
+        FluidFileBrowserState(scope, layout, FluidFileSort(key, saved[2] as Boolean), queries)
       },
     )
   }
@@ -288,7 +306,7 @@ object FluidFileBrowserTags {
  *   `DocumentsProvider`), con «Aggiungi una posizione…» in fondo.
  * - **Una cartella**: il nome in alto (il titolo grande che si ritira), **Icone** (la griglia con le miniature vere di
  *   `engine-viewer`) o **Elenco**, l'ordine (nome, tipo, data, dimensione, il secondo tocco inverte) e «Seleziona» nel
- *   menu «•••», «Cerca in …» sotto il titolo, lo scorrimento rapido per le cartelle lunghe. Le cartelle stanno prima dei
+ *   menu «•••», «Cerca» sotto il titolo (R4: come File di iOS), lo scorrimento rapido per le cartelle lunghe. Le cartelle stanno prima dei
  *   file. Migliaia di file arrivano a pagine ([FluidFileFolderState]); mentre si aspetta, le tessere vuote; se la
  *   posizione non risponde, «Riprova».
  * - **Aprire**: un file si apre nei visori dell'engine **dalla sua miniatura e ci torna** (il viaggio d'oro di F6C.10),

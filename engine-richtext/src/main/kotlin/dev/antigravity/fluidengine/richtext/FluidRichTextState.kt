@@ -253,6 +253,8 @@ class FluidRichTextState(
   fun replaceSelection(fragment: FluidRichTextDocument) = replace(selection.min, selection.max, fragment)
 
   internal fun paste(fragment: FluidRichTextDocument) {
+    // Un frammento senza testo (un HTML con la sola immagine) non incolla niente: la selezione resta (R4).
+    if (fragment.text.isEmpty()) return
     val from = selection.min
     val to = selection.max
     commit(documentState.replaceWith(from, to, fragment), TextRange(from + fragment.text.length), FluidRichTextChangeSource.Paste)

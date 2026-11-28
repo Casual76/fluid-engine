@@ -559,6 +559,9 @@ fun Modifier.glassControlSurface(
 raggiunge 62,1 dp (×1,35). Il tasto con testo conserva il tetto di 16 dp sul lato lungo. Trascinando, la lastra
 si allunga lungo la velocità e si comprime di traverso. Sul lato del dito si forma un piccolo
 rigonfiamento. Il margine di cattura ospita la sporgenza e il filo segue la distanza dal nuovo contorno.
+Crescita, deriva e rigonfiamento stanno nelle unità della cattura: con l'uscita del vetro ridotta (sotto Pieno, al gradino
+più basso) il rigonfiamento di una superficie di Fluid-physics premuta è quello dell'uscita piena (F7.26h2; prima la
+punta arrivava in pixel di layout ed era 2, 4 o 8 volte più grande, `PhysicsGelCaptureScaleTest`).
 Nel `layerBlock` resta la traslazione che permette di campionare il fondale mentre il tasto si sposta.
 
 Il contenuto ha un layer proprio. L’icona del tasto tondo cresce con il vetro e su API 31+ raggiunge una sigma visibile di 2,2 dp,

@@ -38,7 +38,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -263,7 +266,8 @@ object FluidLaunchOrigin {
  * (`suppressed`), mai sopra un'azione in corso (`busy`, o un altro modale già aperto nell'host), e mai nel primo
  * fotogramma (la decisione legge la memoria, quindi arriva qualche fotogramma dopo la pagina). La versione si segna come
  * vista **appena prima che il foglio compaia** (il foglio aspetta la scrittura): chi chiude l'app a foglio aperto non lo
- * rivede. Una memoria che non si legge (un DataStore corrotto, un errore di IO) decide «niente»: meglio nessun foglio che
+ * rivede. Se invece l'attività si ricrea a foglio aperto (una rotazione, il tema scuro), il foglio resta in scena (R4).
+ * Una memoria che non si legge (un DataStore corrotto, un errore di IO) decide «niente»: meglio nessun foglio che
  * lo stesso foglio a ogni avvio; una che non si scrive non ferma il foglio.
  */
 @Stable
@@ -351,8 +355,21 @@ fun rememberFluidWelcomeState(
   scope: String = "app",
 ): FluidWelcomeState {
   val coroutines = rememberCoroutineScope()
+  // R4 (Muse 24): il foglio in scena sopravvive alla ricreazione dell'attivita' (rotazione, tema scuro, finestra divisa).
+  // La versione e' gia' segnata come vista, quindi una decisione nuova direbbe «niente» e il foglio sparirebbe per sempre.
+  val onScreen = rememberSaveable(scope, versionName) { mutableStateOf<String?>(null) }
   val state = remember(memory, scope, versionName) {
-    FluidWelcomeState(memory, FluidFirstUseKeys.welcomeSeen(scope), versionName, coroutines)
+    FluidWelcomeState(memory, FluidFirstUseKeys.welcomeSeen(scope), versionName, coroutines).apply {
+      val shown = Snapshot.withoutReadObservation { onScreen.value }
+      FluidWelcomeKind.entries.firstOrNull { it.name == shown }?.let { restored ->
+        kind = restored
+        isDecided = true
+        isShowing = true
+      }
+    }
+  }
+  LaunchedEffect(state) {
+    snapshotFlow { if (state.isShowing) state.kind?.name else null }.collect { onScreen.value = it }
   }
   val context = LocalContext.current
   val fresh = freshInstall ?: remember(context) { context.isFreshInstall() }

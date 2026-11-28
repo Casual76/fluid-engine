@@ -266,6 +266,8 @@ internal object ScenarioLines {
 
   fun probe(config: ScenarioConfig, step: ScenarioStep, nanos: Long): String = event("SONDA", config, step, nanos)
 
+  fun pose(config: ScenarioConfig, step: ScenarioStep, nanos: Long): String = event("POSA", config, step, nanos)
+
   fun end(config: ScenarioConfig, step: ScenarioStep, nanos: Long, note: String? = null): String =
     event("FINE", config, step, nanos) + (note?.let { " nota=$it" } ?: "")
 

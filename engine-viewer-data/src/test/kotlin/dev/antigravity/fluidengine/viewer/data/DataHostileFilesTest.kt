@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.viewer.FluidViewerOptions
 import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,10 +39,13 @@ import java.nio.channels.FileChannel
 import java.nio.channels.FileLock
 import java.nio.channels.ReadableByteChannel
 import java.nio.channels.WritableByteChannel
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.coroutines.CoroutineContext
 
 /**
  * R2 · I file malformati o costruiti apposta della famiglia «data»: una riga di CSV enorme, un CSV in UTF-16 oltre il
@@ -65,7 +69,7 @@ class DataHostileFilesTest {
 
   // --- 1 · CSV: una riga enorme -------------------------------------------------------------------------------------
 
-  @Test fun `a csv row of sixteen megabytes is read only at its start when the grid asks for it`() = runBlocking {
+  @Test fun `a csv row of sixteen megabytes is read in bounded chunks when the grid asks for it`() = runBlocking {
     val file = File(dir, "blob.csv")
     file.outputStream().buffered().use { out ->
       out.write("a,b\n\"".toByteArray())
@@ -80,17 +84,35 @@ class DataHostileFilesTest {
       grid.awaitIndex()
       assertEquals(3, grid.rowCount)
       val cells = grid.cells(0, 0..2, 0..1)
-      // In memoria non arriva mai la riga intera: al più qualche MiB per lettura.
-      assertTrue("lettura più grande: ${channel.largestRead} byte", channel.largestRead <= 4 * 1024 * 1024)
       val blob = cells.first { it.row == 1 && it.column == 0 }.text
       assertTrue(blob.length <= DataProfile.MaxCellChars + 1)
       assertTrue(blob.startsWith("xxxx") && blob.endsWith("…"))
+      assertEquals(listOf("2"), cells.filter { it.row == 1 && it.column == 1 }.map { it.text })
+      assertTrue("lettura più grande: ${channel.largestRead} byte", channel.largestRead <= 64 * 1024)
       // La riga dopo si legge com'è.
       assertEquals("fine", cells.first { it.row == 2 && it.column == 0 }.text)
       assertEquals("3", cells.first { it.row == 2 && it.column == 1 }.text)
       assertEquals("a", cells.first { it.row == 0 && it.column == 0 }.text)
     } finally {
       grid.close()
+    }
+  }
+
+  @Test fun `csv cells past long quoted fields agree across block sizes`() = runBlocking {
+    val file = File(dir, "blocchi.csv")
+    val chunkEdge = 64 * 1024
+    val longField = "x".repeat(chunkEdge - 2) + "\"\";\r\n" + "y".repeat(23 * chunkEdge)
+    file.writeText((0..2).joinToString("\r\n") { "\"$longField\";r$it;à€🙂" })
+    DataCsvGrid("blocchi.csv", RandomAccessFile(file, "r").channel, { FileInputStream(file) }, 0L,
+      CsvDialect(';'), Charsets.UTF_8, header = false, widths = emptyMap(), initialColumns = 3).use { grid ->
+      grid.awaitIndex()
+      assertEquals(3, grid.rowCount)
+      val middle = grid.cells(0, 1..1, 1..2)
+      assertEquals(listOf("r1", "à€🙂"), middle.map { it.text })
+      val block = grid.cells(0, 0..2, 1..2)
+      assertEquals(listOf("r1"), block.filter { it.row == 1 && it.column == 1 }.map { it.text })
+      assertEquals(middle, block.filter { it.row == 1 })
+      assertEquals(listOf("r0", "à€🙂", "r1", "à€🙂", "r2", "à€🙂"), block.map { it.text })
     }
   }
 
@@ -155,7 +177,87 @@ class DataHostileFilesTest {
     assertTrue("letture dopo l'annullamento: ${readsAfterCancel.get()}", readsAfterCancel.get() in 0..32)
   }
 
+  @Test fun `cancelling a completed utf-16 opening before delivery removes the cache copy`() = runBlocking {
+    val bytes = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + "nome;valore\r\nalpha;1\r\n".toByteArray(Charsets.UTF_16LE)
+    val copies = File(context.cacheDir, "fluid-viewer-data")
+    val before = copies.listFiles().orEmpty().toSet()
+    val closed = AtomicInteger()
+    val source = object : FluidViewerSource {
+      override val name = "annullato.csv"
+      override val mimeType = "text/csv"
+      override suspend fun open(): InputStream = ByteArrayInputStream(bytes)
+      override suspend fun seekable(): ParcelFileDescriptor = error("il CSV UTF-16 va trascritto")
+      override fun close() { closed.incrementAndGet() }
+    }
+    val resumptions = LinkedBlockingQueue<Runnable>()
+    val caller = object : CoroutineDispatcher() {
+      override fun dispatch(context: CoroutineContext, block: Runnable) { resumptions.add(block) }
+    }
+    val opening = launch(caller, start = CoroutineStart.UNDISPATCHED) {
+      FluidViewerRegistry.open(context, source).use { error("il documento annullato è arrivato al chiamante") }
+    }
+    fun next() = requireNotNull(resumptions.poll(10, TimeUnit.SECONDS)) { "l'apertura non è tornata al chiamante" }
+    try {
+      var resume = next()
+      while (copies.listFiles().orEmpty().all { it in before }) {
+        resume.run()
+        resume = next()
+      }
+      opening.cancel()
+      resume.run()
+      opening.join()
+      assertEquals(1, closed.get())
+      assertEquals(before, copies.listFiles().orEmpty().toSet())
+    } finally {
+      opening.cancel()
+      while (!opening.isCompleted) next().run()
+      (copies.listFiles().orEmpty().toSet() - before).forEach { it.delete() }
+    }
+  }
+
   // --- 3 · Alberi XML e plist: la profondità ------------------------------------------------------------------------
+
+  @Test fun `large tree text signals the cut and closes the JSON prefix`() {
+    val value = "a".repeat(1_024)
+    val input = buildString {
+      append("[\"prima\",")
+      repeat(4_300) { append('"').append(value).append("\",") }
+      append("\"ultima\"]")
+    }
+    val original = DataJsonParser.parse(input.reader())
+    assertEquals(null, original.error)
+    val preview = DataTreeText.render(requireNotNull(original.root))
+    assertTrue("manca l'avviso di testo tagliato", "testo tagliato" in preview)
+    assertTrue(preview.length <= 4 * 1024 * 1024)
+    val parsed = DataJsonParser.parse(preview.reader())
+    assertEquals(null, parsed.error)
+    val children = requireNotNull(parsed.root?.children)
+    assertEquals("prima", children.first().value)
+    assertEquals("… (testo tagliato)", children.last().value)
+    assertTrue(children.none { it.value == "ultima" })
+    val document = requireNotNull(DataTreeText.document(original, "dati.plist"))
+    assertTrue(document.lines.any { "… (testo tagliato)" in it })
+  }
+
+  @Test fun `a cut nested XML branch is still well formed`() {
+    val value = "a".repeat(1_024)
+    val xml = buildString {
+      append("<radice><ramo scelta=\"a&amp;b\"><prima>a &lt; b</prima>")
+      repeat(4_300) { append("<n>").append(value).append("</n>") }
+      append("</ramo><ultima/></radice>")
+    }
+    val tree = DataXml.parse(ByteArrayInputStream(xml.toByteArray()))
+    assertEquals(null, tree.error)
+    val preview = DataTreeText.render(requireNotNull(tree.root))
+    assertTrue(preview.length <= 4 * 1024 * 1024)
+    assertTrue("<!-- … (testo tagliato) -->" in preview)
+    val parsed = DataXml.parse(ByteArrayInputStream(preview.toByteArray()))
+    assertEquals(null, parsed.error)
+    val branch = requireNotNull(parsed.root?.children).single()
+    assertEquals("ramo", branch.name)
+    assertEquals("a&b", branch.children?.first()?.value)
+    assertEquals("a < b", branch.children?.get(1)?.value)
+  }
 
   @Test fun `an xml nested beyond the depth cap is an error with its line, and the tree stays shallow`() {
     val depth = 20_000

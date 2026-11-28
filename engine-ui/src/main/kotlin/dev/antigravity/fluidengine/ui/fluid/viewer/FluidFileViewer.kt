@@ -344,6 +344,11 @@ fun FluidFileViewer(
           documentRoute = documentRoute, file = file, info = suppliedInfo, fileActions = pageActions[index],
           print = printFor(index), onHideControls = { chromeVisible = false })
       }
+      // F7.33d: il livello dello schermo della pagina (il menu della selezione di «Leggi testo»), fuori dalla sorgente.
+      // F7.33d2: sopra il telaio, sotto il pannello informazioni e i modali. Sotto il telaio la striscia della barra in alto
+      // lo copriva fino a circa 360 px (sul Tab S9 il menu vicino alla barra aveva la metà alta nascosta): la striscia
+      // ridisegna la pagina registrata, che il livello non ce l'ha.
+      if (pager != null && tool == null) ViewerPageLayer(accessories, index, backdrop)
       if (file != null) ViewerInfo(infoOpen, wideInspector, backdrop, strings, { infoOpen = false }) {
         ViewerInfoBody(suppliedInfo ?: defaultViewerInfo(file, strings), backdrop, strings, { infoOpen = false }) {
           info?.invoke(index)

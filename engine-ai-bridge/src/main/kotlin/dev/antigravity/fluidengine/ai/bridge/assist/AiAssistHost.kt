@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
 import dev.antigravity.fluidengine.ai.bridge.ReadyState
+import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import java.util.ArrayDeque
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -149,7 +151,7 @@ class AiAssistHost(
       page = AiAssistPolicy.ScopePage in entry.scopes,
       consent = consents.pageConsent(caller.packageName),
       ready = state.ready,
-      reason = state.reason?.let { cleanReason(it) },
+      reason = state.reason?.let { AiAssistRedaction.reason(it) },
       app = consents.appConsent(caller.packageName),
     )
   }
@@ -177,6 +179,7 @@ class AiAssistHost(
       Session(id, caller, ask.page != null, listener).also {
         it.task = ask.task
         it.pageTitle = ask.page?.title
+        it.language = ask.language
         sessions[id] = it
       }
     }
@@ -195,7 +198,7 @@ class AiAssistHost(
         if (session.overflow) null else AiAssistError(AiAssistError.Cancelled)
       } catch (e: AiAssistException) {
         val code = e.error.code.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed
-        AiAssistError(code, e.error.retryAfterMillis, e.error.reason?.let { cleanReason(it) })
+        AiAssistError(code, e.error.retryAfterMillis, e.error.reason?.let { AiAssistRedaction.reason(it) })
       } catch (e: Throwable) {
         AiAssistError(AiAssistError.Failed)
       }
@@ -259,7 +262,7 @@ class AiAssistHost(
     }
     consentRefusal(caller.packageName, ask.pageSent)?.let { return it }
     val state = ready()
-    if (!state.ready) return AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { cleanReason(it) })
+    if (!state.ready) return AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { AiAssistRedaction.reason(it) })
     return synchronized(lock) { admission(caller.packageName) }
   }
 
@@ -416,17 +419,61 @@ class AiAssistHost(
     }
   }
 
-  private fun cleanReason(reason: String): String = AiAssistRedaction.scrubLine(reason.replace('\n', ' ').trim()).take(AiAssistProtocol.MaxReasonChars)
-
   /** Quello che l'esecutore scrive, filtrato: niente dopo la fine, testo a parole intere, il tetto della risposta. */
   private inner class SessionSink(private val s: Session) : AiAssistSink {
+    /**
+     * R4: la riga scritta a mano non esce mai. Se ne legge l'ambito e l'azione e si manda la frase fissa
+     * ([AiStatusPhrases.fromLine]); se non parla di uno strumento e non c'e' un'app, e' una frase del ragionamento.
+     */
+    @Deprecated("Dalla R4 le righe di stato sono fisse: thinking(riassunto) o tool(nome, app)")
     override fun status(line: String, app: String?) {
-      // Ne' chiavi ne' il nome del modello o del fornitore (R3-S1).
-      val clean = AiAssistRedaction.scrubLine(line.replace('\n', ' ').trim()).take(MaxLineChars)
-      if (clean.isEmpty()) return
+      val pkg = app?.takeIf { PackageName.matches(it) }
+      val phrase = AiStatusPhrases.fromLine(line.replace('\n', ' '), s.language, hasApp = pkg != null, seed = s.id.hashCode(), appName = pkg?.let { knownAppName(it) })
+      if (phrase.kind == AiStatusPhrases.KindThinking) thinking(null) else statusEvent(phrase.line, pkg, phrase.kind, phrase.icon, null, null)
+    }
+
+    /**
+     * La frase del ragionamento: la stessa finche' PampAI continua a pensare (le chiamate di fila aggiornano solo il
+     * riassunto), un'altra a ogni ragionamento nuovo, a giro dalla prima di questa domanda.
+     */
+    override fun thinking(summary: String?) {
+      val thought = AiAssistRedaction.thought(summary)
+      val line = synchronized(lock) {
+        if (s.finished) return
+        // Una frase sola per ragionamento (scelta di Alessio): si sceglie quando comincia e resta.
+        if (s.lastKind != AiStatusPhrases.KindThinking || s.thinkingIndex < 0) {
+          s.thinkingIndex = if (s.thinkingIndex < 0) AiStatusPhrases.firstThinking(s.id.hashCode()) else AiStatusPhrases.nextThinking(s.thinkingIndex)
+        }
+        AiStatusPhrases.thinking(s.thinkingIndex, s.language)
+      }
+      statusEvent(line, null, AiStatusPhrases.KindThinking, AiStatusPhrases.IconThinking, thought?.text, thought?.title)
+    }
+
+    override fun tool(name: String, app: String?, appName: String?) {
+      val pkg = app?.takeIf { PackageName.matches(it) }
+      val label = AiAssistRedaction.appName(appName) ?: pkg?.let { knownAppName(it) }
+      val phrase = AiStatusPhrases.tool(name, s.language, hasApp = pkg != null, appName = label)
+      statusEvent(phrase.line, pkg, phrase.kind, phrase.icon, null, null)
+    }
+
+    /**
+     * Una riga di stato, che e' anche un passo della sequenza dell'app (`AiAssistProgress.steps`). Se l'ultima riga non e'
+     * ancora partita e questa la **continua** (lo stesso ragionamento, col riassunto che cresce: `AiStatusStep.continues`)
+     * ne prende il posto, con lo stesso numero: un riassunto che si aggiorna a ogni pezzo arriva al piu' ogni 50 ms. Un
+     * passo nuovo invece si aggiunge sempre, anche se l'ultimo non e' partito: la sequenza non perde uno strumento.
+     */
+    private fun statusEvent(line: String, app: String?, kind: String, icon: String, thought: String?, title: String?) {
       synchronized(lock) {
         if (s.finished) return
-        s.events += AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_STATUS, line = clean, app = app?.takeIf { PackageName.matches(it) })
+        val event = AiAssistWireEvent(0L, AiAssistProtocol.TYPE_STATUS, line = line.take(MaxLineChars), app = app, kind = kind, icon = icon, thought = thought, title = title)
+        val last = s.events.lastOrNull()
+        if (last != null && last.type == AiAssistProtocol.TYPE_STATUS && last.seq > s.delivered && AiStatusStep.continues(last.step(), event.step())) {
+          val keep = if (thought == null && title == null) event.copy(thought = last.thought, title = last.title) else event
+          s.events[s.events.size - 1] = keep.copy(seq = last.seq)
+        } else {
+          s.events += event.copy(seq = ++s.seq)
+        }
+        s.lastKind = kind
       }
       flush(s, urgent = false)
     }
@@ -484,11 +531,27 @@ class AiAssistHost(
 
     /** Il gettone che il provider da' all'app (un `Binder`): vive quanto la domanda. */
     @Volatile var token: Any? = null
+
+    /** R4: la lingua delle frasi fisse, quella della domanda. */
+    var language: String = "it"
+
+    /** R4: la frase del ragionamento in corso (-1: nessuna ancora) e il tipo dell'ultima riga di stato. Sotto il lucchetto. */
+    var thinkingIndex: Int = -1
+    var lastKind: String? = null
+  }
+
+  /** Il nome di un'app Pampa per «Uso …», quando l'esecutore non lo passa: la tabella di [policy], PampAI e Fluidify. */
+  private fun knownAppName(packageName: String): String? {
+    val base = AiAssistPolicy.DEV_SUFFIXES.firstNotNullOfOrNull { s -> packageName.takeIf { it.endsWith(s) }?.removeSuffix(s) } ?: packageName
+    return (policy.apps[base] ?: AiAssistPolicy.DEFAULT[base])?.name ?: ExtraAppNames[base]
   }
 
   private companion object {
     const val MaxLineChars = 160
     val PackageName = Regex("[A-Za-z0-9_.]{1,128}")
+
+    /** Le app Pampa che forniscono strumenti ma non chiedono a PampAI (fuori dalla tabella delle domande). */
+    val ExtraAppNames = mapOf("dev.pampa.pampai" to "PampAI", "dev.pampa.fluidify" to "Fluidify")
     val Outcomes = setOf(AiAssistReceipt.OutcomeDone, AiAssistReceipt.OutcomeUncertain, AiAssistReceipt.OutcomeFailed)
   }
 }

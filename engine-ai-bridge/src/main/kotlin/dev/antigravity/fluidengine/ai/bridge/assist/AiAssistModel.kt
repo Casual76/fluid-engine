@@ -4,6 +4,9 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 // visti dall'app (la richiesta, la pagina, il risultato) e dall'ospite (la chiamata verificata e l'esecutore).
 // Il contratto per intero: `skill/fluid-engine/references/moduli/ai-bridge.md`, sezione «L'assistenza».
 
+import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+
 /**
  * Cosa l'app chiede a PampAI: il tipo ([kind]), il testo (la domanda, o il testo da riscrivere o riassumere) e, per
  * riscrivere e riassumere, lo stile. I valori sono testi e non un enum: un compito nuovo si aggiunge senza rompere chi
@@ -186,8 +189,39 @@ data class AiAssistRequest(
   }
 }
 
-/** La riga semplice di cosa fa PampAI («Controllo i voti») e l'app di cui usa i tool, per l'icona (F9.4). */
-data class AiAssistStatusLine(val line: String, val app: String? = null)
+/**
+ * La riga di cosa fa PampAI (F9.4, R4). [line] e' una **frase fissa** dell'engine (`AiStatusPhrases`: «Leggo il
+ * meteo», «Ci ragiono…»), mai testo libero del modello o di un tool; [app] e' l'app di cui PampAI usa gli strumenti,
+ * per l'icona (Fluid Weather accanto a «Leggo il meteo»).
+ *
+ * Dalla R4, in coda: [kind] dice se PampAI pensa o usa uno strumento (`AiStatusPhrases.KindThinking`, `KindTool`;
+ * null da un PampAI di prima); [icon] e' la chiave del glifo da disegnare quando l'icona dell'app non c'e' (`weather`,
+ * `grades`, `calendar`…); [thought] e [title] sono il **riassunto del ragionamento**, quando il modello lo da' (il
+ * testo a paragrafi e il titolo in grassetto con cui comincia): testo del modello come la risposta, senza chiavi e
+ * senza nomi di modelli o fornitori (se ne compare uno, il riassunto non esce). La riga chiusa ne mostra solo l'inizio;
+ * la sequenza aperta (`AiAssistProgress.steps`) tutto. In Compose: `FluidAssistantReasoning` di `engine-ai-ui`.
+ */
+data class AiAssistStatusLine(
+  val line: String,
+  val app: String? = null,
+  val kind: String? = null,
+  val icon: String? = null,
+  val thought: String? = null,
+  val title: String? = null,
+) {
+  /** PampAI pensa (non usa uno strumento). */
+  val thinking: Boolean get() = kind == AiStatusPhrases.KindThinking
+
+  /** Lo stesso, come passo della sequenza. */
+  fun step(): AiStatusStep = AiStatusStep(
+    kind = kind ?: if (app != null) AiStatusPhrases.KindTool else AiStatusPhrases.KindThinking,
+    line = line,
+    app = app,
+    icon = icon,
+    title = title,
+    text = thought,
+  )
+}
 
 /** La ricevuta di un'azione fatta durante la domanda: una riga, l'app, l'esito. */
 data class AiAssistReceipt(val line: String, val app: String? = null, val outcome: String = OutcomeDone) {
@@ -262,6 +296,11 @@ data class AiAssistError(
  * Lo stato di una domanda, **intero** e immutabile: il testo arrivato finora, la riga di stato, le ricevute, se e'
  * finita e come. `AiAssistClient.ask` ne emette uno a ogni novita'; in Compose basta mostrare l'ultimo. L'ultimo
  * elemento del flusso ha [done] vero o un [error].
+ *
+ * Dalla R4, in coda: [steps], la **sequenza** di cosa ha fatto PampAI (i ragionamenti coi loro riassunti e gli
+ * strumenti, in ordine), che resta anche a domanda finita e che l'app mostra aperta al tocco; [workMillis], quanto ha
+ * lavorato prima di rispondere (dalla domanda al primo pezzo di risposta, o alla fine se una risposta non c'e'), null
+ * finche' non si sa: «Ci ho lavorato 8 s».
  */
 data class AiAssistProgress(
   val text: String = "",
@@ -269,6 +308,8 @@ data class AiAssistProgress(
   val receipts: List<AiAssistReceipt> = emptyList(),
   val done: Boolean = false,
   val error: AiAssistError? = null,
+  val steps: List<AiStatusStep> = emptyList(),
+  val workMillis: Long? = null,
 ) {
   val finished: Boolean get() = done || error != null
 
@@ -361,10 +402,38 @@ class AiAssistCall(
 /**
  * Dove l'esecutore scrive cosa sta facendo. Non sospende: l'ospite raccoglie e manda all'app ogni 50 ms, a parole
  * intere e ripulito ([AiAssistRedaction]). Si puo' chiamare da qualunque filo.
+ *
+ * **Le righe di stato sono fisse** (R4, scelta di Alessio del 27/11/2026): l'esecutore dice *cosa* fa, con [thinking] e
+ * [tool], e l'ospite sceglie le parole da `AiStatusPhrases`, nella lingua della domanda. Nessun testo libero (un nome,
+ * una mail, il modello) arriva all'app da questa strada.
  */
 interface AiAssistSink {
-  /** La riga semplice («Controllo i voti»), con l'app di cui si usano i tool. */
+  /**
+   * Una riga scritta a mano. Dalla R4 **non esce com'e'**: l'ospite la legge e manda la frase fissa che le somiglia
+   * («Controllo il meteo» → «Leggo il meteo», «Scrivo a …» con un'app → «Lavoro nell'app»), o una frase del
+   * ragionamento se non parla di uno strumento.
+   */
+  @Deprecated("Dalla R4 le righe di stato sono fisse: thinking(riassunto) o tool(nome, app)", ReplaceWith("tool(line, app)"))
   fun status(line: String, app: String? = null)
+
+  /**
+   * PampAI pensa. La riga e' una frase del ragionamento, a giro fra tante; [summary] e' il riassunto del ragionamento del
+   * modello, se lo da' (o l'ultimo pezzo del ragionamento che scorre): ne escono le prime parole su una riga, al posto
+   * della frase. Chiamate di fila aggiornano il riassunto e tengono la stessa frase.
+   */
+  fun thinking(summary: String? = null) {
+    @Suppress("DEPRECATION") status(AiStatusPhrases.thinking(0))
+  }
+
+  /**
+   * PampAI usa lo strumento [name] (il nome del tool, con il dominio davanti per quelli delle altre app, o un passo
+   * `AiStatusPhrases.Step*`) dell'app [app] (il pacchetto, per l'icona). La riga e' la frase fissa dello strumento
+   * («Leggo il meteo»); uno strumento fuori catalogo dice «Uso [appName]» («Uso Fluid Weather»): [appName] e' l'etichetta
+   * dell'app (`RemoteHost.label`), e senza l'ospite usa il nome che conosce per le app Pampa.
+   */
+  fun tool(name: String, app: String? = null, appName: String? = null) {
+    @Suppress("DEPRECATION") status(AiStatusPhrases.tool(name, hasApp = app != null, appName = appName).line, app)
+  }
 
   /** Un pezzo di testo della risposta, da aggiungere a quello di prima. */
   fun text(delta: String)

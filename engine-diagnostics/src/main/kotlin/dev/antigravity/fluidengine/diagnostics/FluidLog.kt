@@ -93,8 +93,9 @@ object FluidLog {
  * leggibile. Mette al posto di ogni dato un segno fra «»: «[email]», «[telefono]», «[chiave]»…
  *
  * Cosa trova: indirizzi mail, numeri di telefono, IBAN, numeri di carta (col controllo di Luhn), codici fiscali,
- * indirizzi IP, chiavi e token (JWT, `Bearer …`, `password=…`, lunghe stringhe casuali), identificativi (UUID), il
- * percorso e i parametri di un indirizzo web (resta solo il dominio), i file e gli Uri `content://`.
+ * indirizzi IP, chiavi e token (JWT, `Bearer …`, credenziali nei campi di un JSON come `"password"`, lunghe stringhe
+ * casuali), codici di recupero Pampa, identificativi (UUID), il percorso e i parametri di un indirizzo web (resta
+ * solo il dominio), i file e gli Uri `content://`.
  *
  * Cosa non può trovare: un voto, un nome, il testo di una nota. Quelli non si scrivono nel registro (la regola per chi
  * scrive, in [FluidLog]); e la segnalazione fa vedere tutto prima di mandarlo.
@@ -113,11 +114,18 @@ object FluidPrivacyScrubber {
     Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""") to { _ -> "«[email]»" },
     Regex("""\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""") to { _ -> "«[chiave]»" },
     Regex("""(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+""") to { _ -> "Bearer «[chiave]»" },
-    Regex("""(?i)\b(password|passwd|pwd|pass|token|secret|segreto|apikey|api_key|api-key|pin|otp|codice)(\s*[:=]\s*)\S+""") to { m ->
-      "${m.groupValues[1]}${m.groupValues[2]}«[nascosto]»"
+    Regex(
+      """(?i)(["']?\b(?:password|passwd|pwd|pass|access_token|refresh_token|api_token|token|client_secret|secret|segreto|apikey|api_key|api-key|pin|otp|codice)["']?\s*[:=]\s*)""" +
+        """(?:(["'])(?:\\.|(?!\2)[^\\])*+(\2?)|\S+)""",
+    ) to { m ->
+      val (prefix, openingQuote, closingQuote) = m.destructured
+      "$prefix$openingQuote«[nascosto]»$closingQuote"
     },
+    // Account Pampa: la stessa forma a gruppi di RECOVERY_CODE_SHAPE, compreso l'ultimo trattino facoltativo.
+    Regex("""\b[A-Za-z2-7]{5}(?:-[A-Za-z2-7]{5}){4}-?[A-Za-z2-7]\b""") to { _ -> "«[codice di recupero]»" },
     Regex("""(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b""") to { _ -> "«[id]»" },
-    Regex("""\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?\b""") to { _ -> "«[iban]»" },
+    // Prima la forma compatta, così la parola che segue un IBAN senza spazi resta leggibile.
+    Regex("""(?i)\b[A-Z]{2}\d{2}(?:[A-Z0-9]{8,32}|(?:\s?[A-Z0-9]{4}){2,7}(?:\s?[A-Z0-9]{1,4})?)\b""") to { _ -> "«[iban]»" },
     Regex("""(?i)\b[A-Z]{6}\d{2}[ABCDEHLMPRST]\d{2}[A-Z]\d{3}[A-Z]\b""") to { _ -> "«[codice fiscale]»" },
     Regex("""(?<![\d.])(?:\d[ -]?){12,18}\d(?![\d.])""") to { m ->
       if (luhn(m.value.filter(Char::isDigit))) "«[carta]»" else m.value

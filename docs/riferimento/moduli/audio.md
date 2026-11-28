@@ -84,12 +84,15 @@ il WAV si legge da sé (PCM 8–32 bit, da 1 a 8 canali mescolati) e gli altri f
 pezzo `fmt ` fuori da 16–64 byte, più di 8 canali o una frequenza fuori da 1–768 kHz sono un'`IOException` (e `load` dà
 null), anche per un allegato rovinato o costruito apposta.
 
-**Il taglio** (`FluidAudioTrim.trim`). Il WAV si taglia copiando i byte, l'AAC copiando i pacchetti; il file si
-sostituisce solo a taglio riuscito. Il WAV di un'altra app (R3) si taglia se è uno di quelli che il modulo sa leggere: PCM
+**Il taglio** (`FluidAudioTrim.trim`). Il WAV si taglia copiando i byte, l'AAC copiando i pacchetti. R4: il taglio si
+scrive in un file temporaneo univoco nella stessa cartella e sostituisce l'originale in un'unica operazione atomica.
+Se il taglio dei silenzi fallisce, il registratore consegna la registrazione intera. Due tagli sullo stesso file si
+applicano in ordine, con gli intervalli relativi al file che ciascuno trova. Il WAV di un'altra app (R3) si taglia
+se è uno di quelli che il modulo sa leggere: PCM
 intero a 8–32 bit, fino a 8 canali, coi pezzi in qualsiasi ordine (`LIST`, `fact`, `bext`, `JUNK` prima o dopo i dati).
 Il file tagliato tiene il formato com'era (per primo), i dati del tratto e **i pezzi di testo** (R3-M1b, scelta di
 Alessio): i titoli e le note (`LIST`/`INFO`) e i tag `id3 `, prima o dopo i dati come nel file di partenza. Il blocco
-della radio `bext` resta se è coerente col taglio: l'ora d'inizio (`TimeReference`) si sposta al primo campione tenuto, e
+della radio `bext` resta se è il primo coerente, anche dopo i campioni (R4). L'ora d'inizio (`TimeReference`) si sposta al primo campione tenuto, e
 la loudness della versione 2, che misurava il file intero, si toglie (il blocco torna alla versione 1); un `bext` senza
 tutti i campi non passa. Non passano i pezzi che parlano di tempi del file intero: `fact` (la durata), `cue ` e le sue
 etichette (`LIST`/`adtl`), `smpl`, `iXML`, `_PMX`, e quelli che il modulo non conosce. Un WAV in virgola mobile,

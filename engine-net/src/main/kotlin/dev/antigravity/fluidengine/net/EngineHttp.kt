@@ -1,8 +1,12 @@
 package dev.antigravity.fluidengine.net
 
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -55,7 +59,7 @@ open class EngineHttp(
     }
 
   /**
-   * Downloads to `<target>.part` and renames on success.
+   * Each download uses its own temporary file beside the target and replaces it atomically on success.
    *
    * A half-written file under the final name is indistinguishable from a complete one, and the next
    * run would happily try to install it.
@@ -67,9 +71,10 @@ open class EngineHttp(
     headers: Map<String, String> = emptyMap(),
     onProgress: (progress: Float, downloaded: Long, total: Long) -> Unit = { _, _, _ -> },
   ): File = withContext(Dispatchers.IO) {
-    target.parentFile?.mkdirs()
-    val temporary = File(target.parentFile, "${target.name}.part")
-    temporary.delete()
+    val destination = target.toPath().toAbsolutePath()
+    val parent = requireNotNull(destination.parent) { "La destinazione deve essere un file." }
+    Files.createDirectories(parent)
+    val temporary = Files.createTempFile(parent, ".download-", ".part").toFile()
 
     var connection: HttpURLConnection? = null
     try {
@@ -95,9 +100,10 @@ open class EngineHttp(
       if (expectedBytes > 0 && downloaded != expectedBytes) {
         error("File incompleto: $downloaded byte invece di $expectedBytes.")
       }
-      if (target.exists()) target.delete()
-      if (!temporary.renameTo(target)) {
-        error("Impossibile finalizzare il file scaricato.")
+      try {
+        Files.move(temporary.toPath(), destination, ATOMIC_MOVE, REPLACE_EXISTING)
+      } catch (e: IOException) {
+        throw IllegalStateException("Impossibile finalizzare il file scaricato.", e)
       }
       target
     } finally {

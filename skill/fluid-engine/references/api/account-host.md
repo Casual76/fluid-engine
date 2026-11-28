@@ -40,7 +40,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun deviceField(name: String, storePackage: String, osApi: Int?, storeVersion: String): JsonObject` — Il campo `device` delle richieste d'ingresso: nome, pacchetto dello Store, e la pubblica della chiave del dispositivo.
   - `suspend fun storeToken(): String` — Il token d'accesso dello Store (`aud: account`), rinnovato se serve. [IOException] senza rete; [AccountServerException] per il resto. Un `session_revoked` pulisce prima di essere rilanciato.
   - `suspend fun appToken(packageName: String, audience: String, scopes: Set<String>): TokenOutcome` — Un token per l'app [packageName] (`b\architettura.md` § 2.3). Prima la tabella sul telefono (un'app non ammessa non fa partire niente), poi la cache, poi il server. Il pacchetto lo ha già ricavato dal sistema chi chiama.
-  - `suspend fun signOut()` — «Esci da questo dispositivo»: revoca sul server (se c'è rete) e pulisce le chiavi. Le copie restano (R1).
+  - `suspend fun signOut()` — «Esci da questo dispositivo»: revoca la sessione che ha iniziato l'uscita e ne pulisce le chiavi. Le copie restano.
   - `suspend fun onRevoked(reason: String?)` — Il server ha detto `session_revoked` (anche dal campanello): pulisce secondo il motivo.
   - `companion object`
     - `const val REFRESH_PATH`
@@ -104,7 +104,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `sealed interface AppKeyOutcome` — La risposta a `appKey` per un'app (`b\api.md` § 5.3).
   - `data class Ok(val keys: AppKeySet) : AppKeyOutcome`
   - `data object NoE2e : AppKeyOutcome` — La cifratura non è partita (nessuna cosa cifrata ancora, Q11): l'app lavora in locale.
-  - `data object Locked : AppKeyOutcome` — Le chiavi di lavoro non sono pronte perché il telefono non è stato sbloccato dall'accensione, o serve la madre.
+  - `data object Locked : AppKeyOutcome` — Le chiavi di lavoro sono temporaneamente indisponibili, anche in caso di guasto del Keystore.
   - `data object NeedsDoor : AppKeyOutcome` — Il Keystore ha perso la custodia, o l'app è nuova: lo Store deve aprire una porta (a telefono sbloccato).
   - `data object NotAllowed : AppKeyOutcome` — L'app non è nella tabella per questo scopo (K3).
 - `class TransferPendingException(val transferId: String) : IllegalStateException("il passaggio $transferId aspetta ancora il sigillo")` — Il passaggio col QR non ha ancora il sigillo del telefono vecchio: si riprova fra poco ([CustodyService.pollTransfer]).
@@ -123,6 +123,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun beginTransfer(): TransferOffer` — Il telefono **nuovo**: chiede un numero al server, a corpo vuoto, e prepara il QR.
   - `suspend fun transferInfo(qr: TransferQr): JsonObject` — Il telefono **vecchio** legge di che dispositivo è il passaggio, per la schermata «Passare i tuoi dati a…?».
   - `suspend fun confirmTransfer(qr: TransferQr)` — Il telefono **vecchio**, dopo l'impronta: sigilla e carica.
+  - `suspend fun refuseTransfer(qr: TransferQr): String` — Il telefono **vecchio** segnala «Non sono io». Il server chiude il passaggio, registra l'evento e restituisce l'id del dispositivo che l'utente può far uscire con una prova forte. Del QR parte solo il numero.
   - `suspend fun pollTransfer(offer: TransferOffer): KeyCustody?` — Il telefono **nuovo** guarda se il vecchio ha già sigillato. Finché il server non ha il sigillo (`waiting`) risponde `null` e l'offerta resta com'è: lo Store riprova ogni pochi secondi, mentre il QR è sullo schermo. Col sigillo fa come [completeTransfer]. Se il passaggio è finito senza sigillo (rifiutato, o già ritirato) dimentica l'offerta e lancia [TransferEndedException].
   - `suspend fun completeTransfer(offer: TransferOffer): KeyCustody` — Il telefono **nuovo** ritira, verifica, chiude nel suo Keystore e dimentica `n` e `s`. Se il sigillo non c'è ancora, [TransferPendingException] e l'offerta resta buona (prima di F10.7 qui cadeva un `NullPointerException`).
   - `fun appKey(packageName: String, purpose: AppKeyPurpose): AppKeyOutcome` — Le chiavi di [packageName] per [purpose], solo sue (K3). Legge solo le chiavi di lavoro, mai la madre: con la raccomandazione A di Q7 risponde anche a telefono bloccato.
@@ -228,10 +229,10 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-account-host/account/host/custody/CustodyVault.kt`
 
 - `class CustodyLockedException(val keyClass: KeyClass) : Exception("la chiave ${keyClass.name.lowercase()} si apre solo a telefono sbloccato")` — La chiave di quella classe adesso non si apre: il telefono è bloccato (classe madre), o non è ancora stato sbloccato.
-- `class CustodyKeyLostException(val keyClass: KeyClass, cause: Throwable? = null) : Exception("la chiave ${keyClass.name.lowercase()} del Keystore non vale più", cause)` — La chiave del Keystore non c'è più o non vale più: un ripristino di fabbrica parziale, un aggiornamento che cambia il Keystore, il blocco schermo tolto su Android 9–14 (`b\chiavi.md` § 11, punto 7). I file chiusi con lei sono persi: lo Store se ne accorge e riapre la chiave dei dati da una porta (codice, passkey col PRF, passaggio).
+- `class CustodyKeyLostException(val keyClass: KeyClass, cause: Throwable? = null) : UnrecoverableKeyException("la chiave ${keyClass.name.lowercase()} del Keystore non vale più")` — La chiave del Keystore non c'è più o non vale più: un ripristino di fabbrica parziale, un aggiornamento che cambia il Keystore, il blocco schermo tolto su Android 9–14 (`b\chiavi.md` § 11, punto 7). I file chiusi con lei sono persi: lo Store se ne accorge e riapre la chiave dei dati da una porta (codice, passkey col PRF, passaggio).
 - `interface CustodyVault` — Dove la custodia chiude i suoi file: una chiave per classe ([KeyClass]). L'implementazione vera è [KeystoreCustodyVault], sopra la cassaforte dell'engine (`engine-vault`, F8.23); le prove usano `testing.MemoryCustodyVault`, che sa fare il telefono bloccato e la chiave persa.
   - `fun seal(keyClass: KeyClass, plaintext: ByteArray, aad: ByteArray): ByteArray` — Chiude [plaintext] con la chiave della classe [keyClass], legandolo ad [aad].
-  - `fun open(keyClass: KeyClass, sealed: ByteArray, aad: ByteArray): ByteArray` — Apre; [CustodyLockedException] se la classe adesso è chiusa, [CustodyKeyLostException] se la chiave non vale più.
+  - `fun open(keyClass: KeyClass, sealed: ByteArray, aad: ByteArray): ByteArray` — Apre. [CustodyLockedException] se la classe è chiusa, [CustodyKeyLostException] se la chiave non vale più, [PampaCryptoException] se la busta è corrotta, [IOException] se il Keystore è temporaneamente indisponibile.
   - `fun destroy()` — Cancella le chiavi (uscita, uscita da remoto, eliminazione).
 - `open class KeystoreCustodyVault(private val keystore: VaultKeystore, private val isDeviceLocked: () -> Boolean, private val config: Config = Config(), private val sdkInt: Int = Build.VERSION.SDK_INT) : CustodyVault` — La custodia sopra la cassaforte dell'engine (`engine-vault`, F8.23): una chiave AES-256-GCM per classe, creata e usata dal [VaultKeystore] (il Keystore di Android in un'app, `MemoryVaultKeystore` nelle prove), col formato della cassaforte (`nonce(12) ‖ testo cifrato ‖ tag`).
   - `enum class StrongBoxUse`
@@ -423,7 +424,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-account-host/account/host/sync/AccountSync.kt`
 
-- `class AccountSyncRelay(private val client: AccountServerClient, private val token: suspend () -> String, private val collection: String, private val currentEpoch: () -> Int) : SyncRelay` — F10.8 · Il relay di `engine-sync` sopra le righe cifrate del server (`b\api.md` § 4.10; F10.3, `src\routes\sync.ts`): `GET` e `POST /v1/sync/{raccolta}` col token di un'app. Il server vede solo byte sigillati, versioni e numeri d'ordine. Lo usa lo Store per i luoghi (`places`, ambito `sync.places`); è lo stesso contratto che useranno le app per i loro dati in F10.9.
+- `class AccountSyncRelay(private val client: AccountServerClient, private val token: suspend () -> String, private val collection: String, private val currentEpoch: () -> Int) : SyncSnapshotRelay` — F10.8 · Il relay di `engine-sync` sopra le righe cifrate del server (`b\api.md` § 4.10; F10.3, `src\routes\sync.ts`): `GET` e `POST /v1/sync/{raccolta}` col token di un'app. Il server vede solo byte sigillati, versioni e numeri d'ordine. Lo usa lo Store per i luoghi (`places`, ambito `sync.places`); è lo stesso contratto che useranno le app per i loro dati in F10.9.
 - `class PlacesSealer(private val accountId: String, private val storePackage: String, private val keys: () -> AppKeySet?) : SyncSealer` — F10.8 · Il sigillo dei luoghi fra i dispositivi: AES-256-GCM con `K_com(places)` dell'epoca, la busta `{v,e,alg,n,c}` e i dati associati del contratto (`accountId|pacchetto dello Store|places|idRiga|versione`, `e2e.json` `recordAad`). Il server non può spostare una riga su un'altra, né servirla come una versione diversa (K4).
 - `sealed interface StoreSyncResult` — Com'è andata una sincronizzazione dello Store (luoghi o preferenze).
   - `data class Ok(val changed: Boolean, val pushed: Int, val pulled: Int, val rejected: List<String> = emptyList()) : StoreSyncResult` — [changed]: qualcosa che le app vedono è cambiato (e lo Store le ha avvisate).

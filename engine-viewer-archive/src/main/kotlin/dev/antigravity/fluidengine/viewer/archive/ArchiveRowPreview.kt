@@ -83,35 +83,30 @@ internal suspend fun readArchiveRowPreview(context: Context, staged: File, item:
   return ArchiveRowPreview(thumbnail, pixels, pages)
 }
 
-internal fun archiveRowSubtitle(item: ArchiveItem, preview: ArchiveRowPreview?, locale: Locale, today: LocalDate): String {
-  if (item.kind == ArchiveKind.Link) return "Collegamento"
-  if (item.kind == ArchiveKind.Special) return "Voce speciale"
-  if (item.encrypted) return "Protetto da password"
+internal fun archiveRowSubtitle(item: ArchiveItem, preview: ArchiveRowPreview?, locale: Locale, today: LocalDate,
+  strings: FluidArchiveStrings = FluidArchiveStrings()): String {
+  if (item.kind == ArchiveKind.Link) return strings.link
+  if (item.kind == ArchiveKind.Special) return strings.special
+  if (item.encrypted) return strings.protectedEntry
   val extension = item.name.substringAfterLast('.', "").uppercase(Locale.ROOT)
+  fun named(word: String) = listOf(word, extension).filter(String::isNotEmpty).joinToString(" ")
   val type = when (extension) {
     "MD", "MARKDOWN" -> "Markdown"
     "KTS" -> "Kotlin script"
     "KT" -> "Kotlin"
-    "TXT" -> "File di testo"
+    "TXT" -> strings.textFile
     "PDF" -> "PDF"
-    "JPG", "JPEG" -> "Immagine JPEG"
+    "JPG", "JPEG" -> strings.jpegImage
     else -> when (FluidFileKind.from(null, item.name)) {
-      FluidFileKind.Image -> listOf("Immagine", extension).filter(String::isNotEmpty).joinToString(" ")
-      FluidFileKind.Audio -> listOf("Audio", extension).filter(String::isNotEmpty).joinToString(" ")
-      FluidFileKind.Video -> listOf("Video", extension).filter(String::isNotEmpty).joinToString(" ")
-      FluidFileKind.Archive -> listOf("Archivio", extension).filter(String::isNotEmpty).joinToString(" ")
-      else -> if (extension.isEmpty()) "File" else "File $extension"
+      FluidFileKind.Image -> named(strings.image)
+      FluidFileKind.Audio -> named(strings.audio)
+      FluidFileKind.Video -> named(strings.video)
+      FluidFileKind.Archive -> named(strings.archive)
+      else -> named(strings.file)
     }
   }
   val detail = preview?.pixels?.let { (w, h) -> "$w × $h" }
-    ?: preview?.pages?.let { pages ->
-      val count = NumberFormat.getIntegerInstance(locale).format(pages)
-      if (locale.language == "it") {
-        if (pages == 1) "$count pagina" else "$count pagine"
-      } else {
-        if (pages == 1) "$count page" else "$count pages"
-      }
-    }
+    ?: preview?.pages?.let { pages -> strings.pages(pages, NumberFormat.getIntegerInstance(locale).format(pages), locale) }
     ?: item.modifiedSeconds?.let { fluidFormatFileDate(Instant.ofEpochSecond(it), locale, today = today) }
   return listOfNotNull(type, detail).joinToString(" · ")
 }

@@ -192,7 +192,8 @@ class FluidPermissionState internal constructor(
   /**
    * Le risposte di fila senza permesso e senza spiegazione di Android (R2): la prima può essere il dialogo chiuso senza
    * scegliere; la seconda è un no vero, anche se Android non ha mostrato niente (negato per sempre prima dell'engine, o un
-   * permesso che il manifest non dichiara).
+   * permesso che il manifest non dichiara). R4: il conto sta anche nella memoria della prima volta
+   * ([FluidFirstUseKeys.permissionUnanswered]), così vale anche fra due visite della pagina o due aperture dell'app.
    */
   private var unanswered by unansweredState
   private var pending: (() -> Unit)? = null
@@ -324,9 +325,20 @@ class FluidPermissionState internal constructor(
     if (next != FluidPermissionStatus.NeverAsked) unanswered = 0
     if (silentNo) next = FluidPermissionStatus.DeniedForever
     status = next
+    // R4 (Muse W3 5) · Il conto delle risposte mute va anche nella memoria della prima volta: chi tocca una volta, non
+    // vede niente ed esce dalla pagina arriva lo stesso ad «Apri Impostazioni» al tocco della visita dopo. Una risposta
+    // vera (il permesso chiesto davvero) lo cancella.
+    val unansweredKey = FluidFirstUseKeys.permissionUnanswered(permission.id)
+    if (next == FluidPermissionStatus.NeverAsked) {
+      val count = unanswered.toString()
+      scope.launch { memory.writeSafely(unansweredKey, count) }
+    }
     if (next != FluidPermissionStatus.NeverAsked && !asked) {
       asked = true
-      scope.launch { memory.writeSafely(FluidFirstUseKeys.permissionAsked(permission.id), "1") }
+      scope.launch {
+        memory.writeSafely(FluidFirstUseKeys.permissionAsked(permission.id), "1")
+        memory.writeSafely(unansweredKey, null)
+      }
     }
     val action = pending
     val due = actionDue
@@ -345,6 +357,9 @@ class FluidPermissionState internal constructor(
     // Una memoria che non risponde vale «non lo so»: mai chiesto e mai spiegato (R2).
     asked = memory.readSafely(FluidFirstUseKeys.permissionAsked(permission.id)).getOrNull() == "1"
     explained = memory.readSafely(FluidFirstUseKeys.permissionExplained(permission.id)).getOrNull() == "1"
+    // R4 · Le risposte mute delle visite di prima: il conto salvabile vale solo dentro una visita.
+    val stored = memory.readSafely(FluidFirstUseKeys.permissionUnanswered(permission.id)).getOrNull()?.toIntOrNull() ?: 0
+    if (!asked && stored > unanswered) unanswered = stored
     isLoaded = true
     refresh()
   }
@@ -370,7 +385,8 @@ class FluidPermissionState internal constructor(
  * nella memoria della prima volta ([LocalFluidFirstUseMemory], `EngineFirstUseStore` di `engine-storage`). Un dialogo che
  * torna senza permesso e senza spiegazione la prima volta conta come chiuso senza scegliere; la seconda volta di fila è
  * un no (Android non mostra più niente: negato per sempre prima dell'engine, o un permesso assente dal manifest), e la
- * spiegazione con «Apri Impostazioni» compare subito. La spiegazione aperta resiste alla rotazione e al processo ucciso.
+ * spiegazione con «Apri Impostazioni» compare subito. Il conto sta nella stessa memoria: vale anche se fra le due volte la
+ * pagina si è chiusa (R4). La spiegazione aperta resiste alla rotazione e al processo ucciso.
  *
  * **La spiegazione** nasce dal tasto (l'avviso con la sorgente, che prende il posto del tasto e ci rientra) col perché
  * dell'app ([reason]), «Continua» porta al dialogo di Android e «Non ora» chiude. Si mostra **una volta**: dopo, anche dopo

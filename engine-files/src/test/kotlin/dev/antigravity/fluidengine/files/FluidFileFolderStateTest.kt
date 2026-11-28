@@ -223,6 +223,58 @@ class FluidFileFolderStateTest {
   }
 
   @Test
+  fun `search stops at a repeated cursor and can retry from there`() = runTest(StandardTestDispatcher()) {
+    val source = object : FluidFileSource {
+      override val id = "stalled"
+      override val title = "Stalled"
+      val cursors = mutableListOf<String?>()
+      var recovered = false
+
+      override suspend fun list(query: FluidFileQuery): FluidFilePage {
+        cursors += query.cursor
+        val first = FluidFileItem("first", "Nota iniziale")
+        val second = FluidFileItem("second", "Nota finale")
+        return when {
+          query.cursor == null -> FluidFilePage(listOf(first), next = "second-page")
+          recovered -> FluidFilePage(listOf(second))
+          cursors.size < 4 -> FluidFilePage(listOf(first), next = "second-page")
+          else -> FluidFilePage(emptyList())
+        }
+      }
+    }
+    val folder = folder(source)
+    folder.search("nota")
+    advanceUntilIdle()
+
+    assertEquals(listOf(null, "second-page"), source.cursors)
+    assertNotNull(folder.failure)
+    assertEquals(listOf("first"), folder.items.map { it.id })
+    source.recovered = true
+    folder.retry()
+    advanceUntilIdle()
+    assertTrue(folder.complete)
+    assertEquals(setOf("first", "second"), folder.items.map { it.id }.toSet())
+  }
+
+  @Test
+  fun `recents keep files with the same relative id in different sources`() = runTest(StandardTestDispatcher()) {
+    val store = File(context.cacheDir, "recenti-omonimi-${System.nanoTime()}.tsv")
+    val first = FluidFileItem("note.txt", "Note A", uri = Uri.parse("content://a/note.txt"))
+    val second = FluidFileItem("note.txt", "Note B", uri = Uri.parse("content://b/note.txt"))
+    val recents = FluidFileRecents(store)
+    recents.record("a", first)
+    recents.record("b", second)
+    recents.awaitWrites()
+
+    val reopened = FluidFileRecents(store)
+    val folder = folder(reopened.source)
+    folder.start()
+    advanceUntilIdle()
+    assertEquals(setOf(first.uri, second.uri), folder.files.map { it.uri }.toSet())
+    assertEquals(setOf("a", "b"), folder.files.map { reopened.sourceOf(it) }.toSet())
+  }
+
+  @Test
   fun `after a search the folder goes back to reading by pages`() = runTest(StandardTestDispatcher()) {
     val source = SlowSource(1000, sorts = true)
     val folder = folder(source)

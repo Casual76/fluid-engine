@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.util.Locale
 
 /**
@@ -54,10 +55,12 @@ class FluidFileFolderState internal constructor(
   private val scope: CoroutineScope,
   initialSort: FluidFileSort,
   private val locale: Locale = Locale.getDefault(),
+  /** La ricerca di prima di una ricreazione (R4): la prima lettura la usa gia'. */
+  initialQuery: String = "",
 ) {
   var sort: FluidFileSort by mutableStateOf(initialSort)
     private set
-  var query: String by mutableStateOf("")
+  var query: String by mutableStateOf(initialQuery)
     private set
   var loading: Boolean by mutableStateOf(false)
     private set
@@ -72,10 +75,11 @@ class FluidFileFolderState internal constructor(
   private var loaded by mutableStateOf<List<FluidFileItem>>(emptyList())
   /** Gli id di [loaded], per scartare quelli che una pagina dopo ripete. Si scrive solo sul principale. */
   private val seen = HashSet<String>()
+  private val consumedCursors = HashSet<String>()
   private var next: String? = null
   private var job: Job? = null
   private var generation = 0
-  private var wantsAll = false
+  private var wantsAll = needsAll()
 
   /** Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. */
   val items: List<FluidFileItem> by derivedStateOf {
@@ -105,6 +109,10 @@ class FluidFileFolderState internal constructor(
         val page = source.list(FluidFileQuery(folder, sort, next, FluidFileQuery.DefaultLimit,
           query.takeIf { source.searches && it.isNotBlank() }))
         if (token != generation) return@launch
+        val following = page.next
+        if (following != null && (following == next || following in consumedCursors))
+          throw IOException("La sorgente ha ripetuto il cursore della cartella")
+        next?.let { consumedCursors.add(it) }
         // R3: un id gia' arrivato in questa lettura non entra due volte (una sorgente col segno a spostamento, o che
         // cambia mentre si scorre). Due chiavi uguali farebbero cadere la lista pigra; come il feed di engine-media.
         loaded = loaded + page.items.filter { seen.add(it.id) }
@@ -137,6 +145,7 @@ class FluidFileFolderState internal constructor(
     next = null
     loaded = emptyList()
     seen.clear()
+    consumedCursors.clear()
     // R2: tutta la cartella solo se c'è una ricerca da fare in memoria; dopo una ricerca si torna alle pagine.
     wantsAll = needsAll()
     loadMore()

@@ -9,6 +9,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -59,9 +60,14 @@ import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // F8.5 · Gli effetti dei simboli: il vocabolario di SF Symbols (iOS 17, 18 e 26) sulle icone di FluidIcons.
 //
@@ -837,7 +843,10 @@ internal fun GraphicsLayerScope.applySymbolFrame(frame: FluidSymbolFrame) {
  *   un rimbalzo, la base rimbalza appena; 0,7 s, nitida. Fra icone che non hanno niente in comune (play e pausa) la
  *   vecchia esce e la nuova entra **sfocate**, con le curve di Apple misurate sullo scambio d'icona delle barre (R7,
  *   300 ms): il tono di F8, «il contenuto che cambia identità entra sfocato». Lo decide l'engine dai tracciati
- *   (`SymbolMagicPlanner`), come Apple ricade sulla sostituzione semplice quando i simboli non sono parenti;
+ *   (`SymbolMagicPlanner`), come Apple ricade sulla sostituzione semplice quando i simboli non sono parenti. Il piano
+ *   si calcola in sottofondo, mai nel fotogramma del cambio (R4): per le icone parenti di FluidIcons e' pronto quando
+ *   l'icona compare; per un'icona dell'app il primo cambio di una coppia e' la sostituzione sfocata, i successivi la
+ *   Magic Replace;
  * - **Draw On e Draw Off** (SF Symbols 7): [drawn] che passa a vero disegna l'icona con la penna, a falso la cancella. I
  *   tratti si percorrono da un capo all'altro, le sagome con un buco (un anello, la campanella) girando da ore 12, il
  *   resto compare al suo turno; 0,8 s. È fedele dove l'icona è fatta di tratti (la spunta, il Wi-Fi, le onde); una
@@ -876,13 +885,20 @@ fun FluidSymbol(
   // Si legge per ricomporre quando chi esce ha finito.
   holder.exitVersion.intValue
   var replaced = false
+  var unplanned: Pair<SymbolGeometry, SymbolGeometry>? = null
   if (icon != holder.shown) {
     // Magic Replace dove i tracciati lo permettono (le due icone sono parenti), altrimenti la sostituzione sfocata.
+    // Il piano non si calcola qui, nel fotogramma che fa partire l'animazione (R4): c'e' gia' se l'icona di prima l'ha
+    // preparato in sottofondo (le famiglie di FluidIcons, [SymbolMagicFamilies]); se no, questa volta la sostituzione
+    // sfocata, e il piano si calcola in sottofondo per i cambi dopo.
     val from = SymbolGeometryBuilder.of(holder.shown)
     val to = SymbolGeometryBuilder.of(icon)
-    val plan = SymbolMagicPlanner.plan(from, to)
-    if (plan != null) {
-      holder.magic = SymbolMagicDrawing(from, plan, to)
+    val plan = SymbolMagicPlanner.cached(from, to)
+    val shapes = plan?.let { SymbolMagicShapes.cached(it) }
+    // Da preparare: la coppia mai vista, o il piano senza le sue forme. Due icone non parenti non si preparano piu'.
+    if (shapes == null && (plan != null || !SymbolMagicPlanner.known(from, to))) unplanned = from to to
+    if (plan != null && shapes != null) {
+      holder.magic = SymbolMagicDrawing(plan, shapes)
       holder.previous = null
     } else {
       holder.magic = null
@@ -908,7 +924,18 @@ fun FluidSymbol(
   }
   val geometry = remember(icon) { SymbolGeometryBuilder.of(icon) }
   clock.layers = fluidSymbolVariableLayers(geometry).size.coerceAtLeast(1)
+  // R4: i piani verso le parenti dell'icona e ritorno, in sottofondo, prima che l'utente tocchi.
+  LaunchedEffect(icon) {
+    withContext(SymbolMagicWork) { SymbolMagicFamilies.prepare(icon, ::prepareSymbolMagic) { isActive } }
+  }
+  val prepare = unplanned
   SideEffect {
+    if (prepare != null) {
+      scope.launch(SymbolMagicWork) {
+        prepareSymbolMagic(prepare.first, prepare.second)
+        prepareSymbolMagic(prepare.second, prepare.first)
+      }
+    }
     clock.onReplaceDone = {
       holder.previous = null
       holder.magic = null
@@ -953,6 +980,13 @@ fun FluidSymbol(
       reduced, rtl, holder.drawOn, holder.magic)
   }
 }
+
+/**
+ * Il filo dei piani della Magic Replace (R4): fuori dal filo principale, e uno solo, cosi' cento campane in una lista
+ * non calcolano cento volte lo stesso piano (ognuna trova quello della prima).
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+private val SymbolMagicWork: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
 /** Ciò che il simbolo ricorda fra una composizione e l'altra, senza stato osservato (tranne [exitVersion]). */
 private class FluidSymbolHolder(var shown: ImageVector, var drawOn: Boolean, var trigger: Any?) {
@@ -1191,16 +1225,19 @@ private fun DrawScope.drawSymbolWindow(
 // --- La Magic Replace (F8.5b) ------------------------------------------------------------------------------------
 
 /**
- * I tracciati esatti di una Magic Replace, fatti una volta al cambio d'icona: la parte comune, i pezzi nuovi e quelli
- * che spariscono (operazioni sui tracciati, ogni pezzo ritagliato col suo contorno), e la regione dei pezzi di bande e
- * pallini, fuori dalla quale i pezzi diversi si incrociano soltanto. Nel fotogramma si riusano due tracciati di
- * ritaglio: nessuna allocazione.
+ * I tracciati esatti di una Magic Replace: la parte comune, i pezzi nuovi e quelli che spariscono (operazioni sui
+ * tracciati, ogni pezzo ritagliato col suo contorno), e la regione dei pezzi di bande e pallini, fuori dalla quale i
+ * pezzi diversi si incrociano soltanto.
  *
  * Dentro il contorno di un pallino non c'e' niente di fermo: il pallino si disegna intero, e quello che l'altra icona
  * ha li' ([badgeOther]: in `notifications_unread`, il tratto della campana che il pallino copre) si incrocia col resto,
  * cioe' va via con l'intaglio prima che il pallino arrivi (F8.5c).
+ *
+ * Una volta per coppia e in sottofondo, col piano (R4): le operazioni sui tracciati sono una decina, e fatte al cambio
+ * d'icona costavano sul filo principale a ogni cambio. Ferme dopo la costruzione: le leggono tutti i simboli della
+ * stessa coppia ([SymbolMagicDrawing] ha i suoi tracciati di lavoro).
  */
-internal class SymbolMagicDrawing(from: SymbolGeometry, val plan: SymbolMagicPlan, to: SymbolGeometry) {
+internal class SymbolMagicShapes(from: SymbolGeometry, plan: SymbolMagicPlan, to: SymbolGeometry) {
   /** La parte comune fuori dai pallini, ferma; [shared] e' tutta, per «Riduci movimento». */
   val common = Path()
   val shared = Path()
@@ -1211,8 +1248,6 @@ internal class SymbolMagicDrawing(from: SymbolGeometry, val plan: SymbolMagicPla
   val bandRemoved: List<List<Path>>
   val badges: List<Path>
   val badgeOther: List<Path>
-  val clip = Path()
-  val cap = Path()
 
   init {
     val a = from.layers.flatMap { it.nodes }.toPath()
@@ -1237,6 +1272,58 @@ internal class SymbolMagicDrawing(from: SymbolGeometry, val plan: SymbolMagicPla
     badgeOther = plan.badges.mapIndexed { i, badge -> cut(if (badge.appears) a else b, outlines[i]) }
     if (plan.badges.isEmpty()) common.addPath(shared) else common.op(shared, zone, PathOperation.Difference)
   }
+
+  companion object {
+    /** Le forme per piano; il valore non tiene il piano, che resta la chiave debole. */
+    private val cache = java.util.WeakHashMap<SymbolMagicPlan, SymbolMagicShapes>()
+
+    /** Le forme di [plan] se sono gia' fatte, senza farle: dal filo principale. */
+    fun cached(plan: SymbolMagicPlan): SymbolMagicShapes? = synchronized(cache) { cache[plan] }
+
+    /** Le forme di [plan], fatte fuori dal lucchetto se mancano: in sottofondo. */
+    fun of(from: SymbolGeometry, plan: SymbolMagicPlan, to: SymbolGeometry): SymbolMagicShapes {
+      cached(plan)?.let { return it }
+      val built = SymbolMagicShapes(from, plan, to)
+      return synchronized(cache) { cache.getOrPut(plan) { built } }
+    }
+  }
+}
+
+/**
+ * Il piano e le forme di [from] e [to], in sottofondo (R4): al cambio il simbolo li trova pronti. Nelle tracce di
+ * Perfetto e' la sezione `FluidSymbol.prepare`, sul filo di fondo.
+ */
+internal fun prepareSymbolMagic(from: SymbolGeometry, to: SymbolGeometry) {
+  if (SymbolMagicPlanner.known(from, to)) {
+    // Gia' deciso: due icone non parenti, o il piano con le sue forme.
+    val plan = SymbolMagicPlanner.cached(from, to) ?: return
+    if (SymbolMagicShapes.cached(plan) != null) return
+  }
+  android.os.Trace.beginSection("FluidSymbol.prepare")
+  try {
+    val plan = SymbolMagicPlanner.plan(from, to) ?: return
+    SymbolMagicShapes.of(from, plan, to)
+  } finally {
+    android.os.Trace.endSection()
+  }
+}
+
+/**
+ * La Magic Replace in corso di un simbolo: le forme della coppia, pronte ([SymbolMagicShapes]), e due tracciati di
+ * ritaglio suoi, che il fotogramma riusa: nessuna allocazione.
+ */
+internal class SymbolMagicDrawing(val plan: SymbolMagicPlan, shapes: SymbolMagicShapes) {
+  val common: Path = shapes.common
+  val shared: Path = shapes.shared
+  val added: Path = shapes.added
+  val removed: Path = shapes.removed
+  val special: Path = shapes.special
+  val bandAdded: List<List<Path>> = shapes.bandAdded
+  val bandRemoved: List<List<Path>> = shapes.bandRemoved
+  val badges: List<Path> = shapes.badges
+  val badgeOther: List<Path> = shapes.badgeOther
+  val clip = Path()
+  val cap = Path()
 }
 
 /** Il semipiano della [band] dietro la punta ([behind] vero: fino a [front]) o davanti, in [path]. */

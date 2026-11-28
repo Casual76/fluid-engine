@@ -53,7 +53,10 @@ ripartiva a ogni tentativo, per sempre).
 **Le impostazioni che non si leggono all'avvio** (R2). Se la chiave della sezione non c'è più (Keystore azzerato) o la
 scheda è rovinata, il blocco riparte spento: sono perse, come su un telefono nuovo (e chi ha i file dell'app potrebbe
 comunque cancellarle). Un errore passeggero (il Keystore che non risponde, il disco) non apre l'app: resta coperta
-(`FluidAppLockState.Loading`) e si riprova da sola, da mezzo secondo a 30 s.
+(`FluidAppLockState.Loading`) e si riprova da sola, da mezzo secondo a 30 s. Dopo otto risposte consecutive
+`KeystoreError` (almeno 61,5 secondi di attesa), il blocco riparte spento per quell'avvio, come con una chiave invalidata.
+I file cifrati restano disponibili per un nuovo avvio se il Keystore si riprende. Gli altri errori di lettura
+continuano a seguire il normale percorso di attesa.
 
 ## `FluidAppLockHost`: la schermata di blocco
 
@@ -112,6 +115,10 @@ telefono o al PIN dell'app (R2: prima restava chiusa). Senza riserva resta `Fail
   gruppo), e la scelta del PIN resta aperta: prima sembrava accettato.
 - **Il blocco schermo si rilegge al ritorno**: messo nelle impostazioni del telefono, l'interruttore si accende senza
   ricreare la schermata.
+
+Con R4, togliere il PIN dopo la conferma spegne anche il blocco dell'app quando manca un codice schermo.
+La schermata avvisa prima dell'azione. Con un codice schermo disponibile, il blocco resta attivo e usa
+l'autenticazione di sistema.
 
 ## Il contenuto protetto
 

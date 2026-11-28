@@ -174,6 +174,11 @@ class FluidReminders internal constructor(private val notify: FluidNotify) {
    * «non mostrato» ([FluidReminderDelivery.shown] falso) e, quando le notifiche tornano, non arriva niente di vecchio. Una
    * ripetizione suona di nuovo alla sua occorrenza dopo.
    *
+   * Il registro e [FluidNotifyEvent.ReminderDelivered] dicono ciò che è successo davvero: arrivano quando la notifica esce,
+   * al suo turno nella porta del ritmo (al più quattro al secondo; con molte insieme qualche secondo dopo). Se il processo
+   * muore mentre aspetta, il promemoria resta in programma e arriva al prossimo avvio dell'app (o dopo un riavvio del
+   * telefono), segnato in ritardo.
+   *
    * Un limite di Android: dopo un riavvio i promemoria si rimettono al **primo sblocco** del telefono (la memoria sta
    * nello spazio dell'app che Android apre solo allora, e il ricevitore del ripristino non è `directBootAware`). Un
    * promemoria che cade fra l'accensione e il primo sblocco arriva allo sblocco, segnato in ritardo.
@@ -291,31 +296,58 @@ class FluidReminders internal constructor(private val notify: FluidNotify) {
   }
 
   /**
-   * L'allarme di [id] è suonato (o era già scaduto): mostra il promemoria, lo registra, arma il prossimo. Se non si può
-   * mostrare (le notifiche o il canale spenti) è perso: il registro lo segna «non mostrato», niente `ReminderDelivered`, e
-   * una ripetizione aspetta l'occorrenza dopo (R2, review `muse-f8-prime` n. 7, con la scelta B di Alessio: prima si
-   * segnava «arrivato» come se fosse stato mostrato).
+   * L'allarme di [id] è suonato (o era già scaduto): chiede di mostrare il promemoria. Lo registra e arma il prossimo
+   * [settle], quando la notifica **esce davvero**: al turno della porta del ritmo, che con molte notifiche insieme arriva
+   * qualche secondo dopo. Fino ad allora il promemoria resta in programma: se il processo muore in attesa, il prossimo
+   * avvio ([restore]) lo riprende (R4, review `w3/sol.md` n. 3: prima il registro lo dava per mostrato mentre era ancora
+   * in coda, e un processo morto lì lo perdeva dicendo «arrivato»).
    */
   internal fun deliver(id: String, scheduledHint: Long?, afterRestore: Boolean, pastWhenScheduled: Boolean = false) {
     val reminder = store.read().reminders.firstOrNull { it.id == id } ?: return
-    val now = notify.wallNow()
     val scheduled = scheduledHint ?: reminder.nextMillis
-      ?: fluidReminderDue(reminder.time, reminder.repeat, notify.zone(), reminder.lastScheduledMillis, now) ?: return
+      ?: fluidReminderDue(reminder.time, reminder.repeat, notify.zone(), reminder.lastScheduledMillis, notify.wallNow())
+      ?: return
     if (reminder.lastScheduledMillis != null && scheduled <= reminder.lastScheduledMillis) return // già consegnato
-    val shown = notify.showReminder(reminder, scheduled)
+    // Un allarme (senza ora) che trova solo un appuntamento futuro: quello per cui è suonato l'ha già consegnato l'avvio
+    // dell'app, nello stesso processo appena ripartito. Si riarma e basta (R4: prima mostrava subito quello di domani, e
+    // domani non suonava niente).
+    if (scheduledHint == null && scheduled > notify.wallNow()) return arm(id, afterRestore = false)
+    notify.showReminder(reminder, scheduled) { shown -> settle(reminder, scheduled, shown, afterRestore, pastWhenScheduled) }
+  }
+
+  /**
+   * L'esito di una consegna, quando si sa: [shown] la notifica di [asked] è uscita ora, o non può uscire (le notifiche o il
+   * canale spenti) ed è persa. Il registro lo segna (con «non mostrato»), `ReminderDelivered` parte solo per un
+   * promemoria mostrato, e una ripetizione aspetta l'occorrenza dopo (R2, review `muse-f8-prime` n. 7, con la scelta B di
+   * Alessio). Sul principale.
+   */
+  private fun settle(
+    asked: FluidStoredReminder,
+    scheduled: Long,
+    shown: Boolean,
+    afterRestore: Boolean,
+    pastWhenScheduled: Boolean,
+  ) {
+    val current = store.read().reminders.firstOrNull { it.id == asked.id } ?: return // tolto mentre aspettava
+    // Rimesso con un'altra ora o ripetizione mentre aspettava: quella nuova resta da consegnare.
+    val same = current.time == asked.time && current.repeat == asked.repeat
+    val last = current.lastScheduledMillis
+    if (same && last != null && scheduled <= last) return // già segnato
+    val id = asked.id
+    val now = notify.wallNow()
     val reason = if (shown) {
       fluidReminderLateReason(
-        scheduled, now, afterRestore, reminder.armedExact, notify.config.labels,
+        scheduled, now, afterRestore, asked.armedExact, notify.config.labels,
         bootedAtMillis = now - notify.elapsedNow(), pastWhenScheduled = pastWhenScheduled,
       )
     } else {
       notify.config.labels.notShownNotificationsOff
     }
-    val delivery = FluidReminderDelivery(id, reminder.content.title, scheduled, now, reason, shown = shown)
+    val delivery = FluidReminderDelivery(id, asked.content.title, scheduled, now, reason, shown = shown)
     store.update { memory ->
       memory.copy(
         reminders = memory.reminders.map {
-          if (it.id == id) it.copy(lastScheduledMillis = scheduled, nextMillis = null) else it
+          if (same && it.id == id) it.copy(lastScheduledMillis = scheduled, nextMillis = null) else it
         },
         deliveries = (listOf(delivery) + memory.deliveries).take(FluidNotifyProfile.DeliveryLogSize),
       )

@@ -65,7 +65,10 @@ Cosa succede, e cosa vede la persona:
 - **Il blocco schermo tolto.** Android butta tutte le chiavi con autenticazione: con `DeviceCredential` la sezione è
   persa (`VaultUnlock.Lost(ScreenLockRemoved)`, `VaultLabels.screenLockRemoved`), con `AppSecret` si apre col PIN.
 - **Il Keystore azzerato, o i file di un altro telefono.** `VaultException.Invalidated(KeyLost)`.
-- **Persa.** L'app mostra la frase e chiama `reset()`: si riparte da una sezione vuota.
+- **Persa.** L'app mostra la frase e chiama `reset()`: si riparte da una sezione vuota. Dal giro R4 il ripristino chiude
+  i DataStore della sezione e aspetta la fine delle loro operazioni prima di cancellare chiavi e file. I riferimenti
+  precedenti smettono di leggere e scrivere. Attendere la fine di `reset()`, poi chiedere di nuovo lo store con
+  lo stesso nome.
 
 Il motivo si legge dal blocco schermo (`KeyguardManager.isDeviceSecure`): Android non dice perché una chiave è stata
 invalidata.
@@ -116,6 +119,10 @@ le chiavi dei provider già salvate si riaprono, e una versione di prima rilegge
   sezione si richiude. Chiederlo lì è un `IllegalArgumentException` (R2: prima `whileUnlocked = true` passava).
 - **StrongBox quando c'è.** Si chiede sempre (`VaultKeySpec.strongBox`); senza chip la chiave nasce nel TEE.
 
+Con R4, un errore generico di inizializzazione del cifrario restituisce `VaultException.Unavailable`.
+L'invalidazione richiede un errore esplicito di chiave persa o invalidata. La chiave resta disponibile per
+il prossimo tentativo quando il Keystore torna a rispondere.
+
 ## Il dialogo: `VaultAuthenticator`
 
 La cassaforte non mostra niente: chiede a un `VaultAuthenticator` con un `VaultAuthRequest` (l'impronta col `Cipher` da
@@ -151,6 +158,8 @@ girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un 
   Preferences e DataStore tipizzato cifrati), `VaultR2Test` (la riserva e `whileUnlocked` ricordati dalla scheda, la
   scheda di prima, niente DataStore «solo a telefono sbloccato», due scritture dello stesso file insieme, la scrittura
   interrotta, la scheda illeggibile).
+- `VaultDataStoreResetR4Test` (JVM): riapertura vuota nello stesso processo, lettura e scrittura dai riferimenti
+  precedenti e attesa di una scrittura in corso prima di cancellare il file.
 - `sample/src/testDebug/.../novita/F8p23VaultAndroidTest.kt` (Robolectric, con un fornitore «AndroidKeyStore» finto che
   legge il `KeyGenParameterSpec` vero): le chiavi della 3.x riaperte con lo stesso alias, `AiKeyStore` che le rilegge dal
   suo DataStore, StrongBox, i parametri delle chiavi, la sezione all'impronta col Keystore di Android.

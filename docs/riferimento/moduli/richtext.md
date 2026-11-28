@@ -80,6 +80,7 @@ Tutti passano da `FluidRichTextState` (e si annullano in un passo): `toggle(styl
   si incolla; ciò che non è testo (un'immagine dalla tastiera) è ignorato. **Copia** mette negli appunti anche l'HTML della selezione: copiare e incollare dentro l'editor non perde gli stili. **Un incolla grande**
   (un HTML oltre 32 768 caratteri, un testo con stili oltre 4 096) si legge **fuori dal thread principale** ed entra un istante dopo, solo se documento e cursore sono ancora quelli dell'incolla; se nel frattempo si è
   scritto o spostato il cursore, l'incolla si perde (R2: prima una pagina web intera bloccava l'interfaccia per secondi).
+  Un HTML **senza testo** (solo un'immagine) non incolla niente e lascia la selezione com'è (R4: prima la cancellava).
   **Cosa l'incolla non conserva** (non è un difetto: l'editor non ha questi concetti): colori e caratteri, la dimensione del testo, il barrato (`<s>`, `<del>`, `line-through`), le immagini, le tabelle (le righe diventano
   paragrafi e il testo resta), le classi e gli stili che non siano grassetto, corsivo e sottolineato. I **titoli** (`<h1>`…`<h6>`, `<th>`) diventano un paragrafo in **grassetto**: il testo c'è, la gerarchia no. Si incolla
   solo dagli appunti: un testo **trascinato** cade come testo scritto, col formato del punto. **Un frammento annidato incollato porta i livelli che aveva** (assoluti, non sommati a quelli del punto in cui cade) per i suoi
@@ -134,9 +135,9 @@ non disegna niente per un fotogramma (un intervallo fuori dal testo farebbe cade
   il Markdown leggerebbe come segni (`*`, `_`, `[`, `]`, `\`, `` ` ``, `<`, e in testa `#`, `>`, `-`, `+`, `~`, `1.`) escono preceduti da `\` (dalla R2 anche `~`: un paragrafo che cominciava con `~~~` apriva un blocco
   di codice alla rilettura e spariva); il sottolineato si scrive `<u>` perché Markdown non ha un segno suo. Il `_` dentro una
   parola (`snake_case`) non è mai un segno. Gli annidamenti si leggono con rientri di 2-4 spazi o tab, e anche più segni sulla stessa riga (`- > citazione nella voce`). Il codice in linea toglie al più uno spazio per
-  lato, se ci sono tutti e due (CommonMark); un blocco recintato si chiude con un recinto dello stesso segno **lungo almeno quanto** quello che l'ha aperto.
+  lato, se ci sono tutti e due (CommonMark); un blocco recintato si chiude con un recinto dello stesso segno **lungo almeno quanto** quello che l'ha aperto, seguito al più da spazi e tab (R4, CommonMark: dentro un blocco `~~~` una riga `~~~bash` è testo).
 - **Quanto costano.** Scrivere (HTML, Markdown, testo semplice) e leggere costano quanto il documento, anche su un ingresso ostile: dalla R2 gli scrittori non riscorrono tutti i tratti per ogni paragrafo, e il lettore
-  del Markdown prepara in una passata le chiusure di `*`, `_`, `[`, `(` e degli accenti gravi invece di cercarle ogni volta fino in fondo alla riga. Le prove confrontano un ingresso con uno otto volte più grande.
+  del Markdown prepara in una passata le chiusure di `*`, `_`, `[`, `(` e degli accenti gravi invece di cercarle ogni volta fino in fondo alla riga. Dentro le etichette dei link si scende al più 32 volte. Oltre quel limite, le parentesi quadre si leggono come testo. Le prove confrontano un ingresso con uno otto volte più grande.
 - **Link sicuri** (`FluidRichTextLinks`): solo `http`, `https`, `mailto`, `tel`; **compresi gli indirizzi relativi, che sono scartati** (in un HTML incollato non hanno una base). Spazi e caratteri di controllo si tolgono
   **ovunque**, anche dentro lo schema (è così che `java&#10;script:` passa i filtri ingenui); `http(s)` vogliono un host; lunghezza massima `FluidRichTextLinks.MaxLength` = 2048. Il testo del link resta sempre: si perde solo
   l'indirizzo. `FluidRichTextLinks.fromUserInput` completa ciò che scrive una persona (`nome@esempio.it` → `mailto:`, `+39 055 123` → `tel:+39055123`).
@@ -255,7 +256,7 @@ tasto «Aa» ha il suo nome (`FluidRichTextLabels.formatting`), la barra ha un t
 |---|---|
 | `FluidRichTextDocument.kt` | il modello: stili, pila di contenitori, documento, `buildFluidRichText` |
 | `FluidRichTextState.kt` | lo stato, i comandi, `FluidRichTextChangeSource`, `FluidRichTextFormat`, il `Saver`, `rememberFluidRichTextState` |
-| `FluidRichTextEditor.kt` | il campo, le trasformazioni d'ingresso e d'uscita, i segni accanto al testo (`RichTextDecorations`: il piano rifatto solo quando cambia il documento, il disegno della sola parte in vista, ogni segno misurato una volta), gli appunti |
+| `FluidRichTextEditor.kt` | il campo, le trasformazioni d'ingresso e d'uscita, i segni accanto al testo (`RichTextDecorations`: il piano rifatto solo quando cambia il documento, il disegno della sola parte in vista, ogni segno misurato una volta e tenuto in una memoria di 1 024 che butta il meno usato), gli appunti |
 | `FluidRichTextEdits.kt` | le modifiche pure del testo sul documento (interno, testato) |
 | `FluidRichTextCaretAvoidance.kt` | i passi che portano la riga del cursore sopra la barra (interno, Kotlin puro, testato) |
 | `FluidRichTextToolbar.kt` | la barra e il tasto «Aa»; la barra è un preset di `FluidKeyboardBar` (engine-ui, F6B.9) |

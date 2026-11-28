@@ -7,14 +7,33 @@ package dev.antigravity.fluidengine.viewer.ocr
 import android.content.Context
 import android.graphics.Bitmap
 import java.io.File
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageNotes
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageOverlays
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageSheet
@@ -24,6 +43,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageAccessory
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageMatch
 import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerPageActive
+import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerZoom
 import dev.antigravity.fluidengine.viewer.FluidViewerExtension
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
 import kotlinx.coroutines.delay
@@ -43,8 +63,7 @@ class FluidLiveTextExtension : FluidViewerExtension {
     val key = readingKey(file)
     return when (content) {
       is FluidViewerContent.Image -> FluidViewerContent.Image(content.aspectRatio) {
-        content.draw()
-        LiveTextImage(key, content.aspectRatio ?: 1f) { ctx -> decodeForReading(ctx, file.uri, ReadMaxPixels) }
+        LiveTextImage(key, content.aspectRatio ?: 1f, content.draw) { ctx -> decodeForReading(ctx, file.uri, ReadMaxPixels) }
       }
       // Solo i PDF (i documenti scansiti): un documento Office ha già il suo testo, e la sua sorgente ha capacità sue
       // (le note del relatore, FluidPageNotes) che un involucro nasconderebbe.
@@ -108,9 +127,17 @@ internal suspend fun decodeForReading(context: Context, uri: android.net.Uri, ma
     }
   }
 
-/** Il disegno e il tasto per un'immagine del visore, con la lettura quando la pagina è ferma. */
+/**
+ * L'immagine del visore ([draw]) col disegno e il tasto di «Leggi testo», e la lettura quando la pagina è ferma.
+ *
+ * R4 (W4 sol 7): con Testo attivo, e la foto alla misura dello schermo, le righe in basso di una schermata alta quanto il
+ * telefono finivano dietro l'azione rapida e «Testo». Allora la foto **fa posto ai comandi**: si rimpicciolisce dall'alto
+ * quanto basta perché l'ultima riga riconosciuta stia sopra la loro fila ([LiveTextRoom]), e torna com'era spegnendo Testo
+ * attivo. Lo muove il tocco sul tasto (dito nitido: nessuna sfocatura), con una molla; col movimento ridotto subito. Una
+ * foto ingrandita resta com'è: lì le righe si portano dove si vuole col dito.
+ */
 @Composable
-internal fun LiveTextImage(key: String, aspect: Float, load: suspend (Context) -> Bitmap?) {
+internal fun LiveTextImage(key: String, aspect: Float, draw: @Composable () -> Unit, load: suspend (Context) -> Bitmap?) {
   val context = LocalContext.current
   val state = remember(key) { FluidLiveTextState(aspect).also { s -> FluidLiveText.cached(key)?.let(s::show) } }
   val active = currentFluidViewerPageActive()
@@ -120,8 +147,67 @@ internal fun LiveTextImage(key: String, aspect: Float, load: suspend (Context) -
     // Una foto: se ci si vede un foglio storto, si legge raddrizzato (F8.17d, «scansiona, poi leggi»).
     state.read { FluidLiveText.read(context, key, findSheet = true) { load(context) } }
   }
-  FluidLiveTextOverlay(state)
-  FluidViewerPageAccessory { FluidLiveTextControls(state) }
+  val density = LocalDensity.current
+  val room = remember(state) { LiveTextRoom() }
+  val zoom = currentFluidViewerZoom()
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val target by remember(state, room, zoom, density) {
+    derivedStateOf { room.scaleFor(state, zoom?.scale ?: 1f, with(density) { RoomMargin.toPx() }) }
+  }
+  val scale = remember(state) { Animatable(1f) }
+  LaunchedEffect(scale, target, reduced) {
+    // La scala la legge anche il disegno di sopra (maniglie e menu della stessa misura): si scrive qui, non nel disegno.
+    if (reduced) scale.snapTo(target)
+    else scale.animateTo(target, spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { state.room = value }
+    state.room = scale.value
+  }
+  // Il riquadro della pagina si misura fuori dalla scala (nella scatola di fuori): la scala non torna nella sua misura.
+  Box(Modifier.fillMaxSize().onGloballyPositioned { c -> c.boundsInWindow().let { if (room.page != it) room.page = it } }) {
+    Box(Modifier.fillMaxSize().graphicsLayer {
+      val s = scale.value
+      scaleX = s
+      scaleY = s
+      transformOrigin = TransformOrigin(0.5f, 0f)
+    }) {
+      draw()
+      FluidLiveTextOverlay(state)
+    }
+  }
+  FluidViewerPageAccessory {
+    FluidLiveTextControls(state, Modifier.onGloballyPositioned { c ->
+      val top = c.boundsInWindow().top
+      if (room.controlsTop != top) room.controlsTop = top
+    })
+  }
+}
+
+/** Lo spazio fra l'ultima riga e la fila dei comandi quando la foto fa posto: 8 dp. A occhio, 27/11/2026. */
+private val RoomMargin = 8.dp
+
+/** Quanto la foto può rimpicciolirsi per far posto ai comandi: fino all'80%. Più in là si ingrandisce col dito. */
+private const val RoomMinScale = 0.8f
+
+/** Dove stanno sullo schermo la pagina (senza la scala) e la fila dei comandi: le scrivono le loro misure. */
+@Stable
+internal class LiveTextRoom {
+  var page: Rect? by mutableStateOf(null)
+  var controlsTop: Float by mutableFloatStateOf(Float.NaN)
+
+  /**
+   * La scala della foto: 1 se Testo attivo è spento, se la foto è ingrandita o se l'ultima riga sta già sopra i comandi;
+   * se no quella che porta il fondo dell'ultima riga [margin] sopra la fila (dall'alto della pagina), al più fino a
+   * [RoomMinScale].
+   */
+  fun scaleFor(state: FluidLiveTextState, zoom: Float, margin: Float): Float {
+    if (!state.active || zoom > 1.01f) return 1f
+    val lowest = state.text?.lines?.maxOfOrNull { it.quad.bounds.bottom } ?: return 1f
+    val p = page ?: return 1f
+    val top = controlsTop
+    if (top.isNaN() || p.height <= 0f || lowest <= 0f) return 1f
+    val limit = top - margin
+    if (p.top + lowest * p.height <= limit) return 1f
+    return ((limit - p.top) / (lowest * p.height)).coerceIn(RoomMinScale, 1f)
+  }
 }
 
 /**

@@ -13,6 +13,7 @@ import dev.antigravity.fluidengine.account.host.custody.RecoveryCode
 import dev.antigravity.fluidengine.account.host.server.AccountHttp
 import dev.antigravity.fluidengine.account.host.server.AccountServerClient
 import dev.antigravity.fluidengine.account.host.server.ServerResponse
+import dev.antigravity.fluidengine.account.host.server.SessionKind
 import dev.antigravity.fluidengine.account.host.server.SessionStore
 import dev.antigravity.fluidengine.account.host.server.TokenCache
 import dev.antigravity.fluidengine.account.host.testing.MemoryCustodyVault
@@ -21,6 +22,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -194,6 +196,67 @@ class AccountSessionR2Test {
     val r = p.session.appToken("dev.pampa.pampai", "sync", setOf("sync.data"))
     assertTrue("era $r", r is TokenOutcome.Ok)
     assertEquals(1, p.fake.refreshes)
+  }
+
+  @Test
+  fun slowLogoutKeepsTheNewSessionAndItsKeys() = runBlocking {
+    val p = phone()
+    p.signIn()
+    val inside = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    p.fake.beforeReply = {
+      if (it == "POST /v1/session/logout") {
+        inside.countDown()
+        check(release.await(10, TimeUnit.SECONDS))
+      }
+    }
+    val logout = async(Dispatchers.IO) { p.session.signOut() }
+    val newKey = try {
+      assertTrue(inside.await(10, TimeUnit.SECONDS))
+      p.fake.accountId = "acc_contob00000000000000000"
+      p.session.adopt(p.fake.login(p.deviceKey.publicJwk), "Bea", "com.pampa.store")
+      val custody = KeyCustody.start(p.fake.accountId, listOf(DoorSecret.recovery(RecoveryCode.generate()))).custody
+      p.keyring.saveCustody(custody, emptyList())
+      p.deviceKey.publicJwk
+    } finally {
+      release.countDown()
+    }
+    logout.await()
+    assertEquals(HostSession.SignedIn(p.fake.accountId, p.fake.deviceId, "Bea", SessionKind.FULL), p.session.state.value)
+    val saved = SessionStore(p.vault, File(p.dir, "sessione"), KeyClassPolicy.Choice.A).load()
+    assertEquals(p.fake.accountId, saved?.accountId)
+    assertTrue(p.keyring.hasCustody)
+    assertEquals(newKey, p.deviceKey.publicJwk)
+  }
+
+  @Test
+  fun logoutWaitingForRefreshDoesNotSendTheNewSessionsToken() = runBlocking {
+    val p = phone()
+    p.signIn()
+    p.clock += 16 * 60_000
+    val inside = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    p.fake.beforeReply = {
+      if (it == "POST /v1/session/refresh") {
+        inside.countDown()
+        check(release.await(10, TimeUnit.SECONDS))
+      }
+    }
+    val refreshing = async(Dispatchers.IO) { p.session.storeToken() }
+    val (logout, token) = try {
+      assertTrue(inside.await(10, TimeUnit.SECONDS))
+      val waiting = async(start = CoroutineStart.UNDISPATCHED) { p.session.signOut() }
+      p.fake.accountId = "acc_contob00000000000000000"
+      val login = p.fake.login(p.deviceKey.publicJwk)
+      p.session.adopt(login, "Bea", "com.pampa.store")
+      waiting to login.getValue("accessToken").jsonPrimitive.content
+    } finally {
+      release.countDown()
+    }
+    assertEquals(token, refreshing.await())
+    logout.await()
+    assertTrue("Il logout di A non deve revocare B sul server", p.fake.recorded.none { it.path == "/v1/session/logout" })
+    assertEquals(token, p.session.storeToken())
   }
 
   // --- Risposte e file storti -----------------------------------------------------------------------------------

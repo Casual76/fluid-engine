@@ -3,6 +3,10 @@ package dev.antigravity.fluidengine.security
 import dev.antigravity.fluidengine.vault.FluidVault
 import dev.antigravity.fluidengine.vault.MemoryVaultKeystore
 import dev.antigravity.fluidengine.vault.VaultAccess
+import dev.antigravity.fluidengine.vault.VaultCipherOp
+import dev.antigravity.fluidengine.vault.VaultException
+import dev.antigravity.fluidengine.vault.VaultKeystore
+import dev.antigravity.fluidengine.vault.VaultUnavailability
 import java.io.File
 import java.security.Provider
 import java.security.Security
@@ -72,10 +76,10 @@ class FluidAppLockR2Test {
   }
 
   /** Un blocco nuovo sulla stessa cartella e lo stesso Keystore: un processo nuovo. */
-  private fun TestScope.lock(): FluidAppLock {
+  private fun TestScope.lock(storage: VaultKeystore = keystore): FluidAppLock {
     val vault = FluidVault.create(
       dir = dir,
-      keystore = keystore,
+      keystore = storage,
       clock = { testScheduler.currentTime },
       scope = backgroundScope,
       io = StandardTestDispatcher(testScheduler),
@@ -156,6 +160,50 @@ class FluidAppLockR2Test {
     runCurrent()
     assertEquals(FluidAppLockState.Locked, cold.state.value)
     assertTrue(cold.settings.value.enabled)
+  }
+
+  @Test fun aKeystoreThatRecoversBeforeTheLimitKeepsTheAppLocked() = runTest {
+    lock().setEnabled(true)
+    var first = true
+    val intermittent = object : VaultKeystore by keystore {
+      override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
+        if (first) {
+          first = false
+          throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
+        }
+        return keystore.aesDecrypt(alias, iv)
+      }
+    }
+    val cold = lock(intermittent)
+    assertEquals(FluidAppLockState.Loading, cold.state.value)
+    advanceTimeBy(500)
+    runCurrent()
+    assertEquals(FluidAppLockState.Locked, cold.state.value)
+    assertTrue(cold.settings.value.enabled)
+  }
+
+  @Test fun persistentKeystoreFailureReachesTheExistingRecoveryPath() = runTest {
+    lock().setEnabled(true)
+    var attempts = 0
+    val broken = object : VaultKeystore by keystore {
+      override fun aesDecrypt(alias: String, iv: ByteArray): VaultCipherOp {
+        attempts++
+        throw VaultException.Unavailable(VaultUnavailability.KeystoreError)
+      }
+    }
+    val cold = lock(broken)
+    advanceTimeBy(61_499)
+    runCurrent()
+    assertEquals(7, attempts)
+    assertEquals(FluidAppLockState.Loading, cold.state.value)
+
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(8, attempts)
+    assertEquals(FluidAppLockState.Unlocked, cold.state.value)
+    assertFalse(cold.settings.value.enabled)
+    // Il ripiego riguarda questo avvio. Le scelte cifrate tornano quando il servizio riprende.
+    assertEquals(FluidAppLockState.Locked, lock().state.value)
   }
 
   @Test fun `col Keystore azzerato le impostazioni sono perse e il blocco riparte spento`() = runTest {

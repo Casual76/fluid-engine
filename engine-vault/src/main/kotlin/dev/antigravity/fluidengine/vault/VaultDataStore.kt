@@ -14,9 +14,18 @@ import androidx.datastore.preferences.core.PreferencesSerializer
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okio.Buffer
 import okio.BufferedSink
 import okio.BufferedSource
@@ -28,7 +37,9 @@ import okio.Path.Companion.toOkioPath
  * `Serializer<T>` dell'app, ma il file sul disco è cifrato tutto con la chiave della sezione (AES-256-GCM, una chiave
  * derivata per file). Il file sta fuori dal backup, nella cartella della sezione.
  *
- * Uno per file e per processo, come vuole DataStore: chiamarla due volte con lo stesso nome dà lo stesso.
+ * Uno per file e per processo, come vuole DataStore: chiamarla due volte con lo stesso nome dà lo stesso fino a
+ * [VaultSection.reset]. Il ripristino chiude i DataStore della sezione: le vecchie istanze non si possono più usare.
+ * Dopo il ripristino, chiedere di nuovo il DataStore per aprirlo vuoto.
  *
  * **Solo per [VaultAccess.Device], senza `whileUnlocked`.** Un DataStore tiene in memoria i dati letti finché vive, e una
  * sezione all'impronta o «solo a telefono sbloccato» deve dimenticarli quando si richiude (allo schermo spento, R2): lì
@@ -36,6 +47,8 @@ import okio.Path.Companion.toOkioPath
  *
  * Un file che non si decifra (toccato, o di un'altra chiave) diventa `CorruptionException`: con [corruptionHandler] si
  * riparte dal valore che dà lui.
+ *
+ * @throws IllegalStateException se il ripristino è ancora in corso.
  */
 fun <T> VaultSection.dataStore(
   fileName: String,
@@ -46,12 +59,12 @@ fun <T> VaultSection.dataStore(
 ): DataStore<T> {
   requireDeviceSection()
   val target = dataStoreFile(fileName)
-  return sharedDataStore(target) {
+  return dataStores.getOrCreate(target, scope) { storeScope ->
     DataStoreFactory.create(
       serializer = EncryptedSerializer(this, serializer, fileName),
       corruptionHandler = corruptionHandler,
       migrations = migrations,
-      scope = scope,
+      scope = storeScope,
       produceFile = { target },
     )
   }
@@ -69,7 +82,7 @@ fun VaultSection.preferencesDataStore(
 ): DataStore<Preferences> {
   requireDeviceSection()
   val target = dataStoreFile("$fileName.preferences_pb")
-  return sharedDataStore(target) {
+  return dataStores.getOrCreate(target, scope) { storeScope ->
     PreferenceDataStoreFactory.create(
       storage = OkioStorage(
         fileSystem = FileSystem.SYSTEM,
@@ -78,7 +91,7 @@ fun VaultSection.preferencesDataStore(
       ),
       corruptionHandler = corruptionHandler,
       migrations = migrations,
-      scope = scope,
+      scope = storeScope,
     )
   }
 }
@@ -103,11 +116,64 @@ private fun VaultSection.dataStoreFile(fileName: String): File {
   return File(File(dir, "datastore"), "$fileName.fv")
 }
 
-@Suppress("UNCHECKED_CAST")
-private fun <T> VaultSection.sharedDataStore(target: File, create: () -> DataStore<T>): DataStore<T> {
-  val registry = vaultDataStores()
-  synchronized(registry) {
-    return registry.getOrPut(target.absolutePath) { create() as Any } as DataStore<T>
+/** I DataStore e il ripristino della loro sezione condividono lo stesso registro. */
+internal class VaultDataStores {
+  private val stores = HashMap<File, SectionDataStore<*>>()
+  private val resetMutex = Mutex()
+  private var resetting = false
+
+  @Suppress("UNCHECKED_CAST")
+  fun <T> getOrCreate(
+    target: File,
+    scope: CoroutineScope,
+    create: (CoroutineScope) -> DataStore<T>,
+  ): DataStore<T> = synchronized(stores) {
+    check(!resetting) { "la sezione si sta ripristinando" }
+    stores.getOrPut(target) {
+      val job = SupervisorJob(scope.coroutineContext[Job])
+      try {
+        SectionDataStore(create(CoroutineScope(scope.coroutineContext + job)), job)
+      } catch (e: Exception) {
+        job.cancel()
+        throw e
+      }
+    } as DataStore<T>
+  }
+
+  suspend fun reset(erase: suspend () -> Unit) = resetMutex.withLock {
+    // Una volta chiusi gli store si termina il ripristino, anche se chi lo ha chiesto si ferma.
+    withContext(NonCancellable) {
+      val oldStores = synchronized(stores) {
+        resetting = true
+        stores.values.toList().also { stores.clear() }
+      }
+      try {
+        oldStores.forEach { it.job.cancel() }
+        oldStores.forEach { it.closed.await() }
+        erase()
+      } finally {
+        synchronized(stores) { resetting = false }
+      }
+    }
+  }
+
+  private class SectionDataStore<T>(private val store: DataStore<T>, val job: Job) : DataStore<T> {
+    // DataStore rilascia il file nella sua callback di completamento, registrata prima di questa.
+    val closed = CompletableDeferred<Unit>().also { done -> job.invokeOnCompletion { done.complete(Unit) } }
+
+    override val data = store.data
+      .onStart { job.ensureActive() }
+      .onEach { job.ensureActive() }
+
+    override suspend fun updateData(transform: suspend (t: T) -> T): T {
+      job.ensureActive()
+      val result = store.updateData { current ->
+        job.ensureActive()
+        transform(current).also { job.ensureActive() }
+      }
+      job.ensureActive()
+      return result
+    }
   }
 }
 

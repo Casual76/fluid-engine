@@ -563,9 +563,14 @@ private fun F8p26HealthScene(onBack: () -> Unit) {
     item(key = "giorno") {
       FluidHealthDayCard(
         rings = listOf(
-          FluidHealthRing("Passi", stepsValue, 10_000.0, FluidHealthFormat.steps(stepsValue), "10.000"),
-          FluidHealthRing("Minuti attivi", activeMinutes, 45.0, FluidHealthFormat.steps(activeMinutes), "45"),
-          FluidHealthRing("Acqua", waterValue / 1000.0, 2.0, "${FluidHealthFormat.water(waterValue)} l", "2 l"),
+          // R4 (scelta A di Alessio): ogni anello col colore della sua misura, come le card sotto.
+          FluidHealthRing("Passi", stepsValue, 10_000.0, FluidHealthFormat.steps(stepsValue), "10.000", metric = FluidHealthMetric.Steps),
+          FluidHealthRing(
+            "Minuti attivi", activeMinutes, 45.0, FluidHealthFormat.steps(activeMinutes), "45", metric = FluidHealthMetric.Exercise,
+          ),
+          FluidHealthRing(
+            "Acqua", waterValue / 1000.0, 2.0, "${FluidHealthFormat.water(waterValue)} l", "2 l", metric = FluidHealthMetric.Hydration,
+          ),
         ),
         title = "Oggi",
         sources = (d?.steps as? FluidHealthReading.Value)?.sources.orEmpty(),

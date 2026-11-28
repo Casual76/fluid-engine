@@ -237,6 +237,11 @@ FluidModelPickerPortal(
   (`afterChoosingPrimary` le toglie). A due riserve compare «Hai gia' due riserve: togline una per sceglierne un'altra». Il tasto «Riserva» **cede allo scorrimento**
   (`FluidPressGrip.YieldsToScroll`): su ogni riga di una lista fino a 200 modelli il dito che scende deve poter scorrere.
 - Ogni riga: nome, id, `contextLabel` (1_000_000 -> «1M», 128_000 -> «128k»), prezzo se esiste, «gratuito», «ragiona», «vede», «legge PDF».
+- **Le liste sono pigre** (R4): ogni modello è un elemento della lista (`fluidGroupedItems`, coi pezzi del gruppo), in
+  `FluidOpenRouterList` come in `FluidSimpleModelList`; nel primo fotogramma del foglio si compongono le righe in vista, non
+  le 200 della sezione «Tutti» coi loro «Riserva», e una lettera nella ricerca ricompone quelle. Fra le righe nessuno
+  spazio (`LocalFluidItemSpacing` a zero dentro la lista del foglio). L'aspetto è quello di prima salvo il filo, che lo
+  disegna la riga sopra senza occupare spazio: ogni riga è mezzo dp più bassa.
 - Una riga delle impostazioni mostra `ModelCatalogue?.fluidSummary(id, strings)`: il nome dal catalogo se c'e' (con «gratuito»), l'id altrimenti, `modelAsChat` se `id` e' `null`.
   Il livello profondo **uguale alla chat** lo dice (`modelSameAsChat`): non c'e' nessun passaggio da fare e il tool `modello_avanzato` non viene nemmeno offerto al modello.
 

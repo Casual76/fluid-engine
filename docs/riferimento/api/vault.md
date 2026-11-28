@@ -147,7 +147,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun unlockWithSecret(secret: CharArray): VaultUnlock` — Apre la sezione col segreto dell'app ([VaultReserve.AppSecret]): il PIN dell'app, una frase. Se l'impronta era cambiata, la sua chiave si rifà. Il segreto non si tiene: chi lo passa lo azzera dopo.
   - `suspend fun setReserveSecret(secret: CharArray)` — Dà alla sezione (aperta) il segreto dell'app come riserva ([VaultReserve.AppSecret]), o lo cambia. Non tiene [secret]: chi lo passa lo azzera dopo.
   - `fun lock()` — Chiude subito la sezione: la chiave dei dati esce dalla memoria. Una sezione «solo telefono» si riaprirà da sola.
-  - `suspend fun reset()` — Butta la sezione: le sue chiavi nel Keystore, la sua scheda e tutti i suoi dati. È la strada dopo [VaultUnlock.Lost]: si ricomincia da una sezione vuota.
+  - `suspend fun reset()` — Butta la sezione: le sue chiavi nel Keystore, la sua scheda e tutti i suoi dati. È la strada dopo [VaultUnlock.Lost]: si ricomincia da una sezione vuota. Dopo il ripristino i vecchi DataStore rispondono con `CancellationException`. Vengono chiusi prima di cancellare i file. Per tornare a leggere o scrivere, chiedere un nuovo DataStore.
   - `suspend fun seal(plain: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray` — Sigilla [plain] con la chiave della sezione: la scatola che torna si apre solo su questo telefono, con questa sezione aperta (e, se è all'impronta, dopo l'impronta). Per il materiale che l'app genera e deve rileggere: una chiave simmetrica derivata, una radice privata.
   - `suspend fun open(sealed: ByteArray, associated: ByteArray = ByteArray(0)): ByteArray` — Apre una scatola di [seal]. Chi riceve i byte li azzera quando ha finito.
 

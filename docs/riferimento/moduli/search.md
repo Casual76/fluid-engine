@@ -144,7 +144,10 @@ il campo di serie (`FluidSearchSpec.search`) gia' agganciato:
   (F6B.8b) e tengono solo quel tipo;
 - **i suggerimenti** sopra i risultati: a campo vuoto le **recenti** con la ✕ (`FluidSearchSuggestions`), scrivendo le
   **parole dell'indice che completano** quella che si scrive (al piu' 3);
-- **l'invio** ricorda la domanda fra le recenti; anche aprire un risultato.
+- **l'invio** ricorda la domanda fra le recenti; anche aprire un risultato;
+- **la rotazione** (R4): il testo, i gettoni e il campo aperto stanno nel `Bundle`, e restano gli stessi anche quando
+  l'indice cambia (null mentre si apre, poi aperto). I risultati non si salvano: si rifanno dalla domanda. Lo stesso per
+  `rememberFluidPampaSearchState` (il testo e il campo aperto).
 
 Nel contenuto della pagina `fluidSearchResults(state, kinds, onOpen, meta)` mette i **gruppi per tipo** («NOTE · 2»,
 «TRASCRIZIONI · 1»), una riga per risultato col titolo e il pezzo evidenziati (la `FluidListRow` col sottotitolo
@@ -161,7 +164,8 @@ sfocato** in 300 ms (`fluidSearchArrival`, R7); con «Riduci movimento» arriva 
 nessuna ricomposizione per fotogramma.
 
 **TalkBack**: ogni riga e' un pulsante col titolo e il pezzo; le intestazioni dei gruppi sono titoli; quanti risultati ci
-sono lo dice un'area viva («3 risultati»).
+sono lo dice un'area viva («3 risultati»). «Nessun risultato per …» l'area viva lo dice solo a ricerca finita, come la
+riga scritta (R4: prima lo annunciava alla prima domanda, mentre la ricerca era ancora in corso).
 
 ## «Cerca in Pampa»
 
@@ -288,7 +292,9 @@ volta sul PC (`fluid-search/meaning-embeddinggemma2-270m.tsv`) e il motore si pr
 - `sample/src/testDebug/.../novita/F8p22SearchUiTest.kt` (Compose): i gruppi e la parola corretta, TalkBack, il
   significato che arriva sfocato e fermo con «Riduci movimento», «Cerca in Pampa» con le cinque app della galleria.
   `R3m3FilesSearchTest.kt`: la cassaforte chiusa sotto la ricerca non dice «Nessun risultato», non lascia i risultati di
-  prima e ricordare la domanda non fa cadere l'app.
+  prima e ricordare la domanda non fa cadere l'app. R4: `sample/.../r4/R4MuseRicercaDiagnosticaUiTest.kt` (TalkBack non
+  dice «Nessun risultato» mentre cerca; dopo una ricreazione restano testo, gettoni e campo aperto, anche con l'indice
+  che si riapre, e la ricerca di «Cerca in Pampa» e dello sfoglia-file).
 
 ## Dove guardare
 

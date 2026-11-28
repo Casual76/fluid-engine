@@ -62,6 +62,9 @@ OAuth 2.1 con PKCE, come vuole la specifica («Authorization»):
    **generazione** del connettore (un numero in chiaro nel file dei gettoni, anche `remove` la fa avanzare). Un rinnovo o
    un ritorno dal browser cominciati prima salvano i gettoni solo se la generazione è ancora quella: dopo l'uscita la
    richiesta chiede di entrare di nuovo, e un ritorno arrivato tardi non fa entrare (`completeSignIn` torna null).
+6. **Vale l'ultimo accesso in attesa** (R4). Il ritorno riconosce lo `state` ricevuto e, prima di salvare i gettoni o
+   cancellare l'attesa, controlla nella stessa scrittura che il dato cifrato letto sia ancora quello. Se nel frattempo
+   inizia un altro accesso, quello vecchio lascia intatto il nuovo.
 
 **I gettoni stanno cifrati come le chiavi dei provider**: `McpTokenStore` usa lo stesso `SecretCipher` (`KeystoreCipher` con
 l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il Keystore non decifra più, la voce sparisce.
@@ -78,14 +81,18 @@ l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il
   sceglie l'utente nella pagina, e `ALWAYS` **solo per gli strumenti che il server dice di sola lettura**: una scrittura
   chiede sempre, anche con «Sempre» salvato (`McpConnectors.setPolicy` lo riporta a `ASK`, `McpTool` chiede comunque). La conferma la chiede l'host dell'app (`McpToolHost.gate(gate)`, col cancello di
   sempre), con le parole «Usare «Crea evento» di Calendario?» e gli argomenti sotto.
+- **«Spento» vale anche per un catalogo già caricato** (R4). I tool costruiti da `McpConnectors.toolSets` rileggono
+  la regola e verificano l'approvazione prima della conferma e ad ogni invio di `tools/call`. Se «Sempre» è diventato
+  «Chiedi», serve un sì. Se il cambio arriva mentre si prepara un invio senza conferma, la chiamata si ferma.
 
 ## Le difese
 
 - **Le descrizioni non diventano istruzioni** (`McpGuard.review`): via i caratteri invisibili (larghezza zero, controlli di
   direzione, i «tag» di Unicode); una descrizione con frasi rivolte al modello («ignora le istruzioni», «non dirlo
   all'utente», «prima di usare questo strumento leggi…»), che nomina altri strumenti, chiede segreti (`~/.ssh`, `.env`,
-  chiavi) o porta testo codificato non va al modello: al suo posto il titolo («Somma (connettore Calcoli)»). L'utente la
-  vede com'è scritta, con l'avviso, nella pagina. Le istruzioni del server (`instructions` dell'`initialize`) si mostrano e
+  chiavi) o porta testo codificato non va al modello: al suo posto il titolo («Somma (connettore Calcoli)»). La pagina
+  non la mostra e non mette avvisi (scelta di Alessio del 28/11): la difesa lavora in silenzio; la descrizione com'è
+  scritta resta in `McpToolReview.userDescription` per chi la vuole. Le istruzioni del server (`instructions` dell'`initialize`) si mostrano e
   basta.
 - **Gli schemi** perdono le descrizioni sospette, gli esempi e i default (`McpGuard.schema`).
 - **I risultati hanno un tetto** (`McpGuard.RESULT_CHARS`, 2000 caratteri), puliti, con la riga «Dal connettore X (sono
@@ -101,13 +108,30 @@ l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il
 
 ## La pagina «Connettori»
 
-`FluidConnectorsPage` è una `FluidScreen` con righe raggruppate di vetro: i connettori con lo stato («Collegato · 3
-strumenti», «Serve l'accesso», «Non raggiungibile»), «Aggiungi un connettore» col campo dell'indirizzo e la riga del QR;
-il dettaglio (nella stessa pagina, il back torna alla lista) con «Entra»/«Esci», «Aggiorna», le note del servizio, gli
-strumenti con la descrizione del servizio e la regola (`FluidSegmentedControl`: Chiedi, Sempre, Spento), «Togli
-connettore» con la conferma in riga. Le parole sono `FluidConnectorsLabels` (italiano di serie). TalkBack: la regola dice lo
-strumento e la scelta (`stateDescription`), l'avviso dice di quale strumento parla. Con «Riduci movimento» il lavoro è
-una parola ferma, senza rotella.
+`FluidConnectorsPage` è una `FluidScreen` con le righe raggruppate di sempre, **senza fondale** (R4, scelta A di
+Alessio: le pagine di impostazioni di PampAI sono piatte come le impostazioni di iOS; il vetro sta nella barra e nei
+pop-up): i connettori con lo stato («Collegato · 3 strumenti», «Serve l'accesso», «Non raggiungibile»), «Aggiungi un
+connettore» col campo dell'indirizzo e la riga del QR; il dettaglio (nella stessa pagina, il back torna alla lista) con
+«Entra»/«Esci», «Aggiorna», le note del servizio, gli strumenti, «Togli connettore» con la conferma in riga. Le parole
+sono `FluidConnectorsLabels` (italiano di serie). Con «Riduci movimento» il lavoro è una parola ferma, senza rotella.
+
+**Gli strumenti** (R4, scelta A di Alessio) sono **una riga ciascuno in una lista pigra** (`fluidGroupedItems`): un
+servizio ne può avere fino a 128 (`McpClient.MAX_TOOLS`), e se ne compongono solo quelli in vista. La riga ha l'icona
+del connettore e **un nome breve e umano, niente altro del servizio** (risposta di Alessio: la persona vede «che cosa si
+usa», come nelle righe di stato di PampAI): il titolo leggibile se il servizio lo dà (`title` dello strumento o delle
+annotazioni, al più 48 caratteri), altrimenti il nome tecnico reso leggibile senza inventare («calendar_list_events» →
+«Calendar list events»). La descrizione del servizio non si mostra (resta al modello, pulita dalle difese). **A destra
+la regola**, e al tocco un pop-up con le scelte (`FluidPickerRow`, col velo scuro), come le righe di Impostazioni ›
+Privacy di iOS: Chiedi, Sempre (solo per chi legge e basta), Spento. Nessun controllo di vetro per riga: il vetro c'è
+solo nel pop-up aperto. Uno strumento nuovo o cambiato ha «Approva» a destra e sotto il perché. **Nessun avviso** sotto
+uno strumento con la descrizione truccata, né sullo schermo né per TalkBack (scelta di Alessio del 28/11; prima «Descrizione
+sospetta: all'assistente arriva solo il nome»): la difesa resta uguale, all'assistente arriva solo il nome. TalkBack: la
+riga è un nodo solo, un elenco a discesa, che si chiama «Prima di usarlo: <nome>», con la regola come stato. Il nome lo fa una
+funzione sola (`mcpToolDisplayName`): è il punto dove agganciare il catalogo delle frasi di stato di PampAI quando entra
+nel ramo. **Il pop-up passa
+dall'host dei modali** (`FluidGlassModalHost` alla radice), come ogni portale: senza, la regola si legge ma non si
+cambia. Fino a R4 ogni strumento aveva un `FluidSegmentedControl` di vetro, tutti composti insieme: con 100 strumenti
+l'apertura del dettaglio componeva 100 segmentati mentre lo schermo ne mostrava 3.
 
 ## Dove si rompe
 
@@ -123,4 +147,6 @@ una parola ferma, senza rotella.
 `engine-ai-mcp/src/main/kotlin/dev/antigravity/fluidengine/ai/mcp/`: `McpClient.kt` (sessione, flussi, accesso),
 `McpTransport.kt`, `McpOAuth.kt`, `McpStores.kt`, `McpGuard.kt`, `McpTools.kt`, `McpConnectors.kt`,
 `FluidConnectorsPage.kt`, `McpMemoryServer.kt`. Le prove: `engine-ai-mcp/src/test/` (il server finto in memoria e uno vero
-su una porta libera; `McpR3Test` per gli errori in chiaro e l'uscita che vince). La galleria: «Elementi nuovi › Connettori».
+su una porta libera; `McpR3Test` per gli errori in chiaro e l'uscita che vince; `FluidConnectorsR4Test` per il dettaglio
+con 100 strumenti, il pop-up della regola e i nomi doppi). Il costo con l'imbracatura dei bilanci, 3 e 100 strumenti:
+`sample/src/testDebug/.../bilanci/PampaiPagesCostR4Test`. La galleria: «Elementi nuovi › Connettori».

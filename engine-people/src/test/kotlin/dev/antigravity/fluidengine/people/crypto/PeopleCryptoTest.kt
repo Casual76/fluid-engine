@@ -257,7 +257,11 @@ class PeopleCryptoTest {
       "deliveryPrint" to PeopleLabels.DELIVERY_PRINT, "invitePrint" to PeopleLabels.INVITE_PRINT, "writePrint" to PeopleLabels.WRITE_PRINT,
       "blockedPrint" to PeopleLabels.BLOCKED_PRINT, "cdxbInfo" to PeopleLabels.CDXB_INFO, "cdxbSig" to PeopleLabels.CDXB_SIG,
       "pmx1Key" to PeopleLabels.PMX1_KEY, "pmx1Aad" to PeopleLabels.PMX1_AAD, "pair" to PeopleLabels.PAIR, "gem" to PeopleLabels.GEM,
-      "words" to PeopleLabels.WORDS, "spaceAad" to PeopleLabels.SPACE_AAD, "spaceSig" to PeopleLabels.SPACE_SIG,
+      "words" to PeopleLabels.WORDS, "wordsCommit" to PeopleLabels.WORDS_COMMIT, "wordsSalt" to PeopleLabels.WORDS_SALT,
+      "wordsResponderNonce" to PeopleLabels.WORDS_RESPONDER_NONCE, "qrProof" to PersonQr.QR_PROOF,
+      "nearbyName" to PeopleLabels.NEARBY_NAME, "nearbyAuth" to PeopleLabels.NEARBY_AUTH, "nearbyRune" to PeopleLabels.NEARBY_RUNE,
+      "nearbyChat" to PeopleLabels.NEARBY_CHAT, "nearbyKey" to PeopleLabels.NEARBY_KEY, "nearbyMaterial" to PeopleLabels.NEARBY_MATERIAL,
+      "spaceAad" to PeopleLabels.SPACE_AAD, "spaceSig" to PeopleLabels.SPACE_SIG,
     )
     assertEquals("ogni etichetta del contratto ha la sua copia", labels.keys, ours.keys)
     for ((k, v) in ours) assertEquals(k, (labels[k] as JsonPrimitive).content, v)

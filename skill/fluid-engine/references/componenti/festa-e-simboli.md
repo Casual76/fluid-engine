@@ -75,6 +75,13 @@ il movimento ridotto. I numeri sono di Apple, misurati fotogramma per fotogramma
   penna; i pezzi raccolti (un pallino) compaiono o spariscono da soli, interi, e l'intaglio che fa loro posto nella
   base si apre in un fotogramma prima che il pallino arrivi e si richiude quando è svanito. Si disegna coi tracciati
   esatti (le operazioni sui tracciati), senza sfocare. Fra icone che non sono parenti (play e pausa) resta la sostituzione sfocata.
+  **Il piano e i tracciati si fanno in sottofondo, mai nel fotogramma del cambio** (R4): costano qualche millisecondo
+  (al PC da 7 a 11 ms a codice compilato, 57 ms la primissima volta), e calcolati al cambio facevano uno scatto la prima
+  volta di ogni coppia. Quando un `FluidSymbol` mostra un'icona di una **famiglia** di FluidIcons
+  (`SymbolMagicFamilies`: la campana coi suoi tre parenti, il microfono, l'occhio, l'altoparlante, la nuvola, la torcia,
+  il lucchetto, la casella, la posta letta, la stella e il cuore pieni), i piani verso le parenti e ritorno si preparano
+  su un filo di fondo, e al tocco sono pronti. Un'icona dell'app, fuori dalle famiglie, al **primo** cambio di una
+  coppia fa la sostituzione sfocata, e da lì in poi la Magic Replace.
   Le icone pensate per la Magic Replace: `FluidIcons.NotificationsOff`, `FluidIcons.MicOff`,
   `FluidIcons.NotificationsUnread` (la campana col pallino; e `NotificationsActive`, `VisibilityOff`, `VolumeOff`,
   `CloudOff` che c'erano già).
@@ -113,6 +120,10 @@ il movimento ridotto. I numeri sono di Apple, misurati fotogramma per fotogramma
   solo mentre c'è davvero un lavoro in corso.
 - **Il colore variabile vuole un'icona a tacche.** Su un'icona di un pezzo solo l'intera icona sale e scende.
 - **Un trigger che non cambia non suona.** Un contatore che cresce, non un `true` riscritto.
+- **La prima volta sfocata, poi la Magic Replace.** Con due icone dell'app (non di FluidIcons) il primo cambio di una
+  coppia è la sostituzione sfocata: il piano si fa in sottofondo, mai sul filo principale (R4). Per avere la Magic
+  Replace anche la prima volta si usano le icone delle famiglie, o la coppia nuova va aggiunta a `SymbolMagicFamilies`
+  nell'engine.
 
 ## Come si prova
 
@@ -122,6 +133,10 @@ il movimento ridotto. I numeri sono di Apple, misurati fotogramma per fotogramma
   allocazioni, la scala dei dispositivi deboli).
 - I test con l'albero Compose vero: `F8p5FestaSimboliUiTest` della galleria (la festa che parte, finisce, esce e dopo la
   finestra non ridisegna più; il segno fermo del movimento ridotto; ogni effetto che torna a riposo senza ridisegni).
+- La Magic Replace senza scatti (R4): `F8p5R4MagicFamiliesTest` (il piano pronto si legge senza calcolarlo, le famiglie
+  e le loro coppie, tutte parenti davvero) e `F8p5R4MagicMainThreadTest` della galleria (il filo principale misurato col
+  contatore dei byte di HotSpot, come il banco di F7.28: il primo cambio della campana, del microfono e di un'icona
+  dell'app costa quanto il terzo, e la mutazione col piano costruito nel fotogramma cade).
 - In galleria: «Elementi nuovi» › «Festa e simboli» (`--es gallery.page NewElements --es novita.scene festa-voto`,
   `festa-installa`, `simboli-tavola`, `simboli-app`), su pagina, foto chiara e foto scura, con «Movimento ridotto
   (prova)» e «Ripeti ogni 5 s» per misurare la festa.

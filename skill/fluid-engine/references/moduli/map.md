@@ -41,7 +41,8 @@ Catalogo delle firme: [`../api/map.md`](../api/map.md) (generato). Il foglio sot
 
 - **I comandi di vetro**, come Mappe di iOS 26: **in basso a destra, appoggiati sopra il foglio** (16 dp dal bordo, 10 sopra
   il foglio, e lo seguono quando si posa a un'altra altezza; col foglio in cima spariscono davvero, anche per il dito e
-  per TalkBack: R3, prima erano solo trasparenti e restavano toccabili), una capsula 48 × 96 col tasto
+  per TalkBack: R3, prima erano solo trasparenti e restavano toccabili; R4: prima di uscire, al 60% dell'altezza,
+  **svaniscono dal 50%**, con l'alfa letta nel layer, come in Mappe), una capsula 48 × 96 col tasto
   dei **livelli** (il pannello che nasce dal tasto, con gli stili e il loro campione) e quello della **posizione** (la
   freccia: vuota, piena quando la mappa segue), e sopra la **bussola**, che compare solo col nord fuori posto (oltre mezzo
   grado), gira con la mappa e toccata riporta il nord su per la strada breve. Le misure vengono dalla guida dell'iPhone e
@@ -53,7 +54,9 @@ Catalogo delle firme: [`../api/map.md`](../api/map.md) (generato). Il foglio sot
   F8.11 sul tasto giusto); senza `onLocationRequest` il tasto non c'è. Toccato, vola sulla posizione (allo zoom di un
   quartiere, 15, se la mappa è più lontana) e la **segue**; il dito che sposta la mappa smette di seguirla.
 - **I segnaposto** (`FluidMapMarker`) sono il pallino di `Marker` (30 dp col simbolo, 46 quando scelto) col nome sotto, col
-  contorno del colore della pagina perché si legga su ogni mappa. Il punto è la punta.
+  contorno del colore della pagina perché si legga su ogni mappa. Il punto è la punta. L'`id` è unico: se l'elenco ne
+  ha due uguali, `FluidMap` mostra il primo e scarta gli altri (R4: prima cadeva); `FluidMapClusterIndex.build`
+  chiamato a mano li rifiuta ancora con un'eccezione.
 - **I grappoli** (`FluidMapClusterIndex`, l'algoritmo di Supercluster): i segnaposto entro 48 dp sullo schermo diventano
   un cerchio col numero (da 34 a 56 dp col logaritmo del numero), che toccato vola fino allo zoom in cui si divide. Si
   calcolano una volta per elenco (fuori dal thread principale: diecimila segnaposto in qualche decina di millisecondi) per
@@ -183,6 +186,14 @@ Il modulo **non dichiara** il permesso della posizione: lo dichiara l'app che la
 `FluidSystemLocationEffect(state, enabled)` tiene `state.userLocation` aggiornata mentre la mappa si vede. Senza
 permesso non dà niente e non va in errore.
 
+**R4.** Quando l'acquisizione si ferma, il punto di sistema diventa grigio e TalkBack lo chiama «Ultima posizione
+nota». Il seguito si spegne. Per centrare o seguire di nuovo serve un rilevamento nuovo. Se il permesso viene
+tolto, il punto sparisce.
+
+`FluidMapLabels.lastKnownLocation` dà il nome del punto grigio con le parole della mappa. Con il punto grigio il
+tasto della posizione resta disponibile. Il tocco chiede il centraggio al prossimo rilevamento e un secondo tocco
+annulla l'attesa, indicata da `FluidMapLabels.locationWaiting`.
+
 **Una posizione vecchia non entra come attuale** (R3): `updates()` comincia dall'ultima posizione conosciuta solo se ha
 al più 30 secondi (`LastKnownMaxAgeMillis`, il confine con cui Android dice «attuale» una posizione in memoria), contati
 sull'orologio che non torna indietro; una di ieri non diventa il punto blu e la mappa che segue non ci vola. Ogni
@@ -198,6 +209,19 @@ commerciale; l'attribuzione «OpenFreeMap © OpenMapTiles Data from OpenStreetMa
 di 3 000 tessere e 50 MB l'uno, con al più 4 richieste insieme e uno User-Agent che dice l'app; il servizio è «così com'è»,
 passa da Cloudflare e può cambiare o fermarsi. Un'app che non vuole dipenderne passa i suoi stili (la sua istanza, un file
 PMTiles sul suo cloud).
+
+**Le scritte nella lingua del telefono** (R4, scelta A di Alessio del 27/11/2026), col **nome locale dove manca**, come
+Mappe: su un telefono italiano «Firenze», su uno inglese «Florence», e un luogo senza il nome nella lingua del telefono
+col suo nome locale. Gli stili di OpenFreeMap scrivono di serie il nome inglese (`name_en`), e fino a
+R4 la mappa li dava a MapLibre così com'erano. Ora `FluidMapLibreEngine` scarica lo stile (una volta per processo, sul
+filo della rete, col nome dell'app nello User-Agent), riscrive ogni scritta che sceglie un nome in
+`["coalesce", ["get", "name:<lingua>"], ["get", "name"]]` e lo dà a MapLibre per intero, alla mappa viva e alla
+cartolina. Il resto dello stile non cambia: i cartelli col numero della strada, un'altezza accanto al nome di una cima.
+La lingua è la prima del telefono (o dell'app, se ne sceglie una), senza il paese: `it`, `en`, `pt`. L'ultima copia
+scaricata resta nella cache dell'app (`fluid-map-styles/`) per quando la rete manca. Anche la cache delle cartoline
+(`FluidMapSnapshots`) tiene conto della lingua delle scritte: con il telefono in un'altra lingua la cartolina si rifà,
+e una fatta in inglese prima dell'aggiornamento non torna. Uno stile dell'app vale lo stesso,
+se le sue scritte usano i nomi di OpenMapTiles (`name`, `name:xx`, `name_xx`).
 
 ## Cosa costa
 
@@ -222,6 +246,10 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
   va nel disegno, o in un `derivedStateOf` che cambia di rado.
 - *Sintomo*: la mappa è bianca nelle prove. → MapLibre non si disegna in Robolectric: le prove usano
   `LocalFluidMapEngine provides FluidSketchMapEngine()`.
+- *Sintomo*: i nomi della mappa in inglese su un telefono italiano. → Lo stile non è arrivato per intero e MapLibre l'ha
+  preso per indirizzo, con le scritte com'erano: uno stile con indirizzi relativi (lo sprite, i glifi o una sorgente
+  senza `https://`), un file dell'app (`asset://`), o la rete assente la prima volta, senza copia in cache. Gli
+  indirizzi interi nello stile bastano.
 - *Sintomo*: il tasto della posizione non c'è. → Senza `userLocation` e senza `onLocationRequest` non serve a niente, e
   non si mostra.
 - *Sintomo*: l'attribuzione e i comandi coperti dal foglio. → Un foglio dell'app che non dice `state.bottomObscured`: lo
@@ -234,6 +262,11 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
   bussola per la strada breve, i grappoli che non perdono né raddoppiano niente a nessun livello, deterministici in
   qualunque ordine, che si dividono dove promettono, oltre l'antimeridiano, diecimila in poco tempo, le coordinate scritte
   e da copiare, l'attribuzione, la chiave della cartolina.
+- `FluidMapR4LanguageTest` (JVM): le scritte dei nomi nello stile per una lingua italiana e una inglese (le due
+  espressioni dei cinque stili di OpenFreeMap del 27/11/2026), i cartelli e le altezze che restano, il testo coi
+  segnaposto di una volta, la lingua dal telefono, la copia in cache senza rete e lo stile per indirizzo quando non si
+  può riscrivere. `FluidMapR4PostcardLanguageTest` (Robolectric): la cartolina fatta in italiano non torna su un
+  telefono in inglese, e quella italiana torna in italiano.
 - `FluidMapUiTest` (Robolectric, sul disegno, col dito finto): trascinare (i segnaposto seguono al pixel), pizzicare, il
   doppio tocco; la posizione chiesta, raggiunta e seguita finché il dito la sposta; la bussola; i livelli dal pannello; i
   grappoli che si aprono; la scelta di un segnaposto con TalkBack; l'attribuzione sopra il foglio coi crediti; le azioni

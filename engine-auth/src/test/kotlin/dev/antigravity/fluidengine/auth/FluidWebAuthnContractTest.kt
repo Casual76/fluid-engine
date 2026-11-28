@@ -27,9 +27,9 @@ import java.util.Base64
  * Le conversioni JSON di WebAuthn contro il server dell'Account Pampa (F10.1).
  *
  * Due fonti, tutte e due copiate in `src/test/resources/pampa-account/` (il README lì dice da dove):
- * - `contract/v1/`, i JSON del contratto del server al commit `f4f23b2`: le forme di richieste e risposte;
+ * - `contract/v1/`, le forme di richieste e risposte del contratto del server aggiornato alla R4 C-1.
  * - `webauthn-vectors.json`, fatto da `engine-auth/tools/webauthn-vectors.mjs` con le funzioni vere del server e il suo
- *   autenticatore finto: opzioni come le manda il server, risposte come le dà Credential Manager (col PRF dentro), e le
+ *   autenticatore finto al commit `f4f23b2`. Le opzioni sono quelle del server, risposte come le dà Credential Manager (col PRF dentro), e le
  *   stesse senza il PRF, **verificate dal server**; più il motivo per cui il server rifiuta quelle col PRF.
  *
  * Il punto: quello che il modulo spedisce è esattamente ciò che il server ha accettato, e il PRF non esce mai.

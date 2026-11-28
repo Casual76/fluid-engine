@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.account.PampaPeople
@@ -45,8 +47,10 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.PhoneAndroid
 import dev.antigravity.fluidengine.ui.fluid.icons.Send
 import dev.antigravity.fluidengine.ui.fluid.icons.VisibilityOff
+import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.util.concurrent.TimeUnit
 
 /**
@@ -102,6 +106,9 @@ fun sharedSubtitle(item: SharedItem, now: Long, labels: PeopleLabels = PeopleLab
 
 /** Le quattro voci del tocco su «Da X» (`progetto.md` § 3.7), nell'ordine. */
 enum class AttributionAction { REPLY, OPEN_CONVERSATION, REMOVE, MUTE_SENDER }
+
+/** Le voci in rosso, nel menu della riga e nel foglio. */
+private val AttributionAction.destructive: Boolean get() = this == AttributionAction.MUTE_SENDER
 
 fun attributionLabels(name: String, labels: PeopleLabels = PeopleLabels()): Map<AttributionAction, String> = mapOf(
   AttributionAction.REPLY to labels.reply,
@@ -192,14 +199,15 @@ fun FluidSharedWithYou(
   Column(modifier.fillMaxWidth()) {
     FluidSectionHeader(labels.sharedWithYou)
     FluidListGroup(glass = true) {
-      for (item in items) {
+      items.forEachIndexed { index, item ->
+        if (index > 0) FluidListDivider()
         FluidListRow(
           title = item.title.ifBlank { labels.from.format(item.from.name) },
           subtitle = sharedSubtitle(item, now, labels),
           leading = { FluidAvatar(name = item.from.name, key = item.from.mineral ?: item.from.id) },
           onClick = { onOpen(item) },
           contextActions = onAttribution?.let { act ->
-            { attributionLabels(item.from.name, labels).map { (a, text) -> dev.antigravity.fluidengine.ui.fluid.FluidContextAction(text, destructive = a == AttributionAction.MUTE_SENDER) { act(item, a) } } }
+            { attributionLabels(item.from.name, labels).map { (a, text) -> dev.antigravity.fluidengine.ui.fluid.FluidContextAction(text, destructive = a.destructive) { act(item, a) } } }
           },
         )
       }
@@ -229,10 +237,13 @@ fun FluidAttribution(
   )
   FluidGlassSheet(visible = open, onDismissRequest = { open = false }, detents = setOf(FluidSheetDetent.Medium), paneTitle = labels.from.format(from.name)) {
     FluidListGroup(Modifier.padding(16.dp), glass = true) {
-      for ((action, text) in attributionLabels(from.name, labels)) {
+      attributionLabels(from.name, labels).entries.forEachIndexed { index, (action, text) ->
+        if (index > 0) FluidListDivider()
         FluidListRow(
-          title = text,
+          // La stessa azione ha la stessa tinta del menu della riga: «Non mostrare più» è in rosso.
+          title = if (action.destructive) AnnotatedString(text, SpanStyle(color = MaterialTheme.colorScheme.error)) else AnnotatedString(text),
           subtitle = "",
+          tone = if (action.destructive) FluidTone.Danger else FluidTone.Neutral,
           leading = {
             Icon(
               when (action) {

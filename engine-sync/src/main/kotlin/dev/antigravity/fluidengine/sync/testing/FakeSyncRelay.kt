@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.sync.SyncPushBatch
 import dev.antigravity.fluidengine.sync.SyncPushResult
 import dev.antigravity.fluidengine.sync.SyncRelay
 import dev.antigravity.fluidengine.sync.SyncRelayException
+import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSpaceId
 import kotlinx.coroutines.delay
 
@@ -25,7 +26,7 @@ import kotlinx.coroutines.delay
  * Ogni dispositivo finto ha la sua [FakeSyncRelay] davanti allo stesso relay, cosi' la rete di uno cade senza toccare
  * gli altri.
  */
-class FakeSyncRelay(val inner: SyncRelay = MemorySyncRelay()) : SyncRelay {
+class FakeSyncRelay(val inner: SyncRelay = MemorySyncRelay()) : SyncSnapshotRelay {
   @Volatile var online: Boolean = true
   @Volatile var dropRequests: Int = 0
   @Volatile var dropResponses: Int = 0
@@ -48,9 +49,15 @@ class FakeSyncRelay(val inner: SyncRelay = MemorySyncRelay()) : SyncRelay {
   @Volatile var calls: Int = 0
     private set
 
-  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult {
+  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    read { inner.pull(space, since, limit) }
+
+  override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    read { (inner as? SyncSnapshotRelay)?.pullSnapshot(space, since, limit) ?: inner.pull(space, since, limit) }
+
+  private suspend inline fun read(page: () -> SyncPullResult): SyncPullResult {
     before()
-    val result = inner.pull(space, since, limit)
+    val result = page()
     if (result is SyncPullResult.Rows) record(result.rows.mapNotNull { it.payload?.bytes })
     after()
     return result

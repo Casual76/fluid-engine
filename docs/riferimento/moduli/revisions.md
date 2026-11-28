@@ -36,7 +36,10 @@ Catalogo completo delle firme: [`../api/revisions.md`](../api/revisions.md).
   una riga che lo dice; con tre versioni e una oltre il tetto, anche l'attuale è l'inizio senza segni (R2). La
   preparazione è lineare nella lunghezza dei testi (R2: prima ogni tratto ricontava dall'inizio).
 - **Dopo «Tieni…»** il tasto si spegne finché l'app non chiude il foglio: due tocchi rapidi decidono una volta sola. Se
-  il salvataggio non riesce e l'app lascia il foglio aperto, toccare una card lo riaccende (R2).
+  il salvataggio non riesce e l'app lascia il foglio aperto, toccare una card lo riaccende (R2). La scelta e il tasto
+  spento restano anche se l'attività si ricrea a foglio aperto (una rotazione, R4): prima tornavano a zero, e una seconda
+  scelta mentre l'app salvava ancora la prima faceva partire una seconda `onDecision`. Per questo l'app tiene `choice`
+  dove sopravvive alla rotazione (un `ViewModel`).
 - **Si sceglie toccando la card** (il segno di `FluidSelectionMark`); il tasto dice cosa fara': «Scegli una versione»
   (spento), «Tieni questa versione», «Tieni tutte e due». «Decidi dopo» chiude senza scegliere.
 - **La scelta** (`FluidVersionDecision`) porta le revisioni da tenere (`keep`) e quelle mostrate (`shown`). Il foglio non

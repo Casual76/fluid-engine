@@ -754,13 +754,18 @@ class GlassNodeCountTest {
     checkComponent(scenario.key, scenario.phases.map { it.name to it.journeyMillis }, "Aggiungi ai preferiti",
       staleReadingBeforePhases = true) { actions, _ -> ScenarioScene(scenario, actions, 0.dp) }
   }
-  @Test fun menuContestuale() = checkScenario(MeasureScenario.ContextMenu, menuText = "Condividi")
+  @Test fun menuContestuale() {
+    val scenario = MeasureScenario.ContextMenu
+    checkComponent(scenario.key, scenario.phases.map { it.name to it.journeyMillis }, menuText = "Condividi", glassAtMount = false) { actions, _ ->
+      ScenarioScene(scenario, actions, 0.dp)
+    }
+  }
 
   @Test fun menuContestualeConPressioneDa555Ms() {
     val scenario = MeasureScenario.ContextMenu
     val timeout = 555L
     val phases = scenario.phases.map { it.name to it.journeyMillis }
-    checkComponent(scenario.key, phases, menuText = "Condividi", expectedLiftMillis = timeout) { actions, _ ->
+    checkComponent(scenario.key, phases, menuText = "Condividi", expectedLiftMillis = timeout, glassAtMount = false) { actions, _ ->
       val platform = LocalViewConfiguration.current
       val tablet = remember(platform) {
         object : ViewConfiguration by platform {
@@ -990,6 +995,13 @@ class GlassNodeCountTest {
     menuText: String? = null,
     expectedLiftMillis: Long? = null,
     staleReadingBeforePhases: Boolean = false,
+    /**
+     * R4 · Se la scena ha vetro gia' al montaggio. Quella del menu contestuale no (una lista senza canvas): fino a R4 la
+     * «lastra Liquid disegnata al montaggio» era il pannello che l'host dei modali componeva nascosto per la voce mai aperta
+     * del menu della riga, catture comprese (il difetto corretto in R4, `FluidGlassModalHost`). Il vetro vero lo provano le
+     * fasi, con le finiture e le catture del menu.
+     */
+    glassAtMount: Boolean = true,
     content: @Composable (ScenarioActions, GlassBackdropState) -> Unit,
   ) {
     val actions = ScenarioActions()
@@ -1082,7 +1094,11 @@ class GlassNodeCountTest {
         return peak
       }
       val mount = frames(48)
-      assertTrue("$label: serve almeno una lastra Liquid realmente disegnata", mount.liquid > 0 && mount.captures > 0)
+      if (glassAtMount) {
+        assertTrue("$label: serve almeno una lastra Liquid realmente disegnata", mount.liquid > 0 && mount.captures > 0)
+      } else {
+        println("$label: al montaggio, col menu chiuso, lastre Liquid ${mount.liquid} e catture ${mount.captures}")
+      }
       if (journeys.isNotEmpty()) assertTrue("$label: scena di Misure pronta", actions.ready)
       checkPeak("$label/monta", mount)
       checkPeak("$label/fermo", frames(RestFrames))

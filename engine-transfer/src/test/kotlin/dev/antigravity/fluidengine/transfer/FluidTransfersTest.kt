@@ -535,6 +535,49 @@ class FluidTransfersTest {
     }
   }
 
+  @Test fun upload303ReadsTheReceiptWithoutSendingTheFileAgain() = runBlocking {
+    val receipt = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0) }
+    try {
+      val bytes = byteArrayOf(12, 34, 56, 78)
+      val file = File(folder, "documento.bin").apply { writeBytes(bytes) }
+      server.enqueue(MockResponse().setResponseCode(303).setHeader("Location", receipt.url("/ricevuta")))
+      receipt.enqueue(MockResponse().setResponseCode(200))
+      val transfers = queueWith(authorizer = secret)
+      transfers.enqueue(FluidTransferRequest.upload(server.url("/consegna").toString(), file, "Documento", id = "up"))
+      transfers.settle()
+      withTimeout(20_000) { transfers.runQueue() }
+
+      assertEquals(FluidTransferState.Completed, transfers.item("up")!!.state)
+      assertArrayEquals(bytes, server.takeRequest().body.readByteArray())
+      val request = receipt.takeRequest()
+      assertEquals("GET", request.method)
+      assertEquals(0L, request.bodySize)
+      assertNull(request.getHeader("Authorization"))
+      assertNull(request.getHeader("Content-Type"))
+    } finally {
+      receipt.shutdown()
+    }
+  }
+
+  @Test fun anUnavailable303ReceiptDoesNotAutomaticallyResendTheUpload() = runBlocking {
+    server.enqueue(MockResponse().setResponseCode(303).setHeader("Location", "/ricevuta"))
+    server.enqueue(MockResponse().setResponseCode(503))
+    val file = File(folder, "documento.bin").apply { writeBytes(byteArrayOf(12, 34, 56, 78)) }
+    val transfers = queueWith(authorizer = secret)
+    transfers.enqueue(FluidTransferRequest.upload(server.url("/consegna").toString(), file, "Documento", id = "up"))
+    transfers.settle()
+    withTimeout(20_000) { transfers.runQueue() }
+
+    val result = transfers.item("up")!!
+    assertEquals(FluidTransferState.Failed, result.state)
+    assertEquals(false, result.failure?.retryable)
+    assertEquals(2, server.requestCount)
+    assertEquals("PUT", server.takeRequest().method)
+    val receipt = server.takeRequest()
+    assertEquals("GET", receipt.method)
+    assertEquals(0L, receipt.bodySize)
+  }
+
   @Test fun `R2 un rinvio sullo stesso server tiene le credenziali`() = runBlocking {
     val files = FileServer(bytesPerTick = 512 * 1024)
     server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
@@ -550,6 +593,24 @@ class FluidTransfersTest {
     withTimeout(20_000) { transfers.runQueue() }
     assertEquals(FluidTransferState.Completed, transfers.item("apk")!!.state)
     assertEquals("Bearer s3gr3to", files.requests.single().getHeader("Authorization"))
+  }
+
+  @Test fun aBodyPreservingRedirectCannotSendAnUploadToAnotherOrigin() = runBlocking {
+    val other = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0) }
+    try {
+      val file = File(folder, "documento.bin").apply { writeBytes(byteArrayOf(12, 34, 56, 78)) }
+      server.enqueue(MockResponse().setResponseCode(307).setHeader("Location", other.url("/consegna")))
+      other.enqueue(MockResponse().setResponseCode(200))
+      val transfers = queueWith(authorizer = secret)
+      transfers.enqueue(FluidTransferRequest.upload(server.url("/consegna").toString(), file, "Documento", id = "up"))
+      transfers.settle()
+      withTimeout(20_000) { transfers.runQueue() }
+
+      assertEquals(0, other.requestCount)
+      assertEquals(FluidTransferState.Failed, transfers.item("up")!!.state)
+    } finally {
+      other.shutdown()
+    }
   }
 
   @Test fun `R2 un rinvio da https a http si rifiuta e la credenziale resta a casa`() = LocalTls.trusted {

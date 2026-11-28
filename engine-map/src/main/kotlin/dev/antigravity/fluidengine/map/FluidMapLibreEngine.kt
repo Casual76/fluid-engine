@@ -21,12 +21,12 @@ import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -76,6 +76,8 @@ enum class FluidMapRenderMode { Texture, Surface }
  *   [FluidMap], di vetro, con l'attribuzione sempre in vista.
  * - **Il ciclo di vita** della `MapView` segue quello della pagina, e alla memoria che manca la libera.
  * - **La cartolina** e' un `MapSnapshotter`: un'immagine ferma, che poi non costa piu' niente.
+ * - **Le scritte nella lingua del telefono** (R4), col nome locale dove manca, come Mappe: lo stile si scarica e si
+ *   riscrive prima di darlo a MapLibre, per la mappa viva e per la cartolina (`FluidMapStyleLoader`).
  *
  * Il tempo di disegno di ogni fotogramma di MapLibre e' un contatore di traccia, `FluidMap.drawUs` (Perfetto), per le
  * misure sul telefono.
@@ -96,6 +98,18 @@ class FluidMapLibreEngine(
 ) : FluidMapEngine {
   private val appContext = context.applicationContext
 
+  /** Chi scarica lo stile, per il servizio delle tessere (le regole di OpenFreeMap): l'app e la sua versione. */
+  private val userAgent: String by lazy {
+    @Suppress("DEPRECATION")
+    val version = runCatching { appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName }
+      .getOrNull() ?: "0"
+    "${appContext.packageName}/$version FluidEngine-map Android/${Build.VERSION.SDK_INT}"
+  }
+
+  /** Lo stile di [uri] con le scritte in [language] (R4), per la mappa viva e per la cartolina. */
+  private suspend fun styleBuilder(uri: String, language: String): Style.Builder =
+    FluidMapStyleLoader.builder(uri, language, appContext.cacheDir) { FluidMapStyleLoader.download(it, userAgent) }
+
   override val glassSamplesMap: Boolean get() = renderMode == FluidMapRenderMode.Texture
 
   @Composable
@@ -111,11 +125,12 @@ class FluidMapLibreEngine(
       }
     }
     val placeholder = if (dark) style.darkSwatch else style.swatch
+    // La lingua delle scritte: quella del telefono (o dell'app, se ne sceglie una), letta qui per seguirne il cambio.
+    val language = FluidMapStyleLoader.language(LocalConfiguration.current.locales[0])
     if (!ready) {
       Box(modifier.fillMaxSize().background(placeholder))
       return
     }
-    val currentStyle by rememberUpdatedState(style.uriFor(dark))
     val view = remember(context) {
       val options = MapLibreMapOptions.createFromAttributes(context)
         .textureMode(renderMode == FluidMapRenderMode.Texture)
@@ -147,7 +162,6 @@ class FluidMapLibreEngine(
         map.setMaxZoomPreference(state.maxZoom)
         driver.bind(map)
         state.attach(driver)
-        map.setStyle(Style.Builder().fromUri(currentStyle))
       }
       onDispose {
         view.removeOnDidFinishRenderingFrameListener(frames)
@@ -155,23 +169,25 @@ class FluidMapLibreEngine(
         driver.unbind()
       }
     }
-    LaunchedEffect(driver, style.id, dark) {
-      driver.map?.let { map ->
-        map.setMaxZoomPreference(minOf(state.maxZoom, style.maxZoom))
-        map.setStyle(Style.Builder().fromUri(style.uriFor(dark)))
-      }
+    // Lo stile arriva scaricato e riscritto nella lingua delle scritte (R4); se la mappa non e' ancora pronta, lo mette
+    // lei appena lo e'.
+    LaunchedEffect(driver, style.id, dark, language) {
+      val builder = styleBuilder(style.uriFor(dark), language)
+      driver.applyStyle(builder, minOf(state.maxZoom, style.maxZoom))
     }
     AndroidView(factory = { view }, modifier = modifier.fillMaxSize())
   }
 
   override suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap? = withContext(Dispatchers.Main.immediate) {
     ensureStarted(appContext)
+    // La lingua della chiave della cache (FluidMapSnapshots): la cartolina e' scritta in quella.
+    val builder = styleBuilder(request.style.uriFor(request.dark), FluidMapStyleLoader.labelLanguage())
     val widthDp = (request.widthPx / request.density).toInt().coerceAtLeast(1)
     val heightDp = (request.heightPx / request.density).toInt().coerceAtLeast(1)
     suspendCancellableCoroutine { continuation ->
       // Le misure in dp con la densita' dello schermo: lo zoom vuol dire la stessa cosa della mappa viva.
       val options = MapSnapshotter.Options(widthDp, heightDp)
-        .withStyleBuilder(Style.Builder().fromUri(request.style.uriFor(request.dark)))
+        .withStyleBuilder(builder)
         .withCameraPosition(request.camera.toPosition())
         .withPixelRatio(request.density)
         .withLogo(false)
@@ -210,8 +226,27 @@ private class MapLibreDriver(private val state: FluidMapState) : FluidMapCameraD
     private set
   private var byGesture = false
 
+  /** Lo stile arrivato prima della mappa: lo mette [bind]. */
+  private var pendingStyle: Style.Builder? = null
+
+  /**
+   * Mette lo stile: subito, col limite dello zoom dello stile, se la mappa c'e'; se no quando arriva (con lo zoom di
+   * [FluidMapState.maxZoom], come prima di R4).
+   */
+  fun applyStyle(builder: Style.Builder, maxZoom: Double) {
+    val m = map
+    if (m == null) {
+      pendingStyle = builder
+      return
+    }
+    m.setMaxZoomPreference(maxZoom)
+    m.setStyle(builder)
+  }
+
   fun bind(map: MapLibreMap) {
     this.map = map
+    pendingStyle?.let { map.setStyle(it) }
+    pendingStyle = null
     map.addOnCameraMoveStartedListener { reason ->
       byGesture = reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
       if (byGesture) state.reportGesture(true)

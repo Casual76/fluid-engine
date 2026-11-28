@@ -4,6 +4,29 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathNode
 import androidx.compose.ui.graphics.vector.VectorGroup
 import androidx.compose.ui.graphics.vector.VectorPath
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckBox
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckBoxOutlineBlank
+import dev.antigravity.fluidengine.ui.fluid.icons.Cloud
+import dev.antigravity.fluidengine.ui.fluid.icons.CloudOff
+import dev.antigravity.fluidengine.ui.fluid.icons.Favorite
+import dev.antigravity.fluidengine.ui.fluid.icons.FlashlightOff
+import dev.antigravity.fluidengine.ui.fluid.icons.FlashlightOn
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Lock
+import dev.antigravity.fluidengine.ui.fluid.icons.LockOpen
+import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailRead
+import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailUnread
+import dev.antigravity.fluidengine.ui.fluid.icons.Mic
+import dev.antigravity.fluidengine.ui.fluid.icons.MicOff
+import dev.antigravity.fluidengine.ui.fluid.icons.Notifications
+import dev.antigravity.fluidengine.ui.fluid.icons.NotificationsActive
+import dev.antigravity.fluidengine.ui.fluid.icons.NotificationsOff
+import dev.antigravity.fluidengine.ui.fluid.icons.NotificationsUnread
+import dev.antigravity.fluidengine.ui.fluid.icons.Star
+import dev.antigravity.fluidengine.ui.fluid.icons.Visibility
+import dev.antigravity.fluidengine.ui.fluid.icons.VisibilityOff
+import dev.antigravity.fluidengine.ui.fluid.icons.VolumeOff
+import dev.antigravity.fluidengine.ui.fluid.icons.VolumeUp
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -131,10 +154,19 @@ internal object SymbolGeometryBuilder {
 
   private val cache = WeakHashMap<ImageVector, SymbolGeometry>()
 
-  /** Gli strati di [icon], calcolati una volta sola per icona (le icone di FluidIcons sono uniche). */
-  fun of(icon: ImageVector): SymbolGeometry = synchronized(cache) {
-    cache.getOrPut(icon) { build(paths(icon.root), icon.viewportWidth, icon.viewportHeight) }
+  /**
+   * Gli strati di [icon], calcolati una volta sola per icona (le icone di FluidIcons sono uniche). Il calcolo e' fuori
+   * dal lucchetto (R4): il filo principale che chiede un'icona gia' pronta non aspetta il sottofondo che ne prepara
+   * un'altra. Se due fili calcolano la stessa icona insieme, resta la prima arrivata.
+   */
+  fun of(icon: ImageVector): SymbolGeometry {
+    cached(icon)?.let { return it }
+    val built = build(paths(icon.root), icon.viewportWidth, icon.viewportHeight)
+    return synchronized(cache) { cache.getOrPut(icon) { built } }
   }
+
+  /** Gli strati di [icon] se qualcuno li ha gia' calcolati, senza calcolarli. */
+  fun cached(icon: ImageVector): SymbolGeometry? = synchronized(cache) { cache[icon] }
 
   private fun paths(group: VectorGroup): List<List<PathNode>> = buildList {
     for (i in 0 until group.size) {
@@ -486,12 +518,24 @@ internal object SymbolMagicPlanner {
   private val cache = java.util.WeakHashMap<SymbolGeometry, java.util.WeakHashMap<SymbolGeometry, Any>>()
   private val none = Any()
 
-  /** Il piano fra [from] e [to], o nulla se non sono parenti (resta la sostituzione sfocata). Una volta per coppia. */
-  fun plan(from: SymbolGeometry, to: SymbolGeometry): SymbolMagicPlan? = synchronized(cache) {
-    val row = cache.getOrPut(from) { java.util.WeakHashMap() }
-    val found = row.getOrPut(to) { build(from, to) ?: none }
-    found as? SymbolMagicPlan
+  /**
+   * Il piano fra [from] e [to], o nulla se non sono parenti (resta la sostituzione sfocata). Una volta per coppia. Costa
+   * qualche millisecondo (due maschere 96 × 96): si chiama solo in sottofondo (R4), mai dal filo principale, che legge
+   * [cached]. Il calcolo e' fuori dal lucchetto, come in [SymbolGeometryBuilder.of].
+   */
+  fun plan(from: SymbolGeometry, to: SymbolGeometry): SymbolMagicPlan? {
+    synchronized(cache) { cache[from]?.get(to) }?.let { return it as? SymbolMagicPlan }
+    val built: Any = build(from, to) ?: none
+    val found = synchronized(cache) { cache.getOrPut(from) { java.util.WeakHashMap() }.getOrPut(to) { built } }
+    return found as? SymbolMagicPlan
   }
+
+  /** Il piano fra [from] e [to] se e' gia' calcolato e le icone sono parenti; null altrimenti. Non calcola mai. */
+  fun cached(from: SymbolGeometry, to: SymbolGeometry): SymbolMagicPlan? =
+    synchronized(cache) { cache[from]?.get(to) } as? SymbolMagicPlan
+
+  /** Vero se qualcuno ha gia' deciso la coppia (il piano, o che non sono parenti). */
+  fun known(from: SymbolGeometry, to: SymbolGeometry): Boolean = synchronized(cache) { cache[from]?.get(to) != null }
 
   fun build(from: SymbolGeometry, to: SymbolGeometry): SymbolMagicPlan? {
     if (from.viewportWidth != to.viewportWidth || from.viewportHeight != to.viewportHeight) return null
@@ -792,6 +836,71 @@ internal object SymbolMagicPlanner {
         val cap = minOf(half, 2f * across[across.size / 2] + 0.5f)
         return MutableBand(ax[0], ax[1], ux, uy, s0, s1, half, cap, drawsOn)
       }
+    }
+  }
+}
+
+// --- R4 · I piani pronti prima del cambio --------------------------------------------------------------------------
+//
+// Il piano di una coppia costa qualche millisecondo, e calcolato al cambio (sul filo principale, nel fotogramma che deve
+// far partire l'animazione) faceva uno scatto la prima volta di ogni coppia, a ogni avvio dell'app: al PC da 7 a 11 ms
+// a codice compilato, 57 ms la primissima volta (review R4, W4 opus 1; il sospetto 11 di R2). Apple sa dalle
+// annotazioni quali simboli sono parenti; qui lo dice l'elenco delle famiglie di FluidIcons. Quando un FluidSymbol
+// mostra un'icona di una famiglia, i piani verso le sue parenti e ritorno si calcolano in sottofondo, e al cambio il
+// piano e' gia' pronto. Fuori dall'elenco (le icone di un'app) il primo cambio di una coppia e' la sostituzione sfocata,
+// mentre il piano si calcola in sottofondo per i cambi dopo.
+
+internal object SymbolMagicFamilies {
+  /**
+   * Le famiglie: le icone di FluidIcons pensate per la Magic Replace (la scheda «festa-e-simboli») e i cambi di stato
+   * del set che [SymbolMagicPlanner] riconosce come parenti. Non tutte le coppie che il confronto chiama parenti: con la
+   * soglia sulla piu' piccola delle due, anche un'icona sottile dentro una piena lo e' (la spunta e il robot), e nessuno
+   * le scambia. La prima icona di una famiglia e' la base, le altre le sue varianti: la campana barrata e quella che
+   * suona sono parenti della campana, non fra loro. `F8p5R4MagicFamiliesTest` controlla che ogni coppia sia davvero
+   * parente.
+   */
+  val all: List<List<ImageVector>> by lazy {
+    listOf(
+      listOf(FluidIcons.Notifications, FluidIcons.NotificationsOff, FluidIcons.NotificationsUnread,
+        FluidIcons.NotificationsActive),
+      listOf(FluidIcons.Mic, FluidIcons.MicOff),
+      listOf(FluidIcons.Visibility, FluidIcons.VisibilityOff),
+      listOf(FluidIcons.VolumeUp, FluidIcons.VolumeOff),
+      listOf(FluidIcons.Cloud, FluidIcons.CloudOff),
+      listOf(FluidIcons.FlashlightOn, FluidIcons.FlashlightOff),
+      listOf(FluidIcons.Lock, FluidIcons.LockOpen),
+      listOf(FluidIcons.CheckBoxOutlineBlank, FluidIcons.CheckBox),
+      listOf(FluidIcons.MarkEmailUnread, FluidIcons.MarkEmailRead),
+      listOf(FluidIcons.Star, FluidIcons.Filled.Star),
+      listOf(FluidIcons.Favorite, FluidIcons.Filled.Favorite),
+    )
+  }
+
+  /**
+   * Le coppie da preparare quando compare [icon], andata e ritorno: dalla base verso ogni variante, nell'ordine della
+   * famiglia; da una variante verso la base.
+   */
+  fun pairsFor(icon: ImageVector): List<Pair<ImageVector, ImageVector>> =
+    all.filter { family -> family.any { it == icon } }
+      .flatMap { family ->
+        val base = family.first()
+        val partners = if (base == icon) family.drop(1) else listOf(base)
+        partners.flatMap { listOf(icon to it, it to icon) }
+      }
+      .distinct()
+
+  /**
+   * Prepara le coppie di [icon] (vedi [pairsFor]) con [pair]: di serie il piano; il simbolo ci aggiunge le forme del
+   * disegno. [active] falso ferma il lavoro fra una coppia e l'altra.
+   */
+  fun prepare(
+    icon: ImageVector,
+    pair: (SymbolGeometry, SymbolGeometry) -> Unit = { from, to -> SymbolMagicPlanner.plan(from, to) },
+    active: () -> Boolean = { true },
+  ) {
+    for ((from, to) in pairsFor(icon)) {
+      if (!active()) return
+      pair(SymbolGeometryBuilder.of(from), SymbolGeometryBuilder.of(to))
     }
   }
 }

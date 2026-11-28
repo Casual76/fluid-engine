@@ -61,8 +61,13 @@ class FluidFileRecents @VisibleForTesting internal constructor(
 
   /** Mette [item] di [sourceId] in cima ai recenti. Una cartella o un file senza indirizzo non entrano. */
   fun record(sourceId: String, item: FluidFileItem) {
-    if (item.isFolder || item.uri == null) return
-    val entry = Entry(sourceId, item, clock())
+    val uri = item.uri ?: return
+    if (item.isFolder) return
+    // La sorgente virtuale usa l'indirizzo come id. Riaprirci il file conserva l'id della sorgente originale.
+    val originalId = if (item.id == uri.toString()) {
+      entries.firstOrNull { it.item.uri == uri && it.sourceId == sourceId }?.item?.id
+    } else null
+    val entry = Entry(sourceId, originalId?.let { item.copy(id = it) } ?: item, clock())
     update { list -> (listOf(entry) + list.filterNot { it.item.uri == item.uri }).take(maxEntries) }
   }
 
@@ -93,14 +98,13 @@ class FluidFileRecents @VisibleForTesting internal constructor(
     override val sorts: Boolean get() = true
 
     override suspend fun list(query: FluidFileQuery): FluidFilePage {
-      val list = entries
-      val items = if (query.sort.key == FluidFileSortKey.Date) {
-        val byOpening = list.map { it.item }
-        if (query.sort.descending) byOpening else byOpening.reversed()
+      val items = entries.map { (_, item) -> item.copy(id = checkNotNull(item.uri).toString()) }
+      val ordered = if (query.sort.key == FluidFileSortKey.Date) {
+        if (query.sort.descending) items else items.reversed()
       } else {
-        list.map { it.item }.sortedWith(query.sort.comparator())
+        items.sortedWith(query.sort.comparator())
       }
-      return items.page(query)
+      return ordered.page(query)
     }
   }
 

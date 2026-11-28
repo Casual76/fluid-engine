@@ -10,6 +10,8 @@ import dev.antigravity.fluidengine.vault.VaultException
 import dev.antigravity.fluidengine.vault.VaultKeyAuth
 import dev.antigravity.fluidengine.vault.VaultKeySpec
 import dev.antigravity.fluidengine.vault.VaultKeystore
+import java.io.IOException
+import java.security.UnrecoverableKeyException
 import java.util.EnumMap
 
 /** La chiave di quella classe adesso non si apre: il telefono è bloccato (classe madre), o non è ancora stato sbloccato. */
@@ -20,7 +22,12 @@ class CustodyLockedException(val keyClass: KeyClass) : Exception("la chiave ${ke
  * Keystore, il blocco schermo tolto su Android 9–14 (`b\chiavi.md` § 11, punto 7). I file chiusi con lei sono persi:
  * lo Store se ne accorge e riapre la chiave dei dati da una porta (codice, passkey col PRF, passaggio).
  */
-class CustodyKeyLostException(val keyClass: KeyClass, cause: Throwable? = null) : Exception("la chiave ${keyClass.name.lowercase()} del Keystore non vale più", cause)
+class CustodyKeyLostException(
+  val keyClass: KeyClass,
+  cause: Throwable? = null,
+) : UnrecoverableKeyException("la chiave ${keyClass.name.lowercase()} del Keystore non vale più") {
+  init { initCause(cause) }
+}
 
 /**
  * Dove la custodia chiude i suoi file: una chiave per classe ([KeyClass]). L'implementazione vera è
@@ -31,7 +38,10 @@ interface CustodyVault {
   /** Chiude [plaintext] con la chiave della classe [keyClass], legandolo ad [aad]. */
   fun seal(keyClass: KeyClass, plaintext: ByteArray, aad: ByteArray): ByteArray
 
-  /** Apre; [CustodyLockedException] se la classe adesso è chiusa, [CustodyKeyLostException] se la chiave non vale più. */
+  /**
+   * Apre. [CustodyLockedException] se la classe è chiusa, [CustodyKeyLostException] se la chiave non vale più,
+   * [PampaCryptoException] se la busta è corrotta, [IOException] se il Keystore è temporaneamente indisponibile.
+   */
   fun open(keyClass: KeyClass, sealed: ByteArray, aad: ByteArray): ByteArray
 
   /** Cancella le chiavi (uscita, uscita da remoto, eliminazione). */
@@ -116,7 +126,7 @@ open class KeystoreCustodyVault(
     } catch (e: VaultException.Corrupt) {
       throw PampaCryptoException("file della custodia toccato o di un'altra chiave", e)
     } catch (e: VaultException) {
-      throw PampaCryptoException("cassaforte: ${e.message}", e)
+      throw IOException("cassaforte: ${e.message}", e)
     }
   }
 }

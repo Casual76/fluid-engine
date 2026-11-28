@@ -18,6 +18,8 @@ android {
     targetCompatibility engine.javaVersion
   }
 
+  sourceSets.test.java.srcDir '../engine-ai/src/sharedTest/kotlin'
+
   kotlinOptions {
     jvmTarget = engine.jvmTarget
   }

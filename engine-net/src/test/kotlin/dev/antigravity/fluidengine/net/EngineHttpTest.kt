@@ -3,9 +3,13 @@ package dev.antigravity.fluidengine.net
 import java.io.File
 import java.net.InetAddress
 import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -108,6 +112,42 @@ class EngineHttpTest {
         secure.shutdown()
       }
     }
+  }
+
+  @Test fun overlappingDownloadsKeepTheirOwnTemporaryFiles() = runBlocking {
+    val target = File(folder, "notes.apk").apply { writeText("versione precedente") }
+    val http = EngineHttp()
+    server.enqueue(MockResponse().setBody("primo"))
+    server.enqueue(MockResponse().setBody("secondo"))
+    val started = CompletableDeferred<Unit>()
+    val release = CountDownLatch(1)
+    val first = async {
+      http.download(server.url("/primo").toString(), target) { _, _, _ ->
+        started.complete(Unit)
+        check(release.await(10, TimeUnit.SECONDS))
+      }
+    }
+    try {
+      withTimeout(10_000) { started.await() }
+      assertEquals("versione precedente", target.readText())
+      http.download(server.url("/secondo").toString(), target)
+      assertEquals("secondo", target.readText())
+    } finally {
+      release.countDown()
+    }
+    first.await()
+    assertEquals("primo", target.readText())
+    assertEquals(listOf(target.name), folder.list()!!.toList())
+  }
+
+  @Test fun failedReplacementDoesNotDeleteTheDestination() = runBlocking {
+    // Un file non può sostituire questa directory con un solo spostamento. Prima il download la cancellava.
+    val target = File(folder, "notes.apk").apply { check(mkdir()) }
+    server.enqueue(file())
+    val failure = runCatching { EngineHttp().download(server.url("/notes.apk").toString(), target) }.exceptionOrNull()
+    assertTrue("La directory di destinazione deve restare al suo posto", target.isDirectory)
+    assertTrue("Il tentativo deve fallire", failure is IllegalStateException)
+    assertEquals(listOf(target.name), folder.list()!!.toList())
   }
 
   @Test fun `R2 readText non legge un corpo enorme per intero`() = runBlocking {

@@ -92,6 +92,94 @@ class PlacesSyncTest {
   }
 
   @Test
+  fun expiredCursorRescansEveryPageAndKeepsTheDeletion() = runBlocking {
+    // Isola la rilettura: simula un server che segnala la scadenza ma permette ancora l'invio vecchio.
+    val server = FakeSharedServer().apply { allowStaleInsert = true }
+    val (a, b) = pair(server)
+    val lavoro = Place("lavoro", "Lavoro", Place.WORK, 43.8, 11.3)
+    a.places.put(null, scuola)
+    a.placesSync.sync()
+    a.places.put(null, lavoro)
+    a.placesSync.sync()
+    a.places.put(null, casa)
+    a.placesSync.sync()
+    b.placesSync.sync()
+    val firstSurvivor = server.rows.values.minOf { it.seq }
+    val stale = server.rows.values.maxOf { it.seq }
+    val removed = server.rows.values.maxBy { it.seq }.recordId
+
+    a.places.delete(null, "casa")
+    a.placesSync.sync()
+    val deletion = server.rows.getValue(removed).seq
+    server.now += 100L * 24 * 60 * 60 * 1000
+    server.purgeTombstones()
+    b.places.put(null, casa.copy(name = "Casa modificata senza rete"))
+    b.places.put(null, lavoro.copy(name = "Lavoro modificato senza rete"))
+    assertTrue(b.places.all().any { it.name == "Casa modificata senza rete" })
+    server.pullLimit = 1
+    server.pulls.clear()
+
+    val result = b.placesSync.sync()
+    assertFalse("la modifica vecchia ha ricreato la riga", server.rows.containsKey(removed))
+    assertEquals(listOf(stale, 0L, firstSurvivor), server.pulls)
+    assertTrue(result.toString(), result is StoreSyncResult.Ok)
+    assertEquals(setOf(scuola, lavoro.copy(name = "Lavoro modificato senza rete")), b.places.all().toSet())
+    server.pulls.clear()
+    b.placesSync.sync()
+    assertEquals(deletion, server.pulls.first())
+    a.placesSync.sync()
+    assertEquals(a.places.all().toSet(), b.places.all().toSet())
+  }
+
+  @Test
+  fun anEditSentToAPrunedRowComesBackAsADeletion() = runBlocking {
+    // Il contratto della risposta (R4 C-1): un invio che parte prima della rilettura, con baseVersion > 0 su una riga
+    // che il server non ha più, torna in conflicts come riga cancellata a versione 0, senza contenuto.
+    val server = FakeSharedServer()
+    val (a, b) = pair(server)
+    a.places.put(null, casa)
+    a.places.put(null, scuola)
+    a.placesSync.sync()
+    b.placesSync.sync()
+    a.places.delete(null, "casa")
+    a.placesSync.sync()
+    val removed = server.rows.values.single { it.deleted }.recordId
+    server.rows.remove(removed)
+    b.places.put(null, casa.copy(name = "Casa modificata senza rete"))
+    server.bodies.clear()
+
+    val result = b.placesSync.sync()
+    assertTrue(result.toString(), result is StoreSyncResult.Ok)
+    assertTrue("l'invio è partito", server.bodies.any { it.contains(removed) })
+    assertFalse("la modifica ha ricreato la riga", server.rows.containsKey(removed))
+    assertEquals(listOf(scuola), b.places.all())
+    b.placesSync.sync()
+    assertFalse("la cancellazione non riparte come modifica", server.rows.containsKey(removed))
+  }
+
+  @Test
+  fun malformedPullRowBecomesSyncFailure() = runBlocking {
+    val server = FakeSharedServer().apply {
+      pullOverride = """{"records":[{"version":1,"seq":1,"deleted":true,"keyVersion":1}],"next":null}"""
+    }
+    val (a, _) = pair(server)
+    val result = a.placesSync.sync() as StoreSyncResult.Failed
+    assertEquals("unreadable_response", (result.failure as SyncFailure.Rejected).code)
+  }
+
+  @Test
+  fun malformedPushAcknowledgementBecomesSyncFailure() = runBlocking {
+    val server = FakeSharedServer().apply {
+      pushOverride = """{"seq":1,"accepted":[{"recordId":{},"version":1}],"applied":[],"conflicts":[]}"""
+    }
+    val (a, _) = pair(server)
+    a.places.put(null, casa)
+    val result = a.placesSync.sync() as StoreSyncResult.Failed
+    assertEquals("unreadable_response", (result.failure as SyncFailure.Rejected).code)
+    assertEquals(listOf(casa), a.places.all())
+  }
+
+  @Test
   fun `lo stesso luogo creato su due dispositivi senza vedersi - ne resta uno, quello scritto per ultimo`() = runBlocking {
     val server = FakeSharedServer()
     val (a, b) = pair(server)

@@ -22,18 +22,19 @@ import dev.antigravity.fluidengine.sync.SyncFailure
 import dev.antigravity.fluidengine.sync.SyncPullResult
 import dev.antigravity.fluidengine.sync.SyncPushBatch
 import dev.antigravity.fluidengine.sync.SyncPushResult
-import dev.antigravity.fluidengine.sync.SyncRelay
 import dev.antigravity.fluidengine.sync.SyncRelayException
 import dev.antigravity.fluidengine.sync.SyncRemoteRow
 import dev.antigravity.fluidengine.sync.SyncSealContext
 import dev.antigravity.fluidengine.sync.SyncSealException
 import dev.antigravity.fluidengine.sync.SyncSealedPayload
 import dev.antigravity.fluidengine.sync.SyncSealer
+import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSpaceId
 import dev.antigravity.fluidengine.sync.SyncSpaceReport
 import java.io.IOException
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,6 +55,7 @@ import kotlinx.serialization.json.putJsonArray
  * - Una riga va col suo `baseVersion` e la sua epoca (`keyVersion`): una cancellazione senza contenuto porta l'epoca di
  *   oggi ([currentEpoch]).
  * - L'invio porta la chiave d'idempotenza di `engine-sync`: rimandato dopo un errore di rete dà la stessa risposta.
+ * - Un cursore scaduto avvia una rilettura da zero, continuata con [pullSnapshot].
  * - Le righe grandi (`blob`) non servono ai luoghi e non si leggono: una riga così è un errore.
  * - Senza rete è [SyncFailure.Offline]; `429` è [SyncFailure.RetryLater]; il resto è [SyncFailure.Rejected] col codice.
  */
@@ -62,13 +64,23 @@ class AccountSyncRelay(
   private val token: suspend () -> String,
   private val collection: String,
   private val currentEpoch: () -> Int,
-) : SyncRelay {
+) : SyncSnapshotRelay {
 
-  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult = guard {
-    val r = client.call("GET", "/v1/sync/$collection?since=$since&limit=$limit", token = token())
-    val rows = (r["records"] as? JsonArray).orEmpty().map { rowOf(it as JsonObject) }
-    val next = (r["next"] as? JsonPrimitive)?.longOrNull
-    SyncPullResult.Rows(rows, next ?: rows.maxOfOrNull { it.seq } ?: since, hasMore = next != null, serverTimeMillis = client.serverNow())
+  override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    readPage(since, limit, rescan = false)
+
+  override suspend fun pullSnapshot(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
+    readPage(since, limit, rescan = true)
+
+  private suspend fun readPage(since: Long, limit: Int, rescan: Boolean): SyncPullResult = guard {
+    val query = "since=$since&limit=$limit" + if (rescan) "&rescan=1" else ""
+    val r = client.call("GET", "/v1/sync/$collection?$query", token = token())
+    val serverTime = client.serverNow()
+    if (r.optionalBoolean("cursorExpired") == true) return@guard SyncPullResult.CursorExpired(serverTime)
+    val rows = r.array("records").map(::rowOf)
+    val next = r.number("next")
+    val checkpoint = maxOf(r.number("checkpoint") ?: since, rows.maxOfOrNull { it.seq } ?: since)
+    SyncPullResult.Rows(rows, next ?: checkpoint, hasMore = next != null, serverTimeMillis = serverTime)
   }
 
   override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult = guard {
@@ -84,26 +96,55 @@ class AccountSyncRelay(
       }
     }
     val r = client.call("POST", "/v1/sync/$collection", body, token(), mapOf(AccountHeaders.IDEMPOTENCY_KEY to batch.idempotencyKey))
-    val seq = (r["seq"] as? JsonPrimitive)?.longOrNull ?: 0L
-    fun accepted(key: String) = (r[key] as? JsonArray).orEmpty().map {
-      val o = it as JsonObject
-      SyncAccepted((o["recordId"] as JsonPrimitive).content, (o["version"] as JsonPrimitive).longOrNull ?: 0L, seq)
+    val seq = r.number("seq") ?: 0L
+    fun accepted(key: String) = r.array(key).map {
+      val row = it as? JsonObject ?: unreadableResponse()
+      val version = row.number("version")?.takeIf { it > 0 } ?: unreadableResponse()
+      SyncAccepted(row.recordId(), version, seq)
     }
-    SyncPushResult(accepted("accepted") + accepted("applied"), (r["conflicts"] as? JsonArray).orEmpty().map { rowOf(it as JsonObject) }, client.serverNow())
+    SyncPushResult(accepted("accepted") + accepted("applied"), r.array("conflicts").map(::rowOf), client.serverNow())
   }
 
-  private fun rowOf(o: JsonObject): SyncRemoteRow {
-    if (o["blob"] != null && o["blob"] !is JsonNull) throw SyncRelayException(SyncFailure.Rejected("blob", "riga grande in una raccolta che non ne usa"))
-    val keyVersion = (o["keyVersion"] as? JsonPrimitive)?.intOrNull ?: 0
-    val payload = (o["ciphertext"] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content?.let { SyncSealedPayload(PampaBase64.decode(it), keyVersion) }
-    return SyncRemoteRow(
-      recordId = (o["recordId"] as JsonPrimitive).content,
-      version = (o["version"] as JsonPrimitive).longOrNull ?: 0L,
-      deleted = (o["deleted"] as? JsonPrimitive)?.booleanOrNull == true,
-      payload = payload,
-      seq = (o["seq"] as? JsonPrimitive)?.longOrNull ?: 0L,
-    )
+  private fun rowOf(value: JsonElement): SyncRemoteRow {
+    val row = value as? JsonObject ?: unreadableResponse()
+    if (row["blob"] != null && row["blob"] !is JsonNull) {
+      throw SyncRelayException(SyncFailure.Rejected("blob", "riga grande in una raccolta che non ne usa"))
+    }
+    val deleted = row.optionalBoolean("deleted") ?: unreadableResponse()
+    val version = row.number("version")?.takeIf { it > 0 || deleted } ?: unreadableResponse()
+    val seq = row.number("seq") ?: unreadableResponse()
+    val keyVersion = row.number("keyVersion")?.takeIf { it in 1..Int.MAX_VALUE.toLong() } ?: unreadableResponse()
+    val ciphertext = row["ciphertext"]
+    val payload = when {
+      deleted && (ciphertext == null || ciphertext is JsonNull) -> null
+      ciphertext is JsonPrimitive && ciphertext.isString -> try {
+        SyncSealedPayload(PampaBase64.decode(ciphertext.content), keyVersion.toInt())
+      } catch (_: IllegalArgumentException) {
+        unreadableResponse()
+      }
+      else -> unreadableResponse()
+    }
+    return SyncRemoteRow(row.recordId(), version, deleted, payload, seq)
   }
+
+  private fun JsonObject.array(key: String): JsonArray = this[key] as? JsonArray ?: unreadableResponse()
+
+  private fun JsonObject.recordId(): String =
+    (this["recordId"] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content ?: unreadableResponse()
+
+  private fun JsonObject.number(key: String): Long? {
+    val value = this[key]
+    if (value == null || value is JsonNull) return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull?.takeIf { it >= 0 } ?: unreadableResponse()
+  }
+
+  private fun JsonObject.optionalBoolean(key: String): Boolean? {
+    val value = this[key] ?: return null
+    return (value as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull ?: unreadableResponse()
+  }
+
+  private fun unreadableResponse(): Nothing =
+    throw SyncRelayException(SyncFailure.Rejected("unreadable_response", "risposta illeggibile"))
 
   private inline fun <T> guard(block: () -> T): T = try {
     block()

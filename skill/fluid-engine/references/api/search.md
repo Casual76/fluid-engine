@@ -16,9 +16,9 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `fun open(context: Context, hit: FluidPampaHit): Boolean` — Apre il risultato nella sua app (il suo indirizzo, solo in quell'app). Falso se l'app non sa aprirlo.
     - `fun launch(context: Context, app: FluidPampaApp): Boolean` — Apre l'app (per sbloccarla, o quando un risultato non ha indirizzo).
 - `data class FluidPampaSearchLabels(val prompt: String = "Cerca in Pampa", val searchedIn: String = "Cercato sul telefono, in %d app", val searching: String = "Cerco in %d app…", val locked: String = "%s è bloccata", val unlock: String = "Aprila per vedere i risultati", val noAnswer: String = "Non hanno risposto: %s", val none: String = "Nessun risultato per «%s» nelle app Pampa", val byMeaning: String = "per significato")` — Le parole di «Cerca in Pampa». **In italiano di serie.**
-- `class FluidPampaSearchState internal constructor()` — Lo stato di «Cerca in Pampa» in una pagina: il testo, il campo aperto e i risultati per app.
-  - `var query: String by mutableStateOf("")`
-  - `var active: Boolean by mutableStateOf(false)`
+- `class FluidPampaSearchState internal constructor(query: String = "", active: Boolean = false)` — Lo stato di «Cerca in Pampa» in una pagina: il testo, il campo aperto e i risultati per app.
+  - `var query: String by mutableStateOf(query)` — Il testo del campo. Sopravvive alla ricreazione dell'attivita' (R4), come [active].
+  - `var active: Boolean by mutableStateOf(active)`
   - `var results: FluidPampaResults by mutableStateOf(FluidPampaResults.Empty)` — I risultati di adesso, per app.
   - `fun spec(labels: FluidPampaSearchLabels = FluidPampaSearchLabels(), placement: FluidSearchPlacement = FluidSearchPlacement.Automatic): FluidSearchSpec` — Il campo «Cerca in Pampa».
 - `@Composable fun rememberFluidPampaSearchState(search: FluidPampaSearch?): FluidPampaSearchState` — Lo stato di «Cerca in Pampa» con [search] (null: ancora da creare).
@@ -178,10 +178,10 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `const val ArrivalMillis: Int` — Quanto dura l'arrivo di un risultato che l'app aggiunge da sola (il significato, un'app che risponde dopo): 300 ms e una sfocatura che si scioglie, come lo scambio del contenuto del vetro (R7, `GlassContentDefaults.DurationMs`, fiducia alta sul tempo). Con «Riduci movimento» arriva fermo.
   - `const val ArrivalBlurDp: Float` — La sfocatura di partenza dell'arrivo, in dp.
   - `fun kindToken(kind: String, label: String): FluidToken` — Il gettone del tipo [kind].
-- `class FluidSearchState internal constructor(internal val index: FluidSearchIndex?, private val scope: CoroutineScope, private val limit: Int, private val typos: Boolean)` — Lo stato di una ricerca nell'indice: il testo e i gettoni (dell'app, come in [FluidSearchSpec]), e i risultati. Si crea con [rememberFluidSearchState]; [spec] da' il campo gia' agganciato, [fluidSearchResults] i risultati.
-  - `var query: String by mutableStateOf("")` — Il testo del campo.
-  - `var tokens: List<FluidToken> by mutableStateOf(emptyList())` — I gettoni del campo (i tipi: [FluidSearchDefaults.kindToken]).
-  - `var active: Boolean by mutableStateOf(false)` — Il campo e' aperto.
+- `class FluidSearchState internal constructor(internal val index: FluidSearchIndex?, private val scope: CoroutineScope, private val limit: Int, private val typos: Boolean, private val input: SearchField = SearchField())` — Lo stato di una ricerca nell'indice: il testo e i gettoni (dell'app, come in [FluidSearchSpec]), e i risultati. Si crea con [rememberFluidSearchState]; [spec] da' il campo gia' agganciato, [fluidSearchResults] i risultati.
+  - `var query: String` — Il testo del campo. Sopravvive alla ricreazione dell'attivita' (R4).
+  - `var tokens: List<FluidToken>` — I gettoni del campo (i tipi: [FluidSearchDefaults.kindToken]).
+  - `var active: Boolean` — Il campo e' aperto.
   - `var results: FluidSearchResults by mutableStateOf(FluidSearchResults.Empty)` — I risultati dell'ultima domanda.
   - `var searching: Boolean by mutableStateOf(false)` — Vero mentre una domanda e' in corso (il significato compreso).
   - `var failure: Throwable? by mutableStateOf(null)` — L'errore dell'indice nell'ultima domanda (una cassaforte chiusa, un file illeggibile, un indice chiuso), o null. Con un errore [results] e' vuoto per la domanda di adesso e la pagina dice [FluidSearchLabels.failed]; la domanda dopo riprova (R3: prima l'errore sembrava «Nessun risultato», o restavano i risultati della domanda di prima).

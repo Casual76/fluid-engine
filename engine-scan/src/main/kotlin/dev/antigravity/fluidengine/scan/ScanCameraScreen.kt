@@ -71,7 +71,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -86,6 +85,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
+import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.DocumentScanner
@@ -345,7 +345,8 @@ internal fun ScanCameraScreen(
           scaleY = height / max(1f, size.height)
           shadowElevation = 8f * density.density
           clip = true
-          shape = ContinuousCornerShape(6.dp)
+          // Il raggio della miniatura dove atterra (R4: dalla scala dell'engine).
+          shape = ContinuousCornerShape(FluidRadius.Small)
         }.size(with(density) { max(1f, f.from.width).toDp() }, with(density) { max(1f, f.from.height).toDp() }))
     }
 
@@ -357,15 +358,14 @@ internal fun ScanCameraScreen(
 private fun ScanControl(label: String, button: @Composable () -> Unit) {
   Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
     button()
-    // F8.17d: l'ombra sotto l'etichetta bianca, perché si legga anche sopra un foglio chiaro che riempie l'inquadratura
-    // (sul Tab S9 «Filtri» e «Automatico» sparivano sul foglio velato): nera al 55%, 1 dp in basso, sfumata di 4 dp. A
-    // occhio, come l'ombra corta del testo sopra le foto in iOS.
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val shadow = remember(density) {
-      with(density) { androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1.dp.toPx()), 4.dp.toPx()) }
-    }
-    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium.copy(shadow = shadow),
-      modifier = Modifier.clearAndSetSemantics {})
+    // R4 (W4 opus 5): l'etichetta bianca in una capsula scura, come la scritta che guida e i tasti scuri di Note in iOS 26
+    // (`riferimenti/kb108963-ios26-scansione-salva.png` di F8.17). L'ombra corta di F8.17d non bastava: su un telefono il
+    // foglio arriva fin sotto i comandi, e «Filtri» e «Automatico» misuravano 1,4:1 sul bianco. Il nero al 60% tiene il
+    // bianco sopra 5:1 anche sul foglio bianco pieno; sul tavolo scuro la capsula quasi non si vede.
+    Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium,
+      modifier = Modifier.clearAndSetSemantics {}
+        .background(Color.Black.copy(alpha = ScanCameraDefaults.LabelScrimAlpha), FluidCapsuleShape)
+        .padding(horizontal = 8.dp, vertical = 2.dp))
   }
 }
 
@@ -384,14 +384,14 @@ private fun ScanThumbnailStack(state: FluidScanState, strings: FluidScanStrings,
       }
     }) {
     if (last != null) {
-      Box(Modifier.fillMaxSize().clip(ContinuousCornerShape(8.dp)).background(Color.White.copy(alpha = 0.92f))
-        .border(1.5.dp, Color.White, ContinuousCornerShape(8.dp))) {
+      Box(Modifier.fillMaxSize().clip(ContinuousCornerShape(FluidRadius.Small)).background(Color.White.copy(alpha = 0.92f))
+        .border(1.5.dp, Color.White, ContinuousCornerShape(FluidRadius.Small))) {
         if (thumb != null && landed) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
       }
       if (pages.size > 1) {
         Box(Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
           contentAlignment = Alignment.Center) {
-          Text("${pages.size}", color = MaterialTheme.colorScheme.onPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+          Text("${pages.size}", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
             modifier = Modifier.clearAndSetSemantics {})
         }
       }
@@ -465,4 +465,9 @@ internal object ScanCameraDefaults {
   const val ConfirmDistance = 0.08f
   /** R1: quanto resta l'avviso al posto della scritta (lo scatto non riuscito, la fila piena): 2,5 s. A occhio. */
   const val NoticeMillis = 2500L
+  /**
+   * R4: il fondo delle etichette dei comandi tondi, nero al 60%: il bianco sopra resta a 5,7:1 anche sul foglio bianco
+   * (il minimo per 4,5:1 è il 53%). A occhio sulle capsule scure di Note in iOS 26, 27/11/2026.
+   */
+  const val LabelScrimAlpha = 0.6f
 }

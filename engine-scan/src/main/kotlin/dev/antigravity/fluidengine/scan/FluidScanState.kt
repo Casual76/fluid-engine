@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.launch
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.text.DateFormat
@@ -153,7 +155,7 @@ class FluidScanState internal constructor(
     }
     val page = FluidScanPage(id, found, 0, options.filter, file, width, height)
     list.add(page)
-    process(page, photo)
+    process(page)
     return page
   }
 
@@ -220,7 +222,7 @@ class FluidScanState internal constructor(
         }
         val page = list[index].copy(quad = found, quarterTurns = 0, photoWidth = photo.width, photoHeight = photo.height)
         list[index] = page
-        process(page, photo)
+        process(page)
       }
     } finally {
       // Lo scatto annullato non resta nella cache (dopo il cambio di posto non c'è più, e non succede niente).
@@ -234,18 +236,18 @@ class FluidScanState internal constructor(
     val page = change(list[index])
     if (page == list[index]) return
     list[index] = page
-    process(page, null)
+    process(page)
   }
 
   /**
    * Ricalcola la pagina pulita di [page] in sottofondo; l'ultima versione chiesta vince.
    *
    * R3: al piu' [CleaningParallelism] pagine si puliscono insieme (in tutto il processo). Ognuna tiene la foto, la
-   * pagina raddrizzata e le mappe del filtro: il filtro cambiato a cento pagine, o cento pagine ritrovate, partivano
-   * tutte insieme. Con [reuse] (il ripristino, per una pagina pulita gia' sul disco e uguale alla pagina salvata) la
+   * pagina raddrizzata e le mappe del filtro. Chi aspetta il turno ha solo la pagina con il percorso della foto.
+   * Con [reuse] (il ripristino, per una pagina pulita gia' sul disco e uguale alla pagina salvata) la
    * miniatura si legge dal disco invece di rifare la pagina; se non si legge, la pagina si rifa'.
    */
-  private fun process(page: FluidScanPage, photo: Bitmap?, reuse: Boolean = false) {
+  private fun process(page: FluidScanPage, reuse: Boolean = false) {
     val version = (versions[page.id] ?: 0) + 1
     versions[page.id] = version
     jobs.remove(page.id)?.cancel()
@@ -256,12 +258,17 @@ class FluidScanState internal constructor(
         val thumb = Cleaning.withPermit {
           withContext(Dispatchers.Default) {
             val kept = if (!reuse) null else disk.withLock {
-              withContext(Dispatchers.IO) { cleanFile(page.id).takeIf { it.exists() }?.let { decodeOrNull(it, ThumbnailLongSide) } }
+              withContext(Dispatchers.IO) {
+                cleanFile(page.id).takeIf(::hasJpegEnd)?.let { decodeOrNull(it, ThumbnailLongSide) }
+              }
             }
             val small = kept ?: run {
-              val source = photo ?: decode(page.photo)
-              val clean = render(page, source)
-              if (photo == null) source.recycle()
+              val source = disk.withLock { withContext(Dispatchers.IO) { decode(page.photo) } }
+              val clean = try {
+                render(page, source)
+              } finally {
+                source.recycle()
+              }
               try {
                 // R3: una pagina pulita che il disco non prende per intero non resta come buona.
                 disk.withLock { withContext(Dispatchers.IO) { writeJpeg(File(folder, "pagina-${page.id}.jpg"), clean, options.jpegQuality) } }
@@ -301,7 +308,8 @@ class FluidScanState internal constructor(
 
   /**
    * Scrive la consegna (il PDF, le immagini o tutte e due, come dice [output]) e la restituisce. Le pagine pulite che
-   * mancano si finiscono prima (e quelle fallite si rifanno una volta). Gira fuori dal filo principale.
+   * mancano si finiscono prima (e quelle fallite si rifanno una volta). Il PDF si scrive una pagina per volta e
+   * prende il nome finale a scrittura chiusa. Gira fuori dal filo principale.
    *
    * Lancia `IOException` se una pagina non si legge (il messaggio dice quali, per numero) o se il documento non si
    * scrive (il disco pieno): la scansione resta com'è, e si può togliere o rifare la pagina e riprovare.
@@ -310,7 +318,7 @@ class FluidScanState internal constructor(
     // R1: una pagina senza pagina pulita (la pulizia fallita, la cache svuotata) si rifà prima di scrivere.
     val queued = list.toList()
     val missing = withContext(Dispatchers.IO) { queued.filter { !cleanFile(it.id).exists() }.map { it.id }.toSet() }
-    for (page in list.toList()) if (jobs[page.id]?.isCompleted != false && (page.id in missing || failed(page.id))) process(page, null)
+    for (page in list.toList()) if (jobs[page.id]?.isCompleted != false && (page.id in missing || failed(page.id))) process(page)
     awaitProcessed()
     val unreadable = list.mapIndexedNotNull { i, page -> if (failed(page.id)) i + 1 else null }
     if (unreadable.isNotEmpty()) throw ScanUnreadablePages(unreadable)
@@ -323,17 +331,18 @@ class FluidScanState internal constructor(
         disk.withLock {
           val gone = pages.mapIndexedNotNull { i, page -> if (cleanFile(page.id).exists()) null else i + 1 }
           if (gone.isNotEmpty()) throw ScanUnreadablePages(gone)
-          // R3: una pagina pulita che non ha nemmeno le misure (tronca, rotta da fuori) non va nel documento: e' da rifare
-          // (come una pulizia fallita), e il prossimo «Salva» la rifa' dalla foto.
-          val unreadableClean = pages.filter { page ->
+          // Le misure da sole non bastano: una pagina della vecchia cache può avere l'intestazione ma non la fine del JPEG.
+          val content = pages.map { page ->
+            val jpeg = cleanFile(page.id)
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(cleanFile(page.id).path, bounds)
-            bounds.outWidth <= 0 || bounds.outHeight <= 0
+            if (hasJpegEnd(jpeg)) readBitmap(jpeg, bounds)
+            ScanPdfWriter.Page(jpeg, bounds.outWidth, bounds.outHeight)
           }
+          val unreadableClean = content.indices.filter { content[it].width <= 0 || content[it].height <= 0 }
           if (unreadableClean.isNotEmpty()) {
-            broken = unreadableClean.map { it.id }
-            unreadableClean.forEach { cleanFile(it.id).delete() }
-            throw ScanUnreadablePages(unreadableClean.map { pages.indexOf(it) + 1 })
+            broken = unreadableClean.map { pages[it].id }
+            unreadableClean.forEach { content[it].jpeg.delete() }
+            throw ScanUnreadablePages(unreadableClean.map { it + 1 })
           }
           val safe = title.replace(Regex("[\\\\/:*?\"<>|]"), "-").trim().ifEmpty { "Scansione" }
           val images = if (output.images) pages.mapIndexed { i, page ->
@@ -341,13 +350,17 @@ class FluidScanState internal constructor(
           } else emptyList()
           val pdf = if (output.pdf) {
             val file = File(folder, "$safe.pdf")
-            val content = pages.map { page ->
-              val bytes = cleanFile(page.id).readBytes()
-              val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-              BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-              ScanPdfWriter.Page(bytes, bounds.outWidth, bounds.outHeight)
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1_000L
+            folder.listFiles { _, name -> PdfTemporaryName.matches(name) }
+              ?.forEach { if (it.isFile && it.lastModified() in 1 until cutoff) it.delete() }
+            val temporary = File.createTempFile(".fluid-scan-", ".pdf.tmp", folder)
+            try {
+              temporary.outputStream().buffered().use { ScanPdfWriter.write(content, title, it) }
+              coroutineContext.ensureActive()
+              Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } finally {
+              temporary.delete()
             }
-            FileOutputStream(file).use { ScanPdfWriter.write(content, title, it) }
             file
           } else null
           FluidScanResult(
@@ -371,8 +384,7 @@ class FluidScanState internal constructor(
   /** La pagina pulita [id] intera, dal disco (per la revisione a tutto schermo); `null` se non c'è o non si legge. */
   suspend fun cleanPage(id: String, maxLongSide: Int = Int.MAX_VALUE): Bitmap? = withContext(Dispatchers.IO) {
     val file = cleanFile(id)
-    if (!file.exists()) return@withContext null
-    disk.withLock { decodeOrNull(file, maxLongSide) }
+    disk.withLock { file.takeIf(::hasJpegEnd)?.let { decodeOrNull(it, maxLongSide) } }
   }
 
   /** La foto della pagina [id], ridotta a [maxLongSide] (per il ritaglio); `null` se non c'è o non si legge. */
@@ -413,7 +425,7 @@ class FluidScanState internal constructor(
    */
   internal fun restore(saved: List<FluidScanPage>, ready: Set<String> = emptySet()) {
     if (list.isNotEmpty()) return
-    for (page in saved) if (page.photo.exists()) { list.add(page); process(page, null, reuse = page.id in ready) }
+    for (page in saved) if (page.photo.exists()) { list.add(page); process(page, reuse = page.id in ready) }
   }
 
   /** R3: la pagina pulita di [id] sul disco e' quella della pagina com'e' adesso (per il salvataggio dello stato). */
@@ -455,6 +467,8 @@ class FluidScanState internal constructor(
     "Scansione " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()).replace(':', '.')
 
   internal companion object {
+    private val PdfTemporaryName = Regex("""\.fluid-scan-\d+\.pdf\.tmp""")
+
     const val ThumbnailLongSide = 480
     /** La qualita' JPEG della foto scattata sul disco (a occhio, F8.17). */
     const val PhotoQuality = 92
@@ -467,34 +481,49 @@ class FluidScanState internal constructor(
     const val CleaningParallelism = 2
     private val Cleaning = Semaphore(CleaningParallelism)
 
-    /**
-     * R3 · Scrive [bitmap] in JPEG in [file]. `Bitmap.compress` non lancia quando lo scrittore fallisce (il disco pieno):
-     * torna falso, con una parte dei byte gia' scritta. Allora il file si toglie e si lancia `IOException`.
-     */
+    /** Scrive il JPEG accanto alla destinazione, poi lo pubblica solo se la codifica è riuscita e il flusso è chiuso. */
     fun writeJpeg(file: File, bitmap: Bitmap, quality: Int) {
-      val written = try {
-        FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
-      } catch (e: IOException) {
-        file.delete()
-        throw e
-      }
-      if (!written) {
-        file.delete()
-        throw IOException("JPEG non scritto per intero (il disco e' pieno?): ${file.name}")
+      val temporary = File.createTempFile(".fluid-scan-", ".jpg.tmp", file.parentFile)
+      try {
+        val written = FileOutputStream(temporary).use { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        if (!written) throw IOException("JPEG non scritto per intero (il disco e' pieno?): ${file.name}")
+        Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      } finally {
+        temporary.delete()
       }
     }
+
+    /** Il JPEG prodotto dallo scanner termina con EOI; controllo a spazio costante anche per la vecchia cache. */
+    private fun hasJpegEnd(file: File): Boolean = try {
+      RandomAccessFile(file, "r").use { jpeg ->
+        val length = jpeg.length()
+        if (length < 2) return@use false
+        jpeg.seek(length - 2)
+        jpeg.readUnsignedShort() == 0xFFD9
+      }
+    } catch (_: IOException) {
+      false
+    }
+
     /** I tentativi di cancellare o spostare un file tenuto aperto da altri, a 25 ms l'uno dall'altro. */
     const val DeleteTries = 20
     const val DeleteRetryMillis = 25L
 
     fun decode(file: File, maxLongSide: Int = Int.MAX_VALUE): Bitmap {
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeFile(file.path, bounds)
+      readBitmap(file, bounds)
       var sample = 1
       while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxLongSide) sample *= 2
-      val bitmap = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+      val bitmap = readBitmap(file, BitmapFactory.Options().apply { inSampleSize = sample })
         ?: error("Pagina illeggibile: ${file.name}")
       return if (maxOf(bitmap.width, bitmap.height) > maxLongSide) scaleTo(bitmap, maxLongSide).also { if (it !== bitmap) bitmap.recycle() } else bitmap
+    }
+
+    // Lo scanner possiede e chiude il flusso anche quando il decodificatore non riesce a leggere la foto.
+    private fun readBitmap(file: File, options: BitmapFactory.Options): Bitmap? = try {
+      file.inputStream().buffered().use { BitmapFactory.decodeStream(it, null, options) }
+    } catch (_: IOException) {
+      null
     }
 
     /** Come [decode], ma `null` invece dell'errore (la revisione e il ritaglio mostrano il vuoto, non cadono). */

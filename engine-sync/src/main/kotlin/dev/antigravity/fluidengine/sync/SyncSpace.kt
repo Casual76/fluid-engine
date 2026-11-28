@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.sync
 
 import java.util.UUID
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -336,9 +337,9 @@ class SyncSpace internal constructor(
   suspend fun sync(): SyncSpaceReport = withContext(engine.dispatcher) {
     syncMutex.withLock {
       mutex.withLock { ensureLoadedLocked() }
-      setSyncing(true)
       val report = ReportBuilder()
       try {
+        setSyncing(true)
         resendInflight(report)
         pull(report)
         push(report)
@@ -365,9 +366,17 @@ class SyncSpace internal constructor(
           publishLocked()
         }
       } finally {
-        setSyncing(false)
+        withContext(NonCancellable) { setSyncing(false) }
       }
-      report.build(id)
+      report.build(id, unreadableIds)
+    }
+  }
+
+  internal suspend fun hasSendableChanges(): Boolean = withContext(engine.dispatcher) {
+    mutex.withLock {
+      if (pending == 0) return@withLock false
+      val parked = unreadableIds.toHashSet()
+      store.transaction { records(key).any { it.dirty && it.recordId !in parked } }
     }
   }
 
@@ -375,7 +384,12 @@ class SyncSpace internal constructor(
 
   private suspend fun resendInflight(report: ReportBuilder) {
     val inflight = mutex.withLock {
-      store.transaction { meta(key, MetaInflight) }?.let(SyncStoreCodec::decodeInflight)
+      store.transaction {
+        val saved = meta(key, MetaInflight)?.let(SyncStoreCodec::decodeInflight) ?: return@transaction null
+        // La vecchia coda conteneva anche il documento. Conserva chiave e byte dell'invio e riscrivi solo il formato.
+        if (saved.changes.any { it.document != null }) putMeta(key, MetaInflight, SyncStoreCodec.encodeInflight(saved))
+        saved
+      }
     } ?: return
     val result = engine.callPush(id, inflight.batch())
     applyPush(inflight, result, report)
@@ -388,13 +402,13 @@ class SyncSpace internal constructor(
     var full = cursor == 0L
     val seen = HashSet<String>()
     // R2 · Le righe che non si aprono: quelle messe da parte si riprovano qui, prima di leggere le novita'.
-    val parked = mutex.withLock { store.transaction { meta(key, MetaUnreadable) }?.let { SyncStoreCodec.decodeUnreadable(it) } } ?: LinkedHashMap()
+    val parked = mutex.withLock { store.transaction { readUnreadable() } }
     retryParked(parked, report)
     while (true) {
-      val page = engine.callPull(id, cursor, config.pageSize)
+      val page = engine.callPull(id, cursor, config.pageSize, full)
       when (page) {
         is SyncPullResult.CursorExpired -> {
-          if (cursor == 0L) throw SyncRelayException(SyncFailure.Rejected("cursor_expired", "il relay rifiuta anche la lettura completa"))
+          if (full) throw SyncRelayException(SyncFailure.Rejected("cursor_expired", "il relay rifiuta la lettura completa"))
           full = true
           report.fullResync = true
           cursor = 0L
@@ -402,29 +416,29 @@ class SyncSpace internal constructor(
           continue
         }
         is SyncPullResult.Rows -> {
+          if (page.next < cursor || (page.hasMore && page.next == cursor)) {
+            throw SyncRelayException(SyncFailure.Rejected("relay_senza_progressi", "il cursore della pagina non avanza"))
+          }
           val opened = ArrayList<Pair<SyncRemoteRow, SyncDocument>>(page.rows.size)
           var stopped: SyncFailure? = null
+          var stoppedSeq = 0L
           for (row in page.rows) {
             val doc = try {
               openRow(row)
             } catch (error: Exception) {
               val failure = unreadable(row, error)
-              // R2 · Una riga che non si apre ferma lo spazio solo per qualche giro ([SyncConfig.unreadableRetries]):
-              // poi resta da parte, col suo contenuto sigillato, e il cursore la passa. Prima era un fermo per sempre.
               seen += row.recordId
-              val known = parked[row.recordId]
-              if (known != null && known.parked && known.row.version >= row.version) continue
-              val attempts = if (known != null && known.row.version == row.version) known.attempts + 1 else 1
-              val aside = known?.parked == true || attempts >= config.unreadableRetries
-              parked[row.recordId] = SyncUnreadable(row, attempts, aside, failure.toString())
-              if (aside) continue
+              if (parkUnreadable(parked, row, failure)) continue
               stopped = failure
+              stoppedSeq = row.seq
               break
             }
             parked[row.recordId]?.let { if (it.row.version <= row.version) parked.remove(row.recordId) }
             opened += row to doc
           }
-          val next = if (stopped == null) page.next else opened.lastOrNull()?.first?.seq ?: cursor
+          // Il relay può assegnare lo stesso seq a più righe. Con since esclusivo, fermarsi dentro quel gruppo
+          // perderebbe sia la riga illeggibile sia quelle che la seguono con lo stesso seq.
+          val next = if (stopped == null) page.next else opened.lastOrNull { it.first.seq < stoppedSeq }?.first?.seq ?: cursor
           mutex.withLock {
             val touched = store.transaction {
               val out = ArrayList<SyncStoredRecord>()
@@ -452,7 +466,6 @@ class SyncSpace internal constructor(
         unreadableIds = parked.values.filter { it.parked }.map { it.row.recordId }
       }
     }
-    report.unreadable = unreadableIds
     if (full) {
       // Rilette tutte le righe: un elemento che il relay aveva e che ora non ha piu' e' stato cancellato, e la sua pietra
       // tombale e' gia' scaduta. Vale la cancellazione, come se l'avessimo vista in tempo.
@@ -521,7 +534,8 @@ class SyncSpace internal constructor(
         val picked = store.transaction {
           val dropped = ArrayList<SyncStoredRecord>()
           val out = ArrayList<Pair<SyncStoredRecord, Long>>()
-          val dirty = records(key).filter { it.dirty }
+          val parked = unreadableIds.toHashSet()
+          val dirty = records(key).filter { it.dirty && it.recordId !in parked }
           for (rec in dirty) {
             if (rec.local.isDeleted && rec.baseVersion == 0L) {
               removeJournal(key, rec.recordId, Long.MAX_VALUE)
@@ -561,19 +575,23 @@ class SyncSpace internal constructor(
   private suspend fun applyPush(inflight: SyncInflight, result: SyncPushResult, report: ReportBuilder) {
     // I conflitti tornano sigillati: si aprono fuori dal registro. Uno che non si apre lascia l'elemento com'era.
     val opened = ArrayList<Pair<SyncRemoteRow, SyncDocument>>()
-    var unreadable: SyncFailure? = null
+    val blocked = ArrayList<Pair<SyncRemoteRow, SyncFailure>>()
     for (row in result.conflicts) {
       runCatching { openRow(row) }
         .onSuccess { opened += row to it }
-        .onFailure { unreadable = unreadable(row, it) }
+        .onFailure { blocked += row to unreadable(row, it) }
     }
+    val changes = inflight.changes.associateBy { it.recordId }
+    val acceptedChanges = result.accepted.mapNotNull { accepted ->
+      changes[accepted.recordId]?.let { change -> Triple(accepted, change, sentDocument(change)) }
+    }
+    var retry: SyncFailure? = null
     mutex.withLock {
       val touched = store.transaction {
         val out = ArrayList<SyncStoredRecord>()
-        for (accepted in result.accepted) {
-          val change = inflight.change(accepted.recordId) ?: continue
+        val parked = readUnreadable()
+        for ((accepted, change, base) in acceptedChanges) {
           val rec = record(key, accepted.recordId) ?: continue
-          val base = change.document
           val next = rec.copy(
             base = base,
             baseVersion = accepted.version,
@@ -586,9 +604,12 @@ class SyncSpace internal constructor(
           report.pushed++
         }
         for ((row, doc) in opened) {
-          val mine = inflight.change(row.recordId)
+          parked[row.recordId]?.let { if (it.row.version <= row.version) parked.remove(row.recordId) }
+          val mine = changes[row.recordId]
           val rec = record(key, row.recordId)
-          if (mine != null && rec != null && !row.deleted && doc == mine.document && row.version > rec.baseVersion) {
+          if (mine != null && rec != null && !row.deleted && row.version > rec.baseVersion &&
+            (doc == mine.document || (row.version == mine.baseVersion + 1 && row.payload == mine.payload))
+          ) {
             // Il «conflitto» e' la nostra stessa scrittura, applicata quando la risposta si era persa e il relay ha gia'
             // dimenticato la chiave: e' una conferma, e la base e' quello che avevamo mandato.
             val next = rec.copy(base = doc, baseVersion = row.version, dirty = rec.local != doc)
@@ -601,13 +622,43 @@ class SyncSpace internal constructor(
           }
           applyRemoteRow(row, doc, report, conflict = true)?.let(out::add)
         }
+        for ((row, failure) in blocked) {
+          val base = record(key, row.recordId)?.baseVersion ?: 0L
+          if (row.version > base && !parkUnreadable(parked, row, failure)) retry = failure
+        }
+        if (result.conflicts.isNotEmpty()) putMeta(key, MetaUnreadable, SyncStoreCodec.encodeUnreadable(parked))
         putMeta(key, MetaInflight, null)
         putMeta("", MetaClock, SyncStoreCodec.encodeHlc(clock.current))
-        out to journalRecordCount(key)
+        Triple(out, journalRecordCount(key), parked.values.filter { it.parked }.map { it.row.recordId })
       }
+      unreadableIds = touched.third
       updateMirrorLocked(touched.first, touched.second)
     }
-    unreadable?.let { throw SyncRelayException(it) }
+    retry?.let { throw SyncRelayException(it) }
+  }
+
+  private suspend fun sentDocument(change: SyncInflightChange): SyncDocument {
+    change.document?.let { return it }
+    val payload = change.payload ?: throw SyncFormatException("invio in volo senza contenuto")
+    val context = SyncSealContext(id, change.recordId, change.baseVersion + 1)
+    return SyncDocumentCodec.decode(engine.sealer.open(context, payload))
+  }
+
+  private fun SyncStoreTransaction.readUnreadable(): LinkedHashMap<String, SyncUnreadable> =
+    meta(key, MetaUnreadable)?.let(SyncStoreCodec::decodeUnreadable) ?: LinkedHashMap()
+
+  /** Conserva i tentativi di quella versione e dice se la riga può già restare da parte. */
+  private fun parkUnreadable(
+    parked: MutableMap<String, SyncUnreadable>,
+    row: SyncRemoteRow,
+    failure: SyncFailure,
+  ): Boolean {
+    val known = parked[row.recordId]
+    if (known != null && known.parked && known.row.version >= row.version) return true
+    val attempts = if (known != null && known.row.version == row.version) known.attempts + 1 else 1
+    val aside = known?.parked == true || attempts >= config.unreadableRetries
+    parked[row.recordId] = SyncUnreadable(row, attempts, aside, failure.toString())
+    return aside
   }
 
   /** Applica una riga del relay nel registro. Risponde l'elemento cambiato, o null se non c'era niente da fare. */
@@ -752,9 +803,8 @@ class SyncSpace internal constructor(
     var purged = 0
     var fullResync = false
     var failure: SyncFailure? = null
-    var unreadable: List<String> = emptyList()
 
-    fun build(space: SyncSpaceId) =
+    fun build(space: SyncSpaceId, unreadable: List<String>) =
       SyncSpaceReport(space, pushed, pulled, merged, conflicts, supersededByDelete, purged, fullResync, failure, unreadable)
   }
 

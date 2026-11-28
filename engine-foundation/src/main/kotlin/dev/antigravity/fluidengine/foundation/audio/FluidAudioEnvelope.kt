@@ -87,6 +87,7 @@ abstract class FluidAudioEnvelope internal constructor(
   @Throws(IOException::class)
   fun write(output: OutputStream) {
     val count = size
+    if (count > MaxPersistedBuckets) throw IOException("Inviluppo oltre il limite: $count valori")
     val data = DataOutputStream(output)
     data.writeInt(Magic)
     data.writeInt(bucketMillis)
@@ -102,6 +103,9 @@ abstract class FluidAudioEnvelope internal constructor(
 
     /** «FAE1»: la firma del formato di [write]. */
     private const val Magic: Int = 0x46414531
+
+    // Tiene leggibile anche una registrazione che ha riempito tutti i blocchi.
+    private const val MaxPersistedBuckets = FluidGrowingAudioEnvelope.MaxChunks * FluidGrowingAudioEnvelope.ChunkSize
 
     /** L'inviluppo vuoto. */
     val Empty: FluidAudioEnvelope = of(FloatArray(0))
@@ -120,7 +124,7 @@ abstract class FluidAudioEnvelope internal constructor(
       if (data.readInt() != Magic) throw IOException("non è un inviluppo di FluidAudioEnvelope")
       val bucket = data.readInt()
       val count = data.readInt()
-      if (bucket <= 0 || count < 0) throw IOException("inviluppo rovinato: passo $bucket, valori $count")
+      if (bucket <= 0 || count !in 0..MaxPersistedBuckets) throw IOException("inviluppo non valido: passo $bucket, valori $count")
       val bytes = ByteArray(count)
       data.readFully(bytes)
       return StaticAudioEnvelope(FloatArray(count) { (bytes[it].toInt() and 0xFF) / 255f }, bucket)

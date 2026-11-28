@@ -61,9 +61,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -134,9 +132,22 @@ internal fun archiveBackdropAlpha(move: FluidPageMove?, progress: Float): Float 
   else -> 0f
 }
 
-private enum class ArchiveSort(val label: String) { Name("nome"), Size("dimensione"), Date("data") }
-private enum class ArchiveFilter(val label: String) { All("tutto"), Folders("cartelle"), Files("file"), Protected("voci cifrate") }
-internal enum class ArchiveMenu(val title: String) { Sort("Ordina per"), Filter("Mostra"), Encoding("Codifica dei nomi") }
+private enum class ArchiveSort { Name, Size, Date }
+private enum class ArchiveFilter { All, Folders, Files, Protected }
+internal enum class ArchiveMenu { Sort, Filter, Encoding }
+
+private fun FluidArchiveStrings.sortName(sort: ArchiveSort) = when (sort) {
+  ArchiveSort.Name -> byName
+  ArchiveSort.Size -> bySize
+  ArchiveSort.Date -> byDate
+}
+
+private fun FluidArchiveStrings.filterName(filter: ArchiveFilter) = when (filter) {
+  ArchiveFilter.All -> showAll
+  ArchiveFilter.Folders -> showFolders
+  ArchiveFilter.Files -> showFiles
+  ArchiveFilter.Protected -> showEncrypted
+}
 
 internal class ArchiveFind(private val session: ArchiveSession) : FluidViewerFind {
   override var query by mutableStateOf("")
@@ -159,6 +170,7 @@ internal class ArchiveFind(private val session: ArchiveSession) : FluidViewerFin
 @Composable
 internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope, find: ArchiveFind) {
   val index = session.index
+  val strings = session.strings
   val states = remember(session) { mutableMapOf<String, LazyListState>() }
   var folder by rememberSaveable { mutableStateOf("") }
   var sort by rememberSaveable { mutableStateOf(ArchiveSort.Name) }
@@ -230,15 +242,14 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
             }
             Column(Modifier.weight(1f)) {
               Text(session.request.source.name.substringBeforeLast('.').replaceFirstChar { it.titlecase() },
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 28.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold))
+                Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
               val sizes = fluidFormatFileSizeRange(index.compressedSize, index.expandedSize, locale)
-              val count = NumberFormat.getIntegerInstance(locale).format(index.items.size)
-              Text(listOfNotNull(session.request.type.label, "$count elementi", sizes).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp), color = scheme.onSurfaceVariant)
+              val count = strings.items(index.items.size, NumberFormat.getIntegerInstance(locale).format(index.items.size))
+              Text(listOfNotNull(session.request.type.label, count, sizes).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
           }
-          if (folder.isNotEmpty()) ArchiveBreadcrumbs(folder, { folder = it })
+          if (folder.isNotEmpty()) ArchiveBreadcrumbs(folder, strings.root, { folder = it })
         }
       }
       if (!searching) item("archive-status") { ArchiveStatus(session) }
@@ -247,7 +258,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
           horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           for (tile in tiles) {
             ArchiveFolderTile(tile, index.tree.children(tile.path).size, index.tree.bytesIn(tile.path), flat, backdrop,
-              locale, Modifier.weight(1f)) {
+              locale, strings, Modifier.weight(1f)) {
               folder = tile.path
             }
           }
@@ -271,7 +282,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
       }
       if (files.isEmpty() && folders.isEmpty() && index.problem == null && index.protection != ArchiveProtection.Rar &&
         index.protection != ArchiveProtection.SevenZipHeaders) item("empty") {
-        Text(if (filter == ArchiveFilter.All) "Cartella vuota" else "Nessuna voce con questo filtro",
+        Text(if (filter == ArchiveFilter.All) strings.emptyFolder else strings.emptyFilter,
           Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.bodyMedium)
       }
     }
@@ -279,15 +290,12 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   menu?.let { current ->
     val close = { session.pageMenu = null }
     when (current) {
-      ArchiveMenu.Sort -> ArchiveChoices(current.title, ArchiveSort.entries, sort, { it.label }, close) {
-        sort = it
-      }
-      ArchiveMenu.Filter -> ArchiveChoices(current.title, ArchiveFilter.entries, filter, { it.label }, close) {
-        filter = it
-      }
-      ArchiveMenu.Encoding -> ArchiveChoices(current.title, ArchiveEncoding.entries, session.encoding, { it.label }, close) {
-        session.changeEncoding(it)
-      }
+      ArchiveMenu.Sort -> ArchiveChoices(strings.sortTitle, ArchiveSort.entries, sort, strings::sortName, strings.cancel,
+        close) { sort = it }
+      ArchiveMenu.Filter -> ArchiveChoices(strings.filterTitle, ArchiveFilter.entries, filter, strings::filterName,
+        strings.cancel, close) { filter = it }
+      ArchiveMenu.Encoding -> ArchiveChoices(strings.encodingTitle, ArchiveEncoding.entries, session.encoding,
+        { it.label }, strings.cancel, close) { session.changeEncoding(it) }
     }
   }
   if (session.pending != null) ArchivePassword(session)
@@ -297,7 +305,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
         FluidViewerInfoProvider(info = {
           document.fluidArchiveViewerInfo() ?: FluidViewerInfo(document.file.info, actions = listOfNotNull(
             (document.content as? FluidViewerContent.Unknown)?.openWith
-              ?.let { FluidViewerInfoAction("Apri con…", it) },
+              ?.let { FluidViewerInfoAction(strings.openWith, it) },
           ))
         }) {
           FluidFileViewer(count = 1, initial = 0, content = { document.content }, onBack = session::dismissPreview,
@@ -322,7 +330,7 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
       if (active && visible) value = session.rowPreview(item, edge, look, reader)
     }
   }
-  val subtitle = listOfNotNull(archiveRowSubtitle(item, preview, locale, today), path).joinToString(" · ")
+  val subtitle = listOfNotNull(archiveRowSubtitle(item, preview, locale, today, session.strings), path).joinToString(" · ")
   val action = if (open == null) Modifier else Modifier.fluidPressable(onClick = open, role = Role.Button,
     grip = FluidPressGrip.YieldsToScroll)
   Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).then(action).drawBehind {
@@ -338,26 +346,26 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
       else Icon(fileIcon(item), null, Modifier.size(22.dp), tint = Color.White)
     }
     Column(Modifier.weight(1f)) {
-      Text(item.name, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.5.sp, lineHeight = 19.sp,
-        fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 16.sp),
+      // Le misure delle righe di lista dell'engine (`FluidListRow`): 17 sp il nome, 15 sp la riga sotto.
+      Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      if (subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium,
         color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
     item.bytes?.let { size ->
-      Text(fluidFormatFileSize(size, locale), style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, fontFeatureSettings = "tnum"),
+      Text(fluidFormatFileSize(size, locale), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
         color = scheme.onSurfaceVariant, maxLines = 1, softWrap = false)
     }
   }
 }
 
 @Composable
-private fun ArchiveBreadcrumbs(folder: String, go: (String) -> Unit) {
+private fun ArchiveBreadcrumbs(folder: String, root: String, go: (String) -> Unit) {
   val parts = folder.split('/').filter(String::isNotEmpty)
   val scroll = rememberScrollState()
   LaunchedEffect(folder, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
   Row(Modifier.horizontalScroll(scroll), verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-    FluidChip("Archivio", parts.isEmpty(), { go("") })
+    FluidChip(root, parts.isEmpty(), { go("") })
     for ((i, part) in parts.withIndex()) {
       Icon(FluidIcons.ChevronRight, null, Modifier.size(16.dp))
       FluidChip(part, i == parts.lastIndex, { go(parts.take(i + 1).joinToString("/")) })
@@ -367,7 +375,7 @@ private fun ArchiveBreadcrumbs(folder: String, go: (String) -> Unit) {
 
 @Composable
 private fun ArchiveFolderTile(item: ArchiveItem, count: Int, bytes: Long?, flat: Boolean, backdrop: GlassBackdropState,
-  locale: Locale, modifier: Modifier, open: () -> Unit) {
+  locale: Locale, strings: FluidArchiveStrings, modifier: Modifier, open: () -> Unit) {
   val scheme = MaterialTheme.colorScheme
   val shape = ContinuousCornerShape(FluidRadius.Group)
   val material = if (flat) Modifier.background(scheme.surfaceContainerHigh, shape)
@@ -376,11 +384,10 @@ private fun ArchiveFolderTile(item: ArchiveItem, count: Int, bytes: Long?, flat:
     verticalArrangement = Arrangement.SpaceBetween) {
     Icon(FluidIcons.Folder, null, Modifier.size(28.dp), tint = scheme.secondary)
     Column {
-      Text(item.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.5.sp, lineHeight = 18.sp),
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(listOfNotNull("${NumberFormat.getIntegerInstance(locale).format(count)} el.",
+      Text(item.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(listOfNotNull(strings.folderItems(NumberFormat.getIntegerInstance(locale).format(count)),
         bytes?.let { fluidFormatFileSize(it, locale) }).joinToString(" · "),
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp), color = scheme.onSurfaceVariant)
+        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
     }
   }
 }
@@ -391,36 +398,38 @@ private fun ArchiveStatus(session: ArchiveSession) {
   val incomplete = archive.problem
   val locked = archive.protection == ArchiveProtection.Rar ||
     (archive.sevenZipFallback && !SevenZipAes.available)
+  val strings = session.strings
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     if (locked || incomplete != null || archive.hiddenPaths > 0) {
       FluidListGroup(Modifier.padding(bottom = 8.dp)) {
-        val label = if (locked) "Archivio protetto" else incomplete?.label ?: "Percorsi ignorati"
+        val label = if (locked) strings.protectedArchive
+        else incomplete?.let { strings.problem(it) } ?: strings.ignoredPaths
         val note = when {
-          locked -> "Puoi provare ad aprirlo con un’altra app."
-          incomplete == ArchiveProblem.Limit -> "Limite di 128 MiB per voce, 512 MiB in totale e rapporto 200:1 sopra 1 MiB."
-          incomplete != null -> "Sono visibili le voci lette prima dell’errore."
-          else -> "${archive.hiddenPaths} voci con nomi o percorsi non validi."
+          locked -> strings.protectedArchiveDetail
+          incomplete == ArchiveProblem.Limit -> strings.limitDetail
+          incomplete != null -> strings.partialDetail
+          else -> strings.ignoredPathsDetail(archive.hiddenPaths)
         }
         FluidListRow(label, note, leading = { Icon(FluidIcons.Warning, null) }, disclosure = false)
       }
     }
-    if (locked || incomplete == ArchiveProblem.Limit) FluidButton("Apri con…", session::requestOpenOriginal,
+    if (locked || incomplete == ArchiveProblem.Limit) FluidButton(strings.openWith, session::requestOpenOriginal,
       modifier = Modifier.padding(bottom = 8.dp), style = FluidButtonStyle.Tinted, enabled = !session.busy)
-    if (session.canUnlockHeaders) FluidButton("Inserisci password", session::requestUnlock, enabled = !session.busy)
+    if (session.canUnlockHeaders) FluidButton(strings.enterPassword, session::requestUnlock, enabled = !session.busy)
     val progress = session.progress
     if (progress != null) {
       LinearProgressIndicator(progress = { progress.completedFiles.toFloat() / progress.totalFiles.coerceAtLeast(1) },
         modifier = Modifier.fillMaxWidth())
-      Text("${progress.completedFiles} di ${progress.totalFiles} file · ${fluidFormatFileSize(progress.writtenBytes)}",
+      Text(strings.extracting(progress.completedFiles, progress.totalFiles, fluidFormatFileSize(progress.writtenBytes)),
         style = MaterialTheme.typography.bodyMedium)
     } else if (session.busy) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-        Text("Lettura in corso", style = MaterialTheme.typography.bodyMedium)
+        Text(strings.reading, style = MaterialTheme.typography.bodyMedium)
       }
     }
     if (session.pending == null && session.preview == null) session.problem?.let {
-      Text(it.label, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+      Text(strings.problem(it), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     }
   }
 }
@@ -434,22 +443,23 @@ private fun ArchivePassword(session: ArchiveSession) {
       value = ""
     }
   }
-  FluidAlert(title = "Password dell’archivio", onDismissRequest = session::dismissPassword,
-    message = session.problem?.label, actions = listOf(
-      FluidAlertAction(label = "Annulla", onClick = session::dismissPassword),
-      FluidAlertAction(label = "Apri", enabled = value.isNotEmpty(), onClick = submit),
+  val strings = session.strings
+  FluidAlert(title = strings.passwordTitle, onDismissRequest = session::dismissPassword,
+    message = session.problem?.let { strings.problem(it) }, actions = listOf(
+      FluidAlertAction(label = strings.cancel, onClick = session::dismissPassword),
+      FluidAlertAction(label = strings.open, enabled = value.isNotEmpty(), onClick = submit),
     )) {
     FluidTextField(value = value, onValueChange = { if (it.length <= 256 && '\u0000' !in it) value = it },
-      label = "Password", secret = true, showClearButton = false,
+      label = strings.password, secret = true, showClearButton = false,
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
       keyboardActions = KeyboardActions(onDone = { submit() }))
   }
 }
 
 @Composable
-private fun <T> ArchiveChoices(title: String, values: List<T>, selected: T, label: (T) -> String,
+private fun <T> ArchiveChoices(title: String, values: List<T>, selected: T, label: (T) -> String, cancel: String,
   close: () -> Unit, choose: (T) -> Unit) {
-  FluidAlert(title = title, onDismissRequest = close, actions = listOf(FluidAlertAction(label = "Annulla", onClick = close))) {
+  FluidAlert(title = title, onDismissRequest = close, actions = listOf(FluidAlertAction(label = cancel, onClick = close))) {
     FluidListGroup {
       for (value in values) FluidListRow(title = label(value), subtitle = "", selected = value == selected,
         disclosure = false, onClick = { choose(value); close() })

@@ -73,8 +73,8 @@ class AccountProtocolHandler(
       AccountProtocol.METHOD_SET_APPEARANCE -> setAppearance(caller, request)
       AccountProtocol.METHOD_APP_KEY -> appKey(caller, request)
       AccountProtocol.METHOD_PLACES_LIST -> placesList(caller)
-      AccountProtocol.METHOD_PLACES_PUT -> placesWrite(caller) { places.put(caller, AccountJson.place(request!!["place"] as JsonObject)) }
-      AccountProtocol.METHOD_PLACES_DELETE -> placesWrite(caller) { places.delete(caller, (request!!["id"] as JsonPrimitive).content) }
+      AccountProtocol.METHOD_PLACES_PUT -> placesWrite { places.put(caller, AccountJson.place(request!!["place"] as JsonObject)) }
+      AccountProtocol.METHOD_PLACES_DELETE -> placesWrite { places.delete(caller, (request!!["id"] as JsonPrimitive).content) }
       AccountProtocol.METHOD_BACKUP_AVAILABLE -> backupAvailable(caller)
       AccountProtocol.METHOD_OPEN -> buildJsonObject { put("ok", true) }
       in PEOPLE_METHODS -> peopleCall(caller, method, request)
@@ -151,9 +151,12 @@ class AccountProtocolHandler(
    * un'app fuori dalla tabella).
    */
   private suspend fun placesList(caller: String): JsonObject {
-    val access = runCatching { places.accessFor(caller) }.getOrDefault(PlacesAccess.NEVER)
-    val list = if (access == PlacesAccess.READ || access == PlacesAccess.READ_WRITE) runCatching { places.all() }.getOrNull() else null
-    if (list == null) return buildJsonObject { put("ok", false); put("reason", "not_allowed"); put("access", access.wire) }
+    // Il provider risponde "unavailable" se la lettura fallisce. Il permesso viene solo dalla scelta salvata.
+    val access = places.accessFor(caller)
+    if (access != PlacesAccess.READ && access != PlacesAccess.READ_WRITE) {
+      return buildJsonObject { put("ok", false); put("reason", "not_allowed"); put("access", access.wire) }
+    }
+    val list = places.all()
     return buildJsonObject {
       put("ok", true)
       put("canWrite", access == PlacesAccess.READ_WRITE)
@@ -162,8 +165,8 @@ class AccountProtocolHandler(
     }
   }
 
-  private suspend fun placesWrite(caller: String, write: suspend () -> Boolean): JsonObject =
-    if (runCatching { write() }.getOrDefault(false)) buildJsonObject { put("ok", true) } else fail("not_allowed")
+  private suspend fun placesWrite(write: suspend () -> Boolean): JsonObject =
+    if (write()) buildJsonObject { put("ok", true) } else fail("not_allowed")
 
   private suspend fun backupAvailable(caller: String): JsonObject {
     if (policy.entryFor(caller)?.audiences?.get("sync")?.contains("sync.backup") != true) return buildJsonObject { putJsonArray("items") {} }

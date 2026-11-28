@@ -7,9 +7,6 @@ import dev.antigravity.fluidengine.account.crypto.PampaCrypto
  * Le etichette delle persone, dal contratto del server (`Pampa-account\contract\v1\e2e.json` → `people.labels`, F10.5).
  * Una prova le confronta con la copia del contratto, così un cambio da una parte sola non passa. `<…>` si sostituisce
  * col valore ([fill]).
- *
- * Due etichette sono nuove di F10.6 e non sono ancora nel contratto ([WORDS_COMMIT], [WORDS_SALT]): servono
- * all'impegno delle quattro parole contro il «compleanno» (rapporto F10.6). Il server non le usa mai.
  */
 object PeopleLabels {
   const val CODE = "pampa/v1/codice|"
@@ -36,10 +33,15 @@ object PeopleLabels {
   /** F10.6 · Il sale delle parole e della gemma: `SHA-256(etichetta ‖ nonce di chi comincia ‖ nonce di chi risponde)`. */
   const val WORDS_SALT = "pampa/v1/parole-sale|"
 
+  internal const val WORDS_RESPONDER_NONCE = "pampa/v1/parole-nonce"
+
   /** F10.6 · Il saluto della vicinanza e la runa (`NearbyHandshake` di Codex, con l'etichetta di Pampa). */
   const val NEARBY_NAME = "pampa/v1/vicino-nome|<day>"
   const val NEARBY_AUTH = "pampa/v1/vicino-firma"
   const val NEARBY_RUNE = "pampa/v1/vicino-runa"
+  internal const val NEARBY_CHAT = "pampa/v1/vicino-chat"
+  internal const val NEARBY_KEY = "pampa/v1/vicino-chiave"
+  internal const val NEARBY_MATERIAL = "pampa/v1/vicino-materiale"
 
   private val PLACEHOLDER = Regex("<(\\w+)>")
 

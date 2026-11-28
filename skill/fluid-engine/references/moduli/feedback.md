@@ -36,14 +36,17 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 
 1. **Il foglio** (di vetro): «Cosa non va?», lo screenshot, «Cosa parte», il nome per i ringraziamenti (facoltativo),
    e i due tasti. Senza una frase o uno screenshot i tasti sono spenti.
-2. **«Cattura una pagina»**: il foglio esce e in basso resta una capsula di vetro («Vai alla pagina col problema, poi
+2. **«Cattura»** (accanto a **«Dalle foto»**; R4: etichette corte, una riga anche a 360 dp): il foglio esce e in basso resta una capsula di vetro («Vai alla pagina col problema, poi
    tocca qui», «Cattura» e la «x»). L'utente va dove vuole; al tocco su «Cattura» la capsula non si disegna in quel
    fotogramma e la finestra si copia con `PixelCopy` (`FluidFeedbackCapture`): niente permessi, niente altre app.
-   Oppure **«Scegli dalle foto»** col selettore di Android. La sorgente del vetro della capsula si registra solo mentre
+   Oppure **«Dalle foto»** col selettore di Android. La sorgente del vetro della capsula si registra solo mentre
    la capsula c'è (F7: niente sorgenti a schermo intero sempre accese).
 3. **La segnatura**: lo screenshot si apre nel `FluidInkEditor` (penna, evidenziatore, gomma, forme). Al ✓ il PNG segnato
    prende il posto della bozza e la miniatura **entra sfocata** (l'ha cambiata l'app). Sotto c'è l'avviso: lo
-   screenshot può mostrare dati tuoi, coprili col pennarello.
+   screenshot può mostrare dati tuoi, coprili col pennarello. «Togli» stacca l'allegato dalla bozza. Entrambe le
+   azioni conservano il PNG fornito dall'app e cancellano la copia precedente solo nella cartella di lavoro
+   effettiva (`cacheDir/fluid-feedback`, R4). La miniatura legge il PNG con un flusso
+   suo, chiuso appena letto (R7): il file non resta aperto, e la copia sostituita si cancella subito anche su Windows.
 4. **«Cosa parte»**: un interruttore per lo screenshot, l'app e il telefono, le funzioni in prova accese, gli ultimi
    arresti e gli ultimi eventi del registro **coi dati personali tolti**; «Mostra tutto quello che parte» mostra il
    testo esatto. Spento vuol dire che non c'è, né nel file né nella issue. Con «L'app e il telefono» spento resta solo
@@ -101,11 +104,16 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   R3 (review `sol-ai`): `FluidFeedbackR3Test` (gli IPv6 compressi che non entrano nello ZIP, dal registro, dalla frase e
   negli indirizzi web; lo screenshot di lavoro che se ne va con la bozza, e il file dell'app che resta; «L'app e il
   telefono» spento senza i dati dell'app, acceso con tutti).
+- `sample/src/testDebug/.../novita/F8p24OriginalScreenshotsR4Test.kt` (R4): «Togli» e la conferma di «Segna»
+  conservano il PNG dell'app al byte e tolgono la copia di lavoro che esce dalla bozza.
+- `engine-feedback/src/test/.../FluidFeedbackR7Test.kt` (R7): la miniatura non tiene aperto il PNG (in Robolectric
+  `BitmapFactory.decodeFile` lo lascia aperto fino al garbage collector, e su Windows un file aperto non si cancella).
 - `sample/src/testDebug/.../novita/F8p24FeedbackR3Test.kt` (R3): lo screenshot di un processo morto si cancella alla
   riapertura del foglio, quello di questo processo resta.
 - `sample/src/testDebug/.../novita/F8p24DiagnosticsUiTest.kt`: il foglio chiuso finché non lo si chiede, i tasti spenti
   senza frase, l'anteprima di quello che parte coi dati tolti, l'interruttore che toglie gli eventi, la issue aperta nel
-  browser già scritta, lo ZIP che arriva al foglio Condividi coi dati tolti, la capsula della cattura e «Annulla».
+  browser già scritta, lo ZIP che arriva al foglio Condividi coi dati tolti (R7: la prova aspetta il foglio pronto, non solo il
+  file, che c'è già mentre si scrive), la capsula della cattura e «Annulla».
 - Sul tablet (F8.24): la segnalazione con lo screenshot segnato e il foglio Condividi verso WhatsApp senza inviare.
 
 ## Dove guardare

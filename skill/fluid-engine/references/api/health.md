@@ -151,7 +151,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `object FluidHealthColors` — I colori delle misure: dalla palette d'identita' dell'engine (contrasto gia' provato), uno per misura, chiaro e scuro. Non quelli di Salute: i passi arancio, il sonno indaco, il battito rosa, gli allenamenti verdi, il peso viola, l'acqua blu.
   - `fun of(metric: FluidHealthMetric, dark: Boolean): Color`
   - `fun icon(metric: FluidHealthMetric): ImageVector` — Il simbolo pieno di una misura (quello delle card).
-- `data class FluidHealthRing(val label: String, val value: Double, val goal: Double, val valueText: String, val goalText: String, val color: Color = Color.Unspecified)` — Un anello del giorno: quanto si e' fatto ([value]) rispetto all'obiettivo ([goal]), col nome e il testo del valore. [color] `Unspecified` prende i colori di serie degli anelli (l'accento e due tinte dell'engine).
+- `data class FluidHealthRing(val label: String, val value: Double, val goal: Double, val valueText: String, val goalText: String, val color: Color = Color.Unspecified, val metric: FluidHealthMetric? = null)` — Un anello del giorno: quanto si e' fatto ([value]) rispetto all'obiettivo ([goal]), col nome e il testo del valore.
   - `val fraction: Double get()` — Quanto dell'obiettivo, da 0 (anche oltre 1).
 - `object FluidHealthRingDefaults` — Le misure degli anelli. Il disegno e' dell'engine e **non** quello di Fitness: archi **aperti** in basso (300°, come il quadrante di `FluidGauge`), a tinta piena senza sfumature e senza frecce, con la traccia chiara sotto; oltre l'obiettivo l'arco resta pieno e la percentuale lo dice (niente secondo giro sovrapposto). A occhio, 26/11/2026.
   - `val Diameter: Dp`

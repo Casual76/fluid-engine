@@ -278,6 +278,15 @@ FluidWidgetShowcase(
   taglia) e la vetrina applica le `RemoteViews` come farebbe il launcher. Il widget e' **disposto alla sua misura in dp**
   e solo rimpicciolito se la colonna e' piu' stretta (`fluidWidgetPreviewScale`, mai sopra 1). Un widget `RemoteViews`
   passa `FluidWidgetPreview.Remote`; un'anteprima preparata `Image`.
+- **Fuori dal filo principale** (R4): la composizione di Glance e il gonfiaggio delle viste (`RemoteViews.apply` su un
+  genitore staccato, come fa `AsyncLayoutInflater`) vanno in sottofondo, su un filo solo per tutte le anteprime; sul
+  principale resta l'aggancio. Se in sottofondo le viste non si applicano (un'azione che vuole il filo principale) si
+  riprova sul principale, come prima. Il contenuto di `FluidWidgetPreview.Glance` gira quindi **in sottofondo**, come
+  nel widget vero (Glance compone nel suo lavoro in sottofondo). Un contenuto che li' lancia (legge qualcosa che vale
+  solo sul filo principale, come `rule.activity` in una prova) si ricompone sul principale, come prima: si vede, ma col
+  costo di prima. Le `RemoteViews` di
+  `FluidWidgetPreview.Remote` l'app le costruisce sul principale, come in `onUpdate`. Finche' l'anteprima non arriva il
+  riquadro resta vuoto, alla sua misura.
 - Un contenuto che **lancia** in anteprima (legge uno stato che sul telefono c'e' e in vetrina no, `RemoteViews` che non
   si applicano) lascia l'anteprima **vuota**, alla sua misura, e la pagina resta (R3). Le taglie che calano a scheda
   viva (lo stesso widget con meno taglie) non la fanno cadere: la taglia mostrata resta dentro l'elenco nuovo.
@@ -287,6 +296,9 @@ FluidWidgetShowcase(
 - **Le taglie si sfogliano col dito** (un `HorizontalPager`, nitido: e' il dito che lo muove) coi punti sotto
   (`FluidPagerDots`) e la riga «Medio · 4×2»; la «Home» ha l'altezza della taglia piu' alta, cosi' la pagina non salta.
   TalkBack ha le azioni **«Taglia dopo»** e **«Taglia prima»**; con «Riduci movimento» cambiano taglia senza scorrere.
+  **Sfogliare non costruisce niente** (R4): tutte le taglie della scheda si compongono quando la scheda entra e restano
+  finche' c'e' (`beyondViewportPageCount`). Prima la pagina che entrava componeva Glance e gonfiava le viste sul filo
+  principale, e quella che usciva si buttava: sul Tab S9 nel formato telefono 3 sfogli su 4 avevano un buco di 63–82 ms.
 - **La «Home» dietro l'anteprima** e' di serie una sfumatura dell'accento e del terziario sulla superficie; `home =` mette
   altro (lo sfondo della Home, una foto), riempiendo la «Home».
 - **L'esito, trattato con prudenza** (`FluidWidgetPinState`, la frase con `strings.messageFor(state, appName)`; arriva
@@ -335,7 +347,10 @@ FluidWidgetShowcase(
 
 **Versione.** 4.0 (F8.25). `FluidWidgetShowcaseTest` (15) prova la misura dell'anteprima (larga e stretta), i cinque esiti
 (col launcher di Robolectric che risponde subito e con uno che non risponde), TalkBack e «Riduci movimento», che la
-vetrina non mostra il riquadro rapido, e la scheda del riquadro (sotto).
+vetrina non mostra il riquadro rapido, e la scheda del riquadro (sotto). `FluidWidgetShowcaseR4Test` (2, R4): la
+composizione e il gonfiaggio fuori dal filo principale, e una composizione per taglia sfogliando avanti e indietro. Nella
+galleria `WidgetSwipeBalanceTest` (R4) e' la guardia di F7.28 dello sfoglio: la riga `widget-vetrina moto:sfoglio` di
+`f8p25.bilancio`, niente layer, bitmap o programmi nuovi mentre si sfoglia.
 
 ### Il riquadro delle Impostazioni rapide, nelle impostazioni dell'app: `FluidQuickTileCard` (F8.25b)
 
@@ -398,6 +413,7 @@ parole, la scheda da Android 13 e quella di Android 12 con la strada a mano.
 - `EngineWidgetArgbTest` (3): il tema dell'app vince su quello del launcher (e `SYSTEM` lo segue); gli interi sono i ruoli dello schema, con i traslucidi gia' composti sulla card; la serie scura ha i suoi valori fissi per avviso e successo.
   La derivazione (`engineWidgetArgbOf`) e' `internal` e separata dal `Context` per poterla provare senza un launcher.
 - `FluidWidgetShowcaseTest` (15, F8.25 e F8.25b): la vetrina e il riquadro rapido (sopra).
+- `FluidWidgetShowcaseR4Test` (2, R4): l'anteprima composta e gonfiata fuori dal filo principale, e preparata una volta per taglia.
 - **Non verificato:** la palette Glance (`engineWidgetPalette`) e i componenti `EngineWidget*`: nessun test li disegna, ne' il comportamento col colore dinamico. Si guardano su un dispositivo, con un widget vero e il tema cambiato dall'app.
 
 ## Dove guardare

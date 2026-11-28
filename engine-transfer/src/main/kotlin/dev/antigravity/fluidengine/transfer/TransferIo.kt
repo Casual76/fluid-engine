@@ -4,6 +4,7 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
 import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
 import kotlin.math.exp
 
@@ -70,8 +71,9 @@ internal class TransferHttp(private val config: FluidTransferConfig) {
    * [headers] a ogni salto. [credentials] (quelle di [FluidTransferAuthorizer]) vanno solo allo stesso server: un
    * rinvio verso un'altra origine (schema, host o porta) le lascia indietro, e non tornano piu' nei salti dopo, come
    * fanno i browser e OkHttp. Un rinvio da https a http, o verso un protocollo che non e' http, non si segue: e' un
-   * errore. [prepare] puo' scrivere il corpo (caricamenti). Chiama [onConnection] appena c'e' una connessione: la pausa
-   * la chiude per fermare una lettura bloccata.
+   * errore. [prepare] scrive il corpo dei caricamenti. Dopo un 303 la ricevuta si legge con GET senza corpo.
+   * I rinvii che mantengono il corpo valgono solo nella stessa origine. Chiama [onConnection] appena c'e' una
+   * connessione: la pausa la chiude per fermare una lettura bloccata.
    */
   fun open(
     method: String,
@@ -82,6 +84,10 @@ internal class TransferHttp(private val config: FluidTransferConfig) {
     prepare: ((HttpURLConnection) -> Unit)? = null,
   ): TransferResponse {
     var current = URL(url)
+    var requestMethod = method
+    var requestHeaders = headers
+    var writeBody = prepare
+    var readingReceipt = false
     var secrets = credentials
     // Un pezzo di un caricamento riprendibile (`Content-Range`) riceve 308 come conferma («Resume Incomplete»), non
     // come rinvio; per tutto il resto 308 e' un rinvio permanente che tiene metodo e corpo.
@@ -89,7 +95,7 @@ internal class TransferHttp(private val config: FluidTransferConfig) {
     var hops = 0
     while (true) {
       val connection = (current.openConnection() as HttpURLConnection).apply {
-        requestMethod = method
+        this.requestMethod = requestMethod
         connectTimeout = config.connectTimeoutMillis
         readTimeout = config.readTimeoutMillis
         instanceFollowRedirects = false
@@ -98,27 +104,54 @@ internal class TransferHttp(private val config: FluidTransferConfig) {
         // Niente compressione: con gzip la lunghezza e i `Range` sarebbero quelli del contenuto compresso.
         setRequestProperty("Accept-Encoding", "identity")
         secrets.forEach { (name, value) -> setRequestProperty(name, value) }
-        headers.forEach { (name, value) -> setRequestProperty(name, value) }
+        requestHeaders.forEach { (name, value) -> setRequestProperty(name, value) }
       }
-      onConnection(connection)
-      prepare?.invoke(connection)
-      val response = TransferResponse(connection)
-      val redirect = response.code in 300..399 && response.code != 304 && !(response.code == 308 && chunk)
+      val response = try {
+        onConnection(connection)
+        writeBody?.invoke(connection)
+        TransferResponse(connection)
+      } catch (e: IOException) {
+        connection.disconnect()
+        if (readingReceipt) throw receiptFailure()
+        throw e
+      }
+      val redirect = response.code in 300..399 && response.code != 304 &&
+        !(response.code == 308 && chunk && writeBody != null)
       if (redirect && hops < MaxRedirects) {
         val location = response.header("Location")
         if (!location.isNullOrBlank()) {
           connection.disconnect()
           val next = redirectTarget(current, location)
-            ?: throw TransferException(FluidTransferFailure.server(response.code, "rinvio rifiutato verso ${location.substringBefore(':')}"))
-          if (!sameOrigin(current, next)) secrets = emptyMap()
+            ?: throw TransferException(FluidTransferFailure.server(response.code, "destinazione del rinvio non valida"))
+          if (response.code == HttpURLConnection.HTTP_SEE_OTHER && writeBody != null) {
+            requestMethod = "GET"
+            requestHeaders = emptyMap()
+            writeBody = null
+            readingReceipt = true
+          }
+          if (!sameOrigin(current, next)) {
+            if (writeBody != null) {
+              throw TransferException(FluidTransferFailure.server(response.code, "il rinvio sposterebbe il caricamento su un'altra origine"))
+            }
+            secrets = emptyMap()
+          }
           current = next
           hops++
           continue
         }
       }
+      if (readingReceipt && response.code !in 200..299) {
+        connection.disconnect()
+        throw receiptFailure(response.code)
+      }
       return response
     }
   }
+
+  // La risposta all'upload è già arrivata. Un errore della ricevuta non deve far ripartire l'upload da solo.
+  private fun receiptFailure(code: Int? = null) = TransferException(
+    FluidTransferFailure.restore(FluidTransferFailure.Server, false, code, "ricevuta del caricamento non disponibile"),
+  )
 
   private companion object {
     const val MaxRedirects = 5
@@ -130,7 +163,11 @@ internal class TransferHttp(private val config: FluidTransferConfig) {
  * si segue: da https a http (la credenziale e il file passerebbero in chiaro) o verso un protocollo che non e' http.
  */
 internal fun redirectTarget(from: URL, location: String): URL? {
-  val next = URL(from, location)
+  val next = try {
+    URL(from, location)
+  } catch (_: MalformedURLException) {
+    return null
+  }
   val scheme = next.protocol.lowercase()
   if (scheme != "http" && scheme != "https") return null
   if (from.protocol.equals("https", ignoreCase = true) && scheme == "http") return null

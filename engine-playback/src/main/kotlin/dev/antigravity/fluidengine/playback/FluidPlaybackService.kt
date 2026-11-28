@@ -26,6 +26,9 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,7 +47,9 @@ import org.json.JSONObject
  *  - **il timer di spegnimento** ([FluidPlayback.CommandSleepTimer]): fra tot minuti, o a fine elemento;
  *  - **la coda ricordata**: l'elenco, l'elemento e il punto si salvano mentre si ascolta e a ogni cambio della coda (anche
  *    da fermi), e tornano alla ripresa di sistema (Play sulle cuffie con l'app chiusa) e all'avvio, fermi
- *    ([FluidPlaybackConfig.restoreOnStart]): niente che suona da solo. Una coda svuotata si dimentica.
+ *    ([FluidPlaybackConfig.restoreOnStart]): niente che suona da solo. Una coda svuotata si dimentica. L'elenco si
+ *    scrive solo quando cambia, fuori dal filo principale; ogni 5 secondi, a ogni salto e a ogni cambio di elemento
+ *    solo l'elemento e il punto (R4: prima il JSON di tutta la coda, sul filo principale, a ogni salvataggio).
  *
  * **Chi si collega** (R1, 26 novembre 2026). Il servizio è esportato perché lo trovino il sistema, l'orologio e l'auto,
  * ma non risponde a tutti allo stesso modo:
@@ -75,6 +80,12 @@ open class FluidPlaybackService : MediaSessionService() {
   internal val callback = FluidPlaybackCallback()
 
   private lateinit var store: FluidPlaybackStore
+
+  /**
+   * R4 · La coda dell'ultimo salvataggio (solo dal filo principale): finché il lettore ha la stessa, si salvano solo
+   * l'elemento e il punto.
+   */
+  private var savedQueue: List<MediaItem>? = null
   private val main = Handler(Looper.getMainLooper())
   private var sleepAt: Long? = null
   private var sleepAtEndOfItem = false
@@ -123,7 +134,7 @@ open class FluidPlaybackService : MediaSessionService() {
 
       override fun onTimelineChanged(timeline: Timeline, reason: Int) {
         // La coda cambiata anche da ferma (R1): elementi aggiunti, tolti, spostati, la coda svuotata.
-        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveNow(forgetIfEmpty = true)
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) saveNow(forgetIfEmpty = true, queueChanged = true)
       }
 
       override fun onPlaybackStateChanged(playbackState: Int) {
@@ -145,6 +156,8 @@ open class FluidPlaybackService : MediaSessionService() {
     publishExtras()
     if (config.restoreOnStart) {
       store.load()?.let { saved ->
+        // È già quella ricordata: il cambio di coda che segue non la riscrive.
+        savedQueue = saved.mediaItems
         exo.setMediaItems(saved.mediaItems, saved.startIndex, saved.startPositionMs)
         // Fermo: la coda c'è, il punto è giusto, ma non suona finché qualcuno non preme Play.
         exo.playWhenReady = false
@@ -156,6 +169,9 @@ open class FluidPlaybackService : MediaSessionService() {
 
   override fun onDestroy() {
     saveNow()
+    // Come per le preferenze scritte con `apply()`, che il sistema aspetta quando il servizio si ferma: la coda in
+    // scrittura arriva su disco prima che il processo possa morire.
+    store.flush()
     main.removeCallbacksAndMessages(null)
     session?.run {
       player.release()
@@ -213,17 +229,34 @@ open class FluidPlaybackService : MediaSessionService() {
    * Salva la coda. Vuota non scrive niente (un servizio che parte e finisce senza coda, con [FluidPlaybackConfig.restoreOnStart]
    * spento, lascia quella ricordata alla ripresa di sistema), salvo [forgetIfEmpty]: l'app l'ha svuotata, e al riavvio non
    * deve tornare quella di prima.
+   *
+   * R4 · L'elenco si riscrive solo con [queueChanged] (il lettore dice che la coda è cambiata) e se è davvero un altro:
+   * la copia si prende qui (i `MediaItem` sono immutabili), il JSON e la scrittura vanno sul filo delle scritture dello
+   * store. Le altre volte (ogni 5 s mentre suona, i salti, i cambi di elemento) si scrivono solo l'elemento e il punto,
+   * due valori in un file piccolo. Prima, ogni volta, il JSON di tutta la coda sul filo principale: con 3 000 elementi
+   * 4–7 ms al PC, qualche fotogramma su un telefono, ogni 5 secondi.
    */
-  private fun saveNow(forgetIfEmpty: Boolean = false) {
+  private fun saveNow(forgetIfEmpty: Boolean = false, queueChanged: Boolean = false) {
     val exo = player ?: return
     if (exo.mediaItemCount == 0) {
-      if (forgetIfEmpty) store.clear()
+      if (forgetIfEmpty) {
+        savedQueue = null
+        store.clearLater()
+      }
       return
     }
-    val items = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it) }
+    var items = savedQueue
+    if (queueChanged || items == null) {
+      val now = (0 until exo.mediaItemCount).map { exo.getMediaItemAt(it) }
+      if (now != items) {
+        store.saveQueueLater(now)
+        savedQueue = now
+      }
+      items = now
+    }
     // Un elemento finito si ricorda dall'inizio: riaperto, riparte da capo invece di finire subito.
     val position = if (exo.playbackState == Player.STATE_ENDED) 0L else exo.currentPosition.coerceAtLeast(0L)
-    store.save(items, exo.currentMediaItemIndex, position)
+    store.savePoint(items, exo.currentMediaItemIndex, position)
   }
 
   private fun sessionActivity(config: FluidPlaybackConfig): PendingIntent? {
@@ -369,28 +402,62 @@ internal enum class FluidPlaybackAccess {
 }
 
 /**
- * La coda ricordata: gli elementi (con l'indirizzo e i metadati che servono alla notifica), quale si ascoltava e dove. In
- * un file di preferenze del modulo, in JSON: è piccola e si scrive a ogni cambio e ogni 5 secondi mentre suona.
+ * La coda ricordata: gli elementi (con l'indirizzo e i metadati che servono alla notifica), quale si ascoltava e dove.
+ *
+ * R4 · In due file di preferenze del modulo. La coda, in JSON, in un file suo (`fluid-playback-coda`): si scrive solo
+ * quando cambia, sul filo delle scritture ([Writer]), con `commit()`, così il filo principale non ha niente da
+ * aspettare quando un'attività si ferma. L'elemento e il punto in un file piccolo (`fluid-playback`), scritti dal filo
+ * principale ogni 5 s mentre suona: prima stavano nello stesso file della coda, e ogni `apply()` riscriveva su disco
+ * anche la coda (1,3 MB con 5 000 elementi). Una coda salvata prima di R4 (nel file piccolo) si legge ancora e passa al
+ * file suo.
  */
 internal class FluidPlaybackStore(context: Context) {
+  /** L'elemento e il punto (e, prima di R4, la coda). */
   private val prefs = context.getSharedPreferences("fluid-playback", Context.MODE_PRIVATE)
 
+  /** R4 · La coda. */
+  private val queuePrefs = context.getSharedPreferences("fluid-playback-coda", Context.MODE_PRIVATE)
+
   /**
-   * Salva [items], con [index] e [positionMillis] dell'elemento che si ascolta. Un elemento senza indirizzo (messo da
-   * fuori con la sola `mediaId`) non si può riaprire e non si salva: l'indice si conta fra quelli salvati (R1), e se è
-   * proprio quello che si ascoltava si riprende dal successivo, dall'inizio.
+   * Salva [items], con [index] e [positionMillis] dell'elemento che si ascolta, subito e su questo filo. Un elemento
+   * senza indirizzo (messo da fuori con la sola `mediaId`) non si può riaprire e non si salva: l'indice si conta fra
+   * quelli salvati (R1), e se è proprio quello che si ascoltava si riprende dal successivo, dall'inizio.
    */
   fun save(items: List<MediaItem>, index: Int, positionMillis: Long) {
-    val array = JSONArray()
+    if (writeQueue(items)) savePoint(items, index, positionMillis) else clear()
+  }
+
+  /**
+   * R4 · La coda è cambiata: il JSON e la scrittura vanno in fila sul filo delle scritture. [items] è una copia di chi
+   * chiama, che nessuno cambia dopo.
+   */
+  fun saveQueueLater(items: List<MediaItem>) {
+    Writer.execute { writeQueue(items) }
+  }
+
+  /**
+   * R4 · L'elemento e il punto di [items], la coda già salvata: due valori di un file piccolo, dal filo principale. La
+   * coda non si tocca, e degli elementi si guarda solo se hanno l'indirizzo (niente JSON, niente titoli).
+   */
+  fun savePoint(items: List<MediaItem>, index: Int, positionMillis: Long) {
     var savedIndex = 0
     var position = positionMillis
-    items.forEachIndexed { i, item ->
-      val fluid = item.toFluidPlaybackItem()
-      if (fluid == null) {
-        if (i == index) position = 0L
-        return@forEachIndexed
-      }
-      if (i < index) savedIndex++
+    for (i in 0..minOf(index, items.lastIndex)) {
+      val remembered = items[i].remembered()
+      if (i < index && remembered) savedIndex++
+      if (i == index && !remembered) position = 0L
+    }
+    prefs.edit()
+      .putInt(KeyIndex, savedIndex)
+      .putLong(KeyPosition, position)
+      .apply()
+  }
+
+  /** Scrive la coda (vero), o la dimentica se non c'è niente da ricordare (falso). Sul filo di chi chiama. */
+  private fun writeQueue(items: List<MediaItem>): Boolean {
+    val array = JSONArray()
+    for (item in items) {
+      val fluid = item.toFluidPlaybackItem() ?: continue
       array.put(
         JSONObject()
           .put("id", fluid.id)
@@ -403,18 +470,20 @@ internal class FluidPlaybackStore(context: Context) {
       )
     }
     if (array.length() == 0) {
-      clear()
-      return
+      queuePrefs.edit().clear().commit()
+      return false
     }
-    prefs.edit()
-      .putString(KeyQueue, array.toString())
-      .putInt(KeyIndex, savedIndex)
-      .putLong(KeyPosition, position)
-      .apply()
+    queuePrefs.edit().putString(KeyQueue, array.toString()).commit()
+    // La coda di prima di R4, nel file piccolo: ora ha il suo.
+    if (prefs.contains(KeyQueue)) prefs.edit().remove(KeyQueue).commit()
+    return true
   }
 
   fun load(): MediaSession.MediaItemsWithStartPosition? {
-    val raw = prefs.getString(KeyQueue, null) ?: return null
+    flush()
+    val raw = queuePrefs.getString(KeyQueue, null)
+      ?: prefs.getString(KeyQueue, null)?.also(::moveLegacyQueue)
+      ?: return null
     val items = runCatching {
       val array = JSONArray(raw)
       (0 until array.length()).map { i ->
@@ -435,13 +504,49 @@ internal class FluidPlaybackStore(context: Context) {
     return MediaSession.MediaItemsWithStartPosition(items, index, prefs.getLong(KeyPosition, 0L).coerceAtLeast(0L))
   }
 
+  /** R4 · La coda di prima di R4 passa al file suo, così che il punto, scritto ogni 5 s, non la riscriva più. */
+  private fun moveLegacyQueue(raw: String) {
+    Writer.execute {
+      if (!queuePrefs.contains(KeyQueue)) queuePrefs.edit().putString(KeyQueue, raw).commit()
+      prefs.edit().remove(KeyQueue).commit()
+    }
+  }
+
+  /** Dimentica tutto, subito. */
   fun clear() {
+    flush()
+    queuePrefs.edit().clear().commit()
+    prefs.edit().clear().commit()
+  }
+
+  /** R4 · Dal filo principale: dimentica il punto adesso e la coda in fila, dopo le scritture già chieste. */
+  fun clearLater() {
     prefs.edit().clear().apply()
+    Writer.execute { queuePrefs.edit().clear().commit() }
+  }
+
+  /**
+   * R4 · Aspetta che le scritture già chieste siano su disco (al più cinque secondi). Dal filo delle scritture non
+   * aspetta (aspetterebbe sé stesso).
+   */
+  fun flush() {
+    if (Thread.currentThread().name == WriterName) return
+    runCatching { Writer.submit(Runnable {}).get(5, TimeUnit.SECONDS) }
   }
 
   private companion object {
     const val KeyQueue = "queue"
     const val KeyIndex = "index"
     const val KeyPosition = "position"
+    const val WriterName = "fluid-playback-store"
+
+    /** R4 · Il filo delle scritture della coda, uno per il processo; si spegne da solo quando non c'è niente da scrivere. */
+    val Writer: ThreadPoolExecutor = ThreadPoolExecutor(
+      1, 1, 2L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+      { runnable -> Thread(runnable, WriterName).apply { isDaemon = true } },
+    ).apply { allowCoreThreadTimeOut(true) }
   }
 }
+
+/** Se l'elemento si può ricordare: ha un indirizzo (la stessa condizione di [toFluidPlaybackItem]). */
+private fun MediaItem.remembered(): Boolean = (localConfiguration?.uri ?: requestMetadata.mediaUri) != null

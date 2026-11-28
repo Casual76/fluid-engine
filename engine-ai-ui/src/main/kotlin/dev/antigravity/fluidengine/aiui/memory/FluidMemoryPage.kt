@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,13 +29,13 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
-import dev.antigravity.fluidengine.ui.fluid.FluidHeroMotif
-import dev.antigravity.fluidengine.ui.fluid.FluidHeroTone
+import dev.antigravity.fluidengine.ui.fluid.FluidGroupedMaterial
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
 import dev.antigravity.fluidengine.ui.fluid.icons.Apps
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
@@ -101,8 +102,12 @@ object FluidMemoryPageTags {
  *   di ricordare; acceso salva e lo dice con Annulla. Sotto, **«Da confermare»** ([pending]): le domande che aspettano
  *   ancora Ricorda o No, come card «Vuoi che lo ricordi?».
  * - **I gruppi**: «Da te» (detti in chat o scritti qui), uno per app («Da ClasseViva»: quelli proposti dall'app e
- *   quelli detti nella chat «Dalle app» partita da lei), «Dalla memoria di prima». Ogni gruppo e' un pannello di vetro
- *   (`FluidListGroup(glass = true)`).
+ *   quelli detti nella chat «Dalle app» partita da lei), «Dalla memoria di prima». Ogni gruppo e' un titolo e poi una
+ *   riga per elemento della lista (`fluidGroupedItems`, R4): con la memoria piena (300 ricordi) se ne compongono solo
+ *   quelli in vista. Le domande «Da confermare» lo stesso, una card per elemento. Le chiavi: `gruppo-<app o titolo>`
+ *   per il titolo, `ricordo:<id>` per una riga, `gruppo-<app>:azioni` per i tasti dell'app, `da-confermare` e
+ *   `da-confermare:<id>` per le domande.
+ * - **Il fondale**: nessuno di serie ([ambient]); la pagina e' piatta come le impostazioni.
  * - **Ogni riga** dice il fatto e, sotto, da dove viene, quando, la scadenza, se e' fissato o corretto, e cosa c'era
  *   prima se ha preso il posto di un altro («prima: è in 4F»). Un tocco la modifica; la pressione lunga (e TalkBack, con
  *   le azioni) offre Modifica, Fissa, Dimentica.
@@ -129,7 +134,12 @@ fun FluidMemoryPage(
   /** Vero per i ricordi da segnalare («sembra un codice»): di solito `AiMemoryPolicy::looksSecret` sul testo. */
   secretLike: (AiMemory) -> Boolean = { false },
   listState: LazyListState = rememberLazyListState(),
-  ambient: FluidAmbient? = remember { FluidAmbient(tone = FluidHeroTone.Primary, motif = FluidHeroMotif.Glow) },
+  /**
+   * Il fondale della pagina. Di serie nessuno (R4, D5, scelta A di Alessio): le pagine di impostazioni di PampAI sono
+   * piatte come le impostazioni di iOS e come «Connettori», e il vetro sta nella barra e nei fogli. Fino a R4 era il
+   * bagliore del primario (`FluidAmbient(Primary, Glow)`): un'app che lo vuole lo passa.
+   */
+  ambient: FluidAmbient? = null,
   /** Le domande che aspettano una risposta (`AiMemoryBook.pending`). */
   pending: List<AiMemoryNotice> = emptyList(),
   /** L'interruttore «Ricorda da solo» (`AiMemoryBook.autoSave`); null lo nasconde. */
@@ -167,20 +177,19 @@ fun FluidMemoryPage(
         }
       }
     }
+    // R4, D2: le domande e i ricordi sono un elemento della lista ciascuno, e se ne compongono quelli in vista. Con la
+    // memoria piena (300 ricordi, 30 domande) un gruppo in un elemento solo componeva e misurava tutte le sue righe
+    // all'apertura, e le domande trenta card insieme.
     if (pending.isNotEmpty()) {
-      item(key = "da-confermare") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          FluidSectionHeader(title = strings.sectionPending)
-          pending.forEach { notice ->
-            FluidMemoryNoticeCard(
-              notice = notice,
-              onUndo = {},
-              strings = strings,
-              onAnswer = { accept -> actions.answer(notice.id, accept) },
-              modifier = Modifier.testTag(FluidMemoryPageTags.pending(notice.id)),
-            )
-          }
-        }
+      item(key = "da-confermare") { FluidSectionHeader(title = strings.sectionPending) }
+      items(pending, key = { notice -> "da-confermare:${notice.id}" }) { notice ->
+        FluidMemoryNoticeCard(
+          notice = notice,
+          onUndo = {},
+          strings = strings,
+          onAnswer = { accept -> actions.answer(notice.id, accept) },
+          modifier = Modifier.testTag(FluidMemoryPageTags.pending(notice.id)),
+        )
       }
     }
     when {
@@ -189,43 +198,41 @@ fun FluidMemoryPage(
         FluidInlineMessage(title = strings.emptyTitle, message = strings.emptyMessage, tone = FluidTone.Info, glass = true)
       }
       else -> FluidMemoryTexts.groups(list, strings).forEach { group ->
-        item(key = "gruppo-${group.app ?: group.title}") {
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FluidSectionHeader(title = group.title)
-            FluidListGroup(glass = true) {
-              group.memories.forEachIndexed { index, memory ->
-                if (index > 0) FluidListDivider()
-                MemoryRow(
-                  memory = memory,
-                  subtitle = FluidMemoryTexts.subtitle(memory, nowMillis, zone, strings, secretLike(memory)),
-                  strings = strings,
-                  onEdit = { editing = Editing(memory.id, memory.text) },
-                  onPin = { actions.setPinned(memory.id, !memory.pinned) },
-                  onForget = { actions.forget(memory.id) },
-                  onForgetExclude = actions.forgetAndExclude?.takeIf { memory.key != null }?.let { f -> { f(memory.id) } },
-                )
-              }
-            }
-            val app = group.app
-            if (app != null) {
-              val label = group.appLabel ?: app
-              val blocked = app in blockedApps
-              FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FluidButton(
-                  text = strings.forgetApp.format(label),
-                  onClick = { confirmApp = app to label },
-                  style = FluidButtonStyle.Plain,
-                  size = FluidButtonSize.Small,
-                  modifier = Modifier.testTag(FluidMemoryPageTags.forgetApp(app)),
-                )
-                FluidButton(
-                  text = if (blocked) strings.allowApp.format(label) else strings.blockApp.format(label),
-                  onClick = { actions.setAppBlocked(app, !blocked) },
-                  style = FluidButtonStyle.Plain,
-                  size = FluidButtonSize.Small,
-                  modifier = Modifier.testTag(FluidMemoryPageTags.blockApp(app)),
-                )
-              }
+        val groupKey = "gruppo-${group.app ?: group.title}"
+        item(key = groupKey) { FluidSectionHeader(title = group.title) }
+        // Una riga per elemento, coi pezzi del gruppo: un ricordo dimenticato esce con l'animazione della lista. Il fondo
+        // e' la pellicola dipinta: senza fondale e' quello opaco di sempre, con un fondale dell'app lo lascia vedere.
+        fluidGroupedItems(group.memories, key = { memory -> "ricordo:${memory.id}" }, material = FluidGroupedMaterial.Tinted) { memory ->
+          MemoryRow(
+            memory = memory,
+            subtitle = FluidMemoryTexts.subtitle(memory, nowMillis, zone, strings, secretLike(memory)),
+            strings = strings,
+            onEdit = { editing = Editing(memory.id, memory.text) },
+            onPin = { actions.setPinned(memory.id, !memory.pinned) },
+            onForget = { actions.forget(memory.id) },
+            onForgetExclude = actions.forgetAndExclude?.takeIf { memory.key != null }?.let { f -> { f(memory.id) } },
+          )
+        }
+        val app = group.app
+        if (app != null) {
+          item(key = "$groupKey:azioni") {
+            val label = group.appLabel ?: app
+            val blocked = app in blockedApps
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              FluidButton(
+                text = strings.forgetApp.format(label),
+                onClick = { confirmApp = app to label },
+                style = FluidButtonStyle.Plain,
+                size = FluidButtonSize.Small,
+                modifier = Modifier.testTag(FluidMemoryPageTags.forgetApp(app)),
+              )
+              FluidButton(
+                text = if (blocked) strings.allowApp.format(label) else strings.blockApp.format(label),
+                onClick = { actions.setAppBlocked(app, !blocked) },
+                style = FluidButtonStyle.Plain,
+                size = FluidButtonSize.Small,
+                modifier = Modifier.testTag(FluidMemoryPageTags.blockApp(app)),
+              )
             }
           }
         }

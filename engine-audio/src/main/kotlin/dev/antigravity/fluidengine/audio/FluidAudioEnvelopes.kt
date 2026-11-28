@@ -14,6 +14,8 @@ import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -23,7 +25,7 @@ import kotlinx.coroutines.withContext
  * L'**onda di un file** (F8.13): l'inviluppo che disegnano `FluidAudioWaveform` e `FluidAudioTimeline`, per un audio che
  * non è stato registrato adesso.
  *
- * - **Il WAV** si legge da sé, senza decodificatori ([fromWav]): PCM 8, 16, 24 o 32 bit, mono o stereo.
+ * - **Il WAV** si legge da sé, senza decodificatori ([fromWav]): PCM 8, 16, 24 o 32 bit, da 1 a 8 canali.
  * - **Gli altri** (M4A, MP3, OGG, FLAC…) si decodificano con `MediaExtractor` e `MediaCodec` di Android ([decode]), fuori
  *   dal thread principale. Un'ora di audio si decodifica in pochi secondi; per non rifarlo l'onda si **salva accanto al
  *   file** ([save], [sidecar]) e si rilegge subito ([load]). Il registratore la salva da solo.
@@ -316,7 +318,7 @@ private class FloatArrayBuilder {
  * Il **taglio** di un file registrato fra due tempi (F8.13): quello che il registratore fa ai silenzi in testa e in coda.
  * Il WAV si taglia copiando i byte; l'AAC in M4A copiando i pacchetti con `MediaExtractor` e `MediaMuxer`, senza
  * ricodificare (un pacchetto AAC è 21 ms a 48 kHz: il taglio cade al pacchetto più vicino). Il file si sostituisce solo a
- * taglio riuscito.
+ * taglio riuscito, in un'unica operazione atomica.
  *
  * **Il WAV di un'altra app** (R3) si taglia se è uno di quelli che l'engine sa leggere ([FluidAudioEnvelopes.fromWav]):
  * PCM intero a 8, 16, 24 o 32 bit, da 1 a 8 canali, con i pezzi in qualsiasi ordine (`LIST`, `fact`, `bext`, `JUNK`
@@ -328,27 +330,42 @@ private class FloatArrayBuilder {
  * Un WAV d'altro tipo (in virgola mobile, compresso) o rovinato non si taglia: falso, e il file resta com'era.
  */
 object FluidAudioTrim {
+  private val trimLocks = Array(32) { Any() }
 
-  /** Taglia [file] a [fromMillis]..[toMillis]. Vero se il file ora è tagliato; falso se non si è potuto (resta com'era). */
+  /**
+   * Taglia [file] a [fromMillis]..[toMillis]. Se non riesce, restituisce falso e il file resta com'era.
+   * Due chiamate sullo stesso file operano in ordine.
+   */
   fun trim(file: File, format: FluidRecordingFormat, fromMillis: Long, toMillis: Long): Boolean {
     if (toMillis <= fromMillis) return false
-    val temporary = File(file.path + ".taglio")
-    val done = runCatching {
-      when (format) {
-        FluidRecordingFormat.Wav -> trimWav(file, temporary, fromMillis, toMillis)
-        FluidRecordingFormat.Aac -> trimMp4(file, temporary, fromMillis, toMillis)
-      }
-    }.getOrDefault(false)
-    if (!done) {
-      temporary.delete()
-      return false
+    val source = runCatching { file.canonicalFile }.getOrElse { return false }
+    val folder = source.parentFile ?: return false
+    // Sullo stesso file ogni taglio parte dal risultato del precedente, con un numero fisso di monitor.
+    val lock = trimLocks[Math.floorMod(source.hashCode(), trimLocks.size)]
+    return synchronized(lock) {
+      runCatching {
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1_000L
+        folder.listFiles { _, name -> trimTemporaryName.matches(name) }
+          ?.forEach { if (it != source && it.isFile && it.lastModified() in 1 until cutoff) it.delete() }
+        val temporary = File.createTempFile(".fluid-trim-", ".taglio", folder)
+        try {
+          val done = when (format) {
+            FluidRecordingFormat.Wav -> trimWav(source, temporary, fromMillis, toMillis)
+            FluidRecordingFormat.Aac -> trimMp4(source, temporary, fromMillis, toMillis)
+          }
+          if (done) {
+            // Fra i due nomi non c'è un istante senza registrazione. Senza rename atomico il taglio fallisce.
+            Files.move(temporary.toPath(), source.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+          }
+          done
+        } finally {
+          temporary.delete()
+        }
+      }.getOrDefault(false)
     }
-    if (!file.delete() || !temporary.renameTo(file)) {
-      temporary.delete()
-      return false
-    }
-    return true
   }
+
+  private val trimTemporaryName = Regex("""\.fluid-trim-\d+\.taglio""")
 
   private fun trimWav(source: File, target: File, fromMillis: Long, toMillis: Long): Boolean {
     RandomAccessFile(source, "r").use { input ->
@@ -366,8 +383,6 @@ object FluidAudioTrim {
       var dataSize = 0L
       val before = ArrayList<WavPiece>()
       val after = ArrayList<WavPiece>()
-      var bext: Long = -1L
-      var bextSize = 0L
       var at = 12L
       val chunk = ByteArray(8)
       while (at + 8L <= length) {
@@ -394,22 +409,13 @@ object FluidAudioTrim {
               break
             }
             dataSize = size
-          } else if (body + size <= length) {
-            if (id == "bext") {
-              // Uno solo: un secondo blocco della radio non è coerente con niente.
-              if (bext < 0L) {
-                bext = body
-                bextSize = size
-                before += WavPiece(id, body, size)
-              }
-            } else if (kept(input, id, body, size)) {
-              before += WavPiece(id, body, size)
-            }
+          } else if (body + size <= length && (id == "bext" || kept(input, id, body, size))) {
+            before += WavPiece(id, body, size)
           }
         } else {
           // Dopo i dati: un pezzo che dice di essere più lungo del file è la coda rovinata, e si lascia.
           if (body + size > length) break
-          if (kept(input, id, body, size)) after += WavPiece(id, body, size)
+          if (id == "bext" || kept(input, id, body, size)) after += WavPiece(id, body, size)
         }
         at = body + size + (size and 1L)
       }
@@ -423,12 +429,21 @@ object FluidAudioTrim {
       val last = framesAt(toMillis, f.rate).coerceAtMost(frames)
       if (last <= first) return false
       val bytes = (last - first) * frame
-      // `bext` passa solo se resta coerente col taglio ([trimmedBext]); se no si lascia, e il taglio si fa lo stesso.
-      val bextBytes = if (bext >= 0L) trimmedBext(input, bext, bextSize, first) else null
-      val keptBefore = before.filter { it.id != "bext" || bextBytes != null }
+      // Si tiene il primo blocco coerente, nella sua posizione anche quando viene dopo i campioni.
+      var bextBytes: ByteArray? = null
+      fun keepPieces(pieces: List<WavPiece>): List<WavPiece> = pieces.filter { piece ->
+        if (piece.id != "bext") true
+        else if (bextBytes != null) false
+        else {
+          bextBytes = trimmedBext(input, piece.body, piece.size, first)
+          bextBytes != null
+        }
+      }
+      val keptBefore = keepPieces(before)
+      val keptAfter = keepPieces(after)
       val formatPad = formatBytes.size and 1
       var riff = 4L + 8L + formatBytes.size + formatPad + 8L + bytes + (bytes and 1L)
-      for (piece in keptBefore + after) riff += 8L + piece.size + (piece.size and 1L)
+      for (piece in keptBefore + keptAfter) riff += 8L + piece.size + (piece.size and 1L)
       if (riff > 0xFFFFFFFFL) return false
       RandomAccessFile(target, "rw").use { out ->
         out.setLength(0L)
@@ -441,14 +456,19 @@ object FluidAudioTrim {
         // Il formato per primo (i lettori vecchi lo vogliono lì), poi i pezzi tenuti nell'ordine del file: quelli di prima
         // dei dati, i dati del tratto, quelli di dopo.
         val buffer = ByteArray(64 * 1024)
-        for (piece in keptBefore) {
-          if (piece.id == "bext") writePiece(out, piece.id, bextBytes!!) else if (!copyPiece(input, out, piece, buffer)) return false
+        fun writePieces(pieces: List<WavPiece>): Boolean {
+          for (piece in pieces) {
+            if (piece.id == "bext") writePiece(out, piece.id, checkNotNull(bextBytes))
+            else if (!copyPiece(input, out, piece, buffer)) return false
+          }
+          return true
         }
+        if (!writePieces(keptBefore)) return false
         out.write(pieceHeader("data", bytes))
         if (!copyRange(input, out, dataStart + first * frame, bytes, buffer)) return false
         // Un pezzo di lunghezza dispari ha un byte di riempimento (RIFF).
         if (bytes and 1L == 1L) out.write(0)
-        for (piece in after) if (!copyPiece(input, out, piece, buffer)) return false
+        if (!writePieces(keptAfter)) return false
       }
     }
     return true
@@ -537,7 +557,12 @@ object FluidAudioTrim {
 
   private fun trimMp4(source: File, target: File, fromMillis: Long, toMillis: Long): Boolean {
     val extractor = MediaExtractor()
-    val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    val muxer = try {
+      MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+    } catch (error: Exception) {
+      extractor.release()
+      throw error
+    }
     var started = false
     try {
       extractor.setDataSource(source.path)
@@ -568,9 +593,15 @@ object FluidAudioTrim {
       }
       return wrote
     } finally {
-      runCatching { if (started) muxer.stop() }
-      runCatching { muxer.release() }
-      extractor.release()
+      try {
+        if (started) muxer.stop()
+      } finally {
+        try {
+          muxer.release()
+        } finally {
+          extractor.release()
+        }
+      }
     }
   }
 }

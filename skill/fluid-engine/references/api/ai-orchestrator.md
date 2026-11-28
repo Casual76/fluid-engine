@@ -155,6 +155,42 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `object FailureKinds` — Da un errore del provider alla ragione che si dice all'utente (3.0.0), per cio' che non passa dal [FailoverPolicy]: la trascrizione di una domanda parlata. La domanda scritta ha la sua tabella ([FailoverPolicy.decide]);
   - `fun of(error: Throwable, other: FailureKind = FailureKind.UNKNOWN): FailureKind`
 
+## `engine-ai/ai/tools/AiStatusPhrases.kt`
+
+- `object AiStatusPhrases` — Le **frasi fisse** di cosa fa l'assistente, per le righe di stato che PampAI manda alle altre app (R4, scelta di Alessio del 27/11/2026): «Tante frasi fisse, con i riassunti del thinking generati dai modelli visibili almeno nelle prime parole, come nelle chat ChatGPT o Claude. E per i tool una piccola frase come "Leggo il meteo" con l'icona di Fluid Weather accanto».
+  - `const val KindThinking` — La riga dice che l'assistente pensa ([thinking]).
+  - `const val KindTool` — La riga dice che l'assistente usa uno strumento ([tool]).
+  - `const val IconThinking` — Le chiavi delle icone di [AiStatusPhrase.icon]: l'app le disegna quando non ha l'icona dell'app.
+  - `const val IconTool`
+  - `const val StepPage` — Legge la pagina che l'app ha mandato.
+  - `const val StepSummarize` — Riassume il testo.
+  - `const val StepRewrite` — Riscrive il testo (gli stili di Writing Tools).
+  - `const val StepWrite` — Scrive la risposta.
+  - `const val StepSearchTools` — Cerca lo strumento giusto (`cerca_strumenti`, `altri_tool`, `apri_categoria`).
+  - `const val StepDeep` — Passa al ragionamento piu' profondo (`modello_avanzato`).
+  - `val ThinkingCount: Int` — Quante frasi del ragionamento ci sono (le stesse in ogni lingua).
+  - `fun thinking(index: Int, language: String = "it"): String` — La frase del ragionamento numero [index] (qualunque intero: si prende il resto).
+  - `fun firstThinking(seed: Int): Int` — La prima frase per una domanda: [seed] e' qualcosa della domanda (il suo id), cosi' ogni domanda parte altrove.
+  - `fun nextThinking(previous: Int): Int` — La frase dopo [previous]: mai la stessa, e il giro le tocca tutte prima di ripeterne una.
+  - `fun thinkingIndexOf(line: String): Int?` — L'indice di [line] fra le frasi del ragionamento, in una lingua qualunque; null se non e' una di loro.
+  - `fun tool(name: String, language: String = "it", hasApp: Boolean = false, appName: String? = null): AiStatusPhrase` — La frase fissa per lo strumento [name] (il nome del tool: `meteo_previsioni`, `evento_crea`, `getForecast`, il nome con il dominio davanti dei tool delle altre app, un passo `Step*`). Fuori catalogo: «Uso [appName]» («Uso Fluid Weather»), «Uso un'app» se c'e' l'app ([hasApp]) ma non il suo nome, «Uso uno strumento» senza app.
+  - `fun fromLine(line: String, language: String = "it", hasApp: Boolean = false, seed: Int = 0, appName: String? = null): AiStatusPhrase` — La frase fissa per una riga scritta a mano dall'esecutore («Controllo il meteo», «Scrivo a Gemma Rossi»): la riga stessa se e' una frase di questo catalogo, altrimenti l'ambito e l'azione letti dalle sue parole, come per un nome di tool. **La riga non esce mai**: esce solo una frase fissa.
+  - `fun isPhrase(line: String): Boolean` — Vero se [line] e' una frase di questo catalogo (in una lingua qualunque); «Uso <app>» no, perche' porta un nome.
+  - `fun toolLines(language: String = "it"): List<String>` — Tutte le frasi degli strumenti nella lingua [language], senza doppioni: per le prove e per chi le vuole mostrare.
+  - `const val ThoughtMaxChars` — Il tetto di [thoughtPreview]: l'inizio, per la riga chiusa (che lo tronca ancora alla sua larghezza).
+  - `const val ThoughtTextMaxChars` — Il tetto di [thought]: qualche paragrafo, quanto si legge nella sequenza aperta. «A occhio» (27/11/2026): un riassunto di Gemini o di OpenAI e' di solito un titolo e un paragrafo di 300–600 caratteri.
+  - `fun thought(summary: String, maxChars: Int = ThoughtTextMaxChars): AiStatusThought?` — Il riassunto del ragionamento [summary] come lo mostra la sequenza aperta: [AiStatusThought.title] il titolo in grassetto con cui comincia (Gemini e OpenAI ne mettono uno: «**Analizzo il peso del voto**»), [AiStatusThought.text] il resto a paragrafi (separati da una riga vuota), ognuno su una riga, senza i segni del markdown, al piu' [maxChars] caratteri tagliati fra due parole («…» in fondo).
+  - `fun thoughtPreview(summary: String, maxChars: Int = ThoughtMaxChars): String?` — Le prime parole del riassunto del ragionamento [summary], su una riga: il titolo in grassetto se il modello ne mette uno (Gemini e i riassunti di OpenAI cominciano con «**Titolo**»), altrimenti l'inizio del testo; senza i segni del markdown, senza a capo, al piu' [maxChars] caratteri tagliati fra due parole («…» in fondo). Null se non resta niente.
+- `data class AiStatusPhrase(val line: String, val icon: String, val kind: String, val known: Boolean = true)` — Una riga di stato fissa: [line], le parole; [icon], la chiave dell'icona da disegnare quando non c'e' quella dell'app (`weather`, `grades`, `calendar`, `mail`…, `tool` per uno strumento fuori catalogo, `thinking`); [kind], [AiStatusPhrases.KindThinking] o [AiStatusPhrases.KindTool]; [known], falso per la frase generica («Uso …»).
+- `data class AiStatusThought(val title: String?, val text: String?)` — Il riassunto del ragionamento a pezzi ([AiStatusPhrases.thought]): il titolo, se c'e', e i paragrafi.
+- `data class AiStatusStep(val kind: String, val line: String, val app: String? = null, val icon: String? = null, val title: String? = null, val text: String? = null)` — Un passo del lavoro dell'assistente, nella **sequenza** che le app mostrano quando si apre il ragionamento (R4, scelta di Alessio del 27/11/2026, sul modello di ChatGPT web): i riassunti del ragionamento come paragrafi, i passi brevi come righe, gli strumenti come righe con l'icona.
+  - `val thinking: Boolean get()` — Un ragionamento (non uno strumento).
+  - `val hasThought: Boolean get()` — Vero se c'e' un riassunto del ragionamento da mostrare.
+  - `companion object`
+    - `const val MaxSteps` — Quanti passi tiene una sequenza: oltre, i piu' vecchi lasciano il posto. Una domanda dura al piu' 120 s.
+    - `fun continues(last: AiStatusStep, next: AiStatusStep): Boolean` — Vero se [next] continua [last] invece di aggiungersi: lo stesso ragionamento (la stessa frase) senza un riassunto nuovo, o col riassunto di prima che cresce (comincia come il precedente, con lo stesso titolo).
+    - `fun append(steps: List<AiStatusStep>, next: AiStatusStep): List<AiStatusStep>` — [steps] con [next] in coda: un ragionamento che continua prende il posto dell'ultimo passo (tenendo il riassunto se il nuovo non ne ha), un passo uguale all'ultimo non si ripete, e oltre [MaxSteps] i piu' vecchi lasciano il posto.
+
 ## `engine-ai/ai/tools/ToolArgumentValidator.kt`
 
 - `object ToolArgumentValidator` — Validates the structural JSON Schema subset used by tools. Unknown annotations are ignored; numeric/boolean strings accepted by Args remain accepted. Never substitutes missing arguments.

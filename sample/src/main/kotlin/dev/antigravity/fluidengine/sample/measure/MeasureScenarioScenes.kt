@@ -21,18 +21,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -60,6 +68,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
 import dev.antigravity.fluidengine.ui.fluid.toolbar.suggestions
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
@@ -102,6 +111,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * La scena di uno scenario: componenti veri dell'engine, nella pagina «Misure» dentro la galleria (con la tab bar della
@@ -269,10 +279,30 @@ private fun MenuButtonScene(actions: ScenarioActions) {
     }
   }
   actions.on("apre") { button.bounds?.let { finger.tap(it.center) } }
+  actions.onPose("apre", graceMillis = MenuOpeningPoseGraceMillis) {
+    menu.awaitNextMenuOpeningPose()
+    true
+  }
   actions.on("chiude") { menu.dismiss() }
+  actions.onPose("chiude") {
+    menu.isOpen && snapshotFlow { !menu.isOnScreen }.first { it }
+  }
   LaunchedEffect(actions) { actions.readyWhenPlaced(button) }
 }
 
+private suspend fun FluidGlassModalHostState?.awaitMenuOpening(): Boolean {
+  if (this == null) return false
+  awaitNextMenuOpeningPose()
+  return true
+}
+
+private suspend fun FluidGlassModalHostState?.awaitMenuReturn(): Boolean {
+  if (this == null || !isPresenting) return false
+  return snapshotFlow { !isOnScreen }.first { it }
+}
+
+// Tempo extra concesso al segnale del componente, dopo il tempo nominale del copione.
+private const val MenuOpeningPoseGraceMillis = 2_000L
 private const val GroupMenuId = "menu-gruppo"
 
 /**
@@ -313,6 +343,8 @@ private fun MenuGroupScene(actions: ScenarioActions, bottomInset: Dp) {
       finger.tap(Offset(x, bounds.center.y))
     }
   }
+  actions.onPose("apre", graceMillis = MenuOpeningPoseGraceMillis) { host.awaitMenuOpening() }
+  actions.onPose("chiude") { host.awaitMenuReturn() }
   actions.on("chiude") {
     if (host == null) {
       actions.failure = "manca l'host dei modali"
@@ -361,6 +393,8 @@ private fun MenuGroupBarScene(actions: ScenarioActions, bottomInset: Dp) {
       finger.tap(Offset(x, bounds.center.y))
     }
   }
+  actions.onPose("apre", graceMillis = MenuOpeningPoseGraceMillis) { host.awaitMenuOpening() }
+  actions.onPose("chiude") { host.awaitMenuReturn() }
   actions.on("chiude") {
     if (host == null) actions.failure = "manca l'host dei modali" else host.dismissTop()
   }
@@ -400,6 +434,8 @@ private fun ContextScene(actions: ScenarioActions, bottomInset: Dp, holdFloorMil
   }
   val hold = if (holdExact) holdFloorMillis else longPressMillis(holdFloorMillis)
   actions.on("apre") { row.bounds?.let { finger.hold(it.center, hold) } }
+  actions.onPose("apre", graceMillis = MenuOpeningPoseGraceMillis) { host.awaitMenuOpening() }
+  actions.onPose("chiude") { host.awaitMenuReturn() }
   actions.on("chiude") {
     if (host == null) {
       actions.failure = "manca l'host dei modali"
@@ -453,16 +489,32 @@ private fun CapsuleScene(actions: ScenarioActions, bottomInset: Dp) {
   val finger = rememberScenarioFinger()
   val capsule = remember { MaterialTarget() }
   val photo = rememberScenarioPhoto()
+  // F7.32f · Le volte che il dito è sceso sulla capsula: un osservatore che non consuma, letto solo dalla semantica.
+  var presses by remember { mutableIntStateOf(0) }
   FluidScreen(title = "Capsula", subtitle = "F7.1 · pressione continua", extraBottomPadding = bottomInset) {
     item(key = "stage") {
       Box(modifier = Modifier.fillMaxWidth().height(280.dp).clip(BlockShape), contentAlignment = Alignment.Center) {
         Image(bitmap = photo, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        FluidGlassButton(
-          text = "Tieni premuto",
-          onClick = {},
-          size = FluidGlassSize.Large,
-          modifier = Modifier.trackBounds(capsule),
-        )
+        Box(
+          Modifier
+            .testTag(MeasureScenarioTags.Capsule)
+            .semantics { stateDescription = "$presses pressioni" }
+            .pointerInput(Unit) {
+              awaitPointerEventScope {
+                while (true) {
+                  val event = awaitPointerEvent(PointerEventPass.Initial)
+                  if (event.changes.any { it.changedToDownIgnoreConsumed() }) presses++
+                }
+              }
+            },
+        ) {
+          FluidGlassButton(
+            text = "Tieni premuto",
+            onClick = {},
+            size = FluidGlassSize.Large,
+            modifier = Modifier.trackBounds(capsule),
+          )
+        }
       }
     }
     items(count = 6, key = { "text-$it" }) { index -> TextBlock(index) }
@@ -757,6 +809,9 @@ private fun F1bStageScene(actions: ScenarioActions, bottomInset: Dp) {
   val state = rememberFluidPhysicsState(FluidForm.circle(Offset(1f, 1f), 1f))
   var stage by remember { mutableStateOf(IntSize.Zero) }
   fun form(phase: F1bStagePhase) = f1bStageForm(phase, stage, groupRadiusPx, sheetRadiusPx)
+  // F7.32f · I viaggi della forma e quella in cui si è posata, letti solo dalla semantica (MeasureScenarioTags.F1bStage).
+  var journeys by remember { mutableIntStateOf(0) }
+  LaunchedEffect(state) { snapshotFlow { state.isMorphing }.collect { if (it) journeys++ } }
   LaunchedEffect(stage) {
     if (stage != IntSize.Zero) {
       state.snapTo(form(F1bStagePhase.Buttons))
@@ -765,14 +820,21 @@ private fun F1bStageScene(actions: ScenarioActions, bottomInset: Dp) {
   }
   FluidScreen(title = "Fisica", subtitle = "F7.1 · F1B (c), tasti → menù → pop-up", extraBottomPadding = bottomInset) {
     item(key = "stage") {
-      PlaygroundStage(state = state, tier = null, drawing = false, aspectRatio = 1.25f, onSized = { stage = it })
+      Box(
+        Modifier.testTag(MeasureScenarioTags.F1bStage).semantics {
+          val shown = F1bStagePhase.entries.firstOrNull { stage != IntSize.Zero && state.form == form(it) }
+          stateDescription = "$journeys viaggi · ${shown?.name ?: "in viaggio"}"
+        },
+      ) {
+        PlaygroundStage(state = state, tier = null, drawing = false, aspectRatio = 1.25f, onSized = { stage = it })
+      }
     }
     items(count = 4, key = { "text-$it" }) { index -> TextBlock(index) }
   }
-  actions.on("menu") { state.morphTo(form(F1bStagePhase.Menu)) }
-  actions.on("popup") { state.morphTo(form(F1bStagePhase.Popup)) }
-  actions.on("menu-2") { state.morphTo(form(F1bStagePhase.Menu)) }
-  actions.on("tasti") { state.morphTo(form(F1bStagePhase.Buttons)) }
+  actions.on("menu", settlesOnReturn = true) { state.morphTo(form(F1bStagePhase.Menu)) }
+  actions.on("popup", settlesOnReturn = true) { state.morphTo(form(F1bStagePhase.Popup)) }
+  actions.on("menu-2", settlesOnReturn = true) { state.morphTo(form(F1bStagePhase.Menu)) }
+  actions.on("tasti", settlesOnReturn = true) { state.morphTo(form(F1bStagePhase.Buttons)) }
 }
 
 /**

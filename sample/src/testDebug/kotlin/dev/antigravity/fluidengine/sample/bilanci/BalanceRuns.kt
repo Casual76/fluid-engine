@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
@@ -45,13 +48,24 @@ import kotlinx.coroutines.launch
  *   posa alla fine (due campioni separati da 2 s), l'uscita (20 fotogrammi senza la scena), il rilascio (1 s dopo).
  * - **Un elemento nuovo** ([measureNewElement]): la scena della pagina «Elementi nuovi» com'è nella galleria; entrata
  *   (40 fotogrammi più 1 s), l'assestamento ([settle]), posa, moto (il dito trascina dal centro in su per 24 fotogrammi, 12 px ciascuno, senza
- *   lancio; stabili i fotogrammi 6–21), il dito alzato e 1,2 s, l'assestamento, la **posa dopo il gesto** (`posa:dopo`,
- *   F7.32d), uscita e rilascio come sopra. La posa dopo il gesto è la guardia di chi non si ferma: un righello che dopo
+ *   lancio; stabili i fotogrammi 6–21), il dito alzato e 1,2 s fissi ([ReleaseToPoseMillis]), la **posa dopo il gesto**
+ *   (`posa:dopo`, F7.32d), uscita e rilascio come sopra. La posa dopo il gesto è la guardia di chi non si ferma: un righello che dopo
  *   il rilascio continua a disegnare (F7.24b), un'animazione che dopo il tocco gira per sempre, una cattura rifatta a ogni
- *   fotogramma; la posa prima del gesto misura solo la scena appena montata.
+ *   fotogramma; la posa prima del gesto misura solo la scena appena montata. Il gesto è di serie quello verticale; una
+ *   scena che si muove in un altro modo dichiara il suo ([BalanceGesture], F7.32e: la tendina di `confronto-tendina` si
+ *   trascina in orizzontale, e il copione controlla che si sia spostata).
  */
 internal object BalanceRuns {
   /** La pausa fra due tratti, come in `GlassNodeCountTest` (20 fotogrammi disegnati, non misurati). */
+
+  /**
+   * F7.32e (W1 sol 4 della review R4) · Dal dito alzato alla posa dopo il gesto: un istante fisso, sull'orologio della
+   * prova. Fino a F7.32d dopo 1,2 s c'era anche l'assestamento ([settle]), che aspettava fino a 6 s che catture e
+   * fabbriche smettessero di cambiare: un componente che dopo il rilascio ricatturava per 2 s ci finiva dentro, e la riga
+   * restava a zero. In 1,2 s finiscono le molle e l'inerzia del rilascio (il dito lascia a circa 750 px/s); quello che
+   * lavora ancora dopo cade nella posa, o la sua riga dice la cadenza.
+   */
+  const val ReleaseToPoseMillis = 1_200L
   private const val RestFrames = 20
 
   /**
@@ -141,7 +155,8 @@ internal object BalanceRuns {
 
   /**
    * La scena com'è nella galleria. F7.32c: il lavoro dei motori finti di F8.21 sul filo principale di Robolectric
-   * ([LocalDemoSyncDispatcher]), che avanza coi fotogrammi della prova invece che in tempo vero.
+   * ([LocalDemoSyncDispatcher]), che avanza coi fotogrammi della prova invece che in tempo vero (F7.32g: anche la
+   * capsula della rete di F8.20).
    */
   @Composable
   private fun ElementStage(scene: NewElementScene) {
@@ -166,7 +181,8 @@ internal object BalanceRuns {
     scene: NewElementScene,
     margin: Int,
     ready: ((List<SemanticsNode>) -> Boolean)? = null,
-  ): GlassBalanceMeter = measureElement(harness, scene.id, margin, ready) { ElementStage(scene) }
+    gesture: BalanceGesture = BalanceGesture.Vertical,
+  ): GlassBalanceMeter = measureElement(harness, scene.id, margin, ready, gesture) { ElementStage(scene) }
 
   /**
    * F7.32d · Il copione di un elemento nuovo per [content] qualunque (le scene della galleria, la scena del PDF finto di
@@ -177,39 +193,52 @@ internal object BalanceRuns {
     id: String,
     margin: Int,
     ready: ((List<SemanticsNode>) -> Boolean)? = null,
+    gesture: BalanceGesture = BalanceGesture.Vertical,
+    /** Solo per la prova rossa di `GlassBalanceGuardsTest`: il copione di F7.32d, con l'assestamento dopo il gesto. */
+    settleAfterGesture: Boolean = false,
     content: @Composable () -> Unit,
   ): GlassBalanceMeter {
     val meter = harness.meter(id, margin)
+    harness.takeCappedWaits()
     meter.begin("entrata")
+    // F7.32g · Il PC carico al suo peggio (BalanceOrderTest): per una scena senza `@sottofondo` il lavoro in sottofondo
+    // dell'entrata resta fermo fino alla posa (o fino all'attesa della scena pronta, che lo aspetta in tempo vero).
+    harness.holdBackground()
     harness.show(content)
     repeat(40) { harness.frame(meter) }
-    if (ready != null) harness.awaitReady(meter, id, ready)
+    if (ready != null) {
+      harness.releaseBackground()
+      harness.awaitReady(meter, id, ready)
+    }
     harness.idle(1_000, drawEvery = 8, meter = meter)
     meter.end()
     settle(harness, meter)
+    harness.releaseBackground()
     harness.quiet(meter)
     val view = harness.view()
     val finger = MaterialFinger(view)
-    val start = Offset(view.width / 2f, view.height * 0.6f)
+    val before = harness.semantics()
+    val start = gesture.start(before, IntSize(view.width, view.height))
     harness.runOnUi { finger.down(start) }
     meter.begin("moto", stableFrames = 6..21)
     for (i in 1..24) {
-      harness.runOnUi { finger.move(start - Offset(0f, 12f * i)) }
+      harness.runOnUi { finger.move(start + gesture.step * i.toFloat()) }
       harness.frame(meter)
     }
     meter.end()
-    harness.runOnUi { finger.up(start - Offset(0f, 12f * 24)) }
-    harness.idle(1_200, drawEvery = 4)
-    // F7.32d · La posa dopo il gesto: l'inerzia e le molle del rilascio finiscono nell'assestamento; quello che lavora
-    // ancora dopo (un'animazione che non si ferma, una cattura a ogni fotogramma) cade qui.
-    settle(harness, meter)
+    harness.runOnUi { finger.up(start + gesture.step * 24f) }
+    // F7.32d · La posa dopo il gesto: quello che lavora ancora dopo il rilascio (un'animazione che non si ferma, una
+    // cattura a ogni fotogramma) cade qui. F7.32e: a un istante fisso dal rilascio, senza assestamento.
+    harness.idle(ReleaseToPoseMillis, drawEvery = 4)
+    if (settleAfterGesture) settle(harness, meter)
     harness.quiet(meter, "posa:dopo")
+    gesture.moved?.invoke(before, harness.semantics())?.let { meter.violations += "$id/moto, il gesto ${gesture.name}: $it" }
     leave(harness, meter)
     return meter
   }
 
   /**
-   * L'assestamento prima della posa, non misurato: alcune scene finiscono di arrivare con un lavoro in sottofondo che va
+   * L'assestamento prima della posa (solo quella prima del gesto, F7.32e), non misurato: alcune scene finiscono di arrivare con un lavoro in sottofondo che va
    * in tempo vero (il testo letto da Tesseract, la sincronia simulata, la fotocamera finta dello scanner), mentre
    * l'orologio della prova corre. Si aspetta, mezzo secondo alla volta e al più 6 s, finché due finestre di fila non
    * cambiano niente (nodi, layer, byte, catture, fabbriche): da lì la posa è una posa.
@@ -226,6 +255,7 @@ internal object BalanceRuns {
   }
 
   private fun leave(harness: BalanceHarness, meter: GlassBalanceMeter) {
+    harness.releaseBackground()
     harness.clear()
     meter.begin("uscita")
     repeat(20) { harness.frame(meter) }
@@ -234,5 +264,61 @@ internal object BalanceRuns {
     meter.begin("rilascio")
     harness.frame(meter)
     meter.end()
+    // F7.32f (W1 muse 5 della review R4) · Le attese della barriera arrivate al tetto: un lavoro in sottofondo che non è
+    // finito, e la misura è andata avanti sul tempo vero. Fino a F7.32e si contavano e nessuno le leggeva.
+    val capped = harness.takeCappedWaits()
+    if (capped > 0) {
+      meter.violations += "${meter.id}/barriera, il lavoro in sottofondo: $capped attese arrivate al tetto " +
+        "(${BackgroundWork.capMillis} ms): non è finito, e la misura ha deciso sul tempo vero"
+    }
+  }
+}
+
+/**
+ * F7.32e · Il gesto del moto di un elemento nuovo: da dove parte il dito ([start], dai nodi della semantica e dalla misura
+ * della finestra, in px della finestra), il passo per fotogramma ([step], 24 passi), e che cosa deve essersi spostato dopo
+ * il rilascio ([moved]: null va bene, altrimenti il problema, che il copione scrive fra le violazioni del moto). Di serie
+ * [Vertical], il dito che trascina dal centro in su.
+ */
+internal class BalanceGesture(
+  val name: String,
+  val start: (nodes: List<SemanticsNode>, window: IntSize) -> Offset,
+  val step: Offset,
+  val moved: ((before: List<SemanticsNode>, after: List<SemanticsNode>) -> String?)? = null,
+) {
+  companion object {
+    /** Il dito che trascina dal centro (al 60% dell'altezza) in su, 12 px a fotogramma, senza lancio. */
+    val Vertical = BalanceGesture("verticale", { _, window -> Offset(window.width / 2f, window.height * 0.6f) }, Offset(0f, -12f))
+
+    /**
+     * F7.32e (W1 sol 4 della review R4) · La tendina di un confronto prima e dopo (`FluidBeforeAfter`), che si trascina
+     * solo in orizzontale e solo dalla sua linea: il dito parte dalla linea del nodo che TalkBack chiama [description] e va
+     * a sinistra di 6 px a fotogramma (144 px in tutto). Dopo il rilascio la tendina (il suo `ProgressBarRangeInfo`) deve
+     * stare almeno un decimo più a sinistra: un gesto che non la sposta non ne misura il rilascio.
+     */
+    fun beforeAfter(description: String) = BalanceGesture(
+      name = "orizzontale sulla tendina",
+      start = { nodes, window ->
+        val node = checkNotNull(nodes.withDescription(description)) { "la tendina «$description» non c'è: il gesto non sa da dove partire" }
+        val bounds = node.boundsInWindow
+        val fraction = node.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current ?: 0.5f
+        Offset(bounds.left + bounds.width * fraction, (maxOf(bounds.top, 0f) + minOf(bounds.bottom, window.height.toFloat())) / 2f)
+      },
+      step = Offset(-6f, 0f),
+      moved = { before, after ->
+        val from = before.withDescription(description)?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+        val to = after.withDescription(description)?.config?.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.current
+        if (from == null || to == null) {
+          "la tendina «$description» non c'è (prima $from, dopo $to)"
+        } else if (from - to < 0.1f) {
+          "la tendina «$description» non si è spostata col dito: ${"%.2f".format(from)} → ${"%.2f".format(to)}"
+        } else {
+          null
+        }
+      },
+    )
+
+    private fun List<SemanticsNode>.withDescription(description: String): SemanticsNode? =
+      firstOrNull { node -> node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description) == true }
   }
 }

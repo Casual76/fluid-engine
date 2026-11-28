@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -36,6 +37,8 @@ class PeopleOutboxWorker(context: Context, params: WorkerParameters) : Coroutine
       withContext(NonCancellable) { client.flush() }
     } catch (_: PersonLockedException) {
       // Prima del primo sblocco la posta non si apre: si riprova dopo.
+      return Result.retry()
+    } catch (_: IOException) {
       return Result.retry()
     }
     return if (report.offline) Result.retry() else Result.success()

@@ -41,7 +41,13 @@ import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.ln
 
-/** La costante di tempo della media, in ms (R3 cap. 3: 150–250). Ipotesi da tarare in S3. */
+/**
+ * La costante di tempo della media, in ms (R3 cap. 3: 150–250). Ipotesi da tarare in S3; 200 è la scelta di S3 e G1 (100
+ * è stato provato e scartato: più giri mentre si scorre veloce). Da uno scalino 0,15 → 0,9 la media passa la soglia
+ * 0,62 in 197 ms. F7.33d: è l'attesa intera del giro, contata dal cambio dello sfondo (la lettura vale da lì, vedi
+ * `GlassProbeScheduler.lastReadChangedAt`); prima la cadenza della sonda e il lettore si sommavano, e sul Tab S9 il
+ * corpo partiva a circa 320 ms invece che a 200. Apple parte a 130 (WWDC25 219, 6:52): la differenza è questa costante.
+ */
 internal const val GlassAdaptiveTimeConstantMillis: Float = 200f
 
 /** Sotto questa luminanza media (0..1) il vetro piccolo va sul lato scuro (R3 cap. 3: attorno a 0,45). Da tarare in S3. */
@@ -167,6 +173,22 @@ internal class GlassAdaptiveFilter(
     meanAt = nowMillis
     held = value
     return evaluate(nowMillis)
+  }
+
+  /**
+   * F7.33d · Riparte da una decisione salvata (la ricreazione dell'Activity, la rotazione): il lato [dark] e la media
+   * [luminance], come se l'ultima lettura fosse di adesso, senza la permanenza (se lo sfondo è cambiato, la prima
+   * lettura vera gira coi tempi di sempre). Solo prima della prima lettura; una luminanza non finita non fa niente.
+   */
+  fun restore(nowMillis: Long, dark: Boolean, luminance: Float) {
+    if (measured || !luminance.isFinite()) return
+    val value = luminance.coerceIn(0f, 1f)
+    measured = true
+    mean = value
+    held = value
+    meanAt = nowMillis
+    this.dark = dark
+    lastFlipAt = Long.MIN_VALUE
   }
 
   /** Nessuna lettura nuova: la media è andata avanti da sola fino a [nowMillis]. Dice se il lato è cambiato. */

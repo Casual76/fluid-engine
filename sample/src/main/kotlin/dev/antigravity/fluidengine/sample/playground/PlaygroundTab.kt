@@ -100,8 +100,8 @@ internal fun PlaygroundTab(bottomInset: Dp) {
   // il Playground e' il posto dei morph avviati da un tocco secco, dove la partenza lenta si vede.
   fun springSpec(): AnimationSpec<Float>? = when (springLabel) {
     SpringHouse -> FluidPhysicsJourney.House
-    "Scattante" -> FluidMotion.snappy()
-    "Standard" -> FluidMotion.standard()
+    "Svelta" -> FluidMotion.snappy()
+    "Base" -> FluidMotion.standard()
     "Dolce" -> FluidMotion.smooth()
     else -> null
   }
@@ -234,7 +234,7 @@ internal fun PlaygroundTab(bottomInset: Dp) {
           )
         }
         FluidSegmentedControl(
-          options = listOf(SpringDefault, SpringHouse, "Scattante", "Standard", "Dolce"),
+          options = listOf(SpringDefault, SpringHouse, "Svelta", "Base", "Dolce"),
           selected = springLabel,
           onSelect = { springLabel = it },
           label = { it },

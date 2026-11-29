@@ -144,6 +144,10 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
 
 ## Trappole
 
+- I campi della credenziale seguono le stesse regole del ponte IA e della memoria. Il filtro
+  riconosce nomi come `accessToken`, `private_key` e `sessionId`, anche con trattino, oltre a
+  passphrase, intestazioni di autorizzazione e cookie. Il registro mantiene le etichette dei campi.
+
 - **`install` una volta sola, nell'`Application`**: le registrazioni non ripassano le attività già aperte (lo fa
   `FluidDiagnosticsPage` per la sua). Una seconda chiamata torna la prima, anche con un'altra configurazione.
 - **L'invio vuole INTERNET**, che il modulo non dichiara: un'app con un indirizzo ce l'ha già. Solo HTTPS (o

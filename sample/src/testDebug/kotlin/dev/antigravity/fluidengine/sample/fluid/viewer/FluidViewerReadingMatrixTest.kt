@@ -96,11 +96,12 @@ class FluidViewerReadingMatrixTest {
             compose.onNodeWithContentDescription("Trova").assertIsDisplayed()
             compose.onNodeWithContentDescription("A capo").assertIsDisplayed()
           }
+          // R5 (`review/R5/w2/opus.md` 10, scelta di Alessio): un PDF di una pagina non ha la capsula «1 di 1».
+          4 -> compose.onNodeWithContentDescription("Miniature delle pagine").assertDoesNotExist()
           else -> {
-            val count = if (page == 4) 1 else 6
             compose.onNodeWithContentDescription("Miniature delle pagine").assertIsDisplayed()
               .assert(SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
-                "Pagina 1 di $count"))
+                "Pagina 1 di 6"))
           }
         }
         val out = System.getenv("FLUID_VIEWER_MATRIX")

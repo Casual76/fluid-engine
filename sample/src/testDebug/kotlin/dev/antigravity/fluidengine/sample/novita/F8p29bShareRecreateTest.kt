@@ -164,6 +164,27 @@ class F8p29bShareRecreateTest {
     settle()
   }
 
+  /** Una cattura della finestra (PixelCopy) in `build/reports/r5-c1`: «prima» dalla prova rossa, «dopo» dalla verde. */
+  private fun capture(name: String) {
+    val window = compose.activity.window
+    val view = window.decorView
+    val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+    try {
+      var status = android.view.PixelCopy.ERROR_UNKNOWN
+      compose.runOnIdle {
+        android.view.PixelCopy.request(window, android.graphics.Rect(0, 0, view.width, view.height), bitmap, { status = it },
+          android.os.Handler(android.os.Looper.getMainLooper()))
+      }
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      if (status == android.view.PixelCopy.SUCCESS) {
+        val file = File("build/reports/r5-c1", "$name.png").apply { parentFile!!.mkdirs() }
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+      }
+    } finally {
+      bitmap.recycle()
+    }
+  }
+
   // --- Le scene della galleria -----------------------------------------------------------------------------------
 
   @Test fun `una foto senza posizione - il foglio resta aperto su Opzioni con la scelta non confermata`() {
@@ -203,6 +224,25 @@ class F8p29bShareRecreateTest {
     recreate(content)
 
     waitFor("dopo la ricreazione il foglio di condivisione non c'è più") { exists(FluidShareSheetTags.MoreApps) }
+    assertTrue("è lo stesso oggetto", shows("Fluid Glass su Pampa Store"))
+  }
+
+  @Test fun `un link anche come QR - il QR mostrato resta dopo la ricreazione`() {
+    // R5 · C1 (`review/R5/w2/sol.md` W2-S4): la pagina del QR e la sua matrice vivevano in un `remember`; dopo la
+    // ricreazione il foglio tornava alle azioni e bisognava toccare di nuovo «Mostra come QR».
+    val content = scene("condividi-link")
+    compose.setContent(content)
+    settle()
+    tapShare()
+    tap(FluidShareSheetTags.Qr)
+    waitFor("il QR non compare") { exists(FluidShareSheetTags.QrCode) }
+
+    recreate(content)
+
+    runCatching { compose.waitUntil(4_000) { exists(FluidShareSheetTags.QrCode) } }
+    capture("qr-dopo-la-ricreazione")
+    waitFor("dopo la ricreazione il QR non c'è più") { exists(FluidShareSheetTags.QrCode) }
+    assertFalse("non le azioni", exists(FluidShareSheetTags.MoreApps))
     assertTrue("è lo stesso oggetto", shows("Fluid Glass su Pampa Store"))
   }
 

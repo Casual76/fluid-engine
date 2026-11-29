@@ -118,7 +118,10 @@ setContent {
   dove il bordo dello scorrimento scurisce sopra un contenuto scuro (tema chiaro) e il titolo passa al bianco, anche orologio
   e icone passano al chiaro, e tornano scuri quando la barra torna chiara. Dalla 4.0 G1 nei **due versi**: sul tema scuro,
   dove la barra gira verso il chiaro sopra un contenuto chiaro, le icone passano allo scuro. Lo chiede solo la schermata davanti, e sopra di lei il visore di file a schermo intero (F7.33f: le icone seguono la barra del visore e all'uscita torna la richiesta della schermata); lo governa
-  solo il tema con `systemBars = true` (un tema annidato passa quello di fuori). La barra di navigazione resta del tema.
+  solo il tema con `systemBars = true` (un tema annidato passa quello di fuori). La barra di navigazione resta del tema,
+  tranne sotto il visore di file (R5, `review/R5/w2/opus.md` 6): sopra una foto nera il visore vuole la maniglia dei gesti
+  chiara anche in tema chiaro, e la copre nel tema come l'ora (`FluidStatusBarSide.coverNavigation`); il tema, rimettendo le
+  barre dopo un cambio di configurazione, rimette la sua. All'uscita torna quella del tema.
 - **Forme Material.** `extraSmall` = `FluidRadius.Small`, `small` = `Control`, `medium` = `Card`, `large` = `Group`,
   `extraLarge` = `Sheet`, tutte continue. Un componente Material che legge `MaterialTheme.shapes.*` ha gia' l'angolo giusto.
 - **Costo.** Il tema non crea layer ne' registrazioni: ricostruisce lo schema colori a ogni cambio di `settings`/`isDark`.

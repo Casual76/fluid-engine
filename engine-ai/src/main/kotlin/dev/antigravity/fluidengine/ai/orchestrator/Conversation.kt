@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ai.orchestrator
 import dev.antigravity.fluidengine.ai.provider.ContentPart
 import dev.antigravity.fluidengine.ai.provider.Message
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.ai.provider.displayName
 import dev.antigravity.fluidengine.ai.tools.AiToolCategory
 import dev.antigravity.fluidengine.ai.tools.AiToolGroup
 import dev.antigravity.fluidengine.ai.tools.ToolText
@@ -19,6 +20,30 @@ data class Exchange(
   val provider: ProviderId,
   val atMillis: Long,
   val attachments: List<ContentPart> = emptyList(),
+  /**
+   * Lo scambio **com'e' partito** verso il modello (4.0, F9.10e): il messaggio della domanda col suo contesto e i suoi
+   * allegati, le chiamate e i risultati dei tool come il modello li ha letti, e in fondo la risposta come l'ha scritta (coi
+   * marcatori dei chip). Lo scrive l'orchestratore alla fine della domanda, e la storia lunga lo ripete identico alle
+   * domande dopo: cosi' la richiesta nuova comincia con la richiesta di prima e i fornitori la riprendono dalla cache.
+   * Vuoto in uno scambio ricostruito dall'app: allora tornano la domanda e la risposta, intere.
+   */
+  val messages: List<Message> = emptyList(),
+)
+
+/**
+ * Il riassunto dei turni vecchi di una conversazione (4.0, F9.10e; scelta di Alessio del 27/11): quando la storia non sta
+ * piu' nella sua parte della finestra del modello, gli scambi piu' vecchi diventano questo testo, **scritto una volta** e
+ * poi ripetuto identico a ogni domanda, finche' non serve riassumere ancora. [exchanges] sono gli scambi coperti, dal
+ * primo; [lastAtMillis] e [lastQuestion] dicono qual era l'ultimo, e se la conversazione e' stata ricostruita diversa il
+ * riassunto non vale piu' (l'orchestratore lo rifa'). [byModel] e' falso quando la chiamata del riassunto non e' riuscita
+ * e il testo l'ha messo insieme l'engine, dalle domande e dall'inizio delle risposte.
+ */
+data class HistorySummary(
+  val text: String,
+  val exchanges: Int,
+  val lastAtMillis: Long,
+  val lastQuestion: String,
+  val byModel: Boolean = true,
 )
 
 /**
@@ -26,16 +51,28 @@ data class Exchange(
  * "e domani?"), i gruppi gia' aperti, il provider su cui si e' finiti. L'engine la tiene solo in
  * memoria; un'app che vuole conservarla la ricostruisce da cio' che ha salvato ([exchanges] basta,
  * il traffico tool si perde e va bene cosi'; con un catalogo gerarchico vale la pena salvare anche
- * gli id di [loadedGroups], e ridarglieli con `registry.group(id)`).
+ * gli id di [loadedGroups], e ridarglieli con `registry.group(id)`). Dalla 4.0 (F9.10e) chi vuole che la cache dei fornitori
+ * riparta da dove era salva anche [Exchange.messages] e [summary]: senza, gli scambi tornano come domanda e risposta intere.
  */
 class Conversation(val id: Long, val startedAtMillis: Long) {
   val exchanges = mutableListOf<Exchange>()
 
-  /** `Assistant(toolCalls)` + `ToolResult` dell'ultima domanda, da riproporre una volta sola. */
+  /**
+   * `Assistant(toolCalls)` + `ToolResult` dell'ultima domanda. Con la storia di prima della 4.0 si ripropone una volta sola;
+   * con la storia lunga (F9.10e) il traffico tool di ogni domanda sta nel suo [Exchange.messages], e questo serve solo a uno
+   * scambio che l'app ha ricostruito senza messaggi.
+   */
   var lastToolRound: List<Message> = emptyList()
 
   /** I gruppi dell'ultima domanda: il ripiego del router quando non capisce quella dopo. */
   var lastGroups: Set<AiToolGroup> = emptySet()
+
+  /**
+   * I nomi degli schemi dell'ultima domanda, nell'ordine in cui sono partiti (4.0, F9.10c): la domanda dopo riparte da qui,
+   * coi nuovi in coda, cosi' l'inizio della richiesta resta quello di prima e i fornitori lo riprendono dalla cache. Solo
+   * in memoria: una conversazione riletta dal disco riparte dall'ordine del catalogo, e va bene cosi'.
+   */
+  var lastToolNames: List<String> = emptyList()
 
   /**
    * I gruppi aperti in questa conversazione (1.26.0), dal meno al piu' recente uso. Restano aperti
@@ -56,6 +93,13 @@ class Conversation(val id: Long, val startedAtMillis: Long) {
    */
   val loadedTools: LinkedHashSet<String> = linkedSetOf()
 
+  /**
+   * Il riassunto dei turni vecchi (4.0, F9.10e), null finche' la storia ci sta intera. Lo scrive l'orchestratore all'inizio
+   * della domanda che non ci starebbe, e resta anche se quella domanda poi fallisce: vale per gli scambi gia' finiti. Un'app
+   * che salva la conversazione puo' salvarlo e rimetterlo qui: col testo di prima la cache dei fornitori riparte da dove era.
+   */
+  var summary: HistorySummary? = null
+
   var lastActivityMillis: Long = startedAtMillis
   var provider: ProviderId? = null
 
@@ -75,11 +119,13 @@ class Conversation(val id: Long, val startedAtMillis: Long) {
 }
 
 /**
- * Cosa del passato si manda al modello: le coppie domanda/risposta (solo testo, le vecchie
- * accorciate), il traffico tool dell'ultima domanda al suo posto, gli allegati dell'ultima
- * domanda, e una guardia sui token (prima cadono gli allegati, poi il traffico tool, poi le coppie
- * piu' vecchie, mai l'ultima). Un `Assistant` con tool call cade sempre insieme ai suoi risultati:
- * i provider rispondono 400 a un risultato orfano.
+ * Cosa del passato si manda al modello. Dalla 4.0 (F9.10e) di serie e' la **storia lunga** ([replay], [foldPoint],
+ * [shortened]): ogni scambio com'e' partito, e un riassunto scritto una volta per i turni che non ci stanno piu'. Con
+ * `AiOrchestratorConfig.longHistory` spento, e per chi la chiama da se', [compact] e' la storia di prima: le coppie
+ * domanda/risposta (solo testo, le vecchie accorciate), il traffico tool dell'ultima domanda al suo posto, gli allegati
+ * dell'ultima domanda, e una guardia sui token (prima cadono gli allegati, poi il traffico tool, poi le coppie piu' vecchie,
+ * mai l'ultima). In tutte e due un `Assistant` con tool call resta sempre insieme ai suoi risultati: i provider rispondono
+ * 400 a un risultato orfano.
  */
 object HistoryCompactor {
 
@@ -137,6 +183,148 @@ object HistoryCompactor {
       }
     }
   }
+
+  /**
+   * La storia lunga (4.0, F9.10e; scelta di Alessio del 27/11): il riassunto dei turni vecchi, se c'e', poi **ogni scambio
+   * com'e' partito** ([Exchange.messages]): la domanda col suo contesto, le chiamate e i risultati dei tool interi, la
+   * risposta intera. Niente tetto di scambi, niente risposte accorciate: la storia di una domanda e' quella della domanda
+   * prima piu' lo scambio nuovo, in coda, e i fornitori riprendono dalla cache tutto quello che c'era gia'. Quanta ne entra lo
+   * decide [foldPoint]. Gli allegati dell'utente tornano interi solo con l'ultimo scambio; dopo, una riga dice che c'erano.
+   */
+  fun replay(conversation: Conversation, language: String = "it"): List<Message> {
+    val covered = covered(conversation)
+    val out = mutableListOf<Message>()
+    summaryMessage(conversation, covered, language)?.let { out += it }
+    val exchanges = conversation.exchanges
+    for (index in covered until exchanges.size) {
+      out += replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound)
+    }
+    return out
+  }
+
+  /**
+   * Uno scambio come torna nella storia lunga (4.0, F9.10e): i suoi [Exchange.messages], con le parti binarie degli
+   * allegati al posto loro solo se e' l'[last] (il piu' recente); se l'app l'ha ricostruito senza messaggi, la domanda e la
+   * risposta intere (e, per l'ultimo, il [toolRound] che l'app avesse rimesso in `Conversation.lastToolRound`).
+   */
+  fun replayOf(exchange: Exchange, last: Boolean, language: String = "it", toolRound: List<Message> = emptyList()): List<Message> {
+    if (exchange.messages.isEmpty()) {
+      val question = if (last && exchange.attachments.isNotEmpty()) {
+        Message.User(listOf(ContentPart.Text(exchange.question)) + exchange.attachments)
+      } else {
+        Message.User(exchange.question)
+      }
+      return listOf(question) + (if (last) toolRound else emptyList()) + Message.Assistant(text = exchange.answer)
+    }
+    if (last) return exchange.messages
+    return exchange.messages.map { message ->
+      if (message is Message.User && message.hasBinaryParts) {
+        Message.User(message.parts.map { part -> if (part.isText) part else ContentPart.Text(AiPrompts.attachmentEarlier(language, part.displayName)) })
+      } else {
+        message
+      }
+    }
+  }
+
+  /**
+   * Fin dove riassumere (4.0, F9.10e): quanti scambi, dal primo, devono finire nel riassunto perche' la storia stia in
+   * [budgetTokens]. Se ci sta gia', quelli che il riassunto copre adesso (niente da fare). Se no, si riassume dal piu'
+   * vecchio finche' il resto, col posto per il riassunto ([summaryTokens]), sta in [keepShare] del budget: cosi' il
+   * riassunto si riscrive di rado, e fra un riassunto e l'altro la storia cresce solo in coda. L'ultimo scambio non si
+   * riassume mai: e' quello di "modificalo".
+   */
+  fun foldPoint(conversation: Conversation, budgetTokens: Int, language: String = "it", summaryTokens: Int = 700, keepShare: Double = 0.5): Int {
+    val exchanges = conversation.exchanges
+    val covered = covered(conversation)
+    if (exchanges.size - covered <= 1) return covered
+    val costs = exchanges.indices.map { index -> estimateTokens(replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound)) }
+    var rest = costs.drop(covered).sum()
+    val summary = summaryMessage(conversation, covered, language)?.let { estimateTokens(listOf(it)) } ?: 0
+    if (summary + rest <= budgetTokens) return covered
+    val target = (budgetTokens * keepShare).toInt()
+    var fold = covered
+    while (fold < exchanges.lastIndex && rest + summaryTokens > target) {
+      rest -= costs[fold]
+      fold++
+    }
+    return fold
+  }
+
+  /** Quanti scambi copre il riassunto della conversazione: 0 se non c'e', o se gli scambi non sono piu' quelli (4.0, F9.10e). */
+  fun covered(conversation: Conversation): Int {
+    val summary = conversation.summary ?: return 0
+    val count = summary.exchanges
+    if (count <= 0 || count > conversation.exchanges.size) return 0
+    val last = conversation.exchanges[count - 1]
+    return if (last.atMillis == summary.lastAtMillis && last.question == summary.lastQuestion) count else 0
+  }
+
+  /**
+   * Il testo da riassumere (4.0, F9.10e): il riassunto di prima, se c'e', poi gli scambi [exchanges] in chiaro (la domanda,
+   * gli strumenti usati con l'inizio dei loro risultati, la risposta intera). E' l'ingresso della chiamata del riassunto.
+   */
+  fun transcript(previous: String?, exchanges: List<Exchange>, language: String = "it"): String = buildString {
+    val italian = language == "it"
+    previous?.takeIf { p -> p.isNotBlank() }?.let { p -> append(if (italian) "Riassunto di prima:\n" else "Earlier summary:\n").append(p.trim()).append("\n\n") }
+    exchanges.forEach { exchange ->
+      append(if (italian) "Utente: " else "User: ").append(exchange.question.trim()).append('\n')
+      exchange.messages.filterIsInstance<Message.ToolResult>().forEach { result ->
+        append(if (italian) "(strumento " else "(tool ").append(result.name).append(": ")
+          .append(result.content.replace('\n', ' ').take(TRANSCRIPT_TOOL_CHARS).trim()).append(")\n")
+      }
+      append(if (italian) "Assistente: " else "Assistant: ").append(exchange.answer.trim()).append("\n\n")
+    }
+  }.trim()
+
+  /**
+   * Il riassunto senza modello (4.0, F9.10e): quando la chiamata del riassunto non riesce, le domande e l'inizio delle
+   * risposte, in righe. Anche lui si scrive una volta e poi resta.
+   */
+  fun digest(previous: String?, exchanges: List<Exchange>, maxChars: Int = 2_400, language: String = "it"): String {
+    val italian = language == "it"
+    val lines = exchanges.map { exchange ->
+      "- " + (if (italian) "D: " else "Q: ") + exchange.question.replace('\n', ' ').trim().take(DIGEST_QUESTION_CHARS) +
+        (if (italian) " — R: " else " — A: ") + exchange.answer.replace('\n', ' ').trim().take(DIGEST_ANSWER_CHARS)
+    }
+    val head = previous?.trim()?.takeIf { p -> p.isNotEmpty() }
+    // Se non ci sta tutto restano le righe piu' recenti: il riassunto di prima e' il primo a cedere.
+    val kept = ArrayDeque<String>()
+    var length = 0
+    for (line in lines.asReversed()) {
+      if (kept.isNotEmpty() && length + line.length + 1 > maxChars) break
+      kept.addFirst(line)
+      length += line.length + 1
+    }
+    val body = kept.joinToString("\n")
+    return if (head != null && head.length + body.length + 1 <= maxChars) head + "\n" + body else body
+  }
+
+  /**
+   * La storia corta per una richiesta che non ci stava (4.0, F9.10e, l'accorciamento di [FailoverDecision.TrimAndRetry]):
+   * il riassunto, poi le coppie domanda/risposta piu' recenti che stanno in [budgetTokens], senza contesto, senza traffico
+   * tool e senza allegati. Almeno l'ultima.
+   */
+  fun shortened(conversation: Conversation, budgetTokens: Int, language: String = "it"): List<Message> {
+    val covered = covered(conversation)
+    val summary = summaryMessage(conversation, covered, language)
+    val pairs = conversation.exchanges.drop(covered).map { listOf(Message.User(it.question), Message.Assistant(text = it.answer)) }
+    val kept = ArrayDeque<List<Message>>()
+    var tokens = summary?.let { estimateTokens(listOf(it)) } ?: 0
+    for (pair in pairs.asReversed()) {
+      val cost = estimateTokens(pair)
+      if (kept.isNotEmpty() && tokens + cost > budgetTokens) break
+      kept.addFirst(pair)
+      tokens += cost
+    }
+    return listOfNotNull(summary) + kept.flatten()
+  }
+
+  private fun summaryMessage(conversation: Conversation, covered: Int, language: String): Message.User? =
+    conversation.summary?.takeIf { covered > 0 }?.let { Message.User(AiPrompts.historySummary(language, it.text, covered)) }
+
+  private const val TRANSCRIPT_TOOL_CHARS = 600
+  private const val DIGEST_QUESTION_CHARS = 200
+  private const val DIGEST_ANSWER_CHARS = 400
 
   fun estimateTokens(messages: List<Message>): Int = (messages.sumOf { chars(it) } / CHARS_PER_TOKEN).toInt() + messages.size * 4
 

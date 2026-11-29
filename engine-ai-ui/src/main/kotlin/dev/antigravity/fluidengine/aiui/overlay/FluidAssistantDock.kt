@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -123,7 +124,9 @@ fun FluidAssistantDock(
   markdownStyle: FluidMarkdownStyle? = null,
   onClose: () -> Unit = {},
 ) {
-  var draft by remember { mutableStateOf("") }
+  // R5 (C2): la domanda scritta si salva, come nella barra di testo di Aria (`FluidAssistantTextBar`): una rotazione non
+  // la cancella più.
+  var draft by rememberSaveable { mutableStateOf("") }
   val body = FluidAssistantTexts.bodyText(state).orEmpty()
 
   // Per chi usa un lettore di schermo: la risposta, una volta, finita.

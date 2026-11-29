@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
@@ -174,7 +175,11 @@ class F8p27SheetFramesTest {
     return found().first().boundsInRoot.center
   }
 
-  private val sheetPane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "File")
+  // R5 (Opus 9 di `review/R5/w2`): il foglio si chiama col nome del file; «File» resta per un file senza informazioni.
+  private val sheetPane = SemanticsMatcher("il foglio del visore") {
+    it.config.getOrNull(SemanticsProperties.PaneTitle) in
+      setOf("File") + F8p27Files.attachments.map { file -> file.name.substringBeforeLast('.') }
+  }
 
   private fun tap(at: Offset) {
     finger.down(at)

@@ -278,7 +278,10 @@ fun FluidQuickReply(
   onDismissRequest: () -> Unit,
   labels: PeopleLabels = PeopleLabels(),
 ) {
-  var text by remember(visible) { mutableStateOf("") }
+  // R5 (Muse 3): il testo della risposta si salva, come il campo di `FluidPromptAlert` (F8.29b): con un `remember` il
+  // foglio riaperto dall'app dopo una ricreazione (rotazione, tema, processo ripreso) tornava vuoto. Riparte vuoto a una
+  // nuova apertura e per un altro destinatario.
+  var text by rememberSaveable(visible, to) { mutableStateOf("") }
   FluidGlassSheet(visible = visible, onDismissRequest = onDismissRequest, detents = setOf(FluidSheetDetent.Medium), paneTitle = labels.replyTo.format(to)) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(labels.replyTo.format(to), style = MaterialTheme.typography.titleMedium)

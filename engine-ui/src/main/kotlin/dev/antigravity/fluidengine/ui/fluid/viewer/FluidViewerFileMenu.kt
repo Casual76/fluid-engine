@@ -45,7 +45,8 @@ data class FluidViewerFileActions(
   /**
    * F8.27 · Il file come oggetto da condividere: nel foglio del visore il tasto in alto a destra apre con lui il foglio di
    * condivisione dell'engine (`FluidShareSheet`, con «Apri nell'app predefinita»). Con `engine-viewer` lo dà
-   * `FluidViewerFiles.fileActions(index)`. Null: il tasto usa [share], se c'è.
+   * `FluidViewerFiles.fileActions(index)`, quando l'app non le passa il suo `share`. Null: il tasto usa [share], se c'è.
+   * Un «Condividi» che l'app mette nella barra del visore vince su di lui (R5).
    */
   val shareItem: FluidShareItem? = null,
 )

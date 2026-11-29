@@ -102,7 +102,7 @@ Tutti i parametri: [`../api/impostazioni.md`](../api/impostazioni.md).
 **Uso** (dalla scheda Impostazioni della galleria, con le impostazioni sopra il tema):
 
 ```kotlin
-FluidScreen(title = "Impostazioni", ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary, motif = FluidHeroMotif.Cards) }) {
+FluidScreen(title = "Impostazioni", ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary) }) {
   fluidAppearanceSection(
     settings = settings,
     onSettingsChange = onSettingsChange,   // scrive nello store; il tema, che lo osserva, fa il resto
@@ -604,7 +604,8 @@ if (lab.isEnabled(NuovoEditor)) { … }                                    // un
 
 **La pagina** (`FluidLabPage`, in `engine-ui`, `ui.fluid.lab`): una pagina intera (`FluidScreen`) con la nota in cima
 («Funzioni nuove ancora in prova…»), un gruppo per `group` (quello senza nome in cima), un `FluidToggleRow` per funzione
-col riassunto sotto, «Ripristina tutto» con la conferma, e `onReportProblem` come ultima riga (di solito
+col riassunto sotto, «Ripristina tutto» con la conferma (che resta aperta dopo una rotazione, R5), e `onReportProblem`
+come ultima riga (di solito
 `feedback.open()` di [`engine-feedback`](../moduli/feedback.md)). Senza funzioni dice «Niente in prova». Righe di
 impostazioni, niente vetro; gli interruttori li muove il dito e restano nitidi. **`FluidLabRow`** è la riga che la apre
 («Laboratorio», «2 funzioni accese»), e con `hideWhenEmpty` (di serie) non c'è se l'app non ha niente in prova. Le

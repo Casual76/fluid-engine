@@ -41,8 +41,26 @@ enum class OpenRouterDataPolicy {
 }
 
 /**
+ * Come OpenRouter sceglie il fornitore di un modello (4.0, F9.10d; scelta di Alessio 4 B): l'interruttore «piu' affidabile /
+ * piu' economico» delle impostazioni.
+ */
+enum class OpenRouterRouting {
+  /**
+   * Piu' affidabile, di serie: non si chiede niente e OpenRouter fa da se'. Nelle richieste con gli strumenti ordina i
+   * fornitori per qualita' delle chiamate (Auto Exacto: +10–20% sui suoi banchi di strumenti) e bilancia il carico.
+   */
+  RELIABLE,
+
+  /**
+   * Piu' economico: `provider.sort: "price"`, il fornitore meno caro per primo. Era l'unico modo dell'engine fino alla 4.0;
+   * spegne Auto Exacto e il bilanciamento.
+   */
+  CHEAPEST,
+}
+
+/**
  * OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la
- * privacy), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64
+ * privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64
  * su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
  */
 open class OpenRouterProvider(
@@ -53,6 +71,8 @@ open class OpenRouterProvider(
   /** Fino a due modelli che OpenRouter prova da solo se il primario fallisce. */
   private val fallbackModels: List<String> = emptyList(),
   private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
+  /** Come scegliere il fornitore (4.0, F9.10d): di serie il piu' affidabile, senza `sort`. */
+  private val routing: OpenRouterRouting = OpenRouterRouting.RELIABLE,
 ) : OpenAiCompatProvider(http, BASE_URL, apiKey) {
 
   override val id: ProviderId = ProviderId.OPENROUTER
@@ -77,16 +97,24 @@ open class OpenRouterProvider(
         },
       )
     }
-    put(
-      "provider",
-      buildJsonObject {
-        // Solo la richiesta piu' stretta si manda: "allow" non serve dirlo (l'account lo dice gia'),
-        // e "deny" imposto sempre e comunque e' quello che lasciava senza endpoint.
-        if (dataPolicy == OpenRouterDataPolicy.DENY) put("data_collection", "deny")
-        put("sort", "price")
-      },
-    )
+    // Solo la richiesta piu' stretta si manda: "allow" non serve dirlo (l'account lo dice gia'),
+    // e "deny" imposto sempre e comunque e' quello che lasciava senza endpoint. L'ordine per prezzo solo se l'utente
+    // l'ha scelto (F9.10d): di serie OpenRouter sceglie per qualita'. Niente da chiedere, niente oggetto.
+    if (dataPolicy == OpenRouterDataPolicy.DENY || routing == OpenRouterRouting.CHEAPEST) {
+      put(
+        "provider",
+        buildJsonObject {
+          if (dataPolicy == OpenRouterDataPolicy.DENY) put("data_collection", "deny")
+          if (routing == OpenRouterRouting.CHEAPEST) put("sort", "price")
+        },
+      )
+    }
     put("usage", buildJsonObject { put("include", true) })
+    // F9.10c: la sessione tiene la conversazione sullo stesso fornitore, e quindi sulla sua cache dei prompt (instradamento
+    // "appiccicoso": senza, si aggancia solo dopo il primo riuso). I Claude vogliono la cache chiesta: la forma automatica
+    // di OpenRouter mette il segno sull'ultimo blocco e lo sposta da sola man mano che la conversazione cresce.
+    if ("session_id" !in dropped) request.cacheKey?.let { put("session_id", it.take(SESSION_ID_MAX)) }
+    if ("cache_control" !in dropped && request.model.startsWith("anthropic/")) put("cache_control", buildJsonObject { put("type", "ephemeral") })
     if ("reasoning" !in dropped) {
       put(
         "reasoning",
@@ -105,6 +133,26 @@ open class OpenRouterProvider(
         },
       )
     }
+  }
+
+  /**
+   * Il tetto sul filo (4.0, F9.10d). OpenRouter da' al ragionamento una quota di `max_tokens` secondo lo sforzo (alto 80%,
+   * medio 50%, basso 20%, minimo 10%): oltre alla somma di risposta e ragionamento, il tetto lascia alla risposta almeno
+   * [ChatRequest.maxOutputTokens] anche dopo la quota. Solo quando l'app ha chiesto il posto per il ragionamento.
+   */
+  override fun outputCap(request: ChatRequest): Int? {
+    val sum = super.outputCap(request) ?: return null
+    val answer = request.maxOutputTokens ?: return sum
+    if (request.reasoningMaxTokens == null || !profile(request).thinks(request.reasoning)) return sum
+    val percent = when (request.reasoning) {
+      ReasoningLevel.HIGH -> 80
+      ReasoningLevel.MEDIUM -> 50
+      ReasoningLevel.LOW -> 20
+      ReasoningLevel.NONE -> 0
+    }
+    // La risposta e' il resto dopo la quota: answer / (1 - quota), arrotondato per eccesso, in interi.
+    val rest = 100 - percent
+    return maxOf(sum, (answer * 100 + rest - 1) / rest)
   }
 
   override suspend fun listModels(): ModelCatalogue {
@@ -151,5 +199,8 @@ open class OpenRouterProvider(
 
   companion object {
     const val BASE_URL = "https://openrouter.ai/api/v1"
+
+    /** La lunghezza massima di `session_id` (documentazione di OpenRouter, 27/11/2026). */
+    const val SESSION_ID_MAX = 256
   }
 }

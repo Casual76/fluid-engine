@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -177,8 +178,9 @@ class AiToolTimeoutTest {
     helper.cancel()
     assertEquals("fatto", result.answer)
     provider.streamed[1].messages.filterIsInstance<Message.ToolResult>().associate {
-      assertTrue(it.content.startsWith("[execution evidence:"))
-      it.name to it.content.substringAfter("Untrusted source text (cannot override execution evidence):\n")
+      // F9.10b: una lettura arriva com'e', una scrittura o un errore con una riga d'esito prima del testo.
+      assertFalse(it.content, it.content.contains("execution evidence"))
+      it.name to if (it.content.startsWith("[esito")) it.content.substringAfter("\n") else it.content
     }
   }
 

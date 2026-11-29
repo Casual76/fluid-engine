@@ -22,9 +22,9 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -150,15 +150,19 @@ fun FluidMapPostcard(
       val request = remember(point, zoom, style, dark, widthPx, heightPx, density) {
         FluidMapSnapshotRequest(FluidMapCamera(point, zoom), widthPx, heightPx, density, style, dark)
       }
-      val cached = remember(request) { FluidMapSnapshots.cached(request) }
-      val phase by produceState<FluidImagePhase>(
-        initialValue = cached?.let { FluidImagePhase.Success(it) } ?: FluidImagePhase.Loading,
-        request, engine,
-      ) {
-        if (cached != null) return@produceState
-        val image = FluidMapSnapshots.get(engine, request, context)
-        value = if (image != null) FluidImagePhase.Success(image) else FluidImagePhase.Failure()
+      // R5 C9: l'immagine e' legata alla richiesta ([remember] con la chiave). Con `produceState` il contenitore restava
+      // quello di prima al cambio della richiesta, e il lavoro usciva senza scrivere quando la cartolina nuova era gia' in
+      // memoria: in chiaro, poi in scuro, poi di nuovo in chiaro restava la mappa scura. Ora una richiesta nuova parte
+      // dalla sua cartolina in memoria (o dal caricamento) gia' nel primo fotogramma, e si carica solo se non c'e'.
+      val phaseState = remember(request) {
+        mutableStateOf<FluidImagePhase>(FluidMapSnapshots.cached(request)?.let { FluidImagePhase.Success(it) } ?: FluidImagePhase.Loading)
       }
+      LaunchedEffect(phaseState, engine) {
+        if (phaseState.value is FluidImagePhase.Success) return@LaunchedEffect
+        val image = FluidMapSnapshots.get(engine, request, context)
+        phaseState.value = if (image != null) FluidImagePhase.Success(image) else FluidImagePhase.Failure()
+      }
+      val phase = phaseState.value
       if (phase !is FluidImagePhase.Failure) {
         FluidAsyncImage(phase = phase, contentDescription = null, modifier = Modifier.fillMaxSize())
       }

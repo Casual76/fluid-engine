@@ -24,20 +24,21 @@ open class GroqProvider(http: AiHttp, apiKey: String) : OpenAiCompatProvider(htt
   override fun effectiveRequest(request: ChatRequest): ChatRequest =
     if (request.webSearch) request.copy(model = SEARCH_MODEL, tools = emptyList(), reasoning = ReasoningLevel.NONE) else request
 
+  /**
+   * Il ragionamento secondo la famiglia (4.0, F9.10d, [ModelProfiles.groq]): Qwen 3.8 i quattro livelli, i Qwen 3 di prima
+   * acceso o spento (`default`/`none`), gpt-oss basso, medio e alto (non si spegne, e vuole `include_reasoning` al posto
+   * di `reasoning_format`), i Llama e Kimi niente. Un modello che non si conosce riceve quello di prima.
+   */
   override fun JsonObjectBuilder.providerFields(request: ChatRequest, stream: Boolean, dropped: Set<String>) {
-    if ("reasoning_effort" !in dropped) {
-      put(
-        "reasoning_effort",
-        when (request.reasoning) {
-          ReasoningLevel.NONE -> "none"
-          ReasoningLevel.LOW -> "low"
-          ReasoningLevel.MEDIUM -> "medium"
-          ReasoningLevel.HIGH -> "high"
-        },
-      )
+    val profile = profile(request)
+    val effort = profile.reasoningValue(request.reasoning)
+    if (effort != null && "reasoning_effort" !in dropped) put("reasoning_effort", effort)
+    when (profile.reasoningVisibility) {
+      // Con i tool Groq accetta solo parsed o hidden; il ragionamento non si mostra mai, quindi hidden.
+      ReasoningVisibility.FORMAT_HIDDEN -> if (effort != null && effort != "none" && "reasoning_format" !in dropped) put("reasoning_format", "hidden")
+      ReasoningVisibility.INCLUDE_FALSE -> if ("include_reasoning" !in dropped) put("include_reasoning", false)
+      ReasoningVisibility.NONE -> Unit
     }
-    // Con i tool Groq accetta solo parsed o hidden; il ragionamento non si mostra mai, quindi hidden.
-    if (request.reasoning != ReasoningLevel.NONE && "reasoning_format" !in dropped) put("reasoning_format", "hidden")
   }
 
   override suspend fun listModels(): ModelCatalogue {

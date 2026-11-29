@@ -151,7 +151,11 @@ class F8p27ViewerSheetTest {
     throw AssertionError("non è successo: $what")
   }
 
-  private val sheetPane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "File")
+  // R5 (Opus 9 di `review/R5/w2`): il foglio si chiama col nome del file; «File» resta per un file senza informazioni.
+  private val sheetPane = SemanticsMatcher("il foglio del visore") {
+    it.config.getOrNull(SemanticsProperties.PaneTitle) in
+      setOf("File") + F8p27Files.attachments.map { file -> file.name.substringBeforeLast('.') }
+  }
   private fun pane(title: String) = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
   private fun nodes(matcher: SemanticsMatcher): List<SemanticsNode> =
     compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes()

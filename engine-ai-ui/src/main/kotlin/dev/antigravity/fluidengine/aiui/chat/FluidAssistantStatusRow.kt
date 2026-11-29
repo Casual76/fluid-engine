@@ -32,7 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -156,13 +156,17 @@ fun FluidAssistantStatusRow(
     modifier.heightIn(min = iconSize + 4.dp).semantics { contentDescription = step.line },
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    StatusContent(step, style, color, iconTint, iconSize)
+    StatusContent(step, style, color, iconTint, iconSize, fill = true)
   }
 }
 
-/** L'icona e la riga troncata: il corpo di [FluidAssistantStatusRow] e dell'intestazione di [FluidAssistantReasoning]. */
+/**
+ * L'icona e la riga troncata: il corpo di [FluidAssistantStatusRow] e dell'intestazione di [FluidAssistantReasoning].
+ * Con [fill] la riga prende tutto il posto; senza (l'intestazione, R5 C3) abbraccia il testo, cosi' la freccia che viene
+ * dopo sta accanto alla frase, come a lavoro finito: non corre da destra quando Aria finisce.
+ */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.StatusContent(step: AiStatusStep, style: TextStyle, color: Color, iconTint: Color, iconSize: Dp) {
+private fun androidx.compose.foundation.layout.RowScope.StatusContent(step: AiStatusStep, style: TextStyle, color: Color, iconTint: Color, iconSize: Dp, fill: Boolean) {
   StatusIcon(step.app, step.icon ?: if (step.thinking) AiStatusPhrases.IconThinking else AiStatusPhrases.IconTool, step.thinking, iconTint, iconSize)
   Spacer(Modifier.width(8.dp))
   val shown = rowText(step)
@@ -172,7 +176,7 @@ private fun androidx.compose.foundation.layout.RowScope.StatusContent(step: AiSt
     color = color,
     maxLines = 1,
     animate = true,
-    modifier = Modifier.weight(1f).clearAndSetSemantics { this[FluidAssistantStatusShown] = shown },
+    modifier = Modifier.weight(1f, fill = fill).clearAndSetSemantics { this[FluidAssistantStatusShown] = shown },
   )
 }
 
@@ -259,7 +263,8 @@ data class FluidAssistantReasoningStrings(
  *
  * **L'intestazione**: mentre PampAI lavora ([working]) e' la riga chiusa del passo in corso ([FluidAssistantStatusRow]),
  * e aperta mostra la sequenza che cresce; a lavoro finito e' «Ci ho lavorato 8 s» ([workMillis], la durata), e la
- * sequenza si richiude da sola (come ChatGPT), riapribile al tocco. Una freccia dice se e' aperta. Il bersaglio e' alto 40 dp; [headerModifier] va sull'intestazione
+ * sequenza si richiude da sola (come ChatGPT), riapribile al tocco. Una freccia dice se e' aperta: sta subito dopo il testo
+ * in tutti e due gli stati (R5 C3), come ChatGPT web. Il bersaglio e' alto 40 dp; [headerModifier] va sull'intestazione
  * (chi chiama ci mette la regione viva e il tag delle prove).
  *
  * **Il movimento**: aprire e chiudere e' il dito che lo chiede, e resta nitido (si apre in altezza, con le molle
@@ -312,7 +317,7 @@ fun FluidAssistantReasoning(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (working) {
-        StatusContent(current, style, secondary, iconTint, 20.dp)
+        StatusContent(current, style, secondary, iconTint, 20.dp, fill = false)
       } else {
         ArrivingLine(label, style, secondary, maxLines = 1, animate = false, modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics { this[FluidAssistantStatusShown] = label })
       }
@@ -374,14 +379,23 @@ val FluidAssistantStatusAppIcon = SemanticsPropertyKey<String>("FluidAssistantSt
 /** Vero sulla sequenza aperta di [FluidAssistantReasoning]: per le prove. */
 val FluidAssistantReasoningOpen = SemanticsPropertyKey<Boolean>("FluidAssistantReasoningOpen")
 
+/**
+ * L'icona di un passo: quella dell'app, se c'e' e si vede, altrimenti il glifo di [icon] (che pulsa mentre pensa).
+ *
+ * R5 C3 (W3 Opus 1): il valore e' legato all'app e alla taglia ([remember] con le chiavi). Con `produceState` il
+ * contenitore restava quello del primo passo: tornando a pensare (app nulla) o passando a un'altra app l'icona di prima
+ * restava, perche' il lavoro caricava solo se il valore era vuoto. Ora un passo nuovo parte dalla cache della sua app (o
+ * dal glifo) gia' nel primo fotogramma, e il caricamento riparte solo quando cambia l'app.
+ */
 @Composable
 private fun StatusIcon(app: String?, icon: String, thinking: Boolean, tint: Color, size: Dp) {
   val context = LocalContext.current
   val px = with(LocalDensity.current) { size.roundToPx() }
-  val bitmap by produceState(initialValue = app?.let { AppIcons.cached(it, px) }, app, px) {
-    if (app != null && value == null) value = withContext(Dispatchers.IO) { AppIcons.load(context, app, px) }
+  val loaded = remember(app, px) { mutableStateOf(app?.let { AppIcons.cached(it, px) }) }
+  LaunchedEffect(loaded) {
+    if (app != null && loaded.value == null) loaded.value = withContext(Dispatchers.IO) { AppIcons.load(context, app, px) }
   }
-  val image = bitmap?.image
+  val image = loaded.value?.image
   if (image != null) {
     Image(image, contentDescription = null, modifier = Modifier.size(size).semantics { this[FluidAssistantStatusAppIcon] = app.orEmpty() })
   } else {

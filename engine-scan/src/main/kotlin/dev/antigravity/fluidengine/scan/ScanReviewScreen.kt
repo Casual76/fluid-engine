@@ -220,9 +220,19 @@ private fun ScanReviewPage(state: FluidScanState, page: FluidScanPage, descripti
 @Composable
 private fun ScanFilterStrip(state: FluidScanState, page: FluidScanPage, strings: FluidScanStrings, backdrop: GlassBackdropState,
   onPick: (FluidScanFilter) -> Unit) {
-  val previews by produceState<Map<FluidScanFilter, ImageBitmap>>(emptyMap(), page.id, page.quad, page.quarterTurns) {
-    val photo = state.photo(page.id, ReviewDefaults.FilterPreviewSource) ?: return@produceState
-    value = withContext(Dispatchers.Default) {
+  // R5 C9: le anteprime sono legate alla pagina ([remember] con la chiave). Con `produceState` il contenitore restava
+  // quello della pagina di prima, e se la foto ridotta della pagina nuova non c'era il lavoro usciva senza scrivere: sotto
+  // la pagina nuova restavano le anteprime di quella di prima. Il ritaglio o il giro della stessa pagina tengono le
+  // anteprime di adesso finché arrivano le nuove (niente caselle che lampeggiano); senza foto restano vuote.
+  val previewState = remember(page.id) { mutableStateOf<Map<FluidScanFilter, ImageBitmap>>(emptyMap()) }
+  val previews = previewState.value
+  LaunchedEffect(previewState, page.quad, page.quarterTurns) {
+    val photo = state.photo(page.id, ReviewDefaults.FilterPreviewSource)
+    if (photo == null) {
+      previewState.value = emptyMap()
+      return@LaunchedEffect
+    }
+    previewState.value = withContext(Dispatchers.Default) {
       val straight = FluidScanImages.straighten(photo, page.quad, page.quarterTurns, ReviewDefaults.FilterPreviewSide)
       photo.recycle()
       FluidScanFilter.All.associateWith { f ->

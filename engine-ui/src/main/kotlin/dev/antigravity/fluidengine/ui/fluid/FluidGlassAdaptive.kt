@@ -465,6 +465,15 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   private var chasedAt = Long.MIN_VALUE
 
   /**
+   * M1b · Quando la superficie si è disegnata la prima volta senza misura ([fill]), sull'orologio [nowMillis];
+   * `Long.MIN_VALUE` se non è ancora successo. Dice se la prima lettura arriva tardi ([GlassAdaptiveLateFirstReadingMillis]).
+   */
+  private var shownUnmeasuredAt = Long.MIN_VALUE
+
+  /** L'orologio di [shownUnmeasuredAt]: quello del sistema; le prove senza Android ne danno uno loro. */
+  internal var nowMillis: () -> Long = { android.os.SystemClock.uptimeMillis() }
+
+  /**
    * La luminanza dello sfondo dell'ultima lettura, **senza** inseguirla: il corpo di un grande che si vede adesso è il
    * suo velo sopra lo sfondo di adesso (la rifrazione è viva), e il suo inchiostro passa di lato su quel corpo.
    */
@@ -526,6 +535,8 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     val side = sideNow
     GlassFrameDiagnostics.event("fill", this) { "body=$side ink=$ink" }
     if (!measured) {
+      // M1b: il primo disegno senza misura (vedi [GlassAdaptiveLateFirstReadingMillis]). Un confronto, nel disegno.
+      if (shownUnmeasuredAt == Long.MIN_VALUE) shownUnmeasuredAt = nowMillis()
       out.unmeasured()
     } else {
       out.measure(
@@ -621,17 +632,25 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     val reduced = reducedNow()
     if (first || !drivesDarkness && continuous || reduced) {
       // La prima misura (e il passaggio a una superficie che scurisce) decidono subito; col movimento ridotto, sempre.
-      for (chase in chases) chase.snap(chase.target)
+      // M1b: salvo il lato di un grande che la sua prima lettura trova già in scena da un po' (il foglio di condivisione
+      // sopra il visore nero: la sonda tace mentre il foglio sale, e legge a foglio fermo). Si vedeva chiaro e diventava
+      // scuro in un fotogramma (da 135–142 a 48 sul Tab S9): ora scurisce coi tempi dei grandi (R4 A6, ≈1,5 s), come
+      // quando un grande passa sopra il nero. Corpo, colore e trama decidono subito come prima: sopra il nero il corpo
+      // chiaro misurato è quello che si vedeva senza misura (≈140, `bench/f2-2/misure.md`).
+      val late = first && !reduced && continuous && shownUnmeasuredAt != Long.MIN_VALUE &&
+        nowMillis() - shownUnmeasuredAt > GlassAdaptiveLateFirstReadingMillis
+      for (chase in chases) if (!late || chase !== darkness) chase.snap(chase.target)
       chasedAt = Long.MIN_VALUE
       measured = true
       drivesDarkness = continuous
       // M4 (B2): tutto subito, salvo l'ombra sul testo della prima lettura, che entra in 300 ms come ogni altra lettura.
       // Sopra uno sfondo senza trama non c'è niente da far entrare, e nessun fotogramma in più si paga.
-      if (first && !reduced && target.texture > 0f) {
+      val shadowFades = first && !reduced && target.texture > 0f
+      if (shadowFades) {
         onText.snap(0f)
         onText.aim(1f)
-        chase()
       }
+      if (shadowFades || late) chase()
       return
     }
     drivesDarkness = continuous
@@ -1035,6 +1054,16 @@ internal fun rememberGlassAdaptiveState(
   }
   return state
 }
+
+/**
+ * M1b · Oltre quanto, dal primo disegno senza misura, la **prima** lettura di un grande arriva tardi: il vetro si è già
+ * visto sul lato del tema, e il suo lato continuo (lo scurimento) la insegue invece di saltarle addosso (vedi
+ * [GlassAdaptiveState.follow]). Una lettura che arriva con il vetro (la sonda chiede al primo posizionamento, il lettore
+ * risponde in 10–30 ms: due o tre fotogrammi, il quarto o il quinto dopo un primo fotogramma caro) resta sotto e decide
+ * subito come prima; il foglio di condivisione che sale sopra il visore la riceve a ~350 ms (la sonda tace mentre il
+ * vetro vola, poi aspetta 100 ms di quiete).
+ */
+internal const val GlassAdaptiveLateFirstReadingMillis: Long = 150L
 
 /**
  * Quanto può cambiare una lettura della sonda senza che il materiale la insegua (F2.3): un centesimo di luminanza e di

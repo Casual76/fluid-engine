@@ -324,9 +324,17 @@ fun FluidNotificationSettingsPage(
                 1 -> labels.digestSecond
                 else -> "${labels.digestHeader} ${index + 1}"
               }
+              // R5 · C5 (W4 Opus 3): ogni orario sceglie fra le ore dopo quello sopra e prima di quello sotto. Così due
+              // orari non si fondono (il centro toglie i doppioni, e la riga in più non tornava più) e la scelta resta
+              // nella sua riga (il centro li mette in ordine: un primo dopo il secondo saltava nell'altra riga).
+              val above = saved.getOrNull(index - 1)
+              val below = saved.getOrNull(index + 1)
+              val rowTimes = remember(times, minutes, above, below) {
+                times.filter { it.key == minutes || ((above == null || it.key > above) && (below == null || it.key < below)) }
+              }
               FluidListDivider()
               FluidPickerRow(
-                title = title, selectedKey = minutes, options = times,
+                title = title, selectedKey = minutes, options = rowTimes,
                 onSelected = { chosen ->
                   center.setDigest(true, saved.toMutableList().also { it[index] = chosen })
                 },

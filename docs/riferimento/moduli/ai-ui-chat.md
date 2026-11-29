@@ -316,7 +316,8 @@ tiene accanto.
 - Movimento ridotto: l'orologio non avanza e l'ampiezza va al bersaglio (stesso `rememberFluidHaloClock` del campo di luce).
 - `FluidComposerVoiceLine(partial, transcribing, amplitude, onTap, strings)` e' la riga al posto del campo: un punto che pulsa con la voce e le parole riconosciute che
   **arrivano**, non che si sostituiscono. Il riconoscitore riemette l'intera frase due-cinque volte al secondo; qui va a `FluidRevealingText`, che tiene ferme le parole
-  gia' viste e sfuma dentro solo le nuove (e riscrive in fretta la coda quando il riconoscitore cambia idea). Senza parole mostra «Ti ascolto…» (`strings.listening`), in
+  gia' viste e sfuma dentro solo le nuove (e riscrive in fretta la coda quando il riconoscitore cambia idea). Le parole dette **compaiono subito**, senza aspettare la
+  parola dopo (`FluidTextArrival.Dictation`, M7b, scelta di Alessio del 29/11). Senza parole mostra «Ti ascolto…» (`strings.listening`), in
   trascrizione «Trascrivo…» (`strings.transcribing`) piu' tenue. E' alta quanto il campo a una riga (`VoiceLineHeight` 48 dp: la capsula non cambia misura passando
   dalla penna alla voce; a 44 dp il bordo saltava di 4 dp). Il transcript sta in una finestra alta una riga e mezza che segue la fine; un tocco sulla riga **annulla l'ascolto**
   (`onTap`). **Le parole stanno in `FluidAssistantStrings`, non in `FluidChatStrings`.**
@@ -355,13 +356,15 @@ Alto come le altre pillole (30 dp in `FluidComposer`, 40 nel composer del campo)
 disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgress` di `engine-ai-bridge`, [ai-bridge.md](ai-bridge.md), «Le righe di stato e il ragionamento»):
 `FluidAssistantReasoning(steps = p.steps, working = !p.finished, workMillis = p.workMillis)`. Sono le scelte di Alessio del 27/11/2026, sul modello di ChatGPT web.
 
-- **Da chiuso** è un'intestazione alta 40 dp con una freccia. Mentre PampAI lavora mostra il passo in corso, **su una riga sola, troncata coi puntini**: l'icona
+- **Da chiuso** è un'intestazione alta 40 dp con una freccia, **subito dopo il testo** in tutti e due gli stati (R5 C3, come ChatGPT web: prima, mentre
+  lavorava, stava sul bordo destro e a lavoro finito correva accanto a «Ci ho lavorato»). Mentre PampAI lavora mostra il passo in corso, **su una riga sola, troncata coi puntini**: l'icona
   dell'app (o il glifo, che pulsa mentre pensa) e la frase fissa, o l'inizio del riassunto del ragionamento (il suo titolo, se c'è). A lavoro finito dice
   «Ci ho lavorato 8 s» (`workMillis`; «22 min 10 s», «1 h 3 min»): è Aria che parla in prima persona (scelta di Alessio del 28/11; prima «Elaborato per»). Non scorre e non gira: la frase cambia solo quando cambia il passo, e arriva sfocata.
 - **Al tocco si apre la sequenza** di `steps`, in ordine:
   - i riassunti come paragrafi in testo pieno, col titolo sopra come passo breve;
   - i passi brevi come righe in testo secondario (un ragionamento senza riassunto: la sua frase);
-  - gli strumenti come righe con l'icona a sinistra («Leggo il meteo» con Fluid Weather, «Uso Fluid Weather»), troncate coi puntini.
+  - gli strumenti come righe con l'icona a sinistra («Leggo il meteo» con Fluid Weather, «Uso Fluid Weather»), troncate coi puntini; due azioni con la
+    stessa frase (il meteo di due località di fila) sono due righe (R5 C3: prima diventavano una).
 
   Durante il lavoro la sequenza cresce; a lavoro finito si richiude da sola (come ChatGPT) e si riapre al tocco. Niente vetro per riga: testo e icone di `FluidIcons` o delle app.
 - **Il movimento**: aprire e chiudere lo chiede il dito e resta nitido, in altezza con la molla della chrome (niente rimbalzo); i passi che arrivano a
@@ -373,6 +376,9 @@ disegna il lavoro di PampAI nell'app che le ha chiesto qualcosa (`AiAssistProgre
 - **L'icona dell'app**: letta dal `PackageManager` fuori dal filo principale e tenuta (24 in memoria, anche il «non c'è»); il modulo dichiara i `<queries>`
   delle app Pampa (PampAI, ClasseViva, Fluid Transit, Fluid Weather, Pampa Notes, Pampa Mail, MyCloud Gallery, Universal Converter, Fluidify). Senza l'app,
   o finché l'icona non c'è, il glifo dell'ambito (`icon`: `weather` → il sole, `calendar` → il calendario…; una chiave sconosciuta è il glifo generico).
+  **L'icona segue il passo** (R5 C3, W3 Opus 1): quando Aria torna a pensare torna la scintilla che pulsa, e passando a un'altra app arriva l'icona di quella.
+  Prima restava l'icona del primo strumento (il contenitore di `produceState` non si azzera quando cambiano le chiavi): «Frullo le idee…» con l'icona della
+  scuola, la posta con quella del meteo.
 
 `FluidAssistantStatusRow(step, modifier, style, color, iconTint, iconSize = 20.dp)` è la sola riga chiusa, per chi non vuole il blocco. Per le prove:
 `FluidAssistantStatusShown` (cosa dice la riga), `FluidAssistantStatusAppIcon` (l'icona d'app disegnata), `FluidAssistantReasoningOpen` (la sequenza aperta);

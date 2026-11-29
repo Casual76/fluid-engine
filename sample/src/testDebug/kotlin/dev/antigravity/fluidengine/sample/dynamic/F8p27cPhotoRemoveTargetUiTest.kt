@@ -344,7 +344,14 @@ class F8p27cPhotoRemoveTargetUiTest {
 
   // --- Le scene vere ---------------------------------------------------------------------------------------------------
 
-  private val sheet = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "File")
+  /**
+   * Il foglio del visore: «File» finché il visore non ha letto il file, poi il suo nome («Lancio» per la foto, «Quaderno di
+   * campo» per il PDF), come in `F8p27bAttachmentTapUiTest`. F8.34 (29/11): prima la prova cercava solo «File» e cadeva
+   * quando la lettura arrivava prima del controllo; sulla base `83ae922` cadeva così il caso «Messaggio», col foglio aperto.
+   */
+  private val sheet = SemanticsMatcher("il foglio del visore") {
+    it.config.getOrNull(SemanticsProperties.PaneTitle) in setOf("File", "Lancio", "Eileen Collins", "Quaderno di campo")
+  }
 
   private fun sheetOpen(): Boolean = compose.onAllNodes(sheet, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 

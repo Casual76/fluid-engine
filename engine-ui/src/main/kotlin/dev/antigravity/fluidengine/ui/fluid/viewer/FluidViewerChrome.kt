@@ -82,13 +82,15 @@ data class FluidViewerStrings(
   val share: String = "Condividi",
   val actionFailed: String = "Impossibile completare l’azione",
   val pages: (Int) -> String = { if (it == 1) "1 pagina" else "$it pagine" },
-  val lines: (Int) -> String = { "$it righe" },
+  // R5 (visto nelle catture di C1): al singolare, come `pages` di R4. Prima «1 righe» sotto un testo di una riga.
+  val lines: (Int) -> String = { if (it == 1) "1 riga" else "$it righe" },
   val location: String = "Luogo",
   val coordinates: String = "Coordinate",
   val openMap: String = "Apri in Mappe",
   val chapters: String = "Capitoli",
   val more: String = "Altro",
-  val sheets: (Int) -> String = { "$it fogli" },
+  /** R5: al singolare, come [pages]; prima un CSV diceva «1 fogli». */
+  val sheets: (Int) -> String = { if (it == 1) "1 foglio" else "$it fogli" },
   /** F6C.19 · Le voci del menu del file ([FluidViewerFileActions]) e ciò che TalkBack dice del titolo che lo apre. */
   val copyFile: String = "Copia",
   val print: String = "Stampa",
@@ -230,8 +232,8 @@ internal fun BoxScope.ViewerChrome(
   val engineShare = fileActions?.shareItem.takeIf { sheet != null && count > 0 }
   val declarationBase = buildFluidToolbar(onBack) {
     var menu: List<ViewerFileEntry>? = null
-    // L'azione del tasto in alto a destra nel foglio: il foglio di condivisione dell'engine se il file ha un indirizzo,
-    // altrimenti il «Condividi» che l'app ha dato (nella barra, nelle azioni del file o in quelle del pannello).
+    // L'azione del tasto in alto a destra nel foglio: il «Condividi» della barra dell'app se c'è (R5), poi il foglio di
+    // condivisione dell'engine se il file ha un indirizzo, poi quello delle azioni del file o del pannello.
     var appShare: (() -> Unit)? = null
     var infoPlaced = false
     if (sheet != null) close(onBack, strings.close)
@@ -357,9 +359,10 @@ internal fun BoxScope.ViewerChrome(
       placement = if (sheet != null && !splitDock) FluidToolbarPlacement.BottomBar else FluidToolbarPlacement.Trailing,
       onClick = onInfo)
     if (sheet != null && tool == null && count > 0) {
+      // R5 (`review/R5/w2/sol.md` W2-S1): il «Condividi» che l'app mette nella sua barra vince sul foglio dell'engine.
       val shareClick: (() -> Unit)? = when {
-        engineShare != null -> ({ sharing = true })
         appShare != null -> appShare
+        engineShare != null -> ({ sharing = true })
         fileActions?.share != null -> fileActions.share
         else -> info?.actions?.firstOrNull { it.label == strings.share }?.onClick
       }
@@ -608,9 +611,19 @@ internal fun ViewerSystemBars(visible: Boolean, photo: Boolean, sheet: Boolean =
       controller.isAppearanceLightNavigationBars = navigationLight
     }
   }
+  // R5 (`review/R5/w2/opus.md` 6, la «vista per caso» di F7.33f): la maniglia dei gesti la copre anche il tema, come
+  // l'ora. Il tema rimette le barre a ogni cambio di configurazione (F6B.12): senza la copertura una rotazione col visore
+  // sopra una foto nera rimetteva la maniglia del tema chiaro, scura sul nero. Anche nel foglio, dove il visore governa solo
+  // questa barra.
+  val navigationSide = LocalFluidStatusBarSide.current
+  val navigationOwner = remember { Any() }
   LaunchedEffect(controller, visible, light) {
+    navigationSide?.coverNavigation(navigationOwner, light)
     controller.isAppearanceLightNavigationBars = light
     if (visible) controller.show(status or navigation) else controller.hide(status or navigation)
+  }
+  if (navigationSide != null) DisposableEffect(navigationSide, navigationOwner) {
+    onDispose { navigationSide.uncoverNavigation(navigationOwner) }
   }
   if (sheet) return
   val start by rememberUpdatedState(light)

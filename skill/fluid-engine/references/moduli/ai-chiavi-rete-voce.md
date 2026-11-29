@@ -27,6 +27,10 @@ Modello mentale in due frasi. **Una chiave e' un segreto che non esce mai da un 
 
 ## Forme di credenziale nei testi
 
+I nomi dei campi sensibili sono condivisi con la diagnostica. Riconoscono anche camelCase,
+trattini, chiave privata, passphrase, sessioni e cookie. Il ponte trattiene un campo o una
+intestazione incompleta finché arrivano i pezzi successivi.
+
 `AiCredentialText` è la sorgente comune per `AiMemoryPolicy.looksSecret` e `AiAssistRedaction`. Riconosce
 le chiavi con prefisso dei fornitori, GitHub e Stripe, JWT, Bearer anche in Base64 e i valori di campi come
 `api_key`, `Authorization`, `access_token`, `refresh_token` e `client_secret`. I prefissi delle chiavi
@@ -132,6 +136,7 @@ class AiSettingsStore(store: DataStore<Preferences>, defaults: AiSettingsDefault
   suspend fun setChatOrder(order: List<ProviderId>); suspend fun setSttOrder(order: List<ProviderId>)
   suspend fun setModel(provider: ProviderId, tier: ModelTier, model: String?)     // + setChatModel / setClassifierModel / setDeepModel / setSttModel
   suspend fun setOpenRouterFallbacks(models: List<String>); suspend fun setOpenRouterDataPolicy(policy: OpenRouterDataPolicy)
+  suspend fun setOpenRouterRouting(routing: OpenRouterRouting)          // 4.0, F9.10d: «piu' affidabile / piu' economico»
   suspend fun setThinking(level: ThinkingLevel); suspend fun setSpeakReplies(speak: Boolean); suspend fun setActionsEnabled(enabled: Boolean)
   suspend fun setConsentAccepted(atMillis: Long?); suspend fun markModelsRefreshed(provider: ProviderId, atMillis: Long)
 }
@@ -141,8 +146,14 @@ data class AiSettingsDefaults(
   val thinking: ThinkingLevel = ThinkingLevel.MEDIUM,
   val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
   val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder,
+  val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,   // 4.0, F9.10d
 )
 ```
+
+`AiSettings.openRouterRouting` (4.0, F9.10d, in coda): come OpenRouter sceglie il fornitore. `RELIABLE` (di serie) non chiede
+niente, e OpenRouter ordina i fornitori per qualita' delle chiamate agli strumenti (Auto Exacto) e bilancia il carico;
+`CHEAPEST` manda `provider.sort: "price"`, come faceva sempre l'engine prima della 4.0. La riga nelle impostazioni la mette
+l'app (in PampAI con F9.8), accanto a quella della politica sui dati.
 
 **Uso.**
 
@@ -173,7 +184,10 @@ val deep = s.model(ProviderId.GEMINI, ModelTier.DEEP) // null = la chat fa anche
 - **Un file e' aperto una volta sola per processo**: niente delegato dell'app sullo stesso file. Chi vuole un handle proprio usa `AiDataStores.open(file)` e passa il `DataStore` al costruttore (il costruttore a `DataStore` non e' cambiato).
 - `AiSettingsDefaults` vale solo per i campi che il file **non ha**: cambiare un default in una release non cambia l'utente che ha gia' scelto, ne' quello che aveva scelto il valore di serie (una scelta e' una scelta anche se uguale al default).
 - `AiSettings.enabled` e' **risolto**: non distingue «spento perche' l'ha spento» da «spento perche' non ha mai scelto». Per quello `enabledChosen`.
-- Il default del **router di Groq** (`AiDefaults.GROQ_CLASSIFIER`) non e' salvato: se il provider lo ritira, `reconcile` interviene solo allora (e scrive la scelta).
+- Il default del **router di Groq** (`AiDefaults.GROQ_CLASSIFIER`, `openai/gpt-oss-20b` dalla 4.0, F9.10j; prima `llama-3.1-8b-instant`, spento da Groq il
+  16/08/2026) non e' salvato: se il provider lo ritira, `reconcile` interviene solo allora (e scrive la scelta). Un telefono che aveva il Llama solo
+  come default passa a gpt-oss 20B con l'aggiornamento, senza scritture; uno che l'aveva **scelto** lo perde al primo riallineamento (non e' nel
+  catalogo) e torna al default.
 
 ## `AiKeyVerifier` e `ModelCatalogStore`
 
@@ -216,7 +230,7 @@ ProviderId.entries.forEach { launch { verifier.refreshIfStale(it) } }
   `Unauthorized` -> `Invalid`, qualunque altro `AiError` -> `Failed(e)`, altro -> `Failed(null)`. **Una chiave `Invalid` non viene cancellata**: resta salvata, non verificata.
 - `refreshIfStale`: **riallinea sempre** (`reconcile`) sul catalogo che ha in cache, anche se fresco: un telefono che ha verificato la chiave ieri non ripassa dalla rete, e senza questo una scelta finita su un modello da evitare ci resterebbe per sempre. Poi, se il catalogo ha piu' di un giorno (`AiKeyVerifier.DAY_MILLIS`) o `force`, lo riscarica (errore di rete -> si tiene la cache) e riallinea di nuovo.
 - **`reconcile`: i tre livelli seguono il catalogo.** Una scelta vale **finche' esiste nel catalogo e non e' da evitare**; altrimenti si riassegna il default di quel livello.
-  - **Chat**: OpenRouter -> i gratuiti preferiti con tool (`AiDefaults.OPENROUTER_CHAT_PREFERRED`), poi `OpenRouterCatalog.pickDefaultFree`, poi `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento), poi il primo non da evitare. Gemini -> l'ultimo flash (`latestGemini(ids, "flash")`). Groq (dalla 2.9.0) -> il default di codice se c'e'; se non c'e' piu', il modello con tool non piccolo, che ragiona, col contesto piu' grande.
+  - **Chat**: OpenRouter -> i gratuiti preferiti con tool (`AiDefaults.OPENROUTER_CHAT_PREFERRED`; dalla 4.0, F9.10j, in testa il router dei gratuiti `openrouter/free`), poi `OpenRouterCatalog.pickDefaultFree`, poi `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento), poi il primo non da evitare. Gemini -> l'ultimo flash (`latestGemini(ids, "flash")`). Groq (dalla 2.9.0) -> il default di codice se c'e'; se non c'e' piu', il modello con tool non piccolo, che ragiona, col contesto piu' grande.
   - **Router**: OpenRouter -> il primo di `AiDefaults.OPENROUTER_CLASSIFIER_PREFERRED` presente; Gemini -> l'ultimo `flash-lite`; Groq -> il default se c'e', altrimenti il primo dei piccoli (nome con `instant`, `8b`, `mini`, `nano`, `lite`, `1b`, `3b`), poi `openai/gpt-oss-20b`; se non c'e' nessuno **il router lo fa la chat** (2.8.1: prima il default sparito restava e ogni domanda cominciava con un 404).
   - **Profondo**: `TierDefaults.pickDeep` ([ai-provider.md](ai-provider.md)). Una scelta **da evitare** se ne va anche senza sostituto (il livello ricade sulla chat); una scelta **solo sparita dal catalogo** resta finche' non c'e' un sostituto (i gratuiti di OpenRouter vanno e vengono).
   - I default di codice di Groq **non si salvano**: tornare al default vuol dire togliere la scelta, cosi' il default segue l'engine.
@@ -280,7 +294,7 @@ http.postJsonStream(url, headers, body, chunkTimeoutMillis = 120_000, onHeaders 
 | `AiError.Unauthorized` | 401/403 (non di moderazione), o il 400 di Gemini «API key not valid» (`api key` / `api_key` nel messaggio): una chiave sbagliata non si maschera con un ripiego |
 | `AiError.RateLimited(retryAfterSec, rateLimit, freeModelCap)` | 429; `freeModelCap` per il tetto giornaliero dei modelli gratuiti di OpenRouter (merita una frase sua) |
 | `AiError.Server(code)` | 5xx, 408, e qualunque risposta non 2xx senza una categoria migliore |
-| `AiError.BadRequest(code, reason)` | gli altri 4xx e i rifiuti dentro un 200; `reason` e' un `BadReason` |
+| `AiError.BadRequest(code, reason)` | gli altri 4xx e i rifiuti dentro un 200; `reason` e' un `BadReason`. Dalla 4.0 (F9.10g) `failedGeneration`: per un `tool_use_failed`, la chiamata che il modello aveva scritto (`failed_generation` di Groq, anche dentro `metadata.raw` di OpenRouter), corta e senza chiavi |
 | `AiError.Network`, `AiError.Timeout` | eccezioni di rete / di lettura |
 | `AiError.Parse` | un 2xx che non si capisce: JSON rotto, struttura inattesa |
 
@@ -418,7 +432,7 @@ class Transcriber(providers: suspend () -> List<ReadyProvider>) {
 - `AiKeyStoreTest`: salvare la **prima** chiave non esplode; una chiave nuova cancella la verifica della vecchia; togliere una chiave assente e' tranquillo; una chiave che il Keystore non legge piu' si toglie da sola.
 - `AiSettingsDefaultsTest`: i default di serie sono quelli di sempre; un valore assente vale il default dell'app e uno scritto vale la scelta (anche se uguale al default); `enableIfNeverChosen` accende una volta sola e non fa tornare acceso chi ha spento; leggere i default non scrive; un file di impostazioni o di chiavi **corrotto** riparte e si puo' riscrivere; `AiDataStores.open` e il costruttore da un `DataStore` gia' aperto.
 - `AiSettingsStoreTest`: l'ordine salvato accoda i provider che non nomina; i default dei modelli seguono le decisioni di prodotto e il profondo viene dal catalogo.
-- `AvoidListTest` e `GroqReconcileTest`: la lista da evitare, una scelta su un modello da evitare che si sostituisce al riallineamento (anche con il catalogo fresco, anche senza client), il default di Groq ritirato che si sostituisce, il router di Groq senza candidati che cade sulla chat, `markUnavailable` che esclude un modello che il catalogo elenca ancora.
+- `AvoidListTest` e `GroqReconcileTest`: la lista da evitare, una scelta su un modello da evitare che si sostituisce al riallineamento (anche con il catalogo fresco, anche senza client), il default di Groq ritirato che si sostituisce, il router di Groq senza candidati che cade sulla chat, `markUnavailable` che esclude un modello che il catalogo elenca ancora. F9.10j: il router di serie e' fra i modelli che Groq offriva il 29/11/2026, e col catalogo di quel giorno il riallineamento non scrive niente. `OpenRouterFreeRouterTest` (F9.10j): col pezzo dell'elenco pubblico di OpenRouter del 29/11 la chat senza scelta e' `openrouter/free`, il profondo Nemotron 3 Ultra, il router Gemma 4 26B; una scelta sul MiniMax gratuito sparito passa al router; una scelta ancora valida (anche se era automatica) resta.
 - `AiErrorMapperTest`: `retry-after` da header, da frase di Groq, da `RetryInfo` di Gemini; il tetto giornaliero dei gratuiti; la chiave sbagliata in tutte le forme; `tool_use_failed`, modello sparito, contesto troppo lungo (413 compreso) nei tre dialetti; la moderazione che non e' una chiave sbagliata; i dettagli corti e senza chiavi; un errore dentro uno stream aperto.
 - `AiHttpServerTest` (server locale): corpo e header, 429 con `Retry-After`, stream evento per evento fino a `[DONE]`, header prima del primo evento, **la cancellazione chiude la connessione dal lato del server**, il timeout per lettura di un server muto, il multipart, un 200 non JSON come `Parse`. `StreamTimeoutTest`: il timeout lungo vs corto, il timeout della richiesta fino alla socket.
 - `SseParserTest`, `MultipartBodyTest`: eventi, commenti, righe multiple, `\r` finale, flush; preludio ed epilogo, boundary nei campi rifiutato.

@@ -44,6 +44,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -94,6 +95,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerCustomScope
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFind
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileActions
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoAction
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoProvider
@@ -175,6 +177,7 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   var folder by rememberSaveable { mutableStateOf("") }
   var sort by rememberSaveable { mutableStateOf(ArchiveSort.Name) }
   var filter by rememberSaveable { mutableStateOf(ArchiveFilter.All) }
+  ArchiveRestoresPreview(session)
   val menu = session.pageMenu
   LaunchedEffect(index) {
     if (folder.isNotEmpty() && index.tree.children(folder.substringBeforeLast('/', "")).none { it.path == folder }) folder = ""
@@ -307,7 +310,10 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
             ?.let { FluidViewerInfoAction(strings.openWith, it) },
         ))
       }) {
+        // R5 (`review/R5/w2/sol.md` W2-S2, `opus.md` 3): in alto a destra condividi, col file della voce; con lui
+        // «Apri nell'app predefinita» e «Salva in File» del foglio di condivisione.
         FluidFileViewer(count = 1, initial = 0, content = { document.content }, onBack = session::dismissPreview,
+          fileActions = { FluidViewerFileActions(shareItem = session.previewShare) },
           onDismissRequest = session::dismissPreview, modifier = Modifier.fillMaxSize())
       }
     }
@@ -315,11 +321,38 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
     // chiude il documento a uscita finita. Senza un host dei modali (una prova del modulo da sola) resta la finestra di
     // prima con la sovrapposizione.
     if (LocalFluidGlassModalHostState.current != null) {
-      androidx.compose.runtime.key(document) { preview() }
+      // R5: la chiave è la voce, non il documento (che dopo la ricreazione è un altro): lo stato del foglio si ritrova.
+      androidx.compose.runtime.key(session.previewItem?.ordinal ?: document) { preview() }
     } else {
       Dialog(session::dismissPreview, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         preview()
       }
+    }
+  }
+}
+
+/**
+ * R5 (`review/R5/w2/sol.md` W2-S3, `opus.md` 5) · La voce aperta nel foglio resta aperta quando Android rifà l'attività
+ * (una rotazione in un'app senza `configChanges`, il tema, «Non conservare attività»): si salvano il suo ordinale e il suo
+ * percorso, e la sessione nuova (l'archivio riaperto) la riapre, fuori dal thread UI, se c'è ancora uguale. Una voce
+ * protetta da password non si riapre: la password non si salva, e la domanda non deve comparire da sola dopo una rotazione.
+ * Prima tornava la lista dell'archivio.
+ */
+@Composable
+private fun ArchiveRestoresPreview(session: ArchiveSession) {
+  var saved by rememberSaveable { mutableStateOf<Pair<Int, String>?>(null) }
+  LaunchedEffect(session) {
+    val entry = saved
+    if (entry != null && session.previewItem == null) {
+      val item = session.index.items.firstOrNull { it.ordinal == entry.first && it.path == entry.second }
+      if (item != null && !item.encrypted && !session.index.sevenZipFallback && session.canOpen(item)) session.requestOpen(item)
+      else saved = null
+    }
+    var last = session.previewItem
+    snapshotFlow { session.previewItem }.collect { item ->
+      if (item != null) saved = item.ordinal to item.path
+      else if (last != null) saved = null
+      last = item
     }
   }
 }

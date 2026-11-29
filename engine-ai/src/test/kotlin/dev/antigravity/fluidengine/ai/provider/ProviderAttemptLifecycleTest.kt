@@ -154,7 +154,8 @@ class ProviderAttemptLifecycleTest {
       p.stream(request(ledger).copy(webSearch = true)).collect()
       assertTrue(ledger.admitted.all { it.webSearch && it.webSearchMaxResults == null && it.inputTokenUpperBound == null })
       assertEquals(3, ledger.settled.size)
-      assertEquals(listOf("medium", "low", "medium"), ledger.admitted.map { it.dispatch.effective })
+      // F9.10d: il ripiego che ha funzionato si ricorda per quel modello, e lo stream dopo parte gia' basso.
+      assertEquals(listOf("medium", "low", "low"), ledger.admitted.map { it.dispatch.effective })
       assertEquals(listOf(ProviderAttemptOutcome.FAILED, ProviderAttemptOutcome.SUCCESS, ProviderAttemptOutcome.SUCCESS), ledger.settled.map { it.outcome })
       assertEquals(5, ledger.settled.last().usage?.totalTokens)
     }

@@ -291,13 +291,22 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     tidyConversations()
   }
 
-  /** Toglie tutte le notifiche del filo [thread], anche quelle che aspettano il riepilogo. */
+  /**
+   * Toglie tutte le notifiche del filo [thread]: quelle a schermo, anche se arrivate col riepilogo, e quelle che lo
+   * aspettano ancora.
+   */
   fun cancelThread(thread: String) = onMain {
     val key = ThreadGroupPrefix + thread
     gate.cancel("sum/$key")
     gate.cancelGroup(thread)
     digestPublished.values.removeAll { it.thread == thread }
-    active().filter { it.notification.group == key }.forEach { poster.cancel(it.tag, it.id) }
+    val onScreen = active()
+    onScreen.filter { it.notification.group == key }.forEach { poster.cancel(it.tag, it.id) }
+    // R5 · C5 (W4 Sol 1): consegnate dal riepilogo stanno nel suo gruppo, e il filo lo dicono i loro extra (anche a un
+    // processo nuovo). Se ne vanno anche loro, e il riassunto del riepilogo dice solo ciò che resta.
+    val fromDigest = onScreen.filter { it.notification.group == DigestGroup && it.notification.extras.getString(ExtraThread) == thread }
+    fromDigest.forEach { poster.cancel(it.tag, it.id) }
+    if (fromDigest.isNotEmpty()) summaryLater(DigestGroup)
     store.update { it.copy(digestQueue = it.digestQueue.filterNot { q -> q.thread == thread }) }
     centerImpl.refreshSettings()
     tidyConversations()
@@ -482,6 +491,9 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       // Il segno per i riassunti: non devono ripetere ciò che la notifica nasconde (R2, n. 9).
       builder.addExtras(Bundle().apply { putBoolean(ExtraSensitive, true) })
     }
+    // Il filo resta scritto nella notifica (R5 · C5): consegnata dal riepilogo sta nel suo gruppo, e `cancelThread` la
+    // ritrova lo stesso, anche dopo un processo nuovo.
+    message.thread?.let { builder.addExtras(Bundle().apply { putString(ExtraThread, it) }) }
     if (group != null) {
       builder.setGroup(group)
       // Un figlio della raffica tace: suona il primo, il riassunto non suona mai (GROUP_ALERT_CHILDREN).
@@ -514,9 +526,13 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    * Il riassunto del filo [group]: con due o più notifiche a schermo, una notifica che le raccoglie («3 nuovi voti», la
    * frase del canale), che non suona mai; con una sola, niente riassunto.
    */
-  /** Il riassunto passa anche lui dalla porta del ritmo: tre messaggi in raffica ne chiedono uno solo, l'ultimo. */
+  /**
+   * Il riassunto passa anche lui dalla porta del ritmo: tre messaggi in raffica ne chiedono uno solo, l'ultimo. Il gruppo
+   * del riepilogo ha il suo riassunto ([refreshDigestSummary]): prima una notifica tolta dal riepilogo gliene faceva
+   * pubblicare un secondo, «di filo», nello stesso gruppo (R5 · C5).
+   */
   private fun summaryLater(group: String) {
-    gate.submit("sum/$group") { refreshSummary(group, alert = false) }
+    gate.submit("sum/$group") { if (group == DigestGroup) refreshDigestSummary() else refreshSummary(group, alert = false) }
   }
 
   private fun refreshSummary(group: String, alert: Boolean) {
@@ -585,7 +601,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    * Dalla coda esce solo ciò che è stato pubblicato davvero, una notifica alla volta, al turno della porta del ritmo (R2,
    * review `muse-f8-prime`, n. 12: prima la coda si svuotava subito, e con le notifiche spente, o col processo morto a
    * metà, le attese erano perse). Con le notifiche (o il canale) spente restano in coda per il riepilogo dopo; una
-   * notifica di un canale che l'app non dichiara più si toglie, perché non potrebbe uscire mai.
+   * notifica di un canale che l'app non dichiara più si toglie, perché non potrebbe uscire mai. Col riepilogo spento
+   * conta solo il canale del messaggio, non quello del riepilogo (R5 · C5).
    */
   internal fun deliverDigest() = onMain {
     val queue = store.read().digestQueue.filter { channel(it.channel) != null }
@@ -600,7 +617,10 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     ready.forEach { message ->
       val channel = channel(message.channel)!!
       gate.submit("msg/${message.id}", group = message.thread) {
-        if (!canPost(channel.id) || !channelAllowed(FluidNotifyChannel.DigestId)) return@submit
+        // Col riepilogo acceso aspetta anche il canale «Riepilogo» (Muse A). Spento, quel canale non conta più (R5 · C5,
+        // W4 Sol 2): ciò che aspettava esce sul canale del messaggio, in silenzio, invece di restare in coda per sempre.
+        val needsDigestChannel = store.read().digestEnabled
+        if (!canPost(channel.id) || (needsDigestChannel && !channelAllowed(FluidNotifyChannel.DigestId))) return@submit
         poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, DigestGroup, alert = false))
         digestPublished[message.id] = message
         // Uscita: via dalla coda (solo questa versione: una più nuova con lo stesso id arrivata nel frattempo resta).
@@ -619,23 +639,52 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
 
   private fun showDigestSummary(shown: List<FluidNotifyMessage>) {
     fun channelName(message: FluidNotifyMessage) = channel(message.channel)?.name ?: config.labels.digestChannel
-    val style = NotificationCompat.InboxStyle()
-    shown.takeLast(InboxLines).reversed().forEach { message ->
-      style.addLine(if (message.sensitive) channelName(message) else listOfNotNull(message.title, message.text).joinToString(" · "))
+    val lines = shown.takeLast(InboxLines).reversed().map { message ->
+      if (message.sensitive) channelName(message) else listOfNotNull(message.title, message.text).joinToString(" · ")
     }
-    val title = config.labels.digestTitle(shown.size)
     val last = shown.last()
+    postDigestSummary(lines, shown.size, if (last.sensitive) channelName(last) else last.title, shown.any { it.sensitive }, alert = true)
+  }
+
+  /**
+   * R5 · C5 (W4 Sol 1): il riassunto del riepilogo già consegnato, dopo che una sua notifica se n'è andata (`cancel`,
+   * `cancelThread`, un tasto, una risposta): dice le notifiche ancora a schermo, senza suonare, e senza più notifiche se
+   * ne va. Non nasce se non c'era (l'utente l'ha tolto, o il suo canale era spento); se il giro del riepilogo deve ancora
+   * pubblicare il suo, lo fa lui. Sul principale, al turno della porta del ritmo.
+   */
+  private fun refreshDigestSummary() {
+    if (gate.isWaiting("digest")) return
+    val onScreen = active()
+    if (onScreen.none { it.tag == DigestTag && it.id == SummaryNotificationId }) return
+    val children = onScreen.filter {
+      it.notification.group == DigestGroup && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+    }.map { it.notification }.sortedByDescending { it.`when` }
+    if (children.isEmpty()) {
+      poster.cancel(DigestTag, SummaryNotificationId)
+      return
+    }
+    val newest = children.first()
+    val text = if (newest.isSensitive()) publicTitle(newest) else newest.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)
+    postDigestSummary(children.take(InboxLines).map { summaryLine(it) }, children.size, text, children.any { it.isSensitive() }, alert = false)
+  }
+
+  /** Pubblica il riassunto del riepilogo: [lines] dalla più recente; suona una volta solo se [alert]. */
+  private fun postDigestSummary(lines: List<CharSequence>, count: Int, text: CharSequence?, sensitive: Boolean, alert: Boolean) {
+    val style = NotificationCompat.InboxStyle()
+    lines.forEach { style.addLine(it) }
+    val title = config.labels.digestTitle(count)
     val builder = NotificationCompat.Builder(context, FluidNotifyChannel.DigestId)
       .setSmallIcon(smallIcon())
       .setContentTitle(title)
-      .setContentText(if (last.sensitive) channelName(last) else last.title)
+      .setContentText(text)
       .setStyle(style.setBigContentTitle(title))
       .setGroup(DigestGroup)
       .setGroupSummary(true)
-      .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+      .setGroupAlertBehavior(if (alert) NotificationCompat.GROUP_ALERT_SUMMARY else NotificationCompat.GROUP_ALERT_CHILDREN)
+      .setOnlyAlertOnce(!alert)
       .setAutoCancel(true)
       .setContentIntent(openIntent(null, "digest"))
-    if (shown.any { it.sensitive }) protect(builder, FluidNotifyChannel.DigestId, config.labels.digestChannel, shown.size)
+    if (sensitive) protect(builder, FluidNotifyChannel.DigestId, config.labels.digestChannel, count)
     poster.notify(DigestTag, SummaryNotificationId, builder.build())
   }
 
@@ -837,6 +886,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     internal const val ReplyKey = "fluid.reply"
     /** Il segno, negli extra di una notifica dell'engine, che il suo contenuto è sensibile (per i riassunti). */
     internal const val ExtraSensitive = "fluid.sensitive"
+    /** Negli extra di una notifica dell'engine: il suo filo, anche quando sta nel gruppo del riepilogo (R5 · C5). */
+    internal const val ExtraThread = "fluid.thread"
     /** Il prefisso delle scorciatoie delle conversazioni dell'engine: le altre sono dell'app, e non si toccano. */
     internal const val ConversationShortcutPrefix = "fluid.person/"
     /** Negli extra di una scorciatoia di conversazione: quando l'ha usata l'ultima notifica (per il tetto). */

@@ -227,7 +227,14 @@ class R4MuseP3UiTest {
     assertEquals("Indietro a metà salvataggio arriva all'attività, che si chiuderebbe", 0, reachedTheActivity)
     assertEquals(0, closed)
     gate.complete(Unit)
-    compose.waitUntil(5_000) { closed == 1 }
+    // R5 (C2): il salvataggio finisce nella sessione dell'arrivo (`Dispatchers.Main` del ViewModel), fuori dall'orologio
+    // di Compose: sotto Robolectric il looper principale e le notifiche dello snapshot si fanno girare a mano, come in
+    // `R4AttachmentStripTest`.
+    compose.waitUntil(5_000) {
+      shadowOf(Looper.getMainLooper()).idle()
+      Snapshot.sendApplyNotifications()
+      closed == 1
+    }
     assertEquals(1, saved)
     assertFalse("il salvataggio non si cancella", cancelled)
     // Finito il salvataggio, Indietro torna all'attività come sempre.

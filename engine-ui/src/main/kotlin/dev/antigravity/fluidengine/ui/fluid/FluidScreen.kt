@@ -1426,7 +1426,10 @@ private fun FluidScreenLayout(
     LocalFluidCanvasBackdrop provides canvasBackdrop,
     LocalFluidGlassQuality provides glassQuality,
     LocalFluidScreenBottomEdges provides bottomEdges,
-    LocalFluidScreenChrome provides (pageChrome ?: enclosingChrome),
+    // M5b: la chrome della finestra anche mentre la schermata è solo preparata (una scheda nascosta di `FluidTabPages`, la
+    // pagina sotto in `FluidPageHost`): il locale è statico, e cambiarlo a ogni cambio di scheda ricomponeva da capo tutta
+    // la schermata. Le schermate annidate non la servono comunque: preparate anche loro, non registrano niente.
+    LocalFluidScreenChrome provides (LocalFluidChromeController.current ?: enclosingChrome),
     LocalFluidKeyboardDock provides keyboardDock,
   ) {
   Box(
@@ -1508,7 +1511,8 @@ private fun FluidScreenLayout(
               fontScale = density.fontScale,
               reducedMotion = reducedMotion,
               selector = titleSelector,
-              vivid = ambient?.live != null,
+              // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
+              vivid = vividCanvas,
             )
           }
         }
@@ -1636,7 +1640,8 @@ private fun FluidScreenLayout(
               fontScale = density.fontScale,
               reducedMotion = reducedMotion,
               selector = titleSelector,
-              vivid = ambient?.live != null,
+              // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
+              vivid = vividCanvas,
             )
           }
         }

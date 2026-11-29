@@ -457,7 +457,8 @@ accende mentre il testo sta arrivando, le parole in attesa entrano subito (R2). 
 |---|---|
 | un numero che cambia (saldo, contatore, percentuale, media) | `FluidNumericText(text, value)` o `FluidNumericText(value)` |
 | un testo che arriva da un modello, carattere per carattere | `FluidMarkdown(streaming = true)` o `FluidRevealingText` (sfocati di serie) |
-| un testo che compare intero o cambia, riga per riga | `FluidArrivingText(text)` |
+| un testo che compare intero o cambia (compare e basta, il vecchio va via di colpo) | `FluidArrivingText(text)` |
+| le parole di una dettatura, che compaiono subito | `FluidRevealingText(arrival = FluidTextArrival.Dictation)` |
 | un paragrafo lungo chiuso a N righe con «altro» | `FluidExpandableText(text, collapsedMaxLines = 3)` |
 | il tempo che manca, da cronometro | `FluidTimerText(endsAt)`; in una capsula con l'anello `FluidCountdownBadge(endsAt, total = …)` |
 | «2 min fa» che si aggiorna da solo | `FluidRelativeText(instant)`, con `FluidLiveClockProvider` una volta per pagina |
@@ -507,12 +508,14 @@ decimali che cambia il corpo si allinea comunque da destra.
 
 **Cos'è.** Il primitivo riusabile del testo che arriva, per il testo che si espande **e** per il testo generato da PampAI:
 un pezzo alla volta (`FluidTextArrivalUnit.Character` di serie, `Word` o `Line`), sfocato che si mette a fuoco e sale di un
-soffio.
+soffio; oppure tutto insieme, senza animazione (`Whole`: il testo che compare intero).
 
-**Firma essenziale.** `FluidTextArrival(unit = Character, staggerMillis = 16, maxSpreadMillis = 200, blur = true, peakBlur = 0.20f, lagMillis = 16, exit = FluidTextExit.Blur)`
-con i preset `FluidTextArrival.Streaming` (caratteri, passo 16 ms, al più 200 ms indietro), `FluidTextArrival.Lines` (righe,
-passo 55 ms, al più 440 ms) e `FluidTextArrival.Fade` (la dissolvenza ferma di prima); `FluidTextExit.Blur` / `Cut`;
-`FluidArrivingText(text, modifier, style, color, animateFirst = true, arrival = FluidTextArrival.Lines)`.
+**Firma essenziale.** `FluidTextArrival(unit = Character, staggerMillis = 16, maxSpreadMillis = 200, blur = true, peakBlur = 0.20f, lagMillis = 16, exit = FluidTextExit.Blur, rise = FluidTextMotion.ArrivalRise /* 0,1 */, waitForWord = true)`
+con i preset `FluidTextArrival.Streaming` (caratteri, passo 16 ms, al più 200 ms indietro), `FluidTextArrival.Dictation`
+(come `Streaming`, ma l'ultima parola non aspetta: la dettatura), `FluidTextArrival.Whole` (tutto insieme, senza animazione:
+il testo che compare intero; il vecchio va via di colpo), `FluidTextArrival.Lines` (righe, passo 55 ms, al più 440 ms, per chi lo chiede apposta) e
+`FluidTextArrival.Fade` (la dissolvenza ferma di prima, senza salita); `FluidTextExit.Blur` / `Cut`;
+`FluidArrivingText(text, modifier, style, color, animateFirst = true, arrival = FluidTextArrival.Whole)`.
 
 **Comportamento (M7, 28 novembre 2026).** Il riferimento è l'effetto di comparsa del testo di Apple (WWDC24 10151,
 `AppearanceEffectRenderer`, un glifo alla volta), con le scelte di Alessio:
@@ -522,15 +525,27 @@ passo 55 ms, al più 440 ms) e `FluidTextArrival.Fade` (la dissolvenza ferma di 
   parola erano ~65 veri. Le righe: 380 ms veri.
 - **Una copia sola.** Il carattere vero resta nascosto finché non è a fuoco; in volo si vede solo la sua copia sfocata, con la
   sua opacità. Fino a M7 c'erano due copie (nitida e sfocata) e a metà la parola era più scura di quella finita.
-- **Sale di un soffio, non scende**: parte 0,1 del corpo sotto il suo posto (4–5 px a 16 sp sul telefono) e sale con una
-  molla senza rimbalzo (0,35 s). Apple la fa scendere dalla discesa del carattere; Alessio la vuole che sale.
+- **Sale di un soffio, non scende**: parte `rise` del corpo sotto il suo posto e sale con una molla senza rimbalzo (0,35 s).
+  Apple la fa scendere dalla discesa del carattere; Alessio la vuole che sale. **Quanto sale lo sceglie l'app** (M7b, 29/11):
+  **0,1** di serie (`FluidTextMotion.ArrivalRise`, 4–5 px a 16 sp sul telefono) per ciò che arriva svelto, le risposte di
+  Aria e il testo che arriva a pezzi; **0,2** (`FluidTextMotion.ArrivalRiseSlow`, 8–9 px) per gli elementi che devono
+  apparire più lentamente; 0 arriva fermo. Esempio: `FluidTextArrival.Streaming.copy(rise = FluidTextMotion.ArrivalRiseSlow)`.
 - **Chi aspetta non si vede.** Un carattere non ancora nato non si disegna (fino a M7 le parole in attesa erano già grigie).
 - **In ordine, a distanze uguali.** Al più un carattere ogni 16 ms; se ne arrivano tanti, il passo si stringe perché ognuno
   esca entro 200 ms dal suo arrivo (un pezzo di 60 caratteri non nasce più tutto insieme in fondo).
 - **Il ritardo, scelto dall'app** (`lagMillis`): il testo mostrato resta un poco indietro rispetto a quello arrivato. Di serie
   16 ms; in più, finché il testo arriva, **l'ultima parola a metà aspetta la sua fine** (al più 200 ms), così non compare su
   una riga per saltare sull'altra. PampAI può chiedere 300 ms per avere il Markdown già calcolato quando il testo appare.
-- **Il testo che cambia, scelto dall'app** (`exit`): di serie il vecchio **esce sfocandosi** (con le curve di chi esce nel
+- **La dettatura compare subito** (M7b, 29/11): `waitForWord = false` (`FluidTextArrival.Dictation`) non fa aspettare
+  l'ultima parola, perché il riconoscitore manda parole intere. La usa `FluidComposerVoiceLine` di `engine-ai-ui`.
+- **Il testo che compare tutto in una volta non ha animazione** (M7b, 29/11, Alessio: «se compare tutto in una volta, non
+  ha animazione»): `FluidArrivingText` e `FluidExpandableText` usano di serie `FluidTextArrival.Whole`, e il testo nuovo
+  (una descrizione caricata, «Cambia», il resto dopo «altro») **compare e basta**. **Anche il vecchio va via di colpo**:
+  `Whole` ha `exit = FluidTextExit.Cut` (scelta A di Alessio, 29/11 13:00). Con l'uscita sfocata il vecchio restava nitido
+  per i primi ~80 ms sopra il nuovo già pieno, e si leggevano due testi uno sopra l'altro. L'app può chiederla lo stesso
+  (`Whole.copy(exit = FluidTextExit.Blur)`). Le righe che arrivano una dopo l'altra (fino alla M7 il default) restano con
+  `arrival = FluidTextArrival.Lines`.
+- **Il testo che cambia, scelto dall'app** (`exit`): di serie (tranne `Whole`) il vecchio **esce sfocandosi** (con le curve di chi esce nel
   contenuto che cambia identità di R7, `FluidTextMotion.exitOpacity` ed `exitBlur`: sfocato al massimo a 150 ms, sparito a
   200; dal primo carattere diverso e fin dove si vedeva) mentre entra il nuovo; `FluidTextExit.Cut` lo fa sparire di colpo (una
   risposta rigenerata).
@@ -543,8 +558,8 @@ ogni gruppo è un livello **piccolo**, grande quanto le sue righe più il margin
 suo gradino, con l'opacità di ogni carattere stampata in `DstIn` sulla sua cella. Niente ritagli a path (le maschere della
 CPU), niente layer fuori schermo grande quanto il paragrafo (che tagliava l'alone sopra la prima riga e sotto l'ultima), e
 `Layout.draw` di Android disegna solo le righe che toccano il ritaglio. Il costo è misurato in `M7TextCostTest`. I livelli ci
-sono solo mentre qualcosa arriva; da fermo il testo non ridisegna. `FluidArrivingText` fa arrivare il testo nuovo dal primo
-carattere diverso; ciò che resta uguale non si muove.
+sono solo mentre qualcosa arriva; da fermo il testo non ridisegna. `FluidArrivingText` cambia il testo dal primo carattere
+diverso (di serie il nuovo compare e basta, con `Lines` arriva riga per riga); ciò che resta uguale non si muove.
 
 **Trappole.** La sfocatura vuole Android 12 (`RenderEffect`): sotto restano la dissolvenza e la salita. Non si disegna la
 sagoma dei glifi: `TextLayoutResult.getPathForRange` dà il riquadro della selezione (il primo giro sul Tab S9 ha mostrato
@@ -558,13 +573,14 @@ carattere è a fuoco, non durante l'arrivo.
 **Cos'è.** Un paragrafo chiuso a N righe con «altro» in fondo all'ultima riga, come le descrizioni e le novità dell'App
 Store (in SwiftUI non c'è: l'App Store lo fa con `lineLimit`).
 
-**Firma essenziale.** `FluidExpandableText(text: String | AnnotatedString, modifier, collapsedMaxLines = 3, style = bodyLarge, color, moreLabel = «altro», moreColor = primary, collapsible = false, arrival = FluidTextArrival.Lines, onExpandedChange)`.
+**Firma essenziale.** `FluidExpandableText(text: String | AnnotatedString, modifier, collapsedMaxLines = 3, style = bodyLarge, color, moreLabel = «altro», moreColor = primary, collapsible = false, arrival = FluidTextArrival.Whole, onExpandedChange)`.
 
 **Comportamento.** Il taglio si misura sul layout vero (una volta per larghezza, testo e stile): «… altro» sta nell'ultima
 riga senza coprire il testo, e se la misura del pezzo e dell'insieme non coincidono al pixel si toglie una lettera piuttosto
 che mandare «altro» a capo. Il taglio cade sempre fra due grafemi interi (R2): un emoji o una lettera con l'accento unito non
 si spezzano più prima di «… altro». Un tocco apre il paragrafo sul posto: l'altezza cresce con una molla senza rimbalzo (0,5 s) e il
-resto **arriva riga per riga, sfocato** (lo stesso arrivo del testo di PampAI). Un tocco su un link apre il link, non il
+resto **compare e basta** (M7b, scelta di Alessio del 29/11: «se compare tutto in una volta, non ha animazione»), e «…
+altro» va via di colpo; `arrival = FluidTextArrival.Lines` rifà le righe che arrivano. Un tocco su un link apre il link, non il
 paragrafo. Lo stato si salva; TalkBack ha «Espandi» sul paragrafo e lo stato «Testo ridotto» / «Testo intero». Aperto resta
 aperto, come nell'App Store; `collapsible = true` lo richiude.
 
@@ -711,6 +727,14 @@ FluidFileViewer(count = 1, content = { FluidViewerContent.Image(ratio) {
   (`FluidGlassContainer`) resta nel layout: lì il pomello è un pezzo che il contenitore disegna dove dice il layout.
 - Ferma, non ridisegna: il taglio si legge nel disegno. Mossa dal dito non si ricompone (R1): linea, taglio e maniglia si
   leggono nel disegno e nella posa, e le capsule cambiano solo quando la tendina passa la loro soglia.
+- **Il pomello è vetro limpido** (R5, `FluidGlass.Clear` senza fondale): nessun fondale contiene la foto (nel visore non
+  ce n'è, nell'editor c'è solo il fondo della pagina, apposta), e col vetro di serie il pomello era un disco lattiginoso nel
+  visore e del colore della pagina nell'editor. Il limpido lascia vedere la foto sotto, scurita del 35% (HIG), col bordo e
+  la luce del vetro. È la raccomandazione in attesa della risposta di Alessio: la scelta sta in un blocco solo
+  (`beforeAfterKnobGlass` in `FluidBeforeAfter.kt`).
+- **Assoluta in ogni lingua** (R5): «prima» a sinistra e «dopo» a destra anche in arabo o in ebraico, come la linea e il
+  taglio; il pomello e le capsule seguono la linea (prima, da destra a sinistra, il pomello partiva dall'angolo destro e
+  finiva fuori dalla foto, e «Prima» stava sopra la foto «dopo»).
 
 **Non usarlo quando.** Le due immagini non sono la stessa inquadratura (allinea prima), o serve solo «com'era» mentre si
 modifica (tieni premuto nell'editor).

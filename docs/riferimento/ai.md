@@ -35,21 +35,45 @@ enum class RegistroGroup(override val id: String, override val statusKey: String
 class VotiMediaTool : AiTool<AssistantToolContext> {
   override val name = "voti_media"
   override val group = RegistroGroup.VOTI
-  override val description = "La media dei voti, per materia o in tutto, in un periodo"
-  override val parameters = Schema.obj(mapOf("materia" to Schema.str("nome della materia, vuoto per tutte")))
+  override val description = "La media dei voti di una materia, o di tutte, nel periodo scelto. Usalo per le domande " +
+    "sulla media o sull'andamento («che media ho in latino?», «come sto andando questo quadrimestre?»); per l'elenco " +
+    "dei singoli voti c'e' voti_elenco. Risponde con la media e il numero di voti su cui e' calcolata."
+  override val parameters = Schema.obj(
+    mapOf(
+      "materia" to Schema.str("il nome della materia come nel registro (es. \"latino\"); vuoto per tutte"),
+      "periodo" to Schema.str("il primo o il secondo quadrimestre, o l'anno intero", enum = listOf("primo", "secondo", "anno")),
+    ),
+    required = listOf("periodo"),
+  )
 
   override suspend fun run(args: JsonObject, ctx: AssistantToolContext): ToolOutput = ToolText.output {
     val subject = args.str("materia")
     line("materia", subject ?: "tutte")
-    line("media", ctx.gradeMath.average(subject))
+    line("media", ctx.gradeMath.average(subject, args.str("periodo")))
   }
 }
 ```
 
-- Nomi e parametri **nella lingua dei tool** (italiano nelle app Pampa), brevi: ogni parola dello
-  schema costa token a ogni giro.
+- **La descrizione e' la parte piu' importante dello strumento** (4.0, F9.10g): e' quello che il modello
+  legge per scegliere, e tutti i fornitori dicono che conta piu' di ogni altra cosa (Anthropic: «di gran
+  lunga il fattore piu' importante»). Dice cosa fa, **quando** usarlo e quando no (se c'e' uno strumento
+  vicino, lo nomina), cosa restituisce, e un esempio di domanda. Tre o quattro frasi vanno bene: con la
+  cache dei prompt uno schema che non cambia costa poco, mentre una chiamata sbagliata costa un giro intero.
+- **I parametri** hanno una descrizione con il formato e l'unita' («data, AAAA-MM-GG», «in euro»), un
+  `enum` quando i valori sono pochi, e quelli senza cui lo strumento non lavora stanno in `required`. I
+  campi per la macchina (cursori, impronte, id interni, «aggiorna») non si mostrano al modello se non deve
+  sceglierli lui: ogni parametro in piu' e' un'occasione di sbagliare gli argomenti.
+- Nomi e parametri **nella lingua dei tool** (italiano nelle app Pampa), con il prefisso dell'app o
+  dell'area (`voti_media`, `meteo_domani`): il nome si legge accanto agli altri, in un elenco lungo.
+- **Testi stabili**: una descrizione che cambia da una domanda all'altra (un'ora, un conteggio, una data)
+  rompe la cache dei prompt di tutto quello che viene dopo. Il dato che cambia va nel risultato.
 - Il risultato e' testo `chiave: valore`, mai JSON verboso, entro `ToolText.MAX_CHARS`; il tool
-  taglia le sue liste prima, `ToolText.limit` e' l'ultimo argine.
+  taglia le sue liste prima, `ToolText.limit` e' l'ultimo argine. Dalla 4.0 (F9.10g) il segno del taglio
+  che arriva al modello dice anche come avere il resto («… (altre 12 righe omesse: per il resto richiama lo
+  strumento con una richiesta piu' stretta o, se lo permette, chiedi la parte dopo)»); un tool che pagina
+  dichiara `ToolPagination(nextCursor, hasMore)`, e la riga in coda del risultato da' al modello il cursore.
+- Argomenti che non sono un oggetto JSON non arrivano al tool (4.0, F9.10g): l'orchestratore risponde lui
+  al modello con un errore che dice cosa ha scritto e come correggerlo.
 - Un allegato si restituisce come `ToolOutput(text, parts = listOf(ContentPart.Document(...)))`:
   l'orchestratore lo passa al modello se lo regge, o lo fa tradurre in testo dall'app
   (`AskInput.attachmentFallback`).
@@ -62,7 +86,9 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
   domanda: `ToolOutput(text, escalate = true)`. E' la stessa strada del tool built-in
   `modello_avanzato`, che l'orchestratore offre da se' al modello finche' si lavora col livello
   della chat e il provider ne ha davvero uno migliore. Indietro non si torna, e il lavoro gia' fatto
-  resta: cambia solo chi risponde dal giro dopo.
+  resta: cambia solo chi risponde dal giro dopo. Dalla 4.0 (F9.10f) il tool si offre solo con
+  `AiOrchestratorConfig.offerDeepTool = true`: di serie il livello lo decide l'app prima del primo giro
+  (`AskInput.deepRequested`), e un prompt che nomina `modello_avanzato` va aggiornato.
 
 ## Il giro, e dove l'app lo orienta
 
@@ -74,10 +100,20 @@ class VotiMediaTool : AiTool<AssistantToolContext> {
 - `deepRequested`: l'app sa gia' che servira' il livello profondo.
 - `chipFilter`: quali `[[id]]` e `[[id:valore]]` l'app riconosce; gli altri spariscono dal testo.
 - `attachmentFallback`: come tradurre in testo una parte che il modello non regge.
-- `forceFinalPrompt`: la frase dell'ultimo giro (default `AiPrompts.forceFinal(lingua)`).
+- `forceFinalPrompt`: la frase dell'ultimo giro (default `AiPrompts.forceFinal(lingua)`); dalla 4.0 un messaggio in coda.
+- `turnContext` (4.0, F9.10c): il contesto di questa domanda (ora, schermo, ricordi, categorie aperte), in coda al suo
+  messaggio; il `systemPrompt` resta uguale fra le domande, cosi' la cache dei prompt dei fornitori lavora
+  (`moduli/ai-orchestrator.md`, «Il prefisso stabile»).
 
 `AiOrchestratorConfig` e' il posto dei numeri: giri, tool in parallelo, timeout, budget totale e
 riserva finale, soglia di escalation. Il `TimeBudget` di `FailoverPolicy` vale 90 s (riserva 15 s), ma `AiOrchestratorConfig` parte da 240 s con riserva 20 s: il tetto vero di una card e' quello della configurazione (`moduli/ai-orchestrator.md`).
+
+Dalla 4.0 (F9.10d) i parametri seguono il modello: la temperatura di serie **non parte** (`temperature = null`, vale quella
+del modello; il router tiene la sua), `maxOutputTokens` e' il tetto della risposta e il ragionamento ha il suo posto sopra
+(`reasoningOutputTokens`), ogni famiglia riceve i livelli di ragionamento che conosce (`ModelProfiles`: niente `minimal` ai
+Gemini Pro), un campo rifiutato da un modello si ricorda (`RejectedFields`), e OpenRouter sceglie il fornitore da se' salvo
+che l'utente voglia il piu' economico (`AiSettings.openRouterRouting`). Le schede sono `moduli/ai-provider.md` («I profili
+dei modelli») e `moduli/ai-orchestrator.md` (`AiOrchestratorConfig`).
 
 ## Dalla 1.26.0
 
@@ -201,10 +237,18 @@ proprio processo. Modulo a parte, `engine-install.ps1 -Modules engine-ai-bridge`
   vanno in `ToolRegistry(..., deferred = gruppi, searchTerms = parole)`: non sono nel prompt del router, in
   `apri_categoria` ne' in `altri_tool`, e il modello li trova col tool built-in `cerca_strumenti`, che li carica uno per
   uno. Il router si costruisce con `registry.homeGroups` e `registry.categories`. Il precaricamento
-  (`AiOrchestratorConfig.searchPreload`) porta subito i tool di un'altra app quando la domanda la nomina chiaramente.
+  (`AiOrchestratorConfig.searchPreload`) porta subito i tool di un'altra app quando la domanda la nomina chiaramente; dalla
+  F9.10f fino a due app (`searchPreloadApps`), e una lettura identica nella stessa domanda torna dalla memoria
+  (`reuseIdenticalReads`).
 - `AskInput.skipRouter = true` toglie la chiamata dello stadio 1.
 - La storia ripropone la testa dei risultati della domanda prima (`historyToolResultChars`, 1200) e l'intestazione dei
-  risultati non scrive i campi sconosciuti: meno gettoni a ogni giro, senza perdere niente.
+  risultati non scrive i campi sconosciuti: meno gettoni a ogni giro, senza perdere niente. Dalla F9.10e questo vale solo
+  con `longHistory = false`.
+- **La conversazione lunga (4.0, F9.10e)**, di serie: il modello vede tutta la conversazione finche' sta in un terzo della
+  sua finestra, ogni scambio com'e' partito (risposte e risultati interi), e la richiesta di una domanda comincia con
+  l'ultima della domanda prima, che la cache dei fornitori riprende. Quello che non ci sta diventa un riassunto scritto una
+  volta (`Conversation.summary`). Un'app che salva la conversazione salva anche `Exchange.messages` e `summary`
+  (`moduli/ai-orchestrator.md`, «La conversazione lunga»).
 - **I connettori MCP** sono il modulo opt-in `engine-ai-mcp` (`moduli/ai-mcp.md`): `McpConnectors`, `FluidConnectorsPage`,
   `registry.withConnectors(connectors.toolSets(McpToolHost.gate(gate)))`. Ogni scrittura chiede conferma.
 - Le misure (col tokenizer di Qwen3 sul catalogo vero di PampAI) sono nel rapporto di F9.2 e in `moduli/ai-orchestrator.md`.
@@ -217,6 +261,10 @@ ACCEPTED, COMPLETED, PARTIAL, UNCERTAIN and ERROR. Details carry JSON data, enti
 operation identity, sources/account, coverage, freshness, pagination and a typed error with explicit
 retryability. Unknown metadata remains null. The model-facing text remains compact; cards should use
 structured evidence rather than infer success from prose.
+
+Dalla 4.0 (F9.10b) il testo per il modello (`ToolOutput.modelText(maxChars, write)`) non ha piu' l'intestazione inglese:
+una lettura riuscita arriva com'e', una scrittura, un esito incerto o un errore hanno una riga d'esito in italiano prima del
+testo (`moduli/ai-orchestrator.md`, «Il risultato come lo legge il modello»).
 
 `ToolArgumentValidator` checks required fields, nested objects/arrays, types, enums, numeric bounds,
 composition and local schema references before orchestrator dispatch and before host context creation.

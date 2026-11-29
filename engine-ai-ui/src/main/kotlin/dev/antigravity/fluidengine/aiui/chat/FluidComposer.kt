@@ -100,6 +100,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRevealingText
+import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
@@ -599,7 +600,9 @@ fun FluidGlassRoundButton(
  * parole riconosciute che *arrivano*, non che si sostituiscono. Il riconoscitore riemette l'intera
  * frase due-cinque volte al secondo; qui la frase intera va a [FluidRevealingText], che tiene ferme le
  * parole gia' viste e sfuma dentro solo quelle nuove (e riscrive in fretta la coda quando il
- * riconoscitore cambia idea). Il transcript sta in una finestra alta una riga e mezza che segue la fine:
+ * riconoscitore cambia idea). Le parole dette **compaiono subito**, senza aspettare la parola dopo
+ * ([FluidTextArrival.Dictation], scelta di Alessio del 29 novembre 2026): il riconoscitore manda parole
+ * intere. Il transcript sta in una finestra alta una riga e mezza che segue la fine:
  * le righe vecchie scorrono su e svaniscono sotto una dissolvenza di otto dp. Un tocco sulla riga
  * annulla l'ascolto.
  *
@@ -675,6 +678,8 @@ fun FluidComposerVoiceLine(
         style = MaterialTheme.typography.bodyLarge,
         color = colour,
         animateFirst = true,
+        // Le parole dette compaiono subito, senza aspettare la parola dopo (M7b, scelta di Alessio del 29/11).
+        arrival = FluidTextArrival.Dictation,
       )
     }
   }

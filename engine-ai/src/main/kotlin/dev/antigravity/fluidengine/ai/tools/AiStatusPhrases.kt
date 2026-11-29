@@ -572,11 +572,14 @@ data class AiStatusStep(
 
     /**
      * [steps] con [next] in coda: un ragionamento che continua prende il posto dell'ultimo passo (tenendo il riassunto se
-     * il nuovo non ne ha), un passo uguale all'ultimo non si ripete, e oltre [MaxSteps] i piu' vecchi lasciano il posto.
+     * il nuovo non ne ha), e oltre [MaxSteps] i piu' vecchi lasciano il posto.
+     *
+     * **Uno strumento e' sempre un passo in piu'**, anche uguale all'ultimo (R5 C3, W3 Sol 5): due letture del meteo di
+     * fila sono due azioni, e la sequenza aperta le mostra tutte e due. I reinvii dello stesso evento li scarta chi ne
+     * conosce il numero (l'assemblatore di `engine-ai-bridge`, sul `seq`), prima di chiamare questa funzione.
      */
     fun append(steps: List<AiStatusStep>, next: AiStatusStep): List<AiStatusStep> {
       val last = steps.lastOrNull() ?: return listOf(next)
-      if (next == last) return steps
       if (continues(last, next)) {
         val merged = if (next.hasThought) next else next.copy(title = last.title, text = last.text)
         return steps.dropLast(1) + merged

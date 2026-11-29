@@ -51,7 +51,7 @@ tutti questo campo di testo, senza un aspetto loro.
 | Due tasti che si dividono una riga (Annulla / Conferma) | `FluidGlassButton(…, Modifier.weight(1f), sizing = FluidButtonSizing.Flexible)` |
 | Un'azione nella barra superiore di una schermata | `FluidBarAction`; con `actions = { … }` il tasto diventa il proprio menu |
 | Un'azione a vetro con una pillola di più azioni | non è questa scheda: `FluidFloatingCapsule` / `FluidCapsuleAction` |
-| Una scelta esclusiva fra 2–5 voci **corte** | `FluidSegmentedControl` |
+| Una scelta esclusiva fra 2–4 voci **corte**, intere a 360 dp anche col testo al 130% | `FluidSegmentedControl` (quante lettere: [regole.md](../regole.md), «Un segmentato tiene poche voci corte») |
 | Filtri che non entrano su una riga, o che si accendono insieme | `FluidChip` (in una `LazyRow`) |
 | La scelta di un colore d'accento | `FluidColorDot` |
 | Acceso / spento | `FluidSwitch`; in una pagina di impostazioni la riga è `FluidToggleRow` ([contenuto.md](contenuto.md)) |
@@ -297,9 +297,17 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
 
 | taglia (`FluidButtonDefaults`) | altezza minima | padding orizzontale | angoli | etichetta |
 |---|---|---|---|---|
-| `Large` | 50 dp | 22 dp | continui 14 dp | `bodyLarge` SemiBold |
-| `Medium` | 42 dp | 18 dp | continui 12 dp | `bodyLarge` SemiBold |
+| `Large` | 50 dp | 22 dp | capsula | `bodyLarge` SemiBold |
+| `Medium` | 42 dp | 18 dp | capsula | `bodyLarge` SemiBold |
 | `Small` | 32 dp | 14 dp | capsula | `bodyMedium` SemiBold |
+
+- **Capsula in ogni taglia** (dalla 4.0, R5 C9, scelta di Alessio del 29/11): `FluidButtonDefaults.shape(size)` è
+  `FluidCapsuleShape` per tutte e tre, come i tasti di iOS 26 e di Material 3 Expressive e come i tasti di vetro
+  (`FluidGlassButton`). Fino alla R5 il grande e il medio erano rettangoli con gli angoli continui da 14 e 12 dp, e nella
+  stessa card «Principale», «Tinta» ed «Elimina» non avevano la forma di «Vetro» e «Prominente». Vale anche per il tasto
+  a tutta riga di un foglio (un 50 dp a tutta larghezza è una pillola) e per quello con l'etichetta sotto l'icona
+  (`labelPlacement = Below`, alto 56 dp). Chi disegna una sagoma che deve combaciare col tasto (la spiegazione di un
+  permesso che ne nasce, `fluidPermissionSource`) la prende da `FluidButtonDefaults.shape`, mai da un numero suo.
 
 - **L'altezza è un minimo** (`heightIn(min)`): a scala del font 200% il pulsante cresce per tenere intera l'etichetta
   invece di tagliarla. A 100% non cambia niente.
@@ -711,15 +719,23 @@ FluidSegmentedControl(
 
 **Comportamento.**
 
-- **Costruzione in quattro strati**: (1) la pista, con le etichette stampate nel colore di riposo e registrate in un
-  proprio layer; (2) una **seconda copia delle etichette, invisibile** (alfa 0, tinta d'accento), anch'essa registrata;
-  (3) la goccia (`glassDrop`, lente 10/14 dp come il pomello dello slider), che a riposo è piena (bianca sul chiaro, grigio
+- **Costruzione in cinque strati**: (1) una **copia invisibile della pista** (alfa 0, pozzetto ed etichette), registrata in
+  un proprio layer: è quella che la goccia rifrange; (2) la pista vera, con le etichette stampate nel colore di riposo, un
+  nodo qualunque (dalla R5: prima la goccia leggeva lei, vedi sotto); (3) una **copia delle etichette tinta d'accento,
+  invisibile**, anch'essa registrata; (4) la goccia (`glassDrop`, lente 10/14 dp come il pomello dello slider), che a riposo è piena (bianca sul chiaro, grigio
   iOS sullo scuro) e sotto il dito rifrange pista *e* copia accentata, quindi l'etichetta sotto appare ingrandita e in
-  accento; (4) l'etichetta scelta ridisegnata sopra la goccia piena (una faccia piena coprirebbe quella sotto), che sfuma
+  accento; (5) l'etichetta scelta ridisegnata sopra la goccia piena (una faccia piena coprirebbe quella sotto), che sfuma
   tre volte più in fretta della pressione.
 - **La pista**: una lastra statica (`GlassRole.Content`, il materiale di un gruppo di lista) dove c'è qualcosa da
   attraversare, altrimenti un pozzetto piatto; il velo `onSurface` al 7% sta sempre, perché la goccia bianca su una lastra
-  chiara ha bisogno di una pista più scura per staccarsi. Angoli continui 9 dp, goccia 7 dp, margine interno 2 dp, altezza 32 dp.
+  chiara ha bisogno di una pista più scura per staccarsi. Altezza 32 dp, margine interno 2 dp.
+- **Capsule concentriche** (dalla 4.0, R5 C9b, scelta di Alessio del 29/11: «come iOS 26»): la pista (`SegmentTrackShape`)
+  e la goccia (`SegmentDropShape`) sono capsule. La pista alta 32 dp ha il raggio 16, la goccia alta 28 dp il raggio
+  14 = 16 − 2: le due curve hanno lo stesso centro e il margine di 2 dp resta uguale anche alle estremità (la regola delle
+  forme concentriche di Apple, raggio interno = raggio esterno − margine). Sotto il dito la goccia cresce (×78/56) e resta
+  una capsula. Fino alla R5 erano rettangoli con gli angoli continui da 9 e 7 dp (le misure di iOS 13–18), accanto ai tasti
+  di C9 tutti a capsula. Vale per ogni segmentato dell'engine (nei fogli, nelle card, nel selettore dei colori, nel
+  «Ripeti», nella tavolozza del disegno, nello sfoglia-file); `FluidSegmentedPager` è già la pillola della barra.
 - **Gesti**: un tocco su un segmento lo sceglie (pressione 0,96, `focusShape` capsula). Un dito sulla goccia la trascina; un
   dito che scende su un segmento **non scelto** e scivola di lato (superato lo slop orizzontale) si prende la goccia, che gli
   viene sotto, lo segue e **al rilascio sceglie dove si trova** («come iOS»); fermo è il tocco; in verticale è della pagina.
@@ -734,38 +750,55 @@ FluidSegmentedControl(
   col dito, che non specchia nessuno: i due versi li dice `segmentedDirection` (internal, puro). Vedi il test.
 - La selezione che arriva da fuori (stato ripristinato, reset di un filtro) fa viaggiare la goccia **senza** chiamare `onSelect`.
 - Se `selected` non è in `options` la goccia sta sul primo segmento. Con `options` vuota non disegna niente.
-- **Le voci non scelte sopra uno sfondo vivo** (4.0, F8.28). Sulla pagina sono nel grigio del tema
-  (`onSurfaceVariant`), fatto per il fondo piatto. Sopra uno sfondo vivo prendono l'inchiostro pieno (`onSurface`),
-  come le voci non scelte di iOS 26: le distingue la goccia, non il colore. Lo sfondo vivo è
-  `FluidScreen(ambient = FluidAmbient(…, live = …))` o un `FluidAmbientSurface` con `live`. Sull'aurora il grigio
-  scendeva a 2,8–3,3:1 in chiaro e a 1,6–2,3:1 in scuro; ora misura 9,4–11,3:1 in chiaro e 3,2–4,7:1 in scuro
-  (telefono, Tab S9 in verticale e in orizzontale, l'aurora in quattro istanti).
-  - In scuro sotto la pista c'è un verde acqua di luminanza media, dove nemmeno il bianco arriva a 4,5:1. All'85%,
-    l'inchiostro del testo secondario sul vetro, in una pagina alta scendeva a 2,8:1.
+- **Le voci non scelte hanno l'inchiostro pieno, ovunque** (4.0: F8.28 sopra gli sfondi vivi, R5 · F8.28b dappertutto;
+  scelta di Alessio, «Pieno, come iOS»). Prendono `onSurface`, lo stesso inchiostro della scelta, come le voci non scelte
+  di iOS 26: le distinguono la goccia e il peso (semigrassetto la scelta, medio le altre), non il colore. Vale sulla
+  pagina, sulla lavata, sopra uno sfondo vivo, sopra un palco colorato o una foto, nei fogli e nei pop-up.
+  - Prima, fuori dagli sfondi vivi, restava il grigio del tema (`onSurfaceVariant`), fatto per il testo secondario della
+    pagina piatta: 4,2:1 sul pozzetto chiaro (ruota-timer, capsula-data), 3,5:1 sulla lavata verde in scuro (Liste e campi), 4,0–4,3:1 in «Testo ricco» nella sua pagina in scuro, 2,3–2,6:1 in chiaro e 1,3–1,6:1 in scuro sul palco colorato di «Tutto in vetro». Ora 14,3:1 in chiaro e 14,9:1 in scuro sulle pagine normali, 7,2:1 sulla lavata in scuro, 8,2–8,8:1 in «Testo ricco» in scuro, 6,0:1 sulla pagina tinta dalla copertina (`R5C6SegmentedTest`).
+  - Sull'aurora (F8.28) il grigio scendeva a 2,8–3,3:1 in chiaro e a 1,6–2,3:1 in scuro; pieno misura 9,4–11,3:1 in
+    chiaro e 3,2–4,7:1 in scuro. In scuro sotto la pista c'è un verde acqua di luminanza media, dove nemmeno il bianco
+    arriva a 4,5:1; all'85%, l'inchiostro del testo secondario sul vetro, una pagina alta scendeva a 2,8:1.
+  - **Sopra un palco acceso, in scuro, il solo inchiostro non basta**: sul gradiente di «Tutto in vetro» il bianco sulla
+    lastra arancio fa 2,6–3,3:1 (in chiaro 7,5–8,7:1). Per salire servirebbe una pista più scura sopra i
+    fondi accesi: è una domanda aperta (rapporto di R5 · C6).
   - La voce scelta sta sulla goccia piena e non cambia.
-  - Non cambiano le pagine senza sfondo vivo, comprese quelle con la lavata (`FluidAmbient` senza `live`), né i fogli e
-    i pop-up sopra: lì sotto c'è il loro vetro.
-- Lo sfondo vivo dipinto a mano dietro il canvas (`FluidLiveBackgroundCanvas` in un `Box` con `LocalFluidCanvasBackdrop`,
-  come la scena «traguardo») l'engine non lo vede: lì resta il grigio. Nel traguardo misura 4,2:1 in chiaro, come su ogni
-  pagina, e 3,5–4,2:1 in scuro, perché la pista sta dove lo sfondo è già sfumato nel fondo.
+- **Le voci lunghe** (4.0, R5; w4 opus 1). La voce sta su una riga e non va mai a capo: prima si rimpicciolisce un poco,
+  a mezzi punti fino a 11 sp (`SegmentLabelMinFontSize`, come l'etichetta sotto l'icona di `FluidButton`), poi finisce coi
+  puntini. Fino alla 4.0 andava a capo dentro una pista alta 32 dp e la riga in più spariva con la parola, senza puntini:
+  «Wi-Fi senza internet» si leggeva «Wi-Fi senza», «Senza NAS» «Senza», «Caricamento» «Caricament». La misura è la stessa
+  in tutte le copie della voce (pista, copie invisibili, faccia della goccia), che restano una sopra l'altra.
 
 **Trappole.**
 
-- **`content` è composto tre volte** (pista, copia invisibile, goccia a riposo): deve essere un'immagine di un segmento e
+- **`content` è composto quattro volte** (pista, le due copie invisibili, goccia a riposo): deve essere un'immagine di un segmento e
   non il posto dove far partire un lavoro. Con `content` la `label` diventa il `contentDescription`: serve ancora.
-- Larghezza: i segmenti sono pesi uguali (`weight(1f)`), l'etichetta è una riga `bodySmall` con 6 dp di padding. Cinque
-  parole lunghe in uno schermo stretto si troncano: per tante voci o voci lunghe, `FluidChip` in una riga.
+- **Poche voci corte** (la regola in [regole.md](../regole.md), «Un segmentato tiene poche voci corte»). I segmenti sono
+  pesi uguali (`weight(1f)`), l'etichetta è una riga `bodySmall` (13 sp) con 6 dp di padding. A 360 dp, sulla pagina, la
+  parola ha 146 dp con due voci, 93 con tre, 67 con quattro, 51 con cinque (in una card 16 dp in meno per lato): con
+  quattro voci circa otto lettere, perché devono stare intere anche col testo al 130%. Al più quattro voci, cinque solo
+  per sigle o numeri. Una voce che non entra scende fino a 11 sp e poi prende i puntini: è una rete, non un modo di
+  scrivere le voci.
 - Costa: per un controllo di 32 dp sono due registrazioni in più (`rememberGlassBackdrop(blurRadius = 0.dp)` × 2) più la
-  lastra. È il prezzo scelto per la lente; vale per un segmentato per schermata, non per uno per riga di lista.
+  lastra, e dalla R5 una fila di voci composta in più (la copia invisibile della pista: le registrazioni restano due). È
+  il prezzo scelto per la lente; vale per un segmentato per schermata, non per uno per riga di lista.
 - `options.indexOf(selected)`: due opzioni uguali per `equals` sono lo stesso segmento.
 - Fu un difetto (corretto in 3.0): da destra a sinistra la goccia e la copia della faccia scelta si traslavano nel verso sbagliato
   e il trascinamento andava al contrario. Oggi lo dicono `segmentedDropTranslation` e `segmentedDragDelta`.
+- Fu un difetto (corretto in 4.0, R5 · w4 opus S1): col vetro senza shader (sotto Android 13, o un driver che li rifiuta)
+  un segmentato in una `FluidCard` opaca più in basso nella pagina, come i due del Touch Lab, mostrava solo la goccia con
+  la voce scelta: pista e voci non scelte non si disegnavano (1,00:1, anche sulla strada di Android 12). La goccia leggeva
+  la pista vera, che così diventava un layer a parte disegnato in due posti (sulla pagina e nella cattura della goccia).
+  Ora la goccia legge una copia invisibile della pista, come già quella d'accento, e la pista è un nodo qualunque.
 
-**Non usarlo quando.** Le voci non entrano su una riga o si accendono insieme (`FluidChip`); sono schede di navigazione
-(`FluidTabBar`, `FluidFloatingTabBar`).
+**Non usarlo quando.** Le voci non stanno intere a 360 dp col testo al 130%, o sono più di quattro: una scelta che
+cambia la vista della pagina va nel menu di un tasto della barra (`FluidBarAction` con `actions`), una preferenza in
+righe con la spunta (`FluidChoiceRow`), contenuti da sfogliare in `FluidSegmentedPager`. Le voci si accendono insieme
+(`FluidChip`); sono schede di navigazione (`FluidTabBar`, `FluidFloatingTabBar`).
 
 **Versione.** Goccia e pista di vetro: 3.0 (fase 9); dito scivolato da un altro segmento: 3.0; contatto sempre consumato: 3.0.1;
-da destra a sinistra corretto: 3.0; voci non scelte leggibili sopra uno sfondo vivo: 4.0 (F8.28).
+da destra a sinistra corretto: 3.0; voci non scelte leggibili sopra uno sfondo vivo: 4.0 (F8.28); voci non scelte
+nell'inchiostro pieno ovunque, voci lunghe rimpicciolite e coi puntini invece che tagliate: 4.0 (R5 · C6).
 
 ---
 
@@ -1108,7 +1141,7 @@ Costanti non pubbliche che conviene sapere (per dimensionare attorno):
 
 | costante | valore | dove |
 |---|---|---|
-| segmentato: altezza / goccia / margine / angoli pista | 32 dp / pillola 7 dp / 2 dp / 9 dp | `FluidControls.kt` |
+| segmentato: altezza / margine / forma della pista e della goccia | 32 dp / 2 dp / capsule concentriche (raggio 16 e 14; fino alla R5 9 e 7 dp) | `FluidControls.kt` (`SegmentTrackShape`, `SegmentDropShape`) |
 | crescita della goccia del segmentato | 78/56 (`SegmentDropPressedScale`) | idem |
 | anello del `FluidColorDot` | opacità 0,55 (`FluidSelectedRingAlpha`) | idem |
 | clic dopo un trascinamento | fino a 16 dp oltre il bordo (`FluidPressClickSlack`) | `FluidButtonGesture.kt` |
@@ -1131,7 +1164,16 @@ I numeri di slider, interruttore e scrubber sono in [controlli-gesto.md](control
   Il contrasto si misura nei pixel come le prove di F7.33. **`F8p28SegmentedLiveTabletTest`**: l'aurora nel formato del
   Tab S9, in verticale e in orizzontale.
   **`F8p28SegmentedSweepTest`** (solo con `F8P28_GIRO`): il giro di tutte le pagine della galleria col segmentato, con
-  l'impronta dei pixel di ogni controllo per confrontare due giri.
+  l'impronta dei pixel di ogni controllo per confrontare due giri. Dalla R5 una pagina cade se una voce non si vede (sotto
+  1,5:1) o se una parola è tagliata senza puntini; «Tutto in vetro» e «Testo ricco» si montano nella loro pagina, col
+  fondale, come nella galleria.
+- **`R5C6SegmentedTest`** (`sample`, Robolectric, formato telefono): le voci lunghe di prima («Wi-Fi senza internet»,
+  «Senza NAS», «Caricamento») a 411 e a 360 dp entrano intere o finiscono coi puntini, mai tagliate (la prova legge
+  l'impaginazione del testo: il taglio è `multiParagraph.didExceedMaxLines`); le voci della galleria stanno intere; le
+  voci non scelte fanno 4,5:1 su pagina, lavata, copertina e nelle due demo (sul palco acceso, in scuro, 2,5:1); «Testo
+  ricco» nella sua pagina e da sola. **`R5C6SegmentedFallbackTest`**: col vetro di ripiego forzato, col vetro vero e su
+  Android 12 (API 32) il segmentato si vede sulla pagina, in una card opaca o di vetro, con un tasto di vetro o una riga
+  accanto, e nel Touch Lab vero (lì, prima della R5, 1,00:1; ora 15,3:1 in chiaro e 11,0:1 in scuro).
 - **`FluidGapsTest`, `FluidGlassFreeSizeTest`** (`sample`): un tasto tondo da 40 dp occupa 48 dp e il margine clicca; il tasto con testo non è mai più basso di 48; il campo segreto è una password finché non si tocca l'occhio, e con una tastiera scelta dal chiamante resta nascosto; un campo normale non ha l'occhio; la misura libera: vetro di `size` dp, riquadro ≥ 48, una taglia dell'enum e la stessa misura in dp sono lo stesso tasto.
 - **`FluidTokenFieldTest`** (`engine-ui`, 9): `update` conferma solo porzioni terminate da separatore e mai durante la composizione, `commitRemainder`, deduplica vista da `createToken`, `null` che conserva il testo con il separatore,
   cancellazione a due tempi (seleziona, poi rimuove; non agisce con testo o composizione). **`FluidTokenFieldInteractionTest`** (`sample`, 7): suggerimenti in pagina, frecce e Invio senza perdere il fuoco, azioni di TalkBack del gettone.

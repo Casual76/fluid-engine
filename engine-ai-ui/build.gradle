@@ -30,6 +30,9 @@ android {
       // Come engine-ui: i test restano logica pura, ma un `AnnotatedString` o un `Path` di Compose
       // possono toccare android.graphics, che sul JVM non esiste. Qui devono solo non esplodere.
       returnDefaultValues = true
+      // R5 C3: la riga di stato di Aria (l'icona che segue il passo, la freccia accanto al testo) si prova in
+      // Robolectric, con le icone finte delle app nel PackageManager; gli altri test restano sul JVM.
+      includeAndroidResources = true
     }
   }
 
@@ -51,4 +54,10 @@ dependencies {
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

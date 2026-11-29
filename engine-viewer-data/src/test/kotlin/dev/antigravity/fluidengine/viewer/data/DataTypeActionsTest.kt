@@ -227,6 +227,11 @@ open class DataTypeActionsTest {
 
   private fun inPane(title: String) = hasAnyAncestor(SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title))
 
+  /** Il foglio del visore dell'allegato: «File» prima di R5, col nome del file da R5 (Opus 9 di `review/R5/w2`). */
+  private fun inAttachmentSheet() = hasAnyAncestor(SemanticsMatcher("il foglio dell'allegato") {
+    it.config.getOrNull(SemanticsProperties.PaneTitle) in setOf("File", "riepilogo spese €")
+  })
+
   private fun shown(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
   // --- Markdown ----------------------------------------------------------------------------------------------------
@@ -380,13 +385,13 @@ open class DataTypeActionsTest {
       .fetchSemanticsNodes().single())
     // F8.27: l'allegato si apre nel foglio del visore, sopra il messaggio (prima, dentro la pagina con «Torna al messaggio»).
     waitFor("l'allegato aperto nel foglio, col suo nome in cima") {
-      compose.onAllNodes(hasText("riepilogo spese €", substring = true) and inPane("File")).fetchSemanticsNodes().isNotEmpty()
+      compose.onAllNodes(hasText("riepilogo spese €", substring = true) and inAttachmentSheet()).fetchSemanticsNodes().isNotEmpty()
     }
     assertFalse("non più la pagina annidata", shown("Torna al messaggio"))
-    val close = compose.onAllNodes(hasContentDescription("Chiudi") and hasClickAction() and inPane("File")).fetchSemanticsNodes()
+    val close = compose.onAllNodes(hasContentDescription("Chiudi") and hasClickAction() and inAttachmentSheet()).fetchSemanticsNodes()
     assertTrue("la X del foglio", close.isNotEmpty())
     tap(close.first())
-    waitFor("il foglio chiuso") { compose.onAllNodes(inPane("File")).fetchSemanticsNodes().isEmpty() }
+    waitFor("il foglio chiuso") { compose.onAllNodes(inAttachmentSheet()).fetchSemanticsNodes().isEmpty() }
     assertTrue("il messaggio è rimasto sotto", shown("Preventivo"))
   }
 

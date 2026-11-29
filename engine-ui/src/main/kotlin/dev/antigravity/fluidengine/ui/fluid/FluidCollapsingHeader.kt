@@ -247,6 +247,8 @@ fun FluidCollapsingTitle(
     reducedMotion = LocalFluidMotionPolicy.current.reducedMotion,
     // F6B.11: il selettore della barra, se la barra ne dichiara uno.
     selector = collapse.titleSelector,
+    // R5 (w4 opus 2): sopra lo sfondo vivo di FluidAmbientSurface il sottotitolo non resta nel grigio del tema.
+    vivid = LocalFluidVividCanvas.current,
   )
 }
 

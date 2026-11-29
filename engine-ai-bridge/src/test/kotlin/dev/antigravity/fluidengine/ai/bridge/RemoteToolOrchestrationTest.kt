@@ -241,7 +241,8 @@ class RemoteToolOrchestrationTest {
     assertEquals(listOf("ledger-1", "ledger-1"), host.runs.map { it.requestId })
     // Il primo risultato (l'ospite morto a meta') arriva al modello come incerto, non come fallito.
     val first = chat.streamed.last().messages.filterIsInstance<Message.ToolResult>().first().content
-    assertTrue(first, first.contains("outcome=UNCERTAIN"))
+    // F9.10b: la riga d'esito in italiano; una scrittura con l'app morta a meta' resta incerta.
+    assertTrue(first, first.startsWith("[esito incerto:"))
   }
 
   @Test

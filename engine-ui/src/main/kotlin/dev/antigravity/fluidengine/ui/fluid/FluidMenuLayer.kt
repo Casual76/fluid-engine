@@ -1278,10 +1278,15 @@ internal fun FluidAlertLayer(
   backdrop: GlassBackdropState?,
   host: FluidGlassModalHostState,
   sourceJourney: FluidSourceJourney?,
+  /**
+   * M1b (R5 W2 Opus 2) · L'avviso era aperto prima della ricreazione dell'attività: parte al suo posto, senza rifare
+   * l'entrata (`rememberFluidModalRestored` in `FluidGlassModalHost.kt`).
+   */
+  restored: Boolean = false,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  val geometry = remember { Animatable(0f, 0.001f) }
-  val fade = remember { Animatable(0f, 0.001f) }
+  val geometry = remember { Animatable(if (restored) 1f else 0f, 0.001f) }
+  val fade = remember { Animatable(if (restored) 1f else 0f, 0.001f) }
   val exitFinished by remember {
     derivedStateOf { fade.value <= 0.001f && !fade.isRunning && !geometry.isRunning }
   }
@@ -1293,6 +1298,8 @@ internal fun FluidAlertLayer(
         geometry.snapTo(1f)
         return@LaunchedEffect
       }
+      // M1b: già al suo posto (ritrovato dopo la ricreazione), niente da animare.
+      if (fade.value == 1f && geometry.value == 1f) return@LaunchedEffect
       launch { fade.animateTo(1f, FluidMotion.fadeIn(FluidAlertFadeInMillis)) }
       geometry.animateTo(1f, FluidMotion.snappy())
     } else {

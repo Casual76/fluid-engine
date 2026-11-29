@@ -191,7 +191,10 @@ class F8p27bAttachmentTapUiTest {
       Thread.sleep(25)
     }
     click(requireNotNull(attachment()))
-    val sheet = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "File")
+    // R5 (Opus 9 di `review/R5/w2`): il foglio si chiama col nome del file, «File» finché il file non è aperto.
+    val sheet = SemanticsMatcher("il foglio del visore") {
+      it.config.getOrNull(SemanticsProperties.PaneTitle) in setOf("File", "Lancio", "Eileen Collins", "Quaderno di campo")
+    }
     assertTrue("l'allegato resta nel vassoio", attachment() != null)
     assertTrue("si è aperto il foglio del visore",
       compose.onAllNodes(sheet, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())

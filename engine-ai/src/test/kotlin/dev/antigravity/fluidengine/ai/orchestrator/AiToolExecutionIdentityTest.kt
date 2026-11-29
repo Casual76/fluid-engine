@@ -115,7 +115,9 @@ class AiToolExecutionIdentityTest {
       conversation = common.conversation, actionsEnabled = common.actionsEnabled, preselectedGroups = common.preselectedGroups,
       prepareToolExecution = prepare,
     )
-    AiOrchestrator(registry, router, AiDiagnosticsLog()).ask(input, MutableStateFlow(AssistantState.Idle))
+    // Qui conta che ogni esecuzione abbia la sua identita': la stessa lettura ripetuta nella domanda (4.0, F9.10f) non
+    // ripartirebbe, e non chiederebbe un'identita'. Le letture dalla memoria sono in AiFewerRoundsTest.
+    AiOrchestrator(registry, router, AiDiagnosticsLog(), config = AiOrchestratorConfig(reuseIdenticalReads = false)).ask(input, MutableStateFlow(AssistantState.Idle))
   }
 
   @Test

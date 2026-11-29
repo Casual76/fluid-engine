@@ -139,8 +139,8 @@ class AiOrchestratorTest {
   private val router = AiRouter(G.entries, G.APP, "un test", defaultGroups = listOf(G.HOURLY))
   private val diagnostics = AiDiagnosticsLog()
 
-  private fun orchestrator(maxRounds: Int = 6) =
-    AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(maxRounds = maxRounds))
+  private fun orchestrator(maxRounds: Int = 6, offerDeepTool: Boolean = false) =
+    AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(maxRounds = maxRounds, offerDeepTool = offerDeepTool))
 
   private fun ready(provider: FakeProvider) =
     ReadyProvider(provider, "modello-${provider.id.id}", "stt", "piccolo", deepModel = "profondo-${provider.id.id}")
@@ -178,13 +178,13 @@ class AiOrchestratorTest {
 
   private fun args(x: String) = buildJsonObject { put("x", JsonPrimitive(x)) }
 
-  @Test fun `legacy success prose is nonverified in next provider input`() = runBlocking {
+  // F9.10b: una lettura arriva com'e', senza l'intestazione di prima (la prosa di una scrittura non certifica niente:
+  // AiToolResultTextTest e ModelToolTextTest).
+  @Test fun `legacy success prose of a read reaches the next provider as it is`() = runBlocking {
     val groq = FakeProvider(ProviderId.GROQ, listOf(Scripted.Calls(listOf("adesso" to args("created done"))), Scripted.Text("Unverified.")))
     orchestrator().ask(input("read", groq, preselected = setOf(G.HOURLY)), MutableStateFlow(AssistantState.Idle))
     val results = groq.streamed.last().messages.filterIsInstance<Message.ToolResult>()
-    assertTrue(results.single().toString().contains("outcome=UNCERTAIN"))
-    assertTrue(results.single().toString().contains("verifiedCompletion=false"))
-    assertTrue(results.single().toString().contains("do not claim completion or automatically repeat writes"))
+    assertEquals("adesso ha ricevuto created done", results.single().content)
     assertEquals(1, now.calls.size)
   }
 
@@ -262,7 +262,8 @@ class AiOrchestratorTest {
         Scripted.Text("Fatto."),
       ),
     )
-    val result = orchestrator().ask(input("una domanda difficile", groq), MutableStateFlow(AssistantState.Idle))
+    // Dalla 4.0 (F9.10f) il tool c'e' solo se l'app lo chiede: di serie il livello si decide prima del primo giro.
+    val result = orchestrator(offerDeepTool = true).ask(input("una domanda difficile", groq), MutableStateFlow(AssistantState.Idle))
 
     assertEquals("Fatto.", result.answer)
     assertEquals(ModelTier.DEEP, result.tierReached)
@@ -310,8 +311,7 @@ class AiOrchestratorTest {
     val second = groq.streamed[1].messages
     val results = second.filterIsInstance<Message.ToolResult>()
     assertEquals(listOf("call_0", "call_1"), results.map { it.callId })
-    assertTrue(results[0].content.startsWith("[execution evidence:"))
-    assertTrue(results[0].content.contains("\nadesso ha ricevuto a"))
+    assertEquals("adesso ha ricevuto a", results[0].content)
     // Il preambolo prima delle tool call non e' mai diventato una risposta.
     assertTrue(states.none { it is AssistantState.Answering && it.partial == "Controllo" })
     assertTrue(states.any { it is AssistantState.Classifying })
@@ -437,17 +437,19 @@ class AiOrchestratorTest {
   }
 
   @Test
-  fun `dopo sei giri di tool si forza la risposta senza strumenti`() = runBlocking {
+  fun `dopo sei giri di tool si forza la risposta, con gli strumenti e tool_choice none`() = runBlocking {
     val loops = (1..5).map { Scripted.Calls(listOf("adesso" to args("$it"))) } + Scripted.Text("Basta cosi'.") + Scripted.Text("mai")
     val groq = FakeProvider(ProviderId.GROQ, loops)
     val state = MutableStateFlow<AssistantState>(AssistantState.Idle)
     val result = orchestrator(maxRounds = 6).ask(input("?", groq), state)
-    // 5 giri con tool + il sesto forzato senza tool = 6 stream; il settimo copione non parte.
+    // 5 giri con tool + il sesto forzato = 6 stream; il settimo copione non parte.
     assertEquals(6, groq.streamed.size)
     val last = groq.streamed.last()
-    assertTrue(last.tools.isEmpty())
+    // F9.10c: gli schemi restano (la cache dei prompt li riusa), con tool_choice none, e la frase va in coda come
+    // messaggio: prima era un messaggio di sistema senza schemi.
+    assertEquals(groq.streamed[4].tools, last.tools)
     assertEquals(ToolChoice.None, last.toolChoice)
-    assertTrue(last.messages.last() is Message.System)
+    assertTrue(last.messages.last().let { it is Message.User && it.text == AiPrompts.forceFinal("it") })
     assertEquals("Basta cosi'.", result.answer)
     assertEquals(5, now.calls.size)
   }

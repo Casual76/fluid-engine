@@ -184,11 +184,14 @@ object FluidButtonDefaults {
     FluidButtonSize.Small -> 14.dp
   }
 
-  fun shape(size: FluidButtonSize): Shape = when (size) {
-    FluidButtonSize.Large -> ContinuousCornerShape(14.dp)
-    FluidButtonSize.Medium -> ContinuousCornerShape(12.dp)
-    FluidButtonSize.Small -> FluidCapsuleShape
-  }
+  /**
+   * La forma di un [FluidButton]: una **capsula** in ogni taglia (dalla 4.0, R5 C9, scelta di Alessio del 29/11), come i
+   * tasti di iOS 26 e di Material 3 Expressive e come i tasti di vetro accanto. Fino alla R5 il tasto grande e il medio
+   * erano rettangoli con gli angoli continui da 14 e 12 dp, e nella stessa card «Principale», «Tinta» ed «Elimina» non
+   * avevano la forma di «Vetro» e «Prominente». La taglia resta nella firma: cambia altezza e margini, non la forma.
+   */
+  @Suppress("UNUSED_PARAMETER")
+  fun shape(size: FluidButtonSize): Shape = FluidCapsuleShape
 }
 
 /** Il posto dell'icona accanto all'etichetta, e lo spazio fra le due. */
@@ -350,7 +353,8 @@ fun FluidButton(
  *
  *  1. **The track**, a static pane (la lastra: `GlassRole.Content`, the material of a grouped list)
  *     wherever the screen has something to look through, and a plain recessed well where it has not.
- *     The labels are printed on it in the resting colour and recorded into their own layer.
+ *     The labels are printed on it in the resting colour. What the drop refracts is an invisible copy of the track
+ *     and its labels, recorded into its own layer (R5: the track itself stays an ordinary node).
  *  2. **A second copy of the labels, invisible.** Drawn at zero alpha, tinted with the accent, and
  *     recorded. Nobody ever sees it directly.
  *  3. **The drop** ([glassDrop]: Kyant's thumb, the same one `FluidSlider` and `FluidSwitch` hold).
@@ -370,6 +374,18 @@ fun FluidButton(
  * gets the drop too (3.0, "come iOS"): the drop comes under it, follows it with the same ticks, and
  * letting go chooses where it is; a finger that lands there and lifts without sliding is a tap. Below API 31, or on a screen with nothing to look through,
  * the track is the plain well it always was and the drop is a solid pill.
+ *
+ * **Capsule concentriche (4.0, R5 C9b, scelta di Alessio del 29/11: «come iOS 26»).** La pista ([SegmentTrackShape]) e
+ * la goccia ([SegmentDropShape]) sono capsule: la pista alta 32 dp ha il raggio 16, la goccia alta 28 dp, a 2 dp dal
+ * bordo, il raggio 14 = 16 − 2, quindi le due curve hanno lo stesso centro e il margine resta uguale anche negli angoli.
+ * Fino alla R5 erano rettangoli con gli angoli da 9 e 7 dp (le misure di iOS 13–18), accanto ai tasti di C9 tutti a capsula.
+ *
+ * **Poche voci corte (4.0, R5).** Ogni segmento ha una parte uguale della larghezza: a 360 dp, sulla pagina, la parola ha
+ * 93 dp con tre voci, 67 con quattro, 51 con cinque (16 dp in meno per lato in una card). Al più quattro voci di una
+ * parola corta, che stanno intere anche col testo al 130% (con quattro, circa otto lettere); cinque solo per sigle o
+ * numeri. Una voce che non entra si rimpicciolisce fino a 11 sp e poi prende i puntini, ma è una rete: con parole lunghe
+ * o più voci si usa un altro controllo (il menu di un tasto della barra, `FluidChoiceRow`, `FluidSegmentedPager`,
+ * `FluidChip`). La tabella è in `references/regole.md`, «Un segmentato tiene poche voci corte».
  */
 @Composable
 fun <T> FluidSegmentedControl(
@@ -383,9 +399,9 @@ fun <T> FluidSegmentedControl(
    *
    * [label] stays required even here, and is not optional politeness: with a glyph in the segment it
    * is the only thing a screen reader has to go on, so it becomes the description instead of the
-   * text. Note that this is composed **three times** — once for the track, once for the invisible
-   * accent copy the lens reads, and once on top of the resting drop — so it has to be a picture of a
-   * segment and not a place to start work.
+   * text. Note that this is composed **four times** — once for the track, once for the invisible copy
+   * of the track and once for the invisible accent copy the lens reads, and once on top of the resting
+   * drop — so it has to be a picture of a segment and not a place to start work.
    */
   content: (@Composable (option: T, selected: Boolean) -> Unit)? = null,
   label: (T) -> String,
@@ -408,8 +424,8 @@ fun <T> FluidSegmentedControl(
   val labelsGlass = rememberGlassBackdrop(blurRadius = 0.dp)
   val pillBackdrop = rememberCombinedGlassBackdrop(barGlass, labelsGlass)
 
-  val shape = ContinuousCornerShape(9.dp)
-  val pillShape = ContinuousCornerShape(7.dp)
+  val shape = SegmentTrackShape
+  val pillShape = SegmentDropShape
 
   // La pista e' una lastra dove c'e' qualcosa da attraversare (il canvas della pagina, il foglio, la
   // barra), come un gruppo di lista: materiale e ottica del ruolo `Content`, mai numeri suoi. Dove
@@ -564,30 +580,33 @@ fun <T> FluidSegmentedControl(
       }
     }
 
-    // Le voci non scelte: il grigio del tema e' fatto per la pagina piatta. Sopra uno sfondo vivo (F8.28; R4, W4 opus 7:
-    // «Onde» e «Stelle» a 2,9 e 1,8:1 sull'aurora) prendono l'inchiostro pieno, come le voci non scelte di iOS 26. La voce
-    // scelta sta sulla goccia piena e non cambia; dentro un foglio o un pop-up sotto c'e' il loro vetro.
-    val restingInk = segmentedRestingInk(
-      scheme.onSurface,
-      scheme.onSurfaceVariant,
-      vivid = LocalFluidVividCanvas.current && !LocalFluidCanvasIsGlass.current,
-    )
+    // Le voci non scelte hanno l'inchiostro della scelta (F8.28b): la scelta la dicono la goccia e il peso, come in iOS 26.
+    // Il grigio del tema faceva 4,2:1 sulla pagina chiara e 1,3–2,7:1 sopra un palco colorato o un'aurora.
+    val restingInk = segmentedRestingInk(scheme.onSurface)
+    val labelStyle = MaterialTheme.typography.bodySmall
 
-    // Un segmento com'e': l'etichetta, o la figura che l'app ha dato. Chiamata dalla pista, dalla
-    // copia invisibile e dalla goccia a riposo, e deve disegnare sempre la stessa cosa.
+    // Un segmento com'e': l'etichetta, o la figura che l'app ha dato. Chiamata dalla pista, dalle due
+    // copie invisibili e dalla goccia a riposo, e deve disegnare sempre la stessa cosa.
     val face: @Composable (T, Boolean) -> Unit = { option, isSelected ->
       if (content != null) {
         content(option, isSelected)
       } else {
         Text(
           text = label(option),
-          style = MaterialTheme.typography.bodySmall.copy(
+          style = labelStyle.copy(
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
           ),
           // Flat, in all the copies. The accent copy is tinted wholesale by a colour filter, and a
           // per-segment colour animation underneath it would only fight the filter.
           color = if (isSelected) scheme.onSurface else restingInk,
+          // R5 (w4 opus 1): su una riga, mai a capo. A capo la riga in piu' spariva e la parola con lei, senza puntini
+          // («Wi-Fi senza internet» si leggeva «Wi-Fi senza»). Una voce che non entra prima si rimpicciolisce un poco
+          // (fino a 11 sp, come l'etichetta sotto l'icona di `FluidButton`), poi finisce coi puntini. La misura e' la
+          // stessa in tutte le copie, quindi restano una sopra l'altra.
           maxLines = 1,
+          softWrap = false,
+          overflow = TextOverflow.Ellipsis,
+          autoSize = segmentedLabelAutoSize(labelStyle),
           textAlign = TextAlign.Center,
           modifier = Modifier.padding(horizontal = 6.dp),
         )
@@ -641,11 +660,26 @@ fun <T> FluidSegmentedControl(
     // Il contenitore: la lastra della pista, e dentro tutto il resto. Il vetro che sta dentro un
     // altro vetro ne campiona il materiale da solo (la goccia sfoca la sfocatura della pista).
     Box(modifier = Modifier.fillMaxSize().then(trackGlass).then(slideFromSegment)) {
-      // 1. The track, with the labels printed on it.
+      // 1. La copia della pista che la goccia legge, invisibile come quella d'accento (R5, w4 opus S1). Prima la goccia
+      // leggeva la pista vera: quella diventava un layer a parte disegnato in due posti (sulla pagina e nella cattura
+      // della goccia), e col vetro senza shader, in una card opaca della pagina che scorre (il Touch Lab), la pista e le
+      // voci non scelte non si disegnavano piu': restava solo la goccia (1,00:1, anche sulla strada di Android 12).
+      Row(
+        modifier = Modifier
+          .clearAndSetSemantics {}
+          .alpha(0f)
+          .glassBackdropSource(barGlass)
+          .fillMaxSize()
+          .background(scheme.onSurface.copy(alpha = 0.07f), shape)
+          .padding(horizontal = inset),
+        verticalAlignment = Alignment.CenterVertically,
+        content = segments,
+      )
+
+      // 2. The track, with the labels printed on it: un nodo qualunque, con un genitore solo.
       Row(
         modifier = Modifier
           .fillMaxSize()
-          .glassBackdropSource(barGlass)
           .background(scheme.onSurface.copy(alpha = 0.07f), shape)
           .padding(horizontal = inset)
           .selectableGroup(),
@@ -653,7 +687,7 @@ fun <T> FluidSegmentedControl(
         content = segments,
       )
 
-      // 2. The invisible accent copy the lens reads.
+      // 3. The invisible accent copy the lens reads.
       Row(
         modifier = Modifier
           .clearAndSetSemantics {}
@@ -666,7 +700,7 @@ fun <T> FluidSegmentedControl(
         content = segments,
       )
 
-      // 3. The drop.
+      // 4. The drop.
       Box(
         modifier = Modifier
           .padding(inset)
@@ -710,7 +744,7 @@ fun <T> FluidSegmentedControl(
           .width(with(density) { segmentWidth.toDp() }),
       )
 
-      // 4. The selected label, again, on top of the resting drop.
+      // 5. The selected label, again, on top of the resting drop.
       //
       // Decorativa: il segmento sotto ha il tocco e la semantica, e questa non deve portarsi via
       // nessuno dei due (non ha modificatori di puntatore, quindi il tocco la attraversa).
@@ -748,16 +782,27 @@ fun <T> FluidSegmentedControl(
 internal fun segmentedDirection(rtl: Boolean): Float = if (rtl) -1f else 1f
 
 /**
- * Il colore delle voci non scelte (F8.28): il grigio del tema [variant] sulla pagina, l'inchiostro pieno [ink] sopra uno
- * sfondo vivo ([vivid]).
+ * Il colore delle voci non scelte: l'inchiostro pieno del tema [ink], ovunque (F8.28b, scelta di Alessio: «Pieno, come
+ * iOS»). In iOS 26 la voce non scelta ha l'inchiostro della scelta, e a distinguerle sono la goccia e il peso.
  *
- * Pieno e non all'85% come il testo secondario sul vetro ([FluidSecondaryInkOnBusy]): in scuro, dove un alone
- * dell'aurora passa dietro la pista, il fondo e' un verde acqua di luminanza media su cui nemmeno il bianco arriva a
- * 4,5:1. All'85% una pagina alta scendeva a 2,8:1, sotto il 3:1 delle prove del vetro; piena fa 3,2:1 nel caso
- * peggiore e 3,7–4,1:1 sul telefono (`F8p28SegmentedLiveTest`, `F8p28SegmentedLiveTabletTest`). Ed e' cio' che fa
- * Apple: in iOS 26 la voce non scelta ha l'inchiostro della scelta, la distingue la goccia.
+ * F8.28 l'aveva dato solo sopra gli sfondi vivi; altrove restava il grigio del tema (`onSurfaceVariant`), fatto per il
+ * testo secondario della pagina piatta: 4,2:1 sul pozzetto chiaro, 3,5:1 sulla lavata verde in scuro, 1,3–2,7:1 sopra un
+ * palco colorato. Pieno e non all'85% ([FluidSecondaryInkOnBusy]): in scuro, sull'aurora, all'85% una pagina alta scendeva
+ * a 2,8:1 (`F8p28SegmentedLiveTest`, `R5C6SegmentedTest`).
  */
-internal fun segmentedRestingInk(ink: Color, variant: Color, vivid: Boolean): Color = if (vivid) ink else variant
+internal fun segmentedRestingInk(ink: Color): Color = ink
+
+/**
+ * Come si rimpicciolisce una voce del segmentato che non entra (R5, w4 opus 1): dal corpo [style] giu' fino a
+ * [SegmentLabelMinFontSize], a mezzi punti; sotto, i puntini. Con un corpo senza misura (un tema dell'app) niente.
+ */
+internal fun segmentedLabelAutoSize(style: TextStyle): TextAutoSize? {
+  if (!style.fontSize.isSp || style.fontSize <= SegmentLabelMinFontSize) return null
+  return TextAutoSize.StepBased(minFontSize = SegmentLabelMinFontSize, maxFontSize = style.fontSize, stepSize = 0.5.sp)
+}
+
+/** Il corpo piu' piccolo di una voce del segmentato: 11 sp, come l'etichetta sotto l'icona di [FluidButton]. */
+internal val SegmentLabelMinFontSize = 11.sp
 
 /**
  * Dove sta la goccia del segmentato, in pixel dal punto in cui il layout l'ha messa (il primo segmento).
@@ -832,8 +877,23 @@ internal fun fluidControlGlassBackdrop(): GlassBackdropState? {
   return currentCanvasBackdrop() ?: LocalGlassBackdrop.current
 }
 
-private val SegmentHeight = 32.dp
-private val SegmentPillInset = 2.dp
+internal val SegmentHeight = 32.dp
+
+/** Il margine fra la goccia e il bordo della pista, tutto attorno: 2 dp. */
+internal val SegmentPillInset = 2.dp
+
+/**
+ * La pista del segmentato: una capsula (R5 C9b, come iOS 26 e come i tasti di C9). Il ritaglio e il fondo di una
+ * capsula sono un rettangolo arrotondato per la GPU (F7.37): nessuna maschera disegnata dalla CPU.
+ */
+internal val SegmentTrackShape: Shape = FluidCapsuleShape
+
+/**
+ * La goccia che scorre sulla pista: una capsula concentrica alla pista. Alta [SegmentHeight] − 2 · [SegmentPillInset],
+ * ha il raggio della pista meno il margine: le due curve hanno lo stesso centro. Sotto il dito cresce (×78/56) e resta
+ * una capsula, come la pillola della barra.
+ */
+internal val SegmentDropShape: Shape = FluidCapsuleShape
 
 /**
  * A filter pill.

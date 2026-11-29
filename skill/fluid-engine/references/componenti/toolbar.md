@@ -274,9 +274,11 @@ arriva a metà riparte da dove si trova.
 DSL all'indietro di ogni pagina, gli altri li sceglie l'app. Chiudi al posto dell'indietro è già lo stesso vetro per la
 regola dello stesso posto (F6B.11): `close(onClick, id = FluidToolbarIds.Back)` non serve più, e resta valido.
 
-**Le pagine con lo slot `actions` di sempre** non cambiano finché l'host non mostra una barra dichiarata: un host di sole
-pagine di sempre è quello di prima. Da quando ne mostra una, l'indietro di ogni pagina è del modello (fermo al pixel) e le
-azioni delle pagine di sempre restano nella loro riga, come prima. Dettagli, la variante del gesto che segue il dito (solo prove) e le trappole:
+**Le pagine con lo slot `actions` di sempre** (M3b): le loro azioni, e l'indietro in un host che non disegna dal modello,
+stanno sul piano flottante in una riga sola, con la stessa comparsa e la stessa uscita di questa tabella (dal centro, il
+«play» per il tasto toccato); l'identità di un vetro è il suo posto nella riga. Da quando l'host mostra una barra
+dichiarata, l'indietro di ogni pagina è del modello (fermo al pixel) e le azioni delle pagine di sempre restano nella loro
+riga sul piano. Dettagli, la variante del gesto che segue il dito (solo prove) e le trappole:
 [pagine-back-e-barra.md](pagine-back-e-barra.md), «La barra disegnata dal modello». La prova in galleria è «Barre fra
 pagine» (`--es gallery.page toolbarpages`, con `pages.auto`, `pages.follow`, `pages.start`).
 

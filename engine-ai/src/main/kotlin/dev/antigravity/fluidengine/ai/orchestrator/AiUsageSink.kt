@@ -22,6 +22,17 @@ data class AiUsageEvent(
   val rateLimit: RateLimitInfo,
   val durationMillis: Long,
   val error: AiError? = null,
+  /**
+   * Quanto si e' aspettato il primo pezzo dello stream (testo, una tool call o le parti grezze), dall'inizio della
+   * chiamata (4.0, F9.10a): e' il tempo in cui il fornitore rilegge il prompt, quello che la cache accorcia. Null per le
+   * chiamate senza stream (il router, la riprova dopo uno stream rotto) e per quelle che non hanno portato niente.
+   */
+  val firstDeltaMillis: Long? = null,
+  /**
+   * Il modello che il servizio dice di aver usato (4.0, F9.10j), quando e' un altro da [model]: dietro un router come
+   * `openrouter/free` ([model]) e' quello scelto per questa chiamata. Null se e' lo stesso o il servizio non lo dice.
+   */
+  val servedModel: String? = null,
 ) {
   val rateLimited: Boolean get() = error is AiError.RateLimited
 }

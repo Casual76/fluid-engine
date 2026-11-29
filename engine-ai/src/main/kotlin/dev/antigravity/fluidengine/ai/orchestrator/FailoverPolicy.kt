@@ -69,8 +69,9 @@ sealed interface FailoverDecision {
  * | `BLOCKED`           | BLOCKED                             | BLOCKED                         |
  *
  * "Il prossimo" che non c'e' vale come fissato. Un `tool_use_failed` e' un campionamento andato
- * male, non una richiesta sbagliata: la stessa domanda riprovata di solito passa. Un modello sparito
- * non torna riprovando, e un 400 generico nemmeno: se c'e' un altro servizio, tanto vale lui.
+ * male, non una richiesta sbagliata: la stessa domanda riprovata di solito passa, e dalla 4.0 (F9.10g)
+ * l'orchestratore fa quella riprova con in coda la correzione per il modello (`AiOrchestratorConfig.toolCallCorrections`).
+ * Un modello sparito non torna riprovando, e un 400 generico nemmeno: se c'e' un altro servizio, tanto vale lui.
  */
 class FailoverPolicy(
   private val maxWaits: Int = 2,

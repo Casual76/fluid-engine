@@ -367,7 +367,11 @@ la posa d'arrivo e li porta ciascuno con la sua sagoma, la sua luce e la sua omb
 - **La piega** (234 ms, `FluidMotion.FloatingTabFold`, dalla piega di Musica): il gruppo si stringe nel tondo a sinistra;
   l'inchiostro in volo (glifi e titoli) resta composto anche a riposo, invisibile, così la partenza e l'arrivo non lo
   compongono né lo smontano (M5: al PC il fotogramma dell'arrivo era il più caro della piega, e allo scorrimento cadeva
-  sull'ultimo pezzo del movimento);
+  sull'ultimo pezzo del movimento). Il viaggio del piano parte **un fotogramma dopo** il cambio di posa (il piano misura i
+  pezzi della posa nuova al suo passo): in quel fotogramma la barra è già come al primo fotogramma del viaggio,
+  l'inchiostro in volo nella posa di partenza e il pannello nuovo nascosto (M5b, `TabBarField.pendingFrom`). Fino a M5b lì
+  si vedeva la posa nuova dentro il vetro vecchio: all'inizio di ogni piega, per un fotogramma, la capsula larga con la
+  sola casetta (Tab S9, 10 pieghe su 10), poi la barra intera, poi la piega;
   l'etichetta della scheda scelta resta leggibile nei primi 67 ms e si spegne fra 67 e 100, sempre sotto il glifo; il
   glifo scelto va dalla sua cella al centro del tondo e resta nitido, mentre le altre icone e i titoli si sfocano fino a
   6 dp. Il lettore scende fra i due tondi (`FluidMotion.TabBarPlayer`) e il suo contorno passa davanti ai due vetri.
@@ -416,6 +420,13 @@ l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il grup
   visita di una pagina che si costruisce da zero. Fino a M5 la pagina aspettava 160 ms (`TabPuckLeadMillis`, ora
   `@Deprecated`) e il suo fotogramma più caro cadeva sull'arrivo: la bolla ne saltava la fine. Le pagine delle schede
   vanno tenute vive (`FluidTabPages`, [pagine.md](pagine.md); [../regole.md](../regole.md)).
+- **Il vetro della barra al cambio di scheda** (M5b) rifrange la pagina nuova insieme alla pagina: i tre vetri del piano
+  prendono il fondale della barra come fondale del punto, e il vetro a riposo cambia fondale nella stessa composizione in
+  cui la barra lo riceve (prima aspettava il passo dopo del piano). Il campo della barra non si rifà più quando cambia il
+  fondale (lo tiene in uno stato): la barra non si ricompone tutta nel fotogramma dopo il tocco. Con `FluidTabPages` la
+  pagina di prima resta a vista per il fotogramma della consegna, quello in cui la shell porta il fondale nuovo alla
+  barra (vedi [pagine.md](pagine.md)). Fino a M5b, a ogni cambio, due fotogrammi col vetro della pagina vecchia sotto la
+  pagina già nuova (Tab S9, 48 cambi su 48).
 - **Premuta, la bolla Liquid diventa lente**: la sua scala segue la pressione ottica (×78/56 della cella, circa +39%
   della larghezza, formata a 133–167 ms) e al rilascio torna in circa 80 ms. Dalla 4.0 (M5) premuta è la **lente
   limpida dell'engine 3**, sopra il vetro di riposo che resta quello nuovo: **senza una sfocatura sua** guarda la barra

@@ -16,6 +16,7 @@ import dev.antigravity.fluidengine.viewer.FluidViewerRequest
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import dev.antigravity.fluidengine.viewer.FluidThumbnailLook
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.util.Locale
+import java.util.UUID
 
 internal sealed interface ArchiveAction {
   data object UnlockHeaders : ArchiveAction
@@ -47,6 +49,11 @@ internal class ArchiveSession(
   private val readRowFile: (suspend (ArchiveItem, File) -> Unit)? = null,
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
   val strings: FluidArchiveStrings = FluidArchiveStrings(),
+  /**
+   * R5 · Solo per le prove (sul JVM libarchive non c'è): legge una voce non protetta nel file d'anteprima al posto del
+   * lettore nativo, come [readRowFile] per le miniature. Null nell'app.
+   */
+  private val readEntryFile: (suspend (ArchiveItem, File) -> Unit)? = null,
 ) {
   var index by mutableStateOf(initialIndex)
     private set
@@ -55,6 +62,13 @@ internal class ArchiveSession(
     private set
   var preview by mutableStateOf<FluidViewerDocument?>(null)
     private set
+  /** R5 · La voce di [preview]: la pagina la salva e la riapre quando Android rifà l'attività. */
+  var previewItem by mutableStateOf<ArchiveItem?>(null)
+    private set
+  /** R5 · Il file di [preview] per il foglio di condivisione del visore, col nome della voce. */
+  var previewShare by mutableStateOf<FluidShareItem?>(null)
+    private set
+  private var previewFolder: File? = null
   var progress by mutableStateOf<FluidArchiveProgress?>(null)
     private set
   var busy by mutableStateOf(false)
@@ -224,9 +238,14 @@ internal class ArchiveSession(
     var opened: FluidViewerDocument? = null
     try {
       withContext(Dispatchers.IO) {
-        val output = createPreviewFile("entry-")
+        // R5 (`review/R5/w2/sol.md` W2-S2): la copia d'anteprima porta il nome della voce, in una cartella sua. È lei che
+        // parte con «Condividi» (il foglio di condivisione la copia nella sua cartella quando si apre): prima si chiamava
+        // «entry-123.preview», e chi la riceveva non sapeva che file fosse.
+        val output = createNamedPreviewFile(item.name)
         staged = output
-        copy(listOf(item), key) { _, write -> output.outputStream().use { write(it) } }
+        val readEntry = readEntryFile
+        if (readEntry != null && key == null) readEntry(item, output)
+        else copy(listOf(item), key) { _, write -> output.outputStream().use { write(it) } }
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase(Locale.ROOT))
         val source = FluidViewerSource.of(output, name = item.name, mimeType = mime, deleteOnClose = true)
         opened = FluidViewerRegistry.open(request.context, source, request.options,
@@ -234,13 +253,19 @@ internal class ArchiveSession(
       }
       if (!closed) {
         dismissPreview()
+        val output = checkNotNull(staged)
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.name.substringAfterLast('.', "").lowercase(Locale.ROOT))
         preview = opened
+        previewItem = item
+        previewShare = FluidShareItem.file(android.net.Uri.fromFile(output), item.name, mime ?: "application/octet-stream",
+          sizeBytes = output.length().takeIf { it > 0 })
+        previewFolder = output.parentFile
         opened = null
         staged = null
       }
     } finally {
       opened?.close()
-      staged?.delete()
+      staged?.let { file -> file.delete(); file.parentFile?.delete() }
     }
   }
 
@@ -276,6 +301,13 @@ internal class ArchiveSession(
     val directory = File(request.context.cacheDir, "fluid-archive-preview")
     if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) throw ArchiveProblem.Unreadable.error()
     return File.createTempFile(prefix, ".preview", directory)
+  }
+
+  /** R5 · Il file d'anteprima di una voce, col suo nome, in una cartella sua sotto quella delle anteprime. */
+  private fun createNamedPreviewFile(name: String): File {
+    val directory = File(request.context.cacheDir, "fluid-archive-preview/voce-" + UUID.randomUUID().toString().take(12))
+    if (!directory.isDirectory && !directory.mkdirs() && !directory.isDirectory) throw ArchiveProblem.Unreadable.error()
+    return File(directory, archivePreviewFileName(name))
   }
 
   private fun archiveMime(): String = when (format) {
@@ -369,7 +401,14 @@ internal class ArchiveSession(
     unlocked = value != null
   }
 
-  fun dismissPreview() { preview?.close(); preview = null }
+  fun dismissPreview() {
+    preview?.close()
+    preview = null
+    previewItem = null
+    previewShare = null
+    previewFolder?.deleteRecursively()
+    previewFolder = null
+  }
 
   fun close() {
     closed = true
@@ -382,6 +421,22 @@ internal class ArchiveSession(
     replacePassword(null)
   }
 }
+
+/**
+ * R5 · Il nome del file d'anteprima di una voce: il suo, con «_» al posto dei soli caratteri che un file non ammette (come la
+ * cartella delle uscite di `FluidShareFiles`). È il nome che vede chi riceve il file. Pura.
+ */
+internal fun archivePreviewFileName(name: String): String {
+  val cleaned = name.trim().map { c -> if (c in ArchiveForbiddenNameChars || c.code < 32) '_' else c }.joinToString("")
+    .trim('.', ' ')
+  val bounded = if (cleaned.length <= 120) cleaned else {
+    val dot = cleaned.lastIndexOf('.')
+    if (dot > 0 && cleaned.length - dot <= 10) cleaned.take(120 - (cleaned.length - dot)) + cleaned.substring(dot) else cleaned.take(120)
+  }
+  return bounded.ifEmpty { "voce" }
+}
+
+private const val ArchiveForbiddenNameChars = "\\/:*?\"<>|"
 
 private object DiscardOutput : OutputStream() {
   override fun write(b: Int) = Unit

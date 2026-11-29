@@ -532,12 +532,34 @@ private fun FluidGlassModalLayer(
       else -> FluidModalSourceMotion.Popover
     },
   )
+  val restored = rememberFluidModalRestored(entry)
   when {
-    alert != null -> FluidAlertLayer(entry, alert, backdrop, host, sourceJourney)
+    alert != null -> FluidAlertLayer(entry, alert, backdrop, host, sourceJourney, restored)
     hasActions ->
       FluidMenuLayer(entry = entry, backdrop = backdrop, host = host)
-    else -> FluidGlassModalPaneLayer(entry, backdrop, host, sourceJourney)
+    else -> FluidGlassModalPaneLayer(entry, backdrop, host, sourceJourney, restored)
   }
+}
+
+/**
+ * M1b (R5, `review/R5/w2/opus.md` 2; scelta del 29/11: «è già al suo posto, senza rifare l'entrata») · Vero se questa voce
+ * era in scena quando l'attività si è salvata e lo è di nuovo al suo primo fotogramma dopo la ricreazione (una rotazione in
+ * un'app senza `configChanges`, come PampAI e Pampa Mail; il tema, la lingua). Allora il foglio, il foglio di condivisione,
+ * il pop-up o l'avviso partono **al loro posto**, velo compreso, come su iPhone dove una rotazione non ripresenta niente.
+ * Prima le molle nascevano a zero e ogni modale aperto rifaceva la sua entrata (il visore risaliva dal fondo).
+ *
+ * Il segno si salva col nome della voce (F8.29, [FluidModalSavedState]): una voce senza nome, o che nasce chiusa, parte
+ * come sempre. Letto una volta, alla nascita del layer: dopo, ogni apertura è un'apertura vera.
+ */
+@Composable
+private fun rememberFluidModalRestored(entry: FluidGlassModalEntry): Boolean {
+  if (entry.saved == null) return false
+  // [0]: la voce era in scena all'ultima composizione, cioè quando l'attività si è salvata. Un array e non uno stato: si
+  // scrive in composizione senza ricomporre nessuno, e il salvataggio legge il valore di quel momento.
+  val shown = androidx.compose.runtime.saveable.rememberSaveable { booleanArrayOf(false) }
+  val restored = remember { shown[0] && Snapshot.withoutReadObservation { entry.visible } }
+  shown[0] = entry.visible
+  return restored
 }
 
 @Composable
@@ -546,13 +568,24 @@ private fun FluidGlassModalPaneLayer(
   backdrop: GlassBackdropState?,
   host: FluidGlassModalHostState,
   sourceJourney: FluidSourceJourney?,
+  /** M1b · La voce era aperta prima della ricreazione dell'attività: parte al suo posto ([rememberFluidModalRestored]). */
+  restored: Boolean = false,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   // 0 = at the anchor's size, 1 = at its own. What "0" actually means in pixels is solved by the
-  // layout below, per axis, from the two rectangles.
-  val scaleX = remember { Animatable(0f) }
-  val scaleY = remember { Animatable(0f) }
-  val fade = remember { Animatable(0f) }
+  // layout below, per axis, from the two rectangles. M1b: a restored entry starts at its own.
+  val start = if (restored) 1f else 0f
+  val scaleX = remember { Animatable(start) }
+  val scaleY = remember { Animatable(start) }
+  val fade = remember { Animatable(start) }
+  // M1b (29/11, dal tablet su M1: «lo scattino d'assestamento») · Un foglio sale sulla molla 0,74 / 260, che supera la
+  // cima del 3% e torna sotto di 0,03² ≈ 0,1% prima di fermarsi. Il foglio taglia la corsa a 1, quindi il superamento non
+  // si vedeva, ma il rimbalzo sì: ~300 ms dopo l'arrivo il contenuto scendeva di 2 px (1 nei fogli a metà) per ~80 ms e
+  // tornava su di colpo quando la molla si dichiarava ferma. Qui la molla si ferma la prima volta che tocca la cima: fino
+  // all'arrivo la corsa è la stessa al pixel, dopo resta in cima (i contenitori non rimbalzano). Solo per ciò che sale dal
+  // basso: il pop-up vuole il suo superamento.
+  val slidesUp = fluidModalSlidesUp(entry.presentation)
+  remember(slidesUp) { scaleY.updateBounds(upperBound = if (slidesUp) 1f else null) }
 
   // Fluid Engine, 1.9.5: tutto quello che nasce da un'ancora (pop-up con origine, Expand) apre la
   // finestra di Fluid-physics — la sagoma viaggia dall'ancora al pannello con la rifrazione
@@ -568,6 +601,8 @@ private fun FluidGlassModalPaneLayer(
     // contenuto) si componeva nascosto per un centinaio di millisecondi a ogni voce nuova, cioe' a ogni `FluidPickerRow`
     // che entra in composizione, anche scorrendo una lista lunga.
     if (!entry.visible && fade.value == 0f && scaleX.value == 0f && scaleY.value == 0f) return@LaunchedEffect
+    // M1b: una voce aperta e gia' al suo posto (quella ritrovata dopo la ricreazione) non ha un'entrata da fare.
+    if (entry.visible && fade.value == 1f && scaleX.value == 1f && scaleY.value == 1f) return@LaunchedEffect
     if (reducedMotion) {
       scaleX.snapTo(if (entry.visible) 1f else 0f)
       scaleY.snapTo(if (entry.visible) 1f else 0f)
@@ -755,7 +790,16 @@ private fun FluidGlassModalPaneLayer(
       entry = entry,
       backdrop = backdrop,
       exports = scrimGlass,
-      intensity = { presence() * (1f - backProgress * 0.6f) },
+      // M1b (dal tablet su M1: il velo arrivava al 60–80% in un fotogramma) · Sotto un foglio il velo segue anche la corsa
+      // del foglio, come Apple (WWDC25 284, il velo arriva col foglio): la dissolvenza da sola (110 ms) va sull'orologio
+      // dei fotogrammi, e dopo il primo fotogramma caro del foglio (comporre il contenuto: 25–45 ms sul Tab S9) il primo
+      // fotogramma visibile la trovava già a metà o oltre, col foglio ancora in fondo. La molla parte piano (≈15% a 40 ms)
+      // e il velo con lei. Il foglio pagina la sua corsa la dà già al velo (`FluidSheetBackground.travel`, F8.27).
+      intensity = if (slidesUp && !entry.pageSheet) {
+        { presence() * scaleY.value.coerceIn(0f, 1f) * (1f - backProgress * 0.6f) }
+      } else {
+        { presence() * (1f - backProgress * 0.6f) }
+      },
       plain = entry.mode != null,
     )
 

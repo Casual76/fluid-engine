@@ -131,11 +131,18 @@ l'app non apre va al browser. Un tasto che apre l'app usa l'attività di avvio q
 dei canali scelti aspettano gli orari (di serie 8:00 e 18:00, come il Riepilogo programmato di iOS) e arrivano raccolte,
 con un riassunto che suona una volta. Un canale `Urgent`, o una notifica con `urgent = true`, arriva sempre subito.
 Spegnerlo consegna subito ciò che aspettava. Dalla coda esce solo ciò che è stato pubblicato, una notifica alla volta.
-Al proprio turno si ricontrollano il permesso, il canale del messaggio e quello del riepilogo. Le attese restano per
-il riepilogo dopo se una di queste impostazioni è spenta. Il riassunto mostra solo i messaggi pubblicati nel giro.
-Un processo che muore a metà lascia in coda quelle in attesa. In coda ne aspettano al più 50, le più recenti.
-`cancelThread` toglie quelle del filo sia dalla coda del riepilogo sia dalla fila per il ritmo. La pagina mostra un
-selettore per ogni orario salvato e cambiare una riga conserva gli altri orari.
+Al proprio turno si ricontrollano il permesso, il canale del messaggio e, col riepilogo acceso, quello del riepilogo. Le
+attese restano per il riepilogo dopo se una di queste impostazioni è spenta. Il riassunto mostra solo i messaggi
+pubblicati nel giro. **Col riepilogo spento il canale «Riepilogo» non conta più** (R5): se l'utente l'ha spento in
+Android, ciò che aspettava esce lo stesso sul canale del messaggio, in silenzio e senza riassunto. Resta in coda solo
+la notifica col proprio canale spento o col permesso negato, e riprova quando l'app torna in primo piano o la pagina si
+rilegge. Un processo che muore a metà lascia in coda quelle in attesa. In coda ne aspettano al più 50, le più recenti.
+`cancelThread` toglie quelle del filo dalla coda del riepilogo, dalla fila per il ritmo e dalla tendina, **anche quelle
+già consegnate col riepilogo** (R5): il filo resta scritto negli extra della notifica, così vale anche in un processo
+nuovo. Il riassunto del riepilogo si rifà con le notifiche rimaste, senza suonare, e se ne va con l'ultima; lo stesso
+quando `cancel`, un tasto o una risposta tolgono una notifica arrivata col riepilogo. La pagina mostra un selettore per
+ogni orario salvato e cambiare una riga conserva gli altri orari. **Ogni orario sceglie fra le ore dopo quello sopra e
+prima di quello sotto** (R5): due orari non diventano uno, e la scelta resta nella sua riga.
 
 ## Le attività fuori dall'app (Live Update)
 
@@ -324,3 +331,7 @@ privato dell'app senza scadenza.
   il permesso che torna, il tasto del promemoria, l'indirizzo esterno, la risposta prima dell'install, l'install tardivo,
   l'esito e i tasti di un'attività finita, le tappe e la pausa, la pillola «Offline», gli orari del riepilogo, le
   impostazioni che non si aprono. Non provati al PC: il Direct Boot e la schermata di blocco vera (si vedono sul telefono).
+- **R5** (`FluidNotifyR5C5Test`, `R5C5DigestTimesUiTest`), cadute sul codice di prima: la chat letta dopo la consegna
+  del riepilogo (anche in un processo nuovo), una notifica tolta dal riepilogo consegnato senza un secondo riassunto,
+  il riepilogo spento col suo canale spento (esce ciò che aspettava, aspetta solo quella col proprio canale spento), e
+  gli orari del riepilogo che non si fondono e non si scavalcano.

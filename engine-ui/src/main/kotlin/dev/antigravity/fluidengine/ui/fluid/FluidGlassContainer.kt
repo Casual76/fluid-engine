@@ -445,7 +445,9 @@ fun FluidGlassContainer(
   LaunchedEffect(state) { state.run() }
   DisposableEffect(state) { onDispose { state.dispose() } }
 
-  CompositionLocalProvider(LocalFluidGlassContainer provides state) {
+  // M3b: la riga di una barra di sempre ([FluidGlassBarRow]); un contenitore annidato non lo eredita.
+  state.barRow = LocalFluidGlassBarRow.current
+  CompositionLocalProvider(LocalFluidGlassContainer provides state, LocalFluidGlassBarRow provides false) {
     Layout(
       content = {
         // Le superfici del vetro, dietro al contenuto. Prendono lato e misura dalla decisione del contenitore.
@@ -2036,6 +2038,64 @@ internal fun fluidGlassFormOf(slabs: List<FluidForm.Slab>, blendRadius: Float): 
 /** Il contenitore in cui ci si trova, o null. Lo fornisce [FluidGlassContainer]. */
 internal val LocalFluidGlassContainer = staticCompositionLocalOf<FluidGlassContainerState?> { null }
 
+/** M3b · Vero solo attorno al [FluidGlassContainer] di [FluidGlassBarRow]: vedi [FluidGlassContainerState.barRow]. */
+private val LocalFluidGlassBarRow = staticCompositionLocalOf { false }
+
+/**
+ * M3b · La riga dei tasti di una barra di sempre (le `actions` di una pagina e il suo indietro, dentro un host) sul piano
+ * flottante, con la comparsa delle barre di M3 (scelta di Alessio del 28/11, «in tutte le barre»): chi compare cresce dal
+ * suo centro, chi se ne va da solo va verso il centro e svanisce, il tasto toccato che se ne va esce come il «play».
+ *
+ * Le azioni di sempre non hanno un `id`: l'identità di un vetro è il suo **posto** nella riga, contato da ognuno dei due
+ * capi ([fluidGlassBarRowIds]). Così fra due pagine l'indietro comune resta fermo, il vetro all'estremo destro di una
+ * pagina è lo stesso all'estremo destro dell'altra (l'icona si incrocia sfocandosi nel vetro fermo) e solo i posti in più
+ * o in meno compaiono e spariscono. La distanza di fusione è zero: a riposo ogni tasto è la lastra di sempre.
+ */
+@Composable
+internal fun FluidGlassBarRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+  CompositionLocalProvider(LocalFluidGlassBarRow provides true) {
+    FluidGlassContainer(modifier = modifier, spacing = 0.dp, content = content)
+  }
+}
+
+/** Lo spazio dei nomi degli `id` di posto della riga di una barra di sempre. */
+private val FluidGlassBarRowNamespace = FluidGlassNamespace()
+
+/** L'`id` di posto di un vetro nella riga di una barra di sempre: dal capo d'inizio ([leading]) o di fine, il [rank]-esimo. */
+private data class FluidGlassBarRowPlace(val leading: Boolean, val rank: Int)
+
+/**
+ * M3b · Gli `id` di posto dei pezzi senza `id` di [pieces], nel contenitore [box]: quelli nella metà d'inizio contati dal
+ * capo d'inizio, gli altri dal capo di fine ([layoutDirection]: da destra a sinistra i capi si scambiano). Pura rispetto
+ * ai nodi; fase del passo del contenitore.
+ */
+internal fun fluidGlassBarRowIds(
+  box: LayoutCoordinates,
+  pieces: Collection<FluidGlassPiece>,
+  layoutDirection: LayoutDirection,
+): Map<FluidGlassPiece, FluidGlassQualifiedId> {
+  val width = box.size.width.toFloat()
+  val placed = pieces.mapNotNull { piece ->
+    if (piece.look == null || piece.attributes.id != null) return@mapNotNull null
+    val node = piece.coordinates?.takeIf { it.isAttached } ?: return@mapNotNull null
+    val rect = box.localBoundingBoxOf(node, clipBounds = false)
+    if (!rect.isFinite || !(rect.width > 0f)) null else piece to rect
+  }
+  val rtl = layoutDirection == LayoutDirection.Rtl
+  // La distanza dal capo d'inizio e da quello di fine, nel verso della lettura.
+  fun fromStart(rect: Rect) = if (rtl) width - rect.right else rect.left
+  fun fromEnd(rect: Rect) = if (rtl) rect.left else width - rect.right
+  val (leading, trailing) = placed.partition { (_, rect) -> fromStart(rect) < fromEnd(rect) }
+  val out = HashMap<FluidGlassPiece, FluidGlassQualifiedId>(placed.size)
+  leading.sortedBy { fromStart(it.second) }.forEachIndexed { i, (piece, _) ->
+    out[piece] = FluidGlassQualifiedId(FluidGlassBarRowNamespace, FluidGlassBarRowPlace(leading = true, rank = i))
+  }
+  trailing.sortedBy { fromEnd(it.second) }.forEachIndexed { i, (piece, _) ->
+    out[piece] = FluidGlassQualifiedId(FluidGlassBarRowNamespace, FluidGlassBarRowPlace(leading = false, rank = i))
+  }
+  return out
+}
+
 /**
  * Come si disegna il vetro di un pezzo: lo scrive il pezzo in composizione, lo usano le superfici del contenitore.
  * Le lambda e gli stati sono quelli del pezzo, ricordati: un aspetto uguale non ricompone niente.
@@ -2681,6 +2741,13 @@ internal class FluidGlassContainerState {
   /** I pezzi (le chiavi del piano) il cui aspetto rifrange [composedBackdrop], all'ultima misura in cui c'erano (M3). */
   private val backdropFollowers = HashSet<Any>()
 
+  /**
+   * M3b: il contenitore porta la riga dei tasti di una barra di sempre ([FluidGlassBarRow]): ogni suo pezzo compare dal
+   * centro (`GlassPlanePiece.centerMaterialize`, come in `FluidToolbarGroupPiece`), e chi non ha un `id` prende quello
+   * del suo posto ([fluidGlassBarRowIds]). Scritto in composizione.
+   */
+  internal var barRow: Boolean = false
+
   /** M3: vero se tutti i pezzi [keys] seguono il fondale del contenitore. */
   private fun followsContainer(keys: Iterable<Any?>): Boolean {
     var any = false
@@ -2856,6 +2923,13 @@ internal class FluidGlassContainerState {
     travelProgress.floatValue
     return driver.frame?.pieces?.find { it.piece.id == id }
   }
+
+  /**
+   * M5b · Dove sta a riposo il pezzo [id] secondo l'ultimo riposo misurato (nelle coordinate del contenitore), o null. Il
+   * punto di partenza del viaggio che parte al prossimo passo: la tab bar lo legge nel fotogramma in cui cambia posa,
+   * prima che il palco ci sia (`TabBarField.pendingFrom`). Non è uno stato.
+   */
+  fun restBoundsOf(id: FluidGlassQualifiedId): Rect? = driver.rest?.pieces?.find { it.id == id }?.bounds
 
   fun filmAlpha(flight: GlassPlanePieceFrame): Float? =
     (flight.flightId.targetKey ?: flight.flightId.sourceKey)?.let(tintJourney::filmAlpha)
@@ -3033,6 +3107,8 @@ internal class FluidGlassContainerState {
   private fun measure(): GlassPlaneState? {
     val box = coordinates?.takeIf { it.isAttached } ?: return null
     val seenIds = HashSet<Any>()
+    // M3b: nella riga di una barra di sempre l'identità di un vetro senza `id` è il suo posto (vedi [fluidGlassBarRowIds]).
+    val places = if (barRow) fluidGlassBarRowIds(box, pieces, layoutDirection) else null
     for (piece in pieces) {
       val look = piece.look
       val node = piece.coordinates?.takeIf { it.isAttached }
@@ -3042,7 +3118,7 @@ internal class FluidGlassContainerState {
         continue
       }
       val attributes = piece.attributes
-      val id = attributes.id?.takeIf { seenIds.add(it) }
+      val id = (attributes.id ?: places?.get(piece))?.takeIf { seenIds.add(it) }
       looks[piece] = look
       piece.content.place = rect
       val radii = radiiOf(piece, look, rect)
@@ -3063,7 +3139,7 @@ internal class FluidGlassContainerState {
         },
         contentKey = attributes.contentKey,
         softMaterialize = attributes.softMaterialize,
-        centerMaterialize = attributes.centerMaterialize,
+        centerMaterialize = attributes.centerMaterialize || barRow,
       ))
       // M3: se il pezzo rifrange il fondale del punto (quello del contenitore), lo segue anche in viaggio.
       if (look.backdrop === composedBackdrop) backdropFollowers += piece else backdropFollowers -= piece
@@ -3210,7 +3286,9 @@ internal class FluidGlassContainerState {
     // M3: un pezzo che segue il fondale del contenitore lo fa leggere anche alla sonda (null: quello del contenitore).
     probeBackdrop = decider?.let { d -> d.pieces.first().key.takeUnless { it in backdropFollowers }?.let { looks[it]?.backdrop } }
     large = decider != null && fluidGlassGroupLarge(state.clusters, ::pieceLarge)
-    FluidGlassContainerDiagnostics.onRest(
+    // M3b: la riga di una barra di sempre non scrive i record dell'ultimo riposo, viaggio e contenuto: in una barra con
+    // la riga e il modello insieme restano quelli del modello (il palco della riga si legge dal registro, riga `PALCO`).
+    if (!barRow) FluidGlassContainerDiagnostics.onRest(
       state.clusters.flatMap { cluster ->
         cluster.pieces.map {
           FluidGlassPieceRecord(
@@ -3284,7 +3362,7 @@ internal class FluidGlassContainerState {
     noteFinger(retarget)
     startContents()
     driveStage()
-    FluidGlassContainerDiagnostics.onJourney(records(driver.frame), retarget)
+    if (!barRow) FluidGlassContainerDiagnostics.onJourney(records(driver.frame), retarget)
   }
 
   /**
@@ -3295,7 +3373,7 @@ internal class FluidGlassContainerState {
    */
   private fun noteFinger(retarget: Boolean) {
     findFinger(retarget)
-    FluidGlassContainerDiagnostics.onFinger(driver.finger?.entry ?: 0f)
+    if (!barRow) FluidGlassContainerDiagnostics.onFinger(driver.finger?.entry ?: 0f)
   }
 
   private fun findFinger(retarget: Boolean) {
@@ -3400,7 +3478,7 @@ internal class FluidGlassContainerState {
       }
     }
     dropDeparted { it !in leaving }
-    FluidGlassContainerDiagnostics.onContents(records)
+    if (!barRow) FluidGlassContainerDiagnostics.onContents(records)
   }
 
   /** Il riposo d'arrivo del viaggio appena partito, da pubblicare al passo dopo: vedi [start]. */

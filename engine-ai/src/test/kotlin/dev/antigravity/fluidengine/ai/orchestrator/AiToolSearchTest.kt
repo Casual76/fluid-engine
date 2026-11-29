@@ -230,19 +230,29 @@ class AiToolSearchTest {
 
   @Test
   fun `la storia ripropone la testa dei risultati della domanda prima, non tutto`() {
+    // F9.2, con la storia di prima della 4.0 (`longHistory = false`). Con la storia lunga (F9.10e, di serie) il
+    // risultato torna com'era partito, perche' la cache lo riconosca: lo prova AiLongHistoryTest, e qui sotto.
+    val legacy = AiOrchestratorConfig(longHistory = false)
     val conversation = Conversation(1L, 0L)
     val provider = SProvider(listOf(SScript.Call("nota_cerca"), SScript.Text("Trovata.")))
-    ask(provider, "cerca la nota della spesa", conversation = conversation)
+    ask(provider, "cerca la nota della spesa", config = legacy, conversation = conversation)
     val full = conversation.lastToolRound.filterIsInstance<Message.ToolResult>().single().content
     assertTrue(full.length > 2_000)
     // Come prima, se l'app lo chiede.
     val compacted = HistoryCompactor.compact(conversation, budgetTokens = 60_000)
     assertEquals(full, compacted.filterIsInstance<Message.ToolResult>().single().content)
     val next = SProvider(listOf(SScript.Text("ok")))
-    ask(next, "e quella di ieri?", conversation = conversation)
+    ask(next, "e quella di ieri?", config = legacy, conversation = conversation)
     val replayed = next.streamed[0].messages.filterIsInstance<Message.ToolResult>().single().content
     assertTrue("riproposto ${replayed.length}", replayed.length <= 1_200)
     assertTrue(replayed, replayed.contains("nota_cerca: ok"))
+    // Di serie: intero, com'era partito.
+    val long = Conversation(2L, 0L)
+    ask(SProvider(listOf(SScript.Call("nota_cerca"), SScript.Text("Trovata."))), "cerca la nota della spesa", conversation = long)
+    val sent = long.lastToolRound.filterIsInstance<Message.ToolResult>().single().content
+    val again = SProvider(listOf(SScript.Text("ok")))
+    ask(again, "e quella di ieri?", conversation = long)
+    assertEquals(sent, again.streamed[0].messages.filterIsInstance<Message.ToolResult>().single().content)
   }
 
   @Test

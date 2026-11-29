@@ -31,7 +31,8 @@ class OpenRouterDataPolicyTest {
   fun `senza una scelta esplicita non si dice niente e vale l'account`() {
     val provider = PolicyProbe(OpenRouterDataPolicy.ACCOUNT).provider(request)
     assertNull(provider["data_collection"])
-    assertEquals("price", provider["sort"].string())
+    // F9.10d: di serie nemmeno l'ordine per prezzo (l'interruttore di OpenRouter, OpenRouterRoutingTest).
+    assertNull(provider["sort"])
   }
 
   @Test

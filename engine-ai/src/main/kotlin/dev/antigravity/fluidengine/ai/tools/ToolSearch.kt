@@ -7,9 +7,11 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Uno strumento trovato dalla ricerca (4.0, F9.2): il tool, il suo punteggio e le parole della richiesta
- * che l'hanno trovato.
+ * che l'hanno trovato. [own] (4.0, F9.10f) sono quelle che l'hanno trovato nei suoi campi (nome, descrizione,
+ * parametri), non solo nella riga e nelle parole del suo gruppo: vuoto vuol dire che la richiesta nomina l'app, non
+ * questo strumento.
  */
-data class ToolHit<C>(val tool: AiTool<C>, val score: Double, val matched: Set<String>)
+data class ToolHit<C>(val tool: AiTool<C>, val score: Double, val matched: Set<String>, val own: Set<String> = emptySet())
 
 /**
  * La ricerca dei tool (4.0, F9.2): trova fra **tutti** gli strumenti del catalogo quelli che servono a
@@ -100,10 +102,11 @@ class ToolSearch<C>(
       val doc = docs[index]
       val matched = words.filter { w -> (0 until CATEGORY_FIELD).any { f -> doc.fields[f].any { matches(w, it) } } }.toSet()
       if (matched.isEmpty()) return@forEachIndexed
+      val own = words.filter { w -> (0 until GROUP_FIELD).any { f -> doc.fields[f].any { matches(w, it) } } }.toSet()
       var total = 0.0
       doc.fields.forEachIndexed { field, list -> total += WEIGHTS[field] * score(words, list, toolIdf, doc.length, averageLength) }
       total += GROUP_SHARE * (groupScores[tool.group] ?: 0.0)
-      hits += index to ToolHit(tool, total, matched)
+      hits += index to ToolHit(tool, total, matched, own)
     }
     val ranked = hits.sortedWith(compareByDescending<Pair<Int, ToolHit<C>>> { it.second.score }.thenBy { it.first }).map { it.second }
     val top = ranked.firstOrNull()?.score ?: return emptyList()
@@ -132,6 +135,9 @@ class ToolSearch<C>(
 
     /** La parte del punteggio del primo sotto cui un risultato non entra. A occhio, 26/11/2026, provato sul banco. */
     const val MIN_RELATIVE = 0.35
+
+    /** L'indice del campo del gruppo (la sua riga e le sue parole in piu'): dopo i campi del tool. */
+    private const val GROUP_FIELD = 3
 
     /** L'indice del campo della categoria: conta nel punteggio, ma da solo non trova un tool. */
     private const val CATEGORY_FIELD = 4
@@ -162,10 +168,17 @@ class ToolSearch<C>(
       "spiegami", "spiega", "spiegare", "fammi", "vedere", "dire", "devo", "sto", "ci", "puo", "potresti", "vuoi", "grazie",
     )
 
-    /** Le parole di un testo per la ricerca: minuscole, senza accenti e apostrofi, senza parole vuote. */
+    /**
+     * Le grafie diverse della stessa parola (4.0, F9.10h): si scrive «mail», «e-mail» o «email», e la ricerca le legava
+     * solo se uguali. Visto sul banco vero del 28/11: «scrivi una mail a Marco» non trovava `email_prepara`. Non e' un
+     * vocabolario (quello e' delle app, in [ToolRegistry.searchTerms]): solo la stessa parola scritta in un altro modo.
+     */
+    private val SPELLINGS = mapOf("mail" to "email", "mails" to "email", "emails" to "email")
+
+    /** Le parole di un testo per la ricerca: minuscole, senza accenti e apostrofi, senza parole vuote, con una grafia sola. */
     fun terms(text: String): List<String> {
       val plain = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-      return plain.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 && it !in STOP }
+      return plain.split(Regex("[^a-z0-9]+")).filter { it.length >= 2 && it !in STOP }.map { SPELLINGS[it] ?: it }
     }
 
     /** Due parole si incontrano se sono uguali o se hanno in comune le prime [STEM] lettere. */

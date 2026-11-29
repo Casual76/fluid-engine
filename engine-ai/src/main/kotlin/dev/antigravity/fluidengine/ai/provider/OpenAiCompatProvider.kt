@@ -42,9 +42,38 @@ abstract class OpenAiCompatProvider(
    * esplicito o il nome nuovo del tetto di uscita. Senza, quel 400 era la fine della domanda.
    */
   protected open val optionalFields: List<String> = listOf(
-    "reasoning_effort", "reasoning_format", "reasoning", "response_format", "parallel_tool_calls", "stream_options",
+    "reasoning_effort", "reasoning_format", "include_reasoning", "reasoning", "response_format", "parallel_tool_calls", "stream_options",
     "temperature", "top_p", "tool_choice", "max_completion_tokens",
+    // F9.10c: i campi della cache di OpenRouter; un fornitore che li rifiuta non perde la domanda.
+    "session_id", "cache_control",
   )
+
+  /**
+   * I campi gia' rifiutati, per modello (4.0, F9.10d): la memoria del client [http], condivisa da tutti i provider che la
+   * `ProviderFactory` costruisce con lui. Un campo tolto da una riprova riuscita parte gia' tolto alla domanda dopo.
+   */
+  protected val rejected: RejectedFields get() = RejectedFields.of(http)
+
+  /** Il profilo della famiglia del modello (4.0, F9.10d): di serie quello di prima del servizio. */
+  protected open fun profile(request: ChatRequest): ModelProfile = ModelProfiles.of(id, request.model)
+
+  /**
+   * Il tetto d'uscita sul filo (4.0, F9.10d): [ChatRequest.maxOutputTokens] per la risposta, piu'
+   * [ChatRequest.reasoningMaxTokens] quando il modello ragiona davvero. Groq e OpenRouter contano il ragionamento dentro
+   * `max_completion_tokens`.
+   */
+  protected open fun outputCap(request: ChatRequest): Int? {
+    val answer = request.maxOutputTokens ?: return null
+    val reserve = request.reasoningMaxTokens?.takeIf { it > 0 && profile(request).thinks(request.reasoning) } ?: 0
+    return answer + reserve
+  }
+
+  /** Il JSON del router nella forma che la famiglia regge (4.0, F9.10d): schema stretto, schema, o JSON e basta. */
+  protected open fun responseFormat(request: ChatRequest, schema: JsonObject): JsonObject = when (profile(request).structuredOutput) {
+    StructuredOutput.STRICT_SCHEMA -> OpenAiCompatCodec.responseFormat(schema)
+    StructuredOutput.SCHEMA -> OpenAiCompatCodec.responseFormat(schema, strict = false)
+    StructuredOutput.JSON_OBJECT -> OpenAiCompatCodec.jsonObjectFormat()
+  }
 
   /**
    * L'ultima parola sulla richiesta prima di scriverla: un provider che per la ricerca web vuole un
@@ -61,9 +90,9 @@ abstract class OpenAiCompatProvider(
       if ("tool_choice" !in dropped) put("tool_choice", OpenAiCompatCodec.toolChoice(request.toolChoice))
       if ("parallel_tool_calls" !in dropped) put("parallel_tool_calls", request.parallelToolCalls)
     }
-    request.jsonSchema?.let { if ("response_format" !in dropped) put("response_format", OpenAiCompatCodec.responseFormat(it)) }
-    request.maxOutputTokens?.let { if ("max_completion_tokens" !in dropped) put("max_completion_tokens", it) }
-    request.temperature?.let { if ("temperature" !in dropped) put("temperature", it) }
+    request.jsonSchema?.let { if ("response_format" !in dropped) put("response_format", responseFormat(request, it)) }
+    outputCap(request)?.let { if ("max_completion_tokens" !in dropped) put("max_completion_tokens", it) }
+    request.temperature?.let { if ("temperature" !in dropped && profile(request).acceptsTemperature) put("temperature", it) }
     if (stream) {
       put("stream", true)
       if ("stream_options" !in dropped) put("stream_options", buildJsonObject { put("include_usage", true) })
@@ -71,12 +100,17 @@ abstract class OpenAiCompatProvider(
     providerFields(request, stream, dropped)
   }
 
+  /** I campi rifiutati da questo modello in una domanda di prima: si parte gia' senza (4.0, F9.10d). */
+  private fun remembered(request: ChatRequest): Set<String> = rejected.of(id, baseUrl, effectiveRequest(request).model)
+
+  private fun remember(request: ChatRequest, dropped: Set<String>) = rejected.remember(id, baseUrl, effectiveRequest(request).model, dropped)
+
   override suspend fun complete(request: ChatRequest): ChatTurn {
-    var dropped = emptySet<String>()
+    var dropped = remembered(request)
     while (true) {
       try {
         val payload = body(request, stream = false, dropped)
-        return ProviderWireAttempt.begin(effectiveRequest(request), dispatch(request, payload, dropped), payload, false).execute {
+        val turn = ProviderWireAttempt.begin(effectiveRequest(request), dispatch(request, payload, dropped), payload, false).execute {
           val result = http.postJson("$baseUrl/chat/completions", headers(), payload, request.readTimeoutMillis,
             onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) })
           response(result.code)
@@ -84,6 +118,8 @@ abstract class OpenAiCompatProvider(
           usage = OpenAiCompatCodec.usage(result.body["usage"])
           OpenAiCompatCodec.parseCompletion(result.body, result.rateLimit, id)
         }
+        remember(request, dropped)
+        return turn
       } catch (e: AiError.BadRequest) {
         dropped = dropped + (culprit(e, dropped) ?: throw e)
       }
@@ -109,7 +145,7 @@ abstract class OpenAiCompatProvider(
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
-    var dropped = emptySet<String>()
+    var dropped = remembered(request)
     while (true) {
       val state = OpenAiCompatCodec.StreamState()
       var rateLimit = RateLimitInfo.EMPTY
@@ -130,12 +166,13 @@ abstract class OpenAiCompatProvider(
               OpenAiCompatCodec.parseStreamChunk(payload, state).forEach { emit(it) }
             }
             OpenAiCompatCodec.rawFromStream(state)?.let { emit(ChatDelta.Raw(it)) }
-            emit(ChatDelta.Finish(OpenAiCompatCodec.finishReason(state.finish, hasToolCalls = false), state.usage, rateLimit, state.citations.values.toList()))
+            emit(ChatDelta.Finish(OpenAiCompatCodec.finishReason(state.finish, hasToolCalls = false), state.usage, rateLimit, state.citations.values.toList(), servedModel = state.model))
           } finally {
             usage = state.usage
             this.rateLimit = rateLimit
           }
         }
+        remember(request, dropped)
         return@flow
       } catch (e: AiError.BadRequest) {
         if (started) throw e

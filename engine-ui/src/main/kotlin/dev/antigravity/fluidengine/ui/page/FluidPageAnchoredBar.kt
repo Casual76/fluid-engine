@@ -124,6 +124,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidBarEdgeInset
 import dev.antigravity.fluidengine.ui.fluid.FluidBarTitleMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidScreenDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarActions
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassBarRow
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarControls
 import dev.antigravity.fluidengine.ui.fluid.FluidTopBarBackground
 import dev.antigravity.fluidengine.ui.fluid.NoScrollEdgeShade
@@ -221,6 +222,8 @@ internal fun BoxScope.FluidAnchoredBar(
   registry: FluidPageBarRegistry,
   lowerKey: Any?,
   upperKey: Any?,
+  /** M3b: le pagine dell'host come stanno sullo schermo (vedi `FluidPageHost`), il fondale della barra durante uno zoom. */
+  stack: GlassBackdropState? = null,
 ) {
   val moving = state.isMoving
   val upperSpec = upperKey?.let { registry[it]?.spec }
@@ -306,10 +309,14 @@ internal fun BoxScope.FluidAnchoredBar(
   } else {
     null
   }
-  // Lo zoom (F5B.3): finché la sagoma della pagina sopra non arriva sotto i controlli, sotto la barra c'è la pagina sotto,
-  // e la registrazione della pagina sopra (intera, non scalata) non va impilata: la barra rifrange solo quella sotto.
-  val zoomBelowBar by remember(state) { derivedStateOf { state.zoomBelowBar() } }
-  val barBackdrop = (if (zoomBelowBar) lowerBackdrop else null) ?: combined ?: upperBackdrop ?: lowerBackdrop
+  // Lo zoom (F5B.3, M3b): la registrazione di una pagina è intera e a piena misura, mentre sullo schermo la pagina sopra
+  // sta dentro la sagoma, in scala, con le facce della dissolvenza. Fino a M3 la barra sceglieva fra la pagina sotto da
+  // sola e le due impilate, al passaggio della sagoma sotto i controlli (`zoomBelowBar`): con la card sotto la barra
+  // («Faro») i tasti mostravano la pagina intera prima che ci fosse (un disco bianco sopra la card blu), e a metà viaggio il
+  // fondale cambiava identità, e i vetri che lo seguono ricatturavano a metà della loro comparsa. Per tutto lo zoom la barra
+  // rifrange ora le pagine **come stanno sullo schermo** ([stack]): un fondale solo dal primo all'ultimo fotogramma.
+  val zoomStack = stack?.takeIf { moving && state.zoom != null && (upperBackdrop != null || lowerBackdrop != null) }
+  val barBackdrop = zoomStack ?: combined ?: upperBackdrop ?: lowerBackdrop
   if (hostModel) {
     HostBarPageContext(target.context ?: currentCompositionLocalContext) {
       if (barSpec?.search?.occupiesBottom != true) {
@@ -359,6 +366,7 @@ internal fun BoxScope.FluidAnchoredBar(
   } else {
     currentGlassBackdrop()
   }
+  FluidPageBarBackdropTrace.onBackdrop?.let { trace -> SideEffect { trace(controlBackdrop, moving) } }
 
   val physics = rememberFluidPhysicsState(FluidForm.Slab(Rect(0f, 0f, 1f, 1f)))
   // Di quanto si allarga in alto e in basso il nodo della superficie che viaggia: fin dove arriva l'ombra di un tasto
@@ -372,11 +380,14 @@ internal fun BoxScope.FluidAnchoredBar(
     if (upperKey != null && upperSpec?.onBack != null) add(upperKey)
     if (lowerKey != null && lowerSpec?.onBack != null) add(lowerKey)
   }
+  // M3b: le azioni di sempre (e l'indietro, in un host che non disegna dal modello) stanno sul piano flottante, una riga
+  // sola per la pagina della barra ([LegacyPlaneRow]); il viaggio dei pezzi di prima resta per i confronti.
+  val legacyPlane = FluidPageBarLegacyRow.onPlane
   SideEffect {
     journey.backKeys = backKeys
     journey.knownPages = shown.mapTo(HashSet()) { it.first }
-    // Col modello la barra di prima non viaggia: i tasti li trasforma il piano (F4A.3).
-    journey.enabled = !modelMode
+    // Col modello la barra di prima non viaggia: i tasti li trasforma il piano (F4A.3). Nemmeno con la riga sul piano (M3b).
+    journey.enabled = !modelMode && !legacyPlane
     // In un host che usa il modello l'indietro è del modello anche fra due pagine di sempre: la barra di prima porta solo
     // le loro azioni.
     if (hostModel) journey.backKeys = emptySet()
@@ -389,7 +400,9 @@ internal fun BoxScope.FluidAnchoredBar(
   val controls = remember { FluidTopBarControls() }
   val insets = remember(controls) { FluidBarInsets(controls) }
   val legacyRows = hostModel && shown.any { it.second.toolbar == null }
-  val declaredPage = if (legacyRows && modelMode) shown.firstOrNull { it.second.toolbar != null }?.first else null
+  // Fra una pagina dichiarata e una di sempre il vetro di prima sosteneva quello dei gruppi finché la lente nuova era
+  // opaca; sul piano (M3b) i due vetri compaiono e se ne vanno dal centro, ognuno nel suo contenitore, senza sostegno.
+  val declaredPage = if (legacyRows && modelMode && !legacyPlane) shown.firstOrNull { it.second.toolbar != null }?.first else null
   SideEffect {
     insets.model = hostModel
     insets.legacyRows = legacyRows
@@ -468,7 +481,7 @@ internal fun BoxScope.FluidAnchoredBar(
         // Con la barra ritirata la riga non prende più tocchi: sotto c'è il campo fissato, che sale fin lì (B1).
         onTapTitle = if (barHidden) null else ({ state.interactionPage?.let { registry[it]?.spec?.onTapTitle }?.invoke() }),
       ) {
-        if (moving && !modelMode) {
+        if (moving && !modelMode && !legacyPlane) {
           // Fra il vetro della barra e le icone: i pezzi che viaggiano. Composta per tutto il movimento, disegna
           // solo mentre porta il vetro.
           //
@@ -540,7 +553,20 @@ internal fun BoxScope.FluidAnchoredBar(
             )
           }
         }
-        Row(
+        if (legacyPlane) {
+          LegacyPlaneRow(
+            state = state,
+            registry = registry,
+            barPage = barPage,
+            barSpec = barSpec,
+            hostModel = hostModel,
+            hostMinimize = hostMinimize,
+            context = target.context ?: currentCompositionLocalContext,
+            controlBackdrop = controlBackdrop,
+            shade = shade,
+            insets = insets,
+          )
+        } else Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -962,6 +988,72 @@ private fun BarActions(
             }
           }.then(mixedInk),
       )
+    }
+  }
+}
+
+/**
+ * M3b · La riga dei tasti di una pagina di sempre (`FluidScreen(actions = …)`, `FluidPageChrome(actions = …)`) dentro
+ * un host, **sul piano flottante** ([FluidGlassBarRow]): il tasto indietro (se l'host non disegna dal modello, che ha già
+ * il suo) e le azioni della **pagina della barra** ([fluidPageBarPage]), nel contesto di quella pagina come la barra del
+ * modello ([HostBarPageContext]: il contenitore resta lo stesso quando la pagina cambia).
+ *
+ * Fino a M3 qui c'erano le righe delle due pagine incrociate in dissolvenza col progresso del dito e il loro vetro portato
+ * da una superficie sola di Fluid-physics, coi semi di un pixel dell'engine 3 per chi non aveva un compagno: sul tablet
+ * i tasti nascevano e morivano da un puntino, anche l'indietro toccato. La scelta di Alessio del 28/11 vale **in tutte le
+ * barre**, e qui arriva col contenitore della barra dichiarata: cambiare pagina è cambiare i pezzi del contenitore, sul
+ * tempo del piano. Chi compare cresce dal centro, chi se ne va da solo va verso il centro e svanisce, il tasto toccato che
+ * se ne va esce come il «play»; l'indietro comune a due pagine resta fermo, e l'azione all'estremo di una pagina è lo
+ * stesso vetro di quella all'estremo dell'altra (l'icona si incrocia sfocandosi). Il gesto indietro non tocca i tasti
+ * finché non è confermato (D1), come nella barra del modello.
+ */
+@Composable
+private fun LegacyPlaneRow(
+  state: FluidPageHostState,
+  registry: FluidPageBarRegistry,
+  barPage: Any?,
+  barSpec: FluidPageBarSpec?,
+  hostModel: Boolean,
+  hostMinimize: FluidPageBarMinimize?,
+  context: CompositionLocalContext,
+  controlBackdrop: GlassBackdropState,
+  shade: FluidScrollEdgeShade,
+  insets: FluidBarInsets,
+) {
+  HostBarPageContext(context) {
+    CompositionLocalProvider(
+      LocalGlassBackdrop provides controlBackdrop,
+      // L'inchiostro della striscia della barra, dopo il contesto della pagina (come la barra del modello).
+      LocalContentColor provides fluidScrollEdgeInk(LocalContentColor.current, shade),
+      LocalFluidScrollEdgeShade provides shade,
+      LocalGlassSharedHost provides shade.shared,
+      LocalFluidCanvasBackdrop provides null,
+      // I tasti della barra restano a qualità piena mentre le pagine si muovono (vedi `BarActions`).
+      LocalFluidGlassQuality provides null,
+    ) {
+      // Il ritiro dell'host (C8) su tutta la riga, contenitore compreso: vetro e icone salgono e svaniscono insieme.
+      FluidGlassBarRow(Modifier.fillMaxWidth().fluidToolbarMinimizeLayer(hostMinimize)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(modifier = Modifier.onSizeChanged { insets.rowStart(it.width) }) {
+            if (!hostModel && barSpec?.onBack != null) {
+              FluidBackButton { state.interactionPage?.let { registry[it]?.spec?.onBack }?.invoke() }
+            } else {
+              Spacer(Modifier.width(FluidScreenDefaults.HorizontalPadding))
+            }
+          }
+          Spacer(Modifier.weight(1f))
+          Row(modifier = Modifier.onSizeChanged { insets.rowEnd(it.width) }, verticalAlignment = Alignment.CenterVertically) {
+            if (barPage != null && barSpec != null && (!hostModel || barSpec.toolbar == null)) {
+              key(barPage) { FluidTopBarActions(barSpec.actions) }
+            }
+            // Il vetro dell'ultima azione a 16 dp dal bordo (4.0, R6), come in `FluidScreen`.
+            Spacer(Modifier.width(FluidBarEdgeInset))
+          }
+        }
+      }
     }
   }
 }
@@ -1389,6 +1481,22 @@ object FluidPageBarDiagnostics {
    * Solo fra pagine con la barra dichiarata e con al più otto vetri; altrimenti vale quella di serie.
    */
   var gestureFollowsFinger: Boolean by mutableStateOf(false)
+}
+
+/**
+ * M3b · Le azioni di sempre sul piano flottante ([LegacyPlaneRow]), di serie. Spento, la riga di prima col viaggio dei pezzi
+ * (`FluidBarJourney`): per i confronti del banco e delle prove, non è API per le app.
+ */
+internal object FluidPageBarLegacyRow {
+  var onPlane: Boolean = true
+}
+
+/**
+ * M3b · Diagnostica delle prove, spenta di serie: il fondale che la barra dell'host dà ai suoi tasti
+ * (`LocalGlassBackdrop`), a ogni composizione, con `isMoving` dell'host. Non è API per le app.
+ */
+internal object FluidPageBarBackdropTrace {
+  var onBackdrop: ((GlassBackdropState, Boolean) -> Unit)? = null
 }
 
 /**

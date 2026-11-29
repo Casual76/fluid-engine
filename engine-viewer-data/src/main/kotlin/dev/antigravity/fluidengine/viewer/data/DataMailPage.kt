@@ -15,11 +15,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,10 +53,12 @@ import dev.antigravity.fluidengine.ui.fluid.icons.PictureAsPdf
 import dev.antigravity.fluidengine.ui.fluid.icons.TableChart
 import dev.antigravity.fluidengine.ui.fluid.icons.VideoFile
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidWebContentState
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerCustomScope
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileActions
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoProvider
 import dev.antigravity.fluidengine.ui.fluid.viewer.viewerTypeActions
@@ -68,13 +70,13 @@ import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.FluidViewerRequest
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Una mail aperta: il messaggio letto, le regole delle risorse (le parti `cid:` dal messaggio, mai la rete) e gli
@@ -92,11 +94,18 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
 
   private val opened = ArrayList<FluidViewerDocument>()
 
+  /** R5 · Per ogni allegato aperto: la sua cartella in cache e il file da condividere, col nome dell'allegato. */
+  private val attachments = HashMap<FluidViewerDocument, Pair<File, FluidShareItem>>()
+
   /** Apre l'allegato [part] col risolutore: il suo preset, o lo sconosciuto con «Apri con…» se l'app lo dà. */
   suspend fun open(part: MimePart, index: Int): FluidViewerDocument = withContext(Dispatchers.IO) {
     val name = attachmentName(part, index)
     val dir = File(request.context.cacheDir, "fluid-viewer-data").apply { mkdirs() }
-    val file = File.createTempFile("allegato-", "-" + name.replace(Regex("[^A-Za-z0-9._-]"), "_").takeLast(60), dir)
+    // R5 (`review/R5/w2/sol.md` W2-S2): il file porta il nome dell'allegato, in una cartella sua. È lui che parte con
+    // «Condividi» (il foglio di condivisione lo copia nella sua cartella quando si apre, e la copia resta anche dopo che
+    // l'anteprima si chiude): prima il nome era quello della copia in cache, «allegato-123-riepilogo_spese__.csv».
+    val folder = File(dir, "allegato-" + UUID.randomUUID().toString().take(12)).apply { mkdirs() }
+    val file = File(folder, dataPreviewFileName(name))
     file.writeBytes(part.body)
     val openFile = settings.openFile
     val openWith: (() -> Unit)? = if (openFile == null) null else ({
@@ -108,18 +117,35 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
       request.context, FluidViewerSource.of(file, name, part.type.takeIf { it != "application/octet-stream" }, deleteOnClose = true),
       request.options, openWith = openWith, share = null, media = request.media,
     )
-    synchronized(opened) { opened += document }
+    val share = FluidShareItem.file(Uri.fromFile(file), name, part.type, sizeBytes = part.body.size.toLong())
+    synchronized(opened) {
+      opened += document
+      attachments[document] = folder to share
+    }
     document
   }
 
+  /** R5 · Il file dell'allegato [document] per il foglio di condivisione del visore (`FluidViewerFileActions.shareItem`). */
+  fun shareItem(document: FluidViewerDocument): FluidShareItem? = synchronized(opened) { attachments[document]?.second }
+
   fun release(document: FluidViewerDocument) {
-    synchronized(opened) { opened.remove(document) }
+    val folder = synchronized(opened) {
+      opened.remove(document)
+      attachments.remove(document)?.first
+    }
     document.close()
+    folder?.deleteRecursively()
   }
 
   override fun close() {
-    val all = synchronized(opened) { opened.toList().also { opened.clear() } }
+    val (all, folders) = synchronized(opened) {
+      (opened.toList() to attachments.values.map { it.first }).also {
+        opened.clear()
+        attachments.clear()
+      }
+    }
     all.forEach { it.close() }
+    folders.forEach { it.deleteRecursively() }
   }
 
   companion object {
@@ -143,18 +169,24 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
   val strings = settings.strings
   val mail = model.mail
   var nested by remember { mutableStateOf<FluidViewerDocument?>(null) }
+  // R5 (`review/R5/w2/sol.md` W2-S3, `opus.md` 5): quale allegato è aperto, salvato. Il documento non sopravvive alla
+  // ricreazione dell'attività (una rotazione in un'app senza `configChanges`, il tema): l'allegato si riapre da qui, fuori
+  // dal thread UI, e il foglio torna col suo stato. Prima tornava la mail, e l'allegato andava scelto di nuovo.
+  var nestedIndex by rememberSaveable { mutableStateOf<Int?>(null) }
   var generation by remember { mutableIntStateOf(0) }
   var remoteAllowed by rememberSaveable { mutableStateOf(false) }
   // F6C.20: le intestazioni tutte, come «Mostra tutte le intestazioni» di Mail, e il foglio degli allegati.
   var allHeaders by rememberSaveable { mutableStateOf(false) }
   var attachmentsOpen by rememberSaveable { mutableStateOf(false) }
-  val coroutines = rememberCoroutineScope()
   val state = rememberFluidWebContentState()
   val open = rememberDataLinkOpener(settings)
   val dark = dataDark()
   val current = nested
   val releaseNested: (FluidViewerDocument, Boolean) -> Unit = { document, rebuild ->
-    if (nested === document) nested = null
+    if (nested === document) {
+      nested = null
+      nestedIndex = null
+    }
     // La pagina annidata toglieva il messaggio: al ritorno si ricostruisce. Il foglio lo lascia sotto, intero.
     if (rebuild) generation++
     model.release(document)
@@ -163,9 +195,13 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
     if (LocalFluidGlassModalHostState.current != null) {
       // F8.27: un allegato si apre nel foglio del visore, sopra il messaggio, come in Mail (Quick Look); la mail resta
       // sotto, scurita. Il documento si chiude a uscita finita.
-      androidx.compose.runtime.key(current) {
+      // R5: la chiave è l'allegato, non il documento (che dopo la ricreazione è un altro): così lo stato del foglio (il
+      // foglio di condivisione aperto, il pannello info) si ritrova. In alto a destra condividi, col file dell'allegato.
+      androidx.compose.runtime.key(nestedIndex ?: current) {
+        val share = remember(current) { model.shareItem(current) }
         FluidViewerInfoProvider(info = { FluidViewerInfo(current.file.info) }) {
           FluidFileViewer(count = 1, initial = 0, content = { current.content },
+            fileActions = { FluidViewerFileActions(shareItem = share) },
             onDismissRequest = { releaseNested(current, false) })
         }
       }
@@ -175,11 +211,13 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
       return
     }
   }
-  // Un allegato si apre col risolutore, col suo preset, dentro questa pagina: dalla riga del messaggio o dal foglio.
-  val openAttachment: (MimePart, Int) -> Unit = { part, i ->
-    coroutines.launch {
-      nested = model.open(part, i)
-    }
+  // Un allegato si apre col risolutore, col suo preset, dentro questa pagina: dalla riga del messaggio o dal foglio. Si
+  // sceglie l'allegato, e lo apre l'effetto qui sotto: la stessa strada del ritorno dopo una ricreazione (R5).
+  val openAttachment: (MimePart, Int) -> Unit = { _, i -> nestedIndex = i }
+  val wanted = nestedIndex
+  if (wanted != null && current == null) LaunchedEffect(wanted, model) {
+    val part = mail.attachments.getOrNull(wanted)
+    if (part == null) nestedIndex = null else nested = model.open(part, wanted)
   }
   DataInner(
     scope,
@@ -361,6 +399,21 @@ private fun iconFor(name: String, type: String) = when (FluidFileKind.from(type,
   FluidFileKind.Document, FluidFileKind.Text -> FluidIcons.Description
   else -> FluidIcons.AttachFile
 }
+
+/**
+ * R5 · Il nome del file d'anteprima di un allegato: quello dell'allegato, con «_» al posto dei soli caratteri che un file
+ * non ammette (come la cartella delle uscite di `FluidShareFiles`). È il nome che vede chi riceve il file. Pura.
+ */
+internal fun dataPreviewFileName(name: String): String {
+  val cleaned = name.trim().map { c -> if (c in DataForbiddenNameChars || c.code < 32) '_' else c }.joinToString("").trim('.', ' ')
+  val bounded = if (cleaned.length <= 120) cleaned else {
+    val dot = cleaned.lastIndexOf('.')
+    if (dot > 0 && cleaned.length - dot <= 10) cleaned.take(120 - (cleaned.length - dot)) + cleaned.substring(dot) else cleaned.take(120)
+  }
+  return bounded.ifEmpty { "allegato" }
+}
+
+private const val DataForbiddenNameChars = "\\/:*?\"<>|"
 
 /** Per le prove: l'indirizzo che il contenitore darebbe a una parte `cid:`. */
 internal fun cidUri(id: String): Uri = Uri.parse("cid:$id")

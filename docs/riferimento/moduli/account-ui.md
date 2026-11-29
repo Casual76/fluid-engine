@@ -52,7 +52,9 @@ dall'id dell'account, quindi uguale in ogni app; senza account, il glifo di una 
   conversazione, Togli dai condivisi, Non mostrare più da Alessio in questa app.
 - Nelle due liste le righe sono separate dal filo, come negli altri gruppi dell'engine, e «Non mostrare più» è in
   rosso sia nel menu della riga sia nel foglio (R4).
-- **`FluidQuickReply`**: il foglio piccolo con la cosa citata, il campo e «Invia».
+- **`FluidQuickReply`**: il foglio piccolo con la cosa citata, il campo e «Invia». Il testo scritto si salva (R5): se
+  l'app tiene `visible` in un `rememberSaveable`, dopo una rotazione il foglio torna col testo; riparte vuoto a una nuova
+  apertura e per un altro destinatario (`to`).
 - **`FluidWordsChangedNotice`**: «Le parole con Marco sono cambiate perché Marco ha rinnovato le chiavi. Confrontatele
   di nuovo per tenere il segno «verificato».» Non è un allarme: le chiavi nuove sono firmate dalla stessa radice.
 - `FluidShareSheet` di `engine-ui` ha lo slot `people`, in cima alle app: null di serie, come prima.

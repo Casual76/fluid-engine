@@ -641,7 +641,11 @@ private fun ColumnScope.ShareSheetBody(
   val scope = rememberCoroutineScope()
   val dismiss by rememberUpdatedState(onDismissRequest)
   val report by rememberUpdatedState(onShared)
-  var pane by remember(item) { mutableStateOf(SharePane.Actions) }
+  // R5 (`review/R5/w2/sol.md` W2-S4): il testo del QR mostrato si salva, e dopo la ricreazione dell'attività il foglio
+  // torna sul QR (la matrice si rifà in sottofondo, sotto). Prima la pagina e la matrice vivevano in un `remember`: si
+  // tornava alle azioni e bisognava toccare di nuovo «Mostra come QR».
+  var qrShown by rememberSaveable(item) { mutableStateOf<String?>(null) }
+  var pane by remember(item) { mutableStateOf(if (qrShown != null) SharePane.Qr else SharePane.Actions) }
   var copied by remember(item) { mutableStateOf(false) }
   var saved by remember(item) { mutableStateOf<Boolean?>(null) }
   // R2 · Dopo il primo esito (la spunta di «Copiato» resta 450 ms) le altre azioni non rispondono: un esito solo, una
@@ -698,6 +702,21 @@ private fun ColumnScope.ShareSheetBody(
   val qrEncoder = encoder.takeIf { options.qr && qrText != null }
   var qr by remember(item) { mutableStateOf<FluidQrMatrix?>(null) }
   val encoding = remember(item) { booleanArrayOf(false) }
+  // R5 · W2-S4: il QR salvato si rifà su `Dispatchers.Default`, come alla pressione. Un testo che non è più quello (un altro
+  // oggetto) o che non entra più in un codice riporta alle azioni.
+  LaunchedEffect(item, qrEncoder, qrText) {
+    val shown = qrShown ?: return@LaunchedEffect
+    if (qr != null) return@LaunchedEffect
+    val matrix = if (qrEncoder != null && shown == qrText) {
+      withContext(Dispatchers.Default) { runCatching { qrEncoder.encode(shown) }.getOrNull() }
+    } else null
+    if (matrix != null) {
+      qr = matrix
+    } else {
+      qrShown = null
+      pane = SharePane.Actions
+    }
+  }
 
   Column(Modifier.testTag(FluidShareSheetTags.Sheet).fillMaxWidth().weight(1f, fill = false)) {
     // La testata legge l'oggetto com'era prima della copia: la miniatura viene dal file al suo posto e non si rilegge
@@ -780,6 +799,7 @@ private fun ColumnScope.ShareSheetBody(
                     qr = matrix
                     haptics.play(FluidHapticEvent.Open)
                     pane = SharePane.Qr
+                    qrShown = qrText
                   } else {
                     haptics.play(FluidHapticEvent.Error)
                   }

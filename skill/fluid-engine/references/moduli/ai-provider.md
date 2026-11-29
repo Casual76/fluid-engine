@@ -57,7 +57,7 @@ router su un modello piccolo libera la chat; e il modello grosso si paga (in tem
 | livello | impostazione | default | se manca |
 |---|---|---|---|
 | `ROUTER` | `AiSettings.classifierModel(provider)` | Groq `AiDefaults.GROQ_CLASSIFIER`, Gemini `AiDefaults.GEMINI_CLASSIFIER` (poi riallineati al catalogo), OpenRouter il primo di `AiDefaults.OPENROUTER_CLASSIFIER_PREFERRED` presente nel catalogo (altrimenti nessuno) | `ReadyProvider.classifierModel == null` -> **la chat fa anche da router** |
-| `CHAT` | `AiSettings.chatModel(provider)` | Groq `AiDefaults.GROQ_CHAT`, Gemini `AiDefaults.GEMINI_CHAT`, OpenRouter scelto dall'euristica alla verifica | OpenRouter senza scelta: `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento); Groq/Gemini non mancano mai |
+| `CHAT` | `AiSettings.chatModel(provider)` | Groq `AiDefaults.GROQ_CHAT`, Gemini `AiDefaults.GEMINI_CHAT`, OpenRouter il primo di `AiDefaults.OPENROUTER_CHAT_PREFERRED` presente (dalla 4.0, F9.10j, `openrouter/free`, il router dei gratuiti), poi l'euristica, alla verifica | OpenRouter senza scelta: `AiDefaults.OPENROUTER_CHAT_FALLBACK` (a pagamento); Groq/Gemini non mancano mai |
 | `DEEP` | `AiSettings.deepModel(provider)` | **nessun default scritto**: lo sceglie `TierDefaults.pickDeep` dal catalogo vivo alla verifica della chiave | `ReadyProvider.deepModel == null` -> **la chat fa anche da profondo** |
 
 `ReadyProvider.model(tier)` implementa esattamente queste due regole di ripiego (`ROUTER -> classifierModel ?: chatModel`,
@@ -87,8 +87,27 @@ da spiegare). I modelli di `AiDefaults.OPENROUTER_AVOID` non sono mai candidati.
 - Con `AiOrchestratorConfig.deepTierEnabled = false` i provider **non si ritoccano**: l'orchestratore li vede senza `deepModel`. Non fare
   `copy(deepModel = null)` per spegnere il profondo: la verifica della chiave continuerebbe a sceglierne uno e salvarlo.
 - Il router di Groq (`AiDefaults.GROQ_CLASSIFIER`) e' un default scritto nel codice che il provider puo' ritirare: `AiKeyVerifier.reconcile` lo sostituisce
-  quando il catalogo non lo ha piu' (`openai/gpt-oss-20b`, poi la chat). Se un'app non verifica mai le chiavi ne' rinfresca i cataloghi, un 404 del
-  router finisce nel ripiego, ma costa una chiamata a ogni domanda.
+  quando il catalogo non lo ha piu' (il primo dei piccoli, poi `openai/gpt-oss-20b`, poi la chat). Dalla 4.0 (F9.10j) il default **e'** `openai/gpt-oss-20b`:
+  `llama-3.1-8b-instant` Groq l'ha spento il 16/08/2026 per i piani gratuito e Developer, indicando gpt-oss 20B come sostituto.
+- Se un'app non verifica mai le chiavi ne' rinfresca i cataloghi (il banco vero, per esempio), un 404 del router finisce nel ripiego; dalla 4.0 (F9.10j)
+  l'orchestratore **se lo ricorda per la sessione** (`AiDiagnosticsLog.unavailableModels`) e le domande dopo non lo richiamano: vedi
+  [ai-orchestrator.md](ai-orchestrator.md), «Il modello di servizio sparito». Prima costava un 404 a ogni domanda.
+
+**Il router dei gratuiti di OpenRouter (4.0, F9.10j).** `openrouter/free` («Free Models Router», `AiDefaults.OPENROUTER_FREE_ROUTER`) e' la chat di
+serie su OpenRouter per chi non ha scelto (scelta di Alessio del 29/11). Nel catalogo e' un modello come gli altri: gratuito (prezzo 0), con `tools`,
+`tool_choice`, `response_format` e `structured_outputs`, immagini in ingresso, 200.000 gettoni di contesto. Cosa dice la documentazione pubblica di
+OpenRouter (letta il 29/11):
+- a **ogni richiesta** sceglie a caso un modello gratuito fra quelli che reggono quello che la richiesta chiede (immagini, strumenti, JSON strutturato);
+  il contesto non e' fra i filtri dichiarati (oggi tutti i gratuiti hanno almeno 256k);
+- la risposta dice quale nel suo `model` (per esempio `upstage/solar-pro-3:free`). L'engine lo legge nella risposta intera e nei pezzi dello stream
+  (`ChatTurn.servedModel`, `ChatDelta.Finish.servedModel`) e lo scrive dove l'app lo legge: `AiRequestLog.modelsUsed` (`ModelUse.model` = il modello
+  vero, `ModelUse.requested` = `openrouter/free`) e `AiUsageEvent.servedModel`;
+- niente stickiness documentata: nella stessa domanda, un giro con gli strumenti e il giro dopo possono andare a due modelli diversi; i
+  `reasoning_details` del primo tornano al secondo come per ogni modello di OpenRouter (da guardare sul banco);
+- le richieste valgono come gratuite (non si pagano); se contino nel tetto giornaliero dei `:free` (50 o 1.000 al giorno) la pagina dei limiti non lo dice.
+
+**Il profondo resta una lista** (`OPENROUTER_DEEP_PREFERRED`, oggi solo `nvidia/nemotron-3-ultra-550b-a55b:free`): deve essere piu' capace della chat e
+sempre lo stesso, mentre il router dei gratuiti puo' finire sul piu' piccolo del catalogo (oggi c'e' anche `liquid/lfm-3-1.7b:free`).
 
 ## `ProviderId` e l'ordine
 
@@ -136,7 +155,8 @@ val providers = factory.ordered(ProviderFactory.Kind.CHAT)     // vuoto = nessun
   poi `build` per ognuno. Costa letture di DataStore, non rete: si puo' chiamare a ogni domanda.
 - `build` torna `null` se la chiave non si legge (manca, o il Keystore non la decifra piu' e `AiKeyStore.key` l'ha tolta).
 - `ReadyProvider.catalogue` viene da `ModelCatalogStore.load`: senza catalogo salvato (o senza `catalogs`) le capacita' si indovinano dal nome.
-- OpenRouter riceve `settings.openRouterFallbacks` (fino a due modelli di riserva che prova **lui**, lato server) e `settings.openRouterDataPolicy`.
+- OpenRouter riceve `settings.openRouterFallbacks` (fino a due modelli di riserva che prova **lui**, lato server), `settings.openRouterDataPolicy` e, dalla 4.0 (F9.10d), `settings.openRouterRouting`.
+- Tutti i provider costruiti con lo stesso `http` condividono la memoria dei campi rifiutati (`RejectedFields.of(http)`, F9.10d): per questo conviene **un** `AiHttp` per app.
 - `decorate` si applica a **ogni** client costruito qui, anche a quello di `forVerification`. L'involucro nasconde il tipo concreto: `AiKeyVerifier` fa
   `client as? OpenRouterProvider`, quindi con un involucro attivo i crediti di OpenRouter non si leggono (`keyInfo` resta vuoto). Va bene per una build di prova.
 
@@ -172,6 +192,8 @@ data class ChatRequest(
   val jsonSchema: JsonObject? = null, val maxOutputTokens: Int? = null, val temperature: Double? = null,
   val webSearch: Boolean = false, val webSearchMaxResults: Int = 5,
   val readTimeoutMillis: Int? = null,
+  val cacheKey: String? = null,                // 4.0, F9.10c
+  val reasoningMaxTokens: Int? = null,         // 4.0, F9.10d: il posto del ragionamento, sopra maxOutputTokens
 )
 ```
 
@@ -205,11 +227,24 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
   **base64 dentro la richiesta** (nessun provider dei tre offre un upload a parte che valga la pena): chi mette una parte ha gia' deciso che e' abbastanza piccola.
 - `Message.Assistant.raw` / `rawProvider`: cio' che **quel provider pretende di rivedere identico** al giro dopo — le thought signature di Gemini sulle `functionCall`, i
   `reasoning_details` di OpenRouter. Un adattatore li rimanda solo se `rawProvider` e' il suo; altrimenti li ignora e ricostruisce (Gemini: con `GeminiCodec.SKIP_SIGNATURE`).
-- `ReasoningLevel` (`NONE`, `LOW`, `MEDIUM`, `HIGH`) si traduce per provider: Groq `reasoning_effort` (+ `reasoning_format: hidden` se non `NONE`, perche' con i tool Groq accetta solo `parsed` o `hidden`),
-  Gemini `thinkingConfig.thinkingLevel` (`NONE` -> `minimal`), OpenRouter `reasoning.effort` con `exclude: true` (il testo del ragionamento non serve, solo i dettagli da rimandare).
+- `ReasoningLevel` (`NONE`, `LOW`, `MEDIUM`, `HIGH`) si traduce per provider e, dalla 4.0 (F9.10d), **per famiglia di modelli** (`ModelProfiles`, la sezione sotto): Groq `reasoning_effort`
+  (+ `reasoning_format: hidden` se il modello ragiona, perche' con i tool Groq accetta solo `parsed` o `hidden`; gpt-oss `include_reasoning: false`), Gemini `thinkingConfig.thinkingLevel`
+  (o `thinkingBudget` sui 2.5), OpenRouter `reasoning.effort` con `exclude: true` (il testo del ragionamento non serve, solo i dettagli da rimandare).
+- `ChatRequest.reasoningMaxTokens` (4.0, F9.10d): il posto per il ragionamento **sopra** `maxOutputTokens`, che resta per la risposta. I tre servizi contano il ragionamento dentro il
+  tetto d'uscita; l'adattatore somma i due solo quando il modello ragiona davvero (`ModelProfile.thinks`). OpenRouter da' al ragionamento una quota di `max_tokens` (alto 80%, medio 50%,
+  basso 20%): il tetto lascia comunque alla risposta i suoi `maxOutputTokens` (1.500 allo sforzo alto = 7.500). Null = come prima, un tetto solo. L'orchestratore lo riempie da
+  `AiOrchestratorConfig.reasoningOutputTokens`.
 - `ChatRequest.readTimeoutMillis`: in stream il **silenzio massimo fra due pezzi**, senza stream l'attesa della risposta intera; null = i default di `AiHttp` (45 s stream, 60 s). Un modello che pensa tace anche piu' di mezzo minuto.
-- `Usage` somma con `+` (anche il costo); `costUsd` lo dice solo OpenRouter.
+- `Usage` somma con `+` (anche il costo); `costUsd` lo dice solo OpenRouter. Dalla 4.0 (F9.10a) anche
+  `cachedPromptTokens` (i gettoni d'ingresso ripresi dalla cache del fornitore: `prompt_tokens_details.cached_tokens`, anche
+  dentro `x_groq.usage`; su Gemini `cachedContentTokenCount`), `reasoningTokens` (`completion_tokens_details.reasoning_tokens`,
+  su Gemini `thoughtsTokenCount`, gia' dentro `completionTokens`) e `cachedShare`. Null = non detto, mai zero per ipotesi.
 - `Citation(url, title, snippet)`: le fonti di una risposta con `webSearch`, deduplicate per indirizzo.
+- `ChatRequest.cacheKey` (4.0, F9.10c): la chiave della cache della conversazione, uguale per tutte le sue richieste.
+  OpenRouter la manda come `session_id` (al piu' 256 caratteri), che tiene la conversazione sullo stesso fornitore e
+  quindi sulla sua cache; a un modello `anthropic/*` manda anche `cache_control: {type: ephemeral}`, la cache automatica.
+  Groq e Gemini non ricevono niente: la loro cache e' implicita. Un 400 che nomina `session_id` o `cache_control` li toglie,
+  come gli altri campi facoltativi.
 - `ModelCapabilities.accepts(part)`: testo sempre; immagine se `vision`; documento se `documents`. E' la funzione con cui l'orchestratore decide se una parte entra come tale, passa dal fallback dell'app o diventa una riga.
 
 **Trappole.**
@@ -217,8 +252,54 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
   L'orchestratore la riprova e non la tratta mai come successo; chi chiama `complete` direttamente deve fare lo stesso controllo.
 - Gli errori escono **come `AiError`** (vedi [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)), anche quelli arrivati dentro un 200 (`error` nel corpo o in un pezzo di stream, `blockReason` di Gemini). Un'eccezione non-`AiError` e' un bug del provider o dell'involucro.
 - `stream` e' **freddo** e ogni raccolta e' una richiesta nuova: non raccoglierlo due volte.
-- `ToolCall.arguments` puo' essere `{"_raw": "..."}` se il modello ha scritto JSON rotto (vedi `ToolCallAssembler`): il tool deve rispondere con un errore leggibile invece di lanciare.
-- `ChatRequest.jsonSchema` su Groq/OpenRouter parte come `response_format: json_schema` **strict**; su Gemini come `responseJsonSchema`. Uno schema che Gemini rifiuta (400 con «schema») riparte una volta con `GeminiSchema.sanitize`.
+- `ToolCall.arguments` puo' essere `{"_raw": "..."}` se il modello ha scritto JSON rotto (vedi `ToolCallAssembler`). Dalla 4.0 (F9.10g) l'orchestratore non fa partire lo strumento e risponde al modello con un errore chiaro; chi usa `ChatProvider` da solo lo riconosce con `ToolCallAssembler.unreadable(arguments)`.
+- `ChatRequest.jsonSchema` su Groq/OpenRouter parte come `response_format: json_schema` **strict**, ma dalla 4.0 (F9.10d) nella forma che la famiglia regge (`StructuredOutput`): su Groq solo gpt-oss ha lo schema stretto,
+  Kimi e Llama 4 lo schema senza `strict`, i Llama 3 il solo `json_object` (la forma la dice il prompt del router). Su Gemini come `responseJsonSchema`.
+  Il router di serie di Groq (gpt-oss 20B dalla 4.0, F9.10j) ha lo schema stretto; non spegne il ragionamento e lo conta nel tetto d'uscita, quindi la
+  richiesta del router porta `reasoningMaxTokens = 512` sopra i 120 gettoni del JSON (l'adattatore li somma solo a un modello che ragiona davvero).
+  Uno schema che Gemini rifiuta (400 con «schema») riparte una volta con `GeminiSchema.sanitize`.
+
+## I profili dei modelli: `ModelProfiles`, `ModelProfile`, `RejectedFields` (4.0, F9.10d)
+
+**Cos'e'.** Come parlare a una famiglia di modelli. Prima ogni adattatore mandava a tutti la stessa forma, e quella che un modello non conosceva era un 400 e una riprova, a ogni domanda.
+`ModelProfiles.of(provider, model)` sceglie il profilo dal nome; un modello che non si conosce ha quello di prima del suo servizio.
+
+```kotlin
+data class ModelProfile(
+  val family: String,
+  val reasoning: Map<ReasoningLevel, String>,           // il valore per livello; un livello assente = il campo non parte
+  val thinkingBudget: Map<ReasoningLevel, Int>? = null, // i Gemini 2.5
+  val acceptsTemperature: Boolean = true,
+  val structuredOutput: StructuredOutput = StructuredOutput.STRICT_SCHEMA,               // STRICT_SCHEMA, SCHEMA, JSON_OBJECT
+  val reasoningVisibility: ReasoningVisibility = ReasoningVisibility.FORMAT_HIDDEN,      // FORMAT_HIDDEN, INCLUDE_FALSE, NONE
+) { fun reasoningValue(level: ReasoningLevel): String?; fun thinks(level: ReasoningLevel): Boolean }
+
+class RejectedFields { fun of(provider, endpoint, model): Set<String>; fun remember(...); companion object { fun of(http: AiHttp): RejectedFields } }
+```
+
+| servizio | famiglia | ragionamento (`NONE`, `LOW`, `MEDIUM`, `HIGH`) | altro |
+|---|---|---|---|
+| Groq | gpt-oss | `low`, `low`, `medium`, `high` (non si spegne) | `include_reasoning: false` al posto di `reasoning_format`; schema stretto |
+| Groq | Qwen 3.8 e dopo | `none`, `low`, `medium`, `high` | `reasoning_format: hidden`; schema senza `strict` |
+| Groq | Qwen 3 (`qwen3-32b`) | `none`, poi `default` | come sopra |
+| Groq | Llama 3, Gemma, Mistral | niente | `json_object` per il router |
+| Groq | Llama 4, Kimi | niente | schema senza `strict` |
+| Groq | gli altri | come prima | come prima |
+| Gemini | Flash fino al 3.6, Flash-Lite | `minimal`, `low`, `medium`, `high` | dal 3.6 niente temperatura |
+| Gemini | Pro dal 3.1, Flash dal 3.7, gli alias `-latest`, un nome che non si legge | `low`, `low`, `medium`, `high` | |
+| Gemini | 3 Pro (anteprima) | `low`, `low`, `high`, `high` | |
+| Gemini | 2.5 | `thinkingBudget` 0 (Pro 128), 1.024, 4.096, 16.384 | |
+| Gemini | 2.0 e prima | niente `thinkingConfig` | |
+| OpenRouter | tutti | `none`, `low`, `medium`, `high` (li normalizza OpenRouter) | |
+
+**Comportamento.**
+- La tabella segue la documentazione dei servizi del 27/11/2026 (Groq: un valore fuori dall'insieme di un modello e' un 400; Google: `minimal` rifiutato dai Pro e dal 3.7 Flash, temperatura
+  ignorata dal 3.6). Un servizio che cambia idea si vede come un 400: l'adattatore toglie il campo e, se la riprova va, lo ricorda.
+- `RejectedFields`: una memoria per client (`of(http)`), solo in memoria, al piu' 128 modelli; la chiave e' servizio, indirizzo e modello. Si scrive **solo dopo una riprova riuscita**, mai sul
+  solo 400. Un'app riavviata riprova i campi.
+
+**Trappole.** Un modello nuovo di una famiglia nota prende il profilo della famiglia dal nome (`gemini-3.9-flash` e' un Flash dal 3.7): se il servizio gli da' un'altra regola, il primo 400 la
+insegna e la memoria la tiene fino al riavvio. La tabella va aggiornata quando un servizio cambia i valori.
 
 ## `ToolCallAssembler`
 
@@ -226,7 +307,7 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
 
 **Comportamento.**
 - Un pezzo senza nome non produce una chiamata (`build` scarta le voci senza nome); un `id` mancante o vuoto riceve `ToolCallAssembler.localCallId()` («`call_`» + 24 caratteri, stile OpenAI, cosi' Groq lo accetta anche se la chiamata e' nata su Gemini).
-- Argomenti vuoti -> `{}`; argomenti non-JSON -> `{"_raw": "<testo>"}`. Non lancia mai: un giro non cade per un JSON rotto.
+- Argomenti vuoti -> `{}`; argomenti non-JSON -> `{"_raw": "<testo>"}` (`ToolCallAssembler.RAW_ARGUMENTS`; `unreadable(arguments)` ne da' il testo). Non lancia mai: un giro non cade per un JSON rotto.
 - `thoughtSignature` (Gemini 3) passa dal pezzo alla `ToolCall` e va rimandata verbatim.
 
 **Trappole.** L'`index` e' la chiave: due chiamate parallele con lo stesso indice si fondono (i provider OpenAI-compatibili lo danno sempre; Gemini lo assegna l'adattatore, in ordine di arrivo).
@@ -237,10 +318,12 @@ val calls = assembler.build()             // List<ToolCall>, con id anche per Ge
 aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscrivono la richiesta (`effectiveRequest`). `GroqProvider` e `OpenRouterProvider` sono `open` (dalla 1.26.0) per poterli sottoclassare.
 
 **Comportamento comune.**
-- **Auto-riparazione.** Un 400 il cui messaggio nomina un campo opzionale si ritenta **senza** quel campo, uno alla volta, in ordine di sospetto: `reasoning_effort`, `reasoning_format`, `reasoning`, `response_format`,
+- **Auto-riparazione.** Un 400 il cui messaggio nomina un campo opzionale si ritenta **senza** quel campo, uno alla volta, in ordine di sospetto: `reasoning_effort`, `reasoning_format`, `include_reasoning`, `reasoning`, `response_format`,
   `parallel_tool_calls`, `stream_options`, `temperature`, `top_p`, `tool_choice`, `max_completion_tokens` (gli ultimi quattro dalla 1.29.0: i modelli di solo ragionamento rifiutano la temperatura, qualche gratuito di
   OpenRouter il `tool_choice` esplicito o il nome nuovo del tetto di uscita). **Mai** per `BadReason.TOOL_USE_FAILED` o `BLOCKED` (il messaggio puo' citare per caso un parametro dello schema di un tool, e togliere quel campo non
-  aggiusta niente), e in stream **mai dopo il primo pezzo**.
+  aggiusta niente), e in stream **mai dopo il primo pezzo**. Dalla 4.0 (F9.10d) **il campo tolto da una riprova riuscita si ricorda** per quel servizio e quel modello (`RejectedFields`):
+  la domanda dopo, con un provider nuovo costruito dalla `ProviderFactory`, parte gia' senza. Prima si ripagava lo stesso 400 a ogni domanda (col router di Groq, a ogni domanda).
+- La temperatura parte solo se la richiesta la chiede e il profilo la accetta (`ModelProfile.acceptsTemperature`); di serie l'orchestratore non la chiede (`AiOrchestratorConfig.temperature = null`).
 - Il corpo mette `tools` + `tool_choice` + `parallel_tool_calls` solo se ci sono tool; in stream chiede `stream_options.include_usage`.
 - I messaggi `Message.ToolResult` partono come ruolo `tool` con `tool_call_id` e `name`; gli argomenti delle chiamate come **stringa** JSON.
 - Uno stream con `error` aperto a meta' (Groq) o un choice con `finish_reason: "error"` (OpenRouter) lancia un `AiError` (un `AiError.BadRequest` col suo perche' se si sa leggere); il `tool_use_failed` di Groq arriva proprio cosi'.
@@ -251,7 +334,10 @@ aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscri
 - `GroqProvider.PROMPT_MAX_CHARS`: il prompt di Whisper vale al massimo 224 token; 800 caratteri.
 
 **`OpenRouterProvider`.**
-- Aggiunge `HTTP-Referer` e `X-Title`; `models` con i modelli di riserva (il primario piu' fino a due, senza doppioni); `provider.sort = "price"`; `usage.include = true` (per il costo); il `reasoning` unificato.
+- Aggiunge `HTTP-Referer` e `X-Title`; `models` con i modelli di riserva (il primario piu' fino a due, senza doppioni); `usage.include = true` (per il costo); il `reasoning` unificato.
+- **`OpenRouterRouting`** (4.0, F9.10d; scelta di Alessio 4 B), il parametro `routing` del costruttore: `RELIABLE` (di serie) non manda `provider.sort`, e OpenRouter sceglie da se' (per le richieste
+  con gli strumenti ordina i fornitori per qualita' delle chiamate, Auto Exacto, e bilancia il carico); `CHEAPEST` manda `provider.sort: "price"`, come faceva sempre l'engine fino alla 4.0.
+  Senza niente da chiedere (politica dell'account e piu' affidabile) l'oggetto `provider` non parte.
 - Documenti: parte `file` (`fileParts = true`) + plugin `file-parser` con motore `pdf-text` (gratuito; per le scansioni ci pensa l'app con le immagini). Ricerca web: plugin `web` con `webSearchMaxResults`. I due plugin possono stare insieme.
 - `OpenRouterProvider.keyInfo()` -> `OpenRouterKeyInfo` (etichetta, limite e residuo in dollari, uso totale e giornaliero, `isFreeTier`): per la scheda delle impostazioni.
 - Le trascrizioni viaggiano in **JSON base64** su `/audio/transcriptions`; il suggerimento di vocabolario (`TranscribeOptions.prompt`) **non viene mandato**.
@@ -273,9 +359,15 @@ che `AiErrorMapper` legge come `MODEL_UNAVAILABLE`. Il modello smette di funzion
 - **Le parti del modello si conservano grezze** in `Message.Assistant.raw` (`rawProvider = GEMINI`) e si rimandano identiche: Gemini 3 pretende di rivedere le sue **thought signature** sulle `functionCall`, e una parte ricostruita a mano senza firma e' un 400. Per le chiamate nate altrove
   (dopo un cambio di provider) si usa il valore di bypass `GeminiCodec.SKIP_SIGNATURE`. Le parti marcate `thought` non si mostrano e non si conservano.
 - I risultati dei tool consecutivi si **fondono in un solo turno `user`** di `functionResponse`; il system prompt va in `systemInstruction`.
+- Dalla 4.0 (F9.10g) la `functionResponse` porta l'`id` della `functionCall` a cui risponde, quando Gemini gliel'ha dato (Gemini 3 lo da' a ogni chiamata, e la documentazione chiede di
+  rimandarlo): con due chiamate parallele allo stesso strumento le risposte non si appaiano piu' per ordine. Una chiamata nata altrove (un altro servizio, un Gemini che l'id non lo dava)
+  resta senza, come prima.
 - Ricerca web: `google_search` nello stesso elenco `tools` delle funzioni; le fonti vengono dai `groundingChunks` del candidato.
 - `GeminiSchema.sanitize`: Gemini accetta un sottoinsieme di JSON Schema e risponde 400 a `additionalProperties`, `$schema`, `default`, `examples`; si tengono solo le chiavi che capisce (`type`, `description`, `enum`, `properties`, `required`, `items`, `nullable`, `format`, `minimum`, `maximum`, `anyOf`, `title`), ricorsivamente. Vale per ogni tool, sempre.
 - **Degradazioni su un 400 generico** (solo `BadReason.GENERIC`; un modello sparito il cui nome contiene «thinking», o un contesto troppo lungo, non si aggiustano cosi'): se il messaggio parla di «thinking» prima `thinkingLevel = low`, poi via tutto il `thinkingConfig`; se parla di «schema» il `jsonSchema` passa da `responseJsonSchema` a `responseSchema` ripulito.
+  Dalla 4.0 (F9.10d) il ripiego che ha funzionato **si ricorda** per quel modello (`RejectedFields`), come i campi di Groq e OpenRouter.
+- Il pensiero segue il profilo (F9.10d): niente `minimal` ai Pro e ai Flash dal 3.7 (arriva `low`), `thinkingBudget` ai 2.5, niente `thinkingConfig` ai 2.0; il posto per il pensiero
+  (`reasoningMaxTokens`) si somma a `maxOutputTokens` quando pensa. Dal 3.6 la temperatura non parte (Google: e' ignorata).
 - Uso: `promptTokenCount` come ingresso, **uscita = candidati + pensieri** (il thinking si paga e conta nel tetto di uscita).
 - `finishReason`: `MAX_TOKENS` -> `LENGTH`; `SAFETY`, `RECITATION`, `PROHIBITED_CONTENT`, `BLOCKLIST`, `SPII` -> `BLOCKED`; un `promptFeedback.blockReason` e' un `AiError.BadRequest` «bloccato: ...» (`BadReason.BLOCKED`).
 - Trascrizione: l'audio va in linea (`inlineData`) con un prompt «Transcribe the speech ... verbatim» e, se c'e', `Context: <hint>`; se il modello scelto dà un 400 si riprova con `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL`.
@@ -343,10 +435,11 @@ L'unica lista e' `AiDefaults.OPENROUTER_AVOID`.
 | `GroqProvider.PROMPT_MAX_CHARS` | 800 | prompt di Whisper |
 | `GeminiProvider.FALLBACK_TRANSCRIBE_MODEL` | `gemini-3.6-flash` | ripiego della trascrizione |
 | `GeminiCodec.SKIP_SIGNATURE` | `skip_thought_signature_validator` | bypass delle thought signature |
-| `AiDefaults.GROQ_CHAT` / `GROQ_CLASSIFIER` / `GROQ_STT` | `qwen/qwen3.8-27b` / `llama-3.1-8b-instant` / `whisper-large-v3` | |
+| `AiDefaults.GROQ_CHAT` / `GROQ_CLASSIFIER` / `GROQ_STT` | `qwen/qwen3.8-27b` / `openai/gpt-oss-20b` / `whisper-large-v3` | il router era `llama-3.1-8b-instant` fino alla 4.0 (F9.10j); Qwen 3.8 e' fra i modelli «Preview» di Groq |
 | `AiDefaults.GEMINI_CHAT` / `GEMINI_CLASSIFIER` / `GEMINI_STT` | `gemini-3.6-flash` / `gemini-3.5-flash-lite` / `gemini-3.5-transcribe` | poi riallineati al catalogo (`latestGemini`) |
 | `AiDefaults.OPENROUTER_STT` / `OPENROUTER_CHAT_FALLBACK` | `openai/whisper-large-v3` / `google/gemini-3.6-flash` | il secondo e' a pagamento |
-| `AiDefaults.OPENROUTER_CHAT_PREFERRED` / `OPENROUTER_DEEP_PREFERRED` / `OPENROUTER_CLASSIFIER_PREFERRED` | liste di id `:free` in ordine | usate se presenti nel catalogo |
+| `AiDefaults.OPENROUTER_FREE_ROUTER` | `openrouter/free` | il router dei gratuiti, in testa alla chat (4.0, F9.10j) |
+| `AiDefaults.OPENROUTER_CHAT_PREFERRED` / `OPENROUTER_DEEP_PREFERRED` / `OPENROUTER_CLASSIFIER_PREFERRED` | `openrouter/free`, `nvidia/nemotron-3.5-lightning:free` / `nvidia/nemotron-3-ultra-550b-a55b:free` / `google/gemma-4-26b-a4b-it:free`, `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` | usate se presenti nel catalogo; i due MiniMax gratuiti tolti nella 4.0 (F9.10j: OpenRouter non li offre piu') |
 | `AiDefaults.OPENROUTER_AVOID` | due id di Inkling | mai proposti |
 
 Questi sono default di **prodotto**, rivisti a ogni release dell'engine: un'app non li copia, li legge (`AiDefaults`) o, meglio, lascia fare a `AiKeyVerifier`.
@@ -357,6 +450,12 @@ Questi sono default di **prodotto**, rivisti a ogni release dell'engine: un'app 
 - `ContentPartsTest`: utente di solo testo = stringa, con parti = lista; un documento e' parte `file` solo dove il provider la accetta; `inlineData` su Gemini; capacita' da catalogo o da nome; scelta del profondo (documenti, visione, contesto, non un modello piccolo); catalogo su disco con visione e documenti.
 - `FailureCodecTest`: la chiamata malformata di Gemini e' una risposta vuota con fine `OTHER`; un blocco porta la sua ragione; un errore a stream aperto si classifica.
 - `OpenRouterDataPolicyTest`: senza scelta non si manda niente, `DENY` manda `data_collection`.
+- F9.10g: `GeminiCallIdTest` (l'`id` nella `functionResponse` solo per le chiamate che Gemini ha visto).
+- F9.10d: `ModelProfileWireTest` (sul filo: il router Llama di Groq senza ragionamento e col `json_object`, gpt-oss che non si spegne e senza `reasoning_format`, Kimi, Qwen e un modello
+  sconosciuto come prima, i Gemini senza `minimal`, il budget dei 2.5, niente pensiero ai 2.0, OpenRouter senza `sort`), `RejectedFieldsMemoryTest` (il campo e il ripiego ricordati per
+  modello e per client, anche in stream), `OutputCapTest` (il posto del ragionamento su Gemini e Groq), `OpenRouterRoutingTest` (l'interruttore, la quota di OpenRouter).
+- F9.10j: in `ModelProfileWireTest` la richiesta vera di `AiRouter` sul filo di Groq: gpt-oss chiede `max_completion_tokens` 632 (120 + 512), un Llama e un
+  Qwen spento restano a 120.
 - `WebSearchCodecTest`: plugin `web` solo con la ricerca (accanto al parser PDF), Groq riscritto sul compound senza tool, fonti da `annotations` / `search_results` / `groundingChunks` senza doppioni, accumulo nello stream.
 - `StreamTimeoutTest` (in `net`): il timeout della richiesta arriva alla socket, in stream e senza; un `tool_use_failed` non passa dall'auto-riparazione anche se nomina un campo.
 - **Non coperto**: le chiamate di rete vere ai tre servizi (i test usano un server locale e fixture); il comportamento di Gemini con le thought signature reali.

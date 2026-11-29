@@ -47,7 +47,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun canPost(channelId: String): Boolean` — Vero se una notifica sul canale [channelId] si può mostrare adesso.
   - `fun post(message: FluidNotifyMessage): FluidNotifyResult` — Pubblica [message], o la mette nel riepilogo se l'utente l'ha chiesto per il suo canale (e non è urgente). Le notifiche dello stesso filo si raccolgono; quelle che arrivano in raffica dopo la prima arrivano in silenzio.
   - `fun cancel(messageId: String)` — Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo).
-  - `fun cancelThread(thread: String)` — Toglie tutte le notifiche del filo [thread], anche quelle che aspettano il riepilogo.
+  - `fun cancelThread(thread: String)` — Toglie tutte le notifiche del filo [thread]: quelle a schermo, anche se arrivate col riepilogo, e quelle che lo aspettano ancora.
   - `fun badgeCount(): Int` — Quante notifiche dell'app contano nel pallino dell'icona: quelle a schermo dei canali col pallino, messaggi e promemoria (i riassunti e le attività in corso no).
   - `fun handleIntent(intent: Intent?): Boolean` — Un'attività dell'app aperta da una notifica (un tasto che apre l'app, `FluidNotifyAction.opensApp`) porta l'evento nell'`Intent`: l'attività lo passa qui da `onCreate` e `onNewIntent`. Vero solo se l'azione è stata autorizzata dall'engine.
   - `companion object`

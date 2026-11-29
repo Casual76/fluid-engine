@@ -252,6 +252,8 @@ riposo, chip, conferma, riga di ingresso (campo + un tasto).
 
 - Il tasto a destra del campo: `Listening` -> stop dell'ascolto (`onStopListening`); campo vuoto -> microfono
   (`onAskVoice`); altrimenti invio. L'invio della tastiera funziona (`ImeAction.Send`): prima diceva «Invia» e non faceva niente.
+- **La domanda scritta si salva** (R5, come nella barra di testo `FluidAssistantTextBar`): una rotazione o un cambio di
+  tema non la cancellano.
 - **Il corpo prende quello che avanza** (`weight(1f, fill = false)` dentro una colonna con `imePadding`): testata, chip, conferma
   e riga di ingresso si misurano prima, la risposta scorre nello spazio che resta. Con la tastiera aperta e una risposta lunga
   a carattere grande, il tetto fisso veniva misurato per primo e la riga per scrivere restava con gli avanzi, tagliata.

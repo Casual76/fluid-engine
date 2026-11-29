@@ -129,7 +129,9 @@ private class BenchModel(
   var called: String? = null
 
   override suspend fun complete(request: ChatRequest): ChatTurn {
-    record("router", request)
+    // F9.10a: una copia. La lista dei messaggi dell'orchestratore cresce dopo questa chiamata, e senza copia ogni
+    // giro risultava registrato con i messaggi dell'ultimo (i gettoni di F9.2 erano gonfiati sui primi giri).
+    record("router", request.copy(messages = request.messages.toList()))
     val schema = request.jsonSchema?.get("properties")?.jsonObject
     val categories = schema?.get("categoria")?.jsonObject?.get("enum")?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
     val groups = schema?.get("sottocategorie")?.jsonObject?.get("items")?.jsonObject?.get("enum")?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
@@ -145,7 +147,7 @@ private class BenchModel(
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
-    record("giro", request)
+    record("giro", request.copy(messages = request.messages.toList()))
     val names = request.tools.map { it.name }.toSet()
     val lastUser = request.messages.indexOfLast { it is Message.User }
     val done = request.messages.drop(lastUser + 1)
@@ -449,6 +451,51 @@ class ToolSearchBenchTest {
     // Senza un giorno la domanda resta com'era: nessuna parola in piu'.
     val adesso = search.find("che tempo fa adesso").map { it.tool.name }
     assertTrue(adesso.toString(), "meteo_adesso" in adesso)
+  }
+
+  /**
+   * F9.10h, visto sul banco vero del 28/11: «Scrivi una mail a Marco per spostare la riunione a lunedi'» senza il pre-router
+   * dell'app. La ricerca non legava «mail» a `email_prepara` (cercava solo «email»): il precaricamento portava gli eventi
+   * del calendario, e Groq e Gemini hanno scritto la mail nella risposta. «scrivere una mail» trovava la calcolatrice.
+   */
+  @Test
+  fun `una mail trova email_prepara, scritta mail, e-mail o email (banco vero del 28-11)`() {
+    val search = registry(Setup.AFTER).search
+    for (q in listOf("mail", "e-mail", "email", "scrivere una mail")) {
+      assertEquals(q, "email_prepara", search.find(q).firstOrNull()?.tool?.name)
+    }
+    // Con un nome il primo e' la rubrica (serve l'indirizzo di Marco), ma la mail c'e'.
+    val marco = search.find("mandare una mail a Marco", 3).map { it.tool.name }
+    assertTrue(marco.toString(), "email_prepara" in marco)
+    // Il primo giro senza il pre-router (skipRouter, nessun gruppo deciso): il precaricamento porta lo strumento.
+    val registry = registry(Setup.AFTER)
+    val requests = mutableListOf<ChatRequest>()
+    val model = BenchModel(setOf("email_prepara"), "mail", catalog.tools.associateBy { it.name }) { _, r -> requests += r }
+    val question = "Scrivi una mail a Marco per spostare la riunione a lunedi'"
+    runBlocking {
+      AiOrchestrator(registry, router(registry), AiDiagnosticsLog()).ask(
+        AskInput(question = question, mode = AskMode.TEXT, language = "it", settings = AiSettings(),
+          providers = listOf(ReadyProvider(model, "chat", "stt", "router")), toolContext = Unit, systemPrompt = afterPrompt,
+          conversation = Conversation(1L, 0L), actionsEnabled = true, skipRouter = true),
+        MutableStateFlow(AssistantState.Idle),
+      )
+    }
+    val first = requests.first().tools.map { it.name }
+    assertTrue(first.toString(), "email_prepara" in first)
+    assertEquals("email_prepara", model.called)
+    // E un modello che lo cerca con le sue parole («mail», non «email») lo trova al giro dopo.
+    requests.clear()
+    val searcher = BenchModel(setOf("email_prepara"), "scrivere una mail", catalog.tools.associateBy { it.name }) { _, r -> requests += r }
+    runBlocking {
+      AiOrchestrator(registry, router(registry), AiDiagnosticsLog(), config = AiOrchestratorConfig(searchPreload = 0)).ask(
+        AskInput(question = question, mode = AskMode.TEXT, language = "it", settings = AiSettings(),
+          providers = listOf(ReadyProvider(searcher, "chat", "stt", "router")), toolContext = Unit, systemPrompt = afterPrompt,
+          conversation = Conversation(2L, 0L), actionsEnabled = true, skipRouter = true),
+        MutableStateFlow(AssistantState.Idle),
+      )
+    }
+    assertTrue(requests[0].tools.map { it.name }.toString(), "email_prepara" !in requests[0].tools.map { it.name })
+    assertTrue(requests[1].tools.map { it.name }.toString(), "email_prepara" in requests[1].tools.map { it.name })
   }
 
   @Test

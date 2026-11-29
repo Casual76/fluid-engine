@@ -429,7 +429,7 @@ class AiAssistHost(
     override fun status(line: String, app: String?) {
       val pkg = app?.takeIf { PackageName.matches(it) }
       val phrase = AiStatusPhrases.fromLine(line.replace('\n', ' '), s.language, hasApp = pkg != null, seed = s.id.hashCode(), appName = pkg?.let { knownAppName(it) })
-      if (phrase.kind == AiStatusPhrases.KindThinking) thinking(null) else statusEvent(phrase.line, pkg, phrase.kind, phrase.icon, null, null)
+      if (phrase.kind == AiStatusPhrases.KindThinking) thinking(null) else statusEvent(phrase.line, pkg, phrase.kind, phrase.icon, null, null, repeatIsSame = true)
     }
 
     /**
@@ -461,12 +461,16 @@ class AiAssistHost(
      * ancora partita e questa la **continua** (lo stesso ragionamento, col riassunto che cresce: `AiStatusStep.continues`)
      * ne prende il posto, con lo stesso numero: un riassunto che si aggiorna a ogni pezzo arriva al piu' ogni 50 ms. Un
      * passo nuovo invece si aggiunge sempre, anche se l'ultimo non e' partito: la sequenza non perde uno strumento.
+     *
+     * R5 C3 (W3 Sol 5): due chiamate di [tool] uguali sono due azioni e due passi. Con [repeatIsSame] (la riga scritta a
+     * mano della strada di prima, [status]) una riga uguale all'ultima e' la stessa riga che resta, non un passo nuovo.
      */
-    private fun statusEvent(line: String, app: String?, kind: String, icon: String, thought: String?, title: String?) {
+    private fun statusEvent(line: String, app: String?, kind: String, icon: String, thought: String?, title: String?, repeatIsSame: Boolean = false) {
       synchronized(lock) {
         if (s.finished) return
         val event = AiAssistWireEvent(0L, AiAssistProtocol.TYPE_STATUS, line = line.take(MaxLineChars), app = app, kind = kind, icon = icon, thought = thought, title = title)
         val last = s.events.lastOrNull()
+        if (repeatIsSame && last != null && last.type == AiAssistProtocol.TYPE_STATUS && last.step() == event.step()) return
         if (last != null && last.type == AiAssistProtocol.TYPE_STATUS && last.seq > s.delivered && AiStatusStep.continues(last.step(), event.step())) {
           val keep = if (thought == null && title == null) event.copy(thought = last.thought, title = last.title) else event
           s.events[s.events.size - 1] = keep.copy(seq = last.seq)

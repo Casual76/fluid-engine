@@ -165,12 +165,16 @@ class AiDeepTierTest {
 
   @Test
   fun `spento, il tool modello_avanzato non viene offerto al modello`() {
+    // Dalla 4.0 (F9.10f) il tool si offre solo se l'app lo chiede (offerDeepTool): di serie non c'e' nemmeno col profondo acceso.
+    val byDefault = DtProvider(ProviderId.GROQ, listOf(DtTurn.Text("Ecco.")))
+    ask(byDefault, on)
+    assertTrue(byDefault.streamed.single().tools.none { it.name == ToolRegistry.DEEP_MODEL })
     val withDeep = DtProvider(ProviderId.GROQ, listOf(DtTurn.Text("Ecco.")))
-    ask(withDeep, on)
+    ask(withDeep, on.copy(offerDeepTool = true))
     assertTrue(withDeep.streamed.single().tools.any { it.name == ToolRegistry.DEEP_MODEL })
 
     val withoutDeep = DtProvider(ProviderId.GROQ, listOf(DtTurn.Text("Ecco.")))
-    ask(withoutDeep, off)
+    ask(withoutDeep, off.copy(offerDeepTool = true))
     assertTrue(withoutDeep.streamed.single().tools.none { it.name == ToolRegistry.DEEP_MODEL })
   }
 

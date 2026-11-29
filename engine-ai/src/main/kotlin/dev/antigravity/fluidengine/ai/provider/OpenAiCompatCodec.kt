@@ -135,17 +135,21 @@ object OpenAiCompatCodec {
     }
   }
 
-  fun responseFormat(schema: JsonObject): JsonObject = buildJsonObject {
+  /** Lo schema della risposta; [strict] falso per le famiglie che lo seguono senza farne un vincolo (4.0, F9.10d). */
+  fun responseFormat(schema: JsonObject, strict: Boolean = true): JsonObject = buildJsonObject {
     put("type", "json_schema")
     put(
       "json_schema",
       buildJsonObject {
         put("name", "answer")
         put("schema", schema)
-        put("strict", true)
+        put("strict", strict)
       },
     )
   }
+
+  /** Il JSON e basta, per chi lo schema non lo regge (4.0, F9.10d): la forma la dice il prompt. */
+  fun jsonObjectFormat(): JsonObject = buildJsonObject { put("type", "json_object") }
 
   fun finishReason(raw: String?, hasToolCalls: Boolean): FinishReason = when (raw) {
     "tool_calls", "function_call" -> FinishReason.TOOL_CALLS
@@ -161,7 +165,15 @@ object OpenAiCompatCodec {
     val prompt = node["prompt_tokens"].double()?.toInt() ?: return null
     val completion = node["completion_tokens"].double()?.toInt() ?: 0
     val total = node["total_tokens"].double()?.toInt() ?: (prompt + completion)
-    return Usage(prompt, completion, total, costUsd = node["cost"].double())
+    return Usage(
+      prompt,
+      completion,
+      total,
+      costUsd = node["cost"].double(),
+      // F9.10a: la cache dei prompt e il ragionamento, quando il fornitore li dice.
+      cachedPromptTokens = node["prompt_tokens_details"]["cached_tokens"].double()?.toInt(),
+      reasoningTokens = node["completion_tokens_details"]["reasoning_tokens"].double()?.toInt(),
+    )
   }
 
   /** Una risposta intera: il primo `choice`, il suo messaggio, la ragione, l'uso. */
@@ -189,8 +201,12 @@ object OpenAiCompatCodec {
       usage = usage(body["usage"]),
       rateLimit = rateLimit,
       citations = citations(message),
+      servedModel = servedModel(body),
     )
   }
+
+  /** Il `model` di una risposta o di un pezzo di stream (4.0, F9.10j): quello che ha risposto davvero, dietro un router. */
+  fun servedModel(node: JsonElement?): String? = node["model"].string()?.trim()?.takeIf { it.isNotEmpty() }
 
   /**
    * Le fonti di una risposta con ricerca web, nei due dialetti: le `annotations` di tipo
@@ -219,6 +235,9 @@ object OpenAiCompatCodec {
     var usage: Usage? = null
     val reasoningDetails = mutableListOf<JsonElement>()
     val citations = linkedMapOf<String, Citation>()
+
+    /** Il modello che il servizio dice di usare, dal primo pezzo che lo porta (4.0, F9.10j). */
+    var model: String? = null
   }
 
   /**
@@ -230,6 +249,7 @@ object OpenAiCompatCodec {
   fun parseStreamChunk(payload: String, state: StreamState): List<ChatDelta> {
     val chunk = runCatching { Json.parseToJsonElement(payload) }.getOrElse { throw AiError.Parse("pezzo di stream non JSON", it) }
     chunk["error"]?.let { error -> throw AiErrorMapper.inBandError(error, "errore del provider durante lo stream") }
+    if (state.model == null) state.model = servedModel(chunk)
     val deltas = mutableListOf<ChatDelta>()
     val choice = chunk["choices"].at(0)
     val delta = choice["delta"]

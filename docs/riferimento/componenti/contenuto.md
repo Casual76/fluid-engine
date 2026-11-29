@@ -170,7 +170,7 @@ Parole traducibili (italiano di serie, un'app tradotta le passa tutte): le parol
 | `engine-ui/.../ui/fluid/FluidContent.kt` | `FluidSectionHeader`, `FluidSectionFootnote`, `FluidLoadingBlock` |
 | `engine-ui/.../ui/fluid/FluidGlassGroups.kt` | `fluidGlassGroups`, `fluidGlassGroupsIndexed`, `FluidGlassGroup`, il piano di taglio (interno, testato) |
 | `engine-ui/.../ui/fluid/FluidSettingRows.kt` | le quattro righe di impostazioni, `FluidPickerOption` |
-| `engine-ui/.../ui/fluid/FluidHero.kt`, `FluidVividCard.kt` | apertura, fascia, motivi; card vivida, colori, effetti |
+| `engine-ui/.../ui/fluid/FluidHero.kt`, `FluidVividCard.kt` | apertura e fascia (i motivi deprecati dalla R5 C9); card vivida, colori, effetti |
 | `engine-ui/.../ui/fluid/FluidSkeleton.kt`, `FluidProgress.kt`, `FluidStepProgress.kt`, `FluidLiveDot.kt` (e il respiro condiviso `rememberFluidPulse`) | caricamento, barre, passi, pallino |
 | `engine-ui/.../ui/fluid/FluidSelectionMark.kt`, `FluidPagerDots.kt` | segni piccoli |
 | `engine-ui/.../ui/fluid/FluidMarkdown.kt`, `FluidMarkdownParser.kt`, `FluidTextReveal.kt`, `FluidSpokenText.kt` | Markdown (resa, parser), testo che arriva, testo che segue l'audio |

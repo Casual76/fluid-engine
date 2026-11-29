@@ -59,6 +59,8 @@ internal val ViewerSheetChromeTop: Dp = 14.dp
 internal class ViewerSheetScope(
   val close: () -> Unit,
   val holds: androidx.compose.runtime.MutableState<() -> Boolean>,
+  /** R5 · Il nome del file della pagina, che il visore scrive: è il nome del riquadro per TalkBack (null: «File»). */
+  val title: androidx.compose.runtime.MutableState<String?> = mutableStateOf(null),
 )
 
 internal val LocalViewerSheet = staticCompositionLocalOf<ViewerSheetScope?> { null }
@@ -82,12 +84,14 @@ internal fun ViewerSheet(onDismissRequest: () -> Unit, paneTitle: String?, body:
   val qr = LocalFluidQrEncoder.current
   val close = remember { { shown = false } }
   val holds = remember { mutableStateOf<() -> Boolean>({ false }) }
-  FluidGlassPageSheet(visible = shown, onDismissRequest = close, paneTitle = paneTitle, held = { holds.value() }) {
+  val title = remember { mutableStateOf<String?>(null) }
+  FluidGlassPageSheet(visible = shown, onDismissRequest = close, paneTitle = title.value ?: paneTitle,
+    held = { holds.value() }) {
     val closing by rememberUpdatedState(!shown)
     // Il contenuto esce di scena quando l'host ha finito l'uscita: è lì che l'app lo sa.
     DisposableEffect(Unit) { onDispose { if (closing) dismissed() } }
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val scope = remember { ViewerSheetScope(close, holds) }
+    val scope = remember { ViewerSheetScope(close, holds, title) }
     val front = remember { mutableStateOf(true) }
     CompositionLocalProvider(
       LocalViewerInfoSource provides info,

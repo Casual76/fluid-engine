@@ -69,7 +69,10 @@ enum class FluidTextArrivalUnit {
   /** Parola per parola, nell'ordine in cui arrivano (F8.1). Dal 28 novembre 2026 il testo generato va per caratteri. */
   Word,
 
-  /** Riga per riga: tutte le parole di una riga insieme, le righe una dopo l'altra (il testo che si espande). */
+  /**
+   * Riga per riga: tutte le parole di una riga insieme, le righe una dopo l'altra. Per chi lo chiede apposta: dalla M7b il
+   * testo che compare intero compare e basta ([Whole]).
+   */
   Line,
 
   /**
@@ -78,6 +81,14 @@ enum class FluidTextArrivalUnit {
    * comparsa di Apple (WWDC24 10151). È l'arrivo di serie del testo generato e dettato ([FluidTextArrival.Streaming]).
    */
   Character,
+
+  /**
+   * **Tutto insieme, senza animazione**: il testo nuovo compare intero, subito. Scelta di Alessio del 29 novembre 2026 (M7b):
+   * «se compare tutto in una volta, non ha animazione». È l'arrivo di serie del testo che compare intero ([FluidArrivingText]:
+   * una descrizione caricata, «Cambia») e del resto che si apre dopo «altro» ([FluidExpandableText]). Il testo vecchio,
+   * quando il testo cambia, esce come dice [FluidTextArrival.exit]: col preset [FluidTextArrival.Whole] va via di colpo.
+   */
+  Whole,
 }
 
 /**
@@ -109,7 +120,7 @@ enum class FluidTextExit {
  *
  * Col movimento ridotto il testo compare intero, senza sfocatura, senza salita e senza passo.
  *
- * @param unit caratteri (di serie), parole o righe.
+ * @param unit caratteri (di serie), parole, righe, o tutto insieme senza animazione ([FluidTextArrivalUnit.Whole]).
  * @param staggerMillis il passo fra due pezzi dello stesso arrivo quando non c'è fretta.
  * @param maxSpreadMillis il ritardo massimo di un pezzo sul suo arrivo: con un modello veloce il passo si stringe, i pezzi
  *   restano a distanze uguali e nell'ordine.
@@ -120,6 +131,14 @@ enum class FluidTextExit {
  *   [FluidTextMotion.TailHoldMillis]), così non compare su una riga per poi saltare sull'altra. Un'app che vuole il
  *   Markdown già calcolato quando il testo appare (PampAI) ne chiede di più, per esempio 300 ms.
  * @param exit cosa fa il testo vecchio quando il testo cambia: di serie esce sfocandosi ([FluidTextExit.Blur]).
+ * @param rise di quanto **sale** un carattere mentre arriva, in frazione del corpo; lo sceglie l'app (scelta di Alessio del
+ *   29 novembre 2026). Di serie [FluidTextMotion.ArrivalRise], **0,1** (4–5 px a 16 sp sul telefono), per ciò che arriva
+ *   svelto: le risposte di Aria, il testo generato o dettato. **0,2** ([FluidTextMotion.ArrivalRiseSlow], 8–9 px) per gli
+ *   elementi che devono apparire più lentamente. 0: il carattere arriva fermo. Sale sempre con una molla senza rimbalzo, e
+ *   non scende mai.
+ * @param waitForWord falso: l'ultima parola non aspetta la sua fine e compare subito (la dettatura, dove il riconoscitore
+ *   manda parole intere: [FluidTextArrival.Dictation]). Vero di serie: mentre il testo arriva, una parola a metà aspetta il
+ *   resto (al più [FluidTextMotion.TailHoldMillis]) per non saltare a capo dopo essere apparsa.
  */
 @Immutable
 data class FluidTextArrival(
@@ -130,17 +149,40 @@ data class FluidTextArrival(
   val peakBlur: Float = FluidTextMotion.ArrivalPeakBlur,
   val lagMillis: Int = FluidTextMotion.ArrivalLagMillis,
   val exit: FluidTextExit = FluidTextExit.Blur,
+  val rise: Float = FluidTextMotion.ArrivalRise,
+  val waitForWord: Boolean = true,
 ) {
   init {
     require(staggerMillis >= 0 && maxSpreadMillis >= 0 && lagMillis >= 0) { "passo, ritardo e attesa non possono essere negativi" }
     require(peakBlur >= 0f && peakBlur.isFinite()) { "sfocatura non valida: $peakBlur" }
+    require(rise >= 0f && rise.isFinite()) { "salita non valida: $rise" }
   }
 
   companion object {
     /** Il testo generato o dettato: carattere per carattere, sfocato (di serie in [FluidRevealingText] e `FluidMarkdown`). */
     val Streaming: FluidTextArrival = FluidTextArrival()
 
-    /** Il testo che compare intero o si apre: riga per riga, sfocato ([FluidExpandableText], [FluidArrivingText]). */
+    /**
+     * La dettatura: carattere per carattere come [Streaming], ma l'ultima parola **compare subito**, senza aspettare la
+     * parola dopo (scelta di Alessio del 29 novembre 2026, M7b): il riconoscitore manda parole intere. La usa la riga della
+     * voce del composer di `engine-ai-ui`.
+     */
+    val Dictation: FluidTextArrival = FluidTextArrival(waitForWord = false)
+
+    /**
+     * Il testo che compare intero: **compare e basta**, senza animazione ([FluidTextArrivalUnit.Whole], scelta di Alessio
+     * del 29 novembre 2026). Di serie in [FluidArrivingText] e [FluidExpandableText]. Quando il testo cambia, **anche il
+     * vecchio va via di colpo** ([FluidTextExit.Cut], scelta di Alessio del 29 novembre 2026, 13:00): il cambio non ha
+     * nessuna animazione. Con l'uscita sfocata il vecchio restava nitido per i primi ~80 ms sopra il nuovo già pieno, e
+     * si leggevano due testi uno sopra l'altro. L'app può chiederla lo stesso: `Whole.copy(exit = FluidTextExit.Blur)`.
+     */
+    val Whole: FluidTextArrival =
+      FluidTextArrival(unit = FluidTextArrivalUnit.Whole, staggerMillis = 0, maxSpreadMillis = 0, exit = FluidTextExit.Cut)
+
+    /**
+     * Riga per riga, sfocato, per chi lo chiede apposta: fino alla M7 era l'arrivo del testo che compare intero e di quello
+     * che si apre; dal 29 novembre 2026 quelli compaiono e basta ([Whole]).
+     */
     val Lines: FluidTextArrival = FluidTextArrival(
       unit = FluidTextArrivalUnit.Line,
       staggerMillis = FluidTextMotion.LineStaggerMillis,
@@ -148,7 +190,7 @@ data class FluidTextArrival(
     )
 
     /** La sola dissolvenza, senza sfocatura, senza salita e senza passo: il testo che arrivava prima della 4.0. */
-    val Fade: FluidTextArrival = FluidTextArrival(staggerMillis = 0, maxSpreadMillis = 0, blur = false)
+    val Fade: FluidTextArrival = FluidTextArrival(staggerMillis = 0, maxSpreadMillis = 0, blur = false, rise = 0f)
   }
 }
 
@@ -205,14 +247,18 @@ fun FluidRevealingText(
 }
 
 /**
- * Un testo che **arriva intero**, riga per riga, sfocato, e si mette a fuoco: una risposta che compare, una descrizione
- * caricata, un testo che cambia identità. Quando [text] cambia, il nuovo arriva allo stesso modo dal primo carattere
- * diverso in poi; quello che resta uguale non si muove, e il vecchio esce come dice `arrival.exit` (di serie sfocandosi).
+ * Un testo che **compare intero**: una risposta che compare, una descrizione caricata, un testo che cambia identità. Dal
+ * 29 novembre 2026 (M7b, scelta di Alessio: «se compare tutto in una volta, non ha animazione») il testo nuovo **compare e
+ * basta** ([FluidTextArrival.Whole]); quando [text] cambia, quello che resta uguale non si muove e il vecchio esce come dice
+ * `arrival.exit`: di serie **va via di colpo** (il cambio non ha animazione); `Whole.copy(exit = FluidTextExit.Blur)` lo
+ * fa uscire sfocandosi, con le curve di chi esce di R7. Chi vuole ancora le righe che arrivano lo chiede apposta con
+ * [FluidTextArrival.Lines].
  *
- * È [FluidRevealingText] con [FluidTextArrival.Lines] e il primo testo animato: lo stesso primitivo del testo generato da
- * PampAI e del testo che si espande ([FluidExpandableText]).
+ * È [FluidRevealingText] col testo che cambia trattato come un arrivo: lo stesso primitivo del testo generato da PampAI e
+ * del testo che si espande ([FluidExpandableText]).
  *
- * @param animateFirst falso: il testo che c'è alla prima composizione è già dentro (una pagina riaperta).
+ * @param animateFirst falso: il testo che c'è alla prima composizione è già dentro (una pagina riaperta). Con l'arrivo di
+ *   serie non cambia niente: il testo compare comunque intero.
  */
 @Composable
 fun FluidArrivingText(
@@ -221,7 +267,7 @@ fun FluidArrivingText(
   style: TextStyle = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
   color: Color = Color.Unspecified,
   animateFirst: Boolean = true,
-  arrival: FluidTextArrival = FluidTextArrival.Lines,
+  arrival: FluidTextArrival = FluidTextArrival.Whole,
   maxLines: Int = Int.MAX_VALUE,
 ) {
   val ink = if (color.isSpecified) color else style.color.takeIf { it.isSpecified }
@@ -283,15 +329,19 @@ internal fun FluidRevealingTextCore(
   // «Sta arrivando» vale anche un passaggio dopo la fine (il testo arrivato insieme al «fatto») e finché qualcosa è in
   // volo: la fine della risposta non chiude i caratteri a metà strada (fino a M7 si chiudevano in un fotogramma).
   val animating = !reducedMotion && (reveal || memory.revealing || tracker.hasWork)
-  val open = reveal && holdTail && arrival.unit != FluidTextArrivalUnit.Line
+  val open = reveal && holdTail && arrival.waitForWord && arrival.unit != FluidTextArrivalUnit.Line &&
+    arrival.unit != FluidTextArrivalUnit.Whole
+  // Il testo che compare intero non ha animazione (M7b): niente pezzi in arrivo, solo l'uscita del vecchio.
+  val incoming = if (arrival.unit == FluidTextArrivalUnit.Whole) 0 else revealMillis
+  val rewriting = if (arrival.unit == FluidTextArrivalUnit.Whole) 0 else rewriteMillis
   // In composizione, prima del layout e del disegno del fotogramma: quando il testo nuovo viene disegnato la prima volta il
   // tracker sa gia' quali caratteri nascondere. In un effetto sarebbe un fotogramma tardi, e quel fotogramma mostrerebbe i
   // caratteri nuovi interi prima di sfumarli.
   remember(text, animating, open, reducedMotion) {
     tracker.update(
       newText = text.text,
-      revealNanos = if (animating) revealMillis * NanosPerMilli else 0L,
-      rewriteNanos = if (animating) rewriteMillis * NanosPerMilli else 0L,
+      revealNanos = if (animating) incoming * NanosPerMilli else 0L,
+      rewriteNanos = if (animating) rewriting * NanosPerMilli else 0L,
       animateFirst = animateFirst,
       staggerNanos = arrival.staggerMillis * NanosPerMilli,
       spreadNanos = arrival.maxSpreadMillis * NanosPerMilli,
@@ -333,7 +383,7 @@ internal fun FluidRevealingTextCore(
     }
   }
   val blurOn = arrival.blur && arrival.peakBlur > 0f && RevealGhost.Available
-  val riseOn = arrival.blur
+  val riseOn = arrival.rise > 0f
   Text(
     text = text,
     style = style,
@@ -363,7 +413,7 @@ internal fun FluidRevealingTextCore(
           now = clock.now.longValue,
           ghost = ghost,
           peakPx = if (blurOn) arrival.peakBlur * FluidTextMotion.CapHeight * fontPx else 0f,
-          risePx = if (riseOn) FluidTextMotion.ArrivalRise * fontPx else 0f,
+          risePx = if (riseOn) arrival.rise * fontPx else 0f,
           fontPx = fontPx,
           leaving = layout.leaving,
         )
@@ -845,7 +895,7 @@ internal fun Modifier.fluidRevealLead(lead: FluidRevealLead, style: TextStyle, a
   graphicsLayer {
     val fontPx = if (style.fontSize.isSpecified) style.fontSize.toPx() else 16.sp.toPx()
     alpha = lead.alpha.floatValue
-    translationY = if (arrival.blur) lead.rise.floatValue * FluidTextMotion.ArrivalRise * fontPx else 0f
+    translationY = lead.rise.floatValue * arrival.rise * fontPx
     renderEffect = if (arrival.blur) lead.effect(lead.blur.floatValue * arrival.peakBlur * FluidTextMotion.CapHeight * fontPx) else null
   }
 
@@ -1038,14 +1088,15 @@ internal class RevealTracker {
     val rewrite = common < old.length && !rewriteArrives
     val duration = if (rewrite) rewriteNanos else revealNanos
     if (common < old.length) {
-      // Il testo vecchio dopo il prefisso: esce sfocandosi (fin dove si vedeva) o sparisce di colpo.
-      if (exitNanos > 0L && duration > 0L) {
+      // Il testo vecchio dopo il prefisso: esce sfocandosi (fin dove si vedeva) o sparisce di colpo. Esce anche quando il
+      // nuovo compare senza animazione (M7b): l'uscita la sceglie l'app.
+      if (exitNanos > 0L) {
         val visible = tokens.firstOrNull { it.start >= common && it.born == RevealPending }?.start ?: old.length
         if (visible > common) {
           leavingFrom = common
           leavingTo = visible
           leavingBorn = RevealPending
-          leavingNanos = minOf(exitNanos, maxOf(duration, FluidRewriteMillis * NanosPerMilli))
+          leavingNanos = if (duration > 0L) minOf(exitNanos, maxOf(duration, FluidRewriteMillis * NanosPerMilli)) else exitNanos
           leavingStarted = true
         } else {
           clearLeaving()
@@ -1081,7 +1132,9 @@ internal class RevealTracker {
 
   /** Fin dove il testo è sicuro della sua riga: fino all'ultima occasione di andare a capo, se sta ancora arrivando. */
   private fun stableEndOf(value: String): Int {
-    if (!open || unit == FluidTextArrivalUnit.Line || value.isEmpty() || value.last().isWhitespace()) return value.length
+    if (!open || unit == FluidTextArrivalUnit.Line || unit == FluidTextArrivalUnit.Whole || value.isEmpty() || value.last().isWhitespace()) {
+      return value.length
+    }
     val breaks = lineBreaks
     breaks.setText(value)
     val boundary = breaks.preceding(value.length)

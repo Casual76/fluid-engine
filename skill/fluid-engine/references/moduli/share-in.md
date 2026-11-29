@@ -88,6 +88,19 @@ torna su), perché l'attività che si chiude cancellerebbe il salvataggio a met�
 mentre salva lo prende il foglio e non fa niente; fuori dal salvataggio Android chiude l'attività come sempre (R4). La
 destinazione scelta si salva per chiave e resta dopo una rotazione.
 
+**Una ricreazione non interrompe il lavoro** (R5, Sol W4 3). Dentro un'attività `rememberFluidShareInState` tiene lo
+stato, la copia e il salvataggio in una sessione dell'arrivo che sopravvive alla ricreazione (un `ViewModel` con la
+chiave della cartella dell'arrivo). Una rotazione, il tema o la lingua che cambiano in un'app che lascia ad Android la
+ricreazione (senza `configChanges`) non cancellano più «Salvo…» a metà: l'`onSave` dell'app arriva in fondo **una volta
+sola**, il foglio rifatto dice «Salvo…», poi la spunta (l'aptica non si ripete), poi `onClose`. Anche la copia non
+riparte: il foglio nuovo trova i file già copiati. Prima il salvataggio viveva nello scope della composizione: la
+ricreazione lo cancellava, il foglio ripartiva da «Leggo…» e lasciava salvare di nuovo una cosa salvata in parte.
+- **`onSave` lavora col `Context` dell'applicazione**: può finire dopo che l'attività che l'ha chiamato è stata rifatta
+  (la galleria: `ArrivalsStore.save(applicationContext, …)`). La spunta e `onClose` li fa il foglio nuovo.
+- **Chiudere davvero l'attività** (dalle recenti) cancella la sessione e un salvataggio a metà, come prima; il processo
+  ucciso anche. Nella galleria l'attività che riceve dichiara `configChanges` e non si ricrea girando lo schermo.
+- Senza un `ViewModelStoreOwner` (una prova, un'anteprima) il lavoro resta nella composizione, come prima.
+
 - **Vetro fermo.** Il foglio vive nella finestra trasparente di un'attività sopra un'altra app: lì il vetro non può
   piegare ciò che sta sotto, perché l'altra app non si cattura. Il foglio è il materiale del modale dell'engine sopra il
   velo dei fogli (23%, 31% sullo scuro), e dietro la finestra Android sfoca l'altra app (`FLAG_BLUR_BEHIND`, 24 dp) dove
@@ -144,5 +157,7 @@ lista come `UnsafeUri` e non si apre; un oggetto che non è un Uri in `EXTRA_STR
 dell'app con un'autorità senza il nome del pacchetto è dell'app; durante il salvataggio né «Annulla» né il dito chiudono
 il foglio; dopo una rotazione (`StateRestorationTester`) la destinazione resta e la copia non apre una cartella nuova.
 Dopo la review R4: `sample/…/r4/R4MuseP3UiTest` preme Indietro durante il salvataggio (non arriva all'attività, il
-salvataggio finisce e il foglio si chiude da sé), poi a salvataggio finito (arriva all'attività).
+salvataggio finisce e il foglio si chiude da sé), poi a salvataggio finito (arriva all'attività). Dopo la review R5:
+`sample/…/r5/R5c2RecreateTest` ricrea l'attività durante «Salvo…» (il salvataggio non si cancella, il foglio nuovo dice
+«Salvo…», finisce una volta sola e si chiude).
 Le regole pure (tipi, link, nomi) sulla JVM in `engine-share-in/src/test`.

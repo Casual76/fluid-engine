@@ -36,6 +36,14 @@ class GeminiProvider(
   private val baseUrl: String = BASE_URL,
 ) : ChatProvider {
 
+  /** I ripieghi gia' serviti a un modello (4.0, F9.10d): la memoria del client, condivisa dai provider della factory. */
+  private val rejected: RejectedFields get() = RejectedFields.of(http)
+
+  private fun remembered(request: ChatRequest): Set<Fallback> =
+    rejected.of(id, baseUrl, request.model).mapNotNull { name -> Fallback.entries.firstOrNull { it.name == name } }.toSet()
+
+  private fun remember(request: ChatRequest, fallbacks: Set<Fallback>) = rejected.remember(id, baseUrl, request.model, fallbacks.mapTo(HashSet()) { it.name })
+
   override val id: ProviderId = ProviderId.GEMINI
 
   private fun headers(): Map<String, String> = mapOf("x-goog-api-key" to apiKey)
@@ -44,11 +52,11 @@ class GeminiProvider(
   private enum class Fallback { NONE, THINKING_LOW, NO_THINKING, OPENAPI_SCHEMA }
 
   override suspend fun complete(request: ChatRequest): ChatTurn {
-    var fallbacks = emptySet<Fallback>()
+    var fallbacks = remembered(request)
     while (true) {
       try {
         val payload = body(request, fallbacks)
-        return ProviderWireAttempt.begin(request, dispatch(request, fallbacks), payload, false).execute {
+        val turn = ProviderWireAttempt.begin(request, dispatch(request, fallbacks), payload, false).execute {
           val result = http.postJson(url(request.model, "generateContent"), headers(), payload, request.readTimeoutMillis,
             onResponse = { code, headers -> response(code); rateLimit = AiErrorMapper.parseRateLimit(headers) })
           response(result.code)
@@ -56,6 +64,8 @@ class GeminiProvider(
           usage = GeminiCodec.usage(result.body["usageMetadata"])
           GeminiCodec.parseResponse(result.body, result.rateLimit)
         }
+        remember(request, fallbacks)
+        return turn
       } catch (e: AiError.BadRequest) {
         fallbacks = nextFallback(e, fallbacks) ?: throw e
       }
@@ -63,7 +73,7 @@ class GeminiProvider(
   }
 
   override fun stream(request: ChatRequest): Flow<ChatDelta> = flow {
-    var fallbacks = emptySet<Fallback>()
+    var fallbacks = remembered(request)
     while (true) {
       var started = false
       var rateLimit = RateLimitInfo.EMPTY
@@ -90,6 +100,7 @@ class GeminiProvider(
             this.rateLimit = rateLimit
           }
         }
+        remember(request, fallbacks)
         return@flow
       } catch (e: AiError.BadRequest) {
         if (started) throw e
@@ -114,10 +125,26 @@ class GeminiProvider(
   }
 
   private fun dispatch(request: ChatRequest, fallbacks: Set<Fallback>): ProviderDispatch {
-    val effective = if (Fallback.NO_THINKING in fallbacks) null else if (Fallback.THINKING_LOW in fallbacks) "low" else GeminiCodec.thinkingLevel(request.reasoning)
+    val effective = thinking(request, fallbacks)?.let { it["thinkingLevel"].string() ?: it["thinkingBudget"]?.toString() }
     return ProviderDispatch(id, request.model, request.reasoning, effective,
       if (effective == null) "OMITTED" else "SENT_UNVERIFIED",
       fallbacks.takeIf { it.isNotEmpty() }?.joinToString(",") { it.name })
+  }
+
+  /**
+   * Il pensiero da chiedere (4.0, F9.10d): il livello del profilo della famiglia ([ModelProfiles.gemini]: niente `minimal`
+   * ai Pro e ai Flash dal 3.7), il budget per i 2.5, niente per chi non pensa. Poi i ripieghi di un 400: il livello basso,
+   * poi niente. Null = niente `thinkingConfig`.
+   */
+  private fun thinking(request: ChatRequest, fallbacks: Set<Fallback>): JsonObject? {
+    if (Fallback.NO_THINKING in fallbacks) return null
+    val profile = ModelProfiles.gemini(request.model)
+    profile.thinkingBudget?.let { budgets ->
+      val budget = budgets[if (Fallback.THINKING_LOW in fallbacks) ReasoningLevel.LOW else request.reasoning] ?: return null
+      return buildJsonObject { put("thinkingBudget", budget) }
+    }
+    val level = if (Fallback.THINKING_LOW in fallbacks) "low" else profile.reasoningValue(request.reasoning) ?: return null
+    return buildJsonObject { put("thinkingLevel", level) }
   }
 
   private fun body(request: ChatRequest, fallbacks: Set<Fallback>): JsonObject = buildJsonObject {
@@ -139,12 +166,14 @@ class GeminiProvider(
     put(
       "generationConfig",
       buildJsonObject {
-        if (Fallback.NO_THINKING !in fallbacks) {
-          val level = if (Fallback.THINKING_LOW in fallbacks) "low" else GeminiCodec.thinkingLevel(request.reasoning)
-          put("thinkingConfig", buildJsonObject { put("thinkingLevel", level) })
-        }
-        request.maxOutputTokens?.let { put("maxOutputTokens", it) }
-        request.temperature?.let { put("temperature", it) }
+        val thinking = thinking(request, fallbacks)
+        thinking?.let { put("thinkingConfig", it) }
+        val profile = ModelProfiles.gemini(request.model)
+        // F9.10d: il pensiero sta dentro maxOutputTokens; il suo posto si somma a quello della risposta quando pensa davvero.
+        val thinks = thinking != null && (thinking["thinkingBudget"]?.let { (it as? JsonPrimitive)?.content?.toIntOrNull() ?: 0 } ?: 1) > 0
+        request.maxOutputTokens?.let { answer -> put("maxOutputTokens", answer + (request.reasoningMaxTokens?.takeIf { thinks && it > 0 } ?: 0)) }
+        // Dal 3.6 Gemini ignora la temperatura: non la si manda (chi la vuole e' il router, sui modelli che la leggono).
+        request.temperature?.let { if (profile.acceptsTemperature) put("temperature", it) }
         request.jsonSchema?.let { schema ->
           put("responseMimeType", "application/json")
           if (Fallback.OPENAPI_SCHEMA in fallbacks) {
@@ -239,8 +268,16 @@ object GeminiCodec {
     return buildJsonObject { put("parts", buildJsonArray { add(buildJsonObject { put("text", text) }) }) }
   }
 
+  /**
+   * I contenuti della richiesta. Dalla 4.0 (F9.10g) la `functionResponse` porta l'`id` della `functionCall` a cui risponde,
+   * quando Gemini gliel'ha dato (Gemini 3 lo da' a ogni chiamata, e la documentazione chiede di rimandarlo): con due
+   * chiamate parallele allo stesso strumento le risposte non si appaiano piu' per ordine. Una chiamata nata altrove (un
+   * altro servizio, un Gemini che l'id non lo dava) resta senza, come prima.
+   */
   fun contents(messages: List<Message>): JsonArray = buildJsonArray {
     var pendingResults = mutableListOf<Message.ToolResult>()
+    // Gli id delle functionCall che Gemini ha visto davvero: quelli delle sue parti grezze.
+    val geminiIds = HashSet<String>()
     fun flushResults() {
       if (pendingResults.isEmpty()) return
       add(
@@ -255,6 +292,7 @@ object GeminiCodec {
                     put(
                       "functionResponse",
                       buildJsonObject {
+                        if (result.callId in geminiIds) put("id", result.callId)
                         put("name", result.name)
                         put("response", buildJsonObject { put("content", result.content) })
                       },
@@ -278,6 +316,7 @@ object GeminiCodec {
         is Message.Assistant -> {
           flushResults()
           val rawParts = (message.raw as? JsonArray)?.takeIf { message.rawProvider == ProviderId.GEMINI && it.isNotEmpty() }
+          rawParts?.forEach { part -> part["functionCall"]["id"].string()?.takeIf { it.isNotBlank() }?.let(geminiIds::add) }
           add(
             buildJsonObject {
               put("role", "model")
@@ -347,6 +386,10 @@ object GeminiCodec {
     }
   }
 
+  /**
+   * Il livello di prima della 4.0, uguale per tutti i Gemini (`NONE` -> `minimal`). Dalla F9.10d la richiesta usa il profilo
+   * della famiglia ([ModelProfiles.gemini]), che ai Pro e ai Flash dal 3.7 manda `low` al posto di `minimal`.
+   */
   fun thinkingLevel(level: ReasoningLevel): String = when (level) {
     ReasoningLevel.NONE -> "minimal"
     ReasoningLevel.LOW -> "low"
@@ -359,7 +402,14 @@ object GeminiCodec {
     val completion = json["candidatesTokenCount"].double()?.toInt() ?: 0
     val thoughts = json["thoughtsTokenCount"].double()?.toInt() ?: 0
     val total = json["totalTokenCount"].double()?.toInt() ?: (prompt + completion + thoughts)
-    return Usage(prompt, completion + thoughts, total)
+    // F9.10a: la cache implicita di Gemini e i pensieri, a parte (i pensieri restano anche dentro l'uscita, come prima).
+    return Usage(
+      prompt,
+      completion + thoughts,
+      total,
+      cachedPromptTokens = json["cachedContentTokenCount"].double()?.toInt(),
+      reasoningTokens = json["thoughtsTokenCount"].double()?.toInt(),
+    )
   }
 
   fun finishReason(raw: String?, hasCalls: Boolean): FinishReason = when (raw) {

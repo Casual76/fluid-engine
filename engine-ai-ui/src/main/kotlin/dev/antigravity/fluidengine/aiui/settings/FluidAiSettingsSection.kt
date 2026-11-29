@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -368,7 +369,8 @@ private fun FluidAiModelsSection(
   options: FluidAiSettingsOptions,
   glass: Boolean,
 ) {
-  var picker by remember { mutableStateOf<FluidModelPickRequest?>(null) }
+  // R5 (Opus W3 4): il catalogo aperto si salva, e torna aperto dopo una ricreazione con la ricerca scritta dentro.
+  var picker by rememberSaveable(stateSaver = FluidModelPickRequestSaver) { mutableStateOf<FluidModelPickRequest?>(null) }
   val settings = state.settings
   val tiers = if (options.tiers) ModelTier.entries else listOf(ModelTier.CHAT)
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

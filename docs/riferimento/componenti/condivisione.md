@@ -99,6 +99,9 @@ Dall'alto:
 - **Mostra come QR**: il corpo del foglio cambia (sfocato) nel codice grande, il testo sotto e «Fine». Il codice si
   calcola **alla pressione, su `Dispatchers.Default`**: aprire il foglio non codifica niente sul thread principale (R2).
   L'azione c'e' per un testo che entra in un QR versione 40 con correzione M: al massimo 1200 caratteri e 2331 byte.
+  **Il QR mostrato resta dopo la ricreazione** (R5, `review/R5/w2/sol.md` W2-S4): il foglio salva il testo del codice, e
+  tornato (una rotazione, «Non conservare attività») torna sul QR, rifatto in sottofondo dal testo salvato; se l'oggetto
+  ora è un altro o il testo non entra più in un codice, torna alle azioni. Prima tornava alle azioni.
 - **Stampa**: l'anteprima di stampa di Android (`FluidPrint`), poi il foglio si chiude. Un `item.print` con viste
   Compose si stampa col PDF del foglio (`FluidPdfWriter`): prima il tasto c'era ma non faceva niente (R2).
 - **«Apri nell'app predefinita»** (F8.27, scelta di Alessio del 28/11, `FluidShareActions.openInDefaultApp`): una riga

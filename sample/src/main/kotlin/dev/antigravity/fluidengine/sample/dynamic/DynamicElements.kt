@@ -108,7 +108,7 @@ internal enum class DynamicScene(
   ),
   TitlePanel(
     "titolo-pannello", DynamicElement.TitleSelector, "La località col pannello",
-    "Weather · il titolo apre il pannello delle località; sul telefono un foglio dal titolo (F6B.11)",
+    "Weather · il titolo apre il pannello delle località; sul telefono un foglio dal basso (F6B.11, M1)",
   ),
   FieldPresets(
     "campo", DynamicElement.Field, "La ricerca della posta e i preset",

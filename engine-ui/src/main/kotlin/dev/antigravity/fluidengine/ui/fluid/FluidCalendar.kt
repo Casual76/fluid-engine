@@ -861,7 +861,10 @@ private fun CalendarArrow(
 
 @Composable
 private fun WeekdayRow(weekStart: DayOfWeek, locale: Locale, column: Dp) {
-  val color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+  // R5 (w4 sol 4): il grigio del testo secondario, non l'inchiostro al 30% (il `tertiaryLabel` del selettore di iOS). Sono
+  // le intestazioni delle colonne e servono a scegliere il giorno: al 30% facevano 1,99:1 in chiaro e 2,49:1 in scuro, ora
+  // 4,5:1 e oltre (`R5C6CalendarWeekdaysTest`). La gerarchia coi numeri la tengono il corpo piu' piccolo e il maiuscolo.
+  val color = MaterialTheme.colorScheme.onSurfaceVariant
   val letters = remember(weekStart, locale) {
     List(7) { weekStart.plus(it.toLong()).getDisplayName(JavaTextStyle.SHORT, locale).trimEnd('.').uppercase(locale) }
   }

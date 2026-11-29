@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -113,6 +114,9 @@ data class FluidBeforeAfterLabels(
  *   del visore muove le due versioni insieme, e la maniglia resta della sua misura e nel centro di cio' che si vede.
  *   La maniglia tiene il suo dito: lo sfoglio del visore non parte da li'.
  * - **Dito nitido**: la maniglia segue il dito 1:1, niente sfocature; un `Threshold` quando passa a meta'.
+ * - **Il pomello e' vetro limpido** senza fondale (R5): mostra la foto che ha sotto, scurita, nel visore e nell'editor.
+ * - **Assoluta in ogni lingua** (R5): «prima» a sinistra, «dopo» a destra, anche da destra a sinistra; il pomello e le
+ *   capsule seguono la linea, non la direzione del layout.
  * - **TalkBack**: la maniglia e' un cursore («Prima al 50%») che si regola con «aumenta» e «diminuisci». Mentre il dito
  *   la trascina la sua semantica resta ferma e si aggiorna a fine gesto (F7.24, `fluidSettledSemantics`): con un servizio
  *   di accessibilita' acceso il dito non cambia la semantica a ogni passo. Un valore dato da TalkBack o dall'app arriva
@@ -202,12 +206,17 @@ fun FluidBeforeAfter(
       // F7.31: il pomello si sposta nel disegno, non nel layout. Un layout che cambia a ogni fotogramma del dito, con
       // l'accessibilita' accesa, faceva ricontrollare la pagina ogni 100 ms (R1-C); il tocco e TalkBack sono della linea.
       // In un contenitore di vetro il pomello e' un pezzo che il contenitore disegna dove dice il layout: li' resta.
+      // R5 (W1 Opus, R1): la tendina e' assoluta (la foto «prima» sta a sinistra in ogni lingua, come la linea e il taglio):
+      // anche il pomello. Da destra a sinistra il suo posto di partenza era l'angolo destro, e l'offset si specchiava: il
+      // pomello finiva fuori dalla foto.
       val inContainer = currentFluidGlassContainer(FluidCapsuleShape) != null
+      val (knobGlass, knobBackdrop) = beforeAfterKnobGlass()
       Box(
         Modifier
+          .align(AbsoluteAlignment.TopLeft)
           .then(
             if (inContainer) {
-              Modifier.offset { knobAt() }
+              Modifier.absoluteOffset { knobAt() }
             } else {
               Modifier.glassDrawOffset {
                 val at = knobAt()
@@ -221,7 +230,7 @@ fun FluidBeforeAfter(
             scaleX = 1f / scale
             scaleY = 1f / scale
           }
-          .fluidGlass(FluidGlass.Regular, FluidCapsuleShape),
+          .fluidGlass(knobGlass, FluidCapsuleShape, backdrop = knobBackdrop),
         contentAlignment = Alignment.Center,
       ) {
         Canvas(Modifier.size(FluidBeforeAfterLook.ChevronBox)) {
@@ -244,12 +253,13 @@ fun FluidBeforeAfter(
       val showBefore by remember(state) { derivedStateOf { state.fraction > 0.12f } }
       val showAfter by remember(state) { derivedStateOf { state.fraction < 0.88f } }
       val labelModifier = Modifier.padding(FluidBeforeAfterLook.LabelMargin)
-      Box(Modifier.align(Alignment.TopStart).then(labelModifier)) {
+      // R5: assolute come la tendina: «Prima» sopra la foto «prima» (a sinistra) anche da destra a sinistra.
+      Box(Modifier.align(AbsoluteAlignment.TopLeft).then(labelModifier)) {
         BeforeAfterLabel(labels.before, visible = showBefore) {
           scope.launch { if (state.fraction > 0.95f) state.split(!reduced) else state.showBefore(!reduced) }
         }
       }
-      Box(Modifier.align(Alignment.TopEnd).then(labelModifier)) {
+      Box(Modifier.align(AbsoluteAlignment.TopRight).then(labelModifier)) {
         BeforeAfterLabel(labels.after, visible = showAfter) {
           scope.launch { if (state.fraction < 0.05f) state.split(!reduced) else state.showAfter(!reduced) }
         }
@@ -257,6 +267,20 @@ fun FluidBeforeAfter(
     }
   }
 }
+
+/**
+ * R5 (W1 Opus 2) · **Il vetro del pomello.** Il pomello sta sopra la foto, ma nessun fondale del vetro contiene la foto
+ * (nel visore non c'e' fondale; nell'editor c'e' solo il fondo della pagina, apposta: niente sorgenti a schermo intero
+ * sempre registrate, F7). Col vetro di serie il pomello era un disco lattiginoso nel visore e del colore della pagina
+ * nell'editor. Il limpido senza fondale lascia vedere la foto sotto, scurita come vuole il limpido (35%, HIG), con il bordo e
+ * la luce del vetro; e senza fondale non ricattura mentre il dito lo sposta (R7).
+ *
+ * La scelta e' aperta (domanda ad Alessio del 29/11): **A, limpido come nei video** (applicata, la raccomandazione); B vetro
+ * vero con una cattura piccola della foto; C com'era. Si cambia qui: per C, `FluidGlass.Regular` con [currentGlassBackdrop].
+ */
+@Composable
+private fun beforeAfterKnobGlass(): Pair<FluidGlass, GlassBackdropState> =
+  FluidGlass.Clear to rememberEmptyGlassBackdrop()
 
 @Composable
 private fun BeforeAfterLabel(text: String, visible: Boolean, onClick: () -> Unit) {

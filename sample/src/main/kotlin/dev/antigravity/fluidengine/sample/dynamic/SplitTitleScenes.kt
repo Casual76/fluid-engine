@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 // - `titolo-menu`: Mail, il titolo «Posta in arrivo» col disco apre gli account; «Sincronizza» pubblica un'attività,
 //   e la pillola sta minima accanto al titolo (il titolo che è un selettore non cede il posto).
 // - `titolo-pannello`: Weather, il titolo della località apre un pannello con le località (popover dal titolo; sul
-//   telefono un foglio dal titolo).
+//   telefono un foglio dal basso, M1).
 
 /** I tag dei test e delle riprese. */
 internal object SplitTitleTags {
@@ -210,7 +210,7 @@ internal fun TitleMenuScene(onBack: () -> Unit) {
 
 private val SplitTitleLocations = listOf("Firenze", "Milano", "Roma", "Bologna", "Napoli")
 
-/** Weather: il titolo della località apre un pannello con le località (popover; sul telefono un foglio dal titolo). */
+/** Weather: il titolo della località apre un pannello con le località (popover; sul telefono un foglio dal basso, M1). */
 @Composable
 internal fun TitlePanelScene(onBack: () -> Unit) {
   var place by remember { mutableStateOf(SplitTitleLocations.first()) }
@@ -256,7 +256,7 @@ internal fun TitlePanelScene(onBack: () -> Unit) {
       }
     }
     item(key = "nota") {
-      FluidSectionFootnote("Tocca il titolo: il pannello delle località nasce da lui. Sul telefono è un foglio dal titolo.")
+      FluidSectionFootnote("Tocca il titolo: il pannello delle località nasce da lui. Sul telefono è un foglio che sale dal basso.")
     }
   }
 }

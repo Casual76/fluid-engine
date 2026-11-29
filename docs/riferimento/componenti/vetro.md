@@ -502,7 +502,13 @@ chiede mai la riserva: campionerebbe una registrazione che contiene sé stesso.
 0,45 il vetro va sul lato scuro, sopra 0,62 torna sul chiaro, in mezzo resta dove sta; dopo ogni giro non ne fa un altro
 per 1000 ms (400 fino alla chiusura di F2). Così un fondo che sta a metà, una scacchiera che passa sotto, una lettura che trema di un centesimo non lo
 fanno saltare avanti e indietro. La **prima lettura decide subito** (un vetro che nasce sopra una foto scura non si mostra
-prima chiaro), con le stesse soglie partendo dal lato del tema. **Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
+prima chiaro), con le stesse soglie partendo dal lato del tema. **Salvo lo scurimento di un grande che la sua prima lettura
+trova già in scena** (M1b, dal Tab S9: oltre 150 ms dal primo disegno senza misura, `GlassAdaptiveLateFirstReadingMillis`):
+il foglio di condivisione che sale sopra il visore nero legge solo a foglio fermo (la sonda tace mentre il vetro vola), e
+si vedeva chiaro e poi scuro in un fotogramma (da 135–142 a 48). Ora il suo lato continuo insegue la lettura coi tempi dei
+grandi (≈1,5 s, come quando un grande passa sopra il nero); corpo, colore e trama decidono subito come prima, e sopra il
+nero il corpo chiaro misurato è quello che si vedeva senza misura (≈140). Una lettura che arriva col vetro (due o tre
+fotogrammi) decide subito come sempre. **Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
 difetto 5) la sonda riparte dall'ultima decisione salvata (il lato e la media, in un `rememberSaveable`), non dal lato
 del tema: prima una barra girata sopra una foto scura tornava chiara per qualche fotogramma e poi scattava. **L'attesa
 si conta una volta sola, dal cambio dello sfondo** (F7.33d): una lettura vale dal primo cambio dopo la lettura di prima
@@ -1164,7 +1170,7 @@ Box {
 | | cosa contiene | chi lo legge | si legge da |
 |---|---|---|---|
 | **corpo** | tutta la lista scorrevole | la **chrome** in piedi *sopra*: barra, tab bar, modali, azioni | `LocalGlassBackdrop` / `currentGlassBackdrop()` |
-| **canvas** | solo la lavata di colore e il motivo, dipinti e registrati **prima** della lista | le **card di contenuto** in piedi *dentro* la lista | `LocalFluidCanvasBackdrop` / `currentCanvasBackdrop()` |
+| **canvas** | solo la lavata di colore (dalla R5 C9 senza motivo), dipinta e registrata **prima** della lista | le **card di contenuto** in piedi *dentro* la lista | `LocalFluidCanvasBackdrop` / `currentCanvasBackdrop()` |
 
 Una card che campionasse il corpo campionerebbe una registrazione **che contiene se stessa**: feedback
 ottico, l'unico artefatto del vetro che non si nasconde. Il canvas è chiuso prima che la lista esista, quindi
@@ -1916,7 +1922,10 @@ fotogrammi entro un minuto, la risalita dopo vuole il doppio del tempo di moto (
 otto volte, quattro minuti); una risalita che regge più di un minuto lo toglie. Così un telefono fra il 2 e il 3 % di
 scatti non sale e scende ogni mezzo minuto (`GlassRecoveryBrakeTest`). **Un cambio di frequenza** (un pannello adattivo
 60/90/120 Hz, il Tab S9 che da fermo scende a 30 Hz) rompe la serie dei ritardi ma non azzera i trenta secondi e le
-finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile. Nelle
+finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile. E
+non è una posa (R5): se arriva a fine moto, prima della posa, il moto passa all'ascolto nuovo dei fotogrammi e la posa
+arriva da lui (prima l'ascolto nuovo partiva fermo, e col credito pronto il vetro restava giù fino al gesto dopo;
+`R5RefreshBeforePoseTest`, nei tre ordini). Nelle
 build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=`, `frequenze=`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
 (`socReadNs`).
 
@@ -2266,6 +2275,9 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
   aspettare un ridisegno; la prima lettura sopra righe di testo, nei due temi) e `M4ClassicShadowTest` (il vetro di
   prima: l'ombra di `glassSurface`, letta dalla sua lambda, e quella di una superficie fisica, dalla sonda di prova
   `PhysicsShadowLayers.physicsShadowDrawProbe`, uguali prima e durante un lancio).
+- La prima lettura tardi di un grande (M1b): `M1bLargeFirstReadingTest` (`engine-ui`, JVM, 8 ms a fotogramma: un pannello
+  che si disegna 350 ms senza misura e poi legge il nero scurisce al più del 5% a fotogramma, a metà fra 200 e 900 ms;
+  una lettura che arriva al terzo fotogramma decide subito).
 - **Non verificato dai test**: com'è il vetro. Gli host dei test non hanno fondale; sfocatura, lente, bordo e ombra si guardano in mano (dimensione D1 di `docs/10-coerenza.md`), e le tre costanti della taglia sono da giudicare su un dispositivo. Il materiale nuovo è misurato sul banco (`tools/glassbench`) e **visto su un solo dispositivo, un Tab S9** (vedi «I limiti dichiarati oggi»).
 
 ## Dove guardare

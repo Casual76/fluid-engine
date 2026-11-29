@@ -997,13 +997,14 @@ private val Stable = TryRound(
     TryItem(
       "f8-testo-che-arriva", TryArea.ContentData, "Testo che arriva",
       "Apri «Testo che arriva» e tocca «Ripeti la risposta», poi «Cambia»: " +
-        "giudica se le parole e le righe arrivano una dopo l'altra, sfocate, e alla fine si leggono nitide.",
+        "giudica se la risposta arriva carattere per carattere, sfocata, e alla fine si legge nitida, e se il testo di " +
+        "«Cambia» cambia di colpo, senza animazione e senza due testi uno sopra l'altro.",
       TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Testo che arriva"),
     ),
     TryItem(
       "f8-testo-espandibile", TryArea.ContentData, "Testo che si espande",
       "Apri «Testo che si espande» e tocca «altro» nella descrizione, poi il link delle novità: " +
-        "giudica se l'apertura è fluida, se le righe nuove arrivano gradualmente e se il link apre solo il link.",
+        "giudica se l'apertura è fluida, se il resto compare e basta (senza righe che arrivano) e se il link apre solo il link.",
       TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Testo che si espande"),
     ),
     TryItem(

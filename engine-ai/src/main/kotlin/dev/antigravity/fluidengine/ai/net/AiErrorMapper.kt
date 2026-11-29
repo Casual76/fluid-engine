@@ -41,7 +41,9 @@ object AiErrorMapper {
         providerMessage = details,
       )
       code == 408 || code >= 500 -> AiError.Server(code, message, details)
-      code >= 400 -> AiError.BadRequest(code, message, badReason(code, json, message), details)
+      code >= 400 -> badReason(code, json, message).let { reason ->
+        AiError.BadRequest(code, message, reason, details, failedGeneration = if (reason == BadReason.TOOL_USE_FAILED) failedGeneration(json) else null)
+      }
       else -> AiError.Server(code, message, details)
     }
   }
@@ -59,8 +61,24 @@ object AiErrorMapper {
     val details = providerDetails(wrapped, message)
     return when (val reason = badReason(numeric ?: 200, wrapped, message)) {
       BadReason.GENERIC -> AiError.Server(200, message, details)
-      else -> AiError.BadRequest(numeric ?: 200, message, reason, details)
+      else -> AiError.BadRequest(numeric ?: 200, message, reason, details,
+        failedGeneration = if (reason == BadReason.TOOL_USE_FAILED) failedGeneration(wrapped) else null)
     }
+  }
+
+  /**
+   * La chiamata che il modello aveva scritto, in un `tool_use_failed` (4.0, F9.10g): `error.failed_generation` di Groq, o lo
+   * stesso campo dentro `error.metadata.raw` di OpenRouter (l'errore del fornitore a valle, in JSON). Corta come un
+   * [AiError.providerMessage] e senza chiavi ([shorten]); null se non c'e'.
+   */
+  fun failedGeneration(json: JsonElement?): String? {
+    val error = json["error"]
+    val direct = error["failed_generation"].string()?.takeIf { it.isNotBlank() }
+    val nested = error["metadata"]["raw"].string()
+      ?.let { raw -> runCatching { Json.parseToJsonElement(raw) }.getOrNull() }
+      ?.let { it["error"]["failed_generation"].string() }
+      ?.takeIf { it.isNotBlank() }
+    return shorten(direct ?: nested)
   }
 
   /**

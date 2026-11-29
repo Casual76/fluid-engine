@@ -100,9 +100,13 @@ L'engine è un livello visivo e tattile; i suoi difetti veri non stanno nel comp
 
 ## Misure di cadenza e ripresa delle corse
 
-- `tools/qa/perf-glass.sh --riprendi` (anche `--resume`) salta il giro se uno dei tentativi di quello scenario e
-  braccio ha già esito valido. `perf-summary.py sessione` usa il primo tentativo valido concluso per giro, scenario e
-  braccio. Il riepilogo segnala gli eventuali duplicati e li lascia nell'archivio.
+- `tools/qa/perf-glass.sh --riprendi` (anche `--resume`) salta i tentativi già validi quando gli APK, i copioni e le
+  impostazioni della sessione coincidono. Le impronte SHA-256 degli APK sono scritte in `sessione.txt` e nel
+  `meta.txt` di ogni corsa. Per un APK ricompilato o un archivio senza l'identità della sessione, usa una cartella
+  nuova. Gli archivi precedenti sono leggibili dai riepiloghi.
+- `perf-summary.py sessione` e `fasi` scelgono lo stesso tentativo per giro, scenario e braccio. I duplicati restano
+  visibili nel dettaglio e sono esclusi dai totali. `fasi` distingue lo SHA dell'APK dalle manopole `tune` e segnala
+  come NV l'attribuzione di una corsa priva di un'impronta leggibile.
 - `perf-summary.py fasi` usa `POSA` per chiudere la finestra di moto continuo. In `f1b-c` il segnale viene dal ritorno del
   morph sospeso. In `menu-tasto`, `menu-gruppo`, `menu-gruppo-barra`, `contestuale` e `f1b-f`, l'apertura aspetta
   la fine dell'animazione e la quiete del vetro. La chiusura aspetta l'uscita di scena. La galleria chiede

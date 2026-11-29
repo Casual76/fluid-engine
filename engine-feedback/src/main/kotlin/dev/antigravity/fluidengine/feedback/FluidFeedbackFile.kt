@@ -269,12 +269,13 @@ object FluidFeedbackFile {
   /**
    * R3 · Cancella i file di lavoro di un processo di prima: uno screenshot scritto e poi rimasto lì perché il processo
    * è stato ucciso prima che la bozza partisse o si dimenticasse. Quelli di questo processo restano (una bozza aperta
-   * li usa). Da un filo in sottofondo.
+   * li usa). Da un filo in sottofondo. R5 · [keep] resta anche se è di prima: è lo screenshot della bozza tornata dal
+   * `Bundle` dopo un processo ripreso.
    */
-  internal fun deleteOrphanWorkFiles(context: Context) {
+  internal fun deleteOrphanWorkFiles(context: Context, keep: File? = null) {
     val cacheDir = context.cacheDir
     for (file in File(cacheDir, WorkDirName).listFiles().orEmpty()) {
-      if (file.isFile && file.lastModified() < processStartMillis) deleteWorkFile(file, cacheDir)
+      if (file.isFile && file.lastModified() < processStartMillis) deleteWorkFile(file, cacheDir, keep)
     }
   }
 }

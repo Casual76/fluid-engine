@@ -349,6 +349,15 @@ pezzo). Le barre (`FluidToolbarGroupPiece`, in alto e in basso, indietro e Chiud
 - fuori dalle barre non cambia niente: la lente resta a chi chiede `Materialize` (il «play» del visore, la capsula della
   rete) e ai pezzi senza vicini dei contenitori dell'app. La pillola di attività tiene la comparsa morbida (F6B.10).
 
+**Anche le barre di sempre** (M3b). Le azioni di una pagina con lo slot `actions` (e il suo indietro, in un host che non
+disegna dal modello) stanno in un contenitore loro, la **riga di una barra di sempre** (`FluidGlassBarRow`, interno): ogni
+pezzo vi compare dal centro come sopra, senza dichiararlo, e chi non ha un `id` prende quello del suo **posto** nella riga,
+contato da ognuno dei due capi (`fluidGlassBarRowIds`); la distanza di fusione è zero. Così fra due pagine l'indietro
+comune resta fermo, il vetro all'estremo di una pagina è lo stesso all'estremo dell'altra, e solo i posti in più o in meno
+compaiono e spariscono. La riga non scrive i record dell'ultimo viaggio e riposo di `FluidGlassContainerDiagnostics` (in
+una barra con la riga e il modello insieme restano quelli del modello); il suo palco si legge dal registro (`PALCO`). Vedi
+[pagine-back-e-barra.md](pagine-back-e-barra.md), «Le pagine con lo slot `actions` di sempre».
+
 L'engine 3 faceva nascere chi non aveva compagno da un seme di un pixel al suo centro (`barPieceJourney`, `seedAt`): la
 stessa idea, con la misura di partenza scelta da Alessio («da circa 0,6») e i tempi del piano.
 
@@ -383,7 +392,9 @@ quello di adesso**: un pezzo che usa il fondale del punto in cui sta (`currentGl
 barra) segue il fondale del contenitore anche sul palco, nel riposo pubblicato, nella sonda e quando se ne va. Fino a R8
 il palco lo congelava alla partenza: nello zoom di una card i tasti della barra mostravano la griglia sotto la pagina
 fino all'arrivo (~300 ms) e il gruppo che se ne andava la mostrava fino all'ultimo fotogramma. Un pezzo con un fondale
-suo (`fluidGlass(backdrop = …)`) tiene il suo, com'era.
+suo (`fluidGlass(backdrop = …)`) tiene il suo, com'era. Nello zoom di una card il fondale della barra non cambia più
+a metà (M3b): per tutto lo zoom è uno solo, le pagine come stanno sullo schermo ([pagine.md](pagine.md), «La barra
+durante lo zoom»), e i vetri che lo seguono non devono ricatturare a metà della loro comparsa.
 
 **Chi non cambia non passa dal palco** (F3.8a): un grappolo che c'era uguale prima e dopo, fermo, e che non tocca
 nessun vetro in viaggio tiene la sua superficie di riposo per tutto il viaggio degli altri. Niente passaggio di

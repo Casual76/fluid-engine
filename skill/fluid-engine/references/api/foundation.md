@@ -125,6 +125,14 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun allows(work: FluidWork, needs: FluidWorkNeeds = FluidWorkNeeds.None, force: Boolean = false): FluidPermit` — Il permesso per [work] adesso: vedi [FluidConditions.allows].
   - `fun reset()` — Torna come all'avvio: nessuna lettura, nessuna simulazione, «Usa pochi dati» spento. Per le prove.
 
+## `engine-foundation/foundation/FluidCredentialFields.kt`
+
+- `object FluidCredentialFields` — Campi sensibili nei testi: il registro, il ponte e la memoria riconoscono le stesse grafie, comprese camelCase, snake_case e i nomi con trattino.
+  - `fun contains(text: String): Boolean` — Vero se compare un campo o una intestazione con un valore sensibile.
+  - `fun scrub(text: String, replacement: String, keepLabels: Boolean = false, authReplacement: String = replacement): String` — Oscura i valori. Il registro pu? mantenere le etichette per indicare che tipo di valore è stato tolto.
+  - `fun waitingStart(text: CharSequence): Int` — Inizio di un campo che può continuare nel prossimo pezzo di testo.
+  - `fun firstMarker(text: CharSequence): Int` — Inizio di un possibile campo, anche quando il valore è stato tagliato.
+
 ## `engine-foundation/foundation/FluidDates.kt`
 
 - `object FluidDates` — I giorni della settimana come li conta una lingua.

@@ -474,11 +474,18 @@ sotto resta dov'è, coperto dove la sagoma lo copre. Lo disegna la barra, sopra 
 sua pagina** (`FluidPageHostState.zoomContentAlpha`, la stessa curva del contenuto): all'apertura compare con la pagina e
 non sopra la card, al ritorno se ne va con lei e la sagoma è la sola card verso 200 ms, col tasto e col dito. Il ritaglio
 è nelle coordinate del titolo, che sta sotto la barra di stato (corr-s4-zoom: prima il «Faro» restava nitido sulla card
-fino all'arrivo, ≈480 ms, e il titolo della griglia sporgeva sopra la sagoma per l'altezza della barra di stato). Il vetro della barra rifrange la pagina sotto finché la sagoma non
-arriva sotto la riga dei controlli (la registrazione della pagina sopra è intera e non scalata: impilata prima, la barra
-avrebbe mostrato la pagina d'arrivo sopra la griglia). Da lì rifrange le due pagine impilate, e i tasti lo seguono **nel
-fotogramma in cui cambia** anche mentre il piano li sta trasformando (M3: fino a R8 il piano congelava il fondale alla
-partenza del viaggio e i tasti restavano blu e verdi sulla pagina bianca fino all'arrivo).
+fino all'arrivo, ≈480 ms, e il titolo della griglia sporgeva sopra la sagoma per l'altezza della barra di stato). Il vetro
+della barra, per **tutto** lo zoom, rifrange le pagine **come stanno sullo schermo** (M3b): l'host le registra in un
+fondale suo (`FluidPageHost`, `stack`: la pagina sotto col suo velo, quella sopra dentro la sagoma, in scala, con le
+facce della dissolvenza), solo mentre qualcuno lo legge, e la barra lo dà ai tasti dal primo all'ultimo fotogramma. La
+registrazione di una pagina è intera e a piena misura: fino a M3 la barra sceglieva fra la pagina sotto da sola e le due
+impilate al passaggio della sagoma sotto i controlli (`zoomBelowBar`), e con la card sotto la barra («Faro») i tasti
+mostravano la pagina intera prima che ci fosse (l'indietro nasceva come un disco bianco, nero in scuro, sopra la card
+blu, e alla chiusura col back di sistema il tondo che se ne va restava pieno per ~260 ms); a metà viaggio il fondale
+cambiava identità e i vetri che lo seguono (M3: fino a R8 il piano congelava il fondale alla partenza del viaggio)
+ricatturavano a metà della comparsa. Un fondale solo: niente cambio d'identità a metà, nessuna ricattura «al buio».
+All'arrivo la barra torna alla registrazione della pagina in cima, uguale a quello che mostrava. Costa una texture a
+schermo intero per la durata dello zoom (prima erano le due delle pagine impilate); a riposo e nei passi di sempre niente.
 
 **Regola 5 («mai un layer scalato sopra un vetro»).** La pagina che cresce è scalata dal suo layer, come quella di
 `ShrinkSlide` e dell'`Expand` di sempre. È sicuro per il vetro **dentro** la pagina: campiona la registrazione della pagina
@@ -667,6 +674,17 @@ FluidTabPages(selected = route) { key ->
 **Comportamento.**
 - Al tocco su una scheda la pagina cambia **subito**, in un fotogramma, come in iOS; la bolla della tab bar viaggia
   insieme (scelta di Alessio del 28/11, [barre.md](barre.md), «La fila aperta e la bolla»).
+- **La consegna** (M5b): nel fotogramma del cambio la pagina nuova è composta, posata e registra il suo fondale, ma è
+  trasparente sotto quella di prima, che resta a vista (già fuori dalla chrome: non è davanti, non registra il fondale,
+  senza tocchi né TalkBack). La consegna finisce nella composizione in cui la chrome ha eletto il fondale della pagina
+  nuova (`activeBackdrop`), cioè quella in cui la shell lo passa alla barra: da lì si vedono insieme la pagina nuova e il
+  vetro della barra che la rifrange. Se l'elezione non cambia (una pagina senza `FluidScreen`), finisce comunque al
+  fotogramma dopo. Il cambio a vista arriva un fotogramma dopo il tocco (8 ms a 120 Hz), la bolla un fotogramma dopo la
+  pagina.
+- **Il cambio costa poco** (M5b): lo stato «davanti» di ogni pagina (`LocalFluidRouteFront`, un locale statico) è lo
+  stesso oggetto per tutta la sua vita, e cambia solo il valore; la `FluidScreen` preparata dà alle sue figlie la chrome
+  della finestra come quella in vista (`LocalFluidScreenChrome`, statico anche lui). Fino a M5b ogni cambio di scheda
+  ricomponeva da capo le due pagine, righe delle liste comprese.
 - Una pagina nascosta è composta e misurata ma **non posata**: non si disegna (il suo vetro non cattura), non prende
   tocchi, è fuori dall'albero di TalkBack, ha il ciclo di vita a `CREATED`, non è davanti (`LocalFluidRouteFront`) e la
   sua `FluidScreen` **non offre il fondale alla barra**: è il vincolo per cui prima due pagine composte facevano
@@ -678,7 +696,9 @@ FluidTabPages(selected = route) { key ->
   pagina che arriva viene da quel lato, opaca e sopra, per il 13% della larghezza, e quella che esce va dall'altra parte
   e sfuma in 150 ms (i numeri di «Il passo fra schede», sotto). È il passo delle app quando si cambia scheda lasciando
   una pagina aperta dentro un'altra; fra schede alla radice il cambio resta in un fotogramma. Col movimento ridotto
-  sempre in un fotogramma. I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
+  sempre in un fotogramma. Della pagina che esce si disegna solo la striscia che quella in arrivo non copre ancora, e la
+  sua dissolvenza va su ogni disegno (`CompositingStrategy.ModulateAlpha`), non in uno strato grande quanto lo schermo
+  (M5b: prima ogni fotogramma del passo disegnava due pagine intere). I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
   pagina che si costruisce da zero non fa saltare il passo.
 - Lo stato salvabile (`rememberSaveable`) delle chiavi che stanno in un `Bundle` sopravvive alla ricreazione
   dell'attività; le altre chiavi tengono lo stato finché sono composte.

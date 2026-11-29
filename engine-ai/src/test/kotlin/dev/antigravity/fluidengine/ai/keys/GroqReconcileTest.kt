@@ -128,6 +128,34 @@ class GroqReconcileTest {
     assertEquals("openai/gpt-oss-20b", settings.current().classifierModel(ProviderId.GROQ))
   }
 
+  /**
+   * F9.10j - Il catalogo che Groq dava alla chiave di Alessio il 29/11/2026 (`/openai/v1/models`, alle 12:10). Il router di
+   * serie deve esserci: prima era `llama-3.1-8b-instant`, che non c'e', e il banco vero (che non verifica le chiavi e non
+   * riallinea) aveva un 404 a ogni chiamata del router. Con il default giusto il riallineamento non scrive niente: il
+   * router resta quello del codice, e cambiera' con l'engine.
+   */
+  @Test
+  fun `il router di serie e' fra i modelli che Groq offre il 29 novembre, e non si salva niente`() = runBlocking {
+    val offered = listOf(
+      "allam-2-7b", "canopylabs/orpheus-arabic-saudi", "canopylabs/orpheus-v1-english", "meta-llama/llama-prompt-guard-2-22m",
+      "meta-llama/llama-prompt-guard-2-86m", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b",
+      "qwen/qwen3.8-27b", "whisper-large-v3", "whisper-large-v3-turbo",
+    )
+    assertTrue("${AiDefaults.GROQ_CLASSIFIER} non e' nell'elenco di Groq", AiDefaults.GROQ_CLASSIFIER in offered)
+    assertTrue(AiDefaults.GROQ_CHAT in offered && AiDefaults.GROQ_STT in offered)
+    // Il catalogo come lo legge l'engine: trascrizione, voci e classificatori di sicurezza non sono modelli di chat.
+    val catalogue = ModelCatalogue(
+      chat = listOf(model("allam-2-7b", ctx = 4_096), model(gptOss, reasoning = true), model("openai/gpt-oss-20b", reasoning = true), model(AiDefaults.GROQ_CHAT, reasoning = true)),
+      stt = emptyList(),
+    )
+    val (verifier, settings) = fixture()
+    verifier.reconcile(ProviderId.GROQ, catalogue)
+    val after = settings.current()
+    assertNull("nessuna scelta scritta: il default c'e'", after.classifierModels[ProviderId.GROQ])
+    assertEquals("openai/gpt-oss-20b", after.classifierModel(ProviderId.GROQ))
+    assertNull(after.chatModels[ProviderId.GROQ])
+  }
+
   @Test
   fun `senza nessun candidato il router lo fa la chat, non il default sparito`() = runBlocking {
     val (verifier, settings) = fixture()

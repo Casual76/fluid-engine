@@ -445,6 +445,8 @@ class M7TextAppearsTest {
         Modifier.width(300.dp).placed(p),
         style = TextStyle(fontSize = 20.sp),
         color = black,
+        // Le righe che arrivano, come in M7: dalla M7b il testo intero di serie cambia di colpo (`Whole`, uscita `Cut`).
+        arrival = dev.antigravity.fluidengine.ui.fluid.FluidTextArrival.Lines,
       )
     }
     advance(1_500)
@@ -611,7 +613,7 @@ class M7TextAppearsTest {
 
   @Test fun `parola scuro`() = word(true)
 
-  /** «Cambia»: un testo che compare intero e poi cambia, riga per riga. */
+  /** «Cambia»: un testo che compare intero e poi cambia (dalla M7b compare e basta, e il vecchio esce sfocandosi). */
   private fun change(dark: Boolean) {
     val texts = listOf(
       "Il testo che arriva non compare tutto insieme: le righe entrano una dopo l'altra, sfocate, e si mettono a fuoco.",
@@ -619,7 +621,8 @@ class M7TextAppearsTest {
     )
     var index by mutableIntStateOf(0)
     showThemed(dark) {
-      Box(Modifier.width(340.dp).testTag("cambia")) { FluidArrivingText(texts[index]) }
+      // Il colore esplicito: fuori da una FluidScreen il colore del contenuto resta nero anche in tema scuro (M7b).
+      Box(Modifier.width(340.dp).testTag("cambia")) { FluidArrivingText(texts[index], color = MaterialTheme.colorScheme.onSurface) }
     }
     repeat(80) { frame() }
     val dir = out("cambia", dark)

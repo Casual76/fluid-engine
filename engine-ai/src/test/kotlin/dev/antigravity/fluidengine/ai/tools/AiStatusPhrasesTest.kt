@@ -194,11 +194,12 @@ class AiStatusPhrasesTest {
     assertEquals("un ragionamento senza riassunto tiene quello di prima", listOf(grown), steps)
     steps = AiStatusStep.append(steps, tool)
     steps = AiStatusStep.append(steps, tool)
-    assertEquals("lo stesso strumento due volte di fila e' un passo solo", listOf(grown, tool), steps)
+    // R5 C3 (W3 Sol 5): due azioni sono due passi anche con la stessa frase; i reinvii si scartano dal numero dell'evento.
+    assertEquals("lo stesso strumento due volte di fila sono due azioni", listOf(grown, tool, tool), steps)
     val next = AiStatusStep(AiStatusPhrases.KindThinking, "Frullo le idee…", text = "Confronto")
     val other = next.copy(title = "Un altro punto", text = "Nuovo paragrafo")
     steps = AiStatusStep.append(AiStatusStep.append(steps, next), other)
-    assertEquals("un riassunto nuovo nello stesso ragionamento e' un paragrafo nuovo", listOf(grown, tool, next, other), steps)
+    assertEquals("un riassunto nuovo nello stesso ragionamento e' un paragrafo nuovo", listOf(grown, tool, tool, next, other), steps)
     var many = emptyList<AiStatusStep>()
     repeat(AiStatusStep.MaxSteps + 20) { many = AiStatusStep.append(many, tool.copy(line = "passo $it")) }
     assertEquals(AiStatusStep.MaxSteps, many.size)

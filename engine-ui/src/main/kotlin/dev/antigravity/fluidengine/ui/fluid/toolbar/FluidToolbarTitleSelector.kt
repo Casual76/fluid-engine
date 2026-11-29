@@ -152,7 +152,7 @@ internal fun fluidTitleSelectorReserve(style: TextStyle): Dp {
 
 /**
  * Lo stato del titolo-selettore di una barra: il menu (dall'host dei modali, come quello di un tasto della barra) o il
- * pannello (un popover dal titolo, che sul telefono si adatta a foglio dal titolo), e da quale copia del titolo si è
+ * pannello (un popover dal titolo; sul telefono, di serie, un foglio dal basso: M1), e da quale copia del titolo si è
  * aperto. Le due copie hanno ognuna la sua sorgente, perché il viaggio parta da quella che si vede.
  */
 @Stable

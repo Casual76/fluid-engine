@@ -1,3 +1,6 @@
+// R5 C9: `FluidHeroMotif` è deprecato ma resta nella firma di FluidHero e FluidHeroBand, che lo accettano e lo ignorano.
+@file:Suppress("DEPRECATION")
+
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.animation.AnimatedContent
@@ -5,7 +8,6 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,13 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -77,11 +75,16 @@ enum class FluidHeroTone {
 }
 
 /**
- * Il motivo astratto disegnato dietro l'intestazione.
+ * Il motivo astratto che fino alla R5 si disegnava dietro l'intestazione e nel fondale delle pagine: barre, punti, onde.
  *
- * Sono forme, non illustrazioni: barre, punti, onde. È quello che rende riconoscibili due schermate
- * vicine anche quando condividono di proposito la stessa famiglia tonale.
+ * **Deprecato dalla 4.0 (R5 C9): non si disegna più.** Scelta di Alessio del 29/11 (domanda 9, «D, toglierli del
+ * tutto»): i disegnini decorativi stavano dietro i titoli e fra le card (in «Liste lunghe» le barre sembravano tasti
+ * spenti o scheletri di caricamento), e né iOS 26 né Material 3 Expressive mettono figure dietro il contenuto: il fondo
+ * è un colore o una sfumatura. Resta lo sfondo sfumato dell'accento ([FluidAmbient] col suo tono), e due schermate vicine
+ * si distinguono dal tono dell'anello ([FluidHeroTone]). Il valore si accetta ancora e si ignora, così le app compilano;
+ * toglietelo dalle chiamate.
  */
+@Deprecated("I motivi decorativi non si disegnano più (4.0, R5 C9): basta il tono. Togli motif dalle chiamate.")
 enum class FluidHeroMotif {
   /** Nessuna forma, solo un alone: per la schermata che deve sembrare luminosa e non illustrata. */
   Glow,
@@ -118,12 +121,18 @@ internal data class FluidHeroColors(
  *
  * La navigazione resta attaccata a un fatto esplicito o alla chiamata all'azione: la superficie
  * editoriale non nasconde mai più destinazioni dietro un unico bersaglio.
+ *
+ * Il fondo è il contenitore del tono con la sua sfumatura verso l'accento, e basta: dalla 4.0 (R5 C9) nell'angolo in
+ * alto a destra non c'è più il disegno del motivo.
+ *
+ * @param motif deprecato e ignorato (vedi [FluidHeroMotif]): resta perché le chiamate di prima compilino.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun FluidHero(
   tone: FluidHeroTone,
-  motif: FluidHeroMotif,
+  motif: FluidHeroMotif = FluidHeroMotif.Glow,
   eyebrow: String,
   value: String,
   title: String,
@@ -159,14 +168,6 @@ fun FluidHero(
           ),
         ),
     ) {
-      FluidHeroDecoration(
-        motif = motif,
-        color = colors.accent,
-        modifier = Modifier
-          .align(Alignment.TopEnd)
-          .size(width = 152.dp, height = 132.dp),
-      )
-
       Column(
         modifier = Modifier
           .fillMaxWidth()
@@ -525,19 +526,22 @@ internal fun fluidHeroColors(
 /**
  * L'apertura di una schermata quando lo spazio conta: una fascia, non un pannello.
  *
- * Stesso anello di toni e stessi motivi di [FluidHero], ma sul colore PIENO della sezione invece
+ * Stesso anello di toni di [FluidHero], ma sul colore PIENO della sezione invece
  * che sul suo contenitore slavato: la fascia e' l'elemento che dichiara "sei nella sezione X" e lo
  * fa in un'ottantina di dp, lasciando il resto del viewport ai dati. Il gradiente scivola verso la
  * famiglia successiva sull'anello, cosi' due fasce adiacenti si distinguono anche con lo stesso
- * accento di partenza.
+ * accento di partenza. Dalla 4.0 (R5 C9) a destra non c'e' piu' il disegno del motivo: il gradiente basta.
  *
  * Un solo fatto (valore + etichetta): i fatti secondari stanno nella pagina, non nell'intestazione.
  * [urgent] promuove all'errore pieno, come ovunque.
+ *
+ * @param motif deprecato e ignorato (vedi [FluidHeroMotif]): resta perche' le chiamate di prima compilino.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun FluidHeroBand(
   tone: FluidHeroTone,
-  motif: FluidHeroMotif,
+  motif: FluidHeroMotif = FluidHeroMotif.Glow,
   eyebrow: String,
   value: String,
   label: String,
@@ -563,14 +567,6 @@ fun FluidHeroBand(
       )
       .fluidClip(shape),
   ) {
-    FluidHeroDecoration(
-      motif = motif,
-      color = colors.content,
-      modifier = Modifier
-        .align(Alignment.CenterEnd)
-        .size(width = 110.dp, height = 88.dp),
-    )
-
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -659,110 +655,4 @@ internal fun fluidHeroBandColors(
     FluidHeroTone.Alert -> lerp(scheme.secondary, scheme.error, 0.30f) to scheme.error
   }
   return FluidVividColors.from(start = start, end = lerp(start, next, 0.35f))
-}
-
-@Composable
-internal fun FluidHeroDecoration(
-  motif: FluidHeroMotif,
-  color: Color,
-  modifier: Modifier = Modifier,
-) {
-  Canvas(modifier = modifier) {
-    val faint = color.copy(alpha = 0.13f)
-    val medium = color.copy(alpha = 0.23f)
-    when (motif) {
-      FluidHeroMotif.Glow -> {
-        // Un alone, non un disegno. La versione precedente era un cerchio sovradimensionato con un
-        // arco che uscivano dai limiti del Canvas e venivano ritagliati in un'ellisse spezzata.
-        val center = Offset(size.width * 0.72f, size.height * 0.36f)
-        val radius = size.minDimension * 0.30f
-        drawCircle(
-          brush = Brush.radialGradient(
-            colors = listOf(color.copy(alpha = 0.075f), Color.Transparent),
-            center = center,
-            radius = radius,
-          ),
-          radius = radius,
-          center = center,
-        )
-      }
-
-      FluidHeroMotif.Bars -> {
-        val heights = listOf(0.24f, 0.42f, 0.63f, 0.82f)
-        heights.forEachIndexed { index, height ->
-          val barWidth = size.width * 0.095f
-          val left = size.width * (0.38f + index * 0.14f)
-          drawRoundRect(
-            color = if (index == heights.lastIndex) medium else faint,
-            topLeft = Offset(left, size.height * (0.92f - height)),
-            size = Size(barWidth, size.height * height),
-            cornerRadius = CornerRadius(barWidth / 2f),
-          )
-        }
-      }
-
-      FluidHeroMotif.Dots -> {
-        repeat(3) { row ->
-          repeat(3) { column ->
-            drawCircle(
-              color = if (row == 1 && column == 1) medium else faint,
-              radius = if (row == 1 && column == 1) 8.dp.toPx() else 5.dp.toPx(),
-              center = Offset(size.width * (0.52f + column * 0.17f), size.height * (0.28f + row * 0.21f)),
-            )
-          }
-        }
-      }
-
-      FluidHeroMotif.Ripples -> {
-        repeat(3) { index ->
-          drawArc(
-            color = if (index == 0) medium else faint,
-            startAngle = 205f,
-            sweepAngle = 130f,
-            useCenter = false,
-            topLeft = Offset(size.width * (0.33f - index * 0.07f), size.height * (0.23f - index * 0.07f)),
-            size = Size(size.width * (0.42f + index * 0.20f), size.height * (0.42f + index * 0.20f)),
-            style = Stroke(width = 3.dp.toPx()),
-          )
-        }
-        drawCircle(medium, 5.dp.toPx(), Offset(size.width * 0.66f, size.height * 0.72f))
-      }
-
-      FluidHeroMotif.Ticks -> {
-        repeat(5) { index ->
-          val x = size.width * (0.35f + index * 0.13f)
-          val height = size.height * (0.30f + (index % 3) * 0.12f)
-          drawLine(
-            color = if (index == 3) medium else faint,
-            start = Offset(x, size.height * 0.78f - height),
-            end = Offset(x, size.height * 0.78f),
-            strokeWidth = if (index == 3) 6.dp.toPx() else 3.dp.toPx(),
-          )
-        }
-      }
-
-      FluidHeroMotif.Cards -> {
-        repeat(4) { index ->
-          val top = size.height * (0.20f + index * 0.16f)
-          drawRoundRect(
-            color = if (index == 1) medium else faint,
-            topLeft = Offset(size.width * (0.36f + (index % 2) * 0.08f), top),
-            size = Size(size.width * 0.48f, size.height * 0.095f),
-            cornerRadius = CornerRadius(6.dp.toPx()),
-          )
-        }
-      }
-
-      FluidHeroMotif.Figures -> {
-        drawCircle(medium, size.minDimension * 0.13f, Offset(size.width * 0.60f, size.height * 0.34f))
-        drawCircle(faint, size.minDimension * 0.11f, Offset(size.width * 0.80f, size.height * 0.42f))
-        val path = Path().apply {
-          moveTo(size.width * 0.42f, size.height * 0.82f)
-          quadraticTo(size.width * 0.62f, size.height * 0.52f, size.width * 0.82f, size.height * 0.82f)
-          close()
-        }
-        drawPath(path, faint)
-      }
-    }
-  }
 }

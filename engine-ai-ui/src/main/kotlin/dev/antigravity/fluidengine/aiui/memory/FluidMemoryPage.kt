@@ -12,6 +12,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -149,9 +152,11 @@ fun FluidMemoryPage(
   /** Il nome di un'app dal pacchetto, per le esclusioni. */
   appLabel: (String) -> String? = { null },
 ) {
-  var editing by remember { mutableStateOf<Editing?>(null) }
-  var confirmAll by remember { mutableStateOf(false) }
-  var confirmApp by remember { mutableStateOf<Pair<String, String>?>(null) }
+  // R5 (Muse 3, Opus W3 4): i tre avvisi e il ricordo che si sta scrivendo si salvano. Con un `remember` una ricreazione
+  // (rotazione, tema, processo ripreso) chiudeva la correzione e perdeva il testo scritto, come «Rinomina» prima di F8.29b.
+  var editing by rememberSaveable(stateSaver = Editing.Saver) { mutableStateOf<Editing?>(null) }
+  var confirmAll by rememberSaveable { mutableStateOf(false) }
+  var confirmApp by rememberSaveable(stateSaver = AppPairSaver) { mutableStateOf<Pair<String, String>?>(null) }
 
   FluidScreen(
     title = strings.pageTitle,
@@ -285,7 +290,7 @@ fun FluidMemoryPage(
   }
 
   editing?.let { current ->
-    var text by remember(current) { mutableStateOf(current.text) }
+    var text by rememberSaveable(current) { mutableStateOf(current.text) }
     FluidAlert(
       onDismissRequest = { editing = null },
       title = if (current.id == null) strings.newTitle else strings.editTitle,
@@ -338,7 +343,21 @@ fun FluidMemoryPage(
   }
 }
 
-private class Editing(val id: String?, val text: String)
+private class Editing(val id: String?, val text: String) {
+  companion object {
+    /** Il ricordo che si sta scrivendo nel `Bundle`: l'id (vuoto per uno nuovo) e il testo di partenza. */
+    val Saver: Saver<Editing?, Any> = listSaver<Editing?, String>(
+      save = { editing -> if (editing == null) emptyList() else listOf(editing.id.orEmpty(), editing.text) },
+      restore = { saved -> if (saved.size == 2) Editing(saved[0].ifEmpty { null }, saved[1]) else null },
+    )
+  }
+}
+
+/** L'app di «Dimentica quelli di …» nel `Bundle`: il pacchetto e il nome. */
+private val AppPairSaver: Saver<Pair<String, String>?, Any> = listSaver<Pair<String, String>?, String>(
+  save = { pair -> if (pair == null) emptyList() else listOf(pair.first, pair.second) },
+  restore = { saved -> if (saved.size == 2) saved[0] to saved[1] else null },
+)
 
 @Composable
 private fun MemoryRow(

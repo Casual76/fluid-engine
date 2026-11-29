@@ -44,6 +44,8 @@ data class FluidViewerFileCommands(
  * - **Condividi** e **Apri con…**: le callback di [rememberFluidViewerFiles] se l'app le dà, altrimenti l'engine col
  *   selettore di sistema (`ACTION_SEND` e `ACTION_VIEW`) sull'indirizzo che si può dare alle altre app;
  * - **Copia**: il file negli appunti (`ClipData.newUri`), con lo stesso indirizzo;
+ * - **il foglio di condivisione** del foglio del visore (`shareItem`, con «Apri nell'app predefinita»): solo se l'app non
+ *   dà il suo `share`, che altrimenti è quello del tasto in alto a destra (R5);
  * - **Stampa** la fa il visore per un documento a pagine; **Informazioni** la aggiunge il visore;
  * - le voci dell'app ([commands]): Duplica, Sposta, Rinomina, le sue in più, Elimina.
  *
@@ -65,7 +67,10 @@ fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands =
     duplicate = commands.duplicate?.let { { it(file) } },
     delete = commands.delete?.let { { it(file) } },
     more = commands.more?.invoke(file).orEmpty(),
-    shareItem = fluidViewerShareItem(file, address),
+    // R5 (`review/R5/w2/sol.md` W2-S1): il «Condividi» dell'app vince. Con l'oggetto di serie il tasto in alto a destra
+    // del foglio apriva il foglio di condivisione dell'engine col file di partenza, e il comando dell'app (una copia
+    // senza posizione, un file preparato) non arrivava mai. L'oggetto c'è solo quando l'app usa la condivisione di serie.
+    shareItem = if (appShare != null) null else fluidViewerShareItem(file, address),
   )
 }
 

@@ -933,12 +933,14 @@ ogni sorgente AGSL dell'engine:
 Gli shader del materiale nuovo vivono in `ui/glass/field/`, e dalla 4.0 disegnano anche Fluid-physics col
 materiale nuovo (il corpo a otto pezzi `GlassBody8ShaderString` e il corpo ad anello `GlassBodyRingShaderString`).
 La famiglia SDF di Fluid-physics (`ui/fluidphysics/FluidPhysicsShaders.kt`) resta la deroga dichiarata in «Il
-morphing vive in un posto solo», ma solo per il vetro di prima. In tutto le sorgenti registrate sono **14**: nove
-del vetro di prima e di Fluid-physics, cinque del materiale nuovo (`Body1`, `Body8`, `BodyRing`, `Light1`,
-`Light8`). Le famiglie del riscaldamento sono due: `Slab` (corpo e luce a un pezzo, due passi) e `Group` (corpo a
-otto pezzi, luce a otto pezzi, corpo ad anello: tre passi), che chiede una superficie di Fluid-physics col materiale
-nuovo quando entra in composizione. Oggi nessuno disegna la luce a otto pezzi (`Light8`): Fluid-physics compone la
-luce nel corpo, e la famiglia la scalda lo stesso.
+morphing vive in un posto solo», ma solo per il vetro di prima. Le sorgenti registrate in `GlassShaderSources`
+sono **20** (9 del vetro di prima e di Fluid-physics, 11 del materiale nuovo). `GlassWarmFamily` assegna i nuovi
+programmi a quattro famiglie di riscaldamento:
+
+- `Slab` (2 passi) scalda il corpo e la luce della lastra.
+- `Group` (4 passi) scalda il corpo a otto pezzi, la luce a otto pezzi, il corpo ad anello e le pellicole di gruppo.
+- `ScrollEdge` (1 passo) scalda la sfocatura della striscia sul bordo di scorrimento.
+- `MenuContent` (4 passi) scalda le lenti delle voci dei menu, per lastra e anello, con le varianti che sbordano.
 
 **Come si verifica.** `ShaderSourceLintTest` (per chi tocca l'engine); per un'app `adb logcat -s FluidGlass
 FluidPhysics` su un dispositivo vero: nessuna riga d'errore vuol dire nessuna sorgente rifiutata, e
@@ -1137,6 +1139,53 @@ far vedere la scheda scelta; nessuna scheda con l'icona colorata a mano. A scher
 scura della barra; l'icona e l'etichetta scelte sono nell'accento. **Se la violi** (un `puckColor` pieno d'accento
 scritto per «far vedere» la scheda): la pillola torna una macchia colorata sopra un vetro, e l'icona d'accento sopra
 una pillola d'accento non si legge.
+
+## Un segmentato tiene poche voci corte, che stanno intere sul telefono (4.0, R5)
+
+`FluidSegmentedControl` divide la larghezza in parti uguali, e ogni voce ha la sua parte e basta. Sul telefono quella
+parte è stretta: a **360 dp**, la larghezza dei telefoni Android più piccoli, la pista di un segmentato sulla pagina è
+larga 316 dp, e dentro una card 284. Quindi: **al più quattro voci, ognuna una parola corta, che sta intera a 360 dp
+col testo al 100% (senza rimpicciolirsi) e col testo al 130% (al più rimpicciolita, mai coi puntini)**. Cinque voci solo
+per sigle o numeri (`1×`, `2×`, `4×`; S, M, L, XL). Se le voci non ci stanno, si sceglie un altro controllo: non si
+accorciano le parole fino a non capirle.
+
+Quante lettere stanno in una voce a 360 dp (il corpo del segmentato è `bodySmall`, 13 sp, circa 7 dp per lettera in
+Inter; col testo al 130% il componente rimpicciolisce la voce fino a 11 sp × 1,3 prima dei puntini). «Lettere» è la più
+stretta delle due prove, 100% e 130%:
+
+| voci | spazio per la parola, sulla pagina | lettere, sulla pagina | spazio in una card | lettere, in una card |
+|---|---|---|---|---|
+| 2 | 146 dp | circa 19 | 130 dp | circa 16 |
+| 3 | 93 dp | circa 12 | 83 dp | circa 10 |
+| 4 | 67 dp | circa 8 | 59 dp | circa 7 |
+| 5 | 51 dp | circa 6 | 45 dp | circa 5 |
+
+Le lettere sono una media: maiuscole, `m` e `w` sono più larghe. Per esempio «Giorno / Settimana / Mese / Anno» sta a
+360 dp col testo al 100%, ma col testo al 130% «Settimana» (9 lettere, 70 dp anche rimpicciolita) prende i puntini:
+quattro voci così vogliono parole più corte, o tre voci («Giorno / Settimana / Mese»).
+
+Se non ci stanno:
+- una scelta che cambia cosa mostra la pagina (l'ordine, il periodo, la vista) → il menu di un tasto della barra
+  (`FluidBarAction` con `actions = { … }`), come «Ordina per» in File di iOS;
+- una preferenza in una pagina di impostazioni → righe con la spunta (`FluidChoiceRow` in un `FluidListGroup`), come
+  le Impostazioni di iOS;
+- contenuti diversi da sfogliare (Voti / Note / Assenze) → le pagine a schede (`FluidSegmentedPager`): segmenti fino a
+  112 dp, e la capsula rimpicciolisce i titoli da sé;
+- filtri, tanti o che si accendono insieme → `FluidChip` in una `LazyRow` (vedi [controlli.md](componenti/controlli.md)).
+
+**Perché.** La review R5 (w4 opus 1) ha trovato cinque pagine della galleria con voci che non entravano («Wi-Fi senza
+internet», «Senza NAS», «Caricamento»): fino alla R5 la voce andava a capo dentro la pista e la parola spariva senza
+puntini. Dalla R5 il componente la rimpicciolisce e poi mette i puntini, ma è una rete e non un modo di scrivere le
+voci: «Wi-Fi senza i…» non si capisce lo stesso. Le HIG di Apple dicono di non andare oltre circa cinque segmenti su
+iPhone, con le parole inglesi; le parole italiane sono più lunghe. Il 130% è una scala del testo che le persone usano
+davvero (Impostazioni › Display › Dimensione carattere), e il telefono da 360 dp è il più stretto che l'engine sostiene.
+
+**Come si verifica.** In una pagina: contare le voci e le lettere della più lunga contro la tabella. A schermo: la
+pagina a 360 dp col testo al 130% (sul telefono, o in Robolectric coi qualificatori `w360dp` e la scala del testo
+1,3), e nessuna voce coi puntini. Il giro di F8.28 (`F8p28SegmentedSweepTest`) fa cadere una parola tagliata senza
+puntini, non una voce coi puntini: quelle si guardano. **Se la violi**: la voce si rimpicciolisce e poi finisce coi
+puntini, e chi legge non sa cosa sceglie; TalkBack invece legge la parola intera, quindi chi guarda e chi ascolta
+leggono due cose diverse.
 
 ## Le app: sotto la barra di navigazione a tre tasti si spegne il velo di contrasto (4.0)
 

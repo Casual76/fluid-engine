@@ -92,7 +92,7 @@ import kotlinx.coroutines.launch
 internal enum class LongListsState(val label: String) {
   Content("Elenco"),
   Empty("Vuoto"),
-  Loading("Caricamento"),
+  Loading("In arrivo"),
   Error("Errore"),
 }
 

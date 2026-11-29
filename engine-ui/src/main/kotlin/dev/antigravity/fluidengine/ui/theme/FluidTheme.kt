@@ -336,7 +336,8 @@ private fun SystemBarsAppearance(isDark: Boolean, statusBar: FluidStatusBarSide,
         val lightIcons = Snapshot.withoutReadObservation { statusBar.lightStatusBars(lightBars) }
         WindowCompat.getInsetsController(window, view).apply {
           isAppearanceLightStatusBars = lightIcons
-          isAppearanceLightNavigationBars = lightBars
+          // R5: la maniglia di chi copre la pagina (il visore sopra una foto nera), se c'è.
+          isAppearanceLightNavigationBars = statusBar.lightNavigationBars(lightBars)
         }
       }
       apply.run()
@@ -407,6 +408,28 @@ internal class FluidStatusBarSide {
   /** F7.33f · [owner] non copre più: torna chi c'era sotto (un'altra copertura, la schermata davanti o il tema). */
   fun uncover(owner: Any) {
     covers.removeAll { it.first === owner }
+  }
+
+  /**
+   * R5 (`review/R5/w2/opus.md` 6) · Le coperture della barra di navigazione (la maniglia dei gesti), come [covers] per
+   * l'ora: il visore sopra una foto nera vuole la maniglia chiara anche in tema chiaro. Il tema, rimettendo le barre dopo un
+   * cambio di configurazione (F6B.12), rimette quella dell'ultima copertura e non la sua: prima, dopo una rotazione, la
+   * maniglia tornava scura sul nero.
+   */
+  private val navigationCovers = mutableListOf<Pair<Any, Boolean>>()
+
+  /** La maniglia scura (`isAppearanceLightNavigationBars`): quella dell'ultima copertura, se c'è, altrimenti del tema. */
+  fun lightNavigationBars(themeLightBars: Boolean): Boolean = navigationCovers.lastOrNull()?.second ?: themeLightBars
+
+  /** R5 · [owner] copre la pagina fino in fondo e vuole la maniglia scura ([light]) o chiara. Resta al suo posto nella pila. */
+  fun coverNavigation(owner: Any, light: Boolean) {
+    val index = navigationCovers.indexOfFirst { it.first === owner }
+    if (index < 0) navigationCovers += owner to light else navigationCovers[index] = owner to light
+  }
+
+  /** R5 · [owner] non copre più la barra di navigazione. */
+  fun uncoverNavigation(owner: Any) {
+    navigationCovers.removeAll { it.first === owner }
   }
 
   /** La schermata [owner] è davanti, e sotto la barra di stato è scuro ([darkUnder]) o no. */

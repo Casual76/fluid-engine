@@ -16,6 +16,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -147,6 +150,37 @@ fun FluidModelPickerPortal(
   }
 }
 
+/** R5 · I filtri del catalogo di OpenRouter nel `Bundle`: la ricerca e i tre interruttori. */
+internal val FluidModelFilterSaver: Saver<FluidModelFilter, Any> = listSaver<FluidModelFilter, Any>(
+  save = { listOf(it.query, it.onlyReasoning, it.onlyFree, it.onlyVision) },
+  restore = { saved ->
+    FluidModelFilter(
+      query = saved.getOrNull(0) as? String ?: "",
+      onlyReasoning = saved.getOrNull(1) as? Boolean ?: false,
+      onlyFree = saved.getOrNull(2) as? Boolean ?: false,
+      onlyVision = saved.getOrNull(3) as? Boolean ?: false,
+    )
+  },
+)
+
+/**
+ * R5 · La scelta aperta nel picker nel `Bundle`: il servizio, il livello e se è la trascrizione. Un nome che non si
+ * riconosce più (un servizio tolto in un aggiornamento) dà null: il picker resta chiuso.
+ */
+internal val FluidModelPickRequestSaver: Saver<FluidModelPickRequest?, Any> = listSaver<FluidModelPickRequest?, Any>(
+  save = { request -> if (request == null) emptyList() else listOf(request.provider.name, request.tier?.name.orEmpty(), request.stt) },
+  restore = { saved ->
+    val provider = (saved.getOrNull(0) as? String)?.let { name -> ProviderId.entries.firstOrNull { it.name == name } }
+    val tierName = saved.getOrNull(1) as? String
+    val tier = tierName?.takeIf { it.isNotEmpty() }?.let { name -> ModelTier.entries.firstOrNull { it.name == name } }
+    when {
+      provider == null -> null
+      !tierName.isNullOrEmpty() && tier == null -> null
+      else -> FluidModelPickRequest(provider, tier, stt = saved.getOrNull(2) as? Boolean ?: false)
+    }
+  },
+)
+
 private fun pickerTitle(request: FluidModelPickRequest, strings: FluidAiSettingsStrings): String =
   "${request.provider.label} · ${if (request.stt) strings.modelTranscription else request.tier?.let { strings.tierLabel(it) } ?: strings.tierChat}"
 
@@ -205,7 +239,9 @@ fun FluidOpenRouterList(
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
 ) {
-  var filter by remember { mutableStateOf(FluidModelFilter()) }
+  // R5 (Opus W3 4): la ricerca e i filtri si salvano. Dentro il foglio dell'host tornano dopo una ricreazione (F8.29); con
+  // un `remember` tornavano vuoti.
+  var filter by rememberSaveable(stateSaver = FluidModelFilterSaver) { mutableStateOf(FluidModelFilter()) }
   val sections = remember(catalogue, filter) { FluidModelPicker.sections(catalogue, filter) }
   Column(modifier.fillMaxWidth()) {
     FluidTextField(

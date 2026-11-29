@@ -235,13 +235,17 @@ class F8p27bSheetBirthTest {
       frames.drop(composed + 1).all { it.measured == atBirth },
     )
 
-    // 4 · Mentre sfuma (il primo quarto della corsa), il foglio non si fa disegnare in uno strato suo grande quanto lo
-    //     schermo: l'opacità passa a ogni disegno.
-    val fading = frames.filter { it.alpha > 0f && it.alpha < 1f }
-    assertTrue("ci sono fotogrammi in dissolvenza:\n$table", fading.isNotEmpty())
+    // 4 · M1b (R5, `review/R5/w2/opus.md` 8): in salita il foglio pagina è opaco in ogni fotogramma in cui si vede, come
+    //     il foglio di Apple. Prima sfumava nel primo quarto della corsa con l'opacità a ogni disegno (`ModulateAlpha`, che
+    //     F8.27b aveva messo per non disegnare il foglio in uno strato grande quanto lo schermo), e il fondo del foglio e
+    //     quello del visore sfumavano ognuno per conto suo: la striscia in cima più scura, la X e il nome più tenui. Opaco,
+    //     non serve né lo strato né l'opacità a ogni disegno; l'uscita sfuma ancora nell'ultimo quarto (`ModulateAlpha`).
+    val seen = frames.filter { it.top < height }
+    assertTrue("il foglio si vede salire:\n$table", seen.isNotEmpty())
+    assertTrue("in salita il foglio pagina è opaco:\n$table", seen.all { it.alpha == 1f })
     assertTrue(
-      "in dissolvenza niente strato intero (l'opacità a ogni disegno):\n$table",
-      fading.all { it.strategy == "ModulateAlpha" },
+      "se sfuma, niente strato intero (l'opacità a ogni disegno):\n$table",
+      frames.filter { it.alpha > 0f && it.alpha < 1f }.all { it.strategy == "ModulateAlpha" },
     )
   }
 

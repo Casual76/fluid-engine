@@ -22,13 +22,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,10 +43,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.theme.LocalRouteMotionSignals
@@ -95,6 +104,9 @@ fun <K : Any> FluidTabPages(
   val layoutSign = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
   val parentFront = LocalFluidRouteFront.current
   val view = LocalView.current
+  // M5b: il fondale che la chrome rifrange adesso, letto qui perché la consegna finisca nella composizione in cui cambia:
+  // è la stessa in cui la shell lo passa alla barra (`activeBackdrop`).
+  val elected = LocalFluidChromeController.current?.activeBackdrop?.value
 
   // Il cambio si decide qui, in composizione: la pagina che arriva col passo deve stare al suo 13% già nel primo
   // fotogramma in cui c'è. Campi semplici, scritti e letti in questa stessa composizione; la fine del passo ricompone
@@ -106,11 +118,24 @@ fun <K : Any> FluidTabPages(
     pages.leaving = if (direction != 0) last else null
     pages.direction = direction * layoutSign
     pages.clock = if (direction != 0) FluidTabPagesClock() else null
+    // M5b · Il cambio in un fotogramma lascia la pagina di prima a vista ancora per questo fotogramma (vedi
+    // [TabPageRole.Handover]): la pagina nuova è già composta e posata, e registra il suo fondale, ma si vede dal
+    // prossimo, insieme al vetro della barra che la rifrange.
+    pages.handover = if (direction == 0) last else null
+    pages.handoverElected = elected
+    if (direction == 0) pages.handoverToken++
+  } else if (pages.handover != null && elected !== pages.handoverElected) {
+    // La chrome ha eletto il fondale della pagina nuova (registrato nel fotogramma del cambio): da questa composizione la
+    // barra lo rifrange, e la pagina nuova si vede insieme a lei.
+    pages.handover = null
+    // Solo il disegno lo legge: niente lettura qui, che farebbe ricomporre questa funzione per la sua stessa scrittura.
+    Snapshot.withoutReadObservation { pages.handoverDrawn++ }
   }
   pages.current = selected
   if (keepAlive(selected) && selected !in pages.visited) pages.visited += selected
   val leaving = pages.leaving
-  pages.visited.removeAll { it != selected && it != leaving && !keepAlive(it) }
+  val handover = pages.handover
+  pages.visited.removeAll { it != selected && it != leaving && it != handover && !keepAlive(it) }
 
   val clock = pages.clock
   if (clock != null) LaunchedEffect(clock) {
@@ -140,7 +165,22 @@ fun <K : Any> FluidTabPages(
     }
   }
 
-  val composed = (pages.visited + listOfNotNull(leaving, selected)).distinct()
+  // M5b: la consegna dura finché la chrome non ha eletto il fondale della pagina nuova, cioè un fotogramma. La chrome (la
+  // tab bar che prende `activeBackdrop`) riceve il fondale nuovo dalla ricomposizione della shell, al fotogramma dopo quello
+  // in cui la pagina nuova lo registra: fino a M5b, in quel fotogramma la pagina era già nuova e sotto il vetro della barra
+  // c'era ancora la vecchia (Tab S9: due fotogrammi a ogni cambio, uno di consegna e uno del contenitore della barra, che
+  // M5b toglie a parte in `FluidFloatingTabBar`). Se l'elezione non cambia (una pagina che non registra un fondale), la
+  // consegna finisce comunque al fotogramma dopo.
+  if (handover != null) LaunchedEffect(pages.handoverToken) {
+    withFrameNanos { }
+    if (pages.handover === handover) {
+      pages.handover = null
+      pages.handoverDrawn++
+      pages.ended++
+    }
+  }
+
+  val composed = (pages.visited + listOfNotNull(leaving, handover, selected)).distinct()
   // Lo stato salvato di una pagina che non resta viva se ne va con lei: riaperta, riparte da capo.
   SideEffect {
     for (gone in pages.composed) if (gone !in composed) holder.removeState(gone)
@@ -152,6 +192,7 @@ fun <K : Any> FluidTabPages(
       val role = when (page) {
         selected -> TabPageRole.Shown
         leaving -> TabPageRole.Leaving
+        handover -> TabPageRole.Handover
         else -> TabPageRole.Hidden
       }
       key(page) {
@@ -161,7 +202,39 @@ fun <K : Any> FluidTabPages(
   }
 }
 
-private enum class TabPageRole { Shown, Leaving, Hidden }
+/**
+ * Il posto di una pagina. [Handover] (M5b) è la pagina di prima nel fotogramma del cambio senza passo: a vista, sopra e
+ * opaca come prima, ma già fuori dalla chrome (non è davanti, non registra il fondale), senza tocchi né TalkBack; quella
+ * nuova sta sotto, composta e posata ma trasparente. Dal fotogramma dopo è nascosta come le altre.
+ */
+private enum class TabPageRole { Shown, Leaving, Handover, Hidden }
+
+/**
+ * M5b · La striscia della pagina che esce col passo laterale che la pagina in arrivo non copre ancora, da [left] a
+ * [right] nelle coordinate del suo layer. Il resto è sotto una pagina opaca: disegnarlo era lavoro buttato.
+ */
+private class TabPagesStrip(private val left: Float, private val right: Float) : Shape {
+  override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    val l = left.coerceIn(0f, size.width)
+    val r = right.coerceIn(l, size.width)
+    return Outline.Rectangle(Rect(l, 0f, r, size.height))
+  }
+
+  override fun equals(other: Any?) = other is TabPagesStrip && other.left == left && other.right == right
+  override fun hashCode() = 31 * left.hashCode() + right.hashCode()
+}
+
+/**
+ * M5b · La striscia scoperta della pagina che esce nel passo laterale, nelle coordinate del suo layer (che si sposta di
+ * [departing]): la pagina in arrivo, opaca e sopra, sta spostata di [arriving] nel verso [direction] e lascia scoperto il
+ * lato da cui viene. Pura.
+ */
+internal fun tabPagesLeavingStrip(width: Float, arriving: Float, departing: Float, direction: Int): Pair<Float, Float> =
+  if (direction > 0) {
+    -departing to arriving - departing
+  } else {
+    width + arriving - departing to width - departing
+  }
 
 /** Il tempo del passo laterale, 0..1 (lineare): letto in disegno dai due strati. */
 @Stable
@@ -177,6 +250,12 @@ private class FluidTabPagesState<K : Any> {
   var direction = 0
   var clock: FluidTabPagesClock? = null
   var ended by mutableIntStateOf(0)
+  /** M5b: la pagina di prima nel fotogramma della consegna (vedi [TabPageRole.Handover]), e il suo numero. */
+  var handover: K? = null
+  var handoverToken = 0
+  var handoverElected: Any? = null
+  /** Cresce quando una consegna finisce: lo legge solo il disegno della pagina nuova (scritto anche in composizione). */
+  var handoverDrawn by mutableIntStateOf(0)
   var composed: List<K> = emptyList()
 }
 
@@ -192,13 +271,21 @@ private fun <K : Any> TabPageSlot(
 ) {
   val hidden = role == TabPageRole.Hidden
   val shown = role == TabPageRole.Shown
+  val handingOver = role == TabPageRole.Handover
   val signals = LocalRouteMotionSignals.current
-  val front = remember(parentFront, shown) { derivedStateOf { shown && parentFront.value } }
+  // M5b · Lo stesso stato «davanti» per tutta la vita della pagina: cambia il suo valore, non l'oggetto. `LocalFluidRouteFront`
+  // è un locale **statico**, e fino a M5b ogni cambio di scheda forniva uno stato nuovo alle due pagine (quella che arriva
+  // e quella che si nasconde): Compose ricomponeva tutte e due da capo, senza saltare niente, righe delle liste comprese
+  // (le loro sottocomposizioni, rifatte nella misura). Sul Tab S9 il fotogramma del tocco costava 34–64 ms (misura 13–36,
+  // ricomposizione 12–19). Ora ricompone solo chi legge il valore. Scritto qui, prima del contenuto che lo legge.
+  val shownNow = remember { mutableStateOf(shown) }
+  shownNow.value = shown
+  val front = remember(parentFront) { derivedStateOf { shownNow.value && parentFront.value } }
   Box(
     Modifier
       .fillMaxSize()
       // Chi arriva sta sopra, opaco: chi esce si vede solo nella striscia che l'altro non copre ancora.
-      .zIndex(if (shown) 2f else if (role == TabPageRole.Leaving) 1f else 0f)
+      .zIndex(if (handingOver) 3f else if (shown) 2f else if (role == TabPageRole.Leaving) 1f else 0f)
       .then(
         if (hidden) {
           Modifier.layout { measurable, constraints ->
@@ -208,6 +295,13 @@ private fun <K : Any> TabPageSlot(
           }
         } else {
           Modifier.graphicsLayer {
+            // M5b: la pagina nuova, nel fotogramma della consegna, c'è ma non si vede (la copre quella di prima). Letto
+            // `handoverDrawn` perché il blocco giri di nuovo quando la consegna finisce.
+            pages.handoverDrawn
+            if (shown && pages.handover != null) {
+              alpha = 0f
+              return@graphicsLayer
+            }
             val clock = pages.clock ?: return@graphicsLayer
             val time = clock.time
             val (arriving, departing, fade) = FluidPageMotion.peerFrame(
@@ -217,15 +311,23 @@ private fun <K : Any> TabPageSlot(
               translationX = arriving
               // Due pagine si attraversano: il vetro scende come in uno scorrimento veloce, come fra schede nell'host.
               if (time < 1f) signals.markMoving()
-            } else {
+            } else if (role == TabPageRole.Leaving) {
               translationX = departing
               alpha = fade
+              // M5b · Della pagina che esce si vede solo la striscia che quella in arrivo non copre ancora (dal 13% della
+              // larghezza a zero): solo quella si disegna, e la dissolvenza va su ogni disegno invece che in uno strato
+              // grande quanto lo schermo rifatto a ogni fotogramma. Sul Tab S9 il passo verso Fisica faceva 18
+              // fotogrammi in 400 ms (RenderThread e GPU fino a 68 ms): ogni fotogramma disegnava due pagine intere.
+              compositingStrategy = CompositingStrategy.ModulateAlpha
+              val (left, right) = tabPagesLeavingStrip(size.width, arriving, departing, pages.direction)
+              shape = TabPagesStrip(left, right)
+              clip = true
             }
           }
         },
       )
       .then(
-        if (role == TabPageRole.Leaving) {
+        if (role == TabPageRole.Leaving || handingOver) {
           Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
               while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

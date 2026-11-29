@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -300,6 +301,56 @@ class FluidTextArrivalTest {
     assertEquals(-1, FluidNumericRoll.direction(131.0, 128.0, "131", "128"))
     // Un conto alla rovescia: «1:00» → «0:59» scende anche se le cifre crescono.
     assertEquals(-1, FluidNumericRoll.direction(60.0, 59.0, "1:00", "0:59"))
+  }
+
+  // ---- M7b: le scelte di Alessio del 29 novembre 2026 ----------------------------------------------------------------
+
+  @Test
+  fun `M7b - i preset nuovi, la salita scelta dall'app e la dettatura`() {
+    assertEquals(FluidTextArrivalUnit.Whole, FluidTextArrival.Whole.unit)
+    assertEquals(0, FluidTextArrival.Whole.staggerMillis)
+    assertEquals(0, FluidTextArrival.Whole.maxSpreadMillis)
+    // Scelta A di Alessio del 29/11 (13:00): quando il nuovo compare e basta, anche il vecchio va via di colpo.
+    assertEquals("tutto insieme: di serie il vecchio va via di colpo", FluidTextExit.Cut, FluidTextArrival.Whole.exit)
+    assertEquals(FluidTextExit.Blur, FluidTextArrival.Streaming.exit)
+    assertEquals(0.1f, FluidTextMotion.ArrivalRise, 0f)
+    assertEquals(0.2f, FluidTextMotion.ArrivalRiseSlow, 0f)
+    assertEquals(FluidTextMotion.ArrivalRise, FluidTextArrival().rise, 0f)
+    assertEquals(FluidTextMotion.ArrivalRise, FluidTextArrival.Streaming.rise, 0f)
+    assertEquals(FluidTextMotion.ArrivalRise, FluidTextArrival.Lines.rise, 0f)
+    assertEquals("la dissolvenza sola non sale, come in M7", 0f, FluidTextArrival.Fade.rise, 0f)
+    assertTrue(FluidTextArrival.Streaming.waitForWord)
+    assertFalse(FluidTextArrival.Dictation.waitForWord)
+    assertEquals("la dettatura è il testo generato che non aspetta la parola dopo", FluidTextArrival.Streaming.copy(waitForWord = false), FluidTextArrival.Dictation)
+    assertThrows(IllegalArgumentException::class.java) { FluidTextArrival(rise = -0.1f) }
+    assertThrows(IllegalArgumentException::class.java) { FluidTextArrival(rise = Float.NaN) }
+  }
+
+  @Test
+  fun `M7b - tutto insieme - nessun pezzo in arrivo, e il vecchio esce lo stesso`() {
+    val exit = FluidTextMotion.ExitMillis * ms
+    val tracker = RevealTracker()
+    tracker.update("Il primo testo", 0L, 0L, animateFirst = true, unit = FluidTextArrivalUnit.Whole, rewriteArrives = true, exitNanos = exit)
+    assertTrue("il primo testo compare e basta", tracker.revealing.isEmpty())
+    assertFalse(tracker.hasWork)
+    tracker.update("Zeta, un altro testo", 0L, 0L, animateFirst = true, unit = FluidTextArrivalUnit.Whole, rewriteArrives = true, exitNanos = exit)
+    assertTrue("il testo nuovo compare e basta", tracker.revealing.isEmpty())
+    // Fino a M7 un testo nuovo senza arrivo (durata zero) cancellava anche l'uscita: il vecchio spariva di colpo.
+    assertTrue("il vecchio esce sfocandosi anche se il nuovo non ha animazione", tracker.leaving)
+    assertTrue(tracker.takeLeavingStart())
+    assertEquals(0, tracker.leavingFrom)
+    assertEquals("Il primo testo".length, tracker.leavingTo)
+    val t0 = 1_000 * ms
+    tracker.stamp(t0)
+    assertEquals(0.5f, tracker.leavingProgress(t0 + exit / 2), 0.01f)
+    assertFalse(tracker.settle(t0 + exit - ms))
+    assertTrue("finita l'uscita non resta niente da fare", tracker.settle(t0 + exit))
+    // Con l'uscita «via di colpo» (FluidTextExit.Cut: nessuna durata d'uscita) il vecchio sparisce subito.
+    val cut = RevealTracker()
+    cut.update("Il primo testo", 0L, 0L, animateFirst = true, unit = FluidTextArrivalUnit.Whole, exitNanos = 0L)
+    cut.update("Zeta", 0L, 0L, animateFirst = true, unit = FluidTextArrivalUnit.Whole, exitNanos = 0L)
+    assertFalse(cut.leaving)
+    assertFalse(cut.hasWork)
   }
 
   @Test

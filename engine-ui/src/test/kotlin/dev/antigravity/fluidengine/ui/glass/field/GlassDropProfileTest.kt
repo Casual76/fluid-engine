@@ -437,17 +437,18 @@ internal object DropScenes {
     elements += sliderKnob
     elements += sliderLight
 
-    // La goccia in una lastra: la pillola del segmentato, figlia della lastra (vetro su vetro, annidata).
+    // La goccia in una lastra: la pillola del segmentato, figlia della lastra (vetro su vetro, annidata). Dalla R5 C9b
+    // pista e pillola sono capsule concentriche (raggio 16 e 14), come `SegmentTrackShape` e `SegmentDropShape`.
     val paneX = 284f
     val paneY = 39f
     val paneRecipe = glassRecipe(GlassRole.Content, 128f, 32f, dark, optics = GlassDefaults.optics(GlassRole.Content).sanitized())
     val pane = liquidElement(
-      linkedMapOf("name" to "lastra", "x" to paneX, "y" to paneY, "w" to 128, "h" to 32, "radius" to 9),
+      linkedMapOf("name" to "lastra", "x" to paneX, "y" to paneY, "w" to 128, "h" to 32, "radius" to "capsule"),
       paneRecipe, null, "glassRecipe: ruolo content, 128 x 32 dp, lato $side (la pista del segmentato)",
     )
     val (pill, pillLight) = DropElements.drop(
       "pillola", x = paneX + 2f, y = paneY + 2f, w = 60f, h = 28f, p = p, s = pillScale, dark = dark,
-      face = GlassDropFaces.forSurface(dark), nested = true, radius = 7, parentX = paneX, parentY = paneY,
+      face = GlassDropFaces.forSurface(dark), nested = true, parentX = paneX, parentY = paneY,
     )
     pane["children"] = listOf(pill)
     elements += pane

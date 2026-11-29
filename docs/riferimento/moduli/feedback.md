@@ -71,6 +71,13 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
    Dimenticare la bozza (`discard`) cancella anche lo screenshot di lavoro (in `cacheDir/fluid-feedback`; un file dell'app
    messo nella bozza da lei resta), e alla riapertura del foglio si cancellano quelli rimasti da un processo ucciso
    prima che la bozza partisse (R3). Lo ZIP e la copia in Download sono già fatti, altrove.
+7. **La ricreazione non butta niente** (R5): `rememberFluidFeedbackState` salva lo stato nel `Bundle`. Una rotazione in
+   un'app senza `configChanges`, il tema, la lingua o il processo ripreso riportano il foglio aperto (o la capsula della
+   cattura), la bozza intera (la frase, gli interruttori, i crediti, lo screenshot: il PNG sta sul disco e il percorso
+   nel `Bundle`; se non c'è più, la bozza torna senza), l'avviso e il foglio Condividi aperto (se lo ZIP non c'è più non
+   torna, F8.29b). La bozza chiusa resta per la prossima volta anche dopo. **La segnatura aperta no**: l'immagine che si
+   segna sta solo in memoria, e torna il foglio con la bozza di prima. Le informazioni del telefono si raccolgono di
+   nuovo all'apertura. Lo screenshot della bozza ripristinata non è un orfano: la pulizia di R3 lo lascia.
 
 ## I dati personali
 

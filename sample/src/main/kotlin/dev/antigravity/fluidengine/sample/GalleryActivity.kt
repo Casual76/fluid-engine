@@ -425,7 +425,19 @@ internal fun Gallery(
                   RouteControls -> ControlsTab(bottomInset)
                   RouteChrome -> ChromeTab(bottomInset, onOpen = { nav.open(it) })
                   RouteSettings -> SettingsTab(bottomInset, settings, onSettingsChange, onGlassMotionLightChange)
-                  else -> MaterialTab(bottomInset, onOpenToTry = { nav.open(GalleryPage.ToTry) })
+                  // M5b: i tasti flottanti stanno con la loro scheda, vivi con lei (`FluidTabPages`). Fino a M5b erano
+                  // fuori, composti solo sulla radice di Materiale: a ogni tocco da o verso Materiale tre vetri e il menu
+                  // che si espande nascevano o si smontavano proprio nel fotogramma del tocco.
+                  else -> Box(Modifier.fillMaxSize()) {
+                    MaterialTab(bottomInset, onOpenToTry = { nav.open(GalleryPage.ToTry) })
+                    GalleryFloatingControls(
+                      backdrop = backdrop,
+                      morphMenu = morphMenu,
+                      bottomInset = bottomInset,
+                      fold = { barFold },
+                      modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                  }
                 }
               }
             }
@@ -475,16 +487,6 @@ internal fun Gallery(
               )
             }
           }
-        }
-
-        if (nav.page == null && nav.route == RouteMaterial) {
-          GalleryFloatingControls(
-            backdrop = backdrop,
-            morphMenu = morphMenu,
-            bottomInset = bottomInset,
-            fold = { barFold },
-            modifier = Modifier.align(Alignment.BottomCenter),
-          )
         }
 
         // Above the tab bar, and that placement is the whole reason the modal is in-root: a pop-up

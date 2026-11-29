@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.orchestrator
 
+import dev.antigravity.fluidengine.ai.keys.AiDefaults
 import dev.antigravity.fluidengine.ai.keys.AiSettings
 import dev.antigravity.fluidengine.ai.keys.ThinkingLevel
 import dev.antigravity.fluidengine.ai.net.AiError
@@ -46,6 +47,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 /** Cio' che una domanda produce, oltre allo stato: la risposta e la sua traccia. */
 data class AskResult(
@@ -73,6 +75,7 @@ class AskInput<C>(
   val systemPrompt: String,
   val conversation: Conversation,
   val actionsEnabled: Boolean,
+  /** La frase dell'ultimo giro, dalla 4.0 (F9.10c) un messaggio in coda e non piu' di sistema ([AiPrompts.forceFinal]). */
   val forceFinalPrompt: String = AiPrompts.forceFinal(language),
   /** I gruppi decisi da un pre-router locale: se non e' null, lo stadio 1 non parte. */
   val preselectedGroups: Set<AiToolGroup>? = null,
@@ -144,6 +147,14 @@ class AskInput<C>(
    * aggiunge un'attesa prima della risposta. Di serie spento: tutto come prima.
    */
   val skipRouter: Boolean = false,
+  /**
+   * Il contesto di questa domanda (4.0, F9.10c; scelta di Alessio del 27/11): l'ora, lo schermo, gli allegati, i ricordi
+   * pertinenti, le categorie aperte, tutto cio' che cambia da una domanda all'altra. Va **in coda al messaggio della
+   * domanda**, in un blocco «Contesto» ([AiPrompts.turnContext]), e non nel prompt di sistema: i fornitori riusano dalla
+   * cache l'inizio della richiesta solo se e' identico, e un'ora al minuto in [systemPrompt] faceva rileggere tutto a
+   * ogni domanda. Nella storia la domanda torna senza il suo contesto, che era di allora. Vuoto = niente blocco.
+   */
+  val turnContext: String = "",
 )
 
 /** I numeri dell'orchestratore, tutti in un posto: l'app li alza o li abbassa per il suo caso. */
@@ -160,7 +171,13 @@ data class AiOrchestratorConfig(
   val toolTimeoutMillis: Long = 30_000L,
   val totalBudgetMillis: Long = 240_000L,
   val finalReserveMillis: Long = 20_000L,
+  /**
+   * Il tetto della storia su Groq, in gettoni stimati. Dalla 4.0 (F9.10e, [longHistory]) e' un tetto sopra la parte della
+   * finestra del modello ([historyWindowShare]): il piano gratuito di Groq ha limiti di gettoni al minuto, e la storia deve
+   * starci insieme a sistema, schemi e risposta. Senza la finestra nel catalogo vale lui.
+   */
   val historyBudgetGroq: Int = 5_000,
+  /** Il tetto della storia sugli altri servizi, come [historyBudgetGroq]. */
   val historyBudgetOther: Int = 60_000,
   /** Oltre questi caratteri di risultati dei tool si passa al livello profondo, se c'e'. */
   val escalationChars: Int = 12_000,
@@ -170,7 +187,13 @@ data class AiOrchestratorConfig(
   val attachmentTextChars: Int = 12_000,
   val publishMinChars: Int = 24,
   val publishMinMillis: Long = 150L,
-  val temperature: Double = 0.3,
+  /**
+   * La temperatura dei giri della chat (4.0, F9.10d; scelta di Alessio 3 A): di serie **non si manda**, e vale quella del
+   * modello. Prima era 0,3 per tutti: Google raccomanda 1,0 per i Gemini 3 (sotto puo' andare in loop e ragionare peggio),
+   * Qwen 0,6–0,7, gpt-oss 1,0. Il router (0) e l'estrattore dei ricordi tengono la loro. Un'app che la vuole la scrive qui;
+   * i modelli che la ignorano non la ricevono comunque (`ModelProfile.acceptsTemperature`).
+   */
+  val temperature: Double? = null,
   /**
    * Catalogo gerarchico (1.26.0): quanti tool possono restare aperti in una conversazione. Oltre,
    * cadono i gruppi usati meno di recente. Ottanta strumenti sono cinque-seimila token di schema:
@@ -217,7 +240,8 @@ data class AiOrchestratorConfig(
    * questi tool **dei gruppi differiti** (con `AskInput.skipRouter` anche quelli di casa) entrano subito, senza aspettare che il modello li cerchi. Risparmia
    * un giro intero (che rimanda sistema, storia e schemi) quando la domanda nomina chiaramente un'altra
    * app ("che voti ho preso?"); quando non la nomina non entra niente. Vale solo con un catalogo che ha
-   * gruppi differiti ([ToolRegistry.searchable]); 0 = spento. Tre: misurato sul banco di F9.2.
+   * gruppi differiti ([ToolRegistry.searchable]); 0 = spento. Tre: misurato sul banco di F9.2. Dalla F9.10f vale per ogni app
+   * ([searchPreloadApps]).
    */
   val searchPreload: Int = 3,
   /**
@@ -232,10 +256,93 @@ data class AiOrchestratorConfig(
    * Il tetto di ogni risultato di tool **riproposto nella storia** (4.0, F9.2): il traffico tool della
    * domanda di prima torna una volta nella domanda dopo, per i "e domani?". Prima tornava intero (fino a
    * [toolTextChars] per tool, quattro tool = ~3.000 gettoni a ogni giro della domanda dopo); ora la sua
-   * testa, che e' dove i tool mettono il riepilogo. `Int.MAX_VALUE` = come prima.
+   * testa, che e' dove i tool mettono il riepilogo. `Int.MAX_VALUE` = come prima. Dalla 4.0 (F9.10e) vale solo con
+   * [longHistory] spento: la storia lunga ripete i risultati come sono partiti, perche' la cache li riconosca.
    */
   val historyToolResultChars: Int = 1_200,
+  /**
+   * Il posto per il ragionamento, per livello, **sopra** [maxOutputTokens] che resta per la risposta (4.0, F9.10d). Gemini,
+   * OpenRouter e Groq contano il ragionamento dentro il tetto d'uscita: con 1.500 gettoni in tutto e lo sforzo medio una
+   * risposta lunga usciva tronca, o vuota e rifatta col tetto triplicato (una chiamata in piu'). L'adattatore lo somma solo
+   * se il modello ragiona davvero, e il tetto del modello nel catalogo ha l'ultima parola. Vuota = come prima.
+   */
+  val reasoningOutputTokens: Map<ReasoningLevel, Int> = DEFAULT_REASONING_OUTPUT_TOKENS,
+  /**
+   * Quante volte, dopo un `tool_use_failed`, la riprova dice al modello cosa ha sbagliato (4.0, F9.10g). Il servizio ha
+   * rifiutato la chiamata che il modello aveva scritto: la riprova porta in coda la frase del servizio e la chiamata
+   * sbagliata ([AiPrompts.toolCallRejected]), e prende il posto della riprova identica di prima (le chiamate sono le
+   * stesse). Poi vale la tabella di [FailoverPolicy]. 0 = come prima.
+   */
+  val toolCallCorrections: Int = 1,
+  /**
+   * La storia lunga (4.0, F9.10e; scelta di Alessio del 27/11), accesa di serie. Il modello vede **tutta la
+   * conversazione** finche' sta nella sua parte della finestra ([historyWindowShare], sotto i tetti [historyBudgetGroq] e
+   * [historyBudgetOther]): ogni scambio com'e' partito ([Exchange.messages]), con le risposte intere e il traffico tool
+   * di ogni domanda, non solo dell'ultima. Quando non ci sta piu', gli scambi vecchi diventano un riassunto
+   * ([HistorySummary]) scritto una volta e poi fermo. Cosi' la richiesta di una domanda comincia con l'ultima della domanda
+   * prima, e la cache dei fornitori la riprende quasi tutta; "modificalo" e "come dicevi prima" trovano il testo intero.
+   * Spenta = la storia di prima della 4.0: al piu' [HistoryCompactor.MAX_PAIRS] scambi, le risposte vecchie a
+   * [HistoryCompactor.OLD_ANSWER_CHARS] caratteri, il traffico tool della sola ultima domanda a [historyToolResultChars].
+   */
+  val longHistory: Boolean = true,
+  /**
+   * La parte della finestra del modello che la storia puo' usare (4.0, F9.10e): un terzo, il resto e' per il sistema, gli
+   * schemi, la domanda, i risultati e la risposta. La finestra viene dal catalogo (`ModelInfo.contextWindow`).
+   */
+  val historyWindowShare: Double = 1.0 / 3,
+  /** Quanto puo' essere lungo il riassunto dei turni vecchi, in gettoni d'uscita (4.0, F9.10e). */
+  val historySummaryTokens: Int = 700,
+  /**
+   * Con quale modello si scrive il riassunto (4.0, F9.10e): di serie il piccolo del router, veloce e su Groq con limiti suoi;
+   * `CHAT` per un riassunto piu' fedele. Se la chiamata non riesce, l'engine lo mette insieme da se' ([HistoryCompactor.digest]).
+   */
+  val historySummaryTier: ModelTier = ModelTier.ROUTER,
+  /**
+   * Se nella storia la domanda torna **col suo contesto** (`AskInput.turnContext`), com'era partita (4.0, F9.10e). Di serie
+   * si': la storia cresce solo in coda e la cache la riprende tutta, e il modello sa che ora era quando l'aveva chiesta.
+   * Falso: la domanda torna senza (com'era con la F9.10c), e la cache riparte dall'ultima domanda a ogni domanda; serve a
+   * un'app che nel contesto mette cose che non devono restare (un ricordo che l'utente puo' cancellare).
+   */
+  val historyKeepsTurnContext: Boolean = true,
+  /**
+   * Il tool `modello_avanzato` (4.0, F9.10f; scelta di Alessio del 27/11, domanda 5 A), spento di serie. Il livello si decide
+   * **prima del primo giro**: [AskInput.deepRequested] (il pre-router dell'app: un allegato, una domanda lunga o difficile),
+   * il router che dice `profondo`, un allegato che legge solo il profondo. Il tool costava un giro intero solo per cambiare
+   * modello, e a meta' domanda: la cache del primo modello non serve al secondo. Un modello che lo chiama lo stesso riceve
+   * "continua tu" e non cambia modello. Acceso = come prima della 4.0 (il tool si offre finche' si lavora con la chat).
+   * Restano i passaggi al profondo che vengono dai dati: un allegato portato da un tool, i risultati oltre [escalationChars],
+   * un tool che chiede l'escalation.
+   */
+  val offerDeepTool: Boolean = false,
+  /**
+   * Da quante app (categorie) il precaricamento puo' prendere strumenti (4.0, F9.10f): due, quando la domanda le nomina tutte
+   * e due con parole sue ("piove domani? e quando passa il 23?"). La seconda entra se il suo primo risultato arriva almeno a
+   * meta' del primo, e se l'hanno trovata parole che la prima non ha usato. [searchPreload] vale per ogni app. 1 = come prima.
+   *
+   * E da un'app che e' **gia' nell'elenco** entrano solo gli strumenti che la domanda nomina con parole loro (nome,
+   * descrizione, parametri: `ToolHit.own`), non solo con le parole dell'app: con la storia lunga ogni schema nuovo fa
+   * rileggere tutta la conversazione, e "perche' quando piove fa freddo?" trovava tutti gli strumenti del meteo con lo
+   * stesso punteggio, per la sola parola "piove" del gruppo. "Cosa mi serve per arrivare a 7?" porta lo stesso il suo.
+   */
+  val searchPreloadApps: Int = 2,
+  /**
+   * Le letture identiche dalla memoria della domanda (4.0, F9.10f), accese di serie: se dentro una domanda il modello rifa' la
+   * stessa lettura (stesso strumento, stessi argomenti), lo strumento non riparte e torna il risultato di prima, con una riga
+   * che lo dice (`AiPrompts.repeatedRead`). Vale per gli strumenti che leggono (non `isAction`, non `needsConfirmation`, non
+   * `longRunning`, fuori dal gruppo delle azioni) e per i risultati riusciti di solo testo; una scrittura nella domanda
+   * svuota la memoria, perche' dopo la lettura potrebbe dire altro.
+   */
+  val reuseIdenticalReads: Boolean = true,
 ) {
+
+  companion object {
+    /** Il posto di serie per il ragionamento (4.0, F9.10d): basso 1.024, medio 2.048, alto 4.096 gettoni. */
+    val DEFAULT_REASONING_OUTPUT_TOKENS: Map<ReasoningLevel, Int> = mapOf(
+      ReasoningLevel.LOW to 1_024,
+      ReasoningLevel.MEDIUM to 2_048,
+      ReasoningLevel.HIGH to 4_096,
+    )
+  }
 
   /**
    * Il timeout di lettura di un giro (2.8.0): [thinkingChunkTimeoutMillis] se il modello pensa
@@ -317,15 +424,32 @@ class AiOrchestrator<C>(
     var trims: Int = 0,
     var emptyRetries: Int = 0,
     val switches: MutableList<ProviderSwitch> = mutableListOf(),
-  )
+    /** Le chiamate ai fornitori di tutta la domanda (4.0, F9.10a): non riparte da zero a un cambio di provider. */
+    var calls: Int = 0,
+    /** Le correzioni dopo un `tool_use_failed` su questo provider (4.0, F9.10g). */
+    var corrections: Int = 0,
+    /** I modelli di servizio trovati spariti o saltati in questa domanda (4.0, F9.10j), per il registro. */
+    val modelsGone: MutableList<ModelGone> = mutableListOf(),
+  ) {
+    /** Una voce per modello: la seconda (il router e poi il riassunto, o il router dopo un cambio) non si ripete. */
+    fun noteGone(entry: ModelGone) {
+      if (modelsGone.none { it.provider == entry.provider && it.tier == entry.tier && it.model == entry.model }) modelsGone += entry
+    }
+  }
 
-  /** Com'e' finito un giro, e chi l'ha fatto davvero: dopo un cambio di provider [tier] e [model] possono differire da quelli chiesti. */
-  private class TurnOutcome(val text: String?, val calls: List<ToolCall>, val raw: JsonElement?, val usage: Usage?, val rateLimit: RateLimitInfo, val finish: FinishReason, val tier: ModelTier, val model: String)
+  /**
+   * Com'e' finito un giro, e chi l'ha fatto davvero: dopo un cambio di provider [tier] e [model] possono differire da quelli
+   * chiesti. [shownAt] e' quando il suo primo testo e' arrivato all'utente (4.0, F9.10a), null se non ne ha mostrato.
+   */
+  private class TurnOutcome(val text: String?, val calls: List<ToolCall>, val raw: JsonElement?, val usage: Usage?, val rateLimit: RateLimitInfo, val finish: FinishReason, val tier: ModelTier, val model: String, val shownAt: Long? = null, val served: String? = null)
 
   private class ToolRun(val call: ToolCall, val output: ToolOutput)
 
-  /** Il messaggio dell'utente com'e' pronto per il modello, e il livello con cui partire. */
-  private class UserTurn(val parts: List<ContentPart>, val tier: ModelTier)
+  /**
+   * Il messaggio dell'utente com'e' pronto per il modello, e il livello con cui partire. [bare] e' lo stesso messaggio senza
+   * il blocco del contesto: e' quello che torna nella storia con `historyKeepsTurnContext` spento (4.0, F9.10e).
+   */
+  private class UserTurn(val parts: List<ContentPart>, val tier: ModelTier, val bare: List<ContentPart> = parts)
 
   val maxRounds: Int get() = config.maxRounds
 
@@ -348,10 +472,12 @@ class AiOrchestrator<C>(
     tier = userTurn.tier
     var tierReached = tier
     val modelsUsed = linkedMapOf<ModelTier, String>()
-    // Tutti i modelli che hanno risposto, in ordine, senza ripetere chi risponde due giri di fila.
+    // Tutti i modelli che hanno risposto, in ordine, senza ripetere chi risponde due giri di fila. Dalla 4.0 (F9.10j) quello
+    // che il servizio dice di aver usato, se e' un altro: dietro `openrouter/free` il modello cambia da un giro all'altro.
     val used = mutableListOf<ModelUse>()
-    fun use(provider: ProviderId, usedTier: ModelTier, model: String) {
-      val entry = ModelUse(provider, usedTier, model)
+    fun use(provider: ProviderId, usedTier: ModelTier, model: String, served: String?) {
+      val answered = served?.takeIf { it != model }
+      val entry = ModelUse(provider, usedTier, answered ?: model, requested = model.takeIf { answered != null })
       if (used.lastOrNull() != entry) used += entry
     }
     val hierarchical = registry.hierarchical
@@ -365,13 +491,18 @@ class AiOrchestrator<C>(
       !preselected.isNullOrEmpty() -> preselected
       attempt.provider.provider.id == ProviderId.OPENROUTER || input.skipRouter ->
         input.routerHint.filter { input.actionsEnabled || it != registry.actionGroup }.toSet()
-      else -> {
-        state.value = AssistantState.Classifying(question, attempt.provider.provider.id)
-        routerUsed = true
-        modelsUsed[ModelTier.ROUTER] = attempt.provider.model(ModelTier.ROUTER)
-        val verdict = classifyWithFailover(input, attempt, budget, state, conversation, ::use)
-        if (verdict.deep && tier == ModelTier.CHAT && config.deepTierEnabled) tier = ModelTier.DEEP
-        resolve(verdict, input)
+      else -> when (val routerModel = serviceModel(attempt.provider, ModelTier.ROUTER, attempt)) {
+        // F9.10j: il modello del router e' sparito in questa sessione e non ha una riserva. Si salta in silenzio, coi
+        // gruppi che dava il ripiego dopo il suo 404: la stessa domanda di prima, senza la chiamata che falliva.
+        null -> resolve(RouterVerdict(router.fallback(conversation.lastGroups + input.routerHint)), input)
+        else -> {
+          state.value = AssistantState.Classifying(question, attempt.provider.provider.id)
+          routerUsed = true
+          modelsUsed[ModelTier.ROUTER] = routerModel
+          val verdict = classifyWithFailover(input, attempt, budget, state, conversation, ::use)
+          if (verdict.deep && tier == ModelTier.CHAT && config.deepTierEnabled) tier = ModelTier.DEEP
+          resolve(verdict, input)
+        }
       }
     }
     if (hierarchical) {
@@ -379,24 +510,46 @@ class AiOrchestrator<C>(
       groups = activeGroups(conversation, input)
     }
     conversation.lastGroups = groups
-    // Il tool "modello_avanzato" si offre solo finche' c'e' qualcosa da guadagnarci: si sta ancora
-    // lavorando col modello della chat, e il provider ne ha davvero uno piu' capace.
-    fun deepOffered(): Boolean = tier == ModelTier.CHAT && attempt.provider.model(ModelTier.DEEP) != attempt.provider.model(ModelTier.CHAT)
+    // C'e' ancora un livello piu' capace a cui passare: si lavora col modello della chat, e il provider ne ha uno diverso.
+    fun deepAvailable(): Boolean = tier == ModelTier.CHAT && attempt.provider.model(ModelTier.DEEP) != attempt.provider.model(ModelTier.CHAT)
+    // Il tool "modello_avanzato" si offre solo se l'app lo vuole (F9.10f: di serie no, il livello e' deciso prima) e finche'
+    // c'e' qualcosa da guadagnarci.
+    fun deepOffered(): Boolean = config.offerDeepTool && deepAvailable()
     // Il precaricamento (4.0, F9.2): i tool delle altre app che la domanda nomina chiaramente entrano
     // subito, senza il giro di `cerca_strumenti`.
     preload(question, groups, input)
-    var tools: List<ToolSpec> = specsFor(groups, input, deepOffered())
+    // F9.10c: gli schemi ripartono nell'ordine in cui la domanda prima li ha lasciati, i nuovi in coda.
+    var tools: List<ToolSpec> = continued(conversation.lastToolNames, specsFor(groups, input, deepOffered()), input)
+    // Il livello per cui l'elenco e' stato fatto: cambiato il modello, l'elenco si puo' ricomporre (F9.10c).
+    var toolsTier = tier
     var moreToolsUsed = 0
     var opens = 0
 
+    // F9.10e: la storia lunga. Se non sta nella sua parte della finestra, gli scambi vecchi vanno nel riassunto, una volta;
+    // poi la storia e' il riassunto e gli scambi come sono partiti, e la richiesta comincia con quella della domanda prima.
+    var summarized = 0
+    if (config.longHistory) {
+      val covered = HistoryCompactor.covered(conversation)
+      val fold = HistoryCompactor.foldPoint(conversation, historyBudget(attempt.provider, tier), input.language, config.historySummaryTokens)
+      if (fold > covered) {
+        state.value = AssistantState.Working(question, 0, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
+        val (summary, usage) = summarize(input, attempt, conversation, covered, fold)
+        conversation.summary = summary
+        summarized = fold - covered
+        usage?.let { usageTotal = usageTotal?.plus(it) ?: it }
+      }
+    }
+    val history = if (config.longHistory) {
+      HistoryCompactor.replay(conversation, input.language)
+    } else {
+      HistoryCompactor.compact(conversation, budgetTokens = legacyHistoryBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars)
+    }
+
     val system = Message.System(input.systemPrompt)
+    val cacheKey = cacheKeyOf(conversation)
     val messages = mutableListOf<Message>()
     messages += system
-    messages += fit(
-      HistoryCompactor.compact(conversation, budgetTokens = historyBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars),
-      capabilities(attempt.provider, tier),
-      input.language,
-    )
+    messages += fit(history, capabilities(attempt.provider, tier), input.language)
     // Dove finisce la storia e comincia questa domanda: [trimForContext] riscrive solo la prima parte.
     var historyEnd = messages.size
     messages += Message.User(userTurn.parts)
@@ -409,16 +562,21 @@ class AiOrchestrator<C>(
      * restano intere: un risultato orfano e' un 400.
      */
     fun trimForContext() {
-      val shorter = HistoryCompactor.compact(
-        conversation,
-        budgetTokens = historyBudget(attempt.provider.provider.id) / 2,
-        includeToolRound = false,
-        includeAttachments = false,
-      )
+      // F9.10e: con la storia lunga, il riassunto e le coppie piu' recenti che stanno a meta' del budget.
+      val shorter = if (config.longHistory) {
+        HistoryCompactor.shortened(conversation, historyBudget(attempt.provider, tier) / 2, input.language)
+      } else {
+        HistoryCompactor.compact(
+          conversation,
+          budgetTokens = legacyHistoryBudget(attempt.provider.provider.id) / 2,
+          includeToolRound = false,
+          includeAttachments = false,
+        )
+      }
       val limit = (config.toolTextChars / 3).coerceAtLeast(TRIMMED_TOOL_TEXT_MIN)
       val tail = messages.drop(historyEnd).mapIndexed { index, message ->
         when {
-          message is Message.ToolResult -> message.copy(content = ToolText.limit(message.content, limit))
+          message is Message.ToolResult -> message.copy(content = ToolText.forModel(message.content, limit))
           index > 0 && message is Message.User && !message.hasBinaryParts -> Message.User(ToolText.limit(message.text, limit))
           else -> message
         }
@@ -435,6 +593,10 @@ class AiOrchestrator<C>(
     var answerProvider = attempt.provider.provider.id
     var steps = 0
     var toolChars = 0
+    // Quando il primo pezzo della risposta e' arrivato all'utente (4.0, F9.10a).
+    var firstTextAt: Long? = null
+    // Le letture gia' fatte in questa domanda (4.0, F9.10f): una lettura identica non riparte.
+    val reads = HashMap<ReadKey, ToolOutput>()
 
     for (step in 1..config.maxRounds) {
       steps = step
@@ -443,13 +605,18 @@ class AiOrchestrator<C>(
       val reasoning = reasoningFor(input.settings.thinking, final = forceFinal)
       val request = ChatRequest(
         model = model,
-        messages = if (forceFinal) messages + Message.System(input.forceFinalPrompt) else messages,
-        tools = if (forceFinal) emptyList() else tools,
+        // F9.10c: il giro forzato tiene gli schemi (con tool_choice none) e dice "rispondi ora" come messaggio in coda.
+        // Prima toglieva gli schemi e aggiungeva un messaggio di sistema, che Gemini mette nella systemInstruction, in
+        // cima alla richiesta: l'ultimo giro rileggeva tutto da capo, senza cache.
+        messages = if (forceFinal) messages + Message.User(input.forceFinalPrompt) else messages,
+        tools = tools,
         toolChoice = if (forceFinal) ToolChoice.None else ToolChoice.Auto,
         reasoning = reasoning,
         maxOutputTokens = config.maxOutputTokens,
         temperature = config.temperature,
         readTimeoutMillis = config.readTimeoutFor(tier, reasoning, budget.remainingMillis),
+        cacheKey = cacheKey,
+        reasoningMaxTokens = reasoningReserve(attempt.provider, model, reasoning, config.maxOutputTokens),
       )
       state.value = AssistantState.Working(question, step, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
       val outcome = runTurnWithFailover(input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext) { s ->
@@ -462,7 +629,7 @@ class AiOrchestrator<C>(
         neutralize(messages)
       }
       modelsUsed[tier] = outcome.model
-      use(attempt.provider.provider.id, tier, outcome.model)
+      use(attempt.provider.provider.id, tier, outcome.model, outcome.served)
       if (tier.ordinal > tierReached.ordinal) tierReached = tier
       outcome.usage?.let { usageTotal = usageTotal?.plus(it) ?: it }
       lastRateLimit = outcome.rateLimit
@@ -472,6 +639,7 @@ class AiOrchestrator<C>(
       // Una risposta vuota qui non arriva mai (2.8.0): [runTurnWithFailover] la riprova, cambia
       // provider o fallisce. Il controllo resta come argine: una bolla vuota non e' un successo.
       if (outcome.calls.isEmpty() || forceFinal) {
+        firstTextAt = outcome.shownAt
         answer = outcome.text?.trim().orEmpty()
         if (answer.isBlank()) {
           throw AssistantFailure(FailureKind.PROVIDER, null, provider = attempt.provider.provider.id, reason = SwitchReason.EMPTY_ANSWER, switches = attempt.switches.toList())
@@ -487,6 +655,12 @@ class AiOrchestrator<C>(
       // torna al modello deve dire la verita' su cosa avra' al giro dopo.
       val opened = mutableMapOf<String, ToolOutput>()
       outcome.calls.forEach { call ->
+        // F9.10g: argomenti che non sono un oggetto JSON non fanno partire niente, nemmeno un built-in: il modello riceve
+        // un errore che dice cosa ha scritto e come correggerlo. Prima lo strumento partiva con gli argomenti vuoti.
+        ToolCallAssembler.unreadable(call.arguments)?.let { raw ->
+          opened[call.id] = unreadableArguments(call.name, raw)
+          return@forEach
+        }
         when (call.name) {
           ToolRegistry.MORE_TOOLS -> {
             val group = registry.group(call.arguments["gruppo"].string())
@@ -554,10 +728,12 @@ class AiOrchestrator<C>(
         }
       }
 
-      val runs = executeParallel(outcome.calls, input.toolContext, budget, toolTraces, opened, input)
+      val runs = executeParallel(outcome.calls, input.toolContext, budget, toolTraces, opened, input, reads)
       val parts = mutableListOf<ContentPart>()
       runs.forEach { run ->
-        val message = Message.ToolResult(run.call.id, run.call.name, run.output.modelText(config.toolTextChars))
+        // F9.10b: una lettura riuscita arriva senza intestazione; una scrittura con la sua riga d'esito.
+        val write = registry.find(run.call.name)?.let { it.isAction || it.needsConfirmation } ?: false
+        val message = Message.ToolResult(run.call.id, run.call.name, run.output.modelText(config.toolTextChars, write))
         messages += message
         toolRound += message
         toolChars += run.output.text.length
@@ -610,7 +786,7 @@ class AiOrchestrator<C>(
       // L'ha chiesto il modello (o un tool che sa di aver portato roba pesante): il resto del giro
       // lo fa quello piu' capace. Cambiare modello a meta' e' come cambiare provider, quindi i
       // pezzi grezzi scritti dall'altro modello non possono restare nella storia.
-      if (runs.any { it.output.escalate } && deepOffered()) {
+      if (runs.any { it.output.escalate } && deepAvailable()) {
         tier = ModelTier.DEEP
         neutralize(messages)
       }
@@ -618,13 +794,20 @@ class AiOrchestrator<C>(
       if (hierarchical) groups = activeGroups(conversation, input)
       // Gli schemi gia' mandati restano al loro posto e i nuovi vanno in coda (4.0, F9.2): il prefisso
       // della richiesta resta lo stesso da un giro all'altro, e i provider che tengono in cache il
-      // prefisso (Gemini, OpenRouter, Groq su alcuni modelli) lo fanno pagare meno.
-      tools = stableOrder(tools, specsFor(groups, input, deepOffered()))
+      // prefisso (Gemini, OpenRouter, Groq su alcuni modelli) lo fanno pagare meno. Dalla F9.10c dentro una domanda
+      // l'elenco solo cresce finche' risponde lo stesso modello: uno schema gia' mandato non sparisce (apri_sottocategoria
+      // quando non resta niente da aprire, un tool cercato che esce dal tetto della conversazione) e resta chiamabile. Se
+      // il livello e' cambiato (il profondo, un'altra riserva) la cache di prima non serve al modello nuovo, e l'elenco si
+      // ricompone nell'ordine di prima: e' li' che modello_avanzato esce.
+      val nextSpecs = specsFor(groups, input, deepOffered())
+      tools = if (tier != toolsTier) continued(tools.map { it.name }, nextSpecs, input) else grown(tools, nextSpecs)
+      toolsTier = tier
     }
     val finalAnswer = answer ?: throw AssistantFailure(FailureKind.TIMEOUT, null, provider = attempt.provider.provider.id, switches = attempt.switches.toList())
     val (cleanText, chips) = ChipParser.extract(finalAnswer, input.chipFilter)
-    conversation.exchanges += Exchange(question, cleanText, chips, answerProvider, clock(), attachments = input.attachments)
+    conversation.exchanges += Exchange(question, cleanText, chips, answerProvider, clock(), attachments = input.attachments, messages = sentTurn(messages.drop(historyEnd), userTurn, finalAnswer))
     conversation.lastToolRound = toolRound.toList()
+    conversation.lastToolNames = tools.map { it.name }
     conversation.lastActivityMillis = clock()
     conversation.provider = answerProvider
     val log = AiRequestLog(
@@ -648,6 +831,10 @@ class AiOrchestrator<C>(
       models = modelsUsed.toMap(),
       modelsUsed = used.toList(),
       switches = attempt.switches.toList(),
+      calls = attempt.calls,
+      firstTextMillis = firstTextAt?.let { it - startedAt },
+      summarized = summarized,
+      modelsGone = attempt.modelsGone.toList(),
     )
     diagnostics.add(log)
     return AskResult(cleanText, chips, answerProvider, usageTotal, toolTraces.map { it.name }.distinct(), log, tierReached)
@@ -660,7 +847,9 @@ class AiOrchestrator<C>(
    */
   private suspend fun prepareUserTurn(input: AskInput<C>, ready: ReadyProvider, startTier: ModelTier): UserTurn {
     val attachments = input.attachments
-    if (attachments.isEmpty()) return UserTurn(listOf(ContentPart.Text(input.question)), startTier)
+    // F9.10c: il contesto della domanda in coda al suo messaggio, non nel prompt di sistema.
+    val context = AiPrompts.turnContext(input.language, input.turnContext)
+    if (attachments.isEmpty()) return UserTurn(listOf(ContentPart.Text(input.question + context)), startTier, listOf(ContentPart.Text(input.question)))
     var tier = startTier
     val chatCapabilities = ready.capabilities(ready.model(ModelTier.CHAT))
     val deepCapabilities = ready.capabilities(ready.model(ModelTier.DEEP))
@@ -685,7 +874,7 @@ class AiOrchestrator<C>(
         )
       }
     }
-    return UserTurn(listOf(ContentPart.Text(input.question + notes)) + parts, tier)
+    return UserTurn(listOf(ContentPart.Text(input.question + notes + context)) + parts, tier, listOf(ContentPart.Text(input.question + notes)) + parts)
   }
 
   private fun capabilities(ready: ReadyProvider, tier: ModelTier): ModelCapabilities = ready.capabilities(ready.model(tier))
@@ -773,19 +962,40 @@ class AiOrchestrator<C>(
   /**
    * Il precaricamento (4.0, F9.2, [AiOrchestratorConfig.searchPreload]): la ricerca sulla domanda, e i
    * tool dei gruppi differiti che superano la soglia entrano nella conversazione prima del primo giro.
+   * Dalla F9.10f da due app ([AiOrchestratorConfig.searchPreloadApps]), la seconda solo per parole sue; e da un'app che e'
+   * gia' nell'elenco solo quelli che la domanda nomina con parole loro ([dev.antigravity.fluidengine.ai.tools.ToolHit.own]).
    */
   private fun preload(question: String, groups: Set<AiToolGroup>, input: AskInput<C>) {
     if (!registry.searchable || config.searchPreload <= 0) return
-    val available = registry.tools.filter { it.group in groups }.mapTo(HashSet()) { it.name } + input.conversation.loadedTools
-    val hits = registry.search.find(question, limit = config.searchPreload * 3, exclude = available)
+    // Quello che il modello ha gia': i gruppi di adesso, i tool cercati e (F9.10e) quelli che la domanda prima aveva mandato.
+    val available = registry.tools.filter { it.group in groups }.mapTo(HashSet()) { it.name } + input.conversation.loadedTools + input.conversation.lastToolNames
+    val present = available.mapNotNull { name -> registry.find(name)?.group?.categoryOrNull() }.toSet()
+    val apps = config.searchPreloadApps.coerceAtLeast(1)
+    val hits = registry.search.find(question, limit = config.searchPreload * 3 * apps, exclude = available)
       // Col router i gruppi di casa li ha gia' scelti lui: si precaricano solo le altre app. Senza router la
       // ricerca fa da router anche per casa.
       .filter { (input.skipRouter || it.tool.group in registry.deferred) && (input.actionsEnabled || it.tool.group != registry.actionGroup) }
-    val first = hits.firstOrNull() ?: return
-    if (first.score < config.searchPreloadMinScore) return
-    // Solo dalla stessa app del primo: una domanda che ne sfiora due non e' chiara, e il modello cerchera' lui.
-    val category = first.tool.group.categoryOrNull()
-    loadTools(input.conversation, hits.filter { it.score >= first.score / 2 && it.tool.group.categoryOrNull() == category }.take(config.searchPreload).map { it.tool.name })
+    val top = hits.firstOrNull()?.score ?: return
+    val chosen = mutableListOf<String>()
+    val words = HashSet<String>()
+    var taken = 0
+    // Le app in ordine di punteggio: la prima e' quella del primo risultato.
+    for ((app, all) in hits.groupBy { it.tool.group.categoryOrNull() }) {
+      if (taken >= apps) break
+      // Un'app gia' nell'elenco: la domanda che la nomina soltanto ("perche' piove?") trova tutti i suoi strumenti per le
+      // parole del gruppo, e uno schema nuovo farebbe rileggere tutta la storia. Entra solo chi e' nominato con parole sue.
+      val appHits = if (app != null && app in present) all.filter { it.own.isNotEmpty() } else all
+      val best = appHits.firstOrNull() ?: continue
+      if (best.score < config.searchPreloadMinScore || best.score < top / 2) continue
+      val loaded = appHits.filter { it.score >= best.score / 2 }.take(config.searchPreload)
+      // La seconda app entra solo per parole sue: il suo strumento migliore dev'essere trovato da una parola che la prima non
+      // ha usato. Trovata dalle stesse parole della prima, la domanda nomina una cosa sola.
+      if (taken > 0 && best.matched.none { it !in words }) continue
+      chosen += loaded.map { it.tool.name }
+      loaded.forEach { words += it.matched }
+      taken++
+    }
+    if (chosen.isNotEmpty()) loadTools(input.conversation, chosen)
   }
 
   /** Mette in coda (o riporta in coda) dei tool caricati uno per uno, entro il tetto della conversazione. */
@@ -802,15 +1012,123 @@ class AiOrchestrator<C>(
   /** Da dove viene un tool, per la riga di `cerca_strumenti`: la sua app (la categoria) o il suo gruppo. */
   private fun originOf(tool: AiTool<C>): String = tool.group.categoryOrNull()?.label ?: tool.group.id
 
-  /** Gli schemi di [next] con quelli gia' in [previous] al loro posto, e i nuovi in coda. */
-  private fun stableOrder(previous: List<ToolSpec>, next: List<ToolSpec>): List<ToolSpec> {
+  /**
+   * Gli schemi di una domanda che comincia (4.0, F9.10c): quelli di [next] che la domanda prima aveva gia' mandato, nel suo
+   * ordine ([Conversation.lastToolNames]), poi i nuovi in coda. Fra due domande il prefisso resta quello di prima finche'
+   * gli strumenti sono gli stessi; uno che cambia descrizione si rimanda com'e' adesso. Dalla F9.10e uno strumento dell'app
+   * che non e' piu' fra quelli aperti resta lo stesso ([stillOffered]), fino al tetto [AiOrchestratorConfig.maxLoadedTools].
+   */
+  private fun continued(previousNames: List<String>, next: List<ToolSpec>, input: AskInput<C>): List<ToolSpec> {
     val byName = next.associateBy { it.name }
-    val kept = previous.mapNotNull { byName[it.name] }
+    // F9.10e: con la storia lunga dietro gli schemi, ogni schema che esce fa rileggere tutta la conversazione. Uno strumento
+    // dell'app gia' mandato resta, anche se e' uscito dal tetto dei tool cercati della conversazione (maxSearchedTools), ed
+    // e' chiamabile; esce se l'app non ce l'ha piu' o se le azioni sono spente. I built-in che non servono piu' escono.
+    val kept = previousNames.mapNotNull { name -> byName[name] ?: stillOffered(name, input) }
     val keptNames = kept.mapTo(HashSet()) { it.name }
-    return kept + next.filter { it.name !in keptNames }
+    val all = kept + next.filter { it.name !in keptNames }
+    if (all.size <= config.maxLoadedTools + ToolRegistry.BUILT_IN.size) return all
+    // Oltre il tetto degli strumenti aperti l'elenco si ricompone senza quelli usciti: la cache riparte da li', una volta.
+    val current = kept.filter { it.name in byName }
+    val currentNames = current.mapTo(HashSet()) { it.name }
+    return current + next.filter { it.name !in currentNames }
   }
 
-  private fun historyBudget(provider: ProviderId): Int = if (provider == ProviderId.GROQ) config.historyBudgetGroq else config.historyBudgetOther
+  /** Lo schema di uno strumento dell'app che la domanda prima aveva mandato, se si puo' ancora offrire (4.0, F9.10e). */
+  private fun stillOffered(name: String, input: AskInput<C>): ToolSpec? =
+    registry.find(name)?.takeIf { input.actionsEnabled || it.group != registry.actionGroup }?.spec
+
+  /**
+   * Dentro una domanda, finche' risponde lo stesso modello (4.0, F9.10c): ogni schema gia' mandato resta al suo posto, e i
+   * nuovi di [next] vanno in coda. Uno schema che [next] non ha piu' resta com'era (e resta chiamabile); uno che [next]
+   * ha cambiato (l'elenco di `apri_sottocategoria` dopo un'apertura) si rimanda aggiornato, al suo posto.
+   */
+  private fun grown(previous: List<ToolSpec>, next: List<ToolSpec>): List<ToolSpec> {
+    val byName = next.associateBy { it.name }
+    val names = previous.mapTo(HashSet()) { it.name }
+    return previous.map { byName[it.name] ?: it } + next.filter { it.name !in names }
+  }
+
+  /**
+   * La chiave della cache di una conversazione (4.0, F9.10c), uguale per tutte le sue domande: OpenRouter la usa come
+   * `session_id` per tenere la conversazione sullo stesso fornitore, e quindi sulla sua cache. Non dice niente della
+   * conversazione: e' l'impronta del suo id.
+   */
+  private fun cacheKeyOf(conversation: Conversation): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest("fluid-engine:conversation:${conversation.id}".toByteArray())
+    return "fe-" + digest.take(12).joinToString("") { "%02x".format(it) }
+  }
+
+  private fun legacyHistoryBudget(provider: ProviderId): Int = if (provider == ProviderId.GROQ) config.historyBudgetGroq else config.historyBudgetOther
+
+  /**
+   * Quanta storia puo' entrare (4.0, F9.10e): la parte della finestra del modello di questo livello
+   * ([AiOrchestratorConfig.historyWindowShare]), sotto il tetto del servizio; senza la finestra nel catalogo, il tetto.
+   */
+  private fun historyBudget(ready: ReadyProvider, tier: ModelTier): Int {
+    val cap = legacyHistoryBudget(ready.provider.id)
+    val window = ready.catalogue?.chat(ready.model(tier))?.contextWindow?.takeIf { it > 0 } ?: return cap
+    return minOf(cap, (window * config.historyWindowShare).toInt())
+  }
+
+  /**
+   * Il riassunto degli scambi da [from] a [to] (4.0, F9.10e), insieme a quello di prima: una chiamata sola, col modello di
+   * [AiOrchestratorConfig.historySummaryTier] dello stesso servizio. Conta fra le chiamate della domanda. Se non riesce
+   * (un limite, la rete, una risposta vuota) il riassunto lo mette insieme l'engine, e la domanda va avanti lo stesso.
+   */
+  private suspend fun summarize(input: AskInput<C>, attempt: Attempt, conversation: Conversation, from: Int, to: Int): Pair<HistorySummary, Usage?> {
+    val previous = conversation.summary?.takeIf { from > 0 }?.text
+    val folded = conversation.exchanges.subList(from, to).toList()
+    val last = folded.last()
+    val ready = attempt.provider
+    val tier = config.historySummaryTier
+    // F9.10j: il modello del riassunto sparito in questa sessione non si richiama; senza riserva lo scrive l'engine.
+    val model = serviceModel(ready, tier, attempt)
+    val started = clock()
+    var usage: Usage? = null
+    val written = if (model == null) null else try {
+      val turn = ready.provider.complete(
+        ChatRequest(
+          model = model,
+          messages = listOf(
+            Message.System(AiPrompts.summarizer(input.language, (config.historySummaryTokens * 0.6).toInt())),
+            Message.User(HistoryCompactor.transcript(previous, folded, input.language)),
+          ),
+          reasoning = ReasoningLevel.NONE,
+          maxOutputTokens = config.historySummaryTokens,
+        ),
+      )
+      usage = turn.usage
+      usageEvent(attempt, input, ready, model, tier, started, turn.usage, turn.rateLimit, servedModel = turn.servedModel)
+      turn.message.text?.trim()?.takeIf { it.isNotEmpty() && turn.message.toolCalls.isEmpty() }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Throwable) {
+      usageEvent(attempt, input, ready, model, tier, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
+      if (e is AiError.BadRequest && e.reason == BadReason.MODEL_UNAVAILABLE) modelGone(input, attempt, ready, tier, model)
+      null
+    }
+    val text = written ?: HistoryCompactor.digest(previous, folded, language = input.language)
+    return HistorySummary(text, to, last.atMillis, last.question, byModel = written != null) to usage
+  }
+
+  /**
+   * Lo scambio com'e' partito, per [Exchange.messages] (4.0, F9.10e): i messaggi della domanda dall'ultima richiesta (la
+   * domanda col suo contesto, le chiamate, i risultati come li ha letti il modello), con gli allegati portati dai tool
+   * ridotti alla loro riga (come nel traffico tool di sempre), e la risposta come l'ha scritta il modello. La frase del giro
+   * forzato non c'e': non era una domanda dell'utente.
+   */
+  private fun sentTurn(sent: List<Message>, userTurn: UserTurn, answer: String): List<Message> = buildList {
+    sent.forEachIndexed { index, message ->
+      add(
+        when {
+          index == 0 && !config.historyKeepsTurnContext -> Message.User(userTurn.bare)
+          index > 0 && message is Message.User && message.hasBinaryParts -> Message.User("${message.text} (contenuto gia' letto)")
+          else -> message
+        },
+      )
+    }
+    add(Message.Assistant(text = answer))
+  }
 
   private fun reasoningFor(level: ThinkingLevel, final: Boolean): ReasoningLevel = when (level) {
     ThinkingLevel.LOW -> if (final) ReasoningLevel.NONE else ReasoningLevel.LOW
@@ -833,7 +1151,12 @@ class AiOrchestrator<C>(
     }
   }
 
+  /**
+   * Una chiamata a un fornitore e' finita (bene o male): si conta nella domanda ([Attempt.calls], 4.0 F9.10a) e, se l'app
+   * lo vuole, diventa un [AiUsageEvent]. Ogni chiamata passa di qui una volta sola.
+   */
   private fun usageEvent(
+    attempt: Attempt,
     input: AskInput<C>,
     ready: ReadyProvider,
     model: String,
@@ -842,7 +1165,11 @@ class AiOrchestrator<C>(
     usage: Usage?,
     rateLimit: RateLimitInfo,
     error: AiError? = null,
+    firstDeltaMillis: Long? = null,
+    /** Il modello che il servizio dice di aver usato (4.0, F9.10j); va nell'evento solo se e' un altro da [model]. */
+    servedModel: String? = null,
   ) {
+    attempt.calls++
     val sink = usageSink ?: return
     sink.onTurn(
       AiUsageEvent(
@@ -855,6 +1182,8 @@ class AiOrchestrator<C>(
         rateLimit = rateLimit,
         durationMillis = clock() - startedAt,
         error = error,
+        firstDeltaMillis = firstDeltaMillis,
+        servedModel = servedModel?.takeIf { it != model },
       ),
     )
   }
@@ -865,12 +1194,13 @@ class AiOrchestrator<C>(
     budget: TimeBudget,
     state: MutableStateFlow<AssistantState>,
     conversation: Conversation,
-    /** Dove segnare il modello del router quando ha risposto davvero. */
-    used: (ProviderId, ModelTier, String) -> Unit,
+    /** Dove segnare il modello del router quando ha risposto davvero: quello chiesto, e quello che il servizio dice di aver usato. */
+    used: (ProviderId, ModelTier, String, String?) -> Unit,
   ): RouterVerdict {
     while (true) {
       val ready = attempt.provider
-      val model = ready.model(ModelTier.ROUTER)
+      // Dopo un cambio di fornitore il router di quello nuovo puo' essere sparito anche lui (4.0, F9.10j).
+      val model = serviceModel(ready, ModelTier.ROUTER, attempt) ?: return RouterVerdict(router.fallback(conversation.lastGroups + input.routerHint))
       val started = clock()
       try {
         val (verdict, turn) = router.classifyWithTurn(
@@ -884,23 +1214,24 @@ class AiOrchestrator<C>(
           hint = input.routerHint,
           loadedCategories = conversation.loadedCategories.toSet(),
         )
-        usageEvent(input, ready, model, ModelTier.ROUTER, started, turn.usage, turn.rateLimit)
-        used(ready.provider.id, ModelTier.ROUTER, model)
+        usageEvent(attempt, input, ready, model, ModelTier.ROUTER, started, turn.usage, turn.rateLimit, servedModel = turn.servedModel)
+        used(ready.provider.id, ModelTier.ROUTER, model, turn.servedModel)
         return verdict
       } catch (e: CancellationException) {
         throw e
       } catch (e: AiError.Unauthorized) {
-        usageEvent(input, ready, model, ModelTier.ROUTER, started, null, RateLimitInfo.EMPTY, e)
+        usageEvent(attempt, input, ready, model, ModelTier.ROUTER, started, null, RateLimitInfo.EMPTY, e)
         throw AssistantFailure(FailureKind.UNAUTHORIZED, e, provider = ready.provider.id, switches = attempt.switches.toList())
       } catch (e: AiError.BadRequest) {
-        usageEvent(input, ready, model, ModelTier.ROUTER, started, null, RateLimitInfo.EMPTY, e)
+        usageEvent(attempt, input, ready, model, ModelTier.ROUTER, started, null, RateLimitInfo.EMPTY, e)
         // Un 400 del router riguarda il suo modello, non la chat dello stesso provider: nessun
         // cambio di provider per lui (2.8.0), il ripiego del router c'e' gia'. Un modello sparito
-        // pero' si dice all'app, che lo toglie dalle scelte.
-        if (e.reason == BadReason.MODEL_UNAVAILABLE) input.onModelUnavailable(ready.provider.id, model)
+        // pero' si dice all'app, che lo toglie dalle scelte, e dalla 4.0 (F9.10j) l'engine se lo
+        // ricorda: le domande dopo non lo richiamano.
+        if (e.reason == BadReason.MODEL_UNAVAILABLE) modelGone(input, attempt, ready, ModelTier.ROUTER, model)
         return RouterVerdict(router.fallback(conversation.lastGroups + input.routerHint))
       } catch (e: Throwable) {
-        usageEvent(input, ready, model, ModelTier.ROUTER, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
+        usageEvent(attempt, input, ready, model, ModelTier.ROUTER, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
         // Lo stadio 1 non fa fallire la domanda: si prova il prossimo provider (mai col servizio
         // fissato: un'attesa o un fallimento qui valgono come "nessun verdetto"), poi il ripiego.
         val decision = failover.decide(e, ready.provider.id, remaining(input, attempt), attempt.waits, attempt.retries, budget.remainingMillis, pinned = input.pinProvider)
@@ -916,6 +1247,45 @@ class AiOrchestrator<C>(
         }
       }
     }
+  }
+
+  /**
+   * Il modello con cui chiamare [ready] per un lavoro di servizio — il router, il riassunto della storia — al livello [tier]
+   * (4.0, F9.10j). E' il suo ([ReadyProvider.model]) se il fornitore non l'ha detto sparito in questa sessione
+   * ([AiDiagnosticsLog.unavailableModels]). Se l'ha detto: per il router la riserva ([routerReserve]); per gli altri
+   * livelli, o senza riserva, null, e il lavoro si salta (il ripiego del router, il riassunto scritto dall'engine). Il
+   * modello saltato va nel registro della domanda.
+   */
+  private fun serviceModel(ready: ReadyProvider, tier: ModelTier, attempt: Attempt): String? {
+    val own = ready.model(tier)
+    if (!diagnostics.isUnavailable(ready.provider.id, own)) return own
+    val reserve = if (tier == ModelTier.ROUTER) routerReserve(ready, own) else null
+    attempt.noteGone(ModelGone(ready.provider.id, tier, own, reserve, discovered = false))
+    return reserve
+  }
+
+  /**
+   * Chi fa il router al posto di [gone] (4.0, F9.10j): il router di serie dell'engine per quel fornitore
+   * ([AiDefaults.classifierModel]), se e' un altro modello, non e' sparito anche lui e il catalogo lo elenca (o il catalogo
+   * non c'e'). Non la chat: il router serve a risparmiare, e su Groq la chat che fa anche da router consuma la sua quota
+   * (i limiti sono per modello); il ripiego del router costa zero chiamate.
+   */
+  private fun routerReserve(ready: ReadyProvider, gone: String): String? {
+    val id = ready.provider.id
+    val reserve = AiDefaults.classifierModel(id) ?: return null
+    val listed = ready.catalogue?.let { it.chat(reserve) != null } ?: true
+    return reserve.takeIf { it != gone && listed && !diagnostics.isUnavailable(id, it) }
+  }
+
+  /**
+   * Il fornitore ha detto che [model] non c'e' piu' (4.0, F9.10j): lo sa l'app ([AskInput.onModelUnavailable], come
+   * prima), lo ricorda la sessione ([AiDiagnosticsLog.markUnavailable]) e lo scrive il registro della domanda, con chi
+   * prendera' il suo posto. La domanda di adesso va avanti col ripiego, senza riprovare: le domande dopo no.
+   */
+  private fun modelGone(input: AskInput<C>, attempt: Attempt, ready: ReadyProvider, tier: ModelTier, model: String) {
+    input.onModelUnavailable(ready.provider.id, model)
+    diagnostics.markUnavailable(ready.provider.id, model)
+    attempt.noteGone(ModelGone(ready.provider.id, tier, model, if (tier == ModelTier.ROUTER) routerReserve(ready, model) else null, discovered = true))
   }
 
   /**
@@ -942,6 +1312,7 @@ class AiOrchestrator<C>(
     attempt.retries = 0
     attempt.trims = 0
     attempt.emptyRetries = 0
+    attempt.corrections = 0
   }
 
   /**
@@ -968,6 +1339,9 @@ class AiOrchestrator<C>(
     // Quanti messaggi di [current] vengono da [messages]: il resto (il prompt del giro forzato) si
     // riattacca in coda a ogni riscrittura.
     var baseSize = messages.size
+    // La correzione dopo un tool_use_failed (F9.10g): vale per la riprova di questo giro, non per un altro provider.
+    var correction: Message? = null
+    fun extras(): List<Message> = current.messages.drop(baseSize).filterNot { it === correction }
 
     /**
      * [messages] piu' [extra] per il provider e il livello di adesso: le parti grezze scritte da un
@@ -981,7 +1355,8 @@ class AiOrchestrator<C>(
     }
 
     fun switchProvider(to: ProviderId, reason: SwitchReason) {
-      val extra = current.messages.drop(baseSize)
+      val extra = extras()
+      correction = null
       switchTo(input, attempt, to, state, reason)
       tier = tierAfterSwitch(input, attempt.provider, tier, messages)
       // La stessa conversazione, riscritta per il nuovo provider. Tetto di uscita e ragionamento
@@ -995,20 +1370,33 @@ class AiOrchestrator<C>(
         maxOutputTokens = request.maxOutputTokens,
         reasoning = request.reasoning,
         readTimeoutMillis = config.readTimeoutFor(tier, request.reasoning, budget.remainingMillis),
+        reasoningMaxTokens = reasoningReserve(attempt.provider, attempt.provider.model(tier), request.reasoning, request.maxOutputTokens),
       )
     }
 
     while (true) {
       val started = clock()
       val outcome: TurnOutcome? = try {
-        runTurn(attempt.provider, current, input, state, tier, started)
+        runTurn(attempt, attempt.provider, current, input, state, tier, started)
       } catch (e: CancellationException) {
         throw e
       } catch (e: AssistantFailure) {
         throw e
       } catch (e: Throwable) {
-        usageEvent(input, attempt.provider, current.model, tier, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
+        usageEvent(attempt, input, attempt.provider, current.model, tier, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
         if (e is AiError.BadRequest && e.reason == BadReason.MODEL_UNAVAILABLE) input.onModelUnavailable(attempt.provider.provider.id, current.model)
+        // F9.10g: un tool_use_failed torna al modello come errore da correggere. La riprova (quella che prima partiva
+        // identica) porta in coda la frase del servizio e la chiamata sbagliata; il conto delle riprove e' lo stesso.
+        if (e is AiError.BadRequest && e.reason == BadReason.TOOL_USE_FAILED && attempt.corrections < config.toolCallCorrections &&
+          attempt.retries < 1 && budget.remainingMillis > FailoverPolicy.RETRY_MIN_BUDGET_MILLIS
+        ) {
+          attempt.corrections++
+          attempt.retries++
+          val note = Message.User(AiPrompts.toolCallRejected(input.language, e.providerMessage ?: e.message.orEmpty(), e.failedGeneration))
+          current = current.copy(messages = current.messages.filterNot { it === correction } + note)
+          correction = note
+          continue
+        }
         val decision = failover.decide(
           e,
           attempt.provider.provider.id,
@@ -1037,7 +1425,8 @@ class AiOrchestrator<C>(
           }
           FailoverDecision.TrimAndRetry -> {
             attempt.trims++
-            val extra = current.messages.drop(baseSize)
+            val extra = extras()
+            correction = null
             trim()
             baseSize = messages.size
             current = current.copy(messages = rewritten(extra))
@@ -1089,15 +1478,32 @@ class AiOrchestrator<C>(
    * chiamata malformata di Gemini) o `STOP` la stessa richiesta: e' un'estrazione andata male.
    */
   private fun retryAfterEmpty(request: ChatRequest, finish: FinishReason, ready: ReadyProvider): ChatRequest {
+    // F9.10c: al giro forzato gli schemi restano (per la cache), con tool_choice none. Un modello che chiama lo stesso
+    // riprova senza schemi: li' non puo' che scrivere.
+    if (request.toolChoice == ToolChoice.None && request.tools.isNotEmpty() && finish == FinishReason.TOOL_CALLS) return request.copy(tools = emptyList())
     if (finish != FinishReason.LENGTH) return request
     val tokens = request.maxOutputTokens ?: config.maxOutputTokens
     val ceiling = ready.catalogue?.chat(request.model)?.maxOutputTokens
     val raised = (tokens * 3).let { if (ceiling != null) minOf(it, ceiling) else it }
     return when {
-      raised > tokens -> request.copy(maxOutputTokens = raised)
-      request.reasoning != ReasoningLevel.NONE -> request.copy(reasoning = if (request.reasoning == ReasoningLevel.LOW) ReasoningLevel.NONE else ReasoningLevel.LOW)
+      raised > tokens -> request.copy(maxOutputTokens = raised, reasoningMaxTokens = reasoningReserve(ready, request.model, request.reasoning, raised))
+      request.reasoning != ReasoningLevel.NONE -> {
+        val lower = if (request.reasoning == ReasoningLevel.LOW) ReasoningLevel.NONE else ReasoningLevel.LOW
+        request.copy(reasoning = lower, reasoningMaxTokens = reasoningReserve(ready, request.model, lower, tokens))
+      }
       else -> request
     }
+  }
+
+  /**
+   * Il posto per il ragionamento sopra la risposta (4.0, F9.10d): [AiOrchestratorConfig.reasoningOutputTokens] per il
+   * livello, dentro il tetto d'uscita del modello quando il catalogo lo dice. Null = niente posto (nessun ragionamento, o
+   * nel tetto del modello non ci sta).
+   */
+  private fun reasoningReserve(ready: ReadyProvider, model: String, reasoning: ReasoningLevel, answer: Int?): Int? {
+    val wanted = config.reasoningOutputTokens[reasoning]?.takeIf { it > 0 } ?: return null
+    val ceiling = ready.catalogue?.chat(model)?.maxOutputTokens ?: return wanted
+    return minOf(wanted, ceiling - (answer ?: 0)).takeIf { it > 0 }
   }
 
   /**
@@ -1126,6 +1532,7 @@ class AiOrchestrator<C>(
    * e risparmia i minuti gia' spesi nei tool. Un rifiuto (chiave, 400) non si riprova.
    */
   private suspend fun runTurn(
+    attempt: Attempt,
     ready: ReadyProvider,
     request: ChatRequest,
     input: AskInput<C>,
@@ -1139,14 +1546,19 @@ class AiOrchestrator<C>(
     var published = false
     var raw: JsonElement? = null
     var finish: ChatDelta.Finish? = null
+    // F9.10a: il primo pezzo dello stream (quanto ha riletto il fornitore) e il primo testo mostrato (quanto ha aspettato l'utente).
+    var firstDeltaAt: Long? = null
+    var shownAt: Long? = null
     try {
       ready.provider.stream(request).collect { delta ->
+        if (firstDeltaAt == null && delta !is ChatDelta.Finish) firstDeltaAt = clock()
         when (delta) {
           is ChatDelta.Text -> {
             if (text.isEmpty()) firstTextAt = clock()
             text.append(delta.text)
             if (assembler.isEmpty && (text.length >= config.publishMinChars || clock() - firstTextAt >= config.publishMinMillis)) {
               published = true
+              if (shownAt == null) shownAt = clock()
               state.value = AssistantState.Answering(input.question, text.toString(), ready.provider.id, tier)
             }
           }
@@ -1155,6 +1567,7 @@ class AiOrchestrator<C>(
             if (published) {
               // Il testo era un preambolo ("controllo..."): torna il lavoro, non la risposta.
               published = false
+              shownAt = null
               state.value = AssistantState.Working(input.question, 0, config.maxRounds, "thinking", 0, ready.provider.id, tier)
             }
           }
@@ -1168,23 +1581,26 @@ class AiOrchestrator<C>(
       val brokenMidway = (text.isNotEmpty() || !assembler.isEmpty) &&
         (e is AiError.Network || e is AiError.Timeout || e is AiError.Server || e is AiError.Parse)
       if (!brokenMidway) throw e
-      usageEvent(input, ready, request.model, tier, startedAt, null, RateLimitInfo.EMPTY, e)
+      usageEvent(attempt, input, ready, request.model, tier, startedAt, null, RateLimitInfo.EMPTY, e, firstDeltaAt?.let { it - startedAt })
       state.value = AssistantState.Working(input.question, 0, config.maxRounds, "thinking", 0, ready.provider.id, tier)
       val retryStarted = clock()
       val turn = ready.provider.complete(request)
-      usageEvent(input, ready, request.model, tier, retryStarted, turn.usage, turn.rateLimit)
+      usageEvent(attempt, input, ready, request.model, tier, retryStarted, turn.usage, turn.rateLimit, servedModel = turn.servedModel)
       val message = turn.message
       val fullText = message.text?.takeIf { it.isNotBlank() }
+      var retryShownAt: Long? = null
       if (message.toolCalls.isEmpty() && fullText != null) {
+        retryShownAt = clock()
         state.value = AssistantState.Answering(input.question, fullText, ready.provider.id, tier)
       }
-      return TurnOutcome(fullText, message.toolCalls, message.raw, turn.usage, turn.rateLimit, turn.finishReason, tier, request.model)
+      return TurnOutcome(fullText, message.toolCalls, message.raw, turn.usage, turn.rateLimit, turn.finishReason, tier, request.model, retryShownAt, turn.servedModel)
     }
     val calls = assembler.build()
     if (calls.isEmpty() && text.isNotEmpty() && !published) {
+      if (shownAt == null) shownAt = clock()
       state.value = AssistantState.Answering(input.question, text.toString(), ready.provider.id, tier)
     }
-    usageEvent(input, ready, request.model, tier, startedAt, finish?.usage, finish?.rateLimit ?: RateLimitInfo.EMPTY)
+    usageEvent(attempt, input, ready, request.model, tier, startedAt, finish?.usage, finish?.rateLimit ?: RateLimitInfo.EMPTY, firstDeltaMillis = firstDeltaAt?.let { it - startedAt }, servedModel = finish?.servedModel)
     return TurnOutcome(
       text = text.toString().takeIf { it.isNotBlank() },
       calls = calls,
@@ -1194,6 +1610,8 @@ class AiOrchestrator<C>(
       finish = finish?.reason ?: if (calls.isNotEmpty()) FinishReason.TOOL_CALLS else FinishReason.STOP,
       tier = tier,
       model = request.model,
+      shownAt = shownAt.takeIf { calls.isEmpty() },
+      served = finish?.servedModel,
     )
   }
 
@@ -1231,6 +1649,8 @@ class AiOrchestrator<C>(
     /** Le risposte gia' decise per le chiamate built-in (aperture di gruppi e categorie). */
     decided: Map<String, ToolOutput>,
     input: AskInput<C>,
+    /** Le letture gia' fatte in questa domanda (4.0, F9.10f): la memoria della domanda. */
+    reads: MutableMap<ReadKey, ToolOutput> = HashMap(),
   ): List<ToolRun> = coroutineScope {
     val semaphore = Semaphore(config.parallelTools)
     // Le conferme dello stesso giro si mettono in fila nel cancello, una finestra per volta: chi e'
@@ -1239,13 +1659,30 @@ class AiOrchestrator<C>(
     // partiti (il loro tempo comincia quando prendono il posto).
     val confirming = calls.count { call -> call.id !in decided && registry.find(call.name)?.awaitsConfirmation == true }
     val confirmationsInRound = minOf(confirming, config.parallelTools)
-    val outcomes = calls.map { call ->
+    // F9.10f: le letture identiche. Un giro con una scrittura non usa la memoria (i tool in parallelo non hanno un ordine),
+    // e dopo di lui la memoria si svuota: la stessa lettura potrebbe dire altro.
+    val writes = calls.any { call -> call.id !in decided && registry.find(call.name)?.let { !isRead(it) } == true }
+    val keys = calls.map { call ->
+      if (!config.reuseIdenticalReads || writes || call.id in decided) null
+      else registry.find(call.name)?.takeIf { isRead(it) }?.let { ReadKey(call.name, call.arguments) }
+    }
+    // La prima di due letture identiche nello stesso giro parte; l'altra aspetta il suo risultato.
+    val firstOfKey = HashMap<ReadKey, Int>()
+    keys.forEachIndexed { index, key -> if (key != null && key !in reads) firstOfKey.putIfAbsent(key, index) }
+    val jobs = calls.mapIndexed { index, call ->
+      val key = keys[index]
+      if (key != null && (key in reads || firstOfKey[key] != index)) return@mapIndexed null
       async(Dispatchers.IO) {
         semaphore.withPermit {
           val started = clock()
           var execution: ToolExecution? = null
           val output = decided[call.id] ?: if (call.name == ToolRegistry.DEEP_MODEL) {
-            builtIn("ok: dal prossimo passo rispondi tu, con il modello piu' capace; continua da dove sei, non ricominciare", escalate = true)
+            if (config.offerDeepTool) {
+              builtIn("ok: dal prossimo passo rispondi tu, con il modello piu' capace; continua da dove sei, non ricominciare", escalate = true)
+            } else {
+              // F9.10f: il livello e' deciso prima del primo giro; un modello che chiama lo stesso il tool non cambia modello.
+              builtIn("non serve: il modello per questa domanda e' gia' scelto; continua tu, con quello che hai")
+            }
           } else {
             val tool = registry.find(call.name)
             if (tool == null) {
@@ -1270,13 +1707,67 @@ class AiOrchestrator<C>(
           }
           input.onToolOutput(call, execution, output)
           val limited = output.copy(text = ToolText.limit(output.text, config.toolTextChars))
-          ToolRun(call, limited) to ToolTrace(call.name, clock() - started, (limited.result?.outcome?.takeIf { input.strictToolExecution }?.let { it == ToolOutcome.COMPLETED || it == ToolOutcome.ACCEPTED } ?: !limited.text.startsWith("errore")), limited.text.length, limited.result)
+          ToolRun(call, limited) to trace(call, clock() - started, limited, input)
         }
       }
-    }.awaitAll()
+    }
+    val ran = jobs.map { it?.await() }
+    val outcomes = calls.mapIndexed { index, call ->
+      ran[index] ?: run {
+        // Dalla memoria della domanda: lo strumento non riparte, il modello riceve lo stesso risultato con una riga che lo dice.
+        val key = keys[index]!!
+        val previous = reads[key] ?: ran[firstOfKey.getValue(key)]!!.first.output
+        val served = if (reusable(previous)) {
+          previous.copy(text = ToolText.limit(AiPrompts.repeatedRead(input.language) + "\n" + previous.text, config.toolTextChars))
+        } else {
+          previous
+        }
+        ToolRun(call, served) to trace(call, 0L, served, input)
+      }
+    }
+    if (writes) {
+      reads.clear()
+    } else {
+      ran.forEachIndexed { index, run -> val key = keys[index]; if (run != null && key != null && reusable(run.first.output)) reads[key] = run.first.output }
+    }
     outcomes.forEach { traces += it.second }
     outcomes.map { it.first }
   }
+
+  private fun trace(call: ToolCall, millis: Long, limited: ToolOutput, input: AskInput<C>): ToolTrace = ToolTrace(
+    call.name,
+    millis,
+    limited.result?.outcome?.takeIf { input.strictToolExecution }?.let { it == ToolOutcome.COMPLETED || it == ToolOutcome.ACCEPTED } ?: !limited.text.startsWith("errore"),
+    limited.text.length,
+    limited.result,
+  )
+
+  /** Uno strumento che legge e basta (4.0, F9.10f): la sua lettura identica si puo' servire dalla memoria della domanda. */
+  private fun isRead(tool: AiTool<C>): Boolean = !tool.isAction && !tool.needsConfirmation && !tool.longRunning && tool.group != registry.actionGroup
+
+  /** Un risultato che si puo' ridare uguale (4.0, F9.10f): riuscito, solo testo, senza escalation. */
+  private fun reusable(output: ToolOutput): Boolean =
+    output.parts.isEmpty() && !output.escalate && !output.text.startsWith("errore") && output.result?.outcome != ToolOutcome.ERROR
+}
+
+/** Una lettura, per la memoria della domanda (4.0, F9.10f): lo strumento e i suoi argomenti (l'ordine delle chiavi non conta). */
+private data class ReadKey(val name: String, val arguments: JsonObject)
+
+/**
+ * La risposta a una chiamata con argomenti che non sono un oggetto JSON (4.0, F9.10g): un errore che dice cosa il modello ha
+ * scritto (al piu' 160 caratteri) e come correggerlo. Lo strumento non e' partito, quindi si puo' riprovare anche se scrive.
+ */
+private fun unreadableArguments(name: String, raw: String): ToolOutput {
+  val shown = if (raw.length > 160) raw.take(160) + "\u2026" else raw
+  val message = "gli argomenti di $name non sono un oggetto JSON leggibile ($shown): lo strumento non e' partito; " +
+    "richiamalo con un oggetto JSON valido, coi parametri del suo schema"
+  return ToolOutput(
+    "errore: $message",
+    result = dev.antigravity.fluidengine.ai.tools.ToolResultDetails(
+      ToolOutcome.ERROR,
+      error = dev.antigravity.fluidengine.ai.tools.ToolError("invalid_arguments", message, retryable = true),
+    ),
+  )
 }
 
 /**

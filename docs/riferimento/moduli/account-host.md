@@ -43,6 +43,16 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 
 ## Come funziona
 
+**R5 C4 · Righe grandi.** Una raccolta che sincronizza file può costruire `AccountSyncRelay` con
+`allowBlobs = true`. Sopra i 64 KB il relay invia misura e SHA-256 dei byte sigillati, in base64url senza
+padding, poi carica gli stessi byte. Conferma l'invio dopo il caricamento. In lettura aspetta che il file sia
+pronto prima di avanzare. I luoghi continuano a usare il relay per righe piccole.
+
+Il Worker registra i file da togliere dal bucket nella stessa operazione che aggiorna le righe.
+Il cron può riprovare se la cancellazione del backup più vecchio fallisce dopo il salvataggio del quarto.
+Per il QR, lo Store registra l'attesa delle copie prima di mostrare il codice e la riprende all'avvio
+appena trova anche la custodia salvata.
+
 **Il provider** (`AccountHostProvider`). `exported="true"` **senza** `android:permission`, autorita'
 `<applicationId>.account`, meta-data `dev.pampa.account.HOST = 1`. A ogni chiamata: la firma di chi chiama
 (`checkSignatures(callingUid, myUid)`, altrimenti `SecurityException`, che l'app legge come «Store assente»), il

@@ -35,6 +35,10 @@ Catalogo completo delle firme: [`../api/sync.md`](../api/sync.md).
 
 ## Come funziona
 
+Il relay dell'Account Pampa supporta le righe grandi per raccolte abilitate da chi le integra.
+Invia l'impronta dei byte già sigillati, così il Worker distingue un rinvio da una modifica
+diversa di pari lunghezza. Vedi [engine-account-host](account-host.md).
+
 **Il documento.** Un elemento e' un `SyncDocument`: campi con un valore e lo **stamp** della scrittura che l'ha messo
 (`SyncHlc`, orologio logico ibrido). I valori dicono come si fondono:
 

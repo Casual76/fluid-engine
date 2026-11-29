@@ -15,6 +15,7 @@ import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -411,7 +412,14 @@ class F8p10ShareInTest {
     compose.waitForIdle()
     assertEquals("chiuso a meta' salvataggio", 0, closed)
     gate.complete(Unit)
-    compose.waitUntil(5_000) { closed == 1 }
+    // R5 (C2): il salvataggio finisce nella sessione dell'arrivo (`Dispatchers.Main` del ViewModel), fuori dall'orologio
+    // di Compose: sotto Robolectric il looper principale e le notifiche dello snapshot si fanno girare a mano, come in
+    // `R4AttachmentStripTest`.
+    compose.waitUntil(5_000) {
+      shadowOf(Looper.getMainLooper()).idle()
+      Snapshot.sendApplyNotifications()
+      closed == 1
+    }
   }
 
   @Test fun aRotationKeepsTheDestinationAndDoesNotCopyTwice() {

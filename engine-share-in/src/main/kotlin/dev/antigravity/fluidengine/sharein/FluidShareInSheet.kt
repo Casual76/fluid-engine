@@ -41,6 +41,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,10 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -96,6 +101,7 @@ import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -139,6 +145,22 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
   var phase: FluidShareInPhase by mutableStateOf(FluidShareInPhase.Reading)
     internal set
 
+  /** R5 · Vero se l'ultimo salvataggio non è riuscito: il foglio dice «Non si è salvato». */
+  internal var failed: Boolean by mutableStateOf(false)
+
+  /** R5 · Quante volte il salvataggio non è riuscito: il foglio suona l'errore una volta per ognuna. */
+  internal var failures: Int by mutableIntStateOf(0)
+
+  /**
+   * R5 (Sol W4 3) · Dove lavorano la copia e il salvataggio: lo scope della sessione dell'arrivo ([FluidShareInSession]),
+   * che una ricreazione dell'attività non cancella. Null fuori da un'attività (nessun `ViewModelStoreOwner`): allora il
+   * lavoro sta nella composizione, come prima.
+   */
+  internal var work: CoroutineScope? = null
+
+  /** R5 · La lettura e la copia sono partite: una composizione nuova (dopo una ricreazione) non le rifà. */
+  internal var started: Boolean = false
+
   /** Il contenuto da salvare, quando c'e' qualcosa da salvare. */
   val content: FluidShareInContent?
     get() = when (val now = incoming) {
@@ -180,14 +202,52 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
 /**
  * Lo stato dell'arrivo di [intent], che comincia subito a leggere e a copiare. La cartella delle copie si salva: dopo una
  * rotazione l'arrivo si ricopia **nella stessa cartella** (gli stessi nomi), senza lasciare copie orfane (R2).
+ *
+ * R5 (Sol W4 3) · Dentro un'attività lo stato e il lavoro stanno in una sessione che sopravvive alla ricreazione (un
+ * `ViewModel` con la chiave della cartella dell'arrivo): una rotazione, un cambio di tema o di lingua durante la copia o
+ * durante «Salvo…» non li interrompono più. La copia non riparte, e il salvataggio dell'app (`onSave` del foglio) arriva
+ * in fondo una volta sola; il foglio rifatto mostra «Salvo…», poi la spunta, e si chiude. Senza un `ViewModelStoreOwner`
+ * (una prova, un'anteprima) il lavoro sta nella composizione, come prima.
  */
 @Composable
 fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy()): FluidShareInState {
   val context = LocalContext.current
-  val state = remember(intent, policy) { FluidShareInState(policy) }
   val session = rememberSaveable(intent) { FluidShareInFiles.sessionPath(context.applicationContext) }
-  LaunchedEffect(state) { state.receive(context.applicationContext, intent, File(session)) }
+  val owner = LocalViewModelStoreOwner.current
+  val holder = if (owner != null) {
+    viewModel(viewModelStoreOwner = owner, key = "fluid-share-in:$session") { FluidShareInSession() }
+  } else {
+    null
+  }
+  val state = remember(holder, intent, policy) {
+    holder?.state?.takeIf { it.policy == policy } ?: FluidShareInState(policy).also { fresh ->
+      if (holder != null) {
+        fresh.work = holder.viewModelScope
+        holder.state = fresh
+      }
+    }
+  }
+  LaunchedEffect(state) {
+    if (state.started) return@LaunchedEffect
+    state.started = true
+    val work = state.work
+    if (work == null) {
+      state.receive(context.applicationContext, intent, File(session))
+    } else {
+      work.launch { state.receive(context.applicationContext, intent, File(session)) }
+    }
+  }
   return state
+}
+
+/**
+ * R5 (Sol W4 3) · La sessione di un arrivo, nel `ViewModelStore` dell'attività che riceve: lo stato ([FluidShareInState])
+ * e lo scope della copia e del salvataggio. Una ricreazione la tiene; l'attività che si chiude davvero la cancella, e con
+ * lei un salvataggio a metà, come prima (ma il foglio non si chiude mentre salva: Annulla, il velo, il dito e Indietro
+ * aspettano).
+ */
+internal class FluidShareInSession : ViewModel() {
+  var state: FluidShareInState? = null
 }
 
 /** Le parole del foglio, di serie in italiano. */
@@ -235,7 +295,10 @@ object FluidShareInTags {
  * non puo' (prima di Android 12, sfocatura fra finestre spenta) il film e' pieno.
  *
  * [onSave] e' il salvataggio vero dell'app, sospeso: il foglio mostra «Salvo…», poi la spunta, poi chiama [onClose].
- * Un errore lo lascia aperto con «Non si è salvato».
+ * Un errore lo lascia aperto con «Non si è salvato». R5 · Con lo stato di [rememberFluidShareInState] il salvataggio
+ * sopravvive a una ricreazione dell'attività: puo' finire dopo che l'attività che l'ha chiamato è stata rifatta, quindi
+ * [onSave] lavora coi dati e col `Context` dell'applicazione, non con le viste dell'attività; la spunta e [onClose] li fa
+ * il foglio nuovo.
  */
 @Composable
 fun FluidShareInSheet(
@@ -261,7 +324,6 @@ fun FluidShareInSheet(
     mutableStateOf((destinations.firstOrNull { it.id == initialDestination } ?: destinations.firstOrNull())?.id)
   }
   val chosen = destinations.firstOrNull { it.id == chosenId } ?: destinations.firstOrNull()
-  var failed by remember { mutableStateOf(false) }
   val blur = remember(context) { FluidShareInWindow.blurAvailable(context) }
 
   LaunchedEffect(Unit) { if (!reduced) appear.animateTo(1f, FluidMotion.PopoverOpenY) }
@@ -287,22 +349,39 @@ fun FluidShareInSheet(
     val target = chosen ?: return
     val content = state.content ?: return
     if (state.phase != FluidShareInPhase.Ready) return
-    scope.launch {
-      state.phase = FluidShareInPhase.Saving
-      failed = false
+    state.phase = FluidShareInPhase.Saving
+    state.failed = false
+    // R5 (Sol W4 3): il salvataggio dell'app sta nella sessione dell'arrivo, non nello scope della composizione: una
+    // ricreazione durante «Salvo…» lo cancellava a metà, e il foglio rifatto ripartiva da «Leggo…» e lasciava salvare una
+    // seconda volta. La spunta, l'aptica e la chiusura le fa la composizione che c'è quando finisce (qui sotto).
+    (state.work ?: scope).launch {
       try {
         onSave(target, content)
         state.phase = FluidShareInPhase.Saved
-        haptics.play(FluidHapticEvent.Success)
-        kotlinx.coroutines.delay(FluidShareInSavedMillis)
-        dismiss()
       } catch (c: CancellationException) {
         throw c
       } catch (_: Throwable) {
-        failed = true
+        state.failed = true
         state.phase = FluidShareInPhase.Ready
-        haptics.play(FluidHapticEvent.Error)
+        state.failures++
       }
+    }
+  }
+
+  val saved = state.phase == FluidShareInPhase.Saved
+  // Già salvato quando questa composizione è nata (finito durante una ricreazione): la spunta resta, l'aptica non si ripete.
+  val savedAtBirth = remember(state) { saved }
+  LaunchedEffect(state, saved) {
+    if (!saved) return@LaunchedEffect
+    if (!savedAtBirth) haptics.play(FluidHapticEvent.Success)
+    kotlinx.coroutines.delay(FluidShareInSavedMillis)
+    dismiss()
+  }
+  var failuresHeard by remember(state) { mutableIntStateOf(state.failures) }
+  LaunchedEffect(state, state.failures) {
+    if (state.failures > failuresHeard) {
+      failuresHeard = state.failures
+      haptics.play(FluidHapticEvent.Error)
     }
   }
 
@@ -385,7 +464,7 @@ fun FluidShareInSheet(
         IncomingPreview(state, labels)
         // Lo stato lo cambia l'app (la copia che avanza, il salvataggio): entra sfocato e lo legge TalkBack.
         FluidGlassContentTransition(
-          targetState = statusText(state, labels, failed),
+          targetState = statusText(state, labels, state.failed),
           modifier = Modifier.fillMaxWidth().testTag(FluidShareInTags.Status).semantics { liveRegion = LiveRegionMode.Polite },
           blurReference = 20.dp,
           contentAlignment = Alignment.CenterStart,

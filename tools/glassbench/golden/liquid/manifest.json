@@ -334,7 +334,7 @@
       "scene": "scenes/f1b/pomello-piatta-chiaro.json",
       "png": "f1b-pomello-piatta-chiaro.png",
       "density": 3.0,
-      "sha256": "31dc04f69859df069c46c4c7d28f7206d032cf9e44700f77447b09caec1d6c85",
+      "sha256": "60d961bad5a3955f5d6f235c949c1ac51ec4000dc481f08b6c5dbcc1d632e586",
       "size": [
         1290,
         330
@@ -345,7 +345,7 @@
       "scene": "scenes/f1b/pomello-piatta-scuro.json",
       "png": "f1b-pomello-piatta-scuro.png",
       "density": 3.0,
-      "sha256": "918ee08e288080266cb2666bca0d0172074238ae654f667260b47d4dc41ee865",
+      "sha256": "abad473c31f593892c2f7f63feaab1b910ae3bf9f0bb67ce42c7cbe4053d0c40",
       "size": [
         1290,
         330
@@ -356,7 +356,7 @@
       "scene": "scenes/f1b/goccia-a-meta-testo-chiaro.json",
       "png": "f1b-goccia-a-meta-testo-chiaro.png",
       "density": 3.0,
-      "sha256": "5743efc0dfde5ba6666da2d5dc3c624eb383d52e59c8363f9eceebbacf09b178",
+      "sha256": "221f152d74ce584d909212c2aa9fc7ee799d714be80dd6f16cec222062b54b4d",
       "size": [
         1290,
         330
@@ -367,7 +367,7 @@
       "scene": "scenes/f1b/goccia-lente-piatta-chiaro.json",
       "png": "f1b-goccia-lente-piatta-chiaro.png",
       "density": 3.0,
-      "sha256": "6074f3a4995ad14972956fcf69503e4e8749f98dfb0f63d3600deb00e3012b72",
+      "sha256": "ddd214ddf21b3dac02f2dee11d6a2abd5423f2edad6e9b7803fd0e56313d6e6e",
       "size": [
         1290,
         330
@@ -378,7 +378,7 @@
       "scene": "scenes/f1b/goccia-lente-testo-scuro.json",
       "png": "f1b-goccia-lente-testo-scuro.png",
       "density": 3.0,
-      "sha256": "2ce2a5ef0ad11eff9d0ae9fe22a615141eb5ecddbb2aa649c442c6859d2f0d30",
+      "sha256": "8903a93765629c7243e3656397fa752891d62d079c9cec57c5a579995b2412b0",
       "size": [
         1290,
         330
@@ -389,7 +389,7 @@
       "scene": "scenes/f1b/goccia-lente-foto-chiaro.json",
       "png": "f1b-goccia-lente-foto-chiaro.png",
       "density": 3.0,
-      "sha256": "ad9891bda55359f250083383052038413fba113b6e6c47c85c01dc26467dbd7d",
+      "sha256": "1b72c124d6639a8d4bd20e71601646b7baa87363b694881a60e48e6beaff1a59",
       "size": [
         1290,
         330
@@ -406,27 +406,31 @@
   "sources": {
     "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/backdrop/internal/Shaders.kt": "3272701cebb5d023",
     "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluidphysics/FluidPhysicsShaders.kt": "aa342706550b0c5d",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassAdaptiveFilter.kt": "6ebc9b3e2828fe44",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassAdaptiveTuning.kt": "4f728bf348b42a7c",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassBodyShader.kt": "71215f6785391f54",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassAdaptiveFilter.kt": "8ee65a67ced17950",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassAdaptiveTuning.kt": "06c429b0b2ed2221",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassBodyShader.kt": "991644b6181b4c57",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassContentLensShader.kt": "9de5e5b718d3c7c8",
     "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassDropProfile.kt": "6bce72af5d976a42",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldEffects.kt": "b1beeffb53b6e4bc",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldGeometry.kt": "95c6608d1783cbdd",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldHealth.kt": "38cc182d0db08abf",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldKernel.kt": "2f222dc08744bbfc",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldPlan.kt": "3875bdf0344058c4",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassLightShader.kt": "e7b9c1ef91e12dd4",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassLiquidProfile.kt": "5f0e14e57db0c9b9",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldEffects.kt": "8b88128f08b8895d",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldGeometry.kt": "c23db85c6216567d",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldHealth.kt": "70dd0f7e538b3c06",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldKernel.kt": "7aeb7d26d01b5b2a",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassFieldPlan.kt": "0965e930ac9255c8",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassLightEnvironment.kt": "fdb170043c2477de",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassLightShader.kt": "5ee30fc9cf214090",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassLiquidProfile.kt": "19b4a72808108c27",
     "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassOpaquePanel.kt": "f91a5f30b161e134",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassPaintedProfile.kt": "1cdf55ee2e5f7432",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassPlane.kt": "7597d08c905d135e",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbe.kt": "084fbb33d6d42b4b",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbeScheduler.kt": "423aa5b876ac9ae3",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassPaintedProfile.kt": "dab0dedd0e54174a",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassPlane.kt": "5cd24012604a1d01",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbe.kt": "4003d610bbc6fb48",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbeScheduler.kt": "378b73c99bb7f5c4",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbeTiming.kt": "9b8b6b420ad95f8b",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassProbeWindowFrames.kt": "3e1a29b26e98a704",
     "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassPuckProfile.kt": "9d1162966ab37753",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassRecipe.kt": "c5597b8fe1446d9d",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassScrollEdgeShader.kt": "25c3ad777ff11eb8",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassShadow.kt": "1e349e76a45eebe9",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassWarmUp.kt": "d39324770209ef1d",
-    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/GlassMaterial.kt": "edd4fa3e298d4c06"
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassRecipe.kt": "13ac9efa23ef8e9e",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassScrollEdgeShader.kt": "1fc5857b2fb54bfd",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassShadow.kt": "d24f34fda5b2ea0f",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/glass/field/GlassWarmUp.kt": "4f3cef6215c05aba",
+    "engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/GlassMaterial.kt": "913cfcec4db1b3d8"
   }
 }

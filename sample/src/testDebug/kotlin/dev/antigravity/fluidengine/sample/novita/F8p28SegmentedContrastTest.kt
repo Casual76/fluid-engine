@@ -22,6 +22,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.sample.ControlsTab
 import dev.antigravity.fluidengine.sample.PagesDemo
@@ -76,16 +77,21 @@ data class F8p28Reading(
   val hash: String,
   /** Il riquadro del controllo nella cattura, in pixel: «sinistra,alto,destra,basso». */
   val area: String,
+  /**
+   * R5 (C6, w4 opus 1): come sta la parola nel suo segmento, dall'impaginazione del testo: «intera», «puntini» (non entra
+   * e lo dice) o «tagliata» (va a capo e la riga in più sparisce, senza puntini: una parola persa in silenzio).
+   */
+  val fit: String = "",
 ) {
   fun tsv() = listOf(page, theme, control, labels, label, if (selected) "scelta" else "non scelta", f(ratio), f(extreme), f(ink),
-    f(ground), f(at85), f(at100), "%06x".format(groundRgb and 0xFFFFFF), hash, area).joinToString("\t")
+    f(ground), f(at85), f(at100), "%06x".format(groundRgb and 0xFFFFFF), hash, area, fit).joinToString("\t")
 
   override fun toString() =
     "$page $theme «$label» ${if (selected) "scelta" else "non scelta"} ${f(ratio)}:1 (estremo ${f(extreme)}, all'85% ${f(at85)}, " +
-      "pieno ${f(at100)})"
+      "pieno ${f(at100)})${if (fit.isNotEmpty()) " $fit" else ""}"
 
   companion object {
-    const val Header = "pagina\ttema\tcontrollo\tvoci\tvoce\tstato\tcontrasto\testremo\tinchiostro\tfondo\tall85\tpieno\tfondo_rgb\timpronta\triquadro"
+    const val Header = "pagina\ttema\tcontrollo\tvoci\tvoce\tstato\tcontrasto\testremo\tinchiostro\tfondo\tall85\tpieno\tfondo_rgb\timpronta\triquadro\ttaglio"
     private fun f(v: Float) = "%.2f".format(java.util.Locale.ROOT, v)
   }
 }
@@ -96,7 +102,9 @@ data class F8p28Reading(
  * `sample/build/reports/f8-28/`.
  */
 abstract class F8p28SegmentBase : R4EgPhoneBase() {
-  protected val out: File = File("build/reports/f8-28").apply { mkdirs() }
+  /** La cartella delle catture e delle tabelle (R5: le prove di C6 scrivono nella loro). */
+  protected open val reportDir: String = "build/reports/f8-28"
+  protected val out: File by lazy { File(reportDir).apply { mkdirs() } }
 
   /** L'inchiostro pieno del tema montato: per le stime [F8p28Reading.at85] e [F8p28Reading.at100]. */
   protected var onSurface: Color = Color.Unspecified
@@ -163,16 +171,34 @@ abstract class F8p28SegmentBase : R4EgPhoneBase() {
       val box = "${area.left.toInt()},${area.top.toInt()},${area.right.toInt()},${area.bottom.toInt()}"
       for (segment in ordered) {
         val label = labelOf(segment) ?: continue
-        val text = compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes()
-          .map { it.boundsInWindow }
-          .firstOrNull { segment.boundsInWindow.contains(it.center) } ?: continue
-        rows += measure(shot, text, page, theme, seen.size - 1, key, label, segment.config[SemanticsProperties.Selected], hash, box)
+        val node = compose.onAllNodesWithText(label, useUnmergedTree = true).fetchSemanticsNodes()
+          .firstOrNull { segment.boundsInWindow.contains(it.boundsInWindow.center) } ?: continue
+        rows += measure(shot, node.boundsInWindow, page, theme, seen.size - 1, key, label, segment.config[SemanticsProperties.Selected],
+          hash, box, fitOf(node, label))
       }
     }
     return rows
   }
 
-  private fun measure(
+  /**
+   * R5 (C6): come sta la parola nel segmento, dall'impaginazione che il testo dà a TalkBack. Con `maxLines = 1` e il testo
+   * che va a capo la riga in più non si vede: è `multiParagraph.didExceedMaxLines`, non `didOverflowWidth` (la
+   * semantica impagina alla colonna).
+   */
+  protected fun fitOf(node: SemanticsNode, label: String): String {
+    val results = ArrayList<TextLayoutResult>()
+    node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(results)
+    val layout = results.firstOrNull() ?: return "?"
+    if (layout.lineCount == 0) return "?"
+    val shown = layout.getLineEnd(0, visibleEnd = true)
+    return when {
+      layout.isLineEllipsized(0) -> "puntini"
+      layout.multiParagraph.didExceedMaxLines || shown < label.length -> "tagliata"
+      else -> "intera"
+    }
+  }
+
+  protected fun measure(
     shot: Bitmap,
     bounds: Rect,
     page: String,
@@ -181,8 +207,9 @@ abstract class F8p28SegmentBase : R4EgPhoneBase() {
     labels: String,
     label: String,
     selected: Boolean,
-    hash: String,
-    box: String,
+    hash: String = "",
+    box: String = "",
+    fit: String = "",
   ): F8p28Reading {
     val left = bounds.left.toInt().coerceIn(0, shot.width - 1)
     val right = bounds.right.toInt().coerceIn(left + 1, shot.width)
@@ -206,7 +233,8 @@ abstract class F8p28SegmentBase : R4EgPhoneBase() {
       val l = Color(blend(onSurface.copy(alpha = alpha), groundColor)).luminance()
       return (maxOf(l, ground) + .05f) / (minOf(l, ground) + .05f)
     }
-    return F8p28Reading(page, theme, control, labels, label, selected, maxOf(light, dark), extreme, ink, ground, at(0.85f), at(1f), groundColor, hash, box)
+    return F8p28Reading(page, theme, control, labels, label, selected, maxOf(light, dark), extreme, ink, ground, at(0.85f), at(1f), groundColor, hash,
+      box, fit)
   }
 
   private fun crc(shot: Bitmap, r: Rect): String {
@@ -266,6 +294,12 @@ abstract class F8p28SegmentBase : R4EgPhoneBase() {
      * nemmeno il bianco pieno arriva a 4,5:1 (al più 4,2), e il titolo bianco della pagina stessa misura 3,5:1.
      */
     const val VividDarkMin = 3.0f
+
+    /**
+     * R5 (C6, w4 opus 8): sotto questo una voce non si vede. Il giro scriveva 1,00:1 per le voci del Touch Lab e passava
+     * lo stesso; ora una voce sotto la soglia, o una parola tagliata senza puntini, fa cadere la pagina.
+     */
+    const val VisibleMin = 1.5f
 
     fun needed(theme: String): Float = if (theme == "scuro") VividDarkMin else TextMin
   }
@@ -417,6 +451,11 @@ class F8p28SegmentedSweepTest(private val page: String) : F8p28SegmentBase() {
     }
     write(rows, "giro/${page.replace(':', '-')}.tsv")
     println("F8.28 giro $page: ${rows.size} voci\n" + rows.joinToString("\n"))
+    // R5 (C6, w4 opus 8): la tabella non basta. Una voce che non si vede o una parola persa in silenzio fa cadere la pagina.
+    val unseen = rows.filter { it.ratio < VisibleMin }
+    assertTrue("voci che non si vedono (sotto ${VisibleMin}:1):\n" + unseen.joinToString("\n"), unseen.isEmpty())
+    val cut = rows.filter { it.fit == "tagliata" }
+    assertTrue("parole tagliate senza puntini:\n" + cut.joinToString("\n"), cut.isEmpty())
   }
 
   companion object {
@@ -470,12 +509,28 @@ object F8p28Pages {
 internal fun F8p28GalleryPage(id: String) {
   when (id) {
     "galleria:controlli" -> ControlsTab(bottomInset = 0.dp)
-    "galleria:tutto-in-vetro" -> AllGlassDemo()
+    "galleria:tutto-in-vetro" -> F8p28AsInGallery("Tutto in vetro", FluidAmbient(FluidHeroTone.Primary, FluidHeroMotif.Dots)) {
+      AllGlassDemo()
+    }
     "galleria:liste-lunghe" -> LongListsDemo()
     "galleria:liste-campi" -> ListsFormsPage(bottomInset = 0.dp, onBack = {})
     "galleria:playground" -> PlaygroundTab(bottomInset = 0.dp)
     "galleria:pagine" -> PagesDemo()
-    "galleria:testo-ricco" -> RichTextDemo(rememberRichTextDemoStates())
+    "galleria:testo-ricco" -> F8p28AsInGallery("Testo ricco", FluidAmbient(FluidHeroTone.Primary, FluidHeroMotif.Cards)) {
+      RichTextDemo(rememberRichTextDemoStates())
+    }
     else -> error("pagina sconosciuta: $id")
+  }
+}
+
+/**
+ * R5 (C6, `muse.md` 5): la demo dentro la sua pagina, come la monta la galleria (`AllGlassPage` in `GalleryActivity`,
+ * `SectionsPage` in `NewComponentPages`): la `FluidScreen` con il fondale ambientale. Montata da sola la demo stava sul fondo
+ * della finestra, bianco anche in scuro, e il giro di F8.28 misurava «Testo ricco» a 2,2:1 su un fondo che nessuno vede.
+ */
+@Composable
+internal fun F8p28AsInGallery(title: String, ambient: FluidAmbient, demo: @Composable () -> Unit) {
+  FluidScreen(title = title, onBack = {}, ambient = remember { ambient }) {
+    item(key = "demo") { demo() }
   }
 }

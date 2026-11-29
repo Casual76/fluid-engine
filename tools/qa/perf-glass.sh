@@ -118,7 +118,13 @@ sh_dev() { "$ADB" -s "$SERIAL" shell "$@" | tr -d '\r'; }
 # perche' la virgola separa le opzioni dell'APK; il `+` resta, come in `f727=barra+striscia`). Piu' bracci possono usare
 # lo stesso APK con manopole diverse: si installa una volta sola (si confronta il file, non l'etichetta).
 # ---------------------------------------------------------------------------------------------------------------------
-LABELS=(); PATHS=(); PACKAGES=(); DRIVERS=(); SCRIPTS=(); TUNES=()
+file_sha() {
+  local digest
+  digest="$(sha256sum < "$1")" || return 1
+  printf '%s' "${digest%% *}"
+}
+
+LABELS=(); PATHS=(); PACKAGES=(); DRIVERS=(); SCRIPTS=(); TUNES=(); APK_SHAS=(); GESTURE_SHAS=()
 for spec in "${APK_SPECS[@]}"; do
   label="${spec%%=*}"; rest="${spec#*=}"
   path="${rest%%,*}"; options=""
@@ -142,6 +148,10 @@ for spec in "${APK_SPECS[@]}"; do
     esac
   fi
   if [ "$driver" = gesti ] && [ ! -f "$script" ]; then echo "copioni mancanti: $script" >&2; exit 1; fi
+  apk_sha="$(file_sha "$path")" || exit 1
+  gesture_sha=""
+  if [ "$driver" = gesti ]; then gesture_sha="$(file_sha "$script")" || exit 1; fi
+  APK_SHAS+=("$apk_sha"); GESTURE_SHAS+=("$gesture_sha")
   LABELS+=("$label"); PATHS+=("$path"); PACKAGES+=("$package"); DRIVERS+=("$driver"); SCRIPTS+=("$script"); TUNES+=("$tune")
 done
 
@@ -404,7 +414,8 @@ run_once() {  # run_once giro indice-apk scenario nome
   {
     echo "corsa=$name"; echo "giro=$round"; echo "apk=${LABELS[$i]}"; echo "file_apk=${PATHS[$i]}"
     echo "pacchetto=$package"; echo "pilota=${DRIVERS[$i]}"; echo "scenario=$scenario"; echo "tema=$THEME"
-    echo "tune=${TUNES[$i]}"
+    echo "sha=${APK_SHAS[$i]}"; echo "tune=${TUNES[$i]}"
+    echo "sha_copione=${GESTURE_SHAS[$i]}"; echo "identita_sessione=$SESSION_ID"
     echo "inizio=$(date '+%Y-%m-%d %H:%M:%S')"
   } > "$dir/meta.txt"
   if ! cool_down "$dir"; then
@@ -492,30 +503,62 @@ trap 'finish 130' INT TERM
 # La sessione
 # ---------------------------------------------------------------------------------------------------------------------
 IFS=',' read -r -a SCENARIO_LIST <<< "$SCENARIOS"
+
+# I percorsi possono cambiare: contano i byte e le impostazioni della corsa, nell'ordine dei bracci.
+session_inputs() {
+  printf '%s\0' "$SERIAL" "$ROUNDS" "$SCENARIOS" "$THEME" "$CYCLES" "$PERFETTO" "$POLL" \
+    "$SKIN_MAX" "$SKIN_AFTER_MAX" "$COOL_WAIT_MAX" "$RUN_TIMEOUT" "$RETRIES"
+  local i
+  for i in "${!LABELS[@]}"; do
+    printf '%s\0' "${LABELS[$i]}" "${PACKAGES[$i]}" "${DRIVERS[$i]}" "${APK_SHAS[$i]}" \
+      "${TUNES[$i]}" "${GESTURE_SHAS[$i]}"
+  done
+}
+SESSION_ID="$(session_inputs | sha256sum)" || exit 1
+SESSION_ID="${SESSION_ID%% *}"
+SESSION_FILE="$OUT_ABS/sessione.txt"
+if [ -e "$SESSION_FILE" ] || [ -n "$(ls -A "$OUT_ABS/corse")" ]; then
+  if [ "$RESUME" != 1 ]; then
+    echo "La cartella contiene già una sessione: usa --riprendi oppure scegli una cartella nuova." >&2
+    exit 1
+  fi
+  if ! grep -Fxq "identita $SESSION_ID" "$SESSION_FILE" 2>/dev/null; then
+    echo "Ripresa rifiutata: identità della sessione diversa o assente. Scegli una cartella nuova." >&2
+    exit 1
+  fi
+fi
+
 check_screen
 STATE_BEFORE="$(device_state)"
-{
-  echo "# perf-glass.sh $(date '+%Y-%m-%d %H:%M:%S')"
-  echo "seriale $SERIAL"; echo "modello $(sh_dev getprop ro.product.model)"; echo "giri $ROUNDS"; echo "tema $THEME"
-  echo "scenari $SCENARIOS"; echo "pelle_max $SKIN_MAX"; echo "pelle_dopo_max $SKIN_AFTER_MAX"; echo "perfetto $PERFETTO"
-  for i in "${!LABELS[@]}"; do
-    echo "apk ${LABELS[$i]} ${PATHS[$i]} ${PACKAGES[$i]} ${DRIVERS[$i]} $(sha256sum "${PATHS[$i]}" | cut -c1-16) tune=${TUNES[$i]:--}"
-  done
-  printf '%s\n' "$STATE_BEFORE" | sed 's/^/stato_inizio /'
-} > "$OUT_ABS/sessione.txt"
+if [ ! -e "$SESSION_FILE" ]; then
+  {
+    echo "# perf-glass.sh $(date '+%Y-%m-%d %H:%M:%S')"
+    echo "identita $SESSION_ID"
+    echo "seriale $SERIAL"; echo "modello $(sh_dev getprop ro.product.model)"; echo "giri $ROUNDS"; echo "tema $THEME"
+    echo "scenari $SCENARIOS"; echo "pelle_max $SKIN_MAX"; echo "pelle_dopo_max $SKIN_AFTER_MAX"; echo "perfetto $PERFETTO"
+    echo "cicli $CYCLES"; echo "sondaggio $POLL"
+    for i in "${!LABELS[@]}"; do
+      echo "apk ${LABELS[$i]} ${PATHS[$i]} ${PACKAGES[$i]} ${DRIVERS[$i]} ${APK_SHAS[$i]} tune=${TUNES[$i]:--}"
+      [ -z "${GESTURE_SHAS[$i]}" ] || echo "copione ${LABELS[$i]} ${GESTURE_SHAS[$i]} ${SCRIPTS[$i]}"
+    done
+    printf '%s\n' "$STATE_BEFORE" | sed 's/^/stato_inizio /'
+  } > "$SESSION_FILE" || exit 1
+fi
 case "$STATE_BEFORE" in *"resta_sveglio=0"*)
   say "AVVISO: «resta sveglio» e' spento: durante le attese al freddo lo schermo potrebbe spegnersi e lo script si fermerebbe." ;;
 esac
 # Cerca anche i tentativi termici già conclusi, limitandosi al giro, scenario e braccio richiesti.
 has_valid_attempt() {
-  local base="$OUT_ABS/corse/$1" round="$2" scenario="$3" label="$4" run suffix
+  local base="$OUT_ABS/corse/$1" round="$2" scenario="$3" i="$4" run suffix
   for run in "$base" "$base"-t*; do
     suffix="${run#"$base"}"
     [[ -z "$suffix" || "$suffix" =~ ^-t[0-9]+$ ]] || continue
     local meta="$run/meta.txt"
     [ -f "$meta" ] || continue
     if grep -Fxq 'esito=valida' "$meta" && grep -Fxq "giro=$round" "$meta" &&
-       grep -Fxq "scenario=$scenario" "$meta" && grep -Fxq "apk=$label" "$meta"; then
+       grep -Fxq "scenario=$scenario" "$meta" && grep -Fxq "apk=${LABELS[$i]}" "$meta" &&
+       grep -Fxq "identita_sessione=$SESSION_ID" "$meta" &&
+       grep -Fxq "sha=${APK_SHAS[$i]}" "$meta" && grep -Fxq "tune=${TUNES[$i]}" "$meta"; then
       return 0
     fi
   done
@@ -529,7 +572,7 @@ for round in $(seq 1 "$ROUNDS"); do
     [ -f "$OUT_ABS/STOP" ] && { say "STOP trovato"; finish 2; }
     for scenario in "${SCENARIO_LIST[@]}"; do
       name="$round-$scenario-${LABELS[$i]}"
-      if [ "$RESUME" = 1 ] && has_valid_attempt "$name" "$round" "$scenario" "${LABELS[$i]}"; then continue; fi
+      if [ "$RESUME" = 1 ] && has_valid_attempt "$name" "$round" "$scenario" "$i"; then continue; fi
       install_apk "$i"
       attempt=0
       while true; do

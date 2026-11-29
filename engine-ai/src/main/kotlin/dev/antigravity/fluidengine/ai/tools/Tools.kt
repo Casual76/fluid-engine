@@ -271,7 +271,8 @@ class ToolRegistry<C>(
     name = SEARCH_TOOLS,
     description = "Cerca e carica strumenti che non hai ancora, quando quelli attuali non bastano" +
       (if (deferredCategories.isNotEmpty()) ". Ci sono anche: " + deferredCategories.joinToString(", ") { it.label } else "") +
-      ". Scrivi cosa ti serve in poche parole; gli strumenti trovati arrivano al passo dopo.",
+      ". Scrivi cosa ti serve in poche parole; gli strumenti trovati arrivano al passo dopo. Si puo' chiamare insieme agli " +
+      "altri strumenti dello stesso passo, una volta per ogni cosa che manca.",
     parameters = Schema.obj(
       mapOf("cosa" to Schema.str("cosa serve, in poche parole (es. \"previsioni meteo domani\")")),
       required = listOf("cosa"),
@@ -342,7 +343,12 @@ class ToolRegistry<C>(
   }
 }
 
-/** Gli schemi JSON dei parametri, brevi: ogni parola nello schema costa token a ogni giro. */
+/**
+ * Gli schemi JSON dei parametri. La descrizione di uno strumento e dei suoi parametri e' quello che il modello legge per
+ * scegliere e per riempire gli argomenti (4.0, F9.10g): dice cosa fa, **quando** usarlo, il formato e l'unita' dei valori,
+ * e i parametri senza cui lo strumento non lavora vanno in `required`. Con la cache dei prompt uno schema che non cambia
+ * costa poco; una chiamata sbagliata costa un giro intero (`references/ai.md`, «Scrivere un tool»).
+ */
 object Schema {
   fun obj(properties: Map<String, JsonObject>, required: List<String> = emptyList()): JsonObject = buildJsonObject {
     put("type", "object")
@@ -394,26 +400,74 @@ object Args {
  * Il testo che torna al modello: righe brevi, un budget di caratteri (~600 token) oltre il quale
  * si tronca dicendo quante righe mancano. I tool tagliano prima le loro liste; questo e' l'ultimo
  * argine, e serve soprattutto su Groq.
+ *
+ * Dalla 4.0 (F9.10g) il segno del taglio che arriva al modello dice anche **come avere il resto** ([MORE_HINT], [forModel]):
+ * prima diceva solo «altre 12 righe omesse», e il modello rispondeva su meta' dei dati o non sapeva che fare.
  */
 object ToolText {
   const val MAX_CHARS = 2400
 
-  fun limit(text: String, maxChars: Int = MAX_CHARS): String {
+  /**
+   * Cosa fare quando un risultato e' tagliato (4.0, F9.10g): restringere la richiesta o chiedere la parte dopo. Va nel segno
+   * del taglio dei testi per il modello ([forModel]); un tool che dichiara il cursore della pagina dopo
+   * (`ToolPagination.nextCursor`) lo trova anche nella riga in coda del risultato.
+   */
+  const val MORE_HINT = "per il resto richiama lo strumento con una richiesta piu' stretta o, se lo permette, chiedi la parte dopo"
+
+  /**
+   * Il testo entro [maxChars], tagliato a righe intere, col segno di quante ne mancano. [more] (4.0, F9.10g) si aggiunge al
+   * segno dopo i due punti, per dire come avere il resto; null = il segno di sempre.
+   */
+  fun limit(text: String, maxChars: Int = MAX_CHARS, more: String? = null): String {
     if (text.length <= maxChars) return text
+    return cut(text, maxChars, more, earlierLines = 0)
+  }
+
+  /**
+   * Il testo di uno strumento come lo legge il modello (4.0, F9.10g): entro [maxChars], e se e' tagliato il segno dice
+   * quante righe mancano **e come averle** ([MORE_HINT]). Riconosce il segno che un tool (`ToolText.output`) o
+   * l'orchestratore hanno gia' messo: non lo ripete, ne tiene il conto e gli aggiunge la strada per il resto.
+   */
+  fun forModel(text: String, maxChars: Int): String {
+    val found = MARKER.find(text) ?: return limit(text, maxChars, MORE_HINT)
+    val body = text.substring(0, found.range.first)
+    val earlier = when {
+      found.groupValues[1] == ONE_OMITTED -> 1
+      found.groupValues[1] == TRUNCATED -> 0
+      else -> found.groupValues[2].toIntOrNull() ?: 0
+    }
+    val what = if (found.groupValues[1] == TRUNCATED) TRUNCATED else omitted(earlier)
+    val rebuilt = "$body\n\u2026 ($what: $MORE_HINT)"
+    if (rebuilt.length <= maxChars) return rebuilt
+    return cut(body, maxChars, MORE_HINT, earlierLines = earlier)
+  }
+
+  private fun cut(text: String, maxChars: Int, more: String?, earlierLines: Int): String {
     require(maxChars >= 0)
+    val suffix = more?.let { ": $it" }.orEmpty()
     val lines = text.lines()
     val kept = StringBuilder()
     var count = 0
     for (line in lines) {
-      if (kept.length + line.length + 1 > maxChars - 40) break
+      if (kept.length + line.length + 1 > maxChars - 40 - suffix.length) break
       kept.append(line).append('\n')
       count++
     }
-    if (count > 0) return (kept.toString().trimEnd() + "\n\u2026 (${omitted(lines.size - count)})").take(maxChars)
-    val marker = "\n\u2026 (testo troncato)"
-    if (maxChars <= marker.length) return text.take(maxChars)
-    return text.take(maxChars - marker.length) + marker
+    if (count > 0) return (kept.toString().trimEnd() + "\n\u2026 (${omitted(lines.size - count + earlierLines)}$suffix)").take(maxChars)
+    val marker = "\n\u2026 ($TRUNCATED$suffix)"
+    val plain = "\n\u2026 ($TRUNCATED)"
+    return when {
+      maxChars > marker.length -> text.take(maxChars - marker.length) + marker
+      maxChars > plain.length -> text.take(maxChars - plain.length) + plain
+      else -> text.take(maxChars)
+    }
   }
+
+  private const val ONE_OMITTED = "un'altra riga omessa"
+  private const val TRUNCATED = "testo troncato"
+
+  /** Il segno del taglio in fondo a un testo, con o senza la strada per il resto. */
+  private val MARKER = Regex("\n\u2026 \\((un'altra riga omessa|altre (\\d+) righe omesse|testo troncato)(: [^)]*)?\\)$")
 
   /** Cosa manca, al singolare e al plurale (3.0.0): prima "altre 1 righe omesse". */
   fun omitted(missing: Int): String = if (missing == 1) "un'altra riga omessa" else "altre $missing righe omesse"

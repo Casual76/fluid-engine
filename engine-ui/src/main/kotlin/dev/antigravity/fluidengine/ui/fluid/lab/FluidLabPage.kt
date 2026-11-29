@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -115,7 +116,9 @@ fun FluidLabPage(
   labels: FluidLabLabels = FluidLabLabels(),
 ) {
   val state by lab.state.collectAsStateWithLifecycle()
-  var confirmReset by remember { mutableStateOf(false) }
+  // R5 (C2, trovato da C3): la conferma di «Ripristina tutto» si salva, come gli altri avvisi dell'engine: con un `remember`
+  // una ricreazione (rotazione, tema, processo ripreso) la chiudeva.
+  var confirmReset by rememberSaveable { mutableStateOf(false) }
   val groups = remember(lab) { fluidLabGroups(lab.experiments) }
   FluidScreen(title = labels.title, onBack = onBack, modifier = modifier.testTag(FluidLabTags.Page)) {
     item(key = "intro") { FluidSectionFootnote(labels.intro) }

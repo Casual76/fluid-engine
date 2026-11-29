@@ -109,11 +109,11 @@ internal val F8p1Section = NewElementSection(
     ) { NumbersScene(it) },
     NewElementScene(
       "testo-arriva", "Testo che arriva",
-      "La risposta di Aria parola per parola, un testo che compare riga per riga: sfocati, si mettono a fuoco",
+      "La risposta di Aria carattere per carattere, sfocata, che si mette a fuoco; un testo che compare intero e basta",
     ) { ArrivingTextScene(it) },
     NewElementScene(
       "espandibile", "Testo che si espande",
-      "La descrizione come nell'App Store, «altro» nell'ultima riga; aperta, le righe arrivano una dopo l'altra",
+      "La descrizione come nell'App Store, «altro» nell'ultima riga; aperta, il resto compare e basta",
     ) { ExpandableScene(it) },
     NewElementScene(
       "conto", "Conto alla rovescia",
@@ -351,10 +351,10 @@ internal const val F8p1Answer =
     "Vuoi che ti mostri una scena della galleria?"
 
 private val ArrivingParagraphs = listOf(
-  "Il testo che arriva non compare tutto insieme: le righe entrano una dopo l'altra, sfocate, e si mettono a fuoco " +
-    "mentre la cornice si apre. È lo stesso arrivo delle risposte di Aria.",
+  "Il testo che compare tutto in una volta non ha animazione: compare e basta. Quando cambia, ciò che resta uguale " +
+    "non si muove e il vecchio va via di colpo.",
   "Una descrizione caricata dalla rete, una nota riaperta, una risposta che cambia: ciò che resta uguale non si muove, " +
-    "il resto arriva riga per riga dal primo carattere diverso.",
+    "il resto compare subito dal primo carattere diverso.",
   "Col movimento ridotto il testo compare intero, senza sfocatura e senza passo: il risultato è fermo e leggibile.",
 )
 
@@ -401,7 +401,7 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
       delay(2_400)
     }
   }
-  FluidScreen(title = "Testo che arriva", subtitle = "F8.1 · testo che arriva, parola per parola e riga per riga", onBack = onBack) {
+  FluidScreen(title = "Testo che arriva", subtitle = "F8.1 · testo che arriva carattere per carattere, o compare intero", onBack = onBack) {
     item("auto") {
       FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AutoChip(auto) { auto = it }
@@ -418,20 +418,21 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
           SceneCard { FluidMarkdownFade(shown, streaming) }
         } else {
           // «Ripeti» è una risposta rigenerata: la vecchia sparisce di colpo e la nuova arriva sul vuoto (M7, scelta di
-          // Alessio). «Cambia», qui sotto, tiene l'uscita di serie: il testo vecchio esce sfocandosi.
+          // Alessio). Anche «Cambia», qui sotto, cambia di colpo: il testo nuovo compare e basta e il vecchio va via (M7b).
           FluidAssistantBubble(text = shown, streaming = streaming, contentKey = run, arrival = RegeneratedAnswer)
         }
       }
     }
     item("righe-titolo") {
-      FluidSectionHeader("Un testo che compare", detail = "Riga per riga, dal primo carattere diverso. Tocca «Cambia».")
+      FluidSectionHeader("Un testo che compare", detail = "Compare e basta, senza animazione. Tocca «Cambia».")
     }
     item("righe") {
       SceneCard {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           FluidArrivingText(
             text = ArrivingParagraphs[paragraph],
-            arrival = if (fadeOnly) FluidTextArrival.Fade else FluidTextArrival.Lines,
+            // Il testo che compare intero compare e basta, e il vecchio va via di colpo (M7b, scelte di Alessio del 29/11).
+            arrival = if (fadeOnly) FluidTextArrival.Fade else FluidTextArrival.Whole,
           )
           FluidButton("Cambia", { paragraph = (paragraph + 1) % ArrivingParagraphs.size }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small)
         }
@@ -492,7 +493,7 @@ internal fun ExpandableScene(onBack: () -> Unit) {
     item("novita") { SceneCard { FluidExpandableText(withLink, collapsedMaxLines = 2, collapsible = true) } }
     item("nota") {
       FluidSectionFootnote(
-        "Aperto, l'altezza cresce con una molla senza rimbalzo e le righe nuove arrivano una dopo l'altra, sfocate. " +
+        "Aperto, l'altezza cresce con una molla senza rimbalzo e il resto del paragrafo compare e basta. " +
           "Il secondo paragrafo si richiude con un altro tocco.",
       )
     }

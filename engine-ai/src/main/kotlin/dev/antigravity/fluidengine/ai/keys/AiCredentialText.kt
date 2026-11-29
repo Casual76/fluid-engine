@@ -1,16 +1,13 @@
 package dev.antigravity.fluidengine.ai.keys
 
+import dev.antigravity.fluidengine.foundation.FluidCredentialFields
+
 /**
  * Forme di credenziali riconosciute nei testi. La memoria e il ponte usano le stesse forme per
  * rifiutare o oscurare una credenziale, anche quando il testo arriva a pezzi.
  */
 object AiCredentialText {
-  private val fields = listOf(
-    "api_key", "api-key", "apikey", "x-goog-api-key", "authorization", "access_token", "refresh_token", "client_secret",
-  )
-  private const val Bearer = "bearer"
   private const val Token = "token"
-  private const val Schemes = "(?:$Bearer|basic|$Token)"
   private const val LabelSeparator = """\s*[:=]\s*"""
   private const val SpokenSeparator = """\s+(?:è|is)\s+"""
   private const val TokenSeparator = "(?:$LabelSeparator|$SpokenSeparator)"
@@ -32,37 +29,34 @@ object AiCredentialText {
     "rk_live_" to "[A-Za-z0-9_]{8,}",
   )
 
-  private val fieldPattern = fields.joinToString("|", "(?:", ")", transform = Regex::escape)
   private const val TokenLead = """\b$Token["']?"""
   private const val LabelledToken = """$TokenLead$LabelSeparator["']?"""
   private const val SpokenToken = """$TokenLead$SpokenSeparator["']?"""
   private val patterns = listOf(
-    Regex("""(?iu)$fieldPattern["']?\s*[:=]\s*["']?(?:$Schemes\s+)?[^\s"']{8,}"""),
-    Regex("""(?iu)$Bearer\s+$TokenChars{12,}=*"""),
     Regex("""(?iu)(?:$LabelledToken|$SpokenToken$HasDigit)$TokenChars{16,}=*"""),
   ) + prefixes.map { (prefix, body) -> Regex(PrefixBoundary + Regex.escape(prefix) + body) }
 
   /** Vero se almeno una forma di credenziale compare in [text]. */
-  fun contains(text: String): Boolean = patterns.any { it.containsMatchIn(text) }
+  fun contains(text: String): Boolean = FluidCredentialFields.contains(text) || patterns.any { it.containsMatchIn(text) }
 
   /** Sostituisce con [replacement] le forme di credenziali presenti in [text]. */
   fun scrub(text: String, replacement: String): String =
-    patterns.fold(text) { out, pattern -> pattern.replace(out) { replacement } }
+    patterns.fold(FluidCredentialFields.scrub(text, replacement)) { out, pattern -> pattern.replace(out) { replacement } }
 
   /** Un prefisso separato dal valore resta nel buffer finché arriva la parola seguente. */
-  private val context = Regex(
-    """(?iu)(?:$fieldPattern["']?\s*(?:[:=]\s*["']?)?(?:$Schemes\s+)?|$Bearer\s+|$TokenLead(?:$TokenSeparator["']?|\s+))\z""",
-  )
-  private val namedMarkers = fields + Bearer
-  private val longestMarker = (prefixes.keys + namedMarkers + Token).maxOf { it.length }
+  private val context = Regex("""(?iu)$TokenLead(?:$TokenSeparator["']?|\s+)\z""")
+  private val longestMarker = maxOf(24, prefixes.keys.maxOf { it.length })
   private val prefixedMarker = prefixes.keys.joinToString("|", "$PrefixBoundary(?:", ")", transform = Regex::escape)
-  private val namedMarker = namedMarkers.joinToString("|", transform = Regex::escape)
-  private val marker = Regex("$prefixedMarker|(?iu:$namedMarker|$LabelledToken|$SpokenToken$HasDigit)")
+  private val marker = Regex("$prefixedMarker|(?iu:$LabelledToken|$SpokenToken$HasDigit)")
   private val waitingSpokenToken = Regex("(?iu)$SpokenToken")
   private val prefixChar = Regex(PrefixChars)
 
   /** Indice del primo inizio possibile di credenziale, anche incompleta, o -1 se non ce n'è uno. */
-  fun firstMarker(text: CharSequence): Int = marker.find(text)?.range?.first ?: -1
+  fun firstMarker(text: CharSequence): Int =
+    minOf(
+      (marker.find(text)?.range?.first ?: -1).takeIf { it >= 0 } ?: Int.MAX_VALUE,
+      FluidCredentialFields.firstMarker(text).takeIf { it >= 0 } ?: Int.MAX_VALUE,
+    ).takeUnless { it == Int.MAX_VALUE } ?: -1
 
   /** Oscura intere credenziali anche quando attraversano il confine tra due pezzi. */
   class Stream(
@@ -72,6 +66,7 @@ object AiCredentialText {
   ) {
     private val held = StringBuilder()
     private var swallowing = false
+    private var swallowingLine = false
     // Se abbiamo emesso l'inizio di una parola lunga, il buffer non comincia da un confine.
     private var leftContext = ""
 
@@ -80,7 +75,7 @@ object AiCredentialText {
       if (delta.isEmpty()) return ""
       var piece = delta
       if (swallowing) {
-        val end = piece.indexOfFirst { it.isWhitespace() }
+        val end = if (swallowingLine) piece.indexOfAny(charArrayOf('\r', '\n')) else piece.indexOfFirst { it.isWhitespace() }
         if (end < 0) return ""
         swallowing = false
         piece = piece.substring(end)
@@ -102,6 +97,8 @@ object AiCredentialText {
         else -> {
           held.setLength(0)
           swallowing = true
+          // Un'intestazione o una passphrase può continuare dopo il primo spazio.
+          swallowingLine = FluidCredentialFields.waitingStart(text) == start
           replacement
         }
       }
@@ -139,8 +136,9 @@ object AiCredentialText {
     private fun safeCut(): Int {
       var cut = held.indexOfLast { it.isWhitespace() } + 1
       while (cut > 0) {
-        val match = context.find(held.subSequence(0, cut)) ?: break
-        var start = match.range.first
+        val prefix = held.subSequence(0, cut)
+        val starts = listOf(context.find(prefix)?.range?.first ?: -1, FluidCredentialFields.waitingStart(prefix))
+        var start = starts.filter { it >= 0 }.minOrNull() ?: break
         while (start > 0 && !held[start - 1].isWhitespace()) start--
         if (start >= cut) break
         cut = start

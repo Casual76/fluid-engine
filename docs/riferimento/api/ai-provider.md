@@ -23,11 +23,11 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `object GeminiCodec` — Il dialetto `contents/parts` di Gemini, puro e testabile.
   - `const val SKIP_SIGNATURE` — Il valore di bypass documentato per le functionCall che Gemini non ha firmato lui.
   - `fun systemInstruction(messages: List<Message>): JsonObject?`
-  - `fun contents(messages: List<Message>): JsonArray`
+  - `fun contents(messages: List<Message>): JsonArray` — I contenuti della richiesta. Dalla 4.0 (F9.10g) la `functionResponse` porta l'`id` della `functionCall` a cui risponde, quando Gemini gliel'ha dato (Gemini 3 lo da' a ogni chiamata, e la documentazione chiede di rimandarlo): con due chiamate parallele allo stesso strumento le risposte non si appaiano piu' per ordine.
   - `fun userParts(parts: List<ContentPart>): JsonArray` — Le parti di un messaggio dell'utente: testo com'e', immagini e documenti come `inlineData`.
   - `fun declarations(tools: List<ToolSpec>): JsonArray`
   - `fun callingConfig(choice: ToolChoice): JsonObject`
-  - `fun thinkingLevel(level: ReasoningLevel): String`
+  - `fun thinkingLevel(level: ReasoningLevel): String` — Il livello di prima della 4.0, uguale per tutti i Gemini (`NONE` -> `minimal`). Dalla F9.10d la richiesta usa il profilo della famiglia ([ModelProfiles.gemini]), che ai Pro e ai Flash dal 3.7 manda `low` al posto di `minimal`.
   - `fun usage(json: JsonElement?): Usage?`
   - `fun finishReason(raw: String?, hasCalls: Boolean): FinishReason`
   - `fun parseResponse(body: JsonElement?, rateLimit: RateLimitInfo): ChatTurn`
@@ -80,17 +80,18 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `companion object`
     - `val TEXT_ONLY`
 - `data class Citation(val url: String, val title: String? = null, val snippet: String? = null)` — Una fonte dal web citata da una risposta con ricerca (1.26.0): Gemini la chiama grounding chunk, OpenRouter url citation, Groq search result. Qui e' un indirizzo con, se ci sono, titolo e frammento.
-- `data class ChatRequest(val model: String, val messages: List<Message>, val tools: List<ToolSpec> = emptyList(), val toolChoice: ToolChoice = ToolChoice.Auto, val parallelToolCalls: Boolean = true, val reasoning: ReasoningLevel = ReasoningLevel.MEDIUM, val jsonSchema: JsonObject? = null, val maxOutputTokens: Int? = null, val temperature: Double? = null, val webSearch: Boolean = false, val webSearchMaxResults: Int = 5, val readTimeoutMillis: Int? = null, val beforeDispatch: suspend (ProviderDispatch) -> Unit = {}, val lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None)`
+- `data class ChatRequest(val model: String, val messages: List<Message>, val tools: List<ToolSpec> = emptyList(), val toolChoice: ToolChoice = ToolChoice.Auto, val parallelToolCalls: Boolean = true, val reasoning: ReasoningLevel = ReasoningLevel.MEDIUM, val jsonSchema: JsonObject? = null, val maxOutputTokens: Int? = null, val temperature: Double? = null, val webSearch: Boolean = false, val webSearchMaxResults: Int = 5, val readTimeoutMillis: Int? = null, val beforeDispatch: suspend (ProviderDispatch) -> Unit = {}, val lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None, val cacheKey: String? = null, val reasoningMaxTokens: Int? = null)`
   - `val hasDocuments: Boolean get()` — Vero se qualche messaggio porta un documento: OpenRouter allora vuole il plugin che li legge.
 - `enum class FinishReason`
-- `data class Usage(val promptTokens: Int, val completionTokens: Int, val totalTokens: Int, val costUsd: Double? = null)`
+- `data class Usage(val promptTokens: Int, val completionTokens: Int, val totalTokens: Int, val costUsd: Double? = null, val cachedPromptTokens: Int? = null, val reasoningTokens: Int? = null)`
+  - `val cachedShare: Double? get()` — La parte dell'ingresso ripresa dalla cache, da 0 a 1; null se il fornitore non l'ha detto o l'ingresso e' vuoto.
   - `operator fun plus(other: Usage): Usage`
-- `data class ChatTurn(val message: Message.Assistant, val finishReason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList())`
+- `data class ChatTurn(val message: Message.Assistant, val finishReason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList(), val servedModel: String? = null)`
 - `sealed interface ChatDelta` — I pezzi di uno stream, nell'ordine in cui arrivano.
   - `data class Text(val text: String) : ChatDelta`
   - `data class ToolCallPart(val index: Int, val id: String?, val name: String?, val argumentsFragment: String?, val thoughtSignature: String? = null) : ChatDelta` — Un frammento di tool call; l'indice tiene insieme i pezzi della stessa chiamata.
   - `data class Raw(val raw: JsonElement) : ChatDelta` — Parti grezze del provider da conservare (thought signature, reasoning_details).
-  - `data class Finish(val reason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList()) : ChatDelta`
+  - `data class Finish(val reason: FinishReason, val usage: Usage?, val rateLimit: RateLimitInfo, val citations: List<Citation> = emptyList(), val servedModel: String? = null) : ChatDelta`
 - `data class Transcript(val text: String, val language: String?)`
 - `data class TranscribeOptions(val model: String, val language: String?, val prompt: String?)`
 - `enum class ModelKind`
@@ -114,6 +115,26 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun openRouter(body: JsonElement?, includeModelsWithoutTools: Boolean = false): ModelCatalogue`
   - `fun preferredFirst(models: List<ModelInfo>, preferred: String): List<ModelInfo>` — Il preferito in testa, poi per contesto decrescente e nome: l'ordine di un elenco da scegliere.
 
+## `engine-ai/ai/provider/ModelProfiles.kt`
+
+- `enum class StructuredOutput` — Come un servizio vuole il JSON del router per una famiglia di modelli (4.0, F9.10d).
+- `enum class ReasoningVisibility` — Come Groq nasconde il ragionamento (4.0, F9.10d): con `reasoning_format`, con `include_reasoning`, o non serve.
+- `data class ModelProfile(val family: String, val reasoning: Map<ReasoningLevel, String>, val thinkingBudget: Map<ReasoningLevel, Int>? = null, val acceptsTemperature: Boolean = true, val structuredOutput: StructuredOutput = StructuredOutput.STRICT_SCHEMA, val reasoningVisibility: ReasoningVisibility = ReasoningVisibility.FORMAT_HIDDEN)` — Come parlare a una famiglia di modelli (4.0, F9.10d). Prima ogni adattatore mandava a tutti i modelli la stessa forma, e quella che un modello non conosceva era un 400 e una riprova, a ogni domanda: `minimal` ai Gemini Pro e ai Flash dal 3.7, il livello del pensiero ai Gemini 2.5 (che vogliono un budget), `reasoning_effort` e lo schema `strict` al router Llama di Groq, `reasoning_format` a gpt-oss.
+  - `fun reasoningValue(level: ReasoningLevel): String?` — Il valore del ragionamento da mandare per [level]; null = il campo non parte.
+  - `fun thinks(level: ReasoningLevel): Boolean` — Vero se con [level] il modello ragiona davvero: allora il tetto d'uscita gli fa posto (`ChatRequest.reasoningMaxTokens`).
+- `object ModelProfiles` — I profili delle famiglie che l'engine conosce (4.0, F9.10d; documentazione dei servizi del 27/11/2026).
+  - `val GROQ_DEFAULT` — Groq per un modello che non si conosce, OpenRouter per tutti (normalizza lui lo sforzo): come prima della 4.0.
+  - `val OPENROUTER`
+  - `fun of(provider: ProviderId, model: String): ModelProfile`
+  - `fun groq(model: String): ModelProfile`
+  - `fun gemini(model: String): ModelProfile`
+- `class RejectedFields(private val capacity: Int = 128)` — I campi che un servizio ha rifiutato, per modello (4.0, F9.10d). Quando un 400 nomina un campo facoltativo, l'adattatore lo toglie e riprova; se la riprova va, il campo si ricorda qui, e la domanda dopo parte gia' senza. Prima il provider si rifaceva a ogni domanda (`ProviderFactory`) e ripagava lo stesso 400: col router di Groq, a ogni domanda.
+  - `fun of(provider: ProviderId, endpoint: String, model: String): Set<String>` — I campi gia' rifiutati da [model] su questo servizio; vuoto se nessuno.
+  - `fun remember(provider: ProviderId, endpoint: String, model: String, fields: Set<String>)` — Ricorda [fields] per [model]: si chiama dopo una riprova riuscita, mai sul solo 400.
+  - `fun clear()`
+  - `companion object`
+    - `fun of(http: AiHttp): RejectedFields` — La memoria del client [http]: tutti i provider costruiti con lo stesso client la condividono.
+
 ## `engine-ai/ai/provider/OpenAiCompatCodec.kt`
 
 - `object OpenAiCompatCodec` — Il dialetto OpenAI delle chat completions, che Groq e OpenRouter parlano entrambi: messaggi, tool, scelte, e le due letture (risposta intera, pezzo di stream). Puro, cosi' i test fissano la forma esatta del JSON che parte e leggono i pezzi registrati che arrivano.
@@ -121,16 +142,19 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun dataUrl(mime: String, bytes: ByteArray): String`
   - `fun tools(tools: List<ToolSpec>): JsonArray`
   - `fun toolChoice(choice: ToolChoice): JsonElement`
-  - `fun responseFormat(schema: JsonObject): JsonObject`
+  - `fun responseFormat(schema: JsonObject, strict: Boolean = true): JsonObject` — Lo schema della risposta; [strict] falso per le famiglie che lo seguono senza farne un vincolo (4.0, F9.10d).
+  - `fun jsonObjectFormat(): JsonObject` — Il JSON e basta, per chi lo schema non lo regge (4.0, F9.10d): la forma la dice il prompt.
   - `fun finishReason(raw: String?, hasToolCalls: Boolean): FinishReason`
   - `fun usage(json: JsonElement?): Usage?`
   - `fun parseCompletion(body: JsonElement?, rateLimit: RateLimitInfo, provider: ProviderId): ChatTurn` — Una risposta intera: il primo `choice`, il suo messaggio, la ragione, l'uso.
+  - `fun servedModel(node: JsonElement?): String?` — Il `model` di una risposta o di un pezzo di stream (4.0, F9.10j): quello che ha risposto davvero, dietro un router.
   - `fun citations(message: JsonElement?): List<Citation>` — Le fonti di una risposta con ricerca web, nei due dialetti: le `annotations` di tipo `url_citation` di OpenRouter, e i `search_results` dentro `executed_tools` di Groq compound. Deduplicate per indirizzo, nell'ordine in cui compaiono.
   - `class StreamState` — Lo stato che uno stream accumula fra un pezzo e l'altro: la ragione, l'uso, i dettagli grezzi, le fonti.
     - `var finish: String?`
     - `var usage: Usage?`
     - `val reasoningDetails`
     - `val citations`
+    - `var model: String?` — Il modello che il servizio dice di usare, dal primo pezzo che lo porta (4.0, F9.10j).
   - `fun parseStreamChunk(payload: String, state: StreamState): List<ChatDelta>` — Un pezzo di stream -> i delta che contiene. Un `error` a stream gia' aperto (Groq lo fa) e un choice con `finish_reason: "error"` (OpenRouter) sono errori, non testo: del server in generale, un [AiError.BadRequest] col suo perche' quando si sa leggere (2.8.0) — il `tool_use_failed` di Groq arriva proprio cosi', a stream aperto.
   - `fun rawFromStream(state: StreamState): JsonObject?` — Le parti grezze da conservare per OpenRouter: i reasoning_details raccolti lungo lo stream.
 
@@ -150,10 +174,12 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `data class OpenRouterKeyInfo(val label: String?, val limitUsd: Double?, val limitRemainingUsd: Double?, val usageUsd: Double?, val usageDailyUsd: Double?, val isFreeTier: Boolean)` — Cosa `GET /key` dice della chiave: crediti, uso, se e' un account senza acquisti.
 - `enum class OpenRouterDataPolicy` — Cosa dire a OpenRouter sull'addestramento, quando si manda una domanda.
-- `open class OpenRouterProvider(http: AiHttp, apiKey: String, private val referer: String, private val title: String, private val fallbackModels: List<String> = emptyList(), private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT) : OpenAiCompatProvider(http, BASE_URL, apiKey)` — OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la privacy), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64 su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
+- `enum class OpenRouterRouting` — Come OpenRouter sceglie il fornitore di un modello (4.0, F9.10d; scelta di Alessio 4 B): l'interruttore «piu' affidabile / piu' economico» delle impostazioni.
+- `open class OpenRouterProvider(http: AiHttp, apiKey: String, private val referer: String, private val title: String, private val fallbackModels: List<String> = emptyList(), private val dataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, private val routing: OpenRouterRouting = OpenRouterRouting.RELIABLE) : OpenAiCompatProvider(http, BASE_URL, apiKey)` — OpenRouter: lo stesso dialetto di Groq piu' il routing (`models` di riserva, `provider` con la privacy e l'ordine dei fornitori), il `reasoning` unificato, l'uso col costo. Le trascrizioni viaggiano in JSON base64 su `/audio/transcriptions`. Il catalogo e' pubblico e grande: lo legge [ModelCatalog].
   - `suspend fun keyInfo(): OpenRouterKeyInfo`
   - `companion object`
     - `const val BASE_URL`
+    - `const val SESSION_ID_MAX` — La lunghezza massima di `session_id` (documentazione di OpenRouter, 27/11/2026).
 
 ## `engine-ai/ai/provider/ProviderAttemptLifecycle.kt`
 
@@ -190,10 +216,12 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-ai/ai/provider/ToolCallAssembler.kt`
 
-- `class ToolCallAssembler(private val idFactory: () -> String = { localCallId() })` — Ricompone le tool call di uno stream. Groq e OpenRouter mandano il nome nel primo pezzo e gli argomenti a frammenti di stringa JSON; Gemini ogni `functionCall` intera in una parte. Qui si accumula per indice e alla fine si parsa una volta: argomenti malformati diventano `{"_raw": "..."}` e il tool rispondera' con un errore leggibile, invece di far cadere il giro.
+- `class ToolCallAssembler(private val idFactory: () -> String = { localCallId() })` — Ricompone le tool call di uno stream. Groq e OpenRouter mandano il nome nel primo pezzo e gli argomenti a frammenti di stringa JSON; Gemini ogni `functionCall` intera in una parte. Qui si accumula per indice e alla fine si parsa una volta: argomenti malformati diventano `{"_raw": "..."}` ([RAW_ARGUMENTS]), invece di far cadere il giro.
   - `fun add(part: ChatDelta.ToolCallPart)`
   - `val isEmpty: Boolean get()`
   - `fun build(): List<ToolCall>`
   - `companion object`
+    - `const val RAW_ARGUMENTS` — La chiave con cui arrivano argomenti che non sono un oggetto JSON (il testo com'era).
     - `fun parseArguments(raw: String): JsonObject`
+    - `fun unreadable(arguments: JsonObject): String?` — Il testo degli argomenti se non erano un oggetto JSON leggibile (4.0, F9.10g); null se lo erano.
     - `fun localCallId(): String` — Un id locale per i provider che non ne danno (Gemini): stile OpenAI, cosi' Groq lo accetta.

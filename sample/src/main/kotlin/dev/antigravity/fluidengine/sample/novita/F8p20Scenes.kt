@@ -178,7 +178,7 @@ private fun NetBackdropPicker(ground: NetBackdrop, onSelect: (NetBackdrop) -> Un
 
 /** La rete della scena: cosa sceglie il segmentato. Nessuna tocca il tablet. */
 private enum class SimulatedNet(val label: String) {
-  Online("In linea"), Offline("Senza rete"), Captive("Wi-Fi senza internet"), VpnDown("VPN, sotto niente"),
+  Online("In linea"), Offline("Senza rete"), Captive("Solo Wi-Fi"), VpnDown("VPN sola"),
 }
 
 /** Un sigillo che non sigilla: la scena mostra la rete, non la cifratura (quella e' di F8.21 e dell'account). */

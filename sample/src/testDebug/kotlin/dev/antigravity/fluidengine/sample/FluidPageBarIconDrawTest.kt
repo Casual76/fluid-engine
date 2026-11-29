@@ -122,8 +122,13 @@ class FluidPageBarIconDrawTest {
     assertIconVisible("b")
   }
 
+  /**
+   * M3b: anche la barra di sempre sta sul piano flottante, e come quella dichiarata non cambia i tasti finché il gesto
+   * indietro non è confermato (D1). Fino a M3 le icone delle due pagine si incrociavano col dito e qui si provava l'icona in
+   * arrivo durante il gesto; ora resta quella della pagina in cima, e l'icona in arrivo compare alla conferma.
+   */
   @Test
-  fun `l'icona in arrivo compare durante il gesto e resta dopo la conferma`() {
+  fun `durante il gesto resta l'icona della pagina in cima e alla conferma arriva l'altra`() {
     show()
     compose.mainClock.autoAdvance = false
     compose.onRoot().performTouchInput {
@@ -132,7 +137,7 @@ class FluidPageBarIconDrawTest {
     }
     compose.mainClock.advanceTimeByFrame()
     assertTrue(compose.runOnIdle { pages.isMoving })
-    assertIconVisible("a")
+    assertIconVisible("b")
     compose.onRoot().performTouchInput { up() }
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()

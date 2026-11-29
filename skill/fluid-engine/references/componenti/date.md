@@ -66,6 +66,10 @@ FluidCalendar(
 - la colonna è la larghezza diviso sette, al più 64 dp; cerchio e riga sono 0,82 della colonna, mai sotto i 44 dp;
 - il giorno scelto ha il cerchio nell'accento al 12% e il numero nell'accento, semibold e più grande del 7%;
 - oggi ha il numero nell'accento senza cerchio; oggi scelto, il cerchio pieno col numero bianco.
+- le iniziali dei giorni (LUN…DOM) sono nel grigio del testo secondario (`onSurfaceVariant`), non nell'inchiostro al
+  30% del selettore di iOS (`tertiaryLabel`): sono le intestazioni delle colonne e servono a scegliere il giorno. Al 30%
+  facevano 1,99:1 in chiaro e 2,49:1 in scuro (4,9:1 in chiaro e 8,3:1 in scuro ora; R5, w4 sol 4). La gerarchia coi numeri la tengono il
+  corpo più piccolo, il semigrassetto e il maiuscolo.
 
 **Il mese cambia col dito.** La pagina segue il dito, nitida (niente sfocatura: la muove il dito), e si posa con
 `FluidDetentInertia` sul mese giusto, al più uno più in là, come una pagina di `UIScrollView`. Oltre `minDate` e
@@ -196,6 +200,8 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
 - In `F8p8DatesUiTest` anche le ruote del mese e dell'anno: il titolo toccato, il mese col dito, l'anno con TalkBack, il
   ritorno alla griglia sul mese scelto, «Riduci movimento», e il popover che di serie resta aperto col giorno scelto e si
   chiude al tocco fuori, e con `closeOnSelection = true` si chiude col giorno.
+- `sample/…/R5C6CalendarWeekdaysTest` (Robolectric, formato telefono): le iniziali dei giorni fanno almeno 4,5:1 in chiaro
+  e in scuro nelle scene «I giorni da giustificare» e «I voti di un periodo».
 - `sample/…/F8p8DatesUiTest` (Robolectric, dito vero): il mese trascinato e lanciato, nessun giorno ricomposto durante il
   gesto, le frecce, TalkBack sui giorni coi segni, i segni che ricompongono solo i giorni toccati, le tre scelte, la
   striscia e il ritorno, «Riduci movimento», la capsula che apre il popover e scrive subito il valore, la ruota della durata, il

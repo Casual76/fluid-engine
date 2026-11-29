@@ -25,6 +25,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -43,6 +44,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
@@ -75,8 +77,9 @@ class FluidLiveBackground private constructor(internal val kind: Int, private va
 object FluidLiveBackgroundDefaults {
   /**
    * Il ritmo dello sfondo: **30 Hz**. Lo sfondo è lentissimo (le onde più svelte fanno un giro in una quarantina di
-   * secondi), e a 30 Hz il passo di un fotogramma è sotto il pixel: non si vede, e il vetro sopra ricampiona la metà
-   * delle volte che a 60 Hz e un quarto che a 120. Scelto il 24 novembre 2026, misura nel rapporto di F8.11.
+   * secondi), e a 30 Hz il passo di un fotogramma è sotto il pixel. Nei fondali con `live` di [FluidScreen] e
+   * [FluidAmbientSurface], il vetro ha un ritmo proprio: a pagina ferma legge lo sfondo un passo su tre a 60 e
+   * 120 Hz di schermo (F7.38). Con [FluidLiveBackgroundCanvas] usato come sorgente del vetro, lo legge a ogni passo.
    */
   const val FrameRateHz: Int = 30
 
@@ -274,44 +277,62 @@ private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEv
       if (glassEvery > 0) state.glassSeconds = state.seconds
       return@LaunchedEffect
     }
-    val periodNanos = 1_000_000_000L / frameRateHz.coerceIn(1, 120)
-    var origin = Long.MIN_VALUE
-    val resumeAt = state.seconds
-    fun secondsAt(now: Long): Float = (((now - origin) / 1e9) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
-    var steps = 0
-    var glassAt = Long.MIN_VALUE
-    while (true) {
-      val stepAt = withFrameNanos { now ->
-        if (origin == Long.MIN_VALUE) origin = now - (resumeAt * 1e9f).toLong()
-        state.seconds = secondsAt(now)
-        state.framesDrawn++
+    runLiveClock(state, frameRateHz, glassEvery) { held() }
+  }
+}
+
+/**
+ * Il ciclo dell'orologio, fuori dalla composizione (R5): lo fa girare [LiveClock], e la prova
+ * `F7p38bLiveClockCadenceTest` con un vsync finto a 30, 60, 90 e 120 Hz. I fotogrammi li chiede all'orologio dei
+ * fotogrammi di chi lo chiama ([withFrameNanos]), e fra un passo e l'altro dorme.
+ */
+internal suspend fun runLiveClock(
+  state: FluidLiveBackgroundState,
+  frameRateHz: Int,
+  glassEvery: Int,
+  held: () -> Boolean,
+) {
+  val periodNanos = 1_000_000_000L / frameRateHz.coerceIn(1, 120)
+  var origin = Long.MIN_VALUE
+  val resumeAt = state.seconds
+  fun secondsAt(now: Long): Float = (((now - origin) / 1e9) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
+  var steps = 0
+  var glassAt = Long.MIN_VALUE
+  while (true) {
+    val stepAt = withFrameNanos { now ->
+      if (origin == Long.MIN_VALUE) origin = now - (resumeAt * 1e9f).toLong()
+      state.seconds = secondsAt(now)
+      state.framesDrawn++
+      now
+    }
+    var spent = 0L
+    if (glassEvery > 0 && ++steps % glassEvery == 0 &&
+      (glassAt == Long.MIN_VALUE || !held() || stepAt - glassAt >= FluidLiveGlass.HeldRefreshMillis * 1_000_000L)
+    ) {
+      // Il passo del vetro in un fotogramma suo, circa a metà del periodo: il passo che si vede non lo aspetta mai.
+      delay(periodNanos * 3 / 10 / 1_000_000)
+      val glassStep = withFrameNanos { now ->
+        state.glassSeconds = secondsAt(now)
+        state.glassFramesDrawn++
+        // Su uno schermo lento (il Tab S9 fermo va a 30 Hz) fra due passi non c'è un fotogramma libero: quello del vetro
+        // è già l'ora del passo visibile, e lo fa lui, invece di spingerlo al fotogramma dopo.
+        if (now - stepAt >= periodNanos * 8 / 10) {
+          state.seconds = state.glassSeconds
+          state.framesDrawn++
+        }
         now
       }
-      var spent = 0L
-      if (glassEvery > 0 && ++steps % glassEvery == 0 &&
-        (glassAt == Long.MIN_VALUE || !held() || stepAt - glassAt >= FluidLiveGlass.HeldRefreshMillis * 1_000_000L)
-      ) {
-        // Il passo del vetro in un fotogramma suo, circa a metà del periodo: il passo che si vede non lo aspetta mai.
-        delay(periodNanos * 3 / 10 / 1_000_000)
-        val glassStep = withFrameNanos { now ->
-          state.glassSeconds = secondsAt(now)
-          state.glassFramesDrawn++
-          // Su uno schermo lento (il Tab S9 fermo va a 30 Hz) fra due passi non c'è un fotogramma libero: quello del vetro
-          // è già l'ora del passo visibile, e lo fa lui, invece di spingerlo al fotogramma dopo.
-          if (now - stepAt >= periodNanos * 8 / 10) {
-            state.seconds = state.glassSeconds
-            state.framesDrawn++
-          }
-          now
-        }
-        glassAt = glassStep
-        // Se il passo visibile l'ha fatto il fotogramma del vetro, il periodo riparte da lì.
-        spent = if (glassStep - stepAt >= periodNanos * 8 / 10) 0L else glassStep - stepAt
-      }
-      // Non si chiede un fotogramma a ogni vsync: si dorme quasi tutto il periodo e si prende il vsync dopo. A 120 Hz il
-      // passo cade fra 27 e 35 ms, a 60 e a 30 Hz su 33,3; il passo del vetro, quando c'è, sta dentro lo stesso periodo.
-      delay(((periodNanos * 8 / 10 - spent) / 1_000_000).coerceAtLeast(0L))
+      glassAt = glassStep
+      val shared = glassStep - stepAt >= periodNanos * 8 / 10
+      // R5 (W1 Sol 5): il passo visibile fatto dal fotogramma del vetro è un passo come gli altri, e conta nei tre. Prima
+      // non contava: a 30 Hz il vetro rileggeva un passo su quattro, ogni 133 ms invece di 100.
+      if (shared) steps++
+      // Se il passo visibile l'ha fatto il fotogramma del vetro, il periodo riparte da lì.
+      spent = if (shared) 0L else glassStep - stepAt
     }
+    // Non si chiede un fotogramma a ogni vsync: si dorme quasi tutto il periodo e si prende il vsync dopo. A 120 Hz il
+    // passo cade fra 27 e 35 ms, a 60 e a 30 Hz su 33,3; il passo del vetro, quando c'è, sta dentro lo stesso periodo.
+    delay(((periodNanos * 8 / 10 - spent) / 1_000_000).coerceAtLeast(0L))
   }
 }
 
@@ -469,20 +490,34 @@ private class CanvasLive(
         drawRect(keep)
       }
       1 -> for (i in 0 until 3) {
-        path.rewind()
-        path.moveTo(0f, height)
-        val steps = 32
-        for (s in 0..steps) {
-          val u = s / steps.toFloat()
-          val h = 0.60f + 0.10f * i +
-            0.035f * sin(u * (3f + i) * PI.toFloat() + seconds * FluidLiveRates.crest(i) + i * 2.1f) +
-            0.012f * sin(u * 9f - seconds * FluidLiveRates.Ripple + i)
-          path.lineTo(u * width, h * height)
-        }
-        path.lineTo(width, height)
-        path.close()
         val color = when (i) { 0 -> colors.c; 1 -> colors.b; else -> colors.a }
-        drawPath(path, color.copy(alpha = (0.20f + 0.09f * i) * (0.80f + 0.25f * colors.dark)))
+          .copy(alpha = (0.20f + 0.09f * i) * (0.80f + 0.25f * colors.dark))
+        // F7.38b · Sotto il punto più basso che la cresta può toccare (le due ampiezze insieme, sul bordo di un pixel) c'è
+        // solo un rettangolo; il tracciato è la fascia sopra. Sul Tab S9 ogni passo delle onde disegnava con la CPU tre
+        // maschere grandi quanto le onde intere (1080 × 1046, 810 e 563: 2,2 ms di caricamento a passo, il passo visibile
+        // a 5,2 ms contro i 2,5 dell'aurora); la fascia è alta un decimo dello schermo, e la sua maschera è circa un quarto
+        // di quelle. Il confine è su un pixel intero: il rettangolo e la fascia si toccano senza cucitura.
+        val floor = if (FluidLiveWaves.band) ceil((0.647f + 0.10f * i) * height + 0.01f).coerceAtMost(height) else height
+        path.rewind()
+        path.moveTo(0f, floor)
+        // R5 (W1 Opus 1) · Le creste sono curve: gli stessi 33 punti, uniti da archi (ogni punto è il controllo di un arco
+        // fra i punti medi dei due tratti accanto). Prima erano 32 tratti dritti, con spigoli fino a 35° sul telefono.
+        var x0 = 0f
+        var y0 = waveHeight(i, 0f, seconds) * height
+        path.lineTo(x0, y0)
+        for (s in 1..WaveSteps) {
+          val u = s / WaveSteps.toFloat()
+          val x1 = u * width
+          val y1 = waveHeight(i, u, seconds) * height
+          if (s == 1) path.lineTo((x0 + x1) / 2f, (y0 + y1) / 2f) else path.quadraticTo(x0, y0, (x0 + x1) / 2f, (y0 + y1) / 2f)
+          x0 = x1
+          y0 = y1
+        }
+        path.lineTo(x0, y0)
+        path.lineTo(width, floor)
+        path.close()
+        drawPath(path, color)
+        if (floor < height) drawRect(color, topLeft = Offset(0f, floor), size = Size(width, height - floor))
       }
       else -> {
         drawRect(sky)
@@ -499,7 +534,24 @@ private class CanvasLive(
     }
   }
 
+  /** L'altezza della cresta [i] nel punto [u] (0–1 della larghezza), in frazioni dello schermo: al più 0,047 dalla base. */
+  private fun waveHeight(i: Int, u: Float, seconds: Float): Float =
+    0.60f + 0.10f * i +
+      0.035f * sin(u * (3f + i) * PI.toFloat() + seconds * FluidLiveRates.crest(i) + i * 2.1f) +
+      0.012f * sin(u * 9f - seconds * FluidLiveRates.Ripple + i)
+
   private companion object {
     const val StarCount = 90
+
+    /** I tratti di ogni cresta: 32, cioè 33 punti. */
+    const val WaveSteps = 32
   }
+}
+
+/**
+ * F7.38b · Le onde disegnate come una fascia col tracciato sopra un rettangolo ([band], di serie) o come un tracciato solo
+ * fino al fondo. Lo stesso disegno al pixel (la prova `R5c8GlassAndLiveTest` li confronta); solo la prova lo spegne.
+ */
+internal object FluidLiveWaves {
+  @Volatile var band: Boolean = true
 }

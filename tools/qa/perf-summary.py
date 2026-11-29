@@ -660,29 +660,39 @@ def session_apks(folder: Path, rows: list[dict]) -> list[str]:
     return order
 
 
+def duplicate_attempts(folders, valid_for_summary):
+    """La stessa scelta per sessione e fasi: prima corsa conclusa con dati validi per il riepilogo."""
+    by_round = {}
+    for path in folders:
+        meta = read_meta(path / "meta.txt")
+        key = (meta.get("giro"), meta.get("scenario"), meta.get("apk"))
+        if meta.get("esito") == "valida" and all(key):
+            order = (meta.get("fine") or "~", meta.get("inizio") or "~", path.name)
+            by_round.setdefault(key, []).append((order, path))
+
+    duplicates = {}
+    for attempts in by_round.values():
+        if len(attempts) < 2:
+            continue
+        paths = [path for _, path in sorted(attempts)]
+        # Fasi può usare una traccia anche in assenza di un riepilogo gfxinfo valido.
+        kept = next((path for path in paths if valid_for_summary(path)), paths[0])
+        for path in paths:
+            if path != kept:
+                duplicates[path] = f"tentativo duplicato del giro, conservato {kept.name}"
+    return duplicates
+
+
 def summarize_session(folder: Path, options: RunOptions) -> tuple[list[dict], str]:
     runs_root = folder / "corse"
     run_folders = sorted(p for p in (runs_root.iterdir() if runs_root.exists() else []) if p.is_dir())
-    rows = [summarize_run(p, options) for p in run_folders]
-    # Un archivio ripreso con il vecchio pilota può avere due tentativi validi dello stesso giro.
-    by_round: dict[tuple[str, str, str], list[tuple[Path, dict]]] = {}
-    for path, row in zip(run_folders, rows):
-        key = (row["giro"], row["scenario"], row["apk"])
-        if row["valida"] == "si" and all(key):
-            by_round.setdefault(key, []).append((path, row))
-    for attempts in by_round.values():
-        if len(attempts) == 1:
-            continue
-
-        def completed(attempt: tuple[Path, dict]) -> tuple[str, str, str]:
-            path, _ = attempt
-            meta = read_meta(path / "meta.txt")
-            return (meta.get("fine") or "~", meta.get("inizio") or "~", path.name)
-
-        kept, *duplicates = sorted(attempts, key=completed)
-        for _, row in duplicates:
+    summaries = {p: summarize_run(p, options) for p in run_folders}
+    for path, reason in duplicate_attempts(run_folders, lambda p: summaries[p]["valida"] == "si").items():
+        row = summaries[path]
+        if row["valida"] == "si":
             row["valida"] = "no"
-            row["motivo"] = f"tentativo duplicato del giro, conservato {kept[0].name}"
+            row["motivo"] = reason
+    rows = list(summaries.values())
     apks = session_apks(folder, rows)
     scenarios: list[str] = []
     for row in rows:

@@ -872,8 +872,11 @@ class ShareInDemoActivity : ComponentActivity() {
           state = state,
           destinations = ArrivalDestinations,
           onSave = { destination, content ->
-            withContext(Dispatchers.IO) { ArrivalsStore.save(this@ShareInDemoActivity, destination, content) }
-            FluidShareInShortcuts.publish(this@ShareInDemoActivity, destination, ShareInDemoActivity::class.java, ArrivalShareCategory)
+            // R5: il salvataggio puo' finire dopo una ricreazione dell'attivita' (sta nella sessione dell'arrivo): lavora
+            // col Context dell'applicazione, non con questa attivita'.
+            val app = applicationContext
+            withContext(Dispatchers.IO) { ArrivalsStore.save(app, destination, content) }
+            FluidShareInShortcuts.publish(app, destination, ShareInDemoActivity::class.java, ArrivalShareCategory)
           },
           onClose = { finish() },
           title = "Fluid Glass",

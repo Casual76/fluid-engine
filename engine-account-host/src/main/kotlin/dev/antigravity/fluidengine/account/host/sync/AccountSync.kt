@@ -32,6 +32,7 @@ import dev.antigravity.fluidengine.sync.SyncSnapshotRelay
 import dev.antigravity.fluidengine.sync.SyncSpaceId
 import dev.antigravity.fluidengine.sync.SyncSpaceReport
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -63,8 +64,16 @@ class AccountSyncRelay(
   private val client: AccountServerClient,
   private val token: suspend () -> String,
   private val collection: String,
+  private val allowBlobs: Boolean,
   private val currentEpoch: () -> Int,
 ) : SyncSnapshotRelay {
+
+  constructor(
+    client: AccountServerClient,
+    token: suspend () -> String,
+    collection: String,
+    currentEpoch: () -> Int,
+  ) : this(client, token, collection, false, currentEpoch)
 
   override suspend fun pull(space: SyncSpaceId, since: Long, limit: Int): SyncPullResult =
     readPage(since, limit, rescan = false)
@@ -74,16 +83,18 @@ class AccountSyncRelay(
 
   private suspend fun readPage(since: Long, limit: Int, rescan: Boolean): SyncPullResult = guard {
     val query = "since=$since&limit=$limit" + if (rescan) "&rescan=1" else ""
-    val r = client.call("GET", "/v1/sync/$collection?$query", token = token())
+    val access = token()
+    val r = client.call("GET", "/v1/sync/$collection?$query", token = access)
     val serverTime = client.serverNow()
     if (r.optionalBoolean("cursorExpired") == true) return@guard SyncPullResult.CursorExpired(serverTime)
-    val rows = r.array("records").map(::rowOf)
+    val rows = r.array("records").map { rowOf(it, access) }
     val next = r.number("next")
     val checkpoint = maxOf(r.number("checkpoint") ?: since, rows.maxOfOrNull { it.seq } ?: since)
     SyncPullResult.Rows(rows, next ?: checkpoint, hasMore = next != null, serverTimeMillis = serverTime)
   }
 
   override suspend fun push(space: SyncSpaceId, batch: SyncPushBatch): SyncPushResult = guard {
+    val blobs = mutableMapOf<String, ByteArray>()
     val body = buildJsonObject {
       putJsonArray("changes") {
         for (c in batch.changes) addJsonObject {
@@ -91,31 +102,55 @@ class AccountSyncRelay(
           put("baseVersion", c.baseVersion)
           put("deleted", c.deleted)
           put("keyVersion", c.payload?.keyVersion ?: currentEpoch())
-          if (!c.deleted) c.payload?.let { put("ciphertext", PampaBase64.encode(it.bytes)) }
+          if (!c.deleted) c.payload?.let {
+            val bytes = it.bytes
+            if (allowBlobs && bytes.size > InlineMaxBytes) {
+              if (bytes.size > BlobMaxBytes) throw SyncRelayException(SyncFailure.Rejected("blob_size", "riga oltre 10 MB"))
+              blobs[c.recordId] = bytes
+              put("blobSize", bytes.size)
+              put("blobSha256", PampaBase64.encode(MessageDigest.getInstance("SHA-256").digest(bytes)))
+            } else {
+              put("ciphertext", PampaBase64.encode(bytes))
+            }
+          }
         }
       }
     }
-    val r = client.call("POST", "/v1/sync/$collection", body, token(), mapOf(AccountHeaders.IDEMPOTENCY_KEY to batch.idempotencyKey))
+    val access = token()
+    val r = client.call("POST", "/v1/sync/$collection", body, access, mapOf(AccountHeaders.IDEMPOTENCY_KEY to batch.idempotencyKey))
     val seq = r.number("seq") ?: 0L
-    fun accepted(key: String) = r.array(key).map {
+    suspend fun accepted(key: String) = r.array(key).map {
       val row = it as? JsonObject ?: unreadableResponse()
       val version = row.number("version")?.takeIf { it > 0 } ?: unreadableResponse()
-      SyncAccepted(row.recordId(), version, seq)
+      val id = row.recordId()
+      if (row.optionalBoolean("uploadBlob") == true) {
+        val bytes = blobs[id] ?: unreadableResponse()
+        val uploaded = client.upload("PUT", blobPath(id, version), bytes, access)
+        if (uploaded.optionalBoolean("ready") != true) unreadableResponse()
+      }
+      SyncAccepted(id, version, seq)
     }
-    SyncPushResult(accepted("accepted") + accepted("applied"), r.array("conflicts").map(::rowOf), client.serverNow())
+    SyncPushResult(accepted("accepted") + accepted("applied"), r.array("conflicts").map { rowOf(it, access) }, client.serverNow())
   }
 
-  private fun rowOf(value: JsonElement): SyncRemoteRow {
+  private suspend fun rowOf(value: JsonElement, access: String): SyncRemoteRow {
     val row = value as? JsonObject ?: unreadableResponse()
-    if (row["blob"] != null && row["blob"] !is JsonNull) {
-      throw SyncRelayException(SyncFailure.Rejected("blob", "riga grande in una raccolta che non ne usa"))
-    }
     val deleted = row.optionalBoolean("deleted") ?: unreadableResponse()
     val version = row.number("version")?.takeIf { it > 0 || deleted } ?: unreadableResponse()
     val seq = row.number("seq") ?: unreadableResponse()
     val keyVersion = row.number("keyVersion")?.takeIf { it in 1..Int.MAX_VALUE.toLong() } ?: unreadableResponse()
+    val id = row.recordId()
     val ciphertext = row["ciphertext"]
     val payload = when {
+      row["blob"] != null && row["blob"] !is JsonNull -> {
+        if (!allowBlobs) throw SyncRelayException(SyncFailure.Rejected("blob", "riga grande in una raccolta che non ne usa"))
+        val blob = row["blob"] as? JsonObject ?: unreadableResponse()
+        val size = blob.number("size")?.takeIf { it in (InlineMaxBytes + 1L)..BlobMaxBytes.toLong() } ?: unreadableResponse()
+        if (blob.optionalBoolean("ready") != true) throw SyncRelayException(SyncFailure.RetryLater(2_000L))
+        val bytes = client.download(blobPath(id, version), access)
+        if (bytes.size.toLong() != size) unreadableResponse()
+        SyncSealedPayload(bytes, keyVersion.toInt())
+      }
       deleted && (ciphertext == null || ciphertext is JsonNull) -> null
       ciphertext is JsonPrimitive && ciphertext.isString -> try {
         SyncSealedPayload(PampaBase64.decode(ciphertext.content), keyVersion.toInt())
@@ -124,7 +159,18 @@ class AccountSyncRelay(
       }
       else -> unreadableResponse()
     }
-    return SyncRemoteRow(row.recordId(), version, deleted, payload, seq)
+    return SyncRemoteRow(id, version, deleted, payload, seq)
+  }
+
+  private fun blobPath(recordId: String, version: Long): String {
+    if (!BlobRecordId.matches(recordId)) unreadableResponse()
+    return "/v1/sync/$collection/$recordId/blob/$version"
+  }
+
+  private companion object {
+    const val InlineMaxBytes = 64 * 1024
+    const val BlobMaxBytes = 10 * 1024 * 1024
+    val BlobRecordId = Regex("[A-Za-z0-9_-]{1,128}")
   }
 
   private fun JsonObject.array(key: String): JsonArray = this[key] as? JsonArray ?: unreadableResponse()

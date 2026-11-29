@@ -26,14 +26,14 @@ d'avvio di Android non si tocca.
 | un passo del benvenuto che chiede un permesso | `FluidWelcomePage(…, content = { … un tasto con rememberFluidPermission … })` |
 | un tasto che ha bisogno di un permesso | `val mic = rememberFluidPermission(FluidPermission.Microphone, reason = "…", onGranted = { … })`, `FluidButton(…, onClick = { mic.request() }, modifier = Modifier.fluidPermissionSource(mic))` |
 | le foto «solo alcune» di Android 14 | `FluidPermission.Photos`: lo stato `Partial` fa partire l'azione; `requestMore()` riapre la scelta |
-| uno sfondo animato dietro un onboarding, un traguardo, l'assistente vuoto | `FluidScreen(ambient = FluidAmbient(tono, motivo, live = FluidLiveBackground.Aurora))`, o `FluidLiveBackgroundCanvas` in un `Box` |
+| uno sfondo animato dietro un onboarding, un traguardo, l'assistente vuoto | `FluidScreen(ambient = FluidAmbient(tono, live = FluidLiveBackground.Aurora))`, o `FluidLiveBackgroundCanvas` in un `Box` |
 | la finestra del colore giusto prima del primo disegno | `android:theme="@style/Theme.Fluid"` (o un tema figlio) e `fluidFirstFrame()` in `onCreate`, prima di `setContent` |
 | lo stesso, lasciando la schermata d'avvio di Android com'è di sistema | `android:theme="@style/Theme.Fluid.SystemSplash"` e `fluidFirstFrame()` |
 | la struttura della pagina subito e il contenuto quando arriva | `FluidScreen` + `FluidContentState(stato, loading = { FluidSkeletonList() })` ([contenuto-righe-liste.md](contenuto-righe-liste.md)) |
 | **non così**: una schermata d'avvio dell'engine che trattiene l'icona, un'uscita animata dall'avvio | la schermata d'avvio resta di Android (nota di Alessio, 24 novembre 2026) |
 | **non così**: uno sfondo vivo in una pagina di tutti i giorni | solo pagine speciali: distrae e consuma |
-| il sottotitolo sopra lo sfondo vivo | ci pensa `FluidScreen` (R4): con `ambient.live` il sottotitolo prende l'inchiostro pieno all'85% invece del grigio del tema, che sui colori dell'aurora scendeva a 1,8–2:1 |
-| le voci di un segmentato sopra lo sfondo vivo | ci pensano `FluidScreen` e `FluidAmbientSurface` (F8.28): con `live` le voci non scelte prendono l'inchiostro pieno, come in iOS 26 (sull'aurora da 1,6–2,3:1 a 3,2–4,7:1 in scuro, da 2,8–3,3:1 a 9,4–11,3:1 in chiaro). Uno sfondo vivo dipinto a mano dietro il canvas (`FluidLiveBackgroundCanvas` in un `Box`) l'engine non lo vede: lì restano grigie ([controlli.md](controlli.md)) |
+| il sottotitolo sopra lo sfondo vivo | ci pensano `FluidScreen` e `FluidAmbientSurface` (R4, R5): con `live`, sia della pagina sia del fondale di tutta la finestra (le pagine a più colonne), il sottotitolo prende l'inchiostro pieno all'85% invece del grigio del tema, che sui colori dell'aurora scendeva a 1,8–2:1; lo stesso il titolo grande di una lista dell'app (`FluidCollapsingTitle`) |
+| le voci di un segmentato sopra lo sfondo vivo | non serve niente (F8.28, R5): le voci non scelte hanno sempre l'inchiostro pieno, come in iOS 26, anche sotto uno sfondo vivo dipinto a mano (sull'aurora da 1,6–2,3:1 a 3,2–4,7:1 in scuro, da 2,8–3,3:1 a 9,4–11,3:1 in chiaro) ([controlli.md](controlli.md)) |
 
 ## Il benvenuto e le novità: `FluidWelcomeSheet`, `rememberFluidWelcomeState`
 
@@ -126,19 +126,28 @@ d'avvio di Android non si tocca.
   quindi ogni onda fa giri interi e il ritorno a zero non si vede (R2; con 30 minuti gli aloni saltavano).
 - **Il costo.** Il Canvas della piattaforma (gradienti e tracciati costruiti una volta per misura; niente AGSL, quindi
   niente compilatore né verdetti della sonda), nessuna allocazione e nessuna ricomposizione per fotogramma (il tempo si
-  legge nel disegno), e il tempo avanza a **30 Hz** (`FluidLiveBackgroundDefaults.FrameRateHz`),
-  non a ogni vsync: sotto il vetro è una sorgente che cambia, e così il vetro ricampiona un quarto delle volte che a 120 Hz.
-  Le misure sono nel rapporto di F8.11.
+  legge nel disegno). Lo sfondo visibile avanza a **30 Hz** (`FluidLiveBackgroundDefaults.FrameRateHz`).
+  Nei fondali con `live` il vetro usa un ritmo proprio, descritto al punto seguente. Le misure sono nei rapporti di
+  F8.11 e F7.38.
 - **Il vetro sopra, un passo su tre (F7.38).** Ogni volta che la sorgente cambia si rifà **tutto** il vetro della pagina:
   le catture dei gruppi e del segmentato con le loro sfocature, il corpo della lista che le contiene, la barra. Sul Tab S9
   erano circa 10 ms di RenderThread a passo, con la CPU fredda fra un passo e l'altro, e la pagina perdeva 245 fotogrammi
   su 390 in 10 s. Così `FluidScreen` e `FluidAmbientSurface` con `live` tengono lo sfondo in due strati: quello che si
-  vede avanza a 30 Hz, quello che il vetro campiona (registrato e non mostrato) **un passo su tre**, 10 Hz, in un
-  fotogramma suo a metà fra due passi visibili; mentre la lista scorre non si rilegge (al più una volta al secondo). Sotto
-  la smerigliatura un passo di 3–7 pixel ogni 100 ms non si vede. Nessuna memoria in più: lo strato che si vede non è
-  fuori schermo. **Messo a mano** (`FluidLiveBackgroundCanvas` in un `Box` sotto un `glassBackdropSource`, come la scena
+  vede avanza a 30 Hz. A pagina ferma, su uno schermo a 60 o 120 Hz, quello che il vetro campiona (registrato e non
+  mostrato) avanza **un passo su tre**, circa 10 Hz, in un fotogramma fra due passi visibili. Mentre la lista scorre
+  il vetro lo rilegge al più una volta al secondo. Sotto la smerigliatura un passo di 3–7 pixel ogni 100 ms non si vede.
+  Lo strato visibile disegna direttamente sullo schermo, senza usare memoria in più. **Messo a mano** (`FluidLiveBackgroundCanvas` in un `Box` sotto un `glassBackdropSource`, come la scena
   «traguardo») il vetro lo rilegge a ogni passo: sotto il vetro si usa il fondale. Le maschere degli angoli continui nei
   gruppi (16 a passo sul tablet, 1,5–1,8 ms) le toglie F7.37.
+- **Su uno schermo a 30 Hz** (il Tab S9 fermo) fra due passi non c'è un fotogramma libero: quello del vetro fa anche il
+  passo che si vede, e **conta nei tre** (R5): il vetro resta a 10 Hz. Prima non contava, e il vetro rileggeva ogni 133 ms
+  (`F7p38bLiveClockCadenceTest`, con un vsync a griglia a 30, 60, 90 e 120 Hz).
+- **Le onde (F7.38b, R5).** Le creste sono **curve**: gli stessi 33 punti uniti da archi fra i punti medi dei tratti
+  (prima 32 tratti dritti, con spigoli fino a 35° sul telefono). E si disegnano come una **fascia** col tracciato sopra un
+  rettangolo: Android disegna con la CPU una maschera per ogni tracciato che cambia, e sul Tab S9 erano tre maschere grandi
+  quanto le onde intere a ogni passo (1080 × 563–1046, 2,2 ms di caricamento; il passo visibile delle onde costava 5,2 ms
+  contro i 2,5 dell'aurora). La fascia è alta un decimo dello schermo; il confine sta su un pixel intero e al pixel è lo
+  stesso disegno.
 
 ## Il primo fotogramma pronto: `Theme.Fluid`, `fluidFirstFrame()`
 

@@ -61,7 +61,10 @@ data class FluidGridPresetStrings(
   val error: String = "Impossibile leggere le celle",
   val retry: String = "Riprova",
   val sheets: String = "Fogli",
-  val sheet: (name: String, current: Int, count: Int) -> String = { name, current, count -> "$name, foglio $current di $count" },
+  /** R5: con un foglio solo il nome e basta, come «1 di 1» del visore (R4): prima TalkBack diceva «…, foglio 1 di 1». */
+  val sheet: (name: String, current: Int, count: Int) -> String = { name, current, count ->
+    if (count <= 1) name else "$name, foglio $current di $count"
+  },
   val row: (row: Int) -> String = { "Riga $it" },
   val scrollEnd: String = "Colonne successive",
   val scrollStart: String = "Colonne precedenti",

@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.OpenRouterDataPolicy
+import dev.antigravity.fluidengine.ai.provider.OpenRouterRouting
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -34,8 +35,15 @@ object AiDefaults {
   const val GROQ_CHAT = "qwen/qwen3.8-27b"
   const val GROQ_STT = "whisper-large-v3"
 
-  /** Lo stadio 1 su Groq gira su un modello piccolo: i limiti di Groq sono per modello. */
-  const val GROQ_CLASSIFIER = "llama-3.1-8b-instant"
+  /**
+   * Lo stadio 1 su Groq gira su un modello piccolo: i limiti di Groq sono per modello. Dalla 4.0 (F9.10j) e' gpt-oss 20B:
+   * `llama-3.1-8b-instant` Groq l'ha spento il 16/08/2026 per i piani gratuito e Developer (pagina «Deprecations», che
+   * indica proprio gpt-oss 20B come sostituto), e il banco vero del 29/11 ha avuto un 404 a ogni chiamata del router. Fra
+   * i modelli che Groq offre oggi e' il piu' piccolo che sa fare il router: veloce (~1.000 gettoni al secondo), schema
+   * JSON stretto, 131k di contesto, quota sua. Gli altri piccoli no: `allam-2-7b` e' per l'arabo con 4k di contesto,
+   * `llama-prompt-guard-2` e `gpt-oss-safeguard-20b` sono classificatori di sicurezza, non modelli di chat.
+   */
+  const val GROQ_CLASSIFIER = "openai/gpt-oss-20b"
   const val GEMINI_CHAT = "gemini-3.6-flash"
   const val GEMINI_STT = "gemini-3.5-transcribe"
   const val GEMINI_CLASSIFIER = "gemini-3.5-flash-lite"
@@ -45,15 +53,27 @@ object AiDefaults {
   const val OPENROUTER_CHAT_FALLBACK = "google/gemini-3.6-flash"
 
   /**
+   * Il router dei modelli gratuiti di OpenRouter («Free Models Router», 4.0, F9.10j): un id del catalogo come gli altri, ma
+   * a ogni richiesta OpenRouter sceglie a caso un gratuito che regge quello che la richiesta chiede (strumenti, immagini,
+   * JSON strutturato). La risposta dice quale nel suo `model`: l'engine lo scrive in `ModelUse.model` e in
+   * `AiUsageEvent.servedModel`. Il modello puo' cambiare da un giro all'altro della stessa domanda.
+   */
+  const val OPENROUTER_FREE_ROUTER = "openrouter/free"
+
+  /**
    * I gratuiti di OpenRouter che si preferiscono, in ordine, quando ci sono nel catalogo
    * (2026-09-07, rivisti nella 1.29.0). Il tetto giornaliero del gratuito e' lo stesso per
    * qualunque modello, quindi conviene il piu' capace: per la chat uno svelto ma grosso, per il
    * profondo il piu' capace che veda immagini e legga documenti, per il router uno leggero ma non
    * stupido. Quando nessuno c'e' piu', decide l'euristica di
    * [dev.antigravity.fluidengine.ai.provider.OpenRouterCatalog].
+   *
+   * Dalla 4.0 (F9.10j, scelta di Alessio del 29/11) la chat parte da [OPENROUTER_FREE_ROUTER], e i due MiniMax gratuiti
+   * che erano in testa (OpenRouter non li offre piu') sono tolti. Il profondo resta una lista: deve essere un modello piu'
+   * capace della chat e sempre lo stesso, e un gratuito a caso puo' essere il piu' piccolo del catalogo.
    */
-  val OPENROUTER_CHAT_PREFERRED = listOf("minimax/minimax-m3:free", "minimax/minimax-m2.7:free", "nvidia/nemotron-3.5-lightning:free")
-  val OPENROUTER_DEEP_PREFERRED = listOf("minimax/minimax-m3:free", "nvidia/nemotron-3-ultra-550b-a55b:free")
+  val OPENROUTER_CHAT_PREFERRED = listOf(OPENROUTER_FREE_ROUTER, "nvidia/nemotron-3.5-lightning:free")
+  val OPENROUTER_DEEP_PREFERRED = listOf("nvidia/nemotron-3-ultra-550b-a55b:free")
   val OPENROUTER_CLASSIFIER_PREFERRED = listOf("google/gemma-4-26b-a4b-it:free", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free")
 
   /**
@@ -134,6 +154,12 @@ data class AiSettings(
    * questo, non [enabled].
    */
   val enabledChosen: Boolean = false,
+  /**
+   * Come OpenRouter sceglie il fornitore (4.0, F9.10d): l'interruttore «piu' affidabile / piu' economico». Di serie il piu'
+   * affidabile, che lascia a OpenRouter l'instradamento di qualita' per gli strumenti; prima della 4.0 era sempre il prezzo.
+   * In coda, per non spostare chi costruisce [AiSettings] per posizione.
+   */
+  val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
 ) {
   fun chatModel(provider: ProviderId): String? = chatModels[provider] ?: AiDefaults.chatModel(provider)
   fun sttModel(provider: ProviderId): String = sttModels[provider] ?: AiDefaults.sttModel(provider)
@@ -169,6 +195,8 @@ data class AiSettingsDefaults(
   val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT,
   val chatOrder: List<ProviderId> = ProviderId.defaultOrder,
   val sttOrder: List<ProviderId> = ProviderId.defaultOrder,
+  /** L'interruttore di OpenRouter finche' l'utente non sceglie (4.0, F9.10d): il piu' affidabile. */
+  val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
 )
 
 private val Context.aiSettingsStore: DataStore<Preferences> by preferencesDataStore(
@@ -251,6 +279,9 @@ class AiSettingsStore(
     edit { it[OpenRouterFallbacks] = models.take(2).joinToString("\n") }
 
   suspend fun setOpenRouterDataPolicy(policy: OpenRouterDataPolicy) = edit { it[OpenRouterDataPolicyKey] = policy.name }
+
+  /** L'interruttore «piu' affidabile / piu' economico» di OpenRouter (4.0, F9.10d). */
+  suspend fun setOpenRouterRouting(routing: OpenRouterRouting) = edit { it[OpenRouterRoutingKey] = routing.name }
   suspend fun setThinking(level: ThinkingLevel) = edit { it[Thinking] = level.name }
   suspend fun setSpeakReplies(speak: Boolean) = edit { it[SpeakReplies] = speak }
   suspend fun setActionsEnabled(enabled: Boolean) = edit { it[ActionsEnabled] = enabled }
@@ -280,6 +311,8 @@ class AiSettingsStore(
       ?: defaults.openRouterDataPolicy,
     thinking = this[Thinking]?.let { name -> ThinkingLevel.entries.firstOrNull { it.name == name } }
       ?: defaults.thinking,
+    openRouterRouting = this[OpenRouterRoutingKey]?.let { name -> OpenRouterRouting.entries.firstOrNull { it.name == name } }
+      ?: defaults.openRouterRouting,
     speakReplies = this[SpeakReplies] ?: defaults.speakReplies,
     actionsEnabled = this[ActionsEnabled] ?: defaults.actionsEnabled,
     consentAcceptedAtMillis = this[ConsentAt],
@@ -300,6 +333,7 @@ class AiSettingsStore(
     private val SttOrder = stringPreferencesKey("stt_order")
     private val OpenRouterFallbacks = stringPreferencesKey("openrouter_fallbacks")
     private val OpenRouterDataPolicyKey = stringPreferencesKey("openrouter_data_policy")
+    private val OpenRouterRoutingKey = stringPreferencesKey("openrouter_routing")
     private val Thinking = stringPreferencesKey("thinking")
     private val SpeakReplies = booleanPreferencesKey("speak_replies")
     private val ActionsEnabled = booleanPreferencesKey("actions_enabled")

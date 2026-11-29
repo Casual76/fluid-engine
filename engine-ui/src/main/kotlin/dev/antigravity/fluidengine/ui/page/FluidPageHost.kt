@@ -40,7 +40,11 @@ import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.glassContentBlurEffect
 import dev.antigravity.fluidengine.ui.fluid.glassSurface
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
+import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.layout.LayoutCoordinates
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -471,6 +475,12 @@ internal fun <K : Any> FluidPageHostImpl(
       .fluidPageBackSwipe(state)
       .verticalPageInput(state),
   ) {
+    // M3b: le pagine come stanno sullo schermo (sagoma, scala, facce dello zoom), registrate solo se qualcuno le legge.
+    // È il fondale della barra durante uno zoom (vedi `FluidAnchoredBar`, parametro `stack`): a riposo e nei passi di
+    // sempre nessuno lo legge, e non costa niente. `fillMaxSize`, come le pagine: un host senza misura fissa si misura
+    // ancora su di loro (con `matchParentSize` si stringeva all'altezza della barra).
+    val stack = rememberGlassBackdrop()
+    Box(Modifier.fillMaxSize().glassBackdropSource(stack)) {
     // L'ordine e' quello del disegno: sotto, poi sopra. Le chiavi tengono la composizione di una
     // pagina quando passa da sopra a sotto o viceversa.
     val glass = state.growing
@@ -507,11 +517,13 @@ internal fun <K : Any> FluidPageHostImpl(
       }
     }
     if (state.zoom != null) SharedPageOverlay(state, Modifier.matchParentSize())
+    } // M3b: fine delle pagine registrate in `stack`.
     // Sopra le pagine, sotto la chrome dell'app: una barra per host, ferma mentre le pagine passano.
     BlackMediaAppearance(upper?.let { state.ownPageBackground[it] } == Color.Black) {
       FluidAnchoredBar(state = state, registry = barRegistry,
         lowerKey = if (entering == null) lower else state.lower,
-        upperKey = if (entering == null) upper else state.upper)
+        upperKey = if (entering == null) upper else state.upper,
+        stack = remember(stack, state) { GlassBackdropState(FluidPageStackBackdrop(stack.backdrop, state), null, stack.blurRadius) })
     }
   }
 }
@@ -638,6 +650,35 @@ private class PageScopeImpl(
 ) : FluidPageScope {
   override val isCovered: Boolean get() = covered.value
   override val isFront: Boolean get() = front.value
+}
+
+/**
+ * M3b · Le pagine dell'host come stanno sullo schermo ([inner], registrate da `FluidPageHost`), come le legge la barra
+ * durante uno zoom. La registrazione non si sposta (l'host sta fermo) mentre dentro le pagine si muovono coi loro layer:
+ * un vetro che la campiona non vedrebbe un motivo per rifare la cattura, e mostrerebbe le pagine di un fotogramma prima
+ * (in Robolectric si vedeva). Come la lettura delle due registrazioni al loro offset vivo che sostituisce: [drawBackdrop]
+ * legge la sagoma dello zoom (cambia a ogni fotogramma, e chi cattura si ridisegna con lei) e [layerSources] è vuoto
+ * («non so dire»: chi campiona rifà la cattura a ogni disegno). [forEachPart] porta ai lettori la registrazione su
+ * richiesta di [inner].
+ */
+private class FluidPageStackBackdrop(private val inner: Backdrop, private val state: FluidPageHostState) : Backdrop {
+  override val isCoordinatesDependent: Boolean get() = inner.isCoordinatesDependent
+
+  override fun isReadyToSample(): Boolean = inner.isReadyToSample()
+
+  override fun forEachPart(block: (Backdrop) -> Unit) {
+    block(this)
+    inner.forEachPart(block)
+  }
+
+  override fun DrawScope.drawBackdrop(
+    density: Density,
+    coordinates: LayoutCoordinates?,
+    layerBlock: (GraphicsLayerScope.() -> Unit)?,
+  ) {
+    state.zoomShape()
+    with(inner) { drawBackdrop(density, coordinates, layerBlock) }
+  }
 }
 
 /** Registra il fondo dopo la sfocatura e il velo: anche la lente vede la pagina sottostante già attenuata. */

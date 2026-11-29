@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,17 +22,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
-import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationDialog
 import dev.antigravity.fluidengine.ui.fluid.FluidPickerOption
 import dev.antigravity.fluidengine.ui.fluid.FluidPickerRow
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
@@ -41,8 +47,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
-import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
-import dev.antigravity.fluidengine.ui.fluid.icons.Link
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -109,8 +113,9 @@ data class FluidConnectorsLabels(
  * nei pop-up.
  *
  * **Gli strumenti** (R4, D1, scelta A di Alessio) sono una riga ciascuno, in una lista pigra: un servizio ne puo'
- * avere fino a [McpClient.MAX_TOOLS], e se ne compongono solo quelli in vista. La riga ha l'icona del connettore
- * e un nome breve e umano ([mcpToolDisplayName]: il titolo del servizio o il nome tecnico reso leggibile), mai la
+ * avere fino a [McpClient.MAX_TOOLS], e se ne compongono solo quelli in vista. La riga ha un nome breve e umano
+ * ([mcpToolDisplayName]: il titolo del servizio o il nome tecnico reso leggibile), senza icona (R5, scelta B di Alessio
+ * del 29/11: come le liste di interruttori di iOS), mai la
  * descrizione che il servizio scrive per il modello (risposta di Alessio: la persona vede solo «che cosa si usa»);
  * a destra la regola, e al tocco un pop-up con le scelte (`FluidPickerRow`), come le righe di Impostazioni › Privacy
  * di iOS. TalkBack legge il nome e la regola. Nessun controllo di vetro per riga. Il pop-up passa dall'host dei modali alla
@@ -124,6 +129,12 @@ data class FluidConnectorsLabels(
  *
  * Il dettaglio di un connettore si apre nella stessa pagina e si chiude col back. Con «Riduci movimento»
  * il segno di lavoro e' una parola ferma al posto della rotella.
+ *
+ * **Dalla R5 (C3).** Finche' la lista non e' letta la pagina non dice «Nessun connettore» e, dopo una ricreazione, resta
+ * nel connettore aperto (col suo nome). Le azioni del dettaglio sono righe allineate al testo delle card: «Entra» e
+ * «Aggiorna» col colore dell'accento, «Esci» rosso come «Esci» dall'account in iOS (scelta B di Alessio del 29/11);
+ * «Togli connettore» e' una riga di testo rosso in fondo, con la conferma che sopravvive alla ricreazione. Gli strumenti
+ * non hanno icona. La regola di uno strumento e «Approva» si salvano anche mentre la pagina lavora: sono scritture locali.
  */
 @Composable
 fun FluidConnectorsPage(
@@ -134,14 +145,21 @@ fun FluidConnectorsPage(
   onScanQr: (suspend () -> String?)? = null,
   labels: FluidConnectorsLabels = FluidConnectorsLabels(),
 ) {
-  val views by remember(connectors) { connectors.views }.collectAsState(initial = emptyList())
+  // R5 C3 (W3 Opus 2): null finche' la lista non e' letta (il DataStore e i gettoni cifrati). Con un iniziale vuoto il
+  // primo fotogramma diceva «Nessun connettore» prima della lista vera, e una ricreazione dentro un connettore passava
+  // dalla lista. Finche' e' null la pagina non dice niente e non sceglie fra lista e dettaglio.
+  val loaded by remember(connectors) { connectors.views }.collectAsState(initial = null)
+  val views = loaded.orEmpty()
   val scope = rememberCoroutineScope()
   var selected by rememberSaveable { mutableStateOf<String?>(null) }
+  // Il nome del connettore aperto: dopo una ricreazione il titolo e' gia' quello giusto mentre la lista si legge.
+  var selectedName by rememberSaveable { mutableStateOf<String?>(null) }
   var busy by remember { mutableStateOf<String?>(null) }
   var address by rememberSaveable { mutableStateOf("") }
   var addressError by remember { mutableStateOf(false) }
   var message by remember { mutableStateOf<String?>(null) }
-  var confirmRemove by remember { mutableStateOf(false) }
+  // La conferma di «Togli connettore» e' un modale: sopravvive alla ricreazione, come vuole la regola dei modali.
+  var confirmRemove by rememberSaveable { mutableStateOf(false) }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
 
   fun run(tag: String, block: suspend () -> Unit) {
@@ -161,22 +179,46 @@ fun FluidConnectorsPage(
     }
   }
 
-  val current = views.firstOrNull { it.connector.id == selected }
-  BackHandler(enabled = current != null) {
-    selected = null
-    confirmRemove = false
+  // R5 C3 (W3 Opus 3): la regola di uno strumento e «Approva» sono scritture locali (il DataStore le mette in fila, e
+  // l'aggiornamento della lista tiene le regole che trova): non passano dal cancello di [busy], che e' per la rete. Prima
+  // una regola scelta mentre «Aggiorna» lavorava si perdeva in silenzio, e cosi' un secondo «Approva».
+  fun write(block: suspend () -> Unit) {
+    scope.launch {
+      try {
+        block()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        message = e.message ?: labels.statusError
+      }
+    }
   }
 
+  val current = views.firstOrNull { it.connector.id == selected }
+  // Dopo una ricreazione, con la lista non ancora letta: il dettaglio di prima, non la lista.
+  val reopening = loaded == null && selected != null
+  SideEffect { current?.connector?.name?.let { if (selectedName != it) selectedName = it } }
+  fun close() {
+    selected = null
+    selectedName = null
+    confirmRemove = false
+  }
+  BackHandler(enabled = current != null || reopening) { close() }
+
   FluidScreen(
-    title = current?.connector?.name ?: labels.title,
+    title = current?.connector?.name ?: if (reopening) selectedName.orEmpty() else labels.title,
     modifier = modifier,
     subtitle = current?.let { statusLine(it, labels) },
-    onBack = if (current != null) ({ selected = null; confirmRemove = false }) else onBack,
+    onBack = if (current != null || reopening) ({ close() }) else onBack,
   ) {
-    if (current == null) {
+    if (reopening) {
+      // Dopo una ricreazione, finche' la lista non e' letta: niente, ne' la lista al posto del dettaglio.
+    } else if (current == null) {
       item(key = "intro") {
         Text(labels.intro, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
       }
+      // Finche' la lista non e' letta c'e' solo la spiegazione: niente «Nessun connettore», e sotto non si sposta niente.
+      if (loaded == null) return@FluidScreen
       item(key = "yours") { FluidSectionHeader(labels.yours) }
       item(key = "list") {
         if (views.isEmpty()) {
@@ -251,25 +293,68 @@ fun FluidConnectorsPage(
         item(key = "instructions-header") { FluidSectionHeader(labels.instructionsHeader, detail = labels.instructionsDetail) }
         item(key = "instructions") {
           FluidListGroup(glass = true) {
-            Text(instructions, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(14.dp))
+            // 16 dp come il testo delle righe delle card sorelle (R5 C3): una riga guida sola per tutta la pagina.
+            Text(instructions, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(horizontal = ActionTextInset, vertical = 14.dp))
           }
         }
       }
       // Le azioni del dettaglio, che hanno bisogno di [connectors] e di [onOpenUrl].
       item(key = "actions") {
-        DetailActions(current, connectors, labels, busy, confirmRemove, onConfirmRemove = { confirmRemove = it }, onOpenUrl = onOpenUrl, onRemoved = { selected = null }) { tag, block -> run(tag, block) }
+        DetailActions(current, connectors, labels, busy, onOpenUrl = onOpenUrl) { tag, block -> run(tag, block) }
         WorkingLine(busy, message, labels)
       }
-      item(key = "tools-header") { FluidSectionHeader(labels.toolsHeader, detail = labels.tools(current.tools.size)) }
+      // Il numero degli strumenti sta gia' nel sottotitolo della pagina («Collegato · 3 strumenti»): qui solo il titolo.
+      item(key = "tools-header") { FluidSectionHeader(labels.toolsHeader) }
       // Uno strumento per elemento della lista (R4, D1): con 100 strumenti se ne compongono quelli in vista, non 100.
-      val id = current.connector.id
       val tools = current.tools
       val keys = toolKeys(tools)
       fluidGroupedItems(count = tools.size, key = { index -> keys[index] }) { index ->
-        ToolRow(id, tools[index], connectors, labels) { tag, block -> run(tag, block) }
+        ToolRow(current.connector.id, tools[index], connectors, labels) { block -> write(block) }
+      }
+      // «Togli connettore» in fondo, una riga di testo rosso nel suo gruppo, come «Rimuovi» nelle Impostazioni di iOS
+      // (R5 C3, la scelta per Muse 4 e W4); la conferma e' un avviso al centro, con Annulla.
+      item(key = "remove") {
+        FluidListGroup(glass = true) {
+          ActionRow(labels.remove, MaterialTheme.colorScheme.error, enabled = busy == null) { confirmRemove = true }
+        }
       }
     }
   }
+  FluidConfirmationDialog(
+    visible = confirmRemove && (current != null || reopening),
+    onDismissRequest = { confirmRemove = false },
+    title = labels.removeConfirm,
+    actions = listOf(
+      FluidAlertAction(labels.removeYes, onClick = remove@{
+        val id = selected ?: return@remove
+        run("remove") {
+          connectors.remove(id)
+          close()
+        }
+      }, emphasis = FluidAlertAction.Emphasis.Destructive),
+    ),
+    cancelLabel = labels.cancel,
+  )
+}
+
+/** Dove comincia il testo delle righe (azioni, strumenti) e delle note: 16 dp, come una [FluidListRow] senza icona. */
+private val ActionTextInset = 16.dp
+
+/**
+ * Un'azione del dettaglio come riga della lista (R5 C3, Muse 4, W4 Opus 4, W4 Sol 6): il testo comincia dove comincia
+ * quello delle card sorelle e tutta la riga si tocca, come «Rimuovi» o «Dimentica questa rete» nelle Impostazioni di iOS.
+ * Prima era un `FluidButton` semplice dentro la card, con l'imbottitura del tasto in piu': «Aggiorna» rientrava di 19 dp.
+ * Mentre la pagina lavora la riga e' spenta (non si tocca, e TalkBack lo dice).
+ */
+@Composable
+private fun ActionRow(text: String, color: Color, enabled: Boolean, onClick: () -> Unit) {
+  FluidListRow(
+    title = AnnotatedString(text, SpanStyle(color = if (enabled) color else MaterialTheme.colorScheme.onSurfaceVariant)),
+    subtitle = "",
+    disclosure = false,
+    onClick = if (enabled) onClick else null,
+    modifier = Modifier.semantics { if (!enabled) disabled() },
+  )
 }
 
 /** Lo stato di un connettore in una riga: "Collegato · 5 strumenti". */
@@ -292,53 +377,37 @@ private fun toneOf(status: McpConnectorStatus): FluidTone = when (status) {
 
 private fun hostOf(url: String): String = runCatching { java.net.URL(url).host }.getOrDefault(url)
 
+/**
+ * Le azioni del dettaglio: «Entra» e «Aggiorna» col testo dell'accento, «Esci» rosso (scelta B di Alessio del 29/11, come
+ * «Esci» dall'account nelle Impostazioni di iOS), righe d'azione ([ActionRow]) allineate
+ * al testo delle card sorelle (R5 C3). «Togli connettore» sta in fondo alla pagina, nel suo gruppo.
+ */
 @Composable
 private fun DetailActions(
   view: McpConnectorView,
   connectors: McpConnectors,
   labels: FluidConnectorsLabels,
   busy: String?,
-  confirmRemove: Boolean,
-  onConfirmRemove: (Boolean) -> Unit,
   onOpenUrl: (String) -> Unit,
-  onRemoved: () -> Unit,
   run: (String, suspend () -> Unit) -> Unit,
 ) {
   val id = view.connector.id
+  val accent = MaterialTheme.colorScheme.primary
+  val idle = busy == null
   FluidListGroup(glass = true) {
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (view.signedIn) {
-          FluidButton(labels.signOut, onClick = { run("signout") { connectors.signOut(id) } }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Medium, enabled = busy == null)
-        } else if (view.status == McpConnectorStatus.NEEDS_SIGN_IN) {
-          FluidButton(labels.signIn, onClick = { run("signin") { onOpenUrl(connectors.beginSignIn(id)) } }, enabled = busy == null)
-        }
-        FluidButton(labels.refresh, onClick = { run("refresh") { connectors.refresh(id) } }, style = FluidButtonStyle.Plain, size = FluidButtonSize.Medium, enabled = busy == null)
-      }
-      if (!confirmRemove) {
-        FluidButton(labels.remove, onClick = { onConfirmRemove(true) }, style = FluidButtonStyle.Destructive, fillWidth = true, enabled = busy == null)
-      } else {
-        Text(labels.removeConfirm, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          FluidButton(labels.cancel, onClick = { onConfirmRemove(false) }, style = FluidButtonStyle.Plain)
-          FluidButton(labels.removeYes, onClick = {
-            run("remove") {
-              connectors.remove(id)
-              onConfirmRemove(false)
-              onRemoved()
-            }
-          }, style = FluidButtonStyle.Destructive)
-        }
-      }
+    if (view.signedIn) {
+      ActionRow(labels.signOut, MaterialTheme.colorScheme.error, idle) { run("signout") { connectors.signOut(id) } }
+      FluidListDivider()
+    } else if (view.status == McpConnectorStatus.NEEDS_SIGN_IN) {
+      ActionRow(labels.signIn, accent, idle) { run("signin") { onOpenUrl(connectors.beginSignIn(id)) } }
+      FluidListDivider()
     }
+    ActionRow(labels.refresh, accent, idle) { run("refresh") { connectors.refresh(id) } }
   }
 }
 
 /** Quanti caratteri al piu' ha il nome di uno strumento nella sua riga; oltre, i puntini. A occhio, 28/11/2026. */
 internal const val ToolNameChars = 48
-
-/** Dove comincia il testo di una riga con la piastrella dell'icona: 16 + 32 + 16 dp, come in `FluidListRow`. */
-private val ToolTextInset = 64.dp
 
 /**
  * Il nome di uno strumento nella sua riga (R4, risposta di Alessio alla domanda 1): breve e umano, e niente altro del
@@ -350,9 +419,10 @@ private val ToolTextInset = 64.dp
  * - Altrimenti il nome tecnico reso leggibile ([mcpReadableToolName]: «calendar_list_events» → «Calendar list events»),
  *   senza inventare niente.
  *
- * **Il punto dove agganciare il catalogo delle frasi di stato di PampAI** (R4-pampai-stato: «Leggo il meteo», «Uso
- * Fluid Weather»), quando entra nel ramo: un nome umano per lo strumento, se il catalogo lo conosce, prima del titolo
- * del servizio. Oggi non c'e', e questa funzione e' l'unico posto da cambiare (la riga e TalkBack la usano).
+ * **Il catalogo delle frasi di Aria** (`AiStatusPhrases`, R4-pampai-stato) qui non entra (R5 C3): le sue frasi dicono
+ * un'azione in corso («Guardo il calendario») e mettono sotto la stessa frase strumenti diversi (elencare, leggere,
+ * cercare gli eventi), mentre qui la persona deve distinguerli e sceglierne la regola; e la riga non ha icona (scelta B
+ * di Alessio del 29/11, come le liste di interruttori di iOS). Il nome resta quello del servizio, reso leggibile.
  */
 internal fun mcpToolDisplayName(info: McpToolInfo): String {
   val title = (info.title ?: info.annotations.title)?.let { McpGuard.clean(it).trim() }?.takeIf { it.isNotEmpty() }
@@ -393,8 +463,9 @@ internal fun toolKeys(tools: List<McpToolView>): List<String> {
 }
 
 /**
- * Uno strumento in una riga (R4, D1, scelta A di Alessio, e la risposta alla domanda 1): l'icona del connettore, il nome
- * breve e umano ([mcpToolDisplayName]) e a destra la regola; al tocco il pop-up con le scelte ([FluidPickerRow]), come le
+ * Uno strumento in una riga (R4, D1, scelta A di Alessio, e la risposta alla domanda 1): il nome breve e umano
+ * ([mcpToolDisplayName]) e a destra la regola, **senza icona** (R5, scelta B di Alessio del 29/11: come le liste di
+ * interruttori di iOS; prima il segno del collegamento, uguale per tutti); al tocco il pop-up con le scelte ([FluidPickerRow]), come le
  * righe di Impostazioni › Privacy di iOS. Niente descrizione del servizio, ne' sullo schermo ne' per TalkBack, che legge il
  * nome e la regola. Il vetro c'e' solo nel pop-up aperto. «Sempre» solo per chi legge e basta, secondo il servizio: una
  * scrittura chiede sempre. Uno strumento nuovo o cambiato non ha ancora una regola: la riga dice perche' e ha «Approva».
@@ -407,24 +478,20 @@ private fun ToolRow(
   tool: McpToolView,
   connectors: McpConnectors,
   labels: FluidConnectorsLabels,
-  run: (String, suspend () -> Unit) -> Unit,
+  write: (suspend () -> Unit) -> Unit,
 ) {
   val title = mcpToolDisplayName(tool.info)
-  // L'icona del connettore: il protocollo non porta quella del servizio, quindi il segno dei connettori, uguale per tutti
-  // gli strumenti dello stesso connettore.
-  val icon: @Composable () -> Unit = { FluidIcon(FluidIcons.Link, contentDescription = null) }
   Column(Modifier.fillMaxWidth()) {
     when (tool.held) {
       McpHeld.NEW, McpHeld.CHANGED -> {
         FluidListRow(
           title = title,
           subtitle = "",
-          leading = icon,
           disclosure = false,
           badge = {
             FluidButton(
               labels.approve,
-              onClick = { run("approve") { connectors.approve(connectorId, tool.info.name) } },
+              onClick = { write { connectors.approve(connectorId, tool.info.name) } },
               style = FluidButtonStyle.Tinted,
               size = FluidButtonSize.Small,
               // Un tasto su una riga di una lista lunga: il dito che scende qui deve poter scorrere.
@@ -436,7 +503,7 @@ private fun ToolRow(
           if (tool.held == McpHeld.NEW) labels.heldNew else labels.heldChanged,
           style = MaterialTheme.typography.labelMedium,
           color = MaterialTheme.colorScheme.tertiary,
-          modifier = Modifier.padding(start = ToolTextInset, end = 16.dp, bottom = 12.dp),
+          modifier = Modifier.padding(start = ActionTextInset, end = 16.dp, bottom = 12.dp),
         )
       }
       else -> {
@@ -446,8 +513,7 @@ private fun ToolRow(
           title = title,
           selectedKey = tool.policy,
           options = options.map { FluidPickerOption(it, label(it)) },
-          onSelected = { p -> run("policy") { connectors.setPolicy(connectorId, tool.info.name, p) } },
-          leading = icon,
+          onSelected = { p -> write { connectors.setPolicy(connectorId, tool.info.name, p) } },
           paneTitle = "${labels.policyLabel}: $title",
           // La riga e' un nodo solo (un elenco a discesa con la regola come stato): per TalkBack il nome di sempre,
           // «Prima di usarlo: Crea evento», e la regola. Sta fuori dalla semantica della riga, e la vince.

@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.diagnostics
 
+import dev.antigravity.fluidengine.foundation.FluidCredentialFields
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -115,7 +116,7 @@ object FluidPrivacyScrubber {
     Regex("""\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+""") to { _ -> "«[chiave]»" },
     Regex("""(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+""") to { _ -> "Bearer «[chiave]»" },
     Regex(
-      """(?i)(["']?\b(?:password|passwd|pwd|pass|access_token|refresh_token|api_token|token|client_secret|secret|segreto|apikey|api_key|api-key|pin|otp|codice)["']?\s*[:=]\s*)""" +
+      """(?i)(["']?\b(?:password|passwd|pwd|pass|token|secret|segreto|pin|otp|codice)["']?\s*[:=]\s*)""" +
         """(?:(["'])(?:\\.|(?!\2)[^\\])*+(\2?)|\S+)""",
     ) to { m ->
       val (prefix, openingQuote, closingQuote) = m.destructured
@@ -146,7 +147,7 @@ object FluidPrivacyScrubber {
 
   /** [text] coi dati personali tolti. */
   fun scrub(text: String): String {
-    var out = text
+    var out = FluidCredentialFields.scrub(text, "«[nascosto]»", keepLabels = true, authReplacement = "«[chiave]»")
     for ((regex, replace) in rules) out = regex.replace(out, replace)
     return out
   }

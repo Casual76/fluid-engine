@@ -87,12 +87,17 @@ sealed class AiError(
   /**
    * Un rifiuto della richiesta. [reason] dice quale (2.8.0); il default tiene in vita la
    * convenzione di prima, un messaggio che comincia con "bloccato" vale [BadReason.BLOCKED].
+   *
+   * [failedGeneration] (4.0, F9.10g): per un `tool_use_failed`, la chiamata che il modello aveva scritto (il
+   * `failed_generation` di Groq, anche dentro l'errore a valle di OpenRouter), corta e senza niente che somigli a una
+   * chiave. L'orchestratore la rimanda al modello perche' la corregga.
    */
   class BadRequest(
     val code: Int,
     message: String,
     val reason: BadReason = if (message.startsWith(BLOCKED_PREFIX)) BadReason.BLOCKED else BadReason.GENERIC,
     providerMessage: String? = AiErrorMapper.shorten(message),
+    val failedGeneration: String? = null,
   ) : AiError(message, null, code, providerMessage)
 
   class Network(message: String, cause: Throwable? = null) : AiError(message, cause)

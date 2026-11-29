@@ -43,8 +43,9 @@ import java.text.BreakIterator
  * - **«altro» sta nell'ultima riga**, dopo «…», senza coprire il testo: il taglio si misura sul layout vero, una volta
  *   per larghezza, testo e stile (non a ogni scorrimento).
  * - **L'apertura è fluida**: l'altezza cresce con una molla senza rimbalzo ([FluidTextMotion.ExpandResponseSeconds]) e il
- *   testo nuovo **non arriva tutto insieme**: riga per riga, sfocato, che si mette a fuoco ([FluidTextArrival.Lines]), lo
- *   stesso arrivo del testo che genera PampAI (la nota di Alessio).
+ *   resto del paragrafo **compare e basta** ([FluidTextArrival.Whole], scelta di Alessio del 29 novembre 2026: «se compare
+ *   tutto in una volta, non ha animazione») e «… altro» va via di colpo. Le righe che arrivano una dopo l'altra (fino alla
+ *   M7) si chiedono apposta con `arrival = FluidTextArrival.Lines`.
  * - **I link restano link**: un tocco su un link apre il link, non il paragrafo.
  * - **Lo stato si salva** (rotazione, ritorno alla pagina), e TalkBack ha l'azione «Espandi» sul paragrafo.
  * - **Col movimento ridotto** il paragrafo si apre di colpo e il testo compare intero, senza sfocatura.
@@ -65,7 +66,7 @@ fun FluidExpandableText(
   moreLabel: String = LocalFluidLabels.current.liveText.more,
   moreColor: Color = MaterialTheme.colorScheme.primary,
   collapsible: Boolean = false,
-  arrival: FluidTextArrival = FluidTextArrival.Lines,
+  arrival: FluidTextArrival = FluidTextArrival.Whole,
   onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
   require(collapsedMaxLines >= 1) { "Almeno una riga: $collapsedMaxLines" }
@@ -143,7 +144,7 @@ fun FluidExpandableText(
   moreLabel: String = LocalFluidLabels.current.liveText.more,
   moreColor: Color = MaterialTheme.colorScheme.primary,
   collapsible: Boolean = false,
-  arrival: FluidTextArrival = FluidTextArrival.Lines,
+  arrival: FluidTextArrival = FluidTextArrival.Whole,
   onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
   FluidExpandableText(

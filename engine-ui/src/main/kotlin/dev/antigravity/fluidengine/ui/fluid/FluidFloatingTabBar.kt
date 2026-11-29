@@ -1593,11 +1593,35 @@ private fun TabBarSelectionHost(
 }
 
 private class TabBarField(
-    val backdrop: GlassBackdropState, val namespace: FluidGlassNamespace, val tint: GlassTint,
+    initialBackdrop: GlassBackdropState, val namespace: FluidGlassNamespace, val tint: GlassTint,
     val group: FluidGlassContainerState, val standalone: FluidGlassContainerState,
     val player: FluidGlassContainerState, val accent: Color,
 ) {
+    /**
+     * M5b · Il fondale che i pannelli rifrangono: uno stato del campo, non una sua chiave. Fino a M5 il campo era
+     * ricordato col fondale fra le chiavi, e a ogni cambio di scheda (la pagina nuova porta il suo fondale) si rifaceva:
+     * un campo nuovo in un locale statico, quindi tutta la barra ricomposta, il fermo dell'animazione rifatto e il suo
+     * effetto ripartito, nel fotogramma dopo il tocco (diagnosi `pillola`, punto (c)). Ora cambia solo chi lo legge.
+     */
+    var backdrop: GlassBackdropState by mutableStateOf(initialBackdrop)
+
+    /**
+     * M5b · Il riquadro del gruppo a riposo, dal fotogramma in cui la barra cambia posa (piega o riapertura) a quello in
+     * cui il piano parte: il viaggio comincia **un fotogramma dopo** il cambio, quando il piano ha misurato i pezzi nuovi.
+     * In quel fotogramma la barra della posa nuova è già composta (la sola casetta, o le cinque schede) dentro il vetro
+     * della posa vecchia: sul Tab S9, all'inizio di ogni piega, la capsula larga con la sola casetta per 9–25 ms, poi la
+     * barra intera, poi la piega. Con questo riquadro [travellingBounds] risponde come al primo fotogramma del viaggio:
+     * l'inchiostro in volo nella posa di partenza, il pannello nuovo nascosto. Null altrimenti.
+     */
+    var pendingFrom: androidx.compose.ui.geometry.Rect? by mutableStateOf(null)
+
+    /** Il cambio di posa a cui appartiene [pendingFrom]: lo toglie solo l'effetto di quel cambio. */
+    var pendingToken = 0
+
     private val groupId = FluidGlassQualifiedId(namespace, TabBarPiece.Group)
+
+    /** M5b: dove sta adesso a riposo il gruppo, nel contenitore (il punto di partenza di un viaggio che parte). */
+    fun groupRest(): androidx.compose.ui.geometry.Rect? = group.restBoundsOf(groupId)
     var expandedWidth by mutableIntStateOf(0)
     var compactWidth by mutableIntStateOf(0)
 
@@ -1626,7 +1650,9 @@ private class TabBarField(
     fun center(key: Any, label: Boolean) = centers[key to label]
 
     fun travellingBounds(): androidx.compose.ui.geometry.Rect? {
-        if (group.stage == null || compactWidth == 0 || expandedWidth <= compactWidth) return null
+        if (compactWidth == 0 || expandedWidth <= compactWidth) return null
+        // M5b: il fotogramma del cambio di posa, prima che il piano parta (vedi [pendingFrom]).
+        if (group.stage == null) return pendingFrom
         val flight = group.flightOf(groupId) ?: return null
         return flight.bounds.takeUnless { flight.still || flight.bounds.width < compactWidth - 1f ||
             flight.bounds.width > expandedWidth + 1f }
@@ -1765,7 +1791,18 @@ private fun TabBarFieldHost(
     val direct = replacing || restoringPlanes
     val animation = if (direct) FluidGlassAnimation.None else remember(motion) { FluidGlassAnimation.Custom(motion) }
     val playerAnimation = if (direct) FluidGlassAnimation.None else remember { FluidGlassAnimation.Custom(FluidMotion.TabBarPlayer) }
+    // M5b · I tre contenitori rifrangono il fondale della barra come il «fondale del punto» (`currentGlassBackdrop`): i
+    // pannelli della barra, che rifrangono lo stesso, diventano pezzi che lo seguono (M3), e il vetro a riposo prende il
+    // fondale nuovo nella stessa composizione in cui la barra lo riceve. Fino a M5 lo prendeva dall'aspetto pubblicato al
+    // riposo, cioè al passo del contenitore dopo: con la ricomposizione della shell, due fotogrammi col vetro della
+    // pagina vecchia a ogni cambio di scheda (Tab S9, 48 cambi su 48). Il contenuto della barra ritrova il suo fondale.
+    val outerBackdrop = LocalGlassBackdrop.current
+    val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+    // M5b: la posa dell'ultima composizione, per riconoscere il fotogramma del cambio (vedi `TabBarField.pendingFrom`).
+    val lastPose = remember { arrayOfNulls<FluidFloatingTabBarVisual>(1) }
+    val foldToken = remember { intArrayOf(0) }
     // Il lettore passa davanti ai due vetri durante l'incrocio; l'inchiostro in volo si posa sopra i corpi.
+    CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
     FluidGlassContainer(
         modifier.layout { measurable, constraints ->
             val stage = measurable.measure(constraints)
@@ -1779,11 +1816,40 @@ private fun TabBarFieldHost(
             FluidGlassContainer(spacing = 0.dp, animation = playerAnimation, propagateMinConstraints = true) {
                 val player = checkNotNull(LocalFluidGlassContainer.current)
                 val primary = accent ?: MaterialTheme.colorScheme.primary
-                val field = remember(backdrop, namespace, tint, group, standalone, player, primary) {
+                val field = remember(namespace, tint, group, standalone, player, primary) {
                     TabBarField(backdrop, namespace, tint, group, standalone, player, primary)
                 }
+                field.backdrop = backdrop
+                // M5b: il fotogramma in cui la barra cambia posa fra aperta e ripiegata. Il piano parte al suo passo dopo;
+                // fino ad allora l'inchiostro in volo sta nella posa di partenza e il pannello nuovo resta nascosto.
+                val previousPose = lastPose[0]
+                lastPose[0] = visual
+                val folds = previousPose != null && previousPose != visual && !searching &&
+                    previousPose != FluidFloatingTabBarVisual.SEARCH_EXPANDED && !direct && !reducedMotion
+                if (folds) {
+                    val from = field.groupRest()
+                    if (from != null) {
+                        foldToken[0]++
+                        field.pendingToken = foldToken[0]
+                        field.pendingFrom = from
+                    }
+                }
+                // Niente stati letti qui: la barra non si ricompone alla partenza né all'arrivo del viaggio (M5).
+                val pendingToken = field.pendingToken
+                LaunchedEffect(field, pendingToken) {
+                    if (field.pendingFrom == null) return@LaunchedEffect
+                    // Al più tre fotogrammi: il piano parte al primo, se ha già misurato i pezzi della posa nuova. Con un
+                    // viaggio già in corso il riquadro non serve (vale quello del viaggio) e se ne va subito.
+                    var frames = 0
+                    while (frames < 3 && field.group.stage == null) {
+                        withFrameNanos { }
+                        frames++
+                    }
+                    if (field.pendingToken == pendingToken) field.pendingFrom = null
+                }
                 CompositionLocalProvider(LocalTabBarField provides field,
-                    LocalFluidGlassContainer provides if (replacing) group else standalone) {
+                    LocalFluidGlassContainer provides if (replacing) group else standalone,
+                    LocalGlassBackdrop provides outerBackdrop) {
                     Box(propagateMinConstraints = true) {
                         Box(Modifier.layout { measurable, constraints ->
                             val bar = measurable.measure(constraints)
@@ -1796,6 +1862,7 @@ private fun TabBarFieldHost(
                 }
             }
         }
+    }
     }
 }
 

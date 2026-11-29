@@ -88,6 +88,8 @@ LazyColumn {
    riserva automatica (vedi sotto).
 6. **Modelli**: se `options.models` **e** almeno un servizio verificato; un gruppo per servizio verificato (in ordine di enum) con le righe per livello
    (`tiers`) o la sola chat, la trascrizione, «Aggiorna il catalogo». Il picker e' dichiarato **sempre** (mai dentro un `let`).
+   Il picker aperto si salva, e dentro il catalogo di OpenRouter la ricerca e i filtri (R5): dopo una rotazione il foglio
+   torna aperto con la ricerca scritta.
 7. `slots.afterModels` (resta anche con `models = false`)
 8. **Preferenze**: ragionamento, lettura delle risposte, azioni, riserva automatica, microfono; l'intestazione compare se almeno una e' attiva.
 9. `slots.afterPreferences`

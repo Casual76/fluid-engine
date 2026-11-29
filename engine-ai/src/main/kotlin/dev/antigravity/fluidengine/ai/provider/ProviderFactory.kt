@@ -70,6 +70,7 @@ class ProviderFactory(
         title = appTitle,
         fallbackModels = settings.openRouterFallbacks,
         dataPolicy = settings.openRouterDataPolicy,
+        routing = settings.openRouterRouting,
       )
     }
     val client = decorate(built)

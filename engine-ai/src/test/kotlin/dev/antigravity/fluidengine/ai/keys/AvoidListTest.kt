@@ -65,8 +65,9 @@ class AvoidListTest {
     assertNull(TierDefaults.pickDeep(ProviderId.OPENROUTER, only, inkling))
     assertNull(OpenRouterCatalog.pickDefaultFree(only))
     // Con i preferiti in catalogo vincono loro, nel loro ordine.
-    val preferred = ModelCatalogue(chat = listOf(free(inkling), free("nvidia/nemotron-3-ultra-550b-a55b:free"), free("minimax/minimax-m3:free")), stt = emptyList())
-    assertEquals("minimax/minimax-m3:free", TierDefaults.pickDeep(ProviderId.OPENROUTER, preferred, "nvidia/nemotron-3.5-lightning:free")?.id)
+    // F9.10j: il MiniMax gratuito non c'e' piu' (era il primo); in catalogo, un gratuito qualsiasi non batte il preferito.
+    val preferred = ModelCatalogue(chat = listOf(free(inkling), free("qwen/qwen3-235b:free", ctx = 1_000_000), free("nvidia/nemotron-3-ultra-550b-a55b:free")), stt = emptyList())
+    assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", TierDefaults.pickDeep(ProviderId.OPENROUTER, preferred, "nvidia/nemotron-3.5-lightning:free")?.id)
   }
 
   /** Un verificatore su file temporanei: senza chiavi, quindi senza nessuna chiamata di rete. */
@@ -89,7 +90,7 @@ class AvoidListTest {
     val (verifier, settings) = verifier()
     val catalogue = ModelCatalogue(
       chat = listOf(
-        free(inkling), free(inklingSmall), free("minimax/minimax-m3:free"), free("nvidia/nemotron-3.5-lightning:free"),
+        free(inkling), free(inklingSmall), free("nvidia/nemotron-3-ultra-550b-a55b:free"), free("nvidia/nemotron-3.5-lightning:free"),
         free("google/gemma-4-26b-a4b-it:free", tools = false), free("qwen/qwen3-235b:free"),
       ),
       stt = emptyList(),
@@ -101,7 +102,7 @@ class AvoidListTest {
     val after = settings.current()
     // La chat era una scelta valida: non si tocca. Profondo e router erano su Inkling: i preferiti.
     assertEquals("qwen/qwen3-235b:free", after.chatModel(ProviderId.OPENROUTER))
-    assertEquals("minimax/minimax-m3:free", after.deepModel(ProviderId.OPENROUTER))
+    assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", after.deepModel(ProviderId.OPENROUTER))
     assertEquals("google/gemma-4-26b-a4b-it:free", after.classifierModel(ProviderId.OPENROUTER))
     // Un secondo riallineamento non cambia niente: le scelte adesso valgono.
     verifier.reconcile(ProviderId.OPENROUTER, catalogue)
@@ -121,7 +122,7 @@ class AvoidListTest {
   fun `il riallineamento avviene anche quando il catalogo e' ancora fresco e non si scarica niente`() = runBlocking {
     val (verifier, settings, catalogs) = fixture()
     val catalogue = ModelCatalogue(
-      chat = listOf(free(inkling), free(inklingSmall), free("minimax/minimax-m3:free"), free("google/gemma-4-26b-a4b-it:free")),
+      chat = listOf(free(inkling), free(inklingSmall), free("openrouter/free"), free("nvidia/nemotron-3-ultra-550b-a55b:free"), free("google/gemma-4-26b-a4b-it:free")),
       stt = emptyList(),
     )
     catalogs.save(ProviderId.OPENROUTER, catalogue)
@@ -135,21 +136,21 @@ class AvoidListTest {
     val after = settings.current()
     assertFalse(AiDefaults.avoided(after.chatModel(ProviderId.OPENROUTER)))
     assertFalse(AiDefaults.avoided(after.deepModel(ProviderId.OPENROUTER)))
-    assertEquals("minimax/minimax-m3:free", after.chatModel(ProviderId.OPENROUTER))
+    assertEquals("openrouter/free", after.chatModel(ProviderId.OPENROUTER))
   }
 
   /** Offline, o senza chiave: si riallinea lo stesso, sul catalogo che si ha su disco. */
   @Test
   fun `senza client il riallineamento usa comunque il catalogo salvato`() = runBlocking {
     val (verifier, settings, catalogs) = fixture()
-    catalogs.save(ProviderId.OPENROUTER, ModelCatalogue(chat = listOf(free(inkling), free("minimax/minimax-m3:free")), stt = emptyList()))
+    catalogs.save(ProviderId.OPENROUTER, ModelCatalogue(chat = listOf(free(inkling), free("nvidia/nemotron-3-ultra-550b-a55b:free")), stt = emptyList()))
     // Vecchio di due giorni: si proverebbe la rete, ma senza chiave non c'e' nessun client.
     settings.markModelsRefreshed(ProviderId.OPENROUTER, System.currentTimeMillis() - 2 * AiKeyVerifier.DAY_MILLIS)
     settings.setDeepModel(ProviderId.OPENROUTER, inkling)
 
     verifier.refreshIfStale(ProviderId.OPENROUTER)
 
-    assertEquals("minimax/minimax-m3:free", settings.current().deepModel(ProviderId.OPENROUTER))
+    assertEquals("nvidia/nemotron-3-ultra-550b-a55b:free", settings.current().deepModel(ProviderId.OPENROUTER))
   }
 
   @Test

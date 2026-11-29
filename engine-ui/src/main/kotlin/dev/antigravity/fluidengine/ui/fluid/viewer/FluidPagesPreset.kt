@@ -227,8 +227,13 @@ fun FluidPagesPreset(
       }, placement = FluidToolbarPlacement.BottomBar)
       viewerTypeActions(strings.more) {
         buildList {
-          add(FluidContextAction(if (slides) strings.goToSlide else strings.goToPage) { goingTo = true })
-          add(FluidContextAction(strings.pageThumbnails, icon = FluidIcons.GridView) { thumbnails = true })
+          // R5 (scelta di Alessio del 29/11, come Quick Look): un documento di una pagina non ha «Vai a pagina…» né
+          // «Miniature», come non ha la capsula «1 di 1»: non c'è un'altra pagina dove andare. Restano «Adatta alla
+          // larghezza» da ingrandito e le note del relatore; senza voci, il «•••» del visore tiene «Nascondi controlli».
+          if (count > 1 || !source.countFinal) {
+            add(FluidContextAction(if (slides) strings.goToSlide else strings.goToPage) { goingTo = true })
+            add(FluidContextAction(strings.pageThumbnails, icon = FluidIcons.GridView) { thumbnails = true })
+          }
           if (slides && notes?.hasNotes == true) add(FluidContextAction(strings.speakerNotes, icon = FluidIcons.Description) {
             showingNotes = true
           })
@@ -301,7 +306,9 @@ fun FluidPagesPreset(
         // F6C.15b: sopra la capsula in basso anche quando l'app ha una tab bar (la capsula sale con il suo inset).
         val bottom = viewerBottomCapsuleTop() + gap
         PageCounterLayout(top, 16.dp, (maxWidth - column) / 2 + 16.dp, counter = {
-          if (chromeVisible) {
+          // R5 (`review/R5/w2/opus.md` 10, scelta di Alessio: sparisce): un documento di una pagina non ha la capsula
+          // «1 di 1», come Quick Look; «1 pagina» resta sotto il nome. Un documento che si sta ancora impaginando la tiene.
+          if (chromeVisible && (count > 1 || !source.countFinal)) {
             // F7.25: la pagina si legge solo nel testo del contatore ([ViewerCounterText]): a ogni salto della maniglia e a
             // ogni pagina nuova di un lancio si ricompone il testo, non la capsula di vetro. La descrizione per TalkBack sta
             // sul testo e la capsula, che unisce i discendenti, la prende da lì.

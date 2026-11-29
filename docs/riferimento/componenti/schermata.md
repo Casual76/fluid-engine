@@ -141,7 +141,7 @@ fun ElementiScreen(state: ElementiUiState, onOpen: (String) -> Unit, onBack: () 
     titleFacets = listOf("12 elementi", "Aggiornato ora"),   // ruotano nella barra a titolo agganciato
     isRefreshing = state.isRefreshing,
     onRefresh = state.onRefresh,
-    ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary, motif = FluidHeroMotif.Dots) },
+    ambient = remember { FluidAmbient(tone = FluidHeroTone.Primary) },
   ) {
     item { FluidSectionHeader(title = "Recenti") }
     item {
@@ -247,9 +247,8 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
 - *`contentMaxWidth`*: oltre quella larghezza il margine cresce e la colonna resta centrata, **titolo grande
   compreso** (e' un item). Non riguarda la barra agganciata e `overlay`, che appartengono allo schermo. Se la
   colonna risulta piu' larga di 760 dp (hai passato un `contentMaxWidth` piu' grande, p.es.
-  `FluidColumnsDefaults.WideContentMaxWidth`) la schermata **spegne da se' il motivo** del fondale
-  (`FluidAmbient.showMotif = false`): l'angolo e' occupato dalla fascia in cima e due figure accostate si leggevano
-  come un fondale doppio. La lavata resta.
+  `FluidColumnsDefaults.WideContentMaxWidth`) la schermata spegneva da se' il motivo del fondale
+  (`FluidAmbient.showMotif = false`); dalla 4.0 (R5 C9) il motivo non c'e' piu' e la lavata resta come sempre.
 - *`overlay`*: chrome flottante che deve campionare la pagina **senza farne parte** (indici, scorrimento rapido,
   capsule, controlli contestuali). Riceve il backdrop del corpo. Il contenuto normale va in `content` e resta
   solido; un indice dentro `content` campionerebbe se stesso. Dentro l'overlay `LocalFluidPageBar` e' nullo.
@@ -622,14 +621,20 @@ a ogni chiamata, non un valore catturato.
 ## Fondale: FluidAmbient, FluidAmbientCanvas, FluidAmbientSurface
 
 **Cos'e'.** Il vetro sopra una pagina grigia e' invisibile per costruzione (rifrange una pagina piatta e ne ottiene una
-piatta): il fondale e' cio' che si guarda *attraverso*. `FluidAmbient(tone, motif, intensity, urgent, showMotif)` e' una lavata
-di colore piu' un motivo procedurale (anello dei toni e motivi di `FluidHero`: stessa mappa sezione→colore, quindi
-testata e fondale non divergono), segue accento dinamico, AMOLED e Material You senza un asset.
+piatta): il fondale e' cio' che si guarda *attraverso*. `FluidAmbient(tone, intensity, urgent, live)` e' una lavata
+di colore procedurale (l'anello dei toni di `FluidHero`: stessa mappa sezione→colore, quindi testata e fondale non
+divergono), segue accento dinamico, AMOLED e Material You senza un asset.
+
+**Niente disegni** (dalla 4.0, R5 C9, scelta di Alessio del 29/11: «toglierli del tutto»). Fino alla R5 sopra la lavata
+c'era un motivo (`FluidHeroMotif`: puntini, barre, onde, 320×300 dp in alto a destra): stava dietro i titoli e fra le
+card, e in «Liste lunghe» le barre sembravano tasti spenti o scheletri di caricamento. `motif` e `showMotif` restano nel
+costruttore, **deprecati e ignorati**, perche' le chiamate di prima compilino: toglieteli. Resta lo sfondo sfumato
+dell'accento.
 
 **Firma essenziale.**
 
 ```kotlin
-FluidAmbient(tone = FluidHeroTone.Tertiary, motif = FluidHeroMotif.Dots, intensity = 1f)
+FluidAmbient(tone = FluidHeroTone.Tertiary, intensity = 1f)
 FluidScreen(ambient = …)                       // un fondale per questa schermata
 FluidAmbientSurface(ambient) { /* pannelli */ } // uno per la finestra intera
 ```
@@ -638,12 +643,12 @@ FluidAmbientSurface(ambient) { /* pannelli */ } // uno per la finestra intera
 
 - **Opaco, sempre**: l'invariante che regge le transizioni di rotta (una pagina leggibile a ogni pixel di ogni fotogramma).
   La traslucenza del disegno e' *interna* alla pagina.
-- `intensity = 0` e' *esattamente* il fondo piatto di prima (`FluidAmbientTest`); sotto 1 il motivo si diluisce col colore.
+- `intensity = 0` e' *esattamente* il fondo piatto di prima (`FluidAmbientTest`); sotto 1 la lavata si diluisce.
   `urgent` promuove ogni tono alla famiglia dell'errore.
 - Disegno: il fondo, tre aloni radiali **fuori asse** (alto-centro `0,75` del contenitore del tono; alto-destra `0,17` dell'accento;
-  sinistra a un terzo d'altezza `0,10`) — un gradiente verticale darebbe a ogni riga lo stesso colore — e il motivo
-  320×300 dp in alto a destra, sfumato verso il basso con un `DstIn` in un layer offscreen. La lavata resta concentrata in
-  alto: li' sta la chrome e *non* il grosso del testo lungo (oltre `0,17` l'accento in tema chiaro toglie contrasto).
+  sinistra a un terzo d'altezza `0,10`) — un gradiente verticale darebbe a ogni riga lo stesso colore — e nient'altro. La
+  lavata resta concentrata in alto: li' sta la chrome e *non* il grosso del testo lungo (oltre `0,17` l'accento in tema
+  chiaro toglie contrasto). A pagina ferma la chrome rifrange la lavata e il contenuto che le scorre sotto, come su iOS 26.
 - **Cosa compra a una `FluidScreen`**: il canvas viene dipinto e registrato **prima** del corpo, in un layer suo; il corpo smette
   di essere opaco; la chrome rifrange i due impilati (ancora un'immagine opaca). Frutto: `LocalFluidCanvasBackdrop` per
   tutto il sottoalbero, quindi una card *dentro la lista* puo' essere di vetro senza campionare una registrazione che la
@@ -653,7 +658,7 @@ FluidAmbientSurface(ambient) { /* pannelli */ } // uno per la finestra intera
 - In una barra il canvas non c'e' (la barra mette `LocalFluidCanvasBackdrop = null`): chip, segmentato, campo di ricerca e tasti di
   vetro in barra trovano il vetro della barra (3.0.1).
 
-**Trappole.** `showMotif` lo spegne `FluidScreen` da se' quando la colonna supera 760 dp. `FluidAmbientCanvas` da solo non registra
+**Trappole.** `motif` e `showMotif` non cambiano niente (deprecati dalla R5 C9). `FluidAmbientCanvas` da solo non registra
 nulla: e' il disegno. Sotto API 31 (niente `RenderEffect`) il vetro ripiega e il fondale resta una lavata.
 
 ## FluidContainerScaffold
@@ -958,7 +963,7 @@ piu' grande non oltre il primo item visibile.
   `FluidChromeTransitionTest` (3): durante il movimento la chrome rifrange le due pagine.
 - `FluidColumnsTest` (6), `FluidGridColumnsTest` (3), `FluidReadingWidthTest` (5), `FluidListDetailLayoutTest` (5), `FluidPaneLayoutTest` (7): tutti **numeri puri** — colonne per larghezza e per scala del testo, muratura, margine di lettura, soglie dei pannelli, barra laterale che si sfila.
   Nessun test compone `FluidListDetailScaffold`, `FluidPaneScaffold`, `FluidSidebar` o `FluidMasonry`.
-- `FluidAmbientTest` (5): intensita' 0 = fondo piatto, sette toni sette colori, `urgent`, polarita' del fondo rispettata, motivo in scala. `FluidFastScrollTest` (18, puri) e `MoreComponentsTest` (lista corta senza maniglia, target proprio, `minItems`).
+- `FluidAmbientTest` (6): intensita' 0 = fondo piatto, sette toni sette colori, `urgent`, polarita' del fondo rispettata, lavata in scala, il motivo deprecato non cambia nessun colore (R5 C9). I pixel del fondale senza disegni, della card e della fascia senza figura e dei tasti a capsula li prova `C9FormeEFondaliTest` (galleria, Robolectric). `FluidFastScrollTest` (18, puri) e `MoreComponentsTest` (lista corta senza maniglia, target proprio, `minItems`).
   `FluidSectionIndexTest` (6) e, in Robolectric, `FluidMatrixTest`/`AllGlassTest`: tenere premuto apre il nastro, `GestureStart` senza `Tick`, il tick per tacca, la bolla.
 - `FluidHeadingSemanticsTest`: il titolo grande e' `heading()`.
 - Il bordo dello scorrimento: `FluidScrollEdgeTest` (la disponibilita' e il ripiego, il profilo di ogni stile, `reach`), `FluidScreenScrollEdgeTest` (17: la taglia del riquadro della barra, i nomi deprecati, l'intensita' in alto e in basso, lo scorrimento che resta, chi sta in fondo e il suo registro, il lato dalla sonda), `FluidAnchoredBarEdgeTest` (3: la barra ancorata pesa la striscia fra due pagine come pesava la fascia), `GlassScrollEdgeTest`, `GlassScrollEdgeSceneTest` e `GlassScrollEdgeTuningTest` (il profilo, il velo e le manopole sul banco). **Non provato dai test**: lo scurimento sul contenuto scuro sul dispositivo (e' provato sul banco), e il costo della striscia doppia in un lancio.

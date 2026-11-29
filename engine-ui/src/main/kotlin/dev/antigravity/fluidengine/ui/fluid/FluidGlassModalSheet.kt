@@ -448,6 +448,37 @@ private class FluidSheetMotion {
   }
 }
 
+/**
+ * M1b (R5 W2 Opus 2) · Il detent di riposo di un foglio, salvato con lo stato del modale (F8.29): al salvataggio legge
+ * dove sta il foglio adesso ([motion]), alla ricreazione lo rimette una volta sola ([restore]), al primo layout. Un indice
+ * fra i detent dichiarati: un foglio che dopo la ricreazione ne dichiara altri parte dal suo di sempre.
+ */
+private class FluidSheetRestMemory(private var pending: Int = -1) {
+  var motion: FluidSheetMotion? = null
+
+  /** L'indice del detent di riposo adesso, o -1 se il foglio non si è mosso dal detent scelto dall'app. */
+  fun current(): Int {
+    val m = motion ?: return -1
+    val stops = m.stops ?: return -1
+    if (!m.detented) return -1
+    return stops.indexOf(m.restDetent)
+  }
+
+  /** Rimette il detent salvato, se c'è e se il foglio non ha ancora un detent suo. */
+  fun restore(stops: FluidSheetStops) {
+    val index = pending
+    if (index < 0) return
+    pending = -1
+    val m = motion ?: return
+    if (m.restDetent == null && index < stops.detents.size) m.restDetent = stops.detents[index]
+  }
+
+  companion object {
+    val Saver: androidx.compose.runtime.saveable.Saver<FluidSheetRestMemory, Int> =
+      androidx.compose.runtime.saveable.Saver(save = { it.current() }, restore = { FluidSheetRestMemory(it) })
+  }
+}
+
 /** Il marcatore dell'unico «detent» di un foglio alto quanto il suo contenuto. */
 private val FluidSheetContentDetents: List<FluidSheetDetent> = listOf(FluidSheetDetent.Large)
 
@@ -496,6 +527,21 @@ private fun FluidSheetPane(
   val currentOnDismiss by rememberUpdatedState(onDismiss)
   val currentReduced by rememberUpdatedState(reducedMotion)
   val currentVisible by rememberUpdatedState(visible)
+  // M1b (R5, `review/R5/w2/opus.md` 1; scelta del 29/11: «la tastiera si chiude e il foglio sale a tutta altezza», come
+  // Quick Look su iPhone) · Un foglio pagina (il visore) aperto mentre si scrive (un allegato toccato nel composer di Aria,
+  // in una mail) chiude la tastiera. Il fuoco lascia già il campo (l'host lo porta dentro il modale); qui la tastiera, che
+  // altrimenti restava su, e il foglio non si accorcia più fino a lei (vedi l'`imePadding` del `Layout` sotto). Chiuso il
+  // foglio, la tastiera torna toccando il campo.
+  if (page) {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { if (currentVisible) keyboard?.hide() }
+  }
+  // M1b (R5 W2 Opus 2) · Il detent di riposo dopo la ricreazione dell'attività: il foglio torna dove l'aveva lasciato il
+  // dito (il foglio di condivisione tirato a tutta altezza resta a tutta altezza), non al detent di partenza.
+  val restMemory = androidx.compose.runtime.saveable.rememberSaveable(saver = FluidSheetRestMemory.Saver) {
+    FluidSheetRestMemory()
+  }
+  restMemory.motion = motion
   val statusBars = WindowInsets.statusBars
   // Il velo che a tutta altezza fa del foglio una pagina: il colore della pagina del tema (bianco sul chiaro, il grigio
   // rialzato #1B1B1E sullo scuro: quelli del foglio di Apple).
@@ -731,9 +777,12 @@ private fun FluidSheetPane(
   Layout(
     // Il pannello sta in fondo allo schermo e le app girano edge-to-edge, quindi la finestra non si
     // ridimensiona da sola: senza questo, la tastiera copre i campi di testo che il pannello contiene.
+    // M1b: un foglio pagina no (il visore): sale a tutta altezza anche mentre la tastiera scende, e il suo contenuto la
+    // tiene da sé dove serve («Trova» nel testo e nel PDF ha il suo `imePadding`, come nella rotta). Prima si accorciava a
+    // ogni fotogramma della tastiera, e con lui tutto il visore si rimisurava.
     modifier = Modifier
       .fillMaxSize()
-      .imePadding()
+      .then(if (page) Modifier else Modifier.imePadding())
       .onSizeChanged { size ->
         val corners = displayCornerRadii(view)
         val next = FluidSheetScreen(size.toSize(), max(corners.bottomLeft, corners.bottomRight))
@@ -824,7 +873,12 @@ private fun FluidSheetPane(
                 else -> size.height * (1f - course) + sinkPx
               }
               // The alpha only covers the last sliver of the exit; the travel is the animation.
-              alpha = (travelled * 4f).coerceIn(0f, 1f)
+              // M1b (R5, `review/R5/w2/opus.md` 8): un foglio pagina sale opaco, come il foglio di Apple (opacità piena dal
+              // primo fotogramma). Con l'opacità a un quarto della corsa e `ModulateAlpha` qui sotto, il fondo nero del
+              // foglio e quello del visore sfumavano ognuno per conto suo e si sommavano: nei primi 1–2 fotogrammi della
+              // salita la striscia in cima era più scura (175 → 130 in chiaro) e la X e il nome più tenui (242 → 163).
+              // L'uscita sfuma come prima nell'ultimo quarto.
+              alpha = if (pageSheet && currentVisible) 1f else (travelled * 4f).coerceIn(0f, 1f)
             }
             // F8.27b: un foglio pagina è grande quanto lo schermo. Con l'opacità sotto 1 (il primo quarto della salita,
             // l'ultimo dell'uscita) Android lo disegnava in uno strato suo, intero (1080 × 2245 sul Tab S9): allocato e
@@ -969,6 +1023,8 @@ private fun FluidSheetPane(
       motion.detented = true
       if (!motion.detentedLook) motion.detentedLook = true
       if (motion.pageLook != spec.page) motion.pageLook = spec.page
+      // M1b: il detent di prima della ricreazione, una volta sola, prima di leggere la posizione.
+      restMemory.restore(stops)
       val position = motion.position(stops, spec.selected)
       // La soglia di `undimmedUpTo`: il tocco e il fuoco cambiano di colpo alla quota, il velo cresce con la strada fino al
       // detent sopra (F5B, giro di correzione). Senza un detent sopra la pagina resta attiva e chiara a ogni altezza.

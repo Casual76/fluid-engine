@@ -147,7 +147,7 @@ I contratti (in `FluidViewerContent.kt`, senza librerie):
 - **I gesti.** A scala 1 il dito di lato è del pager e quello in giù della chiusura; lo zoom (foto e video) arriva a 4×, il doppio tocco a 2,5×, e da ingrandito il dito sposta il file fino al bordo, poi passa al pager. La chiusura col dito è quella di F6B.5a: oltre 110 dp o con una spinta, verso la miniatura; un'inversione annulla. Il pizzico che stringe a scala minima chiude come in Gallery-2 (rilascio a scala ≤ 0,85, lancio ≥ 1,6 al secondo). Un preset che scorre (testo, pagine, griglia) o un comando (lo scrubber) tiene il suo dito. Una pagina `Custom` nera (un modello 3D) non è zoomata dal telaio e tiene i suoi gesti.
 - **Gli strumenti.** Scelto uno strumento, il corpo passa al compositore dell'app e la barra in basso diventa la sua: i suoi `actions` e «Fine», nella stessa capsula (il meccanismo della sostituzione di F6B.1 e F6B.2). Indietro chiude prima lo strumento; l'`id` stabile lo riapre dopo la ricreazione. Dalla F8.15 «Fine» chiama `onDone` dello strumento (lo strumento conferma: l'editor delle foto dà la ricetta), indietro no (chiude senza confermare); il primo strumento vero è «Modifica» di `engine-editor`. Uno strumento si può dichiarare solo per certe pagine: `tools` si legge in composizione, e può guardare la pagina ferma (`onPageChange`).
 - **Lo sfondo** viene dal tipo: nero per `Image` e per i video, il `surface` del tema per il resto; una `Custom` lo dichiara. La chrome sul nero usa la variante scura della palette.
-- **La chrome sopra un file chiaro** (F7.33). Barra in alto, tasti e fila in basso sono vetri piccoli e girano col file che hanno sotto, come le barre di Foto e di Safari in iOS 26: sopra la carta bianca di una foto o di una pagina il vetro passa al chiaro e titolo, sottotitolo e simboli al nero, anche in tema scuro e anche sulla chrome del nero delle foto. Il cambio è quello di ogni vetro piccolo (le soglie 0,45 e 0,62 con la permanenza di 1 s, il giro coi tempi di Apple, inchiostro pieno a 700 ms dalla F7.33b; scheda [`vetro.md`](vetro.md), «Il vetro che si adatta»). La riga di «Leggi testo» (azione rapida, «Testo», «Copia tutto», il tasto) è un gruppo solo e gira tutta insieme (F7.33b); a cavallo fra la carta e il tavolo di una foto resta del tema, scura in tema scuro e chiara in tema chiaro, con ogni comando leggibile (F7.33c). **Lo zoom avvisa la sonda**: il pizzico, il doppio tocco e lo spostamento cambiano solo lo strato del file, e il telaio lo dice alla sorgente a ogni passo; prima la barra restava sulla lettura di prima dello zoom (il nero sopra la foto). Il menu della selezione di «Leggi testo» gira come loro. **L'ora e le icone di sistema seguono la barra** (F7.33f, D6 di Alessio: B): scure sopra un file chiaro (la carta di una foto, una pagina bianca, anche in tema scuro), chiare sopra una foto scura, del tema dell'app quando la barra sta a cavallo; cambiano una volta per giro, quando il titolo della barra è trasparente, con la stessa sonda (anche la rilettura di F7.33e). Prima della prima lettura e senza la sonda (sotto Android 13, `Classic`) il lato di partenza di sempre (chiare sulle foto, del tema sul resto); fra due letture (lo zoom della rotta, un indietro annullato) l'ultima decisione. Vale per la barra del visore e per quella dell'host di una rotta. Le scrive il tema che governa la finestra: il visore copre la richiesta della schermata sotto (`FluidStatusBarSide.cover`) e all'uscita, con l'indietro, la chiusura o il gesto, torna lei; una rotazione o un cambio di tema col visore aperto non le rimettono del tema. Senza un `FluidTheme` che governa la finestra il visore le scrive e le rimette da sé. Prove: `F7p33fStatusBarTest` (sample).
+- **La chrome sopra un file chiaro** (F7.33). Barra in alto, tasti e fila in basso sono vetri piccoli e girano col file che hanno sotto, come le barre di Foto e di Safari in iOS 26: sopra la carta bianca di una foto o di una pagina il vetro passa al chiaro e titolo, sottotitolo e simboli al nero, anche in tema scuro e anche sulla chrome del nero delle foto. Il cambio è quello di ogni vetro piccolo (le soglie 0,45 e 0,62 con la permanenza di 1 s, il giro coi tempi di Apple, inchiostro pieno a 700 ms dalla F7.33b; scheda [`vetro.md`](vetro.md), «Il vetro che si adatta»). La riga di «Leggi testo» (azione rapida, «Testo», «Copia tutto», il tasto) è un gruppo solo e gira tutta insieme (F7.33b); a cavallo fra la carta e il tavolo di una foto resta del tema, scura in tema scuro e chiara in tema chiaro, con ogni comando leggibile (F7.33c). **Lo zoom avvisa la sonda**: il pizzico, il doppio tocco e lo spostamento cambiano solo lo strato del file, e il telaio lo dice alla sorgente a ogni passo; prima la barra restava sulla lettura di prima dello zoom (il nero sopra la foto). Il menu della selezione di «Leggi testo» gira come loro. **L'ora e le icone di sistema seguono la barra** (F7.33f, D6 di Alessio: B): scure sopra un file chiaro (la carta di una foto, una pagina bianca, anche in tema scuro), chiare sopra una foto scura, del tema dell'app quando la barra sta a cavallo; cambiano una volta per giro, quando il titolo della barra è trasparente, con la stessa sonda (anche la rilettura di F7.33e). Prima della prima lettura e senza la sonda (sotto Android 13, `Classic`) il lato di partenza di sempre (chiare sulle foto, del tema sul resto); fra due letture (lo zoom della rotta, un indietro annullato) l'ultima decisione. Vale per la barra del visore e per quella dell'host di una rotta. Le scrive il tema che governa la finestra: il visore copre la richiesta della schermata sotto (`FluidStatusBarSide.cover`) e all'uscita, con l'indietro, la chiusura o il gesto, torna lei; una rotazione o un cambio di tema col visore aperto non le rimettono del tema. **Lo stesso vale per la maniglia dei gesti** (R5, `review/R5/w2/opus.md` 6): il visore copre anche la barra di navigazione nel tema (`FluidStatusBarSide.coverNavigation`), così dopo una rotazione sopra una foto nera la maniglia resta chiara, anche nel foglio; prima il tema rimetteva la sua, scura sul nero. Senza un `FluidTheme` che governa la finestra il visore le scrive e le rimette da sé. Prove: `F7p33fStatusBarTest` (sample).
 - **La fila in basso sta in fondo** (F6C.20). «•••», la capsula al centro e condividi hanno il fondo del vetro a **28 dp** dal fondo dello schermo, o 4 dp sopra la barra di navigazione se è più alta: la stessa misura della barra in basso delle pagine (`FluidBottomBarPlacement.ScreenEdgeDistance`, F6B.15; Quick Look di iOS 26: 28 pt). Lo spazio di una tab bar che l'app dichiara (`LocalFluidBottomInset`, `ProvideFluidChrome`) alza la fila sopra di lei, come per un'app che ha davvero una tab bar sotto il visore; ogni preset (pagine, foglio, audio, video, `Custom` con `contentPadding`) finisce sopra la stessa riga. **Un'app che nasconde la tab bar sopra il visore dichiara zero** in quel sottoalbero (`CompositionLocalProvider(LocalFluidBottomInset provides 0.dp)`, o `ProvideFluidChrome` con zero; la galleria: `galleryShowsTabBar`), altrimenti la fila resta ~86 dp sopra il fondo, sopra una tab bar che non c'è.
 
 ## Il foglio (F8.27)
@@ -183,8 +183,11 @@ aperto?.let { i ->
 - **La chrome.** In alto a sinistra **la X** (`close` della toolbar, «Chiudi»), il nome del file con «⌄» al centro, **a
   destra condividi** (`FluidIcons.IosShare`): apre `FluidShareSheet` **dentro il foglio**, che sale dal basso (M1; il tasto
   resta al suo posto), col file di `FluidViewerFileActions.shareItem` e una riga in più, «Apri nell'app predefinita»
-  (`FluidShareActions.openInDefaultApp`). Senza `shareItem` il tasto usa il «Condividi» dell'app (quello della fila in
-  basso sale in alto, o `FluidViewerFileActions.share`). In basso **«i» prende il posto di condividi**, a destra della
+  (`FluidShareActions.openInDefaultApp`). **Il «Condividi» dell'app vince** (R5, `review/R5/w2/sol.md` W2-S1): quello che
+  l'app mette nella fila in basso sale in alto e apre il suo, e con `engine-viewer` un `share` dato a
+  `rememberFluidViewerFiles` toglie lo `shareItem` di serie (prima il foglio apriva sempre quello dell'engine col file di
+  partenza, e una copia preparata dall'app, per esempio senza posizione, non partiva mai). Senza `shareItem` il tasto usa
+  `FluidViewerFileActions.share`. In basso **«i» prende il posto di condividi**, a destra della
   fila; «•••», la capsula del tipo, gli strumenti, «Leggi testo» restano dov'erano. Il menu del nome non ripete
   «Condividi». La barra in cima comincia 14 dp sotto il bordo del foglio (`ViewerSheetChromeTop`, a occhio), per ogni
   tipo di file.
@@ -201,6 +204,10 @@ aperto?.let { i ->
   aperto quando Android rifà la pagina** (una rotazione, il tema: F8.27b, trovato da F8.29b): il visore salva il suo
   «aperto» (`rememberSaveable(index)`), e l'oggetto da condividere torna da sé dalle azioni del file. Serve che l'app
   tenga il file aperto con `rememberSaveable`, come per il foglio del visore (lo stato dei modali si salva da F8.29).
+- **Il nome per TalkBack** (R5, `review/R5/w2/opus.md` 9): il riquadro del foglio si chiama col nome del file della
+  pagina, senza estensione come il titolo («Lancio», «riepilogo spese €»), come Quick Look; «File» solo finché il nome
+  non c'è. Il visore lo scrive dopo la composizione e solo quando cambia: la nascita del foglio non si rifà
+  (`R5c1ViewerSheetTest`).
 - **Chiudere.** La X, il back (dopo il pannello e lo strumento, come prima) e il dito fanno uscire il foglio; lasciato
   andare verso il basso, il foglio **parte alla velocità del dito** (non si ferma sotto il dito ad aspettare la molla
   d'uscita) e la molla d'uscita dei fogli lo porta **da dove l'ha lasciato il dito** al fondo
@@ -219,6 +226,13 @@ aperto?.let { i ->
   dichiara il suo ritaglio (`fluidPressClip` in `FluidGlassModalSheet`) e la pressione comune ci tiene dentro il vetro.
   Fino all'unione R8 il foglio del visore aveva un contenimento suo (F8.27, `LocalFluidPressBounds`), tolto perché
   superfluo.
+- **Con la tastiera su** (un allegato toccato nel composer di Aria, in una mail che si scrive: M1b, R5 W2 Opus 1, scelta
+  del 29/11) **la tastiera si chiude e il foglio sale a tutta altezza**, come Quick Look su iPhone. Il fuoco lascia il
+  campo (l'host lo porta nel modale) e il foglio chiede di chiudere la tastiera; il foglio pagina non si accorcia fino a
+  lei (prima si fermava sopra la tastiera, e mentre lei scendeva il visore si rimisurava a ogni fotogramma). «Trova» nel
+  testo e nel PDF tiene la tastiera da sé, come nella rotta. Chiuso il foglio, la tastiera torna toccando il campo.
+- **Dopo una rotazione** in un'app che si ricrea (PampAI, Pampa Mail: niente `configChanges`) il foglio è già al suo posto,
+  col velo, senza rifare la salita (M1b, R5 W2 Opus 2), e così il foglio di condivisione aperto dentro di lui.
 - **Senza un host dei modali** il foglio non si può aprire: il visore torna alla sovrapposizione.
 - **Le prestazioni.** Il foglio non registra sorgenti di vetro: il visore ha la sua, come nella rotta. Il velo della
   pagina è il colore dello scrim dei fogli, letto nel disegno.
@@ -227,13 +241,23 @@ aperto?.let { i ->
   fondo con fotogrammi leggeri. Due cose lo tengono vero: l'host sa che è un foglio pagina **prima** di comporlo
   (`FluidGlassModalEntry.pageSheet`, scritto dal portale), quindi il primo fotogramma lo compone già senza vetro, maniglia
   e inchiostro del vetro, e il primo della salita non butta via il contenuto per ricomporlo fuori dal vetro (prima: 3,5
-  ms di composizione e 9–10 di misura proprio lì); e mentre sfuma (il primo quarto della salita, l'ultimo dell'uscita)
-  l'opacità passa a ogni disegno (`CompositingStrategy.ModulateAlpha`), invece di far disegnare ad Android tutto il foglio
-  in uno strato suo grande quanto lo schermo (prima: `drawLayer [graphicsLayer] 1080 × 2245`, 17–22 ms di RenderThread
-  nei primi fotogrammi visibili). Le prove: `F8p27bSheetBirthTest`.
+  ms di composizione e 9–10 di misura proprio lì); e il foglio non si disegna mai in uno strato suo grande quanto lo
+  schermo (prima di F8.27b: `drawLayer [graphicsLayer] 1080 × 2245`, 17–22 ms di RenderThread nei primi fotogrammi
+  visibili). Da M1b sale **opaco** (R5 W2 Opus 8): con l'opacità a ogni disegno (`CompositingStrategy.ModulateAlpha`) nel
+  primo quarto della salita il fondo del foglio e quello del visore sfumavano ognuno per conto suo, e la striscia in cima
+  era più scura (175 → 130 in chiaro), la X e il nome più tenui (242 → 163). L'uscita sfuma ancora nell'ultimo quarto,
+  con l'opacità a ogni disegno. Il primo fotogramma resta caro (39–47 ms al filo principale sul Tab S9 con lo streaming):
+  M1b l'ha misurato al PC (`M1bSheetsTest`) e non l'ha spezzato; cosa servirebbe è nel suo rapporto
+  (`sessioni/movimento/m1b/rapporto.md`). Le prove: `F8p27bSheetBirthTest`, `M1bSheetsTest`.
 
 Le chiamate dell'engine che aprono un file usano il foglio: l'**allegato di una mail** (`.eml`, la famiglia dati), il
-**file dentro un archivio** (prima in una finestra a sé), gli allegati del composer nelle scene «Messaggio» e «Aria»
+**file dentro un archivio** (prima in una finestra a sé). Da R5 (`review/R5/w2`, Sol W2-S2 e W2-S3, Opus 3 e 5) tutti e due
+hanno **condividi in alto a destra**, col file col suo nome («riepilogo spese €.csv», non la copia in cache) e con lui
+«Apri nell'app predefinita» e «Salva in File»; la copia per l'altra app la fa il foglio di condivisione nella sua cartella,
+quindi resta anche dopo che l'anteprima si chiude. E **restano aperti quando Android rifà l'attività**: la mail salva quale
+allegato è aperto, l'archivio l'ordinale e il percorso della voce, e lo riaprono fuori dal thread UI; il foglio è nella chiave
+dell'allegato, non del documento, e ritrova il suo stato. Una voce protetta da password non si riapre da sola (la password
+non si salva). Gli allegati del composer nelle scene «Messaggio» e «Aria»
 della galleria («Messaggio» da F8.27b: prima il tocco sull'allegato lo toglieva). Restano con lo zoom la griglia dello sfoglia-file (`FluidFileBrowser`), il selettore delle foto di
 `engine-media` e la galleria «Visori» (una griglia di tessere).
 
@@ -267,7 +291,7 @@ la lente occupa il posto a destra, «Altro» tiene Ordina, Filtra e Codifica dei
 | **Immagine** | disegna il contenuto; zoom, pager, chiusura del telaio; un'animazione (`fluidAnimatedImage`) parte solo sulla pagina ferma, si ferma lasciandola, col movimento ridotto aspetta l'azione TalkBack «Riproduci animazione» | leggere il file (o `engine-viewer`), i metadati, i tasselli, la foto in movimento |
 | **Video** | un solo gruppo di comandi di vetro limpido (`Clear`, M2) sopra il video: il Play al centro compare e sparisce **per lente** (R4 B3: 430 ms in entrata, 470 in uscita), lo scrubber (`FluidScrubber`) col tempo in cifre tabulari; i comandi seguono le barre, senza timer | il player e la sua versione, la superficie (con i suoi comandi spenti), l'autoplay, **cosa fare quando lo si sfoglia via** (sotto), codec, errori, il rilascio |
 | **Audio** | copertina da 280 dp con alone, titolo e artista, onda di seek da 302 × 44 dp, tempo trascorso e rimanente, play da 68 dp, salti e capitolo corrente. La durata si chiede **prima di Play** con `FluidMediaDurationLoader`. Senza copertina si disegna quella generata dal tema | player e copertina, forma d'onda, capitoli, `audioFormat` e `audioOutput` in `FluidViewerInfo`. Con `FluidAudioSpeed` si può cambiare la velocità. Configura i salti con `FluidMediaPresetStrings`, 15 s nella galleria e 10 s di serie |
-| **Documento a pagine** | le pagine in colonna a tutta larghezza (l'ultima finisce sopra la capsula in basso, anche con una tab bar nell'app), pizzico fino a 4× sulla colonna intera, una capsula «2 di 6» che apre le miniature, «Trova» in basso se l'app dà la ricerca (`searchPages` del pannello); anteprime leggere mentre si scorre (lato lungo 384 px), nitide da fermo (2048 px), una cache di sei bitmap; F8.18: da 12 pagine la **barra di scorrimento di tutto il documento** con «Pagina 1234 di 5000», e il bilancio automatico (sotto) | la sorgente delle pagine (o `FluidPdfPageSource` di `engine-viewer`, o Office) e la ricerca |
+| **Documento a pagine** | le pagine in colonna a tutta larghezza (l'ultima finisce sopra la capsula in basso, anche con una tab bar nell'app), pizzico fino a 4× sulla colonna intera, una capsula «2 di 6» che apre le miniature (non con una pagina sola: «1 pagina» sotto il nome basta, come Quick Look, R5 `review/R5/w2/opus.md` 10, scelta di Alessio), «Trova» in basso se l'app dà la ricerca (`searchPages` del pannello); anteprime leggere mentre si scorre (lato lungo 384 px), nitide da fermo (2048 px), una cache di sei bitmap; F8.18: da 12 pagine la **barra di scorrimento di tutto il documento** con «Pagina 1234 di 5000», e il bilancio automatico (sotto) | la sorgente delle pagine (o `FluidPdfPageSource` di `engine-viewer`, o Office) e la ricerca |
 | **Testo e codice** | monospazio e numeri di riga, lettura a pezzi da 400 righe, il punto della lingua, «a capo» (di serie sì per il testo, no per il codice), «Trova» di F6B.6 nel file intero, sopra la tastiera e sotto la barra in alto; i colori dei ruoli col tema; «Riprova» e il file vuoto | le righe e la lingua (o `FluidTextDocument` di `engine-viewer`, che riconosce il charset e colora 19 lingue) |
 | **Griglia** | celle a blocchi (64 × 32, ne tiene 48), righe e colonne bloccate, celle unite, schede con il punto del colore del foglio. Le schede stanno nella capsula centrale quando entrano. Con testi grandi o molte schede scorrono in una riga sopra la barra. A fine scorrimento l'ultima riga si legge intera, lo zoom va da ½ a 4× e il pager prende il gesto ai bordi | il libro di lavoro (Office) o la tabella (CSV dei dati) |
 | **Pagina del modulo** (`Custom`) | la chrome, «Trova» se la pagina lo dichiara, lo spazio fra le barre (`contentPadding`), le azioni nella barra in basso; l'ultimo preset che registra la barra vince (una mail che apre un allegato la riprende quando si chiude) | tutto il resto: la pagina la disegna il modulo con i componenti pubblici dell'engine |
@@ -309,7 +333,7 @@ disco con la freccia accanto al nome, il menu che nasce dal disco e ci rientra, 
 comprende il disco, e per TalkBack un «elenco a discesa» col nome del file e l'azione «Mostra le azioni del file».
 «2 di 5» (o la lingua del codice, il formato di un documento) resta sotto il nome. **Un file solo non dice «1 di 1»**,
 per tutti i tipi: né sotto il nome, né nel titolo, né per TalkBack, e senza altro da dire la seconda riga non c'è.
-**Per un PDF** sotto il nome ci sono solo le pagine («6 pagine», `FluidViewerStrings.pages`): la pagina che si legge sta
+**Per un PDF** sotto il nome ci sono solo le pagine («6 pagine», `FluidViewerStrings.pages`; al singolare «1 pagina», come «1 riga» e «1 foglio» di `lines` e `sheets` da R5): la pagina che si legge sta
 nella capsula in basso, e in una raccolta la posizione la dice TalkBack (R4, scelte di Alessio del 27/11/2026). Coi
 caratteri grandi il titolo sta su una riga: «6 di 10 · nome» in una raccolta, il solo nome con un file. Tutto questo vale
 in ogni preset e in ogni pagina di famiglia, dentro una rotta e fuori; il nome viene da `FluidViewerInfoProvider` (senza,
@@ -358,7 +382,7 @@ Solo azioni che il visore sa fare davvero:
 
 | tipo | voci di «•••» | da dove (iOS 26) | chi le fa |
 |---|---|---|---|
-| documento a pagine, Word, ODT, RTF | Vai a pagina…, Miniature; Adatta alla larghezza se ingrandito | Anteprima | `FluidPagesPreset` |
+| documento a pagine, Word, ODT, RTF | Vai a pagina…, Miniature (non con una pagina sola: scelta di Alessio del 29/11, come Quick Look; allora «•••» tiene «Nascondi controlli»); Adatta alla larghezza se ingrandito | Anteprima | `FluidPagesPreset` |
 | slide (PPTX, ODP) | Vai alla slide…, Miniature, Note del relatore (se ci sono); Adatta alla larghezza | Keynote | `FluidPagesPreset`; le note con `FluidPageNotes` dalla sorgente (il modulo Office) |
 | audio | Velocità (le velocità del tasto «1×»), Timer di spegnimento (5, 15, 30 minuti, 1 ora, fine del brano) | Musica e Podcast | `FluidMediaPreset` (la velocità con `FluidAudioSpeed`) |
 | foglio (XLSX, ODS, CSV) | Vai alla cella… («B12»); Dimensioni reali se ingrandito | Numbers | `FluidGridPreset` |
@@ -695,11 +719,16 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   messaggio.
   `F8p27bSheetBirthTest` (sample, Robolectric, F8.27b), **con un fondale vero sotto l'host come nella galleria** (con
   `backdrop = null` il difetto non c'è): fotogramma per fotogramma, il visore nasce una volta sola e fuori dal vetro del
-  foglio, sotto lo schermo; dal primo fotogramma della molla all'arrivo non si ricompone e non si rimisura; mentre sfuma
-  il foglio non ha uno strato suo (`ModulateAlpha`); il primo fotogramma visibile è nel primo quarto della corsa (questa,
+  foglio, sotto lo schermo; dal primo fotogramma della molla all'arrivo non si ricompone e non si rimisura; in salita è
+  opaco (M1b), e quando sfuma non ha uno strato suo (`ModulateAlpha`); il primo fotogramma visibile è nel primo quarto della corsa (questa,
   al PC, è solo una guardia: l'orologio delle prove non sente il costo di un fotogramma).
   `F8p27bShareRecreateTest` (sample, F8.27b): il foglio di condivisione del visore aperto resta aperto dopo
   `ActivityScenario.recreate()`.
+- R5 (`review/R5/w2`): `R5c1ViewerSheetTest` (sample: il «Condividi» dell'app dato ai file o messo nella barra è quello del
+  tasto del foglio, senza resta il foglio dell'engine; il riquadro col nome del file senza rifare il visore nella salita; la
+  capsula assente con una pagina e presente con tre), `R5c1MailAttachmentTest` (engine-viewer-data) e
+  `R5c1ArchivePreviewTest` (engine-viewer-archive): condividi in alto a destra col nome del file, l'allegato e la voce
+  aperti dopo `recreate()`, il nome per TalkBack; in `F7p33fStatusBarTest` la maniglia dei gesti dopo una rotazione.
 - `FluidViewerTraceTest` (engine-ui, JVM): il fondo per tipo, la soglia e l'inversione della chiusura, il pizzico di Gallery-2, i tempi delle barre, la miniatura giusta dopo uno sfoglio.
 - `FluidFileViewerUiTest` (sample, Robolectric): pizzico, sfoglio e chiusura che non litigano, info dal gesto e dal tasto, lo strumento nella capsula della shell, il video che si ritira al tocco, il collegamento e la ricreazione, le liste vuote.
 - `FluidViewerPresetsTest`, `FluidViewerPresetsUiTest`: immagine (zoom, animazione sulla pagina ferma), testo (pezzi, «Trova», a capo, colori), sconosciuto (eseguibile, nome tagliato, azioni che falliscono).

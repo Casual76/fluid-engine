@@ -720,31 +720,36 @@ galleggiano davvero). Le due non hanno `enabled` né `sampleOnce`.
 ### `FluidHero`, `FluidHeroBand`, `FluidHeroTone`, `FluidHeroMotif`
 
 **Cos'è.** L'apertura editoriale di una schermata piena di dati: **un solo valore vero in primo piano** e i fatti secondari compatti. Il *tono* è una posizione su un anello costruito attorno alle tre famiglie di accento di Material con
-miscele nei punti intermedi: serve a far sì che sei o sette destinazioni si distinguano restando imparentate (colori arbitrari per sezione le fanno sembrare sette app; tutti uguali le rende indistinguibili). Il *motivo* è una forma astratta
-dietro (barre, punti, onde): è quello che rende riconoscibili due schermate vicine che condividono la famiglia tonale. **Il dominio resta fuori**: l'app mappa le sue sezioni su tono e motivo.
+miscele nei punti intermedi: serve a far sì che sei o sette destinazioni si distinguano restando imparentate (colori arbitrari per sezione le fanno sembrare sette app; tutti uguali le rende indistinguibili). **Il dominio resta fuori**:
+l'app mappa le sue sezioni sui toni.
+
+**Il motivo non c'è più** (dalla 4.0, R5 C9, scelta di Alessio del 29/11: «toglierli del tutto»). `FluidHeroMotif` (barre, punti, onde
+nell'angolo in alto a destra della card, a destra della fascia e dietro le pagine) è **deprecato e ignorato**: i disegnini decorativi
+stavano dietro i titoli e fra le card, e né iOS 26 né Material 3 Expressive mettono figure dietro il contenuto. `motif` resta nelle
+firme (di serie `Glow`) solo perché le chiamate di prima compilino: toglietelo.
 
 **Firma essenziale.**
 ```kotlin
 enum class FluidHeroTone { Primary, PrimaryToSecondary, Secondary, SecondaryToTertiary, Tertiary, TertiaryToPrimary, Alert }
-enum class FluidHeroMotif { Glow, Bars, Dots, Ripples, Ticks, Cards, Figures }
 FluidHeroMetric(label: String, value: String, onClick: (() -> Unit)? = null)
 
-FluidHero(tone, motif, eyebrow: String, value: String, title: String, description: String, icon: ImageVector,
+FluidHero(tone, eyebrow = …, value = …, title = …, description = …, icon = …,
   metrics: List<FluidHeroMetric> = emptyList(), urgent: Boolean = false, actionLabel: String? = null, onAction: (() -> Unit)? = null)
 
-FluidHeroBand(tone, motif, eyebrow: String, value: String, label: String, icon: ImageVector,
+FluidHeroBand(tone, eyebrow = …, value = …, label = …, icon = …,
   urgent: Boolean = false, trailing: (@Composable RowScope.() -> Unit)? = null)
+// `motif: FluidHeroMotif` sta ancora al secondo posto (deprecato, ignorato): senza, gli altri vanno per nome.
 ```
 
 **Uso** (la fascia, da `MaterialTab`):
 ```kotlin
-FluidHeroBand(tone = FluidHeroTone.Tertiary, motif = FluidHeroMotif.Bars, eyebrow = "Fascia di sezione",
+FluidHeroBand(tone = FluidHeroTone.Tertiary, eyebrow = "Fascia di sezione",
   value = "7", label = "toni sull'anello", icon = Icons.Rounded.Notifications)
 ```
-Lo stesso anello pilota il fondale di `FluidScreen`: `FluidAmbient(tone = FluidHeroTone.Primary, motif = FluidHeroMotif.Cards)`, così intestazione e fondale non possono divergere.
+Lo stesso anello pilota il fondale di `FluidScreen`: `FluidAmbient(tone = FluidHeroTone.Primary)`, così intestazione e fondale non possono divergere.
 
 **Comportamento.**
-- **`FluidHero`** è un pannello sul contenitore *slavato* del tono (`primaryContainer` ecc., con un velo del colore d'accento, 9–14% secondo il tono), raggio 28 dp, padding 20×18 dp; il motivo sta in alto a destra in 152×132 dp.
+- **`FluidHero`** è un pannello sul contenitore *slavato* del tono (`primaryContainer` ecc., con un velo del colore d'accento, 9–14% secondo il tono), raggio 28 dp, padding 20×18 dp; il fondo è il contenitore con la sua sfumatura verso l'accento e nient'altro (fino alla R5 in alto a destra c'era il disegno del motivo, 152×132 dp).
   Il valore (`displaySmall`, grassetto, una riga) **scorre in verticale** quando cambia, in una finestra ritagliata: senza il clip si vedrebbero per un istante due copie traslucide.
   Le `metrics` sono al più **tre** (`take(3)`), disposte in 3, 2 o 1 colonna secondo lo spazio misurato e la scala del carattere: celle minime di 104 dp × `fontScale` (limitata a 1–1,7), spazio 8 dp (`fluidHeroMetricColumnCount`).
   Una metrica con `onClick` ha freccia e ruolo pulsante; il pulsante d'azione appare solo se **entrambi** `actionLabel` e `onAction` sono dati, è una capsula alta almeno 48 dp che cresce sotto il dito.

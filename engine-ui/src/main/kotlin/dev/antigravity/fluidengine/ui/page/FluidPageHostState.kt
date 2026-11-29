@@ -470,12 +470,6 @@ class FluidPageHostState internal constructor() {
   internal fun zoomContent(): FluidZoomContent? = zoomShape()?.let { FluidZoom.content(it, Rect(0f, 0f, width, height)) }
 
   /**
-   * Vero mentre lo zoom tiene la pagina sopra sotto la riga dei controlli della barra: lì sotto c'è ancora la pagina
-   * sotto, e il vetro della barra rifrange quella (la registrazione della pagina sopra è intera e non scalata).
-   */
-  internal fun zoomBelowBar(): Boolean = zoomShape()?.let { it.bounds.top > barBottomPx + 0.5f } ?: false
-
-  /**
    * La dissolvenza di Apple, **di serie** (scelta di Alessio del 19 novembre 2026, sui video a tempo vero di corr-zoom):
    * dentro la sagoma la pagina si dissolve nella sorgente e la sorgente nella pagina, da circa un terzo della strada
    * ([FluidZoom.crossfade]). Si legge dalla strada, quindi vale nei due versi: all'apertura la card sbiadisce mentre la

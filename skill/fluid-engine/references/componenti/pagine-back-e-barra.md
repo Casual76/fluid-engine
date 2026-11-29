@@ -205,7 +205,10 @@ Il posto e' `LocalFluidPageBar` (interno): l'host lo da' a ogni pagina; `FluidSc
 - Nessun test dice com'e' il passaggio dal vetro del tasto alla superficie fisica (un lampo di un fotogramma?), il titolo grande in `ShrinkSlide`, la fluidita' della ricattura e il back di sistema su One UI: **si guardano in mano**.
 
 **Versione.** Fase 8 della 3.0. 3.0.1: titolo agganciato che si ferma prima dei controlli, colore di base. `ui.page.FluidCornerRadii` si chiama `FluidPageCorners` (il nome era gia' di Fluid-physics).
-Dalla 4.0 (F4A.3), con le pagine che dichiarano la barra, vale la sezione qui sotto; quella sopra resta, identica, per le pagine con lo slot `actions` di sempre.
+Dalla 4.0 (F4A.3), con le pagine che dichiarano la barra, vale la sezione qui sotto. Quella sopra resta per il vetro, il
+titolo e le misure; dalla 4.0 (M3b) i **tasti** delle pagine con lo slot `actions` di sempre non viaggiano più coi semi
+(«Le pagine con lo slot `actions` di sempre», nella sezione qui sotto), e il vetro **nello zoom** è quello di
+[pagine.md](pagine.md), «La barra durante lo zoom».
 
 ### La barra disegnata dal modello (4.0, F4A.3)
 
@@ -249,13 +252,25 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
   (`FluidToolbarExtent`), così il titolo non balla mentre un gruppo cambia larghezza.
 - **I comandi** sono quelli della pagina della barra (la cima richiesta): la barra è una, nel contesto di quella pagina
   (`context`: tema, `ViewModel` della voce, host dei modali), e non serve bere i tocchi della pagina che esce.
-- **Le pagine con lo slot `actions` di sempre.** Un host che non ha mai mostrato una barra dichiarata è **quello di prima,
-  identico** (la riga per pagina, il viaggio dei pezzi, l'indietro col seme). **Dalla prima barra dichiarata che mostra,
-  l'host disegna dal modello per sempre** (`FluidPageBarTargetMemory.hostModel`): una pagina di sempre porta nel modello solo
-  il suo indietro (lo stesso `id` delle pagine dichiarate: fermo al pixel, o per lente fra radice e figlia) e le sue azioni
-  restano nella loro riga, in dissolvenza con la corsa accanto a una pagina dichiarata e col viaggio dei pezzi di prima fra
-  due pagine di sempre. Così la barra del modello si monta una volta per host, non a ogni passaggio (ogni montaggio è un
-  fotogramma senza indietro): quell'unico passaggio è da guardare in mano (backlog).
+- **Le pagine con lo slot `actions` di sempre** (M3b, scelta di Alessio del 28/11: la comparsa delle barre «in tutte le
+  barre»). Le loro azioni, e l'indietro in un host che non disegna dal modello, stanno **sul piano flottante**: una riga sola,
+  quella della pagina della barra, in un contenitore suo (`FluidGlassBarRow`, interno), nel contesto di quella pagina. Cambiare
+  pagina è cambiare i pezzi del contenitore, sul tempo del piano e non sul progresso della pagina: chi compare **cresce dal
+  suo centro** (da 0,6, ~300 ms, le icone sfocate alla loro misura quando il vetro è a metà), chi se ne va da solo va
+  leggermente verso il centro e svanisce, il tasto toccato che se ne va (l'indietro premuto) esce **come il «play»**. Le
+  azioni di sempre non hanno un `id`: l'identità di un vetro è il suo **posto** nella riga, contato da ognuno dei due capi
+  (`fluidGlassBarRowIds`). L'indietro comune a due pagine resta fermo, il vetro all'estremo destro di una pagina è lo stesso
+  all'estremo destro dell'altra (l'icona si incrocia sfocandosi nel vetro fermo), e solo i posti in più o in meno compaiono e
+  spariscono. La distanza di fusione è zero: a riposo ogni tasto è la lastra di sempre. Il gesto indietro non tocca i tasti
+  finché non è confermato (D1), come nella barra del modello. Fino a M3 la riga per pagina si incrociava in dissolvenza col
+  progresso del dito e il vetro lo portava una superficie sola di Fluid-physics (`FluidBarJourney`, sopra), coi semi di un
+  pixel dell'engine 3: sul tablet i tasti nascevano e morivano da un puntino, anche l'indietro toccato. Quella strada resta
+  per i confronti (`FluidPageBarLegacyRow.onPlane = false`, interno). **Dalla prima barra dichiarata che mostra, l'host
+  disegna dal modello per sempre** (`FluidPageBarTargetMemory.hostModel`): una pagina di sempre porta nel modello solo il suo
+  indietro (lo stesso `id` delle pagine dichiarate) e le sue azioni restano nella riga sul piano; accanto a una pagina
+  dichiarata i due vetri compaiono e se ne vanno dal centro, ognuno nel suo contenitore. Così la barra del modello si monta
+  una volta per host, non a ogni passaggio (ogni montaggio è un fotogramma senza indietro): quell'unico passaggio è da
+  guardare in mano (backlog).
 - **La variante che segue il dito** (solo per le prove, `FluidPageBarDiagnostics.gestureFollowsFinger`, spenta di serie): mentre
   il dito tiene la pagina una superficie di Fluid-physics porta i vetri della pagina in cima su quelli della pagina sotto col
   progresso del gesto (accoppiati per identità, al più otto) e le icone si incrociano in dissolvenza, come la barra di prima;

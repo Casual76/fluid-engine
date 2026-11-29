@@ -361,7 +361,11 @@ class AiKeyVerifier(
     /** Come si riconosce nel nome un modello piccolo e svelto: buono da router, non da chat. */
     private val SMALL_HINTS = listOf("instant", "8b", "mini", "nano", "lite", "1b", "3b")
 
-    /** Router di Groq di riserva, in ordine: modelli piccoli di fatto, anche se il nome non lo dice. */
+    /**
+     * Router di Groq di riserva, in ordine: modelli piccoli di fatto, anche se il nome non lo dice. Dalla 4.0 (F9.10j)
+     * gpt-oss 20B e' anche il default ([AiDefaults.GROQ_CLASSIFIER]), quindi oggi la lista non aggiunge niente (si
+     * consulta solo quando il default manca): e' il posto del prossimo ripiego.
+     */
     private val GROQ_ROUTER_FALLBACKS = listOf("openai/gpt-oss-20b")
   }
 }

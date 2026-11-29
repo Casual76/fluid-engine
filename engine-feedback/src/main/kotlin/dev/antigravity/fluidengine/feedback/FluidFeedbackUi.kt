@@ -36,6 +36,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -216,6 +219,68 @@ class FluidFeedbackState internal constructor(
   internal fun mark(image: ImageBitmap) {
     phase = FeedbackPhase.Marking(image, ++serial)
   }
+
+  internal companion object {
+    /**
+     * R5 (Muse 3, Opus W2 4) · Lo stato nel `Bundle`, perché una ricreazione (rotazione in un'app senza `configChanges`,
+     * tema, lingua, processo ripreso) non butti la segnalazione: la fase (il foglio aperto, la capsula della cattura), la
+     * bozza intera (la frase, gli interruttori, i crediti, il percorso dello screenshot: il PNG sta sul disco), l'avviso
+     * e il foglio Condividi aperto ([FluidShareItem.Saver]: se lo ZIP non c'è più non torna). La segnatura aperta no:
+     * l'immagine che si segna sta solo in memoria, e il foglio torna al suo posto con la bozza di prima. Le informazioni
+     * si raccolgono di nuovo all'apertura del foglio, come la prima volta.
+     */
+    fun saver(config: FluidFeedbackConfig, lab: FluidLab?, diagnostics: FluidDiagnostics?, cacheDir: File): Saver<FluidFeedbackState, Any> =
+      listSaver<FluidFeedbackState, Any>(
+        save = { state ->
+          val draft = state.draft
+          val phase = when (state.phase) {
+            FeedbackPhase.Closed -> PhaseClosed
+            FeedbackPhase.Capturing, FeedbackPhase.Shooting -> PhaseCapturing
+            FeedbackPhase.Composing, is FeedbackPhase.Marking -> PhaseComposing
+          }
+          val share = state.shareItem?.let { item -> with(FluidShareItem.Saver) { save(item) } }
+          listOf(
+            phase,
+            draft.description,
+            draft.screenshot?.path.orEmpty(),
+            draft.includeScreenshot,
+            draft.includeDevice,
+            draft.includeExperiments,
+            draft.includeCrashes,
+            draft.includeLog,
+            draft.credit,
+            state.message.orEmpty(),
+            share ?: "",
+          )
+        },
+        restore = { saved ->
+          FluidFeedbackState(config, lab, diagnostics, cacheDir).apply {
+            val shot = (saved.getOrNull(2) as? String)?.takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { it.exists() }
+            draft = FluidFeedbackDraft(
+              description = saved.getOrNull(1) as? String ?: "",
+              screenshot = shot,
+              includeScreenshot = saved.getOrNull(3) as? Boolean ?: true,
+              includeDevice = saved.getOrNull(4) as? Boolean ?: true,
+              includeExperiments = saved.getOrNull(5) as? Boolean ?: true,
+              includeCrashes = saved.getOrNull(6) as? Boolean ?: true,
+              includeLog = saved.getOrNull(7) as? Boolean ?: true,
+              credit = saved.getOrNull(8) as? String ?: "",
+            )
+            message = (saved.getOrNull(9) as? String)?.takeIf { it.isNotEmpty() }
+            shareItem = saved.getOrNull(10)?.takeIf { it != "" }?.let { FluidShareItem.Saver.restore(it) }
+            phase = when (saved.getOrNull(0)) {
+              PhaseComposing -> FeedbackPhase.Composing
+              PhaseCapturing -> FeedbackPhase.Capturing
+              else -> FeedbackPhase.Closed
+            }
+          }
+        },
+      )
+
+    private const val PhaseClosed = "chiuso"
+    private const val PhaseComposing = "foglio"
+    private const val PhaseCapturing = "cattura"
+  }
 }
 
 /** La segnalazione della pagina, se l'app ha un [FluidFeedbackHost] sopra: `LocalFluidFeedback.current?.open()`. */
@@ -232,7 +297,9 @@ fun rememberFluidFeedbackState(
   diagnostics: FluidDiagnostics? = FluidDiagnostics.get(),
 ): FluidFeedbackState {
   val cacheDir = LocalContext.current.cacheDir
-  return remember(config, lab, diagnostics, cacheDir) {
+  // R5 (Muse 3, Opus W2 4): salvato, non ricordato. Con un `remember` una ricreazione chiudeva il foglio e buttava la frase
+  // scritta, contro la regola dello stato nei modali (F8.29) e la promessa della bozza che resta per la prossima volta.
+  return rememberSaveable(config, lab, diagnostics, cacheDir, saver = FluidFeedbackState.saver(config, lab, diagnostics, cacheDir)) {
     FluidFeedbackState(config, lab, diagnostics, cacheDir)
   }
 }
@@ -371,9 +438,12 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
   // Le informazioni si raccolgono all'apertura (la coda si legge in sottofondo) e restano per la bozza.
   if (visible && state.info == null) {
     androidx.compose.runtime.LaunchedEffect(state) {
+      // R5 · Lo screenshot della bozza resta: dopo un processo ripreso la bozza torna dal `Bundle` col suo PNG, che è più
+      // vecchio del processo come gli orfani qui sotto.
+      val keep = state.draft.screenshot
       state.info = withContext(Dispatchers.IO) {
         // R3 · Gli screenshot di lavoro rimasti da un processo ucciso dopo averli scritti se ne vanno alla riapertura.
-        FluidFeedbackFile.deleteOrphanWorkFiles(context)
+        FluidFeedbackFile.deleteOrphanWorkFiles(context, keep = keep)
         FluidFeedbackInfo.collect(context, state.config, state.lab, state.diagnostics)
       }
     }
@@ -559,7 +629,7 @@ private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackL
 private fun FeedbackParts(state: FluidFeedbackState, labels: FluidFeedbackLabels) {
   val draft = state.draft
   val info = state.info
-  var preview by remember { mutableStateOf(false) }
+  var preview by rememberSaveable { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     FluidSectionHeader(labels.sends)
     val parts = buildList {

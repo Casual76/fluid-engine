@@ -206,6 +206,13 @@ scritto in un foglio resta scritto, il benvenuto resta al passo a cui era, la pa
   `SaveableStateHolder` dell'host con quel nome. Fino a F8.29 la chiave del layer era l'oggetto della voce, nuovo a ogni
   ricreazione, e lo stato si perdeva senza errori: il benvenuto ripartiva dal primo passo, un campo scritto si svuotava,
   `FluidSheetPages` tornava alla prima pagina.
+- **Al suo posto, senza rifare l'entrata** (M1b, R5 W2 Opus 2; scelta del 29/11). Un modale che era in scena quando
+  l'attività si è salvata e lo è di nuovo al primo fotogramma dopo la ricreazione parte **al suo posto**: il foglio in
+  cima (o al detent dove l'aveva lasciato il dito), il velo già scuro, l'avviso posato. Prima le molle dell'host
+  nascevano a zero e ogni modale rifaceva la sua entrata (il visore risaliva dal fondo a ogni rotazione di PampAI e di
+  Pampa Mail). Il segno «era in scena» si salva col nome della voce (`rememberFluidModalRestored` nell'host), il detent
+  di riposo del foglio col suo stato (`FluidSheetRestMemory`); una voce che dopo la ricreazione nasce chiusa parte come
+  sempre. I menu (contestuale, `Expand`) no: si chiudono come prima.
 - **Chiuso, si butta.** A uscita finita il contenuto esce dalla composizione e non lascia niente: alla prossima apertura
   parte da zero, come prima. Lo stesso per un portale tolto dalla composizione, e per una voce che dopo la ricreazione
   nasce chiusa (lo stato trovato col suo nome era di un modale che l'app non ha riaperto).
@@ -216,6 +223,19 @@ scritto in un foglio resta scritto, il benvenuto resta al passo a cui era, la pa
   `rememberSaveable`. Quello che deve restare anche **fra una chiusura e l'altra** (una bozza) si salva dove il modale è
   dichiarato. `FluidDateTimeSheet` e il foglio di condivisione salvano ancora lì la loro scelta: per la rotazione non
   serve più, e resta perché funziona e si azzera da sé a una nuova apertura.
+- **I modali che dichiara l'engine lo fanno da sé** (R5, C2). Dove è l'engine a dire «aperto» e a tenere il campo, il
+  foglio torna aperto col testo scritto: «Rispondi» (`FluidQuickReply`: il testo, per destinatario), «Cosa ricordo di
+  te» (`FluidMemoryPage`: la correzione o il ricordo nuovo col suo testo, e le due conferme di «Dimentica»), il catalogo
+  dei modelli (`fluidAiSettingsSection`: il foglio aperto, la ricerca e i filtri), «Segnala un problema»
+  (`rememberFluidFeedbackState`: il foglio o la capsula della cattura, la bozza intera, il foglio Condividi; la
+  segnatura aperta no, la sua immagine sta solo in memoria), la domanda scritta nel dock di Aria
+  (`FluidAssistantDock`), la conferma di «Ripristina tutto» del Laboratorio (`FluidLabPage`, trovata da C3). Il foglio
+  degli arrivi tiene anche il **lavoro**: il salvataggio in corso non si interrompe
+  (vedi [../moduli/share-in.md](../moduli/share-in.md)). Prima tenevano tutto in un `remember`, come «Rinomina» prima
+  di F8.29b: una rotazione in PampAI o in Mail chiudeva il foglio e buttava il testo.
+- **I segreti non si salvano.** Una password o una chiave scritta in un campo (la password di uno ZIP, la chiave di un
+  servizio di Aria) resta in un `remember`, apposta: il `Bundle` dello stato salvato Android lo può scrivere sul disco
+  quando chiude il processo. Dopo una ricreazione quel campo è vuoto, ed è giusto.
 - **Costo.** Niente a fotogramma. Ogni voce registrata ha nell'host un `SaveableStateProvider`, composto una volta; nel
   `Bundle` va solo lo stato dei modali aperti.
 
@@ -621,8 +641,12 @@ FluidGlassSheet(
 - **Le altezze.** `Large` arriva fin sotto la barra di stato (6 dp sotto); `Medium` è il 52% della finestra (misurato su
   Apple); `Fraction(f)` è una frazione di `Large`; `Height(dp)` un'altezza fissa del foglio. Tutte fra 64 dp e `Large`.
   Il foglio si apre al detent più basso, o a `selectedDetent`.
-- **L'apertura.** Sale con la molla dell'host (`PopoverOpenY`): 85% a 167 ms, appena oltre a 300, fermo verso 400 ms. Il
-  foglio di Apple (R4 B8, WWDC25 219 4:05,6) è al 95% a 200 ms e supera appena verso 267–300.
+- **L'apertura.** Sale con la molla dell'host (`PopoverOpenY`, 0,74 / 260): 85% a 167 ms, in cima a ≈220 ms. Il foglio
+  di Apple (R4 B8, WWDC25 219 4:05,6) è al 95% a 200 ms e supera appena verso 267–300. Il foglio non supera la cima (la
+  corsa si taglia a 1, come nell'engine 3), e da M1b la molla **si ferma la prima volta che la tocca**
+  (`Animatable.updateBounds`, solo per ciò che sale dal basso): prima tornava sotto la cima dello 0,1% e il foglio ci
+  risaliva di colpo quando la molla si dichiarava ferma, lo «scattino» di 2 px (1 nei fogli a metà) ~300 ms dopo l'arrivo
+  visto sul Tab S9. L'arrivo in cima resta quello di adesso, che si ferma di colpo (la domanda 1 di M1, da provare in mano).
 - **Il dito.** Il foglio segue il dito al pixel anche fra un detent e l'altro; sopra il detent più alto tira con
   l'elastico di UIKit; sotto il più basso scende intero e si chiude oltre 110 dp o con un colpo giù oltre 900 dp/s
   partito dalla metà bassa del primo tratto (dalla cima un colpo lo porta al detent più basso, non fuori). Al rilascio
@@ -643,7 +667,11 @@ FluidGlassSheet(
 - **La pagina sotto non si muove e non si sfoca.** iOS 26 non fa più rientrare la pagina che presenta il foglio (323
   f12225, 284 f25440: a tutta altezza la pagina resta dov'era, scurita): qui la scurisce il velo dei fogli, nero al 23% (31%
   sullo scuro), senza sfocatura, quanto Apple. Con `undimmedUpTo` il velo c'è solo sopra la soglia e cresce col foglio fino
-  al detent sopra («Modalità e velo», sopra).
+  al detent sopra («Modalità e velo», sopra). Il velo **arriva col foglio** (M1b, come Apple: WWDC25 284, il velo cresce
+  mentre il foglio sale): la sua dissolvenza (110 ms) è moltiplicata per la corsa del foglio. Da sola andava sull'orologio
+  dei fotogrammi, e dopo il primo fotogramma caro del foglio (comporre il contenuto) il primo fotogramma visibile la
+  trovava già al 60–80% col foglio ancora in fondo; la molla parte piano (≈15% a 40 ms), e il velo con lei. All'uscita se
+  ne va col foglio.
 - **In dissolvenza** (`FluidSheetTransition.CrossFade`, iOS 27 `.crossFade`): il foglio compare al suo posto con la
   molla d'entrata letta come opacità. Apple non lo mostra in nessun video: tempi a occhio.
 
@@ -660,9 +688,14 @@ lasciato andare verso il basso continua alla velocità del dito; l'ultimo quinto
 (`fluidPageSheetTravel`) invece di tagliare la molla a 1. Gli altri fogli non cambiano. Da F8.27b l'host sa che è un
 foglio pagina prima di comporlo (`FluidGlassModalEntry.pageSheet`, dal portale `FluidGlassModalPortalEntry(pageSheet =
 true)`): gli altri fogli coi detent prendono la loro forma dal layout del primo fotogramma, e per il foglio pagina questo
-voleva dire comporre il contenuto dentro il vetro e ricomporlo fuori nel primo fotogramma della salita. E sfuma con
+voleva dire comporre il contenuto dentro il vetro e ricomporlo fuori nel primo fotogramma della salita. **Sale opaco**
+(M1b, R5 W2 Opus 8, come il foglio di Apple) e sfuma solo nell'ultimo quarto dell'uscita, con
 `CompositingStrategy.ModulateAlpha`: grande quanto lo schermo, con l'opacità sotto 1 Android lo disegnava in uno strato
-suo intero (17–22 ms di RenderThread sul Tab S9).
+suo intero (17–22 ms di RenderThread sul Tab S9). Fino a M1b sfumava anche nel primo quarto della salita, e con
+l'opacità a ogni disegno il fondo del foglio e quello del visore si sommavano: la striscia in cima più scura, la X e il
+nome più tenui per 1–2 fotogrammi. Aperto mentre si scrive **chiude la tastiera** e non si accorcia fino a lei (M1b, R5 W2
+Opus 1, come Quick Look): il suo `Layout` non ha l'`imePadding` degli altri fogli, e «Trova» del visore tiene la tastiera
+da sé.
 
 #### Sempre dal basso (M1, 28/11/2026)
 
@@ -693,6 +726,21 @@ il layer usciva, le tre icone di colpo, l'ombra che saltava). M1 l'ha tolto:
 La prova è `M1SheetFromBottomTest` (sample): fotogramma per fotogramma il foglio è largo e alto quanto a riposo, mai sopra
 il suo posto, la cima scende salendo e sale scendendo, spunta dal fondo, e la sorgente non è mai nascosta; nella scena
 «Zoom» e col pannello del titolo a 400 dp. `M1ZoomSheetFramesTest` fa le tavole della scena «Zoom» (chiaro e scuro, 32 ms).
+
+#### I ritocchi dopo il tablet (M1b, 29/11/2026)
+
+Quello che il Tab S9 ha visto su M1 e i rilievi 1, 2, 7 e 8 della review R5 (`w2/opus.md`), con le scelte del 29/11:
+
+- **Niente scattino dopo l'arrivo**: la molla dei fogli si ferma alla prima volta che tocca la cima («L'apertura», sopra).
+- **Il velo arriva col foglio** («La pagina sotto», sopra), invece del 60–80% in un fotogramma.
+- **Dopo la ricreazione ogni modale è già al suo posto** (fogli, foglio di condivisione, pop-up, avvisi: «Lo stato dentro
+  un modale sopravvive alla ricreazione», sopra).
+- **Il foglio del visore** sale opaco e, aperto con la tastiera su, la chiude e sale a tutta altezza (il foglio pagina,
+  sopra; [visori.md](visori.md), «Il foglio»).
+- **Il foglio di condivisione sopra il visore nero** non passa più da chiaro a scuro in un fotogramma: scurisce coi tempi
+  dei grandi (≈1,5 s). È il vetro che si adatta ([vetro.md](vetro.md), «Il vetro che si adatta»: la prima lettura tardi).
+
+Le prove: `M1bSheetsTest` (sample, Robolectric, 16 ms) e `M1bLargeFirstReadingTest` (engine-ui, JVM).
 
 ### `FluidSheetScaffold`
 
@@ -1248,6 +1296,12 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   tiene il testo scritto; nella galleria «Rinomina» di «Righe e fogli» resta aperto col testo. Il foglio di condivisione
   e il benvenuto della galleria con la ricreazione vera: `F8p29bShareRecreateTest`, vedi
   [condivisione.md](condivisione.md).
+- `R5c2RecreateTest` (`sample`, R5, `ActivityScenario.recreate()`): «Rispondi» tiene la risposta; la correzione di un
+  ricordo resta aperta col testo e la conferma di «Dimentica tutto» resta aperta; «Segnala un problema» torna col foglio,
+  la frase, gli interruttori e i crediti, e a foglio chiuso la bozza resta per la prossima volta; lo screenshot della
+  bozza ripristinata non si cancella come un orfano; il catalogo dei modelli torna aperto con la ricerca; il foglio
+  degli arrivi finisce il salvataggio cominciato prima della ricreazione, una volta sola, e si chiude; il dock di Aria
+  tiene la domanda scritta; la conferma di «Ripristina tutto» del Laboratorio resta aperta.
 - `FluidContextLiftTest` (engine-ui): lo scrim dei modali è quello dei pannelli dipinti; i tre livelli del contestuale
   sono più scuri, in ordine e sotto il tetto della sfocatura; la manopola `ctxscrim`; la geometria del sollevamento (vedi
   [menu-liquidi.md](menu-liquidi.md)).
@@ -1272,7 +1326,11 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   `ShrinkSlide` invariate), `FluidZoomUiTest` (`sample`: la pagina nasce dentro la card, il foglio «Sposta» sale dal basso),
   le tracce `F5b3ZoomTraceTest` (`tools/glassbench/traces/f5b-3`; il foglio dal tasto è storico, con la copia dei suoi
   numeri in `F5b3SheetZoomHistory.kt`). I fogli sempre dal basso: `M1SheetFromBottomTest`, `M1TitlePanelPopoverTest`,
-  `M1ZoomSheetFramesTest` (`sample`).
+  `M1ZoomSheetFramesTest` (`sample`). I ritocchi di M1b: `M1bSheetsTest` (`sample`: dopo l'arrivo la cima non scende sotto
+  il suo posto, a tutta altezza e a metà; il velo non va mai avanti alla corsa del foglio, chiaro e scuro; dopo
+  `ActivityScenario.recreate()` il foglio è al suo posto dal primo fotogramma, col velo, e al detent scelto col dito;
+  l'avviso pure (con `StateRestorationTester` il difetto non si vedeva: le molle finivano dentro il suo `waitForIdle`); un allegato aperto col campo a fuoco e la tastiera su chiude la tastiera e il
+  foglio del visore arriva al fondo della finestra; la cima del foglio del visore sale con la luce che ha a riposo).
 - **Le prove contro Apple** (`F5b4PresentationTraceTest`, `tools/glassbench/traces/f5b-4`): popover, conferma e avviso
   all'andata e al ritorno accanto ai fotogrammi di WWDC25 284 e 323; il foglio che sale (R4 B8), a tutta altezza (323), con
   la soglia di oscuramento, trascinato e interrotto, e dal tasto (284), col velo dei fogli di allora (12%, la soglia a

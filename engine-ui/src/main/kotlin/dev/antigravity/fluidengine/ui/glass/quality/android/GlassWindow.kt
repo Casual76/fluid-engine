@@ -41,6 +41,8 @@ internal class GlassWindow(
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); refreshDisplay() }
   }
   private var installed = false
+  /** L'ora della finestra: quella di sistema; le prove la sostituiscono prima di aprire i fotogrammi (R5). */
+  internal var clock: LongSupplier = FrameClock
   private var period = 0L
   private var displayId = -1
   private var epoch: WindowFrames? = null
@@ -72,12 +74,12 @@ internal class GlassWindow(
     if (value) {
       displays?.registerDisplayListener(this, Handler(decor.context.mainLooper))
       readDisplay()
-      policy.onWindow(System.nanoTime(), true, false, displayId, period)
+      policy.onWindow(clock.asLong, true, false, displayId, period)
       startFrames()
     } else {
       stopFrames()
       displays?.unregisterDisplayListener(this)
-      policy.onWindow(System.nanoTime(), false, false, displayId, period)
+      policy.onWindow(clock.asLong, false, false, displayId, period)
     }
     process.publish()
   }
@@ -95,9 +97,14 @@ internal class GlassWindow(
     val oldId = displayId
     readDisplay()
     if (period != oldPeriod || displayId != oldId) {
+      // R5 (W1 Sol 4): sullo stesso display un cambio di sola frequenza (un pannello adattivo che scende da 120 a 60 Hz a
+      // fine moto) non è una posa. Prima l'ascolto nuovo partiva fermo: la politica vedeva il cambio (niente risalita, per
+      // regola) e poi nessuna posa, e col credito pronto il vetro restava giù fino al gesto dopo. Ora il moto passa
+      // all'ascolto nuovo, e la posa arriva da lui: dal silenzio della finestra o dal fotogramma dopo un buco.
+      val carry = displayId == oldId && epoch?.inMotion == true
       stopFrames()
-      policy.onWindow(System.nanoTime(), true, false, displayId, period)
-      startFrames()
+      policy.onWindow(clock.asLong, true, carry, displayId, period)
+      startFrames(carry)
     }
   }
 
@@ -105,9 +112,9 @@ internal class GlassWindow(
   override fun onDisplayAdded(id: Int) = refreshDisplay()
   override fun onDisplayRemoved(id: Int) = refreshDisplay()
 
-  private fun startFrames() {
+  private fun startFrames(carriedMotion: Boolean = false) {
     if (!decor.isHardwareAccelerated || period == 0L) return
-    val listener = WindowFrames(process, policy, process.metricsHandler(), displayId, period, render)
+    val listener = WindowFrames(process, policy, process.metricsHandler(), displayId, period, render, carriedMotion, clock)
     epoch = listener
     window.addOnFrameMetricsAvailableListener(listener, listener.handler)
     scrollChanged()
@@ -137,6 +144,8 @@ internal class WindowFrames(
   private val displayId: Int,
   private val period: Long,
   private val render: GlassRenderState? = null,
+  /** R5: l'ascolto nasce nel mezzo di un moto (un cambio di sola frequenza, vedi `GlassWindow.refreshDisplay`). */
+  carriedMotion: Boolean = false,
   private val clock: LongSupplier = FrameClock,
 ) : Window.OnFrameMetricsAvailableListener, Runnable {
   private val quietNs = 4 * period
@@ -149,6 +158,20 @@ internal class WindowFrames(
   private val timings = GlassFrameTimings()
   /** F7.26d: la diagnostica dei voti delle build di prova (in release la classe è vuota e le chiamate non si compilano). */
   private val votes = GlassFrameVotes(displayId, period, policy)
+
+  /** Se la finestra è in una serie di moto (per il passaggio a un ascolto nuovo, R5). */
+  val inMotion: Boolean get() = moving
+
+  init {
+    if (carriedMotion) {
+      // La serie continua: il primo fotogramma entro quattro periodi nuovi la prosegue, il silenzio la chiude con la posa.
+      moving = true
+      lastVsync = born - 1
+      lastDelivery = born
+      render?.windowMotion = true
+      schedulePose(quietNs)
+    }
+  }
 
   fun close() {
     closed = true

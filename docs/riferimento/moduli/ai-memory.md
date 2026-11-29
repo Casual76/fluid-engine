@@ -110,7 +110,9 @@ compongono solo quelli in vista; con 300 ricordi e 30 domande prima si componeva
 dimenticato esce con l'animazione della lista. **Nessun fondale di serie** (R4, scelta A di Alessio): la pagina è piatta
 come le impostazioni di iOS e come «Connettori» (fino a R4 aveva il bagliore del primario; un'app che lo vuole passa
 `ambient`). Le chiavi degli elementi, per una prova che porta in vista: `gruppo-<app o titolo>`, `ricordo:<id>`,
-`gruppo-<app>:azioni`, `da-confermare`, `da-confermare:<id>`.
+`gruppo-<app>:azioni`, `da-confermare`, `da-confermare:<id>`. **Una rotazione non chiude gli avvisi** (R5): la correzione
+di un ricordo (o il ricordo nuovo) torna aperta col testo scritto, e le conferme di «Dimentica tutto» e «Dimentica quelli
+di …» restano aperte; prima stavano in un `remember`.
 
 ## Quando si ricorda (e quando no)
 
@@ -135,15 +137,16 @@ e un ricordo già salvato con un segreto resta fuori dal prompt e dall'indice us
 ## L'estrattore dopo i turni
 
 `AiMemoryExtractor(provider, model, config, usageSink, zone)`: un modello **piccolo** (per PampAI quello del router,
-`ModelTier.ROUTER`, su Groq `llama-3.1-8b-instant`) legge **solo il messaggio dell'utente** (e l'inizio della risposta di
+`ModelTier.ROUTER`, su Groq `openai/gpt-oss-20b` dalla 4.0, F9.10j) legge **solo il messaggio dell'utente** (e l'inizio della risposta di
 prima, come contesto) e risponde con uno schema JSON rigido: `{"fatti":[{"testo","chiave","argomenti","scade","sempre"}]}`.
 
 - **Il filtro locale** (`AiMemorySignals`) decide prima se chiamarlo: parole in prima persona, «ricordati», impegni con
   una data. Sul corpus di 80 messaggi delle prove chiama per **22** (tutti i 20 con un fatto, più «ricordami alle 18…» e
   «che ore sono a Tokyo?»): il 72% dei turni costa zero.
 - **Il costo**: ~370 gettoni di istruzioni più il messaggio e i ricordi noti, cioè **≈ 440 gettoni** di richiesta e al
-  più 200 di risposta. Con Groq `llama-3.1-8b-instant` (0,05 $ e 0,08 $ al milione, listino del 2025, fiducia media) sono
-  circa 3 centesimi di dollaro ogni mille chiamate. Va nei consumi con l'`AiUsageSink` (gettoni, mai il testo), **mai**
+  più 200 di risposta. Con Groq `openai/gpt-oss-20b` (0,075 $ e 0,30 $ al milione, pagina dei modelli di Groq del
+  29/11/2026) sono circa 9 centesimi di dollaro ogni mille chiamate (col Llama di prima erano 3). gpt-oss non spegne il
+  ragionamento, e su Groq il ragionamento sta nei 200 gettoni di risposta: da guardare se l'estrattore esce tronco. Va nei consumi con l'`AiUsageSink` (gettoni, mai il testo), **mai**
   nel registro della diagnostica.
 - **Il tetto**: al più 2 fatti a turno, al più 12 ricordi automatici al giorno.
 - **Tre controlli** su ogni fatto: non sembra un segreto; viene dalle parole dell'utente (almeno una parola del fatto è

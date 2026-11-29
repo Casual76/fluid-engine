@@ -12,9 +12,14 @@ from perf_frametimeline import SHOWN, Timeline, matching_prediction, query
 
 MS = 1_000_000
 TOLERANCE = 500_000
-DIMENSIONS = ("sha", "scenario", "fase", "tema", "formato", "profilo", "hz", "avvio")
+DIMENSIONS = ("sha", "tune", "scenario", "fase", "tema", "formato", "profilo", "hz", "avvio")
 MARK = re.compile(r"SCENARIO (PRONTO|INIZIO|POSA|FINE|CHIUSO|ERRORE)\b(.*)")
 FIELDS = re.compile(r"(\w+)=(\S+)")
+APK_SHA = r"(?:[0-9a-f]{16}|[0-9a-f]{64})"
+APK_HEADER = re.compile(
+    rf"apk\s+(\S+)\s+.+\s+\S+\s+(?:misure|gesti)\s+({APK_SHA})(?:\s+tune=(.*))?",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -534,9 +539,10 @@ def session_identity(folder, legacy):
     apk = {}
     settings = {}
     for line in legacy.read_text(path).splitlines():
-        parts = line.split()
-        if line.startswith("apk ") and len(parts) >= 6:
-            apk[parts[1]] = parts[-1]  # F7.1 archivia un prefisso dello SHA dell'APK.
+        match = APK_HEADER.fullmatch(line)
+        if match:
+            label, sha, tune = match.groups()
+            apk[label] = (sha.lower(), tune or "-")
         if line.startswith("stato_inizio wm_") and "=" in line:
             key, value = line.split("=", 1)
             settings[key.split()[-1]] = value
@@ -547,12 +553,17 @@ def session_identity(folder, legacy):
 
 def load_run(legacy, args, folder, identity):
     meta = legacy.read_meta(folder / "meta.txt")
-    hashes, session = identity
-    meta.setdefault("sha", hashes.get(meta.get("apk"), ""))
+    apks, session = identity
+    sha, tune = apks.get(meta.get("apk"), ("", "-"))
+    meta.setdefault("sha", sha)
+    meta.setdefault("tune", tune)
     meta.setdefault("formato", session.get("formato", ""))
     path = (args.metadati / f"{folder.name}.json" if args.metadati else folder / "f7-8.json")
     if path.exists():
         meta.update(json.loads(path.read_text(encoding="utf-8-sig")))
+    sha = meta.get("sha") or ""
+    meta["sha"] = sha.lower() if isinstance(sha, str) and re.fullmatch(APK_SHA, sha, re.IGNORECASE) else ""
+    meta["tune"] = meta.get("tune") or "-"
     cuts = merge_spans(meta.get("interruzioni_ns", []))
     paths = [folder / name for name in args.file.split(",") if name] if args.file else legacy.run_dumps(folder)
     gfx, target = gfx_source(paths, legacy, meta.get("finestra"), cuts)
@@ -599,11 +610,15 @@ def run(args, legacy):
         raise SystemExit("--traccia richiede la cartella di una singola corsa")
     folders = sorted(p for p in runs.iterdir() if p.is_dir()) if runs.is_dir() else [folder]
     identity = session_identity(folder if runs.is_dir() else folder.parent.parent, legacy)
+    if args.scena:
+        folders = [path for path in folders if legacy.read_meta(path / "meta.txt").get("scenario") in args.scena]
+    options = legacy._options(args)
+    duplicates = legacy.duplicate_attempts(
+        folders, lambda path: legacy.summarize_run(path, options)["valida"] == "si",
+    ) if runs.is_dir() else {}
     phase_rows = []
     groups = defaultdict(list)
     for path in folders:
-        if args.scena and legacy.read_meta(path / "meta.txt").get("scenario") not in args.scena:
-            continue
         meta, sources, windows = load_run(legacy, args, path, identity)
         for source in sources:
             anchors = [f.anchor for f in source.frames]
@@ -613,6 +628,8 @@ def run(args, legacy):
                 for hz, bucket in measure_window(source, source.frames[a:b], window, args.finestra).items():
                     if meta.get("esito") not in (None, "valida"):
                         bucket.issues.add(f'corsa scartata: {meta["esito"]}')
+                    if path in duplicates:
+                        bucket.issues.add(duplicates[path])
                     fields = dict(meta, fase=window.phase, hz=hz)
                     dim = {key: fields.get(key, "") for key in DIMENSIONS}
                     missing = [k for k, v in dim.items() if not v]
@@ -627,8 +644,9 @@ def run(args, legacy):
                                        "posa": "si" if window.pose else "no",
                                        "layer": " | ".join(sorted({f.layer for f in bucket.frames})),
                                        **scope, **metrics([bucket], hz, args.finestra, estimated)})
-                    group_key = (tuple(scope.items()), path.name if missing else "")
-                    groups[group_key].append((path.name, bucket))
+                    if path not in duplicates:
+                        group_key = (tuple(scope.items()), path.name if missing else "")
+                        groups[group_key].append((path.name, bucket))
     group_rows = []
     for (scope, split), members in groups.items():
         dimensions = dict(scope)

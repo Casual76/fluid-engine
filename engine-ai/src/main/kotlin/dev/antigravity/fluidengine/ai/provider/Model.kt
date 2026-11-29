@@ -141,6 +141,19 @@ data class ChatRequest(
   val beforeDispatch: suspend (ProviderDispatch) -> Unit = {},
   /** Per actual HTTP attempt; composes with inherited ProviderExecutionContext. */
   val lifecycle: ProviderAttemptLifecycle = ProviderAttemptLifecycle.None,
+  /**
+   * La chiave della cache della conversazione (4.0, F9.10c), uguale per tutte le sue richieste; null = nessuna. OpenRouter
+   * la manda come `session_id`, che tiene la conversazione sullo stesso fornitore e quindi sulla sua cache. Non dice niente
+   * del contenuto: l'orchestratore usa l'impronta dell'id della conversazione.
+   */
+  val cacheKey: String? = null,
+  /**
+   * Il posto per il ragionamento, **oltre** a [maxOutputTokens] che resta per la risposta (4.0, F9.10d). Gemini e OpenRouter
+   * contano il ragionamento dentro il tetto d'uscita, Groq anche: con un tetto solo una risposta lunga usciva tronca o
+   * vuota. L'adattatore somma i due solo quando il modello ragiona davvero (`ModelProfile.thinks`), e su OpenRouter lascia
+   * alla risposta almeno [maxOutputTokens] anche con lo sforzo alto. Null = come prima: [maxOutputTokens] e' il tetto di tutto.
+   */
+  val reasoningMaxTokens: Int? = null,
 ) {
   /** Vero se qualche messaggio porta un documento: OpenRouter allora vuole il plugin che li legge. */
   val hasDocuments: Boolean get() = messages.any { it is Message.User && it.parts.any { p -> p is ContentPart.Document } }
@@ -154,13 +167,32 @@ data class Usage(
   val totalTokens: Int,
   /** Costo osservato in dollari quando esposto dal provider; null non significa gratuito. */
   val costUsd: Double? = null,
+  /**
+   * Quanti dei [promptTokens] il fornitore ha ripreso dalla sua cache dei prompt (4.0, F9.10a): Groq, OpenAI e OpenRouter
+   * li dicono in `prompt_tokens_details.cached_tokens`, Gemini in `cachedContentTokenCount`. Costano meno (Groq la meta',
+   * Gemini un decimo), si rileggono prima e su Groq non contano nei limiti al minuto. Null = il fornitore non l'ha detto,
+   * che non vuol dire zero.
+   */
+  val cachedPromptTokens: Int? = null,
+  /**
+   * Quanti dei [completionTokens] sono andati nel ragionamento (4.0, F9.10a): `completion_tokens_details.reasoning_tokens`
+   * nel dialetto OpenAI, `thoughtsTokenCount` su Gemini. Sono gia' dentro [completionTokens]; null = non detto.
+   */
+  val reasoningTokens: Int? = null,
 ) {
+  /** La parte dell'ingresso ripresa dalla cache, da 0 a 1; null se il fornitore non l'ha detto o l'ingresso e' vuoto. */
+  val cachedShare: Double? get() = cachedPromptTokens?.takeIf { promptTokens > 0 }?.let { it.toDouble() / promptTokens }
+
   operator fun plus(other: Usage): Usage = Usage(
     promptTokens = promptTokens + other.promptTokens,
     completionTokens = completionTokens + other.completionTokens,
     totalTokens = totalTokens + other.totalTokens,
     costUsd = if (costUsd == null && other.costUsd == null) null else (costUsd ?: 0.0) + (other.costUsd ?: 0.0),
+    cachedPromptTokens = sumKnown(cachedPromptTokens, other.cachedPromptTokens),
+    reasoningTokens = sumKnown(reasoningTokens, other.reasoningTokens),
   )
+
+  private fun sumKnown(a: Int?, b: Int?): Int? = if (a == null && b == null) null else (a ?: 0) + (b ?: 0)
 }
 
 data class ChatTurn(
@@ -170,6 +202,12 @@ data class ChatTurn(
   val rateLimit: RateLimitInfo,
   /** Le fonti, quando la richiesta aveva la ricerca web e il provider le ha dette. */
   val citations: List<Citation> = emptyList(),
+  /**
+   * Il modello che il servizio dice di aver usato (4.0, F9.10j): il campo `model` della risposta di Groq e OpenRouter. Conta
+   * quando la richiesta va a un router: `openrouter/free` sceglie un modello gratuito a ogni richiesta, e qui c'e' quello
+   * vero (`nvidia/nemotron-3.5-super-vl:free`). Null se il servizio non lo dice (Gemini non si legge).
+   */
+  val servedModel: String? = null,
 )
 
 /** I pezzi di uno stream, nell'ordine in cui arrivano. */
@@ -193,6 +231,8 @@ sealed interface ChatDelta {
     val usage: Usage?,
     val rateLimit: RateLimitInfo,
     val citations: List<Citation> = emptyList(),
+    /** Il modello che il servizio dice di aver usato, dal `model` dei pezzi dello stream (4.0, F9.10j): come [ChatTurn.servedModel]. */
+    val servedModel: String? = null,
   ) : ChatDelta
 }
 

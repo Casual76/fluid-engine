@@ -59,11 +59,20 @@ object FluidTextMotion {
   const val ArrivalOpacityRate: Float = 1.4f
 
   /**
-   * Di quanto **sale** un carattere che arriva, in frazione del corpo: **0,1** (4–5 px a 16 sp sul telefono). Apple lo fa
-   * scendere dalla discesa del carattere (`translationY` da `−descent`, circa 0,21 del corpo); Alessio il 28 novembre 2026:
-   * «mentre arrivano salgono di un soffio, non scendono». Metà dell'escursione di Apple, verso l'alto.
+   * Di quanto **sale** un carattere che arriva, in frazione del corpo, di serie: **0,1** (4–5 px a 16 sp sul telefono), per
+   * ciò che arriva svelto (le risposte di Aria, il testo generato o dettato). Apple lo fa scendere dalla discesa del carattere
+   * (`translationY` da `−descent`, circa 0,21 del corpo); Alessio il 28 novembre 2026: «mentre arrivano salgono di un
+   * soffio, non scendono». La sceglie l'app ([FluidTextArrival.rise], scelta di Alessio del 29 novembre 2026); per ciò che
+   * deve apparire più lentamente c'è [ArrivalRiseSlow].
    */
   const val ArrivalRise: Float = 0.1f
+
+  /**
+   * La salita degli elementi che devono apparire **più lentamente**: **0,2** del corpo (8–9 px a 16 sp sul telefono), quanto
+   * la discesa del carattere che usa Apple, ma verso l'alto. Scelta di Alessio del 29 novembre 2026 (M7b): 0,1 per le cose
+   * più veloci, 0,2 per quelle più lente.
+   */
+  const val ArrivalRiseSlow: Float = 0.2f
 
   /**
    * La molla della salita: risposta **0,35 s**, smorzamento 1. Apple usa `.snappy(duration: 0,35, extraBounce: 0,4)`, che

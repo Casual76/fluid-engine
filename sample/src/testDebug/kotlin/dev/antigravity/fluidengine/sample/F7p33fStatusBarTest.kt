@@ -630,6 +630,67 @@ class F7p33fStatusBarTest {
     assertTrue("dopo la rotazione: ancora chiare sopra la foto nera", !darkIcons())
   }
 
+  // ---- R5 · C1 (`review/R5/w2/opus.md` 6): la maniglia dei gesti dopo una rotazione ----------------------------------
+
+  /** La maniglia dei gesti scura (la barra di navigazione «chiara»), adesso. */
+  private fun darkHandle(): Boolean {
+    val window = compose.activity.window
+    return WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars
+  }
+
+  /** La rotazione di un'app che la gestisce da sé (`configChanges`), come in [laRotazioneColVisoreApertoNonRimetteLOraDelTema]. */
+  private fun rotateInPlace() {
+    val activity = compose.activity
+    val config = Configuration(activity.resources.configuration).apply {
+      orientation = Configuration.ORIENTATION_LANDSCAPE
+      val width = screenWidthDp
+      screenWidthDp = screenHeightDp
+      screenHeightDp = width
+    }
+    onUi {
+      activity.onConfigurationChanged(config)
+      activity.window.decorView.dispatchConfigurationChanged(config)
+    }
+  }
+
+  private fun handleAfterRotation(form: FluidViewerPresentation): Pair<Boolean, Boolean> {
+    paper = Color.Black
+    presented(false, form, photo)
+    settle(400)
+    onUi { opened = true }
+    settle(1_400)
+    val open = darkHandle()
+    rotateInPlace()
+    settle(1_500)
+    val rotated = darkHandle()
+    File(out, "maniglia-${form.name.lowercase()}.txt").writeText(
+      "visore (${form.name}) sulla foto nera in chiaro: maniglia scura=$open; dopo la rotazione: $rotated\n")
+    return open to rotated
+  }
+
+  @Test fun laRotazioneColVisoreApertoNonRimetteLaManigliaDelTema() {
+    // Il tema rimette le barre a ogni cambio di configurazione (F6B.12): anche quella di navigazione, del tema, scura sul
+    // chiaro. Sopra la foto nera del visore la maniglia diventava scura sul nero e quasi spariva (F7.33f, «vista per caso»).
+    val (open, rotated) = handleAfterRotation(FluidViewerPresentation.Overlay)
+    assertTrue("prima: la maniglia chiara sopra la foto nera", !open)
+    assertTrue("dopo la rotazione: ancora chiara sopra la foto nera", !rotated)
+  }
+
+  @Test fun laRotazioneColFoglioDelVisoreApertoNonRimetteLaManigliaDelTema() {
+    // Nel foglio il visore governa solo la barra di navigazione, che sta sopra il fondo nero della foto.
+    val (open, rotated) = handleAfterRotation(FluidViewerPresentation.Sheet)
+    assertTrue("prima: la maniglia chiara sopra la foto nera del foglio", !open)
+    assertTrue("dopo la rotazione: ancora chiara sopra la foto nera del foglio", !rotated)
+  }
+
+  @Test fun chiusoIlVisoreDopoLaRotazioneTornaLaManigliaDelTema() {
+    val (_, rotated) = handleAfterRotation(FluidViewerPresentation.Overlay)
+    onUi { opened = false }
+    settle(600)
+    assertTrue("col visore: chiara ($rotated)", !rotated)
+    assertTrue("chiuso: la maniglia del tema chiaro, scura", darkHandle())
+  }
+
   @Test fun ilTemaCambiatoColVisoreApertoTornaGiustoAllUscita() {
     paper = Color.Black
     presented(false, FluidViewerPresentation.Overlay, photo)

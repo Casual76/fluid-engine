@@ -22,12 +22,11 @@ class FluidAmbientTest {
       for (tone in FluidHeroTone.entries) {
         val colors = fluidAmbientColors(
           scheme,
-          FluidAmbient(tone = tone, motif = FluidHeroMotif.Glow, intensity = 0f),
+          FluidAmbient(tone = tone, intensity = 0f),
         )
         assertEquals(scheme.background, colors.base)
         assertEquals(scheme.background, colors.wash)
         assertEquals(scheme.background, colors.glow)
-        assertEquals(0f, colors.motifAlpha, 0f)
       }
     }
   }
@@ -39,7 +38,7 @@ class FluidAmbientTest {
     // maps it onto a container that is already taken.
     for (scheme in listOf(light, dark)) {
       val seen = FluidHeroTone.entries.map { tone ->
-        fluidAmbientColors(scheme, FluidAmbient(tone = tone, motif = FluidHeroMotif.Glow)).base
+        fluidAmbientColors(scheme, FluidAmbient(tone = tone)).base
       }
       assertEquals(FluidHeroTone.entries.size, seen.toSet().size)
     }
@@ -51,13 +50,13 @@ class FluidAmbientTest {
     val urgent = FluidHeroTone.entries.map { tone ->
       fluidAmbientColors(
         light,
-        FluidAmbient(tone = tone, motif = FluidHeroMotif.Glow, urgent = true),
+        FluidAmbient(tone = tone, urgent = true),
       ).base
     }
     assertEquals(1, urgent.toSet().size)
     assertNotEquals(
       urgent.first(),
-      fluidAmbientColors(light, FluidAmbient(FluidHeroTone.Primary, FluidHeroMotif.Glow)).base,
+      fluidAmbientColors(light, FluidAmbient(FluidHeroTone.Primary)).base,
     )
   }
 
@@ -68,7 +67,7 @@ class FluidAmbientTest {
     // that crossed the middle would take the body text with it.
     for ((scheme, expectLight) in listOf(light to true, dark to false)) {
       for (tone in FluidHeroTone.entries) {
-        val colors = fluidAmbientColors(scheme, FluidAmbient(tone, FluidHeroMotif.Glow))
+        val colors = fluidAmbientColors(scheme, FluidAmbient(tone))
         for (colour in listOf(colors.base, colors.wash, colors.glow)) {
           assertEquals(
             "tone=$tone colour=$colour",
@@ -81,15 +80,29 @@ class FluidAmbientTest {
   }
 
   @Test
-  fun intensityScalesTheMotifWithTheColour() {
-    // Half a wash under a full-strength motif reads as a decoration someone forgot to remove.
-    val half = fluidAmbientColors(
-      light,
-      FluidAmbient(FluidHeroTone.Primary, FluidHeroMotif.Bars, intensity = 0.5f),
-    )
-    val full = fluidAmbientColors(light, FluidAmbient(FluidHeroTone.Primary, FluidHeroMotif.Bars))
-    assertTrue(half.motifAlpha < full.motifAlpha)
-    assertTrue(half.motifAlpha > 0f)
+  fun intensityScalesTheWash() {
+    // R5 C9: the motif is gone (FluidHeroMotif is deprecated and ignored); what intensity still scales is the wash, which
+    // at half strength sits strictly between the background and the full wash.
+    val half = fluidAmbientColors(light, FluidAmbient(FluidHeroTone.Primary, intensity = 0.5f))
+    val full = fluidAmbientColors(light, FluidAmbient(FluidHeroTone.Primary))
+    val ground = light.background.relativeLuminance()
+    val halfDrift = kotlin.math.abs(half.wash.relativeLuminance() - ground)
+    val fullDrift = kotlin.math.abs(full.wash.relativeLuminance() - ground)
+    assertTrue(halfDrift > 0f)
+    assertTrue(halfDrift < fullDrift)
+  }
+
+  @Test
+  @Suppress("DEPRECATION")
+  fun theDeprecatedMotifChangesNothing() {
+    // R5 C9: the motif and showMotif are still accepted so old call sites compile, and they change no colour.
+    for (scheme in listOf(light, dark)) {
+      val plain = fluidAmbientColors(scheme, FluidAmbient(FluidHeroTone.Secondary))
+      for (motif in FluidHeroMotif.entries) {
+        assertEquals(plain, fluidAmbientColors(scheme, FluidAmbient(FluidHeroTone.Secondary, motif)))
+        assertEquals(plain, fluidAmbientColors(scheme, FluidAmbient(FluidHeroTone.Secondary, motif, showMotif = false)))
+      }
+    }
   }
 
   private fun Color.relativeLuminance(): Float =

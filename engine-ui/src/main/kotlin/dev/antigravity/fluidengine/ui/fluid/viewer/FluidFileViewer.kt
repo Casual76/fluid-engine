@@ -204,6 +204,13 @@ fun FluidFileViewer(
   val pageDetails = mutableMapOf<Int, FluidViewerInfo?>()
   for (page in files.keys) pageDetails[page] = key(page) { infoSource(page) }
   val suppliedInfo = pageDetails[index]
+  // R5 (`review/R5/w2/opus.md` 9): nel foglio TalkBack chiama il riquadro col nome del file della pagina (senza
+  // estensione, come il titolo), come Quick Look; prima diceva sempre «File». Scritto dopo la composizione e solo quando
+  // cambia: il foglio lo legge per il suo riquadro, e il contenuto non si ricompone.
+  if (sheet != null) {
+    val sheetTitle = suppliedInfo?.file?.name?.let(::fluidViewerTitleName)
+    SideEffect { sheet.title.value = sheetTitle }
+  }
   // F6C.19: le azioni del file di ogni pagina composta, per il menu del nome e per i «•••» delle pagine.
   val pageActions = mutableMapOf<Int, FluidViewerFileActions?>()
   for (page in files.keys) pageActions[page] = key(page) { fileActions(page) }

@@ -115,14 +115,32 @@ l'alias `fluidengine.ai.mcp`), in un file DataStore suo (`ai_mcp_tokens`). Se il
 Alessio: le pagine di impostazioni di PampAI sono piatte come le impostazioni di iOS; il vetro sta nella barra e nei
 pop-up): i connettori con lo stato («Collegato · 3 strumenti», «Serve l'accesso», «Non raggiungibile»), «Aggiungi un
 connettore» col campo dell'indirizzo e la riga del QR; il dettaglio (nella stessa pagina, il back torna alla lista) con
-«Entra»/«Esci», «Aggiorna», le note del servizio, gli strumenti, «Togli connettore» con la conferma in riga. Le parole
+le note del servizio, «Entra»/«Esci» e «Aggiorna», gli strumenti e in fondo «Togli connettore». Le parole
 sono `FluidConnectorsLabels` (italiano di serie). Con «Riduci movimento» il lavoro è una parola ferma, senza rotella.
+
+**Dalla R5 (C3)**:
+- **Finché la lista non è letta** (il DataStore e i gettoni cifrati, qualche fotogramma) la pagina non dice «Nessun
+  connettore» e non sceglie fra lista e dettaglio: c'è il titolo con la spiegazione, e sotto non si sposta niente quando
+  arriva la lista. Dopo una ricreazione dentro un connettore il titolo è già il suo nome (salvato con l'id), e la pagina
+  non passa dalla lista.
+- **Le azioni del dettaglio sono righe** («Entra» e «Aggiorna» nel colore dell'accento, **«Esci» rosso** come «Esci»
+  dall'account in iOS: scelta B di Alessio del 29/11), col testo a 16 dp come le note del servizio: prima erano tasti
+  dentro la card, e «Aggiorna» rientrava di 19 dp per l'imbottitura del tasto. Mentre la pagina lavora sono spente.
+- **Gli strumenti non hanno icona** (scelta B di Alessio del 29/11, come le liste di interruttori di iOS): il nome
+  comincia a 16 dp, come le azioni e le note. Prima ogni riga aveva il segno del collegamento, uguale per tutti.
+- **«Togli connettore» è una riga di testo rosso in fondo**, nel suo gruppo, come «Rimuovi» nelle Impostazioni di iOS
+  (scelta per Muse 4 e W4), con la conferma al centro (`FluidConfirmationDialog`, «Togli» rosso e Annulla) che
+  sopravvive alla ricreazione (la regola dei modali di [menu-modali.md](../componenti/menu-modali.md)).
+- **La regola di uno strumento e «Approva» si salvano anche mentre la pagina lavora** («Aggiorna» con la rete lenta):
+  sono scritture locali, il DataStore le mette in fila e l'aggiornamento della lista tiene le regole che trova. Prima
+  passavano dal cancello del lavoro in corso e si perdevano in silenzio.
+- Il numero degli strumenti sta solo nel sottotitolo («Collegato · 3 strumenti»), non anche nel titolo della sezione.
 Le parole di serie dicono «l'assistente» (generiche, come il resto del modulo); nei testi per la persona l'assistente è
 **Aria** e PampAI è l'app (F9.11, [ai-bridge.md](ai-bridge.md), «Aria e PampAI»): PampAI può passare le etichette col nome.
 
 **Gli strumenti** (R4, scelta A di Alessio) sono **una riga ciascuno in una lista pigra** (`fluidGroupedItems`): un
-servizio ne può avere fino a 128 (`McpClient.MAX_TOOLS`), e se ne compongono solo quelli in vista. La riga ha l'icona
-del connettore e **un nome breve e umano, niente altro del servizio** (risposta di Alessio: la persona vede «che cosa si
+servizio ne può avere fino a 128 (`McpClient.MAX_TOOLS`), e se ne compongono solo quelli in vista. La riga ha **un
+nome breve e umano, niente altro del servizio**, senza icona (dalla R5) (risposta di Alessio: la persona vede «che cosa si
 usa», come nelle righe di stato di PampAI): il titolo leggibile se il servizio lo dà (`title` dello strumento o delle
 annotazioni, al più 48 caratteri), altrimenti il nome tecnico reso leggibile senza inventare («calendar_list_events» →
 «Calendar list events»). La descrizione del servizio non si mostra (resta al modello, pulita dalle difese). **A destra
@@ -132,8 +150,9 @@ solo nel pop-up aperto. Uno strumento nuovo o cambiato ha «Approva» a destra e
 uno strumento con la descrizione truccata, né sullo schermo né per TalkBack (scelta di Alessio del 28/11; prima «Descrizione
 sospetta: all'assistente arriva solo il nome»): la difesa resta uguale, all'assistente arriva solo il nome. TalkBack: la
 riga è un nodo solo, un elenco a discesa, che si chiama «Prima di usarlo: <nome>», con la regola come stato. Il nome lo fa una
-funzione sola (`mcpToolDisplayName`): è il punto dove agganciare il catalogo delle frasi di stato di PampAI quando entra
-nel ramo. **Il pop-up passa
+funzione sola (`mcpToolDisplayName`). **Il catalogo delle frasi di Aria** (`AiStatusPhrases`) qui non entra (R5): le
+sue frasi dicono un'azione in corso («Guardo il calendario») e mettono sotto la stessa frase strumenti diversi, mentre
+qui la persona li deve distinguere; e la riga non ha icona. **Il pop-up passa
 dall'host dei modali** (`FluidGlassModalHost` alla radice), come ogni portale: senza, la regola si legge ma non si
 cambia. Fino a R4 ogni strumento aveva un `FluidSegmentedControl` di vetro, tutti composti insieme: con 100 strumenti
 l'apertura del dettaglio componeva 100 segmentati mentre lo schermo ne mostrava 3.
@@ -153,5 +172,7 @@ l'apertura del dettaglio componeva 100 segmentati mentre lo schermo ne mostrava 
 `McpTransport.kt`, `McpOAuth.kt`, `McpStores.kt`, `McpGuard.kt`, `McpTools.kt`, `McpConnectors.kt`,
 `FluidConnectorsPage.kt`, `McpMemoryServer.kt`. Le prove: `engine-ai-mcp/src/test/` (il server finto in memoria e uno vero
 su una porta libera; `McpR3Test` per gli errori in chiaro e l'uscita che vince; `FluidConnectorsR4Test` per il dettaglio
-con 100 strumenti, il pop-up della regola e i nomi doppi). Il costo con l'imbracatura dei bilanci, 3 e 100 strumenti:
+con 100 strumenti, il pop-up della regola e i nomi doppi; `FluidConnectorsC3Test` per la lista non ancora letta, la
+ricreazione, le scritture mentre la pagina lavora, le righe senza icona, «Esci» rosso, l'allineamento e «Togli
+connettore»). Il costo con l'imbracatura dei bilanci, 3 e 100 strumenti:
 `sample/src/testDebug/.../bilanci/PampaiPagesCostR4Test`. La galleria: «Elementi nuovi › Connettori».

@@ -93,9 +93,14 @@ class R2F5aPureTest {
     val tracker = RevealTracker()
     tracker.update("Ciao a tutti", revealNanos = 500_000_000L, rewriteNanos = 500_000_000L, animateFirst = true)
     assertTrue(tracker.hasWork)
-    // Lo stesso testo, con le durate a zero: «Riduci movimento» si e' acceso.
-    tracker.update("Ciao a tutti", revealNanos = 0L, rewriteNanos = 0L, animateFirst = true)
+    // Lo stesso testo, con «Riduci movimento» acceso. Dal 28/11 (M7) e' un segnale a se': le durate a zero vengono anche
+    // dalla fine della risposta, che non deve chiudere i caratteri in volo.
+    tracker.update("Ciao a tutti", revealNanos = 0L, rewriteNanos = 0L, animateFirst = true, reduced = true)
     assertFalse("i token in attesa si chiudono", tracker.hasWork)
+    val ended = RevealTracker()
+    ended.update("Ciao a tutti", revealNanos = 500_000_000L, rewriteNanos = 500_000_000L, animateFirst = true)
+    ended.update("Ciao a tutti", revealNanos = 0L, rewriteNanos = 0L, animateFirst = true)
+    assertTrue("la fine della risposta li lascia arrivare", ended.hasWork)
   }
 
   // --- Minore: i separatori di un numero che si allunga ---------------------------------------------------------------

@@ -42,6 +42,9 @@ private const val BirthFrameMillis = 8L
  * 7:15, il tasto graffetta che diventa menu sulla foto, letto a mano sui fotogrammi del 4K (`riferimento-apple.md` della
  * sessione «contestuale»). I numeri di Apple qui sotto sono **le misure**, riscritte a parte apposta: se il profilo
  * dell'engine cambia, il test lo confronta con i fotogrammi e non con se stesso.
+ *
+ * M6: la nascita corre al passo del contestuale ([FluidMenuBirthPace.Context], ferma a 700 ms). Le prove della forma contro
+ * Apple leggono la clip tal quale (`pace = 1f`); quelle dell'orologio e del layer, al passo vero.
  */
 class FluidContextBirthTest {
 
@@ -70,7 +73,8 @@ class FluidContextBirthTest {
   )
 
   /** La sagoma di Apple (senza l'anticipo della goccia): e' lei che si confronta coi fotogrammi. */
-  private fun at(ms: Float, s: Rect = seed, p: Rect = panel) = requireNotNull(fluidContextBirthSlab(s, p, radius, ms, leadForDrop = false))
+  private fun at(ms: Float, s: Rect = seed, p: Rect = panel) =
+    requireNotNull(fluidContextBirthSlab(s, p, radius, ms, leadForDrop = false, pace = 1f))
 
   @Test
   fun aMeasuredCurvePassesThroughItsPointsAndInventsNoBounceBetweenMonotonePoints() {
@@ -107,6 +111,10 @@ class FluidContextBirthTest {
     assertEquals(FluidCornerRadii.all(radius), last.cornerRadii)
     assertEquals(0f, fluidContextBirthProgress(0f), 0f)
     assertEquals(1f, fluidContextBirthProgress(FluidContextBirthProfile.EndMillis), 0f)
+    // M6: al passo vero la nascita e' finita a 700 ms (era 867,5).
+    assertNull(fluidContextBirthSlab(seed, panel, radius, FluidMotion.ContextMenuBirthMillis))
+    assertEquals(1f, fluidContextBirthProgress(FluidMotion.ContextMenuBirthMillis), 0f)
+    assertTrue(fluidContextBirthProgress(FluidMotion.ContextMenuBirthMillis - 100f) < 1.01f)
   }
 
   /**
@@ -172,12 +180,20 @@ class FluidContextBirthTest {
     // ridotto della parte che la goccia aggiunge; ai due capi e' la stessa.
     assertEquals(at(0f).frame, requireNotNull(fluidContextBirthSlab(seed, panel, radius, 0f)).frame)
     assertNull(fluidContextBirthSlab(seed, panel, radius, FluidContextBirthProfile.EndMillis))
-    val asked = requireNotNull(fluidContextBirthSlab(seed, panel, radius, 200.2f)).frame
+    val asked = requireNotNull(fluidContextBirthSlab(seed, panel, radius, 200.2f, pace = 1f)).frame
     val later = at(200.2f + FluidContextBirthProfile.FarLead.at(200.2f)).frame
     assertEquals(later.bottom, asked.bottom, 0.5f)
     assertTrue("chiesta piu' avanti di Apple a 200 ms", asked.bottom > at(200.2f).frame.bottom + 10f)
+    // M6: al passo vero l'anticipo resta in ms veri (il ritardo delle molle della goccia), letto nel tempo della clip.
+    val pace = FluidMenuBirthPace.Context
+    val askedNow = requireNotNull(fluidContextBirthSlab(seed, panel, radius, 200.2f)).frame
+    val laterNow = at((200.2f + FluidContextBirthProfile.FarLead.at(200.2f)) * pace).frame
+    assertEquals(laterNow.bottom, askedNow.bottom, 0.5f)
     var peak = 0f
-    for (ms in 300..700) peak = maxOf(peak, (requireNotNull(fluidContextBirthSlab(seed, panel, radius, ms.toFloat())).frame.bottom - panel.bottom) / panel.height)
+    for (ms in 300..700) {
+      val f = requireNotNull(fluidContextBirthSlab(seed, panel, radius, ms.toFloat(), pace = 1f)).frame
+      peak = maxOf(peak, (f.bottom - panel.bottom) / panel.height)
+    }
     assertEquals(0.031f * FluidContextBirthProfile.OvershootShare, peak, 0.003f)
   }
 
@@ -219,7 +235,7 @@ class FluidContextBirthTest {
     val end = at(FluidContextBirthProfile.EndMillis - 1f, s).frame
     assertEquals("posato sul pannello", panel.left, end.left, 2f)
     assertEquals("posato sul pannello", panel.right, end.right, 2f)
-    val warp = fluidContextBirthWarp(s, panel, at(133.5f, s), 133.5f)
+    val warp = fluidContextBirthWarp(s, panel, at(133.5f, s), 133.5f, pace = 1f)
     assertTrue("la coda del contorno sta dalla parte del dito: $warp", warp != null && warp.tailX < panel.center.x)
   }
 
@@ -258,26 +274,36 @@ class FluidContextBirthTest {
   @Test
   fun theClockMatchesApplesTimesAndCanBeResumedHalfway() {
     // Il bordo lontano di Apple: a meta' corsa fra 133 e 167 ms, al 90% fra 234 e 300 ms, al pannello a 334 ms.
-    val half = (0..400).first { fluidContextBirthProgress(it.toFloat()) >= 0.5f }
+    val half = (0..400).first { fluidContextBirthProgress(it.toFloat(), pace = 1f) >= 0.5f }
     assertTrue("a meta' a $half ms", half in 134..167)
-    val ninety = (0..400).first { fluidContextBirthProgress(it.toFloat()) >= 0.9f }
+    val ninety = (0..400).first { fluidContextBirthProgress(it.toFloat(), pace = 1f) >= 0.9f }
     assertTrue("al 90% a $ninety ms", ninety in 234..300)
+    // M6: al passo vero la stessa corsa in 700 ms invece di 867,5: a meta' a ~114 ms, al 90% a ~204.
+    val pace = FluidMenuBirthPace.Context
+    val halfNow = (0..400).first { fluidContextBirthProgress(it.toFloat()) >= 0.5f }
+    assertTrue("a meta' a $halfNow ms", halfNow in (134 / pace).toInt()..(167 / pace).toInt() + 1)
     var last = 0f
     for (ms in 1..333) {
-      val p = fluidContextBirthProgress(ms.toFloat())
+      val p = fluidContextBirthProgress(ms.toFloat(), pace = 1f)
       assertTrue("il progresso scende a $ms ms", p >= last)
       last = p
       // Nei primi ~40 ms il progresso e' fermo a zero (la capsula di Apple si stringe sul posto): li' non si inverte.
-      if (ms >= 60) assertEquals("ripresa a $ms ms", ms.toFloat(), fluidContextBirthMillisAt(p), 0.6f)
+      if (ms >= 60) assertEquals("ripresa a $ms ms", ms.toFloat(), fluidContextBirthMillisAt(p, pace = 1f), 0.6f)
+      if (ms >= 60 && ms <= 269) {
+        val now = fluidContextBirthProgress(ms.toFloat())
+        assertEquals("ripresa al passo vero a $ms ms", ms.toFloat(), fluidContextBirthMillisAt(now), 0.6f)
+      }
     }
-    // La goccia esce dalla card in 50 ms (a 67 ms Apple e' gia' una goccia piena).
+    // La goccia esce dalla card in 50 ms della clip (a 67 ms Apple e' gia' una goccia piena): ~40 ms veri.
     assertEquals(0f, fluidContextBirthPresence(0f), 0f)
-    assertEquals(1f, fluidContextBirthPresence(50f), 0f)
-    // Le voci: sfocate quanto Apple a 234 ms (ancora morbide), nitide a 334. La sfocatura cala dritta nel tempo.
+    assertEquals(1f, fluidContextBirthPresence(50f, pace = 1f), 0f)
+    assertEquals(1f, fluidContextBirthPresence(50f / pace), 0f)
+    // Le voci (M6, «insieme in tutti i menu»): la messa a fuoco del menu dal tasto, lineare e nitida a 270 ms.
+    assertEquals(FluidMotion.MenuContentFocusMillis, FluidContextFocusMillis)
     fun blur(ms: Float) = fluidMenuLensBlurDp(FluidContextFocusEasing.transform((ms / FluidContextFocusMillis).coerceIn(0f, 1f)))
-    assertEquals(FluidMotion.MenuContentMaxBlurDp / 2f, blur(FluidContextFocusMillis / 2f), 0.01f)
-    assertTrue(blur(234f) > 1.2f)
-    assertEquals(0f, blur(334f), 0.001f)
+    fun buttonBlur(ms: Float) = fluidMenuLensBlurDp((ms / FluidMotion.MenuContentFocusMillis).coerceIn(0f, 1f))
+    for (ms in listOf(0f, 67f, 133f, 200f, 234f, 270f)) assertEquals("sfocatura a $ms ms", buttonBlur(ms), blur(ms), 0.001f)
+    assertEquals(0f, blur(270f), 0.001f)
   }
 
   @Test
@@ -334,8 +360,8 @@ class FluidContextBirthTest {
   }
 
   private fun warpAt(ms: Float, s: Rect = seed, p: Rect = panel): FluidDropWarp? {
-    val slab = requireNotNull(fluidContextBirthSlab(s, p, radius, ms, leadForDrop = false))
-    return fluidContextBirthWarp(s, p, slab, ms)
+    val slab = requireNotNull(fluidContextBirthSlab(s, p, radius, ms, leadForDrop = false, pace = 1f))
+    return fluidContextBirthWarp(s, p, slab, ms, pace = 1f)
   }
 
   @Test
@@ -387,8 +413,8 @@ class FluidContextBirthTest {
   @Test
   fun theWarpOnlyPullsTowardTheAxisAndNeverLeavesTheRestShape() {
     for (ms in listOf(66.7f, 100.1f, 133.5f, 166.8f, 200.2f, 266.9f, 333.7f)) {
-      val slab = requireNotNull(fluidContextBirthSlab(seed, panel, radius, ms, leadForDrop = false))
-      val warp = requireNotNull(fluidContextBirthWarp(seed, panel, slab, ms))
+      val slab = requireNotNull(fluidContextBirthSlab(seed, panel, radius, ms, leadForDrop = false, pace = 1f))
+      val warp = requireNotNull(fluidContextBirthWarp(seed, panel, slab, ms, pace = 1f))
       val out = FloatArray(2)
       val f = slab.frame
       for (k in 0..200) {

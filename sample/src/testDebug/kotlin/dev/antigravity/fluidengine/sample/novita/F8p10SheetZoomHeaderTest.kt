@@ -70,7 +70,8 @@ import org.robolectric.annotation.GraphicsMode
  * cambia a meta' zoom (il tablet, 25 novembre: la «x» del foglio Condividi restava il disegno di meta' zoom, al 40% e
  * sfocata, quando la miniatura o la riga sotto il nome arrivavano mentre il foglio nasceva dal tasto Condividi).
  *
- * Il foglio e' un [FluidGlassSheet] qualunque, non quello di condivisione: la correzione e' nello zoom dei fogli. La
+ * Il foglio e' un [FluidGlassSheet] qualunque, non quello di condivisione. Dal 28/11 (M1) un foglio non nasce piu' dal
+ * tasto ma sale dal basso: la prova resta come guardia, con la testata che cambia a meta' salita. La
  * misura e' il pixel piu' scuro al centro della lente della «x»: il glifo nitido e' nero, il disegno di meta' zoom e' una
  * macchia grigia. Coi verdetti degli shader rifiutati (il vetro di ripiego), come le altre prove coi pixel; le immagini
  * finiscono in `sample/build/f8-10-zoom-x/`.
@@ -176,7 +177,6 @@ class F8p10SheetZoomHeaderTest {
               visible = open,
               onDismissRequest = { open = false },
               detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large),
-              source = source,
               undimmedUpTo = null,
             ) {
               Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {

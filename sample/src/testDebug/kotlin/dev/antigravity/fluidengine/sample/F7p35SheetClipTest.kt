@@ -94,7 +94,12 @@ class F7p35SheetClipTest {
           Box(Modifier.fillMaxSize().glassBackdropSource(page).background(Color(0xFF15171A)))
           key(declared.value) {
             val state = rememberFluidPressState(FluidPressFeedback.ExpandRound)
-            SideEffect { press = state }
+            SideEffect {
+              // M2 (28/11): un tasto da solo segue il dito come l'engine 3 e da 16 dp non arriva all'arco; la tenuta si
+              // misura con l'elastico di F7.23, quello della capsula di un gruppo.
+              state.follow = dev.antigravity.fluidengine.ui.fluid.FluidPressFollow.Capsule
+              press = state
+            }
             Box(
               Modifier
                 .offset(sheet.left.dp, sheet.top.dp)

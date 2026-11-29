@@ -1,9 +1,13 @@
 package dev.antigravity.fluidengine.aiui.chat
 
+import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -26,16 +30,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.ai.orchestrator.AnswerChip
 import dev.antigravity.fluidengine.ai.orchestrator.AssistantState
 import dev.antigravity.fluidengine.ai.orchestrator.PendingConfirmation
@@ -55,6 +76,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
+import dev.antigravity.fluidengine.ui.fluid.FluidTextExit
+import dev.antigravity.fluidengine.ui.fluid.FluidTextMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidContextMenuAnchor
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -63,6 +87,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Schedule
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidContextMenu
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /**
  * Come si disegna un messaggio: **Bubble** (PampAI) — la domanda e' una bolla colorata a destra, la
@@ -260,11 +286,21 @@ fun fluidOutcomeLines(outcome: FluidBubbleOutcome, hasText: Boolean, busy: Boole
  * `FluidPillAction` sono pronte), cosa e' un chip. Il testo, lo stato, l'esito li passa chi chiama
  * (da una riga su disco, da `AssistantState`: nessuno dei due e' dell'engine).
  *
- * @param streaming il testo sta arrivando: le parole nuove sfumano dentro.
+ * **Una risposta nuova parte dal vuoto** (M7). Quando [contentKey] cambia, o il testo torna vuoto, la risposta di prima
+ * lascia il posto alla nuova: esce sfocandosi mentre la nuova arriva, oppure sparisce di colpo se `arrival.exit` e'
+ * [FluidTextExit.Cut] (una risposta rigenerata). La nuova arriva carattere per carattere dal primo, anche se il suo primo
+ * pezzo e' gia' li' al primo passaggio. L'altezza segue il testo con una molla **senza ritagliarlo**: la riga nuova non
+ * esce tagliata a meta' mentre la bolla si allunga, e la molla finisce anche dopo la fine della risposta.
+ *
+ * @param streaming il testo sta arrivando: i caratteri nuovi arrivano sfocati, uno dopo l'altro.
  * @param contentKey l'identita' del messaggio (il suo id): "e' nato adesso?" si decide al primo
  *   passaggio per messaggio, e una versione vecchia ritrovata con le frecce e' gia' letta, non si rivela.
  * @param settled il lavoro su questa risposta e' finito (azioni e chip si mostrano).
  * @param confirmation un'azione in attesa del si'.
+ * @param arrival come arriva il testo e come esce quello di prima (M7). Di serie carattere per carattere, qualche
+ *   millisecondo dietro al testo arrivato, e la risposta di prima che esce sfocandosi. Una risposta rigenerata vuole
+ *   `FluidTextArrival.Streaming.copy(exit = FluidTextExit.Cut)`; un ritardo piu' lungo (`lagMillis`) lascia al Markdown
+ *   il tempo di sapere che blocco e' prima che il testo compaia.
  */
 @Composable
 fun FluidAssistantBubble(
@@ -291,11 +327,18 @@ fun FluidAssistantBubble(
   assistantStrings: FluidAssistantStrings = FluidAssistantStrings(),
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
   glass: Boolean = false,
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  // Una per messaggio: se al primo passaggio il testo c'era gia' (chat riaperta) e' gia' letto.
-  val freshStart = remember(contentKey) { text.isBlank() }
-  val sizing = if (animateSize && !reducedMotion) Modifier.animateContentSize(FluidMotion.intSize(FluidMotion.DampingChrome, FluidMotion.ResponseSnappy)) else Modifier
+  // L'identità del testo: il messaggio, e una risposta nuova ogni volta che il testo torna vuoto (M7).
+  val answer = remember { BubbleAnswer() }
+  val identity = answer.identity(contentKey, text)
+  // Una per risposta: se al primo passaggio il testo c'era gia' ed e' fermo (chat riaperta) e' gia' letto; se sta
+  // arrivando e' nato adesso, anche quando il suo primo pezzo e' gia' qui (fino a M7 restava fermo).
+  val freshStart = remember(identity) { text.isBlank() || streaming }
+  // L'altezza segue il testo senza ritagliarlo (M7), e la molla finisce anche dopo la fine della risposta. La carta resta
+  // un contenitore che si apre e ritaglia.
+  val sizing = Modifier.fluidGrowingHeight(animate = animateSize && !reducedMotion, clip = style == FluidMessageStyle.Card)
   val lines = fluidOutcomeLines(outcome, hasText = text.isNotBlank(), busy = busy, settled = settled, strings = strings)
 
   @Composable
@@ -314,8 +357,16 @@ fun FluidAssistantBubble(
       if (confirmation != null) {
         FluidConfirmationRow(confirmation, onConfirm = { onConfirm(confirmation.id, it) }, strings = assistantStrings, modifier = Modifier.padding(bottom = 8.dp))
       }
-      if (text.isNotBlank()) {
-        FluidMarkdown(text, streaming = streaming, animateFirst = freshStart, style = markdownStyle, options = FluidAssistantMarkdownOptions)
+      FluidAnswerText(identity, text, exit = if (reducedMotion) FluidTextExit.Cut else arrival.exit, peakBlurPx = answerPeakBlur(markdownStyle)) { shown, leaving, modifier ->
+        FluidMarkdown(
+          shown,
+          modifier = modifier,
+          streaming = streaming && !leaving,
+          animateFirst = freshStart && !leaving,
+          style = markdownStyle,
+          options = FluidAssistantMarkdownOptions,
+          arrival = arrival,
+        )
       }
       lines.instead?.let { OutcomeText(it) }
       lines.after?.let {
@@ -364,6 +415,146 @@ fun FluidAssistantBubble(
   }
 }
 
+/**
+ * L'identità del testo di una bolla (M7): il messaggio ([contentKey]) e il giro, che cresce ogni volta che il testo torna
+ * vuoto (una risposta rigenerata nello stesso messaggio). Si decide in composizione, una volta per passaggio.
+ */
+private class BubbleAnswer {
+  private var key: Any? = null
+  private var round = 0
+  private var blank = true
+
+  fun identity(contentKey: Any?, text: String): Any {
+    if (contentKey != key) {
+      key = contentKey
+      round++
+    } else if (text.isBlank() && !blank) {
+      round++
+    }
+    blank = text.isBlank()
+    return round
+  }
+}
+
+/** La risposta che esce, finché esce. */
+private class LeavingAnswer(val text: String, val id: Int) {
+  val progress = Animatable(0f)
+}
+
+/**
+ * Il testo di una risposta con la sua identità (M7). Quando [identity] cambia, il testo di prima non resta fermo (fino a
+ * M7 il prefisso comune restava e il resto spariva in un fotogramma): con [FluidTextExit.Cut] sparisce di colpo e la
+ * risposta nuova arriva sul vuoto; con [FluidTextExit.Blur] il testo di prima resta dietro, fuori dal conto
+ * dell'altezza, ed esce sfocandosi ([FluidTextMotion.exitOpacity], [FluidTextMotion.exitBlur]) in
+ * [FluidTextMotion.ExitMillis] mentre la nuova arriva.
+ */
+@Composable
+private fun FluidAnswerText(
+  identity: Any,
+  text: String,
+  exit: FluidTextExit,
+  peakBlurPx: Float,
+  content: @Composable (text: String, leaving: Boolean, modifier: Modifier) -> Unit,
+) {
+  val state = remember { AnswerTextState() }
+  if (identity != state.identity) {
+    if (state.identity != null && exit == FluidTextExit.Blur && state.text.isNotBlank()) {
+      state.leaving.value = LeavingAnswer(state.text, state.nextId++)
+    } else if (exit == FluidTextExit.Cut) {
+      state.leaving.value = null
+    }
+    state.identity = identity
+  }
+  if (text.isNotBlank()) state.text = text
+  val leaving = state.leaving.value
+  Box {
+    if (leaving != null) {
+      key(leaving.id) {
+        LaunchedEffect(Unit) {
+          leaving.progress.animateTo(1f, tween(FluidTextMotion.ExitMillis, easing = LinearEasing))
+          if (state.leaving.value === leaving) state.leaving.value = null
+        }
+        content(leaving.text, true, Modifier.leavingAnswer(leaving, peakBlurPx))
+      }
+    }
+    key(identity) {
+      if (text.isNotBlank()) content(text, false, Modifier)
+    }
+  }
+}
+
+private class AnswerTextState {
+  var identity: Any? = null
+  var text: String = ""
+  var nextId = 0
+  val leaving = mutableStateOf<LeavingAnswer?>(null)
+}
+
+/** Fuori dal conto dell'altezza (la bolla misura la risposta nuova), sfocata e trasparente come chi esce in R7. */
+private fun Modifier.leavingAnswer(leaving: LeavingAnswer, peakBlurPx: Float): Modifier =
+  layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+    layout(placeable.width, 0) { placeable.place(0, 0) }
+  }.graphicsLayer {
+    val progress = leaving.progress.value
+    alpha = FluidTextMotion.exitOpacity(progress, blurred = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+    val sigma = peakBlurPx * FluidTextMotion.exitBlur(progress)
+    // Il raggio di Skia per σ: σ = 0,57735 · raggio + 0,5 (come `RevealGhost.radiusForSigma`).
+    val radius = ((sigma - 0.5f) / 0.57735f).coerceAtLeast(0.5f)
+    renderEffect = if (sigma >= 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
+  }
+
+/** σ massima della risposta che esce: quella dell'arrivo ([FluidTextMotion.ArrivalPeakBlur]) sul corpo del testo. */
+@Composable
+private fun answerPeakBlur(style: FluidMarkdownStyle): Float {
+  val density = LocalDensity.current
+  val size = style.body.fontSize.takeIf { it.isSpecified } ?: 16.sp
+  return with(density) { size.toPx() } * FluidTextMotion.ArrivalPeakBlur * FluidTextMotion.CapHeight
+}
+
+/**
+ * L'altezza che segue il contenuto con una molla, **senza ritagliarlo** se [clip] è falso (M7): `animateContentSize`
+ * ritaglia ai limiti animati, e la riga nuova di una risposta usciva tagliata in orizzontale mentre la bolla si allungava.
+ * Qui il contenuto si posa intero e solo l'altezza che la bolla dice a chi sta sotto segue la molla (`DampingChrome`,
+ * `ResponseSnappy`, quella di prima). Con [animate] falso un cambio nuovo è subito, ma una molla già partita finisce: la
+ * fine della risposta non fa saltare l'altezza a metà.
+ */
+private fun Modifier.fluidGrowingHeight(animate: Boolean, clip: Boolean): Modifier =
+  (if (clip) this.clipToBounds() else this) then GrowingHeightElement(animate)
+
+private data class GrowingHeightElement(val animate: Boolean) : ModifierNodeElement<GrowingHeightNode>() {
+  override fun create() = GrowingHeightNode(animate)
+
+  override fun update(node: GrowingHeightNode) {
+    node.animate = animate
+  }
+}
+
+private class GrowingHeightNode(var animate: Boolean) : Modifier.Node(), LayoutModifierNode {
+  private var height: Animatable<Float, AnimationVector1D>? = null
+  private var target = -1
+
+  override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+    val placeable = measurable.measure(constraints)
+    val wanted = placeable.height
+    val current = height ?: Animatable(wanted.toFloat()).also {
+      height = it
+      target = wanted
+    }
+    val moving = current.isRunning
+    if (wanted != target) {
+      target = wanted
+      coroutineScope.launch {
+        if (animate || moving) current.animateTo(wanted.toFloat(), FluidMotion.pixels(FluidMotion.DampingChrome, FluidMotion.ResponseSnappy)) else current.snapTo(wanted.toFloat())
+      }
+    }
+    // Senza molla (né accesa né in corsa) l'altezza è subito quella giusta, non un fotogramma dopo.
+    val value = if (!animate && !moving) wanted.toFloat() else current.value
+    val shown = value.roundToInt().coerceIn(constraints.minHeight, constraints.maxHeight)
+    return layout(placeable.width, shown) { placeable.place(0, 0) }
+  }
+}
+
 @Composable
 private fun OutcomeText(line: FluidOutcomeLine, small: Boolean = false) {
   Text(
@@ -395,6 +586,7 @@ fun FluidLiveBubble(
   chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
   onChip: (AnswerChip) -> Unit = {},
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
   val text = FluidAssistantTexts.bodyText(state).orEmpty()
   val question = FluidAssistantTexts.question(state)
@@ -419,6 +611,7 @@ fun FluidLiveBubble(
       strings = strings,
       assistantStrings = assistantStrings,
       markdownStyle = markdownStyle,
+      arrival = arrival,
     )
   }
 }

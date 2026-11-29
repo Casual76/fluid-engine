@@ -197,9 +197,9 @@ Il piano confronta lo stato di prima e quello di adesso, una volta per cambio:
 | stesso `id`, la larghezza cambia di almeno mezza altezza **con un bordo fermo** (un gruppo di una barra che perde o guadagna un tasto, F4A.5b) | **cambio di larghezza**: il bordo che si muove parte dopo 24 ms, più lento; **il vetro intero è trascinato** nel suo verso (0,155 H, colmo a ~300 ms) e torna con un piccolo passaggio dall'altra parte; si gonfia coi tempi suoi (+13,5% a ~200 ms). Chi viaggia con lui prende il suo orologio | `FluidMotion.PlaneResizeMillis` (535 ms a vista; il trascinamento fino a ~780) |
 | stesso `id`, stessa misura, **contenuto dichiarato diverso** (`fluidGlassContentKey`, solo la barra) nello stesso viaggio di un altro vetro | **respira**: +16,5% a ~200 ms, un poco sotto a ~490, fermo a ~760. Un cambio *solo* di contenuto non è un viaggio: il vetro resta fermo | — |
 | `id` nuovo entro `spacing` da un vetro di prima | **nasce da lui** (il vicino si misura dal posto di **prima**, quindi due nuovi dalla stessa parte nascono entrambi da un donatore solo se stanno entrambi entro lo `spacing` dal suo vecchio riquadro: un donatore largo che si sposta, scena `due-nati`): gli sta dentro, piccolo, e dopo un'attesa ne è **rilasciato** con una molla che supera il suo posto e torna, crescendo mentre esce (vedi «La nascita e la confluenza», sotto) | `FluidMotion.PlaneReleaseMillis` (540 ms a vista; la coda fino a ~850–900) |
-| `id` nuovo più lontano (o `Materialize`) | **compare per lente** al suo posto: la rifrazione sale, il contorno si stringe da `FluidMotion.PlaneAppearScale` (×1,09); il corpo non sfuma mai | `FluidMotion.PlaneAppearMillis` (430 ms) |
+| `id` nuovo più lontano (o `Materialize`) | **compare per lente** al suo posto: la rifrazione sale, il contorno si stringe da `FluidMotion.PlaneAppearScale` (×1,09); il corpo non sfuma mai. In una **barra** cresce invece dal suo centro (sotto, «La comparsa dal centro») | `FluidMotion.PlaneAppearMillis` (430 ms); nelle barre `PlaneCenterAppearMillis` (300) |
 | un vetro che se ne va vicino a un altro | **vi confluisce**: gli entra dentro subito, rimpicciolendosi, e lo spinge; quello torna al suo posto con un piccolo passaggio dall'altra parte | 540 ms a vista; la coda fino a ~900 |
-| un vetro che se ne va lontano | **scompare per lente** | `FluidMotion.PlaneDisappearMillis` (470 ms) |
+| un vetro che se ne va lontano | **scompare per lente**; in una barra si stringe appena verso il centro e svanisce, salvo il tasto appena toccato, che esce per lente | `FluidMotion.PlaneDisappearMillis` (470 ms); nelle barre `PlaneCenterDisappearMillis` (300) |
 | `fluidGlassUnion` uguale | **un grappolo solo e una sagoma sola**, anche oltre lo `spacing` (mai oltre otto pezzi), ferma o in viaggio | — |
 | gli stessi vetri, l'unione che **nasce** o **si scioglie** («Unisci», «Separa») | **un viaggio del collo**, anche se nessun pezzo si muove: il ponte nasce a circa un quarto ed è pieno a metà; al contrario si strozza e si rompe una volta, come ogni divisione | 300 ms |
 | un vetro che non cambia, lontano da chi viaggia | **resta al suo vetro di riposo**: non passa dal palco, e due fermi vicini non si uniscono perché un terzo compare | — |
@@ -331,6 +331,30 @@ il contorno. Una comparsa interrotta riparte dal punto della curva in cui si tro
 qualificare sul tablet: nella correzione PC del 17 novembre la figura è sotto soglia a ~417/~458 ms, non basta il
 bilancio 430/470 a dichiararla uguale ad Apple; l'aggancio delle code del piano resta al nucleo.
 
+**La comparsa dal centro** (M3, scelte di Alessio del 28/11; diagnosi `sessioni/movimento/tasti-pop`). La lente di R4 B3
+viene dal «play» di WWDC25 219: un vetro solo, grande, sopra un video, dove il vetro vuoto è quasi invisibile. In una
+barra dava il «pop»: la capsula vuota restava a piena misura, anzi si allargava del 9%, per ~270 ms e se ne andava in due
+fotogrammi; e un gruppo di tre che compariva mostrava una sola cartella gigante (il 2× si applica al layer di tutto il
+pezzo). Le barre (`FluidToolbarGroupPiece`, in alto e in basso, indietro e Chiudi compresi) dichiarano quindi
+`fluidGlassCenterMaterialize` (interno), e il piano fa così:
+
+- **chi compare da solo cresce dal suo centro** da `FluidMotion.PlaneCenterAppearScale` (0,6) alla sua misura, senza
+  rimbalzo (la molla di serie è tenuta fra la partenza e l'arrivo), in `PlaneCenterAppearMillis` (300 ms): vetro, lente e
+  ombra salgono insieme (i canali della comparsa morbida), a metà a ~90 ms con la sagoma a ~0,82; le icone entrano lì,
+  sfocate e **alla loro misura**, con lo scambio di R7 (opache da ~110 ms, nitide a ~300, ferme a ~345:
+  `GlassPieceContentRole.Center`);
+- **chi se ne va da solo si stringe appena verso il centro** (`PlaneCenterDisappearScale`, 0,85) e svanisce in
+  `PlaneCenterDisappearMillis` (300 ms): vetro, luce e ombra insieme (`GlassPlaneCenterDisappearCurve`), le icone sfocate
+  via nei primi ~200 ms stringendosi a 0,9. Nessun vetro vuoto fermo, nessun ultimo salto;
+- **chi se ne va dopo essere stato toccato** (il click arriva al rilascio: il vetro mostra ancora la pressione, sopra la
+  soglia della luce del dito) esce come il «play» di Apple, con la lente di sempre: lo decide il conducente alla partenza
+  del viaggio (`fluidGlassWithPlayExits`);
+- fuori dalle barre non cambia niente: la lente resta a chi chiede `Materialize` (il «play» del visore, la capsula della
+  rete) e ai pezzi senza vicini dei contenitori dell'app. La pillola di attività tiene la comparsa morbida (F6B.10).
+
+L'engine 3 faceva nascere chi non aveva compagno da un seme di un pixel al suo centro (`barPieceJourney`, `seedAt`): la
+stessa idea, con la misura di partenza scelta da Alessio («da circa 0,6») e i tempi del piano.
+
 **Movimento ridotto**, `FluidGlassAnimation.None` o scala delle animazioni di sistema a zero: nessun viaggio, i vetri vanno
 al posto nuovo nel fotogramma dopo il cambio; **anche se arrivano a viaggio avviato** (giro di correzione di F3: fino a
 F3.12c la scala a zero in corsa sollevava un'eccezione e `None` lasciava finire il viaggio), il viaggio finisce in quel
@@ -356,6 +380,14 @@ Chi porta il vetro si decide in composizione, una volta per tutte le superfici (
 non si vede, purché sia uno. Il criterio sul dispositivo è F3-b: nei primi e negli ultimi cinque fotogrammi del viaggio
 nessun salto.
 
+**Il fondale non si congela** (M3, diagnosi `sessioni/movimento/anteprima-vetro`). Durante un viaggio il palco tiene
+tinta, forma, ottica e pressione della partenza (un cambio d'aspetto aspetta l'arrivo), ma **ciò che il vetro rifrange è
+quello di adesso**: un pezzo che usa il fondale del punto in cui sta (`currentGlassBackdrop()`, il caso di serie, e della
+barra) segue il fondale del contenitore anche sul palco, nel riposo pubblicato, nella sonda e quando se ne va. Fino a R8
+il palco lo congelava alla partenza: nello zoom di una card i tasti della barra mostravano la griglia sotto la pagina
+fino all'arrivo (~300 ms) e il gruppo che se ne andava la mostrava fino all'ultimo fotogramma. Un pezzo con un fondale
+suo (`fluidGlass(backdrop = …)`) tiene il suo, com'era.
+
 **Chi non cambia non passa dal palco** (F3.8a): un grappolo che c'era uguale prima e dopo, fermo, e che non tocca
 nessun vetro in viaggio tiene la sua superficie di riposo per tutto il viaggio degli altri. Niente passaggio di
 consegne, niente ricetta del viaggio, e due tasti fermi a 8 dp restano due tasti mentre un terzo compare lontano.
@@ -380,6 +412,8 @@ segue nel rinculo. In Apple i simboli fanno lo stesso e non cambiano misura: il 
 | confluisce in un vicino | **entra nel vicino col suo vetro** anche se l'app l'ha già tolto, e intanto si sfoca e svanisce: si legge ancora, sfocato, a ~130 ms ed è sparito a ~230 (F3.12c, come Apple a tempo vero; era ~80 ms), ritagliato sulla lastra che si ritira |
 | confluisce nel vetro che nasce da lui (la staffetta, «Select → Done») | come sopra, ma via entro il 16% del volo (~85 ms): è lo stesso vetro che cambia identità |
 | scompare per lente | resta dov'era, si sfoca e svanisce nei primi ~130 ms della scomparsa (R4 B3) |
+| compare dal centro (le barre, M3) | alla sua misura, sfocato e traslucido quando il vetro è a metà (~110 ms), nitido a ~300 ms; mai ingrandito |
+| se ne va da solo da una barra (M3) | resta al centro del suo vetro, si sfoca, si stringe a 0,9 e svanisce entro ~200 ms (R7) |
 | `Identity` | c'è o non c'è, col vetro |
 
 Un cambio a metà viaggio riparte dall'aspetto che il contenuto ha in quel momento (un «Fatto» che stava nascendo e

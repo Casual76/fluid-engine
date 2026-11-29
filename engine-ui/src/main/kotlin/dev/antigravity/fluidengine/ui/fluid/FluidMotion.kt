@@ -306,32 +306,50 @@ object FluidMotion {
   internal const val MenuButtonLensInkPivot = 0.32f
   internal const val MenuLiquidCloseStiffness = 900f
   internal const val MenuContentFocusMillis = 270
-  /**
-   * Messa a fuoco del menu contestuale, il percorso usato da «Altro».
-   * F5A.2 (Apple f13046 e seguenti): leggibile a 234–267 ms, nitido a 334 ms.
-   * La scelta di Alessio del 23 novembre estende questo orologio ai popover.
-   */
-  internal const val ContextMenuFocusMillis = 334
 
-  internal val ContextMenuFocusEasing = Easing { f ->
-    1f - sqrt((1f - f).coerceIn(0f, 1f))
-  }
+  /**
+   * M6 (scelta di Alessio del 28/11): un menu che nasce da un tasto è fermo a 550 ms. Vale per il tasto (B1 a), il gruppo
+   * (la graffetta, B1 b), «Altro» della barra e i popover, che si allineano al tasto. Ogni nascita resta la sua forma di
+   * Apple, letta a un passo diverso ([FluidMenuBirthPace]): B1 (a) un poco più lenta della clip (fine a 400 ms), la graffetta
+   * più rapida (fine a 867 ms). Fino a M6 il tasto era fermo a ~400 ms e gli altri a ~870.
+   */
+  internal const val MenuBirthMillis = 550f
+
+  /**
+   * Il contestuale (pressione lunga su una riga, una card, una foto) è fermo a 700 ms, con la sua forma (la graffetta:
+   * goccia, fagiolo, uovo, il distacco dalla card), solo più rapida della clip di Apple (867 ms). Scelta di Alessio del 28/11:
+   * «0,9 secondi sono tanti, sarebbe meglio tipo 0,7».
+   */
+  internal const val ContextMenuBirthMillis = 700f
+
+  /**
+   * La messa a fuoco del contestuale, di «Altro» e dei popover: dal 28/11 (M6) **quella di tutti i menu**, in 270 ms come il
+   * menu dal tasto (B1 a, voci nitide a ~267 ms). Era di 334 ms con una curva sua (F5A.2: leggibile a 234–267 ms, nitido a
+   * 334): le voci di due menu aperti insieme non si mettevano a fuoco insieme. Scelta di Alessio: «insieme in tutti i menu».
+   */
+  internal const val ContextMenuFocusMillis = MenuContentFocusMillis
+
+  /** La curva della messa a fuoco di [ContextMenuFocusMillis]: lineare, come il menu dal tasto (M6). */
+  internal val ContextMenuFocusEasing: Easing = LinearEasing
 
   /**
    * I due bordi di «Altro» (F5A.2) danno la fase del popover: sale il bordo lontano, poi quello
    * vicino copre l'ultimo tratto fino alla posa a vista nelle riprese F6B.10.
    * Il solo bordo lontano arrivava presto: sul Tab S9 la card era già entro 2 px dalla posa
    * circa 240 ms dopo l'inizio del viaggio, prima che il menu avesse finito di posarsi.
+   *
+   * M6: al passo del menu dal tasto ([FluidMenuBirthPace.Group], come «Altro» e il gruppo): la posa a vista della clip
+   * (467 ms) arriva a ~296 ms. Il profilo resta quello della clip, cambia solo la durata.
    */
   internal val PopoverTravelOpen: TweenSpec<Float> = tween(
-    durationMillis = FluidContextBirthProfile.VisibleSettleMillis.roundToInt(),
+    durationMillis = (FluidContextBirthProfile.VisibleSettleMillis / FluidMenuBirthPace.Group).roundToInt(),
     easing = Easing { fraction ->
       val profile = FluidContextBirthProfile
       val elapsed = fraction * profile.VisibleSettleMillis
       val near = profile.Near.at(elapsed)
       val nearAtRest = profile.Near.at(profile.VisibleSettleMillis)
       val remaining = (near - nearAtRest).coerceAtLeast(0f)
-      minOf(fluidContextBirthProgress(elapsed), 1f - remaining)
+      minOf(fluidContextBirthProgress(elapsed, pace = 1f), 1f - remaining)
     },
   )
   internal const val MenuContentExitMillis = 185
@@ -564,7 +582,22 @@ object FluidMotion {
   val FoldCrossFade: SpringSpec<Float> = spring(stiffness = Spring.StiffnessMediumLow)
 
   /** Quanto il puck resta solo a viaggiare prima che la pagina scelta cominci a costruirsi, in millisecondi. */
+  @Deprecated(
+    "Dalla 4.0 (M5) la pagina cambia nel fotogramma del tocco, come in iOS, e la bolla parte dopo TabPuckPageFrames " +
+      "fotogrammi: la barra non usa più questo anticipo. Resta per chi lo leggeva; si toglie in una versione dopo.",
+  )
   const val TabPuckLeadMillis: Long = 160L
+
+  /**
+   * Quanti fotogrammi la bolla della tab bar aspetta, dopo il tocco su una scheda, prima di partire (4.0, M5): due.
+   *
+   * La pagina cambia nel fotogramma del tocco (la scelta di Alessio del 28/11: «insieme, come iOS»), e quel fotogramma,
+   * con il seguente in cui la barra riceve il fondale della pagina nuova, è il più caro del cambio. Le animazioni di
+   * Compose vanno a orologio: partita lì, la bolla salterebbe avanti di quanto durano quei fotogrammi. Partita dopo, il
+   * suo viaggio (217 ms di lente, `tabBarTapLensPressure`) si vede tutto, anche quando la pagina si costruisce da zero
+   * alla prima visita. A 120 Hz sono 17 ms, sotto la soglia a cui si vede che la bolla parte dopo la pagina.
+   */
+  const val TabPuckPageFrames: Int = 2
 
   /** La barra ripiegata che si apre e si chiude: (0,9, rigidezza 400), un filo di assestamento. */
   val TabBarFold: SpringSpec<Float> = spring(0.9f, Spring.StiffnessMediumLow)
@@ -857,6 +890,34 @@ object FluidMotion {
    * «scala iniziale della comparsa» di F3.3 (1,09 / 1,045 / 1,00): 1,09, come R4.
    */
   const val PlaneAppearScale: Float = 1.09f
+
+  // --- M3 · la comparsa dal centro dei vetri delle barre (scelte di Alessio del 28/11) ------------------------------
+
+  /**
+   * Il riposo a vista di un vetro di una **barra** che compare da solo, in millisecondi (M3, diagnosi
+   * `sessioni/movimento/tasti-pop`): «cresce dal suo centro (da circa 0,6), senza rimbalzo; le icone arrivano sfocate
+   * alla loro misura quando il vetro è a metà». La sagoma va da [PlaneCenterAppearScale] alla sua misura, vetro e lente
+   * salgono insieme (a metà a ~90 ms), le icone entrano con lo scambio di R7 da ~110 ms e sono nitide a ~300. Più corta
+   * della lente ([PlaneAppearMillis]): non c'è un contorno da accendere prima. Engine 3: dal seme di un pixel alla misura
+   * in ~150–200 ms sulla molla della pagina; Apple (WWDC25 256): il vetro accennato in ~200 ms, la freccia in ~130.
+   */
+  const val PlaneCenterAppearMillis: Int = 300
+
+  /**
+   * Lo stesso per un vetro di una barra che se ne va **da solo** (M3): «va leggermente verso il suo centro e svanisce nel
+   * nulla, vetro, luce e ombra insieme (circa 300 ms)». Un tasto **toccato** che poi se ne va esce invece per lente, come
+   * il «play» di Apple ([PlaneDisappearMillis]).
+   */
+  const val PlaneCenterDisappearMillis: Int = 300
+
+  /** Da che misura cresce un vetro di una barra che compare da solo (M3, scelta di Alessio: «da circa 0,6»). */
+  const val PlaneCenterAppearScale: Float = 0.6f
+
+  /**
+   * Fino a che misura si stringe un vetro di una barra che se ne va da solo (M3: «leggermente verso il centro»): 0,85, un
+   * passo che si vede (~10 dp su un gruppo di tre) senza diventare la nascita al contrario dell'engine 3 (un seme).
+   */
+  const val PlaneCenterDisappearScale: Float = 0.85f
 
   /**
    * La busta della molla del piano, in frazione della corsa di ogni lato e raggio, che il viaggio raggiunge nel suo

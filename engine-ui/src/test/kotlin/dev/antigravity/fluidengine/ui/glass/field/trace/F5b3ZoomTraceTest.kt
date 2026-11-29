@@ -11,7 +11,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetOpaqueBand
-import dev.antigravity.fluidengine.ui.fluid.FluidSheetZoomSpring
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSourceGeometry
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -22,10 +21,6 @@ import dev.antigravity.fluidengine.ui.fluid.fluidMenuReturnInkSpec
 import dev.antigravity.fluidengine.ui.fluid.fluidSheetLargeHeightPx
 import dev.antigravity.fluidengine.ui.fluid.fluidSheetLargeness
 import dev.antigravity.fluidengine.ui.fluid.fluidSheetStops
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomBlurFraction
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomBounds
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomContentBlurDp
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomVeil
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
 import dev.antigravity.fluidengine.ui.page.FluidPageCorners
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState
@@ -48,9 +43,9 @@ import kotlin.math.min
  *
  * - **`foglio-dal-tasto`** e **`foglio-dal-tasto-chiude`**: la scena di Apple (WWDC25 284, 14:07: Mail, il tasto
  *   «cartella» nel gruppo della barra in basso apre «Move to mailbox»), sul telefono di 402 × 874 dp. La sagoma è
- *   [fluidSheetZoomBounds] fra la capsula del gruppo e il foglio `Large`, sulla molla dello zoom ([FluidSheetZoomSpring])
+ *   [historicSheetZoomBounds] fra la capsula del gruppo e il foglio `Large`, sulla molla dello zoom ([HistoricSheetZoomSpring])
  *   in apertura e su quella d'uscita dell'host in chiusura; il velo e la sfocatura del contenuto sono quelli del foglio
- *   ([fluidSheetLargeness], [fluidSheetZoomBlurFraction]); lo scrim è quello dei fogli di oggi, un nero al 23% senza
+ *   ([fluidSheetLargeness], [historicSheetZoomBlurFraction]); lo scrim è quello dei fogli di oggi, un nero al 23% senza
  *   sfocatura (`fluidSheetDimColor`; fino al giro di correzione di F5B era lo scrim sfocato dei portali).
  * - **`zoom-apre`**, **`zoom-torna`**, **`zoom-dito`**, **`zoom-dito-interrotto`**: una card della griglia che diventa
  *   pagina e torna, **dalla macchina vera** ([FluidPageHostState] con un orologio finto): la sagoma è
@@ -164,7 +159,7 @@ class F5b3ZoomTraceTest {
    * foglio: la capsula del gruppo resta, sotto lo scrim.
    */
   internal fun foglioDalTasto(closing: Boolean, returnInk: Boolean = true): GlassTrace {
-    val open = TodaySpring(FluidSheetZoomSpring, 0f, 1f)
+    val open = TodaySpring(HistoricSheetZoomSpring, 0f, 1f)
     val host = TodaySpring(FluidMotion.PopoverOpenY, 0f, 1f)
     val exit = TodaySpring(FluidMotion.PopoverExit, 1f, 0f)
     val fadeIn = TodaySpring(FluidMotion.fadeIn(FluidMotion.PopoverFadeInMillis), 0f, 1f)
@@ -212,7 +207,7 @@ class F5b3ZoomTraceTest {
     out += shapeOf("scrivi", Compose, Compose.height / 2f, Color.White.copy(alpha = 0.22f))
     if (presence > 0.004f) out += scrim(presence)
     if (travel < 0f) return out
-    val g = if (travel >= 1f) sheet else fluidSheetZoomBounds(Group, sheet, travel)
+    val g = if (travel >= 1f) sheet else historicSheetZoomBounds(Group, sheet, travel)
     val radii = sheetRadii(g)
     val recipe = glassRecipe(
       role = GlassRole.Modal, widthDp = g.width, heightDp = g.height, darkSide = false, optics = GlassDefaults.panelOptics(),
@@ -224,14 +219,14 @@ class F5b3ZoomTraceTest {
     out += liquidElement(shape, recipe, theme = null, note = "glassRecipe: ruolo panel, ${round3(g.width)} x ${round3(g.height)} dp")
       .also { completeRestBody(it) }
     // Il velo dello zoom: cresce col viaggio fino a quello del foglio al suo detent (pieno per `Large`).
-    val veil = fluidSheetZoomVeil(travel.coerceAtMost(1f), fluidSheetLargeness(largePx, large, largePx, FluidSheetOpaqueBand))
+    val veil = historicSheetZoomVeil(travel.coerceAtMost(1f), fluidSheetLargeness(largePx, large, largePx, FluidSheetOpaqueBand))
     out += linkedMapOf(
       "kind" to "shape", "name" to "velo",
       "x" to round3(g.left), "y" to round3(g.top), "w" to round3(g.width), "h" to round3(g.height), "radius" to radii,
       "color" to glassColor(surface.copy(alpha = veil)),
     )
     // Il contenuto alla misura d'arrivo, in cima al vetro e al centro, ritagliato dal vetro e sfocato.
-    val blur = fluidSheetZoomContentBlurDp(elapsedMs, travel.coerceAtMost(1f), focus)
+    val blur = historicSheetZoomContentBlurDp(elapsedMs, travel.coerceAtMost(1f), focus)
     val x0 = (g.width - sheet.width) / 2f
     val items = ArrayList<Map<String, Any?>>()
     fun text(text: String, x: Float, y: Float, size: Float, color: Color, weight: Int? = null) {

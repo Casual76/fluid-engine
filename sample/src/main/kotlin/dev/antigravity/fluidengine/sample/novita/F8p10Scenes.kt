@@ -90,7 +90,6 @@ import dev.antigravity.fluidengine.ui.fluid.output.FluidShareImageFrame
 import dev.antigravity.fluidengine.ui.fluid.output.fluidPdfDocument
 import dev.antigravity.fluidengine.ui.fluid.output.rememberFluidPdfWriter
 import dev.antigravity.fluidengine.ui.fluid.output.rememberFluidShareImageRenderer
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidToolbarTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.share.FluidCopyCheck
 import dev.antigravity.fluidengine.ui.fluid.share.FluidCopyChoice
 import dev.antigravity.fluidengine.ui.fluid.share.FluidCopyFormat
@@ -156,7 +155,7 @@ internal val F8p10Scenes: List<NewElementScene> = listOf(
 internal val F8p10TryItems: List<TryItem> = listOf(
   TryItem(
     "f8-10-foglio", TryArea.ContentData, "Il foglio di condivisione",
-    "Apri «Un voto come immagine» e tocca Condividi nella barra: giudica se il foglio nasce dal tasto, se la miniatura " +
+    "Apri «Un voto come immagine» e tocca Condividi nella barra: giudica se il foglio sale dal basso, se la miniatura " +
       "entra sfocata e se la fila delle app scorre nitida; poi prova Copia, Salva in File, Stampa e «Altre app…».",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › Un voto come immagine"),
   ),
@@ -313,7 +312,6 @@ private fun GradeShareScene(onBack: () -> Unit) {
   // (Home con «Non conservare attività», il processo ripristinato) tornava null e il foglio aperto spariva.
   var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var outcome by remember { mutableStateOf("Nessuna condivisione") }
-  val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
   ProvideFluidQr {
     ShareScreen("Un voto come immagine", onBack, onShare = {
       scope.launch {
@@ -352,7 +350,6 @@ private fun GradeShareScene(onBack: () -> Unit) {
     FluidShareSheet(
       item = item,
       onDismissRequest = { item = null },
-      source = source,
       trust = SampleTrust,
       onShared = { outcome = describe(it) },
     )
@@ -447,7 +444,6 @@ private fun PrepareScene(onBack: () -> Unit) {
   var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var broken by rememberSaveable { mutableStateOf(false) }
   var slow by rememberSaveable { mutableStateOf(true) }
-  val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
   val photo by androidx.compose.runtime.produceState<File?>(null) { value = withContext(Dispatchers.IO) { samplePhotoWithLocation(context) } }
   val formats = remember { listOf(FluidCopyFormat("originale", "Originale"), FluidCopyFormat("leggera", "Più leggera")) }
   val copyFields = remember {
@@ -518,7 +514,6 @@ private fun PrepareScene(onBack: () -> Unit) {
   FluidShareSheet(
     item = item,
     onDismissRequest = { item = null },
-    source = source,
     trust = SampleTrust,
     copyOptions = copyOptions,
   )
@@ -697,7 +692,6 @@ private fun LinkScene(onBack: () -> Unit) {
   val context = LocalContext.current
   var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   var outcome by remember { mutableStateOf("Nessuna condivisione") }
-  val source = rememberFluidToolbarTransitionSource(F8p10Tags.ShareButton)
   val url = "https://pampa.example.org/app/dev.antigravity.fluidglass"
   ProvideFluidQr {
     ShareScreen("Un link, anche come QR", onBack, onShare = { item = FluidShareItem.link(url, "Fluid Glass su Pampa Store") }) {
@@ -711,7 +705,6 @@ private fun LinkScene(onBack: () -> Unit) {
     FluidShareSheet(
       item = item,
       onDismissRequest = { item = null },
-      source = source,
       trust = SampleTrust,
       actions = remember {
         listOf(FluidShareAction("markdown", "Copia come Markdown", FluidIcons.Code) { shared ->

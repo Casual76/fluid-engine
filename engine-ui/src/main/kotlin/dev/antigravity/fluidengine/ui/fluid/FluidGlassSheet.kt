@@ -87,6 +87,13 @@ enum class FluidSheetTransition { Slide, CrossFade }
  * f25440: a tutta altezza la pagina resta dov'era, scurita): qui la scurisce lo scrim dell'host con un nero al 23% (31%
  * sullo scuro), senza sfocarla, quanto Apple sotto i suoi fogli.
  *
+ * **Sempre dal basso** (M1, scelta di Alessio del 28/11/2026). Il foglio entra ed esce dal fondo dello schermo,
+ * qualunque tasto lo apra, come il foglio di serie di iOS 26 e quello dell'engine 3: il tasto che lo apre resta al suo
+ * posto, con la sua icona, per tutto il tempo. La nascita dal tasto (il vetro che cresce dalla sua capsula) è di menu,
+ * pop-up e popover, non dei fogli: dalla 4.0 F5B.3 la faceva anche il foglio con una sorgente, e il foglio «esplodeva» da
+ * un tasto in alto per poi parcheggiarsi sulla sua capsula, vuoto, prima di sparire (le diagnosi `foglio-dal-tasto` e
+ * `rientro-senza-icone`).
+ *
  * Sotto c'è [FluidGlassModalPortal] con [FluidGlassModalPresentation.Sheet]: serve un `FluidGlassModalHost` alla radice,
  * senza il quale il foglio non si apre e non va in crash. Il contenuto è una colonna alta quanto il foglio al detent in
  * cui sta, già scostata dalla barra di navigazione: una `LazyColumn` con `Modifier.weight(1f)` ci scorre dentro.
@@ -97,14 +104,6 @@ enum class FluidSheetTransition { Slide, CrossFade }
  * @param onSelectedDetentChange il detent in cui il foglio si è fermato dopo un gesto o un tocco sulla maniglia.
  * @param dragIndicator la maniglia in cima (36 × 5 dp). Il foglio si trascina comunque da ogni punto.
  * @param transition vedi [FluidSheetTransition].
- * @param source il tasto (o l'elemento) da cui il foglio nasce con lo zoom (4.0, F5B.3; in SwiftUI
- *   `matchedTransitionSource` sul tasto e `navigationTransition(.zoom)` sul foglio). Il vetro del foglio cresce dal
- *   riquadro della sorgente fino al suo detent sulla molla di sempre; il contenuto è dentro dal primo fotogramma, alla sua
- *   misura e sfocato, e diventa nitido a ≈300 ms; la pagina dietro si scurisce. Mentre il foglio è aperto la sorgente è
- *   «consumata» (non si disegna) e alla chiusura il vetro ci rientra. Per un tasto della barra:
- *   `rememberFluidToolbarTransitionSource(id)`; per un'altra vista: `FluidTransitionSource(id, namespace)` col
- *   `Modifier.fluidTransitionSource` sulla vista. Null (di serie), con [FluidSheetTransition.CrossFade], con le
- *   animazioni ridotte o se la sorgente all'apertura non si trova: il foglio sale dal basso come sempre.
  */
 @Composable
 fun FluidGlassSheet(
@@ -117,11 +116,43 @@ fun FluidGlassSheet(
   transition: FluidSheetTransition = FluidSheetTransition.Slide,
   paneTitle: String? = null,
   paneTint: Color? = null,
-  source: FluidTransitionSource? = null,
   content: @Composable ColumnScope.() -> Unit,
 ) = FluidGlassSheet(
   visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
-  transition, paneTitle, paneTint, source, undimmedUpTo = null, content = content,
+  transition, paneTitle, paneTint, undimmedUpTo = null, content = content,
+)
+
+/**
+ * Il [FluidGlassSheet] con la sorgente di F5B.3: **superato**, la sorgente è ignorata e il foglio sale dal basso.
+ *
+ * Perché: un foglio dal basso entra ed esce sempre dal basso, qualunque tasto lo apra (M1, scelta di Alessio del
+ * 28/11/2026). La nascita dal tasto resta a menu, pop-up e popover. Il parametro resta perché le app compilino; si toglie
+ * in una versione dopo.
+ */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`; per un pannello che nasce dal tasto " +
+    "usa un popover (FluidGlassModalPortal con source).",
+  ReplaceWith(
+    "FluidGlassSheet(visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator, " +
+      "transition, paneTitle, paneTint, content = content)",
+  ),
+)
+@Composable
+fun FluidGlassSheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large),
+  selectedDetent: FluidSheetDetent? = null,
+  onSelectedDetentChange: (FluidSheetDetent) -> Unit = {},
+  dragIndicator: Boolean = true,
+  transition: FluidSheetTransition = FluidSheetTransition.Slide,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  content: @Composable ColumnScope.() -> Unit,
+) = FluidGlassSheet(
+  visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
+  transition, paneTitle, paneTint, undimmedUpTo = null, content = content,
 )
 
 /**
@@ -140,11 +171,10 @@ fun FluidGlassSheet(
   transition: FluidSheetTransition = FluidSheetTransition.Slide,
   paneTitle: String? = null,
   paneTint: Color? = null,
-  source: FluidTransitionSource? = null,
   undimmedUpTo: FluidSheetDetent?,
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val spec = FluidSheetSpec(detents.toList(), selectedDetent, dragIndicator, transition, source, undimmedUpTo,
+  val spec = FluidSheetSpec(detents.toList(), selectedDetent, dragIndicator, transition, undimmedUpTo,
     edgeToEdge = LocalFluidSheetEdgeToEdge.current)
   FluidGlassModalPortal(
     visible = visible,
@@ -158,6 +188,33 @@ fun FluidGlassSheet(
     FluidSheetBody(content)
   }
 }
+
+/** [FluidGlassSheet] con `undimmedUpTo` e la sorgente di F5B.3: **superato**, la sorgente è ignorata (vedi sopra). */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith(
+    "FluidGlassSheet(visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator, " +
+      "transition, paneTitle, paneTint, undimmedUpTo = undimmedUpTo, content = content)",
+  ),
+)
+@Composable
+fun FluidGlassSheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large),
+  selectedDetent: FluidSheetDetent? = null,
+  onSelectedDetentChange: (FluidSheetDetent) -> Unit = {},
+  dragIndicator: Boolean = true,
+  transition: FluidSheetTransition = FluidSheetTransition.Slide,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  undimmedUpTo: FluidSheetDetent?,
+  content: @Composable ColumnScope.() -> Unit,
+) = FluidGlassSheet(
+  visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
+  transition, paneTitle, paneTint, undimmedUpTo = undimmedUpTo, content = content,
+)
 
 /**
  * [FluidGlassSheet] che presenta **un dato** e resta intero mentre esce: la forma a `item` del portale
@@ -174,11 +231,36 @@ fun <T : Any> FluidGlassSheet(
   transition: FluidSheetTransition = FluidSheetTransition.Slide,
   paneTitle: String? = null,
   paneTint: Color? = null,
-  source: FluidTransitionSource? = null,
   content: @Composable ColumnScope.(T) -> Unit,
 ) = FluidGlassSheet(
   item, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
-  transition, paneTitle, paneTint, source, undimmedUpTo = null, content = content,
+  transition, paneTitle, paneTint, undimmedUpTo = null, content = content,
+)
+
+/** [FluidGlassSheet] di un dato con la sorgente di F5B.3: **superato**, la sorgente è ignorata (vedi sopra). */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith(
+    "FluidGlassSheet(item, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator, " +
+      "transition, paneTitle, paneTint, content = content)",
+  ),
+)
+@Composable
+fun <T : Any> FluidGlassSheet(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large),
+  selectedDetent: FluidSheetDetent? = null,
+  onSelectedDetentChange: (FluidSheetDetent) -> Unit = {},
+  dragIndicator: Boolean = true,
+  transition: FluidSheetTransition = FluidSheetTransition.Slide,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  content: @Composable ColumnScope.(T) -> Unit,
+) = FluidGlassSheet(
+  item, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
+  transition, paneTitle, paneTint, undimmedUpTo = null, content = content,
 )
 
 /** Foglio aperto da un dato, con la pagina attiva fino a [undimmedUpTo]. */
@@ -193,11 +275,10 @@ fun <T : Any> FluidGlassSheet(
   transition: FluidSheetTransition = FluidSheetTransition.Slide,
   paneTitle: String? = null,
   paneTint: Color? = null,
-  source: FluidTransitionSource? = null,
   undimmedUpTo: FluidSheetDetent?,
   content: @Composable ColumnScope.(T) -> Unit,
 ) {
-  val spec = FluidSheetSpec(detents.toList(), selectedDetent, dragIndicator, transition, source, undimmedUpTo)
+  val spec = FluidSheetSpec(detents.toList(), selectedDetent, dragIndicator, transition, undimmedUpTo)
   FluidGlassModalPortal(
     item = item,
     onDismissRequest = onDismissRequest,
@@ -210,6 +291,33 @@ fun <T : Any> FluidGlassSheet(
     FluidSheetBody { content(shown) }
   }
 }
+
+/** [FluidGlassSheet] di un dato con `undimmedUpTo` e la sorgente di F5B.3: **superato**, la sorgente è ignorata. */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith(
+    "FluidGlassSheet(item, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator, " +
+      "transition, paneTitle, paneTint, undimmedUpTo = undimmedUpTo, content = content)",
+  ),
+)
+@Composable
+fun <T : Any> FluidGlassSheet(
+  item: T?,
+  onDismissRequest: () -> Unit,
+  detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large),
+  selectedDetent: FluidSheetDetent? = null,
+  onSelectedDetentChange: (FluidSheetDetent) -> Unit = {},
+  dragIndicator: Boolean = true,
+  transition: FluidSheetTransition = FluidSheetTransition.Slide,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  undimmedUpTo: FluidSheetDetent?,
+  content: @Composable ColumnScope.(T) -> Unit,
+) = FluidGlassSheet(
+  item, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
+  transition, paneTitle, paneTint, undimmedUpTo = undimmedUpTo, content = content,
+)
 
 /**
  * Il contenuto di un foglio con detent: alto quanto il foglio, sopra la barra di navigazione, con i tasti alla taglia,
@@ -240,8 +348,7 @@ internal data class FluidSheetSpec(
   val selected: FluidSheetDetent?,
   val dragIndicator: Boolean,
   val transition: FluidSheetTransition,
-  /** La sorgente dello zoom (F5B.3), o null. Va ricordata da chi la crea: è parte dell'uguaglianza della dichiarazione. */
-  val source: FluidTransitionSource? = null,
+  // M1 (28/11): niente sorgente. Il foglio sale e scende sempre dal basso; lo zoom dalla sorgente di F5B.3 è tolto.
   val undimmedUpTo: FluidSheetDetent? = null,
   val edgeToEdge: Boolean = false,
   /**
@@ -656,81 +763,9 @@ internal fun fluidSheetBottomRadiusPx(
   return concentricCornerRadii(container, windowSize, piece, minimumPx).bottomLeft
 }
 
-// --- Lo zoom dalla sorgente (F5B.3) ---------------------------------------------------------------------------------
-
-/**
- * La sfocatura del contenuto di un foglio che nasce dal tasto, al massimo (σ): il contenuto è dentro dal primo fotogramma,
- * illeggibile (284 f25411–f25414: le righe della lista sono macchie). A occhio sulla clip, 2026-11-18.
- */
-internal val FluidSheetZoomBlur: Dp = 6.dp
-
-/** Quando il contenuto di un foglio nato dal tasto è nitido: ≈300 ms dall'apertura (284 f25417, 14:08,08; R7 32). */
-internal const val FluidSheetZoomSharpMillis: Float = 300f
-
-/**
- * La molla con cui il vetro di un foglio nato dal tasto cresce fino al suo detent: smorzamento critico, risposta 0,374 s
- * (rigidezza 282). Misurata sul foglio di Apple (WWDC25 284, f25409–f25420, `sessioni/f5b-3/strumenti/misura_284.py`):
- * la cima e i lati percorrono 33% a 67 ms, 49% a 100, 65% a 133, 78% a 167, 92% a 234, 97% a 300 e arrivano senza
- * superare; questa fa 31, 50, 65, 77, 90, 96. Apple parte più svelto nel primo fotogramma (22% a 33 ms contro 11: il
- * tocco gli dà una spinta). La molla con cui l'host porta in scena il foglio (`FluidMotion.PopoverOpenY`) supera del 3%
- * ed è più avanti a metà strada (74% a 133 ms): per lo zoom il foglio usa questa in apertura, e quella dell'host in
- * chiusura (quando il layer se ne va la decide l'host).
- */
-internal val FluidSheetZoomSpring: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 282f, visibilityThreshold = 0.001f)
-
-/**
- * La fascia del viaggio dello zoom in cui il velo di un foglio nato dal tasto cresce: dal 45% all'85%. Il foglio di Apple
- * diventa bianco **mentre cresce**, non dopo: vetro fino a ≈100 ms (284 f25411, viaggio ≈50%), metà a 133 (f25412, 65%),
- * quasi pieno a 167 (f25413, 78%). La fascia del foglio trascinato (l'ultimo decimo dell'altezza, [FluidSheetOpaqueBand],
- * tarata dove Apple resta vetro fino all'arrivo) qui lo farebbe bianco solo a ≈400 ms.
- */
-internal const val FluidSheetZoomVeilFrom: Float = 0.45f
-internal const val FluidSheetZoomVeilTo: Float = 0.85f
-
-/**
- * Il velo di un foglio che nasce dal tasto a viaggio [travel] dello zoom: una S nella fascia [FluidSheetZoomVeilFrom]–
- * [FluidSheetZoomVeilTo], fino a [rest], il velo che il foglio ha al suo detent (pieno a `Large`, zero a un detent
- * parziale, che resta vetro). A viaggio finito vale [rest]: nessun salto quando il foglio torna a quello di sempre.
- */
-internal fun fluidSheetZoomVeil(travel: Float, rest: Float): Float {
-  val t = ((travel.finiteOr(1f) - FluidSheetZoomVeilFrom) / (FluidSheetZoomVeilTo - FluidSheetZoomVeilFrom)).coerceIn(0f, 1f)
-  return rest.finiteOr(0f).coerceIn(0f, 1f) * t * t * (3f - 2f * t)
-}
-
-/**
- * Il riquadro del vetro di un foglio che nasce dalla sorgente [source] e arriva in [sheet], a viaggio [slide] della molla
- * con cui l'host porta in scena il foglio. In larghezza non va mai oltre il foglio (la molla supera di qualche per cento, e
- * il vetro uscirebbe dai lati); in altezza supera in cima come il foglio che sale dal basso, mai sotto il suo fondo.
- */
-internal fun fluidSheetZoomBounds(source: Rect, sheet: Rect, slide: Float): Rect {
-  val s = slide.finiteOr(1f).coerceAtLeast(0f)
-  val across = s.coerceAtMost(1f)
-  fun l(a: Float, b: Float, f: Float) = a + (b - a) * f
-  val left = l(source.left, sheet.left, across)
-  val right = l(source.right, sheet.right, across)
-  val top = l(source.top, sheet.top, s)
-  val bottom = l(source.bottom, sheet.bottom, across)
-  return Rect(left, top, kotlin.math.max(left, right), kotlin.math.max(top, bottom))
-}
-
-/**
- * Quanto è sfocato il contenuto di un foglio che nasce dal tasto, da 0 (nitido) a 1 ([FluidSheetZoomBlur]): il più
- * sfocato fra l'orologio dell'apertura (pieno al primo fotogramma, nitido a [FluidSheetZoomSharpMillis]) e la sagoma
- * (nitido quando il vetro è arrivato, sfocato man mano che rientra nella sorgente alla chiusura).
- */
-internal fun fluidSheetZoomBlurFraction(elapsedMillis: Float, slide: Float): Float {
-  fun smooth(x: Float): Float {
-    val c = x.coerceIn(0f, 1f)
-    return c * c * (3f - 2f * c)
-  }
-  val byTime = 1f - smooth(elapsedMillis.finiteOr(FluidSheetZoomSharpMillis) / FluidSheetZoomSharpMillis)
-  val byShape = 1f - smooth((slide.finiteOr(1f) - 0.4f) / 0.6f)
-  return kotlin.math.max(byTime, byShape).coerceIn(0f, 1f)
-}
-
-/** Il fuoco del ritorno parte col congedo, anche quando la molla è ancora vicina alla posa aperta. */
-internal fun fluidSheetZoomContentBlurDp(elapsedMillis: Float, travel: Float, focus: Float): Float =
-  maxOf(FluidSheetZoomBlur.value * fluidSheetZoomBlurFraction(elapsedMillis, travel), fluidMenuLensBlurDp(focus))
+// M1 (28/11): qui c'erano i numeri e le funzioni dello zoom del foglio dalla sorgente (F5B.3). Un foglio sale e scende
+// sempre dal basso: lo zoom è tolto. Le tracce storiche di F5B.3 le rifà il banco con una copia sua
+// (`F5b3SheetZoomHistory.kt`, fra le prove).
 
 /**
  * F8.27 · La corsa di un foglio pagina a viaggio [slide] della molla con cui l'host lo porta in scena. La molla supera

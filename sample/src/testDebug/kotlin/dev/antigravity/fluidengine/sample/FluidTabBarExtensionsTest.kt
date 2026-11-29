@@ -434,14 +434,17 @@ class FluidTabBarExtensionsTest {
     compose.mainClock.autoAdvance = true
   }
 
-  /** Il controllo: a scala normale la pagina aspetta la pillola (160 ms). */
+  /**
+   * Il controllo: dalla 4.0 (M5, scelta di Alessio del 28/11: «insieme, come iOS») anche a scala normale la pagina cambia
+   * nel fotogramma del tocco e la pillola viaggia insieme. Fino a M5 la pagina aspettava la pillola (160 ms).
+   */
   @Test
-  fun `a scala normale il tocco aspetta il viaggio della pillola`() {
+  fun `a scala normale il tocco sceglie la zona subito e la pillola viaggia insieme`() {
     showList()
     compose.mainClock.autoAdvance = false
     compose.onNodeWithText("Cerca").performClick()
     compose.mainClock.advanceTimeBy(32)
-    assertEquals("mail", selected)
+    assertEquals("search", selected)
     compose.mainClock.advanceTimeBy(400)
     assertEquals("search", selected)
     compose.mainClock.autoAdvance = true

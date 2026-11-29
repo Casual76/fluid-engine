@@ -169,6 +169,22 @@ fun Modifier.fluidGlass(
   glass: FluidGlass = FluidGlass.Regular,
   shape: Shape = FluidCapsuleShape,
   backdrop: GlassBackdropState = currentGlassBackdrop(),
+): Modifier = fluidGlassDriven(glass, shape, backdrop, pressState = null)
+
+/**
+ * [fluidGlass] con la pressione di chi lo guida (M2, «tasti trascinati»): un vetro che porta dei tasti — il gruppo della
+ * barra, un vetro solo con un bersaglio per tasto — riceve la pressione da [pressState], che i bersagli guidano col gesto
+ * dei pulsanti (`fluidButtonGesture`: premuto al contatto, il dito tenuto, il click anche dopo un trascinamento). Allora il
+ * vetro **non** mette il suo inseguitore del dito (`fluidPressTracking`, che guarda il dito senza prenderlo): la disegna e
+ * basta, come `glassControlSurface(pressState = …)`. Null: il vetro interattivo ha la sua pressione e segue il dito da
+ * solo, come [fluidGlass].
+ */
+@Composable
+internal fun Modifier.fluidGlassDriven(
+  glass: FluidGlass,
+  shape: Shape,
+  backdrop: GlassBackdropState,
+  pressState: FluidPressState?,
 ): Modifier {
   // Gli attributi scritti alla sinistra di questo vetro, nella stessa catena (il contratto dell'ordine).
   val attributes = fluidGlassAttributesOf(this)
@@ -176,7 +192,8 @@ fun Modifier.fluidGlass(
   if (glass.isIdentity) return marked
   val baseTint = GlassDefaults.controlTint()
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-  val press = if (glass.isInteractive) rememberFluidPressState(FluidPressFeedback.Expand) else null
+  val ownPress = if (glass.isInteractive && pressState == null) rememberFluidPressState(FluidPressFeedback.Expand) else null
+  val press = if (glass.isInteractive) pressState ?: ownPress else null
   val container = currentFluidGlassContainer(shape)
   if (container != null) {
     val touch = remember(press, reducedMotion) { press?.let { fluidGlassTouchLight(it, reducedMotion) } }
@@ -189,12 +206,12 @@ fun Modifier.fluidGlass(
       .fluidGlassPiece(container, look, attributes)
       // Il contenuto cresce e segue il dito col vetro, che lo fa nella sua superficie con lo stesso blocco.
       .then(if (geometry != null) Modifier.gelContent(geometry, null, true) else Modifier)
-      .then(if (press != null) Modifier.fluidPressTracking(press, ownsPress = true) else Modifier)
+      .then(if (ownPress != null) Modifier.fluidPressTracking(ownPress, ownsPress = true) else Modifier)
       // F7.35: il posto del pezzo fermo (il contenuto lo trasla nel disegno, non in un layer), perche' premuto e
       // trascinato resti dentro lo schermo.
       .then(if (press != null) Modifier.fluidPressPlacement(press) else Modifier)
   }
-  return marked.fluidGlassAlone(glass, shape, backdrop, baseTint)
+  return marked.fluidGlassAlone(glass, shape, backdrop, baseTint, pressState)
 }
 
 /**
@@ -299,6 +316,7 @@ private fun Modifier.fluidGlassAlone(
   shape: Shape,
   backdrop: GlassBackdropState,
   baseTint: GlassTint,
+  pressState: FluidPressState? = null,
 ): Modifier {
   val concentric = shape as? FluidConcentricShape
   val layoutDirection = LocalLayoutDirection.current
@@ -319,7 +337,7 @@ private fun Modifier.fluidGlassAlone(
   var surface: Modifier = Modifier
   CompositionLocalProvider(LocalGlassLiquidVariant provides glass.liquidVariant) {
     surface = if (glass.isInteractive) {
-      head.glassControlSurface(backdrop = backdrop, shape = drawn, tint = tint, optics = optics)
+      head.glassControlSurface(backdrop = backdrop, shape = drawn, tint = tint, optics = optics, pressState = pressState)
     } else {
       head.glassSurface(state = backdrop, tint = tint, shape = drawn, role = GlassRole.Floating, optics = optics)
     }

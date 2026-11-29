@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.glass.field.trace
 
 import androidx.compose.ui.geometry.Rect
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuOrder
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuReverses
@@ -113,6 +114,20 @@ internal object TastoTraces {
     return out
   }
 
+  /**
+   * Il corpo disegnato a [ms] veri, fra i due fotogrammi della traccia che lo stringono (M6). Al passo nuovo i fotogrammi di
+   * Apple (ogni 33,4 ms della clip) cadono fra due fotogrammi della traccia, a 60 Hz: il piu' vicino prima sbagliava fino a
+   * 16 ms di corsa.
+   */
+  fun boundsAt(frames: List<Pair<Double, Rect>>, ms: Double): Rect {
+    val i = frames.indexOfLast { it.first <= ms + 1e-6 }
+    if (i < 0) return frames.first().second
+    if (i == frames.lastIndex) return frames[i].second
+    val (t0, a) = frames[i]
+    val (t1, b) = frames[i + 1]
+    return androidx.compose.ui.geometry.lerp(a, b, ((ms - t0) / (t1 - t0)).toFloat().coerceIn(0f, 1f))
+  }
+
   /** Bordo vicino, lontano, sinistro e destro del corpo [body] in frazioni del pannello [panel], che si apre verso l'alto. */
   fun fractions(panel: Rect, body: Rect): DoubleArray = doubleArrayOf(
     ((panel.bottom - body.bottom) / panel.height).toDouble(),
@@ -145,23 +160,28 @@ class TastoTraceTest {
     }
     val byName = traces.associate { it.first.name to it.second }
 
-    // Il tasto contro B1 (a): la sagoma vera (l'anello della goccia) a ogni fotogramma di Apple.
+    // Il tasto contro B1 (a): la sagoma vera (l'anello della goccia) a ogni fotogramma di Apple. M6: Apple al passo del tasto
+    // (fermo a 550 ms), cioe' il fotogramma di Apple a `ms` della clip accanto al nostro a `ms / passo` ms veri.
+    val buttonPace = FluidMenuBirthPace.Button.toDouble()
+    val groupPace = FluidMenuBirthPace.Group.toDouble()
     val button = requireNotNull(byName["apre-tasto"])
-    val rows = StringBuilder("ms;vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple;sinistro banco;sinistro Apple\n")
+    val rows = StringBuilder("ms clip (ms veri);vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple;sinistro banco;sinistro Apple\n")
     val measured = TastoTraces.AppleButton.map { a ->
-      val (t, body) = button.openBounds.last { it.first <= a[0] + 1e-6 }
+      val t = a[0] / buttonPace
+      val body = TastoTraces.boundsAt(button.openBounds, t)
       val f = TastoTraces.fractions(button.panelPx, body)
       rows.append("%.1f (%.1f);%.3f;%.3f;%.3f;%.3f;%.3f;%.3f;%.3f;%.3f\n".format(a[0], t, f[0], a[1], f[1], a[2], f[3] - f[2], a[4] - a[3], f[2], a[3]))
       f
     }
     println("TASTO sagoma contro Apple B1 (a)\n$rows")
 
-    // Il gruppo contro B1 (b): bordo vicino, lontano, larghezza, come il contestuale.
+    // Il gruppo contro B1 (b): bordo vicino, lontano, larghezza, come il contestuale, al passo del gruppo.
     for (name in listOf("apre-gruppo", "apre-graffetta")) {
       val built = requireNotNull(byName[name])
-      val table = StringBuilder("ms;vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple\n")
+      val table = StringBuilder("ms clip (ms veri);vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple\n")
       for (a in ContestualeTraces.Apple) {
-        val (t, body) = built.openBounds.last { it.first <= a[0] + 1e-6 }
+        val t = a[0] / groupPace
+        val body = TastoTraces.boundsAt(built.openBounds, t)
         val f = TastoTraces.fractions(built.panelPx, body)
         table.append("%.1f (%.1f);%.3f;%.3f;%.3f;%.3f;%.3f;%.3f\n".format(a[0], t, f[0], a[1], f[1], a[2], f[3] - f[2], a[3]))
       }
@@ -209,12 +229,27 @@ class TastoTraceTest {
       assertEquals("tasto: larghezza a ${a[0]} ms", a[4] - a[3], f[3] - f[2], 0.06)
       assertEquals("tasto: vicino a ${a[0]} ms", a[1], f[0], 0.05)
     }
-    // Il gruppo: a 100 ms il menu e' meno di meta' altezza, come la graffetta (0,35); pieno solo verso 334 ms.
+    // Il gruppo: a 100 ms della clip (~63 ms veri) il menu e' meno di meta' altezza, come la graffetta (0,35); pieno solo verso
+    // 334 ms della clip (~212 veri).
     val group = requireNotNull(byName["apre-gruppo"])
-    val at100 = group.openBounds.last { it.first <= 100.0 }.second
-    assertTrue("gruppo: a 100 ms alto ${at100.height / group.panelPx.height}", at100.height / group.panelPx.height < 0.5f)
-    // Il tasto: a 100 ms quasi pieno, come B1 (a) (0,93).
-    val b100 = button.openBounds.last { it.first <= 100.0 }.second
-    assertTrue("tasto: a 100 ms alto ${b100.height / button.panelPx.height}", b100.height / button.panelPx.height > 0.75f)
+    val at100 = TastoTraces.boundsAt(group.openBounds, 100.1 / groupPace)
+    assertTrue("gruppo: a 100 ms della clip alto ${at100.height / group.panelPx.height}", at100.height / group.panelPx.height < 0.5f)
+    // Il tasto: a 100 ms della clip (~137 ms veri) quasi pieno, come B1 (a) (0,93).
+    val b100 = TastoTraces.boundsAt(button.openBounds, 100.1 / buttonPace)
+    assertTrue("tasto: a 100 ms della clip alto ${b100.height / button.panelPx.height}", b100.height / button.panelPx.height > 0.75f)
+    // M6: il tasto e il gruppo sono fermi a 550 ms veri, il contestuale a 700 (prima 400 e 867,5).
+    for (name in listOf("apre-tasto", "apre-gruppo")) {
+      val bounds = requireNotNull(byName[name]).openBounds
+      val end = bounds.last().second
+      fun away(r: Rect) = maxOf(
+        kotlin.math.abs(r.left - end.left), kotlin.math.abs(r.top - end.top),
+        kotlin.math.abs(r.right - end.right), kotlin.math.abs(r.bottom - end.bottom),
+      )
+      // Il primo fotogramma da cui in poi il vetro disegnato resta entro 1 px della posa.
+      val last = bounds.indexOfLast { away(it.second) > 1f }
+      val still = bounds.getOrNull(last + 1)?.first ?: 0.0
+      println("TASTO $name fermo (entro 1 px) a %.0f ms".format(still))
+      assertTrue("$name: fermo a $still ms", still in 380.0..600.0)
+    }
   }
 }

@@ -126,7 +126,7 @@ Eccezione da sapere: `FluidSpinner` e `FluidIndeterminateBar` non consultano la 
 | `FluidPagerDotsDefaults` | `DotSize` 7 · `ActiveSize` 10 · `Spacing` 8 dp · `InactiveAlpha` 0,35 · `ActiveAlpha` 0,95 · `MaxVisible` 7 | `FluidPagerDots.kt` |
 | `FluidStepProgressDefaults` | `MaxSegments` 12 · `SegmentHeight` 4 · `SegmentGap` 4 dp · `label(step, steps)` | `FluidStepProgress.kt` |
 | `FluidSelectionMarkDefaults` | `Size` 24 · `RingWidth` 1,75 dp · `PhotoScrimAlpha` 0,28 · `description(selected)` | `FluidSelectionMark.kt` |
-| `FluidRevealMillis` / `FluidRewriteMillis` | 180 / 120 ms | `FluidTextReveal.kt` |
+| `FluidRevealMillis` / `FluidRewriteMillis` | 400 / 120 ms (400 veri a carattere dal 28/11, M7) | `FluidTextReveal.kt` |
 | `FluidZoom` | `MinScale` 1 · `DefaultMaxScale` 4 · `DoubleTapScale` 2,5 (+ funzioni pure) | `FluidImageViewer.kt` |
 | `FluidReorderDefaults` | `LiftScale` 1,04 · `AutoScrollEdge` 72 dp · `AutoScrollMaxSpeed` 900 dp/s · `FallbackShadow` 10 dp | `FluidReorderable.kt` |
 | `LocalFluidItemSpacing` | 14 dp (`FluidScreenDefaults.ItemSpacing`) | `FluidScreen.kt` |

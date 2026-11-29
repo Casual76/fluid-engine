@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,15 +26,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -75,7 +83,10 @@ object FluidComposerAttachmentDefaults {
   val RemoveDisc: Dp = 22.dp
   val RemoveGlyph: Dp = 14.dp
 
-  /** Il bersaglio della X quando il riquadro apre l'allegato ([FluidComposerAttachment] con `onOpen`). */
+  /**
+   * Il bersaglio della X, sempre: un tasto suo da 48 dp. Su una foto è un cerchio da 48 dp che sta **nell'angolo e
+   * sporge verso fuori** (F8.27c): dentro la foto prende solo l'angolo attorno alla X, il resto sta a destra e sopra.
+   */
   val RemoveTarget: Dp = 48.dp
 
   /** Il raggio del riquadro: quello dei controlli. */
@@ -84,6 +95,51 @@ object FluidComposerAttachmentDefaults {
   /** Il velo del cerchio della X sopra una foto: scuro su ogni foto, come in iOS, con la X bianca. */
   val RemoveVeil: Color = Color.Black.copy(alpha = 0.55f)
 }
+
+/** Il cerchio della X di una foto: a 5 dp dal bordo alto e da quello destro (F6B.16). */
+private val PhotoRemoveInset: Dp = 5.dp
+
+/**
+ * Quanto il bersaglio della X di una foto sporge dal riquadro, a destra e sopra (F8.27c, 28/11/2026). Il bersaglio è un
+ * cerchio da 48 dp: sporgendo di 16 dp il suo centro sta 8 dp dentro l'angolo della foto, sulla diagonale. Così copre il
+ * cerchio della X (centro a 16 dp dall'angolo, raggio 11: al più 22,3 dp dal centro del bersaglio, che ne ha 24) e resta
+ * a 9,9 dp dal centro della foto (33,9 − 24). Un quadrato da 48 avrebbe preso l'angolo verso il centro (a 5,7 dp) e
+ * voluto 20 dp di spazio a destra.
+ */
+private val PhotoRemoveOutset: Dp = 16.dp
+
+/**
+ * Lo spazio a destra della foto per il bersaglio della sua X ([PhotoRemoveOutset], F8.27c): il riquadro è largo la foto più
+ * questo spazio, ma se il vassoio non ne ha abbastanza cede prima lo spazio e poi la foto, che resta quadrata finché ci
+ * sta (con un `padding` il vassoio pieno stringeva la foto). Da destra a sinistra lo spazio sta a sinistra.
+ */
+private fun Modifier.photoRemoveRoom(): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  val width = (placeable.width + PhotoRemoveOutset.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)
+  layout(width, placeable.height, trayRoomLines()) { placeable.placeRelative(0, 0) }
+}
+
+/** Il riquadro di un file chiede al vassoio lo stesso vetro sopra di sé di una foto ([trayRoomLines]). */
+private fun Modifier.trayRoomAbove(): Modifier = layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  layout(placeable.width, placeable.height, trayRoomLines()) { placeable.placeRelative(0, 0) }
+}
+
+/**
+ * F8.27c, scelta di Alessio (28/11/2026, B): **con gli allegati il campo è più alto**, così il cerchio della X di una foto,
+ * che sporge di [PhotoRemoveOutset] sopra il riquadro, sta tutto nel vetro e si tocca anche sopra la foto (oltre il bordo
+ * del vetro il campo non lascia passare il tocco). Il riquadro lo chiede con [FluidComposerTray.RoomAbove]: il campo porta
+ * il margine alto del vassoio da 6 a 16 dp. Lo chiedono anche i file, perché con gli allegati il vassoio abbia sempre
+ * la stessa altezza (una foto aggiunta dopo un documento non lo fa crescere di nuovo).
+ */
+private fun MeasureScope.trayRoomLines(): Map<AlignmentLine, Int> =
+  if (composerAttachmentAsksTrayRoom) mapOf(FluidComposerTray.RoomAbove to -PhotoRemoveOutset.roundToPx()) else emptyMap()
+
+/**
+ * Solo per le prove (F8.27c): spento, il riquadro non chiede vetro sopra di sé, com'era prima della scelta B, e la stessa
+ * build fa vedere il prima e il dopo. Le app non lo toccano.
+ */
+internal var composerAttachmentAsksTrayRoom: Boolean = true
 
 /**
  * Un allegato del vassoio del composer **con la sua anteprima** (F6B.16): per una foto la foto ritagliata nel riquadro,
@@ -98,9 +154,26 @@ object FluidComposerAttachmentDefaults {
  * ```
  *
  * Il tocco sul riquadro apre l'allegato ([onOpen]); senza [onOpen] non fa niente. **Toglierlo è solo della X**, che ha
- * sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima, senza [onOpen], il tocco sul riquadro toglieva
+ * sempre il suo bersaglio da 48 dp (F8.27b, 28/11/2026: prima, senza [onOpen], il tocco sul riquadro toglieva
  * l'allegato come la pillola di prima, e sul Tab S9 chi toccava la foto per aprirla la perdeva, nella scena «Messaggio»
  * della galleria). Finché l'anteprima non c'è il riquadro mostra il suo fondo.
+ *
+ * **Su una foto il bersaglio della X sta nell'angolo e sporge verso fuori** (F8.27c, 28/11/2026), come la X degli allegati
+ * in Messaggi e in Mail: il cerchio della X resta dov'è (22 dp, a 5 dp dall'angolo in alto a destra), e il suo bersaglio è
+ * un cerchio da 48 dp col centro 8 dp dentro l'angolo, sulla diagonale: dentro la foto prende solo l'angolo attorno alla
+ * X, e il resto sta a destra e sopra il riquadro. Il centro della foto, e quasi tutta la foto, la aprono (il bersaglio
+ * resta a 9,9 dp dal centro; la X disegnata arriva a 11,6). Prima il bersaglio era un quadrato da 48 dp tutto dentro la
+ * miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9 toccare la foto nel mezzo la toglieva. Perché il
+ * riquadro accanto non entri nel bersaglio, **una foto occupa 16 dp in più a destra** (80 × 64 dp in tutto, e [modifier]
+ * vale per tutti e 80): lo spazio vuoto che si vede dopo la foto è quello della X. In un vassoio senza posto cede prima
+ * quello spazio, poi la foto; un vassoio che può riempirsi conviene che scorra (`horizontalScroll`, come quello del
+ * composer dell'assistente). Sopra, il bersaglio esce dal riquadro
+ * di 16 dp senza occupare spazio nella riga, e **il riquadro chiede al campo del composer quei 16 dp di vetro sopra di sé**
+ * ([FluidComposerTray.RoomAbove]; scelta di Alessio, 28/11/2026, B): il vassoio passa da 6 a 16 dp sopra gli allegati e il
+ * campo, con gli allegati, è 10 dp più alto. Così il cerchio della X sta tutto nel vetro e si tocca anche sopra la foto:
+ * oltre il bordo del vetro il campo non lascia passare il tocco. Lo chiede anche un file, perché con gli allegati il
+ * vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere 30
+ * dp, e va bene). Da destra a sinistra tutto si specchia.
  *
  * **Quando compare si fa vedere intero** (F6B.16, dopo le riprese sul tablet del 23 novembre 2026): chiede al vassoio
  * che lo tiene di scorrere finché il riquadro, con la sua X, sta tutto dentro. Il vassoio dell'assistente scorre di lato
@@ -131,8 +204,8 @@ fun FluidComposerAttachment(
     withFrameNanos { }
     reveal.bringIntoView()
   }
-  val tile = modifier
-    .bringIntoViewRequester(reveal)
+  val root = modifier.bringIntoViewRequester(reveal)
+  val tile = Modifier
     .height(FluidComposerAttachmentDefaults.Height)
     .clip(shape)
     .background(well)
@@ -140,17 +213,26 @@ fun FluidComposerAttachment(
     .then(if (onOpen != null) Modifier.fluidPressable(onClick = onOpen, role = Role.Button, haptic = null) else Modifier)
     .semantics { contentDescription = label }
   when (style) {
-    FluidComposerAttachmentStyle.Photo -> Box(tile.size(FluidComposerAttachmentDefaults.Height)) {
-      Box(Modifier.matchParentSize(), content = preview)
-      ComposerAttachmentRemove(onRemove, removeDescription, Modifier.align(Alignment.TopEnd)) {
+    // F8.27c: la X non è più figlia della foto (che ritaglia anche il tocco ai suoi angoli tondi) ma le sta accanto,
+    // sopra di lei, e il suo bersaglio (un cerchio da 48 dp) sporge di PhotoRemoveOutset a destra e sopra. Lo spazio a
+    // destra è del riquadro (il vicino comincia dopo); quello sopra no. Il gruppo tiene insieme foto e X per TalkBack:
+    // prima la foto, poi la X.
+    FluidComposerAttachmentStyle.Photo -> Box(root.photoRemoveRoom().semantics { isTraversalGroup = true }) {
+      Box(tile.size(FluidComposerAttachmentDefaults.Height)) {
+        Box(Modifier.matchParentSize(), content = preview)
+      }
+      ComposerAttachmentRemove(onRemove, removeDescription,
+        Modifier.align(Alignment.TopEnd).offset(x = PhotoRemoveOutset, y = -PhotoRemoveOutset), touch = CircleShape) {
+        // Il cerchio dov'era (a PhotoRemoveInset dall'angolo della foto): dall'angolo del bersaglio, che sta più in fuori.
         Box(
-          Modifier.padding(5.dp).size(FluidComposerAttachmentDefaults.RemoveDisc)
+          Modifier.padding(top = PhotoRemoveOutset + PhotoRemoveInset, end = PhotoRemoveOutset + PhotoRemoveInset)
+            .size(FluidComposerAttachmentDefaults.RemoveDisc)
             .background(FluidComposerAttachmentDefaults.RemoveVeil, FluidCapsuleShape),
           contentAlignment = Alignment.Center,
         ) { FluidIcon(FluidIcons.Close, null, tint = Color.White, size = FluidComposerAttachmentDefaults.RemoveGlyph) }
       }
     }
-    FluidComposerAttachmentStyle.File -> Row(tile.padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    FluidComposerAttachmentStyle.File -> Row(root.trayRoomAbove().then(tile).padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(
         Modifier.size(FluidComposerAttachmentDefaults.FilePreviewWidth, FluidComposerAttachmentDefaults.FilePreviewHeight)
           .clip(ContinuousCornerShape(6.dp)),
@@ -172,18 +254,21 @@ fun FluidComposerAttachment(
 
 /**
  * La X dell'allegato: un tasto con il suo bersaglio da 48 dp, l'unico modo di togliere l'allegato (F8.27b: prima, col
- * riquadro che toglieva, era solo un segno).
+ * riquadro che toglieva, era solo un segno). Con [touch] il bersaglio ha quella sagoma (F8.27c: il cerchio della X di una
+ * foto): il ritaglio sta prima del tocco, e vale anche per lui.
  */
 @Composable
 private fun ComposerAttachmentRemove(
   onRemove: () -> Unit,
   description: String,
   modifier: Modifier,
+  touch: Shape? = null,
   glyph: @Composable () -> Unit,
 ) {
   Box(
     modifier
       .size(FluidComposerAttachmentDefaults.RemoveTarget)
+      .then(if (touch != null) Modifier.clip(touch) else Modifier)
       .fluidPressable(onClick = onRemove, role = Role.Button, haptic = null)
       .clearAndSetSemantics {
         contentDescription = description

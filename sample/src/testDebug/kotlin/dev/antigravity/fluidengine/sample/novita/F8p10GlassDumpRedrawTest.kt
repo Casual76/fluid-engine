@@ -73,7 +73,8 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Prima passavano da un `invalidateDraw()` chiesto da fuori di un fotogramma, e sul tablet (25 novembre, finestra F) la
  * finestra rendeva due fotogrammi senza che nessun vetro si disegnasse: le prove non provavano niente. Adesso passano da
- * uno stato letto in disegno. Il foglio e' un [FluidGlassSheet] che nasce dal suo tasto, con una «x» di vetro in testata,
+ * uno stato letto in disegno. Il foglio e' un [FluidGlassSheet] aperto dal suo tasto (dal 28/11, M1, sale dal basso), con
+ * una «x» di vetro in testata,
  * come il foglio di condivisione; la finestra si disegna a ogni passo (Robolectric da solo non disegna fra due catture).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -146,7 +147,6 @@ class F8p10GlassDumpRedrawTest {
               visible = open,
               onDismissRequest = { open = false },
               detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large),
-              source = source,
               undimmedUpTo = null,
             ) {
               Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -251,23 +251,21 @@ class F8p10GlassDumpRedrawTest {
   }
 
   /**
-   * La correzione candidata (F8.10, `forceLayerDefaults`): il vetro su vetro (la «x», che campiona il materiale del foglio)
-   * riscrive lo strato di posa quando si ferma dopo le catture prese durante lo zoom; gli altri vetri no.
+   * La correzione di F8.10 (`forceLayerDefaults`): un vetro su vetro riscrive lo strato di posa quando si ferma dopo catture
+   * prese **muovendosi rispetto alle sue sorgenti**. Lo faceva la «x» del foglio nato dal tasto, che lo zoom misurava alla
+   * misura d'arrivo dentro un vetro che cresceva. Dal 28/11 (M1) il foglio sale dal basso intero: la «x» e il materiale
+   * del foglio si muovono insieme, nessuna cattura in movimento rispetto alle sorgenti, e nessuna riscrittura serve. Né la
+   * «x» né gli altri vetri riscrivono lo strato, e la «x» a riposo è nitida.
    */
-  @Test fun onlyTheNestedGlassRewritesItsPlacementLayerAtRest() {
+  @Test fun aSheetFromBelowLeavesNoPlacementLayerBehind() {
     show()
     val glasses = lines("glass")
     for (line in glasses) println("F8.10 prove: a riposo, ${glassKey(line)}: settle=${field(line, "settle")} material=${field(line, "material")}")
-    val close = lines("glass", "72.0, 72.0").single()
-    assertTrue("la «x» non ha riscritto lo strato di posa a riposo: $close", count(close, "settle") >= 1)
     for (line in glasses) {
-      if (field(line, "material") == "null") {
-        assertEquals("un vetro non annidato ha riscritto lo strato di posa: $line", 0, count(line, "settle"))
-      }
+      assertEquals("un vetro ha dovuto riscrivere lo strato di posa: $line", 0, count(line, "settle"))
     }
-    // Riscriverlo non cambia l'immagine: la «x» resta nitida.
-    val ink = glyphInk(capture("riposo-con-correzione"))
-    assertTrue("con la riscrittura la «x» non e' nitida ($ink)", ink < InkLimit)
+    val ink = glyphInk(capture("riposo-dal-basso"))
+    assertTrue("a riposo la «x» non e' nitida ($ink)", ink < InkLimit)
   }
 
   @Test fun theLayerAndHideActionsDoWhatTheySayAtRest() {

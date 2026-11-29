@@ -254,7 +254,7 @@ internal object F6b8FilterTraces {
     ((body.right - panel.left) / panel.width).toDouble(),
   )
 
-  /** La sfocatura delle voci a [ms] dalla nascita del gruppo (come il contestuale: a fuoco a 334 ms), in dp. */
+  /** La sfocatura delle voci a [ms] dalla nascita del gruppo (come tutti i menu da M6: a fuoco a 270 ms), in dp. */
   fun itemBlurDp(ms: Double): Float =
     fluidMenuLensBlurDp(FluidContextFocusEasing.transform((ms / FluidContextFocusMillis).toFloat().coerceIn(0f, 1f)))
 }
@@ -282,9 +282,11 @@ internal class F6b8Measures(
 internal fun f6b8Measures(open: MenuBuilt, close: MenuBuilt?, capsule: Rect): F6b8Measures {
   val panel = open.panelPx
   val bounds = open.openBounds
-  val at33 = bounds.last { it.first <= 33.4 + 1e-6 }.second
+  // A 33 ms della clip di Apple, al passo del gruppo (M6): ~21 ms veri.
+  val t33 = 33.4 / dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace.Group
+  val at33 = TastoTraces.boundsAt(bounds, t33)
   val radius = FluidRadius.Group.value * open.trace.density
-  val asked = fluidGroupBirthSlab(capsule, open.pressedPx, panel, radius, 33.4f, leadForDrop = false)?.frame ?: at33
+  val asked = fluidGroupBirthSlab(capsule, open.pressedPx, panel, radius, t33.toFloat(), leadForDrop = false)?.frame ?: at33
   val widths = bounds.map { it.second.width / panel.width }
   val widthFull = bounds.firstOrNull { it.second.width >= panel.width * 0.99f }?.first ?: -1.0
   val full = bounds.firstOrNull { (_, r) -> r.width >= panel.width * 0.99f && r.height >= panel.height * 0.99f }?.first ?: -1.0

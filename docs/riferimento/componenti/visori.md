@@ -181,8 +181,8 @@ aperto?.let { i ->
   dell'app, nera sul chiaro scurito, per tutta la salita; sopra il foglio non c'è il file, e la pagina scurita (23% e 31%)
   tiene leggibile l'inchiostro del suo lato. L'ora segue il file solo nel visore a schermo intero, come Quick Look.
 - **La chrome.** In alto a sinistra **la X** (`close` della toolbar, «Chiudi»), il nome del file con «⌄» al centro, **a
-  destra condividi** (`FluidIcons.IosShare`): apre `FluidShareSheet` **dentro il foglio**, nato dal tasto (lo zoom dei
-  fogli), col file di `FluidViewerFileActions.shareItem` e una riga in più, «Apri nell'app predefinita»
+  destra condividi** (`FluidIcons.IosShare`): apre `FluidShareSheet` **dentro il foglio**, che sale dal basso (M1; il tasto
+  resta al suo posto), col file di `FluidViewerFileActions.shareItem` e una riga in più, «Apri nell'app predefinita»
   (`FluidShareActions.openInDefaultApp`). Senza `shareItem` il tasto usa il «Condividi» dell'app (quello della fila in
   basso sale in alto, o `FluidViewerFileActions.share`). In basso **«i» prende il posto di condividi**, a destra della
   fila; «•••», la capsula del tipo, gli strumenti, «Leggi testo» restano dov'erano. Il menu del nome non ripete
@@ -208,9 +208,9 @@ aperto?.let { i ->
   usciva in tre fotogrammi (la trappola di F8.27, rossa in `F8p27PageSheetTest`). `onDismissRequest` arriva **a uscita
   finita**: l'app può togliere il visore dalla composizione quando lo riceve, senza tagliare l'uscita.
 - **I tasti agli angoli** (richiesta di Alessio del 28/11: «il tasto attuale di Fluid Weather» esce dallo schermo). Un
-  tasto di vetro **a sé** premuto cresce (il tondo del 35%) e va verso il dito fino a tre quarti del suo lato
-  (`DriftReach`, F7.23): a 16 dp dal bordo, tirato verso l'angolo, ne esce di una dozzina di dp, tagliato dal foglio o
-  dallo schermo. Un tasto **fuso** in una barra (la X, condividi, la fila in basso del visore) va verso il dito al più di
+  tasto di vetro **a sé** premuto cresce (il tondo del 35%) e va verso il dito (fino alla R8 fino a tre quarti del suo
+  lato, `DriftReach`, F7.23; dalla M2 come l'engine 3, che si allunga verso il dito più di quanto si sposti): a 16 dp dal
+  bordo, tirato verso l'angolo per 200 dp, ne esce di qualche dp, tagliato dal foglio o dallo schermo. Un tasto **fuso** in una barra (la X, condividi, la fila in basso del visore) va verso il dito al più di
   un quarto di lato (`FusedDriftReach`), ma si allunga verso il dito: tirato **di lato**, verso il bordo, ne esce di
   ≈16 dp («i» e il tasto a sinistra della fila in basso, misurati); tirato in diagonale verso l'angolo resta dentro di
   poco (≈2,5 dp sull'arco in alto). Nel foglio il gel **resta intero** in tutti i casi: segue il dito finché c'è
@@ -652,10 +652,10 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   attorno al visore (un tema locale, un motore della mappa) va messo dentro il `content` o dentro le pagine.
 - **`onDismissRequest` arriva tardi, apposta**: a uscita finita. Un'app che chiude il foglio da codice lo toglie dalla
   composizione (senza uscita animata) o aspetta il tocco.
-- **Il dito in giù da un tasto della barra porta giù il foglio.** I tasti delle barre non tengono il dito (`clickable` e
-  un vetro che lo segue senza prenderlo): tenuto premuto «i» e tirato giù, il foglio scende come da ogni altro punto e
-  oltre 110 dp si chiude. Tirati di lato o in su restano premuti e il foglio sta fermo. Scelta di F8.27 (domanda 4 del
-  rapporto), non un caso dimenticato.
+- **Il dito in giù da un tasto della barra non porta giù il foglio** (M2, F7.36). Fino alla R8 i tasti delle barre non
+  tenevano il dito (`clickable` e un vetro che lo seguiva senza prenderlo): tenuto premuto «i» e tirato giù, il foglio
+  scendeva come da ogni altro punto. Dalla M2 il tasto tiene il dito come ogni pulsante: il foglio resta fermo, il tasto
+  premuto, e al rilascio oltre 16 dp dal tasto non succede niente. Per chiudere col dito si parte fuori dai tasti.
 - **Il player suona sotto un'altra pagina.** Il telaio non ferma niente da sé: senza `currentFluidViewerPageActive()` un video sfogliato via continua a suonare (e a costare). Vale anche per il ciclo di vita: la galleria pausa in `onPauseOrDispose`.
 - **Un contenuto nuovo a ogni composizione.** `content(i)` si chiama spesso: un `FluidViewerContent` creato lì ogni volta fa ripartire il preset (il testo rilegge, le pagine rifanno la cache). Va ricordato per file, come fa `rememberFluidViewerFiles`.
 - **La superficie con i suoi comandi.** Un `PlayerView` con il controller acceso dà due interfacce sullo stesso video (il difetto di Gallery v1): la superficie va con i comandi spenti, i comandi sono del preset.

@@ -422,7 +422,10 @@ class GlassRecipeTest {
     assertEquals(full.blurDp * FluidGlassBlurFloor, low.blurDp, 1e-5f)
     assertEquals(0f, low.refractionDp, 0f)
     assertEquals(0f, low.rimDark.alpha, 0f)
-    assertFalse(low.drawsShadow)
+    // M4 (B1): l'ombra resta piena anche a qualità zero; si assottiglia solo la lente.
+    assertTrue(low.drawsShadow)
+    assertEquals(full.shadowContactAlpha, low.shadowContactAlpha, 0f)
+    assertEquals(full.shadowAmbientAlpha, low.shadowAmbientAlpha, 0f)
     assertEquals(full.veilColor, low.veilColor)
     assertEquals(full.bodyShade, low.bodyShade)
     assertEquals(full.mix, low.mix, 0f)

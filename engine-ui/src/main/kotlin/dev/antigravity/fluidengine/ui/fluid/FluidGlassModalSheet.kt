@@ -36,7 +36,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -58,7 +57,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
@@ -66,7 +64,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -77,12 +74,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -417,36 +411,15 @@ private class FluidSheetMotion {
   /** Vero se il foglio ha i detent di un [FluidGlassSheet]; falso per il foglio alto quanto il contenuto. */
   var detented: Boolean = false
 
-  // Lo zoom dalla sorgente (F5B.3). Campi del layout, letti dal disegno dello stesso fotogramma.
-  /** Vero mentre il vetro ha la sagoma dello zoom (il layout lo misura lì, il contenuto resta alla misura d'arrivo). */
-  var zoomActive: Boolean by mutableStateOf(false)
-
-  /** Il riquadro d'arrivo del foglio (al suo detent), nelle coordinate dell'area dell'host. */
-  var zoomFinal: Rect = Rect.Zero
-
-  /** L'ultima sagoma trovata della sorgente: se nel frattempo sparisce, il vetro ci rientra lo stesso. */
-  var zoomSource: Rect? = null
-
-  /** Dove sta l'area dell'host nella radice Compose, dov'è il riquadro di una sorgente. */
-  var rootOrigin: Offset = Offset.Zero
-
-  /** La sorgente nascosta mentre il foglio è in scena: torna quando il foglio esce. */
-  var consumed: FluidTransitionSource? = null
-
-  /** I millisecondi dall'apertura, per la nitidezza del contenuto: si fermano a [FluidSheetZoomSharpMillis]. */
-  var zoomElapsed: Float by mutableFloatStateOf(0f)
-
-  /** L'apertura dello zoom, 0..1, sulla molla misurata su Apple ([FluidSheetZoomSpring]); la chiusura è dell'host. */
-  val zoomOpen = Animatable(0f)
-
-  val zoomFocus = Animatable(1f)
-  val zoomInk = Animatable(1f)
+  /**
+   * Il riquadro del foglio al suo detent, nelle coordinate dell'area dell'host: un campo del layout, letto dal disegno
+   * dello stesso fotogramma (il velo della pagina per i contenuti). M1 (28/11): il foglio sale e scende sempre dal basso,
+   * lo zoom dalla sorgente di F5B.3 è tolto, e con lui la sagoma che cresceva dal tasto.
+   */
+  var panelBounds: Rect = Rect.Zero
 
   /** F8.10, diagnostica: lo strato del contenuto per la fotografia a riposo ([GlassStateDump]). */
   val dumpLayer = GlassLayerProbe("sheetLayer")
-
-  /** Il viaggio dello zoom adesso: l'apertura sua, ma mai oltre la molla dell'host (che alla chiusura scende). */
-  fun zoomTravel(slide: Float): Float = min(zoomOpen.value, slide)
 
   /**
    * Lo stesso fatto come stato, per la composizione (la forma): lo scrive il layout quando cambia. Un foglio con i detent
@@ -696,43 +669,8 @@ private fun FluidSheetPane(
     }
   }
 
-  // Lo zoom (F5B.3): l'orologio della nitidezza del contenuto, dal primo fotogramma del foglio; e la sorgente che torna a
-  // disegnarsi quando il foglio esce di scena (il vetro, all'ultimo fotogramma, e' gia' rientrato nel suo riquadro).
-  LaunchedEffect(motion) {
-    launch { if (currentReduced) motion.zoomOpen.snapTo(1f) else motion.zoomOpen.animateTo(1f, FluidSheetZoomSpring) }
-    var start = 0L
-    while (motion.zoomElapsed < FluidSheetZoomSharpMillis) {
-      withFrameNanos { now ->
-        if (start == 0L) start = now
-        motion.zoomElapsed = (now - start) / 1_000_000f
-      }
-    }
-  }
-  // Il congedo avvia fuoco e inchiostro della lente F5A anche quando il contorno è ancora quasi fermo.
-  // Durante una riapertura le due curve ripartono dai valori raggiunti, prima della riconsegna alla sorgente.
-  LaunchedEffect(motion, visible, reducedMotion) {
-    // A riposo lo zoom è inattivo anche quando la sorgente è ancora consumata e può ricevere il foglio.
-    if (reducedMotion || motion.consumed == null) {
-      motion.zoomFocus.snapTo(1f)
-      motion.zoomInk.snapTo(1f)
-    } else if (visible) {
-      if (motion.zoomFocus.value < 1f) launch {
-        motion.zoomFocus.animateTo(1f, fluidModalFocusSpec(FluidModalSourceMotion.Popover, true, motion.zoomFocus.value, false))
-      }
-      if (motion.zoomInk.value < 1f) launch {
-        motion.zoomInk.animateTo(1f, fluidModalInkExitSpec(1f - motion.zoomInk.value))
-      }
-    } else {
-      launch { motion.zoomFocus.animateTo(0f, fluidMenuReturnFocusSpec(motion.zoomFocus.value)) }
-      launch { motion.zoomInk.animateTo(0f, fluidMenuReturnInkSpec(motion.zoomInk.value)) }
-    }
-  }
-  DisposableEffect(motion) {
-    onDispose {
-      motion.consumed?.release()
-      motion.consumed = null
-    }
-  }
+  // M1 (28/11): qui c'erano l'orologio della nitidezza, il fuoco e l'inchiostro del ritorno e la restituzione della
+  // sorgente dello zoom (F5B.3). Il foglio sale e scende dal basso: nessun tasto da consumare né da restituire.
 
   // La scelta dell'app: quando cambia, il foglio ci va con la molla. La prima scelta e' quella in cui si apre.
   LaunchedEffect(sink, motion) {
@@ -796,7 +734,6 @@ private fun FluidSheetPane(
     modifier = Modifier
       .fillMaxSize()
       .imePadding()
-      .onPlaced { coordinates -> motion.rootOrigin = coordinates.positionInRoot() }
       .onSizeChanged { size ->
         val corners = displayCornerRadii(view)
         val next = FluidSheetScreen(size.toSize(), max(corners.bottomLeft, corners.bottomRight))
@@ -819,14 +756,12 @@ private fun FluidSheetPane(
         val stops = motion.stops
         return when {
           !sharedMaterial || stops == null -> 0f
-          motion.zoomActive -> fluidSheetZoomVeil(motion.zoomTravel(slide()),
-            fluidSheetLargeness(motion.zoomFinal.height, stops, motion.largePx, FluidSheetOpaqueBand))
           motion.veil < 0f -> fluidSheetLargeness(height, stops, motion.largePx, FluidSheetOpaqueBand)
           else -> motion.veil
         }
       }
       val pageVeil = remember(motion, sharedMaterial, pageInk, slide) {
-        FluidSheetPageVeil(pageInk, alpha = { paintedVeil(motion.zoomFinal.height) }, enlargement = {
+        FluidSheetPageVeil(pageInk, alpha = { paintedVeil(motion.panelBounds.height) }, enlargement = {
           val stops = motion.stops
           if (stops == null || stops.highest <= stops.lowest) 0f else {
             val position = motion.position(stops, sink.spec?.selected)
@@ -873,12 +808,8 @@ private fun FluidSheetPane(
             val travelled = slide().coerceIn(0f, 1f)
             // Sotto il detent piu' basso il foglio scende intero, in pixel del dito.
             val sinkPx = if (stops != null) fluidSheetSinkPx(motion.position(stops, spec?.selected), stops) else 0f
-            if (motion.zoomActive) {
-              // Lo zoom (F5B.3): la sagoma la fa il layout, dalla sorgente al detent (discesa del dito compresa); niente
-              // viaggio dal basso e niente dissolvenza, che sulla sorgente sarebbe un lampo.
-              translationY = 0f
-              alpha = 1f
-            } else if (spec?.transition == FluidSheetTransition.CrossFade) {
+            // M1 (28/11): sempre dal basso, qualunque tasto apra il foglio (lo zoom dalla sorgente di F5B.3 è tolto).
+            if (spec?.transition == FluidSheetTransition.CrossFade) {
               // Entra al suo posto, in dissolvenza (iOS 27 `.crossFade`): la molla del foglio letta come opacita'.
               translationY = sinkPx
               alpha = fluidSheetCrossFadeAlpha(slide())
@@ -950,42 +881,18 @@ private fun FluidSheetPane(
                 }
               }
             }
-            // Lo zoom (F5B.3): il vetro ha la sagoma che cresce, il contenuto la misura d'arrivo, in cima al vetro e al
-            // centro, ritagliato dal vetro (R7 A5, A7) e sfocato finché non è arrivato. Fuori dallo zoom passa e basta.
-            // Sta sulla colonna, dopo il ritaglio: col materiale condiviso (correzione del foglio dopo S9) il vetro è un
-            // figlio del pannello e deve restare alla misura della sagoma, non a quella d'arrivo.
-            .layout { measurable, constraints ->
-              val final = motion.zoomFinal
-              if (!motion.zoomActive || final.width < 1f || final.height < 1f) {
-                val placeable = measurable.measure(constraints)
-                return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-              }
-              val placeable = measurable.measure(Constraints.fixed(final.width.roundToInt(), final.height.roundToInt()))
-              layout(constraints.maxWidth, constraints.maxHeight) {
-                placeable.place(((constraints.maxWidth - placeable.width) / 2f).roundToInt(), 0)
-              }
-            }
+            // M1 (28/11): qui lo zoom di F5B.3 misurava il contenuto alla misura d'arrivo dentro la sagoma che cresceva, e
+            // lo sfocava e spegneva al ritorno nel tasto. Il foglio sale dal basso intero: resta lo strato del contenuto,
+            // senza effetti, per la diagnostica di F8.10.
             .graphicsLayer {
-              alpha = if (motion.zoomActive) motion.zoomInk.value else 1f
-              val sigma = if (motion.zoomActive && alpha > 0f) {
-                fluidSheetZoomContentBlurDp(motion.zoomElapsed, motion.zoomTravel(slide()), motion.zoomFocus.value).dp.toPx()
-              } else {
-                0f
-              }
-              renderEffect = if (sigma > 0.05f) {
-                val radius = glassContentBlurRadiusPx(sigma)
-                BlurEffect(radius, radius, TileMode.Decal)
-              } else {
-                null
-              }
               // F8.10, diagnostica: i valori che lo strato del contenuto ha davvero adesso (la «x» rimasta sfocata).
               GlassFrameDiagnostics.event("sheetLayer", motion) {
-                "zoom=${motion.zoomActive} ink=$alpha sigma=$sigma effect=${renderEffect != null}"
+                "ink=$alpha effect=${renderEffect != null}"
               }
               if (GlassStateDump.active) {
                 // Letto qui e nel contenuto: la prova `foglio` rifà le proprietà dello strato e il suo contenuto.
                 GlassStateDump.readSheetTick()
-                motion.dumpLayer.applied("zoom=${motion.zoomActive} ink=$alpha sigma=$sigma effect=${renderEffect != null}")
+                motion.dumpLayer.applied("ink=$alpha effect=${renderEffect != null}")
               }
             }
             // F8.10, diagnostica: quando il contenuto dello strato si registra di nuovo. Solo col log acceso, o nella
@@ -1077,39 +984,13 @@ private fun FluidSheetPane(
       val height = visible.roundToInt().coerceAtLeast(0)
       val left = ((windowWidth - width) / 2f).roundToInt()
       val top = (windowHeight - inset).roundToInt() - height
-      // Lo zoom (F5B.3): finché il foglio non è arrivato (la sua molla in apertura, quella dell'host in chiusura), il vetro
-      // ha la sagoma che va dalla sorgente al detent. La sorgente si cerca a ogni fotogramma (una barra può cambiare sotto
-      // il foglio); se sparisce, vale l'ultima trovata; se non c'era all'apertura, il foglio sale dal basso come sempre.
-      val zoom = spec.source?.takeIf { spec.transition == FluidSheetTransition.Slide && !currentReduced }?.let { source ->
-        val travelled = motion.zoomTravel(slide())
-        if (travelled >= 1f) return@let null
-        source.resolve()?.bounds?.translate(-motion.rootOrigin)?.takeIf { it.isFinite && !it.isEmpty }?.let { motion.zoomSource = it }
-        motion.zoomSource?.let { found ->
-          if (motion.consumed == null) {
-            source.consume()
-            motion.consumed = source
-          }
-          // Un foglio spinto giù dal dito prima di chiudersi rientra da dove si vede, non dal suo detent.
-          val sunk = fluidSheetSinkPx(motion.position(stops, spec.selected), stops)
-          fluidSheetZoomBounds(found, Rect(left.toFloat(), top + sunk, (left + width).toFloat(), top + height + sunk), travelled)
-        }
-      }
-      motion.zoomFinal = Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
-      motion.zoomActive = zoom != null
-      if (zoom != null) {
-        val placeable = panel.measure(
-          Constraints.fixed(zoom.width.roundToInt().coerceAtLeast(1), zoom.height.roundToInt().coerceAtLeast(1)),
-        )
-        layout(constraints.maxWidth, constraints.maxHeight) {
-          source?.place(0, 0)
-          placeable.place(zoom.left.roundToInt(), zoom.top.roundToInt())
-        }
-      } else {
-        val placeable = panel.measure(Constraints.fixed(width, height))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-          source?.place(0, 0)
-          placeable.place(left, top)
-        }
+      // M1 (28/11): sempre dal basso. Il pannello sta al suo detent; la salita, l'uscita e il dito sono la traslazione del
+      // suo strato (sopra). Prima, con una sorgente (F5B.3), qui il vetro prendeva la sagoma che cresceva dal tasto.
+      motion.panelBounds = Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
+      val placeable = panel.measure(Constraints.fixed(width, height))
+      layout(constraints.maxWidth, constraints.maxHeight) {
+        source?.place(0, 0)
+        placeable.place(left, top)
       }
     } else {
       // Il foglio di sempre, alto quanto il suo contenuto: com'era (piano, F5B-d), a filo dei lati fino a 620 dp e del
@@ -1123,7 +1004,6 @@ private fun FluidSheetPane(
       motion.detented = false
       sheetBackground.undimmed = false
       sheetBackground.dim = 1f
-      motion.zoomActive = false
       if (motion.detentedLook) motion.detentedLook = false
       layout(constraints.maxWidth, constraints.maxHeight) {
         source?.place(0, 0)

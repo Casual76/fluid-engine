@@ -17,7 +17,7 @@ c'è mai una seconda finestra che compare accanto). La famiglia è legata a Flui
 
 | file | contiene |
 |---|---|
-| questo (`menu-modali.md`) | l'host e il portale; le presentazioni che nascono da una sorgente (popover, avviso, conferma) con la modalità e il velo; il foglio di vetro coi detent (`FluidGlassSheet`) e quello che nasce dal tasto; `FluidSheetScaffold`, `FluidConfirmSheet`, `FluidAlert`, `FluidConfirmationDialog`, `FluidPromptAlert`, il foglio deprecato; il pannello laterale (`FluidDrawer`) e il foglio data e ora (`FluidDateTimeSheet`). La pagina che nasce da una card è in [pagine.md](pagine.md) |
+| questo (`menu-modali.md`) | l'host e il portale; le presentazioni che nascono da una sorgente (popover, avviso, conferma) con la modalità e il velo; il foglio di vetro coi detent (`FluidGlassSheet`), che sale e scende sempre dal basso; `FluidSheetScaffold`, `FluidConfirmSheet`, `FluidAlert`, `FluidConfirmationDialog`, `FluidPromptAlert`, il foglio deprecato; il pannello laterale (`FluidDrawer`) e il foglio data e ora (`FluidDateTimeSheet`). La pagina che nasce da una card è in [pagine.md](pagine.md) |
 | [menu-liquidi.md](menu-liquidi.md) | i menu: quello che nasce da un tasto o da un gruppo della barra (il viaggio in tre tempi, le voci nella lente), la struttura (fila di simboli, sottomenu, ordine, voci che lasciano aperto), il contestuale (sollevamento, sfondo, anteprima), la scelta col dito |
 | [notifiche.md](notifiche.md) | `FluidNotificationHost`, la card che si tocca, si apre e si lancia via |
 
@@ -43,7 +43,7 @@ Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md) (e [api/fluid-
 | un foglio dal basso con testata, corpo che scorre e tasti fermi | `FluidGlassModalPortal(presentation = Sheet)` con dentro `FluidSheetScaffold` |
 | un foglio con **altezze di riposo** (a metà, in cima), che il dito porta su e giù e che in cima diventa una pagina | `FluidGlassSheet(visible, onDismissRequest, detents = setOf(Medium, Large))` |
 | un foglio che lascia la pagina **attiva** finché sta basso (una mappa, un lettore) | `FluidGlassSheet(…, undimmedUpTo = FluidSheetDetent.Medium)` |
-| un foglio che **nasce dal tasto** che lo apre (della barra, o una card) e ci rientra | `FluidGlassSheet(…, source = rememberFluidToolbarTransitionSource("id"))` o `source = FluidTransitionSource(id, ns)` |
+| un pannello che **nasce dal tasto** che lo apre e ci rientra | un popover, `FluidGlassModalPortal(source = …)`: un foglio sale e scende sempre dal basso (M1; il `source` dei fogli è superato e ignorato) |
 | una pagina che **nasce dalla card** toccata e ci torna, anche col dito | `composable(…, transition = FluidPageTransition.Expand, zoomSource = { … })` → [pagine.md](pagine.md) |
 | una conferma con un corpo («Eliminare 12 elementi?» e l'elenco degli effetti) | `FluidConfirmSheet` |
 | una conferma compatta **sopra il comando** che l'ha aperta («Elimina») | `FluidConfirmationDialog(source = …)` (senza sorgente: al centro, con Annulla) |
@@ -89,8 +89,8 @@ Per i comandi dichiarati vedi [la toolbar](toolbar.md#le-sorgenti-delle-transizi
 
 **La sorgente consumata.** Una presentazione che nasce da una sorgente la **prende in prestito**: finché è in scena la
 sorgente non si disegna, e torna a disegnarsi nel fotogramma in cui la sagoma ci rientra. Le due cose non si vedono mai
-insieme. Vale per il popover, l'avviso e la conferma (la faccia del tasto si spegne mentre la goccia si raccoglie), per il
-foglio dal tasto e per la pagina dello zoom. Un tasto singolo della barra cede anche il vetro del piano; un tasto dentro un
+insieme. Vale per il popover, l'avviso e la conferma (la faccia del tasto si spegne mentre la goccia si raccoglie) e per
+la pagina dello zoom; non per i fogli, che salgono dal basso e lasciano il tasto dov'è (M1, 28/11). Un tasto singolo della barra cede anche il vetro del piano; un tasto dentro un
 gruppo cede solo la sua faccia, e la capsula del gruppo resta (come in Mail). Il modificatore nasconde ciò che gli sta
 **dopo** nella catena, quindi va messo in testa (prima di `clip`, fondo e contenuto). A riposo non disegna e non misura
 niente di suo.
@@ -236,8 +236,8 @@ per call-site** il cui corpo il compilatore sostituisce *sul posto* a ogni ricom
 
 ## Presentare dalla sorgente
 
-Il popover, l'avviso, la conferma, il foglio dal tasto e la pagina dello zoom fanno la stessa cosa: **la sorgente diventa
-la presentazione, e la presentazione torna sorgente**. Non c'è un fotogramma in cui si vedono tutte e due. Si chiede
+Il popover, l'avviso, la conferma e la pagina dello zoom fanno la stessa cosa: **la sorgente diventa la presentazione, e
+la presentazione torna sorgente**. I fogli no: un foglio dal basso entra ed esce sempre dal basso (M1). Non c'è un fotogramma in cui si vedono tutte e due. Si chiede
 passando una sorgente (`source = …`, una `FluidTransitionSource`: sopra, «Sorgenti delle transizioni»); senza, ognuno fa la
 strada di prima («Il ripiego», sotto).
 
@@ -272,6 +272,12 @@ Contro Apple (WWDC25 284: il popover di formattazione sull'iPad e la conferma UI
 conferma SwiftUI «Delete»): il popover di Apple si posa a ≈267 ms, la conferma UIKit a ≈267 e quella SwiftUI a ≈400; tutti
 rientrano in 200–267 ms. La lettura fase per fase è nelle prove di F5B (`tools/glassbench/traces/f5b-4/`).
 
+**Il popover dalla sorgente coi tempi del menu (M6, 28/11).** Col vetro liquido il popover nato da un tasto segue i bordi di
+«Altro» fino alla sua posa a vista (`FluidMotion.PopoverTravelOpen`, la scelta di Alessio del 23/11), e da M6 al passo del menu
+dal tasto: posato a ~296 ms (era 467), a metà insieme al menu del gruppo; il testo si mette a fuoco e la sua dissolvenza entra in
+270 ms, come le voci di tutti i menu (`FluidMotion.ContextMenuFocusMillis`, erano 334 con una curva sua). La tabella qui sopra
+è la lettura di F5B, prima di F6B.10c e di M6.
+
 ### Modalità e velo
 
 Un compito che **interrompe** (rispondere a un avviso, scegliere in un foglio a tutta altezza) scurisce la pagina e la
@@ -292,8 +298,8 @@ chiara. Sono `FluidPresentationMode.Modal` e `Parallel`. Di serie:
   oltre la cima.
 
 **Il velo.** I fogli di vetro e le presentazioni modali dalla sorgente scuriscono la pagina con un velo nero, **senza
-sfocarla**: Apple la scurisce e basta (WWDC25 284 e 323). Sotto un foglio (`FluidGlassSheet`, anche quello che nasce dal
-tasto, e il popover che sul telefono si adatta a foglio) il nero è al **23% sul chiaro e al 31% sullo scuro**
+sfocarla**: Apple la scurisce e basta (WWDC25 284 e 323). Sotto un foglio (`FluidGlassSheet`, e il popover che sul telefono si
+adatta a foglio) il nero è al **23% sul chiaro e al 31% sullo scuro**
 (`FluidSheetDimLight`, `FluidSheetDimDark`); sotto l'avviso, la conferma al centro e un popover dichiarato modale è al 12%
 e al 20% (i livelli di `GlassPaintedScrim`). Il 23% è Apple misurato: la pagina di Mail sopra il foglio a tutta altezza
 (284 f25440, 22,7%) e il modulo sotto il foglio a metà (323 f12203, 22,5–24%). Il 31% è una scelta: Apple non mostra un
@@ -328,20 +334,19 @@ viaggio dalla sorgente non anima: il pannello è al suo posto o non c'è (il fog
 senza zoom). Una sorgente che sparisce mentre la presentazione è aperta: il congedo rientra dove l'aveva trovata l'ultima
 volta, mai un salto. Fuori dall'host l'avviso e la conferma usano il `Dialog` di piattaforma.
 
-### Lo zoom: il foglio dal tasto e la pagina dalla card
+### Lo zoom: la pagina dalla card
 
-Il foglio (`FluidGlassSheet(source = …)`) e la pagina (`FluidPageTransition.Expand` con `zoomSource`) non fanno la goccia:
-**crescono dal riquadro della sorgente**, i lati verso i bordi e la cima verso l'alto, col contenuto dentro dal principio e
-sfocato. Il foglio è sotto, in «Il foglio che nasce dal tasto»; la pagina in [pagine.md](pagine.md), «Lo zoom dalla
-sorgente» (la molla di Apple da 0,355 s a tempo vero nei due versi, il dito che la riporta nella card, la dissolvenza
-fra pagina e card nei due versi, di serie).
+La pagina (`FluidPageTransition.Expand` con `zoomSource`) non fa la goccia: **cresce dal riquadro della sorgente**, i lati
+verso i bordi e la cima verso l'alto, col contenuto dentro dal principio e sfocato; in [pagine.md](pagine.md), «Lo zoom
+dalla sorgente» (la molla di Apple da 0,355 s a tempo vero nei due versi, il dito che la riporta nella card, la
+dissolvenza fra pagina e card nei due versi, di serie). **Un foglio non fa lo zoom** (M1, sotto: «Sempre dal basso»).
 
 ### Cosa non c'è
 
 - **Il velo dei fogli sullo scuro non è misurato**: il 31% è una scelta (sopra, «Il velo»). E di iOS 26 Apple non mostra
   la soglia di `undimmedUpTo`: la curva del velo segue la demo di UIKit di WWDC21 (iOS 15), a occhio.
-- **Il popover adattato a foglio sul telefono sale dal basso**, senza il viaggio dal tasto: il viaggio dalla sorgente vale
-  per il popover, non per il foglio del portale.
+- **Un foglio non nasce dal tasto**, nemmeno il popover adattato a foglio sul telefono: sale dal basso (M1, la regola di
+  Alessio). Chi vuole il pannello dal tasto anche sul telefono chiede il popover (`compactAdaptation = Popover`).
 - **Al congedo il testo resta nitido nei primi ≈67 ms** mentre la forma rientra, e se ne va sbiadendo: Apple lo sfoca dal
   primo fotogramma del ritorno. Il ritorno del popover e dell'avviso rimette la faccia della sorgente a ≈167–200 ms, quello
   della conferma a ≈233 ms (Apple 200–267).
@@ -656,43 +661,35 @@ voleva dire comporre il contenuto dentro il vetro e ricomporlo fuori nel primo f
 `CompositingStrategy.ModulateAlpha`: grande quanto lo schermo, con l'opacità sotto 1 Android lo disegnava in uno strato
 suo intero (17–22 ms di RenderThread sul Tab S9).
 
-#### Il foglio che nasce dal tasto (`source`)
+#### Sempre dal basso (M1, 28/11/2026)
 
-`navigationTransition(.zoom)` su un foglio, con `matchedTransitionSource` sul tasto (anche della barra: UIKit
-`preferredTransition = .zoom { _ in barButtonItem }`). Da `ZoomDemo.kt` del sample, la scena «Sposta» di Mail:
+**La regola di Alessio: un foglio che sale dal basso entra ed esce sempre dal basso, qualunque tasto lo apra.** Il tasto
+resta al suo posto, con la sua icona, per tutto il tempo; la nascita dal tasto (il vetro che cresce dalla sua capsula e
+ci rientra) è di menu, pop-up e popover. È il foglio di serie di iOS 26 e quello dell'engine 3 (`FluidGlassModal.kt` della
+3.1.3: traslazione dal fondo sulla molla `PopoverOpenY`, uscita su `PopoverExit`).
 
-```kotlin
-val sheetSource = rememberFluidToolbarTransitionSource(ZoomSheetButton)   // nel contesto della pagina che dichiara la barra
-FluidScreen(
-  title = "Zoom",
-  toolbar = {
-    group("azioni") {
-      button(ZoomSheetButton, FluidIcons.Folder, "Sposta", onClick = { sheet = true })
-    }
-  },
-) { /* la griglia */ }
-FluidGlassSheet(visible = sheet, onDismissRequest = { sheet = false }, paneTitle = "Sposta", source = sheetSource) {
-  /* le cartelle */
-}
-```
+Dalla 4.0 F5B.3 aveva dato ai fogli lo zoom dalla sorgente (`FluidGlassSheet(source = …)`, `navigationTransition(.zoom)`
+di SwiftUI, il «Sposta» di Mail): il vetro cresceva dalla capsula del gruppo in alto e alla chiusura ci rientrava, e ci
+restava parcheggiato, vuoto e con la sua ombra, per la coda della molla d'uscita (≈230 ms: il tasto restituito solo quando
+il layer usciva, le tre icone di colpo, l'ombra che saltava). M1 l'ha tolto:
 
-- **Il vetro cresce dal tasto.** La sagoma va dal riquadro della sorgente (per un tasto della barra la capsula del suo
-  gruppo) al foglio al suo detent, i lati verso i bordi e la cima verso l'alto, sulla molla misurata su Apple
-  (`FluidSheetZoomSpring`, smorzamento critico, risposta 0,374 s: 31% a 67 ms, 50% a 100, 77% a 167, 96% a 300, senza
-  superare; WWDC25 284, f25409–f25420). In chiusura ci rientra sulla molla d'uscita dell'host. Gli angoli sono quelli del
-  foglio ridotti in proporzione finché non ci stanno: al primo fotogramma la capsula.
-- **Il contenuto è dentro dal principio**, alla sua misura d'arrivo, in cima al vetro e al centro, ritagliato dal vetro,
-  e **sfocato**: σ fino a 6 dp, nitido a ≈300 ms (`FluidSheetZoomSharpMillis`). Il congedo avvia subito la perdita di
-  fuoco di F5A per tutto il contenuto. L'inchiostro si spegne entro 90 ms mentre il vetro continua verso la sorgente.
-- **Il velo** di un foglio che a riposo è opaco (`Large`) cresce **mentre il vetro cresce**, fra il 45% e l'85% del
-  viaggio (`fluidSheetZoomVeil`): vetro fino a ≈100 ms, metà a ≈133, quasi pieno a ≈167, come Apple (284 f25411–f25413).
-  Un foglio a un detent parziale resta vetro.
-- **Il tasto è consumato** finché il foglio è in scena: la sua faccia non si disegna; il vetro del gruppo resta. Rinasce
-  quando il foglio esce (l'ultimo fotogramma del vetro è sul tasto).
-- **La pagina dietro** si scurisce col velo dei fogli (23%, 31% sullo scuro), senza sfocarla, come Apple.
-- **Il ripiego.** `source` nullo, `FluidSheetTransition.CrossFade`, le animazioni ridotte, o una sorgente che
-  all'apertura non si trova: il foglio sale dal basso come sempre. Una sorgente che sparisce a foglio aperto: il vetro
-  rientra dove l'aveva trovata l'ultima volta.
+- **`source` dei fogli è superato e ignorato** (`@Deprecated` col perché): `FluidGlassSheet`, `FluidShareSheet`,
+  `FluidPrepareCopySheet`, `FluidColorPickerSheet` e `FluidRecurrenceSheet` lo accettano ancora, in un sovraccarico
+  superato, perché le app compilino; si toglie in una versione dopo. Il foglio non consuma mai la sorgente.
+- **I chiamanti dell'engine** non passano più il tasto: il foglio Condividi del visore, il pozzetto e la riga del colore,
+  il pannello del titolo sul telefono (vedi la [toolbar](toolbar.md): di serie un foglio dal basso; l'app può chiedere il
+  popover dal titolo con `title(…, panelCompactAdaptation = FluidCompactAdaptation.Popover)`).
+- **Chi vuole un pannello che nasce dal tasto** usa un popover (`FluidGlassModalPortal(source = …)`; sul telefono con
+  `compactAdaptation = FluidCompactAdaptation.Popover`).
+- **La trappola dell'1.8.3** (un layer che aspetta la coda della molla mentre la sagoma è già posata sulla sorgente) resta
+  possibile solo dove una presentazione sale dal basso, e lì non c'è più una sorgente: l'host aspetta le molle solo per i
+  fogli (`waitsForSprings`), che finiscono sotto lo schermo e sfumano nell'ultimo quarto. Il popover dal tasto torna su un
+  orologio di 250 ms e se ne va all'atterraggio (`FluidSourceJourney.returned`), con la faccia della sorgente che riappare
+  dentro la sagoma.
+
+La prova è `M1SheetFromBottomTest` (sample): fotogramma per fotogramma il foglio è largo e alto quanto a riposo, mai sopra
+il suo posto, la cima scende salendo e sale scendendo, spunta dal fondo, e la sorgente non è mai nascosta; nella scena
+«Zoom» e col pannello del titolo a 400 dp. `M1ZoomSheetFramesTest` fa le tavole della scena «Zoom» (chiaro e scuro, 32 ms).
 
 ### `FluidSheetScaffold`
 
@@ -1210,7 +1207,7 @@ nei loro file: **non sono API**. Quello che un'app può leggere:
 | `FluidMotion.MenuButtonGatherEnd`, `MenuButtonFirstRise` | dove finisce la raccolta della sorgente e comincia la risalita, sulla strada del viaggio: i tre tempi del menu, che popover, avviso e conferma riusano ([menu-liquidi.md](menu-liquidi.md)) |
 
 I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDetentSpringDown`, `FluidSheetVeilLagMillis`
-60, `FluidSheetZoomSpring`, `FluidSheetZoomSharpMillis`, il velo della pagina `FluidSheetDimLight` 23% e `FluidSheetDimDark`
+60, il velo della pagina `FluidSheetDimLight` 23% e `FluidSheetDimDark`
 31%) e i tempi del viaggio dalla sorgente (`fluidModalGeometrySpec`,
 `fluidModalFocusSpec`) sono interni, con la loro fonte nel KDoc.
 
@@ -1267,11 +1264,12 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   `FluidGlassSheetUiTest` (`sample`): la dichiarazione arriva al foglio dell'host, la maniglia e l'app lo spostano, il dito
   lo porta in cima e lo chiude, un dito fermo ferma la molla, con `undimmedUpTo` il tocco va alla pagina fino alla soglia e
   allo scrim sopra, il foglio di oggi resta com'era. Le tracce del banco: `F5b2SheetTraceTest`, col velo dei fogli di oggi.
-- Lo zoom dalla sorgente: `FluidZoomTest` (`engine-ui`: sagome, dito, contenuto, raggi delle sorgenti, i numeri del foglio
-  dal tasto), `FluidPageZoomTest` (`engine-ui`: la macchina delle pagine con la sorgente: avvio dalla sorgente, nascosta e
+- Lo zoom dalla sorgente: `FluidZoomTest` (`engine-ui`: sagome, dito, contenuto, raggi delle sorgenti), `FluidPageZoomTest` (`engine-ui`: la macchina delle pagine con la sorgente: avvio dalla sorgente, nascosta e
   rinata, ripiego, gesto interrotto e ripreso, pop che inverte il push, il ritorno sulla molla di Apple, `Slide` e
-  `ShrinkSlide` invariate), `FluidZoomUiTest` (`sample`: la pagina nasce dentro la card, il foglio nasce dal tasto della
-  barra), le tracce `F5b3ZoomTraceTest` (`tools/glassbench/traces/f5b-3`).
+  `ShrinkSlide` invariate), `FluidZoomUiTest` (`sample`: la pagina nasce dentro la card, il foglio «Sposta» sale dal basso),
+  le tracce `F5b3ZoomTraceTest` (`tools/glassbench/traces/f5b-3`; il foglio dal tasto è storico, con la copia dei suoi
+  numeri in `F5b3SheetZoomHistory.kt`). I fogli sempre dal basso: `M1SheetFromBottomTest`, `M1TitlePanelPopoverTest`,
+  `M1ZoomSheetFramesTest` (`sample`).
 - **Le prove contro Apple** (`F5b4PresentationTraceTest`, `tools/glassbench/traces/f5b-4`): popover, conferma e avviso
   all'andata e al ritorno accanto ai fotogrammi di WWDC25 284 e 323; il foglio che sale (R4 B8), a tutta altezza (323), con
   la soglia di oscuramento, trascinato e interrotto, e dal tasto (284), col velo dei fogli di allora (12%, la soglia a
@@ -1301,8 +1299,8 @@ Sorgenti in `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 | `FluidGlassModalHost.kt` | il lato della radice: lo stato dell'host, la voce che ogni modale vi registra (`FluidGlassModalEntry`: sorgente, modo, conferma in linea, soglia del foglio), `FluidGlassModalHost`, `fluidGlassModalObscured`, lo stato salvato dentro i modali (`FluidModalSavedKey`, F8.29), i layer per famiglia (`FluidGlassModalLayer`, `FluidGlassModalPaneLayer`), il velo dei fogli e delle presentazioni dalla sorgente (`FluidPresentationScrim`), il tocco fuori da un compito parallelo |
 | `FluidGlassModalScrim.kt` | lo scrim di vetro (`FluidGlassModalScrim`) e i suoi livelli: `FluidScrimLook` (`Modal`), i tre del contestuale (`FluidContextScrimLevel`, di serie `FluidContextScrimLook`, in vigore `FluidContextScrimTuning`), il tetto della sfocatura |
 | `FluidGlassModalPopover.kt` | la finestra ancorata (`FluidAnchoredPopover`), il suo posto e il ritaglio del contenuto in viaggio; il viaggio dalla sorgente lo legge da `FluidSourceJourney` (raccolta, faccia e inchiostro, lente, tempi), estratto in `FluidSourceJourney.kt` da F6B.4 perché lo usa anche l'avviso che nasce dal tasto; qui restano i numeri privati del moto |
-| `FluidGlassSheet.kt` | `FluidGlassSheet`, `FluidSheetDetent`, `FluidSheetTransition`; la logica pura dei detent (altezze, elastico, rilascio, «grandezza», rientro, angoli concentrici, soglia e velo della pagina: `fluidSheetDim`, `FluidSheetDimLight`) e i suoi numeri; lo zoom dal tasto: sagoma, sfocatura, molla |
-| `FluidGlassModalSheet.kt` | il foglio (`FluidSheetPane`: detent, maniglia, velo, chiarore del dito, soglia, lo zoom dal tasto) e la pagina intera (`FluidFullScreenPane`), la barra in cima della pagina intera |
+| `FluidGlassSheet.kt` | `FluidGlassSheet`, `FluidSheetDetent`, `FluidSheetTransition`; la logica pura dei detent (altezze, elastico, rilascio, «grandezza», rientro, angoli concentrici, soglia e velo della pagina: `fluidSheetDim`, `FluidSheetDimLight`) e i suoi numeri; i sovraccarichi superati con `source` (M1) |
+| `FluidGlassModalSheet.kt` | il foglio (`FluidSheetPane`: detent, maniglia, velo, chiarore del dito, soglia; sempre dal basso) e la pagina intera (`FluidFullScreenPane`), la barra in cima della pagina intera |
 | `FluidTransitionSource.kt` | le sorgenti delle transizioni e la sorgente consumata |
 | `FluidConfirmationDialog.kt` | `FluidConfirmationDialog` (con e senza dato) e la sua posa sopra il comando (`fluidConfirmationFrame`) |
 | `FluidLiftedPreview.kt` | la card sollevata del menu contestuale (`FluidLiftedPreview`): partenza dalla riga sotto il dito, l'immagine sulla sagoma (`fluidLiftContentMap`), l'anteprima personalizzata e lo scambio attraverso la sfocatura |
@@ -1317,6 +1315,6 @@ Sorgenti in `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 Il sample che li usa: `catalog/RowsAndSheetsDemo.kt` («Righe e fogli», in tre capitoli: le righe, le presentazioni, i
 fogli e gli avvisi di sempre) con `presentations/PresentationsChapter.kt` (le presentazioni nell'ordine: il popover dal tasto
 della barra, la conferma sopra «Elimina», l'avviso con e senza sorgente, i fogli di vetro coi detent, la soglia e la
-dissolvenza, l'ingresso dello zoom), `ZoomDemo.kt` (le card che diventano pagine e il foglio «Sposta» dal tasto),
+dissolvenza, l'ingresso dello zoom), `ZoomDemo.kt` (le card che diventano pagine e il foglio «Sposta», che sale dal basso),
 `MaterialTab.kt` (portali con e senza origine, foglio), `catalog/MenusDemo.kt` (i menu in quattro capitoli: dal tasto e dal gruppo, la struttura, il contestuale con l'anteprima e la forma, la riga di debug dello sfondo; in fondo l'avviso a due e a tre pulsanti), `catalog/AllGlassDemo.kt` (la pagina intera),
 `GalleryActivity.kt` (la radice con i tre host).

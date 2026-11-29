@@ -413,9 +413,11 @@ class FluidMenuJourneyTest {
     val journey = born()
     assertTrue(journey.born)
     bench.scope.launch { journey.run(reducedMotion = false) }
-    // B1 (a): quasi pieno a ~100 ms, supera del 10% di corsa a 167 ms, fermo e 1 esatto alla fine (400 ms).
-    val progress = bench.frames(30) { journey.progress.value }
-    assertTrue("a ~96 ms: ${progress[6]}", progress[6] > 0.9f)
+    // B1 (a) al passo del tasto (M6, fermo a 550 ms): quasi pieno a ~137 ms, supera del 10% di corsa a ~229 ms, fermo e 1
+    // esatto alla fine.
+    val progress = bench.frames(40) { journey.progress.value }
+    assertTrue("a ~144 ms: ${progress[9]}", progress[9] > 0.9f)
+    assertTrue("a ~96 ms ancora in salita: ${progress[6]}", progress[6] < 0.9f)
     assertTrue("il superamento: ${progress.max()}", progress.max() > 1.05f)
     assertEquals(1f, progress.last(), 0f)
     assertEquals(1f, journey.focus.value, 0f)
@@ -451,19 +453,22 @@ class FluidMenuJourneyTest {
     val journey = born(a)
     val physics = FluidPhysicsState(FluidForm.circle(Offset.Zero, 1f))
     journey.install(physics)
-    assertEquals(FluidMotion.DropAnchorReachDp, physics.dropAnchorReachDp, 0f)
+    // M6: la goccia della graffetta piu' tesa di quella di serie, per tenere il passo del gruppo.
+    assertEquals(FluidContextBirthProfile.DropReachDp, physics.dropAnchorReachDp, 0f)
     assertEquals(capsule, requireNotNull(physics.dropRestSlabNow()).frame)
-    // Le icone del gruppo: sfocate e via prima di 67 ms. Le voci: niente prima di 67 ms.
-    journey.birthClock.snapTo(55f)
+    // Le icone del gruppo: sfocate e via prima di 67 ms della clip. Le voci: niente prima di 67 ms. L'orologio e' in ms veri,
+    // al passo del gruppo (M6): 55 ms della clip sono ~35 ms veri.
+    val pace = FluidMenuBirthPace.Group
+    journey.birthClock.snapTo(55f / pace)
     assertTrue(journey.faceProgress / FluidMotion.MenuGroupFaceProgressSpan > 0.66f)
     assertEquals(0f, journey.birthInk(), 0f)
-    // A 67 ms la goccia sul tasto: il lato del tasto fermo, stretta come una goccia.
-    journey.birthClock.snapTo(FluidGroupGatherMillis)
+    // A 67 ms della clip la goccia sul tasto: il lato del tasto fermo, stretta come una goccia.
+    journey.birthClock.snapTo(FluidGroupGatherMillis / pace)
     val drop = requireNotNull(physics.dropRestSlabNow()).frame
     assertEquals(trigger.left, drop.left, 0.5f)
     assertTrue("larga ${drop.width}", drop.width < capsule.width * 0.6f)
-    // A 167 ms l'uovo con la coda sul tasto.
-    journey.birthClock.snapTo(166.8f)
+    // A 167 ms della clip l'uovo con la coda sul tasto.
+    journey.birthClock.snapTo(166.8f / pace)
     val warp = requireNotNull(physics.dropWarpNow())
     assertTrue(warp.tailTaper > 0.3f)
     assertEquals(trigger.center.x, warp.tailX, 0.5f)

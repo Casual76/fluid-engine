@@ -107,7 +107,7 @@ riga senza numero in fondo alla famiglia 3.15, riportata qui per ultima).
 |---|---|---|---|---|---|
 | P1 | Foglio di vetro | alta | si fa | F5B.2 | oggi il foglio dell'host è una lastra unica; fuori dall'host è dipinto. In più il foglio in dissolvenza di iOS 27 (documentato, mai mostrato: a occhio) |
 | P2 | Detent e maniglia | alta | si fa | F5B.2 | `FluidSheetDetent` |
-| P3 | Foglio che nasce dal tasto | alta | si fa | F5B.3 | |
+| P3 | Foglio che nasce dal tasto | alta | non si fa | F5B.3, tolto da M1 | scelta di Alessio del 28/11: un foglio dal basso entra ed esce sempre dal basso; la nascita dal tasto resta a menu, pop-up e popover |
 | P4 | Avviso | alta | si fa | F5B.1 | oggi entra in dissolvenza (R2 §5). Le varianti di iOS 27 sono legate a un **dato** (`item:`), non a un elemento visivo (R5 corregge R1): sovraccarico `FluidAlert(item: T?, …)`, nessun cambio d'aspetto |
 | P5 | Dialogo di conferma dalla sorgente | alta | si fa | F5B.1 | `FluidConfirmationDialog`; `FluidConfirmSheet(origin)` resta; sovraccarico con `item: T?` come per P4 |
 | P6 | Popover | media | si fa | F5B.1 | sostituisce il tasto finché è aperto |

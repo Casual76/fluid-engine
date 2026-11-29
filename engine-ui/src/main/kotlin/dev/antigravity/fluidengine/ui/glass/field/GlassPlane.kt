@@ -47,6 +47,15 @@ internal data class GlassPlanePiece(
    * lente di sempre, al bit.
    */
   val softMaterialize: Boolean = false,
+  /**
+   * La **comparsa dal centro** (M3, scelte di Alessio del 28/11): i vetri delle barre che compaiono o se ne vanno da soli.
+   * Chi compare cresce dal suo centro da [FluidMotion.PlaneCenterAppearScale], senza rimbalzo, con vetro e lente insieme
+   * (i canali della comparsa morbida); chi se ne va si stringe appena verso il centro
+   * ([FluidMotion.PlaneCenterDisappearScale]) e svanisce, vetro, luce e ombra insieme. Il contenuto entra sfocato alla sua
+   * misura ([dev.antigravity.fluidengine.ui.fluid.GlassPieceArrival.Center]). Falso: la lente di R4 B3 (il «play»), al bit.
+   * Con [softMaterialize] vince quella.
+   */
+  val centerMaterialize: Boolean = false,
 ) {
   init {
     require(bounds.planeValues().all { it.isFinite() } && bounds.width > 0f && bounds.height > 0f)
@@ -268,9 +277,14 @@ internal data class GlassPlaneMotion(
   val resizeMs: Double = contextMs * FluidMotion.PlaneResizeMillis / FluidMotion.PlaneContextMillis,
   /** L'attesa con cui parte un viaggio con un cambio di larghezza ([FluidMotion.PlaneResizeWaitMillis]): vedi [resizeMs]. */
   val resizeWaitMs: Double = contextMs * FluidMotion.PlaneResizeWaitMillis / FluidMotion.PlaneContextMillis,
+  /** Il bilancio della comparsa dal centro (M3, [GlassPlanePiece.centerMaterialize]): [FluidMotion.PlaneCenterAppearMillis]. */
+  val centerAppearMs: Double = FluidMotion.PlaneCenterAppearMillis.toDouble(),
+  /** Lo stesso per chi se ne va da solo: [FluidMotion.PlaneCenterDisappearMillis]. */
+  val centerDisappearMs: Double = FluidMotion.PlaneCenterDisappearMillis.toDouble(),
 ) {
   init {
-    require(listOf(contextMs, appearMs, disappearMs, releaseMs, resizeMs).all { it.isFinite() && it > 0.0 })
+    require(listOf(contextMs, appearMs, disappearMs, releaseMs, resizeMs, centerAppearMs, centerDisappearMs)
+      .all { it.isFinite() && it > 0.0 })
     require(resizeWaitMs.isFinite() && resizeWaitMs >= 0.0 && resizeWaitMs < resizeMs)
     require(initialContourScale.isFinite() && initialContourScale >= 1f)
   }
@@ -419,8 +433,7 @@ internal class GlassPlaneJourney private constructor(
     }
     if (motion.spec == null) {
       flights.filter { it !in contexts }.forEach { flight ->
-        val budget = if (flight.pair.change == GlassPlaneChange.Dematerialize) motion.disappearMs else motion.appearMs
-        flight.timeScale = planeTimeScale(listOf(flight), budget)
+        flight.timeScale = planeTimeScale(listOf(flight), flight.lensBudgetMs)
       }
     }
     // L'attesa e lo scaglionamento (F3.11, F3.12a). Per l'attesa ([FluidMotion.PlaneReleaseDelay]) nessun vetro
@@ -723,8 +736,14 @@ private class PlaneFlight(
   private val destination = pair.target ?: pair.neighbour ?: pair.source!!
   private val appears = pair.change == GlassPlaneChange.Materialize
   private val disappears = pair.change == GlassPlaneChange.Dematerialize
+  // M3: la comparsa dal centro (le barre) cresce da 0,6 e se ne va stringendosi appena; con la morbida vince quella.
+  private val centered = destination.centerMaterialize && !destination.softMaterialize
   // La comparsa morbida (F6B.10) nasce e se ne va della sua misura: niente contorno più largo.
-  private val contourScale = if (destination.softMaterialize) 1f else motion.initialContourScale
+  private val contourScale = when {
+    destination.softMaterialize -> 1f
+    centered -> if (disappears) FluidMotion.PlaneCenterDisappearScale else FluidMotion.PlaneCenterAppearScale
+    else -> motion.initialContourScale
+  }
   private val startRect = when {
     appears -> pair.target!!.bounds.planeScale(contourScale)
     else -> seed?.bounds ?: origin.bounds
@@ -1335,11 +1354,26 @@ private class PlaneFlight(
    */
   private val curve: GlassContentCurve? = when {
     motion.spec != null -> null
-    appears -> if (destination.softMaterialize) GlassPlaneSoftAppearCurve else GlassPlaneAppearCurve
-    disappears -> if (destination.softMaterialize) GlassPlaneSoftDisappearCurve else GlassPlaneDisappearCurve
+    appears -> when {
+      destination.softMaterialize -> GlassPlaneSoftAppearCurve
+      centered -> GlassPlaneCenterAppearCurve
+      else -> GlassPlaneAppearCurve
+    }
+    disappears -> when {
+      destination.softMaterialize -> GlassPlaneSoftDisappearCurve
+      centered -> GlassPlaneCenterDisappearCurve
+      else -> GlassPlaneDisappearCurve
+    }
     else -> null
   }
-  private val budgetMs: Double = if (disappears) motion.disappearMs else motion.appearMs
+
+  /** Il bilancio di una comparsa o di una scomparsa: per lente (R4 B3), o dal centro nelle barre (M3). */
+  val lensBudgetMs: Double get() = when {
+    centered -> if (disappears) motion.centerDisappearMs else motion.centerAppearMs
+    disappears -> motion.disappearMs
+    else -> motion.appearMs
+  }
+  private val budgetMs: Double = lensBudgetMs
 
   /** Da che punto della curva parte: zero da fermi, il punto col `materialize` di adesso per un volo che riparte. */
   private val curveFrom: Float = curve?.let { planeCurveInverse(it, initialAmount) } ?: 0f
@@ -1494,6 +1528,16 @@ private class PlaneFlight(
         value[high] = centre + 0.0001f
         speed[low] = (speed[low] + speed[high]) / 2f
         speed[high] = speed[low]
+      }
+    }
+    // M3: chi compare dal centro o se ne va verso il centro va dritto dalla partenza all'arrivo, senza rimbalzo: la molla di
+    // serie (smorzata a 0,9) supererebbe l'arrivo di un soffio e tornerebbe indietro.
+    if (centered && (appears || disappears)) {
+      for (index in 0..3) {
+        val low = min(initial[index], target[index])
+        val high = max(initial[index], target[index])
+        if (value[index] < low) { value[index] = low; speed[index] = 0f }
+        if (value[index] > high) { value[index] = high; speed[index] = 0f }
       }
     }
     // Solo il lato rivolto al fermo ha un arresto. Il lato libero continua la sua molla e il suo dondolio.
@@ -2188,6 +2232,23 @@ internal val GlassPlaneSoftAppearCurve: GlassContentCurve =
  */
 internal val GlassPlaneSoftDisappearCurve: GlassContentCurve =
   GlassContentCurve(floatArrayOf(0f, 0.15f, 0.45f, 0.7f, 1f), floatArrayOf(1f, 0.9f, 0.35f, 0f, 0f))
+
+/**
+ * `materialize` della **comparsa dal centro** (M3, le barre), sui 300 ms di [FluidMotion.PlaneCenterAppearMillis], coi
+ * canali morbidi (contorno, lente e ombra insieme): sale con la sagoma che cresce, a metà a ~90 ms (la sagoma a ~0,82: le
+ * icone cominciano a entrare, sfocate, con R7 a ~110 ms), quasi pieno a ~165 e pieno a ~225, prima che la sagoma arrivi.
+ */
+internal val GlassPlaneCenterAppearCurve: GlassContentCurve =
+  GlassContentCurve(floatArrayOf(0f, 0.3f, 0.55f, 0.75f, 1f), floatArrayOf(0f, 0.5f, 0.9f, 1f, 1f))
+
+/**
+ * `materialize` di chi se ne va **da solo** da una barra (M3), sui 300 ms di [FluidMotion.PlaneCenterDisappearMillis]:
+ * vetro, luce e ombra cominciano a spegnersi mentre le icone si sfocano, sono a un terzo quando le icone se ne vanno
+ * (~165 ms) e a zero a ~300, mentre la sagoma si stringe verso il centro. Nessun vetro vuoto fermo, nessuno scalino: in un
+ * fotogramma da 16 ms il contorno scende al più di ~0,15.
+ */
+internal val GlassPlaneCenterDisappearCurve: GlassContentCurve =
+  GlassContentCurve(floatArrayOf(0f, 0.2f, 0.55f, 0.9f, 1f), floatArrayOf(1f, 0.85f, 0.35f, 0.02f, 0f))
 
 /**
  * Il punto di [curve] (monotona su 0..1) che vale [value]: da lì riparte un volo interrotto, senza scalini. Per

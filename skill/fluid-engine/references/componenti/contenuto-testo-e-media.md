@@ -389,9 +389,9 @@ Una risposta che arriva: `FluidMarkdown(text, streaming = streaming, animateFirs
 è già un blocco, un'intestazione di tabella senza trattini è un paragrafo.
 
 **Comportamento del disegno.**
-- **Un solo disegno per il testo che arriva e per quello arrivato.** Con `streaming` le parole nuove sfumano dentro (`FluidRevealingText`); quando `streaming` torna falso il nodo è lo stesso: non c'è un secondo renderer che prende il posto del primo, quindi nessun
+- **Un solo disegno per il testo che arriva e per quello arrivato.** Con `streaming` i caratteri nuovi arrivano sfocati, uno dopo l'altro (`FluidRevealingText`); quando `streaming` torna falso il nodo è lo stesso: non c'è un secondo renderer che prende il posto del primo, quindi nessun
   salto di misure. `animateFirst` (di serie = `streaming`): anche il primo testo si rivela (risposta appena nata); falso per una risposta vecchia riaperta, già letta. Un testo che non arriva a pezzi (una nota) lascia `streaming = false`: nessuna sfumatura.
-  I blocchi presenti alla prima composizione sono «già letti»; quelli che nascono dopo, mentre il testo arriva, si rivelano parola per parola (anche le voci di elenco aggiunte).
+  I blocchi presenti alla prima composizione sono «già letti»; quelli che nascono dopo, mentre il testo arriva (o insieme al «fatto», M7), si rivelano carattere per carattere (anche le voci di elenco aggiunte). Il pallino, il numero o la casella di una voce **arrivano col primo carattere della voce** (M7: prima comparivano nitidi accanto a parole ancora in arrivo). Solo l'ultimo blocco può finire a metà parola: l'ultima parola degli altri non aspetta niente. `arrival` (M7) passa al testo l'arrivo scelto dall'app: il ritardo (`lagMillis`, per avere i blocchi già calcolati quando il testo appare) e l'uscita di un blocco che cambia.
 - **Titoli: due misure di serie**, non sei (`#`/`##` = `titleMedium` semigrassetto, dal `###` `titleSmall`): in una risposta un titolo separa i paragrafi, non costruisce una gerarchia; `## Estate` a 45 sp in mezzo a una chat è un cartello. Una nota o un
   changelog vuole la gerarchia: `style(headings = documentHeadings())` (`titleLarge`, `titleMedium`, `titleSmall`, `bodyLarge` semigrassetto; l'ultima vale anche per i livelli più profondi).
 - **Codice**: etichetta in testa (la lingua o `strings.codeLabel`), tasto «copia» (clipboard, poi «copiato» per 1,6 s), testo monospaziato che **scorre in orizzontale** invece di essere tagliato (`softWrap = false`: una riga tagliata a metà non è codice, è un'immagine di codice).
@@ -415,14 +415,14 @@ Una risposta che arriva: `FluidMarkdown(text, streaming = streaming, animateFirs
 
 **Cos'è.** Testo che *arriva*: le parole nuove sfumano dentro, quelle già viste restano ferme. Un unico `Text`, un solo layout; la sfumatura è una maschera `DstOut` sui glifi delle parole nuove, in un layer fuori schermo acceso **solo mentre c'è qualcosa da rivelare**.
 
-**Firma essenziale.** `FluidRevealingText(text: AnnotatedString, style: TextStyle, color: Color, maxLines, overflow, revealMillis = FluidRevealMillis /* 260 dalla 4.0 */, rewriteMillis = FluidRewriteMillis /* 120 */, softWrap = true, animateFirst = false, reveal = true, arrival = FluidTextArrival.Streaming)`.
+**Firma essenziale.** `FluidRevealingText(text: AnnotatedString, style: TextStyle, color: Color, maxLines, overflow, revealMillis = FluidRevealMillis /* 400 veri dal 28/11, M7 */, rewriteMillis = FluidRewriteMillis /* 120 */, softWrap = true, animateFirst = false, reveal = true, arrival = FluidTextArrival.Streaming)`.
 
-**Dalla 4.0 (F8.1) le parole arrivano sfocate e una dopo l'altra** (la nota di Alessio: «non tutto insieme ma gradualmente, col blur»): è il primitivo del testo che arriva, descritto sotto in «Testo e numeri in movimento». `FluidMarkdown(streaming = true)` e quindi la bolla dell'assistente di `engine-ai-ui` lo usano già, senza una riga cambiata. `arrival = FluidTextArrival.Fade` torna alla sola dissolvenza di prima.
+**Dalla 4.0 il testo arriva sfocato, un pezzo dopo l'altro; dal 28/11 (M7) carattere per carattere** (le note di Alessio: «non tutto insieme ma gradualmente, col blur»; «non parola per parola ma carattere per carattere, circa 400 ms come Apple»): è il primitivo del testo che arriva, descritto sotto in «Testo e numeri in movimento». `FluidMarkdown(streaming = true)` e quindi la bolla dell'assistente di `engine-ai-ui` lo usano già, senza una riga cambiata. `arrival = FluidTextArrival.Fade` torna alla sola dissolvenza di prima.
 
-**Comportamento.** Solo alfa (un `Text` già impaginato non può spostare una parola). I «token» sono le sequenze massimali di non-spazio; si tiene il prefisso comune col testo precedente e ciò che segue nasce in attesa. Se il nuovo testo diverge **prima** della
+**Comportamento.** I «token» sono i grafemi (di serie) o le sequenze massimali di non-spazio (parole, righe); si tiene il prefisso comune col testo precedente e ciò che segue nasce in attesa. Il carattere vero resta nascosto finché non è a fuoco e si disegna una volta sola, nella sua copia sfocata che sale di un soffio: un `Text` già impaginato non sposta i suoi glifi, ma la copia sì. Se il nuovo testo diverge **prima** della
 fine del vecchio è una **riscrittura** (il riconoscitore che cambia idea, il modello che chiude un `**`): la coda dalla divergenza rinasce, più veloce (120 ms, perché al posto della parola vecchia ce n'è già una nuova da leggere). Una parola tagliata («Prima» poi «vera»)
 tiene la testa e fa nascere solo la coda, così i pezzi di parola non lampeggiano a ogni chunk. Il **primo testo mai visto non si anima** (riapertura di una chat) salvo `animateFirst`. `reveal = false`: un `Text` come un altro, **stesso nodo**, quindi nessun rifacimento di layout
-quando passa da «arriva» a «è arrivato». Movimento ridotto: durate zero, tutto compare com'è. L'orologio è un `LaunchedEffect` che gira solo finché c'è lavoro e scrive in uno stato letto solo nel disegno: invalida il disegno, non ricompone.
+quando passa da «arriva» a «è arrivato», e i caratteri già in volo **finiscono il loro arrivo** (M7: prima si chiudevano in un fotogramma a ogni fine risposta). Movimento ridotto: tutto compare com'è, anche ciò che stava arrivando. L'orologio è un `LaunchedEffect` che gira solo finché c'è lavoro e scrive in uno stato letto solo nel disegno: invalida il disegno, non ricompone.
 
 ### `FluidSpokenText`
 
@@ -456,7 +456,7 @@ accende mentre il testo sta arrivando, le parole in attesa entrano subito (R2). 
 | ho bisogno di… | uso |
 |---|---|
 | un numero che cambia (saldo, contatore, percentuale, media) | `FluidNumericText(text, value)` o `FluidNumericText(value)` |
-| un testo che arriva da un modello, parola per parola | `FluidMarkdown(streaming = true)` o `FluidRevealingText` (sfocati di serie) |
+| un testo che arriva da un modello, carattere per carattere | `FluidMarkdown(streaming = true)` o `FluidRevealingText` (sfocati di serie) |
 | un testo che compare intero o cambia, riga per riga | `FluidArrivingText(text)` |
 | un paragrafo lungo chiuso a N righe con «altro» | `FluidExpandableText(text, collapsedMaxLines = 3)` |
 | il tempo che manca, da cronometro | `FluidTimerText(endsAt)`; in una capsula con l'anello `FluidCountdownBadge(endsAt, total = …)` |
@@ -506,26 +506,52 @@ decimali che cambia il corpo si allinea comunque da destra.
 ### Il testo che arriva: `FluidTextArrival`, `FluidArrivingText`
 
 **Cos'è.** Il primitivo riusabile del testo che arriva, per il testo che si espande **e** per il testo generato da PampAI:
-un pezzo alla volta (`FluidTextArrivalUnit.Word` o `FluidTextArrivalUnit.Line`), sfocato che si mette a fuoco.
+un pezzo alla volta (`FluidTextArrivalUnit.Character` di serie, `Word` o `Line`), sfocato che si mette a fuoco e sale di un
+soffio.
 
-**Firma essenziale.** `FluidTextArrival(unit, staggerMillis, maxSpreadMillis, blur = true, peakBlur = 0.20f)` con i preset
-`FluidTextArrival.Streaming` (parole, passo 24 ms, al più 200 ms indietro), `FluidTextArrival.Lines` (righe, passo 55 ms, al
-più 440 ms) e `FluidTextArrival.Fade` (la dissolvenza di prima); `FluidArrivingText(text, modifier, style, color, animateFirst = true, arrival = FluidTextArrival.Lines)`.
+**Firma essenziale.** `FluidTextArrival(unit = Character, staggerMillis = 16, maxSpreadMillis = 200, blur = true, peakBlur = 0.20f, lagMillis = 16, exit = FluidTextExit.Blur)`
+con i preset `FluidTextArrival.Streaming` (caratteri, passo 16 ms, al più 200 ms indietro), `FluidTextArrival.Lines` (righe,
+passo 55 ms, al più 440 ms) e `FluidTextArrival.Fade` (la dissolvenza ferma di prima); `FluidTextExit.Blur` / `Cut`;
+`FluidArrivingText(text, modifier, style, color, animateFirst = true, arrival = FluidTextArrival.Lines)`.
 
-**Comportamento.** Un `Text` solo e un layout solo, come `FluidRevealingText`: i pezzi che arrivano sono nascosti dalla
-maschera sui loro riquadri e ridisegnati come un fantasma sfocato che si mette a fuoco sulla parola vera: il testo stesso,
-ritagliato sulle parole che arrivano, in al più sei livelli sfocati alti quanto il paragrafo (le parole raggruppate per
-quanto sono ancora nascoste). **Come Apple, all'inizio si vede solo il fantasma sfocato** (F8.1b, scelta di Alessio del 24
-novembre 2026): σ fino a 0,20 dell'altezza delle maiuscole (sulla tavola WWDC24 Apple ha 0,14 al primo fotogramma visibile
-e 0,06 a metà), il testo nitido entra solo nella seconda metà dell'arrivo. Il tempo resta svelto: 260 ms a parola, 380 a
-riga. Nessun livello per parola e nessun livello a tutto schermo; i livelli e il layer fuori schermo
-del testo ci sono solo mentre qualcosa arriva. I pezzi di uno stesso arrivo nascono **uno dopo l'altro**, di un passo; il passo non si accumula (un pezzo aspetta al
-più il ritardo massimo) e **l'ordine resta**, anche fra due arrivi vicini. `FluidArrivingText` fa arrivare il testo nuovo dal
-primo carattere diverso; ciò che resta uguale non si muove.
+**Comportamento (M7, 28 novembre 2026).** Il riferimento è l'effetto di comparsa del testo di Apple (WWDC24 10151,
+`AppearanceEffectRenderer`, un glifo alla volta), con le scelte di Alessio:
+- **Carattere per carattere.** Ogni grafema ha la sua nascita, nell'ordine (le parole di F8.1 restano con `Word`).
+- **400 ms veri a carattere, come Apple.** Opacità `easeIn(1,4 · t)` (piena a 286 ms), sfocatura `0,20 · maiuscola ·
+  easeIn(1 − t)`, con `t` il **tempo lineare**: fino a M7 le soglie si applicavano dopo una curva «expo», e i «260 ms» di una
+  parola erano ~65 veri. Le righe: 380 ms veri.
+- **Una copia sola.** Il carattere vero resta nascosto finché non è a fuoco; in volo si vede solo la sua copia sfocata, con la
+  sua opacità. Fino a M7 c'erano due copie (nitida e sfocata) e a metà la parola era più scura di quella finita.
+- **Sale di un soffio, non scende**: parte 0,1 del corpo sotto il suo posto (4–5 px a 16 sp sul telefono) e sale con una
+  molla senza rimbalzo (0,35 s). Apple la fa scendere dalla discesa del carattere; Alessio la vuole che sale.
+- **Chi aspetta non si vede.** Un carattere non ancora nato non si disegna (fino a M7 le parole in attesa erano già grigie).
+- **In ordine, a distanze uguali.** Al più un carattere ogni 16 ms; se ne arrivano tanti, il passo si stringe perché ognuno
+  esca entro 200 ms dal suo arrivo (un pezzo di 60 caratteri non nasce più tutto insieme in fondo).
+- **Il ritardo, scelto dall'app** (`lagMillis`): il testo mostrato resta un poco indietro rispetto a quello arrivato. Di serie
+  16 ms; in più, finché il testo arriva, **l'ultima parola a metà aspetta la sua fine** (al più 200 ms), così non compare su
+  una riga per saltare sull'altra. PampAI può chiedere 300 ms per avere il Markdown già calcolato quando il testo appare.
+- **Il testo che cambia, scelto dall'app** (`exit`): di serie il vecchio **esce sfocandosi** (con le curve di chi esce nel
+  contenuto che cambia identità di R7, `FluidTextMotion.exitOpacity` ed `exitBlur`: sfocato al massimo a 150 ms, sparito a
+  200; dal primo carattere diverso e fin dove si vedeva) mentre entra il nuovo; `FluidTextExit.Cut` lo fa sparire di colpo (una
+  risposta rigenerata).
+- **La fine non scatta.** `reveal` falso non chiude i caratteri in volo; il testo arrivato insieme al «fatto» arriva come gli
+  altri. Solo «Riduci movimento» mette tutto dentro subito.
 
-**Trappole.** La sfocatura vuole Android 12 (`RenderEffect`): sotto resta la dissolvenza. Non si disegna la sagoma dei
-glifi: `TextLayoutResult.getPathForRange` dà il riquadro della selezione (il primo giro sul Tab S9 ha mostrato rettangoli
-al posto delle lettere sfocate), quindi il fantasma è sempre il testo vero, coi colori dei suoi link.
+**Il disegno.** Un `Text` solo e un layout solo. Il testo vero si disegna fino al primo carattere non ancora a fuoco (due
+ritagli rettangolari). I caratteri in volo si raggruppano per gradino di sfocatura (al più 6, fitti vicino al nitido e larghi in alto, sulla radice di σ):
+ogni gruppo è un livello **piccolo**, grande quanto le sue righe più il margine della sfocatura, spostato della salita del
+suo gradino, con l'opacità di ogni carattere stampata in `DstIn` sulla sua cella. Niente ritagli a path (le maschere della
+CPU), niente layer fuori schermo grande quanto il paragrafo (che tagliava l'alone sopra la prima riga e sotto l'ultima), e
+`Layout.draw` di Android disegna solo le righe che toccano il ritaglio. Il costo è misurato in `M7TextCostTest`. I livelli ci
+sono solo mentre qualcosa arriva; da fermo il testo non ridisegna. `FluidArrivingText` fa arrivare il testo nuovo dal primo
+carattere diverso; ciò che resta uguale non si muove.
+
+**Trappole.** La sfocatura vuole Android 12 (`RenderEffect`): sotto restano la dissolvenza e la salita. Non si disegna la
+sagoma dei glifi: `TextLayoutResult.getPathForRange` dà il riquadro della selezione (il primo giro sul Tab S9 ha mostrato
+rettangoli al posto delle lettere sfocate), quindi la copia è sempre il testo vero, coi colori dei suoi link. Le celle sono
+orizzontali per riga: una riga che mescola testo da sinistra a destra e da destra a sinistra può mostrare per un attimo una
+cella spostata. L'inchiostro di un glifo che esce dalla sua riga (un accento alto con l'interlinea stretta) si vede quando il
+carattere è a fuoco, non durante l'arrivo.
 
 ### `FluidExpandableText`: il testo che si espande
 

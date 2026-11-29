@@ -22,7 +22,7 @@ Catalogo completo delle firme: [`../api/revisions.md`](../api/revisions.md).
 
 | ho bisogno di… | uso |
 |---|---|
-| il foglio del confronto, nato dal tasto che segnala il conflitto | `FluidVersionChoiceSheet(choice, onDecision, onDismissRequest, source)` |
+| il confronto, dal tasto che segnala il conflitto (sul tablet un popover che nasce dal tasto, sul telefono un foglio dal basso) | `FluidVersionChoiceSheet(choice, onDecision, onDismissRequest, source)` |
 | il contenuto del foglio in una superficie mia | `FluidVersionChoicePane(choice, onDecision, onDismissRequest)` |
 | i passaggi diversi di due testi, per mostrarli altrove | `fluidVersionExcerpts(versions)` (pura; per i testi lunghi fuori dal thread principale) |
 | l'ora di una versione come la dice il foglio | `fluidVersionTime(millis, zone, locale, today)` |

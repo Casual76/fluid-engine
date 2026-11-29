@@ -216,6 +216,8 @@ internal fun buildMenuTrace(
   /** Il fondo della traccia al posto di quello della scena (il lato scuro). */
   background: Map<String, Any?>? = null,
   variant: MenuTraceVariant? = null,
+  /** Fin dove l'ancora irrigidisce la goccia, se diversa da quella del viaggio (M6: `TempiDeiMenuTracceTest`). */
+  dropReachDp: Float? = null,
 ): MenuBuilt {
   val d = scene.density
   val fps = scene.fps
@@ -309,12 +311,14 @@ internal fun buildMenuTrace(
   )
   if (variant?.threePhase == true) journey.retarget(1f)
   journey.install(physics)
+  if (dropReachDp != null) physics.dropAnchorReachDp = dropReachDp
   // Come l'host (`FluidMenuLayer`): la copertura della capsula dalla sagoma disegnata.
   journey.groupCover = { anchor.groupBounds?.let { fluidMenuGroupFaceCover(physics.ensurePlan().bounds, it) } ?: 1f }
   val born = journey.born
   val group = variant?.grouped == true
-  // L'orologio della nascita (`FluidMenuJourney.openBirth`): il progresso sul profilo di Apple, la messa a fuoco del tasto
-  // lineare in 270 ms, quella del gruppo in 334 ms come il contestuale.
+  // L'orologio della nascita (`FluidMenuJourney.openBirth`): il progresso sul profilo di Apple al passo del tasto o del gruppo
+  // (M6: fermi tutti e due a 550 ms), la messa a fuoco lineare in 270 ms per tutti e due (il gruppo legge i token del
+  // contestuale, che da M6 sono quelli del tasto).
   fun bornProgress(ms: Double): Float = fluidMenuBirthProgress(group, ms.toFloat())
   fun bornFocus(ms: Double): Float = if (group) {
     FluidContextFocusEasing.transform((ms / FluidContextFocusMillis).toFloat().coerceIn(0f, 1f))

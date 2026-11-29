@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidContextBirth
+import dev.antigravity.fluidengine.ui.fluid.FluidContextBirthProfile
 import dev.antigravity.fluidengine.ui.fluid.FluidContextFocusEasing
 import dev.antigravity.fluidengine.ui.fluid.FluidContextFocusMillis
 import dev.antigravity.fluidengine.ui.fluid.FluidContextScrimLevel
@@ -210,7 +211,11 @@ internal object F5a4ContextTraces {
 
   private fun Rect.px() = Rect(left * D, top * D, right * D, bottom * D)
 
-  fun build(level: FluidContextScrimLevel, dark: Boolean, corrected: Boolean = false): ContextBuilt {
+  /**
+   * @param dropReachDp fin dove l'ancora irrigidisce la goccia del menu, se diversa da quella di serie (M6: le varianti della
+   *   goccia al passo nuovo, `TempiDeiMenuTracceTest`). Null: quella dell'engine, come prima.
+   */
+  fun build(level: FluidContextScrimLevel, dark: Boolean, corrected: Boolean = false, dropReachDp: Float? = null): ContextBuilt {
     val look: FluidScrimLook = level.look
     val palette = TodayPalette(dark)
     val host = Size(HostDp.width * D, HostDp.height * D)
@@ -276,6 +281,8 @@ internal object F5a4ContextTraces {
 
     // Il menu: dalla goccia appesa alla card, sotto il dito.
     val menuPhysics = physics()
+    // Come `FluidMenuLayer.installMenuTravel`: con la nascita del contestuale la goccia della graffetta (M6, 160 dp).
+    if (corrected) menuPhysics.dropAnchorReachDp = dropReachDp ?: FluidContextBirthProfile.DropReachDp
     val journey = FluidMenuJourney()
     journey.prepare(
       anchor = null,

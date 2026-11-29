@@ -11,22 +11,100 @@ package dev.antigravity.fluidengine.ui.fluid
  */
 object FluidTextMotion {
   /**
-   * Quanto ci mette una parola che arriva a mettersi a fuoco: **260 ms**. A occhio il 23 novembre 2026 (nota di Alessio
-   * «col blur»): i 180 ms della sola alfa (F3.2) bastavano a una dissolvenza, non lasciano vedere la messa a fuoco. È
-   * il tempo di [FluidRevealMillis].
+   * Quanto ci mette **ogni carattere** che arriva a mettersi a fuoco: **400 ms veri**, come Apple. È `elementDuration`
+   * dell'effetto di comparsa del testo di WWDC24 10151 («Create custom visual effects with SwiftUI», 14:01,
+   * `AppearanceEffectRenderer`, un glifo alla volta), scelta di Alessio del 28 novembre 2026 (M7: «carattere per
+   * carattere, circa 400 ms come Apple»). Il tempo è lineare: le curve di [ArrivalEasing] si calcolano sul tempo, non su
+   * una maschera già curvata (fino a M7 i «260 ms» di una parola erano ~65 ms veri). È il tempo di [FluidRevealMillis].
+   */
+  const val ArrivalMillis: Int = 400
+
+  /**
+   * Il passo fra due caratteri dello stesso pezzo, quando non c'è fretta: **16 ms** (circa 60 caratteri al secondo, due
+   * fotogrammi a 120 Hz). A occhio il 28 novembre 2026 (M7). Con un modello più veloce il passo si stringe da solo, perché
+   * ogni carattere esce al più [ArrivalSpreadMillis] dopo il suo arrivo, in ordine e a distanze uguali.
+   */
+  const val CharStaggerMillis: Int = 16
+
+  /**
+   * Il ritardo massimo di un carattere dietro al testo arrivato: **200 ms**, quello delle parole di F8.1. I caratteri in
+   * attesa escono a distanze uguali fra adesso e la loro scadenza: un pezzo di 60 caratteri non nasce tutto insieme in
+   * fondo alla finestra (F8.1 lo faceva dalla nona parola in poi), ma uno dopo l'altro.
+   */
+  const val ArrivalSpreadMillis: Int = 200
+
+  /**
+   * Quanto il testo mostrato resta indietro rispetto a quello arrivato, di serie: **16 ms**, «qualche millisecondo» (scelta
+   * di Alessio del 28 novembre 2026). È il tempo per impaginare il testo nuovo prima di mostrarlo; in più l'ultima parola,
+   * se è a metà, aspetta la sua fine ([TailHoldMillis]), così non compare su una riga per saltare sull'altra. L'app ne
+   * può chiedere di più con [FluidTextArrival.lagMillis] (PampAI, per avere il Markdown già calcolato quando appare).
+   */
+  const val ArrivalLagMillis: Int = 16
+
+  /**
+   * Quanto aspetta al più l'ultima parola a metà (un pezzo che finisce dentro una parola) prima di comparire lo stesso:
+   * **200 ms**, il ritardo massimo. Un modello manda il pezzo dopo in 30–110 ms; se tace (uno strumento, una pausa) la
+   * parola esce comunque, e solo allora potrebbe andare a capo dopo essere apparsa.
+   */
+  const val TailHoldMillis: Int = 200
+
+  /**
+   * La curva dell'arrivo: `UnitCurve.easeIn` di SwiftUI, la cubica (0,42; 0; 1; 1) del codice di Apple
+   * (`AppearanceEffectRenderer`): opacità `easeIn(1,4 · t)` (piena a 0,71 del tempo, 286 ms), sfocatura
+   * `picco · easeIn(1 − t)` (scende continua fino alla fine), con `t` il tempo lineare dell'arrivo.
+   */
+  val ArrivalEasing: androidx.compose.animation.core.Easing = androidx.compose.animation.core.CubicBezierEasing(0.42f, 0f, 1f, 1f)
+
+  /** Quanto corre l'opacità rispetto al tempo: **1,4**, dal codice di Apple (`easeIn.value(at: 1.4 * progress)`). */
+  const val ArrivalOpacityRate: Float = 1.4f
+
+  /**
+   * Di quanto **sale** un carattere che arriva, in frazione del corpo: **0,1** (4–5 px a 16 sp sul telefono). Apple lo fa
+   * scendere dalla discesa del carattere (`translationY` da `−descent`, circa 0,21 del corpo); Alessio il 28 novembre 2026:
+   * «mentre arrivano salgono di un soffio, non scendono». Metà dell'escursione di Apple, verso l'alto.
+   */
+  const val ArrivalRise: Float = 0.1f
+
+  /**
+   * La molla della salita: risposta **0,35 s**, smorzamento 1. Apple usa `.snappy(duration: 0,35, extraBounce: 0,4)`, che
+   * supera il punto d'arrivo e torna indietro: qui senza rimbalzo, perché il carattere sale e basta (non scende). A 400 ms
+   * resta lo 0,6% dell'escursione.
+   */
+  const val ArrivalRiseResponseSeconds: Double = 0.35
+
+  /**
+   * Quanto ci mette il testo vecchio a uscire sfocandosi mentre entra il nuovo ([FluidTextExit.Blur]): **300 ms**, il T del
+   * contenuto che cambia identità di R7 ([GlassContentDefaults.DurationMs]), con le sue curve ([exitOpacity], [exitBlur]).
+   */
+  const val ExitMillis: Int = 300
+
+  /**
+   * L'opacità del testo che esce a [progress] di [ExitMillis] (0 → 1): quella di chi esce nel contenuto che cambia identità
+   * di R7 (1 → 0,75 a 0,3 T, 0,35 a 0,47 T, zero a 0,66 T), così il vecchio è già sfocato e leggero quando il nuovo si
+   * legge. Senza sfocatura ([blurred] falso, prima di Android 12) il vecchio è via a 0,45 T: un attimo vuoto vale meno di
+   * due testi leggibili uno sopra l'altro. Il primo giro di M7 usava l'arrivo all'indietro, e fra 160 e 250 ms i due testi
+   * si leggevano tutti e due.
+   */
+  fun exitOpacity(progress: Float, blurred: Boolean = true): Float =
+    GlassContentCurves.alpha(GlassContentRole.Exit, progress, blurAvailable = blurred)
+
+  /** La sfocatura del testo che esce, in frazione del picco: sale fino al massimo a metà di [ExitMillis] e lì resta (R7). */
+  fun exitBlur(progress: Float): Float = GlassContentCurves.blur(GlassContentRole.Exit, progress)
+
+  /**
+   * Quanto ci mette una parola a mettersi a fuoco con [FluidTextArrivalUnit.Word]: **260 ms**, a occhio il 23 novembre
+   * 2026 (F8.1). Dal 28 novembre (M7) il testo arriva carattere per carattere in [ArrivalMillis]; questo tempo resta per i
+   * segni che entrano svelti (il calendario).
    */
   const val WordArrivalMillis: Int = 260
 
   /**
-   * Il passo fra due parole dello stesso pezzo che arriva: **24 ms**, a occhio il 23 novembre 2026. Un modello manda le
+   * Il passo fra due parole con [FluidTextArrivalUnit.Word]: **24 ms**, a occhio il 23 novembre 2026. Un modello manda le
    * parole a pezzi di 3–10: senza passo un pezzo comparirebbe tutto insieme, ed è proprio quello che Alessio non vuole.
    */
   const val WordStaggerMillis: Int = 24
 
-  /**
-   * Il ritardo massimo di una parola dietro al testo che arriva: **200 ms**, a occhio il 23 novembre 2026. Il passo non
-   * deve accumularsi: con un modello veloce le parole restano al più 200 ms indietro, e restano nell'ordine.
-   */
+  /** Il ritardo massimo di una parola con [FluidTextArrivalUnit.Word]: **200 ms**, a occhio il 23 novembre 2026. */
   const val WordSpreadMillis: Int = 200
 
   /**
@@ -48,22 +126,11 @@ object FluidTextMotion {
    * il titolo che arriva): adattando una gaussiana sulla prima parola, Apple ha σ ≈ 0,14 al primo fotogramma visibile e
    * ≈ 0,06 a metà dell'arrivo. Noi partiamo un poco più forte. Prima era 0,15, la σ del contenuto di R7.
    *
-   * Conta anche *chi si vede*: in Apple, finché la lettera non è quasi a fuoco, si vede solo la versione sfocata. Per questo
-   * il testo nitido entra nella seconda metà dell'arrivo ([ArrivalSharpFrom]) e il fantasma sfocato regge la prima.
+   * Conta anche *chi si vede*: in Apple c'è **una copia sola** del glifo, che diventa visibile e nitida insieme. Dal 28
+   * novembre 2026 (M7) anche qui: il carattere vero resta nascosto finché non è a fuoco, e si vede solo nella sua copia
+   * sfocata (prima c'erano due copie, una nitida e una sfocata, e a metà il testo era più scuro di quello finito).
    */
   const val ArrivalPeakBlur: Float = 0.20f
-
-  /**
-   * Da dove (in frazione dell'arrivo, dopo la curva) comincia a vedersi il testo nitido: **0,4**; è pieno a 0,9. Prima c'è
-   * solo il fantasma sfocato. Dalla tavola WWDC24 (F8.1b, 24 novembre 2026): l'opacità sale a 0,5 con σ ancora a metà.
-   */
-  const val ArrivalSharpFrom: Float = 0.4f
-
-  /** Dove il testo nitido è pieno: **0,9** (F8.1b, sulla stessa tavola). */
-  const val ArrivalSharpTo: Float = 0.9f
-
-  /** Dove il fantasma sfocato è già pieno: **0,35** dell'arrivo; poi lascia il posto al nitido da 0,5 a 0,95 (F8.1b). */
-  const val ArrivalGhostFull: Float = 0.35f
 
   /** L'altezza delle maiuscole di Inter in frazione del corpo: 0,727 (dai dati del carattere, `capHeight / unitsPerEm`). */
   const val CapHeight: Float = 0.727f

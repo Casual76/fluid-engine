@@ -104,6 +104,8 @@ internal fun DetectedTextContent(
   modifier: Modifier = Modifier,
   animateFirst: Boolean = false,
   reveal: Boolean = false,
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
+  holdTail: Boolean = reveal,
 ) {
   val context = LocalContext.current
   val locale = detection.locale ?: LocalConfiguration.current.locales[0] ?: Locale.getDefault()
@@ -224,14 +226,22 @@ internal fun DetectedTextContent(
     }
   }
   CompositionLocalProvider(LocalViewConfiguration provides if (values.isEmpty()) platformView else inlineHitView) {
-    FluidRevealingText(
+    FluidRevealingTextCore(
       text = marked,
       style = style,
       color = color,
       modifier = modifier.then(gestures),
+      maxLines = Int.MAX_VALUE,
+      overflow = TextOverflow.Clip,
       onTextLayout = { geometry.layout = it },
+      revealMillis = FluidRevealMillis,
+      rewriteMillis = FluidRewriteMillis,
+      softWrap = true,
       animateFirst = animateFirst,
       reveal = reveal,
+      arrival = arrival,
+      rewriteArrives = false,
+      holdTail = holdTail,
     )
   }
 }

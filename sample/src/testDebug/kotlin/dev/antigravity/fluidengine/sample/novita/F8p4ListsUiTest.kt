@@ -713,8 +713,23 @@ class F8p4ListsUiTest {
 
   @Test
   fun `un tocco su un segmento porta il pager e la pillola, e TalkBack dice le schede`() {
+    // Un servizio di accessibilità acceso, prima di setContent (come in F7p31cControlsRecheckTest).
+    val manager = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+      .getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    shadowOf(manager).setEnabled(true)
+    shadowOf(manager).setTouchExplorationEnabled(true)
     showPager()
-    val target = compose.onNode(hasText("Assenze"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+    // M5 (unione R9, 29/11): l'inchiostro in volo della barra (`TabBarFlightInk`, i glifi e i titoli che volano quando la
+    // barra si piega) resta composto anche a riposo, invisibile, per non comporlo nel fotogramma più caro della piega.
+    // Sta sotto `clearAndSetSemantics`: TalkBack non lo riceve, ma l'albero non unito delle prove ha un secondo «Assenze»
+    // fuori dallo schermo. Il bersaglio è il segmento che TalkBack sente; qui sotto, che lo senta una volta sola.
+    val target = compose.onNode(hasText("Assenze")).fetchSemanticsNode().boundsInRoot.center
+    val provider = checkNotNull(view.accessibilityNodeProvider) { "il fornitore di accessibilità di Compose" }
+    val heard = compose.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("ogni nodo") { true }, useUnmergedTree = true)
+      .fetchSemanticsNodes().mapNotNull { provider.createAccessibilityNodeInfo(it.id) }
+    for (name in listOf("Voti", "Note", "Assenze")) {
+      assertEquals("TalkBack sente «$name» una volta sola", 1, heard.count { "${it.text} ${it.contentDescription}".contains(name) })
+    }
     tap(target)
     advance(1500)
     assertEquals(2, pager.selectedPage)

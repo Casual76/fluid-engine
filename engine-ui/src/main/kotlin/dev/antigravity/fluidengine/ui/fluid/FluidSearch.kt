@@ -6,6 +6,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.text.input.ImeAction
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
@@ -170,6 +171,25 @@ data class FluidComposerSlots(
   val voiceLine: (@Composable () -> Unit)? = null,
   val halo: FluidComposerHalo? = null,
 )
+
+/**
+ * Il vassoio degli allegati del composer ([FluidComposerSlots.attachments]) visto da chi ci sta dentro (F8.27c,
+ * 28/11/2026).
+ */
+object FluidComposerTray {
+  /**
+   * **Lo spazio di vetro che un elemento del vassoio vuole sopra di sé.** L'elemento mette questa riga dove deve arrivare il
+   * vetro, sopra il suo bordo alto (un valore negativo: −16 dp vuol dire 16 dp di vetro sopra); il campo del composer la
+   * legge dal contenuto del vassoio e ne alza il margine alto, di serie 6 dp, quanto basta. Senza la riga il vassoio è
+   * quello di sempre; fra più elementi vale il più alto. La riga sale da sola dai figli ai genitori (una `Row`, uno
+   * scorrevole), quindi l'app non deve fare niente.
+   *
+   * La usa `FluidComposerAttachment` (engine-ai-ui): il bersaglio della X di una foto è un cerchio da 48 dp che sporge di
+   * 16 dp sopra la foto, e oltre il bordo del vetro il campo non lascia passare il tocco. Scelta di Alessio (F8.27c, 28/11):
+   * con gli allegati il campo è 10 dp più alto, così il cerchio sta tutto nel vetro.
+   */
+  val RoomAbove: HorizontalAlignmentLine = HorizontalAlignmentLine(::minOf)
+}
 
 /**
  * Dichiarazione del campo, condivisa da schermata e toolbar: F4A.2 la posa, F4B.2 ne possiede il comportamento.

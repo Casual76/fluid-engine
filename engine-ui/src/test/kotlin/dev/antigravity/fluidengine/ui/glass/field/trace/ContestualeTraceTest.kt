@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.glass.field.trace
 
 import androidx.compose.ui.geometry.Rect
 import dev.antigravity.fluidengine.ui.fluid.FluidContextScrimLevel
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace
 import dev.antigravity.fluidengine.ui.fluid.FluidContextScrimTuning
 import dev.antigravity.fluidengine.ui.fluid.fluidLiftedFrame
 import org.junit.Assert.assertEquals
@@ -109,10 +110,14 @@ class ContestualeTraceTest {
     // fotogramma: la tabella va nel rapporto, le tolleranze dicono «vicino ad Apple», non «uguale».
     val built = traces.first().second
     val panel = built.panel
-    val rows = StringBuilder("ms;vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple\n")
+    // M6: Apple al passo del contestuale (fermo a 700 ms): il fotogramma di Apple a `ms` della clip accanto al nostro a
+    // `ms / passo` ms veri, fra i due fotogrammi della traccia che lo stringono.
+    val pace = FluidMenuBirthPace.Context.toDouble()
+    val rows = StringBuilder("ms clip (ms veri);vicino banco;vicino Apple;lontano banco;lontano Apple;larghezza banco;larghezza Apple\n")
     val measured = ContestualeTraces.Apple.map { a ->
       val ms = a[0]
-      val (t, body) = built.menuOpenBounds.last { it.first <= ms + 1e-6 }
+      val t = ms / pace
+      val body = TastoTraces.boundsAt(built.menuOpenBounds, t)
       val near = (body.top - panel.top) / panel.height
       val far = (body.bottom - panel.top) / panel.height
       val width = body.width / panel.width
@@ -158,8 +163,19 @@ class ContestualeTraceTest {
       else assertTrue("larghezza a ${a[0]} ms: $width", width <= a[3] + 0.05)
       assertEquals("bordo vicino a ${a[0]} ms", a[1], near.toDouble(), 0.04)
     }
-    // Prima della nascita il menu era pieno a ~150 ms: ora a 100 ms e' meno di meta' altezza, come Apple (0,35).
-    val at100 = built.menuOpenBounds.last { it.first <= 100.0 }.second
-    assertTrue("a 100 ms il menu e' alto ${at100.height / panel.height}", at100.height / panel.height < 0.5f)
+    // Prima della nascita il menu era pieno a ~150 ms: ora a 100 ms della clip (~81 veri) e' meno di meta' altezza, come
+    // Apple (0,35).
+    val at100 = TastoTraces.boundsAt(built.menuOpenBounds, 100.1 / pace)
+    assertTrue("a 100 ms della clip il menu e' alto ${at100.height / panel.height}", at100.height / panel.height < 0.5f)
+    // M6: fermo a 700 ms veri (era 867,5): il primo fotogramma da cui il vetro resta entro 1 px della posa.
+    val end = built.menuOpenBounds.last().second
+    fun away(r: Rect) = maxOf(
+      kotlin.math.abs(r.left - end.left), kotlin.math.abs(r.top - end.top),
+      kotlin.math.abs(r.right - end.right), kotlin.math.abs(r.bottom - end.bottom),
+    )
+    val last = built.menuOpenBounds.indexOfLast { away(it.second) > 1f }
+    val still = built.menuOpenBounds.getOrNull(last + 1)?.first ?: 0.0
+    println("CONTESTUALE fermo (entro 1 px) a %.0f ms".format(still))
+    assertTrue("contestuale: fermo a $still ms", still in 500.0..760.0)
   }
 }

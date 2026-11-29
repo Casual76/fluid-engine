@@ -105,6 +105,8 @@ class F7p23GelDragTest {
     val job = SupervisorJob()
     val scope = CoroutineScope(coroutineContext.minusKey(Job) + job + Frames(testScheduler) + Scale(1f))
     val state = FluidPressState(scope, FluidPressFeedback.ExpandRound)
+    // M2: la velocità filtrata serve all'elastico della capsula di un gruppo; un tasto da solo non la calcola.
+    state.follow = FluidPressFollow.Capsule
     state.bindGel(1)
     try {
       state.touchDown(Offset(31f, 31f), 0L)

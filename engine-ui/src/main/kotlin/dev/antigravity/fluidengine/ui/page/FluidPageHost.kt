@@ -899,7 +899,7 @@ private fun Modifier.pageInputGate(state: FluidPageHostState, page: Any): Modifi
  * non raccoglie flussi legati a STARTED e non anima niente.
  */
 @Composable
-private fun CappedLifecycle(capped: Boolean, content: @Composable () -> Unit) {
+internal fun CappedLifecycle(capped: Boolean, content: @Composable () -> Unit) {
   val parent = LocalLifecycleOwner.current
   val owner = remember(parent) { CappedLifecycleOwner(parent, capped) }
   DisposableEffect(owner) {

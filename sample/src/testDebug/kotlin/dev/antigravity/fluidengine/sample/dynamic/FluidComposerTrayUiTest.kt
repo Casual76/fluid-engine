@@ -92,6 +92,15 @@ class FluidComposerTrayUiTest {
     // suite, con l'orologio fermo, senza di lei il vassoio restava col solo chip del modello.
     Snapshot.sendApplyNotifications()
     advance(1_500)
+    // Il PDF è un tasto (apre) solo quando il suo file è copiato nella cartella dell'app: la scena lo prepara in sottofondo
+    // (Dispatchers.IO), a tempo vero. Si aspetta, come in F8p27bAttachmentTapUiTest (F8.27c: col PC carico, a 360 dp il
+    // file non era ancora pronto dopo 1,5 s dell'orologio della prova, e la prova cadeva).
+    var tries = 0
+    while (compose.onAllNodes(pdf, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() && tries++ < 200) {
+      Snapshot.sendApplyNotifications()
+      advance(32)
+      Thread.sleep(25)
+    }
     // Il vassoio vero nell'albero non unito: in quello unito il raggio di scorrimento sale al campo (un tasto che unisce i
     // figli), che è alto quanto la riga del testo, mentre il vassoio cresce sopra di lui.
     val tray = compose.onNode(

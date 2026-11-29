@@ -35,6 +35,19 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.semantics.onLongClick as semanticsOnLongClick
+import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
+import dev.antigravity.fluidengine.ui.fluid.FluidPressFollow
+import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
+import dev.antigravity.fluidengine.ui.fluid.FluidPressState
+import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidButtonGesture
+import dev.antigravity.fluidengine.ui.fluid.fluidButtonKeys
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassDriven
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.fluid.FluidToolbarSplitKind
 import dev.antigravity.fluidengine.ui.fluid.FluidToolbarSplitType
 import dev.antigravity.fluidengine.ui.fluid.FluidUndoCountdown
@@ -58,6 +71,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassContentBlurRadiusPx
 import dev.antigravity.fluidengine.ui.fluid.glassContentSigmaPx
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassQualifiedId
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassSoftMaterialize
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassCenterMaterialize
 import dev.antigravity.fluidengine.ui.fluid.currentFluidGlassContainer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -109,6 +123,7 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.max
 import dev.antigravity.fluidengine.ui.fluid.FluidBadge
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
+import dev.antigravity.fluidengine.ui.fluid.FluidCompactAdaptation
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidTintedGlassColorOf
@@ -265,17 +280,25 @@ class FluidToolbarScope internal constructor() {
     menu: (() -> List<FluidContextAction>)? = null,
     /**
      * Il titolo come sorgente di un **pannello** con un contenuto dell'app (le località, con la ricerca e la lista): un
-     * popover dal titolo (F5B.1), che sotto i 600 dp si adatta a foglio dal titolo. [FluidTitlePanelScope.dismiss] lo
+     * popover dal titolo (F5B.1); sotto i 600 dp lo decide [panelCompactAdaptation]. [FluidTitlePanelScope.dismiss] lo
      * chiude. Al posto di [menu].
      */
     panel: (@Composable FluidTitlePanelScope.() -> Unit)? = null,
     /** Che cosa fa il titolo, per TalkBack («Cambia account»), quando è un selettore; null: il nome del titolo e basta. */
     selectorHint: String? = null,
+    /**
+     * M1 · Il [panel] su un telefono (sotto i 600 dp). [FluidCompactAdaptation.Sheet], di serie: un foglio che sale dal
+     * basso, a metà e a tutta altezza, come ogni foglio (il pannello può essere alto, e sul telefono il foglio gli dà
+     * spazio). [FluidCompactAdaptation.Popover]: il popover che nasce dal titolo e ci rientra, come sul tablet (è un
+     * pop-up: la nascita dal titolo è sua). Scelta di Alessio del 28/11/2026: «dipenderà dall'app, un foglio dal basso
+     * di default». Sopra i 600 dp il pannello è sempre il popover dal titolo.
+     */
+    panelCompactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
   ) {
     titleMode = mode
     if (subtitle != null) this.subtitle = subtitle
     require(menu == null || panel == null) { "il titolo apre un menu o un pannello, non tutti e due" }
-    titleSelector = if (menu == null && panel == null) null else FluidTitleSelector(menu, panel, selectorHint)
+    titleSelector = if (menu == null && panel == null) null else FluidTitleSelector(menu, panel, selectorHint, panelCompactAdaptation)
   }
 
   /** Il sottotitolo: sotto il titolo grande e, agganciato, sotto quello della barra. Null: nessuno. */
@@ -1650,13 +1673,13 @@ private fun FluidToolbarTravellingButton(
     val base = (if (rtl) widthPx - this.size.width else 0f) + localCenter
     translationX = x - base
     alpha = fluidToolbarTransientFaceAlpha(source, if (entry.enabled) 1f else FluidToolbarDefaults.DisabledAlpha, "travel")
-  }.then(if (touchable) Modifier.clickable(
-    interactionSource = remember { MutableInteractionSource() }, indication = null,
-    enabled = entry.enabled && entry.type?.acceptsTap != false, role = Role.Button,
-  ) {
-    haptics.play(FluidHapticEvent.Tap)
-    entry.onClick?.invoke()
-  }.semantics {
+  }.then(if (touchable) Modifier.fluidToolbarTarget(
+    // M2: anche in viaggio fra due barre il tasto tiene il dito; il suo vetro è del piano, e qui la pressione non si vede.
+    group = null, enabled = entry.enabled && entry.type?.acceptsTap != false, onClick = {
+      haptics.play(FluidHapticEvent.Tap)
+      entry.onClick?.invoke()
+    },
+  ).semantics {
     contentDescription = entry.accessibleName(labels.back, labels.close, labels.confirm)
     if (element.item.selected) selected = true
     element.item.badge?.text?.let { stateDescription = it }
@@ -1787,6 +1810,7 @@ private fun FluidToolbarGroupPiece(
     primary -> FluidGlass.Regular.tint(tintedColor(primaryEntry?.let { fluidToolbarTint(it, scheme.primary, scheme.error) } ?: scheme.primary)).interactive()
     else -> FluidGlass.Regular.interactive()
   }
+  val groupPress = rememberFluidToolbarGroupPress(surface.isInteractive, group.items.size)
   Row(
     modifier
       .then(if (menuFaces == null || leased == null) Modifier else Modifier.drawWithContent {
@@ -1799,8 +1823,9 @@ private fun FluidToolbarGroupPiece(
       })
       .fluidGlassId(glass, namespace)
       .fluidGlassTransition(fluidToolbarGlassTransition(group))
-      // F6B.10, terzo giro: la pillola compare e se ne va sul posto, con la scritta che entra ed esce sfocata (R7).
-      .then(if (fluidToolbarSoftMaterialize(group)) Modifier.fluidGlassSoftMaterialize() else Modifier)
+      // F6B.10, terzo giro: la pillola compare e se ne va sul posto, con la scritta che entra ed esce sfocata (R7). M3: gli
+      // altri vetri della barra compaiono dal centro e se ne vanno stringendosi appena (il tasto appena toccato come il «play»).
+      .then(if (fluidToolbarSoftMaterialize(group)) Modifier.fluidGlassSoftMaterialize() else Modifier.fluidGlassCenterMaterialize())
       .fluidGlassContentAnchor(when (group.side) {
         FluidToolbarSide.Leading -> FluidGlassContentAnchor.Start
         FluidToolbarSide.Center -> FluidGlassContentAnchor.Center
@@ -1808,7 +1833,9 @@ private fun FluidToolbarGroupPiece(
       })
       // Che cosa porta il vetro (F4A.5b): un tondo che cambia simbolo respira, come in Apple.
       .fluidGlassContentKey(fluidToolbarGlassContentKey(group))
-      .fluidGlass(surface, FluidCapsuleShape)
+      // M2: la pressione del vetro la guidano i bersagli dei tasti (il dito tenuto), non un inseguitore del vetro.
+      .fluidGlassDriven(surface, FluidCapsuleShape, currentGlassBackdrop(), groupPress.press)
+      .onPlaced { groupPress.glass = it }
       .then(if (keyboardVeil) Modifier.fluidKeyboardVeil(if (primary) scheme.primary else scheme.surface) else Modifier)
       .size(group.widthDp.dp, resolved.metrics.buttonWidthDp.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -1833,10 +1860,100 @@ private fun FluidToolbarGroupPiece(
           menuSource = menuSource,
           groupShared = group.sharedBackground,
           groupCount = group.items.size,
+          groupPress = groupPress,
         )
       }
     }
   }
+}
+
+/**
+ * M2 · La pressione di un gruppo della barra (F7.36, «i tasti delle barre tengono il dito»): una sola per il vetro del
+ * gruppo e per i bersagli dei suoi tasti, che la guidano col gesto dei pulsanti ([fluidToolbarTarget]). [glass] è dove
+ * sta il vetro, per portare il punto del contatto sulla capsula.
+ */
+internal class FluidToolbarGroupPress(val press: FluidPressState?) {
+  var glass: LayoutCoordinates? = null
+}
+
+/**
+ * La pressione del vetro di un gruppo ([interactive], cioè con un vetro che reagisce al dito) di [count] tasti: la capsula
+ * di un gruppo di più tasti segue il dito con l'elastico di oggi, tutta intera, come il «+» di WWDC25 219
+ * ([FluidPressFollow.Capsule]); un tasto da solo (l'indietro, un tondo, la principale) come l'engine 3
+ * ([FluidPressFollow.Button]). Le scelte di Alessio del 28/11.
+ */
+@Composable
+private fun rememberFluidToolbarGroupPress(interactive: Boolean, count: Int): FluidToolbarGroupPress {
+  val press = if (interactive) rememberFluidPressState(FluidPressFeedback.Expand) else null
+  if (press != null) SideEffect { press.follow = if (count > 1) FluidPressFollow.Capsule else FluidPressFollow.Button }
+  return remember(press) { FluidToolbarGroupPress(press) }
+}
+
+/**
+ * M2 · Il bersaglio di un tasto della barra (F7.36): **tiene il dito** come ogni pulsante dell'engine
+ * ([FluidPressGrip.HoldsFinger], il gesto di `fluidButtonGesture`). Il dito che scende su un tasto è suo fino al
+ * sollevamento: il foglio, la pagina, il ritorno col dito non partono; la pressione parte al contatto e il vetro del gruppo
+ * ([group]) cresce, si illumina e segue il dito; il click scatta anche dopo un trascinamento se il dito si alza sul tasto
+ * più 16 dp, oltre no; il click lungo ([onLongClick], i menu) scatta solo se il dito è rimasto entro lo slop.
+ *
+ * Fino alla R8 il bersaglio era un `clickable` e la pressione la guidava il vetro guardando il dito da parte
+ * (`fluidPressTracking`, che non prende niente): un foglio sotto si prendeva il dito partito da un tasto (F8.27). Le
+ * vibrazioni restano quelle della barra, nelle azioni ([onClick], [onLongClick]): il gesto non ne aggiunge.
+ */
+@Composable
+private fun Modifier.fluidToolbarTarget(
+  group: FluidToolbarGroupPress?,
+  enabled: Boolean,
+  onClick: () -> Unit,
+  onLongClick: (() -> Unit)? = null,
+  onLongClickLabel: String? = null,
+): Modifier {
+  val shared = group?.press
+  // Senza un vetro che reagisce (un tasto senza sfondo, un tasto in viaggio fra due barre) la pressione non si disegna.
+  val press = shared ?: rememberFluidPressState(FluidPressFeedback.None)
+  val currentClick by rememberUpdatedState(onClick)
+  val currentLongClick by rememberUpdatedState(onLongClick)
+  val here = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  val toGlass: (Offset) -> Offset = remember(group) {
+    { position ->
+      val glass = group?.glass
+      val target = here[0]
+      if (glass != null && target != null && glass.isAttached && target.isAttached) glass.localPositionOf(target, position)
+      else position
+    }
+  }
+  return this
+    .onPlaced { here[0] = it }
+    .then(if (enabled && shared != null) Modifier.fluidButtonKeys(shared) else Modifier)
+    .clickable(
+      interactionSource = remember { MutableInteractionSource() },
+      indication = null,
+      enabled = enabled,
+      role = Role.Button,
+      onClick = onClick,
+    )
+    .semantics {
+      if (enabled && onLongClick != null) {
+        semanticsOnLongClick(label = onLongClickLabel) {
+          currentLongClick?.invoke()
+          true
+        }
+      }
+    }
+    .then(
+      if (enabled) {
+        Modifier.fluidButtonGesture(
+          state = press,
+          playsHaptics = false,
+          onLongClick = if (onLongClick != null) ({ currentLongClick?.invoke() }) else null,
+          onClick = { currentClick() },
+          grip = FluidPressGrip.HoldsFinger,
+          toGlass = toGlass,
+        )
+      } else {
+        Modifier
+      },
+    )
 }
 
 /** La tab bar possiede già il vetro. Qui riusa i veri slot, la loro semantica, i menu e i tipi registrati. */
@@ -1948,6 +2065,8 @@ private fun FluidToolbarSlot(
   groupShared: Boolean,
   groupCount: Int,
   pane: FluidGlassQualifiedId = FluidGlassQualifiedId(namespace, glass),
+  /** M2: la pressione del vetro del gruppo, che il bersaglio guida (null: un posto senza vetro che reagisce). */
+  groupPress: FluidToolbarGroupPress? = null,
 ) {
   val scheme = MaterialTheme.colorScheme
   val labels = LocalFluidLabels.current
@@ -2172,41 +2291,34 @@ private fun FluidToolbarSlot(
         width = width, zone = zone, enabled = enabled, hideSemantics = active != null, label = label, menuName = menuName,
         onAction = primaryAction!!, onMenu = openDeclaredMenu,
         describe = { typeSlot?.describe(this, label) },
+        groupPress = groupPress,
       )
     }
-    // Il bersaglio: almeno 48 dp per lato, centrato sul posto, senza cambiare la misura del vetro.
+    // Il bersaglio: almeno 48 dp per lato, centrato sul posto, senza cambiare la misura del vetro. M2: tiene il dito
+    // ([fluidToolbarTarget]); prima era un `clickable` (e `combinedClickable` per il menu dichiarato).
     if (targetsShown && zone == null) Box(
       Modifier
         .requiredSize(max(width, FluidMetrics.TouchTarget), FluidMetrics.TouchTarget)
         .then(if (active != null) Modifier.clearAndSetSemantics { } else Modifier)
         .then(
           when {
-            declaredMenu != null -> Modifier.combinedClickable(
-              interactionSource = null,
-              indication = null,
+            declaredMenu != null -> Modifier.fluidToolbarTarget(
+              group = groupPress,
               enabled = enabled,
-              role = Role.Button,
+              onClick = primaryAction ?: openDeclaredMenu,
               onLongClick = openDeclaredMenu,
               onLongClickLabel = if (primaryAction != null) menuName else null,
-              onClick = primaryAction ?: openDeclaredMenu,
             )
-            menu != null -> Modifier.clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-              role = Role.Button,
-            ) { if (menu.open()) haptics.play(FluidHapticEvent.Open) }
-            entry?.onClick != null -> Modifier.clickable(
-              interactionSource = remember { MutableInteractionSource() },
-              indication = null,
-              enabled = enabled && accepts,
-              role = Role.Button,
-            ) {
+            menu != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = true, onClick = {
+              if (menu.open()) haptics.play(FluidHapticEvent.Open)
+            })
+            entry?.onClick != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = enabled && accepts, onClick = {
               // Anche il doppio tocco di TalkBack: un tasto con esito che lavora non riparte.
               if (accepts) {
                 haptics.play(FluidHapticEvent.Tap)
                 entry.onClick.invoke()
               }
-            }
+            })
             else -> Modifier
           },
         )
@@ -2248,21 +2360,15 @@ private fun FluidToolbarSplitTargets(
   onAction: () -> Unit,
   onMenu: () -> Unit,
   describe: SemanticsPropertyReceiver.() -> Unit,
+  /** M2: i due bersagli guidano la pressione del vetro del tasto diviso e tengono il dito ([fluidToolbarTarget]). */
+  groupPress: FluidToolbarGroupPress? = null,
 ) {
   val targets = fluidSplitTargets(width.value, zone.value, FluidMetrics.TouchTarget.value)
   Box(
     Modifier
       .fluidTargetAt(targets.actionLeft.dp, targets.actionWidth.dp)
       .then(if (hideSemantics) Modifier.clearAndSetSemantics { } else Modifier)
-      .combinedClickable(
-        interactionSource = null,
-        indication = null,
-        enabled = enabled,
-        role = Role.Button,
-        onLongClick = onMenu,
-        onLongClickLabel = menuName,
-        onClick = onAction,
-      )
+      .fluidToolbarTarget(group = groupPress, enabled = enabled, onClick = onAction, onLongClick = onMenu, onLongClickLabel = menuName)
       .semantics {
         if (label != null) contentDescription = label
         describe()
@@ -2272,13 +2378,7 @@ private fun FluidToolbarSplitTargets(
     Modifier
       .fluidTargetAt(targets.menuLeft.dp, targets.menuWidth.dp)
       .then(if (hideSemantics) Modifier.clearAndSetSemantics { } else Modifier)
-      .clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
-        enabled = enabled,
-        role = Role.Button,
-        onClick = onMenu,
-      )
+      .fluidToolbarTarget(group = groupPress, enabled = enabled, onClick = onMenu)
       .semantics { contentDescription = menuName },
   )
 }

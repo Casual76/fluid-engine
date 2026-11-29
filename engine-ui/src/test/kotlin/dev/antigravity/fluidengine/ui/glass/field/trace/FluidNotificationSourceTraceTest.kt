@@ -197,7 +197,9 @@ class FluidNotificationSourceTraceTest {
       GlassTraceFrame(ms, elements)
     }
     assertTrue("${scene.name}: più fotogrammi di inchiostro sfocato", blurredInkFrames > 3)
-    assertTrue("${scene.name}: l'avviso è leggibile durante la posa ($readableAt ms)", readableAt in 140.0..250.0)
+    // M6: il popover dal tasto si posa a ~296 ms (era 467) e le sue voci si mettono a fuoco con quelle dei menu, lineari in
+    // 270 ms: leggibili a ~120 ms, mentre il vetro arriva (era 140-250 ms).
+    assertTrue("${scene.name}: l'avviso è leggibile mentre il vetro arriva ($readableAt ms)", readableAt in 100.0..250.0)
     return GlassTrace(scene.name, "f6b-4", 1f, if (scene.dark) "dark" else "light", room.width, room.height, frames, fps,
       head = mapOf(
         "background" to mapOf("kind" to "color", "color" to if (scene.dark) "#151B29" else "#E7EDF9"),

@@ -224,7 +224,13 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
 ```
 
 - **Il vassoio** cresce verso l'alto dentro il vetro; quando l'app toglie l'ultimo allegato il contenuto esce sfocato e poi
-  il vetro si richiude, sempre col bordo basso fermo.
+  il vetro si richiude, sempre col bordo basso fermo. Il suo margine alto è di 6 dp, ma **un elemento che vuole più vetro
+  sopra di sé lo chiede** con la riga d'allineamento `FluidComposerTray.RoomAbove` (F8.27c, 28/11/2026): la mette sopra il
+  suo bordo alto, dove deve arrivare il vetro (−16 dp = 16 dp di vetro sopra), e il campo alza il margine quanto basta,
+  nella stessa misura (il vetro cresce una volta sola). La riga sale da sola dai figli ai genitori (una `Row`, uno
+  scorrevole): l'app non fa niente. La chiede `FluidComposerAttachment`: il bersaglio della X di una foto sporge di 16 dp
+  sopra la foto, e **oltre il bordo del vetro il campo non lascia passare il tocco** (lo dice anche la semantica: i confini
+  di ciò che sporge sono tagliati lì). Scelta di Alessio (B): con gli allegati il campo è 10 dp più alto.
 - **Il tasto a destra** è una sagoma sola: `FluidSearchTrailing.voice(onVoice, sending)` è il microfono a campo vuoto e
   «Invia» appena c'è del testo; `send(sending)` è «Invia» (a campo vuoto la X); `stop(onStop, label, icon)` lo stop. Le facce
   si incrociano sfocate (R7); sulla faccia «Invia» c'è il tasto con esito di F6B.3a (l'anello mentre lavora, poi la spunta).
@@ -359,6 +365,9 @@ La barra ha tre pose: aperta, ripiegata e ricerca attiva. Col materiale Liquid e
 la posa d'arrivo e li porta ciascuno con la sua sagoma, la sua luce e la sua ombra, senza ricatture durante il cambio.
 
 - **La piega** (234 ms, `FluidMotion.FloatingTabFold`, dalla piega di Musica): il gruppo si stringe nel tondo a sinistra;
+  l'inchiostro in volo (glifi e titoli) resta composto anche a riposo, invisibile, così la partenza e l'arrivo non lo
+  compongono né lo smontano (M5: al PC il fotogramma dell'arrivo era il più caro della piega, e allo scorrimento cadeva
+  sull'ultimo pezzo del movimento);
   l'etichetta della scheda scelta resta leggibile nei primi 67 ms e si spegne fra 67 e 100, sempre sotto il glifo; il
   glifo scelto va dalla sua cella al centro del tondo e resta nitido, mentre le altre icone e i titoli si sfocano fino a
   6 dp. Il lettore scende fra i due tondi (`FluidMotion.TabBarPlayer`) e il suo contorno passa davanti ai due vetri.
@@ -400,12 +409,24 @@ l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il grup
 - Le schede sono larghe uguali; `TabWidth` 88 dp è un **tetto**: su un telefono stretto `fittedTabWidth` divide lo spazio
   che resta dopo il tondo. L'etichetta è una riga (11 sp, `labelMedium`) che si scala fino a 0,75 prima di tagliarsi.
 - **La bolla** è trascinabile: si assesta sulla scheda più vicina e naviga solo dopo un vero trascinamento; tira fino a
-  4 dp nel verso del dito e rientra con una molla sottosmorzata (0,5), la gelatina di slider e interruttore. Al tocco di
-  una scheda parte subito e la pagina aspetta `TabPuckLeadMillis` (160 ms) per costruirsi; le pagine delle schede vanno
-  tenute vive o precomposte ([../regole.md](../regole.md)).
+  4 dp nel verso del dito e rientra con una molla sottosmorzata (0,5), la gelatina di slider e interruttore. **Al tocco di
+  una scheda la pagina cambia subito, nel fotogramma del tocco, e la bolla viaggia insieme**, come in iOS (4.0, M5,
+  scelta di Alessio del 28/11): la bolla parte dopo `FluidMotion.TabPuckPageFrames` fotogrammi (2, 17 ms a 120 Hz),
+  quelli che portano la pagina nuova e il suo fondale alla barra, così il suo viaggio si vede tutto anche alla prima
+  visita di una pagina che si costruisce da zero. Fino a M5 la pagina aspettava 160 ms (`TabPuckLeadMillis`, ora
+  `@Deprecated`) e il suo fotogramma più caro cadeva sull'arrivo: la bolla ne saltava la fine. Le pagine delle schede
+  vanno tenute vive (`FluidTabPages`, [pagine.md](pagine.md); [../regole.md](../regole.md)).
 - **Premuta, la bolla Liquid diventa lente**: la sua scala segue la pressione ottica (×78/56 della cella, circa +39%
-  della larghezza, formata a 133–167 ms), rilegge i glifi dove li attraversa e aumenta la rifrazione fino alla
-  dispersione; al rilascio torna in circa 80 ms. A riposo e premuta campiona lo stesso fondale con la stessa ricetta.
+  della larghezza, formata a 133–167 ms) e al rilascio torna in circa 80 ms. Dalla 4.0 (M5) premuta è la **lente
+  limpida dell'engine 3**, sopra il vetro di riposo che resta quello nuovo: **senza una sfocatura sua** guarda la barra
+  (la riga nascosta dell'engine 3: la pagina col materiale della barra e le icone tinte) e, oltre il bordo della barra,
+  la pagina; la piega ai bordi (10 e 12 dp alla pressione piena, `lens` di Kyant), con le frange della dispersione, il
+  riflesso del bordo (`Highlight.Default` fino a pieno) e l'ombra interna (8 dp) che salgono con la pressione. La lente
+  copre il vetro di riposo a metà pressione (`tabLensClarity`); i glifi riletti a riposo (tinti prima della lente, così
+  anche loro si frangiano) le lasciano il posto. Fino a M5 la bolla premuta restava il materiale della barra rifatto da
+  sé (smerigliato e velato): la lente piegava una pagina già sfocata sotto un velo, senza frange (l'ottica `Floating`
+  non ha la dispersione) e col bordo di riposo. A riposo la bolla campiona la pagina con la ricetta della barra più la
+  selezione, com'era.
   Rientro di 0,076 H, altezza circa 0,85 H; sul telefono di R5 M4 la pillola è 219 livelli su una pagina a 238. Il
   colore della scelta usa per l'icona il contrasto del testo (4,5:1 sulla pellicola). Senza fondale resta il disco
   piatto; la bolla Classic tiene la riga nascosta tinta.
@@ -616,8 +637,8 @@ Codice nuovo usa `FluidFloatingTabBar` con la sua connessione.
 | `FluidFloatingTabBarDefaults` | `TabWidth` 88 (tetto), `OpenHeight` 62 (pavimento: col testo al 130% cresce), `FoldedHeight` 52, `FoldedSoloHeight` 64, `Spacing` 8, `BottomMargin` 16, `HorizontalMargin` 14, `ContentInset` 78, `contentInsetWithAccessory(h)` = 78 + h + 8 |
 | `FluidFloatingTabBarGlass` | `blurRadius` 2,5 (base o finale, vedi sopra), `puckOpacity` 0,26 |
 | connessione | `scrollThreshold` 50, `expandThreshold` 8, `inlineBehavior` `OnScrollDown` |
-| tempi (`FluidMotion`) | `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `FloatingTabSearchPage`, `TabPuckLeadMillis` 160, `TabTugReturn`; la piega di prima: `GooeyMillis` 300, `GooeyPulse` 12 |
-| bolla | premuta ×78/56 della cella, icona ×1,12; inchiostro ≥ 3:1; rientro 0,076 H |
+| tempi (`FluidMotion`) | `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `FloatingTabSearchPage`, `TabPuckPageFrames` 2 (`TabPuckLeadMillis` 160 `@Deprecated`), `TabTugReturn`; la piega di prima: `GooeyMillis` 300, `GooeyPulse` 12 |
+| bolla | premuta ×78/56 della cella, icona ×1,12; lente limpida 10/12 dp, piena a metà pressione; inchiostro ≥ 3:1; rientro 0,076 H |
 | scheda prominente | tondo 1,00 H, varco 0,115 H; gruppo di tre 5,23 H su una tela larga |
 | `FluidFloatingCapsuleDefaults` | `Height` 62, `ActionSize` 48, `Spacing` 4, `ContentPadding` 6 e 7, `MaxWidth` 560 |
 | ricerca dichiarata | lente 46, campo 40 (riga del tocco 48), velo 40% nero o 16% bianco secondo l'inchiostro |
@@ -664,6 +685,11 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   colonna alle ordinate giuste, la rotta ripristinata attraverso il rail e la ricreazione, i pixel dell'estensione nei due versi di lettura e
   il raccordo nitido-sfocato.
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.
+- M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: il tocco cambia la pagina nel fotogramma
+  del tocco (prima 160 ms dopo), la bolla premuta e trascinata col vetro nuovo e con quello di prima (le frange della
+  dispersione contate nei pixel), la piega col vetro di prima. `M5FoldTraceTest`: la piega col vetro nuovo senza
+  disegno (il palco a più lastre non compila al PC): viaggi, ripartenze, arrivi e tasti fotogramma per fotogramma.
+  `M5TabPagesTest`, `M5GalleryTabsTest`: le pagine delle schede vive, nascoste e fuori dall'albero, il passo laterale.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

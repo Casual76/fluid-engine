@@ -54,7 +54,7 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 | `flexibleSpacer()` | uno spazio flessibile: spinge ciò che segue all'altro estremo | — |
 | `group(id, placement, priority, sharedBackground) { … }` | un gruppo esplicito: i suoi tasti stanno insieme e non si uniscono ai vicini di fuori | il suo |
 | `overflow(label?) { … }` | ciò che sta **sempre** nel menu «Altro» (il tasto coi tre puntini) | — |
-| `title(mode, subtitle?, menu?, panel?, selectorHint?)`, `subtitle(text)` | il modo del titolo (`Large`, `Inline`, `None`) e il sottotitolo; con `menu` o `panel` il titolo è un **selettore** (vedi «Il titolo che diventa selettore», F6B.11) | — |
+| `title(mode, subtitle?, menu?, panel?, selectorHint?, panelCompactAdaptation?)`, `subtitle(text)` | il modo del titolo (`Large`, `Inline`, `None`) e il sottotitolo; con `menu` o `panel` il titolo è un **selettore** (vedi «Il titolo che diventa selettore», F6B.11); il pannello sul telefono è di serie un foglio dal basso (M1) | — |
 | `search(spec)` | la ricerca della pagina (vedi «La ricerca») | — |
 | `selection(state, count, onSelectAll, onDone, placement, labels, doneId) { … }`, `selectButton(onClick)` | la barra in selezione e il tasto «Seleziona» (vedi «La selezione», F6B.1) | il conteggio al centro, «Fine» e «Seleziona tutto» a sé; le azioni nei loro gruppi |
 | `undoCountdown(id, countdown, placement, priority)` | un «Annulla» temporaneo col suo vetro, che si riempie e poi esce (vedi «Il contatore Annulla», F6B.4) | a sé |
@@ -135,6 +135,19 @@ posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`
   `enabled`. Per rimuovere l'uscita durante un salvataggio occorre anche togliere l'eventuale `onBack` automatico.
   Le parole di serie vengono da `LocalFluidLabels`: `back`, `close`, **`confirm`** («Conferma» / «Confirm») e
   **`more`** («Altro» / «More»), personalizzabili alla radice e indipendenti da `dateTimeConfirm` e `actions`.
+- **I tasti tengono il dito** (M2, F7.36, la scelta di Alessio del 28/11). Il bersaglio di ogni tasto (anche le due zone
+  del tasto diviso, «Altro», il tasto in viaggio fra due barre) usa il gesto dei pulsanti dell'engine
+  (`FluidPressGrip.HoldsFinger`): il dito che scende su un tasto è suo fino al sollevamento, e **il foglio, la pagina o
+  il ritorno col dito sotto non se lo prendono** (fino alla R8 il dito in giù da un tasto in alto portava giù il foglio
+  del visore). La pressione parte al contatto; il click scatta anche dopo un trascinamento se il dito si alza sul tasto
+  più 16 dp, oltre no; il click lungo dei menu dichiarati scatta solo se il dito è rimasto entro lo slop. La pressione
+  la crea la barra, una per gruppo, e la guidano i bersagli; il vetro la disegna e basta (`fluidGlassDriven`, senza il
+  `fluidPressTracking` che guardava il dito da parte). Le vibrazioni sono quelle di prima (il colpo del click, `Open` per
+  i menu): il gesto non ne aggiunge.
+- **Cosa si muove sotto il dito.** Tenuto premuto un tasto di un **gruppo**, si muove **tutta la capsula** del gruppo:
+  cresce, si illumina dal dito e lo segue con l'elastico di F7.23 (`FluidPressFollow.Capsule`), come il «+» nella capsula
+  di WWDC25 219. Un tasto **da solo** (l'indietro, la principale, un tondo) ha l'aspetto di oggi e segue il dito con la
+  fisica dell'engine 3 (`FluidPressFollow.Button`, vedi [controlli.md](controlli.md)).
 
 ## La barra in basso
 
@@ -238,10 +251,12 @@ del contenitore:
 | lo stesso `id` (l'indietro comune, i tre puntini) | lo stesso vetro, fermo al pixel; l'icona uguale non si tocca |
 | lo stesso `id` con un'icona diversa | il vetro non si muove, le icone si incrociano sfocandosi (nessun viaggio del piano); se nello stesso cambio un altro vetro cambia forma, respira con lui (F4A.5b) |
 | un `id` nuovo accanto a un vetro | nasce dal fianco del vicino col collo (D3) |
-| un `id` nuovo senza vicini | compare per lente, sul posto |
-| indietro o Chiudi che arrivano o se ne vanno **davvero** (nessuno al loro posto) | lente sul posto anche con altri tasti a sinistra; se l'`id` resta, lo stesso vetro fermo (`MaterializeWhenAlone`, R7 21) |
+| un `id` nuovo senza vicini | **cresce dal suo centro** (M3, da 0,6 della misura, senza rimbalzo, ~300 ms): vetro, lente e ombra salgono insieme e le icone arrivano sfocate **alla loro misura** quando il vetro è a metà, mai ingrandite |
+| indietro o Chiudi che arrivano o se ne vanno **davvero** (nessuno al loro posto) | dal centro e verso il centro sul posto, anche con altri tasti a sinistra; se l'`id` resta, lo stesso vetro fermo (`MaterializeWhenAlone`, R7 21) |
+| un vetro che se ne va **da solo** (nessun vicino che lo accolga) | si stringe **appena** verso il suo centro (0,85) e svanisce: vetro, luce e ombra insieme, ~300 ms, le icone sfocate via nei primi ~200 (M3) |
+| un vetro che se ne va **dopo essere stato toccato** (l'indietro premuto, un «play») | esce come il «play» di Apple (la lente di R4 B3: il simbolo via, la lente a zero, il contorno che si allarga e resta per ultimo) |
 | un tasto che ne prende **lo stesso posto** (l'indietro che diventa «Seleziona tutto», Chiudi al posto dell'indietro) | **lo stesso vetro**, anche con un `id` diverso: cambia misura con la molla e il contenuto si scambia sfocato (F6B.11, «La regola dello stesso posto») |
-| un `id` che se ne va | confluisce nel vicino, o scompare per lente |
+| un `id` che se ne va | confluisce nel vicino, o se ne va da solo (sopra) |
 | icone separate che diventano un gruppo, o il contrario | lo stesso vetro che si fonde o si divide; le icone che restano nitide |
 | il titolo in linea | si scambia sfocandosi, con un passo di 8 dp nel verso della navigazione (nessuno fra schede) |
 | il titolo grande | è contenuto: viaggia nitido con la sua pagina |
@@ -444,8 +459,11 @@ comprende il disco. Per TalkBack è un «elenco a discesa» (`Role.DropdownList`
 
 - **Il menu** nasce dal disco (un quadrato di almeno 44 dp attorno a lui, `fluidTitleSelectorAnchor`) e ci rientra; il disco
   non si disegna finché è il menu.
-- **Il pannello** (`FluidTitlePanelScope`: una colonna, con `dismiss()`) è un popover dal titolo; **sotto i 600 dp** è un
-  foglio che **nasce dal titolo** (lo zoom di F5B.3), a mezza altezza e a tutta altezza.
+- **Il pannello** (`FluidTitlePanelScope`: una colonna, con `dismiss()`) è un popover dal titolo; **sotto i 600 dp** lo
+  decide l'app con `panelCompactAdaptation` (M1, scelta di Alessio del 28/11: «dipenderà dall'app, un foglio dal basso di
+  default»): di serie (`FluidCompactAdaptation.Sheet`) un foglio che **sale dal basso**, a mezza altezza e a tutta
+  altezza, come ogni foglio; con `FluidCompactAdaptation.Popover` il popover dal titolo anche sul telefono. Prima il
+  foglio nasceva dal titolo (lo zoom dei fogli di F5B.3, tolto).
 - **Con la pillola di attività**: un titolo che è un selettore è un comando, e la pillola non gli prende il posto: sta
   minima accanto, fra i tasti. Se la pagina dichiara `activity(placement = Title)` vince la pagina.
 
@@ -531,6 +549,10 @@ tiene fra i tasti e lascia il titolo. La coda, i preset e le forme: [elementi-di
   pagine (chi dà i tasti in ogni fotogramma di push, pop, gesto tenuto/annullato/confermato, cambio di scheda; gli stessi
   pezzi del piano fra due pagine; il viaggio che parte al push; il titolo che si scambia sul tempo suo). Elenco in
   [pagine-back-e-barra.md](pagine-back-e-barra.md).
+- `F7p36ToolbarDragTest` (galleria, Robolectric, M2): il foglio del visore che non scende col dito partito da
+  «Condividi», il click dopo un trascinamento entro 16 dp e non oltre, il click lungo solo dentro lo slop, la capsula del
+  gruppo che segue il dito col suo elastico e l'indietro come l'engine 3, il gruppo della scena «Zoom» che risponde anche
+  subito dopo il ritorno da una card. `F7p36DragFramesTest` salva le tavole fotogramma per fotogramma (`build/reports/m2/`, solo con `GLASS_M2_FRAMES`).
 - **Non verificato dai test**: come si vede. I viaggi si guardano sul tablet (`--es gallery.page toolbar --es
   toolbar.scene sfoglia-seleziona --es toolbar.auto true`, `adb logcat -s FluidBarre`).
 

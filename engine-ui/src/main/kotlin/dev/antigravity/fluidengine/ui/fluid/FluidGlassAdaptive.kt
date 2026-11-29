@@ -426,7 +426,8 @@ internal const val FluidSecondaryInkOnBusy: Float = 0.85f
  * [GlassLiquidAdaptiveMillis] (il corpo del giro, R4 B6); il lato dei **grandi** in [GlassLiquidLargeDarkenMillis]
  * (R4 A6: da 143 a 48 su nero in ≈1,5 s); il lato dei **piccoli** che girano con la legge del giro ([GlassFlipLaw]).
  * **La prima misura non si anima**: un vetro che nasce sopra una foto scura non deve prima mostrarsi del lato del tema
- * e poi cambiare (come fa il filtro della sonda col lato).
+ * e poi cambiare (come fa il filtro della sonda col lato). **Salvo l'ombra sul testo** (M4, B2): alla prima lettura
+ * sopra uno sfondo con trama entra in [GlassLiquidAdaptiveMillis], come a ogni altra lettura.
  *
  * I bersagli continui si inseguono con [GlassChase] (G1, rilievo A-R1): una lettura nuova sposta il bersaglio senza far
  * ripartire da fermo ciò che si stava muovendo. Fino a F2.3c ogni lettura ripartiva con un `tween` da 1,5 s, e sopra uno
@@ -448,8 +449,17 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   private val red = GlassChase(GlassLiquidAdaptiveMillis)
   private val green = GlassChase(GlassLiquidAdaptiveMillis)
   private val blue = GlassChase(GlassLiquidAdaptiveMillis)
+
+  /**
+   * M4 (B2, scelta del 28/11 «l'ombra sul testo sempre in dissolvenza, 300 ms, anche alla prima lettura»): quanta parte
+   * dell'ombra sul testo la ricetta mette ([GlassAdaptiveMaterial.onTextFade]). Uno, salvo nei 300 ms dopo la **prima**
+   * lettura sopra uno sfondo con trama, dove sale da zero. Prima ([follow]) la prima lettura faceva scattare tutto, e
+   * l'ombra di un vetro comparso sopra testo o una foto passava da 0,09 a 0,45 in un fotogramma. Sta prima di [darkness],
+   * che [adopt] vuole ultimo.
+   */
+  private val onText = GlassChase(GlassLiquidAdaptiveMillis)
   private val darkness = GlassChase(GlassLiquidLargeDarkenMillis)
-  private val chases = arrayOf(luminance, deviation, texture, red, green, blue, darkness)
+  private val chases = arrayOf(luminance, deviation, texture, red, green, blue, onText, darkness)
 
   /** L'istante dell'ultimo passo degli inseguitori; `Long.MIN_VALUE` quando sono fermi. */
   private var chasedAt = Long.MIN_VALUE
@@ -525,6 +535,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
         color = Color(red.value.coerceIn(0f, 1f), green.value.coerceIn(0f, 1f), blue.value.coerceIn(0f, 1f)),
         spread = profile.adaptive.darkLevelSpread,
       )
+      out.onTextFade = onText.value
     }
     out.darkness = side
     // Un piccolo che non gira (il contenuto non segue l'inchiostro) tiene il lato del tema: sul lato scuro prende il
@@ -605,13 +616,22 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     green.aim(g)
     blue.aim(b)
     darkness.aim(darkTarget)
+    onText.aim(1f)
     backdropNow = stats.luminance
-    if (first || !drivesDarkness && continuous || reducedNow()) {
+    val reduced = reducedNow()
+    if (first || !drivesDarkness && continuous || reduced) {
       // La prima misura (e il passaggio a una superficie che scurisce) decidono subito; col movimento ridotto, sempre.
       for (chase in chases) chase.snap(chase.target)
       chasedAt = Long.MIN_VALUE
       measured = true
       drivesDarkness = continuous
+      // M4 (B2): tutto subito, salvo l'ombra sul testo della prima lettura, che entra in 300 ms come ogni altra lettura.
+      // Sopra uno sfondo senza trama non c'è niente da far entrare, e nessun fotogramma in più si paga.
+      if (first && !reduced && target.texture > 0f) {
+        onText.snap(0f)
+        onText.aim(1f)
+        chase()
+      }
       return
     }
     drivesDarkness = continuous

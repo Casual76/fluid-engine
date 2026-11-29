@@ -1243,7 +1243,7 @@ internal class FluidMenuJourney {
 
   val faceProgress: Float get() = when {
     returningOnContour -> fluidMenuReturnFaceProgress(progress.value)
-    born && !closing -> fluidMenuBirthFaceProgress(birthClock.value)
+    born && !closing -> fluidMenuBirthFaceProgress(birthClock.value, fluidMenuBirthPace(fromGroup))
     else -> progress.value
   }
 
@@ -1530,7 +1530,9 @@ internal class FluidMenuJourney {
 
   /**
    * L'apertura con la nascita: l'orologio fino alla fine, il progresso del viaggio sul profilo di Apple, la messa a fuoco
-   * (B1 a: lineare in 270 ms, come prima; B1 b: in 334 ms come il contestuale), l'inchiostro che riprende da dove si trova.
+   * (lineare in 270 ms per il tasto e per il gruppo, come tutti i menu da M6), l'inchiostro che riprende da dove si trova.
+   * L'orologio e' in ms veri: il tasto e il gruppo finiscono tutti e due a [FluidMotion.MenuBirthMillis] (M6), ognuno col suo
+   * profilo letto al suo passo ([FluidMenuBirthPace]).
    * Un menu riaperto a meta' chiusura riprende la nascita dall'istante del suo progresso.
    */
   private suspend fun openBirth(): Unit = coroutineScope {
@@ -1720,8 +1722,13 @@ internal class FluidMenuJourney {
     val a = anchor
     dropPhysics = physics
     physics.useSampledDropFrame = liquidMenu && a != null
-    // La goccia del tasto singolo e' piu' tesa (B1 a: una sagoma netta e rapidissima); le altre quella di serie.
-    physics.dropAnchorReachDp = if (born && !fromGroup) FluidButtonBirthProfile.DropReachDp else FluidMotion.DropAnchorReachDp
+    // La goccia del tasto singolo e' piu' tesa (B1 a: una sagoma netta e rapidissima); quella del gruppo un poco (M6: la
+    // graffetta al passo del tasto, `FluidContextBirthProfile.DropReachDp`); le altre quella di serie.
+    physics.dropAnchorReachDp = when {
+      born && !fromGroup -> FluidButtonBirthProfile.DropReachDp
+      born -> FluidContextBirthProfile.DropReachDp
+      else -> FluidMotion.DropAnchorReachDp
+    }
     // Il `from` e' fisso per un'apertura (il tasto premuto, o il seme): e' il segnaposto con cui
     // `driveExternally` riconosce la stessa corsa. La partenza vera, viva, la da' [startFrame].
     // F1B.3: il segnaposto ha la taglia del tasto a riposo (vedi [fluidMenuOriginFrame]).

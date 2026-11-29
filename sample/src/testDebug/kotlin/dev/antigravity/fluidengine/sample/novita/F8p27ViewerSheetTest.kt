@@ -462,7 +462,9 @@ class F8p27ViewerSheetTest {
     val w = glass.rest.width
     val h = glass.rest.height
     val pose = press.gelPose(w, h, density)
-    val free = fluidGelPose(press.feedback, press.progress, press.lean, press.fingerSpeed, press.glow, w, h, density, false)
+    // M2: la posa senza bordi nello stesso modo di seguire il dito della pressione (un tasto da solo: l'engine 3).
+    val free = fluidGelPose(press.feedback, press.progress, press.lean, press.fingerSpeed, press.glow, w, h, density, false,
+      follow = press.follow)
     val origin = Offset(-sheet.left, -sheet.top)
     val pull = Pull(drawn(pose, glass.rest).translate(origin), drawn(free, glass.rest).translate(origin), pose, free)
     finger.up(start + direction * distance)
@@ -535,9 +537,9 @@ class F8p27ViewerSheetTest {
     assertTrue("il foglio è ancora aperto (premere non chiude)", sheetOpen())
 
     // La fila in basso di un testo: «i» al bordo destro, il tasto più a sinistra (il menu del nome o la capsula del tipo)
-    // al sinistro. Tirati di lato, verso il bordo: i tasti della barra non tengono il dito (`clickable` e un vetro che lo
-    // segue senza consumarlo), quindi il dito in giù da un tasto porta giù il foglio come da ogni altro punto (la domanda 4
-    // del rapporto). Un tasto fuso nel suo gruppo va meno lontano (un quarto di lato): qui conta che resti dentro.
+    // al sinistro. Tirati di lato, verso il bordo. M2 (F7.36): i tasti della barra tengono il dito, e il dito in giù da un
+    // tasto non porta più giù il foglio (`F7p36ToolbarDragTest`). Un tasto fuso nel suo gruppo va meno lontano (un quarto
+    // di lato): qui conta che resti dentro.
     tap(button("Chiudi").center)
     waitFor("il foglio chiuso") { !sheetOpen() }
     open("diario")
@@ -556,8 +558,9 @@ class F8p27ViewerSheetTest {
   }
 
   /**
-   * Un tasto di vetro **a sé** (come quello di Fluid Weather) negli angoli del foglio vero del visore. Il suo gel va verso
-   * il dito fino a tre quarti di lato (`DriftReach`) e cresce del 35%: tirato verso l'angolo, senza la tenuta dei bordi
+   * Un tasto di vetro **a sé** (come quello di Fluid Weather) negli angoli del foglio vero del visore. Il suo gel segue il
+   * dito come nell'engine 3 (M2: deriva del 5% della strada, allungamento verso il dito) e cresce del 35%: tirato verso
+   * l'angolo per 210 dp, senza la tenuta dei bordi
    * (`d9a1c42`) esce dal foglio o dal suo arco; con la tenuta (F7.35, F7.35b) resta intero dentro, **posato** sul bordo o
    * sull'arco, e **schiacciato** lungo la spinta, come gli altri tasti.
    */

@@ -39,8 +39,9 @@ e [../api/tema.md](../api/tema.md).
 ### Il pozzetto e la riga
 
 `FluidColorWell` è un cerchio di 28 dp col colore dentro l'anello dell'arcobaleno (3 dp, 2 dp di vuoto), su un bersaglio
-di 44 dp: è `UIColorWell`. Toccato apre il foglio, che **nasce dal pozzetto** e ci rientra (`FluidTransitionSource` sul
-cerchio: il viaggio del foglio di vetro, «Il foglio che nasce dal tasto» in [menu-modali.md](menu-modali.md)). Per
+di 44 dp: è `UIColorWell`. Toccato apre il foglio, che **sale dal basso** come ogni foglio, e il pozzetto resta al suo
+posto (M1, 28/11: prima il foglio nasceva dal pozzetto; «Sempre dal basso» in [menu-modali.md](menu-modali.md)). Il
+`source` di `FluidColorPickerSheet` è superato e ignorato. Per
 TalkBack dice l'etichetta e il nome del colore. `FluidColorRow` è la stessa cosa dentro un `FluidListRow`: tutta la riga
 si tocca, il pozzetto sta a destra (nello slot `badge`), lo stato per TalkBack è il nome del colore.
 

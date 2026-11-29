@@ -4,7 +4,7 @@
  * Il riferimento e' `ColorPicker` di SwiftUI e `UIColorPickerViewController` di UIKit (iOS 14): un pozzetto tondo con
  * l'anello dell'arcobaleno che mostra il colore e, toccato, apre un foglio con tre modi (Griglia, Spettro, Cursori col
  * codice esadecimale), l'opacita', i colori salvati e il contagocce. Qui il foglio e' il foglio di vetro dell'engine
- * (`FluidGlassSheet`), con le sue misure e il suo viaggio: nasce dal pozzetto e ci torna. La versione corta, per una riga
+ * (`FluidGlassSheet`), con le sue misure e il suo viaggio: sale dal basso e ci torna (M1). La versione corta, per una riga
  * delle impostazioni, e' una fila di campioni ([FluidColorSwatches]) coi pallini di `FluidAccentPicker` ([FluidColorDot])
  * e il pozzetto in fondo per un colore su misura.
  *
@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -529,8 +528,9 @@ internal fun gridIndexOf(color: Color): Int {
 
 /**
  * Il pozzetto: un cerchio col colore scelto dentro l'anello dell'arcobaleno, come `ColorPicker` di SwiftUI e
- * `UIColorWell`. Toccato apre [FluidColorPickerSheet], che **nasce dal pozzetto** e ci rientra (il viaggio del foglio di
- * vetro dell'engine). Bersaglio di 44 dp; per TalkBack dice [label] e il nome del colore.
+ * `UIColorWell`. Toccato apre [FluidColorPickerSheet], che sale dal basso come ogni foglio (M1, 28/11: un foglio dal
+ * basso entra ed esce sempre dal basso; il pozzetto resta al suo posto). Bersaglio di 44 dp; per TalkBack dice [label] e
+ * il nome del colore.
  *
  * @param color il colore di adesso, in sRGB, con la sua alfa.
  * @param onColorChange il colore nuovo, a ogni cambio (anche mentre il dito scorre sullo spettro).
@@ -549,8 +549,6 @@ fun FluidColorWell(
   recents: FluidRecentColors = rememberFluidRecentColors(),
   strings: FluidColorPickerStrings = FluidColorPickerStrings(),
 ) {
-  val namespace = rememberFluidGlassNamespace()
-  val source = remember(namespace) { FluidTransitionSource(WellSourceId, namespace) }
   var open by rememberSaveable { mutableStateOf(false) }
   val description = "$label, ${strings.colorName(color)}"
   Box(
@@ -570,9 +568,7 @@ fun FluidColorWell(
   ) {
     ColorWellFace(
       color = color,
-      modifier = Modifier
-        .size(FluidColorPickerDefaults.WellSize)
-        .fluidTransitionSource(WellSourceId, namespace, CircleShape),
+      modifier = Modifier.size(FluidColorPickerDefaults.WellSize),
     )
   }
   FluidColorPickerSheet(
@@ -582,16 +578,13 @@ fun FluidColorWell(
     onDismissRequest = { open = false },
     supportsOpacity = supportsOpacity,
     recents = recents,
-    source = source,
     strings = strings,
   )
 }
 
-private const val WellSourceId = "fluid-color-well"
-
 /**
  * Una riga delle impostazioni col pozzetto a destra, come `ColorPicker("Sfondo", selection: …)` dentro un `Form` di
- * SwiftUI: tutta la riga si tocca e apre il foglio, che nasce dal pozzetto. Per TalkBack e' un tasto che dice il titolo
+ * SwiftUI: tutta la riga si tocca e apre il foglio, che sale dal basso. Per TalkBack e' un tasto che dice il titolo
  * e il nome del colore.
  */
 @Composable
@@ -606,8 +599,6 @@ fun FluidColorRow(
   recents: FluidRecentColors = rememberFluidRecentColors(),
   strings: FluidColorPickerStrings = FluidColorPickerStrings(),
 ) {
-  val namespace = rememberFluidGlassNamespace()
-  val source = remember(namespace) { FluidTransitionSource(WellSourceId, namespace) }
   var open by rememberSaveable { mutableStateOf(false) }
   val name = strings.colorName(color)
   dev.antigravity.fluidengine.ui.theme.FluidListRow(
@@ -621,8 +612,7 @@ fun FluidColorRow(
         color = color,
         modifier = Modifier
           .size(FluidColorPickerDefaults.WellSize)
-          .testTag(FluidColorPickerTags.Well)
-          .fluidTransitionSource(WellSourceId, namespace, CircleShape),
+          .testTag(FluidColorPickerTags.Well),
       )
     },
   )
@@ -633,7 +623,6 @@ fun FluidColorRow(
     onDismissRequest = { open = false },
     supportsOpacity = supportsOpacity,
     recents = recents,
-    source = source,
     strings = strings,
   )
 }
@@ -714,8 +703,8 @@ fun FluidColorSwatches(
 
 /**
  * Il foglio del selettore: il foglio di vetro dell'engine (`FluidGlassSheet`) con dentro [FluidColorPicker], a
- * [FluidColorPickerDefaults.SheetHeight] (vetro) e a tutta altezza (pagina). Con [source] nasce da quella vista e ci
- * rientra (il pozzetto lo passa da se'). Il colore scelto entra nei [recents] quando il foglio si chiude, se e' cambiato.
+ * [FluidColorPickerDefaults.SheetHeight] (vetro) e a tutta altezza (pagina). Sale e scende dal basso come ogni foglio (M1).
+ * Il colore scelto entra nei [recents] quando il foglio si chiude, se e' cambiato.
  *
  * Il contagocce: il foglio esce, la finestra dell'app si fotografa e compare la lente; il dito la porta sul colore, e al
  * rilascio il colore e' scelto e il foglio torna.
@@ -728,7 +717,6 @@ fun FluidColorPickerSheet(
   onDismissRequest: () -> Unit,
   supportsOpacity: Boolean = true,
   recents: FluidRecentColors = rememberFluidRecentColors(),
-  source: FluidTransitionSource? = null,
   strings: FluidColorPickerStrings = FluidColorPickerStrings(),
 ) {
   var eyedropping by remember { mutableStateOf(false) }
@@ -753,7 +741,6 @@ fun FluidColorPickerSheet(
     // Il selettore di iOS 26 non mostra la maniglia: il foglio si trascina lo stesso, da ogni punto.
     dragIndicator = false,
     paneTitle = strings.title,
-    source = source,
   ) {
     FluidColorPicker(
       color = color,
@@ -777,6 +764,26 @@ fun FluidColorPickerSheet(
     strings = strings,
   )
 }
+
+/**
+ * [FluidColorPickerSheet] con la sorgente di F8.7: **superato**, la sorgente è ignorata. Un foglio dal basso entra ed esce
+ * sempre dal basso, qualunque cosa lo apra (M1, scelta di Alessio del 28/11/2026); si toglie in una versione dopo.
+ */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith("FluidColorPickerSheet(visible, color, onColorChange, onDismissRequest, supportsOpacity, recents, strings = strings)"),
+)
+@Composable
+fun FluidColorPickerSheet(
+  visible: Boolean,
+  color: Color,
+  onColorChange: (Color) -> Unit,
+  onDismissRequest: () -> Unit,
+  supportsOpacity: Boolean = true,
+  recents: FluidRecentColors = rememberFluidRecentColors(),
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+) = FluidColorPickerSheet(visible, color, onColorChange, onDismissRequest, supportsOpacity, recents, strings = strings)
 
 /**
  * Il contenuto del selettore, anche fuori da un foglio (in un popover, in una pagina su un tablet): la testata col

@@ -71,10 +71,16 @@ internal interface GlassRenderQuality {
  * non si nota perché la pagina si sta muovendo, risalire in fretta sì, perché la pagina si è appena
  * fermata ed è esattamente lì che si sta guardando.
  *
- * **Cosa scala e cosa no.** Scalano la lente e i suoi extra — dislocazione, dispersione, ombre,
- * bordo speculare — cioè le parti che descrivono la *forma* del materiale. La tinta resta intatta,
+ * **Cosa scala e cosa no.** Scalano la lente e i suoi extra — dislocazione, dispersione, bordo
+ * speculare — cioè le parti che descrivono la *forma* del materiale. La tinta resta intatta,
  * perché è quella che tiene leggibile il testo stampato sopra il vetro, e un testo che perde
  * contrasto mentre la lista scorre è peggio di qualunque fotogramma in ritardo.
+ *
+ * **L'ombra non scala** nel materiale `Liquid` (dalla 4.0, M4): resta quella del vetro fermo mentre la pagina corre e
+ * mentre cambia. Scendeva in un fotogramma al primo lancio e, dopo un cambio di pagina, restava a un quarto finché
+ * niente la ridisegnava; Apple non la assottiglia, e tenerla costa niente (è l'alfa di un layer). Vale anche per il vetro
+ * di prima (`FluidGlassModel.Classic`, scelta B di Alessio): l'ombra di `glassSurface` e delle superfici di Fluid-physics
+ * resta piena; la sua ombra interna, che è del corpo, scala ancora con la lente.
  *
  * La sfocatura scende, ma molto meno della lente: va da 1 a [FluidGlassBlurFloor] (0.45) lungo la
  * stessa rampa, quindi a [ScrollingFloor] resta circa il 59% del raggio (0.45 + 0.55 × 0.25).

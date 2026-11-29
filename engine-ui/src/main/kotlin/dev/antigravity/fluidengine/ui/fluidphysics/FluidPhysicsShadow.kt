@@ -200,6 +200,15 @@ internal class PhysicsShadowCache {
  */
 internal class PhysicsShadowLayers(first: GraphicsLayer, second: GraphicsLayer) {
 
+  companion object {
+    /**
+     * M4 · Per le prove: l'alfa con cui l'ombra del vetro di prima di una superficie fisica si disegna, a ogni [draw]. Un
+     * disegno che non avviene non chiama. Nullo in produzione: un confronto per disegno. Come `glassShadowDrawProbe`.
+     */
+    @Volatile
+    internal var physicsShadowDrawProbe: ((alpha: Float) -> Unit)? = null
+  }
+
   private class Slot(val layer: GraphicsLayer) {
     var form: FluidForm? = null
     var radiusPx: Float = Float.NaN
@@ -234,6 +243,7 @@ internal class PhysicsShadowLayers(first: GraphicsLayer, second: GraphicsLayer) 
    * @param alpha il peso: `shadowAlpha` per intensita' per qualita', come in `glassSurface`.
    */
   fun draw(scope: DrawScope, state: FluidPhysicsState, radiusPx: Float, color: Color, alpha: Float) {
+    physicsShadowDrawProbe?.invoke(alpha)
     if (!(radiusPx >= 1f) || !(alpha > 0.001f)) return
     stamp++
     val rest = state.restFormNow()

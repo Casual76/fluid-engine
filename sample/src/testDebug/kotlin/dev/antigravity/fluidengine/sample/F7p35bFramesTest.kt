@@ -12,6 +12,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -27,6 +28,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGelPose
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButtonCore
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
+import dev.antigravity.fluidengine.ui.fluid.FluidPressFollow
+import dev.antigravity.fluidengine.ui.fluid.fluidPressClip
 import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.fluidGelPose
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
@@ -59,6 +62,9 @@ import kotlin.math.min
  * portato nell'angolo, e la capsula di un gruppo della toolbar (tre tasti, 138 × 46 dp, `Expand`, deriva dei pezzi fusi)
  * a 16 dp dal bordo sinistro, tirata di lato. Ogni scena: contatto, spinta, venti fotogrammi fermi, rilascio. I CSV vanno in
  * `build/reports/f7-35b/`.
+ *
+ * M2 (28/11): la tenuta vale solo dentro un contenitore che ritaglia, e la scena ne dichiara uno grande quanto la finestra;
+ * le pose sono quelle dell'elastico di F7.23 (`FluidPressFollow.Capsule`), come i fogli del banco le hanno sempre avute.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -88,10 +94,13 @@ class F7p35bFramesTest {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
         val page = rememberGlassBackdrop()
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().fluidPressClip(RectangleShape)) {
           Box(Modifier.fillMaxSize().glassBackdropSource(page).background(Color(0xFF15171A)))
           val state = rememberFluidPressState(feedback)
-          SideEffect { press = state }
+          SideEffect {
+            state.follow = FluidPressFollow.Capsule
+            press = state
+          }
           Box(Modifier.offset(left.dp, (top - inset).dp)) {
             FluidGlassIconButtonCore(
               onClick = {},

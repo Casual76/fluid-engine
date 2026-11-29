@@ -284,6 +284,10 @@ internal fun fluidPressInside(position: Offset, size: Size, slack: Size): Boolea
  * @param onClick il click del pulsante (colpo `PressClick` compreso), per il rilascio di un dito che
  *   ha trascinato: lo stesso che `clickable` chiama per un tocco.
  * @param grip di chi e' il dito quando la pagina sotto vuole scorrere.
+ * @param toGlass (M2) dove sta il punto del contatto nelle coordinate del vetro che disegna [state], quando il bersaglio
+ *   non e' il vetro: i tasti di un gruppo della barra sono bersagli dentro un vetro solo, e il bagliore e il
+ *   rigonfiamento partono da dov'e' sceso il dito **sulla capsula**. Null: il bersaglio e' il vetro (o lo dice
+ *   `FluidPressState.visualBounds`). Letto solo al contatto.
  */
 internal fun Modifier.fluidButtonGesture(
   state: FluidPressState,
@@ -291,6 +295,7 @@ internal fun Modifier.fluidButtonGesture(
   onLongClick: (() -> Unit)?,
   onClick: () -> Unit,
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+  toGlass: ((Offset) -> Offset)? = null,
 ): Modifier = this.pointerInput(state, playsHaptics, onLongClick != null, grip) {
   val longPressMillis =
     if (onLongClick != null) viewConfiguration.longPressTimeoutMillis else FluidPressGesture.NoLongPress
@@ -313,7 +318,7 @@ internal fun Modifier.fluidButtonGesture(
     )
     val slack = fluidPressSlack(extendedTouchPadding, FluidPressClickSlack.toPx())
 
-    state.touchDown(down.position, down.uptimeMillis)
+    state.touchDown(toGlass?.invoke(down.position) ?: down.position, down.uptimeMillis)
     state.press()
     // Per le sessioni sul dispositivo (F6B.15, «Anna» sul Tab S9): inizio, fine e annullo del gesto, spenti di serie
     // (`log.tag.FluidGlassFrame`). L'id è quello della pressione, lo stesso della riga `chip.ink`.

@@ -417,7 +417,8 @@ internal fun BoxScope.ViewerChrome(
       if (search?.occupiesBottom != true) FluidBottomBar(declaration, backdrop, minimize, Modifier.align(Alignment.BottomCenter))
       if (search != null) FluidToolbarSearchOverlay(search, declaration, backdrop, minimize)
     }
-    // F8.27: il foglio di condivisione del tasto in alto a destra, nato dal tasto, con «Apri nell'app predefinita».
+    // F8.27: il foglio di condivisione del tasto in alto a destra, con «Apri nell'app predefinita». M1 (28/11): sale dal
+    // basso come ogni foglio; il tasto resta al suo posto.
     if (engineShare != null) {
       val context = LocalContext.current
       val openDefault = remember(context, strings.openInDefaultApp) {
@@ -426,7 +427,6 @@ internal fun BoxScope.ViewerChrome(
       FluidShareSheet(
         item = engineShare.takeIf { sharing },
         onDismissRequest = { sharing = false },
-        source = rememberFluidToolbarTransitionSource(ViewerButton.Share),
         actions = listOf(openDefault),
       )
     }

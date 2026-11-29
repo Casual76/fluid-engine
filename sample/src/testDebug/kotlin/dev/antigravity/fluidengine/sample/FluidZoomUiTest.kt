@@ -36,7 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Lo zoom dalla sorgente (F5B.3) nella scena vera della galleria ([ZoomDemo]): la pagina nasce dentro la sua card e
- * arriva a schermo intero, il foglio nasce dal tasto della barra. Le posizioni sono quelle dei nodi semantici, che
+ * arriva a schermo intero; il foglio «Sposta» sale dal basso (M1, 28/11: prima nasceva dal tasto della barra). Le
+ * posizioni sono quelle dei nodi semantici, che
  * contano le trasformazioni dei layer (la pagina in scala dentro la sagoma).
  */
 @RunWith(RobolectricTestRunner::class)
@@ -114,7 +115,7 @@ class FluidZoomUiTest {
     assertTrue(!pages.isMoving)
   }
 
-  @Test fun `il foglio nasce dal tasto della barra e arriva al suo detent`() {
+  @Test fun `il foglio sale dal basso, non dal tasto della barra, e arriva al suo detent`() {
     show()
     val button = compose.onNodeWithContentDescription("Sposta").getUnclippedBoundsInRoot()
     val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Sposta")
@@ -128,10 +129,11 @@ class FluidZoomUiTest {
       }
     }
     val start = requireNotNull(first) { "il foglio non e' comparso" }
-    val centerX = (button.left + button.right) / 2f
-    val centerY = (button.top + button.bottom) / 2f
-    assertTrue("il vetro parte dal tasto: $start, tasto $button", centerX in start.left..start.right && centerY in start.top..start.bottom)
-    assertTrue("piccolo come il gruppo del tasto: $start", start.width < 180.dp && start.height < 120.dp)
+    // M1: dal primo fotogramma il foglio e' largo quanto a riposo e sta sotto lo schermo o nella sua meta' bassa, lontano
+    // dal tasto in alto (prima nasceva dalla capsula del gruppo).
+    val screen = compose.onRoot().getUnclippedBoundsInRoot()
+    assertTrue("il foglio parte dal fondo, non dal tasto: $start, tasto $button", start.top > screen.bottom / 2f && start.top > button.bottom)
+    assertTrue("largo quanto il foglio fin dall'inizio: $start", start.width > 380.dp)
     compose.mainClock.advanceTimeBy(1_200L)
     compose.mainClock.autoAdvance = true
     compose.waitForIdle()

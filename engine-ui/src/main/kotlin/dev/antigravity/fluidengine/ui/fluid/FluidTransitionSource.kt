@@ -61,7 +61,7 @@ class FluidTransitionSource internal constructor(private val key: FluidTransitio
   internal fun withGrowingGlass(material: dev.antigravity.fluidengine.ui.page.GrowingPageGlass) =
     FluidTransitionSource(key).also { it.growingGlass = material }
 
-  // F5B.3: la sorgente «consumata». Una presentazione nata da qui (lo zoom di una pagina o di un foglio) la nasconde
+  // F5B.3: la sorgente «consumata». Una presentazione nata da qui (lo zoom di una pagina; dal 28/11 un foglio no, M1) la nasconde
   // finché è aperta e la restituisce al ritorno, nello stesso fotogramma in cui la sagoma ci rientra: la sorgente e
   // l'arrivo non si vedono mai insieme. Un contatore per identità, perché due presentazioni possono tenere la stessa.
   private var held by mutableStateOf(false)
@@ -150,7 +150,7 @@ data class FluidTransitionSourceGeometry(val bounds: Rect, val shape: Shape)
  * Applica il modificatore al riquadro che deve partire e dai la sua [shape] se ha un contorno proprio.
  * L'identità è la coppia [namespace] e [id]. Se è ripetuta, vale la prima sorgente posata ancora disponibile.
  *
- * Mentre una pagina o un foglio aperti con lo zoom da qui sono in scena (F5B.3) la sorgente è «consumata»: non disegna
+ * Mentre una pagina aperta con lo zoom da qui è in scena (F5B.3) la sorgente è «consumata»: non disegna
  * ciò che le sta **dopo** nella catena dei modificatori e rinasce quando la sagoma ci rientra. Mettilo quindi prima di
  * fondo, bordo e contenuto (in testa alla catena), così sparisce tutta la vista e non solo il suo interno.
  */
@@ -223,7 +223,7 @@ private class FluidTransitionSourceNode(source: FluidTransitionSourceElement) :
   private var snapshotLayer: GraphicsLayer? = null
   val modalHandoff: ((Boolean) -> Unit)? get() = source.modalHandoff
 
-  // Consumata, la vista non disegna: la sua sagoma è in viaggio come pagina o foglio (F5B.3). A riposo passa e basta.
+  // Consumata, la vista non disegna: la sua sagoma è in viaggio come pagina (F5B.3). A riposo passa e basta.
   // Se chi presenta ne vuole la fotografia (la variante con la dissolvenza), la vista si registra in un layer suo.
   override fun ContentDrawScope.draw() {
     val key = source.key

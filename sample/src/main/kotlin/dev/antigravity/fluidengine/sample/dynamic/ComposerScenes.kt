@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.sample.dynamic
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -126,7 +128,9 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
     },
     attachments = if (attachments.isEmpty()) null else {
       {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // F8.27c: il vassoio scorre di lato, come quello di «Aria»: una foto occupa anche lo spazio del bersaglio della
+        // sua X, e con tre allegati il telefono non li tiene più tutti (prima stringeva l'ultimo).
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           attachments.forEach { name ->
             val photo = name.startsWith("Foto")
             val index = name.substringAfter(' ').toIntOrNull() ?: 1

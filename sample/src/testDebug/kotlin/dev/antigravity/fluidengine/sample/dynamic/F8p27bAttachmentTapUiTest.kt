@@ -136,7 +136,9 @@ class F8p27bAttachmentTapUiTest {
     tapAt(Offset(document.left + 28f * dp, document.center.y))
     assertEquals("il tocco sul riquadro non toglie niente", emptyList<String>(), removed)
     // Per TalkBack il riquadro dice il nome e non offre «togli»; la X è un tasto suo.
-    assertFalse("il riquadro senza onOpen non ha un'azione", SemanticsActions.OnClick in tile("foto").config)
+    // Il riquadro col nome (da F8.27c il tag dell'app sta sul gruppo della foto con la sua X).
+    val photoTile = compose.onAllNodes(hasContentDescription("Foto 1"), useUnmergedTree = true).fetchSemanticsNodes().single()
+    assertFalse("il riquadro senza onOpen non ha un'azione", SemanticsActions.OnClick in photoTile.config)
     val x = compose.onAllNodes(hasContentDescription("Togli Foto 1"), useUnmergedTree = true).fetchSemanticsNodes().single()
     assertTrue("la X è un tasto", SemanticsActions.OnClick in x.config)
     assertTrue("la X ha il bersaglio da 48 dp", x.boundsInRoot.width >= 47.5f * dp && x.boundsInRoot.height >= 47.5f * dp)

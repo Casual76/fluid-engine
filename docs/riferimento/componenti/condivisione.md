@@ -23,7 +23,7 @@ contratto e il disegno stanno qui. Catalogo delle firme: [../api/condivisione.md
 
 | ho bisogno di… | uso |
 |---|---|
-| il foglio di condivisione che nasce dal tasto Condividi della barra | `FluidShareSheet(item, onDismissRequest = { item = null }, source = rememberFluidToolbarTransitionSource("condividi"))` |
+| il foglio di condivisione dal tasto Condividi della barra (sale dal basso) | `FluidShareSheet(item, onDismissRequest = { item = null })` |
 | il foglio aperto che resta aperto dopo la ricreazione (rotazione senza `configChanges`, «Non conservare attività», il processo ripristinato) | `var item by rememberSaveable(stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }`; **non** `remember`, che torna null e chiude il foglio |
 | condividere un file che l'app ha appena prodotto | `FluidShareItem.file(context, file, "image/png")`: l'Uri lo da' il FileProvider dell'engine (`FluidShareFiles`) |
 | condividere un file qualsiasi dell'app (una foto in `filesDir`) | lo stesso `FluidShareItem.file(context, file, …)`: il foglio lo copia nella cartella dell'engine quando si apre, col tetto `FluidShareOptions(copyLimitBytes = …)` |
@@ -54,8 +54,8 @@ contratto e il disegno stanno qui. Catalogo delle firme: [../api/condivisione.md
 ## Il foglio: `FluidShareSheet`
 
 **Cos'e'.** Il foglio di condivisione di iOS 26 in un `FluidGlassSheet` a meta' e in cima ([menu-modali.md](menu-modali.md),
-«Il foglio con i detent»). Con `source` nasce dal tasto Condividi e ci rientra: lo zoom dei fogli di F5B, col contenuto
-dentro e sfocato all'inizio.
+«Il foglio con i detent»). Sale e scende dal basso, qualunque tasto lo apra, e il tasto Condividi resta al suo posto
+(M1, 28/11: prima con `source` nasceva dal tasto, lo zoom dei fogli di F5B.3; il parametro è superato e ignorato).
 
 Dall'alto:
 

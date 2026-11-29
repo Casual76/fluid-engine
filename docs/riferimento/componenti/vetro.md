@@ -536,7 +536,14 @@ di serie nessuno lo legge.
   di salire sopra la parte chiara dello sfondo.
 - **L'ombra**, che si rinforza sopra il testo o una foto, come in iOS 26: per la trama che la sonda misura sale di 4,9 volte
   (18% di scurimento sotto la capsula sopra il testo, contro 3,7% sul fondo piatto), con un tetto di 0,45 sulla somma delle
-  alfa. È la scelta A di Alessio; il rinforzo a metà o nessuno sono nei profili (`GlassLiquidAdaptives`).
+  alfa. È la scelta A di Alessio; il rinforzo a metà o nessuno sono nei profili (`GlassLiquidAdaptives`). **Entra ed esce
+  sempre in dissolvenza, 300 ms, anche alla prima lettura** (M4, scelta del 28/11): fino a R8 la prima lettura lo faceva
+  scattare, e un vetro comparso sopra testo o una foto passava da 0,09 a 0,45 in un fotogramma, 100–300 ms dopo essere
+  comparso (nel video del 28/11 il gruppo in alto di «Zoom», al ritorno dalla pagina, f0062 → f0063). Alla prima lettura
+  la dissolvenza va sull'**effetto** (`GlassAdaptiveMaterial.onTextFade`), non sulla trama: sul lato scuro il tetto
+  fermerebbe l'ombra a un terzo della trama e i 300 ms diventerebbero 45. **Nel movimento resta quella della partenza**
+  (la sonda tace mentre la pagina corre o il vetro viaggia) e all'arrivo si aggiorna in 300 ms; sopra uno sfondo senza
+  trama non c'è niente da far entrare, e nessun fotogramma in più si paga.
 - **La tinta** `GlassTintMode.Colored`: la tonalità resta, la luminosità segue lo sfondo (piena su bianco, al 58% su nero).
   Per un tasto tinto il corpo prende **l'alone del colore del tasto e un filo chiaro**, come in iOS 26 (scelta C di Alessio,
   un'eccezione al filo scuro scelto per gli altri tasti). Si ottiene con una `GlassTint` a tre argomenti più `mode =
@@ -733,8 +740,10 @@ se la sonda può esistere.
   misurato), e dalla F7.25b riprova al primo evento dopo un'attesa che cresce (240 ms, raddoppiata fino a 2 s): una casella
   che si libera si riprende. La pagina più carica della galleria («Icone») ne usa 33. `FluidGlassProbeDiagnostics.peakSlots`
   e `totalSlotsRefused` lo dicono.
-- **Il resto:** la prima misura non si anima; i valori animati (luminanza, trama, colore) arrivano in 300 ms con una
-  catena di animazioni che riparte solo se la lettura cambia di più di un centesimo (di due per trama e colore).
+- **Il resto:** la prima misura non si anima, salvo l'ombra sul testo (M4: entra in 300 ms); i valori animati
+  (luminanza, trama, colore) arrivano in 300 ms con una catena di animazioni che riparte solo se la lettura cambia di più
+  di un centesimo (di due per trama e colore). La dissolvenza dell'ombra cambia solo l'ombra: il corpo non si rifà (la
+  chiave degli uniform del corpo fermo non la contiene).
 
 La sonda si legge da fuori con `FluidGlassProbeDiagnostics` (richieste, letture, fallimenti, risvegli per motivo,
 `probe(backdrop)` per le prove strumentate): non è un'API per le app. Per guardare tutto questo sul tablet c'è la pagina
@@ -1567,7 +1576,13 @@ su un `nestedScroll` del corpo, e `CompositionLocalProvider(LocalFluidGlassQuali
 - **Scende subito, risale piano** (recupera il 12% della distanza per fotogramma): scendere in fretta non si nota perché la
   pagina si muove; risalire in fretta sì, perché la pagina si è appena fermata ed è lì che si guarda. Fine del lancio: torna
   intero di colpo. Un lancio **comincia** veloce: il connection abbassa già in `onPreFling`.
-- **Cosa scala**: lente e suoi extra (dislocazione, dispersione, ombre, bordo speculare) — la *forma* del materiale.
+- **Cosa scala**: lente e suoi extra (dislocazione, dispersione, bordo speculare) — la *forma* del materiale.
+  **L'ombra non scala** col materiale `Liquid` (dalla 4.0, M4, scelta del 28/11 «sempre piena, si assottiglia solo la
+  lente»): scendeva a un quarto in un fotogramma al primo lancio, restava a un quarto per tutto un cambio di pagina e,
+  all'arrivo, ci restava finché niente la ridisegnava (il tetto delle transizioni è un campo semplice, non osservato).
+  Apple non la assottiglia, e tenerla costa niente. **Anche col vetro di prima** (`Classic`, scelta B di Alessio del 28/11
+  sera): l'ombra di `glassSurface` e quella delle superfici di Fluid-physics restano piene; l'ombra interna, che è del
+  corpo e non getta niente sulla pagina, scala ancora con la lente.
   **Non scala la tinta** (tiene leggibile il testo: un testo che perde contrasto mentre la lista scorre è peggio di qualunque
   fotogramma in ritardo). La **sfocatura scala poco**: da 1 a `FluidGlassBlurFloor` 0,45 sulla stessa rampa, quindi a pavimento
   resta ~59% del raggio. La dispersione si spegne sotto 0,75. La risoluzione si dimezza con l’isteresi descritta in «Il costo».
@@ -2161,7 +2176,8 @@ dell'elenco numerato di R2-F6 ora conta le misure dei segni per disegno).
 
 ### Il vetro premuto ai bordi (F7.35)
 
-**Un tasto che cresce o si allunga sotto il dito resta dentro lo schermo.** La pressione comune legge al contatto lo spazio
+**Un tasto che cresce o si allunga sotto il dito resta dentro il foglio, l'avviso o il popover che lo contiene** (dalla M2
+solo lì: in una pagina il bordo dello schermo non lo tiene, come nell'engine 3). La pressione comune legge al contatto lo spazio
 del vetro fermo fino ai bordi della vista che lo ritaglia e agli angoli arrotondati dello schermo, e la posa (deriva
 elastica, crescita, flessione) lo tiene dentro: lontano dai bordi la posa è quella di sempre al bit; spinto contro un
 bordo si posa su di lui e si schiaccia (F7.35b, la flessione composta con uno schiacciamento ad area costante), e se serve
@@ -2241,6 +2257,15 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
   (gira una volta e resta), quello in mezzo alle soglie (non gira) e la pagina che disegna altrove (riposa). In
   `engine-ui`, `GlassProbeWindowFramesTest`: il ponte vero (un avviso per armo, il silenzio fra due fotogrammi, l'ultimo
   cliente che stacca l'ascolto) e, sul banco dello schedulatore, le letture di un video di 10 s prima e dopo.
+- Le ombre che non saltano (M4): `GlassShadowQualityTest` (l'ombra `Liquid` uguale a ogni qualità, su tasto, capsula e
+  menu, chiaro e scuro, con e senza ombra sul testo; si assottiglia solo la lente; nessun salto fra due fotogrammi del
+  lancio), `GlassAdaptiveFirstReadingTest` (l'ombra sul testo entra in 300 ms alla prima lettura in chiaro e in scuro, la
+  luminanza decide subito, il corpo non cambia; l'arrivo dopo il movimento si aggiorna dolce; la staffetta tasto → menu
+  tiene l'ombra; col movimento ridotto va subito) e, nella galleria, `M4OmbreSceneTest` (Robolectric, il nodo dell'ombra
+  guardato a ogni ridisegno con `glassShadowDrawProbe`: dopo un push l'ombra del vetro della pagina è piena senza
+  aspettare un ridisegno; la prima lettura sopra righe di testo, nei due temi) e `M4ClassicShadowTest` (il vetro di
+  prima: l'ombra di `glassSurface`, letta dalla sua lambda, e quella di una superficie fisica, dalla sonda di prova
+  `PhysicsShadowLayers.physicsShadowDrawProbe`, uguali prima e durante un lancio).
 - **Non verificato dai test**: com'è il vetro. Gli host dei test non hanno fondale; sfocatura, lente, bordo e ombra si guardano in mano (dimensione D1 di `docs/10-coerenza.md`), e le tre costanti della taglia sono da giudicare su un dispositivo. Il materiale nuovo è misurato sul banco (`tools/glassbench`) e **visto su un solo dispositivo, un Tab S9** (vedi «I limiti dichiarati oggi»).
 
 ## Dove guardare

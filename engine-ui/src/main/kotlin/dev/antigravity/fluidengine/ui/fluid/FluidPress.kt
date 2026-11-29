@@ -450,6 +450,16 @@ class FluidPressState internal constructor(
 
   internal val fingerSpeed: Offset get() = flexSpeed
 
+  /**
+   * M2 · Come il vetro Liquid premuto segue il dito: un tasto da solo come l'engine 3 ([FluidPressFollow.Button], di
+   * serie), la capsula di un gruppo di tasti con l'elastico di F7.23 ([FluidPressFollow.Capsule]). Lo dice chi crea la
+   * pressione; si legge solo nel disegno e al rilascio.
+   */
+  internal var follow: FluidPressFollow = FluidPressFollow.Button
+
+  /** M2: la velocità filtrata serve solo all'elastico della capsula; il tasto da solo non la calcola. */
+  private val tracksFlex: Boolean get() = follow == FluidPressFollow.Capsule
+
   internal fun bindGel(delta: Int) {
     gelReaders += delta
     configureMotion()
@@ -537,7 +547,7 @@ class FluidPressState internal constructor(
     grainEnabled: Boolean = true,
   ) {
     travel += positionChange
-    if (gelReaders > 0 && !reducedMotion && feedback.followsFinger) {
+    if (gelReaders > 0 && !reducedMotion && feedback.followsFinger && tracksFlex) {
       val dt = lastMoveMs?.let { uptimeMillis - it }
       lastMoveMs = uptimeMillis
       if (flexCount == 0 && dt != null && dt > 0) recordFlexSample(uptimeMillis - dt, travel - positionChange)
@@ -569,7 +579,8 @@ class FluidPressState internal constructor(
     flexIdleMs = FluidGel.FlexIdleGraceMs
     flexFresh = false
     scope.launch {
-      val gel = gelReaders > 0 && !reducedMotion
+      // M2: il tasto da solo torna come nell'engine 3, con la molla critica e senza rimbalzo; la capsula con quella di F7.23.
+      val gel = gelReaders > 0 && !reducedMotion && tracksFlex
       val initial = leanAnimation.value
       leanAnimation.animateTo(Offset.Zero, if (gel) FluidGel.PositionOut else FluidPressSprings.LeanReturn) {
         if (gel && value.x * initial.x + value.y * initial.y < 0f && lowerBound == null) {
@@ -861,6 +872,39 @@ internal object FluidGel {
 
   /** F7.35b · La parte dello schiacciamento che arriva al contenuto (l'icona): un quarto, così resta leggibile. */
   const val SquashContentShare = 0.25f
+
+  /**
+   * M2 · Il tetto dell'allungamento dell'engine 3 ([FluidPressFollow.Button]) sul vetro Liquid, per lato, in lati corti
+   * della taglia premuta: sotto il margine della cattura del gel (`FluidGlassPressGeometry.margin`, 0,17 · (1 + crescita)
+   * lati corti per lato), così il vetro allungato non viene mai tagliato dal suo nodo. Nell'engine 3 l'allungamento era
+   * lineare e senza tetto (il layer del vetro di prima lo portava tutto); qui lo stesso fino al tetto, che un tondo da
+   * 44 dp tocca a ~200 dp di strada del dito.
+   */
+  const val ButtonStretchReach = 0.3f
+}
+
+/**
+ * M2 · Come il vetro Liquid premuto segue il dito (la scelta di Alessio del 28/11, «tasti trascinati»).
+ *
+ * Due modi, decisi da chi crea la pressione ([FluidPressState.follow]); l'aspetto (crescita, luce, il vetro che si
+ * schiarisce, la sfocatura del simbolo, le molle della pressione) è lo stesso per tutti e due:
+ */
+internal enum class FluidPressFollow {
+  /**
+   * **Un tasto da solo** (l'indietro, i tondi, un tasto con scritta), di serie: la fisica del movimento dell'engine 3, cioè
+   * di LibrePods. La deriva è `m · tanh(0,05 · strada / m)` asse per asse (5% della strada all'inizio, mai oltre il lato
+   * corto `m`), l'allungamento nel verso del dito `0,1 · |strada| / M` sulla scala (`M` il lato lungo), senza la
+   * flessione della velocità; al rilascio la strada torna con la molla critica (1; 300), senza rimbalzo. Vedi
+   * [fluidPressTransform], che è la stessa formula per il vetro di prima.
+   */
+  Button,
+
+  /**
+   * **La capsula di un gruppo di tasti** (un gruppo della barra, come il «+» di WWDC25 219): l'elastico di F7.23, la
+   * capsula intera che segue il dito molto più di un tasto da solo (0,3 lati corti in 1,7 lati di strada, B4), con la
+   * flessione dalla velocità e il ritorno con un rimbalzo.
+   */
+  Capsule,
 }
 
 /**
@@ -1148,9 +1192,16 @@ internal class FluidPressPlacementNode(
     if (isAttached) press.place(this)
   }
 
-  /** Lo spazio di adesso, o null se il nodo non è posato. Fuori da un fotogramma: al contatto. */
+  /**
+   * Lo spazio di adesso, o null se il nodo non è posato. Fuori da un fotogramma: al contatto.
+   *
+   * M2 (la scelta di Alessio del 28/11): il vetro si tiene dentro e si schiaccia contro il bordo **solo dentro un
+   * contenitore che ritaglia** (un foglio, un popover, un avviso: [fluidPressClip]). In una pagina il bordo dello schermo
+   * non lo tiene: il tasto si muove come nell'engine 3, e la sua deriva piccola lo lascia uscire di poco al più.
+   */
   fun measure(): FluidPressRoom? {
     if (!isAttached) return null
+    if (ModifierLocalFluidPressClip.current == null) return null
     // Il nodo è a sinistra dei layer della pressione: le sue coordinate sono quelle del vetro fermo.
     val here = runCatching { requireLayoutCoordinates() }.getOrNull() ?: return null
     if (!here.isAttached) return null
@@ -1326,6 +1377,7 @@ internal fun fluidGelPose(
   width: Float, height: Float, dp: Float, reduced: Boolean,
   driftReach: Float = FluidGel.DriftReach,
   edges: FluidPressRoom? = null,
+  follow: FluidPressFollow = FluidPressFollow.Capsule,
 ): FluidGelPose {
   val short = min(width, height)
   val long = max(width, height)
@@ -1336,26 +1388,69 @@ internal fun fluidGelPose(
   if (reduced || !feedback.followsFinger || short <= 0f) {
     return FluidGelPose(size, 1f, 0f, 1f, Offset.Zero, Offset.Zero).keptIn(edges, width, height)
   }
+  // Il testo delle capsule lunghe resta agganciato al centro. Riserviamo il 3% della corsa al rigonfiamento locale.
+  val room = (FluidGel.MaxStretch - 1f) * short / long
+  val toward = Offset((finger.x - width / 2f).coerceIn(-width / 2f, width / 2f),
+    (finger.y - height / 2f).coerceIn(-height / 2f, height / 2f))
+  val tip = toward / max(short / 2f, toward.getDistance()) * (short * room * 0.075f * progress.coerceIn(0f, 1f))
+  if (follow == FluidPressFollow.Button) return fluidGelButtonPose(size, lean, width, height, driftReach, tip, edges)
   val drift = fluidGelDrift(lean, short, driftReach)
   // La tirata e la velocità nella stessa unità: la velocità come in F6.1 (`speed / 4 lati`), la tirata in lati di strada.
   val flex = lean * (FluidGel.PullFlex / short) + speed / (short * 4f)
   val flexLength = flex.getDistance()
   val axis = if (flexLength > 0f) flex / flexLength else Offset.Zero
-  // Il testo delle capsule lunghe resta agganciato al centro. Riserviamo il 3% della corsa al rigonfiamento locale.
-  val room = (FluidGel.MaxStretch - 1f) * short / long
   val stretch = 1f + room * 0.82f * tanh(flexLength)
   val across = 1f / stretch
-  val toward = Offset((finger.x - width / 2f).coerceIn(-width / 2f, width / 2f),
-    (finger.y - height / 2f).coerceIn(-height / 2f, height / 2f))
-  val tip = toward / max(short / 2f, toward.getDistance()) * (short * room * 0.075f * progress.coerceIn(0f, 1f))
   // F7.35: il vetro premuto e trascinato resta dentro lo schermo (e dentro la vista che lo ritaglia).
   return FluidGelPose(size, stretch + (across - stretch) * axis.x * axis.x,
     (across - stretch) * axis.x * axis.y, stretch + (across - stretch) * axis.y * axis.y, tip, drift).keptIn(edges, width, height)
 }
 
+/**
+ * M2 · La posa di un tasto da solo ([FluidPressFollow.Button]): le formule dell'engine 3 ([fluidPressTransform], quelle di
+ * LibrePods) sul vetro Liquid, con la crescita [size] di oggi.
+ *
+ *  * **Deriva** `c · tanh(0,05 · strada / c)` su ciascun asse, con `c` il lato corto (l'engine 3, al bit). Per un pezzo
+ *    **fuso** in un grappolo ([driftReach] sotto [FluidGel.DriftReach]) `c` è `driftReach` lati corti: la stessa pendenza
+ *    all'inizio, e mai oltre il margine del nodo del grappolo.
+ *  * **Allungamento** `0,1 · |cos θ · strada.x| / M · min(w/h, 1)` sulla scala in x, e l'analogo in y (`M` il lato lungo):
+ *    il vetro si allunga nel verso del dito e non si stringe di traverso. Fino a [FluidGel.ButtonStretchReach] per lato.
+ *    La matrice della posa ha determinante uno, quindi la scala delle due assi è `√(sx·sy)` per la sola flessione
+ *    `diag(√(sx/sy), √(sy/sx))`: i lati disegnati sono esattamente `sx` e `sy`, come nel layer dell'engine 3.
+ *  * Niente flessione dalla velocità, niente tirata a ellisse: la forma segue solo la strada.
+ *
+ * Il rigonfiamento verso il dito ([tip]) e il bordo dei contenitori che ritagliano ([edges]) restano quelli di oggi. Pura.
+ */
+internal fun fluidGelButtonPose(
+  size: Float, lean: Offset, width: Float, height: Float, driftReach: Float, tip: Offset, edges: FluidPressRoom?,
+): FluidGelPose {
+  val short = min(width, height)
+  val long = max(width, height)
+  val cap = if (driftReach < FluidGel.DriftReach) driftReach * short else short
+  val drift = Offset(cap * tanh(LeanGain * lean.x / cap), cap * tanh(LeanGain * lean.y / cap))
+  val distance = lean.getDistance()
+  val ex: Float
+  val ey: Float
+  if (distance > 0f) {
+    val cos = lean.x / distance
+    val sin = lean.y / distance
+    ex = min(StretchGain * abs(cos * lean.x / long) * min(width / height, 1f), FluidGel.ButtonStretchReach * short / width * size)
+    ey = min(StretchGain * abs(sin * lean.y / long) * min(height / width, 1f), FluidGel.ButtonStretchReach * short / height * size)
+  } else {
+    ex = 0f
+    ey = 0f
+  }
+  val sx = size + ex
+  val sy = size + ey
+  if (!(sx > 0f) || !(sy > 0f)) return FluidGelPose(size, 1f, 0f, 1f, tip, drift).keptIn(edges, width, height)
+  val along = kotlin.math.sqrt(sx / sy)
+  // La matrice della posa porta l'inversa della flessione: invXX in y, invYY in x (vedi [FluidGelPose.scaleX]).
+  return FluidGelPose(kotlin.math.sqrt(sx * sy), 1f / along, 0f, along, tip, drift).keptIn(edges, width, height)
+}
+
 internal fun FluidPressState.gelPose(width: Float, height: Float, density: Float, reduced: Boolean = reducedMotion,
   value: Float = progress, driftReach: Float = FluidGel.DriftReach) =
-  fluidGelPose(feedback, value, lean, fingerSpeed, glow, width, height, density, reduced, driftReach, room)
+  fluidGelPose(feedback, value, lean, fingerSpeed, glow, width, height, density, reduced, driftReach, room, follow)
 
 /** La scala massima di un tasto con testo: `StyledButton.kt:95`. */
 internal const val TextMaxScale = 0.10f

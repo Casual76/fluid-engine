@@ -73,6 +73,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
 import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
+import dev.antigravity.fluidengine.ui.fluid.FluidTextExit
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import dev.antigravity.fluidengine.ui.fluid.FluidThumbHash
 import dev.antigravity.fluidengine.ui.fluid.FluidTimerText
@@ -367,7 +368,8 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
   var fadeOnly by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(run) {
     if (run == 0) return@LaunchedEffect
-    // Un modello finto: pezzi da 2 a 6 parole ogni 70–110 ms, come uno streaming vero.
+    // Un modello finto: pezzi da 2 a 6 parole ogni 70–110 ms, come uno streaming vero. Ogni giro è una risposta nuova
+    // (`contentKey = run`): riparte da una bolla vuota, anche «Certo! Ecco» che è uguale alla risposta di prima.
     streaming = true
     shown = ""
     val words = F8p1Answer.split(' ')
@@ -383,10 +385,17 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
     shown = F8p1Answer
     streaming = false
   }
+  // Una risposta nuova parte da una bolla vuota, nello stesso passaggio della chiave nuova: senza, la bolla vedeva per un
+  // passaggio la chiave nuova col testo vecchio, e lo prendeva per una risposta già letta (M7).
+  val replay = {
+    shown = ""
+    streaming = true
+    run++
+  }
   LaunchedEffect(auto) {
     if (!auto) return@LaunchedEffect
     while (true) {
-      run++
+      replay()
       delay(5_200)
       paragraph = (paragraph + 1) % ArrivingParagraphs.size
       delay(2_400)
@@ -396,7 +405,7 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
     item("auto") {
       FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AutoChip(auto) { auto = it }
-        FluidChip("Ripeti la risposta", selected = false, onClick = { run++ }, modifier = Modifier.testTag(F8p1Tags.Replay))
+        FluidChip("Ripeti la risposta", selected = false, onClick = { replay() }, modifier = Modifier.testTag(F8p1Tags.Replay))
         FluidChip("Solo dissolvenza (prima)", selected = fadeOnly, onClick = { fadeOnly = !fadeOnly })
       }
     }
@@ -408,7 +417,9 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
         if (fadeOnly) {
           SceneCard { FluidMarkdownFade(shown, streaming) }
         } else {
-          FluidAssistantBubble(text = shown, streaming = streaming, contentKey = run)
+          // «Ripeti» è una risposta rigenerata: la vecchia sparisce di colpo e la nuova arriva sul vuoto (M7, scelta di
+          // Alessio). «Cambia», qui sotto, tiene l'uscita di serie: il testo vecchio esce sfocandosi.
+          FluidAssistantBubble(text = shown, streaming = streaming, contentKey = run, arrival = RegeneratedAnswer)
         }
       }
     }
@@ -428,6 +439,9 @@ internal fun ArrivingTextScene(onBack: () -> Unit) {
     }
   }
 }
+
+/** Una risposta rigenerata: carattere per carattere, e la risposta di prima esce di colpo. */
+private val RegeneratedAnswer = FluidTextArrival.Streaming.copy(exit = FluidTextExit.Cut)
 
 /** La stessa risposta con la sola dissolvenza di prima della 4.0, per il confronto. */
 @Composable

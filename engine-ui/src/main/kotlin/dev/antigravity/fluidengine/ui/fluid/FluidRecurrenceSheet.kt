@@ -120,8 +120,29 @@ data class FluidRecurrenceLabels(
 }
 
 /**
+ * [FluidRecurrenceSheet] con la sorgente di F8.8: **superato**, la sorgente è ignorata. Un foglio dal basso entra ed esce
+ * sempre dal basso, qualunque tasto lo apra (M1, scelta di Alessio del 28/11/2026); si toglie in una versione dopo.
+ */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith("FluidRecurrenceSheet(visible, onDismissRequest, onConfirm, start, initialRule, locale, labels, previewCount = previewCount)"),
+)
+@Composable
+fun FluidRecurrenceSheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  onConfirm: (FluidRecurrenceRule?) -> Unit,
+  start: LocalDate,
+  initialRule: FluidRecurrenceRule? = null,
+  locale: Locale = LocalConfiguration.current.locales[0],
+  labels: FluidRecurrenceLabels = FluidRecurrenceLabels(),
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  previewCount: Int = 5,
+) = FluidRecurrenceSheet(visible, onDismissRequest, onConfirm, start, initialRule, locale, labels, previewCount = previewCount)
+
+/**
  * Il pannello «Ripeti», come la schermata Ripetizione di Calendario e Promemoria: in un foglio di vetro dell'engine
- * ([FluidGlassSheet], a meta' e in cima, che nasce dalla [source] se c'e' e ci torna).
+ * ([FluidGlassSheet], a meta' e in cima, che sale e scende dal basso come ogni foglio: M1, 28/11).
  *
  * - **In cima le scelte pronte** di Calendario: mai, ogni giorno, ogni settimana, ogni due settimane, ogni mese, ogni
  *   anno, e «Personalizza».
@@ -147,7 +168,6 @@ fun FluidRecurrenceSheet(
   initialRule: FluidRecurrenceRule? = null,
   locale: Locale = LocalConfiguration.current.locales[0],
   labels: FluidRecurrenceLabels = FluidRecurrenceLabels(),
-  source: FluidTransitionSource? = null,
   previewCount: Int = 5,
 ) {
   // La bozza resiste alla rotazione e al processo ucciso, come il calendario accanto (R2, difetto 39).
@@ -159,7 +179,6 @@ fun FluidRecurrenceSheet(
     onDismissRequest = onDismissRequest,
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.title,
-    source = source,
   ) {
     FluidSheetScaffold(
       title = labels.title,

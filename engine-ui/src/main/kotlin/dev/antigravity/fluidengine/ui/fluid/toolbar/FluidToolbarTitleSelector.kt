@@ -82,6 +82,11 @@ internal class FluidTitleSelector(
   val panel: (@Composable FluidTitlePanelScope.() -> Unit)?,
   /** Che cosa fa il titolo, per TalkBack («Cambia account»); null: il nome del titolo e basta. */
   val hint: String?,
+  /**
+   * M1 · Il pannello sul telefono (sotto i 600 dp): [FluidCompactAdaptation.Sheet] (di serie) un foglio che sale dal basso,
+   * [FluidCompactAdaptation.Popover] il popover che nasce dal titolo, come sopra i 600 dp. Vedi `title(…, panel)`.
+   */
+  val compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
 ) {
   init {
     require(menu == null || panel == null) { "il titolo apre un menu o un pannello, non tutti e due" }
@@ -89,11 +94,12 @@ internal class FluidTitleSelector(
 }
 
 /**
- * Lo scope del pannello che nasce dal titolo (F6B.11, `title(…, panel = { … })`): la colonna del pannello e la sua
- * chiusura. Chiudendolo, il pannello rientra nel titolo da cui è nato. Sotto i 600 dp il pannello è un foglio dal titolo.
+ * Lo scope del pannello del titolo (F6B.11, `title(…, panel = { … })`): la colonna del pannello e la sua chiusura. Sopra
+ * i 600 dp il pannello è un popover che nasce dal titolo e ci rientra; sotto, di serie, un foglio che sale e scende dal
+ * basso (M1), o il popover dal titolo se l'app lo chiede (`panelCompactAdaptation`).
  */
 class FluidTitlePanelScope internal constructor(column: ColumnScope, private val close: () -> Unit) : ColumnScope by column {
-  /** Chiude il pannello: rientra nel titolo. Per esempio dopo che la persona ha scelto una località. */
+  /** Chiude il pannello (il popover rientra nel titolo, il foglio scende). Per esempio dopo la scelta di una località. */
   fun dismiss() = close()
 }
 
@@ -125,7 +131,10 @@ internal object FluidTitleSelectorDefaults {
   const val ArrowHeight: Float = 0.2f
   const val ArrowStroke: Float = 0.1f
 
-  /** Sotto questa larghezza (dp) il pannello del titolo è un foglio dal titolo; sopra un popover. È la soglia del portale. */
+  /**
+   * Sotto questa larghezza (dp) il pannello del titolo è di serie un foglio dal basso (o il popover, se l'app lo chiede);
+   * sopra sempre il popover dal titolo. È la soglia del portale.
+   */
   const val CompactWidthDp: Int = 600
 
   /** Quanto spazio prende il disco col suo vuoto, in frazioni della taglia del carattere. */
@@ -224,17 +233,17 @@ internal fun rememberFluidTitleSelector(selector: FluidTitleSelector?, title: St
       val scope = remember(this) { FluidTitlePanelScope(this) { state.panelOpen = false } }
       scope.panel()
     }
-    // Sotto i 600 dp il pannello è un foglio **che nasce dal titolo** (lo zoom del foglio dalla sorgente, F5B.3) e ci
-    // rientra: il popover adattato a foglio del portale salirebbe dal basso senza il viaggio dalla sorgente. Sopra, il
-    // popover dal titolo (F5B.1).
+    // M1 (28/11, scelta di Alessio): sotto i 600 dp il pannello è di serie un foglio che sale e scende **dal basso**, a
+    // metà e a tutta altezza (prima nasceva dal titolo con lo zoom dei fogli di F5B.3, tolto). L'app può chiedere il
+    // popover dal titolo anche sul telefono (`panelCompactAdaptation = Popover`): è un pop-up, la nascita dal titolo è sua.
+    // Sopra i 600 dp sempre il popover dal titolo (F5B.1).
     val compact = LocalConfiguration.current.screenWidthDp in 1 until FluidTitleSelectorDefaults.CompactWidthDp
-    if (compact) {
+    if (compact && selector.compactAdaptation == FluidCompactAdaptation.Sheet) {
       FluidGlassSheet(
         visible = state.panelOpen,
         onDismissRequest = { state.panelOpen = false },
         detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large),
         paneTitle = title,
-        source = state.source(state.openedFrom),
         content = body,
       )
     } else {

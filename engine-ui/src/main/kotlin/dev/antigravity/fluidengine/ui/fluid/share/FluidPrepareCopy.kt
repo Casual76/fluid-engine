@@ -198,7 +198,6 @@ fun FluidPrepareCopySheet(
   prepare: suspend (FluidCopyChoice) -> FluidPreparedCopy,
   formats: List<FluidCopyFormat> = emptyList(),
   options: List<FluidCopyOption> = emptyList(),
-  source: FluidTransitionSource? = null,
   labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
 ) {
   // R2 · La scelta si salva qui, dove il foglio e' dichiarato, e non nel contenuto: quello lo compone l'host dei modali
@@ -211,11 +210,30 @@ fun FluidPrepareCopySheet(
     onDismissRequest = onDismissRequest,
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.title,
-    source = source,
   ) {
     PrepareCopyBody(onDismissRequest, onReady, prepare, formats, options, labels, start = draft.choice, onChoice = { draft.choice = it })
   }
 }
+
+/**
+ * [FluidPrepareCopySheet] con la sorgente di F8.10: **superato**, la sorgente è ignorata. Un foglio dal basso entra ed esce
+ * sempre dal basso, qualunque tasto lo apra (M1, scelta di Alessio del 28/11/2026); si toglie in una versione dopo.
+ */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith("FluidPrepareCopySheet(visible, onDismissRequest, onReady, prepare, formats, options, labels = labels)"),
+)
+@Composable
+fun FluidPrepareCopySheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  onReady: (FluidShareItem) -> Unit,
+  prepare: suspend (FluidCopyChoice) -> FluidPreparedCopy,
+  formats: List<FluidCopyFormat> = emptyList(),
+  options: List<FluidCopyOption> = emptyList(),
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
+) = FluidPrepareCopySheet(visible, onDismissRequest, onReady, prepare, formats, options, labels = labels)
 
 /** La scelta del foglio delle opzioni a se', salvata col foglio: sopravvive alla rotazione e al processo ucciso (R2). */
 @Stable

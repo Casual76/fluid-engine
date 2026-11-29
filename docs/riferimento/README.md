@@ -209,7 +209,7 @@ Due regole per le app dalla 4.0, con il perché e la verifica in `regole.md`: **
 si spegne il velo di contrasto della barra di navigazione** (`if (Build.VERSION.SDK_INT >= 29)
 window.isNavigationBarContrastEnforced = false`: altrimenti, con la navigazione a tre tasti, una fascia scura in fondo
 a ogni foglio), e **le pagine delle schede di una tab bar restano vive o precomposte** (se ogni cambio di scheda
-compone la pagina da zero, la pillola si ferma a metà viaggio). Per vedere le strade del vetro una accanto all'altra:
+compone la pagina da zero, la pillola si ferma a metà viaggio; senza `NavController` c'è `FluidTabPages`). Per vedere le strade del vetro una accanto all'altra:
 la pagina «Parità» della galleria (`--es gallery.page parity`).
 
 Una regola per il codice, dell'engine e delle app (F7.21): **uno stato di Compose si scrive dal thread principale, o è

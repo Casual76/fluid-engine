@@ -11,14 +11,11 @@ import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSourceGeometry
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomBlurFraction
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomBounds
-import dev.antigravity.fluidengine.ui.fluid.fluidSheetZoomVeil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** La geometria dello zoom (F5B.3): sagome, dito, contenuto, raggi delle sorgenti, e i numeri del foglio dal tasto. */
+/** La geometria dello zoom (F5B.3): sagome, dito, contenuto, raggi delle sorgenti. */
 class FluidZoomTest {
   private val density = Density(3f)
   private val full = FluidZoomShape(Rect(0f, 0f, 1080f, 2400f), FluidPageCorners(120f, 120f, 120f, 120f))
@@ -124,42 +121,8 @@ class FluidZoomTest {
     assertEquals(card.corners, shape.corners)
   }
 
-  // --- Il foglio dal tasto (F5B.3) -----------------------------------------------------------------------------------
-
-  @Test fun `il vetro del foglio nasce dalla sorgente e non esce dai lati`() {
-    val button = Rect(60f, 2200f, 330f, 2332f)
-    val sheet = Rect(15f, 200f, 1065f, 2385f)
-    assertEquals(button, fluidSheetZoomBounds(button, sheet, 0f))
-    assertEquals(sheet, fluidSheetZoomBounds(button, sheet, 1f))
-    val over = fluidSheetZoomBounds(button, sheet, 1.03f)
-    assertEquals("in larghezza mai oltre il foglio", sheet.left, over.left, 0.01f)
-    assertEquals(sheet.right, over.right, 0.01f)
-    assertEquals("in fondo mai sotto", sheet.bottom, over.bottom, 0.01f)
-    assertTrue("in cima supera come il foglio che sale", over.top < sheet.top)
-  }
-
-  @Test fun `il foglio dal tasto diventa pagina mentre cresce come quello di Apple`() {
-    // Sulla molla dello zoom: 50% a 100 ms, 65% a 133, 77% a 167 (284 f25411-f25413: vetro, meta', quasi bianco).
-    assertTrue("vetro a 100 ms", fluidSheetZoomVeil(0.50f, 1f) < 0.1f)
-    assertEquals("meta' a 133 ms", 0.5f, fluidSheetZoomVeil(0.655f, 1f), 0.08f)
-    assertTrue("quasi pieno a 167 ms", fluidSheetZoomVeil(0.769f, 1f) > 0.85f)
-    assertEquals("arrivato: il velo del detent", 1f, fluidSheetZoomVeil(1f, 1f), 0f)
-    assertEquals("un detent parziale resta vetro", 0f, fluidSheetZoomVeil(0.9f, 0f), 0f)
-    var previous = 0f
-    for (i in 0..100) {
-      val v = fluidSheetZoomVeil(i / 100f, 1f)
-      assertTrue("continuo e senza tornare indietro", v >= previous && v - previous < 0.05f)
-      previous = v
-    }
-  }
-
-  @Test fun `il contenuto del foglio dal tasto e sfocato dentro e nitido a 300 ms`() {
-    assertEquals("al primo fotogramma, del tutto", 1f, fluidSheetZoomBlurFraction(0f, 0f), 0f)
-    assertTrue("a meta' strada ancora sfocato", fluidSheetZoomBlurFraction(150f, 0.85f) > 0.3f)
-    assertEquals("a 300 ms, arrivato, nitido", 0f, fluidSheetZoomBlurFraction(300f, 1f), 0f)
-    assertTrue("arrivato prima dei 300 ms resta un po' sfocato", fluidSheetZoomBlurFraction(220f, 1f) > 0f)
-    assertTrue("alla chiusura torna sfocato mentre rientra", fluidSheetZoomBlurFraction(5_000f, 0.5f) > 0.5f)
-  }
+  // M1 (28/11): qui c'erano le prove dei numeri del foglio dal tasto (F5B.3). Un foglio sale e scende sempre dal basso:
+  // lo zoom dei fogli è tolto (le prove nuove sono in `M1SheetFromBottomTest`, nella galleria).
 
   @Test fun `la dissolvenza della variante si legge dalla strada della sagoma`() {
     // Pagina intera: niente sorgente; fino a un terzo della strada ancora niente; all'arrivo tutta la sorgente.

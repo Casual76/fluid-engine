@@ -1567,6 +1567,15 @@ private object GlassShadowPool {
   }
 }
 
+/**
+ * M4 · Per le prove: chi vuole sapere quale ombra un nodo a riposo disegna, a ogni suo disegno ([GlassShadowNode.draw]:
+ * `spec` nullo = nessuna ombra). Un nodo che non si ridisegna non chiama: è proprio ciò che una prova dell'ombra «ferma
+ * al 25 % dopo il cambio di pagina» deve vedere. Nullo in produzione: costa un confronto per disegno. Come
+ * [glassBodyProbe].
+ */
+@Volatile
+internal var glassShadowDrawProbe: ((node: Any, spec: GlassShadowSpec?) -> Unit)? = null
+
 /** Il nodo conserva la sua iscrizione anche quando un'altra lastra disegna la stessa maschera. */
 internal class GlassShadowNode(
   var outline: GlassShadowOutline,
@@ -1583,6 +1592,7 @@ internal class GlassShadowNode(
     pieces.clear()
     with(outline) { resolve(pieces) }
     val paint = shadow()
+    glassShadowDrawProbe?.invoke(this, paint)
     if (paint == null || pieces.isEmpty()) {
       GlassShadowPool.release(shared)
       shared = null

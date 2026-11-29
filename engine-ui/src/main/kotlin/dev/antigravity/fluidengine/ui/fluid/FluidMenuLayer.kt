@@ -654,7 +654,11 @@ private fun FluidMenuLayerContent(
         }
         if (birth != null) {
           birth.radius = metrics.radiusPx
-          birth.prepare(fresh = fresh && journey.progress.value <= 0.001f)
+          // M6: il menu di un tasto che lo apre al tocco («Altro» della barra) nasce al passo del tasto, il contestuale al suo.
+          birth.prepare(
+            fresh = fresh && journey.progress.value <= 0.001f,
+            pace = if (lift?.fromButton == true) FluidMenuBirthPace.Group else FluidMenuBirthPace.Context,
+          )
         }
         val g = selection.geometry
         val enabled = shownStructure.entries.map { it.enabled }
@@ -1002,7 +1006,8 @@ private fun installMenuTravel(journey: FluidMenuJourney, physics: FluidPhysicsSt
     journey.install(physics)
     return
   }
-  physics.dropAnchorReachDp = FluidMotion.DropAnchorReachDp
+  // M6: la goccia della graffetta piu' tesa, perche' tenga il passo nuovo del contestuale.
+  physics.dropAnchorReachDp = FluidContextBirthProfile.DropReachDp
   physics.driveExternally(
     from = FluidForm.Slab(seed, FluidCornerRadii.all(seed.minDimension / 2f)),
     to = FluidForm.Slab(journey.to, FluidCornerRadii.all(journey.toRadius)),

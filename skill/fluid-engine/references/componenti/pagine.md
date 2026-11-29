@@ -88,6 +88,7 @@ Il mittente per singolo intent è descritto da Android in [ComponentCaller](http
 | una card (o un elemento qualunque) che **diventa la pagina** e ci torna, anche col dito (lo zoom di iOS) | `Modifier.fluidTransitionSource(id, ns)` sulla card + `composable(route, transition = Expand, zoomSource = { entry -> FluidTransitionSource(id, ns) })` (4.0, sezione «Lo zoom dalla sorgente») |
 | un mini lettore, una miniatura, una pillola o un tasto della barra che **diventa la pagina** (Musica, Foto, Meteo, Mail) | un preset: `composable(route, zoomSource = …, zoom = FluidZoomStyle.Rise)` + `Modifier.fluidZoomSource(id, ns, FluidZoomStyle.Rise) { … }` (F6B.5c, sezione «Un elemento che diventa pagina») |
 | più pagine affiancate con un segmentato sopra che le segue col dito (Voti / Note / Assenze) | `FluidSegmentedPager(segments) { index, contentPadding -> … }` (F8.4) |
+| le pagine delle schede di una tab bar senza `NavController`, **tenute vive** (tornarci non le ricostruisce, la bolla non si ferma) | `FluidTabPages(selected) { key -> … }` (4.0, M5; sezione «Le pagine delle schede tenute vive») |
 | la pagina che si tira indietro da qualunque punto | `backSwipe = FluidBackSwipe.Anywhere` (di serie e' `EdgeOnly`) |
 | una pagina senza gesto indietro col dito | `backSwipe = FluidBackSwipe.Off` (il back di sistema e il tasto restano) |
 | una conferma «uscire senza salvare?» sul back | un `BackHandler` nella pagina: non serve spegnere il gesto |
@@ -472,7 +473,9 @@ non sopra la card, al ritorno se ne va con lei e la sagoma è la sola card verso
 è nelle coordinate del titolo, che sta sotto la barra di stato (corr-s4-zoom: prima il «Faro» restava nitido sulla card
 fino all'arrivo, ≈480 ms, e il titolo della griglia sporgeva sopra la sagoma per l'altezza della barra di stato). Il vetro della barra rifrange la pagina sotto finché la sagoma non
 arriva sotto la riga dei controlli (la registrazione della pagina sopra è intera e non scalata: impilata prima, la barra
-avrebbe mostrato la pagina d'arrivo sopra la griglia).
+avrebbe mostrato la pagina d'arrivo sopra la griglia). Da lì rifrange le due pagine impilate, e i tasti lo seguono **nel
+fotogramma in cui cambia** anche mentre il piano li sta trasformando (M3: fino a R8 il piano congelava il fondale alla
+partenza del viaggio e i tasti restavano blu e verdi sulla pagina bianca fino all'arrivo).
 
 **Regola 5 («mai un layer scalato sopra un vetro»).** La pagina che cresce è scalata dal suo layer, come quella di
 `ShrinkSlide` e dell'`Expand` di sempre. È sicuro per il vetro **dentro** la pagina: campiona la registrazione della pagina
@@ -584,7 +587,7 @@ fun NavGraphBuilder.composable(route: String, arguments, deepLinks, transition =
 - **Il tasto della barra resta della barra**: non si nasconde e non si stacca. La barra non entra nello zoom e si
   trasforma nella barra della pagina d'arrivo con lo scambio sfocato di sempre; la lastra di «Cresce» nasce sotto il
   tasto. Se la pagina d'arrivo tiene un tasto nello stesso posto (il compositore con «Invia» dove c'era «Scrivi»), il
-  vetro resta fermo e cambia solo l'icona. A differenza del foglio che nasce dal tasto (F5B.3), qui la faccia del tasto
+  vetro resta fermo e cambia solo l'icona. Come per il foglio, che dal 28/11 sale dal basso e lascia il tasto dov'è (M1), qui la faccia del tasto
   non si nasconde: fra due pagine la barra cambia, e una faccia nascosta all'apertura e restituita all'arrivo sparirebbe
   e ricomparirebbe in un fotogramma (lo mostravano i fotogrammi del banco, `elemento-dalla-barra`).
 - **Il collegamento non ricostruisce da solo la pagina della sorgente**: lo fa la struttura del grafo (sopra).
@@ -645,6 +648,49 @@ FluidSegmentedPager(segments = listOf("Voti", "Note", "Assenze"), state = pager)
 - Le misure (48 dp di altezza, segmenti fino a 112 dp, 8 dp dal bordo) sono a occhio sulle schermate di iOS 26,
   `FluidSegmentedPagerDefaults`.
 
+## Le pagine delle schede tenute vive: `FluidTabPages` (4.0, M5)
+
+**Cos'è.** Il contenitore delle pagine delle schede di una tab bar quando l'app non usa un `NavController` (la galleria,
+un'app con un `when (scheda)`): una pagina già visitata **resta composta** con il suo stato e le sue liste, e tornarci
+non la ricostruisce. È l'aiuto che la regola delle schede chiedeva da F1B ([../regole.md](../regole.md), «le pagine delle
+schede restano vive»).
+
+```kotlin
+FluidTabPages(selected = route) { key ->
+  when (key) { "oggi" -> OggiScreen(); "raccolta" -> RaccoltaScreen(); else -> CercaScreen() }
+}
+```
+
+**Comportamento.**
+- Al tocco su una scheda la pagina cambia **subito**, in un fotogramma, come in iOS; la bolla della tab bar viaggia
+  insieme (scelta di Alessio del 28/11, [barre.md](barre.md), «La fila aperta e la bolla»).
+- Una pagina nascosta è composta e misurata ma **non posata**: non si disegna (il suo vetro non cattura), non prende
+  tocchi, è fuori dall'albero di TalkBack, ha il ciclo di vita a `CREATED`, non è davanti (`LocalFluidRouteFront`) e la
+  sua `FluidScreen` **non offre il fondale alla barra**: è il vincolo per cui prima due pagine composte facevano
+  sfocare alla barra quella sbagliata.
+- `keepAlive` (di serie tutte) dice quali chiavi restano vive: una chiave che non resta viva esce di composizione
+  appena non è più scelta, e il suo stato salvato con lei. Così si possono mettere qui anche le pagine aperte sopra una
+  scheda (la galleria tiene vive solo le schede).
+- `step(from, to)` (di serie `0`) dà il **passo laterale** dell'engine fra schede: `1` o `-1` è il verso nella fila, la
+  pagina che arriva viene da quel lato, opaca e sopra, per il 13% della larghezza, e quella che esce va dall'altra parte
+  e sfuma in 150 ms (i numeri di «Il passo fra schede», sotto). È il passo delle app quando si cambia scheda lasciando
+  una pagina aperta dentro un'altra; fra schede alla radice il cambio resta in un fotogramma. Col movimento ridotto
+  sempre in un fotogramma. I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
+  pagina che si costruisce da zero non fa saltare il passo.
+- Lo stato salvabile (`rememberSaveable`) delle chiavi che stanno in un `Bundle` sopravvive alla ricreazione
+  dell'attività; le altre chiavi tengono lo stato finché sono composte.
+- La sonda del lato di ogni vetro di una pagina nascosta (come di quella coperta in `FluidPageHost`) lascia la sua
+  casella (64 per finestra) e la riprende quando la pagina torna in vista, tenendo intanto l'ultimo lato.
+
+**Trappole.** Il costo è la memoria delle pagine visitate e il lavoro di quelle che, nascoste, si muovono da sole:
+una pagina con un'animazione infinita la fermi quando non è davanti (`LocalFluidRouteFront`). Non è un host di
+pagine: niente pila, niente back col dito (per quelli `FluidNavHost` o `FluidPageHost`, che tengono già composta la
+pagina coperta). Le chiavi devono restare uguali (`equals`) fra una composizione e l'altra.
+
+**La galleria.** Le cinque schede e le pagine sopra di loro passano da qui (`GalleryActivity`): le schede restano vive,
+una pagina aperta copre la sua scheda (nascosta ma viva), e un tocco su un'altra scheda da dentro una pagina fa il
+passo laterale (`galleryTabStep`). Il back della galleria è quello di prima (si rifà in F11).
+
 ## Il passo fra schede: FluidPeerMove
 
 **Cos'e'.** `fun interface FluidPeerMove<in K> { fun direction(from: K, to: K): Int }`: l'ordine fra pari. Due destinazioni che sono schede non sono una dentro l'altra: non si aprono come pagine e non si chiudono col dito, fanno il passo laterale di sempre.
@@ -690,6 +736,7 @@ cosi' switch, chip e fogli di Material si muovono sulle stesse molle della chrom
 | `page/FluidPageMotion.kt` | costanti e funzioni pure (corsa, rilascio, frame, parallasse, classificazione della pila, geometria della barra) |
 | `page/FluidZoom.kt` | la geometria dello zoom (4.0, F5B.3): `FluidZoomShape`, `FluidZoomContent`, `FluidZoom` (sagome, dito, contenuto, raggi della sorgente) |
 | `page/FluidZoomPresets.kt` | i preset di «un elemento che diventa pagina» (F6B.5c): `FluidZoomStyle`, `fluidZoomSource`, `fluidZoomOpen`, le sorgenti che l'host ne ricava |
+| `page/FluidTabPages.kt` | le pagine delle schede tenute vive (4.0, M5): `FluidTabPages`, il passo laterale senza pila |
 | `navigation/FluidNavHost.kt`, `FluidPageNavigator.kt`, `FluidPeerNavigation.kt` | l'host con navigation, il navigator e i builder `composable`, `navigateToPeer` |
 | `theme/RouteMotion.kt`, `theme/Motion.kt` | il vecchio (tabella sopra) e `FluidMotionScheme` |
 | il resto (input, barra, test) | [pagine-back-e-barra.md](pagine-back-e-barra.md) |

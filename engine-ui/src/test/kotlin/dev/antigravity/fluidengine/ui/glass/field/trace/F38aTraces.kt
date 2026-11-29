@@ -285,7 +285,7 @@ internal object F38aTraces {
           }
           // La parte del contenuto di ogni pezzo, dall'aspetto che ha: `startContents` del contenitore.
           for (flying in frame.pieces) {
-            val arrival = fluidGlassArrivalOf(flying.change, flying.relay, flying.piece.softMaterialize)
+            val arrival = fluidGlassArrivalOf(flying.change, flying.relay, flying.piece.softMaterialize, flying.piece.centerMaterialize)
             val targetKey = flying.flightId.targetKey
             val sourceKey = flying.flightId.sourceKey
             if (targetKey != null) {

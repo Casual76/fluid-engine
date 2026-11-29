@@ -60,6 +60,10 @@ import kotlin.math.sqrt
  * fotogramma (16 ms) la posa che il layer del vetro applica davvero (`gelPose`, la stessa di `gelTranslation`).
  *
  * In mdpi un dp è un pixel: il lato del tasto, `D`, è 62 px.
+ *
+ * M2 (la scelta di Alessio del 28/11): l'elastico di F7.23 è ora il modo della **capsula di un gruppo** di tasti
+ * (`FluidPressFollow.Capsule`); un tasto da solo segue il dito come l'engine 3 (`F7p36ButtonFollowTest`). Queste prove
+ * misurano l'elastico sullo stesso tasto vero, con la pressione nel modo della capsula.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -88,7 +92,10 @@ class F7p23GlassDragTest {
         Box(Modifier.fillMaxSize()) {
           Box(Modifier.fillMaxSize().glassBackdropSource(page).background(Color(0xFF15171A)))
           val state = rememberFluidPressState(FluidPressFeedback.ExpandRound)
-          SideEffect { press = state }
+          SideEffect {
+            state.follow = dev.antigravity.fluidengine.ui.fluid.FluidPressFollow.Capsule
+            press = state
+          }
           Box(Modifier.offset(80.dp, 300.dp)) {
             FluidGlassIconButtonCore(
               onClick = {},

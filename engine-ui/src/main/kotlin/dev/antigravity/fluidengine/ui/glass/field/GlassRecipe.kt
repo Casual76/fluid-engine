@@ -215,6 +215,11 @@ internal class GlassRecipe {
  *   `glassSurface` qualunque, le barre che non danno l'inchiostro): sul lato scuro prende allora il soffitto del velo
  *   dei grandi ([GlassLiquidAdaptive.darkCeiling]), l'unico modo che gli resta di tenere leggibile il testo chiaro
  *   sopra una pagina bianca. Falso di serie: chi gira, gira.
+ * @property onTextFade M4 (B2): quanta parte dell'ombra sul testo ([glassShadowOnText]) la ricetta mette adesso, 0..1.
+ *   Uno di serie e dopo ogni [measure]: lo abbassa solo lo stato adattivo nella dissolvenza della **prima** lettura
+ *   (`GlassAdaptiveState`), che scrive qui il suo valore dopo la misura. La dissolvenza va sull'effetto e non sulla
+ *   trama perché il tetto ([GlassLiquidShadowOnTextCap]) la taglierebbe: sul lato scuro l'ombra arriva al tetto con
+ *   poco più di un terzo della trama, e i 300 ms diventerebbero 45.
  */
 internal class GlassAdaptiveMaterial {
   var measured: Boolean = false
@@ -225,6 +230,7 @@ internal class GlassAdaptiveMaterial {
   var texture: Float = 0f
   var color: Color = Color.Unspecified
   var holdsSide: Boolean = false
+  var onTextFade: Float = 1f
 
   /** Nessuna misura e il lato del tema: la ricetta di oggi. Restituisce sé stesso. */
   fun unmeasured(): GlassAdaptiveMaterial {
@@ -236,6 +242,7 @@ internal class GlassAdaptiveMaterial {
     texture = 0f
     color = Color.Unspecified
     holdsSide = false
+    onTextFade = 1f
     return this
   }
 
@@ -257,6 +264,7 @@ internal class GlassAdaptiveMaterial {
     lightLevel = glassAdaptiveLightLevel(luminance, deviation, spread)
     this.texture = if (texture.isFinite()) clampGlassUnit(texture) else 0f
     this.color = color
+    onTextFade = 1f
     return this
   }
 }
@@ -505,9 +513,10 @@ internal fun glassPreferenceVeil(preference: Float, profile: GlassLiquidPreferen
  * - [opticalDepth]: lo spostamento della lente; bordo e ombra attraverso `edgeFloor` (`glassEdgeDepth`, come
  *   oggi). Non velo né smerigliatura. La banda della lente resta: a profondità zero la lente è piatta perché
  *   lo spostamento è zero, e il margine della cattura non si muove;
- * - [quality] (`FluidGlassQuality`, 0..1): spostamento della lente, forza di bordo e ombra, raggio di
- *   sfocatura fra [FluidGlassBlurFloor] e 1, frangia spenta fino a 0,75. Mai il velo. La risoluzione della
- *   cattura la scala chi monta la catena (`backdropScaleFactor`), come oggi;
+ * - [quality] (`FluidGlassQuality`, 0..1): spostamento della lente, forza di filo e riflesso, raggio di
+ *   sfocatura fra [FluidGlassBlurFloor] e 1, frangia spenta fino a 0,75. Mai il velo, e dalla 4.0 (M4) mai l'ombra:
+ *   resta quella del vetro fermo mentre la pagina corre o cambia. La risoluzione della cattura la scala chi monta la
+ *   catena (`backdropScaleFactor`), come oggi;
  * - [pressed]: approfondisce lo spostamento di `pressedDepthBoost`, come oggi.
  *
  * ### Velo, pellicola, tinta
@@ -760,8 +769,12 @@ private fun glassRecipeSide(
   }
 
   // ---- L'ombra -----------------------------------------------------------------------------------------------
-  // Cresce con la regola della taglia, cala sotto i piccoli se il profilo lo chiede, e segue intensità,
-  // profondità e qualità come oggi. I raggi non dipendono da nessuna delle tre: le maschere restano buone.
+  // Cresce con la regola della taglia, cala sotto i piccoli se il profilo lo chiede, e segue intensità e
+  // profondità. I raggi non dipendono da nessuna delle due: le maschere restano buone.
+  // M4 (B1, scelta del 28/11 «sempre piena, si assottiglia solo la lente»): **non** segue la qualità. Fino a R8 la
+  // seguiva, e l'ombra perdeva i tre quarti in un fotogramma quando la pagina partiva per un lancio, restava a un quarto
+  // per tutto un cambio di pagina e, all'arrivo, ci restava finché niente la ridisegnava (il tetto delle transizioni non
+  // è osservato). Apple non la assottiglia, e non costa: è l'alfa di un layer, o due uniform in viaggio.
   // Sotto [GlassLiquidTinyBelowDp] raggi e scostamento scendono col lato: l'ombra larga di un tasto sotto un
   // pallino da 26 dp sarebbe più grande dell'oggetto.
   val shadow = profile.shadow(darkSide)
@@ -773,13 +786,14 @@ private fun glassRecipeSide(
   // Sopra uno sfondo fitto (testo, foto) l'ombra si rinforza (R4 A3: ×4,9 in iOS 26), con la stessa forma: cambiano
   // solo le due alfa, insieme, quindi il nodo non rifà le maschere (le alfa le mette il layer in disegno).
   // Il rinforzo ha un tetto ([GlassLiquidShadowOnTextCap]): l'ombra B scura (0,18) per ×4,9 farebbe una nube.
-  val restAmount = amount * edgeAmount *
+  val restAmount = amount * glassEdgeDepth(optics.edgeFloor, opticalDepth) *
     glassOpticsDimmer(optics.shadowAlpha, GlassLiquidFullShadowAlpha) *
     (1f + growth.alpha * gain) *
     (profile.smallShadow + (1f - profile.smallShadow) * small) *
     (if (nesting == null) 1f else clampGlassUnit(nesting.shadow))
-  val shadowAmount = restAmount *
-    glassShadowOnText(sensed?.texture ?: 0f, adapt.shadowOnText, (shadow.contactAlpha + shadow.ambientAlpha) * restAmount)
+  // M4 (B2): alla prima lettura il rinforzo entra in dissolvenza ([GlassAdaptiveMaterial.onTextFade]), sull'effetto.
+  val onText = glassShadowOnText(sensed?.texture ?: 0f, adapt.shadowOnText, (shadow.contactAlpha + shadow.ambientAlpha) * restAmount)
+  val shadowAmount = restAmount * (1f + (onText - 1f) * clampGlassUnit(sensed?.onTextFade ?: 1f))
   out.shadowContactRadiusDp = shadow.contactRadius.value * reach
   out.shadowAmbientRadiusDp = shadow.ambientRadius.value * reach
   out.shadowOffsetXDp = shadow.offset.x.value * reach

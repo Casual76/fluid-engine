@@ -193,6 +193,7 @@ import dev.antigravity.fluidengine.ui.glass.interaction.glassDropSquash
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassTouchHighlight
 import dev.antigravity.fluidengine.ui.glass.backdrop.drawBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.blur
+import dev.antigravity.fluidengine.ui.glass.backdrop.effects.colorFilter
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.lens
 import dev.antigravity.fluidengine.ui.glass.backdrop.effects.vibrancy
 import dev.antigravity.fluidengine.ui.glass.backdrop.highlight.Highlight
@@ -211,7 +212,6 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPuckProfile
 import dev.antigravity.fluidengine.ui.glass.field.glassShadow as glassFieldShadow
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.runtime.Stable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -246,6 +246,14 @@ internal fun tabBarTapLensPressure(from: Float) = keyframes<Float> {
     0.96f at 133
     0.08f at 200
 }
+
+/**
+ * M5 · Quanto della lente limpida si vede sopra il vetro di riposo della bolla, alla pressione [pressure]: niente a
+ * riposo, tutta da metà pressione in su. Al tocco (l'impulso di [tabBarTapLensPressure]) la lente è piena fra 67 e
+ * 170 ms circa; tenuta premuta, dopo pochi fotogrammi della molla della goccia.
+ */
+internal fun tabLensClarity(pressure: Float): Float =
+    if (pressure.isFinite()) (pressure / 0.5f).coerceIn(0f, 1f) else 0f
 
 // Vendored addition: the three shapes the bar can render. INLINE is the
 // scroll-collapsed row (unchanged by search mode); EXPANDED is the normal
@@ -1659,8 +1667,11 @@ private fun TabBarFlightInk(
     field: TabBarField, scope: FluidFloatingTabBarScopeImpl, selected: Any?, searching: Boolean,
     sizes: FluidFloatingTabBarSizes, modifier: Modifier,
 ) {
-    val visible by remember(field) { derivedStateOf { field.travellingBounds() != null } }
-    if (!visible) return
+    // M5 · L'inchiostro resta composto anche a riposo, invisibile (alfa zero dal blocco del layer qui sotto, che legge il
+    // viaggio in disegno). Fino a M5 si componeva al primo fotogramma della piega e si smontava nel fotogramma
+    // dell'arrivo: dieci strati (glifi e titoli) composti o smontati proprio nei due fotogrammi più cari del viaggio. Al
+    // PC (`M5FoldTraceTest`) il fotogramma dell'arrivo era il più caro di tutta la piega (12,8 ms contro ~1 ms dei
+    // vicini), e sul telefono cade sull'ultimo pezzo del movimento: «ha uno scatto e salta un pezzo».
     val kept = scope.getInlineTab(selected, searching) ?: return
     val tabs = scope.tabs
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -2567,6 +2578,9 @@ private fun SharedTransitionScope.ExpandedTabs(
     // navigated to. Gate the puck's own navigate-on-release to genuine drags.
     var hasDraggedPuck = false
     val tapTravel = remember(animationScope, tabsCount, isLtr) { mutableStateOf(false) }
+    // M5: la scheda toccata la cui bolla aspetta i fotogrammi della pagina per partire, o -1. Un campo semplice: lo
+    // leggono il tocco, la sua partenza e la conferma della selezione, mai il disegno.
+    val tapTarget = remember(animationScope, tabsCount, isLtr) { intArrayOf(-1) }
     // Read out here: what is below is a remembered object, not composition, and
     // a local cannot be asked for from inside one.
     val crossingHaptics = LocalFluidHaptics.current
@@ -2584,6 +2598,7 @@ private fun SharedTransitionScope.ExpandedTabs(
             onDragStarted = {
                 hasDraggedPuck = false
                 tapTravel.value = false
+                tapTarget[0] = -1
             },
             onDragStopped = {
                 val targetIndex = targetValue.fastRoundToInt().coerceIn(0, tabsCount - 1)
@@ -2657,6 +2672,9 @@ private fun SharedTransitionScope.ExpandedTabs(
             // a second animation on top of the first is what made a tapped tab move, stop and
             // move again. This is the confirmation, not the instruction.
             if (dampedDragAnimation.targetValue.fastRoundToInt() == index) return@LaunchedEffect
+            // M5: la conferma di un tocco la cui bolla aspetta ancora di partire (`TabPuckPageFrames`).
+            if (tapTarget[0] == index) return@LaunchedEffect
+            tapTarget[0] = -1
             tapTravel.value = false
 
             // Everything else is a selection that happened somewhere other than this bar — a
@@ -2749,6 +2767,9 @@ private fun SharedTransitionScope.ExpandedTabs(
     // Invisible tinted copy of the tabs, sampled by the puck below so the
     // selected icon shows through the glass in the accent color.
     val tabsBackdrop = rememberLayerBackdrop()
+    // M5 · Col vetro nuovo `tabsBackdrop` è la riga visibile (i glifi riletti dalla bolla); la riga nascosta dell'engine 3
+    // (il materiale della barra con le icone tinte) si registra qui, per la lente limpida della bolla premuta.
+    val lensRow = rememberLayerBackdrop()
     val inkFade = LocalGlassInkFade.current
     // Quello che c'e' *sotto* le icone tinte, dentro il puck: la pellicola del pannello, e l'inchiostro
     // che su quella pellicola si legge. Vedi [legibleInk] e il commento sulla riga nascosta.
@@ -2859,6 +2880,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                     val onPuck = !standaloneSelected && abs(first - dampedDragAnimation.value) <= 0.5f
                     val start = if (onPuck) down else awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                     tapTravel.value = false
+                    tapTarget[0] = -1
                     dampedDragAnimation.press()
                     var dragging = !onPuck
                     var position = if (onPuck) dampedDragAnimation.value else slot(start.position.x)
@@ -3028,38 +3050,36 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     tab.onClick()
                                 } else if (index != currentIndex) {
                                     currentIndex = index
-                                    // Il tocco Liquid fa ancora lente; il rientro ottico può partire
-                                    // anche mentre la molla sta finendo la corsa verso la scheda.
-                                    if (liquidPuck != null) {
-                                        tapTravel.value = true
-                                        dampedDragAnimation.updateValue(index.toFloat())
-                                        animationScope.launch {
-                                            tapLensPressure.animateTo(0f, tabBarTapLensPressure(tapLensPressure.value))
-                                        }
-                                    } else {
-                                        dampedDragAnimation.animateToValue(index.toFloat())
-                                    }
-                                    // And the page waits for it.
+                                    // M5 (scelta di Alessio del 28/11): insieme, come iOS. La pagina
+                                    // cambia adesso, nel fotogramma del tocco, e la bolla viaggia
+                                    // insieme. Fino a M5 la pagina aspettava 160 ms dietro la bolla
+                                    // (`TabPuckLeadMillis`), e il suo primo fotogramma, il più caro,
+                                    // cadeva proprio sull'arrivo: la bolla saltava gli ultimi 60 ms.
                                     //
-                                    // Not politeness: the puck's animation is driven by wall
-                                    // clock, and composing a new page takes the main thread for
-                                    // long enough that the next frame to reach the screen can be
-                                    // eighty milliseconds late. The animation is correct across
-                                    // that gap — it simply advances all eighty at once — so what
-                                    // you see is the puck on the tab you left, and then the puck
-                                    // three quarters of the way across, with nothing in between.
-                                    // Measured going from the fifth tab to the first: one frame
-                                    // on tab five, the next already on tab two.
-                                    //
-                                    // Nothing can make an animation survive not being drawn, so
-                                    // the two are put in order instead of in competition: the
-                                    // journey runs on cheap frames, and the page starts building
-                                    // as it lands. The cost is `FluidMotion.TabPuckLeadMillis` before the page
-                                    // changes, which is the length of the movement that is now
-                                    // visible for it.
+                                    // La bolla parte dopo `TabPuckPageFrames` fotogrammi, quelli che
+                                    // portano la pagina nuova e il suo fondale alla barra. Le
+                                    // animazioni vanno a orologio: partita in quei fotogrammi, la
+                                    // bolla ne salterebbe la durata; partita dopo, si vede tutta,
+                                    // anche alla prima visita di una pagina che si costruisce da zero.
+                                    // Le pagine delle schede restano vive (`FluidTabPages`): dalla
+                                    // seconda visita quei fotogrammi costano poco.
+                                    tapTarget[0] = index
+                                    if (liquidPuck != null) tapTravel.value = true
+                                    tab.onClick()
                                     animationScope.launch {
-                                        delay(FluidMotion.TabPuckLeadMillis)
-                                        tab.onClick()
+                                        repeat(FluidMotion.TabPuckPageFrames) { withFrameNanos { } }
+                                        // Un altro tocco, un trascinamento o una scelta da fuori nel
+                                        // frattempo: questa partenza non vale più.
+                                        if (tapTarget[0] != index) return@launch
+                                        tapTarget[0] = -1
+                                        // Il tocco Liquid fa ancora lente; il rientro ottico può partire
+                                        // anche mentre la molla sta finendo la corsa verso la scheda.
+                                        if (liquidPuck != null) {
+                                            dampedDragAnimation.updateValue(index.toFloat())
+                                            tapLensPressure.animateTo(0f, tabBarTapLensPressure(tapLensPressure.value))
+                                        } else {
+                                            dampedDragAnimation.animateToValue(index.toFloat())
+                                        }
                                     }
                                 } else {
                                     // Re-selecting the tab you are on is "take me to the top",
@@ -3081,7 +3101,8 @@ private fun SharedTransitionScope.ExpandedTabs(
         // every frame the bar is on screen, which is every frame of every scroll:
         // measured at 8ms a frame on the home page, for a tint that only exists
         // while a finger is on the puck. Composed when that happens instead.
-        if (backdrop != null && tabsTinted && liquidPuck == null) {
+        // M5: anche col vetro nuovo, mentre la bolla è premuta: è ciò che la sua lente limpida guarda (vedi sotto).
+        if (backdrop != null && tabsTinted) {
             // Dal raggio di base e dal ruolo, come il pannello della barra (`glassSurface` fa la
             // stessa moltiplicazione): una frazione stabile, non qualcosa da ricalcolare a ogni
             // fotogramma. La regola della taglia non entra: e' dinamica, e sotto i 64 dp di una
@@ -3106,7 +3127,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                     .fillMaxWidth()
                     .clearAndSetSemantics {}
                     .alpha(0f)
-                    .layerBackdrop(tabsBackdrop, frozen = { tintedRowSettled.value })
+                    .layerBackdrop(if (liquidPuck != null) lensRow else tabsBackdrop, frozen = { tintedRowSettled.value })
                     // F2.3b: la riga d'accento svanisce e risale con l'inchiostro della barra quando la barra gira. Il
                     // puck la campiona da questo layer, fuori dalla dissolvenza del contenuto: senza, sul tablet la
                     // scheda scelta restava nell'accento del lato vecchio per i sei fotogrammi in cui il resto e'
@@ -3481,15 +3502,56 @@ private fun SharedTransitionScope.ExpandedTabs(
                     scaleY = scale * squash.yFactor
                 }
                 Box(Modifier.matchParentSize().then(liquidPuck.puckModifier(backdrop, stretch, puckFrozen)))
+                // M5 (Alessio, 28/11: «non calcola nemmeno rifrazione, riflessione, aberrazione cromatica… sempre senza
+                // blur la pillola, come prima»). Premuta, la bolla è la lente **limpida** dell'engine 3: senza una
+                // sfocatura sua guarda la barra (la riga nascosta: la pagina col materiale della barra e le icone tinte)
+                // e, oltre il bordo della barra, la pagina; la piega ai bordi (10 e 12 dp alla pressione piena), con le
+                // frange della dispersione, il riflesso del bordo e l'ombra interna che salgono con la pressione. Sopra
+                // il vetro di riposo, che resta quello nuovo (barra + selezione, R6) e che la lente copre a metà
+                // pressione. Fino a M5 la bolla premuta restava il materiale della barra rifatto da sé (smerigliato,
+                // velato, la selezione più scura): la lente piegava una pagina già sfocata sotto un velo, la
+                // dispersione dell'ottica `Floating` è spenta e il bordo non cresceva. Composta solo mentre c'è
+                // pressione, come la riga nascosta.
+                if (tabsTinted) {
+                    val lensBlock: GraphicsLayerScope.() -> Unit = {
+                        stretch()
+                        alpha = tabLensClarity(lensPressure())
+                    }
+                    Box(Modifier.matchParentSize().drawBackdrop(
+                        backdrop = rememberCombinedBackdrop(backdrop, lensRow),
+                        shape = { shapes.tabShape },
+                        effects = {
+                            val press = lensPressure()
+                            lens(10.dp.toPx() * press, 12.dp.toPx() * press, chromaticAberration = press > 0.01f)
+                        },
+                        highlight = { Highlight.Default.copy(alpha = lensPressure()) },
+                        shadow = null,
+                        innerShadow = {
+                            val press = lensPressure()
+                            InnerShadow(radius = 8.dp * press, alpha = press)
+                        },
+                        layerBlock = lensBlock,
+                        frozen = puckFrozen,
+                        nestInContainer = false,
+                    ))
+                }
+                // I glifi riletti dalla lente: tinti **prima** della lente, così la dispersione li frangia nei tre colori
+                // (tinta dopo, come fino a M5, la frangia diventava dell'inchiostro e spariva). Premuta, i glifi li porta
+                // la lente limpida (dalla riga nascosta): questi lasciano il posto mentre lei arriva.
                 val pigment = ColorFilter.tint(puckTextInk)
-                Box(Modifier.matchParentSize().graphicsLayer { colorFilter = pigment }.drawBackdrop(
+                val glyphBlock: GraphicsLayerScope.() -> Unit = {
+                    stretch()
+                    alpha = 1f - tabLensClarity(lensPressure())
+                }
+                Box(Modifier.matchParentSize().drawBackdrop(
                     backdrop = tabsBackdrop,
                     shape = { shapes.tabShape },
                     effects = {
                         val press = lensPressure()
+                        colorFilter(pigment)
                         lens(10.dp.toPx() * press, 12.dp.toPx() * press, chromaticAberration = press > 0.01f)
                     },
-                    layerBlock = stretch, highlight = null, shadow = null, nestInContainer = false,
+                    layerBlock = glyphBlock, highlight = null, shadow = null, nestInContainer = false,
                 ))
             }
         }

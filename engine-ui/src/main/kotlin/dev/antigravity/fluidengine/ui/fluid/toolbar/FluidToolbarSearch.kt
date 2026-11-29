@@ -80,6 +80,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -99,6 +100,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
@@ -184,6 +186,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.constrainWidth
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerHalo
+import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSubmitGate
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailingKind
@@ -1552,7 +1555,7 @@ private fun ToolbarSearchField(
           val tray = rememberLastSlot(composer?.attachments.takeUnless { pose.compact })
           FluidGlassContentTransition(tray.shown, contentAlignment = Alignment.BottomStart) { shown ->
             if (shown) Box(Modifier.fillMaxWidth().padding(start = ToolbarSearchTrayInset, end = ToolbarSearchTrayInset,
-              top = ToolbarSearchTrayInset, bottom = ToolbarSearchTrayGap)) { tray.last() }
+              bottom = ToolbarSearchTrayGap).toolbarSearchTrayTop()) { tray.last() }
           }
           Row(Modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.Bottom) {
             // Lo slot a sinistra (il «+»), accanto all'ultima riga; chiuso in lente, l'icona del preset.
@@ -1618,6 +1621,19 @@ private val ToolbarSearchMultilineShape = ContinuousCornerShape(FluidTextFieldDe
 
 /** Il margine del vassoio degli allegati dentro il vetro: a occhio (F6B.7, 21 novembre 2026), un quarto di riga. */
 private val ToolbarSearchTrayInset = 6.dp
+
+/**
+ * Il margine alto del vassoio (F8.27c, 28/11/2026): [ToolbarSearchTrayInset], o di più se il contenuto chiede vetro sopra
+ * di sé con [FluidComposerTray.RoomAbove] (la X di una foto allegata: 16 dp). La riga si legge nella stessa misura, quindi
+ * il vassoio nasce già alto e il vetro cresce una volta sola.
+ */
+private fun Modifier.toolbarSearchTrayTop(): Modifier = layout { measurable, constraints ->
+  val inset = ToolbarSearchTrayInset.roundToPx()
+  val placeable = measurable.measure(constraints.offset(vertical = -inset))
+  val asked = placeable[FluidComposerTray.RoomAbove]
+  val top = if (asked == AlignmentLine.Unspecified) inset else maxOf(inset, -asked)
+  layout(placeable.width, constraints.constrainHeight(placeable.height + top)) { placeable.placeRelative(0, top) }
+}
 
 /**
  * Lo spazio fra il vassoio e la riga del testo (F6B.8b): 4 dp, perché il bersaglio da 48 di una pillola da 40 (4 dp sotto) e

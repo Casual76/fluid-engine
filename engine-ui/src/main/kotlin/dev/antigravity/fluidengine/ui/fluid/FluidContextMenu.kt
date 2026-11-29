@@ -168,6 +168,13 @@ internal class FluidContextLift {
    * apre il menu. Null finche' non e' misurata.
    */
   var previewSize: IntSize? by mutableStateOf(null)
+
+  /**
+   * Il menu nasce da un tasto che lo apre al tocco («Altro» della barra, l'unita' di `FluidUnitField`), non da un contenuto
+   * tenuto premuto (M6): nasce al passo del menu dal tasto ([FluidMenuBirthPace.Group], fermo a 550 ms), con la forma del
+   * contestuale. Lo scrive [contextMenuAnchor].
+   */
+  var fromButton: Boolean = false
 }
 
 /**
@@ -278,6 +285,11 @@ internal fun Modifier.contextMenuAnchor(
   listRow: Boolean,
   group: FluidListContextPress?,
   captureOnLift: Boolean = false,
+  /**
+   * Il menu e' di un tasto che lo apre al tocco (M6, [FluidContextLift.fromButton]): nasce al passo del menu dal tasto. Di
+   * serie lo e' chi registra la faccia al sollevamento ([captureOnLift]): sono proprio i tasti (la barra, l'unita').
+   */
+  fromButton: Boolean = captureOnLift,
 ): Modifier {
   // La riga sollevata lascia il suo posto vuoto. La pagina sottostante continua a essere campionata
   // anche dopo il rilascio del dito, fino alla riconsegna o alla rimozione dell’ancora.
@@ -308,7 +320,10 @@ internal fun Modifier.contextMenuAnchor(
   val anchorScale = remember(highlight, reducedMotion) {
     { if (reducedMotion) 1f else fluidContextAnchorScale(highlight.pressProgress) }
   }
-  SideEffect { controller.lift.anchorScale = anchorScale }
+  SideEffect {
+    controller.lift.anchorScale = anchorScale
+    controller.lift.fromButton = fromButton
+  }
   return this
     .onGloballyPositioned {
       val rect = it.boundsInRoot()
@@ -743,6 +758,16 @@ internal object FluidContextBirthProfile {
   const val EndMillis = 867.5f
 
   /**
+   * Fin dove l'ancora irrigidisce la goccia della graffetta, in dp (`FluidPhysicsState.dropAnchorReachDp`): il contestuale e
+   * il gruppo. Fino a M6 era quella di serie ([FluidMotion.DropAnchorReachDp], 110), tarata con la graffetta a tempo di clip.
+   * Al passo nuovo (il contestuale ×1,24, il gruppo ×1,58 piu' rapidi) la goccia di serie restava indietro: sul vetro disegnato
+   * delle tracce lo scarto da Apple al passo nuovo era 0,046 sul bordo lontano del contestuale e 0,058 sulla larghezza del
+   * gruppo; con 160 dp 0,020 e 0,023 nel contestuale (`TempiDeiMenuTracceTest`). Piu' tesa ancora (300 dp, quella del tasto)
+   * aggiunge il suo superamento e lo scarto risale.
+   */
+  const val DropReachDp = 160f
+
+  /**
    * L'anticipo della sagoma chiesta sulla sagoma che si vede, in ms, per ogni bordo: la goccia (`FluidPhysicsLiquid`)
    * insegue la sagoma a riposo con molle morbide lontano dall'ancora: senza anticipo il bordo lontano arrivava in ritardo
    * di 18 ms a 100 ms e di 51 ms a 334 ms, la larghezza di 15 e 41 ms (misurati sull'anello delle tracce del banco della
@@ -887,17 +912,24 @@ internal fun fluidContextBirthSlab(
    * parte con la nascita, come al banco.
    */
   leadAge: Float = ms,
+  /**
+   * Il passo della nascita ([FluidMenuBirthPace], M6): il contestuale di serie, il gruppo e «Altro» al passo del tasto. 1 e'
+   * la clip di Apple. [ms] e [leadAge] sono ms veri; il profilo si legge a `ms × pace`.
+   */
+  pace: Float = FluidMenuBirthPace.Context,
 ): FluidForm.Slab? {
-  if (ms >= FluidContextBirthProfile.EndMillis) return null
+  val real = ms.coerceAtLeast(0f)
+  val t = real * pace
+  if (t >= FluidContextBirthProfile.EndMillis) return null
   if (panel.width <= 0f || panel.height <= 0f) return null
-  val t = ms.coerceAtLeast(0f)
   val p = FluidContextBirthProfile
   val e = birthStep(t, 0f, p.BlendMillis)
   fun over(v: Float) = if (leadForDrop && v > 1f) 1f + (v - 1f) * p.OvershootShare else v
-  val age = leadAge.coerceIn(0f, t)
-  val tNear = if (leadForDrop) t + p.NearLead.at(age) else t
-  val tFar = if (leadForDrop) t + p.FarLead.at(age) else t
-  val tWidth = if (leadForDrop) t + p.WidthLead.at(age) else t
+  // L'eta' della goccia e l'anticipo in ms veri (il ritardo delle sue molle); la sagoma chiesta nel tempo della clip.
+  val age = leadAge.coerceIn(0f, real)
+  val tNear = if (leadForDrop) t + p.NearLead.at(age) * pace else t
+  val tFar = if (leadForDrop) t + p.FarLead.at(age) * pace else t
+  val tWidth = if (leadForDrop) t + p.WidthLead.at(age) * pace else t
   val down = panel.center.y >= seed.center.y
   val h = panel.height
   // Il seme nel sistema del pannello: dove stanno i suoi due bordi lungo l'asse della crescita.
@@ -941,10 +973,16 @@ internal fun fluidContextBirthSlab(
  * sul bordo vicino, al centro del bordo lontano: un dito sul bordo della riga lo inclina, e l'uovo si piega verso il
  * dito come quello di Apple verso la graffetta. Null da [FluidContextBirthProfile.WarpEndMillis]: il contorno e' la lastra.
  */
-internal fun fluidContextBirthWarp(seed: Rect, panel: Rect, slab: FluidForm.Slab, ms: Float): FluidDropWarp? {
-  if (ms >= FluidContextBirthProfile.WarpEndMillis) return null
+internal fun fluidContextBirthWarp(
+  seed: Rect,
+  panel: Rect,
+  slab: FluidForm.Slab,
+  ms: Float,
+  pace: Float = FluidMenuBirthPace.Context,
+): FluidDropWarp? {
+  val t = ms.coerceAtLeast(0f) * pace
+  if (t >= FluidContextBirthProfile.WarpEndMillis) return null
   val p = FluidContextBirthProfile
-  val t = ms.coerceAtLeast(0f)
   val f = slab.frame
   val down = panel.center.y >= seed.center.y
   return FluidDropWarp(
@@ -963,9 +1001,9 @@ internal fun fluidContextBirthWarp(seed: Rect, panel: Rect, slab: FluidForm.Slab
   )
 }
 
-/** Quanto delle voci c'e' nella goccia a [ms] dalla nascita: niente fino a 67 ms, tutte a 117 ms. */
-internal fun fluidContextBirthInk(ms: Float): Float =
-  birthStep(ms, FluidContextBirthProfile.InkInFrom, FluidContextBirthProfile.InkInTo)
+/** Quanto delle voci c'e' nella goccia a [ms] dalla nascita: niente fino a 67 ms della clip, tutte a 117 ms. */
+internal fun fluidContextBirthInk(ms: Float, pace: Float = FluidMenuBirthPace.Context): Float =
+  birthStep(ms * pace, FluidContextBirthProfile.InkInFrom, FluidContextBirthProfile.InkInTo)
 
 /**
  * Il progresso del menu contestuale a [ms] dalla nascita: la corsa del bordo lontano di Apple dalla capsula (0) al menu a
@@ -974,19 +1012,21 @@ internal fun fluidContextBirthInk(ms: Float): Float =
  * meta' nascita (un'anteprima misurata dopo) non cambia l'orologio. Vale 1 **esatto** dalla fine in poi: il vetro si dice
  * fermo solo li'.
  */
-internal fun fluidContextBirthProgress(ms: Float): Float {
-  if (ms >= FluidContextBirthProfile.EndMillis) return 1f
-  if (ms <= 0f) return 0f
+internal fun fluidContextBirthProgress(ms: Float, pace: Float = FluidMenuBirthPace.Context): Float {
+  val t = ms * pace
+  if (t >= FluidContextBirthProfile.EndMillis) return 1f
+  if (t <= 0f) return 0f
   val p = FluidContextBirthProfile
   // Nei primi 33 ms la capsula di Apple si stringe e il suo bordo lontano scende di un filo: qui e' zero, non negativo.
-  return ((p.Far.at(ms) - p.SourceFar) / (1f - p.SourceFar) * birthStep(ms, 0f, p.BlendMillis)).coerceAtLeast(0f)
+  return ((p.Far.at(t) - p.SourceFar) / (1f - p.SourceFar) * birthStep(t, 0f, p.BlendMillis)).coerceAtLeast(0f)
 }
 
 /**
- * Quanto della goccia del contestuale si vede a [ms] dalla nascita: tutta a 50 ms. Nel fotogramma di Apple a 33 ms la
- * capsula e' ancora quella, a 67 ms e' gia' una goccia piena: la nostra esce dalla card in quei due fotogrammi.
+ * Quanto della goccia del contestuale si vede a [ms] dalla nascita: tutta a 50 ms della clip. Nel fotogramma di Apple a 33 ms
+ * la capsula e' ancora quella, a 67 ms e' gia' una goccia piena: la nostra esce dalla card in quei due fotogrammi.
  */
-internal fun fluidContextBirthPresence(ms: Float): Float = birthStep(ms, 0f, FluidContextBirthPresenceMillis)
+internal fun fluidContextBirthPresence(ms: Float, pace: Float = FluidMenuBirthPace.Context): Float =
+  birthStep(ms * pace, 0f, FluidContextBirthPresenceMillis)
 
 internal const val FluidContextBirthPresenceMillis = 50f
 
@@ -995,17 +1035,17 @@ internal val FluidContextFocusEasing get() = FluidMotion.ContextMenuFocusEasing
 
 /**
  * L'istante della nascita a cui corrisponde [progress], per una nascita ripresa a meta' (un menu riaperto mentre si
- * chiudeva): il primo istante della salita in cui il progresso vale [progress]. Bisezione sulla parte che sale (fino a
- * 334 ms, dove il bordo lontano arriva al pannello).
+ * chiudeva): il primo istante della salita in cui il progresso vale [progress], in ms veri al passo [pace]. Bisezione sulla
+ * parte che sale (fino a 334 ms della clip, dove il bordo lontano arriva al pannello).
  */
-internal fun fluidContextBirthMillisAt(progress: Float): Float {
+internal fun fluidContextBirthMillisAt(progress: Float, pace: Float = FluidMenuBirthPace.Context): Float {
   if (progress <= 0f) return 0f
   var lo = 0f
-  var hi = FluidContextBirthProfile.RiseEndMillis
-  if (fluidContextBirthProgress(hi) <= progress) return hi
+  var hi = FluidContextBirthProfile.RiseEndMillis / pace
+  if (fluidContextBirthProgress(hi, pace) <= progress) return hi
   repeat(24) {
     val mid = (lo + hi) / 2f
-    if (fluidContextBirthProgress(mid) < progress) lo = mid else hi = mid
+    if (fluidContextBirthProgress(mid, pace) < progress) lo = mid else hi = mid
   }
   return hi
 }
@@ -1040,9 +1080,23 @@ internal class FluidContextBirth {
   /** Il raggio del pannello in pixel: lo scrive la composizione del menu, lo leggono la sagoma e il congedo. */
   var radius: Float = 0f
 
-  /** Un'apertura nuova da fermo: orologio e card ripartono da zero, gia' al primo fotogramma. */
-  fun prepare(fresh: Boolean) {
+  /**
+   * Il passo di questa nascita ([FluidMenuBirthPace], M6): il contestuale di serie (fermo a 700 ms); un menu che nasce da un
+   * tasto («Altro» della barra, il campo con l'unita') al passo del tasto (550 ms). Lo scrive la composizione del menu.
+   */
+  var pace: Float = FluidMenuBirthPace.Context
+    private set
+
+  /** La fine della nascita in ms veri, al passo [pace]. */
+  val endMillis: Float get() = FluidContextBirthProfile.EndMillis / pace
+
+  /**
+   * Un'apertura nuova da fermo: orologio e card ripartono da zero, gia' al primo fotogramma. [pace] e' il passo della nascita;
+   * resta quello di prima per una riapertura (`fresh` falso), che non cambia orologio a meta'.
+   */
+  fun prepare(fresh: Boolean, pace: Float = FluidMenuBirthPace.Context) {
     if (!fresh) return
+    this.pace = pace
     clock = Animatable(0f, 0.5f)
     card = Animatable(0f, 0.001f)
     frozen = null
@@ -1076,8 +1130,8 @@ internal class FluidContextBirth {
     closeFrozen = true
     val seed = journey.seed
     val t = clock.value
-    if (seed != null && t < FluidContextBirthProfile.EndMillis) {
-      val shape = fluidContextBirthSlab(seed, journey.to, radius, t, leadForDrop = false)
+    if (seed != null && t < endMillis) {
+      val shape = fluidContextBirthSlab(seed, journey.to, radius, t, leadForDrop = false, pace = pace)
       val drawn = drawnAtDismiss
       frozen = if (shape != null && drawn != null && drawn.width > 0f && drawn.height > 0f) shape.copy(frame = drawn) else shape
       frozenProgress = journey.progress.value.coerceAtLeast(0.001f)
@@ -1096,7 +1150,7 @@ internal class FluidContextBirth {
    * progresso del viaggio come prima (la goccia rientra nella card).
    */
   fun presence(journey: FluidMenuJourney): Float =
-    if (!journey.closing) fluidContextBirthPresence(clock.value) else fluidMenuDropPresence(journey.progress.value)
+    if (!journey.closing) fluidContextBirthPresence(clock.value, pace) else fluidMenuDropPresence(journey.progress.value)
 
   /**
    * La sagoma di questo istante, per `driveExternally(travelSlab = ...)`: la nascita in apertura, il ritorno del menu dal
@@ -1105,7 +1159,7 @@ internal class FluidContextBirth {
   fun travel(journey: FluidMenuJourney): FluidForm.Slab? {
     val seed = journey.seed ?: return null
     val panel = journey.to
-    if (!journey.closing) return fluidContextBirthSlab(seed, panel, radius, clock.value)
+    if (!journey.closing) return fluidContextBirthSlab(seed, panel, radius, clock.value, pace = pace)
     if (!closeFrozen) freeze(journey)
     val source = FluidForm.Slab(seed, FluidCornerRadii.all(seed.minDimension / 2f))
     // Dopo il gesto Indietro il ritorno parte dalla sagoma tirata (S4f, NO 5).
@@ -1121,12 +1175,12 @@ internal class FluidContextBirth {
   fun warp(journey: FluidMenuJourney): FluidDropWarp? {
     if (journey.closing) return null
     val seed = journey.seed ?: return null
-    val slab = fluidContextBirthSlab(seed, journey.to, radius, clock.value) ?: return null
-    return fluidContextBirthWarp(seed, journey.to, slab, clock.value)
+    val slab = fluidContextBirthSlab(seed, journey.to, radius, clock.value, pace = pace) ?: return null
+    return fluidContextBirthWarp(seed, journey.to, slab, clock.value, pace)
   }
 
   /** Quanto delle voci si vede: in apertura col tempo della nascita ([fluidContextBirthInk]), in chiusura tutte. */
-  fun inkPresence(journey: FluidMenuJourney): Float = if (journey.closing) 1f else fluidContextBirthInk(clock.value)
+  fun inkPresence(journey: FluidMenuJourney): Float = if (journey.closing) 1f else fluidContextBirthInk(clock.value, pace)
 
   /**
    * L'apertura: l'orologio fino alla fine, il progresso del viaggio sul profilo di Apple, la messa a fuoco in
@@ -1135,14 +1189,15 @@ internal class FluidContextBirth {
    */
   suspend fun open(journey: FluidMenuJourney): Unit = coroutineScope {
     val from = journey.progress.value
-    val start = if (from <= 0.001f) clock.value.coerceAtMost(FluidContextBirthProfile.EndMillis) else fluidContextBirthMillisAt(from)
+    val end = endMillis
+    val start = if (from <= 0.001f) clock.value.coerceAtMost(end) else fluidContextBirthMillisAt(from, pace)
     clock.snapTo(start)
     frozen = null
     frozenProgress = 1f
     closeFrozen = false
-    val remaining = (FluidContextBirthProfile.EndMillis - start).coerceAtLeast(1f)
+    val remaining = (end - start).coerceAtLeast(1f)
     val millis = ceil(remaining).toInt()
-    launch { clock.animateTo(FluidContextBirthProfile.EndMillis, tween(millis, easing = LinearEasing)) }
+    launch { clock.animateTo(end, tween(millis, easing = LinearEasing)) }
     launch {
       val focus = journey.focus
       val left = (FluidMotion.ContextMenuFocusMillis * (1f - focus.value)).toInt().coerceAtLeast(1)
@@ -1154,7 +1209,7 @@ internal class FluidContextBirth {
     if (span > 0.0001f) {
       journey.progress.animateTo(
         1f,
-        tween(millis, easing = Easing { f -> (fluidContextBirthProgress(start + f * remaining) - from) / span }),
+        tween(millis, easing = Easing { f -> (fluidContextBirthProgress(start + f * remaining, pace) - from) / span }),
       )
     } else {
       journey.progress.snapTo(1f)

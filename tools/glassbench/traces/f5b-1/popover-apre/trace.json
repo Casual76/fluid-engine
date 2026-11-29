@@ -129,13 +129,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["298dp", "60dp", "20.369dp", "20.369dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["20.369dp", "20.369dp", "20.369dp", "20.369dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["298dp", "60dp", "22dp", "22dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["22dp", "22dp", "22dp", "22dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "9.777dp",
-              "refraction": "-8.8dp",
+              "thickness": "10.56dp",
+              "refraction": "-9.504dp",
               "dome": 0.5,
               "dispersion": 0,
               "magnify": 0,
@@ -146,7 +146,7 @@
               "tintMode": 0,
               "tintFollow": 0.42,
               "bodyShade": "#00000012",
-              "bodyShadeDepth": "20.369dp",
+              "bodyShadeDepth": "22dp",
               "bodyShadeLean": [0, -0.6],
               "dim": 0,
               "grain": 0,
@@ -159,17 +159,17 @@
               "rimLift": 0.3,
               "reflexDir": [0, -1],
               "reflexWidths": [1.396, 1.396],
-              "reflexStrength": 0.109401,
-              "reflexDepth": "6.518dp",
+              "reflexStrength": 0.12,
+              "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
               "glowCenter": ["298dp", "60dp"],
-              "glowRadius": "40.739dp",
+              "glowRadius": "44dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "6.203dp"],
-              "shadowRadii": ["0dp", "31.48dp"],
+              "shadowOffset": ["0dp", "6.7dp"],
+              "shadowRadii": ["0dp", "34dp"],
               "shadowAlphas": [0, 0.09],
               "shadowColor": "#000000FF"
             }
@@ -177,15 +177,15 @@
           "content": [
             {
               "name": "sorgente",
-              "x": 277.631,
-              "y": 39.631,
-              "w": 40.739,
-              "h": 40.739,
+              "x": 276,
+              "y": 38,
+              "w": 44,
+              "h": 44,
               "icon": "fluid:more_horiz|dots",
               "iconSizeDp": 22,
               "color": "#000000FF",
-              "alpha": 0.846473,
-              "scale": 0.925883
+              "alpha": 1,
+              "scale": 1
             }
           ],
           "contentClip": "alpha"
@@ -207,7 +207,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 4.569544,
+            "blurDp": 4.5,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -219,14 +219,14 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["275.471dp", "115.074dp", "63.861dp", "45.474dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["45.474dp", "45.474dp", "45.474dp", "45.474dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["298dp", "60dp", "21.427dp", "21.427dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["21.427dp", "21.427dp", "21.427dp", "21.427dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "21.827dp",
-              "refraction": "-19.645dp",
-              "dome": 0.191135,
+              "thickness": "10.285dp",
+              "refraction": "-9.257dp",
+              "dome": 0.5,
               "dispersion": 0,
               "magnify": 0,
               "materialize": 1,
@@ -236,7 +236,7 @@
               "tintMode": 0,
               "tintFollow": 0.42,
               "bodyShade": "#00000012",
-              "bodyShadeDepth": "22dp",
+              "bodyShadeDepth": "21.427dp",
               "bodyShadeLean": [0, -0.6],
               "dim": 0,
               "grain": 0,
@@ -249,33 +249,33 @@
               "rimLift": 0.3,
               "reflexDir": [0, -1],
               "reflexWidths": [1.396, 1.396],
-              "reflexStrength": 0.12,
-              "reflexDepth": "7dp",
+              "reflexStrength": 0.116279,
+              "reflexDepth": "6.857dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["275.471dp", "115.074dp"],
-              "glowRadius": "127.722dp",
+              "glowCenter": ["298dp", "60dp"],
+              "glowRadius": "42.855dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "6.762dp"],
-              "shadowRadii": ["0dp", "34.315dp"],
-              "shadowAlphas": [0, 0.090556],
+              "shadowOffset": ["0dp", "6.526dp"],
+              "shadowRadii": ["0dp", "33.115dp"],
+              "shadowAlphas": [0, 0.09],
               "shadowColor": "#000000FF"
             }
           },
           "content": [
             {
               "name": "sorgente",
-              "x": 211.611,
-              "y": 69.6,
-              "w": 127.722,
-              "h": 90.948,
+              "x": 276.573,
+              "y": 38.573,
+              "w": 42.855,
+              "h": 42.855,
               "icon": "fluid:more_horiz|dots",
               "iconSizeDp": 22,
               "color": "#000000FF",
-              "alpha": 0.460814,
-              "scale": 2.06699
+              "alpha": 0.946094,
+              "scale": 0.973976
             }
           ],
           "contentClip": "alpha"
@@ -297,7 +297,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.295393,
+            "blurDp": 4.504799,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -309,14 +309,14 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["230.138dp", "189.87dp", "122.263dp", "83.334dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["83.334dp", "83.334dp", "83.334dp", "83.334dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["284.426dp", "93.184dp", "46.523dp", "35.444dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["35.444dp", "35.444dp", "35.444dp", "35.444dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "40dp",
-              "refraction": "-36dp",
-              "dome": 0,
+              "thickness": "17.013dp",
+              "refraction": "-15.312dp",
+              "dome": 0.323104,
               "dispersion": 0,
               "magnify": 0,
               "materialize": 1,
@@ -343,80 +343,32 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["230.138dp", "189.87dp"],
-              "glowRadius": "244.526dp",
+              "glowCenter": ["284.426dp", "93.184dp"],
+              "glowRadius": "93.046dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.411dp"],
-              "shadowRadii": ["0dp", "37.606dp"],
-              "shadowAlphas": [0, 0.096363],
+              "shadowOffset": ["0dp", "6.704dp"],
+              "shadowRadii": ["0dp", "34.022dp"],
+              "shadowAlphas": [0, 0.090038],
               "shadowColor": "#000000FF"
             }
           },
           "content": [
             {
-              "name": "arrivo",
-              "x": 0,
-              "y": 0,
-              "w": 360,
-              "h": 520,
-              "items": [
-                {
-                  "kind": "text",
-                  "text": "Ordina per",
-                  "color": "#101015",
-                  "x": 119.318,
-                  "y": 128.1,
-                  "sizeDp": 22.72
-                },
-                {
-                  "kind": "text",
-                  "text": "Per data",
-                  "color": "#101015",
-                  "x": 119.318,
-                  "y": 176.38,
-                  "sizeDp": 22.72
-                },
-                {
-                  "kind": "text",
-                  "text": "Per nome",
-                  "color": "#101015",
-                  "x": 119.318,
-                  "y": 224.66,
-                  "sizeDp": 22.72
-                }
-              ],
-              "alpha": 0.028956,
-              "blurDp": 7.1,
-              "effect": {
-                "source": "kotlin:GlassContentLensSlabShaderString",
-                "uniforms": {
-                  "offset": [0, 0],
-                  "flex": [1, 0, 0, 1],
-                  "flexCenter": [0, 0],
-                  "menuOrigin": ["0dp", "0dp"],
-                  "menuScale": 1,
-                  "lensDepth": "38dp",
-                  "lensPull": "15.96dp",
-                  "pieceCount": 1,
-                  "pieceRect": ["230.138dp", "189.87dp", "122.263dp", "83.334dp"],
-                  "pieceRadii": ["83.334dp", "83.334dp", "83.334dp", "83.334dp"],
-                  "pieceBlend": [0],
-                  "pieceSmooth": [0]
-                }
-              }
+              "name": "sorgente",
+              "x": 237.903,
+              "y": 57.739,
+              "w": 93.046,
+              "h": 70.888,
+              "icon": "fluid:more_horiz|dots",
+              "iconSizeDp": 22,
+              "color": "#000000FF",
+              "alpha": 0.609258,
+              "scale": 1.611095
             }
           ],
-          "contentClip": [
-            {
-              "x": 107.874,
-              "y": 106.536,
-              "w": 244.526,
-              "h": 166.668,
-              "radius": [83.334, 83.334, 83.334, 83.334]
-            }
-          ]
+          "contentClip": "alpha"
         }
       ]
     },
@@ -435,7 +387,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.260691,
+            "blurDp": 5.03392,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -447,13 +399,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["235.792dp", "190.567dp", "119.972dp", "81.958dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["81.958dp", "81.958dp", "81.958dp", "81.958dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["243.095dp", "168.542dp", "105.612dp", "72.531dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["72.531dp", "72.531dp", "72.531dp", "72.531dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "39.34dp",
-              "refraction": "-35.406dp",
+              "thickness": "34.815dp",
+              "refraction": "-31.333dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -481,80 +433,32 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["235.792dp", "190.567dp"],
-              "glowRadius": "239.944dp",
+              "glowCenter": ["243.095dp", "168.542dp"],
+              "glowRadius": "211.223dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.38dp"],
-              "shadowRadii": ["0dp", "37.448dp"],
-              "shadowAlphas": [0, 0.096086],
+              "shadowOffset": ["0dp", "7.177dp"],
+              "shadowRadii": ["0dp", "36.42dp"],
+              "shadowAlphas": [0, 0.094271],
               "shadowColor": "#000000FF"
             }
           },
           "content": [
             {
-              "name": "arrivo",
-              "x": 0,
-              "y": 0,
-              "w": 360,
-              "h": 520,
-              "items": [
-                {
-                  "kind": "text",
-                  "text": "Ordina per",
-                  "color": "#101015",
-                  "x": 124.972,
-                  "y": 128.797,
-                  "sizeDp": 22.72
-                },
-                {
-                  "kind": "text",
-                  "text": "Per data",
-                  "color": "#101015",
-                  "x": 124.972,
-                  "y": 177.077,
-                  "sizeDp": 22.72
-                },
-                {
-                  "kind": "text",
-                  "text": "Per nome",
-                  "color": "#101015",
-                  "x": 124.972,
-                  "y": 225.357,
-                  "sizeDp": 22.72
-                }
-              ],
-              "alpha": 0.28,
-              "blurDp": 7.1,
-              "effect": {
-                "source": "kotlin:GlassContentLensSlabShaderString",
-                "uniforms": {
-                  "offset": [0, 0],
-                  "flex": [1, 0, 0, 1],
-                  "flexCenter": [0, 0],
-                  "menuOrigin": ["0dp", "0dp"],
-                  "menuScale": 1,
-                  "lensDepth": "38dp",
-                  "lensPull": "15.96dp",
-                  "pieceCount": 1,
-                  "pieceRect": ["235.792dp", "190.567dp", "119.972dp", "81.958dp"],
-                  "pieceRadii": ["81.958dp", "81.958dp", "81.958dp", "81.958dp"],
-                  "pieceBlend": [0],
-                  "pieceSmooth": [0]
-                }
-              }
+              "name": "sorgente",
+              "x": 137.484,
+              "y": 96.011,
+              "w": 211.223,
+              "h": 145.061,
+              "icon": "fluid:more_horiz|dots",
+              "iconSizeDp": 22,
+              "color": "#000000FF",
+              "alpha": 0.119089,
+              "scale": 3.296852
             }
           ],
-          "contentClip": [
-            {
-              "x": 115.82,
-              "y": 108.609,
-              "w": 239.944,
-              "h": 163.916,
-              "radius": [81.958, 81.958, 81.958, 81.958]
-            }
-          ]
+          "contentClip": "alpha"
         }
       ]
     },
@@ -573,7 +477,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.229919,
+            "blurDp": 5.283405,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -585,13 +489,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228.785dp", "189.977dp", "117.981dp", "80.726dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["61.704dp", "61.704dp", "61.704dp", "61.704dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["233.127dp", "190.999dp", "121.43dp", "82.86dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["82.86dp", "82.86dp", "82.86dp", "82.86dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.749dp",
-              "refraction": "-34.874dp",
+              "thickness": "39.773dp",
+              "refraction": "-35.796dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -619,14 +523,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228.785dp", "189.977dp"],
-              "glowRadius": "235.963dp",
+              "glowCenter": ["233.127dp", "190.999dp"],
+              "glowRadius": "242.859dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.352dp"],
-              "shadowRadii": ["0dp", "37.309dp"],
-              "shadowAlphas": [0, 0.095839],
+              "shadowOffset": ["0dp", "7.4dp"],
+              "shadowRadii": ["0dp", "37.551dp"],
+              "shadowAlphas": [0, 0.096267],
               "shadowColor": "#000000FF"
             }
           },
@@ -642,29 +546,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 117.966,
-                  "y": 128.207,
+                  "x": 122.308,
+                  "y": 129.229,
                   "sizeDp": 22.72
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 117.966,
-                  "y": 176.487,
+                  "x": 122.308,
+                  "y": 177.509,
                   "sizeDp": 22.72
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 117.966,
-                  "y": 224.767,
+                  "x": 122.308,
+                  "y": 225.789,
                   "sizeDp": 22.72
                 }
               ],
-              "alpha": 0.28,
-              "blurDp": 7.1,
+              "alpha": 0.588642,
+              "blurDp": 3.393628,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -676,8 +580,8 @@
                   "lensDepth": "38dp",
                   "lensPull": "15.96dp",
                   "pieceCount": 1,
-                  "pieceRect": ["228.785dp", "189.977dp", "117.981dp", "80.726dp"],
-                  "pieceRadii": ["61.704dp", "61.704dp", "61.704dp", "61.704dp"],
+                  "pieceRect": ["233.127dp", "190.999dp", "121.43dp", "82.86dp"],
+                  "pieceRadii": ["82.86dp", "82.86dp", "82.86dp", "82.86dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -686,11 +590,11 @@
           ],
           "contentClip": [
             {
-              "x": 110.804,
-              "y": 109.251,
-              "w": 235.963,
-              "h": 161.452,
-              "radius": [75.249, 75.249, 75.249, 75.249]
+              "x": 111.698,
+              "y": 108.139,
+              "w": 242.859,
+              "h": 165.72,
+              "radius": [82.86, 82.86, 82.86, 82.86]
             }
           ]
         }
@@ -711,7 +615,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.205646,
+            "blurDp": 5.245195,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -723,13 +627,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["222.563dp", "189.508dp", "116.398dp", "79.746dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["54.466dp", "54.466dp", "54.466dp", "54.466dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["232.677dp", "190.271dp", "118.972dp", "81.339dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["66.312dp", "66.312dp", "66.312dp", "66.312dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.278dp",
-              "refraction": "-34.45dp",
+              "thickness": "39.043dp",
+              "refraction": "-35.138dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -757,14 +661,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["222.563dp", "189.508dp"],
-              "glowRadius": "232.796dp",
+              "glowCenter": ["232.677dp", "190.271dp"],
+              "glowRadius": "237.944dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.33dp"],
-              "shadowRadii": ["0dp", "37.199dp"],
-              "shadowAlphas": [0, 0.095645],
+              "shadowOffset": ["0dp", "7.366dp"],
+              "shadowRadii": ["0dp", "37.378dp"],
+              "shadowAlphas": [0, 0.095962],
               "shadowColor": "#000000FF"
             }
           },
@@ -780,29 +684,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 111.744,
-                  "y": 127.738,
-                  "sizeDp": 22.72
+                  "x": 121.873,
+                  "y": 128.527,
+                  "sizeDp": 22.71
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 111.744,
-                  "y": 176.018,
-                  "sizeDp": 22.72
+                  "x": 121.873,
+                  "y": 176.786,
+                  "sizeDp": 22.71
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 111.744,
-                  "y": 224.298,
-                  "sizeDp": 22.72
+                  "x": 121.873,
+                  "y": 225.046,
+                  "sizeDp": 22.71
                 }
               ],
-              "alpha": 0.28,
-              "blurDp": 7.1,
+              "alpha": 0.65037,
+              "blurDp": 2.813491,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -814,8 +718,8 @@
                   "lensDepth": "38dp",
                   "lensPull": "15.96dp",
                   "pieceCount": 1,
-                  "pieceRect": ["222.563dp", "189.508dp", "116.398dp", "79.746dp"],
-                  "pieceRadii": ["54.466dp", "54.466dp", "54.466dp", "54.466dp"],
+                  "pieceRect": ["232.677dp", "190.271dp", "118.972dp", "81.339dp"],
+                  "pieceRadii": ["66.312dp", "66.312dp", "66.312dp", "66.312dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -824,11 +728,11 @@
           ],
           "contentClip": [
             {
-              "x": 106.165,
-              "y": 109.762,
-              "w": 232.796,
-              "h": 159.492,
-              "radius": [66.423, 66.423, 66.423, 66.423]
+              "x": 113.705,
+              "y": 108.932,
+              "w": 237.944,
+              "h": 162.678,
+              "radius": [80.868, 80.868, 80.868, 80.868]
             }
           ]
         }
@@ -849,7 +753,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.19958,
+            "blurDp": 5.222947,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -861,13 +765,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["223.295dp", "184.181dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["49.596dp", "49.596dp", "49.596dp", "49.596dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["227.003dp", "189.843dp", "117.528dp", "80.446dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["59.615dp", "59.615dp", "59.615dp", "59.615dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.16dp",
-              "refraction": "-34.344dp",
+              "thickness": "38.614dp",
+              "refraction": "-34.752dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -895,14 +799,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["223.295dp", "184.181dp"],
-              "glowRadius": "232dp",
+              "glowCenter": ["227.003dp", "189.843dp"],
+              "glowRadius": "235.056dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.325dp"],
-              "shadowRadii": ["0dp", "37.171dp"],
-              "shadowAlphas": [0, 0.095597],
+              "shadowOffset": ["0dp", "7.346dp"],
+              "shadowRadii": ["0dp", "37.277dp"],
+              "shadowAlphas": [0, 0.095784],
               "shadowColor": "#000000FF"
             }
           },
@@ -918,29 +822,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 112.476,
-                  "y": 122.411,
-                  "sizeDp": 22.72
+                  "x": 118.768,
+                  "y": 132.436,
+                  "sizeDp": 21.115
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 112.476,
-                  "y": 170.691,
-                  "sizeDp": 22.72
+                  "x": 118.768,
+                  "y": 177.306,
+                  "sizeDp": 21.115
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 112.476,
-                  "y": 218.971,
-                  "sizeDp": 22.72
+                  "x": 118.768,
+                  "y": 222.175,
+                  "sizeDp": 21.115
                 }
               ],
-              "alpha": 0.378039,
-              "blurDp": 5.776086,
+              "alpha": 0.712099,
+              "blurDp": 2.128073,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -950,10 +854,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "15.96dp",
+                  "lensPull": "14.191dp",
                   "pieceCount": 1,
-                  "pieceRect": ["223.295dp", "184.181dp", "116dp", "79.5dp"],
-                  "pieceRadii": ["49.596dp", "49.596dp", "49.596dp", "49.596dp"],
+                  "pieceRect": ["227.003dp", "189.843dp", "117.528dp", "80.446dp"],
+                  "pieceRadii": ["59.615dp", "59.615dp", "59.615dp", "59.615dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -962,11 +866,11 @@
           ],
           "contentClip": [
             {
-              "x": 107.295,
-              "y": 104.681,
-              "w": 232,
-              "h": 159,
-              "radius": [60.483, 60.483, 60.483, 60.483]
+              "x": 109.475,
+              "y": 109.397,
+              "w": 235.056,
+              "h": 160.891,
+              "radius": [72.701, 72.701, 72.701, 72.701]
             }
           ]
         }
@@ -987,7 +891,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.19958,
+            "blurDp": 5.205018,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -999,13 +903,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["225.987dp", "178.07dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["45.45dp", "45.45dp", "45.45dp", "45.45dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["222.401dp", "189.496dp", "116.357dp", "79.721dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["54.28dp", "54.28dp", "54.28dp", "54.28dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.16dp",
-              "refraction": "-34.344dp",
+              "thickness": "38.266dp",
+              "refraction": "-34.439dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1033,14 +937,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["225.987dp", "178.07dp"],
-              "glowRadius": "232dp",
+              "glowCenter": ["222.401dp", "189.496dp"],
+              "glowRadius": "232.713dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.325dp"],
-              "shadowRadii": ["0dp", "37.171dp"],
-              "shadowAlphas": [0, 0.095597],
+              "shadowOffset": ["0dp", "7.33dp"],
+              "shadowRadii": ["0dp", "37.196dp"],
+              "shadowAlphas": [0, 0.09564],
               "shadowColor": "#000000FF"
             }
           },
@@ -1056,29 +960,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 115.167,
-                  "y": 116.3,
-                  "sizeDp": 22.72
+                  "x": 116.735,
+                  "y": 136.427,
+                  "sizeDp": 19.52
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 115.167,
-                  "y": 164.58,
-                  "sizeDp": 22.72
+                  "x": 116.735,
+                  "y": 177.906,
+                  "sizeDp": 19.52
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 115.167,
-                  "y": 212.86,
-                  "sizeDp": 22.72
+                  "x": 116.735,
+                  "y": 219.385,
+                  "sizeDp": 19.52
                 }
               ],
-              "alpha": 0.476078,
-              "blurDp": 4.588658,
+              "alpha": 0.773827,
+              "blurDp": 1.56285,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1088,10 +992,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "15.96dp",
+                  "lensPull": "12.095dp",
                   "pieceCount": 1,
-                  "pieceRect": ["225.987dp", "178.07dp", "116dp", "79.5dp"],
-                  "pieceRadii": ["45.45dp", "45.45dp", "45.45dp", "45.45dp"],
+                  "pieceRect": ["222.401dp", "189.496dp", "116.357dp", "79.721dp"],
+                  "pieceRadii": ["54.28dp", "54.28dp", "54.28dp", "54.28dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1100,11 +1004,11 @@
           ],
           "contentClip": [
             {
-              "x": 109.987,
-              "y": 98.57,
-              "w": 232,
-              "h": 159,
-              "radius": [55.426, 55.426, 55.426, 55.426]
+              "x": 106.045,
+              "y": 109.775,
+              "w": 232.713,
+              "h": 159.441,
+              "radius": [66.196, 66.196, 66.196, 66.196]
             }
           ]
         }
@@ -1137,8 +1041,8 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["227.765dp", "174.033dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["22.688dp", "22.688dp", "22.688dp", "22.688dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["222.745dp", "185.429dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["50.333dp", "50.333dp", "50.333dp", "50.333dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
@@ -1171,7 +1075,7 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["227.765dp", "174.033dp"],
+              "glowCenter": ["222.745dp", "185.429dp"],
               "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
@@ -1194,29 +1098,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 116.946,
-                  "y": 112.263,
-                  "sizeDp": 22.72
+                  "x": 119.647,
+                  "y": 136.698,
+                  "sizeDp": 17.924
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 116.946,
-                  "y": 160.543,
-                  "sizeDp": 22.72
+                  "x": 119.647,
+                  "y": 174.787,
+                  "sizeDp": 17.924
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 116.946,
-                  "y": 208.823,
-                  "sizeDp": 22.72
+                  "x": 119.647,
+                  "y": 212.875,
+                  "sizeDp": 17.924
                 }
               ],
-              "alpha": 0.574118,
-              "blurDp": 3.537716,
+              "alpha": 0.835556,
+              "blurDp": 1.106426,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1226,10 +1130,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "15.96dp",
+                  "lensPull": "9.999dp",
                   "pieceCount": 1,
-                  "pieceRect": ["227.765dp", "174.033dp", "116dp", "79.5dp"],
-                  "pieceRadii": ["22.688dp", "22.688dp", "22.688dp", "22.688dp"],
+                  "pieceRect": ["222.745dp", "185.429dp", "116dp", "79.5dp"],
+                  "pieceRadii": ["50.333dp", "50.333dp", "50.333dp", "50.333dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1238,11 +1142,11 @@
           ],
           "contentClip": [
             {
-              "x": 111.765,
-              "y": 94.533,
+              "x": 106.745,
+              "y": 105.929,
               "w": 232,
               "h": 159,
-              "radius": [27.668, 27.668, 27.668, 27.668]
+              "radius": [61.382, 61.382, 61.382, 61.382]
             }
           ]
         }
@@ -1263,7 +1167,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.215106,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1275,13 +1179,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "116.918dp", "80.129dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.836dp", "19.836dp", "19.836dp", "19.836dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["223.451dp", "183.827dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["49.544dp", "49.544dp", "49.544dp", "49.544dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.462dp",
-              "refraction": "-34.616dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1309,14 +1213,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "233.836dp",
+              "glowCenter": ["223.451dp", "183.827dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.339dp"],
-              "shadowRadii": ["0dp", "37.242dp"],
-              "shadowAlphas": [0, 0.095721],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -1332,29 +1236,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 118.103,
-                  "y": 113.287,
-                  "sizeDp": 22.147
+                  "x": 122.921,
+                  "y": 139.434,
+                  "sizeDp": 16.329
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 118.103,
-                  "y": 160.35,
-                  "sizeDp": 22.147
+                  "x": 122.921,
+                  "y": 174.132,
+                  "sizeDp": 16.329
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 118.103,
-                  "y": 207.413,
-                  "sizeDp": 22.147
+                  "x": 122.921,
+                  "y": 208.831,
+                  "sizeDp": 16.329
                 }
               ],
-              "alpha": 0.672157,
-              "blurDp": 2.55714,
+              "alpha": 0.897284,
+              "blurDp": 0.747401,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1364,10 +1268,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "15.547dp",
+                  "lensPull": "7.902dp",
                   "pieceCount": 1,
-                  "pieceRect": ["228dp", "173.5dp", "116.918dp", "80.129dp"],
-                  "pieceRadii": ["19.836dp", "19.836dp", "19.836dp", "19.836dp"],
+                  "pieceRect": ["223.451dp", "183.827dp", "116dp", "79.5dp"],
+                  "pieceRadii": ["49.544dp", "49.544dp", "49.544dp", "49.544dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1376,11 +1280,11 @@
           ],
           "contentClip": [
             {
-              "x": 111.082,
-              "y": 93.371,
-              "w": 233.836,
-              "h": 160.258,
-              "radius": [24.19, 24.19, 24.19, 24.19]
+              "x": 107.451,
+              "y": 104.327,
+              "w": 232,
+              "h": 159,
+              "radius": [60.42, 60.42, 60.42, 60.42]
             }
           ]
         }
@@ -1401,7 +1305,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.226114,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1413,13 +1317,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "117.566dp", "80.573dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.946dp", "19.946dp", "19.946dp", "19.946dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["223.963dp", "182.664dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["49.544dp", "49.544dp", "49.544dp", "49.544dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.675dp",
-              "refraction": "-34.808dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1447,14 +1351,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "235.132dp",
+              "glowCenter": ["223.963dp", "182.664dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.349dp"],
-              "shadowRadii": ["0dp", "37.292dp"],
-              "shadowAlphas": [0, 0.095809],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -1470,29 +1374,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 122.182,
-                  "y": 120.176,
-                  "sizeDp": 19.613
+                  "x": 123.963,
+                  "y": 139.164,
+                  "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 122.182,
-                  "y": 161.855,
-                  "sizeDp": 19.613
+                  "x": 123.963,
+                  "y": 173.164,
+                  "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 122.182,
-                  "y": 203.533,
-                  "sizeDp": 19.613
+                  "x": 123.963,
+                  "y": 207.164,
+                  "sizeDp": 16
                 }
               ],
-              "alpha": 0.770196,
-              "blurDp": 1.592975,
+              "alpha": 0.959012,
+              "blurDp": 0.515166,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1502,10 +1406,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "12.218dp",
+                  "lensPull": "5.806dp",
                   "pieceCount": 1,
-                  "pieceRect": ["228dp", "173.5dp", "117.566dp", "80.573dp"],
-                  "pieceRadii": ["19.946dp", "19.946dp", "19.946dp", "19.946dp"],
+                  "pieceRect": ["223.963dp", "182.664dp", "116dp", "79.5dp"],
+                  "pieceRadii": ["49.544dp", "49.544dp", "49.544dp", "49.544dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1514,11 +1418,11 @@
           ],
           "contentClip": [
             {
-              "x": 110.434,
-              "y": 92.927,
-              "w": 235.132,
-              "h": 161.146,
-              "radius": [24.324, 24.324, 24.324, 24.324]
+              "x": 107.963,
+              "y": 103.164,
+              "w": 232,
+              "h": 159,
+              "radius": [60.42, 60.42, 60.42, 60.42]
             }
           ]
         }
@@ -1539,7 +1443,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.229565,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1551,13 +1455,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "117.768dp", "80.712dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.98dp", "19.98dp", "19.98dp", "19.98dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["224.716dp", "180.955dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["49.544dp", "49.544dp", "49.544dp", "49.544dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.742dp",
-              "refraction": "-34.868dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1585,14 +1489,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "235.537dp",
+              "glowCenter": ["224.716dp", "180.955dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.352dp"],
-              "shadowRadii": ["0dp", "37.307dp"],
-              "shadowAlphas": [0, 0.095837],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -1608,29 +1512,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 126.262,
-                  "y": 127.065,
-                  "sizeDp": 17.079
+                  "x": 124.716,
+                  "y": 137.455,
+                  "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 126.262,
-                  "y": 163.359,
-                  "sizeDp": 17.079
+                  "x": 124.716,
+                  "y": 171.455,
+                  "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 126.262,
-                  "y": 199.653,
-                  "sizeDp": 17.079
+                  "x": 124.716,
+                  "y": 205.455,
+                  "sizeDp": 16
                 }
               ],
-              "alpha": 0.868235,
-              "blurDp": 0.904945,
+              "alpha": 1,
+              "blurDp": 0.336077,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1640,10 +1544,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "8.889dp",
+                  "lensPull": "3.71dp",
                   "pieceCount": 1,
-                  "pieceRect": ["228dp", "173.5dp", "117.768dp", "80.712dp"],
-                  "pieceRadii": ["19.98dp", "19.98dp", "19.98dp", "19.98dp"],
+                  "pieceRect": ["224.716dp", "180.955dp", "116dp", "79.5dp"],
+                  "pieceRadii": ["49.544dp", "49.544dp", "49.544dp", "49.544dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1652,11 +1556,11 @@
           ],
           "contentClip": [
             {
-              "x": 110.232,
-              "y": 92.788,
-              "w": 235.537,
-              "h": 161.424,
-              "radius": [24.366, 24.366, 24.366, 24.366]
+              "x": 108.716,
+              "y": 101.455,
+              "w": 232,
+              "h": 159,
+              "radius": [60.42, 60.42, 60.42, 60.42]
             }
           ]
         }
@@ -1677,7 +1581,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.228416,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1689,13 +1593,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "117.701dp", "80.666dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.969dp", "19.969dp", "19.969dp", "19.969dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["225.539dp", "179.087dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["49.544dp", "49.544dp", "49.544dp", "49.544dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.72dp",
-              "refraction": "-34.848dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1723,14 +1627,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "235.402dp",
+              "glowCenter": ["225.539dp", "179.087dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.351dp"],
-              "shadowRadii": ["0dp", "37.302dp"],
-              "shadowAlphas": [0, 0.095827],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -1746,29 +1650,29 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 130,
+                  "x": 125.539,
+                  "y": 135.587,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 164,
+                  "x": 125.539,
+                  "y": 169.587,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 198,
+                  "x": 125.539,
+                  "y": 203.587,
                   "sizeDp": 16
                 }
               ],
-              "alpha": 0.966274,
-              "blurDp": 0.492119,
+              "alpha": 1,
+              "blurDp": 0.195092,
               "effect": {
                 "source": "kotlin:GlassContentLensSlabShaderString",
                 "uniforms": {
@@ -1778,10 +1682,10 @@
                   "menuOrigin": ["0dp", "0dp"],
                   "menuScale": 1,
                   "lensDepth": "38dp",
-                  "lensPull": "5.56dp",
+                  "lensPull": "1.614dp",
                   "pieceCount": 1,
-                  "pieceRect": ["228dp", "173.5dp", "117.701dp", "80.666dp"],
-                  "pieceRadii": ["19.969dp", "19.969dp", "19.969dp", "19.969dp"],
+                  "pieceRect": ["225.539dp", "179.087dp", "116dp", "79.5dp"],
+                  "pieceRadii": ["49.544dp", "49.544dp", "49.544dp", "49.544dp"],
                   "pieceBlend": [0],
                   "pieceSmooth": [0]
                 }
@@ -1790,11 +1694,11 @@
           ],
           "contentClip": [
             {
-              "x": 110.299,
-              "y": 92.834,
-              "w": 235.402,
-              "h": 161.332,
-              "radius": [24.352, 24.352, 24.352, 24.352]
+              "x": 109.539,
+              "y": 99.587,
+              "w": 232,
+              "h": 159,
+              "radius": [60.42, 60.42, 60.42, 60.42]
             }
           ]
         }
@@ -1815,7 +1719,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.224596,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1827,13 +1731,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "117.477dp", "80.512dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.931dp", "19.931dp", "19.931dp", "19.931dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["226.162dp", "177.673dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["43.21dp", "43.21dp", "43.21dp", "43.21dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.646dp",
-              "refraction": "-34.781dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1861,14 +1765,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "234.953dp",
+              "glowCenter": ["226.162dp", "177.673dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.347dp"],
-              "shadowRadii": ["0dp", "37.285dp"],
-              "shadowAlphas": [0, 0.095797],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -1884,55 +1788,38 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 130,
+                  "x": 126.162,
+                  "y": 134.173,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 164,
+                  "x": 126.162,
+                  "y": 168.173,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 198,
+                  "x": 126.162,
+                  "y": 202.173,
                   "sizeDp": 16
                 }
               ],
               "alpha": 1,
-              "blurDp": 0.232603,
-              "effect": {
-                "source": "kotlin:GlassContentLensSlabShaderString",
-                "uniforms": {
-                  "offset": [0, 0],
-                  "flex": [1, 0, 0, 1],
-                  "flexCenter": [0, 0],
-                  "menuOrigin": ["0dp", "0dp"],
-                  "menuScale": 1,
-                  "lensDepth": "38dp",
-                  "lensPull": "2.231dp",
-                  "pieceCount": 1,
-                  "pieceRect": ["228dp", "173.5dp", "117.477dp", "80.512dp"],
-                  "pieceRadii": ["19.931dp", "19.931dp", "19.931dp", "19.931dp"],
-                  "pieceBlend": [0],
-                  "pieceSmooth": [0]
-                }
-              }
+              "blurDp": 0.092212
             }
           ],
           "contentClip": [
             {
-              "x": 110.523,
-              "y": 92.988,
-              "w": 234.953,
-              "h": 161.024,
-              "radius": [24.306, 24.306, 24.306, 24.306]
+              "x": 110.162,
+              "y": 98.173,
+              "w": 232,
+              "h": 159,
+              "radius": [52.696, 52.696, 52.696, 52.696]
             }
           ]
         }
@@ -1953,7 +1840,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.21963,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -1965,13 +1852,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "117.184dp", "80.312dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.881dp", "19.881dp", "19.881dp", "19.881dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["226.753dp", "176.33dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["35.636dp", "35.636dp", "35.636dp", "35.636dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.55dp",
-              "refraction": "-34.695dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -1999,14 +1886,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "234.369dp",
+              "glowCenter": ["226.753dp", "176.33dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.343dp"],
-              "shadowRadii": ["0dp", "37.262dp"],
-              "shadowAlphas": [0, 0.095757],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -2022,38 +1909,38 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 130,
+                  "x": 126.753,
+                  "y": 132.83,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 164,
+                  "x": 126.753,
+                  "y": 166.83,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 198,
+                  "x": 126.753,
+                  "y": 200.83,
                   "sizeDp": 16
                 }
               ],
               "alpha": 1,
-              "blurDp": 0.069204
+              "blurDp": 0.027435
             }
           ],
           "contentClip": [
             {
-              "x": 110.816,
-              "y": 93.188,
-              "w": 234.369,
-              "h": 160.623,
-              "radius": [24.245, 24.245, 24.245, 24.245]
+              "x": 110.753,
+              "y": 96.83,
+              "w": 232,
+              "h": 159,
+              "radius": [43.458, 43.458, 43.458, 43.458]
             }
           ]
         }
@@ -2074,7 +1961,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.214841,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -2086,13 +1973,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "116.902dp", "80.118dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.833dp", "19.833dp", "19.833dp", "19.833dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["227.257dp", "175.187dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["29.191dp", "29.191dp", "29.191dp", "29.191dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.457dp",
-              "refraction": "-34.611dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -2120,14 +2007,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "233.804dp",
+              "glowCenter": ["227.257dp", "175.187dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.339dp"],
-              "shadowRadii": ["0dp", "37.241dp"],
-              "shadowAlphas": [0, 0.095719],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -2143,38 +2030,38 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 130,
+                  "x": 127.257,
+                  "y": 131.687,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 164,
+                  "x": 127.257,
+                  "y": 165.687,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 198,
+                  "x": 127.257,
+                  "y": 199.687,
                   "sizeDp": 16
                 }
               ],
               "alpha": 1,
-              "blurDp": 0.001922
+              "blurDp": 0.000762
             }
           ],
           "contentClip": [
             {
-              "x": 111.098,
-              "y": 93.382,
-              "w": 233.804,
-              "h": 160.237,
-              "radius": [24.187, 24.187, 24.187, 24.187]
+              "x": 111.257,
+              "y": 95.687,
+              "w": 232,
+              "h": 159,
+              "radius": [35.599, 35.599, 35.599, 35.599]
             }
           ]
         }
@@ -2195,7 +2082,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.210219,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -2207,13 +2094,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "116.629dp", "79.931dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.787dp", "19.787dp", "19.787dp", "19.787dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["227.704dp", "174.171dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["23.462dp", "23.462dp", "23.462dp", "23.462dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.367dp",
-              "refraction": "-34.53dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -2241,14 +2128,14 @@
               "reflexDepth": "7dp",
               "reflexFloor": 0,
               "reflexHalo": 0.45,
-              "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "233.259dp",
+              "glowCenter": ["227.704dp", "174.171dp"],
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.334dp"],
-              "shadowRadii": ["0dp", "37.22dp"],
-              "shadowAlphas": [0, 0.095682],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },
@@ -2264,24 +2151,24 @@
                   "kind": "text",
                   "text": "Ordina per",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 130,
+                  "x": 127.704,
+                  "y": 130.671,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per data",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 164,
+                  "x": 127.704,
+                  "y": 164.671,
                   "sizeDp": 16
                 },
                 {
                   "kind": "text",
                   "text": "Per nome",
                   "color": "#101015",
-                  "x": 128,
-                  "y": 198,
+                  "x": 127.704,
+                  "y": 198.671,
                   "sizeDp": 16
                 }
               ],
@@ -2289,7 +2176,15 @@
               "blurDp": 0
             }
           ],
-          "contentClip": "alpha"
+          "contentClip": [
+            {
+              "x": 111.704,
+              "y": 94.671,
+              "w": 232,
+              "h": 159,
+              "radius": [28.613, 28.613, 28.613, 28.613]
+            }
+          ]
         }
       ]
     },
@@ -2299,7 +2194,7 @@
         {
           "kind": "material",
           "name": "pannello",
-          "_ricetta": "fisica in viaggio, luce in corpo",
+          "_ricetta": "fisica ferma",
           "x": 0,
           "y": 0,
           "w": 360,
@@ -2308,7 +2203,7 @@
           "clip": false,
           "capture": {
             "saturation": 1.5,
-            "blurDp": 5.206378,
+            "blurDp": 5.19958,
             "w": 0,
             "paddingDp": 6,
             "scale": 1
@@ -2320,13 +2215,13 @@
               "flex": [1, 0, 0, 1],
               "flexCenter": [0, 0],
               "pieceCount": 1,
-              "pieceRect": [["228dp", "173.5dp", "116.402dp", "79.776dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
-              "pieceRadii": [["19.748dp", "19.748dp", "19.748dp", "19.748dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRect": [["228dp", "173.5dp", "116dp", "79.5dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
+              "pieceRadii": [["19.68dp", "19.68dp", "19.68dp", "19.68dp"], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
               "pieceBlend": ["0dp", 0, 0, 0, 0, 0, 0, 0],
               "pieceSmooth": [0, 0, 0, 0, 0, 0, 0, 0],
               "pieceSoft": ["0dp", 0, 0, 0, 0, 0, 0, 0],
-              "thickness": "38.292dp",
-              "refraction": "-34.463dp",
+              "thickness": "38.16dp",
+              "refraction": "-34.344dp",
               "dome": 0,
               "dispersion": 0,
               "magnify": 0,
@@ -2355,13 +2250,13 @@
               "reflexFloor": 0,
               "reflexHalo": 0.45,
               "glowCenter": ["228dp", "173.5dp"],
-              "glowRadius": "232.805dp",
+              "glowRadius": "232dp",
               "glow": 0,
               "glowFill": 0.4,
               "lightColor": "#FFFFFFFF",
-              "shadowOffset": ["0dp", "7.331dp"],
-              "shadowRadii": ["0dp", "37.202dp"],
-              "shadowAlphas": [0, 0.095651],
+              "shadowOffset": ["0dp", "7.325dp"],
+              "shadowRadii": ["0dp", "37.171dp"],
+              "shadowAlphas": [0, 0.095597],
               "shadowColor": "#000000FF"
             }
           },

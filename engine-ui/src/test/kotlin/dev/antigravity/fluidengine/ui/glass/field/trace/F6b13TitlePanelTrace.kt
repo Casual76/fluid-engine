@@ -18,7 +18,7 @@ import org.junit.Test
  * F5B.1 (360 × 520 dp, densità 1). Il costruttore controlla in ogni fotogramma che la faccia della sorgente e il contenuto
  * del pannello non siano mai leggibili insieme.
  *
- * Il ramo del telefono (sotto i 600 dp il pannello è un foglio che nasce dal titolo, lo zoom di F5B.3) non è qui.
+ * Il ramo del telefono (sotto i 600 dp il pannello è di serie un foglio dal basso, M1; o il popover se l'app lo chiede) non è qui.
  *
  * Si scrive sempre in `build/reports/f6b-13/tracce/<nome>/trace.json` e, con `GLASS_F6B13_DIR`, in
  * `<dir>/f6b-13/<nome>/trace.json`.

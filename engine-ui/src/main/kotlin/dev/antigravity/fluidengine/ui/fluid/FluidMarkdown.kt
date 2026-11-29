@@ -19,8 +19,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -182,12 +184,15 @@ object FluidMarkdownDefaults {
  * quelli del testo in linea gia' a meta': `**` aperto resta `**` finche' il modello non lo chiude.
  * Un testo che non arriva mai a pezzi (una nota) lascia [streaming] falso e non ha nessuna sfumatura.
  *
- * @param streaming il testo sta ancora arrivando: le parole nuove sfumano dentro.
+ * @param streaming il testo sta ancora arrivando: i caratteri nuovi arrivano sfocati, uno dopo l'altro.
  * @param animateFirst anche il primo testo si rivela (la risposta e' appena nata); falso per una
  *   risposta vecchia riaperta, che e' gia' letta e non si anima.
  * @param onLinkClick cosa fa un tocco su un link; null apre l'indirizzo col gestore di sistema.
  * @param selectable il testo si puo' selezionare e copiare (una nota, un changelog). Di serie no: in una
  *   card o in una bolla la selezione si prenderebbe il tocco lungo che e' del contenitore.
+ * @param arrival come arriva il testo (M7): di serie carattere per carattere, qualche millisecondo dietro a quello
+ *   arrivato. Un'app che vuole i blocchi gia' calcolati quando il testo appare (PampAI) chiede un ritardo piu' lungo
+ *   (`FluidTextArrival.Streaming.copy(lagMillis = 300)`); `exit` dice cosa fa il testo vecchio di un blocco che cambia.
  */
 @Composable
 fun FluidMarkdown(
@@ -200,8 +205,9 @@ fun FluidMarkdown(
   options: FluidMarkdownOptions = FluidMarkdownOptions(),
   onLinkClick: ((String) -> Unit)? = null,
   selectable: Boolean = false,
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
-  FluidMarkdown(markdown, modifier, streaming, animateFirst, style, strings, options, onLinkClick, selectable, detection = null)
+  FluidMarkdown(markdown, modifier, streaming, animateFirst, style, strings, options, onLinkClick, selectable, detection = null, arrival = arrival)
 }
 
 /**
@@ -220,9 +226,21 @@ fun FluidMarkdown(
   onLinkClick: ((String) -> Unit)? = null,
   selectable: Boolean = false,
   detection: FluidTextDetection?,
+  arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
   val blocks = remember(markdown, options) { FluidMarkdownParser.parse(markdown, options) }
-  val reveal = RevealMode(streaming = streaming, animateFirst = animateFirst, detection = detection)
+  // Il passaggio in cui `streaming` torna falso porta spesso l'ultimo pezzo: anche i blocchi nati lì arrivano (M7).
+  val was = remember { MarkdownStreamMemory() }
+  SideEffect { was.streaming = streaming }
+  val reveal = RevealMode(
+    streaming = streaming,
+    animateFirst = animateFirst,
+    detection = detection,
+    wasStreaming = was.streaming,
+    // Solo l'ultimo blocco può avere una parola a metà: gli altri sono finiti, e la loro ultima parola non aspetta.
+    tail = streaming && markdown.isNotEmpty() && !markdown.last().isWhitespace(),
+    arrival = arrival,
+  )
   val firstCount = remember { blocks.size }
   if (selectable) {
     SelectionContainer(modifier) { MarkdownBlocks(blocks, firstCount, reveal, style, strings, onLinkClick, Modifier) }
@@ -245,11 +263,16 @@ private fun MarkdownBlocks(
     blocks.forEachIndexed { index, block ->
       key(index) {
         // I blocchi che c'erano al primo passaggio sono gia' letti; quelli che si aprono dopo,
-        // mentre il testo arriva, si rivelano parola per parola.
-        FluidMarkdownBlock(block, style, strings, reveal.forBlock(fresh = index >= firstCount), onLinkClick)
+        // mentre il testo arriva, si rivelano carattere per carattere.
+        FluidMarkdownBlock(block, style, strings, reveal.forBlock(fresh = index >= firstCount, last = index == blocks.lastIndex), onLinkClick)
       }
     }
   }
+}
+
+/** Il `streaming` del passaggio prima. */
+private class MarkdownStreamMemory {
+  var streaming = false
 }
 
 /** Come si rivela un blocco: se il testo sta arrivando, e se *questo* blocco e' nato adesso. */
@@ -258,11 +281,18 @@ private data class RevealMode(
   val animateFirst: Boolean,
   val fresh: Boolean = false,
   val detection: FluidTextDetection? = null,
+  val wasStreaming: Boolean = false,
+  /** Questo pezzo contiene la fine del testo arrivato, che può finire a metà parola. */
+  val tail: Boolean = false,
+  val arrival: FluidTextArrival = FluidTextArrival.Streaming,
 ) {
-  fun forBlock(fresh: Boolean) = copy(fresh = fresh)
+  fun forBlock(fresh: Boolean, last: Boolean) = copy(fresh = fresh, tail = tail && last)
 
-  /** Vero se le parole di questo blocco sfumano dentro: sta arrivando, ed e' nuovo o il testo e' tutto nato adesso. */
-  val animateThis: Boolean get() = streaming && (animateFirst || fresh)
+  /**
+   * Vero se i caratteri di questo blocco arrivano: sta arrivando (o ha appena finito, col pezzo arrivato insieme al
+   * «fatto»), ed e' nuovo o il testo e' tutto nato adesso.
+   */
+  val animateThis: Boolean get() = (streaming || wasStreaming) && (animateFirst || fresh)
 }
 
 @Composable
@@ -295,7 +325,9 @@ private fun FluidMarkdownBlock(
         verticalArrangement = Arrangement.spacedBy(style.blockSpacing),
       ) {
         val muted = style.copy(textColor = style.mutedColor)
-        block.blocks.forEachIndexed { index, inner -> key(index) { FluidMarkdownBlock(inner, muted, strings, reveal, onLinkClick) } }
+        block.blocks.forEachIndexed { index, inner ->
+          key(index) { FluidMarkdownBlock(inner, muted, strings, reveal.copy(tail = reveal.tail && index == block.blocks.lastIndex), onLinkClick) }
+        }
       }
     }
     is FluidMdBlock.Table -> MarkdownTable(block, style, onLinkClick)
@@ -318,16 +350,35 @@ private fun MarkdownText(
     FluidMarkdownText.annotate(inlines, linkColor = style.linkColor, code = code, onLinkClick = onLinkClick)
   }
   if (detection != null) {
-    DetectedTextContent(annotated, textStyle, style.textColor, detection, modifier, reveal.animateThis, reveal.streaming)
+    DetectedTextContent(
+      annotated,
+      textStyle,
+      style.textColor,
+      detection,
+      modifier,
+      reveal.animateThis,
+      reveal.streaming || reveal.wasStreaming,
+      arrival = reveal.arrival,
+      holdTail = reveal.tail,
+    )
     return
   }
-  FluidRevealingText(
+  FluidRevealingTextCore(
     text = annotated,
     style = textStyle,
     color = style.textColor,
     modifier = modifier,
+    maxLines = Int.MAX_VALUE,
+    overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+    onTextLayout = null,
+    revealMillis = FluidRevealMillis,
+    rewriteMillis = FluidRewriteMillis,
+    softWrap = true,
     animateFirst = reveal.animateThis,
-    reveal = reveal.streaming,
+    reveal = reveal.streaming || reveal.wasStreaming,
+    arrival = reveal.arrival,
+    rewriteArrives = false,
+    holdTail = reveal.tail,
   )
 }
 
@@ -345,13 +396,18 @@ private fun MarkdownList(
   Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     list.items.forEachIndexed { index, item ->
       key(index) {
-        val itemReveal = reveal.copy(fresh = reveal.fresh || index >= firstItems)
+        val lastItem = index == list.items.lastIndex
+        val itemReveal = reveal.copy(fresh = reveal.fresh || index >= firstItems, tail = reveal.tail && lastItem && item.children.isEmpty())
+        // Il pallino, il numero o la casella arrivano col primo carattere della voce, non prima (M7): fino ad allora
+        // comparivano nitidi accanto a parole ancora in arrivo.
+        val lead = remember { FluidRevealLead() }
+        val leadModifier = Modifier.fluidRevealLead(lead, style.body, reveal.arrival)
         Row(verticalAlignment = Alignment.Top) {
           val checked = item.checked
           if (checked != null) {
             // Una voce da fare (3.0.1): la casella al posto del pallino, piena se fatta. Disegnata, non un
             // carattere: una casella che non c'e' nel font diventa un quadratino vuoto che non dice niente.
-            Box(modifier = Modifier.width(if (list.ordered) 26.dp else 18.dp), contentAlignment = Alignment.TopEnd) {
+            Box(modifier = leadModifier.width(if (list.ordered) 26.dp else 18.dp), contentAlignment = Alignment.TopEnd) {
               FluidIcon(
                 imageVector = if (checked) FluidIcons.CheckBox else FluidIcons.CheckBoxOutlineBlank,
                 contentDescription = if (checked) strings.taskDone else strings.taskOpen,
@@ -365,17 +421,20 @@ private fun MarkdownList(
               style = style.body,
               color = style.markerColor,
               textAlign = TextAlign.End,
-              modifier = Modifier.width(if (list.ordered) 26.dp else 18.dp),
+              modifier = leadModifier.width(if (list.ordered) 26.dp else 18.dp),
             )
           }
           Column(Modifier.padding(start = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MarkdownText(item.inlines, style.body, style, itemReveal, onLinkClick)
+            CompositionLocalProvider(LocalFluidRevealLead provides lead) {
+              MarkdownText(item.inlines, style.body, style, itemReveal, onLinkClick)
+            }
             item.children.forEachIndexed { childIndex, child ->
               key(childIndex) {
+                val childReveal = itemReveal.copy(tail = reveal.tail && lastItem && childIndex == item.children.lastIndex)
                 if (child is FluidMdBlock.ListBlock) {
-                  MarkdownList(child, depth + 1, style, strings, itemReveal, onLinkClick)
+                  MarkdownList(child, depth + 1, style, strings, childReveal, onLinkClick)
                 } else {
-                  FluidMarkdownBlock(child, style, strings, itemReveal, onLinkClick)
+                  FluidMarkdownBlock(child, style, strings, childReveal, onLinkClick)
                 }
               }
             }
@@ -444,16 +503,24 @@ private fun MarkdownCode(block: FluidMdBlock.CodeBlock, style: FluidMarkdownStyl
         }
       }
     }
-    FluidRevealingText(
+    FluidRevealingTextCore(
       text = AnnotatedString(body),
       style = style.code,
       color = style.textColor,
-      softWrap = false,
-      animateFirst = reveal.animateThis,
-      reveal = reveal.streaming,
       modifier = Modifier
         .horizontalScroll(rememberScrollState())
         .padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 12.dp),
+      maxLines = Int.MAX_VALUE,
+      overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+      onTextLayout = null,
+      revealMillis = FluidRevealMillis,
+      rewriteMillis = FluidRewriteMillis,
+      softWrap = false,
+      animateFirst = reveal.animateThis,
+      reveal = reveal.streaming || reveal.wasStreaming,
+      arrival = reveal.arrival,
+      rewriteArrives = false,
+      holdTail = reveal.tail,
     )
   }
 }

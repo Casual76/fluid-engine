@@ -460,10 +460,11 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
   val shadowFirst = rememberGraphicsLayer()
   val shadowSecond = rememberGraphicsLayer()
   val shadowLayers = remember(shadowFirst, shadowSecond) { PhysicsShadowLayers(shadowFirst, shadowSecond) }
-  val shadow = remember(state, material, shadowLayers, shadowColor, shadowRadius, qualityFactor) {
+  // M4 (scelta B di Alessio del 28/11 sera): l'ombra non segue la qualità, come quella di `glassSurface`.
+  val shadow = remember(state, material, shadowLayers, shadowColor, shadowRadius) {
     Modifier.drawBehind {
       if (state.externalShadows > 0) return@drawBehind
-      val amount = clampGlassUnit(currentIntensity()) * qualityFactor()
+      val amount = clampGlassUnit(currentIntensity())
       if (amount <= 0.001f) return@drawBehind
       val m = material.at(currentOpticsBlend())
       shadowLayers.draw(

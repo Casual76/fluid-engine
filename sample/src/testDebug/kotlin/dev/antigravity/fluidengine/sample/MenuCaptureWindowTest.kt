@@ -45,6 +45,9 @@ class MenuCaptureWindowTest {
   private val crop = requireNotNull(captureRegion(Rect(97.3f, 73.5f, 548.25f, 468.8f),
     Size(window.width.toFloat(), window.height.toFloat()), 1f))
 
+  /** Il fotogramma di `apre-gruppo` col vetro in viaggio (vedi [travellingBody]): 6 da M6, 10 prima. */
+  private val travellingFrame = 6
+
   @Test fun cardEPannelloUsanoLaPosaSoloQuandoMancaIlViaggio() {
     val live = Rect(84f, 130f, 144f, 177f)
     val first = Rect(0f, 0f, 24f, 24f)
@@ -96,13 +99,23 @@ class MenuCaptureWindowTest {
     }
   }
 
-  /** La ricetta esportata dal clock del gruppo a 166,67 ms, inclusi i 96 vertici, la lente e l'ombra. */
+  /**
+   * La ricetta esportata dal clock del gruppo a 100 ms (il fotogramma 6 della traccia), inclusi i 96 vertici, la lente e
+   * l'ombra: il vetro in viaggio, con l'anello che cresce, tutto dentro [crop].
+   *
+   * M6 (unione R9, 29/11): fino a M6 era il fotogramma 10 (166,67 ms), con la clip di Apple a passo pieno. Ora il gruppo
+   * è fermo a 550 ms invece di 867 (`FluidMenuBirthPace.Group`, 1,577 ms della clip per ms vero) e la traccia
+   * `apre-gruppo` è rifatta al passo nuovo: a 166,67 ms il menu è già quasi aperto, e il vetro con la sua ombra esce dal
+   * ritaglio della prova (fino a x 594 e y 48, contro 560 e 64), che è quello del viaggio di allora. Lo stesso punto della
+   * clip (166,67 ms) ora cade a 105,7 ms veri: il fotogramma 6 (100 ms, 157,7 ms della clip) è il più vicino. Misurato:
+   * col ritaglio tengono ogni pixel i fotogrammi 5–8, il 10 no.
+   */
   private fun travellingBody(outerBandPx: Float? = null, source: String = GlassShaderSources.BodyRing.text): RenderEffect {
     val relative = "tools/glassbench/traces/tasto/apre-gruppo/trace.json"
     val file = generateSequence(File(".").canonicalFile) { it.parentFile }.map { it.resolve(relative) }.first { it.isFile }
     val trace = JSONObject(file.readText())
     val density = trace.getDouble("density").toFloat()
-    val material = trace.getJSONArray("frames").getJSONObject(10).getJSONArray("elements").getJSONObject(0)
+    val material = trace.getJSONArray("frames").getJSONObject(travellingFrame).getJSONArray("elements").getJSONObject(0)
     val uniforms = material.getJSONObject("body").getJSONObject("uniforms")
     val body = RuntimeShader(source)
     fun numbers(value: Any): List<Float> = when (value) {

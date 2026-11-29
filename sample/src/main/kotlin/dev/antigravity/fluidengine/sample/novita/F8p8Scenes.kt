@@ -51,14 +51,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidRecurrenceLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidRecurrenceSheet
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
-import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
-import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidCalendarState
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -442,8 +439,6 @@ private fun RepeatScene(onBack: () -> Unit) {
   var open by rememberSaveable { mutableStateOf(false) }
   var english by rememberSaveable { mutableStateOf(false) }
   val locale = if (english) Locale.US else Locale.ITALY
-  val namespace = rememberFluidGlassNamespace()
-  val source = remember(namespace) { FluidTransitionSource("ripeti", namespace) }
   val summary = rule?.let { FluidRecurrenceText.describe(it, F8p8Today, locale) } ?: if (english) "Never" else "Mai"
   F8p8Screen("ripeti", "Il pannello «Ripeti»", onBack) {
     FluidSegmentedControl(
@@ -457,12 +452,12 @@ private fun RepeatScene(onBack: () -> Unit) {
       FluidListRow(
         title = if (english) "Repeat" else "Ripeti",
         subtitle = summary,
-        modifier = Modifier.fluidTransitionSource("ripeti", namespace, ContinuousCornerShape(FluidRadius.Group)).testTag(F8p8Tags.RepeatRow),
+        modifier = Modifier.testTag(F8p8Tags.RepeatRow),
         onClick = { open = true },
       )
     }
     Readout(rule?.toRRule()?.let { "RRULE:$it" } ?: "Nessuna regola")
-    Caption("Il pannello nasce dalla riga; la frase e le prossime date cambiano sfocate, perche' le cambia la regola.")
+    Caption("Il pannello sale dal basso; la frase e le prossime date cambiano sfocate, perche' le cambia la regola.")
   }
   FluidRecurrenceSheet(
     visible = open,
@@ -472,6 +467,5 @@ private fun RepeatScene(onBack: () -> Unit) {
     initialRule = rule,
     locale = locale,
     labels = if (english) FluidRecurrenceLabels.english() else FluidRecurrenceLabels(),
-    source = source,
   )
 }

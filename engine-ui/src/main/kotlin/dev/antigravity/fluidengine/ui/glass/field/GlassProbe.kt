@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassQuality
+import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassQuality
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassSamplePlacement
@@ -1057,11 +1058,24 @@ internal class GlassProbeNode(
     val scheduler = scheduler ?: return
     val now = SystemClock.uptimeMillis()
     // Le letture osservate: dove stanno le sorgenti (`layerCoordinates` cambia a ogni loro posizionamento) e la qualità.
+    var covered = false
     observeReads {
       for (layer in sources) layer.layerCoordinates
       quality?.level
       region?.invoke()
       placement.update(this, requireDensity(), Size.Zero, null, coordinates)
+      covered = currentValueOf(LocalCoveredGlassView) === view
+    }
+    // M5 · Un vetro di una pagina coperta (una scheda nascosta di `FluidTabPages`, la pagina sotto in `FluidPageHost`) non
+    // legge e lascia la sua casella: le caselle sono 64 per finestra, e con le schede tenute vive quelle nascoste le
+    // tenevano tutte (al giro della galleria due sonde in vista restavano senza). Tornata in vista la pagina, il cambio
+    // del locale la risveglia e la sonda riprende una casella alla prima lettura; intanto tiene l'ultimo lato.
+    if (covered) {
+      if (slot >= 0) {
+        releaseSlot()
+        if (scheduler.inFlight) scheduler.onReadDone(now, GlassProbeOutcome.Skipped)
+      }
+      return
     }
     if (revisionSeen) {
       revisionSeen = false

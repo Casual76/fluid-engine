@@ -98,7 +98,14 @@ abstract class R4EgPhoneBase {
   protected val shown = androidx.compose.runtime.mutableStateOf<Shown?>(null)
   protected val generation = androidx.compose.runtime.mutableIntStateOf(0)
 
-  protected fun mount(scene: String?, dark: Boolean, reduced: Boolean = false, content: (@Composable () -> Unit)? = null) {
+  protected fun mount(
+    scene: String?,
+    dark: Boolean,
+    reduced: Boolean = false,
+    /** Quanto orologio della prova far passare dopo il montaggio. */
+    settleMs: Long = 1_400,
+    content: (@Composable () -> Unit)? = null,
+  ) {
     val first = shown.value == null
     val next = Shown(scene, dark, reduced, content)
     if (first) {
@@ -110,7 +117,7 @@ abstract class R4EgPhoneBase {
         generation.intValue++
       }
     }
-    advance(1_400)
+    advance(settleMs)
   }
 
   @Composable
@@ -265,9 +272,32 @@ class R4ElementiGraficaTest : R4EgPhoneBase() {
   @Test fun scannerLeScritteDeiComandiSiLeggonoSulFoglio() {
     val lines = ArrayList<String>()
     for (dark in listOf(false, true)) {
-      mount("scanner", dark)
+      // R9 (29/11): la prova era instabile. La fotocamera finta legge le foto dei fogli in sottofondo, a tempo vero, e
+      // scatta da sola dopo 900 ms di foglio fermo; la foto a 1,4 s di orologio cadeva proprio lì. Secondo quanto ci
+      // metteva il foglio ad arrivare si vedeva il tavolo nero (la scritta su nero, 21:1), il foglio sotto i comandi
+      // (8,4:1), o la pagina appena scattata che vola sopra i comandi verso la miniatura e copre le scritte (1,03:1,
+      // il riquadro senza scritta; il volo è voluto, come in Note di iOS). Ora: «Manuale» subito, prima che il foglio
+      // arrivi (niente scatto da solo), poi il foglio sotto i comandi, fermo (il tremolio della mano si spegne in ~1,5 s).
+      // La seconda scritta è quella dello stesso tasto: «Manuale» invece di «Automatico», con la stessa capsula.
+      mount("scanner", dark, settleMs = 32)
+      assertTrue("i comandi della fotocamera", advanceUntil(5_000) {
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag(FluidScanTags.Auto)).fetchSemanticsNodes().isNotEmpty()
+      })
+      compose.onNodeWithTag(FluidScanTags.Auto).fetchSemanticsNode().let { auto ->
+        if (auto.config.getOrNull(SemanticsProperties.StateDescription) == "Automatico") {
+          compose.runOnUiThread { auto.config[SemanticsActions.OnClick].action?.invoke() }
+        }
+      }
+      advance(64)
+      assertEquals("lo scatto da solo è spento", "Manuale",
+        compose.onNodeWithTag(FluidScanTags.Auto).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+      assertTrue("il foglio arriva e lo scatto si accende", advanceUntil(15_000) {
+        compose.onAllNodes(androidx.compose.ui.test.hasTestTag(FluidScanTags.Shutter), useUnmergedTree = true)
+          .fetchSemanticsNodes().singleOrNull()?.let { SemanticsProperties.Disabled !in it.config } == true
+      })
+      advance(2_000)
       val shot = capture("scanner-${theme(dark)}")
-      for ((name, tag) in listOf("Filtri" to FluidScanTags.Filter, "Automatico" to FluidScanTags.Auto)) {
+      for ((name, tag) in listOf("Filtri" to FluidScanTags.Filter, "Manuale" to FluidScanTags.Auto)) {
         val b = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow
         val c = b.center.x
         val region = Rect(c - 14f * px, b.bottom + 7f * px, c + 14f * px, b.bottom + 21f * px)

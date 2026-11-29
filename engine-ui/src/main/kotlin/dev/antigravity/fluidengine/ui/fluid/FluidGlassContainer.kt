@@ -439,6 +439,8 @@ fun FluidGlassContainer(
   probe.group = if (probes) groupReading else null
   val shared = remember(adaptive) { GlassSharedHost { adaptive.inkAlpha() } }
   val backdrop = currentGlassBackdrop()
+  // M3: il fondale del punto, che i pezzi di serie rifrangono anche in viaggio (vedi `composedBackdrop`).
+  state.composedBackdrop = backdrop
 
   LaunchedEffect(state) { state.run() }
   DisposableEffect(state) { onDispose { state.dispose() } }
@@ -451,7 +453,7 @@ fun FluidGlassContainer(
           LocalGlassAdaptiveHost provides if (probes) adaptive else outerHost,
           LocalGlassSharedHost provides if (probes) shared else outerShared,
         ) {
-          if (renders) FluidGlassFields(state)
+          if (renders) FluidGlassFields(state, backdrop)
         }
         GlassInkContent(ink, LocalContentColor.current, content)
         if (renders) {
@@ -807,6 +809,8 @@ internal data class FluidGlassAttributes(
   val contentKey: Any? = null,
   /** La comparsa morbida ([fluidGlassSoftMaterialize], F6B.10): `GlassPlanePiece.softMaterialize`. */
   val softMaterialize: Boolean = false,
+  /** La comparsa dal centro delle barre ([fluidGlassCenterMaterialize], M3): `GlassPlanePiece.centerMaterialize`. */
+  val centerMaterialize: Boolean = false,
 ) {
   companion object {
     val None = FluidGlassAttributes()
@@ -838,6 +842,7 @@ internal fun fluidGlassAttributesOf(chain: Modifier): FluidGlassAttributes {
       is FluidGlassContentAnchorElement -> out.copy(contentAnchor = element.anchor)
       is FluidGlassContentKeyElement -> out.copy(contentKey = element.key)
       is FluidGlassSoftMaterializeElement -> out.copy(softMaterialize = true)
+      is FluidGlassCenterMaterializeElement -> out.copy(centerMaterialize = true)
     }
   }
   return out
@@ -918,6 +923,24 @@ internal class FluidGlassSoftMaterializeElement : FluidGlassAttributeElement() {
   override fun hashCode(): Int = 0x50F7
   override fun InspectorInfo.inspectableProperties() {
     name = "fluidGlassSoftMaterialize"
+  }
+}
+
+/**
+ * La **comparsa dal centro** del vetro che segue (M3, scelte di Alessio del 28/11), per un vetro che compare o se ne va da
+ * solo: cresce dal suo centro da `FluidMotion.PlaneCenterAppearScale` senza rimbalzo, col contenuto che entra sfocato
+ * alla sua misura quando il vetro è a metà; se ne va stringendosi appena verso il centro, vetro, luce e ombra insieme. Se
+ * il vetro se ne va **dopo essere stato toccato** esce invece per lente, come il «play» di Apple
+ * ([fluidGlassWithPlayExits]). Stesso ordine di [fluidGlassId]. Interna: la usano le barre (`FluidToolbarGroupPiece`).
+ */
+internal fun Modifier.fluidGlassCenterMaterialize(): Modifier = this then FluidGlassCenterMaterializeElement()
+
+internal class FluidGlassCenterMaterializeElement : FluidGlassAttributeElement() {
+  override val label: String get() = "fluidGlassCenterMaterialize"
+  override fun equals(other: Any?): Boolean = other is FluidGlassCenterMaterializeElement
+  override fun hashCode(): Int = 0xCE07
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidGlassCenterMaterialize"
   }
 }
 
@@ -1238,6 +1261,11 @@ internal class FluidGlassPlaneDriver(
     motion: GlassPlaneMotion?,
     durationScale: Float = 1f,
     resized: Boolean = false,
+    /**
+     * Se un pezzo è premuto adesso (M3): un vetro della barra che se ne va dopo essere stato toccato esce come il «play»
+     * di Apple ([fluidGlassWithPlayExits]). Di serie nessuno.
+     */
+    pressed: (Any) -> Boolean = NoGlassPressed,
   ): Change {
     if (measured == null) return Change.Nothing
     val current = rest
@@ -1253,9 +1281,11 @@ internal class FluidGlassPlaneDriver(
         rest = measured
         return Change.Rest
       }
-      origin = current
+      // M3: chi se ne va dopo essere stato toccato esce per lente, come il «play».
+      val from = fluidGlassWithPlayExits(current, measured, pressed)
+      origin = from
       rest = measured
-      val started = GlassFrameDiagnostics.span("journey", this) { GlassPlaneJourney(current, measured, motion!!) }
+      val started = GlassFrameDiagnostics.span("journey", this) { GlassPlaneJourney(from, measured, motion!!) }
       journey = started
       lastNanos = nanos
       clockNanos = 0L
@@ -1436,6 +1466,32 @@ internal const val FluidGlassPlaneTolerancePx: Float = 0.5f
  * raggi entro mezzo pixel. Pura. Un contenitore che si sposta sullo schermo non cambia niente (le coordinate sono le
  * sue).
  */
+/** Nessun pezzo premuto: il valore di serie di `FluidGlassPlaneDriver.step`. */
+internal val NoGlassPressed: (Any) -> Boolean = { false }
+
+/**
+ * M3 (scelta di Alessio del 28/11): un vetro di una barra che se ne va **dopo essere stato toccato** (l'indietro premuto,
+ * un «play» toccato) esce come il «play» di Apple, con la lente di R4 B3, anche se la barra chiede la comparsa dal centro;
+ * uno che se ne va **da solo** si stringe verso il centro. [current] con i pezzi che non sono in [measured] e che
+ * [pressed] dice premuti adesso senza `centerMaterialize`; [current] stesso se non ce n'è. Il click arriva al rilascio,
+ * quindi quando il viaggio parte il vetro mostra ancora la pressione (la stessa lettura della luce del dito, F3.10).
+ * Pura.
+ */
+internal fun fluidGlassWithPlayExits(
+  current: GlassPlaneState,
+  measured: GlassPlaneState,
+  pressed: (Any) -> Boolean,
+): GlassPlaneState {
+  if (pressed === NoGlassPressed || current.pieces.none { it.centerMaterialize }) return current
+  val staying = measured.pieces.mapTo(HashSet()) { it.key }
+  val touched = current.pieces.filter { it.centerMaterialize && it.key !in staying && pressed(it.key) }
+  if (touched.isEmpty()) return current
+  return GlassPlaneState(
+    current.pieces.map { if (it in touched) it.copy(centerMaterialize = false) else it },
+    current.spacing, current.bounds, current.preferredPieces, current.room,
+  )
+}
+
 internal fun planesAlike(a: GlassPlaneState, b: GlassPlaneState): Boolean {
   if (a.pieces.size != b.pieces.size) return false
   if (abs(a.spacing - b.spacing) > FluidGlassPlaneTolerancePx) return false
@@ -1517,8 +1573,9 @@ internal fun fluidGlassFieldSlabs(
   val slabs = drawn.map {
     FluidForm.Slab(it.bounds.translate(-origin.x, -origin.y), it.radii, smoothing(it.piece))
   }
+  // M3: la comparsa dal centro ha i canali della morbida (contorno, lente e ombra insieme).
   return FluidGlassFieldShape(slabs, amount.fastCoerceIn(0f, 1f), drawn,
-    softMaterialize = lens && members.all { it.piece.softMaterialize })
+    softMaterialize = lens && members.all { it.piece.softMaterialize || it.piece.centerMaterialize })
 }
 
 /**
@@ -1850,10 +1907,16 @@ internal fun fluidGlassArrivalOf(
   relay: Boolean = false,
   /** La comparsa morbida del pezzo (F6B.10): per lente, ma il contenuto entra ed esce con R7. */
   soft: Boolean = false,
+  /** La comparsa dal centro del pezzo (M3, le barre): il contenuto entra alla sua misura ed esce con R7. */
+  center: Boolean = false,
 ): GlassPieceArrival = when (change) {
   GlassPlaneChange.BornFromNeighbour -> GlassPieceArrival.BornFromNeighbour
   // Per chi se ne va (F3.10): il simbolo di chi scompare per lente ha i tempi della scomparsa, non del cambio di contesto.
-  GlassPlaneChange.Materialize, GlassPlaneChange.Dematerialize -> if (soft) GlassPieceArrival.Soft else GlassPieceArrival.ThroughLens
+  GlassPlaneChange.Materialize, GlassPlaneChange.Dematerialize -> when {
+    soft -> GlassPieceArrival.Soft
+    center -> GlassPieceArrival.Center
+    else -> GlassPieceArrival.ThroughLens
+  }
   GlassPlaneChange.Identity -> GlassPieceArrival.Instant
   GlassPlaneChange.MergeIntoNeighbour -> if (relay) GlassPieceArrival.Stays else GlassPieceArrival.MergesIntoNeighbour
   else -> GlassPieceArrival.Stays
@@ -2375,6 +2438,11 @@ internal class FluidGlassRestField(
    */
   val tints: FluidGlassTintSplit? = null,
   val presses: List<FluidGlassPressGeometry?> = emptyList(),
+  /**
+   * Vero se i pezzi del grappolo rifrangono il fondale del punto, quello del contenitore (M3): la superficie disegna il
+   * fondale del contenitore di adesso invece di quello di [look], che può essere di prima. Falso: il fondale dell'app.
+   */
+  val followsContainer: Boolean = false,
 ) {
   // La luce rilegge la geometria già risolta dal corpo, compresi i ponti delle unioni.
   var physics: FluidPhysicsState? = null
@@ -2519,6 +2587,12 @@ internal class FluidGlassStageField(
   val union: GlassPlaneUnionChange = GlassPlaneUnionChange.None,
   /** Vero per un campo di vetri che compaiono o scompaiono per lente: non si gonfia. */
   val lens: Boolean = false,
+  /**
+   * Vero se i vetri del campo rifrangono il fondale del contenitore (M3, diagnosi anteprima-vetro): il palco tiene tinta,
+   * forma e ottica della partenza, ma il fondale è quello di adesso, anche per chi se ne va. Vedi
+   * [FluidGlassRestField.followsContainer].
+   */
+  val followsContainer: Boolean = false,
 ) {
   var liveTint by mutableStateOf(look.tint)
 
@@ -2596,6 +2670,33 @@ internal class FluidGlassContainerState {
   private var layoutDirection: LayoutDirection = LayoutDirection.Ltr
   private var spacingPx: Float = 0f
   private var motion: GlassPlaneMotion? = GlassPlaneMotion()
+
+  /**
+   * Il fondale del punto in cui il contenitore è composto (`currentGlassBackdrop()`), scritto a ogni composizione (M3). I
+   * pezzi che rifrangono proprio quello ([backdropFollowers]) lo seguono anche in viaggio: nello zoom di una card la barra
+   * cambia fondale a metà del viaggio dei suoi tasti, e fino a R8 il palco restava su quello della partenza.
+   */
+  internal var composedBackdrop: GlassBackdropState? = null
+
+  /** I pezzi (le chiavi del piano) il cui aspetto rifrange [composedBackdrop], all'ultima misura in cui c'erano (M3). */
+  private val backdropFollowers = HashSet<Any>()
+
+  /** M3: vero se tutti i pezzi [keys] seguono il fondale del contenitore. */
+  private fun followsContainer(keys: Iterable<Any?>): Boolean {
+    var any = false
+    for (key in keys) {
+      if (key == null) continue
+      if (key !in backdropFollowers) return false
+      any = true
+    }
+    return any
+  }
+
+  /**
+   * M3: il pezzo [key] è premuto adesso, oltre la soglia della luce del dito (il click arriva al rilascio: è il bagliore
+   * che il vetro fermo mostra ancora). Vedi [fluidGlassWithPlayExits].
+   */
+  private val pressedNow: (Any) -> Boolean = { key -> (looks[key]?.touch?.amount() ?: 0f) > GlassJourneyFingerMin }
 
   /** Il nodo del contenitore. */
   var coordinates: LayoutCoordinates? = null
@@ -2887,7 +2988,7 @@ internal class FluidGlassContainerState {
     val resizedNow = resized
     resized = false
     val change = fluidGlassTraced("FluidGlass.step") {
-      GlassFrameDiagnostics.span("step", this) { driver.step(nanos, measured, motion, durationScale, resizedNow) }
+      GlassFrameDiagnostics.span("step", this) { driver.step(nanos, measured, motion, durationScale, resizedNow, pressedNow) }
     }
     when (change) {
       FluidGlassPlaneDriver.Change.Nothing -> refreshLooks(measured)
@@ -2962,7 +3063,10 @@ internal class FluidGlassContainerState {
         },
         contentKey = attributes.contentKey,
         softMaterialize = attributes.softMaterialize,
+        centerMaterialize = attributes.centerMaterialize,
       ))
+      // M3: se il pezzo rifrange il fondale del punto (quello del contenitore), lo segue anche in viaggio.
+      if (look.backdrop === composedBackdrop) backdropFollowers += piece else backdropFollowers -= piece
     }
     val bounds = Rect(0f, 0f, box.size.width.toFloat(), box.size.height.toFloat())
     return registry.snapshot(spacingPx, bounds, room = stageRoom(box, bounds))
@@ -3009,7 +3113,9 @@ internal class FluidGlassContainerState {
     tintJourney.rest(state.pieces.mapNotNull { piece -> looks[piece.key]?.let { piece.key to it.tint } }.toMap())
     publishRest(state)
     // Gli aspetti di chi se n'è andato non servono più: il viaggio che li portava è finito.
-    looks.keys.retainAll(state.pieces.mapTo(HashSet()) { it.key })
+    val present = state.pieces.mapTo(HashSet()) { it.key }
+    looks.keys.retainAll(present)
+    backdropFollowers.retainAll(present)
   }
 
   private fun refreshLooks(state: GlassPlaneState) {
@@ -3038,6 +3144,7 @@ internal class FluidGlassContainerState {
           look = look,
           slabs = listOf(FluidForm.Slab(first.bounds.translate(-node.left, -node.top), first.radii, smoothingOf(first))),
           shape = restShapeOf(look, first),
+          followsContainer = followsContainer(listOf(first.key)),
         )
       } else {
         val ordered = cluster.pieces.unionsFirst { it }
@@ -3073,6 +3180,7 @@ internal class FluidGlassContainerState {
               .takeIf { it.distinct().size > 1 },
             resting = true,
           ),
+          followsContainer = followsContainer(cluster.pieces.map { it.key }),
         )
       }
     }
@@ -3099,7 +3207,8 @@ internal class FluidGlassContainerState {
     val deciders = fluidGlassGroupDeciders(state.clusters, ::pieceLarge)
     groupClusters = deciders.map { it.bounds }
     probeRect = fluidGlassGroupArea(deciders)
-    probeBackdrop = decider?.let { looks[it.pieces.first().key]?.backdrop }
+    // M3: un pezzo che segue il fondale del contenitore lo fa leggere anche alla sonda (null: quello del contenitore).
+    probeBackdrop = decider?.let { d -> d.pieces.first().key.takeUnless { it in backdropFollowers }?.let { looks[it]?.backdrop } }
     large = decider != null && fluidGlassGroupLarge(state.clusters, ::pieceLarge)
     FluidGlassContainerDiagnostics.onRest(
       state.clusters.flatMap { cluster ->
@@ -3237,6 +3346,7 @@ internal class FluidGlassContainerState {
     val pressed = if (lens) 0f else pressReachPx(flights)
     return FluidGlassStageField(
       index, field.bounds.inflate(margin + grow + pressed).snapped(), look, flights, exports, union = field.union, lens = lens,
+      followsContainer = followsContainer(flights.map { it.targetKey ?: it.sourceKey }),
     )
   }
 
@@ -3270,7 +3380,7 @@ internal class FluidGlassContainerState {
     for (flying in frame.pieces) {
       val target = flying.flightId.targetKey as? FluidGlassPiece
       val source = flying.flightId.sourceKey as? FluidGlassPiece
-      val arrival = fluidGlassArrivalOf(flying.change, flying.relay, flying.piece.softMaterialize)
+      val arrival = fluidGlassArrivalOf(flying.change, flying.relay, flying.piece.softMaterialize, flying.piece.centerMaterialize)
       if (target != null) {
         val content = target.content
         // Un nodo nuovo con l'identità di uno che se n'è appena andato continua il suo contenuto, dall'aspetto che aveva.
@@ -3469,22 +3579,28 @@ private fun FluidGlassAnimation.planeMotion(joinStill: Boolean): GlassPlaneMotio
  * il suo vetro di riposo dall'inizio alla fine (F3.8a, [FluidGlassStage.resting]).
  */
 @Composable
-private fun FluidGlassFields(state: FluidGlassContainerState) {
+private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBackdropState) {
   GlassFrameDiagnostics.event("fieldsCompose", state)
   val stage = state.stage
   for (field in state.restFields) {
-    key(field.key) { FluidGlassRestSurface(field, carries = stage == null || field.key in stage.resting) }
+    key(field.key) {
+      FluidGlassRestSurface(field, carries = stage == null || field.key in stage.resting,
+        backdrop = if (field.followsContainer) backdrop else field.look.backdrop)
+    }
   }
   if (stage != null) {
     for (field in stage.fields) {
-      key(field.index) { FluidGlassStageSurface(state, field) }
+      key(field.index) { FluidGlassStageSurface(state, field, if (field.followsContainer) backdrop else field.look.backdrop) }
     }
   }
 }
 
-/** Un grappolo a riposo: una lastra di vetro di sempre se è un pezzo solo, una superficie fisica ferma se sono di più. */
+/**
+ * Un grappolo a riposo: una lastra di vetro di sempre se è un pezzo solo, una superficie fisica ferma se sono di più.
+ * [backdrop] è ciò che rifrange: quello del contenitore adesso per i pezzi che lo seguono (M3), il loro altrimenti.
+ */
 @Composable
-private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean) {
+private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean, backdrop: GlassBackdropState) {
   val carrying by rememberUpdatedState(carries)
   val look = field.look
   val gate = Modifier
@@ -3497,7 +3613,7 @@ private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean) 
     val press = look.press
     Box(
       gate.glassLiquidSurface(
-        state = look.backdrop,
+        state = backdrop,
         tint = look.tint,
         shape = shape,
         edge = GlassEdge.None,
@@ -3553,7 +3669,7 @@ private fun FluidGlassRestSurface(field: FluidGlassRestField, carries: Boolean) 
       }
     }
     val pressed = remember(current, plane) { derivedStateOf { current.value !== plane } }
-    FluidGlassRestPlane(gate, current, field, remember(pressed) { { pressed.value } })
+    FluidGlassRestPlane(gate, current, field, remember(pressed) { { pressed.value } }, backdrop)
   }
 }
 
@@ -3564,6 +3680,7 @@ private fun FluidGlassRestPlane(
   current: androidx.compose.runtime.State<PhysicsPlaneShape>,
   field: FluidGlassRestField,
   fieldPressed: () -> Boolean,
+  backdrop: GlassBackdropState,
 ) {
   val physics = rememberFluidPhysicsState(remember { current.value.form() })
   field.physics = physics
@@ -3577,7 +3694,7 @@ private fun FluidGlassRestPlane(
   Box(
     modifier.fluidPhysicsSurfaceInked(
       state = physics,
-      backdrop = look.backdrop,
+      backdrop = backdrop,
       tint = look.tint,
       role = look.role,
       optics = look.optics,
@@ -3589,9 +3706,13 @@ private fun FluidGlassRestPlane(
   )
 }
 
-/** Un campo del palco: una superficie fisica guidata dal piano, per tutto il viaggio; una per tinta se ne ha più d'una. */
+/**
+ * Un campo del palco: una superficie fisica guidata dal piano, per tutto il viaggio; una per tinta se ne ha più d'una.
+ * [backdrop] è ciò che rifrange: il fondale di adesso, non quello della partenza, per i pezzi che seguono il contenitore
+ * (M3).
+ */
 @Composable
-private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: FluidGlassStageField) {
+private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: FluidGlassStageField, backdrop: GlassBackdropState) {
   val look = field.look
   val physics = rememberFluidPhysicsState(FluidForm.Slab(Rect(0f, 0f, 1f, 1f)))
   // Guidata subito al fotogramma di adesso: il suo primo disegno è già quello giusto.
@@ -3613,7 +3734,7 @@ private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: Fluid
       .preferredFrameRate(FrameRateCategory.High)
       .fluidPhysicsSurfaceInked(
         state = physics,
-        backdrop = look.backdrop,
+        backdrop = backdrop,
         tint = field.liveTint,
         role = look.role,
         optics = look.optics,

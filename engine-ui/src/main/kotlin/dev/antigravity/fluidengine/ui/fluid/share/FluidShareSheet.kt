@@ -240,6 +240,31 @@ object FluidShareSheetTags {
 }
 
 /**
+ * [FluidShareSheet] con la sorgente di F8.10: **superato**, la sorgente è ignorata. Un foglio dal basso entra ed esce
+ * sempre dal basso, qualunque tasto lo apra (M1, scelta di Alessio del 28/11/2026); si toglie in una versione dopo.
+ */
+@Deprecated(
+  "Un foglio sale e scende sempre dal basso: la sorgente è ignorata. Togli `source`.",
+  ReplaceWith(
+    "FluidShareSheet(item, onDismissRequest, actions, options, trust, chooserActions, labels, copyOptions, onShared, people)",
+  ),
+)
+@Composable
+fun FluidShareSheet(
+  item: FluidShareItem?,
+  onDismissRequest: () -> Unit,
+  @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
+  actions: List<FluidShareAction> = emptyList(),
+  options: FluidShareOptions = FluidShareOptions(),
+  trust: FluidShareTrust = FluidShareTrust.SameSigner,
+  chooserActions: List<FluidShareChooserAction> = emptyList(),
+  labels: FluidShareLabels = FluidShareLabels(),
+  copyOptions: FluidShareCopyOptions? = null,
+  onShared: (FluidShareOutcome) -> Unit = {},
+  people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
+) = FluidShareSheet(item, onDismissRequest, actions, options, trust, chooserActions, labels, copyOptions, onShared, people)
+
+/**
  * Il foglio di condivisione (4.0, F8.10, `foglio-condividi`): il foglio di vetro di iOS 26 (`ShareLink`,
  * `UIActivityViewController`) con la consegna di Android.
  *
@@ -250,8 +275,8 @@ object FluidShareSheetTags {
  * - **Le azioni in lista**: quelle dell'app ([actions]), poi Copia, Salva in File, Mostra come QR, Stampa ([options]).
  * - **In fondo «Altre app…»**: il foglio di Android (`Intent.createChooser`, con [chooserActions] da Android 14).
  *
- * Il foglio e' un [FluidGlassSheet] a meta' e in cima, e con [source] nasce dal tasto Condividi e ci rientra (il viaggio
- * dei fogli). La fila delle app scorre col dito ed e' sempre nitida. Ogni file parte col permesso di lettura
+ * Il foglio e' un [FluidGlassSheet] a meta' e in cima, che sale e scende dal basso come ogni foglio, qualunque tasto lo
+ * apra (M1, 28/11: il tasto Condividi resta al suo posto). La fila delle app scorre col dito ed e' sempre nitida. Ogni file parte col permesso di lettura
  * (`FLAG_GRANT_READ_URI_PERMISSION`); la propria app non compare mai fra le destinazioni.
  *
  * Un file dell'app fuori dalla cartella dell'engine ([FluidShareItem.localFiles], da [FluidShareItem.file] con un `File`)
@@ -276,7 +301,6 @@ object FluidShareSheetTags {
 fun FluidShareSheet(
   item: FluidShareItem?,
   onDismissRequest: () -> Unit,
-  source: FluidTransitionSource? = null,
   actions: List<FluidShareAction> = emptyList(),
   options: FluidShareOptions = FluidShareOptions(),
   trust: FluidShareTrust = FluidShareTrust.SameSigner,
@@ -320,7 +344,6 @@ fun FluidShareSheet(
     onDismissRequest = dismiss,
     detents = remember { setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large) },
     paneTitle = labels.chooserTitle,
-    source = source,
   ) { shown ->
     val shownOrigin = remember(shown) { fluidShareOrigin(shown) }
     val mine = memory.origin == shownOrigin

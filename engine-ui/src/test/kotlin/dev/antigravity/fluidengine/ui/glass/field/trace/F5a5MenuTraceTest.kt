@@ -274,17 +274,20 @@ class F5a5MenuTraceTest {
       val second = frames.first { it.tMs >= 16.0 }
       assertTrue("$name: inchiostro e lente a ${second.tMs} ms", inkLayer(second)?.get("effect") != null)
     }
+    // M6: i 67 e 117 ms della clip al passo del gruppo (`FluidMenuBirthPace.Group`, fermo a 550 ms) e del contestuale (700 ms).
+    val groupPace = dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace.Group.toDouble()
+    val contextPace = dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace.Context.toDouble()
     val groupFrames = requireNotNull(byName["menu-apertura-gruppo"]).frames
-    for (frame in groupFrames.filter { it.tMs in 0.0..66.0 }) assertTrue("gruppo: voci a ${frame.tMs} ms", inkLayer(frame) == null)
-    assertTrue("gruppo: voci nella lente a 117 ms", inkLayer(groupFrames.first { it.tMs >= 117.0 })?.get("effect") != null)
+    for (frame in groupFrames.filter { it.tMs in 0.0..(66.0 / groupPace) }) assertTrue("gruppo: voci a ${frame.tMs} ms", inkLayer(frame) == null)
+    assertTrue("gruppo: voci nella lente a 117 ms della clip", inkLayer(groupFrames.first { it.tMs >= 117.0 / groupPace })?.get("effect") != null)
     // Il contestuale (sessione contestuale, giro di correzione): le voci entrano nella goccia come in B1 (b), niente prima di
     // 67 ms (la goccia e' solo lente), dentro la lente da 117 ms.
     fun contextInk(frame: GlassTraceFrame): Float = frame.elements.firstOrNull { it["name"] == "menu" }
       ?.let { (it["content"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>() }
       ?.filter { it["name"] == "voci" }?.maxOfOrNull { it["alpha"] as? Float ?: 0f } ?: 0f
     val contextFrames = requireNotNull(byName["contestuale-apre"]).frames
-    for (frame in contextFrames.filter { it.tMs in 0.0..66.0 }) assertEquals("voci a ${frame.tMs} ms", 0f, contextInk(frame), 0f)
-    val contextMenu = contextFrames.first { it.tMs >= 117.0 }.elements.first { it["name"] == "menu" }
+    for (frame in contextFrames.filter { it.tMs in 0.0..(66.0 / contextPace) }) assertEquals("voci a ${frame.tMs} ms", 0f, contextInk(frame), 0f)
+    val contextMenu = contextFrames.first { it.tMs >= 117.0 / contextPace }.elements.first { it["name"] == "menu" }
     assertTrue((contextMenu["content"] as List<*>).filterIsInstance<Map<*, *>>().any {
       it["name"] == "voci" && it["effect"] != null && (it["alpha"] as Float) > 0f
     })

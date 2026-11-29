@@ -19,12 +19,21 @@ class FluidTextArrivalTest {
   private fun RevealTracker.feed(text: String, first: Boolean = false) =
     update(text, reveal, rewrite, animateFirst = first, staggerNanos = stagger, spreadNanos = spread)
 
+  /** Un fotogramma ogni 8 ms (120 Hz) da [from] a [to]: le nascite si danno fotogramma per fotogramma. */
+  private fun RevealTracker.frames(from: Long, to: Long) {
+    var t = from
+    while (t <= to) {
+      stamp(t)
+      t += 8 * ms
+    }
+  }
+
   @Test
   fun `le parole di un pezzo nascono una dopo l'altra, di un passo`() {
     val tracker = RevealTracker()
     tracker.feed("Ciao")
     tracker.feed("Ciao a tutti voi oggi")
-    tracker.stamp(1_000 * ms)
+    tracker.frames(1_000 * ms, 1_200 * ms)
     val born = tracker.revealing.map { it.born }
     assertEquals(4, born.size)
     for (i in 1 until born.size) assertEquals("parola $i", stagger, born[i] - born[i - 1])
@@ -32,13 +41,19 @@ class FluidTextArrivalTest {
   }
 
   @Test
-  fun `il passo non supera il ritardo massimo`() {
+  fun `un pezzo grande nasce a distanze uguali entro il ritardo massimo, non tutto in fondo`() {
+    // F8.1 tagliava la nascita a `adesso + spread`: dalla nona parola in poi nascevano tutte insieme.
     val tracker = RevealTracker()
     tracker.feed("x")
     tracker.feed("x " + (1..30).joinToString(" ") { "p$it" })
-    tracker.stamp(0L)
-    val last = tracker.revealing.maxOf { it.born }
-    assertEquals("l'ultima parola aspetta al più il ritardo massimo", spread, last)
+    tracker.frames(0L, 400 * ms)
+    val born = tracker.revealing.map { it.born }
+    assertEquals(30, born.size)
+    assertTrue("ogni parola la sua nascita: $born", born.distinct().size == born.size)
+    for (i in 1 until born.size) assertTrue("in ordine", born[i] > born[i - 1])
+    assertTrue("l'ultima entro il ritardo massimo: ${born.last()}", born.last() <= spread)
+    val gaps = born.zipWithNext { a, b -> b - a }
+    assertTrue("a distanze uguali (±1 ns di arrotondamento): $gaps", gaps.max() - gaps.min() <= 1)
   }
 
   @Test
@@ -46,13 +61,14 @@ class FluidTextArrivalTest {
     val tracker = RevealTracker()
     tracker.feed("Uno")
     tracker.feed("Uno due tre quattro")
-    tracker.stamp(0L)
+    tracker.frames(0L, 24 * ms)
     // Il pezzo dopo arriva prima che il primo sia finito: nessuna parola nasce prima di quella che la precede.
     tracker.feed("Uno due tre quattro cinque sei")
-    tracker.stamp(30 * ms)
+    tracker.frames(32 * ms, 400 * ms)
     val born = tracker.revealing.map { it.born }
-    for (i in 1 until born.size) assertTrue("parola $i nata prima della precedente: $born", born[i] >= born[i - 1] + stagger)
-    assertTrue("e nessuna oltre il ritardo massimo", born.all { it <= 30 * ms + spread })
+    assertEquals(5, born.size)
+    for (i in 1 until born.size) assertTrue("parola $i nata prima della precedente: $born", born[i] > born[i - 1])
+    assertTrue("e nessuna oltre il ritardo massimo dal suo arrivo", born.last() <= 32 * ms + spread)
   }
 
   @Test
@@ -62,9 +78,12 @@ class FluidTextArrivalTest {
     tracker.stamp(0L)
     val c = tracker.revealing.last()
     assertEquals("nascosta prima della nascita", 1f, c.mask(10 * ms), 0f)
+    assertEquals(-1f, c.progress(10 * ms), 0f)
+    tracker.frames(8 * ms, 100 * ms)
     assertFalse(tracker.settle(100 * ms))
-    assertTrue("tutto dentro dopo l'ultima nascita più la durata", tracker.settle(2 * stagger + reveal + 1))
-    assertTrue(tracker.all.all { it.mask(10_000 * ms) == 0f })
+    tracker.frames(108 * ms, 2 * stagger + reveal + 8 * ms)
+    assertTrue("tutto dentro dopo l'ultima nascita più la durata", tracker.settle(2 * stagger + reveal + 8 * ms))
+    assertTrue(tracker.all.isEmpty())
   }
 
   @Test
@@ -88,28 +107,157 @@ class FluidTextArrivalTest {
   }
 
   @Test
-  fun `l'arrivo di serie e' parola per parola e sfocato, le righe hanno il loro passo`() {
-    assertEquals(FluidTextArrivalUnit.Word, FluidTextArrival.Streaming.unit)
+  fun `l'arrivo di serie e' carattere per carattere e sfocato, le righe hanno il loro passo`() {
+    assertEquals(FluidTextArrivalUnit.Character, FluidTextArrival.Streaming.unit)
     assertTrue(FluidTextArrival.Streaming.blur)
+    assertEquals(FluidTextExit.Blur, FluidTextArrival.Streaming.exit)
+    assertEquals(FluidTextMotion.ArrivalLagMillis, FluidTextArrival.Streaming.lagMillis)
     assertEquals(FluidTextArrivalUnit.Line, FluidTextArrival.Lines.unit)
     assertFalse(FluidTextArrival.Fade.blur)
-    assertEquals(FluidTextMotion.WordArrivalMillis, FluidRevealMillis)
+    assertEquals(400, FluidRevealMillis)
   }
 
   @Test
-  fun `come Apple all'inizio si vede solo il fantasma sfocato, poi il testo nitido prende il posto`() {
-    // F8.1b: nella prima parte dell'arrivo il testo vero non c'e', il fantasma regge; alla fine c'e' solo il testo vero.
-    assertEquals(0f, fluidArrivalSharp(0.3f), 0f)
-    assertTrue(fluidArrivalGhost(0.3f) > 0.8f)
-    assertTrue("a meta' il fantasma pesa piu' del nitido", fluidArrivalGhost(0.5f) > fluidArrivalSharp(0.5f))
-    assertEquals(1f, fluidArrivalSharp(1f), 0f)
-    assertEquals(0f, fluidArrivalGhost(1f), 1e-4f)
-    assertEquals(0f, fluidArrivalGhost(0f), 0f)
-    assertEquals(0.20f, FluidTextMotion.ArrivalPeakBlur, 0f)
-    assertEquals(6, GhostBuckets)
-    // Ogni maschera cade in un gruppo, e i gruppi coprono tutto l'intervallo.
-    assertEquals(0, ghostBucketOf(0f))
-    assertEquals(GhostBuckets - 1, ghostBucketOf(1f))
+  fun `le curve sono quelle di Apple, sul tempo vero`() {
+    // `AppearanceEffectRenderer` (WWDC24 10151): opacità easeIn(1,4 t), sfocatura easeIn(1 − t), t lineare.
+    assertEquals(0f, fluidArrivalOpacity(0f), 0f)
+    assertEquals("a metà del tempo non è ancora piena (F8.1: piena a un quarto)", 0.55f, fluidArrivalOpacity(0.5f), 0.03f)
+    assertEquals("a 100 ms su 400 si vede appena", 0.17f, fluidArrivalOpacity(0.25f), 0.03f)
+    assertEquals("piena a 0,71 del tempo (286 ms)", 1f, fluidArrivalOpacity(0.715f), 0.002f)
+    assertEquals(1f, fluidArrivalBlur(0f), 0f)
+    assertEquals(0.32f, fluidArrivalBlur(0.5f), 0.03f)
+    assertEquals(0f, fluidArrivalBlur(1f), 0f)
+    // La salita: parte un soffio sotto, sale senza mai passare il suo posto, finisce col suo arrivo.
+    assertEquals(1f, fluidArrivalRise(0f), 0f)
+    var previous = 1f
+    for (k in 1..100) {
+      val r = fluidArrivalRise(k / 100f)
+      assertTrue("sale e basta", r <= previous && r >= 0f)
+      previous = r
+    }
+    assertTrue("a fine arrivo resta meno dell'1%: ${fluidArrivalRise(0.99f)}", fluidArrivalRise(0.99f) < 0.01f)
+    assertEquals(0.5f, FluidTextMotion.ArrivalEasing.transform(fluidArrivalEasingInverse(0.5f)), 1e-3f)
+  }
+
+  @Test
+  fun `il testo che esce segue chi esce di R7 - sfocato presto, sparito a due terzi`() {
+    assertEquals(1f, FluidTextMotion.exitOpacity(0f), 1e-4f)
+    assertEquals(0.35f, FluidTextMotion.exitOpacity(0.47f), 0.02f)
+    assertEquals(0f, FluidTextMotion.exitOpacity(0.66f), 1e-4f)
+    assertEquals("al massimo a metà", 1f, FluidTextMotion.exitBlur(0.5f), 1e-4f)
+    assertEquals(1f, FluidTextMotion.exitBlur(0.9f), 1e-4f)
+    assertTrue("senza sfocatura via a 0,45 T", FluidTextMotion.exitOpacity(0.45f, blurred = false) < 0.01f)
+    // Il primo giro di M7 (l'arrivo all'indietro) a metà uscita aveva ancora l'opacità 0,55 e σ 0,32 del picco.
+    assertTrue(FluidTextMotion.exitOpacity(0.5f) < 0.3f && FluidTextMotion.exitBlur(0.5f) > 0.9f)
+  }
+
+  // ---- M7 · carattere per carattere, ritardo, parola a metà, fine dell'arrivo, uscita -------------------------------------
+
+  private fun RevealTracker.stream(text: String, open: Boolean = true, lag: Long = 16 * ms, exit: Long = 300 * ms) =
+    update(
+      text,
+      400 * ms,
+      rewrite,
+      animateFirst = false,
+      staggerNanos = 16 * ms,
+      spreadNanos = spread,
+      unit = FluidTextArrivalUnit.Character,
+      lagNanos = lag,
+      open = open,
+      exitNanos = exit,
+    )
+
+  private fun RevealTracker.shown(text: String, now: Long) =
+    revealing.filter { it.born != RevealPending && it.born <= now }.joinToString("") { text.substring(it.start, it.end) }
+
+  @Test
+  fun `carattere per carattere - ogni grafema ha la sua nascita`() {
+    val tracker = RevealTracker()
+    tracker.stream("Ciao ")
+    val text = "Ciao mondo, è già qui "
+    tracker.stream(text)
+    tracker.frames(0L, 300 * ms)
+    assertEquals(listOf("m", "o", "n", "d", "o", ",", "è", "g", "i", "à", "q", "u", "i"), tracker.revealing.map { text.substring(it.start, it.end) })
+    val born = tracker.revealing.map { it.born }
+    for (i in 1 until born.size) assertTrue("in ordine, uno dopo l'altro: $born", born[i] > born[i - 1])
+  }
+
+  @Test
+  fun `il testo mostrato resta indietro del ritardo scelto dall'app`() {
+    val tracker = RevealTracker()
+    tracker.stream("Uno ", lag = 300 * ms)
+    tracker.stream("Uno due ", lag = 300 * ms)
+    tracker.frames(0L, 296 * ms)
+    assertTrue("prima del ritardo non nasce niente", tracker.revealing.all { it.born == RevealPending })
+    tracker.frames(304 * ms, 400 * ms)
+    assertEquals("dopo sì, al suo ritardo", 300 * ms, tracker.revealing.first().born)
+  }
+
+  @Test
+  fun `l'ultima parola a meta' aspetta la sua fine, poi va`() {
+    val text = "Una riga va avan"
+    val tracker = RevealTracker()
+    tracker.stream("Una riga ")
+    tracker.stream(text)
+    tracker.frames(0L, 150 * ms)
+    assertEquals("«va» esce, «avan» aspetta", "va", tracker.shown(text, 150 * ms))
+    val whole = "Una riga va avanti "
+    tracker.stream(whole)
+    tracker.frames(158 * ms, 400 * ms)
+    assertEquals("vaavanti", tracker.shown(whole, 400 * ms))
+  }
+
+  @Test
+  fun `se il pezzo dopo non arriva la parola a meta' esce lo stesso, e a fine risposta subito`() {
+    val tracker = RevealTracker()
+    tracker.stream("Ciao ")
+    tracker.stream("Ciao mon")
+    tracker.frames(0L, 160 * ms)
+    assertTrue(tracker.revealing.all { it.born == RevealPending })
+    tracker.frames(168 * ms, 320 * ms)
+    assertTrue("dopo l'attesa massima esce", tracker.revealing.any { it.born != RevealPending })
+    val other = RevealTracker()
+    other.stream("Ciao ")
+    other.stream("Ciao mon")
+    other.frames(0L, 40 * ms)
+    other.stream("Ciao mon", open = false)
+    other.frames(48 * ms, 120 * ms)
+    assertTrue("a fine risposta non aspetta", other.revealing.first().born <= 64 * ms)
+  }
+
+  @Test
+  fun `la fine della risposta non chiude i caratteri in volo, Riduci movimento si`() {
+    val tracker = RevealTracker()
+    tracker.stream("Ciao ")
+    tracker.stream("Ciao a tutti ")
+    tracker.frames(0L, 80 * ms)
+    // Lo stesso testo, chiuso: i caratteri in volo restano in volo.
+    tracker.stream("Ciao a tutti ", open = false)
+    assertTrue(tracker.hasWork)
+    assertTrue(tracker.revealing.any { it.progress(88 * ms) in 0.01f..0.99f })
+    tracker.update("Ciao a tutti ", 0L, 0L, animateFirst = false, reduced = true)
+    assertFalse("col movimento ridotto tutto dentro subito", tracker.hasWork)
+  }
+
+  @Test
+  fun `il testo vecchio esce dal primo carattere diverso fin dove si vedeva, oppure di colpo`() {
+    val tracker = RevealTracker()
+    tracker.update("Il cielo è blu", 400 * ms, rewrite, animateFirst = false, unit = FluidTextArrivalUnit.Line, rewriteArrives = true, exitNanos = 300 * ms)
+    tracker.update("Il mare è grigio", 400 * ms, rewrite, animateFirst = false, unit = FluidTextArrivalUnit.Line, rewriteArrives = true, exitNanos = 300 * ms)
+    assertTrue(tracker.leaving)
+    assertTrue(tracker.takeLeavingStart())
+    assertEquals(3, tracker.leavingFrom)
+    assertEquals("Il cielo è blu".length, tracker.leavingTo)
+    tracker.stamp(1_000 * ms)
+    assertEquals(0f, tracker.leavingProgress(1_000 * ms), 0f)
+    assertEquals(0.5f, tracker.leavingProgress(1_150 * ms), 1e-3f)
+    tracker.frames(1_008 * ms, 1_600 * ms)
+    assertTrue(tracker.settle(1_600 * ms))
+    assertFalse(tracker.leaving)
+    val cut = RevealTracker()
+    cut.update("Il cielo è blu", 400 * ms, rewrite, animateFirst = false, rewriteArrives = true, exitNanos = 0L)
+    cut.update("Il mare è grigio", 400 * ms, rewrite, animateFirst = false, rewriteArrives = true, exitNanos = 0L)
+    assertFalse("di colpo: niente uscita", cut.leaving)
   }
 
   // ---- le cifre che scorrono --------------------------------------------------------------------

@@ -202,7 +202,24 @@ aspetto.
 **Cosa si vede** (vetro Liquid, campo del vetro disponibile: dall'API 33, con gli shader in salute; altrimenti vedi «Senza il
 campo»). Dalla sessione «contestuale» (fase tasto) i due menu nascono **come quelli di Apple**, ognuno sul suo riferimento: il tasto
 singolo come il menu dal tasto del telefono (WWDC25 219 a 5:06, «B1 a»), il gruppo come la graffetta sulla foto (7:15, «B1 b»), la
-stessa nascita del contestuale. Il tasto singolo è più rapido perché Apple lo fa così.
+stessa nascita del contestuale.
+
+**I tempi (M6, scelta di Alessio del 28/11).** Fino ad allora ogni menu aveva l'orologio della sua clip: il tasto fermo a ~400 ms,
+il gruppo, «Altro» della barra e il contestuale a ~870, i popover a 467: tre volte tanto per menu che in Apple sono lo stesso
+(`UIContextMenuInteraction`). Ora **un menu che nasce da un tasto è fermo a 550 ms** (`FluidMotion.MenuBirthMillis`: il tasto, il
+gruppo, «Altro», i popover, il campo con l'unità) e **il contestuale a 700 ms** (`FluidMotion.ContextMenuBirthMillis`); **le voci
+si mettono a fuoco insieme in tutti i menu**, lineari in 270 ms. Ogni nascita resta la sua forma di Apple (il tasto B1 a, la
+graffetta B1 b), letta a un passo diverso (`FluidMenuBirthPace`: ms della clip per ms veri, 0,73 il tasto, 1,58 il gruppo e
+«Altro», 1,24 il contestuale). Le funzioni della nascita prendono ms **veri** (`pace = 1f` è la clip tal quale, per le prove della
+forma); l'anticipo chiesto alla goccia resta in ms veri, perché compensa il ritardo fisico delle sue molle. Al passo più rapido la
+goccia di serie (110 dp) restava indietro nella graffetta: il contestuale e il gruppo hanno una goccia più tesa, a 160 dp
+(`FluidContextBirthProfile.DropReachDp`; il tasto resta a 300). Sul vetro disegnato delle tracce lo scarto da Apple allo stesso
+passo è 0,02 sul bordo lontano e sulla larghezza (era 0,046 e 0,058 con la goccia di serie); la larghezza supera del 4–5% invece
+del 3% di Apple (`TempiDeiMenuTracceTest`). Qui sotto i tempi sono
+quelli **della clip di Apple**: da noi si dividono per il passo (B1 a: pieno a ~133 ms nella clip, ~183 da noi; la graffetta: pieno a
+~334, ~212 nel gruppo e ~270 nel contestuale). «Altro» della barra (il trabocco, un menu contestuale aperto da un tasto) sceglie il
+passo del tasto da `FluidContextLift.fromButton`, che `contextMenuAnchor` scrive per chi registra la faccia al sollevamento
+(`captureOnLift`: la barra, l'unità di `FluidUnitField`).
 
 **Dal tasto singolo** (B1 a, `FluidButtonBirthProfile`):
 
@@ -230,8 +247,10 @@ sull'orologio la sagoma disegnata nell'attesa, e quella su cui la goccia si posa
 ferma dietro di lei. Il ritardo oltre quello del banco si sconta (`FluidMenuJourney.birthLeadAge`, `leadAge`,
 `LiquidDrop.sampling`): nell'attesa l'anticipo resta quello del banco, dal primo campione conta dall'orologio meno il ritardo in
 più. Al banco nulla cambia; con la goccia due fotogrammi in ritardo lo scarto da Apple da 67 ms scende da 0,12 a 0,06 (simulato
-coi due bordi della goccia). Del superamento di Apple se ne chiede metà (`OvershootShare`): la goccia, anche tesa, ne aggiunge un
-altro 2–3%, e chiesto tutto la larghezza arrivava a 1,06 contro 1,036 di B1 (a), al banco e sul Tab S9.
+coi due bordi della goccia). Del superamento di Apple se ne chiedeva metà (`OvershootShare`): la goccia, anche tesa, ne aggiungeva
+un altro 2–3%, e chiesto tutto la larghezza arrivava a 1,06 contro 1,036 di B1 (a), al banco e sul Tab S9. Da M6, al passo più
+lento del tasto, la goccia ne aggiunge meno e se ne chiede l'80%: la simulazione dei due bordi dà 1,035 in larghezza e 1,073 sul
+bordo lontano, quelli di Apple (con la metà 1,027 e 1,052).
 
 **Dal gruppo** (un'azione con `menu` dentro un gruppo con lo sfondo condiviso di una barra dichiarata; B1 b, la graffetta):
 
@@ -241,7 +260,8 @@ altro 2–3%, e chiesto tutto la larghezza arrivava a 1,06 contro 1,036 di B1 (a
 3. **Fagiolo, poi uovo storto con la coda verso il tasto** (133–233 ms), che si stacca dalla barra (fino al 15% dell'altezza a ~234
    ms) e torna.
 4. **Il corpo si allarga** a botte e **si posa nel rettangolo** col superamento di Apple (3% a 367–467 ms): pieno verso 334 ms,
-   fermo verso 770–868 ms; voci a fuoco a ~334 ms.
+   fermo verso 770–868 ms della clip. Da M6 al passo del tasto: pieno a ~212 ms, fermo a 550; voci a fuoco a 270 ms come tutti i
+   menu (erano a ~334).
 
 È la nascita del contestuale ([sotto](#la-nascita-del-contestuale-fluidcontextbirth-in-fluidcontextmenukt)) col seme sul tasto
 premuto: `fluidGroupBirthSlab` raccoglie la capsula nella goccia e poi chiama `fluidContextBirthSlab`; il contorno è
@@ -635,7 +655,8 @@ Box(
   la sagoma con i profili misurati (`FluidContextBirthProfile`, interpolati senza rimbalzi inventati): la goccia esce dalla card in 50
   ms; a 67 ms è una goccia piccola, a 100 ms un fagiolo con le voci minuscole dentro; poi cresce verso il lato lontano **staccandosi
   dalla card** (il bordo vicino si allontana fino al 15% dell'altezza a ~234 ms e poi torna), è larga quanto il pannello a ~334 ms,
-  supera una volta sola del 3% (prima il bordo lontano, a 367–467 ms, poi la larghezza, a 400–534 ms) ed è ferma a ~770 ms. Gli angoli
+  supera una volta sola del 3% (prima il bordo lontano, a 367–467 ms, poi la larghezza, a 400–534 ms) ed è ferma a ~770 ms (tempi
+  della clip: da M6 il contestuale li percorre in 700 ms invece di 867,5, cioè ×0,81: pieno a ~270 ms, fermo a 700). Gli angoli
   restano quelli della goccia fino a ~200 ms e arrivano al raggio del pannello a ~367 ms (quelli verso la card più tardi: in viaggio è
   un uovo con la coda verso la card; mai oltre il 78% di mezzo lato, perché il ritaglio delle voci segua la goccia). Ogni lato va dal bordo del seme a quello del pannello: un seme sul bordo cresce dalla parte
   opposta, come la graffetta. La sagoma chiesta alla goccia è quella di Apple **qualche ms dopo** (l'anticipo misurato sul banco,
@@ -648,8 +669,9 @@ Box(
   card (un dito sul bordo della riga inclina l'asse, e l'uovo si piega verso il dito); a 234–300 ms un corpo a botte; da 400 ms
   nessuna deformazione. La stessa deformazione vale per la molla della goccia, l'anello disegnato, il ritaglio delle voci (che
   lascia fuori coda e punta) e la lente; la lente della goccia torna al vetro del profilo a ~200 ms. Le voci entrano nella goccia
-  fra 67 e 117 ms (prima è solo lente), alla sua scala, piegate dalla lente e sfocate; nitide a 334 ms, con una sfocatura che cala
-  dritta nel tempo. La card sollevata **non** rallenta col menu: ha la sua molla, quella di prima. Senza campo (o col movimento ridotto) il
+  fra 67 e 117 ms (prima è solo lente), alla sua scala, piegate dalla lente e sfocate; nitide a 270 ms, con la messa a fuoco di tutti
+  i menu (M6; fino ad allora a 334 ms con una curva sua). La card sollevata **non** rallenta col menu: ha la sua molla, quella di
+  prima (`dropOpen`, posata a ~200 ms, prima del menu). Senza campo (o col movimento ridotto) il
   menu fa il viaggio dei menu di sempre.
 - **Il congedo** è il ritorno del menu dal tasto (sul contorno, 233 ms: il corpo che crolla nella goccia e la goccia che rientra
   nella card) con l'inchiostro di Apple (B1 a, scelta di Alessio del 2026-11-19): le voci si sfocano subito ma restano piene dentro
@@ -696,14 +718,14 @@ menu dal tasto segue `fluidMenuButtonTravel` e quello dal gruppo `fluidMenuJourn
 | la nascita dal tasto e dal gruppo | valore |
 |---|---|
 | modelli | il tasto: B1 (a), f9148 → f9160, contorni letti sul video HD (±6 px, la posa sui bordi di f9156–f9170); il gruppo: B1 (b), la graffetta, i profili del contestuale |
-| orologio | lineare, 0 → 400,4 ms dal tasto (`FluidButtonBirthProfile.EndMillis`), 0 → 867,5 ms dal gruppo; 1 esatto alla fine |
+| orologio | lineare, in ms veri: 0 → 550 ms dal tasto e dal gruppo (`FluidMotion.MenuBirthMillis`, M6; erano 400,4 e 867,5); i profili si leggono a `ms × passo` (`FluidMenuBirthPace.Button` 0,728, `.Group` 1,577); 1 esatto alla fine |
 | tasto: profili | bordo vicino, lontano, larghezza (`Near`, `Far`, `Width`); dal nostro tasto ad Apple in 67 ms (`BlendMillis`); angoli dal 31% al 12% del lato corto (`Corner`), al raggio del pannello fra 200 e 334 ms |
-| tasto: la goccia | più tesa: l'ancora arriva a 300 dp invece di 110 (`DropReachDp`, `FluidPhysicsState.dropAnchorReachDp`), perché B1 (a) cresce del 22% del menu in un fotogramma e con la goccia di serie l'angolo lontano restava indietro di 60–70 ms; anticipo del lontano 11–30 ms, della larghezza 12–30 ms, del vicino 12–15 ms (`FarLead`, `WidthLead`, `NearLead`), tarato con la goccia che campiona a 33,4 ms (`FluidMenuDropOnTimeMillis`): il ritardo in più si sconta (`leadAge`); superamento chiesto a metà (`OvershootShare`) |
-| gruppo: raccolta | la capsula nella goccia sul tasto premuto in 67 ms (`FluidGroupGatherMillis`, `fluidGroupBirthDrop`), poi `fluidContextBirthSlab` col seme lì |
+| tasto: la goccia | più tesa: l'ancora arriva a 300 dp invece di 110 (`DropReachDp`, `FluidPhysicsState.dropAnchorReachDp`), perché B1 (a) cresce del 22% del menu in un fotogramma e con la goccia di serie l'angolo lontano restava indietro di 60–70 ms; anticipo del lontano 11–30 ms, della larghezza 12–30 ms, del vicino 12–15 ms (`FarLead`, `WidthLead`, `NearLead`), tarato con la goccia che campiona a 33,4 ms (`FluidMenuDropOnTimeMillis`): il ritardo in più si sconta (`leadAge`); l'anticipo è in ms veri, la sagoma chiesta nel tempo della clip (`t + anticipo × passo`); superamento chiesto all'80% (`OvershootShare`, era la metà prima del passo di M6) |
+| gruppo: raccolta | la capsula nella goccia sul tasto premuto in 67 ms della clip, ~42 veri (`FluidGroupGatherMillis`, `fluidGroupBirthDrop`), poi `fluidContextBirthSlab` col seme lì, al passo del gruppo |
 | gruppo: contorno | `fluidGroupBirthWarp`: quello del contestuale con la coda sul tasto; mentre la capsula si raccoglie solo la lente |
-| facce | via col tempo della nascita (`fluidMenuBirthFaceProgress`, 83 ms): la faccia del tasto a ~29 ms, le icone del gruppo a ~54 ms; al ritorno le icone del gruppo tornano nell'ultimo 36% del progresso (`fluidMenuGroupFaceReturn`), sopra il vetro |
-| voci in entrata | il tasto nei primi 33 ms, il gruppo da 67 a 117 ms (`fluidMenuBirthInk`) |
-| messa a fuoco | il tasto lineare in 270 ms; il gruppo in 334 ms con l'andamento del contestuale |
+| facce | via col tempo della nascita (`fluidMenuBirthFaceProgress`, 83 ms della clip, al passo della nascita): la faccia del tasto a ~29 ms della clip (~40 veri), le icone del gruppo a ~54 (~34 veri); al ritorno le icone del gruppo tornano nell'ultimo 36% del progresso (`fluidMenuGroupFaceReturn`), sopra il vetro |
+| voci in entrata | il tasto nei primi 33 ms della clip (~46 veri), il gruppo da 67 a 117 ms della clip (~42–74 veri) (`fluidMenuBirthInk`) |
+| messa a fuoco | lineare in 270 ms, il tasto e il gruppo (M6: il gruppo era in 334 ms con l'andamento del contestuale) |
 | congedo | sempre sul contorno, con la goccia spenta: dal pannello fermo `fluidMenuReturnSlab` in 233 ms; a metà nascita dalla sagoma disegnata al congedo con la molla 900; inchiostro di B1 a (`fluidContextExitInkSpec`) |
 | coppia lastra–contorno | la goccia disegna lastra **e** contorno del passo in cui ha integrato (`useSampledDropFrame`, S4) |
 
@@ -884,7 +906,7 @@ I numeri del viaggio in tre tempi (raccolta, risalita, espansione, lente, punto 
 | cosa | valore |
 |---|---|
 | modello | WWDC25 219 a 7:15 (f13046 → f13072), il menu sulla foto: contorni letti a mano sul 4K, ±0,4% dell'altezza |
-| orologio | un `Animatable` in millisecondi, lineare, 0 → 867,5 ms (`FluidContextBirthProfile.EndMillis`); il progresso del viaggio corre nello stesso fotogramma sul bordo lontano di Apple (`fluidContextBirthProgress`), 1 esatto alla fine |
+| orologio | un `Animatable` in millisecondi veri, lineare, 0 → 700 ms il contestuale (`FluidMotion.ContextMenuBirthMillis`, M6; era 867,5, la fine della clip `FluidContextBirthProfile.EndMillis`), 0 → 550 ms un menu da un tasto come «Altro» della barra (`FluidContextBirth.pace`, `FluidContextLift.fromButton`); il progresso del viaggio corre nello stesso fotogramma sul bordo lontano di Apple (`fluidContextBirthProgress`), 1 esatto alla fine |
 | profili | bordo vicino, bordo lontano, larghezza in frazioni del pannello (`Near`, `Far`, `Width`), cubica monotona fra i punti (`FluidMeasuredCurve`) |
 | dal seme ad Apple | nei primi 100 ms (`BlendMillis`); la goccia si vede tutta a 50 ms (`fluidContextBirthPresence`) |
 | anticipo per la goccia | il bordo lontano chiede Apple 18–51 ms dopo, la larghezza 10–41 ms, il vicino 4–12 ms (`FarLead`, `WidthLead`, `NearLead`); oltrepasso chiesto all'85% (`OvershootShare`): il resto lo aggiunge la goccia |
@@ -893,7 +915,7 @@ I numeri del viaggio in tre tempi (raccolta, risalita, espansione, lente, punto 
 | proporzioni | fino a 133 ms quelle della goccia di Apple (larghezza / altezza 1,10 a 67 ms, 0,64 a 100 ms, 0,68 a 133 ms, `Aspect`), poi verso la frazione del pannello fino a 300 ms (`AspectFrom`, `AspectTo`) |
 | lente della goccia | soglia della lente in moto 1 a 33–100 ms, ingrandimento fino a 0,25 a 67 ms, limpidezza fino a 0,7 (velo diradato quanto la limpidezza; la pellicola resta, perché nel contestuale porta anche il nero dello sfondo); al profilo (0,035 e 0,25 in viaggio) a ~200 ms (`Lens`, `Magnify`, `Clarity`, `physicsDropLensRecipe`) |
 | voci in entrata | da 67 a 117 ms (`fluidContextBirthInk`) |
-| voci | messa a fuoco in 334 ms (`FluidContextFocusMillis`) con l'andamento 1 − √(1 − f): la sfocatura cala dritta nel tempo |
+| voci | messa a fuoco in 270 ms (`FluidContextFocusMillis`), lineare come tutti i menu (M6: era 334 ms con l'andamento 1 − √(1 − f)); anche i popover dalla sorgente e la loro dissolvenza leggono questi token |
 | card sollevata | la sua molla, `dropOpen` all'andata e le molle del viaggio al ritorno (le stesse di prima) |
 | congedo | `FluidMenuJourney.run` senza la sua lente, **sempre sul contorno** con la goccia spenta (`retarget(0f, onContour = true)`): in 233 ms da fermo, con la molla 900 a metà nascita. Fino a S4c a metà nascita il ritorno era liquido, e la goccia oscillava mentre si stringeva: la sagoma ricresceva di un decimo del pannello (sul Tab S9 la goccia piccola e poi il pannello all'80% con le voci sfocate). Parte dalla sagoma **disegnata** al congedo, letta dall'host prima di cambiare verso (`FluidContextBirth.noteDrawnAtDismiss`), già al primo fotogramma in chiusura (`FluidContextBirth.freeze`; fino a S4b un fotogramma dopo, dal pannello pieno; fino a S4c dalla sagoma calcolata della nascita, più grande della goccia che la seguiva); fuoco in 100 ms come i menu, inchiostro di B1 a (pieno fino a 67 ms, via entro 167 ms, `fluidContextExitInkSpec`) |
 
@@ -901,6 +923,11 @@ I numeri del viaggio in tre tempi (raccolta, risalita, espansione, lente, punto 
 
 Puri, in `engine-ui` (JVM):
 
+- `TempiDeiMenuTest` (M6, orologio finto a 120 Hz): la nascita vera del tasto e del gruppo ferma a 550 ms, quella del contestuale a
+  700, le voci a fuoco insieme a 270 ms in tutti e tre, il popover al passo del gruppo (296 ms, la meta' insieme al gruppo).
+  `TempiDeiMenuTracceTest` stampa la tavola dei tempi dal vetro disegnato (meta', 90%, pieno, picco, fermo) contro Apple allo stesso
+  passo, con la goccia di serie e piu' tesa. In `sample`, `TempiDeiMenuLayerTest` (Robolectric): gli stessi tempi nel layer vero dei
+  menu, con «Altro» della barra (il trabocco) al passo del tasto.
 - `FluidMenuSelectionTest`: il dito che decide, lo slop, l'armo che resta, la voce spenta, il rilascio che lascia aperto, l'hover che
   arriva prima della geometria, un proprietario alla volta.
 - `FluidMenuGeometryTest`: il hit-test (padding e separatore non sono celle, i confini vanno alla riga sotto), il centro della goccia.
@@ -910,7 +937,8 @@ Puri, in `engine-ui` (JVM):
   il seme, la larghezza (252 → 340, mai oltre lo schermo) con l'icona da 22 dp.
 - `FluidMenuJourneyTest` (orologio finto): l'apertura oltrepassa e si posa, la partenza dal tasto premuto, il gonfiore, l'inversione a
   100 ms, riaprire mentre si chiude; i tre tempi (raccolta, risalita verso il centro, espansione), la messa a fuoco delle voci. Con
-  la nascita di Apple: il tasto sull'orologio di B1 (a) (quasi pieno a ~96 ms, il superamento, 1 esatto alla fine) e il congedo con
+  la nascita di Apple: il tasto sull'orologio di B1 (a) al passo del tasto (quasi pieno a ~144 ms, il superamento, 1 esatto alla
+  fine, a 550 ms) e il congedo con
   l'inchiostro di Apple; il gruppo dalla capsula alla goccia sul tasto, le icone via entro 55 ms, l'uovo con la coda sul tasto; il
   congedo a metà nascita dalla sagoma che c'era; il movimento ridotto; senza la nascita il viaggio di prima.
 - `FluidMenuBirthTest`: le funzioni pure della nascita dal tasto e dal gruppo: esatta sul tasto e sul pannello, la sagoma di Apple

@@ -84,23 +84,29 @@ scegliere:
 - **La pressione parte al contatto.** La capsula con testo cresce fino al 10%, con un tetto di 16 dp sul lato lungo.
   Il tondo Liquid cresce fino al **35%**. Il tondo Classic e il feedback ordinario `FluidPressFeedback.ExpandRound`
   arrivano al 50%. Il tetto per il tondo è di 24 dp sul diametro. Un tondo Liquid da 46 dp arriva a 62,1 dp.
-- **La lastra Liquid segue il dito.** Il campo applica crescita, deriva e flessione al contorno. La flessione
-  direzionale si attenua sulle capsule larghe. Trascinata, la lastra è **molle e senza riquadro** (F7.23): la deriva è
-  l'elastico di iOS sulla distanza dal contatto, in ogni direzione uguale, e cresce sempre meno senza fermarsi; l'asse
-  della flessione segue la tirata verso il dito e la velocità filtrata, e non salta da un fotogramma all'altro. I numeri
-  in [movimento.md](movimento.md). L'icona del tondo cresce con la lastra e si sfoca fino a una sigma
+- **La lastra Liquid segue il dito, in due modi** (M2, la scelta di Alessio del 28/11; `FluidPressFollow`, interno).
+  Un **tasto da solo** (`FluidGlassIconButton`, `FluidGlassButton`, l'indietro e la principale della barra, un
+  `fluidGlass` interattivo, ogni `glassControlSurface`) ha l'aspetto di oggi e **la fisica del movimento dell'engine 3**:
+  deriva `m·tanh(0,05·strada/m)` asse per asse (1 dp a 20 dp di strada su un tondo da 44, 5 dp a 100), allungamento verso
+  il dito `0,1·|strada|/M` sulla scala (+23% a 100 dp, fino al margine della cattura), niente flessione dalla velocità,
+  ritorno della strada con la molla critica, senza rimbalzo. La **capsula di un gruppo** della barra segue il dito con
+  l'elastico di F7.23 (`Capsule`): **molle e senza riquadro**, la deriva è l'elastico di iOS sulla distanza dal contatto,
+  in ogni direzione uguale, e cresce sempre meno senza fermarsi; l'asse della flessione segue la tirata verso il dito e
+  la velocità filtrata, e non salta da un fotogramma all'altro. I numeri in [movimento.md](movimento.md). L'icona del tondo cresce con la lastra e si sfoca fino a una sigma
   di 2,2 dp sullo schermo. Al rilascio la molla riparte dalla posa e dalla velocità raggiunte e la taglia compie
   un solo piccolo sottopasso, anche quando il dito si solleva prima della crescita completa. Con il movimento
   ridotto la crescita si dimezza, la flessione e la deriva si azzerano e la taglia rientra senza sottopasso.
-- **Un tasto che cresce o si allunga sotto il dito resta dentro lo schermo** (F7.35, F7.35b). Premuto e trascinato
-  verso un bordo o un angolo, il vetro ci arriva, si posa sul bordo e **si schiaccia** contro di lui: si appiattisce
-  lungo la spinta e si allarga lungo il bordo, più il dito spinge e con un limite, e l'icona si schiaccia solo per un
-  quarto. Se crescendo uscirebbe anche fermo, cresce verso l'interno. Negli angoli arrotondati dello schermo segue
-  l'arco, e dentro un foglio, un avviso o un popover resta nella loro forma. Lontano dai bordi non cambia niente. Vedi
-  «Ai bordi» sotto.
+- **Dentro un foglio, un avviso o un popover il tasto premuto resta nella loro forma** (F7.35, F7.35b). Premuto e
+  trascinato verso un bordo o un angolo del contenitore, il vetro ci arriva, si posa sul bordo e **si schiaccia** contro
+  di lui: si appiattisce lungo la spinta e si allarga lungo il bordo, più il dito spinge e con un limite, e l'icona si
+  schiaccia solo per un quarto. Se crescendo uscirebbe anche fermo, cresce verso l'interno. **In una pagina** (M2, la
+  scelta di Alessio del 28/11) il bordo dello schermo non tiene il tasto: si muove come nell'engine 3, e la sua deriva
+  piccola lo lascia uscire di poco al più. Lontano dai bordi non cambia niente. Vedi «Ai bordi» sotto.
 - **Il tasto tiene il dito** (`FluidPressGrip.HoldsFinger`, di serie): finché il dito è giù la pagina sotto —
-  `LazyColumn`, `verticalScroll`, pager, back a scorrimento — non parte. Per scorrere si parte *fuori* dai pulsanti.
-  Un dito che ha trascinato clicca ancora se si solleva sul tasto più 16 dp di margine.
+  `LazyColumn`, `verticalScroll`, pager, back a scorrimento, un foglio — non parte. Per scorrere si parte *fuori* dai
+  pulsanti. Un dito che ha trascinato clicca ancora se si solleva sul tasto più 16 dp di margine. Dalla M2 (F7.36) vale
+  anche per **i tasti delle barre dichiarate** (`toolbar { }`, la barra in basso, quella sopra la tastiera, quella del
+  visore): vedi [toolbar.md](toolbar.md).
 - **`FluidChip` e `FluidColorDot` cedono il dito** (`FluidPressGrip.YieldsToScroll`, **fisso**: non è un parametro):
   stanno in file che scorrono di lato, senza un «fuori» da cui partire. Se il dito fa scorrere la fila il chip si
   scioglie (cala, smette di seguire il dito, `PressRelease`) e non clicca.
@@ -112,6 +118,13 @@ scegliere:
   non suona niente.
 
 ### Ai bordi (F7.35, F7.35b)
+
+**M2 (la scelta di Alessio del 28/11): solo dentro un contenitore che ritaglia.** Il tasto si tiene dentro e si schiaccia
+contro il bordo **solo dentro fogli, popover e avvisi** (`fluidPressClip`); in una pagina normale il bordo dello schermo
+non lo tiene e il tasto si muove come nell'engine 3 (`FluidPressPlacementNode.measure` non dà lo spazio senza un
+contenitore che ritaglia). Col passo dell'engine 3 un tasto da solo a 16 dp dal bordo non ci arriva quasi mai (il tondo da
+46 dp, tirato fino al bordo, resta a ~4 dp); lo schiacciamento resta per la capsula di un gruppo, che segue il dito di più.
+Quello che segue descrive la tenuta dove vale.
 
 Il primo e l'ultimo tasto delle barre in alto e in basso, la X di un foglio, i comandi del visore e le capsule stanno a
 16 dp dal bordo (8–16 dp dentro un foglio). Premuto, il tondo Liquid cresce del 35% (8 dp per lato su 46 dp), la capsula

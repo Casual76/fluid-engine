@@ -1930,10 +1930,11 @@ internal fun Modifier.glassSurfaceFitted(
   // left, because the page is already near white — so the shadow and the hairline are the whole
   // of what says a surface is floating. Half the weight of the two-sided value was chosen when
   // only one side existed.
-  val shadow: () -> Shadow? = remember(resolved, quality, edgeDepth, darkSide) {
+  // M4 (scelta B di Alessio del 28/11 sera): l'ombra non segue la qualità, come nel vetro nuovo. Perdeva i tre quarti in
+  // un fotogramma al primo lancio e durante un cambio di pagina; si assottiglia solo la lente.
+  val shadow: () -> Shadow? = remember(resolved, edgeDepth, darkSide) {
     {
-      val amount = clampGlassUnit(currentIntensity()) * edgeDepth() *
-        (quality?.level ?: 1f)
+      val amount = clampGlassUnit(currentIntensity()) * edgeDepth()
       if (resolved.shadowAlpha <= 0f || amount <= 0.001f) {
         null
       } else {

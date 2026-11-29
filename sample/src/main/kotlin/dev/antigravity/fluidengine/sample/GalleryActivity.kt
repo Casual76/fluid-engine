@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,6 +82,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Animation
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.page.FluidTabPages
 import dev.antigravity.fluidengine.ui.fluid.icons.GridView
 import dev.antigravity.fluidengine.ui.fluid.icons.Home
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
@@ -208,6 +210,19 @@ private val Tabs = listOf(
 )
 
 /**
+ * Il passo fra due posti della galleria (M5): **laterale** (il verso della fila delle schede) solo quando un tocco sulla
+ * barra porta a un'altra scheda da dentro una pagina, cioè la pila riparte da una scheda sola diversa da quella sotto la
+ * pagina; zero, un cambio in un fotogramma come in iOS, per tutto il resto (fra schede alla radice, Indietro, una scheda
+ * aperta da «Da provare», il secondo tocco sulla scheda già scelta).
+ */
+internal fun galleryTabStep(from: GalleryEntry, to: GalleryEntry, fromRoute: String?, stackSize: Int): Int {
+  if (from !is GalleryEntry.Page || to !is GalleryEntry.Tab || stackSize != 1 || fromRoute == null) return 0
+  val a = Tabs.indexOfFirst { it.route == fromRoute }
+  val b = Tabs.indexOfFirst { it.route == to.route }
+  return if (a < 0 || b < 0) 0 else Integer.signum(b - a)
+}
+
+/**
  * The shell, in the shape a real app has one.
  *
  * The tab bar, the notification host and the modal host are all siblings of the content and all read
@@ -238,6 +253,10 @@ internal fun Gallery(
   val backdrop = chromeController.activeBackdrop.value ?: fallbackBackdrop
   val morphMenu = rememberFluidMorphMenuState()
   val toTryList = rememberLazyListState()
+  // M5: la scheda sotto ogni posto della pila, scritta a ogni composizione: il passo laterale la chiede per il posto
+  // che se ne va (una pagina non sa sopra quale scheda stava).
+  val routeUnder = remember { HashMap<GalleryEntry, String>() }
+  SideEffect { routeUnder[nav.current] = nav.route }
 
   // L'"Indietro" di sistema e' della galleria finche' c'e' una pagina (o una scheda aperta da "Da
   // provare") sopra quella da cui si e' partiti; poi torna al sistema, che chiude l'app.
@@ -315,90 +334,99 @@ internal fun Gallery(
               .nestedScroll(tabBarScroll)
               .fluidGlassModalObscured(),
           ) {
-            // Una pagina sta sopra la scheda e la sostituisce (la scheda sotto non si compone: due
-            // schermate registrerebbero entrambe il fondale della barra).
-            when (nav.page) {
-              GalleryPage.ToTry -> ToTryPage(
-                bottomInset = bottomInset,
-                onBack = { nav.back() },
-                onOpen = openTarget,
-                listState = toTryList,
-              )
-              GalleryPage.RowsAndSheets -> RowsAndSheetsDemo(bottomInset, onBack = { nav.back() })
-              GalleryPage.CapsulesAndParts -> CapsulesAndPartsPage(bottomInset) { nav.back() }
-              GalleryPage.Gaps -> GapsPage(bottomInset) { nav.back() }
-              GalleryPage.Menus -> MenusPage(bottomInset) { nav.back() }
-              GalleryPage.AllGlass -> AllGlassPage(bottomInset) { nav.back() }
-              GalleryPage.Visori -> ViewerGallery { nav.back() }
-              GalleryPage.MoreComponents -> MoreComponentsPage(bottomInset) { nav.back() }
-              // Le misure della prima sessione sul dispositivo: scene fisse, scelte con `measure.scene`.
-              GalleryPage.Measure -> MeasurePage(bottomInset) { nav.back() }
-              // Il materiale nuovo accanto a quello di prima, per le sessioni sul dispositivo: `material.scene`.
-              // Il palco della scena nel fondo che la barra delle schede campiona quando nessuna `FluidScreen` ne
-              // registra uno (F1A, giro di correzione): sopra la scena la barra sfoca come sulle altre pagine.
-              GalleryPage.Material -> MaterialPage(bottomInset, stage = fallbackBackdrop) { nav.back() }
-              // Le icone del set e le taglie nuove (F1A.11): `icons.section`.
-              GalleryPage.Icons -> IconsPage(bottomInset) { nav.back() }
-              GalleryPage.Robustness -> dev.antigravity.fluidengine.sample.robustness.RobustnessPage(bottomInset) { nav.back() }
-              // La parità delle strade del materiale (F1B.6): `parity.scene`, `parity.theme`, `parity.breathe`, `parity.model`.
-              GalleryPage.Parity -> dev.antigravity.fluidengine.sample.parity.ParityPage(bottomInset, stage = fallbackBackdrop) { nav.back() }
-              // Il vetro dipinto fuori dall'host: `painted.open sheet|alert`.
-              GalleryPage.Painted -> dev.antigravity.fluidengine.sample.painted.PaintedPage(bottomInset) { nav.back() }
-              // L'adattività (F2.6): `adaptive.scene`, `adaptive.theme`, `adaptive.model`, `adaptive.auto`, `adaptive.tone`…
-              GalleryPage.Adaptive -> dev.antigravity.fluidengine.sample.adaptive.AdaptivePage(bottomInset) { nav.back() }
-              // Il piano flottante (F3.6): `plane.scene`, `plane.theme`, `plane.spacing`, `plane.model`, `plane.auto`, `plane.interrupt`.
-              GalleryPage.Plane -> dev.antigravity.fluidengine.sample.plane.PlanePage(bottomInset) { nav.back() }
-              // Le superfici dell'assistente (F3.2b): `assistant.fund`, `assistant.auto`, `assistant.theme`, `assistant.model`, `assistant.card`.
-              GalleryPage.Assistant -> dev.antigravity.fluidengine.sample.assistant.AssistantPage(bottomInset) { nav.back() }
-              // La barra dichiarata (F4A.2): `toolbar.scene`, `toolbar.auto`.
-              GalleryPage.Toolbar -> dev.antigravity.fluidengine.sample.toolbar.ToolbarPage(bottomInset) { nav.back() }
-              // La barra dichiarata fra pagine (F4A.3): `pages.auto`, `pages.follow`, `pages.start`.
-              GalleryPage.BottomBar -> dev.antigravity.fluidengine.sample.bottom.BottomBarPage { nav.back() }
-              GalleryPage.TabletNavigation -> dev.antigravity.fluidengine.sample.bottom.TabletNavigationPage()
-              GalleryPage.ToolbarPages -> dev.antigravity.fluidengine.sample.toolbar.ToolbarPagesPage(bottomInset) { nav.back() }
-              // Liste, campi e stepper (F6.6): `listsforms.swipe fill` apre con le azioni a scorrimento di prima.
-              GalleryPage.ListsForms -> dev.antigravity.fluidengine.sample.listsforms.ListsFormsPage(bottomInset) { nav.back() }
-              // Gli stili dei tasti (F6.4): `buttons.sheet open` apre col foglio della barra compatta.
-              GalleryPage.ButtonStyles -> dev.antigravity.fluidengine.sample.buttons.ButtonStylesPage(bottomInset) { nav.back() }
-              // Gli elementi dinamici (F6B.12): `dynamic.scene` apre una scena. A finestra intera, come i visori.
-              GalleryPage.DynamicElements -> dev.antigravity.fluidengine.sample.dynamic.DynamicElementsPage(onBack = { nav.back() })
-              // Gli elementi nuovi (F8): `novita.scene` apre una scena. A finestra intera, come gli elementi dinamici.
-              GalleryPage.NewElements -> dev.antigravity.fluidengine.sample.novita.NewElementsPage(onBack = { nav.back() })
-              // I componenti nuovi della fase 1: una pagina per demo, tutte dentro la matrice degli stati.
-              GalleryPage.LongLists,
-              GalleryPage.Identity,
-              GalleryPage.DrawerAndTabs,
-              GalleryPage.NotificationUndo,
-              GalleryPage.TokenField,
-              GalleryPage.DateTime,
-              GalleryPage.RichText,
-              GalleryPage.WebContent,
-              GalleryPage.Charts,
-              GalleryPage.FileTile,
-              -> {
-                // Una chiave per pagina: passando da una pagina nuova a un'altra il posto nella composizione e'
-                // lo stesso, e senza la chiave il pannello aperto e gli interruttori della demo di prima
-                // resterebbero a quella dopo.
-                val current = requireNotNull(nav.page)
-                key(current) {
-                  NewComponentPage(
-                    page = current,
-                    matrix = matrix,
-                    snapshot = matrixSnapshot,
-                    onSettingsChange = onSettingsChange,
-                    bottomInset = bottomInset,
-                    onBack = { nav.back() },
-                    backdrop = backdrop,
-                    baseDensity = baseDensity,
-                  )
+            // Le schede e le pagine sopra di loro (M5, scelte di Alessio del 28/11). Le schede visitate restano vive
+            // (`FluidTabPages`): tornarci non le ricostruisce, e il tocco sulla barra cambia la pagina subito mentre la
+            // bolla viaggia. Una pagina aperta sopra una scheda la copre, e la scheda sotto resta viva ma nascosta (non
+            // registra il fondale della barra). Da dentro una pagina, un tocco su un'altra scheda fa il passo laterale
+            // dell'engine fra schede; dalla radice il cambio è in un fotogramma, come iOS.
+            FluidTabPages(
+              selected = nav.current,
+              keepAlive = { it is GalleryEntry.Tab },
+              step = { from, to -> galleryTabStep(from, to, routeUnder[from], nav.stack.size) },
+            ) { entry ->
+              when (val page = (entry as? GalleryEntry.Page)?.page) {
+                GalleryPage.ToTry -> ToTryPage(
+                  bottomInset = bottomInset,
+                  onBack = { nav.back() },
+                  onOpen = openTarget,
+                  listState = toTryList,
+                )
+                GalleryPage.RowsAndSheets -> RowsAndSheetsDemo(bottomInset, onBack = { nav.back() })
+                GalleryPage.CapsulesAndParts -> CapsulesAndPartsPage(bottomInset) { nav.back() }
+                GalleryPage.Gaps -> GapsPage(bottomInset) { nav.back() }
+                GalleryPage.Menus -> MenusPage(bottomInset) { nav.back() }
+                GalleryPage.AllGlass -> AllGlassPage(bottomInset) { nav.back() }
+                GalleryPage.Visori -> ViewerGallery { nav.back() }
+                GalleryPage.MoreComponents -> MoreComponentsPage(bottomInset) { nav.back() }
+                // Le misure della prima sessione sul dispositivo: scene fisse, scelte con `measure.scene`.
+                GalleryPage.Measure -> MeasurePage(bottomInset) { nav.back() }
+                // Il materiale nuovo accanto a quello di prima, per le sessioni sul dispositivo: `material.scene`.
+                // Il palco della scena nel fondo che la barra delle schede campiona quando nessuna `FluidScreen` ne
+                // registra uno (F1A, giro di correzione): sopra la scena la barra sfoca come sulle altre pagine.
+                GalleryPage.Material -> MaterialPage(bottomInset, stage = fallbackBackdrop) { nav.back() }
+                // Le icone del set e le taglie nuove (F1A.11): `icons.section`.
+                GalleryPage.Icons -> IconsPage(bottomInset) { nav.back() }
+                GalleryPage.Robustness -> dev.antigravity.fluidengine.sample.robustness.RobustnessPage(bottomInset) { nav.back() }
+                // La parità delle strade del materiale (F1B.6): `parity.scene`, `parity.theme`, `parity.breathe`, `parity.model`.
+                GalleryPage.Parity -> dev.antigravity.fluidengine.sample.parity.ParityPage(bottomInset, stage = fallbackBackdrop) { nav.back() }
+                // Il vetro dipinto fuori dall'host: `painted.open sheet|alert`.
+                GalleryPage.Painted -> dev.antigravity.fluidengine.sample.painted.PaintedPage(bottomInset) { nav.back() }
+                // L'adattività (F2.6): `adaptive.scene`, `adaptive.theme`, `adaptive.model`, `adaptive.auto`, `adaptive.tone`…
+                GalleryPage.Adaptive -> dev.antigravity.fluidengine.sample.adaptive.AdaptivePage(bottomInset) { nav.back() }
+                // Il piano flottante (F3.6): `plane.scene`, `plane.theme`, `plane.spacing`, `plane.model`, `plane.auto`, `plane.interrupt`.
+                GalleryPage.Plane -> dev.antigravity.fluidengine.sample.plane.PlanePage(bottomInset) { nav.back() }
+                // Le superfici dell'assistente (F3.2b): `assistant.fund`, `assistant.auto`, `assistant.theme`, `assistant.model`, `assistant.card`.
+                GalleryPage.Assistant -> dev.antigravity.fluidengine.sample.assistant.AssistantPage(bottomInset) { nav.back() }
+                // La barra dichiarata (F4A.2): `toolbar.scene`, `toolbar.auto`.
+                GalleryPage.Toolbar -> dev.antigravity.fluidengine.sample.toolbar.ToolbarPage(bottomInset) { nav.back() }
+                // La barra dichiarata fra pagine (F4A.3): `pages.auto`, `pages.follow`, `pages.start`.
+                GalleryPage.BottomBar -> dev.antigravity.fluidengine.sample.bottom.BottomBarPage { nav.back() }
+                GalleryPage.TabletNavigation -> dev.antigravity.fluidengine.sample.bottom.TabletNavigationPage()
+                GalleryPage.ToolbarPages -> dev.antigravity.fluidengine.sample.toolbar.ToolbarPagesPage(bottomInset) { nav.back() }
+                // Liste, campi e stepper (F6.6): `listsforms.swipe fill` apre con le azioni a scorrimento di prima.
+                GalleryPage.ListsForms -> dev.antigravity.fluidengine.sample.listsforms.ListsFormsPage(bottomInset) { nav.back() }
+                // Gli stili dei tasti (F6.4): `buttons.sheet open` apre col foglio della barra compatta.
+                GalleryPage.ButtonStyles -> dev.antigravity.fluidengine.sample.buttons.ButtonStylesPage(bottomInset) { nav.back() }
+                // Gli elementi dinamici (F6B.12): `dynamic.scene` apre una scena. A finestra intera, come i visori.
+                GalleryPage.DynamicElements -> dev.antigravity.fluidengine.sample.dynamic.DynamicElementsPage(onBack = { nav.back() })
+                // Gli elementi nuovi (F8): `novita.scene` apre una scena. A finestra intera, come gli elementi dinamici.
+                GalleryPage.NewElements -> dev.antigravity.fluidengine.sample.novita.NewElementsPage(onBack = { nav.back() })
+                // I componenti nuovi della fase 1: una pagina per demo, tutte dentro la matrice degli stati.
+                GalleryPage.LongLists,
+                GalleryPage.Identity,
+                GalleryPage.DrawerAndTabs,
+                GalleryPage.NotificationUndo,
+                GalleryPage.TokenField,
+                GalleryPage.DateTime,
+                GalleryPage.RichText,
+                GalleryPage.WebContent,
+                GalleryPage.Charts,
+                GalleryPage.FileTile,
+                -> {
+                  // Una chiave per pagina: passando da una pagina nuova a un'altra il posto nella composizione e'
+                  // lo stesso, e senza la chiave il pannello aperto e gli interruttori della demo di prima
+                  // resterebbero a quella dopo.
+                  val current = requireNotNull(page)
+                  key(current) {
+                    NewComponentPage(
+                      page = current,
+                      matrix = matrix,
+                      snapshot = matrixSnapshot,
+                      onSettingsChange = onSettingsChange,
+                      bottomInset = bottomInset,
+                      onBack = { nav.back() },
+                      backdrop = backdrop,
+                      baseDensity = baseDensity,
+                    )
+                  }
                 }
-              }
-              null -> when (nav.route) {
-                RoutePlayground -> PlaygroundTab(bottomInset)
-                RouteControls -> ControlsTab(bottomInset)
-                RouteChrome -> ChromeTab(bottomInset, onOpen = { nav.open(it) })
-                RouteSettings -> SettingsTab(bottomInset, settings, onSettingsChange, onGlassMotionLightChange)
-                else -> MaterialTab(bottomInset, onOpenToTry = { nav.open(GalleryPage.ToTry) })
+                null -> when ((entry as GalleryEntry.Tab).route) {
+                  RoutePlayground -> PlaygroundTab(bottomInset)
+                  RouteControls -> ControlsTab(bottomInset)
+                  RouteChrome -> ChromeTab(bottomInset, onOpen = { nav.open(it) })
+                  RouteSettings -> SettingsTab(bottomInset, settings, onSettingsChange, onGlassMotionLightChange)
+                  else -> MaterialTab(bottomInset, onOpenToTry = { nav.open(GalleryPage.ToTry) })
+                }
               }
             }
           }

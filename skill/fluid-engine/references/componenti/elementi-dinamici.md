@@ -841,7 +841,8 @@ vetro, la faccia che torna quando il menu rientra (F6B.11b), TalkBack (due pulsa
 
 **Cosa fa.** Il titolo, grande e agganciato, porta accanto un piccolo disco con la freccia ed è la **sorgente** di un menu
 (gli account, le cartelle) o di un pannello (le località). Il menu nasce dal disco e ci rientra; il pannello è un popover
-dal titolo, e sul telefono un foglio che nasce dal titolo. Per TalkBack il titolo è un «elenco a discesa».
+dal titolo, e sul telefono di serie un foglio dal basso (o il popover dal titolo, se l'app lo chiede con
+`panelCompactAdaptation`, M1). Per TalkBack il titolo è un «elenco a discesa».
 
 **Quando usarlo.** Quando il titolo dice dove si è e da lì si cambia: la casella di posta, la cartella, la località.
 
@@ -859,7 +860,8 @@ toolbar = {
 non c'è.
 
 **Cosa fa da solo l'engine.** Il disco (misure in frazioni del carattere: segue il titolo grande che diventa quello
-agganciato), il bersaglio che comprende il disco, l'ancora del menu, il popover e il foglio dal titolo. **Con un'attività
+agganciato), il bersaglio che comprende il disco, l'ancora del menu, il popover dal titolo e, sul telefono, il foglio
+dal basso. **Con un'attività
 in corso** la pillola **non** prende il posto di un titolo che è un selettore (è un comando): sta minima accanto, fra i
 tasti, e la card si apre dall'anello. Se la pagina dichiara `activity(placement = Title)` vince la pagina.
 

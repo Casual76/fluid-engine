@@ -660,6 +660,13 @@ internal enum class GlassPieceContentRole {
    */
   Swap,
 
+  /**
+   * Il contenuto di un vetro di una barra che **compare dal centro** (M3, `GlassPlanePiece.centerMaterialize`): entra con
+   * lo scambio sfocato di R7 sull'orologio di R7 quando il vetro è a metà, **alla sua misura** (la scala si applica al
+   * layer di tutto il pezzo: in un gruppo di tre ogni icona resta al suo posto), mai due volte più grande.
+   */
+  Center,
+
   /** Torna nitido dall'aspetto che aveva: un contenuto che stava entrando o uscendo e ora resta. */
   Recover,
 
@@ -873,6 +880,18 @@ internal fun glassPieceContentLook(
         )
       }
     }
+    GlassPieceContentRole.Center -> {
+      val u = glassPieceCenterU(p)
+      if (u <= GlassContentDefaults.EnterAt) {
+        GlassContentInvisible
+      } else {
+        GlassContentLook(
+          alpha = GlassContentCurves.alpha(GlassContentRole.Enter, u, blurAvailable),
+          scale = 1f,
+          blur = GlassContentCurves.blur(GlassContentRole.Enter, u) * peak,
+        )
+      }
+    }
     GlassPieceContentRole.Exit -> {
       val u = p / glassPieceExitSpan(content)
       val from = content.from
@@ -907,6 +926,16 @@ internal fun glassPieceSwapU(phase: Float): Float = phase * FluidMotion.PlaneApp
  */
 internal val GlassPieceSoftExitSpan: Float = GlassContentDefaults.DurationMs / FluidMotion.PlaneDisappearMillis
 
+/**
+ * L'`u` di R7 a cui sta il contenuto di un vetro che compare dal centro (M3) alla fase [phase] della sua comparsa: la fase
+ * conta su [FluidMotion.PlaneCenterAppearMillis], R7 su [GlassContentDefaults.DurationMs]. Pura.
+ */
+internal fun glassPieceCenterU(phase: Float): Float =
+  phase * FluidMotion.PlaneCenterAppearMillis / GlassContentDefaults.DurationMs
+
+/** La parte della scomparsa verso il centro (M3) in cui sta l'uscita del contenuto: R7 sull'orologio di R7. */
+internal val GlassPieceCenterExitSpan: Float = GlassContentDefaults.DurationMs / FluidMotion.PlaneCenterDisappearMillis
+
 /** L'`u` delle curve di F3.4 a cui sta chi nasce alla fase [phase] del volo: 0,36 a [GlassPieceContentDefaults.BornAt], 1 a `BornSharp`. */
 internal fun glassPieceBornU(phase: Float): Float =
   GlassContentDefaults.EnterAt + (phase - GlassPieceContentDefaults.BornAt) * (1f - GlassContentDefaults.EnterAt) /
@@ -937,6 +966,7 @@ internal fun glassPieceContentDone(content: GlassPieceContent, phase: Float): Bo
     phase >= GlassPieceContentDefaults.BornFocusEnd
   GlassPieceContentRole.Lens -> phase >= GlassPieceContentDefaults.LensTo
   GlassPieceContentRole.Swap -> glassPieceSwapU(phase) >= GlassContentDefaults.EnterEnd
+  GlassPieceContentRole.Center -> glassPieceCenterU(phase) >= GlassContentDefaults.EnterEnd
   GlassPieceContentRole.Exit -> phase / glassPieceExitSpan(content) >= GlassContentDefaults.ExitEnd
   GlassPieceContentRole.Recover -> phase >= GlassPieceContentDefaults.RecoverSpan
 }
@@ -955,6 +985,12 @@ internal enum class GlassPieceArrival {
 
   /** Per lente con la comparsa morbida (F6B.10): il contenuto entra ed esce con R7 ([GlassPieceContentRole.Swap]). */
   Soft,
+
+  /**
+   * Dal centro e verso il centro (M3, le barre): il contenuto entra con R7 alla sua misura ([GlassPieceContentRole.Center])
+   * ed esce con R7 sull'orologio della scomparsa verso il centro.
+   */
+  Center,
 }
 
 /**
@@ -973,6 +1009,7 @@ internal fun glassPieceContentFor(arrival: GlassPieceArrival, now: GlassContentL
     val span = when (arrival) {
       GlassPieceArrival.ThroughLens -> GlassPieceContentDefaults.LensExitSpan
       GlassPieceArrival.Soft -> GlassPieceSoftExitSpan
+      GlassPieceArrival.Center -> GlassPieceCenterExitSpan
       GlassPieceArrival.MergesIntoNeighbour -> GlassPieceContentDefaults.MergeExitSpan
       else -> GlassPieceContentDefaults.ExitSpan
     }
@@ -983,6 +1020,7 @@ internal fun glassPieceContentFor(arrival: GlassPieceArrival, now: GlassContentL
     GlassPieceArrival.BornFromNeighbour -> GlassPieceContent(GlassPieceContentRole.Born)
     GlassPieceArrival.ThroughLens -> GlassPieceContent(GlassPieceContentRole.Lens)
     GlassPieceArrival.Soft -> GlassPieceContent(GlassPieceContentRole.Swap)
+    GlassPieceArrival.Center -> GlassPieceContent(GlassPieceContentRole.Center)
     GlassPieceArrival.Instant -> GlassPieceContent.Rest
     // Un vetro che resta: il contenuto che si vedeva continua (nitido, o tornando nitido da dov'era). Uno mai visto è
     // un nodo nuovo su un vetro che c'era già (un pezzo tolto e rimesso a metà viaggio): entra come chi nasce, quando il

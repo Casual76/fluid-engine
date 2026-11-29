@@ -1169,8 +1169,14 @@ anche se il costo è della pagina. Quindi le pagine delle schede si tengono **vi
 vedono) o si **precompongono** prima del viaggio, e lo stato si conserva (`rememberSaveableStateHolder`).
 
 Un vincolo da sapere: solo la pagina visibile deve registrare il fondo che la barra campiona (una `FluidScreen` lo fa
-da sola); due pagine composte che lo registrano insieme fanno sfocare alla barra la pagina sbagliata. La galleria,
-per questo, oggi compone solo la scheda in vista, e paga lo stallo.
+da sola); due pagine composte che lo registrano insieme fanno sfocare alla barra la pagina sbagliata. Dalla 4.0 (M5)
+c'è l'aiuto dell'engine che tiene conto del vincolo: **`FluidTabPages(selected) { key -> … }`** tiene vive le pagine
+visitate e lascia offrire il fondale solo a quella in vista ([componenti/pagine.md](componenti/pagine.md)). La galleria
+lo usa per le sue cinque schede. Con un `NavController` lo fa già `FluidNavHost`.
+
+Con le pagine vive la tab bar cambia la pagina **nel fotogramma del tocco**, come iOS, e la bolla viaggia insieme
+(scelta di Alessio del 28/11): fino a M5 la pagina aspettava 160 ms dietro la bolla, e il suo fotogramma più caro
+cadeva sull'arrivo della bolla, che saltava la fine.
 
 **Come si verifica.** Nel codice: dentro il contenuto della tab bar, un `when` sulla scheda scelta senza
 `SaveableStateHolder`, senza un `Pager` o un contenitore che tenga le pagine composte, è il caso da guardare. A

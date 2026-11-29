@@ -20,7 +20,35 @@ import dev.antigravity.fluidengine.ui.fluidphysics.FluidForm
  *
  * Le funzioni sono pure e in millisecondi dalla nascita: l'orologio e' di [FluidMenuJourney]. Provate da
  * `FluidMenuBirthTest`; le tracce della fase `tasto` le mettono accanto ad Apple.
+ *
+ * M6 (28/11): i millisecondi sono **veri**, e i profili restano nei millisecondi della clip di Apple. Ogni funzione legge il
+ * suo profilo al passo della sua nascita ([FluidMenuBirthPace]): il tasto e il gruppo sono fermi a
+ * [FluidMotion.MenuBirthMillis] (550 ms), il contestuale a [FluidMotion.ContextMenuBirthMillis] (700). Con `pace = 1f` la
+ * nascita e' la clip tal quale (le prove della forma contro Apple).
  */
+
+/**
+ * Il passo di una nascita col vetro liquido (M6): quanti millisecondi della clip di Apple passano in un millisecondo vero.
+ * La forma resta quella misurata, fotogramma per fotogramma; cambia solo quanto in fretta la si attraversa.
+ *
+ * Scelta di Alessio del 28/11: il menu del tasto «Azione», e ogni menu che nasce da un tasto, fermo a ~550 ms (era ~400);
+ * il contestuale fermo a ~700 (era ~870); il gruppo, «Altro» e i popover allineati al tasto. Due misure di Apple diverse
+ * (B1 a, il telefono; B1 b, la graffetta) facevano due orologi per due menu che in Apple sono lo stesso
+ * (`UIContextMenuInteraction`).
+ *
+ * L'anticipo chiesto alla goccia resta in millisecondi veri: compensa il ritardo fisico delle sue molle, che non dipende dal
+ * passo (`sessioni/movimento/m6/strumenti/passo_goccia_tasto.py`).
+ */
+internal object FluidMenuBirthPace {
+  /** Il menu dal tasto singolo (B1 a): la clip finisce a 400 ms, qui a [FluidMotion.MenuBirthMillis]. */
+  const val Button: Float = FluidButtonBirthProfile.EndMillis / FluidMotion.MenuBirthMillis
+
+  /** Il gruppo, «Altro» della barra e i popover (la graffetta, B1 b): la clip finisce a 867 ms, qui a 550. */
+  const val Group: Float = FluidContextBirthProfile.EndMillis / FluidMotion.MenuBirthMillis
+
+  /** Il contestuale (la graffetta, B1 b): fine a [FluidMotion.ContextMenuBirthMillis]. */
+  const val Context: Float = FluidContextBirthProfile.EndMillis / FluidMotion.ContextMenuBirthMillis
+}
 
 /** Smoothstep fra [from] e [to]: 0 prima, 1 dopo. */
 private fun menuBirthStep(t: Float, from: Float, to: Float): Float {
@@ -116,8 +144,12 @@ internal object FluidButtonBirthProfile {
    * Quanto del superamento di Apple si chiede alla sagoma a riposo: la meta'. La goccia, anche tesa, ne aggiunge un altro 2-3%:
    * chiedendolo tutto la larghezza arrivava a 1,06 (al banco 1,062, sul Tab S9 1,061 nella prova s4h) e il bordo lontano a 1,10,
    * contro 1,036 e 1,076 di B1 (a) (S4g, NO 2: «superamento 3,5%»).
+   *
+   * M6: 0,8. Al passo del tasto (fermo a 550 ms, [FluidMenuBirthPace.Button]) la goccia corre piu' piano e del suo ne aggiunge
+   * meno: con la meta' la simulazione dei due bordi (`sessioni/movimento/m6/strumenti/passo_goccia_tasto.py`) dava 1,027 in
+   * larghezza e 1,052 sul bordo lontano, con 0,8 1,035 e 1,073, quelli di Apple.
    */
-  const val OvershootShare = 0.5f
+  const val OvershootShare = 0.8f
 
   /** Le voci entrano nella goccia subito: a 33 ms in Apple si legge gia' «Wis», sfocata e ingrandita. */
   const val InkInFrom = 0f
@@ -143,17 +175,21 @@ internal fun fluidButtonBirthSlab(
   leadForDrop: Boolean = true,
   /** Da quanti ms la goccia insegue questa nascita: l'anticipo cresce con lei (vedi [fluidContextBirthSlab]). */
   leadAge: Float = ms,
+  /** Il passo della nascita ([FluidMenuBirthPace]): 1 e' la clip di Apple. */
+  pace: Float = FluidMenuBirthPace.Button,
 ): FluidForm.Slab? {
   val p = FluidButtonBirthProfile
-  if (ms >= p.EndMillis) return null
+  val real = ms.coerceAtLeast(0f)
+  val t = real * pace
+  if (t >= p.EndMillis) return null
   if (panel.width <= 0f || panel.height <= 0f) return null
-  val t = ms.coerceAtLeast(0f)
   val e = menuBirthStep(t, 0f, p.BlendMillis)
   fun over(v: Float) = if (leadForDrop && v > 1f) 1f + (v - 1f) * p.OvershootShare else v
-  val age = leadAge.coerceIn(0f, t)
-  val tNear = if (leadForDrop) t + p.NearLead.at(age) else t
-  val tFar = if (leadForDrop) t + p.FarLead.at(age) else t
-  val tWidth = if (leadForDrop) t + p.WidthLead.at(age) else t
+  // L'eta' della goccia e l'anticipo in ms veri (il ritardo delle sue molle); la sagoma chiesta nel tempo della clip.
+  val age = leadAge.coerceIn(0f, real)
+  val tNear = if (leadForDrop) t + p.NearLead.at(age) * pace else t
+  val tFar = if (leadForDrop) t + p.FarLead.at(age) * pace else t
+  val tWidth = if (leadForDrop) t + p.WidthLead.at(age) * pace else t
   val down = panel.center.y >= seed.center.y
   val h = panel.height
   val nearRest = if (down) panel.top else panel.bottom
@@ -185,18 +221,22 @@ internal fun fluidButtonBirthSlab(
  * (1,11 a 167 ms). E' il numero che leggono gli altri pezzi del menu (il materiale, la lente delle voci, il punto di luce,
  * il verso della chiusura). Vale 1 **esatto** dalla fine in poi.
  */
-internal fun fluidButtonBirthProgress(ms: Float): Float {
+internal fun fluidButtonBirthProgress(ms: Float, pace: Float = FluidMenuBirthPace.Button): Float {
   val p = FluidButtonBirthProfile
-  if (ms >= p.EndMillis) return 1f
-  if (ms <= 0f) return 0f
-  return ((p.Far.at(ms) - p.SourceFar) / (1f - p.SourceFar) * menuBirthStep(ms, 0f, p.BlendMillis)).coerceAtLeast(0f)
+  val t = ms * pace
+  if (t >= p.EndMillis) return 1f
+  if (t <= 0f) return 0f
+  return ((p.Far.at(t) - p.SourceFar) / (1f - p.SourceFar) * menuBirthStep(t, 0f, p.BlendMillis)).coerceAtLeast(0f)
 }
 
-/** Quanto delle voci c'e' nella goccia del tasto a [ms]: entrano nei primi 33 ms, ingrandite dalla lente. */
-internal fun fluidButtonBirthInk(ms: Float): Float =
-  menuBirthStep(ms, FluidButtonBirthProfile.InkInFrom, FluidButtonBirthProfile.InkInTo)
+/** Quanto delle voci c'e' nella goccia del tasto a [ms]: entrano nei primi 33 ms della clip, ingrandite dalla lente. */
+internal fun fluidButtonBirthInk(ms: Float, pace: Float = FluidMenuBirthPace.Button): Float =
+  menuBirthStep(ms * pace, FluidButtonBirthProfile.InkInFrom, FluidButtonBirthProfile.InkInTo)
 
-/** In quanti ms la capsula del gruppo si stringe nella goccia sul tasto (B1 b: a 33 ms al 63%, a 67 ms la goccia). */
+/**
+ * In quanti ms **della clip** la capsula del gruppo si stringe nella goccia sul tasto (B1 b: a 33 ms al 63%, a 67 ms la
+ * goccia). Al passo del gruppo ([FluidMenuBirthPace.Group]) sono ~42 ms veri.
+ */
 internal const val FluidGroupGatherMillis = 66.7f
 
 /** La goccia sul tasto premuto del gruppo: tonda, del lato corto del tasto, sul suo centro. */
@@ -226,9 +266,10 @@ internal fun fluidGroupBirthSlab(
   ms: Float,
   leadForDrop: Boolean = true,
   leadAge: Float = ms,
+  pace: Float = FluidMenuBirthPace.Group,
 ): FluidForm.Slab? {
-  val birth = fluidContextBirthSlab(fluidGroupBirthDrop(trigger), panel, panelRadius, ms, leadForDrop, leadAge) ?: return null
-  val gather = menuBirthStep(ms, 0f, FluidGroupGatherMillis)
+  val birth = fluidContextBirthSlab(fluidGroupBirthDrop(trigger), panel, panelRadius, ms, leadForDrop, leadAge, pace) ?: return null
+  val gather = menuBirthStep(ms * pace, 0f, FluidGroupGatherMillis)
   if (gather >= 1f) return birth
   val from = FluidCornerRadii.all(capsule.minDimension / 2f)
   return FluidForm.Slab(lerp(capsule, birth.frame, gather), lerpRadii(from, birth.cornerRadii, gather))
@@ -239,9 +280,15 @@ internal fun fluidGroupBirthSlab(
  * l'uovo storto con la coda verso il tasto. Mentre la capsula si raccoglie la forma non la piega (i termini della sagoma
  * crescono con la raccolta), la lente si': la goccia ingrandisce cio' che ha sotto da subito, come in Apple.
  */
-internal fun fluidGroupBirthWarp(trigger: Rect, panel: Rect, slab: FluidForm.Slab, ms: Float): FluidDropWarp? {
-  val warp = fluidContextBirthWarp(fluidGroupBirthDrop(trigger), panel, slab, ms) ?: return null
-  val gather = menuBirthStep(ms, 0f, FluidGroupGatherMillis)
+internal fun fluidGroupBirthWarp(
+  trigger: Rect,
+  panel: Rect,
+  slab: FluidForm.Slab,
+  ms: Float,
+  pace: Float = FluidMenuBirthPace.Group,
+): FluidDropWarp? {
+  val warp = fluidContextBirthWarp(fluidGroupBirthDrop(trigger), panel, slab, ms, pace) ?: return null
+  val gather = menuBirthStep(ms * pace, 0f, FluidGroupGatherMillis)
   if (gather >= 1f) return warp
   return warp.copy(
     tailTaper = warp.tailTaper * gather,
@@ -256,10 +303,17 @@ internal fun fluidGroupBirthWarp(trigger: Rect, panel: Rect, slab: FluidForm.Sla
  * sagoma di adesso [slab], che si spegne mentre il ritorno lascia la sagoma fermata ([FluidMotion.MenuReturnHold]: [q] e'
  * la frazione del ritorno che manca, 1 al congedo). Null quando e' spento: e' la sagoma del ritorno.
  */
-internal fun fluidGroupBirthWarpFading(trigger: Rect, panel: Rect, slab: FluidForm.Slab, frozenMs: Float, q: Float): FluidDropWarp? {
+internal fun fluidGroupBirthWarpFading(
+  trigger: Rect,
+  panel: Rect,
+  slab: FluidForm.Slab,
+  frozenMs: Float,
+  q: Float,
+  pace: Float = FluidMenuBirthPace.Group,
+): FluidDropWarp? {
   val f = menuBirthStep(q, 1f - FluidMotion.MenuReturnHold, 1f)
   if (f <= 0f) return null
-  val warp = fluidGroupBirthWarp(trigger, panel, slab, frozenMs) ?: return null
+  val warp = fluidGroupBirthWarp(trigger, panel, slab, frozenMs, pace) ?: return null
   if (f >= 1f) return warp
   return warp.copy(
     tailTaper = warp.tailTaper * f,
@@ -276,33 +330,40 @@ internal fun fluidGroupBirthWarpFading(trigger: Rect, panel: Rect, slab: FluidFo
  * Quanto della faccia del tasto (o delle icone del gruppo) e' gia' partito a [ms] dalla nascita, nella scala del progresso
  * che leggono [fluidMenuFaceAlpha] e la barra (`groupProgress`): la faccia del tasto e' spenta a ~29 ms, le icone del gruppo
  * sfocate al massimo a ~41 ms e via a ~54 ms. In Apple a 33 ms nella goccia del tasto ci sono gia' le voci, e le icone della
- * capsula sono sfocate dal primo fotogramma e sparite a 67 ms.
+ * capsula sono sfocate dal primo fotogramma e sparite a 67 ms. [FluidMenuBirthFaceMillis] e' nel tempo della clip: al passo
+ * della nascita ([pace]) la faccia se ne va con lei.
  */
-internal fun fluidMenuBirthFaceProgress(ms: Float): Float = (ms / FluidMenuBirthFaceMillis).coerceIn(0f, 1f)
+internal fun fluidMenuBirthFaceProgress(ms: Float, pace: Float = FluidMenuBirthPace.Button): Float =
+  (ms * pace / FluidMenuBirthFaceMillis).coerceIn(0f, 1f)
 
 internal const val FluidMenuBirthFaceMillis = 83f
 
-/** La fine della nascita: il tasto (B1 a) o il gruppo (B1 b). */
-internal fun fluidMenuBirthEndMillis(group: Boolean): Float =
-  if (group) FluidContextBirthProfile.EndMillis else FluidButtonBirthProfile.EndMillis
+/** Il passo della nascita dal tasto (B1 a) o dal gruppo (B1 b). */
+internal fun fluidMenuBirthPace(group: Boolean): Float = if (group) FluidMenuBirthPace.Group else FluidMenuBirthPace.Button
+
+/**
+ * La fine della nascita in ms veri: il tasto (B1 a) e il gruppo (B1 b) a [FluidMotion.MenuBirthMillis] tutti e due (M6; fino
+ * ad allora 400 e 867 ms).
+ */
+internal fun fluidMenuBirthEndMillis(group: Boolean): Float = FluidMotion.MenuBirthMillis
 
 /** Il progresso del viaggio a [ms] dalla nascita, per il tasto o per il gruppo. */
 internal fun fluidMenuBirthProgress(group: Boolean, ms: Float): Float =
-  if (group) fluidContextBirthProgress(ms) else fluidButtonBirthProgress(ms)
+  if (group) fluidContextBirthProgress(ms, FluidMenuBirthPace.Group) else fluidButtonBirthProgress(ms)
 
-/** Le voci nella goccia a [ms]: subito nel tasto (B1 a), da 67 a 117 ms nel gruppo (B1 b). */
+/** Le voci nella goccia a [ms]: subito nel tasto (B1 a), da 67 a 117 ms della clip nel gruppo (B1 b). */
 internal fun fluidMenuBirthInk(group: Boolean, ms: Float): Float =
-  if (group) fluidContextBirthInk(ms) else fluidButtonBirthInk(ms)
+  if (group) fluidContextBirthInk(ms, FluidMenuBirthPace.Group) else fluidButtonBirthInk(ms)
 
 /**
  * L'istante della nascita a cui corrisponde [progress], per una nascita ripresa a meta' (un menu riaperto mentre si
  * chiudeva): il primo istante della salita in cui il progresso vale [progress].
  */
 internal fun fluidMenuBirthMillisAt(group: Boolean, progress: Float): Float {
-  if (group) return fluidContextBirthMillisAt(progress)
+  if (group) return fluidContextBirthMillisAt(progress, FluidMenuBirthPace.Group)
   if (progress <= 0f) return 0f
   var lo = 0f
-  var hi = FluidButtonBirthProfile.RiseEndMillis
+  var hi = FluidButtonBirthProfile.RiseEndMillis / FluidMenuBirthPace.Button
   if (fluidButtonBirthProgress(hi) <= progress) return hi
   repeat(24) {
     val mid = (lo + hi) / 2f

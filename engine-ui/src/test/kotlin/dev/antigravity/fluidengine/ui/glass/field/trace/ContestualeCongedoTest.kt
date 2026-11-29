@@ -5,7 +5,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import dev.antigravity.fluidengine.ui.fluid.FluidContextBirth
-import dev.antigravity.fluidengine.ui.fluid.FluidContextBirthProfile
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuAnchorGap
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuDropSeedDiameter
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuDropSeedOverlap
@@ -166,7 +165,7 @@ class ContestualeCongedoTest {
 
   /** Quello che fa `FluidContextBirth.close` al suo avvio: ferma la sagoma della nascita se il primo disegno non l'ha fatto. */
   private fun freezeLikeClose(birth: FluidContextBirth, journey: FluidMenuJourney, t: Float) {
-    if (birth.frozen != null || t >= FluidContextBirthProfile.EndMillis) return
+    if (birth.frozen != null || t >= birth.endMillis) return
     val seed = journey.seed ?: return
     val frozen = FluidContextBirth::class.java.getDeclaredField("frozen").apply { isAccessible = true }
     frozen.set(birth, fluidContextBirthSlab(seed, journey.to, birth.radius, t))

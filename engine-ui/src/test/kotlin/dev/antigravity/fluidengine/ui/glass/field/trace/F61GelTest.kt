@@ -132,6 +132,9 @@ class F61GelTest {
   private fun runGesture(name: String, width: Float, feedback: FluidPressFeedback, up: Int, blur: Boolean = width == 44f) = runTest {
     val clock = BroadcastFrameClock()
     val press = FluidPressState(CoroutineScope(coroutineContext + clock), feedback)
+    // M2: queste tracce sono quelle del gel di F6.1 e F7.23 (la deriva che va oltre il riposo al ritorno): dalla scelta di
+    // Alessio del 28/11 è il modo della capsula di un gruppo; un tasto da solo segue il dito come l'engine 3.
+    press.follow = FluidPressFollow.Capsule
     press.bindGel(1)
     val blurAmount = Animatable(0f)
     val blurJob = if (blur) launch(clock) { press.animateIconBlur(blurAmount) } else null

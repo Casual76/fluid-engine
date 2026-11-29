@@ -112,8 +112,15 @@ class FluidMotionTokensTest {
   }
 
   @Test
+  @Suppress("DEPRECATION")
   fun `the lead the puck has before the page changes is still 160 ms`() {
+    // M5: la barra non lo usa più (la pagina cambia nel fotogramma del tocco); il valore resta per chi lo leggeva.
     assertEquals(160L, FluidMotion.TabPuckLeadMillis)
+  }
+
+  @Test
+  fun `the puck waits two frames for the page it opened (M5)`() {
+    assertEquals(2, FluidMotion.TabPuckPageFrames)
   }
 
   // --- Foglio e pop-up ---------------------------------------------------------------------------

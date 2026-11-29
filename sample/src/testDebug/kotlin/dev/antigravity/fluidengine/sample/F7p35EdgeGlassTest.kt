@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
@@ -31,9 +32,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButtonCore
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassSize
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
+import dev.antigravity.fluidengine.ui.fluid.FluidPressFollow
 import dev.antigravity.fluidengine.ui.fluid.FluidPressState
 import dev.antigravity.fluidengine.ui.fluid.fluidGelDrift
 import dev.antigravity.fluidengine.ui.fluid.fluidGelPose
+import dev.antigravity.fluidengine.ui.fluid.fluidPressClip
 import dev.antigravity.fluidengine.ui.fluid.gelPose
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
@@ -77,6 +80,12 @@ import kotlin.math.max
  * F7.35b (la scelta di Alessio del 28/11): spinto contro il bordo il vetro **si schiaccia**, appoggiato al bordo, invece di
  * fermarsi prima. `theLiquidGlassPushedAgainstTheEdgeFlattens` è rossa sulla F7.35. Dopo la correzione (F7.35, `FluidPressRoom`) niente esce, e un tasto lontano dai bordi
  * si sposta col suo elastico al bit.
+ *
+ * M2 (la scelta di Alessio del 28/11): la tenuta e lo schiacciamento valgono **solo dentro un contenitore che ritaglia**
+ * (fogli, popover, avvisi: `fluidPressClip`); in una pagina il bordo dello schermo non tiene il tasto, che si muove come
+ * nell'engine 3 (`F7p36ToolbarDragTest`). Qui la scena dichiara un contenitore grande quanto la finestra, così queste prove
+ * misurano la tenuta come prima. Un tasto da solo segue il dito come l'engine 3 (`FluidPressFollow.Button`): la spinta
+ * contro il bordo la fa la capsula, che segue il dito con l'elastico di F7.23.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -119,7 +128,7 @@ class F7p35EdgeGlassTest {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
         val page = rememberGlassBackdrop()
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().fluidPressClip(RectangleShape)) {
           Box(Modifier.fillMaxSize().glassBackdropSource(page).background(Color(0xFF15171A)))
           val at = spot.value
           key(at) {
@@ -288,6 +297,8 @@ class F7p35EdgeGlassTest {
   @Test fun theLiquidGlassPushedAgainstTheEdgeFlattens() {
     show(Path.Liquid)
     place(margin, margin)
+    // M2: col passo dell'engine 3 un tondo da solo a 16 dp dal bordo non ci arriva mai; la spinta è quella dell'elastico.
+    press.follow = FluidPressFollow.Capsule
     val rest = contentInWindow()
     val node = compose.onNodeWithTag("tasto")
     node.performTouchInput { down(center) }
@@ -316,7 +327,10 @@ class F7p35EdgeGlassTest {
     assertTrue("e al suo posto", (contentInWindow().center - rest.center).getDistance() < 0.5f)
   }
 
-  /** Lontano dai bordi niente cambia: la deriva è l'elastico di F7.23, al bit, e il layer la applica. */
+  /**
+   * Lontano dai bordi niente cambia: la deriva è quella senza bordi, al bit (M2: per un tasto da solo quella dell'engine 3),
+   * e il layer la applica.
+   */
   @Test fun aButtonFarFromTheEdgesKeepsItsElasticToTheBit() {
     show(Path.Liquid)
     place((windowWidth - lens) / 2f, (windowHeight - lens) / 2f)
@@ -329,7 +343,9 @@ class F7p35EdgeGlassTest {
       if (it % 4 == 3) {
         frames(1)
         val pose = press.gelPose(lens, lens, 1f)
-        assertEquals("la deriva è l'elastico", fluidGelDrift(press.lean, lens, FluidGel.DriftReach), pose.drift)
+        val free = fluidGelPose(press.feedback, press.progress, press.lean, press.fingerSpeed, press.glow, lens, lens, 1f, false,
+          FluidGel.DriftReach, follow = press.follow)
+        assertEquals("la deriva è quella senza bordi", free.drift, pose.drift)
         val layer = contentInWindow().center - rest.center
         assertTrue("il layer la applica: $layer contro ${pose.drift}", (layer - pose.drift).getDistance() < 0.5f)
       }

@@ -1299,6 +1299,14 @@ class GlassNodeCountTest {
     // l'interno, cioè scende di quanto sporgerebbe mentre la molla della crescita sale, e un vetro che si sposta ricattura.
     // Una cattura in più per fotogramma solo durante la crescita (13 fotogrammi), e solo per un vetro a filo di un bordo:
     // con la barra di stato (il telefono, il tablet) un tocco non lo sposta.
+    // M6 (unione R9, 29/11): `menu-tasto/apre` da 41 a 47 catture nella fase. Il menu del tasto ora è fermo a 550 ms
+    // invece di ~400 (la scelta di Alessio, `FluidMotion.MenuBirthMillis`): nella finestra della prova (900 ms) il vetro
+    // del menu si muove e ricattura per 6 fotogrammi in più (l'ultima cattura al fotogramma 45). Il costo per fotogramma
+    // non cambia: una cattura (due in 4 fotogrammi), sempre 652 × 684 px, una finitura; il viaggio è più lungo del 37% e
+    // le catture crescono del 15%.
+    // M5 (unione R9, 29/11): `tab-bar/monta` e `tab-bar/fermo` da 2 a 3 layer espliciti. Il terzo è `lensRow`
+    // (`ExpandedTabs`), la riga nascosta che la lente limpida della bolla premuta guarda (la scelta di Alessio: la bolla
+    // come nell'engine 3). Si ricorda sempre e si registra solo mentre c'è pressione: a riposo è vuoto (0 × 0 px).
     // Massimi osservati a 800 × 1280 px con il clock della prova. Ordine di Peak.counters:
     // Liquid/nodi/ombre · layer cattura/posa/materiale/ombra · catture/frame e a piena finestra ·
     // cattura L/H · finiture/frame, L/H e a piena finestra · catture totali · layer espliciti e
@@ -1314,7 +1322,7 @@ class GlassNodeCountTest {
       gruppo/fermo                 1/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      0/0    0/0
       menu-tasto/monta             1/1/1   1/1/0/1   1/0     95/46      0/0/0/0         1      2/0    0/0
       menu-tasto/fermo             1/1/1   1/1/0/1   0/0     0/0        0/0/0/0         0      2/0    0/0
-      menu-tasto/apre              3/3/2   3/3/0/2   2/0     652/684    1/652/684/0     41     4/1    800/1280
+      menu-tasto/apre              3/3/2   3/3/0/2   2/0     652/684    1/652/684/0     47     4/1    800/1280
       menu-tasto/dopo-apre         3/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/1    800/1280
       menu-tasto/chiude            3/3/2   3/3/0/2   2/0     652/684    1/652/684/0     17     4/1    800/1280
       menu-tasto/dopo-chiude       1/1/1   1/1/0/1   0/0     0/0        0/0/0/0         0      2/1    800/1280
@@ -1338,8 +1346,8 @@ class GlassNodeCountTest {
       foglio-trascinato/dopo-giu   0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      3/0    0/0
       popover/monta                1/2/0   2/2/0/0   2/1     812/1292   1/812/1292/1    4      3/0    406/646
       popover/fermo                1/2/0   2/2/0/0   0/0     0/0        0/0/0/0         0      2/0    0/0
-      tab-bar/monta                2/3/2   3/3/0/2   3/0     199/52     0/0/0/0         41     2/0    263/52
-      tab-bar/fermo                2/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      2/0    263/52
+      tab-bar/monta                2/3/2   3/3/0/2   3/0     199/52     0/0/0/0         41     3/0    263/52
+      tab-bar/fermo                2/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/0    263/52
       otto-lastre/monta            8/8/8   8/8/0/1   8/0     274/102    0/0/0/0         8      1/0    0/0
       otto-lastre/fermo            8/8/8   8/8/0/1   0/0     0/0        0/0/0/0         0      1/0    0/0
       otto-lastre/su               8/8/8   8/8/0/1   0/0     0/0        0/0/0/0         0      1/0    0/0

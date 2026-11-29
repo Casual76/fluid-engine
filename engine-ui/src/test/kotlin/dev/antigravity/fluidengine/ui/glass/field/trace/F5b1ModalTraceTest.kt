@@ -82,9 +82,12 @@ class F5b1ModalTraceTest {
       assertEquals("messa a fuoco di Altro a ${time} ms", expected, focus.value(time * 1_000_000L), 0.0001f)
     }
     val contour = TodaySpring(fluidModalGeometrySpec(popover, opening = true, from = 0f), 0f, 1f)
-    assertTrue("il pannello è ancora in viaggio a 300 ms", contour.value(300_000_000) < 1f)
-    assertTrue("il bordo vicino è ancora in viaggio a 400 ms", contour.value(400_000_000) < 0.99f)
-    assertEquals(1f, contour.value(467_000_000), 0f)
+    // M6: i tempi della clip (300, 400, 467 ms) al passo del menu dal tasto (`FluidMenuBirthPace.Group`): 190, 254, 296 ms.
+    val pace = dev.antigravity.fluidengine.ui.fluid.FluidMenuBirthPace.Group
+    fun at(clipMs: Float) = (clipMs / pace * 1_000_000f).toLong()
+    assertTrue("il pannello è ancora in viaggio a 300 ms della clip", contour.value(at(300f)) < 1f)
+    assertTrue("il bordo vicino è ancora in viaggio a 400 ms della clip", contour.value(at(400f)) < 0.99f)
+    assertEquals(1f, contour.value(at(467.1f) + 1_000_000L), 0f)
     for (motion in listOf(FluidModalSourceMotion.Confirmation, FluidModalSourceMotion.Alert)) {
       val contour = TodaySpring(fluidModalGeometrySpec(motion, opening = true, from = 0f), 0f, 1f)
       val held = contour.value(67_000_000)

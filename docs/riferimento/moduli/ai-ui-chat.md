@@ -139,7 +139,7 @@ conversazione vuole che le parole stiano sulla pagina.
 ```kotlin
 FluidAssistantBubble(
   text = answer,
-  streaming = false,            // il testo sta arrivando: le parole nuove sfumano dentro
+  streaming = false,            // il testo sta arrivando: i caratteri nuovi arrivano sfocati, uno dopo l'altro
   settled = !streaming,         // il lavoro e' finito: azioni e chip si mostrano
   contentKey = message.id,      // identita' del messaggio (vedi sotto)
   status = "…", statusError = false,
@@ -148,6 +148,7 @@ FluidAssistantBubble(
   outcome = FluidBubbleOutcome.None, busy = streaming,
   chips = chips, onChip = { … }, switchLine = "Ha risposto Gemini: …",
   actions = { FluidSmallAction(icon, "Copia", onClick = { … }) },
+  arrival = FluidTextArrival.Streaming, // M7: come arriva il testo e come esce la risposta di prima
 )
 ```
 
@@ -156,10 +157,21 @@ FluidAssistantBubble(
 - **La fine della risposta e' un movimento, non cinque.** Prima, al «fatto», la riga di stato spariva di colpo, la traccia
   compariva, i paragrafi diventavano Markdown, le azioni spuntavano e la misura animata si spegneva a meta'. Ora il testo e' lo stesso
   nodo (`FluidMarkdown` con `streaming` che torna falso), azioni e chip **sfumano dentro**, e la colonna anima la sua misura
-  finche' la risposta e' viva (`animateSize`, di serie = `streaming`; molla `DampingChrome`/`ResponseSnappy`).
-- `contentKey`: «e' nato adesso?» si decide **al primo passaggio per messaggio** (se al primo passaggio il testo c'era gia',
-  la chat e' stata riaperta e il testo e' gia' letto: non si rivela). Una versione vecchia ritrovata con le frecce non si ri-rivela.
+  (`animateSize`, di serie = `streaming`; molla `DampingChrome`/`ResponseSnappy`). Dal 28/11 (M7) la misura **non ritaglia**
+  (la riga nuova usciva tagliata in orizzontale mentre la bolla si allungava: `animateContentSize` ritaglia ai limiti
+  animati) e una molla partita **finisce anche dopo la fine della risposta** (prima, con `animateSize` che tornava falso,
+  l'altezza saltava a meta'). Con `style = Card` la carta resta un contenitore che si apre e ritaglia.
+- `contentKey`: «e' nato adesso?» si decide **al primo passaggio per messaggio** (se al primo passaggio il testo c'era gia' ed
+  e' fermo, la chat e' stata riaperta e il testo e' gia' letto: non si rivela; se sta arrivando, e' nato adesso anche quando il
+  suo primo pezzo e' gia' li'). Una versione vecchia ritrovata con le frecce non si ri-rivela.
   Senza `contentKey` ogni ricomposizione ripartirebbe da zero. Il tuo `id` di messaggio va bene.
+- **Una risposta nuova parte dal vuoto** (M7). Quando `contentKey` cambia, o il testo torna vuoto, la risposta di prima lascia
+  il posto alla nuova come dice `arrival.exit`: di serie **esce sfocandosi** (le curve di chi esce di R7: sparita a 200 ms) mentre la nuova
+  arriva; con `FluidTextExit.Cut` **sparisce di colpo**. Una risposta **rigenerata** vuole il taglio:
+  `arrival = FluidTextArrival.Streaming.copy(exit = FluidTextExit.Cut)`. Fino a M7 «Ripeti» teneva fermo il prefisso uguale
+  («Certo! Ecco») e faceva sparire il resto in un fotogramma.
+- **Il ritardo** (`arrival.lagMillis`, di serie pochi millisecondi): un ritardo piu' lungo (PampAI, per esempio 300 ms) fa
+  comparire il testo quando il Markdown sa gia' che blocco e' (un elenco, un titolo, una tabella).
 - I chip arrivano con il messaggio finale (`AnimatedVisibility` con `fadeIn`, nessuna con movimento ridotto) e sono `FluidChip`.
 - `switchLine` sta sotto i chip: la riserva automatica e' accesa di default, un servizio che cambia in silenzio e' un modello
   che cambia in silenzio. Costruiscila con `FluidAssistantTexts.switchLine(switches, assistantStrings)`.
@@ -416,7 +428,24 @@ riempie il riquadro, ritagliata, senza scritta (il nome lo legge TalkBack) e con
 riquadro apre l'allegato** (`onOpen`, di solito il foglio del visore: `FluidFileViewer(…, onDismissRequest)`); senza `onOpen`
 non fa niente. **Togliere è solo della X**, che ha sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima,
 senza `onOpen`, il riquadro toglieva l'allegato come la pillola, e sul Tab S9 chi toccava la foto per aprirla la perdeva).
-Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro: il campo non cambia. **L'allegato che compare si porta in
+**Su una foto il bersaglio della X sta nell'angolo e sporge verso fuori** (F8.27c, 28/11/2026), come la X degli allegati in
+Messaggi e in Mail: il cerchio della X resta dov'era (22 dp, a 5 dp dall'angolo in alto a destra), e il suo bersaglio è
+**un cerchio da 48 dp col centro 8 dp dentro l'angolo**, sulla diagonale. Dentro la foto prende solo l'angolo attorno alla
+X; il resto sta a destra e sopra il riquadro. Il centro della foto la apre sempre: il bersaglio ne resta a 9,9 dp (la X
+disegnata arriva a 11,6; un quadrato da 48 avrebbe preso l'angolo verso il centro, a 5,7 dp). Prima il bersaglio era un
+quadrato da 48 dp tutto dentro la miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9, in «Messaggio» e
+«Aria», toccare la foto nel mezzo la toglieva. **Una foto occupa 16 dp in più a destra** (80 × 64 dp, e il `modifier`
+vale per tutti e 80): così il riquadro accanto comincia dopo il bersaglio e non lo taglia, e due X vicine non si
+toccano. In un vassoio senza posto cede prima quello spazio, poi la foto: un vassoio che può riempirsi conviene che scorra
+di lato (`horizontalScroll`), come quelli di «Aria» e, da F8.27c, di «Messaggio» nella galleria. Sopra, il bersaglio esce dal riquadro di 16 dp senza occupare spazio nella riga, e
+**il riquadro chiede al campo quei 16 dp di vetro sopra di sé** (`FluidComposerTray.RoomAbove`, vedi
+[../componenti/barre.md](../componenti/barre.md)): scelta di Alessio (28/11, B), con gli allegati il vassoio ha 16 dp di
+vetro sopra invece di 6 e il campo è 10 dp più alto, così il cerchio della X sta tutto nel vetro e si tocca anche sopra
+la foto (oltre il bordo del vetro il campo non lascia passare il tocco). Lo chiede anche un file, perché con gli allegati
+il vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere
+30 dp, e va bene). Da destra a sinistra tutto si specchia. Il documento non cambia: la sua X ha già la colonna sua in fondo al
+riquadro. Prova: `F8p27cPhotoRemoveTargetUiTest` (sample, col dito vero, anche nelle scene «Messaggio» e «Aria»).
+Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro, più il vetro che il riquadro chiede sopra di sé. **L'allegato che compare si porta in
 vista** (`BringIntoViewRequester`): nel vassoio dell'assistente, che scorre di lato sotto il chip del modello, l'ultimo
 aggiunto si vede intero con la sua X anche a 360 dp (prima, sul telefono, il PDF usciva a destra finché non si scorreva a
 mano); un vassoio che non scorre non si muove. `FluidComposerPill` resta per ciò che non è un file (il plugin, la

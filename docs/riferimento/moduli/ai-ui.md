@@ -152,7 +152,7 @@ pezzi sopra un pannello sono vetro annidato del pannello ([ai-ui-overlay.md](ai-
 | `FluidHaloField` | l'orologio sta fermo; `staticWhenReduced = true` lo lascia fermo e visibile, `false` lo nasconde |
 | alone del composer (`rememberFluidListeningGlow`) | l'orologio non avanza (stesso orologio) |
 | `FluidFollowBottom` | la molla diventa un salto |
-| `FluidAssistantBubble` | niente misura animata, niente dissolvenze di chip e azioni (`EnterTransition.None`) |
+| `FluidAssistantBubble` | niente misura animata, niente dissolvenze di chip e azioni (`EnterTransition.None`), la risposta di prima sparisce di colpo |
 | `FluidBreathingDot` | e' `FluidLiveDot`: fermo |
 | overlay (morph), card, dock | nessun controllo esplicito nel codice dell'overlay: usano i token `FluidMotion` |
 

@@ -59,7 +59,6 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Inbox
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidToolbarTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.navigation.FluidNavHost
 import dev.antigravity.fluidengine.ui.navigation.composable
@@ -152,16 +151,17 @@ internal fun ZoomDemo(
   }
 }
 
-/** La griglia: due colonne di card, ognuna sorgente della sua pagina; il tasto «Sposta» della barra apre un foglio. */
+/**
+ * La griglia: due colonne di card, ognuna sorgente della sua pagina; il tasto «Sposta» della barra apre un foglio, che
+ * sale e scende dal basso (M1, 28/11: prima nasceva dal tasto).
+ */
 @Composable
 private fun ZoomGridPage(namespace: FluidGlassNamespace, onOpen: (Int) -> Unit) {
   var sheet by remember { mutableStateOf(false) }
   var moved by remember { mutableStateOf("Nessuno spostamento") }
-  // Il tasto della barra come sorgente: la sua capsula (il gruppo, se ne ha uno) è dove il foglio nasce e rientra.
-  val sheetSource = rememberFluidToolbarTransitionSource(ZoomSheetButton)
   FluidScreen(
     title = "Zoom",
-    subtitle = "Tocca una card: la pagina nasce dalla card e ci torna col dito. «Sposta» apre un foglio dal tasto.",
+    subtitle = "Tocca una card: la pagina nasce dalla card e ci torna col dito. «Sposta» apre un foglio dal basso.",
     toolbar = {
       group("azioni") {
         button("archivia", FluidIcons.Archive, "Archivia", onClick = { moved = "Archiviato" })
@@ -192,7 +192,6 @@ private fun ZoomGridPage(namespace: FluidGlassNamespace, onOpen: (Int) -> Unit) 
     visible = sheet,
     onDismissRequest = { sheet = false },
     paneTitle = "Sposta",
-    source = sheetSource,
   ) {
     ZoomMailboxes(onPick = { box ->
       moved = "Spostato in $box"

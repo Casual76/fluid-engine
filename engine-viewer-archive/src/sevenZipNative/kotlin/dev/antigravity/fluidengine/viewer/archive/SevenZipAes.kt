@@ -8,13 +8,18 @@ import java.io.OutputStream
 internal object SevenZipAes {
   const val available = false
 
-  suspend fun unlock(source: FluidViewerSource, index: ArchiveIndex, password: CharArray): ArchiveIndex =
-    throw ArchiveProblem.Locked.error()
+  suspend fun unlock(
+    source: FluidViewerSource,
+    index: ArchiveIndex,
+    password: CharArray,
+    limits: FluidArchiveLimits = FluidArchiveLimits(),
+  ): ArchiveIndex = throw ArchiveProblem.Locked.error()
 
   suspend fun extract(
     source: FluidViewerSource,
     items: List<ArchiveItem>,
     password: CharArray,
+    limits: FluidArchiveLimits = FluidArchiveLimits(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ): Unit = throw ArchiveProblem.Locked.error()
 }

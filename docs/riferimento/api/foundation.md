@@ -587,10 +587,16 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-foundation/foundation/transfer/FluidTransfer.kt`
 
-- `class FluidTransferDirection private constructor(val name: String)` — Il verso di un trasferimento. Non e' un `enum` (regola 3.11).
+- `class FluidTransferDirection private constructor(val name: String)` — Il verso di un trasferimento, o l'operazione sui file che la riga mostra. Non e' un `enum` (regola 3.11): un verso nuovo non rompe i `when` delle app.
+  - `val network: Boolean get()` — Passa dalla rete: lo scaricamento e il caricamento.
   - `companion object`
     - `val Download: FluidTransferDirection`
     - `val Upload: FluidTransferDirection`
+    - `val Copy: FluidTransferDirection` — Una copia di file o cartelle (F8.33): l'originale resta.
+    - `val Move: FluidTransferDirection` — Uno spostamento (F8.33): alla fine l'originale non c'e' piu'.
+    - `val Compress: FluidTransferDirection` — La creazione di un archivio (F8.33): file e cartelle in uno ZIP, un 7z…
+    - `val Extract: FluidTransferDirection` — L'estrazione di un archivio, tutto o alcune voci (F8.33).
+    - `val all: List<FluidTransferDirection> by lazy` — Tutti i versi.
     - `fun named(name: String): FluidTransferDirection` — Il verso col nome [name] (quello salvato), di serie [Download].
 - `class FluidTransferState private constructor(val name: String)` — Dove sta un trasferimento. Non e' un `enum` (regola 3.11): uno stato nuovo non rompe i `when` delle app.
   - `val active: Boolean get()` — In coda, in corso o in attesa: non e' fermo per scelta e non e' finito.
@@ -605,8 +611,9 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `val Cancelled: FluidTransferState`
     - `val all: List<FluidTransferState> by lazy` — Tutti gli stati.
     - `fun named(name: String): FluidTransferState` — Lo stato col nome [name] (quello salvato), di serie [Queued].
-- `class FluidTransferFailure private constructor(val kind: String, val retryable: Boolean, val code: Int? = null, val message: String? = null)` — Perche' un trasferimento non e' riuscito. [retryable] dice se ha senso riprovare da soli (la rete caduta, un server occupato) o se serve qualcuno (il file non c'e' piu', l'accesso e' negato, il disco e' pieno). Il tasto «Riprova» c'e' sempre.
+- `class FluidTransferFailure private constructor(val kind: String, val retryable: Boolean, val code: Int? = null, val message: String? = null, val phrase: String? = null)` — Perche' un trasferimento non e' riuscito. [retryable] dice se ha senso riprovare da soli (la rete caduta, un server occupato) o se serve qualcuno (il file non c'e' piu', l'accesso e' negato, il disco e' pieno). Il tasto «Riprova» c'e' sempre.
   - `fun withMessage(message: String?): FluidTransferFailure` — Lo stesso genere con un altro testo tecnico.
+  - `fun withPhrase(phrase: String?): FluidTransferFailure` — Lo stesso genere con la frase per la persona [phrase] (F8.33), che la pagina mostra al posto di quella di serie.
   - `companion object`
     - `fun network(message: String? = null): FluidTransferFailure` — La connessione si e' interrotta o non si e' aperta.
     - `fun server(code: Int, message: String? = null): FluidTransferFailure` — Il server ha risposto con un errore suo ([code]): 5xx e 429 si riprovano da soli, gli altri no.
@@ -615,7 +622,13 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `fun storage(message: String? = null): FluidTransferFailure` — Non c'e' spazio, o il file non si scrive o non si legge.
     - `fun integrity(message: String? = null): FluidTransferFailure` — Il file arrivato non e' quello atteso (dimensione o impronta diverse).
     - `fun unknown(message: String? = null): FluidTransferFailure` — Altro.
-    - `fun restore(kind: String, retryable: Boolean, code: Int?, message: String?): FluidTransferFailure` — Rilegge un motivo salvato.
+    - `fun password(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Serve una password, o quella data non e' giusta: si riprova dopo averla chiesta di nuovo.
+    - `fun conflict(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Nella destinazione c'e' gia' un elemento con quel nome, e l'operazione non lo sostituisce.
+    - `fun unsupported(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Il file c'e', ma qui non si sa trattare (un archivio protetto con una cifratura che non si apre qui).
+    - `fun damaged(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Il file e' danneggiato o incompleto.
+    - `fun changed(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Il file e' cambiato da quando l'operazione e' cominciata (una ripresa che trova un altro file).
+    - `fun limit(phrase: String? = null, message: String? = null): FluidTransferFailure` — F8.33 · Supera un limite di sicurezza (un archivio che si gonfia troppo, troppe voci).
+    - `fun restore(kind: String, retryable: Boolean, code: Int?, message: String?, phrase: String? = null): FluidTransferFailure` — Rilegge un motivo salvato; [phrase] la frase per la persona, se era stata salvata.
     - `const val Network: String`
     - `const val Server: String`
     - `const val NotFound: String`
@@ -623,7 +636,13 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val Storage: String`
     - `const val Integrity: String`
     - `const val Unknown: String`
-- `data class FluidTransferItem(val id: String, val title: String, val direction: FluidTransferDirection, val state: FluidTransferState, val bytesDone: Long = 0L, val bytesTotal: Long = -1L, val bytesPerSecond: Long = 0L, val remainingMillis: Long? = null, val subtitle: String? = null, val failure: FluidTransferFailure? = null, val waitingFor: List<FluidConditionReason> = emptyList(), val canForce: Boolean = false, val resumable: Boolean = true, val attempts: Int = 0, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val createdAtMillis: Long = 0L, val finishedAtMillis: Long? = null)` — Un trasferimento come si mostra: la riga della pagina «Trasferimenti», la pillola, la notifica.
+    - `const val Password: String`
+    - `const val Conflict: String`
+    - `const val Unsupported: String`
+    - `const val Damaged: String`
+    - `const val Changed: String`
+    - `const val Limit: String`
+- `data class FluidTransferItem(val id: String, val title: String, val direction: FluidTransferDirection, val state: FluidTransferState, val bytesDone: Long = 0L, val bytesTotal: Long = -1L, val bytesPerSecond: Long = 0L, val remainingMillis: Long? = null, val subtitle: String? = null, val failure: FluidTransferFailure? = null, val waitingFor: List<FluidConditionReason> = emptyList(), val canForce: Boolean = false, val resumable: Boolean = true, val attempts: Int = 0, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val createdAtMillis: Long = 0L, val finishedAtMillis: Long? = null, val filesDone: Int = 0, val filesTotal: Int = -1, val canPause: Boolean = true, val canCancel: Boolean = true)` — Un trasferimento come si mostra: la riga della pagina «Trasferimenti», la pillola, la notifica.
   - `val progress: Float?` — L'avanzamento da 0 a 1, o null se il peso non si sa.
 - `data class FluidTransferOverview(val items: List<FluidTransferItem> = emptyList())` — Tutti i trasferimenti insieme, per la pillola e la notifica: quanti ce ne sono in giro, l'avanzamento complessivo, la velocita' e il tempo che manca.
   - `val active: List<FluidTransferItem> get()` — In coda, in corso o in attesa.

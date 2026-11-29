@@ -16,14 +16,19 @@ internal object SevenZipAes {
   const val available = true
   private const val MaxDecoderMemoryKiB = 64 * 1024
 
-  suspend fun unlock(source: FluidViewerSource, index: ArchiveIndex, password: CharArray): ArchiveIndex =
+  suspend fun unlock(
+    source: FluidViewerSource,
+    index: ArchiveIndex,
+    password: CharArray,
+    limits: FluidArchiveLimits = FluidArchiveLimits(),
+  ): ArchiveIndex =
     read(source, password) { archive, compressedSize ->
-      val budget = ArchiveBudget(compressedSize)
+      val budget = ArchiveBudget(compressedSize, limits)
       val items = mutableListOf<ArchiveItem>()
       var hidden = 0
       for ((ordinal, entry) in archive.entries.withIndex()) {
         currentCoroutineContext().ensureActive()
-        if (ordinal >= ArchiveMaxEntries) throw ArchiveProblem.Limit.error()
+        if (ordinal >= limits.maxEntries) throw ArchiveProblem.Limit.error()
         if (entry.kind == ArchiveKind.File) budget.addEntry(entry.size)
         val item = entry.item(ordinal)
         if (item == null) hidden++ else items += item
@@ -36,11 +41,12 @@ internal object SevenZipAes {
     source: FluidViewerSource,
     items: List<ArchiveItem>,
     password: CharArray,
+    limits: FluidArchiveLimits = FluidArchiveLimits(),
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
   ) {
     if (items.isEmpty()) return
     read(source, password) { archive, compressedSize ->
-      val budget = ArchiveBudget(compressedSize)
+      val budget = ArchiveBudget(compressedSize, limits)
       val metadata = archive.entries.toList()
       // Validate the cumulative size before traversing solid blocks, including entries not being extracted.
       for (entry in metadata) {

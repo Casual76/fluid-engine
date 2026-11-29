@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +78,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidPressGrip
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchNavigation
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.FluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
@@ -178,12 +180,29 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   var sort by rememberSaveable { mutableStateOf(ArchiveSort.Name) }
   var filter by rememberSaveable { mutableStateOf(ArchiveFilter.All) }
   ArchiveRestoresPreview(session)
+  // F8.33 · La selezione e l'impronta del file a cui appartiene sopravvivono alla pagina ricreata (il processo ucciso, la
+  // rotazione); un altro file al loro posto le fa cadere, col percorso aperto, e la pagina lo dice.
+  var savedFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
+  var savedSelection by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+  var savedSelecting by rememberSaveable { mutableStateOf(false) }
+  LaunchedEffect(session) {
+    if (!session.restore(savedFingerprint, savedSelection, savedSelecting)) folder = ""
+    savedFingerprint = session.fingerprint?.encode()
+    snapshotFlow { session.selecting to session.selectedItems.map { it.path } }.collect { (selecting, paths) ->
+      savedSelecting = selecting
+      savedSelection = ArrayList(paths)
+    }
+  }
   val menu = session.pageMenu
   LaunchedEffect(index) {
     if (folder.isNotEmpty() && index.tree.children(folder.substringBeforeLast('/', "")).none { it.path == folder }) folder = ""
   }
   BackHandler(enabled = viewer.active && !viewer.finding && folder.isNotEmpty() && session.preview == null && session.pending == null && menu == null) {
     folder = folder.substringBeforeLast('/', "")
+  }
+  // F8.33 · Il back esce prima dalla selezione, poi dalle cartelle (composto dopo: vince).
+  BackHandler(enabled = viewer.active && session.selecting && session.preview == null && session.pending == null && menu == null) {
+    session.endSelection()
   }
 
   val collator = remember { Collator.getInstance() }
@@ -270,7 +289,13 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
       }
       items(files.size, key = { "entry:${files[it].ordinal}" }) { i ->
         val item = files[i]
-        val open: (() -> Unit)? = if (!session.busy && session.canOpen(item)) ({ session.requestOpen(item) }) else null
+        val open: (() -> Unit)? = when {
+          session.busy -> null
+          // F8.33 · In selezione il tocco sceglie, e solo le voci che si estraggono.
+          session.selecting -> if (session.canChoose(item)) ({ session.toggle(item) }) else null
+          session.canOpen(item) -> ({ session.requestOpen(item) })
+          else -> null
+        }
         // The segments share one silhouette while the list composes only the visible rows.
         FluidListGroup(segment = when {
           files.size == 1 -> FluidGroupSegment.Whole
@@ -372,13 +397,19 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
     }
   }
   val subtitle = listOfNotNull(archiveRowSubtitle(item, preview, locale, today, session.strings), path).joinToString(" · ")
-  val action = if (open == null) Modifier else Modifier.fluidPressable(onClick = open, role = Role.Button,
-    grip = FluidPressGrip.YieldsToScroll)
+  val choosing = session.selecting
+  val chosen = choosing && session.selection.isSelected(item.path)
+  val action = if (open == null) Modifier else Modifier.fluidPressable(onClick = open,
+    role = if (choosing) Role.Checkbox else Role.Button, grip = FluidPressGrip.YieldsToScroll)
   Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).then(action).drawBehind {
     if (selected) drawRect(scheme.primary.copy(alpha = .12f))
-  }.semantics(mergeDescendants = true) { if (selected) this.selected = true }
+  }.semantics(mergeDescendants = true) {
+    if (selected) this.selected = true
+    if (choosing && session.canChoose(item)) this.selected = chosen
+  }.alpha(if (choosing && !session.canChoose(item)) .45f else 1f)
     .padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically) {
+    if (choosing) FluidSelectionMark(chosen, contentDescription = null)
     val thumb = preview?.thumbnail
     Box(Modifier.size(40.dp).clip(ContinuousCornerShape(10.dp)).then(
       if (thumb == null) Modifier.background(archiveFileTileColor(item)) else Modifier),
@@ -437,13 +468,20 @@ private fun ArchiveFolderTile(item: ArchiveItem, count: Int, bytes: Long?, flat:
 private fun ArchiveStatus(session: ArchiveSession) {
   val archive = session.index
   val incomplete = archive.problem
-  val locked = archive.protection == ArchiveProtection.Rar ||
-    (archive.sevenZipFallback && !SevenZipAes.available)
+  val rar = archive.protection == ArchiveProtection.Rar
+  val locked = rar || (archive.sevenZipFallback && !SevenZipAes.available)
   val strings = session.strings
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    session.notice?.let { notice ->
+      FluidListGroup(Modifier.padding(bottom = 8.dp)) {
+        FluidListRow(notice, "", leading = { Icon(FluidIcons.Info, null) }, disclosure = false)
+      }
+    }
     if (locked || incomplete != null || archive.hiddenPaths > 0) {
       FluidListGroup(Modifier.padding(bottom = 8.dp)) {
-        val label = if (locked) strings.protectedArchive
+        // F8.33 · Un RAR protetto lo dice per intero: qui non si apre (il decodificatore non è verificato per la sua
+        // cifratura), e niente si estrae a metà.
+        val label = if (rar) strings.rarProtected else if (locked) strings.protectedArchive
         else incomplete?.let { strings.problem(it) } ?: strings.ignoredPaths
         val note = when {
           locked -> strings.protectedArchiveDetail
@@ -457,6 +495,14 @@ private fun ArchiveStatus(session: ArchiveSession) {
     if (locked || incomplete == ArchiveProblem.Limit) FluidButton(strings.openWith, session::requestOpenOriginal,
       modifier = Modifier.padding(bottom = 8.dp), style = FluidButtonStyle.Tinted, enabled = !session.busy)
     if (session.canUnlockHeaders) FluidButton(strings.enterPassword, session::requestUnlock, enabled = !session.busy)
+    if (session.selecting) {
+      val chosen = session.selectedItems
+      Text(listOfNotNull(strings.selected(chosen.size),
+        chosen.takeIf { it.isNotEmpty() && it.all { item -> item.bytes != null } }?.let { list -> fluidFormatFileSize(list.sumOf { it.bytes ?: 0L }) },
+      ).joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+      if (archive.tree.ambiguous.isNotEmpty()) Text(strings.duplicatesDetail(archive.tree.ambiguous.size),
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     val progress = session.progress
     if (progress != null) {
       LinearProgressIndicator(progress = { progress.completedFiles.toFloat() / progress.totalFiles.coerceAtLeast(1) },

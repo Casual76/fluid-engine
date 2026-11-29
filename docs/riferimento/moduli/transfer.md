@@ -14,6 +14,10 @@ modello di [foundation](foundation.md) (`FluidTransferItem`).
 
 **Apple.** Le sessioni in sottofondo di `URLSession` e gli elenchi di download di Safari e dell'App Store.
 
+**Le operazioni sui file** (Copia, Sposta, Comprimi, Estrai: F8.33) non passano da questa coda: le fa l'app con una coda
+sua e le mostra nella stessa pagina col verso giusto (`FluidTransferDirection.Copy`…, [foundation](foundation.md)). Questa
+coda resta della rete.
+
 **Il primo cliente** è Pampa Store (gli APK delle app, con pausa e ripresa veri); poi MyCloud Gallery (foto e video in
 sottofondo), Fluidify (brani per l'ascolto offline), Universal Converter e Pampa Mail (file e allegati grandi). L'app dice
 **cosa** scaricare, **dove** metterlo e **le credenziali** per farlo; il resto è dell'engine.

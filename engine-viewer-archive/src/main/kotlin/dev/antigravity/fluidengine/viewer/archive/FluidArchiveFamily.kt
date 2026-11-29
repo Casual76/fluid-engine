@@ -5,6 +5,7 @@ import androidx.core.content.FileProvider
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Download
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
@@ -31,28 +32,60 @@ import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** A regular file that the archive can safely offer to the app's extraction destination. [path] is relative. */
-data class FluidArchiveEntry(val path: String, val sizeBytes: Long?)
-
-/** Results written so far by [FluidArchiveExtraction.writeFiles]. Totals exclude links and unsafe entries. */
-data class FluidArchiveProgress(val completedFiles: Int, val totalFiles: Int, val writtenBytes: Long)
+/**
+ * A regular file that the archive can safely offer to the app's extraction destination. [path] is relative.
+ * F8.33: [modifiedAtMillis] the entry's date, if the archive has one; [encrypted] the entry needs the password.
+ */
+data class FluidArchiveEntry(
+  val path: String,
+  val sizeBytes: Long?,
+  val modifiedAtMillis: Long? = null,
+  val encrypted: Boolean = false,
+)
 
 /**
- * The app chooses a destination and owns its I/O policy, collision handling and rollback. Use [writeFiles] once,
- * after choosing the destination, inside the extraction callback. Each output is closed after its file. An error
- * or cancellation can leave partial output in the app's destination. Empty folders are omitted.
+ * Results written so far by [FluidArchiveExtraction.writeFiles]. Totals exclude links and unsafe entries.
+ * F8.33: [current] the entry just finished (written or skipped), where an app records what is left for a resume.
+ */
+data class FluidArchiveProgress(
+  val completedFiles: Int,
+  val totalFiles: Int,
+  val writtenBytes: Long,
+  val current: FluidArchiveEntry? = null,
+)
+
+/**
+ * The app chooses a destination and owns its I/O policy, collision handling and rollback. Use [writeFiles] (or, F8.33,
+ * [writeTo]) once, after choosing the destination, inside the extraction callback. Each output is closed after its file.
+ * Every check that can run first runs before the first output (a protected RAR, the password, the limits, unsafe paths);
+ * an entry that stops halfway is reported to the target ([FluidArchiveTarget.abandoned]), and with [writeFiles] the app
+ * removes it. Empty folders are omitted.
+ *
+ * F8.33: [whole] is true for «Estrai tutto» and false for the entries chosen in the page; [fingerprint] identifies the
+ * file, so the app can save it with the work and reopen the same archive after a resume ([FluidArchive.open] with
+ * `expected`). The request itself is valid only inside the callback.
  */
 class FluidArchiveExtraction internal constructor(
   val files: List<FluidArchiveEntry>,
-  private val copy: suspend (suspend (FluidArchiveEntry) -> OutputStream) -> Unit,
+  val whole: Boolean,
+  val fingerprint: FluidArchiveFingerprint?,
+  private val copy: suspend (FluidArchiveTarget) -> FluidArchiveResult,
 ) {
   private val used = AtomicBoolean()
   private val active = AtomicBoolean(true)
 
   suspend fun writeFiles(openOutput: suspend (FluidArchiveEntry) -> OutputStream) {
-    check(active.get() && used.compareAndSet(false, true)) { "Richiesta di estrazione già conclusa o utilizzata" }
-    copy(openOutput)
+    writeTo(FluidArchiveTarget.streams(openOutput))
   }
+
+  /** F8.33 · Writes [files] to [target] (for instance [FluidArchiveTarget.directory]) and says how it went. */
+  suspend fun writeTo(target: FluidArchiveTarget): FluidArchiveResult {
+    check(active.get() && used.compareAndSet(false, true)) { "Richiesta di estrazione già conclusa o utilizzata" }
+    return copy(target)
+  }
+
+  /** L'app ha davvero scritto (non ha annullato la scelta della destinazione). */
+  internal val started: Boolean get() = used.get()
 
   internal fun finish() { active.set(false) }
 }
@@ -62,18 +95,34 @@ class FluidArchiveExtraction internal constructor(
  * `FluidViewerRegistry.install(FluidArchiveFamily(onExtractAll = …))` when the app offers «Estrai tutto».
  * The callback runs on the UI dispatcher, and [FluidArchiveExtraction.writeFiles] copies on the I/O dispatcher.
  *
+ * F8.33: with `onExtract` the page also lets the person choose entries («Seleziona», then «Estrai 3 voci»): the same
+ * callback receives the chosen entries ([FluidArchiveExtraction.whole] false) and, without `onExtractAll`, «Estrai tutto»
+ * too. The selection and the open folder survive a recreated page; if the file changed meanwhile (its
+ * [FluidArchiveFingerprint]), the page drops them and says so. `limits` are the safety limits ([FluidArchiveLimits]).
+ *
  * @property strings the words of the archive pages (R4): Italian by default.
  */
 class FluidArchiveFamily private constructor(
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
   val strings: FluidArchiveStrings,
+  private val onExtract: (suspend (FluidArchiveExtraction) -> Unit)?,
+  private val limits: FluidArchiveLimits,
+  @Suppress("UNUSED_PARAMETER") marker: Unit,
 ) : FluidViewerFamily {
   @JvmOverloads
-  constructor(onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) : this(onExtractAll, FluidArchiveStrings())
+  constructor(onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) :
+    this(onExtractAll, FluidArchiveStrings(), null, FluidArchiveLimits(), Unit)
 
-  /** An app in another language passes its own [strings] (R4); [onExtractAll] as above. */
-  constructor(strings: FluidArchiveStrings, onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) :
-    this(onExtractAll, strings)
+  /**
+   * An app in another language passes its own [strings] (R4); [onExtractAll] as above. F8.33: [onExtract] for the chosen
+   * entries (and «Estrai tutto» when [onExtractAll] is null), [limits] for the safety limits.
+   */
+  constructor(
+    strings: FluidArchiveStrings,
+    onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null,
+    onExtract: (suspend (FluidArchiveExtraction) -> Unit)? = null,
+    limits: FluidArchiveLimits = FluidArchiveLimits(),
+  ) : this(onExtractAll, strings, onExtract, limits, Unit)
 
   override val id = "archive"
 
@@ -96,9 +145,11 @@ class FluidArchiveFamily private constructor(
   override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? = withContext(Dispatchers.IO) {
     val format = ArchiveFormat.valueOf(request.type.id)
     if (format == ArchiveFormat.Zip && request.source.name.hasDedicatedViewerWithoutModule()) return@withContext null
-    val reader = NativeArchive(request.source, format, strings)
-    val index = reader.index(ArchiveEncoding.Cp437)
-    val session = ArchiveSession(request, format, reader, index, onExtractAll = onExtractAll, strings = strings)
+    val reader = NativeArchive(request.source, format, strings, limits)
+    val index = ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), limits)
+    val fingerprint = archiveFingerprint(request.source, index, revision = null)
+    val session = ArchiveSession(request, format, reader, index, onExtractAll = onExtractAll, strings = strings,
+      onExtract = onExtract, fingerprint = fingerprint, limits = limits)
     val content = archivePageContent(session)
     ArchivePages[content] = session
     FluidViewerOpened(content, session.details) {
@@ -125,6 +176,15 @@ internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Cus
   return FluidViewerContent.Custom(find = find, actions = {
     action("fluid.archive.options", FluidIcons.MoreHoriz, strings.more, placement = FluidToolbarPlacement.BottomBar) {
       buildList {
+        if (session.canSelect && !session.selecting) add(FluidContextAction(strings.select, enabled = !session.busy) {
+          session.startSelection()
+        })
+        if (session.selecting) {
+          val all = session.selectedItems.size == session.index.tree.extractable.size
+          add(FluidContextAction(if (all) strings.deselectAll else strings.selectAll) {
+            if (all) session.clearSelection() else session.selectAll()
+          })
+        }
         add(FluidContextAction(strings.sortTitle) { session.pageMenu = ArchiveMenu.Sort })
         add(FluidContextAction(strings.filterTitle) { session.pageMenu = ArchiveMenu.Filter })
         if (session.format == ArchiveFormat.Zip) add(FluidContextAction(strings.encodingTitle, enabled = !session.busy) {
@@ -133,7 +193,13 @@ internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Cus
         session.request.share?.let { add(FluidContextAction(strings.share, onClick = it)) }
       }
     }
-    if (session.canExport) button("fluid.archive.extract", FluidIcons.Download, strings.extractAll, session::requestExport,
+    if (session.selecting) {
+      button("fluid.archive.done", FluidIcons.Close, strings.done, session::endSelection,
+        placement = FluidToolbarPlacement.BottomBar)
+      val count = session.selectedItems.size
+      button("fluid.archive.extract-selected", FluidIcons.Download, strings.extractSelected(count),
+        session::requestExtractSelected, placement = FluidToolbarPlacement.BottomBar, enabled = !session.busy && count > 0)
+    } else if (session.canExport) button("fluid.archive.extract", FluidIcons.Download, strings.extractAll, session::requestExport,
       placement = FluidToolbarPlacement.BottomBar, enabled = !session.busy)
   }) { ArchivePage(session, this, find) }
 }

@@ -70,6 +70,23 @@ data class FluidArchiveStrings(
   val unsafe: String = "Questa voce non può essere estratta in sicurezza",
   val unreadable: String = "Non è stato possibile leggere il file",
   val noApp: String = "Nessuna app disponibile per questo file",
+  /** F8.33 · Un RAR protetto da password: il decodificatore non è verificato per la sua cifratura, e non si estrae niente. */
+  val rarProtected: String = "Questo archivio RAR protetto non si apre qui",
+  /** F8.33 · Nella destinazione c’è già un elemento con quel nome. */
+  val conflict: String = "C’è già un elemento con questo nome",
+  /** F8.33 · La pagina ricreata (il processo ucciso, la rotazione) trova un altro file al posto di quello lasciato. */
+  val changedSinceLeft: String = "L’archivio è cambiato da quando l’hai lasciato: la selezione è stata tolta.",
+  // F8.33 · La selezione delle voci da estrarre.
+  val select: String = "Seleziona",
+  val done: String = "Fine",
+  val selectAll: String = "Seleziona tutto",
+  val deselectAll: String = "Deseleziona tutto",
+  /** Il titolo della pagina in selezione: quante voci sono scelte. */
+  val selected: (count: Int) -> String = { if (it == 1) "1 voce selezionata" else "$it voci selezionate" },
+  /** Il tasto che estrae le voci scelte. */
+  val extractSelected: (count: Int) -> String = { if (it == 1) "Estrai 1 voce" else "Estrai $it voci" },
+  /** Le voci con lo stesso nome (anche solo per maiuscole) restano fuori dall’estrazione: nessuna cancellerebbe l’altra. */
+  val duplicatesDetail: (count: Int) -> String = { if (it == 1) "1 voce ha lo stesso nome di un’altra e non si estrae." else "$it voci hanno lo stesso nome di altre e non si estraggono." },
   // La riga di un file.
   val link: String = "Collegamento",
   val special: String = "Voce speciale",
@@ -136,6 +153,8 @@ internal fun FluidArchiveStrings.problem(problem: ArchiveProblem): String = when
   ArchiveProblem.Unsafe -> unsafe
   ArchiveProblem.Unreadable -> unreadable
   ArchiveProblem.NoApp -> noApp
+  ArchiveProblem.RarProtected -> rarProtected
+  ArchiveProblem.Conflict -> conflict
 }
 
 /** Il nome di un formato quando la lettura non ne dà uno più preciso. */

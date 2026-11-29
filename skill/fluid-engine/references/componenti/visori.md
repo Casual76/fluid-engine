@@ -274,7 +274,12 @@ Il contatore da 34 dp apre le miniature dei documenti. `officeInfo()` attiva «T
 ODT e RTF e fornisce il sottotitolo del formato. PPTX e ODP hanno «Presenta», che apre le slide a schermo
 pieno. Il codice mette il punto della lingua e il numero di righe nel sottotitolo e offre «Aa», a capo e ricerca.
 L'albero JSON ha righe da 33 dp e la capsula «Albero | Testo». L'archivio aggiunge la ricerca per percorso. Il
-comando «Estrai tutto» usa il callback di destinazione configurato dall'app in `FluidArchiveFamily`. Le righe
+comando «Estrai tutto» usa il callback di destinazione configurato dall'app in `FluidArchiveFamily`; con `onExtract`
+(F8.33) in «•••» c'è anche «Seleziona»: il tocco su una riga la sceglie (il segno a sinistra, le voci che non si
+estraggono attenuate), in basso «Fine» ed «Estrai 3 voci», sotto lo stato «3 voci selezionate · 4,2 MB», e il back esce
+prima dalla selezione. La selezione sopravvive alla pagina ricreata se il file è lo stesso (la sua impronta), se no
+cade e la pagina lo dice; un RAR protetto dice «Questo archivio RAR protetto non si apre qui»
+([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md), «Archivi riapribili e voci scelte»). Le righe
 visibili usano le anteprime di immagini e PDF per gli archivi di dimensione contenuta. Le altre voci hanno
 un'icona colorata per tipo. Il peso compresso e quello estratto condividono l'unità quando è la stessa.
 

@@ -9,18 +9,42 @@ internal const val ArchiveMaxEntries = 10_000
 private const val ExpansionRatio = 200L
 private const val SmallArchiveAllowance = 1024L * 1024
 
-internal class ArchiveBudget(compressedSize: Long?) {
-  val totalLimit = compressedSize?.coerceIn(0, ArchiveTotalLimit / ExpansionRatio + 1)
-    ?.times(ExpansionRatio)?.coerceIn(SmallArchiveAllowance, ArchiveTotalLimit) ?: ArchiveTotalLimit
+/**
+ * F8.33 · I limiti di sicurezza della lettura e dell'estrazione: contro le «zip bomb» (un archivio di pochi KB che si
+ * gonfia in gigabyte, o con milioni di voci). Di serie quelli del visore: al più [maxEntryBytes] per voce (128 MiB),
+ * [maxTotalBytes] in tutto (512 MiB), [maxEntries] voci (10.000), e un rapporto fra estratto e compresso al più
+ * [maxRatio] (200:1) sopra il primo MiB. Si controllano due volte: sui pesi dichiarati, prima di aprire un'uscita, e sui
+ * byte veri, mentre si copiano (un archivio può mentire sul peso di una voce).
+ *
+ * Un'app che estrae file grandi (un video in uno ZIP) alza [maxEntryBytes] e [maxTotalBytes], per esempio fino allo spazio
+ * libero della destinazione; il rapporto resta, perché è quello che ferma una bomba.
+ */
+data class FluidArchiveLimits(
+  val maxEntryBytes: Long = ArchiveEntryLimit,
+  val maxTotalBytes: Long = ArchiveTotalLimit,
+  val maxEntries: Int = ArchiveMaxEntries,
+  val maxRatio: Long = ExpansionRatio,
+) {
+  init {
+    require(maxEntryBytes > 0 && maxTotalBytes > 0 && maxEntries > 0 && maxRatio > 0) {
+      "FluidArchiveLimits: i limiti sono positivi"
+    }
+  }
+}
+
+internal class ArchiveBudget(compressedSize: Long?, private val limits: FluidArchiveLimits = FluidArchiveLimits()) {
+  val totalLimit = compressedSize?.coerceIn(0, limits.maxTotalBytes / limits.maxRatio + 1)
+    ?.times(limits.maxRatio)?.coerceIn(minOf(SmallArchiveAllowance, limits.maxTotalBytes), limits.maxTotalBytes)
+    ?: limits.maxTotalBytes
   private var expanded = 0L
 
   fun addEntry(size: Long) {
-    if (size < 0 || size > ArchiveEntryLimit || size > totalLimit - expanded) throw ArchiveProblem.Limit.error()
+    if (size < 0 || size > limits.maxEntryBytes || size > totalLimit - expanded) throw ArchiveProblem.Limit.error()
     expanded += size
   }
 
   fun checkRead(entryBytes: Long) {
-    if (entryBytes < 0 || entryBytes > ArchiveEntryLimit || entryBytes > totalLimit - expanded) {
+    if (entryBytes < 0 || entryBytes > limits.maxEntryBytes || entryBytes > totalLimit - expanded) {
       throw ArchiveProblem.Limit.error()
     }
   }
@@ -35,7 +59,11 @@ internal enum class ArchiveProblem {
   Changed,
   Unsafe,
   Unreadable,
-  NoApp;
+  NoApp,
+  /** F8.33 · Un RAR protetto: il decodificatore non è verificato per la sua cifratura, quindi non si estrae niente. */
+  RarProtected,
+  /** F8.33 · Nella destinazione c'è già un elemento con quel nome e la regola dice di non sostituirlo. */
+  Conflict;
 
   fun error(cause: Throwable? = null) = ArchiveReadFailure(this, cause)
 }
@@ -86,6 +114,11 @@ internal class ArchiveTree(items: List<ArchiveItem>) {
   private val children: Map<String, List<ArchiveItem>>
   val folderCount: Int get() = folders.size
   val extractable: List<ArchiveItem>
+  /**
+   * F8.33 · I file lasciati fuori da [extractable] perché il loro nome c'è due volte (anche solo per le maiuscole, come
+   * in un disco che non le distingue) o è anche quello di una cartella: estrarne uno cancellerebbe l'altro.
+   */
+  val ambiguous: List<ArchiveItem>
   private val folderBytes = mutableMapOf<String, Long>()
   private val foldersWithUnknownSize = mutableSetOf<String>()
 
@@ -119,6 +152,8 @@ internal class ArchiveTree(items: List<ArchiveItem>) {
       val path = it.path.lowercase(Locale.ROOT)
       it.kind == ArchiveKind.File && path !in folderPaths && ambiguousPaths[path] == 1
     }
+    val offered = extractable.mapTo(HashSet()) { it.ordinal }
+    ambiguous = leaves.filter { it.kind == ArchiveKind.File && it.ordinal !in offered }
   }
 
   fun children(path: String): List<ArchiveItem> = children[path].orEmpty()

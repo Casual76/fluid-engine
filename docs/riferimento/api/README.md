@@ -11,7 +11,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
 | [Barre di navigazione e di azione](barre.md) | 21 | 294 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 57 | 500 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 57 | 503 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 14 | 171 |
@@ -22,12 +22,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Vetro](vetro.md) | 33 | 267 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
 | [Tema, forma, tipo](tema.md) | 11 | 151 |
-| [Icone (FluidIcons)](icone.md) | 5 | 217 |
+| [Icone (FluidIcons)](icone.md) | 5 | 218 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 70 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 30 |
-| [engine-foundation](foundation.md) | 28 | 408 |
+| [engine-foundation](foundation.md) | 28 | 410 |
 | [engine-storage](storage.md) | 4 | 30 |
 | [engine-net](net.md) | 4 | 32 |
 | [engine-config](config.md) | 1 | 10 |
@@ -38,7 +38,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 10 | 125 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 41 | 315 |
+| [engine-viewer](viewer.md) | 43 | 348 |
 | [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |

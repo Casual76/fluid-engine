@@ -51,6 +51,7 @@ diviso, il titolo selettore e la regola dello stesso posto sono **provvisori**: 
 | «Offline · 3 modifiche in attesa» sopra il contenuto, poi «Di nuovo in linea · sincronizzo», e via | `FluidConnectionCapsule(online, status, onSyncNow = …)` (F8.20) |
 | la pillola che dice «Offline» | `FluidActivity.offline(pending, onSyncNow = …)` (F8.20) |
 | la pagina «Trasferimenti» e la sua riga | `FluidTransfersPage(items, controls)`, `FluidTransferRow(item, controls)` (F8.20) |
+| una copia, uno spostamento, una compressione o un'estrazione dell'app nella stessa pagina | `FluidTransferItem(…, direction = FluidTransferDirection.Extract, filesDone = 3, filesTotal = 12, canPause = …)` (F8.33) |
 | i trasferimenti nella pillola, con l'esito alla fine | `FluidTransferActivity(attivita, overview, controls, onOpen = …)` (F8.20) |
 | un'azione con le sue varianti in un vetro solo | `split(id, text, onClick, menu = { … })`, `FluidSplitButton(…)` |
 | il titolo che apre la scelta dell'account o della località | `title(mode, menu = { … })` o `title(mode, panel = { … })` |
@@ -799,6 +800,18 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
 - **Ferma, una frase sola** (F8.20b): «In pausa · 12,7 MB di 48 MB», «Aspetto il Wi-Fi · Rete a consumo», «Non riuscito ·
   Il server non risponde (503)», «Completato · 48 MB», che si tronca invece di accavallarsi (sul Tab S9 due testi affiancati
   si sovrapponevano); mentre corre, i numeri che scorrono e il passo che cede lo spazio.
+- **Le operazioni sui file** (F8.33, E-12 di Pampa Archive): oltre allo scaricare e al caricare, **Copia, Sposta,
+  Comprimi ed Estrai**, che un'app fa con una coda sua (`FluidTransferControls`) e mostra qui. Ognuna ha la sua icona
+  (`fluidTransferIcon`: `ContentCopy`, `DriveFileMove`, `FolderZip`, `Unarchive`) e le sue parole scritte per intero, col
+  genere giusto (`FluidTransferOperationLabels`: «Estrazione · 42%» mentre corre, «Copia · In pausa · 2 di 5 file · 12,7 MB
+  di 48 MB», «Compressione completata · 12 file · 48 MB», «Spostamento non riuscito · C'è già un elemento con lo stesso
+  nome»). Mentre corre il nome dell'operazione sta fermo davanti ai numeri che scorrono; i file contati (`filesDone` di
+  `filesTotal`) vengono prima dei byte. **Pausa e annulla dove hanno senso**: senza `canPause` il tasto della riga è
+  «Annulla» (uno spostamento nello stesso disco non si ferma a metà), senza `canCancel` non c'è nemmeno quello, e
+  TalkBack offre solo le azioni che ci sono; la pillola lo stesso. **L'errore leggibile**: la frase dell'app
+  (`FluidTransferFailure.withPhrase`, o `FluidArchiveException.transferFailure()` per un archivio) vince su quella di serie,
+  e ci sono i generi nuovi (password, nome già usato, non si apre qui, danneggiato, cambiato, oltre i limiti). Le righe di
+  scaricamento e caricamento non cambiano di una virgola.
 - Le parole in `FluidTransferLabels` (italiano, `english()`), da `LocalFluidTransferLabels`; le frasi di una riga sono pure
   (`fluidTransferPhrases`, con la riga ferma in `line`).
 

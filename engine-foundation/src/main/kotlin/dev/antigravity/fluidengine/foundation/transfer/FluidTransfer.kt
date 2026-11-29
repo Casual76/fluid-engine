@@ -7,8 +7,19 @@ import dev.antigravity.fluidengine.foundation.FluidConditionReason
 // `SyncStatus`: l'interfaccia non deve tirarsi dentro il modulo che parla di rete e di WorkManager, e un'app che fa i
 // trasferimenti a modo suo puo' usare la stessa pagina.
 
-/** Il verso di un trasferimento. Non e' un `enum` (regola 3.11). */
+/**
+ * Il verso di un trasferimento, o l'operazione sui file che la riga mostra. Non e' un `enum` (regola 3.11): un verso
+ * nuovo non rompe i `when` delle app.
+ *
+ * - [Download], [Upload]: dalla rete e verso la rete (F8.20; la coda di `engine-transfer` fa solo questi);
+ * - [Copy], [Move], [Compress], [Extract] (F8.33, E-12 di Pampa Archive): le operazioni lunghe sui file che un'app fa con
+ *   una coda sua e mostra nella stessa pagina «Trasferimenti», con la loro icona e le loro parole. Non usano la rete
+ *   ([network] falso): per loro l'attesa del Wi-Fi non c'entra, ma la pausa, l'annullamento e l'errore leggibile si.
+ */
 class FluidTransferDirection private constructor(val name: String) {
+  /** Passa dalla rete: lo scaricamento e il caricamento. */
+  val network: Boolean get() = this == Download || this == Upload
+
   override fun equals(other: Any?): Boolean = other is FluidTransferDirection && other.name == name
   override fun hashCode(): Int = name.hashCode()
   override fun toString(): String = "FluidTransferDirection($name)"
@@ -17,8 +28,23 @@ class FluidTransferDirection private constructor(val name: String) {
     val Download: FluidTransferDirection = FluidTransferDirection("download")
     val Upload: FluidTransferDirection = FluidTransferDirection("upload")
 
+    /** Una copia di file o cartelle (F8.33): l'originale resta. */
+    val Copy: FluidTransferDirection = FluidTransferDirection("copy")
+
+    /** Uno spostamento (F8.33): alla fine l'originale non c'e' piu'. */
+    val Move: FluidTransferDirection = FluidTransferDirection("move")
+
+    /** La creazione di un archivio (F8.33): file e cartelle in uno ZIP, un 7z… */
+    val Compress: FluidTransferDirection = FluidTransferDirection("compress")
+
+    /** L'estrazione di un archivio, tutto o alcune voci (F8.33). */
+    val Extract: FluidTransferDirection = FluidTransferDirection("extract")
+
+    /** Tutti i versi. */
+    val all: List<FluidTransferDirection> by lazy { listOf(Download, Upload, Copy, Move, Compress, Extract) }
+
     /** Il verso col nome [name] (quello salvato), di serie [Download]. */
-    fun named(name: String): FluidTransferDirection = if (name == Upload.name) Upload else Download
+    fun named(name: String): FluidTransferDirection = all.firstOrNull { it.name == name } ?: Download
   }
 }
 
@@ -66,20 +92,29 @@ class FluidTransferState private constructor(val name: String) {
  * c'e' sempre.
  *
  * Non e' un `enum` (regola 3.11): [kind] e' il genere, [code] il codice HTTP quando c'e', [message] il testo tecnico.
+ *
+ * **La frase per la persona** (F8.33): [phrase], se c'e', e' gia' scritta nella lingua dell'app e la pagina la mostra
+ * cosi' com'e' al posto della frase di serie del genere. Serve quando chi fa l'operazione sa dire meglio cosa e' successo
+ * («Questo archivio RAR protetto non si apre qui», dalle parole del visore degli archivi). [message] resta il testo
+ * tecnico, per i registri, e non si mostra mai.
  */
 class FluidTransferFailure private constructor(
   val kind: String,
   val retryable: Boolean,
   val code: Int? = null,
   val message: String? = null,
+  val phrase: String? = null,
 ) {
   override fun equals(other: Any?): Boolean =
-    other is FluidTransferFailure && other.kind == kind && other.code == code && other.message == message
-  override fun hashCode(): Int = (kind.hashCode() * 31 + (code ?: 0)) * 31 + (message?.hashCode() ?: 0)
+    other is FluidTransferFailure && other.kind == kind && other.code == code && other.message == message && other.phrase == phrase
+  override fun hashCode(): Int = ((kind.hashCode() * 31 + (code ?: 0)) * 31 + (message?.hashCode() ?: 0)) * 31 + (phrase?.hashCode() ?: 0)
   override fun toString(): String = "FluidTransferFailure($kind${code?.let { ", $it" } ?: ""}${message?.let { ", $it" } ?: ""})"
 
   /** Lo stesso genere con un altro testo tecnico. */
-  fun withMessage(message: String?): FluidTransferFailure = FluidTransferFailure(kind, retryable, code, message)
+  fun withMessage(message: String?): FluidTransferFailure = FluidTransferFailure(kind, retryable, code, message, phrase)
+
+  /** Lo stesso genere con la frase per la persona [phrase] (F8.33), che la pagina mostra al posto di quella di serie. */
+  fun withPhrase(phrase: String?): FluidTransferFailure = FluidTransferFailure(kind, retryable, code, message, phrase)
 
   companion object {
     /** La connessione si e' interrotta o non si e' aperta. */
@@ -104,9 +139,33 @@ class FluidTransferFailure private constructor(
     /** Altro. */
     fun unknown(message: String? = null): FluidTransferFailure = FluidTransferFailure(Unknown, true, null, message)
 
-    /** Rilegge un motivo salvato. */
-    fun restore(kind: String, retryable: Boolean, code: Int?, message: String?): FluidTransferFailure =
-      FluidTransferFailure(kind, retryable, code, message)
+    /** F8.33 · Serve una password, o quella data non e' giusta: si riprova dopo averla chiesta di nuovo. */
+    fun password(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Password, false, null, message, phrase)
+
+    /** F8.33 · Nella destinazione c'e' gia' un elemento con quel nome, e l'operazione non lo sostituisce. */
+    fun conflict(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Conflict, false, null, message, phrase)
+
+    /** F8.33 · Il file c'e', ma qui non si sa trattare (un archivio protetto con una cifratura che non si apre qui). */
+    fun unsupported(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Unsupported, false, null, message, phrase)
+
+    /** F8.33 · Il file e' danneggiato o incompleto. */
+    fun damaged(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Damaged, false, null, message, phrase)
+
+    /** F8.33 · Il file e' cambiato da quando l'operazione e' cominciata (una ripresa che trova un altro file). */
+    fun changed(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Changed, false, null, message, phrase)
+
+    /** F8.33 · Supera un limite di sicurezza (un archivio che si gonfia troppo, troppe voci). */
+    fun limit(phrase: String? = null, message: String? = null): FluidTransferFailure =
+      FluidTransferFailure(Limit, false, null, message, phrase)
+
+    /** Rilegge un motivo salvato; [phrase] la frase per la persona, se era stata salvata. */
+    fun restore(kind: String, retryable: Boolean, code: Int?, message: String?, phrase: String? = null): FluidTransferFailure =
+      FluidTransferFailure(kind, retryable, code, message, phrase)
 
     const val Network: String = "network"
     const val Server: String = "server"
@@ -115,6 +174,12 @@ class FluidTransferFailure private constructor(
     const val Storage: String = "storage"
     const val Integrity: String = "integrity"
     const val Unknown: String = "unknown"
+    const val Password: String = "password"
+    const val Conflict: String = "conflict"
+    const val Unsupported: String = "unsupported"
+    const val Damaged: String = "damaged"
+    const val Changed: String = "changed"
+    const val Limit: String = "limit"
   }
 }
 
@@ -133,6 +198,11 @@ class FluidTransferFailure private constructor(
  *   da capo.
  * @param attempts i tentativi fatti dopo un errore.
  * @param wifiOnly, chargingOnly i vincoli scelti per questo trasferimento.
+ * @param filesDone, filesTotal per un'operazione su piu' file (F8.33: una copia, un'estrazione) quanti sono fatti e
+ *   quanti in tutto; [filesTotal] -1 se non si conta per file. La riga dice «3 di 12 file» prima dei byte.
+ * @param canPause la pausa ha senso (F8.33): falso per un'operazione che non si ferma a meta' (uno spostamento nello
+ *   stesso disco, che e' un cambio di nome). Senza, la riga non offre «Pausa».
+ * @param canCancel si puo' annullare (F8.33): falso per un'operazione che, cominciata, va finita.
  */
 data class FluidTransferItem(
   val id: String,
@@ -153,6 +223,10 @@ data class FluidTransferItem(
   val chargingOnly: Boolean = false,
   val createdAtMillis: Long = 0L,
   val finishedAtMillis: Long? = null,
+  val filesDone: Int = 0,
+  val filesTotal: Int = -1,
+  val canPause: Boolean = true,
+  val canCancel: Boolean = true,
 ) {
   /** L'avanzamento da 0 a 1, o null se il peso non si sa. */
   val progress: Float?

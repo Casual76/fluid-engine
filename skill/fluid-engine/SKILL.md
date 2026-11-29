@@ -133,12 +133,14 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | «Offline · 3 modifiche in attesa» sopra il contenuto, o sapere se c'è internet senza falsi allarmi (Wi-Fi d'albergo, VPN, micro-cadute) | `componenti/elementi-dinamici.md` («La capsula della rete») e `moduli/net.md` |
 | non scaricare un file grande con la rete a consumo, il risparmio dati, la batteria scarica o il telefono caldo, con «Fallo comunque» | `moduli/foundation.md` («Le condizioni del telefono») e `moduli/net.md` |
 | scaricare o caricare file grandi con pausa e ripresa, anche con l'app chiusa, e la pagina «Trasferimenti» | `moduli/transfer.md` (opt-in) e `componenti/elementi-dinamici.md` |
+| copiare, spostare, comprimere o estrarre file con la coda dell'app, mostrati nella pagina «Trasferimenti» con la loro icona, le parole giuste e «Annulla» dove la pausa non ha senso | `componenti/elementi-dinamici.md` (la sezione della pagina «Trasferimenti»), il modello in `moduli/foundation.md` |
 | il visore di un file a tutto schermo (foto, video, audio, PDF, testo, sconosciuto): rotta, ritorno nella miniatura, barre al tocco, pannello info, strumenti | `componenti/visori.md` |
 | aprire un PDF, un file di testo o di codice, una GIF animata o un video nel visore di file (decodificare, non solo mostrare) | `moduli/viewer.md` (opt-in) |
 | sfogliare le cartelle e scegliere file (i file dell'app, una cartella del telefono, Drive), con i recenti; un PDF di migliaia di pagine senza scatti; un file che si riapre dove lo si era lasciato | `moduli/files.md` (opt-in); il bilancio e la ripresa: `componenti/visori.md` |
 | scansionare un documento con la fotocamera (il foglio trovato dal vivo, lo scatto da solo, la fila delle pagine, il PDF) | `moduli/scan.md` (opt-in) |
 | leggere, selezionare, copiare e cercare il testo in una foto o in un PDF scansito («Leggi testo», come Testo attivo) | `moduli/viewer-famiglie.md`, «engine-viewer-ocr» (opt-in) |
 | aprire un DOCX, un foglio, uno ZIP, un Markdown o un JSON, un EPUB, un HEIC, un SVG, un font, un modello 3D; quanto pesa ogni modulo | `moduli/viewer-famiglie.md` (opt-in) |
+| estrarre un archivio, tutto o alcune voci, anche in un Worker dopo che il processo è stato ucciso, controllando che il file sia lo stesso (zip slip, zip bomb, nomi doppi, RAR protetti) | `moduli/viewer-famiglie.md`, «Archivi riapribili e voci scelte» (opt-in) |
 | cercare nei dati dell'app con un indice (errori di battitura, accenti, plurali, pezzi evidenziati, risultati per tipo), anche per significato; «Cerca in Pampa» fra le app | `moduli/search.md` (opt-in) |
 | tasti, segmentato, chip, campo di testo, campo a gettoni (destinatari, etichette), avatar come azione della barra | `componenti/controlli.md` |
 | interruttore, cursore, scrubber, cursore a due maniglie, ruota di iOS (anche durata e ora), ghiera a righello (i controlli a gesto) | `componenti/controlli-gesto.md` |

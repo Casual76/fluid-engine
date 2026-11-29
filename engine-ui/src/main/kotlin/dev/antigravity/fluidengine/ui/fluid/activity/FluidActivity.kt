@@ -361,6 +361,8 @@ data class FluidActivity(
       onCancel: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
       labels: FluidActivityLabels = FluidActivityLabels(),
+      /** F8.33 · L'icona dell'operazione (Copia, Sposta, Comprimi, Estrai); null: la nuvola del verso. */
+      icon: ImageVector? = null,
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Transfer, progress = progress,
       title = title ?: if (upload) labels.upload else labels.download,
@@ -368,7 +370,7 @@ data class FluidActivity(
         fluidActivityPauseAction(paused, onPause, onResume, labels),
         onCancel?.let { FluidActivityAction(labels.cancel, it, FluidIcons.Close, destructive = true) },
       ),
-      detail = detail, paused = paused, icon = if (upload) FluidIcons.CloudUpload else FluidIcons.CloudDownload, onOpen = onOpen,
+      detail = detail, paused = paused, icon = icon ?: if (upload) FluidIcons.CloudUpload else FluidIcons.CloudDownload, onOpen = onOpen,
     )
 
     /**

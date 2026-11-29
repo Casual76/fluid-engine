@@ -115,13 +115,61 @@ Le attese della ricerca, per arm64 (`visori-2.md`), contro la misura: archivi 2,
 
 ## engine-viewer-archive
 
-**Cosa apre.** Con libarchive (`me.zhanghai.android.libarchive` 1.1.7, libarchive 3.8.8): ZIP (anche AES), 7z, RAR 4 e 5, TAR e i compressi. La pagina di «D · Mix»: la tinta leggera, le cartelle come tessere di vetro, i file in un gruppo pieno, il percorso delle cartelle annidate, l'ordinamento e i filtri. **Un file dentro si apre col suo preset** attraverso lo stesso registro (un PDF a pagine, un'immagine, un DOCX se c'è Office, altrimenti lo sconosciuto con «Apri con…»), e Indietro torna nella cartella, alla stessa posizione. I 7z cifrati passano da Commons Compress e XZ (il ripiego si toglie con `-PfluidArchiveSevenZipAes=false`); un RAR cifrato dice «Archivio protetto» con «Apri con…»; un archivio danneggiato tiene le voci lette, con l'avviso.
+**Cosa apre.** Con libarchive (`me.zhanghai.android.libarchive` 1.1.7, libarchive 3.8.8): ZIP (anche AES), 7z, RAR 4 e 5, TAR e i compressi. La pagina di «D · Mix»: la tinta leggera, le cartelle come tessere di vetro, i file in un gruppo pieno, il percorso delle cartelle annidate, l'ordinamento e i filtri. **Un file dentro si apre col suo preset** attraverso lo stesso registro (un PDF a pagine, un'immagine, un DOCX se c'è Office, altrimenti lo sconosciuto con «Apri con…»), e Indietro torna nella cartella, alla stessa posizione. I 7z cifrati passano da Commons Compress e XZ (il ripiego si toglie con `-PfluidArchiveSevenZipAes=false`); un RAR cifrato dice **«Questo archivio RAR protetto non si apre qui»** con «Apri con…» (F8.33); un archivio danneggiato tiene le voci lette, con l'avviso.
 
 **API.** `FluidArchiveFamily(onExtractAll)`: «Estrai tutto» c'è solo se l'app passa la callback, che riceve una `FluidArchiveExtraction` (le voci `FluidArchiveEntry`, `writeFiles` con l'avanzamento `FluidArchiveProgress`; solo i file regolari con percorso relativo). `fluidArchiveViewerInfo()` per il pannello (con la versione di libarchive); `FluidArchiveLicenses`. Un `FileProvider` del modulo, non esportato, concede la sola lettura delle anteprime mandate fuori su richiesta.
 
-**Le parole** (R4) stanno in `FluidArchiveStrings`, italiane di serie: la pagina, «•••», gli avvisi e gli errori, la password, le righe dei file e il pannello. Un'app in un'altra lingua installa `FluidArchiveFamily(strings = FluidArchiveStrings(…), onExtractAll = …)`; le sigle dei formati, delle compressioni e delle codifiche non si traducono. Le misure del testo vengono dalla scala del tema: nella riga di un file 17 sp il nome, 15 sp la riga sotto e 13 sp la dimensione, come le altre liste.
+### Archivi riapribili e voci scelte (F8.33, E-06 di Pampa Archive)
 
-**Sicurezza e limiti.** Niente percorsi assoluti né con `..` (zip slip); i collegamenti simbolici e gli hard link si vedono ma restano inattivi; anteprima al più 128 MiB per voce, lettura complessiva al più 512 MiB e 10.000 voci, rapporto al più 200:1 sopra 1 MiB, controllato durante la copia (zip bomb); la cache usa nomi casuali. Uno ZIP senza nomi Unicode parte in CP437, e il selettore offre Shift-JIS e UTF-8. Il ripiego 7z decodifica al più 64 MiB, con AES al più 2^24 iterazioni; un 7z cifrato che non si legge nemmeno senza password (tronco, intestazione rovinata) dice «Archivio danneggiato» invece di richiedere la password, mentre un errore dentro i dati cifrati resta «password sbagliata», come in 7-Zip (R2).
+La richiesta di `onExtractAll` vale solo dentro la callback, mentre la pagina è aperta. Un'app di archivi deve poter
+**riprendere un'estrazione dopo che il processo è stato ucciso** (in un Worker o alla pagina ricreata), **estrarre solo
+alcune voci** e **accorgersi se intanto il file è cambiato**. Per questo:
+
+| ho bisogno di… | uso |
+|---|---|
+| scegliere le voci nella pagina («Seleziona», il segno sulle righe, «Estrai 3 voci») | `FluidArchiveFamily(strings, onExtract = { richiesta -> … })`: la stessa callback riceve le scelte (`richiesta.whole` falso) e, senza `onExtractAll`, anche «Estrai tutto» |
+| scrivere le voci in una cartella del disco senza file a metà | `richiesta.writeTo(FluidArchiveTarget.directory(cartella, FluidArchiveConflict.Rename))` |
+| aprire un archivio fuori dalla pagina (un Worker, una ripresa) | `FluidArchive.open(context, uri, nome, expected = impronta)` (anche `open(file)` e `open(source)`), poi `extract(voci, password, target) { avanzamento -> … }` |
+| sapere se è ancora lo stesso file | `archivio.fingerprint.encode()` da salvare col lavoro; alla ripresa `FluidArchiveFingerprint.decode(…)` come `expected`: un altro file è `FluidArchiveException` con `FluidArchiveProblem.Changed` |
+| chiedere la password solo se serve | `archivio.needsPassword(voci)`, `checkPassword(…)`; un 7z con l'elenco cifrato: `needsPasswordToList` e `unlock(…)` |
+| alzare i limiti per un file grande ma onesto | `FluidArchiveLimits(maxEntryBytes = …, maxTotalBytes = …)` (il rapporto `maxRatio` resta: è lui che ferma le bombe) |
+| l'errore nella pagina «Trasferimenti» | `errore.transferFailure()`: il genere (`password`, `unsupported`, `damaged`, `changed`, `limit`, `conflict`) con la frase dell'archivio |
+
+```kotlin
+// Nella pagina: le voci scelte, con l'impronta per la ripresa.
+FluidViewerRegistry.install(FluidArchiveFamily(FluidArchiveStrings(), onExtract = { richiesta ->
+  val lavoro = coda.nuovaEstrazione(richiesta.files, richiesta.fingerprint?.encode())   // l'app salva cosa resta
+  richiesta.writeTo(FluidArchiveTarget.directory(cartella))
+}))
+// Alla ripresa, in un Worker: lo stesso file o niente, e la password si chiede di nuovo (non si salva mai).
+FluidArchive.open(context, uri, nome, expected = FluidArchiveFingerprint.decode(lavoro.impronta)).use { archivio ->
+  val restanti = archivio.entries.filter { it.path in lavoro.daFare }
+  archivio.extract(restanti, password, FluidArchiveTarget.directory(cartella)) { passo -> lavoro.fatta(passo.current) }
+}
+```
+
+- **L'impronta** (`FluidArchiveFingerprint`): la revisione dell'app (un ETag, la versione di un documento nel cloud), il
+  peso e la data quando si sanno (la data dalla sorgente: `FluidViewerSource.modifiedAtMillis()`, dal disco o dalla
+  colonna `last_modified` del provider), e sempre un'impronta SHA-256 dell'elenco e dei primi e ultimi 64 KiB del file:
+  negli ZIP e nei 7z lì stanno i CRC delle voci, quindi un contenuto cambiato a parità di peso e di data si vede. Una data
+  che il provider non dice più non basta a dire «cambiato»; un'impronta diversa sì.
+- **La pagina ricreata** (il processo ucciso, la rotazione) salva la selezione, il fatto di essere in selezione e
+  l'impronta nel suo stato (`rememberSaveable`); con lo stesso file li rimette, con un altro li lascia cadere col
+  percorso aperto e lo dice in cima: «L'archivio è cambiato da quando l'hai lasciato: la selezione è stata tolta.». La
+  password non si salva mai: dopo una ripresa si chiede di nuovo.
+- **Niente a metà.** Tutto ciò che si controlla senza un'uscita si controlla prima della prima (e prima di chiamare la
+  callback dell'app, che altrimenti sceglierebbe una destinazione per niente): il RAR protetto, la password che manca
+  (`PasswordNeeded`) o è sbagliata (provata su una voce cifrata sola, la più piccola), i limiti sui pesi dichiarati, le
+  voci che non ci sono più. Una voce che si ferma a metà (un errore, un annullamento) va a `FluidArchiveTarget.abandoned`;
+  la cartella di serie scrive ogni voce in un file nascosto accanto (`.nome.….fluid-part`) e la rinomina solo intera,
+  rimette la data della voce, e alla ripresa toglie i pezzi lasciati da un processo ucciso.
+- **I RAR protetti** non si estraggono: libarchive non decifra i RAR e nessun decodificatore qui è verificato per la loro
+  cifratura. La pagina e `FluidArchive` lo dicono per intero (`FluidArchiveProblem.RarProtected`) senza aprire un'uscita.
+  ZIP cifrati (ZipCrypto e AES, libarchive) e 7z cifrati (Commons Compress) restano quelli provati sul dispositivo.
+
+**Le parole** (R4) stanno in `FluidArchiveStrings`, italiane di serie: la pagina, «•••», gli avvisi e gli errori, la password, le righe dei file e il pannello, e dalla F8.33 la selezione (`select`, `done`, `selectAll`, `deselectAll`, `selected`, `extractSelected`, `duplicatesDetail`) e i motivi nuovi (`rarProtected`, `conflict`, `changedSinceLeft`). Un'app in un'altra lingua installa `FluidArchiveFamily(strings = FluidArchiveStrings(…), onExtractAll = …)`; le sigle dei formati, delle compressioni e delle codifiche non si traducono. Le misure del testo vengono dalla scala del tema: nella riga di un file 17 sp il nome, 15 sp la riga sotto e 13 sp la dimensione, come le altre liste.
+
+**Sicurezza e limiti.** Niente percorsi assoluti né con `..` (zip slip); i collegamenti simbolici e gli hard link si vedono ma restano inattivi; anteprima al più 128 MiB per voce, lettura complessiva al più 512 MiB e 10.000 voci, rapporto al più 200:1 sopra 1 MiB, controllato durante la copia (zip bomb); la cache usa nomi casuali. **Dalla F8.33 l'estrazione non si fida del decodificatore** (`ArchiveGuard` e `ArchiveExtractor` in `ArchiveExtractor.kt`, uno per la pagina e per `FluidArchive`): l'elenco si ripulisce di nuovo dai percorsi non sicuri; le voci con lo stesso nome (anche solo per le maiuscole, come su un disco che non le distingue) o col nome di una cartella restano fuori tutte e due e si contano (`skippedDuplicates`, la riga in selezione); prima della prima uscita si rifanno i conti sui pesi dichiarati; mentre si copia, un'uscita sorvegliata (`GuardedOutput`) ferma la voce che supera il peso che dichiara (un archivio che mente è «danneggiato») o i limiti (una bomba senza peso dichiarato); la cartella di serie ricontrolla che il percorso resti dentro anche seguendo i collegamenti che ci sono già. I limiti si cambiano con `FluidArchiveLimits` (`FluidArchiveFamily(…, limits = …)`, `FluidArchive.open(…, limits = …)`). Uno ZIP senza nomi Unicode parte in CP437, e il selettore offre Shift-JIS e UTF-8. Il ripiego 7z decodifica al più 64 MiB, con AES al più 2^24 iterazioni; un 7z cifrato che non si legge nemmeno senza password (tronco, intestazione rovinata) dice «Archivio danneggiato» invece di richiedere la password, mentre un errore dentro i dati cifrati resta «password sbagliata», come in 7-Zip (R2).
 
 **La dipendenza nativa.** L'AAR Maven dichiara `minCompileSdk=37`, mentre l'engine compila con SDK 36: il modulo verifica l'impronta dell'AAR (`prepareLibarchive`), include i binari JNI intatti e controlla i riferimenti contro `android.jar` 36 (`checkLibarchiveAndroidApi36`). Va tolto quando l'engine compilerà con SDK 37.2.
 

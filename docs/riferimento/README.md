@@ -71,7 +71,7 @@ configura ferma tutto il build). Tutto sotto `dev.antigravity.fluidengine.*`. De
 | `engine-ai-bridge` | tool federati fra app (ContentProvider che verifica la firma di chi chiama) | `moduli/ai-bridge.md` |
 | `engine-ai-mcp` | i connettori MCP: gli strumenti di un server come `AiTool` caricati solo quando servono, l'accesso con l'account (OAuth con PKCE), i gettoni cifrati, le difese sulle descrizioni e sui risultati, la pagina «Connettori» (**opt-in**, dalla 4.0) | `moduli/ai-mcp.md` |
 | `engine-ai-memory` | la memoria di PampAI (una sola col profilo): ricordi cifrati con fonte, data e scadenza, la domanda «Vuoi che lo ricordi?» o «Ricorda da solo», l'estrattore dopo i turni, il più recente che vince e lo dice, Annulla, la revoca e le esclusioni, la pertinenza col tetto di gettoni, i ricordi delle altre app, la memoria e il profilo di prima (**opt-in**, solo PampAI; i tipi in `engine-ai`, la card e la pagina in `engine-ai-ui`) | `moduli/ai-memory.md` |
-| `engine-vault` | la cassaforte: valori, file e DataStore cifrati col Keystore, sezioni all'impronta che si richiudono da sole, i byte sigillati dell'account (**opt-in**, dalla 4.0) | `moduli/vault.md` |
+| `engine-vault` | la cassaforte: valori, file e DataStore cifrati col Keystore, sezioni all'impronta che si richiudono da sole, i byte sigillati dell'account, i file letti a pezzi e col descrittore per i visori, che si fermano quando la sezione si chiude (**opt-in**, dalla 4.0) | `moduli/vault.md` |
 | `engine-security` | il blocco dell'app con l'impronta, la schermata di vetro, il PIN dell'app, il contenuto protetto, l'anteprima oscurata nelle recenti (**opt-in**, dalla 4.0) | `moduli/security.md` |
 | `engine-qr` | il QR di «Mostra come QR» nel foglio di condivisione, con ZXing core (**opt-in**, dalla 4.0) | `moduli/qr.md` |
 | `engine-share-in` | gli arrivi da altre app: le forme di Android lette in un modo solo, la copia subito con tetto, il foglio sopra l'app di partenza (**opt-in**, dalla 4.0) | `moduli/share-in.md` |
@@ -171,7 +171,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | un orologio | `moduli/wear.md` |
 | una Tile o una complicazione dell'orologio, uno stato del telefono mostrato al polso ad app chiusa, un evento del polso con la ricevuta | `moduli/wear.md` («Tile e complicazioni»), `moduli/wear-sync.md` |
 | far scoprire i widget dell'app con l'anteprima vera e «Aggiungi alla Home» | `moduli/widget.md`, «La vetrina dei widget» |
-| cifrare una password, un file, un DataStore; una cartella che si apre con l'impronta e si richiude da sola; il caso «chiave non più valida» | `moduli/vault.md` (opt-in) |
+| cifrare una password, un file, un DataStore; una cartella che si apre con l'impronta e si richiude da sola; il caso «chiave non più valida»; leggere un file cifrato a pezzi o aprirlo nei visori (PDF, foto, video) senza copie in chiaro | `moduli/vault.md` (opt-in) |
 | bloccare l'app con l'impronta al rientro, il PIN dell'app, un album o le note che restano chiusi, l'anteprima nelle recenti | `moduli/security.md` (opt-in) |
 | un assistente IA | `ai.md`, `moduli/ai-provider.md`, `ai-orchestrator.md`, `ai-chiavi-rete-voce.md`, e l'interfaccia in `moduli/ai-ui.md` (+ `ai-ui-overlay`, `-chat`, `-impostazioni`, `-stringhe`) |
 | meno gettoni in ingresso: gli strumenti delle altre app raggiungibili ma non di serie, `cerca_strumenti`, niente router | `moduli/ai-orchestrator.md`, «La ricerca dei tool e i gruppi differiti» |

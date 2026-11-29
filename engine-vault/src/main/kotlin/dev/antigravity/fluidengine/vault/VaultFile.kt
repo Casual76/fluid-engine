@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.vault
 
+import android.content.Context
+import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -12,6 +14,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Un file cifrato di una sezione: un documento, una foto, un referto. Si scrive e si legge **a pezzi** da 64 KiB, come
@@ -25,6 +28,16 @@ import kotlinx.coroutines.sync.withLock
  *
  * La scrittura va in un file accanto, sul disco, e poi lo sostituisce con un solo scambio: un'app che muore a metà, o
  * un telefono che si spegne, lascia il file di prima.
+ *
+ * **Tre modi di leggere** (F8.32):
+ * - [read]: dall'inizio alla fine dentro un blocco, com'è sempre stato (tiene la chiave fino alla fine del blocco);
+ * - [openChannel] e [openInputStream]: **a intervalli**, un pezzo qualunque senza decifrare quelli prima, finché chi li
+ *   apre li chiude o la sezione si chiude;
+ * - [openFileDescriptor]: un descrittore ricercabile per i visori che vogliono quello (`PdfRenderer`, `MediaPlayer`,
+ *   `MediaExtractor`), che decifra al volo senza copie in chiaro sul disco.
+ *
+ * Le letture aperte con gli ultimi tre **si fermano quando la sezione si chiude** ([VaultSection.lock]): da lì danno
+ * [VaultLockedStreamException], e la chiave e il chiaro che tenevano si azzerano.
  */
 class VaultFile internal constructor(
   private val section: VaultSection,
@@ -87,6 +100,10 @@ class VaultFile internal constructor(
    * Legge il file a pezzi: [block] riceve un `InputStream` che decifra mentre legge, e che vale solo dentro il blocco.
    * Un pezzo toccato o mancante fa lanciare [VaultCorruptStreamException] alla lettura.
    *
+   * Il blocco tiene la sua chiave fino alla fine, anche se intanto la sezione si chiude (com'è sempre stato, F8.32): è
+   * per leggere tutto subito. Per una lettura che resta aperta (un visore) servono [openChannel] o [openFileDescriptor],
+   * che si fermano con la sezione.
+   *
    * @throws java.io.FileNotFoundException se il file non c'è.
    */
   suspend fun <T> read(block: (InputStream) -> T): T = section.withKey { key ->
@@ -95,7 +112,76 @@ class VaultFile internal constructor(
     }
   }
 
-  /** Toglie il file. */
+  /**
+   * Apre il file **per leggerlo a intervalli** (F8.32): un [VaultFileChannel] di sola lettura, che si sposta e legge un
+   * pezzo qualunque decifrando solo i pezzi da 64 KiB che servono. All'apertura si decifra l'ultimo pezzo, così la
+   * grandezza è autenticata e un file accorciato non si apre.
+   *
+   * Il canale vale finché chi lo apre lo chiude ([VaultFileChannel.close]) **o la sezione si chiude**: allora ogni lettura
+   * dà [VaultLockedStreamException]. Leggere conta come usare la sezione (sposta la richiusura a tempo).
+   *
+   * ```kotlin
+   * section.file("referto.pdf").openChannel().use { channel ->
+   *   val tail = ByteArray(1024)
+   *   channel.readAt(channel.size() - tail.size, tail)
+   * }
+   * ```
+   *
+   * @throws java.io.FileNotFoundException se il file non c'è.
+   * @throws VaultCorruptStreamException se l'intestazione, la lunghezza o l'ultimo pezzo non tornano.
+   * @throws VaultException.Locked se la sezione è chiusa (una sezione «solo telefono» si apre da sola).
+   */
+  suspend fun openChannel(): VaultFileChannel = section.withKeyAt { key, keyEpoch ->
+    val channel = VaultFileChannel.open(section, name, file, key)
+    // Se fra la chiave presa e qui la sezione si è chiusa, la chiusura non ha visto questo canale: si chiude da solo.
+    if (!section.track(channel, keyEpoch)) {
+      channel.close()
+      throw VaultException.Locked(section.name)
+    }
+    channel
+  }
+
+  /**
+   * Il file come `InputStream` che si sposta senza decifrare quello che salta (`skip`, `mark` e `reset`): per chi vuole un
+   * flusso che vive oltre un blocco, come `FluidViewerSource.open()` dei visori. Chi lo apre lo chiude; si ferma con la
+   * sezione come [openChannel].
+   */
+  suspend fun openInputStream(): InputStream = openChannel().asInputStream()
+
+  /**
+   * Un **descrittore ricercabile** del file, di sola lettura, per i visori che vogliono un `ParcelFileDescriptor`
+   * (`PdfRenderer`, `MediaPlayer`, `MediaExtractor`, `MediaMetadataRetriever`): `StorageManager.openProxyFileDescriptor`,
+   * col callback che legge da [openChannel]. Chi legge vede un file normale; i byte si decifrano in memoria quando li
+   * chiede, e **niente in chiaro va sul disco** (nessuna copia in cache).
+   *
+   * - Le letture arrivano su un filo della cassaforte, uno per descrittore: chi legge può stare su qualunque filo, anche il
+   *   principale.
+   * - Quando la sezione si chiude il descrittore resta aperto ma ogni lettura fallisce con `EACCES` (per un `FileInputStream`
+   *   un `IOException`, per il `PdfRenderer` una pagina che non si apre): l'app chiude il visore. Quello che il visore ha
+   *   già decodificato in memoria (una pagina disegnata, i fotogrammi nel suo buffer) resta suo finché non lo chiude.
+   *   Le pagine che il kernel teneva per il descrittore (AppFuse passa dalla sua cache) si buttano anche loro, purché
+   *   questo descrittore sia ancora aperto: chi lo stacca (`detachFd`) o ne chiude l'originale tenendo un duplicato si
+   *   porta dietro le pagine già lette finché non chiude il duplicato.
+   * - Chi lo riceve lo chiude: alla chiusura si chiudono il canale e il filo.
+   * - Ogni lettura passa dal kernel (FUSE): per un visore che legge da un `SeekableByteChannel` o da un `InputStream`,
+   *   [openChannel] e [openInputStream] costano meno.
+   *
+   * @throws java.io.IOException se il telefono non dà il descrittore (AppFuse non disponibile): l'app ripiega su
+   *   [openChannel], mai su una copia in chiaro.
+   * @throws java.io.FileNotFoundException se il file non c'è.
+   * @throws VaultException.Locked se la sezione è chiusa.
+   */
+  suspend fun openFileDescriptor(context: Context): ParcelFileDescriptor {
+    val channel = openChannel()
+    return try {
+      withContext(section.io) { VaultProxyDescriptor.open(context.applicationContext ?: context, channel) }
+    } catch (t: Throwable) {
+      channel.close()
+      throw t
+    }
+  }
+
+  /** Toglie il file. Un canale o un descrittore già aperti leggono ancora il file di prima finché non si chiudono. */
   suspend fun delete() {
     file.delete()
   }

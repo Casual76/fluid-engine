@@ -16,6 +16,9 @@ android {
 
   defaultConfig {
     minSdk engine.minSdk
+    // F8.32 · I test sul dispositivo (src/androidTest): il descrittore di openProxyFileDescriptor aperto dal PdfRenderer e
+    // dai lettori video della piattaforma, dove la JVM non arriva. :engine-vault:connectedDebugAndroidTest.
+    testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
   }
 
   compileOptions {
@@ -39,4 +42,8 @@ dependencies {
   // Qui la logica sulla JVM, con MemoryVaultKeystore. La strada vera (AndroidVaultKeystore, il Keystore di Android con un
   // fornitore «AndroidKeyStore» finto, e la compatibilita' con le chiavi di engine-ai) gira su Robolectric nei test della
   // galleria (sample/src/testDebug/.../novita/F8p23*Test.kt), come gli altri test che hanno bisogno di Android.
+
+  // F8.32 · Solo per :engine-vault:connectedDebugAndroidTest, mai in un'app.
+  androidTestImplementation 'androidx.test:runner:1.7.0'
+  androidTestImplementation 'androidx.test.ext:junit:1.3.0'
 }

@@ -348,7 +348,9 @@ internal fun BoxScope.ViewerChrome(
         // R4 (`review/R4/w5/opus.md` D4, le scelte di Alessio del 27/11/2026): sotto il nome di un PDF solo quante pagine
         // ha. La pagina che si legge sta nella capsula in basso, e prima «6 di 10» (il file) stava sopra «1 di 6» (la
         // pagina); in una raccolta la posizione la dice TalkBack, dal `subtitleOrdinal`.
-        is FluidViewerContent.Pages -> if (isPdf) strings.pages(file.source.count) else info?.subtitle ?: counter
+        // F8.31: un PDF ancora chiuso dalla password (o che non si è aperto) non ha pagine da contare: niente «0 pagine».
+        is FluidViewerContent.Pages -> if (isPdf) file.source.count.takeIf { it > 0 }?.let(strings.pages).orEmpty()
+          else info?.subtitle ?: counter
         is FluidViewerContent.Custom -> info?.subtitle?.takeUnless { isArchive } ?: counter
         else -> counter
       }

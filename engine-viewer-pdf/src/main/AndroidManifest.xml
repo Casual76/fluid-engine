@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!--
+          F8.31 · Il motore PDF (PDFium) in un processo isolato, come raccomanda Android per i PDF non fidati: nessun
+          permesso, nessun file dell'app, nessuna rete; riceve solo il descrittore del file. Da Android 10 ogni documento
+          ha il suo processo (bindIsolatedService con un nome d'istanza). Non esportato: lo lega solo l'app.
+        -->
+        <service
+            android:name="dev.antigravity.fluidengine.viewer.pdf.FluidPdfService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":fluid_pdf" />
+    </application>
+</manifest>

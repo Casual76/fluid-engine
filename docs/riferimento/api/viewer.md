@@ -202,6 +202,44 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `fun FluidViewerDocument.officeInfo(): FluidViewerInfo` — Metadata for FluidViewerInfoProvider. Read it inside composition to follow progressive pagination.
 
+## `engine-viewer-pdf/viewer/pdf/FluidPdfDocument.kt`
+
+- `class FluidPdfDocument private constructor(context: Context, private val session: PdfSession, initial: PdfSession.Opened, private val source: Closeable?) : FluidPageSource, FluidPagePassword, FluidPageOutline, FluidPageLinks, FluidPageText, FluidPageTextSearch, Closeable` — F8.31 · Un PDF aperto con PDFium **in un processo isolato**: le pagine per il preset (coi moduli e le annotazioni come il documento li disegna, in sola lettura) e le capacità che il preset riconosce da sé:
+  - `var properties: FluidPdfProperties? by mutableStateOf((initial as? PdfSession.Opened.Ok)?.properties)` — Le proprietà del documento; `null` finché è chiuso dalla password. Stato di Compose.
+  - `suspend fun preview(index: Int): ImageBitmap` — L'anteprima della pagina [index] a lato lungo 256 px, per lo scorrimento e le miniature.
+  - `suspend fun prefetch(index: Int)` — Preriscalda una pagina vicina a bassa risoluzione, se la memoria lo permette.
+  - `suspend fun text(maxChars: Int = DefaultTextMaxChars): FluidPdfText` — Il testo del documento per l'app (per Aria): le pagine in ordine, separate da una riga vuota, fino a [maxChars] caratteri. Un documento chiuso dalla password dà un testo vuoto. Le pagine scansite non hanno testo.
+  - `fun details(strings: FluidPdfStrings = FluidPdfStrings.current): List<FluidViewerDetail>` — Le righe del pannello info: i fatti in testa (pagine, versione), poi «Documento» e «Sicurezza».
+  - `companion object`
+    - `const val DefaultTextMaxChars: Int` — Il testo per l'app, di serie: 200.000 caratteri (come «Copia il testo» del visore).
+    - `suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String? = null): FluidPdfDocument` — Apre il PDF di [descriptor], che passa al documento (lo chiude lui, anche se l'apertura fallisce). Il descrittore deve leggersi con `pread` (un file vero): per un `Uri` qualunque l'altro [open], che copia quando serve. Con una password che manca o è sbagliata il documento si apre chiuso ([locked]).
+    - `suspend fun open(context: Context, file: File, password: String? = null): FluidPdfDocument` — Apre un PDF da un file dell'app.
+    - `suspend fun open(context: Context, uri: Uri, password: String? = null, name: String = uri.lastPathSegment ?: "documento.pdf"): FluidPdfDocument` — Apre un PDF da un `Uri` (`content://`, `file://`); un flusso che non si sposta si copia nella cache dell'app.
+    - `suspend fun readText(context: Context, uri: Uri, password: String? = null, maxChars: Int = DefaultTextMaxChars): FluidPdfText` — Il testo di un PDF per l'app (per Aria) senza aprirlo nel visore: si apre nel processo isolato, si legge, si chiude. Un PDF chiuso dalla password senza la password giusta dà un testo vuoto.
+
+## `engine-viewer-pdf/viewer/pdf/FluidPdfFamily.kt`
+
+- `class FluidPdfFamily : FluidViewerFamily` — F8.31 · La famiglia «pdf»: i PDF dei visori con il motore isolato ([FluidPdfDocument]). Si registra da sola (`META-INF/services`) e passa **davanti** al `PdfRenderer` di serie di engine-viewer (priorità 10, come il CSV dei dati).
+- `val FluidPdfLicenses: List<FluidLicense>` — Le licenze del modulo: da aggiungere a `fluidLicensesSection(licences = …)` in un'app che include engine-viewer-pdf.
+
+## `engine-viewer-pdf/viewer/pdf/FluidPdfProperties.kt`
+
+- `data class FluidPdfProperties(val pageCount: Int, val version: String? = null, val title: String? = null, val author: String? = null, val subject: String? = null, val keywords: String? = null, val creator: String? = null, val producer: String? = null, val createdAtMillis: Long? = null, val modifiedAtMillis: Long? = null, val encrypted: Boolean = false, val passwordProtected: Boolean = false)` — F8.31 · Le proprietà di un PDF, come le mostra «Informazioni» di Anteprima: i metadati del documento (titolo, autore, oggetto, parole chiave, l'app che l'ha creato e quella che l'ha prodotto, le date), le pagine, la versione del formato e la cifratura. I metadati sono quelli che il file dichiara (`null` se mancano): niente si inventa. Le date sono millisecondi dall'epoca, già con il fuso che il file scrive.
+- `data class FluidPdfText(val text: String, val pagesRead: Int, val pageCount: Int, val truncated: Boolean)` — F8.31 · Il testo di un PDF per l'app (per Aria): le pagine in ordine, separate da una riga vuota, fino al tetto. [truncated] dice se il documento continuava oltre il tetto ([pagesRead] pagine lette di [pageCount]). Una pagina scansita non ha testo: per quella serve «Leggi testo» (`engine-viewer-ocr`).
+
+## `engine-viewer-pdf/viewer/pdf/FluidPdfService.kt`
+
+- `class FluidPdfService : Service()` — F8.31 · Il motore PDF nel suo processo, **isolato** (`android:isolatedProcess="true"` nel manifesto del modulo): nessun permesso, nessun file dell'app, nessuna rete; riceve il descrittore del file e risponde con le pagine, il testo, i collegamenti. Un PDF ostile che fa cadere PDFium fa cadere questo processo e basta: l'app riceve un `DeadObjectException` e mostra «Non riesco ad aprirlo».
+
+## `engine-viewer-pdf/viewer/pdf/FluidPdfStrings.kt`
+
+- `data class FluidPdfStrings(val cannotOpen: String = "Non riesco ad aprirlo.", val pages: String = "Pagine", val version: String = "Versione", val versionValue: (String) -> String = { "PDF $it" }, val sectionDocument: String = "Documento", val title: String = "Titolo", val author: String = "Autore", val subject: String = "Oggetto", val keywords: String = "Parole chiave", val creator: String = "Creato con", val producer: String = "Prodotto da", val created: String = "Creato", val modified: String = "Modificato", val sectionSecurity: String = "Sicurezza", val encryption: String = "Cifratura", val encryptedWithPassword: String = "Sì, con password", val encryptedOpen: String = "Sì, si apre senza password", val notEncrypted: String = "No", val locked: String = "Protetto da password", val date: (Long) -> String = { millis -> DateFormat.getDateTimeInstance(Date…)` — F8.31 · Le parole del PDF fuori dal preset delle pagine: la frase del file che non si apre e le righe del pannello info. La famiglia si apre da sola (`META-INF/services`): un'app che traduce mette le sue in [current], una volta all'avvio. Le parole della richiesta della password, dell'indice e della selezione stanno in `FluidPagesPresetStrings`.
+  - `companion object`
+    - `var current: FluidPdfStrings` — Le parole in uso. Un'app che traduce le cambia all'avvio.
+- `object FluidPdfIsolation` — F8.31 · Il processo isolato del motore PDF, visto dall'app. Il processo isolato fa girare anche l'`Application` dell'app: lì non ci sono file, rete né permessi, quindi un'`Application` che all'avvio legge un file o apre la rete esce subito:
+  - `fun isIsolatedProcess(): Boolean` — Vero dentro un processo isolato (quello del motore PDF, o un altro isolato dell'app).
+  - `var enabled: Boolean` — Falso spegne il motore isolato: i PDF tornano al `PdfRenderer` di serie di engine-viewer. Per le prove e per un'app che deve tornare indietro senza una build. Sulla JVM delle prove (Robolectric) il motore non c'è comunque.
+
 ## `engine-viewer/viewer/FluidDecodedImage.kt`
 
 - `class FluidDecodedImage private constructor(val width: Int, val height: Int, val sourceWidth: Int, val sourceHeight: Int, private val bitmap: ImageBitmap?, val animation: Drawable?, private val region: (() -> ParcelFileDescriptor?)? = null)` — Un'immagine decodificata dal modulo, ferma o animata, pronta per il preset immagine.
@@ -259,6 +297,23 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `@Composable fun rememberFluidMedia3Session(player: Player): FluidMedia3Session` — La sessione di [player] per questa composizione: ascolta il player finché resta, e tiene la posizione al passo coi fotogrammi mentre suona. Il player non si rilascia qui: è dell'app.
 - `@Composable fun FluidMedia3Video(session: FluidMedia3Session, modifier: Modifier = Modifier, surfaceView: Boolean = false)` — La superficie video di [session], centrata e col suo rapporto d'aspetto.
 - `fun fluidMedia3Content(session: FluidMedia3Session, video: Boolean = true, surfaceView: Boolean = false, artwork: (@Composable () -> Unit)? = null): FluidViewerContent.Media` — Il contenuto del visore per un file che [session] riproduce: un video con la superficie ([video] vero, di serie) o un audio con la sua copertina ([artwork]). È il `FluidViewerContent.Media` che i preset video e audio leggono.
+
+## `engine-viewer/viewer/FluidPageRenderer.kt`
+
+- `interface FluidPageRendererBackend : Closeable` — F8.31 · Un documento a pagine che un altro modulo dei visori sa leggere (il PDF di `engine-viewer-pdf`, che lo legge da un processo isolato). Lo usa un thread solo: [FluidPageRenderer] chiama tutto in fila.
+  - `val pageCount: Int`
+  - `fun pageSize(index: Int): IntSize` — La pagina [index] in punti (1/72 di pollice).
+  - `fun render(index: Int, target: IntSize): ImageBitmap` — La pagina [index] a [target] pixel, su fondo bianco, in una bitmap normale (non `HARDWARE`).
+- `class FluidPageRenderer private constructor(private val queue: FluidPageRenderQueue<ImageBitmap>) : Closeable` — F8.31 · La coda delle pagine di engine-viewer per un documento aperto da un altro modulo: un thread solo, le cache delle pagine e delle anteprime, la memoria del visore (le quote di F7.13), la pagina per lo schermo nella memoria grafica sui dispositivi deboli (F8.18b) e la chiusura del documento quando il processo va in background.
+  - `val count: Int get()` — Le pagine del documento, 0 finché [start] non è tornato.
+  - `suspend fun start(): Int` — Apre il documento sul suo thread. Un errore qui chiude tutto e risale.
+  - `suspend fun size(index: Int): IntSize`
+  - `suspend fun render(index: Int, target: IntSize): ImageBitmap`
+  - `suspend fun preview(index: Int): ImageBitmap`
+  - `suspend fun prefetch(index: Int)`
+  - `suspend fun <R> withDocument(block: (FluidPageRendererBackend) -> R): R` — Una domanda al documento sul suo thread, in fila con le rese.
+  - `companion object`
+    - `fun create(context: Context, threadName: String, open: () -> FluidPageRendererBackend, release: () -> Unit = {}): FluidPageRenderer` — Crea la coda per un documento che [open] apre; il thread si chiama [threadName].
 
 ## `engine-viewer/viewer/FluidPdfPageSource.kt`
 
@@ -382,7 +437,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `val Protected: FluidViewerFailure` — Un PDF con la password: il `PdfRenderer` della piattaforma non lo apre.
     - `val TooLarge: FluidViewerFailure` — Oltre il tetto di copia (un PDF da un `Uri` non ricercabile più grande del tetto).
     - `val Unsupported: FluidViewerFailure` — La piattaforma non sa decodificare questo tipo (un HEIF sotto Android 9, un formato sconosciuto).
-- `class FluidViewerException(val failure: FluidViewerFailure, message: String, cause: Throwable? = null) : IOException(message, cause)` — Un file che il modulo non ha potuto aprire, con il motivo.
+- `class FluidViewerException(val failure: FluidViewerFailure, message: String, cause: Throwable? = null, val notice: String? = null) : IOException(message, cause)` — Un file che il modulo non ha potuto aprire, con il motivo.
 
 ## `engine-viewer/viewer/FluidViewerExtension.kt`
 

@@ -213,6 +213,12 @@ internal class FluidPageRenderQueue<T : Any>(
     FluidPageRead().use { reader -> withContext(OptionalViewerWork() + reader) { preview(index) } }
   }
 
+  /**
+   * F8.31 · Un'altra domanda al documento (il testo, i collegamenti, l'indice), sul suo thread e in fila con le rese:
+   * il documento resta uno per volta, come vuole il motore. Se la memoria l'aveva chiuso, si riapre.
+   */
+  suspend fun <R> withDocument(block: (FluidPageBackend<T>) -> R): R = onThread { block(document()) }
+
   /** Le pagine intere e le anteprime in cache adesso. Per i test. */
   internal suspend fun cached(): Pair<Int, Int> = synchronized(memory.lock) { pages.size to previews.size }
 

@@ -89,6 +89,19 @@
       ]
     },
     {
+      "module": "engine-viewer-pdf",
+      "family": "pdf",
+      "package": "dev.antigravity.fluidengine.viewer.pdf",
+      "label": "PDF completo: testo, collegamenti, indice, password, moduli e annotazioni, proprietà (PDFium in un processo isolato)",
+      "packaging": "Dall'AAR Maven io.legere:pdfiumandroid-core:2.0.3 (SHA-256 verificata in pdfium.gradle) si prendono solo libpdfium.so e libpdfiumandroid.so per le quattro architetture; le classi Kotlin dell'AAR (Kotlin 2.4, compileSdk 37, Guava) no: le dichiarazioni native stanno copiate in src/main/kotlin/io/legere.",
+      "weight": "JNI non compressa nell'APK: 5.179.904 B arm64-v8a, 3.399.516 B armeabi-v7a, 4.776.632 B x86, 4.802.008 B x86_64; compressa (download): 2.605.722 B arm64-v8a, 2.142.772 B armeabi-v7a, 2.497.983 B x86, 2.455.728 B x86_64",
+      "apk": { "source": "F8.31, 29 novembre 2026: le voci jni dell'AAR pdfiumandroid-core 2.0.3 (le librerie native, intatte e non compresse nell'APK di prova) e il DEX del modulo con d8 --release, senza R8 (una stima per eccesso: R8 lo riduce). Byte per architettura = DEX + native", "arm64-v8a": 5376632, "armeabi-v7a": 3596244, "x86": 4973360, "x86_64": 4998736, "dex": 196728, "assets": 0, "native": { "arm64-v8a": 5179904, "armeabi-v7a": 3399516, "x86": 4776632, "x86_64": 4802008 } },
+      "assets": [],
+      "libraries": [
+        { "coordinates": "io.legere:pdfiumandroid-core", "license": "Apache-2.0 (collegamento JNI); PDFium BSD-3-Clause e Apache-2.0", "weight": "Solo le librerie native: 5.179.904 B arm64-v8a non compressi, 2.605.722 B compressi" }
+      ]
+    },
+    {
       "module": "engine-viewer-ocr",
       "family": "ocr",
       "package": "dev.antigravity.fluidengine.viewer.ocr",

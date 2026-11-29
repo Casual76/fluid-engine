@@ -834,8 +834,11 @@ def main() -> int:
         for kt in sorted(base.rglob("*.kt")):
             rel = "/".join(kt.relative_to(base).parts)
             marker = "dev/antigravity/fluidengine/"
-            if marker in rel:
-                rel = rel.split(marker, 1)[1]
+            if marker not in rel:
+                # Sorgenti di terzi copiati in un modulo (F8.31: le dichiarazioni native di PdfiumAndroidKt in
+                # engine-viewer-pdf, pacchetto io.legere): non sono API dell'engine e non vanno nel catalogo.
+                continue
+            rel = rel.split(marker, 1)[1]
             fam = family_of(rel)
             if fam == "altro":
                 unmapped.append(f"{module.name}/{rel}")

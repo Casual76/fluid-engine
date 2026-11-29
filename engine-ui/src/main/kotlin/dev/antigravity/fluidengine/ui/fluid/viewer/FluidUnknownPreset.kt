@@ -226,6 +226,12 @@ fun FluidUnknownPreset(
         val facts = details?.facts?.takeIf { it.isNotEmpty() } ?: listOfNotNull(
           info.name.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase(), info.mimeType)
         ViewerFacts(facts, backdrop, Modifier.padding(top = 12.dp), height = ViewerMixProfile.FileFactsHeight)
+        // F8.31: il motivo per cui un file riconosciuto non si apre («Non riesco ad aprirlo»), detto dalla famiglia.
+        file.notice?.let { notice ->
+          Text(notice, Modifier.padding(top = 18.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyLarge.viewerSize(16f, FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+        }
         if (info.kind == FluidFileKind.Executable) {
           Spacer(Modifier.height(44.dp))
           Row(Modifier.fillMaxWidth().heightIn(min = 90.dp)
@@ -250,7 +256,7 @@ fun FluidUnknownPreset(
         Spacer(Modifier.height(if (info.kind == FluidFileKind.Executable) 20.dp else 26.dp))
         val openWith = file.openWith
         val share = file.share
-        if (openWith == null && share == null) {
+        if (openWith == null && share == null && file.notice == null) {
           Text(strings.noPreview, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center)
         }

@@ -423,8 +423,11 @@ class FluidViewerFiles internal constructor(
 
   internal fun trim() {
     for ((key, entry) in entries.toList()) {
-      // Il PDF tiene posizione e conteggio; la coda sa sganciare bitmap e renderer.
-      if (!(entry.document != null && entry.pending is PendingPages && entry.pending.keeps())) release(key, entry)
+      // Il PDF tiene posizione e conteggio; la coda sa sganciare bitmap e renderer. F8.31: anche quello della famiglia
+      // «pdf» (engine-viewer-pdf), che usa la stessa coda e chiude il documento nel processo isolato da sé: chiuderlo qui
+      // farebbe ripartire il processo a ogni ritorno e chiederebbe di nuovo la password di un PDF cifrato.
+      val keeps = entry.pending is PendingPages && entry.pending.keeps() || entry.document?.type?.family == "pdf"
+      if (!(entry.document != null && keeps)) release(key, entry)
     }
     version++
   }

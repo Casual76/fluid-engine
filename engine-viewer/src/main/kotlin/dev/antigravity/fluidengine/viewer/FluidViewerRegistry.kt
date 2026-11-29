@@ -32,7 +32,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  *    famiglia batte la tabella «noti ma senza decodificatore» di oggi (docx, zip, svg… → sconosciuto), che non
  *    è un candidato;
  * 4. si **provano in ordine**: un `open` che dà `null` o un'eccezione passa al candidato dopo, e la prima eccezione
- *    resta come motivo;
+ *    resta come motivo; una [FluidViewerException] con la frase per la persona ([FluidViewerException.notice], F8.31)
+ *    ferma il giro lì, e lo sconosciuto mostra la frase;
  * 5. il **ripiego** è lo sconosciuto con il motivo e «Apri con…».
  *
  * Senza famiglie il visore fa esattamente quello che faceva prima (F6C.4): stessi tentativi, stesse letture.
@@ -300,6 +301,9 @@ internal suspend fun fluidOpenCandidates(
       throw e
     } catch (e: FluidViewerException) {
       failures.record(e)
+      // F8.31: la famiglia ha riconosciuto il file e sa che nessun altro lo deve aprire (un PDF che ha fatto cadere il
+      // motore isolato non passa al PdfRenderer dentro l'app): il giro si ferma qui, con la sua frase.
+      if (e.notice != null) return FluidViewerOutcome(candidate.type, null, e)
       null
     } catch (e: Exception) {
       failures.record(FluidViewerException(FluidViewerFailure.Corrupt, "Il file non si apre: $name", e))
@@ -397,7 +401,9 @@ internal suspend fun fluidOpenWithRegistry(
         requireNotNull(candidate.family).open(request)
       },
     )
-    val attempt = outcome.attempt ?: return FluidViewerOpening(outcome.type, unknown, outcome.failure, null, emptyList())
+    val attempt = outcome.attempt ?: return FluidViewerOpening(outcome.type,
+      outcome.failure?.notice?.let { notice -> FluidViewerContent.Unknown(info, openWith, share, notice = notice) } ?: unknown,
+      outcome.failure, null, emptyList())
     handed = true
     return FluidViewerOpening(attempt.type, attempt.content, null, FluidClosing(attempt.resource, source), attempt.details)
   } finally {

@@ -132,7 +132,7 @@ internal fun defaultViewerInfo(file: FluidViewerContent, strings: FluidViewerStr
   }
   val facts = buildList {
     when (file) {
-      is FluidViewerContent.Pages -> add(strings.pages(file.source.count))
+      is FluidViewerContent.Pages -> file.source.count.takeIf { it > 0 }?.let { add(strings.pages(it)) }
       is FluidViewerContent.Text -> {
         file.source.language?.let(::add)
         file.source.lineCount?.let { add(strings.lines(it)) }

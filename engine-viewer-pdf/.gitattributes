@@ -1,0 +1,3 @@
+# I PDF di prova del modulo sono byte esatti: un PDF ha gli offset nella tabella xref, e la conversione degli a capo di
+# un checkout su Windows (core.autocrlf) lo romperebbe. Come in engine-viewer.
+*.pdf binary

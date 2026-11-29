@@ -31,6 +31,8 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 | «Leggi testo» nelle foto e nei PDF scansiti (Testo attivo: il tasto, la selezione, la copia, la ricerca) | aggiungere `engine-viewer-ocr` (o `engine-viewer-all`): si aggancia da solo ([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md#engine-viewer-ocr)) |
 | un comando mio fermo sullo schermo per la pagina (come il tasto di Testo attivo), che non segue lo zoom | `FluidViewerPageAccessory { … }` dentro il contenuto della pagina (sotto, «Gli agganci per i moduli») |
 | disegnare sopra ogni pagina di un documento, o dare «Trova» a un PDF senza testo | la mia sorgente implementa `FluidPageOverlays` e `FluidPageTextSearch` |
+| un PDF completo (testo vero, collegamenti, indice, password, moduli e annotazioni, proprietà), aperto in un processo isolato | aggiungere `engine-viewer-pdf` (o `engine-viewer-all`): si aggancia da solo ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md)) |
+| la password, l'indice, i collegamenti o la selezione del testo per un documento a pagine mio | la mia sorgente implementa `FluidPagePassword`, `FluidPageOutline`, `FluidPageLinks`, `FluidPageText` (sotto, «Le capacità del documento») |
 | comandi miei nella barra del visore | `toolbar = { i -> button(...) }` (la DSL della toolbar, [`toolbar.md`](toolbar.md)) |
 | Rinomina, Sposta, Duplica, Elimina nel menu del nome in cima | `fileActions = { i -> files.fileActions(i, FluidViewerFileCommands(rename = …, delete = …)) }` (sotto, «Il titolo e il menu del file») |
 | le azioni del mio tipo in «•••» (una famiglia, una pagina `Custom`) | `viewerTypeActions { listOf(FluidContextAction(…) { … }) }` nelle `actions` della pagina (sotto, «Le azioni del tipo in «•••»») |
@@ -420,7 +422,7 @@ Il tasto «i» c'è in ogni pagina, e il dito che tira su dal contenuto fa lo st
 | foglio | fogli, formule | Fogli (col loro colore), Calcolo (i valori salvati, niente ricalcolo) |
 | archivio | elementi, compressione, metodo, integrità | Contenuto, Sicurezza (protetti, percorsi, collegamenti), Archivio (formato, versione di libarchive) |
 | foto | formato, misure, spazio colore | la data come titolo, Fotocamera, il luogo |
-| PDF | pagine, versione | Documento, Pagine (i formati), Impronta |
+| PDF | pagine, versione | Documento, Pagine (i formati), Impronta; con `engine-viewer-pdf` le dà la famiglia: Documento (titolo, autore, oggetto, parole chiave, creato con, prodotto da, date) e Sicurezza (cifratura) |
 | testo, codice e dati | lingua, codifica, fine riga, righe; per il JSON nodi e profondità | Testo, Lettura (codifica riconosciuta, troncato o no) |
 | font, 3D | famiglia, stili, assi; vertici, triangoli, materiali | Nomi e Licenza (tabella `name`); Modello (misure, animazioni) |
 
@@ -549,6 +551,32 @@ qualunque modulo o app.
 
 Il contenuto `Image` è già il posto giusto per un disegno allineato alla foto: sta dentro il riquadro che lo zoom del
 telaio ingrandisce (`currentFluidViewerZoom()` dà la scala per tenere fermi spessori e maniglie).
+
+## Le capacità del documento (F8.31)
+
+Quattro capacità facoltative di `FluidPageSource` (in `FluidPageCapabilities.kt`, come `FluidPageNotes`): il preset delle
+pagine le riconosce con un cast sulla sorgente e mette da sé la sua parte. Le coordinate sono **frazioni della pagina** (0–1,
+in alto a sinistra, la pagina come la si vede). Le ha il PDF di `engine-viewer-pdf` ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md));
+una sorgente dell'app o un'altra famiglia può dare le stesse.
+
+| capacità | cosa mette il preset |
+|---|---|
+| `FluidPagePassword` (`locked`, `unlock(password)`) | finché il documento è chiuso, al posto delle pagine: «Documento protetto», la frase col nome del file, il campo, «Apri»; «Password non corretta. Riprova.» (anche a TalkBack) e il campo vuoto; con quella giusta le pagine al loro posto. Niente «Nessuna pagina» |
+| `FluidPageOutline` (`outline()` → `FluidPageOutlineItem`) | «Indice» in «•••» se c'è almeno una voce; il foglio con le voci rientrate e il numero della pagina; un tocco porta lì |
+| `FluidPageLinks` (`links(i)` → `FluidPageLink`) | un bersaglio trasparente per collegamento sopra la pagina, con il nome per TalkBack («Vai a pagina 3», «Collegamento: esempio.it»); interno → la sua pagina (e il punto, se `top` c'è); esterno → `LocalUriHandler`, **solo** `http`, `https`, `mailto`, `tel` (`FluidPageLink.isSafeExternal`) |
+| `FluidPageText` (`pageText(i)` → `FluidPageTextLayout`) | il testo della pagina per TalkBack (con «Copia il testo della pagina»); la **presa lunga** che seleziona la parola e il dito giù che allarga, due maniglie, «Copia» e «Seleziona tutto» sopra la selezione, un tocco altrove che la toglie; «Copia il testo» in «•••» (tutto il documento, fino a `FluidTextPresetDefaults.CopyTextMaxChars`) |
+
+- Testo e collegamenti si chiedono alla prima sosta su una pagina in vista (come la resa: le pagine attraversate di corsa
+  non chiedono niente). Il tocco breve non si consuma: resta del visore (le barre).
+- Il menu della selezione è **pieno** (come la barra della selezione di Android), non di vetro: dentro la colonna il vetro
+  campionerebbe la sorgente stessa (la trappola di «Leggi testo», F7.33d).
+- Le parole stanno in `FluidPagesPresetStrings` (`passwordTitle`, `passwordWrong`, `outline`, `linkToPage`, `copy`,
+  `selectAll`, `copyText`…).
+- **Lo sconosciuto con il motivo**: `FluidViewerContent.Unknown(…, notice = "Non riesco ad aprirlo.")` mostra la frase al
+  posto di «Nessuna anteprima per questo tipo di file». La mette il registro quando una famiglia ferma il giro
+  (`FluidViewerException.notice`, scheda [`../moduli/viewer.md`](../moduli/viewer.md)).
+- **Una sorgente avvolta** (una cache, «Leggi testo») deve ripetere le capacità, o spariscono: `engine-viewer-ocr` lo fa
+  (`LiveTextRichPages`).
 
 ## Cosa fa l'engine, cosa i moduli, cosa l'app
 
@@ -700,6 +728,10 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   al PC, è solo una guardia: l'orologio delle prove non sente il costo di un fotogramma).
   `F8p27bShareRecreateTest` (sample, F8.27b): il foglio di condivisione del visore aperto resta aperto dopo
   `ActivityScenario.recreate()`.
+- `PdfPagesPresetUiTest` (engine-viewer-pdf, Robolectric, F8.31, rosse sulla base `486fc43`): la password (errore, nuovo
+  tentativo, pagine), «Indice» in «•••» che porta alla pagina, i collegamenti (interno, esterno, `javascript:` assente), il
+  testo per TalkBack, la presa lunga e «Copia», lo sconosciuto con «Non riesco ad aprirlo». Sul dispositivo
+  `FluidPdfDeviceTest` ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md)).
 - `FluidViewerTraceTest` (engine-ui, JVM): il fondo per tipo, la soglia e l'inversione della chiusura, il pizzico di Gallery-2, i tempi delle barre, la miniatura giusta dopo uno sfoglio.
 - `FluidFileViewerUiTest` (sample, Robolectric): pizzico, sfoglio e chiusura che non litigano, info dal gesto e dal tasto, lo strumento nella capsula della shell, il video che si ritira al tocco, il collegamento e la ricreazione, le liste vuote.
 - `FluidViewerPresetsTest`, `FluidViewerPresetsUiTest`: immagine (zoom, animazione sulla pagina ferma), testo (pezzi, «Trova», a capo, colori), sconosciuto (eseguibile, nome tagliato, azioni che falliscono).
@@ -725,6 +757,7 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
 | la chrome, gli strumenti, le barre di sistema | `FluidViewerChrome.kt` |
 | il titolo e il menu del file, la stampa | `FluidViewerFileMenu.kt`, `FluidViewerPrint.kt`; in `engine-viewer` `FluidViewerFileCommands.kt` |
 | «•••» e le azioni del tipo | `FluidViewerTypeActions.kt` (`viewerTypeActions`, `FluidPageNotes`, «Vai a…»); le voci nei preset |
+| le capacità del documento (F8.31): password, indice, collegamenti, testo e selezione | `FluidPageCapabilities.kt` (i contratti), `FluidPagesFeatures.kt` (la richiesta della password, il foglio dell'indice, i bersagli, la selezione), agganciati in `FluidPagesPreset.kt` |
 | i contratti | `FluidViewerContent.kt` |
 | il pannello info e il profilo di «D · Mix» | `FluidViewerInfo.kt` |
 | il pizzico che chiude | `FluidViewerPinch.kt` |

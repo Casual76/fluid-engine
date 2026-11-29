@@ -296,6 +296,11 @@ interface FluidViewerContent {
     val openWith: (() -> Unit)? = null,
     val share: (() -> Unit)? = null,
     val icon: ImageBitmap? = null,
+    /**
+     * F8.31 · La frase per la persona quando il file è riconosciuto ma non si apre («Non riesco ad aprirlo»: un PDF
+     * rotto, o uno che ha fatto cadere il motore isolato). Al posto di «Nessuna anteprima per questo tipo di file».
+     */
+    val notice: String? = null,
   ) : FluidViewerContent
 
   /** F6C.8 · A spreadsheet or a table: sheets of cells, frozen rows and columns, merges ([FluidGridSource]). */

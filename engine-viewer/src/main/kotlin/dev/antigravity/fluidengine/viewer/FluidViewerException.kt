@@ -39,9 +39,17 @@ value class FluidViewerFailure private constructor(private val id: Int) {
   }
 }
 
-/** Un file che il modulo non ha potuto aprire, con il motivo. */
+/**
+ * Un file che il modulo non ha potuto aprire, con il motivo.
+ *
+ * F8.31 · [notice] è la frase per la persona («Non riesco ad aprirlo»). Una famiglia la dà quando ha riconosciuto il
+ * file con certezza e sa che nessun altro lo deve aprire: il registro **si ferma lì**, senza provare i candidati dopo, e
+ * lo sconosciuto mostra la frase. Serve al PDF di `engine-viewer-pdf`: un PDF che ha fatto cadere il motore nel processo
+ * isolato non deve passare al `PdfRenderer` dentro il processo dell'app, dove lo farebbe cadere tutto.
+ */
 class FluidViewerException(
   val failure: FluidViewerFailure,
   message: String,
   cause: Throwable? = null,
+  val notice: String? = null,
 ) : IOException(message, cause)

@@ -1,4 +1,4 @@
-# I moduli di famiglia dei visori: engine-viewer-office, -archive, -data, -graphics, -3d, -ar, -ocr, -all
+# I moduli di famiglia dei visori: engine-viewer-office, -archive, -data, -graphics, -3d, -ar, -ocr, -pdf, -all
 
 **Il visore universale, a pezzi.** Ogni famiglia di tipi è un modulo facoltativo che si registra da sola presso il registro di [`engine-viewer`](viewer.md): basta la dipendenza Gradle, niente codice nell'`Application`. Un'app che non aggiunge un modulo **non ne paga il peso**, e quel tipo resta sconosciuto con «Apri con…». `engine-viewer-all` li raccoglie tutti, per chi (come Universal Converter) vuole aprire ogni file. Il telaio e i preset che li mostrano sono in [`../componenti/visori.md`](../componenti/visori.md). Dalla 4.0 (seconda ondata di F6C, 22 novembre 2026).
 
@@ -15,6 +15,7 @@ Modello mentale: **il telaio mostra, il registro sceglie, la famiglia apre, l'ap
 | GLB, glTF, OBJ, STL con la luce e l'ombra, con Filament | `engine-viewer-3d` | `…viewer.scene` |
 | il modello 3D posato nella stanza con ARCore | `engine-viewer-ar` (porta `engine-viewer-3d`) | `…viewer.ar` |
 | leggere il testo di foto, schermate e PDF scansiti («Leggi testo»: selezione, copia, ricerca) | `engine-viewer-ocr` (un'estensione, non un tipo) | `…viewer.ocr` |
+| il PDF completo: testo vero (ricerca, selezione, copia, il testo per Aria), collegamenti, indice, password, moduli e annotazioni, proprietà, con PDFium in un processo isolato (F8.31) | `engine-viewer-pdf` ([`viewer-pdf.md`](viewer-pdf.md)) | `…viewer.pdf` |
 | tutto quello che c'è sopra | `engine-viewer-all` | — (niente codice) |
 
 ## Come si installa
@@ -59,8 +60,8 @@ FluidViewerInfoProvider(info = { i ->
   when (document.type.family) {
     "office" -> document.officeInfo()
     "archive" -> document.fluidArchiveViewerInfo()      // composable; null finché l'elenco non è letto
-    null -> InfoDiSerie(document)                         // foto, PDF, testo: i metadati li legge l'app
-    else -> fluidDataViewerInfo(document, azioni)         // dati, grafica, 3D: fatti senza sezione, poi le sezioni
+    null -> InfoDiSerie(document)                         // foto, PDF senza engine-viewer-pdf, testo: i metadati li legge l'app
+    else -> fluidDataViewerInfo(document, azioni)         // dati, grafica, 3D, PDF (F8.31): fatti senza sezione, poi le sezioni
   }
 }) { FluidFileViewer(count = files.count, content = files::content) }
 ```
@@ -84,6 +85,7 @@ Misurati da F6C.15 nella bench della galleria (R8 come la release, firmata di de
 | `engine-viewer-graphics` | 186,5 KB | 186,5 KB | 186,5 KB | 186,5 KB | solo DEX, con AndroidSVG ed ExifInterface | Apache-2.0 |
 | `engine-viewer-3d` | 6,4 MB | 4,9 MB | 7,1 MB | 6,9 MB | le librerie native di Filament (`libfilament-jni.so`, `libgltfio-jni.so`, `libfilament-utils-jni.so`) 6.645.392 B (arm64), DEX 46,6 KB, l'ambiente IBL e il piano d'ombra 52,4 KB | Filament Apache-2.0; ambiente e ombra originali, licenza dell'engine |
 | `engine-viewer-ar` | 317,0 KB | 263,4 KB | 327,2 KB | 317,0 KB | misurato da F6C.16 nel suo APK di prova, senza R8: DEX 143,3 KB (il modulo e ARCore), il materiale della fotocamera 8,9 KB, il JNI di ARCore; Filament è contato nel 3D | ARCore: condizioni aggiuntive di Google; materiale originale |
+| `engine-viewer-pdf` | 5,2 MB | 3,4 MB | 4,8 MB | 4,8 MB | F8.31: le librerie native di PDFium (`libpdfium.so` e `libpdfiumandroid.so`, non compresse nell'APK; nel download 2,6 / 2,1 / 2,5 / 2,5 MB) più il DEX del modulo ([`viewer-pdf.md`](viewer-pdf.md), «Il peso») | PDFium BSD-3-Clause e Apache-2.0; PdfiumAndroidKt Apache-2.0 |
 | `engine-viewer-ocr` | 16,1 MB | 1,6 MB | 1,6 MB | 16,6 MB | misurato da F8.17b nella bench con R8 (bytedeco 1.5.14): le librerie native di Tesseract, Leptonica e JavaCPP 14.468.480 B (arm64; bytedeco non dà le librerie a 32 bit, dove «Leggi testo» non compare), il modello `ita.traineddata` 1,28 MB nella voce compressa (2,7 MB grezzo), DEX 320,9 KB (i collegamenti tenuti per JavaCPP) | Tesseract, JavaCPP Apache-2.0; Leptonica BSD-2-Clause e le sue librerie d'immagine; modello Apache-2.0 |
 
 Per confronto, `engine-viewer` da solo (il registro, PDF, testo, GIF, Media3) porta 65,5 KB di DEX. Il DEX conta le classi del pacchetto del modulo e delle sue librerie: il codice che R8 fonde in classi di altri pacchetti (alcune lambda) resta fuori, quindi è una stima per difetto. Lo script della misura è `artifacts/liquid-glass/sessioni/f6c-15/strumenti/misura-pesi.py` del worktree dei visori; i numeri sono nella voce `apk` di `families.json`.
@@ -95,6 +97,8 @@ Le attese della ricerca, per arm64 (`visori-2.md`), contro la misura: archivi 2,
 - **`checkViewerFamilies`**, prima dei test di `engine-viewer` e di `engine-viewer-all`, legge i classpath risolti: `engine-ui` non arriva a nessuna famiglia né a una libreria di decodifica; `engine-viewer` non arriva a nessuna famiglia; ogni famiglia porta solo le librerie della sua **lista ammessa** in `families.json`, con licenza e peso. Una libreria nuova fuori lista ferma la build. Prima di guardare il grafo vero, il controllo si prova da solo su sette grafi finti.
 - **R8 tiene le famiglie** senza regole a mano: con le ottimizzazioni riscrive `ServiceLoader.load(…)` in una lista con la famiglia; con `-dontoptimize` tiene `META-INF/services` rinominato; senza il modulo non resta nessuna classe. Lo prova l'app di prova `:engine-viewer-prova-app` (`checkViewerFamilyApks`, tre sapori: il modulo di prova costa 123 byte).
 - **`checkArViewerManifests`**: `CAMERA` e `com.google.ar.core=optional` stanno solo nell'APK con `engine-viewer-ar`, mai in quello del 3D da solo né nella galleria.
+- PDFium (F8.31, `engine-viewer-pdf`): le librerie vengono intatte dall'AAR con l'impronta verificata, e
+  `checkPdfiumElfAlignment` controlla i segmenti `LOAD` a 16 KB delle due a 64 bit prima dei test.
 - Le `.so` di libarchive, Filament, ARCore e (da F8.17b, con bytedeco 1.5.14) Tesseract, Leptonica e JavaCPP sono
   allineate a 16 KB: segmenti `LOAD` a 16384 e voci allineate nello zip. Si controlla un'APK con
   `python -I tools/allineamento-16kb.py <apk>`; bytedeco 1.5.11 e 1.5.12 erano a 4 KB (Android 16 lo segnala a ogni avvio
@@ -263,13 +267,24 @@ android { packaging { resources { excludes += ['lib/*/include/**', 'lib/*/tesser
 (una riga storta in una foto ha il rettangolo che la contiene); la ricerca nei PDF scansiti legge al più 40 pagine; niente
 «Traduci» né «Cerca sul web» (fuori dal telefono). I tempi e la qualità misurati sono nel rapporto di F8.17.
 
+**Con `engine-viewer-pdf` (F8.31).** Un PDF col testo vero tiene le sue capacità (password, indice, collegamenti, testo)
+dentro l'involucro di «Leggi testo» (`LiveTextRichPages`), e Tesseract legge solo le pagine senza testo (le scansioni); la
+ricerca è quella del documento più le parole riconosciute di quelle pagine.
+
+## engine-viewer-pdf
+
+Il PDF completo, con PDFium in un processo isolato: testo vero, collegamenti, indice, password, moduli e annotazioni,
+proprietà; un PDF ostile fa cadere solo il suo processo e la pagina dice «Non riesco ad aprirlo». Passa davanti al
+`PdfRenderer` di serie (priorità 10). Tutto, con la tabella delle versioni di Android, il processo isolato, l'`Application`
+da proteggere e il peso, in [`viewer-pdf.md`](viewer-pdf.md). Le licenze: `FluidPdfLicenses`.
+
 ## engine-viewer-all
 
 Niente codice: `api` verso `engine-viewer` e una riga per famiglia, che si accende quando il modulo è nel build (nel `settings.gradle` dell'engine o nel blocco che scrive `engine-install.ps1`). `checkViewerFamilies` controlla che ogni famiglia ammessa che è nel build stia qui, e che il modulo di prova no. Il peso è la somma dei pesi.
 
 ## Il registro, in breve
 
-L'ordine dei candidati, il ripiego e la sorgente sono nella scheda di [`engine-viewer`](viewer.md#il-registro-e-i-moduli-di-famiglia). In una riga: un eseguibile non arriva mai a una famiglia; la firma vale più dell'estensione, che vale più del MIME, poi la priorità; un `open` che dà `null` o un'eccezione passa al candidato dopo; il ripiego è lo sconosciuto col motivo.
+L'ordine dei candidati, il ripiego e la sorgente sono nella scheda di [`engine-viewer`](viewer.md#il-registro-e-i-moduli-di-famiglia). In una riga: un eseguibile non arriva mai a una famiglia; la firma vale più dell'estensione, che vale più del MIME, poi la priorità; un `open` che dà `null` o un'eccezione passa al candidato dopo, tranne un'eccezione con la frase per la persona (`FluidViewerException.notice`, F8.31), che ferma il giro; il ripiego è lo sconosciuto col motivo.
 
 ## Scrivere un modulo di famiglia
 

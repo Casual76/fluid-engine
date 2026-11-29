@@ -34,6 +34,7 @@ I numeri sono dell'engine 3.0.4 (righe di Kotlin sotto `src/main`).
 | `engine-viewer-3d` | `viewer.scene` | 6 / 1 406 | visori, modelli GLB, glTF, OBJ, STL con Filament — **opt-in** | **viewer** |
 | `engine-viewer-ar` | `viewer.ar` | 7 / 1 002 | visori, il modello posato nella stanza con ARCore (chiede la fotocamera) — **opt-in** | **viewer-3d** |
 | `engine-viewer-ocr` | `viewer.ocr` | 8 / 1 800 | visori, il testo nelle immagini: «Leggi testo» in foto, schermate e PDF scansiti, come Testo attivo (il tasto, il velo, la selezione con la presa, la copia, la ricerca nelle parole trovate), con Tesseract sul telefono; in una foto storta di un foglio legge la pagina raddrizzata e riporta le righe sulla foto (F8.17d); un'estensione dei visori, non un tipo nuovo — **opt-in** (F8.17, `moduli/viewer-famiglie.md`) | **viewer**, **scan-core** |
+| `engine-viewer-pdf` | `viewer.pdf` | 9 / 1 785 | visori, il PDF completo: PDFium in un processo isolato (uno per documento da Android 10), testo vero, collegamenti, indice, password, moduli e annotazioni, proprietà, il testo per Aria; le librerie native di PdfiumAndroidKt — **opt-in** (F8.31, `moduli/viewer-pdf.md`) | **viewer** |
 | `engine-sync` | `sync` | 12 / 2 517 | la sincronizzazione: registro locale (SQLite della piattaforma), orologio logico ibrido, invio una volta sola con chiave d'idempotenza, unione per campo e dei testi lunghi, pietre tombali e compattazione, ripresa dopo mesi, l'adattatore del relay e il sigillo di chi chiama, WorkManager — **opt-in**, dalla 4.0 (F8.21, `moduli/sync.md`) | storage, foundation |
 | `engine-account` | `account` | 9 / 1 300 | l'Account Pampa visto da un'app: lo Store trovato e verificato nei due sensi, il protocollo del provider, token, chiavi dell'app, la busta delle righe e il formato del backup, l'aspetto e i luoghi; mai rete; Bouncy Castle — **opt-in**, dalla 4.0 (F10.4, `moduli/account.md`) | storage, foundation |
 | `engine-account-host` | `account.host` | 22 / 2 890 | il motore dell'account in Pampa Store: provider firmato, sessione e chiave del dispositivo, token, custodia delle chiavi (HPKE, porte, epoche, passaggio col QR, due classi), codice di recupero, luoghi, aspetto, backup dello Store con WorkManager — **opt-in**, solo lo Store (F10.4, `moduli/account-host.md`) | **account**, **auth**, **vault** |
@@ -76,6 +77,7 @@ engine-foundation  <-  engine-ui  <-  engine-widget
         |                                  +----- engine-viewer-all (api verso tutti)
         |                                  +----- engine-files      (opt-in, F8.18: lo sfoglia-file)
         |                                  +----- engine-viewer-ocr (opt-in, F8.17: «Leggi testo», Tesseract; un'estensione dei visori; -> engine-scan-core)
+        |                                  +----- engine-viewer-pdf (opt-in, F8.31: il PDF completo, PDFium in un processo isolato)
         |                  +------<-  engine-ai-ui  ->  engine-ai
         +-- engine-storage --+                              ^
         +-- engine-net ------+--> engine-config             +-- engine-ai-bridge

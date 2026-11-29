@@ -34,7 +34,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageLink
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageLinks
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageNotes
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageOutline
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageOutlineItem
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPagePassword
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageText
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageTextLayout
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageOverlays
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageSheet
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageSource
@@ -66,9 +73,13 @@ class FluidLiveTextExtension : FluidViewerExtension {
         LiveTextImage(key, content.aspectRatio ?: 1f, content.draw) { ctx -> decodeForReading(ctx, file.uri, ReadMaxPixels) }
       }
       // Solo i PDF (i documenti scansiti): un documento Office ha già il suo testo, e la sua sorgente ha capacità sue
-      // (le note del relatore, FluidPageNotes) che un involucro nasconderebbe.
-      is FluidViewerContent.Pages -> if (content.source is LiveTextPages || content.source is FluidPageNotes || !file.isPdf) content
-        else FluidViewerContent.Pages(LiveTextPages(content.source, key))
+      // (le note del relatore, FluidPageNotes) che un involucro nasconderebbe. F8.31: un PDF col testo vero
+      // (engine-viewer-pdf, FluidPageText) tiene le sue capacità e «Leggi testo» resta per le sue pagine scansite.
+      is FluidViewerContent.Pages -> when {
+        content.source is LiveTextPages || content.source is FluidPageNotes || !file.isPdf -> content
+        content.source is FluidPageText -> FluidViewerContent.Pages(LiveTextRichPages(content.source, key))
+        else -> FluidViewerContent.Pages(LiveTextPages(content.source, key))
+      }
       else -> content
     }
   }
@@ -215,8 +226,11 @@ internal class LiveTextRoom {
  * pagina e la ricerca nelle parole trovate. Una pagina si legge quando è in vista e ferma; la ricerca legge anche le
  * pagine non ancora lette, fino a [SearchPages].
  */
-internal class LiveTextPages(private val pages: FluidPageSource, private val key: String) : FluidPageSource,
+internal open class LiveTextPages(private val pages: FluidPageSource, private val key: String) : FluidPageSource,
   FluidPageOverlays, FluidPageTextSearch {
+  /** F8.31 · Se la pagina [index] si legge con Tesseract: di serie tutte; un PDF col testo vero solo quelle scansite. */
+  protected open suspend fun readsPage(index: Int): Boolean = true
+
   // Una mappa semplice: ogni stato è già osservabile, e la si riempie durante la composizione (niente scritture di stato).
   private val states = HashMap<Int, FluidLiveTextState>()
   /** La pagina che porta il tasto: la prima pagina in vista. */
@@ -273,6 +287,7 @@ internal class LiveTextPages(private val pages: FluidPageSource, private val key
     val ctx = context ?: return emptyList()
     val out = ArrayList<FluidViewerPageMatch>()
     for (index in 0 until minOf(count, SearchPages)) {
+      if (!readsPage(index)) continue
       val text = FluidLiveText.cached(pageKey(index)) ?: read(ctx, index)?.also { t -> states[index]?.show(t) } ?: continue
       for (m in text.search(query)) {
         val rects = spanRects(text, m.first, m.last, androidx.compose.ui.geometry.Size(1f, 1f))
@@ -286,5 +301,38 @@ internal class LiveTextPages(private val pages: FluidPageSource, private val key
     const val ReadLongSide = 2000
     /** Quante pagine legge al più la ricerca: 40. Un PDF scansito di 300 pagine si cerca nelle prime 40 (limite scritto nella scheda). */
     const val SearchPages = 40
+  }
+}
+
+/**
+ * F8.31 · Un PDF col testo vero (`engine-viewer-pdf`) con «Leggi testo» per le sole pagine scansite: le capacità del
+ * documento passano attraverso l'involucro (la password, l'indice, i collegamenti, il testo), la ricerca è quella del
+ * documento più quella delle parole riconosciute nelle pagine senza testo, e il disegno e il tasto di Testo attivo
+ * compaiono solo su quelle pagine. Senza, l'involucro nascondeva le capacità (la trappola di `FluidPageNotes`).
+ */
+internal class LiveTextRichPages(private val document: FluidPageSource, key: String) : LiveTextPages(document, key),
+  FluidPagePassword, FluidPageOutline, FluidPageLinks, FluidPageText {
+  private val text = document as FluidPageText
+  private val blank = java.util.concurrent.ConcurrentHashMap<Int, Boolean>()
+
+  override val locked: Boolean get() = (document as? FluidPagePassword)?.locked ?: false
+  override suspend fun unlock(password: String): Boolean = (document as? FluidPagePassword)?.unlock(password) ?: true
+  override suspend fun outline(): List<FluidPageOutlineItem> = (document as? FluidPageOutline)?.outline().orEmpty()
+  override suspend fun links(index: Int): List<FluidPageLink> = (document as? FluidPageLinks)?.links(index).orEmpty()
+  override suspend fun pageText(index: Int): FluidPageTextLayout = text.pageText(index)
+
+  override suspend fun readsPage(index: Int): Boolean =
+    blank[index] ?: (try { text.pageText(index).isBlank } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+      catch (_: Exception) { true }).also { blank[index] = it }
+
+  @Composable
+  override fun PageOverlay(index: Int, active: Boolean) {
+    val scanned by androidx.compose.runtime.produceState<Boolean?>(blank[index], index) { value = readsPage(index) }
+    if (scanned == true) super.PageOverlay(index, active)
+  }
+
+  override suspend fun searchPages(query: String): List<FluidViewerPageMatch> {
+    val real = (document as? FluidPageTextSearch)?.searchPages(query).orEmpty()
+    return (real + super.searchPages(query)).sortedBy { it.page }
   }
 }

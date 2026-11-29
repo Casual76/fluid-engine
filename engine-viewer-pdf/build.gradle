@@ -1,0 +1,68 @@
+// F8.31 · Il PDF completo nei visori (richiesta E-03 di Pampa Archive). Opt-in, una famiglia dei visori:
+//
+//   implementation project(':engine-viewer-pdf')      // oppure project(':engine-viewer-all')
+//
+// Apre i PDF con PDFium (il motore di Chromium, BSD-3-Clause e Apache-2.0) **in un processo isolato**
+// (`android:isolatedProcess`, uno per documento da Android 10): testo vero (ricerca, selezione, copia, il testo per
+// l'app), collegamenti, indice, password, moduli e annotazioni disegnati, proprieta' del documento. Un PDF ostile che fa
+// cadere il motore fa cadere solo il suo processo: la pagina dice «Non riesco ad aprirlo» e l'app resta in piedi.
+// Si scopre da solo (FluidViewerFamily in META-INF/services) e passa davanti al PdfRenderer di serie di engine-viewer.
+// Le librerie native vengono dall'AAR di PdfiumAndroidKt (pdfium.gradle). Peso: families.json, scheda
+// skill/fluid-engine/references/moduli/viewer-pdf.md.
+//
+// Nell'app: l'Application gira anche nel processo isolato, che non ha file, rete ne' permessi. Un'Application che
+// all'avvio legge file o apre la rete esce subito quando `FluidPdfIsolation.isIsolatedProcess()` e' vero.
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.viewer.pdf'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+    consumerProguardFiles 'consumer-rules.pro'
+    // Le prove sul dispositivo (src/androidTest): PDFium vero nel processo isolato vero.
+    testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  }
+
+  buildFeatures { compose = true }
+  // Le prove JVM con Robolectric: il preset delle pagine con una sorgente finta e il protocollo del processo isolato.
+  testOptions.unitTests.includeAndroidResources = true
+  // L'APK di prova sul dispositivo dichiara un Android attuale: con il pavimento (26) Android 15 mostra l'avviso
+  // «app per una versione vecchia», che ruba il fuoco alla prova (e gli appunti non si leggono senza fuoco).
+  testOptions.targetSdk = engine.compileSdk
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+  kotlinOptions { jvmTarget = engine.jvmTarget }
+}
+
+apply from: 'pdfium.gradle'
+
+dependencies {
+  api project(':engine-viewer')
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:${engine.coroutines}"
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
+
+  androidTestImplementation 'androidx.test:runner:1.7.0'
+  androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+  androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  // Il visore vero sul dispositivo (FluidPdfViewerDeviceUiTest): l'attività di prova arriva da ui-test-manifest.
+  androidTestImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+}

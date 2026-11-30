@@ -55,7 +55,7 @@ class F7p38bLiveClockCadenceTest {
     runTest {
       val state = FluidLiveBackgroundState()
       panel = Panel(hz, testScheduler, state)
-      val clock = launch(panel) { runLiveClock(state, FluidLiveBackgroundDefaults.FrameRateHz, FluidLiveGlass.Every) { false } }
+      val clock = launch(panel) { runLiveClock(state, FluidLiveBackgroundDefaults.FrameRateHz, FluidLiveGlass.Every, held = { false }) }
       testScheduler.advanceTimeBy(seconds * 1_000)
       clock.cancel()
     }

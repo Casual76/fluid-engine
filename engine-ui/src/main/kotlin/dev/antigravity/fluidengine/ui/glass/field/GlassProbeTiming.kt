@@ -72,6 +72,16 @@ internal const val GlassProbeBriefWaitNanos: Long = 1_000_000L
 internal const val GlassProbeCeilingNanos: Long = 250_000_000L
 
 /**
+ * M1c2 · Il tetto di una lettura **di nascita** ([GlassProbeReadGate.hurry]): **33 ms**, quanto i fotogrammi liberi
+ * ([GlassProbeFreeSkipFrames] a 120 Hz). È la prima lettura della sonda ferma di un foglio che sale
+ * (`FluidGlassModalSheet`): deve tornare prima che il foglio si veda, e mentre il foglio sale il RenderThread del Tab S9
+ * è occupato a ogni fotogramma, quindi col tetto di [GlassProbeCeilingNanos] tornava a 250 ms e oltre (il foglio Condividi
+ * sopra la foto nera saliva chiaro anche con M1c). Di solito una lettura per apertura (fino alla prima consegnata hanno
+ * fretta tutte quelle del foglio): col RenderThread occupato a 33 ms ne paga la coda (Tab S9: 4–7 ms, fino a 13, F7.25d).
+ */
+internal const val GlassProbeUrgentCeilingNanos: Long = 33_000_000L
+
+/**
  * F7.25d · L'orologio del tetto: `SystemClock.uptimeMillis()`, in nanosecondi. Lo stesso per l'inizio dell'attesa
  * (fuori da un fotogramma) e per i fotogrammi, e in Robolectric è l'orologio simulato con cui girano i fotogrammi.
  * Il millisecondo basta per un tetto di 250 ms.
@@ -119,12 +129,34 @@ internal class GlassProbeReadGate(
   /** F7.25c · Se questa lettura ha già avuto la sua attesa breve. */
   private var waited = false
 
+  /** M1c2 · Il tetto di questa attesa: [ceilingNanos], o meno se una lettura di nascita ha fretta ([hurry]). */
+  private var limitNanos = ceilingNanos
+
+  /** M1c2 · Una lettura di nascita ha accorciato il tetto di questa attesa ([hurry]). */
+  var hurried: Boolean = false
+    private set
+
   /** Una lettura comincia ad aspettare, adesso ([nowNanos], l'orologio di [glassProbeNowNanos]). */
   fun begin(nowNanos: Long) {
     frames = 0
     waitedNanos = 0L
     startNanos = nowNanos
     waited = false
+    limitNanos = ceilingNanos
+    hurried = false
+  }
+
+  /**
+   * M1c2 · Una lettura di nascita si unisce all'attesa a [nowNanos]: il tetto diventa al più [urgentNanos] da adesso
+   * ([GlassProbeUrgentCeilingNanos]). Il RenderThread libero si legge subito come sempre; occupato, si salta fino al tetto
+   * corto e poi si legge comunque.
+   */
+  fun hurry(nowNanos: Long, urgentNanos: Long = GlassProbeUrgentCeilingNanos) {
+    val limit = (nowNanos - startNanos).coerceAtLeast(0L) + urgentNanos
+    if (limit < limitNanos) {
+      limitNanos = limit
+      hurried = true
+    }
   }
 
   /** Un fotogramma nuovo mentre la lettura aspetta (la fase delle animazioni), adesso ([nowNanos]). */
@@ -143,7 +175,7 @@ internal class GlassProbeReadGate(
    */
   fun verdict(free: Boolean): GlassProbeGateVerdict = when {
     free -> GlassProbeGateVerdict.ReadNow
-    waitedNanos >= ceilingNanos -> GlassProbeGateVerdict.ReadAnyway
+    waitedNanos >= limitNanos -> GlassProbeGateVerdict.ReadAnyway
     frames > freeFrames && !waited -> {
       waited = true
       GlassProbeGateVerdict.WaitBriefly

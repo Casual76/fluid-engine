@@ -429,7 +429,7 @@ FluidScreen(title = "Anna", search = FluidSearchSpec.message(text, { text = it }
   onSend = { val t = text; text = ""; send.run { api.invia(t) } },
   composer = FluidComposerSlots(
     leading = { FluidCapsuleAction(FluidIcons.Add, "Aggiungi un allegato", onClick = scegli, size = FluidSearchFieldDefaults.ActionSize) },
-    attachments = if (allegati.isEmpty()) null else { { Allegati(allegati) } },
+    attachments = if (allegati.isEmpty()) null else { { Row(Modifier.fluidComposerTrayScroll(rememberScrollState())) { Allegati(allegati) } } },
     trailing = if (detta) FluidSearchTrailing.stop(onStop = fermaDettatura)
       else FluidSearchTrailing.voice(onVoice = detta, sending = send.state),
     voiceLine = if (detta) { { FluidComposerVoiceLine(parziale, false, { livello }, onTap = fermaDettatura) } } else null,
@@ -455,8 +455,10 @@ margine della lista (sopra).
 **La geometria (F8.34, dopo la prova di Alessio del 29/11 sul Tab S9).** Su una riga il campo è una capsula vera e
 quando cresce tiene i suoi angoli (26 dp); il centro della riga del testo, del cursore, del «+» e del tasto a destra stanno
 sulla stessa linea, anche sull'ultima di più righe; «+» e tasto a destra a 4 dp dal bordo, concentrici alla capsula; il
-vassoio ha lo stesso margine sopra e ai lati (16 dp con gli allegati, raggio 10). I numeri e il perché in
-[barre.md](barre.md), «Il campo che cresce». Prove sui pixel: `F8p34ComposerFieldPixelsTest` (sample).
+vassoio ha lo stesso margine sopra e ai lati (16 dp con gli allegati, raggio 10). **La fila degli allegati che scorre**
+(`Modifier.fluidComposerTrayScroll`, F8.34b) arriva fino al bordo curvo del vetro e ci sparisce dietro, come in Messaggi;
+da ferma tiene il margine. I numeri e il perché in [barre.md](barre.md), «Il campo che cresce». Prove sui pixel:
+`F8p34ComposerFieldPixelsTest` e `F8p34bTrayEdgeTest` (sample).
 
 **In galleria**: `--es dynamic.scene messaggio` (Messaggi e Mail: le righe, il vassoio, il tasto a stati, la lista che
 resta sopra il campo) e `assistente` (PampAI: l'alone, i chip, le pillole, la voce; mentre risponde, la pillola di

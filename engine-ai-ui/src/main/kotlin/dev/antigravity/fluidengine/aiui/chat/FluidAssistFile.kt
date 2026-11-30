@@ -22,10 +22,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.aiui.R
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
-import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Description
@@ -319,13 +321,16 @@ fun FluidAssistFileModelSwitch(
     FluidAssistSwitchReason.Pages -> strings.pagesHint.f(appName)
     FluidAssistSwitchReason.NoReader -> null
   } else null
+  // «Apri PampAI» porta il segno di Aria in un colore solo, non le stelline generiche (review di Aria, 30/11/2026):
+  // accanto alla Perla il segno dell'assistente è il suo.
+  val ariaMark = ImageVector.vectorResource(R.drawable.fluid_aria_mark_mono)
   val actions = buildList {
     if (named) {
       if (previousModel != null && onBack != null) add(Triple(strings.backTo.f(previousModel), FluidIcons.SwapHoriz, onBack))
     } else {
       if (reason == FluidAssistSwitchReason.NeedsText && onSendAsText != null) add(Triple(strings.sendAsText, FluidIcons.Description, onSendAsText))
       if (reason == FluidAssistSwitchReason.Pages && onChoosePages != null) add(Triple(strings.choosePages, FluidIcons.Edit, onChoosePages))
-      if (onOpenPampai != null) add(Triple(strings.openPampai, FluidIcons.AutoAwesome, onOpenPampai))
+      if (onOpenPampai != null) add(Triple(strings.openPampai, ariaMark, onOpenPampai))
     }
   }
   FluidCard(

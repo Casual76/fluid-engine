@@ -1,3 +1,5 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package dev.antigravity.fluidengine.sample.novita
 
 import android.graphics.Bitmap
@@ -24,6 +26,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidSymbol
+import dev.antigravity.fluidengine.ui.fluid.SymbolGeometryBuilder
+import dev.antigravity.fluidengine.ui.fluid.SymbolMagicFamilies
+import dev.antigravity.fluidengine.ui.fluid.SymbolMagicPlanner
+import dev.antigravity.fluidengine.ui.fluid.SymbolMagicShapes
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
 import dev.antigravity.fluidengine.ui.fluid.icons.MicOff
@@ -57,6 +63,9 @@ import org.robolectric.annotation.GraphicsMode
  * sfocata. F8.5c: la campana prende il pallino di Material (`notifications_unread`) come in Apple, prima l'intaglio
  * e poi il pallino intero col rimbalzo. I fermi agli istanti misurati su Apple finiscono in `build/reports/f8-5b/fermi/`
  * per la tavola accanto ad Apple (`sessioni/f8-5c/tavola-magic.py`).
+ *
+ * R12-fix: ogni cambio aspetta, in tempo vero, i piani della Magic Replace che l'icona mostrata prepara in sottofondo
+ * ([awaitMagicPlans]), come sul telefono, dove fra la pagina e il tocco passa almeno un secondo.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -121,8 +130,39 @@ class F8p5bMagicFramesTest {
     return Bitmap.createBitmap(window, b.left.toInt(), b.top.toInt(), b.width.toInt(), b.height.toInt())
   }
 
+  /**
+   * R12-fix · Aspetta che i piani della Magic Replace di [shown] (verso le sue parenti e ritorno) siano pronti, col tempo
+   * vero che passa e senza fotogrammi. Il piano di una coppia e le sue forme si calcolano in sottofondo quando l'icona
+   * compare (R4: `SymbolMagicFamilies.prepare`, su un filo di `Dispatchers.Default`), e al cambio il simbolo li trova
+   * pronti oppure fa la sostituzione sfocata. Qui i fotogrammi sono simulati e il sottofondo va col tempo vero: alla
+   * prima prova di una JVM, col codice ancora freddo, o col PC carico (il lotto dell'unione R12), le coppie della
+   * campana non erano pronte dopo i 30 fotogrammi di [show], e il pallino entrava sfocato («a 67 ms l'intaglio e'
+   * aperto: restano 1122 pixel su 1134»). Il primo cambio senza piano (sfocato, e senza calcoli sul filo principale) lo
+   * prova `F8p5R4MagicMainThreadTest`; qui si guarda la Magic Replace.
+   */
+  private fun awaitMagicPlans(shown: ImageVector) {
+    val pairs = SymbolMagicFamilies.pairsFor(shown)
+    val start = System.nanoTime()
+    while (!pairs.all { (from, to) -> magicReady(from, to) }) {
+      val waited = (System.nanoTime() - start) / 1_000_000
+      assertTrue("i piani della Magic Replace di ${shown.name} non sono arrivati in $waited ms", waited < PlanWaitMillis)
+      Thread.sleep(5)
+    }
+    val waited = (System.nanoTime() - start) / 1_000_000
+    if (waited > 0) println("F8.5b: i piani della Magic Replace di ${shown.name} pronti dopo $waited ms di tempo vero")
+  }
+
+  /** Il piano da [from] a [to] e le sue forme ci sono già: come li cerca il simbolo al cambio, senza calcolarli. */
+  private fun magicReady(from: ImageVector, to: ImageVector): Boolean {
+    val a = SymbolGeometryBuilder.cached(from) ?: return false
+    val b = SymbolGeometryBuilder.cached(to) ?: return false
+    val plan = SymbolMagicPlanner.cached(a, b) ?: return false
+    return SymbolMagicShapes.cached(plan) != null
+  }
+
   /** Cambia l'icona e cattura i fotogrammi agli istanti (ms) dati; il primo fotogramma dello scambio e' lo 0. */
   private fun replace(to: ImageVector, name: String, times: List<Int>): Map<Int, Bitmap> {
+    awaitMagicPlans(icon)
     val before = capture()
     compose.runOnIdle {
       icon = to
@@ -287,5 +327,10 @@ class F8p5bMagicFramesTest {
       }
     }
     assertTrue("al primo fotogramma la pausa non c'e' ancora: $pauseShown su $pauseOnly", pauseShown < pauseOnly / 20)
+  }
+
+  private companion object {
+    /** Al più quanto si aspettano i piani prima di un cambio: largo, per un PC carico (scarico bastano pochi ms). */
+    const val PlanWaitMillis = 30_000L
   }
 }

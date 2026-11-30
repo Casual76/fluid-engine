@@ -37,9 +37,12 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
+import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
+import dev.antigravity.fluidengine.ui.glass.quality.android.glassWindowFor
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -268,6 +271,9 @@ private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEv
   val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
   val running = !reduced && !power.saving && !power.batteryLow && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
   val held by rememberUpdatedState(glassHeld)
+  // F7.38b (C8b): i fotogrammi che lo sfondo chiede si segnano per la finestra, perché il rilevatore del moto non li conti.
+  val view = LocalView.current
+  val marker = remember(view) { LiveFrameMarker(view) }
   LaunchedEffect(running, frameRateHz, state, glassEvery) {
     state.isRunning = running
     if (!running) {
@@ -277,7 +283,20 @@ private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEv
       if (glassEvery > 0) state.glassSeconds = state.seconds
       return@LaunchedEffect
     }
-    runLiveClock(state, frameRateHz, glassEvery) { held() }
+    runLiveClock(state, frameRateHz, glassEvery, held = { held() }, mark = marker::mark)
+  }
+}
+
+/**
+ * F7.38b (C8b) · Segna l'ora dei fotogrammi chiesti dallo sfondo vivo nello stato del vetro della sua finestra
+ * ([GlassAmbientFrames]): il rilevatore del moto della finestra non li conta come moto. Dal filo principale, a ogni passo:
+ * nessuna allocazione (la finestra si cerca una volta, lo stato a ogni passo perché nasce col primo vetro).
+ */
+private class LiveFrameMarker(private val view: android.view.View) {
+  private val window by lazy(LazyThreadSafetyMode.NONE) { glassWindowFor(view, true) }
+
+  fun mark(frameTimeNanos: Long) {
+    FluidGlassResources.get(view.context).renderState(window).ambient.mark(frameTimeNanos)
   }
 }
 
@@ -291,6 +310,7 @@ internal suspend fun runLiveClock(
   frameRateHz: Int,
   glassEvery: Int,
   held: () -> Boolean,
+  mark: (Long) -> Unit = {},
 ) {
   val periodNanos = 1_000_000_000L / frameRateHz.coerceIn(1, 120)
   var origin = Long.MIN_VALUE
@@ -303,6 +323,7 @@ internal suspend fun runLiveClock(
       if (origin == Long.MIN_VALUE) origin = now - (resumeAt * 1e9f).toLong()
       state.seconds = secondsAt(now)
       state.framesDrawn++
+      mark(now)
       now
     }
     var spent = 0L
@@ -314,6 +335,7 @@ internal suspend fun runLiveClock(
       val glassStep = withFrameNanos { now ->
         state.glassSeconds = secondsAt(now)
         state.glassFramesDrawn++
+        mark(now)
         // Su uno schermo lento (il Tab S9 fermo va a 30 Hz) fra due passi non c'è un fotogramma libero: quello del vetro
         // è già l'ora del passo visibile, e lo fa lui, invece di spingerlo al fotogramma dopo.
         if (now - stepAt >= periodNanos * 8 / 10) {

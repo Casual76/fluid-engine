@@ -25,11 +25,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -219,7 +222,9 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  * dp, e va bene). Da destra a sinistra tutto si specchia.
  *
  * **Quando compare si fa vedere intero** (F6B.16, dopo le riprese sul tablet del 23 novembre 2026): chiede al vassoio
- * che lo tiene di scorrere finché il riquadro, con la sua X, sta tutto dentro. Il vassoio dell'assistente scorre di lato
+ * che lo tiene di scorrere finché il riquadro, con la sua X e col margine del vassoio attorno (16 dp, F8.34b), sta tutto
+ * dentro. In una fila che scorre fino al bordo del vetro (`fluidComposerTrayScroll`) l'ultimo aggiunto si ferma così a
+ * 16 dp dal bordo, come la fila ferma. Il vassoio dell'assistente scorre di lato
  * sotto il chip del modello: sul telefono il PDF appena aggiunto usciva a destra con la X, finché non si scorreva a mano.
  * Così l'ultimo allegato aggiunto è sempre quello in vista; un vassoio che non scorre non si muove.
  *
@@ -243,13 +248,18 @@ fun FluidComposerAttachment(
   val well = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
   val ink = MaterialTheme.colorScheme.onSurface
   // L'allegato appena aggiunto si porta in vista nel vassoio, X compresa: al primo fotogramma, quando il riquadro è
-  // posato e il vassoio sa quanto è lungo.
+  // posato e il vassoio sa quanto è lungo. F8.34b: col margine del vassoio attorno ([PhotoRemoveOutset], 16 dp), perché in
+  // una fila che scorre fino al bordo del vetro (`fluidComposerTrayScroll`) l'ultimo allegato si fermi a 16 dp dal bordo e
+  // non sotto la curva.
   val reveal = remember { BringIntoViewRequester() }
+  val size = remember { IntArray(2) }
+  val density = LocalDensity.current
   LaunchedEffect(reveal) {
     withFrameNanos { }
-    reveal.bringIntoView()
+    val margin = with(density) { PhotoRemoveOutset.toPx() }
+    reveal.bringIntoView(if (size[0] > 0) Rect(-margin, 0f, size[0] + margin, size[1].toFloat()) else null)
   }
-  val root = modifier.bringIntoViewRequester(reveal)
+  val root = modifier.bringIntoViewRequester(reveal).onSizeChanged { size[0] = it.width; size[1] = it.height }
   val tile = Modifier
     .height(FluidComposerAttachmentDefaults.Height)
     .clip(shape)

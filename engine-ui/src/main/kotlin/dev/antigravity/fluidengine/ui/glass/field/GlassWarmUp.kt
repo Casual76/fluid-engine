@@ -128,7 +128,13 @@ internal enum class GlassWarmStep {
   MenuContentSlab,
   MenuContentRing,
   MenuContentSlabOverflow,
-  MenuContentRingOverflow;
+  MenuContentRingOverflow,
+
+  /** Il corpo della goccia a pezzi (F9.15b): un pennello a shader su un rettangolo, come lo disegna la Perla di Aria. */
+  PearlBody,
+
+  /** La lente della goccia a pezzi: il suo programma sopra una sfocatura leggera, come nella catena del suo nodo. */
+  PearlLens;
 
   /** La sorgente del programma che questo passo compila. */
   val source: GlassShaderSource
@@ -144,6 +150,8 @@ internal enum class GlassWarmStep {
       MenuContentRing -> GlassShaderSources.MenuContentRing
       MenuContentSlabOverflow -> GlassShaderSources.MenuContentSlabOverflow
       MenuContentRingOverflow -> GlassShaderSources.MenuContentRingOverflow
+      PearlBody -> GlassShaderSources.PearlBody
+      PearlLens -> GlassShaderSources.PearlLens
     }
 
   val family: GlassWarmFamily get() = GlassWarmFamily.entries.first { this in it.steps }
@@ -185,7 +193,20 @@ internal enum class GlassWarmFamily(val steps: List<GlassWarmStep>, val earlyEli
       GlassWarmStep.MenuContentSlabOverflow,
       GlassWarmStep.MenuContentRingOverflow,
     ),
-  );
+  ),
+
+  /**
+   * Il corpo della goccia a pezzi (F9.15b), cioè la Perla di Aria in ogni misura. La chiede `FluidAriaMark` quando
+   * entra in composizione, e prima di lei chi sa che Aria arriverà (`FluidAriaWarmUp`): un albero senza assistente non
+   * la chiede mai, e non compila un programma che non disegnerà.
+   */
+  Pearl(listOf(GlassWarmStep.PearlBody)),
+
+  /**
+   * La lente della goccia. Una famiglia sua, perché serve solo a una goccia da media in su con uno sfondo da piegare:
+   * una pagina che ha solo Perle piccole (la pillola di stato, il tasto della barra) non la compila.
+   */
+  PearlLens(listOf(GlassWarmStep.PearlLens));
 
   val sources: List<GlassShaderSource> get() = steps.map { it.source }
 }
@@ -1004,6 +1025,22 @@ internal object GlassOffscreenWarmer {
         shader.setFloatUniform("lensDepth", d)
         val lens = RuntimeShaderEffect(shader, "content").asAndroidRenderEffect()
         val blur = android.graphics.RenderEffect.createBlurEffect(2f * d, 2f * d, android.graphics.Shader.TileMode.DECAL)
+        frame.recordBody(android.graphics.RenderEffect.createChainEffect(lens, blur), 0f, 1f)
+      }
+      GlassWarmStep.PearlBody -> {
+        val body = RuntimeShaderCacheImpl().obtainEngineShader("GlassPearlBody", GlassShaderSources.PearlBody)
+          ?: error("${GlassShaderSources.PearlBody.name} non è disponibile")
+        val brush = ShaderBrush(body.asComposeShader())
+        // Com'è nel disegno della Perla: un rettangolo solo, composto sopra quello che c'è. Gli uniform non si
+        // impostano, come per le varianti a otto pezzi: il programma non dipende dai loro valori.
+        frame.recordLight(d) { drawRect(brush = brush) }
+      }
+      GlassWarmStep.PearlLens -> {
+        val shader = RuntimeShaderCacheImpl().obtainEngineShader("GlassPearlLens", GlassShaderSources.PearlLens)
+          ?: error("${GlassShaderSources.PearlLens.name} non è disponibile")
+        val lens = RuntimeShaderEffect(shader, "content").asAndroidRenderEffect()
+        // La stessa catena del nodo della lente: una sfocatura leggera, poi il programma.
+        val blur = android.graphics.RenderEffect.createBlurEffect(1.5f * d, 1.5f * d, android.graphics.Shader.TileMode.DECAL)
         frame.recordBody(android.graphics.RenderEffect.createChainEffect(lens, blur), 0f, 1f)
       }
     }

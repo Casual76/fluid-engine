@@ -203,6 +203,13 @@ internal class WindowFrames(
         if (GlassVariantSignals.noting) votes.discarded(vsync, born, lastVsync, now)
         return
       }
+      // F7.38b (C8b): un fotogramma chiesto da uno sfondo vivo non è moto. Non apre né allunga una serie e non vota: a
+      // pagina ferma il passo del vetro (pesante apposta, e invisibile) faceva scendere il vetro per «finestre cattive».
+      // Un moto vero sopra lo sfondo vota coi suoi fotogrammi, che non sono segnati ([GlassAmbientFrames]).
+      if (render != null && render.ambient.contains(metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP))) {
+        if (GlassVariantSignals.noting) votes.still()
+        return
+      }
       val continuous = lastVsync >= 0 && vsync - lastVsync <= quietNs
       lastVsync = vsync
       lastDelivery = now

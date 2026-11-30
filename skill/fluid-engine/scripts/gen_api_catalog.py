@@ -141,6 +141,8 @@ UI_FLUID_FILES = {
         "FluidGlassContainer",
         # il contenuto che si sfoca e si incrocia nei cambi di un vetro (4.0, F3.4)
         "FluidGlassContentTransition",
+        # la goccia a pezzi: la porta ai due programmi della Perla di Aria per chi li disegna da un altro modulo (4.0, F9.15b)
+        "FluidGlassPearl",
     ],
     # aspetto, aggiornamento in-app, parole, licenze
     "impostazioni": [

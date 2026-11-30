@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F9.15 · La Perla ferma in un colore solo, a 24 dp: per l'icona piccola di una notifica e per ogni posto dove serve il
+  segno di Aria senza colori (si tinge con android:tint o con un ColorFilter). Le stesse due gocce dell'icona, nel
+  quadrato del segno: la grande in (10,32; 13,68) col raggio di 7,2 dp, la piccola in (19,2; 4,8) col raggio di 2,4 dp.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path android:fillColor="#FF000000"
+      android:pathData="M3.12,13.68a7.2,7.2 0,1 0,14.4 0a7.2,7.2 0,1 0,-14.4 0z" />
+  <path android:fillColor="#FF000000"
+      android:pathData="M16.8,4.8a2.4,2.4 0,1 0,4.8 0a2.4,2.4 0,1 0,-4.8 0z" />
+</vector>

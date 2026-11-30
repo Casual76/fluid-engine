@@ -148,6 +148,9 @@ d'avvio di Android non si tocca.
   quanto le onde intere a ogni passo (1080 × 563–1046, 2,2 ms di caricamento; il passo visibile delle onde costava 5,2 ms
   contro i 2,5 dell'aurora). La fascia è alta un decimo dello schermo; il confine sta su un pixel intero e al pixel è lo
   stesso disegno.
+- **Il vetro non scende per lo sfondo vivo (C8b).** I fotogrammi che lo sfondo chiede da solo non sono moto per la
+  politica del vetro ([vetro.md](vetro.md), «Uno sfondo vivo da solo non è moto»): prima, a pagina ferma, i passi del vetro
+  in ritardo la facevano scendere da Pieno a Protetto in un minuto.
 
 ## Il primo fotogramma pronto: `Theme.Fluid`, `fluidFirstFrame()`
 

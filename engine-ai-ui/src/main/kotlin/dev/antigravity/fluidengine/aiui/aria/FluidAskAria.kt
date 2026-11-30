@@ -1,0 +1,1146 @@
+package dev.antigravity.fluidengine.aiui.aria
+
+import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified as isSpSpecified
+import dev.antigravity.fluidengine.aiui.chat.FluidAssistantReasoning
+import dev.antigravity.fluidengine.aiui.chat.FluidFollowAnswer
+import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantPanelContent
+import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantSmallGlass
+import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantSurface
+import dev.antigravity.fluidengine.aiui.overlay.FluidChipPill
+import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
+import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassAnimation
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainer
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassNested
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidMarkdown
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
+import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.GlassTint
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassAppearance
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassId
+import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
+import dev.antigravity.fluidengine.ui.fluid.fluidPressable
+import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
+import dev.antigravity.fluidengine.ui.fluid.icons.Add
+import dev.antigravity.fluidengine.ui.fluid.icons.ArrowUpward
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
+import dev.antigravity.fluidengine.ui.fluid.icons.Close
+import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
+import dev.antigravity.fluidengine.ui.fluid.icons.Error
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Info
+import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowDown
+import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowUp
+import dev.antigravity.fluidengine.ui.fluid.icons.Mic
+import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
+import dev.antigravity.fluidengine.ui.fluid.icons.Stop
+import dev.antigravity.fluidengine.ui.fluid.icons.Warning
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidFieldKeepsWindow
+import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+// «Chiedi ad Aria», la superficie (F9.16): il modo di chiamare Aria da qualunque pagina e visore. Un componente solo,
+// che vive in una `Box` qualunque sopra la pagina (lo slot `overlay` di `FluidScreen`, la radice di un visore) e non
+// conosce la barra: per questo il campo non è `fluidAssistantField` (che vive nella barra di `FluidScreen`), ma ne
+// tiene le misure, quelle di F8.34. Le regole sono in `FluidAskAriaState.kt`.
+//
+// F9.16b (la review dedicata, 30/11/2026): la goccia e il campo sono due pezzi dello **stesso** contenitore di vetro, e
+// quando c'è da leggere la goccia confluisce nel campo (la scelta 2a di Alessio: «si fonde col campo»).
+
+/**
+ * La superficie «Chiedi ad Aria»: il campo in fondo, la goccia subito sopra, e quello che Aria ha da dire **nello stesso
+ * vetro del campo**. Va in una `Box` grande quanto la pagina, sopra di lei (in `FluidScreen`, lo slot `overlay`).
+ *
+ * Chiusa non disegna niente: di Aria c'è solo la goccia, nel posto che la pagina le dà con [FluidAskAriaHome]. Chiamata,
+ * la goccia scende sopra il campo; mentre Aria lavora restano la goccia con una frase e il campo; appena scrive, la
+ * goccia **si fonde col campo** e la risposta compare nello stesso vetro, carattere per carattere; toccando la pagina
+ * ([fluidAskAriaPage], o [FluidAskAriaState.onPageInteraction]) tutto rientra nella goccia, che torna al suo posto e
+ * mostra lo stato col solo logo. **La Perla è una sola**: lo stesso nodo, che si sposta.
+ *
+ * - **La tastiera.** Il campo sta a [FluidAskAriaDefaults.KeyboardGap] dalla più alta fra la tastiera e la barra di
+ *   sistema, e la finestra non si sposta ([FluidFieldKeepsWindow]). La tastiera sale da sola solo quando non c'è niente
+ *   da leggere; mandata la domanda scende.
+ * - **Un invio alla volta.** Ogni invio ha il suo identificatore ([FluidAskAriaRequest]); finché l'app non lo accetta
+ *   (passando una [FluidAskAriaTurn] con quell'identificatore) o non lo lascia ([FluidAskAriaState.release]) il campo
+ *   non ne manda un altro. Una domanda nuova fa ripartire la superficie dalla pillola, anche se quella di prima stava
+ *   scrivendo; gli aggiornamenti tardivi di quella di prima non contano.
+ * - **Invia è intero.** La riga di scrittura si misura per prima, coi suoi tasti da [FluidAskAriaDefaults.ActionSize];
+ *   quello che Aria ha da dire prende lo spazio che resta e, se non basta, scorre dentro. La superficie non passa mai
+ *   sopra la barra di stato.
+ * - **I suggerimenti** stanno su una riga accanto alla goccia e ci sono solo a campo vuoto, prima della prima domanda.
+ * - **Quando la pagina non è più davanti** (un'altra scheda di `FluidTabPages`, una pagina sopra) la superficie si
+ *   rimpicciolisce e lascia la finestra; la domanda resta alla goccia.
+ * - **TalkBack.** La frase di stato è un'area viva; la risposta pronta si annuncia una volta; un errore lo dice il suo
+ *   avviso, con le sue parole; il pannello ha il suo nome.
+ *
+ * @param state lo stato, della pagina: [rememberFluidAskAriaState].
+ * @param turn la domanda in corso o l'ultima risposta; null: nessuna (o non ancora: vedi [recovering]).
+ * @param backdrop quello che il vetro rifrange: il fondale della pagina (quello che `FluidScreen` dà al suo `overlay`).
+ * @param onSend un invio parte: l'app lo manda e, da lì, passa [turn] con lo stesso identificatore.
+ * @param recovering vero mentre l'app **ricollega** la domanda dopo una ricreazione (la sta rileggendo da dove la tiene):
+ *   finché è vero un [turn] null non vuol dire «nessuna domanda», e lo stadio salvato resta. Senza, una risposta aperta
+ *   tornerebbe un campo vuoto a ogni rotazione.
+ * @param onStop «Ferma», mentre Aria lavora.
+ * @param onRetry «Riprova», dopo un errore che lo permette ([FluidAskAriaTurn.retryable]).
+ * @param onClose la X: l'app dimentica la domanda (passa `turn = null`).
+ * @param suggestions le frasi suggerite: le scrive l'app.
+ * @param onAdd il «+» del campo: gli allegati, e «Cosa vede Aria». Null: niente «+».
+ * @param onVoice il microfono, a campo vuoto. Null: niente microfono.
+ * @param level il livello della voce, 0–1, letto solo nel disegno della Perla.
+ * @param tray le capsule sopra la riga di scrittura, nello stesso vetro (col campo aperto): «Pagine 1–40 · cambia»,
+ *   «Cosa vede Aria», un allegato.
+ * @param details quello che sta sotto la risposta aperta: una proposta di Aria, un avviso.
+ * @param onCopy «Copia» sotto la risposta; null: niente.
+ * @param onContinue «Continua in PampAI» sotto la risposta (la capsula «PampAI ↗»); null: niente.
+ */
+@Composable
+fun BoxScope.FluidAskAria(
+  state: FluidAskAriaState,
+  turn: FluidAskAriaTurn?,
+  backdrop: GlassBackdropState,
+  onSend: (FluidAskAriaRequest) -> Unit,
+  modifier: Modifier = Modifier,
+  recovering: Boolean = false,
+  onStop: () -> Unit = {},
+  onRetry: (() -> Unit)? = null,
+  onClose: () -> Unit = {},
+  suggestions: List<String> = emptyList(),
+  onAdd: (() -> Unit)? = null,
+  onVoice: (() -> Unit)? = null,
+  onStopListening: () -> Unit = {},
+  level: () -> Float = FluidAriaMarkDefaults.Silent,
+  tray: (@Composable RowScope.() -> Unit)? = null,
+  details: (@Composable ColumnScope.() -> Unit)? = null,
+  onCopy: (() -> Unit)? = null,
+  onContinue: (() -> Unit)? = null,
+  strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+  maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
+) {
+  SideEffect { state.sync(turn, recovering) }
+  // La domanda che si mostra: quella accettata o, mentre un invio aspetta l'app, quella appena mandata. Non `turn`: un
+  // aggiornamento tardivo di una domanda già sostituita non deve arrivare allo schermo.
+  val shown = state.turn
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val open = state.isOpen
+  // Davanti: non lo è la pagina di una scheda nascosta (resta composta), né una pagina coperta da un'altra. Lì la
+  // superficie si rimpicciolisce e lascia la finestra alla pagina che arriva; la domanda resta alla goccia.
+  val front = LocalFluidRouteFront.current.value
+  LaunchedEffect(front) { if (!front) state.onPageInteraction() }
+  // La finestra resta ferma mentre il campo c'è: senza, in una finestra `adjustPan` Android la sposta e il campo aggiunge
+  // la tastiera, cioè sale due volte (il difetto 1 di F9.1).
+  if (open && front) FluidFieldKeepsWindow()
+  // Con «Riduci movimento» il campo sfuma, senza spostarsi.
+  val presence by animateFloatAsState(if (open) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria presence")
+  val haptics = rememberFluidHaptics()
+  LaunchedEffect(state.nudges) {
+    if (state.nudges > 0) haptics.play(if (state.nudgeFailed) FluidHapticEvent.Error else FluidHapticEvent.ReplyReady)
+  }
+  // Il vetro viaggia solo mentre la goccia entra nel campo o ne esce: finito quel cambio torna a seguire il contenuto.
+  LaunchedEffect(state.fusions) {
+    if (state.fusing) {
+      delay(FuseMillis)
+      state.fusing = false
+    }
+  }
+  // La risposta pronta si dice una volta, a parole, quando la superficie è in vista; rimpicciolita lo dice il tasto della
+  // goccia. Solo la risposta: un errore lo dice il suo avviso (un'area viva), con le sue parole e una volta sola.
+  val view = LocalView.current
+  val done = shown?.state == FluidAriaState.Done
+  val doneId = shown?.id.takeIf { done }
+  val spoken = remember { arrayOf(doneId) }
+  LaunchedEffect(doneId) {
+    if (doneId != null && spoken[0] != doneId && state.isOpen) {
+      @Suppress("DEPRECATION")
+      view.announceForAccessibility(strings.ready + ". " + shown?.answer.orEmpty().take(AnnouncedChars))
+    }
+    if (doneId != null) spoken[0] = doneId
+  }
+  BackHandler(enabled = open) { if (state.keyboard) state.keyboardGone() else state.onPageInteraction() }
+  var origin by remember { mutableStateOf(Offset.Zero) }
+  Box(modifier.matchParentSize().onGloballyPositioned { origin = it.positionInRoot() }) {
+    if (open || presence > 0.001f) {
+      AskAriaDock(state, shown, backdrop, { presence }, reduced, onSend, onStop, onRetry, onClose, suggestions, onAdd, onVoice,
+        onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth)
+    }
+    AskAriaFlight(state, { origin }, reduced, level)
+  }
+}
+
+/** Quanti caratteri della risposta dice TalkBack quando è pronta: come il pannello ancorato. */
+private const val AnnouncedChars = 600
+
+/** La dissolvenza breve che prende il posto dei movimenti con «Riduci movimento». */
+private const val ReducedFadeMillis = 120
+
+/**
+ * Per quanto il vetro della superficie viaggia dopo che la goccia è entrata nel campo o ne è uscita: la confluenza del
+ * piano flottante (540 ms a vista) e la sua coda. Poi il vetro torna a seguire il contenuto senza viaggio.
+ */
+private const val FuseMillis = 900L
+
+/** La sagoma del campo: gli angoli della capsula a una riga, anche quando cresce (F8.34). */
+private val AskAriaFieldShape = ContinuousCornerShape(FluidAskAriaDefaults.FieldRadius)
+
+/** La pillola con una frase su due righe non è più una capsula: gli angoli della capsula a una riga. */
+private val AskAriaPillShape = ContinuousCornerShape(FluidAskAriaDefaults.PillHeight / 2)
+
+/** Le identità dei due vetri della superficie nel loro contenitore: la goccia confluisce nel campo e ne rinasce. */
+private const val PillGlassId = "ask-aria-goccia"
+private const val FieldGlassId = "ask-aria-campo"
+
+// ---- il posto della goccia -----------------------------------------------------------------------------------------
+
+/**
+ * Il posto della goccia quando Aria è chiusa o rimpicciolita: **lo sceglie l'app**, mettendo questo tasto dove vuole
+ * (fra le azioni della barra, in un angolo, fra i tasti di un visore). È un tasto tondo di vetro con la Perla dentro; la
+ * Perla mostra lo stato col solo logo, senza scritte. Un tocco chiama Aria; quando Aria è scesa il posto resta, vuoto, e
+ * un tocco la rimanda su. Chi vuole un tasto suo usa [FluidAskAriaHomeMark] dentro il suo.
+ *
+ * @param backdrop quello che il vetro del tasto rifrange; di serie quello del punto in cui sta.
+ * @param size il lato del tasto.
+ * @param markSize il lato della Perla: 24 dp in un tasto da 44, di più in un tondo più grande.
+ * @param onLongPress la pressione lunga: di solito apre il campo e fa partire l'ascolto (scelta 8a).
+ */
+@Composable
+fun FluidAskAriaHome(
+  state: FluidAskAriaState,
+  modifier: Modifier = Modifier,
+  backdrop: GlassBackdropState = currentGlassBackdrop(),
+  size: Dp = FluidAskAriaDefaults.HomeSize,
+  markSize: Dp = FluidAskAriaDefaults.MarkSize,
+  onLongPress: (() -> Unit)? = null,
+  level: () -> Float = FluidAriaMarkDefaults.Silent,
+  strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+) {
+  // Lo stato lo dice il tasto, una volta: la Perla dentro tace (se parlassero tutti e due TalkBack lo leggerebbe doppio).
+  // E solo quando la Perla è qui: scesa sopra il campo, lo stato lo dice la frase della pillola.
+  val aria = if (state.isOpen) FluidAriaState.Idle else state.markState
+  val words = strings.mark.describe(aria)
+  // Da solo si annuncia solo la fine (una risposta pronta, un errore): gli altri stati si sentono arrivando sul tasto,
+  // e non interrompono la lettura della pagina a ogni passo di Aria.
+  val announces = aria == FluidAriaState.Done || aria == FluidAriaState.Error
+  FluidAssistantSmallGlass(modifier) { outer ->
+    Box(
+      outer
+        .size(size)
+        .glassControlSurface(backdrop = backdrop, shape = FluidCapsuleShape)
+        // Scritta prima del tasto: è questa l'azione che TalkBack legge. Con Aria scesa il tocco la rimanda al suo posto.
+        .semantics(mergeDescendants = true) {
+          contentDescription = strings.ask
+          if (aria != FluidAriaState.Idle) stateDescription = words
+          if (announces) liveRegion = LiveRegionMode.Polite
+          onClick(label = if (state.isOpen) strings.sendHome else strings.ask) { state.onHome(); true }
+        }
+        .fluidPressable(onClick = state::onHome, onLongClick = onLongPress, role = Role.Button)
+        .testTag(FluidAskAriaTags.Home),
+      contentAlignment = Alignment.Center,
+    ) {
+      FluidAskAriaHomeMark(state, markSize, level, announce = false)
+      AskAriaNudge(state)
+    }
+  }
+}
+
+/**
+ * La Perla al suo posto, da sola: per chi ha già un tasto suo (un'azione della barra, il tondo di una capsula) e vuole
+ * solo dire «Aria sta qui». Il tocco è del tasto dell'app, che chiama [FluidAskAriaState.onHome]. Quando Aria è scesa
+ * resta un puntino: il posto è suo.
+ *
+ * @param announce vero perché TalkBack dica lo stato dalla Perla (non c'è nessuna scritta accanto); falso se lo dice già
+ *   il tasto dell'app.
+ */
+@Composable
+fun FluidAskAriaHomeMark(
+  state: FluidAskAriaState,
+  size: Dp = FluidAskAriaDefaults.MarkSize,
+  level: () -> Float = FluidAriaMarkDefaults.Silent,
+  announce: Boolean = true,
+) {
+  // Il lato del vetro in cui la Perla sta qui: lo porta con sé nella prima metà del volo.
+  val side = LocalFluidGlassAppearance.current
+  SideEffect {
+    state.homeMarkSize = size
+    state.homeSide = side
+  }
+  Box(Modifier.size(size).onGloballyPositioned { state.homeCenter = it.boundsInRoot().center }, contentAlignment = Alignment.Center) {
+    if (state.markPlace == AskAriaMarkPlace.Home && !state.flying) state.Mark(size, announce = announce, level = level)
+    else Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+  }
+}
+
+/**
+ * Il cenno mentre Aria è rimpicciolita: un cerchio che si allarga attorno al suo posto, una volta. Nel colore d'accento
+ * per una risposta pronta, in quello d'errore se la domanda è fallita.
+ */
+@Composable
+private fun BoxScope.AskAriaNudge(state: FluidAskAriaState) {
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val pulse = remember { Animatable(1f) }
+  LaunchedEffect(state.nudges) {
+    if (state.nudges > 0 && !reduced) {
+      pulse.snapTo(0f)
+      pulse.animateTo(1f, tween(NudgeMillis))
+    }
+  }
+  val colour = if (state.nudgeFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+  Canvas(Modifier.matchParentSize()) {
+    val p = pulse.value
+    if (p < 1f) drawCircle(colour.copy(alpha = (1f - p) * 0.6f), radius = size.minDimension / 2f * (0.7f + 0.9f * p), style = Stroke(2.dp.toPx()))
+  }
+}
+
+private const val NudgeMillis = 900
+
+/**
+ * Uno dei posti della Perla sopra o dentro il campo: **dice dov'è**, e basta. La Perla non sta dentro i vetri della
+ * superficie ma sopra (vedi `AskAriaDock`): i contenuti che si danno il cambio non ne mostrano mai due, e il vetro di un
+ * pezzo che confluisce non se ne porta dietro un'immagine.
+ */
+@Composable
+private fun AskAriaMarkSlot(state: FluidAskAriaState, place: AskAriaMarkPlace, modifier: Modifier = Modifier) {
+  Spacer(
+    modifier.size(FluidAskAriaDefaults.MarkSize).onGloballyPositioned {
+      val center = it.boundsInRoot().center
+      if (place == AskAriaMarkPlace.Pill) state.pillCenter = center else state.headerCenter = center
+    },
+  )
+}
+
+/**
+ * La molla del volo: senza rimbalzo, parte e arriva ferma (la goccia non supera la meta e non ci sbatte). La soglia è
+ * fine apposta: con quella di serie (un centesimo della corsa) la molla si direbbe arrivata a 7 dp dalla meta, su un
+ * volo di 700, e l'ultimo tratto sarebbe uno scatto. Il volo lo chiude comunque chi lo guida, a meno di un pixel.
+ */
+private val FlightSpring: FiniteAnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.0002f)
+
+/**
+ * La Perla in viaggio fra due posti (dal posto della pagina alla pillola, dalla pillola alla testa della risposta, e
+ * ritorno): lo stesso nodo, sopra tutto, per il tempo del viaggio. Con «Riduci movimento» non viaggia: sparisce da un
+ * posto e compare nell'altro.
+ *
+ * - **Arriva piano.** La molla non ha rimbalzo, quindi la goccia frena su tutti e due gli assi; il volo si chiude appena
+ *   manca meno di un pixel, non alla fine della coda della molla.
+ * - **Se la meta cambia a metà volo non salta.** Un volo cancellato non scrive niente (né il posto, né «non vola più»):
+ *   quello nuovo riparte da dove la goccia si è vista l'ultima volta.
+ * - **Il lato del vetro.** In volo la Perla è fuori da ogni vetro: nella prima metà tiene il lato del posto da cui
+ *   parte, nella seconda prende quello del posto in cui arriva. Senza, sopra un PDF bianco nel tema scuro prenderebbe
+ *   il lato del tema per mezzo secondo: due lampi di colore.
+ */
+@Composable
+private fun BoxScope.AskAriaFlight(state: FluidAskAriaState, origin: () -> Offset, reduced: Boolean, level: () -> Float) {
+  val target = state.targetPlace
+  val fly = remember { Animatable(1f) }
+  // Il volo in corso: da dove, da quale posto, verso quale posto. Sono del volo, non della composizione: quando la
+  // meta cambia, fino a che il volo nuovo non parte la goccia resta sul percorso di quello di prima.
+  var from by remember { mutableStateOf(Offset.Unspecified) }
+  var fromPlace by remember { mutableStateOf(state.markPlace) }
+  var toPlace by remember { mutableStateOf(state.markPlace) }
+  val seen = remember { arrayOf(Offset.Unspecified) }
+  val density = LocalDensity.current
+  LaunchedEffect(target, reduced) {
+    if (state.markPlace == target && !state.flying) return@LaunchedEffect
+    // Un volo già in corso verso un'altra meta: si riparte da dove la goccia è adesso, non dal posto di prima.
+    val start = if (state.flying && seen[0].isSpecified) seen[0] else state.centerOf(state.markPlace)
+    if (reduced || !start.isSpecified) {
+      state.markPlace = target
+      state.flying = false
+      return@LaunchedEffect
+    }
+    if (!state.flying) fromPlace = state.markPlace
+    fly.snapTo(0f)
+    from = start
+    toPlace = target
+    seen[0] = start
+    state.flying = true
+    // Un fotogramma: il posto d'arrivo, appena composto, dice dov'è.
+    withFrameNanos { }
+    val end = state.centerOf(target)
+    if (end.isSpecified) {
+      val distance = (end - start).getDistance()
+      val close = with(density) { 0.5.dp.toPx() }
+      coroutineScope {
+        val run = launch { fly.animateTo(1f, FlightSpring) }
+        // Il volo si chiude quando la goccia è arrivata a vista, non quando la molla ha finito la sua coda.
+        snapshotFlow { fly.value }.first { (1f - it) * distance <= close }
+        run.cancel()
+      }
+    }
+    // Solo qui, a volo finito: un volo cancellato a metà lascia la Perla in volo, e quello nuovo la prende da lì.
+    state.markPlace = target
+    state.flying = false
+  }
+  if (state.flying) {
+    val sizePx = with(density) { FluidAskAriaDefaults.MarkSize.toPx() }
+    val arriving by remember { derivedStateOf { fly.value >= 0.5f } }
+    Box(
+      Modifier
+        .offset {
+          val to = state.centerOf(toPlace).takeIf { it.isSpecified } ?: from
+          val t = fly.value.coerceIn(0f, 1f)
+          // La goccia cade: di lato arriva un poco prima, in giù segue la molla. Tutti e due gli assi frenano con lei.
+          val x = from.x + (to.x - from.x) * t.pow(0.85f)
+          val y = from.y + (to.y - from.y) * t
+          seen[0] = Offset(x, y)
+          val o = origin()
+          IntOffset((x - o.x - sizePx / 2f).roundToInt(), (y - o.y - sizePx / 2f).roundToInt())
+        }
+        .size(FluidAskAriaDefaults.MarkSize),
+      contentAlignment = Alignment.Center,
+    ) {
+      val side = state.sideOf(if (arriving) toPlace else fromPlace) ?: state.sideOf(if (arriving) fromPlace else toPlace)
+      CompositionLocalProvider(LocalFluidGlassAppearance provides side) {
+        state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+      }
+    }
+  }
+}
+
+// ---- il campo, la goccia e quello che Aria ha da dire ----------------------------------------------------------------
+
+/** I pezzi del piano della superficie, per la sua misura. */
+private enum class AskAriaSlot { Pill, Suggestions, Field, Mark, Marker }
+
+@Composable
+private fun BoxScope.AskAriaDock(
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, presence: () -> Float, reduced: Boolean,
+  onSend: (FluidAskAriaRequest) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit, suggestions: List<String>,
+  onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
+  tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
+  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, maxWidth: Dp,
+) {
+  val stage = state.stage
+  val density = LocalDensity.current
+  val entry = with(density) { DockEntry.toPx() }
+  // Dalla barra di stato alla più alta fra tastiera e barra di sistema: la superficie non esce mai da qui.
+  val area = Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding()
+    .padding(top = FluidAskAriaDefaults.KeyboardGap, bottom = FluidAskAriaDefaults.KeyboardGap)
+  // Il posto per la risposta, tolte la riga di scrittura e la riga della goccia: se non ce n'è (in orizzontale con la
+  // tastiera) resta la goccia. Lo misura una scatola vuota grande quanto l'area; vale dal fotogramma dopo.
+  val needed = with(density) {
+    (FluidAskAriaDefaults.FieldHeight + FluidAskAriaDefaults.PillTarget + AboveFieldGap + FluidAskAriaDefaults.TrayMinRoom).roundToPx()
+  }
+  Spacer(area.fillMaxHeight().width(1.dp).onSizeChanged { size -> state.squeeze(size.height < needed) })
+
+  val kind = fluidAskAriaTray(stage, hasChips = tray != null, squeezed = state.squeezed, hasTurn = turn != null)
+  // La goccia sopra il campo. Mentre la superficie se ne va resta com'era: non confluisce nel campo che sta sfumando.
+  val lastPill = remember { booleanArrayOf(false) }
+  if (state.isOpen) lastPill[0] = state.showsPill
+  val pillShown = lastPill[0]
+  val suggestionsShown = fluidAskAriaShowsSuggestions(stage, state.draft, turn, suggestions.size, sending = state.pending != null)
+  // Lo spazio che la riga della goccia occupa sopra il campo (per il margine della pagina): si chiude col suo tempo.
+  val room by animateFloatAsState(if (pillShown) 1f else 0f, if (reduced) snap() else FluidMotion.standard(), label = "ask aria pill room")
+  // Un invio solo: lo registra lo stato prima di chiamare l'app, da un suggerimento come dal tasto o dalla tastiera.
+  val currentSend by rememberUpdatedState(onSend)
+  val send: (String) -> Unit = remember(state) { { text -> state.send(text)?.let { currentSend(it) } } }
+  // La pellicola si legge qui, fuori dal contenitore: è quella del lato del tema. Il lato lo fa il contenitore.
+  val tint = GlassDefaults.floatingTint()
+  val ids = rememberFluidGlassNamespace()
+  // La goccia e il campo sono pezzi dello stesso contenitore: quando c'è da leggere la goccia **confluisce nel campo**,
+  // e ne rinasce quando Aria torna a lavorare (il piano flottante, da Android 13). Il vetro viaggia solo in quel cambio:
+  // il resto del tempo segue il contenuto nel fotogramma dopo, come ogni pannello che cresce mentre la risposta arriva.
+  // Con «Riduci movimento», o dove il piano non c'è, la goccia ha un vetro suo e sfuma, senza essere ritagliata.
+  val fused = !reduced && isRuntimeShaderSupported()
+  FluidGlassContainer(
+    modifier = area
+      .widthIn(max = maxWidth + FluidAskAriaDefaults.SideMargin * 2)
+      .fillMaxWidth()
+      .fillMaxHeight()
+      // L'entrata è uno spostamento di layout e non la traslazione di uno strato: così i posti della Perla sanno dove
+      // sono a ogni fotogramma, e il volo arriva dove la goccia è davvero (con lo strato il posto restava quello del
+      // primo fotogramma, e all'arrivo c'era uno scatto di qualche dp). Con «Riduci movimento» il campo non si sposta.
+      .offset { IntOffset(0, if (reduced) 0 else ((1f - presence().coerceIn(0f, 1f)) * entry).roundToInt()) }
+      .graphicsLayer { alpha = (presence().coerceIn(0f, 1f) * 1.6f).coerceAtMost(1f) },
+    animation = if (fused && state.fusing) FluidGlassAnimation.Default else FluidGlassAnimation.None,
+  ) {
+    // Chi si misura per primo: la riga di scrittura ha sempre il suo posto (52 dp); la riga della goccia prende quello che
+    // resta, e quello che Aria ha da dire viene per ultimo. Così con poco spazio cede la risposta, mai il tasto Invia.
+    // Il contenitore è grande quanto l'area e il campo sta appoggiato in fondo: il suo vetro cresce verso l'alto.
+    Layout(
+      content = {
+        if (fused) {
+          if (pillShown) {
+            // L'identità va scritta prima del vetro, nella stessa catena: è così che il piano sa chi confluisce in chi.
+            AskAriaPill(state, turn, onRetry, strings, reduced, Modifier.layoutId(AskAriaSlot.Pill)) {
+              fluidGlassId(PillGlassId, ids).askAriaPillGlass(backdrop, tint)
+            }
+          }
+        } else {
+          AnimatedVisibility(
+            visible = pillShown,
+            modifier = Modifier.layoutId(AskAriaSlot.Pill),
+            enter = fadeIn(tween(ReducedFadeMillis)),
+            exit = fadeOut(tween(ReducedFadeMillis)),
+          ) {
+            FluidGlassNested {
+              FluidGlassContainer(animation = FluidGlassAnimation.None) {
+                AskAriaPill(state, turn, onRetry, strings, reduced, Modifier) { askAriaPillGlass(backdrop, tint) }
+              }
+            }
+          }
+        }
+        // I suggerimenti, a destra della goccia, scorrono di lato fino al bordo dello schermo. Non sono pezzi del piano:
+        // una riga che scorre dentro un contenitore sarebbe un viaggio a ogni fotogramma.
+        FluidGlassNested {
+          AnimatedVisibility(
+            visible = suggestionsShown,
+            modifier = Modifier.layoutId(AskAriaSlot.Suggestions),
+            enter = fadeIn(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeIn()),
+            exit = fadeOut(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeOut()),
+          ) {
+            Row(
+              Modifier.horizontalScroll(rememberScrollState()).padding(end = FluidAskAriaDefaults.SideMargin)
+                .semantics { contentDescription = strings.suggestions }.testTag(FluidAskAriaTags.Suggestions),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              suggestions.forEachIndexed { index, text ->
+                FluidChipPill(text, backdrop, onClick = { send(text) }, modifier = Modifier.testTag(FluidAskAriaTags.suggestion(index)))
+              }
+            }
+          }
+        }
+        AskAriaField(state, turn, backdrop, tint, ids, kind, reduced, send, onStop, onRetry, onClose, onAdd, onVoice, onStopListening,
+          tray, details, onCopy, onContinue, strings, Modifier.layoutId(AskAriaSlot.Field))
+        // La Perla sopra il campo: una sola, sopra i vetri e non dentro. Nella pillola e in testa alla risposta sta qui.
+        val side = LocalFluidGlassAppearance.current
+        SideEffect { state.dockSide = side }
+        Box(Modifier.layoutId(AskAriaSlot.Mark).size(FluidAskAriaDefaults.MarkSize), contentAlignment = Alignment.Center) {
+          if (state.markPlace != AskAriaMarkPlace.Home && !state.flying) {
+            // In chat la frase accanto dice già lo stato: la Perla non lo ripete a TalkBack.
+            state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+          }
+        }
+        Spacer(Modifier.layoutId(AskAriaSlot.Marker).testTag(FluidAskAriaTags.Dock))
+      },
+      modifier = Modifier.fillMaxSize(),
+    ) { measurables, constraints ->
+      val width = constraints.maxWidth
+      val height = constraints.maxHeight
+      val side = FluidAskAriaDefaults.SideMargin.roundToPx()
+      val gap = AboveFieldGap.roundToPx()
+      val pillStart = PillStart.roundToPx()
+      val reserved = FluidAskAriaDefaults.FieldHeight.roundToPx()
+      val rowMax = (height - reserved).coerceAtLeast(0)
+      val pill = measurables.firstOrNull { it.layoutId == AskAriaSlot.Pill }
+        ?.measure(Constraints(maxWidth = (width - pillStart - side).coerceAtLeast(0), maxHeight = rowMax))
+      val suggestionsStart = pillStart + FluidAskAriaDefaults.PillHeight.roundToPx() + 8.dp.roundToPx()
+      val chips = measurables.firstOrNull { it.layoutId == AskAriaSlot.Suggestions }
+        ?.measure(Constraints(maxWidth = (width - suggestionsStart).coerceAtLeast(0), maxHeight = rowMax))
+      // La riga della goccia: alta quanto il suo bersaglio (48 dp), o quanto una frase su due righe col testo grande.
+      val rowBox = max(pill?.height ?: 0, FluidAskAriaDefaults.PillTarget.roundToPx())
+      val above = ((rowBox + gap) * room).roundToInt().coerceIn(0, rowMax)
+      val fieldWidth = (width - side * 2).coerceAtLeast(0)
+      val field = measurables.first { it.layoutId == AskAriaSlot.Field }
+        .measure(Constraints(minWidth = fieldWidth, maxWidth = fieldWidth, maxHeight = (height - above).coerceAtLeast(0)))
+      val occupied = (above + field.height).coerceAtMost(height)
+      val markSize = FluidAskAriaDefaults.MarkSize.roundToPx()
+      val mark = measurables.first { it.layoutId == AskAriaSlot.Mark }.measure(Constraints.fixed(markSize, markSize))
+      val marker = measurables.first { it.layoutId == AskAriaSlot.Marker }.measure(Constraints.fixed(width, occupied))
+      val total = occupied + (FluidAskAriaDefaults.KeyboardGap * 2).roundToPx()
+      if (state.occupiedHeightPx != total) state.occupiedHeightPx = total
+      layout(width, height) {
+        val fieldTop = height - field.height
+        field.place(side, fieldTop)
+        val rowBottom = fieldTop - gap
+        pill?.place(pillStart, rowBottom - pill.height)
+        chips?.place(suggestionsStart, rowBottom - (rowBox + chips.height) / 2)
+        // La Perla: nel tondo della goccia (sull'asse del «+») o nel centro dell'angolo del vetro, in testa alla risposta.
+        val markX = side + FluidAskAriaDefaults.FieldRadius.roundToPx() - markSize / 2
+        val markY = if (state.markPlace == AskAriaMarkPlace.Header) fieldTop + FluidAskAriaDefaults.FieldRadius.roundToPx() - markSize / 2
+        else rowBottom - (pill?.height ?: rowBox) / 2 - markSize / 2
+        mark.place(markX, markY)
+        marker.place(0, height - occupied)
+      }
+    }
+  }
+}
+
+/** Di quanto sale il campo entrando, quando non lo porta la tastiera. */
+private val DockEntry = 28.dp
+
+/** Lo spazio fra il bersaglio della goccia (48 dp, col tondo da 40 al centro) e il campo: col margine del bersaglio fa 6 dp. */
+private val AboveFieldGap = FluidAskAriaDefaults.PillGap - (FluidAskAriaDefaults.PillTarget - FluidAskAriaDefaults.PillHeight) / 2
+
+/** Dove comincia la goccia: 6 dp dentro il bordo del campo, così il centro del tondo da 40 sta a 26 dp, sull'asse del «+». */
+private val PillStart = FluidAskAriaDefaults.SideMargin + (FluidAskAriaDefaults.FieldRadius - FluidAskAriaDefaults.PillHeight / 2)
+
+/** Il vetro della goccia: un pannello piccolo, che gira col lato come la pillola ridotta dell'assistente. */
+@Composable
+private fun Modifier.askAriaPillGlass(backdrop: GlassBackdropState, tint: GlassTint): Modifier = fluidGlassPanel(
+  backdrop = backdrop, tint = tint, shape = AskAriaPillShape,
+  role = FluidAssistantSurface.CollapsedPill.role, large = FluidAssistantSurface.CollapsedPill.large,
+)
+
+/**
+ * La goccia sopra il campo: un tondo di vetro col posto della Perla; con una frase, una pillola larga quanto la frase.
+ * [glass] le dà il vetro, e si chiama **dentro** il contenitore che lo disegna: un pezzo del contenitore della superficie
+ * (e allora confluisce nel campo), o un vetro suo.
+ */
+@Composable
+private fun AskAriaPill(
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, onRetry: (() -> Unit)?,
+  strings: FluidAskAriaStrings, reduced: Boolean, modifier: Modifier, glass: @Composable Modifier.() -> Modifier,
+) {
+  val working = state.stage == FluidAskAriaStage.Working
+  val text = if (working) turn?.error ?: turn?.status else null
+  val failed = working && turn?.state == FluidAriaState.Error
+  val retry = failed && turn?.retryable == true && onRetry != null
+  val name = strings.mark.describe(state.markState)
+  Box(
+    modifier
+      .heightIn(min = FluidAskAriaDefaults.PillTarget)
+      // Scritta prima del tasto: è questa l'azione che TalkBack legge, col suo nome. Senza la frase la goccia dice chi è
+      // («Aria», «Aria: risposta pronta»): un pulsante senza nome non si capisce.
+      .semantics(mergeDescendants = true) {
+        if (text == null) contentDescription = name
+        onClick(label = if (working) strings.showSteps else strings.sendHome) { state.onPill(); true }
+      }
+      .fluidPressable(onClick = state::onPill, pressedScale = 1f, role = Role.Button)
+      .testTag(FluidAskAriaTags.Pill),
+    contentAlignment = Alignment.Center,
+  ) {
+    Row(
+      Modifier
+        .heightIn(min = FluidAskAriaDefaults.PillHeight)
+        .glass()
+        .then(if (reduced) Modifier else Modifier.animateContentSize(FluidMotion.standard()))
+        .padding(horizontal = (FluidAskAriaDefaults.PillHeight - FluidAskAriaDefaults.MarkSize) / 2, vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FluidAssistantPanelContent {
+        AskAriaMarkSlot(state, AskAriaMarkPlace.Pill)
+        if (text != null) {
+          Spacer(Modifier.width(8.dp))
+          // La frase nuova sale e prende il posto della vecchia; per TalkBack è un'area viva, detta a ogni cambio.
+          AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+              if (reduced) fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))
+              else (slideInVertically(FluidMotion.standard()) { it / 2 } + fadeIn(FluidMotion.fadeIn())) togetherWith
+                (slideOutVertically(FluidMotion.standard()) { -it / 2 } + fadeOut(FluidMotion.fadeOut()))
+            },
+            modifier = Modifier.weight(1f, fill = false),
+            label = "ask aria status",
+          ) { line ->
+            Text(
+              line,
+              style = MaterialTheme.typography.labelLarge,
+              color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.padding(end = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }.testTag(FluidAskAriaTags.Status),
+            )
+          }
+          if (retry) {
+            FluidButton(strings.retry, onClick = { onRetry?.invoke() }, style = FluidButtonStyle.Plain, size = FluidButtonSize.Small,
+              modifier = Modifier.testTag(FluidAskAriaTags.Retry))
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Il vetro del campo: sopra, quello che Aria ha da dire; in fondo, la riga di scrittura, che si misura per prima. */
+@Composable
+private fun AskAriaField(
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, tint: GlassTint, ids: FluidGlassNamespace,
+  kind: AskAriaTray, reduced: Boolean, send: (String) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit,
+  onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, tray: (@Composable RowScope.() -> Unit)?,
+  details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?, onContinue: (() -> Unit)?,
+  strings: FluidAskAriaStrings, modifier: Modifier,
+) {
+  // Con del testo da leggere il campo è un pannello, e come i pannelli con del testo scurisce in continuo (F3.2e);
+  // vuoto è una capsula, che gira.
+  val reading = kind == AskAriaTray.Brief || kind == AskAriaTray.Open
+  val largeText = LocalDensity.current.fontScale > 1.2f
+  val openMax = if (largeText) Dp.Unspecified else (LocalConfiguration.current.screenHeightDp * FluidAskAriaDefaults.OpenMaxFraction).dp
+  Column(
+    modifier
+      .fluidGlassId(FieldGlassId, ids)
+      .fluidGlassPanel(backdrop = backdrop, tint = tint, shape = AskAriaFieldShape, role = FluidAssistantSurface.Composer.role, large = reading)
+      .clip(AskAriaFieldShape)
+      .testTag(FluidAskAriaTags.Glass),
+  ) {
+    val column = this
+    FluidAssistantPanelContent {
+      with(column) {
+        AnimatedContent(
+          targetState = kind,
+          modifier = Modifier.weight(1f, fill = false).then(if (openMax.isSpSpecified) Modifier.heightIn(max = openMax) else Modifier),
+          transitionSpec = {
+            if (reduced) {
+              (fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))) using SizeTransform(clip = false) { _, _ -> snap() }
+            } else {
+              // Il contenuto arriva dopo la forma: prima cresce il vetro, poi compaiono le parole. Mentre la goccia entra
+              // nel campo o ne esce la misura cambia subito e la forma la porta il vetro, in un viaggio solo col suo.
+              (fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))) using
+                SizeTransform(clip = false) { _, _ -> if (state.fusing) snap() else FluidMotion.standard() }
+            }
+          },
+          contentAlignment = Alignment.TopStart,
+          label = "ask aria tray",
+        ) { shown ->
+          when (shown) {
+            AskAriaTray.None -> Spacer(Modifier.fillMaxWidth())
+            AskAriaTray.Chips -> Row(
+              Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = TrayInset, end = TrayInset, top = TrayInset),
+              horizontalArrangement = Arrangement.spacedBy(TrayInset),
+              verticalAlignment = Alignment.CenterVertically,
+            ) { tray?.invoke(this) }
+            AskAriaTray.Brief -> AskAriaBrief(state, turn, strings)
+            AskAriaTray.Open -> AskAriaOpen(state, turn, backdrop, reduced, onRetry, onClose, details, onCopy, onContinue, strings)
+          }
+        }
+        AskAriaInputRow(state, turn, reduced, send, onStop, onAdd, onVoice, onStopListening, strings)
+      }
+    }
+  }
+}
+
+/** Il margine del vassoio dentro il vetro: 6 dp, come nel campo della barra (una capsula da 40 a 6 dp è concentrica). */
+private val TrayInset = 6.dp
+
+/** La risposta in due righe: il posto della Perla, l'inizio del testo, e un tocco per aprirla. */
+@Composable
+private fun AskAriaBrief(state: FluidAskAriaState, turn: FluidAskAriaTurn?, strings: FluidAskAriaStrings) {
+  Column(Modifier.fillMaxWidth()) {
+    Row(
+      Modifier
+        .fillMaxWidth()
+        .semantics(mergeDescendants = true) { onClick(label = strings.openAnswer) { state.expand(); true } }
+        .fluidPressable(onClick = state::expand, pressedScale = 1f, role = Role.Button)
+        .padding(start = HeaderInset, end = 12.dp, top = HeaderInset, bottom = 10.dp)
+        .testTag(FluidAskAriaTags.Brief),
+      verticalAlignment = Alignment.Top,
+    ) {
+      AskAriaMarkSlot(state, AskAriaMarkPlace.Header)
+      Spacer(Modifier.width(12.dp))
+      Text(
+        turn?.answer.orEmpty().ifBlank { turn?.error.orEmpty() }.replace('\n', ' '),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f).padding(top = 2.dp),
+      )
+      Spacer(Modifier.width(8.dp))
+      FluidIcon(FluidIcons.KeyboardArrowUp, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 20.dp, modifier = Modifier.padding(top = 2.dp))
+    }
+    AskAriaDivider()
+  }
+}
+
+/** Il centro della Perla in testa al vetro sta nel centro dell'angolo (26 dp), come il «+» in fondo: (52 − 24) / 2. */
+private val HeaderInset = (FluidAskAriaDefaults.FieldHeight - FluidAskAriaDefaults.MarkSize) / 2
+
+/**
+ * La riga fra quello che Aria dice e la riga di scrittura: l'inchiostro del lato del vetro, tenue. Non `outlineVariant`:
+ * sul buio spariva, e le righe della pagina dietro il vetro diventavano il segno più forte in quel punto.
+ */
+@Composable
+private fun AskAriaDivider() {
+  Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)))
+}
+
+/** L'inchiostro di un'azione incerta, come il tono «attenzione» dell'engine: ambra sul buio, arancio fondo sul chiaro. */
+@Composable
+private fun askAriaUncertainInk(): Color = if (GlassDefaults.isDarkSurface()) Color(0xFFFFB74D) else Color(0xFFE65100)
+
+/**
+ * La risposta aperta, o i passaggi svolti mentre Aria lavora: in testa il posto della Perla e la domanda, poi quello che
+ * ha fatto («Ci ho lavorato 6 s»), il testo che compare carattere per carattere mentre arriva e le righe piccole col loro
+ * esito. Il corpo prende lo spazio che resta e scorre dentro. Sotto, **fuori dallo scorrimento**: l'avviso di una
+ * risposta interrotta con «Riprova» (sempre in vista, anche sotto un testo lungo: il testo resta dove si leggeva), oppure
+ * «Copia» e «PampAI ↗».
+ */
+@Composable
+private fun AskAriaOpen(
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, reduced: Boolean, onRetry: (() -> Unit)?,
+  onClose: () -> Unit, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?, onContinue: (() -> Unit)?,
+  strings: FluidAskAriaStrings,
+) {
+  val t = turn ?: return
+  val scheme = MaterialTheme.colorScheme
+  val largeText = LocalDensity.current.fontScale > 1.2f
+  val hasAnswer = t.answer.isNotBlank()
+  Column(Modifier.fillMaxWidth().semantics { paneTitle = strings.answerPane }.testTag(FluidAskAriaTags.Answer)) {
+    Row(
+      Modifier.fillMaxWidth().heightIn(min = FluidAskAriaDefaults.FieldHeight).padding(start = HeaderInset, end = FluidAskAriaDefaults.ActionInset),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // In alto, anche quando la domanda va su due righe (testo grande): lo stesso posto di «due righe».
+      AskAriaMarkSlot(state, AskAriaMarkPlace.Header, Modifier.align(Alignment.Top).padding(top = HeaderInset))
+      Spacer(Modifier.width(12.dp))
+      Text(t.question, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant,
+        maxLines = if (largeText) 2 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+      if (hasAnswer) {
+        FluidCapsuleAction(FluidIcons.KeyboardArrowDown, strings.reduce, state::brief, size = FluidAskAriaDefaults.ActionSize,
+          tint = scheme.onSurfaceVariant, modifier = Modifier.testTag(FluidAskAriaTags.Reduce))
+      }
+      FluidCapsuleAction(FluidIcons.Close, strings.close, { state.close(); onClose() }, size = FluidAskAriaDefaults.ActionSize,
+        tint = scheme.onSurfaceVariant, modifier = Modifier.testTag(FluidAskAriaTags.Close))
+    }
+    val scroll = rememberScrollState()
+    // Mentre scrive si segue la fine, ma solo se ci si era: chi risale a rileggere resta dov'è.
+    FluidFollowAnswer(scroll, following = t.writing)
+    Column(
+      Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 20.dp)
+        .then(if (reduced) Modifier else Modifier.animateContentSize(FluidMotion.standard())),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      val status = t.status
+      if (t.steps.isNotEmpty()) {
+        // I passaggi svolti: mentre lavora la sequenza cresce (aperta, se si è toccata la pillola); poi «Ci ho lavorato 6 s».
+        FluidAssistantReasoning(steps = t.steps, working = !t.finished && !hasAnswer, workMillis = t.workMillis,
+          initiallyExpanded = state.pose.steps)
+      } else if (t.working && !hasAnswer && status != null) {
+        Text(status, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+          modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+      }
+      if (hasAnswer) {
+        // Il testo compare mentre arriva, carattere per carattere (M7); con «Riduci movimento» compare fermo.
+        FluidMarkdown(t.answer.trimEnd(), streaming = t.writing && !reduced, modifier = Modifier.testTag(FluidAskAriaTags.AnswerText))
+      }
+      t.notes.forEach { note ->
+        // Ogni riga col suo esito: la spunta solo per una cosa fatta. Un'azione incerta o fallita ha il suo segno e il
+        // suo colore (non solo il colore), perché non la si creda conclusa.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          FluidIcon(
+            when (note.kind) {
+              FluidAskAriaNoteKind.Done -> FluidIcons.CheckCircle
+              FluidAskAriaNoteKind.Info -> FluidIcons.Info
+              FluidAskAriaNoteKind.Uncertain -> FluidIcons.Warning
+              FluidAskAriaNoteKind.Failed -> FluidIcons.Error
+            },
+            null,
+            tint = when (note.kind) {
+              FluidAskAriaNoteKind.Done -> scheme.primary
+              FluidAskAriaNoteKind.Info -> scheme.onSurfaceVariant
+              FluidAskAriaNoteKind.Uncertain -> askAriaUncertainInk()
+              FluidAskAriaNoteKind.Failed -> scheme.error
+            },
+            size = 18.dp,
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(note.text, style = MaterialTheme.typography.bodyMedium,
+            color = if (note.kind == FluidAskAriaNoteKind.Failed) scheme.error else scheme.onSurfaceVariant)
+        }
+      }
+      details?.invoke(this)
+      Spacer(Modifier.height(2.dp))
+    }
+    val error = t.error
+    if (error != null) {
+      // L'avviso breve di una domanda fallita o interrotta: fuori dallo scorrimento, sempre in vista. Per TalkBack è
+      // un'area viva: l'errore si sente una volta, con le sue parole (non «Risposta pronta»).
+      Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 6.dp).testTag(FluidAskAriaTags.Notice),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        FluidIcon(FluidIcons.Error, null, tint = scheme.error, size = 18.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(error, style = MaterialTheme.typography.bodyMedium, color = scheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+        if (t.retryable && onRetry != null) {
+          FluidButton(strings.retry, onClick = onRetry, style = FluidButtonStyle.Plain, size = FluidButtonSize.Small,
+            modifier = Modifier.testTag(FluidAskAriaTags.Retry))
+        }
+      }
+    } else if (t.finished && hasAnswer && (onCopy != null || onContinue != null)) {
+      // «Copia» e «PampAI ↗» solo se c'è una risposta: sotto una proposta non hanno niente da portare.
+      Row(Modifier.fillMaxWidth().padding(start = FluidAskAriaDefaults.ActionInset, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.weight(1f))
+        if (onCopy != null) {
+          FluidCapsuleAction(FluidIcons.ContentCopy, strings.copy, onCopy, size = FluidAskAriaDefaults.ActionSize, tint = scheme.onSurfaceVariant,
+            modifier = Modifier.testTag(FluidAskAriaTags.Copy))
+        }
+        if (onContinue != null) AskAriaPampaiChip(backdrop, strings, onContinue)
+      }
+    }
+    AskAriaDivider()
+  }
+}
+
+/** Il nome di PampAI: è un nome proprio, uguale in ogni lingua. */
+private const val PampaiName = "PampAI"
+
+/**
+ * «Continua in PampAI», com'è nel prototipo approvato: una capsula con la scritta «PampAI» e la freccia che esce. La
+ * scritta dice dove porta; la sola freccia era un «apri fuori» qualunque.
+ */
+@Composable
+private fun AskAriaPampaiChip(backdrop: GlassBackdropState, strings: FluidAskAriaStrings, onClick: () -> Unit) {
+  val ink = MaterialTheme.colorScheme.onSurface
+  Row(
+    Modifier
+      .height(32.dp)
+      .glassControlSurface(backdrop = backdrop, shape = FluidCapsuleShape)
+      .semantics(mergeDescendants = true) { contentDescription = strings.continueInPampai }
+      .fluidPressable(onClick = onClick, role = Role.Button)
+      .padding(start = 12.dp, end = 10.dp)
+      .testTag(FluidAskAriaTags.Continue),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(PampaiName, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    Spacer(Modifier.width(4.dp))
+    FluidIcon(FluidIcons.OpenInNew, null, tint = ink, size = 16.dp)
+  }
+}
+
+/** Che cosa mostra il tasto a destra del campo. */
+private enum class AskAriaKey { Voice, Send, Stop, StopListening, None }
+
+/** Per quanto, dopo un invio, un tocco su «Ferma» non conta: il secondo tocco di un doppio tocco su «Invia». */
+private const val SendGuardMillis = 400L
+
+/**
+ * La riga di scrittura, con le misure di F8.34: il «+» e il tasto a destra sono dischi da 44 dp a 4 dp dal bordo, col
+ * centro a 26 dp (il centro dell'angolo); il centro della riga del testo sta sulla loro linea, anche sull'ultima di più
+ * righe. Il tasto a destra ha la sua misura e non la cede (`requiredSize`): non si può schiacciare.
+ */
+@Composable
+private fun AskAriaInputRow(
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, reduced: Boolean, send: (String) -> Unit, onStop: () -> Unit,
+  onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, strings: FluidAskAriaStrings,
+) {
+  val scheme = MaterialTheme.colorScheme
+  val density = LocalDensity.current
+  val style = MaterialTheme.typography.bodyLarge
+  val lineHeight = with(density) { if (style.lineHeight.isSp) style.lineHeight.toDp() else 24.dp }
+  val line = fluidAskAriaTextLine(FluidAskAriaDefaults.FieldHeight, lineHeight, density)
+  val focus = remember { FocusRequester() }
+  val focusManager = LocalFocusManager.current
+  val keyboard = LocalSoftwareKeyboardController.current
+  val wanted = state.keyboard
+  val had = remember { booleanArrayOf(false) }
+  LaunchedEffect(wanted) {
+    if (wanted) {
+      // Fra la composizione e qui lo stadio può essere già cambiato (una risposta arrivata nello stesso fotogramma del
+      // tocco): il fuoco chiesto adesso rimetterebbe la tastiera che nessuno vuole più.
+      if (!state.keyboard) return@LaunchedEffect
+      runCatching { focus.requestFocus() }
+      keyboard?.show()
+    } else if (had[0]) {
+      focusManager.clearFocus()
+      keyboard?.hide()
+    }
+    had[0] = wanted
+  }
+  // La tastiera chiusa dal sistema (il tasto indietro, il gesto): la superficie lo sa, e resta dov'è.
+  val ime = WindowInsets.ime
+  LaunchedEffect(wanted, density) {
+    if (!wanted) return@LaunchedEffect
+    var up = false
+    snapshotFlow { ime.getBottom(density) > 0 }.collect { visible ->
+      if (up && !visible) state.keyboardGone()
+      up = visible
+    }
+  }
+  // «Ferma» compare dove c'era «Invia»: il secondo tocco di un doppio tocco (con una tastiera fisica il campo non si
+  // sposta) fermerebbe la domanda appena mandata. Per un attimo dopo l'invio quel tocco non conta.
+  val sentAt = remember { longArrayOf(0L) }
+  val sendHere: (String) -> Unit = { text ->
+    sentAt[0] = SystemClock.uptimeMillis()
+    send(text)
+  }
+  val listening = turn?.state == FluidAriaState.Listening
+  val key = when {
+    listening -> AskAriaKey.StopListening
+    // Finché un invio aspetta l'app non se ne manda un altro: il tasto è «Ferma».
+    state.draft.isNotBlank() && state.pending == null -> AskAriaKey.Send
+    turn?.working == true -> AskAriaKey.Stop
+    onVoice != null -> AskAriaKey.Voice
+    else -> AskAriaKey.None
+  }
+  val prompt = if (turn != null) strings.placeholderAgain else strings.placeholder
+  Row(Modifier.fillMaxWidth().heightIn(min = line.row), verticalAlignment = Alignment.Bottom) {
+    if (onAdd != null) {
+      Box(Modifier.width(FluidAskAriaDefaults.ActionInset + FluidAskAriaDefaults.ActionSize).height(line.row)
+        .padding(start = FluidAskAriaDefaults.ActionInset), contentAlignment = Alignment.Center) {
+        FluidCapsuleAction(FluidIcons.Add, strings.add, onAdd, size = FluidAskAriaDefaults.ActionSize, modifier = Modifier.testTag(FluidAskAriaTags.Add))
+      }
+    } else {
+      Spacer(Modifier.width(20.dp))
+    }
+    Box(Modifier.weight(1f).heightIn(min = line.row).padding(vertical = line.padding), contentAlignment = Alignment.CenterStart) {
+      if (state.draft.isEmpty()) {
+        Text(prompt, style = style, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      }
+      BasicTextField(
+        value = state.draft,
+        onValueChange = { state.draft = it },
+        maxLines = 6,
+        textStyle = style.copy(color = scheme.onSurface),
+        cursorBrush = SolidColor(scheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { sendHere(state.draft) }),
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) state.focusField() }
+          .semantics { contentDescription = prompt }.testTag(FluidAskAriaTags.Field),
+      )
+    }
+    // Il tasto a destra: uno solo, sulla stessa sagoma; la sua misura non si tocca.
+    Box(
+      Modifier.requiredSize(FluidAskAriaDefaults.ActionSize + FluidAskAriaDefaults.ActionInset * 2, line.row)
+        .padding(horizontal = FluidAskAriaDefaults.ActionInset),
+      contentAlignment = Alignment.Center,
+    ) {
+      AnimatedContent(
+        targetState = key,
+        // Con «Riduci movimento» il tasto cambia e basta: è il cambio più frequente della superficie.
+        transitionSpec = {
+          if (reduced) fadeIn(snap()) togetherWith fadeOut(snap())
+          else fadeIn(FluidMotion.fadeIn()) togetherWith fadeOut(FluidMotion.fadeOut())
+        },
+        contentAlignment = Alignment.Center,
+        label = "ask aria key",
+      ) { face ->
+        when (face) {
+          AskAriaKey.Send -> Box(
+            Modifier.requiredSize(FluidAskAriaDefaults.ActionSize).clip(CircleShape).background(scheme.primary)
+              .fluidPressable(onClick = { sendHere(state.draft) }, role = Role.Button)
+              .semantics { contentDescription = strings.send }.testTag(FluidAskAriaTags.Send),
+            contentAlignment = Alignment.Center,
+          ) { FluidIcon(FluidIcons.ArrowUpward, null, tint = scheme.onPrimary, size = 24.dp) }
+          AskAriaKey.Stop -> FluidCapsuleAction(
+            FluidIcons.Filled.Stop, strings.stop,
+            // Un invio che aspetta ancora l'app si chiude qui (una sua risposta tardiva non conterà); poi lo ferma l'app.
+            {
+              if (SystemClock.uptimeMillis() - sentAt[0] >= SendGuardMillis) {
+                state.stopPending()
+                onStop()
+              }
+            },
+            size = FluidAskAriaDefaults.ActionSize, modifier = Modifier.testTag(FluidAskAriaTags.Stop),
+          )
+          AskAriaKey.StopListening -> FluidCapsuleAction(FluidIcons.Filled.Stop, strings.stopListening, onStopListening,
+            size = FluidAskAriaDefaults.ActionSize, tint = scheme.error, modifier = Modifier.testTag(FluidAskAriaTags.Stop))
+          AskAriaKey.Voice -> FluidCapsuleAction(FluidIcons.Mic, strings.voice, { onVoice?.invoke() }, size = FluidAskAriaDefaults.ActionSize,
+            modifier = Modifier.testTag(FluidAskAriaTags.Voice))
+          AskAriaKey.None -> Spacer(Modifier.size(FluidAskAriaDefaults.ActionSize))
+        }
+      }
+    }
+  }
+}

@@ -14,9 +14,11 @@ Questa scheda e' il punto d'ingresso. Il resto e' diviso per argomento:
 | file | contenuto |
 |---|---|
 | [ai-ui-overlay.md](ai-ui-overlay.md) | overlay, card, pillola, **pannello ancorato**, aureola e campo di luce, aptica di stato, voce (lettura), foglio «Dettagli» |
+| [ai-ui-chiedi-ad-aria.md](ai-ui-chiedi-ad-aria.md) | **«Chiedi ad Aria», la superficie** (F9.16): Aria da qualunque pagina e visore, con la goccia al suo posto, il campo e la risposta nello stesso vetro |
 | [ai-ui-chat.md](ai-ui-chat.md) | il kit della conversazione: «in fondo», bolle, coda, composer di vetro, alone in ascolto, riga della voce, azioni |
 | [ai-ui-impostazioni.md](ai-ui-impostazioni.md) | `fluidAiSettingsSection`: chiavi, ordine, modelli, preferenze, OpenRouter, diagnostica, opzioni, slot |
 | [ai-ui-stringhe.md](ai-ui-stringhe.md) | le tre `Fluid*Strings`, `english()`, `FluidAssistantTexts`, **errori e limiti di richieste** |
+| [ai-ui-perla.md](ai-ui-perla.md) | **la Perla**, il logo vivo di Aria (F9.15): `FluidAriaMark`, gli stati, le misure, la regola «una per pagina», l'icona |
 
 Cosa sta altrove: l'orchestratore, gli stati, i provider, le chiavi e le impostazioni salvate sono in [ai-orchestrator.md](ai-orchestrator.md) e [ai-provider.md](ai-provider.md); la panoramica di
 `engine-ai` e' [../ai.md](../ai.md). Il Markdown (`FluidMarkdown`, `FluidMarkdownParser`, `FluidRevealingText`) e' di `engine-ui`; la sezione «L'interfaccia dell'assistente» di
@@ -26,6 +28,8 @@ Cosa sta altrove: l'orchestratore, gli stati, i provider, le chiavi e le imposta
 
 | ho bisogno di… | uso | scheda |
 |---|---|---|
+| il logo di Aria che mostra lo stato (in chat, rimpicciolito, in un foglio) | `FluidAriaMark(state = stato.ariaState())`, **una sola animata per pagina** | [la Perla](ai-ui-perla.md) |
+| chiamare Aria da una pagina o da un visore di un'app (la goccia, il campo, la risposta nello stesso vetro) | `FluidAskAria` + `FluidAskAriaHome` + `rememberFluidAskAriaState()` | [chiedi ad Aria](ai-ui-chiedi-ad-aria.md) |
 | l'assistente sopra una pagina (aureola, barra, card), non modale | `FluidAssistantOverlay` + `FluidAssistantOverlayState` | [overlay](ai-ui-overlay.md) |
 | l'assistente come pannello fisso in basso (c'e' una mappa/vista viva sopra) | `FluidAssistantDock` | [overlay](ai-ui-overlay.md) |
 | una conversazione a pagina intera | `FluidFollowBottom`, bolle, `FluidComposer` | [chat](ai-ui-chat.md) |
@@ -49,7 +53,7 @@ Cosa sta altrove: l'orchestratore, gli stati, i provider, le chiavi e le imposta
 - **Nessun permesso proprio** (il manifest e' vuoto): `RECORD_AUDIO` arriva con `engine-ai`, e la UI lo chiede a runtime **solo** quando l'utente tocca il microfono.
 - **Richiede**, intorno: un `FluidTheme`, un `GlassBackdropState` della pagina, e un **host dei modali alla radice** (`FluidGlassModalHost`): il picker dei modelli e il foglio «Dettagli» ci passano e,
   senza, **non si aprono e non danno errore**.
-- **Struttura** (`dev.antigravity.fluidengine.aiui`): `overlay/`, `halo/`, `chat/`, `markdown/` (solo `FluidAssistantMarkdownOptions`), `settings/`, `strings/`, `memory/` (la card e la pagina della memoria, F9.3 e F9.3b: [ai-memory.md](ai-memory.md)), piu' `FluidAiUiDemo`.
+- **Struttura** (`dev.antigravity.fluidengine.aiui`): `overlay/`, `halo/`, `chat/`, `markdown/` (solo `FluidAssistantMarkdownOptions`), `settings/`, `strings/`, `memory/` (la card e la pagina della memoria, F9.3 e F9.3b: [ai-memory.md](ai-memory.md)), `aria/` (la Perla, F9.15: [ai-ui-perla.md](ai-ui-perla.md)), piu' `FluidAiUiDemo`.
 
 ## Montare l'assistente in un'app
 

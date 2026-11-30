@@ -338,6 +338,18 @@ object FluidGlassDiagnostics {
   }
 
   /**
+   * M1c2 · Come [forceShaderVerdictsForTesting] con [accept] vero, ma le sorgenti nominate in [refusing] (il loro nome,
+   * per esempio `GlassBody8ShaderString`) risultano rifiutate: le superfici che le chiedono (Fluid-physics, i gruppi del
+   * piano flottante) restano al vetro di prima, le lastre semplici restano `Liquid`. Serve alle prove che **disegnano**
+   * una scena col vetro nuovo dove c'è anche Fluid-physics: il compilatore AGSL di Robolectric rifiuta i programmi a otto
+   * lastre («program is too large»), e la prima `PixelCopy` cadeva. Annullato da [resetForTesting].
+   */
+  @VisibleForTesting
+  fun forceShaderVerdictsForTesting(accept: Boolean, refusing: Set<String>) {
+    GlassFieldHealth.installVerdictsForTesting(accept, refusing)
+  }
+
+  /**
    * Solo per i test: la sonda vera senza verdetti, nessun livello simulato, il riscaldamento acceso e mai
    * partito, il profilo di serie. I conteggi vivi non si azzerano: scendono da soli quando le superfici se ne
    * vanno.

@@ -80,7 +80,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -187,6 +187,8 @@ import androidx.compose.ui.unit.constrainWidth
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerHalo
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
+import dev.antigravity.fluidengine.ui.fluid.FluidComposerTrayEdge
+import dev.antigravity.fluidengine.ui.fluid.fluidComposerTrayInsetPx
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSubmitGate
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailingKind
@@ -1559,12 +1561,11 @@ private fun ToolbarSearchField(
           // Il vassoio degli allegati, sopra il testo (F6B.7): quando l'app lo toglie il suo contenuto esce sfocato, poi
           // il vetro si richiude dal bordo di sopra.
           val tray = rememberLastSlot(composer?.attachments.takeUnless { pose.compact })
-          // F8.34: il vassoio ha un margine solo, sopra e ai lati (6 dp, o 16 con gli allegati).
+          // F8.34: il vassoio ha un margine solo, sopra e ai lati (6 dp, o 16 con gli allegati). F8.34b: una fila che scorre
+          // fino al bordo (`fluidComposerTrayScroll`) è larga quanto il vetro e tiene da sé il margine ai lati.
           val trayRoom = remember { ToolbarSearchTrayRoom() }
           FluidGlassContentTransition(tray.shown, contentAlignment = Alignment.BottomStart) { shown ->
-            if (shown) Box(Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap).toolbarSearchTrayInsets(trayRoom)) {
-              tray.last()
-            }
+            if (shown) ToolbarSearchTray(trayRoom, Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap)) { tray.last() }
           }
           Row(Modifier.fillMaxWidth().heightIn(min = line.row), verticalAlignment = Alignment.Bottom) {
             // Lo slot a sinistra (il «+»), accanto all'ultima riga; chiuso in lente, l'icona del preset. F8.34: il «+» sta a
@@ -1645,14 +1646,8 @@ private val ToolbarSearchGrowingShape = ContinuousCornerShape(FluidComposerTray.
 private val ToolbarSearchLeadingSlot = ToolbarSearchTrailingInset + FluidSearchFieldDefaults.ActionSize
 
 /**
- * Il margine del vassoio dentro il vetro, sopra e ai lati: a occhio (F6B.7, 21 novembre 2026), un quarto di riga. Un chip da
- * 40 dp a 6 dp dal bordo è concentrico alla capsula (raggio 20 = 26 − 6).
- */
-private val ToolbarSearchTrayInset = 6.dp
-
-/**
- * Il margine ai lati del vassoio, in pixel, letto nella misura di prima (F8.34); −1 finché il vassoio non si è misurato.
- * Vedi [toolbarSearchTrayInsets].
+ * Il margine ai lati del vassoio, in pixel, letto nella misura di prima (F8.34), per un contenuto che non scorre fino al
+ * bordo; −1 finché il vassoio non si è misurato. Vedi [ToolbarSearchTray].
  */
 @Stable
 private class ToolbarSearchTrayRoom {
@@ -1660,26 +1655,35 @@ private class ToolbarSearchTrayRoom {
 }
 
 /**
- * Il margine del vassoio (F8.27c, F8.34): [ToolbarSearchTrayInset], o di più se il contenuto chiede vetro sopra di sé con
- * [FluidComposerTray.RoomAbove] (la X di una foto allegata: 16 dp). La riga si legge nella stessa misura, quindi il vassoio
- * nasce già alto e il vetro cresce una volta sola.
+ * Il vassoio dentro il vetro (F6B.7, F8.27c, F8.34, F8.34b). Il margine è uno solo, sopra e ai lati:
+ * [FluidComposerTray.BaseInset] (6 dp), o di più se il contenuto chiede vetro sopra di sé con [FluidComposerTray.RoomAbove]
+ * (la X di una foto allegata: 16 dp). La riga si legge nella stessa misura, quindi il vassoio nasce già alto e il vetro
+ * cresce una volta sola.
  *
- * **Lo stesso margine vale ai lati** (F8.34, 29/11/2026): sul Tab S9 la foto stava a 6 dp dal bordo sinistro e a 16 da
- * quello alto, più a sinistra del «+», col suo angolo non concentrico a quello del campo. Ora un allegato sta a 16 dp da
- * tutti e due, e un chip a 6. Il margine ai lati non si può leggere prima di misurare il contenuto (la riga viene da lui),
- * e un contenuto si misura una volta sola: si usa quello della misura di prima, che [room] tiene, e quando la riga compare o
- * sparisce i lati si adeguano al fotogramma dopo, mentre il vassoio entra o esce sfocato.
+ * - **Una fila che scorre fino al bordo** ([fluidComposerTrayScroll], F8.34b, scelta di Alessio del 29/11/2026: «come in
+ *   Messaggi di iOS») si riconosce prima di misurarla (il segno è nei dati del figlio): è larga quanto il vetro e tiene da
+ *   sé il margine ai lati, dentro il suo scorrimento. Mentre scorre arriva fino al bordo curvo e ci sparisce dietro (la
+ *   sagoma del vetro la taglia), e da ferma sta a 16 dp come sopra. Il margine c'è **dal primo fotogramma**.
+ * - **Un altro contenuto** (una fila con `horizontalScroll`, com'era prima) ha il margine fuori: la finestra comincia e
+ *   finisce al margine. Il margine ai lati non si può leggere prima di misurare il contenuto (la riga viene da lui), e un
+ *   contenuto si misura una volta sola: si usa quello della misura di prima, che [room] tiene, e quando la riga compare o
+ *   sparisce i lati si adeguano al fotogramma dopo (F8.34).
  */
-private fun Modifier.toolbarSearchTrayInsets(room: ToolbarSearchTrayRoom): Modifier = layout { measurable, constraints ->
-  val inset = ToolbarSearchTrayInset.roundToPx()
-  val side = room.sidePx.takeIf { it >= 0 } ?: inset
-  val placeable = measurable.measure(constraints.offset(horizontal = -2 * side, vertical = -inset))
-  val asked = placeable[FluidComposerTray.RoomAbove]
-  val top = if (asked == AlignmentLine.Unspecified) inset else maxOf(inset, -asked)
-  // Scritto qui e letto qui: se cambia, il vassoio si rimisura al fotogramma dopo coi lati nuovi (`top` non dipende dai lati).
-  if (room.sidePx != top) room.sidePx = top
-  layout(constraints.constrainWidth(placeable.width + 2 * side), constraints.constrainHeight(placeable.height + top)) {
-    placeable.placeRelative(side, top)
+@Composable
+private fun ToolbarSearchTray(room: ToolbarSearchTrayRoom, modifier: Modifier, content: @Composable () -> Unit) {
+  Layout(content, modifier) { measurables, constraints ->
+    val base = FluidComposerTray.BaseInset.roundToPx()
+    val edge = measurables.isNotEmpty() && measurables.all { it.parentData === FluidComposerTrayEdge }
+    val side = if (edge) 0 else room.sidePx.takeIf { it >= 0 } ?: base
+    val child = constraints.copy(minWidth = 0, minHeight = 0).offset(horizontal = -2 * side, vertical = -base)
+    val placeables = measurables.map { it.measure(child) }
+    val top = placeables.maxOfOrNull { fluidComposerTrayInsetPx(it[FluidComposerTray.RoomAbove], base) } ?: base
+    // Scritto qui e letto qui: se cambia, il vassoio si rimisura al fotogramma dopo coi lati nuovi (`top` non dipende dai
+    // lati). La fila che scorre fino al bordo non ne ha bisogno.
+    if (!edge && room.sidePx != top) room.sidePx = top
+    val width = constraints.constrainWidth((placeables.maxOfOrNull { it.width } ?: 0) + 2 * side)
+    val height = constraints.constrainHeight((placeables.maxOfOrNull { it.height } ?: 0) + top)
+    layout(width, height) { placeables.forEach { it.placeRelative(side, top) } }
   }
 }
 

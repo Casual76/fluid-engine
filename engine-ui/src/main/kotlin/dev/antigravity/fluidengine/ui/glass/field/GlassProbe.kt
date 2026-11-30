@@ -631,6 +631,26 @@ internal class GlassProbeState(
     private set
 
   /**
+   * M1c2 · Quando è arrivata la prima lettura consegnata (`SystemClock.uptimeMillis`), o `Long.MIN_VALUE`. Uno stato: chi
+   * aspetta la prima misura (la sonda ferma di un foglio che sale, [LocalGlassProbeShared]) lo segue con `snapshotFlow`.
+   */
+  var firstDeliveredAt: Long by mutableStateOf(Long.MIN_VALUE)
+    private set
+
+  /**
+   * M1c2 · Il nome con cui il registro dei fogli ([GlassSheetProbeLog]) parla di questa misura: lo dà il foglio alla sua
+   * misura condivisa. Null per tutte le altre: le loro sonde non chiedono nemmeno se il registro è acceso.
+   */
+  internal var logLabel: String? = null
+
+  /**
+   * M1c2 · La prima lettura di questa misura non aspetta il RenderThread libero oltre [GlassProbeUrgentCeilingNanos]
+   * (33 ms invece di 250): la sonda ferma di un foglio che sale deve misurare prima che il foglio si veda. Solo finché
+   * non ne è arrivata una ([readings]). Falso per tutte le altre misure.
+   */
+  internal var urgentFirstReading: Boolean = false
+
+  /**
    * F7.33c · Chi legge la lettura per un gruppo di vetri prima del filtro (un `FluidGlassContainer`, la coerenza del
    * gruppo): può dare al filtro un altro valore, con le stesse soglie e gli stessi tempi. Null di serie. Dal principale.
    */
@@ -654,6 +674,7 @@ internal class GlassProbeState(
 
   /** Una lettura nuova a [nowMillis]. Dal filo principale, fuori dal disegno. */
   internal fun publish(nowMillis: Long, stats: GlassBackdropStats) {
+    if (readings == 0) firstDeliveredAt = SystemClock.uptimeMillis()
     this.stats = stats
     val value = glassFlipValue(stats, by)
     val grouped = if (by == GlassFlipBy.Luminance) group?.value(stats, filter) ?: Float.NaN else Float.NaN
@@ -717,6 +738,49 @@ internal fun glassProbeStatsOfRegion(
     }
   }
   return glassProbeStats(rgba, readSide, statsSide)
+}
+
+/**
+ * M1c2 (scelta di Alessio del 29/11: «il foglio di condivisione, e ogni vetro grande che entra sopra un fondo scuro, sale
+ * già scuro») · La misura condivisa dei vetri di un foglio che sale dal basso. La dà `FluidGlassModalSheet`: una sonda
+ * **ferma**, posata al posto d'arrivo del foglio dal suo primo fotogramma, la riempie subito (una sonda ferma legge alla
+ * nascita, come una barra), e il vetro del foglio la usa al posto della sua; anche i vetri che il foglio rifà nei primi
+ * fotogrammi (la forma degli angoli bassi arriva dopo la prima misura) nascono già misurati. Il foglio la rimette a null
+ * per il suo contenuto: un vetro nel foglio, o un foglio aperto dentro di lui, non la eredita. Null per tutti gli altri.
+ */
+internal val LocalGlassProbeShared = androidx.compose.runtime.staticCompositionLocalOf<GlassProbeState?> { null }
+
+/**
+ * M1c2 · Il registro della misura dei fogli, **spento di serie**: `adb shell setprop log.tag.FluidSheetProbe DEBUG` (poi
+ * `adb logcat -s FluidSheetProbe`). Dice quando un foglio di vetro nasce, quando la sua sonda ferma consegna la prima
+ * lettura e cosa ha visto, e come i suoi vetri prendono la prima misura (subito, o tardi con lo scurimento lento).
+ */
+internal object GlassSheetProbeLog {
+  const val Tag: String = "FluidSheetProbe"
+  // Chiesto a ogni uso, non una volta per processo: si usa solo quando un foglio nasce e quando i suoi vetri prendono la
+  // prima misura, e così si accende anche a app aperta (e nelle prove, con `ShadowLog.setLoggable`).
+  val enabled: Boolean
+    get() {
+      val now = SystemClock.uptimeMillis()
+      if (checkedAt == Long.MIN_VALUE || now - checkedAt > 1_000L) {
+        cached = runCatching { Log.isLoggable(Tag, Log.DEBUG) }.getOrDefault(false)
+        checkedAt = now
+      }
+      return cached
+    }
+
+  @Volatile private var checkedAt = Long.MIN_VALUE
+  @Volatile private var cached = false
+
+  /** Una riga per la sonda [node] della misura [state], se ha un nome e il registro è acceso. */
+  inline fun probe(state: GlassProbeState, node: Any, message: () -> String) {
+    val label = state.logLabel ?: return
+    if (enabled) Log.d(Tag, "$label, sonda ${System.identityHashCode(node)}: ${message()}")
+  }
+
+  inline fun d(message: () -> String) {
+    if (enabled) Log.d(Tag, message())
+  }
 }
 
 /** Uno stato di sonda che vive quanto la composizione. Per F2.2: il ramo `Liquid` della superficie radice. */
@@ -1111,7 +1175,10 @@ internal class GlassProbeNode(
       state.stats?.let { last -> onReading?.invoke(last, state.target, false) }
     }
     var wakeAt = min(state.nextDeadlineMillis(), scrollWake)
-    when (val decision = scheduler.next(now)) {
+    val decision = scheduler.next(now)
+    // M1c2, il registro dei fogli: cosa decide la sonda a ogni giro.
+    GlassSheetProbeLog.probe(state, this) { "giro a $now: $decision" }
+    when (decision) {
       is GlassProbeDecision.Read -> {
         // F7.4: una lettura chiesta da una revisione aspetta, se le ultime sono tornate uguali. Non una geometria nuova
         // (la miniatura da rifare), non la cadenza fissa delle sorgenti che non avvisano.
@@ -1198,6 +1265,7 @@ internal class GlassProbeNode(
 
   private fun startRead(now: Long, rerecord: Boolean) {
     val scheduler = scheduler ?: return
+    GlassSheetProbeLog.probe(state, this) { "lettura chiesta a $now (miniatura da rifare $rerecord)" }
     val thumbnails = FluidGlassProbeDiagnostics.thumbnailReaderForTesting
     if (thumbnails != null) {
       // F7.33d: il lettore delle prove che legge la miniatura vera (la sorgente a cui la sonda è legata, nelle sue
@@ -1211,12 +1279,15 @@ internal class GlassProbeNode(
       // La miniatura si registra adesso, come quando il lettore vero la chiede; i numeri tornano dopo il ritardo delle
       // prove ([FluidGlassProbeDiagnostics.thumbnailDelayMillisForTesting]), come dal filo di lavoro del lettore.
       val rgba = if (prepareThumbnail()) thumbnailLayer?.let(thumbnails) else null
+      // M1c2: la lettura di nascita di un foglio ha il suo ritardo, se la prova lo dà (il tetto corto del lettore vero).
+      val urgent = state.urgentFirstReading && state.readings == 0
+      val urgentDelay = FluidGlassProbeDiagnostics.thumbnailUrgentDelayMillisForTesting
       handler.postDelayed({
         if (isAttached) {
           if (rgba != null) onProbeResult(GlassProbeOutcome.Read, glassProbeStats(rgba))
           else onProbeResult(GlassProbeOutcome.Skipped, null)
         }
-      }, FluidGlassProbeDiagnostics.thumbnailDelayMillisForTesting)
+      }, if (urgent && urgentDelay >= 0L) urgentDelay else FluidGlassProbeDiagnostics.thumbnailDelayMillisForTesting)
       return
     }
     val fake = FluidGlassProbeDiagnostics.readerForTesting
@@ -1262,7 +1333,9 @@ internal class GlassProbeNode(
     FluidGlassProbeDiagnostics.onWake(if (rerecord) GlassProbeWake.ReadRerecord else GlassProbeWake.Read)
     if (rerecord) thumbnailDirty = true
     // Una richiesta che il lettore non accetta chiude subito la lettura: una sonda «in volo» per sempre non legge più.
-    if (!reader.request(slot)) scheduler.onReadDone(now, GlassProbeOutcome.Failed)
+    if (!reader.request(slot, urgent = state.urgentFirstReading && state.readings == 0)) {
+      scheduler.onReadDone(now, GlassProbeOutcome.Failed)
+    }
   }
 
   @RequiresApi(Build.VERSION_CODES.Q)
@@ -1417,9 +1490,16 @@ internal class GlassProbeNode(
 
   override fun prepareThumbnail(): Boolean {
     if (!isAttached) return false
-    val self = coordinates ?: return false
-    if (!self.isAttached || !backdrop.isReadyToSample()) return false
-    val geometry = currentGeometry() ?: return false
+    val self = coordinates ?: run { GlassSheetProbeLog.probe(state, this) { "miniatura: senza posizione" }; return false }
+    if (!self.isAttached || !backdrop.isReadyToSample()) {
+      GlassSheetProbeLog.probe(state, this) {
+        val parts = StringBuilder()
+        backdrop.forEachPart { part -> parts.append(part.javaClass.simpleName).append('=').append(part.isReadyToSample()).append(' ') }
+        "miniatura: fondale non pronto (nodo attaccato ${self.isAttached}; parti: $parts)"
+      }
+      return false
+    }
+    val geometry = currentGeometry() ?: run { GlassSheetProbeLog.probe(state, this) { "miniatura: geometria sconosciuta" }; return false }
     val layer = thumbnailLayer ?: return false
     val recorded = recordedGeometry
     // G1, `flipscroll=ahead`: la fascia che sta entrando (di serie sempre zero).
@@ -1449,6 +1529,9 @@ internal class GlassProbeNode(
     val scheduler = scheduler ?: return
     val now = SystemClock.uptimeMillis()
     val delivered = outcome == GlassProbeOutcome.Read && stats != null && stats.coverage >= GlassProbeMinCoverage
+    GlassSheetProbeLog.probe(state, this) {
+      "esito $outcome a $now, copertura ${stats?.coverage}, luce ${stats?.luminance}, consegnata $delivered"
+    }
     // Una lettura che torna senza abbastanza da leggere (una sorgente vuota o non registrata) non è una lettura (F2.3c):
     // per lo schedulatore è a vuoto, e dopo il tetto la cadenza fissa si ferma.
     scheduler.onReadDone(now, if (outcome == GlassProbeOutcome.Read && !delivered) GlassProbeOutcome.Empty else outcome)
@@ -1758,10 +1841,12 @@ internal class GlassProbeWindowReader private constructor(private val root: View
    * arriva con `onProbeResult`. Falso se il lettore non la accetta (chiuso, casella non sua): nessuna risposta arriverà.
    */
   @MainThread
-  fun request(slot: Int): Boolean {
+  fun request(slot: Int, urgent: Boolean = false): Boolean {
     if (released || slot !in clients.indices || clients[slot] == null) return false
     requested = requested or (1L shl slot)
     if (!waiting) startWaiting()
+    // M1c2: una lettura di nascita (la sonda ferma di un foglio che sale) accorcia il tetto dell'attesa a 33 ms.
+    if (urgent && waiting && fence != null) gate.hurry(glassProbeNowNanos())
     return true
   }
 
@@ -1848,7 +1933,7 @@ internal class GlassProbeWindowReader private constructor(private val root: View
         val returned = fence?.await(pingSent, GlassProbeBriefWaitNanos) == true
         if (returned && root.drawingTime == pingDrawingTime) read(SectionAwaited, beforeDraw)
       }
-      GlassProbeGateVerdict.ReadAnyway -> read(SectionCeiling, beforeDraw)
+      GlassProbeGateVerdict.ReadAnyway -> read(if (gate.hurried) SectionUrgent else SectionCeiling, beforeDraw)
     }
   }
 
@@ -2080,6 +2165,8 @@ internal class GlassProbeWindowReader private constructor(private val root: View
     internal const val SectionBeforeDraw = "Glass.sonda pre-disegno"
     internal const val SectionAwaited = "Glass.sonda attesa"
     internal const val SectionCeiling = "Glass.sonda al tetto"
+    /** M1c2 · Una lettura di nascita al suo tetto corto ([GlassProbeUrgentCeilingNanos]). */
+    internal const val SectionUrgent = "Glass.sonda alla nascita"
     internal const val SectionLegacy = "Glass.sonda come prima"
     private const val CounterFrames = "Glass.sonda fotogrammi saltati"
 
@@ -2238,6 +2325,14 @@ object FluidGlassProbeDiagnostics {
   var thumbnailDelayMillisForTesting: Long = 0L
 
   /**
+   * M1c2 · Dopo quanti millisecondi torna, col lettore di [thumbnailReaderForTesting], la **lettura di nascita** di un
+   * foglio (`GlassProbeState.urgentFirstReading`); -1 = come le altre ([thumbnailDelayMillisForTesting]). Con le due
+   * attese si rifanno i tempi del lettore vero col RenderThread occupato (250 ms e 33 ms di tetto).
+   */
+  @Volatile
+  var thumbnailUrgentDelayMillisForTesting: Long = -1L
+
+  /**
    * Le sonde attaccate adesso, in tutto il processo (F3.2): un nodo di sonda in scena, letto o no. Un
    * `FluidGlassContainer` ne ha **una** per tutti i suoi pezzi; ogni vetro radice fuori da un contenitore la sua.
    */
@@ -2288,6 +2383,7 @@ object FluidGlassProbeDiagnostics {
     readerInWindowForTesting = null
     thumbnailReaderForTesting = null
     thumbnailDelayMillisForTesting = 0L
+    thumbnailUrgentDelayMillisForTesting = -1L
     requests.set(0)
     readings.set(0)
     failures.set(0)

@@ -431,6 +431,24 @@ fun currentGlassBackdrop(): GlassBackdropState {
 }
 
 /**
+ * Il fondale di [state] per chi disegna una ricetta di vetro che non è una lastra (F9.15).
+ *
+ * Le lastre passano da `glassSurface`, che prende un [GlassBackdropState]. Una ricetta sua, fatta con `drawBackdrop`
+ * o `drawPlainBackdrop`, vuole invece un [Backdrop], e quello dentro lo stato è interno: fuori da `engine-ui` non
+ * c'era modo di piegare la stessa sorgente che piegano le lastre. La prima a servirsene è la Perla di Aria
+ * (`FluidAriaMark`, in `engine-ai-ui`), che è un segno di gocce e non una lastra.
+ *
+ * Chi campiona così resta un vetro dell'engine come gli altri: il nodo è quello di `drawBackdrop`, quindi valgono il
+ * vetro su vetro (dentro una barra o una pillola di vetro campiona il loro materiale), il tetto della memoria del vetro
+ * e la diagnostica. Come [currentGlassBackdrop], tiene d'occhio la finestra in cui sta.
+ */
+@Composable
+fun rememberGlassSampling(state: GlassBackdropState): Backdrop {
+  ObserveGlassWindow()
+  return state.backdrop
+}
+
+/**
  * The screen's *ambient* recording: the coloured wash and motif painted under the page, and nothing
  * else.
  *
@@ -2093,7 +2111,11 @@ internal fun Modifier.glassLiquidSurface(
   // F2.3c: un ospite sullo stesso fondale (la barra di una schermata) dà anche la misura e la dissolvenza.
   val sharedHost = LocalGlassSharedHost.current
   val currentShared by rememberUpdatedState(sharedHost)
-  val probe = rememberGlassProbeState(initialDark = darkSide)
+  // M1c2: il vetro di un foglio che sale usa la misura della sonda ferma del foglio (`LocalGlassProbeShared`), e nasce
+  // già misurato anche quando il foglio lo rifà nei primi fotogrammi. La sua sonda scrive nella stessa misura.
+  val sharedProbe = dev.antigravity.fluidengine.ui.glass.field.LocalGlassProbeShared.current
+  val ownProbe = rememberGlassProbeState(initialDark = darkSide)
+  val probe = sharedProbe ?: ownProbe
   // Una pellicola fissa (la selezione d'accento) non gira: il suo colore e' la sua informazione.
   val adaptiveState = rememberGlassAdaptiveState(
     probe = probe,
@@ -2102,6 +2124,7 @@ internal fun Modifier.glassLiquidSurface(
     inkFollows = ink != null,
     flipAllowed = tintMode != GlassTintMode.Fixed,
     large = ink?.large ?: GlassLiquidProfile.Default.adaptive.darkensContinuously(role),
+    seedFromProbe = sharedProbe != null,
   )
   val currentHost by rememberUpdatedState(host)
   // Se la lastra sta dentro un vetro: lo risponde il nodo, e la risposta vive qui, accanto alla superficie e non

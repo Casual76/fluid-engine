@@ -10,6 +10,114 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `val domani`
 - `fun LazyListScope.fluidAiUiDemoItems()` — La pagina di prova: aureola, card, pannello ancorato, Markdown (con lo stream), bolle e composer, e le impostazioni con dati finti. Chiamala dentro un `FluidScreen`; ognuna delle sezioni si prova anche da sola.
 
+## `engine-ai-ui/aiui/aria/FluidAriaAssistant.kt`
+
+- `fun AssistantState.ariaState(): FluidAriaState` — Lo stato della Perla dallo stato dell'assistente di `engine-ai`: un'app che ha già un `AssistantState` scrive `FluidAriaMark(state = assistant.ariaState())` e non tiene una seconda macchina a stati.
+
+## `engine-ai-ui/aiui/aria/FluidAriaMark.kt`
+
+- `data class FluidAriaShadow(val contact: Float, val veil: Float, val light: Float, val glow: Float)` — Che cosa la Perla posa fuori da sé: quattro numeri, da zero in su, che lo shader legge senza cambiare. - [contact] un'ombra scura, stretta al bordo; - [veil] un velo scuro, largo e leggero; - [light] **la luce che passa**: il colore della goccia che si posa dalla parte opposta alla luce, come sotto un vetro colorato; - [glow] l'alone tutto attorno (si vede sul buio).
+  - `companion object`
+    - `val OfLight: FluidAriaShadow` — «Di luce»: niente ombra scura, il colore che passa attraverso la goccia. Il valore di serie.
+    - `val Soft: FluidAriaShadow` — «Leggera»: un'ombra sottile al bordo e un velo quasi invisibile, senza luce che passa.
+    - `val None: FluidAriaShadow` — «Nessuna»: la goccia si stacca dal fondo solo col filo di luce e col suo colore; resta un filo d'alone sul buio.
+- `data class FluidAriaStrings(val idle: String = "Aria", val listening: String = "Aria ti ascolta", val thinking: String = "Aria sta pensando", val usingTools: String = "Aria sta usando uno strumento", val answering: String = "Aria sta scrivendo la risposta", val done: String = "Aria: risposta pronta", val error: String = "Aria: qualcosa non è andato")` — Le parole che TalkBack dice per la Perla, con i default italiani: una frase per stato, detta quando lo stato cambia. A riposo dice solo il nome. Come le altre `Fluid*Strings`: un'app tradotta le passa tutte.
+  - `fun describe(state: FluidAriaState): String` — La frase di [state].
+  - `companion object`
+    - `fun english(): FluidAriaStrings` — Le stesse parole in inglese; il default dell'engine resta l'italiano.
+- `object FluidAriaMarkDefaults` — Le misure e i valori di serie di [FluidAriaMark].
+  - `val Small: Dp` — In una barra o nella pillola di stato sopra il campo. Fino a 26 dp la Perla è «piccola»: meno pezzi, niente lente.
+  - `val Medium: Dp` — Rimpicciolita, nel posto che la pagina sceglie per lei. Fino a 56 dp la Perla è «media».
+  - `val Large: Dp` — In un foglio o in una pagina: tutti i dettagli, il respiro continuo a riposo.
+  - `val Silent: () -> Float` — Nessuna voce: il `level` di serie.
+  - `val Shadow: FluidAriaShadow` — L'ombra di serie: «Di luce».
+  - `val Strings: FluidAriaStrings` — Le parole di serie, in italiano.
+- `@Composable fun FluidAriaMark(state: FluidAriaState, modifier: Modifier = Modifier, size: Dp = FluidAriaMarkDefaults.Medium, level: () -> Float = FluidAriaMarkDefaults.Silent, backdrop: GlassBackdropState? = currentCanvasBackdrop() ?: LocalGlassBackdrop.c…, animated: Boolean = true, announce: Boolean = true, strings: FluidAriaStrings = FluidAriaMarkDefaults.Strings, shadow: FluidAriaShadow = FluidAriaMarkDefaults.Shadow)` — La Perla, il logo vivo di Aria: una goccia di vetro liquido che cambia forma con quello che Aria sta facendo.
+- `@Composable fun FluidAriaWarmUp(lens: Boolean = false)` — Prepara la Perla prima che compaia: chiede al riscaldamento del vetro di compilare il programma della goccia (e della lente, con [lens]: serve solo a una Perla da 27 dp in su con uno sfondo da piegare), fuori schermo e a finestra ferma. Non disegna niente e non occupa spazio.
+
+## `engine-ai-ui/aiui/aria/FluidAriaState.kt`
+
+- `enum class FluidAriaState` — Che cosa sta facendo Aria: è quello che la Perla ([FluidAriaMark]) mostra.
+
+## `engine-ai-ui/aiui/aria/FluidAskAria.kt`
+
+- `@Composable fun BoxScope.FluidAskAria(state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, onSend: (FluidAskAriaRequest) -> Unit, modifier: Modifier = Modifier, recovering: Boolean = false, onStop: () -> Unit = {}, onRetry: (() -> Unit)? = null, onClose: () -> Unit = {}, suggestions: List<String> = emptyList(), onAdd: (() -> Unit)? = null, onVoice: (() -> Unit)? = null, onStopListening: () -> Unit = {}, level: () -> Float = FluidAriaMarkDefaults.Silent, tray: (@Composable RowScope.() -> Unit)? = null, details: (@Composable ColumnScope.() -> Unit)? = null, onCopy: (() -> Unit)? = null, onContinue: (() -> Unit)? = null, strings: FluidAskAriaStrings = FluidAskAriaStrings(), maxWidth: Dp = FluidAskAriaDefaults.MaxWidth)` — La superficie «Chiedi ad Aria»: il campo in fondo, la goccia subito sopra, e quello che Aria ha da dire **nello stesso vetro del campo**. Va in una `Box` grande quanto la pagina, sopra di lei (in `FluidScreen`, lo slot `overlay`).
+- `@Composable fun FluidAskAriaHome(state: FluidAskAriaState, modifier: Modifier = Modifier, backdrop: GlassBackdropState = currentGlassBackdrop(), size: Dp = FluidAskAriaDefaults.HomeSize, markSize: Dp = FluidAskAriaDefaults.MarkSize, onLongPress: (() -> Unit)? = null, level: () -> Float = FluidAriaMarkDefaults.Silent, strings: FluidAskAriaStrings = FluidAskAriaStrings())` — Il posto della goccia quando Aria è chiusa o rimpicciolita: **lo sceglie l'app**, mettendo questo tasto dove vuole (fra le azioni della barra, in un angolo, fra i tasti di un visore). È un tasto tondo di vetro con la Perla dentro; la Perla mostra lo stato col solo logo, senza scritte. Un tocco chiama Aria; quando Aria è scesa il posto resta, vuoto, e un tocco la rimanda su.
+- `@Composable fun FluidAskAriaHomeMark(state: FluidAskAriaState, size: Dp = FluidAskAriaDefaults.MarkSize, level: () -> Float = FluidAriaMarkDefaults.Silent, announce: Boolean = true)` — La Perla al suo posto, da sola: per chi ha già un tasto suo (un'azione della barra, il tondo di una capsula) e vuole solo dire «Aria sta qui». Il tocco è del tasto dell'app, che chiama [FluidAskAriaState.onHome]. Quando Aria è scesa resta un puntino: il posto è suo.
+
+## `engine-ai-ui/aiui/aria/FluidAskAriaState.kt`
+
+- `enum class FluidAskAriaStage` — Dove si trova la superficie «Chiedi ad Aria».
+- `enum class FluidAskAriaNoteKind` — Che cosa dice una riga piccola sotto la risposta. **L'esito si dice sempre**: una spunta su un'azione che non è certa la farebbe credere conclusa (review di Aria, 30/11/2026).
+- `data class FluidAskAriaNote(val text: String, val kind: FluidAskAriaNoteKind)` — Una riga piccola sotto la risposta, col suo esito: una ricevuta, «Aria ha letto le pagine 1–40 di 120».
+- `data class FluidAskAriaRequest(val id: String, val text: String)` — Un invio dal campo (o da un suggerimento): il testo e **l'identificatore che la superficie gli dà**. L'app manda la domanda e, da lì, passa alla superficie una [FluidAskAriaTurn] con lo stesso [id]: è così che la superficie sa quale domanda sta guardando, anche se ne parte un'altra mentre la prima scrive, o se la stessa viene rimandata.
+- `data class FluidAskAriaTurn(val id: String, val question: String, val state: FluidAriaState, val status: String? = null, val answer: String = "", val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null, val notes: List<FluidAskAriaNote> = emptyList(), val error: String? = null, val retryable: Boolean = false)` — Una domanda ad Aria e quello che se ne sa adesso, **intera e immutabile**: la superficie mostra l'ultima che riceve. Non conosce né il ponte né l'orchestratore: l'app la riempie da `AiAssistProgress` (le app che chiamano PampAI) o dallo stato del suo assistente; [fluidAskAriaState] dà lo stato della Perla dai quattro fatti che servono.
+  - `val finished: Boolean get()` — La domanda è finita, bene o male.
+  - `val working: Boolean get()` — Aria ci sta lavorando (ascolta, pensa, usa strumenti, scrive).
+  - `val writing: Boolean get()` — La risposta sta arrivando: da qui si vede subito, col testo che compare (scelta di Alessio del 29/11/2026).
+  - `val readable: Boolean get()` — C'è qualcosa da leggere: del testo, o un errore.
+- `fun fluidAskAriaState(finished: Boolean, failed: Boolean, hasText: Boolean, thinking: Boolean): FluidAriaState` — Lo stato della Perla dai fatti di una domanda. Pura. [failed] vince su tutto; poi la fine; poi il testo che arriva ([hasText]); altrimenti pensa ([thinking]) o usa uno strumento.
+- `data class FluidAskAriaStrings(val ask: String = "Chiedi ad Aria", val placeholder: String = "Chiedi ad Aria…", val placeholderAgain: String = "Chiedi ancora…", val add: String = "Aggiungi", val send: String = "Invia", val stop: String = "Ferma", val voice: String = "Parla", val stopListening: String = "Ho finito", val suggestions: String = "Suggerimenti", val openAnswer: String = "Apri la risposta", val reduce: String = "Riduci a due righe", val close: String = "Chiudi Aria", val answerPane: String = "Risposta di Aria", val ready: String = "Risposta pronta", val retry: String = "Riprova", val copy: String = "Copia", val continueInPampai: String = "Continua in PampAI", val showSteps: String = "Mostra i passaggi", val sendHome: String = "Rimanda Aria al suo posto", val mark: FluidAriaStrings = FluidAriaMarkDefaults.Strings)` — Le parole della superficie, con i default italiani e [english]. [mark] sono le frasi di stato della Perla.
+  - `companion object`
+    - `fun english(): FluidAskAriaStrings`
+- `object FluidAskAriaDefaults` — Le misure della superficie: quelle del campo di F8.34 e del progetto.
+  - `val FieldHeight: Dp` — Il campo a una riga: una capsula alta 52 dp, come il campo della barra (F8.34).
+  - `val FieldRadius: Dp` — Il raggio del campo, anche quando cresce: metà della riga, come in F8.34.
+  - `val ActionSize: Dp` — I tasti tondi del campo («+», microfono, Invia, Ferma): dischi da 44 dp a 4 dp dal bordo, col centro a 26 dp.
+  - `val ActionInset: Dp`
+  - `val SideMargin: Dp` — Il margine del campo dai lati dello schermo.
+  - `val KeyboardGap: Dp` — Lo spazio fra il campo e la più alta fra la tastiera e la barra di sistema: 8 dp, sempre.
+  - `val MaxWidth: Dp` — La superficie non si allarga oltre questa misura (tablet, orizzontale) e sta al centro.
+  - `val PillHeight: Dp` — La goccia sopra il campo: un tondo da 40 dp in un bersaglio da 48, a 6 dp dal campo, sull'asse del «+».
+  - `val PillTarget: Dp`
+  - `val PillGap: Dp`
+  - `val MarkSize: Dp` — La Perla nella pillola e in testa alla risposta.
+  - `val HomeSize: Dp` — Il tasto tondo di [FluidAskAriaHome].
+  - `const val OpenMaxFraction: Float` — La risposta aperta è alta al più questa parte dello schermo, poi scorre dentro (col testo grande: tutto il posto).
+  - `val TrayMinRoom: Dp` — Sotto questa altezza non c'è posto per la risposta (orizzontale con la tastiera): resta la goccia.
+- `object FluidAskAriaTags` — I tag delle prove: gli stessi nell'engine e nelle app.
+  - `const val Home: String`
+  - `const val Mark: String`
+  - `const val Dock: String`
+  - `const val Field: String`
+  - `const val Glass: String`
+  - `const val Add: String`
+  - `const val Send: String`
+  - `const val Stop: String`
+  - `const val Voice: String`
+  - `const val Pill: String`
+  - `const val Status: String`
+  - `const val Retry: String`
+  - `const val Suggestions: String`
+  - `const val Brief: String`
+  - `const val Answer: String`
+  - `const val AnswerText: String`
+  - `const val Reduce: String`
+  - `const val Close: String`
+  - `const val Notice: String` — L'avviso breve di una risposta interrotta, con «Riprova»: sta fuori dallo scorrimento, sempre in vista.
+  - `const val Continue: String` — «Continua in PampAI»: la capsula con la scritta sotto la risposta.
+  - `const val Copy: String`
+  - `fun suggestion(index: Int): String`
+- `class FluidAskAriaState internal constructor(initial: AskAriaPose, draft: String, pending: FluidAskAriaRequest? = null)` — Lo stato di «Chiedi ad Aria», tenuto dalla pagina con [rememberFluidAskAriaState]. La pagina lo dà a [FluidAskAria] (la superficie), a [FluidAskAriaHome] (il posto della goccia) e, se vuole che toccare la pagina rimpicciolisca Aria, a [fluidAskAriaPage].
+  - `val stage: FluidAskAriaStage get()` — Dove si trova la superficie.
+  - `val isOpen: Boolean get()` — Vero se Aria è scesa: c'è il campo.
+  - `val keyboard: Boolean get()` — Vero se la superficie vuole la tastiera.
+  - `val unread: Boolean get()` — Vero se c'è una risposta finita mentre si usava l'app e non ancora aperta.
+  - `var draft by mutableStateOf(draft)` — La bozza nel campo: si salva con la pagina.
+  - `var occupiedHeightPx by mutableIntStateOf(0)` — Quanto fondo occupa la superficie, in px (campo, goccia e margini): la pagina lo usa per il suo margine in basso.
+  - `var pending: FluidAskAriaRequest? by mutableStateOf(pending)` — L'invio partito dal campo che l'app non ha ancora accettato, o null. Finché c'è, il campo non manda altro: un secondo tocco sullo stesso suggerimento non parte. Si chiude quando l'app passa una [FluidAskAriaTurn] con lo stesso identificatore (accettato), o chiama [release] (rifiutato o annullato).
+  - `fun onHome()` — Il tocco sulla goccia al suo posto: la chiama, o la rimanda su.
+  - `fun openField()` — Apre il campo senza tastiera (per esempio prima di far partire l'ascolto).
+  - `fun onPageInteraction()` — La pagina è stata toccata o scorsa, o non è più davanti (un'altra scheda): Aria si rimpicciolisce, senza fermare niente. La domanda resta a disposizione della goccia.
+  - `fun expand()` — La risposta intera.
+  - `fun brief()` — La risposta in due righe.
+  - `fun close()` — Chiude Aria: la goccia torna al suo posto. Dimenticare la domanda è dell'app (`onClose` della superficie).
+  - `fun release(id: String, restoreDraft: Boolean = true)` — L'app **non manda** l'invio [id] (l'ha rifiutato: manca il sì, non c'è PampAI) o l'ha annullato prima di dare la sua prima [FluidAskAriaTurn]. Il campo si sblocca e, con [restoreDraft], il testo torna nel campo: la persona non lo riscrive. Un invio che non è quello in attesa non cambia niente.
+  - `companion object`
+    - `val Saver: Saver<FluidAskAriaState, List<String>>` — Si salvano lo stadio, la bozza, la risposta non vista e l'invio che aspetta l'app; la tastiera no: dopo una rotazione non risale da sola. La domanda è dell'app: la ricollega lei (`recovering` di [FluidAskAria]). Della bozza si salvano i primi 8.000 caratteri.
+- `@Composable fun rememberFluidAskAriaState(): FluidAskAriaState` — Lo stato di «Chiedi ad Aria» di una pagina: chiusa, senza bozza.
+- `fun Modifier.fluidAskAriaPage(state: FluidAskAriaState): Modifier` — Sul contenuto della pagina: un tocco o l'inizio di uno scorrimento **rimpicciolisce** Aria (la superficie rientra nella goccia, che torna al suo posto), senza consumare il gesto: la pagina lo riceve come sempre. Va sul contenuto, non sulla radice che contiene anche la superficie.
+
 ## `engine-ai-ui/aiui/chat/FluidAssistFile.kt`
 
 - `data class FluidAssistFileFacts(val name: String, val sizeBytes: Long?, val original: Boolean, val photo: Boolean = false, val pdf: Boolean = false, val pages: IntRange? = null, val pageCount: Int? = null, val textChars: Int? = null, val cost: String? = null, val keepDays: Int = 30)` — Cosa sa «Cosa vede Aria» del file (§ 7): il nome, il peso (null: non si sa), se va **cosi' com'e'** ([original]) o come testo, se e' una foto, le pagine di un PDF ([pages] di [pageCount]), i caratteri del testo che Aria legge ([textChars]), il segno di costo (`free`, `low`, `medium`, `high`), i giorni della copia dall'ultima domanda.

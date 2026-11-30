@@ -931,13 +931,26 @@ Gli shader del materiale nuovo vivono in `ui/glass/field/`, e dalla 4.0 disegnan
 materiale nuovo (il corpo a otto pezzi `GlassBody8ShaderString` e il corpo ad anello `GlassBodyRingShaderString`).
 La famiglia SDF di Fluid-physics (`ui/fluidphysics/FluidPhysicsShaders.kt`) resta la deroga dichiarata in «Il
 morphing vive in un posto solo», ma solo per il vetro di prima. Le sorgenti registrate in `GlassShaderSources`
-sono **20** (9 del vetro di prima e di Fluid-physics, 11 del materiale nuovo). `GlassWarmFamily` assegna i nuovi
-programmi a quattro famiglie di riscaldamento:
+sono **22** (9 del vetro di prima e di Fluid-physics, 11 del materiale nuovo, 2 della goccia a pezzi). `GlassWarmFamily`
+assegna i nuovi programmi a sei famiglie di riscaldamento:
 
 - `Slab` (2 passi) scalda il corpo e la luce della lastra.
 - `Group` (4 passi) scalda il corpo a otto pezzi, la luce a otto pezzi, il corpo ad anello e le pellicole di gruppo.
 - `ScrollEdge` (1 passo) scalda la sfocatura della striscia sul bordo di scorrimento.
 - `MenuContent` (4 passi) scalda le lenti delle voci dei menu, per lastra e anello, con le varianti che sbordano.
+- `Pearl` (1 passo) scalda il corpo della goccia a pezzi, cioè la Perla di Aria in ogni misura. La chiede
+  `FluidAriaMark`, o prima di lei `FluidAriaWarmUp`: un albero senza assistente non la chiede mai.
+- `PearlLens` (1 passo) scalda la lente della goccia. Una famiglia sua, perché serve solo a una goccia da media in su
+  con uno sfondo da piegare.
+
+**La goccia a pezzi (F9.15b).** I due programmi della Perla di Aria (`GlassPearlBodyShaderString`,
+`GlassPearlLensShaderString`, in `ui/glass/field/GlassPearlShaders.kt`) sono nati in F9.15 dentro `engine-ai-ui`,
+accanto al componente, con un controllo loro. La review dedicata l'ha segnato (Sol 6): il lint e il banco leggono solo
+`engine-ui`, la sonda prova solo `GlassShaderSources`, e così nessun controllo ordinario li vedeva; in più il primo
+disegno della prima Perla provava e costruiva i due programmi. Da F9.15b stanno qui come ogni altra sorgente, e chi li
+disegna da un altro modulo passa dalla porta pubblica `FluidGlassPearl` (il verdetto, lo shader condiviso, la lente
+nella catena, la richiesta di riscaldamento). **Vale per ogni modulo dell'engine**: una sorgente AGSL non sta accanto a
+chi la usa, sta in `engine-ui`, dove i controlli la trovano; al modulo che la usa si dà una porta.
 
 **Come si verifica.** `ShaderSourceLintTest` (per chi tocca l'engine); per un'app `adb logcat -s FluidGlass
 FluidPhysics` su un dispositivo vero: nessuna riga d'errore vuol dire nessuna sorgente rifiutata, e

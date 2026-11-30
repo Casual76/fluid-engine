@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -52,6 +51,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchExpansion
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailing
+import dev.antigravity.fluidengine.ui.fluid.fluidComposerTrayScroll
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
@@ -138,8 +138,9 @@ fun fluidAssistantField(
   }
   val tray: (@Composable () -> Unit)? = if (chips == null && pills == null) null else {
     {
+      // F8.34b: la fila scorre fino al bordo del vetro, come in Messaggi, e da ferma tiene il margine del vassoio.
       Row(
-        Modifier.horizontalScroll(rememberScrollState()),
+        Modifier.fluidComposerTrayScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(AssistantFieldTrayGap),
         verticalAlignment = Alignment.CenterVertically,
       ) {

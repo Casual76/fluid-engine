@@ -421,7 +421,8 @@ FluidScreen(
 ```
 
 **Le parti.** Il «+» (`onAdd`, o un `leading` suo), il vassoio sopra il testo con `chips` e `pills` (una riga che scorre di
-lato), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
+lato fino al bordo del vetro, `fluidComposerTrayScroll`, F8.34b: mentre scorre gli allegati spariscono dietro la curva del
+campo, da ferma la fila sta a 16 dp), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
 alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `halo = false` toglie l'alone.
 
 **Gli allegati con l'anteprima** (`FluidComposerAttachment`, F6B.16; Alessio, 23 novembre 2026: «voglio anche le anteprime

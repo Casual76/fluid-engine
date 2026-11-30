@@ -74,6 +74,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import dev.antigravity.fluidengine.ui.glass.field.glassProbe
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -171,21 +174,50 @@ internal fun FluidGlassModalSheet(
       content = content,
     )
   } else {
-    FluidSheetPane(
-      paneTitle = paneTitle,
-      visible = visible,
-      paneTint = paneTint,
-      backdrop = backdrop,
-      slide = slide,
-      backProgress = backProgress,
-      reducedMotion = reducedMotion,
-      onDismiss = onDismiss,
-      footer = footer,
-      content = content,
-      sheetBackground = sheetBackground,
-      page = page,
-    )
+    // M1c2 (scelta di Alessio del 29/11: il foglio di vetro «sale già scuro» sopra un fondo scuro) · La misura dei vetri del
+    // foglio, una sola: la riempie la sonda ferma del foglio al suo posto d'arrivo (`FluidSheetPane`), e la usa il suo vetro.
+    val sheetProbe = dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState(GlassDefaults.isDarkSurface())
+    // Il nome per il registro dei fogli (spento di serie): le sonde di questa misura dicono cosa fanno.
+    remember(sheetProbe) {
+      sheetProbe.logLabel = "foglio ${System.identityHashCode(sheetProbe)}"
+      // La sua prima lettura non aspetta il RenderThread libero oltre 33 ms: deve tornare prima che il foglio si veda.
+      sheetProbe.urgentFirstReading = true
+    }
+    val glassSheet = backdrop != null && !page
+    CompositionLocalProvider(
+      dev.antigravity.fluidengine.ui.glass.field.LocalGlassProbeShared provides sheetProbe.takeIf { glassSheet },
+    ) {
+      FluidSheetPane(
+        paneTitle = paneTitle,
+        visible = visible,
+        paneTint = paneTint,
+        backdrop = backdrop,
+        slide = slide,
+        backProgress = backProgress,
+        reducedMotion = reducedMotion,
+        onDismiss = onDismiss,
+        footer = footer,
+        content = content,
+        sheetBackground = sheetBackground,
+        page = page,
+        sheetProbe = sheetProbe.takeIf { glassSheet },
+      )
+    }
   }
+}
+
+/** M1c2 · Il nodo della sonda ferma di un foglio (`FluidSheetPane`), nel `Layout` del foglio. */
+private val FluidSheetProbeId: Any = "fluid-sheet-probe"
+
+/**
+ * M1c2 · Il fondale della sonda ferma: quello del vetro del foglio, ma **pronto appena lo è la sua parte più in basso** (la
+ * pagina o il visore). Sotto un foglio il velo segue la corsa del foglio (M1b) e a forza zero non si disegna (il cancello
+ * di `FluidGlassModalScrim`): alla nascita del foglio la sua registrazione non c'è ancora, e il fondale «pagina + velo»
+ * non era pronto finché il foglio non si muoveva (al PC 90 ms, sul Tab S9 di più). La sonda ferma legge allora la pagina
+ * senza il velo, che scurisce di poco e non cambia il lato; all'arrivo il vetro rilegge col velo, come sempre.
+ */
+private class FluidSheetBirthBackdrop(private val inner: Backdrop) : Backdrop by inner {
+  override fun isReadyToSample(): Boolean = inner.stackedBackdrops.firstOrNull()?.isReadyToSample() ?: inner.isReadyToSample()
 }
 
 // --- La pagina intera (com'era prima di F5B.2) ----------------------------------------------------------------------
@@ -496,9 +528,33 @@ private fun FluidSheetPane(
   content: @Composable ColumnScope.() -> Unit,
   sheetBackground: FluidSheetBackground,
   page: Boolean,
+  /**
+   * M1c2 · La misura condivisa dei vetri del foglio (`LocalGlassProbeShared`), null per un foglio senza vetro. Finché non
+   * ha la sua prima lettura, una sonda ferma posata al posto d'arrivo del foglio la riempie (vedi il `Layout`).
+   */
+  sheetProbe: dev.antigravity.fluidengine.ui.glass.field.GlassProbeState? = null,
 ) {
   val density = LocalDensity.current
   val view = LocalView.current
+  // M1c2 · La sonda ferma del foglio: legge lo sfondo del posto d'arrivo dal primo fotogramma, quando il foglio è ancora
+  // sotto lo schermo, come legge alla nascita una barra di vetro ferma (il vetro del foglio, che vola, tace fino
+  // all'arrivo). Il vetro del foglio usa la stessa misura e sale già del suo lato: scuro sopra il nero, chiaro sopra il
+  // bianco. Tornata la prima lettura la sonda ferma esce di scena: una lettura in più all'apertura, non una a fotogramma;
+  // poi legge la sonda del vetro, come prima. Se non legge niente resta la riserva di M1b (lo scurimento lento).
+  var sheetProbeLive by remember { mutableStateOf(sheetProbe != null) }
+  if (sheetProbe != null) LaunchedEffect(sheetProbe) {
+    val born = android.os.SystemClock.uptimeMillis()
+    dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
+      "foglio ${System.identityHashCode(sheetProbe)}: nasce, sonda ferma al posto d'arrivo"
+    }
+    val at = snapshotFlow { sheetProbe.firstDeliveredAt }.first { it != Long.MIN_VALUE }
+    sheetProbeLive = false
+    dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
+      val target = sheetProbe.target
+      "foglio ${System.identityHashCode(sheetProbe)}: prima lettura ${at - born} ms dopo la nascita, " +
+        "luce ${sheetProbe.stats?.luminance}, lato ${if (target.dark) "scuro" else "chiaro"}; sonda ferma tolta"
+    }
+  }
   val scope = rememberCoroutineScope()
   // Il foglio registra se stesso come il pop-up (2.13.0): una card di vetro, un interruttore, un
   // tasto messi nel foglio rifrangono il foglio, non la pagina dietro lo scrim. Registrato solo se
@@ -970,6 +1026,8 @@ private fun FluidSheetPane(
             LocalFluidSheetSink provides sink,
             LocalFluidSheetPageVeil provides pageVeil,
             LocalFluidTopChromeBand provides 0.dp,
+            // M1c2: la misura del foglio è del suo vetro; un vetro nel contenuto o un foglio aperto dentro no.
+            dev.antigravity.fluidengine.ui.glass.field.LocalGlassProbeShared provides null,
           ) {
             // La maniglia: c'e' sempre (lo spazio in cima e' lo stesso di prima); un foglio che non la vuole la nasconde
             // in disegno. Toccata, passa al detent successivo. F8.27: un foglio pagina non ha né la maniglia né il suo spazio.
@@ -998,6 +1056,11 @@ private fun FluidSheetPane(
         }
       }
       if (scene != null) Box(Modifier.fillMaxSize().then(scene.source))
+      // M1c2: la sonda ferma, al posto d'arrivo (lo posa il layout qui sotto), sullo stesso fondale del vetro del foglio.
+      if (sheetProbe != null && backdrop != null && sheetProbeLive) {
+        val birth = remember(backdrop.backdrop) { FluidSheetBirthBackdrop(backdrop.backdrop) }
+        Box(Modifier.layoutId(FluidSheetProbeId).glassProbe(birth, sheetProbe))
+      }
     },
   ) { measurables, constraints ->
     // `density` qui fuori e' l'oggetto di composizione: nel layout serve il numero dello scope.
@@ -1010,8 +1073,11 @@ private fun FluidSheetPane(
     val maxWidth = FluidSheetMaxWidth.toPx()
     motion.largePx = large
     motion.windowHeightPx = windowHeight
-    val panel = measurables.first()
-    val source = measurables.getOrNull(1)?.measure(constraints)
+    // M1c2: la sonda ferma si posa con la misura e al posto del pannello a riposo; non è il pannello né la scena.
+    val probe = measurables.firstOrNull { it.layoutId == FluidSheetProbeId }
+    val parts = if (probe == null) measurables else measurables.filter { it !== probe }
+    val panel = parts.first()
+    val source = parts.getOrNull(1)?.measure(constraints)
     if (spec != null) {
       // I detent di un FluidGlassSheet: il pannello e' alto quanto la sua altezza visibile, il contenuto con lui.
       val key = Triple(spec.detents, windowHeight, topInset)
@@ -1044,9 +1110,11 @@ private fun FluidSheetPane(
       // suo strato (sopra). Prima, con una sorgente (F5B.3), qui il vetro prendeva la sagoma che cresceva dal tasto.
       motion.panelBounds = Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
       val placeable = panel.measure(Constraints.fixed(width, height))
+      val probed = probe?.measure(Constraints.fixed(width, height))
       layout(constraints.maxWidth, constraints.maxHeight) {
         source?.place(0, 0)
         placeable.place(left, top)
+        probed?.place(left, top)
       }
     } else {
       // Il foglio di sempre, alto quanto il suo contenuto: com'era (piano, F5B-d), a filo dei lati fino a 620 dp e del
@@ -1061,9 +1129,13 @@ private fun FluidSheetPane(
       sheetBackground.undimmed = false
       sheetBackground.dim = 1f
       if (motion.detentedLook) motion.detentedLook = false
+      val probed = probe?.measure(Constraints.fixed(placeable.width, placeable.height))
       layout(constraints.maxWidth, constraints.maxHeight) {
         source?.place(0, 0)
-        placeable.place(((windowWidth - placeable.width) / 2f).roundToInt(), windowHeight.roundToInt() - placeable.height)
+        val x = ((windowWidth - placeable.width) / 2f).roundToInt()
+        val y = windowHeight.roundToInt() - placeable.height
+        placeable.place(x, y)
+        probed?.place(x, y)
       }
     }
   }

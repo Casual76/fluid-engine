@@ -401,8 +401,12 @@ carico scadeva 5 volte su 6), e dopo **250 ms** si legge comunque. Il tetto è u
 (30 a 120 Hz, 15 a 60 Hz): è la scelta di Alessio del 26 novembre 2026 (F7.25d). Col tetto a 125 ms, sul Tab S9 nello
 scorrimento più pesante del PDF una lettura su tre ci arrivava e fermava il filo principale 4–13 ms; 250 ms servono a
 leggere al tetto più di rado, e in cambio il vetro può girare chiaro/scuro fino a un quarto di secondo dopo il contenuto,
-più tardi dei 100–133 ms di Apple. Le sezioni di traccia `Glass.sonda libera`, `pre-disegno`, `attesa` e `al tetto` dicono da che strada
-parte una lettura, il contatore `Glass.sonda fotogrammi saltati` quanto ha aspettato; in Robolectric (niente RenderThread)
+più tardi dei 100–133 ms di Apple. **La lettura di nascita** di un foglio che sale (M1c2, la sonda ferma qui sotto, «Il vetro
+di un foglio che sale») ha un tetto corto, **33 ms** (`GlassProbeUrgentCeilingNanos`, `GlassProbeReadGate.hurry`): deve
+tornare prima che il foglio si veda, e mentre il foglio sale il RenderThread disegna a ogni fotogramma. Di solito è una
+lettura per apertura (finché non ne arriva una, hanno fretta tutte quelle del foglio, al più per l'apertura); se il
+RenderThread non è libero entro 33 ms, la lettura ne paga la coda. Le sezioni di traccia `Glass.sonda libera`,
+`pre-disegno`, `attesa`, `al tetto` e `alla nascita` dicono da che strada parte una lettura, il contatore `Glass.sonda fotogrammi saltati` quanto ha aspettato; in Robolectric (niente RenderThread)
 si legge come prima, subito dopo il disegno (`Glass.sonda come prima`). La sonda sta solo sulle **lastre radice**; un vetro
 dentro un altro vetro non misura, e prende il lato da chi lo contiene.
 
@@ -503,12 +507,38 @@ chiede mai la riserva: campionerebbe una registrazione che contiene sé stesso.
 per 1000 ms (400 fino alla chiusura di F2). Così un fondo che sta a metà, una scacchiera che passa sotto, una lettura che trema di un centesimo non lo
 fanno saltare avanti e indietro. La **prima lettura decide subito** (un vetro che nasce sopra una foto scura non si mostra
 prima chiaro), con le stesse soglie partendo dal lato del tema. **Salvo lo scurimento di un grande che la sua prima lettura
-trova già in scena** (M1b, dal Tab S9: oltre 150 ms dal primo disegno senza misura, `GlassAdaptiveLateFirstReadingMillis`):
+trova già in scena** (M1b, dal Tab S9: oltre 150 ms dal primo disegno senza misura, `GlassAdaptiveLateFirstReadingMillis`;
+da M1c2, per i fogli, è solo la riserva: vedi «Il vetro di un foglio che sale» qui sotto):
 il foglio di condivisione che sale sopra il visore nero legge solo a foglio fermo (la sonda tace mentre il vetro vola), e
 si vedeva chiaro e poi scuro in un fotogramma (da 135–142 a 48). Ora il suo lato continuo insegue la lettura coi tempi dei
 grandi (≈1,5 s, come quando un grande passa sopra il nero); corpo, colore e trama decidono subito come prima, e sopra il
 nero il corpo chiaro misurato è quello che si vedeva senza misura (≈140). Una lettura che arriva col vetro (due o tre
-fotogrammi) decide subito come sempre. **Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
+fotogrammi) decide subito come sempre.
+
+**Il vetro di un foglio che sale** (M1c2, scelta di Alessio del 29/11: «il foglio di condivisione, e ogni vetro grande
+che entra sopra un fondo scuro, sale già scuro»). Il vetro di un foglio vola mentre sale, e la sua sonda tace fino
+all'arrivo; in più il foglio rifà il suo vetro nei primi fotogrammi (la forma degli angoli bassi arriva dopo la prima
+misura, e un foglio coi detent passa al materiale condiviso), e ogni vetro nuovo ripartiva senza misura. Così il foglio
+saliva del lato del tema e cambiava dopo l'arrivo (sul Tab S9, sopra la foto nera del visore, chiaro fino a 0,9–1,1 s).
+Ora `FluidGlassModalSheet` posa **una sonda ferma al posto d'arrivo** del foglio, dal suo primo fotogramma, mentre il
+foglio è ancora sotto lo schermo: una sonda ferma legge alla nascita, come una barra. Due cose la facevano arrivare tardi,
+e le dice il registro (sotto). **Il velo non c'è ancora**: sotto un foglio la sua forza segue la corsa (M1b) e a forza zero
+non si disegna, quindi alla nascita il fondale «pagina + velo» non era pronto e la lettura saltava fino al primo passo del
+foglio (al PC 90 ms); la sonda ferma legge allora la pagina senza il velo (`FluidSheetBirthBackdrop`: pronto quando lo è la
+parte più in basso), che scurisce di poco e non cambia il lato. **Il RenderThread occupato**: sul telefono il lettore
+legge solo col RenderThread libero e mentre il foglio sale non lo è mai, quindi la lettura aspettava il tetto di 250 ms,
+cioè l'arrivo; la lettura di nascita ha il tetto corto di 33 ms (sopra). In Robolectric il RenderThread non c'è: per
+questo al PC M1c era verde e sul Tab S9 no. La sua misura è **una sola per
+tutti i vetri del foglio** (`LocalGlassProbeShared`, rimessa a null per il contenuto: un vetro nel foglio o un foglio
+aperto dentro di lui non la eredita); un vetro che nasce dopo la prima lettura nasce già misurato, lato e inchiostro
+compresi (`GlassAdaptiveState.seed`), e quello che c'è già la prende subito. Il foglio sale scuro col testo chiaro sopra
+il nero, chiaro sopra il bianco. Tornata la prima lettura la sonda ferma esce di scena: **una lettura in più all'apertura**,
+non una a fotogramma; poi legge la sonda del vetro, all'arrivo, come prima. Se la sonda ferma non legge niente resta la
+riserva di M1b. Il registro `FluidSheetProbe`, spento di serie (`adb shell setprop log.tag.FluidSheetProbe DEBUG`), dice
+quando la sonda ferma consegna e come i grandi prendono la prima misura. M1c, prima, provava una «lettura d'anticipo»
+fatta dal vetro che vola: al PC funzionava, sul Tab S9 no, per le due attese qui sopra (le aveva anche lei).
+
+**Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
 difetto 5) la sonda riparte dall'ultima decisione salvata (il lato e la media, in un `rememberSaveable`), non dal lato
 del tema: prima una barra girata sopra una foto scura tornava chiara per qualche fotogramma e poi scattava. **L'attesa
 si conta una volta sola, dal cambio dello sfondo** (F7.33d): una lettura vale dal primo cambio dopo la lettura di prima
@@ -1522,6 +1552,9 @@ rendono la pellicola più densa; le tinte di `GlassDefaults` lo fanno da sole, u
   (congelata) può non arrivare. Un'app può chiedere lo stesso effetto con
   `CompositionLocalProvider(LocalFluidReduceTransparency provides true)`. Basta una delle due richieste. La
   ricetta porta la pellicola fissa, oppure il velo del profilo, almeno al 96% anche nella variante limpida.
+  Chi disegna qualcosa di traslucido che non è una lastra dell'engine chiede la stessa risposta con
+  `currentFluidReduceTransparency()` (F9.15: vero se l'ha chiesto l'app o il sistema; la Perla di Aria smette di
+  piegare lo sfondo e si fa piena).
   L'intensità delle transizioni continua a governare quanto materiale viene disegnato.
 - **Contrasto.** La ricetta Liquid segue il livello anche sui campi di più lastre, in viaggio e nei fogli
   dipinti. L'opacità è almeno 82% a contrasto medio e 92% ad alto. Le pellicole già più dense mantengono
@@ -1677,6 +1710,10 @@ secondo layer offscreen (1.5.3: la pila è tutta `SrcOver`; sul tablet 85 → 27
 `sampleOnce`) la **posizione relativa alle sorgenti** è cambiata — un pannello e il suo fondale che si muovono insieme (una pagina trascinata di lato con il suo vetro) hanno
 esattamente la cattura che avevano. Una sorgente che si ridisegna non invalida nessun pannello: il display list tiene i figli per riferimento, quindi ogni pannello vede già
 il contenuto nuovo. Solo il **padding** della catena invalida (non i numeri degli effetti): una sfocatura che sale con lo scorrimento non costa altro che ricostruire l'effetto.
+Un **livello nuovo** della politica non si applica nel mezzo di un moto della finestra (la cattura tiene la scala di prima fino alla posa); il disegno legge quel moto
+**solo se** alla posa la scala o il campione cambierebbero (C8b). Fra Pieno e Ridotto, da fermo, la scala è la stessa: il pannello non ricattura, e prima restava in
+ascolto del moto per sempre e si ridisegnava a ogni suo inizio e fine (sul Tab S9 i fotogrammi «medi» della pagina degli sfondi vivi: con questa regola da 131 a 76 in
+10 s, e i risvegli del filo principale da parte dell'ascolto dei fotogrammi da 45 a 3).
 
 **4. Le manopole di costo di `glassSurface`.**
 - `sampleOnce` — campiona **una volta** e tiene la cattura mentre il pannello si muove. Di serie `true` solo per `GlassRole.Content` (sfondo = lavata ambientale statica: un gradiente
@@ -1936,7 +1973,12 @@ scatti non sale e scende ogni mezzo minuto (`GlassRecoveryBrakeTest`). **Un camb
 finestre buone (F7.26h2, review R4): si riparte da capo solo con un altro display o con la finestra che torna visibile. E
 non è una posa (R5): se arriva a fine moto, prima della posa, il moto passa all'ascolto nuovo dei fotogrammi e la posa
 arriva da lui (prima l'ascolto nuovo partiva fermo, e col credito pronto il vetro restava giù fino al gesto dopo;
-`R5RefreshBeforePoseTest`, nei tre ordini). Nelle
+`R5RefreshBeforePoseTest`, nei tre ordini). **Uno sfondo vivo da solo non è moto** (C8b): i fotogrammi che chiede
+l'orologio dello sfondo (`FluidLiveBackground`, il passo che si vede e quello del vetro) li segna per la finestra
+(`GlassAmbientFrames`), e l'ascolto dei fotogrammi non li conta: non aprono né allungano una serie e non votano. Prima, a
+pagina ferma su «Aurora», un passo ogni quattro periodi a 120 Hz (proprio la soglia) teneva aperte serie di moto, i passi
+del vetro (pesanti apposta e invisibili, F7.38) votavano in ritardo, e sul Tab S9 il vetro scendeva a Ridotto in 35 s e a
+Protetto in 56 s (`C8bAmbientPageTest`). Un moto vero sopra lo sfondo vota coi suoi fotogrammi come prima. Nelle
 build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=`, `frequenze=`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
 (`socReadNs`).
 
@@ -2286,6 +2328,16 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
   aspettare un ridisegno; la prima lettura sopra righe di testo, nei due temi) e `M4ClassicShadowTest` (il vetro di
   prima: l'ombra di `glassSurface`, letta dalla sua lambda, e quella di una superficie fisica, dalla sonda di prova
   `PhysicsShadowLayers.physicsShadowDrawProbe`, uguali prima e durante un lancio).
+- Il vetro di un foglio che sale (M1c2): `M1c2ViewerShareGlassTest` (`sample`, Robolectric, la lettura vera della
+  miniatura consegnata un fotogramma dopo, come `F7p33dViewerGlassTest`): **la scena del tablet**, il foglio Condividi
+  dentro il foglio del visore sopra una foto nera, in salita ha il vetro d'arrivo (scuro); `M1cSheetGlassTest`: un foglio
+  sopra una pagina nera o bianca, in tema chiaro e scuro, inchiostro e corpo del vetro dal primo fotogramma in cui si
+  muove, nessuna richiesta alla sonda durante la salita. `M1c2ViewerShareGlassTest` ha anche **i tempi del tablet**
+  (RenderThread occupato: le letture tornano a 266 ms, quella di nascita a 49): lì M1b e M1c cadono come sul Tab S9.
+  `M1c2SheetBirthReadTest`: il lettore vero della finestra con un ping che non torna mai, la prima lettura dopo il tocco
+  parte alla nascita (`Glass.sonda alla nascita`) dopo 4 fotogrammi d'attesa, non al tetto di 250 ms (17–18 fotogrammi
+  con M1b e M1c). `GlassProbeReadGateTest`: il tetto
+  corto (33 ms, solo per la lettura che ha fretta, mai più lungo di quello di sempre).
 - La prima lettura tardi di un grande (M1b): `M1bLargeFirstReadingTest` (`engine-ui`, JVM, 8 ms a fotogramma: un pannello
   che si disegna 350 ms senza misura e poi legge il nero scurisce al più del 5% a fotogramma, a metà fra 200 e 900 ms;
   una lettura che arriva al terzo fotogramma decide subito).

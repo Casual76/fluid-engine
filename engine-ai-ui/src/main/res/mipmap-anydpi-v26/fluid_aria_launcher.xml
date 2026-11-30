@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F9.15 · L'icona di Aria, dalla Perla ferma (la posa del riposo): la goccia grande e la piccola in alto a destra.
+  Adattiva, a due strati come vuole Android: lo sfondo e la goccia si ritagliano a cerchio o a quadrato arrotondato e
+  si muovono l'uno sull'altra quando l'icona si trascina. Il terzo strato e' la sagoma in un colore solo, per le icone
+  a tema (Android 13+), che prendono i colori dello sfondo del telefono.
+
+  E' una risorsa dell'engine, da riusare: l'app di Aria (PampAI) la dichiara come sua icona con
+  android:icon="@mipmap/fluid_aria_launcher". L'engine ha minSdk 26, quindi l'icona adattiva c'e' sempre.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@drawable/fluid_aria_launcher_background" />
+  <foreground android:drawable="@drawable/fluid_aria_launcher_foreground" />
+  <monochrome android:drawable="@drawable/fluid_aria_launcher_monochrome" />
+</adaptive-icon>

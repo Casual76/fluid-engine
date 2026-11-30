@@ -121,6 +121,60 @@ class GlassProbeReadGateTest {
     assertTrue("attesa breve ${GlassProbeBriefWaitNanos} ns", GlassProbeBriefWaitNanos <= 1_000_000L)
   }
 
+  @Test
+  fun `una lettura di nascita legge al tetto corto, 33 ms, e solo quella`() {
+    // M1c2: la sonda ferma di un foglio che sale. Col RenderThread occupato (sul Tab S9 a ogni fotogramma della salita)
+    // la sua prima lettura partiva al tetto di 250 ms, quando il foglio era quasi arrivato.
+    assertEquals(33_000_000L, GlassProbeUrgentCeilingNanos)
+    val gate = GlassProbeReadGate()
+    gate.begin(0L)
+    gate.hurry(0L)
+    assertTrue(gate.hurried)
+    val got = List(6) { index ->
+      gate.onFrame(frameAt(index + 1, 120))
+      gate.verdict(free = false)
+    }
+    // 8,3 / 16,7 / 25 ms: si salta; 33,3 ms: al tetto corto si legge comunque.
+    assertEquals(List(3) { GlassProbeGateVerdict.Skip }, got.take(3))
+    assertEquals(GlassProbeGateVerdict.ReadAnyway, got[3])
+    // Col RenderThread libero si legge subito come sempre.
+    gate.begin(0L)
+    gate.hurry(0L)
+    gate.onFrame(frameAt(1, 120))
+    assertEquals(GlassProbeGateVerdict.ReadNow, gate.verdict(free = true))
+  }
+
+  @Test
+  fun `la fretta accorcia l'attesa in corso dal suo istante e non la allunga mai`() {
+    val gate = GlassProbeReadGate()
+    // Un'attesa cominciata 100 ms prima: il tetto diventa 100 + 33 ms, non 33.
+    gate.begin(0L)
+    gate.onFrame(100_000_000L)
+    gate.hurry(100_000_000L)
+    gate.onFrame(120_000_000L)
+    assertEquals(GlassProbeGateVerdict.Skip, gate.verdict(free = false))
+    gate.onFrame(133_000_000L)
+    assertEquals(GlassProbeGateVerdict.ReadAnyway, gate.verdict(free = false))
+    // A 240 ms dall'inizio 240 + 33 è oltre i 250 di sempre: la fretta non cambia niente.
+    gate.begin(0L)
+    gate.onFrame(240_000_000L)
+    gate.hurry(240_000_000L)
+    assertEquals(false, gate.hurried)
+    gate.onFrame(250_000_000L)
+    assertEquals(GlassProbeGateVerdict.ReadAnyway, gate.verdict(free = false))
+  }
+
+  @Test
+  fun `una lettura nuova riparte col tetto di sempre`() {
+    val gate = GlassProbeReadGate()
+    gate.begin(0L)
+    gate.hurry(0L)
+    gate.begin(1_000_000_000L)
+    assertEquals(false, gate.hurried)
+    gate.onFrame(1_000_000_000L + 40_000_000L)
+    assertTrue(gate.verdict(free = false) != GlassProbeGateVerdict.ReadAnyway)
+  }
+
   @Test(expected = IllegalArgumentException::class)
   fun `i fotogrammi liberi non sono meno di zero`() {
     GlassProbeReadGate(freeFrames = -1)

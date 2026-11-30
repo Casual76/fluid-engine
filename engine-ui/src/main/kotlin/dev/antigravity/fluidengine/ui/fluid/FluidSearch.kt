@@ -1,14 +1,22 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
@@ -157,7 +165,8 @@ interface FluidComposerHalo {
  * @property leading lo slot a sinistra, al posto dell'icona del preset: il «+». Sta in fondo, accanto all'ultima riga.
  * @property attachments il vassoio degli allegati, dentro il vetro e sopra il testo: cresce verso l'alto e, quando l'app
  *   lo toglie (null), il suo contenuto esce sfocato e il vetro si richiude senza spostare il bordo dalla parte della
- *   tastiera.
+ *   tastiera. Una fila che scorre usa [fluidComposerTrayScroll] al posto di `horizontalScroll` (F8.34b): scorre fino al
+ *   bordo del vetro, come in Messaggi, e da ferma tiene il margine del vassoio.
  * @property trailing il tasto a destra a stati ([FluidSearchTrailing.voice], [FluidSearchTrailing.stop], «Invia»); null:
  *   «Invia» ([FluidSearchTrailing.Send]).
  * @property voiceLine la riga della voce, **al posto del testo**, finché c'è: l'app la dà solo mentre ascolta. Il testo
@@ -185,8 +194,9 @@ object FluidComposerTray {
    * quello di sempre; fra più elementi vale il più alto. La riga sale da sola dai figli ai genitori (una `Row`, uno
    * scorrevole), quindi l'app non deve fare niente. **Dalla F8.34 lo stesso margine vale ai lati** (29/11/2026): il vassoio
    * ha un margine solo, sopra, a sinistra e a destra, così un allegato sta alla stessa distanza dal bordo alto e da quello
-   * di lato e il suo angolo è concentrico a quello del campo ([FieldRadius]). Il margine ai lati segue la riga letta nella
-   * misura di prima: quando la riga compare o sparisce, i lati si adeguano al fotogramma dopo (il vassoio entra sfocato).
+   * di lato e il suo angolo è concentrico a quello del campo ([FieldRadius]). Una fila con [fluidComposerTrayScroll]
+   * (F8.34b) tiene il margine ai lati dentro il suo scorrimento, deciso nella stessa misura; per un altro contenuto il
+   * vassoio lo legge dalla misura di prima, e quando la riga compare o sparisce i lati si adeguano al fotogramma dopo.
    *
    * La usa `FluidComposerAttachment` (engine-ai-ui): il bersaglio della X di una foto è un cerchio da 48 dp che sporge di
    * 16 dp sopra la foto, e oltre il bordo del vetro il campo non lascia passare il tocco. Scelta di Alessio (F8.27c, 28/11):
@@ -206,7 +216,58 @@ object FluidComposerTray {
    * raggio 26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, engine-ai-ui).
    */
   val FieldRadius: Dp = FluidSearchFieldDefaults.BarFieldHeight / 2
+
+  /**
+   * Il margine del vassoio senza richieste ([RoomAbove]), sopra e ai lati: a occhio (F6B.7, 21 novembre 2026), un quarto di
+   * riga. Un chip da 40 dp a 6 dp dal bordo è concentrico alla capsula (raggio 20 = 26 − 6).
+   */
+  internal val BaseInset: Dp = 6.dp
 }
+
+/**
+ * Il margine del vassoio in px: [base], o quanto chiede un elemento con [FluidComposerTray.RoomAbove] ([asked], negativo,
+ * o `AlignmentLine.Unspecified`). Lo stesso sopra e ai lati (F8.34). Pura.
+ */
+internal fun fluidComposerTrayInsetPx(asked: Int, base: Int): Int =
+  if (asked == AlignmentLine.Unspecified) base else maxOf(base, -asked)
+
+/** Il segno che il contenuto del vassoio scorre fino al bordo e tiene da sé il suo margine ([fluidComposerTrayScroll]). */
+internal object FluidComposerTrayEdge
+
+private object FluidComposerTrayEdgeData : ParentDataModifier {
+  override fun Density.modifyParentData(parentData: Any?): Any = FluidComposerTrayEdge
+}
+
+/**
+ * Il margine dentro lo scorrimento: il contenuto si allarga di [FluidComposerTray.BaseInset], o di quanto chiede con
+ * [FluidComposerTray.RoomAbove], a sinistra e a destra. Letto nella stessa misura del contenuto: niente fotogrammi a metà.
+ */
+private val FluidComposerTrayContentInset: Modifier = Modifier.layout { measurable, constraints ->
+  val placeable = measurable.measure(constraints)
+  val inset = fluidComposerTrayInsetPx(placeable[FluidComposerTray.RoomAbove], FluidComposerTray.BaseInset.roundToPx())
+  layout(placeable.width + 2 * inset, placeable.height) { placeable.placeRelative(inset, 0) }
+}
+
+/**
+ * **La fila del vassoio che scorre fino al bordo del vetro** (F8.34b, scelta di Alessio del 29/11/2026: «come in Messaggi
+ * di iOS»). Al posto di `horizontalScroll(state)` sulla `Row` degli allegati ([FluidComposerSlots.attachments]):
+ *
+ * ```
+ * attachments = { Row(Modifier.fluidComposerTrayScroll(rememberScrollState()), horizontalArrangement = …) { … } }
+ * ```
+ *
+ * La finestra della fila è larga quanto il vetro del campo: **mentre scorre, gli allegati arrivano fino al bordo curvo e
+ * ci spariscono dietro** (li taglia la sagoma del vetro). **Da ferma la fila tiene il margine del vassoio**: il primo
+ * elemento all'inizio e l'ultimo alla fine stanno a 6 dp dal bordo, o a 16 con gli allegati (quello che chiedono con
+ * [FluidComposerTray.RoomAbove]), come sopra. Il margine sta dentro lo scorrimento, e si decide nella stessa misura del
+ * contenuto: c'è dal primo fotogramma.
+ *
+ * Con `horizontalScroll`, com'era prima, la fila funziona lo stesso ma si ferma al margine: la finestra comincia e finisce
+ * a 16 dp dal bordo, e lì il contenuto si taglia di netto; e il margine ai lati arriva un fotogramma dopo il primo
+ * allegato (il vassoio lo legge dalla misura di prima).
+ */
+fun Modifier.fluidComposerTrayScroll(state: ScrollState, enabled: Boolean = true): Modifier =
+  this.then(FluidComposerTrayEdgeData).horizontalScroll(state, enabled).then(FluidComposerTrayContentInset)
 
 /**
  * Dichiarazione del campo, condivisa da schermata e toolbar: F4A.2 la posa, F4B.2 ne possiede il comportamento.

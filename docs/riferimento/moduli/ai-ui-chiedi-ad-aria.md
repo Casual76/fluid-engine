@@ -1,0 +1,307 @@
+<!-- COPIA GENERATA da skill/fluid-engine/scripts/sync_docs.py a partire da skill/fluid-engine/references/moduli/ai-ui-chiedi-ad-aria.md.
+     Non modificare qui: si cambia la fonte e si rilancia lo script. -->
+
+# engine-ai-ui: «Chiedi ad Aria», la superficie
+
+Il modo di chiamare Aria da **qualunque pagina e visore**: una goccia nel posto che la pagina sceglie, il campo in fondo,
+e quello che Aria ha da dire nello stesso vetro del campo. Un componente solo, che vive in una `Box` sopra la pagina e non
+conosce né il ponte né l'orchestratore: riceve **una domanda intera** (`FluidAskAriaTurn`) e risponde con callback.
+Dalla 4.0 (F9.16; F9.16b dopo la review dedicata del 30 novembre 2026). Il progetto, con le scelte di Alessio del 29
+novembre 2026, è in `artifacts/liquid-glass/sessioni/aria-identita/superficie.md`.
+
+La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui-perla.md](ai-ui-perla.md). Il punto d'ingresso del modulo è
+[ai-ui.md](ai-ui.md); il catalogo delle firme [../api/ai-ui.md](../api/ai-ui.md).
+
+## Scegliere in fretta
+
+| ho bisogno di… | uso |
+|---|---|
+| chiamare Aria da una pagina o da un visore | `FluidAskAria` nella `Box` sopra la pagina + `rememberFluidAskAriaState()` |
+| dire dove sta la goccia quando è chiusa | `FluidAskAriaHome(state)` dove voglio: fra le azioni della barra, in un angolo, fra i tasti di un visore |
+| la goccia dentro un tasto mio | `FluidAskAriaHomeMark(state)` nel mio tasto, che chiama `state.onHome()` |
+| rimpicciolire Aria quando si usa la pagina | `Modifier.fluidAskAriaPage(state)` sul contenuto, o `state.onPageInteraction()` (per esempio allo scorrere) |
+| mandare la domanda | `onSend = { request -> … }`: `request.text`, e **`request.id` va nella `FluidAskAriaTurn`** che ne nasce |
+| dire che la domanda non parte (manca il sì, non c'è PampAI) | `state.release(request.id)`: il campo si sblocca e il testo torna dentro |
+| riempire la domanda da `AiAssistProgress` | `FluidAskAriaTurn(id, …)` con `fluidAskAriaState(finished, failed, hasText, thinking)` (sotto, «Dal ponte») |
+| non perdere la risposta a una rotazione | la risposta fuori dalla pagina (un ViewModel) e `recovering = true` mentre la si ricollega (sotto, «La ricreazione») |
+| far scegliere se la pagina parte con la domanda | un `AiAssistPage` solo per anteprima, conto e invio (sotto, «Cosa vede Aria») |
+| le capsule del file nel campo («Pagine 1–40 · cambia», «Cosa vede Aria») | lo slot `tray` |
+| una proposta sotto la risposta (il cambio di modello) | lo slot `details` |
+| lasciare alla pagina il posto in fondo | `state.occupiedHeightPx` |
+| una conversazione a pagina intera | non qui: [ai-ui-chat.md](ai-ui-chat.md) |
+| l'assistente dall'alto o il pannello ancorato di prima | [ai-ui-overlay.md](ai-ui-overlay.md): restano finché le app non passano a questa superficie |
+
+## Le firme
+
+```kotlin
+enum class FluidAskAriaStage { Closed, Field, Working, Brief, Open }
+
+@Composable fun rememberFluidAskAriaState(): FluidAskAriaState      // stadio, bozza e invio in attesa, salvati con la pagina
+
+@Composable
+fun BoxScope.FluidAskAria(
+  state: FluidAskAriaState,
+  turn: FluidAskAriaTurn?,                    // la domanda in corso o l'ultima risposta; null: nessuna
+  backdrop: GlassBackdropState,               // quello che `FluidScreen` dà al suo `overlay`
+  onSend: (FluidAskAriaRequest) -> Unit,      // un invio, col suo identificatore
+  modifier: Modifier = Modifier,
+  recovering: Boolean = false,                // l'app sta ricollegando la domanda: null non vuol dire «nessuna»
+  onStop: () -> Unit = {},
+  onRetry: (() -> Unit)? = null,
+  onClose: () -> Unit = {},                   // la X: l'app dimentica la domanda
+  suggestions: List<String> = emptyList(),
+  onAdd: (() -> Unit)? = null,                // il «+»
+  onVoice: (() -> Unit)? = null,              // il microfono, a campo vuoto
+  onStopListening: () -> Unit = {},
+  level: () -> Float = FluidAriaMarkDefaults.Silent,
+  tray: (@Composable RowScope.() -> Unit)? = null,
+  details: (@Composable ColumnScope.() -> Unit)? = null,
+  onCopy: (() -> Unit)? = null,
+  onContinue: (() -> Unit)? = null,           // la capsula «PampAI ↗» sotto la risposta
+  strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+  maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
+)
+
+@Composable
+fun FluidAskAriaHome(state: FluidAskAriaState, modifier: Modifier = Modifier, backdrop: GlassBackdropState = currentGlassBackdrop(),
+  size: Dp = 44.dp, markSize: Dp = 24.dp, onLongPress: (() -> Unit)? = null, …)
+
+data class FluidAskAriaRequest(val id: String, val text: String)   // l'identificatore lo dà la superficie
+
+data class FluidAskAriaTurn(
+  val id: String,                             // quello dell'invio, o uno dell'app per una domanda che fa partire lei
+  val question: String, val state: FluidAriaState, val status: String? = null, val answer: String = "",
+  val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null,
+  val notes: List<FluidAskAriaNote> = emptyList(), val error: String? = null, val retryable: Boolean = false,
+)
+
+enum class FluidAskAriaNoteKind { Done, Info, Uncertain, Failed }
+data class FluidAskAriaNote(val text: String, val kind: FluidAskAriaNoteKind)   // l'esito si dice sempre
+```
+
+## Uso
+
+```kotlin
+// La risposta sta fuori dalla pagina (qui un ViewModel): una rotazione non la perde.
+val aria = rememberFluidAskAriaState()
+val turn by model.turn.collectAsStateWithLifecycle()
+val list = rememberLazyListState()
+LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) aria.onPageInteraction() } }
+
+FluidScreen(
+  title = "Matematica", onBack = onBack, listState = list,
+  actions = { FluidAskAriaHome(aria) },                        // il posto della goccia: lo sceglie la pagina
+  extraBottomPadding = if (aria.isOpen) with(LocalDensity.current) { aria.occupiedHeightPx.toDp() } else 0.dp,
+  overlay = { glass ->
+    FluidAskAria(
+      state = aria, turn = turn, backdrop = glass,
+      onSend = { request -> model.ask(request) },             // la domanda che ne nasce porta `request.id`
+      recovering = model.recovering,                           // vero mentre il ViewModel rilegge la risposta
+      onStop = { model.stop() },
+      onClose = { model.forget() },
+      suggestions = listOf("Perché questo voto abbassa la media?", "Riassumi la pagina"),
+      onAdd = { showWhatAriaSees = true },
+    )
+  },
+) {
+  item { Column(Modifier.fluidAskAriaPage(aria)) { /* il contenuto: toccarlo rimpicciolisce Aria */ } }
+}
+```
+
+### Un invio alla volta
+
+Ogni invio (dal tasto, dalla tastiera, da un suggerimento) è un `FluidAskAriaRequest` con un identificatore che dà la
+superficie. Da quel momento, e **prima** che l'app sia chiamata, i suggerimenti non ci sono più, il tasto è «Ferma» e
+Aria «pensa»: un secondo tocco non parte, anche se l'app ci mette un secondo a rispondere (il ponte aspetta la
+connessione). Il campo si sblocca in uno di tre modi:
+
+- **l'app accetta**: passa una `FluidAskAriaTurn` con `id = request.id`;
+- **l'app rifiuta** (manca il sì, non c'è PampAI): chiama `state.release(request.id)`, e il testo torna nel campo;
+- **l'utente tocca «Ferma»**: la superficie chiude l'invio e chiama `onStop`. «Ferma» compare dove c'era «Invia»: per
+  0,4 secondi dopo un invio un tocco lì non conta (il secondo tocco di un doppio tocco, quando una tastiera fisica
+  non fa spostare il campo).
+
+L'identificatore serve anche dopo: una domanda con un altro `id` è **un'altra domanda**, e la superficie riparte dalla
+pillola anche se quella di prima stava scrivendo nel pannello aperto, o se è la stessa frase rimandata. Gli aggiornamenti
+**tardivi** della domanda sostituita (o fermata) non arrivano più allo schermo. Una domanda che l'app fa partire da sé (un
+tasto «Riassumi» della pagina) ha un `id` suo, per esempio `UUID.randomUUID().toString()`.
+
+### Dal ponte
+
+Le app che chiamano PampAI hanno un `AiAssistProgress` per domanda (`AiAssistClient.ask`). `engine-ai-ui` non conosce il
+ponte: la domanda si riempie nell'app, in poche righe.
+
+```kotlin
+fun AiAssistProgress.askAriaTurn(request: FluidAskAriaRequest) = FluidAskAriaTurn(
+  id = request.id,
+  question = request.text,
+  state = fluidAskAriaState(finished = finished, failed = error != null, hasText = text.isNotEmpty(), thinking = status?.thinking != false),
+  status = status?.line,
+  answer = text,
+  steps = steps,
+  workMillis = workMillis,
+  // L'esito di ogni ricevuta: la spunta solo per una cosa fatta. Un'azione incerta («da verificare») o fallita non
+  // deve sembrare conclusa.
+  notes = receipts.map { receipt ->
+    FluidAskAriaNote(
+      receipt.line,
+      when (receipt.outcome) {
+        AiAssistReceipt.OutcomeUncertain -> FluidAskAriaNoteKind.Uncertain
+        AiAssistReceipt.OutcomeFailed -> FluidAskAriaNoteKind.Failed
+        else -> FluidAskAriaNoteKind.Done
+      },
+    )
+  },
+  error = error?.message(),
+  retryable = retryable,                       // quello del progresso: non offre «Riprova» dopo una scrittura
+)
+```
+
+### La ricreazione
+
+La superficie salva lo stadio, la bozza e l'invio che aspetta (della bozza i primi 8.000 caratteri: lo stato salvato di
+un'attività ha un tetto, e un testo incollato può superarlo); **la risposta è dell'app**. Se la pagina la tiene in un
+`remember`, a ogni rotazione lo stadio salvato torna e la risposta no. Il montaggio giusto:
+
+```kotlin
+class AskModel(private val saved: SavedStateHandle) : ViewModel() {
+  val turn = MutableStateFlow<FluidAskAriaTurn?>(null)
+  // Dopo che Android ha ucciso il processo il ViewModel rinasce vuoto: sa che una risposta c'era dal suo riferimento
+  // salvato (l'identificatore della domanda), e la rilegge da dove l'app la tiene.
+  var recovering by mutableStateOf(saved.get<String>("ask") != null)
+    private set
+
+  init {
+    saved.get<String>("ask")?.let { id -> viewModelScope.launch { turn.value = store.read(id); recovering = false } }
+  }
+
+  fun ask(request: FluidAskAriaRequest) {
+    saved["ask"] = request.id
+    viewModelScope.launch { pampai.ask(…).collect { turn.value = it.askAriaTurn(request) } }
+  }
+}
+```
+
+Finché `recovering` è vero un `turn` null non vuol dire «nessuna domanda»: lo stadio salvato resta (due righe restano due
+righe), la goccia aspetta sopra il campo, e quando la risposta torna è dove la si era lasciata, senza cenno e senza
+ripartire. Solo quando `recovering` torna falso con `turn` ancora null la superficie torna al campo. Una rotazione
+semplice (il ViewModel sopravvive) non passa nemmeno da qui: la domanda c'è già al primo fotogramma.
+
+### Cosa vede Aria
+
+La pagina che parte con la domanda sta **in un posto solo**: un `AiAssistPage`. Da lì vengono l'anteprima del foglio «Cosa
+vede Aria» (`page.preview()`), il conto («`page.length` caratteri su 2.400», `AiAssistPage.MaxTotalChars`) e ciò che
+parte. La scelta dell'utente si applica **all'invio**:
+
+```kotlin
+val page = AiAssistPage("Matematica", listOf("Verifica del 12 novembre: 5½", "Peso: scritto, 100%"))
+var withPage by rememberSaveable { mutableStateOf(true) }
+
+onSend = { request ->
+  // Spenta in «Cosa vede Aria», la pagina non parte: né adesso né nel «Riprova».
+  val ask = AiAssistRequest(AiAssistTask.answer(request.text), page = page.takeIf { withPage })
+  model.ask(request, ask)
+}
+```
+
+Il sì resta quello del ponte: se la risposta è `AiAssistError.ConsentRequired`, l'app chiama `state.release(request.id)`
+(il testo torna nel campo) e apre `AiAssistClient.consentIntent(page = AiAssistError.NeedsPage in error.needs)`; dato il
+sì, la persona rimanda. Vedi [ai-bridge.md](ai-bridge.md).
+
+## Comportamento
+
+Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `FluidAskAriaState.kt`.
+
+| stadio | cosa si vede | come ci si arriva |
+|---|---|---|
+| `Closed` | solo la goccia, al suo posto; mostra lo stato col solo logo, senza scritte | all'inizio; toccando o scorrendo la pagina; la X; il tasto indietro senza tastiera; la pagina che non è più davanti |
+| `Field` | il campo in fondo, la goccia sopra il «+», i suggerimenti su una riga | il tocco sulla goccia senza niente da leggere: **la tastiera sale subito** |
+| `Working` | il campo e la goccia in una pillola con la frase di stato | mandata la domanda (subito, prima che l'app risponda): la tastiera scende da sola |
+| `Open` | la risposta (o i passaggi svolti) nello stesso vetro del campo | **appena Aria scrive** (il testo compare carattere per carattere); il tocco sulla pillola mentre lavora (i passaggi); il tocco sulla goccia con una risposta |
+| `Brief` | la risposta in due righe | la freccia in giù della risposta aperta; un tocco la riapre |
+
+- **Una Perla sola.** È lo stesso nodo (`movableContentOf`) che si sposta fra il posto della pagina, la pillola e la
+  testa della risposta. Sopra il campo non sta **dentro** i vetri ma sopra: i contenuti che si danno il cambio non ne
+  mostrano mai due, nemmeno per un fotogramma.
+- **La goccia si fonde col campo** (la scelta 2a di Alessio). La goccia e il campo sono due pezzi dello **stesso**
+  `FluidGlassContainer`, a 6 dp: quando c'è da leggere la goccia esce dalla composizione e il piano flottante la fa
+  **confluire** nel campo (e rinascere dal campo quando Aria torna a lavorare). Il vetro viaggia solo in quel cambio
+  (poco meno di un secondo, coda compresa): il resto del tempo il contenitore è `FluidGlassAnimation.None`, perché il campo
+  cresce mentre la risposta arriva e con la molla del piano il vetro la inseguirebbe. Dove il piano non c'è (sotto
+  Android 13) e con «Riduci movimento» la goccia ha un vetro suo e sfuma: **mai ritagliata**.
+- **Il volo.** Fra un posto e l'altro la Perla vola con una molla senza rimbalzo: frena su tutti e due gli assi e il volo
+  si chiude appena è arrivata. Se la meta cambia a metà (ci si ripensa) riparte da dov'è, senza salti. In volo tiene il
+  lato chiaro o scuro del vetro da cui parte e poi di quello in cui arriva.
+- **Rimpicciolita cambia solo il logo.** Se Aria finisce mentre si usa la pagina la superficie resta chiusa: la goccia
+  mostra «Finito», fa un cenno (un cerchio che si allarga) e una vibrazione (`ReplyReady`), una volta. Per un errore il
+  cerchio è nel colore d'errore e la vibrazione è `FluidHapticEvent.Error`. Un tocco riporta la risposta col campo,
+  **senza tastiera**. Una risposta già vista non lascia il segno: la goccia torna a riposo.
+- **Quando la pagina non è più davanti** (`LocalFluidRouteFront`: un'altra scheda di `FluidTabPages`, una pagina sopra)
+  la superficie si rimpicciolisce e lascia la finestra; la domanda resta alla goccia.
+- **La tastiera.** Il campo sta a `KeyboardGap` (8 dp) dalla più alta fra tastiera e barra di sistema. Finché c'è, la
+  finestra non si sposta (`FluidFieldKeepsWindow`): senza, in una finestra `adjustPan` il campo salirebbe due volte.
+- **Chi si misura per primo.** La riga di scrittura ha sempre i suoi 52 dp e il tasto a destra la sua misura
+  (`requiredSize`): con poco spazio cede la risposta, che scorre dentro, mai «Invia». La superficie non passa sopra la
+  barra di stato; la risposta aperta è alta al più il 60% dello schermo (col testo grande, tutto il posto). Se non c'è
+  posto nemmeno per due righe (in orizzontale con la tastiera) resta la goccia nella pillola.
+- **Una risposta interrotta.** L'avviso e «Riprova» stanno **fuori dallo scorrimento**, sopra la riga di scrittura: si
+  vedono anche sotto un testo lungo, e il testo parziale resta dove si leggeva.
+- **Sotto la risposta**: «Copia» e la capsula «PampAI ↗» (`onContinue`), solo se c'è del testo.
+- **I suggerimenti** ci sono solo a campo vuoto e prima della prima domanda: alla prima lettera escono, anche dall'albero
+  di TalkBack; e appena uno parte.
+- **Il vetro.** Il campo è un pannello `Floating` che cresce col contenuto. Vuoto è una capsula che gira; con del testo
+  da leggere scurisce in continuo, come i pannelli (`large`). I tasti e le capsule dentro sono vetro annidato.
+- **«Riduci movimento».** Niente volo e niente molle: la Perla sparisce da un posto e compare nell'altro, il tasto a
+  destra cambia subito, il campo, la goccia e i suggerimenti sfumano brevi senza spostarsi.
+- **TalkBack.** Il tasto della goccia dice «Chiedi ad Aria» e, quando Aria è lì e non è a riposo, lo stato; da solo si
+  annuncia solo la **fine** (una risposta pronta, un errore), non ogni passo. Con Aria scesa l'azione del tasto si chiama
+  «Rimanda Aria al suo posto». La goccia sopra il campo ha il suo nome («Aria», «Aria: risposta pronta») quando non c'è
+  la frase accanto. La frase di stato della pillola è un'area viva. «Risposta pronta» si annuncia una volta, e solo per
+  una risposta: un errore lo dice il suo avviso, con le sue parole. Il pannello aperto si chiama «Risposta di Aria».
+
+## Le misure
+
+`FluidAskAriaDefaults`: il campo 52 dp con raggio 26 (la capsula di F8.34, anche quando cresce); «+», microfono, Invia e
+Ferma dischi da 44 dp a 4 dp dal bordo, col centro a 26; il campo a 16 dp dai lati e largo al più 520 dp; la goccia un
+tondo da 40 in un bersaglio da 48, a 6 dp dal campo, col centro sull'asse del «+»; la Perla 24 dp.
+
+## Trappole
+
+- **`FluidAskAriaHome` va messo**: senza, chiusa la superficie Aria non si vede e non si può richiamare. Il posto lo
+  sceglie l'app: non c'è una regola di serie.
+- `fluidAskAriaPage` va sul **contenuto** della pagina, non sulla radice che contiene anche la superficie: lì ogni tocco
+  sul campo la chiuderebbe.
+- **`turn.id` deve essere quello dell'invio.** Una `FluidAskAriaTurn` con un altro `id` mentre un invio aspetta è, per la
+  superficie, un aggiornamento tardivo di un'altra domanda: non la mostra, e il campo resta su «Ferma».
+- **La risposta non sta nella pagina**: in un `remember` si perde a ogni rotazione (sopra, «La ricreazione»).
+- «Ferma» e la X non dimenticano da sole: `onStop` e `onClose` sono dell'app, che di solito mette `turn = null`.
+- **Un contenitore di vetro attorno alla superficie non serve**: la goccia e il campo hanno il loro. I pezzi che l'app
+  mette nel `tray` e in `details` sono vetro annidato del campo.
+- Nelle prove Compose la Perla, mentre Aria lavora, chiede un fotogramma dopo l'altro: orologio a mano
+  (`mainClock.autoAdvance = false`). E a orologio fermo ogni fotogramma va chiuso come sul dispositivo:
+  `Snapshot.sendApplyNotifications()` prima e `waitForIdle()` dopo. La superficie scrive due stati durante la misura
+  (lo spazio stretto, i posti della Perla), e senza quelle chiamate la composizione li vede in ritardo: una pillola che
+  «non rientra» in una prova è questo, non il componente (come fa `FluidAskAriaUiTest.advance`).
+- In Robolectric aprire il campo fa ridistribuire alla finestra i suoi inset veri (zero): barre e tastiera finte vanno
+  rimesse dopo l'apertura (come fa `F9p16AskAriaUiTest.settle`).
+- Nelle prove con la grafica nativa di Robolectric e i verdetti degli shader accettati il contenitore fuso (goccia e
+  campo a 6 dp) cade su «program is too large»: lì i verdetti vanno rifiutati
+  (`FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)`). La fusione si prova per stato
+  (`FluidGlassContainerDiagnostics.lastJourney`: la goccia `MergeIntoNeighbour` nel campo) e si guarda sul dispositivo.
+
+## Non usarla quando
+
+La conversazione è la pagina (PampAI): lì il composer è `fluidAssistantField` nella barra ([ai-ui-chat.md](ai-ui-chat.md)).
+Il campo di questa superficie ne tiene le misure, ma è un altro componente: vive fuori dalla barra, per stare anche nei
+visori.
+
+## Dove guardare
+
+| percorso | cosa c'è |
+|---|---|
+| `engine-ai-ui/…/aiui/aria/FluidAskAriaState.kt` | gli stadi, la domanda e l'invio, le regole pure, lo stato, `fluidAskAriaPage` |
+| `engine-ai-ui/…/aiui/aria/FluidAskAria.kt` | la superficie, il posto della goccia, il contenitore di vetro, il volo, il campo, la risposta |
+| `engine-ai-ui/src/test/…/aria/FluidAskAriaLogicTest.kt`, `FluidAskAriaUiTest.kt` | le regole e le misure |
+| `sample/…/novita/F9p16Scenes.kt` | le due scene della galleria («Elementi nuovi › Chiedi ad Aria»), con Aria a copione e la risposta fuori dalla pagina |
+| `sample/src/testDebug/…/novita/F9p16AskAriaUiTest.kt` | le scene in formato telefono, in chiaro e in scuro, con le catture; la ricreazione; «Cosa vede Aria» |
+| `sample/src/testDebug/resources/bilanci/f9p16.bilancio` | il bilancio del vetro delle due scene (`F8BalanceTest.f9p16`) |

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F9.15 · Lo sfondo dell'icona di Aria: blu notte coi tre colori di Aria (Aurora) e delle onde leggere. Vettoriale:
+  108 x 108 dp, lo strato di sfondo di un'icona adattiva. La goccia dello strato davanti e' stata resa sopra questo
+  stesso disegno, quindi quello che si vede piegato dentro la goccia e' questo sfondo.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path android:pathData="M0,0h108v108h-108z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:type="linear" android:startX="0" android:startY="0" android:endX="108" android:endY="108"
+          android:startColor="#FF111A44" android:endColor="#FF070A1A" />
+    </aapt:attr>
+  </path>
+  <path android:pathData="M0,0h108v108h-108z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:type="radial" android:centerX="19.44" android:centerY="97.2" android:gradientRadius="81"
+          android:startColor="#998B5CFF" android:endColor="#008B5CFF" />
+    </aapt:attr>
+  </path>
+  <path android:pathData="M0,0h108v108h-108z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:type="radial" android:centerX="102.6" android:centerY="10.8" android:gradientRadius="75.6"
+          android:startColor="#6B3FD9F2" android:endColor="#003FD9F2" />
+    </aapt:attr>
+  </path>
+  <path android:pathData="M0,0h108v108h-108z">
+    <aapt:attr name="android:fillColor">
+      <gradient android:type="radial" android:centerX="43.2" android:centerY="37.8" android:gradientRadius="54"
+          android:startColor="#593457FF" android:endColor="#003457FF" />
+    </aapt:attr>
+  </path>
+  <!-- Le onde: cinque cerchi attorno all'angolo in basso a sinistra. -->
+  <path android:strokeColor="#16FFFFFF" android:strokeWidth="2.376"
+      android:pathData="M-34.56,114.48a41.04,41.04 0,1 0,82.08 0a41.04,41.04 0,1 0,-82.08 0z" />
+  <path android:strokeColor="#16FFFFFF" android:strokeWidth="2.376"
+      android:pathData="M-61.56,114.48a68.04,68.04 0,1 0,136.08 0a68.04,68.04 0,1 0,-136.08 0z" />
+  <path android:strokeColor="#16FFFFFF" android:strokeWidth="2.376"
+      android:pathData="M-88.56,114.48a95.04,95.04 0,1 0,190.08 0a95.04,95.04 0,1 0,-190.08 0z" />
+  <path android:strokeColor="#16FFFFFF" android:strokeWidth="2.376"
+      android:pathData="M-115.56,114.48a122.04,122.04 0,1 0,244.08 0a122.04,122.04 0,1 0,-244.08 0z" />
+  <path android:strokeColor="#16FFFFFF" android:strokeWidth="2.376"
+      android:pathData="M-142.56,114.48a149.04,149.04 0,1 0,298.08 0a149.04,149.04 0,1 0,-298.08 0z" />
+</vector>

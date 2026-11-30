@@ -1,0 +1,753 @@
+package dev.antigravity.fluidengine.aiui.aria
+
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassAppearance
+import java.util.UUID
+import kotlin.math.ceil
+
+// «Chiedi ad Aria», la superficie (F9.16): lo stato e le regole, senza interfaccia. Il progetto e le scelte di Alessio
+// del 29 novembre 2026 sono in `artifacts/liquid-glass/sessioni/aria-identita/superficie.md`; F9.16b sono le correzioni
+// della review dedicata (un identificatore per invio, l'attesa dell'app, il recupero dopo una ricreazione).
+
+/**
+ * Dove si trova la superficie «Chiedi ad Aria».
+ *
+ * - [Closed]: di Aria c'è solo la goccia, nel posto scelto dalla pagina ([FluidAskAriaHome]); mostra lo stato col solo
+ *   logo, senza scritte.
+ * - [Field]: il campo in fondo, con la goccia subito sopra e, a campo vuoto e prima della prima domanda, i suggerimenti.
+ * - [Working]: Aria pensa o usa strumenti; restano il campo e la goccia in una pillola con la frase di stato.
+ * - [Brief]: la risposta in due righe, nello stesso vetro del campo.
+ * - [Open]: la risposta intera (o i passaggi svolti, mentre lavora) nello stesso vetro del campo.
+ */
+enum class FluidAskAriaStage { Closed, Field, Working, Brief, Open }
+
+/**
+ * Che cosa dice una riga piccola sotto la risposta. **L'esito si dice sempre**: una spunta su un'azione che non è certa
+ * la farebbe credere conclusa (review di Aria, 30/11/2026).
+ *
+ * - [Done]: una cosa fatta («Aggiunto al calendario»): la spunta.
+ * - [Info]: un'informazione («Aria ha letto le pagine 1–40 di 120»).
+ * - [Uncertain]: un'azione di cui non si sa l'effetto (la risposta si è persa): da verificare nell'app, mai da ripetere.
+ * - [Failed]: un'azione non riuscita.
+ */
+enum class FluidAskAriaNoteKind { Done, Info, Uncertain, Failed }
+
+/** Una riga piccola sotto la risposta, col suo esito: una ricevuta, «Aria ha letto le pagine 1–40 di 120». */
+@Immutable
+data class FluidAskAriaNote(val text: String, val kind: FluidAskAriaNoteKind)
+
+/**
+ * Un invio dal campo (o da un suggerimento): il testo e **l'identificatore che la superficie gli dà**. L'app manda la
+ * domanda e, da lì, passa alla superficie una [FluidAskAriaTurn] con lo stesso [id]: è così che la superficie sa quale
+ * domanda sta guardando, anche se ne parte un'altra mentre la prima scrive, o se la stessa viene rimandata.
+ */
+@Immutable
+data class FluidAskAriaRequest(val id: String, val text: String)
+
+/**
+ * Una domanda ad Aria e quello che se ne sa adesso, **intera e immutabile**: la superficie mostra l'ultima che riceve.
+ * Non conosce né il ponte né l'orchestratore: l'app la riempie da `AiAssistProgress` (le app che chiamano PampAI) o
+ * dallo stato del suo assistente; [fluidAskAriaState] dà lo stato della Perla dai quattro fatti che servono.
+ *
+ * @property id l'identificatore dell'invio: quello di [FluidAskAriaRequest] per una domanda partita dal campo, uno
+ *   dell'app per una domanda che l'app fa partire da sé. Due domande diverse non hanno mai lo stesso; gli aggiornamenti
+ *   della stessa domanda lo tengono.
+ * @property question la domanda, così come si legge in testa alla risposta.
+ * @property state che cosa sta facendo Aria: è quello che mostra la Perla.
+ * @property status la frase di stato («Guardo nel registro…»), accanto alla goccia mentre lavora. Si vede solo in chat.
+ * @property answer il testo arrivato finora (Markdown). Mentre [state] è `Answering` compare carattere per carattere.
+ * @property steps la sequenza di cosa ha fatto (ragionamenti e strumenti): «Ci ho lavorato 6 s», e i passaggi svolti
+ *   che si aprono toccando la pillola mentre lavora.
+ * @property workMillis quanto ha lavorato prima di rispondere; null finché non si sa.
+ * @property notes le righe piccole sotto la risposta, ognuna col suo esito.
+ * @property error cosa è andato storto, a parole; null se niente.
+ * @property retryable se offrire «Riprova».
+ */
+@Immutable
+data class FluidAskAriaTurn(
+  val id: String,
+  val question: String,
+  val state: FluidAriaState,
+  val status: String? = null,
+  val answer: String = "",
+  val steps: List<AiStatusStep> = emptyList(),
+  val workMillis: Long? = null,
+  val notes: List<FluidAskAriaNote> = emptyList(),
+  val error: String? = null,
+  val retryable: Boolean = false,
+) {
+  /** La domanda è finita, bene o male. */
+  val finished: Boolean get() = state == FluidAriaState.Done || state == FluidAriaState.Error
+
+  /** Aria ci sta lavorando (ascolta, pensa, usa strumenti, scrive). */
+  val working: Boolean get() = !finished && state != FluidAriaState.Idle
+
+  /** La risposta sta arrivando: da qui si vede subito, col testo che compare (scelta di Alessio del 29/11/2026). */
+  val writing: Boolean get() = state == FluidAriaState.Answering
+
+  /** C'è qualcosa da leggere: del testo, o un errore. */
+  val readable: Boolean get() = answer.isNotBlank() || finished
+}
+
+/**
+ * Lo stato della Perla dai fatti di una domanda. Pura. [failed] vince su tutto; poi la fine; poi il testo che arriva
+ * ([hasText]); altrimenti pensa ([thinking]) o usa uno strumento.
+ */
+fun fluidAskAriaState(finished: Boolean, failed: Boolean, hasText: Boolean, thinking: Boolean): FluidAriaState = when {
+  failed -> FluidAriaState.Error
+  finished -> FluidAriaState.Done
+  hasText -> FluidAriaState.Answering
+  thinking -> FluidAriaState.Thinking
+  else -> FluidAriaState.UsingTools
+}
+
+/** Le parole della superficie, con i default italiani e [english]. [mark] sono le frasi di stato della Perla. */
+@Immutable
+data class FluidAskAriaStrings(
+  val ask: String = "Chiedi ad Aria",
+  val placeholder: String = "Chiedi ad Aria…",
+  val placeholderAgain: String = "Chiedi ancora…",
+  val add: String = "Aggiungi",
+  val send: String = "Invia",
+  val stop: String = "Ferma",
+  val voice: String = "Parla",
+  val stopListening: String = "Ho finito",
+  val suggestions: String = "Suggerimenti",
+  val openAnswer: String = "Apri la risposta",
+  val reduce: String = "Riduci a due righe",
+  val close: String = "Chiudi Aria",
+  val answerPane: String = "Risposta di Aria",
+  val ready: String = "Risposta pronta",
+  val retry: String = "Riprova",
+  val copy: String = "Copia",
+  val continueInPampai: String = "Continua in PampAI",
+  val showSteps: String = "Mostra i passaggi",
+  val sendHome: String = "Rimanda Aria al suo posto",
+  val mark: FluidAriaStrings = FluidAriaMarkDefaults.Strings,
+) {
+  companion object {
+    fun english(): FluidAskAriaStrings = FluidAskAriaStrings(
+      ask = "Ask Aria",
+      placeholder = "Ask Aria…",
+      placeholderAgain = "Ask again…",
+      add = "Add",
+      send = "Send",
+      stop = "Stop",
+      voice = "Speak",
+      stopListening = "Done speaking",
+      suggestions = "Suggestions",
+      openAnswer = "Open the answer",
+      reduce = "Shrink to two lines",
+      close = "Close Aria",
+      answerPane = "Aria's answer",
+      ready = "Answer ready",
+      retry = "Try again",
+      copy = "Copy",
+      continueInPampai = "Continue in PampAI",
+      showSteps = "Show the steps",
+      sendHome = "Send Aria back to its place",
+      mark = FluidAriaStrings.english(),
+    )
+  }
+}
+
+/** Le misure della superficie: quelle del campo di F8.34 e del progetto. */
+object FluidAskAriaDefaults {
+  /** Il campo a una riga: una capsula alta 52 dp, come il campo della barra (F8.34). */
+  val FieldHeight: Dp = 52.dp
+
+  /** Il raggio del campo, anche quando cresce: metà della riga, come in F8.34. */
+  val FieldRadius: Dp = 26.dp
+
+  /** I tasti tondi del campo («+», microfono, Invia, Ferma): dischi da 44 dp a 4 dp dal bordo, col centro a 26 dp. */
+  val ActionSize: Dp = 44.dp
+  val ActionInset: Dp = 4.dp
+
+  /** Il margine del campo dai lati dello schermo. */
+  val SideMargin: Dp = 16.dp
+
+  /** Lo spazio fra il campo e la più alta fra la tastiera e la barra di sistema: 8 dp, sempre. */
+  val KeyboardGap: Dp = 8.dp
+
+  /** La superficie non si allarga oltre questa misura (tablet, orizzontale) e sta al centro. */
+  val MaxWidth: Dp = 520.dp
+
+  /** La goccia sopra il campo: un tondo da 40 dp in un bersaglio da 48, a 6 dp dal campo, sull'asse del «+». */
+  val PillHeight: Dp = 40.dp
+  val PillTarget: Dp = 48.dp
+  val PillGap: Dp = 6.dp
+
+  /** La Perla nella pillola e in testa alla risposta. */
+  val MarkSize: Dp = 24.dp
+
+  /** Il tasto tondo di [FluidAskAriaHome]. */
+  val HomeSize: Dp = 44.dp
+
+  /** La risposta aperta è alta al più questa parte dello schermo, poi scorre dentro (col testo grande: tutto il posto). */
+  const val OpenMaxFraction: Float = 0.6f
+
+  /** Sotto questa altezza non c'è posto per la risposta (orizzontale con la tastiera): resta la goccia. */
+  val TrayMinRoom: Dp = 72.dp
+}
+
+/** I tag delle prove: gli stessi nell'engine e nelle app. */
+object FluidAskAriaTags {
+  const val Home: String = "ask-aria-home"
+  const val Mark: String = "ask-aria-mark"
+  const val Dock: String = "ask-aria-dock"
+  const val Field: String = "ask-aria-field"
+  const val Glass: String = "ask-aria-glass"
+  const val Add: String = "ask-aria-add"
+  const val Send: String = "ask-aria-send"
+  const val Stop: String = "ask-aria-stop"
+  const val Voice: String = "ask-aria-voice"
+  const val Pill: String = "ask-aria-pill"
+  const val Status: String = "ask-aria-status"
+  const val Retry: String = "ask-aria-retry"
+  const val Suggestions: String = "ask-aria-suggestions"
+  const val Brief: String = "ask-aria-brief"
+  const val Answer: String = "ask-aria-answer"
+  const val AnswerText: String = "ask-aria-answer-text"
+  const val Reduce: String = "ask-aria-reduce"
+  const val Close: String = "ask-aria-close"
+
+  /** L'avviso breve di una risposta interrotta, con «Riprova»: sta fuori dallo scorrimento, sempre in vista. */
+  const val Notice: String = "ask-aria-notice"
+
+  /** «Continua in PampAI»: la capsula con la scritta sotto la risposta. */
+  const val Continue: String = "ask-aria-continue"
+  const val Copy: String = "ask-aria-copy"
+  fun suggestion(index: Int): String = "ask-aria-suggestion-$index"
+}
+
+// ---- le regole, pure -----------------------------------------------------------------------------------------------
+
+/** Dove sta la superficie e che cosa ha attorno: lo stadio, la tastiera voluta, una risposta non ancora vista, i passaggi aperti. */
+internal data class AskAriaPose(
+  val stage: FluidAskAriaStage,
+  val keyboard: Boolean = false,
+  val unread: Boolean = false,
+  val steps: Boolean = false,
+)
+
+/**
+ * Il tocco sulla goccia al suo posto. Pura.
+ *
+ * - Aria è scesa: toccare il posto vuoto la rimanda su.
+ * - Niente da leggere: il campo, e **la tastiera sale subito** (scelta 1a).
+ * - Una risposta, anche a metà: torna la risposta col campo, e la tastiera **non** sale da sola.
+ * - Aria lavora senza aver ancora scritto: il campo e la pillola con la frase.
+ */
+internal fun fluidAskAriaOnHome(pose: AskAriaPose, turn: FluidAskAriaTurn?): AskAriaPose = when {
+  pose.stage != FluidAskAriaStage.Closed -> AskAriaPose(FluidAskAriaStage.Closed)
+  turn == null -> AskAriaPose(FluidAskAriaStage.Field, keyboard = true)
+  turn.readable || turn.writing -> AskAriaPose(FluidAskAriaStage.Open)
+  turn.working -> AskAriaPose(FluidAskAriaStage.Working)
+  else -> AskAriaPose(FluidAskAriaStage.Field, keyboard = true)
+}
+
+/** La pagina toccata o scorsa: tutto rientra nella goccia, niente si ferma. Pura. */
+internal fun fluidAskAriaOnPage(pose: AskAriaPose): AskAriaPose =
+  if (pose.stage == FluidAskAriaStage.Closed) pose else AskAriaPose(FluidAskAriaStage.Closed)
+
+/**
+ * La domanda è cambiata (da [before] a [now]). Pura. [fresh] dice che [now] è **un'altra domanda** (un altro
+ * identificatore, o la prima): lo stadio riparte, qualunque cosa mostrasse quella di prima.
+ *
+ * - **Rimpicciolita cambia solo il logo**: se finisce mentre si usa l'app la superficie resta chiusa e segna la risposta
+ *   come non vista ([AskAriaPose.unread]: il cenno e la vibrazione, una volta), senza scritte (scelta 5a).
+ * - Una domanda nuova: via la tastiera, il campo e la pillola con la frase; anche se quella di prima stava scrivendo e il
+ *   pannello era aperto (review di Aria: una domanda nuova non eredita il pannello della vecchia).
+ * - **Appena scrive, la risposta si vede** (scelta 6): dalla pillola al pannello aperto, col testo che compare.
+ * - Finita senza aver scritto (solo ricevute, o un errore con del testo): il pannello aperto. Un errore senza testo
+ *   resta nella pillola, con «Riprova».
+ * - La domanda dimenticata (null): resta il campo.
+ */
+internal fun fluidAskAriaOnTurn(pose: AskAriaPose, before: FluidAskAriaTurn?, now: FluidAskAriaTurn?, fresh: Boolean): AskAriaPose {
+  if (now == null) {
+    return when (pose.stage) {
+      FluidAskAriaStage.Working, FluidAskAriaStage.Brief, FluidAskAriaStage.Open -> AskAriaPose(FluidAskAriaStage.Field)
+      else -> pose.copy(unread = false, steps = false)
+    }
+  }
+  if (pose.stage == FluidAskAriaStage.Closed) {
+    val justFinished = now.finished && (fresh || before?.finished != true)
+    return pose.copy(unread = if (fresh && !now.finished) false else pose.unread && !fresh || justFinished)
+  }
+  if (fresh) {
+    return AskAriaPose(if (now.writing || now.readable) FluidAskAriaStage.Open else FluidAskAriaStage.Working)
+  }
+  if (pose.stage == FluidAskAriaStage.Field && now.working) return AskAriaPose(FluidAskAriaStage.Working)
+  if (pose.stage == FluidAskAriaStage.Working) {
+    val failedSilently = now.state == FluidAriaState.Error && now.answer.isBlank()
+    if (now.writing || now.finished && !failedSilently) return AskAriaPose(FluidAskAriaStage.Open)
+  }
+  return pose
+}
+
+/**
+ * La prima domanda che la superficie vede dopo essere nata o **ricreata**: lo stadio è quello salvato, e la domanda è
+ * quella che l'app ha ricollegato. Pura. Niente riparte: due righe restano due righe, niente cenno. Lo stadio si corregge
+ * solo dove non può più valere (lavorava, e intanto ha scritto o finito; due righe di una risposta che non ha testo).
+ */
+internal fun fluidAskAriaOnRestore(pose: AskAriaPose, now: FluidAskAriaTurn?): AskAriaPose {
+  if (now == null) {
+    val needsTurn = pose.stage == FluidAskAriaStage.Working || pose.stage == FluidAskAriaStage.Brief || pose.stage == FluidAskAriaStage.Open
+    return if (needsTurn) AskAriaPose(FluidAskAriaStage.Field) else pose
+  }
+  return when (pose.stage) {
+    FluidAskAriaStage.Working -> if (now.writing || now.readable) AskAriaPose(FluidAskAriaStage.Open) else pose
+    FluidAskAriaStage.Brief -> if (now.answer.isBlank()) AskAriaPose(FluidAskAriaStage.Open) else pose
+    else -> pose
+  }
+}
+
+/** Dove sta la Perla: una sola, sempre. */
+internal enum class AskAriaMarkPlace { Home, Pill, Header }
+
+/**
+ * Il posto della Perla per lo stadio. Pura. Chiusa sta dove dice la pagina; col campo o mentre lavora sta nella pillola
+ * sopra il campo; con qualcosa da leggere sta in testa al vetro del campo. Se per la risposta non c'è posto
+ * ([squeezed]: in orizzontale con la tastiera), o la domanda non c'è ancora ([hasTurn] falso: l'app la sta
+ * ricollegando), resta nella pillola.
+ */
+internal fun fluidAskAriaMarkPlace(stage: FluidAskAriaStage, squeezed: Boolean, hasTurn: Boolean = true): AskAriaMarkPlace = when (stage) {
+  FluidAskAriaStage.Closed -> AskAriaMarkPlace.Home
+  FluidAskAriaStage.Field, FluidAskAriaStage.Working -> AskAriaMarkPlace.Pill
+  FluidAskAriaStage.Brief, FluidAskAriaStage.Open -> if (squeezed || !hasTurn) AskAriaMarkPlace.Pill else AskAriaMarkPlace.Header
+}
+
+/**
+ * Lo stato che la Perla mostra. Pura. È quello della domanda; chiusa, con una risposta già vista, torna a riposo: il
+ * segno di «Finito» resta al suo posto solo per una risposta che non si è ancora aperta.
+ */
+internal fun fluidAskAriaMarkState(pose: AskAriaPose, turn: FluidAskAriaTurn?): FluidAriaState = when {
+  turn == null -> FluidAriaState.Idle
+  pose.stage == FluidAskAriaStage.Closed && turn.finished && !pose.unread -> FluidAriaState.Idle
+  else -> turn.state
+}
+
+/**
+ * I suggerimenti si vedono solo col campo vuoto e prima della prima domanda: alla prima lettera spariscono, e **spariscono
+ * appena uno parte** ([sending]: l'invio è registrato prima di chiamare l'app, review di Aria). Pura.
+ */
+internal fun fluidAskAriaShowsSuggestions(
+  stage: FluidAskAriaStage, draft: String, turn: FluidAskAriaTurn?, count: Int, sending: Boolean = false,
+): Boolean = stage == FluidAskAriaStage.Field && draft.isEmpty() && turn == null && count > 0 && !sending
+
+/** Che cosa sta sopra la riga di scrittura, nello stesso vetro. */
+internal enum class AskAriaTray { None, Chips, Brief, Open }
+
+/**
+ * Il contenuto del vassoio per lo stadio. Pura. Senza posto ([squeezed]) o senza la domanda ([hasTurn] falso: l'app la
+ * sta ricollegando) la risposta non si mostra.
+ */
+internal fun fluidAskAriaTray(stage: FluidAskAriaStage, hasChips: Boolean, squeezed: Boolean, hasTurn: Boolean = true): AskAriaTray = when (stage) {
+  FluidAskAriaStage.Open -> if (squeezed || !hasTurn) AskAriaTray.None else AskAriaTray.Open
+  FluidAskAriaStage.Brief -> if (squeezed || !hasTurn) AskAriaTray.None else AskAriaTray.Brief
+  FluidAskAriaStage.Field -> if (hasChips) AskAriaTray.Chips else AskAriaTray.None
+  else -> AskAriaTray.None
+}
+
+/** Se la goccia sta nella sua pillola sopra il campo. Pura: è la stessa regola del posto della Perla, a superficie aperta. */
+internal fun fluidAskAriaShowsPill(stage: FluidAskAriaStage, squeezed: Boolean, hasTurn: Boolean): Boolean =
+  stage != FluidAskAriaStage.Closed && fluidAskAriaMarkPlace(stage, squeezed, hasTurn) == AskAriaMarkPlace.Pill
+
+/**
+ * Che cosa fare di una domanda che l'app passa alla superficie. Pura.
+ *
+ * - [Wait]: non è una novità per la superficie. Una domanda che l'app non ha ancora (null) mentre un invio aspetta o
+ *   mentre l'app la sta ricollegando; un aggiornamento **tardivo** di una domanda già sostituita.
+ * - [Same]: un aggiornamento della domanda che si sta guardando.
+ * - [Fresh]: un'altra domanda (o la prima): lo stadio riparte.
+ * - [Forget]: l'app non ha più nessuna domanda.
+ */
+internal enum class AskAriaIntake { Wait, Same, Fresh, Forget }
+
+/**
+ * @param current la domanda che la superficie sta guardando.
+ * @param pendingId l'identificatore dell'invio partito dal campo che l'app non ha ancora accettato, o null.
+ * @param replaced gli identificatori delle domande sostituite o fermate: i loro aggiornamenti non contano più.
+ * @param recovering l'app sta ricollegando la domanda (dopo una ricreazione): un null non vuol dire «nessuna».
+ */
+internal fun fluidAskAriaIntake(
+  current: FluidAskAriaTurn?, pendingId: String?, replaced: Collection<String>, now: FluidAskAriaTurn?, recovering: Boolean,
+): AskAriaIntake = when {
+  now == null -> if (pendingId != null || recovering) AskAriaIntake.Wait else if (current == null) AskAriaIntake.Wait else AskAriaIntake.Forget
+  pendingId != null -> if (now.id == pendingId) AskAriaIntake.Fresh else AskAriaIntake.Wait
+  now.id in replaced -> AskAriaIntake.Wait
+  current == null || current.id != now.id -> AskAriaIntake.Fresh
+  else -> AskAriaIntake.Same
+}
+
+/** La riga di scrittura e il margine sopra e sotto il testo, in pixel interi: la regola di F8.34 (`toolbarSearchTextLine`). */
+@Immutable
+internal data class AskAriaTextLine(val row: Dp, val padding: Dp)
+
+/**
+ * [AskAriaTextLine] per una riga di testo alta [line] in un campo alto [height]. Pura. Il centro della riga del testo sta
+ * sulla linea dei tasti; il margine si conta in pixel interi perché i due margini insieme non superino mai la riga (il
+ * mezzo pixel di F8.34: vedi `toolbarSearchTextLine` in engine-ui, che è la stessa regola per il campo della barra).
+ */
+internal fun fluidAskAriaTextLine(height: Dp, line: Dp, density: Density): AskAriaTextLine = with(density) {
+  val row = maxOf(height, line + 16.dp)
+  val rowPx = row.roundToPx()
+  val linePx = ceil(line.toPx()).toInt()
+  val padPx = ((rowPx - linePx) / 2).coerceAtLeast(0)
+  AskAriaTextLine(row, padPx.toDp())
+}
+
+// ---- lo stato ------------------------------------------------------------------------------------------------------
+
+/**
+ * Lo stato di «Chiedi ad Aria», tenuto dalla pagina con [rememberFluidAskAriaState]. La pagina lo dà a [FluidAskAria] (la
+ * superficie), a [FluidAskAriaHome] (il posto della goccia) e, se vuole che toccare la pagina rimpicciolisca Aria, a
+ * [fluidAskAriaPage].
+ */
+@Stable
+class FluidAskAriaState internal constructor(
+  initial: AskAriaPose, draft: String, pending: FluidAskAriaRequest? = null,
+) {
+  internal var pose by mutableStateOf(initial)
+
+  /** Dove si trova la superficie. */
+  val stage: FluidAskAriaStage get() = pose.stage
+
+  /** Vero se Aria è scesa: c'è il campo. */
+  val isOpen: Boolean get() = pose.stage != FluidAskAriaStage.Closed
+
+  /** Vero se la superficie vuole la tastiera. */
+  val keyboard: Boolean get() = pose.keyboard
+
+  /** Vero se c'è una risposta finita mentre si usava l'app e non ancora aperta. */
+  val unread: Boolean get() = pose.unread
+
+  /** La bozza nel campo: si salva con la pagina. */
+  var draft by mutableStateOf(draft)
+
+  /** Quanto fondo occupa la superficie, in px (campo, goccia e margini): la pagina lo usa per il suo margine in basso. */
+  var occupiedHeightPx by mutableIntStateOf(0)
+    internal set
+
+  /**
+   * L'invio partito dal campo che l'app non ha ancora accettato, o null. Finché c'è, il campo non manda altro: un
+   * secondo tocco sullo stesso suggerimento non parte. Si chiude quando l'app passa una [FluidAskAriaTurn] con lo stesso
+   * identificatore (accettato), o chiama [release] (rifiutato o annullato).
+   */
+  var pending: FluidAskAriaRequest? by mutableStateOf(pending)
+    private set
+
+  /** La domanda accettata che la superficie sta guardando (non quella che l'app passa: una tardiva non conta). */
+  internal var accepted by mutableStateOf<FluidAskAriaTurn?>(null)
+
+  /**
+   * La domanda che la superficie **mostra**: quella accettata o, mentre un invio aspetta l'app, quella appena mandata
+   * (Aria pensa, senza frase).
+   */
+  internal val turn: FluidAskAriaTurn?
+    get() = pending?.let { FluidAskAriaTurn(it.id, it.text, FluidAriaState.Thinking) } ?: accepted
+
+  internal var squeezed by mutableStateOf(false)
+
+  // Dove sta la Perla adesso (da ferma) e dove sono i suoi tre posti, in coordinate di radice.
+  // Una pagina ricreata non ha ancora la sua domanda (la ricollega l'app): fino ad allora la goccia sta sopra il campo.
+  internal var markPlace by mutableStateOf(fluidAskAriaMarkPlace(initial.stage, false, hasTurn = pending != null))
+  internal var flying by mutableStateOf(false)
+  internal var homeCenter by mutableStateOf(Offset.Unspecified)
+  internal var pillCenter by mutableStateOf(Offset.Unspecified)
+  internal var headerCenter by mutableStateOf(Offset.Unspecified)
+  internal var homeMarkSize by mutableStateOf(FluidAskAriaDefaults.MarkSize)
+
+  // Il lato (chiaro o scuro) del vetro in cui sta la Perla al suo posto e sopra il campo: in volo sta fuori da ogni
+  // vetro, e senza questo prenderebbe il lato del tema per mezzo secondo (un lampo, sopra un PDF bianco nel tema scuro).
+  internal var homeSide: FluidGlassAppearance? = null
+  internal var dockSide: FluidGlassAppearance? = null
+
+  /**
+   * Vero mentre la goccia entra nel campo o ne esce (un terzo di secondo e la sua coda): solo lì il vetro della
+   * superficie viaggia col piano flottante. Il resto del tempo segue il contenuto senza viaggio, come ogni pannello che
+   * cresce.
+   */
+  internal var fusing by mutableStateOf(false)
+  internal var fusions by mutableIntStateOf(0)
+
+  /** Cresce a ogni risposta finita mentre Aria era rimpicciolita: il cenno e la vibrazione, una volta. */
+  internal var nudges by mutableIntStateOf(0)
+
+  /** Se l'ultimo cenno era per un errore: un'altra vibrazione e un altro colore. */
+  internal var nudgeFailed by mutableStateOf(false)
+
+  /** Gli identificatori delle domande sostituite o fermate (gli ultimi): un loro aggiornamento tardivo non conta. */
+  private val replaced = ArrayDeque<String>()
+
+  private val hasTurn: Boolean get() = turn != null
+  internal val markState: FluidAriaState get() = fluidAskAriaMarkState(pose, turn)
+  internal val targetPlace: AskAriaMarkPlace get() = fluidAskAriaMarkPlace(pose.stage, squeezed, hasTurn)
+  internal val showsPill: Boolean get() = fluidAskAriaShowsPill(pose.stage, squeezed, hasTurn)
+
+  internal fun centerOf(place: AskAriaMarkPlace): Offset = when (place) {
+    AskAriaMarkPlace.Home -> homeCenter
+    AskAriaMarkPlace.Pill -> pillCenter
+    AskAriaMarkPlace.Header -> headerCenter
+  }
+
+  internal fun sideOf(place: AskAriaMarkPlace): FluidGlassAppearance? = if (place == AskAriaMarkPlace.Home) homeSide else dockSide
+
+  /** La Perla, **una sola**: lo stesso nodo che si sposta fra i suoi posti senza ricominciare (`movableContentOf`). */
+  private val markContent = movableContentOf<FluidAriaState, Dp, Boolean, () -> Float> { aria, size, announce, level ->
+    FluidAriaMark(state = aria, modifier = Modifier.testTag(FluidAskAriaTags.Mark), size = size, level = level, announce = announce)
+  }
+
+  @Composable
+  internal fun Mark(size: Dp, announce: Boolean, level: () -> Float) = markContent(markState, size, announce, level)
+
+  /**
+   * Un cambio dello stato: se a superficie aperta la goccia entra nel campo o ne esce, il vetro viaggia per quel cambio
+   * (la fusione). Aprire e chiudere non lo sono: lì campo e goccia compaiono e sfumano insieme. [quiet]: il primo giro
+   * di una pagina appena nata, che non anima niente.
+   */
+  private inline fun change(quiet: Boolean = false, block: () -> Unit) {
+    val stage = pose.stage
+    val pill = showsPill
+    block()
+    if (!quiet && stage != FluidAskAriaStage.Closed && pose.stage != FluidAskAriaStage.Closed && pill != showsPill) {
+      fusing = true
+      fusions++
+    }
+  }
+
+  private fun move(next: AskAriaPose) {
+    if (next != pose) change { pose = next }
+  }
+
+  /** Lo spazio per la risposta c'è o non c'è (lo misura la superficie): cambia chi porta la Perla. */
+  internal fun squeeze(value: Boolean) {
+    if (squeezed != value) change { squeezed = value }
+  }
+
+  /** Il tocco sulla goccia al suo posto: la chiama, o la rimanda su. */
+  fun onHome() = move(fluidAskAriaOnHome(pose, turn))
+
+  /** Apre il campo senza tastiera (per esempio prima di far partire l'ascolto). */
+  fun openField() {
+    if (pose.stage == FluidAskAriaStage.Closed) move(AskAriaPose(FluidAskAriaStage.Field))
+  }
+
+  /**
+   * La pagina è stata toccata o scorsa, o non è più davanti (un'altra scheda): Aria si rimpicciolisce, senza fermare
+   * niente. La domanda resta a disposizione della goccia.
+   */
+  fun onPageInteraction() = move(fluidAskAriaOnPage(pose))
+
+  /** La risposta intera. */
+  fun expand() {
+    if (turn?.readable == true) move(AskAriaPose(FluidAskAriaStage.Open))
+  }
+
+  /** La risposta in due righe. */
+  fun brief() {
+    if (pose.stage == FluidAskAriaStage.Open && turn?.answer?.isNotBlank() == true) move(AskAriaPose(FluidAskAriaStage.Brief))
+  }
+
+  /** Chiude Aria: la goccia torna al suo posto. Dimenticare la domanda è dell'app (`onClose` della superficie). */
+  fun close() = move(AskAriaPose(FluidAskAriaStage.Closed))
+
+  /**
+   * L'app **non manda** l'invio [id] (l'ha rifiutato: manca il sì, non c'è PampAI) o l'ha annullato prima di dare la sua
+   * prima [FluidAskAriaTurn]. Il campo si sblocca e, con [restoreDraft], il testo torna nel campo: la persona non lo
+   * riscrive. Un invio che non è quello in attesa non cambia niente.
+   */
+  fun release(id: String, restoreDraft: Boolean = true) {
+    val waiting = pending ?: return
+    if (waiting.id != id) return
+    change {
+      pending = null
+      retire(id)
+      if (restoreDraft && draft.isEmpty()) draft = waiting.text
+      if (pose.stage == FluidAskAriaStage.Working) {
+        pose = AskAriaPose(if (accepted?.readable == true) FluidAskAriaStage.Open else FluidAskAriaStage.Field)
+      }
+    }
+  }
+
+  /** Il tocco sulla pillola: mentre lavora apre i passaggi svolti (scelta 6); a riposo rimanda Aria al suo posto. */
+  internal fun onPill() {
+    val now = turn
+    move(when {
+      pose.stage == FluidAskAriaStage.Working && now != null && now.state != FluidAriaState.Error && pending == null ->
+        AskAriaPose(FluidAskAriaStage.Open, steps = true)
+      pose.stage == FluidAskAriaStage.Field -> AskAriaPose(FluidAskAriaStage.Closed)
+      else -> pose
+    })
+  }
+
+  internal fun focusField() {
+    if (isOpen && !pose.keyboard) pose = pose.copy(keyboard = true)
+  }
+
+  internal fun keyboardGone() {
+    if (pose.keyboard) pose = pose.copy(keyboard = false)
+  }
+
+  /**
+   * Un invio dal campo o da un suggerimento: **uno solo**. Registra l'invio prima che l'app sia chiamata (da qui i
+   * suggerimenti non ci sono più e un secondo tocco non parte), toglie la tastiera e mostra subito Aria che pensa. Dà
+   * null se un invio aspetta già, o se non c'è niente da mandare.
+   */
+  internal fun send(text: String): FluidAskAriaRequest? {
+    val clean = text.trim()
+    if (clean.isEmpty() || pending != null) return null
+    val request = FluidAskAriaRequest(UUID.randomUUID().toString(), clean)
+    change {
+      pending = request
+      draft = ""
+      if (pose.stage != FluidAskAriaStage.Closed) pose = AskAriaPose(FluidAskAriaStage.Working)
+    }
+    return request
+  }
+
+  /** «Ferma» mentre l'invio aspetta ancora l'app: l'invio si chiude qui, e una sua risposta tardiva non conta. */
+  internal fun stopPending(): Boolean {
+    val waiting = pending ?: return false
+    release(waiting.id, restoreDraft = false)
+    return true
+  }
+
+  /** Una domanda sostituita, fermata o rifiutata: da qui un suo aggiornamento non conta più. */
+  private fun retire(id: String) {
+    replaced.addLast(id)
+    while (replaced.size > RememberedIds) replaced.removeFirst()
+  }
+
+  private var synced = false
+
+  /** Vero se la pagina appena nata ha già mostrato l'attesa (un invio salvato, una domanda che l'app ricollega). */
+  private var waited = false
+
+  /**
+   * La domanda di adesso: la superficie la passa a ogni composizione. La prima che vede (la pagina appena nata, o
+   * ricreata) non è un cambio: lo stadio salvato resta, niente cenno per una risposta che c'era già; se l'app la sta
+   * ancora ricollegando ([recovering]) si aspetta, senza tornare al campo.
+   */
+  internal fun sync(now: FluidAskAriaTurn?, recovering: Boolean = false) {
+    val before = accepted
+    when (fluidAskAriaIntake(before, pending?.id, replaced, now, recovering)) {
+      AskAriaIntake.Wait -> {
+        if (synced) return
+        if (now == null && pending == null && !recovering) {
+          // Niente da ricollegare e niente in attesa: è il primo giro di una pagina senza domanda.
+          synced = true
+          change(quiet = true) { pose = fluidAskAriaOnRestore(pose, null) }
+        } else {
+          waited = true
+        }
+      }
+      AskAriaIntake.Same -> {
+        if (before == now) return
+        val next = fluidAskAriaOnTurn(pose, before, now, fresh = false)
+        if (next.unread && !pose.unread) nudge(now)
+        change {
+          accepted = now
+          pose = next
+        }
+      }
+      AskAriaIntake.Fresh -> {
+        val first = !synced
+        synced = true
+        // Una pagina appena nata con la sua domanda già lì non anima niente; se ha mostrato l'attesa, la goccia che
+        // aspettava sopra il campo ci confluisce quando la risposta torna.
+        change(quiet = first && !waited) {
+          if (pending?.id == now?.id) pending = null
+          before?.let { if (it.id != now?.id) retire(it.id) }
+          accepted = now
+          if (first) {
+            // La domanda ricollegata dopo una ricreazione: lo stadio salvato, senza ripartire e senza cenno.
+            pose = fluidAskAriaOnRestore(pose, now)
+          } else {
+            val next = fluidAskAriaOnTurn(pose, before, now, fresh = true)
+            if (next.unread && !pose.unread) nudge(now)
+            pose = next
+          }
+        }
+      }
+      AskAriaIntake.Forget -> {
+        synced = true
+        change {
+          before?.let { retire(it.id) }
+          accepted = null
+          pose = fluidAskAriaOnTurn(pose, before, null, fresh = false)
+        }
+      }
+    }
+  }
+
+  private fun nudge(now: FluidAskAriaTurn?) {
+    nudgeFailed = now?.state == FluidAriaState.Error
+    nudges++
+  }
+
+  companion object {
+    private const val RememberedIds = 8
+
+    /** Quanti caratteri della bozza si salvano con la pagina: abbastanza per una domanda lunga, non per un libro. */
+    internal const val SavedChars = 8_000
+
+    /**
+     * Si salvano lo stadio, la bozza, la risposta non vista e l'invio che aspetta l'app; la tastiera no: dopo una
+     * rotazione non risale da sola. La domanda è dell'app: la ricollega lei (`recovering` di [FluidAskAria]). Della bozza
+     * si salvano i primi 8.000 caratteri.
+     */
+    val Saver: Saver<FluidAskAriaState, List<String>> = Saver(
+      save = {
+        // Una bozza incollata può essere enorme, e lo stato salvato di un'attività ha un tetto: oltre, Android la chiude.
+        listOf(it.pose.stage.name, it.draft.take(SavedChars), it.pose.unread.toString(), it.pending?.id.orEmpty(), it.pending?.text.orEmpty().take(SavedChars))
+      },
+      restore = { saved ->
+        val stage = runCatching { FluidAskAriaStage.valueOf(saved[0]) }.getOrDefault(FluidAskAriaStage.Closed)
+        val id = saved.getOrElse(3) { "" }
+        FluidAskAriaState(
+          AskAriaPose(stage, unread = saved.getOrNull(2) == "true"),
+          saved.getOrElse(1) { "" },
+          if (id.isEmpty()) null else FluidAskAriaRequest(id, saved.getOrElse(4) { "" }),
+        )
+      },
+    )
+  }
+}
+
+/** Lo stato di «Chiedi ad Aria» di una pagina: chiusa, senza bozza. */
+@Composable
+fun rememberFluidAskAriaState(): FluidAskAriaState =
+  rememberSaveable(saver = FluidAskAriaState.Saver) { FluidAskAriaState(AskAriaPose(FluidAskAriaStage.Closed), "") }
+
+/**
+ * Sul contenuto della pagina: un tocco o l'inizio di uno scorrimento **rimpicciolisce** Aria (la superficie rientra nella
+ * goccia, che torna al suo posto), senza consumare il gesto: la pagina lo riceve come sempre. Va sul contenuto, non sulla
+ * radice che contiene anche la superficie.
+ */
+fun Modifier.fluidAskAriaPage(state: FluidAskAriaState): Modifier = pointerInput(state) {
+  awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    state.onPageInteraction()
+  }
+}

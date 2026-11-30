@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.sample.dynamic
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -35,6 +34,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidComposerSlots
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailing
+import dev.antigravity.fluidengine.ui.fluid.fluidComposerTrayScroll
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionPreset
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionRunner
@@ -129,8 +129,9 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
     attachments = if (attachments.isEmpty()) null else {
       {
         // F8.27c: il vassoio scorre di lato, come quello di «Aria»: una foto occupa anche lo spazio del bersaglio della
-        // sua X, e con tre allegati il telefono non li tiene più tutti (prima stringeva l'ultimo).
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // sua X, e con tre allegati il telefono non li tiene più tutti (prima stringeva l'ultimo). F8.34b: fino al bordo
+        // del vetro, come in Messaggi; da ferma la fila tiene il margine del vassoio.
+        Row(Modifier.fluidComposerTrayScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           attachments.forEach { name ->
             val photo = name.startsWith("Foto")
             val index = name.substringAfter(' ').toIntOrNull() ?: 1

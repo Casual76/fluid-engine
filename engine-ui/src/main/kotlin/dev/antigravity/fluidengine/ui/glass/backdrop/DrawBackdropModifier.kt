@@ -1450,14 +1450,20 @@ private class DrawBackdropNode(
             nativeRoleCeiling == 1f && budgetScale >= scale) return null
         val level = renderState.optics
         val moving = glassMoving()
-        if (sampled && budgetScale == 1f && recordedLogicalSize == size &&
-            (moving || recordedOptics != level && renderState.windowMotion)) return nativeSample
+        val reusable = sampled && budgetScale == 1f && recordedLogicalSize == size
+        if (reusable && moving) return nativeSample
         val ordinary = minOf(scale * nativeRoleCeiling, glassBackgroundScale(scale, level, moving, 0f))
-        if (ordinary >= scale && budgetScale >= scale) return null
+        val none = ordinary >= scale && budgetScale >= scale
         val wanted = minOf(ordinary / scale, 1f)
         val held = nativeSample
         val density = requireDensity().density
-        if (held != null && held.ordinaryScale == wanted && held.screenDensity == density) return held
+        val keeps = !none && held != null && held.ordinaryScale == wanted && held.screenDensity == density
+        // F7.38b (R5): il moto della finestra si legge solo se il livello nuovo cambierebbe davvero il campione. Letto
+        // sempre, col livello cambiato e lo stesso campione il vetro restava in ascolto per sempre, e ogni lampeggio del
+        // moto lo ridisegnava (vedi [glassBackgroundScale] e la nota in [captureScale]).
+        if (reusable && recordedOptics != level && !keeps && renderState.windowMotion) return nativeSample
+        if (none) return null
+        if (keeps) return held
         val sample = nativeSampleLayer ?: requireGraphicsContext().createGraphicsLayer().also { nativeSampleLayer = it }
         return GlassTravelCapture(sample, density, nativeEffects, travelling = false, ordinaryScale = wanted)
             .also { nativeSample = it }
@@ -1594,9 +1600,12 @@ private class DrawBackdropNode(
             val level = renderState.optics
             val output = fitToTexture(backdropScale, width, height)
             if (commit) nativeRoleCeiling = if (level == GlassOptics.Full) 1f else minOf(1f, local / output)
+            val settled = if (level == GlassOptics.Full) local else output
             if (sampled && recordedLogicalSize.width == width && recordedLogicalSize.height == height &&
-                recordedOptics != level && (glassMoving() || renderState.windowMotion)) return recordedScale
-            return if (level == GlassOptics.Full) local else output
+                recordedOptics != level && settled != recordedScale && (glassMoving() || renderState.windowMotion)) {
+              return recordedScale
+            }
+            return settled
         }
         if (commit) nativeRoleCeiling = 1f
         // Il bordo di scroll mantiene la risoluzione scelta da F7.4. Si alleggerisce la passata.
@@ -1605,7 +1614,14 @@ private class DrawBackdropNode(
         if (level == GlassOptics.Full && recordedOptics == level) return local
         val moving = glassMoving()
         val reusable = sampled && recordedLogicalSize.width == width && recordedLogicalSize.height == height
-        if (reusable && recordedOptics != level && (moving || renderState.windowMotion)) return recordedScale
+        // F7.38b (R5): il moto della finestra tiene la scala vecchia finché il livello nuovo non si può applicare (alla
+        // posa). Se la posa sceglierebbe la stessa scala (Pieno e Ridotto, da fermi: [glassBackgroundScale]) non c'è niente
+        // da tenere: il vetro non ricattura, e quindi non smetterebbe mai di leggere il moto. Sulla pagina degli sfondi
+        // vivi il moto lampeggia decine di volte al secondo (un passo ogni quattro periodi a 120 Hz, la soglia di F7.11), e
+        // ogni lampeggio ridisegnava questi vetri, il corpo che li contiene e la barra: i fotogrammi «medi» di tablet-r8.
+        if (reusable && recordedOptics != level &&
+          glassBackgroundScale(local, level, false, recordedScale) != recordedScale &&
+          (moving || renderState.windowMotion)) return recordedScale
         val next = glassBackgroundScale(local, level, moving, if (reusable) recordedScale else 0f)
         return if (sampled && next != recordedScale && !sampledBackdrop.isReadyToSample()) recordedScale else next
     }

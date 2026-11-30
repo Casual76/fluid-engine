@@ -21,6 +21,7 @@ per riferimento.
 | registrare una porzione di UI perché del vetro la rifranga | `rememberLayerBackdrop()` + `Modifier.layerBackdrop(backdrop)`; nell'engine quasi sempre il wrapper `rememberGlassBackdrop()` + `glassBackdropSource` ([vetro.md](vetro.md)) |
 | un pannello di vetro con le ottiche dell'engine | `glassSurface` ([vetro.md](vetro.md)), non `drawBackdrop` |
 | un pannello di vetro con una ricetta del tutto mia (una goccia, un pomello) | `Modifier.drawBackdrop(backdrop, shape, effects, …)` con la tua catena di effetti |
+| la stessa ricetta **fuori da `engine-ui`**, sulla sorgente che piegano le lastre | `rememberGlassSampling(stato)` dà il `Backdrop` di un `GlassBackdropState` (F9.15: la Perla di Aria, [ai-ui-perla.md](../moduli/ai-ui-perla.md)) |
 | la stessa cosa **senza** bordo e ombra | `Modifier.drawPlainBackdrop(…)` |
 | impilare due o più fondali (barra sopra pagina) | `rememberCombinedBackdrop(a, b)` sul `Backdrop`; sullo stato dell'engine `rememberCombinedGlassBackdrop(behind, inFront)` |
 | un fondale disegnato da me (una copia ripiegata della pista) | `rememberBackdrop(backdrop) { drawBackdrop -> … }` per trasformarne uno; `rememberCanvasBackdrop { … }` per uno da zero |
@@ -180,6 +181,13 @@ stato che i disegni hanno letto, osservato da un `SnapshotStateObserver`), e la 
   Dalla F7.31 un blocco interno `GlassDrawnLayerBlock` (la goccia) si applica **nel disegno**, in uno strato fermo, e il nodo sa dove è disegnato (`GlassSamplePlacement`): vedi [vetro.md](vetro.md), «Un vetro che si muove nel disegno».
 
 **Non usarlo quando.** Quasi sempre: `glassSurface` (ottica dal ruolo, tinta, regola della taglia, contrasto, qualità). `drawBackdrop` diretto è per una ricetta che non è una lastra (la goccia: sezione sotto).
+
+**Da un altro modulo (F9.15).** `drawBackdrop` e `drawPlainBackdrop` vogliono un `Backdrop`, e quello dentro un `GlassBackdropState` è interno a `engine-ui`. `rememberGlassSampling(stato)` lo dà a chi disegna
+una ricetta sua fuori dal modulo, e come `currentGlassBackdrop()` tiene d'occhio la finestra. Chi campiona così resta un vetro dell'engine come gli altri: il nodo è quello di `drawBackdrop`, con il vetro su
+vetro, il tetto della memoria e la diagnostica di sempre. La prima a usarlo è la lente della Perla di Aria ([ai-ui-perla.md](../moduli/ai-ui-perla.md)): una cattura piccola (sotto i 262.144 pixel, quindi
+fuori dal tetto), il suo programma nella catena (`glassPearlLens`), e gli uniform che cambiano a ogni fotogramma senza ricatturare. Da F9.15b la sua sorgente AGSL è nel registro della sonda
+(`GlassShaderSources`) come le altre, e chi la usa da `engine-ai-ui` passa dalla porta `FluidGlassPearl`: su un rifiuto del compilatore la goccia resta senza rifrazione. Un modulo che ha una
+sorgente AGSL sua non la tiene accanto al componente: la mette in `engine-ui` e si fa dare una porta ([regole.md](../regole.md), «Gli shader del vetro»).
 
 ## Gli effetti: `BackdropEffectScope`
 

@@ -722,6 +722,12 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       // chiaro misurato è quello che si vedeva senza misura (≈140, `bench/f2-2/misure.md`).
       val late = first && !reduced && continuous && shownUnmeasuredAt != Long.MIN_VALUE &&
         nowMillis() - shownUnmeasuredAt > GlassAdaptiveLateFirstReadingMillis
+      // M1c2, il registro spento di serie: come un grande prende la sua prima misura.
+      if (first && continuous) dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
+        val shown = if (shownUnmeasuredAt == Long.MIN_VALUE) "mai disegnato" else "${nowMillis() - shownUnmeasuredAt} ms dopo il primo disegno"
+        "grande ${System.identityHashCode(this)}: prima lettura $shown, " +
+          (if (late) "tardi: scurisce piano" else "subito") + ", luce ${stats.luminance}, nero ${darkTarget}"
+      }
       for (chase in chases) if (!late || chase !== darkness) chase.snap(chase.target)
       // M6b: una rincorsa del pannello nato da un tasto finisce qui; il lato tardivo di M1b va col passo dei grandi.
       endCatchUp()
@@ -859,6 +865,42 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
           backdropLuminance = from.backdropNow,
           isMeasured = true,
         )
+      }
+    }
+  }
+
+  /**
+   * M1c2 · Nasce già misurato da [target] e [stats] (la misura condivisa di un foglio che sale, `LocalGlassProbeShared`,
+   * che la sonda ferma del foglio ha già riempito): tutto subito, il lato compreso, e l'inchiostro del contenuto dalla
+   * parte giusta dal primo fotogramma. Senza, un vetro che il foglio rifà nei primi fotogrammi nasceva sul lato del tema
+   * e lo cambiava alla sua prima lettura. Dopo [reset], in composizione, alla nascita. Senza misura non fa niente.
+   */
+  fun seed(target: GlassAdaptiveTarget, stats: GlassBackdropStats, darkSide: Boolean, continuous: Boolean) {
+    if (!target.measured) return
+    val color = target.color
+    luminance.snap(stats.luminance)
+    deviation.snap(stats.deviation)
+    texture.snap(target.texture)
+    red.snap(if (color.isSpecifiedColor()) color.red else stats.red)
+    green.snap(if (color.isSpecifiedColor()) color.green else stats.green)
+    blue.snap(if (color.isSpecifiedColor()) color.blue else stats.blue)
+    onText.snap(1f)
+    darkness.snap(if (darkSide) 1f else glassBlackShare(stats.luminance, stats.variance))
+    backdropNow = stats.luminance
+    chasedAt = Long.MIN_VALUE
+    measured = true
+    drivesDarkness = continuous
+    adopted = false
+    if (inks) {
+      val side = wanted(target)
+      if (side >= 0) {
+        val dark = side == 1
+        law.snap(dark)
+        body = law.target
+        ink = law.target
+        sideMeasured = true
+        composedInkOnDark = dark
+        noteInkSide(stats.luminance)
       }
     }
   }
@@ -1180,6 +1222,11 @@ internal fun rememberGlassAdaptiveState(
   large: Boolean = profile.adaptive.darkensContinuously(role),
   /** G1: nasce dove questo stato è adesso (il tasto da cui parte un menu): vedi [GlassAdaptiveState.adopt]. */
   adoptFrom: GlassAdaptiveState? = null,
+  /**
+   * M1c2: se [probe] ha già una misura alla nascita, nasce già misurato ([GlassAdaptiveState.seed]). Lo chiede il vetro di
+   * un foglio che sale, che usa la misura condivisa del foglio.
+   */
+  seedFromProbe: Boolean = false,
 ): GlassAdaptiveState {
   val state = remember(probe, timing) { GlassAdaptiveState(timing) }
   // Il profilo (per la stima del corpo di un grande) e il movimento ridotto si leggono in composizione: valgono per le
@@ -1195,6 +1242,14 @@ internal fun rememberGlassAdaptiveState(
   remember(state, darkSide, flipping, inking) {
     state.reset(darkSide, flipping, inking)
     if (adoptFrom != null && inking) state.adopt(adoptFrom, continuous)
+    if (seedFromProbe) {
+      // Letta senza osservarla: la misura che cambia dopo la segue l'effetto qui sotto, non questo blocco.
+      Snapshot.withoutReadObservation {
+        val target = probe.target
+        val stats = probe.stats
+        if (target.measured && stats != null) state.seed(target, stats, darkSide, continuous)
+      }
+    }
     Unit
   }
   // Le letture della sonda si seguono fuori dalla composizione: lette qui, ricomporrebbero chi possiede il vetro a ogni

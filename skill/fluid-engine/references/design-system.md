@@ -688,7 +688,11 @@ non lo chiedono non cambiano.
 - **impostazioni** — `fluidAiSettingsSection` (`LazyListScope`): chiavi con avviso sulla forma, ordine dei servizi con
   frecce e trascinamento, picker dei modelli nel vetro, dettagli di OpenRouter, diagnostica, `FluidAiLock`;
 - **chat** — `FluidFollowBottom`, bolle (il testo è `FluidMarkdown` di `engine-ui`, con `FluidAssistantMarkdownOptions`
-  che toglie i marcatori `[[chip]]`), `FluidComposer` di vetro.
+  che toglie i marcatori `[[chip]]`), `FluidComposer` di vetro;
+- **la Perla** (F9.15) — `FluidAriaMark`: il logo vivo di Aria, una goccia di vetro liquido con una sagoma per stato
+  (riposo, ascolta, pensa, strumenti, risponde, finito, errore) e i passaggi senza un taglio. **Una sola animata per
+  pagina**; da rimpicciolita mostra lo stato col solo logo; in chat sta nella pillola sopra il campo. Scheda:
+  [moduli/ai-ui-perla.md](moduli/ai-ui-perla.md).
 
 Il pallino che respira passa da 700 a 900 ms (il respiro dell'engine, `FluidMotion.PulseMillis`). FluidWeather e
 Fluid-transit devono passare agli stati di `engine-ai` **prima** di usare l'overlay. Il diff delle quattro copie e cosa

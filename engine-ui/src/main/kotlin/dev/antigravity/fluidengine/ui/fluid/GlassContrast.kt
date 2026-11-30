@@ -195,6 +195,15 @@ private fun readContrast34(manager: UiModeManager?): Float =
  */
 val LocalFluidReduceTransparency: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
+/**
+ * Vero se in questo punto la trasparenza va ridotta: l'ha chiesto l'app ([LocalFluidReduceTransparency]) o il sistema
+ * (la preferenza che il tema legge). È la stessa risposta che si dà il materiale `Liquid`, per chi disegna qualcosa di
+ * traslucido che non è una lastra dell'engine (F9.15: la Perla di Aria smette di piegare lo sfondo e si fa piena).
+ */
+@Composable
+fun currentFluidReduceTransparency(): Boolean =
+  LocalFluidReduceTransparency.current || LocalGlassSystemReduceTransparency.current
+
 internal val LocalGlassSystemReduceTransparency = compositionLocalOf { false }
 internal val LocalGlassMultiWindow = compositionLocalOf { false }
 

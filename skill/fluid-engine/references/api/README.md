@@ -7,7 +7,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | famiglia | file | dichiarazioni |
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
-| [Barre di navigazione e di azione](barre.md) | 21 | 295 |
+| [Barre di navigazione e di azione](barre.md) | 21 | 296 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 58 | 526 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
@@ -16,7 +16,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 127 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 69 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 215 |
-| [Vetro](vetro.md) | 33 | 267 |
+| [Vetro](vetro.md) | 34 | 278 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
 | [Tema, forma, tipo](tema.md) | 11 | 151 |
 | [Icone (FluidIcons)](icone.md) | 5 | 218 |
@@ -69,7 +69,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-bridge](ai-bridge.md) | 20 | 366 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 158 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 41 | 352 |
+| [engine-ai-ui](ai-ui.md) | 46 | 439 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

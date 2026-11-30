@@ -37,6 +37,8 @@ internal class GlassRenderState(optics: GlassOptics) {
   var optics by mutableStateOf(optics)
   var scrolling by mutableStateOf(false)
   var windowMotion by mutableStateOf(false)
+  /** F7.38b (C8b): i fotogrammi chiesti da uno sfondo vivo, che il rilevatore del moto non conta ([GlassAmbientFrames]). */
+  val ambient = GlassAmbientFrames()
   var deniedCaptures = 0
   @Volatile var rejectedUpgrade: RejectedGlassUpgrade? = null
 }

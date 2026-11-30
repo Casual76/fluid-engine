@@ -122,6 +122,7 @@ class F8BalanceTest {
   @Test fun f9p1() = pack("F9.1")
   @Test fun f9p2() = pack("F9.2")
   @Test fun f9p3() = pack("F9.3")
+  @Test fun f9p16() = pack("F9.16")
 
   /** I pacchetti arrivati dopo F7.28, che non hanno ancora il loro metodo: si misurano qui, tutti insieme. */
   @Test
@@ -131,8 +132,11 @@ class F8BalanceTest {
   }
 
   companion object {
-    /** I pacchetti col loro metodo (F7.29: F8.24, F8.25, F8.26, F9.1, F9.2 e F9.3, arrivati dopo F7.28). */
-    val Known = (1..26).map { "F8.$it" }.toSet() + setOf("F9.1", "F9.2", "F9.3")
+    /**
+     * I pacchetti col loro metodo (F7.29: F8.24, F8.25, F8.26, F9.1, F9.2 e F9.3, arrivati dopo F7.28; F9.16: la sua
+     * misura non dipende da quali pacchetti nuovi le passano prima in [pacchettiNuovi]).
+     */
+    val Known = (1..26).map { "F8.$it" }.toSet() + setOf("F9.1", "F9.2", "F9.3", "F9.16")
 
     /**
      * F7.29 · Le scene che arrivano dopo un lavoro su fili veri, e quando sono pronte ([BalanceHarness.awaitReady]).

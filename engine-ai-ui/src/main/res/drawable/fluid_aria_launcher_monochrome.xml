@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F9.15 · La sagoma dell'icona di Aria in un colore solo: lo strato "monochrome" dell'icona adattiva (le icone a tema
+  di Android 13+ la tingono coi colori dello sfondo). Le due gocce della posa del riposo, dentro la zona sicura
+  (un cerchio di 66 dp al centro dei 108): la grande in (46, 62) col raggio di 21,06 dp, la piccola in (72, 36) col
+  raggio di 7,02 dp. Sono i numeri della simulazione (AriaPearlSim, il riposo) con un lato di 70,2 dp.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+  <path android:fillColor="#FFFFFFFF"
+      android:pathData="M24.894,62.046a21.06,21.06 0,1 0,42.12 0a21.06,21.06 0,1 0,-42.12 0z" />
+  <path android:fillColor="#FFFFFFFF"
+      android:pathData="M64.92,36.06a7.02,7.02 0,1 0,14.04 0a7.02,7.02 0,1 0,-14.04 0z" />
+</vector>

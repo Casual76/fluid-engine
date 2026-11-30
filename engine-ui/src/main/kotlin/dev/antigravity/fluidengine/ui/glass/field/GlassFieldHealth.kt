@@ -112,6 +112,13 @@ internal object GlassShaderSources {
   val MenuContentRingOverflow =
     GlassShaderSource("GlassContentLensRingOverflowShaderString", GlassContentLensRingOverflowShaderString)
 
+  // La goccia a pezzi (F9.15b, `GlassPearlShaders.kt`): il corpo e la lente con cui si disegna la Perla di Aria. Stanno
+  // qui perché sonda, lint, banco e test strumentato li conoscano come ogni altra sorgente; li chiede chi disegna la
+  // goccia, dalla porta `FluidGlassPearl`, ognuno per conto suo: un rifiuto della lente lascia la goccia senza
+  // rifrazione, un rifiuto del corpo la manda al disegno a sagome. Nessuno dei due decide il modello delle lastre.
+  val PearlBody = GlassShaderSource("GlassPearlBodyShaderString", GlassPearlBodyShaderString)
+  val PearlLens = GlassShaderSource("GlassPearlLensShaderString", GlassPearlLensShaderString)
+
   /** Il vetro di oggi e Fluid-physics: ciò che c'era prima della 4.0.0. Nessuno di questi si scalda. */
   val today: List<GlassShaderSource> = listOf(
     RoundedRectRefraction,
@@ -133,7 +140,7 @@ internal object GlassShaderSources {
   val liquid: List<GlassShaderSource> =
     listOf(
       Body1, Body8, BodyFilms8, BodyRing, Light1, Light8, EdgeBlur, MenuContentSlab, MenuContentRing, MenuContentSlabOverflow,
-      MenuContentRingOverflow,
+      MenuContentRingOverflow, PearlBody, PearlLens,
     )
 
   /**
@@ -315,12 +322,14 @@ internal object GlassFieldHealth {
    * Diversamente da [installForTesting], la domanda «c'è AGSL?» resta quella del livello di API (vero, o
    * simulato): sotto Android 13 il gancio non accende niente.
    */
-  internal fun installVerdictsForTesting(accept: Boolean) {
+  internal fun installVerdictsForTesting(accept: Boolean, refusing: Set<String> = emptySet()) {
     agslSupported = ::isRuntimeShaderSupported
     probe = GlassShaderProbe(
       sources = GlassShaderSources.all,
       compile = { source ->
         if (!accept) throw IllegalStateException("«${source.name}» rifiutata dal gancio di test")
+        // M1c2: una sorgente per nome rifiutata (i programmi a otto lastre, che il compilatore di Robolectric non regge).
+        if (source.name in refusing) throw IllegalStateException("«${source.name}» rifiutata dal gancio di test")
       },
       onRefused = { _, _ -> },
     )

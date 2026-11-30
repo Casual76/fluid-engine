@@ -229,7 +229,8 @@ Le parti stanno in `FluidComposerSlots`, in coda a `FluidSearchSpec` (`composer`
 FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidComposerSlots(
   leading = { FluidCapsuleAction(FluidIcons.Add, "Aggiungi un allegato", onClick = scegli,
     size = FluidSearchFieldDefaults.ActionSize) },                                // il «+», da 44 dp come i comandi
-  attachments = if (allegati.isEmpty()) null else { { Allegati(allegati) } },  // il vassoio, sopra il testo
+  attachments = if (allegati.isEmpty()) null else { {                           // il vassoio, sopra il testo
+    Row(Modifier.fluidComposerTrayScroll(rememberScrollState())) { Allegati(allegati) } } },  // scorre fino al bordo
   trailing = FluidSearchTrailing.voice(onVoice = detta, sending = invio.state),   // il tasto a destra a stati
   voiceLine = if (ascolta) { { RigaDellaVoce() } } else null,                      // al posto del testo, finché c'è
   halo = null,                                                                     // l'alone (FluidComposerHalo)
@@ -244,9 +245,17 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
   scorrevole): l'app non fa niente. La chiede `FluidComposerAttachment`: il bersaglio della X di una foto sporge di 16 dp
   sopra la foto, e **oltre il bordo del vetro il campo non lascia passare il tocco** (lo dice anche la semantica: i confini
   di ciò che sporge sono tagliati lì). Scelta di Alessio (B): con gli allegati il campo è 10 dp più alto. **Dalla F8.34 lo
-  stesso margine vale ai lati**: un allegato sta a 16 dp dal bordo sinistro come da quello alto. Il margine ai lati viene
-  dalla misura di prima (la riga si legge solo misurando il contenuto, che si misura una volta): quando la riga compare o
-  sparisce, i lati si adeguano al fotogramma dopo, mentre il vassoio entra o esce sfocato.
+  stesso margine vale ai lati**: un allegato sta a 16 dp dal bordo sinistro come da quello alto.
+- **La fila che scorre arriva fino al bordo** (F8.34b, scelta di Alessio del 29/11/2026: «come in Messaggi di iOS»). Una
+  fila di allegati che non ci sta si scrive con `Modifier.fluidComposerTrayScroll(rememberScrollState())` al posto di
+  `horizontalScroll`: la sua finestra è larga quanto il vetro, quindi **mentre scorre gli allegati arrivano fino al bordo
+  curvo del campo e ci spariscono dietro** (li taglia la sagoma del vetro), e **da ferma la fila tiene il margine** (16 dp
+  con gli allegati, 6 coi chip), all'inizio e alla fine: il margine sta dentro lo scorrimento. Il vassoio riconosce la fila
+  prima di misurarla (un segno nei dati del figlio), e il margine si decide nella stessa misura del contenuto. L'allegato
+  appena aggiunto si porta in vista col margine attorno, quindi l'ultimo si ferma a 16 dp dal bordo. Una fila con
+  `horizontalScroll`, com'era prima, funziona lo stesso ma si ferma al margine e lì si taglia di netto, e il vassoio
+  prende i lati dalla misura di prima (al PC il primo fotogramma in cui la foto c'è la mostra già al posto giusto:
+  Compose rimisura prima di disegnare). Prove: `F8p34bTrayEdgeTest` (sample).
 - **Il tasto a destra** è una sagoma sola: `FluidSearchTrailing.voice(onVoice, sending)` è il microfono a campo vuoto e
   «Invia» appena c'è del testo; `send(sending)` è «Invia» (a campo vuoto la X); `stop(onStop, label, icon)` lo stop. Le facce
   si incrociano sfocate (R7); sulla faccia «Invia» c'è il tasto con esito di F6B.3a (l'anello mentre lavora, poi la spunta).

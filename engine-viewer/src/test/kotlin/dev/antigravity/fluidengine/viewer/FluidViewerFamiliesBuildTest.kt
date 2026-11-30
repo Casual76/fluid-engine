@@ -55,7 +55,9 @@ class FluidViewerFamiliesBuildTest {
     assertTrue(families.single { it.family == "3d" }.libraries.all { it.startsWith("com.google.android.filament:") })
     assertEquals(emptyList<String>(), families.single { it.family == "office" }.libraries)
     assertEquals(emptyList<String>(), families.single { it.family == "data" }.libraries)
-    // F8.31: solo le librerie native di PDFium dall'AAR di PdfiumAndroidKt (le classi no: pdfium.gradle).
+    // F8.31: dall'AAR di PdfiumAndroidKt solo le librerie native (le classi no: pdfium.gradle). F8.31b: dall'AAR solo il
+    // collegamento JNI; PDFium viene dagli archivi di bblanchon/pdfium-binaries nel repository, che non sono una libreria
+    // Maven (packaging e licenza nella stessa voce).
     assertEquals(listOf("io.legere:pdfiumandroid-core"), families.single { it.family == "pdf" }.libraries)
     // Ogni libreria ha licenza e peso.
     val text = module.resolve("families.json").readText()

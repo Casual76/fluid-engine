@@ -53,8 +53,9 @@ class GalleryLicensesTest {
     val missing = (listOf("PDFium", "PdfiumAndroidKt") + inside).filter { it !in names }
     assertTrue("mancano nei crediti del PDF: $missing", missing.isEmpty())
     fun author(name: String) = FluidPdfLicenses.single { it.name == name }.author
+    // F8.31b: l'anno è quello della versione di FreeType dentro la build (la 2.15.0 della chromium/8179 è del 2026).
     assertTrue("FreeType: la riga dei crediti della FTL",
-      "Portions of this software are copyright © 2023 The FreeType Project (www.freetype.org). All rights reserved." in
+      "Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). All rights reserved." in
         author("FreeType"))
     assertTrue("libjpeg-turbo: la frase della licenza IJG",
       "This software is based in part on the work of the Independent JPEG Group." in author("libjpeg-turbo"))
@@ -62,5 +63,28 @@ class GalleryLicensesTest {
     val notShown = FluidPdfLicenses.filter { it !in GalleryLicenses }.map { it.name }
     assertTrue("mancano nei crediti della galleria: $notShown", notShown.isEmpty())
     assertEquals("zlib una volta sola", 1, GalleryLicenses.count { it.name == "zlib" })
+  }
+
+  /**
+   * F8.31b: `libpdfium.so` passa alla build `chromium/8179` di bblanchon/pdfium-binaries (PDFium 160.0.8179.0,
+   * 23/11/2026). Rispetto alla 6322 dentro ci sono cinque librerie in più, prese dai `BUILD.gn` di PDFium al ramo 8179 e
+   * cercate nel binario (LICENSES/PDFium.md): il decodificatore di Brotli, Highway, libyuv, Dragonbox e fast_float. ICU
+   * 78 ha la licenza Unicode v3. Tutte arrivano anche nella pagina della galleria.
+   */
+  @Test
+  fun `F8p31b - i crediti del PDF seguono la build chromium 8179`() {
+    val added = mapOf(
+      "Brotli" to "MIT",
+      "Highway" to "Apache-2.0 o BSD-3-Clause",
+      "libyuv" to "BSD-3-Clause",
+      "Dragonbox" to "Apache-2.0 WITH LLVM-exception o BSL-1.0",
+      "fast_float" to "Apache-2.0, BSL-1.0 o MIT",
+    )
+    val licences = FluidPdfLicenses.associate { it.name to it.licence }
+    assertEquals("le librerie nuove della 8179, con la loro licenza", added, added.keys.associateWith { licences[it] })
+    assertEquals("ICU 78: la licenza Unicode v3", "Unicode-3.0 e ICU", licences["ICU"])
+    assertEquals("una riga per libreria", FluidPdfLicenses.size, FluidPdfLicenses.distinctBy { it.name }.size)
+    val notShown = FluidPdfLicenses.filter { it !in GalleryLicenses }.map { it.name }
+    assertTrue("mancano nei crediti della galleria: $notShown", notShown.isEmpty())
   }
 }

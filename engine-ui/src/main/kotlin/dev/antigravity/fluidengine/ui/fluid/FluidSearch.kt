@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.ParentDataModifier
+import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Density
@@ -205,6 +206,26 @@ object FluidComposerTray {
   val RoomAbove: HorizontalAlignmentLine = HorizontalAlignmentLine(::minOf)
 
   /**
+   * **Dove finisce, a destra, quello che di un elemento del vassoio si vede** (F8.34c, 30/11/2026). Un elemento che tiene
+   * dello spazio vuoto alla sua destra mette questa riga sul bordo di quello che si vede: la foto di
+   * `FluidComposerAttachment` (engine-ai-ui), che a destra tiene 16 dp per il bersaglio della sua X. La fila di
+   * [fluidComposerTrayScroll] la legge, e **alla fine della fila quel vuoto entra nel margine**: l'ultima foto si ferma a
+   * 16 dp dal bordo del vetro, come la prima all'inizio. Prima i due si sommavano, e sul Tab S9 si vedevano 32 dp fra la
+   * foto e il vetro. Il bersaglio della X resta nel vetro.
+   *
+   * Fra più elementi vale la riga più a destra. Un vuoto più largo del margine vuol dire che dopo l'elemento c'è altro (un
+   * file, un tasto senza la riga) e non conta: la fila tiene il suo margine dopo l'ultimo. Senza la riga, la fila è quella
+   * di sempre. Come [RoomAbove], la riga sale da sola dai figli ai genitori.
+   */
+  val SeenRight: VerticalAlignmentLine = VerticalAlignmentLine(::maxOf)
+
+  /**
+   * Come [SeenRight], a sinistra (F8.34c): da destra a sinistra il vuoto della X di una foto sta alla sua sinistra, e alla
+   * fine della fila, che lì è a sinistra, entra nel margine. Fra più elementi vale la riga più a sinistra.
+   */
+  val SeenLeft: VerticalAlignmentLine = VerticalAlignmentLine(::minOf)
+
+  /**
    * **Il raggio del campo del composer** (F8.34, scelta di Alessio del 29/11/2026): metà del campo a una riga (52 dp), cioè
    * 26 dp. Su una riga il campo è una capsula vera; quando cresce (righe di testo, una foto, un file) gli angoli restano
    * questi, come in Messaggi di iOS. Prima il campo che cresce aveva i 20 dp di `FluidTextFieldDefaults.MultilineRadius`
@@ -239,13 +260,27 @@ private object FluidComposerTrayEdgeData : ParentDataModifier {
 }
 
 /**
+ * Quanto del vuoto [room] che resta dopo quello che si vede, a un'estremità della fila, entra nel margine [inset], in px
+ * (F8.34c): tutto, se c'è e non supera il margine; niente se è più largo, perché dopo l'elemento che ha messo la riga
+ * ([FluidComposerTray.SeenRight], [FluidComposerTray.SeenLeft]) c'è altro. Pura.
+ */
+internal fun fluidComposerTrayRoomPx(room: Int, inset: Int): Int = if (room in 1..inset) room else 0
+
+/**
  * Il margine dentro lo scorrimento: il contenuto si allarga di [FluidComposerTray.BaseInset], o di quanto chiede con
  * [FluidComposerTray.RoomAbove], a sinistra e a destra. Letto nella stessa misura del contenuto: niente fotogrammi a metà.
+ * F8.34c: a un'estremità dove l'ultimo elemento tiene un vuoto dopo quello che si vede (la X di una foto), il vuoto entra
+ * nel margine ([fluidComposerTrayRoomPx]), così quello che si vede sta al margine alle due estremità.
  */
 private val FluidComposerTrayContentInset: Modifier = Modifier.layout { measurable, constraints ->
   val placeable = measurable.measure(constraints)
   val inset = fluidComposerTrayInsetPx(placeable[FluidComposerTray.RoomAbove], FluidComposerTray.BaseInset.roundToPx())
-  layout(placeable.width + 2 * inset, placeable.height) { placeable.placeRelative(inset, 0) }
+  val seenLeft = placeable[FluidComposerTray.SeenLeft]
+  val seenRight = placeable[FluidComposerTray.SeenRight]
+  val left = inset - if (seenLeft == AlignmentLine.Unspecified) 0 else fluidComposerTrayRoomPx(seenLeft, inset)
+  val right = inset - if (seenRight == AlignmentLine.Unspecified) 0 else fluidComposerTrayRoomPx(placeable.width - seenRight, inset)
+  // Le due estremità possono essere diverse: si posa senza specchiare (sinistra e destra sono già quelle vere).
+  layout(placeable.width + left + right, placeable.height) { placeable.place(left, 0) }
 }
 
 /**
@@ -260,7 +295,9 @@ private val FluidComposerTrayContentInset: Modifier = Modifier.layout { measurab
  * ci spariscono dietro** (li taglia la sagoma del vetro). **Da ferma la fila tiene il margine del vassoio**: il primo
  * elemento all'inizio e l'ultimo alla fine stanno a 6 dp dal bordo, o a 16 con gli allegati (quello che chiedono con
  * [FluidComposerTray.RoomAbove]), come sopra. Il margine sta dentro lo scorrimento, e si decide nella stessa misura del
- * contenuto: c'è dal primo fotogramma.
+ * contenuto: c'è dal primo fotogramma. Conta quello che si vede (F8.34c, 30/11/2026): se l'ultimo elemento tiene un vuoto
+ * dopo di sé (la X di una foto, che lo dice con [FluidComposerTray.SeenRight]), il vuoto entra nel margine, e l'ultima
+ * foto si ferma a 16 dp dal vetro come la prima, non a 32.
  *
  * Con `horizontalScroll`, com'era prima, la fila funziona lo stesso ma si ferma al margine: la finestra comincia e finisce
  * a 16 dp dal bordo, e lì il contenuto si taglia di netto; e il margine ai lati arriva un fotogramma dopo il primo

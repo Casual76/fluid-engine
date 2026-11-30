@@ -5,3 +5,8 @@ gradlew text eol=lf
 # I PDF sono byte esatti: un PDF ha gli offset nella tabella xref, e la conversione degli a capo di core.autocrlf
 # lo romperebbe (F8.31; i moduli dei visori lo dicevano gia' nei loro .gitattributes).
 *.pdf binary
+# Le librerie native e i loro archivi (F8.31b: PDFium in engine-viewer-pdf/pdfium) sono byte esatti, con l'impronta
+# controllata dalla build: niente conversione degli a capo e niente diff di testo.
+*.tgz binary
+*.so binary
+*.aar binary

@@ -752,11 +752,14 @@ Quello che il Tab S9 ha visto su M1 e i rilievi 1, 2, 7 e 8 della review R5 (`w2
 - **Il foglio di condivisione sopra il visore nero** non passa più da chiaro a scuro in un fotogramma: **sale già scuro**
   (M1c2, scelta di Alessio): il foglio posa una sonda ferma al suo posto d'arrivo dal primo fotogramma, e tutti i suoi vetri
   usano la sua misura; la sonda ferma legge anche prima che il velo si disegni, e sul telefono la sua prima lettura non
-  aspetta il RenderThread oltre 33 ms. Lo scurimento coi tempi dei grandi (≈1,5 s, M1b) resta per quando quella lettura non
-  c'è. Vale per ogni foglio di vetro che sale dal basso ([vetro.md](vetro.md), «Il vetro di un foglio che sale»).
+  aspetta il RenderThread oltre 33 ms. **Il foglio non si vede finché non ha il suo lato** (M1c3: al più 150 ms dalla
+  nascita, poi compare in 48 ms), così il primo fotogramma visibile ha già il titolo bianco. Lo scurimento coi tempi dei
+  grandi (≈1,5 s, M1b) resta per quando quella lettura non c'è. Vale per ogni foglio di vetro che sale dal basso
+  ([vetro.md](vetro.md), «Il vetro di un foglio che sale»).
 
 Le prove: `M1bSheetsTest` (sample, Robolectric, 16 ms), `M1bLargeFirstReadingTest` (engine-ui, JVM) e, per il vetro che
-sale già del suo lato, `M1c2ViewerShareGlassTest`, `M1c2SheetBirthReadTest` e `M1cSheetGlassTest` (sample).
+sale già del suo lato, `M1c2ViewerShareGlassTest`, `M1c2SheetBirthReadTest`, `M1c3SheetTitleInkTest` e
+`M1cSheetGlassTest` (sample).
 
 ### `FluidSheetScaffold`
 

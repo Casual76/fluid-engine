@@ -7,7 +7,8 @@
 // l'app), collegamenti, indice, password, moduli e annotazioni disegnati, proprieta' del documento. Un PDF ostile che fa
 // cadere il motore fa cadere solo il suo processo: la pagina dice «Non riesco ad aprirlo» e l'app resta in piedi.
 // Si scopre da solo (FluidViewerFamily in META-INF/services) e passa davanti al PdfRenderer di serie di engine-viewer.
-// Le librerie native vengono dall'AAR di PdfiumAndroidKt (pdfium.gradle). Peso: families.json, scheda
+// Le librerie native (pdfium.gradle): PDFium dalla build chromium/8179 di bblanchon/pdfium-binaries (gli archivi in
+// pdfium/), il collegamento JNI dall'AAR di PdfiumAndroidKt (F8.31b). Peso: families.json, scheda
 // skill/fluid-engine/references/moduli/viewer-pdf.md.
 //
 // Nell'app: l'Application gira anche nel processo isolato, che non ha file, rete ne' permessi. Un'Application che

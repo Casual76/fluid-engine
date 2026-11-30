@@ -83,16 +83,18 @@ class FluidPdfFamily : FluidViewerFamily {
 /**
  * Le licenze del modulo: da aggiungere a `fluidLicensesSection(licences = …)` in un'app che include engine-viewer-pdf.
  *
- * R6 W1: dopo PDFium e il collegamento JNI, le librerie compilate **dentro** `libpdfium.so` (la build `chromium/6322`
- * di bblanchon/pdfium-binaries, PDFium 124.0.6322.0; l'elenco e le prove lette dal binario sono in LICENSES/PDFium.md).
- * FreeType e libjpeg-turbo chiedono una frase precisa nei crediti: sta nell'autore, che la riga mostra sempre.
+ * R6 W1: dopo PDFium e il collegamento JNI, le librerie compilate **dentro** `libpdfium.so`. F8.31b: la build è la
+ * `chromium/8179` di bblanchon/pdfium-binaries (PDFium 160.0.8179.0, 23/11/2026), che rispetto alla 6322 porta
+ * anche Brotli, Highway, libyuv, Dragonbox e fast_float (l'elenco, le versioni e le prove, dai file della build e dal
+ * binario, sono in LICENSES/PDFium.md). FreeType e libjpeg-turbo chiedono una frase precisa nei crediti: sta
+ * nell'autore, che la riga mostra sempre.
  */
 val FluidPdfLicenses: List<FluidLicense> = listOf(
   FluidLicense("PDFium", "The PDFium Authors (Google e Foxit)", "BSD-3-Clause e Apache-2.0",
     "https://pdfium.googlesource.com/pdfium/", "Legge e disegna i PDF, in un processo isolato."),
   FluidLicense("PdfiumAndroidKt", "John Gray, Bartosz Schiller, Bekket McClane", "Apache-2.0",
     "https://github.com/johngray1965/PdfiumAndroidKt", "Il collegamento JNI di PDFium."),
-  FluidLicense("FreeType", "Portions of this software are copyright © 2023 The FreeType Project (www.freetype.org). " +
+  FluidLicense("FreeType", "Portions of this software are copyright © 2026 The FreeType Project (www.freetype.org). " +
     "All rights reserved.", "FreeType License (FTL)", "https://freetype.org/", "I caratteri dei PDF, dentro PDFium."),
   FluidLicense("OpenJPEG", "Université catholique de Louvain (UCL), CNES, CS Systèmes d'Information e altri",
     "BSD-2-Clause", "https://www.openjpeg.org/", "Le immagini JPEG 2000 dei PDF, dentro PDFium."),
@@ -104,7 +106,7 @@ val FluidPdfLicenses: List<FluidLicense> = listOf(
   // Uguale, campo per campo, a quella di engine-viewer-archive: un'app con tutti e due i moduli la mostra una volta sola
   // (i crediti tolgono i doppioni per nome e licenza). Se le due divergono, GalleryLicensesTest se ne accorge.
   FluidLicense("zlib", "Jean-loup Gailly e Mark Adler", "Zlib", "https://zlib.net/", "Decodifica DEFLATE e gzip."),
-  FluidLicense("ICU", "Unicode, Inc. e IBM", "Unicode-DFS-2016 e ICU", "https://icu.unicode.org/",
+  FluidLicense("ICU", "Unicode, Inc. e IBM", "Unicode-3.0 e ICU", "https://icu.unicode.org/",
     "Le proprietà dei caratteri Unicode (come maiuscole e minuscole), dentro PDFium."),
   FluidLicense("Abseil", "The Abseil Authors", "Apache-2.0", "https://abseil.io/", "Le basi C++ di PDFium."),
   FluidLicense("cpu_features", "Google LLC", "Apache-2.0", "https://github.com/google/cpu_features",
@@ -112,7 +114,18 @@ val FluidPdfLicenses: List<FluidLicense> = listOf(
   FluidLicense("Anti-Grain Geometry", "Maxim Shemanarev — Copyright 2002–2005", "AGG 2.3, permissiva",
     "https://sourceforge.net/projects/agg/", "Il disegno dei tracciati delle pagine, dentro PDFium."),
   FluidLicense("LLVM libc++, libc++abi e libunwind", "LLVM Project", "Apache-2.0 WITH LLVM-exception",
-    "https://llvm.org/", "La libreria C++ di PDFium e del collegamento JNI."),
+    "https://llvm.org/", "La libreria C++ di PDFium (con le parti di llvm-libc che usa) e del collegamento JNI."),
+  // F8.31b: nuove con la build chromium/8179.
+  FluidLicense("Brotli", "The Brotli Authors", "MIT", "https://github.com/google/brotli",
+    "Il filtro BrotliDecode dei PDF 2.0 (compilato, spento di serie), dentro PDFium."),
+  FluidLicense("Highway", "Google LLC", "Apache-2.0 o BSD-3-Clause", "https://github.com/google/highway",
+    "Le istruzioni SIMD della composizione delle immagini, dentro PDFium."),
+  FluidLicense("libyuv", "The LibYuv Project Authors", "BSD-3-Clause",
+    "https://chromium.googlesource.com/libyuv/libyuv/", "Converte e ruota i pixel delle immagini, dentro PDFium."),
+  FluidLicense("Dragonbox", "Junekey Jeon", "Apache-2.0 WITH LLVM-exception o BSL-1.0",
+    "https://github.com/jk-jeon/dragonbox", "Scrive i numeri decimali, dentro PDFium."),
+  FluidLicense("fast_float", "The fast_float authors", "Apache-2.0, BSL-1.0 o MIT",
+    "https://github.com/fastfloat/fast_float", "Legge i numeri decimali dei PDF, dentro PDFium."),
 )
 
 /** Il processo isolato delle miniature: uno, legato finché servono miniature e sciolto dopo [IdleMillis] di riposo. */

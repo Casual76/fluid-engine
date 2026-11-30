@@ -534,6 +534,16 @@ non una a fotogramma; poi legge la sonda del vetro, all'arrivo, come prima. Se l
 riserva di M1b. Il registro `FluidSheetProbe`, spento di serie (`adb shell setprop log.tag.FluidSheetProbe DEBUG`), dice
 quando la sonda ferma consegna e come i grandi prendono la prima misura. M1c, prima, provava una «lettura d'anticipo»
 fatta dal vetro che vola: al PC funzionava, sul Tab S9 no, per le due attese qui sopra (le aveva anche lei).
+**Il foglio che entra aspetta il suo lato prima di farsi vedere** (M1c3, dal Tab S9 sulla R12): la prima lettura arriva
+31–53 ms dopo la nascita, e in 2 aperture su 5 il primo fotogramma in cui il foglio si vedeva aveva ancora il vetro del
+tema col titolo nero, e un fotogramma dopo tutto scuro col titolo bianco. Ora l'opacità di un foglio di vetro che entra
+vale zero finché la misura del foglio non ha la sua prima lettura, al più 150 ms dalla nascita
+(`FluidSheetSideWaitMillis`: quanto una prima misura si prende ancora «subito», la soglia di M1b); poi il foglio compare in
+48 ms, vetro e scritte insieme, già del loro lato. La posizione
+segue la molla come sempre: cambia solo l'opacità dei primi fotogrammi, quando il foglio è in fondo e quasi trasparente.
+Non aspetta un foglio rimesso al suo posto (la rotazione: la corsa è già alla fine), un foglio pagina (non ha la sonda
+ferma), né un telefono sotto Android 10 (la sonda non legge). Senza nessuna lettura il foglio si mostra dopo i 150 ms, col
+lato del tema e la riserva di M1b; il registro lo dice («lato non arrivato in 150 ms»).
 
 **Alla ricreazione** (la rotazione, F7.33d: review R4, W5,
 difetto 5) la sonda riparte dall'ultima decisione salvata (il lato e la media, in un `rememberSaveable`), non dal lato
@@ -2354,6 +2364,11 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
   parte alla nascita (`Glass.sonda alla nascita`) dopo 4 fotogrammi d'attesa, non al tetto di 250 ms (17–18 fotogrammi
   con M1b e M1c). `GlassProbeReadGateTest`: il tetto
   corto (33 ms, solo per la lettura che ha fretta, mai più lungo di quello di sempre).
+- Il foglio che aspetta il suo lato (M1c3): `M1c3SheetTitleInkTest` (`sample`, Robolectric, i tempi del tablet: le
+  letture a 266 ms, quella di nascita a 49, 81 e 113 ms, con l'orologio di Compose che raggiunge quello di sistema a ogni
+  passo, `M1c3ClockStepTest`) guarda il titolo nei pixel a ogni fotogramma (il foglio Condividi sopra una pagina nera e
+  dentro il visore, un foglio di vetro sopra una pagina nera): mai lettere più scure del vetro; a riposo chiare sul vetro
+  scuro. Più la guardia: senza nessuna lettura il titolo compare lo stesso, entro 320 ms dal tocco.
 - La prima lettura tardi di un grande (M1b): `M1bLargeFirstReadingTest` (`engine-ui`, JVM, 8 ms a fotogramma: un pannello
   che si disegna 350 ms senza misura e poi legge il nero scurisce al più del 5% a fotogramma, a metà fra 200 e 900 ms;
   una lettura che arriva al terzo fotogramma decide subito).

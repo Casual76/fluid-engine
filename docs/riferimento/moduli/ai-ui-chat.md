@@ -422,7 +422,7 @@ FluidScreen(
 
 **Le parti.** Il «+» (`onAdd`, o un `leading` suo), il vassoio sopra il testo con `chips` e `pills` (una riga che scorre di
 lato fino al bordo del vetro, `fluidComposerTrayScroll`, F8.34b: mentre scorre gli allegati spariscono dietro la curva del
-campo, da ferma la fila sta a 16 dp), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
+campo, da ferma la fila sta a 16 dp alle due estremità, anche con una foto per ultima, F8.34c), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
 alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `halo = false` toglie l'alone.
 
 **Gli allegati con l'anteprima** (`FluidComposerAttachment`, F6B.16; Alessio, 23 novembre 2026: «voglio anche le anteprime
@@ -452,8 +452,11 @@ disegnata arriva a 11,6; un quadrato da 48 avrebbe preso l'angolo verso il centr
 quadrato da 48 dp tutto dentro la miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9, in «Messaggio» e
 «Aria», toccare la foto nel mezzo la toglieva. **Una foto occupa 16 dp in più a destra** (80 × 64 dp, e il `modifier`
 vale per tutti e 80): così il riquadro accanto comincia dopo il bersaglio e non lo taglia, e due X vicine non si
-toccano. In un vassoio senza posto cede prima quello spazio, poi la foto: un vassoio che può riempirsi conviene che scorra
-di lato (`horizontalScroll`), come quelli di «Aria» e, da F8.27c, di «Messaggio» nella galleria. Sopra, il bersaglio esce dal riquadro di 16 dp senza occupare spazio nella riga, e
+toccano. Alla fine di una fila che scorre fino al bordo (`fluidComposerTrayScroll`) quello spazio entra nel margine:
+l'ultima foto si ferma a 16 dp dal vetro come la prima, non a 32 (F8.34c; la foto lo dice con
+`FluidComposerTray.SeenRight`). In un vassoio senza posto cede prima quello spazio, poi la foto: un vassoio che può
+riempirsi conviene che scorra di lato (`fluidComposerTrayScroll`), come quelli di «Aria» e, da F8.27c, di «Messaggio»
+nella galleria. Sopra, il bersaglio esce dal riquadro di 16 dp senza occupare spazio nella riga, e
 **il riquadro chiede al campo quei 16 dp di vetro sopra di sé** (`FluidComposerTray.RoomAbove`, vedi
 [../componenti/barre.md](../componenti/barre.md)): scelta di Alessio (28/11, B), con gli allegati il vassoio ha 16 dp di
 vetro sopra invece di 6 e il campo è 10 dp più alto, così il cerchio della X sta tutto nel vetro e si tocca anche sopra

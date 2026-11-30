@@ -68,7 +68,7 @@ import org.robolectric.annotation.GraphicsMode
  * Eileen Collins, che insieme non ci stanno:
  * - **la finestra della fila è larga quanto il vetro**: mentre scorre, gli allegati arrivano fino al bordo del campo e ci
  *   spariscono dietro, tagliati dalla sua curva (prima la fila si fermava a 16 dp dal bordo, e lì si tagliava di netto);
- * - **da ferma la fila resta a 16 dp**: all'inizio il primo allegato, alla fine l'ultimo (con lo spazio della sua X);
+ * - **da ferma la fila resta a 16 dp**: all'inizio il primo allegato, alla fine l'ultimo (quello che se ne vede: F8.34c);
  * - **il margine c'è dal primo fotogramma**: la prima foto compare già a 16 dp dal bordo, senza il fotogramma a 6 dp di
  *   F8.34 (col movimento ridotto, perché la comparsa sfocata non sposti i confini);
  * - le catture della fila scorsa a metà, in chiaro e in scuro, anche in «Aria», vanno in `build/reports/f8-34b/catture/`.
@@ -235,11 +235,11 @@ class F8p34bTrayEdgeTest {
     // Da ferma, all'inizio: il primo allegato a 16 dp dal bordo.
     scrollTray("Foto 1", 0f)
     assertEquals("all'inizio la foto sta a 16 dp dal bordo sinistro", 16f, dp(node("Foto 1").boundsInWindow.left - glass.left), 1f)
-    // Alla fine: l'ultimo allegato, con lo spazio della sua X (16 dp), a 16 dp dal bordo destro.
+    // Alla fine: l'ultima foto a 16 dp dal bordo destro. F8.34c: lo spazio vuoto della sua X (16 dp) entra nel margine;
+    // prima si sommava, e sul Tab S9 si vedevano 32 dp (le misure da ferma in `F8p34cTrayEndsTest`).
     scrollTray("Foto 1", 1f)
     val last = node("Foto 3").boundsInWindow
-    assertEquals("alla fine l'ultima foto, con lo spazio della sua X, sta a 16 dp dal bordo destro", 16f,
-      dp(glass.right - last.right) - 16f, 1f)
+    assertEquals("alla fine l'ultima foto sta a 16 dp dal bordo destro", 16f, dp(glass.right - last.right), 1f)
   }
 
   // --- 2. Scorsa a metà: fino al bordo, e dietro la curva --------------------------------------------------------------

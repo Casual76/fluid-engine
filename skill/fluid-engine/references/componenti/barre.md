@@ -260,6 +260,15 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
   `horizontalScroll`, com'era prima, funziona lo stesso ma si ferma al margine e lì si taglia di netto, e il vassoio
   prende i lati dalla misura di prima (al PC il primo fotogramma in cui la foto c'è la mostra già al posto giusto:
   Compose rimisura prima di disegnare). Prove: `F8p34bTrayEdgeTest` (sample).
+- **Le due estremità a 16 dp, anche con una foto per ultima** (F8.34c, 30/11/2026, dopo la prova sul Tab S9). Una foto
+  tiene 16 dp vuoti dalla parte della sua X, per il bersaglio: alla fine della fila quel vuoto si sommava al margine, e
+  in «Messaggio» fra l'ultima foto e il vetro c'erano 32 dp (in «Aria», col quaderno per ultimo, erano già 16). Ora la
+  foto dice dove finisce quello che se ne vede (`FluidComposerTray.SeenRight`; da destra a sinistra `SeenLeft`) e la
+  fila di `fluidComposerTrayScroll` fa entrare quel vuoto nel margine: **quello che si vede sta a 16 dp dal vetro alle
+  due estremità**, e il bersaglio della X resta nel vetro. Conta solo il vuoto dell'ultimo elemento, e solo se non supera
+  il margine: se dopo la foto c'è altro (un file, un tasto), il margine si conta da quello. Un elemento dell'app con un
+  vuoto suo può mettere le stesse righe. Prove: `F8p34cTrayEndsTest` (sample: da ferma dopo aver scorso fino in fondo,
+  nei nodi e nei pixel) e `F8p34cTrayEndUiTest` (engine-ai-ui, anche da destra a sinistra).
 - **Il tasto a destra** è una sagoma sola: `FluidSearchTrailing.voice(onVoice, sending)` è il microfono a campo vuoto e
   «Invia» appena c'è del testo; `send(sending)` è «Invia» (a campo vuoto la X); `stop(onStop, label, icon)` lo stop. Le facce
   si incrociano sfocate (R7); sulla faccia «Invia» c'è il tasto con esito di F6B.3a (l'anello mentre lavora, poi la spunta).

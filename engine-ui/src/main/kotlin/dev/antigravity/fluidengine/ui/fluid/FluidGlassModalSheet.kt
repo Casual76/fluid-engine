@@ -220,6 +220,19 @@ private class FluidSheetBirthBackdrop(private val inner: Backdrop) : Backdrop by
   override fun isReadyToSample(): Boolean = inner.stackedBackdrops.firstOrNull()?.isReadyToSample() ?: inner.isReadyToSample()
 }
 
+/**
+ * M1c3 · Quanto un foglio di vetro che entra aspetta il suo lato prima di farsi vedere: al più **150 ms** dalla nascita,
+ * quanto una prima misura può arrivare ed essere ancora presa «subito» dal vetro (`GlassAdaptiveLateFirstReadingMillis`,
+ * M1b: oltre, il vetro grande la insegue piano, e aspettare non servirebbe più). Sul Tab S9 (R12, 30/11) la prima lettura
+ * della sonda ferma arrivava fra 31 e 53 ms dalla nascita, e in 2 aperture su 5 dopo il primo fotogramma in cui il foglio
+ * si vedeva: il titolo nero sul vetro ancora chiaro, e un fotogramma dopo tutto scuro col titolo bianco. Oltre il tetto il
+ * foglio si mostra lo stesso, col lato del tema (la riserva di M1b).
+ */
+private const val FluidSheetSideWaitMillis: Long = 150L
+
+/** M1c3 · In quanto il foglio compare quando il lato c'è: 48 ms (tre fotogrammi a 60 Hz), così a metà salita non scatta. */
+private const val FluidSheetSideFadeMillis: Int = 48
+
 // --- La pagina intera (com'era prima di F5B.2) ----------------------------------------------------------------------
 
 @Composable
@@ -564,10 +577,36 @@ private fun FluidSheetPane(
   // bianco. Tornata la prima lettura la sonda ferma esce di scena: una lettura in più all'apertura, non una a fotogramma;
   // poi legge la sonda del vetro, come prima. Se non legge niente resta la riserva di M1b (lo scurimento lento).
   var sheetProbeLive by remember { mutableStateOf(sheetProbe != null) }
+  // M1c3 · Un foglio di vetro che entra non si vede finché non ha il suo lato: vetro e scritte compaiono insieme, già
+  // scuri sopra il nero (prima, se la prima lettura arrivava dopo il primo fotogramma visibile, il titolo si vedeva nero
+  // per un fotogramma). Si aspetta al più [FluidSheetSideWaitMillis], poi il foglio compare in [FluidSheetSideFadeMillis];
+  // la posizione segue la molla come sempre, cambia solo l'opacità dei primi fotogrammi (il foglio è ancora in fondo e
+  // quasi trasparente). Non per un foglio rimesso al suo posto (la rotazione, M1b: la corsa è già alla fine) né senza la
+  // sonda (sotto Android 10).
+  val sideGate = remember(sheetProbe) {
+    val entering = sheetProbe != null && sheetProbe.firstDeliveredAt == Long.MIN_VALUE &&
+      android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+      androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { slide() } < 0.01f
+    Animatable(if (entering) 0f else 1f)
+  }
   if (sheetProbe != null) LaunchedEffect(sheetProbe) {
     val born = android.os.SystemClock.uptimeMillis()
     dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
       "foglio ${System.identityHashCode(sheetProbe)}: nasce, sonda ferma al posto d'arrivo"
+    }
+    if (sideGate.value < 1f) launch {
+      val arrived = kotlinx.coroutines.withTimeoutOrNull(FluidSheetSideWaitMillis) {
+        snapshotFlow { sheetProbe.firstDeliveredAt }.first { it != Long.MIN_VALUE }
+      }
+      dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
+        val waited = android.os.SystemClock.uptimeMillis() - born
+        "foglio ${System.identityHashCode(sheetProbe)}: " +
+          (if (arrived != null) "lato pronto a $waited ms" else "lato non arrivato in $FluidSheetSideWaitMillis ms") +
+          ", il foglio si mostra"
+      }
+      sideGate.animateTo(1f, androidx.compose.animation.core.tween(
+        FluidSheetSideFadeMillis, easing = androidx.compose.animation.core.LinearEasing,
+      ))
     }
     val at = snapshotFlow { sheetProbe.firstDeliveredAt }.first { it != Long.MIN_VALUE }
     sheetProbeLive = false
@@ -961,7 +1000,7 @@ private fun FluidSheetPane(
             if (spec?.transition == FluidSheetTransition.CrossFade) {
               // Entra al suo posto, in dissolvenza (iOS 27 `.crossFade`): la molla del foglio letta come opacita'.
               translationY = sinkPx
-              alpha = fluidSheetCrossFadeAlpha(slide())
+              alpha = fluidSheetCrossFadeAlpha(slide()) * sideGate.value
             } else {
               // Below the screen at 0, home at 1, and the drag is added on top in raw pixels so it
               // tracks the finger exactly rather than through an eased curve. F8.27: a page sheet lands softly.
@@ -979,6 +1018,8 @@ private fun FluidSheetPane(
               // salita la striscia in cima era più scura (175 → 130 in chiaro) e la X e il nome più tenui (242 → 163).
               // L'uscita sfuma come prima nell'ultimo quarto.
               alpha = if (pageSheet && currentVisible) 1f else (travelled * 4f).coerceIn(0f, 1f)
+              // M1c3: finché il foglio che entra non ha il suo lato, non si vede (vedi `sideGate`).
+              alpha *= sideGate.value
             }
             // F8.27b: un foglio pagina è grande quanto lo schermo. Con l'opacità sotto 1 (il primo quarto della salita,
             // l'ultimo dell'uscita) Android lo disegnava in uno strato suo, intero (1080 × 2245 sul Tab S9): allocato e

@@ -10,7 +10,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | famiglia | file | dichiarazioni |
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
-| [Barre di navigazione e di azione](barre.md) | 22 | 300 |
+| [Barre di navigazione e di azione](barre.md) | 22 | 302 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 59 | 535 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |

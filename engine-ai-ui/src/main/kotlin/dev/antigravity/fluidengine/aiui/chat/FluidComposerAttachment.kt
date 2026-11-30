@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +42,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -157,7 +159,19 @@ private val PhotoRemoveOutset: Dp = 16.dp
 private fun Modifier.photoRemoveRoom(): Modifier = layout { measurable, constraints ->
   val placeable = measurable.measure(constraints)
   val width = (placeable.width + PhotoRemoveOutset.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)
-  layout(width, placeable.height, trayRoomLines()) { placeable.placeRelative(0, 0) }
+  layout(width, placeable.height, trayRoomLines() + photoSeenLines(width, placeable.width)) { placeable.placeRelative(0, 0) }
+}
+
+/**
+ * F8.34c (30/11/2026): dove finisce la foto che si vede, dalla parte dello spazio della X ([FluidComposerTray.SeenRight];
+ * da destra a sinistra [FluidComposerTray.SeenLeft]). Alla fine di una fila che scorre fino al bordo
+ * (`fluidComposerTrayScroll`) quello spazio entra nel margine: l'ultima foto si ferma a 16 dp dal vetro come la prima
+ * (sul Tab S9 erano 32: margine più spazio). Senza spazio (un vassoio stretto lo toglie) niente riga.
+ */
+private fun MeasureScope.photoSeenLines(width: Int, photo: Int): Map<AlignmentLine, Int> = when {
+  width <= photo -> emptyMap()
+  layoutDirection == LayoutDirection.Ltr -> mapOf(FluidComposerTray.SeenRight to photo)
+  else -> mapOf(FluidComposerTray.SeenLeft to width - photo)
 }
 
 /**
@@ -210,9 +224,12 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  * resta a 9,9 dp dal centro; la X disegnata arriva a 11,6). Prima il bersaglio era un quadrato da 48 dp tutto dentro la
  * miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9 toccare la foto nel mezzo la toglieva. Perché il
  * riquadro accanto non entri nel bersaglio, **una foto occupa 16 dp in più a destra** (80 × 64 dp in tutto, e [modifier]
- * vale per tutti e 80): lo spazio vuoto che si vede dopo la foto è quello della X. In un vassoio senza posto cede prima
- * quello spazio, poi la foto; un vassoio che può riempirsi conviene che scorra (`horizontalScroll`, come quello del
- * composer dell'assistente). Sopra, il bersaglio esce dal riquadro
+ * vale per tutti e 80): lo spazio vuoto che si vede dopo la foto è quello della X. **Alla fine di una fila che scorre
+ * fino al bordo** (`fluidComposerTrayScroll`) quello spazio entra nel margine del vassoio: l'ultima foto si ferma a 16 dp
+ * dal vetro come la prima, non a 32 (F8.34c, 30/11/2026, dopo la prova sul Tab S9; la foto lo dice con
+ * `FluidComposerTray.SeenRight`). In un vassoio senza posto cede prima
+ * quello spazio, poi la foto; un vassoio che può riempirsi conviene che scorra (`fluidComposerTrayScroll`, come quello
+ * del composer dell'assistente). Sopra, il bersaglio esce dal riquadro
  * di 16 dp senza occupare spazio nella riga, e **il riquadro chiede al campo del composer quei 16 dp di vetro sopra di sé**
  * ([FluidComposerTray.RoomAbove]; scelta di Alessio, 28/11/2026, B): il vassoio passa da 6 a 16 dp sopra gli allegati e il
  * campo, con gli allegati, è 10 dp più alto. Così il cerchio della X sta tutto nel vetro e si tocca anche sopra la foto:
@@ -228,7 +245,8 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  * **Quando compare si fa vedere intero** (F6B.16, dopo le riprese sul tablet del 23 novembre 2026): chiede al vassoio
  * che lo tiene di scorrere finché il riquadro, con la sua X e col margine del vassoio attorno (16 dp, F8.34b), sta tutto
  * dentro. In una fila che scorre fino al bordo del vetro (`fluidComposerTrayScroll`) l'ultimo aggiunto si ferma così a
- * 16 dp dal bordo, come la fila ferma. Il vassoio dell'assistente scorre di lato
+ * 16 dp dal bordo, come la fila ferma; per una foto i 16 dp si contano dalla foto, perché dalla parte della X il suo
+ * spazio vuoto fa già da margine (F8.34c). Il vassoio dell'assistente scorre di lato
  * sotto il chip del modello: sul telefono il PDF appena aggiunto usciva a destra con la X, finché non si scorreva a mano.
  * Così l'ultimo allegato aggiunto è sempre quello in vista; un vassoio che non scorre non si muove.
  *
@@ -254,14 +272,24 @@ fun FluidComposerAttachment(
   // L'allegato appena aggiunto si porta in vista nel vassoio, X compresa: al primo fotogramma, quando il riquadro è
   // posato e il vassoio sa quanto è lungo. F8.34b: col margine del vassoio attorno ([PhotoRemoveOutset], 16 dp), perché in
   // una fila che scorre fino al bordo del vetro (`fluidComposerTrayScroll`) l'ultimo allegato si fermi a 16 dp dal bordo e
-  // non sotto la curva.
+  // non sotto la curva. F8.34c: dalla parte della X una foto ha già il suo spazio vuoto (16 dp), che fa da margine: si porta
+  // in vista fino al margine dalla foto che si vede, non dal suo spazio (prima si fermava a 32 dp dal bordo).
   val reveal = remember { BringIntoViewRequester() }
   val size = remember { IntArray(2) }
   val density = LocalDensity.current
+  val direction = LocalLayoutDirection.current
+  val photo = style == FluidComposerAttachmentStyle.Photo
   LaunchedEffect(reveal) {
     withFrameNanos { }
     val margin = with(density) { PhotoRemoveOutset.toPx() }
-    reveal.bringIntoView(if (size[0] > 0) Rect(-margin, 0f, size[0] + margin, size[1].toFloat()) else null)
+    // Lo spazio della X è largo quanto il margine ([photoRemoveRoom]); un vassoio stretto che lo toglie non scorre.
+    val room = if (photo) margin else 0f
+    val ltr = direction == LayoutDirection.Ltr
+    reveal.bringIntoView(
+      if (size[0] > 0) {
+        Rect(-margin + if (ltr) 0f else room, 0f, size[0] + margin - if (ltr) room else 0f, size[1].toFloat())
+      } else null,
+    )
   }
   val root = modifier.bringIntoViewRequester(reveal).onSizeChanged { size[0] = it.width; size[1] = it.height }
   val tile = Modifier

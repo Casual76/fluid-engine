@@ -86,23 +86,37 @@ ovunque, e si prova una volta. Il `PdfRenderer` disegna senza moduli né annotaz
 registro di `thePlatformRendererIsComparedOnTheSamePixels`) e dall'API 35 solo evidenziazioni e note di testo. Il prezzo è
 il peso (sotto).
 
-**Il motore.** PDFium (BSD-3-Clause e Apache-2.0, mantenuto da Google e Foxit), dalle librerie native dell'AAR di
-**PdfiumAndroidKt 2.0.3** (`io.legere:pdfiumandroid-core`, Apache-2.0, luglio 2026): `libpdfium.so` e il collegamento JNI
-`libpdfiumandroid.so`, per arm64-v8a, armeabi-v7a, x86 e x86_64, con i segmenti a 16 KB sulle due a 64 bit (lo controlla
-`checkPdfiumElfAlignment`). Il build prende **solo le librerie**, intatte e con l'impronta SHA-256 verificata
-(`pdfium.gradle`); le classi Kotlin dell'AAR no (Kotlin 2.4 contro la 2.2 dell'engine, compileSdk 37 contro 36, Guava): le
-dichiarazioni native che la libreria registra in `JNI_OnLoad` stanno copiate, uguali, in `src/main/kotlin/io/legere`
-(Apache-2.0, `LICENSES/PDFium.md`). Niente GPL, niente AGPL (MuPDF è AGPL e resta fuori).
+**Il motore.** PDFium (BSD-3-Clause e Apache-2.0, mantenuto da Google e Foxit) **160.0.8179.0**, la build
+`chromium/8179` di bblanchon/pdfium-binaries del 23/11/2026 (F8.31b; prima, con F8.31, era la `chromium/6322` del
+febbraio 2024 che PdfiumAndroidKt porta nel suo AAR). Due librerie native per arm64-v8a, armeabi-v7a, x86 e x86_64, con i
+segmenti a 16 KB sulle due a 64 bit (lo controlla `checkPdfiumElfAlignment`), che `pdfium.gradle` mette nell'APK con
+l'impronta SHA-256 verificata:
 
-**Le librerie dentro PDFium.** Le quattro `libpdfium.so` sono, byte per byte, la release `chromium/6322` di
-bblanchon/pdfium-binaries (PDFium 124.0.6322.0, del 26/02/2024; senza V8, XFA e Skia), e portano compilate dentro di sé
-FreeType 2.13.2 (FTL), OpenJPEG 2.5.0 (BSD-2-Clause), libjpeg-turbo 2.1.5.1 (IJG, BSD-3-Clause e Zlib), Little CMS 2.15
-(MIT), zlib 1.3.0.1 di Chromium, le proprietà dei caratteri di ICU 73.1 (Unicode-DFS-2016), Abseil e cpu_features
-(Apache-2.0; cpu_features solo nelle due ARM), AGG 2.3 e la libreria C++ di LLVM. `FluidPdfLicenses` le nomina tutte
-(R6 W1, `GalleryLicensesTest`); FreeType e libjpeg-turbo chiedono una frase precisa nei crediti, che sta nell'autore della
-loro riga. libpng e LibTIFF stanno nelle note di quella build ma non nel binario (servono solo a XFA). Le prove lette dal
-binario, le versioni e gli avvisi: `LICENSES/PDFium.md`. Quando si cambia la versione in `pdfium.gradle`, l'elenco si
-rifà sulla build nuova: le release recenti di bblanchon portano altre librerie (simdutf, fast_float).
+- `libpdfium.so` dagli archivi Android della release, salvati nel repository in `engine-viewer-pdf/pdfium/chromium-8179`
+  (ogni archivio con la SHA-256 che la release pubblica, la stessa della sua attestazione di provenienza);
+- il collegamento JNI `libpdfiumandroid.so` dall'AAR di **PdfiumAndroidKt 2.0.3** (`io.legere:pdfiumandroid-core`,
+  Apache-2.0, luglio 2026, l'ultima stabile). Sulle due architetture a 32 bit `pdfium.gradle` accorcia di un byte un nome
+  che importa (`operator delete(void*, size_t)` diventa `operator delete(void*)`), perché le build di bblanchon dalla
+  primavera 2025 non esportano più il primo e il linker di Android non caricherebbe la libreria: perché va bene, e le
+  impronte prima e dopo, in `LICENSES/PDFium.md`. Prima di scrivere le librerie controlla anche che ogni simbolo che il
+  collegamento prendeva dalla `libpdfium.so` di PdfiumAndroidKt ci sia nella nuova. Le 68 funzioni `FPDF*` che il
+  collegamento usa ci sono tutte, con le stesse firme.
+
+Le classi Kotlin dell'AAR no (Kotlin 2.4 contro la 2.2 dell'engine, compileSdk 37 contro 36, Guava): le dichiarazioni
+native che la libreria registra in `JNI_OnLoad` stanno copiate, uguali, in `src/main/kotlin/io/legere` (Apache-2.0,
+`LICENSES/PDFium.md`). Niente GPL, niente AGPL (MuPDF è AGPL e resta fuori).
+
+**Le librerie dentro PDFium.** La build `chromium/8179` (senza V8, XFA e Skia) porta compilate dentro di sé FreeType
+2.15.0 (FTL), OpenJPEG 2.5.4 (BSD-2-Clause), libjpeg-turbo 3.1.0 (IJG, BSD-3-Clause e Zlib), Little CMS 2.19.1 (MIT),
+zlib 1.3.2.1 di Chromium, le proprietà dei caratteri di ICU 78.2 (Unicode-3.0), Abseil e cpu_features (Apache-2.0;
+cpu_features solo nelle due ARM), AGG 2.3 e la libreria C++ di LLVM (con llvm-libc); e, nuove rispetto alla 6322, il
+decodificatore di **Brotli** (MIT; il filtro dei PDF 2.0 resta spento di serie), **Highway** (Apache-2.0 o
+BSD-3-Clause), **libyuv** (BSD-3-Clause), **Dragonbox** e **fast_float** (solo intestazioni, con la BSL-1.0 fra le loro
+licenze). `FluidPdfLicenses` le nomina tutte (R6 W1 e F8.31b, `GalleryLicensesTest`); FreeType e libjpeg-turbo chiedono
+una frase precisa nei crediti, che sta nell'autore della loro riga. libpng, HarfBuzz, simdutf e catapult stanno nelle
+note della release ma non nel binario; Brotli e libyuv, al contrario, ci sono ma le note non li nominano. Le versioni (dal
+`DEPS` di PDFium), le prove (dai `BUILD.gn` e dalle stringhe del binario) e gli avvisi: `LICENSES/PDFium.md`. Quando si
+cambia la build in `pdfium.gradle`, l'elenco si rifà sulla build nuova, dagli stessi file.
 
 ## Il processo isolato
 
@@ -176,17 +190,21 @@ Le librerie native (non compresse nell'APK, come le vuole Android, e compresse n
 
 | architettura | nell'APK | nel download |
 |---|---|---|
-| arm64-v8a | 5.179.904 B (5,2 MB) | 2.605.722 B (2,6 MB) |
-| armeabi-v7a | 3.399.516 B (3,4 MB) | 2.142.772 B (2,1 MB) |
-| x86 | 4.776.632 B (4,8 MB) | 2.497.983 B (2,5 MB) |
-| x86_64 | 4.802.008 B (4,8 MB) | 2.455.728 B (2,5 MB) |
+| arm64-v8a | 7.217.072 B (7,2 MB) | 3.535.228 B (3,5 MB) |
+| armeabi-v7a | 4.761.508 B (4,8 MB) | 2.934.896 B (2,9 MB) |
+| x86 | 6.880.876 B (6,9 MB) | 3.489.637 B (3,5 MB) |
+| x86_64 | 7.537.208 B (7,5 MB) | 3.731.400 B (3,7 MB) |
 
-Più il DEX del modulo: 196.728 B (0,19 MB) con `d8`, prima di R8, che lo riduce (le classi del collegamento JNI restano
-intere: la libreria nativa le cerca per nome). In tutto, per arm64-v8a, circa **5,4 MB nell'APK e 2,7 MB nel download**
+La `libpdfium.so` della 8179 pesa da 1,4 MB (armeabi-v7a) a 2,7 MB (x86_64) più di quella della 6322 (arm64-v8a da
+4.738.808 a 6.775.976 B, +2,0 MB): quasi tre anni di PDFium, le librerie nuove e le versioni nuove di quelle di prima. Il
+collegamento JNI pesa come prima.
+
+Più il DEX del modulo: 199.880 B (0,20 MB) con `d8`, prima di R8, che lo riduce (le classi del collegamento JNI restano
+intere: la libreria nativa le cerca per nome). In tutto, per arm64-v8a, circa **7,4 MB nell'APK e 3,6 MB nel download**
 (`engine-viewer/families.json`). Un APK diviso per architettura (o un AAB) paga una riga sola; l'APK universale le paga
-tutte e quattro (circa 18,4 MB non compressi).
+tutte e quattro (circa 26,4 MB non compressi).
 
-**I tempi misurati** sugli emulatori del portatile (non un telefono): l'apertura a freddo di un PDF, col processo nuovo e
+**I tempi misurati** (F8.31, con la build 6322) sugli emulatori del portatile (non un telefono): l'apertura a freddo di un PDF, col processo nuovo e
 le librerie da caricare, 0,9–1,8 s (fino a 4 s con l'emulatore appena acceso); il testo di una pagina 4–8 ms; «Trova» in
 5 pagine 5–7 ms; la miniatura dal processo delle miniature 0,8–2,2 s la prima volta. Su un telefono vero l'avvio del
 processo è più breve: va misurato sul Tab S9.
@@ -197,9 +215,11 @@ processo è più breve: va misurato sul Tab S9.
   dell'app e dopo l'attesa del collegamento. Il registro lo dice con `FluidViewerFailure.Unsupported`.
 - **Il cast alla sorgente.** Con `engine-viewer-ocr` la sorgente delle pagine è un involucro (`LiveTextRichPages`): si
   usano le capacità (`FluidPageText`, `FluidPageOutline`…), non `FluidPdfDocument`.
-- **PDFium va aggiornato.** Le correzioni di sicurezza di PDFium arrivano con una versione nuova delle librerie: si cambia
-  la versione e l'impronta in `pdfium.gradle`, e si confrontano le dichiarazioni native. Il processo isolato limita il danno
-  di un difetto, non lo toglie.
+- **PDFium va aggiornato.** Le correzioni di sicurezza di PDFium arrivano con una build nuova: gli archivi della release
+  in `engine-viewer-pdf/pdfium/<build>` (con la SHA-256 pubblicata), le impronte in `pdfium.gradle`, l'elenco delle
+  librerie dentro e i pesi. Se la build nuova toglie un simbolo che il collegamento JNI usa, `preparePdfium` si ferma e
+  dice quale. Il processo isolato limita il danno di un difetto, non lo toglie. F8.31b ha portato la `chromium/8179` del
+  23/11/2026.
 - **Sulla JVM delle prove il motore non c'è** (`Build.FINGERPRINT == "robolectric"`): la famiglia si fa da parte e i PDF
   vanno al preset di serie. Il motore si prova sul dispositivo.
 - **Un nome di classe in `io.legere.pdfiumandroid`**: un'app che porta anche PdfiumAndroidKt ha le stesse classi due volte e
@@ -239,6 +259,6 @@ processo è più breve: va misurato sul Tab S9.
 | il documento pubblico | `FluidPdfDocument.kt`, `FluidPdfProperties.kt`, `FluidPdfStrings.kt` |
 | il collegamento, la sessione, il protocollo | `FluidPdfConnection.kt`, `PdfSession.kt`, `PdfProtocol.kt` |
 | il processo isolato e PDFium | `FluidPdfService.kt`, `PdfiumEngine.kt`, `src/main/kotlin/io/legere` |
-| le librerie native, l'impronta, i 16 KB | `engine-viewer-pdf/pdfium.gradle` |
+| le librerie native, l'impronta, i 16 KB | `engine-viewer-pdf/pdfium.gradle`, gli archivi in `engine-viewer-pdf/pdfium` |
 | le capacità e il preset | `engine-ui/.../ui/fluid/viewer/FluidPageCapabilities.kt`, `FluidPagesFeatures.kt`, `FluidPagesPreset.kt` |
 | i PDF di prova | `engine-viewer-pdf/prove/genera_pdf.py` → `src/androidTest/assets/` |

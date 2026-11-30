@@ -1,37 +1,214 @@
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
 import java.util.zip.ZipFile
 
-// F8.31 · PDFium per engine-viewer-pdf. Dall'AAR Maven di PdfiumAndroidKt 2.0.3 (io.legere:pdfiumandroid-core, Apache-2.0;
-// PDFium BSD-3-Clause e Apache-2.0) si prendono **solo** le librerie native, intatte e verificate con l'impronta:
-// libpdfium.so (il motore di Chromium) e libpdfiumandroid.so (il suo collegamento JNI), per le quattro architetture.
-// Le classi Kotlin dell'AAR no: sono compilate con Kotlin 2.4 (l'engine compila con la 2.2, che non le legge), l'AAR
-// chiede compileSdk 37 (l'engine compila con 36) e il resto della libreria porta Guava. Le dichiarazioni native che la
-// libreria registra in JNI_OnLoad stanno copiate, uguali, in src/main/kotlin/io/legere (vedi LICENSES/PDFium.md).
-// Per aggiornare PDFium: nuova versione qui, nuova impronta, le dichiarazioni native confrontate con i sorgenti.
-def pdfiumVersion = '2.0.3'
-def pdfiumSha256 = 'f80b8d2166f226e0ed0a50b7014cea91e297952c5e0ac158f10ff62c74d7e318'
-def pdfiumAar = configurations.detachedConfiguration(dependencies.create("io.legere:pdfiumandroid-core:${pdfiumVersion}@aar"))
+// F8.31 · F8.31b · PDFium per engine-viewer-pdf: due librerie native per architettura (arm64-v8a, armeabi-v7a, x86,
+// x86_64), messe nell'APK da questo file e verificate con l'impronta.
+//
+// - libpdfium.so, il motore PDF di Chromium (BSD-3-Clause e Apache-2.0, con dentro FreeType, OpenJPEG, libjpeg-turbo e
+//   le altre librerie di LICENSES/PDFium.md): dagli archivi Android della release `chromium/8179` di
+//   bblanchon/pdfium-binaries (PDFium 160.0.8179.0, 23/11/2026), che stanno nel repository in pdfium/chromium-8179.
+//   Ogni archivio si controlla con la SHA-256 che la release pubblica (la stessa dell'attestazione di provenienza del
+//   progetto), e la libreria estratta con la sua.
+// - libpdfiumandroid.so, il collegamento JNI di PdfiumAndroidKt 2.0.3 (io.legere:pdfiumandroid-core, Apache-2.0), preso
+//   dall'AAR Maven con l'impronta dell'AAR. Dall'AAR solo questa: la sua libpdfium.so è la build chromium/6322 del
+//   febbraio 2024 (F8.31), quasi tre anni di correzioni di sicurezza indietro, e la 2.0.3 è l'ultima stabile (la 3.0.4 è
+//   alpha, con la stessa libpdfium). Le classi Kotlin dell'AAR no: sono compilate con Kotlin 2.4 (l'engine compila con
+//   la 2.2, che non le legge), l'AAR chiede compileSdk 37 (l'engine compila con 36) e il resto della libreria porta
+//   Guava. Le dichiarazioni native che la libreria registra in JNI_OnLoad stanno copiate, uguali, in
+//   src/main/kotlin/io/legere (vedi LICENSES/PDFium.md).
+//
+// F8.31b · Un byte cambiato nel collegamento a 32 bit. Il collegamento importa da libpdfium.so le 68 funzioni FPDF* (le
+// stesse, con le stesse firme, nella 8179) e alcune della libreria C++: sulle due architetture a 32 bit anche
+// `operator delete(void*, size_t)` (`_ZdlPvj`), che le build di bblanchon non esportano più dalla 7060 (marzo 2025; la
+// 7009 sì). Il linker di Android lo cercherebbe all'apertura e la libreria non si caricherebbe. Allora qui, sulle due a
+// 32 bit, il nome importato diventa `_ZdlPv`, `operator delete(void*)`, che la 8179 esporta: un byte nella tavola dei
+// nomi (la «j» diventa lo zero che chiude il nome). Va bene perché la versione con la misura chiama quella senza (lo
+// dice lo standard), e su ARM (AAPCS) e x86 (cdecl) la misura in più arriva in un registro o nella pila di chi chiama,
+// e chi è chiamato la ignora; la memoria la dà lo stesso `operator new` di libpdfium.so, come prima. Le impronte prima e
+// dopo sono fissate qui sotto. Sulle due a 64 bit il collegamento resta intatto (lì `_ZdlPvm` c'è).
+// Prima di scrivere le librerie il compito controlla anche che ogni simbolo che il collegamento prendeva dalla vecchia
+// libpdfium.so (quella dell'AAR) ci sia nella nuova: se un aggiornamento ne toglie uno, la build si ferma qui invece
+// di dare un'app che non apre i PDF.
+//
+// Per aggiornare PDFium: gli archivi nuovi in pdfium/<build> (scaricati dalla release, con la SHA-256 pubblicata), le
+// tre impronte qui, l'elenco delle librerie dentro (LICENSES/PDFium.md, FluidPdfLicenses), i pesi (families.json).
+// Quando PdfiumAndroidKt pubblicherà una stabile con un PDFium recente, il collegamento si prende da lì e la rinomina
+// si toglie (la sua impronta nuova lo dirà subito).
+def bridgeVersion = '2.0.3'
+def bridgeSha256 = 'f80b8d2166f226e0ed0a50b7014cea91e297952c5e0ac158f10ff62c74d7e318'
+def pdfiumAar = configurations.detachedConfiguration(dependencies.create("io.legere:pdfiumandroid-core:${bridgeVersion}@aar"))
 pdfiumAar.transitive = false
 ext.pdfiumAar = pdfiumAar
 
+// architettura: [archivio in pdfium/chromium-8179, SHA-256 dell'archivio (quella della release), SHA-256 di libpdfium.so]
+def pdfiumBuild = 'chromium-8179'
+def pdfiumArchives = [
+  'arm64-v8a'  : ['pdfium-android-arm64.tgz', 'e74f8d3deb968dcf7e09a15152f19393df932ffc4e519149e61e8e0ee15c9753',
+                  '431b02bffe3a75aa931c235f4ce75aae0417ec46ec20a31903e1f04b842312fa'],
+  'armeabi-v7a': ['pdfium-android-arm.tgz', 'e4270c933ba496681cde6274389b598d97383403acb75ec10fe8b8de1aa51007',
+                  '34b4213922f4f547061f0ea0d7464aa1042a6972a058ac413969c94cc4ca3c11'],
+  'x86'        : ['pdfium-android-x86.tgz', 'f5d2f7d245f1eec6579df9b86f1d9b3836fe9fa74e39ec904b4aa1681b60cc91',
+                  'd911f936393cf07ba840571e6d637986e74d7522773fdcf151b2c96ab46bfc59'],
+  'x86_64'     : ['pdfium-android-x64.tgz', 'fd7f3afdae094549e77b44a95e88ff00cb59e84ba5eb5fc79470ccf10c85ccf9',
+                  'b1052355b845b329f9b675d1ddb340312c2cff0a076e68bdaa0094409d84c54c'],
+]
+// architettura: [SHA-256 di libpdfiumandroid.so nell'AAR, SHA-256 nell'APK, e le importazioni rinominate «vecchio>nuovo»]
+def bridgeLibraries = [
+  'arm64-v8a'  : ['40a596c80a0b829a781466fb64a84dfda526f24ff1d0f498eeaa943d86629589',
+                  '40a596c80a0b829a781466fb64a84dfda526f24ff1d0f498eeaa943d86629589'],
+  'armeabi-v7a': ['d5a5c5368915e386c55309c03b548bfb82382579438ecc9c0152041d4bdb8ccf',
+                  '0343bccfe7499d21d9421104339a015e9d9db82f68f5bdae2410061bfc63e1e9', '_ZdlPvj>_ZdlPv'],
+  'x86'        : ['dc81d28d0ab316c7a91acf407e598a6b65a0d3dcdd0422faa71a87f98a1e145a',
+                  '315a50728bbef6b8e6d8bfa5dc4efd1d93728242f437121df4c581afed48124d', '_ZdlPvj>_ZdlPv'],
+  'x86_64'     : ['c6d68b05a1a34b2070a259cd57efbfddd68915efbf2b77cc29e250105fa93c33',
+                  'c6d68b05a1a34b2070a259cd57efbfddd68915efbf2b77cc29e250105fa93c33'],
+]
+
 abstract class PreparePdfium extends DefaultTask {
-  @InputFile abstract RegularFileProperty getArchive()
+  @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getArchive()
   @Input abstract Property<String> getSha256()
+  @InputDirectory @PathSensitive(PathSensitivity.RELATIVE) abstract DirectoryProperty getEngineDirectory()
+  @Input abstract MapProperty<String, List<String>> getEngine()
+  @Input abstract MapProperty<String, List<String>> getBridge()
   @OutputDirectory abstract DirectoryProperty getJniDirectory()
+
+  static String digest(byte[] bytes) { MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+
+  static void expect(String what, byte[] bytes, String sha) {
+    def actual = digest(bytes)
+    if (actual != sha) throw new GradleException("PDFium: impronta inattesa di ${what}, SHA-256 ${actual} (attesa ${sha})")
+  }
+
+  /** Il file [name] dentro l'archivio tar.gz [tgz] (tar ustar, come quelli di bblanchon/pdfium-binaries). */
+  static byte[] fromTarGz(File tgz, String name) {
+    new GZIPInputStream(new BufferedInputStream(new FileInputStream(tgz))).withCloseable { input ->
+      byte[] header = new byte[512]
+      while (input.readNBytes(header, 0, 512) == 512) {
+        if (header.every { it == 0 }) break
+        def field = { int from, int length ->
+          int end = from
+          while (end < from + length && header[end] != 0) end++
+          new String(header, from, end - from, 'US-ASCII')
+        }
+        def entry = field(0, 100)
+        def prefix = field(345, 155)
+        def path = (prefix ? prefix + '/' + entry : entry).replaceFirst('^\\./', '')
+        long size = Long.parseLong(field(124, 12).trim() ?: '0', 8)
+        byte type = header[156]
+        if (path == name && (type == (byte) 0x30 || type == (byte) 0)) {
+          byte[] data = input.readNBytes(Math.toIntExact(size))
+          if (data.length != size) throw new GradleException("PDFium: ${name} troncato in ${tgz.name}")
+          return data
+        }
+        input.skipNBytes((size + 511).intdiv(512) * 512)
+      }
+      throw new GradleException("PDFium: manca ${name} in ${tgz.name}")
+    }
+  }
+
+  /** La tavola dei simboli dinamici di [elf] (ELF a 32 o 64 bit, little endian): nome, sezione, legame e visibilità. */
+  static List<Map> dynamicSymbols(byte[] elf) {
+    def b = ByteBuffer.wrap(elf).order(ByteOrder.LITTLE_ENDIAN)
+    if (b.getInt(0) != 0x464c457f || b.get(5) != 1) throw new GradleException('PDFium: ELF non valido')
+    boolean wide = b.get(4) == 2
+    long table = wide ? b.getLong(0x28) : (b.getInt(0x20) & 0xffffffffL)
+    int stride = b.getShort(wide ? 0x3a : 0x2e) & 0xffff
+    int count = b.getShort(wide ? 0x3c : 0x30) & 0xffff
+    def section = { int i ->
+      int at = Math.toIntExact(table + (long) i * stride)
+      wide ? [type: b.getInt(at + 4), offset: b.getLong(at + 24), length: b.getLong(at + 32), link: b.getInt(at + 40)]
+           : [type: b.getInt(at + 4), offset: b.getInt(at + 16) & 0xffffffffL, length: b.getInt(at + 20) & 0xffffffffL,
+              link: b.getInt(at + 24)]
+    }
+    def dynsym = (0..<count).collect { section(it) }.findAll { it.type == 11 }
+    if (dynsym.size() != 1) throw new GradleException('PDFium: nessuna tavola .dynsym')
+    def strings = section(dynsym[0].link as int)
+    int entry = wide ? 24 : 16
+    def out = []
+    long symbols = (dynsym[0].length as long).intdiv(entry)
+    for (int i = 1; i < symbols; i++) {
+      int at = Math.toIntExact(dynsym[0].offset + (long) i * entry)
+      long name = b.getInt(at) & 0xffffffffL
+      int info = b.get(at + (wide ? 4 : 12)) & 0xff
+      int other = b.get(at + (wide ? 5 : 13)) & 0xff
+      int shndx = b.getShort(at + (wide ? 6 : 14)) & 0xffff
+      int start = Math.toIntExact(strings.offset + name)
+      int end = start
+      while (elf[end] != 0) end++
+      out << [index: i, name: new String(elf, start, end - start, 'US-ASCII'), nameAt: start, nameOffset: name,
+              defined: shndx != 0, bind: info >> 4, visibility: other & 3]
+    }
+    out
+  }
+
+  /** I nomi che [elf] esporta (definiti, globali o deboli, visibili). */
+  static Set<String> exported(byte[] elf) {
+    dynamicSymbols(elf).findAll { it.defined && (it.bind == 1 || it.bind == 2) && (it.visibility == 0 || it.visibility == 3) }
+      .collect { it.name } as Set
+  }
+
+  /** I nomi che [elf] importa. */
+  static Set<String> imported(byte[] elf) { dynamicSymbols(elf).findAll { !it.defined && it.name }.collect { it.name } as Set }
+
+  /**
+   * [elf] con l'importazione [from] chiamata [to], che è il principio di [from]: il nome si accorcia nella tavola delle
+   * stringhe (gli zeri dopo [to]). Solo se [from] è importato una volta e nessun altro nome usa la coda della sua stringa.
+   */
+  static byte[] renameImport(byte[] elf, String from, String to) {
+    if (!from.startsWith(to) || to.isEmpty() || to == from) throw new GradleException("PDFium: rinomina ${from}>${to} non valida")
+    def symbols = dynamicSymbols(elf)
+    def hits = symbols.findAll { it.name == from }
+    if (hits.size() != 1 || hits[0].defined) throw new GradleException("PDFium: ${from} non è importato una volta sola")
+    def hit = hits[0]
+    if (symbols.any { it.nameOffset > hit.nameOffset && it.nameOffset <= hit.nameOffset + from.length() }) {
+      throw new GradleException("PDFium: un altro nome usa la stringa di ${from}")
+    }
+    byte[] out = Arrays.copyOf(elf, elf.length)
+    for (int i = to.length(); i < from.length(); i++) out[(hit.nameAt as int) + i] = 0
+    out
+  }
 
   @TaskAction void prepare() {
     def aar = archive.get().asFile
-    def actual = MessageDigest.getInstance('SHA-256').digest(aar.bytes).encodeHex().toString()
-    if (actual != sha256.get()) throw new GradleException("PDFium: impronta inattesa dell'AAR, SHA-256 ${actual}")
+    expect("dell'AAR ${aar.name}", aar.bytes, sha256.get())
     new ZipFile(aar).withCloseable { zip ->
-      ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'].each { abi ->
-        ['libpdfium.so', 'libpdfiumandroid.so'].each { lib ->
-          def entry = zip.getEntry("jni/${abi}/${lib}")
-          if (entry == null) throw new GradleException("PDFium: manca jni/${abi}/${lib}")
-          def out = jniDirectory.file("${abi}/${lib}").get().asFile
-          out.parentFile.mkdirs()
-          out.bytes = zip.getInputStream(entry).withCloseable { it.bytes }
+      def entry = { String path ->
+        def e = zip.getEntry(path)
+        if (e == null) throw new GradleException("PDFium: manca ${path} nell'AAR")
+        zip.getInputStream(e).withCloseable { it.bytes }
+      }
+      engine.get().each { String abi, List<String> spec ->
+        def tgz = engineDirectory.file(spec[0]).get().asFile
+        expect(tgz.name, tgz.bytes, spec[1])
+        byte[] pdfium = fromTarGz(tgz, 'lib/libpdfium.so')
+        expect("${abi}/libpdfium.so", pdfium, spec[2])
+
+        def bridgeSpec = bridge.get()[abi]
+        if (bridgeSpec == null) throw new GradleException("PDFium: manca il collegamento per ${abi}")
+        byte[] glue = entry("jni/${abi}/libpdfiumandroid.so")
+        expect("${abi}/libpdfiumandroid.so nell'AAR", glue, bridgeSpec[0])
+        bridgeSpec.drop(2).each { String rename ->
+          def (from, to) = rename.tokenize('>')
+          glue = renameImport(glue, from, to)
         }
+        expect("${abi}/libpdfiumandroid.so per l'APK", glue, bridgeSpec[1])
+
+        // Quello che il collegamento prendeva dalla libpdfium.so dell'AAR deve esserci nella nuova.
+        def fromPdfium = imported(glue).intersect(exported(entry("jni/${abi}/libpdfium.so")))
+        def missing = (fromPdfium - exported(pdfium)).sort()
+        if (!missing.isEmpty()) {
+          throw new GradleException("PDFium: il collegamento ${abi} chiede a libpdfium.so simboli che questa build non ha: ${missing}")
+        }
+
+        def dir = jniDirectory.dir(abi).get().asFile
+        dir.mkdirs()
+        new File(dir, 'libpdfium.so').bytes = pdfium
+        new File(dir, 'libpdfiumandroid.so').bytes = glue
+        logger.info("PDFium ${abi}: libpdfium.so ${pdfium.length} B, libpdfiumandroid.so ${glue.length} B, " +
+          "${fromPdfium.size()} simboli dal motore")
       }
     }
   }
@@ -39,7 +216,10 @@ abstract class PreparePdfium extends DefaultTask {
 
 def stage = tasks.register('preparePdfium', PreparePdfium) {
   archive.set(layout.file(providers.provider { pdfiumAar.singleFile }))
-  sha256.set(pdfiumSha256)
+  sha256.set(bridgeSha256)
+  engineDirectory.set(layout.projectDirectory.dir("pdfium/${pdfiumBuild}"))
+  engine.set(pdfiumArchives)
+  bridge.set(bridgeLibraries)
   jniDirectory.set(layout.buildDirectory.dir('intermediates/pdfium/jni'))
 }
 androidComponents.onVariants(androidComponents.selector().all(), { variant ->

@@ -456,8 +456,9 @@ quando cresce tiene i suoi angoli (26 dp); il centro della riga del testo, del c
 sulla stessa linea, anche sull'ultima di più righe; «+» e tasto a destra a 4 dp dal bordo, concentrici alla capsula; il
 vassoio ha lo stesso margine sopra e ai lati (16 dp con gli allegati, raggio 10). **La fila degli allegati che scorre**
 (`Modifier.fluidComposerTrayScroll`, F8.34b) arriva fino al bordo curvo del vetro e ci sparisce dietro, come in Messaggi;
-da ferma tiene il margine. I numeri e il perché in [barre.md](barre.md), «Il campo che cresce». Prove sui pixel:
-`F8p34ComposerFieldPixelsTest` e `F8p34bTrayEdgeTest` (sample).
+da ferma tiene il margine alle due estremità, contato da quello che si vede: anche l'ultima foto sta a 16 dp, perché il
+vuoto della sua X entra nel margine (F8.34c). I numeri e il perché in [barre.md](barre.md), «Il campo che cresce». Prove
+sui pixel: `F8p34ComposerFieldPixelsTest`, `F8p34bTrayEdgeTest` e `F8p34cTrayEndsTest` (sample).
 
 **In galleria**: `--es dynamic.scene messaggio` (Messaggi e Mail: le righe, il vassoio, il tasto a stati, la lista che
 resta sopra il campo) e `assistente` (PampAI: l'alone, i chip, le pillole, la voce; mentre risponde, la pillola di

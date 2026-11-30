@@ -56,6 +56,18 @@ object AiStatusPhrases {
   /** Passa al ragionamento piu' profondo (`modello_avanzato`). */
   const val StepDeep = "step.deep"
 
+  /** F9.13: legge il file arrivato da un'app (un documento cosi' com'e'). */
+  const val StepFile = "step.file"
+
+  /** F9.13: guarda la foto arrivata da un'app. */
+  const val StepFilePhoto = "step.file_photo"
+
+  /** F9.13: legge il testo di un documento arrivato da un'app. */
+  const val StepFileText = "step.file_text"
+
+  /** F9.13: aspetta che finisca la domanda di prima nella stessa chat. */
+  const val StepQueued = "step.queued"
+
   // ── Il ragionamento ─────────────────────────────────────────────────────────────────────────────────────────
 
   private val ThinkingIt = listOf(
@@ -309,6 +321,10 @@ object AiStatusPhrases {
     Domain(StepWrite, "write", emptyList(), Lines("Scrivo la risposta"), Lines("Writing the answer")),
     Domain(StepSearchTools, "search", emptyList(), Lines("Cerco lo strumento giusto"), Lines("Finding the right tool")),
     Domain(StepDeep, "thinking", emptyList(), Lines("Ci penso più a fondo"), Lines("Thinking it through more deeply")),
+    Domain(StepFile, "page", emptyList(), Lines("Leggo il file"), Lines("Reading the file")),
+    Domain(StepFilePhoto, "image", emptyList(), Lines("Guardo la foto"), Lines("Looking at the photo")),
+    Domain(StepFileText, "page", emptyList(), Lines("Leggo il testo del documento"), Lines("Reading the document's text")),
+    Domain(StepQueued, "time", emptyList(), Lines("Aspetto la domanda di prima"), Lines("Waiting for the previous question")),
   ).associateBy { it.id }
 
   /**

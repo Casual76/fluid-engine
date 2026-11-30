@@ -166,7 +166,8 @@ class GalleryActivity : ComponentActivity() {
       // il tema chiaro serve per giudicare il bordo del vetro che si trasforma.
       var settings by remember { mutableStateOf(launch.settings()) }
       var glassMotionLight by rememberSaveable { mutableStateOf(false) }
-      val nav = remember { GalleryNav(launch.stack()) }
+      // R10-A: la pila si salva (`GalleryNav.Saver`): dopo una ricreazione vera la galleria torna dov'era, non dagli extra.
+      val nav = rememberSaveable(saver = GalleryNav.Saver) { GalleryNav(launch.stack()) }
       val matrix = remember { launch.matrix() }
       val glass = rememberGalleryGlassSwitches(glassLaunch)
       // F8.11: la memoria della prima volta nel file dell'engine (il benvenuto visto, i permessi gia' chiesti).

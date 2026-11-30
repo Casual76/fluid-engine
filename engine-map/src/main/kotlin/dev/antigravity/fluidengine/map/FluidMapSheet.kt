@@ -197,7 +197,10 @@ object FluidMapPlaceTags {
  *
  * **Le etichette non si spezzano mai.** Se una non sta accanto alla sua icona (i tre tasti sul telefono), in tutti e tre
  * l'icona sale e l'etichetta le sta sotto, su una riga, come in Mappe ([FluidButtonLabelPlacement.Below]); sul tablet
- * restano accanto. Fino alla F8.26b sul telefono si leggeva «Indicaz|ioni» e «Condiv|idi».
+ * restano accanto. Fino alla F8.26b sul telefono si leggeva «Indicaz|ioni» e «Condiv|idi». Se nemmeno sotto l'icona una
+ * parola sta (il testo di sistema al 200% su un telefono: fino alla R10 «Indicazi…», con la scritta sulla curva della
+ * capsula), i tre tasti vanno uno sotto l'altro, a tutta larghezza, con l'etichetta accanto all'icona
+ * ([FluidButtonLabelPlacement.Stacked], R10-A); lì «Copia» dice per intero «Copia coordinate» (R10-A2).
  *
  * Ogni tasto si puo' sostituire (l'app ha il suo navigatore o il suo foglio di condivisione).
  */
@@ -228,11 +231,18 @@ fun FluidMapPlaceCard(
         listOf(labels.directions, labels.share, labels.copyShort),
         buttonWidth = (maxWidth - FluidMapSheetDefaults.ActionGap * 2) / 3,
       )
-      Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FluidMapSheetDefaults.ActionGap)) {
+      val copy = {
+        if (onCopy != null) onCopy() else FluidMapActions.copyCoordinates(context, place)
+        copied = true
+      }
+      // R10-A: col testo grande (200% su un telefono) nemmeno sotto l'icona le parole stanno nei tre tasti: i tasti vanno
+      // uno sotto l'altro, a tutta larghezza, con l'etichetta accanto all'icona (`FluidButtonLabelPlacement.Stacked`).
+      val stacked = placement == FluidButtonLabelPlacement.Stacked
+      val actions: @Composable (Modifier) -> Unit = { each ->
         FluidButton(
           text = labels.directions,
           onClick = { onDirections?.invoke() ?: FluidMapActions.directions(context, place) },
-          modifier = Modifier.weight(1f).testTag(FluidMapPlaceTags.Directions),
+          modifier = each.testTag(FluidMapPlaceTags.Directions),
           style = FluidButtonStyle.Filled,
           fillWidth = true,
           labelPlacement = placement,
@@ -241,21 +251,17 @@ fun FluidMapPlaceCard(
         FluidButton(
           text = labels.share,
           onClick = { onShare?.invoke() ?: FluidMapActions.share(context, place, labels) },
-          modifier = Modifier.weight(1f).testTag(FluidMapPlaceTags.Share),
+          modifier = each.testTag(FluidMapPlaceTags.Share),
           style = FluidButtonStyle.Tinted,
           fillWidth = true,
           labelPlacement = placement,
           leading = { FluidIcon(FluidIcons.IosShare, contentDescription = null) },
         )
-        val copy = {
-          if (onCopy != null) onCopy() else FluidMapActions.copyCoordinates(context, place)
-          copied = true
-        }
         FluidButton(
-          text = labels.copyShort,
+          // R10-A2: in colonna c'è posto per «Copia coordinate» per intero; in fila, un terzo della riga, resta «Copia».
+          text = if (stacked) labels.copyCoordinates else labels.copyShort,
           onClick = copy,
-          modifier = Modifier
-            .weight(1f)
+          modifier = each
             .testTag(FluidMapPlaceTags.Copy)
             // TalkBack dice solo «Copia coordinate»: la scritta corta sul tasto non si aggiunge (prima: «Copia coordinate, Copia»).
             .clearAndSetSemantics {
@@ -268,6 +274,15 @@ fun FluidMapPlaceCard(
           labelPlacement = placement,
           leading = { FluidIcon(FluidIcons.ContentCopy, contentDescription = null) },
         )
+      }
+      if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FluidMapSheetDefaults.ActionGap)) {
+          actions(Modifier.fillMaxWidth())
+        }
+      } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FluidMapSheetDefaults.ActionGap)) {
+          actions(Modifier.weight(1f))
+        }
       }
     }
     Text(

@@ -424,7 +424,16 @@ alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `ha
 **Gli allegati con l'anteprima** (`FluidComposerAttachment`, F6B.16; Alessio, 23 novembre 2026: «voglio anche le anteprime
 delle foto caricate»). Nel vassoio un allegato è un riquadro alto 64 dp (`FluidComposerAttachmentDefaults.Height`, a occhio:
 a 40 dp, l'altezza della pillola, una foto ritagliata non si riconosce): con `FluidComposerAttachmentStyle.Photo` la foto
-riempie il riquadro, ritagliata, senza scritta (il nome lo legge TalkBack) e con la X in un cerchio scuro nell'angolo; con
+riempie il riquadro senza scritta (il nome lo legge TalkBack) e con la X in un cerchio scuro nell'angolo. **Una foto si vede
+nelle sue proporzioni** (F8.34, 29/11/2026) se l'app le passa in `aspectRatio` (larghezza su altezza): alta 64 dp, larga fra
+48 e 128 (`FluidComposerAttachmentDefaults.MinPhotoAspect` 0,75 e `MaxPhotoAspect` 2, a occhio), intera; oltre si ritaglia
+a quei limiti. Sul Tab S9 la foto del razzo (3:2) ritagliata nel quadrato «sembrava schiacciata». L'app le sa prima della
+miniatura (le misure del file, MediaStore): passarle subito evita che il riquadro nasca quadrato e si allarghi quando
+arriva l'anteprima (e che l'ultimo allegato, appena portato in vista, esca di nuovo dal vassoio); la miniatura conviene
+chiederla grande quanto il lato lungo. Senza `aspectRatio` la foto resta il quadrato ritagliato di prima. **Il raggio è
+concentrico al campo** (F8.34): nel vassoio del campo un allegato sta a 16 dp dal bordo, sopra e di lato, e il riquadro ha
+26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, prima i 12 dei controlli); l'anteprima di un file, a 6 dp dal
+bordo del riquadro, 10 − 6 = 4 dp. Con
 `File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X in fondo. L'anteprima la dà l'app
 (`preview`): il composer non legge file; con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` con la sua cache
 (`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. **Il tocco sul
@@ -523,3 +532,31 @@ trascrive (`fluidComposerShowsVoiceLine`). `FluidPageContextStringsTest`: le par
 | `FluidAssistantStatusRow.kt` | il lavoro di PampAI nelle app (R4): `FluidAssistantReasoning`, `FluidAssistantReasoningStrings`, `FluidAssistantStatusRow`, le chiavi delle prove |
 | `FluidComposerInField.kt` | il composer nuovo dentro il campo: `fluidAssistantField`, il tasto a destra, l'alone e il suo profilo (F6B.7) |
 | `../markdown/FluidAssistantMarkdown.kt` | `FluidAssistantMarkdownOptions` |
+
+## Il consiglio sui modelli: `FluidModelTipCard` (4.0, F9.12)
+
+Una volta sola, sotto una risposta finita, mai mentre Aria scrive (scelta di Alessio del 29/11, domanda 4): «Un consiglio» con la forma della scheda
+«Vuoi che lo ricordi?» della memoria, «Scegli» e «No, grazie». `FluidModelTip.shouldShow(choice, answers)` dice quando: la persona non ha mai scelto
+(`AiModelStyleChoice.chosen`), il consiglio non e' gia' comparso (`tipShown`), e almeno `FluidModelTip.MIN_ANSWERS` (5) risposte. `rotating` sceglie la
+frase: i gratuiti che cambiano a ogni domanda (`openrouter/free`, `FluidModelTip.rotating`) o i modelli scelti da Aria. L'app segna `tipShown` quando la
+mostra (`AiSettingsStore.setModelStyle`), e «Scegli» apre la scelta guidata (`FluidAiStyleGuide`) in un foglio dal basso.
+
+Il chip del modello nel composer usa il nome umano: `FluidModelWords.name(provider, model, catalogue)` («Gratuiti a rotazione», «Qwen 3.8 27B»), mai
+`servizio / codice`.
+
+## Il file ad Aria: `FluidAssistFileDisclosure`, `FluidAssistPagesPill`, `FluidAssistToolsNotice`, `FluidAssistFileModelSwitch` (4.0, F9.13)
+
+I pezzi di interfaccia del file aperto che va ad Aria (il contratto in [ai-bridge.md](ai-bridge.md), «Il file aperto e una
+chat»). Non dipendono da `engine-ai-bridge`: prendono numeri e parole semplici, che l'app prende dalle capacita' annunciate
+da PampAI (`AiAssistFilePlan`, `AiAssistFileCapabilities`), mai scritti a mano. Ognuno e' **un nodo per TalkBack** con le
+sue azioni. Le parole: `FluidAssistFileStrings` (italiano di serie, `english()`).
+
+| pezzo | dove | cosa |
+|---|---|---|
+| `FluidAssistFileDisclosure(facts)` | il campo del visore | «Cosa vede Aria»: il file e il peso («peso non noto»), la forma e le pagine (o i caratteri del testo), il costo a parole, che va al fornitore, quanto resta in PampAI (`keepDays` dall'ultima domanda), che in PampAI gli strumenti partono spenti, che Aria non vede altro. `FluidAssistFileFacts` e' il fatto; `fluidAssistFileLines` le righe (le stesse di TalkBack) |
+| `FluidAssistPagesPill(pages, pageCount, onChange)` | il campo, per un PDF lungo | «Pagine 1–40 · cambia»; il tocco apre il foglio delle pagine dell'app |
+| `FluidAssistToolsNotice(appName, toolsOn, onToolsChange)` | in cima a una chat nata da un file, in PampAI | spenti di serie con **Accendi gli strumenti**; accesi, la frase delle conferme e **Spegni** (§ 10.2) |
+| `FluidAssistFileModelSwitch(reason, ...)` | la card quando il modello cambia | **con il nome** (`modelName`, in PampAI): «<modello> non legge questo PDF così com'è» con **Torna a <modello di prima>** e «Per mandarlo come testo, chiedi da <app>»; **senza** (dal visore, le app non ricevono nomi): la frase di Aria con **Mandalo come testo** o **Scegli le pagine** e **Apri PampAI**. `FluidAssistSwitchReason`: `NeedsText`, `NoReader`, `Pages` |
+
+Provati in `F9p13AssistFileUiTest` (Robolectric, telefono, chiaro e scuro: un nodo per pezzo, le azioni, i numeri passati,
+il nome del modello solo in PampAI) e in `FluidEnglishStringsTest`. Le catture con la galleria: `F9p13AssistFilesUiTest`.

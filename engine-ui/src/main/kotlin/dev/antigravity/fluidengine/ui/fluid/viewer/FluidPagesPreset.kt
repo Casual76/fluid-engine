@@ -59,6 +59,9 @@ import dev.antigravity.fluidengine.ui.fluid.icons.GridView
 import dev.antigravity.fluidengine.ui.fluid.icons.PlayArrow
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.flow.drop
@@ -104,6 +107,28 @@ data class FluidPagesPresetStrings(
   val scrubber: String = "Scorri il documento",
   /** F8.18 · La capsula che riprende da una posizione salvata quando il file era diverso. */
   val resume: FluidViewerResumeStrings = FluidViewerResumeStrings(),
+  /** F8.31 · La richiesta della password di un documento chiuso ([FluidPagePassword]). */
+  val passwordTitle: String = "Documento protetto",
+  val passwordMessage: String = "Questo documento è protetto da una password.",
+  val passwordMessageFor: (name: String) -> String = { "«$it» è protetto da una password." },
+  val password: String = "Password",
+  val unlock: String = "Apri",
+  val passwordWrong: String = "Password non corretta. Riprova.",
+  val passwordFailed: String = "Non riesco ad aprirlo.",
+  /** F8.31 · L'indice del documento ([FluidPageOutline]), in «•••» e nel suo foglio. */
+  val outline: String = "Indice",
+  val outlineEntry: (title: String, page: Int) -> String = { title, page -> "$title, pagina $page" },
+  val outlineUntitled: String = "Senza titolo",
+  /** F8.31 · I collegamenti della pagina ([FluidPageLinks]) per TalkBack. */
+  val linkToPage: (page: Int) -> String = { "Vai a pagina $it" },
+  val linkExternal: (host: String) -> String = { "Collegamento: $it" },
+  /** F8.31 · La selezione del testo ([FluidPageText]) e la copia. */
+  val copy: String = "Copia",
+  val selectAll: String = "Seleziona tutto",
+  val selectionStart: String = "Inizio della selezione",
+  val selectionEnd: String = "Fine della selezione",
+  val copyPageText: String = "Copia il testo della pagina",
+  val copyText: String = "Copia il testo",
 )
 
 /**
@@ -123,6 +148,15 @@ fun FluidPagesPreset(
   val entrance = awaitViewerEntrance()
   val count = source.count.coerceAtLeast(0)
   val surface = MaterialTheme.colorScheme.surface
+  // F8.31: un documento chiuso da una password chiede la password al posto delle pagine (e non «Nessuna pagina»).
+  val lock = source as? FluidPagePassword
+  if (lock != null && lock.locked) {
+    val placed = if (entrance != null) Modifier.onPlaced { entrance.placed() } else Modifier
+    Box(modifier.fillMaxSize().then(placed).then(if (LocalViewerPage.current == null) Modifier.background(surface) else Modifier)) {
+      ViewerPagesPassword(lock, LocalViewerInfo.current?.file?.name, strings)
+    }
+    return
+  }
   if (count == 0) {
     val placed = if (entrance != null && source.countFinal) Modifier.onPlaced { entrance.placed() } else Modifier
     Box(modifier.fillMaxSize().then(placed).then(if (LocalViewerPage.current == null) Modifier.background(surface) else Modifier),
@@ -209,6 +243,20 @@ fun FluidPagesPreset(
     val stale = resume?.stale?.takeIf { !resumeUsed && it.page in 0 until count }
     var showingNotes by rememberSaveable { mutableStateOf(false) }
     val notes = source as? FluidPageNotes
+    // F8.31: le capacità del documento vero (il PDF di engine-viewer-pdf): l'indice, il testo, i collegamenti.
+    val outlineSource = source as? FluidPageOutline
+    val outline by produceState(emptyList<FluidPageOutlineItem>(), outlineSource) {
+      value = try { outlineSource?.outline().orEmpty() } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { emptyList() }
+    }
+    var showingOutline by rememberSaveable { mutableStateOf(false) }
+    val textSource = source as? FluidPageText
+    val linkSource = source as? FluidPageLinks
+    val selection = remember(source) { ViewerTextSelection() }
+    if (selection.active && active) FluidSelectionBackEffect(enabled = true) { selection.clear() }
+    LaunchedEffect(active) { if (!active) selection.clear() }
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     ViewerPresetToolbar {
       if (searchPages != null && finding) search(FluidSearchSpec.findInPage(query, { query = it },
         FluidSearchNavigation(cursor, hits.size,
@@ -234,6 +282,15 @@ fun FluidPagesPreset(
             add(FluidContextAction(if (slides) strings.goToSlide else strings.goToPage) { goingTo = true })
             add(FluidContextAction(strings.pageThumbnails, icon = FluidIcons.GridView) { thumbnails = true })
           }
+          if (outline.isNotEmpty()) add(FluidContextAction(strings.outline) { showingOutline = true })
+          if (textSource != null) add(FluidContextAction(strings.copyText) {
+            scope.launch {
+              try {
+                textSource.documentText(count, FluidTextPresetDefaults.CopyTextMaxChars)?.takeIf { it.isNotEmpty() }
+                  ?.let { clipboard.setText(AnnotatedString(it)) }
+              } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            }
+          })
           if (slides && notes?.hasNotes == true) add(FluidContextAction(strings.speakerNotes, icon = FluidIcons.Description) {
             showingNotes = true
           })
@@ -294,6 +351,17 @@ fun FluidPagesPreset(
         val pageWidth = (column - margin * 2).coerceAtLeast(1.dp) * scale
         val edge = maxOf(margin, (maxWidth - column) / 2 + margin)
         val pixelWidth = with(LocalDensity.current) { pageWidth.roundToPx() }
+        // F8.31: un collegamento interno porta alla sua pagina, e al punto della pagina se il documento lo dice.
+        val goTo: (Int, Float?) -> Unit = { page, top ->
+          scope.launch {
+            val offset = if (top == null) 0 else try {
+              val size = cache.measure(page)
+              (top.coerceIn(0f, 1f) * pixelWidth * size.height / size.width).roundToInt()
+            } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { 0 }
+            pages.requestScrollToItem(page, offset)
+            selectedPage = page
+          }
+        }
         LaunchedEffect(match, pixelWidth) {
           if (match != null) {
             val bounds = match.bounds.firstOrNull()
@@ -347,7 +415,8 @@ fun FluidPagesPreset(
               val onScreen by remember(pages, index) { derivedStateOf { viewerPageOnScreen(pages, index) } }
               ViewerPage(cache, index, pixelWidth, preview, false, strings, strings.page(index + 1, count),
                 match?.takeIf { finding && it.page == index }, entrance = entrance.takeIf { index == pages.firstVisibleItemIndex },
-                onScreen = onScreen, signals = pageSignals, overlays = cache.overlays, settled = !preview && active)
+                onScreen = onScreen, signals = pageSignals, overlays = cache.overlays, settled = !preview && active,
+                features = ViewerPageFeatures(textSource, linkSource, selection, count, goTo))
             }
           }
         }
@@ -364,6 +433,12 @@ fun FluidPagesPreset(
             pages.requestScrollToItem(number - 1)
             selectedPage = number - 1
           }, onDismiss = { goingTo = false }, go = strings.go, cancel = strings.cancel)
+        if (outlineSource != null) ViewerOutlineSheet(showingOutline, outline, count, strings,
+          onGo = { page ->
+            pages.requestScrollToItem(page)
+            selectedPage = page
+            showingOutline = false
+          }, onDismiss = { showingOutline = false })
         if (notes != null) FluidGlassSheet(visible = showingNotes, onDismissRequest = { showingNotes = false },
           paneTitle = strings.speakerNotes, detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large)) {
           Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(FluidScreenDefaults.HorizontalPadding),
@@ -506,6 +581,7 @@ private fun ViewerPage(
   strings: FluidPagesPresetStrings, description: String?, match: FluidViewerPageMatch? = null,
   entrance: ViewerEntranceClaim? = null, onScreen: Boolean = true, signals: ViewerPageSignals,
   overlays: FluidPageOverlays? = null, settled: Boolean = false,
+  features: ViewerPageFeatures? = null,
 ) {
   val visible = signals.uiVisible.value && (onScreen || signals.prefetchAllowed.value)
   val owners = remember(cache, index, visible, onScreen) { ViewerPageReaders() }
@@ -570,6 +646,8 @@ private fun ViewerPage(
       }, contentScale = ContentScale.Fit)
       // F8.17: il disegno della sorgente sopra la pagina (le righe riconosciute), nelle coordinate della pagina.
       overlays?.PageOverlay(index, settled && onScreen)
+      // F8.31: il testo vero (selezione, copia, TalkBack) e i collegamenti, chiesti alla prima sosta sulla pagina.
+      if (features != null) ViewerPageFeatureLayers(cache, index, features, strings, settled && onScreen)
     } else if (!thumbnail && !waiting && (!preview || failed)) {
       // F7.22: mentre la lista corre o salta la pagina che aspetta è solo carta, come in Anteprima: niente scritta che
       // entra e esce a ogni pagina (e niente testo da comporre e misurare per ognuna). A lista ferma torna «Caricamento».

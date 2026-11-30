@@ -4,11 +4,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareIntents
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileActions
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoAction
 
@@ -37,12 +39,21 @@ data class FluidViewerFileCommands(
    * l'indirizzo del file quando non è un `file://`, che Android non lascia uscire dall'app.
    */
   val shareableUri: ((FluidViewerFile) -> Uri?)? = null,
+  /**
+   * F8.30 · L'avviso di «Apri con…» di serie quando nessun'altra app apre il file: questa app non compare mai nel
+   * selettore ([FluidOpenWith]), e un selettore vuoto non parte. F8.30b: l'avviso è la notifica di vetro dell'engine
+   * (`rememberFluidNoOtherAppNotice`, col nome del file), il `Toast` solo se l'app non ha la notifica.
+   */
+  val noOtherApp: String = FluidOpenWith.NoOtherAppNotice,
 )
 
 /**
  * F6C.19 · Le voci del menu del file per la pagina [index]:
  * - **Condividi** e **Apri con…**: le callback di [rememberFluidViewerFiles] se l'app le dà, altrimenti l'engine col
- *   selettore di sistema (`ACTION_SEND` e `ACTION_VIEW`) sull'indirizzo che si può dare alle altre app;
+ *   selettore di sistema (`ACTION_SEND` e `ACTION_VIEW`) sull'indirizzo che si può dare alle altre app, **senza questa
+ *   app** (F8.30, E-04 di Pampa Archive: un'app che è il visore predefinito di un tipo non riapre sé stessa); se nessun'altra
+ *   app apre il file, l'avviso [FluidViewerFileCommands.noOtherApp] al posto di un selettore vuoto ([FluidOpenWith]),
+ *   con la notifica di vetro dell'engine (F8.30b);
  * - **Copia**: il file negli appunti (`ClipData.newUri`), con lo stesso indirizzo;
  * - **il foglio di condivisione** del foglio del visore (`shareItem`, con «Apri nell'app predefinita»): solo se l'app non
  *   dà il suo `share`, che altrimenti è quello del tasto in alto a destra (R5);
@@ -55,12 +66,13 @@ data class FluidViewerFileCommands(
 fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands = FluidViewerFileCommands()): FluidViewerFileActions? {
   val file = files.getOrNull(index) ?: return null
   val context = LocalContext.current
+  val notice = rememberFluidNoOtherAppNotice(commands.noOtherApp)
   val address = commands.shareableUri?.invoke(file) ?: file.uri.takeIf { fluidViewerUriLeavesApp(it) }
   val appShare = share
   val appOpenWith = openWith
   return FluidViewerFileActions(
     share = appShare?.let { { it(file) } } ?: address?.let { { fluidShareViewerFile(context, file, it) } },
-    openWith = appOpenWith?.let { { it(file) } } ?: address?.let { { fluidOpenViewerFileWith(context, file, it) } },
+    openWith = appOpenWith?.let { { it(file) } } ?: address?.let { { fluidOpenViewerFileWith(context, file, it, onNoOtherApp = { notice(file.name) }) } },
     copy = address?.let { { fluidCopyViewerFile(context, file, it) } },
     rename = commands.rename?.let { { it(file) } },
     move = commands.move?.let { { it(file) } },
@@ -88,18 +100,26 @@ internal fun fluidViewerShareItem(file: FluidViewerFile, address: Uri?): FluidSh
 internal fun fluidViewerUriLeavesApp(uri: Uri): Boolean =
   uri.scheme == ContentResolver.SCHEME_CONTENT || uri.scheme == ContentResolver.SCHEME_ANDROID_RESOURCE
 
-private fun fluidShareViewerFile(context: Context, file: FluidViewerFile, uri: Uri) {
-  val send = Intent(Intent.ACTION_SEND).setType(file.mimeType ?: "application/octet-stream")
-    .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-  // Il permesso di lettura arriva all'app scelta nel selettore solo se l'indirizzo sta anche nella ClipData.
-  send.clipData = ClipData.newRawUri(file.name, uri)
-  context.startActivity(Intent.createChooser(send, file.name))
+/**
+ * «Condividi» di serie: il foglio di Android col file ([FluidShareIntents.chooser]), col permesso di lettura e **senza le
+ * attività di questa app** che ricevono una condivisione (F8.30: prima il selettore le mostrava).
+ */
+internal fun fluidShareViewerFile(context: Context, file: FluidViewerFile, uri: Uri) {
+  val item = FluidShareItem.file(uri, file.name, file.mimeType ?: "application/octet-stream", sizeBytes = file.sizeBytes)
+  context.startActivity(FluidShareIntents.chooser(context, item, file.name))
 }
 
-private fun fluidOpenViewerFileWith(context: Context, file: FluidViewerFile, uri: Uri) {
-  val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, file.mimeType ?: "*/*")
-    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-  context.startActivity(Intent.createChooser(view, file.name))
+/**
+ * «Apri con…» di serie: il selettore senza questa app, o [onNoOtherApp] se nessun'altra app apre il file (F8.30; nel menu
+ * la notifica dell'engine, F8.30b; di serie il ripiego, il `Toast`).
+ */
+internal fun fluidOpenViewerFileWith(
+  context: Context,
+  file: FluidViewerFile,
+  uri: Uri,
+  onNoOtherApp: () -> Unit = { FluidOpenWith.showNoOtherApp(context) },
+) {
+  FluidOpenWith.openWith(context, uri, file.mimeType, file.name, onNoOtherApp = onNoOtherApp)
 }
 
 /** Il file negli appunti, come «Copia» in File di iOS: un'altra app lo incolla. Android 13+ mostra la sua conferma. */

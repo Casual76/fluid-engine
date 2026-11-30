@@ -94,6 +94,7 @@ table_chart                   # engine, 1 app, 2 usi
 text_format                   # engine, 2 usi
 tune pieno                    # galleria, 6 app, 17 usi; tab bar
 undo                          # engine, 1 app, 4 usi
+unarchive                     # engine: l'operazione «Estrai» dei trasferimenti (F8.33)
 unfold_more                   # engine, 1 app, 3 usi
 video_file                    # engine, 1 app, 2 usi
 visibility                    # engine, 2 app, 10 usi

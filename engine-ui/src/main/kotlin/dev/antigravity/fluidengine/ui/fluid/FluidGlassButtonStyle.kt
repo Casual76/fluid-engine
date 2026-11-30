@@ -143,8 +143,10 @@ class FluidGlassButtonStyle private constructor(
 enum class FluidButtonSizing { Fitted, Flexible }
 
 /**
- * La taglia dei tasti di vetro di questo punto dell'albero (`controlSize` di SwiftUI): un [FluidGlassIconButton] o un
- * [FluidGlassButton] senza `size` prende questa. Di serie [FluidGlassSize.Regular].
+ * La taglia dei tasti di questo punto dell'albero (`controlSize` di SwiftUI): un [FluidGlassIconButton] o un
+ * [FluidGlassButton] senza `size` prende questa, e dalla 4.0 (R10-A2, una scala sola) anche un [FluidButton] pieno, tinto
+ * o rosso, con la sua taglia corrispondente ([FluidButtonDefaults.sizeFor]: Compact → piccolo, Regular → medio, Large →
+ * grande). Di serie [FluidGlassSize.Regular].
  *
  * **Perche' esiste.** Una barra di tasti `Compact` (la riga di un composer) doveva scrivere la taglia su ogni tasto, e
  * un tasto aggiunto dopo tornava `Regular`. Fornita una volta, vale per tutti i tasti dentro; e l'icona di ciascuno

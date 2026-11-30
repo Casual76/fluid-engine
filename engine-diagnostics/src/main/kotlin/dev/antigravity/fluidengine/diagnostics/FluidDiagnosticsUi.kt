@@ -119,7 +119,9 @@ data class FluidDiagnosticsLabels(
   },
   val kindFrames: (page: String) -> String = { "Fotogrammi di «$it»" },
   val framesDetail: (frames: Long, slow: Long, hangs: Long) -> String = { frames, slow, hangs ->
-    "$frames fotogrammi, $slow lenti" + if (hangs > 0) ", $hangs blocchi" else ""
+    // F8.35c: col singolare per 1 («1 fotogramma, 1 lento, 1 blocco»).
+    "${if (frames == 1L) "1 fotogramma" else "$frames fotogrammi"}, ${if (slow == 1L) "1 lento" else "$slow lenti"}" +
+      if (hangs > 0) ", ${if (hangs == 1L) "1 blocco" else "$hangs blocchi"}" else ""
   },
   val notSharedFootnote: String = "Non condividi: niente si raccoglie e niente parte.",
 ) {
@@ -171,7 +173,10 @@ data class FluidDiagnosticsLabels(
         }
       },
       kindFrames = { "Frames of “$it”" },
-      framesDetail = { frames, slow, hangs -> "$frames frames, $slow slow" + if (hangs > 0) ", $hangs hangs" else "" },
+      framesDetail = { frames, slow, hangs ->
+        "${if (frames == 1L) "1 frame" else "$frames frames"}, $slow slow" +
+          if (hangs > 0) ", ${if (hangs == 1L) "1 hang" else "$hangs hangs"}" else ""
+      },
       notSharedFootnote = "Not sharing: nothing is collected and nothing is sent.",
     )
   }

@@ -56,6 +56,25 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `companion object`
     - `const val DAY_MILLIS`
 
+## `engine-ai/ai/keys/AiModelStyle.kt`
+
+- `enum class AiModelStyle` — Lo stile di Aria (4.0, F9.12; scelta di Alessio del 29/11, strada B): **decide i modelli di tutti i compiti** di un servizio, cosi' la persona sceglie con parole sue invece che fra nomi di modelli.
+- `data class AiModelStyleChoice(val style: AiModelStyle = AiModelStyle.BALANCED, val freeOnly: Boolean = true, val mediaOften: Boolean = false, val chosenAtMillis: Long? = null, val tipShown: Boolean = false)` — La scelta della persona (4.0, F9.12): lo stile e le due domande della scelta guidata.
+  - `val chosen: Boolean get()` — La persona ha scelto almeno una volta.
+- `data class AiModelPlan(val chat: String?, val deep: String?, val router: String?, val thinking: ThinkingLevel)` — I modelli di uno stile su un servizio. [deep] e' il modello delle domande difficili, delle foto e dei documenti (uguale a [chat] quando la chat fa anche quello); [router] quello «dietro le quinte» (capire cosa serve, riassumere): sempre l'automatico del servizio. Null dove non c'e' un catalogo da cui scegliere (OpenRouter prima della verifica).
+- `object AiModelStyles` — Le regole degli stili (4.0, F9.12): pure, provate in `AiModelStylesTest`.
+  - `const val OPENROUTER_FAST` — Su OpenRouter, il gratuito svelto che si preferisce per «Svelta» (3 miliardi di parametri attivi).
+  - `const val GROQ_ACCURATE` — Su Groq, il modello piu' capace per «Accurata» quando c'e'.
+  - `fun thinking(style: AiModelStyle): ThinkingLevel` — Il ragionamento di uno stile.
+  - `fun sees(provider: ProviderId, model: ModelInfo): Boolean` — Il modello vede le immagini: dal catalogo, o dal nome.
+  - `fun candidates(provider: ProviderId, catalogue: ModelCatalogue?, freeOnly: Boolean): List<ModelInfo>?` — I modelli fra cui uno stile sceglie: con gli strumenti, non da evitare, e su OpenRouter con «solo gratuiti» i `:free`.
+  - `fun plan(provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice): AiModelPlan` — Il piano di [choice] (lo stile e le due domande) su [provider], dal suo catalogo.
+  - `fun current(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): AiModelStyle?` — Lo stile che i modelli salvati di [provider] seguono ancora: prima quello scelto, poi gli altri; null = «Su misura» (la persona ha cambiato un compito a mano, o il catalogo e' cambiato). Contano la chat e le domande difficili: «dietro le quinte» ha il suo «Automatico».
+  - `fun matches(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice): Boolean` — I modelli salvati di [provider] sono quelli del piano di [choice].
+  - `fun routerIsAutomatic(settings: AiSettings, provider: ProviderId, catalogue: ModelCatalogue?): Boolean` — «Dietro le quinte» e' sull'automatico: il modello del router e' quello che sceglierebbe l'engine.
+  - `fun recommended(provider: ProviderId, catalogue: ModelCatalogue?, tier: ModelTier, choice: AiModelStyleChoice, limit: Int = 3): List<ModelInfo>` — Fino a tre modelli consigliati per un compito ([tier]) su [provider], in ordine: quelli che gli stili scelgono per quel compito, poi i migliori del catalogo. Per il foglio «Per conversare», «Per le domande difficili».
+- `suspend fun AiSettingsStore.applyModelStyle(choice: AiModelStyleChoice, catalogues: Map<ProviderId, ModelCatalogue>, providers: Collection<ProviderId>)` — Applica uno stile (4.0, F9.12): per ogni servizio di [providers] scrive i modelli del suo piano (chat, domande difficili, dietro le quinte), poi il ragionamento dello stile e la scelta. La chat e il router di serie di Groq non si scrivono (restano quelli del codice, come fa la verifica della chiave); il profondo si scrive sempre, anche quando e' la chat, perche' il riallineamento del catalogo non lo cambi.
+
 ## `engine-ai/ai/keys/AiSettingsStore.kt`
 
 - `enum class ThinkingLevel` — Quanto il modello deve pensare prima di rispondere: si mappa sui parametri di ogni provider.
@@ -78,7 +97,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun chatModel(provider: ProviderId): String?`
   - `fun sttModel(provider: ProviderId): String`
   - `fun classifierModel(provider: ProviderId): String?`
-- `data class AiSettings(val enabled: Boolean = false, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder, val chatModels: Map<ProviderId, String> = emptyMap(), val sttModels: Map<ProviderId, String> = emptyMap(), val classifierModels: Map<ProviderId, String> = emptyMap(), val deepModels: Map<ProviderId, String> = emptyMap(), val openRouterFallbacks: List<String> = emptyList(), val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val speakReplies: Boolean = false, val actionsEnabled: Boolean = false, val consentAcceptedAtMillis: Long? = null, val modelsRefreshedAt: Map<ProviderId, Long> = emptyMap(), val enabledChosen: Boolean = false, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE)` — Le impostazioni dell'assistente, gia' risolte coi default: chi le legge non ragiona sui null.
+- `data class AiSettings(val enabled: Boolean = false, val chatOrder: List<ProviderId> = ProviderId.defaultOrder, val sttOrder: List<ProviderId> = ProviderId.defaultOrder, val chatModels: Map<ProviderId, String> = emptyMap(), val sttModels: Map<ProviderId, String> = emptyMap(), val classifierModels: Map<ProviderId, String> = emptyMap(), val deepModels: Map<ProviderId, String> = emptyMap(), val openRouterFallbacks: List<String> = emptyList(), val openRouterDataPolicy: OpenRouterDataPolicy = OpenRouterDataPolicy.ACCOUNT, val thinking: ThinkingLevel = ThinkingLevel.MEDIUM, val speakReplies: Boolean = false, val actionsEnabled: Boolean = false, val consentAcceptedAtMillis: Long? = null, val modelsRefreshedAt: Map<ProviderId, Long> = emptyMap(), val enabledChosen: Boolean = false, val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE, val modelStyle: AiModelStyleChoice = AiModelStyleChoice())` — Le impostazioni dell'assistente, gia' risolte coi default: chi le legge non ragiona sui null.
   - `fun chatModel(provider: ProviderId): String?`
   - `fun sttModel(provider: ProviderId): String`
   - `fun classifierModel(provider: ProviderId): String?`
@@ -101,6 +120,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun setOpenRouterFallbacks(models: List<String>)`
   - `suspend fun setOpenRouterDataPolicy(policy: OpenRouterDataPolicy)`
   - `suspend fun setOpenRouterRouting(routing: OpenRouterRouting)` — L'interruttore «piu' affidabile / piu' economico» di OpenRouter (4.0, F9.10d).
+  - `suspend fun setModelStyle(choice: AiModelStyleChoice)` — Salva la scelta (4.0, F9.12) senza toccare i modelli: per applicare uno stile c'e' [applyModelStyle].
   - `suspend fun setThinking(level: ThinkingLevel)`
   - `suspend fun setSpeakReplies(speak: Boolean)`
   - `suspend fun setActionsEnabled(enabled: Boolean)`

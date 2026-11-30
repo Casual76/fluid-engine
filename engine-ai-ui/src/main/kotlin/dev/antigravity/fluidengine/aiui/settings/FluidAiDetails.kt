@@ -163,7 +163,7 @@ fun fluidRequestDetails(log: AiRequestLog, strings: FluidAiSettingsStrings, loca
     "${log.provider.label}${if (log.switchedTo.isNotEmpty()) " → ${log.switchedTo.joinToString(", ") { it.label }}" else ""} · ${log.models.values.distinct().joinToString(", ").ifEmpty { log.model }}"
   }
   return buildList {
-    add(fluidFormat(strings.recentSummary, who, log.steps, log.durationMillis / 1000))
+    add(fluidFormat(if (log.steps == 1) strings.recentSummaryOneStep else strings.recentSummary, who, log.steps, log.durationMillis / 1000))
     if (log.groups.isNotEmpty()) add(fluidFormat(strings.recentGroups, log.groups.joinToString(", ")))
     if (log.tools.isNotEmpty()) add(fluidFormat(strings.recentTools, log.tools.joinToString(", ") { "${it.name} ${it.millis} ms${if (it.ok) "" else " ✕"}" }))
     log.usage?.let { usage ->

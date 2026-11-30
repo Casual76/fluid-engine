@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import java.util.ArrayDeque
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 
@@ -29,6 +31,11 @@ import kotlinx.serialization.json.JsonObject
  * @param minTimeoutMillis / [maxTimeoutMillis] il tempo di una domanda, come lo tiene l'ospite.
  * @param flushMillis ogni quanto, al massimo, l'ospite manda i pezzi: 50 ms, un invio ogni tre fotogrammi a 60 Hz.
  * @param keepMillis quanto una domanda finita resta leggibile con `assist_poll`.
+ * @param fileOpenMillis F9.13: il tempo per **aprire** l'indirizzo di un file, dal permesso (60 s, a occhio, 29/11).
+ * @param fileStallMillis F9.13: il trasferimento **fermo**, nessun byte (15 s): tubo e sorgente si chiudono con un errore.
+ * @param fileTransferMillis F9.13: il tempo di **tutto** il trasferimento (120 s).
+ * @param fileKeepDays F9.13: i giorni della copia di PampAI **dall'ultima domanda** che ha dato il file al modello (30).
+ * @param sendIdMillis F9.13: quanto l'ospite ricorda un `sendId`, per il nuovo tentativo con lo stesso id (10 min).
  */
 data class AiAssistLimits(
   val maxInputChars: Int = 24_000,
@@ -40,6 +47,11 @@ data class AiAssistLimits(
   val maxTimeoutMillis: Long = 120_000L,
   val flushMillis: Long = 50L,
   val keepMillis: Long = 60_000L,
+  val fileOpenMillis: Long = 60_000L,
+  val fileStallMillis: Long = 15_000L,
+  val fileTransferMillis: Long = 120_000L,
+  val fileKeepDays: Int = AiAssistFileCapabilities.DefaultKeepDays,
+  val sendIdMillis: Long = 600_000L,
 )
 
 /** Dove l'ospite manda gli invii di una domanda (il canale di ritorno dell'app). Falso: l'app non c'e' piu'. */
@@ -77,7 +89,20 @@ internal fun interface AiAssistListener {
  * partire) l'ospite consegna a [history] un [AiAssistHistoryEntry], col testo di partenza e la risposta interi e senza le
  * righe della pagina. Le voci restano finche' l'utente non le toglie.
  *
- * @param wallClock l'ora delle voci della cronologia (millisecondi dell'epoca).
+ * @param wallClock l'ora delle voci della cronologia (millisecondi dell'epoca), e da F9.13 delle scadenze delle copie.
+ *
+ * **F9.13 · i file e le chat (protocollo 4).** Con [files] l'ospite parla anche la 4: un'app con l'ambito `file` manda
+ * il file aperto come allegato di una chat che resta in PampAI. L'ospite applica l'ordine dei controlli del § 12 della
+ * bozza **prima** di aprire qualunque indirizzo e di chiamare l'esecutore; legge l'indirizzo col cancello del file
+ * (tetti durante la lettura, byte in piu', fine del flusso e `checkError`, tipo dai primi byte, impronta, una scrittura);
+ * rende la chat pronta solo col file salvato; mette in fila le domande della stessa chat; ricorda il `sendId`; continua
+ * la risposta anche se l'app muore; controlla prima di ogni domanda che il modello legga la forma della chat; accetta i
+ * rimandi solo nei tre casi del § 8.4; rinnova la scadenza della copia a ogni domanda e la toglie 30 giorni dopo
+ * l'ultima. Dall'app **nessuno strumento**, qualunque cosa chieda.
+ *
+ * @param files le parti di PampAI per i file; null: solo la 3.
+ * @param log un registro di codici e conteggi (mai nomi di file, `chatId` o indirizzi, SEC-35); null: niente.
+ * @param io dove l'ospite legge gli indirizzi (letture bloccanti).
  */
 class AiAssistHost(
   private val executor: AiAssistExecutor,
@@ -89,10 +114,32 @@ class AiAssistHost(
   private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
   private val history: AiAssistHistory? = null,
   private val wallClock: () -> Long = { System.currentTimeMillis() },
+  val files: AiAssistFileHost? = null,
+  private val log: ((String) -> Unit)? = null,
+  private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
   private val lock = Any()
   private val sessions = LinkedHashMap<String, Session>()
   private val starts = HashMap<String, ArrayDeque<Long>>()
+
+  /** F9.13: i `sendId` visti, per il nuovo tentativo con lo stesso id (pacchetto|sendId → la domanda). */
+  private val sent = LinkedHashMap<String, Sent>()
+
+  private class Sent(val requestId: String, val chatId: String?, val atMillis: Long)
+
+  /**
+   * F9.13: la fila delle chat (§ 8.2). PampAI la usa anche per le domande scritte nella stessa chat, cosi' vanno una
+   * dopo l'altra con quelle dell'app.
+   */
+  val chatQueue: AiAssistChatQueue = AiAssistChatQueue()
+
+  /** F9.13: i giorni della copia di un file dall'ultima domanda (per il foglio del sì). */
+  val fileKeepDays: Int get() = limits.fileKeepDays
+
+  init {
+    // All'avvio di PampAI si puliscono le chat in attesa e i temporanei rimasti, e si tolgono le copie scadute (§ 8.1).
+    if (files != null) runCatching { sweepFiles(startup = true) }
+  }
 
   // ── per PampAI (le impostazioni) ──────────────────────────────────────────────────────────────────────────
 
@@ -117,7 +164,19 @@ class AiAssistHost(
     if (consent != AiAssistConsentState.Allowed) stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired)) { it.hasPage }
   }
 
-  /** Dimentica un'app: tutte e due le scelte tornano «da chiedere»; le sue domande in corso si fermano. */
+  /**
+   * F9.13: il sì per i file di un'app («Può mandare i file»). Toglierlo ferma le sue domande con un file in corso e
+   * blocca le domande **dall'app** nelle chat che ci sono (`consent_required`, `needs: ["file"]`). In PampAI la persona
+   * continua come vuole.
+   */
+  fun setFileConsent(packageName: String, consent: AiAssistConsentState) {
+    synchronized(lock) { consents.setFileConsent(packageName, consent) }
+    if (consent != AiAssistConsentState.Allowed) {
+      stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsFile))) { it.chatId != null }
+    }
+  }
+
+  /** Dimentica un'app: tutte le scelte tornano «da chiedere»; le sue domande in corso si fermano. */
   fun forget(packageName: String) {
     synchronized(lock) { consents.forget(packageName) }
     stopAll(packageName, AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsApp))) { true }
@@ -137,14 +196,18 @@ class AiAssistHost(
 
   // ── per il provider ───────────────────────────────────────────────────────────────────────────────────────
 
-  internal fun negotiate(request: JsonObject?): JsonObject = AiAssistProtocol.negotiate(request)
+  internal fun negotiate(request: JsonObject?): JsonObject = AiAssistProtocol.negotiate(request, files = files != null)
 
-  internal fun scope(caller: AiAssistCaller): JsonObject {
+  internal fun scope(caller: AiAssistCaller, request: JsonObject? = null): JsonObject {
     val entry = policy.entryFor(caller.packageName)
     // Un'app rifiutata o bloccata riceve solo questo: niente compiti, niente stato di PampAI.
     if (entry == null || blocked(caller.packageName)) return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NotAuthorized))
     val state = ready()
     val tasks = AiAssistTask.Kinds.filterTo(HashSet()) { kind -> AiAssistPolicy.scopeFor(kind)?.let { it in entry.scopes } == true }
+    val protocol = request?.get("protocol").let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() } ?: AiAssistProtocol.PROTOCOL
+    val v4 = protocol >= AiAssistProtocol.PROTOCOL_FILES && files != null
+    // F9.13: il blocco dei file, solo con la 4 e l'ambito `file`, per il modello della prossima domanda di quest'app.
+    val fileCaps = if (v4 && AiAssistPolicy.ScopeFile in entry.scopes) fileCapabilities(caller, null) else null
     return AiAssistProtocol.scopeResponse(
       tasks = tasks,
       tools = AiAssistPolicy.ScopeTools in entry.scopes,
@@ -153,12 +216,28 @@ class AiAssistHost(
       ready = state.ready,
       reason = state.reason?.let { AiAssistRedaction.reason(it) },
       app = consents.appConsent(caller.packageName),
+      protocol = if (v4) AiAssistProtocol.PROTOCOL_FILES else AiAssistProtocol.PROTOCOL,
+      files = fileCaps,
+    )
+  }
+
+  /** Le capacita' annunciate: quelle del modello (o le prudenti), col sì, `open` e i giorni dell'ospite. */
+  private fun fileCapabilities(caller: AiAssistCaller, chatId: String?): AiAssistFileCapabilities? {
+    val f = files ?: return null
+    val caps = runCatching { f.models.capabilities(caller, chatId) }.getOrNull()
+    return (caps ?: AiAssistFileCapabilities.textOnly()).copy(
+      version = AiAssistFileCapabilities.Version,
+      consent = consents.fileConsent(caller.packageName),
+      open = f.openActivity,
+      keepDays = limits.fileKeepDays,
     )
   }
 
   /** Una domanda: o `{requestId}` (e il lavoro parte), o `{error}`. */
   internal fun ask(caller: AiAssistCaller, request: JsonObject?, listener: AiAssistListener?): AskOutcome {
     prune()
+    // F9.13: una domanda con una chat o un file segue la strada della 4.
+    AiAssistProtocol.askOf(request)?.takeIf { it.v4 }?.let { return askChat(caller, it, listener) }
     refusal(caller, request)?.let { return AskOutcome(AiAssistProtocol.errorResponse(it), null) }
     val ask = AiAssistProtocol.askOf(request)!!
     val entry = policy.entryFor(caller.packageName)!!
@@ -228,16 +307,457 @@ class AiAssistHost(
     return AiAssistProtocol.cancelResponse(s?.let { stop(it, AiAssistError(AiAssistError.Cancelled)) } ?: false)
   }
 
-  /** Il canale di ritorno e' morto: l'app non c'e' piu', il lavoro si ferma. */
+  /**
+   * Il canale di ritorno e' morto: l'app non c'e' piu', il lavoro si ferma. F9.13: **non** una domanda di una chat, che
+   * finisce la risposta e la salva (§ 2.6); la fermano solo Ferma, la revoca, il blocco o il tempo.
+   */
   internal fun callerGone(requestId: String) {
     val s = synchronized(lock) { sessions[requestId] } ?: return
     synchronized(lock) { s.listener = null }
+    if (s.chatId != null) { note("chiamante sparito: la chat continua"); return }
     stop(s, AiAssistError(AiAssistError.Cancelled))
+  }
+
+  /**
+   * F9.13 · `assist_chat`: una chat vista dall'app proprietaria. Un'app fuori tabella, bloccata o senza l'ambito `file`
+   * riceve solo `not_authorized`; una chat d'altri, tolta o mai pronta e' come se non ci fosse.
+   */
+  internal fun chat(caller: AiAssistCaller, request: JsonObject?): JsonObject {
+    val entry = policy.entryFor(caller.packageName)
+    if (entry == null || blocked(caller.packageName) || AiAssistPolicy.ScopeFile !in entry.scopes) {
+      return AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NotAuthorized))
+    }
+    val f = files ?: return AiAssistProtocol.chatResponse(AiAssistChatInfo(false))
+    val id = request?.get("chatId").let { (it as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content }
+    val record = ownedChat(caller.packageName, id) ?: return AiAssistProtocol.chatResponse(AiAssistChatInfo(false))
+    val fresh = expireIfDue(f, record)
+    return AiAssistProtocol.chatResponse(
+      AiAssistChatInfo(
+        exists = true,
+        filePresent = fresh.file != null,
+        fileUntilMillis = fresh.file?.untilMillis,
+        questions = fresh.questions,
+        lastAtMillis = fresh.lastAtMillis,
+        last = fresh.last,
+      ),
+    )
+  }
+
+  /**
+   * F9.13: la chat [chatId] se e' **pronta** e di [packageName], altrimenti null (anche per un'app bloccata: chi
+   * chiama controlla il blocco prima). La usano `assist_ask`, `assist_chat` e l'Activity di passaggio.
+   */
+  fun ownedChat(packageName: String, chatId: String?): AiAssistChatRecord? {
+    val f = files ?: return null
+    if (!AiAssistChatIds.valid(chatId)) return null
+    val record = runCatching { f.chats.get(chatId!!) }.getOrNull() ?: return null
+    return record.takeIf { it.ready && it.owner == packageName }
+  }
+
+  /**
+   * F9.13: toglie le copie scadute (30 giorni dopo l'ultima domanda), e all'avvio ([startup]) le chat in attesa e i
+   * temporanei rimasti. PampAI la chiama anche da un lavoro periodico: al piu' un giorno di ritardo.
+   */
+  fun sweepFiles(startup: Boolean = false) {
+    val f = files ?: return
+    if (startup) runCatching { f.storage.cleanTemps() }
+    val running = synchronized(lock) { sessions.values.filter { !it.finished }.mapNotNullTo(HashSet()) { it.chatId } }
+    for (record in f.chats.all()) {
+      if (!record.ready) {
+        if (startup || record.chatId !in running) {
+          f.chats.remove(record.chatId)
+          note("chat in attesa tolta")
+        }
+        continue
+      }
+      expireIfDue(f, record)
+    }
+  }
+
+  private fun expireIfDue(f: AiAssistFileHost, record: AiAssistChatRecord): AiAssistChatRecord {
+    val file = record.file ?: return record
+    val now = wallClock()
+    if (now < file.untilMillis) return record
+    runCatching { f.storage.delete(file.path) }
+    val expired = record.copy(file = null, fileRemovedAtMillis = now)
+    f.chats.put(expired)
+    note("copia scaduta tolta")
+    return expired
+  }
+
+  /** Il registro dell'ospite: solo codici e conteggi (SEC-35). */
+  private fun note(line: String) {
+    log?.let { runCatching { it(line) } }
   }
 
   internal class AskOutcome(val response: JsonObject, internal val session: Session?) {
     /** L'id della domanda accettata. */
     val requestId: String? get() = session?.id
+  }
+
+  // ── F9.13 · la strada della 4 ───────────────────────────────────────────────────────────────────────────────
+
+  /** Un file da ricevere, come l'hanno lasciato passare i controlli, coi tetti della sua forma. */
+  private class IncomingFile(
+    val name: String,
+    val type: String,
+    val form: String,
+    val mime: String,
+    val uri: String,
+    val declared: Long?,
+    val pages: AiAssistPageRange?,
+    var maxBytes: Long = 0L,
+    var pageLimit: Int? = null,
+  )
+
+  private sealed interface ChatCheck {
+    class Ok(val chatId: String?, val file: IncomingFile?) : ChatCheck
+    class Refused(val error: AiAssistError) : ChatCheck
+  }
+
+  private fun askChat(caller: AiAssistCaller, ask: AiAssistProtocol.AskIn, listener: AiAssistListener?): AskOutcome {
+    fun refuse(e: AiAssistError): AskOutcome {
+      note("assist_ask 4 rifiutata: ${e.code}")
+      return AskOutcome(AiAssistProtocol.errorResponse(e), null)
+    }
+    // Il nuovo tentativo con lo stesso sendId (la risposta di prima si e' persa): la stessa domanda e la stessa chat,
+    // niente seconda chat e niente seconda domanda al fornitore. Gli eventi ripartono dal primo: l'app scarta i doppioni.
+    val sendKey = ask.sendId?.takeIf { AiAssistChatIds.valid(it) }?.let { "${caller.packageName}|$it" }
+    if (sendKey != null) resend(sendKey, listener)?.let { return it }
+    val f = files ?: return refuse(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+    val plan = when (val checked = chatRefusal(caller, ask, f)) {
+      is ChatCheck.Refused -> return refuse(checked.error)
+      is ChatCheck.Ok -> checked
+    }
+    val id = UUID.randomUUID().toString()
+    val chatId = plan.chatId ?: AiAssistChatIds.next()
+    val session = synchronized(lock) {
+      // I si' si rileggono sotto il lucchetto delle revoche, e il conto anche (come per la 3).
+      chatConsentRefusal(caller.packageName)?.let { return refuse(it) }
+      admission(caller.packageName)?.let { return refuse(it) }
+      if (sendKey != null && sent[sendKey] != null) return@synchronized null
+      starts.getOrPut(caller.packageName) { ArrayDeque() }.addLast(clock())
+      Session(id, caller, false, listener).also {
+        it.task = ask.task
+        it.language = ask.language
+        it.chatId = chatId
+        it.newChat = plan.chatId == null
+        sessions[id] = it
+        if (sendKey != null) sent[sendKey] = Sent(id, chatId, clock())
+      }
+    } ?: return resend(sendKey!!, listener) ?: refuse(AiAssistError(AiAssistError.Failed))
+    if (session.newChat) {
+      // La chat nasce **in attesa**: non si vede e non si riprende finche' il file non e' salvato (§ 8.1).
+      val file = plan.file!!
+      f.chats.put(AiAssistChatRecord(chatId, caller.packageName, ready = false, createdAtMillis = wallClock(), fileName = AiAssistFileNames.clean(file.name), fileType = file.type))
+    }
+    val timeout = ask.timeoutMillis.coerceIn(limits.minTimeoutMillis, limits.maxTimeoutMillis)
+    session.job = scope.launch(start = CoroutineStart.LAZY) {
+      val sink = SessionSink(session)
+      val error: AiAssistError? = try {
+        runChat(session, plan, f, sink, timeout)
+      } catch (e: CancellationException) {
+        if (session.overflow) null else AiAssistError(AiAssistError.Cancelled)
+      } catch (e: AiAssistException) {
+        val code = e.error.code.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed
+        AiAssistError(code, e.error.retryAfterMillis, e.error.reason?.let { AiAssistRedaction.reason(it) })
+      } catch (e: Throwable) {
+        AiAssistError(AiAssistError.Failed)
+      } finally {
+        // Niente di un file arrivato a meta': il temporaneo non salvato si toglie sempre.
+        session.temp?.let { runCatching { it.delete() } }
+        session.temp = null
+      }
+      finish(session, error)
+    }
+    if (synchronized(lock) { session.finished }) session.job?.cancel() else session.job?.start()
+    note("assist_ask 4 accettata")
+    return AskOutcome(AiAssistProtocol.askResponse(id, chatId), session)
+  }
+
+  /** La domanda gia' partita con [sendKey], se c'e': il canale nuovo prende il posto del vecchio. */
+  private fun resend(sendKey: String, listener: AiAssistListener?): AskOutcome? {
+    val found = synchronized(lock) {
+      pruneSent()
+      val prev = sent[sendKey] ?: return@synchronized null
+      val s = sessions[prev.requestId]
+      if (s != null && listener != null && !s.finished) { s.listener = listener; s.delivered = 0L }
+      prev to s
+    } ?: return null
+    note("assist_ask 4: lo stesso invio, la stessa domanda")
+    found.second?.let { if (!it.finished) flush(it, urgent = true) }
+    return AskOutcome(AiAssistProtocol.askResponse(found.first.requestId, found.first.chatId), found.second)
+  }
+
+  /** Sotto [lock]: dimentica i `sendId` vecchi. */
+  private fun pruneSent() {
+    val now = clock()
+    val it = sent.values.iterator()
+    while (it.hasNext()) if (now - it.next().atMillis > limits.sendIdMillis) it.remove()
+  }
+
+  /**
+   * L'ordine dei controlli del § 12, **prima** di aprire qualunque indirizzo e di chiamare l'esecutore: una domanda
+   * rifiutata non fa leggere niente e non costa niente. (1, l'identita' dal sistema, l'ha gia' fatto il provider.)
+   */
+  private fun chatRefusal(caller: AiAssistCaller, ask: AiAssistProtocol.AskIn, f: AiAssistFileHost): ChatCheck {
+    fun no(code: String, needs: Set<String> = emptySet()) = ChatCheck.Refused(AiAssistError(code, needs = needs))
+    val pkg = caller.packageName
+    // 2. la tabella e il blocco
+    val entry = policy.entryFor(pkg) ?: return no(AiAssistError.NotAuthorized)
+    if (blocked(pkg)) return no(AiAssistError.NotAuthorized)
+    // 3. l'ambito `file`
+    if (AiAssistPolicy.ScopeFile !in entry.scopes) return no(AiAssistError.NotAuthorized)
+    // 4. compito, file e pagina (nella versione 1: solo `answer`, un file, una forma, niente pagina insieme al file)
+    if (ask.protocol < AiAssistProtocol.PROTOCOL_FILES) return no(AiAssistError.Failed)
+    if (!AiAssistChatIds.valid(ask.sendId)) return no(AiAssistError.Failed)
+    if (ask.task.kind != AiAssistTask.KindAnswer) return no(AiAssistError.Failed)
+    if (ask.task.text.isBlank()) return no(AiAssistError.Failed)
+    if (ask.task.text.length > limits.maxInputChars) return no(AiAssistError.TooLarge)
+    if (ask.pageSent) return no(AiAssistError.Failed)
+    if (ask.chatNew == (ask.chatId != null)) return no(AiAssistError.Failed)
+    if (ask.files.size > 1) return no(AiAssistError.Failed)
+    if (ask.filesSent && ask.files.isEmpty()) return no(AiAssistError.Failed)
+    if (ask.chatNew && ask.files.isEmpty()) return no(AiAssistError.Failed)
+    val incoming = ask.files.firstOrNull()?.let { fileIn ->
+      val form = fileIn.forms.singleOrNull() ?: return no(AiAssistError.Failed)
+      val name = fileIn.name?.takeIf { it.isNotBlank() } ?: return no(AiAssistError.Failed)
+      val type = fileIn.type?.takeIf { it.isNotBlank() } ?: return no(AiAssistError.Failed)
+      val kind = form.form?.takeIf { it in AiAssistFileForm.All } ?: return no(AiAssistError.Failed)
+      val uri = form.uri ?: return no(AiAssistError.Failed)
+      val rawMime = form.mime ?: return no(AiAssistError.Failed)
+      val mime = AiAssistFileTypes.baseMime(rawMime)
+      if (kind == AiAssistFileForm.Text) {
+        if (mime != "text/plain") return no(AiAssistError.Failed)
+        val charset = Regex("(?i)charset\\s*=\\s*\"?([A-Za-z0-9_-]+)").find(rawMime)?.groupValues?.get(1)
+        if (charset != null && !charset.equals("utf-8", ignoreCase = true)) return no(AiAssistError.Failed)
+      } else if (mime != AiAssistFileTypes.baseMime(type)) {
+        return no(AiAssistError.Failed)
+      }
+      if (fileIn.pagesSent) {
+        val p = fileIn.pages ?: return no(AiAssistError.Failed)
+        if (!p.valid || !AiAssistFileTypes.isPdf(type)) return no(AiAssistError.Failed)
+      }
+      if (form.size != null && form.size < 0) return no(AiAssistError.Failed)
+      IncomingFile(name, type, kind, if (kind == AiAssistFileForm.Text) AiAssistFileForm.TextMime else mime, uri, form.size, fileIn.pages)
+    }
+    // 5. la proprieta' della chat: d'altri, tolta o mai pronta e' come se non ci fosse
+    val record = ask.chatId?.let { id -> (ownedChat(pkg, id) ?: return no(AiAssistError.ChatNotFound)).let { expireIfDue(f, it) } }
+    // 6. l'autorita' e il proprietario del provider: solo `<chi chiama>.ai.attach`, e del pacchetto di chi chiama
+    if (incoming != null) {
+      val authority = pkg + AiAssistProtocol.ATTACH_AUTHORITY_SUFFIX
+      if (!incoming.uri.startsWith("content://$authority/")) return no(AiAssistError.NotAuthorized)
+      val owner = runCatching { f.reader.providerOwner(authority) }.getOrNull()
+      if (owner != pkg) return no(AiAssistError.NotAuthorized)
+    }
+    // 7. tipo, forma, peso e pagine contro le capacita' del modello di questa domanda
+    val caps = fileCapabilities(caller, ask.chatId) ?: AiAssistFileCapabilities.textOnly()
+    if (incoming != null) {
+      fileAgainst(incoming, caps)?.let { return ChatCheck.Refused(it) }
+      // Un rimando (chat.id + files) solo nei tre casi del § 8.4, e solo per lo stesso file.
+      if (record != null && !resendAllowed(record, incoming, caps)) return no(AiAssistError.Failed)
+    }
+    // 8. la forma della chat per il modello della domanda (una domanda dopo, senza file)
+    if (record != null && incoming == null) {
+      val file = record.file ?: return no(AiAssistError.FileExpired)
+      AiAssistFileChecks.formFor(file, caps)?.let { return ChatCheck.Refused(it) }
+    }
+    // 9. i sì
+    chatConsentRefusal(pkg)?.let { return ChatCheck.Refused(it) }
+    // 10. PampAI pronta, non occupata, non al limite
+    val state = ready()
+    if (!state.ready) return ChatCheck.Refused(AiAssistError(AiAssistError.NotReady, reason = state.reason?.let { AiAssistRedaction.reason(it) }))
+    synchronized(lock) { admission(pkg) }?.let { return ChatCheck.Refused(it) }
+    return ChatCheck.Ok(record?.chatId, incoming)
+  }
+
+  /** Il file contro le capacita': tipo, forma, peso dichiarato e pagine; fissa i tetti della lettura. */
+  private fun fileAgainst(file: IncomingFile, caps: AiAssistFileCapabilities): AiAssistError? {
+    if (file.form == AiAssistFileForm.Original) {
+      val type = caps.original.type(file.mime) ?: return when {
+        AiAssistFileTypes.isPhoto(file.mime) -> AiAssistError(AiAssistError.FileNoReader)
+        AiAssistFileTypes.hasTextForm(file.type) -> AiAssistError(AiAssistError.FileNeedsText)
+        else -> AiAssistError(AiAssistError.FileUnsupported)
+      }
+      if (file.declared != null && file.declared > caps.original.maxBytes) return AiAssistError(AiAssistError.FileTooLarge, maxBytes = caps.original.maxBytes)
+      val pages = file.pages
+      if (type.pages != null && pages != null && pages.count > type.pages) return AiAssistError(AiAssistError.FilePages, pages = type.pages)
+      file.maxBytes = caps.original.maxBytes
+      file.pageLimit = type.pages
+    } else {
+      if (!AiAssistFileTypes.hasTextForm(file.type)) return AiAssistError(AiAssistError.FileUnsupported)
+      if (file.declared != null && file.declared > caps.text.maxBytes) return AiAssistError(AiAssistError.FileTooLarge, maxBytes = caps.text.maxBytes)
+      val pages = file.pages
+      if (pages != null && pages.count > caps.text.pages) return AiAssistError(AiAssistError.FilePages, pages = caps.text.pages)
+      file.maxBytes = caps.text.maxBytes
+      file.pageLimit = caps.text.pages
+    }
+    return null
+  }
+
+  /**
+   * Un rimando nella stessa chat (§ 8.4) si accetta solo: (1) se la copia e' scaduta; (2) se il modello chiede il testo
+   * e arriva il testo; (3) se arrivano pagine diverse dello stesso PDF. E deve essere lo stesso file (nome e tipo).
+   */
+  private fun resendAllowed(record: AiAssistChatRecord, file: IncomingFile, caps: AiAssistFileCapabilities): Boolean {
+    val sameType = record.fileType?.let { AiAssistFileTypes.baseMime(it) == AiAssistFileTypes.baseMime(file.type) } ?: true
+    val sameName = record.fileName?.let { it == AiAssistFileNames.clean(file.name) } ?: true
+    if (!sameType || !sameName) return false
+    val old = record.file ?: return true
+    if (old.form == AiAssistFileForm.Original && file.form == AiAssistFileForm.Text && AiAssistFileChecks.formFor(old, caps)?.code == AiAssistError.FileNeedsText) return true
+    val pages = file.pages
+    if (AiAssistFileTypes.isPdf(file.type) && pages != null && (old.pages == null || old.pages.from != pages.from || old.pages.to != pages.to)) return true
+    return false
+  }
+
+  /** I sì di una domanda dei file: il blocco, poi quelli che mancano (l'app e i file), insieme. */
+  private fun chatConsentRefusal(packageName: String): AiAssistError? {
+    if (blocked(packageName)) return AiAssistError(AiAssistError.NotAuthorized)
+    val needs = LinkedHashSet<String>()
+    if (consents.appConsent(packageName) != AiAssistConsentState.Allowed) needs += AiAssistError.NeedsApp
+    if (consents.fileConsent(packageName) != AiAssistConsentState.Allowed) needs += AiAssistError.NeedsFile
+    return if (needs.isEmpty()) null else AiAssistError(AiAssistError.ConsentRequired, needs = needs)
+  }
+
+  /**
+   * Il lavoro di una domanda della 4, in fila nella sua chat: il file (se arriva), il controllo della forma per il
+   * modello di **adesso**, la scadenza che si sposta, `attachment used`, poi l'esecutore senza strumenti.
+   */
+  private suspend fun runChat(s: Session, plan: ChatCheck.Ok, f: AiAssistFileHost, sink: SessionSink, timeout: Long): AiAssistError? {
+    val chatId = s.chatId!!
+    return chatQueue.withChat(chatId, onQueued = { sink.tool(AiStatusPhrases.StepQueued) }) {
+      val incoming = plan.file
+      if (incoming != null) {
+        sink.tool(stepFor(incoming))
+        when (val r = receive(s, incoming, f)) {
+          is AiAssistGateResult.Refused -> return@withChat r.error
+          is AiAssistGateResult.Ok -> {
+            if (synchronized(lock) { s.finished }) return@withChat AiAssistError(AiAssistError.Cancelled)
+            commit(s, chatId, incoming, r, f)
+            attachmentEvent(s, AiAssistProtocol.ATTACHMENT_RECEIVED, incoming.form, bytes = r.bytes)
+          }
+        }
+      }
+      val record = f.chats.get(chatId) ?: return@withChat AiAssistError(AiAssistError.ChatNotFound)
+      val current = record.file ?: return@withChat AiAssistError(AiAssistError.FileExpired)
+      // Il modello puo' essere cambiato mentre la domanda aspettava: si ricontrolla qui, prima di chiamarlo (§ 4.3).
+      val caps = fileCapabilities(s.caller, chatId)
+      AiAssistFileChecks.formFor(current, caps)?.let { return@withChat it }
+      if (consents.fileConsent(s.caller.packageName) != AiAssistConsentState.Allowed) {
+        return@withChat AiAssistError(AiAssistError.ConsentRequired, needs = setOf(AiAssistError.NeedsFile))
+      }
+      // Ogni domanda che da' il file al modello rinnova la scadenza (22 bis.2).
+      val now = wallClock()
+      val file = current.copy(untilMillis = now + limits.fileKeepDays * DayMillis)
+      f.chats.put(record.copy(file = file))
+      val textChars = if (file.form == AiAssistFileForm.Text) caps?.text?.chars else null
+      attachmentEvent(
+        s, AiAssistProtocol.ATTACHMENT_USED, file.form,
+        pages = file.pages,
+        chars = file.chars?.let { c -> textChars?.let { minOf(c, it) } ?: c },
+        ofChars = file.chars,
+      )
+      synchronized(lock) { s.executorStarted = true }
+      // I 120 s della risposta partono da qui: dalla ricevuta, o dall'uscita dalla fila.
+      s.watchdog = scope.launch {
+        delay(timeout)
+        stop(s, AiAssistError(AiAssistError.Timeout))
+      }
+      val call = AiAssistCall(
+        requestId = s.id,
+        caller = s.caller,
+        task = s.task!!,
+        page = null,
+        // Dall'app nessuno strumento, mai: lo decide l'ospite (AI-01, SEC-31).
+        tools = AiAssistRequest.ToolsNone,
+        language = s.language,
+        timeoutMillis = timeout,
+        chat = AiAssistChatTurn(chatId, s.newChat, file, textChars, AiAssistTexts.fileIntro(file.name, file.pages, s.language)),
+      )
+      executor.execute(call, sink)
+      null
+    }
+  }
+
+  private fun stepFor(file: IncomingFile): String = when {
+    file.form == AiAssistFileForm.Text -> AiStatusPhrases.StepFileText
+    AiAssistFileTypes.isPhoto(file.mime) -> AiStatusPhrases.StepFilePhoto
+    else -> AiStatusPhrases.StepFile
+  }
+
+  /** Apre l'indirizzo e lo fa passare dal cancello, entro il tempo dell'apertura e del trasferimento. */
+  private suspend fun receive(s: Session, file: IncomingFile, f: AiAssistFileHost): AiAssistGateResult {
+    val incoming = try {
+      withContext(io) { f.reader.open(file.uri) }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      return AiAssistGateResult.Refused(AiAssistError(AiAssistError.FileUnreadable))
+    }
+    val stopped = synchronized(lock) { s.incoming = incoming; s.finished }
+    if (stopped) { runCatching { incoming.close() }; return AiAssistGateResult.Refused(AiAssistError(AiAssistError.Cancelled)) }
+    val deadline = scope.launch {
+      delay(limits.fileOpenMillis + limits.fileTransferMillis)
+      s.receiveTimedOut = true
+      runCatching { incoming.close() }
+    }
+    val temp = f.storage.newTemp()
+    s.temp = temp
+    val wanted = AiAssistFileGate.Wanted(file.form, file.mime, file.type, file.declared, file.maxBytes, file.pages, file.pageLimit)
+    try {
+      val result = withContext(io) { AiAssistFileGate.receive(incoming, temp, wanted, f.pdfPages) { s.finished || s.receiveTimedOut } }
+      if (s.receiveTimedOut && result is AiAssistGateResult.Refused) return AiAssistGateResult.Refused(AiAssistError(AiAssistError.FileUnreadable))
+      if (result is AiAssistGateResult.Refused) s.temp = null
+      return result
+    } finally {
+      deadline.cancel()
+      synchronized(lock) { s.incoming = null }
+    }
+  }
+
+  /** La copia e i suoi dati si salvano insieme, e la chat diventa pronta (§ 8.1); un rimando sostituisce la copia. */
+  private fun commit(s: Session, chatId: String, incoming: IncomingFile, r: AiAssistGateResult.Ok, f: AiAssistFileHost) {
+    val kept = f.storage.keep(r.temp)
+    s.temp = null
+    val now = wallClock()
+    val name = AiAssistFileNames.clean(incoming.name)
+    val file = AiAssistChatFile(kept.path, name, incoming.type, incoming.form, incoming.mime, r.bytes, r.sha256, r.pages, r.chars, untilMillis = now + limits.fileKeepDays * DayMillis)
+    val previous = f.chats.get(chatId)
+    val base = previous ?: AiAssistChatRecord(chatId, s.caller.packageName, ready = false, createdAtMillis = now)
+    f.chats.put(base.copy(ready = true, file = file, fileRemovedAtMillis = null, fileName = name, fileType = incoming.type, fileTokens = null))
+    previous?.file?.let { old -> if (old.path != kept.path) runCatching { f.storage.delete(old.path) } }
+    synchronized(lock) { s.committed = true }
+    note("chat pronta col file: ${r.bytes} byte")
+  }
+
+  /** Un evento `attachment` (`received`, `used`): esce subito. */
+  private fun attachmentEvent(s: Session, state: String, form: String, bytes: Long? = null, pages: AiAssistPageRange? = null, chars: Int? = null, ofChars: Int? = null) {
+    synchronized(lock) {
+      if (s.finished) return
+      s.events += AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_ATTACHMENT, state = state, form = form, bytes = bytes, pageRange = pages, chars = chars, ofChars = ofChars)
+    }
+    flush(s, urgent = true)
+  }
+
+  /** A domanda finita, la chat ricorda l'ultima domanda (per `assist_chat`), solo se il modello e' stato chiamato. */
+  private fun recordChat(s: Session, error: AiAssistError?) {
+    val f = files ?: return
+    val chatId = s.chatId ?: return
+    val record = runCatching { f.chats.get(chatId) }.getOrNull()
+    if (s.newChat && !s.committed) {
+      // Una chat nata in attesa e mai pronta non resta.
+      if (record != null && !record.ready) runCatching { f.chats.remove(chatId) }
+      return
+    }
+    if (!s.executorStarted || record == null) return
+    val question = AiAssistRedaction.scrub((s.task?.text ?: "").trim())
+    runCatching {
+      f.chats.put(record.copy(
+        questions = record.questions + 1,
+        lastAtMillis = wallClock(),
+        last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone),
+      ))
+    }
   }
 
   // ── dentro ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -300,6 +820,7 @@ class AiAssistHost(
     val now = clock()
     synchronized(lock) {
       sessions.values.removeAll { it.finished && now - it.finishedAt > limits.keepMillis }
+      pruneSent()
     }
   }
 
@@ -311,6 +832,8 @@ class AiAssistHost(
   /** Chiude [s] con [error] subito, poi ferma l'esecutore. Vero se era ancora aperta. */
   private fun stop(s: Session, error: AiAssistError): Boolean {
     val closed = finish(s, error)
+    // F9.13: un file a meta' si chiude subito, cosi' la lettura bloccata si sblocca (Ferma, la revoca, il tempo).
+    synchronized(lock) { s.incoming }?.let { runCatching { it.close() } }
     s.job?.cancel()
     return closed
   }
@@ -326,15 +849,23 @@ class AiAssistHost(
       s.events += if (error == null) {
         AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_DONE, text = s.sent.toString())
       } else {
-        AiAssistWireEvent(++s.seq, AiAssistProtocol.TYPE_FAILED, code = error.code, retryAfterMillis = error.retryAfterMillis, reason = error.reason, needs = error.needs)
+        AiAssistWireEvent(
+          ++s.seq, AiAssistProtocol.TYPE_FAILED, code = error.code, retryAfterMillis = error.retryAfterMillis, reason = error.reason,
+          needs = error.needs, maxBytes = error.maxBytes, pageLimit = error.pages,
+        )
       }
       s.finished = true
       s.finishedAt = clock()
-      entry = if (history != null) historyEntry(s, error) else null
+      // F9.13: le domande dei file non diventano anche voci singole di «Dalle app»: stanno nella loro chat.
+      entry = if (history != null && s.chatId == null) historyEntry(s, error) else null
     }
     s.watchdog?.cancel()
     flush(s, urgent = true)
     entry?.let { e -> runCatching { history?.record(e) } }
+    if (s.chatId != null) {
+      recordChat(s, error)
+      note("domanda di una chat finita: ${error?.code ?: AiAssistHistoryEntry.OutcomeDone}")
+    }
     return true
   }
 
@@ -402,8 +933,9 @@ class AiAssistHost(
         if (batch.isNotEmpty() && listener != null) {
           val delivered = runCatching { listener.deliver(AiAssistProtocol.batch(s.id, batch)) }.getOrDefault(false)
           if (!delivered) {
-            synchronized(lock) { s.listener = null }
-            stop(s, AiAssistError(AiAssistError.Cancelled))
+            synchronized(lock) { if (s.listener === listener) s.listener = null }
+            // F9.13: una domanda di una chat continua anche senza l'app (§ 2.6); la si ritrova con assist_poll.
+            if (s.chatId == null) stop(s, AiAssistError(AiAssistError.Cancelled))
           }
         }
         var closing: AiAssistListener? = null
@@ -542,6 +1074,19 @@ class AiAssistHost(
     /** R4: la frase del ragionamento in corso (-1: nessuna ancora) e il tipo dell'ultima riga di stato. Sotto il lucchetto. */
     var thinkingIndex: Int = -1
     var lastKind: String? = null
+
+    /** F9.13: la chat della domanda (null per una domanda della 3), e se e' nata con questa domanda. */
+    @Volatile var chatId: String? = null
+    @Volatile var newChat: Boolean = false
+
+    /** F9.13: il file e' salvato e la chat e' pronta; l'esecutore e' partito (allora la chat ricorda la domanda). */
+    @Volatile var committed: Boolean = false
+    @Volatile var executorStarted: Boolean = false
+
+    /** F9.13: l'indirizzo che si sta leggendo, il temporaneo, e il tempo della lettura scaduto. */
+    @Volatile var incoming: AiAssistIncoming? = null
+    @Volatile var temp: java.io.File? = null
+    @Volatile var receiveTimedOut: Boolean = false
   }
 
   /** Il nome di un'app Pampa per «Uso …», quando l'esecutore non lo passa: la tabella di [policy], PampAI e Fluidify. */
@@ -552,6 +1097,7 @@ class AiAssistHost(
 
   private companion object {
     const val MaxLineChars = 160
+    const val DayMillis = 24L * 60L * 60L * 1000L
     val PackageName = Regex("[A-Za-z0-9_.]{1,128}")
 
     /** Le app Pampa che forniscono strumenti ma non chiedono a PampAI (fuori dalla tabella delle domande). */

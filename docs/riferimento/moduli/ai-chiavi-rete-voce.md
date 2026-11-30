@@ -462,3 +462,13 @@ Radice: `engine-ai/src/main/kotlin/dev/antigravity/fluidengine/ai/`.
 | `speech/Transcriber.kt` | `Transcriber`, `Transcription`, `hint` |
 
 Altre schede: provider e modelli in [ai-provider.md](ai-provider.md); orchestratore, tool e conferme in [ai-orchestrator.md](ai-orchestrator.md); l'interfaccia in [ai-ui.md](ai-ui.md); i tool federati in [ai-bridge.md](ai-bridge.md); le regole trasversali in [`../regole.md`](../regole.md).
+
+## Lo stile di Aria nelle impostazioni (4.0, F9.12)
+
+`AiSettings.modelStyle` (`AiModelStyleChoice`: `style`, `freeOnly`, `mediaOften`, `chosenAtMillis`, `tipShown`) dice lo stile scelto, le due risposte
+della scelta guidata, **se la persona ha mai scelto** (`chosen`) e se il consiglio in chat e' gia' comparso. Le chiavi stanno nel file `ai`
+(`model_style`, `model_style_free_only`, `model_style_media`, `model_style_chosen_at`, `model_tip_shown`); assenti valgono Equilibrata, solo gratuiti,
+mai scelto. `AiSettingsStore.applyModelStyle(choice, catalogues, providers)` scrive per ogni servizio i modelli del piano (`AiModelStyles.plan`): la chat
+e il router di serie di Groq non si salvano (come la verifica), il profondo si salva sempre (anche quando e' la chat, perche' il riallineamento non lo
+cambi). Poi il ragionamento dello stile e la scelta. `setModelStyle(choice)` salva solo la scelta. Dopo la verifica di una chiave nuova, se la persona
+aveva gia' scelto, l'app riapplica lo stile: la verifica sceglie i modelli di serie. Prove: `AiModelStylesTest`.

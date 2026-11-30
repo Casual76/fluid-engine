@@ -80,10 +80,14 @@ internal class SmService(private val served: List<String?>, private val toolFirs
   override fun close() = server.close()
 }
 
-internal fun smAsk(ready: ReadyProvider, usageSink: AiUsageSink? = null): AskResult = runBlocking {
+/**
+ * F9.12: qui si prova il registro quando il modello cambia da un giro all'altro, com'era prima che la domanda tenesse il modello
+ * del primo giro dietro il router: [AiOrchestratorConfig.keepTurnModel] e' spento. La regola nuova la prova `AiKeepTurnModelTest`.
+ */
+internal fun smAsk(ready: ReadyProvider, usageSink: AiUsageSink? = null, config: AiOrchestratorConfig = AiOrchestratorConfig(keepTurnModel = false)): AskResult = runBlocking {
   val registry = ToolRegistry(listOf(SmTool()), SmGroup.entries)
   val router = AiRouter(SmGroup.entries, null, "un'app del meteo", defaultGroups = listOf(SmGroup.METEO))
-  AiOrchestrator(registry, router, AiDiagnosticsLog(), usageSink = usageSink).ask(
+  AiOrchestrator(registry, router, AiDiagnosticsLog(), usageSink = usageSink, config = config).ask(
     AskInput(
       question = "che tempo fa oggi a Firenze?",
       mode = AskMode.TEXT,

@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.sample
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 
 internal const val RouteMaterial = "material"
@@ -183,10 +184,24 @@ internal enum class GalleryPage(val title: String, val group: GalleryGroup? = nu
   }
 }
 
-/** Un posto della pila: una scheda della barra o una [GalleryPage] sopra di lei. */
-internal sealed interface GalleryEntry {
+/**
+ * Un posto della pila: una scheda della barra o una [GalleryPage] sopra di lei.
+ *
+ * **È la chiave delle pagine in `FluidTabPages`, e deve sopravvivere al processo** (R10-A). Lo stato salvato di una scena
+ * (`rememberSaveable`: il visore aperto, il foglio di condivisione, il testo di «Segnala un problema») si ritrova per la
+ * chiave composta della sua posizione, che contiene `hashCode()` della chiave della pagina. L'`hashCode()` di un enum è
+ * quello dell'oggetto, diverso in ogni processo: con la data class di serie `Page(GalleryPage.Visori)` dopo `am kill` aveva
+ * un altro numero e la scena tornava vuota (dalla R9, quando la galleria è passata a `FluidTabPages`; turno A sul Tab S9
+ * del 29/11). [Page] fa il suo `hashCode()` dal **nome** della pagina, uguale in ogni processo; e il posto si salva in un
+ * `Bundle` ([java.io.Serializable]), come `FluidTabPages` vuole per tenere lo stato di una pagina nascosta.
+ */
+internal sealed interface GalleryEntry : java.io.Serializable {
   data class Tab(val route: String) : GalleryEntry
-  data class Page(val page: GalleryPage) : GalleryEntry
+
+  data class Page(val page: GalleryPage) : GalleryEntry {
+    // Dal nome, non dall'enum: uguale in ogni processo (vedi sopra). `equals` resta quello della data class.
+    override fun hashCode(): Int = page.name.hashCode()
+  }
 }
 
 /**
@@ -257,7 +272,31 @@ internal class GalleryNav(
       GalleryEntry.Tab(RouteMaterial),
       GalleryEntry.Page(GalleryPage.ToTry),
     )
+
+    /**
+     * R10-A · La pila in un `Bundle`, per `rememberSaveable`: quando Android rifà l'attività (dopo `am kill`, o con «Non
+     * conservare attività») la galleria torna dov'era, invece di ripartire da «Da provare» o dalla pagina degli extra. Fino
+     * alla R10 la pila stava in un `remember`, e le prove di ricreazione sul Tab S9 (M1b, C1, C2) non si potevano fare.
+     * Si salva come testo (`tab:<rotta>`, `page:<nome>`); un nome che la build non conosce più si salta.
+     */
+    val Saver: Saver<GalleryNav, ArrayList<String>> = Saver(
+      save = { nav -> ArrayList(nav.stack.map(::galleryEntryKey)) },
+      restore = { saved -> saved.mapNotNull(::galleryEntryOf).takeIf { it.isNotEmpty() }?.let { GalleryNav(it) } },
+    )
   }
+}
+
+/** Il posto [entry] come testo, per [GalleryNav.Saver]: `tab:<rotta>` o `page:<nome della pagina>`. */
+internal fun galleryEntryKey(entry: GalleryEntry): String = when (entry) {
+  is GalleryEntry.Tab -> "tab:${entry.route}"
+  is GalleryEntry.Page -> "page:${entry.page.name}"
+}
+
+/** Il posto scritto da [galleryEntryKey], o nulla se il testo non dice niente a questa build. */
+internal fun galleryEntryOf(key: String): GalleryEntry? = when {
+  key.startsWith("tab:") -> GalleryEntry.Tab(key.removePrefix("tab:"))
+  key.startsWith("page:") -> GalleryPage.entries.firstOrNull { it.name == key.removePrefix("page:") }?.let { GalleryEntry.Page(it) }
+  else -> null
 }
 
 /** Una pila ha sempre una scheda in fondo: senza, la barra non saprebbe cosa evidenziare. */

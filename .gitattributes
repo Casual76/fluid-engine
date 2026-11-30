@@ -2,3 +2,6 @@
 # (core.autocrlf): un bash che non toglie i ritorni a capo (quello di Linux) si ferma alle prime righe.
 *.sh text eol=lf
 gradlew text eol=lf
+# I PDF sono byte esatti: un PDF ha gli offset nella tabella xref, e la conversione degli a capo di core.autocrlf
+# lo romperebbe (F8.31; i moduli dei visori lo dicevano gia' nei loro .gitattributes).
+*.pdf binary

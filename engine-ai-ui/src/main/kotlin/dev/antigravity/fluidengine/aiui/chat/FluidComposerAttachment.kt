@@ -44,7 +44,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
-import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -69,8 +68,16 @@ enum class FluidComposerAttachmentStyle {
  * di Messaggi, e il vassoio cresce sopra il testo quanto serve.
  */
 object FluidComposerAttachmentDefaults {
-  /** L'altezza del riquadro, e il lato di una foto. */
+  /** L'altezza del riquadro, e il lato di una foto senza le sue proporzioni ([FluidComposerAttachment] `aspectRatio`). */
   val Height: Dp = 64.dp
+
+  /**
+   * Le proporzioni di una foto nel vassoio (F8.34), larghezza su altezza: fra 3:4 (48 dp) e 2:1 (128 dp) la foto si vede
+   * intera; oltre si ritaglia a questi limiti. **A occhio, 29/11/2026**: sotto i 48 dp il cerchio della X (22 dp a 5 dp dal
+   * bordo) e il centro della foto non ci stanno più insieme; oltre i 128 una panoramica prenderebbe il vassoio del telefono.
+   */
+  const val MinPhotoAspect: Float = 0.75f
+  const val MaxPhotoAspect: Float = 2f
 
   /** L'anteprima di un file: un foglio verticale nel riquadro. */
   val FilePreviewWidth: Dp = 44.dp
@@ -89,8 +96,13 @@ object FluidComposerAttachmentDefaults {
    */
   val RemoveTarget: Dp = 48.dp
 
-  /** Il raggio del riquadro: quello dei controlli. */
-  val Radius: Dp = FluidRadius.Control
+  /**
+   * Il raggio del riquadro, **concentrico al campo del composer** (F8.34, scelta di Alessio del 29/11/2026): il raggio del
+   * campo ([FluidComposerTray.FieldRadius], 26 dp) meno la distanza dal suo bordo, 16 dp sopra e ai lati ([PhotoRemoveOutset],
+   * il vetro che la X chiede sopra di sé e che il vassoio tiene anche di lato): 10 dp. Prima era quello dei controlli
+   * (`FluidRadius.Control`, 12 dp), a 6 dp dal bordo sinistro e a 16 da quello alto.
+   */
+  val Radius: Dp = FluidComposerTray.FieldRadius - PhotoRemoveOutset
 
   /** Il velo del cerchio della X sopra una foto: scuro su ogni foto, come in iOS, con la X bianca. */
   val RemoveVeil: Color = Color.Black.copy(alpha = 0.55f)
@@ -98,6 +110,27 @@ object FluidComposerAttachmentDefaults {
 
 /** Il cerchio della X di una foto: a 5 dp dal bordo alto e da quello destro (F6B.16). */
 private val PhotoRemoveInset: Dp = 5.dp
+
+/** L'anteprima di un file sta a 6 dp dal bordo sinistro del riquadro (F6B.16). */
+private val FilePreviewInset: Dp = 6.dp
+
+/**
+ * Il raggio dell'anteprima di un file, concentrico al riquadro (F8.34): [FluidComposerAttachmentDefaults.Radius] meno la
+ * distanza dal suo bordo ([FilePreviewInset], la maggiore delle due: 6 dp a sinistra, 4 sopra e sotto), 4 dp. Prima 6.
+ * Un getter e non un valore: le costanti di questo file si inizializzano prima dell'oggetto, che legge [PhotoRemoveOutset].
+ */
+private val FilePreviewRadius: Dp get() = FluidComposerAttachmentDefaults.Radius - FilePreviewInset
+
+/**
+ * La larghezza di una foto alta [FluidComposerAttachmentDefaults.Height] con le proporzioni [aspectRatio] (F8.34): null, o
+ * un numero che non è una proporzione, dà il quadrato di prima; le altre stanno fra
+ * [FluidComposerAttachmentDefaults.MinPhotoAspect] e [FluidComposerAttachmentDefaults.MaxPhotoAspect]. Pura.
+ */
+internal fun fluidComposerPhotoWidth(aspectRatio: Float?): Dp {
+  val height = FluidComposerAttachmentDefaults.Height
+  if (aspectRatio == null || !aspectRatio.isFinite() || aspectRatio <= 0f) return height
+  return height * aspectRatio.coerceIn(FluidComposerAttachmentDefaults.MinPhotoAspect, FluidComposerAttachmentDefaults.MaxPhotoAspect)
+}
 
 /**
  * Quanto il bersaglio della X di una foto sporge dal riquadro, a destra e sopra (F8.27c, 28/11/2026). Il bersaglio è un
@@ -110,7 +143,7 @@ private val PhotoRemoveOutset: Dp = 16.dp
 
 /**
  * Lo spazio a destra della foto per il bersaglio della sua X ([PhotoRemoveOutset], F8.27c): il riquadro è largo la foto più
- * questo spazio, ma se il vassoio non ne ha abbastanza cede prima lo spazio e poi la foto, che resta quadrata finché ci
+ * questo spazio, ma se il vassoio non ne ha abbastanza cede prima lo spazio e poi la foto, che resta intera finché ci
  * sta (con un `padding` il vassoio pieno stringeva la foto). Da destra a sinistra lo spazio sta a sinistra.
  */
 private fun Modifier.photoRemoveRoom(): Modifier = layout { measurable, constraints ->
@@ -142,8 +175,8 @@ private fun MeasureScope.trayRoomLines(): Map<AlignmentLine, Int> =
 internal var composerAttachmentAsksTrayRoom: Boolean = true
 
 /**
- * Un allegato del vassoio del composer **con la sua anteprima** (F6B.16): per una foto la foto ritagliata nel riquadro,
- * per gli altri file la miniatura accanto al nome. L'anteprima la dà l'app in [preview]: il composer non legge file. Con
+ * Un allegato del vassoio del composer **con la sua anteprima** (F6B.16): per una foto la foto nel riquadro (intera nelle
+ * sue proporzioni con [aspectRatio], F8.34; senza, ritagliata nel quadrato), per gli altri file la miniatura accanto al nome. L'anteprima la dà l'app in [preview]: il composer non legge file. Con
  * `engine-viewer` è la miniatura vera di `FluidFileThumbnails` (F6C.17), con la sua cache:
  *
  * ```
@@ -152,6 +185,16 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  *   rememberFluidFileThumbnail(file, px)?.let { FluidFileThumbnailImage(it) }
  * }
  * ```
+ *
+ * **Una foto si vede nelle sue proporzioni** (F8.34, 29/11/2026), se l'app le dà in [aspectRatio]: alta 64 dp e larga quanto
+ * serve (fra 48 e 128 dp), intera, come in Messaggi. Sul Tab S9 la foto del razzo (3:2) ritagliata nel quadrato «sembrava
+ * schiacciata». L'app le sa prima della miniatura (le misure del file, MediaStore): passarle subito evita che il riquadro
+ * nasca quadrato e si allarghi quando arriva l'anteprima. L'anteprima la riempie con `ContentScale.Crop`, che a proporzioni
+ * giuste non taglia niente. Senza [aspectRatio] la foto resta il quadrato ritagliato di prima.
+ *
+ * **Margini e angoli concentrici** (F8.34): nel campo del composer il vassoio tiene 16 dp di vetro sopra e ai lati degli
+ * allegati, e il riquadro ha il raggio di 26 − 16 = 10 dp ([FluidComposerAttachmentDefaults.Radius]); l'anteprima di un file
+ * dentro il riquadro, a 6 dp dal suo bordo, ha 10 − 6 = 4 dp.
  *
  * Il tocco sul riquadro apre l'allegato ([onOpen]); senza [onOpen] non fa niente. **Toglierlo è solo della X**, che ha
  * sempre il suo bersaglio da 48 dp (F8.27b, 28/11/2026: prima, senza [onOpen], il tocco sul riquadro toglieva
@@ -182,6 +225,7 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  *
  * @param label il nome: scritto accanto a un file, letto da TalkBack per una foto.
  * @param removeDescription ciò che TalkBack dice della X.
+ * @param aspectRatio (F8.34) le proporzioni di una foto, larghezza su altezza; null: il quadrato. Per un file non conta.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -192,6 +236,7 @@ fun FluidComposerAttachment(
   style: FluidComposerAttachmentStyle = FluidComposerAttachmentStyle.File,
   removeDescription: String = "Togli $label",
   onOpen: (() -> Unit)? = null,
+  aspectRatio: Float? = null,
   preview: @Composable BoxScope.() -> Unit,
 ) {
   val shape = ContinuousCornerShape(FluidComposerAttachmentDefaults.Radius)
@@ -218,7 +263,8 @@ fun FluidComposerAttachment(
     // destra è del riquadro (il vicino comincia dopo); quello sopra no. Il gruppo tiene insieme foto e X per TalkBack:
     // prima la foto, poi la X.
     FluidComposerAttachmentStyle.Photo -> Box(root.photoRemoveRoom().semantics { isTraversalGroup = true }) {
-      Box(tile.size(FluidComposerAttachmentDefaults.Height)) {
+      // F8.34: alta 64 dp e larga nelle sue proporzioni (il quadrato senza [aspectRatio]).
+      Box(tile.size(width = fluidComposerPhotoWidth(aspectRatio), height = FluidComposerAttachmentDefaults.Height)) {
         Box(Modifier.matchParentSize(), content = preview)
       }
       ComposerAttachmentRemove(onRemove, removeDescription,
@@ -232,10 +278,10 @@ fun FluidComposerAttachment(
         ) { FluidIcon(FluidIcons.Close, null, tint = Color.White, size = FluidComposerAttachmentDefaults.RemoveGlyph) }
       }
     }
-    FluidComposerAttachmentStyle.File -> Row(root.trayRoomAbove().then(tile).padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    FluidComposerAttachmentStyle.File -> Row(root.trayRoomAbove().then(tile).padding(start = FilePreviewInset, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(
         Modifier.size(FluidComposerAttachmentDefaults.FilePreviewWidth, FluidComposerAttachmentDefaults.FilePreviewHeight)
-          .clip(ContinuousCornerShape(6.dp)),
+          .clip(ContinuousCornerShape(FilePreviewRadius)),
         content = preview,
       )
       Spacer(Modifier.width(8.dp))

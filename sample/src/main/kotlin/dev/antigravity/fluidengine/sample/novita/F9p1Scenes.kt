@@ -58,7 +58,13 @@ import dev.antigravity.fluidengine.ai.bridge.ReadyState
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistCall
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistClient
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistClientConfig
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistChatLink
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistConsent
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistContentFileReader
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileReader
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileHost
+import dev.antigravity.fluidengine.ai.bridge.assist.DirectoryAiAssistFileStorage
+import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistChatStore
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistError
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistHistory
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistHistoryEntry
@@ -261,6 +267,13 @@ internal object F9p1FakePampai {
 
   @Volatile private var made: Pair<Context, AiAssistHost>? = null
 
+  /**
+   * Solo per le prove (F9.13): chi apre gli indirizzi dei file. In Robolectric `createReliablePipe` e' un file temporaneo,
+   * non un tubo, e chi legge puo' trovare la fine prima che l'app abbia scritto: le prove ci mettono un lettore che
+   * aspetta. Nella galleria vera resta null (il lettore dell'engine).
+   */
+  @Volatile internal var fileReaderForTests: ((Context) -> AiAssistFileReader)? = null
+
   /** La chat «Dalle app» del PampAI finto: in memoria, nel processo `:pampai` (PampAI vera la scrive nel suo database). */
   val history = InMemoryAiAssistHistory(capacity = 100)
 
@@ -274,15 +287,26 @@ internal object F9p1FakePampai {
 
   private fun create(context: Context): AiAssistHost {
     val pkg = context.packageName
-    val scopes = setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeSummarize, AiAssistPolicy.ScopeTools, AiAssistPolicy.ScopePage)
+    // F9.13: anche i file (la galleria fa la parte di Pampa Archive); F10.13: Pampa Archive in tabella, e la PampAI di
+    // prova e' un ospite di sviluppo (devBuild), quindi accetta dev.pampa.archive.debug firmata con pampa.jks.
+    val scopes = setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeSummarize, AiAssistPolicy.ScopeTools, AiAssistPolicy.ScopePage, AiAssistPolicy.ScopeFile)
+    val archive = AiAssistPolicy.DEFAULT.getValue("dev.pampa.archive")
     return AiAssistHost(
       executor = F9p1FakeModel(pkg),
       // Nella debug il registro sta in un file (si toglie a fine sessione con run-as); nella bench, che non si apre con
       // run-as, resta in memoria: il tablet torna com'era senza file in piu'.
       consents = if (context.isDebuggableApp(extrasWithoutDebuggable = false)) SharedPreferencesAiAssistConsentStore(context, ConsentFile) else InMemoryAiAssistConsentStore(),
-      policy = AiAssistPolicy(mapOf(pkg to AiAssistPolicy.Entry(pkg, "Fluid Glass", scopes))),
+      policy = AiAssistPolicy(mapOf(pkg to AiAssistPolicy.Entry(pkg, "Fluid Glass", scopes), archive.packageName to archive), devBuild = true),
       ready = { ReadyState(true) },
       history = history,
+      wallClock = { F9p13FakeModels.now() },
+      files = AiAssistFileHost(
+        chats = InMemoryAiAssistChatStore(),
+        storage = DirectoryAiAssistFileStorage(java.io.File(context.cacheDir, "f9p13-copie")),
+        pdfPages = F9p13FakePdfPages,
+        reader = fileReaderForTests?.invoke(context) ?: AiAssistContentFileReader(context),
+        models = F9p13FakeModels,
+      ),
     )
   }
 
@@ -320,6 +344,8 @@ class F9p1FakePampaiHost : AiAssistHostProvider() {
 internal class F9p1FakeModel(private val appPackage: String) : AiAssistExecutor {
   override suspend fun execute(call: AiAssistCall, sink: AiAssistSink) {
     val q = call.task.text.trim()
+    // F9.13: una domanda di una chat dei file (dall'app, senza strumenti).
+    if (call.chat != null) return F9p13FakeAnswers.answer(call, sink)
     when {
       q.startsWith(F9p1FakePampai.AskLimit) -> {
         sink.thinking()
@@ -415,7 +441,10 @@ class F9p1FakePampaiActivity : ComponentActivity() {
     enableEdgeToEdge()
     val host = F9p1FakePampai.host(this)
     val consent = AiAssistConsent(host)
-    val step = if (AiAssistConsent.isRequest(intent)) consent.begin(AiAssistConsent.callerOf(this), AiAssistConsent.wantsPage(intent)) else null
+    val step = if (AiAssistConsent.isRequest(intent)) consent.begin(AiAssistConsent.callerOf(this, host.policy), AiAssistConsent.wantsPage(intent), AiAssistConsent.wantsFile(intent)) else null
+    // F9.13: «Continua in PampAI» apre la pagina della PampAI di prova (con le chat dei file) solo per la chat dell'app che
+    // chiede; per un'altra app o una chat che non c'e', la stessa pagina e niente altro.
+    if (AiAssistChatLink.isRequest(intent)) Log.i(F9p1LogTag, "CHAT " + (if (AiAssistChatLink(host).resolve(this) is AiAssistChatLink.Target.Chat) "aperta" else "prima pagina"))
     when (step) {
       is AiAssistConsent.Step.Decided -> { setResult(RESULT_OK, AiAssistConsent.resultIntent(step)); finish(); return }
       AiAssistConsent.Step.Refused -> { setResult(RESULT_CANCELED); finish(); return }
@@ -508,6 +537,7 @@ internal fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
         FluidSectionFootnote("Le scelte le tiene Aria, non l'app: un'app non può rispondersi da sola. Dire no o revocare ferma anche le domande in corso.")
       }
     }
+    item(key = "file") { F9p13FakeFileSettings(host) }
     item(key = "dalle-app") {
       Column(Modifier.testTag(F9p1Tags.History)) {
         FluidSectionHeader(title = "Dalle app", detail = if (entries.isEmpty()) "Nessuna domanda" else "${entries.size} domande, la più nuova in cima")

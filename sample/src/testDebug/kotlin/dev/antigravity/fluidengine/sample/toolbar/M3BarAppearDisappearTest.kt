@@ -174,7 +174,8 @@ class M3BarAppearDisappearTest {
     assertTrue("mai più largo del riposo ($rest px): il più largo è $widest px, $w", widest <= rest + 0.5f)
     val last = w.last().second
     assertTrue("alla fine è più stretto del riposo, verso il centro: $last su $rest", last <= rest * 0.9f)
-    assertTrue("ma solo «leggermente»: $last su $rest", last >= rest * 0.75f)
+    // M3c2: fino a ~0,7, l'entrata vista al contrario (Alessio, 29/11); fino a M3c 0,85, «leggermente».
+    assertTrue("ma non in un puntino: $last su $rest", last >= rest * 0.65f)
   }
 
   @Test fun `il gruppo che compare cresce dal suo centro e le icone non sono mai ingrandite`() {

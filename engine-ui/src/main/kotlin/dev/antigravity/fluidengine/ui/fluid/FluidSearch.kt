@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
@@ -182,13 +183,29 @@ object FluidComposerTray {
    * vetro, sopra il suo bordo alto (un valore negativo: −16 dp vuol dire 16 dp di vetro sopra); il campo del composer la
    * legge dal contenuto del vassoio e ne alza il margine alto, di serie 6 dp, quanto basta. Senza la riga il vassoio è
    * quello di sempre; fra più elementi vale il più alto. La riga sale da sola dai figli ai genitori (una `Row`, uno
-   * scorrevole), quindi l'app non deve fare niente.
+   * scorrevole), quindi l'app non deve fare niente. **Dalla F8.34 lo stesso margine vale ai lati** (29/11/2026): il vassoio
+   * ha un margine solo, sopra, a sinistra e a destra, così un allegato sta alla stessa distanza dal bordo alto e da quello
+   * di lato e il suo angolo è concentrico a quello del campo ([FieldRadius]). Il margine ai lati segue la riga letta nella
+   * misura di prima: quando la riga compare o sparisce, i lati si adeguano al fotogramma dopo (il vassoio entra sfocato).
    *
    * La usa `FluidComposerAttachment` (engine-ai-ui): il bersaglio della X di una foto è un cerchio da 48 dp che sporge di
    * 16 dp sopra la foto, e oltre il bordo del vetro il campo non lascia passare il tocco. Scelta di Alessio (F8.27c, 28/11):
    * con gli allegati il campo è 10 dp più alto, così il cerchio sta tutto nel vetro.
    */
   val RoomAbove: HorizontalAlignmentLine = HorizontalAlignmentLine(::minOf)
+
+  /**
+   * **Il raggio del campo del composer** (F8.34, scelta di Alessio del 29/11/2026): metà del campo a una riga (52 dp), cioè
+   * 26 dp. Su una riga il campo è una capsula vera; quando cresce (righe di testo, una foto, un file) gli angoli restano
+   * questi, come in Messaggi di iOS. Prima il campo che cresce aveva i 20 dp di `FluidTextFieldDefaults.MultilineRadius`
+   * (la capsula del campo da 40) anche su una riga: un rettangolo con gli angoli arrotondati.
+   *
+   * Dentro il campo tutto è **concentrico** a questi angoli (raggio interno = 26 − distanza dal bordo): i tasti tondi da
+   * 44 dp stanno a 4 dp dal bordo, col centro nel centro dell'angolo; il vassoio tiene lo stesso margine sopra e ai lati
+   * (6 dp, la capsula da 40 di un chip; 16 con gli allegati, che lo chiedono con [RoomAbove]), e un allegato a 16 dp ha il
+   * raggio 26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, engine-ai-ui).
+   */
+  val FieldRadius: Dp = FluidSearchFieldDefaults.BarFieldHeight / 2
 }
 
 /**
@@ -446,9 +463,11 @@ internal fun fluidSearchFieldExtraPx(contentPx: Int, rowPx: Int, compact: Boolea
 
 /**
  * L'altezza naturale del contenuto del campo che cresce, in px (F6B.7): la regola del suo layout. Il testo sta fra due
- * margini di [padPx] (8 dp, quelli del campo di testo) e tiene [lines] righe alte [linePx], al più [maxLines]: oltre,
+ * margini di [padPx] e tiene [lines] righe alte [linePx], al più [maxLines]: oltre,
  * scorre dentro e il campo non cresce più. Mai meno della riga ([rowPx], 40 dp). Sopra, il vassoio degli allegati
- * ([trayPx], zero senza). Pura: la usano le prove e le tracce del banco; il campo la ottiene dal layout.
+ * ([trayPx], zero senza). Pura: la usano le prove e le tracce del banco; il campo la ottiene dal layout. I margini del
+ * campo vero, dalla F8.34, mettono il centro della riga del testo su quella dei tasti: (52 − 23) / 2 = 14,5 dp col testo di
+ * serie (`toolbarSearchTextLine`); le tracce di F6B.7 del banco tengono gli 8 dp del campo di testo di allora.
  */
 internal fun fluidSearchFieldContentPx(lines: Int, maxLines: Int, linePx: Int, rowPx: Int, padPx: Int, trayPx: Int = 0): Int =
   maxOf(rowPx, 2 * padPx + lines.coerceIn(1, maxOf(1, maxLines)) * linePx) + trayPx.coerceAtLeast(0)

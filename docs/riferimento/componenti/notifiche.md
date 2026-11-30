@@ -32,6 +32,7 @@ spariva mentre la si leggeva.
 | pubblicare dallo stesso evento da più schermate senza duplicati | lo stesso `id`: la coda deduplica finché la notifica è in coda o a vista |
 | «Annulla invio» dopo che il compositore si è chiuso, **senza** un avviso (la scelta di serie dalla 4.0) | non una notifica: il tasto che diventa il contatore, `FluidUndoCountdown` (sezione «Il contatore nel tasto») |
 | un avviso con testo che **nasce dal tasto** che l'ha pubblicato e si posa vicino a lui (non di serie) | `FluidNotification(…, source = rememberFluidToolbarTransitionSource(id))`, o i preset `FluidNotification.undo`, `.result`, `.reminder` (sezione «L'avviso che nasce dal tasto») |
+| dire «Nessun'altra app apre questo file» dopo «Apri con…» o «Condividi» (F8.30b) | niente da fare: il visore, il foglio di condivisione e `FluidFileBrowser` pubblicano da sé su questa notifica; per un «Apri con…» dell'app `rememberFluidNoOtherAppNotice()` ([condivisione.md](condivisione.md)) |
 
 ## Montare l'host
 

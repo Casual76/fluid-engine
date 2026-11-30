@@ -78,6 +78,7 @@ interface FluidFileSource {
 ## Trappole
 
 - **Un file dell'app non si condivide da sé.** Di serie «Condividi» passa al sistema solo gli indirizzi `content://`; un `file://` ha bisogno del `FileProvider` dell'app: passare `share = { scelti -> … }`.
+- **«Condividi» di serie non mostra l'app stessa** (F8.30b): il foglio di Android toglie le sue attività che ricevono una condivisione (la regola di `FluidOpenWith`, come «Apri con…» del visore), anche per più file scelti; se nessun'altra app riceve i file non si apre un foglio vuoto e la notifica dell'engine dice «Nessun'altra app riceve questi file» (`FluidFileBrowserStrings.noOtherAppToShare`; senza `FluidNotificationHost`, un `Toast`). Un file solo va col suo nome e il suo tipo, più file con «3 elementi» (`items`).
 - **Il permesso di una cartella concessa** è dell'app: chi prende una cartella col suo selettore e non chiama `takePersistableUriPermission` la perde al riavvio. Con `FluidFileLocations.add` lo fa l'engine.
 - **Una sorgente che non ordina** (`sorts` falso) riordina in memoria le pagine arrivate: una pagina nuova può inserire file sopra quelli che si vedono. Se la sorgente sa ordinare, che lo dica.
 - **Le chiavi**: l'`id` di una sorgente non deve contenere «/»; l'`id` di un elemento dev'essere stabile fra due letture, o il viaggio d'oro e i recenti non lo ritrovano.

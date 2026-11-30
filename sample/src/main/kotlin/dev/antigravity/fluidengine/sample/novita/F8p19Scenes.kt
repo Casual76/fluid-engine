@@ -71,7 +71,8 @@ import kotlinx.coroutines.launch
 // F8.19 · Notifiche, promemoria e attività fuori dall'app. Le scene usano engine-notify vero: le notifiche, i Live Update
 // e i promemoria sono quelli di Android, e si guardano uscendo dall'app (la tendina, la barra di stato, la schermata di
 // blocco). La galleria installa engine-notify solo quando si apre una di queste scene: il primo fotogramma dell'app non
-// cambia. I permessi (notifiche, allarmi esatti) li chiede solo la build di debug (`src/debug/AndroidManifest.xml`).
+// cambia. Il permesso delle notifiche lo dichiarano la debug e la bench (R10-A3, per provarle sul tablet) e si chiede solo
+// qui, dalla riga «Attiva le notifiche», con la spiegazione; gli allarmi esatti solo la debug (`src/debug/AndroidManifest.xml`).
 
 internal val F8p19Scenes = listOf(
   NewElementScene(
@@ -230,7 +231,7 @@ private fun PermissionRow(notify: FluidNotify) {
   val settings by notify.center.settings.collectAsStateWithLifecycle()
   val permission = rememberFluidPermission(
     FluidPermission.Notifications,
-    reason = "Per vedere l'attività, i voti e i promemoria anche fuori dalla galleria.",
+    reason = "Per vedere fuori dalla galleria l'attività, i voti, le circolari, il riepilogo e i promemoria di queste prove.",
   ) { notify.center.refresh() }
   if (!settings.notificationsAllowed) {
     FluidListRow(

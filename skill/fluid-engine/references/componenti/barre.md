@@ -204,8 +204,24 @@ testo scorre dentro. È un pannello che cresce: il **bordo basso resta sopra la 
 campo che resta in cima, il contrario). La riga della barra non cambia misura: il vetro **sborda** dalla riga, quindi i
 vicini, «Altro» e il bersaglio da 48 dp restano dove sono. Mentre cresce il piano lo segue **senza viaggio**
 (`FluidGlassAnimation.None`) e l'altezza va con la molla del cromo (`FluidMotion.snappy`, a occhio); aprire e chiudere il
-campo restano viaggi sulla curva della ricerca da 334 ms. A riposo un campo su più righe tiene le sue righe; la sagoma è
-quella del campo di testo (raggio 20 dp), che a una riga coincide con la capsula.
+campo restano viaggi sulla curva della ricerca da 334 ms. A riposo un campo su più righe tiene le sue righe.
+
+**La forma e le misure (F8.34, scelta di Alessio del 29/11/2026).** Su una riga il campo è **una capsula vera**, e quando
+cresce (righe di testo, una foto, un file) **gli angoli restano quelli della capsula**: 26 dp, metà del campo da 52
+(`FluidComposerTray.FieldRadius`), come in Messaggi di iOS. Fino alla F8.34 la sagoma era quella del campo di testo (20 dp,
+`FluidTextFieldDefaults.MultilineRadius`): sul campo da 52 un rettangolo con gli angoli arrotondati, accanto ai tasti a
+capsula di R5. Dentro, tutto è **concentrico** agli angoli (raggio interno = 26 − distanza dal bordo):
+- il «+» e il tasto a destra sono dischi da 44 dp **a 4 dp dal bordo**, col centro a 26 dp, nel centro dell'angolo (prima
+  il «+» stava al centro della lente da 46, a 23 dp, e il tasto a destra a 26); il testo comincia a 48 dp;
+- **il testo ha il centro della riga sulla linea dei tasti**: il margine sopra e sotto è (52 − 23) / 2 = 14,5 dp col testo
+  di serie (`bodyLarge`, riga da 23), così il segnaposto, quello che si scrive e il cursore stanno sulla linea del «+» e del
+  microfono, e su più righe l'ultima. Il margine si conta **in pixel interi** (`toolbarSearchTextLine`): i due margini
+  insieme non superano mai la riga, altrimenti a 1× e a 3× il mezzo pixel dei 14,5 dp faceva «crescere» il campo a una riga
+  di un pixel appena compariva, e il vetro rifaceva il suo viaggio (lo hanno visto i bilanci `campo-composer` ed F8.14). Prima i margini erano 8 dp e «Messaggio» stava 6,5 dp più in alto delle icone (Tab
+  S9, 29/11). Una riga in più aggiunge sempre una riga; con un testo grande che non ci sta con 8 dp sopra e sotto la riga
+  dei tasti cresce con lui e i centri restano allineati;
+- il vassoio ha **un margine solo, sopra e ai lati** (sotto, i 4 dp prima della riga): 6 dp, dove un chip da 40 è
+  concentrico (20 = 26 − 6), e 16 con gli allegati, che hanno il raggio 26 − 16 = 10 dp (`FluidComposerAttachment`).
 
 Le parti stanno in `FluidComposerSlots`, in coda a `FluidSearchSpec` (`composer`) e ai preset `message` e `assistant`:
 
@@ -227,7 +243,10 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
   nella stessa misura (il vetro cresce una volta sola). La riga sale da sola dai figli ai genitori (una `Row`, uno
   scorrevole): l'app non fa niente. La chiede `FluidComposerAttachment`: il bersaglio della X di una foto sporge di 16 dp
   sopra la foto, e **oltre il bordo del vetro il campo non lascia passare il tocco** (lo dice anche la semantica: i confini
-  di ciò che sporge sono tagliati lì). Scelta di Alessio (B): con gli allegati il campo è 10 dp più alto.
+  di ciò che sporge sono tagliati lì). Scelta di Alessio (B): con gli allegati il campo è 10 dp più alto. **Dalla F8.34 lo
+  stesso margine vale ai lati**: un allegato sta a 16 dp dal bordo sinistro come da quello alto. Il margine ai lati viene
+  dalla misura di prima (la riga si legge solo misurando il contenuto, che si misura una volta): quando la riga compare o
+  sparisce, i lati si adeguano al fotogramma dopo, mentre il vassoio entra o esce sfocato.
 - **Il tasto a destra** è una sagoma sola: `FluidSearchTrailing.voice(onVoice, sending)` è il microfono a campo vuoto e
   «Invia» appena c'è del testo; `send(sending)` è «Invia» (a campo vuoto la X); `stop(onStop, label, icon)` lo stop. Le facce
   si incrociano sfocate (R7); sulla faccia «Invia» c'è il tasto con esito di F6B.3a (l'anello mentre lavora, poi la spunta).

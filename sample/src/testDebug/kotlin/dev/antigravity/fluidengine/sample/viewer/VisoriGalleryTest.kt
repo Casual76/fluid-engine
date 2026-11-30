@@ -44,6 +44,8 @@ import dev.antigravity.fluidengine.viewer.FluidViewerPreset
 import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.FluidViewerRequest
 import dev.antigravity.fluidengine.viewer.FluidViewerType
+import dev.antigravity.fluidengine.viewer.ocr.FluidOcrLicenses
+import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicenses
 import androidx.compose.material3.Text
 import org.junit.After
 import org.junit.Before
@@ -488,7 +490,17 @@ class VisoriGalleryTest {
     val context = compose.activity.applicationContext
     val packaged = kotlinx.coroutines.runBlocking { VisoriWeights.read(context) }
     assertEquals("Gli asset portano families.json com'è", expected, packaged)
-    assertEquals(setOf("office", "archive", "data", "graphics", "3d", "ar", "ocr"), expected.map { it.family }.toSet())
+    // R11-fix · F8.31 ha fatto del PDF completo (engine-viewer-pdf) una famiglia, dentro engine-viewer-all.
+    assertEquals(setOf("office", "archive", "data", "graphics", "3d", "ar", "pdf", "ocr"), expected.map { it.family }.toSet())
+    // La galleria include tutto engine-viewer-all tranne l'AR (sample/build.gradle): anche il PDF completo e il testo
+    // nelle immagini, che non hanno una famiglia nella galleria «Visori». La riga «In Fluid Glass» lo dice per tutti.
+    for (module in expected) {
+      val presence = weightRows(module).last { it.title == "In Fluid Glass" }.subtitle
+      assertEquals("${module.module}: $presence", module.family != "ar", presence.startsWith("Sì"))
+    }
+    // Le licenze in fondo alla pagina portano anche PDFium e Tesseract, che la galleria distribuisce.
+    val missing = (FluidPdfLicenses + FluidOcrLicenses).filter { it !in VisoriLicenses }.map { it.name }
+    assertTrue("mancano nelle licenze della pagina: $missing", missing.isEmpty())
     show()
     scrollTo("visori-pesi")
     compose.onNodeWithTag("visori-pesi").performClick()

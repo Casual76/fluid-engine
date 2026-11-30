@@ -6,8 +6,7 @@ import android.content.pm.PackageManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -19,14 +18,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import dev.antigravity.fluidengine.ai.keys.AiModelStyleChoice
 import dev.antigravity.fluidengine.ai.keys.AiSettings
 import dev.antigravity.fluidengine.ai.keys.KeyState
 import dev.antigravity.fluidengine.ai.keys.ThinkingLevel
@@ -38,7 +36,6 @@ import dev.antigravity.fluidengine.ai.provider.OpenRouterDataPolicy
 import dev.antigravity.fluidengine.ai.provider.OpenRouterKeyInfo
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
-import dev.antigravity.fluidengine.aiui.strings.fluidFormat
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -48,8 +45,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
-import java.text.DateFormat
-import java.util.Date
 
 /**
  * Perche' l'assistente non si puo' accendere adesso: un interruttore a distanza lo ha sospeso
@@ -120,6 +115,13 @@ class FluidAiSettingsActions(
   val setFailoverEnabled: ((Boolean) -> Unit)? = null,
   val onRequestConsent: () -> Unit = {},
   val onVerified: (ProviderId, VerifyResult.Ok) -> Unit = { _, _ -> },
+  /**
+   * Applica uno stile (4.0, F9.12): dalla scelta guidata, dal controllo dello stile, da «Solo modelli gratuiti» e «Mando
+   * spesso foto». L'app lo lega a `AiSettingsStore.applyModelStyle(choice, catalogues, verified)`.
+   */
+  val applyModelStyle: (AiModelStyleChoice) -> Unit = {},
+  /** Salva la scelta senza toccare i modelli (4.0, F9.12): un modello scelto a mano, il consiglio in chat gia' mostrato. */
+  val saveModelStyle: (AiModelStyleChoice) -> Unit = {},
 )
 
 /**
@@ -153,6 +155,8 @@ data class FluidAiSettingsOptions(
   val privacyNote: Boolean = true,
   val initiallyExpandFirstKey: Boolean = true,
   val models: Boolean = true,
+  /** La riga «Rifai la scelta guidata» in fondo ai modelli (4.0, F9.12). */
+  val styleGuide: Boolean = true,
 )
 
 /**
@@ -182,6 +186,11 @@ class FluidAiSettingsSlots(
   val afterModels: (LazyListScope.() -> Unit)? = null,
   val afterPreferences: (LazyListScope.() -> Unit)? = null,
   val footer: (LazyListScope.() -> Unit)? = null,
+  /**
+   * Le righe dell'app in «Cosa usa ogni compito» (4.0, F9.12), in coda a quelle dell'engine e nello stesso gruppo: PampAI ci
+   * mette «Voce di Aria». Ogni riga comincia con un `FluidListDivider()`.
+   */
+  val tasks: (@Composable ColumnScope.() -> Unit)? = null,
 )
 
 /** Independently renderable groups; omitting the filter preserves the complete legacy section. */
@@ -313,10 +322,9 @@ fun LazyListScope.fluidAiSettingsSection(
   }
 
   if (FluidAiSettingsPart.Models in parts && fluidAiShowsModels(state, options)) {
-    item(key = "$keyPrefix-models-header") {
-      FluidSectionHeader(title = strings.modelsTitle, detail = if (options.tiers) strings.modelsDetail else strings.modelsDetailChatOnly)
-    }
-    item(key = "$keyPrefix-models") { FluidAiModelsSection(state, actions, strings, options, glass) }
+    // F9.12: lo stile di Aria in cima, i compiti sotto, dietro le quinte in «Avanzate» (FluidAiModelStyle.kt).
+    item(key = "$keyPrefix-models-header") { FluidSectionHeader(title = strings.styleTitle, detail = strings.styleDetail) }
+    item(key = "$keyPrefix-models") { FluidAiModelStyleSection(state, actions, strings, options, glass, slots.tasks) }
   }
 
   slots.afterModels?.invoke(this)
@@ -358,71 +366,6 @@ fun LazyListScope.fluidAiSettingsSection(
 @Composable
 private fun FluidOrderLabel(text: String) {
   Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-}
-
-/** I modelli: per ogni servizio verificato i suoi livelli (o la sola chat), la trascrizione, e "aggiorna il catalogo". */
-@Composable
-private fun FluidAiModelsSection(
-  state: FluidAiSettingsState,
-  actions: FluidAiSettingsActions,
-  strings: FluidAiSettingsStrings,
-  options: FluidAiSettingsOptions,
-  glass: Boolean,
-) {
-  // R5 (Opus W3 4): il catalogo aperto si salva, e torna aperto dopo una ricreazione con la ricerca scritta dentro.
-  var picker by rememberSaveable(stateSaver = FluidModelPickRequestSaver) { mutableStateOf<FluidModelPickRequest?>(null) }
-  val settings = state.settings
-  val tiers = if (options.tiers) ModelTier.entries else listOf(ModelTier.CHAT)
-  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    state.verified.sortedBy { it.ordinal }.forEach { provider ->
-      val catalogue = state.catalogues[provider]
-      val refreshedAt = settings.modelsRefreshedAt[provider]
-      FluidListGroup(glass = glass) {
-        tiers.forEachIndexed { index, tier ->
-          if (index > 0) FluidListDivider()
-          val chosen = settings.model(provider, tier)
-          // Se il profondo e' lo stesso della chat non c'e' nessun passaggio da fare, e il tool
-          // `modello_avanzato` non viene nemmeno offerto al modello: meglio dirlo qui.
-          val sameAsChat = options.tiers && tier == ModelTier.DEEP && chosen == settings.model(provider, ModelTier.CHAT)
-          FluidListRow(
-            title = "${provider.label} · ${strings.tierLabel(tier)}",
-            subtitle = (if (options.tiers) "${strings.tierHint(tier)} · " else "") + catalogue.fluidSummary(chosen, strings) +
-              if (sameAsChat) strings.modelSameAsChat else "",
-            onClick = { picker = FluidModelPickRequest(provider, tier) },
-          )
-        }
-        if (options.transcription) {
-          FluidListDivider()
-          FluidListRow(
-            title = "${provider.label} · ${strings.modelTranscription}",
-            subtitle = catalogue.fluidSummary(settings.sttModel(provider), strings),
-            onClick = { picker = FluidModelPickRequest(provider, null, stt = true) },
-          )
-        }
-        FluidListDivider()
-        FluidListRow(
-          title = strings.modelsRefresh,
-          subtitle = if (refreshedAt != null) {
-            fluidFormat(strings.modelsRefreshedAt, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(refreshedAt)))
-          } else {
-            strings.modelsNeverRead
-          },
-          onClick = { actions.refreshCatalogue(provider) },
-        )
-      }
-    }
-  }
-  // Dichiarato sempre, mai dentro un `let`: smontarlo alla chiusura toglie l'animazione di uscita.
-  FluidModelPickerPortal(
-    request = picker,
-    catalogues = state.catalogues,
-    selectedModel = { request -> if (request.stt) settings.sttModel(request.provider) else request.tier?.let { settings.model(request.provider, it) } },
-    fallbacks = settings.openRouterFallbacks,
-    onSelect = { request, id -> if (request.stt) actions.setSttModel(request.provider, id) else request.tier?.let { actions.setModel(request.provider, it, id) } },
-    onFallbacks = actions.setOpenRouterFallbacks,
-    onDismiss = { picker = null },
-    strings = strings,
-  )
 }
 
 /** Le preferenze: ragionamento (con "Auto" se l'app lo ha), lettura, azioni, riserva automatica, microfono. */

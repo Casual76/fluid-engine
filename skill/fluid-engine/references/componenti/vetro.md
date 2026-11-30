@@ -611,6 +611,15 @@ doveva aiutare. Il patto lo danno i componenti dell'engine che possiedono il pro
   chiaro: scuriscono, non schiariscono. L'inchiostro passa di lato quando il lato continuo passa metà, con un'**isteresi**
   (dal chiaro allo scuro a 0,56, indietro a 0,44, a sfondo che si è assestato): un foglio fermo sopra uno sfondo nero per metà
   non fa ballare il suo testo.
+  **Il pannello di un menu nato da un tasto, sul tema scuro** (4.0, M6b). Il pannello nasce dove è il tasto (la staffetta di
+  G1: il suo lato, la sua misura), ma prende **subito l'inchiostro del lato a cui arriva**, lo scuro: le voci nascono già
+  bianche. Il corpo va dal lato del tasto allo scuro in 300 ms (`GlassLiquidAdaptiveMillis`) dal primo fotogramma in cui il
+  pannello si disegna (il menu tenuto pronto di F7.30 si compone già alla pressione, parcheggiato: lì non si muove), senza
+  aspettare la prima lettura della sua sonda, che arriva solo a vetro fermo (sul Tab S9 a ~0,9 s); finché ci arriva,
+  l'inchiostro guarda dove va il corpo, non dove passa, e gira una volta sola. Prima il pannello sopra una card chiara (in
+  galleria «Azione» e «Ordina») teneva l'inchiostro scuro del tasto girato sul chiaro e inseguiva lo scuro in 1,5 s dalla prima
+  lettura: le voci nascevano nere e diventavano bianche fra ~0,9 e ~1,5 s, a menu già fermo. Sul tema chiaro il lato dipende
+  dalla lettura e nulla cambia (`MenuFineNascitaTest`).
   Il pop-up a riposo porta la pellicola con la sua quota di scrim, sul lato del tema com'era; quando la finestra scurisce,
   o sul tema scuro sopra un fondo chiaro, quella pellicola cede alla ricetta adattiva, col soffitto, come il foglio. Sul
   tablet, a nero pieno, il foglio e il pop-up stanno a 27 su 255 e il pannello laterale a 55 (Apple 48); sul tema scuro
@@ -633,7 +642,9 @@ doveva aiutare. Il patto lo danno i componenti dell'engine che possiedono il pro
   due un grappolo tiene il lato che aveva). Se i lati sono d'accordo decide il gruppo, sulla luma media sotto i grappoli
   (non sotto i vuoti fra l'uno e l'altro). Se un grappolo sta sul chiaro e un altro sullo scuro **vince il tema
   impostato**: in tema scuro tutto il gruppo resta scuro, e il pezzo sopra il bianco è una pillola scura con la scritta
-  chiara (il soffitto del velo dei grandi); in tema chiaro tutto il gruppo resta chiaro, e il pezzo sopra il nero prende il
+  chiara (il soffitto del velo dei grandi, che il gruppo prende in ~300 ms e lascia dopo 200 ms di conferma, M3c: in un fotogramma il corpo
+  cambiava di ~30 livelli, e sul Tab S9 al buio l'indietro toccato o il gruppo che se ne va perdevano il corpo di colpo
+  quando la barra cambiava fondale); in tema chiaro tutto il gruppo resta chiaro, e il pezzo sopra il nero prende il
   pavimento del velo chiaro, che ora guarda la parte scura di tutto lo sfondo del gruppo. Il filtro riceve il capo del lato
   del tema e ci va coi suoi tempi (la media di 200 ms, la permanenza di 1 s): una riga sotto cui il confine passa piano
   gira una volta sola, quando tutti i grappoli sono passati dall'altra parte. Con un grappolo solo niente cambia. Menu, fogli e pop-up staccati non sono di un gruppo: non girano, come Apple. Per questo anche la riga

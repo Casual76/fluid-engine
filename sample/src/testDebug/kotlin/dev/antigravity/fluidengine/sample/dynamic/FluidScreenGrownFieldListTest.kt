@@ -44,8 +44,9 @@ import org.robolectric.annotation.GraphicsMode
  * Prima di F6B.13 la lista aveva in fondo il margine di una riga della barra: sotto un campo di cinque righe le ultime
  * righe restavano coperte, e con la tastiera su il margine finiva sotto la tastiera.
  *
- * Il bordo alto del vetro è il bordo alto dell'editor meno il suo margine (8 dp, `FluidTextFieldVerticalPadding`): il
- * vetro del campo che cresce è alto quanto il contenuto, ancorato al bordo dalla parte della tastiera.
+ * Il bordo alto del vetro è il bordo alto dell'editor meno il suo margine (14,5 dp dalla F8.34, la riga di 23 dp al centro
+ * del campo da 52; prima 8 dp, `FluidTextFieldVerticalPadding`): il vetro del campo che cresce è alto quanto il contenuto,
+ * ancorato al bordo dalla parte della tastiera.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,8 +60,8 @@ abstract class FluidScreenGrownFieldListTest {
   private val oneLine = "Ci vediamo alle otto"
   private val fiveLines = "Prima riga\nSeconda riga\nTerza riga\nQuarta riga\nQuinta riga"
 
-  /** Il margine dell'editor dentro il vetro (`FluidTextFieldVerticalPadding`). */
-  private val editorInset = 8.dp
+  /** Il margine dell'editor dentro il vetro: (52 − 23) / 2 dp, il centro della riga sulla linea dei tasti (F8.34). */
+  private val editorInset = 14.5.dp
 
   private fun chat(text: String, modifier: Modifier = Modifier) {
     compose.setContent {

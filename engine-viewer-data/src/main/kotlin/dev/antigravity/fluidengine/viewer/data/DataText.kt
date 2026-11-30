@@ -134,6 +134,10 @@ internal object DataText {
   fun count(n: Int): String = "%,d".format(Locale.ITALY, n)
   fun count(n: Long): String = "%,d".format(Locale.ITALY, n)
 
+  /** «1 riga», «1.204 righe»: il numero col nome al singolare per 1, al plurale per gli altri (F8.35c: prima «1 righe»). */
+  fun counted(n: Int, one: String, many: String): String = if (n == 1) "1 $one" else "${count(n)} $many"
+  fun counted(n: Long, one: String, many: String): String = if (n == 1L) "1 $one" else "${count(n)} $many"
+
   /** Il nome del charset per le persone: «UTF-8», «UTF-8 con BOM», «windows-1252 (stimato)». */
   fun charsetLabel(charset: FluidTextCharset): String {
     val name = charset.charset.name()

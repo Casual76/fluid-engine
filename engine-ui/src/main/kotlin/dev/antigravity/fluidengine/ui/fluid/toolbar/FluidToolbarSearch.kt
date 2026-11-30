@@ -123,7 +123,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchFieldDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPurpose
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
-import dev.antigravity.fluidengine.ui.fluid.FluidTextFieldDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidBottomInset
@@ -148,6 +147,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassInk
 import dev.antigravity.fluidengine.ui.fluid.smoothStep
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawWithContent
@@ -240,6 +240,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.requiredHeight
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidIconSize
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /** Le sedi di Principal appartengono al contenuto. Le altre due sono sul piano della barra. */
@@ -1113,7 +1114,7 @@ internal class ToolbarSearchFieldFrame {
   internal var row: LayoutCoordinates? = null
   private var glass: LayoutCoordinates? = null
 
-  /** Il raggio del vetro fermo, in px: quello della capsula o dei 20 dp del campo su più righe. */
+  /** Il raggio del vetro fermo, in px: quello della capsula, anche del campo che cresce (26 dp, F8.34). */
   internal var radiusPx = Float.POSITIVE_INFINITY
 
   private val placements = mutableIntStateOf(0)
@@ -1536,15 +1537,20 @@ private fun ToolbarSearchField(
       // Il campo che cresce (F6B.7): il vetro sale dal bordo opposto alla tastiera, il contenuto sta alla sua altezza
       // naturale ancorato a quel bordo, e il piano segue il vetro senza viaggio mentre cresce.
       val upward = search.occupiesBottom
-      val shape = if (pose.compact) FluidCapsuleShape else ToolbarSearchMultilineShape
-      frame.radiusPx = with(density) { if (pose.compact) Float.POSITIVE_INFINITY else FluidTextFieldDefaults.MultilineRadius.toPx() }
+      // F8.34: su una riga una capsula vera, e cresciuto gli stessi angoli (26 dp, `FluidComposerTray.FieldRadius`).
+      val shape = if (pose.compact) FluidCapsuleShape else ToolbarSearchGrowingShape
+      frame.radiusPx = with(density) { if (pose.compact) Float.POSITIVE_INFINITY else FluidComposerTray.FieldRadius.toPx() }
       val composer = spec.composer
+      // F8.34: la riga in basso e il margine del testo, perché il centro della riga del testo stia sulla linea dei tasti.
+      val line = toolbarSearchTextLine(height)
+      // F8.34: il «+» del composer è un disco da 44 a 4 dp dal bordo, come il tasto a destra; chiuso in lente, l'icona.
+      val plus = composer?.leading != null && !pose.compact
       Box(Modifier.width(width.dp).toolbarSearchGrowth(height, { growth.extra.value }, upward)
         .onPlaced(frame::placed)
         .toolbarSearchOverflowTaps(upward, { growth.extra.value }, height) { if (active) { focus.requestFocus(); keyboard?.show() } else toggle(true) }
         .fluidGlassId(ToolbarFieldId, namespace)
         .fluidGlassContentAnchor(FluidGlassContentAnchor.Start).fluidGlass(FluidGlass.Regular, shape)
-        .fluidSearchReadingSurface(LocalContentColor.current, if (pose.compact) null else FluidTextFieldDefaults.MultilineRadius) { reading.value }
+        .fluidSearchReadingSurface(LocalContentColor.current, if (pose.compact) null else FluidComposerTray.FieldRadius) { reading.value }
         // Il ritaglio sul disegno, non su un livello (F6B.8b): il tocco raggiunge i bersagli da 48 dp dei comandi.
         .fluidDrawClip(shape)) {
         val ink = LocalContentColor.current
@@ -1553,13 +1559,18 @@ private fun ToolbarSearchField(
           // Il vassoio degli allegati, sopra il testo (F6B.7): quando l'app lo toglie il suo contenuto esce sfocato, poi
           // il vetro si richiude dal bordo di sopra.
           val tray = rememberLastSlot(composer?.attachments.takeUnless { pose.compact })
+          // F8.34: il vassoio ha un margine solo, sopra e ai lati (6 dp, o 16 con gli allegati).
+          val trayRoom = remember { ToolbarSearchTrayRoom() }
           FluidGlassContentTransition(tray.shown, contentAlignment = Alignment.BottomStart) { shown ->
-            if (shown) Box(Modifier.fillMaxWidth().padding(start = ToolbarSearchTrayInset, end = ToolbarSearchTrayInset,
-              bottom = ToolbarSearchTrayGap).toolbarSearchTrayTop()) { tray.last() }
+            if (shown) Box(Modifier.fillMaxWidth().padding(bottom = ToolbarSearchTrayGap).toolbarSearchTrayInsets(trayRoom)) {
+              tray.last()
+            }
           }
-          Row(Modifier.fillMaxWidth().heightIn(min = height), verticalAlignment = Alignment.Bottom) {
-            // Lo slot a sinistra (il «+»), accanto all'ultima riga; chiuso in lente, l'icona del preset.
-            Box(Modifier.width(lens).height(height), contentAlignment = Alignment.Center) {
+          Row(Modifier.fillMaxWidth().heightIn(min = line.row), verticalAlignment = Alignment.Bottom) {
+            // Lo slot a sinistra (il «+»), accanto all'ultima riga; chiuso in lente, l'icona del preset. F8.34: il «+» sta a
+            // 4 dp dal bordo, col centro a 26 dp come il tasto a destra (prima al centro della lente da 46: a 23 dp).
+            Box(Modifier.width(if (plus) ToolbarSearchLeadingSlot else lens).height(line.row)
+              .padding(start = if (plus) ToolbarSearchTrailingInset else 0.dp), contentAlignment = Alignment.Center) {
               val leading = rememberLastSlot(composer?.leading.takeUnless { pose.compact })
               FluidGlassContentTransition(leading.shown) { shown ->
                 // Il «+» da 40 dp ha il bersaglio da 48 (F6B.8b): a sinistra il bordo del vetro, a destra il testo.
@@ -1568,9 +1579,11 @@ private fun ToolbarSearchField(
                 else FluidIcon(fluidSearchIcon(spec), if (pose.compact) prompt else null, size = FluidSearchFieldDefaults.IconSize, tint = ink)
               }
             }
-            Box(Modifier.weight(1f).heightIn(min = height)) {
+            Box(Modifier.weight(1f).heightIn(min = line.row)) {
               val voice = rememberLastSlot(composer?.voiceLine.takeIf { toolbarSearchShowsVoiceLine(spec, pose) })
-              Box(Modifier.fillMaxWidth().padding(vertical = FluidTextFieldVerticalPadding)
+              // F8.34: il margine sopra e sotto il testo mette il centro della riga (e del cursore) sulla linea dei tasti, su
+              // una riga e sull'ultima di più righe; prima 8 dp, e il testo stava 6,5 dp più in alto del «+».
+              Box(Modifier.fillMaxWidth().padding(vertical = line.padding)
                 .toolbarSearchVoiceSwap(voice.shown), contentAlignment = Alignment.CenterStart) {
                 if (spec.query.isEmpty()) FluidGlassContentTransition(if (!pose.compact) prompt else null,
                   contentAlignment = Alignment.CenterStart) { hint ->
@@ -1587,7 +1600,7 @@ private fun ToolbarSearchField(
             }
             CompositionLocalProvider(LocalFluidIconSize provides FluidSearchFieldDefaults.CommandIconSize) {
               ToolbarSearchFieldTrailing(spec, pose, face, active, ink, closeLabel, close, submit, gate, commandTargets) { item ->
-                Box(Modifier.height(height), contentAlignment = Alignment.Center) { item() }
+                Box(Modifier.height(line.row), contentAlignment = Alignment.Center) { item() }
               }
             }
           }
@@ -1616,24 +1629,103 @@ private fun rememberLastSlot(slot: (@Composable () -> Unit)?): ToolbarSearchSlot
   return holder
 }
 
-/** La sagoma del campo su più righe (F6B.7): i 20 dp della capsula a una riga, che restano mentre cresce. */
-private val ToolbarSearchMultilineShape = ContinuousCornerShape(FluidTextFieldDefaults.MultilineRadius)
+/**
+ * La sagoma del campo che cresce (F6B.7). **F8.34, scelta di Alessio del 29/11/2026**: gli angoli della capsula a una riga,
+ * 26 dp ([FluidComposerTray.FieldRadius]): su una riga (52 dp) è una capsula vera, e quando il campo cresce gli angoli
+ * restano quelli, come in Messaggi di iOS. Fino alla F8.34 erano i 20 dp di `FluidTextFieldDefaults.MultilineRadius` (la
+ * capsula del campo da 40): sul campo da 52 un rettangolo con gli angoli arrotondati, accanto ai tasti a capsula di R5.
+ */
+private val ToolbarSearchGrowingShape = ContinuousCornerShape(FluidComposerTray.FieldRadius)
 
-/** Il margine del vassoio degli allegati dentro il vetro: a occhio (F6B.7, 21 novembre 2026), un quarto di riga. */
+/**
+ * Lo slot del «+» del composer nel campo che cresce (F8.34): il disco da 44 dp a [ToolbarSearchTrailingInset] dal bordo,
+ * come il tasto a destra, quindi col centro a 26 dp dal bordo, nel centro dell'angolo della capsula (concentrico). Prima il
+ * «+» stava al centro della lente da 46 dp, a 23 dp dal bordo, e il tasto a destra a 26.
+ */
+private val ToolbarSearchLeadingSlot = ToolbarSearchTrailingInset + FluidSearchFieldDefaults.ActionSize
+
+/**
+ * Il margine del vassoio dentro il vetro, sopra e ai lati: a occhio (F6B.7, 21 novembre 2026), un quarto di riga. Un chip da
+ * 40 dp a 6 dp dal bordo è concentrico alla capsula (raggio 20 = 26 − 6).
+ */
 private val ToolbarSearchTrayInset = 6.dp
 
 /**
- * Il margine alto del vassoio (F8.27c, 28/11/2026): [ToolbarSearchTrayInset], o di più se il contenuto chiede vetro sopra
- * di sé con [FluidComposerTray.RoomAbove] (la X di una foto allegata: 16 dp). La riga si legge nella stessa misura, quindi
- * il vassoio nasce già alto e il vetro cresce una volta sola.
+ * Il margine ai lati del vassoio, in pixel, letto nella misura di prima (F8.34); −1 finché il vassoio non si è misurato.
+ * Vedi [toolbarSearchTrayInsets].
  */
-private fun Modifier.toolbarSearchTrayTop(): Modifier = layout { measurable, constraints ->
+@Stable
+private class ToolbarSearchTrayRoom {
+  var sidePx by mutableIntStateOf(-1)
+}
+
+/**
+ * Il margine del vassoio (F8.27c, F8.34): [ToolbarSearchTrayInset], o di più se il contenuto chiede vetro sopra di sé con
+ * [FluidComposerTray.RoomAbove] (la X di una foto allegata: 16 dp). La riga si legge nella stessa misura, quindi il vassoio
+ * nasce già alto e il vetro cresce una volta sola.
+ *
+ * **Lo stesso margine vale ai lati** (F8.34, 29/11/2026): sul Tab S9 la foto stava a 6 dp dal bordo sinistro e a 16 da
+ * quello alto, più a sinistra del «+», col suo angolo non concentrico a quello del campo. Ora un allegato sta a 16 dp da
+ * tutti e due, e un chip a 6. Il margine ai lati non si può leggere prima di misurare il contenuto (la riga viene da lui),
+ * e un contenuto si misura una volta sola: si usa quello della misura di prima, che [room] tiene, e quando la riga compare o
+ * sparisce i lati si adeguano al fotogramma dopo, mentre il vassoio entra o esce sfocato.
+ */
+private fun Modifier.toolbarSearchTrayInsets(room: ToolbarSearchTrayRoom): Modifier = layout { measurable, constraints ->
   val inset = ToolbarSearchTrayInset.roundToPx()
-  val placeable = measurable.measure(constraints.offset(vertical = -inset))
+  val side = room.sidePx.takeIf { it >= 0 } ?: inset
+  val placeable = measurable.measure(constraints.offset(horizontal = -2 * side, vertical = -inset))
   val asked = placeable[FluidComposerTray.RoomAbove]
   val top = if (asked == AlignmentLine.Unspecified) inset else maxOf(inset, -asked)
-  layout(placeable.width, constraints.constrainHeight(placeable.height + top)) { placeable.placeRelative(0, top) }
+  // Scritto qui e letto qui: se cambia, il vassoio si rimisura al fotogramma dopo coi lati nuovi (`top` non dipende dai lati).
+  if (room.sidePx != top) room.sidePx = top
+  layout(constraints.constrainWidth(placeable.width + 2 * side), constraints.constrainHeight(placeable.height + top)) {
+    placeable.placeRelative(side, top)
+  }
 }
+
+/**
+ * La riga in basso del campo che cresce e il margine sopra e sotto il testo (F8.34): [row] è l'altezza della riga dei tasti
+ * (il campo a una riga, 52 dp, o di più se una riga di testo grande non ci sta con 8 dp sopra e sotto), [padding] il
+ * margine che mette il centro della riga del testo al centro di [row], cioè sulla linea del «+» e del tasto a destra.
+ */
+@Immutable
+internal data class ToolbarSearchTextLine(val row: Dp, val padding: Dp)
+
+/**
+ * [ToolbarSearchTextLine] per una riga di testo alta [line] in un campo alto [height], **in pixel interi**. Pura.
+ *
+ * Il margine si conta in pixel: il testo è alto la sua riga arrotondata per eccesso (come la misura il layout del testo),
+ * e i due margini insieme non superano mai la riga. Con 14,5 dp arrotondati da soli, a 1× e a 3× ogni margine prendeva il
+ * mezzo pixel in più: il contenuto superava la riga di un pixel, il campo a una riga «cresceva» appena compariva e il piano
+ * rifaceva il viaggio del vetro (bilanci `campo-composer` ed F8.14, F8.34). Un pixel che manca sta sotto il testo: il
+ * centro della riga resta entro mezzo pixel da quello dei tasti.
+ */
+internal fun toolbarSearchTextLine(height: Dp, line: Dp, density: Density): ToolbarSearchTextLine = with(density) {
+  val row = maxOf(height, line + FluidTextFieldVerticalPadding * 2)
+  val rowPx = row.roundToPx()
+  val linePx = ceil(line.toPx()).toInt()
+  val padPx = ((rowPx - linePx) / 2).coerceAtLeast(0)
+  ToolbarSearchTextLine(row, padPx.toDp())
+}
+
+/** [ToolbarSearchTextLine] col testo del campo (`bodyLarge`, la sua interlinea con la scala dei caratteri). */
+@Composable
+private fun toolbarSearchTextLine(height: Dp): ToolbarSearchTextLine {
+  val style = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  val line = with(density) {
+    when {
+      style.lineHeight.isSp -> style.lineHeight.toDp()
+      style.fontSize.isSp -> (style.fontSize * ToolbarSearchFallbackLeading).toDp()
+      else -> ToolbarSearchFallbackLine
+    }
+  }
+  return toolbarSearchTextLine(height, line, density)
+}
+
+/** Un tema senza interlinea: un'interlinea normale (1,35 volte il corpo), o 24 dp senza nemmeno il corpo. */
+private const val ToolbarSearchFallbackLeading = 1.35f
+private val ToolbarSearchFallbackLine = 24.dp
 
 /**
  * Lo spazio fra il vassoio e la riga del testo (F6B.8b): 4 dp, perché il bersaglio da 48 di una pillola da 40 (4 dp sotto) e
@@ -1913,6 +2005,8 @@ private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidG
     // Il campo che cresceva esce con tutte le sue righe, ancorate al bordo dalla parte della tastiera (F6B.7).
     val grew = ghost.extraPx > 0.5f
     val rowHeight = FluidSearchFieldDefaults.BarFieldHeight
+    // F8.34: il testo esce dove stava, col centro della riga sulla linea dei tasti.
+    val line = toolbarSearchTextLine(rowHeight)
     Row(Modifier.fillMaxWidth().then(if (grew) Modifier.toolbarSearchGrowth(rowHeight, { ghost.extraPx }, upward)
       else Modifier.height(rowHeight)), verticalAlignment = if (grew) Alignment.Bottom else Alignment.CenterVertically) {
       Box(Modifier.width(lens).height(rowHeight), contentAlignment = Alignment.Center) {
@@ -1927,7 +2021,7 @@ private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidG
         }
         Spacer(Modifier.width(FluidSearchTokenDefaults.TextGap - FluidSearchTokenDefaults.Gap))
       }
-      Box(Modifier.weight(1f).then(if (grew) Modifier.padding(vertical = FluidTextFieldVerticalPadding) else Modifier),
+      Box(Modifier.weight(1f).then(if (grew) Modifier.padding(vertical = line.padding) else Modifier),
         contentAlignment = Alignment.CenterStart) {
         Text(spec.query.ifEmpty { if (spec.tokens.isEmpty() || grew) prompt else "" }, color = ink, style = MaterialTheme.typography.bodyLarge,
           maxLines = if (grew) spec.maxLines else 1, overflow = TextOverflow.Ellipsis)

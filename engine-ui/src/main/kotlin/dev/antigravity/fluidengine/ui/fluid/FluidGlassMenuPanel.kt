@@ -710,6 +710,8 @@ internal class FluidMenuLens(
     val visible = clip?.let { Rect(it.left, it.top, it.right, it.bottom).translate(panel.topLeft) } ?: panel
     return fluidMenuLensMap(
       panel, visible, journey.magnifiesInk, journey.progress.value, journey.focus.value, returning = journey.bornReturn,
+      // M6b: la goccia si posa sul pannello vero ([FluidMenuJourney.to]); [panel] e' quello posato all'intero.
+      rest = journey.to.takeUnless { it.isEmpty } ?: panel,
     )
   }
 }

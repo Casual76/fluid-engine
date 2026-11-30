@@ -10,6 +10,8 @@ import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Trace
+import android.graphics.Bitmap
+import android.util.DisplayMetrics
 import android.view.Display
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -44,6 +46,11 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshotter
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 
@@ -182,6 +189,7 @@ class FluidMapLibreEngine(
     ensureStarted(appContext)
     // La lingua della chiave della cache (FluidMapSnapshots): la cartolina e' scritta in quella.
     val builder = styleBuilder(request.style.uriFor(request.dark), FluidMapStyleLoader.labelLanguage())
+    reservePostcardPin(builder, request)
     val widthDp = (request.widthPx / request.density).toInt().coerceAtLeast(1)
     val heightDp = (request.heightPx / request.density).toInt().coerceAtLeast(1)
     suspendCancellableCoroutine { continuation ->
@@ -201,7 +209,44 @@ class FluidMapLibreEngine(
     }
   }
 
+  /**
+   * R10-A · Il posto del segnaposto nella cartolina, dentro la mappa ferma. La cartolina disegna il suo segnaposto sopra
+   * l'immagine, al centro ([FluidMapPostcard]); le scritte della mappa non lo sapevano, e il nome che MapLibre metteva sul
+   * punto ci finiva sotto: sulla cartolina di Piazza della Signoria si leggeva «Fir◉e» (turno A sul Tab S9, 29/11). Qui
+   * la mappa ferma riceve sul punto un simbolo **trasparente** grande quanto il segnaposto, appoggiato sulla punta
+   * ([postcardPinReserve]), nello strato piu' in alto: MapLibre lo piazza per primo, e ogni scritta che lo toccherebbe la
+   * sposta o la toglie, come le scritte sotto un segnaposto vero di Mappe. Il simbolo non si vede: la cartolina e' uguale
+   * a prima, salvo i nomi che non finiscono piu' sotto il segnaposto.
+   */
+  private fun reservePostcardPin(builder: Style.Builder, request: FluidMapSnapshotRequest) {
+    val reserve = postcardPinReserve()
+    val width = (reserve.width.value * request.density).roundToInt().coerceAtLeast(1)
+    val height = (reserve.height.value * request.density).roundToInt().coerceAtLeast(1)
+    // Trasparente; la densita' dell'immagine dice a MapLibre quanti pixel fanno un punto (quella della cartolina).
+    val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+      density = (request.density * DisplayMetrics.DENSITY_DEFAULT).roundToInt()
+    }
+    val point = String.format(
+      Locale.ROOT, "{\"type\":\"Point\",\"coordinates\":[%.6f,%.6f]}",
+      request.camera.center.wrappedLongitude, request.camera.center.latitude,
+    )
+    builder
+      .withImage(PostcardPinReserveId, image)
+      .withSource(GeoJsonSource(PostcardPinReserveId, point))
+      .withLayer(
+        SymbolLayer(PostcardPinReserveId, PostcardPinReserveId).withProperties(
+          PropertyFactory.iconImage(PostcardPinReserveId),
+          PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+          PropertyFactory.iconAllowOverlap(true),
+          PropertyFactory.iconIgnorePlacement(false),
+        ),
+      )
+  }
+
   companion object {
+    /** R10-A: l'immagine, la sorgente e lo strato del posto del segnaposto nella cartolina ([reservePostcardPin]). */
+    private const val PostcardPinReserveId = "fluid-postcard-pin"
+
     /** Avvia MapLibre una volta per processo (dal thread principale). Niente chiave: OpenFreeMap non ne chiede. */
     fun ensureStarted(context: Context) {
       if (!MapLibre.hasInstance()) MapLibre.getInstance(context.applicationContext)

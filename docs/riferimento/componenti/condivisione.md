@@ -31,6 +31,7 @@ contratto e il disegno stanno qui. Catalogo delle firme: [../api/condivisione.md
 | un file gia' esposto dall'app, un link, un testo, piu' foto | `FluidShareItem.file(uri, nome, tipo)`, `.link(url, titolo)`, `.text(testo)`, `.files(uris, "3 foto", "image/*")` |
 | un'azione dell'app nel foglio («Aggiungi a Nota rapida») | `actions = listOf(FluidShareAction(id, titolo, icona) { item -> … })` |
 | «Apri nell'app predefinita» (il file nell'app che Android usa per quel tipo; il visore nel foglio la mette da sé) | `actions = listOf(FluidShareActions.openInDefaultApp(context))` |
+| «Apri con…» di un file dell'app, **senza la mia app** fra le scelte e con l'avviso se nessun'altra lo apre (F8.30) | `FluidOpenWith.openWith(context, uri, tipo, nome)`; per l'intent da far partire da sé `FluidOpenWith.chooserIntent(context, FluidOpenWith.viewIntent(uri, tipo))` |
 | le app Pampa nella fila, anche da una build di prova | `trust = FluidShareTrust.certificates(setOf(impronta))` (di serie `SameSigner`) |
 | «Mostra come QR» | il modulo `engine-qr` e `ProvideFluidQr { … }` attorno alla pagina |
 | le azioni dell'app dentro il foglio di Android (Android 14+) | `chooserActions = listOf(FluidShareChooserAction(etichetta, icona, pendingIntent))` |
@@ -107,10 +108,17 @@ Dall'alto:
 - **«Apri nell'app predefinita»** (F8.27, scelta di Alessio del 28/11, `FluidShareActions.openInDefaultApp`): una riga
   della lista, come le azioni dell'app. Manda `ACTION_VIEW` sull'Uri del file e sul suo tipo, col permesso di lettura:
   Android apre l'app che usa di serie per quel tipo, e se non ce n'è una scelta chiede quale (con «Sempre» la prossima
-  volta va lì); se nessuna app apre quel tipo, lo dice il foglio di Android. Riceve l'oggetto **pronto** (un file
-  dell'app già copiato nella cartella dell'engine: un `content://`). La mette da sé il foglio del visore di file
-  ([visori.md](visori.md), «Il foglio»), aperto dal tasto in alto a destra; «Apri con…», che chiede sempre, resta nel
-  menu del nome del visore. `FluidShareActions.defaultAppIntent(item)` dà l'intent per chi lo vuole usare da sé.
+  volta va lì). Riceve l'oggetto **pronto** (un file dell'app già copiato nella cartella dell'engine: un `content://`).
+  La mette da sé il foglio del visore di file ([visori.md](visori.md), «Il foglio»), aperto dal tasto in alto a destra;
+  «Apri con…», che chiede sempre, resta nel menu del nome del visore.
+  **Mai la propria app** (F8.30, E-04 di Pampa Archive): un'app che è lei stessa la predefinita per quel tipo (l'archivio
+  per i PDF) non si riapre. Se la predefinita è la propria app, o non c'è una scelta e la propria app è fra le candidate,
+  parte il selettore di Android **senza** di lei; se è un'altra app, va lì; se la propria app non apre quel tipo, Android
+  fa come sempre. Se **nessun'altra app** apre il file non parte niente: l'avviso «Nessun'altra app apre questo file»
+  (`noOtherApp`, nel visore `FluidViewerStrings.noOtherApp`) è la **notifica di vetro dell'engine** (F8.30b, sotto) nel
+  foglio del visore e dove l'app passa `onNoOtherApp`; senza, il ripiego è un `Toast`. `FluidShareActions.defaultAppIntent(context, item)`
+  dà l'intent che partirebbe (null se nessun'altra app); `defaultAppIntent(item)`, senza `Context`, è l'`ACTION_VIEW`
+  puro e **non** toglie la propria app.
 - **Un'app della fila**: `SEND` diretto a quell'attivita' (`FluidShareIntents.sendTo`), e il foglio si chiude. Un'app
   che non parte (disinstallata nel frattempo, un permesso) fa sentire l'aptica d'errore e il foglio resta.
 - **Un esito solo.** Dopo il primo esito (la spunta di «Copiato» o «Salvato» resta 450 ms) le altre azioni non
@@ -120,6 +128,39 @@ Dall'alto:
 `SEND_MULTIPLE` concede la lettura del primo solo); `EXTRA_TITLE` per l'anteprima del foglio di Android;
 `EXTRA_EXCLUDE_COMPONENTS` con le attivita' della propria app; da Android 14 `EXTRA_CHOOSER_CUSTOM_ACTIONS` con le azioni
 dell'app (`FluidShareChooserAction`, un `PendingIntent` perche' il foglio di sistema vive in un altro processo).
+
+**Aprire in un'altra app** (F8.30): `FluidOpenWith`, in un posto solo per «Apri con…» e «Apri nell'app predefinita»
+(il foglio, il menu del file del visore, l'archivio, e le app per i loro «Apri con…»). Le regole:
+- `viewIntent(uri, tipo)`: l'`ACTION_VIEW` col permesso di lettura e il `ClipData`;
+- `chooserIntent(context, view)`: il selettore con `EXTRA_EXCLUDE_COMPONENTS` per le attivita' della propria app che
+  aprirebbero il file (`ownComponents`); **null** se nessun'altra app lo apre (`otherApps` vuoto): mai un selettore vuoto;
+- `defaultAppIntent(context, view)`: l'`ACTION_VIEW` com'e' se la propria app non apre quel tipo; diretto all'app
+  scelta «Sempre» se e' un'altra; altrimenti il selettore senza la propria app; null se nessun'altra app;
+- `openWith` e `openInDefaultApp` li fanno partire e dicono com'e' andata (`FluidOpenResult`: `Opened`, `Chooser`,
+  `NoOtherApp`, `Failed`); senza altre app chiamano `onNoOtherApp`, di serie il ripiego, il `Toast` con
+  `FluidOpenWith.NoOtherAppNotice`. Fuori da un'attivita' aggiungono `FLAG_ACTIVITY_NEW_TASK`.
+- **L'avviso dell'engine** (F8.30b): `rememberFluidNoOtherAppNotice(testo)` dà la funzione da passare come
+  `onNoOtherApp`. Se la pagina ha la notifica dell'engine (`LocalFluidNotificationHostState`, con `FluidNotificationHost`
+  alla radice: [notifiche.md](notifiche.md)) l'avviso è la **card di vetro** che scende dalla cima, col nome del file
+  come titolo e il testo sotto (`FluidOpenWith.noOtherAppNotification`, tono `Info`, sempre lo stesso `id`: due tocchi
+  di fila non fanno due card); senza la notifica montata, il `Toast`. La usano da sé il foglio del visore («Apri
+  nell'app predefinita»), il menu del file del visore («Apri con…») e il Condividi di `FluidFileBrowser`; l'archivio ha
+  il suo avviso nella pagina. Un'app che mette `FluidShareActions.openInDefaultApp` in un suo foglio passa
+  `onNoOtherApp = { item -> avviso(item.fileName) }`.
+- **Anche il Condividi** toglie le attivita' della propria app con `FluidOpenWith.ownComponents`: `FluidShareIntents.chooser`
+  e il Condividi a piu' file di `FluidFileBrowser` (F8.30b) usano la stessa regola.
+
+```kotlin
+val avviso = rememberFluidNoOtherAppNotice()                       // la card di vetro, o il Toast senza notifica
+val apri = remember(context, avviso) {
+  FluidShareActions.openInDefaultApp(context, onNoOtherApp = { item -> avviso(item.fileName ?: item.title) })
+}
+FluidShareSheet(item = oggetto, onDismissRequest = { oggetto = null }, actions = listOf(apri))
+```
+
+Per sapere se un'altra app apre il file, `engine-ui` dichiara nel manifest anche un `<queries>` per `ACTION_VIEW` sugli
+indirizzi `content://` di ogni tipo: da Android 11 senza quella riga l'app vedrebbe solo se stessa e direbbe sempre
+«Nessun'altra app». Anche qui niente `QUERY_ALL_PACKAGES`.
 
 **La fila e la fiducia.** Android non lascia elencare tutte le app: servirebbe `QUERY_ALL_PACKAGES`, che l'engine non
 chiede. `engine-ui` dichiara nel manifest un `<queries>` per le sole app che ricevono `SEND` e `SEND_MULTIPLE`; fra quelle
@@ -401,6 +442,15 @@ In `sample/src/testDebug/…/novita/`, Robolectric con la grafica vera:
   testo, un link; `print` e il testo oltre il tetto non si salvano), l'Uri del FileProvider dell'engine portato al suo
   file (un'altra app no, `..` conta come sparito), e quanto costa il controllo di 100 file sul PC.
 - `engine-qr`: il QR si rilegge con ZXing (link, testo con gli accenti), un testo troppo lungo non da' un codice.
+- F8.30, «mai la propria app» (Robolectric, con le app finte di `ShadowPackageManager`): `F8p30OpenWithTest` in
+  `engine-ui` («Apri nell'app predefinita» con la propria app predefinita, senza una scelta, sola, nessuna app, un'altra
+  predefinita, la propria app che non apre il tipo), `F8p30OpenWithHelperTest` (`FluidOpenWith` da solo),
+  `F8p30ViewerOpenWithTest` in `engine-viewer` («Apri con…» e «Condividi» del menu del file),
+  `F8p30ArchiveOpenWithTest` in `engine-viewer-archive` («Apri con…» dell'archivio e l'avviso della pagina).
+  F8.30b: `F8p30bNoticeTest` in `engine-viewer-archive` (Compose: l'avviso è la card di vetro dell'engine per «Apri
+  con…» del menu del file e per «Apri nell'app predefinita» del foglio di una voce; senza la notifica montata, il
+  `Toast`), `F8p30bFileShareTest` in `engine-files` (il Condividi di uno e più file senza la propria app; nessun foglio
+  vuoto).
 Il PDF vero (con `PdfDocument`, che Robolectric non ha) si rilegge sul dispositivo nella scena «La pagella in PDF»: le
 pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
 
@@ -408,7 +458,7 @@ pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
 
 - `engine-ui/…/ui/fluid/share/`: `FluidShareItem.kt`, `FluidShareIntents.kt`, `FluidShareTargets.kt`, `FluidShareFiles.kt`,
   `FluidShareSheet.kt`, `FluidPrepareCopy.kt`, `FluidQr.kt`, `FluidShareActions.kt` (le azioni pronte: «Apri nell'app
-  predefinita», F8.27).
+  predefinita», F8.27), `FluidOpenWith.kt` (aprire in un'altra app senza la propria, F8.30).
 - `engine-ui/…/ui/fluid/output/`: `FluidOffscreen.kt` (la vista fuori dallo schermo), `FluidPrintPanel.kt`,
   `FluidShareImage.kt`, `FluidPdfDocument.kt`, `FluidPdf.kt`, `FluidPrint.kt`.
 - Il manifest di `engine-ui`: il `<queries>` e il provider delle uscite.

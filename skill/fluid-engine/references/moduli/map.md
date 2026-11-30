@@ -65,10 +65,12 @@ Catalogo delle firme: [`../api/map.md`](../api/map.md) (generato). Il foglio sot
   allontanando **ci rientrano**, in 280 ms (a occhio).
 - **L'attribuzione** è sempre in vista in basso a sinistra, sopra il foglio, su un vetro piccolo («OpenFreeMap
   © OpenMapTiles © OpenStreetMap»: i tre nomi che chiedono i termini di OpenFreeMap e l'ODbL), e toccata mostra i
-  crediti coi collegamenti (ODbL: openstreetmap.org/copyright a un tocco). Su un telefono stretto va a capo fra un nome e
-  l'altro (il «©» resta attaccato al suo nome) e non passa mai sotto i comandi; se nemmeno in due righe ci sta (il
-  carattere di sistema grande: a 2× su un telefono da 360 dp ne vorrebbe tre, e la terza era «© OpenStreetMap») resta la
-  forma compatta, «© OpenStreetMap», come sulla cartolina (R3). TalkBack la legge **una volta**, come un
+  crediti coi collegamenti (ODbL: openstreetmap.org/copyright a un tocco). **Su una riga sola** (R10-A) e mai sotto i
+  comandi: se la scritta corta non ci sta resta la forma compatta, «© OpenStreetMap», come sulla cartolina. **Cresce col
+  carattere di sistema fino a 1,3×** (`FluidMapAttributionMaxFontScale`), non oltre: è la scritta legale, come «Legale»
+  nelle mappe di Apple; intera, al corpo dell'utente, la dicono TalkBack e il popover dei crediti. Fino alla R10 andava a
+  capo in due righe, e al 130–200% il vetro dei crediti copriva i nomi dei luoghi in basso (turno A sul Tab S9).
+  TalkBack la legge **una volta**, come un
   tasto: «Crediti della mappa: OpenFreeMap © OpenMapTiles © OpenStreetMap» (F8.26c; prima la scritta del vetro si
   aggiungeva e i crediti si sentivano due volte).
 - **Il luogo scelto si vede** (F8.26d), come in Mappe: con `selectedMarkerId` la mappa porta il segnaposto in vista da
@@ -150,6 +152,11 @@ mappe del telefono con `geo:`), **Condividi** (il nome e il collegamento a OpenS
 TalkBack). Ogni tasto si può sostituire. **Le parole restano intere**: se un'etichetta non sta accanto alla sua icona (i
 tre tasti sul telefono), in tutti e tre l'icona sale e l'etichetta le sta sotto, su una riga, come in Mappe
 (`FluidButtonLabelPlacement.Below`); sul tablet restano accanto. Fino alla F8.26b il telefono leggeva «Indicaz|ioni».
+Se nemmeno sotto l'icona una parola sta (il carattere di sistema al 200% su un telefono), i tre tasti vanno **uno sotto
+l'altro**, a tutta larghezza, con l'etichetta accanto all'icona (`FluidButtonLabelPlacement.Stacked`, R10-A): la parola
+resta intera e del suo corpo, e la scritta resta lontana dalla curva della capsula. In colonna «Copia» dice per intero
+**«Copia coordinate»** (R10-A2: c'è posto); in fila resta «Copia». Fino alla R10 al 200% si leggeva
+«Indicazi…» con la scritta sulla curva.
 
 ## La cartolina: `FluidMapPostcard`
 
@@ -159,6 +166,13 @@ l'attribuzione nell'angolo, la forma della card. **Ferma vuol dire che non costa
 disco (240 cartoline nella cache dell'app, `FluidMapSnapshots`). La prima volta entra sfocata e si mette a fuoco
 (`FluidAsyncImage`); dalla cache c'è già. Senza rete resta il colore dello stile col segnaposto. TalkBack la legge «Mappa
 di Piazza della Signoria» con l'azione «Apri la mappa».
+
+**Il segnaposto non copre i nomi** (R10-A). La mappa ferma riceve sul punto un simbolo trasparente grande quanto il
+segnaposto (pallino e punta, 4 dp di margine, `postcardPinReserve`) nello strato più in alto: MapLibre lo piazza per
+primo, e le scritte che lo toccherebbero si spostano o non si scrivono, come sotto un segnaposto di Mappe. Fino alla R10
+il nome della città finiva sotto il segnaposto («Fir◉e» nella cartolina di Piazza della Signoria). Le cartoline su disco
+hanno una versione (`FluidMapSnapshots`): quelle di prima si rifanno. MapLibre non gira sul computer: questo si guarda
+sul telefono.
 
 **I crediti della cartolina** (F8.26d) stanno nell'angolo su un fondo chiaro o scuro, così si leggono anche sopra i nomi
 della mappa, e **su una riga che non va a capo**. Se la scritta corta non ci sta resta la forma compatta

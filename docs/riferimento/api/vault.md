@@ -91,8 +91,19 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun importFrom(input: InputStream)` — Copia [input] nel file, cifrandolo a pezzi (per importare un file grande senza tenerlo in memoria).
   - `suspend fun read(): ByteArray` — Tutto il file, decifrato. Per un file grande, [read] con il blocco.
   - `suspend fun <T> read(block: (InputStream) -> T): T` — Legge il file a pezzi: [block] riceve un `InputStream` che decifra mentre legge, e che vale solo dentro il blocco. Un pezzo toccato o mancante fa lanciare [VaultCorruptStreamException] alla lettura.
-  - `suspend fun delete()` — Toglie il file.
+  - `suspend fun openChannel(): VaultFileChannel` — Apre il file **per leggerlo a intervalli** (F8.32): un [VaultFileChannel] di sola lettura, che si sposta e legge un pezzo qualunque decifrando solo i pezzi da 64 KiB che servono. All'apertura si decifra l'ultimo pezzo, così la grandezza è autenticata e un file accorciato non si apre.
+  - `suspend fun openInputStream(): InputStream` — Il file come `InputStream` che si sposta senza decifrare quello che salta (`skip`, `mark` e `reset`): per chi vuole un flusso che vive oltre un blocco, come `FluidViewerSource.open()` dei visori. Chi lo apre lo chiude; si ferma con la sezione come [openChannel].
+  - `suspend fun openFileDescriptor(context: Context): ParcelFileDescriptor` — Un **descrittore ricercabile** del file, di sola lettura, per i visori che vogliono un `ParcelFileDescriptor` (`PdfRenderer`, `MediaPlayer`, `MediaExtractor`, `MediaMetadataRetriever`): `StorageManager.openProxyFileDescriptor`, col callback che legge da [openChannel]. Chi legge vede un file normale; i byte si decifrano in memoria quando li chiede, e **niente in chiaro va sul disco** (nessuna copia in cache).
+  - `suspend fun delete()` — Toglie il file. Un canale o un descrittore già aperti leggono ancora il file di prima finché non si chiudono.
 - `class VaultCorruptStreamException(message: String, cause: Throwable? = null) : IOException(message, cause)` — Un file cifrato che non torna: un pezzo toccato, tolto o aggiunto, o la chiave di un'altra sezione.
+
+## `engine-vault/vault/VaultFileChannel.kt`
+
+- `class VaultLockedStreamException(val section: String) : IOException("la sezione «$section» si è chiusa: il file non si legge più", VaultException.Locked(section))` — Una lettura aperta di un file della cassaforte ([VaultFile.openChannel], [VaultFile.openInputStream], [VaultFile.openFileDescriptor]) si è fermata perché **la sezione si è chiusa**: [VaultSection.lock], la richiusura a tempo, lo schermo spento, il blocco dell'app, [VaultSection.reset]. Il file non è rovinato: si riapre dopo aver riaperto la sezione.
+- `class VaultFileChannel private constructor(private val section: VaultSection, val name: String, private val raf: RandomAccessFile, private val layout: Layout, private val key: ByteArray) : SeekableByteChannel, VaultOpenReader` — F8.32 · **Un file della cassaforte letto a intervalli**: si legge un pezzo qualunque senza decifrare quello che c'è prima, come il `SeekableByteChannel` dello «streaming AEAD» di Tink. È un `SeekableByteChannel` di sola lettura: si sposta con [position], legge con [read] o, senza spostarsi, con [readAt] (anche da più fili insieme, uno alla volta).
+  - `val isRevoked: Boolean get()` — Vero se la sezione si è chiusa mentre il canale era aperto: ogni lettura dà [VaultLockedStreamException].
+  - `fun readAt(position: Long, dst: ByteArray, offset: Int = 0, length: Int = dst.size - offset): Int` — Legge al più [length] byte da [position] in [dst] a partire da [offset], **senza spostare** la posizione del canale: quello che serve a un descrittore o a chi legge da più fili. Riempie quanto può; -1 se [position] è alla fine o oltre.
+  - `fun asInputStream(): InputStream` — Un `InputStream` sopra il canale, dalla posizione corrente: legge e sposta il canale, `skip` salta senza decifrare, `mark` e `reset` funzionano (i decodificatori di immagini li usano). Chiuderlo chiude il canale.
 
 ## `engine-vault/vault/VaultKeystore.kt`
 

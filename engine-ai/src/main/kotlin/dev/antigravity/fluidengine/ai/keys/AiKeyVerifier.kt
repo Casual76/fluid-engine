@@ -88,6 +88,8 @@ class ModelCatalogStore(private val directory: File) {
       put("vision", model.supportsVision)
       put("visionVerified", model.visionVerified)
       put("docs", model.supportsDocuments)
+      // F9.13: il modello legge i file cosi' come sono (il catalogo di OpenRouter dice `file`).
+      if (model.fileInput) put("file", true)
       put("free", model.free)
       model.pricePromptPerM?.let { put("pin", it) }
       model.priceCompletionPerM?.let { put("pout", it) }
@@ -109,6 +111,7 @@ class ModelCatalogStore(private val directory: File) {
           supportsVision = (e["vision"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           visionVerified = (e["visionVerified"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           supportsDocuments = (e["docs"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
+          fileInput = (e["file"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           free = (e["free"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() ?: false,
           pricePromptPerM = e["pin"].double(),
           priceCompletionPerM = e["pout"].double(),

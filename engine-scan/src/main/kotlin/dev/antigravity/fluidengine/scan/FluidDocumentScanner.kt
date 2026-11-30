@@ -95,7 +95,9 @@ data class FluidScanStrings(
   /** Lo scatto non riuscito (la fotocamera che si chiude a metà): scritto sulla fotocamera e detto da TalkBack. */
   val captureFailed: String = "Scatto non riuscito, riprova",
   /** La fila piena ([FluidScanOptions.maxPages]): lo scatto non parte. */
-  val pagesFull: (Int) -> String = { n -> "Hai raggiunto il massimo di $n pagine" },
+  val pagesFull: (Int) -> String = { n ->
+    if (n == 1) "Hai raggiunto il massimo di 1 pagina" else "Hai raggiunto il massimo di $n pagine"
+  },
   /** Il titolo dell'avviso quando «Salva» non riesce. */
   val saveFailedTitle: String = "Non è stato possibile salvare",
   /** Il messaggio: le pagine che non si leggono (numeri da 1), o nessuna se il documento non si scrive (il disco pieno). */

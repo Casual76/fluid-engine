@@ -139,8 +139,9 @@ class AiOrchestratorTest {
   private val router = AiRouter(G.entries, G.APP, "un test", defaultGroups = listOf(G.HOURLY))
   private val diagnostics = AiDiagnosticsLog()
 
-  private fun orchestrator(maxRounds: Int = 6, offerDeepTool: Boolean = false) =
-    AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(maxRounds = maxRounds, offerDeepTool = offerDeepTool))
+  // F9.12: keepTurnModel spento solo per le prove del passaggio al profondo a meta' domanda, il comportamento di prima.
+  private fun orchestrator(maxRounds: Int = 6, offerDeepTool: Boolean = false, keepTurnModel: Boolean = true) =
+    AiOrchestrator(registry, router, diagnostics, config = AiOrchestratorConfig(maxRounds = maxRounds, offerDeepTool = offerDeepTool, keepTurnModel = keepTurnModel))
 
   private fun ready(provider: FakeProvider) =
     ReadyProvider(provider, "modello-${provider.id.id}", "stt", "piccolo", deepModel = "profondo-${provider.id.id}")
@@ -263,7 +264,7 @@ class AiOrchestratorTest {
       ),
     )
     // Dalla 4.0 (F9.10f) il tool c'e' solo se l'app lo chiede: di serie il livello si decide prima del primo giro.
-    val result = orchestrator(offerDeepTool = true).ask(input("una domanda difficile", groq), MutableStateFlow(AssistantState.Idle))
+    val result = orchestrator(offerDeepTool = true, keepTurnModel = false).ask(input("una domanda difficile", groq), MutableStateFlow(AssistantState.Idle))
 
     assertEquals("Fatto.", result.answer)
     assertEquals(ModelTier.DEEP, result.tierReached)
@@ -354,7 +355,7 @@ class AiOrchestratorTest {
       classifier = """{"gruppi":["documenti"],"profondo":false}""",
     )
     val state = MutableStateFlow<AssistantState>(AssistantState.Idle)
-    val result = orchestrator().ask(input("cosa dice l'allegato?", gemini), state)
+    val result = orchestrator(keepTurnModel = false).ask(input("cosa dice l'allegato?", gemini), state)
     assertEquals("La gita e' il 12.", result.answer)
     assertEquals("modello-gemini", gemini.streamed[0].model)
     assertEquals("profondo-gemini", gemini.streamed[1].model)

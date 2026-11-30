@@ -1,7 +1,6 @@
 package dev.antigravity.fluidengine.files
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -79,6 +78,11 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonList
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonTile
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareIntents
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
@@ -175,6 +179,11 @@ data class FluidFileBrowserStrings(
   val noRecentsDetail: String = "I file che apri compaiono qui, dal più recente.",
   val open: String = "Apri",
   val share: String = "Condividi",
+  /**
+   * F8.30b · L'avviso di «Condividi» quando nessun'altra app riceve i file scelti: questa app non compare fra le scelte
+   * (la regola di `FluidOpenWith`) e un foglio vuoto non si apre.
+   */
+  val noOtherAppToShare: String = "Nessun'altra app riceve questi file",
   val scrubber: String = "Scorri la cartella",
   val infoFile: String = "File",
   val infoKind: String = "Tipo",
@@ -350,6 +359,11 @@ fun FluidFileBrowser(
   addLocationHint: Uri? = FluidFileLocations.PhoneHint,
 ) {
   val context = LocalContext.current
+  // F8.30b: senza un'altra app che riceve i file, l'avviso è la notifica di vetro dell'engine (il Toast solo senza).
+  val shareNotice = rememberFluidNoOtherAppNotice(strings.noOtherAppToShare)
+  val shareWithSystem: (List<FluidFileItem>) -> Unit = { items ->
+    shareItems(context, items, title = strings.items(items.size), onNoOtherApp = { shareNotice(null) })
+  }
   val nav = rememberFluidNavController()
   val namespace = rememberFluidGlassNamespace()
   locations?.words = strings
@@ -412,7 +426,7 @@ fun FluidFileBrowser(
         FolderPage(folder, state, namespace, currentStrings, onBack = currentBack, header = tabs,
           modifier = Modifier.testTag(FluidFileBrowserTags.Recents),
           onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
-          share = { items -> currentShare?.invoke(items) ?: shareItems(context, items) },
+          share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
           canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
       } else {
         BrowsePage(
@@ -439,7 +453,7 @@ fun FluidFileBrowser(
       } else {
         FolderPage(folder, state, namespace, currentStrings, onBack = { nav.popBackStack() },
           onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
-          share = { items -> currentShare?.invoke(items) ?: shareItems(context, items) },
+          share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
           canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
       }
     }
@@ -918,20 +932,39 @@ private fun fileInfo(
   )
 }
 
-/** Condivide gli indirizzi `content://` col foglio di sistema (un file dell'app ha bisogno del `FileProvider`). */
-internal fun shareItems(context: Context, items: List<FluidFileItem>) {
-  val uris = items.mapNotNull { it.uri?.takeIf { uri -> uri.scheme == "content" } }
-  if (uris.isEmpty()) return
-  val intent = if (uris.size == 1) {
-    Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.first()).setType(items.first().mimeType ?: "*/*")
+/**
+ * Condivide gli indirizzi `content://` col foglio di sistema (un file dell'app ha bisogno del `FileProvider`), con la
+ * regola di `FluidOpenWith` (F8.30b): **mai questa app** fra le scelte (`FluidShareIntents.chooser`, che toglie le sue
+ * attività), e se nessun'altra app riceve i file nessun foglio vuoto, ma [onNoOtherApp]. Un file solo va col suo nome e
+ * il suo tipo; più file col tipo generico e [title] («3 elementi»).
+ */
+internal fun shareItems(
+  context: Context,
+  items: List<FluidFileItem>,
+  title: String? = null,
+  onNoOtherApp: () -> Unit = { FluidOpenWith.showNoOtherApp(context, FluidFileBrowserStrings().noOtherAppToShare) },
+): FluidOpenResult {
+  val shared = items.mapNotNull { item -> item.uri?.takeIf { it.scheme == "content" }?.let { item to it } }
+  if (shared.isEmpty()) return FluidOpenResult.Failed
+  val item = if (shared.size == 1) {
+    val (file, uri) = shared.first()
+    FluidShareItem.file(uri, file.name, file.mimeType ?: "*/*", sizeBytes = file.sizeBytes)
   } else {
-    Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)).setType("*/*")
+    FluidShareItem.files(shared.map { it.second }, title ?: "${shared.size} file", "*/*")
   }
-  intent.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
-  intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-  try {
-    context.startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  if (FluidOpenWith.otherApps(context, FluidShareIntents.send(item)).isEmpty()) {
+    onNoOtherApp()
+    return FluidOpenResult.NoOtherApp
+  }
+  return try {
+    // Il titolo del foglio di Android: il nome di un file solo, o «3 elementi».
+    context.startActivity(FluidShareIntents.chooser(context, item, item.title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    FluidOpenResult.Chooser
   } catch (_: ActivityNotFoundException) {
+    onNoOtherApp()
+    FluidOpenResult.NoOtherApp
+  } catch (_: SecurityException) {
+    FluidOpenResult.Failed
   }
 }
 

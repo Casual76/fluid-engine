@@ -49,12 +49,22 @@ class VaultSection internal constructor(
   private var timer: Job? = null
   private val _state = MutableStateFlow<VaultSectionState>(VaultSectionState.Closed)
 
+  /**
+   * F8.32 · Le letture aperte che si fermano alla chiusura ([VaultFile.openChannel], [VaultFile.openInputStream],
+   * [VaultFile.openFileDescriptor]). [epoch] cresce a ogni chiusura: una lettura nata con una chiave presa prima di una
+   * chiusura non si registra più (la chiusura non l'avrebbe vista).
+   */
+  private val readers = LinkedHashSet<VaultOpenReader>()
+  @Volatile private var epoch: Long = 0
+
   /** La cartella dei dati della sezione (fuori dal backup, come tutta la cassaforte). */
   internal val dir: File = File(vault.dir, name)
   private val recordFile = File(vault.dir, "$name.key")
   /** Le frasi pronte della sua cassaforte. */
   val labels: VaultLabels get() = vault.labels
   internal val vaultName: String get() = vault.name
+  /** Il filo del disco della sua cassaforte. */
+  internal val io: kotlinx.coroutines.CoroutineDispatcher get() = vault.io
 
   internal val dataStores = VaultDataStores()
 
@@ -194,7 +204,16 @@ class VaultSection internal constructor(
     }
   }
 
-  /** Chiude subito la sezione: la chiave dei dati esce dalla memoria. Una sezione «solo telefono» si riaprirà da sola. */
+  /**
+   * Chiude subito la sezione: la chiave dei dati esce dalla memoria. Una sezione «solo telefono» si riaprirà da sola.
+   *
+   * F8.32 · Si fermano anche **tutte le letture aperte** dei suoi file ([VaultFile.openChannel],
+   * [VaultFile.openInputStream], [VaultFile.openFileDescriptor]): la chiave del file e il pezzo in chiaro che tenevano si
+   * azzerano, e da quando `lock` torna ogni loro lettura dà [VaultLockedStreamException] (il descrittore, `EACCES`).
+   * Una lettura a metà finisce al più il pezzo che sta decifrando. Vale per ogni chiusura: [lock], [FluidVault.lockAll]
+   * (anche dal blocco dell'app di `engine-security`), la richiusura a tempo, lo schermo spento, [reset].
+   * [VaultFile.read] con il blocco resta com'era: tiene la sua chiave fino alla fine del blocco.
+   */
   fun lock() {
     val key = dataKey
     dataKey = null
@@ -204,6 +223,48 @@ class VaultSection internal constructor(
     key?.fill(0)
     values.dropCache()
     if (_state.value !is VaultSectionState.Lost) _state.value = VaultSectionState.Closed
+    val open = synchronized(readers) {
+      epoch++
+      readers.toList().also { readers.clear() }
+    }
+    // Fuori dal monitor delle letture: ognuna aspetta la sua lettura in corso (al più un pezzo) e poi si azzera.
+    open.forEach { it.revoke() }
+  }
+
+  /**
+   * Registra una lettura aperta con una chiave presa a [keyEpoch]. Falso se intanto la sezione si è chiusa: chi la apre
+   * la chiude e lancia [VaultException.Locked].
+   */
+  internal fun track(reader: VaultOpenReader, keyEpoch: Long): Boolean = synchronized(readers) {
+    if (keyEpoch != epoch || dataKey == null) return false
+    readers.add(reader)
+    true
+  }
+
+  /** Una lettura chiusa da chi l'ha aperta esce dal registro. */
+  internal fun untrack(reader: VaultOpenReader) {
+    synchronized(readers) { readers.remove(reader) }
+  }
+
+  /** Per le prove: quante letture aperte ci sono. */
+  internal val openReaders: Int get() = synchronized(readers) { readers.size }
+
+  /**
+   * Prima di ogni lettura di una lettura aperta: se il tempo è scaduto e il timer non è ancora passato, la sezione si
+   * chiude adesso (e la lettura si ferma); altrimenti la lettura conta come uso e sposta in avanti la richiusura, al più
+   * una volta al secondo (un video che scorre tiene aperta la sezione, un visore fermo no).
+   */
+  internal fun beforeReaderRead() {
+    if (dataKey != null && vault.clock() >= deadline) {
+      lock()
+      return
+    }
+    val a = access as? VaultAccess.Biometric ?: return
+    if (dataKey == null) return
+    val next = vault.clock() + a.relockAfter.inWholeMilliseconds
+    if (next - deadline < ReaderTouchStepMillis) return
+    deadline = next
+    _state.value = VaultSectionState.Open(relocksAt = next)
   }
 
   /**
@@ -276,11 +337,18 @@ class VaultSection internal constructor(
    * Esegue [block] con una copia della chiave dei dati, su [FluidVault.io]. Una sezione «solo telefono» si apre qui se
    * serve; una all'impronta chiusa dà [VaultException.Locked]. Ogni uso sposta in avanti la richiusura.
    */
-  internal suspend fun <T> withKey(block: suspend (ByteArray) -> T): T {
+  internal suspend fun <T> withKey(block: suspend (ByteArray) -> T): T = withKeyAt { key, _ -> block(key) }
+
+  /**
+   * Come [withKey], e passa anche il numero della chiusura ([epoch]) letto prima di prendere la chiave: con [track], una
+   * lettura aperta si registra solo se nel frattempo la sezione non si è chiusa.
+   */
+  internal suspend fun <T> withKeyAt(block: suspend (key: ByteArray, epoch: Long) -> T): T {
+    val keyEpoch = epoch
     val key = currentKey()
     touch()
     return try {
-      withContext(vault.io) { block(key) }
+      withContext(vault.io) { block(key, keyEpoch) }
     } finally {
       key.fill(0)
     }
@@ -671,6 +739,11 @@ class VaultSection internal constructor(
     const val KeyPurpose = "key"
     const val ReservePurpose = "reserve"
     const val SecretPurpose = "secret"
+    /**
+     * Ogni quanto una lettura aperta sposta la richiusura: un secondo. Basta a non scrivere lo stato a ogni pezzo letto
+     * (un video ne legge decine al secondo) e sposta la richiusura di un tempo trascurabile. **A occhio**, 29/11/2026.
+     */
+    const val ReaderTouchStepMillis = 1_000L
     val BoxHeader = byteArrayOf(0x46, 0x56, 0x01, 0x01) // "FV", versione 1, scatola
     val BoxInfo = "fluid-vault/v1/box".toByteArray(Charsets.UTF_8)
 

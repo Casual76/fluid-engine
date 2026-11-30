@@ -5,6 +5,7 @@ import dev.antigravity.fluidengine.ai.tools.AiStatusStep
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -18,12 +19,26 @@ import kotlinx.serialization.json.put
  * ponte dei tool: `ContentProvider.call(metodo, null, Bundle("json" → testo))`, risposta `Bundle("json" → testo)`; in
  * piu' due `IBinder` nei `Bundle` ([KeyCallback], il canale di ritorno dell'app, e [KeyToken], il gettone dell'ospite).
  * Chi legge e' tollerante (campi sconosciuti ignorati, un campo mancante prende il suo valore di serie).
+ *
+ * **F9.13 · il protocollo 4** = il 3 + la capacita' [CAP_FILES] (file, chat tenuta, apertura in PampAI), col blocco
+ * `files` di versione [AiAssistFileCapabilities.Version]. Il cliente chiede `[4, 3]`; l'ospite risponde col numero piu'
+ * alto in comune, e a chi chiede solo la 3 risponde 3. **Il ponte non manda mai file a un ospite che non parla la 4**.
  */
 internal object AiAssistProtocol {
+  /** Il protocollo delle domande di testo (F9.1). */
   const val PROTOCOL = 3
+
+  /** F9.13: il protocollo dei file e delle chat. */
+  const val PROTOCOL_FILES = 4
   const val CAP_ASSIST = "assist"
   const val CAP_STREAM = "assist_stream"
+
+  /** F9.13: file, chat tenuta, apertura in PampAI. Solo con la 4. */
+  const val CAP_FILES = "assist_files"
   val CAPABILITIES: Set<String> = setOf(CAP_ASSIST, CAP_STREAM)
+
+  /** Le capacita' della 4 (col blocco dei file). */
+  val CAPABILITIES_FILES: Set<String> = CAPABILITIES + CAP_FILES
 
   /** Il meta-data sul `<provider>` dell'ospite, col protocollo come valore. */
   const val META_ASSIST_HOST = "dev.antigravity.fluidengine.ai.ASSIST_HOST"
@@ -31,11 +46,17 @@ internal object AiAssistProtocol {
   /** Il suffisso dell'autorita': `<pacchetto>.ai.assist`. */
   const val AUTHORITY_SUFFIX = ".ai.assist"
 
+  /** F9.13: il suffisso dell'autorita' del provider dei file nell'app: `<pacchetto>.ai.attach`. */
+  const val ATTACH_AUTHORITY_SUFFIX = ".ai.attach"
+
   const val METHOD_NEGOTIATE = "negotiate"
   const val METHOD_SCOPE = "assist_scope"
   const val METHOD_ASK = "assist_ask"
   const val METHOD_POLL = "assist_poll"
   const val METHOD_CANCEL = "assist_cancel"
+
+  /** F9.13: una chat dei file, vista dall'app proprietaria. */
+  const val METHOD_CHAT = "assist_chat"
 
   const val KEY_JSON = "json"
   const val KEY_CALLBACK = "callback"
@@ -51,40 +72,91 @@ internal object AiAssistProtocol {
   const val TYPE_DONE = "done"
   const val TYPE_FAILED = "failed"
 
+  /** F9.13: il file ricevuto e salvato (`received`), o dato al modello in questa domanda (`used`). */
+  const val TYPE_ATTACHMENT = "attachment"
+  const val ATTACHMENT_RECEIVED = "received"
+  const val ATTACHMENT_USED = "used"
+
   val json: Json = Json { ignoreUnknownKeys = true; isLenient = false }
 
   fun parse(text: String?): JsonObject? = text?.let { runCatching { json.parseToJsonElement(it) as? JsonObject }.getOrNull() }
 
   // ── negoziazione ──────────────────────────────────────────────────────────────────────────────────────────
 
+  /** F9.13: il cliente chiede `[4, 3]` e le tre capacita'. */
   fun negotiationRequest(): JsonObject = buildJsonObject {
+    put("versions", buildJsonArray { add(JsonPrimitive(PROTOCOL_FILES)); add(JsonPrimitive(PROTOCOL)) })
+    put("capabilities", buildJsonArray { CAPABILITIES_FILES.forEach { add(JsonPrimitive(it)) } })
+  }
+
+  /** Un cliente di F9.1: chiede solo la 3. Per le prove della compatibilita'. */
+  fun negotiationRequestV3(): JsonObject = buildJsonObject {
     put("versions", buildJsonArray { add(JsonPrimitive(PROTOCOL)) })
     put("capabilities", buildJsonArray { CAPABILITIES.forEach { add(JsonPrimitive(it)) } })
   }
 
-  /** La risposta dell'ospite: la 3 se il cliente la chiede, altrimenti l'errore di sempre. */
-  fun negotiate(request: JsonObject?): JsonObject = buildJsonObject {
+  /**
+   * La risposta dell'ospite: il numero piu' alto in comune fra quelli che sa ([files]: parla la 4) e quelli che il
+   * cliente chiede, altrimenti l'errore di sempre. Con la 4 e `assist_files` c'e' anche `files.version`, cosi' il
+   * cliente sa prima di creare un indirizzo se il blocco dei file e' di una versione che conosce.
+   */
+  fun negotiate(request: JsonObject?, files: Boolean = false): JsonObject = buildJsonObject {
     val versions = (request?.get("versions") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
-    if (PROTOCOL !in versions) {
+    val mine = if (files) listOf(PROTOCOL_FILES, PROTOCOL) else listOf(PROTOCOL)
+    val version = mine.firstOrNull { it in versions }
+    if (version == null) {
       put("error", "no common protocol")
     } else {
-      put("protocol", PROTOCOL)
+      put("protocol", version)
       val requested = (request?.get("capabilities") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet()
-      put("capabilities", buildJsonArray { CAPABILITIES.intersect(requested).forEach { add(JsonPrimitive(it)) } })
+      val offered = if (version >= PROTOCOL_FILES) CAPABILITIES_FILES else CAPABILITIES
+      val agreed = offered.intersect(requested)
+      put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
+      if (CAP_FILES in agreed) put("files", buildJsonObject { put("version", AiAssistFileCapabilities.Version) })
     }
   }
 
+  /** Cosa si e' concordato: il protocollo, le capacita' e la versione del blocco dei file (null se non c'e'). */
+  data class Agreement(val protocol: Int, val capabilities: Set<String>, val filesVersion: Int?) {
+    /** Si possono mandare file e chat: la 4, `assist_files` e una `files.version` conosciuta (§ 3). */
+    val files: Boolean
+      get() = protocol >= PROTOCOL_FILES && CAP_FILES in capabilities && filesVersion != null && filesVersion in AiAssistFileCapabilities.KnownVersions
+
+    /** La 4 con `assist_files`, ma un blocco di una versione che questo engine non conosce. */
+    val filesVersionUnknown: Boolean
+      get() = protocol >= PROTOCOL_FILES && CAP_FILES in capabilities && (filesVersion == null || filesVersion !in AiAssistFileCapabilities.KnownVersions)
+  }
+
+  /** Il cliente legge la negoziazione: null se l'ospite non parla l'assistenza (la 3 o la 4 con `assist`). */
+  fun agreement(response: JsonObject?): Agreement? {
+    if (response == null || response["error"] != null) return null
+    val protocol = response["protocol"].long()?.toInt() ?: return null
+    if (protocol != PROTOCOL && protocol != PROTOCOL_FILES) return null
+    val caps = (response["capabilities"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet()
+    if (CAP_ASSIST !in caps) return null
+    val filesVersion = (response["files"] as? JsonObject)?.get("version").long()?.toInt()
+    return Agreement(protocol, caps, filesVersion)
+  }
+
   /** Il cliente legge la negoziazione: l'ospite parla l'assistenza? */
-  fun agreed(response: JsonObject?): Boolean =
-    response != null && response["error"] == null && response["protocol"].long() == PROTOCOL.toLong() &&
-      CAP_ASSIST in (response["capabilities"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+  fun agreed(response: JsonObject?): Boolean = agreement(response) != null
 
   // ── assist_scope ──────────────────────────────────────────────────────────────────────────────────────────
 
-  fun scopeRequest(): JsonObject = buildJsonObject { put("protocol", PROTOCOL) }
+  fun scopeRequest(protocol: Int = PROTOCOL): JsonObject = buildJsonObject { put("protocol", protocol) }
 
-  fun scopeResponse(tasks: Set<String>, tools: Boolean, page: Boolean, consent: AiAssistConsentState, ready: Boolean, reason: String?, app: AiAssistConsentState = AiAssistConsentState.Allowed): JsonObject = buildJsonObject {
-    put("protocol", PROTOCOL)
+  fun scopeResponse(
+    tasks: Set<String>,
+    tools: Boolean,
+    page: Boolean,
+    consent: AiAssistConsentState,
+    ready: Boolean,
+    reason: String?,
+    app: AiAssistConsentState = AiAssistConsentState.Allowed,
+    protocol: Int = PROTOCOL,
+    files: AiAssistFileCapabilities? = null,
+  ): JsonObject = buildJsonObject {
+    put("protocol", protocol)
     put("tasks", buildJsonArray { tasks.sorted().forEach { add(JsonPrimitive(it)) } })
     put("tools", tools)
     put("page", page)
@@ -93,13 +165,67 @@ internal object AiAssistProtocol {
     reason?.let { put("reason", it) }
     // F9.1b: il sì per usare PampAI da quest'app. Un ospite di F9.1 non lo manda: vale «gia' detto sì».
     put("app", consentId(app))
+    // F9.13: il blocco dei file, solo con la 4 e l'ambito `file`.
+    files?.let { put("files", filesJson(it)) }
   }
 
-  fun statusOf(response: JsonObject?, hostPackage: String?): AiAssistStatus {
-    response ?: return AiAssistStatus(false, error = AiAssistError(AiAssistError.Failed), hostPackage = hostPackage)
-    errorOf(response)?.let { return AiAssistStatus(false, error = it, hostPackage = hostPackage) }
+  /** Il blocco `files` (§ 4.2). */
+  fun filesJson(caps: AiAssistFileCapabilities): JsonObject = buildJsonObject {
+    put("version", caps.version)
+    put("consent", consentId(caps.consent))
+    put("open", caps.open)
+    put("keepDays", caps.keepDays)
+    put("routed", caps.routed)
+    caps.cost?.let { put("cost", it) }
+    put("original", buildJsonObject {
+      put("maxBytes", caps.original.maxBytes)
+      put("types", buildJsonArray {
+        caps.original.types.forEach { t -> add(buildJsonObject { put("mime", t.mime); t.pages?.let { put("pages", it) } }) }
+      })
+    })
+    put("text", buildJsonObject {
+      put("maxBytes", caps.text.maxBytes)
+      put("chars", caps.text.chars)
+      put("pages", caps.text.pages)
+    })
+  }
+
+  /** Il blocco `files` letto dall'app; null se non c'e' o non si capisce. I numeri si tengono nei loro limiti. */
+  fun filesOf(json: JsonObject?): AiAssistFileCapabilities? {
+    json ?: return null
+    val version = json["version"].long()?.toInt() ?: return null
+    val original = json["original"] as? JsonObject
+    val text = json["text"] as? JsonObject
+    return AiAssistFileCapabilities(
+      version = version,
+      consent = consentOf(json["consent"].str()),
+      open = json["open"].bool() ?: false,
+      keepDays = json["keepDays"].long()?.toInt()?.coerceIn(0, 3_650) ?: AiAssistFileCapabilities.DefaultKeepDays,
+      routed = json["routed"].bool() ?: false,
+      cost = json["cost"].str()?.takeIf { it in AiAssistFileCapabilities.Costs },
+      original = AiAssistFileCapabilities.Original(
+        maxBytes = original?.get("maxBytes").long()?.coerceAtLeast(0L) ?: 0L,
+        types = (original?.get("types") as? JsonArray).orEmpty().mapNotNull { e ->
+          val o = e as? JsonObject ?: return@mapNotNull null
+          val mime = o["mime"].str()?.take(120) ?: return@mapNotNull null
+          AiAssistFileCapabilities.OriginalType(mime, o["pages"].long()?.toInt()?.coerceAtLeast(1))
+        },
+      ),
+      text = AiAssistFileCapabilities.Text(
+        maxBytes = text?.get("maxBytes").long()?.coerceAtLeast(0L) ?: 0L,
+        chars = text?.get("chars").long()?.toInt()?.coerceAtLeast(0) ?: 0,
+        pages = text?.get("pages").long()?.toInt()?.coerceAtLeast(1) ?: 1,
+      ),
+    )
+  }
+
+  fun statusOf(response: JsonObject?, hostPackage: String?, agreement: Agreement? = null): AiAssistStatus {
+    response ?: return AiAssistStatus(false, error = AiAssistError(AiAssistError.Failed), hostPackage = hostPackage, protocol = agreement?.protocol)
+    errorOf(response)?.let { return AiAssistStatus(false, error = it, hostPackage = hostPackage, protocol = agreement?.protocol) }
     val ready = response["ready"].bool() ?: false
     val reason = response["reason"].str()
+    val filesBlock = response["files"] as? JsonObject
+    val files = filesOf(filesBlock)?.takeIf { agreement?.files == true && it.version in AiAssistFileCapabilities.KnownVersions }
     return AiAssistStatus(
       ready = ready,
       tasks = (response["tasks"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet(),
@@ -109,22 +235,68 @@ internal object AiAssistProtocol {
       error = if (ready) null else AiAssistError(AiAssistError.NotReady, reason = reason),
       hostPackage = hostPackage,
       appConsent = response["app"].str()?.let { consentOf(it) } ?: AiAssistConsentState.Allowed,
+      protocol = agreement?.protocol,
+      files = files,
+      filesVersionUnknown = agreement?.filesVersionUnknown == true ||
+        (filesBlock != null && agreement?.files == true && files == null),
     )
   }
 
   // ── assist_ask ────────────────────────────────────────────────────────────────────────────────────────────
 
-  fun askRequest(request: AiAssistRequest): JsonObject = buildJsonObject {
-    put("protocol", PROTOCOL)
+  /**
+   * La domanda sul filo. Una domanda di testo resta com'era nella 3 (gli stessi cinque campi); una con una chat o un
+   * file (F9.13) e' della 4, con [sendId] (l'id dell'invio), `chat` e `files` (una forma, col suo [uri]).
+   */
+  fun askRequest(request: AiAssistRequest, sendId: String? = null, uri: String? = null): JsonObject = buildJsonObject {
+    val v4 = request.chat != null || request.file != null
+    put("protocol", if (v4) PROTOCOL_FILES else PROTOCOL)
+    if (v4 && sendId != null) put("sendId", sendId)
     put("task", buildJsonObject {
       put("kind", request.task.kind)
       put("text", request.task.text)
       request.task.style?.let { put("style", it) }
     })
     request.page?.let { put("page", pageJson(it)) }
-    put("tools", request.tools)
+    put("tools", if (v4) AiAssistRequest.ToolsNone else request.tools)
     put("lang", request.language)
     put("timeoutMillis", request.timeoutMillis)
+    when (val chat = request.chat) {
+      AiAssistChat.New -> put("chat", buildJsonObject { put("new", true) })
+      is AiAssistChat.Existing -> put("chat", buildJsonObject { put("id", chat.chatId) })
+      null -> Unit
+    }
+    request.file?.let { file ->
+      put("files", buildJsonArray {
+        add(buildJsonObject {
+          put("name", file.name)
+          put("type", file.type)
+          file.pages?.let { put("pages", rangeJson(it)) }
+          put("forms", buildJsonArray {
+            add(buildJsonObject {
+              put("as", file.form)
+              uri?.let { put("uri", it) }
+              put("mime", file.mime)
+              val size = file.source.size
+              if (size != null) put("size", size) else put("size", JsonNull)
+            })
+          })
+        })
+      })
+    }
+  }
+
+  fun rangeJson(range: AiAssistPageRange): JsonObject = buildJsonObject {
+    put("from", range.from)
+    put("to", range.to)
+    range.of?.let { put("of", it) }
+  }
+
+  fun rangeOf(json: JsonElement?): AiAssistPageRange? {
+    val o = json as? JsonObject ?: return null
+    val from = o["from"].long()?.toInt() ?: return null
+    val to = o["to"].long()?.toInt() ?: return null
+    return AiAssistPageRange(from, to, o["of"].long()?.toInt())
   }
 
   /** La pagina nel formato del filo: solo i quattro campi. */
@@ -147,8 +319,34 @@ internal object AiAssistProtocol {
     )
   }
 
-  /** La domanda letta dall'ospite; null se non si capisce. */
-  class AskIn(val task: AiAssistTask, val page: AiAssistPage?, val pageSent: Boolean, val tools: String, val language: String, val timeoutMillis: Long)
+  /**
+   * La domanda letta dall'ospite; null se non si capisce. F9.13: [protocol], [sendId], la chat ([chatNew] o [chatId],
+   * [chatSent] se il campo c'era) e i file ([files], [filesSent]) della 4. Una domanda della 3 si legge com'era.
+   */
+  class AskIn(
+    val task: AiAssistTask,
+    val page: AiAssistPage?,
+    val pageSent: Boolean,
+    val tools: String,
+    val language: String,
+    val timeoutMillis: Long,
+    val protocol: Int = PROTOCOL,
+    val sendId: String? = null,
+    val chatSent: Boolean = false,
+    val chatNew: Boolean = false,
+    val chatId: String? = null,
+    val filesSent: Boolean = false,
+    val files: List<FileIn> = emptyList(),
+  ) {
+    /** Una domanda della 4 con una chat o un file. */
+    val v4: Boolean get() = chatSent || filesSent
+  }
+
+  /** Un file di `files[]` come l'ha scritto l'app: niente e' ancora creduto. */
+  class FileIn(val name: String?, val type: String?, val pages: AiAssistPageRange?, val pagesSent: Boolean, val forms: List<FormIn>)
+
+  /** Una forma di un file: `as`, l'indirizzo, il MIME, il peso (null: non si sa; [sizeSent] falso: il campo mancava). */
+  class FormIn(val form: String?, val uri: String?, val mime: String?, val size: Long?, val sizeSent: Boolean)
 
   fun askOf(json: JsonObject?): AskIn? {
     json ?: return null
@@ -156,6 +354,8 @@ internal object AiAssistProtocol {
     val kind = task["kind"].str() ?: return null
     val text = task["text"].str() ?: return null
     val pageJson = json["page"] as? JsonObject
+    val chat = json["chat"] as? JsonObject
+    val files = json["files"] as? JsonArray
     return AskIn(
       task = AiAssistTask(kind, text, task["style"].str()),
       page = pageOf(pageJson),
@@ -163,12 +363,93 @@ internal object AiAssistProtocol {
       tools = json["tools"].str() ?: AiAssistRequest.ToolsCaller,
       language = json["lang"].str()?.take(16) ?: "it",
       timeoutMillis = json["timeoutMillis"].long() ?: AiAssistRequest.DefaultTimeoutMillis,
+      protocol = json["protocol"].long()?.toInt() ?: PROTOCOL,
+      sendId = json["sendId"].str()?.take(MaxIdChars),
+      chatSent = json["chat"] != null,
+      chatNew = chat?.get("new").bool() == true,
+      chatId = chat?.get("id").str()?.take(MaxIdChars),
+      filesSent = json["files"] != null,
+      files = files.orEmpty().map { e ->
+        val o = e as? JsonObject
+        FileIn(
+          name = o?.get("name").str(),
+          type = o?.get("type").str()?.take(200),
+          pages = rangeOf(o?.get("pages")),
+          pagesSent = o?.get("pages") != null,
+          forms = (o?.get("forms") as? JsonArray).orEmpty().map { f ->
+            val fo = f as? JsonObject
+            val sizeElement = fo?.get("size")
+            FormIn(
+              form = fo?.get("as").str(),
+              uri = fo?.get("uri").str()?.take(MaxUriChars),
+              mime = fo?.get("mime").str()?.take(200),
+              size = sizeElement.long(),
+              sizeSent = sizeElement != null,
+            )
+          },
+        )
+      },
     )
   }
 
-  fun askResponse(requestId: String): JsonObject = buildJsonObject { put("requestId", requestId) }
+  fun askResponse(requestId: String, chatId: String? = null): JsonObject = buildJsonObject {
+    put("requestId", requestId)
+    chatId?.let { put("chatId", it) }
+  }
 
   fun requestIdOf(json: JsonObject?): String? = json?.get("requestId").str()
+
+  fun chatIdOf(json: JsonObject?): String? = json?.get("chatId").str()?.take(MaxIdChars)
+
+  // ── assist_chat (F9.13) ───────────────────────────────────────────────────────────────────────────────────
+
+  fun chatRequest(chatId: String): JsonObject = buildJsonObject { put("chatId", chatId) }
+
+  fun chatResponse(info: AiAssistChatInfo): JsonObject = buildJsonObject {
+    put("exists", info.exists)
+    if (!info.exists) return@buildJsonObject
+    put("file", if (info.filePresent) "present" else "expired")
+    info.fileUntilMillis?.let { put("fileUntilMillis", it) }
+    put("questions", info.questions)
+    info.lastAtMillis?.let { put("lastAtMillis", it) }
+    info.last?.let { last ->
+      put("last", buildJsonObject {
+        put("question", last.question)
+        put("answer", last.answer)
+        put("outcome", last.outcome)
+      })
+    }
+  }
+
+  fun chatInfoOf(json: JsonObject?): AiAssistChatInfo {
+    json ?: return AiAssistChatInfo(false, error = AiAssistError(AiAssistError.Failed))
+    errorOf(json)?.let { return AiAssistChatInfo(false, error = it) }
+    if (json["exists"].bool() != true) return AiAssistChatInfo(false)
+    val last = json["last"] as? JsonObject
+    return AiAssistChatInfo(
+      exists = true,
+      filePresent = json["file"].str() == "present",
+      fileUntilMillis = json["fileUntilMillis"].long(),
+      questions = json["questions"].long()?.toInt()?.coerceAtLeast(0) ?: 0,
+      lastAtMillis = json["lastAtMillis"].long(),
+      last = last?.let {
+        AiAssistChatLast(
+          question = it["question"].str().orEmpty().take(MaxLastChars),
+          answer = it["answer"].str().orEmpty().take(MaxLastChars),
+          outcome = it["outcome"].str()?.take(40) ?: AiAssistError.Failed,
+        )
+      },
+    )
+  }
+
+  /** Il tetto di un id sul filo (`sendId`, `chatId`): 128 bit in base64url sono 22 caratteri. */
+  const val MaxIdChars = 64
+
+  /** Il tetto di un indirizzo `content://`. */
+  const val MaxUriChars = 512
+
+  /** Il tetto della domanda e della risposta di `last` che l'app accetta. */
+  const val MaxLastChars = 40_000
 
   // ── assist_poll / assist_cancel ───────────────────────────────────────────────────────────────────────────
 
@@ -192,23 +473,31 @@ internal object AiAssistProtocol {
     error.retryAfterMillis?.let { put("retryAfterMillis", it) }
     error.reason?.let { put("reason", it) }
     if (error.needs.isNotEmpty()) put("needs", buildJsonArray { error.needs.sorted().forEach { add(JsonPrimitive(it)) } })
+    error.maxBytes?.let { put("maxBytes", it) }
+    error.pages?.let { put("pages", it) }
   }
 
-  /** Un errore dell'ospite; un codice sconosciuto (o un testo libero di un ospite dei tool) diventa [AiAssistError.Failed]. */
+  /**
+   * Un errore dell'ospite; un codice sconosciuto (o un testo libero di un ospite dei tool) diventa [AiAssistError.Failed].
+   * Il codice solo dell'app ([AiAssistError.FileSensitive]) non si crede da un ospite.
+   */
   fun errorOf(json: JsonObject?): AiAssistError? {
     val obj = json ?: return null
     val code = obj["error"].str() ?: return null
     return AiAssistError(
-      code = code.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed,
+      code = code.takeIf { it in AiAssistError.Codes && it != AiAssistError.FileSensitive } ?: AiAssistError.Failed,
       retryAfterMillis = obj["retryAfterMillis"].long(),
       reason = obj["reason"].str()?.take(MaxReasonChars),
       needs = needsOf(obj["needs"] as? JsonArray),
+      maxBytes = obj["maxBytes"].long()?.takeIf { it >= 0 },
+      pages = (obj["pages"] as? JsonPrimitive)?.let { it.longOrNull?.toInt() }?.takeIf { it >= 1 },
     )
   }
 
   /** I sì che mancano: solo quelli conosciuti. */
   fun needsOf(array: JsonArray?): Set<String> =
-    array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.filterTo(LinkedHashSet()) { it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage }
+    array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
+      .filterTo(LinkedHashSet()) { it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage || it == AiAssistError.NeedsFile }
 
   // ── gli eventi ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -275,6 +564,20 @@ internal data class AiAssistWireEvent(
   val thought: String? = null,
   /** R4: per `status`, il titolo del riassunto del ragionamento. */
   val title: String? = null,
+  /** F9.13: per `attachment`, `received` o `used`. */
+  val state: String? = null,
+  /** F9.13: per `attachment`, la forma (`original`, `text`). */
+  val form: String? = null,
+  /** F9.13: per `attachment received`, i byte ricevuti. */
+  val bytes: Long? = null,
+  /** F9.13: per `attachment used`, le pagine date al modello. */
+  val pageRange: AiAssistPageRange? = null,
+  /** F9.13: per `attachment used` con il testo, i caratteri dati al modello e quelli del testo intero. */
+  val chars: Int? = null,
+  val ofChars: Int? = null,
+  /** F9.13: per `failed`, i numeri dell'errore ([AiAssistError.maxBytes], [AiAssistError.pages]). */
+  val maxBytes: Long? = null,
+  val pageLimit: Int? = null,
 ) {
   /** Una riga di stato come passo della sequenza (R4). */
   fun step(): AiStatusStep = AiStatusStep(
@@ -302,6 +605,15 @@ internal data class AiAssistWireEvent(
     icon?.let { put("icon", it) }
     thought?.let { put("thought", it) }
     title?.let { put("title", it) }
+    state?.let { put("state", it) }
+    form?.let { put("form", it) }
+    bytes?.let { put("bytes", it) }
+    pageRange?.let { put("pages", AiAssistProtocol.rangeJson(it)) }
+    chars?.let { put("chars", it) }
+    ofChars?.let { put("ofChars", it) }
+    maxBytes?.let { put("maxBytes", it) }
+    // Per `failed` le pagine sono un numero (il tetto), per `attachment` un intervallo: mai tutte e due.
+    if (pageRange == null) pageLimit?.let { put("pages", it) }
   }
 
   val terminal: Boolean get() = type == AiAssistProtocol.TYPE_DONE || type == AiAssistProtocol.TYPE_FAILED
@@ -311,6 +623,7 @@ internal data class AiAssistWireEvent(
       json ?: return null
       val seq = json["seq"].long() ?: return null
       val type = json["type"].str() ?: return null
+      val pages = json["pages"]
       AiAssistWireEvent(
         seq = seq,
         type = type,
@@ -327,6 +640,14 @@ internal data class AiAssistWireEvent(
         icon = json["icon"].str(),
         thought = json["thought"].str(),
         title = json["title"].str(),
+        state = json["state"].str(),
+        form = json["form"].str()?.takeIf { it in AiAssistFileForm.All },
+        bytes = json["bytes"].long()?.takeIf { it >= 0 },
+        pageRange = rangeOf(pages),
+        chars = json["chars"].long()?.toInt()?.takeIf { it >= 0 },
+        ofChars = json["ofChars"].long()?.toInt()?.takeIf { it >= 0 },
+        maxBytes = json["maxBytes"].long()?.takeIf { it >= 0 },
+        pageLimit = (pages as? JsonPrimitive)?.longOrNull?.toInt()?.takeIf { it >= 1 },
       )
     }
   }
@@ -339,8 +660,8 @@ internal data class AiAssistWireEvent(
  * R4: ogni riga di stato e' anche un passo di [AiAssistProgress.steps] (`AiStatusStep.append`), e [clock] misura
  * [AiAssistProgress.workMillis], dalla nascita dell'assemblatore (la domanda) al primo pezzo di risposta o alla fine.
  */
-internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
-  var progress: AiAssistProgress = AiAssistProgress()
+internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, chatId: String? = null) {
+  var progress: AiAssistProgress = AiAssistProgress(chatId = chatId)
     private set
 
   /** L'ultimo `seq` messo insieme. */
@@ -402,11 +723,21 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
     AiAssistProtocol.TYPE_RECEIPT -> e.line?.let { p.copy(receipts = p.receipts + AiAssistReceipt(it, e.app, e.outcome ?: AiAssistReceipt.OutcomeDone)) } ?: p
     AiAssistProtocol.TYPE_DONE -> p.copy(text = e.text ?: p.text, status = null, done = true).timed()
     AiAssistProtocol.TYPE_FAILED -> p.copy(status = null, error = AiAssistError(
-      code = e.code?.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed,
+      code = e.code?.takeIf { it in AiAssistError.Codes && it != AiAssistError.FileSensitive } ?: AiAssistError.Failed,
       retryAfterMillis = e.retryAfterMillis,
       reason = e.reason?.take(AiAssistProtocol.MaxReasonChars),
       needs = e.needs,
+      maxBytes = e.maxBytes,
+      pages = e.pageLimit,
     )).timed()
+    // F9.13: il file ricevuto (la ricevuta: l'app chiude l'indirizzo) e cosa Aria ne ha avuto in questa domanda.
+    AiAssistProtocol.TYPE_ATTACHMENT -> when (e.state) {
+      AiAssistProtocol.ATTACHMENT_RECEIVED -> p.copy(fileReceivedBytes = e.bytes ?: 0L)
+      AiAssistProtocol.ATTACHMENT_USED -> e.form?.let { form ->
+        p.copy(fileUse = AiAssistFileUse(form = form, pages = e.pageRange?.takeIf { it.valid }, chars = e.chars, ofChars = e.ofChars))
+      } ?: p
+      else -> p
+    }
     else -> p // un tipo futuro: si ignora
   }
 }

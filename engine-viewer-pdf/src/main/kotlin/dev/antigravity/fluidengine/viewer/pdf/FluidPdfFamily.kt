@@ -1,0 +1,136 @@
+package dev.antigravity.fluidengine.viewer.pdf
+
+import android.content.Context
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.unit.IntSize
+import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
+import dev.antigravity.fluidengine.ui.fluid.FluidLicense
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
+import dev.antigravity.fluidengine.viewer.FluidThumbnailPainter
+import dev.antigravity.fluidengine.viewer.FluidViewerException
+import dev.antigravity.fluidengine.viewer.FluidViewerFailure
+import dev.antigravity.fluidengine.viewer.FluidViewerFamily
+import dev.antigravity.fluidengine.viewer.FluidViewerFamilyType
+import dev.antigravity.fluidengine.viewer.FluidViewerLiveDetails
+import dev.antigravity.fluidengine.viewer.FluidViewerOpened
+import dev.antigravity.fluidengine.viewer.FluidViewerPreset
+import dev.antigravity.fluidengine.viewer.FluidViewerRequest
+import dev.antigravity.fluidengine.viewer.FluidViewerSignature
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * F8.31 · La famiglia «pdf»: i PDF dei visori con il motore isolato ([FluidPdfDocument]). Si registra da sola
+ * (`META-INF/services`) e passa **davanti** al `PdfRenderer` di serie di engine-viewer (priorità 10, come il CSV dei dati).
+ *
+ * - Un PDF cifrato si apre chiuso: il preset delle pagine chiede la password, e il pannello info si riempie dopo.
+ * - Un PDF rotto, o che fa cadere il motore, **ferma il giro** del registro con «Non riesco ad aprirlo»
+ *   (`FluidViewerException.notice`): non passa al `PdfRenderer` dentro il processo dell'app.
+ * - Se il motore isolato non c'è (la JVM delle prove, un dispositivo che rifiuta il servizio) la famiglia dà `null` e i PDF
+ *   si aprono come prima, col `PdfRenderer` di serie.
+ */
+class FluidPdfFamily : FluidViewerFamily {
+  override val id: String = "pdf"
+
+  override val types: List<FluidViewerFamilyType> = listOf(
+    FluidViewerFamilyType(
+      id = "pdf",
+      label = "Documento PDF",
+      extensions = setOf("pdf"),
+      mimeTypes = setOf("application/pdf", "application/x-pdf"),
+      signature = FluidViewerSignature.ascii("%PDF-"),
+      kind = FluidFileKind.Pdf,
+      priority = 10,
+      preset = FluidViewerPreset.Pages,
+    ),
+  )
+
+  override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? {
+    if (!FluidPdfIsolation.engineAvailable) return null
+    val descriptor = request.source.seekable()
+    val document = try {
+      FluidPdfDocument.open(request.context, descriptor, null, owned = null)
+    } catch (e: FluidViewerException) {
+      // Il motore non c'è su questo dispositivo: i PDF tornano al PdfRenderer di serie. Un file rotto invece si ferma qui.
+      if (e.failure == FluidViewerFailure.Unsupported && e.notice == null) return null
+      throw e
+    }
+    val details = FluidViewerLiveDetails(document.details())
+    document.onUnlocked = { details.replace(document.details()) }
+    return FluidViewerOpened(FluidViewerContent.Pages(document), details) { document.close() }
+  }
+
+  /**
+   * La prima pagina, dal processo isolato delle miniature (uno solo, legato finché si usa). Un PDF con la password o rotto
+   * ha l'icona del documento: non passa al `PdfRenderer` dentro il processo dell'app.
+   */
+  override suspend fun thumbnail(request: FluidViewerRequest, sizePx: Int): ImageBitmap? {
+    if (!FluidPdfIsolation.engineAvailable) return null
+    return FluidPdfThumbnails.render(request.context, request, sizePx)
+  }
+}
+
+/** Le licenze del modulo: da aggiungere a `fluidLicensesSection(licences = …)` in un'app che include engine-viewer-pdf. */
+val FluidPdfLicenses: List<FluidLicense> = listOf(
+  FluidLicense("PDFium", "The PDFium Authors (Google e Foxit)", "BSD-3-Clause e Apache-2.0",
+    "https://pdfium.googlesource.com/pdfium/", "Legge e disegna i PDF, in un processo isolato."),
+  FluidLicense("PdfiumAndroidKt", "John Gray, Bartosz Schiller, Bekket McClane", "Apache-2.0",
+    "https://github.com/johngray1965/PdfiumAndroidKt", "Il collegamento JNI di PDFium."),
+)
+
+/** Il processo isolato delle miniature: uno, legato finché servono miniature e sciolto dopo [IdleMillis] di riposo. */
+internal object FluidPdfThumbnails {
+  private val lock = Mutex()
+  private var connection: FluidPdfConnection? = null
+  private var idle: Job? = null
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+  /** Quanto resta legato il processo delle miniature dopo l'ultima: 15 s, a occhio (29/11/2026). */
+  private const val IdleMillis = 15_000L
+
+  suspend fun render(context: Context, request: FluidViewerRequest, sizePx: Int): ImageBitmap? = lock.withLock {
+    idle?.cancel()
+    try {
+      val link = connection?.takeIf { it.alive } ?: FluidPdfConnection.bind(context, shared = "thumbnails")?.also { connection = it }
+        ?: return@withLock null
+      val descriptor = request.source.seekable()
+      val session = PdfSession(context.applicationContext ?: context, descriptor, shared = link)
+      try {
+        withContext(Dispatchers.IO) {
+          when (session.open(null)) {
+            is PdfSession.Opened.Ok -> {
+              val page = session.pageSize(0)
+              val scale = sizePx.toFloat() / max(page.width, page.height).coerceAtLeast(1)
+              val target = IntSize(max(1, (page.width * scale).roundToInt()), max(1, (page.height * scale).roundToInt()))
+              session.render(0, target).asImageBitmap()
+            }
+            else -> FluidThumbnailPainter.documentIcon("pdf", sizePx)
+          }
+        }
+      } catch (e: FluidViewerException) {
+        if (e.failure == FluidViewerFailure.Unsupported && e.notice == null) null
+        else FluidThumbnailPainter.documentIcon("pdf", sizePx)
+      } finally {
+        session.close()
+      }
+    } finally {
+      idle = scope.launch {
+        delay(IdleMillis)
+        lock.withLock {
+          connection?.close()
+          connection = null
+        }
+      }
+    }
+  }
+}

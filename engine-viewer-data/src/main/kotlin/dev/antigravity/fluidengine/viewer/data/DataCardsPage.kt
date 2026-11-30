@@ -232,10 +232,12 @@ internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendar
             }
             listOfNotNull(day, time).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { EventLine(FluidIcons.Schedule, it) }
             DataWhen.zone(e, device)?.let { EventLine(FluidIcons.Schedule, it, scheme.onSurfaceVariant) }
-            e.repeat?.let { EventLine(FluidIcons.Replay, it + if (e.exceptions > 0) " (${e.exceptions} eccezioni)" else "") }
+            e.repeat?.let {
+              EventLine(FluidIcons.Replay, it + if (e.exceptions > 0) " (${DataText.counted(e.exceptions, "eccezione", "eccezioni")})" else "")
+            }
             e.location?.let { EventLine(FluidIcons.LocationOn, it) }
             e.alarms.firstOrNull()?.let { EventLine(FluidIcons.Notifications, e.alarms.joinToString(" · ")) }
-            val people = listOfNotNull(e.organizer?.let { "Organizza $it" }) + if (e.attendees.isNotEmpty()) listOf("${e.attendees.size} invitati") else emptyList()
+            val people = listOfNotNull(e.organizer?.let { "Organizza $it" }) + if (e.attendees.isNotEmpty()) listOf(DataText.counted(e.attendees.size, "invitato", "invitati")) else emptyList()
             if (people.isNotEmpty()) EventLine(FluidIcons.Group, people.joinToString(" · "))
             e.status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant) }
             e.description?.let {

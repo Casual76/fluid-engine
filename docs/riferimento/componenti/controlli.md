@@ -261,13 +261,13 @@ FluidButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   style: FluidButtonStyle = FluidButtonStyle.Filled,   // Filled | Tinted | Plain | Destructive
-  size: FluidButtonSize = FluidButtonSize.Medium,      // Large | Medium | Small
+  size: FluidButtonSize = FluidButtonDefaults.sizeFor(LocalFluidGlassSize.current), // Large | Medium | Small (R10-A2)
   enabled: Boolean = true,
   loading: Boolean = false,
   fillWidth: Boolean = false,
   haptic: FluidHapticEvent? = FluidHapticEvent.Tap,    // null = silenzio totale
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
-  labelPlacement: FluidButtonLabelPlacement = FluidButtonLabelPlacement.Beside, // Beside | Below (4.0, F8.26c)
+  labelPlacement: FluidButtonLabelPlacement = FluidButtonLabelPlacement.Beside, // Beside | Below (F8.26c) | Stacked (R10-A)
   leading: (@Composable () -> Unit)? = null,           // icona 18 dp davanti al testo (22 dp sopra, con Below)
 )
 ```
@@ -295,11 +295,19 @@ Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 
 Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
 
-| taglia (`FluidButtonDefaults`) | altezza minima | padding orizzontale | angoli | etichetta |
-|---|---|---|---|---|
-| `Large` | 50 dp | 22 dp | capsula | `bodyLarge` SemiBold |
-| `Medium` | 42 dp | 18 dp | capsula | `bodyLarge` SemiBold |
-| `Small` | 32 dp | 14 dp | capsula | `bodyMedium` SemiBold |
+| taglia (`FluidButtonDefaults`) | altezza minima | padding orizzontale | angoli | etichetta | taglia d'ambiente |
+|---|---|---|---|---|---|
+| `Large` | 50 dp | 22 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Large` |
+| `Medium` | 42 dp | 18 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Regular` (di serie) |
+| `Small` | 32 dp | 14 dp | capsula | `bodyMedium` SemiBold | `FluidGlassSize.Compact` |
+
+- **Una scala sola** (dalla 4.0, R10-A2, scelta di Alessio del 29/11): un `FluidButton` senza `size` prende la taglia
+  d'ambiente dei tasti (`LocalFluidGlassSize`), come `controlSize` di SwiftUI vale per tutti i tasti, pieni compresi.
+  `FluidButtonDefaults.sizeFor(taglia)` dà la corrispondenza della tabella. Senza un fornitore la taglia è `Regular`,
+  quindi il tasto è il medio di sempre; fogli, popover, avvisi e menu dell'host la riportano a `Regular`. Una `size`
+  scritta vince sempre. Fino alla R10-A in una riga `Compact` o `Large` i tasti pieni restavano medi accanto a quelli di
+  vetro della taglia giusta (la galleria, «Stili e taglie»). Nell'engine nessun componente fornisce una taglia diversa
+  da `Regular` attorno a un tasto pieno: cambia solo dove l'app la fornisce.
 
 - **Capsula in ogni taglia** (dalla 4.0, R5 C9, scelta di Alessio del 29/11): `FluidButtonDefaults.shape(size)` è
   `FluidCapsuleShape` per tutte e tre, come i tasti di iOS 26 e di Material 3 Expressive e come i tasti di vetro
@@ -309,20 +317,32 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
   (`labelPlacement = Below`, alto 56 dp). Chi disegna una sagoma che deve combaciare col tasto (la spiegazione di un
   permesso che ne nasce, `fluidPermissionSource`) la prende da `FluidButtonDefaults.shape`, mai da un numero suo.
 
-- **L'altezza è un minimo** (`heightIn(min)`): a scala del font 200% il pulsante cresce per tenere intera l'etichetta
-  invece di tagliarla. A 100% non cambia niente.
+- **L'altezza è un minimo**: a scala del font 200% il pulsante cresce per tenere intera l'etichetta invece di tagliarla.
+  A 100% non cambia niente.
+- **Il margine si conta dalla curva** (dalla 4.0, R10-A, `fluidCapsuleLabelPadding`): il tasto è una capsula, e il
+  margine laterale della tabella vale quando c'è posto. Se l'etichetta non ci sta, il margine **cede** fino a quello che
+  tiene la riga del testo a 2 dp dalla curva vera, all'altezza vera del tasto, e solo dopo l'etichetta va a capo (o si
+  rimpicciolisce, con `Below`). Con `Below` la riga sta in basso, dove la curva entra di più: lì vince la curva (circa
+  11 dp al 100%, 17 al 200%), non i 6 dp di prima. Lo stesso per `FluidGlassButton`: col margine della taglia quando
+  c'è posto, poi cede prima dei puntini (il Large «Evidenza» di «Stili dei tasti» era «Eviden…» per 8 dp).
 - **`loading`**: il pulsante smette di rispondere (`enabled && !loading`) ma **non sfuma** (l'opacità dipende solo da
   `enabled`); lo spinner (16 dp in un riquadro da 18) prende il posto di `leading` e *non* sostituisce il testo, così
   la larghezza non cambia e la riga non si ridispone nel momento in cui parte il lavoro.
 - **La pressione sta fuori da clip e sfondo** (dalla 2.11.0): è il contenitore che cresce. Prima restava dentro e
   cedeva solo l'etichetta, il contenitore non si muoveva mai.
 - **`labelPlacement`** (dalla 4.0, F8.26c): `Beside` di serie. `Below` mette l'icona sopra e l'etichetta sotto, **su una
-  riga sola** (13 sp, che scende fino a 11 sp e solo dopo finisce coi puntini), in un tasto alto almeno 56 dp: i tasti
-  della scheda di un luogo in Mappe quando sono stretti. Per una **riga** di tasti la scelta la fa
-  `FluidButtonDefaults.labelPlacement(etichette, larghezzaDiOgniTasto)`: tutti accanto se ci stanno tutte, se no tutti
-  sotto. Senza, un'etichetta che non sta accanto all'icona va a capo **a metà parola** («Indicaz|ioni»).
+  riga sola** (13 sp, che scende fino a 11 sp), in un tasto alto almeno 56 dp: i tasti della scheda di un luogo in Mappe
+  quando sono stretti. Per una **riga** di tasti la scelta la fa
+  `FluidButtonDefaults.labelPlacement(etichette, larghezzaDiOgniTasto)`, e la regola per quando il testo non ci sta è
+  questa (R10-A): **la parola non si tronca e non si spezza mai**. Prima tutti accanto (`Beside`) se ci stanno; poi
+  tutti sotto l'icona (`Below`) se ci stanno anche al corpo più piccolo, coi margini dalla curva; se no
+  **`Stacked`**: i tasti uno sotto l'altro, a tutta larghezza, con l'etichetta accanto all'icona e del suo corpo, come iOS
+  con le misure grandi del testo dinamico. `Stacked` il tasto lo disegna come `Beside`: la colonna la fa chi chiama
+  (`FluidMapPlaceCard` lo fa da sé). Non si stringe sotto gli 11 sp (chi ha chiesto il testo grande lo vuole grande) e
+  non va a capo a metà parola («Indicaz|ioni»). Fino alla R10 il terzo passo mancava: al 200% su un telefono
+  «Indicazioni» diventava «Indicazi…» e la scritta toccava la curva.
 - Colore, `Role.Button`, ordine dei modificatori: `modifier` → `fillMaxWidth` (se `fillWidth`) → opacità →
-  `fluidPressable` → clip → sfondo → altezza minima → padding.
+  `fluidPressable` → clip → sfondo → margine dalla curva e altezza minima (`fluidCapsuleLabelPadding`).
 
 **Trappole.**
 
@@ -333,7 +353,11 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
 - `haptic = null` toglie *anche* contatto e rilascio, non solo il click: usalo solo se l'azione ha già un suo colpo.
 - Non c'è una variante solo-icona: per quella, `FluidGlassIconButton`.
 - Tre tasti con l'icona in una riga stretta (un telefono): con `Beside` le parole lunghe si spezzano a metà. Passa
-  `labelPlacement = FluidButtonDefaults.labelPlacement(…)` a tutti e tre.
+  `labelPlacement = FluidButtonDefaults.labelPlacement(…)` a tutti e tre, e con `Stacked` mettili in una `Column` a tutta
+  larghezza invece che nella `Row` (vedi il KDoc di `labelPlacement`).
+- Una riga `Compact` o `Large` fornita attorno a una schermata intera cambia anche i suoi tasti pieni senza `size`
+  (R10-A2): fornisci la taglia attorno alla riga che la vuole, non alla pagina, o scrivi `size` sul tasto che deve
+  restare medio.
 
 **Non usarlo quando.** L'azione sta sopra una foto/mappa/hero (opaco sopra un'immagine è sbagliato: `FluidGlassButton`);
 è ripetuta in una riga che deve restare «una riga» (la riga cede e non cresce: `FluidListRow` con `onClick`); è in una
@@ -469,7 +493,8 @@ fun BarraConferma(onShare: () -> Unit, onCancel: () -> Unit, onConfirm: () -> Un
   altrimenti l'inchiostro che sul pieno si legge meglio, come `Prominent` (`fluidFilledInk`, `F8p7bFilledButtonTest`).
 - **Taglia, stile e larghezza d'ambiente.** Senza `size`, `style` e `sizing` il tasto prende `LocalFluidGlassSize`,
   `LocalFluidGlassButtonStyle` e `LocalFluidButtonSizing` (di serie `Regular`, `Glass`, `Fitted`: senza un fornitore
-  niente cambia). L'icona discende dalla taglia: il tasto dà a una `FluidIcon` senza `size` 0,6 del suo vetro.
+  niente cambia). La taglia vale anche per il `FluidButton` pieno, con la sua corrispondente (R10-A2, una scala sola:
+  vedi «FluidButton»). L'icona discende dalla taglia: il tasto dà a una `FluidIcon` senza `size` 0,6 del suo vetro.
   **Fogli, popover, avvisi e menu dell'host** (`FluidGlassModalHost`, `FluidGlassSheet`) riportano i tre valori a quelli
   di serie: come in iOS 27, un foglio aperto da una barra `Compact` ha i tasti `Regular`.
 - **`sizing`** (solo `FluidGlassButton`): `Fitted` è largo quanto l'etichetta; `Flexible` riempie la larghezza data
@@ -836,6 +861,11 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 - Alto almeno 48 dp (`defaultMinSize(minHeight = 48.dp)`), padding 14 × 6 dp, etichetta `bodyMedium` Medium su **una riga**.
 - **Su vetro**: il chip scelto ha l'accento *dentro il materiale* (non un riempimento opaco), etichetta `onPrimaryContainer`;
   non scelto `onSurface`. Pressione e aptica sono quelle dei tasti: cresce, segue il dito, tre colpi.
+- **L'etichetta segue il lato del vetro** (dalla 4.0, R10-A), come nei tasti di vetro: il vetro del chip non scelto gira
+  sopra un fondo acceso al buio (o scuro in chiaro), e l'etichetta prende l'inchiostro dell'altro lato (il quasi nero sul
+  vetro chiaro, il quasi bianco sul vetro scuro). Fino alla R10 il volto del chip rimetteva sopra il colore del tema: al
+  buio «Recenti» sul palco arancio di «Tutto in vetro» restava bianca sul vetro diventato pesca, quasi illeggibile
+  (`R10aRitocchiTest`). Il chip scelto di vetro tinto tiene il suo inchiostro adattivo.
 - **Opaco** (senza fondale o sotto API 31): scelto = `primary` con testo `onPrimary`; non scelto = velo `onSurface` al 6%,
   testo `onSurface`; i colori passano con `FluidMotion.color(200)`.
 - **Cede il dito alla fila** (`YieldsToScroll`): in una `LazyRow` che scorre il chip si scioglie e non clicca; un tocco
@@ -845,7 +875,7 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 **Trappole.** Non c'è un parametro `haptic` né `grip`. Il chip cede il dito **ovunque** stia, anche fuori da una riga:
 un dito che parte su di lui può far scorrere la pagina (a differenza di un pulsante, che la tiene ferma).
 
-**Non usarlo quando.** Una scelta esclusiva di 2-5 voci corte (`FluidSegmentedControl`); un'azione (`FluidGlassButton`).
+**Non usarlo quando.** Una scelta esclusiva di 2-4 voci corte (`FluidSegmentedControl`); un'azione (`FluidGlassButton`).
 `FluidQuickAction` è deprecato e delega a `FluidChip(selected = false)`.
 
 **Versione.** Tasto di vetro: 3.0 (fase 9); cede il dito: 3.0; cresce col contenitore: 2.11.0.

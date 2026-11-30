@@ -738,10 +738,15 @@ private class PlaneFlight(
   private val disappears = pair.change == GlassPlaneChange.Dematerialize
   // M3: la comparsa dal centro (le barre) cresce da 0,6 e se ne va stringendosi appena; con la morbida vince quella.
   private val centered = destination.centerMaterialize && !destination.softMaterialize
+  // M3c: chi se ne va da solo da una barra si stringe **insieme** al suo vetro (vedi [frame]): la sagoma fa, verso il
+  // capo, la stessa frazione che il vetro ha fatto verso lo zero. Un volo che riparte a metà (un altro cambio nella barra)
+  // ne ha già fatto una parte ([centerExitFrom]): il capo resta quello del riposo di prima, non 0,7 della misura di adesso.
+  private val centerExit = centered && disappears && motion.spec == null
+  private val centerExitFrom = if (centerExit && seed != null) planeCenterExitDone(seed.materialize) else 0f
   // La comparsa morbida (F6B.10) nasce e se ne va della sua misura: niente contorno più largo.
   private val contourScale = when {
     destination.softMaterialize -> 1f
-    centered -> if (disappears) FluidMotion.PlaneCenterDisappearScale else FluidMotion.PlaneCenterAppearScale
+    centered -> if (disappears) planeCenterExitScale(centerExitFrom) else FluidMotion.PlaneCenterAppearScale
     else -> motion.initialContourScale
   }
   private val startRect = when {
@@ -1520,6 +1525,25 @@ private class PlaneFlight(
       speed[index] = if (finished) 0f
         else ((curve.at(p + PlaneCurveStep) - curve.at(p)) / PlaneCurveStep / (budgetMs / 1000.0)).toFloat()
     }
+    // M3c: chi se ne va da solo si stringe col suo vetro. Con la molla la sagoma arrivava a ~0,88 in ~110 ms e lì si
+    // fermava, mentre il vetro era ancora a metà: sul Tab S9 il gruppo restava vetro pieno, fermo, finché la pagina non
+    // gli passava sotto, e allora spariva in uno o due fotogrammi. Ora la sagoma fa la frazione dell'uscita che il vetro ha
+    // fatto ([planeCenterExitDone]): scala, luce e corpo scendono insieme, e finiscono insieme.
+    if (centerExit && curve != null) {
+      val p = (curveFrom + tMs / budgetMs).toFloat()
+      val span = 1f - centerExitFrom
+      fun done(at: Float): Float = if (span <= 0f) 1f
+        else ((planeCenterExitDone(curve.at(at)) - centerExitFrom) / span).coerceIn(0f, 1f)
+      val g = if (tMs <= 0.0) 0f else done(p)
+      val finished = p >= 1f
+      val pace = if (finished || tMs <= 0.0) 0f
+        else ((done(p + PlaneCurveStep) - g) / PlaneCurveStep / (budgetMs / 1000.0)).toFloat()
+      for (index in 0..7) {
+        val run = target[index] - initial[index]
+        value[index] = if (finished) target[index] else initial[index] + run * g
+        speed[index] = run * pace
+      }
+    }
     // I vincoli fisici restano veri anche con la velocità contraria di un viaggio interrotto.
     for ((low, high) in listOf(0 to 2, 1 to 3)) {
       if (value[high] < value[low]) {
@@ -2242,13 +2266,40 @@ internal val GlassPlaneCenterAppearCurve: GlassContentCurve =
   GlassContentCurve(floatArrayOf(0f, 0.3f, 0.55f, 0.75f, 1f), floatArrayOf(0f, 0.5f, 0.9f, 1f, 1f))
 
 /**
- * `materialize` di chi se ne va **da solo** da una barra (M3), sui 300 ms di [FluidMotion.PlaneCenterDisappearMillis]:
- * vetro, luce e ombra cominciano a spegnersi mentre le icone si sfocano, sono a un terzo quando le icone se ne vanno
- * (~165 ms) e a zero a ~300, mentre la sagoma si stringe verso il centro. Nessun vetro vuoto fermo, nessuno scalino: in un
- * fotogramma da 16 ms il contorno scende al più di ~0,15.
+ * `materialize` di chi se ne va **da solo** da una barra (M3, M3c), sui 300 ms di [FluidMotion.PlaneCenterDisappearMillis]:
+ * il vetro (contorno, lente e ombra insieme: i canali morbidi, `contorno = smoothstep(materialize)`) comincia a spegnersi
+ * dal primo fotogramma, è a ~0,6 a 72 ms, a ~0,3 a 120 ms, a ~0,2 a 144 ms, quando le icone, che escono con lui, se ne
+ * sono andate (M3c2, `GlassPieceCenterExitMillis`); a ~260 ms non si vede più. La sagoma si stringe con lui fino a
+ * [FluidMotion.PlaneCenterDisappearScale] ([planeCenterExitDone]).
+ *
+ * M3c (29/11, Tab S9): la curva di M3 teneva il vetro sopra 0,9 per ~70 ms e lo spegneva fra 80 e 180 ms, mentre la
+ * sagoma, con la molla, era già quasi ferma a ~0,88: nello zoom di una card la pagina passava sotto il gruppo a ~145 ms e
+ * il vetro, ancora a ~0,4, spariva in uno o due fotogrammi («vetro sì, vetro no»). Nessuno scalino: in 8 ms il contorno
+ * scende al più di ~0,06.
  */
 internal val GlassPlaneCenterDisappearCurve: GlassContentCurve =
-  GlassContentCurve(floatArrayOf(0f, 0.2f, 0.55f, 0.9f, 1f), floatArrayOf(1f, 0.85f, 0.35f, 0.02f, 0f))
+  GlassContentCurve(
+    floatArrayOf(0f, 0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f, 0.7f, 0.85f, 1f),
+    floatArrayOf(1f, 0.78f, 0.64f, 0.5f, 0.38f, 0.29f, 0.21f, 0.14f, 0.06f, 0f),
+  )
+
+/**
+ * M3c · Quanta parte della sua uscita ha fatto chi se ne va dal centro col `materialize` [materialize]: quanto il suo vetro
+ * si è spento, `1 − contorno` coi canali morbidi della comparsa dal centro (`glassMaterializeChannels(soft = true)`). Zero
+ * al riposo, uno a vetro spento. La sagoma fa la stessa parte della sua corsa verso il centro. Pura.
+ */
+internal fun planeCenterExitDone(materialize: Float): Float =
+  1f - planeSmoothstep(if (materialize.isFinite()) materialize else 1f)
+
+/**
+ * M3c · Il capo di chi se ne va dal centro, in frazione della sua misura di adesso, se della sua uscita ha già fatto [done]
+ * ([planeCenterExitDone]): [FluidMotion.PlaneCenterDisappearScale] del riposo da cui era partito. Da fermo è
+ * [FluidMotion.PlaneCenterDisappearScale]. Pura.
+ */
+internal fun planeCenterExitScale(done: Float): Float {
+  val shrink = 1f - FluidMotion.PlaneCenterDisappearScale
+  return FluidMotion.PlaneCenterDisappearScale / (1f - shrink * done.coerceIn(0f, 1f))
+}
 
 /**
  * Il punto di [curve] (monotona su 0..1) che vale [value]: da lì riparte un volo interrotto, senza scalini. Per

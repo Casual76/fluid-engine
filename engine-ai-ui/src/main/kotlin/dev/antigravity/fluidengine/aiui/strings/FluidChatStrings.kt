@@ -30,6 +30,8 @@ data class FluidChatStrings(
   val queued: String = "In coda: parte quando ha finito",
   val queuedRemove: String = "Togli dalla coda",
   val queuedAttachments: String = "%1\$d allegati",
+  /** Lo stesso con un allegato solo (F8.35c: prima «1 allegati»). */
+  val queuedAttachmentsOne: String = "%1\$d allegato",
 
   // --- sotto una risposta -----------------------------------------------------------------------
   val copy: String = "Copia",
@@ -65,6 +67,7 @@ data class FluidChatStrings(
       queued = "Queued: it starts when it has finished",
       queuedRemove = "Remove from the queue",
       queuedAttachments = "%1\$d attachments",
+      queuedAttachmentsOne = "%1\$d attachment",
       copy = "Copy",
       copied = "Copied",
       share = "Share",
@@ -80,3 +83,7 @@ data class FluidChatStrings(
     )
   }
 }
+
+/** «1 allegato», «3 allegati» sotto un messaggio in coda: il singolare per 1 (F8.35c: prima «1 allegati»). */
+internal fun FluidChatStrings.queuedAttachmentsText(count: Int): String =
+  fluidFormat(if (count == 1) queuedAttachmentsOne else queuedAttachments, count)

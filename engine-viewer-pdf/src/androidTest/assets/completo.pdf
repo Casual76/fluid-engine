@@ -1,0 +1,281 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<</Type /Font
+/Subtype /Type1
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+>>
+endobj
+2 0 obj
+<</Type /Pages
+/Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R]
+/Count 5
+>>
+endobj
+3 0 obj
+<</Type /Page
+/Parent 2 0 R
+/MediaBox [0 0 595 842]
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Contents 10 0 R
+/Annots [11 0 R 12 0 R 13 0 R]
+>>
+endobj
+4 0 obj
+<</Type /Page
+/Parent 2 0 R
+/MediaBox [0 0 595 842]
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Contents 14 0 R
+/Annots [9 0 R]
+>>
+endobj
+5 0 obj
+<</Type /Page
+/Parent 2 0 R
+/MediaBox [0 0 595 842]
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Contents 16 0 R
+/Annots [18 0 R]
+>>
+endobj
+6 0 obj
+<</Type /Page
+/Parent 2 0 R
+/MediaBox [0 0 595 842]
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Contents 19 0 R
+>>
+endobj
+7 0 obj
+<</Type /Page
+/Parent 2 0 R
+/MediaBox [0 0 595 842]
+/Rotate 90
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Contents 20 0 R
+>>
+endobj
+8 0 obj
+<</Type /Outlines
+/First 21 0 R
+/Last 23 0 R
+/Count 4
+>>
+endobj
+9 0 obj
+<</Type /Annot
+/Subtype /Widget
+/FT /Tx
+/T (nome)
+/V (Mario Rossi)
+/Rect [120 700 320 724]
+/F 4
+/P 4 0 R
+/AP <</N 15 0 R
+>>
+>>
+endobj
+10 0 obj
+<</Length 249
+>>
+stream
+BT /F1 24 Tf 72 760 Td (Relazione di prova) Tj ET
+BT /F1 14 Tf 72 700 Td (Il gatto dorme sul divano.) Tj ET
+BT /F1 14 Tf 72 660 Td (Vai a pagina 3) Tj ET
+BT /F1 14 Tf 72 620 Td (Sito esterno) Tj ET
+BT /F1 14 Tf 72 580 Td (Script da non aprire) Tj ET
+endstream
+endobj
+11 0 obj
+<</Type /Annot
+/Subtype /Link
+/Rect [70 655 180 675]
+/Border [0 0 0]
+/Dest [5 0 R /XYZ 0 842 0]
+>>
+endobj
+12 0 obj
+<</Type /Annot
+/Subtype /Link
+/Rect [70 615 170 635]
+/Border [0 0 0]
+/A <</S /URI
+/URI (https://www.esempio.it/prova)
+>>
+>>
+endobj
+13 0 obj
+<</Type /Annot
+/Subtype /Link
+/Rect [70 575 230 595]
+/Border [0 0 0]
+/A <</S /JavaScript
+/JS (app.alert\('no'\))
+>>
+>>
+endobj
+14 0 obj
+<</Length 88
+>>
+stream
+BT /F1 18 Tf 72 760 Td (Modulo di iscrizione) Tj ET
+BT /F1 12 Tf 72 712 Td (Nome:) Tj ET
+endstream
+endobj
+15 0 obj
+<</Type /XObject
+/Subtype /Form
+/BBox [0 0 200 24]
+/Resources <</Font <</F1 1 0 R
+>>
+>>
+/Length 75
+>>
+stream
+0 0 0.8 rg 0 0 200 24 re f 1 1 1 rg BT /F1 14 Tf 4 6 Td (Mario Rossi) Tj ET
+endstream
+endobj
+16 0 obj
+<</Length 102
+>>
+stream
+BT /F1 18 Tf 72 760 Td (Capitolo tre) Tj ET
+BT /F1 12 Tf 72 720 Td (Qui arriva il collegamento.) Tj ET
+endstream
+endobj
+17 0 obj
+<</Type /XObject
+/Subtype /Form
+/BBox [0 0 100 100]
+/Length 25
+>>
+stream
+1 0 0 rg 0 0 100 100 re f
+endstream
+endobj
+18 0 obj
+<</Type /Annot
+/Subtype /Square
+/Rect [300 400 400 500]
+/C [1 0 0]
+/IC [1 0 0]
+/F 4
+/AP <</N 17 0 R
+>>
+/Contents (Una nota)
+>>
+endobj
+19 0 obj
+<</Length 78
+>>
+stream
+BT /F1 14 Tf 72 760 Td (Scrivi a www.fluidengine.it per saperne di piu.) Tj ET
+endstream
+endobj
+20 0 obj
+<</Length 44
+>>
+stream
+BT /F1 14 Tf 72 760 Td (Pagina girata) Tj ET
+endstream
+endobj
+21 0 obj
+<</Title (Introduzione)
+/Parent 8 0 R
+/Next 22 0 R
+/Dest [3 0 R /Fit]
+>>
+endobj
+22 0 obj
+<</Title (Moduli)
+/Parent 8 0 R
+/Prev 21 0 R
+/Next 23 0 R
+/First 24 0 R
+/Last 24 0 R
+/Count 1
+/Dest [4 0 R /Fit]
+>>
+endobj
+23 0 obj
+<</Title (Capitolo tre)
+/Parent 8 0 R
+/Prev 22 0 R
+/Dest [5 0 R /Fit]
+>>
+endobj
+24 0 obj
+<</Title (Campo nome)
+/Parent 22 0 R
+/Dest [4 0 R /Fit]
+>>
+endobj
+25 0 obj
+<</Type /Catalog
+/Pages 2 0 R
+/Outlines 8 0 R
+/AcroForm <</Fields [9 0 R]
+>>
+>>
+endobj
+26 0 obj
+<</Title (Relazione di prova)
+/Author (Fluid Engine)
+/Subject (Prove del visore PDF)
+/Keywords (pdf, prova, visore)
+/Creator (genera_pdf.py)
+/Producer (Fluid Engine F8.31)
+/CreationDate (D:20261129103000+01'00')
+/ModDate (D:20261129113000Z)
+>>
+endobj
+xref
+0 27
+0000000000 65535 f 
+0000000015 00000 n 
+0000000111 00000 n 
+0000000191 00000 n 
+0000000346 00000 n 
+0000000486 00000 n 
+0000000627 00000 n 
+0000000751 00000 n 
+0000000886 00000 n 
+0000000958 00000 n 
+0000001100 00000 n 
+0000001400 00000 n 
+0000001515 00000 n 
+0000001655 00000 n 
+0000001790 00000 n 
+0000001928 00000 n 
+0000002139 00000 n 
+0000002292 00000 n 
+0000002417 00000 n 
+0000002560 00000 n 
+0000002688 00000 n 
+0000002782 00000 n 
+0000002871 00000 n 
+0000003003 00000 n 
+0000003092 00000 n 
+0000003167 00000 n 
+0000003263 00000 n 
+trailer
+<</Size 27
+/Root 25 0 R
+/Info 26 0 R
+/ID [<46382E33312D70726F76612D30303031> <46382E33312D70726F76612D30303031>]
+>>
+startxref
+3523
+%%EOF

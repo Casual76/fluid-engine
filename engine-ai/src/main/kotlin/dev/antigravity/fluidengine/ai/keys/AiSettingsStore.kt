@@ -160,6 +160,8 @@ data class AiSettings(
    * In coda, per non spostare chi costruisce [AiSettings] per posizione.
    */
   val openRouterRouting: OpenRouterRouting = OpenRouterRouting.RELIABLE,
+  /** Lo stile di Aria e la scelta guidata (4.0, F9.12): [AiModelStyleChoice], le regole in [AiModelStyles]. In coda. */
+  val modelStyle: AiModelStyleChoice = AiModelStyleChoice(),
 ) {
   fun chatModel(provider: ProviderId): String? = chatModels[provider] ?: AiDefaults.chatModel(provider)
   fun sttModel(provider: ProviderId): String = sttModels[provider] ?: AiDefaults.sttModel(provider)
@@ -282,6 +284,9 @@ class AiSettingsStore(
 
   /** L'interruttore «piu' affidabile / piu' economico» di OpenRouter (4.0, F9.10d). */
   suspend fun setOpenRouterRouting(routing: OpenRouterRouting) = edit { it[OpenRouterRoutingKey] = routing.name }
+
+  /** Salva la scelta (4.0, F9.12) senza toccare i modelli: per applicare uno stile c'e' [applyModelStyle]. */
+  suspend fun setModelStyle(choice: AiModelStyleChoice) = edit { AiModelStylePrefs.write(it, choice) }
   suspend fun setThinking(level: ThinkingLevel) = edit { it[Thinking] = level.name }
   suspend fun setSpeakReplies(speak: Boolean) = edit { it[SpeakReplies] = speak }
   suspend fun setActionsEnabled(enabled: Boolean) = edit { it[ActionsEnabled] = enabled }
@@ -320,6 +325,7 @@ class AiSettingsStore(
       this[longPreferencesKey("models_refreshed_${p.id}")]?.let { p to it }
     }.toMap(),
     enabledChosen = Enabled in this,
+    modelStyle = AiModelStylePrefs.read(this),
   )
 
   private fun Preferences.modelsFor(prefix: String): Map<ProviderId, String> =

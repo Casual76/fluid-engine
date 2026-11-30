@@ -327,7 +327,9 @@ class R5c2RecreateTest {
     }
     compose.setContent(content)
     settle()
-    clickText("OpenRouter ·")
+    // F9.12: il catalogo si apre da «Conversare», poi «Tutti i modelli» (prima della 4.0: la riga «OpenRouter · Chat»).
+    clickText("Conversare")
+    clickText("Tutti i modelli")
     write("modello-7")
 
     recreate(content)

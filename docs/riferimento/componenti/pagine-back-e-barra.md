@@ -263,7 +263,9 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
   leggermente verso il centro e svanisce, il tasto toccato che se ne va (l'indietro premuto) esce **come il «play»**. Le
   azioni di sempre non hanno un `id`: l'identità di un vetro è il suo **posto** nella riga, contato da ognuno dei due capi
   (`fluidGlassBarRowIds`). L'indietro comune a due pagine resta fermo, il vetro all'estremo destro di una pagina è lo stesso
-  all'estremo destro dell'altra (l'icona si incrocia sfocandosi nel vetro fermo), e solo i posti in più o in meno compaiono e
+  all'estremo destro dell'altra (l'icona si incrocia sfocandosi nel vetro fermo: la vecchia esce con R7 mentre la nuova
+  entra sfocata alla sua misura; fino a M3c la nuova ereditava l'aspetto nitido della vecchia e cambiava nel fotogramma del
+  tocco), e solo i posti in più o in meno compaiono e
   spariscono. La distanza di fusione è zero: a riposo ogni tasto è la lastra di sempre. Il gesto indietro non tocca i tasti
   finché non è confermato (D1), come nella barra del modello. Fino a M3 la riga per pagina si incrociava in dissolvenza col
   progresso del dito e il vetro lo portava una superficie sola di Fluid-physics (`FluidBarJourney`, sopra), coi semi di un

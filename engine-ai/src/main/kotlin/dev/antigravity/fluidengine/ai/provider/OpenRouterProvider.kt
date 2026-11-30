@@ -87,12 +87,18 @@ open class OpenRouterProvider(
     }
     // Un PDF nel messaggio: il parser di OpenRouter lo trasforma in testo per qualsiasi modello.
     // `pdf-text` e' il motore gratuito; per le scansioni ci pensa l'app con le immagini.
+    // F9.13: per un modello che legge i file cosi' come sono (il catalogo dice `file`) si chiede **esplicitamente**
+    // `native`: la pagina di OpenRouter non dice se un motore scelto vince sulla lettura nativa, e con `pdf-text` anche
+    // Claude e Gemini ricevevano solo il testo. I file delle app che vanno come testo non sono documenti: niente parser.
     // La ricerca web e' un altro plugin: OpenRouter cerca, mette i risultati nel prompt e cita.
     if (request.hasDocuments || request.webSearch) {
       put(
         "plugins",
         buildJsonArray {
-          if (request.hasDocuments) add(buildJsonObject { put("id", "file-parser"); put("pdf", buildJsonObject { put("engine", "pdf-text") }) })
+          if (request.hasDocuments) {
+            val engine = if (request.pdfEngine == ChatRequest.PdfEngineNative) ChatRequest.PdfEngineNative else "pdf-text"
+            add(buildJsonObject { put("id", "file-parser"); put("pdf", buildJsonObject { put("engine", engine) }) })
+          }
           if (request.webSearch) add(buildJsonObject { put("id", "web"); put("max_results", request.webSearchMaxResults) })
         },
       )

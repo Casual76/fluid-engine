@@ -23,12 +23,14 @@ import kotlinx.serialization.json.JsonObject
 /**
  * L'ospite dell'assistenza, per PampAI: un `ContentProvider` «solo `call`» con autorita' `<applicationId>.ai.assist`,
  * `exported="true"` **senza `android:permission`** e il meta-data `dev.antigravity.fluidengine.ai.ASSIST_HOST` con
- * valore `3`. La sottoclasse da' l'[AiAssistHost] del processo (con l'esecutore, il registro del consenso e la tabella) e,
- * se vuole, la memoria per i ricordi delle altre app (`memory`, R3-S1b); il resto sta qui.
+ * valore `4` (F9.13; `3` per un ospite senza i file). La sottoclasse da' l'[AiAssistHost] del processo (con l'esecutore, il
+ * registro del consenso, la tabella e, per i file, [AiAssistFileHost]) e, se vuole, la memoria per i ricordi delle altre
+ * app (`memory`, R3-S1b); il resto sta qui. F9.13: anche `assist_chat`, dopo lo stesso cancello.
  *
  * **Il cancello**, a ogni chiamata e prima di leggere la richiesta, su ogni metodo (anche uno sconosciuto):
  * 1. la firma di chi chiama (`Binder.getCallingUid()`) e' quella dell'ospite ([compareSignatures]), altrimenti
- *    `SecurityException`, che l'app legge come `not_authorized`;
+ *    `SecurityException`, che l'app legge come `not_authorized`. F10.13: in un ospite **di sviluppo** vale anche un
+ *    pacchetto dell'elenco [AiAssistPolicy.devSigners] con l'impronta giusta ([certificatesOf]);
  * 2. il pacchetto viene dal sistema ([packagesForUid]) e dev'essere uno solo: un'app non puo' dire di essere un'altra,
  *    e un uid condiviso non e' ammesso;
  * 3. poi la tabella, il blocco e il consenso, nell'[AiAssistHost].
@@ -51,20 +53,18 @@ abstract class AiAssistHostProvider : ContentProvider() {
   final override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
     // Il cancello sta fuori dal try: la SecurityException arriva all'app com'e'.
     val uid = Binder.getCallingUid()
-    if (compareSignatures(uid, Process.myUid()) != PackageManager.SIGNATURE_MATCH) {
-      throw SecurityException("chiamante con un'altra firma: PampAI risponde solo alle app firmate come lei")
-    }
-    val packageName = packagesForUid(uid)?.singleOrNull() ?: throw SecurityException("pacchetto del chiamante non univoco")
+    val packageName = trustedCaller(uid)
     val request = AiAssistProtocol.parse(extras?.getString(AiAssistProtocol.KEY_JSON))
     val out = Bundle()
     val response: JsonObject = try {
       val host = host()
       when (method) {
         AiAssistProtocol.METHOD_NEGOTIATE -> host.negotiate(request)
-        AiAssistProtocol.METHOD_SCOPE -> host.scope(caller(host, packageName, withTools = false))
+        AiAssistProtocol.METHOD_SCOPE -> host.scope(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_ASK -> ask(host, caller(host, packageName, withTools = true), request, extras?.getBinder(AiAssistProtocol.KEY_CALLBACK), out)
         AiAssistProtocol.METHOD_POLL -> host.poll(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_CANCEL -> host.cancel(caller(host, packageName, withTools = false), request)
+        AiAssistProtocol.METHOD_CHAT -> host.chat(caller(host, packageName, withTools = false), request)
         in AiMemoryProtocol.Methods -> memoryCall(host, method, extras?.getString(AiAssistProtocol.KEY_JSON), packageName)
         else -> BridgeProtocol.errorResponse("metodo sconosciuto: $method")
       }
@@ -77,6 +77,22 @@ abstract class AiAssistHostProvider : ContentProvider() {
     out.putString(AiAssistProtocol.KEY_JSON, response.toString())
     return out
   }
+
+  /**
+   * Il cancello: il pacchetto di chi chiama dal sistema, uno solo, e la sua firma. La firma dev'essere quella
+   * dell'ospite; F10.13: **solo in un ospite di sviluppo** vale anche un pacchetto del suo elenco
+   * ([AiAssistPolicy.devSigners]) con l'impronta del certificato giusta. Altrimenti `SecurityException`.
+   */
+  internal fun trustedCaller(uid: Int): String = AiAssistCallerGate.check(
+    sameSignature = compareSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH,
+    packages = packagesForUid(uid),
+    policy = host().policy,
+    certificates = ::certificatesOf,
+  )
+
+  /** F10.13: le impronte SHA-256 dei certificati di [packageName], dal sistema (a parte per le prove). */
+  protected open fun certificatesOf(packageName: String): Set<String> =
+    context?.packageManager?.let { AiAssistSigners.certificates(it, packageName) } ?: emptySet()
 
   private fun ask(host: AiAssistHost, caller: AiAssistCaller, request: JsonObject?, callback: IBinder?, out: Bundle): JsonObject {
     val listener = callback?.let { BinderListener(it) }
@@ -165,6 +181,46 @@ abstract class AiAssistHostProvider : ContentProvider() {
   final override fun insert(uri: Uri, values: ContentValues?): Uri? = null
   final override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
   final override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
+}
+
+/**
+ * F9.13 · Chi apre gli indirizzi dei file, in PampAI: il proprietario del provider dal sistema
+ * (`resolveContentProvider`), e l'indirizzo in sola lettura col descrittore, cosi' alla fine si controlla l'errore del
+ * tubo (`checkError`: l'app ha chiuso con un errore, o e' morta a meta').
+ */
+class AiAssistContentFileReader(context: android.content.Context) : AiAssistFileReader {
+  private val app = context.applicationContext
+
+  @Suppress("DEPRECATION")
+  override fun providerOwner(authority: String): String? =
+    runCatching { app.packageManager.resolveContentProvider(authority, 0)?.packageName }.getOrNull()
+
+  override fun open(uri: String): AiAssistIncoming {
+    val pfd = app.contentResolver.openFileDescriptor(Uri.parse(uri), "r") ?: throw java.io.FileNotFoundException()
+    val stream = java.io.FileInputStream(pfd.fileDescriptor)
+    return object : AiAssistIncoming {
+      override val stream: java.io.InputStream = stream
+      override fun checkError() = pfd.checkError()
+      override fun close() {
+        runCatching { stream.close() }
+        runCatching { pfd.close() }
+      }
+    }
+  }
+}
+
+/**
+ * Il cancello di [AiAssistHostProvider], senza Android (cosi' si prova sul PC): con la stessa firma il pacchetto del
+ * chiamante, uno solo; con un'altra firma solo un pacchetto dell'elenco di sviluppo ([AiAssistPolicy.acceptsDevSigner],
+ * F10.13), e solo in un ospite di sviluppo. Altrimenti `SecurityException`, che l'app legge come `not_authorized`.
+ */
+internal object AiAssistCallerGate {
+  fun check(sameSignature: Boolean, packages: Array<String>?, policy: AiAssistPolicy, certificates: (String) -> Set<String>): String {
+    if (sameSignature) return packages?.singleOrNull() ?: throw SecurityException("pacchetto del chiamante non univoco")
+    val single = packages?.singleOrNull()
+    if (single != null && policy.acceptsDevSigner(single, certificates(single))) return single
+    throw SecurityException("chiamante con un'altra firma: PampAI risponde solo alle app firmate come lei")
+  }
 }
 
 /** Il canale di ritorno visto dall'ospite: una transazione a senso unico per invio, e la morte dell'app. */

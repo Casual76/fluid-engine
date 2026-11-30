@@ -173,6 +173,8 @@ internal class MenuBuilt(
   val born: Boolean = false,
   /** In apertura, quanto si vede lontana la voce piu' spostata dal suo riquadro di scelta, (ms, dp). */
   val rowShift: List<Pair<Double, Float>> = emptyList(),
+  /** M6b: in apertura, a ogni fotogramma, se la goccia si e' dichiarata posata (`liquid.quiet`), (ms, posata). */
+  val openQuiet: List<Pair<Double, Boolean>> = emptyList(),
 )
 
 /** Dalla cima della riga alla linea di base del testo (17 sp su una riga da 48 dp), a occhio. */
@@ -347,6 +349,7 @@ internal fun buildMenuTrace(
   val openBounds = ArrayList<Pair<Double, Rect>>()
   val closeBounds = ArrayList<Pair<Double, Rect>>()
   val rowShift = ArrayList<Pair<Double, Float>>()
+  val openQuiet = ArrayList<Pair<Double, Boolean>>()
   val relax = TodaySpring(FluidMotion.snappy(), journey.anchorRelax.value, 1f)
   val driver = TodayLiquidDriver(physics, d)
   val material = PhysicsMaterialSource(GlassDefaults.buttonOptics().sanitized(), GlassDefaults.panelOptics(compact = true).sanitized())
@@ -434,6 +437,7 @@ internal fun buildMenuTrace(
     if (plan.mode == PlanModePoly) ringFrames++
     if (born) {
       if (closing) closeBounds += (tMs - requireNotNull(closeAt) / 1_000_000.0) to plan.bounds else openBounds += tMs to plan.bounds
+      if (!closing) openQuiet += tMs to physics.liquid.quiet
     }
 
     val blend = fluidMenuMaterialBlend(p)
@@ -504,7 +508,8 @@ internal fun buildMenuTrace(
       // Nella nascita il ritaglio resta finche' il vetro non contiene il pannello, come nel pannello (S4k).
       val clip = physics.travelClipIn(panelBox, if (lens) journey.clipProgress(physics, panelBox) else p)
       val visible = clip?.let { Rect(it.left, it.top, it.right, it.bottom).translate(panelBox.topLeft) } ?: panelBox
-      val map = if (lens) fluidMenuLensMap(panelBox, visible, journey.magnifiesInk, p, focus, returning = journey.bornReturn) else
+      // M6b: come la lente dell'engine, lo scarto si misura dalla posa della goccia (il pannello vero, non quello all'intero).
+      val map = if (lens) fluidMenuLensMap(panelBox, visible, journey.magnifiesInk, p, focus, returning = journey.bornReturn, rest = panel) else
         fluidMenuLiquidContentMap(target = panel, current = bounds, alpha = alpha)
       val glyphDp = if (variant != null) FluidMenuRowGlyph.value else OggiMenuGlyphDp
       // Col testo a scala la riga e' piu' alta: la linea di base scende di meta' della crescita, e del testo che cresce.
@@ -630,7 +635,7 @@ internal fun buildMenuTrace(
     fps = fps,
     head = head,
   )
-  return MenuBuilt(trace, panel, anchor.pressedBounds, ringFrames, driver.integratedFrames, openBounds, closeBounds, born, rowShift)
+  return MenuBuilt(trace, panel, anchor.pressedBounds, ringFrames, driver.integratedFrames, openBounds, closeBounds, born, rowShift, openQuiet)
 }
 
 /**

@@ -86,10 +86,11 @@ LazyColumn {
 4. `slots.afterKeys`
 5. **Ordine dei servizi**: solo con **piu' di un** servizio verificato. Chat sempre; trascrizione se `transcription`. La frase sotto il titolo cambia senza
    riserva automatica (vedi sotto).
-6. **Modelli**: se `options.models` **e** almeno un servizio verificato; un gruppo per servizio verificato (in ordine di enum) con le righe per livello
-   (`tiers`) o la sola chat, la trascrizione, «Aggiorna il catalogo». Il picker e' dichiarato **sempre** (mai dentro un `let`).
-   Il picker aperto si salva, e dentro il catalogo di OpenRouter la ricerca e i filtri (R5): dopo una rotazione il foglio
-   torna aperto con la ricerca scritta.
+6. **Modelli** (dalla 4.0, F9.12: «I modelli di Aria», sotto): se `options.models` **e** almeno un servizio verificato; lo **stile** in cima
+   (Svelta, Equilibrata, Accurata, «Su misura»), «Solo modelli gratuiti» e «Mando spesso foto e documenti»; **cosa usa ogni compito** sul servizio di
+   tutti i compiti (con le righe dell'app in `slots.tasks`); «Dietro le quinte» e «Aggiorna il catalogo» in **Avanzate**; «Rifai la scelta guidata».
+   I fogli sono dichiarati **sempre** (mai dentro un `let`). Il foglio aperto si salva, e dentro il catalogo di OpenRouter la
+   ricerca e i filtri (R5): dopo una rotazione il foglio torna aperto con la ricerca scritta; cosi' anche la scelta guidata a meta'.
 7. `slots.afterModels` (resta anche con `models = false`)
 8. **Preferenze**: ragionamento, lettura delle risposte, azioni, riserva automatica, microfono; l'intestazione compare se almeno una e' attiva.
 9. `slots.afterPreferences`
@@ -114,6 +115,9 @@ Obbligatorie: `saveAndVerify`, `removeKey`, `setEnabled`. Il resto ha un default
 `saveAndVerify: suspend (ProviderId, String?) -> VerifyResult` salva la chiave **se non e' null** e la verifica (un `null` = «verifica quella che c'e'»).
 `setThinkingAuto` e `setFailoverEnabled` sono **nullable** apposta: devono essere non-null **insieme** al loro stato per far comparire la riga.
 `onVerified(provider, ok)` scatta a verifica riuscita: un'app puo' accendere l'assistente se l'utente non aveva mai scelto.
+`applyModelStyle(choice)` e `saveModelStyle(choice)` (4.0, F9.12): lo stile di Aria. La prima si lega a `AiSettingsStore.applyModelStyle(choice, catalogues,
+verified)` (scrive i modelli di ogni servizio, il ragionamento e la scelta); la seconda a `AiSettingsStore.setModelStyle(choice)` (solo la scelta: un modello
+scelto a mano, il consiglio in chat gia' mostrato).
 
 ### `FluidAiSettingsOptions` (cosa si mostra; tutto acceso di serie)
 
@@ -130,12 +134,15 @@ E' l'**unione** delle quattro app che avevano scritto ognuna la sua pagina: ognu
 | `recentRequests`, `dataPolicy`, `privacyNote` | le ultime richieste, la scelta di OpenRouter sull'addestramento, la nota |
 | `initiallyExpandFirstKey` | la guida del primo servizio aperta finche' nessuna chiave e' verificata |
 | `models` (3.0.4) | tutta la sezione dei modelli: intestazione, livelli, trascrizione, «aggiorna il catalogo» (`slots.afterModels` resta) |
+| `styleGuide` (4.0, F9.12) | la riga «Rifai la scelta guidata» in fondo ai modelli |
 
 `requireConsent` e' l'unico che e' `false` di serie: tutti gli altri sono `true`.
 
 ### `FluidAiSettingsSlots`
 
 `beforeKeys`, `afterKeys`, `afterModels`, `afterPreferences`, `footer`: ognuno `(LazyListScope.() -> Unit)?`, un blocco di `item` che compare solo se c'e'.
+`tasks` (4.0, F9.12) e' diverso: `(@Composable ColumnScope.() -> Unit)?`, righe che vanno **dentro** il gruppo «Cosa usa ogni compito», in coda a quelle
+dell'engine; ogni riga comincia con un `FluidListDivider()`. PampAI ci mette «Voce di Aria».
 E' dove l'app mette le sue voci (la voce, i permessi, le azioni fidate, le app collegate, l'uso, la cronologia, il tutorial, la diagnostica). Gli item che
 aggiungi usano chiavi **tue**: non riusare `"$keyPrefix-…"`.
 
@@ -204,6 +211,53 @@ il trascinamento perche' e' quella che la mano si aspetta. `draggable = false` t
 - Una vibrazione per momento: `GestureStart` quando la riga si prende, un `Tick` a ogni posto che passa, `GestureEnd` quando si lascia. Dopo ogni scambio lo stato di trascinamento
   si azzera.
 - Il primo e' «Primo a rispondere», gli altri «Riserva, se il precedente e' al limite o non risponde».
+
+## I modelli di Aria: lo stile, i compiti, la scelta guidata (4.0, F9.12)
+
+Le scelte di Alessio del 29/11 (`artifacts/liquid-glass/sessioni/f9-12/proposta.md`, strada B): la persona sceglie **uno stile** con parole sue,
+lo stile decide i modelli di **tutti i compiti** di un servizio, e c'e' una **scelta guidata** la prima volta. Al posto della tabella «servizio ×
+livello» di prima (15 righe con tre chiavi, coi codici dei modelli).
+
+| cosa | dove |
+|---|---|
+| gli stili e le loro regole (pure) | `AiModelStyle`, `AiModelStyleChoice`, `AiModelStyles.plan/current/recommended` in `engine-ai` (`keys/AiModelStyle.kt`) |
+| applicare uno stile e salvare la scelta | `AiSettingsStore.applyModelStyle(choice, catalogues, providers)`, `setModelStyle(choice)`, `AiSettings.modelStyle` |
+| la parte dei modelli della sezione | `fluidAiSettingsSection(...)` (privata: `FluidAiModelStyleSection`, `FluidAiModelStyle.kt`) |
+| la scelta guidata (pagina della prima volta o foglio) | `FluidAiStyleGuide(provider, catalogue, initial, onDone, onManual, …)` |
+| nomi umani, cosa sa fare, costi e quote a parole | `FluidModelWords.name/humanize/traits/cost/quota/style` |
+| il servizio di tutti i compiti | `fluidAiPrimaryService(state)`: il primo verificato dell'ordine della chat |
+| il consiglio in chat, una volta | `FluidModelTip.shouldShow`, `FluidModelTipCard` (`chat/FluidModelTipCard.kt`, scheda **ai-ui-chat**) |
+| il chip del modello col nome umano | `FluidComposerChip(label = FluidModelWords.name(provider, model, catalogue))` |
+
+**Gli stili.**
+- **Svelta** (`FAST`): un modello piccolo e veloce per conversare (Groq `gpt-oss-20b`, Gemini l'ultimo Flash-Lite, OpenRouter
+  `AiModelStyles.OPENROUTER_FAST`), quello di serie per le domande difficili, ragionamento basso.
+- **Equilibrata** (`BALANCED`): i modelli di serie, **gli stessi della verifica della chiave** (`AiKeyVerifier.reconcile`): chi non ha mai scelto e' qui.
+  Ragionamento medio.
+- **Accurata** (`ACCURATE`): il piu' capace del servizio per tutto (Groq `AiModelStyles.GROQ_ACCURATE`, Gemini l'ultimo Pro, OpenRouter il primo di
+  `OPENROUTER_DEEP_PREFERRED`), ragionamento alto.
+- **«Solo modelli gratuiti»** (`freeOnly`, acceso di serie): su OpenRouter solo i `:free` e il router dei gratuiti. Groq e Gemini non cambiano (gratis fino
+  al tetto della chiave). **«Mando spesso foto e documenti»** (`mediaOften`): il modello delle domande difficili deve vedere le immagini.
+- **«Su misura»**: `AiModelStyles.current` torna `null` quando chat e domande difficili del servizio non sono il piano di nessuno stile (un modello scelto a
+  mano). Il segmento compare solo in quel caso.
+
+**I compiti** (domande 2 e 3 di Alessio): **un servizio per tutti i compiti** (`fluidAiPrimaryService`); «Conversare» e' la chat, «Domande difficili, foto e
+documenti» il profondo (un compito solo), «Dettatura» la trascrizione (del primo verificato dell'ordine della voce), le righe dell'app in `slots.tasks`.
+**Dietro le quinte** (il router, i riassunti) sta in «Avanzate» su **Automatico** (`AiModelStyles.routerIsAutomatic`). Ogni riga apre un **foglio dal basso**:
+tre consigliati (`AiModelStyles.recommended`, con le etichette di `FluidModelWords.traits` e il costo), poi «Tutti i modelli» (gli elenchi di sempre,
+`FluidOpenRouterList`, `FluidSimpleModelList`). Un modello scelto a mano segna la scelta (`saveModelStyle(choice.copy(chosenAtMillis = …))`).
+
+**I costi a parole** (domanda 6): «Gratis · oggi 12 di 1000» dove il servizio dice la quota (i gratuiti di OpenRouter da `openRouterQuota`, Groq dalle
+intestazioni dell'ultima richiesta a quel modello in `recent`); «Circa 0,3 centesimi a domanda» per un modello a pagamento (una domanda tipica di Aria:
+`FluidModelWords.TYPICAL_INPUT_TOKENS` + `TYPICAL_OUTPUT_TOKENS`); se no «Gratis, con un tetto al giorno».
+
+**La scelta guidata** (`FluidAiStyleGuide`): tre stili con «Consigliata» su Equilibrata, i due interruttori, «Continua» o «Scelgo io i modelli»; poi il
+riepilogo dei compiti, «Va bene» o «Cambia qualcosa». Non salva niente: `onDone` riceve la scelta con `chosenAtMillis`, e l'app chiama `applyModelStyle`.
+La prima volta va **dopo la chiave e il consenso**, come pagina della prima volta (`showTitle = false` se la pagina ha gia' il titolo); nelle impostazioni la
+apre «Rifai la scelta guidata» in un foglio.
+
+**Non cosi'**: non mostrare i codici dei modelli nelle righe (stanno nel catalogo completo); non aprire la scelta guidata con un pop-up all'avvio (la prima
+volta e' un passo del percorso, poi c'e' il consiglio in chat, una volta).
 
 ## I modelli: `FluidModelPickerPortal` e `FluidModelPicker`
 

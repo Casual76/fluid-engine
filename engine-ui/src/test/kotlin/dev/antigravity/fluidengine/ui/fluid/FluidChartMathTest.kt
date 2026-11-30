@@ -684,7 +684,8 @@ class FluidChartMathTest {
       listOf(FluidChartSeries("Ricevute"), FluidChartSeries("Inviate")),
       listOf(listOf("5", "7")), stacked = true, highest = 0 to "12", scaleLabel = null, labels = english, locale = en, title = "Per mese",
     )
-    assertEquals("Per mese. Stacked bar chart, 1 items. 2 series. Highest value: Mar, 12.", multi.summary)
+    // F8.35c: con una voce sola «1 item», non piu' «1 items».
+    assertEquals("Per mese. Stacked bar chart, 1 item. 2 series. Highest value: Mar, 12.", multi.summary)
     assertEquals("Mar – Ricevute 5, Inviate 7", multi.items.single())
   }
 
@@ -712,6 +713,7 @@ class FluidChartMathTest {
       "chartNoData", "chartInvalidData", "chartInvalidSum", "chartOther", "chartLoading", "chartDonutSummary",
       "chartLargest", "chartBarsSummary", "chartStackedSummary", "chartSeriesCount", "chartHighest",
       "chartLineSummary", "chartRange", "chartScale", "chartSliceItem", "chartGroupItem", "chartNoValue",
+      "chartDonutSummaryOne", "chartBarsSummaryOne", "chartStackedSummaryOne", "chartLineSummaryOne",
     )
     val placeholder = Regex("%\\d\\$[sd]")
     names.forEach { name ->

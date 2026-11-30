@@ -66,7 +66,7 @@ import dev.antigravity.fluidengine.aiui.overlay.fluidDefaultChipLabel
 import dev.antigravity.fluidengine.aiui.strings.FluidAssistantStrings
 import dev.antigravity.fluidengine.aiui.strings.FluidAssistantTexts
 import dev.antigravity.fluidengine.aiui.strings.FluidChatStrings
-import dev.antigravity.fluidengine.aiui.strings.fluidFormat
+import dev.antigravity.fluidengine.aiui.strings.queuedAttachmentsText
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
@@ -194,7 +194,7 @@ fun FluidQueuedBubble(
         Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
         if (attachmentCount > 0) {
           Text(
-            fluidFormat(strings.queuedAttachments, attachmentCount),
+            strings.queuedAttachmentsText(attachmentCount),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer,
           )

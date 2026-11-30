@@ -13,6 +13,7 @@ import dev.antigravity.fluidengine.ai.provider.ContentPart
 import dev.antigravity.fluidengine.ai.provider.FinishReason
 import dev.antigravity.fluidengine.ai.provider.Message
 import dev.antigravity.fluidengine.ai.provider.ModelCapabilities
+import dev.antigravity.fluidengine.ai.provider.ModelRouting
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.ai.provider.ReadyProvider
@@ -54,11 +55,25 @@ data class AskResult(
   val answer: String,
   val chips: List<AnswerChip>,
   val provider: ProviderId,
+  /** La somma di **tutti** i giri della domanda (e del riassunto della storia): quello che la domanda e' costata. */
   val usage: Usage?,
   val toolsUsed: List<String>,
   val log: AiRequestLog,
   val tierReached: ModelTier,
-)
+  /**
+   * F9.13 · L'uso dell'**ultima chiamata** della risposta, quella che ha scritto la risposta: i gettoni letti
+   * ([Usage.promptTokens]) piu' quelli scritti. E' quanto contesto c'era davvero, file compreso: il numero che il
+   * contatore del contesto mostra dopo la risposta. Null se il servizio non l'ha detto. [usage] resta la somma.
+   */
+  val lastCallUsage: Usage? = null,
+  /** F9.13 · Il modello vero dell'ultima chiamata: dietro un router (`openrouter/free`) quello che ha risposto. */
+  val lastCallModel: String? = null,
+  /** F9.13 · La finestra di [lastCallModel] dal catalogo; null se il catalogo non la dice. */
+  val lastCallContextWindow: Int? = null,
+) {
+  /** F9.13 · Letti piu' scritti dell'ultima chiamata; null se il servizio non li ha detti. */
+  val lastCallTokens: Int? get() = lastCallUsage?.let { it.promptTokens + it.completionTokens }
+}
 
 /**
  * Cio' che serve all'orchestratore per una domanda, preparato dall'app: il contesto dei tool
@@ -155,6 +170,18 @@ class AskInput<C>(
    * ogni domanda. Nella storia la domanda torna senza il suo contesto, che era di allora. Vuoto = niente blocco.
    */
   val turnContext: String = "",
+  /**
+   * F9.13: i gettoni del file della chat che va al modello **con questa domanda** (le chat dei file: il file torna a ogni
+   * domanda). La stima di `AiFileTokens.estimate`, o quella corretta col numero vero della prima domanda. Il tetto della
+   * storia li toglie ([AiOrchestratorConfig.historyBudgetGroq], `historyWindowShare`): storia e file insieme stanno nella
+   * finestra del modello, e con un file grande la storia si riassume prima. 0 = nessun file.
+   */
+  val fileTokens: Int = 0,
+  /**
+   * F9.13: il PDF della domanda lo legge il modello cosi' com'e' (su OpenRouter il motore `native`, e non il parser che
+   * ne fa testo). PampAI lo accende quando la chat ha l'originale e il modello legge i file (`AiFileReading.readsPdf`).
+   */
+  val nativeDocuments: Boolean = false,
 )
 
 /** I numeri dell'orchestratore, tutti in un posto: l'app li alza o li abbassa per il suo caso. */
@@ -185,6 +212,20 @@ data class AiOrchestratorConfig(
   val toolTextChars: Int = ToolText.MAX_CHARS,
   /** Quanto testo di un allegato tradotto dall'app puo' entrare nel giro. */
   val attachmentTextChars: Int = 12_000,
+  /**
+   * F9.13: la parte della finestra del modello che il testo di un file di un'app puo' prendere ([fileTextChars]), a
+   * occhio (29/11): un terzo, cosi' restano posto per la storia, gli schemi e la risposta.
+   */
+  val fileTextShare: Double = 0.3,
+  /** F9.13: il tetto del testo di un file in caratteri, qualunque sia la finestra. */
+  val fileTextMaxChars: Int = 400_000,
+  /**
+   * F9.13: il tetto del testo di un file su Groq: il piano gratuito ha pochi gettoni al minuto, e il file torna a ogni
+   * domanda (circa 6.000 gettoni).
+   */
+  val fileTextCharsGroq: Int = 24_000,
+  /** F9.13: la storia non scende mai sotto questi gettoni, anche con un file grande. */
+  val historyMinTokens: Int = 1_000,
   val publishMinChars: Int = 24,
   val publishMinMillis: Long = 150L,
   /**
@@ -333,6 +374,26 @@ data class AiOrchestratorConfig(
    * svuota la memoria, perche' dopo la lettura potrebbe dire altro.
    */
   val reuseIdenticalReads: Boolean = true,
+  /**
+   * Il modello con cui parte la risposta resta fino alla fine della domanda (4.0, F9.12; scelta di Alessio del 29/11,
+   * domanda 3: «quando si fa una domanda, il modello iniziale è usato per tutto», per la cache). Acceso di serie.
+   *
+   * Il livello si decide prima del primo giro: [AskInput.deepRequested], il router che dice `profondo`, un allegato
+   * dell'utente che legge solo il profondo. Dentro la domanda non cambia piu':
+   *  - un allegato portato da un tool lo legge il modello di adesso, se puo'; se no diventa testo
+   *    ([AskInput.attachmentFallback]), come un allegato che non regge nessuno;
+   *  - i risultati oltre [escalationChars] e un tool che chiede l'escalation non spostano il giro sul profondo;
+   *  - il tool `modello_avanzato` non si offre, nemmeno con [offerDeepTool];
+   *  - dietro un router di modelli (`openrouter/free`, che sceglie un modello a ogni richiesta: [ModelRouting]) i giri
+   *    dopo il primo chiedono il modello che il servizio ha usato davvero (`servedModel`). Se quel modello e' al limite o
+   *    sparito, il giro torna al router, che ne sceglie un altro e da li' si tiene quello. Alla domanda dopo si riparte
+   *    dal router.
+   *
+   * Restano fuori, perche' non sono la risposta e girano prima del primo giro col loro modello: il router dei gruppi e il
+   * riassunto della storia. E il cambio di servizio quando quello di adesso non risponde (il failover), che spegne
+   * [AskInput.pinProvider]: li' la cache non c'e' gia' piu'. Spento = come prima della F9.12.
+   */
+  val keepTurnModel: Boolean = true,
 ) {
 
   companion object {
@@ -342,6 +403,18 @@ data class AiOrchestratorConfig(
       ReasoningLevel.MEDIUM to 2_048,
       ReasoningLevel.HIGH to 4_096,
     )
+  }
+
+  /**
+   * F9.13 · Quanti caratteri del testo di un file di un'app Aria legge con un modello ([AiAssistFileCapabilities] di
+   * `engine-ai-bridge`, `text.chars`): la parte [fileTextShare] della finestra [contextWindow] (4 caratteri a gettone),
+   * fra 12.000 e [fileTextMaxChars]; su Groq al piu' [fileTextCharsGroq]. Senza la finestra nel catalogo, 48.000. E' il
+   * numero che PampAI annuncia **e** applica: diverso da [attachmentTextChars] dei tool.
+   */
+  fun fileTextChars(provider: dev.antigravity.fluidengine.ai.provider.ProviderId, contextWindow: Int?): Int {
+    val fromWindow = contextWindow?.takeIf { it > 0 }?.let { (it * fileTextShare * 4).toInt() } ?: 48_000
+    val capped = fromWindow.coerceIn(12_000, fileTextMaxChars)
+    return if (provider == dev.antigravity.fluidengine.ai.provider.ProviderId.GROQ) minOf(capped, fileTextCharsGroq) else capped
   }
 
   /**
@@ -462,6 +535,9 @@ class AiOrchestrator<C>(
     val attempt = Attempt(providersOf(input).first())
     val toolTraces = mutableListOf<ToolTrace>()
     var usageTotal: Usage? = null
+    // F9.13: l'ultima chiamata della risposta (non la somma), e il modello vero che l'ha servita.
+    var lastCallUsage: Usage? = null
+    var lastCallModel: String? = null
     var waitedSeconds = 0
     var routerUsed = false
     var lastRateLimit: RateLimitInfo? = null
@@ -514,7 +590,8 @@ class AiOrchestrator<C>(
     fun deepAvailable(): Boolean = tier == ModelTier.CHAT && attempt.provider.model(ModelTier.DEEP) != attempt.provider.model(ModelTier.CHAT)
     // Il tool "modello_avanzato" si offre solo se l'app lo vuole (F9.10f: di serie no, il livello e' deciso prima) e finche'
     // c'e' qualcosa da guadagnarci.
-    fun deepOffered(): Boolean = config.offerDeepTool && deepAvailable()
+    // F9.12: col modello tenuto per tutta la domanda il tool non serve, perche' non cambierebbe il modello.
+    fun deepOffered(): Boolean = config.offerDeepTool && !config.keepTurnModel && deepAvailable()
     // Il precaricamento (4.0, F9.2): i tool delle altre app che la domanda nomina chiaramente entrano
     // subito, senza il giro di `cerca_strumenti`.
     preload(question, groups, input)
@@ -530,7 +607,10 @@ class AiOrchestrator<C>(
     var summarized = 0
     if (config.longHistory) {
       val covered = HistoryCompactor.covered(conversation)
-      val fold = HistoryCompactor.foldPoint(conversation, historyBudget(attempt.provider, tier), input.language, config.historySummaryTokens)
+      val fold = HistoryCompactor.foldPoint(
+        conversation, historyBudget(attempt.provider, tier, input.fileTokens), input.language, config.historySummaryTokens,
+        provider = attempt.provider.provider.id, model = attempt.provider.model(tier),
+      )
       if (fold > covered) {
         state.value = AssistantState.Working(question, 0, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
         val (summary, usage) = summarize(input, attempt, conversation, covered, fold)
@@ -542,7 +622,10 @@ class AiOrchestrator<C>(
     val history = if (config.longHistory) {
       HistoryCompactor.replay(conversation, input.language)
     } else {
-      HistoryCompactor.compact(conversation, budgetTokens = legacyHistoryBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars)
+      HistoryCompactor.compact(
+        conversation, budgetTokens = legacyHistoryBudget(attempt.provider.provider.id), toolResultChars = config.historyToolResultChars,
+        provider = attempt.provider.provider.id, model = attempt.provider.model(tier),
+      )
     }
 
     val system = Message.System(input.systemPrompt)
@@ -564,7 +647,7 @@ class AiOrchestrator<C>(
     fun trimForContext() {
       // F9.10e: con la storia lunga, il riassunto e le coppie piu' recenti che stanno a meta' del budget.
       val shorter = if (config.longHistory) {
-        HistoryCompactor.shortened(conversation, historyBudget(attempt.provider, tier) / 2, input.language)
+        HistoryCompactor.shortened(conversation, historyBudget(attempt.provider, tier, input.fileTokens) / 2, input.language)
       } else {
         HistoryCompactor.compact(
           conversation,
@@ -597,11 +680,15 @@ class AiOrchestrator<C>(
     var firstTextAt: Long? = null
     // Le letture gia' fatte in questa domanda (4.0, F9.10f): una lettura identica non riparte.
     val reads = HashMap<ReadKey, ToolOutput>()
+    // F9.12: dietro un router di modelli ([ModelRouting]), il modello vero del primo giro, per i giri dopo della domanda.
+    val kept = HashMap<Pair<ProviderId, ModelTier>, String>()
 
     for (step in 1..config.maxRounds) {
       steps = step
       val forceFinal = step == config.maxRounds || budget.forceFinal
-      val model = attempt.provider.model(tier)
+      val routed = attempt.provider.model(tier)
+      val keptKey = attempt.provider.provider.id to tier
+      val model = kept[keptKey] ?: routed
       val reasoning = reasoningFor(input.settings.thinking, final = forceFinal)
       val request = ChatRequest(
         model = model,
@@ -617,9 +704,15 @@ class AiOrchestrator<C>(
         readTimeoutMillis = config.readTimeoutFor(tier, reasoning, budget.remainingMillis),
         cacheKey = cacheKey,
         reasoningMaxTokens = reasoningReserve(attempt.provider, model, reasoning, config.maxOutputTokens),
+        // F9.13: un PDF che il modello legge cosi' com'e' (OpenRouter `native`).
+        pdfEngine = if (input.nativeDocuments) ChatRequest.PdfEngineNative else null,
       )
       state.value = AssistantState.Working(question, step, config.maxRounds, "thinking", 0, attempt.provider.provider.id, tier)
-      val outcome = runTurnWithFailover(input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext) { s ->
+      val outcome = runTurnWithFailover(
+        input, attempt, budget, state, request, messages, tier, forceFinal, ::trimForContext,
+        routedFrom = routed.takeIf { it != model },
+        onUnkept = { kept.remove(keptKey) },
+      ) { s ->
         waitedSeconds += s
       }
       // Chi ha risposto davvero: dopo un cambio di provider puo' essere un altro modello, e anche
@@ -628,10 +721,18 @@ class AiOrchestrator<C>(
         tier = outcome.tier
         neutralize(messages)
       }
-      modelsUsed[tier] = outcome.model
-      use(attempt.provider.provider.id, tier, outcome.model, outcome.served)
+      // F9.12: un giro sul modello tenuto dietro il router si scrive come il primo (chiesto il router, ha risposto lui).
+      val outcomeKey = attempt.provider.provider.id to tier
+      val asked = if (kept[outcomeKey] == outcome.model) attempt.provider.model(tier) else outcome.model
+      modelsUsed[tier] = asked
+      use(attempt.provider.provider.id, tier, asked, outcome.served ?: outcome.model.takeIf { it != asked })
+      if (config.keepTurnModel && ModelRouting.isRouter(attempt.provider.provider.id, outcome.model)) {
+        outcome.served?.takeIf { it != outcome.model }?.let { kept[outcomeKey] = it }
+      }
       if (tier.ordinal > tierReached.ordinal) tierReached = tier
       outcome.usage?.let { usageTotal = usageTotal?.plus(it) ?: it }
+      lastCallUsage = outcome.usage
+      lastCallModel = outcome.served ?: outcome.model
       lastRateLimit = outcome.rateLimit
       diagnostics.rateLimit(attempt.provider.provider.id, outcome.rateLimit)
       answerProvider = attempt.provider.provider.id
@@ -750,12 +851,14 @@ class AiOrchestrator<C>(
       // Un allegato: va al modello come parte di un messaggio se il livello profondo lo regge,
       // altrimenti l'app lo traduce in testo. In entrambi i casi la storia lo ricorda a parole.
       if (parts.isNotEmpty()) {
-        val capabilities = attempt.provider.capabilities(attempt.provider.model(ModelTier.DEEP))
+        // F9.12: col modello tenuto per tutta la domanda l'allegato lo legge il modello di adesso, o diventa testo.
+        val reader = if (config.keepTurnModel) tier else ModelTier.DEEP
+        val capabilities = attempt.provider.capabilities(attempt.provider.model(reader))
         val accepted = parts.filter { capabilities.accepts(it) }
         val rejected = parts.filter { !capabilities.accepts(it) }
         val name = parts.filterIsInstance<ContentPart.Document>().firstOrNull()?.name
         if (accepted.isNotEmpty()) {
-          if (config.deepTierEnabled && tier != ModelTier.DEEP) {
+          if (config.deepTierEnabled && !config.keepTurnModel && tier != ModelTier.DEEP) {
             tier = ModelTier.DEEP
             neutralize(messages)
           }
@@ -778,7 +881,7 @@ class AiOrchestrator<C>(
       }
 
       // Molto testo dai tool: da qui in poi conviene il modello col contesto grande, se ce n'e' uno.
-      if (tier == ModelTier.CHAT && toolChars > config.escalationChars && attempt.provider.model(ModelTier.DEEP) != attempt.provider.chatModel) {
+      if (!config.keepTurnModel && tier == ModelTier.CHAT && toolChars > config.escalationChars && attempt.provider.model(ModelTier.DEEP) != attempt.provider.chatModel) {
         tier = ModelTier.DEEP
         neutralize(messages)
       }
@@ -786,7 +889,7 @@ class AiOrchestrator<C>(
       // L'ha chiesto il modello (o un tool che sa di aver portato roba pesante): il resto del giro
       // lo fa quello piu' capace. Cambiare modello a meta' e' come cambiare provider, quindi i
       // pezzi grezzi scritti dall'altro modello non possono restare nella storia.
-      if (runs.any { it.output.escalate } && deepAvailable()) {
+      if (!config.keepTurnModel && runs.any { it.output.escalate } && deepAvailable()) {
         tier = ModelTier.DEEP
         neutralize(messages)
       }
@@ -837,7 +940,12 @@ class AiOrchestrator<C>(
       modelsGone = attempt.modelsGone.toList(),
     )
     diagnostics.add(log)
-    return AskResult(cleanText, chips, answerProvider, usageTotal, toolTraces.map { it.name }.distinct(), log, tierReached)
+    // La finestra viene dal modello vero dell'ultima chiamata: dietro il router, quello che ha risposto (F9.10j).
+    val lastWindow = lastCallModel?.let { m -> attempt.provider.catalogue?.chat(m)?.contextWindow?.takeIf { it > 0 } }
+    return AskResult(
+      cleanText, chips, answerProvider, usageTotal, toolTraces.map { it.name }.distinct(), log, tierReached,
+      lastCallUsage = lastCallUsage, lastCallModel = lastCallModel, lastCallContextWindow = lastWindow,
+    )
   }
 
   /**
@@ -1068,6 +1176,16 @@ class AiOrchestrator<C>(
     val cap = legacyHistoryBudget(ready.provider.id)
     val window = ready.catalogue?.chat(ready.model(tier))?.contextWindow?.takeIf { it > 0 } ?: return cap
     return minOf(cap, (window * config.historyWindowShare).toInt())
+  }
+
+  /**
+   * F9.13: il tetto della storia **meno i gettoni del file** della domanda ([AskInput.fileTokens]), ma mai sotto
+   * [AiOrchestratorConfig.historyMinTokens]: con un file grande la storia si riassume prima, e una richiesta non sfora.
+   */
+  private fun historyBudget(ready: ReadyProvider, tier: ModelTier, fileTokens: Int): Int {
+    val budget = historyBudget(ready, tier)
+    if (fileTokens <= 0) return budget
+    return (budget - fileTokens).coerceAtLeast(config.historyMinTokens)
   }
 
   /**
@@ -1332,10 +1450,15 @@ class AiOrchestrator<C>(
     startTier: ModelTier,
     forceFinal: Boolean,
     trim: () -> Unit,
+    /** F9.12: il router di modelli da cui viene il modello di [request], tenuto per la domanda; null se non e' tenuto. */
+    routedFrom: String? = null,
+    /** F9.12: chiamata quando il modello tenuto si lascia e il giro torna al router. */
+    onUnkept: () -> Unit = {},
     onWaited: (Int) -> Unit,
   ): TurnOutcome {
     var current = request
     var tier = startTier
+    var backToRouter = routedFrom
     // Quanti messaggi di [current] vengono da [messages]: il resto (il prompt del giro forzato) si
     // riattacca in coda a ogni riscrittura.
     var baseSize = messages.size
@@ -1384,6 +1507,17 @@ class AiOrchestrator<C>(
         throw e
       } catch (e: Throwable) {
         usageEvent(attempt, input, attempt.provider, current.model, tier, started, null, (e as? AiError.RateLimited)?.rateLimit ?: RateLimitInfo.EMPTY, e as? AiError)
+        // F9.12: il modello tenuto dietro il router e' al limite o sparito. Non e' una scelta dell'app (lei ha scelto il router):
+        // il giro torna al router, una volta, e ne sceglie un altro. Niente avviso all'app e niente failover.
+        val router = backToRouter
+        if (router != null && current.model != router &&
+          (e is AiError.RateLimited || (e is AiError.BadRequest && e.reason == BadReason.MODEL_UNAVAILABLE))
+        ) {
+          backToRouter = null
+          onUnkept()
+          current = current.copy(model = router, reasoningMaxTokens = reasoningReserve(attempt.provider, router, current.reasoning, request.maxOutputTokens))
+          continue
+        }
         if (e is AiError.BadRequest && e.reason == BadReason.MODEL_UNAVAILABLE) input.onModelUnavailable(attempt.provider.provider.id, current.model)
         // F9.10g: un tool_use_failed torna al modello come errore da correggere. La riprova (quella che prima partiva
         // identica) porta in coda la frase del servizio e la chiamata sbagliata; il conto delle riprove e' lo stesso.

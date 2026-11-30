@@ -73,7 +73,14 @@ internal fun TestScope.host(
   // La prova stessa, non `backgroundScope`: `advanceUntilIdle` fa girare solo il lavoro in primo piano.
   scope: CoroutineScope = this,
   history: AiAssistHistory? = null,
-): AiAssistHost = AiAssistHost(executor, consents, Apps.policy, limits, ready, scope, clock = { testScheduler.currentTime }, history = history, wallClock = { 1_764_000_000_000L + testScheduler.currentTime })
+  files: AiAssistFileHost? = null,
+  policy: AiAssistPolicy = Apps.policy,
+  log: ((String) -> Unit)? = null,
+): AiAssistHost = AiAssistHost(
+  executor, consents, policy, limits, ready, scope, clock = { testScheduler.currentTime }, history = history,
+  wallClock = { 1_764_000_000_000L + testScheduler.currentTime }, files = files, log = log,
+  io = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler),
+)
 
 internal fun askJson(request: AiAssistRequest): JsonObject = AiAssistProtocol.askRequest(request)
 

@@ -556,7 +556,7 @@ internal fun fluidDonutText(
   val summary = joinSentences(
     title,
     center,
-    fluidChartFormat(locale, labels.chartDonutSummary, slices.size),
+    fluidChartFormat(locale, if (slices.size == 1) labels.chartDonutSummaryOne else labels.chartDonutSummary, slices.size),
     fluidChartFormat(locale, labels.chartLargest, slices[largest].label, percents[largest]),
   )
   val items = slices.mapIndexed { i, slice ->
@@ -589,7 +589,16 @@ internal fun fluidBarsText(
 ): FluidChartText {
   val summary = joinSentences(
     title,
-    fluidChartFormat(locale, if (stacked) labels.chartStackedSummary else labels.chartBarsSummary, groups.size),
+    fluidChartFormat(
+      locale,
+      when {
+        stacked && groups.size == 1 -> labels.chartStackedSummaryOne
+        stacked -> labels.chartStackedSummary
+        groups.size == 1 -> labels.chartBarsSummaryOne
+        else -> labels.chartBarsSummary
+      },
+      groups.size,
+    ),
     if (series.size > 1) fluidChartFormat(locale, labels.chartSeriesCount, series.size) else null,
     highest?.let { fluidChartFormat(locale, labels.chartHighest, groups[it.first].label, it.second) },
     scaleLabel?.let { fluidChartFormat(locale, labels.chartScale, it) },
@@ -624,7 +633,11 @@ internal fun fluidLineText(
   val noValue = labels.chartNoValue
   val summary = joinSentences(
     title,
-    fluidChartFormat(locale, labels.chartLineSummary, xLabels.size, xLabels.first(), xLabels.last()),
+    if (xLabels.size == 1) {
+      fluidChartFormat(locale, labels.chartLineSummaryOne, 1, xLabels.first())
+    } else {
+      fluidChartFormat(locale, labels.chartLineSummary, xLabels.size, xLabels.first(), xLabels.last())
+    },
     if (series.size > 1) fluidChartFormat(locale, labels.chartSeriesCount, series.size) else null,
     range?.let { fluidChartFormat(locale, labels.chartRange, it.first, it.second) },
     scaleLabel?.let { fluidChartFormat(locale, labels.chartScale, it) },

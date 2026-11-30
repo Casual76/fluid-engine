@@ -253,7 +253,7 @@ del contenitore:
 | un `id` nuovo accanto a un vetro | nasce dal fianco del vicino col collo (D3) |
 | un `id` nuovo senza vicini | **cresce dal suo centro** (M3, da 0,6 della misura, senza rimbalzo, ~300 ms): vetro, lente e ombra salgono insieme e le icone arrivano sfocate **alla loro misura** quando il vetro è a metà, mai ingrandite |
 | indietro o Chiudi che arrivano o se ne vanno **davvero** (nessuno al loro posto) | dal centro e verso il centro sul posto, anche con altri tasti a sinistra; se l'`id` resta, lo stesso vetro fermo (`MaterializeWhenAlone`, R7 21) |
-| un vetro che se ne va **da solo** (nessun vicino che lo accolga) | si stringe **appena** verso il suo centro (0,85) e svanisce: vetro, luce e ombra insieme, ~300 ms, le icone sfocate via nei primi ~200 (M3) |
+| un vetro che se ne va **da solo** (nessun vicino che lo accolga) | si stringe verso il suo centro fino a 0,7 (l'entrata al contrario, M3c2) e svanisce: vetro, luce e ombra insieme, ~300 ms; la sagoma si stringe **col** vetro, che si spegne dal primo fotogramma ed è quasi spento a ~145 ms (M3c); le icone escono sfocate **insieme al vetro**, via a ~150 ms (M3c2) |
 | un vetro che se ne va **dopo essere stato toccato** (l'indietro premuto, un «play») | esce come il «play» di Apple (la lente di R4 B3: il simbolo via, la lente a zero, il contorno che si allarga e resta per ultimo) |
 | un tasto che ne prende **lo stesso posto** (l'indietro che diventa «Seleziona tutto», Chiudi al posto dell'indietro) | **lo stesso vetro**, anche con un `id` diverso: cambia misura con la molla e il contenuto si scambia sfocato (F6B.11, «La regola dello stesso posto») |
 | un `id` che se ne va | confluisce nel vicino, o se ne va da solo (sopra) |

@@ -49,10 +49,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -470,8 +472,11 @@ fun rememberFluidCalendarState(
  * e le decorazioni di `UICalendarView`, con la striscia della settimana dell'app Calendario.
  *
  * - **La scelta** ([selection]): un giorno ([FluidDateSelection.Single]), giorni sparsi anche in mesi diversi
- *   ([FluidDateSelection.Multiple]) o un intervallo ([FluidDateSelection.Range], la fascia fra i due giorni). Il calendario
- *   non tiene la scelta: chiama [onSelectionChange] e mostra quella che riceve.
+ *   ([FluidDateSelection.Multiple]) o un intervallo ([FluidDateSelection.Range]). Il calendario non tiene la scelta:
+ *   chiama [onSelectionChange] e mostra quella che riceve.
+ * - **Un intervallo** (F8.35) e' una capsula piena nell'accento per ogni riga, tonda all'inizio, alla fine e dove va a
+ *   capo a fine settimana o a fine mese; un giorno solo e' un cerchio. Tutti i giorni dentro hanno lo stesso numero,
+ *   nell'inchiostro del tema sull'accento (`onPrimary`, almeno 4,5:1), e «oggi» resta in semigrassetto.
  * - **Il mese cambia col dito**, scorrendo di lato: la pagina segue il dito, nitida, e si posa sul mese giusto (al piu'
  *   uno piu' in la', come una pagina di `UIScrollView`), o con le frecce della testata. Fra i limiti [minDate] e
  *   [maxDate] non si esce: oltre, la pagina resiste.
@@ -656,6 +661,9 @@ internal fun FluidCalendarContent(
       .coerceAtMost(column)
       .coerceAtLeast(if (overflow) minCell else 0.dp)
     val circle = minOf(column * FluidCalendarDefaults.CircleFraction, row)
+    // F8.35: la capsula di un periodo, alta quanto il cerchio ma con uno spazio fra due righe: due capsule piene che si
+    // toccano sarebbero una macchia sola.
+    val capsule = minOf(circle, row - FluidCalendarDefaults.RangeRowGap)
     with(density) {
       state.widthPx = (column * 7).toPx()
       state.rowPx = row.toPx()
@@ -679,7 +687,7 @@ internal fun FluidCalendarContent(
           } else {
             Column {
               WeekdayRow(weekStart, locale, column)
-              CalendarPager(state, cells, column, row, circle, pagingEnabled = !overflow)
+              CalendarPager(state, cells, column, row, circle, capsule, pagingEnabled = !overflow)
             }
           }
         }
@@ -888,6 +896,7 @@ private fun CalendarPager(
   column: Dp,
   row: Dp,
   circle: Dp,
+  capsule: Dp,
   pagingEnabled: Boolean,
 ) {
   val density = LocalDensity.current
@@ -933,7 +942,7 @@ private fun CalendarPager(
     }
     for (anchor in anchors) {
       key(strip, anchor) {
-        PagerSlot(state, anchor, strip, current = anchor == here, cells, column, row, circle)
+        PagerSlot(state, anchor, strip, current = anchor == here, cells, column, row, circle, capsule)
       }
     }
   }
@@ -954,6 +963,7 @@ private fun PagerSlot(
   column: Dp,
   row: Dp,
   circle: Dp,
+  capsule: Dp,
 ) {
   Box(
     Modifier
@@ -965,8 +975,8 @@ private fun PagerSlot(
       }
       .then(if (!current) Modifier.clearAndSetSemantics {} else Modifier),
   ) {
-    if (strip) WeekPanel(anchor, cells, column, row, circle)
-    else MonthPanel(anchor.toInt(), state, cells, column, row, circle)
+    if (strip) WeekPanel(anchor, cells, column, row, circle, capsule)
+    else MonthPanel(anchor.toInt(), state, cells, column, row, circle, capsule)
   }
 }
 
@@ -978,34 +988,35 @@ private fun MonthPanel(
   column: Dp,
   row: Dp,
   circle: Dp,
+  capsule: Dp,
 ) {
   val month = remember(monthIndex) { YearMonth.of(monthIndex / 12, monthIndex % 12 + 1) }
   val lead = Math.floorMod(month.atDay(1).dayOfWeek.value - state.weekStart.value, 7)
   val firstEpoch = month.atDay(1).toEpochDay() - lead
   val length = month.lengthOfMonth()
   val lastRow = (lead + length - 1) / 7
+  val accent = MaterialTheme.colorScheme.primary
   Column {
     for (r in 0 until FluidCalendarDefaults.Rows) {
-      Row {
+      // I giorni del mese in questa riga stanno dalla colonna `from` alla `to`; dopo l'ultima riga del mese non ce n'e'.
+      val rowStart = firstEpoch + r * 7
+      val from = if (r == 0) lead else 0
+      val to = if (r == lastRow) (lead + length - 1) % 7 else 6
+      // F8.35: la capsula del periodo si disegna una volta per riga, sotto i giorni; la scelta si legge nel disegno.
+      val band = if (r > lastRow) Modifier else Modifier.drawBehind {
+        drawRangeRow(cells.selection, rowStart, from, to, accent, capsule.toPx(), state, monthIndex, r)
+      }
+      Row(band) {
         for (c in 0 until 7) {
           val i = r * 7 + c
           val day = i - lead + 1
           val epoch = firstEpoch + i
           when {
-            day in 1..length -> {
-              var edges = 0
-              if (c == 0 || day == 1) edges = edges or EdgeLeft
-              if (c == 6 || day == length) edges = edges or EdgeRight
-              CalendarDay(epoch, edges, outside = false, state, cells, column, row, circle)
-            }
+            day in 1..length -> CalendarDay(epoch, outside = false, state, cells, column, row, circle)
             // I giorni degli altri mesi nella prima e nell'ultima riga, nascosti: entrano solo quelli della riga di
             // riferimento, mentre la griglia diventa la striscia (lo decide il disegno, non la composizione).
-            r == 0 || r == lastRow -> {
-              var edges = 0
-              if (c == 0) edges = edges or EdgeLeft
-              if (c == 6) edges = edges or EdgeRight
-              CalendarDay(epoch, edges, outside = true, state, cells, column, row, circle, outsideRow = r, panelMonth = monthIndex)
-            }
+            r == 0 || r == lastRow ->
+              CalendarDay(epoch, outside = true, state, cells, column, row, circle, outsideRow = r, panelMonth = monthIndex)
             else -> Spacer(Modifier.size(column, row))
           }
         }
@@ -1015,28 +1026,76 @@ private fun MonthPanel(
 }
 
 @Composable
-private fun WeekPanel(weekStart: Long, cells: FluidCalendarCells, column: Dp, row: Dp, circle: Dp) {
-  Row {
+private fun WeekPanel(weekStart: Long, cells: FluidCalendarCells, column: Dp, row: Dp, circle: Dp, capsule: Dp) {
+  val accent = MaterialTheme.colorScheme.primary
+  Row(Modifier.drawBehind { drawRangeRow(cells.selection, weekStart, 0, 6, accent, capsule.toPx(), null, 0, 0) }) {
     for (c in 0 until 7) {
-      var edges = 0
-      if (c == 0) edges = edges or EdgeLeft
-      if (c == 6) edges = edges or EdgeRight
-      CalendarDay(weekStart + c, edges, outside = false, state = null, cells, column, row, circle)
+      CalendarDay(weekStart + c, outside = false, state = null, cells, column, row, circle)
     }
   }
 }
 
-private const val EdgeLeft = 1
-private const val EdgeRight = 2
+/**
+ * La capsula di un periodo in una riga (F8.35, la scelta di Alessio del 29/11 «Capsula per riga»): **una forma sola**
+ * nell'accento pieno, dal centro del primo giorno del periodo nella riga a quello dell'ultimo, con le estremita' tonde
+ * (raggio meta' dell'altezza [height]). E' tonda all'inizio e alla fine del periodo e anche dove va a capo, a fine
+ * settimana o a fine mese; un giorno solo e' un cerchio.
+ *
+ * Prima ogni giorno disegnava il suo pezzo di fascia al 12%, e i giorni ai bordi della riga (lunedi', domenica, il primo e
+ * l'ultimo del mese) ci mettevano sopra un cerchio: la fascia sembrava fermarsi a meta' del giorno e quel giorno aveva un
+ * cerchio in piu' (Alessio sul Tab S9, 29/11, dal 9 al 20 novembre). Una forma per riga non ha giunture fra le celle,
+ * nemmeno quando la pagina segue il dito a mezzo pixel.
+ *
+ * Nella riga di riferimento, mentre la griglia si stringe nella striscia, entrano anche i giorni degli altri mesi ([from]
+ * e [to] dicono dove stanno quelli del mese): la parte del periodo che cade su di loro entra con la loro trasparenza
+ * ([FluidCalendarState.collapseProgress]), sotto la capsula del mese, e a griglia chiusa la riga e' una capsula sola come
+ * nella striscia. Lo stato si legge solo quando il periodo arriva su quei giorni: di solito il disegno della riga legge
+ * soltanto la scelta.
+ */
+private fun DrawScope.drawRangeRow(
+  selection: FluidDateSelection,
+  rowStart: Long,
+  from: Int,
+  to: Int,
+  color: Color,
+  height: Float,
+  state: FluidCalendarState?,
+  panelMonth: Int,
+  row: Int,
+) {
+  if (selection !is FluidDateSelection.Range || height <= 0f) return
+  val span = fluidCalendarRangeSpan(selection, rowStart, from, to)
+  if (state != null && (from > 0 || to < 6)) {
+    val whole = fluidCalendarRangeSpan(selection, rowStart, 0, 6)
+    if (whole >= 0 && whole != span) {
+      val m = state.month
+      val shown = m.year * 12 + m.monthValue - 1 == panelMonth && state.focusRow == row
+      val p = if (shown) state.collapseProgress else 0f
+      if (p > 0f) drawRangeCapsule(whole, color.copy(alpha = color.alpha * p), height)
+    }
+  }
+  if (span >= 0) drawRangeCapsule(span, color, height)
+}
+
+/** Una capsula dalla colonna prima all'ultima di [span] ([fluidCalendarRangeSpan]), centrata in altezza; anche da destra. */
+private fun DrawScope.drawRangeCapsule(span: Int, color: Color, height: Float) {
+  val column = size.width / 7f
+  val a = (fluidCalendarSpanFirst(span) + 0.5f) * column
+  val b = (fluidCalendarSpanLast(span) + 0.5f) * column
+  val rtl = layoutDirection == LayoutDirection.Rtl
+  val left = (if (rtl) size.width - b else a) - height / 2f
+  val right = (if (rtl) size.width - a else b) + height / 2f
+  drawRoundRect(color, Offset(left, (size.height - height) / 2f), Size(right - left, height), CornerRadius(height / 2f))
+}
 
 /**
  * Un giorno. Legge la scelta, i limiti e il segno attraverso stati derivati suoi: quando la scelta passa dal 25 al 26 si
- * ricompongono quei due giorni, e quando arriva il segno del 25 solo il 25.
+ * ricompongono quei due giorni, e quando arriva il segno del 25 solo il 25. La capsula di un periodo non la disegna il
+ * giorno ma la sua riga ([drawRangeRow]); il giorno ci scrive sopra il numero.
  */
 @Composable
 private fun CalendarDay(
   epochDay: Long,
-  edges: Int,
   outside: Boolean,
   state: FluidCalendarState?,
   cells: FluidCalendarCells,
@@ -1073,20 +1132,23 @@ private fun CalendarDay(
 
   val scheme = MaterialTheme.colorScheme
   val accent = scheme.primary
-  val ends = style and (FluidCalendarStyle.RangeStart or FluidCalendarStyle.RangeEnd) != 0
+  val inRange = style and (FluidCalendarStyle.RangeStart or FluidCalendarStyle.RangeEnd or FluidCalendarStyle.InRange) != 0
   val selected = style and FluidCalendarStyle.Selected != 0
-  val solid = ends || (selected && isToday)
-  val inBand = style and FluidCalendarStyle.InRange != 0
-  val bandLeft = inBand || (style and FluidCalendarStyle.RangeEnd != 0 && style and FluidCalendarStyle.RangeStart == 0)
-  val bandRight = inBand || (style and FluidCalendarStyle.RangeStart != 0 && style and FluidCalendarStyle.RangeEnd == 0 &&
-    (cells.selection as? FluidDateSelection.Range)?.end != null)
+  // Il cerchio pieno di un giorno scelto (uno solo, o uno dei giorni sparsi) quando e' oggi, come `DatePicker`.
+  val solid = selected && isToday
+  // F8.35: nel periodo tutti i giorni hanno lo stesso numero, il primo e l'ultimo come quelli in mezzo, nell'inchiostro
+  // che il tema mette sull'accento (`onPrimary`). Col verde di serie e' quello scuro: il bianco farebbe 3,35:1 in chiaro
+  // e 1,81:1 in scuro, questo 5,5:1 e 10,2:1. Un giorno spento dentro il periodo resta a meta'.
   val ink = when {
+    inRange -> if (enabled) scheme.onPrimary else scheme.onPrimary.copy(alpha = 0.5f)
     solid -> scheme.onPrimary
     !enabled -> scheme.onSurface.copy(alpha = 0.3f)
     selected || isToday -> accent
     else -> scheme.onSurface
   }
-  val bold = selected || isToday || ends
+  // Nel periodo il numero e' regular come nella griglia; oggi resta in semigrassetto, e cosi' si riconosce anche sulla
+  // capsula, dove l'accento del suo numero non si vedrebbe.
+  val bold = selected || isToday
   val labels = cells.labels
   val description = if (outside) "" else buildString {
     append(cells.describe(date))
@@ -1097,31 +1159,19 @@ private fun CalendarDay(
     outside -> null
     style and FluidCalendarStyle.RangeStart != 0 -> labels.rangeStart
     style and FluidCalendarStyle.RangeEnd != 0 -> labels.rangeEnd
-    inBand -> labels.inRange
+    style and FluidCalendarStyle.InRange != 0 -> labels.inRange
     else -> null
   }
   val tint = accent.copy(alpha = FluidCalendarDefaults.SelectedTintAlpha)
-  val band = accent.copy(alpha = FluidCalendarDefaults.RangeTintAlpha)
   val withMarks = marks != null
   val base = Modifier
     .size(column, row)
-    .drawBehind {
-      val r = circle.toPx() / 2f
-      val cx = size.width / 2f
-      val cy = size.height / 2f
-      if (bandLeft) {
-        if (edges and EdgeLeft != 0) drawCircle(band, r, Offset(cx, cy))
-        else drawRect(band, Offset(0f, cy - r), Size(cx, 2f * r))
-      }
-      if (bandRight) {
-        if (edges and EdgeRight != 0) drawCircle(band, r, Offset(cx, cy))
-        else drawRect(band, Offset(cx, cy - r), Size(size.width - cx, 2f * r))
-      }
-      when {
-        solid -> drawCircle(accent, r, Offset(cx, cy))
-        selected -> drawCircle(tint, r, Offset(cx, cy))
-      }
-    }
+    .then(
+      if (!selected) Modifier else Modifier.drawBehind {
+        val r = circle.toPx() / 2f
+        drawCircle(if (solid) accent else tint, r, Offset(size.width / 2f, size.height / 2f))
+      },
+    )
   val cell = if (outside) {
     base.graphicsLayer {
       val s = state
@@ -1139,7 +1189,7 @@ private fun CalendarDay(
       }
   }
   Box(cell, contentAlignment = Alignment.Center) {
-    val fontSp = FluidCalendarDefaults.DayFontSp * if (selected || ends) FluidCalendarDefaults.SelectedDayScale else 1f
+    val fontSp = FluidCalendarDefaults.DayFontSp * if (selected) FluidCalendarDefaults.SelectedDayScale else 1f
     BasicText(
       cells.numbers[date.dayOfMonth - 1],
       // Dal titolo di 20 sp, ma col taglio del testo: Inter Display nell'engine non ha il peso normale (come le ruote).
@@ -1157,7 +1207,7 @@ private fun CalendarDay(
       CalendarMark(
         mark,
         color = when {
-          solid -> scheme.onPrimary
+          solid || inRange -> ink
           mark.color.isSpecified -> mark.color
           else -> scheme.onSurfaceVariant
         },

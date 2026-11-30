@@ -106,6 +106,7 @@ class FluidSearchIndex private constructor(
       createTables()
       setMetaText("schema", fingerprint)
     }
+    upgradeTables()
     loadColumnStats()
     if (cipher != null) {
       blind = try {
@@ -139,7 +140,7 @@ class FluidSearchIndex private constructor(
   private fun createTables() {
     db.execSQL(
       "CREATE TABLE IF NOT EXISTS docs(rid INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, ts INTEGER, " +
-        "boost REAL NOT NULL, link TEXT, stored BLOB, forms TEXT, lens TEXT, semkey TEXT, veckey TEXT)",
+        "boost REAL NOT NULL, link TEXT, stored BLOB, forms TEXT, lens TEXT, semkey TEXT, veckey TEXT, size INTEGER)",
     )
     db.execSQL("CREATE INDEX IF NOT EXISTS docs_kind ON docs(kind)")
     val columns = schema.fields.indices.joinToString(", ") { "f$it" }
@@ -147,6 +148,21 @@ class FluidSearchIndex private constructor(
     db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts4($columns, prefix=\"2,3,4\")")
     db.execSQL("CREATE TABLE IF NOT EXISTS forms(form TEXT PRIMARY KEY, stem TEXT NOT NULL, display TEXT NOT NULL, n INTEGER NOT NULL)")
     db.execSQL("CREATE TABLE IF NOT EXISTS vectors(rid INTEGER NOT NULL, chunk INTEGER NOT NULL, dims INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY(rid, chunk))")
+    upgradeTables()
+  }
+
+  /**
+   * F8.30 · Le parti dei filtri (la dimensione, i metadati esatti, gli indici di data e dimensione) in un indice di prima:
+   * si aggiungono senza rifarlo. I documenti di prima restano, senza dimensione e senza metadati (l'app li rimanda quando
+   * cambiano, o tutti se vuole i filtri anche su di loro).
+   */
+  private fun upgradeTables() {
+    val columns = db.rawQuery("PRAGMA table_info(docs)", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(1)) } }
+    if ("size" !in columns) db.execSQL("ALTER TABLE docs ADD COLUMN size INTEGER")
+    db.execSQL("CREATE TABLE IF NOT EXISTS attrs(rid INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(rid, key, value))")
+    db.execSQL("CREATE INDEX IF NOT EXISTS attrs_value ON attrs(key, value)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS docs_ts ON docs(ts)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS docs_size ON docs(size)")
   }
 
   private fun dropAll() {
@@ -154,6 +170,7 @@ class FluidSearchIndex private constructor(
     db.execSQL("DROP TABLE IF EXISTS fts")
     db.execSQL("DROP TABLE IF EXISTS forms")
     db.execSQL("DROP TABLE IF EXISTS vectors")
+    db.execSQL("DROP TABLE IF EXISTS attrs")
     db.execSQL("DELETE FROM meta")
     vocabularyCache = null
     vectorCache = null
@@ -230,6 +247,7 @@ class FluidSearchIndex private constructor(
       db.execSQL("DELETE FROM fts")
       db.execSQL("DELETE FROM forms")
       db.execSQL("DELETE FROM vectors")
+      db.execSQL("DELETE FROM attrs")
       db.execSQL("DELETE FROM meta WHERE key LIKE 'cursor:%'")
       colTokens.fill(0)
       colDocs.fill(0)
@@ -315,6 +333,7 @@ class FluidSearchIndex private constructor(
       put("forms", forms.keys.joinToString(" "))
       put("lens", lens)
       put("semkey", semkey)
+      if (doc.size != null) put("size", doc.size) else putNull("size")
     }
     val rid: Long
     if (existing != null) {
@@ -338,6 +357,16 @@ class FluidSearchIndex private constructor(
     db.insertOrThrow("fts", null, fts)
     addLengths(lens, +1)
     for (t in forms.values) incrementForm(t)
+    db.delete("attrs", "rid = ?", arrayOf(rid.toString()))
+    for ((key, values) in doc.attributes) {
+      for (value in values) {
+        db.insertWithOnConflict("attrs", null, ContentValues().apply {
+          put("rid", rid)
+          put("key", key)
+          put("value", value)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+      }
+    }
   }
 
   private fun deleteOne(id: String) {
@@ -348,6 +377,7 @@ class FluidSearchIndex private constructor(
     addLengths(row.third, -1)
     db.delete("fts", "docid = ?", arrayOf(row.first.toString()))
     db.delete("vectors", "rid = ?", arrayOf(row.first.toString()))
+    db.delete("attrs", "rid = ?", arrayOf(row.first.toString()))
     db.delete("docs", "rid = ?", arrayOf(row.first.toString()))
   }
 
@@ -383,15 +413,23 @@ class FluidSearchIndex private constructor(
   /** Cerca [text] (scorciatoia di [search] con una [FluidSearchQuery]). */
   suspend fun search(text: String, limit: Int = 50): FluidSearchResults = search(FluidSearchQuery(text, limit = limit))
 
-  /** Cerca: per parole e, con [FluidSearchQuery.meaning], per significato. */
+  /**
+   * Cerca: per parole e, con [FluidSearchQuery.meaning], per significato. I filtri della domanda (tipi, data,
+   * dimensione, metadati) li applica la query sull'indice, **prima** dell'ordine, di [FluidSearchQuery.offset] e del
+   * limite (F8.30): [FluidSearchResults.total] conta i risultati filtrati, tutti.
+   */
   suspend fun search(query: FluidSearchQuery): FluidSearchResults = locked {
     val started = SystemClock.elapsedRealtime()
+    val filter = SearchFilter.of(query)
+    // F8.30b: senza parole ma con un filtro («tutti i PDF di ottobre») si sfoglia: i filtrati, dal piu' recente.
+    if (query.text.isBlank() && filter.where.isNotEmpty()) return@locked browse(query, filter, started)
     val plan = SearchPlanner.plan(query.text, vocabulary(), blind.takeIf { query.includeSensitive }, query.typos)
-    val lexical = if (plan.empty) emptyList() else lexical(plan, query.kinds)
-    val semantic = query.meaning?.let { meaning(it, query.kinds) }.orEmpty()
+    val lexical = if (plan.empty) emptyList() else lexical(plan, filter)
+    val semantic = query.meaning?.let { meaning(it, query.kinds, if (query.hasFilters) allowed(filter) else null) }.orEmpty()
     val merged = merge(lexical, semantic)
-    val top = merged.take(query.limit)
-    val hits = top.mapNotNull { hit(it, plan, query.includeSensitive) }
+    val page = merged.drop(query.offset).take(query.limit)
+    val attributes = attributesOf(page.map { it.rid })
+    val hits = page.mapNotNull { hit(it, plan, query.includeSensitive, attributes[it.rid].orEmpty()) }
     FluidSearchResults(
       query = query.text,
       hits = hits,
@@ -399,6 +437,7 @@ class FluidSearchIndex private constructor(
       corrected = plan.corrected?.takeIf { lexical.isNotEmpty() },
       tookMillis = SystemClock.elapsedRealtime() - started,
       meaning = query.meaning != null,
+      offset = query.offset,
     )
   }
 
@@ -412,20 +451,45 @@ class FluidSearchIndex private constructor(
     val lexical: Boolean,
     var semantic: Boolean = false,
     var similarity: Float? = null,
+    val size: Long? = null,
   )
 
-  private fun lexical(plan: QueryPlan, kinds: Set<String>): List<Candidate> {
+  /**
+   * F8.30 · I filtri di una domanda come condizioni SQL sui documenti (`d`): i tipi, l'intervallo di data e di dimensione
+   * (numeri, scritti nella query), un `EXISTS` per ogni nome di metadato (i valori come argomenti).
+   */
+  private class SearchFilter(val where: String, val args: List<String>) {
+    companion object {
+      fun of(query: FluidSearchQuery): SearchFilter {
+        val parts = ArrayList<String>()
+        val args = ArrayList<String>()
+        if (query.kinds.isNotEmpty()) {
+          parts += "d.kind IN (${query.kinds.joinToString(",") { "?" }})"
+          args += query.kinds
+        }
+        query.time?.let { parts += "d.ts IS NOT NULL AND d.ts BETWEEN ${it.first} AND ${it.last}" }
+        query.size?.let { parts += "d.size IS NOT NULL AND d.size BETWEEN ${it.first} AND ${it.last}" }
+        for ((key, values) in query.attributes) {
+          if (values.isEmpty()) continue
+          parts += "EXISTS (SELECT 1 FROM attrs a WHERE a.rid = d.rid AND a.key = ? AND a.value IN (${values.joinToString(",") { "?" }}))"
+          args += key
+          args += values
+        }
+        return SearchFilter(parts.joinToString(" AND "), args)
+      }
+    }
+  }
+
+  private fun lexical(plan: QueryPlan, filter: SearchFilter): List<Candidate> {
     val args = ArrayList<String>()
     args += plan.expression
-    val kindFilter = if (kinds.isEmpty()) "" else {
-      args += kinds
-      " AND d.kind IN (${kinds.joinToString(",") { "?" }})"
-    }
+    args += filter.args
+    val where = if (filter.where.isEmpty()) "" else " AND ${filter.where}"
     val rows = ArrayList<Pair<Candidate, Int>>()
     val averages = averages()
     db.rawQuery(
-      "SELECT d.rid, d.id, d.kind, d.ts, d.boost, d.link, matchinfo(fts, 'pcnalx') FROM fts JOIN docs d ON d.rid = fts.docid " +
-        "WHERE fts MATCH ?$kindFilter",
+      "SELECT d.rid, d.id, d.kind, d.ts, d.boost, d.link, matchinfo(fts, 'pcnalx'), d.size FROM fts JOIN docs d ON d.rid = fts.docid " +
+        "WHERE fts MATCH ?$where",
       args.toTypedArray(),
     ).use { c ->
       while (c.moveToNext()) {
@@ -439,6 +503,7 @@ class FluidSearchIndex private constructor(
           link = c.getString(5),
           score = scored.score * c.getFloat(4),
           lexical = true,
+          size = if (c.isNull(7)) null else c.getLong(7),
         )
         rows += candidate to scored.matchedGroups
       }
@@ -448,7 +513,72 @@ class FluidSearchIndex private constructor(
     val result = if (all.isNotEmpty() || plan.groups < 2) all else {
       rows.filter { it.second >= plan.groups - 1 }.map { it.first.also { c -> c.score *= RelaxedFactor } }
     }
-    return result.sortedWith(compareByDescending<Candidate> { it.score }.thenByDescending { it.ts ?: Long.MIN_VALUE })
+    // A parita' di punteggio e di data, l'ordine d'ingresso: le pagine ([FluidSearchQuery.offset]) non si sovrappongono.
+    return result.sortedWith(compareByDescending<Candidate> { it.score }.thenByDescending { it.ts ?: Long.MIN_VALUE }.thenBy { it.rid })
+  }
+
+  /**
+   * F8.30b · Una domanda **senza parole ma con un filtro** (tipi, data, dimensione, metadati): i documenti che lo passano,
+   * **dal piu' recente** ([FluidSearchDocument.timestamp] decrescente; quelli senza data in fondo), a parita' nell'ordine
+   * d'ingresso. Il totale li conta tutti e la pagina la fa SQLite (`LIMIT` e `OFFSET`), quindi le pagine seguono lo stesso
+   * ordine. Ne' parole ne' significato: punteggio 0, `byWords` e `byMeaning` falsi, titolo e pezzo senza evidenze.
+   */
+  private suspend fun browse(query: FluidSearchQuery, filter: SearchFilter, started: Long): FluidSearchResults {
+    val args = filter.args.toTypedArray()
+    val total = db.rawQuery("SELECT COUNT(*) FROM docs d WHERE ${filter.where}", args)
+      .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+    val page = ArrayList<Candidate>()
+    db.rawQuery(
+      "SELECT d.rid, d.id, d.kind, d.ts, d.link, d.size FROM docs d WHERE ${filter.where} " +
+        "ORDER BY d.ts IS NULL, d.ts DESC, d.rid LIMIT ${query.limit} OFFSET ${query.offset}",
+      args,
+    ).use { c ->
+      while (c.moveToNext()) {
+        page += Candidate(
+          rid = c.getLong(0),
+          id = c.getString(1),
+          kind = c.getString(2),
+          ts = if (c.isNull(3)) null else c.getLong(3),
+          link = c.getString(4),
+          score = 0f,
+          lexical = false,
+          size = if (c.isNull(5)) null else c.getLong(5),
+        )
+      }
+    }
+    val attributes = attributesOf(page.map { it.rid })
+    val hits = page.mapNotNull { hit(it, QueryPlan.Empty, query.includeSensitive, attributes[it.rid].orEmpty()) }
+    return FluidSearchResults(
+      query = query.text,
+      hits = hits,
+      total = total,
+      tookMillis = SystemClock.elapsedRealtime() - started,
+      offset = query.offset,
+    )
+  }
+
+  /** F8.30 · I documenti che passano i filtri, per la ricerca per significato (che cerca fra i vettori in memoria). */
+  private fun allowed(filter: SearchFilter): Set<Long> {
+    val where = if (filter.where.isEmpty()) "" else " WHERE ${filter.where}"
+    return db.rawQuery("SELECT d.rid FROM docs d$where", filter.args.toTypedArray())
+      .use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+  }
+
+  /** F8.30 · I metadati esatti dei documenti [rids] (una pagina di risultati), in una domanda sola. */
+  private fun attributesOf(rids: List<Long>): Map<Long, Map<String, Set<String>>> {
+    if (rids.isEmpty()) return emptyMap()
+    val out = HashMap<Long, MutableMap<String, MutableSet<String>>>()
+    for (chunk in rids.chunked(AttributeChunk)) {
+      db.rawQuery(
+        "SELECT rid, key, value FROM attrs WHERE rid IN (${chunk.joinToString(",") { "?" }}) ORDER BY rid, key, value",
+        chunk.map { it.toString() }.toTypedArray(),
+      ).use { c ->
+        while (c.moveToNext()) {
+          out.getOrPut(c.getLong(0)) { LinkedHashMap() }.getOrPut(c.getString(1)) { LinkedHashSet() }.add(c.getString(2))
+        }
+      }
+    }
+    return out
   }
 
   private fun merge(lexical: List<Candidate>, semantic: List<SemanticHit>): List<Candidate> {
@@ -468,11 +598,13 @@ class FluidSearchIndex private constructor(
       c.semantic = true
       c.similarity = s.cosine
     }
-    return byRid.values.sortedWith(compareByDescending<Candidate> { it.score }.thenByDescending { it.lexical }.thenByDescending { it.ts ?: Long.MIN_VALUE })
+    return byRid.values.sortedWith(
+      compareByDescending<Candidate> { it.score }.thenByDescending { it.lexical }.thenByDescending { it.ts ?: Long.MIN_VALUE }.thenBy { it.rid },
+    )
   }
 
   private fun docCandidate(rid: Long): Candidate? =
-    db.rawQuery("SELECT id, kind, ts, link FROM docs WHERE rid = ?", arrayOf(rid.toString())).use { c ->
+    db.rawQuery("SELECT id, kind, ts, link, size FROM docs WHERE rid = ?", arrayOf(rid.toString())).use { c ->
       if (!c.moveToFirst()) null else Candidate(
         rid = rid,
         id = c.getString(0),
@@ -481,6 +613,7 @@ class FluidSearchIndex private constructor(
         link = c.getString(3),
         score = 0f,
         lexical = false,
+        size = if (c.isNull(4)) null else c.getLong(4),
       )
     }
 
@@ -492,7 +625,7 @@ class FluidSearchIndex private constructor(
     return deserialize(plain)
   }
 
-  private suspend fun hit(c: Candidate, plan: QueryPlan, sensitive: Boolean): FluidSearchHit? {
+  private suspend fun hit(c: Candidate, plan: QueryPlan, sensitive: Boolean, attributes: Map<String, Set<String>>): FluidSearchHit? {
     val all = storedOf(c.rid, c.id)
     val fields = if (sensitive) all else all.filterKeys { schema.field(it)?.sensitive != true }
     val titleText = schema.title?.let { fields[it] }
@@ -516,6 +649,8 @@ class FluidSearchIndex private constructor(
       byWords = c.lexical,
       byMeaning = c.semantic,
       similarity = c.similarity,
+      size = c.size,
+      attributes = attributes,
     )
   }
 
@@ -663,9 +798,9 @@ class FluidSearchIndex private constructor(
 
   private class SemanticHit(val rid: Long, val cosine: Float)
 
-  private suspend fun meaning(query: FloatArray, kinds: Set<String>): List<SemanticHit> {
+  private suspend fun meaning(query: FloatArray, kinds: Set<String>, allowed: Set<Long>?): List<SemanticHit> {
     val matrix = vectorCache ?: loadVectors().also { vectorCache = it }
-    return matrix.search(query, kinds, MeaningMinZ, MaxMeaningHits).map { SemanticHit(it.first, it.second) }
+    return matrix.search(query, kinds, MeaningMinZ, MaxMeaningHits, allowed).map { SemanticHit(it.first, it.second) }
   }
 
   private suspend fun loadVectors(): VectorMatrix {
@@ -757,6 +892,9 @@ class FluidSearchIndex private constructor(
 
     /** Quanti risultati al piu' arrivano dal significato. */
     const val MaxMeaningHits: Int = 20
+
+    /** Quanti documenti per domanda quando si leggono i metadati di una pagina (sotto il tetto di 999 argomenti di SQLite). */
+    private const val AttributeChunk = 500
 
     /** Le domande recenti che si tengono (come la ricerca di Mail e Note di iOS, che ne mostra poche). */
     const val MaxRecents: Int = 10
@@ -919,8 +1057,11 @@ internal class VectorMatrix(rows: List<Row>) {
 
   val size: Int get() = rids.size
 
-  /** I documenti piu' simili a [query]: (rid, coseno), solo quelli a [minZ] scarti tipo sopra la media, al piu' [limit]. */
-  fun search(query: FloatArray, kinds: Set<String>, minZ: Float, limit: Int): List<Pair<Long, Float>> {
+  /**
+   * I documenti piu' simili a [query]: (rid, coseno), solo quelli a [minZ] scarti tipo sopra la media, al piu' [limit].
+   * Con [allowed] (F8.30, i filtri della domanda) solo quei documenti, scelti prima del limite.
+   */
+  fun search(query: FloatArray, kinds: Set<String>, minZ: Float, limit: Int, allowed: Set<Long>? = null): List<Pair<Long, Float>> {
     if (size == 0) return emptyList()
     val cos = FloatArray(size)
     var sum = 0.0
@@ -943,6 +1084,7 @@ internal class VectorMatrix(rows: List<Row>) {
     val best = HashMap<Long, Float>()
     for (i in 0 until size) {
       if (kinds.isNotEmpty() && this.kinds[i] !in kinds) continue
+      if (allowed != null && rids[i] !in allowed) continue
       val prev = best[rids[i]]
       if (prev == null || cos[i] > prev) best[rids[i]] = cos[i]
     }

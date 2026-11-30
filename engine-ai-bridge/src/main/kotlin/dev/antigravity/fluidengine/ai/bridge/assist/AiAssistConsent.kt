@@ -20,24 +20,38 @@ interface AiAssistConsentStore {
   fun pageConsent(packageName: String): AiAssistConsentState
   fun setPageConsent(packageName: String, consent: AiAssistConsentState)
 
-  /** Dimentica l'app: si torna a «non chiesto» per tutte e due le scelte. */
+  /** Dimentica l'app: si torna a «non chiesto» per tutte le scelte (anche quella dei file). */
   fun forget(packageName: String)
 
   /** Le app di cui c'e' una scelta, per la pagina «App che usano PampAI». */
   fun known(): Set<String>
+
+  /**
+   * F9.13: il terzo sì, **per i file** di [packageName] (la riga «Può mandare i file»). Sta solo in PampAI. Di serie
+   * «non chiesto»: un registro scritto prima di F9.13 non ha mai detto sì ai file.
+   */
+  fun fileConsent(packageName: String): AiAssistConsentState = AiAssistConsentState.NotAsked
+
+  /** F9.13: scrive il sì per i file. Un registro che non lo sa tenere lo rifiuta: i file restano «non chiesto». */
+  fun setFileConsent(packageName: String, consent: AiAssistConsentState) {
+    throw UnsupportedOperationException("questo registro non tiene il sì per i file (F9.13)")
+  }
 }
 
 /** Il registro in memoria: per le prove e per un ospite che non deve ricordare. */
 class InMemoryAiAssistConsentStore : AiAssistConsentStore {
   private val apps = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
   private val pages = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
+  private val files = java.util.concurrent.ConcurrentHashMap<String, AiAssistConsentState>()
 
   override fun appConsent(packageName: String): AiAssistConsentState = apps[packageName] ?: AiAssistConsentState.NotAsked
   override fun setAppConsent(packageName: String, consent: AiAssistConsentState) { apps[packageName] = consent }
   override fun pageConsent(packageName: String): AiAssistConsentState = pages[packageName] ?: AiAssistConsentState.NotAsked
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { pages[packageName] = consent }
-  override fun forget(packageName: String) { apps.remove(packageName); pages.remove(packageName) }
-  override fun known(): Set<String> = apps.keys + pages.keys
+  override fun fileConsent(packageName: String): AiAssistConsentState = files[packageName] ?: AiAssistConsentState.NotAsked
+  override fun setFileConsent(packageName: String, consent: AiAssistConsentState) { files[packageName] = consent }
+  override fun forget(packageName: String) { apps.remove(packageName); pages.remove(packageName); files.remove(packageName) }
+  override fun known(): Set<String> = apps.keys + pages.keys + files.keys
 }
 
 /**
@@ -51,11 +65,14 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
   override fun setAppConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(APP + packageName, AiAssistProtocol.consentId(consent)).apply() }
   override fun pageConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(PAGE + packageName, null))
   override fun setPageConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(PAGE + packageName, AiAssistProtocol.consentId(consent)).apply() }
-  override fun forget(packageName: String) { prefs.edit().remove(APP + packageName).remove(PAGE + packageName).apply() }
+  override fun fileConsent(packageName: String): AiAssistConsentState = AiAssistProtocol.consentOf(prefs.getString(FILE + packageName, null))
+  override fun setFileConsent(packageName: String, consent: AiAssistConsentState) { prefs.edit().putString(FILE + packageName, AiAssistProtocol.consentId(consent)).apply() }
+  override fun forget(packageName: String) { prefs.edit().remove(APP + packageName).remove(PAGE + packageName).remove(FILE + packageName).apply() }
   override fun known(): Set<String> = prefs.all.keys.mapNotNull { key ->
     when {
       key.startsWith(APP) -> key.removePrefix(APP)
       key.startsWith(PAGE) -> key.removePrefix(PAGE)
+      key.startsWith(FILE) -> key.removePrefix(FILE)
       else -> null
     }
   }.toSet()
@@ -63,11 +80,15 @@ class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fl
   private companion object {
     const val APP = "app:"
     const val PAGE = "page:"
+    const val FILE = "file:"
   }
 }
 
-/** Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]). */
-data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState)
+/**
+ * Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]). F9.13: [file],
+ * il sì per i file («non chiesto» da un PampAI di prima).
+ */
+data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked)
 
 /**
  * Le domande del consenso, nell'Activity di PampAI (come i luoghi dell'Account Pampa, F10.8). La domanda e' di PampAI,
@@ -88,14 +109,30 @@ data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssi
  */
 class AiAssistConsent(private val host: AiAssistHost) {
 
-  /** Un tasto del foglio: cosa vuol dire per l'app e per la pagina. */
-  data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean)
+  /** Un tasto del foglio: cosa vuol dire per l'app, per la pagina e (F9.13) per i file. */
+  data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean, val allowFile: Boolean = false)
 
   sealed interface Step {
-    /** Da chiedere all'utente con [question] e i tasti [choices]; poi [answer]. */
-    data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean) : Step {
+    /**
+     * Da chiedere all'utente con [question] e i tasti [choices]; poi [answer]. F9.13: [askFile] chiede il sì per i file
+     * (il terzo), con i giorni della copia ([keepDays]) presi dalle capacita' di PampAI.
+     */
+    data class Ask(
+      val packageName: String,
+      val appName: String,
+      val askApp: Boolean,
+      val askPage: Boolean,
+      val askFile: Boolean = false,
+      val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays,
+    ) : Step {
       val question: String
         get() = when {
+          askFile -> {
+            val head = if (askApp) "$appName vuole usare Aria e mandarle il file che hai aperto quando le chiedi qualcosa."
+            else "$appName vuole mandare ad Aria il file che hai aperto quando le chiedi qualcosa."
+            "$head Il file va al tuo fornitore di IA, con la tua chiave. In PampAI la chat resta in «Dalle app» finché non " +
+              "la togli, la copia del file fino a $keepDays ${if (keepDays == 1) "giorno" else "giorni"} dopo l'ultima domanda. Consenti?"
+          }
           askApp && askPage -> "$appName vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
             "Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?"
           askApp -> "$appName vuole usare Aria: quando le chiedi qualcosa da $appName, la domanda va ad Aria e al tuo " +
@@ -103,17 +140,17 @@ class AiAssistConsent(private val host: AiAssistHost) {
           else -> "$appName vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?"
         }
 
-      /** I tasti, il primo e' quello principale. */
+      /** I tasti, il primo e' quello principale. Con i file: «Consenti» e «Non consentire» (§ 7). */
       val choices: List<Choice>
-        get() = if (askApp && askPage) {
+        get() = if (askApp && askPage && !askFile) {
           listOf(Choice("Consenti", true, true), Choice("Senza la pagina", true, false), Choice("Non consentire", false, false))
         } else {
-          listOf(Choice("Consenti", true, true), Choice("Non consentire", false, false))
+          listOf(Choice("Consenti", true, true, allowFile = askFile), Choice("Non consentire", false, false))
         }
     }
 
-    /** Gia' deciso: niente da chiedere. */
-    data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState) : Step
+    /** Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. */
+    data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked) : Step
 
     /** Non si chiede: chi chiama non si sa o non e' in tabella. */
     data object Refused : Step
@@ -123,26 +160,35 @@ class AiAssistConsent(private val host: AiAssistHost) {
    * Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole anche la pagina se [withPage]. Un'app gia'
    * rifiutata non viene richiesta ([Step.Decided] col «no»).
    */
-  fun begin(callingPackage: String?, withPage: Boolean = false): Step {
+  fun begin(callingPackage: String?, withPage: Boolean = false, withFile: Boolean = false): Step {
     callingPackage ?: return Step.Refused
     val entry = host.policy.entryFor(callingPackage) ?: return Step.Refused
     val app = host.consents.appConsent(callingPackage)
     val page = host.consents.pageConsent(callingPackage)
-    if (app == AiAssistConsentState.Denied) return Step.Decided(app, page)
+    val file = host.consents.fileConsent(callingPackage)
+    if (app == AiAssistConsentState.Denied) return Step.Decided(app, page, file)
     val askApp = app == AiAssistConsentState.NotAsked
-    val askPage = withPage && page == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopePage in entry.scopes
-    return if (askApp || askPage) Step.Ask(callingPackage, entry.name, askApp, askPage) else Step.Decided(app, page)
+    // Nella versione 1 la pagina non va insieme al file: una domanda col file non chiede la pagina.
+    val askFile = withFile && file == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopeFile in entry.scopes
+    val askPage = !askFile && withPage && page == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopePage in entry.scopes
+    return if (askApp || askPage || askFile) {
+      Step.Ask(callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays)
+    } else {
+      Step.Decided(app, page, file)
+    }
   }
 
   /**
    * La risposta dell'utente a [ask] con [choice]. Con «Non consentire» la prima volta, l'app e' rifiutata e la pagina
-   * resta da chiedere (non serve piu'); con «Senza la pagina» l'app puo' chiedere e la pagina e' negata.
+   * resta da chiedere (non serve piu'); con «Senza la pagina» l'app puo' chiedere e la pagina e' negata. F9.13: col file,
+   * «Non consentire» la prima volta rifiuta l'app; con l'app gia' consentita rifiuta solo i file, e il «no» si ricorda.
    */
   fun answer(ask: Step.Ask, choice: Choice): Step.Decided {
     if (ask.askApp) host.setAppConsent(ask.packageName, if (choice.allowApp) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
     val appAllowed = host.consents.appConsent(ask.packageName) == AiAssistConsentState.Allowed
     if (ask.askPage && appAllowed) host.setPageConsent(ask.packageName, if (choice.allowPage) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
-    return Step.Decided(host.consents.appConsent(ask.packageName), host.consents.pageConsent(ask.packageName))
+    if (ask.askFile && appAllowed) host.setFileConsent(ask.packageName, if (choice.allowFile) AiAssistConsentState.Allowed else AiAssistConsentState.Denied)
+    return Step.Decided(host.consents.appConsent(ask.packageName), host.consents.pageConsent(ask.packageName), host.consents.fileConsent(ask.packageName))
   }
 
   companion object {
@@ -158,29 +204,41 @@ class AiAssistConsent(private val host: AiAssistHost) {
     /** L'extra del risultato per l'app (F9.1b). */
     const val EXTRA_APP_CONSENT = "dev.antigravity.fluidengine.ai.extra.ASSIST_APP_CONSENT"
 
+    /** F9.13: l'extra della richiesta, l'app vuole mandare il file aperto (`consentIntent(file = true)`). */
+    const val EXTRA_WITH_FILE = "dev.antigravity.fluidengine.ai.extra.ASSIST_WITH_FILE"
+
+    /** F9.13: l'extra del risultato per i file. */
+    const val EXTRA_FILE_CONSENT = "dev.antigravity.fluidengine.ai.extra.ASSIST_FILE_CONSENT"
+
     /** E' una richiesta di consenso? */
     fun isRequest(intent: Intent?): Boolean = intent?.action == ACTION
 
     /** La richiesta vuole anche la pagina? */
     fun wantsPage(intent: Intent?): Boolean = intent?.getBooleanExtra(EXTRA_WITH_PAGE, false) == true
 
+    /** F9.13: la richiesta vuole il sì per i file? */
+    fun wantsFile(intent: Intent?): Boolean = intent?.getBooleanExtra(EXTRA_WITH_FILE, false) == true
+
     /**
      * Chi chiede, dal sistema, se ha la stessa firma dell'ospite; altrimenti null. Senza `startActivityForResult` il
-     * sistema non lo dice, e la risposta e' null.
+     * sistema non lo dice, e la risposta e' null. F10.13: con [policy] di un ospite di sviluppo vale anche un pacchetto
+     * del suo elenco ([AiAssistPolicy.devSigners]) con l'impronta giusta.
      */
-    fun callerOf(activity: Activity): String? {
+    fun callerOf(activity: Activity, policy: AiAssistPolicy? = null): String? {
       val pkg = activity.callingPackage ?: return null
       // Lo stesso pacchetto (un ospite di prova dentro l'app) e' sempre se stesso.
-      return pkg.takeIf {
-        it == activity.packageName ||
-          runCatching { activity.packageManager.checkSignatures(activity.packageName, it) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
-      }
+      if (pkg == activity.packageName) return pkg
+      val same = runCatching { activity.packageManager.checkSignatures(activity.packageName, pkg) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
+      if (same) return pkg
+      if (policy != null && policy.acceptsDevSigner(pkg, AiAssistSigners.certificates(activity.packageManager, pkg))) return pkg
+      return null
     }
 
     /** Il risultato da restituire all'app ([Activity.setResult] con `RESULT_OK`). */
     fun resultIntent(decided: Step.Decided): Intent = Intent()
       .putExtra(EXTRA_APP_CONSENT, AiAssistProtocol.consentId(decided.app))
       .putExtra(EXTRA_CONSENT, AiAssistProtocol.consentId(decided.page))
+      .putExtra(EXTRA_FILE_CONSENT, AiAssistProtocol.consentId(decided.file))
 
     /**
      * La scelta letta dall'app, dal risultato dell'Activity di PampAI (aperta con `AiAssistClient.consentIntent()` e
@@ -190,7 +248,8 @@ class AiAssistConsent(private val host: AiAssistHost) {
       if (resultCode != Activity.RESULT_OK || intent == null) return null
       val page = intent.getStringExtra(EXTRA_CONSENT) ?: return null
       val app = intent.getStringExtra(EXTRA_APP_CONSENT)?.let { AiAssistProtocol.consentOf(it) } ?: AiAssistConsentState.Allowed
-      return AiAssistConsentAnswer(app, AiAssistProtocol.consentOf(page))
+      val file = AiAssistProtocol.consentOf(intent.getStringExtra(EXTRA_FILE_CONSENT))
+      return AiAssistConsentAnswer(app, AiAssistProtocol.consentOf(page), file)
     }
   }
 }

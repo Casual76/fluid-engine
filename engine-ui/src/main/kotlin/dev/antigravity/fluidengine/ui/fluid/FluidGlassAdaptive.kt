@@ -59,14 +59,17 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassProbeState
 import dev.antigravity.fluidengine.ui.glass.field.glassBlackShare
 import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 // ------------------------------------------------------------------------------------------------------------
 // Il cursore dell'utente
@@ -512,6 +515,56 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
    */
   var groupHoldsSide: Boolean by mutableStateOf(false)
 
+  /**
+   * M3c · Quanta parte di quel soffitto il vetro prende adesso (0..1, [GlassAdaptiveMaterial.holdShare]): insegue
+   * [groupHoldsSide] in ~300 ms ([GlassLiquidAdaptiveMillis], come le letture della sonda). Il soffitto arrivava in un
+   * fotogramma: sul Tab S9 al buio il corpo dell'indietro toccato passava da 101 a 70 (il fondo è 71), e quello del gruppo
+   * all'inizio dello zoom da lattiginoso a scuro, ogni volta che il fondale della barra cambiava (M3b) e il gruppo passava a
+   * cavallo di un confine.
+   */
+  private val hold = GlassChase(GlassLiquidAdaptiveMillis)
+
+  /**
+   * M3c · Fa correre [hold] verso [groupHoldsSide] sull'orologio dei fotogrammi, finché vive (lo lancia il
+   * contenitore che lo scrive, `FluidGlassContainer`). Senza misura o col movimento ridotto ci va subito, come la prima lettura ([follow]): un
+   * vetro che nasce già a cavallo non deve schiarire e poi scurirsi.
+   */
+  internal suspend fun runHold() {
+    snapshotFlow { groupHoldsSide }.collectLatest { holds -> holdTo(if (holds) 1f else 0f) }
+  }
+
+  private suspend fun holdTo(to: Float) {
+    if (!measured || reducedNow()) {
+      hold.snap(to)
+      return
+    }
+    var at = Long.MIN_VALUE
+    if (to < hold.target) {
+      // Lasciare il soffitto aspetta [GlassHoldReleaseMillis] di conferma: una lettura sola senza il gruppo a cavallo (il
+      // palco che lascia il vetro al riposo, l'anello dell'indietro che sparisce) faceva lampeggiare chiari per due
+      // fotogrammi gruppo e striscia, al buio (Tab S9, fine della chiusura di «Duna»). Se il gruppo torna a cavallo prima,
+      // `collectLatest` cancella l'attesa e non cambia niente.
+      var waited = 0L
+      while (waited < GlassHoldReleaseMillis) {
+        withFrameMillis { now ->
+          if (at != Long.MIN_VALUE) waited += (now - at).coerceIn(0L, GlassChaseMaxStepMillis)
+          at = now
+        }
+      }
+    }
+    hold.aim(to)
+    while (true) {
+      // Scrive nel callback, come [chase]: il disegno del fotogramma legge il valore nuovo.
+      val moving = withFrameMillis { now ->
+        val step = if (at == Long.MIN_VALUE) 0L else (now - at).coerceIn(0L, GlassChaseMaxStepMillis)
+        at = now
+        hold.step(step)
+        !hold.settled
+      }
+      if (!moving) return
+    }
+  }
+
   /** La parte che il contenuto ha composto per ultima ([noteComposedInk]), letta in disegno. */
   // Stato dalla 4.0 (F2.3c): chi legge [inkAlpha] in disegno (un `graphicsLayer`) deve rileggerlo quando la composizione
   // annota la parte nuova. Da campo semplice, un vetro che nasceva già sul lato opposto (la prima lettura scatta, e
@@ -532,6 +585,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
    * li iscrive ai valori, e un'animazione li ridisegna. Restituisce [out].
    */
   fun fill(out: GlassAdaptiveMaterial, profile: GlassLiquidProfile = GlassLiquidProfile.Default): GlassAdaptiveMaterial {
+    noteDrawn()
     val side = sideNow
     GlassFrameDiagnostics.event("fill", this) { "body=$side ink=$ink" }
     if (!measured) {
@@ -550,8 +604,11 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     }
     out.darkness = side
     // Un piccolo che non gira (il contenuto non segue l'inchiostro) tiene il lato del tema: sul lato scuro prende il
-    // soffitto del velo dei grandi (GlassRecipe). F7.33c: anche un gruppo a cavallo di un confine sul tema scuro.
-    out.holdsSide = !flips || groupHoldsSide
+    // soffitto del velo dei grandi (GlassRecipe). F7.33c: anche un gruppo a cavallo di un confine sul tema scuro; M3c: ci
+    // arriva e ne torna in ~300 ms ([hold]), non in un fotogramma.
+    val held = if (!flips) 1f else hold.value.coerceIn(0f, 1f)
+    out.holdsSide = held > 0f
+    out.holdShare = held
     return out
   }
 
@@ -606,7 +663,25 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     val darkTarget = if (darkSide) 1f else if (target.measured && stats != null) glassBlackShare(stats.luminance, stats.variance) else 0f
     if (!target.measured || stats == null) {
       // Nato da un altro stato ([adopt]): tiene quello finché la sua sonda non legge, invece di tornare al tema.
-      if (adopted) return
+      if (adopted) {
+        // M6b: salvo il lato di un grande sul tema scuro, che e' lo scuro anche senza lettura: ci va subito, dal lato del
+        // tasto, nella nascita del menu. Sul Tab S9 la prima lettura del pannello arrivava a ~0,9 s, a menu fermo (la sonda
+        // aspetta che il vetro si fermi), e il corpo restava fino ad allora quello chiaro del tasto.
+        if (continuous && darkSide && darkness.target < 1f) {
+          // Dal primo fotogramma in cui il pannello si disegna, cioe' dalla nascita: il menu tenuto pronto (F7.30) si compone
+          // gia' alla pressione e resta parcheggiato, e il corpo non deve arrivare allo scuro prima di nascere.
+          awaitDrawn()
+          darkness.aim(1f)
+          if (reducedNow()) {
+            darkness.snap(1f)
+          } else {
+            darkness.retime(GlassLiquidAdaptiveMillis)
+            catchingUp = true
+            chase()
+          }
+        }
+        return
+      }
       measured = false
       drivesDarkness = continuous
       darkness.snap(if (darkSide) 1f else 0f)
@@ -615,7 +690,15 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       return
     }
     val first = !measured
+    // M6b: la prima lettura di un pannello nato da un tasto ([adopt]) sul tema scuro: il suo lato (lo scuro) lo raggiunge in
+    // [GlassLiquidAdaptiveMillis], non nei 1,5 s di un grande gia' aperto sopra uno sfondo che cambia. Sul tema chiaro il lato
+    // dipende dalla lettura, e la prima insegue da dove e' nato come prima (G1, C-R2).
+    val fromAdoption = adopted
     adopted = false
+    if (fromAdoption && continuous && !first && themeDark) {
+      darkness.retime(GlassLiquidAdaptiveMillis)
+      catchingUp = true
+    }
     val color = target.color
     val r = if (color.isSpecifiedColor()) color.red else stats.red
     val g = if (color.isSpecifiedColor()) color.green else stats.green
@@ -640,6 +723,8 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       val late = first && !reduced && continuous && shownUnmeasuredAt != Long.MIN_VALUE &&
         nowMillis() - shownUnmeasuredAt > GlassAdaptiveLateFirstReadingMillis
       for (chase in chases) if (!late || chase !== darkness) chase.snap(chase.target)
+      // M6b: una rincorsa del pannello nato da un tasto finisce qui; il lato tardivo di M1b va col passo dei grandi.
+      endCatchUp()
       chasedAt = Long.MIN_VALUE
       measured = true
       drivesDarkness = continuous
@@ -674,10 +759,49 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
           chase.step(step)
           if (!chase.settled) pending = true
         }
+        if (catchingUp && darkness.settled) endCatchUp()
         if (!pending) chasedAt = Long.MIN_VALUE
         pending
       }
       if (!moving) return
+    }
+  }
+
+  /**
+   * M6b: il lato di un pannello nato da un tasto sta raggiungendo il suo ([follow]): l'inchiostro guarda dove va il lato
+   * ([wanted]), non dove passa, e il lato corre in [GlassLiquidAdaptiveMillis].
+   */
+  private var catchingUp = false
+
+  /** Il lato e' arrivato: torna al passo dei grandi ([GlassLiquidLargeDarkenMillis]). */
+  private fun endCatchUp() {
+    if (!catchingUp) return
+    catchingUp = false
+    darkness.retime(GlassLiquidLargeDarkenMillis)
+  }
+
+  /** Il tema di questa superficie, dall'ultimo [reset]: sul tema scuro un grande va sempre al lato scuro ([follow]). */
+  private var themeDark = false
+
+  /** M6b: falso da [adopt] al primo [fill], cioe' al primo disegno della superficie; chi lo aspetta in [drawWaiter]. */
+  private var drawnSinceAdopt = true
+  private var drawWaiter: CancellableContinuation<Unit>? = null
+
+  /** M6b: la superficie si disegna ([fill]): sveglia chi aspettava il primo disegno dopo [adopt]. Dal disegno, una volta. */
+  private fun noteDrawn() {
+    if (drawnSinceAdopt) return
+    drawnSinceAdopt = true
+    val waiter = drawWaiter ?: return
+    drawWaiter = null
+    waiter.resume(Unit)
+  }
+
+  /** M6b: aspetta il primo disegno dopo [adopt], senza chiedere fotogrammi (un menu parcheggiato non ne chiede). */
+  private suspend fun awaitDrawn() {
+    if (drawnSinceAdopt) return
+    suspendCancellableCoroutine { c ->
+      drawWaiter = c
+      c.invokeOnCancellation { if (drawWaiter === c) drawWaiter = null }
     }
   }
 
@@ -717,10 +841,33 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     composedInkOnDark = onDark
     appearance = from.appearance
     adopted = true
+    drawnSinceAdopt = false
+    // M6b: sul tema scuro un grande va sempre al lato scuro ([follow]): il pannello di un menu nato da un tasto che sopra
+    // uno sfondo chiaro era girato sul chiaro ci arriva, e il suo inchiostro sara' quello del corpo scuro. Lo prende **subito**:
+    // le voci nascono dopo, gia' col colore giusto, e il corpo continua dal lato del tasto e raggiunge il suo. Prima
+    // l'inchiostro restava quello del tasto finche' il corpo, inseguito in 1,5 s, non passava meta': sul Tab S9 le voci di
+    // «Azione» e «Ordina» in scuro nascevano nere e diventavano bianche fra ~0,9 e ~1,5 s, a menu gia' fermo.
+    if (continuous && themeDark) {
+      val endsDark = glassLargeInkSideByBody(glassLargeBodyLuma(backdropNow, 1f, profile), onDark) == 1
+      if (endsDark != onDark) {
+        law.snap(endsDark)
+        ink = law.target
+        composedInkOnDark = endsDark
+        appearance = FluidGlassAppearance(
+          isDark = endsDark,
+          darkness = from.appearance.darkness,
+          backdropLuminance = from.backdropNow,
+          isMeasured = true,
+        )
+      }
+    }
   }
 
   fun reset(darkSide: Boolean, flipping: Boolean, inking: Boolean) {
     adopted = false
+    drawnSinceAdopt = true
+    themeDark = darkSide
+    endCatchUp()
     flips = flipping
     inks = inking
     sideMeasured = false
@@ -739,10 +886,13 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     !target.measured -> -1
     drivesDarkness -> {
       val backdrop = backdropNow
+      // M6b: mentre il lato di un pannello nato da un tasto raggiunge il suo, l'inchiostro guarda dove va (una volta sola),
+      // non dove passa: altrimenti girerebbe due volte, sul lato del tasto e poi sul suo.
+      val side = if (catchingUp) darkness.target else darkness.value
       if (backdrop.isNaN()) {
-        glassLargeInkSide(darkness.value, GlassFlipLaw.inkOnDark(ink))
+        glassLargeInkSide(side, GlassFlipLaw.inkOnDark(ink))
       } else {
-        glassLargeInkSideByBody(glassLargeBodyLuma(backdrop, darkness.value, profile), GlassFlipLaw.inkOnDark(ink))
+        glassLargeInkSideByBody(glassLargeBodyLuma(backdrop, side, profile), GlassFlipLaw.inkOnDark(ink))
       }
     }
     else -> if (target.dark) 1 else 0
@@ -849,7 +999,17 @@ internal const val GlassChaseRestVelocity: Float = 0.02f
  */
 @Stable
 internal class GlassChase(settleMillis: Int) {
-  private val omega: Float = GlassChaseSettleOmegaT / (settleMillis.coerceAtLeast(1) / 1000f)
+  private var omega: Float = omegaFor(settleMillis)
+
+  private fun omegaFor(settleMillis: Int): Float = GlassChaseSettleOmegaT / (settleMillis.coerceAtLeast(1) / 1000f)
+
+  /**
+   * M6b: da adesso arriva in [settleMillis] invece del tempo con cui e' nato, da dove si trova e con la velocita' che ha
+   * (il lato di un pannello appena nato da un tasto, che raggiunge il suo in [GlassLiquidAdaptiveMillis]).
+   */
+  fun retime(settleMillis: Int) {
+    omega = omegaFor(settleMillis)
+  }
 
   /** Il valore adesso. */
   var value: Float by mutableFloatStateOf(0f)
@@ -1064,6 +1224,13 @@ internal fun rememberGlassAdaptiveState(
  * vetro vola, poi aspetta 100 ms di quiete).
  */
 internal const val GlassAdaptiveLateFirstReadingMillis: Long = 150L
+
+/**
+ * M3c · Quanto aspetta il gruppo di un contenitore prima di lasciare il soffitto del velo dei grandi quando non è più a
+ * cavallo di un confine ([GlassAdaptiveState.groupHoldsSide]): la media del filtro del lato (200 ms). Una lettura isolata
+ * non lo fa uscire; per entrarci non aspetta.
+ */
+internal const val GlassHoldReleaseMillis: Long = 200L
 
 /**
  * Quanto può cambiare una lettura della sonda senza che il materiale la insegua (F2.3): un centesimo di luminanza e di

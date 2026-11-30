@@ -162,6 +162,7 @@ suspend fun ask(question: String) {
   per domanda). In entrambi `modello_avanzato` solo con `offerDeepTool` (dalla 4.0, F9.10f, di serie spento), finche' si lavora col modello della chat **e** il provider ne ha uno diverso. Le aperture valgono **dal giro dopo**; il testo di risposta al modello lo dice.
 - **Escalation al livello profondo** (solo se `deepTierEnabled`; a senso unico, per il resto della domanda, con la stessa storia e le parti grezze buttate): il router dice `profondo: true`; `AskInput.deepRequested`; un allegato dell'utente che regge solo il profondo; un allegato di un tool che il profondo regge;
   piu' di `escalationChars` (12000) caratteri di risultati dei tool (e il profondo differisce dalla chat); `ToolOutput.escalate`; il tool `modello_avanzato` (solo con `offerDeepTool`). Dalla 4.0 (F9.10f) il livello si decide **prima del primo giro**: un modello che chiama `modello_avanzato` senza che sia offerto riceve «continua tu» e non cambia modello.
+- **Il file di una chat (F9.13)** (`fileTokens`, `nativeDocuments`): i gettoni del file che torna a ogni domanda (la stima di `AiFileTokens`, poi quella corretta) si tolgono dal tetto della storia (mai sotto `historyMinTokens` = 1.000): con un file grande la storia si riassume prima e la richiesta non sfora la finestra. `nativeDocuments` chiede a OpenRouter il motore `native` per il PDF.
 - **Allegati dell'utente** (`attachments`): entrano nel suo messaggio se il modello di partenza li regge; se li regge solo il profondo si parte da li'; se non li regge nessuno passano da `attachmentFallback` (testo limitato a `attachmentTextChars` = 12000) o il modello e' avvertito che non sono leggibili (`AiPrompts.attachmentUnreadable`).
 - **Allegati dei tool** (`ToolOutput.parts`): le parti che il modello profondo accetta diventano un messaggio utente dopo i risultati (e portano al profondo); le altre passano da `attachmentFallback` o dalla riga «non leggibile».
 - **Cambio di provider (riserva).** La conversazione si riscrive per il nuovo provider: le parti grezze di un altro provider si buttano, gli allegati che il nuovo modello non regge diventano una riga (`AiPrompts.attachmentDropped`), tetto di uscita e ragionamento tornano quelli del giro. **La riserva riparte dalla chat**, non dal profondo del provider di prima (`tierAfterSwitch`, 1.29.0), tranne con `deepRequested` o con allegati nella storia che sulla riserva legge solo il profondo.
@@ -177,6 +178,7 @@ suspend fun ask(question: String) {
 - **Lingua**: `AskInput.language == "it"` -> frasi italiane; **qualunque altro valore** -> inglese (i nomi di gruppi, tool e chiavi dello schema restano italiani).
 
 **Trappole.**
+- **L'ultima chiamata (F9.13)**: `AskResult.usage` e' la somma di tutti i giri (e del riassunto); `AskResult.lastCallUsage` e' l'uso della chiamata che ha scritto la risposta (`lastCallTokens` = letti + scritti): quanto contesto c'era davvero, il numero del contatore dopo la risposta. `lastCallModel` e' il modello vero di quella chiamata (dietro `openrouter/free` quello che ha risposto) e `lastCallContextWindow` la sua finestra dal catalogo.
 - `AiRequestLog.provider` = `input.providers.first()`, `AiRequestLog.model` = il modello di chat del provider **corrente a fine domanda**: dopo un cambio i due non vanno insieme. Chi risponde davvero e' in `AskResult.provider`, `AiRequestLog.modelsUsed` e `AiRequestLog.switches`.
 - **Il log di diagnostica si scrive solo su una domanda riuscita**: un fallimento non compare in `AiDiagnosticsLog.entries` (compaiono invece i limiti, `rateLimits`, e ogni chiamata a `AiUsageSink`, errori compresi).
 - **Un `Conversation` che scade non lo sa nessuno**: `Conversation.isExpired` e' un metodo, la decisione di cominciarne una nuova e' dell'app.
@@ -231,6 +233,8 @@ AiOrchestratorConfig(
 
 **Trappole.** `TimeBudget` ha i **suoi** default (`TimeBudget.TOTAL_MILLIS` = 90 s, `TimeBudget.FINAL_RESERVE_MILLIS` = 15 s, «una card a schermo»): sono quelli di chi costruisce un `TimeBudget` a mano, non dell'orchestratore, che passa sempre quelli del config (240 s / 20 s).
 La documentazione che dice «una card vive con 90 secondi» si riferisce a `TimeBudget`, non a `AiOrchestratorConfig`.
+
+- F9.13 · `fileTextChars(provider, contextWindow)`: i caratteri del testo di un file di un'app che Aria legge con un modello (`fileTextShare` = 0,3 della finestra, 4 caratteri a gettone, fra 12.000 e `fileTextMaxChars` = 400.000; su Groq al piu' `fileTextCharsGroq` = 24.000; senza finestra 48.000). E' il `text.chars` del blocco `files` di `engine-ai-bridge`, diverso da `attachmentTextChars` dei tool.
 
 ## `AiRouter` (lo stadio 1)
 
@@ -612,6 +616,8 @@ risposta intere.
 
 **Trappole.** `Exchange.attachments` tiene i `ByteArray` in memoria per tutta la conversazione: un'app che lascia vivere una conversazione con molti PDF paga la memoria. La conversazione **scade** a 10 minuti di silenzio solo se l'app lo controlla (`isExpired`); un'app che non lo fa tiene il traffico tool di una domanda di un'ora fa.
 
+F9.13 · **Il peso degli allegati.** `HistoryCompactor.estimateTokens(messages, provider, model)`, `foldPoint(..., provider, model)` e `compact(..., provider, model)` pesano una foto o un PDF per quello che sono e per chi li legge (`AiFileTokens.part`: un PDF di 40 pagine su Gemini 3 vale circa 22.000 gettoni), non piu' 4.000 caratteri l'uno. L'orchestratore passa il servizio e il modello del giro.
+
 ## `FailoverPolicy`, `FailoverDecision`, `TimeBudget`, `FailureKinds`, `SwitchReason`
 
 **Cos'e'.** Cosa fare quando un provider fallisce, **in una tabella** (`FailoverPolicy.decide`); piu' `decideEmpty` per le risposte finali vuote. Un ripiego silenzioso su un errore di chiave nasconderebbe l'errore di configurazione: per questo la chiave sbagliata **ferma** la domanda.
@@ -831,3 +837,22 @@ propagano al chiamante: l'app deve conservare un turno recuperabile senza ripete
 `strictToolExecution = true` abilita validazione preventiva dei tool locali, timeout con esito
 incerto e valutazione delle tracce dall'esito typed. Il default `false` conserva la semantica 3.0.6;
 i nuovi hook funzionano indipendentemente da questa scelta.
+
+## Il modello della domanda resta lo stesso: `keepTurnModel` (4.0, F9.12)
+
+La scelta di Alessio del 29/11 (domanda 3): «quando si fa una domanda, il modello iniziale è usato per tutto», per la cache. Acceso di serie
+(`AiOrchestratorConfig.keepTurnModel`).
+
+| dentro una domanda | prima | con `keepTurnModel` |
+|---|---|---|
+| un allegato portato da un tool | il resto del giro sul profondo | lo legge il modello di adesso, o diventa testo (`attachmentFallback`) |
+| risultati oltre `escalationChars` | il profondo dal giro dopo | resta il modello di partenza |
+| un tool che chiede l'escalation (`ToolOutput.escalate`) | il profondo | resta il modello di partenza |
+| il tool `modello_avanzato` | offerto con `offerDeepTool` | mai offerto |
+| un router di modelli (`openrouter/free`, `ModelRouting.isRouter`) | ogni giro richiede il router, che sceglie a caso | i giri dopo il primo chiedono il modello che ha risposto (`servedModel`); al limite o sparito si torna al router una volta, senza avvisare l'app; alla domanda dopo si riparte dal router |
+
+Il livello si decide **prima del primo giro** (`deepRequested`, il router che dice `profondo`, un allegato dell'utente che legge solo il profondo). Restano
+fuori, perche' non sono la risposta: il router dei gruppi e il riassunto della storia (girano prima del primo giro col loro modello piccolo) e il cambio di
+servizio quando quello di adesso non risponde (il failover, che `AskInput.pinProvider` spegne). Nel registro un giro sul modello tenuto si scrive come il
+primo: `ModelUse(model = quello vero, requested = "openrouter/free")`, una voce sola. Spento = come prima della F9.12 (le prove del passaggio al profondo a
+meta' domanda lo spengono apposta). Prove: `AiKeepTurnModelTest`.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!-- F8.32 · Il fornitore non esportato della ricetta «La cartella sicura nei visori»: i file di una sezione come
+         content://, col descrittore della cassaforte. Senza grantUriPermissions: nessun'altra app li legge. -->
+    <provider
+      android:name="dev.antigravity.fluidengine.vault.VaultTestProvider"
+      android:authorities="dev.antigravity.fluidengine.vault.test.cassaforte"
+      android:exported="false"
+      android:grantUriPermissions="false" />
+  </application>
+</manifest>

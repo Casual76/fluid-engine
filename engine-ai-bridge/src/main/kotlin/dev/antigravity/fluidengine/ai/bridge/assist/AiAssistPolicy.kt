@@ -9,7 +9,17 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  * La tabella di serie ([DEFAULT]) e' una scelta di prodotto (domanda 2 di F9.1): le app con testo dell'utente
  * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool.
  */
-class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boolean = false) {
+class AiAssistPolicy(
+  val apps: Map<String, Entry> = DEFAULT,
+  val devBuild: Boolean = false,
+  /**
+   * F10.13 · la firma di sviluppo (§ 20 della bozza di F9.13): i pacchetti di sviluppo che l'ospite accetta **anche con
+   * un'altra firma**, con le impronte SHA-256 del loro certificato (esadecimale minuscolo). Vale **solo** se l'ospite
+   * stesso e' una build di sviluppo ([devBuild]): la PampAI vera non lo legge, e li' il cancello resta «stessa firma».
+   * Le impronte sono dati pubblici (le legge chiunque dall'APK), non segreti.
+   */
+  val devSigners: Map<String, Set<String>> = DEV_SIGNERS,
+) {
 
   /** Un'app della tabella: il pacchetto, il nome per le domande all'utente, gli ambiti `Scope*`. */
   data class Entry(val packageName: String, val name: String, val scopes: Set<String>)
@@ -25,7 +35,30 @@ class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boole
   /** [packageName] puo' usare [scope]? */
   fun allows(packageName: String, scope: String): Boolean = entryFor(packageName)?.scopes?.contains(scope) == true
 
+  /**
+   * F10.13: l'ospite di sviluppo accetta [packageName] con un'altra firma? Solo se l'ospite e' una build di sviluppo,
+   * il pacchetto e' nell'elenco ([devSigners]) e una delle impronte del suo certificato ([certificates], SHA-256) e'
+   * quella dell'elenco. Fuori dallo sviluppo sempre falso.
+   */
+  fun acceptsDevSigner(packageName: String, certificates: Set<String>): Boolean {
+    if (!devBuild) return false
+    val expected = devSigners[packageName] ?: return false
+    return certificates.any { it.lowercase().replace(":", "") in expected.map { e -> e.lowercase().replace(":", "") } }
+  }
+
   companion object {
+    /** F9.13: l'app puo' mandare ad Aria il file aperto (serve anche il sì dell'utente per i file). */
+    const val ScopeFile = "file"
+
+    /** L'impronta SHA-256 del certificato di `pampa.jks` (CN=Pampa, O=PampaStore, C=IT): un dato pubblico. */
+    const val PampaCertSha256 = "825738500ce9605429ffba3c4019228f992f2c37d1b70a2230a7ce2c25637e43"
+
+    /** F10.13: la build di sviluppo di Pampa Archive, firmata con `pampa.jks`. */
+    const val ArchiveDevPackage = "dev.pampa.archive.debug"
+
+    /** F10.13: l'elenco dell'ospite di sviluppo (la PampAI di prova della galleria). */
+    val DEV_SIGNERS: Map<String, Set<String>> = mapOf(ArchiveDevPackage to setOf(PampaCertSha256))
+
     /** Una domanda libera. */
     const val ScopeAnswer = "answer"
 
@@ -41,7 +74,10 @@ class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boole
     /** L'app puo' mandare la pagina (serve anche il sì dell'utente). */
     const val ScopePage = "page"
 
-    /** Tutti gli ambiti. */
+    /**
+     * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
+     * (oggi solo Pampa Archive).
+     */
     val AllScopes: Set<String> = setOf(ScopeAnswer, ScopeRewrite, ScopeSummarize, ScopeTools, ScopePage)
 
     /** L'ambito che serve per un compito; null se il compito non e' conosciuto. */
@@ -65,6 +101,9 @@ class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boole
       Entry("dev.pampa.mail", "Pampa Mail", AllScopes),
       Entry("dev.pampa.mycloudgallery", "MyCloud Gallery", Answering),
       Entry("com.p2r3.convert", "Universal Converter", Answering),
+      // F10.13 (E-01 del piano dell'archivio): risponde e manda il file aperto, senza strumenti ne' pagina. La `.debug`
+      // vale solo con un ospite di sviluppo, come le altre.
+      Entry("dev.pampa.archive", "Pampa Archive", setOf(ScopeAnswer, ScopeFile)),
     ).associateBy { it.packageName }
   }
 }

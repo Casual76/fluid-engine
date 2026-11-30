@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -279,9 +280,13 @@ private fun FluidMapLayersButton(state: FluidMapState, styles: List<FluidMapStyl
 /**
  * L'attribuzione: la scritta corta sempre in vista sulla mappa, su un vetro piccolo, che toccata apre i crediti con i
  * collegamenti (ODbL: «© OpenStreetMap» e openstreetmap.org/copyright a un tocco). Il bersaglio del dito e' di 44 dp
- * anche se il vetro e' basso. Su uno schermo stretto la scritta va a capo (al piu' due righe) invece di finire sotto i
- * comandi; se nemmeno in due righe ci sta (il carattere grande di sistema, R3) resta quella compatta
- * ([FluidMapAttribution.compact], «© OpenStreetMap»), come sulla cartolina piccola.
+ * anche se il vetro e' basso. **Su una riga sola** (R10-A): se la scritta corta non ci sta accanto ai comandi resta
+ * quella compatta ([FluidMapAttribution.compact], «© OpenStreetMap»), come sulla cartolina piccola. Fino alla R10 andava
+ * a capo in due righe, e col testo di sistema al 130–200% il vetro dei crediti copriva i nomi dei luoghi in basso.
+ *
+ * **Cresce col testo di sistema fino al 130%** ([FluidMapAttributionMaxFontScale]), non oltre: e' la scritta legale della
+ * mappa, come «Legale» nelle mappe di Apple, che resta piccola; chi ha il testo grande la sente intera da TalkBack e la
+ * legge intera, al suo corpo, nel popover dei crediti che si apre toccandola.
  *
  * TalkBack la legge una volta: «Crediti della mappa: OpenFreeMap © OpenMapTiles © OpenStreetMap», un tasto. Fino alla
  * F8.26b la scritta sul vetro si univa alla descrizione e i crediti si sentivano due volte.
@@ -301,7 +306,9 @@ internal fun FluidMapAttributionChip(
     color = MaterialTheme.colorScheme.onSurface, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, lineHeight = TextUnit.Unspecified,
   )
   val measurer = rememberTextMeasurer()
-  val density = LocalDensity.current
+  // R10-A: la scritta dei crediti cresce col testo di sistema solo fino a [FluidMapAttributionMaxFontScale].
+  val screen = LocalDensity.current
+  val density = remember(screen) { fluidMapAttributionDensity(screen) }
   BoxWithConstraints(
     modifier
       .heightIn(min = 44.dp)
@@ -321,19 +328,32 @@ internal fun FluidMapAttributionChip(
       fluidMapAttributionText(attribution, textWidth, textStyle, measurer, density)
     }
     Box(Modifier.fluidGlass(FluidGlass.Regular, FluidCapsuleShape, backdrop).padding(horizontal = AttributionPadding, vertical = 3.dp)) {
-      BasicText(text, style = textStyle, maxLines = AttributionMaxLines)
+      CompositionLocalProvider(LocalDensity provides density) {
+        BasicText(text, style = textStyle, maxLines = AttributionMaxLines, softWrap = false)
+      }
     }
   }
   FluidMapCreditsPopover(open, onDismiss = { open = false }, origin = { origin }, attribution = attribution, labels = labels)
 }
 
 private val AttributionPadding = 8.dp
-private const val AttributionMaxLines = 2
+private const val AttributionMaxLines = 1
 
 /**
- * La scritta dei crediti sulla mappa larga [maxWidthPx]: quella corta se sta in due righe, se no quella compatta. Col
- * carattere di sistema a 2× su un telefono da 360 dp la corta ne vuole tre, e la terza, quella di «© OpenStreetMap», si
- * tagliava (R3). Con una larghezza che non si sa ancora resta la corta.
+ * R10-A · Fin dove la scritta dei crediti sulla mappa segue il testo di sistema: 1,3 volte. Al 130% la scritta corta sta
+ * ancora su una riga accanto ai comandi in un telefono da 411 dp; al 200% andava su due righe (o restava la compatta a
+ * 21 sp) sopra i nomi dei luoghi.
+ */
+internal const val FluidMapAttributionMaxFontScale: Float = 1.3f
+
+/** La densita' della scritta dei crediti: quella dello schermo, col testo di sistema al piu' [FluidMapAttributionMaxFontScale]. */
+internal fun fluidMapAttributionDensity(screen: Density): Density =
+  if (screen.fontScale <= FluidMapAttributionMaxFontScale) screen else Density(screen.density, FluidMapAttributionMaxFontScale)
+
+/**
+ * La scritta dei crediti sulla mappa larga [maxWidthPx]: quella corta se sta in **una** riga (R10-A; fino alla R10 in due),
+ * se no quella compatta. Col carattere di sistema a 2× su un telefono da 360 dp la corta ne voleva tre, e la terza, quella
+ * di «© OpenStreetMap», si tagliava (R3). Con una larghezza che non si sa ancora resta la corta.
  */
 internal fun fluidMapAttributionText(
   attribution: FluidMapAttribution,

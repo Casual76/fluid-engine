@@ -335,6 +335,144 @@ Gli eventi (sul canale e in `assist_poll`) hanno `seq` (da 1, senza buchi) e `ty
 - **Il modulo dichiara `<queries>` per `dev.pampa.pampai` e `dev.pampa.pampai.debug`** (Android 11+): un'app che cerca un PampAI con un altro pacchetto (la galleria cerca se stessa) deve vederlo da se'.
 - `AiAssistSink` non sospende: l'ospite raccoglie; un pezzo dopo la fine si scarta.
 
+## Il file aperto e una chat (F9.13, protocollo 4)
+
+**Cos'e'.** Dal visore di un'app (Pampa Archive) la persona tocca «Chiedi ad Aria» e il file aperto va ad Aria come
+**allegato di una chat** che resta in PampAI («Dalle app»). Le domande dopo vanno nella stessa chat; «Continua in PampAI»
+la apre. Il progetto intero: `sessioni/archivio/f9-13/bozza.md` (versione 3, scelte di Alessio in § 22 e § 22 bis).
+
+| ruolo | chi e' | classi |
+|---|---|---|
+| **app** | chi manda il file | `AiAssistClient.start` / `observe` / `cancel`, `AiAssistTicket`, `AiAssistStart`, `AiAssistChat`, `AiAssistFile`, `AiAssistFileSource`, `AiAssistFileCapabilities.plan`, `AiAssistFilePlan`, `AiAssistFileInfo`, `AiAssistFileEntry` (il tasto), `AiAssistFileOffer` (le proposte della card), `chatInfo`, `openChatIntent`, `consentIntent(file = true)` |
+| **app, il file** | l'indirizzo usa e getta | `AiAssistAttachmentProvider` (nel manifest dell'app), `AiAssistAttachments`, `AiAssistAttachmentHandle` (`close`, `abort`) |
+| **PampAI** | l'ospite | `AiAssistHost(files = AiAssistFileHost(...))`, `AiAssistChatStore` (+ `InMemoryAiAssistChatStore`), `AiAssistFileStorage` (+ `DirectoryAiAssistFileStorage`), `AiAssistPdfPages` (PdfBox), `AiAssistFileReader` (+ `AiAssistContentFileReader`), `AiAssistFileModels`, `AiAssistChatTurn`, `AiAssistChatQueue`, `AiAssistFileChecks`, `AiAssistChatLink` (l'Activity di passaggio), `fileConsent` del registro |
+| **i modelli** | `engine-ai` | `AiFileReading`, `AiFileTokens`, `AiFileCost`, `AiOrchestratorConfig.fileTextChars`, `AskInput.fileTokens` / `nativeDocuments`, `AskResult.lastCallUsage` |
+
+**Le versioni.** Protocollo 4 = il 3 + la capacita' `assist_files`, col blocco `files` di versione 1. Il cliente chiede
+`[4, 3]`; l'ospite risponde col numero piu' alto in comune (a chi chiede solo la 3 risponde 3, e un ospite senza
+`AiAssistFileHost` parla solo la 3). La negoziazione della 4 porta anche `files.version`. **`start()` con un file o una
+chat non crea l'indirizzo e non chiama `assist_ask` senza la 4, `assist_files` e una `files.version` conosciuta**:
+risponde subito `needs_update` con `needs = [file]` («Per leggere i file con Aria, PampAI va aggiornata»). `ask()` resta
+per le domande di testo della 3 e rifiuta chat e file (`IllegalArgumentException`). Il meta-data del provider di PampAI
+passa da `3` a `4`.
+
+**Uso, lato app.**
+
+```kotlin
+val pampai = AiAssistClient(context)
+val status = pampai.check()                                     // status.files: le capacita' per la prossima domanda
+val plan = status.files?.plan(AiAssistFileInfo("Contratto affitto.pdf", "application/pdf", size, pageCount = 120), viewedPage = 3)
+val entry = AiAssistFileEntry.of(status, plan)                  // il tasto: acceso, o spento con la riga e l'azione
+val file = AiAssistFile("Contratto affitto.pdf", "application/pdf", plan!!.form!!, AiAssistFileSource.descriptor(pfd), plan.pages)
+when (val s = pampai.start(AiAssistRequest(AiAssistTask.answer("Quando scade la disdetta?"), chat = AiAssistChat.New, file = file))) {
+  is AiAssistStart.Started -> pampai.observe(s.ticket).collect { p -> /* p.text, p.fileUse, p.chatId */ }
+  is AiAssistStart.Refused -> mostra(s.error.message())        // e AiAssistFileOffer.forError(s.error) per le proposte
+}
+// La domanda dopo: AiAssistChat.Existing(ticket.chatId), senza file.
+```
+
+- **Avvia, osserva, ferma.** `start` da' il biglietto (`sendId`, `requestId`, `chatId`); `observe` segue la domanda, e
+  **smettere di raccogliere non ferma niente** (la X, il visore chiuso); solo `cancel` (Ferma) manda `assist_cancel`.
+  Un `observe` dopo che l'app e' rinata si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la
+  fine), poi da' l'ultima risposta della chat (`assist_chat`, `last`).
+- **Il `sendId`.** Se la risposta di `assist_ask` si perde, il cliente richiama **una volta** con lo stesso `sendId`:
+  stessa domanda, stessa chat, niente seconda domanda al fornitore.
+- **La guardia dei tempi** somma apertura (60 s) e trasferimento (120 s) del file, la fila (una domanda prima nella
+  stessa chat), la risposta e la grazia (`AiAssistLimits.fileOpenMillis`, `fileStallMillis`, `fileTransferMillis`).
+- **La forma.** `AiAssistFileCapabilities.plan` sceglie **una forma sola**: l'originale se il tipo e' fra
+  `original.types` e sta nel tetto (25 MB, o meno), se no il testo (se il file ne ha), se no niente col motivo. La
+  famiglia «testo» va sempre come testo in UTF-8. Un PDF piu' lungo di quello che il modello legge ha l'intervallo di
+  serie **attorno alla pagina guardata** (`AiAssistPageRange.around`); `withPages` controlla le pagine scelte nel foglio.
+- **La cartella sicura** (`AiAssistFileSource.sensitive`): rifiutata dal `plan`, da `start` e dal provider, prima di
+  creare un indirizzo (`file_sensitive`, solo nell'app: «Aria non legge i file della cartella sicura»).
+- **Il manifest dell'app che manda file:**
+
+```xml
+<provider android:name="dev.antigravity.fluidengine.ai.bridge.assist.AiAssistAttachmentProvider"
+    android:authorities="${applicationId}.ai.attach" android:exported="false" android:grantUriPermissions="true" />
+```
+
+  Senza, `start` con un file lancia un `IllegalStateException` col testo da copiare (un errore per lo sviluppatore).
+
+**L'indirizzo usa e getta** (`content://<app>.ai.attach/f/<gettone>`, 128 bit a caso, non dice niente del file). Legato
+alla sorgente gia' aperta dall'app (un flusso, un descrittore, la voce di uno ZIP col peso `null`); sola lettura al solo
+pacchetto di PampAI; **una lettura sola**, solo dall'uid di PampAI; tubo affidabile (`createReliablePipe`) con
+l'errore che arriva a chi legge; mai un byte oltre il peso dichiarato; impronta SHA-256. Si chiude da solo dopo la
+lettura, a 60 s senza apertura, dopo 15 s fermo, dopo 120 s in tutto; l'app lo chiude alla ricevuta, con Ferma, alla fine
+della domanda; `abort()` per il NAS che cade. La tabella sta solo in memoria: muore con l'app.
+
+**Lato PampAI.**
+
+```kotlin
+val host = AiAssistHost(
+  executor, consents, policy,
+  files = AiAssistFileHost(
+    chats = pampaiChatStore,                                    // la tabella assist_chats (F12)
+    storage = DirectoryAiAssistFileStorage(File(filesDir, "attachments/assist")),
+    pdfPages = pdfBoxPages,                                     // PdfBox con tetti di pagine, memoria e tempo
+    reader = AiAssistContentFileReader(context),
+    models = { caller, chatId -> AiAssistFileCapabilities.forModel(AiFileReading.of(provider, model, catalogue), config.fileTextChars(provider, window), AiFileCost.of(provider, info)) },
+  ),
+)
+```
+
+- **L'ordine dei controlli** (§ 12), prima di aprire un indirizzo e di chiamare l'esecutore: la tabella e il blocco,
+  l'ambito `file`, compito/file/pagina (solo `answer`, un file, una forma, niente pagina), la proprieta' della chat,
+  l'autorita' `<chi chiama>.ai.attach` e il provider **del pacchetto di chi chiama**, tipo/forma/peso/pagine contro le
+  capacita', la forma della chat per il modello della domanda, i sì (app e **file**), PampAI pronta e non al limite.
+- **Il cancello del file** (`AiAssistFileGate`): tetto durante la lettura (`maxBytes + 1` → `file_too_large`, anche col
+  peso sconosciuto), byte in piu' o in meno → `file_changed`, la fine del flusso e `checkError` → `file_unreadable`,
+  il tipo dai primi byte (`AiAssistFileTypes.sniff`) → `file_unsupported`, un testo vuoto → `file_no_text`, il taglio
+  delle pagine di un PDF con `AiAssistPdfPages` (un PDF che fa cadere PdfBox → `file_unreadable`), una scrittura sola.
+- **La chat** nasce **in attesa** e diventa pronta solo quando copia e dati si salvano insieme (`AiAssistChatStore.put`);
+  all'avvio dell'ospite si puliscono attese e temporanei. Il nome segreto (`chatId`, 128 bit) e' legato all'app:
+  d'altri e' come se non ci fosse (`chat_not_found`), un'app bloccata riceve solo `not_authorized`.
+- **La fila**: le domande della stessa chat una dopo l'altra (`chatQueue`, anche per quelle scritte in PampAI), con la
+  riga «Aspetto la domanda di prima». **L'app che muore non ferma la risposta**: finisce e si salva (`last`).
+- **Prima di ogni domanda** l'ospite controlla che il modello di adesso legga la forma della chat
+  (`AiAssistFileChecks.formFor`): `file_needs_text`, `file_no_reader`, `file_pages`. I rimandi (`chat.id` + `files`)
+  solo in tre casi: la copia scaduta, il testo al posto dell'originale, pagine diverse dello stesso PDF.
+- **I 30 giorni dall'ultima domanda**: ogni domanda che da' il file al modello sposta la scadenza; `sweepFiles()` toglie
+  le copie scadute (all'avvio, ad `assist_chat`, e da un lavoro periodico di PampAI). Dopo: `file_expired`.
+- **Gli strumenti**: dall'app **mai** (`tools = none` imposto, `AiAssistChatTurn.origin = app`); il file e' introdotto
+  come dato (`AiAssistChatTurn.intro`). Le domande dei file non diventano voci singole di «Dalle app».
+- **Il registro** (`log`): solo codici e conteggi, mai nomi di file, `chatId` o indirizzi; i `toString` dei dati li
+  nascondono.
+- **L'Activity di passaggio**: `AiAssistChatLink(host).resolve(activity)` da' la chat (se e' dell'app che chiede, dal
+  sistema) o la prima pagina di PampAI, senza dire altro. Azione `dev.antigravity.fluidengine.ai.action.OPEN_ASSIST_CHAT`,
+  extra `dev.antigravity.fluidengine.ai.extra.ASSIST_CHAT`.
+- **Il terzo sì**: `AiAssistConsentStore.fileConsent` / `setFileConsent` (i registri dell'engine lo tengono; un registro
+  di prima risponde «non chiesto»), `AiAssistHost.setFileConsent` (toglierlo ferma le domande dei file in corso),
+  `AiAssistConsent.begin(..., withFile = true)` con la domanda del § 7 e i giorni dalle capacita'.
+
+**Il registro dell'app** (§ 8.5): `AiAssistFileChats.open(context)` (in `noBackupFilesDir`) ricorda quale chat va con
+quale file, per «Riprendi la conversazione». La chiave la da' l'app: un'identita' stabile e una **revisione opaca**,
+confrontata cosi' com'e' (per l'archivio: identita', peso, data e id sul server, non un'impronta del contenuto). Sul disco
+solo impronte col sale; al piu' 200 file; un file con un'altra revisione va in una chat nuova; `forgetChat` quando
+`assist_chat` dice che la chat non c'e' piu'. Provato in `F9p13FileChatsTest`.
+
+**Nella galleria** (`sample`, «Elementi nuovi › Il file ad Aria»): la PampAI di prova del processo `:pampai` parla la 4
+(chat in memoria, copie nella cache, un taglio delle pagine finto, il modello che si cambia dalla sua pagina, l'orologio
+che salta di 31 giorni), ed e' **esportata** nella debug e nella bench (col foglio del sì e l'Activity di passaggio)
+perche' la build di sviluppo di Pampa Archive la raggiunga; la galleria dichiara anche il provider dei file e fa la parte
+dell'app. Le prove: `F9p13AssistFilesTest` (di un capo all'altro, e il provider dei file con Android) e
+`F9p13AssistFilesUiTest` (le scene, le catture in `sample/build/f9p13-pixels/`). **In Robolectric** il tubo di
+`createReliablePipe` è un file temporaneo: chi legge può trovare la fine prima che l'app scriva, e la PampAI di prova
+delle prove legge con pazienza (`F9p1FakePampai.fileReaderForTests`); il tubo vero si prova sul dispositivo.
+
+**La firma di sviluppo (F10.13).** Pampa Archive e' in `AiAssistPolicy.DEFAULT` con `answer` e `file`. Solo in un ospite
+di sviluppo (`AiAssistPolicy.devBuild`) l'elenco `devSigners` fa entrare `dev.pampa.archive.debug` firmata con
+`pampa.jks` (`PampaCertSha256`) anche se l'ospite ha un'altra firma (`AiAssistCallerGate`, `AiAssistSigners`); la
+PampAI vera non lo legge. Nel verso opposto `AiAssistClientConfig.galleryHost()` fa fidare una build di sviluppo
+dell'app della PampAI di prova della galleria (`GalleryDebugCertSha256`: la chiave di debug del PC di Alessio; un'altra
+macchina aggiunge la sua con `extraCertificates`). Una build vera dell'app lo ignora.
+
+**Gli errori** (`AiAssistError`, parole in `AiAssistTexts` coi numeri dalle capacita'): `file_unsupported`,
+`file_too_large` (+ `maxBytes`), `file_pages` (+ `pages`), `file_needs_text`, `file_no_reader`, `file_no_text`,
+`file_unreadable`, `file_changed`, `file_expired`, `chat_not_found`, `consent_required` con `needs = [file]`,
+`needs_update` con `needs = [file]`, e `file_sensitive` solo nell'app. Si riprova solo dopo `file_unreadable` e
+`file_changed` (`retryable`); gli altri chiedono un'azione (`AiAssistFileOffer.forError`).
+
 ## Token, costanti, Defaults
 
 | nome | valore |
@@ -359,6 +497,7 @@ Gli eventi (sul canale e in `assist_poll`) hanno `seq` (da 1, senza buchi) e `ty
   Il `PackageManager` di Robolectric risponde sempre «firme uguali», quindi il confronto vero e' isolato in `compareSignatures`, `protected open`, per poter provare la regola.
 - **L'assistenza (F9.1).** `AiAssistHostTest` (17, JVM col tempo virtuale): pezzi a parole intere al massimo ogni 50 ms e la fine col testo intero; un'app fuori tabella o bloccata, un compito non concesso (`not_authorized`) o sconosciuto (`needs_update`) senza che l'esecutore parta; la pagina senza il sì (`consent_required`, all'esecutore non arriva niente) e la revoca che ferma la domanda in corso; annullare, il tempo massimo all'ora giusta anche con un esecutore che non si ferma, il canale morto; `busy`, `limit_reached` con l'attesa, `too_large`; `not_ready` ripulito; un'eccezione con una chiave che esce come `failed`; chiavi spezzate fra due pezzi ripulite; il tetto della risposta; `assist_poll` solo a chi ha chiesto. `AiAssistClientTest` (13): PampAI assente o vecchia, i pezzi in ordine, `assist_poll`, l'annullamento che arriva all'esecutore, PampAI che tace (tempo + grazia), che muore (`interrupted`), invii persi recuperati (anche l'ultimo), `check`, un ospite dei tool chiamato per sbaglio, niente chiavi in tutto quello che passa. `AiAssistPageTest` (6): i tetti, i caratteri di controllo, solo i quattro campi sul filo. `AiAssistCostTest` (3): il costo del JSON, la negoziazione dei tool che non cambia e (F9.1d) la memoria dell'ospite dopo 48 domande nel limite: tiene solo le domande dell'ultimo minuto per `assist_poll`, poi le voci di «Dalle app». `AiAssistFirstUseTest` (9: F9.1b, F9.1c e `retryable` di F9.1d): la prima volta (`needs` app e app+pagina, niente all'esecutore), il foglio unico coi tre tasti, il «no» ricordato e rimesso, dimenticare che ferma le domande, il tasto spento per ogni stato, «Dalle app» senza le righe della pagina, l'inizio del testo da riscrivere, le fermate salvate e le rifiutate no, `needs` sul filo. `AiAssistR4StatoTest` (R4): le cinque righe della review (nessun «[modello]», nessun nome di persona, modello o fornitore come parola isolata), le frasi fisse degli strumenti con l'icona della loro app, «Uso <app>» col nome controllato, l'inglese, il ragionamento (una frase sola per ragionamento, il riassunto col titolo, la sequenza e la durata), duecento aggiornamenti del riassunto che non riempiono la coda e restano un passo solo, un passo nuovo che non si perde prima dell'invio, la privacy con espressioni isolate (persone, modelli, un tratto di 8 caratteri di una chiave), il motivo con un fornitore tolto intero, un PampAI di prima. `AiStatusPhrasesTest` (`engine-ai`): i nomi veri degli strumenti di PampAI, dell'engine, delle app e dei connettori hanno tutti la loro frase, le frasi giuste per quelli tipici, «Uso <app>», le righe scritte a mano, le 40 frasi del ragionamento (mai una che sembri un errore), la lunghezza (una riga di telefono), il riassunto (inizio, titolo e paragrafi, tetto), la sequenza dei passi. `AiAssistR3Test` (R3): il gettone spezzato in ogni punto di taglio, in due e tre pezzi e un carattere alla volta, anche in una parola oltre il tetto; Bearer e valore in due invii; la chiave tagliata dalla fine; modello e fornitore nelle righe; il titolo della pagina nella cronologia; la revoca mentre la domanda passa da `ready`; PampAI che muore subito dopo l'ultimo invio (l'ultimo stato è la risposta intera); niente «Riprova» dopo una scrittura. Nel sample, con Robolectric: `F9p1AssistBridgeTest` (14: il cancello per firma, uid condiviso e tabella; il ponte vero con la galleria e il suo PampAI finto: pezzi, pagina e sì, blocco, assenza, annullamento, tempi, l'Activity del consenso) e `F9p1AssistUiTest` (3: il chip per TalkBack, la risposta che arriva sfocata, «Riduci movimento»). F9.1b aggiunge il primo uso col foglio vero del PampAI finto, il «no» ricordato, il tasto spento senza PampAI e con l'app bloccata, «Dalle app» (`F9p1AssistBridgeTest`), il tocco che apre il foglio con la pagina e la scena «Senza PampAI» per TalkBack (`F9p1AssistUiTest`). F9.1d aggiunge la misura che aspetta il limite (`F9p1AssistBridgeTest`), lo spazio in fondo che segue la risposta aperta, «non autorizzata» senza «Riprova» e i suggerimenti di vetro, con le catture in `sample/build/f9p1d-pixels/` (`F9p1AssistUiTest`).
 - **Aria e PampAI (F9.11, F9.11b).** `AiAssistAriaTextsTest` (8): in italiano e in inglese i testi dove l'assistente risponde, aspetta, si ferma o dà il permesso dicono Aria e mai PampAI («Aria non è autorizzata per quest'app», «Per mandare la pagina ad Aria serve il tuo sì», col tasto spento senza azioni); quelli sull'app (non c'è, va aggiornata, i tre tasti) dicono PampAI e mai Aria; «Aria non è pronta: apri PampAI…» col tasto «Apri PampAI»; la spiegazione senza lo Store con tutti e due; le tre domande del foglio del sì; nessun «a PampAI» e nessun «a Aria». Nel sample `F9p11AriaTest` (3, Robolectric): le scene della galleria («Chiedi ad Aria…», «Cosa vede Aria», il tasto spento, il foglio del sì, «Può chiedere ad Aria», «Aria si è fermata», «La risposta di Aria», le sezioni dell'indice) senza un testo che mandi qualcosa «a PampAI» o gli dia il permesso; F9.11b: il tasto spento di un'app rifiutata («Aria non è autorizzata per quest'app») e le due righe del permesso in «Gli errori»; le catture in chiaro e in scuro in `sample/build/f9p11-pixels/`.
+- **Il file aperto e una chat (F9.13).** `F9p13FormatTest` (13): ogni messaggio della 4 va e torna, campi ed eventi sconosciuti ignorati, una domanda della 3 letta com'era, `[4,3]` con un ospite 3 da' 3 e `[3]` con un ospite 4 da' 3, le parole coi numeri delle capacita' in italiano e in inglese, le regole di F9.11. `F9p13ClientTest` (9): un ospite 3 da' `needs_update` con **zero indirizzi**; la risposta di `assist_ask` persa recuperata con lo stesso `sendId` (una domanda sola); la X non manda `assist_cancel`, Ferma si'; `observe` si riattacca col poll e poi con `assist_chat`; `plan` riga per riga. `F9p13AttachmentTest` (8): un altro uid, una seconda apertura, dopo 60 s, dopo la ricevuta: rifiutati; la sorgente ferma 15 s chiusa con l'errore che arriva a chi legge; `abort`; mai un byte oltre il peso; un PDF dentro uno ZIP col peso `null`; la cartella sicura; nessun gettone dopo la morte dell'app. `F9p13HostTest` (17): ogni punto dell'ordine dei controlli rifiuta senza aprire l'indirizzo; il cancello; la chat pronta solo col file; la fila; l'app che muore; i 30 giorni; i tre rimandi; il modello che cambia (anche in fila); `tools = none`; la revoca del sì; niente nomi nei log. `F10p13DevSignatureTest` (5): la firma di sviluppo nei due versi. Il rosso: con le guardie tolte una per una (i «mutanti», rapporto di F9.13) le prove cadono.
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo.
 
 ## Dove guardare
@@ -367,6 +506,10 @@ Gli eventi (sul canale e in `assist_poll`) hanno `seq` (da 1, senza buchi) e `ty
 - `.../BridgeProtocol.kt` — formato, costanti, `RemoteCatalog`, `RemotePart`, `RemoteResult`.
 - `.../AiToolClient.kt` — scoperta, disponibilita', le chiamate Binder, `RemoteAvailability`, `RemoteHost`.
 - `.../RemoteTools.kt` — `RemoteToolHost`, `BridgeCalls`, `RemoteTool` (conferma, azioni, lavori lunghi), `RemoteToolSet`.
+- `.../assist/AiAssistFiles.kt`, `AiAssistFileTypes.kt`, `AiAssistFileEntry.kt` — F9.13: le capacita', `plan`, il biglietto, i tipi, il tasto e le proposte.
+- `.../assist/AiAssistAttachment.kt` — F9.13: la sorgente, il provider dei file dell'app, il registro dei gettoni.
+- `.../assist/AiAssistChats.kt`, `AiAssistChatLink.kt` — F9.13: il registro delle chat, lo spazio delle copie, il cancello del file, la fila, l'Activity di passaggio.
+- `.../assist/AiAssistSigners.kt` — F10.13: le impronte dei certificati.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
 - `sample/src/testDebug/.../AiToolHostProviderGuardTest.kt` — l'unico esempio eseguibile di una sottoclasse (il sample non espone tool veri).
 

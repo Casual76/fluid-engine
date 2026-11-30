@@ -172,4 +172,9 @@ class FluidEnglishStringsTest {
     assertTrue(FluidAiSettingsStrings().keyPlaceholderKeep.length <= 28)
     assertTrue(FluidAiSettingsStrings.english().keyPlaceholderKeep.length <= 28)
   }
+
+  @Test
+  fun `F9_13 - le parole del file ad Aria hanno la loro versione inglese`() {
+    assertTranslated("FluidAssistFileStrings", dev.antigravity.fluidengine.aiui.chat.FluidAssistFileStrings(), dev.antigravity.fluidengine.aiui.chat.FluidAssistFileStrings.english(), neutral = emptySet())
+  }
 }

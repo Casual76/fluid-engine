@@ -91,6 +91,23 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val context: Context get()` — Il contesto della pagina, per chi costruisce l'oggetto da condividere.
 - `@Composable fun rememberFluidShareImageRenderer(): FluidShareImageRenderer` — Il renderer delle immagini da condividere per questa pagina (vedi [FluidShareImageRenderer]).
 
+## `engine-ui/ui/fluid/share/FluidOpenWith.kt`
+
+- `enum class FluidOpenResult` — F8.30 · Come è finita un'apertura in un'altra app ([FluidOpenWith]).
+- `object FluidOpenWith` — F8.30 · **Aprire un file in un'altra app**, in un posto solo: «Apri con…» (chiede sempre) e «Apri nell'app predefinita» (l'app che Android usa per quel tipo). Lo usano il foglio di condivisione ([FluidShareActions.openInDefaultApp]), il menu del file del visore (`engine-viewer`) e l'archivio (`engine-viewer-archive`); un'app lo usa per i suoi «Apri con…».
+  - `const val NoOtherAppNotice: String` — L'avviso di serie quando nessun'altra app apre il file.
+  - `const val NoOtherAppNotificationId: String` — F8.30b · L'`id` della notifica dell'avviso ([noOtherAppNotification]): sempre lo stesso, così due tocchi di fila non mettono in coda due card uguali (la coda delle notifiche toglie i doppioni finché la prima è in coda o a vista).
+  - `fun viewIntent(uri: Uri, mimeType: String?, label: CharSequence? = null): Intent` — `ACTION_VIEW` su [uri] col tipo [mimeType] (se manca, ogni tipo), col permesso di lettura e il `ClipData`. Pura.
+  - `fun ownComponents(context: Context, view: Intent): List<ComponentName>` — Le attività di **questa** app che aprirebbero [view]: quelle da togliere dal selettore.
+  - `fun otherApps(context: Context, view: Intent): List<ComponentName>` — Le attività delle **altre** app che aprono [view] (quelle che il selettore mostrerebbe).
+  - `fun chooserIntent(context: Context, view: Intent, title: CharSequence? = null): Intent?` — L'intent di «Apri con…» per [view]: il selettore di Android senza le attività di questa app, col permesso di lettura. Null se nessun'altra app apre il file (allora l'avviso, mai un selettore vuoto).
+  - `fun defaultAppIntent(context: Context, view: Intent, title: CharSequence? = null): Intent?` — L'intent di «Apri nell'app predefinita» per [view]: - questa app non apre quel tipo: [view] com'è (Android usa l'app di serie, o chiede quale con «Sempre»); - la predefinita è un'altra app: [view] diretto a lei; - la predefinita è questa app, o non c'è una scelta: il selettore senza questa app ([chooserIntent]).
+  - `fun openWith(context: Context, uri: Uri, mimeType: String?, title: CharSequence? = null, onNoOtherApp: () -> Unit = { showNoOtherApp(context) }): FluidOpenResult` — **«Apri con…»**: il selettore di Android su [uri] senza questa app. Se nessun'altra app apre il file, [onNoOtherApp] (di serie il `Toast` con [NoOtherAppNotice]) e nessun intent.
+  - `fun openInDefaultApp(context: Context, uri: Uri, mimeType: String?, title: CharSequence? = null, onNoOtherApp: () -> Unit = { showNoOtherApp(context) }): FluidOpenResult` — **«Apri nell'app predefinita»** su [uri] ([defaultAppIntent]): mai questa app. Se nessun'altra app apre il file, [onNoOtherApp] e nessun intent.
+  - `fun showNoOtherApp(context: Context, text: CharSequence = NoOtherAppNotice)` — Il ripiego dell'avviso, quando non c'è una pagina dell'engine con la sua notifica (fuori da Compose, o un'app senza `FluidNotificationHost`): un `Toast` breve con [text]. Dentro una pagina vale [rememberFluidNoOtherAppNotice].
+  - `fun noOtherAppNotification(text: String = NoOtherAppNotice, detail: String? = null): FluidNotification` — F8.30b · L'avviso come notifica dell'engine (la card di vetro di `FluidNotificationHost`): col nome del file ([detail]) come titolo e [text] sotto; senza nome, solo [text]. Tono `Info`: non è un errore, è una cosa da sapere.
+- `@Composable fun rememberFluidNoOtherAppNotice(text: String = FluidOpenWith.NoOtherAppNotice): (detail: String?) -> Unit` — F8.30b · **L'avviso «Nessun'altra app …» con l'avviso dell'engine**: una funzione da passare come `onNoOtherApp` a [FluidOpenWith] o a [FluidShareActions.openInDefaultApp]. Se la pagina ha la notifica dell'engine (`LocalFluidNotificationHostState`, montata alla radice con `FluidNotificationHost`), l'avviso è la card di vetro che scende dalla cima ([FluidOpenWith.noOtherAppNotification]);
+
 ## `engine-ui/ui/fluid/share/FluidPrepareCopy.kt`
 
 - `class FluidCopyFormat(val key: String, val title: String)` — Un formato fra cui scegliere («Originale», «JPEG piu' leggero», «PDF»).
@@ -139,8 +156,9 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `object FluidShareActions` — Azioni pronte per il foglio di condivisione ([FluidShareSheet], parametro `actions`).
   - `const val OpenInDefaultAppId: String` — L'`id` di [openInDefaultApp], anche per i tag di prova ([FluidShareSheetTags.action]).
-  - `fun openInDefaultApp(context: Context, title: String = "Apri nell'app predefinita", icon: ImageVector = FluidIcons.OpenInNew): FluidShareAction` — F8.27 · **«Apri nell'app predefinita»** (la scelta di Alessio del 28/11 per il foglio del visore): il file nell'app che Android usa di serie per quel tipo (`ACTION_VIEW` sull'Uri e sul tipo, col permesso di lettura). Se non c'è un'app di serie, Android chiede quale usare (e se l'utente ne sceglie una «Sempre», la prossima volta va lì); se nessuna app apre quel tipo, Android lo dice nel suo foglio.
-  - `fun defaultAppIntent(item: FluidShareItem): Intent?` — L'intent di [openInDefaultApp] per [item], o null se l'oggetto non ha un file. Puro, per le prove.
+  - `fun openInDefaultApp(context: Context, title: String = "Apri nell'app predefinita", icon: ImageVector = FluidIcons.OpenInNew, noOtherApp: String = FluidOpenWith.NoOtherAppNotice, onNoOtherApp: ((FluidShareItem) -> Unit)? = null): FluidShareAction` — F8.27 · **«Apri nell'app predefinita»** (la scelta di Alessio del 28/11 per il foglio del visore): il file nell'app che Android usa di serie per quel tipo (`ACTION_VIEW` sull'Uri e sul tipo, col permesso di lettura). Se non c'è un'app di serie, Android chiede quale usare (e se l'utente ne sceglie una «Sempre», la prossima volta va lì). «Apri con…» (che chiede sempre) resta nel menu del file del visore.
+  - `fun defaultAppIntent(item: FluidShareItem): Intent?` — L'`ACTION_VIEW` di [openInDefaultApp] per [item], così com'è, o null se l'oggetto non ha un file. Puro, per le prove: **non toglie questa app**. Per partire senza di lei serve [defaultAppIntent] col `Context`.
+  - `fun defaultAppIntent(context: Context, item: FluidShareItem): Intent?` — F8.30 · L'intent che «Apri nell'app predefinita» fa partire per [item], senza questa app ([FluidOpenWith.defaultAppIntent]): l'`ACTION_VIEW` (verso l'app di serie quando è un'altra), o il selettore di Android senza questa app. Null se l'oggetto non ha un file o se nessun'altra app lo apre.
 
 ## `engine-ui/ui/fluid/share/FluidShareFiles.kt`
 

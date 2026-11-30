@@ -340,9 +340,16 @@ pezzo). Le barre (`FluidToolbarGroupPiece`, in alto e in basso, indietro e Chiud
   ombra salgono insieme (i canali della comparsa morbida), a metà a ~90 ms con la sagoma a ~0,82; le icone entrano lì,
   sfocate e **alla loro misura**, con lo scambio di R7 (opache da ~110 ms, nitide a ~300, ferme a ~345:
   `GlassPieceContentRole.Center`);
-- **chi se ne va da solo si stringe appena verso il centro** (`PlaneCenterDisappearScale`, 0,85) e svanisce in
-  `PlaneCenterDisappearMillis` (300 ms): vetro, luce e ombra insieme (`GlassPlaneCenterDisappearCurve`), le icone sfocate
-  via nei primi ~200 ms stringendosi a 0,9. Nessun vetro vuoto fermo, nessun ultimo salto;
+- **chi se ne va da solo si stringe verso il centro** fino a `PlaneCenterDisappearScale` (0,7: l'entrata vista al
+  contrario, scelta di Alessio in M3c2; fino a M3c 0,85) e svanisce in `PlaneCenterDisappearMillis` (300 ms): vetro, luce
+  e ombra insieme (`GlassPlaneCenterDisappearCurve`), e le icone **insieme al vetro**, sfocate e via a ~150 ms stringendosi
+  a 0,9 (`GlassPieceCenterExitMillis`, M3c2; fino a M3c coi tempi di R7, ~200 ms). Nessun vetro vuoto fermo, nessun ultimo
+  salto. **La sagoma si stringe col suo vetro** (M3c): fa verso 0,7 la stessa parte della corsa che il vetro ha fatto
+  verso lo zero (`planeCenterExitDone`), e il vetro comincia a spegnersi dal primo fotogramma: ~0,6 a 72 ms (sagoma ~0,89),
+  ~0,3 a 120 (~0,80), ~0,2 a 144 (~0,77), niente a ~260 (0,7). Fino a M3b la sagoma (con la molla) era quasi ferma a
+  ~0,88 dopo ~110 ms mentre il vetro era ancora a metà, e sul Tab S9, nello zoom di una card, la pagina che passava sotto
+  la barra a ~145 ms lo faceva sparire in uno o due fotogrammi («vetro sì, vetro no»). Un'uscita che riparte a metà (un
+  altro cambio nella barra) finisce allo stesso capo, 0,7 del riposo di prima;
 - **chi se ne va dopo essere stato toccato** (il click arriva al rilascio: il vetro mostra ancora la pressione, sopra la
   soglia della luce del dito) esce come il «play» di Apple, con la lente di sempre: lo decide il conducente alla partenza
   del viaggio (`fluidGlassWithPlayExits`);

@@ -338,7 +338,7 @@ aggiungono base URL, header e campi extra (`providerFields`) e, se serve, riscri
 - **`OpenRouterRouting`** (4.0, F9.10d; scelta di Alessio 4 B), il parametro `routing` del costruttore: `RELIABLE` (di serie) non manda `provider.sort`, e OpenRouter sceglie da se' (per le richieste
   con gli strumenti ordina i fornitori per qualita' delle chiamate, Auto Exacto, e bilancia il carico); `CHEAPEST` manda `provider.sort: "price"`, come faceva sempre l'engine fino alla 4.0.
   Senza niente da chiedere (politica dell'account e piu' affidabile) l'oggetto `provider` non parte.
-- Documenti: parte `file` (`fileParts = true`) + plugin `file-parser` con motore `pdf-text` (gratuito; per le scansioni ci pensa l'app con le immagini). Ricerca web: plugin `web` con `webSearchMaxResults`. I due plugin possono stare insieme.
+- Documenti: parte `file` (`fileParts = true`) + plugin `file-parser` con motore `pdf-text` (gratuito; per le scansioni ci pensa l'app con le immagini). F9.13: con `ChatRequest.pdfEngine = native` (un modello che legge i file cosi' come sono, `ModelInfo.fileInput`) il motore e' `native`: Claude e Gemini leggono anche le immagini dentro il PDF. Ricerca web: plugin `web` con `webSearchMaxResults`. I due plugin possono stare insieme.
 - `OpenRouterProvider.keyInfo()` -> `OpenRouterKeyInfo` (etichetta, limite e residuo in dollari, uso totale e giornaliero, `isFreeTier`): per la scheda delle impostazioni.
 - Le trascrizioni viaggiano in **JSON base64** su `/audio/transcriptions`; il suggerimento di vocabolario (`TranscribeOptions.prompt`) **non viene mandato**.
 
@@ -413,6 +413,14 @@ Gemini e' multimodale per intero; OpenRouter legge i documenti di chiunque col s
 **Comportamento.** Il nome e' di visione se contiene uno di: `vision`, `llama-4`, `scout`, `maverick`, `gemini`, `gpt-4o`, `gpt-5`, `claude`, `pixtral`, `qwen-vl`, `qwen3-vl`, `vl-`.
 
 **Trappole.** Un catalogo vecchio di un modello rinominato fa cadere nell'euristica: un PDF puo' arrivare a un modello che non lo legge (OpenRouter: lo legge il parser, quindi va bene; Groq: `attachmentFallback` o riga «non leggibile»).
+
+## Cosa legge ogni modello: `AiFileReading`, `AiFileTokens`, `AiFileCost` (4.0, F9.13)
+
+- `AiFileReading.of(provider, model, catalogue, visionHelper, officeVerified)`: i tipi letti cosi' come sono (`nativeTypes`), le pagine di un PDF, il tetto di un originale, se e' un router. Gemini: PDF (1.000 pagine) e foto, Office solo dopo la prova (`officeVerified`), 14 MB in linea (prudente, da verificare). OpenRouter: il PDF solo se il catalogo dice `file` (`ModelInfo.fileInput`, letto da `architecture.input_modalities`), 600 pagine per Claude (100 coi modelli da 200.000), 1.000 per Gemini, 100 per gli altri; le foto solo se il catalogo dice `image`. Groq: mai PDF, le foto coi modelli che vedono. Un router (`openrouter/…`): niente, le foto solo col «Supporto visivo». Senza catalogo: il caso prudente, niente.
+- `AiFileTokens.estimate(original, mime, pages, chars, provider, model)`: testo = caratteri / 4; PDF su Gemini 258 a pagina (560 coi Gemini 3), su Claude 2.250, altrove 1.500; foto 1.800 (1.120 su Gemini 3). `part(...)` pesa una parte della storia (un PDF col parser di OpenRouter 800 a pagina, su Groq il testo dell'app, al piu' 3.000). `corrected(promptTokens, restEstimate)` dopo la prima domanda.
+- `AiModelCost` (F9.12 e F9.13, **in un posto solo**): la domanda tipica (6.000 gettoni in ingresso, 600 in uscita) e
+  `centsPerQuestion(model)`; la usano `FluidModelWords.cost` di `engine-ai-ui` e il segno dei file.
+- `AiFileCost.of(provider, model)`: `free`, `low`, `medium`, `high` (la domanda tipica di F9.12: 6.000 in ingresso, 600 in uscita), mai nomi o prezzi.
 
 ## `OpenRouterCatalog`
 

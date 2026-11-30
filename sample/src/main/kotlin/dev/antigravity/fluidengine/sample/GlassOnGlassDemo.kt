@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +29,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
-import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
@@ -43,7 +41,6 @@ import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.glassContainer
 import dev.antigravity.fluidengine.ui.fluid.glassMaterialSource
-import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.glassSurface
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
@@ -105,7 +102,7 @@ internal fun GlassOnGlassStage(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         FluidGlassButton(text = "Attiva", onClick = {}, backdrop = stage)
-        BlankGlassPill(stage, Modifier.testTag("stage-blank-pill"))
+        StageGlassButton("Annulla", stage, Modifier.testTag("stage-blank-pill"))
         FluidGlassIconButton(onClick = {}, backdrop = stage) {
           FluidIcon(FluidIcons.Filled.Star, contentDescription = "Preferito")
         }
@@ -140,7 +137,7 @@ internal fun GlassOnGlassStage(modifier: Modifier = Modifier) {
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        BlankGlassPill(stage, Modifier.align(Alignment.CenterEnd))
+        StageGlassButton("Apri", stage, Modifier.align(Alignment.CenterEnd))
       }
     }
   }
@@ -153,7 +150,7 @@ internal fun GlassOnGlassStage(modifier: Modifier = Modifier) {
  * fanno le librerie di sfocatura che copiano il fondo. L'engine non lo puo' trovare da solo (non e'
  * un suo nodo di vetro), quindi il pannello lo pubblica con `glassMaterialSource` e il contenuto
  * dichiara di starci sopra con `glassContainer`: e' la strada documentata per Fluidify e simili.
- * Il tasto vuoto riceve il palco, come sempre, e deve venire sfocato quanto il pannello.
+ * Il tasto riceve il palco, come sempre, e deve venire sfocato quanto il pannello.
  */
 @Composable
 internal fun ForeignPaneStage(modifier: Modifier = Modifier) {
@@ -201,22 +198,20 @@ internal fun ForeignPaneStage(modifier: Modifier = Modifier) {
           style = MaterialTheme.typography.bodyMedium,
           modifier = Modifier.weight(1f),
         )
-        BlankGlassPill(stage, Modifier.testTag("foreign-blank-pill"))
+        StageGlassButton("Apri", stage, Modifier.testTag("foreign-blank-pill"))
       }
     }
   }
 }
 
 /**
- * Un tasto di vetro senza niente sopra: il punto dove il fondo si misura senza un'etichetta in mezzo.
+ * Un tasto di vetro dei palchi, che riceve [backdrop] come lo scrivono le app. Fino alla R10 era una capsula vuota (il
+ * punto dove il fondo si misurava senza un'etichetta in mezzo, per le prime sessioni del vetro): sul Tab S9 sembrava un
+ * tasto rotto (turno A del 29/11). Ora ha la sua scritta, e il vetro accanto alla scritta si guarda lo stesso.
  */
 @Composable
-internal fun BlankGlassPill(backdrop: GlassBackdropState, modifier: Modifier = Modifier) {
-  Box(
-    modifier = modifier
-      .size(width = 88.dp, height = 44.dp)
-      .glassControlSurface(backdrop = backdrop, shape = FluidCapsuleShape),
-  )
+internal fun StageGlassButton(text: String, backdrop: GlassBackdropState, modifier: Modifier = Modifier) {
+  FluidGlassButton(text = text, onClick = {}, modifier = modifier, backdrop = backdrop)
 }
 
 /**

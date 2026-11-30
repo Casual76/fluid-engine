@@ -14,6 +14,7 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | aprire una lista di file nel visore, con i ripieghi | `rememberFluidViewerFiles(files, openWith, share, media)` e `FluidFileViewer(count = files.count, content = files::content)` |
 | aprire un file solo, fuori da Compose | `file.open(context)` → `FluidViewerDocument` (da chiudere) |
 | un PDF | `FluidPdfPageSource.open(context, uri)` → `FluidViewerContent.Pages(source)`; `close()` quando la pagina esce |
+| un PDF con testo, collegamenti, indice, password, moduli e proprietà, aperto in un processo isolato | `engine-viewer-pdf` ([`viewer-pdf.md`](viewer-pdf.md)): si registra da solo e passa davanti a `FluidPdfPageSource` |
 | un file di testo o di codice | `fluidReadTextFile(context, uri, nome)` → `FluidTextDocument` (o `null` se è binario) → `FluidViewerContent.Text(doc)` |
 | i colori di sintassi di righe che ho già | `FluidSyntax.highlight(righe, lingua)` o, a pezzi, `FluidSyntax.highlighter(lingua)` con gli stati |
 | una GIF o una WebP animata | `FluidDecodedImage.decode(context, uri)` → `image.content(nome)` |
@@ -47,10 +48,10 @@ Le immagini **senza un decodificatore della piattaforma** (SVG, TIFF, PSD, RAW) 
 1. **Un eseguibile resta sconosciuto**, sempre, prima di chiedere alle famiglie: non se ne legge un byte, nemmeno con un MIME da documento. Una famiglia non può nemmeno *dichiarare* un'estensione, un MIME o un `kind` da eseguibile: il tipo rifiuta di nascere.
 2. **I candidati**: i tipi delle famiglie e il preset di serie, con la forza del riconoscimento. Una voce del pacchetto ZIP vale più dei primi byte (4 KiB), che valgono più dell'estensione, che vale più del MIME. Così un `.zip` che contiene `word/document.xml` è un Word, e un `.docx` rotto si scopre ZIP. Un preset di serie confermato dai primi byte vale quanto una firma.
 3. **L'ordine**: per forza, poi per `priority`; a parità vince il preset di serie, poi l'ordine di `id`. Un tipo di famiglia batte la tabella «noti ma senza decodificatore». Un preset di serie che apre già il tipo resta davanti: l'HEIC di `graphics` ha priorità −10 e parte solo se `ImageDecoder` fallisce; per sostituire il preset di serie una famiglia dichiara una priorità positiva (i dati, 10: il CSV come tabella).
-4. **Si prova in ordine**: un `open` che dà `null` o un'eccezione passa al candidato dopo, e la prima eccezione resta come motivo (un'eccezione qualunque vale «file rotto», un `OutOfMemoryError` «troppo grande»).
+4. **Si prova in ordine**: un `open` che dà `null` o un'eccezione passa al candidato dopo, e la prima eccezione resta come motivo (un'eccezione qualunque vale «file rotto», un `OutOfMemoryError` «troppo grande»). **F8.31:** una `FluidViewerException` con la frase per la persona (`notice`) **ferma il giro** lì e lo sconosciuto mostra la frase: una famiglia sicura del tipo dice così che nessun altro deve aprire il file (il PDF che ha fatto cadere il motore isolato non passa al `PdfRenderer` dentro l'app).
 5. **Il ripiego** è lo sconosciuto col motivo e «Apri con…».
 
-**La sorgente**, `FluidViewerSource`: un `Uri` (`of(context, uri, name, …)`), un file dell'app (`of(file, …)`) o un flusso (`of(name, cacheDir, …) { … }`). `open()` dà un flusso nuovo dall'inizio; `seekable()` un descrittore, e una sorgente che non si può spostare (una pipe) si copia **una volta** in cache (al più 512 MB, `FluidViewerOptions.sourceMaxCopyBytes`). La copia sparisce alla chiusura, anche dopo un annullamento o un errore a metà; il documento aperto possiede la sua sorgente e la chiude con sé.
+**La sorgente**, `FluidViewerSource`: un `Uri` (`of(context, uri, name, …)`), un file dell'app (`of(file, …)`) o un flusso (`of(name, cacheDir, …) { … }`). `open()` dà un flusso nuovo dall'inizio; `seekable()` un descrittore, e una sorgente che non si può spostare (una pipe) si copia **una volta** in cache (al più 512 MB, `FluidViewerOptions.sourceMaxCopyBytes`). La copia sparisce alla chiusura, anche dopo un annullamento o un errore a metà; il documento aperto possiede la sua sorgente e la chiude con sé. **La data** (F8.33): `modifiedAtMillis()` dice quando il file è stato cambiato, se si sa (un file dal disco, un `content://` dalla colonna `last_modified` del provider; un flusso no): con `sizeBytes` serve a riconoscere lo stesso file a una ripresa (l'impronta degli archivi, [viewer-famiglie](viewer-famiglie.md)).
 
 **I file dentro i file.** Un archivio, una mail o un EPUB aprono le loro voci con `FluidViewerRegistry.open(request.context, FluidViewerSource.of(…), request.options, …)`: un PDF dentro uno ZIP usa il preset PDF, un DOCX allegato usa Office se c'è.
 
@@ -121,14 +122,18 @@ FluidFileViewer(count = files.count, content = files::content, info = { i -> Inf
 
 ## PDF: `FluidPdfPageSource`
 
-Il `PdfRenderer` della piattaforma; `androidx.pdf` è in alfa e non si usa.
+Il `PdfRenderer` della piattaforma; `androidx.pdf` è in alfa e non si usa. Disegna le pagine e basta, dentro il processo
+dell'app: niente testo, collegamenti, indice, password, moduli né annotazioni. **Con `engine-viewer-pdf` (F8.31)** i PDF
+passano a PDFium in un processo isolato, con tutto questo ([`viewer-pdf.md`](viewer-pdf.md)); questa sorgente resta il
+ripiego dove il motore isolato non c'è.
 
 - **Una pagina alla volta, su un thread solo.** `PdfRenderer` non è thread-safe e tiene aperta una pagina per volta (aprirne una seconda è un `IllegalStateException`). Ogni accesso passa da un esecutore a un thread (`FluidPdf`), in ordine; le chiamate del preset arrivano dal thread principale e aspettano il loro turno senza bloccarlo.
 - **Le cache**: 4 pagine intere al più, e al più 64 MB; 32 **anteprime** a lato lungo 256 px (`preview(i)`, e ogni `render` con un lato lungo entro 256 px), per lo scorrimento e il foglio delle miniature. Una pagina uscita dalla cache non si ricicla (il preset potrebbe ancora disegnarla).
 - `size(i)` è **in punti PDF** (1/72 di pollice), per il rapporto d'aspetto e per scegliere i pixel; `render(i, target)` dà una bitmap su **fondo bianco** (la carta: una pagina è trasparente dove non ha inchiostro), ridotta se supera 12 MP.
 - **Il descrittore deve essere ricercabile.** Da un `Uri` che dà una pipe o un flusso, `open(context, uri)` copia il file nella cache dell'app (al più 512 MB, interrompibile) e cancella la copia alla chiusura.
 - **Annullare** una chiamata in coda la toglie prima che apra la pagina; una resa già cominciata finisce (una pagina non si interrompe a metà), si chiude e va in cache. **`close()`** chiude il documento sul suo thread dopo la resa in corso, poi il descrittore e la copia; le chiamate dopo la chiusura sono annullate.
-- **Gli errori** sono `FluidViewerException`: `Corrupt` (non è un PDF, o è rotto), `Protected` (password: il renderer della piattaforma non le chiede), `Unreadable`, `TooLarge`.
+- **Gli errori** sono `FluidViewerException`: `Corrupt` (non è un PDF, o è rotto), `Protected` (password: il renderer della piattaforma non le chiede; `engine-viewer-pdf` sì), `Unreadable`, `TooLarge`.
+- **F8.31, la coda prestata.** Il nucleo di questa sorgente (un thread solo, le cache, le quote del visore, la pagina per lo schermo) lo usa anche il PDF di `engine-viewer-pdf`, con `FluidPageRenderer` (riservato ai moduli dell'engine).
 - **F8.18, la pagina per lo schermo.** Quando la chiede il preset delle pagine (`FluidPageDisplay` nel contesto della chiamata), la pagina resa passa nella memoria grafica (`Bitmap.Config.HARDWARE`) sul thread del PDF: il primo disegno non carica la texture dentro il fotogramma del RenderThread, e a 120 Hz non c'è lo scatto all'arrivo di ogni pagina. Ha la sua voce in cache; la stampa, la condivisione e chi chiama `render` senza quel contesto ricevono la bitmap normale, che si legge e si disegna in un `Canvas` software. La prenotazione della resa conta già le due copie (8 byte per pixel), e la copia software si ricicla subito. **F8.18b: solo sui dispositivi più deboli**, secondo la fascia che il vetro calcola già (`FluidGlassResources.viewerHardwarePages`, letta a ogni pagina): accese se la riga di memoria non è Piena, se il vetro è sceso a Protetto o (F7.26) se la GPU non è di punta (il Galaxy S22, le serie A, un SoC sconosciuto che non ha ancora retto il Pieno), spente sui dispositivi alti come il Tab S9 e il Galaxy S25 (la regola e il suo limite sono in [`../componenti/visori.md`](../componenti/visori.md), «Il bilancio dei documenti grandi»). `FluidPdfPageSource.hardwareDisplay` (null di serie) le forza accese o spente, solo per le prove di confronto sul dispositivo. **F7.22, la misura:** spente, sul Tab S9 ogni pagina nitida (975 × 1380) si carica dentro un fotogramma del RenderThread in 2,6–7,0 ms (i tre buffer nascondono il picco); accese, il lavoro va sul thread del PDF (2,1 ms di media). Se accenderle anche sui dispositivi alti lo decide Alessio.
 - **F8.18, le misure** tenute sono 256 (prima 64): un documento di migliaia di pagine si percorre avanti e indietro con la maniglia senza riaprire le pagine per misurarle.
 
@@ -304,3 +309,30 @@ Il processo condivide le quote `THUMBNAILS` e `VIEWER` con gli altri moduli Flui
 Per una tessera visibile usare `rememberFluidFileThumbnail`. Per scaldare la cache fuori schermo usare `FluidFileThumbnails.prefetch(context, file, sizePx, look)`. Per una pagina vicina usare `FluidPdfPageSource.prefetch(index)`. Le due preparazioni sono sospendibili e seguono il permesso di prefetch del processo. Il PDF ha un solo render simultaneo per processo. Le miniature hanno da uno a tre posti. La vecchia chiamata `load` continua a consegnare la miniatura. Se il processo ha esaurito anche il margine per l'icona, può segnalare `FluidViewerException(TooLarge)`. Il Composable lascia libera la tessera.
 
 Il lettore Compose rilascia la propria quota all'uscita. Per le API che espongono direttamente una bitmap o un drawable senza un metodo di chiusura il credito segue la raggiungibilità dell'oggetto Android. Una collezione che conserva ogni immagine conserva anche quella memoria. Nei processi secondari che aprono esclusivamente file o descrittori e non inizializzano AndroidX Startup, chiamare prima `FluidGlassResources.get(context)`.
+
+## Il testo per Aria: `FluidViewerText` (4.0, F9.13)
+
+La forma `text` di un file per Aria (il contratto in [ai-bridge.md](ai-bridge.md), «Il file aperto e una chat»), estratta
+dai visori: sempre UTF-8, si ferma a `maxChars` e lo dice (`FluidViewerTextResult.truncated`, `totalChars`), rifiuta la
+cartella sicura **prima** di leggere un byte (`sensitive`), e un file rovinato da' un errore senza far cadere l'app
+(`FluidViewerTextException` con `FluidViewerTextFailure`: `Sensitive`, `Unsupported`, `Damaged`, `NoText`).
+
+```kotlin
+val text = FluidViewerText.extract(stream, mime, ext, maxChars = caps.text.chars, sensitive = inVault,
+  extractors = FluidViewerText.builtIn + FluidOfficeText + FluidDataText)     // le famiglie che l'app ha
+val pdf = FluidViewerText.pdf(context, uri, pages = 41..80, maxChars = caps.text.chars, ocr = leggiTesto)
+```
+
+- **Di serie** (`builtIn`): la famiglia «testo» (testo, codice, Markdown, JSON, CSV, XML…, decodificata con
+  `FluidTextDecoder`: il BOM, il charset dichiarato, la stima; UTF-16 e Latin-1 diventano UTF-8) e la mail EML (da, a,
+  data, oggetto e il testo, senza gli allegati della mail).
+- **Le famiglie** aggiungono il loro estrattore (`FluidViewerTextExtractor`): Word, fogli, presentazioni, OpenDocument e
+  RTF in `engine-viewer-office` (`FluidOfficeText`), EPUB in `engine-viewer-data` (`FluidDataText`).
+- **Il PDF a pagine**, coi segni «[Pagina 41]» (`pageMark`): prima il **testo vero** da un `FluidPdfTextProvider` (F8.31,
+  `engine-viewer-pdf`, trovato da solo con `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`),
+  poi, se non c'e' o la pagina e' una scansione, le pagine di «Leggi testo» (`ocr`, un `FluidPdfTextSource`). Senza tutti e
+  due: `NoText`, e il tasto del visore propone «Leggi testo». Passato il tetto non si leggono altre pagine: `pages` sono
+  quelle lette davvero e `totalChars` e' `null`.
+
+Provato in `F9p13ViewerTextTest` (Robolectric): le codifiche, la mail, il PDF dal testo vero e da «Leggi testo», le pagine
+scelte coi segni, il tetto, la cartella sicura, il tipo senza testo, il file rovinato.

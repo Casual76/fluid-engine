@@ -138,18 +138,26 @@ data class FluidLabels(
   val chartLoading: String = "Caricamento del grafico",
   /** La descrizione di una ciambella: `%1$d` e' il numero di parti. Segue [chartLargest]. */
   val chartDonutSummary: String = "Ripartizione in %1\$d parti.",
+  /** La stessa con una parte sola (F8.35c: prima «1 parti»): `%1$d` e' 1. */
+  val chartDonutSummaryOne: String = "Ripartizione in %1\$d parte.",
   /** La parte piu' grande di una ripartizione: `%1$s` etichetta, `%2$s` percentuale. */
   val chartLargest: String = "La più grande: %1\$s, %2\$s.",
   /** La descrizione di un grafico a barre: `%1$d` e' il numero di voci. */
   val chartBarsSummary: String = "Grafico a barre, %1\$d voci.",
+  /** La stessa con una voce sola (F8.35c: prima «1 voci»): `%1$d` e' 1. */
+  val chartBarsSummaryOne: String = "Grafico a barre, %1\$d voce.",
   /** La descrizione di un grafico a barre impilate: `%1$d` e' il numero di voci. */
   val chartStackedSummary: String = "Grafico a barre impilate, %1\$d voci.",
+  /** La stessa con una voce sola: `%1$d` e' 1. */
+  val chartStackedSummaryOne: String = "Grafico a barre impilate, %1\$d voce.",
   /** Il numero di serie, aggiunto quando sono piu' d'una: `%1$d`. */
   val chartSeriesCount: String = "%1\$d serie.",
   /** La voce con il valore piu' alto: `%1$s` etichetta, `%2$s` valore. */
   val chartHighest: String = "Il valore più alto: %1\$s, %2\$s.",
   /** La descrizione di un andamento: `%1$d` punti, `%2$s` la prima etichetta, `%3$s` l'ultima. */
   val chartLineSummary: String = "Andamento, %1\$d punti, da %2\$s a %3\$s.",
+  /** Un andamento con un punto solo (F8.35c: prima «1 punti, da 1 mar a 1 mar»): `%1$d` e' 1, `%2$s` l'etichetta. */
+  val chartLineSummaryOne: String = "Andamento, %1\$d punto, %2\$s.",
   /** Il minimo e il massimo di un andamento: `%1$s` e `%2$s`. */
   val chartRange: String = "Minimo %1\$s, massimo %2\$s.",
   /** Il denominatore o la scala dichiarati da chi chiama: `%1$s`. */
@@ -336,12 +344,16 @@ data class FluidLabels(
       chartOther = "Other",
       chartLoading = "Loading chart",
       chartDonutSummary = "Breakdown in %1\$d parts.",
+      chartDonutSummaryOne = "Breakdown in %1\$d part.",
       chartLargest = "The largest: %1\$s, %2\$s.",
       chartBarsSummary = "Bar chart, %1\$d items.",
+      chartBarsSummaryOne = "Bar chart, %1\$d item.",
       chartStackedSummary = "Stacked bar chart, %1\$d items.",
+      chartStackedSummaryOne = "Stacked bar chart, %1\$d item.",
       chartSeriesCount = "%1\$d series.",
       chartHighest = "Highest value: %1\$s, %2\$s.",
       chartLineSummary = "Trend, %1\$d points, from %2\$s to %3\$s.",
+      chartLineSummaryOne = "Trend, %1\$d point, %2\$s.",
       chartRange = "Minimum %1\$s, maximum %2\$s.",
       chartScale = "Scale: %1\$s.",
       chartSliceItem = "%1\$s: %2\$s (%3\$s)",

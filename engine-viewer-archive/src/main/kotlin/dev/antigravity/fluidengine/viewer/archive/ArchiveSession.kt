@@ -3,8 +3,8 @@ package dev.antigravity.fluidengine.viewer.archive
 import dev.antigravity.fluidengine.viewer.FluidViewerRaster
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageRead
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
-import android.content.ActivityNotFoundException
-import android.content.Intent
+import android.content.Context
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,7 +16,10 @@ import dev.antigravity.fluidengine.viewer.FluidViewerRequest
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import dev.antigravity.fluidengine.viewer.FluidThumbnailLook
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
+import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.FluidSelectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,14 +40,15 @@ import java.util.UUID
 
 internal sealed interface ArchiveAction {
   data object UnlockHeaders : ArchiveAction
-  data object Export : ArchiveAction
+  /** «Estrai tutto» ([paths] null) o le voci scelte (F8.33). */
+  data class Export(val paths: List<String>? = null) : ArchiveAction
   data class Open(val item: ArchiveItem) : ArchiveAction
 }
 
 internal class ArchiveSession(
   val request: FluidViewerRequest,
   val format: ArchiveFormat,
-  private val reader: NativeArchive,
+  private val reader: ArchiveDecoder,
   initialIndex: ArchiveIndex,
   private val readRowFile: (suspend (ArchiveItem, File) -> Unit)? = null,
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
@@ -54,6 +58,10 @@ internal class ArchiveSession(
    * lettore nativo, come [readRowFile] per le miniature. Null nell'app.
    */
   private val readEntryFile: (suspend (ArchiveItem, File) -> Unit)? = null,
+  private val onExtract: (suspend (FluidArchiveExtraction) -> Unit)? = null,
+  /** F8.33 · L'impronta del file aperto: la pagina ricreata la confronta con quella che aveva salvato. */
+  val fingerprint: FluidArchiveFingerprint? = null,
+  private val limits: FluidArchiveLimits = FluidArchiveLimits(),
 ) {
   var index by mutableStateOf(initialIndex)
     private set
@@ -77,6 +85,15 @@ internal class ArchiveSession(
     private set
   var problem by mutableStateOf<ArchiveProblem?>(null)
     private set
+  /** F8.33 · Un avviso della pagina che non è un errore: l'archivio cambiato da quando la pagina è stata lasciata. */
+  var notice by mutableStateOf<String?>(null)
+    private set
+  /** F8.33 · La pagina sta scegliendo le voci da estrarre. */
+  var selecting by mutableStateOf(false)
+    private set
+  /** F8.33 · Le voci scelte, per percorso (stabile fra un'apertura e l'altra dello stesso file). */
+  val selection = FluidSelectionState<String>()
+  private val extractor = ArchiveExtractor(request.source, reader, limits)
   private val operations = Mutex()
   private val resources = FluidGlassResources.get(request.context)
   val uiVisible get() = resources.uiVisible
@@ -96,7 +113,13 @@ internal class ArchiveSession(
   val details get() = archiveDetails()
   var unlocked by mutableStateOf(false)
     private set
-  val canExport: Boolean get() = onExtractAll != null && canRead && index.tree.extractable.isNotEmpty() && index.problem == null
+  val canExport: Boolean get() = (onExtractAll ?: onExtract) != null && canExtract
+  /** F8.33 · Si possono scegliere le voci da estrarre: l'app ha dato `onExtract`. */
+  val canSelect: Boolean get() = onExtract != null && canExtract
+  private val canExtract: Boolean get() = canRead && index.tree.extractable.isNotEmpty() &&
+    runCatching { ArchiveGuard.readable(index) }.isSuccess
+  /** F8.33 · Le voci scelte che si possono estrarre, nell'ordine dell'archivio. */
+  val selectedItems: List<ArchiveItem> get() = index.tree.extractable.filter { selection.isSelected(it.path) }
   val canUnlockHeaders: Boolean get() = index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
   private val canRead: Boolean get() = !index.streamedZip && index.protection != ArchiveProtection.Rar &&
     (!index.sevenZipFallback || SevenZipAes.available)
@@ -152,7 +175,7 @@ internal class ArchiveSession(
   fun changeEncoding(value: ArchiveEncoding) {
     if (encoding == value) return
     run {
-      val updated = withContext(Dispatchers.IO) { operations.withLock { reader.index(value) } }
+      val updated = withContext(Dispatchers.IO) { operations.withLock { ArchiveGuard.sanitize(reader.index(value), limits) } }
       encoding = value
       index = updated
       rowPreviews.evictAll()
@@ -167,7 +190,54 @@ internal class ArchiveSession(
 
   fun requestExport() {
     if (!canExport) return
-    requestAction(ArchiveAction.Export, index.tree.extractable.any { it.encrypted } || index.sevenZipFallback)
+    requestAction(ArchiveAction.Export(), index.tree.extractable.any { it.encrypted } || index.sevenZipFallback)
+  }
+
+  /** F8.33 · Estrae le voci scelte con la callback `onExtract` dell'app. */
+  fun requestExtractSelected() {
+    val chosen = selectedItems
+    if (!canSelect || chosen.isEmpty()) return
+    requestAction(ArchiveAction.Export(chosen.map { it.path }), chosen.any { it.encrypted } || index.sevenZipFallback)
+  }
+
+  fun startSelection() {
+    if (!canSelect || busy) return
+    notice = null
+    selecting = true
+  }
+
+  fun endSelection() {
+    selection.clear()
+    selecting = false
+  }
+
+  fun selectAll() { for (item in index.tree.extractable) selection.select(item.path) }
+
+  fun clearSelection() = selection.clear()
+
+  /** Una voce si sceglie solo se si può estrarre (non un collegamento, non un nome doppio). */
+  fun canChoose(item: ArchiveItem): Boolean = selecting && index.tree.extractable.any { it.ordinal == item.ordinal }
+
+  fun toggle(item: ArchiveItem) { if (canChoose(item)) selection.toggle(item.path) }
+
+  /**
+   * F8.33 · La pagina ricreata (il processo ucciso, la rotazione) rimette la selezione salvata, se il file è lo stesso:
+   * con un'altra impronta la lascia cadere e lo dice ([notice]). Vero se il file è lo stesso.
+   */
+  fun restore(savedFingerprint: String?, paths: List<String>, wasSelecting: Boolean): Boolean {
+    val before = savedFingerprint?.let(FluidArchiveFingerprint::decode)
+    val now = fingerprint
+    if (before != null && now != null && !before.matches(now)) {
+      endSelection()
+      notice = strings.changedSinceLeft
+      return false
+    }
+    if (wasSelecting && canSelect) {
+      val offered = index.tree.extractable.mapTo(HashSet()) { it.path }
+      selecting = true
+      for (path in paths) if (path in offered) selection.select(path)
+    }
+    return true
   }
 
   fun requestUnlock() { if (!busy && canUnlockHeaders) pending = ArchiveAction.UnlockHeaders }
@@ -223,12 +293,12 @@ internal class ArchiveSession(
     when (action) {
       ArchiveAction.UnlockHeaders -> {
         val unlockedIndex = withContext(Dispatchers.IO) {
-          operations.withLock { SevenZipAes.unlock(request.source, index, checkNotNull(key)) }
+          operations.withLock { ArchiveGuard.sanitize(SevenZipAes.unlock(request.source, index, checkNotNull(key), limits), limits) }
         }
         index = unlockedIndex
         rowPreviews.evictAll()
       }
-      ArchiveAction.Export -> export(key)
+      is ArchiveAction.Export -> export(key, action.paths)
       is ArchiveAction.Open -> open(action.item, key)
     }
   }
@@ -318,45 +388,50 @@ internal class ArchiveSession(
     ArchiveFormat.Compressed -> "application/octet-stream"
   }
 
+  /**
+   * «Apri con…» della voce aperta o dell'archivio intero: il selettore di Android **senza questa app** (F8.30, E-04 di
+   * Pampa Archive: l'archivio predefinito per gli ZIP non riapre sé stesso). Se nessun'altra app apre il file, l'avviso
+   * della pagina ([FluidArchiveStrings.noApp]) e nessun selettore vuoto.
+   */
   private fun openPreviewWith(file: File, name: String, mime: String?) {
     val context = request.context
     try {
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fluidviewer.archive", file, name)
-      val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime ?: "application/octet-stream")
-        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-      context.startActivity(Intent.createChooser(intent, strings.openWith).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: ActivityNotFoundException) {
-      problem = ArchiveProblem.NoApp
+      archiveOpenWith(context, uri, mime, strings.openWith)?.let { problem = it }
     } catch (_: SecurityException) {
       problem = ArchiveProblem.Unreadable
     }
   }
 
-  private suspend fun export(key: CharArray?) {
-    val callback = onExtractAll ?: return
-    val items = index.tree.extractable
-    val files = items.map { FluidArchiveEntry(it.path, it.bytes) }
-    // Check a password on a bounded entry before calling the app. Wrong credentials never open an output.
-    val sample = items.firstOrNull { it.encrypted && (it.bytes ?: 0L) > 0L }
-    if (key != null && sample != null && !unlocked) {
-      withContext(Dispatchers.IO) { copy(listOf(sample), key) { _, write -> write(DiscardOutput) } }
+  private suspend fun export(key: CharArray?, paths: List<String>?) {
+    val whole = paths == null
+    val callback = (if (whole) onExtractAll ?: onExtract else onExtract) ?: return
+    val snapshot = index
+    val wanted = paths?.toHashSet()
+    val items = snapshot.tree.extractable.filter { wanted == null || it.path in wanted }
+    if (items.isEmpty()) return
+    // F8.33 · Tutto ciò che si controlla senza un'uscita, prima di chiamare l'app (che sceglierebbe la destinazione per
+    // niente): un RAR protetto, i limiti, i percorsi, la password che manca. La password si prova su una voce sola.
+    ArchiveGuard.preflight(snapshot, items, key, limits)
+    if (key != null && !unlocked) {
+      withContext(Dispatchers.IO) { locked { extractor.checkPassword(snapshot, items, encoding, key) } }
     }
-    val transfer = FluidArchiveExtraction(files) { output ->
-      var completed = 0
-      var bytes = 0L
+    val files = items.map { it.entry() }
+    val transfer = FluidArchiveExtraction(files, whole, fingerprint) { target ->
       progress = FluidArchiveProgress(0, files.size, 0)
       withContext(Dispatchers.IO) {
-        copy(items, key) { item, write ->
-          val sink = output(FluidArchiveEntry(item.path, item.bytes))
-          sink.use { write(it) }
-          bytes += item.bytes ?: 0
-          completed++
-          withContext(Dispatchers.Main.immediate) { progress = FluidArchiveProgress(completed, files.size, bytes) }
+        locked {
+          extractor.run(snapshot, items, encoding, key, target, passwordChecked = true) { step ->
+            withContext(Dispatchers.Main.immediate) { progress = step }
+          }
         }
       }
     }
     try {
       callback(transfer)
+      // La selezione si chiude dopo un'estrazione vera; se l'app non ha scritto (la scelta della cartella annullata),
+      // resta com'era.
+      if (!whole && transfer.started) endSelection()
     } finally {
       transfer.finish()
       progress = null
@@ -367,12 +442,12 @@ internal class ArchiveSession(
     items: List<ArchiveItem>,
     key: CharArray?,
     write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
-  ) = operations.withLock {
+  ) = locked { extractor.copy(index, items, encoding, key, write) }
+
+  private suspend fun <T> locked(block: suspend () -> T): T = operations.withLock {
     currentCoroutineContext().ensureActive()
     if (closed) throw ArchiveProblem.Unreadable.error()
-    if (index.sevenZipFallback) {
-      SevenZipAes.extract(request.source, items, key ?: throw ArchiveProblem.Locked.error(), write)
-    } else reader.extract(items, encoding, key, write)
+    block()
   }
 
   private fun run(block: suspend () -> Unit) {
@@ -385,6 +460,9 @@ internal class ArchiveSession(
       } catch (failure: ArchiveReadFailure) {
         problem = failure.problem
         if (pending == null && failure.problem == ArchiveProblem.WrongPassword) replacePassword(null)
+      } catch (failure: FluidArchiveException) {
+        problem = failure.reason
+        if (pending == null && failure.reason == ArchiveProblem.WrongPassword) replacePassword(null)
       } catch (_: IOException) {
         problem = ArchiveProblem.Unreadable
       } catch (_: SecurityException) {
@@ -438,7 +516,14 @@ internal fun archivePreviewFileName(name: String): String {
 
 private const val ArchiveForbiddenNameChars = "\\/:*?\"<>|"
 
-private object DiscardOutput : OutputStream() {
-  override fun write(b: Int) = Unit
-  override fun write(b: ByteArray, off: Int, len: Int) = Unit
-}
+/**
+ * F8.30 · «Apri con…» dell'archivio su [uri] ([FluidOpenWith.openWith], senza questa app): null se è partito il
+ * selettore, altrimenti il problema da mostrare nella pagina ([ArchiveProblem.NoApp] se nessun'altra app apre il file,
+ * [ArchiveProblem.Unreadable] se Android rifiuta l'indirizzo). L'avviso è quello della pagina, non un `Toast`.
+ */
+internal fun archiveOpenWith(context: Context, uri: Uri, mime: String?, title: String): ArchiveProblem? =
+  when (FluidOpenWith.openWith(context, uri, mime ?: "application/octet-stream", title, onNoOtherApp = {})) {
+    FluidOpenResult.NoOtherApp -> ArchiveProblem.NoApp
+    FluidOpenResult.Failed -> ArchiveProblem.Unreadable
+    FluidOpenResult.Opened, FluidOpenResult.Chooser -> null
+  }

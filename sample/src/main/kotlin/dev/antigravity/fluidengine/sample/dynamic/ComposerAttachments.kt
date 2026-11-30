@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.sample.dynamic
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -48,6 +49,21 @@ internal fun rememberComposerAttachmentFiles(): State<Map<String, FluidViewerFil
 }
 
 /**
+ * F8.34 · Le proporzioni di una foto della galleria (larghezza su altezza), lette dalle misure del file senza decodificarlo:
+ * il riquadro nasce già largo quanto la foto, prima che arrivi la miniatura. Un'app vera le ha dal file o da MediaStore.
+ */
+@Composable
+internal fun rememberPhotoAspect(source: VisoreFile): Float? {
+  val context = LocalContext.current
+  return remember(source.id) {
+    val resource = source.resource ?: return@remember null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeResource(context.resources, resource, bounds)
+    if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth.toFloat() / bounds.outHeight else null
+  }
+}
+
+/**
  * Un allegato del vassoio con l'anteprima vera: [file] (null finché non è pronto) dà la miniatura di `FluidFileThumbnails`
  * alla misura del riquadro. Una foto riempie il riquadro, gli altri file stanno accanto al nome.
  */
@@ -60,14 +76,20 @@ internal fun ComposerFileAttachment(
   modifier: Modifier = Modifier,
   /** F8.27: il tocco sul riquadro apre l'allegato nel foglio del visore ([ComposerAttachmentPreview]). */
   onOpen: (() -> Unit)? = null,
+  /** F8.34: le proporzioni di una foto ([rememberPhotoAspect]): la foto si vede intera; null, il quadrato. */
+  aspectRatio: Float? = null,
 ) {
-  val px = with(LocalDensity.current) { FluidComposerAttachmentDefaults.Height.roundToPx() }
+  // F8.34: la miniatura grande quanto il lato lungo del riquadro, così una foto larga non si ingrandisce sfocata.
+  val side = FluidComposerAttachmentDefaults.Height * if (photo && aspectRatio != null && aspectRatio.isFinite() && aspectRatio > 1f)
+    aspectRatio.coerceAtMost(FluidComposerAttachmentDefaults.MaxPhotoAspect) else 1f
+  val px = with(LocalDensity.current) { side.roundToPx() }
   FluidComposerAttachment(
     label = label,
     onRemove = onRemove,
     onOpen = onOpen,
     modifier = modifier,
     style = if (photo) FluidComposerAttachmentStyle.Photo else FluidComposerAttachmentStyle.File,
+    aspectRatio = if (photo) aspectRatio else null,
   ) {
     val thumbnail = rememberFluidFileThumbnail(file, px)
     if (thumbnail != null) FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize(), contentDescription = null)

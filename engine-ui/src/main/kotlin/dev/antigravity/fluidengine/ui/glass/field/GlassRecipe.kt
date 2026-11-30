@@ -215,6 +215,9 @@ internal class GlassRecipe {
  *   `glassSurface` qualunque, le barre che non danno l'inchiostro): sul lato scuro prende allora il soffitto del velo
  *   dei grandi ([GlassLiquidAdaptive.darkCeiling]), l'unico modo che gli resta di tenere leggibile il testo chiaro
  *   sopra una pagina bianca. Falso di serie: chi gira, gira.
+ * @property holdShare M3c: con [holdsSide], quanta parte di quel soffitto la ricetta mette adesso, 0..1 (uno di serie:
+ *   tutto). Lo abbassa solo lo stato adattivo mentre il gruppo di un contenitore entra o esce dall'essere a cavallo di un
+ *   confine (`GlassAdaptiveState.groupHoldsSide`), perché al buio il corpo non cambi di ~30 livelli in un fotogramma.
  * @property onTextFade M4 (B2): quanta parte dell'ombra sul testo ([glassShadowOnText]) la ricetta mette adesso, 0..1.
  *   Uno di serie e dopo ogni [measure]: lo abbassa solo lo stato adattivo nella dissolvenza della **prima** lettura
  *   (`GlassAdaptiveState`), che scrive qui il suo valore dopo la misura. La dissolvenza va sull'effetto e non sulla
@@ -230,6 +233,7 @@ internal class GlassAdaptiveMaterial {
   var texture: Float = 0f
   var color: Color = Color.Unspecified
   var holdsSide: Boolean = false
+  var holdShare: Float = 1f
   var onTextFade: Float = 1f
 
   /** Nessuna misura e il lato del tema: la ricetta di oggi. Restituisce sé stesso. */
@@ -242,6 +246,7 @@ internal class GlassAdaptiveMaterial {
     texture = 0f
     color = Color.Unspecified
     holdsSide = false
+    holdShare = 1f
     onTextFade = 1f
     return this
   }
@@ -341,6 +346,25 @@ internal fun glassVeilCeilingAlpha(veil: Color, lightLevel: Float, ceiling: Floa
   if (!(v < ceiling) || !(b > ceiling)) return 0f
   return clampGlassUnit((b - ceiling) / (b - v))
 }
+
+/**
+ * M3c · Quanta parte del soffitto del lato scuro ([glassVeilCeilingAlpha], [glassFilmCeilingAlpha]) prende una ricetta:
+ * tutto per chi scurisce in continuo ([continuous], un grande); per un piccolo che non gira ([GlassAdaptiveMaterial.holdsSide])
+ * la parte di adesso ([GlassAdaptiveMaterial.holdShare]); niente senza misura o per chi gira. Pura.
+ */
+internal fun glassCeilingShare(sensed: GlassAdaptiveMaterial?, continuous: Boolean): Float = when {
+  sensed == null -> 0f
+  continuous -> 1f
+  sensed.holdsSide -> if (sensed.holdShare.isFinite()) clampGlassUnit(sensed.holdShare) else 1f
+  else -> 0f
+}
+
+/**
+ * M3c · L'alfa che una ricetta mette fra la sua [alpha] e quella del soffitto [ceiling], per la parte [share]: il soffitto
+ * esatto (al bit) a uno, nessun cambio a zero. Pura.
+ */
+internal fun glassCeilingAlpha(alpha: Float, ceiling: Float, share: Float): Float =
+  if (share >= 1f) ceiling else alpha + (ceiling - alpha) * clampGlassUnit(share)
 
 /**
  * F6C.20 · Il soffitto del lato scuro per una **pellicola fissa** [film] (quella di un menu, che porta dentro la sua quota
@@ -686,9 +710,12 @@ private fun glassRecipeSide(
   // Il soffitto del velo scuro dei grandi (F2.3): sopra la parte chiara dello sfondo il corpo non sale oltre
   // `darkCeiling`. I grandi non schiariscono e non girano: si fanno piu' profondi. I piccoli girano; quelli che non
   // possono (il loro contenuto non segue l'inchiostro: `holdsSide`) fanno come i grandi.
-  if (sensed != null && darkSide && (adapt.darkensContinuously(role) || sensed.holdsSide)) {
+  // M3c: chi non gira lo prende tutto; il gruppo di un contenitore a cavallo di un confine ci va e ne torna in ~300 ms
+  // ([GlassAdaptiveMaterial.holdShare]): in un fotogramma, al buio, il corpo cambiava di ~30 livelli.
+  val ceilingShare = glassCeilingShare(sensed, adapt.darkensContinuously(role))
+  if (sensed != null && darkSide && ceilingShare > 0f) {
     val ceiling = glassVeilCeilingAlpha(veilColor, sensed.lightLevel, adapt.darkCeiling)
-    if (ceiling > veilColor.alpha) veilColor = veilColor.copy(alpha = ceiling)
+    if (ceiling > veilColor.alpha) veilColor = veilColor.copy(alpha = glassCeilingAlpha(veilColor.alpha, ceiling, ceilingShare))
   }
   out.materialize = amount
   val fixedFilm = film.isSpecified
@@ -698,12 +725,10 @@ private fun glassRecipeSide(
   // La pellicola si fa più densa (e piena, se non ci arriva), col suo colore. [filmCeiling] è un soffitto più basso
   // chiesto dalla tinta (il menu, l'avviso); senza soffitto nel profilo (`Off`) non c'è nemmeno quello.
   var filmColor = film
-  if (fixedFilm && !clear && sensed != null && darkSide && adapt.darkCeiling < 1f &&
-    (adapt.darkensContinuously(role) || sensed.holdsSide)
-  ) {
+  if (fixedFilm && !clear && sensed != null && darkSide && adapt.darkCeiling < 1f && ceilingShare > 0f) {
     val ceiling = if (filmCeiling.isFinite()) min(filmCeiling, adapt.darkCeiling) else adapt.darkCeiling
     val need = glassFilmCeilingAlpha(film, sensed.lightLevel, ceiling)
-    if (need > film.alpha) filmColor = film.copy(alpha = need)
+    if (need > film.alpha) filmColor = film.copy(alpha = glassCeilingAlpha(film.alpha, need, ceilingShare))
   }
   out.veilColor = if (fixedFilm || clear) veilColor.copy(alpha = 0f) else veilColor
   out.veilAdapt = if (fixedFilm || clear) 0f else mixFloat(veil.adapt, bigVeil.adapt, large)

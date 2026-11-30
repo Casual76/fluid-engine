@@ -32,7 +32,9 @@ data class FluidFeedbackLabels(
   val sendsDevice: String = "L'app e il telefono",
   val sendsExperiments: (Int) -> String = { n -> if (n == 1) "1 funzione in prova accesa" else "$n funzioni in prova accese" },
   val sendsCrashes: (Int) -> String = { n -> if (n == 1) "L'ultimo arresto dell'app" else "Gli ultimi $n arresti dell'app" },
-  val sendsLog: (Int) -> String = { n -> "Gli ultimi $n eventi, senza dati personali" },
+  val sendsLog: (Int) -> String = { n ->
+    if (n == 1) "L'ultimo evento, senza dati personali" else "Gli ultimi $n eventi, senza dati personali"
+  },
   val showWhatSends: String = "Mostra tutto quello che parte",
   val hideWhatSends: String = "Nascondi",
   val credit: String = "Il tuo nome per i ringraziamenti",
@@ -105,7 +107,7 @@ data class FluidFeedbackLabels(
       sendsDevice = "The app and the phone",
       sendsExperiments = { n -> if (n == 1) "1 feature being tested" else "$n features being tested" },
       sendsCrashes = { n -> if (n == 1) "The last crash" else "The last $n crashes" },
-      sendsLog = { n -> "The last $n events, without personal data" },
+      sendsLog = { n -> if (n == 1) "The last event, without personal data" else "The last $n events, without personal data" },
       showWhatSends = "Show everything that is sent",
       hideWhatSends = "Hide",
       credit = "Your name for the credits",

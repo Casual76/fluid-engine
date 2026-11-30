@@ -7,6 +7,7 @@ import dev.antigravity.fluidengine.scan.FluidScanLicenses
 import dev.antigravity.fluidengine.search.semantic.FluidSemanticSearchLicenses
 import dev.antigravity.fluidengine.ui.fluid.FluidEngineLicenses
 import dev.antigravity.fluidengine.viewer.ocr.FluidOcrLicenses
+import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicenses
 import dev.antigravity.fluidengine.sample.viewer.VisoriLicenses
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -24,6 +25,8 @@ class GalleryLicensesTest {
       "engine-ui" to FluidEngineLicenses,
       "visori" to VisoriLicenses,
       "engine-viewer-ocr" to FluidOcrLicenses,
+      // R11-fix · F8.31: il PDF completo (PDFium) arriva con engine-viewer-all.
+      "engine-viewer-pdf" to FluidPdfLicenses,
       "engine-ink" to FluidInkLicenses,
       "engine-scan" to FluidScanLicenses,
       "engine-playback" to FluidPlaybackLicenses,

@@ -66,11 +66,8 @@ object FluidShareIntents {
   ): Intent {
     val send = send(item)
     val chooser = Intent.createChooser(send, title)
-    val own = runCatching {
-      @Suppress("DEPRECATION")
-      context.packageManager.queryIntentActivities(Intent(send).setPackage(context.packageName), 0)
-        .map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
-    }.getOrDefault(emptyList())
+    // F8.30b: le attività di questa app da togliere le dice [FluidOpenWith], la stessa regola di «Apri con…».
+    val own = FluidOpenWith.ownComponents(context, send)
     if (own.isNotEmpty()) chooser.putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, own.toTypedArray())
     if (Build.VERSION.SDK_INT >= 34 && customActions.isNotEmpty()) {
       chooser.putExtra(

@@ -72,13 +72,25 @@ import kotlin.math.sign
  * non si poteva, perché due pagine composte lo registravano tutte e due. Lo stato salvabile di ogni pagina (le chiavi
  * che si salvano in un `Bundle`) sopravvive anche alla ricreazione dell'attività.
  *
+ * **La chiave deve avere lo stesso `hashCode()` in ogni processo** (4.0, R10-A). Ogni pagina sta sotto `key(chiave)`, e
+ * lo stato salvato dei suoi `rememberSaveable` si ritrova per la chiave composta della posizione, che contiene
+ * `hashCode()` della chiave. Vanno bene le stringhe, i numeri, le costanti di un enum passate così come sono (dalla R10-A
+ * l'engine le tiene per nome, [tabPageSaveKey]: prima il porta-stato usava il loro `hashCode()` e una scheda con una
+ * chiave enum tornava vuota dopo `am kill`) e le data class fatte di stringhe e numeri. **Non** va bene una data class con
+ * dentro un enum o un oggetto senza `hashCode()` suo (`data class Pagina(val voce: Voce)` con `Voce` enum): il suo
+ * `hashCode()` è quello dell'oggetto, diverso dopo che Android ha ucciso il processo, e la pagina torna vuota (il visore
+ * chiuso, il testo scritto perso). Nella stessa JVM il numero resta uguale, quindi una prova con `recreate()` non lo vede.
+ * Una chiave così fa il suo `hashCode()` dal nome (`voce.name.hashCode()`), come `GalleryEntry` della galleria; e per
+ * tenere lo stato di una pagina nascosta la chiave si salva in un `Bundle` (`Serializable` o `Parcelable`).
+ *
  * Il costo è la memoria delle pagine visitate, e il lavoro di quelle che nascoste continuano a muoversi da sole: una
  * pagina con un'animazione infinita la ferma quando non è davanti, come sotto un host di pagine.
  *
  * Non è un host di pagine: niente pila, niente back. Una scheda con le sue pagine sopra mette qui le schede (e, se vuole,
  * anche le pagine che le coprono, con [keepAlive] che tiene vive solo le schede), oppure un [FluidPageHost] per scheda.
  *
- * @param selected la chiave della pagina in vista. Deve restare uguale (`equals`) fra una composizione e l'altra.
+ * @param selected la chiave della pagina in vista. Deve restare uguale (`equals`) fra una composizione e l'altra, e avere lo
+ *   stesso `hashCode()` in un processo nuovo (vedi sopra).
  * @param modifier il posto delle pagine.
  * @param keepAlive quali chiavi restano vive quando non sono in vista (di serie tutte). Una chiave che non resta viva
  *   esce di composizione appena non è più scelta, o finito il passo laterale.
@@ -183,7 +195,7 @@ fun <K : Any> FluidTabPages(
   val composed = (pages.visited + listOfNotNull(leaving, handover, selected)).distinct()
   // Lo stato salvato di una pagina che non resta viva se ne va con lei: riaperta, riparte da capo.
   SideEffect {
-    for (gone in pages.composed) if (gone !in composed) holder.removeState(gone)
+    for (gone in pages.composed) if (gone !in composed) holder.removeState(tabPageSaveKey(gone))
     pages.composed = composed
   }
 
@@ -235,6 +247,16 @@ internal fun tabPagesLeavingStrip(width: Float, arriving: Float, departing: Floa
   } else {
     width + arriving - departing to width - departing
   }
+
+/**
+ * R10-A · La chiave con cui lo stato salvabile di [page] sta nel `SaveableStateHolder`. Il porta-stato mette ogni pagina
+ * sotto `ReusableContent(chiave)`, e lì Compose usa `hashCode()` della chiave per la chiave composta (non l'ordinale,
+ * come fa `key()` con un enum): l'`hashCode()` di un enum è quello dell'oggetto, diverso in ogni processo, e dopo che Android
+ * aveva ucciso il processo la pagina con una chiave enum tornava vuota. Un enum diventa il suo nome con la sua classe, una
+ * stringa uguale in ogni processo; ogni altra chiave resta com'è. Pura.
+ */
+internal fun tabPageSaveKey(page: Any): Any =
+  if (page is Enum<*>) "${page.javaClass.let { if (it.isEnum) it else it.superclass }.name}.${page.name}" else page
 
 /** Il tempo del passo laterale, 0..1 (lineare): letto in disegno dai due strati. */
 @Stable
@@ -346,8 +368,9 @@ private fun <K : Any> TabPageSlot(
     ) {
       CappedLifecycle(capped = hidden) {
         val registry = LocalSaveableStateRegistry.current
-        if (registry == null || registry.canBeSaved(page)) {
-          holder.SaveableStateProvider(page) { content(page) }
+        val saveKey = tabPageSaveKey(page)
+        if (registry == null || registry.canBeSaved(saveKey)) {
+          holder.SaveableStateProvider(saveKey) { content(page) }
         } else {
           content(page)
         }

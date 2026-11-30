@@ -15,12 +15,29 @@ internal const val ArchiveBufferSize = 64 * 1024
 
 internal enum class ArchiveFormat { Zip, SevenZip, Rar, Tar, Compressed }
 
+/**
+ * F8.33 · Chi legge l'elenco di un archivio e ne copia le voci. Il visore e [FluidArchive] passano da qui, e le prove sul
+ * JVM (dove libarchive non si carica) ne mettono uno loro: i controlli di sicurezza dell'estrazione ([ArchiveExtractor])
+ * non si fidano del decodificatore.
+ */
+internal interface ArchiveDecoder {
+  suspend fun index(encoding: ArchiveEncoding): ArchiveIndex
+
+  suspend fun extract(
+    items: List<ArchiveItem>,
+    encoding: ArchiveEncoding,
+    password: CharArray?,
+    write: suspend (ArchiveItem, suspend (OutputStream) -> Unit) -> Unit,
+  )
+}
+
 internal class NativeArchive(
   private val source: FluidViewerSource,
   private val hint: ArchiveFormat,
   private val strings: FluidArchiveStrings = FluidArchiveStrings(),
-) {
-  suspend fun index(encoding: ArchiveEncoding): ArchiveIndex {
+  private val limits: FluidArchiveLimits = FluidArchiveLimits(),
+) : ArchiveDecoder {
+  override suspend fun index(encoding: ArchiveEncoding): ArchiveIndex {
     val index = scan(encoding, streamedZip = false)
     // A missing ZIP central directory can still leave a readable prefix of local records. Those records
     // lack the Unix attributes in the central directory (including symlinks), so recovery is list-only.
@@ -40,11 +57,11 @@ internal class NativeArchive(
     try {
       read(encoding, streamedZip) { reader ->
         result = result.copy(compressedSize = reader.compressedSize)
-        val budget = ArchiveBudget(reader.compressedSize)
-        for (ordinal in 0..ArchiveMaxEntries) {
+        val budget = ArchiveBudget(reader.compressedSize, limits)
+        for (ordinal in 0..limits.maxEntries) {
           currentCoroutineContext().ensureActive()
           val entry = reader.next() ?: break
-          if (ordinal == ArchiveMaxEntries) throw ArchiveProblem.Limit.error()
+          if (ordinal == limits.maxEntries) throw ArchiveProblem.Limit.error()
           if (hint == ArchiveFormat.Zip && entry.kind == ArchiveKind.File) reader.zipMethod?.let(zipMethods::add)
           result = result.copy(format = reader.format, compression = reader.compression,
             protection = when {
@@ -88,7 +105,7 @@ internal class NativeArchive(
       compression = zipMethods.takeIf { it.isNotEmpty() }?.joinToString(" / ") ?: result.compression)
   }
 
-  suspend fun extract(
+  override suspend fun extract(
     items: List<ArchiveItem>,
     encoding: ArchiveEncoding,
     password: CharArray?,
@@ -98,7 +115,7 @@ internal class NativeArchive(
     var currentEncrypted = false
     try {
       read(encoding, false, password) { reader ->
-        val budget = ArchiveBudget(reader.compressedSize)
+        val budget = ArchiveBudget(reader.compressedSize, limits)
         val wanted = items.sortedBy { it.ordinal }.iterator()
         var item = wanted.next()
         for (ordinal in 0..items.maxOf { it.ordinal }) {

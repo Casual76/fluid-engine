@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.viewer
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -41,6 +42,14 @@ interface FluidViewerSource : Closeable {
   val mimeType: String? get() = null
   /** `null` è ignoto, zero è vuoto. */
   val sizeBytes: Long? get() = null
+
+  /**
+   * F8.33 · Quando il file è stato cambiato l'ultima volta (millisecondi dal 1970), se si sa: con [sizeBytes] dice se, a
+   * una ripresa, è ancora lo stesso file (l'archivio riaperto dopo che il processo è stato ucciso). Le sorgenti di serie
+   * lo chiedono al disco (`file://`, un file dell'app) o al provider (`content://`, la colonna `last_modified` dei
+   * documenti); un flusso non lo sa. Di serie null.
+   */
+  suspend fun modifiedAtMillis(): Long? = null
 
   suspend fun open(): InputStream
 
@@ -214,6 +223,22 @@ internal class FluidViewerUriSource(
 
   override suspend fun open(): InputStream = copy.current?.let { withContext(Dispatchers.IO) { FileInputStream(it) } } ?: openStream()
 
+  override suspend fun modifiedAtMillis(): Long? = withContext(Dispatchers.IO) {
+    when (uri.scheme) {
+      "file" -> uri.path?.let { File(it).lastModified() }?.takeIf { it > 0L }
+      "content" -> try {
+        context.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { cursor ->
+          val column = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+          if (column >= 0 && cursor.moveToFirst() && !cursor.isNull(column)) cursor.getLong(column).takeIf { it > 0L } else null
+        }
+      } catch (_: Exception) {
+        // Un provider senza la colonna, o che non risponde: la data non si sa.
+        null
+      }
+      else -> null
+    }
+  }
+
   override suspend fun seekable(): ParcelFileDescriptor {
     copy.current?.let { return withContext(Dispatchers.IO) { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) } }
     val direct = withContext(Dispatchers.IO) {
@@ -247,6 +272,8 @@ internal class FluidViewerFileSource(
   private val deleteOnClose: Boolean,
 ) : FluidViewerSource, FluidViewerChannelSource {
   override val sizeBytes: Long? get() = if (file.isFile) file.length() else null
+
+  override suspend fun modifiedAtMillis(): Long? = withContext(Dispatchers.IO) { file.lastModified().takeIf { it > 0L } }
 
   override suspend fun open(): InputStream = withContext(Dispatchers.IO) {
     try {

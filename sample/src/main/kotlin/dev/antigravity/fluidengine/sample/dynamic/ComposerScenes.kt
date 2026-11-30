@@ -137,8 +137,9 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
             val source = if (photo) ComposerAttachmentFiles.photos[(index / 2) % ComposerAttachmentFiles.photos.size]
             else ComposerAttachmentFiles.document
             val file = files?.get(source.id)
+            // F8.34: la foto nelle sue proporzioni, intera.
             ComposerFileAttachment(file, name, photo, onRemove = { attachments.remove(name) },
-              onOpen = file?.let { { preview = it } })
+              onOpen = file?.let { { preview = it } }, aspectRatio = if (photo) rememberPhotoAspect(source) else null)
           }
         }
       }
@@ -257,7 +258,8 @@ internal fun AssistantComposerScene(onBack: () -> Unit) {
             val photoFile = files?.get(ComposerAttachmentFiles.photos.first().id)
             val documentFile = files?.get(ComposerAttachmentFiles.document.id)
             ComposerFileAttachment(photoFile, "Pianta del secondo piano", photo = true,
-              onRemove = { attached = false }, onOpen = photoFile?.let { { preview = it } })
+              onRemove = { attached = false }, onOpen = photoFile?.let { { preview = it } },
+              aspectRatio = rememberPhotoAspect(ComposerAttachmentFiles.photos.first()))
             ComposerFileAttachment(documentFile, "Quaderno di campo", photo = false,
               onRemove = { attached = false }, onOpen = documentFile?.let { { preview = it } })
           }

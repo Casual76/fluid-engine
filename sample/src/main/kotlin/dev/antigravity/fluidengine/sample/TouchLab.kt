@@ -202,28 +202,31 @@ private fun LazyListScope.touchButtonStyles(state: TouchLabState) {
         onSelect = { state.size = it },
         label = { it.name },
       )
+      // R10-A2 (una scala sola): la taglia scelta vale per tutti i tasti della card, i pieni senza `size` compresi (Compact
+      // piccolo, Regular medio, Large grande). Fino alla R10 «Principale», «Tinta» ed «Elimina» restavano medi. Il
+      // «Piccolo» ha la sua taglia scritta, che vince.
       CompositionLocalProvider(LocalFluidGlassSize provides state.size) {
         FluidGlassButton(text = "Vetro", onClick = { state.taps++ })
         FluidGlassButton(text = "Limpido", style = FluidGlassButtonStyle.Clear, onClick = { state.taps++ })
         FluidGlassButton(text = "Prominente", style = FluidGlassButtonStyle.Prominent, onClick = { state.taps++ })
+        FluidButton(
+          text = "Principale",
+          onClick = { state.taps++ },
+          modifier = Modifier.testTag("touch-primary"),
+        )
+        FluidButton(
+          text = "Tinta",
+          style = FluidButtonStyle.Tinted,
+          onClick = { state.taps++ },
+        )
+        FluidButton(
+          text = "Piccolo",
+          style = FluidButtonStyle.Plain,
+          size = FluidButtonSize.Small,
+          onClick = { state.taps++ },
+        )
+        FluidButton(text = "Elimina", style = FluidButtonStyle.Destructive, onClick = { state.taps++ })
       }
-      FluidButton(
-        text = "Principale",
-        onClick = { state.taps++ },
-        modifier = Modifier.testTag("touch-primary"),
-      )
-      FluidButton(
-        text = "Tinta",
-        style = FluidButtonStyle.Tinted,
-        onClick = { state.taps++ },
-      )
-      FluidButton(
-        text = "Piccolo",
-        style = FluidButtonStyle.Plain,
-        size = FluidButtonSize.Small,
-        onClick = { state.taps++ },
-      )
-      FluidButton(text = "Elimina", style = FluidButtonStyle.Destructive, onClick = { state.taps++ })
       if (open != null) {
         FluidListRow(
           title = "Tasti nel foglio e nel popover",

@@ -39,8 +39,8 @@ data class FluidSpecialFieldLabels(
   val strengthSpoken: (String) -> String = { "Forza stimata: ${it.lowercase()}" },
   /** La nota che dice che la forza è una stima. */
   val strengthNote: String = "Stima indicativa",
-  val ruleMinLength: (Int) -> String = { "Almeno $it caratteri" },
-  val ruleMaxLength: (Int) -> String = { "Al massimo $it caratteri" },
+  val ruleMinLength: (Int) -> String = { if (it == 1) "Almeno 1 carattere" else "Almeno $it caratteri" },
+  val ruleMaxLength: (Int) -> String = { if (it == 1) "Al massimo 1 carattere" else "Al massimo $it caratteri" },
   val ruleLower: String = "Una lettera minuscola",
   val ruleUpper: String = "Una lettera maiuscola",
   val ruleDigit: String = "Un numero",
@@ -50,7 +50,9 @@ data class FluidSpecialFieldLabels(
   val ruleCustom: (String) -> String = { "Uno di questi: $it" },
   /** Più insiemi in una regola sola: «Una lettera minuscola o un numero». */
   val ruleOr: String = " o ",
-  val ruleMaxConsecutive: (Int) -> String = { "Non più di $it caratteri uguali di fila" },
+  val ruleMaxConsecutive: (Int) -> String = {
+    if (it == 1) "Non più di 1 carattere uguale di fila" else "Non più di $it caratteri uguali di fila"
+  },
   val ruleOnlyAllowed: String = "Solo caratteri ammessi",
   /** Lo stato di una regola per TalkBack. */
   val ruleMet: String = "fatto",
@@ -97,8 +99,8 @@ data class FluidSpecialFieldLabels(
       strengthLevels = listOf("Weak", "Fair", "Good", "Strong"),
       strengthSpoken = { "Estimated strength: ${it.lowercase()}" },
       strengthNote = "Rough estimate",
-      ruleMinLength = { "At least $it characters" },
-      ruleMaxLength = { "At most $it characters" },
+      ruleMinLength = { if (it == 1) "At least 1 character" else "At least $it characters" },
+      ruleMaxLength = { if (it == 1) "At most 1 character" else "At most $it characters" },
       ruleLower = "A lowercase letter",
       ruleUpper = "An uppercase letter",
       ruleDigit = "A number",
@@ -106,7 +108,9 @@ data class FluidSpecialFieldLabels(
       ruleLetter = "A letter",
       ruleCustom = { "One of these: $it" },
       ruleOr = " or ",
-      ruleMaxConsecutive = { "No more than $it identical characters in a row" },
+      ruleMaxConsecutive = {
+        if (it == 1) "No more than 1 identical character in a row" else "No more than $it identical characters in a row"
+      },
       ruleOnlyAllowed = "Only allowed characters",
       ruleMet = "done",
       ruleMissing = "to do",

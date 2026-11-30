@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.archive.FluidArchiveExtraction
 import dev.antigravity.fluidengine.viewer.archive.FluidArchiveFamily
+import dev.antigravity.fluidengine.viewer.archive.FluidArchiveStrings
 import java.io.IOException
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -21,7 +22,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-/** The sample owns the destination. It never replaces documents in the folder the user selects. */
+/**
+ * The sample owns the destination. It never replaces documents in the folder the user selects. F8.33: with `onExtract`
+ * the archive page also offers «Seleziona», and the same callback receives the chosen entries.
+ */
 @Composable
 internal fun VisoriArchiveExport() {
   val resolver = LocalContext.current.contentResolver
@@ -31,7 +35,7 @@ internal fun VisoriArchiveExport() {
   }
   DisposableEffect(resolver, picker) {
     val previous = FluidViewerRegistry.families.firstOrNull { it.id == "archive" }
-    val family = FluidArchiveFamily(onExtractAll = { extraction ->
+    val family = FluidArchiveFamily(FluidArchiveStrings(), onExtract = { extraction ->
       if (chooser.pending == null) {
         val pending = CompletableDeferred<Uri?>()
         chooser.pending = pending
@@ -60,7 +64,8 @@ private class ArchiveDestination {
 private suspend fun extractIntoNewFolder(resolver: ContentResolver, tree: Uri, extraction: FluidArchiveExtraction) =
   withContext(Dispatchers.IO) {
     val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-    val output = DocumentsContract.createDocument(resolver, parent, MIME_TYPE_DIR, "Archivio estratto")
+    val output = DocumentsContract.createDocument(resolver, parent, MIME_TYPE_DIR,
+      if (extraction.whole) "Archivio estratto" else "Voci estratte")
       ?: throw IOException("Impossibile creare la cartella di estrazione")
     var completed = false
     try {

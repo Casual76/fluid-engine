@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareActions
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
+import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
@@ -101,6 +102,8 @@ data class FluidViewerStrings(
   val fileMenu: String = "Mostra le azioni del file",
   /** F8.27 · La riga del foglio di condivisione che apre il file nell'app che Android usa di serie per quel tipo. */
   val openInDefaultApp: String = "Apri nell'app predefinita",
+  /** F8.30 · L'avviso di [openInDefaultApp] quando nessun'altra app apre il file (questa app non si riapre mai). */
+  val noOtherApp: String = "Nessun'altra app apre questo file",
 )
 
 internal class ViewerTool(
@@ -348,7 +351,9 @@ internal fun BoxScope.ViewerChrome(
         // R4 (`review/R4/w5/opus.md` D4, le scelte di Alessio del 27/11/2026): sotto il nome di un PDF solo quante pagine
         // ha. La pagina che si legge sta nella capsula in basso, e prima «6 di 10» (il file) stava sopra «1 di 6» (la
         // pagina); in una raccolta la posizione la dice TalkBack, dal `subtitleOrdinal`.
-        is FluidViewerContent.Pages -> if (isPdf) strings.pages(file.source.count) else info?.subtitle ?: counter
+        // F8.31: un PDF ancora chiuso dalla password (o che non si è aperto) non ha pagine da contare: niente «0 pagine».
+        is FluidViewerContent.Pages -> if (isPdf) file.source.count.takeIf { it > 0 }?.let(strings.pages).orEmpty()
+          else info?.subtitle ?: counter
         is FluidViewerContent.Custom -> info?.subtitle?.takeUnless { isArchive } ?: counter
         else -> counter
       }
@@ -424,8 +429,11 @@ internal fun BoxScope.ViewerChrome(
     // basso come ogni foglio; il tasto resta al suo posto.
     if (engineShare != null) {
       val context = LocalContext.current
-      val openDefault = remember(context, strings.openInDefaultApp) {
-        FluidShareActions.openInDefaultApp(context, strings.openInDefaultApp)
+      // F8.30b: senza un'altra app l'avviso è la notifica di vetro dell'engine (il Toast solo senza la sua notifica).
+      val notice = rememberFluidNoOtherAppNotice(strings.noOtherApp)
+      val openDefault = remember(context, strings.openInDefaultApp, strings.noOtherApp, notice) {
+        FluidShareActions.openInDefaultApp(context, strings.openInDefaultApp, noOtherApp = strings.noOtherApp,
+          onNoOtherApp = { item -> notice(item.fileName ?: item.title) })
       }
       FluidShareSheet(
         item = engineShare.takeIf { sharing },

@@ -428,6 +428,9 @@ fun FluidGlassContainer(
   val ink = rememberGlassInk(large)
   if (probes) ink.bind(adaptive, darkSide) else ink.unbind()
   state.adaptive = if (probes) adaptive else null
+  // M3c: il soffitto del gruppo a cavallo di un confine (F7.33c) ci arriva in ~300 ms. Solo qui: è il contenitore che lo
+  // scrive ([FluidGlassGroupReading]), e una sola coroutine per contenitore.
+  if (probes) LaunchedEffect(adaptive) { adaptive.runHold() }
   // F7.33d: ospitato da una barra (la striscia della barra in alto, `GlassSharedHost`) il contenitore non misura, e il
   // contenuto dei suoi pezzi svanisce e risale con l'inchiostro della barra. Prima restava pieno: sul Tab S9 il simbolo
   // bianco dei tasti del visore restava fino al cambio e il nero compariva intero in un fotogramma.
@@ -2976,6 +2979,7 @@ internal class FluidGlassContainerState {
     disposed = true
     stagePhysics.clear()
     dropDeparted { true }
+    swaps.clear()
     for (piece in pieces) piece.content.release()
   }
 
@@ -3094,6 +3098,7 @@ internal class FluidGlassContainerState {
     if (driver.journey == null) {
       for (piece in pieces) piece.content.rest()
       dropDeparted { true }
+      swaps.clear()
     }
   }
 
@@ -3455,12 +3460,46 @@ internal class FluidGlassContainerState {
     val frame = driver.frame ?: return
     val records = ArrayList<FluidGlassContentRecord>()
     val leaving = HashSet<FluidGlassPiece>()
+    val previousSwaps = if (swaps.isEmpty()) emptyMap() else HashMap(swaps)
+    swaps.clear()
     for (flying in frame.pieces) {
       val target = flying.flightId.targetKey as? FluidGlassPiece
       val source = flying.flightId.sourceKey as? FluidGlassPiece
       val arrival = fluidGlassArrivalOf(flying.change, flying.relay, flying.piece.softMaterialize, flying.piece.centerMaterialize)
       if (target != null) {
         val content = target.content
+        // M3c: un'azione che esce dal suo posto mentre quella nuova ci entra ([swaps]). Un viaggio che riparte a metà la fa
+        // continuare a uscire da dove è arrivata, sotto la nuova che continua a entrare.
+        previousSwaps[target]?.takeIf { it in departed }?.let { old ->
+          old.content.role = glassPieceContentFor(GlassPieceArrival.Center, old.content.look, departed = true)
+          if (old.content.role.role == GlassPieceContentRole.Exit) {
+            leaving += old
+            swaps[target] = old
+          }
+        }
+        // M3c: nella riga di una barra di sempre (M3b) l'identità di un vetro è il suo posto, e un nodo nuovo al posto di
+        // uno che se n'è appena andato è **un'altra azione** (la pagina della barra è cambiata), non lo stesso tasto rifatto:
+        // le icone si incrociano sfocandosi nel vetro fermo, con R7. Prima la nuova ereditava l'aspetto nitido della vecchia
+        // e cambiava nel fotogramma del tocco («Cerca» → «Preferito» di «Pagine», Tab S9). Un `id` dell'app resta la regola
+        // di sempre (lo stesso contenuto, F6B.15). La nuova entra sfocata anche se della vecchia non resta niente da
+        // mostrare (mai disegnata: non è fra le uscenti, [departed]).
+        val swapped = source?.takeIf {
+          barRow && it !== target && target.attributes.id == null && !it.content.attached &&
+            content.role.role == GlassPieceContentRole.Hidden
+        }
+        if (swapped != null) {
+          content.role = GlassPieceContent(GlassPieceContentRole.Center)
+          if (swapped in departed && swapped.content.look.alpha > 0f) {
+            swapped.content.role = glassPieceContentFor(GlassPieceArrival.Center, swapped.content.look, departed = true)
+            if (swapped.content.role.role == GlassPieceContentRole.Exit) {
+              leaving += swapped
+              swaps[target] = swapped
+            }
+          }
+          records += FluidGlassContentRecord(target.attributes.id?.id, content.role.role.name, departed = false)
+          records += FluidGlassContentRecord(swapped.attributes.id?.id, swapped.content.role.role.name, departed = true)
+          continue
+        }
         // Un nodo nuovo con l'identità di uno che se n'è appena andato continua il suo contenuto, dall'aspetto che aveva.
         val inherited = source?.takeIf { it !== target }?.content
         val now = when {
@@ -3479,7 +3518,24 @@ internal class FluidGlassContainerState {
     }
     dropDeparted { it !in leaving }
     if (!barRow) FluidGlassContainerDiagnostics.onContents(records)
+    // M3c: la parte del contenuto di ogni volo nel registro del palco (anche per la riga di una barra di sempre, che non
+    // scrive i record): chi entra e chi esce dallo stesso posto, e come.
+    if (stageLog) Log.v(
+      FluidGlassLogTag,
+      "CONTENUTI t=${"%.1f".format(java.util.Locale.ROOT, driver.elapsedMs)} " + frame.pieces.joinToString(" ") { flying ->
+        val target = flying.flightId.targetKey as? FluidGlassPiece
+        val gone = (flying.flightId.sourceKey as? FluidGlassPiece)?.takeIf { it !== target && it in departed }
+        "[${flying.piece.id?.appId()} ${flying.change} entra=${target?.content?.role?.role ?: "-"} " +
+          "esce=${gone?.content?.role?.role ?: "-"}]"
+      },
+    )
   }
+
+  /**
+   * M3c · Le azioni che escono dal loro posto mentre un'altra ci entra (la riga di una barra di sempre, [startContents]):
+   * dal pezzo che entra a quello che esce. Il contenuto che esce sta in [departed] e segue la fase del volo di chi entra.
+   */
+  private val swaps = HashMap<FluidGlassPiece, FluidGlassPiece>()
 
   /** Il riposo d'arrivo del viaggio appena partito, da pubblicare al passo dopo: vedi [start]. */
   private var pendingRest: GlassPlaneState? = null
@@ -3616,6 +3672,22 @@ internal class FluidGlassContainerState {
         flying, role, look, content.place, swell, anchor = piece.attributes.contentAnchor, layoutDirection = layoutDirection,
       )
       if (flight != null || content.flight.value != null) content.show(flight) { pressOf(flying) }
+      // M3c: l'azione che esce dallo stesso posto ([swaps]), sulla fase del volo di quella che entra, nello stesso vetro.
+      val old = target?.let { swaps[it] } ?: continue
+      val oldContent = old.content
+      val oldLook = glassPieceContentLook(oldContent.role, flying.contentPhase, blur)
+      oldContent.look = oldLook
+      if (glassPieceContentDone(oldContent.role, flying.contentPhase)) {
+        (finished ?: HashSet<FluidGlassPiece>().also { finished = it }) += old
+        swaps.remove(target)
+        continue
+      }
+      oldContent.show(
+        fluidGlassContentFlightOf(
+          flying, oldContent.role, oldLook, oldContent.place, swell, anchor = old.attributes.contentAnchor,
+          layoutDirection = layoutDirection,
+        ),
+      )
     }
     finished?.let { done -> dropDeparted { it in done } }
   }

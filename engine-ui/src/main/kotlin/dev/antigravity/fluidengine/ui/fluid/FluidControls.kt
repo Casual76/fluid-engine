@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -117,6 +117,12 @@ enum class FluidButtonStyle {
   Destructive,
 }
 
+/**
+ * Le taglie di [FluidButton]: 50, 42 e 32 dp. **Una scala sola con quella dei tasti di vetro** (dalla 4.0, R10-A2, scelta di
+ * Alessio del 29/11): un `FluidButton` senza `size` prende la taglia d'ambiente dei tasti ([LocalFluidGlassSize]), come
+ * `controlSize` di SwiftUI vale per tutti i tasti, pieni compresi. Compact → [Small], Regular → [Medium], Large → [Large]
+ * ([FluidButtonDefaults.sizeFor]). Una taglia scritta vince sempre.
+ */
 enum class FluidButtonSize { Large, Medium, Small }
 
 /**
@@ -132,9 +138,18 @@ enum class FluidButtonLabelPlacement {
 
   /**
    * Sotto l'icona, su una riga sola e in un corpo piu' piccolo. La parola non si spezza mai: se non sta, il corpo scende
-   * fino a [FluidButtonDefaults.BelowMinFontSize] e solo dopo l'etichetta finisce coi puntini.
+   * fino a [FluidButtonDefaults.BelowMinFontSize]. [FluidButtonDefaults.labelPlacement] non la sceglie se nemmeno cosi'
+   * la parola sta (e allora sceglie [Stacked]); scelta a mano, una parola troppo lunga finisce coi puntini.
    */
   Below,
+
+  /**
+   * R10-A · **I tasti uno sotto l'altro**, ciascuno a tutta larghezza con l'etichetta accanto all'icona: quando nemmeno
+   * sotto l'icona, al corpo piu' piccolo, una parola sta nel suo tasto (il testo di sistema al 200% su un telefono). E'
+   * quello che fa iOS con le misure grandi del testo dinamico: la riga diventa una colonna, la parola resta intera e del suo
+   * corpo. Il tasto si disegna come [Beside]; la colonna la fa chi chiama (vedi [FluidButtonDefaults.labelPlacement]).
+   */
+  Stacked,
 }
 
 object FluidButtonDefaults {
@@ -148,28 +163,70 @@ object FluidButtonDefaults {
   val BelowMinFontSize = 11.sp
 
   /**
-   * Dove mettere le etichette di una **riga** di tasti con l'icona, larghi [buttonWidth] ciascuno: accanto all'icona se
-   * ci stanno tutte su una riga, se no tutte sotto (un tasto sotto e uno accanto, nella stessa riga, si leggono come
-   * due cose diverse). Misura col corpo e la scala dei caratteri di adesso.
+   * Dove mettere le etichette di una **riga** di tasti con l'icona, larghi [buttonWidth] ciascuno. La regola, nell'ordine
+   * (R10-A, la parola non si tronca e non si spezza mai):
+   *
+   * 1. **accanto all'icona** ([FluidButtonLabelPlacement.Beside]) se ci stanno tutte, coi margini di sempre;
+   * 2. **sotto l'icona** ([FluidButtonLabelPlacement.Below]) se ci stanno tutte cosi', anche al corpo piu' piccolo
+   *    ([BelowMinFontSize]), coi margini che tengono la riga del testo lontana dalla curva della capsula;
+   * 3. se no **uno sotto l'altro** ([FluidButtonLabelPlacement.Stacked]): i tasti a tutta larghezza, l'etichetta accanto
+   *    all'icona e del suo corpo, come iOS con le misure grandi del testo dinamico.
+   *
+   * Tutti i tasti della riga stanno allo stesso modo (un tasto sotto e uno accanto, nella stessa riga, si leggono come due
+   * cose diverse). Misura col corpo e la scala dei caratteri di adesso. Fino alla R10 il passo 3 non c'era: al 200% su un
+   * telefono «Indicazioni» diventava «Indicazi…» e la scritta toccava la curva della capsula.
    *
    * ```kotlin
    * BoxWithConstraints {
    *   val each = (maxWidth - 8.dp * 2) / 3
    *   val placement = FluidButtonDefaults.labelPlacement(listOf("Indicazioni", "Condividi", "Copia"), each)
-   *   Row { FluidButton("Indicazioni", ..., labelPlacement = placement, leading = { ... }) ... }
+   *   if (placement == FluidButtonLabelPlacement.Stacked) {
+   *     Column { FluidButton("Indicazioni", ..., fillWidth = true, labelPlacement = placement, leading = { ... }) ... }
+   *   } else {
+   *     Row { FluidButton("Indicazioni", ..., Modifier.weight(1f), labelPlacement = placement, leading = { ... }) ... }
+   *   }
    * }
    * ```
    */
   @Composable
-  fun labelPlacement(labels: List<String>, buttonWidth: Dp, size: FluidButtonSize = FluidButtonSize.Medium): FluidButtonLabelPlacement {
+  fun labelPlacement(
+    labels: List<String>,
+    buttonWidth: Dp,
+    size: FluidButtonSize = sizeFor(LocalFluidGlassSize.current),
+  ): FluidButtonLabelPlacement {
     val measurer = rememberTextMeasurer()
     val style = fluidButtonLabelStyle(size)
     val density = LocalDensity.current
     return remember(labels, buttonWidth, size, style, density) {
-      val room = with(density) { (buttonWidth - horizontalPadding(size) * 2 - ButtonIconSlot - ButtonIconGap).toPx() }
-      val fits = labels.all { measurer.measure(it, style, maxLines = 1, softWrap = false, density = density).size.width <= room }
-      if (fits) FluidButtonLabelPlacement.Beside else FluidButtonLabelPlacement.Below
+      fun widest(s: TextStyle): Int =
+        labels.maxOfOrNull { measurer.measure(it, s, maxLines = 1, softWrap = false, density = density).size.width } ?: 0
+      with(density) {
+        val besideLine = fluidButtonBesideLine(style)
+        val besidePad = maxOf(horizontalPadding(size), capsuleSafePadding(maxOf(height(size), besideLine), besideLine))
+        val besideRoom = (buttonWidth - besidePad * 2 - ButtonIconSlot - ButtonIconGap).toPx()
+        val belowLine = fluidButtonBelowLine()
+        val belowPad = maxOf(ButtonBelowSidePadding, capsuleSafePadding(maxOf(BelowHeight, belowLine + ButtonBelowVerticalPadding * 2), belowLine))
+        val belowRoom = (buttonWidth - belowPad * 2).toPx()
+        val belowStyle = style.copy(fontSize = BelowMinFontSize, lineHeight = ButtonBelowLineHeight)
+        when {
+          widest(style) <= besideRoom -> FluidButtonLabelPlacement.Beside
+          widest(belowStyle) <= belowRoom -> FluidButtonLabelPlacement.Below
+          else -> FluidButtonLabelPlacement.Stacked
+        }
+      }
     }
+  }
+
+  /**
+   * R10-A2 · La taglia di un [FluidButton] per la taglia d'ambiente dei tasti ([LocalFluidGlassSize]): la scala sola, come
+   * `controlSize` di SwiftUI. [FluidGlassSize.Compact] → [FluidButtonSize.Small], [FluidGlassSize.Regular] →
+   * [FluidButtonSize.Medium] (la taglia di sempre, quindi dove nessuno dà una taglia niente cambia), [FluidGlassSize.Large]
+   * → [FluidButtonSize.Large]. È il valore di serie di `size` in [FluidButton] e in [labelPlacement].
+   */
+  fun sizeFor(size: FluidGlassSize): FluidButtonSize = when (size) {
+    FluidGlassSize.Compact -> FluidButtonSize.Small
+    FluidGlassSize.Regular -> FluidButtonSize.Medium
+    FluidGlassSize.Large -> FluidButtonSize.Large
   }
 
   fun height(size: FluidButtonSize): Dp = when (size) {
@@ -197,6 +254,23 @@ object FluidButtonDefaults {
 /** Il posto dell'icona accanto all'etichetta, e lo spazio fra le due. */
 private val ButtonIconSlot = 18.dp
 private val ButtonIconGap = 6.dp
+
+/**
+ * L'etichetta sotto l'icona ([FluidButtonLabelPlacement.Below]): l'icona da 22 dp, 4 dp, la riga da 16 sp; 8 dp sopra e
+ * sotto. Il margine laterale di serie (6 dp) e' quello dei rettangoli: in una capsula vince quasi sempre la curva
+ * ([fluidCapsuleLabelPadding]).
+ */
+private val ButtonBelowIcon = 22.dp
+private val ButtonBelowGap = 4.dp
+private val ButtonBelowLineHeight = 16.sp
+private val ButtonBelowVerticalPadding = 8.dp
+private val ButtonBelowSidePadding = 6.dp
+
+/** L'altezza del contenuto di un tasto con l'etichetta sotto l'icona, su una riga (R10-A). */
+private fun Density.fluidButtonBelowLine(): Dp = ButtonBelowIcon + ButtonBelowGap + ButtonBelowLineHeight.toDp()
+
+/** L'altezza del contenuto di un tasto con l'etichetta accanto all'icona, su una riga (R10-A): la riga, o l'icona. */
+private fun Density.fluidButtonBesideLine(style: TextStyle): Dp = maxOf(ButtonIconSlot, fluidTextLine(style))
 
 /** Il corpo dell'etichetta di un [FluidButton] accanto all'icona. */
 @Composable
@@ -247,8 +321,19 @@ private fun fluidButtonLabelStyle(size: FluidButtonSize): TextStyle = when (size
  * la riga di luce e l'ombra del vetro, e l'etichetta nell'inchiostro adattivo che regge 4,5:1. Col vetro di prima
  * ([FluidGlassModel.Classic], sotto Android 13) resta l'accento pieno.
  *
+ * **Il margine dalla curva (4.0, R10-A).** Il tasto e' una capsula (C9), e il margine laterale dell'etichetta si conta dalla
+ * curva vera, all'altezza vera del tasto ([fluidCapsuleLabelPadding]): quello di serie ([FluidButtonDefaults.horizontalPadding])
+ * quando c'e' posto; quando l'etichetta non ci sta cede fino a quello che tiene la riga del testo a 2 dp dalla curva, mai
+ * meno. Con l'etichetta sotto l'icona la riga sta in basso, dove la curva entra di piu': li' il margine e' quello della
+ * curva (circa 11 dp al 100%, 17 al 200%), non i 6 dp di prima, che al 200% lasciavano «Indicazioni» sulla curva.
+ *
+ * @param size la taglia ([FluidButtonSize]). Di serie quella d'ambiente dei tasti ([LocalFluidGlassSize], con
+ *   [FluidButtonDefaults.sizeFor]): una zona Compact ha i tasti pieni piccoli, una Large grandi, come i tasti di vetro
+ *   accanto (R10-A2, una scala sola). Senza una taglia d'ambiente è la media di sempre; fogli, popover, avvisi e menu
+ *   dell'host la riportano alla media.
  * @param labelPlacement dove sta l'etichetta rispetto all'icona ([leading]): accanto (di serie) o sotto, su una riga sola,
  *   quando i tasti sono stretti ([FluidButtonLabelPlacement], [FluidButtonDefaults.labelPlacement]). Dalla 4.0 (F8.26c).
+ *   [FluidButtonLabelPlacement.Stacked] (R10-A) si disegna come accanto: i tasti uno sotto l'altro li mette chi chiama.
  */
 @Composable
 fun FluidButton(
@@ -256,7 +341,7 @@ fun FluidButton(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   style: FluidButtonStyle = FluidButtonStyle.Filled,
-  size: FluidButtonSize = FluidButtonSize.Medium,
+  size: FluidButtonSize = FluidButtonDefaults.sizeFor(LocalFluidGlassSize.current),
   enabled: Boolean = true,
   loading: Boolean = false,
   fillWidth: Boolean = false,
@@ -267,6 +352,8 @@ fun FluidButton(
 ) {
   val below = labelPlacement == FluidButtonLabelPlacement.Below && leading != null && !loading
   val scheme = MaterialTheme.colorScheme
+  val labelStyle = fluidButtonLabelStyle(size)
+  val density = LocalDensity.current
   val container = when (style) {
     FluidButtonStyle.Filled -> scheme.primary
     FluidButtonStyle.Tinted -> scheme.primaryContainer
@@ -299,20 +386,24 @@ fun FluidButton(
       )
       // F7.37: il ritaglio sulla GPU, la sagoma continua dal fondo (un tasto largo supera i 256 px ed era un path).
       .then(if (tinted) Modifier.fluidTintedGlassFill(shape, scheme.primary) else Modifier.background(container, shape).fluidClip(shape))
-      .heightIn(min = if (below) FluidButtonDefaults.BelowHeight else FluidButtonDefaults.height(size))
-      .padding(horizontal = if (below) 6.dp else FluidButtonDefaults.horizontalPadding(size), vertical = if (below) 8.dp else 0.dp),
+      // R10-A: il margine laterale si conta dalla curva della capsula (`fluidCapsuleLabelPadding`): quello di serie quando
+      // c'e' posto, quello che tiene la riga del testo fuori dalla curva quando l'etichetta non ci sta o sta in basso.
+      .fluidCapsuleLabelPadding(
+        comfortable = if (below) ButtonBelowSidePadding else FluidButtonDefaults.horizontalPadding(size),
+        minHeight = if (below) FluidButtonDefaults.BelowHeight else FluidButtonDefaults.height(size),
+        singleLine = with(density) { if (below) fluidButtonBelowLine() else fluidButtonBesideLine(labelStyle) },
+        vertical = if (below) ButtonBelowVerticalPadding else 0.dp,
+      ),
     contentAlignment = Alignment.Center,
   ) {
-    val labelStyle = fluidButtonLabelStyle(size)
-
     CompositionLocalProvider(LocalContentColor provides content) {
       if (below) {
         // L'icona sopra e l'etichetta sotto, su una riga: la parola resta intera (al piu' si rimpicciolisce).
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) { leading?.invoke() }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(ButtonBelowGap)) {
+          Box(modifier = Modifier.size(ButtonBelowIcon), contentAlignment = Alignment.Center) { leading?.invoke() }
           Text(
             text = text,
-            style = labelStyle.copy(fontSize = FluidButtonDefaults.BelowFontSize, lineHeight = 16.sp),
+            style = labelStyle.copy(fontSize = FluidButtonDefaults.BelowFontSize, lineHeight = ButtonBelowLineHeight),
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -1000,23 +1091,26 @@ internal fun FluidChipCore(
   )
 
   val labelStyle = fluidChipLabelStyle()
-  val face: @Composable () -> Unit = {
-    CompositionLocalProvider(LocalContentColor provides content) {
-      Row(
-        horizontalArrangement = Arrangement.spacedBy(FluidChipContentGap),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        if (leading != null) {
-          Box(modifier = Modifier.size(FluidChipGlyphSize), contentAlignment = Alignment.Center) { leading() }
-        }
-        ProvideTextStyle(labelStyle) {
-          Text(text = label, maxLines = 1)
-        }
-        if (trailing != null) {
-          Box(modifier = Modifier.size(fluidChipTrailingGlyphSize()), contentAlignment = Alignment.Center) { trailing() }
-        }
+  // Il volto del chip senza il colore: nel vetro glielo da' l'inchiostro del lato del vetro ([GlassInkContent]), fuori dal
+  // vetro [face] gli mette il colore del chip.
+  val faceContent: @Composable () -> Unit = {
+    Row(
+      horizontalArrangement = Arrangement.spacedBy(FluidChipContentGap),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      if (leading != null) {
+        Box(modifier = Modifier.size(FluidChipGlyphSize), contentAlignment = Alignment.Center) { leading() }
+      }
+      ProvideTextStyle(labelStyle) {
+        Text(text = label, maxLines = 1)
+      }
+      if (trailing != null) {
+        Box(modifier = Modifier.size(fluidChipTrailingGlyphSize()), contentAlignment = Alignment.Center) { trailing() }
       }
     }
+  }
+  val face: @Composable () -> Unit = {
+    CompositionLocalProvider(LocalContentColor provides content) { faceContent() }
   }
 
   // F6B.8: la sorgente del menu. Nulla per ogni chip di prima: nessun modificatore in piu', nessun effetto.
@@ -1104,7 +1198,12 @@ internal fun FluidChipCore(
           drawContent()
         },
       contentAlignment = Alignment.Center,
-    ) { GlassInkContent(chipInk, LocalContentColor.current) { face() } }
+      // R10-A: il colore del chip e' l'inchiostro del lato del tema; quando il vetro gira (sopra un fondo acceso al buio,
+      // sopra un fondo scuro in chiaro) l'etichetta prende quello dell'altro lato, come nei tasti di vetro. Fino alla R10
+      // il volto rimetteva sopra il colore del tema: «Recenti» sul palco arancio di «Tutto in vetro», al buio, restava
+      // bianca sul vetro diventato chiaro (luce 187-242, quasi illeggibile). Il chip scelto di vetro tinto tiene il suo
+      // inchiostro adattivo (quello del vetro tinto), come prima.
+    ) { GlassInkContent(chipInk, content) { if (tinted) face() else faceContent() } }
     return
   }
 

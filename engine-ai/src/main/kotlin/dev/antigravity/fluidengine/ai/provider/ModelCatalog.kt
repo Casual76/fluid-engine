@@ -110,6 +110,8 @@ object ModelCatalog {
         visionVerified = inputs.isNotEmpty(),
         // Il parser di OpenRouter legge i PDF per qualunque modello: i documenti passano sempre.
         supportsDocuments = true,
+        // F9.13: `file` fra gli ingressi: il modello legge il PDF cosi' com'e' (col motore `native`).
+        fileInput = "file" in inputs,
         free = free,
         pricePromptPerM = prompt?.let { it * 1_000_000 },
         priceCompletionPerM = completion?.let { it * 1_000_000 },

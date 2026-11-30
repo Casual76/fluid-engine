@@ -211,10 +211,12 @@ class FluidMapR3Test {
 
   @Test
   @Config(fontScale = 1.3f)
-  fun `sulla mappa col carattere a 1,3 la scritta corta ci sta ancora`() {
+  fun `sulla mappa col carattere a 1,3 su 360 dp resta la scritta compatta su una riga`() {
+    // R10-A: i crediti stanno su una riga sola. A 1,3 la corta non ci sta piu' accanto ai comandi di un telefono da 360 dp
+    // (fino alla R10 andava su due righe, e sul Tab S9 copriva i nomi dei luoghi in basso): resta «© OpenStreetMap».
     val (text, lines) = chipText(360.dp)
-    assertEquals(FluidMapStyles.OpenFreeMapAttribution.short, text)
-    assertTrue("righe: $lines", lines <= 2)
+    assertEquals(FluidMapStyles.OpenFreeMapAttribution.compact, text)
+    assertEquals("righe", 1, lines)
   }
 
   // --- 24 · la posizione vecchia non entra come attuale -----------------------------------------------------------------

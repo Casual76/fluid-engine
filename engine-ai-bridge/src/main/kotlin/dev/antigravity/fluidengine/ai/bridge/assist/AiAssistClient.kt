@@ -10,22 +10,31 @@ import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.Parcel
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.last
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -39,6 +48,10 @@ import kotlinx.serialization.json.JsonObject
  *   lei ogni tanti millisecondi con `assist_poll` (la riserva; la galleria la usa per le misure).
  * @param graceMillis quanto l'app aspetta oltre il tempo della domanda prima di chiudere da sola con `timeout`.
  * @param storePackage / [devStorePackage] Pampa Store, per «Installa PampAI» (F9.1b): la stessa precedenza di PampAI.
+ * @param limits F9.13: i tempi dei file (apertura, fermo, trasferimento), gli stessi dell'ospite, per la guardia.
+ * @param devHostSigners F10.13: **solo in una build di sviluppo dell'app**, gli ospiti di cui fidarsi anche con un'altra
+ *   firma, con le impronte SHA-256 del loro certificato (la PampAI di prova della galleria: [galleryHost]). Una build
+ *   vera lo ignora: li' PampAI dev'essere firmata come l'app.
  */
 data class AiAssistClientConfig(
   val hostPackage: String = PampaiPackage,
@@ -48,6 +61,8 @@ data class AiAssistClientConfig(
   val graceMillis: Long = 5_000L,
   val storePackage: String = StorePackage,
   val devStorePackage: String? = StoreDevPackage,
+  val limits: AiAssistLimits = AiAssistLimits(),
+  val devHostSigners: Map<String, Set<String>> = emptyMap(),
 ) {
   companion object {
     const val PampaiPackage = "dev.pampa.pampai"
@@ -64,11 +79,42 @@ data class AiAssistClientConfig(
     const val StoreExtraSection = "section"
     const val StoreSectionApp = "app"
     const val StoreExtraApp = "app"
+
+    /** F10.13: la galleria (Fluid Glass) di debug e la bench, con la PampAI di prova dentro. */
+    const val GalleryDebugPackage = "dev.antigravity.fluidglass.debug"
+    const val GalleryBenchPackage = "dev.antigravity.fluidglass.bench"
+
+    /**
+     * F10.13: l'impronta SHA-256 del certificato con cui sono firmate la debug e la bench della galleria **sul PC di
+     * Alessio** (la chiave di debug di Android Studio, CN=Android Debug). Un'altra macchina ha un'altra chiave: allora
+     * l'impronta si aggiunge in [devHostSigners]. Un dato pubblico, non un segreto.
+     */
+    const val GalleryDebugCertSha256 = "d7a409a3686ee645449d08741e8015af3f2fef436058167b0b86b6003e12497e"
+
+    /**
+     * F10.13: la configurazione di una build di sviluppo che parla con la PampAI di prova della galleria ([bench]: la
+     * bench, se no la debug), che ha un'altra firma. Fuori da una build di sviluppo il cliente la ignora.
+     */
+    fun galleryHost(bench: Boolean = false, extraCertificates: Set<String> = emptySet()): AiAssistClientConfig {
+      val pkg = if (bench) GalleryBenchPackage else GalleryDebugPackage
+      return AiAssistClientConfig(devHostPackage = pkg, devHostSigners = mapOf(pkg to (setOf(GalleryDebugCertSha256) + extraCertificates)))
+    }
   }
 }
 
 /** PampAI trovata: il pacchetto, l'autorita' dell'ospite dell'assistenza, l'uid (per riconoscere i suoi invii). */
 data class AiAssistHostInfo(val packageName: String, val authority: String, val uid: Int)
+
+/** F9.13: chi crea l'indirizzo usa e getta di un file per PampAI (di serie [AiAssistAttachments]). */
+internal fun interface AiAssistAttacher {
+  fun offer(source: AiAssistFileSource, host: AiAssistHostInfo): AiAssistAttachmentHandle
+}
+
+/** Ogni quanto l'app controlla con `assist_poll` se PampAI tace: un tool lungo, o un invio perso (a occhio, 26/11/2026). */
+internal const val IdlePollMillis = 2_000L
+
+/** F9.13: ogni quanto `observe` chiede i pezzi a PampAI quando si riattacca senza il canale di ritorno. */
+internal const val ReattachPollMillis = 250L
 
 /**
  * Il cliente dell'assistenza, per le app: chiede a PampAI e riceve la risposta (F9.1).
@@ -87,10 +133,23 @@ data class AiAssistHostInfo(val packageName: String, val authority: String, val 
  *   oltre, piu' [AiAssistClientConfig.graceMillis], l'app chiude con `timeout`; se PampAI muore, con `interrupted`.
  * - Le chiamate a PampAI sono Binder: il flusso le fa su `Dispatchers.IO`, chi raccoglie riceve gli stati nel suo
  *   contesto (in Compose, sul filo principale).
+ *
+ * **F9.13 · il file aperto e una chat** (protocollo 4). Una domanda con una chat o un file passa da [start], che
+ * **avvia** e da' un biglietto; [observe] la **osserva** (smettere di raccogliere non ferma niente: la X, il visore
+ * chiuso); [cancel] la ferma (solo Ferma):
+ *
+ * ```kotlin
+ * val plan = status.files!!.plan(AiAssistFileInfo("Contratto affitto.pdf", "application/pdf", size, pageCount = 120), viewedPage = 3)
+ * val file = AiAssistFile("Contratto affitto.pdf", "application/pdf", plan.form!!, AiAssistFileSource.descriptor(pfd), plan.pages)
+ * when (val s = pampai.start(AiAssistRequest(AiAssistTask.answer("Quando scade la disdetta?"), chat = AiAssistChat.New, file = file))) {
+ *   is AiAssistStart.Started -> pampai.observe(s.ticket).collect { p -> … }
+ *   is AiAssistStart.Refused -> mostra(s.error.message())
+ * }
+ * ```
+ *
+ * Il ponte **non manda mai file a un ospite che non parla la 4**: senza `protocol = 4`, `assist_files` e una
+ * `files.version` conosciuta, [start] non crea l'indirizzo e risponde subito `needs_update`.
  */
-/** Ogni quanto l'app controlla con `assist_poll` se PampAI tace: un tool lungo, o un invio perso (a occhio, 26/11/2026). */
-internal const val IdlePollMillis = 2_000L
-
 class AiAssistClient internal constructor(
   val config: AiAssistClientConfig,
   private val locate: () -> Located,
@@ -98,6 +157,7 @@ class AiAssistClient internal constructor(
   private val io: CoroutineDispatcher,
   private val install: () -> Intent? = { null },
   private val launch: (String) -> Intent? = { null },
+  private val attacher: AiAssistAttacher = AiAssistAttacher { _, _ -> throw IllegalStateException("nessun provider dei file") },
 ) {
   constructor(context: Context, config: AiAssistClientConfig = AiAssistClientConfig()) : this(
     config = config,
@@ -106,12 +166,21 @@ class AiAssistClient internal constructor(
     io = Dispatchers.IO,
     install = { AiAssistLocator.storeIntent(context.applicationContext, config, AiAssistLocator.isDebuggable(context)) },
     launch = { pkg -> try { context.packageManager.getLaunchIntentForPackage(pkg) } catch (e: Exception) { null } },
+    attacher = AiAssistAttacher { source, host -> AiAssistAttachments.offer(context, source, host.packageName, host.uid, config.limits) },
   )
+
+  /** F9.13: le domande avviate con [start] da questo cliente, per [observe] e [cancel] (pacchetto dell'invio → stato). */
+  private val tickets = ConcurrentHashMap<String, LiveTicket>()
+  private val background = CoroutineScope(SupervisorJob() + io)
+  private val random = SecureRandom()
 
   /** PampAI, se c'e' e ha la firma giusta. */
   fun host(): AiAssistHostInfo? = (locate() as? Located.Found)?.host
 
-  /** Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. */
+  /**
+   * Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. F9.13: con
+   * una PampAI che parla la 4, anche le capacita' dei file ([AiAssistStatus.files]) per il modello della prossima domanda.
+   */
   suspend fun check(): AiAssistStatus = withContext(io) {
     val host = when (val l = locate()) {
       is Located.Found -> l.host
@@ -119,10 +188,14 @@ class AiAssistClient internal constructor(
     }
     val connection = connector.open(host) ?: return@withContext AiAssistStatus(false, error = AiAssistError(AiAssistError.NotInstalled), hostPackage = host.packageName)
     try {
-      negotiate(connection)?.let { return@withContext AiAssistStatus(false, error = it, hostPackage = host.packageName) }
-      when (val reply = connection.call(AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.scopeRequest())) {
-        is AiAssistReply.Ok -> AiAssistProtocol.statusOf(reply.json, host.packageName)
-        else -> AiAssistStatus(false, error = reply.error(), hostPackage = host.packageName)
+      val agreement = when (val n = negotiateAgreement(connection)) {
+        is Negotiated.Agreed -> n.agreement
+        is Negotiated.Refused -> return@withContext AiAssistStatus(false, error = n.error, hostPackage = host.packageName)
+      }
+      val protocol = if (agreement.files) AiAssistProtocol.PROTOCOL_FILES else AiAssistProtocol.PROTOCOL
+      when (val reply = connection.call(AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.scopeRequest(protocol))) {
+        is AiAssistReply.Ok -> AiAssistProtocol.statusOf(reply.json, host.packageName, agreement)
+        else -> AiAssistStatus(false, error = reply.error(), hostPackage = host.packageName, protocol = agreement.protocol)
       }
     } finally {
       connection.close()
@@ -131,88 +204,111 @@ class AiAssistClient internal constructor(
 
   /**
    * Chiede a PampAI. Il primo stato e' quello vuoto (la domanda e' partita, o sta per), poi uno a ogni novita'; l'ultimo
-   * e' finito ([AiAssistProgress.finished]).
+   * e' finito ([AiAssistProgress.finished]). F9.13: solo per le domande di testo; una domanda con una chat o un file va
+   * con [start].
    */
-  fun ask(request: AiAssistRequest): Flow<AiAssistProgress> = channelFlow {
-    val assembler = AiAssistAssembler()
-    suspend fun fail(code: String) { assembler.fail(AiAssistError(code)); send(assembler.progress) }
+  fun ask(request: AiAssistRequest): Flow<AiAssistProgress> {
+    require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
+    return channelFlow {
+      val assembler = AiAssistAssembler()
+      suspend fun fail(code: String) { assembler.fail(AiAssistError(code)); send(assembler.progress) }
 
-    val host = when (val l = locate()) {
-      is Located.Found -> l.host
-      is Located.Missing -> { assembler.fail(l.error); send(assembler.progress); return@channelFlow }
-    }
-    val connection = connector.open(host) ?: run { fail(AiAssistError.NotInstalled); return@channelFlow }
-    var requestId: String? = null
-    // Vero se la fine l'ha decisa l'app (tempo scaduto, PampAI muta o morta) e non PampAI: allora va annullata li'.
+      val host = when (val l = locate()) {
+        is Located.Found -> l.host
+        is Located.Missing -> { assembler.fail(l.error); send(assembler.progress); return@channelFlow }
+      }
+      val connection = connector.open(host) ?: run { fail(AiAssistError.NotInstalled); return@channelFlow }
+      var requestId: String? = null
+      // Vero se la fine l'ha decisa l'app (tempo scaduto, PampAI muta o morta) e non PampAI: allora va annullata li'.
+      var endedHere = false
+      try {
+        (negotiateAgreement(connection) as? Negotiated.Refused)?.let { assembler.fail(it.error); send(assembler.progress); return@channelFlow }
+        val inbox = Channel<String>(Channel.UNLIMITED)
+        val hostDied = CompletableDeferred<Unit>()
+        val polled = config.pollIntervalMillis > 0
+        val reply = connection.call(
+          AiAssistProtocol.METHOD_ASK,
+          AiAssistProtocol.askRequest(request),
+          onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
+          onHostDied = { hostDied.complete(Unit) },
+        )
+        val json = (reply as? AiAssistReply.Ok)?.json
+        val refused = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(json) else reply.error()
+        if (refused != null) { assembler.fail(refused); send(assembler.progress); return@channelFlow }
+        val id = AiAssistProtocol.requestIdOf(json) ?: run { fail(AiAssistError.Failed); return@channelFlow }
+        requestId = id
+        send(assembler.progress)
+        val limit = request.timeoutMillis.coerceIn(1_000L, 120_000L) + config.graceMillis
+        endedHere = follow(connection, id, assembler, inbox, hostDied, polled, limit) { send(it) }
+      } finally {
+        val id = requestId
+        if (id != null && (!assembler.progress.finished || endedHere)) cancelQuietly(connection, id) else connection.close()
+      }
+    }.flowOn(io)
+  }
+
+  /**
+   * Segue una domanda fino alla fine: gli invii del canale di ritorno, `assist_poll` quando PampAI tace o manca un
+   * invio, la morte di PampAI, il tempo [limit]. Vero se la fine l'ha decisa l'app (allora la domanda va annullata in
+   * PampAI).
+   */
+  private suspend fun follow(
+    connection: AiAssistConnection,
+    id: String,
+    assembler: AiAssistAssembler,
+    inbox: Channel<String>,
+    hostDied: CompletableDeferred<Unit>,
+    polled: Boolean,
+    limit: Long,
+    emit: suspend (AiAssistProgress) -> Unit,
+  ): Boolean {
     var endedHere = false
-    try {
-      negotiate(connection)?.let { assembler.fail(it); send(assembler.progress); return@channelFlow }
-      val inbox = Channel<String>(Channel.UNLIMITED)
-      val hostDied = CompletableDeferred<Unit>()
-      val polled = config.pollIntervalMillis > 0
-      val reply = connection.call(
-        AiAssistProtocol.METHOD_ASK,
-        AiAssistProtocol.askRequest(request),
-        onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
-        onHostDied = { hostDied.complete(Unit) },
-      )
-      val json = (reply as? AiAssistReply.Ok)?.json
-      val refused = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(json) else reply.error()
-      if (refused != null) { assembler.fail(refused); send(assembler.progress); return@channelFlow }
-      val id = AiAssistProtocol.requestIdOf(json) ?: run { fail(AiAssistError.Failed); return@channelFlow }
-      requestId = id
-      send(assembler.progress)
-
-      suspend fun poll(after: Long): Boolean {
-        val r = connection.call(AiAssistProtocol.METHOD_POLL, AiAssistProtocol.pollRequest(id, after))
-        val body = (r as? AiAssistReply.Ok)?.json
-        val error = if (r is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else AiAssistError(AiAssistError.Interrupted)
-        if (error != null) { if (assembler.fail(error)) send(assembler.progress); return false }
-        if (assembler.add(AiAssistProtocol.eventsOf(body?.get("events") as? kotlinx.serialization.json.JsonArray))) send(assembler.progress)
-        return true
-      }
-
-      val limit = request.timeoutMillis.coerceIn(1_000L, 120_000L) + config.graceMillis
-      val inTime = withTimeoutOrNull(limit) {
-        while (!assembler.progress.finished) {
-          if (polled) {
-            delay(config.pollIntervalMillis)
-            if (!poll(assembler.last)) break
-            continue
-          }
-          val next: Any = withTimeoutOrNull(IdlePollMillis) {
-            select<Any> {
-              inbox.onReceive { it }
-              hostDied.onAwait { HostDied }
-            }
-          } ?: Idle
-          if (next === Idle) {
-            // PampAI tace da un po' (un tool lungo, o un invio perso): si controlla.
-            if (!poll(assembler.last)) break
-            continue
-          }
-          if (next === HostDied) {
-            // PampAI e' morta: forse l'ultimo invio e' gia' nella casella. Se c'era la fine, l'ultimo stato e' lei (R3-S1).
-            var changed = false
-            while (true) { val rest = inbox.tryReceive().getOrNull() ?: break; if (handle(assembler, rest)) changed = true }
-            if (assembler.fail(AiAssistError(AiAssistError.Interrupted))) { endedHere = true; send(assembler.progress) }
-            else if (changed) send(assembler.progress)
-            break
-          }
-          val batch = next as String
-          if (handle(assembler, batch)) send(assembler.progress)
-          // Un invio perso (un buco nei numeri): lo si chiede.
-          val gap = assembler.missingAfter
-          if (gap != null && !poll(gap)) break
-        }
-        true
-      }
-      if (inTime == null && assembler.fail(AiAssistError(AiAssistError.Timeout))) { endedHere = true; send(assembler.progress) }
-    } finally {
-      val id = requestId
-      if (id != null && (!assembler.progress.finished || endedHere)) cancelQuietly(connection, id) else connection.close()
+    suspend fun poll(after: Long): Boolean {
+      val r = connection.call(AiAssistProtocol.METHOD_POLL, AiAssistProtocol.pollRequest(id, after))
+      val body = (r as? AiAssistReply.Ok)?.json
+      val error = if (r is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else AiAssistError(AiAssistError.Interrupted)
+      if (error != null) { if (assembler.fail(error)) emit(assembler.progress); return false }
+      if (assembler.add(AiAssistProtocol.eventsOf(body?.get("events") as? JsonArray))) emit(assembler.progress)
+      return true
     }
-  }.flowOn(io)
+
+    val inTime = withTimeoutOrNull(limit) {
+      while (!assembler.progress.finished) {
+        if (polled) {
+          delay(config.pollIntervalMillis)
+          if (!poll(assembler.last)) break
+          continue
+        }
+        val next: Any = withTimeoutOrNull(IdlePollMillis) {
+          select<Any> {
+            inbox.onReceive { it }
+            hostDied.onAwait { HostDied }
+          }
+        } ?: Idle
+        if (next === Idle) {
+          // PampAI tace da un po' (un tool lungo, o un invio perso): si controlla.
+          if (!poll(assembler.last)) break
+          continue
+        }
+        if (next === HostDied) {
+          // PampAI e' morta: forse l'ultimo invio e' gia' nella casella. Se c'era la fine, l'ultimo stato e' lei (R3-S1).
+          var changed = false
+          while (true) { val rest = inbox.tryReceive().getOrNull() ?: break; if (handle(assembler, rest)) changed = true }
+          if (assembler.fail(AiAssistError(AiAssistError.Interrupted))) { endedHere = true; emit(assembler.progress) }
+          else if (changed) emit(assembler.progress)
+          break
+        }
+        val batch = next as String
+        if (handle(assembler, batch)) emit(assembler.progress)
+        // Un invio perso (un buco nei numeri): lo si chiede.
+        val gap = assembler.missingAfter
+        if (gap != null && !poll(gap)) break
+      }
+      true
+    }
+    if (inTime == null && assembler.fail(AiAssistError(AiAssistError.Timeout))) { endedHere = true; emit(assembler.progress) }
+    return endedHere
+  }
 
   /** Chiede e aspetta la fine: l'ultimo stato. */
   suspend fun run(request: AiAssistRequest): AiAssistProgress = ask(request).last()
@@ -220,14 +316,220 @@ class AiAssistClient internal constructor(
   /** Una domanda libera, con la pagina se c'e'. */
   suspend fun answer(question: String, page: AiAssistPage? = null): AiAssistProgress = run(AiAssistRequest(AiAssistTask.answer(question), page))
 
+  // ── F9.13 · avvia, osserva, ferma ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * **Avvia** una domanda con una chat ([AiAssistRequest.chat]) e, se c'e', un file ([AiAssistRequest.file]): torna il
+   * biglietto ([AiAssistStart.Started]) o il rifiuto ([AiAssistStart.Refused]). La domanda va avanti da sola: la si
+   * segue con [observe] e la si ferma solo con [cancel].
+   *
+   * Nell'ordine: PampAI con la firma giusta; la negoziazione (`[4, 3]`): **senza la 4, `assist_files` e una
+   * `files.version` conosciuta, nessun indirizzo** e `needs_update`; la cartella sicura rifiutata; l'indirizzo usa e
+   * getta e il permesso; `assist_ask` col `sendId`. Se la risposta di `assist_ask` si perde (PampAI morta o la
+   * chiamata non andata), si richiama **una volta** con lo stesso `sendId`: PampAI da' la stessa domanda e la stessa chat.
+   */
+  suspend fun start(request: AiAssistRequest): AiAssistStart = withContext(io) {
+    val chat = request.chat
+    require(chat != null) { "start() vuole una chat: AiAssistChat.New col file, o AiAssistChat.Existing" }
+    require(chat !is AiAssistChat.New || request.file != null) { "una chat nuova nasce col file (versione 1)" }
+    val file = request.file
+    fun refused(error: AiAssistError): AiAssistStart { file?.source?.let { runCatching { it.close() } }; return AiAssistStart.Refused(error) }
+    // La cartella sicura non esce in nessuna forma, nemmeno verso una PampAI che c'e'.
+    if (file?.source?.sensitive == true) return@withContext refused(AiAssistError(AiAssistError.FileSensitive))
+    val host = when (val l = locate()) {
+      is Located.Found -> l.host
+      is Located.Missing -> return@withContext refused(l.error)
+    }
+    var connection = connector.open(host) ?: return@withContext refused(AiAssistError(AiAssistError.NotInstalled))
+    val agreement = when (val n = negotiateAgreement(connection)) {
+      is Negotiated.Agreed -> n.agreement
+      is Negotiated.Refused -> { connection.close(); return@withContext refused(n.error) }
+    }
+    if (!agreement.files) {
+      // Il rifiuto verso un ospite 3: niente indirizzo, niente assist_ask (§ 3). È una regola dell'engine, provata.
+      connection.close()
+      return@withContext refused(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+    }
+    val handle = try {
+      file?.let { attacher.offer(it.source, host) }
+    } catch (e: AiAssistAttachmentRefused) {
+      connection.close()
+      return@withContext AiAssistStart.Refused(e.error)
+    }
+    val sendId = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(16).also { random.nextBytes(it) })
+    val json = AiAssistProtocol.askRequest(request, sendId, handle?.uri)
+    val inbox = Channel<String>(Channel.UNLIMITED)
+    val hostDied = CompletableDeferred<Unit>()
+    val polled = config.pollIntervalMillis > 0
+    fun askOn(c: AiAssistConnection) = c.call(
+      AiAssistProtocol.METHOD_ASK, json,
+      onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
+      onHostDied = { hostDied.complete(Unit) },
+    )
+    var reply = askOn(connection)
+    if (reply is AiAssistReply.Failed) {
+      // La risposta persa: una volta sola, lo stesso sendId (e lo stesso indirizzo, mai aperto se PampAI non l'ha letta).
+      connection.close()
+      connection = connector.open(host) ?: run { handle?.close(); return@withContext AiAssistStart.Refused(AiAssistError(AiAssistError.Interrupted)) }
+      reply = askOn(connection)
+    }
+    val body = (reply as? AiAssistReply.Ok)?.json
+    val error = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else reply.error()
+    val requestId = AiAssistProtocol.requestIdOf(body)
+    if (error != null || requestId == null) {
+      handle?.close()
+      connection.close()
+      return@withContext AiAssistStart.Refused(error ?: AiAssistError(AiAssistError.Failed))
+    }
+    val chatId = AiAssistProtocol.chatIdOf(body) ?: (chat as? AiAssistChat.Existing)?.chatId
+    val ticket = AiAssistTicket(sendId, requestId, chatId)
+    val live = LiveTicket(ticket, connection, handle)
+    tickets[sendId] = live
+    live.job = background.launch {
+      var endedHere = false
+      try {
+        live.state.value = live.assembler.progress
+        endedHere = follow(connection, requestId, live.assembler, inbox, hostDied, polled, guardMillis(request)) { p ->
+          // La ricevuta: PampAI ha letto, controllato e salvato il file. L'indirizzo si chiude subito.
+          if (p.fileReceivedBytes != null) live.handle?.close()
+          live.state.value = p
+        }
+      } finally {
+        live.handle?.close()
+        val finished = live.assembler.progress.finished
+        if (!finished || endedHere) cancelQuietly(connection, requestId) else connection.close()
+        live.state.value = live.assembler.progress
+        live.closed = true
+        // Il biglietto resta un minuto, per un observe che arriva tardi; poi c'e' assist_chat.
+        background.launch { delay(config.limits.keepMillis); tickets.remove(sendId, live) }
+      }
+    }
+    AiAssistStart.Started(ticket)
+  }
+
+  /**
+   * **Osserva** una domanda avviata con [start]: gli stati interi, l'ultimo finito. Smettere di raccogliere **non** ferma
+   * la domanda (la X, il visore chiuso): la fermano solo [cancel], la revoca, il blocco o il tempo. Su un biglietto di
+   * un altro processo (l'app riaperta) si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la
+   * fine); oltre, da' l'ultima risposta della chat (`assist_chat`, `last`), o `interrupted`.
+   */
+  fun observe(ticket: AiAssistTicket): Flow<AiAssistProgress> = flow {
+    val live = tickets[ticket.sendId]
+    if (live != null) {
+      emitAll(live.state.transformWhile { emit(it); !it.finished })
+      return@flow
+    }
+    reattach(ticket) { emit(it) }
+  }.flowOn(io)
+
+  private suspend fun reattach(ticket: AiAssistTicket, emit: suspend (AiAssistProgress) -> Unit) {
+    val assembler = AiAssistAssembler(chatId = ticket.chatId)
+    val host = (locate() as? Located.Found)?.host ?: run { assembler.fail(AiAssistError(AiAssistError.NotInstalled)); emit(assembler.progress); return }
+    val connection = connector.open(host) ?: run { assembler.fail(AiAssistError(AiAssistError.NotInstalled)); emit(assembler.progress); return }
+    try {
+      emit(assembler.progress)
+      while (!assembler.progress.finished) {
+        val r = connection.call(AiAssistProtocol.METHOD_POLL, AiAssistProtocol.pollRequest(ticket.requestId, assembler.last))
+        val body = (r as? AiAssistReply.Ok)?.json
+        val error = if (r is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else AiAssistError(AiAssistError.Interrupted)
+        if (error != null) {
+          // PampAI non tiene piu' la domanda: l'ultima risposta della chat, se c'e'.
+          val last = ticket.chatId?.let { id -> chatInfoOn(connection, id) }?.last
+          if (last != null) {
+            val outcome = last.outcome
+            emit(AiAssistProgress(text = last.answer, done = outcome == AiAssistHistoryEntry.OutcomeDone, error = if (outcome == AiAssistHistoryEntry.OutcomeDone) null else AiAssistError(outcome.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed), chatId = ticket.chatId))
+          } else {
+            assembler.fail(error)
+            emit(assembler.progress)
+          }
+          return
+        }
+        if (assembler.add(AiAssistProtocol.eventsOf(body?.get("events") as? JsonArray))) emit(assembler.progress)
+        if (body?.get("finished").let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } && assembler.progress.finished) break
+        delay(ReattachPollMillis)
+      }
+    } finally {
+      connection.close()
+    }
+  }
+
+  /**
+   * **Ferma** la domanda del biglietto (solo Ferma): `assist_cancel` a PampAI, che smette di lavorare; un file non ancora
+   * intero si butta con la chat in attesa. Vero se PampAI l'ha fermata.
+   */
+  suspend fun cancel(ticket: AiAssistTicket): Boolean = withContext(io) {
+    val live = tickets[ticket.sendId]
+    live?.handle?.close()
+    val connection = live?.connection?.takeUnless { live.closed } ?: run {
+      val host = (locate() as? Located.Found)?.host ?: return@withContext false
+      connector.open(host) ?: return@withContext false
+    }
+    val reply = connection.call(AiAssistProtocol.METHOD_CANCEL, AiAssistProtocol.cancelRequest(ticket.requestId))
+    if (live == null || live.closed) connection.close()
+    val body = (reply as? AiAssistReply.Ok)?.json
+    body?.get("cancelled").let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" }
+  }
+
+  /**
+   * F9.13 · Una chat dei file vista dall'app proprietaria (`assist_chat`): se c'e', la copia del file, l'ultima domanda e
+   * la sua risposta. A un'app bloccata o non autorizzata, solo `not_authorized` ([AiAssistChatInfo.error]).
+   */
+  suspend fun chatInfo(chatId: String): AiAssistChatInfo = withContext(io) {
+    val host = when (val l = locate()) {
+      is Located.Found -> l.host
+      is Located.Missing -> return@withContext AiAssistChatInfo(false, error = l.error)
+    }
+    val connection = connector.open(host) ?: return@withContext AiAssistChatInfo(false, error = AiAssistError(AiAssistError.NotInstalled))
+    try {
+      val agreement = when (val n = negotiateAgreement(connection)) {
+        is Negotiated.Agreed -> n.agreement
+        is Negotiated.Refused -> return@withContext AiAssistChatInfo(false, error = n.error)
+      }
+      if (!agreement.files) return@withContext AiAssistChatInfo(false, error = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+      chatInfoOn(connection, chatId)
+    } finally {
+      connection.close()
+    }
+  }
+
+  private fun chatInfoOn(connection: AiAssistConnection, chatId: String): AiAssistChatInfo =
+    when (val reply = connection.call(AiAssistProtocol.METHOD_CHAT, AiAssistProtocol.chatRequest(chatId))) {
+      is AiAssistReply.Ok -> AiAssistProtocol.chatInfoOf(reply.json)
+      else -> AiAssistChatInfo(false, error = reply.error())
+    }
+
+  /**
+   * La guardia dell'app (§ 2.1): somma i tempi del file (apertura e trasferimento, se c'e' un file), la fila (una domanda
+   * prima nella stessa chat), la risposta e la grazia. Oltre, l'app chiude da sola con `timeout`.
+   */
+  internal fun guardMillis(request: AiAssistRequest): Long {
+    val limits = config.limits
+    val answer = request.timeoutMillis.coerceIn(limits.minTimeoutMillis, limits.maxTimeoutMillis)
+    val file = if (request.file != null) limits.fileOpenMillis + limits.fileTransferMillis else 0L
+    val queue = if (request.chat is AiAssistChat.Existing) limits.fileOpenMillis + limits.fileTransferMillis + limits.maxTimeoutMillis else 0L
+    return file + queue + answer + config.graceMillis
+  }
+
   /**
    * L'Activity di PampAI che chiede il sì: la prima volta per usare PampAI da quest'app, e per la pagina se [page]
    * (**un foglio solo** per le due domande, F9.1b). Da aprire con `ActivityResultContracts.StartActivityForResult`
    * (solo cosi' PampAI sa dal sistema chi chiede); il risultato si legge con [AiAssistConsent.resultOf]. Null se
-   * PampAI non c'e'. Un'app gia' rifiutata non viene richiesta: il foglio si chiude subito col «no».
+   * PampAI non c'e'. Un'app gia' rifiutata non viene richiesta: il foglio si chiude subito col «no». F9.13: con [file],
+   * il sì per mandare il file aperto (il terzo).
    */
-  fun consentIntent(page: Boolean = false): Intent? = host()?.let {
-    Intent(AiAssistConsent.ACTION).setPackage(it.packageName).putExtra(AiAssistConsent.EXTRA_WITH_PAGE, page)
+  fun consentIntent(page: Boolean = false, file: Boolean = false): Intent? = host()?.let {
+    Intent(AiAssistConsent.ACTION).setPackage(it.packageName)
+      .putExtra(AiAssistConsent.EXTRA_WITH_PAGE, page)
+      .putExtra(AiAssistConsent.EXTRA_WITH_FILE, file)
+  }
+
+  /**
+   * F9.13 · «Continua in PampAI» e «Apri PampAI» delle proposte: l'Activity di passaggio di PampAI, che apre la chat
+   * [chatId] dentro «Dalle app» se e' di quest'app (§ 9). Da aprire con `StartActivityForResult`, cosi' PampAI sa dal
+   * sistema chi chiede. Null se PampAI non c'e'.
+   */
+  fun openChatIntent(chatId: String): Intent? = host()?.let {
+    Intent(AiAssistChatLink.ACTION).setPackage(it.packageName).putExtra(AiAssistChatLink.EXTRA_CHAT, chatId)
   }
 
   /**
@@ -246,11 +548,16 @@ class AiAssistClient internal constructor(
     return assembler.add(parsed.events)
   }
 
-  /** null se l'ospite parla l'assistenza; altrimenti l'errore da dare all'app. */
-  private fun negotiate(connection: AiAssistConnection): AiAssistError? =
+  private sealed interface Negotiated {
+    class Agreed(val agreement: AiAssistProtocol.Agreement) : Negotiated
+    class Refused(val error: AiAssistError) : Negotiated
+  }
+
+  /** La negoziazione `[4, 3]`: cosa si e' concordato, o l'errore da dare all'app. */
+  private fun negotiateAgreement(connection: AiAssistConnection): Negotiated =
     when (val reply = connection.call(AiAssistProtocol.METHOD_NEGOTIATE, AiAssistProtocol.negotiationRequest())) {
-      is AiAssistReply.Ok -> if (AiAssistProtocol.agreed(reply.json)) null else AiAssistError(AiAssistError.NeedsUpdate)
-      else -> reply.error()
+      is AiAssistReply.Ok -> AiAssistProtocol.agreement(reply.json)?.let { Negotiated.Agreed(it) } ?: Negotiated.Refused(AiAssistError(AiAssistError.NeedsUpdate))
+      else -> Negotiated.Refused(reply.error())
     }
 
   /**
@@ -265,6 +572,14 @@ class AiAssistClient internal constructor(
     }
     withTimeoutOrNull(2_000L) { job.join() }
     Unit
+  }
+
+  /** Una domanda avviata con [start] in questo processo: la connessione tenuta aperta, l'indirizzo, gli stati. */
+  private class LiveTicket(val ticket: AiAssistTicket, val connection: AiAssistConnection, val handle: AiAssistAttachmentHandle?) {
+    val assembler = AiAssistAssembler(chatId = ticket.chatId)
+    val state = MutableStateFlow(assembler.progress)
+    @Volatile var job: Job? = null
+    @Volatile var closed = false
   }
 
   private object HostDied
@@ -390,6 +705,9 @@ internal class AiAssistLocator(private val config: AiAssistClientConfig, devBuil
     /** Il provider di [authority] se appartiene a [packageName]: il valore del meta-data dell'assistenza e l'uid. */
     fun provider(packageName: String, authority: String): Pair<Int, Int>?
     fun sameSignature(packageName: String): Boolean
+
+    /** F10.13: le impronte SHA-256 dei certificati di [packageName] (per la firma di sviluppo). */
+    fun certificates(packageName: String): Set<String> = emptySet()
   }
 
   fun candidates(): List<String> = listOfNotNull(config.devHostPackage?.takeIf { dev }, config.hostPackage).distinct()
@@ -398,7 +716,7 @@ internal class AiAssistLocator(private val config: AiAssistClientConfig, devBuil
     var installedWithout = false
     for (pkg in candidates()) {
       if (!probe.installed(pkg)) continue
-      if (!probe.sameSignature(pkg)) continue
+      if (!probe.sameSignature(pkg) && !devSigned(pkg)) continue
       val found = probe.provider(pkg, pkg + AiAssistProtocol.AUTHORITY_SUFFIX)
       if (found == null) { installedWithout = true; continue }
       val (version, uid) = found
@@ -406,6 +724,16 @@ internal class AiAssistLocator(private val config: AiAssistClientConfig, devBuil
       return AiAssistClient.Located.Found(AiAssistHostInfo(pkg, pkg + AiAssistProtocol.AUTHORITY_SUFFIX, uid))
     }
     return AiAssistClient.Located.Missing(AiAssistError(if (installedWithout) AiAssistError.NeedsUpdate else AiAssistError.NotInstalled))
+  }
+
+  /**
+   * F10.13: solo in una build di sviluppo dell'app, un ospite di [AiAssistClientConfig.devHostSigners] con una delle
+   * impronte dell'elenco vale anche con un'altra firma (la PampAI di prova della galleria). Una build vera: mai.
+   */
+  private fun devSigned(packageName: String): Boolean {
+    if (!dev) return false
+    val expected = config.devHostSigners[packageName]?.map { it.lowercase().replace(":", "") }?.toSet() ?: return false
+    return probe.certificates(packageName).any { it.lowercase() in expected }
   }
 
   companion object {
@@ -459,6 +787,8 @@ internal class AiAssistLocator(private val config: AiAssistClientConfig, devBuil
       override fun sameSignature(packageName: String): Boolean =
         packageName == context.packageName ||
           runCatching { pm.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH }.getOrDefault(false)
+
+      override fun certificates(packageName: String): Set<String> = AiAssistSigners.certificates(pm, packageName)
     }
   }
 }

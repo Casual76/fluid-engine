@@ -113,7 +113,16 @@ class AiAssistFirstUseTest {
   @Test fun `Riprova - solo dove la stessa domanda puo' andare, mai per non autorizzata`() {
     val again = setOf(AiAssistError.Timeout, AiAssistError.Interrupted, AiAssistError.Failed, AiAssistError.Busy, AiAssistError.LimitReached, AiAssistError.ConsentRequired)
     val never = setOf(AiAssistError.NotAuthorized, AiAssistError.NotInstalled, AiAssistError.NeedsUpdate, AiAssistError.NotReady, AiAssistError.TooLarge, AiAssistError.Cancelled)
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never)
+    // F9.13: i codici dei file. Si riprova con un indirizzo nuovo solo se il file non si e' aperto o e' cambiato; gli altri
+    // chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
+    val fileAgain = setOf(AiAssistError.FileUnreadable, AiAssistError.FileChanged)
+    val fileNever = setOf(
+      AiAssistError.FileUnsupported, AiAssistError.FileTooLarge, AiAssistError.FilePages, AiAssistError.FileNeedsText, AiAssistError.FileNoReader,
+      AiAssistError.FileNoText, AiAssistError.FileExpired, AiAssistError.ChatNotFound, AiAssistError.FileSensitive,
+    )
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever)
+    fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    fileNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     again.forEach { assertTrue(it, AiAssistError(it).retryable) }
     never.forEach { assertFalse(it, AiAssistError(it).retryable) }
     // Un codice che questa versione non conosce si legge come «failed»: si puo' riprovare.

@@ -31,6 +31,8 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 | «Leggi testo» nelle foto e nei PDF scansiti (Testo attivo: il tasto, la selezione, la copia, la ricerca) | aggiungere `engine-viewer-ocr` (o `engine-viewer-all`): si aggancia da solo ([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md#engine-viewer-ocr)) |
 | un comando mio fermo sullo schermo per la pagina (come il tasto di Testo attivo), che non segue lo zoom | `FluidViewerPageAccessory { … }` dentro il contenuto della pagina (sotto, «Gli agganci per i moduli») |
 | disegnare sopra ogni pagina di un documento, o dare «Trova» a un PDF senza testo | la mia sorgente implementa `FluidPageOverlays` e `FluidPageTextSearch` |
+| un PDF completo (testo vero, collegamenti, indice, password, moduli e annotazioni, proprietà), aperto in un processo isolato | aggiungere `engine-viewer-pdf` (o `engine-viewer-all`): si aggancia da solo ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md)) |
+| la password, l'indice, i collegamenti o la selezione del testo per un documento a pagine mio | la mia sorgente implementa `FluidPagePassword`, `FluidPageOutline`, `FluidPageLinks`, `FluidPageText` (sotto, «Le capacità del documento») |
 | comandi miei nella barra del visore | `toolbar = { i -> button(...) }` (la DSL della toolbar, [`toolbar.md`](toolbar.md)) |
 | Rinomina, Sposta, Duplica, Elimina nel menu del nome in cima | `fileActions = { i -> files.fileActions(i, FluidViewerFileCommands(rename = …, delete = …)) }` (sotto, «Il titolo e il menu del file») |
 | le azioni del mio tipo in «•••» (una famiglia, una pagina `Custom`) | `viewerTypeActions { listOf(FluidContextAction(…) { … }) }` nelle `actions` della pagina (sotto, «Le azioni del tipo in «•••»») |
@@ -65,6 +67,10 @@ Non si ridiscutono; il telaio le applica di serie.
 - **In alto a sinistra la X** che chiude; **in alto a destra il tasto che apre il foglio di condivisione**
   (`FluidShareSheet`), con dentro una riga nuova, **«Apri nell'app predefinita»** (l'app che Android usa per quel tipo;
   senza una scelta, Android chiede quale). «Apri con…» resta dov'era (il menu del nome, il pannello, lo sconosciuto).
+  Tutte e due **non riaprono mai l'app stessa** (F8.30): se l'app che mostra il file ne è la predefinita, parte il
+  selettore senza di lei, e se nessun'altra app apre il file lo dice un avviso («Nessun'altra app apre questo file»)
+  invece di un selettore vuoto ([condivisione.md](condivisione.md), «Aprire in un'altra app»). L'avviso è la notifica di
+  vetro dell'engine (F8.30b) se l'app monta `FluidNotificationHost`; se no, un `Toast`.
 - **Gli altri comandi in basso** e negli spazi liberi della barra in cima: «i» al posto di condividi nella fila, «•••»,
   gli strumenti, «Leggi testo».
 - **Le griglie tengono lo zoom dalla miniatura**: la griglia delle foto e lo sfoglia-file (`FluidFileBrowser`). L'app
@@ -115,12 +121,14 @@ data class FluidViewerFileActions(                                     // F6C.19
   val shareItem: FluidShareItem? = null,                               // F8.27: il file per il foglio di condivisione
 )
 
-// engine-ui, F8.27: la riga «Apri nell'app predefinita» per il foglio di condivisione (`ACTION_VIEW`)
-FluidShareActions.openInDefaultApp(context, title = "Apri nell'app predefinita"): FluidShareAction
+// engine-ui, F8.27: la riga «Apri nell'app predefinita» per il foglio di condivisione (`ACTION_VIEW`); F8.30: mai l'app
+// stessa, e senza altre app l'avviso `noOtherApp`
+FluidShareActions.openInDefaultApp(context, title = "Apri nell'app predefinita", noOtherApp = "Nessun'altra app apre questo file"): FluidShareAction
 
 // engine-viewer: le voci che l'engine sa fare dall'indirizzo del file, più quelle dell'app legate al file della pagina
 data class FluidViewerFileCommands(rename, move, duplicate, delete: ((FluidViewerFile) -> Unit)? = null,
-  more: ((FluidViewerFile) -> List<FluidViewerInfoAction>)? = null, shareableUri: ((FluidViewerFile) -> Uri?)? = null)
+  more: ((FluidViewerFile) -> List<FluidViewerInfoAction>)? = null, shareableUri: ((FluidViewerFile) -> Uri?)? = null,
+  noOtherApp: String = FluidOpenWith.NoOtherAppNotice)                 // F8.30: l'avviso di «Apri con…» senza altre app
 @Composable fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands = FluidViewerFileCommands()): FluidViewerFileActions?
 
 @Composable fun FluidViewerInfoProvider(info: @Composable (Int) -> FluidViewerInfo?, content: @Composable () -> Unit)
@@ -301,7 +309,12 @@ Il contatore da 34 dp apre le miniature dei documenti. `officeInfo()` attiva «T
 ODT e RTF e fornisce il sottotitolo del formato. PPTX e ODP hanno «Presenta», che apre le slide a schermo
 pieno. Il codice mette il punto della lingua e il numero di righe nel sottotitolo e offre «Aa», a capo e ricerca.
 L'albero JSON ha righe da 33 dp e la capsula «Albero | Testo». L'archivio aggiunge la ricerca per percorso. Il
-comando «Estrai tutto» usa il callback di destinazione configurato dall'app in `FluidArchiveFamily`. Le righe
+comando «Estrai tutto» usa il callback di destinazione configurato dall'app in `FluidArchiveFamily`; con `onExtract`
+(F8.33) in «•••» c'è anche «Seleziona»: il tocco su una riga la sceglie (il segno a sinistra, le voci che non si
+estraggono attenuate), in basso «Fine» ed «Estrai 3 voci», sotto lo stato «3 voci selezionate · 4,2 MB», e il back esce
+prima dalla selezione. La selezione sopravvive alla pagina ricreata se il file è lo stesso (la sua impronta), se no
+cade e la pagina lo dice; un RAR protetto dice «Questo archivio RAR protetto non si apre qui»
+([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md), «Archivi riapribili e voci scelte»). Le righe
 visibili usano le anteprime di immagini e PDF per gli archivi di dimensione contenuta. Le altre voci hanno
 un'icona colorata per tipo. Il peso compresso e quello estratto condividono l'unità quando è la stessa.
 
@@ -344,7 +357,7 @@ Le voci, nei gruppi del menu del titolo di un documento in iOS (una banda fra un
 | gruppo | voci | chi le fa |
 |---|---|---|
 | l'app | Duplica, Sposta, Rinomina, le sue in più (`more`, per esempio «Salva in Download») | l'app, **solo se le dà** |
-| mandare altrove | Condividi, Apri con…, Copia (il file negli appunti), Stampa | l'engine: con `engine-viewer` le prime tre da `files.fileActions(i)`; Stampa il visore, per un documento a pagine (PDF, Word, slide), rendendo ogni pagina a 200 dpi nel dialogo di sistema |
+| mandare altrove | Condividi, Apri con…, Copia (il file negli appunti), Stampa | l'engine: con `engine-viewer` le prime tre da `files.fileActions(i)` (Condividi e Apri con… **senza l'app stessa** nel selettore, F8.30; Apri con… senza altre app dà l'avviso `FluidViewerFileCommands.noOtherApp`); Stampa il visore, per un documento a pagine (PDF, Word, slide), rendendo ogni pagina a 200 dpi nel dialogo di sistema |
 | | Informazioni | il visore: apre il pannello info |
 | | Elimina, in rosso | l'app, solo se la dà; **la conferma la chiede l'app** |
 
@@ -444,7 +457,7 @@ Il tasto «i» c'è in ogni pagina, e il dito che tira su dal contenuto fa lo st
 | foglio | fogli, formule | Fogli (col loro colore), Calcolo (i valori salvati, niente ricalcolo) |
 | archivio | elementi, compressione, metodo, integrità | Contenuto, Sicurezza (protetti, percorsi, collegamenti), Archivio (formato, versione di libarchive) |
 | foto | formato, misure, spazio colore | la data come titolo, Fotocamera, il luogo |
-| PDF | pagine, versione | Documento, Pagine (i formati), Impronta |
+| PDF | pagine, versione | Documento, Pagine (i formati), Impronta; con `engine-viewer-pdf` le dà la famiglia: Documento (titolo, autore, oggetto, parole chiave, creato con, prodotto da, date) e Sicurezza (cifratura) |
 | testo, codice e dati | lingua, codifica, fine riga, righe; per il JSON nodi e profondità | Testo, Lettura (codifica riconosciuta, troncato o no) |
 | font, 3D | famiglia, stili, assi; vertici, triangoli, materiali | Nomi e Licenza (tabella `name`); Modello (misure, animazioni) |
 
@@ -574,6 +587,32 @@ qualunque modulo o app.
 Il contenuto `Image` è già il posto giusto per un disegno allineato alla foto: sta dentro il riquadro che lo zoom del
 telaio ingrandisce (`currentFluidViewerZoom()` dà la scala per tenere fermi spessori e maniglie).
 
+## Le capacità del documento (F8.31)
+
+Quattro capacità facoltative di `FluidPageSource` (in `FluidPageCapabilities.kt`, come `FluidPageNotes`): il preset delle
+pagine le riconosce con un cast sulla sorgente e mette da sé la sua parte. Le coordinate sono **frazioni della pagina** (0–1,
+in alto a sinistra, la pagina come la si vede). Le ha il PDF di `engine-viewer-pdf` ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md));
+una sorgente dell'app o un'altra famiglia può dare le stesse.
+
+| capacità | cosa mette il preset |
+|---|---|
+| `FluidPagePassword` (`locked`, `unlock(password)`) | finché il documento è chiuso, al posto delle pagine: «Documento protetto», la frase col nome del file, il campo, «Apri»; «Password non corretta. Riprova.» (anche a TalkBack) e il campo vuoto; con quella giusta le pagine al loro posto. Niente «Nessuna pagina» |
+| `FluidPageOutline` (`outline()` → `FluidPageOutlineItem`) | «Indice» in «•••» se c'è almeno una voce; il foglio con le voci rientrate e il numero della pagina; un tocco porta lì |
+| `FluidPageLinks` (`links(i)` → `FluidPageLink`) | un bersaglio trasparente per collegamento sopra la pagina, con il nome per TalkBack («Vai a pagina 3», «Collegamento: esempio.it»); interno → la sua pagina (e il punto, se `top` c'è); esterno → `LocalUriHandler`, **solo** `http`, `https`, `mailto`, `tel` (`FluidPageLink.isSafeExternal`) |
+| `FluidPageText` (`pageText(i)` → `FluidPageTextLayout`) | il testo della pagina per TalkBack (con «Copia il testo della pagina»); la **presa lunga** che seleziona la parola e il dito giù che allarga, due maniglie, «Copia» e «Seleziona tutto» sopra la selezione, un tocco altrove che la toglie; «Copia il testo» in «•••» (tutto il documento, fino a `FluidTextPresetDefaults.CopyTextMaxChars`) |
+
+- Testo e collegamenti si chiedono alla prima sosta su una pagina in vista (come la resa: le pagine attraversate di corsa
+  non chiedono niente). Il tocco breve non si consuma: resta del visore (le barre).
+- Il menu della selezione è **pieno** (come la barra della selezione di Android), non di vetro: dentro la colonna il vetro
+  campionerebbe la sorgente stessa (la trappola di «Leggi testo», F7.33d).
+- Le parole stanno in `FluidPagesPresetStrings` (`passwordTitle`, `passwordWrong`, `outline`, `linkToPage`, `copy`,
+  `selectAll`, `copyText`…).
+- **Lo sconosciuto con il motivo**: `FluidViewerContent.Unknown(…, notice = "Non riesco ad aprirlo.")` mostra la frase al
+  posto di «Nessuna anteprima per questo tipo di file». La mette il registro quando una famiglia ferma il giro
+  (`FluidViewerException.notice`, scheda [`../moduli/viewer.md`](../moduli/viewer.md)).
+- **Una sorgente avvolta** (una cache, «Leggi testo») deve ripetere le capacità, o spariscono: `engine-viewer-ocr` lo fa
+  (`LiveTextRichPages`).
+
 ## Cosa fa l'engine, cosa i moduli, cosa l'app
 
 | dell'engine (`engine-ui`) | dei moduli (facoltativi) | dell'app |
@@ -688,6 +727,7 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
 - **«Copia» che non c'è.** Un `file://` non esce dall'app: senza `shareableUri` in `FluidViewerFileCommands` (o un `Uri` `content://` già nel `FluidViewerFile`) il menu del file non ha «Copia», e «Condividi» e «Apri con…» ci sono solo se l'app le dà a `rememberFluidViewerFiles`.
 - **Il menu del file senza nome.** Il titolo apre il menu solo se è il nome di un file: senza `FluidViewerInfoProvider` il titolo è «2 di 5» e le azioni tornano nel vecchio «Altro».
 - **«Apri con…» con un `file://`.** Un'altra app non può leggerlo (`FileUriExposedException`): serve un `FileProvider` o un `Uri` che l'altra app sa aprire (la galleria ha un suo provider in sola lettura, `VisoriPackageProvider`). Se l'azione lancia un'eccezione, la scheda dice «Nessuna app può aprire questo file».
+- **L'app che riapre sé stessa.** Un'app che è il visore predefinito di un tipo (Pampa Archive per i PDF) e scrive il suo «Apri con…» con `Intent.createChooser` o un `ACTION_VIEW` nudo si ritrova fra le scelte, o si riapre. Le voci di serie del visore non lo fanno più (F8.30); un «Apri con…» dell'app passa da `FluidOpenWith.openWith(context, uri, tipo, nome)`.
 - **La tab bar nascosta che dichiara ancora il suo spazio.** Un'app che non disegna la tab bar sopra il visore e lascia
   `LocalFluidBottomInset` a quello della tab bar tiene la fila in basso alta di ~86 dp (F6C.20, riprese del 23
   novembre): in quel sottoalbero lo spazio va a zero.
@@ -729,6 +769,10 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   capsula assente con una pagina e presente con tre), `R5c1MailAttachmentTest` (engine-viewer-data) e
   `R5c1ArchivePreviewTest` (engine-viewer-archive): condividi in alto a destra col nome del file, l'allegato e la voce
   aperti dopo `recreate()`, il nome per TalkBack; in `F7p33fStatusBarTest` la maniglia dei gesti dopo una rotazione.
+- `PdfPagesPresetUiTest` (engine-viewer-pdf, Robolectric, F8.31, rosse sulla base `486fc43`): la password (errore, nuovo
+  tentativo, pagine), «Indice» in «•••» che porta alla pagina, i collegamenti (interno, esterno, `javascript:` assente), il
+  testo per TalkBack, la presa lunga e «Copia», lo sconosciuto con «Non riesco ad aprirlo». Sul dispositivo
+  `FluidPdfDeviceTest` ([`../moduli/viewer-pdf.md`](../moduli/viewer-pdf.md)).
 - `FluidViewerTraceTest` (engine-ui, JVM): il fondo per tipo, la soglia e l'inversione della chiusura, il pizzico di Gallery-2, i tempi delle barre, la miniatura giusta dopo uno sfoglio.
 - `FluidFileViewerUiTest` (sample, Robolectric): pizzico, sfoglio e chiusura che non litigano, info dal gesto e dal tasto, lo strumento nella capsula della shell, il video che si ritira al tocco, il collegamento e la ricreazione, le liste vuote.
 - `FluidViewerPresetsTest`, `FluidViewerPresetsUiTest`: immagine (zoom, animazione sulla pagina ferma), testo (pezzi, «Trova», a capo, colori), sconosciuto (eseguibile, nome tagliato, azioni che falliscono).
@@ -754,6 +798,7 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
 | la chrome, gli strumenti, le barre di sistema | `FluidViewerChrome.kt` |
 | il titolo e il menu del file, la stampa | `FluidViewerFileMenu.kt`, `FluidViewerPrint.kt`; in `engine-viewer` `FluidViewerFileCommands.kt` |
 | «•••» e le azioni del tipo | `FluidViewerTypeActions.kt` (`viewerTypeActions`, `FluidPageNotes`, «Vai a…»); le voci nei preset |
+| le capacità del documento (F8.31): password, indice, collegamenti, testo e selezione | `FluidPageCapabilities.kt` (i contratti), `FluidPagesFeatures.kt` (la richiesta della password, il foglio dell'indice, i bersagli, la selezione), agganciati in `FluidPagesPreset.kt` |
 | i contratti | `FluidViewerContent.kt` |
 | il pannello info e il profilo di «D · Mix» | `FluidViewerInfo.kt` |
 | il pizzico che chiude | `FluidViewerPinch.kt` |

@@ -48,6 +48,7 @@ import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -880,6 +881,30 @@ private fun birthStep(t: Float, from: Float, to: Float): Float {
 }
 
 /**
+ * M6b · I ms della clip di Apple a [ms] veri, al passo [pace] ([FluidMenuBirthPace]). Fino al picco del superamento (la posa
+ * a vista, [FluidContextBirthProfile.VisibleSettleMillis]) e' `ms × pace`: la crescita, la goccia, il fagiolo, l'uovo e il
+ * superamento sono quelli di sempre. La coda che segue (il superamento che rientra, ~3% in 400 ms della clip) arriva a riposo
+ * [FluidMotion.MenuBirthSettleMillis] prima della fine dell'orologio (`EndMillis / pace`), cosi' la goccia che la insegue si
+ * posa entro la fine scelta. Sul Tab S9 (M6) la coda finiva con l'orologio e la goccia dopo: il gruppo e «Altro» erano fermi
+ * del tutto a ~650–690 ms invece di 550, il contestuale a ~760–775 invece di 700.
+ *
+ * Con `pace = 1f` la clip tal quale, coda compresa: e' la misura di Apple, per le prove della forma.
+ */
+internal fun fluidContextBirthClipMillis(ms: Float, pace: Float): Float {
+  val t = ms * pace
+  if (pace == 1f) return t
+  val p = FluidContextBirthProfile
+  val knee = p.VisibleSettleMillis
+  if (t <= knee) return t
+  val kneeReal = knee / pace
+  val restReal = max(p.EndMillis / pace - FluidMotion.MenuBirthSettleMillis, kneeReal + 1f)
+  val u = ((ms - kneeReal) / (restReal - kneeReal)).coerceIn(0f, 1f)
+  // Rallenta fino a fermarsi (u·(2 − u)): la sagoma arriva a velocita' zero e la goccia che la insegue non resta indietro
+  // quando si ferma. Al picco la sagoma e' ferma comunque (il bordo lontano e' al massimo).
+  return knee + (p.EndMillis - knee) * u * (2f - u)
+}
+
+/**
  * La sagoma del menu contestuale a [ms] dalla sua nascita, verso il pannello [panel] a raggio [panelRadius], dal seme
  * [seed] (la goccia appesa alla card, [fluidMenuDropSeed]). Null dalla fine in poi: e' il pannello fermo.
  *
@@ -919,7 +944,7 @@ internal fun fluidContextBirthSlab(
   pace: Float = FluidMenuBirthPace.Context,
 ): FluidForm.Slab? {
   val real = ms.coerceAtLeast(0f)
-  val t = real * pace
+  val t = fluidContextBirthClipMillis(real, pace)
   if (t >= FluidContextBirthProfile.EndMillis) return null
   if (panel.width <= 0f || panel.height <= 0f) return null
   val p = FluidContextBirthProfile
@@ -927,9 +952,9 @@ internal fun fluidContextBirthSlab(
   fun over(v: Float) = if (leadForDrop && v > 1f) 1f + (v - 1f) * p.OvershootShare else v
   // L'eta' della goccia e l'anticipo in ms veri (il ritardo delle sue molle); la sagoma chiesta nel tempo della clip.
   val age = leadAge.coerceIn(0f, real)
-  val tNear = if (leadForDrop) t + p.NearLead.at(age) * pace else t
-  val tFar = if (leadForDrop) t + p.FarLead.at(age) * pace else t
-  val tWidth = if (leadForDrop) t + p.WidthLead.at(age) * pace else t
+  val tNear = if (leadForDrop) fluidContextBirthClipMillis(real + p.NearLead.at(age), pace) else t
+  val tFar = if (leadForDrop) fluidContextBirthClipMillis(real + p.FarLead.at(age), pace) else t
+  val tWidth = if (leadForDrop) fluidContextBirthClipMillis(real + p.WidthLead.at(age), pace) else t
   val down = panel.center.y >= seed.center.y
   val h = panel.height
   // Il seme nel sistema del pannello: dove stanno i suoi due bordi lungo l'asse della crescita.
@@ -1013,7 +1038,7 @@ internal fun fluidContextBirthInk(ms: Float, pace: Float = FluidMenuBirthPace.Co
  * fermo solo li'.
  */
 internal fun fluidContextBirthProgress(ms: Float, pace: Float = FluidMenuBirthPace.Context): Float {
-  val t = ms * pace
+  val t = fluidContextBirthClipMillis(ms, pace)
   if (t >= FluidContextBirthProfile.EndMillis) return 1f
   if (t <= 0f) return 0f
   val p = FluidContextBirthProfile

@@ -698,18 +698,29 @@ FluidTabPages(selected = route) { key ->
   (M5b: prima ogni fotogramma del passo disegnava due pagine intere). I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
   pagina che si costruisce da zero non fa saltare il passo.
 - Lo stato salvabile (`rememberSaveable`) delle chiavi che stanno in un `Bundle` sopravvive alla ricreazione
-  dell'attività; le altre chiavi tengono lo stato finché sono composte.
+  dell'attività; le altre chiavi tengono lo stato finché sono composte. **A una condizione** (R10-A): la chiave deve avere
+  lo stesso `hashCode()` in un processo nuovo, perché lo stato salvato si ritrova per la chiave composta della posizione,
+  che lo contiene. Vanno bene stringhe, numeri, costanti di un enum (dalla R10-A l'engine le tiene per nome,
+  `tabPageSaveKey`: il porta-stato usava il loro `hashCode()`, quello dell'oggetto, e una scheda con una chiave enum
+  tornava vuota dopo `am kill`) e data class di stringhe e numeri. **Non** una data class con dentro un enum: il suo
+  `hashCode()` cambia a ogni processo, e la pagina torna vuota (il visore chiuso, il testo scritto perso). Nella stessa
+  JVM non si vede: una prova con `recreate()` passa. Una chiave così fa il suo `hashCode()` dal nome (`voce.name.hashCode()`).
 - La sonda del lato di ogni vetro di una pagina nascosta (come di quella coperta in `FluidPageHost`) lascia la sua
   casella (64 per finestra) e la riprende quando la pagina torna in vista, tenendo intanto l'ultimo lato.
 
 **Trappole.** Il costo è la memoria delle pagine visitate e il lavoro di quelle che, nascoste, si muovono da sole:
 una pagina con un'animazione infinita la fermi quando non è davanti (`LocalFluidRouteFront`). Non è un host di
 pagine: niente pila, niente back col dito (per quelli `FluidNavHost` o `FluidPageHost`, che tengono già composta la
-pagina coperta). Le chiavi devono restare uguali (`equals`) fra una composizione e l'altra.
+pagina coperta). Le chiavi devono restare uguali (`equals`) fra una composizione e l'altra, e avere lo stesso
+`hashCode()` in un processo nuovo (sopra): la prova vera è un caricatore di classi nuovo (`R10aGalleryKeyTest`), non
+`recreate()`.
 
 **La galleria.** Le cinque schede e le pagine sopra di loro passano da qui (`GalleryActivity`): le schede restano vive,
 una pagina aperta copre la sua scheda (nascosta ma viva), e un tocco su un'altra scheda da dentro una pagina fa il
-passo laterale (`galleryTabStep`). Il back della galleria è quello di prima (si rifà in F11).
+passo laterale (`galleryTabStep`). Il back della galleria è quello di prima (si rifà in F11). Dalla R9 alla R10 la galleria
+perdeva la scena dopo una ricreazione vera (Home, `am kill`, riapertura): la chiave delle pagine, `GalleryEntry.Page`,
+era una data class con dentro l'enum della pagina, e la pila stava in un `remember`. Dalla R10-A `GalleryEntry` fa il suo
+`hashCode()` dal nome e si salva in un `Bundle`, e la pila si salva con `GalleryNav.Saver`.
 
 ## Il passo fra schede: FluidPeerMove
 

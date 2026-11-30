@@ -131,6 +131,9 @@ internal object F8p14Tags {
   const val Plus = "f8p14:piu"
   const val Ground = "f8p14:fondo"
   const val Regime = "f8p14:regime"
+
+  /** R10-A: lo stato di MyCloud Gallery, separato dal permesso del telefono ([Regime]). */
+  const val Cloud = "f8p14:cloud"
   const val Tray = "f8p14:vassoio"
   const val Delivery = "f8p14:consegna"
 
@@ -359,26 +362,32 @@ private fun F8p14Tray(picked: List<FluidPickedMedia>, sources: F8p14Sources, onR
 
 // --- I regimi dell'accesso -------------------------------------------------------------------------------------------
 
-private enum class F8p14Regime(val label: String) {
-  // Etichette corte: nel formato telefono cinque segmenti stanno in ~78 dp l'uno (sul tablet «Solo alcune» si tagliava).
-  Full("Tutte"), Limited("Alcune"), Denied("Negate"), Locked("Bloccata"), Unreachable("Offline")
-}
+/**
+ * Il permesso del telefono nella scena «Accesso alle foto». R10-A: i regimi erano cinque voci in un segmentato solo
+ * (Tutte, Alcune, Negate, Bloccata, Offline), contro la regola di C6 (al piu' quattro); ma erano due cose diverse, il
+ * permesso del telefono e lo stato di MyCloud Gallery: ora sono due segmentati da tre, e le due si combinano.
+ */
+private enum class F8p14Phone(val label: String) { Full("Tutte"), Limited("Alcune"), Denied("Negate") }
+
+/** MyCloud Gallery nella stessa scena: aperta, col blocco dell'app, o col NAS che non risponde. */
+private enum class F8p14Cloud(val label: String) { Open("Aperta"), Locked("Bloccata"), Unreachable("Offline") }
 
 @Composable
 private fun F8p14AccessScene(onBack: () -> Unit) {
   val sources = rememberF8p14Sources()
-  var regime by rememberSaveable { mutableStateOf(F8p14Regime.Limited) }
+  var phone by rememberSaveable { mutableStateOf(F8p14Phone.Limited) }
+  var cloud by rememberSaveable { mutableStateOf(F8p14Cloud.Open) }
   var open by rememberSaveable { mutableStateOf(false) }
   val picked = remember { mutableStateListOf<FluidPickedMedia>() }
-  // Il regime scelto si applica alle due sorgenti finte prima di aprire il selettore (dopo la composizione).
+  // Il permesso e lo stato scelti si applicano alle due sorgenti finte prima di aprire il selettore (dopo la composizione).
   SideEffect {
-    sources.phone.access = when (regime) {
-      F8p14Regime.Limited -> FluidMediaAccess.Limited
-      F8p14Regime.Denied -> FluidMediaAccess.NotAllowed()
-      else -> FluidMediaAccess.Full
+    sources.phone.access = when (phone) {
+      F8p14Phone.Limited -> FluidMediaAccess.Limited
+      F8p14Phone.Denied -> FluidMediaAccess.NotAllowed()
+      F8p14Phone.Full -> FluidMediaAccess.Full
     }
-    sources.cloud.access = if (regime == F8p14Regime.Locked) FluidMediaAccess.Locked(null) else FluidMediaAccess.Full
-    sources.cloud.backupReachable = regime != F8p14Regime.Unreachable
+    sources.cloud.access = if (cloud == F8p14Cloud.Locked) FluidMediaAccess.Locked(null) else FluidMediaAccess.Full
+    sources.cloud.backupReachable = cloud != F8p14Cloud.Unreachable
   }
   if (open) {
     val state = rememberFluidMediaPickerState(sources.all, FluidMediaRequest.attachments(6))
@@ -393,12 +402,24 @@ private fun F8p14AccessScene(onBack: () -> Unit) {
   FluidScreen(title = "Accesso alle foto", subtitle = "F8.14 · i regimi", onBack = onBack) {
     item(key = "regime") {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        FluidSectionHeader(title = "Il telefono e MyCloud Gallery", detail = regimeDetail(regime))
+        FluidSectionHeader(title = "Il telefono", detail = phoneDetail(phone))
         FluidSegmentedControl(
-          options = F8p14Regime.entries,
-          selected = regime,
-          onSelect = { regime = it },
+          options = F8p14Phone.entries,
+          selected = phone,
+          onSelect = { phone = it },
           modifier = Modifier.fillMaxWidth().testTag(F8p14Tags.Regime),
+          label = { it.label },
+        )
+      }
+    }
+    item(key = "cloud") {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FluidSectionHeader(title = "MyCloud Gallery", detail = cloudDetail(cloud))
+        FluidSegmentedControl(
+          options = F8p14Cloud.entries,
+          selected = cloud,
+          onSelect = { cloud = it },
+          modifier = Modifier.fillMaxWidth().testTag(F8p14Tags.Cloud),
           label = { it.label },
         )
       }
@@ -412,12 +433,16 @@ private fun F8p14AccessScene(onBack: () -> Unit) {
   }
 }
 
-private fun regimeDetail(regime: F8p14Regime): String = when (regime) {
-  F8p14Regime.Full -> "Tutta la libreria del telefono, e MyCloud Gallery aperta."
-  F8p14Regime.Limited -> "Android 14 «solo alcune foto»: la fascia lo dice e «Gestisci» ne fa scegliere altre."
-  F8p14Regime.Denied -> "Nessun permesso: il tasto lo chiede (F8.11). Qui la galleria non dichiara il permesso, apposta."
-  F8p14Regime.Locked -> "MyCloud Gallery col blocco dell'app: niente si elenca finche' non si sblocca."
-  F8p14Regime.Unreachable -> "Il NAS non risponde: scegliendo una foto solo nel backup, l'avviso dice perche' non esce niente."
+private fun phoneDetail(phone: F8p14Phone): String = when (phone) {
+  F8p14Phone.Full -> "Tutta la libreria del telefono."
+  F8p14Phone.Limited -> "Android 14 «solo alcune foto»: la fascia lo dice e «Gestisci» ne fa scegliere altre."
+  F8p14Phone.Denied -> "Nessun permesso: il tasto lo chiede (F8.11). Qui la galleria non dichiara il permesso, apposta."
+}
+
+private fun cloudDetail(cloud: F8p14Cloud): String = when (cloud) {
+  F8p14Cloud.Open -> "Aperta: le foto del NAS si elencano accanto a quelle del telefono."
+  F8p14Cloud.Locked -> "Col blocco dell'app: niente si elenca finche' non si sblocca."
+  F8p14Cloud.Unreachable -> "Il NAS non risponde: scegliendo una foto solo nel backup, l'avviso dice perche' non esce niente."
 }
 
 // --- Il «+» di Messaggi: la scheda che nasce dal tasto ----------------------------------------------------------------

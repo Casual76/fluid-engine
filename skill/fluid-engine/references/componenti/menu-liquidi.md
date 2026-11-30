@@ -215,7 +215,23 @@ forma); l'anticipo chiesto alla goccia resta in ms veri, perché compensa il rit
 goccia di serie (110 dp) restava indietro nella graffetta: il contestuale e il gruppo hanno una goccia più tesa, a 160 dp
 (`FluidContextBirthProfile.DropReachDp`; il tasto resta a 300). Sul vetro disegnato delle tracce lo scarto da Apple allo stesso
 passo è 0,02 sul bordo lontano e sulla larghezza (era 0,046 e 0,058 con la goccia di serie); la larghezza supera del 4–5% invece
-del 3% di Apple (`TempiDeiMenuTracceTest`). Qui sotto i tempi sono
+del 3% di Apple (`TempiDeiMenuTracceTest`).
+
+**La fine (M6b, dopo il Tab S9).** Il menu è fermo **del tutto** entro i tempi scelti, non solo il suo orologio. Nella
+graffetta (il gruppo, «Altro», il contestuale) la coda dopo il picco del superamento (467 ms della clip, la posa a vista) arriva
+a riposo `FluidMotion.MenuBirthSettleMillis` (150 ms) prima della fine dell'orologio: il gruppo e «Altro» a 400 ms, il contestuale
+a 550 (`fluidContextBirthClipMillis`); la crescita, la goccia, il fagiolo, l'uovo e il superamento fino al picco sono quelli di
+M6, e la goccia che insegue ha quei 150 ms per posarsi. Prima la coda finiva con l'orologio e la goccia si posava dopo: sul Tab S9
+il gruppo e «Altro» erano fermi del tutto a ~650–690 ms, il contestuale a ~760–775, con movimenti sotto i 3 px. **Le voci non
+saltano alla posa**: la mappa della lente segue il ritaglio della goccia finché questa si posa, e sotto un pixel di scarto
+**dalla posa della goccia** (`FluidMenuLensRestPx`; la posa è `FluidMenuJourney.to`, il pannello vero, mentre il pannello delle
+voci è posato all'intero) sfuma nell'identità, che raggiunge a 0,25 px (`FluidMotion.DropRestPx`, dove la goccia si dice posata).
+Prima passava in un fotogramma dalla mappa del ritaglio all'identità, e in più le voci restavano spostate della frazione di
+pixel fra il pannello vero e quello all'intero fino alla posa: le scritte di «Ordina», della stella e dei puntini si spostavano
+di mezzo pixel tutte insieme a ~600–650 ms (`MenuFineNascitaTest`, `MenuFinePannelloInteroTest`, `FineNascitaTracceTest`,
+`TempiDeiMenuLayerTest`).
+
+Qui sotto i tempi sono
 quelli **della clip di Apple**: da noi si dividono per il passo (B1 a: pieno a ~133 ms nella clip, ~183 da noi; la graffetta: pieno a
 ~334, ~212 nel gruppo e ~270 nel contestuale). «Altro» della barra (il trabocco, un menu contestuale aperto da un tasto) sceglie il
 passo del tasto da `FluidContextLift.fromButton`, che `contextMenuAnchor` scrive per chi registra la faccia al sollevamento

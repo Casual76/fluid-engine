@@ -947,19 +947,26 @@ object FluidFilterPresets {
 
   /**
    * L'intervallo piu' comune, il periodo: «7 giorni», «30 giorni» e «Altro» (che l'app tratta come vuole, per esempio
-   * con la scelta delle date). Gli id dei valori sono `"7"`, `"30"` e `"altro"`.
+   * con la scelta delle date). Gli id dei valori sono `"7"`, `"30"` e `"altro"`. Le etichette di serie sono [daysLabel]
+   * («1 giorno», «7 giorni»); in inglese `dayLabel = FluidFilterPresets::englishDaysLabel`.
    */
   fun lastDays(
     id: String = "periodo",
     label: String = "Periodo",
     days: List<Int> = listOf(7, 30),
-    dayLabel: (Int) -> String = { "$it giorni" },
+    dayLabel: (Int) -> String = { daysLabel(it) },
     other: String? = "Altro",
   ): FluidFilter = range(
     id = id,
     label = label,
     values = days.map { FluidFilterValue(it.toString(), dayLabel(it)) } + listOfNotNull(other?.let { FluidFilterValue("altro", it) }),
   )
+
+  /** «1 giorno», «7 giorni»: l'etichetta di serie di [lastDays] (F8.35c: prima con 1 diceva «1 giorni»). */
+  fun daysLabel(days: Int): String = if (days == 1) "1 giorno" else "$days giorni"
+
+  /** «1 day», «7 days»: la stessa in inglese, per `lastDays(label = "Period", dayLabel = FluidFilterPresets::englishDaysLabel, other = "Other")`. */
+  fun englishDaysLabel(days: Int): String = if (days == 1) "1 day" else "$days days"
 
   /**
    * **Gettoni** («da: persona», F6B.8b): i gettoni suggeriti di una ricerca, per `FluidSearchSpec(filters = …)`. Ogni

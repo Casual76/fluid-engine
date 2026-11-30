@@ -389,9 +389,26 @@ internal fun fluidMenuLensMap(
    * (a 33 ms le voci sono ancora alla loro misura, a ~100 ms a 1,35×), e non segue la messa a fuoco che torna.
    */
   returning: Boolean = false,
+  /**
+   * M6b: dove si posa il ritaglio [content] a vetro fermo (la sagoma a riposo della goccia, `FluidMenuJourney.to`). Di serie
+   * [target]; nel layer [target] e' il pannello posato all'intero, la goccia si posa su quello vero.
+   */
+  rest: Rect = target,
 ): FluidMenuContentMap {
   if (content.isEmpty || target.isEmpty) return FluidMenuContentMap.Identity
-  val fitted = min(content.width / target.width, content.height / target.height).coerceIn(0.04f, 1f)
+  // M6b: a vetro quasi posato il ritaglio della goccia ([content]) e' a meno di un pixel dalla sua posa, e quando la goccia si
+  // posa sparisce: la mappa passava in un fotogramma da quella del ritaglio all'identita'. In piu' il pannello delle voci
+  // ([target]) e' posato all'intero e la goccia no: fino alla posa le voci stavano spostate della frazione di pixel del
+  // pannello, poi ci tornavano di colpo. Sul Tab S9 le scritte di «Ordina», della stella e dei puntini si spostavano di una
+  // frazione di pixel tutte insieme a ~600–650 ms, a vetro fermo. Sotto un pixel di scarto dalla posa la parte del ritaglio
+  // sfuma nell'identita' ([FluidMenuLensRestPx]): quando la goccia si posa (al piu' [FluidMotion.DropRestPx] di scarto) la
+  // mappa e' gia' l'identita', e non c'e' piu' niente da saltare.
+  val off = max(
+    max(abs(content.left - rest.left), abs(content.top - rest.top)),
+    max(abs(content.right - rest.right), abs(content.bottom - rest.bottom)),
+  )
+  val keep = smoothMenuRamp(unitRamp(off, FluidMotion.DropRestPx, FluidMenuLensRestPx))
+  val fitted = 1f + (min(content.width / target.width, content.height / target.height).coerceIn(0.04f, 1f) - 1f) * keep
   val zoom = when {
     !button -> 0f
     returning -> unitRamp(1f - progress, MenuReturnZoomFrom, MenuReturnZoomTo)
@@ -401,8 +418,14 @@ internal fun fluidMenuLensMap(
   val extra = (FluidMotion.MenuButtonLensMagnification - fitted) * zoom
   // Mentre il bordo ritaglia le righe estreme, il centro dell'inchiostro resta nella bolla.
   val inset = Offset(target.width * FluidMotion.MenuButtonLensInkPivot * extra, 0f)
-  return FluidMenuContentMap(content.center - target.center + inset, fitted + extra)
+  return FluidMenuContentMap((content.center - target.center) * keep + inset, fitted + extra)
 }
+
+/**
+ * M6b: sotto questo scarto, in pixel, fra il ritaglio della goccia e il pannello, la mappa delle voci comincia a sfumare
+ * nell'identita' ([fluidMenuLensMap]); a [FluidMotion.DropRestPx] (dove la goccia si posa) lo e' del tutto.
+ */
+internal const val FluidMenuLensRestPx = 1f
 
 /**
  * Il progresso del ritaglio delle voci durante la nascita ([FluidMenuJourney.clipProgress]): [progress], o

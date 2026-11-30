@@ -170,7 +170,7 @@ class AiDeepTierTest {
     ask(byDefault, on)
     assertTrue(byDefault.streamed.single().tools.none { it.name == ToolRegistry.DEEP_MODEL })
     val withDeep = DtProvider(ProviderId.GROQ, listOf(DtTurn.Text("Ecco.")))
-    ask(withDeep, on.copy(offerDeepTool = true))
+    ask(withDeep, on.copy(offerDeepTool = true, keepTurnModel = false))
     assertTrue(withDeep.streamed.single().tools.any { it.name == ToolRegistry.DEEP_MODEL })
 
     val withoutDeep = DtProvider(ProviderId.GROQ, listOf(DtTurn.Text("Ecco.")))
@@ -188,7 +188,7 @@ class AiDeepTierTest {
 
     // Controllo: acceso, la stessa soglia porta il secondo giro sul profondo.
     val control = DtProvider(ProviderId.GROQ, listOf(DtTurn.Calls(listOf("lungo")), DtTurn.Text("Fatto.")))
-    ask(control, AiOrchestratorConfig(escalationChars = 50))
+    ask(control, AiOrchestratorConfig(escalationChars = 50, keepTurnModel = false))
     assertEquals(listOf("chat-groq", "profondo-groq"), control.streamed.map { it.model })
   }
 
@@ -212,7 +212,7 @@ class AiDeepTierTest {
     assertEquals(ModelTier.CHAT, result.tierReached)
 
     val control = DtProvider(ProviderId.GEMINI, listOf(DtTurn.Calls(listOf("allegato")), DtTurn.Text("La gita e' il 12.")))
-    assertEquals(ModelTier.DEEP, ask(control, on).tierReached)
+    assertEquals(ModelTier.DEEP, ask(control, on.copy(keepTurnModel = false)).tierReached)
   }
 
   @Test

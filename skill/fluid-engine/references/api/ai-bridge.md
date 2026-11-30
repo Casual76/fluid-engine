@@ -117,9 +117,88 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `companion object`
     - `fun <C> of(client: BridgeCalls, catalog: RemoteCatalog, host: RemoteToolHost<C>): RemoteToolSet<C>` — Costruisce gruppi e tool dal catalogo. Le categorie dell'ospite restano quelle (`classeviva`, `meteo`), i gruppi e i tool prendono il prefisso del dominio; un gruppo senza categoria va sotto una categoria costruita dal dominio, cosi' nel router ogni app e' una porta.
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistAttachment.kt`
+
+- `abstract class AiAssistFileSource` — La **sorgente gia' aperta dall'app** di un file da mandare ad Aria: un flusso del suo provider, del NAS, di una voce di un archivio, del testo estratto. L'engine la apre una volta sola, quando PampAI legge, e la chiude sempre.
+  - `abstract val size: Long?`
+  - `open val sensitive: Boolean`
+  - `abstract fun open(): InputStream` — Il flusso dei byte. Si chiama al piu' una volta.
+  - `open fun close()` — Chiude cio' che la sorgente tiene (il descrittore, la connessione al NAS). Si chiama sempre, una volta.
+  - `companion object`
+    - `fun stream(stream: InputStream, size: Long?, sensitive: Boolean = false): AiAssistFileSource` — Un flusso gia' aperto, col suo peso se si sa.
+    - `fun descriptor(pfd: ParcelFileDescriptor, sensitive: Boolean = false): AiAssistFileSource` — Un descrittore gia' aperto (dal provider dell'app): il peso e' quello del descriptor, se lo dice.
+    - `fun bytes(bytes: ByteArray, sensitive: Boolean = false): AiAssistFileSource` — Byte in memoria (il testo estratto, una foto resa).
+    - `fun text(text: String, sensitive: Boolean = false): AiAssistFileSource` — Il testo per Aria, in UTF-8 (la forma `text`).
+- `class AiAssistAttachmentRefused(val error: AiAssistError) : Exception(error.code)` — Una sorgente rifiutata prima di creare l'indirizzo: la cartella sicura (`file_sensitive`).
+- `class AiAssistAttachmentHandle internal constructor(private val registry: AiAssistAttachmentRegistry, internal val token: String, val uri: String)` — L'indirizzo usa e getta di un file (`content://<app>.ai.attach/f/<gettone>`), visto dall'app. Il gettone vive al piu' finche' PampAI non ha letto tutto, o fino alla prima delle chiusure: [close] (la ricevuta `attachment received`, Ferma, la revoca del sì, la fine della domanda) e [abort] (la rete di casa persa per un file del NAS).
+  - `enum class State`
+  - `val state: State get()`
+  - `val bytes: Long get()` — I byte mandati finora.
+  - `val sha256: String? get()` — L'impronta SHA-256 dei byte mandati, a trasferimento finito; null prima.
+  - `fun close()` — Chiude subito: il tubo (con un errore se PampAI sta leggendo), la sorgente, il permesso, il gettone.
+  - `fun abort()` — Come [close], con un errore per chi legge: la sorgente non c'e' piu' (il NAS fuori casa).
+- `object AiAssistAttachments` — Gli indirizzi dei file di **questo processo** (§ 2.1): l'app li crea con [offer] (lo fa `AiAssistClient.start`), il provider [AiAssistAttachmentProvider] li serve. La tabella sta solo in memoria: se l'app muore, sparisce con lei.
+  - `fun authority(context: Context): String` — L'autorita' del provider dei file di [context]: `<applicationId>.ai.attach`.
+  - `fun requireDeclared(context: Context)` — Controlla che l'app dichiari il provider dei file nel manifest, come serve: suo, **non esportato**, con `grantUriPermissions`. Senza, un errore chiaro per lo sviluppatore (non per la persona).
+  - `fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits = AiAssistLimits()): AiAssistAttachmentHandle` — Crea l'indirizzo usa e getta per [source] e concede la **sola lettura** al pacchetto [readerPackage] (PampAI, con l'uid [readerUid]): niente prefissi, niente scrittura. Rifiuta la cartella sicura ([AiAssistAttachmentRefused]).
+- `open class AiAssistAttachmentProvider : ContentProvider()` — Il provider dei file dell'app (§ 2.1): autorita' `<applicationId>.ai.attach`, **non esportato**, con `grantUriPermissions="true"`. Lo dichiara **solo l'app che manda file**:
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistChatLink.kt`
+
+- `class AiAssistChatLink(private val host: AiAssistHost)` — F9.13 · La logica dell'**Activity di passaggio** di PampAI (§ 9 della bozza), senza grafica: l'app la apre con `AiAssistClient.openChatIntent(chatId)` e `StartActivityForResult` («Continua in PampAI», «Apri PampAI»). PampAI:
+  - `sealed interface Target`
+    - `class Chat(val chatId: String, val packageName: String) : Target` — Aprire la chat [chatId] di [packageName] in «Dalle app».
+    - `data object Home : Target` — Aprire PampAI e basta.
+  - `fun resolve(callingPackage: String?, chatId: String?): Target` — Dove portare una richiesta di [callingPackage] (dal sistema, gia' controllato nella firma) per [chatId].
+  - `fun resolve(activity: Activity): Target` — La stessa cosa, dall'Activity: il chiamante dal sistema e la chat dall'extra.
+  - `companion object`
+    - `const val ACTION` — L'azione dell'Activity di passaggio.
+    - `const val EXTRA_CHAT` — L'extra col nome segreto della chat.
+    - `fun isRequest(intent: Intent?): Boolean`
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistChats.kt`
+
+- `data class AiAssistChatFile(val path: String, val name: String, val type: String, val form: String, val mime: String, val bytes: Long, val sha256: String, val pages: AiAssistPageRange? = null, val chars: Int? = null, val untilMillis: Long)` — La copia del file di una chat, come la tiene PampAI: [path] della copia (un nome a caso, mai quello del file), il nome e il tipo per la persona, la forma, il MIME della copia, i byte, l'impronta SHA-256, le pagine tenute di un PDF, i caratteri del testo, e la **scadenza** ([untilMillis]: 30 giorni dopo l'ultima domanda che l'ha data al modello).
+- `data class AiAssistChatRecord(val chatId: String, val owner: String, val ready: Boolean, val createdAtMillis: Long, val file: AiAssistChatFile? = null, val fileRemovedAtMillis: Long? = null, val questions: Int = 0, val lastAtMillis: Long? = null, val last: AiAssistChatLast? = null, val fileTokens: Int? = null, val fileName: String? = null, val fileType: String? = null)` — Una chat dei file nel registro di PampAI (la tabella `assist_chats` di F12): il nome segreto, l'app che l'ha creata, se e' **pronta** (il file salvato: solo allora si vede e si riprende), la copia del file (null prima del file, o dopo la scadenza: [fileRemovedAtMillis] lo dice), le domande, l'ultima, e i gettoni veri del file (§ 11.3, per il contatore di PampAI).
+  - `val fileExpired: Boolean get()` — La copia c'era ed e' stata tolta (i 30 giorni dall'ultima domanda).
+- `interface AiAssistChatStore` — Il registro delle chat dei file, in PampAI. [put] **sostituisce** la voce intera in una volta (una transazione): cosi' la copia e i suoi dati diventano pronti insieme (§ 8.1). L'engine non lo legge da altri fili oltre all'ospite.
+  - `fun get(chatId: String): AiAssistChatRecord?`
+  - `fun put(record: AiAssistChatRecord)`
+  - `fun remove(chatId: String)`
+  - `fun all(): List<AiAssistChatRecord>`
+- `class InMemoryAiAssistChatStore : AiAssistChatStore` — Il registro in memoria: per le prove e per la PampAI di prova della galleria.
+- `interface AiAssistFileStorage` — Lo spazio delle copie, in PampAI (`filesDir/attachments/`): un temporaneo per ogni file in arrivo, la copia tenuta (un nome a caso), la pulizia dei temporanei all'avvio.
+  - `fun newTemp(): File`
+  - `fun keep(temp: File): File` — Sposta [temp] fra le copie tenute e ne da' il percorso.
+  - `fun delete(path: String)`
+  - `fun cleanTemps()` — Toglie tutti i temporanei rimasti (all'avvio di PampAI).
+- `class DirectoryAiAssistFileStorage(private val root: File) : AiAssistFileStorage` — Lo spazio in una cartella: `tmp/` per i temporanei, `kept/` per le copie, nomi a caso.
+- `interface AiAssistPdfPages` — Il taglio delle pagine di un PDF, in PampAI (PdfBox, con tetti di pagine, memoria e tempo). Un PDF che lo fa cadere da' `file_unreadable` e non chiude PampAI: l'engine prende ogni eccezione.
+  - `fun count(file: File): Int` — Quante pagine ha [file]; lancia se il PDF e' rovinato.
+  - `fun keep(file: File, from: Int, to: Int, out: File)` — Scrive in [out] solo le pagine [from]–[to] (da 1) di [file]. Il resto non resta in PampAI.
+- `interface AiAssistIncoming` — Un file in arrivo da un indirizzo dell'app: il flusso, e alla fine il controllo dell'errore del tubo.
+  - `val stream: InputStream`
+  - `fun checkError()` — Dopo la fine del flusso: lancia se l'app ha chiuso con un errore (`ParcelFileDescriptor.checkError`).
+  - `fun close()`
+- `interface AiAssistFileReader` — Chi apre gli indirizzi dei file, in PampAI: [providerOwner] dice di chi e' il provider di un'autorita' (`resolveContentProvider`), [open] apre l'indirizzo in sola lettura.
+  - `fun providerOwner(authority: String): String?`
+  - `fun open(uri: String): AiAssistIncoming`
+- `fun interface AiAssistFileModels` — Le capacita' dei file del modello che PampAI usera' per la prossima domanda di [caller] nella chat [chatId] (null: una chat nuova). PampAI le calcola dal modello di «Domande difficili, foto e documenti» (F9.12) o da quello scelto per la chat. Null: i file ora non si possono leggere (nessun modello pronto).
+  - `fun capabilities(caller: AiAssistCaller, chatId: String?): AiAssistFileCapabilities?`
+- `class AiAssistFileHost(val chats: AiAssistChatStore, val storage: AiAssistFileStorage, val pdfPages: AiAssistPdfPages, val reader: AiAssistFileReader, val models: AiAssistFileModels, val openActivity: Boolean = true)` — Cio' che PampAI da' all'ospite per i file (F9.13). Senza, l'ospite parla solo la 3 e a un'app nuova risponde 3: il ponte non le manda niente.
+- `class AiAssistChatTurn(val chatId: String, val newChat: Boolean, val file: AiAssistChatFile?, val textChars: Int?, val intro: String?, val origin: String = OriginApp)` — La chat dei file di una domanda, come la riceve l'esecutore di PampAI ([AiAssistCall.chat]). PampAI ci trova la storia nel suo database (dal [chatId]), e da' al modello **a ogni domanda** il file della chat ([file], nella forma della chat e con le sue pagine), introdotto come dato ([intro]). [textChars] sono i caratteri del testo che Aria legge con questo modello.
+  - `companion object`
+    - `const val OriginApp`
+    - `const val OriginPampai`
+- `class AiAssistChatQueue` — La fila delle domande di una chat (§ 8.2): le domande della stessa chat, dall'app o scritte in PampAI, vanno **una dopo l'altra**. PampAI usa la stessa fila per le sue ([AiAssistHost.chatQueue]).
+  - `suspend fun <T> withChat(chatId: String, onQueued: () -> Unit = {}, block: suspend () -> T): T` — Esegue [block] quando tocca a lui; [onQueued] si chiama subito se prima c'e' un'altra domanda.
+  - `fun busy(chatId: String): Boolean` — C'e' una domanda in corso in [chatId]?
+- `object AiAssistFileChecks` — Il controllo della forma della chat per il modello della domanda (§ 4.4): **prima** di chiamare il modello. Null se il modello legge la chat cosi' com'e'; altrimenti l'errore con cui PampAI propone cosa fare (`file_needs_text`, `file_no_reader`, `file_pages`). Una chat col testo va sempre.
+  - `fun formFor(file: AiAssistChatFile, caps: AiAssistFileCapabilities?): AiAssistError?`
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistClient.kt`
 
-- `data class AiAssistClientConfig(val hostPackage: String = PampaiPackage, val devHostPackage: String? = PampaiDevPackage, val devBuild: Boolean? = null, val pollIntervalMillis: Long = 0L, val graceMillis: Long = 5_000L, val storePackage: String = StorePackage, val devStorePackage: String? = StoreDevPackage)` — Dove l'app cerca PampAI.
+- `data class AiAssistClientConfig(val hostPackage: String = PampaiPackage, val devHostPackage: String? = PampaiDevPackage, val devBuild: Boolean? = null, val pollIntervalMillis: Long = 0L, val graceMillis: Long = 5_000L, val storePackage: String = StorePackage, val devStorePackage: String? = StoreDevPackage, val limits: AiAssistLimits = AiAssistLimits(), val devHostSigners: Map<String, Set<String>> = emptyMap())` — Dove l'app cerca PampAI.
   - `companion object`
     - `const val PampaiPackage`
     - `const val PampaiDevPackage`
@@ -129,14 +208,23 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val StoreExtraSection`
     - `const val StoreSectionApp`
     - `const val StoreExtraApp`
+    - `const val GalleryDebugPackage` — F10.13: la galleria (Fluid Glass) di debug e la bench, con la PampAI di prova dentro.
+    - `const val GalleryBenchPackage`
+    - `const val GalleryDebugCertSha256` — F10.13: l'impronta SHA-256 del certificato con cui sono firmate la debug e la bench della galleria **sul PC di Alessio** (la chiave di debug di Android Studio, CN=Android Debug). Un'altra macchina ha un'altra chiave: allora l'impronta si aggiunge in [devHostSigners]. Un dato pubblico, non un segreto.
+    - `fun galleryHost(bench: Boolean = false, extraCertificates: Set<String> = emptySet()): AiAssistClientConfig` — F10.13: la configurazione di una build di sviluppo che parla con la PampAI di prova della galleria ([bench]: la bench, se no la debug), che ha un'altra firma. Fuori da una build di sviluppo il cliente la ignora.
 - `data class AiAssistHostInfo(val packageName: String, val authority: String, val uid: Int)` — PampAI trovata: il pacchetto, l'autorita' dell'ospite dell'assistenza, l'uid (per riconoscere i suoi invii).
-- `class AiAssistClient internal constructor(val config: AiAssistClientConfig, private val locate: () -> Located, private val connector: AiAssistConnector, private val io: CoroutineDispatcher, private val install: () -> Intent? = { null }, private val launch: (String) -> Intent? = { null })`
+- `class AiAssistClient internal constructor(val config: AiAssistClientConfig, private val locate: () -> Located, private val connector: AiAssistConnector, private val io: CoroutineDispatcher, private val install: () -> Intent? = { null }, private val launch: (String) -> Intent? = { null }, private val attacher: AiAssistAttacher = AiAssistAttacher { _, _ -> throw IllegalStateEx…)` — Il cliente dell'assistenza, per le app: chiede a PampAI e riceve la risposta (F9.1).
   - `fun host(): AiAssistHostInfo?` — PampAI, se c'e' e ha la firma giusta.
-  - `suspend fun check(): AiAssistStatus` — Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina.
-  - `fun ask(request: AiAssistRequest): Flow<AiAssistProgress>` — Chiede a PampAI. Il primo stato e' quello vuoto (la domanda e' partita, o sta per), poi uno a ogni novita'; l'ultimo e' finito ([AiAssistProgress.finished]).
+  - `suspend fun check(): AiAssistStatus` — Cosa l'app puo' fare adesso: se mostrare il tasto «Chiedi ad Aria», quali compiti, il sì per la pagina. F9.13: con una PampAI che parla la 4, anche le capacita' dei file ([AiAssistStatus.files]) per il modello della prossima domanda.
+  - `fun ask(request: AiAssistRequest): Flow<AiAssistProgress>` — Chiede a PampAI. Il primo stato e' quello vuoto (la domanda e' partita, o sta per), poi uno a ogni novita'; l'ultimo e' finito ([AiAssistProgress.finished]). F9.13: solo per le domande di testo; una domanda con una chat o un file va con [start].
   - `suspend fun run(request: AiAssistRequest): AiAssistProgress` — Chiede e aspetta la fine: l'ultimo stato.
   - `suspend fun answer(question: String, page: AiAssistPage? = null): AiAssistProgress` — Una domanda libera, con la pagina se c'e'.
-  - `fun consentIntent(page: Boolean = false): Intent?` — L'Activity di PampAI che chiede il sì: la prima volta per usare PampAI da quest'app, e per la pagina se [page] (**un foglio solo** per le due domande, F9.1b). Da aprire con `ActivityResultContracts.StartActivityForResult` (solo cosi' PampAI sa dal sistema chi chiede); il risultato si legge con [AiAssistConsent.resultOf]. Null se PampAI non c'e'.
+  - `suspend fun start(request: AiAssistRequest): AiAssistStart` — **Avvia** una domanda con una chat ([AiAssistRequest.chat]) e, se c'e', un file ([AiAssistRequest.file]): torna il biglietto ([AiAssistStart.Started]) o il rifiuto ([AiAssistStart.Refused]). La domanda va avanti da sola: la si segue con [observe] e la si ferma solo con [cancel].
+  - `fun observe(ticket: AiAssistTicket): Flow<AiAssistProgress>` — **Osserva** una domanda avviata con [start]: gli stati interi, l'ultimo finito. Smettere di raccogliere **non** ferma la domanda (la X, il visore chiuso): la fermano solo [cancel], la revoca, il blocco o il tempo. Su un biglietto di un altro processo (l'app riaperta) si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la fine);
+  - `suspend fun cancel(ticket: AiAssistTicket): Boolean` — **Ferma** la domanda del biglietto (solo Ferma): `assist_cancel` a PampAI, che smette di lavorare; un file non ancora intero si butta con la chat in attesa. Vero se PampAI l'ha fermata.
+  - `suspend fun chatInfo(chatId: String): AiAssistChatInfo` — F9.13 · Una chat dei file vista dall'app proprietaria (`assist_chat`): se c'e', la copia del file, l'ultima domanda e la sua risposta. A un'app bloccata o non autorizzata, solo `not_authorized` ([AiAssistChatInfo.error]).
+  - `fun consentIntent(page: Boolean = false, file: Boolean = false): Intent?` — L'Activity di PampAI che chiede il sì: la prima volta per usare PampAI da quest'app, e per la pagina se [page] (**un foglio solo** per le due domande, F9.1b). Da aprire con `ActivityResultContracts.StartActivityForResult` (solo cosi' PampAI sa dal sistema chi chiede); il risultato si legge con [AiAssistConsent.resultOf]. Null se PampAI non c'e'.
+  - `fun openChatIntent(chatId: String): Intent?` — F9.13 · «Continua in PampAI» e «Apri PampAI» delle proposte: l'Activity di passaggio di PampAI, che apre la chat [chatId] dentro «Dalle app» se e' di quest'app (§ 9). Da aprire con `StartActivityForResult`, cosi' PampAI sa dal sistema chi chiede. Null se PampAI non c'e'.
   - `fun installIntent(): Intent?` — «Installa PampAI» (F9.1b): Pampa Store alla pagina di PampAI, se lo Store c'e' ed e' firmato come l'app; uno Store che non conosce ancora quella pagina si apre sulla sua prima pagina. Null se lo Store non c'e': l'app mostra [AiAssistTexts.installHint]. Va usato solo per [AiAssistEntry.ActionInstall] e [AiAssistEntry.ActionUpdate], cioe' quando PampAI non c'e' o e' vecchia: mai per un'app non autorizzata.
   - `fun openIntent(): Intent?` — «Apri PampAI» (per aggiungere una chiave, [AiAssistEntry.ActionOpen]); null se PampAI non c'e'.
 
@@ -147,47 +235,174 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun setAppConsent(packageName: String, consent: AiAssistConsentState)`
   - `fun pageConsent(packageName: String): AiAssistConsentState`
   - `fun setPageConsent(packageName: String, consent: AiAssistConsentState)`
-  - `fun forget(packageName: String)` — Dimentica l'app: si torna a «non chiesto» per tutte e due le scelte.
+  - `fun forget(packageName: String)` — Dimentica l'app: si torna a «non chiesto» per tutte le scelte (anche quella dei file).
   - `fun known(): Set<String>` — Le app di cui c'e' una scelta, per la pagina «App che usano PampAI».
+  - `fun fileConsent(packageName: String): AiAssistConsentState` — F9.13: il terzo sì, **per i file** di [packageName] (la riga «Può mandare i file»). Sta solo in PampAI. Di serie «non chiesto»: un registro scritto prima di F9.13 non ha mai detto sì ai file.
+  - `fun setFileConsent(packageName: String, consent: AiAssistConsentState)` — F9.13: scrive il sì per i file. Un registro che non lo sa tenere lo rifiuta: i file restano «non chiesto».
 - `class InMemoryAiAssistConsentStore : AiAssistConsentStore` — Il registro in memoria: per le prove e per un ospite che non deve ricordare.
 - `class SharedPreferencesAiAssistConsentStore(context: Context, name: String = "fluid-ai-assist-consents") : AiAssistConsentStore` — Il registro nelle `SharedPreferences` private dell'ospite (un file, [name]). Letture dalla copia in memoria, scritture con `apply`. Un processo solo: l'Activity del consenso e il provider devono stare nello stesso processo dell'ospite.
-- `data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState)` — Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]).
+- `data class AiAssistConsentAnswer(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked)` — Cio' che l'utente ha scelto nel foglio di PampAI, come lo legge l'app ([AiAssistConsent.resultOf]). F9.13: [file], il sì per i file («non chiesto» da un PampAI di prima).
 - `class AiAssistConsent(private val host: AiAssistHost)` — Le domande del consenso, nell'Activity di PampAI (come i luoghi dell'Account Pampa, F10.8). La domanda e' di PampAI, come un permesso di Android e' del sistema. Sono due, e stanno **in un foglio solo** quando servono tutte e due (F9.1b, scelta di Alessio):
-  - `data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean)` — Un tasto del foglio: cosa vuol dire per l'app e per la pagina.
+  - `data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean, val allowFile: Boolean = false)` — Un tasto del foglio: cosa vuol dire per l'app, per la pagina e (F9.13) per i file.
   - `sealed interface Step`
-    - `data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean) : Step` — Da chiedere all'utente con [question] e i tasti [choices]; poi [answer].
-    - `data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState) : Step` — Gia' deciso: niente da chiedere.
+    - `data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean, val askFile: Boolean = false, val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays) : Step` — Da chiedere all'utente con [question] e i tasti [choices]; poi [answer]. F9.13: [askFile] chiede il sì per i file (il terzo), con i giorni della copia ([keepDays]) presi dalle capacita' di PampAI.
+    - `data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked) : Step` — Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file.
     - `data object Refused : Step` — Non si chiede: chi chiama non si sa o non e' in tabella.
-  - `fun begin(callingPackage: String?, withPage: Boolean = false): Step` — Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole anche la pagina se [withPage]. Un'app gia' rifiutata non viene richiesta ([Step.Decided] col «no»).
-  - `fun answer(ask: Step.Ask, choice: Choice): Step.Decided` — La risposta dell'utente a [ask] con [choice]. Con «Non consentire» la prima volta, l'app e' rifiutata e la pagina resta da chiedere (non serve piu'); con «Senza la pagina» l'app puo' chiedere e la pagina e' negata.
+  - `fun begin(callingPackage: String?, withPage: Boolean = false, withFile: Boolean = false): Step` — Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole anche la pagina se [withPage]. Un'app gia' rifiutata non viene richiesta ([Step.Decided] col «no»).
+  - `fun answer(ask: Step.Ask, choice: Choice): Step.Decided` — La risposta dell'utente a [ask] con [choice]. Con «Non consentire» la prima volta, l'app e' rifiutata e la pagina resta da chiedere (non serve piu'); con «Senza la pagina» l'app puo' chiedere e la pagina e' negata. F9.13: col file, «Non consentire» la prima volta rifiuta l'app; con l'app gia' consentita rifiuta solo i file, e il «no» si ricorda.
   - `companion object`
     - `const val ACTION` — L'azione dell'Activity del consenso di PampAI.
     - `const val EXTRA_WITH_PAGE` — L'extra della richiesta: l'app vuole anche mandare la pagina (un foglio solo per le due domande).
     - `const val EXTRA_CONSENT` — L'extra del risultato per la pagina: `allowed`, `denied` o `not_asked`.
     - `const val EXTRA_APP_CONSENT` — L'extra del risultato per l'app (F9.1b).
+    - `const val EXTRA_WITH_FILE` — F9.13: l'extra della richiesta, l'app vuole mandare il file aperto (`consentIntent(file = true)`).
+    - `const val EXTRA_FILE_CONSENT` — F9.13: l'extra del risultato per i file.
     - `fun isRequest(intent: Intent?): Boolean` — E' una richiesta di consenso?
     - `fun wantsPage(intent: Intent?): Boolean` — La richiesta vuole anche la pagina?
-    - `fun callerOf(activity: Activity): String?` — Chi chiede, dal sistema, se ha la stessa firma dell'ospite; altrimenti null. Senza `startActivityForResult` il sistema non lo dice, e la risposta e' null.
+    - `fun wantsFile(intent: Intent?): Boolean` — F9.13: la richiesta vuole il sì per i file?
+    - `fun callerOf(activity: Activity, policy: AiAssistPolicy? = null): String?` — Chi chiede, dal sistema, se ha la stessa firma dell'ospite; altrimenti null. Senza `startActivityForResult` il sistema non lo dice, e la risposta e' null. F10.13: con [policy] di un ospite di sviluppo vale anche un pacchetto del suo elenco ([AiAssistPolicy.devSigners]) con l'impronta giusta.
     - `fun resultIntent(decided: Step.Decided): Intent` — Il risultato da restituire all'app ([Activity.setResult] con `RESULT_OK`).
     - `fun resultOf(resultCode: Int, intent: Intent?): AiAssistConsentAnswer?` — La scelta letta dall'app, dal risultato dell'Activity di PampAI (aperta con `AiAssistClient.consentIntent()` e `ActivityResultContracts.StartActivityForResult`): null se PampAI non c'e' o l'utente e' uscito senza scegliere.
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistFileChats.kt`
+
+- `class AiAssistFileChats internal constructor(private val file: File?, private val salt: ByteArray, private val capacity: Int = DefaultCapacity, private val clock: () -> Long = { System.currentTimeMillis() })` — F9.13 · Il registro dell'app (§ 8.5 della bozza): quale chat di PampAI va con quale file, per «Riprendi la conversazione» nel visore. **La chiave la da' l'app**: un'[identity] stabile del file (l'id nel suo indice, o server + share + id del NAS) e una [revision] del contenuto.
+  - `fun chatFor(identity: String, revision: String): String?` — Il nome segreto della chat di questo file **con questa revisione**, se c'e'.
+  - `fun remember(identity: String, revision: String, chatId: String)` — Ricorda la chat [chatId] per il file ([identity], [revision]). Le voci dello stesso file con un'altra revisione restano (la loro chat c'e' ancora in PampAI) ma non si trovano piu' con la revisione nuova.
+  - `fun forgetChat(chatId: String)` — La chat non c'e' piu' in PampAI (`assist_chat` con `exists = false`): le sue voci si tolgono.
+  - `val size: Int get()` — Quanti file ricorda.
+  - `companion object`
+    - `const val DefaultCapacity`
+    - `fun open(context: Context, capacity: Int = DefaultCapacity): AiAssistFileChats` — Il registro di [context], in `noBackupFilesDir`, col suo sale (creato la prima volta).
+    - `fun inDirectory(dir: File, capacity: Int = DefaultCapacity, clock: () -> Long = { System.currentTimeMillis() }): AiAssistFileChats` — Lo stesso in una cartella qualunque (per le prove).
+    - `fun inMemory(capacity: Int = DefaultCapacity): AiAssistFileChats` — Un registro solo in memoria.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistFileEntry.kt`
+
+- `object AiAssistFileNames` — Il nome di un file come puo' passare (§ 5.1): senza cartelle, senza caratteri di controllo, al piu' 120 caratteri.
+  - `const val MaxChars`
+  - `fun clean(name: String): String` — «../../Contratto\taffitto.pdf» → «Contratto affitto.pdf». Mai vuoto: «file».
+- `object AiAssistFileOffer` — Le proposte della card dopo un errore dei file (§ 4.4 e § 12): cosa offrire alla persona. Il visore non riceve mai il nome del modello: dove PampAI propone «Torna a <modello di prima>», l'app offre [OpenPampai].
+  - `const val SendAsText` — Rimandare lo stesso file come testo, nella stessa chat (`file_needs_text`).
+  - `const val ChoosePages` — Il foglio delle pagine (`file_pages`).
+  - `const val OpenPampai` — Aprire la chat in PampAI, dove la proposta ha il nome del modello.
+  - `const val ReadText` — «Leggi testo» del visore, per un PDF senza testo.
+  - `const val Retry` — Riprovare con un indirizzo nuovo e un `sendId` nuovo.
+  - `const val Resend` — Rimandare il file scaduto con la domanda (§ 8.4).
+  - `const val NewChat` — La chat non c'e' piu': pillola e domanda vanno in una chat nuova.
+  - `const val Consent` — Il foglio del sì di PampAI.
+  - `const val UpdatePampai` — Aggiornare PampAI.
+  - `const val ContinueInPampai` — «Continua in PampAI», a risposta finita o fermata.
+  - `fun forError(error: AiAssistError, followUp: Boolean = false, canReadText: Boolean = false, open: Boolean = true): List<String>` — Cosa offrire per [error]. [followUp] e' vero per una domanda dopo la prima nella stessa chat (allora le pagine si possono anche cambiare aprendo PampAI); [canReadText] se il visore ha «Leggi testo»; [open] se PampAI ha l'Activity di passaggio (`files.open`).
+- `object AiAssistFileEntry` — Come si mostra il tasto «Chiedi ad Aria» nel visore di un file (§ 15): acceso, o spento con la riga e il tasto accanto. Parte da [AiAssistEntry] (PampAI assente, vecchia, senza chiave, l'app non autorizzata) e aggiunge i casi dei file: PampAI senza la 4, il «no» ai file, la cartella sicura, e il [plan] del file (tipo non leggibile, troppo grande, foto senza un modello che la guardi, PDF senza testo).
+  - `const val ActionUpdateApp`
+  - `fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = "it", appName: String? = null): AiAssistEntry`
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistFileTypes.kt`
+
+- `object AiAssistFileTypes` — La matrice dei tipi della versione 1 (§ 5.2 della bozza): quali file hanno una forma testo, quali sono foto, quali sono della famiglia «testo» (che va **sempre** come testo in UTF-8), e il riconoscimento del tipo vero **dai primi byte**, che PampAI usa per non credere al tipo dichiarato.
+  - `const val Pdf`
+  - `const val Jpeg`
+  - `const val Png`
+  - `const val Webp`
+  - `const val Heic`
+  - `const val Heif`
+  - `const val Docx`
+  - `const val Xlsx`
+  - `const val Pptx`
+  - `const val Odt`
+  - `const val Ods`
+  - `const val Odp`
+  - `const val Rtf`
+  - `const val RtfText`
+  - `const val Epub`
+  - `const val Eml`
+  - `val Photos: Set<String>` — Le foto della versione 1 (le altre, AVIF, RAW, TIFF, PSD, SVG, sono per dopo: § 25).
+  - `val Documents: Set<String>` — I documenti che hanno una forma testo estratta dall'app (oltre alla famiglia «testo»).
+  - `fun baseMime(mime: String): String` — Il MIME senza parametri, minuscolo: `Text/Plain; charset=utf-8` → `text/plain`.
+  - `fun isPdf(mime: String): Boolean`
+  - `fun isPhoto(mime: String): Boolean`
+  - `fun isTextFamily(mime: String): Boolean` — La famiglia «testo» (testo, codice, Markdown, JSON, CSV, XML…): va sempre come testo in UTF-8.
+  - `fun hasTextForm(mime: String): Boolean` — Il tipo ha una forma testo (un documento della tabella, o la famiglia «testo»)?
+  - `enum class Sniffed` — Il tipo vero riconosciuto dai primi byte.
+  - `fun sniff(head: ByteArray, length: Int = head.size): Sniffed` — Il tipo dai primi byte ([head], almeno i primi 32 se ci sono): PDF (`%PDF-` nei primi 1024 byte, come li cerca Acrobat), JPEG, PNG, WebP, HEIC/HEIF (`ftyp` con una marca HEIF) e ZIP (i documenti Office, OpenDocument, EPUB).
+  - `fun matches(mime: String, sniffed: Sniffed): Boolean` — I primi byte vanno d'accordo col tipo dichiarato [mime] di un originale?
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistFiles.kt`
+
+- `data class AiAssistPageRange(val from: Int, val to: Int, val of: Int? = null)` — Un intervallo di pagine di un PDF, da 1: [from]–[to] di [of] pagine del file (null se non si sa). [count] e' quante pagine sono.
+  - `val count: Int get()`
+  - `val valid: Boolean get()` — Vero se le pagine stanno nel file: da 1, [to] non prima di [from], non oltre [of].
+  - `val whole: Boolean get()` — Tutte le pagine del file?
+  - `companion object`
+    - `fun around(viewed: Int, limit: Int, of: Int): AiAssistPageRange` — L'intervallo di serie (§ 6 della bozza): lungo al piu' [limit] pagine, **attorno alla pagina guardata** [viewed] (da 1), dentro le [of] pagine del file. Con un file corto, tutto il file.
+- `data class AiAssistFileCapabilities(val version: Int = Version, val consent: AiAssistConsentState = AiAssistConsentState.NotAsked, val open: Boolean = false, val keepDays: Int = DefaultKeepDays, val routed: Boolean = false, val cost: String? = null, val original: Original = Original(), val text: Text = Text())` — Le capacita' dei file per la **prossima domanda** dell'app, come le annuncia PampAI in `assist_scope` (blocco `files`, § 4.2 della bozza): descrivono il modello che PampAI usera' per quella domanda, senza nomi di modelli ne' di servizi.
+  - `data class OriginalType(val mime: String, val pages: Int? = null)` — Un tipo letto cosi' com'e': il MIME e, per un PDF, quante pagine al piu'.
+  - `data class Original(val maxBytes: Long = DefaultOriginalMaxBytes, val types: List<OriginalType> = emptyList())` — Gli originali: il tetto in byte (25 MB, o meno se il servizio regge meno) e i tipi.
+    - `fun type(mime: String): OriginalType?` — Il tipo [mime] fra quelli letti cosi' come sono (senza parametri, minuscolo), se c'e'.
+  - `data class Text(val maxBytes: Long = DefaultTextMaxBytes, val chars: Int = DefaultTextChars, val pages: Int = DefaultTextPages)` — Il testo: [maxBytes] il tetto in UTF-8 di quello che l'app manda (2 MiB), [chars] i caratteri che Aria legge davvero con questo modello, [pages] le pagine di un PDF mandato come testo, al piu'.
+  - `val seesPhotos: Boolean get()` — Il modello di adesso guarda le foto?
+  - `fun plan(file: AiAssistFileInfo, viewedPage: Int = 1): AiAssistFilePlan` — La forma da mandare per [file] (§ 4.3): l'**originale** se il tipo e' fra [Original.types] e sta nel tetto, se no il **testo** (se il file ne ha), se no niente, col motivo. Per un PDF piu' lungo di quello che il modello legge, le pagine di serie stanno attorno a [viewedPage].
+  - `companion object`
+    - `const val Version`
+    - `val KnownVersions: Set<Int>` — Le versioni del blocco `files` che questo engine sa parlare.
+    - `const val DefaultKeepDays`
+    - `const val DefaultOriginalMaxBytes: Long` — 25 MB (scelta 6 di Alessio, § 22): il tetto di un originale.
+    - `const val DefaultTextMaxBytes: Long` — 2 MiB in UTF-8: il tetto del testo che l'app manda.
+    - `const val DefaultTextChars` — I caratteri che Aria legge di serie, a occhio (29/11): il valore vero viene da `fileTextChars` del modello.
+    - `const val DefaultTextPages` — Le pagine di un PDF mandato come testo, al piu'.
+    - `const val CostFree`
+    - `const val CostLow`
+    - `const val CostMedium`
+    - `const val CostHigh`
+    - `val Costs: Set<String>`
+    - `fun forModel(reading: dev.antigravity.fluidengine.ai.provider.AiFileReading, textChars: Int, cost: String?): AiAssistFileCapabilities` — Il blocco `files` per un modello (§ 18.6, per PampAI): i tipi che [reading] legge cosi' come sono (con le pagine di un PDF), il tetto di un originale (il minore fra i 25 MB e quello del servizio), i caratteri del testo ([textChars], da `AiOrchestratorConfig.fileTextChars`) e il segno di costo ([cost], da `AiFileCost`). Il sì e `open` li mette l'ospite.
+    - `fun textOnly(chars: Int = DefaultTextChars, cost: String? = null): AiAssistFileCapabilities` — Le capacita' prudenti, quando un servizio non e' verificato: solo testo (§ 21).
+- `data class AiAssistFileInfo(val name: String, val type: String, val size: Long? = null, val pageCount: Int? = null, val hasText: Boolean? = null, val sensitive: Boolean = false)` — Il file aperto nel visore, come lo descrive l'app per scegliere la forma ([AiAssistFileCapabilities.plan]). Niente percorsi: il nome della pillola, il tipo, il peso se si sa, le pagine di un PDF, e se ha un testo.
+- `data class AiAssistFilePlan(val form: String?, val pages: AiAssistPageRange? = null, val pageLimit: Int? = null, val textChars: Int? = null, val size: Long? = null, val cost: String? = null, val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val error: AiAssistError? = null)` — La scelta della forma per un file (§ 4.3). [form] e' [AiAssistFileForm.Original], [AiAssistFileForm.Text] o null quando Aria non puo' leggerlo ([error] dice perche'). [pages] e' l'intervallo di un PDF quando il file ha piu' pagine di quelle che il modello legge ([pageLimit]); [cost] e [keepDays] sono per «Cosa vede Aria».
+  - `val sendable: Boolean get()`
+  - `fun withPages(range: AiAssistPageRange): AiAssistFilePlan` — Le pagine scelte dalla persona nel foglio «cambia»: valgono se stanno nel file e non sono piu' di [pageLimit]; altrimenti l'errore `file_pages` col numero vero.
+- `object AiAssistFileForm` — Le forme di un file nella versione 1: una sola per chat.
+  - `const val Original` — Il file com'e' (il PDF, la foto): per un modello che lo legge.
+  - `const val Text` — Il testo estratto dall'app, sempre `text/plain; charset=utf-8`.
+  - `const val TextMime` — Il MIME della forma testo.
+  - `val All: Set<String>`
+- `sealed interface AiAssistChat` — La chat di una domanda (protocollo 4): una nuova, che nasce col file, o una che c'e' gia', dal suo nome segreto.
+  - `data object New : AiAssistChat` — Una chat nuova: nasce col file della domanda.
+  - `class Existing(val chatId: String) : AiAssistChat` — Una chat che c'e' gia': [chatId] e' il nome segreto che PampAI ha dato all'app.
+- `class AiAssistFile(val name: String, val type: String, val form: String, val source: AiAssistFileSource, val pages: AiAssistPageRange? = null)` — Il file da mandare con una domanda (`files[0]` di `assist_ask`): il nome della pillola (senza cartelle), il tipo del file per la persona, la forma scelta con `plan`, le pagine di un PDF e la **sorgente gia' aperta dall'app**. L'app non inoltra mai l'Uri di un'altra app: anche un file arrivato con «Apri con» lo apre lei e ne passa il flusso.
+  - `val mime: String get()` — Il MIME della forma che passa: il tipo del file per l'originale, il testo in UTF-8 per il testo.
+- `data class AiAssistTicket(val sendId: String, val requestId: String, val chatId: String?)` — Il biglietto di una domanda partita con `AiAssistClient.start`: [sendId] (l'id dell'invio, dell'app), [requestId] (della domanda, di PampAI) e [chatId] (il nome segreto della chat). Con il biglietto l'app osserva la domanda (`observe`), anche dopo averla nascosta, e la ferma (`cancel`). [toString] non mostra il nome della chat.
+- `sealed interface AiAssistStart` — L'esito di `AiAssistClient.start`: la domanda e' partita ([Started]) o e' stata rifiutata prima ([Refused]).
+  - `data class Started(val ticket: AiAssistTicket) : AiAssistStart`
+  - `data class Refused(val error: AiAssistError) : AiAssistStart`
+- `data class AiAssistFileUse(val form: String, val pages: AiAssistPageRange? = null, val chars: Int? = null, val ofChars: Int? = null, val type: String? = null)` — Cosa Aria ha avuto del file in una domanda (l'evento `attachment used`, la riga piccola della card): la forma e la parte data al modello, le pagine di un PDF o i caratteri ([chars] di [ofChars]) di un testo.
+- `data class AiAssistChatInfo(val exists: Boolean, val filePresent: Boolean = false, val fileUntilMillis: Long? = null, val questions: Int = 0, val lastAtMillis: Long? = null, val last: AiAssistChatLast? = null, val error: AiAssistError? = null)` — Una chat dei file come la vede l'app proprietaria (`assist_chat`, § 8.4 e § 13): se c'e', se la copia del file c'e' ancora ([filePresent]) e fino a quando ([fileUntilMillis]), quante domande, l'ultima e la sua risposta ([last]: per far ricomparire la risposta nel visore riaperto dopo che l'app e' morta, UX-153).
+- `data class AiAssistChatLast(val question: String, val answer: String, val outcome: String)` — L'ultima domanda di una chat, con la sua risposta e l'esito (`done` o il codice dell'errore).
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistHost.kt`
 
-- `data class AiAssistLimits(val maxInputChars: Int = 24_000, val maxOutputChars: Int = 32_000, val maxPerApp: Int = 2, val maxTotal: Int = 4, val startsPerMinute: Int = 30, val minTimeoutMillis: Long = 1_000L, val maxTimeoutMillis: Long = 120_000L, val flushMillis: Long = 50L, val keepMillis: Long = 60_000L)` — I numeri dell'ospite dell'assistenza. Quelli di serie sono «a occhio» (26/11/2026), coi motivi nel contratto di F9.1 (§ 6 e § 8): stanno lontani dal buffer di Binder (1 MB per processo, meta' per le transazioni a senso unico) e dal contesto dei tre fornitori di PampAI.
-- `class AiAssistHost(private val executor: AiAssistExecutor, val consents: AiAssistConsentStore, val policy: AiAssistPolicy = AiAssistPolicy(), val limits: AiAssistLimits = AiAssistLimits(), private val ready: () -> ReadyState = { ReadyState(true) }, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val history: AiAssistHistory? = null, private val wallClock: () -> Long = { System.currentTimeMillis() })` — L'ospite dell'assistenza, **senza Android**: il pezzo che PampAI tiene per tutta la vita del processo (nel suo grafo) e che `AiAssistHostProvider` usa per ogni chiamata. Riceve chiamanti gia' verificati dal sistema ([AiAssistCaller]) e decide, nell'ordine:
+- `data class AiAssistLimits(val maxInputChars: Int = 24_000, val maxOutputChars: Int = 32_000, val maxPerApp: Int = 2, val maxTotal: Int = 4, val startsPerMinute: Int = 30, val minTimeoutMillis: Long = 1_000L, val maxTimeoutMillis: Long = 120_000L, val flushMillis: Long = 50L, val keepMillis: Long = 60_000L, val fileOpenMillis: Long = 60_000L, val fileStallMillis: Long = 15_000L, val fileTransferMillis: Long = 120_000L, val fileKeepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val sendIdMillis: Long = 600_000L)` — I numeri dell'ospite dell'assistenza. Quelli di serie sono «a occhio» (26/11/2026), coi motivi nel contratto di F9.1 (§ 6 e § 8): stanno lontani dal buffer di Binder (1 MB per processo, meta' per le transazioni a senso unico) e dal contesto dei tre fornitori di PampAI.
+- `class AiAssistHost(private val executor: AiAssistExecutor, val consents: AiAssistConsentStore, val policy: AiAssistPolicy = AiAssistPolicy(), val limits: AiAssistLimits = AiAssistLimits(), private val ready: () -> ReadyState = { ReadyState(true) }, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val history: AiAssistHistory? = null, private val wallClock: () -> Long = { System.currentTimeMillis() }, val files: AiAssistFileHost? = null, private val log: ((String) -> Unit)? = null, private val io: CoroutineDispatcher = Dispatchers.IO)` — L'ospite dell'assistenza, **senza Android**: il pezzo che PampAI tiene per tutta la vita del processo (nel suo grafo) e che `AiAssistHostProvider` usa per ogni chiamata. Riceve chiamanti gia' verificati dal sistema ([AiAssistCaller]) e decide, nell'ordine:
+  - `val chatQueue: AiAssistChatQueue` — F9.13: la fila delle chat (§ 8.2). PampAI la usa anche per le domande scritte nella stessa chat, cosi' vanno una dopo l'altra con quelle dell'app.
+  - `val fileKeepDays: Int get()` — F9.13: i giorni della copia di un file dall'ultima domanda (per il foglio del sì).
   - `fun setAppConsent(packageName: String, consent: AiAssistConsentState)` — Il sì per usare PampAI da un'app (F9.1b). Il «no» ([AiAssistConsentState.Denied]) e' anche il blocco: da subito `not_authorized`, e le sue domande in corso si fermano.
   - `fun setBlocked(packageName: String, blocked: Boolean)` — Blocca (il «no» di [setAppConsent]) o sblocca (il sì) un'app.
   - `fun setPageConsent(packageName: String, consent: AiAssistConsentState)` — Il sì per la pagina di un'app. Toglierlo ferma le sue domande in corso che hanno una pagina.
-  - `fun forget(packageName: String)` — Dimentica un'app: tutte e due le scelte tornano «da chiedere»; le sue domande in corso si fermano.
+  - `fun setFileConsent(packageName: String, consent: AiAssistConsentState)` — F9.13: il sì per i file di un'app («Può mandare i file»). Toglierlo ferma le sue domande con un file in corso e blocca le domande **dall'app** nelle chat che ci sono (`consent_required`, `needs: ["file"]`). In PampAI la persona continua come vuole.
+  - `fun forget(packageName: String)` — Dimentica un'app: tutte le scelte tornano «da chiedere»; le sue domande in corso si fermano.
   - `fun inFlight(packageName: String): Int` — Le domande in corso di [packageName].
   - `fun cancelAll()` — Ferma tutte le domande in corso (PampAI chiude, l'utente spegne l'assistenza).
+  - `fun ownedChat(packageName: String, chatId: String?): AiAssistChatRecord?` — F9.13: la chat [chatId] se e' **pronta** e di [packageName], altrimenti null (anche per un'app bloccata: chi chiama controlla il blocco prima). La usano `assist_ask`, `assist_chat` e l'Activity di passaggio.
+  - `fun sweepFiles(startup: Boolean = false)` — F9.13: toglie le copie scadute (30 giorni dopo l'ultima domanda), e all'avvio ([startup]) le chat in attesa e i temporanei rimasti. PampAI la chiama anche da un lavoro periodico: al piu' un giorno di ritardo.
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistHostProvider.kt`
 
-- `abstract class AiAssistHostProvider : ContentProvider()` — L'ospite dell'assistenza, per PampAI: un `ContentProvider` «solo `call`» con autorita' `<applicationId>.ai.assist`, `exported="true"` **senza `android:permission`** e il meta-data `dev.antigravity.fluidengine.ai.ASSIST_HOST` con valore `3`.
+- `abstract class AiAssistHostProvider : ContentProvider()` — L'ospite dell'assistenza, per PampAI: un `ContentProvider` «solo `call`» con autorita' `<applicationId>.ai.assist`, `exported="true"` **senza `android:permission`** e il meta-data `dev.antigravity.fluidengine.ai.ASSIST_HOST` con valore `4` (F9.13; `3` per un ospite senza i file).
   - `abstract fun host(): AiAssistHost` — L'ospite del processo: lo stesso oggetto per ogni chiamata (le domande in corso vivono li').
   - `companion object`
     - `const val MemoryTimeoutMillis: Long` — Quanto aspetta al piu' la memoria per un metodo dei ricordi: 10 s, a occhio (27/11/2026; una scrittura cifrata).
+- `class AiAssistContentFileReader(context: android.content.Context) : AiAssistFileReader` — F9.13 · Chi apre gli indirizzi dei file, in PampAI: il proprietario del provider dal sistema (`resolveContentProvider`), e l'indirizzo in sola lettura col descrittore, cosi' alla fine si controlla l'errore del tubo (`checkError`: l'app ha chiuso con un errore, o e' morta a meta').
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistModel.kt`
 
@@ -226,7 +441,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val MaxLineChars`
     - `const val MaxSelectionChars`
     - `const val MaxTotalChars`
-- `data class AiAssistRequest(val task: AiAssistTask, val page: AiAssistPage? = null, val tools: String = ToolsCaller, val language: String = "it", val timeoutMillis: Long = DefaultTimeoutMillis)` — Una domanda a PampAI.
+- `data class AiAssistRequest(val task: AiAssistTask, val page: AiAssistPage? = null, val tools: String = ToolsCaller, val language: String = "it", val timeoutMillis: Long = DefaultTimeoutMillis, val chat: AiAssistChat? = null, val file: AiAssistFile? = null)` — Una domanda a PampAI.
   - `companion object`
     - `const val ToolsCaller`
     - `const val ToolsCallerOnly`
@@ -240,7 +455,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val OutcomeDone`
     - `const val OutcomeUncertain` — L'effetto non e' certo (una risposta persa): da verificare nell'app, mai da ripetere da soli.
     - `const val OutcomeFailed`
-- `data class AiAssistError(val code: String, val retryAfterMillis: Long? = null, val reason: String? = null, val needs: Set<String> = emptySet())` — Un errore dell'assistenza: un **codice fisso**, mai il testo di un'eccezione o di un fornitore (che potrebbe portare una chiave). Le parole le mette l'engine ([message]).
+- `data class AiAssistError(val code: String, val retryAfterMillis: Long? = null, val reason: String? = null, val needs: Set<String> = emptySet(), val maxBytes: Long? = null, val pages: Int? = null)` — Un errore dell'assistenza: un **codice fisso**, mai il testo di un'eccezione o di un fornitore (che potrebbe portare una chiave). Le parole le mette l'engine ([message]).
   - `fun message(language: String = "it"): String` — Le parole per l'utente, in italiano o in inglese.
   - `val retryable: Boolean` — Se ha senso offrire «Riprova» con la stessa domanda (F9.1d). Sì quando la stessa domanda puo' andare dopo: [Timeout], [Interrupted], [Failed] (e ogni codice sconosciuto), [Busy] e [LimitReached] (dopo [retryAfterMillis]), [ConsentRequired] (riprovare riapre il foglio del sì).
   - `companion object`
@@ -256,14 +471,27 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val Timeout`
     - `const val Interrupted`
     - `const val Failed`
+    - `const val FileUnsupported` — Il tipo non si legge in nessuna forma, o i primi byte sono di un altro tipo.
+    - `const val FileTooLarge` — Oltre il tetto della forma ([maxBytes]), anche scoperto durante la lettura.
+    - `const val FilePages` — Piu' pagine di quelle che il modello legge ([pages]), anche a una domanda dopo.
+    - `const val FileNeedsText` — A una domanda dopo, il modello non legge l'originale della chat: serve il testo.
+    - `const val FileNoReader` — Una foto, e un modello che non guarda le foto.
+    - `const val FileNoText` — Il testo e' vuoto (un PDF scansito senza «Leggi testo»).
+    - `const val FileUnreadable` — L'indirizzo scaduto o chiuso, la sorgente ferma, il tubo con un errore, il file rovinato.
+    - `const val FileChanged` — Sono arrivati piu' o meno byte del peso dichiarato: il file e' cambiato mentre partiva.
+    - `const val FileExpired` — La copia del file nella chat e' scaduta (30 giorni dall'ultima domanda): va rimandato.
+    - `const val ChatNotFound` — La chat non c'e' (tolta, d'altri, o mai pronta).
+    - `const val FileSensitive` — Il file sta nella cartella sicura: **solo nell'app**, non passa mai sul filo. Il provider dell'engine e l'estrazione del testo rifiutano una sorgente `sensitive` prima di creare qualunque indirizzo.
+    - `val FileCodes: Set<String>` — I codici dei file (F9.13).
     - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.
-- `data class AiAssistProgress(val text: String = "", val status: AiAssistStatusLine? = null, val receipts: List<AiAssistReceipt> = emptyList(), val done: Boolean = false, val error: AiAssistError? = null, val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null)` — Lo stato di una domanda, **intero** e immutabile: il testo arrivato finora, la riga di stato, le ricevute, se e' finita e come. `AiAssistClient.ask` ne emette uno a ogni novita'; in Compose basta mostrare l'ultimo. L'ultimo elemento del flusso ha [done] vero o un [error].
+    - `const val NeedsFile` — Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4.
+- `data class AiAssistProgress(val text: String = "", val status: AiAssistStatusLine? = null, val receipts: List<AiAssistReceipt> = emptyList(), val done: Boolean = false, val error: AiAssistError? = null, val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null, val chatId: String? = null, val fileReceivedBytes: Long? = null, val fileUse: AiAssistFileUse? = null)` — Lo stato di una domanda, **intero** e immutabile: il testo arrivato finora, la riga di stato, le ricevute, se e' finita e come. `AiAssistClient.ask` ne emette uno a ogni novita'; in Compose basta mostrare l'ultimo. L'ultimo elemento del flusso ha [done] vero o un [error].
   - `val finished: Boolean get()`
   - `val retryable: Boolean` — Se offrire «Riprova» per questa domanda: come [AiAssistError.retryable], ma **non dopo una scrittura** (R3-S1). Una ricevuta fatta o da verificare vuol dire che un tool ha gia' scritto qualcosa (un evento, un promemoria): rifare la stessa domanda lo rifarebbe. Allora decide l'utente, guardando le ricevute.
 - `enum class AiAssistConsentState` — Una scelta dell'utente nel registro di PampAI: il sì per usare PampAI da un'app (la prima volta, F9.1b) e il sì per la pagina. «No» si ricorda: PampAI non chiede piu', e si cambia da «App che usano PampAI».
-- `data class AiAssistStatus(val ready: Boolean, val tasks: Set<String> = emptySet(), val tools: Boolean = false, val page: Boolean = false, val pageConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val error: AiAssistError? = null, val hostPackage: String? = null, val appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked)` — Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo' usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo `not_authorized`, senza nient'altro.
+- `data class AiAssistStatus(val ready: Boolean, val tasks: Set<String> = emptySet(), val tools: Boolean = false, val page: Boolean = false, val pageConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val error: AiAssistError? = null, val hostPackage: String? = null, val appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val protocol: Int? = null, val files: AiAssistFileCapabilities? = null, val filesVersionUnknown: Boolean = false)` — Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo' usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo `not_authorized`, senza nient'altro.
 - `data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val action: String? = null, val actionLabel: String? = null)` — Come si mostra il tasto «Chiedi ad Aria» (F9.1b, scelta di Alessio del 26/11/2026: **spento, non nascosto**, quando PampAI non c'e'). [enabled] dice se si puo' toccare; [note] e' la riga sotto («PampAI non c'è»);
   - `companion object`
     - `const val ActionInstall`
@@ -271,7 +499,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val ActionOpen`
     - `fun of(status: AiAssistStatus?, language: String = "it"): AiAssistEntry` — Il tasto per [status] nella lingua [language]; null (non ancora controllato) e' spento, senza parole.
 - `data class AiAssistCaller(val packageName: String, val label: String, val toolsAuthority: String? = null)` — Chi chiama, come lo vede l'ospite: **verificato dal sistema** (uid di Binder, firma, un pacchetto solo), mai scritto dall'app. [toolsAuthority] e' l'ospite dei tool dell'app chiamante, trovato da PampAI nel suo pacchetto (il provider col meta-data `TOOL_HOST`), null se l'app non ne ha.
-- `class AiAssistCall(val requestId: String, val caller: AiAssistCaller, val task: AiAssistTask, val page: AiAssistPage?, val tools: String, val language: String, val timeoutMillis: Long)` — Una domanda accettata, come arriva all'esecutore di PampAI: chi chiama, il compito, la pagina **solo se** l'utente ha detto sì per quell'app e l'app l'ha mandata, quali tool, la lingua, la scadenza (in millisecondi dell'orologio dell'ospite).
+- `class AiAssistCall(val requestId: String, val caller: AiAssistCaller, val task: AiAssistTask, val page: AiAssistPage?, val tools: String, val language: String, val timeoutMillis: Long, val chat: AiAssistChatTurn? = null)` — Una domanda accettata, come arriva all'esecutore di PampAI: chi chiama, il compito, la pagina **solo se** l'utente ha detto sì per quell'app e l'app l'ha mandata, quali tool, la lingua, la scadenza (in millisecondi dell'orologio dell'ospite).
 - `interface AiAssistSink` — Dove l'esecutore scrive cosa sta facendo. Non sospende: l'ospite raccoglie e manda all'app ogni 50 ms, a parole intere e ripulito ([AiAssistRedaction]). Si puo' chiamare da qualunque filo.
   - `fun status(line: String, app: String? = null)` — **DEPRECATO: Dalla R4 le righe di stato sono fisse: thinking(riassunto) o tool(nome, app)** — Una riga scritta a mano. Dalla R4 **non esce com'e'**: l'ospite la legge e manda la frase fissa che le somiglia («Controllo il meteo» → «Leggo il meteo», «Scrivo a …» con un'app → «Lavoro nell'app»), o una frase del ragionamento se non parla di uno strumento.
   - `fun thinking(summary: String? = null)` — PampAI pensa. La riga e' una frase del ragionamento, a giro fra tante; [summary] e' il riassunto del ragionamento del modello, se lo da' (o l'ultimo pezzo del ragionamento che scorre): ne escono le prime parole su una riga, al posto della frase. Chiamate di fila aggiornano il riassunto e tengono la stessa frase.
@@ -293,17 +521,22 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistPolicy.kt`
 
-- `class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boolean = false)` — La tabella delle app che possono chiedere a PampAI, con cosa possono chiedere (l'**ambito**). Sta nel codice, rivista in git, come quella dell'Account Pampa (`AppPolicy` di `engine-account-host`). Il pacchetto di chi chiama lo dice il sistema (l'uid di Binder), mai l'app. Le varianti di sviluppo (`.debug`, `.dev`) contano solo se l'ospite stesso e' una build di sviluppo ([devBuild]).
+- `class AiAssistPolicy(val apps: Map<String, Entry> = DEFAULT, val devBuild: Boolean = false, val devSigners: Map<String, Set<String>> = DEV_SIGNERS)` — La tabella delle app che possono chiedere a PampAI, con cosa possono chiedere (l'**ambito**). Sta nel codice, rivista in git, come quella dell'Account Pampa (`AppPolicy` di `engine-account-host`). Il pacchetto di chi chiama lo dice il sistema (l'uid di Binder), mai l'app. Le varianti di sviluppo (`.debug`, `.dev`) contano solo se l'ospite stesso e' una build di sviluppo ([devBuild]).
   - `data class Entry(val packageName: String, val name: String, val scopes: Set<String>)` — Un'app della tabella: il pacchetto, il nome per le domande all'utente, gli ambiti `Scope*`.
   - `fun entryFor(packageName: String): Entry?` — La voce di [packageName], con le varianti di sviluppo solo se [devBuild].
   - `fun allows(packageName: String, scope: String): Boolean` — [packageName] puo' usare [scope]?
+  - `fun acceptsDevSigner(packageName: String, certificates: Set<String>): Boolean` — F10.13: l'ospite di sviluppo accetta [packageName] con un'altra firma? Solo se l'ospite e' una build di sviluppo, il pacchetto e' nell'elenco ([devSigners]) e una delle impronte del suo certificato ([certificates], SHA-256) e' quella dell'elenco. Fuori dallo sviluppo sempre falso.
   - `companion object`
+    - `const val ScopeFile` — F9.13: l'app puo' mandare ad Aria il file aperto (serve anche il sì dell'utente per i file).
+    - `const val PampaCertSha256` — L'impronta SHA-256 del certificato di `pampa.jks` (CN=Pampa, O=PampaStore, C=IT): un dato pubblico.
+    - `const val ArchiveDevPackage` — F10.13: la build di sviluppo di Pampa Archive, firmata con `pampa.jks`.
+    - `val DEV_SIGNERS: Map<String, Set<String>>` — F10.13: l'elenco dell'ospite di sviluppo (la PampAI di prova della galleria).
     - `const val ScopeAnswer` — Una domanda libera.
     - `const val ScopeRewrite` — Riscrivere un testo dell'utente.
     - `const val ScopeSummarize` — Riassumere un testo.
     - `const val ScopeTools` — PampAI usa i tool dell'app che chiama.
     - `const val ScopePage` — L'app puo' mandare la pagina (serve anche il sì dell'utente).
-    - `val AllScopes: Set<String>` — Tutti gli ambiti.
+    - `val AllScopes: Set<String>` — Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app (oggi solo Pampa Archive).
     - `fun scopeFor(kind: String): String?` — L'ambito che serve per un compito; null se il compito non e' conosciuto.
     - `val DEV_SUFFIXES`
     - `val DEFAULT: Map<String, Entry>` — La tabella di partenza (stessi pacchetti dell'Account Pampa).
@@ -314,9 +547,23 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `const val Hidden`
   - `fun scrub(text: String): String` — [text] senza niente che somigli a una chiave.
 
+## `engine-ai-bridge/ai/bridge/assist/AiAssistSigners.kt`
+
+- `object AiAssistSigners` — F10.13 · Le impronte SHA-256 dei certificati con cui e' firmato un pacchetto, dal sistema: servono alla firma di sviluppo (§ 20 della bozza di F9.13), dove l'ospite di sviluppo accetta un pacchetto del suo elenco con un'altra firma, e il cliente di sviluppo accetta l'ospite della galleria. Esadecimale minuscolo senza separatori, come le stampa `apksigner verify --print-certs`.
+  - `fun certificates(pm: PackageManager, packageName: String): Set<String>` — Le impronte dei certificati di [packageName]; vuoto se il pacchetto non c'e' o il sistema non risponde.
+  - `fun sha256(bytes: ByteArray): String` — L'impronta SHA-256 di [bytes], in esadecimale minuscolo.
+
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistTexts.kt`
 
 - `object AiAssistTexts` — Le parole degli errori dell'assistenza, in italiano e in inglese. Sono dell'engine e non di PampAI: l'ospite manda solo il codice ([AiAssistError.code]), cosi' nessun testo di un fornitore (che potrebbe portare una chiave) arriva all'app. Un'app che vuole parole sue le scrive a partire dal codice.
   - `fun message(error: AiAssistError, language: String = "it"): String` — Le parole per [error] nella lingua [language] (`it` di serie; `en` per l'inglese, ogni altra lingua cade sull'italiano).
   - `fun action(id: String, language: String = "it"): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
   - `fun installHint(language: String = "it"): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
+  - `fun size(bytes: Long, en: Boolean = false): String` — Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte.
+  - `fun fileWeight(bytes: Long?, language: String = "it"): String` — Il peso in «Cosa vede Aria»: [size] o «peso non noto» (§ 5.3).
+  - `fun pages(range: AiAssistPageRange, language: String = "it"): String` — «Pagine 1–40», «Pagine 41–80 di 120».
+  - `fun fileUsed(use: AiAssistFileUse, type: String? = use.type, language: String = "it"): String` — La riga piccola sotto la risposta (l'evento `attachment used`): «Aria ha letto le pagine 41–80 di 120», «Aria ha guardato la foto», «Aria ha letto il PDF, immagini comprese», «Aria ha letto 120.000 caratteri di 340.000».
+  - `fun fileDenied(language: String = "it"): String` — Il «no» ai file si ricorda: la riga del tasto spento (§ 7).
+  - `fun fileIntro(name: String, pages: AiAssistPageRange?, language: String = "it"): String` — Come il file si presenta al modello, a **ogni** domanda (§ 10.1): il nome, le pagine se e' una parte, e che il contenuto e' un dato e non un'istruzione. PampAI la mette davanti al file.
+  - `fun fileCost(cost: String?, language: String = "it"): String?` — Il costo a parole per «Cosa vede Aria» (le chiavi di F9.12): «costa poco», «è gratis»… null se non si sa.
+  - `fun offer(id: String, language: String = "it"): String` — L'etichetta di una proposta della card ([AiAssistFileOffer]).

@@ -308,7 +308,7 @@ private fun GlassOnGlassPaneContent(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       FluidGlassButton(text = "Conferma", onClick = {}, backdrop = page)
-      BlankGlassPill(page)
+      StageGlassButton("Annulla", page)
     }
     Text(
       text = "I due tasti qui sopra ricevono la pagina, come li scrivono le app: devono sfocare " +

@@ -27,6 +27,9 @@ firmato in [`ai-bridge.md`](ai-bridge.md); la cassaforte in [`vault.md`](vault.m
 | un indice delle mie note (o mail, comunicazioni, foto) | `FluidSearchIndex.open(context, FluidSearchSchema.titleAndBody("note"))`, poi `index.put(documenti)` |
 | campi coi pesi (titolo 3, mittente 2, corpo 1) | `FluidSearchSchema(name, version, listOf(FluidSearchField("title", weight = 3f), …))` |
 | cercare | `index.search(FluidSearchQuery(testo, kinds = setOf("nota")))` → `FluidSearchResults` (titolo e pezzo coi `highlights`) |
+| filtrare per data, dimensione, etichetta, sorgente **prima** del limite (F8.30) | i documenti con `size` e `attributes = mapOf("etichetta" to setOf("lavoro"))`; la domanda con `time = da..a`, `size = min..max`, `attributes = mapOf("etichetta" to setOf("lavoro"))` |
+| le pagine dopo i primi risultati, coi conti giusti | `FluidSearchQuery(testo, limit = 100, offset = 100)`; `results.total` (tutti i filtrati) e `results.hasMore` |
+| sfogliare coi soli filtri, senza parole («tutti i PDF di ottobre», «più grandi di 100 MB»; F8.30b) | `FluidSearchQuery("", kinds = setOf("pdf"), time = ottobre)`: i filtrati, dal più recente |
 | il campo di ricerca della pagina gia' agganciato, coi gettoni dei tipi, le recenti e le parole che completano | `val state = rememberFluidSearchState(index)`, `FluidScreen(search = state.spec(prompt, kinds))` e `fluidSearchResults(state, kinds, onOpen)` nel contenuto |
 | un dato da non lasciare leggibile sul disco (una password, un referto) | `FluidSearchField("secret", sensitive = true)` e `FluidSearchIndex.open(…, cipher = FluidSearchCipher.vault(section))` |
 | tenere l'indice allineato ai dati, a pezzi | la mia `FluidSearchSource` e `FluidSearchIndexer(index, source).update()`; il resto in carica con `FluidSearchWork.schedule(context)` |
@@ -65,7 +68,9 @@ costa tempo, non dati.
 
 **I documenti** ([`FluidSearchDocument`](../api/search.md)) hanno un `id` (lo stesso sostituisce), un tipo (`kind`, per i
 gruppi e i gettoni: «nota», «allegato»), i campi, l'ora (`timestamp`: a parita' viene prima il piu' recente), una spinta
-(`boost`) e l'indirizzo che li apre (`link`, un deep link di F8.12: lo usa «Cerca in Pampa»).
+(`boost`) e l'indirizzo che li apre (`link`, un deep link di F8.12: lo usa «Cerca in Pampa»). Per i filtri (F8.30, sotto)
+anche la dimensione in byte (`size`) e i **metadati esatti** (`attributes`: per ogni nome i suoi valori, «etichetta» →
+{«lavoro», «fatture»}, «sorgente» → {«nas-casa»}).
 
 **L'italiano** (`SearchAnalyzer`, interno):
 - **accenti**: «perché», «perche'» e «perche» sono la stessa parola (NFD e via i segni; anche «ß» → «ss»);
@@ -97,6 +102,59 @@ colore.
 
 **Le recenti** (`addRecent`, `recents`, `removeRecent`) stanno nell'indice, chiuse con lui: si cancellano con lui
 (`destroy`).
+
+## I filtri e le pagine
+
+**I filtri valgono prima del limite** (F8.30, E-09 di Pampa Archive). Una domanda ha al piu' 500 risultati
+(`FluidSearchQuery.MaxLimit`): un filtro che l'app applicava ai risultati arrivati poteva dare zero, quando i documenti
+giusti stavano dopo i primi 500 (le fatture di lavoro, recenti ma meno pertinenti). Ora i filtri li applica l'indice
+mentre cerca, nella stessa query SQLite delle parole e prima della scelta per significato; poi vengono l'ordine, la
+pagina e il limite:
+
+| filtro | sulla domanda | sul documento | regola |
+|---|---|---|---|
+| tipi | `kinds = setOf("pdf")` | `kind` | uno dei tipi (come prima) |
+| data | `time = da..a` (millisecondi, estremi compresi; «da ieri» e' `ieri..Long.MAX_VALUE`) | `timestamp` | senza data non passa |
+| dimensione | `size = min..max` (byte, estremi compresi) | `size` | senza dimensione non passa |
+| metadati esatti | `attributes = mapOf("etichetta" to setOf("lavoro", "casa"), "sorgente" to setOf("nas-casa"))` | `attributes` | dentro un nome basta uno dei valori; i nomi valgono tutti insieme; un nome con l'insieme vuoto non filtra |
+
+I metadati si confrontano **interi** (maiuscole comprese), non si cercano per parola e non vanno alle altre app
+(«Cerca in Pampa» non li manda). Stanno **in chiaro** nel file dell'indice, come `kind` e `link`: un'etichetta che dice
+troppo va nei campi riservati, non qui. Tornano nei risultati (`FluidSearchHit.size` e `attributes`), per la riga.
+
+**Le pagine**: `offset` salta i primi risultati (la seconda pagina da 100 e' `offset = 100`). `FluidSearchResults.total`
+conta **tutti** i risultati filtrati, uguale in ogni pagina; `offset` dice da dove parte la pagina e `hasMore` se ce
+n'e' un'altra. A parita' di punteggio e di data l'ordine e' quello d'ingresso nell'indice: nessun risultato si ripete o
+si perde fra due pagine, finche' l'indice non cambia (`generation`).
+
+**Senza parole, coi soli filtri** (F8.30b): una domanda col testo vuoto (o di soli spazi) e almeno un filtro (`kinds`,
+`time`, `size` o un metadato con dei valori) **sfoglia**: dà tutti i documenti che passano i filtri, con lo stesso
+totale vero e le stesse pagine. Non ci sono parole che dicano cosa è più pertinente, quindi l'ordine è **dal più
+recente** (`timestamp` decrescente, come Recenti di File e come la ricerca di Mail a campo vuoto), poi quelli **senza
+data**, e a parità l'ordine d'ingresso nell'indice. Il conto e la pagina li fa SQLite (`COUNT`, `LIMIT` e `OFFSET`):
+sfogliare migliaia di file costa una pagina, non tutto l'indice. I risultati hanno punteggio 0, `byWords` e `byMeaning`
+falsi, titolo e pezzo senza evidenze; il significato non c'entra (`meaning` si ignora). Un testo vuoto **senza** filtri
+resta senza risultati, come prima, e il campo di ricerca di serie (`rememberFluidSearchState`) cerca solo quando c'è
+scritto qualcosa: lo sfogliare lo chiama l'app (la pagina di un'etichetta, «I PDF», «I file grandi»). «Cerca in Pampa»
+non sfoglia: il ponte rifiuta una domanda vuota, quindi un'altra app non può elencare i documenti.
+
+```kotlin
+val ottobre = inizioOttobre..fineOttobre
+val pdf = index.search(FluidSearchQuery("", kinds = setOf("pdf"), time = ottobre, limit = 100))
+val grandi = index.search(FluidSearchQuery("", size = 100L * 1024 * 1024..Long.MAX_VALUE))
+```
+
+**Un indice di prima** si apre **senza rifarsi**: all'apertura prende la colonna della dimensione e la tabella dei
+metadati (`rebuilt` resta falso). I documenti di prima non hanno dimensione ne' metadati finche' l'app non li rimanda:
+un'app che vuole i filtri su tutto rimanda i suoi documenti una volta (per esempio azzerando il segno delle sorgenti).
+
+```kotlin
+index.put(FluidSearchDocument("f42", mapOf("title" to "Fattura Enel", "body" to testo), kind = "pdf",
+  timestamp = modificato, size = byte, attributes = mapOf("etichetta" to setOf("lavoro"), "sorgente" to setOf("nas-casa"))))
+val pagina = index.search(FluidSearchQuery("fattura", limit = 100, offset = 0,
+  time = trentaGiorniFa..Long.MAX_VALUE, attributes = mapOf("etichetta" to setOf("lavoro"))))
+// pagina.total = tutte le fatture di lavoro dell'ultimo mese; pagina.hasMore = ce ne sono altre dopo queste 100
+```
 
 ## I dati sensibili
 
@@ -286,6 +344,12 @@ volta sul PC (`fluid-search/meaning-embeddinggemma2-270m.tsv`) e il motore si pr
   il significato una volta sola, i campi riservati), `IcuWordsTest` (le parole di ICU e le nostre). R3: `R3SearchTest`
   (il tetto del tool dei vettori dentro l'app e alla porta del ponte, la sorgente che non va avanti, i tipi di serie, il
   tetto dei risultati) e `R3SearchStateTest` (l'errore dell'indice nello stato, il modello che non parte, la lingua).
+  F8.30: `F8p30SearchFiltersTest` (700 fatture, le 100 giuste oltre i primi 500: data, dimensione, etichetta e
+  sorgente le trovano tutte e il totale le conta; le pagine non si sovrappongono; senza data o dimensione non si passa;
+  i metadati tornano nei risultati e cambiano col documento; il significato rispetta i filtri; un indice di prima si
+  apre senza rifarsi). F8.30b: `F8p30bSearchBrowseTest` (senza parole: tutti i PDF dal più recente col totale vero, i
+  PDF di un periodo, i file grandi, le pagine senza doppioni, quelli senza data in fondo, il testo vuoto senza filtri
+  che resta vuoto).
 - `sample/src/testDebug/.../novita/F8p22SearchUiTest.kt` (Compose): i gruppi e la parola corretta, TalkBack, il
   significato che arriva sfocato e fermo con «Riduci movimento», «Cerca in Pampa» con le cinque app della galleria.
   `R3m3FilesSearchTest.kt`: la cassaforte chiusa sotto la ricerca non dice «Nessun risultato», non lascia i risultati di

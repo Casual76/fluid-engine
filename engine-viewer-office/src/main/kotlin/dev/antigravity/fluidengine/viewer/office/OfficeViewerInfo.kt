@@ -26,11 +26,12 @@ fun FluidViewerDocument.officeInfo(): FluidViewerInfo {
     add(file.name.substringAfterLast('.').uppercase(java.util.Locale.ROOT))
     when (val form = content) {
       is FluidViewerContent.Pages ->
-        add("${form.source.count} pagine" + if (form.source.countFinal) "" else "…")
-      is FluidViewerContent.Grid -> add("${form.source.sheets.size} fogli")
+        // F8.35c: col singolare per 1 («1 pagina», «1 foglio», «1 parola»).
+        add((if (form.source.count == 1) "1 pagina" else "${form.source.count} pagine") + if (form.source.countFinal) "" else "…")
+      is FluidViewerContent.Grid -> add(if (form.source.sheets.size == 1) "1 foglio" else "${form.source.sheets.size} fogli")
       else -> Unit
     }
-    details.firstOrNull { it.label == "Parole" }?.let { add("${it.value} parole") }
+    details.firstOrNull { it.label == "Parole" }?.let { add(if (it.value == "1") "1 parola" else "${it.value} parole") }
   }
   val locale = Locale.getDefault(Locale.Category.FORMAT)
   val zone = ZoneId.systemDefault()

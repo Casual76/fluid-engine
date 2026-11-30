@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.orchestrator
 
+import dev.antigravity.fluidengine.ai.provider.AiFileTokens
 import dev.antigravity.fluidengine.ai.provider.ContentPart
 import dev.antigravity.fluidengine.ai.provider.Message
 import dev.antigravity.fluidengine.ai.provider.ProviderId
@@ -146,6 +147,9 @@ object HistoryCompactor {
      * torna con la testa dei suoi risultati, non per intero. `Int.MAX_VALUE` = intero, come prima.
      */
     toolResultChars: Int = Int.MAX_VALUE,
+    /** F9.13: il servizio e il modello, per pesare gli allegati come li legge lui ([AiFileTokens.part]). */
+    provider: ProviderId? = null,
+    model: String? = null,
   ): List<Message> {
     val exchanges = conversation.exchanges.takeLast(MAX_PAIRS)
     if (exchanges.isEmpty()) return emptyList()
@@ -175,7 +179,7 @@ object HistoryCompactor {
     var withAttachments = includeAttachments && exchanges.last().attachments.isNotEmpty()
     while (true) {
       val messages = build(pairs, withToolRound, withAttachments)
-      if (estimateTokens(messages) <= budgetTokens || (pairs.size == 1 && !withToolRound && !withAttachments)) return messages
+      if (estimateTokens(messages, provider, model) <= budgetTokens || (pairs.size == 1 && !withToolRound && !withAttachments)) return messages
       when {
         withAttachments -> withAttachments = false
         withToolRound -> withToolRound = false
@@ -233,11 +237,20 @@ object HistoryCompactor {
    * riassunto si riscrive di rado, e fra un riassunto e l'altro la storia cresce solo in coda. L'ultimo scambio non si
    * riassume mai: e' quello di "modificalo".
    */
-  fun foldPoint(conversation: Conversation, budgetTokens: Int, language: String = "it", summaryTokens: Int = 700, keepShare: Double = 0.5): Int {
+  fun foldPoint(
+    conversation: Conversation,
+    budgetTokens: Int,
+    language: String = "it",
+    summaryTokens: Int = 700,
+    keepShare: Double = 0.5,
+    /** F9.13: il servizio e il modello, per pesare gli allegati come li legge lui ([AiFileTokens.part]). */
+    provider: ProviderId? = null,
+    model: String? = null,
+  ): Int {
     val exchanges = conversation.exchanges
     val covered = covered(conversation)
     if (exchanges.size - covered <= 1) return covered
-    val costs = exchanges.indices.map { index -> estimateTokens(replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound)) }
+    val costs = exchanges.indices.map { index -> estimateTokens(replayOf(exchanges[index], index == exchanges.lastIndex, language, conversation.lastToolRound), provider, model) }
     var rest = costs.drop(covered).sum()
     val summary = summaryMessage(conversation, covered, language)?.let { estimateTokens(listOf(it)) } ?: 0
     if (summary + rest <= budgetTokens) return covered
@@ -326,14 +339,19 @@ object HistoryCompactor {
   private const val DIGEST_QUESTION_CHARS = 200
   private const val DIGEST_ANSWER_CHARS = 400
 
-  fun estimateTokens(messages: List<Message>): Int = (messages.sumOf { chars(it) } / CHARS_PER_TOKEN).toInt() + messages.size * 4
+  /**
+   * I gettoni stimati di [messages]. F9.13: gli allegati pesano per quello che sono, per il servizio [provider] e il
+   * modello [model] ([AiFileTokens.part]: una foto, un PDF per le sue pagine), non piu' 4.000 caratteri l'uno.
+   */
+  fun estimateTokens(messages: List<Message>, provider: ProviderId? = null, model: String? = null): Int =
+    (messages.sumOf { chars(it, provider, model) } / CHARS_PER_TOKEN).toInt() + messages.size * 4
 
   fun estimateTokens(text: String): Int = (text.length / CHARS_PER_TOKEN).toInt()
 
-  private fun chars(message: Message): Int = when (message) {
+  private fun chars(message: Message, provider: ProviderId?, model: String?): Int = when (message) {
     is Message.System -> message.text.length
-    // Un'immagine o un documento pesano quanto un migliaio di token: una stima, non un conto.
-    is Message.User -> message.text.length + message.parts.count { !it.isText } * 4_000
+    // F9.13: un'immagine o un documento pesano per quello che sono e per chi li legge (una stima, non un conto).
+    is Message.User -> message.text.length + message.parts.filter { !it.isText }.sumOf { (AiFileTokens.part(it, provider, model) * CHARS_PER_TOKEN).toInt() }
     is Message.Assistant -> (message.text?.length ?: 0) + message.toolCalls.sumOf { it.name.length + it.arguments.toString().length + 12 }
     is Message.ToolResult -> message.content.length + message.name.length + 12
   }

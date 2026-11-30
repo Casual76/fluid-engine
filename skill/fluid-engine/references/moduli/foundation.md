@@ -414,14 +414,22 @@ Pacchetto `dev.antigravity.fluidengine.foundation.transfer`. Il modello che la c
 pagina «Trasferimenti» e la pillola di `engine-ui` disegnano: sta qui come `SyncStatus`, perché l'interfaccia non deve
 tirarsi dentro il modulo che parla di rete e di WorkManager, e un'app con una coda sua può usare la stessa pagina.
 
+**Le operazioni sui file** (F8.33, E-12 di Pampa Archive). Il verso non è più solo scaricare o caricare: `Copy`, `Move`,
+`Compress` ed `Extract` sono le operazioni lunghe che un'app fa con una coda sua (`engine-transfer` resta per la rete:
+`direction.network`). L'elemento dice quanti file ha fatto (`filesDone` di `filesTotal`, -1 se non conta per file) e se la
+pausa e l'annullamento hanno senso (`canPause`, `canCancel`, veri di serie: un'app di prima non cambia). Un errore porta
+la frase per la persona quando chi lo produce la sa dire meglio (`phrase`, `withPhrase`; un archivio: «Questo archivio RAR
+protetto non si apre qui»), e i generi nuovi sono `password`, `conflict`, `unsupported`, `damaged`, `changed`, `limit`.
+
 ```kotlin
 data class FluidTransferItem(id, title, direction, state, bytesDone, bytesTotal = -1, bytesPerSecond = 0,
   remainingMillis = null, subtitle, failure, waitingFor, canForce, resumable, attempts, wifiOnly, chargingOnly,
-  createdAtMillis, finishedAtMillis) { val progress: Float? }
+  createdAtMillis, finishedAtMillis, filesDone = 0, filesTotal = -1, canPause = true, canCancel = true) { val progress: Float? }
 data class FluidTransferOverview(items) { active; running; waiting; failed; paused; progress; bytesPerSecond; remainingMillis }
 class FluidTransferState { Queued, Running, Waiting, Paused, Failed, Completed, Cancelled; active; finished }
-class FluidTransferDirection { Download, Upload }
-class FluidTransferFailure { network(), server(code), notFound(), unauthorized(), storage(), integrity(), unknown(); kind; retryable; code }
+class FluidTransferDirection { Download, Upload, Copy, Move, Compress, Extract; network; all; named(name) }   // F8.33
+class FluidTransferFailure { network(), server(code), notFound(), unauthorized(), storage(), integrity(), unknown(),
+  password(), conflict(), unsupported(), damaged(), changed(), limit(); kind; retryable; code; phrase; withPhrase() }
 interface FluidTransferControls { pause; resume; retry; force; cancel; clearFinished }
 ```
 

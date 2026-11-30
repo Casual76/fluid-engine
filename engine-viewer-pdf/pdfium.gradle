@@ -1,0 +1,82 @@
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+
+// F8.31 · PDFium per engine-viewer-pdf. Dall'AAR Maven di PdfiumAndroidKt 2.0.3 (io.legere:pdfiumandroid-core, Apache-2.0;
+// PDFium BSD-3-Clause e Apache-2.0) si prendono **solo** le librerie native, intatte e verificate con l'impronta:
+// libpdfium.so (il motore di Chromium) e libpdfiumandroid.so (il suo collegamento JNI), per le quattro architetture.
+// Le classi Kotlin dell'AAR no: sono compilate con Kotlin 2.4 (l'engine compila con la 2.2, che non le legge), l'AAR
+// chiede compileSdk 37 (l'engine compila con 36) e il resto della libreria porta Guava. Le dichiarazioni native che la
+// libreria registra in JNI_OnLoad stanno copiate, uguali, in src/main/kotlin/io/legere (vedi LICENSES/PDFium.md).
+// Per aggiornare PDFium: nuova versione qui, nuova impronta, le dichiarazioni native confrontate con i sorgenti.
+def pdfiumVersion = '2.0.3'
+def pdfiumSha256 = 'f80b8d2166f226e0ed0a50b7014cea91e297952c5e0ac158f10ff62c74d7e318'
+def pdfiumAar = configurations.detachedConfiguration(dependencies.create("io.legere:pdfiumandroid-core:${pdfiumVersion}@aar"))
+pdfiumAar.transitive = false
+ext.pdfiumAar = pdfiumAar
+
+abstract class PreparePdfium extends DefaultTask {
+  @InputFile abstract RegularFileProperty getArchive()
+  @Input abstract Property<String> getSha256()
+  @OutputDirectory abstract DirectoryProperty getJniDirectory()
+
+  @TaskAction void prepare() {
+    def aar = archive.get().asFile
+    def actual = MessageDigest.getInstance('SHA-256').digest(aar.bytes).encodeHex().toString()
+    if (actual != sha256.get()) throw new GradleException("PDFium: impronta inattesa dell'AAR, SHA-256 ${actual}")
+    new ZipFile(aar).withCloseable { zip ->
+      ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'].each { abi ->
+        ['libpdfium.so', 'libpdfiumandroid.so'].each { lib ->
+          def entry = zip.getEntry("jni/${abi}/${lib}")
+          if (entry == null) throw new GradleException("PDFium: manca jni/${abi}/${lib}")
+          def out = jniDirectory.file("${abi}/${lib}").get().asFile
+          out.parentFile.mkdirs()
+          out.bytes = zip.getInputStream(entry).withCloseable { it.bytes }
+        }
+      }
+    }
+  }
+}
+
+def stage = tasks.register('preparePdfium', PreparePdfium) {
+  archive.set(layout.file(providers.provider { pdfiumAar.singleFile }))
+  sha256.set(pdfiumSha256)
+  jniDirectory.set(layout.buildDirectory.dir('intermediates/pdfium/jni'))
+}
+androidComponents.onVariants(androidComponents.selector().all(), { variant ->
+  variant.sources.jniLibs.addGeneratedSourceDirectory(stage, { it.jniDirectory } as kotlin.jvm.functions.Function1)
+} as Action)
+
+// Le librerie a 64 bit vogliono i segmenti LOAD allineati a 16 KiB (Android 15 e i telefoni con le pagine da 16 KB).
+tasks.register('checkPdfiumElfAlignment') {
+  group = 'verification'
+  description = 'PDFium: i segmenti LOAD delle librerie a 64 bit sono allineati a 16 KiB.'
+  dependsOn stage
+  def dir = stage.flatMap { it.jniDirectory }
+  inputs.dir(dir)
+  doLast {
+    ['arm64-v8a', 'x86_64'].each { abi ->
+      ['libpdfium.so', 'libpdfiumandroid.so'].each { lib ->
+        def file = dir.get().file("${abi}/${lib}").asFile
+        def elf = java.nio.ByteBuffer.wrap(file.bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        if (elf.getInt(0) != 0x464c457f || elf.get(4) != 2 || elf.get(5) != 1) throw new GradleException("ELF64 non valido: ${abi}/${lib}")
+        int table = Math.toIntExact(elf.getLong(32))
+        int stride = elf.getShort(54)
+        int count = elf.getShort(56)
+        int loads = 0
+        for (int i = 0; i < count; i++) {
+          int header = table + i * stride
+          if (elf.getInt(header) != 1) continue
+          loads++
+          long alignment = elf.getLong(header + 48)
+          if (alignment < 16384 || (elf.getLong(header + 8) - elf.getLong(header + 16)) % 16384 != 0) {
+            throw new GradleException("${abi}/${lib}: LOAD ${i} allineato a ${alignment}, servono 16 KiB")
+          }
+        }
+        if (loads == 0) throw new GradleException("${abi}/${lib}: nessun segmento LOAD")
+        logger.lifecycle("PDFium ${abi}/${lib}: ${file.length()} byte, ${loads} segmenti LOAD a 16 KiB")
+      }
+    }
+  }
+}
+tasks.matching { it.name == 'check' }.configureEach { dependsOn 'checkPdfiumElfAlignment' }
+tasks.withType(Test).configureEach { dependsOn 'checkPdfiumElfAlignment' }

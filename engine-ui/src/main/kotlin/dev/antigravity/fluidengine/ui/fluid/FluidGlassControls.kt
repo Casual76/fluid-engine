@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.LocalContentColor
@@ -109,7 +108,8 @@ internal val FluidGlassButtonHeight: Dp = 48.dp
  * Apple, chiusura di F4A).
  *
  * **La taglia d'ambiente** (F6.4, `controlSize` di SwiftUI): un tasto senza `size` prende
- * [LocalFluidGlassSize], di serie [Regular]. Una barra `Compact` la fornisce una volta per tutti i suoi
+ * [LocalFluidGlassSize], di serie [Regular]; dalla R10-A2 anche il [FluidButton] pieno, con la sua taglia
+ * corrispondente ([FluidButtonDefaults.sizeFor]): una scala sola per tutti i tasti. Una barra `Compact` la fornisce una volta per tutti i suoi
  * tasti, e l'icona di ciascuno ne discende ([iconSize]). Fogli e popover dell'host la riportano a
  * [Regular].
  *
@@ -1227,6 +1227,8 @@ private fun FluidGlassButtonInk(look: FluidGlassButtonLook, ink: GlassInk, theme
  * @param maxLines quante righe puo' avere l'etichetta (3.0.4). `1` la tronca con i puntini in uno spazio
  *   stretto, invece di farla andare a capo dentro un tasto di altezza fissa. Di serie senza tetto, come
  *   sempre; un'etichetta che va a capo fa crescere il tasto oltre l'altezza della taglia invece di tagliarla.
+ *   Prima dei puntini (o del capo) cede il margine laterale, fino a quello che tiene la scritta fuori dalla curva
+ *   della capsula (R10-A, [fluidCapsuleLabelPadding]): con posto, il margine e' quello della taglia.
  * @param style lo stile ([FluidGlassButtonStyle]), di serie quello d'ambiente ([LocalFluidGlassButtonStyle]).
  *   [FluidGlassButtonStyle.Prominent] e' l'azione principale: la tinta copre quanto serve perche' l'etichetta stia ad
  *   almeno 4,5:1 su qualunque fondo. Dalla 4.0 (F6.4). La taglia di serie e' quella d'ambiente ([LocalFluidGlassSize]).
@@ -1301,10 +1303,17 @@ fun FluidGlassButton(
       blurIcon = false,
     )
   }
+  val density = LocalDensity.current
   Row(
     modifier = glassed
-      .heightIn(min = size.buttonHeight)
-      .padding(horizontal = size.buttonPadding),
+      // R10-A: il margine laterale di serie quando c'e' posto; se l'etichetta non ci sta cede fino a quello che la tiene
+      // fuori dalla curva della capsula, e solo dopo arrivano i puntini (in «Stili dei tasti» il Large «Evidenza» diventava
+      // «Eviden…» per 8 dp che il margine da 24 poteva dare).
+      .fluidCapsuleLabelPadding(
+        comfortable = size.buttonPadding,
+        minHeight = size.buttonHeight,
+        singleLine = with(density) { maxOf(if (leading != null) size.buttonLeading else 0.dp, fluidTextLine(labelStyle)) },
+      ),
     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
   ) {

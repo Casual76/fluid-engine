@@ -33,7 +33,8 @@ sealed interface FluidDateSelection {
   /**
    * Un intervallo dal [start] all'[end], compresi. Il primo tocco fissa l'inizio; il secondo la fine, se viene dopo
    * (o e' lo stesso giorno: un intervallo di un giorno); un secondo tocco **prima** dell'inizio ricomincia da li', e un
-   * tocco a intervallo completo ricomincia da capo. I giorni in mezzo si disegnano come una fascia.
+   * tocco a intervallo completo ricomincia da capo. Ogni riga dell'intervallo e' **una capsula piena** nell'accento, tonda
+   * all'inizio, alla fine e dove va a capo, e tutti i giorni dentro hanno lo stesso numero (F8.35).
    */
   @Immutable
   data class Range(val start: LocalDate? = null, val end: LocalDate? = null) : FluidDateSelection {
@@ -79,7 +80,7 @@ internal object FluidCalendarStyle {
   /** Ultimo giorno di un intervallo completo. */
   const val RangeEnd = 4
 
-  /** Un giorno in mezzo a un intervallo completo: la fascia. */
+  /** Un giorno in mezzo a un intervallo completo: dentro la capsula, come gli estremi. */
   const val InRange = 8
 }
 
@@ -97,6 +98,30 @@ internal fun fluidCalendarStyleOf(selection: FluidDateSelection, day: LocalDate)
     style
   }
 }
+
+/**
+ * Dove sta la capsula di un intervallo in una riga di sette giorni (F8.35, la scelta di Alessio del 29/11 «Capsula per
+ * riga»): le colonne del primo e dell'ultimo giorno dell'intervallo fra le colonne [from] e [to] di una riga che comincia
+ * col giorno [rowStart] (giorni dall'epoca, la colonna 0). Un intervallo ancora senza la fine e' il suo primo giorno.
+ *
+ * Restituisce `primo * 8 + ultimo` ([fluidCalendarSpanFirst], [fluidCalendarSpanLast]), o −1 se l'intervallo non tocca
+ * quelle colonne o la scelta non e' un intervallo. Pura e senza allocazioni: la chiama il disegno di ogni riga (provata in
+ * `F8p8CalendarTest`).
+ */
+internal fun fluidCalendarRangeSpan(selection: FluidDateSelection, rowStart: Long, from: Int, to: Int): Int {
+  if (selection !is FluidDateSelection.Range) return -1
+  val start = selection.start ?: return -1
+  val end = selection.end ?: start
+  val first = maxOf(from.toLong(), start.toEpochDay() - rowStart)
+  val last = minOf(to.toLong(), end.toEpochDay() - rowStart)
+  return if (first > last) -1 else (first * 8 + last).toInt()
+}
+
+/** La prima colonna di una capsula di [fluidCalendarRangeSpan]. */
+internal fun fluidCalendarSpanFirst(span: Int): Int = span / 8
+
+/** L'ultima colonna di una capsula di [fluidCalendarRangeSpan]. */
+internal fun fluidCalendarSpanLast(span: Int): Int = span % 8
 
 /** Come si mostra un segno sotto un giorno. */
 enum class FluidCalendarMarkStyle {
@@ -271,11 +296,20 @@ object FluidCalendarDefaults {
   const val SelectedTintAlpha: Float = 0.12f
 
   /**
-   * La fascia di un intervallo: l'accento al **12%**, alta quanto il cerchio, con le estremita' piene nell'accento e il
-   * numero bianco. Apple non ha un intervallo nel calendario: e' la forma della fascia di Voli e di Calendario quando si
-   * trascina un evento su piu' giorni, a occhio il 24 novembre 2026.
+   * La fascia chiara dell'intervallo di F8.8: l'accento al 12% fra due estremi pieni. Dalla F8.35 il periodo e' una
+   * capsula piena per riga ([RangeRowGap]) e questa costante non si usa piu'.
    */
+  @Deprecated("F8.35: ogni riga del periodo e' una capsula piena nell'accento; la fascia al 12% non c'e' piu'.")
   const val RangeTintAlpha: Float = 0.12f
+
+  /**
+   * Lo spazio fra le capsule di due righe di un periodo: **4 dp** (F8.35). La capsula e' piena nell'accento, con lo stesso
+   * numero su tutti i giorni (l'inchiostro del tema sull'accento, `onPrimary`), tonda all'inizio, alla fine e dove va a capo
+   * (la scelta di Alessio del 29/11, «Capsula per riga»); un periodo di un giorno e' un cerchio. E' alta quanto il cerchio
+   * del giorno scelto meno questo spazio: con la riga di 0,82 colonne i cerchi di due righe si toccano, e due capsule
+   * piene che si toccano diventerebbero una macchia sola. A occhio, 29 novembre 2026.
+   */
+  val RangeRowGap: Dp = 4.dp
 
   /** I pallini dei segni: **5 dp**, **3 dp** fra l'uno e l'altro, al piu' tre (il pallino di Calendario, a occhio). */
   val MarkDotSize: Dp = 5.dp

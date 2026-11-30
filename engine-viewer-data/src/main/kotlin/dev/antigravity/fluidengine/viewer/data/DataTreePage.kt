@@ -306,7 +306,7 @@ private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.
       withStyle(SpanStyle(color = muted)) { append(if (node.kind == DataKind.Object) "{ }" else "[ ]") }
       withStyle(SpanStyle(color = muted, fontSize = 12.sp)) {
         append("  ")
-        append(if (ndjsonRoot) "${DataText.count(node.childCount)} righe" else node.summary())
+        append(if (ndjsonRoot) DataText.counted(node.childCount, "riga", "righe") else node.summary())
         node.preview()?.let { append("  ·  $it") }
       }
     }

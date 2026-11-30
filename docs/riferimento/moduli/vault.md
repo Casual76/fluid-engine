@@ -20,6 +20,11 @@ Catalogo completo delle firme: [`../api/vault.md`](../api/vault.md). L'interfacc
 |---|---|
 | una password, un token, poche chiavi di un'app | `FluidVault.get(context).section().values.putString(…)` |
 | un documento, una foto, un referto cifrato | `section.file("referto.pdf").write { out -> … }` / `read { input -> … }` |
+| leggere un pezzo qualunque di un file grande, senza decifrare quello prima (F8.32) | `file.openChannel()` (`VaultFileChannel`, un `SeekableByteChannel`: `position`, `read`, `readAt`) |
+| un flusso che vive oltre un blocco, che salta senza decifrare (`FluidViewerSource.open()`) | `file.openInputStream()` |
+| un descrittore per `PdfRenderer`, `MediaPlayer`, `MediaExtractor`, senza copie in chiaro | `file.openFileDescriptor(context)` (`StorageManager.openProxyFileDescriptor`) |
+| aprire la cartella sicura nei visori dell'engine (foto, video, PDF) senza copie in chiaro | un fornitore non esportato dell'app: [«La cartella sicura nei visori»](#la-cartella-sicura-nei-visori) |
+| che le letture aperte si fermino quando la sezione si chiude | succede da sé (F8.32): `VaultLockedStreamException`, il descrittore `EACCES` |
 | un DataStore intero cifrato (Preferences o tipizzato) | `section.preferencesDataStore("conti")`, `section.dataStore("nome", serializer)` |
 | sigillare byte miei (una chiave derivata, una radice privata) legandoli al telefono | `section.seal(bytes, associated)` / `open(box, associated)` |
 | …e anche all'impronta | la stessa cosa in una sezione `VaultAccess.Biometric()`, aperta con `unlock(authenticator)` |
@@ -115,7 +120,8 @@ le chiavi dei provider già salvate si riaprono, e una versione di prima rilegge
   si scambiano (`ATOMIC_MOVE`, col ripiego dove non c'è): anche dopo uno spegnimento brusco resta il file di prima o quello
   nuovo intero (R2: i file non avevano il `sync`). Due scritture dello stesso file vanno in fila, una dopo l'altra.
 - **I file a pezzi.** `VaultFile` cifra a pezzi da 64 KiB (lo «streaming AEAD» di Tink, schema STREAM): un pezzo
-  toccato, tolto, spostato o un file rinominato a mano danno `VaultCorruptStreamException` alla lettura.
+  toccato, tolto, spostato o un file rinominato a mano danno `VaultCorruptStreamException` alla lettura. Dalla F8.32 si
+  leggono anche a intervalli (sotto, «Leggere a pezzi»), sullo stesso formato.
 - **Un DataStore solo nelle sezioni «solo telefono» (`VaultAccess.Device()`, senza `whileUnlocked`).** Un DataStore
   tiene i dati letti in chiaro in memoria finché vive: in una sezione all'impronta, o «solo a telefono sbloccato» (dove
   allo schermo spento esce la chiave ma la sua copia resterebbe), usa `values` o i file, che dimenticano tutto quando la
@@ -125,6 +131,127 @@ le chiavi dei provider già salvate si riaprono, e una versione di prima rilegge
 Con R4, un errore generico di inizializzazione del cifrario restituisce `VaultException.Unavailable`.
 L'invalidazione richiede un errore esplicito di chiave persa o invalidata. La chiave resta disponibile per
 il prossimo tentativo quando il Keystore torna a rispondere.
+
+## Leggere a pezzi: canale, flusso, descrittore (F8.32)
+
+Chiesto da Pampa Archive (E-10) per aprire i file della cartella sicura nei visori **senza copie in chiaro**. Prima
+`VaultFile.read { }` leggeva solo dall'inizio alla fine; ora ci sono tre letture **aperte**, che durano finché chi le
+apre le chiude:
+
+```kotlin
+val file = section.file("referto.pdf")
+file.openChannel().use { channel ->                       // VaultFileChannel: un SeekableByteChannel di sola lettura
+  val tail = ByteArray(1024)
+  channel.readAt(channel.size() - tail.size, tail)       // senza decifrare i pezzi prima
+}
+val stream = file.openInputStream()                      // skip senza decifrare, mark e reset; chi lo apre lo chiude
+val descriptor = file.openFileDescriptor(context)        // per PdfRenderer, MediaPlayer, MediaExtractor
+PdfRenderer(descriptor).use { … }
+```
+
+- **Il formato è quello di sempre.** Ogni pezzo da 64 KiB è AES-256-GCM col suo numero e il segno «ultimo» nel nonce, e
+  dalla lunghezza del file si sa dove sta: si decifra solo il pezzo che serve. Nessuna versione nuova del formato, i file
+  già scritti si leggono così (provato anche con un file fatto a mano da un programma a parte, dallo schema del KDoc).
+- **All'apertura si decifra l'ultimo pezzo**: la grandezza è autenticata prima di dare un byte (un file accorciato, con un
+  pezzo in più o col pezzo finale tolto non si apre), e la coda resta pronta (il `PdfRenderer` comincia da lì). Un pezzo
+  toccato in mezzo si scopre quando lo si legge: quell'intervallo dà `VaultCorruptStreamException`, gli altri si leggono.
+- **In memoria c'è un pezzo solo in chiaro** (64 KiB per lettura aperta), quello letto per ultimo. Sul disco niente.
+- **Leggere conta come usare la sezione**: in una sezione all'impronta sposta in avanti la richiusura, al più una volta al
+  secondo. Un video che scorre tiene aperta la sezione; un visore fermo per più di `relockAfter` no.
+- **Il file letto è quello dell'apertura**: una `write` intanto mette il nuovo al suo posto e la lettura aperta continua a
+  vedere il vecchio finché non si chiude. `delete` lo stesso.
+- **Il descrittore** è `StorageManager.openProxyFileDescriptor` (Android 8, AppFuse): chi lo riceve vede un file normale,
+  ricercabile e di sola lettura, e i byte si decifrano quando li chiede. Le letture arrivano su un filo della cassaforte,
+  **uno per descrittore**: chi legge può stare anche sul thread principale. Riaprirlo per percorso (`/proc/self/fd/N`)
+  non è provato e AppFuse potrebbe rifiutarlo: si passa quello, o un suo `dup`. Ogni lettura passa dal kernel, quindi per chi
+  sa leggere un `SeekableByteChannel` o un `InputStream` il canale costa meno. Se il telefono non lo dà (`IOException`),
+  si ripiega sul canale, **mai** su una copia in chiaro.
+
+### La chiusura della sezione ferma le letture aperte
+
+Quando la sezione si chiude — `lock()`, `FluidVault.lockAll()` (anche dal blocco dell'app di `engine-security`), la
+richiusura a tempo, lo schermo spento (per le sezioni all'impronta e «solo a telefono sbloccato»), `reset()` — **tutte**
+le letture aperte si fermano:
+
+- la chiave del file e il pezzo in chiaro che tenevano **si azzerano**, il file sul disco si chiude;
+- da quando `lock()` torna, ogni lettura dà `VaultLockedStreamException` (un `IOException`, con causa
+  `VaultException.Locked`: la frase è `VaultLabels.locked`); il descrittore risponde `EACCES` (un `FileInputStream` dà un
+  `IOException`, il `PdfRenderer` una pagina che non si apre, `MediaPlayer` un errore);
+- una lettura a metà finisce al più il pezzo che stava decifrando, poi si ferma;
+- anche un punto già letto prima non torna. AppFuse passa dalla cache delle pagine del kernel, che ridarebbe da sé le
+  pagine già lette (sull'emulatore, senza rimedio, 7 letture iniziate dopo la chiusura riuscivano): alla revoca il
+  descrittore dichiara una grandezza diversa e fa una `fstat`, e per FUSE un file che cambia grandezza ha la cache da
+  buttare. Serve che il descrittore dato dalla cassaforte sia ancora aperto in questo processo: chi lo stacca
+  (`detachFd`) o ne chiude l'originale tenendo un duplicato si porta dietro le pagine già lette finché non lo chiude;
+- se il tempo è scaduto e il timer non è ancora passato, la prima lettura chiude la sezione da sé.
+
+Cosa resta all'app: **chiudere il visore** quando la sezione si chiude (osservare `section.state`). Quello che il visore
+ha già decodificato in memoria (una pagina disegnata, i fotogrammi nel suo buffer, le miniature in memoria) è suo finché
+non lo chiude. Riaperta la sezione, si apre una lettura nuova: quella fermata non riparte.
+
+**`read { }` resta com'era**: tiene la sua chiave fino alla fine del blocco anche se la sezione si chiude a metà. È per
+leggere tutto subito; non è cambiata perché chi la usa oggi (`FluidVaultHealthStore` di `engine-health`) tratta un
+`IOException` come una copia rovinata da rifare.
+
+«In sottofondo» valgono le regole di prima: la richiusura a tempo, lo schermo spento, il blocco dell'app al rientro.
+Un'app che vuole chiudere la cartella appena la persona esce chiama `section.lock()` in `onStop`.
+
+## La cartella sicura nei visori
+
+**La strada consigliata: un fornitore dell'app, non esportato**, che dà i file di una sezione come `content://` col
+descrittore della cassaforte. I visori lo aprono come un `Uri` qualunque (`rememberFluidViewerFiles`, `FluidViewerFile`,
+`FluidViewerSource.of(context, uri)`): il descrittore è ricercabile, quindi il PDF non si copia, e le foto si decodificano
+con `ImageDecoder.createSource(resolver, uri)` senza la copia in cache che il visore fa per una sorgente scritta a mano.
+
+```kotlin
+// AndroidManifest dell'app: exported="false", e niente grantUriPermissions (nessun'altra app ci arriva).
+class SecureFolderProvider : ContentProvider() {
+  private fun file(uri: Uri) = FluidVault.get(context!!).section("sicura", VaultAccess.Biometric()).file(uri.lastPathSegment!!)
+  override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+    if (mode != "r") throw SecurityException("solo lettura")
+    return try {
+      runBlocking { file(uri).openFileDescriptor(context!!) }
+    } catch (e: VaultException) {
+      throw FileNotFoundException(e.message)             // sezione chiusa: il visore mostra il suo errore
+    }
+  }
+  // query (OpenableColumns: nome e grandezza), getType; insert/update/delete vuoti
+}
+```
+
+Nell'`Uri` va un identificativo opaco (`content://<app>.cassaforte/f/3f9a…`), **non il nome del file**: l'elenco dei
+recenti di `engine-files` e la ripresa del visore (`rememberFluidViewerResume`) salvano l'`Uri` in chiaro in
+`noBackupFilesDir`. Nella cartella sicura: `FluidFileBrowser(recents = null)` e niente ripresa, o una chiave opaca.
+La ricetta è provata sull'emulatore (`VaultTestProvider`): foto con `ImageDecoder` e a riquadri con
+`BitmapRegionDecoder`, video con `MediaPlayer.setDataSource(context, uri)`.
+
+Una sorgente scritta a mano (`FluidViewerSource` con `open()` = `openInputStream()` e `seekable()` =
+`openFileDescriptor(context)`) va bene per tutto **tranne le foto**: il visore copia le immagini di una sorgente così in
+`cacheDir/fluid-viewer` per decodificarle (la cancella subito dopo, ma il chiaro tocca il disco).
+
+Famiglia per famiglia, con il fornitore (letto dal codice del 29/11/2026; «copia» vuol dire chiaro sul disco; *provato* è
+provato sull'emulatore, il resto viene dal codice):
+
+| famiglia, formato | dalla cassaforte | perché |
+|---|---|---|
+| PDF (`engine-viewer`) | **nessuna copia** (*provato*) | `PdfRenderer` sul descrittore ricercabile |
+| foto JPEG, PNG, GIF, WebP, riquadri delle foto grandi | **nessuna copia** col fornitore (*provato*, JPEG); **copia temporanea** con una sorgente scritta a mano | `ImageDecoder` dall'`Uri`; la sorgente a mano passa da `FluidSeekableCopy` |
+| HEIF, AVIF, DNG con `engine-viewer-graphics` | **nessuna copia**, ma **da provare** | la famiglia riapre il descrittore da `/proc/self/fd/N`, che un descrittore di AppFuse potrebbe rifiutare: senza il modulo, HEIF e AVIF passano da `ImageDecoder` come le altre foto |
+| testo e codice, miniature di serie (anche video e PDF) | **nessuna copia** | flusso o descrittore; le miniature restano in memoria |
+| video e audio | **nessuna copia** (*provato* con `MediaPlayer`, `MediaExtractor`, `MediaMetadataRetriever`) | il `Player` è dell'app: Media3 legge il `content://` con `ContentDataSource`, o un `DataSource` dell'app sopra `openChannel()`; niente `SimpleCache` |
+| dati: Markdown, HTML, JSON, XML, ICS, VCF, CSV in UTF-8, EPUB | **nessuna copia** | in memoria, o sul descrittore |
+| dati: CSV in UTF-16/32; allegati di una mail (EML) | **copia temporanea** (cancellata alla chiusura); «Apri con…» di un allegato ne lascia una | ricodifica in un file; l'allegato si apre da un file |
+| archivi: l'elenco, 7z cifrati | **nessuna copia** | libarchive sul descrittore |
+| archivi: aprire una voce, le anteprime delle righe | **copia temporanea** | la voce si estrae in un file; «Apri originale» copia l'archivio intero |
+| grafica: TIFF, PSD, raw, SVG | **nessuna copia** | in memoria |
+| grafica: font (TTF, OTF, WOFF) | **copia temporanea** (cancellata alla chiusura) | `Typeface.Builder` vuole un file |
+| 3D, AR, «Leggi testo» (OCR) | **nessuna copia** | in memoria; l'OCR tiene i risultati in memoria |
+| **Office** (DOCX, XLSX, PPTX, ODF, RTF) | **copia temporanea sempre** | `ZipFile` vuole un file: nella cartella sicura **spenti**, come ha deciso l'archivio |
+
+`FluidViewerOptions(sourceMaxCopyBytes = 0)` fa fallire con «troppo grande» le copie del visore (foto da sorgente a mano,
+CSV UTF-16, Office) invece di farle, ma non copre le voci degli archivi, gli allegati e i font: nella cartella sicura
+quelle famiglie si tengono spente, o si accetta la copia temporanea. `engine-playback` salva la coda (titolo, `Uri`) in
+chiaro: per i video della cartella sicura un `Player` dell'app senza servizio.
 
 ## Il dialogo: `VaultAuthenticator`
 
@@ -163,6 +290,21 @@ girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un 
   interrotta, la scheda illeggibile).
 - `VaultDataStoreResetR4Test` (JVM): riapertura vuota nello stesso processo, lettura e scrittura dai riferimenti
   precedenti e attesa di una scrittura in corso prima di cancellare il file.
+- `VaultFileChannelTest` (JVM, F8.32): migliaia di intervalli a caso confrontati col chiaro (file da 0 byte a 50 pezzi,
+  pezzi da 16 byte a 64 KiB), solo i pezzi che servono decifrati, un file `FVS1` fatto da un programma a parte, pezzi
+  toccati e scambiati che danno errore solo dove si leggono, file accorciati, allungati, rinominati o di un'altra sezione
+  che non si aprono; la chiusura che ferma canali e flussi e li azzera, a metà di una lettura (finisce al più il pezzo in
+  corso) e con un altro filo che legge, la richiusura a tempo (e la lettura che la sposta), il tempo scaduto prima del
+  timer, lo schermo spento, `lockAll`, `reset`, e `read { }` che resta com'era.
+- `engine-vault/src/androidTest` (emulatore, F8.32, `:engine-vault:connectedDebugAndroidTest`, col Keystore vero):
+  `VaultFileDescriptorDeviceTest` apre il descrittore col `PdfRenderer` (sei pagine all'indietro, uguali a quelle dal
+  file in chiaro), con `MediaExtractor` (ogni campione uguale), `MediaMetadataRetriever` (un fotogramma uguale) e
+  `MediaPlayer` (fotogrammi disegnati), lo ferma chiudendo la sezione mentre un altro filo legge (anche i punti già letti:
+  senza buttare le pagine del kernel 7 letture dopo la chiusura riuscivano), lo ferma col tempo scaduto dal suo stesso
+  filo, legge il file di prima dopo una `write`, e cerca il chiaro in tutti i file dell'app senza trovarlo; col fornitore
+  `VaultTestProvider`, foto con `ImageDecoder` e a riquadri e video da `content://`. Senza Gradle, con l'emulatore acceso e
+  la coda piena: `adb install -r -t` dell'APK di `assembleDebugAndroidTest` e
+  `adb shell am instrument -w dev.antigravity.fluidengine.vault.test/androidx.test.runner.AndroidJUnitRunner`.
 - `sample/src/testDebug/.../novita/F8p23VaultAndroidTest.kt` (Robolectric, con un fornitore «AndroidKeyStore» finto che
   legge il `KeyGenParameterSpec` vero): le chiavi della 3.x riaperte con lo stesso alias, `AiKeyStore` che le rilegge dal
   suo DataStore, StrongBox, i parametri delle chiavi, la sezione all'impronta col Keystore di Android.
@@ -170,8 +312,9 @@ girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un 
 ## Dove guardare
 
 `engine-vault/src/main/kotlin/dev/antigravity/fluidengine/vault/`: `FluidVault.kt` (la cassaforte, gli accessi, il
-dialogo), `VaultSection.kt` (la busta, l'apertura, la riserva, la richiusura), `VaultValues.kt`, `VaultFile.kt`,
-`VaultDataStore.kt`, `FluidKeystoreKey.kt`, `VaultKeystore.kt` (il contratto col Keystore), `AndroidVaultKeystore.kt`,
+dialogo), `VaultSection.kt` (la busta, l'apertura, la riserva, la richiusura, le letture aperte che si fermano),
+`VaultValues.kt`, `VaultFile.kt`, `VaultFileChannel.kt` (la lettura a intervalli), `VaultFileDescriptor.kt` (il
+descrittore con AppFuse), `VaultDataStore.kt`, `FluidKeystoreKey.kt`, `VaultKeystore.kt` (il contratto col Keystore), `AndroidVaultKeystore.kt`,
 `MemoryVaultKeystore.kt`, `VaultCrypto.kt`, `VaultLabels.kt`.
 
 Installazione: `engine-install.ps1 -AppRoot . -Modules engine-vault` (opt-in; porta `engine-foundation`; entra comunque

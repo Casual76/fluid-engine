@@ -20,7 +20,7 @@ delle firme: [../api/controlli.md](../api/controlli.md) e [../api/foundation.md]
 |---|---|
 | il mese nella pagina, con un giorno scelto | `FluidCalendar(FluidDateSelection.Single(giorno), onSelectionChange = { … })` |
 | più giorni, anche in mesi diversi (i giorni da giustificare) | `FluidCalendar(FluidDateSelection.Multiple(giorni), …)` |
-| un intervallo «dal… al…» con la fascia | `FluidCalendar(FluidDateSelection.Range(inizio, fine), …)`; `selection.range` è un `FluidDateRange` |
+| un intervallo «dal… al…», una capsula piena per riga | `FluidCalendar(FluidDateSelection.Range(inizio, fine), …)`; `selection.range` è un `FluidDateRange` |
 | i pallini o il numero sotto i giorni, che arrivano dalla rete un mese alla volta | `val marks = remember { FluidCalendarMarks() }`, poi `marks.setMonth(mese, mappa)` e `FluidCalendar(…, marks = marks)` |
 | sapere quale mese si vede, per chiederne i segni | `val state = rememberFluidCalendarState()`, `LaunchedEffect(state.month) { … }` |
 | saltare a un mese lontano | il titolo: lo tocca l'utente e sceglie mese e anno con le ruote; da codice `state.showMonth(mese)` o `state.showMonthYearPicker(true)` |
@@ -62,13 +62,31 @@ FluidCalendar(
 - `Single`: il tocco sceglie il giorno.
 - `Multiple`: il tocco accende o spegne il giorno; i giorni di un altro mese restano.
 - `Range`: il primo tocco fissa l'inizio; il secondo la fine se viene dopo (lo stesso giorno: un intervallo di un giorno);
-  un secondo tocco **prima** dell'inizio ricomincia da lì, e un tocco a intervallo completo ricomincia da capo. I giorni
-  in mezzo sono una fascia nell'accento al 12%, arrotondata ai bordi delle righe e del mese; i due estremi sono pieni.
+  un secondo tocco **prima** dell'inizio ricomincia da lì, e un tocco a intervallo completo ricomincia da capo.
+
+**Il periodo: una capsula piena per riga** (F8.35, la scelta di Alessio del 29/11, «Capsula per riga»). Ogni riga del
+periodo è **una forma sola** nell'accento pieno, dal centro del primo giorno della riga a quello dell'ultimo, con le
+estremità tonde: all'inizio e alla fine del periodo e anche dove va a capo, a fine settimana o a fine mese, come le
+selezioni di iOS. Un periodo di un giorno, e l'inizio prima che ci sia la fine, sono un cerchio.
+- **Tutti i giorni del periodo sono uguali**, il primo e l'ultimo come quelli in mezzo: il numero regular nell'inchiostro
+  che il tema mette sull'accento (`onPrimary`). Col verde di serie è quello scuro: il bianco farebbe 3,35:1 in chiaro e
+  1,81:1 in scuro, `onPrimary` fa 5,5:1 e 10,2:1. Con un accento scuro (o i colori dinamici) è il bianco.
+- **Oggi** dentro il periodo resta in semigrassetto: l'accento del suo numero sulla capsula non si vedrebbe.
+- Un giorno spento (`minDate`, `maxDate`, `isDateEnabled`) dentro il periodo ha il numero a metà.
+- Fra le capsule di due righe ci sono **4 dp** (`FluidCalendarDefaults.RangeRowGap`): la capsula è alta quanto il cerchio
+  meno quello spazio. Senza, due righe piene si toccano e diventano una macchia sola.
+- La capsula la disegna **la riga**, una volta, sotto i giorni: niente giunture fra le celle, nemmeno mentre la pagina
+  segue il dito a mezzo pixel. Mentre la griglia si stringe nella striscia, la parte del periodo sui giorni degli altri
+  mesi entra con loro; a striscia chiusa la settimana è una capsula sola.
+- **Prima di F8.35** i giorni in mezzo erano una fascia al 12% e solo i due estremi erano pieni; ogni giorno
+  disegnava il suo pezzo, e i giorni ai bordi della riga ci aggiungevano un cerchio: sul Tab S9 la fascia sembrava
+  fermarsi a metà del 15 e ripartire dal 16 con due cerchi in più.
 
 **L'aspetto** (misure di `DatePicker` e delle HIG, `FluidCalendarDefaults`):
 - la colonna è la larghezza diviso sette, al più 64 dp; cerchio e riga sono 0,82 della colonna, mai sotto i 44 dp;
 - il giorno scelto ha il cerchio nell'accento al 12% e il numero nell'accento, semibold e più grande del 7%;
-- oggi ha il numero nell'accento senza cerchio; oggi scelto, il cerchio pieno col numero bianco.
+- oggi ha il numero nell'accento senza cerchio; oggi scelto, il cerchio pieno col numero nell'inchiostro sull'accento;
+- un periodo è una capsula piena per riga (sopra, «Il periodo»);
 - le iniziali dei giorni (LUN…DOM) sono nel grigio del testo secondario (`onSurfaceVariant`), non nell'inchiostro al
   30% del selettore di iOS (`tertiaryLabel`): sono le intestazioni delle colonne e servono a scegliere il giorno. Al 30%
   facevano 1,99:1 in chiaro e 2,49:1 in scuro (4,9:1 in chiaro e 8,3:1 in scuro ora; R5, w4 sol 4). La gerarchia coi numeri la tengono il
@@ -185,7 +203,9 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
 | `FluidCalendarDefaults.CircleFraction` | 0,82 della colonna | render di `graphicalStyle` (0,815) e HIG (0,86) |
 | `FluidCalendarDefaults.DayFontSp`, `SelectedDayScale` | 20 sp, ×1,07 | `DatePicker` (media) |
 | i caratteri (R4) | tutto in Inter dagli stili del tema: il mese `titleMedium`, le iniziali `labelMedium` semibold, i giorni `titleLarge` col taglio del testo (Inter Display non ha il peso normale), il conto dei segni `labelSmall`, la capsula `bodyLarge` | regola 1 di `regole.md`; prima un `TextStyle` vuoto, cioè il carattere del sistema accanto alla pagina in Inter |
-| `FluidCalendarDefaults.SelectedTintAlpha`, `RangeTintAlpha` | 12% | render di SwiftUI e HIG (alta) |
+| `FluidCalendarDefaults.SelectedTintAlpha` | 12% | render di SwiftUI e HIG (alta) |
+| `FluidCalendarDefaults.RangeRowGap` | 4 dp fra le capsule di due righe di un periodo; la capsula è alta quanto il cerchio meno questo | a occhio (F8.35, 29 novembre 2026) |
+| `FluidCalendarDefaults.RangeTintAlpha` | 12%, **deprecata** dalla F8.35: la fascia chiara non c'è più | — |
 | `FluidCalendarDefaults.PageResponseSeconds` | 0,38 s, critica | `FluidMotion.ResponseStandard` |
 | `FluidCalendarDefaults.CollapseResponseSeconds` | 0,30 s, critica | come l'assestamento della ruota |
 | `FluidDateCapsuleDefaults.Height`, `HorizontalPadding`, `Fill` | 34 dp, 13 dp, (118,118,128) al 12% | HIG e Calendario di iOS 26/27 |
@@ -198,8 +218,16 @@ giorno»), «Ogni giorno (gennaio)», «Ogni lunedì (luglio e agosto)». Un int
   ripete), la `RRULE` avanti e indietro, la frase in italiano e in inglese, il primo giorno della settimana per lingua,
   l'intervallo che attraversa l'ora legale (71 e 73 ore, tre giorni). `R2F5aFoundationTest`: venerdì 13 come la RFC, il
   numero del giorno che limita, la frase coi limiti, l'intervallo fino a `LocalDate.MAX`.
-- `engine-ui/…/F8p8CalendarTest`: i tocchi delle tre scelte, gli stili della fascia, dove si posa una pagina, la resistenza,
-  il moto senza allocazioni per fotogramma, i segni che scrivono solo i giorni che cambiano, i testi della capsula.
+- `engine-ui/…/F8p8CalendarTest`: i tocchi delle tre scelte, gli stili dei giorni del periodo, la capsula di ogni riga
+  (dove comincia e finisce, a capo, a fine mese, un giorno solo, l'inizio senza fine), dove si posa una pagina, la
+  resistenza, il moto senza allocazioni per fotogramma, i segni che scrivono solo i giorni che cambiano, i testi della
+  capsula.
+- `sample/…/F8p35RangeCapsuleTest` (Robolectric, formato telefono, pixel veri): nella scena «I voti di un periodo», in
+  chiaro e in scuro, un periodo su due righe, su tre (con oggi dentro) e di un giorno: su ogni riga un tratto solo di
+  accento pieno, che comincia e finisce dove lo mette la capsula, tondo a tutti e due i capi anche dove va a capo; due
+  righe vicine non si toccano; ogni numero sta sull'accento pieno, nell'inchiostro sull'accento, almeno 4,5:1, con lo
+  stesso peso, e oggi in semigrassetto. Lo stesso col testo al 130% e al 200% (la griglia che scorre di lato), e sopra
+  «Foto chiara» e «Foto scura». Era rossa sul codice di prima.
 - In `F8p8DatesUiTest` anche le ruote del mese e dell'anno: il titolo toccato, il mese col dito, l'anno con TalkBack, il
   ritorno alla griglia sul mese scelto, «Riduci movimento», e il popover che di serie resta aperto col giorno scelto e si
   chiude al tocco fuori, e con `closeOnSelection = true` si chiude col giorno.

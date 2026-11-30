@@ -208,6 +208,12 @@ class F8p8bPopoverPixelsTest {
     tap(capsule.center)
     advance(1600)
     val open = capture("galleria-aperta")
+    // R11-fix · La scena tiene «oggi» fisso sul 24 novembre 2026 (F8p8Today), come le altre scene delle date: le celle
+    // hanno lo stesso nome in qualunque giorno giri la prova (il 30/11 la cella cercata qui sotto era «30 novembre, oggi»).
+    assertTrue(
+      "la capsula della scena non tiene oggi sul 24 novembre 2026",
+      compose.onAllNodes(hasContentDescription("24 novembre, oggi")).fetchSemanticsNodes().isNotEmpty(),
+    )
 
     // La prima riga di novembre 2026 ha sei celle vuote (il primo e' domenica): li' sopra c'e' solo vetro, e sotto
     // la riga «Spegnimento» della pagina, nero su bianco.

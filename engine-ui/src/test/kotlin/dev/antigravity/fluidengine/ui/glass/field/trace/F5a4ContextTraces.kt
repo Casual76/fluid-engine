@@ -143,6 +143,8 @@ internal class ContextBuilt(
   val cardOpenBounds: List<Pair<Double, Rect>> = emptyList(),
   /** In apertura, quanto si vede lontana la voce piu' spostata dal suo riquadro di scelta, (ms, dp): sessione contestuale, fase tasto. */
   val rowShift: List<Pair<Double, Float>> = emptyList(),
+  /** M6b: in apertura, a ogni fotogramma del menu, se la sua goccia si e' dichiarata posata, (ms, posata). */
+  val menuOpenQuiet: List<Pair<Double, Boolean>> = emptyList(),
 )
 
 internal object F5a4ContextTraces {
@@ -350,6 +352,7 @@ internal object F5a4ContextTraces {
     var inkWorstOpenMs = 0.0
     var inkWorstOpenWhere = ""
     val menuOpenBounds = ArrayList<Pair<Double, Rect>>()
+    val menuOpenQuiet = ArrayList<Pair<Double, Boolean>>()
     val rowShift = ArrayList<Pair<Double, Float>>()
     val menuCloseBounds = ArrayList<Pair<Double, Rect>>()
     val cardOpenBounds = ArrayList<Pair<Double, Rect>>()
@@ -420,7 +423,8 @@ internal object F5a4ContextTraces {
       if (inkAlpha > 0.01f) {
         val clipNow = menuPhysics.travelClipIn(panelBox, p)
         val inkMap = if (corrected) {
-          fluidMenuLensMap(panelBox, clipNow?.let { Rect(it.left, it.top, it.right, it.bottom).translate(panelBox.topLeft) } ?: panelBox)
+          // M6b: lo scarto dalla posa della goccia (il pannello vero), come la lente dell'engine.
+          fluidMenuLensMap(panelBox, clipNow?.let { Rect(it.left, it.top, it.right, it.bottom).translate(panelBox.topLeft) } ?: panelBox, rest = panel)
         } else {
           fluidMenuLiquidContentMap(target = panel, current = menuPhysics.contentBoundsNow(), alpha = inkAlpha)
         }
@@ -460,6 +464,7 @@ internal object F5a4ContextTraces {
       if (windowAmount > 0.004f) {
         val body = menuPlan.bounds
         if (closing) menuCloseBounds += (tMs - DismissAtMs) to body else menuOpenBounds += tMs to body
+        if (!closing) menuOpenQuiet += tMs to menuPhysics.liquid.quiet
         val focus = if (!corrected) null else if (closing) exitFocus.value(since)
           else FluidContextFocusEasing.transform((tMs / FluidContextFocusMillis).toFloat().coerceIn(0f, 1f))
         val visibility = windowAmount * birthInk * if (closing) exitInk.value(since) else 1f
@@ -506,6 +511,7 @@ internal object F5a4ContextTraces {
       inkWorstOpenMs = inkWorstOpenMs,
       inkWorstOpenWhere = inkWorstOpenWhere,
       menuOpenBounds = menuOpenBounds,
+      menuOpenQuiet = menuOpenQuiet,
       rowShift = rowShift,
       menuCloseBounds = menuCloseBounds,
       cardOpenBounds = cardOpenBounds,
@@ -780,7 +786,7 @@ internal object F5a4ContextTraces {
       fluidMenuLiquidContentMap(target = panel, current = physics.contentBoundsNow(), alpha = alpha)
     } else {
       val visible = clip?.let { Rect(it.left, it.top, it.right, it.bottom).translate(panelBox.topLeft) } ?: panelBox
-      fluidMenuLensMap(panelBox, visible)
+      fluidMenuLensMap(panelBox, visible, rest = panel)
     }
     val cx = panelBox.width / 2f
     val cy = panelBox.height / 2f

@@ -170,7 +170,13 @@ class AiAssistPage(
  * @param page la pagina, solo se l'utente ha lasciato acceso il chip «Questa pagina» (e PampAI ha il sì per l'app).
  * @param tools quali tool usa PampAI: [ToolsCaller] (di serie: i tool dell'app che chiama sono la base, le altre app
  *   restano raggiungibili ma non caricate, nota di Alessio su `connettori-mcp`), [ToolsCallerOnly], [ToolsNone].
- * @param timeoutMillis il tempo massimo; PampAI lo tiene fra 1 e 120 secondi.
+ * @param timeoutMillis il tempo massimo; PampAI lo tiene fra 1 e 120 secondi. Con un file conta **dalla ricevuta**
+ *   (l'evento `attachment received`), non dall'invio.
+ * @param chat F9.13 (protocollo 4): la chat della domanda, [AiAssistChat.New] (nasce col [file]) o
+ *   [AiAssistChat.Existing]. Una domanda con una chat o un file passa **solo** da `AiAssistClient.start`; `ask` resta per
+ *   le domande di testo della 3. Nella versione 1 solo [AiAssistTask.KindAnswer], senza pagina, e gli strumenti li
+ *   decide PampAI: dall'app **nessuno**.
+ * @param file F9.13: il file della domanda, con una chat nuova o per un **rimando** nella stessa chat (§ 8.4).
  */
 data class AiAssistRequest(
   val task: AiAssistTask,
@@ -178,6 +184,8 @@ data class AiAssistRequest(
   val tools: String = ToolsCaller,
   val language: String = "it",
   val timeoutMillis: Long = DefaultTimeoutMillis,
+  val chat: AiAssistChat? = null,
+  val file: AiAssistFile? = null,
 ) {
   companion object {
     const val ToolsCaller = "caller"
@@ -241,14 +249,19 @@ data class AiAssistReceipt(val line: String, val app: String? = null, val outcom
  * @param retryAfterMillis per [LimitReached] e [Busy], quando si sa.
  * @param reason per [NotReady], la riga di PampAI («aggiungi una chiave»), corta e ripulita.
  * @param needs per [ConsentRequired] (F9.1b): quali sì mancano, [NeedsApp] (la prima volta che l'app usa PampAI) e/o
- *   [NeedsPage] (la pagina). L'app apre la domanda di PampAI con `AiAssistClient.consentIntent(page = NeedsPage in needs)`:
- *   un foglio solo, anche quando mancano tutti e due.
+ *   [NeedsPage] (la pagina), e da F9.13 [NeedsFile] (i file). L'app apre la domanda di PampAI con
+ *   `AiAssistClient.consentIntent(page = NeedsPage in needs, file = NeedsFile in needs)`: un foglio solo. Per
+ *   [NeedsUpdate], [NeedsFile] vuol dire «PampAI va aggiornata per leggere i file» (parla la 3, non la 4).
+ * @param maxBytes per [FileTooLarge] (F9.13): il tetto annunciato, da cui le parole prendono il numero.
+ * @param pages per [FilePages] (F9.13): le pagine che il modello legge al piu'.
  */
 data class AiAssistError(
   val code: String,
   val retryAfterMillis: Long? = null,
   val reason: String? = null,
   val needs: Set<String> = emptySet(),
+  val maxBytes: Long? = null,
+  val pages: Int? = null,
 ) {
   /** Le parole per l'utente, in italiano o in inglese. */
   fun message(language: String = "it"): String = AiAssistTexts.message(this, language)
@@ -264,6 +277,8 @@ data class AiAssistError(
   val retryable: Boolean
     get() = when (code) {
       NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled -> false
+      // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
+      FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
       else -> true
     }
 
@@ -281,14 +296,58 @@ data class AiAssistError(
     const val Interrupted = "interrupted"
     const val Failed = "failed"
 
+    // ── F9.13 · i file e le chat (protocollo 4) ──────────────────────────────────────────────────────────────
+
+    /** Il tipo non si legge in nessuna forma, o i primi byte sono di un altro tipo. */
+    const val FileUnsupported = "file_unsupported"
+
+    /** Oltre il tetto della forma ([maxBytes]), anche scoperto durante la lettura. */
+    const val FileTooLarge = "file_too_large"
+
+    /** Piu' pagine di quelle che il modello legge ([pages]), anche a una domanda dopo. */
+    const val FilePages = "file_pages"
+
+    /** A una domanda dopo, il modello non legge l'originale della chat: serve il testo. */
+    const val FileNeedsText = "file_needs_text"
+
+    /** Una foto, e un modello che non guarda le foto. */
+    const val FileNoReader = "file_no_reader"
+
+    /** Il testo e' vuoto (un PDF scansito senza «Leggi testo»). */
+    const val FileNoText = "file_no_text"
+
+    /** L'indirizzo scaduto o chiuso, la sorgente ferma, il tubo con un errore, il file rovinato. */
+    const val FileUnreadable = "file_unreadable"
+
+    /** Sono arrivati piu' o meno byte del peso dichiarato: il file e' cambiato mentre partiva. */
+    const val FileChanged = "file_changed"
+
+    /** La copia del file nella chat e' scaduta (30 giorni dall'ultima domanda): va rimandato. */
+    const val FileExpired = "file_expired"
+
+    /** La chat non c'e' (tolta, d'altri, o mai pronta). */
+    const val ChatNotFound = "chat_not_found"
+
+    /**
+     * Il file sta nella cartella sicura: **solo nell'app**, non passa mai sul filo. Il provider dell'engine e
+     * l'estrazione del testo rifiutano una sorgente `sensitive` prima di creare qualunque indirizzo.
+     */
+    const val FileSensitive = "file_sensitive"
+
+    /** I codici dei file (F9.13). */
+    val FileCodes: Set<String> = setOf(FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileUnreadable, FileChanged, FileExpired, ChatNotFound, FileSensitive)
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed)
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed) + FileCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"
 
     /** Manca il sì per la pagina. */
     const val NeedsPage = "page"
+
+    /** Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4. */
+    const val NeedsFile = "file"
   }
 }
 
@@ -310,6 +369,12 @@ data class AiAssistProgress(
   val error: AiAssistError? = null,
   val steps: List<AiStatusStep> = emptyList(),
   val workMillis: Long? = null,
+  /** F9.13: il nome segreto della chat della domanda (protocollo 4), null per una domanda della 3. */
+  val chatId: String? = null,
+  /** F9.13: i byte del file che PampAI ha ricevuto, controllato e salvato (`attachment received`); null prima. */
+  val fileReceivedBytes: Long? = null,
+  /** F9.13: cosa Aria ha avuto del file in questa domanda (`attachment used`): la riga piccola della card. */
+  val fileUse: AiAssistFileUse? = null,
 ) {
   val finished: Boolean get() = done || error != null
 
@@ -344,6 +409,16 @@ data class AiAssistStatus(
   val hostPackage: String? = null,
   /** Il sì per usare PampAI da quest'app: [AiAssistConsentState.NotAsked] vuol dire che la prima domanda aprira' il foglio. */
   val appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked,
+  /** F9.13: il protocollo concordato con PampAI (3 o 4); null se non si e' parlato. */
+  val protocol: Int? = null,
+  /**
+   * F9.13: le capacita' dei file per la prossima domanda dell'app (il blocco `files` di `assist_scope`), solo se PampAI
+   * parla la 4 con `assist_files` e l'app ha l'ambito `file`; null altrimenti. Il tasto del visore usa
+   * [AiAssistFileEntry.of].
+   */
+  val files: AiAssistFileCapabilities? = null,
+  /** F9.13: PampAI parla la 4 ma con un blocco `files` di una versione che questo engine non conosce. */
+  val filesVersionUnknown: Boolean = false,
 )
 
 /**
@@ -397,6 +472,11 @@ class AiAssistCall(
   val tools: String,
   val language: String,
   val timeoutMillis: Long,
+  /**
+   * F9.13: la chat dei file di questa domanda (protocollo 4), null per una domanda della 3. Dall'app gli strumenti sono
+   * **sempre** [AiAssistRequest.ToolsNone]: lo decide l'ospite, qualunque cosa chieda l'app.
+   */
+  val chat: AiAssistChatTurn? = null,
 )
 
 /**

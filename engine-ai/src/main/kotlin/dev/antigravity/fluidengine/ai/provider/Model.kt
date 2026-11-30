@@ -154,7 +154,18 @@ data class ChatRequest(
    * alla risposta almeno [maxOutputTokens] anche con lo sforzo alto. Null = come prima: [maxOutputTokens] e' il tetto di tutto.
    */
   val reasoningMaxTokens: Int? = null,
+  /**
+   * F9.13: il motore del PDF su OpenRouter. [PdfEngineNative] per un modello che legge i file cosi' come sono (Claude,
+   * Gemini: anche le immagini dentro il PDF); null = come prima, il parser gratuito `pdf-text` che ne fa testo. Gli altri
+   * servizi lo ignorano: Gemini legge sempre il PDF in linea, Groq non lo legge mai.
+   */
+  val pdfEngine: String? = null,
 ) {
+  companion object {
+    /** F9.13: il PDF va al modello cosi' com'e' (OpenRouter, motore `native`). */
+    const val PdfEngineNative = "native"
+  }
+
   /** Vero se qualche messaggio porta un documento: OpenRouter allora vuole il plugin che li legge. */
   val hasDocuments: Boolean get() = messages.any { it is Message.User && it.parts.any { p -> p is ContentPart.Document } }
 }
@@ -262,6 +273,12 @@ data class ModelInfo(
   val priceCompletionPerM: Double? = null,
   /** True only when input modalities were explicitly supplied by the catalog. */
   val visionVerified: Boolean = false,
+  /**
+   * F9.13: il modello legge i file **cosi' come sono** (un PDF con le sue immagini), perche' il catalogo lo dice
+   * (`architecture.input_modalities` di OpenRouter contiene `file`). Diverso da [supportsDocuments], che su OpenRouter e'
+   * sempre vero grazie al parser che ne fa testo.
+   */
+  val fileInput: Boolean = false,
 ) {
   val capabilities: ModelCapabilities get() = ModelCapabilities(supportsVision, supportsDocuments)
 }

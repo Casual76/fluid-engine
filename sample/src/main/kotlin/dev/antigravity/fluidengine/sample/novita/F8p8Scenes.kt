@@ -87,7 +87,7 @@ internal val F8p8Scenes: List<NewElementScene> = listOf(
   ) { onBack -> ScatteredDaysScene(onBack) },
   NewElementScene(
     "calendario-intervallo", "I voti di un periodo",
-    "ClasseViva, MyCloud Gallery · dal… al…, la fascia fra i due giorni; i giorni restano giorni anche con l'ora legale",
+    "ClasseViva, MyCloud Gallery · dal… al…, una capsula piena per riga; i giorni restano giorni anche con l'ora legale",
   ) { onBack -> RangeScene(onBack) },
   NewElementScene(
     "capsula-data", "La data in una riga",
@@ -110,8 +110,9 @@ internal val F8p8TryItems: List<TryItem> = listOf(
   ),
   TryItem(
     "f8-8-intervallo", TryArea.ContentData, "Intervallo e giorni sparsi",
-    "In «I voti di un periodo» tocca un giorno, poi un altro dopo, poi uno prima: giudica se la fascia si legge e se il " +
-      "terzo tocco ricomincia; in «I giorni da giustificare» accendi giorni in due mesi.",
+    "In «I voti di un periodo» tocca un giorno, poi un altro dopo, poi uno prima: giudica se ogni riga del periodo è una " +
+      "capsula piena, tonda anche dove va a capo, e se il terzo tocco ricomincia; in «I giorni da giustificare» accendi " +
+      "giorni in due mesi.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › I voti di un periodo"),
   ),
   TryItem(
@@ -346,7 +347,8 @@ private fun RangeScene(onBack: () -> Unit) {
     Readout(
       when {
         range != null -> "Dal ${range.start.dayOfMonth}/${range.start.monthValue} al ${range.endInclusive.dayOfMonth}/" +
-          "${range.endInclusive.monthValue}: ${range.dayCount} giorni, ${range.duration(rome).toHours()} ore"
+          "${range.endInclusive.monthValue}: ${f8p8Count(range.dayCount, "giorno", "giorni")}, " +
+          f8p8Count(range.duration(rome).toHours(), "ora", "ore")
         first != null -> "Dal ${first.dayOfMonth}/${first.monthValue}: tocca il giorno della fine"
         else -> "Tocca il primo giorno"
       },
@@ -357,6 +359,9 @@ private fun RangeScene(onBack: () -> Unit) {
     )
   }
 }
+
+/** «1 giorno», «12 giorni»: il numero col singolare o il plurale (F8.35b; prima un periodo di un giorno era «1 giorni»). */
+internal fun f8p8Count(n: Long, one: String, many: String): String = "$n ${if (n == 1L) one else many}"
 
 // --- La capsula ---------------------------------------------------------------------------------------------------
 
@@ -384,6 +389,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
           onSelectionChange = { (it as? FluidDateSelection.Single)?.date?.let { d -> due = d.toEpochDay() } },
           modifier = Modifier.testTag(F8p8Tags.DateCapsule),
           label = if (english) "Due" else "Scadenza",
+          today = F8p8Today,
           locale = locale,
           labels = labels,
         )
@@ -395,6 +401,7 @@ private fun CapsuleScene(onBack: () -> Unit) {
           onSelectionChange = { (it as? FluidDateSelection.Range)?.let { r -> from = r.start?.toEpochDay(); to = r.end?.toEpochDay() } },
           modifier = Modifier.testTag(F8p8Tags.RangeCapsule),
           label = if (english) "Holidays" else "Vacanze",
+          today = F8p8Today,
           locale = locale,
           labels = labels,
         )

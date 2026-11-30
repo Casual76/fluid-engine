@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
@@ -294,10 +295,19 @@ fun fluidViewerLocation(
 )
 
 /**
+ * R10-A · Il posto che la mappa ferma della cartolina lascia libero per il segnaposto disegnato sopra di lei
+ * ([FluidMapLibreEngine]): largo quanto il pallino piu' 4 dp per parte, alto quanto pallino e punta piu' 4 dp, appoggiato
+ * sul punto con la punta. Le scritte della mappa che lo toccherebbero si spostano o non si scrivono. Puro.
+ */
+internal fun postcardPinReserve(): DpSize =
+  DpSize(FluidMapPinDefaults.Balloon + 8.dp, FluidMapPinDefaults.Balloon + FluidMapPinDefaults.Tail + 4.dp)
+
+/**
  * La cache delle cartoline: in memoria (un sedicesimo della memoria dell'app, al piu' 16 MiB: una decina di cartoline grandi) e su
  * disco, nella cache dell'app (al piu' [DiskEntries] file, i piu' vecchi vanno via). La chiave e' lo stile, il tema, il
  * punto a cinque decimali, lo zoom, la misura e la lingua delle scritte: la stessa cartolina in un altro elenco non si
- * rifa', e con il telefono in un'altra lingua si' (R4: prima una cartolina fatta in inglese restava anche dopo).
+ * rifa', e con il telefono in un'altra lingua si' (R4: prima una cartolina fatta in inglese restava anche dopo). Il nome
+ * del file su disco porta anche [DiskVersion]: una cartolina fatta da una versione di prima dell'engine si rifa'.
  */
 object FluidMapSnapshots {
   /** Quante cartoline restano su disco. */
@@ -320,7 +330,7 @@ object FluidMapSnapshots {
     val key = keyOf(request)
     memory.get(key)?.let { return it }
     val dir = context?.let { File(it.cacheDir, "fluid-map") }
-    val file = dir?.let { File(it, "${digest(key)}.img") }
+    val file = dir?.let { File(it, "${digest("$DiskVersion|$key")}.img") }
     if (file != null) {
       val fromDisk = withContext(Dispatchers.IO) {
         if (file.exists()) runCatching { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }.getOrNull() else null
@@ -361,6 +371,13 @@ object FluidMapSnapshots {
     if (files.size <= DiskEntries) return
     files.sortedBy { it.lastModified() }.take(files.size - DiskEntries).forEach { it.delete() }
   }
+
+  /**
+   * R10-A · La versione delle cartoline su disco: 2 da quando la mappa ferma lascia libero il posto del segnaposto
+   * ([postcardPinReserve]). Quelle di prima avevano il nome del luogo sotto il segnaposto («Fir◉e»), e restavano nella
+   * cache dell'app anche dopo l'aggiornamento.
+   */
+  private const val DiskVersion = 2
 
   internal fun keyOf(r: FluidMapSnapshotRequest): String = String.format(
     Locale.ROOT, "%s|%s|%.5f|%.5f|%.2f|%.1f|%dx%d|%.2f|%s",

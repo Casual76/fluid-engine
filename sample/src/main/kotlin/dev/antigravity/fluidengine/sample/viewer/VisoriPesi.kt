@@ -21,7 +21,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.viewer.archive.FluidArchiveLicenses
 import dev.antigravity.fluidengine.viewer.graphics.FluidGraphicsViewerLicenses
+import dev.antigravity.fluidengine.viewer.ocr.FluidOcrLicenses
 import dev.antigravity.fluidengine.viewer.office.FluidOfficeLicenses
+import dev.antigravity.fluidengine.viewer.pdf.FluidPdfLicenses
 import dev.antigravity.fluidengine.viewer.scene.FluidSceneViewerLicenses
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,14 +102,21 @@ internal object VisoriWeights {
 /**
  * Le licenze delle librerie e dei caratteri che i moduli dei visori portano nella galleria, da aggiungere a
  * `FluidEngineLicenses` nella sezione delle licenze. engine-viewer-data non porta librerie; engine-viewer-ar non è
- * nella galleria.
+ * nella galleria. R11-fix: anche PDFium (engine-viewer-pdf, F8.31) e Tesseract (engine-viewer-ocr, F8.17), che
+ * arrivano con engine-viewer-all.
  */
 internal val VisoriLicenses: List<FluidLicense>
-  get() = (FluidOfficeLicenses + FluidArchiveLicenses + FluidGraphicsViewerLicenses + FluidSceneViewerLicenses)
+  get() = (FluidOfficeLicenses + FluidArchiveLicenses + FluidGraphicsViewerLicenses + FluidSceneViewerLicenses +
+    FluidPdfLicenses + FluidOcrLicenses)
     .distinctBy { it.name to it.licence }
 
-/** I moduli che la galleria include: tutti quelli di `engine-viewer-all` tranne l'AR, che chiede la fotocamera. */
-internal val VisoriGalleryModules: Set<String> = VisoriFamiglia.entries.map { it.module }.toSet()
+/**
+ * I moduli che la galleria include: tutti quelli di `engine-viewer-all` tranne l'AR, che chiede la fotocamera. Il PDF
+ * completo (F8.31) e il testo nelle immagini (F8.17) non hanno una famiglia nella galleria «Visori», ma arrivano con
+ * engine-viewer-all come gli altri (R11-fix: la pagina «Pesi» diceva «No.»).
+ */
+internal val VisoriGalleryModules: Set<String> =
+  VisoriFamiglia.entries.map { it.module }.toSet() + setOf("engine-viewer-pdf", "engine-viewer-ocr")
 
 /** Una riga della pagina «Pesi». */
 internal data class VisoriWeightRow(val title: String, val subtitle: String, val meta: String? = null)

@@ -32,10 +32,11 @@ class FluidViewerFamiliesBuildTest {
   @Test
   fun `the admitted list has the families of the second wave, AR and the test module`() {
     assertEquals(
-      listOf("engine-viewer-office", "engine-viewer-archive", "engine-viewer-data", "engine-viewer-graphics", "engine-viewer-3d", "engine-viewer-ar", "engine-viewer-ocr", "engine-viewer-prova"),
+      listOf("engine-viewer-office", "engine-viewer-archive", "engine-viewer-data", "engine-viewer-graphics", "engine-viewer-3d", "engine-viewer-ar",
+        "engine-viewer-pdf", "engine-viewer-ocr", "engine-viewer-prova"),
       families.map { it.module },
     )
-    assertEquals(listOf("office", "archive", "data", "graphics", "3d", "ar", "ocr", "prova"), families.map { it.family })
+    assertEquals(listOf("office", "archive", "data", "graphics", "3d", "ar", "pdf", "ocr", "prova"), families.map { it.family })
     assertEquals(listOf("engine-viewer-prova"), families.filter { it.test }.map { it.module })
     for (f in families) {
       assertTrue("${f.module}: il pacchetto", f.pkg.startsWith("dev.antigravity.fluidengine.viewer."))
@@ -54,6 +55,8 @@ class FluidViewerFamiliesBuildTest {
     assertTrue(families.single { it.family == "3d" }.libraries.all { it.startsWith("com.google.android.filament:") })
     assertEquals(emptyList<String>(), families.single { it.family == "office" }.libraries)
     assertEquals(emptyList<String>(), families.single { it.family == "data" }.libraries)
+    // F8.31: solo le librerie native di PDFium dall'AAR di PdfiumAndroidKt (le classi no: pdfium.gradle).
+    assertEquals(listOf("io.legere:pdfiumandroid-core"), families.single { it.family == "pdf" }.libraries)
     // Ogni libreria ha licenza e peso.
     val text = module.resolve("families.json").readText()
     val libraries = Regex("""\{\s*"coordinates"[^}]*}""").findAll(text).map { it.value }.toList()

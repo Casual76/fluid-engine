@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
+import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSizing
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
@@ -53,7 +54,8 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Share
  * (`Fitted` e `Flexible`), e un foglio aperto da una barra `Compact` i cui tasti tornano alla taglia di serie.
  *
  * - **Tre stili, tre taglie**: per `Compact`, `Regular` e `Large` una riga di tondi (le icone a 0,6 del vetro: 24, 26,
- *   32 dp) e una di tasti con etichetta, uno per stile. La taglia la da' l'ambiente (`LocalFluidGlassSize`), non il tasto.
+ *   32 dp), una di tasti con etichetta, uno per stile, e un tasto pieno (R10-A2). La taglia la da' l'ambiente
+ *   (`LocalFluidGlassSize`), non il tasto: una scala sola, anche per il pieno (piccolo, medio, grande).
  * - **Larghezza**: un tasto adattato, due flessibili che si dividono la riga, uno flessibile da solo.
  * - **Barra Compact e foglio**: tre tondi compatti in un contenitore; i tre puntini aprono un foglio a meta' altezza i cui
  *   tasti sono `Regular`, `Glass` e `Fitted` come in iOS 27, anche se la barra che lo apre e' compatta, limpida e
@@ -83,7 +85,7 @@ internal fun ButtonStylesPage(bottomInset: Dp, onBack: () -> Unit) {
     item(key = "styles-header") {
       FluidSectionHeader(
         title = "Tre stili, tre taglie",
-        detail = "Vetro, limpido e in evidenza. La taglia la da' l'ambiente: ogni riga la fornisce una volta.",
+        detail = "Vetro, limpido e in evidenza, e il tasto pieno. La taglia la da' l'ambiente: ogni riga la fornisce una volta.",
       )
     }
     FluidGlassSize.entries.forEach { size ->
@@ -199,6 +201,12 @@ private fun StylesRow(size: FluidGlassSize, onTap: (String) -> Unit) {
         )
       }
     }
+    // R10-A2, una scala sola: il tasto pieno senza taglia segue la riga (Compact piccolo, Regular medio, Large grande).
+    FluidButton(
+      text = "Pieno",
+      onClick = { onTap("Pieno ${size.name}") },
+      modifier = Modifier.testTag("buttons-filled-${size.name}"),
+    )
   }
 }
 

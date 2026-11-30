@@ -90,7 +90,8 @@ import kotlin.math.min
  * - La X chiude, e l'app lo sa a uscita finita.
  * - I gesti non si pestano: il dito in giù su una foto a 1× chiude, su una foto ingrandita la sposta, col pannello info
  *   aperto non chiude; il dito in su apre il pannello; di lato si sfoglia; un testo scorso non chiude, in cima sì.
- * - Condividi apre il foglio di condivisione dentro il foglio, con «Apri nell'app predefinita», che manda `ACTION_VIEW`.
+ * - Condividi apre il foglio di condivisione dentro il foglio, con «Apri nell'app predefinita», che manda `ACTION_VIEW`
+ *   quando un'altra app apre il file (F8.30: mai questa app, mai un intent a vuoto).
  * - La sovrapposizione di prima resta per chi la chiede.
  * - **I tasti agli angoli** (la richiesta di Alessio del 28/11): la X, condividi e «i», tenuti premuti e tirati verso
  *   l'angolo e fuori dallo schermo, restano interi dentro il foglio e dentro i suoi angoli arrotondati; senza il
@@ -365,6 +366,16 @@ class F8p27ViewerSheetTest {
     org.robolectric.Robolectric.setupContentProvider(F8p10OtherApp::class.java, F8p10OtherApp.Authority)
     FluidShareFiles.overrideUrisForTesting { file ->
       Uri.parse("content://${F8p10OtherApp.Authority}/copia/${file.parentFile!!.name}/${Uri.encode(file.name)}")
+    }
+    // F8.30: «Apri nell'app predefinita» parte solo se un'altra app apre il file (mai un intent a vuoto): una galleria
+    // finta apre le foto; il sample non le apre, quindi Android fa come sempre (l'ACTION_VIEW com'è).
+    val gallery = android.content.ComponentName("com.altra.galleria", "com.altra.galleria.Foto")
+    shadowOf(compose.activity.packageManager).apply {
+      addActivityIfNotPresent(gallery)
+      addIntentFilterForActivity(gallery, android.content.IntentFilter(Intent.ACTION_VIEW).apply {
+        addCategory(Intent.CATEGORY_DEFAULT)
+        addDataType("image/jpeg")
+      })
     }
     show()
     open("lancio")

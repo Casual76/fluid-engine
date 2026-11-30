@@ -52,6 +52,34 @@ class F8p8CalendarTest {
     assertEquals(FluidCalendarStyle.Selected, fluidCalendarStyleOf(FluidDateSelection.Multiple(setOf(d("2026-12-03"))), d("2026-12-03")))
   }
 
+  /** F8.35: una capsula per riga, dal primo all'ultimo giorno del periodo in quella riga (novembre 2026, lunedi' primo). */
+  @Test fun aRangeIsOneCapsulePerRow() {
+    val row2 = d("2026-11-09").toEpochDay()
+    val row3 = d("2026-11-16").toEpochDay()
+    val range = FluidDateSelection.Range(d("2026-11-09"), d("2026-11-20"))
+    // Dal 9 al 15, tutta la riga: la capsula va a capo sulla domenica; poi dal 16 al 20; la riga dopo non c'entra.
+    assertEquals(0 * 8 + 6, fluidCalendarRangeSpan(range, row2, 0, 6))
+    assertEquals(0 * 8 + 4, fluidCalendarRangeSpan(range, row3, 0, 6))
+    assertEquals(-1, fluidCalendarRangeSpan(range, row3 + 7, 0, 6))
+    // Un giorno solo, e un intervallo ancora senza la fine: un cerchio sul giorno (il 12 e' giovedi', colonna 3).
+    assertEquals(3 * 8 + 3, fluidCalendarRangeSpan(FluidDateSelection.Range(d("2026-11-12"), d("2026-11-12")), row2, 0, 6))
+    assertEquals(3 * 8 + 3, fluidCalendarRangeSpan(FluidDateSelection.Range(d("2026-11-12"), null), row2, 0, 6))
+    // Dal 25 novembre al 5 dicembre, nella riga del 30: nel mese la capsula si chiude sul 30; coi giorni di dicembre (la
+    // riga che entra nella striscia) arriva al 5.
+    val lastRow = d("2026-11-30").toEpochDay()
+    val across = FluidDateSelection.Range(d("2026-11-25"), d("2026-12-05"))
+    assertEquals(0 * 8 + 0, fluidCalendarRangeSpan(across, lastRow, 0, 0))
+    assertEquals(0 * 8 + 5, fluidCalendarRangeSpan(across, lastRow, 0, 6))
+    // La prima riga di dicembre comincia il 30 novembre (colonna 0, fuori dal mese): dentro il mese, dal 1° al 5.
+    assertEquals(1 * 8 + 5, fluidCalendarRangeSpan(across, lastRow, 1, 6))
+    // Le scelte che non sono un intervallo, e l'intervallo vuoto, non hanno capsula.
+    assertEquals(-1, fluidCalendarRangeSpan(FluidDateSelection.Single(d("2026-11-12")), row2, 0, 6))
+    assertEquals(-1, fluidCalendarRangeSpan(FluidDateSelection.Multiple(setOf(d("2026-11-12"))), row2, 0, 6))
+    assertEquals(-1, fluidCalendarRangeSpan(FluidDateSelection.Range(), row2, 0, 6))
+    assertEquals(3, fluidCalendarSpanFirst(3 * 8 + 5))
+    assertEquals(5, fluidCalendarSpanLast(3 * 8 + 5))
+  }
+
   @Test fun aPageLandsOnAWholeMonthAtMostOneAway() {
     // Lasciata a un quinto senza velocita': torna. Oltre la meta': passa.
     assertEquals(0, fluidCalendarPageLanding(0.2f, 0f, reduced = false, canPrev = true, canNext = true))

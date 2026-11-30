@@ -323,6 +323,15 @@ object FluidMotion {
   internal const val ContextMenuBirthMillis = 700f
 
   /**
+   * M6b: quanto prima della fine della nascita la sagoma chiesta della graffetta (il gruppo, «Altro», il contestuale) e' gia'
+   * a riposo, perche' la goccia che la insegue si posi entro [MenuBirthMillis] e [ContextMenuBirthMillis]. Sul Tab S9 (M6),
+   * con la sagoma in moto fino all'ultimo, il gruppo e «Altro» erano fermi a ~650–690 ms e il contestuale a ~760–775: la
+   * goccia si posava 100–170 ms dopo. Accorcia solo la coda del superamento che rientra, non la crescita
+   * (`fluidContextBirthClipMillis`).
+   */
+  internal const val MenuBirthSettleMillis = 150f
+
+  /**
    * La messa a fuoco del contestuale, di «Altro» e dei popover: dal 28/11 (M6) **quella di tutti i menu**, in 270 ms come il
    * menu dal tasto (B1 a, voci nitide a ~267 ms). Era di 334 ms con una curva sua (F5A.2: leggibile a 234–267 ms, nitido a
    * 334): le voci di due menu aperti insieme non si mettevano a fuoco insieme. Scelta di Alessio: «insieme in tutti i menu».
@@ -914,10 +923,11 @@ object FluidMotion {
   const val PlaneCenterAppearScale: Float = 0.6f
 
   /**
-   * Fino a che misura si stringe un vetro di una barra che se ne va da solo (M3: «leggermente verso il centro»): 0,85, un
-   * passo che si vede (~10 dp su un gruppo di tre) senza diventare la nascita al contrario dell'engine 3 (un seme).
+   * Fino a che misura si stringe un vetro di una barra che se ne va da solo: 0,7, l'entrata vista al contrario (che parte
+   * da [PlaneCenterAppearScale]), **insieme al suo vetro** che si spegne (scelta di Alessio, M3c2, 29/11). Non un seme
+   * come l'engine 3. Fino a M3c era 0,85 («leggermente verso il centro», M3).
    */
-  const val PlaneCenterDisappearScale: Float = 0.85f
+  const val PlaneCenterDisappearScale: Float = 0.7f
 
   /**
    * La busta della molla del piano, in frazione della corsa di ogni lato e raggio, che il viaggio raggiunge nel suo

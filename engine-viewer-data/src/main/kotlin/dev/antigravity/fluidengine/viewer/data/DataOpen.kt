@@ -89,9 +89,9 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     val stats = DataMarkdown.stats(text)
     val details = DataDetails().apply {
       fact("Formato", "Markdown")
-      fact("Righe", "${DataText.count(decoded.lineCount)} righe")
+      fact("Righe", DataText.counted(decoded.lineCount, "riga", "righe"))
       if (stats.headings > 0) fact("Titoli", if (stats.headings == 1) "1 titolo" else "${stats.headings} titoli")
-      fact("Parole", "${DataText.count(stats.words)} parole")
+      fact("Parole", DataText.counted(stats.words, "parola", "parole"))
       row("Documento", "Titolo", stats.title)
       row("Documento", "Titoli", stats.headings.toString())
       row("Documento", "Parole", DataText.count(stats.words))
@@ -204,8 +204,8 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
       val rows = grid.rowCount
       val dataRows = if (grid.header) (rows - 1).coerceAtLeast(0) else rows
       fact("Formato", if (grid.dialect.delimiter == '\t') "TSV" else "CSV")
-      fact("Righe", if (done) "${DataText.count(dataRows)} righe" else "righe in conteggio")
-      fact("Colonne", "${grid.columnCount} colonne")
+      fact("Righe", if (done) DataText.counted(dataRows, "riga", "righe") else "righe in conteggio")
+      fact("Colonne", DataText.counted(grid.columnCount, "colonna", "colonne"))
       fact("Separatore", grid.dialect.label)
       row("Tabella", "Righe di dati", if (done) DataText.count(dataRows) else "si contano mentre si legge")
       row("Tabella", "Colonne", grid.columnCount.toString())
@@ -266,13 +266,13 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     val stats = tree.stats
     val details = DataDetails().apply {
       fact("Formato", tree.format)
-      fact("Nodi", "${DataText.count(stats.nodes)} nodi")
+      fact("Nodi", DataText.counted(stats.nodes, "nodo", "nodi"))
       fact("Profondità", "profondità ${stats.maxDepth}")
       fact("Validità", if (tree.error == null) "valido" else "non valido")
       val root = tree.root
       row("Struttura", "Radice", when {
         root == null -> "nessuna"
-        format == DataTreeFormat.Ndjson -> "${DataText.count(root.childCount)} righe"
+        format == DataTreeFormat.Ndjson -> DataText.counted(root.childCount, "riga", "righe")
         root.kind == DataKind.Element -> "<${root.name}> · ${root.summary()}"
         root.kind.container -> (if (root.kind == DataKind.Object) "oggetto con " else "elenco di ") + root.summary()
         else -> root.value
@@ -300,7 +300,8 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
           row("Struttura", "Date", stats.count(DataKind.Date).takeIf { it > 0 }?.let(DataText::count))
           row("Struttura", "Dati binari", stats.count(DataKind.Data).takeIf { it > 0 }?.let(DataText::count))
           if (stats.comments > 0 || stats.trailingCommas > 0) {
-            row("Struttura", "JSONC", "${stats.comments} commenti, ${stats.trailingCommas} virgole finali")
+            row("Struttura", "JSONC", DataText.counted(stats.comments, "commento", "commenti") + ", " +
+              DataText.counted(stats.trailingCommas, "virgola finale", "virgole finali"))
           }
           tree.prolog["invalidLines"]?.takeIf { it != "0" }?.let { row("Validità", "Righe non valide", it) }
         }
@@ -339,9 +340,9 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     val model = DataEpubModel(name, zip, book)
     val details = DataDetails().apply {
       fact("Formato", "EPUB ${book.version.substringBefore('.')}")
-      fact("Capitoli", "${book.chapters.size} capitoli")
+      fact("Capitoli", DataText.counted(book.chapters.size, "capitolo", "capitoli"))
       book.language?.let { fact("Lingua", it) }
-      if (book.images > 0) fact("Immagini", "${book.images} immagini")
+      if (book.images > 0) fact("Immagini", DataText.counted(book.images, "immagine", "immagini"))
       row("Libro", "Titolo", book.title)
       row("Libro", if (book.creators.size > 1) "Autori" else "Autore", book.creators.joinToString(", "))
       row("Libro", "Editore", book.publisher)

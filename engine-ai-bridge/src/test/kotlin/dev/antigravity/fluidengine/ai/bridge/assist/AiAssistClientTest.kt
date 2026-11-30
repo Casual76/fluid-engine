@@ -26,7 +26,7 @@ import org.junit.Test
 internal class DirectConnector(
   private val host: AiAssistHost?,
   private val caller: AiAssistCaller,
-  private val negotiateWith: (JsonObject?) -> JsonObject = { AiAssistProtocol.negotiate(it) },
+  private val negotiateWith: (JsonObject?) -> JsonObject = { host?.negotiate(it) ?: AiAssistProtocol.negotiate(it) },
 ) : AiAssistConnector {
   val wire = ArrayList<String>()
   val methods = ArrayList<String>()
@@ -36,6 +36,8 @@ internal class DirectConnector(
   var dieWithDone = false
   var opened = 0
   var closed = 0
+  /** F9.13: quante risposte di assist_ask perdere (l'ospite le ha prese, l'app non le riceve). */
+  var loseAskReplies = 0
 
   override fun open(host: AiAssistHostInfo): AiAssistConnection {
     opened++
@@ -48,7 +50,7 @@ internal class DirectConnector(
         val h = this@DirectConnector.host
         val response = when (method) {
           AiAssistProtocol.METHOD_NEGOTIATE -> negotiateWith(json)
-          AiAssistProtocol.METHOD_SCOPE -> h?.scope(caller)
+          AiAssistProtocol.METHOD_SCOPE -> h?.scope(caller, json)
           AiAssistProtocol.METHOD_ASK -> if (h == null) AiAssistProtocol.askResponse("muta") else {
             val listener = onBatch?.let { send ->
               AiAssistListener { batch ->
@@ -68,9 +70,12 @@ internal class DirectConnector(
           }
           AiAssistProtocol.METHOD_POLL -> h?.poll(caller, json) ?: AiAssistProtocol.pollResponse(emptyList(), false)
           AiAssistProtocol.METHOD_CANCEL -> h?.cancel(caller, json) ?: AiAssistProtocol.cancelResponse(false)
+          AiAssistProtocol.METHOD_CHAT -> h?.chat(caller, json) ?: AiAssistProtocol.chatResponse(AiAssistChatInfo(false))
           else -> BridgeProtocol.errorResponse("metodo sconosciuto: $method")
         }
         response?.let { wire += it.toString() }
+        // F9.13: la risposta di assist_ask che si perde dopo che l'ospite l'ha gia' presa.
+        if (method == AiAssistProtocol.METHOD_ASK && loseAskReplies > 0) { loseAskReplies--; return AiAssistReply.Failed }
         return AiAssistReply.Ok(response)
       }
 

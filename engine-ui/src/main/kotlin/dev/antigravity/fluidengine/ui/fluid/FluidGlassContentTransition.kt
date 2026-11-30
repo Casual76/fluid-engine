@@ -933,8 +933,19 @@ internal val GlassPieceSoftExitSpan: Float = GlassContentDefaults.DurationMs / F
 internal fun glassPieceCenterU(phase: Float): Float =
   phase * FluidMotion.PlaneCenterAppearMillis / GlassContentDefaults.DurationMs
 
-/** La parte della scomparsa verso il centro (M3) in cui sta l'uscita del contenuto: R7 sull'orologio di R7. */
-internal val GlassPieceCenterExitSpan: Float = GlassContentDefaults.DurationMs / FluidMotion.PlaneCenterDisappearMillis
+/**
+ * M3c2 · Quando le icone di chi se ne va dal centro sono andate via, in millisecondi: **insieme al vetro** (scelta di
+ * Alessio, 29/11), che a 150 ms è a ~0,2 e da lì si vede appena. Fino a M3c uscivano con R7 sull'orologio di R7, a ~200 ms,
+ * un soffio dopo il vetro.
+ */
+internal const val GlassPieceCenterExitMillis: Float = 150f
+
+/**
+ * La parte della scomparsa verso il centro in cui sta l'uscita del contenuto: la curva d'uscita di R7, stirata perché
+ * finisca ([GlassContentDefaults.ExitEnd]) a [GlassPieceCenterExitMillis] (M3c2).
+ */
+internal val GlassPieceCenterExitSpan: Float =
+  GlassPieceCenterExitMillis / GlassContentDefaults.ExitEnd / FluidMotion.PlaneCenterDisappearMillis
 
 /** L'`u` delle curve di F3.4 a cui sta chi nasce alla fase [phase] del volo: 0,36 a [GlassPieceContentDefaults.BornAt], 1 a `BornSharp`. */
 internal fun glassPieceBornU(phase: Float): Float =

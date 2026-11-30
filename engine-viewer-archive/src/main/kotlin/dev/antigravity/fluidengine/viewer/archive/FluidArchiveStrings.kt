@@ -37,7 +37,9 @@ data class FluidArchiveStrings(
   val limitDetail: String = "Limite di 128 MiB per voce, 512 MiB in totale e rapporto 200:1 sopra 1 MiB.",
   val partialDetail: String = "Sono visibili le voci lette prima dell’errore.",
   val ignoredPaths: String = "Percorsi ignorati",
-  val ignoredPathsDetail: (count: Int) -> String = { "$it voci con nomi o percorsi non validi." },
+  val ignoredPathsDetail: (count: Int) -> String = {
+    if (it == 1) "1 voce con nome o percorso non valido." else "$it voci con nomi o percorsi non validi."
+  },
   val openWith: String = "Apri con…",
   val share: String = "Condividi",
   val enterPassword: String = "Inserisci password",
@@ -69,7 +71,25 @@ data class FluidArchiveStrings(
   val changed: String = "L’archivio è cambiato. Riaprilo per continuare.",
   val unsafe: String = "Questa voce non può essere estratta in sicurezza",
   val unreadable: String = "Non è stato possibile leggere il file",
-  val noApp: String = "Nessuna app disponibile per questo file",
+  /** F8.30 · «Apri con…» senza un'altra app che apra il file (questa app non si riapre mai). */
+  val noApp: String = "Nessun'altra app apre questo file",
+  /** F8.33 · Un RAR protetto da password: il decodificatore non è verificato per la sua cifratura, e non si estrae niente. */
+  val rarProtected: String = "Questo archivio RAR protetto non si apre qui",
+  /** F8.33 · Nella destinazione c’è già un elemento con quel nome. */
+  val conflict: String = "C’è già un elemento con questo nome",
+  /** F8.33 · La pagina ricreata (il processo ucciso, la rotazione) trova un altro file al posto di quello lasciato. */
+  val changedSinceLeft: String = "L’archivio è cambiato da quando l’hai lasciato: la selezione è stata tolta.",
+  // F8.33 · La selezione delle voci da estrarre.
+  val select: String = "Seleziona",
+  val done: String = "Fine",
+  val selectAll: String = "Seleziona tutto",
+  val deselectAll: String = "Deseleziona tutto",
+  /** Il titolo della pagina in selezione: quante voci sono scelte. */
+  val selected: (count: Int) -> String = { if (it == 1) "1 voce selezionata" else "$it voci selezionate" },
+  /** Il tasto che estrae le voci scelte. */
+  val extractSelected: (count: Int) -> String = { if (it == 1) "Estrai 1 voce" else "Estrai $it voci" },
+  /** Le voci con lo stesso nome (anche solo per maiuscole) restano fuori dall’estrazione: nessuna cancellerebbe l’altra. */
+  val duplicatesDetail: (count: Int) -> String = { if (it == 1) "1 voce ha lo stesso nome di un’altra e non si estrae." else "$it voci hanno lo stesso nome di altre e non si estraggono." },
   // La riga di un file.
   val link: String = "Collegamento",
   val special: String = "Voce speciale",
@@ -91,7 +111,7 @@ data class FluidArchiveStrings(
   },
   // Il pannello «Informazioni».
   val entries: String = "Voci",
-  val entriesFact: (count: String) -> String = { "$it voci" },
+  val entriesFact: (count: String) -> String = { if (it == "1") "1 voce" else "$it voci" },
   val compression: String = "Compressione",
   val integrity: String = "Integrità",
   val readableIndex: String = "Indice leggibile",
@@ -136,6 +156,8 @@ internal fun FluidArchiveStrings.problem(problem: ArchiveProblem): String = when
   ArchiveProblem.Unsafe -> unsafe
   ArchiveProblem.Unreadable -> unreadable
   ArchiveProblem.NoApp -> noApp
+  ArchiveProblem.RarProtected -> rarProtected
+  ArchiveProblem.Conflict -> conflict
 }
 
 /** Il nome di un formato quando la lettura non ne dà uno più preciso. */

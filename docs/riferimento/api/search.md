@@ -70,7 +70,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun apply(sourceId: String, changes: FluidSearchChanges): Unit` — Applica un pezzo di modifiche di una sorgente e ne salva il segno, **nella stessa transazione** (F8.22, «l'aggiornamento a pezzi»): o tutto o niente. [sourceId] distingue le sorgenti dello stesso indice.
   - `suspend fun cursor(sourceId: String): String?` — Il segno da cui riprende la sorgente [sourceId] (null: da capo).
   - `suspend fun search(text: String, limit: Int = 50): FluidSearchResults` — Cerca [text] (scorciatoia di [search] con una [FluidSearchQuery]).
-  - `suspend fun search(query: FluidSearchQuery): FluidSearchResults` — Cerca: per parole e, con [FluidSearchQuery.meaning], per significato.
+  - `suspend fun search(query: FluidSearchQuery): FluidSearchResults` — Cerca: per parole e, con [FluidSearchQuery.meaning], per significato. I filtri della domanda (tipi, data, dimensione, metadati) li applica la query sull'indice, **prima** dell'ordine, di [FluidSearchQuery.offset] e del limite (F8.30): [FluidSearchResults.total] conta i risultati filtrati, tutti.
   - `suspend fun completions(prefix: String, limit: Int = 5): List<String>` — Le parole dell'indice che cominciano con [prefix], dalla piu' frequente: per i suggerimenti mentre si scrive.
   - `suspend fun count(): Int` — Quanti documenti ci sono.
   - `suspend fun stats(): Stats` — Le misure dell'indice: documenti, parole del vocabolario, vettori e byte sul disco.
@@ -138,15 +138,16 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `companion object`
     - `const val MaxFields: Int` — Quante colonne puo' avere l'indice (FTS4 ne regge molte di piu'; un indice dell'app ne ha da 2 a 6).
     - `fun titleAndBody(name: String, version: Int = 1): FluidSearchSchema` — Lo schema piu' comune: titolo (peso 3) e testo.
-- `data class FluidSearchDocument(val id: String, val fields: Map<String, String>, val kind: String = "", val timestamp: Long? = null, val boost: Float = 1f, val link: String? = null)` — Un documento dell'indice: una nota, un messaggio, una comunicazione, una foto con la sua descrizione. Sostituisce quello con lo stesso [id] (come `CSSearchableItem.uniqueIdentifier`).
+- `data class FluidSearchDocument(val id: String, val fields: Map<String, String>, val kind: String = "", val timestamp: Long? = null, val boost: Float = 1f, val link: String? = null, val size: Long? = null, val attributes: Map<String, Set<String>> = emptyMap())` — Un documento dell'indice: una nota, un messaggio, una comunicazione, una foto con la sua descrizione. Sostituisce quello con lo stesso [id] (come `CSSearchableItem.uniqueIdentifier`).
   - `operator fun get(name: String): String` — Il testo del campo [name], vuoto se manca.
-- `data class FluidSearchQuery(val text: String, val kinds: Set<String> = emptySet(), val limit: Int = 50, val typos: Boolean = true, val meaning: FloatArray? = null, val includeSensitive: Boolean = true)` — Una domanda all'indice.
+- `data class FluidSearchQuery(val text: String, val kinds: Set<String> = emptySet(), val limit: Int = 50, val typos: Boolean = true, val meaning: FloatArray? = null, val includeSensitive: Boolean = true, val time: LongRange? = null, val size: LongRange? = null, val attributes: Map<String, Set<String>> = emptyMap(), val offset: Int = 0)` — Una domanda all'indice.
   - `companion object`
     - `const val MaxLimit: Int` — Il tetto di [limit].
 - `data class FluidSearchSnippet(val text: String, val highlights: List<IntRange> = emptyList())` — Un pezzo di testo con le parole trovate: [highlights] sono gli intervalli (inclusivi) dentro [text] da mettere in evidenza. Un pezzo tagliato comincia o finisce con «…».
   - `val highlighted: List<String> get()` — Le parole evidenziate, nell'ordine.
-- `data class FluidSearchHit(val id: String, val kind: String, val score: Float, val title: FluidSearchSnippet?, val snippet: FluidSearchSnippet?, val fields: Map<String, String>, val timestamp: Long?, val link: String?, val byWords: Boolean = true, val byMeaning: Boolean = false, val similarity: Float? = null)` — Un risultato.
-- `data class FluidSearchResults(val query: String, val hits: List<FluidSearchHit>, val total: Int, val corrected: String? = null, val tookMillis: Long = 0, val meaning: Boolean = false)` — La risposta a una domanda.
+- `data class FluidSearchHit(val id: String, val kind: String, val score: Float, val title: FluidSearchSnippet?, val snippet: FluidSearchSnippet?, val fields: Map<String, String>, val timestamp: Long?, val link: String?, val byWords: Boolean = true, val byMeaning: Boolean = false, val similarity: Float? = null, val size: Long? = null, val attributes: Map<String, Set<String>> = emptyMap())` — Un risultato.
+- `data class FluidSearchResults(val query: String, val hits: List<FluidSearchHit>, val total: Int, val corrected: String? = null, val tookMillis: Long = 0, val meaning: Boolean = false, val offset: Int = 0)` — La risposta a una domanda.
+  - `val hasMore: Boolean get()` — F8.30 · Vero se dopo questa pagina ci sono altri risultati: la prossima parte da `offset + hits.size`.
   - `val byKind: List<Pair<String, List<FluidSearchHit>>>` — I risultati divisi per tipo, nell'ordine in cui compare il primo di ogni tipo.
   - `companion object`
     - `val Empty: FluidSearchResults` — Nessuna domanda: niente risultati.

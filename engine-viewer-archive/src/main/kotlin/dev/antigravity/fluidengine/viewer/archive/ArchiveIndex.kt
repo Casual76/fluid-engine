@@ -119,6 +119,8 @@ internal class ArchiveTree(items: List<ArchiveItem>) {
    * in un disco che non le distingue) o è anche quello di una cartella: estrarne uno cancellerebbe l'altro.
    */
   val ambiguous: List<ArchiveItem>
+  /** R6-C1 · Gli ordinali di [extractable], per sapere in un passo se una voce si può scegliere ([isExtractable]). */
+  private val offered: Set<Int>
   private val folderBytes = mutableMapOf<String, Long>()
   private val foldersWithUnknownSize = mutableSetOf<String>()
 
@@ -152,9 +154,12 @@ internal class ArchiveTree(items: List<ArchiveItem>) {
       val path = it.path.lowercase(Locale.ROOT)
       it.kind == ArchiveKind.File && path !in folderPaths && ambiguousPaths[path] == 1
     }
-    val offered = extractable.mapTo(HashSet()) { it.ordinal }
+    offered = extractable.mapTo(HashSet()) { it.ordinal }
     ambiguous = leaves.filter { it.kind == ArchiveKind.File && it.ordinal !in offered }
   }
+
+  /** [item] è fra le voci che si estraggono ([extractable]). */
+  fun isExtractable(item: ArchiveItem): Boolean = item.ordinal >= 0 && item.ordinal in offered
 
   fun children(path: String): List<ArchiveItem> = children[path].orEmpty()
   fun bytesIn(path: String): Long? = folderBytes[path]?.takeUnless { path in foldersWithUnknownSize }

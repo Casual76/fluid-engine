@@ -97,11 +97,15 @@ class FluidGlassSizeTest {
   }
 
   @Test
-  fun buttonSizeLargeIs50DpForASheet() {
-    // MyCloud: "l'engine Medium e' 42 dp". Per un foglio c'e' Large, e questo lo tiene fermo.
-    assertEquals(50.dp, FluidButtonDefaults.height(FluidButtonSize.Large))
-    assertEquals(42.dp, FluidButtonDefaults.height(FluidButtonSize.Medium))
-    assertEquals(32.dp, FluidButtonDefaults.height(FluidButtonSize.Small))
+  fun buttonSizesHaveTheGlassHeights() {
+    // R6 C4b (scelta di Alessio del 30/11): il pieno e il vetro della stessa taglia sono alti uguali, come `controlSize` di
+    // SwiftUI. Prima 50, 42 e 32 dp (MyCloud: "l'engine Medium e' 42 dp"); per un foglio c'e' sempre Large.
+    assertEquals(54.dp, FluidButtonDefaults.height(FluidButtonSize.Large))
+    assertEquals(48.dp, FluidButtonDefaults.height(FluidButtonSize.Medium))
+    assertEquals(40.dp, FluidButtonDefaults.height(FluidButtonSize.Small))
+    for (size in FluidGlassSize.entries) {
+      assertEquals("$size", size.buttonHeight, FluidButtonDefaults.height(FluidButtonDefaults.sizeFor(size)))
+    }
     assertTrue(
       FluidButtonDefaults.horizontalPadding(FluidButtonSize.Large) >
         FluidButtonDefaults.horizontalPadding(FluidButtonSize.Medium),

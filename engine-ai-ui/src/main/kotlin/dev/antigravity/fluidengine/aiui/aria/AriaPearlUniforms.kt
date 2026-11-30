@@ -48,6 +48,9 @@ internal class AriaPearlUniforms {
   var filoWidth: Float = 0f; private set
   var filo: Float = 0f; private set
   var alone: Float = 0f; private set
+
+  /** Quanto sono bianchi e pieni i pezzi accesi: `uSolid` (uno in «finito» da piccola, zero altrove). */
+  var solid: Float = 0f; private set
   var refraction: Float = 0f; private set
   var magnify: Float = 0f; private set
   var dispersion: Float = 0f; private set
@@ -121,6 +124,7 @@ internal class AriaPearlUniforms {
     filoWidth = AriaPearlOptics.filoPixels(optics.filoWidth, density)
     filo = optics.filo
     alone = optics.alone
+    solid = min(1f, max(0f, sim.white))
     refraction = optics.refraction
     magnify = optics.magnify
     dispersion = optics.dispersion

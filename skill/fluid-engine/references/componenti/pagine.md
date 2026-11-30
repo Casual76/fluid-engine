@@ -695,7 +695,11 @@ FluidTabPages(selected = route) { key ->
   una pagina aperta dentro un'altra; fra schede alla radice il cambio resta in un fotogramma. Col movimento ridotto
   sempre in un fotogramma. Della pagina che esce si disegna solo la striscia che quella in arrivo non copre ancora, e la
   sua dissolvenza va su ogni disegno (`CompositingStrategy.ModulateAlpha`), non in uno strato grande quanto lo schermo
-  (M5b: prima ogni fotogramma del passo disegnava due pagine intere). I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
+  (M5b: prima ogni fotogramma del passo disegnava due pagine intere). Sotto una chrome che rifrange le pagine (la tab bar che
+  prende `activeBackdrop`), come il cambio in un fotogramma anche il passo comincia dal fotogramma dopo il tocco, insieme
+  al vetro della barra che rifrange la pagina nuova (R6-C3, il sospetto di Sol nella review R6 W3): fino alla R6-C3 la
+  pagina nuova si vedeva al suo 13% dal fotogramma del tocco con sotto il vetro della barra la pagina di prima. Senza
+  chrome non c'è un vetro da aspettare, e il passo parte subito come prima. I primi tre passi hanno il tetto del piano (`PlaneFirstStepMillis`): alla prima visita, la
   pagina che si costruisce da zero non fa saltare il passo.
 - Lo stato salvabile (`rememberSaveable`) delle chiavi che stanno in un `Bundle` sopravvive alla ricreazione
   dell'attività; le altre chiavi tengono lo stato finché sono composte. **A una condizione** (R10-A): la chiave deve avere
@@ -750,7 +754,8 @@ Tutto in `ui/theme/RouteMotion.kt` e `ui/theme/Motion.kt`. Questa e' la tabella 
 | tubatura dell'origine del tocco in `savedStateHandle` (crescita dal punto toccato) | a carico dell'app | `transition = FluidPageTransition.Expand` |
 
 Non sono deprecati e restano utili: `LocalFluidRouteFront` (chi e' davanti: lo forniscono l'host e `FluidPaneScaffold`; chi disegna chrome sopra le pagine lo legge), `LocalRouteMotionSignals`/`RouteMotionSignals.glassQuality`
-(il vetro che scende a `FluidGlassQuality.ScrollingFloor` per 40 ms a ogni timbro di movimento; dalla 4.0 non la riga dei tasti della barra ancorata, che resta a qualità piena: [pagine-back-e-barra.md](pagine-back-e-barra.md)) e `FluidMotionScheme` in `Motion.kt`.
+(il vetro che scende a `FluidGlassQuality.ScrollingFloor` per 40 ms a ogni timbro di movimento e risale con la rampa della
+posa, dalla R6-C3; dalla 4.0 non la riga dei tasti della barra ancorata, che resta a qualità piena: [pagine-back-e-barra.md](pagine-back-e-barra.md)) e `FluidMotionScheme` in `Motion.kt`.
 `FluidMotionScheme` non e' una cosa delle pagine: e' il `MotionScheme` che `FluidTheme` passa a Material 3 (`defaultSpatialSpec` = `FluidMotion.standard()`, `fastSpatialSpec` = `snappy()`, `slowSpatialSpec` = `smooth()`, `defaultEffectsSpec` = `snappy()`, `fastEffectsSpec` = `instant()`, `slowEffectsSpec` = `smooth()`),
 cosi' switch, chip e fogli di Material si muovono sulle stesse molle della chrome custom; non c'e' niente da sostituire.
 `FluidTouchOriginState`/`rememberFluidTouchOrigin`/`fluidTouchOriginTracker`/`MotionOrigin` (l'origine del tocco della vecchia crescita) restano pubblici e non deprecati, ma nel codice dell'engine non li legge piu' nessuno: l'host registra il punto toccato da solo.

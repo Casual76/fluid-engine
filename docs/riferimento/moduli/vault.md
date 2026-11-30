@@ -160,6 +160,10 @@ PdfRenderer(descriptor).use { … }
   secondo. Un video che scorre tiene aperta la sezione; un visore fermo per più di `relockAfter` no.
 - **Il file letto è quello dell'apertura**: una `write` intanto mette il nuovo al suo posto e la lettura aperta continua a
   vedere il vecchio finché non si chiude. `delete` lo stesso.
+- **Un'apertura annullata non lascia niente aperto** (R6-C1): se chi chiede `openChannel()`, `openInputStream()` o
+  `openFileDescriptor()` viene annullato mentre il canale (o il descrittore) torna dal filo della cassaforte (si esce dal
+  visore, si cambia file), il canale si chiude ed esce dal registro della sezione, con la chiave del file e il pezzo in
+  chiaro. Prima restava aperto fino alla chiusura della sezione.
 - **Il descrittore** è `StorageManager.openProxyFileDescriptor` (Android 8, AppFuse): chi lo riceve vede un file normale,
   ricercabile e di sola lettura, e i byte si decifrano quando li chiede. Le letture arrivano su un filo della cassaforte,
   **uno per descrittore**: chi legge può stare anche sul thread principale. Riaprirlo per percorso (`/proc/self/fd/N`)
@@ -296,6 +300,9 @@ girava sul filo di chi chiamava). Una scheda della sezione che non si legge (un 
   che non si aprono; la chiusura che ferma canali e flussi e li azzera, a metà di una lettura (finisce al più il pezzo in
   corso) e con un altro filo che legge, la richiusura a tempo (e la lettura che la sposta), il tempo scaduto prima del
   timer, lo schermo spento, `lockAll`, `reset`, e `read { }` che resta com'era.
+- `R6c1VaultCancelTest` (JVM, R6-C1): chi apre è annullato mentre il canale torna dal filo della cassaforte (i due fili
+  fermati a mano): nessuna lettura aperta resta nel registro della sezione. Il passaggio fra il canale e il descrittore
+  (`openFileDescriptor`) ha la stessa guardia ma vuole AppFuse: si guarda sul dispositivo.
 - `engine-vault/src/androidTest` (emulatore, F8.32, `:engine-vault:connectedDebugAndroidTest`, col Keystore vero):
   `VaultFileDescriptorDeviceTest` apre il descrittore col `PdfRenderer` (sei pagine all'indietro, uguali a quelle dal
   file in chiaro), con `MediaExtractor` (ogni campione uguale), `MediaMetadataRetriever` (un fotogramma uguale) e

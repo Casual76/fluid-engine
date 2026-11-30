@@ -378,7 +378,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `data class Refused(val error: AiAssistError) : AiAssistStart`
 - `data class AiAssistFileUse(val form: String, val pages: AiAssistPageRange? = null, val chars: Int? = null, val ofChars: Int? = null, val type: String? = null)` — Cosa Aria ha avuto del file in una domanda (l'evento `attachment used`, la riga piccola della card): la forma e la parte data al modello, le pagine di un PDF o i caratteri ([chars] di [ofChars]) di un testo.
 - `data class AiAssistChatInfo(val exists: Boolean, val filePresent: Boolean = false, val fileUntilMillis: Long? = null, val questions: Int = 0, val lastAtMillis: Long? = null, val last: AiAssistChatLast? = null, val error: AiAssistError? = null)` — Una chat dei file come la vede l'app proprietaria (`assist_chat`, § 8.4 e § 13): se c'e', se la copia del file c'e' ancora ([filePresent]) e fino a quando ([fileUntilMillis]), quante domande, l'ultima e la sua risposta ([last]: per far ricomparire la risposta nel visore riaperto dopo che l'app e' morta, UX-153).
-- `data class AiAssistChatLast(val question: String, val answer: String, val outcome: String)` — L'ultima domanda di una chat, con la sua risposta e l'esito (`done` o il codice dell'errore).
+- `data class AiAssistChatLast(val question: String, val answer: String, val outcome: String, val requestId: String? = null)` — L'ultima domanda di una chat, con la sua risposta e l'esito (`done` o il codice dell'errore).
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistHost.kt`
 

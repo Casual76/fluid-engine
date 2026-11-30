@@ -88,22 +88,41 @@ tocco non è suo: chi la vuole toccabile le mette attorno il suo tasto, con la s
 
 | stato | cosa dice | la sagoma | da piccola |
 |---|---|---|---|
-| `Idle` | Aria c'è, tranquilla | la goccia grande e la piccola in alto a destra. Respira, e ogni sei secondi e mezzo un gesto: batte le ciglia, le batte due volte, la piccola si tuffa e riesce, uno sguardo in su | ferma fra un gesto e l'altro |
+| `Idle` | Aria c'è, tranquilla | la goccia grande e la piccola in alto a destra. Respira, e ogni sei secondi e mezzo un gesto: batte le ciglia, le batte due volte, la piccola si tuffa e riesce, uno sguardo in su | ferma fra un gesto e l'altro; dove il vetro è al gradino più alto respira piano anche lei (F9.15c, «Il respiro segue il gradino del vetro») |
 | `Listening` | ti sta sentendo | cinque colonne che salgono con la voce; nel silenzio si fondono in una pastiglia | tre colonne |
 | `Thinking` | sta ragionando | la grande si stringe e tre gocce le girano attorno, ognuna col suo passo | due gocce |
 | `UsingTools` | cerca o fa qualcosa nell'app | tre gocce lavorano a turno, una si gonfia e si accende; la piccola fa la spola | senza la spola |
 | `Answering` | sta scrivendo | righe che si scrivono da sinistra a destra e salgono; la piccola è la punta della penna | le stesse, più piene |
-| `Done` | la risposta è pronta | le gocce tornano a casa una alla volta, la grande si gonfia e lampeggia a ogni arrivo, fa un rimbalzo; la piccola esce per ultima e **resta accesa**. Poi un cerchio parte dalla piccola, tre volte | la piccola è più grossa e accesa del tutto; un lampo netto all'uscita; al posto del cerchio la piccola batte |
+| `Done` | la risposta è pronta | le gocce tornano a casa una alla volta, la grande si gonfia e lampeggia a ogni arrivo, fa un rimbalzo; la piccola esce per ultima e **resta accesa**. Poi un cerchio parte dalla piccola, tre volte | la grande si fa più piccola e si scosta; la piccola è **bianca piena, con un anello fermo attorno**; un lampo netto all'uscita; al posto del cerchio la piccola e il suo anello battono |
 | `Error` | qualcosa non è andato | fa di no come gelatina, la piccola resta indietro e scivola in basso; poi **rossa e a testa bassa**, con un piccolo no, tre volte | lo stesso gesto |
 
 `AssistantState.ariaState()`: l'ascolto è `Listening`; la trascrizione, il router, l'attesa di un limite, il cambio di
 servizio e il giro dei tool con la chiave `thinking` sono `Thinking`; ogni altro giro dei tool è `UsingTools`; poi
 `Answering`, `Done`, `Failed` → `Error`. `AwaitingConfirmation` è `Idle` apposta: lì Aria non lavora, aspetta chi la usa.
 
-**«Finito» da piccola: i ritocchi.** Nel prototipo, a 20–24 dp, «Ritorno» era troppo vicino al riposo: il cerchio che
-parte dalla piccola a quella misura non si vede. Solo per la taglia piccola: la goccia piccola è più grossa (0,27 unità
-contro 0,235) e accesa del tutto; quando esce tutta la Perla fa un lampo; e ogni due secondi e mezzo, al posto del
-cerchio, la piccola batte e la Perla si accende un poco.
+**«Finito» da piccola: un segno che si legge da fermo (F9.15c).** Nel prototipo, a 20–24 dp, «Ritorno» era troppo
+vicino al riposo: il cerchio che parte dalla piccola a quella misura non si vede. F9.15 aveva ingrossato e acceso la
+goccia piccola, ma da ferma (con «Riduci movimento», o dopo i tre battiti) sul chiaro restava un lilla pallido: si
+capiva solo dal battito. Scelta di Alessio del 30 novembre 2026: un segno fermo, che si legga da solo. Solo per la
+taglia piccola (fino a 26 dp):
+
+- la goccia piccola è **bianca piena**: `AriaPearlSim.white` va a uno, e nel corpo della goccia l'uniform `uSolid`
+  porta la luce fino al bianco e fin quasi al bordo. Sul chiaro il bordo resta della tinta: un disco tutto bianco su
+  un fondo chiaro non si vedrebbe;
+- attorno ha **un anello fermo**, della tinta della goccia, con un vuoto in mezzo: è un pezzo col foro (raggio 0,45,
+  spesso 0,15; la goccia bianca è 0,20), con lo stesso centro;
+- la goccia grande si fa più piccola (0,52 invece di 0,60) e si scosta in basso a sinistra, così non tocca l'anello;
+- dove c'è movimento il resto è quello di prima: il lampo all'uscita, l'anello che si apre in quattro decimi di
+  secondo, e i tre battiti (la goccia bianca e l'anello insieme, ogni due secondi e sei decimi). Poi ferma.
+
+Misurato sui pixel resi dallo shader vero, sul PC (`strumenti/tavola_finito.py` della sessione `aria-identita`, la
+posa ferma a densità 3): **sul chiaro** l'anello sta a 3,9:1 col fondo a 24 dp e a 3,3:1 a 20 dp, e il bordo della
+goccia bianca a 2,3:1; il lilla acceso di F9.15 stava a 2,4–2,5:1, e non c'era altro. Sul chiaro il cuore bianco non
+stacca dal fondo (1,1:1): lì il segno lo fanno l'anello e il bordo, non il bianco. **Sullo scuro** l'anello sta a
+7,9:1 a 24 dp e a 8,6:1 a 20 dp, e il cuore bianco a 16,4:1 (la goccia accesa di prima a 12,4–12,6:1). Da ferma
+la sagoma cambia rispetto al riposo per almeno un quinto della sua area (in F9.15 per il 4%, 60 caselle su 1392): si
+riconosce anche senza i colori.
+Da media e da grande «finito» non cambia: lì il cerchio che parte dalla piccola si vede.
 
 **I segnali tornano tre volte, poi basta.** Nel prototipo il cerchio di «finito» e il piccolo no di «errore» tornavano
 per sempre. Una risposta può restare non letta per minuti: un segno che si muove per sempre terrebbe sveglia la Perla
@@ -155,9 +174,36 @@ Perla resta ferma: accesa in «finito», rossa e a testa bassa in «errore». Il
 | le luci | filo, alone, riflesso, falce | più semplici | il filo e un riflesso |
 | luce che passa e alone | quelli scelti | ridotti | quasi spenti (tre decimi), senza alone |
 | i pezzi | fino a cinque | come da grande | tre colonne, due gocce in orbita, la Squadra senza la spola |
-| a riposo | respira piano, a trenta fotogrammi al secondo | ferma fra un gesto e l'altro | ferma fra un gesto e l'altro |
+| a riposo | respira piano, a trenta fotogrammi al secondo | respira piano dove il vetro è al gradino più alto; se no ferma fra un gesto e l'altro | come da media |
 
 Cambiare `size` non fa un taglio: la taglia cambia solo i bersagli, e i pezzi in più si fondono nella goccia.
+
+### Il respiro segue il gradino del vetro (F9.15c)
+
+Scelta di Alessio del 30 novembre 2026: a riposo, da media e da piccola, il respiro «dipende dal livello grafico
+automatico». Il livello è quello che il vetro calcola già per la sua finestra (la scala automatica di F7.26,
+[vetro.md](../componenti/vetro.md)): non ce n'è uno nuovo.
+
+| la finestra | grande | media e piccola |
+|---|---|---|
+| vetro `Pieno` | respira | **respira** |
+| vetro `Ridotto` o `Protetto`: il dispositivo fatica, è caldo, ha poca memoria, o non è fra quelli che partono dal gradino alto | respira | ferma fra un gesto e l'altro |
+| risparmio energetico acceso (il vetro scende a `Ridotto`) | respira | ferma fra un gesto e l'altro |
+| «Riduci movimento», `animated = false`, una Perla che non è la prima della pagina | ferma | ferma |
+
+- **La porta è `rememberFluidGlassAmbient()`**, nuova in `engine-ui` (`FluidGlassAmbient`): `allowed` è il permesso,
+  uno stato di Compose. Quando la scala del vetro scende la Perla si posa e dorme; quando risale riprende a respirare.
+  Non legge niente di suo: il risparmio energetico e il calore li ascolta già il vetro, e lo fanno scendere a
+  `Ridotto`. Venti Perle in una pagina non registrano niente venti volte.
+- **Solo a riposo.** In «finito», da media e da piccola, la Perla non respira su nessun gradino: il segnale torna tre
+  volte e poi è ferma, com'era. Da grande resta tutto com'era, anche il respiro in «finito».
+- **I passi del respiro sono vita d'ambiente.** Trenta passi al secondo, per l'ascolto dei fotogrammi del vetro,
+  sarebbero un moto della finestra: finché Aria è sullo schermo la finestra risulterebbe «in moto» e la politica del
+  vetro voterebbe quei fotogrammi. Ogni passo calmo si segna con `FluidGlassAmbient.markFrame`, come fa lo sfondo vivo
+  (C8b). Vale anche per la Perla grande, che respirava già e fino a F9.15b non li segnava. I passi a ogni fotogramma
+  (un gesto, un passaggio, Aria che lavora) non si segnano: sono moto vero, come ogni animazione.
+- **Per guardarlo su un dispositivo solo**: `FluidGlassDiagnostics.simulateAmbient(context, false)` toglie il permesso
+  (solo build di debug e di misura); nella galleria è l'interruttore «Gradino basso (prova)» della scena della Perla.
 
 ## Il costo
 
@@ -174,7 +220,8 @@ entra, e non si rilegge né mentre lei si muove né quando scorre insieme al suo
 | quando | cosa chiede |
 |---|---|
 | mentre lavora (ascolta, pensa, strumenti, risponde) | un fotogramma dopo l'altro |
-| a riposo, piccola o media | niente fra un gesto e l'altro: sveglia un secondo e mezzo ogni sei e mezzo |
+| a riposo, piccola o media, dove il vetro non è al gradino più alto | niente fra un gesto e l'altro: sveglia un secondo e mezzo ogni sei e mezzo |
+| a riposo, piccola o media, col vetro al gradino più alto (F9.15c) | il respiro, come da grande: trenta fotogrammi al secondo fra un gesto e l'altro |
 | a riposo, grande | il respiro, a trenta fotogrammi al secondo (28 ms di attesa più il fotogramma dopo: trenta a 60, a 90 e a 120 Hz) |
 | in «finito» e in «errore» | l'arrivo, poi tre segnali; poi niente (da grande, in «finito», resta il respiro) |
 | non animata, o con «Riduci movimento» | mai un fotogramma |
@@ -185,6 +232,23 @@ Quanti fotogrammi chiede in un minuto su uno schermo a 120 Hz, dalla simulazione
 mentre lavora tutti; a riposo da grande il 42% (il respiro più i gesti), da media e da piccola il 23%; in «finito» da
 grande il 30%, da media e da piccola l'8%; in «errore» l'8%. Un passo della simulazione più i numeri per gli shader
 dura 2–3 microsecondi su un PC: il costo vero è il disegno, e quello su un telefono non è misurato.
+
+**Quanto costa il respiro da media e da piccola (F9.15c).** Dove respirano, a riposo chiedono 37 fotogrammi al secondo
+su uno schermo a 60 Hz invece di 14, 44 invece di 21 a 90 Hz, 50 invece di 27 a 120 Hz: i ventitré in più sono il
+respiro (trenta al secondo per cinque secondi su sei e mezzo), il resto sono i gesti, che c'erano già. Misurato col banco dei bilanci
+(`F9p15cBreathCostTest`: due secondi di posa a riposo, 125 fotogrammi da 16 ms, lontano dal gesto), sul gradino alto:
+
+- **da piccola (24 dp)**: 45 passi, 90 registrazioni (due a passo: lo strato della goccia e la vista radice di Compose),
+  nessun nodo del vetro, nessun filtro, nessuna cattura, nessuna fabbrica;
+- **da media (36 dp)**: 45 passi, 180 registrazioni (quattro a passo: tre strati, quelli della goccia e della lente, e
+  la vista radice) e 135 filtri (tre a passo: la lente rifà la sua catena), nessuna cattura e nessuna fabbrica, gli
+  stessi nodi e layer del vetro di quando dorme (uno e due: la lente);
+- tutti e 45 i passi sono segnati come vita d'ambiente e arrivano nella lista della finestra;
+- sul gradino basso, negli stessi due secondi: zero passi, zero registrazioni, zero filtri.
+
+Niente ricompone, e chi sta accanto alla Perla non si ridisegna (`FluidAriaMarkTest`). **Il costo sulla GPU di un
+telefono non è misurato.** E uno schermo che a pagina ferma abbassa la sua frequenza, con una goccia che respira in
+vista, fermo non è più: da guardare sul dispositivo.
 
 - **Da piccola non legge lo sfondo**: nessun nodo del vetro, nessuna cattura, nessun filtro. Resta lo strato della goccia.
 - **Dipinge solo il riquadro dei pezzi** più quello che posa fuori, non tutto il margine.
@@ -209,7 +273,8 @@ dura 2–3 microsecondi su un PC: il costo vero è il disegno, e quello su un te
   «Aria», e il nome non si annuncia da solo. Dove accanto c'è già un testo che dice lo stato, `announce = false`: se no
   lo si sente due volte.
 - **«Riduci movimento».** Una posa ferma per stato, quella in cui la sagoma si legge meglio; i cambi di stato restano,
-  senza animazione. È la stessa posa di `animated = false`.
+  senza animazione. È la stessa posa di `animated = false`. Niente respiro, su nessun gradino. «Finito» da piccola è
+  la goccia bianca con l'anello (F9.15c): si legge senza movimento, e non solo dal colore, perché cambia la sagoma.
 - **«Riduci trasparenza» e contrasto alto.** La goccia non piega più lo sfondo e la tinta copre quasi tutto.
 - **Il lato chiaro o scuro sfuma** (F9.15b). La tinta della goccia dipende da quanto è chiaro ciò che ha dietro: il
   lato del vetro su cui sta (misurato, dentro una pillola o un tasto di vetro), o quello del tema. Quando quel lato
@@ -225,7 +290,9 @@ sonda del vetro, `FluidGlassPearl.bodyUsable`, una prova per processo): le stess
 vetro. Ogni pezzo è il suo cerchio, il suo ovale o la sua capsula, tutti riempiti dallo stesso gradiente dei tre toni;
 i pezzi accesi sono schiariti. Niente ponti fra le gocce, niente lente, niente ombra. È la stessa regola del vetro
 `Classic`. In una build di debug segue il livello di API simulato del vetro (`FluidGlassDiagnostics.simulateApiLevel`).
-Se il compilatore rifiuta solo la lente, la goccia resta di vetro, senza rifrazione.
+Se il compilatore rifiuta solo la lente, la goccia resta di vetro, senza rifrazione. Un pezzo col foro è un anello
+vero (F9.15c: l'anello di «finito» da piccola), e la goccia bianca è schiarita fin quasi al bianco, col bordo della
+tinta sul chiaro.
 
 **Un pezzo quasi tondo è un ovale** (F9.15b). Nello shader un pezzo più largo che alto si legge come una goccia, perché
 il bordo ha la sua fascia, il suo filo e la sua onda. A sagome piene lo stesso pezzo, disegnato come capsula, ha due
@@ -265,9 +332,18 @@ quadrato arrotondato. Lo strato davanti si rifà con `strumenti/icona.py` della 
   compila sul PC (`glassbench.py check`).
 - **Nella galleria** (`F9p15AriaUiTest`, e `F8BalanceTest` col frammento `f9p15.bilancio`): le tre scene di «Elementi
   nuovi» e il loro bilancio del vetro.
+- **F9.15c.** `AriaPearlSimTest`: la goccia bianca piena e l'anello fermo di «finito» da piccola, che
+  arrivano sfumando e battono insieme, e la sagoma ferma diversa dal riposo; il respiro da media e da piccola col
+  permesso, e mai in «finito». `FluidAriaMarkTest`: il respiro per gradino coi suoi passi segnati, anche da grande;
+  nessun segno mentre Aria lavora; «Riduci movimento»; nessuna ricomposizione e nessun ridisegno del vicino; l'anello
+  nel ripiego a sagome. `FluidGlassAmbientTest` (`engine-ui`): la regola del permesso. Nella galleria
+  `F9p15AriaUiTest` (l'interruttore «Gradino basso (prova)») e `F9p15cBreathCostTest` (il costo, col banco dei
+  bilanci).
 - **Sul PC, con lo shader vero**: le tavole e i video della consegna sono resi con skia dalle due sorgenti AGSL e dalle
   pose della simulazione (`strumenti/` della sessione). È lo stesso compilatore di Android, ma non è un telefono.
-- **Non verificato:** niente di tutto questo è stato visto su un dispositivo. Il costo sulla GPU di un telefono, la
+- **Non verificato:** niente di tutto questo è stato visto su un dispositivo. Il respiro da media e da piccola sul
+  gradino alto e quanto pesa su una GPU vera, la goccia bianca con l'anello su uno schermo vero (i contrasti sono
+  misurati sui pixel resi al PC), il gradino che scende mentre la Perla respira. Il costo sulla GPU di un telefono, la
   compilazione dei due programmi al primo fotogramma e quanto la toglie il riscaldamento, la Perla dentro una barra
   che scorre, la sfumatura del lato sopra un vetro che gira davvero: da misurare e da guardare sul tablet. I due passi
   di riscaldamento nuovi (un pennello a shader e una lente fuori schermo) seguono quelli delle altre famiglie, ma il
@@ -280,5 +356,6 @@ quadrato arrotondato. Lo strato davanti si rifà con `strumenti/icona.py` della 
 `FluidAriaState.kt` e `FluidAriaAssistant.kt` (gli stati), `AriaPearlSim.kt` (pose e molle), `AriaPearlOptics.kt` e
 `AriaPearlUniforms.kt` (i numeri della materia), `AriaPearlPainter.kt` (il disegno e il ripiego), `AriaPearl.kt` (il
 ciclo e la regola dell'unica Perla). Le due sorgenti AGSL e la loro porta sono in `engine-ui`:
-`ui/glass/field/GlassPearlShaders.kt` e `ui/fluid/FluidGlassPearl.kt`. Le scene: `sample/.../novita/F9p15Scenes.kt`. Il
+`ui/glass/field/GlassPearlShaders.kt` e `ui/fluid/FluidGlassPearl.kt`; il permesso del respiro in
+`ui/fluid/FluidGlassAmbient.kt`. Le scene: `sample/.../novita/F9p15Scenes.kt`. Il
 catalogo delle firme: [../api/ai-ui.md](../api/ai-ui.md).

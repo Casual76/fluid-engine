@@ -39,9 +39,18 @@ sorgente e le mostra da sé. Il PDF di questo modulo le ha tutte.
   Riprova.» (anche a TalkBack) e svuota il campo; quella giusta apre le pagine al loro posto e riempie il pannello info. La
   password resta in memoria finché il documento è aperto (serve a riaprirlo dopo che la memoria l'ha chiuso), mai su disco.
 - **Testo vero** (`FluidPageText`, `FluidPageTextSearch`). «Trova» cerca in tutte le pagine (senza badare alle maiuscole); una
-  **presa lunga** seleziona la parola e il dito che resta giù allarga la selezione; due maniglie la spostano; sopra,
-  «Copia» e «Seleziona tutto»; un tocco altrove la toglie. TalkBack legge il testo della pagina e ha «Copia il testo della
-  pagina». In «•••» «Copia il testo» mette tutto il documento negli appunti (fino a 200.000 caratteri).
+  **presa lunga** seleziona la parola e il dito che resta giù allarga la selezione, anche da ingranditi e dopo che la
+  finestra ha cambiato larghezza (R6). **La selezione è quella di «Leggi testo»** (R6, scelta di Alessio del 30/11: un pezzo
+  solo, `FluidTextSelectionMenu` e `drawFluidTextSelectionHandles` in `engine-ui`): le maniglie di iOS (la sbarra col
+  pallino, all'inizio in alto e alla fine in basso), che il dito prende e sposta subito, un carattere alla volta; sopra (o
+  sotto) il menu di vetro con «Copia», «Seleziona tutto» e «Condividi» (il testo scelto alle altre app), nel livello dello
+  schermo del visore, centrato sulla selezione e **almeno 8 dp dentro lo schermo** (si sposta invece di tagliarsi), che
+  segue la selezione mentre le pagine scorrono; un tocco altrove la toglie. TalkBack legge il testo della pagina e ha
+  «Copia il testo della pagina».
+  In «•••» «Copia il testo» mette il testo del documento negli appunti, **fino a 200.000 caratteri**: oltre si taglia lì e
+  lo dice («Il testo è troppo lungo: copiato fino a pagina 74 di 120.»); un PDF senza testo (una scansione) dice «Questo
+  documento non ha testo da copiare.» e lascia gli appunti com'erano (R6). L'avviso è la notifica dell'engine se l'app la
+  monta alla radice (`LocalFluidNotificationHostState`), se no un `Toast`.
 - **Collegamenti** (`FluidPageLinks`). Un collegamento interno porta alla sua pagina; uno esterno lo apre il sistema **solo**
   con `http`, `https`, `mailto` e `tel` (`FluidPageLink.isSafeExternal`): `javascript:`, `intent:`, `file:`, `content:` non
   diventano nemmeno un bersaglio. Anche gli indirizzi scritti nel testo («www.esempio.it») sono toccabili. TalkBack: «Vai a
@@ -87,6 +96,16 @@ il peso (sotto).
 (`pdfium.gradle`); le classi Kotlin dell'AAR no (Kotlin 2.4 contro la 2.2 dell'engine, compileSdk 37 contro 36, Guava): le
 dichiarazioni native che la libreria registra in `JNI_OnLoad` stanno copiate, uguali, in `src/main/kotlin/io/legere`
 (Apache-2.0, `LICENSES/PDFium.md`). Niente GPL, niente AGPL (MuPDF è AGPL e resta fuori).
+
+**Le librerie dentro PDFium.** Le quattro `libpdfium.so` sono, byte per byte, la release `chromium/6322` di
+bblanchon/pdfium-binaries (PDFium 124.0.6322.0, del 26/02/2024; senza V8, XFA e Skia), e portano compilate dentro di sé
+FreeType 2.13.2 (FTL), OpenJPEG 2.5.0 (BSD-2-Clause), libjpeg-turbo 2.1.5.1 (IJG, BSD-3-Clause e Zlib), Little CMS 2.15
+(MIT), zlib 1.3.0.1 di Chromium, le proprietà dei caratteri di ICU 73.1 (Unicode-DFS-2016), Abseil e cpu_features
+(Apache-2.0; cpu_features solo nelle due ARM), AGG 2.3 e la libreria C++ di LLVM. `FluidPdfLicenses` le nomina tutte
+(R6 W1, `GalleryLicensesTest`); FreeType e libjpeg-turbo chiedono una frase precisa nei crediti, che sta nell'autore della
+loro riga. libpng e LibTIFF stanno nelle note di quella build ma non nel binario (servono solo a XFA). Le prove lette dal
+binario, le versioni e gli avvisi: `LICENSES/PDFium.md`. Quando si cambia la versione in `pdfium.gradle`, l'elenco si
+rifà sulla build nuova: le release recenti di bblanchon portano altre librerie (simdutf, fast_float).
 
 ## Il processo isolato
 
@@ -144,7 +163,13 @@ val testo = pdf?.text(maxChars = 50_000)                                   // Fl
 ```
 
 Le pagine in ordine, separate da una riga vuota. Un PDF chiuso dalla password dà un testo vuoto; le pagine scansite non hanno
-testo (per quelle «Leggi testo» di `engine-viewer-ocr`). Con `engine-viewer-ocr` la sorgente del visore è avvolta: le
+testo (per quelle «Leggi testo» di `engine-viewer-ocr`).
+
+**Per Aria a pagine** (R6-C2): il modulo dichiara `FluidPdfAriaText` in
+`META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`, e `FluidViewerText.pdf(context, uri, pages,
+maxChars)` di `engine-viewer` lo trova da solo: il testo vero pagina per pagina coi segni («[Pagina 41]»), «Leggi testo»
+solo per le pagine senza testo. L'app non scrive niente. Un PDF chiuso dalla password senza la password giusta non dà testo;
+una pagina che fa cadere il motore diventa `Damaged`, senza far cadere l'app. Con `engine-viewer-ocr` la sorgente del visore è avvolta: le
 capacità passano, ma il cast a `FluidPdfDocument` no; il testo si legge con `FluidPageText` (`pageText(i)`), che vale per
 tutte e due.
 

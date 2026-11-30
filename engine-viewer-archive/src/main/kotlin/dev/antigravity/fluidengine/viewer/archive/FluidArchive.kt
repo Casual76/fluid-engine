@@ -217,6 +217,10 @@ interface FluidArchiveTarget {
      * (anche attraverso un collegamento che c'era già), scrive ogni voce in un file nascosto accanto (`.nome.…part`) e lo
      * rinomina solo alla fine, applica [conflict] a un nome già usato e rimette la data della voce. Un file a metà
      * lasciato da un processo ucciso si toglie alla ripresa, quando la stessa voce si riscrive.
+     *
+     * R6-C1 · Ogni destinazione è un lavoro, e i suoi file a metà sono suoi: due estrazioni nella stessa cartella (anche da
+     * due processi) non si toccano, e con [FluidArchiveConflict.Rename] la seconda voce con lo stesso nome prende il primo
+     * nome libero quando si pubblica («README (2).txt»). Si toglie solo il file a metà che nessun lavoro vivo tiene.
      */
     fun directory(directory: File, conflict: FluidArchiveConflict = FluidArchiveConflict.Rename): FluidArchiveTarget =
       ArchiveDirectoryTarget(directory, conflict)

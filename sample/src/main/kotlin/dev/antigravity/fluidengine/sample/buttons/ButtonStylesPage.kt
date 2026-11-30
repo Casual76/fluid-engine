@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidAmbient
@@ -189,16 +193,42 @@ private fun StylesRow(size: FluidGlassSize, onTap: (String) -> Unit) {
         ) { FluidIcon(FluidIcons.Check, "$name ${size.name}") }
       }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing)) {
-      styles.forEach { (name, style) ->
-        FluidGlassButton(
-          text = name,
-          onClick = { onTap("$name ${size.name}") },
-          modifier = Modifier.weight(1f).testTag("buttons-label-${size.name}-$name"),
-          style = style,
-          sizing = FluidButtonSizing.Flexible,
-          maxLines = 1,
-        )
+    // R6 C4b (Tab S9, testo al 200%): tre tasti flessibili in fila, ciascuno largo un terzo, con `maxLines = 1`: al 200%
+    // «Limpido» ed «Evidenza» prendevano i puntini in ogni taglia. Una parola sola non va a capo senza spezzarsi, e la parola
+    // non si spezza mai (la regola di R10-A per le righe di tasti): quando le tre etichette non stanno in fila, la riga
+    // diventa una colonna di tasti a tutta larghezza, come la scheda di un luogo in Mappe e iOS col testo grande.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+      val measurer = rememberTextMeasurer()
+      val labelStyle = (if (size == FluidGlassSize.Compact) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge)
+        .copy(fontWeight = FontWeight.SemiBold)
+      val each = (maxWidth - FluidMetrics.GlassSpacing * (styles.size - 1)) / styles.size
+      val room = with(LocalDensity.current) { (each - CededLabelMargin * 2).toPx() }
+      val inRow = styles.all { (name, _) -> measurer.measure(name, labelStyle, maxLines = 1, softWrap = false).size.width <= room }
+      if (inRow) {
+        Row(horizontalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing)) {
+          styles.forEach { (name, style) ->
+            FluidGlassButton(
+              text = name,
+              onClick = { onTap("$name ${size.name}") },
+              modifier = Modifier.weight(1f).testTag("buttons-label-${size.name}-$name"),
+              style = style,
+              sizing = FluidButtonSizing.Flexible,
+              maxLines = 1,
+            )
+          }
+        }
+      } else {
+        Column(verticalArrangement = Arrangement.spacedBy(FluidMetrics.GlassSpacing)) {
+          styles.forEach { (name, style) ->
+            FluidGlassButton(
+              text = name,
+              onClick = { onTap("$name ${size.name}") },
+              modifier = Modifier.fillMaxWidth().testTag("buttons-label-${size.name}-$name"),
+              style = style,
+              sizing = FluidButtonSizing.Flexible,
+            )
+          }
+        }
       }
     }
     // R10-A2, una scala sola: il tasto pieno senza taglia segue la riga (Compact piccolo, Regular medio, Large grande).
@@ -232,6 +262,12 @@ private fun SheetContent(onTap: (String) -> Unit, onClose: () -> Unit) {
     FluidGlassButton("Chiudi", onClose, Modifier.testTag("buttons-sheet-close"))
   }
 }
+
+/**
+ * Il margine a cui cede l'etichetta di un tasto di vetro prima dei puntini (R10-A, la curva della capsula: circa 5 dp a
+ * 100%, 10 al 200%): per decidere se le tre etichette di [StylesRow] stanno in fila.
+ */
+private val CededLabelMargin = 10.dp
 
 private const val ExtraSheet = "buttons.sheet"
 

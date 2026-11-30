@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -89,7 +88,7 @@ object FluidComposerAttachmentDefaults {
   /** Quanto si allarga al più il nome di un file, che va a capo su due righe. */
   val FileLabelMaxWidth: Dp = 132.dp
 
-  /** Il cerchio della X sopra una foto, e la X accanto a un file. */
+  /** Il cerchio della X nell'angolo di una foto o di un documento (R6-C1: prima un documento aveva una X nuda accanto al nome). */
   val RemoveDisc: Dp = 22.dp
   val RemoveGlyph: Dp = 14.dp
 
@@ -107,7 +106,7 @@ object FluidComposerAttachmentDefaults {
    */
   val Radius: Dp = FluidComposerTray.FieldRadius - PhotoRemoveOutset
 
-  /** Il velo del cerchio della X sopra una foto: scuro su ogni foto, come in iOS, con la X bianca. */
+  /** Il velo del cerchio della X: scuro su ogni foto e su ogni documento, come in iOS, con la X bianca. */
   val RemoveVeil: Color = Color.Black.copy(alpha = 0.55f)
 }
 
@@ -116,6 +115,12 @@ private val PhotoRemoveInset: Dp = 5.dp
 
 /** L'anteprima di un file sta a 6 dp dal bordo sinistro del riquadro (F6B.16). */
 private val FilePreviewInset: Dp = 6.dp
+
+/**
+ * R6-C1 · A destra del nome di un file, il posto del cerchio della X ([PhotoRemoveInset] + 22 dp) e 4 dp d'aria: il nome,
+ * anche su due righe, non passa sotto il cerchio. Un getter: legge [FluidComposerAttachmentDefaults], come [FilePreviewRadius].
+ */
+private val FileRemoveRoom: Dp get() = PhotoRemoveInset + FluidComposerAttachmentDefaults.RemoveDisc + 4.dp
 
 /**
  * Il raggio dell'anteprima di un file, concentrico al riquadro (F8.34): [FluidComposerAttachmentDefaults.Radius] meno la
@@ -153,12 +158,6 @@ private fun Modifier.photoRemoveRoom(): Modifier = layout { measurable, constrai
   val placeable = measurable.measure(constraints)
   val width = (placeable.width + PhotoRemoveOutset.roundToPx()).coerceIn(constraints.minWidth, constraints.maxWidth)
   layout(width, placeable.height, trayRoomLines()) { placeable.placeRelative(0, 0) }
-}
-
-/** Il riquadro di un file chiede al vassoio lo stesso vetro sopra di sé di una foto ([trayRoomLines]). */
-private fun Modifier.trayRoomAbove(): Modifier = layout { measurable, constraints ->
-  val placeable = measurable.measure(constraints)
-  layout(placeable.width, placeable.height, trayRoomLines()) { placeable.placeRelative(0, 0) }
 }
 
 /**
@@ -221,6 +220,11 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  * vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere 30
  * dp, e va bene). Da destra a sinistra tutto si specchia.
  *
+ * **Un documento ha la stessa X di una foto** (R6-C1, scelta di Alessio del 30/11/2026, come Messaggi di iOS): il cerchio
+ * scuro con la X bianca nell'angolo in alto a destra del riquadro, lo stesso bersaglio da 48 dp che sporge di 16 dp a
+ * destra e sopra, e quindi anche lui 16 dp in più a destra. Il nome si ferma prima del cerchio. Prima un documento aveva
+ * una X nuda in fondo alla riga, col bersaglio dentro il riquadro.
+ *
  * **Quando compare si fa vedere intero** (F6B.16, dopo le riprese sul tablet del 23 novembre 2026): chiede al vassoio
  * che lo tiene di scorrere finché il riquadro, con la sua X e col margine del vassoio attorno (16 dp, F8.34b), sta tutto
  * dentro. In una fila che scorre fino al bordo del vetro (`fluidComposerTrayScroll`) l'ultimo aggiunto si ferma così a
@@ -277,34 +281,45 @@ fun FluidComposerAttachment(
       Box(tile.size(width = fluidComposerPhotoWidth(aspectRatio), height = FluidComposerAttachmentDefaults.Height)) {
         Box(Modifier.matchParentSize(), content = preview)
       }
-      ComposerAttachmentRemove(onRemove, removeDescription,
-        Modifier.align(Alignment.TopEnd).offset(x = PhotoRemoveOutset, y = -PhotoRemoveOutset), touch = CircleShape) {
-        // Il cerchio dov'era (a PhotoRemoveInset dall'angolo della foto): dall'angolo del bersaglio, che sta più in fuori.
+      ComposerAttachmentCornerRemove(onRemove, removeDescription)
+    }
+    // R6-C1, scelta di Alessio del 30/11: un documento ha la stessa X di una foto, come Messaggi di iOS: il cerchio scuro con
+    // la X bianca nell'angolo in alto a destra, e lo stesso bersaglio che sporge (prima una X nuda in fondo alla riga). Il
+    // nome si ferma prima del cerchio ([FileRemoveRoom]).
+    FluidComposerAttachmentStyle.File -> Box(root.photoRemoveRoom().semantics { isTraversalGroup = true }) {
+      Row(tile.padding(start = FilePreviewInset, end = FileRemoveRoom), verticalAlignment = Alignment.CenterVertically) {
         Box(
-          Modifier.padding(top = PhotoRemoveOutset + PhotoRemoveInset, end = PhotoRemoveOutset + PhotoRemoveInset)
-            .size(FluidComposerAttachmentDefaults.RemoveDisc)
-            .background(FluidComposerAttachmentDefaults.RemoveVeil, FluidCapsuleShape),
-          contentAlignment = Alignment.Center,
-        ) { FluidIcon(FluidIcons.Close, null, tint = Color.White, size = FluidComposerAttachmentDefaults.RemoveGlyph) }
+          Modifier.size(FluidComposerAttachmentDefaults.FilePreviewWidth, FluidComposerAttachmentDefaults.FilePreviewHeight)
+            .clip(ContinuousCornerShape(FilePreviewRadius)),
+          content = preview,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+          label, Modifier.widthIn(max = FluidComposerAttachmentDefaults.FileLabelMaxWidth),
+          style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
       }
+      ComposerAttachmentCornerRemove(onRemove, removeDescription)
     }
-    FluidComposerAttachmentStyle.File -> Row(root.trayRoomAbove().then(tile).padding(start = FilePreviewInset, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-      Box(
-        Modifier.size(FluidComposerAttachmentDefaults.FilePreviewWidth, FluidComposerAttachmentDefaults.FilePreviewHeight)
-          .clip(ContinuousCornerShape(FilePreviewRadius)),
-        content = preview,
-      )
-      Spacer(Modifier.width(8.dp))
-      Text(
-        label, Modifier.widthIn(max = FluidComposerAttachmentDefaults.FileLabelMaxWidth),
-        style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
-      )
-      ComposerAttachmentRemove(onRemove, removeDescription, Modifier.fillMaxHeight()) {
-        Box(Modifier.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-          FluidIcon(FluidIcons.Close, null, tint = ink.copy(alpha = 0.7f), size = FluidComposerAttachmentDefaults.RemoveGlyph + 2.dp)
-        }
-      }
-    }
+  }
+}
+
+/**
+ * La X nell'angolo di un allegato (F8.27c per le foto, R6-C1 anche per i documenti): il bersaglio da 48 dp, un cerchio che
+ * sporge di [PhotoRemoveOutset] a destra e sopra, e dentro il cerchio scuro da 22 dp con la X bianca, a [PhotoRemoveInset]
+ * dall'angolo del riquadro. Da destra a sinistra si specchia (`offset` segue la direzione).
+ */
+@Composable
+private fun BoxScope.ComposerAttachmentCornerRemove(onRemove: () -> Unit, description: String) {
+  ComposerAttachmentRemove(onRemove, description,
+    Modifier.align(Alignment.TopEnd).offset(x = PhotoRemoveOutset, y = -PhotoRemoveOutset), touch = CircleShape) {
+    // Il cerchio dov'era (a PhotoRemoveInset dall'angolo del riquadro): dall'angolo del bersaglio, che sta più in fuori.
+    Box(
+      Modifier.padding(top = PhotoRemoveOutset + PhotoRemoveInset, end = PhotoRemoveOutset + PhotoRemoveInset)
+        .size(FluidComposerAttachmentDefaults.RemoveDisc)
+        .background(FluidComposerAttachmentDefaults.RemoveVeil, FluidCapsuleShape),
+      contentAlignment = Alignment.Center,
+    ) { FluidIcon(FluidIcons.Close, null, tint = Color.White, size = FluidComposerAttachmentDefaults.RemoveGlyph) }
   }
 }
 

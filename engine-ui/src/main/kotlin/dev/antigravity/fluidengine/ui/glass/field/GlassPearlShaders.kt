@@ -124,6 +124,9 @@ uniform float2 uW4;"""
  * - `uTint` quanto copre al centro; `uBevel`, `uDome` la fascia del bordo e la sua curva; `uDetail` quanto sono
  *   ricche le luci (da piccola poche); `uFiloW`, `uFilo` il filo di luce, in pixel e in forza; `uAlone` l'alone
  *   dietro il filo; `uEmis` la luce propria sul buio;
+ * - `uSolid` quanto sono **bianchi e pieni** i pezzi accesi, da 0 a 1 (F9.15c). A zero un pezzo acceso è un chiarore
+ *   del colore della goccia (sul chiaro lilla pallido, che stacca poco); a uno è bianco pieno fino quasi al bordo, e
+ *   sul chiaro tiene un bordo del suo colore che lo stacca dal fondo. A zero il conto è quello di prima, alla lettera;
  * - fuori dalla sagoma: `uContact` un'ombra stretta al bordo, `uVeil` un velo largo, `uCast` **la luce che passa** (il
  *   colore della goccia posato dal lato opposto alla luce), `uGlow` l'alone tutto attorno. Ombre e luce cadono dalla
  *   parte opposta a `uLight` e si spostano con lei.
@@ -149,6 +152,7 @@ uniform float uDetail;
 uniform float uFiloW;
 uniform float uFilo;
 uniform float uAlone;
+uniform float uSolid;
 
 half4 main(float2 coord) {
     float2 p = (coord - uCenter) / uUnit;
@@ -201,9 +205,10 @@ $GlassPearlFieldBlock
         filo = clamp(filo * uFilo, 0.0, 1.0);
         body = mix(body, float3(1.0), filo);
         pass *= 1.0 - filo;
-        // Le gocce accese.
-        float lamp = clamp(lit, 0.0, 1.0) * (0.85 - 0.6 * rim);
-        body = mix(body, mix(tone, float3(1.0), 0.80 - 0.5 * uLum), lamp);
+        // Le gocce accese. Con uSolid a zero sono un chiarore del colore della goccia, come sempre; con uSolid a uno
+        // sono bianche piene fino quasi al bordo, e sul chiaro tengono un bordo del loro colore, che le stacca dal fondo.
+        float lamp = clamp(lit * (1.0 + 1.4 * uSolid), 0.0, 1.0) * (0.85 - 0.6 * rim * (1.0 - 0.75 * uSolid)) * (1.0 - uSolid * uLum * smoothstep(0.45, 0.80, x));
+        body = mix(body, mix(tone, float3(1.0), mix(0.80 - 0.5 * uLum, 1.0, uSolid)), lamp);
         pass *= 1.0 - lamp;
     }
     // Fuori dalla sagoma, tutto dalla stessa distanza dal bordo: niente sfocature e niente strati in piu'.

@@ -177,8 +177,16 @@ class RouteMotionSignals internal constructor() {
       1f
     }
 
+  /**
+   * R6-C3 · Quanti timbri sono stati dati: chi aspetta la fine del movimento (la rampa di `FluidGlassQuality`) la conta sui
+   * fotogrammi, senza timbri nuovi per [GlassRelaxHoldMillis], e non sull'orologio di sistema (fermo nelle prove).
+   */
+  internal var stamps: Long = 0L
+    private set
+
   internal fun markMoving() {
     glassRelaxAt = SystemClock.uptimeMillis() + GlassRelaxHoldMillis
+    stamps++
   }
 
   private companion object {

@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -54,6 +55,36 @@ sealed class FluidSheetDetent {
 
   /** Un'altezza fissa del foglio, dal suo bordo alto al fondo dello schermo. */
   data class Height(val height: Dp) : FluidSheetDetent()
+
+  companion object {
+    /**
+     * R6-C3 · Un detent in uno stato salvabile (`rememberSaveable(stateSaver = FluidSheetDetent.Saver)`), come testo:
+     * il **tipo** e il suo valore, non la sua posizione fra i detent. La posizione cambia quando la finestra cambia forma
+     * (ruotando, `Medium` passa sotto un `Height(200.dp)`); il detent resta lui. È come il foglio stesso salva il suo
+     * detent di riposo, e come la mappa di `engine-map` salva quello del suo foglio.
+     */
+    val Saver: Saver<FluidSheetDetent, String> = Saver(
+      save = { fluidSheetDetentKey(it) },
+      restore = { fluidSheetDetentOfKey(it) },
+    )
+  }
+}
+
+/** R6-C3 · Il testo di un detent per lo stato salvato: `medium`, `large`, `fraction:0.5`, `height:200.0` (dp). */
+internal fun fluidSheetDetentKey(detent: FluidSheetDetent): String = when (detent) {
+  FluidSheetDetent.Medium -> "medium"
+  FluidSheetDetent.Large -> "large"
+  is FluidSheetDetent.Fraction -> "fraction:${detent.fraction}"
+  is FluidSheetDetent.Height -> "height:${detent.height.value}"
+}
+
+/** Il detent di [key] ([fluidSheetDetentKey]); null per un testo che non è un detent. */
+internal fun fluidSheetDetentOfKey(key: String): FluidSheetDetent? = when {
+  key == "medium" -> FluidSheetDetent.Medium
+  key == "large" -> FluidSheetDetent.Large
+  key.startsWith("fraction:") -> key.removePrefix("fraction:").toFloatOrNull()?.let { FluidSheetDetent.Fraction(it) }
+  key.startsWith("height:") -> key.removePrefix("height:").toFloatOrNull()?.let { FluidSheetDetent.Height(it.dp) }
+  else -> null
 }
 
 /**
@@ -101,7 +132,9 @@ enum class FluidSheetTransition { Slide, CrossFade }
  * @param detents le altezze di riposo; vuoto vale `Large`. Il foglio si apre al più basso, come in SwiftUI.
  * @param selectedDetent il detent da tenere, se l'app lo vuole decidere: cambiarlo porta il foglio lì con la molla.
  *   Null: lo decide il dito.
- * @param onSelectedDetentChange il detent in cui il foglio si è fermato dopo un gesto o un tocco sulla maniglia.
+ * @param onSelectedDetentChange il detent in cui il foglio si è fermato dopo un gesto o un tocco sulla maniglia, e
+ *   (R6-C3) quello in cui torna dopo la ricreazione dell'attività, se l'app ne sceglie un altro: un detent tenuto in un
+ *   `remember` riparte dal suo valore iniziale, il foglio no.
  * @param dragIndicator la maniglia in cima (36 × 5 dp). Il foglio si trascina comunque da ogni punto.
  * @param transition vedi [FluidSheetTransition].
  */
@@ -425,10 +458,18 @@ internal class FluidSheetBackground {
    * F8.27 · Per un foglio pagina ([FluidSheetSpec.page]): quanto del foglio è in scena, da 0 (sotto lo schermo) a 1 (al
    * suo posto), letto nel disegno dello scrim. Il velo della pagina segue la corsa del foglio invece della sola
    * dissolvenza (Apple: WWDC25 284, f25409–f25417, il velo arriva al 22,5% con il foglio), e si schiarisce col dito che lo
-   * tira giù. Null per gli altri fogli: il velo resta quello di [dim]. Un campo semplice, non uno stato: la lambda legge
-   * stati che il disegno osserva.
+   * tira giù. Null per gli altri fogli: il velo resta quello di [dim] (e del dito, [finger]). Un campo semplice, non uno
+   * stato: la lambda legge stati che il disegno osserva.
    */
   var travel: (() -> Float)? = null
+
+  /**
+   * R6-C3b (review R6 W3, Opus 3; scelta di Alessio del 30/11, 6:30) · Per i fogli che non sono pagine: la parte del foglio
+   * ancora in scena sotto il dito che lo tira giù oltre il detent più basso ([fluidSheetFingerVeil]), da 1 a 0. L'host la
+   * moltiplica nell'intensità del velo (il velo dei fogli e lo scrim di vetro dei fogli alti quanto il contenuto): il velo
+   * si schiarisce mentre il foglio scende, torna se il dito lo riporta su, e all'uscita parte da lì. Null: 1, come prima.
+   */
+  var finger: (() -> Float)? = null
 }
 
 internal fun fluidSheetIsUndimmed(positionPx: Float, limitPx: Float?): Boolean =
@@ -476,6 +517,14 @@ internal fun fluidSheetDim(positionPx: Float, limitPx: Float?, ceilingPx: Float?
  */
 internal const val FluidSheetDimLight: Float = 0.23f
 internal const val FluidSheetDimDark: Float = 0.31f
+
+/**
+ * R6-C3b · Quanto del velo resta col foglio sceso intero di [sunkPx] sotto il detent più basso, alto [heightPx]: la parte
+ * del foglio ancora in scena, da 1 (al suo posto) a 0 (sceso di tutta la sua altezza). Il dito che chiude un foglio lo
+ * schiarisce così, come il foglio del visore (F8.27) e come iOS.
+ */
+internal fun fluidSheetFingerVeil(sunkPx: Float, heightPx: Float): Float =
+  if (heightPx <= 0f || !sunkPx.isFinite()) 1f else (1f - sunkPx.coerceAtLeast(0f) / heightPx).coerceIn(0f, 1f)
 
 /** Il velo della pagina sotto un foglio, intero: vedi [FluidSheetDimLight]. */
 internal fun fluidSheetDimColor(darkSide: Boolean): Color =

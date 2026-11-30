@@ -66,6 +66,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onRoot
 
 /**
  * F9.16 · Le scene di «Chiedi ad Aria» nella galleria, in formato telefono (412 × 915 dp, xhdpi), in chiaro e in scuro,
@@ -409,6 +411,47 @@ class F9p16AskAriaUiTest {
     assertEquals("«Riprova» la finisce", FluidAriaState.Done, script.turn?.state)
     assertEquals(F9p16PlanAnswer, script.turn?.answer)
     assertFalse(exists(FluidAskAriaTags.Notice))
+  }
+
+  @Test fun `il gesto - trascinata in giù la risposta segue il dito`() {
+    // F9.16c: la cattura a metà gesto, in chiaro e in scuro, per la tavola. Il dito scende di 48 dp dalla testa della
+    // risposta e non lascia: la superficie è scesa con lui. Lasciata sotto la soglia torna al suo posto.
+    mount { F9p16Section.scenes[0].content {} }
+    val density = compose.activity.resources.displayMetrics.density
+    for (theme in listOf("chiaro", "scuro")) {
+      if (theme == "scuro") {
+        compose.runOnUiThread {
+          F9p16Stage.force = false
+          F9p16Stage.forced = null
+          dark = true
+          epoch++
+        }
+        advance(400)
+        insets(0)
+        advance(1200)
+      }
+      open()
+      force(done())
+      settle()
+      val glass = bounds(FluidAskAriaTags.Glass)
+      val finger = compose.onRoot()
+      finger.performTouchInput { down(Offset(glass.center.x, glass.top + 26f * density)) }
+      advance(16)
+      repeat(12) {
+        finger.performTouchInput { moveBy(Offset(0f, 4f * density), 16) }
+        advance(16)
+      }
+      val moved = (bounds(FluidAskAriaTags.Glass).top - glass.top) / density
+      assertTrue("la risposta segue il dito: scesa di $moved dp su 48", moved in 30f..48.5f)
+      shot("14-gesto-$theme")
+      repeat(8) {
+        finger.performTouchInput { moveBy(Offset.Zero, 16) }
+        advance(16)
+      }
+      finger.performTouchInput { up() }
+      advance(1200)
+      assertEquals("lasciata sotto la soglia torna al suo posto", glass.top, bounds(FluidAskAriaTags.Glass).top, 1f)
+    }
   }
 
   @Test fun `Cosa vede Aria mostra il testo che parte e spenta la pagina non parte`() {

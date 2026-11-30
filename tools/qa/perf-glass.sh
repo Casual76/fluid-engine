@@ -29,7 +29,8 @@
 #   - lo stato del dispositivo (dimensioni, densita', tema di sistema, scale delle animazioni, voci di /sdcard) si scrive
 #     all'inizio e alla fine: lo script non lo cambia, e se alla fine e' diverso lo dice.
 # Se lo schermo risulta bloccato o spento, lo script si ferma subito (uscita 3). Un file STOP nella cartella di uscita
-# lo ferma alla corsa seguente (uscita 2).
+# lo ferma alla corsa seguente (uscita 2). Con --riprendi lo schermo deve avere il formato d'inizio della sessione
+# (`wm size`, `wm density`): se no la ripresa si rifiuta (uscita 1). Ogni corsa scrive il suo formato in meta.txt.
 
 set -u
 export MSYS_NO_PATHCONV=1
@@ -67,7 +68,7 @@ RESUME=0
 SESSION_NAME="perf-glass"
 CYCLES=""
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -158,9 +159,23 @@ done
 # ---------------------------------------------------------------------------------------------------------------------
 # Stato del dispositivo, schermo, temperatura
 # ---------------------------------------------------------------------------------------------------------------------
-device_state() {
+# Il formato effettivo dello schermo: dimensioni e densita' come le danno `wm size` e `wm density` (l'ultima riga, cioe'
+# «Override» se c'e'). R6 C4: si scrive per corsa e si controlla alla ripresa, perche' cambia quanto disegna la galleria.
+screen_state() {
   echo "wm_size=$(sh_dev wm size | tail -n 1 | sed 's/.*: //')"
   echo "wm_density=$(sh_dev wm density | tail -n 1 | sed 's/.*: //')"
+}
+
+# «1080x2400@420» dalle righe `wm_size=` e `wm_density=` di [screen_state] o di [device_state]; vuoto se ne manca una.
+format_of() {
+  local size density
+  size="$(printf '%s\n' "$1" | sed -n 's/^wm_size=//p' | head -n 1)"
+  density="$(printf '%s\n' "$1" | sed -n 's/^wm_density=//p' | head -n 1)"
+  if [ -n "$size" ] && [ -n "$density" ]; then printf '%s@%s' "$size" "$density"; fi
+}
+
+device_state() {
+  screen_state
   echo "tema_sistema=$(sh_dev cmd uimode night | sed 's/.*: //')"
   echo "animazioni=$(sh_dev settings get global window_animation_scale)/$(sh_dev settings get global transition_animation_scale)/$(sh_dev settings get global animator_duration_scale)"
   echo "sdcard_voci=$(sh_dev ls /sdcard | wc -l | tr -d ' ')"
@@ -410,12 +425,20 @@ ad() {
 run_once() {  # run_once giro indice-apk scenario nome
   local round="$1" i="$2" scenario="$3" name="$4"
   local dir="$OUT_ABS/corse/$name" package="${PACKAGES[$i]}"
+  # Il formato di questa corsa (R6 C4): scritto con lei, e di nuovo alla fine per vedere se e' cambiato nel mezzo.
+  local screen_start format_start
+  screen_start="$(screen_state)"
+  format_start="$(format_of "$screen_start")"
+  if [ "$format_start" != "$FORMAT" ]; then
+    say "AVVISO: lo schermo e' a ${format_start:-?}, la sessione a ${FORMAT:-?}: $name sta nel suo formato, il riassunto la tiene a parte."
+  fi
   rm -rf "$dir"; mkdir -p "$dir"
   {
     echo "corsa=$name"; echo "giro=$round"; echo "apk=${LABELS[$i]}"; echo "file_apk=${PATHS[$i]}"
     echo "pacchetto=$package"; echo "pilota=${DRIVERS[$i]}"; echo "scenario=$scenario"; echo "tema=$THEME"
     echo "sha=${APK_SHAS[$i]}"; echo "tune=${TUNES[$i]}"
     echo "sha_copione=${GESTURE_SHAS[$i]}"; echo "identita_sessione=$SESSION_ID"
+    printf '%s\n' "$screen_start"; echo "formato=$format_start"
     echo "inizio=$(date '+%Y-%m-%d %H:%M:%S')"
   } > "$dir/meta.txt"
   if ! cool_down "$dir"; then
@@ -450,8 +473,9 @@ run_once() {  # run_once giro indice-apk scenario nome
   pid_before="$(sh_dev pidof "$package")"
   sleep 0.3
   dump "$package" "$dir/fine.gfx"
-  local pid_after
+  local pid_after format_end
   pid_after="$(sh_dev pidof "$package")"
+  format_end="$(format_of "$(screen_state)")"
   stop_background
   [ "$PERFETTO" = 1 ] && trace_stop
   local after after_status after_skin after_battery
@@ -468,6 +492,9 @@ run_once() {  # run_once giro indice-apk scenario nome
   esac
   if [ "$outcome" = valida ] && [ -n "$pid_before" ] && [ "$pid_before" != "$pid_after" ]; then
     outcome=errore; reason="il processo e' cambiato durante la corsa"
+  fi
+  if [ "$outcome" = valida ] && [ "$format_end" != "$format_start" ]; then
+    outcome=errore; reason="formato dello schermo cambiato durante la corsa (${format_start:-?} -> ${format_end:-?})"
   fi
   if [ "$outcome" = valida ] && ! is_cold "$after_status" "$after_skin" "$SKIN_AFTER_MAX"; then
     outcome=calda; reason="dopo: stato $after_status, pelle $after_skin (soglia $SKIN_AFTER_MAX)"
@@ -530,6 +557,17 @@ fi
 
 check_screen
 STATE_BEFORE="$(device_state)"
+FORMAT="$(format_of "$STATE_BEFORE")"
+# R6 C4 (w4 sol 1): prima di saltare le corse gia' fatte, lo schermo deve avere il formato con cui la sessione e'
+# cominciata. Un formato diverso (il telefono in formato tablet, un'altra densita') cambia quanto disegna la galleria, e le
+# corse nuove finivano nello stesso riassunto delle vecchie. Lo script non cambia lo stato del dispositivo: lo dice e si ferma.
+if [ -e "$SESSION_FILE" ] && [ "$RESUME" = 1 ]; then
+  SESSION_FORMAT="$(format_of "$(sed -n 's/^stato_inizio //p' "$SESSION_FILE")")"
+  if [ "$FORMAT" != "$SESSION_FORMAT" ]; then
+    echo "Ripresa rifiutata: il formato dello schermo e' ${FORMAT:-illeggibile}, la sessione e' cominciata a ${SESSION_FORMAT:-un formato illeggibile} (wm size, wm density). Rimetti quel formato o scegli una cartella nuova." >&2
+    exit 1
+  fi
+fi
 if [ ! -e "$SESSION_FILE" ]; then
   {
     echo "# perf-glass.sh $(date '+%Y-%m-%d %H:%M:%S')"
@@ -555,10 +593,13 @@ has_valid_attempt() {
     [[ -z "$suffix" || "$suffix" =~ ^-t[0-9]+$ ]] || continue
     local meta="$run/meta.txt"
     [ -f "$meta" ] || continue
+    # Il formato della corsa conta anch'esso (R6 C4); le corse di prima, che non lo scrivevano, hanno quello della
+    # sessione, gia' controllato.
     if grep -Fxq 'esito=valida' "$meta" && grep -Fxq "giro=$round" "$meta" &&
        grep -Fxq "scenario=$scenario" "$meta" && grep -Fxq "apk=${LABELS[$i]}" "$meta" &&
        grep -Fxq "identita_sessione=$SESSION_ID" "$meta" &&
-       grep -Fxq "sha=${APK_SHAS[$i]}" "$meta" && grep -Fxq "tune=${TUNES[$i]}" "$meta"; then
+       grep -Fxq "sha=${APK_SHAS[$i]}" "$meta" && grep -Fxq "tune=${TUNES[$i]}" "$meta" &&
+       { ! grep -q '^formato=' "$meta" || grep -Fxq "formato=$FORMAT" "$meta"; }; then
       return 0
     fi
   done
@@ -574,10 +615,15 @@ for round in $(seq 1 "$ROUNDS"); do
       name="$round-$scenario-${LABELS[$i]}"
       if [ "$RESUME" = 1 ] && has_valid_attempt "$name" "$round" "$scenario" "$i"; then continue; fi
       install_apk "$i"
-      attempt=0
+      attempt=0; kept=0
       while true; do
         [ -f "$OUT_ABS/STOP" ] && { say "STOP trovato"; finish 2; }
-        tag="$name"; [ "$attempt" -gt 0 ] && tag="$name-t$attempt"
+        n=$((attempt + kept)); tag="$name"; [ "$n" -gt 0 ] && tag="$name-t$n"
+        # Una corsa valida gia' scritta che la ripresa non ha saltato (un altro formato) resta: il tentativo prende il
+        # nome dopo, invece di cancellarla.
+        if [ "$RESUME" = 1 ] && grep -Fxq 'esito=valida' "$OUT_ABS/corse/$tag/meta.txt" 2> /dev/null; then
+          kept=$((kept + 1)); continue
+        fi
         run_once "$round" "$i" "$scenario" "$tag"; result=$?
         [ "$result" = 0 ] && break
         # Una corsa calda si rifa' a freddo (fino a RETRIES volte); un errore no: resta scritto e si va avanti.

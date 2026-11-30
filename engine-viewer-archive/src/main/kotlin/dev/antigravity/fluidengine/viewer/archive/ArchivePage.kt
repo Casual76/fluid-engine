@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -182,15 +183,17 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   ArchiveRestoresPreview(session)
   // F8.33 · La selezione e l'impronta del file a cui appartiene sopravvivono alla pagina ricreata (il processo ucciso, la
   // rotazione); un altro file al loro posto le fa cadere, col percorso aperto, e la pagina lo dice.
+  // R6-C1 (`review/R6/w1/sol.md` 1, `opus.md` 3): la selezione si salva come insieme di bit sui numeri delle voci
+  // ([ArchiveChoice.words]: 1,25 KB a 10.000 voci), mai i percorsi (prima ~2 MB a 10.000 voci, oltre il limite del `Bundle`).
   var savedFingerprint by rememberSaveable { mutableStateOf<String?>(null) }
-  var savedSelection by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+  var savedChoice by rememberSaveable { mutableStateOf<LongArray?>(null) }
   var savedSelecting by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(session) {
-    if (!session.restore(savedFingerprint, savedSelection, savedSelecting)) folder = ""
+    if (!session.restore(savedFingerprint, savedChoice, savedSelecting)) folder = ""
     savedFingerprint = session.fingerprint?.encode()
-    snapshotFlow { session.selecting to session.selectedItems.map { it.path } }.collect { (selecting, paths) ->
+    snapshotFlow { session.selecting to session.choice }.collect { (selecting, choice) ->
       savedSelecting = selecting
-      savedSelection = ArrayList(paths)
+      savedChoice = choice.words().takeIf { it.isNotEmpty() }
     }
   }
   val menu = session.pageMenu
@@ -237,6 +240,8 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   val today = rememberCurrentDate()
   val searching = viewer.finding && find.query.isNotBlank()
   val files = if (searching) remember(index, find.query) { find.results } else listedFiles
+  // R6-C1 · Le righe che si vedono sono il perimetro di «Seleziona tutto» (scelta di Alessio del 30/11).
+  SideEffect { session.shownItems = files }
   val searchList = remember { LazyListState() }
   val position = if (searching) searchList else states.getOrPut(folder) { LazyListState() }
   LaunchedEffect(searching, find.current, files.size) {
@@ -398,7 +403,7 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
   }
   val subtitle = listOfNotNull(archiveRowSubtitle(item, preview, locale, today, session.strings), path).joinToString(" · ")
   val choosing = session.selecting
-  val chosen = choosing && session.selection.isSelected(item.path)
+  val chosen = choosing && session.isChosen(item)
   val action = if (open == null) Modifier else Modifier.fluidPressable(onClick = open,
     role = if (choosing) Role.Checkbox else Role.Button, grip = FluidPressGrip.YieldsToScroll)
   Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).then(action).drawBehind {

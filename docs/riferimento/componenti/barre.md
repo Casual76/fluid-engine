@@ -204,7 +204,11 @@ sedi, del ritiro con `Principal` e dell'host è in [toolbar.md](toolbar.md), «L
 
 Un campo con più righe (`message`, `note`, `assistant`) o col composer **cresce di riga in riga** fino a `maxLines`, poi il
 testo scorre dentro. È un pannello che cresce: il **bordo basso resta sopra la tastiera** e sale quello alto (in alto, per il
-campo che resta in cima, il contrario). La riga della barra non cambia misura: il vetro **sborda** dalla riga, quindi i
+campo che resta in cima, il contrario). Un **campo dei messaggi** (`message`, `assistant`, e il composer di PampAI che ci
+sta sopra, `fluidAssistantField`) ha il **vetro a 8 dp** dalla tastiera, come il campo di «Chiedi ad Aria» (scelta di
+Alessio del 30 novembre 2026, F9.16c: chi passa da un'app a PampAI vede la stessa misura; prima il vetro stava a 2 dp).
+La ricerca, «trova» e la nota restano com'erano: la riga a 4 dp (F4B.2), cioè il vetro da 52 a 2 dp. La regola è
+`toolbarSearchImeGap`. La riga della barra non cambia misura: il vetro **sborda** dalla riga, quindi i
 vicini, «Altro» e il bersaglio da 48 dp restano dove sono. Mentre cresce il piano lo segue **senza viaggio**
 (`FluidGlassAnimation.None`) e l'altezza va con la molla del cromo (`FluidMotion.snappy`, a occhio); aprire e chiudere il
 campo restano viaggi sulla curva della ricerca da 334 ms. A riposo un campo su più righe tiene le sue righe.
@@ -280,11 +284,20 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
 - **La finestra non si sposta mai sopra la barra** (F6B.15, scelta di Alessio del 23 novembre 2026, pomeriggio: «la pillola
   dell'assistente non esce mai dallo schermo»). Finché la schermata ha un campo nella barra, l'engine porta la finestra da
   `adjustPan` (o da nessun modo dichiarato, che Android risolve in `adjustPan`) ad `adjustNothing` (da Android 11;
-  `adjustResize` prima), e la rimette com'era quando il campo se ne va. Con `adjustNothing` la tastiera arriva solo come
+  `adjustResize` prima), e la rimette com'era quando il campo se ne va (dalla F9.16c anche in un'app senza modo e dopo
+  un ritorno in primo piano: prima il modo del campo poteva restare nella finestra, e il campo dopo lo prendeva per
+  quello dell'app). Con `adjustNothing` la tastiera arriva solo come
   inset, che il campo e la lista leggono già, e la barra in alto con la pillola di attività resta in vista. Il modo va
   anche al window manager: l'engine aggiorna la finestra che ospita la vista (`updateViewLayout`) dopo il fotogramma in
   corso, perché sul Tab S9 un `Window.setSoftInputMode` chiamato mentre Compose compone il primo fotogramma restava nella
-  `Window` (`dumpsys window` dava ancora `adjust=pan`). Un'app che dichiara `adjustResize` o `adjustNothing` non cambia;
+  `Window` (`dumpsys window` dava ancora `adjust=pan`). **E ci resta** (F9.16c): una finestra nata senza modo Android la
+  ricalcola da sé a ogni cambio di visibilità di una sua vista (l'app che lascia il primo piano e ci torna), e
+  rimetteva `adjustPan` sopra il modo dell'engine: il campo che sale con la tastiera la contava due volte (sul Tab S9
+  «Chiedi ad Aria» stava ~900 px sopra la tastiera). Finché il campo c'è, la vista di Compose si dichiara «contenitore
+  che scorre» (`View.isScrollContainer`, il modo di Android per dire «faccio posto alla tastiera da me»): il ricalcolo
+  dà `adjustResize`, che in una finestra da bordo a bordo vale come `adjustNothing`; e alla ripresa dell'attività
+  l'engine riporta `adjustNothing`. In `dumpsys window`, col campo in scena, vanno bene `adjust=nothing` e
+  `adjust=resize`; `adjust=pan` è il difetto. Un'app che dichiara `adjustResize` o `adjustNothing` non cambia;
   due schermate col campo non si rubano il modo, e un modo cambiato da altri nel frattempo (il visore di testo durante
   «trova») non si tocca all'uscita. **Un campo fuori dalla barra** che sale con la tastiera da solo (`imePadding()`, come la
   ricerca in fondo al selettore di foto di `engine-media`) chiama `FluidFieldKeepsWindow()` mentre c'è (pubblica dalla
@@ -310,6 +323,13 @@ metà dello spazio col vicino o al bordo. Il ritaglio del vetro del campo sta su
 arriva anche dove il bersaglio esce dal vetro. Restano com'erano a vista: la lente a riposo e i tasti della barra (46 dp di
 vetro, il bersaglio da 48), il titolo grande selettore (≈41 dp, il bersaglio arriva a 48) e la fascia del titolo agganciato
 (46, il bersaglio 48). Il composer di prima (`FluidComposer`) tiene le pillole da 30 a vista, col bersaglio da 48.
+
+**«Invia» è un tasto pubblico** (F9.16c, scelta di Alessio del 30 novembre 2026: **un tasto solo in tutto il sistema**).
+`FluidSendKey(label, onClick, modifier, sending, stateful)` è il disco di vetro tinto da 44 dp del campo, con la freccia
+da 24 (`FluidSendKeyDefaults`): lo usa la barra, e lo usa chi scrive un campo che vive fuori dalla barra, come la
+superficie «Chiedi ad Aria» di `engine-ai-ui`. Non si rifà con un disco pieno d'accento: così la tinta, l'inchiostro che
+segue il lato del vetro, la pressione e il bersaglio sono gli stessi ovunque. Va **dentro il vetro di un campo** (è vetro
+dipinto annidato: niente catture, nessun nodo del vetro in più); senza `onClick` è solo la faccia.
 
 ### I gettoni (F6B.8b)
 

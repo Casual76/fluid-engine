@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.aiui.aria
 import android.content.Context
 import android.os.Looper
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -1003,6 +1005,68 @@ class FluidAskAriaUiTest {
     assertDp(308f, screen().bottom - glass.bottom, "il campo a 8 dp dalla tastiera")
   }
 
+  /**
+   * Il modo della tastiera che il `ViewRootImpl` manda al window manager (la sua copia `mWindowAttributes`): è quello che
+   * decide se la finestra si sposta, e non sempre è quello della `Window`.
+   */
+  private fun sentAdjust(): Int {
+    var mode = 0
+    compose.runOnUiThread {
+      val viewRoot = compose.activity.window.decorView.parent
+      val field = viewRoot.javaClass.getDeclaredField("mWindowAttributes").apply { isAccessible = true }
+      mode = (field.get(viewRoot) as WindowManager.LayoutParams).softInputMode
+    }
+    return mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+  }
+
+  /**
+   * L'app lascia il primo piano e ci torna: l'attività va in pausa, Android nasconde la vista radice della finestra, poi
+   * la rimostra (`ActivityThread.updateVisibility`) e l'attività riprende.
+   */
+  private fun awayAndBack() {
+    compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+    compose.runOnUiThread { compose.activity.window.decorView.visibility = View.INVISIBLE }
+    advance(100)
+    compose.runOnUiThread { compose.activity.window.decorView.visibility = View.VISIBLE }
+    compose.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+    advance(100)
+  }
+
+  @Test fun `al 200 per cento il campo ripreso dopo che l'app è tornata in primo piano non conta la tastiera due volte`() {
+    // Un'Activity Compose di serie: nessun modo dichiarato, e Android sceglie da sé quello che sposta la finestra.
+    content(fontScale = 2f)
+    assertEquals("la premessa", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN, sentAdjust())
+    open()
+    insets(imeDp = 300, navigationDp = 48)
+    assertEquals("col campo la finestra non si sposta", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING, sentAdjust())
+    assertDp(308f, screen().bottom - bounds(FluidAskAriaTags.Glass).bottom, "il campo a 8 dp dalla tastiera")
+    // La tastiera giù (il tasto indietro del sistema): il campo resta aperto, senza fuoco.
+    insets(imeDp = 0, navigationDp = 48)
+    assertTrue(state.isOpen)
+    assertFalse("la tastiera chiusa dal sistema: la superficie lo sa", state.keyboard)
+    awayAndBack()
+    assertEquals("tornata in primo piano, la finestra non è di nuovo in adjustPan: si sposterebbe mentre il campo sale da sé",
+      WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING, sentAdjust())
+    // Si ridà il fuoco al campo già aperto e si scrive una lettera, come sul tablet.
+    compose.onNodeWithTag(FluidAskAriaTags.Field).performClick()
+    advance(300)
+    assertTrue("il tocco sul campo ridà il fuoco", state.keyboard)
+    compose.onNodeWithTag(FluidAskAriaTags.Field).performTextInput("a")
+    insets(imeDp = 300, navigationDp = 48)
+    assertEquals("e nemmeno con la tastiera su", WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING, sentAdjust())
+    val glass = bounds(FluidAskAriaTags.Glass)
+    assertDp(308f, screen().bottom - glass.bottom, "il campo a 8 dp dalla tastiera, una volta sola")
+    val send = bounds(FluidAskAriaTags.Send)
+    assertDp(44f, send.width, "Invia largo 44 dp")
+    assertTrue("Invia sta nel vetro: $send in $glass", glass.contains(send.topLeft) && glass.contains(send.bottomRight - Offset(1f, 1f)))
+    // Rimpicciolita, il campo non tiene più la finestra; riaperta, la tiene di nuovo.
+    act { onPageInteraction() }
+    awayAndBack()
+    open()
+    assertEquals("riaperta dopo un altro giro, la finestra è di nuovo ferma",
+      WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING, sentAdjust())
+  }
+
   @Test @Config(qualifiers = "it-rIT-w780dp-h360dp-land-xhdpi")
   fun `in orizzontale la superficie è larga al più 520 e con la tastiera resta la goccia`() {
     turn = done()
@@ -1039,6 +1103,360 @@ class FluidAskAriaUiTest {
     assertDp(520f, glass.width, "larga 520 dp")
     assertDp(0f, glass.center.x - screen().center.x, "al centro")
     assertDp(8f, screen().bottom - glass.bottom, "a 8 dp dal fondo")
+  }
+
+  // ---- F9.16c: le scelte di Alessio del 30 novembre -----------------------------------------------------------------
+
+  /** Un nodo che dice di essere vetro tinto (la chiave di `FluidTintedGlass.kt`), lui o uno dei suoi figli. */
+  private fun tinted(node: SemanticsNode): Boolean =
+    node.config.any { it.key.name == "FluidTintedGlass" } || node.children.any { tinted(it) }
+
+  /** Il dito giù in [start] (coordinate dello schermo), poi [steps] passi da [stepDp] in giù (o di lato), uno a fotogramma. */
+  private fun finger(start: Offset, steps: Int, stepDp: Float, sideways: Boolean = false, periodMillis: Long = 16) {
+    val screen = compose.onNodeWithTag("schermo")
+    screen.performTouchInput { down(start) }
+    advance(16)
+    repeat(steps) {
+      screen.performTouchInput { moveBy(if (sideways) Offset(stepDp * px, 0f) else Offset(0f, stepDp * px), periodMillis) }
+      advance(16)
+    }
+  }
+
+  /** Il dito fermo per qualche fotogramma: così al rilascio non c'è slancio, e conta solo la strada fatta. */
+  private fun hold(frames: Int = 8) {
+    repeat(frames) {
+      compose.onNodeWithTag("schermo").performTouchInput { moveBy(Offset.Zero, 16) }
+      advance(16)
+    }
+  }
+
+  private fun lift() {
+    compose.onNodeWithTag("schermo").performTouchInput { up() }
+    advance(16)
+  }
+
+  /** Lo scarto del tocco del dispositivo, in dp: quanto il dito si muove prima che il gesto cominci (in Robolectric 16). */
+  private val slopDp: Float get() = ViewConfiguration.get(root.context).scaledTouchSlop / px
+
+  @Test fun `Invia è vetro tinto come il tasto del campo dei messaggi`() {
+    // Scelta 1: un tasto solo in tutto il sistema. Era un disco pieno d'accento, diverso da «Invia» di PampAI.
+    content()
+    open()
+    compose.onNodeWithTag(FluidAskAriaTags.Field).performTextInput("Perché")
+    advance(600)
+    val send = compose.onNodeWithTag(FluidAskAriaTags.Send, useUnmergedTree = true).fetchSemanticsNode()
+    assertTrue("«Invia» è il disco di vetro tinto di FluidSendKey, non un disco pieno", tinted(send))
+    assertDp(44f, send.boundsInRoot.width, "ed è sempre da 44 dp")
+    assertDp(44f, send.boundsInRoot.height, "tondo")
+    assertEquals("Invia", send.config.getOrNull(SemanticsProperties.ContentDescription)?.first())
+  }
+
+  @Test fun `trascinata in giù la superficie segue il dito e sotto la soglia torna su`() {
+    // Scelta 3: il gesto. Sulla base la superficie non si muoveva.
+    content()
+    open()
+    val rest = bounds(FluidAskAriaTags.Glass)
+    val markRest = mark()!!
+    finger(bounds(FluidAskAriaTags.Add).center, steps = 10, stepDp = 4f)          // 40 dp in 160 ms: piano
+    val pulled = bounds(FluidAskAriaTags.Glass)
+    val down = (pulled.top - rest.top) / px
+    assertEquals("il campo segue il dito passo per passo: 40 dp meno lo scarto del tocco", 40f - slopDp, down, 0.6f)
+    assertDp(down, mark()!!.y - markRest.y, "e la goccia scende con lui")
+    assertDp(52f, pulled.height, "senza cambiare misura")
+    assertEquals(FluidAskAriaStage.Field, state.stage)
+    hold()
+    lift()
+    advance(900)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - rest.top, "lasciata sotto la soglia torna al suo posto")
+    assertEquals("e resta aperta", FluidAskAriaStage.Field, state.stage)
+  }
+
+  @Test fun `trascinata oltre la soglia si rimpicciolisce nella goccia e la risposta resta`() {
+    content()
+    open()
+    ask()
+    set(done())
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    val glass = bounds(FluidAskAriaTags.Glass)
+    // Dalla testa della risposta (la domanda), che non è un tasto e non scorre.
+    finger(Offset(glass.center.x, glass.top + 26f * px), steps = 12, stepDp = 9f)  // 108 dp in 192 ms: 560 dp al secondo
+    assertDp(108f - slopDp, bounds(FluidAskAriaTags.Glass).top - glass.top, "la risposta segue il dito passo per passo")
+    assertEquals("finché il dito è giù non succede altro", FluidAskAriaStage.Open, state.stage)
+    hold()
+    lift()
+    advance(1500)
+    assertEquals("oltre la soglia si rimpicciolisce", FluidAskAriaStage.Closed, state.stage)
+    assertFalse(exists(FluidAskAriaTags.Dock))
+    assertEquals("una Perla sola, tornata al suo posto", 1, marks())
+    assertTrue(bounds(FluidAskAriaTags.Home).contains(mark()!!))
+    assertEquals("la risposta non si perde: non è la X", FluidAriaState.Done, turn?.state)
+    assertEquals(0, closes)
+    // Un tocco sulla goccia la riporta, al suo posto.
+    open()
+    assertTrue(exists(FluidAskAriaTags.AnswerText))
+    assertDp(8f, screen().bottom - bounds(FluidAskAriaTags.Glass).bottom, "riaperta è a 8 dp dal fondo, non dov'era stata lasciata")
+  }
+
+  @Test fun `un colpo veloce in giù la rimpicciolisce anche sotto la soglia`() {
+    content()
+    open()
+    ask()
+    set(done())
+    val glass = bounds(FluidAskAriaTags.Glass)
+    // 48 dp in 32 ms, cioè 1500 dp al secondo, e meno strada della soglia (48 meno lo scarto del tocco). Tutto in un colpo
+    // solo: a orologio fermo il tempo degli eventi segue i fotogrammi, e un passo a fotogramma non è mai «veloce».
+    assertTrue(48f - slopDp < FluidAskAriaDefaults.PullTravel.value)
+    compose.onNodeWithTag("schermo").performTouchInput {
+      down(Offset(glass.center.x, glass.top + 26f * px))
+      repeat(4) { moveBy(Offset(0f, 12f * px), 8) }
+      up()
+    }
+    advance(1500)
+    assertEquals(FluidAskAriaStage.Closed, state.stage)
+    assertEquals(FluidAriaState.Done, turn?.state)
+  }
+
+  @Test fun `la risposta lunga scorre prima lei e solo in cima la superficie segue il dito`() {
+    // Come i fogli di iOS: il gesto non ruba lo scorrimento della risposta.
+    content()
+    open()
+    ask()
+    set(FluidAskAriaTurn(id, question, FluidAriaState.Done, answer = (answer + "\n\n").repeat(5), workMillis = 6000))
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    fun textTop() = compose.onNodeWithTag(FluidAskAriaTags.AnswerText, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+    val glass = bounds(FluidAskAriaTags.Glass)
+    val top = textTop()
+    val inside = Offset(glass.center.x, glass.center.y)
+    // Si scorre la risposta di 150 dp (il dito sale): la superficie resta ferma.
+    finger(inside, steps = 10, stepDp = -15f)
+    hold()
+    lift()
+    advance(600)
+    val scrolled = (top - textTop()) / px
+    assertTrue("la risposta è scorsa di $scrolled dp", scrolled > 100f)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - glass.top, "e la superficie non si è mossa")
+    // Il dito scende di 60 dp: scorre la risposta, non la superficie.
+    finger(inside, steps = 6, stepDp = 10f)
+    assertTrue("la risposta torna giù col dito", (top - textTop()) / px < scrolled - 30f)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - glass.top, "la superficie resta ferma finché la risposta non è in cima")
+    // Ancora giù, oltre la cima: adesso è la superficie che segue.
+    repeat(16) {
+      compose.onNodeWithTag("schermo").performTouchInput { moveBy(Offset(0f, 10f * px), 16) }
+      advance(16)
+    }
+    assertDp(0f, top - textTop() + (bounds(FluidAskAriaTags.Glass).top - glass.top), "la risposta è in cima")
+    val down = (bounds(FluidAskAriaTags.Glass).top - glass.top) / px
+    assertTrue("in cima la superficie segue il dito: scesa di $down dp", down > 20f)
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    // Si torna su col dito prima di lasciare: la superficie risale prima che la risposta scorra.
+    repeat(12) {
+      compose.onNodeWithTag("schermo").performTouchInput { moveBy(Offset(0f, -10f * px), 16) }
+      advance(16)
+    }
+    hold()
+    lift()
+    advance(900)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - glass.top, "riportata su col dito resta aperta, al suo posto")
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+  }
+
+  @Test fun `dalla testa della risposta si trascina anche quando la risposta è scorsa`() {
+    // La testa non scorre: da lì il gesto è sempre della superficie, come dalla maniglia di un foglio. E la risposta
+    // resta dov'era stata scorsa.
+    content()
+    open()
+    ask()
+    set(FluidAskAriaTurn(id, question, FluidAriaState.Done, answer = (answer + "\n\n").repeat(5), workMillis = 6000))
+    fun textTop() = compose.onNodeWithTag(FluidAskAriaTags.AnswerText, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+    val glass = bounds(FluidAskAriaTags.Glass)
+    val top = textTop()
+    finger(glass.center, steps = 10, stepDp = -10f)
+    hold()
+    lift()
+    advance(600)
+    val scrolled = (top - textTop()) / px
+    assertTrue("la risposta è scorsa di $scrolled dp", scrolled > 50f)
+    finger(Offset(glass.center.x, glass.top + 26f * px), steps = 10, stepDp = 5f)
+    val down = (bounds(FluidAskAriaTags.Glass).top - glass.top) / px
+    assertEquals("dalla testa la superficie segue il dito", 50f - slopDp, down, 0.6f)
+    assertDp(scrolled, top + down * px - textTop(), "e la risposta resta dov'era stata scorsa")
+    hold()
+    lift()
+    advance(900)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - glass.top, "lasciata sotto la soglia torna su")
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+  }
+
+  @Test fun `in testa alla risposta la Perla è contenuto del vetro del campo e resta dentro mentre la risposta cresce`() {
+    // Dal tablet (R12): mentre la risposta cresceva la Perla sporgeva per un attimo sopra il bordo del campo, poi
+    // rientrava. Stava sopra i vetri, posata dalla misura, mentre il vetro e il suo contenuto li disegna il piano (un
+    // fotogramma dopo, o con la sua molla mentre la goccia confluisce). Ora in testa alla risposta è contenuto del vetro
+    // del campo: il piano la disegna col vetro. Al PC il vetro vero non si vede: qui si prova che la Perla è dentro il
+    // vetro nell'albero e nella misura, a ogni fotogramma della crescita.
+    content()
+    open()
+    ask()
+    set(tools())
+    fun within(node: SemanticsNode): Boolean =
+      node.config.getOrNull(SemanticsProperties.TestTag) == FluidAskAriaTags.Mark || node.children.any { within(it) }
+    fun glassNode() = compose.onNodeWithTag(FluidAskAriaTags.Glass, useUnmergedTree = true).fetchSemanticsNode()
+    assertFalse("nella goccia sopra il campo la Perla sta sopra il vetro, non dentro", within(glassNode()))
+    var checked = 0
+    var landed = 0
+    var chars = 8
+    while (chars <= answer.length) {
+      // La risposta arriva a pezzi: qualche carattere a fotogramma, come quando Aria scrive.
+      turn = writing(chars)
+      Snapshot.sendApplyNotifications()
+      advance(16)
+      // Dal secondo fotogramma dopo l'atterraggio: nel primo la composizione sta ancora passando la Perla dal volo al suo
+      // posto in testa alla risposta (nello stesso punto dello schermo).
+      landed = if (state.markPlace == AskAriaMarkPlace.Header && !state.flying) landed + 1 else 0
+      if (landed >= 2) {
+        val glass = bounds(FluidAskAriaTags.Glass)
+        val perla = bounds(FluidAskAriaTags.Mark)
+        assertTrue("a $chars caratteri la Perla è contenuto del vetro del campo", within(glassNode()))
+        assertTrue("a $chars caratteri la Perla sta tutta dentro il vetro: $perla in $glass",
+          perla.top >= glass.top && perla.bottom <= glass.bottom && perla.left >= glass.left && perla.right <= glass.right)
+        assertDp(26f, perla.center.y - glass.top, "col centro a 26 dp dal bordo alto: il centro dell'angolo del vetro")
+        checked++
+      }
+      chars += 3
+    }
+    assertTrue("la crescita è stata guardata fotogramma per fotogramma ($checked)", checked > 20)
+    assertEquals("una Perla sola", 1, marks())
+    set(done())
+    assertTrue(within(glassNode()))
+    // In due righe è la stessa, allo stesso posto.
+    compose.onNodeWithTag(FluidAskAriaTags.Reduce).performClick()
+    advance(900)
+    assertTrue(exists(FluidAskAriaTags.Brief))
+    assertTrue(within(glassNode()))
+    assertEquals(1, marks())
+  }
+
+  @Test fun `con Riduci movimento la superficie segue il dito e lasciata torna subito`() {
+    reduced = true
+    content()
+    open()
+    val rest = bounds(FluidAskAriaTags.Glass)
+    finger(bounds(FluidAskAriaTags.Add).center, steps = 10, stepDp = 4f)
+    assertDp(40f - slopDp, bounds(FluidAskAriaTags.Glass).top - rest.top, "seguire il dito non è un'animazione: vale anche qui")
+    lift()
+    advance(48)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - rest.top, "lasciata torna al suo posto senza molla")
+    assertEquals(FluidAskAriaStage.Field, state.stage)
+  }
+
+  @Test fun `un trascinamento di lato non sposta la superficie e nessuna zona è tolta ai gesti di sistema`() {
+    // Il gesto è solo verticale, e la superficie non chiede al sistema di cederle i bordi: il gesto «indietro» dal bordo
+    // e quello dal fondo restano del sistema.
+    content()
+    open()
+    ask()
+    set(done())
+    val glass = bounds(FluidAskAriaTags.Glass)
+    finger(Offset(glass.center.x, glass.top + 26f * px), steps = 10, stepDp = 8f, sideways = true)
+    assertDp(0f, bounds(FluidAskAriaTags.Glass).top - glass.top, "di lato non si muove")
+    lift()
+    advance(600)
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    finger(Offset(glass.center.x, glass.top + 26f * px), steps = 6, stepDp = 6f)
+    lift()
+    advance(900)
+    assertTrue("nessun riquadro escluso dai gesti di sistema", ViewCompat.getSystemGestureExclusionRects(root).isEmpty())
+  }
+
+  @Test fun `un tocco sul vetro dove non ci sono tasti non rimpicciolisce la superficie`() {
+    // Trovato scrivendo il gesto: la testa della risposta (la domanda) non aveva niente che prendesse il tocco, che
+    // passava alla pagina sotto e rimpiccioliva la superficie. Sulla base tre prove del gesto cadevano per questo, già
+    // al primo tocco. Ora il vetro prende i suoi tocchi.
+    content()
+    open()
+    ask()
+    set(done())
+    val glass = bounds(FluidAskAriaTags.Glass)
+    compose.onNodeWithTag("schermo").performTouchInput { down(Offset(glass.center.x, glass.top + 26f * px)) }
+    advance(16)
+    compose.onNodeWithTag("schermo").performTouchInput { up() }
+    advance(900)
+    assertEquals("toccata sulla domanda resta aperta", FluidAskAriaStage.Open, state.stage)
+    assertTrue(exists(FluidAskAriaTags.AnswerText))
+    // La pagina, fuori dal vetro, rimpicciolisce come sempre.
+    compose.onNodeWithTag("pagina").performTouchInput { down(Offset(40f, 300f)); up() }
+    advance(900)
+    assertEquals(FluidAskAriaStage.Closed, state.stage)
+  }
+
+  @Test fun `le tracce del gesto per le tavole`() {
+    // Scrive, fotogramma per fotogramma, il dito, la superficie e lo scorrimento della risposta (in dp): la tavola del
+    // gesto si disegna da qui (`strumenti/f9p16c/tavole_c.py`).
+    content()
+    open()
+    ask()
+    set(FluidAskAriaTurn(id, question, FluidAriaState.Done, answer = (answer + "\n\n").repeat(5), workMillis = 6000))
+    fun textTop() = compose.onNodeWithTag(FluidAskAriaTags.AnswerText, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.y
+    val rest = bounds(FluidAskAriaTags.Glass)
+    val top = textTop()
+    val screen = compose.onNodeWithTag("schermo")
+    var finger = 0f
+    var touching = false
+    val lines = ArrayList<String>()
+    fun sample() {
+      val there = exists(FluidAskAriaTags.Glass) && exists(FluidAskAriaTags.AnswerText)
+      val down = if (there) (bounds(FluidAskAriaTags.Glass).top - rest.top) / px else Float.NaN
+      val scrolled = if (there) (top + down * px - textTop()) / px else Float.NaN
+      lines += String.format(java.util.Locale.ROOT, "%.1f,%.1f,%.1f,%d", finger, down, scrolled, if (touching) 1 else 0)
+    }
+    fun move(dy: Float, frames: Int) = repeat(frames) {
+      screen.performTouchInput { moveBy(Offset(0f, dy * px), 16) }
+      finger += dy
+      advance(16)
+      sample()
+    }
+    fun wait(frames: Int) = repeat(frames) {
+      advance(16)
+      sample()
+    }
+    fun start(at: Offset) {
+      finger = 0f
+      lines.clear()
+      touching = true
+      screen.performTouchInput { down(at) }
+      advance(16)
+      sample()
+    }
+    val head = Offset(rest.center.x, rest.top + 26f * px)
+    // 1 · Sotto la soglia: giù di 48 dp dalla testa della risposta, fermo, lasciato. Torna su.
+    start(head)
+    move(4f, 12)
+    move(0f, 8)
+    screen.performTouchInput { up() }
+    touching = false
+    wait(44)
+    println("TRACCIA gesto-ritorno " + lines.joinToString(" "))
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    // 2 · La risposta lunga: il dito sale di 150 dp (scorre lei), poi scende di 150 (prima scorre lei, in cima scende la
+    // superficie), fermo, lasciato sotto la soglia. Torna su.
+    start(rest.center)
+    move(-10f, 15)
+    move(0f, 8)
+    move(10f, 15)
+    move(0f, 8)
+    screen.performTouchInput { up() }
+    touching = false
+    wait(44)
+    println("TRACCIA gesto-risposta " + lines.joinToString(" "))
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    // 3 · Oltre la soglia: giù di 108 dp dalla testa, fermo, lasciato. Si rimpicciolisce nella goccia.
+    start(head)
+    move(9f, 12)
+    move(0f, 8)
+    screen.performTouchInput { up() }
+    touching = false
+    wait(60)
+    println("TRACCIA gesto-rimpicciolita " + lines.joinToString(" "))
+    assertEquals(FluidAskAriaStage.Closed, state.stage)
   }
 
   @Test fun `in scuro le misure sono le stesse`() {

@@ -98,7 +98,7 @@
       "apk": { "source": "F8.31, 29 novembre 2026: le voci jni dell'AAR pdfiumandroid-core 2.0.3 (le librerie native, intatte e non compresse nell'APK di prova) e il DEX del modulo con d8 --release, senza R8 (una stima per eccesso: R8 lo riduce). Byte per architettura = DEX + native", "arm64-v8a": 5376632, "armeabi-v7a": 3596244, "x86": 4973360, "x86_64": 4998736, "dex": 196728, "assets": 0, "native": { "arm64-v8a": 5179904, "armeabi-v7a": 3399516, "x86": 4776632, "x86_64": 4802008 } },
       "assets": [],
       "libraries": [
-        { "coordinates": "io.legere:pdfiumandroid-core", "license": "Apache-2.0 (collegamento JNI); PDFium BSD-3-Clause e Apache-2.0", "weight": "Solo le librerie native: 5.179.904 B arm64-v8a non compressi, 2.605.722 B compressi" }
+        { "coordinates": "io.legere:pdfiumandroid-core", "license": "Apache-2.0 (collegamento JNI); PDFium BSD-3-Clause e Apache-2.0, con dentro FreeType (FTL), OpenJPEG (BSD-2-Clause), libjpeg-turbo (IJG, BSD-3-Clause e Zlib), Little CMS (MIT), zlib, ICU, Abseil e cpu_features (Apache-2.0), Anti-Grain Geometry 2.3 e libc++ di LLVM (Apache-2.0 con l'eccezione LLVM): LICENSES/PDFium.md", "weight": "Solo le librerie native: 5.179.904 B arm64-v8a non compressi, 2.605.722 B compressi" }
       ]
     },
     {

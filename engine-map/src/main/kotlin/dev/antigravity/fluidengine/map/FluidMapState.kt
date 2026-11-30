@@ -102,6 +102,12 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
    */
   var bottomObscured: Dp by mutableStateOf(0.dp)
 
+  /**
+   * R6-C3 · Vero se lo stato viene dalla ricreazione dell'attività ([Saver]): il foglio sopra è già al suo posto, e la
+   * mappa mette crediti e comandi sopra di lui dal primo fotogramma, senza la molla che li portava su da zero.
+   */
+  internal var restoredFromSave: Boolean = false
+
   /** La misura della superficie in pixel e la densita', scritte dalla mappa quando cambiano. */
   var sizePx: IntSize by mutableStateOf(IntSize.Zero)
     internal set
@@ -284,7 +290,7 @@ class FluidMapState(camera: FluidMapCamera, styleId: String? = null) {
         FluidMapState(
           FluidMapCamera(FluidGeoPoint(l[0] as Double, l[1] as Double), l[2] as Double, l[3] as Double),
           (l[4] as String).ifEmpty { null },
-        )
+        ).also { it.restoredFromSave = true }
       },
     )
   }

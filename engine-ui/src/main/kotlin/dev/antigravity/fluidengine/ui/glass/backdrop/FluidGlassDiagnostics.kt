@@ -9,6 +9,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidContextScrimTuning
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveTuning
 import dev.antigravity.fluidengine.ui.glass.field.GlassDropTuning
+import dev.antigravity.fluidengine.ui.fluid.GlassAmbientOverride
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidTuning
@@ -361,6 +362,42 @@ object FluidGlassDiagnostics {
     GlassWarmUp.resetForTesting()
     installLiquidTuning(null)
     GlassStateDump.activateForTesting(false)
+    GlassAmbientOverride.forced = null
+  }
+
+  // ---- La vita d'ambiente (4.0, F9.15c) ------------------------------------------------------------------------
+
+  /**
+   * La risposta imposta alla vita d'ambiente (`FluidGlassAmbient.allowed`: il respiro del logo di Aria a riposo), o
+   * `null` se vale quella vera, cioè il gradino della scala automatica del vetro e l'energia.
+   */
+  val simulatedAmbient: Boolean? get() = GlassAmbientOverride.forced
+
+  /**
+   * Fa rispondere la vita d'ambiente come su un dispositivo al gradino più alto del vetro ([allowed] vero) o come su
+   * uno che fatica o in risparmio energetico (falso); `null` torna alla risposta vera. Serve a guardare i due casi
+   * sullo stesso dispositivo: il Tab S9 è sempre al gradino `Pieno`, e senza questo il caso fermo non si vede.
+   *
+   * **Solo nelle build di debug**, come [simulateApiLevel]: se l'app non è `debuggable` non fa niente e restituisce
+   * `false`. Vale subito, per tutto il processo: chi la accende la spegne quando ha finito.
+   *
+   * @return vero se la richiesta è stata applicata.
+   */
+  @MainThread
+  fun simulateAmbient(context: Context, allowed: Boolean?): Boolean {
+    val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    if (!debuggable) return false
+    GlassAmbientOverride.forced = allowed
+    return true
+  }
+
+  /**
+   * Solo per i test: come [simulateAmbient], senza chiedere se l'app è `debuggable` (le prove di un modulo di libreria
+   * non lo sono). Annullato da [resetForTesting].
+   */
+  @VisibleForTesting
+  fun forceAmbientForTesting(allowed: Boolean?) {
+    GlassAmbientOverride.forced = allowed
   }
 
   /**

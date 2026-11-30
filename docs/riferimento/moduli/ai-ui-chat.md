@@ -438,7 +438,7 @@ chiederla grande quanto il lato lungo. Senza `aspectRatio` la foto resta il quad
 concentrico al campo** (F8.34): nel vassoio del campo un allegato sta a 16 dp dal bordo, sopra e di lato, e il riquadro ha
 26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, prima i 12 dei controlli); l'anteprima di un file, a 6 dp dal
 bordo del riquadro, 10 − 6 = 4 dp. Con
-`File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X in fondo. L'anteprima la dà l'app
+`File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X nell'angolo come su una foto (R6-C1, sotto). L'anteprima la dà l'app
 (`preview`): il composer non legge file; con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` con la sua cache
 (`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. **Il tocco sul
 riquadro apre l'allegato** (`onOpen`, di solito il foglio del visore: `FluidFileViewer(…, onDismissRequest)`); senza `onOpen`
@@ -459,8 +459,12 @@ di lato (`horizontalScroll`), come quelli di «Aria» e, da F8.27c, di «Messagg
 vetro sopra invece di 6 e il campo è 10 dp più alto, così il cerchio della X sta tutto nel vetro e si tocca anche sopra
 la foto (oltre il bordo del vetro il campo non lascia passare il tocco). Lo chiede anche un file, perché con gli allegati
 il vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere
-30 dp, e va bene). Da destra a sinistra tutto si specchia. Il documento non cambia: la sua X ha già la colonna sua in fondo al
-riquadro. Prova: `F8p27cPhotoRemoveTargetUiTest` (sample, col dito vero, anche nelle scene «Messaggio» e «Aria»).
+30 dp, e va bene). Da destra a sinistra tutto si specchia. **Un documento ha la stessa X di una foto** (R6-C1, scelta di
+Alessio del 30/11/2026, come Messaggi di iOS): il cerchio scuro da 22 dp con la X bianca nell'angolo in alto a destra del
+riquadro, lo stesso bersaglio da 48 dp che sporge di 16 dp a destra e sopra, e quindi anche lui 16 dp in più a destra; il
+nome si ferma prima del cerchio (prima una X nuda in fondo alla riga, col bersaglio dentro il riquadro). Prove:
+`F8p27cPhotoRemoveTargetUiTest` (sample, col dito vero, anche nelle scene «Messaggio» e «Aria») e
+`R6c1DocumentRemoveTargetUiTest` (il documento: il bersaglio, il nome, la foto accanto, da destra a sinistra, i pixel).
 Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro, più il vetro che il riquadro chiede sopra di sé. **L'allegato che compare si porta in
 vista** (`BringIntoViewRequester`): nel vassoio dell'assistente, che scorre di lato sotto il chip del modello, l'ultimo
 aggiunto si vede intero con la sua X anche a 360 dp (prima, sul telefono, il PDF usciva a destra finché non si scorreva a
@@ -543,7 +547,7 @@ Una volta sola, sotto una risposta finita, mai mentre Aria scrive (scelta di Ale
 «Vuoi che lo ricordi?» della memoria, «Scegli» e «No, grazie». `FluidModelTip.shouldShow(choice, answers)` dice quando: la persona non ha mai scelto
 (`AiModelStyleChoice.chosen`), il consiglio non e' gia' comparso (`tipShown`), e almeno `FluidModelTip.MIN_ANSWERS` (5) risposte. `rotating` sceglie la
 frase: i gratuiti che cambiano a ogni domanda (`openrouter/free`, `FluidModelTip.rotating`) o i modelli scelti da Aria. L'app segna `tipShown` quando la
-mostra (`AiSettingsStore.setModelStyle`), e «Scegli» apre la scelta guidata (`FluidAiStyleGuide`) in un foglio dal basso.
+mostra (`AiSettingsStore.setModelStyle`), e «Scegli» apre la scelta guidata (`FluidAiStyleGuide(…, inSheet = true)`, R6-C2) in un foglio dal basso.
 
 Il chip del modello nel composer usa il nome umano: `FluidModelWords.name(provider, model, catalogue)` («Gratuiti a rotazione», «Qwen 3.8 27B»), mai
 `servizio / codice`.

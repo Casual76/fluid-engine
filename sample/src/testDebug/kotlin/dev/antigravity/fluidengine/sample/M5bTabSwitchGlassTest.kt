@@ -134,7 +134,8 @@ class M5bTabSwitchGlassTest {
     return bitmap
   }
 
-  private fun scene() {
+  /** [lateral]: il passo laterale fra le schede (`step`), quello delle app con una pagina aperta dentro una scheda. */
+  private fun scene(lateral: Boolean = false) {
     compose.mainClock.autoAdvance = false
     compose.setContent {
       view = LocalView.current
@@ -152,7 +153,12 @@ class M5bTabSwitchGlassTest {
           Box(Modifier.fillMaxSize()) {
             ProvideFluidChrome(controller = chrome, bottomInset = FluidFloatingTabBarDefaults.ContentInset, scrollToTop = top) {
               Box(Modifier.fillMaxSize().fluidChromePages().nestedScroll(scroll)) {
-                FluidTabPages(selected = selected) { key ->
+                FluidTabPages(
+                  selected = selected,
+                  step = { from, to ->
+                    if (lateral) pages.indexOfFirst { it.first == to } - pages.indexOfFirst { it.first == from } else 0
+                  },
+                ) { key ->
                   val color = pages.first { it.first == key }.third
                   FluidScreen(title = pages.first { it.first == key }.second) {
                     item(key = "pieno") { Box(Modifier.fillMaxWidth().height(3_000.dp).background(color)) }
@@ -299,6 +305,17 @@ class M5bTabSwitchGlassTest {
     // Prima visita della blu (la pagina si compone), ritorno alla rossa (viva), di nuovo la blu (viva), poi la verde.
     // Tutti i cambi prima, le asserzioni dopo: il resoconto li ha tutti anche quando il primo cade.
     val runs = listOf("prima-visita-blu" to 1, "ritorno-rossa" to 0, "seconda-visita-blu" to 1, "prima-visita-verde" to 2)
+      .map { (case, target) -> Triple(case, target, switchTo(case, target)) }
+    for ((case, _, seen) in runs) println("M5bTabSwitchGlass $case: ${describe(seen)}")
+    for ((case, target, seen) in runs) check(case, seen, target)
+  }
+
+  // R6-C3 (review R6 W3, il sospetto di Sol su M5b) · Fino alla R6-C3 la consegna di M5b c'era solo per il cambio in un
+  // fotogramma: col passo laterale la pagina nuova si vedeva (al suo 13%) dal fotogramma del tocco, e sotto il vetro della
+  // barra c'era ancora la pagina di prima.
+  @Test fun `nel passo laterale il vetro della barra mostra la pagina nuova insieme alla pagina`() {
+    scene(lateral = true)
+    val runs = listOf("laterale-blu" to 1, "laterale-rossa" to 0, "laterale-verde" to 2, "laterale-blu-indietro" to 1)
       .map { (case, target) -> Triple(case, target, switchTo(case, target)) }
     for ((case, _, seen) in runs) println("M5bTabSwitchGlass $case: ${describe(seen)}")
     for ((case, target, seen) in runs) check(case, seen, target)

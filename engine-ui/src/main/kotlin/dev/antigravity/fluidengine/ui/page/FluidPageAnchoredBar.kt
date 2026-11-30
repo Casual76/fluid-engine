@@ -411,14 +411,27 @@ internal fun BoxScope.FluidAnchoredBar(
   // In un pop upper e' la pagina uscente: non deve conservare i callback della barra.
   val activeSpec = state.interactionPage?.let { registry[it]?.spec }
   val scrollEdge = fluidChromeScrollEdge()
+  // R6-C3c (il lampo del gruppo tornando da «Duna» al buio, Tab S9, R10 e R11) · Una decisione per fondale, come prima
+  // (fra due pagine nessuna decisione passa all'altra: F7.33f), ma quella del fondale di una **pagina** nasce dall'ultima
+  // misura di quella pagina a riposo ([FluidBarShadeMemory]), non senza misura. Alla fine dello zoom il fondale della barra
+  // cambia (le pagine come stanno sullo schermo di M3b, poi le due impilate, poi la pagina sotto) e la decisione rinasceva
+  // senza misura finché la sonda nuova non leggeva: i tasti della barra sono ospitati da lei (`GlassInkContent(shade.ink)`
+  // → `LocalGlassAdaptiveHost`, `within.fill(out)`), e sul tablet la capsula del gruppo e la sua ombra si schiarivano di
+  // +32 livelli per ~25 ms, poi tornavano. Tenere viva una sola decisione fra i fondali non va: durante un indietro
+  // annullato leggerebbe le due pagine insieme e porterebbe quella lettura alla pagina che torna (le icone di sistema
+  // facevano un giro, `F7p33fStatusBarTest`).
+  val shadeMemory = remember(state) { FluidBarShadeMemory() }
+  val restPage = shown.lastOrNull { it.second.backdrop === barBackdrop }?.first
   val shade = if (scrollEdge && barBackdrop != null) {
-    key(barBackdrop) { rememberFluidScrollEdgeShade(barBackdrop) }
+    key(barBackdrop) { rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }) }
   } else {
     NoScrollEdgeShade
   }
+  if (restPage != null) shadeMemory.Follow(restPage, shade)
   // F7.33f: la pagina di cui la barra legge la registrazione (il visore a riposo) sa la decisione della barra, per l'ora e
   // le icone di sistema. Fra due pagine (le registrazioni impilate) nessuna: la pagina tiene l'ultima decisione.
   FluidBarShadePublish(shown.lastOrNull { it.second.backdrop === barBackdrop }?.second?.shadeSink, shade)
+  FluidPageBarBackdropTrace.onShade?.let { trace -> SideEffect { trace(shade) } }
   // La variante del gesto che segue il dito (interruttore delle prove, spento di serie): solo col modello, solo mentre
   // il dito tiene la pagina, e solo fra due pagine che la barra conosce.
   val fingerLayer = followFinger && modelMode && moving && state.kind == FluidPageMove.Back &&
@@ -1497,6 +1510,39 @@ internal object FluidPageBarLegacyRow {
  */
 internal object FluidPageBarBackdropTrace {
   var onBackdrop: ((GlassBackdropState, Boolean) -> Unit)? = null
+
+  /** R6-C3c, per le prove: la decisione della striscia che la barra dà ai suoi tasti, a ogni composizione. */
+  var onShade: ((dev.antigravity.fluidengine.ui.fluid.FluidScrollEdgeShade) -> Unit)? = null
+}
+
+/**
+ * R6-C3c · L'ultima misura della decisione della barra per ogni pagina letta a riposo (il lato e le statistiche della sua
+ * sonda). Quando la barra torna sul fondale di una pagina (la fine di uno zoom, un indietro annullato) la decisione nuova
+ * nasce da lì, già misurata, invece che senza misura: i tasti ospitati non passano dall'aspetto «senza misura» finché la
+ * sonda nuova non legge. Al più [Pages] pagine, le più recenti.
+ */
+internal class FluidBarShadeMemory {
+  private val seeds = object : LinkedHashMap<Any, dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSeed>(Pages, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSeed>?) =
+      size > Pages
+  }
+
+  fun seedOf(page: Any): dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSeed? = seeds[page]
+
+  /** Tiene la misura di [shade] per [page] finché la barra la legge a riposo. */
+  @Composable
+  fun Follow(page: Any, shade: dev.antigravity.fluidengine.ui.fluid.FluidScrollEdgeShade) {
+    val probe = shade.probe ?: return
+    LaunchedEffect(this, page, probe) {
+      snapshotFlow { probe.target to probe.stats }.collect { (target, stats) ->
+        if (target.measured && stats != null) seeds[page] = dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSeed(target.dark, target.smoothedLuminance, stats)
+      }
+    }
+  }
+
+  private companion object {
+    const val Pages = 16
+  }
 }
 
 /**

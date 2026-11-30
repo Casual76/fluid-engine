@@ -20,8 +20,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * R10-A2 · Una scala sola (scelta di Alessio del 29/11, «A»): un [FluidButton] senza `size` prende la taglia d'ambiente
- * dei tasti ([LocalFluidGlassSize]), come `controlSize` di SwiftUI vale anche per i tasti pieni. Compact → piccolo (32 dp),
- * Regular → medio (42), Large → grande (50). Una taglia scritta vince; fogli e popover tornano alla taglia di serie.
+ * dei tasti ([LocalFluidGlassSize]), come `controlSize` di SwiftUI vale anche per i tasti pieni. Compact → piccolo, Regular
+ * → medio, Large → grande; dalla R6 C4b (scelta di Alessio del 30/11) alti quanto il vetro della stessa taglia: 40, 48 e
+ * 54 dp (prima 32, 42 e 50). Una taglia scritta vince; fogli e popover tornano alla taglia di serie.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -42,11 +43,11 @@ class R10a2TaglieTest : F8p28SegmentBase() {
         }
       }
     }
-    assertEquals("Compact", 32f, height("pieno-Compact"), 0.5f)
-    assertEquals("Regular", 42f, height("pieno-Regular"), 0.5f)
-    assertEquals("Large", 50f, height("pieno-Large"), 0.5f)
-    assertEquals("Tinta Compact", 32f, height("tinta-Compact"), 0.5f)
-    assertEquals("Tinta Large", 50f, height("tinta-Large"), 0.5f)
+    assertEquals("Compact", 40f, height("pieno-Compact"), 0.5f)
+    assertEquals("Regular", 48f, height("pieno-Regular"), 0.5f)
+    assertEquals("Large", 54f, height("pieno-Large"), 0.5f)
+    assertEquals("Tinta Compact", 40f, height("tinta-Compact"), 0.5f)
+    assertEquals("Tinta Large", 54f, height("tinta-Large"), 0.5f)
   }
 
   @Test fun unaTagliaScrittaVinceSuQuellaDAmbiente() {
@@ -55,7 +56,7 @@ class R10a2TaglieTest : F8p28SegmentBase() {
         FluidButton(text = "Piccolo", onClick = {}, size = FluidButtonSize.Small, modifier = Modifier.testTag("scritto"))
       }
     }
-    assertEquals(32f, height("scritto"), 0.5f)
+    assertEquals(40f, height("scritto"), 0.5f)
   }
 
   /** Un foglio aperto da una zona Large torna alla taglia di serie (iOS 27: un foglio non eredita), anche per i pieni. */
@@ -69,7 +70,7 @@ class R10a2TaglieTest : F8p28SegmentBase() {
       }
     }
     advance(1_200)
-    assertEquals("fuori dal foglio, Large", 50f, height("fuori"), 0.5f)
-    assertEquals("dentro il foglio, di serie", 42f, height("dentro"), 0.5f)
+    assertEquals("fuori dal foglio, Large", 54f, height("fuori"), 0.5f)
+    assertEquals("dentro il foglio, di serie", 48f, height("dentro"), 0.5f)
   }
 }

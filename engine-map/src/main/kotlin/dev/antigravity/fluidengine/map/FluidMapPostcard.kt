@@ -8,6 +8,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.util.Log
 import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -61,13 +63,27 @@ import dev.antigravity.fluidengine.ui.fluid.FluidImagePhase
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerLocation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.math.abs
 
 /** I numeri della cartolina. */
 object FluidMapPostcardDefaults {
+  /**
+   * R6 C4b · Le attese prima dei nuovi tentativi quando la cartolina non arriva (il motore non la dà, la dà senza tessere o
+   * non risponde entro [SnapshotTimeoutMillis]): 1,5, 4, 10, 20 e 30 s, poi la cartolina resta col colore dello stile fino
+   * alla prossima volta che compare. Fino alla R6 il tentativo era uno solo: sul Tab S9 le cartoline di Firenze restavano
+   * vuote anche dopo che la mappa viva aveva caricato le strade.
+   */
+  val RetryMillis: List<Long> = listOf(1_500L, 4_000L, 10_000L, 20_000L, 30_000L)
+
+  /** R6 C4b · Quanto si aspetta una fotografia della mappa prima di darla per persa: 20 s. */
+  const val SnapshotTimeoutMillis: Long = 20_000L
+
   /** Lo zoom di serie: un quartiere, come la mappa del pannello info di Foto. A occhio, 26/11/2026. */
   const val Zoom: Double = 14.0
 
@@ -160,8 +176,21 @@ fun FluidMapPostcard(
       }
       LaunchedEffect(phaseState, engine) {
         if (phaseState.value is FluidImagePhase.Success) return@LaunchedEffect
-        val image = FluidMapSnapshots.get(engine, request, context)
-        phaseState.value = if (image != null) FluidImagePhase.Success(image) else FluidImagePhase.Failure()
+        // R6 C4b: se la cartolina non arriva si riprova, con attese che crescono ([FluidMapPostcardDefaults.RetryMillis]);
+        // intanto resta il colore dello stile. Prima si provava una volta sola, e una cartolina mancata restava vuota.
+        // Un motore che lancia (la libreria nativa che manca, come al PC) non torna: lì non si riprova.
+        for (wait in listOf(0L) + FluidMapPostcardDefaults.RetryMillis) {
+          if (wait > 0) delay(wait)
+          when (val fetched = FluidMapSnapshots.fetch(engine, request, context)) {
+            is FluidMapSnapshotFetch.Made -> {
+              phaseState.value = FluidImagePhase.Success(fetched.image)
+              return@LaunchedEffect
+            }
+            FluidMapSnapshotFetch.Broken -> break
+            FluidMapSnapshotFetch.Missing -> Unit
+          }
+        }
+        phaseState.value = FluidImagePhase.Failure()
       }
       val phase = phaseState.value
       if (phase !is FluidImagePhase.Failure) {
@@ -302,6 +331,52 @@ fun fluidViewerLocation(
 internal fun postcardPinReserve(): DpSize =
   DpSize(FluidMapPinDefaults.Balloon + 8.dp, FluidMapPinDefaults.Balloon + FluidMapPinDefaults.Tail + 4.dp)
 
+/** Il tag del registro della mappa: `adb logcat -s FluidMap`. */
+internal const val FluidMapLog = "FluidMap"
+
+/**
+ * R6 C4b · Se una fotografia della mappa è **senza tessere**: tutta di un colore, ed è il colore di fondo dello stile
+ * ([background], `FluidMapStyle.swatch` o `darkSwatch`), quello che MapLibre disegna quando lo stile c'è e le tessere non
+ * arrivano. Si guarda una riga su due, punto per punto (una strada sottile basta: una griglia rada di punti le saltava):
+ * tutti entro 10 livelli su 255 dal primo, e il primo entro 28 dal fondo dello stile. Una cartolina di mare aperto è di un
+ * colore solo ma non del fondo: vale. Pura.
+ */
+internal fun fluidPostcardLooksEmpty(image: ImageBitmap, background: Color): Boolean {
+  val source = image.asAndroidBitmap()
+  val bitmap = if (Build.VERSION.SDK_INT >= 26 && source.config == Bitmap.Config.HARDWARE) {
+    source.copy(Bitmap.Config.ARGB_8888, false) ?: return false
+  } else {
+    source
+  }
+  if (bitmap.width <= 0 || bitmap.height <= 0) return true
+  val first = bitmap.getPixel(0, 0)
+  fun near(a: Int, b: Int, tolerance: Int): Boolean =
+    abs(android.graphics.Color.red(a) - android.graphics.Color.red(b)) <= tolerance &&
+      abs(android.graphics.Color.green(a) - android.graphics.Color.green(b)) <= tolerance &&
+      abs(android.graphics.Color.blue(a) - android.graphics.Color.blue(b)) <= tolerance
+  if (!near(first, background.toArgb(), 28)) return false
+  val row = IntArray(bitmap.width)
+  var y = 0
+  while (y < bitmap.height) {
+    bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)
+    for (colour in row) if (!near(colour, first, 10)) return false
+    y += 2
+  }
+  return true
+}
+
+/** R6 C4b · Com'è andata la ricerca di una cartolina ([FluidMapSnapshots.fetch]). */
+internal sealed interface FluidMapSnapshotFetch {
+  /** C'è: dalla memoria, dal disco o dal motore. */
+  class Made(val image: ImageBitmap) : FluidMapSnapshotFetch
+
+  /** Il motore non l'ha data, l'ha data senza tessere o non ha risposto in tempo: si può riprovare. */
+  data object Missing : FluidMapSnapshotFetch
+
+  /** Il motore ha lanciato (una libreria che manca): non si riprova. */
+  data object Broken : FluidMapSnapshotFetch
+}
+
 /**
  * La cache delle cartoline: in memoria (un sedicesimo della memoria dell'app, al piu' 16 MiB: una decina di cartoline grandi) e su
  * disco, nella cache dell'app (al piu' [DiskEntries] file, i piu' vecchi vanno via). La chiave e' lo stile, il tema, il
@@ -326,9 +401,17 @@ object FluidMapSnapshots {
    * La cartolina di [request]: dalla memoria, dal disco o dal [engine] (che la fa), e poi tenuta. Null se il motore non
    * la puo' fare (niente rete). Lavora fuori dal thread principale, tranne il motore, che sceglie lui.
    */
-  suspend fun get(engine: FluidMapEngine, request: FluidMapSnapshotRequest, context: Context? = null): ImageBitmap? {
+  suspend fun get(engine: FluidMapEngine, request: FluidMapSnapshotRequest, context: Context? = null): ImageBitmap? =
+    (fetch(engine, request, context) as? FluidMapSnapshotFetch.Made)?.image
+
+  /**
+   * R6 C4b · Come [get], ma dice anche perché non c'è: il motore non l'ha data o l'ha data vuota o in ritardo
+   * ([FluidMapSnapshotFetch.Missing]: si può riprovare), o il motore ha lanciato ([FluidMapSnapshotFetch.Broken]: una
+   * libreria che manca non torna, e la cartolina non riprova).
+   */
+  internal suspend fun fetch(engine: FluidMapEngine, request: FluidMapSnapshotRequest, context: Context? = null): FluidMapSnapshotFetch {
     val key = keyOf(request)
-    memory.get(key)?.let { return it }
+    memory.get(key)?.let { return FluidMapSnapshotFetch.Made(it) }
     val dir = context?.let { File(it.cacheDir, "fluid-map") }
     val file = dir?.let { File(it, "${digest("$DiskVersion|$key")}.img") }
     if (file != null) {
@@ -337,10 +420,26 @@ object FluidMapSnapshots {
       }
       if (fromDisk != null) {
         memory.put(key, fromDisk)
-        return fromDisk
+        return FluidMapSnapshotFetch.Made(fromDisk)
       }
     }
-    val made = runCatching { engine.snapshot(request) }.getOrNull() ?: return null
+    // R6 C4b: un tempo massimo, e una fotografia senza tessere (il solo fondo dello stile) non vale: non si tiene né in
+    // memoria né su disco, e la cartolina riprova. Prima finiva nella cache, e la cartolina restava vuota a ogni apertura.
+    val attempt = runCatching { withTimeoutOrNull(FluidMapPostcardDefaults.SnapshotTimeoutMillis) { engine.snapshot(request) } }
+    attempt.exceptionOrNull()?.let { error ->
+      if (error is kotlinx.coroutines.CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
+      Log.w(FluidMapLog, "cartolina ${request.camera.center}: il motore non fa fotografie", error)
+      return FluidMapSnapshotFetch.Broken
+    }
+    val made = attempt.getOrNull()
+    if (made == null) {
+      Log.w(FluidMapLog, "cartolina ${request.camera.center}: nessuna fotografia (stile, rete o tempo scaduto)")
+      return FluidMapSnapshotFetch.Missing
+    }
+    if (fluidPostcardLooksEmpty(made, if (request.dark) request.style.darkSwatch else request.style.swatch)) {
+      Log.w(FluidMapLog, "cartolina ${request.camera.center}: fotografia senza tessere, solo il fondo dello stile; non si tiene")
+      return FluidMapSnapshotFetch.Missing
+    }
     memory.put(key, made)
     if (file != null) {
       withContext(Dispatchers.IO) {
@@ -358,7 +457,7 @@ object FluidMapSnapshots {
         }
       }
     }
-    return made
+    return FluidMapSnapshotFetch.Made(made)
   }
 
   /** Svuota la memoria (il disco resta: lo pulisce il sistema con la cache dell'app). */

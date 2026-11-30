@@ -30,6 +30,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -105,11 +106,23 @@ fun FluidMapSheet(
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val ordered = remember(detents) { detents.toList() }
-  var rested by remember { mutableStateOf(selectedDetent ?: lowestOf(ordered)) }
+  // R6-C3 (review R6 W3, Sol 1) · Il detent in cui il foglio sta, salvato come quello del foglio (M1b, R6-C3): dopo la
+  // ricreazione dell'attività il foglio torna dov'era dal primo layout, e la mappa lo sa dalla prima composizione. Fino
+  // alla R6-C3 ripartiva dal detent più basso, e crediti, comandi e centro stavano sopra il foglio basso (96 dp) mentre il
+  // foglio era a metà, finché il foglio non cambiava di nuovo altezza.
+  var rested by rememberSaveable(stateSaver = FluidSheetDetent.Saver) { mutableStateOf(selectedDetent ?: lowestOf(ordered)) }
   val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
   val obscured = obscuredBy(rested, windowHeight)
   SideEffect { mapState.bottomObscured = obscured }
-  LaunchedEffect(selectedDetent) { selectedDetent?.let { rested = it } }
+  // La scelta dell'app quando **cambia** (un luogo scelto porta il foglio a metà): la mappa si sposta subito, senza
+  // aspettare la molla del foglio. La prima la dice già lo stato qui sopra, come fa il foglio: dopo la ricreazione vale il
+  // detent ripristinato, non la scelta di un'app che l'ha tenuta in un `remember`.
+  val seenSelection = remember { arrayOf(selectedDetent) }
+  LaunchedEffect(selectedDetent) {
+    if (selectedDetent == seenSelection[0]) return@LaunchedEffect
+    seenSelection[0] = selectedDetent
+    selectedDetent?.let { rested = it }
+  }
   FluidGlassSheet(
     visible = true,
     // Il foglio della mappa non si chiude: il foglio di vetro dell'engine torna al detent piu' basso.

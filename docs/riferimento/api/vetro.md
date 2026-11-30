@@ -32,6 +32,14 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `class FluidGlassAppearance internal constructor(val isDark: Boolean, val darkness: Float, val backdropLuminance: Float, val isMeasured: Boolean)` — Ciò che un vetro del materiale nuovo sa di sé e dello sfondo che ha dietro, per chi disegna **sopra** di lui: da quale lato sta (chiaro o scuro), quanto è scurito, e quanto è luminoso lo sfondo.
 - `val LocalFluidGlassAppearance: ProvidableCompositionLocal<FluidGlassAppearance?>` — L'aspetto del vetro su cui sta questo contenuto, o `null` fuori da un vetro adattivo. Lo fornisce il vetro (F2.3). `GlassDefaults.isDarkSurface()` lo legge per primo: dentro un vetro misurato il lato è quello del vetro.
 
+## `engine-ui/ui/fluid/FluidGlassAmbient.kt`
+
+- `class FluidGlassAmbient internal constructor(private val view: View?)` — La vita d'ambiente (F9.15c): il permesso, e il modo, di muoversi da soli a pagina ferma.
+  - `var allowed: Boolean by mutableStateOf(false)` — Vero se un'animazione d'ambiente può girare adesso. È uno stato: chi lo legge in composizione ricompone quando la scala del vetro cambia gradino (anche per il risparmio energetico che arriva o se ne va).
+  - `val markedFrames: Int get()` — Quanti fotogrammi ha segnato finora: per le prove e la diagnostica.
+  - `fun markFrame(frameTimeNanos: Long)` — Segna il fotogramma dell'ora [frameTimeNanos] (quella di `withFrameNanos`, cioè del `Choreographer`) come chiesto da un'animazione d'ambiente. Dal filo principale, dentro il passo che lo disegna; nessuna allocazione.
+- `@Composable fun rememberFluidGlassAmbient(): FluidGlassAmbient` — Il permesso della vita d'ambiente per la finestra di questa composizione, e il registro dei suoi fotogrammi: vedi [FluidGlassAmbient]. Nelle anteprime dell'editor è sempre negato.
+
 ## `engine-ui/ui/fluid/FluidGlassContainer.kt`
 
 - `sealed class FluidGlassAnimation` — Come il contenitore anima i cambi dei suoi vetri. In SwiftUI è l'animazione della transazione (`withAnimation`); qui non si chiama niente: **il contenitore anima da solo** ogni cambio, e questo dice come.
@@ -92,7 +100,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-ui/ui/fluid/FluidGlassQuality.kt`
 
 - `class FluidGlassQuality internal constructor(private val ceiling: () -> Float = { 1f })` — Quanta ottica il vetro riceve **adesso**, fra 0 e 1.
-  - `val level: Float get()` — 1 = materiale pieno, [ScrollingFloor] = quanto ne resta durante uno scorrimento veloce.
+  - `val level: Float` — 1 = materiale pieno, [ScrollingFloor] = quanto ne resta durante uno scorrimento veloce.
   - `companion object`
     - `const val FullQualityVelocity: Float` — Sotto questo spostamento per fotogramma il materiale resta intero. Circa mezzo centimetro a 60 Hz: uno scorrimento lento, quello in cui si legge mentre si scorre.
     - `const val MinQualityVelocity: Float` — Sopra questo, il materiale è al minimo. Un lancio vero.
@@ -216,6 +224,9 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun forceShaderVerdictsForTesting(accept: Boolean)` — Solo per i test della galleria (Robolectric): ogni sorgente AGSL dell'engine risulta compilata ([accept] vero) o rifiutata, senza chiedere niente al compilatore. Senza questo gancio, sul livello 35 il modello dipenderebbe da ciò che Robolectric fa di un `RuntimeShader`: in modo grafico `NATIVE` lo compila (F1A.7 l'ha visto), negli altri modi no.
   - `fun forceShaderVerdictsForTesting(accept: Boolean, refusing: Set<String>)` — M1c2 · Come [forceShaderVerdictsForTesting] con [accept] vero, ma le sorgenti nominate in [refusing] (il loro nome, per esempio `GlassBody8ShaderString`) risultano rifiutate: le superfici che le chiedono (Fluid-physics, i gruppi del piano flottante) restano al vetro di prima, le lastre semplici restano `Liquid`.
   - `fun resetForTesting()` — Solo per i test: la sonda vera senza verdetti, nessun livello simulato, il riscaldamento acceso e mai partito, il profilo di serie. I conteggi vivi non si azzerano: scendono da soli quando le superfici se ne vanno.
+  - `val simulatedAmbient: Boolean? get()` — La risposta imposta alla vita d'ambiente (`FluidGlassAmbient.allowed`: il respiro del logo di Aria a riposo), o `null` se vale quella vera, cioè il gradino della scala automatica del vetro e l'energia.
+  - `fun simulateAmbient(context: Context, allowed: Boolean?): Boolean` — Fa rispondere la vita d'ambiente come su un dispositivo al gradino più alto del vetro ([allowed] vero) o come su uno che fatica o in risparmio energetico (falso); `null` torna alla risposta vera. Serve a guardare i due casi sullo stesso dispositivo: il Tab S9 è sempre al gradino `Pieno`, e senza questo il caso fermo non si vede.
+  - `fun forceAmbientForTesting(allowed: Boolean?)` — Solo per i test: come [simulateAmbient], senza chiedere se l'app è `debuggable` (le prove di un modulo di libreria non lo sono). Annullato da [resetForTesting].
   - `fun enableStateDumpForTesting()` — Solo per i test (4.0, F8.10): accende la fotografia a riposo dei vetri come in un'app debuggable sul dispositivo, senza il ricevitore del broadcast. Va chiamata prima di comporre: le sonde si iscrivono in composizione e in disegno. Spenta da [resetForTesting].
   - `fun stateDumpForTesting(action: String? = null): List<String>` — Solo per i test (4.0, F8.10): una prova sullo stato fermo ([action]: `vetri`, `vetri-cattura`, `tasto`, `foglio`) o, con null, la fotografia dello stato dei vetri vivi. Restituisce le righe che scrive nel log `FluidGlassState`. Serve [enableStateDumpForTesting].
 - `enum class FluidGlassModelReason(val model: FluidGlassModel)` — Perché una superficie ha il materiale che ha: i motivi della risoluzione del modello (`resolveFluidGlassModel` in `ui/fluid/FluidGlassModel.kt`), nell'ordine in cui si chiedono. Il primo che vale decide.

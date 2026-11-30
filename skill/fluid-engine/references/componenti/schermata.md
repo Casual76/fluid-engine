@@ -374,7 +374,13 @@ istante la striscia scurisce col corpo del giro, il titolo e le azioni cambiano 
 (col tema del lato: un'icona in `onSurface` segue anche lei), e i tasti della barra sono **ospitati**: niente sonda loro,
 il lato e la misura dalla barra, il contenuto che svanisce con lei. Prima la striscia decideva da se' e scuriva in 800 ms,
 il titolo cambiava a meta' della striscia e ogni tasto decideva con la sua sonda: sul tablet il titolo restava scuro su una
-striscia gia' scura per circa 200 ms. Lo stesso vale per la barra ancorata fra due pagine. **A cavallo di un confine**
+striscia gia' scura per circa 200 ms. Lo stesso vale per la barra ancorata fra due pagine: una decisione per fondale (fra
+due pagine nessuna passa all'altra), e quando la barra torna sul fondale di una pagina che aveva già letto (la fine di uno
+zoom, un indietro annullato) la decisione **nasce dall'ultima misura di quella pagina**, già misurata (R6-C3c). Prima
+nasceva senza misura, e i tasti ospitati disegnavano l'aspetto «senza misura» finché la sonda nuova non leggeva: sul Tab
+S9, chiudendo «Duna» al buio, la capsula del gruppo e la sua ombra si schiarivano di +32 livelli per ~25 ms. Una decisione
+sola tenuta viva fra i fondali invece porterebbe alla pagina che torna la lettura delle due pagine insieme (le icone di
+sistema dopo un indietro annullato). **A cavallo di un confine**
 (F7.33d: D7, D9 e D-3 di Alessio) la striscia si legge in tre parti (i tasti a sinistra, il titolo, i tasti a destra), ognuna
 col suo lato con le soglie e l'isteresi del filtro: se non sono d'accordo vince il tema dell'app, anche nel visore nero,
 titolo compreso (in tema scuro la barra resta scura col titolo bianco, in tema chiaro chiara col titolo scuro); se sono

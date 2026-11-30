@@ -2,14 +2,17 @@
 
 import csv
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
 import sys
+from contextlib import redirect_stdout
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 
 QA = Path(__file__).resolve().parent
@@ -36,7 +39,12 @@ BASH = find_bash()
 SCENARIO = "menu-tasto"
 # Sostituisce i confini con il dispositivo prima di eseguire il ciclo dello script.
 FAKE_DRIVER = r"""
-device_state() { printf 'resta_sveglio=1\n'; }
+# Il formato dello schermo: quello del telefono, o quello scritto nei file del finto (R6 C4, w4 sol 1).
+screen_state() {
+  printf 'wm_size=%s\n' "$(cat "$MOCK/wm_size" 2>/dev/null || echo 1080x2400)"
+  printf 'wm_density=%s\n' "$(cat "$MOCK/wm_density" 2>/dev/null || echo 420)"
+}
+device_state() { screen_state; printf 'resta_sveglio=1\n'; }
 check_screen() { :; }
 cool_down() { WAITED=0; THERMAL_BEFORE='0 29 290'; }
 read_thermal() {
@@ -75,9 +83,40 @@ drive_measure() {
   if [ "$MOCK_HEAT" = 1 ] && [ "$(wc -l < "$MOCK/pilota")" -eq 1 ]; then
     touch "$MOCK/riscaldato"
   fi
+  # Il lotto si ferma dopo tante corse (lo STOP dell'utente), o il formato cambia durante la corsa.
+  if [ -n "${MOCK_STOP_AFTER:-}" ] && [ "$(wc -l < "$MOCK/pilota")" -ge "$MOCK_STOP_AFTER" ]; then
+    touch "$OUT_ABS/STOP"
+  fi
+  if [ -n "${MOCK_SIZE_DURING:-}" ]; then printf '%s\n' "$MOCK_SIZE_DURING" > "$MOCK/wm_size"; fi
 }
 dump() { printf 'Total frames rendered: 10\n50th percentile: 75ms\n' > "$2"; }
 """
+
+
+TRACE_BASE = 10_000_000_000
+TRACE_PERIOD = 8_333_333
+
+
+def trace_rows():
+    """La risposta di Trace Processor per sei fotogrammi dell'app a 120 Hz, coi loro del compositore."""
+    headers = ("kind", "ts", "dur", "upid", "pid", "name", "layer", "token", "display_token",
+               "present", "prediction", "jank")
+    rows = [
+        ("clock", 50, 50),
+        ("counter", TRACE_BASE, TRACE_PERIOD, 1, 0, "VsyncPeriod"),
+        ("counter", TRACE_BASE, 1, 2, 0, "HW_VSYNC_42"),
+    ]
+    for i in range(1, 7):
+        t = TRACE_BASE + i * TRACE_PERIOD
+        rows.extend([
+            ("expected", t, TRACE_PERIOD, 11, 12, "pkg", "app", i, 100 + i),
+            ("actual", t, TRACE_PERIOD - 1_000_000, 11, 12, "pkg", "app", i, 100 + i,
+             "On-time Present", "Valid Prediction", ""),
+            ("expected", t + TRACE_PERIOD, TRACE_PERIOD, 13, 14, "/system/bin/surfaceflinger", "", 0, 100 + i),
+            ("actual", t + TRACE_PERIOD, TRACE_PERIOD, 13, 14, "/system/bin/surfaceflinger", "", 0, 100 + i,
+             "On-time Present", "Valid Prediction", ""),
+        ])
+    return [dict(zip(headers, [*map(str, row), *[""] * (len(headers) - len(row))])) for row in rows]
 
 
 class PerfGlassTest(unittest.TestCase):
@@ -96,13 +135,13 @@ class PerfGlassTest(unittest.TestCase):
         self.env = dict(os.environ, ADB="fake_adb", MOCK=self.root.as_posix(),
                         MOCK_HEAT="0", MOCK_PULL="passa", PYTHONIOENCODING="utf-8")
 
-    def capture(self, *flags, expected=0, tune=""):
+    def capture(self, *flags, expected=0, tune="", rounds=1):
         apk_spec = f"dopo={self.apk.as_posix()}"
         if tune:
             apk_spec += f",tune={tune}"
         result = subprocess.run(
             [BASH, self.script.as_posix(), "-s", "finto", "-o", self.out.as_posix(),
-             "--apk", apk_spec, "--scenari", SCENARIO, "--giri", "1", *flags],
+             "--apk", apk_spec, "--scenari", SCENARIO, "--giri", str(rounds), *flags],
             env=self.env, capture_output=True, encoding="utf-8", errors="replace", timeout=240,
         )
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
@@ -165,12 +204,17 @@ class PerfGlassTest(unittest.TestCase):
         self.assertEqual((base["valida"], retry["valida"]), ("no", "si"))
         self.assertIn("duplicato", base["motivo"])
 
-    def write_phase_run(self, label, ms, *, end="2026-11-27 12:00:00", suffix=""):
-        run = self.out / "corse" / f"1-{SCENARIO}-{label}{suffix}"
+    def write_phase_run(self, label, ms, *, end="2026-11-27 12:00:00", suffix="", screen=None, round_=1):
+        run = self.out / "corse" / f"{round_}-{SCENARIO}-{label}{suffix}"
         run.mkdir(parents=True)
+        # Il formato come lo scrive perf-glass.sh per corsa (R6 C4), o quello dato da un JSON di F7.8.
+        shape = "formato=telefono\n"
+        if screen is not None:
+            size, density = screen.split("@")
+            shape = f"wm_size={size}\nwm_density={density}\nformato={screen}\n"
         (run / "meta.txt").write_text(
-            f"giro=1\nscenario={SCENARIO}\napk={label}\nesito=valida\nsondaggi=no\nfine={end}\n"
-            "tema=chiaro\nformato=telefono\nprofilo=normale\navvio=caldo\n",
+            f"giro={round_}\nscenario={SCENARIO}\napk={label}\nesito=valida\nsondaggi=no\nfine={end}\n"
+            f"tema=chiaro\n{shape}profilo=normale\navvio=caldo\n",
             encoding="utf-8",
         )
         start, period = 10_000_000_000, 8_333_333
@@ -247,6 +291,104 @@ class PerfGlassTest(unittest.TestCase):
         with (self.out / "fasi.csv").open(encoding="utf-8", newline="") as stream:
             details = {row["corsa"]: row for row in csv.DictReader(stream)}
         self.assertIn(f"conservato {early}", details[late]["motivi_nv"])
+
+    # --- R6 C4 (w4 sol 1): il formato dello schermo per corsa e alla ripresa ------------------------------------------
+
+    def set_screen(self, size, density):
+        (self.root / "wm_size").write_text(size + "\n", encoding="utf-8")
+        (self.root / "wm_density").write_text(density + "\n", encoding="utf-8")
+
+    def test_runs_record_their_screen_format(self):
+        self.capture()
+        meta = (self.run_dir() / "meta.txt").read_text(encoding="utf-8").splitlines()
+        for line in ("wm_size=1080x2400", "wm_density=420", "formato=1080x2400@420"):
+            self.assertIn(line, meta)
+
+    def test_resume_rejects_changed_screen_format(self):
+        # Due giri in formato telefono, lo STOP dopo il primo; poi il formato del tablet e --riprendi, stessi APK.
+        self.env["MOCK_STOP_AFTER"] = "1"
+        self.capture(rounds=2, expected=2)
+        (self.out / "STOP").unlink()
+        del self.env["MOCK_STOP_AFTER"]
+        header = self.out / "sessione.txt"
+        old_header = header.read_bytes()
+        self.set_screen("1600x2560", "320")
+        message = self.capture("--riprendi", rounds=2, expected=1)
+        self.assertIn("formato", message)
+        self.assertIn("1600x2560@320", message)
+        self.assertIn("1080x2400@420", message)
+        self.assertEqual((self.root / "pilota").read_text().splitlines(), ["corsa"])
+        self.assertEqual(header.read_bytes(), old_header)
+        self.assertFalse((self.out / "corse" / f"2-{SCENARIO}-dopo").exists())
+        # Rimesso il formato della sessione, la ripresa salta il primo giro e fa il secondo.
+        self.set_screen("1080x2400", "420")
+        self.capture("--riprendi", rounds=2)
+        self.assertEqual((self.root / "pilota").read_text().splitlines(), ["corsa", "corsa"])
+        second = (self.out / "corse" / f"2-{SCENARIO}-dopo" / "meta.txt").read_text(encoding="utf-8").splitlines()
+        self.assertIn("formato=1080x2400@420", second)
+
+    def test_screen_change_during_a_run_is_not_valid(self):
+        self.env["MOCK_SIZE_DURING"] = "1600x2560"
+        self.capture()
+        meta = (self.run_dir() / "meta.txt").read_text(encoding="utf-8")
+        self.assertIn("esito=errore", meta.splitlines())
+        self.assertIn("formato", meta.split("motivo=", 1)[1].splitlines()[0])
+
+    def test_summaries_keep_screen_formats_apart(self):
+        # Una sessione che ha cambiato formato a metà: il primo giro col telefono, il secondo col tablet.
+        phone = self.write_phase_run("dopo", 15, screen="1080x2400@420")
+        tablet = self.write_phase_run("dopo", 40, screen="1600x2560@320", round_=2)
+        (self.out / "sessione.txt").write_text(
+            "apk dopo dopo.apk dev.finto misure 2222222222222222\n"
+            "stato_inizio wm_size=1080x2400\nstato_inizio wm_density=420\n",
+            encoding="utf-8",
+        )
+        groups = self.report("fasi", "gruppi.csv")
+        self.assertCountEqual(
+            [(g["formato"], g["corse_previste"], float(g["app_max_ms"])) for g in groups],
+            [("1080x2400@420", "1", 15.0), ("1600x2560@320", "1", 40.0)],
+        )
+        runs = {row["corsa"]: row for row in self.report("sessione", "corse.csv")}
+        self.assertEqual((runs[phone]["formato"], runs[tablet]["formato"]), ("1080x2400@420", "1600x2560@320"))
+        summary = (self.out / "riassunto.md").read_text(encoding="utf-8")
+        self.assertIn(f"## {SCENARIO} · 1080x2400@420", summary)
+        self.assertIn(f"## {SCENARIO} · 1600x2560@320", summary)
+
+    # --- R6 C4 (w4 sol 4): senza gfxinfo, la traccia FrameTimeline del secondo tentativo ------------------------------
+
+    def write_trace_run(self, suffix, end, trace):
+        run = self.out / "corse" / f"1-{SCENARIO}-dopo{suffix}"
+        run.mkdir(parents=True)
+        (run / "meta.txt").write_text(
+            f"giro=1\nscenario={SCENARIO}\napk=dopo\nesito=valida\nfine={end}\npid=12\npacchetto=pkg\nlayer=app\n"
+            "tema=chiaro\nformato=telefono\nprofilo=normale\navvio=caldo\n",
+            encoding="utf-8",
+        )
+        (run / "log.txt").write_text(
+            f"SCENARIO INIZIO id={SCENARIO} ciclo=1/1 fase=apre t_ns={TRACE_BASE}\n"
+            f"SCENARIO POSA id={SCENARIO} ciclo=1/1 fase=apre t_ns={TRACE_BASE + 10 * TRACE_PERIOD}\n",
+            encoding="utf-8",
+        )
+        if trace:
+            (run / "trace.pftrace").write_text("traccia\n", encoding="utf-8")
+        return run.name
+
+    def test_phases_keep_the_attempt_with_a_usable_trace(self):
+        first = self.write_trace_run("", "2026-11-27 11:00:00", trace=False)
+        second = self.write_trace_run("-t1", "2026-11-27 12:00:00", trace=True)
+        (self.out / "sessione.txt").write_text("apk dopo dopo.apk dev.finto misure 2222222222222222\n", encoding="utf-8")
+        import perf_phases
+        rows = trace_rows()
+        with mock.patch.object(perf_phases, "query", lambda path, processor: rows), redirect_stdout(io.StringIO()):
+            fixture.main(["fasi", str(self.out), "--uscita", str(self.out)])
+        with (self.out / "gruppi.csv").open(encoding="utf-8", newline="") as stream:
+            groups = [g for g in csv.DictReader(stream) if g["fonte"] == "FrameTimeline"]
+        self.assertEqual([(g["corse_previste"], g["app_n"]) for g in groups], [("1", "6")])
+        with (self.out / "fasi.csv").open(encoding="utf-8", newline="") as stream:
+            details = {row["corsa"]: row for row in csv.DictReader(stream)}
+        self.assertIn(f"conservato {second}", details[first]["motivi_nv"])
+        self.assertIn("FrameTimeline", details[first]["motivi_nv"])
+        self.assertIn("FrameTimeline", details[second]["scelta_tentativo"])
 
     def test_failed_pull_preserves_remote_trace(self):
         self.env["MOCK_PULL"] = "fallisce"

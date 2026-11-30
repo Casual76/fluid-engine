@@ -93,7 +93,10 @@ Dall'alto:
   chiude il foglio: la «x» e' spenta, e il back, il velo e il dito non lo chiudono (il foglio torna su con la molla).
   Prima un video lento su un provider in rete non diceva niente, e un tocco chiudeva il foglio: il file si finiva di
   scrivere, ma nessuno diceva com'era andata. Finito, la spunta e la chiusura come sempre; con un errore il foglio resta
-  aperto e lo dice.
+  aperto e lo dice. **La scrittura e il suo esito stanno in una sessione dell'attività** (R6-C1, un `ViewModel` con la
+  chiave del foglio, come gli arrivi di R5-C2): una ricreazione durante «Salvo…» (una rotazione senza `configChanges`, il
+  tema, la lingua) non la interrompe, il foglio rifatto dice «Salvo…» e non lascia salvare di nuovo, e alla fine arrivano
+  una scrittura sola, la spunta e `onShared` una volta sola, poi la chiusura. La copia usa il `Context` dell'applicazione.
 - **Mostra come QR**: il corpo del foglio cambia (sfocato) nel codice grande, il testo sotto e «Fine». Il codice si
   calcola **alla pressione, su `Dispatchers.Default`**: aprire il foglio non codifica niente sul thread principale (R2).
   L'azione c'e' per un testo che entra in un QR versione 40 con correzione M: al massimo 1200 caratteri e 2331 byte.
@@ -218,8 +221,7 @@ delle app che ricevono (le «persone» e i quaderni) compaiono nel foglio di And
   preparato l'oggetto, a foglio aperto, parte ancora col suo Uri, che non si apre: la finestra e' stretta (dopo una
   ricreazione, invece, il foglio lo guarda e non si riapre: F8.29b, sotto). Un «Salva in File» su un
   provider che non risponde mai tiene il foglio aperto finche' non risponde: si esce con Home o ruotando, e il file resta
-  quello che il provider ha scritto. Una rotazione **durante** «Salva in File» lascia finire la scrittura, ma l'esito non
-  arriva all'app.
+  quello che il provider ha scritto. (Una rotazione **durante** «Salva in File» non perde più l'esito: R6-C1, sopra.)
 - **Il foglio ricorda la copia confermata** (R2). La scelta delle opzioni e la copia verificata si salvano dove il foglio
   e' dichiarato, non nel suo contenuto (che l'host dei modali compone alla radice e che alla rotazione ripartirebbe da
   zero): dopo una rotazione, o col processo ripristinato e l'app che ripassa lo stesso oggetto (riconosciuto da titolo,
@@ -430,6 +432,9 @@ In `sample/src/testDebug/…/novita/`, Robolectric con la grafica vera:
   la posizione tolta e non ancora confermata, e una copia col documento da stampare tiene «Stampa»; mentre «Salva in
   File» scrive il foglio dice «Salvo…», la «x», il back e «Copia» non fanno niente, e a scrittura finita arriva un esito
   solo e il foglio si chiude; una copia con una nota o verifiche enormi non va nello stato salvato.
+- `R6c1ShareSaveRecreateTest` (R6-C1, `ActivityScenario.recreate()` durante «Salvo…» con una destinazione che trattiene
+  la scrittura): dopo la ricreazione il foglio dice ancora «Salvo…» e non apre un secondo selettore; a scrittura finita
+  una scrittura sola, un esito `Saved` solo col documento scelto, e il foglio si chiude.
 - `F8p29bShareRecreateTest` (F8.29b, la ricreazione vera con `ActivityScenario.recreate()`): nella scena «Una foto senza
   posizione» il foglio resta aperto su «Opzioni» con «Più leggera» e «Posizione» spenta non confermate; nella scena del
   link il foglio resta aperto; il benvenuto in Note resta aperto; un'uscita dell'engine sparita, o un file dell'app

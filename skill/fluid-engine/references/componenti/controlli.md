@@ -120,8 +120,9 @@ scegliere:
 contro il bordo **solo dentro fogli, popover e avvisi** (`fluidPressClip`); in una pagina normale il bordo dello schermo
 non lo tiene e il tasto si muove come nell'engine 3 (`FluidPressPlacementNode.measure` non dà lo spazio senza un
 contenitore che ritaglia). Col passo dell'engine 3 un tasto da solo a 16 dp dal bordo non ci arriva quasi mai (il tondo da
-46 dp, tirato fino al bordo, resta a ~4 dp); lo schiacciamento resta per la capsula di un gruppo, che segue il dito di più.
-Quello che segue descrive la tenuta dove vale.
+46 dp, tirato fino al bordo, resta a ~4 dp). Dentro quei contenitori lo schiacciamento serve soprattutto alla capsula di un
+gruppo, che segue il dito di più; **in una pagina la capsula non è tenuta**, e tirata verso il bordo (un gruppo di tre della
+barra) oggi esce dallo schermo fino a ~14 dp (review R6 W3, Opus 1). Quello che segue descrive la tenuta dove vale.
 
 Il primo e l'ultimo tasto delle barre in alto e in basso, la X di un foglio, i comandi del visore e le capsule stanno a
 16 dp dal bordo (8–16 dp dentro un foglio). Premuto, il tondo Liquid cresce del 35% (8 dp per lato su 46 dp), la capsula
@@ -218,7 +219,7 @@ propria ottica: da solo, senza chiederlo.
 | `FluidSwitch` | 64 × 28 dp | l'alone che Compose aggiunge attorno a un controllo < 48 dp (il tocco nel margine commuta) |
 | tasto «cancella» di `FluidTextField` | disegno 17 dp in 28 dp | 48 dp, senza occupare spazio |
 | `FluidSegmentedControl` | alto 32 dp | 32 dp (è una pista, non un tasto) |
-| `FluidButton` | altezza minima 50 / 42 / 32 dp | l'altezza è un **minimo**, non toccato oltre |
+| `FluidButton` | altezza minima 54 / 48 / 40 dp, quella del vetro della stessa taglia | l'altezza è un **minimo**, non toccato oltre |
 
 Nei tasti di vetro il gesto e l'azione di TalkBack occupano il **riquadro misurato**. Il dito nel margine attorno
 alla lente clicca anche quando l'app riduce `ViewConfiguration.minimumTouchTargetSize`. Il bagliore legge il punto
@@ -294,14 +295,24 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
 
 | taglia (`FluidButtonDefaults`) | altezza minima | padding orizzontale | angoli | etichetta | taglia d'ambiente |
 |---|---|---|---|---|---|
-| `Large` | 50 dp | 22 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Large` |
-| `Medium` | 42 dp | 18 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Regular` (di serie) |
-| `Small` | 32 dp | 14 dp | capsula | `bodyMedium` SemiBold | `FluidGlassSize.Compact` |
+| `Large` | 54 dp | 22 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Large` |
+| `Medium` | 48 dp | 18 dp | capsula | `bodyLarge` SemiBold | `FluidGlassSize.Regular` (di serie) |
+| `Small` | 40 dp | 14 dp | capsula | `bodyMedium` SemiBold | `FluidGlassSize.Compact` |
+
+- **La stessa altezza del vetro** (dalla 4.0, R6 C4b, scelta di Alessio del 30/11, la «A» della domanda 1 di
+  `review/R6/w4/opus.md`): il pieno e il tasto di vetro della stessa taglia sono alti uguali, 40, 48 e 54 dp
+  (`FluidButtonDefaults.height(size)` è `FluidGlassSize.buttonHeight` della taglia corrispondente), come in SwiftUI un
+  `.borderedProminent` e un `.glassProminent` dello stesso `controlSize`. Fino alla R6 il pieno aveva una scala sua, 50,
+  42 e 32 dp: in una riga Compact «Principale» stava 8 dp più basso di «Prominente», nella stessa capsula verde. **Cambia
+  a vista**: ogni tasto pieno dell'engine e delle app cresce di 4–8 dp (il medio di 6, e arriva al bersaglio di 48 dp).
+  L'altezza resta un minimo e i contenitori dell'engine la misurano, non la scrivono: niente si taglia (`R6c4bButtonRowsTest`
+  guarda quattordici pagine della galleria, al 100% e al 200%). I margini laterali e i corpi restano quelli della tabella;
+  l'etichetta sotto l'icona (`Below`) resta a 56 dp.
 
 - **Una scala sola** (dalla 4.0, R10-A2, scelta di Alessio del 29/11): un `FluidButton` senza `size` prende la taglia
   d'ambiente dei tasti (`LocalFluidGlassSize`), come `controlSize` di SwiftUI vale per tutti i tasti, pieni compresi.
   `FluidButtonDefaults.sizeFor(taglia)` dà la corrispondenza della tabella. Senza un fornitore la taglia è `Regular`,
-  quindi il tasto è il medio di sempre; fogli, popover, avvisi e menu dell'host la riportano a `Regular`. Una `size`
+  quindi il tasto è il medio (48 dp dalla R6 C4b); fogli, popover, avvisi e menu dell'host la riportano a `Regular`. Una `size`
   scritta vince sempre. Fino alla R10-A in una riga `Compact` o `Large` i tasti pieni restavano medi accanto a quelli di
   vetro della taglia giusta (la galleria, «Stili e taglie»). Nell'engine nessun componente fornisce una taglia diversa
   da `Regular` attorno a un tasto pieno: cambia solo dove l'app la fornisce.
@@ -310,7 +321,7 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
   `FluidCapsuleShape` per tutte e tre, come i tasti di iOS 26 e di Material 3 Expressive e come i tasti di vetro
   (`FluidGlassButton`). Fino alla R5 il grande e il medio erano rettangoli con gli angoli continui da 14 e 12 dp, e nella
   stessa card «Principale», «Tinta» ed «Elimina» non avevano la forma di «Vetro» e «Prominente». Vale anche per il tasto
-  a tutta riga di un foglio (un 50 dp a tutta larghezza è una pillola) e per quello con l'etichetta sotto l'icona
+  a tutta riga di un foglio (un 54 dp a tutta larghezza è una pillola) e per quello con l'etichetta sotto l'icona
   (`labelPlacement = Below`, alto 56 dp). Chi disegna una sagoma che deve combaciare col tasto (la spiegazione di un
   permesso che ne nasce, `fluidPermissionSource`) la prende da `FluidButtonDefaults.shape`, mai da un numero suo.
 
@@ -322,6 +333,14 @@ Il `Destructive` è quindi un contenitore *tinto* di errore, non un rosso pieno.
   rimpicciolisce, con `Below`). Con `Below` la riga sta in basso, dove la curva entra di più: lì vince la curva (circa
   11 dp al 100%, 17 al 200%), non i 6 dp di prima. Lo stesso per `FluidGlassButton`: col margine della taglia quando
   c'è posto, poi cede prima dei puntini (il Large «Evidenza» di «Stili dei tasti» era «Eviden…» per 8 dp).
+  **Un'etichetta che va a capo non cede il margine** (R6, w4 opus 1): cedere serve a tenerla su una riga, e a capo il testo
+  prende tutta la larghezza che gli si dà. Col margine di una riga (circa 5 dp in un tasto da 48) la prima lettera di ogni
+  riga stava sulla curva, che a quell'altezza entra di 8–10 dp. Su più righe il margine è quello della tabella (18 dp il
+  pieno medio, 20 il tasto di vetro), com'era prima di R10-A, o quello che tiene fuori dalla curva la cima della prima
+  riga e la base dell'ultima, se è di più (con righe molto alte). Al 200% il vetro resta a 20 dp contro una curva di
+  15,7 dp alla cima delle lettere, il pieno a 25,5. Lo dicono le misure intrinseche prima della misura: un'etichetta
+  dell'app che non le sa dare (una `SubcomposeLayout`) resta col margine di una riga. `R6c4CapsuleWrapTest` lo prova al
+  100% e al 200%.
 - **`loading`**: il pulsante smette di rispondere (`enabled && !loading`) ma **non sfuma** (l'opacità dipende solo da
   `enabled`); lo spinner (16 dp in un riquadro da 18) prende il posto di `leading` e *non* sostituisce il testo, così
   la larghezza non cambia e la riga non si ridispone nel momento in cui parte il lavoro.
@@ -362,7 +381,7 @@ barra (`FluidBarAction`).
 
 **Versione.** Cresce dalla 2.11.0; dalla 3.0 è il pulsante di LibrePods (10%, tre colpi, tiene il dito) e ha `haptic` e
 `grip`; l'altezza come minimo dalla 3.0.4. `FluidButtonSize.Large` (50 dp) esisteva già: la 3.0 lo ha solo fissato con
-un test.
+un test. Dalla 4.0 (R6 C4b) le tre altezze sono quelle del vetro: 54, 48 e 40 dp.
 
 ---
 
@@ -747,7 +766,10 @@ FluidSegmentedControl(
   invisibile**, anch'essa registrata; (4) la goccia (`glassDrop`, lente 10/14 dp come il pomello dello slider), che a riposo è piena (bianca sul chiaro, grigio
   iOS sullo scuro) e sotto il dito rifrange pista *e* copia accentata, quindi l'etichetta sotto appare ingrandita e in
   accento; (5) l'etichetta scelta ridisegnata sopra la goccia piena (una faccia piena coprirebbe quella sotto), che sfuma
-  tre volte più in fretta della pressione.
+  tre volte più in fretta della pressione. **Il fuoco della tastiera lo prende solo la pista vera** (R6, w4 opus 2): le voci
+  delle due copie invisibili hanno `canFocus = false`, e col tasto Tab un segmentato da tre voci ha tre fermate, sulla voce
+  che si vede e che TalkBack legge. Prima le fermate erano nove, sei su una voce ad alfa zero, dove la tinta del fuoco non
+  si vedeva (`R6c4SegmentedFocusTest`). I tocchi non cambiano: li prende la copia d'accento, che sta sopra.
 - **La pista**: una lastra statica (`GlassRole.Content`, il materiale di un gruppo di lista) dove c'è qualcosa da
   attraversare, altrimenti un pozzetto piatto; il velo `onSurface` al 7% sta sempre, perché la goccia bianca su una lastra
   chiara ha bisogno di una pista più scura per staccarsi. Altezza 32 dp, margine interno 2 dp.

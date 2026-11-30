@@ -1,7 +1,10 @@
 package dev.antigravity.fluidengine.ui.fluid.toolbar
 
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.FluidComposerSlots
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingCapsuleDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchNavigation
+import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,13 +18,35 @@ internal class FluidSearchListRoomTest {
   private val navigation = 24
   private val rest = fluidBottomBarLift(0.dp, navigation.dp).value.toInt() // 4 dp sopra i gesti: il vetro a 28 dal bordo
   private val row = FluidFloatingCapsuleDefaults.ActionSize.value          // 48 dp, la riga della barra in basso
-  private val gap = ToolbarSearchImeGap.value.toInt()                      // 4 dp
+  private val gap = ToolbarSearchImeGap.value.toInt()                      // 4 dp, la ricerca (un campo dei messaggi: 8)
 
   /** Lo spazio che la lista lascia già alla riga del campo: la barra di sistema, il margine e la riga (bottomExtra). */
   private val assumed = navigation + fluidBottomBarExtraInset(0.dp, navigation.dp).value
 
   private fun fieldTop(keyboard: Int = 0, growth: Float = 0f, dock: Int? = null) =
     toolbarSearchRowBottomPx(navigation, rest, keyboard, gap, dock) + row + growth
+
+  @Test fun aMessageFieldSitsEightDpAboveTheKeyboardAndSearchFour() {
+    // F9.16c, scelta di Alessio del 30 novembre 2026: il campo dei messaggi a 8 dp dalla tastiera, come «Chiedi ad Aria».
+    // È un campo in cui si scrive e che dopo l'invio resta aperto: il messaggio e la domanda all'assistente, col composer
+    // o senza.
+    // Gli 8 dp si misurano dal **vetro**: il campo aperto è alto 52 dp e sborda di 2 dalla riga da 48 della barra in
+    // basso, quindi la riga sta a 10 (sulla base la riga stava a 4, e il vetro a 2: lo ha misurato la prova rossa).
+    val bar = row.dp
+    assertEquals(10.dp, toolbarSearchImeGap(FluidSearchSpec.message("", {}, onSend = {}), bar))
+    assertEquals(10.dp, toolbarSearchImeGap(FluidSearchSpec.message("", {}, onSend = {}, composer = FluidComposerSlots()), bar))
+    assertEquals(10.dp, toolbarSearchImeGap(FluidSearchSpec.assistant("", {}, onAsk = {}), bar))
+    // Una riga alta quanto il campo non sborda: 8. Una più alta non toglie niente.
+    assertEquals(8.dp, toolbarSearchImeGap(FluidSearchSpec.message("", {}, onSend = {}), 52.dp))
+    assertEquals(8.dp, toolbarSearchImeGap(FluidSearchSpec.message("", {}, onSend = {}), 60.dp))
+    // La ricerca, «trova» e la nota partono dalla barra e si chiudono: restano com'erano, la riga a 4 dp (F4B.2).
+    assertEquals(4.dp, toolbarSearchImeGap(FluidSearchSpec.search("", {}), bar))
+    assertEquals(4.dp, toolbarSearchImeGap(FluidSearchSpec("", {}), bar))
+    assertEquals(4.dp, toolbarSearchImeGap(FluidSearchSpec.note("", {}), bar))
+    assertEquals(4.dp, toolbarSearchImeGap(FluidSearchSpec.findInPage("", {}, FluidSearchNavigation(0, 0, {}, {}), true, {}), bar))
+    // E la lista sotto il campo lascia lo stesso spazio: 300 dp di tastiera più i 10 della riga.
+    assertEquals(310, toolbarSearchRowBottomPx(navigation, rest, 300, 10))
+  }
 
   @Test fun atRestTheListKeepsTodaysMargin() {
     // Una riga, senza tastiera: lo spazio è quello di sempre, la lista non cambia.

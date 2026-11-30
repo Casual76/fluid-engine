@@ -115,7 +115,7 @@ class F9p15AriaUiTest {
   @Test fun `le tre scene sono nella pagina degli elementi nuovi, con le voci da provare`() {
     val section = NewElementSections.single { it.pack == "F9.15" }
     assertEquals(listOf("aria-perla", "aria-perla-misure", "aria-perla-posto"), section.scenes.map { it.id })
-    assertEquals(3, F9p15TryItems.size)
+    assertEquals(4, F9p15TryItems.size)
     for (item in F9p15TryItems) {
       assertEquals("${item.id}: una frase sola, col punto alla fine", 1, item.text.count { it == '.' })
       assertTrue(item.text.endsWith("."))
@@ -173,6 +173,26 @@ class F9p15AriaUiTest {
     advance(3_000)
     val share = quietShare(500)
     assertTrue("in «finito» da piccola deve dormire fra un battito e l'altro: $share% dei fotogrammi fermi", share in 40..95)
+  }
+
+  @Test fun `sul gradino alto del vetro la piccola a riposo respira, e con Gradino basso torna a dormire`() {
+    open("aria-perla")
+    segment(F9p15Size.Small.label)
+    // La misura arriva con una molla; poi, sul gradino della prova (che non è il più alto), la piccola si posa e dorme.
+    advance(900)
+    // F9.15c · Il gradino più alto, come sul Tab S9: a riposo respira piano anche da piccola.
+    FluidGlassDiagnostics.forceAmbientForTesting(true)
+    advance(300)
+    val breathing = changesDuring(800)
+    assertTrue("sul gradino alto la piccola a riposo respira a trenta fotogrammi al secondo ($breathing cambi in 50 fotogrammi)", breathing in 12..38)
+    // L'interruttore della scena toglie la vita d'ambiente: finita la sua animazione, la Perla dorme di nuovo.
+    tap(F9p15Tags.LowTier)
+    assertEquals(false, FluidGlassDiagnostics.simulatedAmbient)
+    advance(1_000)
+    assertEquals("con «Gradino basso (prova)» la piccola a riposo non respira", 0, changesDuring(300))
+    // Spento, torna il gradino vero (qui non il più alto: dorme ancora).
+    tap(F9p15Tags.LowTier)
+    assertEquals(null, FluidGlassDiagnostics.simulatedAmbient)
   }
 
   /** Quanti fotogrammi su cento, nei prossimi [frames], passano senza che niente cambi. */

@@ -413,8 +413,18 @@ class R4MuseShareTest {
     } finally {
       release.countDown()
     }
-    compose.waitUntil(5_000) { outcomes.any { it is FluidShareOutcome.Saved } }
-    compose.waitUntil(5_000) { dismissed == 1 }
+    // R6-C1: la scrittura finisce nella sessione dell'attività (`Dispatchers.Main` del ViewModel), fuori dall'orologio di
+    // Compose: il looper principale e le notifiche dello snapshot si fanno girare a mano, come in `R5c2RecreateTest`.
+    compose.waitUntil(5_000) {
+      shadowOf(android.os.Looper.getMainLooper()).idle()
+      androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+      outcomes.any { it is FluidShareOutcome.Saved }
+    }
+    compose.waitUntil(5_000) {
+      shadowOf(android.os.Looper.getMainLooper()).idle()
+      androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+      dismissed == 1
+    }
     assertEquals("un esito solo", 1, outcomes.size)
     assertEquals("Una nota da salvare", sink.toString(Charsets.UTF_8.name()))
   }

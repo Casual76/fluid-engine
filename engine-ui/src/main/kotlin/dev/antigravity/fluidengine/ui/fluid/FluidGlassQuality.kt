@@ -116,8 +116,88 @@ class FluidGlassQuality internal constructor(
   internal var settleScope: CoroutineScope? = null
   private var settleJob: Job? = null
 
+  /**
+   * R6-C3 (review R6 W3, Opus 2; il rischio di M4) · Il tetto da fuori **come l'ha visto il vetro**, con la rampa della
+   * posa quando torna su. Il tetto delle pagine in movimento (`RouteMotionSignals.glassQuality`) è una scadenza letta
+   * sull'orologio, non uno stato: quando scadeva nessun disegno si rifaceva, e il vetro della pagina arrivata (registrato
+   * l'ultima volta col movimento, la lente a un quarto) restava sottile finché qualcos'altro non lo ridisegnava, 100–300 ms
+   * dopo sul Tab S9, e allora tornava intero in un fotogramma: la lente quattro volte più profonda di colpo. Lo stesso nel
+   * passo laterale fra le schede (`FluidTabPages`).
+   *
+   * Ora un vetro che legge il livello col tetto basso lo fa ricordare ([heldFloor], un campo semplice) e arma un'attesa,
+   * fotogramma per fotogramma, finché passano [RouteQuietNanos] di fotogrammi senza timbri nuovi ([routeStamps]): il
+   * movimento è finito. Allora una scrittura di [_ceilingSeen] (uno stato, letto da chi disegna) rifà i disegni al livello
+   * che avevano, e da lì la stessa rampa di [onSettled]: due scritture per movimento, più quelle della rampa. Un timbro
+   * nuovo la riporta giù subito. La fine si conta sui fotogrammi e non sull'orologio di sistema, che nelle prove Robolectric
+   * è fermo: un'attesa sull'orologio chiedeva fotogrammi per sempre, e la composizione non andava mai a riposo. Senza
+   * [settleScope] o senza [routeStamps] il tetto vale com'è, come fino alla R6-C3.
+   */
+  private var _ceilingSeen by mutableFloatStateOf(1f)
+  private var heldFloor = 1f
+  private var ceilingJob: Job? = null
+
+  /** R6-C3 · I timbri del movimento fra pagine (`RouteMotionSignals.stamps`): li dà `FluidScreen`. Vedi [_ceilingSeen]. */
+  internal var routeStamps: (() -> Long)? = null
+
   /** 1 = materiale pieno, [ScrollingFloor] = quanto ne resta durante uno scorrimento veloce. */
-  val level: Float get() = minOf(_level, ceiling())
+  val level: Float
+    get() {
+      val outside = ceiling()
+      if (outside < 1f) holdCeiling(outside)
+      return minOf(minOf(_level, outside), minOf(heldFloor, _ceilingSeen))
+    }
+
+  /** Vedi [_ceilingSeen]: il tetto basso che un vetro ha appena letto, e l'attesa che lo riporta su con la rampa. */
+  private fun holdCeiling(outside: Float) {
+    val scope = settleScope ?: return
+    val stamps = routeStamps ?: return
+    if (outside < heldFloor) heldFloor = outside
+    if (ceilingJob?.isActive == true) return
+    ceilingJob = scope.launch {
+      var seen = stamps()
+      while (true) {
+        // Il movimento finisce quando per RouteQuietNanos di fotogrammi nessuno timbra più.
+        var quietSince = Long.MIN_VALUE
+        while (true) {
+          val now = withFrameNanos { it }
+          val count = stamps()
+          if (count != seen || quietSince == Long.MIN_VALUE) {
+            seen = count
+            quietSince = now
+          } else if (now - quietSince >= RouteQuietNanos) {
+            break
+          }
+        }
+        // Il tetto sta sull'orologio di sistema: qualche fotogramma perché scada anche lui.
+        var waited = 0
+        while (ceiling() < 1f && waited < ClockLagFrames && stamps() == seen) {
+          withFrameNanos { }
+          waited++
+        }
+        if (stamps() != seen) continue
+        if (ceiling() < 1f) {
+          // Fotogrammi senza timbri ma il tetto ancora giù: l'orologio di sistema non va avanti coi fotogrammi (le prove
+          // Robolectric). Il tetto vale com'è, come prima, e nessuno chiede altri fotogrammi.
+          heldFloor = 1f
+          break
+        }
+        _ceilingSeen = minOf(_ceilingSeen, heldFloor)
+        heldFloor = 1f
+        var again = false
+        while (_ceilingSeen < 1f) {
+          withFrameNanos { }
+          if (stamps() != seen) {
+            again = true
+            break
+          }
+          val next = _ceilingSeen + (1f - _ceilingSeen) * RecoveryRate
+          _ceilingSeen = if (next >= 1f - SettledEpsilon) 1f else next
+        }
+        // Un movimento nuovo a metà rampa: chi disegna intanto prende il tetto (e lo fa ricordare), la rampa riparte dopo.
+        if (!again) break
+      }
+    }
+  }
 
   /**
    * Aggiorna il livello a partire dallo spostamento di un fotogramma.
@@ -199,6 +279,15 @@ class FluidGlassQuality internal constructor(
 
     /** Sotto questa distanza dal pieno la rampa della posa chiude a 1 (mezzo per cento: non si vede). */
     private const val SettledEpsilon: Float = 0.005f
+
+    /**
+     * R6-C3 · Quanto tempo di fotogrammi senza timbri vuol dire «il movimento fra pagine è finito»: quanto vale un timbro
+     * di `RouteMotionSignals` (40 ms).
+     */
+    private const val RouteQuietNanos: Long = 40_000_000L
+
+    /** R6-C3 · Quanti fotogrammi in più si aspetta che scada anche il tetto sull'orologio di sistema. */
+    private const val ClockLagFrames: Int = 4
 
     internal fun targetLevel(speedPxPerFrame: Float): Float {
       if (!speedPxPerFrame.isFinite()) return 1f

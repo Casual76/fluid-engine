@@ -210,6 +210,14 @@ scritto in un foglio resta scritto, il benvenuto resta al passo a cui era, la pa
   Pampa Mail). Il segno «era in scena» si salva col nome della voce (`rememberFluidModalRestored` nell'host), il detent
   di riposo del foglio col suo stato (`FluidSheetRestMemory`); una voce che dopo la ricreazione nasce chiusa parte come
   sempre. I menu (contestuale, `Expand`) no: si chiudono come prima.
+- **Il detent si salva per quello che è** (R6-C3, review R6 W3, Sol 3 e Sol 1): il tipo e il suo valore, non la sua
+  posizione fra i detent. Ruotando, `Medium` (52% della finestra) e un `Height(200.dp)` si sorpassano, e la posizione
+  salvata da M1b era un altro detent (il foglio piccolo di «Presentazioni» tornava a 200 dp). Se il detent di prima non
+  c'è più fra quelli dichiarati, il foglio va alla scelta di serie: quella dell'app, o il più basso. Si salva anche quando
+  il foglio sta al detent scelto dall'app, e se dopo la ricreazione l'app ne chiede un altro (una scelta tenuta in un
+  `remember`, che riparte dal suo valore iniziale) il foglio resta dov'era e **glielo dice** con
+  `onSelectedDetentChange`, una volta. Un'app che tiene da sé il detent lo salva con
+  `rememberSaveable(stateSaver = FluidSheetDetent.Saver)`.
 - **Chiuso, si butta.** A uscita finita il contenuto esce dalla composizione e non lascia niente: alla prossima apertura
   parte da zero, come prima. Lo stesso per un portale tolto dalla composizione, e per una voce che dopo la ricreazione
   nasce chiusa (lo stato trovato col suo nome era di un modale che l'app non ha riaperto).
@@ -668,7 +676,11 @@ FluidGlassSheet(
   mentre il foglio sale): la sua dissolvenza (110 ms) è moltiplicata per la corsa del foglio. Da sola andava sull'orologio
   dei fotogrammi, e dopo il primo fotogramma caro del foglio (comporre il contenuto) il primo fotogramma visibile la
   trovava già al 60–80% col foglio ancora in fondo; la molla parte piano (≈15% a 40 ms), e il velo con lei. All'uscita se
-  ne va col foglio.
+  ne va col foglio. **Segue il dito** (R6-C3b, review R6 W3, Opus 3; scelta di Alessio del 30/11): tirato giù oltre il
+  detent più basso, il foglio scende sotto il dito e il velo si schiarisce con lui (resta la parte del foglio ancora in
+  scena: a metà altezza, metà velo); se il dito lo riporta su il velo torna, e all'uscita parte da dove l'ha lasciato il
+  dito e si spegne con la molla, senza salti. Vale anche per lo scrim di vetro dei fogli alti quanto il contenuto. Fino
+  alla R6-C3b la pagina restava scura al 23% finché il dito non lasciava (lo faceva già il foglio del visore, F8.27).
 - **In dissolvenza** (`FluidSheetTransition.CrossFade`, iOS 27 `.crossFade`): il foglio compare al suo posto con la
   molla d'entrata letta come opacità. Apple non lo mostra in nessun video: tempi a occhio.
 

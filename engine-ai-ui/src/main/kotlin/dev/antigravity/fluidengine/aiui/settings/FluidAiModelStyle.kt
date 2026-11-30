@@ -5,10 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,9 +15,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ai.keys.AiModelFix
 import dev.antigravity.fluidengine.ai.keys.AiModelStyle
 import dev.antigravity.fluidengine.ai.keys.AiModelStyleChoice
 import dev.antigravity.fluidengine.ai.keys.AiModelStyles
@@ -34,8 +38,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
+import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
+import dev.antigravity.fluidengine.ui.fluid.icons.Bolt
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Cloud
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -57,19 +63,42 @@ import java.util.Date
 fun fluidAiPrimaryService(state: FluidAiSettingsState): ProviderId? =
   state.settings.chatOrder.firstOrNull { it in state.verified } ?: state.verified.minByOrNull { it.ordinal }
 
-/** Un segmento del controllo dello stile: i tre stili, e «Su misura» solo quando i modelli non seguono nessuno dei tre. */
-internal enum class FluidStyleOption(val style: AiModelStyle?) {
-  Fast(AiModelStyle.FAST),
-  Balanced(AiModelStyle.BALANCED),
-  Accurate(AiModelStyle.ACCURATE),
-  Custom(null),
-  ;
+/** L'icona di uno stile, la stessa nella scelta guidata e nelle impostazioni. */
+internal fun fluidStyleIcon(style: AiModelStyle?): ImageVector = when (style) {
+  AiModelStyle.FAST -> FluidIcons.Bolt
+  AiModelStyle.BALANCED -> FluidIcons.AutoAwesome
+  AiModelStyle.ACCURATE -> FluidIcons.Psychology
+  null -> FluidIcons.Tune
+}
 
-  companion object {
-    fun of(style: AiModelStyle?): FluidStyleOption = entries.first { it.style == style }
+/**
+ * Una riga dello stile (R6-C2b, scelta di Alessio del 30/11): l'icona, il nome, la frase, «Consigliata» su Equilibrata e la
+ * spunta nel suo posto fisso; la stessa nella scelta guidata e nelle impostazioni, come le righe con la spunta delle
+ * Impostazioni di iOS. [onClick] null per «Su misura», che non si sceglie: e' lo stato quando i modelli sono scelti a mano.
+ */
+@Composable
+internal fun FluidStyleRow(style: AiModelStyle?, selected: Boolean, strings: FluidAiSettingsStrings, onClick: (() -> Unit)?) {
+  FluidListRow(
+    title = FluidModelWords.style(style, strings),
+    subtitle = FluidModelWords.styleDetail(style, strings),
+    onClick = onClick,
+    disclosure = false,
+    selected = selected,
+    leading = { FluidIcon(fluidStyleIcon(style), contentDescription = null) },
+    labels = if (style == AiModelStyle.BALANCED) ({ FluidModelTag(strings.styleRecommended, accent = true) }) else null,
+    badge = { FluidCheckSlot(selected, strings) },
+  )
+}
 
-    /** I segmenti da mostrare: «Su misura» compare solo quando e' lo stato di adesso. */
-    fun shown(current: AiModelStyle?): List<FluidStyleOption> = if (current == null) entries else entries.filter { it != Custom }
+/**
+ * La spunta di una riga di scelta in un posto fisso (R6-C2, review R6 W2 Opus 7): ogni riga del gruppo ha lo stesso posto
+ * in fondo, piena o vuota, cosi' le etichette («Pensa», «Consigliata») stanno in colonna e non saltano quando la scelta
+ * cambia. Prima la spunta prendeva 40 dp solo nella riga scelta e spingeva le etichette di quella riga.
+ */
+@Composable
+internal fun FluidCheckSlot(selected: Boolean, strings: FluidAiSettingsStrings) {
+  Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    if (selected) FluidIcon(FluidIcons.Check, contentDescription = strings.chosen, tint = MaterialTheme.colorScheme.primary)
   }
 }
 
@@ -119,6 +148,30 @@ internal fun FluidAiModelStyleSection(
   fun chosenByHand() {
     if (!choice.chosen) actions.saveModelStyle(choice.copy(chosenAtMillis = clock()))
   }
+  // R6-C2b: la frase breve di «Su misura» dopo un interruttore (cosa e' rimasto, cosa e' cambiato). Resta anche se dopo il
+  // cambio i modelli tornano quelli di uno stile (la riga scelta cambia, e la frase dice perche'); se ne va toccando uno stile
+  // o un interruttore con uno stile scelto.
+  var customNote by rememberSaveable { mutableStateOf<String?>(null) }
+  /**
+   * Un interruttore della scelta (scelta di Alessio del 30/11). Con uno stile riapplica lo stile, come prima. In «Su misura»
+   * tiene i modelli scelti a mano e cambia solo quelli che non rispettano piu' la scelta ([AiModelStyles.customFixes]), su
+   * ogni servizio verificato; poi salva la scelta e lo dice.
+   */
+  fun switchChanged(next: AiModelStyleChoice) {
+    if (current != null) {
+      customNote = null
+      applyStyle(next.copy(style = current))
+      return
+    }
+    var said: List<AiModelFix> = emptyList()
+    for (provider in state.verified) {
+      val fixes = AiModelStyles.customFixes(provider, state.catalogues[provider], settings, next)
+      fixes.forEach { actions.setModel(provider, it.tier, it.to) }
+      if (provider == primary) said = fixes
+    }
+    actions.saveModelStyle(next.copy(chosenAtMillis = choice.chosenAtMillis ?: clock()))
+    customNote = FluidModelWords.customNote(said, primary, catalogue, strings)
+  }
 
   val chatId = settings.chatModel(primary)
   val deepId = settings.deepModel(primary) ?: chatId
@@ -126,27 +179,28 @@ internal fun FluidAiModelStyleSection(
   val sttId = settings.sttModel(sttProvider)
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // R6-C2b (scelta di Alessio del 30/11, review R6 W2 Opus 3): lo stile sono righe con la spunta, come nella scelta
+    // guidata, al posto del segmentato a quattro voci lunghe (in una card, a 360 dp, «Equilibrata» prendeva i puntini).
+    // «Su misura» e' una quarta riga che compare solo quando i modelli sono scelti a mano.
     FluidListGroup(glass = glass) {
-      Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp)) {
-        FluidSegmentedControl(
-          options = FluidStyleOption.shown(current),
-          selected = FluidStyleOption.of(current),
-          onSelect = { option -> option.style?.let { style -> applyStyle(choice.copy(style = style)) } },
-          label = { FluidModelWords.style(it.style, strings) },
-        )
+      AiModelStyle.entries.forEachIndexed { index, style ->
+        if (index > 0) FluidListDivider()
+        FluidStyleRow(style, selected = current == style, strings = strings) {
+          customNote = null
+          applyStyle(choice.copy(style = style))
+        }
       }
-      Text(
-        FluidModelWords.styleDetail(current, strings),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-      )
-      FluidListDivider()
+      if (current == null) {
+        FluidListDivider()
+        FluidStyleRow(null, selected = true, strings = strings, onClick = null)
+      }
+    }
+    FluidListGroup(glass = glass) {
       FluidToggleRow(
         title = strings.freeOnlyTitle,
         subtitle = strings.freeOnlyDetail,
         checked = choice.freeOnly,
-        onCheckedChange = { applyStyle(choice.copy(style = current ?: choice.style, freeOnly = it)) },
+        onCheckedChange = { switchChanged(choice.copy(freeOnly = it)) },
       )
       if (options.tiers) {
         FluidListDivider()
@@ -154,9 +208,19 @@ internal fun FluidAiModelStyleSection(
           title = strings.mediaTitle,
           subtitle = strings.mediaDetail,
           checked = choice.mediaOften,
-          onCheckedChange = { applyStyle(choice.copy(style = current ?: choice.style, mediaOften = it)) },
+          onCheckedChange = { switchChanged(choice.copy(mediaOften = it)) },
         )
       }
+    }
+    val note = customNote
+    if (note != null) {
+      // Come il piede di un gruppo delle Impostazioni di iOS; TalkBack lo dice quando cambia.
+      Text(
+        note,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+      )
     }
 
     FluidSectionHeader(title = strings.tasksTitle, detail = fluidFormat(strings.tasksDetail, primary.label))
@@ -229,8 +293,9 @@ internal fun FluidAiModelStyleSection(
           glass = false,
           dictation = "${FluidModelWords.name(sttProvider, sttId, state.catalogues[sttProvider], strings)} · ${sttProvider.label}",
           clock = clock,
+          // R6-C2: i margini, la barra di sistema, lo scorrimento e i tasti fermi del foglio.
+          inSheet = true,
         )
-        Spacer(Modifier.height(16.dp))
       }
       FluidAiTask.Service -> ServiceSheet(state, primary, strings) { chosen ->
         actions.setChatOrder(listOf(chosen) + settings.chatOrder.filter { it != chosen })
@@ -275,28 +340,22 @@ private fun TaskRow(icon: ImageVector, title: String, subtitle: String, onClick:
 /** Il foglio del servizio: tutti i compiti usano lo stesso, gli altri fanno da riserva. */
 @Composable
 private fun ServiceSheet(state: FluidAiSettingsState, primary: ProviderId, strings: FluidAiSettingsStrings, onChoose: (ProviderId) -> Unit) {
-  SheetHeading(strings.serviceTitle, strings.serviceDetail)
-  FluidListGroup {
-    val services = state.settings.chatOrder.filter { it in state.verified }
-    services.forEachIndexed { index, provider ->
-      if (index > 0) FluidListDivider()
-      FluidListRow(
-        title = provider.label,
-        subtitle = state.catalogues[provider]?.let { FluidModelWords.name(provider, state.settings.chatModel(provider) ?: "", it, strings) } ?: "",
-        onClick = { onChoose(provider) },
-        disclosure = false,
-        badge = if (provider == primary) ({ FluidIcon(FluidIcons.Check, contentDescription = strings.chosen, tint = MaterialTheme.colorScheme.primary) }) else null,
-      )
+  // R6-C2 (Opus 1): il contenuto dei fogli dentro FluidSheetScaffold, coi margini e la barra di sistema dei fogli.
+  FluidSheetScaffold(title = strings.serviceTitle, message = strings.serviceDetail) {
+    FluidListGroup {
+      val services = state.settings.chatOrder.filter { it in state.verified }
+      services.forEachIndexed { index, provider ->
+        if (index > 0) FluidListDivider()
+        FluidListRow(
+          title = provider.label,
+          subtitle = state.catalogues[provider]?.let { FluidModelWords.name(provider, state.settings.chatModel(provider) ?: "", it, strings) } ?: "",
+          onClick = { onChoose(provider) },
+          disclosure = false,
+          badge = { FluidCheckSlot(provider == primary, strings) },
+        )
+      }
     }
   }
-  Spacer(Modifier.height(16.dp))
-}
-
-@Composable
-private fun SheetHeading(title: String, detail: String) {
-  Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
-  Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
-  Spacer(Modifier.height(8.dp))
 }
 
 /** Il foglio di un compito: tre consigliati per il servizio, poi tutto il catalogo con ricerca e filtri. */
@@ -333,62 +392,60 @@ private fun TaskSheet(
     FluidAiTask.Stt -> strings.sheetSttTitle to strings.sheetSttDetail
     else -> strings.taskRouter to strings.sheetRouterDetail
   }
-  SheetHeading(title, detail)
   var all by rememberSaveable(task) { mutableStateOf(false) }
   val models: List<ModelInfo> = if (stt) catalogue?.stt.orEmpty() else catalogue?.chat.orEmpty()
-  if (!all) {
-    val recommended = if (stt) models.take(3) else AiModelStyles.recommended(provider, catalogue, tier, choice)
-    FluidSectionHeader(title = strings.recommendedForYou)
-    FluidListGroup {
-      if (task == FluidAiTask.Router) {
-        val automatic = AiModelStyles.plan(provider, catalogue, choice).router
-        FluidListRow(
-          title = strings.automatic,
-          subtitle = automatic?.let { FluidModelWords.name(provider, it, catalogue, strings) } ?: strings.taskRouterHint,
-          onClick = { if (automatic != null) pick(automatic) },
-          disclosure = false,
-          badge = if (AiModelStyles.routerIsAutomatic(settings, provider, catalogue)) ({ Chosen(strings) }) else null,
-        )
-      }
-      recommended.forEachIndexed { index, model ->
-        if (index > 0 || task == FluidAiTask.Router) FluidListDivider()
-        PickRow(state, provider, model, catalogue, selected = model.id == selected && task != FluidAiTask.Router, strings = strings) { pick(model.id) }
-      }
-    }
-    if (models.size > recommended.size) {
-      Spacer(Modifier.height(12.dp))
+  // R6-C2 (Opus 1): il foglio coi margini, la barra di sistema e il corpo che scorre. In «Tutti i modelli» il corpo non
+  // scorre: la lista prende l'altezza che resta nel foglio, cosi' sta tutta nella parte visibile e gli ultimi modelli si
+  // raggiungono scorrendo lei (prima la lista da 440 dp usciva dal foglio alto al piu' 640).
+  FluidSheetScaffold(title = title, message = detail, scrollable = !all) {
+    if (!all) {
+      val recommended = if (stt) models.take(3) else AiModelStyles.recommended(provider, catalogue, tier, choice)
+      FluidSectionHeader(title = strings.recommendedForYou)
       FluidListGroup {
-        FluidListRow(title = strings.allModels, subtitle = fluidFormat(strings.allModelsCount, models.size), onClick = { all = true })
+        if (task == FluidAiTask.Router) {
+          val automatic = AiModelStyles.plan(provider, catalogue, choice).router
+          FluidListRow(
+            title = strings.automatic,
+            subtitle = automatic?.let { FluidModelWords.name(provider, it, catalogue, strings) } ?: strings.taskRouterHint,
+            onClick = { if (automatic != null) pick(automatic) },
+            disclosure = false,
+            badge = { FluidCheckSlot(AiModelStyles.routerIsAutomatic(settings, provider, catalogue), strings) },
+          )
+        }
+        recommended.forEachIndexed { index, model ->
+          if (index > 0 || task == FluidAiTask.Router) FluidListDivider()
+          PickRow(state, provider, model, catalogue, selected = model.id == selected && task != FluidAiTask.Router, strings = strings) { pick(model.id) }
+        }
       }
-    }
-  } else {
-    FluidListGroup {
-      FluidListRow(title = strings.backToRecommended, subtitle = "", onClick = { all = false }, disclosure = false)
-    }
-    Spacer(Modifier.height(8.dp))
-    if (provider == ProviderId.OPENROUTER && !stt && catalogue != null) {
-      FluidOpenRouterList(
-        catalogue = catalogue,
-        primary = selected,
-        fallbacks = if (task == FluidAiTask.Chat) settings.openRouterFallbacks else emptyList(),
-        withFallbacks = task == FluidAiTask.Chat,
-        onPrimary = { id ->
-          if (id in settings.openRouterFallbacks) actions.setOpenRouterFallbacks(FluidModelPicker.afterChoosingPrimary(settings.openRouterFallbacks, id))
-          pick(id)
-        },
-        onFallbacks = actions.setOpenRouterFallbacks,
-        strings = strings,
-      )
+      if (models.size > recommended.size) {
+        FluidListGroup {
+          FluidListRow(title = strings.allModels, subtitle = fluidFormat(strings.allModelsCount, models.size), onClick = { all = true })
+        }
+      }
     } else {
-      FluidSimpleModelList(models = models, selected = selected, onSelect = { pick(it) }, strings = strings)
+      FluidListGroup {
+        FluidListRow(title = strings.backToRecommended, subtitle = "", onClick = { all = false }, disclosure = false)
+      }
+      if (provider == ProviderId.OPENROUTER && !stt && catalogue != null) {
+        FluidOpenRouterList(
+          modifier = Modifier.weight(1f, fill = false),
+          fillHeight = true,
+          catalogue = catalogue,
+          primary = selected,
+          fallbacks = if (task == FluidAiTask.Chat) settings.openRouterFallbacks else emptyList(),
+          withFallbacks = task == FluidAiTask.Chat,
+          onPrimary = { id ->
+            if (id in settings.openRouterFallbacks) actions.setOpenRouterFallbacks(FluidModelPicker.afterChoosingPrimary(settings.openRouterFallbacks, id))
+            pick(id)
+          },
+          onFallbacks = actions.setOpenRouterFallbacks,
+          strings = strings,
+        )
+      } else {
+        FluidSimpleModelList(models = models, selected = selected, onSelect = { pick(it) }, modifier = Modifier.weight(1f, fill = false), strings = strings)
+      }
     }
   }
-  Spacer(Modifier.height(16.dp))
-}
-
-@Composable
-private fun Chosen(strings: FluidAiSettingsStrings) {
-  FluidIcon(FluidIcons.Check, contentDescription = strings.chosen, tint = MaterialTheme.colorScheme.primary)
 }
 
 /** Un modello consigliato: il nome umano, cosa sa fare a etichette, il costo a parole; la spunta se e' quello di adesso. */
@@ -410,6 +467,6 @@ private fun PickRow(
     onClick = onClick,
     disclosure = false,
     labels = if (traits.isEmpty()) null else ({ traits.forEach { FluidModelTag(it) } }),
-    badge = if (selected) ({ Chosen(strings) }) else null,
+    badge = { FluidCheckSlot(selected, strings) },
   )
 }

@@ -1,12 +1,14 @@
 package dev.antigravity.fluidengine.aiui.settings
 
 import dev.antigravity.fluidengine.ai.keys.AiDefaults
+import dev.antigravity.fluidengine.ai.keys.AiModelFix
 import dev.antigravity.fluidengine.ai.keys.AiModelStyle
 import dev.antigravity.fluidengine.ai.keys.AiModelStyles
 import dev.antigravity.fluidengine.ai.provider.AiModelCost
 import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
 import dev.antigravity.fluidengine.ai.provider.ModelInfo
 import dev.antigravity.fluidengine.ai.provider.ModelRouting
+import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.aiui.strings.fluidFormat
@@ -139,4 +141,20 @@ object FluidModelWords {
     AiModelStyle.ACCURATE -> strings.styleAccurateDetail
     null -> strings.styleCustomDetail
   }
+
+  /**
+   * R6-C2b · La frase breve di «Su misura» dopo un interruttore: i modelli scelti a mano restano, e per ogni compito cambiato
+   * perché non rispettava più la scelta il compito, il motivo e il modello nuovo. «Tengo i modelli che hai scelto.
+   * «Conversare» era a pagamento: ora usa Gratuiti a rotazione.»
+   */
+  fun customNote(fixes: List<AiModelFix>, provider: ProviderId, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String =
+    (listOf(strings.customKept) + fixes.map { fix ->
+      val task = when (fix.tier) {
+        ModelTier.CHAT -> strings.taskChat
+        ModelTier.DEEP -> strings.taskDeep
+        ModelTier.ROUTER -> strings.taskRouter
+      }
+      val format = if (fix.reason == AiModelFix.Reason.Paid) strings.customFixPaid else strings.customFixSees
+      fluidFormat(format, task, name(provider, fix.to, catalogue, strings))
+    }).joinToString(" ")
 }

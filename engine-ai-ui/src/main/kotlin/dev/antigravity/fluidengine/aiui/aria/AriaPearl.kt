@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassAmbient
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPearl
 import dev.antigravity.fluidengine.ui.fluid.glassPearlLens
 import dev.antigravity.fluidengine.ui.glass.backdrop.BackdropEffectScope
@@ -38,8 +39,18 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
   var steps: Int = 0
     private set
 
+  /** Quanti di quei passi erano del respiro (lenti, segnati come vita d'ambiente): per le prove. */
+  var breaths: Int = 0
+    private set
+
   /** Vero se in questo momento la lente è montata (c'è un nodo del vetro che piega lo sfondo). Lo scrive il componente. */
   var lens: Boolean = false
+
+  /**
+   * Il registro della vita d'ambiente del vetro (F9.15c): i passi del respiro, che la Perla chiede da sola a pagina
+   * ferma, si segnano qui, e il rilevatore del moto della finestra non li conta. Lo scrive il componente.
+   */
+  var ambient: FluidGlassAmbient? = null
 
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private var sideDp = 0f
@@ -57,6 +68,11 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
    * (`AriaPearlSim.backdrop`), e il ciclo si sveglia per farlo anche se la goccia stava dormendo. [shaded] è il verdetto
    * del compilatore sul corpo della goccia, chiesto da chi monta la Perla, in composizione: qui si prende lo shader
    * condiviso una volta, e il disegno non chiede più niente a nessuno.
+   *
+   * [breathing] dice se a riposo la Perla respira: sempre da grande; da media e da piccola solo dove il vetro
+   * concede la vita d'ambiente (`FluidGlassAmbient.allowed`: il gradino più alto della sua scala automatica, senza
+   * risparmio energetico), e lì solo a riposo, non in «finito». Quando cambia, il ciclo si sveglia: se la Perla dormiva
+   * riprende a respirare, se respirava si posa e dorme.
    */
   fun apply(
     state: FluidAriaState,
@@ -69,16 +85,17 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     still: Boolean,
     moving: Boolean,
     shaded: Boolean,
+    breathing: Boolean,
   ) {
     val side = min(1f, max(0f, backdropLum))
-    val posed = sim.state != state || sim.size != size || sim.still != still
+    val posed = sim.state != state || sim.size != size || sim.still != still || sim.breathing != breathing
     val turned = sim.backdrop != side
     val looked = this.sideDp != sideDp || this.density != density || this.shadow != shadow || this.dense != dense ||
       (painter.shader != null) != shaded
     if (configured && !posed && !turned && !looked) return
     sim.size = size
     sim.still = still
-    sim.breathing = size == AriaPearlSize.Large
+    sim.breathing = breathing
     sim.set(state)
     sim.backdrop = side
     this.sideDp = sideDp
@@ -122,11 +139,19 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
         }
         continue
       }
-      // A riposo, da grande, il respiro è lento e minuscolo: bastano trenta fotogrammi al secondo.
-      if (sim.calm()) delay(CalmDelayMillis)
+      // A riposo il respiro è lento e minuscolo: bastano trenta fotogrammi al secondo.
+      val calm = sim.calm()
+      if (calm) delay(CalmDelayMillis)
       withFrameNanos { now ->
         val dt = if (last == 0L) FirstFrameSeconds else min(max((now - last) / 1_000_000_000f, 0f), MaxFrameSeconds)
         last = now
+        // Un passo del respiro è vita d'ambiente: la Perla lo chiede da sola, a pagina ferma. Lo dice al vetro, se no
+        // la finestra resterebbe «in moto» finché Aria è sullo schermo (vedi `FluidGlassAmbient`). I passi a ogni
+        // fotogramma (un gesto, un passaggio, Aria che lavora) non si segnano: sono moto vero.
+        if (calm) {
+          ambient?.markFrame(now)
+          breaths++
+        }
         sim.step(dt, level())
         steps++
         refresh()

@@ -43,6 +43,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
 import dev.antigravity.fluidengine.ui.fluid.currentFluidReduceTransparency
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassAmbient
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassSampling
 import dev.antigravity.fluidengine.ui.glass.backdrop.drawPlainBackdrop
 import kotlin.math.min
@@ -146,9 +147,11 @@ object FluidAriaMarkDefaults {
  * - **La materia.** Su Android 13 e oltre è vetro liquido: le gocce si fondono come i menu liquidi dell'engine, piegano
  *   quello che hanno dietro ([backdrop]), hanno un filo di luce sul bordo e un colore loro che scorre dentro. Sotto
  *   Android 13, o se il compilatore del dispositivo rifiuta gli shader: le stesse sagome, colorate e pulite, senza vetro.
- * - **Il costo.** Da piccola (fino a 26 dp) non legge lo sfondo. A riposo, da piccola e da media, non chiede
- *   fotogrammi: sta ferma e si sveglia per un gesto ogni sei o sette secondi; da grande respira piano, a trenta
- *   fotogrammi al secondo. In [FluidAriaState.Done] e [FluidAriaState.Error], finito l'arrivo, sta ferma e si sveglia
+ * - **Il costo.** Da piccola (fino a 26 dp) non legge lo sfondo. A riposo respira piano, a trenta fotogrammi al
+ *   secondo: da grande sempre, da media e da piccola solo sul gradino più alto della scala automatica del vetro e
+ *   senza risparmio energetico (F9.15c); sugli altri gradini non chiede fotogrammi, sta ferma e si sveglia per un
+ *   gesto ogni sei o sette secondi. I passi del respiro si segnano come vita d'ambiente: per il vetro la pagina resta
+ *   ferma. In [FluidAriaState.Done] e [FluidAriaState.Error], finito l'arrivo, sta ferma e si sveglia
  *   per il suo segnale (un cerchio o un battito ogni due secondi e mezzo, un piccolo no ogni tre): tre volte, poi
  *   resta ferma. Quando non si vede (fuori dallo schermo, pagina in secondo piano) il ciclo si ferma.
  * - **«Riduci movimento».** Una posa ferma per stato; i cambi di stato restano, senza animazione.
@@ -204,6 +207,13 @@ fun FluidAriaMark(
   val dense = currentFluidReduceTransparency() || LocalFluidSystemContrast.current >= FluidSystemContrast.High
   val sizeClass = AriaPearlSize.of(size.value)
   val pearl = remember { AriaPearl(state, sizeClass) }
+  // Il respiro a riposo (F9.15c, scelta di Alessio del 30 novembre): da grande sempre; da media e da piccola solo dove
+  // il vetro concede la vita d'ambiente, cioè sul gradino più alto della sua scala automatica e senza risparmio
+  // energetico. Sugli altri gradini la Perla sta ferma fra un gesto e l'altro, com'era. In «finito», da media e da
+  // piccola, non respira su nessun gradino: il segnale torna tre volte e poi è ferma (lo decide la simulazione).
+  val ambient = rememberFluidGlassAmbient()
+  val breathing = sizeClass == AriaPearlSize.Large || ambient.allowed
+  pearl.ambient = ambient
   // Il verdetto del compilatore sul corpo della goccia, qui e non nel disegno: la prima volta può compilare (una volta
   // per processo), poi è una lettura. Falso sotto Android 13 o su un rifiuto: il disegno a sagome.
   val shaded = FluidGlassPearl.bodyUsable()
@@ -222,7 +232,7 @@ fun FluidAriaMark(
   SideEffect {
     pearl.apply(
       state = state, size = sizeClass, sideDp = size.value, density = density, backdropLum = backdropLum,
-      shadow = shadow, dense = dense, still = !leads, moving = canMove, shaded = shaded,
+      shadow = shadow, dense = dense, still = !leads, moving = canMove, shaded = shaded, breathing = breathing,
     )
   }
   val currentLevel by rememberUpdatedState(level)

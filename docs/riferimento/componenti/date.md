@@ -87,10 +87,21 @@ selezioni di iOS. Un periodo di un giorno, e l'inizio prima che ci sia la fine, 
 - il giorno scelto ha il cerchio nell'accento al 12% e il numero nell'accento, semibold e più grande del 7%;
 - oggi ha il numero nell'accento senza cerchio; oggi scelto, il cerchio pieno col numero nell'inchiostro sull'accento;
 - un periodo è una capsula piena per riga (sopra, «Il periodo»);
+- **la fila delle iniziali cresce col testo** (4.0, R6 C4b): è alta 20 dp (`FluidCalendarDefaults.WeekdayRowHeight`) o
+  quanto la riga del testo, se è più alta (20,8 dp al 130%, 32 al 200%). Sul Tab S9 al 200% la parte bassa di «LUN»,
+  «MAR», «MER» e «GIO» era tagliata: la riga del testo si impaginava in 20 dp fissi;
 - le iniziali dei giorni (LUN…DOM) sono nel grigio del testo secondario (`onSurfaceVariant`), non nell'inchiostro al
   30% del selettore di iOS (`tertiaryLabel`): sono le intestazioni delle colonne e servono a scegliere il giorno. Al 30%
   facevano 1,99:1 in chiaro e 2,49:1 in scuro (4,9:1 in chiaro e 8,3:1 in scuro ora; R5, w4 sol 4). La gerarchia coi numeri la tengono il
   corpo più piccolo, il semigrassetto e il maiuscolo.
+- **Sul vetro** (un foglio, un popover, un pannello dell'app sopra una foto) e sullo sfondo vivo le iniziali prendono
+  l'inchiostro pieno all'85% (la regola del testo secondario dove sotto non c'è la pagina, `FluidSecondaryInkOnBusy`) e
+  un fondo locale: una capsula del colore della pagina al 30% dietro la fila (`FluidCalendarDefaults.WeekdayGroundAlpha`).
+  Sopra «Foto chiara» e «Foto scura» della galleria il grigio della pagina scendeva fino a 1,55:1 (e il solo inchiostro
+  all'85% a 4,4:1); ora ogni lettera sta sopra 5,2:1 nei due temi (R6, w4 sol 2, `R5C6CalendarWeekdaysTest`). Il vetro lo dice l'albero, come per il vetro
+  annidato: il nodo della fila cerca una superficie di vetro fra gli antenati quando si attacca, e colore e velo si leggono
+  nel disegno. Sulla pagina piatta la fila è quella di prima, al pixel; sul vetro di un foglio sopra la pagina il velo è
+  dello stesso colore del vetro e quasi non si vede.
 
 **Il mese cambia col dito.** La pagina segue il dito, nitida (niente sfocatura: la muove il dito), e si posa con
 `FluidDetentInertia` sul mese giusto, al più uno più in là, come una pagina di `UIScrollView`. Oltre `minDate` e
@@ -128,7 +139,10 @@ sfocato e si mette a fuoco (260 ms, `FluidTextMotion.WordArrivalMillis`): lo muo
 delle sette colonne del foglio) e il mese cambia con le frecce. Vale anche nel popover.
 
 **TalkBack.** Ogni giorno è un nodo: «25 novembre, 3 impegni» (con l'anno se non è quello di oggi, con «oggi»), selezionato
-se scelto, con «inizio dell'intervallo», «fine dell'intervallo» o «nell'intervallo». Le frecce cambiano mese o settimana.
+se scelto, con «inizio dell'intervallo», «fine dell'intervallo» o «nell'intervallo»; un periodo di un giorno (lo stesso
+giorno toccato due volte) dice «inizio e fine dell'intervallo» (`FluidCalendarLabels.rangeSingleDay`): dopo il primo tocco
+il giorno è l'inizio, dopo il secondo il periodo è chiuso, e chi ascolta lo sente (R6, w4 sol 5: prima diceva l'inizio
+tutte e due le volte). Le frecce cambiano mese o settimana.
 
 **Riduci movimento.** La pagina e la striscia vanno subito al loro posto; i segni compaiono fermi.
 

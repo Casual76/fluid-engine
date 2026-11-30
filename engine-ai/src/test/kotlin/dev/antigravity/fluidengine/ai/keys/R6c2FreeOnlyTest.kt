@@ -1,0 +1,163 @@
+package dev.antigravity.fluidengine.ai.keys
+
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import dev.antigravity.fluidengine.ai.net.AiError
+import dev.antigravity.fluidengine.ai.net.AiHttp
+import dev.antigravity.fluidengine.ai.provider.ChatProvider
+import dev.antigravity.fluidengine.ai.provider.ChatRequest
+import dev.antigravity.fluidengine.ai.provider.Message
+import dev.antigravity.fluidengine.ai.provider.ModelCatalogue
+import dev.antigravity.fluidengine.ai.provider.ModelInfo
+import dev.antigravity.fluidengine.ai.provider.ModelKind
+import dev.antigravity.fluidengine.ai.provider.OpenRouterProvider
+import dev.antigravity.fluidengine.ai.provider.ProviderFactory
+import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.ai.provider.ReadyProvider
+import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+
+/** Il Keystore non c'e' sul computer: la cifratura e' un involucro trasparente. */
+private class R6c2Cipher : SecretCipher {
+  override fun encrypt(plain: String): String = "plain:$plain"
+  override fun decrypt(blob: String): String? = blob.removePrefix("plain:").takeIf { blob.startsWith("plain:") }
+}
+
+/**
+ * R6 · C2 (review R6, W2 Sol 1) · «Solo modelli gratuiti» promette «Niente costi». Il limite vale anche quando si
+ * costruisce la richiesta: il modello principale, quello delle domande difficili, quello dietro le quinte e **tutte** le
+ * riserve, anche quelle salvate prima di accendere l'interruttore. Quando i gratuiti utilizzabili finiscono, la domanda
+ * finisce come al tetto del giorno (quello che l'interruttore promette), mai su un modello a pagamento.
+ *
+ * Nessuna chiamata di rete: le prove guardano la richiesta costruita, e il ripiego senza gratuiti risponde da solo.
+ */
+class R6c2FreeOnlyTest {
+
+  private fun chat(id: String, free: Boolean, price: Double? = if (free) null else 0.30, sees: Boolean = false) =
+    ModelInfo(id, id, ModelKind.CHAT, contextWindow = 131_072, supportsReasoning = true, supportsVision = sees, free = free, pricePromptPerM = price, priceCompletionPerM = price)
+
+  private val paid = "google/gemini-3.6-flash"
+  private val paidReserve = "minimax/minimax-m3"
+  private val paidDeep = "anthropic/claude-sonnet-5.5"
+
+  /** Il catalogo di oggi: il router dei gratuiti, due gratuiti e tre a pagamento. */
+  private val mixed = ModelCatalogue(
+    chat = listOf(
+      chat("openrouter/free", free = true, sees = true),
+      chat("nvidia/nemotron-3.5-lightning:free", free = true),
+      chat("nvidia/nemotron-3-ultra-550b-a55b:free", free = true),
+      chat(paid, free = false, sees = true),
+      chat(paidReserve, free = false),
+      chat(paidDeep, free = false, sees = true),
+    ),
+    stt = emptyList(),
+  )
+
+  /** Un catalogo senza nessun gratuito: c'e' solo il modello a pagamento di ripiego. */
+  private val paidOnly = ModelCatalogue(chat = listOf(chat(paid, free = false, sees = true), chat(paidReserve, free = false)), stt = emptyList())
+
+  private class Fixture(val settings: AiSettingsStore, val factory: ProviderFactory, val catalogs: ModelCatalogStore, val keys: AiKeyStore)
+
+  private fun fixture(): Fixture {
+    val dir = Files.createTempDirectory("ai-r6c2").toFile()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val settings = AiSettingsStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(dir, "ai.preferences_pb") }))
+    val keys = AiKeyStore(PreferenceDataStoreFactory.create(scope = scope, produceFile = { File(dir, "keys.preferences_pb") }), R6c2Cipher())
+    val catalogs = ModelCatalogStore(File(dir, "models"))
+    val factory = ProviderFactory(AiHttp("test"), keys, settings, "https://test.invalid", "test", catalogs)
+    return Fixture(settings, factory, catalogs, keys)
+  }
+
+  /** Le riserve che il client di OpenRouter manda nel campo `models` (private: si leggono per riflessione). */
+  private fun reservesOf(provider: ChatProvider): List<String> {
+    val field = OpenRouterProvider::class.java.getDeclaredField("fallbackModels")
+    field.isAccessible = true
+    @Suppress("UNCHECKED_CAST")
+    return field.get(provider) as List<String>
+  }
+
+  private fun isFree(id: String?, catalogue: ModelCatalogue): Boolean =
+    id != null && (id.endsWith(":free") || id == "openrouter/free" || catalogue.chat.firstOrNull { it.id == id }?.free == true)
+
+  private fun ReadyProvider.models(): List<String?> = listOf(chatModel, deepModel, classifierModel)
+
+  @Test
+  fun `il piano senza gratuiti nel catalogo non sceglie il modello a pagamento di ripiego`() {
+    for (style in AiModelStyle.entries) {
+      val plan = AiModelStyles.plan(ProviderId.OPENROUTER, paidOnly, AiModelStyleChoice(style = style, freeOnly = true))
+      // Prima: google/gemini-3.6-flash sia per «Conversare» sia per «Domande difficili».
+      assertFalse("$style · conversare: ${plan.chat}", plan.chat == paid || plan.chat == paidReserve)
+      assertFalse("$style · domande difficili: ${plan.deep}", plan.deep == paid || plan.deep == paidReserve)
+    }
+    // Senza l'interruttore il ripiego a pagamento resta quello di prima.
+    assertEquals(paid, AiModelStyles.plan(ProviderId.OPENROUTER, paidOnly, AiModelStyleChoice(freeOnly = false)).chat)
+  }
+
+  @Test
+  fun `con solo gratuiti la richiesta non porta i modelli e le riserve a pagamento gia' salvati`() = runBlocking {
+    val f = fixture()
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    f.catalogs.save(ProviderId.OPENROUTER, mixed)
+    // Salvati prima dell'interruttore: la chat, il profondo e il router a pagamento, e due riserve a pagamento.
+    f.settings.setChatModel(ProviderId.OPENROUTER, paid)
+    f.settings.setDeepModel(ProviderId.OPENROUTER, paidDeep)
+    f.settings.setClassifierModel(ProviderId.OPENROUTER, paidReserve)
+    f.settings.setOpenRouterFallbacks(listOf(paidReserve, "nvidia/nemotron-3.5-lightning:free"))
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+
+    val ready = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
+    for (model in ready.models()) assertTrue("nella richiesta: $model", model == null || isFree(model, mixed))
+    val reserves = reservesOf(ready.provider)
+    assertTrue("riserve: $reserves", reserves.all { isFree(it, mixed) })
+    assertEquals("la riserva gratuita resta", listOf("nvidia/nemotron-3.5-lightning:free"), reserves)
+
+    // Spento l'interruttore, le scelte a pagamento tornano a valere: la persona le ha volute.
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = false))
+    val free = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
+    assertEquals(paid, free.chatModel)
+    assertEquals(listOf(paidReserve, "nvidia/nemotron-3.5-lightning:free"), reservesOf(free.provider))
+  }
+
+  @Test
+  fun `con solo gratuiti e nessun gratuito utilizzabile la domanda finisce come al tetto del giorno`() = runBlocking {
+    val f = fixture()
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    f.catalogs.save(ProviderId.OPENROUTER, paidOnly)
+    // Nessuna chat salvata: prima l'engine ripiegava sul flash a pagamento.
+    f.settings.setOpenRouterFallbacks(listOf(paidReserve))
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+
+    val ready = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
+    for (model in ready.models()) assertFalse("nella richiesta: $model", model == paid || model == paidReserve)
+    // Il client vero di OpenRouter manderebbe la domanda: qui non deve partire niente.
+    assertFalse("nessuna richiesta al servizio", ready.provider is OpenRouterProvider)
+    val request = ChatRequest(model = ready.chatModel, messages = listOf(Message.User("ciao")))
+    try {
+      ready.provider.complete(request)
+      fail("doveva finire come al tetto del giorno")
+    } catch (e: AiError.RateLimited) {
+      assertTrue("il tetto dei gratuiti", e.freeModelCap)
+      assertTrue("riprova domani: ${e.retryAfterSec}", (e.retryAfterSec ?: 0.0) > 0.0)
+    }
+    // Il catalogo e la verifica della chiave non cambiano: il client per la verifica resta quello vero.
+    assertTrue(f.factory.forVerification(ProviderId.OPENROUTER) is OpenRouterProvider)
+  }
+
+  @Test
+  fun `senza un catalogo la chat di serie con solo gratuiti e' il router dei gratuiti`() = runBlocking {
+    val f = fixture()
+    f.keys.set(ProviderId.OPENROUTER, "sk-or-v1-prova")
+    f.settings.setModelStyle(AiModelStyleChoice(freeOnly = true))
+    // Prima della verifica non c'e' catalogo: il ripiego era il flash a pagamento.
+    val ready = f.factory.build(ProviderId.OPENROUTER, f.settings.current())!!
+    assertEquals(AiDefaults.OPENROUTER_FREE_ROUTER, ready.chatModel)
+  }
+}

@@ -15,6 +15,9 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
 import dev.antigravity.fluidengine.viewer.FluidViewerException
 import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
+import dev.antigravity.fluidengine.viewer.FluidViewerText
+import dev.antigravity.fluidengine.viewer.FluidViewerTextException
+import dev.antigravity.fluidengine.viewer.FluidViewerTextFailure
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -359,6 +362,27 @@ class FluidPdfDeviceTest {
       fail("un PDF rotto non ha testo")
     } catch (e: FluidViewerException) {
       assertEquals("Non riesco ad aprirlo.", e.notice)
+    }
+  }
+
+  /**
+   * R6-C2 · Il testo per Aria dalla scoperta vera: il fornitore di questo modulo (`META-INF/services`) e la chiamata
+   * pubblica di `FluidViewerText` coi parametri di serie, col motore vero nel processo isolato. Senza «Leggi testo».
+   */
+  @Test
+  fun r6c2AriaGetsTheRealTextThroughDiscovery() = runBlocking {
+    assertEquals(listOf(FluidPdfAriaText::class.java), FluidViewerText.pdfProviders.map { it.javaClass })
+    val result = timed("testo per Aria dalla scoperta") { FluidViewerText.pdf(context, Uri.fromFile(asset("completo.pdf")), maxChars = 50_000) }
+    assertTrue(result.text, result.text.startsWith("[Pagina 1]\n"))
+    assertTrue(result.text, result.text.contains("Il gatto dorme sul divano."))
+    assertTrue(result.text, result.text.contains("[Pagina 5]"))
+    assertEquals(5, result.pageCount)
+    // Chiuso dalla password: niente testo, e senza «Leggi testo» NoText.
+    try {
+      FluidViewerText.pdf(context, Uri.fromFile(asset("password.pdf")), maxChars = 1_000)
+      fail("un PDF chiuso non da' testo")
+    } catch (e: FluidViewerTextException) {
+      assertEquals(FluidViewerTextFailure.NoText, e.failure)
     }
   }
 }

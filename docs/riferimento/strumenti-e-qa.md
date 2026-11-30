@@ -104,9 +104,21 @@ L'engine è un livello visivo e tattile; i suoi difetti veri non stanno nel comp
   impostazioni della sessione coincidono. Le impronte SHA-256 degli APK sono scritte in `sessione.txt` e nel
   `meta.txt` di ogni corsa. Per un APK ricompilato o un archivio senza l'identità della sessione, usa una cartella
   nuova. Gli archivi precedenti sono leggibili dai riepiloghi.
-- `perf-summary.py sessione` e `fasi` scelgono lo stesso tentativo per giro, scenario e braccio. I duplicati restano
-  visibili nel dettaglio e sono esclusi dai totali. `fasi` distingue lo SHA dell'APK dalle manopole `tune` e segnala
-  come NV l'attribuzione di una corsa priva di un'impronta leggibile.
+- **Il formato dello schermo** (R6 C4, w4 sol 1). Ogni corsa scrive nel suo `meta.txt` `wm_size`, `wm_density` e
+  `formato` (per esempio `1080x2400@420`), letti all'inizio e di nuovo alla fine: una corsa in cui il formato cambia è
+  `esito=errore`. `--riprendi` confronta il formato effettivo con quello d'inizio della sessione (`stato_inizio` in
+  `sessione.txt`) **prima** di saltare le corse già fatte, e se è diverso si ferma senza misurare: lo script non cambia
+  il dispositivo, si rimette il formato (`wm size`, `wm density`) o si usa una cartella nuova. Prima la ripresa in
+  formato tablet di una sessione cominciata in formato telefono aggiungeva le corse nuove sotto il formato iniziale.
+  Una corsa valida in un altro formato non si cancella: il tentativo nuovo prende il nome dopo.
+- `perf-summary.py sessione` e `fasi` scelgono lo stesso tentativo per giro, scenario, braccio e formato dello schermo:
+  il primo con un `gfxinfo` valido. Senza, `fasi` tiene il primo con dati FrameTimeline utilizzabili (R6 C4, w4 sol 4:
+  prima teneva il primo per data anche senza traccia, e l'unica traccia del giro spariva dai gruppi), e `sessione` non ha
+  numeri da quel giro. Il motivo della scelta sta nella colonna `scelta_tentativo` di `fasi.csv` e nel motivo dei
+  duplicati, che restano visibili nel dettaglio e sono esclusi dai totali: una corsa per giro. Le corse di formati
+  diversi stanno in gruppi diversi (`formato` in `gruppi.csv` e `corse.csv`, una sezione per formato in `riassunto.md`).
+  `fasi` distingue lo SHA dell'APK dalle manopole `tune` e segnala come NV l'attribuzione di una corsa priva di
+  un'impronta leggibile.
 - `perf-summary.py fasi` usa `POSA` per chiudere la finestra di moto continuo. In `f1b-c` il segnale viene dal ritorno del
   morph sospeso. In `menu-tasto`, `menu-gruppo`, `menu-gruppo-barra`, `contestuale` e `f1b-f`, l'apertura aspetta
   la fine dell'animazione e la quiete del vetro. La chiusura aspetta l'uscita di scena. La galleria chiede

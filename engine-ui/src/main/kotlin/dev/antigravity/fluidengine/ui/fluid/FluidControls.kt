@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -118,9 +119,10 @@ enum class FluidButtonStyle {
 }
 
 /**
- * Le taglie di [FluidButton]: 50, 42 e 32 dp. **Una scala sola con quella dei tasti di vetro** (dalla 4.0, R10-A2, scelta di
- * Alessio del 29/11): un `FluidButton` senza `size` prende la taglia d'ambiente dei tasti ([LocalFluidGlassSize]), come
- * `controlSize` di SwiftUI vale per tutti i tasti, pieni compresi. Compact → [Small], Regular → [Medium], Large → [Large]
+ * Le taglie di [FluidButton]: 54, 48 e 40 dp, le altezze dei tasti di vetro della stessa taglia (dalla 4.0, R6 C4b, scelta di
+ * Alessio del 30/11; prima 50, 42 e 32). **Una scala sola con quella dei tasti di vetro** (R10-A2, scelta di Alessio del
+ * 29/11): un `FluidButton` senza `size` prende la taglia d'ambiente dei tasti ([LocalFluidGlassSize]), come `controlSize` di
+ * SwiftUI vale per tutti i tasti, pieni compresi. Compact → [Small], Regular → [Medium], Large → [Large]
  * ([FluidButtonDefaults.sizeFor]). Una taglia scritta vince sempre.
  */
 enum class FluidButtonSize { Large, Medium, Small }
@@ -220,8 +222,9 @@ object FluidButtonDefaults {
   /**
    * R10-A2 · La taglia di un [FluidButton] per la taglia d'ambiente dei tasti ([LocalFluidGlassSize]): la scala sola, come
    * `controlSize` di SwiftUI. [FluidGlassSize.Compact] → [FluidButtonSize.Small], [FluidGlassSize.Regular] →
-   * [FluidButtonSize.Medium] (la taglia di sempre, quindi dove nessuno dà una taglia niente cambia), [FluidGlassSize.Large]
-   * → [FluidButtonSize.Large]. È il valore di serie di `size` in [FluidButton] e in [labelPlacement].
+   * [FluidButtonSize.Medium] (la taglia di serie, dove nessuno ne dà una), [FluidGlassSize.Large] → [FluidButtonSize.Large].
+   * È il valore di serie di `size` in [FluidButton] e in [labelPlacement]. Dalla R6 C4b le due taglie corrispondenti hanno
+   * anche la stessa altezza ([height]).
    */
   fun sizeFor(size: FluidGlassSize): FluidButtonSize = when (size) {
     FluidGlassSize.Compact -> FluidButtonSize.Small
@@ -229,10 +232,20 @@ object FluidButtonDefaults {
     FluidGlassSize.Large -> FluidButtonSize.Large
   }
 
-  fun height(size: FluidButtonSize): Dp = when (size) {
-    FluidButtonSize.Large -> 50.dp
-    FluidButtonSize.Medium -> 42.dp
-    FluidButtonSize.Small -> 32.dp
+  /**
+   * L'altezza minima di un [FluidButton] di taglia [size]: **quella del tasto di vetro della stessa taglia**
+   * ([FluidGlassSize.buttonHeight]: 40, 48, 54 dp), come `controlSize` di SwiftUI, dove un `.borderedProminent` e un
+   * `.glassProminent` della stessa taglia sono alti uguali (R6 C4b, scelta di Alessio del 30/11). Fino alla R6 il tasto
+   * pieno aveva una scala sua, 32, 42 e 50 dp: in una riga Compact stava 8 dp più basso del tasto di vetro accanto, nella
+   * stessa capsula. L'etichetta sotto l'icona ([FluidButtonLabelPlacement.Below]) ha la sua, [BelowHeight].
+   */
+  fun height(size: FluidButtonSize): Dp = glassSizeOf(size).buttonHeight
+
+  /** La taglia di vetro che corrisponde a [size]: l'inversa di [sizeFor]. */
+  internal fun glassSizeOf(size: FluidButtonSize): FluidGlassSize = when (size) {
+    FluidButtonSize.Large -> FluidGlassSize.Large
+    FluidButtonSize.Medium -> FluidGlassSize.Regular
+    FluidButtonSize.Small -> FluidGlassSize.Compact
   }
 
   fun horizontalPadding(size: FluidButtonSize): Dp = when (size) {
@@ -711,7 +724,11 @@ fun <T> FluidSegmentedControl(
       derivedStateOf { segmentedDropIndex(pill.value, options.size) }
     }
 
-    val segments: @Composable RowScope.() -> Unit = {
+    // R6 (w4 opus 2): le voci si compongono tre volte, e solo la pista vera ([focusable]) prende il fuoco della tastiera.
+    // Le due copie invisibili ne restano fuori: col tasto Tab una fermata per voce, sulla voce che si vede e che TalkBack
+    // legge, e non tre (sei su una voce ad alfa zero, dove la tinta del fuoco non si vede). I tocchi non cambiano: li prende
+    // la copia d'accento, che sta sopra, e il tocco non passa dal fuoco.
+    val segments: @Composable RowScope.(Boolean) -> Unit = { focusable ->
       options.forEachIndexed { index, option ->
         // Due domande diverse (F1B.3, giro di correzione: il difetto 12 della partenza). La scelta, per il tocco e
         // per TalkBack, e' quella fatta: `currentIndex`, che cambia al tocco. L'**aspetto** dell'etichetta (nero e
@@ -729,6 +746,7 @@ fun <T> FluidSegmentedControl(
               this.selected = isSelected
               if (content != null) this.contentDescription = label(option)
             }
+            .focusProperties { canFocus = focusable }
             .fluidPressable(
               onClick = {
                 if (isSelected) return@fluidPressable
@@ -764,8 +782,7 @@ fun <T> FluidSegmentedControl(
           .background(scheme.onSurface.copy(alpha = 0.07f), shape)
           .padding(horizontal = inset),
         verticalAlignment = Alignment.CenterVertically,
-        content = segments,
-      )
+      ) { segments(false) }
 
       // 2. The track, with the labels printed on it: un nodo qualunque, con un genitore solo.
       Row(
@@ -775,8 +792,7 @@ fun <T> FluidSegmentedControl(
           .padding(horizontal = inset)
           .selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
-        content = segments,
-      )
+      ) { segments(true) }
 
       // 3. The invisible accent copy the lens reads.
       Row(
@@ -788,8 +804,7 @@ fun <T> FluidSegmentedControl(
           .padding(horizontal = inset)
           .graphicsLayer(colorFilter = ColorFilter.tint(accent)),
         verticalAlignment = Alignment.CenterVertically,
-        content = segments,
-      )
+      ) { segments(false) }
 
       // 4. The drop.
       Box(

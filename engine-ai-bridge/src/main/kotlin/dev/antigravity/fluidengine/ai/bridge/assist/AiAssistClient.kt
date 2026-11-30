@@ -411,7 +411,9 @@ class AiAssistClient internal constructor(
    * **Osserva** una domanda avviata con [start]: gli stati interi, l'ultimo finito. Smettere di raccogliere **non** ferma
    * la domanda (la X, il visore chiuso): la fermano solo [cancel], la revoca, il blocco o il tempo. Su un biglietto di
    * un altro processo (l'app riaperta) si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la
-   * fine); oltre, da' l'ultima risposta della chat (`assist_chat`, `last`), o `interrupted`.
+   * fine); oltre, da' il risultato salvato **di questa domanda** (`assist_chat`, `last` col suo `requestId`), o
+   * `interrupted`. Prima della R6-C2 prendeva l'ultima risposta della chat chiunque l'avesse chiesta: una seconda domanda
+   * fallita prima del modello ricompariva riuscita, con la risposta della prima.
    */
   fun observe(ticket: AiAssistTicket): Flow<AiAssistProgress> = flow {
     val live = tickets[ticket.sendId]
@@ -433,8 +435,9 @@ class AiAssistClient internal constructor(
         val body = (r as? AiAssistReply.Ok)?.json
         val error = if (r is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else AiAssistError(AiAssistError.Interrupted)
         if (error != null) {
-          // PampAI non tiene piu' la domanda: l'ultima risposta della chat, se c'e'.
-          val last = ticket.chatId?.let { id -> chatInfoOn(connection, id) }?.last
+          // PampAI non tiene piu' la domanda: il suo risultato salvato, se l'ultima della chat e' lei (R6-C2). Un'altra
+          // domanda, o un ospite che non dice quale, da' l'interruzione.
+          val last = ticket.chatId?.let { id -> chatInfoOn(connection, id) }?.last?.takeIf { it.requestId == ticket.requestId }
           if (last != null) {
             val outcome = last.outcome
             emit(AiAssistProgress(text = last.answer, done = outcome == AiAssistHistoryEntry.OutcomeDone, error = if (outcome == AiAssistHistoryEntry.OutcomeDone) null else AiAssistError(outcome.takeIf { it in AiAssistError.Codes } ?: AiAssistError.Failed), chatId = ticket.chatId))

@@ -1,17 +1,19 @@
 package dev.antigravity.fluidengine.ui.fluid.viewer
 
-import androidx.compose.foundation.background
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -20,8 +22,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.MaterialTheme
@@ -33,17 +35,16 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -59,11 +60,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.max
@@ -274,8 +275,14 @@ internal class ViewerTextSelection {
 
 /**
  * Il testo della pagina sopra di lei: TalkBack la legge come testo (e ha «Copia il testo della pagina»), una presa lunga
- * seleziona la parola e il dito che resta giù allarga la selezione; due maniglie la spostano; sopra, «Copia» e
- * «Seleziona tutto». Un tocco altrove la toglie. Il tocco breve non si consuma: resta del visore (le barre).
+ * seleziona la parola e il dito che resta giù allarga la selezione. Un tocco altrove la toglie; il tocco breve non si
+ * consuma: resta del visore (le barre).
+ *
+ * R6 (scelta di Alessio del 30/11): la selezione è quella di «Leggi testo», dal pezzo comune di [FluidTextSelectionMenu].
+ * Le maniglie sono quelle di iOS ([drawFluidTextSelectionHandles]: la sbarra col pallino, all'inizio in alto e alla fine
+ * in basso) e il dito le prende e le sposta subito, un carattere alla volta. Il menu è di vetro, con «Copia», «Seleziona
+ * tutto» e «Condividi», nel livello dello schermo del visore: resta intero e almeno 8 dp dentro lo schermo, e segue la
+ * selezione mentre la colonna scorre ([viewport]).
  */
 @Composable
 internal fun ViewerPageTextLayer(
@@ -283,14 +290,16 @@ internal fun ViewerPageTextLayer(
   layout: FluidPageTextLayout,
   selection: ViewerTextSelection,
   strings: FluidPagesPresetStrings,
+  viewport: ViewerViewport? = null,
 ) {
   val clipboard = LocalClipboardManager.current
+  val context = LocalContext.current
   val mine = selection.page == index
   val highlight = MaterialTheme.colorScheme.primary
+  val tracking: (() -> Unit)? = remember(viewport) { viewport?.let { v -> { v.track() } } }
   BoxWithConstraints(Modifier.fillMaxSize()) {
     val width = constraints.maxWidth.toFloat()
     val height = constraints.maxHeight.toFloat()
-    val density = LocalDensity.current
     val rects = if (mine) layout.rects(selection.range) else emptyList()
     Box(
       Modifier.fillMaxSize()
@@ -305,10 +314,44 @@ internal fun ViewerPageTextLayer(
         .drawBehind {
           for (r in rects) drawRect(highlight.copy(alpha = SelectionAlpha), Offset(r.left * size.width, r.top * size.height),
             Size(r.width * size.width, r.height * size.height))
+          if (rects.isNotEmpty()) {
+            val first = rects.first()
+            val last = rects.last()
+            drawFluidTextSelectionHandles(
+              Offset(first.left * size.width, first.top * size.height), Offset(first.left * size.width, first.bottom * size.height),
+              Offset(last.right * size.width, last.top * size.height), Offset(last.right * size.width, last.bottom * size.height),
+              highlight,
+            )
+          }
         }
         .pointerInput(index, layout) {
           awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
+            // R6 (review W1, difetto 1): le misure del nodo adesso (`size`), non quelle della composizione in cui il gesto
+            // è nato. Lo zoom e una finestra che cambia larghezza senza ricreazione (una rotazione con `configChanges`, la
+            // finestra divisa) non riavviano il gesto: con la larghezza di prima, a 400% il dito cadeva su un carattere
+            // al quadruplo della distanza, fuori dal testo, e non si selezionava niente.
+            val nowWidth = size.width.toFloat()
+            val nowHeight = size.height.toFloat()
+            // R6: le maniglie di «Leggi testo». Un dito su una maniglia ne sposta il capo, subito e senza presa lunga.
+            val edge = if (selection.page == index) {
+              handleUnder(layout, selection.range, down.position, nowWidth, nowHeight, FluidTextSelectionDefaults.HandleSlop.toPx())
+            } else null
+            if (edge != null) {
+              down.consume()
+              while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                  change.consume()
+                  break
+                }
+                val at = layout.charAt(change.position.x / nowWidth, change.position.y / nowHeight, tolerance = HandleTolerance)
+                if (at >= 0) moveEdge(selection, at, start = edge == FluidTextSelectionEdge.Start)
+                change.consume()
+              }
+              return@awaitEachGesture
+            }
             var finished = false
             val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
               waitForUpOrCancellation().also { finished = true }
@@ -318,7 +361,7 @@ internal fun ViewerPageTextLayer(
               if (up != null && selection.page == index) selection.clear()
               return@awaitEachGesture
             }
-            val start = layout.charAt(down.position.x / width, down.position.y / height)
+            val start = layout.charAt(down.position.x / nowWidth, down.position.y / nowHeight)
             if (start < 0) return@awaitEachGesture
             selection.select(index, layout, layout.wordAt(start))
             down.consume()
@@ -330,7 +373,7 @@ internal fun ViewerPageTextLayer(
                 change.consume()
                 break
               }
-              val at = layout.charAt(change.position.x / width, change.position.y / height)
+              val at = layout.charAt(change.position.x / nowWidth, change.position.y / nowHeight)
               if (at >= 0) {
                 val word = layout.wordAt(at)
                 val anchorWord = layout.wordAt(start)
@@ -350,27 +393,53 @@ internal fun ViewerPageTextLayer(
     if (mine && rects.isNotEmpty()) {
       val first = rects.first()
       val last = rects.last()
-      SelectionHandle(Offset(first.left * width, first.bottom * height), start = true, label = strings.selectionStart) { position ->
-        val at = layout.charAt(position.x / width, position.y / height, tolerance = 0.06f)
-        if (at >= 0) moveEdge(selection, at, start = true)
-      }
-      SelectionHandle(Offset(last.right * width, last.bottom * height), start = false, label = strings.selectionEnd) { position ->
-        val at = layout.charAt(position.x / width, position.y / height, tolerance = 0.06f)
-        if (at >= 0) moveEdge(selection, at, start = false)
-      }
-      val menuTop = with(density) { (first.top * height).toDp() } - MenuLift
-      SelectionMenu(
-        Modifier.offset(x = with(density) { (first.left * width).toDp() }, y = if (menuTop < 0.dp) with(density) {
-          (last.bottom * height).toDp() + HandleSize
-        } else menuTop),
-        strings = strings,
+      val selected = Rect(rects.minOf { it.left } * width, first.top * height, rects.maxOf { it.right } * width, last.bottom * height)
+      FluidTextSelectionMenu(
+        selected = selected,
+        copy = strings.copy,
+        selectAll = strings.selectAll,
+        share = strings.share,
         onCopy = {
           clipboard.setText(AnnotatedString(selection.text))
           selection.clear()
         },
         onSelectAll = { selection.select(index, layout, layout.text.indices) },
+        onShare = { shareViewerText(context, selection.text) },
+        tracking = tracking,
       )
     }
+  }
+}
+
+/**
+ * R6 · Lo scorrimento della colonna delle pagine, in giù e di lato (le pagine ingrandite): il menu della selezione, che
+ * sta nel livello dello schermo del visore, lo legge nella sua posa ([track]) e segue la selezione mentre la colonna corre.
+ */
+@Stable
+internal class ViewerViewport(private val pages: LazyListState, private val horizontal: ScrollState) {
+  fun track() {
+    pages.firstVisibleItemIndex
+    pages.firstVisibleItemScrollOffset
+    horizontal.value
+  }
+}
+
+/** La maniglia di [drawFluidTextSelectionHandles] sotto [position] (pixel della pagina larga [w] e alta [h]), o null. */
+private fun handleUnder(layout: FluidPageTextLayout, range: IntRange, position: Offset, w: Float, h: Float, slop: Float): FluidTextSelectionEdge? {
+  val rects = layout.rects(range)
+  val first = rects.firstOrNull() ?: return null
+  val last = rects.last()
+  return fluidTextSelectionHandleAt(position, Offset(first.left * w, first.top * h), Offset(first.left * w, first.bottom * h),
+    Offset(last.right * w, last.top * h), Offset(last.right * w, last.bottom * h), slop)
+}
+
+/** «Condividi» del menu della selezione: il testo scelto alle altre app, come in «Leggi testo». */
+private fun shareViewerText(context: Context, text: String) {
+  if (text.isEmpty()) return
+  val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+  try {
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  } catch (_: ActivityNotFoundException) {
   }
 }
 
@@ -385,70 +454,25 @@ private fun moveEdge(selection: ViewerTextSelection, at: Int, start: Boolean) {
   }
 }
 
-@Composable
-private fun SelectionHandle(at: Offset, start: Boolean, label: String, onDrag: (Offset) -> Unit) {
-  val density = LocalDensity.current
-  val color = MaterialTheme.colorScheme.primary
-  val half = with(density) { (HandleSize / 2).toPx() }
-  val position by rememberUpdatedState(at)
-  val drag by rememberUpdatedState(onDrag)
-  Box(
-    Modifier.offset { IntOffset((at.x - half).roundToInt(), at.y.roundToInt()) }
-      .size(HandleSize)
-      .semantics { contentDescription = label }
-      .pointerInput(start) {
-        var finger = Offset.Zero
-        detectDragGestures(
-          onDragStart = { finger = position },
-          onDrag = { change, amount ->
-            change.consume()
-            finger += amount
-            // Il punto sopra la maniglia: il carattere della riga, non quello sotto il dito.
-            drag(Offset(finger.x, finger.y - half))
-          },
-        )
-      }
-      // Il punto si vede piccolo (come le maniglie del testo di Android) e copre poco la riga sotto; il bersaglio resta grande.
-      .drawBehind {
-        val dot = size.minDimension / 4f
-        drawLine(color, Offset(size.width / 2, 0f), Offset(size.width / 2, dot), strokeWidth = 2.dp.toPx())
-        drawCircle(color, radius = dot, center = Offset(size.width / 2, dot * 1.6f))
-      },
-  )
-}
-
-@Composable
-private fun SelectionMenu(modifier: Modifier, strings: FluidPagesPresetStrings, onCopy: () -> Unit, onSelectAll: () -> Unit) {
-  // Pieno e non di vetro: dentro la colonna delle pagine il vetro campionerebbe la sorgente stessa (la trappola di
-  // «Leggi testo», F7.33d). Come la barra della selezione del testo di Android.
-  Row(
-    modifier.wrapContentSize().shadow(6.dp, FluidCapsuleShape).background(MaterialTheme.colorScheme.inverseSurface, FluidCapsuleShape),
-    verticalAlignment = Alignment.CenterVertically,
-  ) {
-    MenuItem(strings.copy, onCopy)
-    Spacer(Modifier.size(1.dp, 20.dp).background(MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = .25f)))
-    MenuItem(strings.selectAll, onSelectAll)
-  }
-}
-
-@Composable
-private fun MenuItem(label: String, onClick: () -> Unit) {
-  Text(label, Modifier.heightIn(min = FluidGlassSize.Regular.touchTarget)
-    .fluidPressable(onClick = onClick, role = Role.Button).padding(horizontal = 14.dp).wrapContentSize(Alignment.Center),
-    color = MaterialTheme.colorScheme.inverseOnSurface, style = MaterialTheme.typography.labelLarge.viewerSize(15f, FontWeight.SemiBold))
-}
-
-private val HandleSize: Dp = 22.dp
-private val MenuLift: Dp = 52.dp
+/**
+ * Quanto lontano dalla riga il dito che sposta una maniglia trova ancora un carattere (frazioni della pagina): il pallino
+ * della fine sta sotto la riga.
+ */
+private const val HandleTolerance = 0.06f
 private const val SelectionAlpha = 0.32f
 
-/** Le capacità che una pagina della colonna disegna sopra di sé, raccolte dal preset una volta per documento. */
+/**
+ * Le capacità che una pagina della colonna disegna sopra di sé, raccolte dal preset **una volta per documento**: R6
+ * (review W1, difetto 7) lo stesso oggetto per tutte le pagine e a ogni composizione, se no ogni pagina in vista si
+ * ricomponeva a ogni pagina che entrava durante uno scorrimento. [viewport] è la parte della colonna che si vede.
+ */
 @Stable
 internal class ViewerPageFeatures(
   val text: FluidPageText?,
   val links: FluidPageLinks?,
   val selection: ViewerTextSelection,
   val count: Int,
+  val viewport: ViewerViewport?,
   val goTo: (Int, Float?) -> Unit,
 )
 
@@ -475,19 +499,60 @@ internal fun ViewerPageFeatureLayers(
     if (links == null && source != null) links = try { source.links(index) }
       catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { emptyList() }
   }
-  layout?.takeIf { !it.isBlank }?.let { ViewerPageTextLayer(index, it, features.selection, strings) }
+  layout?.takeIf { !it.isBlank }?.let { ViewerPageTextLayer(index, it, features.selection, strings, features.viewport) }
   links?.takeIf { it.isNotEmpty() }?.let { ViewerPageLinks(it, features.count, strings, features.goTo) }
 }
 
-/** Il testo di tutte le pagine, fino a [maxChars]: «Copia il testo» del documento. Le pagine senza testo si saltano. */
-internal suspend fun FluidPageText.documentText(count: Int, maxChars: Int): String? {
+/**
+ * Il testo del documento per «Copia il testo»: [text] (vuoto se nessuna pagina ne ha: una scansione); [truncated] se il
+ * tetto l'ha tagliato, alla pagina [page] (da 1).
+ */
+internal class ViewerDocumentText(val text: String, val truncated: Boolean, val page: Int)
+
+/**
+ * Il testo di tutte le pagine, separate da una riga vuota, fino a [maxChars]: «Copia il testo» del documento. Le pagine
+ * senza testo si saltano. R6 (review W1, difetto 6): oltre il tetto il testo si taglia lì, come `FluidPdfDocument.text`
+ * di engine-viewer-pdf, e dice fino a che pagina è arrivato; prima un documento lungo non dava niente.
+ */
+internal suspend fun FluidPageText.documentText(count: Int, maxChars: Int): ViewerDocumentText {
   val out = StringBuilder()
   for (page in 0 until count) {
     val text = pageText(page).textOf(0 until Int.MAX_VALUE)
     if (text.isEmpty()) continue
     if (out.isNotEmpty()) out.append("\n\n")
+    if (out.length + text.length > maxChars) {
+      out.append(text, 0, (maxChars - out.length).coerceAtLeast(0))
+      out.setLength(minOf(out.length, maxChars))
+      return ViewerDocumentText(out.toString(), truncated = true, page = page + 1)
+    }
     out.append(text)
-    if (out.length > maxChars) return null
   }
-  return out.toString()
+  return ViewerDocumentText(out.toString(), truncated = false, page = count)
+}
+
+/**
+ * R6 (review W1, difetto 6) · Un avviso breve del visore («Questo documento non ha testo da copiare.»): la notifica di
+ * vetro dell'engine se l'app ne ha una alla radice (`LocalFluidNotificationHostState`, col nome del file [title] come
+ * titolo), se no il `Toast` di sistema. La strada dell'avviso «Nessun'altra app» del visore (F8.30b,
+ * `rememberFluidNoOtherAppNotice`).
+ */
+@Composable
+internal fun rememberViewerNotice(title: String?): (String) -> Unit {
+  val host = LocalFluidNotificationHostState.current
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  return remember(host, context, scope, title) {
+    val show: (String) -> Unit = { text ->
+      if (host == null) {
+        runCatching { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
+      } else {
+        // Subito nella coda: se il visore si chiude dopo il tocco, la notifica accodata resta (la coda è dell'app).
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+          host.show(FluidNotification(id = "fluid.viewer.notice:$text", title = title.orEmpty(), message = text,
+            tone = FluidNotificationTone.Info))
+        }
+      }
+    }
+    show
+  }
 }

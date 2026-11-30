@@ -70,10 +70,10 @@ class AriaPearlSimTest {
       assertEquals("risponde $size", 4, pieces(FluidAriaState.Answering, size))
     }
     // Finito: le due gocce, più il cerchio che ogni tanto parte dalla piccola (fermo è senza spessore: non si vede).
-    // Da piccola il cerchio non c'è: la piccola batte.
+    // Da piccola (F9.15c) il terzo pezzo è l'anello fermo attorno alla goccia bianca: quello si vede sempre.
     assertEquals(3, pieces(FluidAriaState.Done, AriaPearlSize.Large))
     assertEquals(3, pieces(FluidAriaState.Done, AriaPearlSize.Medium))
-    assertEquals(2, pieces(FluidAriaState.Done, AriaPearlSize.Small))
+    assertEquals(3, pieces(FluidAriaState.Done, AriaPearlSize.Small))
     // Ascolta: cinque colonne, tre da piccola. Pensa: tre lune, due da piccola. Strumenti: la spola c'è solo da media in su.
     assertEquals(5, pieces(FluidAriaState.Listening, AriaPearlSize.Large))
     assertEquals(5, pieces(FluidAriaState.Listening, AriaPearlSize.Medium))
@@ -140,12 +140,16 @@ class AriaPearlSimTest {
       val done = sim(FluidAriaState.Done, size, still = true)
       val failed = sim(FluidAriaState.Error, size, still = true)
       val small = 1 * AriaChannels
-      // Finito: la piccola è accesa (a riposo è spenta), e da piccola è anche più grossa.
+      // Finito: la piccola è accesa (a riposo è spenta). Da piccola (F9.15c) è accesa del tutto e bianca piena, con
+      // l'anello attorno: quello lo guardano le prove dell'anello, più sotto.
       assertEquals(0f, idle.p[small + AriaLight], 0f)
       assertTrue("$size: in finito la piccola deve essere accesa", done.p[small + AriaLight] > 0.9f)
+      assertEquals("$size: a riposo niente bianco pieno", 0f, idle.white, 0f)
       if (size == AriaPearlSize.Small) {
         assertEquals("da piccola la goccia accesa è del tutto accesa", 1f, done.p[small + AriaLight], 0f)
-        assertTrue("da piccola la goccia accesa è più grossa che a riposo", done.p[small + AriaRadius] > idle.p[small + AriaRadius] + 0.03f)
+        assertEquals("da piccola la goccia accesa è bianca piena", 1f, done.white, 0f)
+      } else {
+        assertEquals("$size: in finito la goccia accesa resta del suo colore", 0f, done.white, 0f)
       }
       // Errore: rossa, con la piccola scesa sotto la metà e la grande schiacciata.
       assertEquals(1f, failed.error, 0f)
@@ -197,26 +201,33 @@ class AriaPearlSimTest {
     assertTrue("il cerchio non si è allargato ($wide)", wide > 0.4f)
     val parked = sim(FluidAriaState.Done, AriaPearlSize.Medium, still = true)
     assertTrue("fermo, il cerchio non ha spessore", parked.p[5 * AriaChannels + AriaRadius] < parked.p[5 * AriaChannels + AriaHole])
-    // E quindi non disegna niente: la sagoma della posa ferma è quella delle due gocce da sole.
-    val alone = sim(FluidAriaState.Done, AriaPearlSize.Small, still = true)
+    // E quindi non disegna niente: da media la sagoma della posa ferma è quella delle due gocce da sole.
     assertTrue("il cerchio fermo non deve cambiare la sagoma", parked.distance(0.6f, -0.6f) < 0f && parked.distance(0.6f, -0.15f) > 0.05f)
-    assertTrue(alone.wantedPieces() == 2)
+    // Da piccola (F9.15c) l'anello resta: è il segno fermo di «finito», con la goccia bianca e la grande.
+    val alone = sim(FluidAriaState.Done, AriaPearlSize.Small, still = true)
+    assertEquals(3, alone.wantedPieces())
 
     val small = sim(FluidAriaState.Thinking, AriaPearlSize.Small)
     small.run(1f)
     small.set(FluidAriaState.Done)
     var flash = 0f
     var beat = 0f
+    var ringBeat = 0f
     var asleep = 0
     var frames = 0
     small.run(9f) {
       flash = max(flash, it.p[AriaLight])
       beat = max(beat, it.p[AriaChannels + AriaRadius])
+      ringBeat = max(ringBeat, it.p[5 * AriaChannels + AriaRadius])
       frames++
       if (it.settled()) asleep++
     }
     assertTrue("da piccola all'uscita della piccola tutta la Perla fa un lampo ($flash)", flash > 0.4f)
-    assertTrue("da piccola la goccia accesa batte ($beat)", beat > 0.3f)
+    // F9.15c: la goccia bianca (ferma a 0,20) e il suo anello (fermo a 0,45) battono insieme.
+    assertTrue("da piccola la goccia accesa batte ($beat)", beat > 0.23f)
+    assertTrue("e l'anello batte con lei ($ringBeat)", ringBeat > 0.48f)
+    assertEquals("finiti i battiti la goccia torna alla sua misura", 0.2f, small.p[AriaChannels + AriaRadius], 0.01f)
+    assertEquals("e l'anello alla sua", 0.45f, small.p[5 * AriaChannels + AriaRadius], 0.01f)
     assertTrue("e fra un battito e l'altro è ferma ($asleep fotogrammi su $frames)", asleep > frames * 4 / 10)
   }
 
@@ -609,6 +620,166 @@ class AriaPearlSimTest {
     sim.snap()
     assertEquals(0.08f, sim.lum, 0f)
     assertFalse(sim.turning)
+  }
+
+  // ------------------------------------------------------------------------------------------------ F9.15c, «finito» da piccola
+
+  /** Quante volte si entra o si esce dalla sagoma andando dal centro della goccia piccola lungo ([ux], [uy]), fino a [far]. */
+  private fun crossings(sim: AriaPearlSim, ux: Float, uy: Float, far: Float): List<Float> {
+    val cx = sim.p[AriaChannels + AriaX]
+    val cy = sim.p[AriaChannels + AriaY]
+    val out = ArrayList<Float>()
+    var inside = sim.distance(cx, cy) < 0f
+    assertTrue("il centro della goccia piccola deve essere dentro la sagoma", inside)
+    var s = 0f
+    while (s < far) {
+      s += 0.004f
+      val now = sim.distance(cx + ux * s, cy + uy * s) < 0f
+      if (now != inside) out += s
+      inside = now
+    }
+    return out
+  }
+
+  private fun doneSmall(moving: Boolean): AriaPearlSim {
+    val sim = AriaPearlSim(FluidAriaState.Answering, AriaPearlSize.Small)
+    sim.breathing = false
+    if (moving) {
+      repeat(260) { sim.step(1f / 120f, 0.5f) }
+      sim.set(FluidAriaState.Done)
+      // Oltre l'arrivo e i tre segnali: la posa in cui resta.
+      repeat(120 * 14) { sim.step(1f / 120f) }
+      assertTrue("dopo i tre segnali «finito» da piccola deve essere ferma", sim.settled())
+    } else {
+      sim.set(FluidAriaState.Done)
+      sim.still = true
+      sim.snap()
+    }
+    return sim
+  }
+
+  @Test
+  fun `in finito da piccola la goccia piccola ha un anello fermo attorno, anche senza movimento`() {
+    for (moving in listOf(false, true)) {
+      val sim = doneSmall(moving)
+      val name = if (moving) "dopo i segnali" else "nella posa ferma"
+      val bx = sim.p[AriaX]
+      val by = sim.p[AriaY]
+      val cx = sim.p[AriaChannels + AriaX]
+      val cy = sim.p[AriaChannels + AriaY]
+      val away = kotlin.math.sqrt((cx - bx) * (cx - bx) + (cy - by) * (cy - by))
+      val ux = (cx - bx) / away
+      val uy = (cy - by) / away
+      // Allontanandosi dalla grande: la goccia, il vuoto, l'anello, il vuoto.
+      val outward = crossings(sim, ux, uy, 0.7f)
+      assertEquals("$name, verso fuori: goccia, vuoto, anello, vuoto (passaggi a $outward)", 3, outward.size)
+      val gap = outward[1] - outward[0]
+      val ring = outward[2] - outward[1]
+      assertTrue("$name: fra la goccia e l'anello ci vuole un vuoto che si veda ($gap unità)", gap >= 0.07f)
+      assertTrue("$name: l'anello deve avere uno spessore che si veda a 20 dp ($ring unità)", ring >= 0.09f)
+      // Verso la grande: la goccia, il vuoto, l'anello, un altro vuoto (l'anello non si fonde con la grande), la grande.
+      val inward = crossings(sim, -ux, -uy, away)
+      assertEquals("$name, verso la grande: goccia, vuoto, anello, vuoto, grande (passaggi a $inward)", 4, inward.size)
+      assertTrue("$name: fra l'anello e la grande resta un vuoto (${inward[3] - inward[2]} unità)", inward[3] - inward[2] >= 0.04f)
+      // E tutto sta nel quadrato del segno: sul suo bordo non c'è sagoma.
+      for (k in 0..200) {
+        val a = -1f + 2f * k / 200f
+        for ((x, y) in listOf(a to -1f, a to 1f, -1f to a, 1f to a)) {
+          assertTrue("$name: la sagoma tocca il bordo del quadrato in ($x, $y)", sim.distance(x, y) > 0f)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun `la goccia bianca piena c'e solo in finito da piccola, e arriva sfumando`() {
+    for (size in AriaPearlSize.entries) for (state in FluidAriaState.entries) {
+      val sim = AriaPearlSim(state, size).also { it.still = true; it.snap() }
+      val expected = if (state == FluidAriaState.Done && size == AriaPearlSize.Small) 1f else 0f
+      assertEquals("$state, $size: la goccia bianca piena", expected, sim.white, 0f)
+    }
+    // Con movimento: dal riposo a «finito» il bianco sale senza scatti, e tornando a riposo se ne va.
+    val sim = AriaPearlSim(FluidAriaState.Idle, AriaPearlSize.Small)
+    sim.breathing = false
+    sim.snap()
+    sim.set(FluidAriaState.Done)
+    var previous = sim.white
+    var biggest = 0f
+    repeat(120 * 3) {
+      sim.step(1f / 120f)
+      biggest = max(biggest, abs(sim.white - previous))
+      previous = sim.white
+    }
+    assertEquals("a «finito» arrivato la goccia è bianca piena", 1f, sim.white, 0.02f)
+    assertTrue("il bianco è salito di $biggest in un fotogramma: deve sfumare", biggest < 0.08f)
+    sim.set(FluidAriaState.Idle)
+    repeat(120 * 2) { sim.step(1f / 120f) }
+    assertEquals("a riposo la goccia torna del suo colore", 0f, sim.white, 0.02f)
+  }
+
+  @Test
+  fun `da media e da piccola, dove puo respirare, a riposo respira piano, se no dorme`() {
+    for (size in listOf(AriaPearlSize.Medium, AriaPearlSize.Small)) {
+      val still = AriaPearlSim(FluidAriaState.Idle, size)
+      still.breathing = false
+      still.snap()
+      assertTrue("$size, senza respiro: a riposo è posata e dorme fino al gesto", still.settled())
+      val alive = AriaPearlSim(FluidAriaState.Idle, size)
+      alive.breathing = true
+      alive.snap()
+      assertFalse("$size, col respiro: a riposo non dorme", alive.settled())
+      assertTrue("$size, col respiro: bastano trenta fotogrammi al secondo", alive.calm())
+      // Il respiro è piccolo: in un secondo nessun pezzo si sposta di più di sei centesimi di unità, e la sagoma resta
+      // nel suo quadrato.
+      val before = alive.p.copyOf()
+      var moved = 0f
+      repeat(30) {
+        alive.step(1f / 30f)
+        for (j in before.indices) moved = max(moved, abs(alive.p[j] - before[j]))
+      }
+      assertTrue("$size: il respiro ha mosso un pezzo di $moved unità", moved > 0.002f && moved < 0.06f)
+      // In «finito» no, nemmeno dove a riposo respira: il segnale torna tre volte, e poi la Perla è ferma e non chiede
+      // più fotogrammi (la scelta 1 del 30 novembre: «tre volte e poi ferma»).
+      val done = AriaPearlSim(FluidAriaState.Idle, size)
+      done.breathing = true
+      done.snap()
+      done.set(FluidAriaState.Done)
+      var calm = 0
+      repeat(60 * 16) {
+        done.step(1f / 60f)
+        if (done.calm()) calm++
+      }
+      assertEquals("$size, finito: nessun passo di solo respiro", 0, calm)
+      assertTrue("$size, finito: dopo i tre segnali è ferma", done.settled())
+      assertTrue("$size, finito: e non si sveglia più da sola", done.quietSeconds().isInfinite())
+    }
+    // Da grande «finito» respira, com'era.
+    val large = AriaPearlSim(FluidAriaState.Idle, AriaPearlSize.Large)
+    large.snap()
+    large.set(FluidAriaState.Done)
+    repeat(60 * 16) { large.step(1f / 60f) }
+    assertTrue("da grande, in finito, dopo i segnali resta il respiro", !large.settled() && large.calm())
+  }
+
+  @Test
+  fun `finito da piccola si distingue dal riposo anche da ferma`() {
+    fun mask(state: FluidAriaState): BooleanArray {
+      val sim = AriaPearlSim(state, AriaPearlSize.Small).also { it.still = true; it.snap() }
+      val grid = 72
+      return BooleanArray(grid * grid) { i ->
+        val x = -1.1f + 2.2f * ((i % grid) + 0.5f) / grid
+        val y = -1.1f + 2.2f * ((i / grid) + 0.5f) / grid
+        sim.distance(x, y) < 0f
+      }
+    }
+    val idle = mask(FluidAriaState.Idle)
+    val done = mask(FluidAriaState.Done)
+    val area = idle.count { it }
+    val differ = idle.indices.count { idle[it] != done[it] }
+    assertTrue(
+      "ferme, a 24 dp, le sagome di «finito» e del riposo differiscono per $differ caselle su $area: devono leggersi da sole",
+      differ >= area * 0.2f,
+    )
   }
 
   private companion object {

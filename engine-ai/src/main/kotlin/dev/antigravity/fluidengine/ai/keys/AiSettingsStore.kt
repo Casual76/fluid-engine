@@ -49,7 +49,10 @@ object AiDefaults {
   const val GEMINI_CLASSIFIER = "gemini-3.5-flash-lite"
   const val OPENROUTER_STT = "openai/whisper-large-v3"
 
-  /** Se nessun modello gratuito con tool esiste nel catalogo: un flash a pagamento, con avviso. */
+  /**
+   * Se nessun modello gratuito con tool esiste nel catalogo: un flash a pagamento, con avviso. Mai con «Solo modelli
+   * gratuiti» acceso (R6-C2): ne' nel piano dello stile ne' nella richiesta ([AiFreeOnly]).
+   */
   const val OPENROUTER_CHAT_FALLBACK = "google/gemini-3.6-flash"
 
   /**

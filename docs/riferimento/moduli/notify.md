@@ -137,7 +137,10 @@ Spegnerlo consegna subito ciò che aspettava. Dalla coda esce solo ciò che è s
 Al proprio turno si ricontrollano il permesso, il canale del messaggio e, col riepilogo acceso, quello del riepilogo. Le
 attese restano per il riepilogo dopo se una di queste impostazioni è spenta. Il riassunto mostra solo i messaggi
 pubblicati nel giro. **Col riepilogo spento il canale «Riepilogo» non conta più** (R5): se l'utente l'ha spento in
-Android, ciò che aspettava esce lo stesso sul canale del messaggio, in silenzio e senza riassunto. Resta in coda solo
+Android, ciò che aspettava esce lo stesso sul canale del messaggio, in silenzio e senza riassunto. **E col canale acceso
+è lo stesso** (R6 · C2): spento il riepilogo, niente «Riepilogo · N notifiche» e niente gruppo del riepilogo; ogni attesa
+esce nel suo filo (col riassunto del filo, che non suona) o da sola, in silenzio. Lo stato del riepilogo si legge al turno
+di ogni pubblicazione: spento a metà giro, il riassunto non esce. Prove: `R6c2DigestOffTest`. Resta in coda solo
 la notifica col proprio canale spento o col permesso negato, e riprova quando l'app torna in primo piano o la pagina si
 rilegge. Un processo che muore a metà lascia in coda quelle in attesa. In coda ne aspettano al più 50, le più recenti.
 `cancelThread` toglie quelle del filo dalla coda del riepilogo, dalla fila per il ritmo e dalla tendina, **anche quelle

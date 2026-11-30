@@ -74,6 +74,7 @@ import dev.antigravity.fluidengine.map.FluidMapPlaceCard
 import dev.antigravity.fluidengine.map.FluidMapPostcard
 import dev.antigravity.fluidengine.map.FluidMapRenderMode
 import dev.antigravity.fluidengine.map.FluidMapSheet
+import dev.antigravity.fluidengine.map.FluidMapSheetDefaults
 import dev.antigravity.fluidengine.map.FluidMapUserLocation
 import dev.antigravity.fluidengine.map.FluidSketchMapEngine
 import dev.antigravity.fluidengine.map.LocalFluidMapEngine
@@ -298,7 +299,11 @@ private fun F8p26MapScene(onBack: () -> Unit, forceSketch: Boolean = false, init
   val start = F8p26Places.Markers.firstOrNull { it.id == initialSelection }
   val state = rememberFluidMapState(FluidMapCamera(start?.point ?: F8p26Places.Florence, if (start != null) 16.0 else 13.2))
   var selected by rememberSaveable { mutableStateOf(initialSelection) }
-  var detent by remember { mutableStateOf<FluidSheetDetent?>(if (initialSelection != null) FluidSheetDetent.Medium else null) }
+  // R6-C3 (review R6 W3, Sol 1): salvato, come il luogo scelto. In un `remember` la ricreazione lo riportava al foglio
+  // basso mentre il foglio tornava a metà, e la mappa metteva comandi e crediti sotto il foglio.
+  var detent by rememberSaveable(stateSaver = FluidSheetDetent.Saver) {
+    mutableStateOf(if (initialSelection != null) FluidSheetDetent.Medium else FluidSheetDetent.Height(FluidMapSheetDefaults.Peek))
+  }
   val backdrop = rememberGlassBackdrop()
   val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
   val chosen = F8p26Places.Markers.firstOrNull { it.id == selected }

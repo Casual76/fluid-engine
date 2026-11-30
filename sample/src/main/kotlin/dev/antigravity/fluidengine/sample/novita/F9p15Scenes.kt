@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +50,7 @@ import dev.antigravity.fluidengine.sample.R
 import dev.antigravity.fluidengine.sample.TryArea
 import dev.antigravity.fluidengine.sample.TryItem
 import dev.antigravity.fluidengine.sample.TryTarget
+import dev.antigravity.fluidengine.sample.material.diagnosticHost
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -67,6 +70,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
+import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -125,6 +129,13 @@ internal val F9p15TryItems: List<TryItem> = listOf(
       "rimpicciolita c'è solo il logo che continua a mostrare lo stato, e in pagina si muove sempre una Perla sola.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › La Perla al suo posto"),
   ),
+  TryItem(
+    "f9-15c-respiro", TryArea.AppParts, "Il respiro da piccola e «Finito» da ferma",
+    "Nella scena della Perla scegli «Piccola» e poi «Media» e guarda che a riposo respira piano e che con «Gradino basso " +
+      "(prova)» si ferma; poi, da piccola, tocca «Finito» con «Movimento ridotto (prova)» acceso e guarda se la goccia " +
+      "bianca con l'anello si legge da sola, su chiaro e su scuro.",
+    TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › La Perla, stato per stato"),
+  ),
 )
 
 /** I tag delle prove e delle riprese. */
@@ -138,6 +149,7 @@ internal object F9p15Tags {
   const val Voice = "f9p15:voce"
   const val Tour = "f9p15:giro"
   const val Reduced = "f9p15:ridotto"
+  const val LowTier = "f9p15:gradino-basso"
   const val Place = "f9p15:posto"
   const val Pill = "f9p15:pillola"
   const val Spot = "f9p15:angolo"
@@ -297,7 +309,18 @@ private fun F9p15PearlScene(onBack: () -> Unit) {
   var voice by rememberSaveable { mutableFloatStateOf(0.6f) }
   var tour by rememberSaveable { mutableStateOf(false) }
   var reduced by rememberSaveable { mutableStateOf(false) }
+  var lowTier by rememberSaveable { mutableStateOf(false) }
   val policy = if (reduced) FluidMotionPolicy(durationScale = 0f) else LocalFluidMotionPolicy.current
+  // F9.15c · «Gradino basso (prova)»: toglie la vita d'ambiente del vetro, come su un dispositivo dove la scala
+  // automatica è scesa o col risparmio energetico; da media e da piccola la Perla a riposo smette di respirare. Spento
+  // (e uscendo dalla scena) vale il gradino vero: non si tocca niente se l'interruttore non è stato acceso.
+  val context = LocalContext.current
+  DisposableEffect(lowTier) {
+    if (!lowTier) return@DisposableEffect onDispose { }
+    val host = context.diagnosticHost()
+    FluidGlassDiagnostics.simulateAmbient(host, false)
+    onDispose { FluidGlassDiagnostics.simulateAmbient(host, null) }
+  }
   // «Fai un giro»: tutti gli stati in fila, per guardare i passaggi senza toccare.
   LaunchedEffect(tour) {
     if (!tour) return@LaunchedEffect
@@ -386,12 +409,22 @@ private fun F9p15PearlScene(onBack: () -> Unit) {
             onCheckedChange = { reduced = it },
             modifier = Modifier.testTag(F9p15Tags.Reduced),
           )
+          FluidListDivider()
+          FluidToggleRow(
+            title = "Gradino basso (prova)",
+            subtitle = "Come dove il vetro è sceso di livello o col risparmio energetico: da media e da piccola a riposo non respira",
+            checked = lowTier,
+            onCheckedChange = { lowTier = it },
+            modifier = Modifier.testTag(F9p15Tags.LowTier),
+          )
         }
       }
       item(key = "nota") {
         FluidSectionFootnote(
-          text = "In «Finito» le gocce tornano a casa una alla volta e la piccola resta accesa; in «Errore» la Perla fa di " +
-            "no e resta rossa, a testa bassa. Sotto Android 13 è fatta di sagome colorate, senza vetro.",
+          text = "In «Finito» le gocce tornano a casa una alla volta e la piccola resta accesa (da piccola diventa bianca, " +
+            "con un anello attorno); in «Errore» la Perla fa di no e resta rossa, a testa bassa. A riposo da grande respira " +
+            "sempre, da media e da piccola solo dove il vetro è al livello più alto. Sotto Android 13 è fatta di sagome " +
+            "colorate, senza vetro.",
         )
       }
     }

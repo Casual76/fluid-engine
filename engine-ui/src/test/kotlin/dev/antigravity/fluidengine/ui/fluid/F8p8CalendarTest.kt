@@ -200,6 +200,23 @@ class F8p8CalendarTest {
     assertEquals("2 verifiche", FluidCalendarLabels().markText(FluidCalendarMark(2, description = "2 verifiche")))
   }
 
+  /** R6 (w4 sol 5): lo stesso giorno toccato due volte cambia stato per TalkBack, da inizio a inizio e fine. */
+  @Test fun oneDayRangeHasItsOwnState() {
+    val words = FluidCalendarLabels()
+    val day = d("2026-11-12")
+    val first = fluidCalendarTap(FluidDateSelection.Range(d("2026-11-09"), d("2026-11-20")), day)
+    assertEquals("inizio dell'intervallo", words.rangeState(fluidCalendarStyleOf(first, day)))
+    val second = fluidCalendarTap(first, day)
+    assertEquals(FluidDateSelection.Range(day, day), second)
+    assertEquals("inizio e fine dell'intervallo", words.rangeState(fluidCalendarStyleOf(second, day)))
+    assertEquals("start and end of range", FluidCalendarLabels.english().rangeState(fluidCalendarStyleOf(second, day)))
+    val longer = FluidDateSelection.Range(day, d("2026-11-14"))
+    assertEquals("inizio dell'intervallo", words.rangeState(fluidCalendarStyleOf(longer, day)))
+    assertEquals("nell'intervallo", words.rangeState(fluidCalendarStyleOf(longer, d("2026-11-13"))))
+    assertEquals("fine dell'intervallo", words.rangeState(fluidCalendarStyleOf(longer, d("2026-11-14"))))
+    assertEquals(null, words.rangeState(fluidCalendarStyleOf(longer, d("2026-11-15"))))
+  }
+
   @Test fun capsuleTexts() {
     val it = Locale.ITALY
     val en = Locale.US

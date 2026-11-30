@@ -273,7 +273,14 @@ data class AiAssistChatInfo(
   val error: AiAssistError? = null,
 )
 
-/** L'ultima domanda di una chat, con la sua risposta e l'esito (`done` o il codice dell'errore). */
-data class AiAssistChatLast(val question: String, val answer: String, val outcome: String) {
-  override fun toString(): String = "AiAssistChatLast(question=${question.length}, answer=${answer.length}, outcome=$outcome)"
+/**
+ * L'ultima domanda di una chat, con la sua risposta e l'esito (`done` o il codice dell'errore).
+ *
+ * [requestId] (R6-C2) e' l'identita' della domanda (il `requestId` del suo biglietto): il cliente riprende un biglietto da
+ * qui solo se e' il suo. Senza (un ospite di prima, o una domanda che non ha chiamato il modello) la ripresa da'
+ * l'interruzione: la risposta di un'altra domanda non passa mai per quella chiesta. Come informazione della chat
+ * (`chatInfo`, «Riprendi la conversazione») l'ultima risposta resta quella che era.
+ */
+data class AiAssistChatLast(val question: String, val answer: String, val outcome: String, val requestId: String? = null) {
+  override fun toString(): String = "AiAssistChatLast(question=${question.length}, answer=${answer.length}, outcome=$outcome, requestId=${requestId != null})"
 }

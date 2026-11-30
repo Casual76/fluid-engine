@@ -51,6 +51,8 @@ UI_FLUID_FILES = {
         "FluidSearchTokens",
         # F6B.15: i gettoni nei campi fuori dalla barra (il campo sotto il titolo e FluidSearchField nella pagina).
         "FluidSearchFieldTokens",
+        # F9.16c: «Invia», il disco di vetro tinto dei campi, pubblico perché lo usi anche un campo fuori dalla barra.
+        "FluidSendKey",
         # F8.20: la capsula della rete («Offline · 3 modifiche in attesa»), che galleggia come la pillola di attività
         "FluidConnectionCapsule",
         # i bersagli da 48 dp attorno al disegno (F6B.8b): interni, senza dichiarazioni pubbliche
@@ -143,6 +145,8 @@ UI_FLUID_FILES = {
         "FluidGlassContentTransition",
         # la goccia a pezzi: la porta ai due programmi della Perla di Aria per chi li disegna da un altro modulo (4.0, F9.15b)
         "FluidGlassPearl",
+        # la vita d'ambiente: il permesso per un moto lento a pagina ferma, secondo il gradino del vetro (4.0, F9.15c)
+        "FluidGlassAmbient",
     ],
     # aspetto, aggiornamento in-app, parole, licenze
     "impostazioni": [

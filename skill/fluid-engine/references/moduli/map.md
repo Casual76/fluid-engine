@@ -146,6 +146,14 @@ ricerca), **a metà** e **in cima**; di vetro finché non è in cima, e **la map
 (`undimmedUpTo = Medium`). Trascinato sotto il detent più basso **torna su**: questo foglio non si chiude (dal 4.0 il
 foglio di vetro dell'engine torna al detent più basso quando l'app lo tiene aperto). Dice alla mappa quanto la copre.
 
+**Anche dopo la ricreazione dell'attività** (R6-C3, review R6 W3, Sol 1). Il foglio torna al detent dove stava (M1b) e
+la mappa lo sa dalla prima composizione: il detent di `FluidMapSheet` si salva come quello del foglio, e dopo un
+ripristino crediti e comandi stanno sopra il foglio dal primo fotogramma, senza la molla che li portava su da zero.
+Fino alla R6-C3 la mappa ripartiva dal foglio basso: col foglio a metà su una finestra di 800 dp crediti, comandi e
+centro dei voli stavano 320 dp più in basso, sotto il foglio, finché il foglio non cambiava altezza. Un'app che decide
+lei il detent (`selectedDetent`) lo salva con `rememberSaveable(stateSaver = FluidSheetDetent.Saver)`, come la mappa
+dei luoghi della galleria: in un `remember` dopo la ricreazione l'app crede il foglio al suo valore iniziale.
+
 `FluidMapPlaceCard(FluidMapPlace(nome, punto, sotto))`: il nome, la riga sotto, **Indicazioni** (pieno: apre l'app di
 mappe del telefono con `geo:`), **Condividi** (il nome e il collegamento a OpenStreetMap, col foglio di Android) e **Copia**
 (per TalkBack solo «Copia coordinate»: «43.77310, 11.25560» negli appunti, e «Coordinate copiate» al posto delle coordinate per 1,6 s, detto da
@@ -173,6 +181,24 @@ primo, e le scritte che lo toccherebbero si spostano o non si scrivono, come sot
 il nome della città finiva sotto il segnaposto («Fir◉e» nella cartolina di Piazza della Signoria). Le cartoline su disco
 hanno una versione (`FluidMapSnapshots`): quelle di prima si rifanno. MapLibre non gira sul computer: questo si guarda
 sul telefono.
+
+**Una cartolina che non arriva si riprova** (4.0, R6 C4b). Sul Tab S9, con la R11, le cartoline di Firenze restavano col
+solo fondo dello stile anche 12 s dopo che la mappa viva aveva caricato le strade. Tre cose insieme:
+- la cartolina chiedeva la sua immagine **una volta sola**: se il motore non la dava, restava vuota fino a una
+  composizione nuova. Ora riprova dopo 1,5, 4, 10, 20 e 30 s (`FluidMapPostcardDefaults.RetryMillis`), e una fotografia
+  che non risponde in 20 s (`SnapshotTimeoutMillis`) vale come mancata. Un motore che lancia (la libreria nativa che
+  manca, come al PC) non si riprova: non torna;
+- una fotografia **senza tessere** (tutta del colore di fondo dello stile, `swatch` o `darkSwatch`: quello che MapLibre
+  disegna quando lo stile c'è e le tessere no) finiva in memoria e su disco, e la cartolina restava vuota a ogni
+  apertura. Ora non si tiene e la cartolina riprova (`fluidPostcardLooksEmpty`; una cartolina di mare aperto, di un
+  colore solo ma non del fondo, vale);
+- fra la R8, che le faceva, e la R11 c'è il posto del segnaposto: se con lui la fotografia fallisce o esce vuota, il
+  motore la rifà subito senza, e per il resto del processo non lo mette più (meglio un nome sotto il segnaposto che una
+  cartolina vuota).
+
+Sul telefono il registro dice cosa succede: `adb logcat -s FluidMap` («MapSnapshotter dice …», «fotografia senza
+tessere», «il posto del segnaposto resta spento»). Al PC MapLibre non gira: le prove (`R6c4bPostcardRetryTest`) usano un
+motore finto che la prima volta fa come la fotografia del tablet.
 
 **I crediti della cartolina** (F8.26d) stanno nell'angolo su un fondo chiaro o scuro, così si leggono anche sopra i nomi
 della mappa, e **su una riga che non va a capo**. Se la scritta corta non ci sta resta la forma compatta
@@ -250,6 +276,9 @@ MapLibre. Il DEX misurato nella bench della galleria è nel rapporto di F8.26.
   stessa `backdrop` di `FluidMap`: l'host della radice registra la pagina, non la mappa.
 - *Sintomo*: i comandi di vetro neri o vuoti. → La mappa in una `SurfaceView` (`FluidMapRenderMode.Surface`): il vetro
   campiona solo una `TextureView` o Compose.
+- *Sintomo*: la cartolina resta col colore dello stile, la mappa viva carica le strade. → Guardare
+  `adb logcat -s FluidMap`: un errore di `MapSnapshotter`, una fotografia senza tessere o il posto del segnaposto spento.
+  Dalla R6 C4b la cartolina riprova da sé per circa un minuto; poi riprova alla prossima volta che compare.
 - *Sintomo*: nella cartolina manca «© OpenStreetMap». → La cartolina è più stretta di `FluidMapPostcardDefaults.MinWidth`
   (80 dp), o uno stile dell'app ha una `FluidMapAttribution` senza `compact`: la forma compatta deve dire almeno il
   credito che la licenza dei dati chiede.

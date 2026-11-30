@@ -99,7 +99,8 @@ import kotlin.math.sign
  *   opaca e sopra, per il 13% della larghezza; quella che esce va dall'altra parte dello stesso tanto e sfuma in 150 ms:
  *   `FluidMotion.PeerSlideFraction`, `DurationPeer`, `DurationPeerFadeOut`, come fra schede in `FluidPageHost`). È il
  *   passo delle app quando si cambia scheda lasciando una pagina aperta dentro un'altra. Col movimento ridotto il cambio
- *   è sempre in un fotogramma.
+ *   è sempre in un fotogramma. In tutti e due i casi, sotto una chrome che rifrange le pagine, la pagina nuova si vede dal
+ *   fotogramma dopo il tocco, insieme al vetro che la rifrange (M5b; il passo laterale dalla R6-C3).
  * @param content la pagina di una chiave, anche di una che sta uscendo col passo.
  */
 @Composable
@@ -118,7 +119,8 @@ fun <K : Any> FluidTabPages(
   val view = LocalView.current
   // M5b: il fondale che la chrome rifrange adesso, letto qui perché la consegna finisca nella composizione in cui cambia:
   // è la stessa in cui la shell lo passa alla barra (`activeBackdrop`).
-  val elected = LocalFluidChromeController.current?.activeBackdrop?.value
+  val chrome = LocalFluidChromeController.current
+  val elected = chrome?.activeBackdrop?.value
 
   // Il cambio si decide qui, in composizione: la pagina che arriva col passo deve stare al suo 13% già nel primo
   // fotogramma in cui c'è. Campi semplici, scritti e letti in questa stessa composizione; la fine del passo ricompone
@@ -132,10 +134,15 @@ fun <K : Any> FluidTabPages(
     pages.clock = if (direction != 0) FluidTabPagesClock() else null
     // M5b · Il cambio in un fotogramma lascia la pagina di prima a vista ancora per questo fotogramma (vedi
     // [TabPageRole.Handover]): la pagina nuova è già composta e posata, e registra il suo fondale, ma si vede dal
-    // prossimo, insieme al vetro della barra che la rifrange.
-    pages.handover = if (direction == 0) last else null
+    // prossimo, insieme al vetro della barra che la rifrange. R6-C3 (review R6 W3, il sospetto di Sol): anche il passo
+    // laterale, quando c'è una chrome che rifrange le pagine. Fino alla R6-C3 la consegna c'era solo col cambio in un
+    // fotogramma, e col passo la pagina nuova si vedeva (al suo 13%) dal fotogramma del tocco con sotto il vetro della barra
+    // la pagina di prima. Ora il passo comincia dal fotogramma dopo, insieme al vetro nuovo; il suo orologio parte comunque
+    // da lì (il primo fotogramma non conta tempo). Senza chrome non c'è un vetro da aspettare, e il passo parte subito.
+    val handsOver = direction == 0 || chrome != null
+    pages.handover = if (handsOver) last else null
     pages.handoverElected = elected
-    if (direction == 0) pages.handoverToken++
+    if (handsOver) pages.handoverToken++
   } else if (pages.handover != null && elected !== pages.handoverElected) {
     // La chrome ha eletto il fondale della pagina nuova (registrato nel fotogramma del cambio): da questa composizione la
     // barra lo rifrange, e la pagina nuova si vede insieme a lei.
@@ -201,10 +208,12 @@ fun <K : Any> FluidTabPages(
 
   Box(modifier) {
     for (page in composed) {
+      // R6-C3: nel fotogramma della consegna la pagina di prima è intera anche quando poi esce col passo laterale (prima
+      // la consegna, poi la striscia che esce).
       val role = when (page) {
         selected -> TabPageRole.Shown
-        leaving -> TabPageRole.Leaving
         handover -> TabPageRole.Handover
+        leaving -> TabPageRole.Leaving
         else -> TabPageRole.Hidden
       }
       key(page) {

@@ -371,7 +371,11 @@ when (val s = pampai.start(AiAssistRequest(AiAssistTask.answer("Quando scade la 
 - **Avvia, osserva, ferma.** `start` da' il biglietto (`sendId`, `requestId`, `chatId`); `observe` segue la domanda, e
   **smettere di raccogliere non ferma niente** (la X, il visore chiuso); solo `cancel` (Ferma) manda `assist_cancel`.
   Un `observe` dopo che l'app e' rinata si riattacca con `assist_poll` finche' PampAI tiene la domanda (60 s dopo la
-  fine), poi da' l'ultima risposta della chat (`assist_chat`, `last`).
+  fine), poi da' il **risultato salvato di quella domanda** (`assist_chat`, `last`, solo se il suo `requestId` e' quello
+  del biglietto: R6-C2), altrimenti `interrupted`. Prima prendeva l'ultima risposta della chat chiunque l'avesse chiesta:
+  una seconda domanda fallita prima del modello ricompariva riuscita con la risposta della prima. `chatInfo(chatId).last`
+  resta l'ultima risposta della chat, un'informazione a parte. **Per PampAI** (F12): la tabella `assist_chats` salva
+  anche `last.requestId` (`AiAssistChatLast.requestId`); una riga di prima senza l'identita' vale come risultato mancante.
 - **Il `sendId`.** Se la risposta di `assist_ask` si perde, il cliente richiama **una volta** con lo stesso `sendId`:
   stessa domanda, stessa chat, niente seconda domanda al fornitore.
 - **La guardia dei tempi** somma apertura (60 s) e trasferimento (120 s) del file, la fila (una domanda prima nella

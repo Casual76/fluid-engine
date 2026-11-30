@@ -25,9 +25,11 @@ class R10aCapsuleLabelTest {
   }
 
   @Test fun ilTastoMedioAlCentoPerCentoTieneIlSuoMargine() {
-    // 42 dp, la riga di bodyLarge (24 sp) al centro: la curva entra di circa 3,8 dp, il margine di serie è 18.
-    val safe = capsuleSafePadding(42.dp, 24.dp)
-    assertEquals(3.77f + 2f, safe.value, 0.05f)
+    // 48 dp (dalla R6 C4b, prima 42), la riga di bodyLarge (24 sp) al centro: la curva entra di circa 3,2 dp, il margine
+    // di serie è 18. A 42 dp entrava di 3,8.
+    val safe = capsuleSafePadding(FluidButtonDefaults.height(FluidButtonSize.Medium), 24.dp)
+    assertEquals(3.22f + 2f, safe.value, 0.05f)
+    assertEquals(3.77f + 2f, capsuleSafePadding(42.dp, 24.dp).value, 0.05f)
     assertTrue(safe < FluidButtonDefaults.horizontalPadding(FluidButtonSize.Medium))
   }
 
@@ -38,6 +40,18 @@ class R10aCapsuleLabelTest {
     assertEquals(9f + 2f, safe.value, 0.05f)
     // Al 200% (la riga da 16 sp a 32 dp): capsula da 74, curva a 14 dp.
     assertEquals(14.05f + 2f, capsuleSafePadding(74.dp, 58.dp).value, 0.1f)
+  }
+
+  @Test fun dueRigheSiContanoDallaCimaDelleLettere() {
+    // R6 (w4 opus 1): due righe di bodyLarge (23 sp) in un tasto di vetro da 48. La cima delle lettere della prima riga
+    // sta a 1 + 0,2 × 23 = 5,6 dp dall'alto, dove la curva entra di 8,6 dp: col filo, 10,6, sotto i 20 di serie.
+    assertEquals(8.59f + 2f, capsuleWrappedPadding(height = 48f, contentHeight = 46f, line = 23f, clearance = 2f), 0.05f)
+    // Al 200% (righe da 46): capsula da 92, curva a 18,4 dp dalla cima delle lettere, più del margine di serie.
+    val big = capsuleWrappedPadding(height = 92f, contentHeight = 92f, line = 46f, clearance = 2f)
+    assertEquals(18.4f + 2f, big, 0.05f)
+    assertTrue(big > FluidButtonDefaults.horizontalPadding(FluidButtonSize.Medium).value)
+    // Una riga sola nella fascia diritta: niente curva.
+    assertEquals(2f, capsuleWrappedPadding(height = 48f, contentHeight = 10f, line = 23f, clearance = 2f), 0.01f)
   }
 
   private enum class Scheda { Oggi, Raccolta { override fun toString() = "R" } }

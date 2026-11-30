@@ -98,8 +98,16 @@ internal class AriaPearlSim(
       field = value
     }
 
-  /** A riposo, il respiro continuo: solo da grande. Da piccola la Perla sta ferma fra un gesto e l'altro. */
+  /**
+   * Il respiro continuo. Da grande c'è sempre, a riposo e in «finito». Da media e da piccola c'è solo dove il vetro
+   * concede la vita d'ambiente (F9.15c: il gradino più alto della sua scala automatica), e **solo a riposo**: in «finito»
+   * il segnale torna tre volte e poi la Perla è ferma, com'era ([doneBreathing]). Dove non c'è, la Perla sta ferma fra un
+   * gesto e l'altro.
+   */
   var breathing: Boolean = true
+
+  /** Il respiro in «finito»: solo da grande. Da media e da piccola, dopo i tre segnali, la Perla non chiede più niente. */
+  private val doneBreathing: Boolean get() = breathing && size == AriaPearlSize.Large
 
   /**
    * Quanto è chiaro ciò che sta dietro la goccia, da 0 (buio) a 1 (chiaro): il lato del vetro o del tema attorno, come
@@ -152,6 +160,9 @@ internal class AriaPearlSim(
   var glow: Float = 0.5f; private set
   var tint: Float = 0.52f; private set
 
+  /** Quanto sono bianchi e pieni i pezzi accesi, da 0 a 1: l'`uSolid` dello shader. Uno solo in «finito» da piccola. */
+  var white: Float = 0f; private set
+
   /** Le fasi delle tre onde del bordo, in radianti. */
   var phase2: Float = 0f; private set
   var phase3: Float = 0f; private set
@@ -169,6 +180,7 @@ internal class AriaPearlSim(
   private var goalError = 0f
   private var goalGlow = 0.5f
   private var goalTint = 0.52f
+  private var goalWhite = 0f
   private var flowSpeed = 0.2f
 
   /** Il tempo dell'ambiente: respiro, gesti a riposo, la luce che si sposta. */
@@ -245,6 +257,7 @@ internal class AriaPearlSim(
     error = goalError
     glow = goalGlow
     tint = goalTint
+    white = goalWhite
     lum = backdrop
     lumAge = LumSeconds
   }
@@ -304,6 +317,7 @@ internal class AriaPearlSim(
       error += (goalError - error) * a
       glow += (goalGlow - glow) * a
       tint += (goalTint - tint) * a
+      white += (goalWhite - white) * a
       if (lumAge < LumSeconds) {
         // Il lato sfuma anche in una Perla nella posa ferma: è un colore che cambia, non un pezzo che si muove.
         lumAge = min(LumSeconds, lumAge + h)
@@ -325,6 +339,7 @@ internal class AriaPearlSim(
       if (abs(p[j] - target[j]) > 0.002f || abs(v[j]) > 0.02f) return false
     }
     return abs(error - goalError) < 0.01f && abs(glow - goalGlow) < 0.01f && abs(tint - goalTint) < 0.01f &&
+      abs(white - goalWhite) < 0.01f &&
       abs(wave2 - goalWave2) < 0.0005f && abs(wave3 - goalWave3) < 0.0005f && abs(wave4 - goalWave4) < 0.0005f
   }
 
@@ -357,8 +372,8 @@ internal class AriaPearlSim(
   }
 
   /**
-   * Vero mentre c'è solo il respiro (a riposo o in «finito», da grande; niente gesto, niente passaggio in corso): un
-   * moto lento e di poco più di un pixel, a cui bastano trenta fotogrammi al secondo.
+   * Vero mentre c'è solo il respiro (a riposo, dove la Perla respira; in «finito» solo da grande; niente gesto, niente
+   * passaggio in corso): un moto lento e di poco più di un pixel, a cui bastano trenta fotogrammi al secondo.
    */
   fun calm(): Boolean {
     // Mentre il lato sfuma i fotogrammi servono tutti: tre decimi di secondo a trenta al secondo si vedrebbero a scalini.
@@ -366,7 +381,7 @@ internal class AriaPearlSim(
     return when (state) {
       FluidAriaState.Idle -> sinceChange > CalmAfterSeconds && idleGesturePhase() <= 0f
       // Finito, da grande: fra un cerchio e l'altro restano il respiro e la piccola che pulsa.
-      FluidAriaState.Done -> sinceChange > doneOut() + CalmAfterSeconds && doneSignal() < 0f
+      FluidAriaState.Done -> doneBreathing && sinceChange > doneOut() + CalmAfterSeconds && doneSignal() < 0f
       else -> false
     }
   }
@@ -383,7 +398,7 @@ internal class AriaPearlSim(
     FluidAriaState.Listening, FluidAriaState.Thinking, FluidAriaState.UsingTools, FluidAriaState.Answering -> true
     FluidAriaState.Idle -> breathing || idleGesturePhase() > 0f
     // Finito: l'arrivo, poi (da grande) il respiro; da media e da piccola solo il segnale che torna ogni tanto.
-    FluidAriaState.Done -> breathing || sinceChange < doneOut() + DoneFirstSignal || doneSignal() >= 0f
+    FluidAriaState.Done -> doneBreathing || sinceChange < doneOut() + DoneFirstSignal || doneSignal() >= 0f
     // Errore: lo scossone, poi un piccolo no ogni tanto.
     FluidAriaState.Error -> sinceChange < ErrorSettleSeconds || errorNod() >= 0f
   }
@@ -440,6 +455,7 @@ internal class AriaPearlSim(
     goalWave4 = 0f
     goalError = 0f
     goalGlow = 0.5f
+    goalWhite = 0f
     goalTint = when (size) {
       AriaPearlSize.Small -> 0.74f
       AriaPearlSize.Medium -> 0.64f
@@ -710,17 +726,21 @@ internal class AriaPearlSim(
     }
     val whole = DoneFirstReturn + n * DoneReturnEvery + 0.1f
     val out = whole + 0.3f
-    val breath = if (breathing && moving) 1f else 0f
-    val radius = lerp(0.6f - 0.045f * n, 0.6f, if (n > 0) arrived.toFloat() / n else 1f) + 0.05f * bump +
-      (if (since > out) 0.012f * breath * sin(t * 1.35f) else 0f)
+    val breath = if (doneBreathing && moving) 1f else 0f
+    val settle = smooth((since - out + 0.12f) / 0.5f)
+    // Da piccola, una volta a posto, la grande è un po' più piccola e più in basso a sinistra: lascia il posto
+    // all'anello della goccia piccola, che non la deve toccare.
+    val rest = if (small) lerp(1f, DoneSmallBig / 0.6f, settle) else 1f
+    val radius = (lerp(0.6f - 0.045f * n, 0.6f, if (n > 0) arrived.toFloat() / n else 1f) + 0.05f * bump +
+      (if (since > out) 0.012f * breath * sin(t * 1.35f) else 0f)) * rest
     var hx = radius
     var hy = radius
     // Il rimbalzo di chi è soddisfatto.
     if (since > whole && since < whole + 0.13f) { hx = radius * 1.1f; hy = radius * 0.88f }
     else if (since >= whole + 0.13f && since < whole + 0.26f) { hx = radius * 0.95f; hy = radius * 1.06f }
-    val settle = smooth((since - out + 0.12f) / 0.5f)
-    val bx = lerp(0f, -0.14f, settle)
-    val by = lerp(0.03f, 0.14f, settle)
+    val home = if (small) DoneSmallBigAway else 0.14f
+    val bx = lerp(0f, -home, settle)
+    val by = lerp(0.03f, home, settle)
     pill(0, bx, by, hx, hy)
     stiffness[0] = 19f
     damping[0] = 0.5f
@@ -730,9 +750,25 @@ internal class AriaPearlSim(
       val sy = -0.6f + 0.028f * breath * sin(t * 0.61f)
       val signal = if (moving) doneSignal() else -1f
       if (small) {
+        // F9.15c (scelta di Alessio del 30 novembre): da piccola «finito» è un segno che si legge **da fermo**, anche
+        // con «Riduci movimento»: la goccia piccola bianca piena, con un anello fermo attorno. In F9.15 era la goccia
+        // del riposo un po' più grossa e più chiara, e da sola, nel tasto di una pagina, si leggeva come il riposo.
+        // Il battito resta dove c'è movimento: la goccia e l'anello pulsano insieme, tre volte.
         val beat = if (signal >= 0f) hump(signal) else 0f
-        circle(1, sx, sy, 0.27f + 0.05f * beat)
+        val dx = sx - 0.6f + DoneSmallDotAway
+        val dy = sy + 0.6f - DoneSmallDotAway
+        circle(1, dx, dy, DoneSmallDot + 0.04f * beat)
         target[1 * AriaChannels + AriaLight] = 1f
+        goalWhite = 1f
+        // L'anello nasce dalla goccia quando lei esce, e poi sta. Finché non ha spessore il foro è più largo del pezzo:
+        // non si vede.
+        val grow = if (moving) easeOut(clamp01((since - out) / DoneSmallRingSeconds)) else 1f
+        val outer = lerp(DoneSmallDot, DoneSmallRing, grow) + 0.05f * beat
+        circle(5, dx, dy, outer, blend = 0.03f)
+        target[5 * AriaChannels + AriaHole] = outer - DoneSmallRingWidth * grow + 0.015f * (1f - grow)
+        stiffness[5] = 60f
+        damping[5] = 1f
+        jumps[5] = true
         // Il lampo netto all'uscita, e a ogni battito un lampo più leggero.
         glowBig += (if (moving) 0.9f * exp(-(since - out) * 3.5f) else 0f) + 0.28f * beat
       } else {
@@ -928,6 +964,23 @@ internal class AriaPearlSim(
     /** «Finito»: quanta parte del giro dura il cerchio (da media e da grande) e quanta il battito (da piccola). */
     const val DoneRingShare: Float = 0.36f
     const val DoneBeatShare: Float = 0.2f
+
+    /**
+     * «Finito» da piccola (F9.15c), in unità (mezzo lato del segno): il raggio della goccia piccola bianca, il raggio
+     * esterno e lo spessore dell'anello fermo attorno, quanto la goccia sta dal centro (in su e a destra), e il raggio
+     * e la distanza dal centro (in giù e a sinistra) della grande, che si fa da parte. A 20 dp un'unità sono 10 dp:
+     * goccia da 4 dp, un vuoto da 1 dp e un anello da 1,5 dp. Lo spessore dell'anello è quello che sul chiaro lo tiene
+     * sopra 3 a 1 contro il fondo (misurato sui pixel resi: 3,9 a 24 dp, 3,3 a 20 dp; con 0,12 erano 3,0 e 2,7).
+     */
+    const val DoneSmallDot: Float = 0.2f
+    const val DoneSmallRing: Float = 0.45f
+    const val DoneSmallRingWidth: Float = 0.15f
+    const val DoneSmallDotAway: Float = 0.5f
+    const val DoneSmallBig: Float = 0.52f
+    const val DoneSmallBigAway: Float = 0.26f
+
+    /** In quanto l'anello di «finito» da piccola nasce dalla goccia, quando c'è movimento. */
+    const val DoneSmallRingSeconds: Float = 0.4f
 
     /** «Errore»: dopo quanto lo scossone è finito, ogni quanto torna il piccolo no, e quanta parte del giro dura. */
     const val ErrorSettleSeconds: Float = 2.4f

@@ -417,6 +417,8 @@ internal object AiAssistProtocol {
         put("question", last.question)
         put("answer", last.answer)
         put("outcome", last.outcome)
+        // R6-C2: di quale domanda e' il risultato, perche' la ripresa non scambi una domanda per un'altra.
+        last.requestId?.let { put("requestId", it) }
       })
     }
   }
@@ -437,6 +439,7 @@ internal object AiAssistProtocol {
           question = it["question"].str().orEmpty().take(MaxLastChars),
           answer = it["answer"].str().orEmpty().take(MaxLastChars),
           outcome = it["outcome"].str()?.take(40) ?: AiAssistError.Failed,
+          requestId = it["requestId"].str()?.take(MaxIdChars),
         )
       },
     )

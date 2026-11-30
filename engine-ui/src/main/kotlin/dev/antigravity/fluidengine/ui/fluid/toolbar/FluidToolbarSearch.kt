@@ -104,8 +104,6 @@ import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
-import dev.antigravity.fluidengine.ui.fluid.fluidTintedGlassFill
-import dev.antigravity.fluidengine.ui.fluid.rememberFluidTintedGlassInk
 import dev.antigravity.fluidengine.ui.fluid.FluidGlass
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassAnimation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentAnchor
@@ -122,6 +120,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchFieldDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPurpose
+import dev.antigravity.fluidengine.ui.fluid.FluidSendKey
+import dev.antigravity.fluidengine.ui.fluid.fluidSearchClosesOnSubmit
+import dev.antigravity.fluidengine.ui.fluid.FluidSendKeyDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassInkContent
@@ -171,7 +172,6 @@ import dev.antigravity.fluidengine.ui.fluid.fluidSearchCanSend
 import dev.antigravity.fluidengine.ui.fluid.SearchCounter
 import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowUp
 import dev.antigravity.fluidengine.ui.fluid.icons.KeyboardArrowDown
-import dev.antigravity.fluidengine.ui.fluid.icons.ArrowUpward
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -197,17 +197,8 @@ import dev.antigravity.fluidengine.ui.fluid.fluidSearchFieldExtraPx
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchGrows
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSendsText
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSubmittable
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionGlyphContent
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionLook
-import dev.antigravity.fluidengine.ui.fluid.action.FluidActionPreset
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
-import dev.antigravity.fluidengine.ui.fluid.action.LocalFluidActionLabels
-import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
-import dev.antigravity.fluidengine.ui.fluid.action.fluidActionDescribe
-import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionPresentation
-import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
-import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.icons.Stop
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTokenCapsule
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTokenDefaults
@@ -228,8 +219,6 @@ import dev.antigravity.fluidengine.ui.fluid.TokenSentinel
 import dev.antigravity.fluidengine.ui.fluid.fluidControlGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.fluidDisjointTargets
 import dev.antigravity.fluidengine.ui.fluid.fluidDrawClip
-import dev.antigravity.fluidengine.ui.fluid.fluidTargetInner
-import dev.antigravity.fluidengine.ui.fluid.fluidTargetOutset
 import dev.antigravity.fluidengine.ui.fluid.fluidTargetOutsetOf
 import dev.antigravity.fluidengine.ui.fluid.rememberToolbarSearchTokenStage
 import dev.antigravity.fluidengine.ui.fluid.tokenDraftValue
@@ -479,12 +468,35 @@ internal fun toolbarSearchOffset(availablePx: Int, rowPx: Int, fraction: Float):
 internal fun searchImeHeight(hostHeight: Int, hostTop: Int, imeTop: Int, gap: Int): Int =
   (imeTop - hostTop - gap).coerceIn(0, hostHeight)
 
-/** Lo spazio fra il campo e la tastiera: il campo sta 4 dp sopra di lei (F4B.2). */
+/**
+ * Lo spazio fra la **riga** del campo e la tastiera: 4 dp (F4B.2). Da quando il campo aperto è alto 52 dp (F6B.15) il suo
+ * vetro sborda dalla riga da 48, quindi a vista fra il vetro e la tastiera ne restano 2.
+ */
 internal val ToolbarSearchImeGap = 4.dp
+
+/**
+ * Lo spazio fra il **vetro** di un campo dei messaggi e la tastiera: 8 dp, come il campo di «Chiedi ad Aria»
+ * (`FluidAskAriaDefaults.KeyboardGap` di engine-ai-ui). **Scelta di Alessio del 30 novembre 2026** (F9.16c): chi passa da
+ * un'app a PampAI vede la stessa misura. Prima il vetro stava a 2 dp (la riga a 4).
+ */
+internal val ToolbarMessageImeGap = 8.dp
+
+/**
+ * Lo spazio fra la riga del campo di [spec], alta [rowHeight], e la tastiera. Un campo dei messaggi è un campo in cui si
+ * scrive e che dopo l'invio **resta aperto**: `FluidSearchSpec.message`, `FluidSearchSpec.assistant` e il composer di
+ * PampAI che ci sta sopra (`fluidAssistantField`). Il suo **vetro** sta a [ToolbarMessageImeGap] dalla tastiera: il campo
+ * aperto è alto 52 dp e sborda dalla riga, metà sopra e metà sotto, quindi la riga sta più su di quella metà (con la riga
+ * da 48 della barra in basso: 10 dp). La ricerca, «trova» e la nota, che partono dalla barra e si chiudono, restano
+ * com'erano: la riga a [ToolbarSearchImeGap]. Pura.
+ */
+internal fun toolbarSearchImeGap(spec: FluidSearchSpec, rowHeight: Dp): Dp =
+  if (spec.purpose == FluidSearchPurpose.Input && !fluidSearchClosesOnSubmit(spec)) {
+    ToolbarMessageImeGap + ((FluidSearchFieldDefaults.BarFieldHeight - rowHeight) / 2).coerceAtLeast(0.dp)
+  } else ToolbarSearchImeGap
 
 /** Il sistema può traslare la vista per mostrare il cursore anche in una finestra edge-to-edge. */
 @Composable
-private fun Modifier.searchImeViewport(): Modifier {
+private fun Modifier.searchImeViewport(imeGap: Dp): Modifier {
   val view = LocalView.current
   val density = LocalDensity.current
   val ime = WindowInsets.ime
@@ -493,13 +505,13 @@ private fun Modifier.searchImeViewport(): Modifier {
   var maxHeight by remember { mutableIntStateOf(Int.MAX_VALUE) }
   // In multifinestra le metriche cambiano anche senza ruotare lo schermo.
   val windowSize = LocalWindowInfo.current.containerSize
-  if (showing) DisposableEffect(view, ime, density, windowSize, topInRoot) {
+  if (showing) DisposableEffect(view, ime, density, windowSize, topInRoot, imeGap) {
     val location = IntArray(2)
     val frame = Rect()
     val windowBottom = if (Build.VERSION.SDK_INT >= 30) {
       view.context.getSystemService(WindowManager::class.java)?.currentWindowMetrics?.bounds?.bottom
     } else null
-    val gap = with(density) { ToolbarSearchImeGap.roundToPx() }
+    val gap = with(density) { imeGap.roundToPx() }
     fun update() {
       view.getLocationOnScreen(location)
       val keyboardTop = if (windowBottom != null) windowBottom - ime.getBottom(density)
@@ -549,7 +561,7 @@ internal fun FluidToolbarSearchOverlay(
   tokens.sync(search.spec.tokens, search.spec.filters, animate = active && !reduced && !fluidSearchGrows(search.spec), tokenHeightPx)
   CompositionLocalProvider(LocalGlassBackdrop provides backdrop, LocalFluidCanvasBackdrop provides null,
     LocalFluidGlassQuality provides null) {
-    val viewport = if (keyboardDock == null) Modifier.padding(reserved).searchImeViewport()
+    val viewport = if (keyboardDock == null) Modifier.padding(reserved).searchImeViewport(toolbarSearchImeGap(search.spec, rowHeight))
       else Modifier.windowInsetsPadding(keyboardDock.insets).padding(bottom = FluidKeyboardSearchClearance)
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(viewport)
       .onPlaced { tokens.root = it }) {
@@ -844,7 +856,8 @@ internal fun toolbarSearchRowBottomPx(
  * Quale modo: **`adjustNothing` da Android 11 (API 30)**, `adjustResize` prima. Con `adjustNothing` la finestra resta ferma e
  * la tastiera arriva come inset, che il campo e la lista leggono già (F4B.2, F6B.9, F6B.13): è la stessa scelta del visore di
  * testo durante «trova» (`FluidTextPreset`), e non dipende da come il sistema tratta `adjustResize` in una finestra edge-to-edge.
- * Il modo deve anche arrivare al window manager: vedi `FluidFieldWindowLease.push` (sul Tab S9 restava nella `Window`).
+ * Il modo deve anche arrivare al window manager: vedi `FluidFieldWindowLease.push` (sul Tab S9 restava nella `Window`). E
+ * non deve tornare `adjustPan` quando Android lo ricalcola da sé: vedi `FluidFieldWindowLease.anchor` (F9.16c).
  */
 internal fun fluidFieldSoftInputMode(mode: Int, sdk: Int = Build.VERSION.SDK_INT): Int {
   val adjust = mode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
@@ -864,6 +877,10 @@ internal object FluidFieldWindowLease {
   private class Lease(val previous: Int, val applied: Int) { var holders = 0 }
   private val leases = java.util.WeakHashMap<android.view.Window, Lease>()
 
+  /** Una vista che tiene fermo il ricalcolo di Android ([anchor]): quanti campi la tengono, e com'era prima. */
+  private class Anchor(val was: Boolean) { var holders = 0 }
+  private val anchors = java.util.WeakHashMap<android.view.View, Anchor>()
+
   fun acquire(window: android.view.Window, view: android.view.View? = null) {
     val lease = leases.getOrPut(window) {
       val previous = window.attributes.softInputMode
@@ -875,22 +892,78 @@ internal object FluidFieldWindowLease {
       Lease(previous, applied)
     }
     lease.holders++
+    if (view != null && lease.applied != lease.previous) anchor(view)
     dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("window.field", window) {
-      "acquire holders=${lease.holders} previous=0x${Integer.toHexString(lease.previous)} applied=0x${Integer.toHexString(lease.applied)} now=0x${Integer.toHexString(window.attributes.softInputMode)}"
+      "acquire holders=${lease.holders} previous=0x${Integer.toHexString(lease.previous)} applied=0x${Integer.toHexString(lease.applied)} " +
+        "now=0x${Integer.toHexString(window.attributes.softInputMode)} anchored=${view?.isScrollContainer}"
     }
   }
 
+  /**
+   * Il ricalcolo di Android non rimette `adjustPan` finché un campo c'è (F9.16c). Una finestra nata senza un modo
+   * dichiarato resta «senza modo» per il suo `ViewRootImpl` (`mSoftInputMode`, fissato quando la finestra viene aggiunta):
+   * a ogni cambio di visibilità di una vista della finestra (l'app che torna in primo piano: Android nasconde e rimostra
+   * la vista radice) lo ricalcola da capo e lo scrive sopra quello portato da [push]. Sceglie `adjustResize` se nella
+   * finestra c'è in vista un «contenitore che scorre» (`View.isScrollContainer`, la dichiarazione di Android per «questa
+   * vista fa posto alla tastiera da sé»), se no `adjustPan`. Finché un campo tiene la finestra, la vista di Compose si
+   * dichiara tale: il ricalcolo dà `adjustResize`, che in una finestra da bordo a bordo non sposta e non ridimensiona
+   * niente (la tastiera arriva come inset, come con `adjustNothing`). All'uscita la vista torna com'era.
+   *
+   * Perché: sul Tab S9, il 30 novembre 2026, il campo di «Chiedi ad Aria» ripreso (fuoco e una lettera) dopo un cambio
+   * del testo di sistema stava circa 900 px sopra la tastiera, e la testata della pagina era fuori dallo schermo: la
+   * finestra spostata da `adjustPan` più `imePadding()`, cioè la tastiera contata due volte. Il ricalcolo è il solo punto
+   * in cui il modo torna `adjustPan` mentre la `Window` dice ancora `adjustNothing`; al PC si riproduce nascondendo e
+   * rimostrando la vista radice, come fa Android quando l'app lascia il primo piano e ci torna.
+   */
+  private fun anchor(view: android.view.View) {
+    val anchor = anchors.getOrPut(view) { Anchor(view.isScrollContainer).also { view.isScrollContainer = true } }
+    anchor.holders++
+  }
+
+  private fun unanchor(view: android.view.View) {
+    val anchor = anchors[view] ?: return
+    if (--anchor.holders > 0) return
+    anchors.remove(view)
+    view.isScrollContainer = anchor.was
+  }
+
   fun release(window: android.view.Window, view: android.view.View? = null) {
+    if (view != null) unanchor(view)
     val lease = leases[window] ?: return
     dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics.event("window.field", window) {
       "release holders=${lease.holders - 1} now=0x${Integer.toHexString(window.attributes.softInputMode)}"
     }
     if (--lease.holders > 0) return
     leases.remove(window)
-    if (lease.applied != lease.previous && window.attributes.softInputMode == lease.applied) {
-      window.setSoftInputMode(lease.previous)
+    // Si confronta e si rimette solo il modo (`adjust…`), non gli altri bit: `isForwardNavigation` lo toglie Android al
+    // primo ritorno in primo piano, e col confronto intero il campo non riconosceva più il suo modo e lo lasciava nella
+    // finestra per sempre. Il campo dopo lo prendeva per quello dell'app, e non teneva più ferma la finestra (F9.16c).
+    val mask = WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+    val now = window.attributes.softInputMode
+    if (lease.applied != lease.previous && (now and mask) == (lease.applied and mask)) {
+      write(window, (now and mask.inv()) or (lease.previous and mask))
       if (view != null) push(window, view)
     }
+  }
+
+  /**
+   * Riporta al window manager il modo del campo quando l'app torna in primo piano (F9.16c): dopo il ricalcolo di Android
+   * ([anchor]) la finestra è in `adjustResize`, e qui torna `adjustNothing`, quello provato sul dispositivo. Dopo il
+   * fotogramma in corso, come [push]: il ricalcolo avviene nel primo fotogramma della finestra di nuovo visibile.
+   */
+  fun refresh(window: android.view.Window, view: android.view.View) {
+    val lease = leases[window] ?: return
+    if (lease.applied == lease.previous) return
+    view.post { if (leases[window] === lease) push(window, view) }
+  }
+
+  /**
+   * Scrive il modo nella [window]. `Window.setSoftInputMode(0)` non scrive niente (zero è «nessun modo»: toglie solo il
+   * segno «dichiarato»), e un'app senza modo, tornata in primo piano, ha proprio zero: prima si scrive il campo.
+   */
+  private fun write(window: android.view.Window, mode: Int) {
+    window.attributes.softInputMode = mode
+    window.setSoftInputMode(mode)
   }
 
   /**
@@ -925,6 +998,9 @@ internal object FluidFieldWindowLease {
  * modo di serie di un'Activity Compose) Android sposta in su la finestra **e** il campo aggiunge la tastiera: il campo sale
  * il doppio e copre la testata (visto sul Tab S9 il 25 novembre 2026). Si compone mentre il campo c'e'; piu' campi insieme
  * tengono la finestra una volta sola, e l'ultimo che esce rimette il modo di prima.
+ *
+ * Dalla F9.16c la finestra resta ferma anche dopo che l'app ha lasciato il primo piano ed e' tornata: li' Android
+ * ricalcola da se' il modo di una finestra nata senza modo, e rimetteva `adjustPan` (vedi `FluidFieldWindowLease.anchor`).
  */
 @Composable
 fun FluidFieldKeepsWindow() {
@@ -933,9 +1009,21 @@ fun FluidFieldKeepsWindow() {
   val view = LocalView.current
   val window = remember(view) { view.context.fluidFindActivity()?.window ?: (view.rootView.context as? android.app.Activity)?.window }
     ?: LocalActivity.current?.window ?: return
-  DisposableEffect(window, view) {
+  val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+  DisposableEffect(window, view, lifecycle) {
     FluidFieldWindowLease.acquire(window, view)
-    onDispose { FluidFieldWindowLease.release(window, view) }
+    // Tornata in primo piano, Android ha ricalcolato da sé il modo della finestra: si riporta quello del campo (F9.16c).
+    // Aggiungendo chi ascolta, il ciclo di vita gli ripete gli eventi già passati: quelli non contano.
+    var live = false
+    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+      if (live && event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) FluidFieldWindowLease.refresh(window, view)
+    }
+    lifecycle.addObserver(observer)
+    live = true
+    onDispose {
+      lifecycle.removeObserver(observer)
+      FluidFieldWindowLease.release(window, view)
+    }
   }
 }
 
@@ -991,6 +1079,9 @@ internal class ToolbarSearchListRoom(
   /** Il margine della barra in basso sopra la barra di sistema (`fluidBottomBarLift`, F6B.15). */
   internal var rest by mutableStateOf(0.dp)
 
+  /** Lo spazio fra la riga del campo e la tastiera ([toolbarSearchImeGap]): 4 dp la ricerca, di più un campo dei messaggi. */
+  internal var imeGap by mutableStateOf(ToolbarSearchImeGap)
+
   /**
    * Gli inset che un genitore della schermata ha già consumato (per esempio `Modifier.imePadding()` attorno a
    * `FluidScreen`, come chiede l'editor di testo ricco): la schermata sta già sopra quella parte di tastiera, e la lista non
@@ -1016,7 +1107,7 @@ internal class ToolbarSearchListRoom(
       // campo che si posa con le coordinate dello schermo.
       keyboardPx = ((dockInsets ?: keyboard).getBottom(density) - consumed.getBottom(density) -
         (if (dockInsets == null) panPx else 0)).coerceAtLeast(0),
-      gapPx = with(density) { ToolbarSearchImeGap.roundToPx() },
+      gapPx = with(density) { imeGap.roundToPx() },
       dockClearancePx = dockInsets?.let { with(density) { FluidKeyboardSearchClearance.roundToPx() } },
     )
     val metrics = if (atBottom) fluidBottomBarMetrics() else fluidToolbarMetrics()
@@ -1075,6 +1166,7 @@ internal fun rememberToolbarSearchListRoom(
   val bottom = search.occupiesBottom
   val atBottom = search.atBottom
   val active = search.spec.active
+  val imeGap = toolbarSearchImeGap(search.spec, toolbarSearchMetrics(search).buttonWidthDp.dp)
   SideEffect {
     room.bottom = bottom
     room.atBottom = atBottom
@@ -1082,6 +1174,7 @@ internal fun rememberToolbarSearchListRoom(
     room.active = active
     room.dock = dockInsets
     room.rest = rest
+    room.imeGap = imeGap
   }
   return room
 }
@@ -1246,8 +1339,7 @@ internal fun toolbarSearchFieldParts(spec: FluidSearchSpec, widthDp: Float): Too
  * Prima 40 e 22 (F6B.8b) e 30 e 18 (F6B.6). La freccia sta nel disco nella proporzione di prima (22 su 40): **a occhio**,
  * 23 novembre 2026.
  */
-private val SearchSendDisc = FluidSearchFieldDefaults.ActionSize
-private val SearchSendGlyph = 24.dp
+private val SearchSendDisc = FluidSendKeyDefaults.Size
 
 /**
  * L'aria fra l'ultimo comando e il bordo del vetro: 4 dp, perché il disco di «Invia» da 44 abbia lo stesso margine a
@@ -1869,54 +1961,14 @@ private fun Modifier.toolbarSearchVoiceSwap(voice: Boolean): Modifier {
   }
 }
 
-/** Le parole di «Invia» con lo stato dell'invio (F6B.3a): quelle del preset Invia dell'app. */
-@Composable
-private fun rememberSearchSendPreset(): FluidActionPreset {
-  val words = LocalFluidActionLabels.current.send
-  return remember(words) {
-    FluidActionPreset.custom(idle = FluidIcons.ArrowUpward, success = FluidIcons.Check, failure = FluidIcons.Refresh, words = words)
-  }
-}
-
 /**
- * «Invia»: il disco d'accento con la freccia in su, dentro il posto di un comando. Senza [onClick] è solo la faccia.
- *
- * Con [stateful] (F6B.7) la freccia è il glifo di un tasto con esito ([sending], F6B.3a): mentre lavora l'anello gira
- * attorno alla freccia e il tasto è spento (niente doppio invio), poi la spunta o il fallimento; TalkBack lo dice.
+ * «Invia» nel campo della barra: il tasto di tutto il sistema ([FluidSendKey], pubblico da F9.16c perché lo usi anche un
+ * campo che vive fuori dalla barra, come la superficie «Chiedi ad Aria»). Senza [onClick] è solo la faccia.
  */
 @Composable
 private fun SearchSendButton(
   label: String, onClick: (() -> Unit)?, sending: FluidActionState = FluidActionState.Idle, stateful: Boolean = false,
-) {
-  val scheme = MaterialTheme.colorScheme
-  val preset = if (stateful) rememberSearchSendPreset() else null
-  val labels = LocalFluidActionLabels.current
-  // Il bersaglio da 48 dp attorno al posto da 44, che il disco riempie (F6B.15).
-  val outset = if (onClick == null) null else LocalFluidTargetOutset.current?.takeUnless { it.isZero }
-  val press = if (onClick == null) Modifier.clearAndSetSemantics { } else Modifier
-    .fluidPressable(onClick = { if (sending.acceptsTap) onClick() }, role = Role.Button, focusShape = FluidCapsuleShape,
-      feedback = FluidPressFeedback.Expand)
-    .semantics {
-      if (preset != null && sending != FluidActionState.Idle) fluidActionDescribe(this, preset, sending, labels, label, null)
-      else contentDescription = label
-    }
-  Box(Modifier.fluidTargetOutset(outset)
-    .size(FluidSearchFieldDefaults.ActionSize + (outset?.let { it.start + it.end } ?: 0.dp),
-      FluidSearchFieldDefaults.ActionSize + (outset?.let { it.top + it.bottom } ?: 0.dp))
-    .then(press).fluidTargetInner(outset), contentAlignment = Alignment.Center) {
-    // F6B.16: il disco è vetro tinto dipinto, annidato nel vetro del campo, con l'inchiostro adattivo del vetro tinto.
-    val discInk = rememberFluidTintedGlassInk(scheme.primary)
-    Box(Modifier.size(SearchSendDisc).fluidTintedGlassFill(FluidCapsuleShape, scheme.primary, nested = true), contentAlignment = Alignment.Center) {
-      if (preset == null) FluidIcon(FluidIcons.ArrowUpward, null, size = SearchSendGlyph, tint = discInk)
-      else {
-        val presentation = rememberFluidActionPresentation(preset, sending, live = onClick != null)
-        // Sull'accento il rosso non si legge: il fallimento resta nell'inchiostro del disco, come sui tasti pieni.
-        FluidActionGlyphContent(preset, sending, presentation,
-          FluidActionLook(SearchSendGlyph, discInk, discInk, LocalFluidMotionPolicy.current.reducedMotion))
-      }
-    }
-  }
-}
+) = FluidSendKey(label, onClick, sending = sending, stateful = stateful)
 
 /**
  * Il contenuto del campo che se ne va (F6B.6): la sua ultima posa aperta e la sua dichiarazione. [withLens] falso quando

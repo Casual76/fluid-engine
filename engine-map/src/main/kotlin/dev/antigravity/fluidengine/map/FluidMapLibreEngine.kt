@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Trace
 import android.graphics.Bitmap
 import android.util.DisplayMetrics
+import android.util.Log
 import android.view.Display
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -187,12 +188,30 @@ class FluidMapLibreEngine(
 
   override suspend fun snapshot(request: FluidMapSnapshotRequest): ImageBitmap? = withContext(Dispatchers.Main.immediate) {
     ensureStarted(appContext)
+    // R6 C4b (Tab S9, R11): le cartoline di Firenze restavano col solo fondo dello stile, mentre la mappa viva caricava le
+    // strade; la R8 le faceva, e in mezzo c'e' il posto del segnaposto di R10-A ([reservePostcardPin]). Se con lui la
+    // fotografia fallisce o esce senza tessere, si rifa' subito senza, e per il resto del processo non si mette piu': meglio
+    // un nome sotto il segnaposto che una cartolina vuota. Il registro dice cosa e' successo (`adb logcat -s FluidMap`).
+    val background = if (request.dark) request.style.darkSwatch else request.style.swatch
+    val reserved = if (reserveWorks) take(request, reserve = true) else null
+    if (reserved != null && !fluidPostcardLooksEmpty(reserved, background)) return@withContext reserved
+    val plain = take(request, reserve = false)
+    if (reserveWorks && plain != null && !fluidPostcardLooksEmpty(plain, background)) {
+      reserveWorks = false
+      Log.w(FluidMapLog, "cartolina: col posto del segnaposto ${if (reserved == null) "nessuna fotografia" else "solo il fondo"}, " +
+        "senza la mappa c'e': il posto del segnaposto resta spento in questo processo")
+    }
+    plain ?: reserved
+  }
+
+  /** Una fotografia di [request], col posto del segnaposto ([reserve]) o senza. Null se MapLibre dice di no (registrato). */
+  private suspend fun take(request: FluidMapSnapshotRequest, reserve: Boolean): ImageBitmap? {
     // La lingua della chiave della cache (FluidMapSnapshots): la cartolina e' scritta in quella.
     val builder = styleBuilder(request.style.uriFor(request.dark), FluidMapStyleLoader.labelLanguage())
-    reservePostcardPin(builder, request)
+    if (reserve) reservePostcardPin(builder, request)
     val widthDp = (request.widthPx / request.density).toInt().coerceAtLeast(1)
     val heightDp = (request.heightPx / request.density).toInt().coerceAtLeast(1)
-    suspendCancellableCoroutine { continuation ->
+    return suspendCancellableCoroutine { continuation ->
       // Le misure in dp con la densita' dello schermo: lo zoom vuol dire la stessa cosa della mappa viva.
       val options = MapSnapshotter.Options(widthDp, heightDp)
         .withStyleBuilder(builder)
@@ -204,7 +223,10 @@ class FluidMapLibreEngine(
       continuation.invokeOnCancellation { snapshotter.cancel() }
       snapshotter.start(
         { snapshot -> if (continuation.isActive) continuation.resume(snapshot.bitmap.asImageBitmap()) },
-        { if (continuation.isActive) continuation.resume(null) },
+        { error ->
+          Log.w(FluidMapLog, "cartolina${if (reserve) " (col posto del segnaposto)" else ""}: MapSnapshotter dice «$error»")
+          if (continuation.isActive) continuation.resume(null)
+        },
       )
     }
   }
@@ -246,6 +268,9 @@ class FluidMapLibreEngine(
   companion object {
     /** R10-A: l'immagine, la sorgente e lo strato del posto del segnaposto nella cartolina ([reservePostcardPin]). */
     private const val PostcardPinReserveId = "fluid-postcard-pin"
+
+    /** R6 C4b: falso quando in questo processo il posto del segnaposto ha svuotato una cartolina ([snapshot]). */
+    @Volatile private var reserveWorks = true
 
     /** Avvia MapLibre una volta per processo (dal thread principale). Niente chiave: OpenFreeMap non ne chiede. */
     fun ensureStarted(context: Context) {

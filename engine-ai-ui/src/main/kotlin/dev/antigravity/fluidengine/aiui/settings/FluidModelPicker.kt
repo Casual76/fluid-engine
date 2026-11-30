@@ -227,6 +227,10 @@ fun FluidSimpleModelList(
  * Il catalogo di OpenRouter: ricerca, filtri (i tool sono obbligatori e non si tolgono), sezioni
  * Consigliati / Gratuiti / Tutti, il primario e fino a due riserve. Le regole sono di
  * [FluidModelPicker] (provate); qui c'e' solo il disegno.
+ *
+ * @param fillHeight (R6-C2) la lista prende l'altezza che resta a chi la contiene, al posto del tetto di 440 dp: per un
+ *   foglio che non scorre (`FluidSheetScaffold` con `scrollable = false`), dove [modifier] porta il `weight` della colonna.
+ *   Cosi' la lista sta tutta nella parte visibile del foglio e gli ultimi modelli si raggiungono scorrendola.
  */
 @Composable
 fun FluidOpenRouterList(
@@ -238,6 +242,7 @@ fun FluidOpenRouterList(
   onFallbacks: (List<String>) -> Unit,
   modifier: Modifier = Modifier,
   strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  fillHeight: Boolean = false,
 ) {
   // R5 (Opus W3 4): la ricerca e i filtri si salvano. Dentro il foglio dell'host tornano dopo una ricreazione (F8.29); con
   // un `remember` tornavano vuoti.
@@ -260,7 +265,7 @@ fun FluidOpenRouterList(
     // scrivere nella ricerca ricompone quelle, non la sezione intera. Spazio zero fra gli elementi, come nel gruppo di
     // prima ([LocalFluidItemSpacing]): il vuoto dopo una sezione e' il suo elemento in fondo.
     CompositionLocalProvider(LocalFluidItemSpacing provides 0.dp) {
-      LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
+      LazyColumn(modifier = if (fillHeight) Modifier.fillMaxWidth().weight(1f, fill = false) else Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
         sections.forEach { (section, models) ->
           val title = when (section) {
             FluidModelSection.Recommended -> strings.sectionRecommended

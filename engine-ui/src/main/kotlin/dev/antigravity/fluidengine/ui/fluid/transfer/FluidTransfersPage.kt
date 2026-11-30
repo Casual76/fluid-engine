@@ -16,6 +16,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -36,6 +40,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidConditionPhrases
 import dev.antigravity.fluidengine.foundation.FluidFormat
@@ -276,25 +281,17 @@ data class FluidTransferPhrases(
  */
 fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, maxRetries: Int = 3): FluidTransferPhrases {
   val operation = labels.operation(item.direction)
-  val bytes = if (item.bytesTotal > 0L) {
-    "${FluidFormat.bytes(item.bytesDone)} ${labels.of} ${FluidFormat.bytes(item.bytesTotal)}"
-  } else {
-    FluidFormat.bytes(item.bytesDone.coerceAtLeast(0L))
-  }
-  val files = item.filesTotal.takeIf { it > 0 }?.let { total ->
-    labels.files(FluidFormat.number(item.filesDone.coerceIn(0, total).toDouble()), FluidFormat.number(total.toDouble()), total)
-  }
+  val bytes = fluidTransferBytes(item, labels)
+  val files = fluidTransferFiles(item, labels)
   val amount = when {
     files == null -> bytes
-    item.bytesTotal > 0L || item.bytesDone > 0L -> "$files · $bytes"
+    fluidTransferSaysBytes(item) -> "$files · $bytes"
     else -> files
   }
   val state = item.state
   val pace = when {
     state == FluidTransferState.Running -> {
-      val speed = item.bytesPerSecond.takeIf { it > 0L }?.let { labels.perSecond(FluidFormat.bytes(it)) }
-      val left = item.remainingMillis?.let { labels.remaining(FluidFormat.duration(Duration.ofMillis(it.coerceAtLeast(1_000L)), maxUnits = 1)) }
-      listOfNotNull(speed, left).joinToString(" · ").ifEmpty { null }
+      listOfNotNull(fluidTransferSpeed(item, labels), fluidTransferLeft(item, labels)).joinToString(" · ").ifEmpty { null }
     }
     state == FluidTransferState.Waiting -> labels.conditions.waitingFor(item.waitingFor)
     state == FluidTransferState.Failed -> labels.failure(item.failure)
@@ -328,6 +325,85 @@ fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, m
     else -> listOfNotNull(status, pace)
   }.distinct().joinToString(" · ")
   return FluidTransferPhrases(amount, pace, status, line)
+}
+
+/** «50,4 MB di 120 MB», o i soli byte fatti senza un totale. */
+private fun fluidTransferBytes(item: FluidTransferItem, labels: FluidTransferLabels): String =
+  if (item.bytesTotal > 0L) "${FluidFormat.bytes(item.bytesDone)} ${labels.of} ${FluidFormat.bytes(item.bytesTotal)}"
+  else FluidFormat.bytes(item.bytesDone.coerceAtLeast(0L))
+
+/** F8.33 · «3 di 12 file», o null senza un conteggio dei file. */
+private fun fluidTransferFiles(item: FluidTransferItem, labels: FluidTransferLabels): String? =
+  item.filesTotal.takeIf { it > 0 }?.let { total ->
+    labels.files(FluidFormat.number(item.filesDone.coerceIn(0, total).toDouble()), FluidFormat.number(total.toDouble()), total)
+  }
+
+/** Coi file contati, i byte si dicono solo se ci sono. */
+private fun fluidTransferSaysBytes(item: FluidTransferItem): Boolean = item.bytesTotal > 0L || item.bytesDone > 0L
+
+/** «2,1 MB/s», o null senza una velocità. */
+private fun fluidTransferSpeed(item: FluidTransferItem, labels: FluidTransferLabels): String? =
+  item.bytesPerSecond.takeIf { it > 0L }?.let { labels.perSecond(FluidFormat.bytes(it)) }
+
+/** «ancora 17 s», o null senza una stima. */
+private fun fluidTransferLeft(item: FluidTransferItem, labels: FluidTransferLabels): String? =
+  item.remainingMillis?.let { labels.remaining(FluidFormat.duration(Duration.ofMillis(it.coerceAtLeast(1_000L)), maxUnits = 1)) }
+
+/**
+ * R6 (review W1, difetto 5) · Un pezzo della riga che corre: il nome dell'operazione, i file, i byte, la velocità o il
+ * tempo che manca. [separated]: va dopo un «·». [rank]: chi cede per primo quando la riga è stretta (0 il primo);
+ * [Main], il numero principale, non cede mai. [value]: il valore del numero che scorre; null per una parola ferma.
+ */
+@Immutable
+internal class FluidTransferLinePiece(
+  val key: String,
+  val text: String,
+  val value: Double?,
+  val separated: Boolean,
+  val rank: Int,
+) {
+  companion object {
+    const val Main: Int = Int.MAX_VALUE
+  }
+}
+
+/**
+ * R6 · I pezzi della riga di [item] che corre, nell'ordine in cui si leggono: per un'operazione sui file il nome, i file e
+ * i byte, per uno scaricamento i byte; poi la velocità e il tempo che manca. Gli stessi testi di [fluidTransferPhrases]
+ * (`amount` e `pace`), divisi dove si possono lasciare: cedono interi il tempo, poi la velocità, i byte e il nome.
+ */
+internal fun fluidTransferRunningPieces(item: FluidTransferItem, labels: FluidTransferLabels): List<FluidTransferLinePiece> =
+  buildList {
+    fluidTransferRunningPrefix(item, labels)?.let { add(FluidTransferLinePiece("name", "$it · ", null, separated = false, rank = 3)) }
+    val bytes = fluidTransferBytes(item, labels)
+    val files = fluidTransferFiles(item, labels)
+    if (files != null) {
+      add(FluidTransferLinePiece("files", files, item.filesDone.toDouble(), separated = false, rank = FluidTransferLinePiece.Main))
+      if (fluidTransferSaysBytes(item)) add(FluidTransferLinePiece("bytes", bytes, item.bytesDone.toDouble(), separated = true, rank = 2))
+    } else {
+      add(FluidTransferLinePiece("bytes", bytes, item.bytesDone.toDouble(), separated = false, rank = FluidTransferLinePiece.Main))
+    }
+    fluidTransferSpeed(item, labels)?.let {
+      add(FluidTransferLinePiece("speed", it, item.bytesPerSecond.toDouble(), separated = true, rank = 1))
+    }
+    fluidTransferLeft(item, labels)?.let {
+      add(FluidTransferLinePiece("left", it, (item.remainingMillis ?: 0L).toDouble(), separated = true, rank = 0))
+    }
+  }
+
+/**
+ * R6 · Quali pezzi stanno interi in [available] pixel, larghi [widths]: cedono prima quelli di rango ([ranks]) più basso,
+ * il pezzo [FluidTransferLinePiece.Main] resta. Vero = si mostra. Pura (le prove la leggono).
+ */
+internal fun fluidTransferLineFit(widths: IntArray, ranks: IntArray, available: Int): BooleanArray {
+  val shown = BooleanArray(widths.size) { true }
+  var total = widths.sum()
+  for (i in widths.indices.filter { ranks[it] != FluidTransferLinePiece.Main }.sortedBy { ranks[it] }) {
+    if (total <= available) break
+    shown[i] = false
+    total -= widths[i]
+  }
+  return shown
 }
 
 /**
@@ -437,7 +513,8 @@ fun FluidTransferRow(
       if (steady) delay(TextIntervalMillis)
     }
   }
-  val phrases = fluidTransferPhrases(shown.copy(state = item.state, failure = item.failure, waitingFor = item.waitingFor), labels)
+  val current = shown.copy(state = item.state, failure = item.failure, waitingFor = item.waitingFor)
+  val phrases = fluidTransferPhrases(current, labels)
   val action = fluidTransferAction(item, labels)
   // F8.33 · TalkBack dice anche l'operazione quando lo stato non la nomina già («Documenti, Copia, In pausa, …»).
   val operation = labels.operation(item.direction)?.name?.takeIf { it !in phrases.status }
@@ -492,40 +569,11 @@ fun FluidTransferRow(
         )
       }
       if (item.state == FluidTransferState.Running) {
-        // Mentre corre: i byte e il passo scorrono sfocati. Il passo cede lo spazio (si taglia al bordo) invece di
-        // passare sopra ai byte quando la riga e' stretta (il tasto a destra, una lingua lunga).
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          // F8.33 · Il nome dell'operazione sta fermo davanti ai numeri che scorrono («Estrazione · 3 di 12 file · …»).
-          fluidTransferRunningPrefix(item, labels)?.let { name ->
-            Text(
-              "$name · ",
-              style = MaterialTheme.typography.bodySmall,
-              color = scheme.onSurfaceVariant,
-              maxLines = 1,
-            )
-          }
-          FluidNumericText(
-            text = phrases.amount,
-            value = shown.bytesDone.toDouble(),
-            style = FluidTextStyles.numeric.merge(MaterialTheme.typography.bodySmall),
-            color = scheme.onSurfaceVariant,
-          )
-          phrases.pace?.let { pace ->
-            Text(
-              " · ",
-              style = MaterialTheme.typography.bodySmall,
-              color = scheme.onSurfaceVariant,
-              maxLines = 1,
-            )
-            FluidNumericText(
-              text = pace,
-              value = shown.bytesPerSecond.toDouble(),
-              style = FluidTextStyles.numeric.merge(MaterialTheme.typography.bodySmall),
-              color = scheme.onSurfaceVariant,
-              modifier = Modifier.weight(1f, fill = false).clipToBounds(),
-            )
-          }
-        }
+        // Mentre corre: i byte e il passo scorrono sfocati. F8.33: il nome dell'operazione sta fermo davanti ai numeri che
+        // scorrono («Estrazione · 3 di 12 file · …»). R6: solo i pezzi interi che stanno nella colonna.
+        val pieces = remember(current, labels) { fluidTransferRunningPieces(current, labels) }
+        FluidTransferRunningLine(pieces, percent = current.progress?.let { FluidFormat.percent(it.toDouble()) },
+          color = scheme.onSurfaceVariant)
       } else {
         // Fermo: una frase sola, che si tronca. Prima erano due testi affiancati che, stretti, si accavallavano
         // («In attesa · Rete a consumoAspetto il Wi-Fi», Tab S9 25/11) e la pausa non diceva «In pausa».
@@ -549,6 +597,58 @@ fun FluidTransferRow(
         // «Pausa» era due volte, l'azione della riga e un nodo a parte).
         modifier = Modifier.widthIn(min = 44.dp).testTag(FluidTransferTags.action(item.id)).clearAndSetSemantics { },
       )
+    }
+  }
+}
+
+/**
+ * R6 (review W1, difetto 5) · La riga sotto la barra mentre il trasferimento corre: i [pieces] **interi** che stanno nella
+ * colonna, nell'ordine in cui si leggono. Quando la colonna è stretta (il telefono, il tasto «Annulla», una lingua lunga)
+ * cedono interi il tempo che manca, poi la velocità, i byte e il nome dell'operazione ([fluidTransferLineFit]); il numero
+ * principale (i file di un'operazione, i byte di uno scaricamento) resta, e se nemmeno lui ci sta resta la percentuale
+ * [percent], col nome se c'è posto. Prima i numeri si disegnavano interi anche oltre la colonna: a 411 dp «Estrazione · 3
+ * di 12 file · 50,4 MB di 120 MB» passava sotto «Annulla», e la card tagliava «… 312 MB di 1,5» senza l'unità. Ora niente
+ * esce dalla colonna e nessun numero perde la sua unità. Il TalkBack della riga dice sempre tutto.
+ */
+@Composable
+private fun FluidTransferRunningLine(pieces: List<FluidTransferLinePiece>, percent: String?, color: Color) {
+  val small = MaterialTheme.typography.bodySmall
+  val numeric = FluidTextStyles.numeric.merge(small)
+  Layout(
+    content = {
+      for (piece in pieces) {
+        key(piece.key) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            if (piece.separated) Text(" · ", style = small, color = color, maxLines = 1, softWrap = false)
+            val value = piece.value
+            if (value != null) FluidNumericText(text = piece.text, value = value, style = numeric, color = color)
+            else Text(piece.text, style = small, color = color, maxLines = 1, softWrap = false)
+          }
+        }
+      }
+      if (percent != null) Text(percent, style = numeric, color = color, maxLines = 1, softWrap = false)
+    },
+    // Il ritaglio resta per l'ultimo caso: un numero principale più largo della colonna senza una percentuale.
+    modifier = Modifier.fillMaxWidth().clipToBounds(),
+  ) { measurables, constraints ->
+    // Interi: misurati senza i limiti della colonna, poi tenuti solo se ci stanno.
+    val placeables = measurables.map { it.measure(Constraints()) }
+    val parts = placeables.take(pieces.size)
+    val fallback = if (percent != null) placeables.last() else null
+    val available = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+    val shown = fluidTransferLineFit(IntArray(parts.size) { parts[it].width }, IntArray(pieces.size) { pieces[it].rank }, available)
+    var line: List<Placeable> = parts.filterIndexed { i, _ -> shown[i] }
+    if (fallback != null && line.sumOf { it.width } > available) {
+      val name = pieces.indexOfFirst { it.key == "name" }.takeIf { it >= 0 }?.let { parts[it] }
+      line = if (name != null && name.width + fallback.width <= available) listOf(name, fallback) else listOf(fallback)
+    }
+    val height = placeables.maxOfOrNull { it.height } ?: 0
+    layout(if (constraints.hasBoundedWidth) constraints.maxWidth else line.sumOf { it.width }, height) {
+      var x = 0
+      for (p in line) {
+        p.placeRelative(x, (height - p.height) / 2)
+        x += p.width
+      }
     }
   }
 }

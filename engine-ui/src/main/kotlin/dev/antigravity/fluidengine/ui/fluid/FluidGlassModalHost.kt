@@ -795,8 +795,13 @@ private fun FluidGlassModalPaneLayer(
       // dei fotogrammi, e dopo il primo fotogramma caro del foglio (comporre il contenuto: 25–45 ms sul Tab S9) il primo
       // fotogramma visibile la trovava già a metà o oltre, col foglio ancora in fondo. La molla parte piano (≈15% a 40 ms)
       // e il velo con lei. Il foglio pagina la sua corsa la dà già al velo (`FluidSheetBackground.travel`, F8.27).
+      // R6-C3b (Opus 3; scelta di Alessio del 30/11): e il dito che tira giù il foglio lo schiarisce
+      // (`FluidSheetBackground.finger`); fino alla R6-C3b restava pieno finché il dito non lasciava.
       intensity = if (slidesUp && !entry.pageSheet) {
-        { presence() * scaleY.value.coerceIn(0f, 1f) * (1f - backProgress * 0.6f) }
+        {
+          val finger = entry.sheetBackground.finger?.invoke() ?: 1f
+          presence() * scaleY.value.coerceIn(0f, 1f) * (1f - backProgress * 0.6f) * finger.coerceIn(0f, 1f)
+        }
       } else {
         { presence() * (1f - backProgress * 0.6f) }
       },

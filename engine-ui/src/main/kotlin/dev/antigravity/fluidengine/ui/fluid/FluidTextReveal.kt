@@ -523,10 +523,11 @@ private fun ContentDrawScope.drawArrival(
   // Senza sfocatura (prima di Android 12) i gradini sono della salita.
   val riseStep = maxOf(HalfPixel, risePx / MaxBlurLevels)
   val visibleEnd = result.visibleEnd()
+  val bidi = ghost.bidi
   var first = -1
   for (i in 0 until n) {
     val token = tokens[i]
-    token.place(result)
+    token.place(result, bidi)
     val progress = token.progress(now)
     if (progress < 0f || token.start >= visibleEnd) {
       levels[i] = -1
@@ -553,7 +554,21 @@ private fun ContentDrawScope.drawArrival(
   }
   val front = tokens[first]
   if (front.top > 0f) clipRect(-pad, -pad, size.width + pad, front.top) { this@drawArrival.drawContent() }
-  if (front.rtl) {
+  if (front.mixed) {
+    // R6-C3 (review R6 W3, Sol 2) · Sulla riga mista il testo vero è fatto dei caratteri prima del fronte, dove il layout
+    // li mette: nel tratto rovesciato il bordo del fronte cade dall'altra parte, e il ritaglio fino a lui copriva le lettere
+    // in attesa e lasciava fuori quella già letta. Ai capi della riga il margine di sempre, per ciò che sporge.
+    val spans = bidi.frontSpans(result, front.line, front.start)
+    val lineLeft = result.getLineLeft(front.line)
+    val lineRight = result.getLineRight(front.line)
+    var k = 0
+    while (k < spans.size) {
+      val l = if (spans[k] <= lineLeft + HalfPixel) -pad else spans[k]
+      val r = if (spans[k + 1] >= lineRight - HalfPixel) size.width + pad else spans[k + 1]
+      clipRect(l, front.top, r, front.bottom) { this@drawArrival.drawContent() }
+      k += 2
+    }
+  } else if (front.rtl) {
     clipRect(front.edge, front.top, size.width + pad, front.bottom) { this@drawArrival.drawContent() }
   } else {
     clipRect(-pad, front.top, front.edge, front.bottom) { this@drawArrival.drawContent() }
@@ -564,6 +579,16 @@ private fun ContentDrawScope.drawArrival(
   // I caratteri già a fuoco dopo il fronte (una riscrittura corta finita prima): nitidi, senza livello.
   for (i in first until n) {
     if (levels[i] != 0) continue
+    val token = tokens[i]
+    if (token.mixed) {
+      val spans = token.spans
+      var k = 0
+      while (k < spans.size) {
+        clipRect(spans[k], token.top, spans[k + 1], token.bottom) { this@drawArrival.drawContent() }
+        k += 2
+      }
+      continue
+    }
     clipRect(cells[i * 4], cells[i * 4 + 1], cells[i * 4 + 2], cells[i * 4 + 3]) { this@drawArrival.drawContent() }
   }
   // Un livello per gradino di sfocatura (o di salita, senza sfocatura).
@@ -626,6 +651,19 @@ private fun ContentDrawScope.drawLevel(
           i++
           continue
         }
+        // R6-C3: sulla riga mista un pezzo per volta, coi suoi tratti: due pezzi vicini nel testo non lo sono per forza
+        // sulla riga, e il ritaglio unico prendeva anche i caratteri in mezzo.
+        if (tokens[i].mixed) {
+          val spans = tokens[i].spans
+          var k = 0
+          while (k < spans.size) {
+            clipRect(spans[k], cells[i * 4 + 1], spans[k + 1], cells[i * 4 + 3]) { content.drawContent() }
+            ghost.diagnostics.textDraws++
+            k += 2
+          }
+          i++
+          continue
+        }
         var segLeft = cells[i * 4]
         var segRight = cells[i * 4 + 2]
         var j = i + 1
@@ -641,6 +679,21 @@ private fun ContentDrawScope.drawLevel(
       // L'opacità di ogni carattere, sulla sua cella.
       for (k in first until n) {
         if (levels[k] != level || alphas[k] >= 0.999f) continue
+        if (tokens[k].mixed) {
+          val spans = tokens[k].spans
+          var s = 0
+          while (s < spans.size) {
+            drawRect(
+              Color.Black,
+              Offset(spans[s], cells[k * 4 + 1]),
+              Size(spans[s + 1] - spans[s], cells[k * 4 + 3] - cells[k * 4 + 1]),
+              alpha = alphas[k],
+              blendMode = BlendMode.DstIn,
+            )
+            s += 2
+          }
+          continue
+        }
         drawRect(
           Color.Black,
           Offset(cells[k * 4], cells[k * 4 + 1]),
@@ -694,6 +747,18 @@ private fun ContentDrawScope.drawLeaving(
         val top = old.getLineTop(line)
         if (top >= limit) break
         val bottom = minOf(old.getLineBottom(line), limit)
+        // R6-C3: su una riga mista escono i caratteri [from, to) dove il layout vecchio li mette, non il tratto fra i loro
+        // bordi nel verso del paragrafo (che sul tratto rovesciato prendeva il prefisso che resta).
+        if (ghost.leavingBidi.mixed(old, line)) {
+          val spans = ghost.leavingBidi.spans(old, line, from, to)
+          var k = 0
+          while (k < spans.size) {
+            clipRect(spans[k], top, spans[k + 1], bottom) { drawText(old) }
+            ghost.diagnostics.textDraws++
+            k += 2
+          }
+          continue
+        }
         val rtl = old.getParagraphDirection(old.getLineStart(line)) == ResolvedTextDirection.Rtl
         var l = -pad
         var r = old.size.width + pad
@@ -731,6 +796,16 @@ private fun TextLayoutResult.visibleEnd(): Int =
  */
 private fun cellOf(tokens: List<RevealToken>, index: Int, width: Float, pad: Float, out: FloatArray, at: Int) {
   val token = tokens[index]
+  if (token.mixed) {
+    // R6-C3: sulla riga mista la cella è l'unione dei tratti del pezzo (per il riquadro del suo livello); si ritaglia e si
+    // sfuma tratto per tratto.
+    val spans = token.spans
+    out[at] = if (spans.isEmpty()) token.edge else spans[0]
+    out[at + 2] = if (spans.isEmpty()) token.edge else spans[spans.size - 1]
+    out[at + 1] = token.top
+    out[at + 3] = token.bottom
+    return
+  }
   val next = if (index + 1 < tokens.size) tokens[index + 1] else null
   val sameLine = next != null && next.line == token.line
   if (token.rtl) {
@@ -818,11 +893,17 @@ internal class RevealGhost(private val graphics: GraphicsContext, count: Int) {
     }.also { effects[step] = it }
   }
 
+  /** R6-C3 · I tratti bidirezionali del testo che arriva e di quello che esce (due layout diversi, due memorie). */
+  val bidi = RevealBidi()
+  val leavingBidi = RevealBidi()
+
   fun release() {
     for (index in layers.indices) {
       layers[index]?.let(graphics::releaseGraphicsLayer)
       layers[index] = null
     }
+    bidi.clear()
+    leavingBidi.clear()
   }
 
   companion object {
@@ -838,6 +919,141 @@ internal class RevealGhost(private val graphics: GraphicsContext, count: Int) {
 
 /** Il lavoro del disegno di tutti i testi che arrivano, per le prove del costo ([RevealDiagnostics]). */
 internal val FluidRevealDiagnostics = RevealDiagnostics()
+
+/** Nessun tratto. */
+internal val EmptySpans = FloatArray(0)
+
+/**
+ * R6-C3 (review R6 W3, Sol 2) · I tratti bidirezionali di un layout, per il disegno del testo che arriva: quali righe sono
+ * **miste** (un tratto col verso opposto a quello del paragrafo: italiano ed ebraico sulla stessa riga, un numero in una
+ * frase araba) e i riquadri dei loro caratteri, dove il layout li mette davvero.
+ *
+ * Su una riga semplice il disegno ritaglia dal bordo d'inizio di un carattere a quello del successivo, nel verso del
+ * paragrafo. Su una riga mista quel bordo cade dall'altra parte del tratto rovesciato: il ritaglio del testo vero copriva
+ * le lettere in attesa e lasciava fuori quella già letta, e le celle in volo coprivano lettere d'altri. Lì il disegno usa i
+ * riquadri. Una riga si guarda una volta per layout; i riquadri solo delle righe miste.
+ */
+internal class RevealBidi {
+  private var layout: TextLayoutResult? = null
+  private var kinds = ByteArray(0)
+  private val boxes = HashMap<Int, FloatArray>()
+  private var frontLayout: TextLayoutResult? = null
+  private var frontLine = -1
+  private var frontUntil = -1
+  private var front = EmptySpans
+
+  private fun bind(layout: TextLayoutResult) {
+    if (this.layout === layout) return
+    this.layout = layout
+    kinds = ByteArray(layout.lineCount)
+    boxes.clear()
+    frontLayout = null
+  }
+
+  fun clear() {
+    layout = null
+    kinds = ByteArray(0)
+    boxes.clear()
+    frontLayout = null
+    front = EmptySpans
+  }
+
+  /** Vero se la riga [line] ha un tratto col verso opposto a quello del suo paragrafo. */
+  fun mixed(layout: TextLayoutResult, line: Int): Boolean {
+    bind(layout)
+    if (line !in kinds.indices) return false
+    if (kinds[line] == KindUnknown) kinds[line] = if (layout.lineIsMixed(line)) KindMixed else KindSimple
+    return kinds[line] == KindMixed
+  }
+
+  /** I tratti visivi dei caratteri [from, to) della riga [line] (sinistra, destra a coppie), uniti dove si toccano. */
+  fun spans(layout: TextLayoutResult, line: Int, from: Int, to: Int): FloatArray {
+    bind(layout)
+    val start = layout.getLineStart(line)
+    val row = boxes.getOrPut(line) { layout.lineBoxes(line) }
+    val a = maxOf(from, start) - start
+    val z = minOf(to - start, row.size / 2)
+    return if (z <= a) EmptySpans else revealMergeSpans(row, a, z)
+  }
+
+  /** I tratti del testo vero sulla riga del fronte: i caratteri da inizio riga a [until]. Uno per fronte, non per fotogramma. */
+  fun frontSpans(layout: TextLayoutResult, line: Int, until: Int): FloatArray {
+    if (frontLayout === layout && frontLine == line && frontUntil == until && this.layout === layout) return front
+    front = spans(layout, line, layout.getLineStart(line), until)
+    frontLayout = layout
+    frontLine = line
+    frontUntil = until
+    return front
+  }
+
+  private companion object {
+    const val KindUnknown: Byte = 0
+    const val KindSimple: Byte = 1
+    const val KindMixed: Byte = 2
+  }
+}
+
+private fun TextLayoutResult.lineIsMixed(line: Int): Boolean {
+  val start = getLineStart(line)
+  val end = getLineEnd(line)
+  if (end <= start) return false
+  val paragraph = getParagraphDirection(start)
+  for (k in start until end) if (getBidiRunDirection(k) != paragraph) return true
+  return false
+}
+
+/** Sinistra e destra del riquadro di ogni carattere della riga [line], dal suo inizio. */
+private fun TextLayoutResult.lineBoxes(line: Int): FloatArray {
+  val start = getLineStart(line)
+  val end = getLineEnd(line)
+  val out = FloatArray(2 * (end - start).coerceAtLeast(0))
+  for (k in start until end) {
+    val box = getBoundingBox(k)
+    out[2 * (k - start)] = minOf(box.left, box.right)
+    out[2 * (k - start) + 1] = maxOf(box.left, box.right)
+  }
+  return out
+}
+
+/**
+ * I riquadri [boxes] (sinistra, destra a coppie) dei caratteri da [from] a [to] escluso, uniti in tratti dove si toccano (a
+ * mezzo pixel), da sinistra a destra. I riquadri vuoti (un segno che si combina, un a capo) non fanno tratto. Pura.
+ */
+internal fun revealMergeSpans(boxes: FloatArray, from: Int, to: Int): FloatArray {
+  var count = 0
+  val order = IntArray((to - from).coerceAtLeast(0))
+  for (k in from until to) if (boxes[2 * k + 1] - boxes[2 * k] > 0.01f) order[count++] = k
+  if (count == 0) return EmptySpans
+  // Pochi caratteri (una riga): per inserzione, senza scatole.
+  for (i in 1 until count) {
+    val v = order[i]
+    var j = i - 1
+    while (j >= 0 && boxes[2 * order[j]] > boxes[2 * v]) {
+      order[j + 1] = order[j]
+      j--
+    }
+    order[j + 1] = v
+  }
+  val out = FloatArray(2 * count)
+  var n = 0
+  var left = boxes[2 * order[0]]
+  var right = boxes[2 * order[0] + 1]
+  for (i in 1 until count) {
+    val l = boxes[2 * order[i]]
+    val r = boxes[2 * order[i] + 1]
+    if (l <= right + 0.5f) {
+      right = maxOf(right, r)
+    } else {
+      out[n++] = left
+      out[n++] = right
+      left = l
+      right = r
+    }
+  }
+  out[n++] = left
+  out[n++] = right
+  return if (n == out.size) out else out.copyOf(n)
+}
 
 /**
  * Per le prove (`F8p1MotionTest`, `M7TextAppearsTest`): chiamata col tracker quando il testo cambia (istante
@@ -937,8 +1153,17 @@ internal class RevealToken(
   var rtl = false
     private set
 
+  /**
+   * R6-C3 · La sua riga è mista ([RevealBidi]): il pezzo si disegna dai riquadri dei suoi caratteri, [spans] (sinistra,
+   * destra a coppie), e non dal suo bordo d'inizio a quello del pezzo dopo.
+   */
+  var mixed = false
+    private set
+  var spans: FloatArray = EmptySpans
+    private set
+
   /** Dove sta sul layout: la riga e il bordo d'inizio. Una volta per layout (che cambia col testo), non a ogni fotogramma. */
-  fun place(layout: TextLayoutResult) {
+  fun place(layout: TextLayoutResult, bidi: RevealBidi? = null) {
     if (placedFor === layout) return
     placedFor = layout
     val offset = start.coerceIn(0, layout.layoutInput.text.length)
@@ -947,6 +1172,8 @@ internal class RevealToken(
     top = layout.getLineTop(line)
     bottom = layout.getLineBottom(line)
     rtl = layout.getParagraphDirection(offset) == ResolvedTextDirection.Rtl
+    mixed = bidi != null && bidi.mixed(layout, line)
+    spans = if (mixed) bidi!!.spans(layout, line, start, end) else EmptySpans
   }
 
   /** Quanto è avanti nel suo arrivo, sul tempo vero: −1 non ancora nato, da 0 a 1 in volo, 1 dentro. */

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader
@@ -40,6 +41,7 @@ internal class AriaPearlPainter {
   private var brushFor: RuntimeShader? = null
   private val path = Path()
   private val piece = Path()
+  private val rings = Path()
   private val matrix = Matrix()
   private var gradient: Brush? = null
   private var gradientKey = Float.NaN
@@ -109,6 +111,7 @@ internal class AriaPearlPainter {
     shader.setFloatUniform("uFiloW", u.filoWidth)
     shader.setFloatUniform("uFilo", u.filo)
     shader.setFloatUniform("uAlone", u.alone)
+    shader.setFloatUniform("uSolid", u.solid)
     val paint = brush.takeIf { brushFor === shader } ?: ShaderBrush(shader.asComposeShader()).also { brush = it; brushFor = shader }
     drawRect(brush = paint, topLeft = Offset(left, top), size = Size(right - left, bottom - top))
   }
@@ -122,6 +125,7 @@ internal class AriaPearlPainter {
    */
   private fun DrawScope.drawShapes(u: AriaPearlUniforms, cx: Float, cy: Float, unit: Float) {
     path.rewind()
+    var hollow = false
     var left = Float.POSITIVE_INFINITY
     var top = Float.POSITIVE_INFINITY
     var right = Float.NEGATIVE_INFINITY
@@ -138,7 +142,22 @@ internal class AriaPearlPainter {
       val round = RoundRect(Rect(x - hw, y - hh, x + hw, y + hh), if (hw >= hh) CornerRadius(long, r) else CornerRadius(r, long))
       val cos = u.turns[i * 2]
       val sin = u.turns[i * 2 + 1]
-      if (sin == 0f) {
+      // Un pezzo col foro è un anello (il cerchio di «finito»): la sua sagoma e il cerchio di dentro, in un tracciato
+      // suo a riempimento pari-dispari. Nel tracciato degli altri pezzi, che si riempie per avvolgimento perché i pezzi
+      // si sovrappongono, il foro si richiuderebbe. Col foro più largo del pezzo non c'è niente da disegnare: è
+      // l'anello parcheggiato, senza spessore.
+      val hole = u.shapes[o + 2] * unit
+      if (hole > 0f) {
+        if (hole >= min(hw, hh)) continue
+        if (!hollow) {
+          // `rewind` rimette il riempimento di serie: lo si dice ogni volta.
+          rings.rewind()
+          rings.fillType = PathFillType.EvenOdd
+          hollow = true
+        }
+        rings.addRoundRect(round)
+        rings.addOval(Rect(x - hole, y - hole, x + hole, y + hole))
+      } else if (sin == 0f) {
         path.addRoundRect(round)
       } else {
         piece.rewind()
@@ -161,12 +180,14 @@ internal class AriaPearlPainter {
       return
     }
     lastRect = Rect(left, top, right, bottom)
-    drawPath(path, shapesBrush(u, cx - u.shake * unit, cy, unit))
-    // I pezzi accesi: un velo chiaro sopra la loro sagoma.
+    val fill = shapesBrush(u, cx - u.shake * unit, cy, unit)
+    drawPath(path, fill)
+    if (hollow) drawPath(rings, fill)
+    // I pezzi accesi: un velo chiaro sopra la loro sagoma. Un anello non si vela: il velo ne chiuderebbe il foro.
     for (i in 0 until AriaPieces) {
       val o = i * 4
       val light = u.shapes[o + 3]
-      if (light <= 0.02f) continue
+      if (light <= 0.02f || u.shapes[o + 2] > 0f) continue
       val hw = u.pieces[o + 2] * unit
       val hh = u.pieces[o + 3] * unit
       if (min(hw, hh) < AriaPearlSim.MinPiece * unit || u.turns[i * 2 + 1] != 0f) continue
@@ -174,12 +195,15 @@ internal class AriaPearlPainter {
       val y = cy + u.pieces[o + 1] * unit
       val r = min(u.shapes[o] * unit, min(hw, hh))
       val long = ariaShapeLongRadius(hw, hh, r)
+      // Un pezzo acceso è schiarito; uno bianco pieno (`solid`, «finito» da piccola) è bianco, e sul chiaro tiene un
+      // bordo del suo colore, se no sparirebbe nel fondo.
+      val keep = 1f - ShapesSolidRim * u.solid * u.lum
       drawRoundRect(
         color = Color.White,
-        topLeft = Offset(x - hw, y - hh),
-        size = Size(hw * 2f, hh * 2f),
-        cornerRadius = if (hw >= hh) CornerRadius(long, r) else CornerRadius(r, long),
-        alpha = (light * ShapesLightAlpha).coerceIn(0f, 1f),
+        topLeft = Offset(x - hw * keep, y - hh * keep),
+        size = Size(hw * 2f * keep, hh * 2f * keep),
+        cornerRadius = if (hw >= hh) CornerRadius(long * keep, r * keep) else CornerRadius(r * keep, long * keep),
+        alpha = (light * (ShapesLightAlpha + (ShapesSolidAlpha - ShapesLightAlpha) * u.solid)).coerceIn(0f, 1f),
       )
     }
   }
@@ -247,6 +271,10 @@ internal class AriaPearlPainter {
 
     /** Quanto schiarisce un pezzo acceso al massimo, nel disegno a sagome. */
     private const val ShapesLightAlpha = 0.42f
+
+    /** Quanto è bianco un pezzo acceso e pieno (`solid`), e quanto bordo del suo colore tiene sul chiaro. */
+    private const val ShapesSolidAlpha = 0.96f
+    private const val ShapesSolidRim = 0.26f
 
     // L'asse del gradiente: la diagonale (0,34; 0,40) lungo cui scorre il colore nello shader, da un capo all'altro.
     private const val ShapesAxisX = 0.617f

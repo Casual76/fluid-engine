@@ -698,6 +698,200 @@ class FluidAriaMarkTest {
     assertEquals(FluidGlassWarmUpState.Idle, warm("PearlLens").state)
   }
 
+  @Test fun `nel ripiego finito da piccola ha la goccia bianca e un anello attorno`() {
+    val density = 4f
+    val sidePx = 24f * density
+    val unit = sidePx / 2f
+    val boxPx = (sidePx * 1.5f).toInt()
+    for (lum in listOf(AriaPearl.DarkBackdrop, AriaPearl.LightBackdrop)) {
+      val sim = AriaPearlSim(FluidAriaState.Done, AriaPearlSize.Small).also { it.still = true; it.snap() }
+      val u = AriaPearlUniforms()
+      u.fill(sim, AriaPearlOptics().set(24f), density, lum, 0f, 0f, 0f, 0f, dense = false)
+      val image = ImageBitmap(boxPx, boxPx)
+      val painter = AriaPearlPainter()
+      CanvasDrawScope().draw(Density(density), LayoutDirection.Ltr, Canvas(image), Size(boxPx.toFloat(), boxPx.toFloat())) {
+        with(painter) { drawPearl(u, sidePx) }
+      }
+      assertFalse(painter.shaded)
+      val pixels = image.toPixelMap()
+      val bx = boxPx / 2f + u.pieces[0] * unit
+      val by = boxPx / 2f + u.pieces[1] * unit
+      val cx = boxPx / 2f + u.pieces[4] * unit
+      val cy = boxPx / 2f + u.pieces[5] * unit
+      val away = kotlin.math.sqrt((cx - bx) * (cx - bx) + (cy - by) * (cy - by))
+      val ux = (cx - bx) / away
+      val uy = (cy - by) / away
+      // Dal centro della goccia piccola verso fuori: la goccia, il vuoto, l'anello, il vuoto.
+      val passes = ArrayList<Float>()
+      var inside = pixels[cx.toInt(), cy.toInt()].alpha >= 0.5f
+      var s = 0f
+      while (s < 0.7f * unit) {
+        s += 0.5f
+        val x = (cx + ux * s).toInt()
+        val y = (cy + uy * s).toInt()
+        if (x !in 0 until pixels.width || y !in 0 until pixels.height) break
+        val now = pixels[x, y].alpha >= 0.5f
+        if (now != inside) passes += s
+        inside = now
+      }
+      assertEquals("lato $lum: goccia, vuoto, anello, vuoto (passaggi a $passes px)", 3, passes.size)
+      // La goccia piccola è bianca piena al centro: un segno che si legge senza movimento.
+      val core = pixels[cx.toInt(), cy.toInt()]
+      assertTrue("lato $lum: il centro della goccia piccola deve essere bianco ($core)", core.red > 0.9f && core.green > 0.9f && core.blue > 0.9f)
+    }
+  }
+
+  // ------------------------------------------------------------------------------------------------ F9.15c, le scelte del 30/11
+
+  @Test fun `sul gradino alto del vetro la Perla respira anche da media e da piccola, sugli altri dorme`() {
+    for (side in listOf(24.dp, 36.dp)) {
+      // Il gradino della prova non è il più alto (un dispositivo che la tabella del vetro non conosce parte Ridotto):
+      // a riposo dorme fra un gesto e l'altro, com'era.
+      show { FluidAriaMark(FluidAriaState.Idle, Modifier.padding(40.dp), size = side) }
+      val pearl = pearls.single()
+      val ambient = checkNotNull(pearl.ambient)
+      assertFalse("la prova non gira sul gradino più alto del vetro", ambient.allowed)
+      advance(600)
+      val asleep = pearl.steps
+      advance(600)
+      assertEquals("a $side, su un gradino basso, a riposo dorme", asleep, pearl.steps)
+      assertEquals(0, pearl.breaths)
+      assertEquals(0, ambient.markedFrames)
+      // Il gradino più alto: respira piano, e ogni passo è segnato come vita d'ambiente.
+      FluidGlassDiagnostics.forceAmbientForTesting(true)
+      advance(300)
+      assertTrue(ambient.allowed)
+      val before = pearl.steps
+      val marked = ambient.markedFrames
+      advance(1_500)
+      val steps = pearl.steps - before
+      assertTrue("a $side, sul gradino alto, in un secondo e mezzo ha fatto $steps passi: il respiro va piano", steps in 22..60)
+      assertEquals("a $side: ogni passo del respiro va segnato come vita d'ambiente", steps, ambient.markedFrames - marked)
+      // Il gradino scende, o arriva il risparmio energetico: si posa e torna a dormire.
+      FluidGlassDiagnostics.forceAmbientForTesting(false)
+      advance(500)
+      assertFalse(ambient.allowed)
+      val rest = pearl.steps
+      advance(600)
+      assertEquals("a $side: tolta la vita d'ambiente torna a dormire", rest, pearl.steps)
+      FluidGlassDiagnostics.forceAmbientForTesting(null)
+    }
+  }
+
+  @Test fun `da grande respira su ogni gradino, e anche i suoi passi sono vita d'ambiente`() {
+    show { FluidAriaMark(FluidAriaState.Idle, Modifier.padding(40.dp), size = 96.dp) }
+    val pearl = pearls.single()
+    val ambient = checkNotNull(pearl.ambient)
+    assertFalse(ambient.allowed)
+    advance(300)
+    val before = pearl.steps
+    val marked = ambient.markedFrames
+    advance(1_500)
+    val steps = pearl.steps - before
+    assertTrue("da grande respira anche su un gradino basso ($steps passi)", steps in 22..60)
+    assertEquals("il respiro non deve tenere la finestra in moto: i suoi passi sono segnati", steps, ambient.markedFrames - marked)
+  }
+
+  @Test fun `in finito da media e da piccola non respira nemmeno sul gradino alto, tre segnali e poi ferma`() {
+    FluidGlassDiagnostics.forceAmbientForTesting(true)
+    for (side in listOf(24.dp, 36.dp)) {
+      var state by mutableStateOf(FluidAriaState.Idle)
+      show { FluidAriaMark(state, Modifier.padding(40.dp), size = side) }
+      val pearl = pearls.single()
+      advance(600)
+      assertTrue("a $side, a riposo sul gradino alto, respira", pearl.breaths > 0)
+      state = FluidAriaState.Done
+      advance(200)
+      val marked = pearl.ambient!!.markedFrames
+      // L'arrivo e i tre segnali, uno ogni due secondi e sei decimi: in quattordici secondi è tutto finito.
+      advance(14_000)
+      assertEquals("a $side: in «finito» nessun passo è di solo respiro", marked, pearl.ambient!!.markedFrames)
+      val steps = pearl.steps
+      advance(3_000)
+      assertEquals("a $side: dopo i tre segnali «finito» è fermo, anche sul gradino alto", steps, pearl.steps)
+    }
+  }
+
+  @Test fun `mentre lavora i passi non sono vita d'ambiente`() {
+    FluidGlassDiagnostics.forceAmbientForTesting(true)
+    show { FluidAriaMark(FluidAriaState.Thinking, Modifier.padding(40.dp), size = 24.dp) }
+    val pearl = pearls.single()
+    advance(1_000)
+    assertTrue("mentre pensa si muove a ogni fotogramma", pearl.steps >= 50)
+    assertEquals("un moto vero non si segna: è la pagina che si muove", 0, pearl.ambient!!.markedFrames)
+  }
+
+  @Test fun `con Riduci movimento non respira nemmeno sul gradino alto`() {
+    FluidGlassDiagnostics.forceAmbientForTesting(true)
+    show {
+      CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = 0f)) {
+        FluidAriaMark(FluidAriaState.Idle, Modifier.padding(40.dp), size = 24.dp)
+      }
+    }
+    advance(1_500)
+    assertEquals(0, pearls.single().steps)
+    assertEquals(0, pearls.single().ambient!!.markedFrames)
+  }
+
+  @Test fun `il respiro non ricompone niente e ridisegna solo la Perla`() {
+    FluidGlassDiagnostics.forceAmbientForTesting(true)
+    var compositions = 0
+    var neighbour = 0
+    val counting: (AriaPearl) -> Unit = { pearl ->
+      compositions++
+      probe(pearl)
+    }
+    show {
+      CompositionLocalProvider(LocalAriaPearlProbe provides counting) {
+        // Un pannello con uno strato suo, come una barra: dentro, la Perla piccola e un vicino che conta i suoi disegni.
+        Box(Modifier.padding(40.dp).graphicsLayer()) {
+          Box(Modifier.size(120.dp).drawBehind { neighbour++ })
+          FluidAriaMark(FluidAriaState.Idle, Modifier.padding(30.dp), size = 24.dp)
+        }
+      }
+    }
+    val pearl = pearls.single()
+    advance(600)
+    draw()
+    val composed = compositions
+    val drawn = neighbour
+    val steps = pearl.steps
+    repeat(90) {
+      advance(16)
+      draw()
+    }
+    assertTrue("non ha respirato (${pearl.steps - steps} passi)", pearl.steps - steps >= 20)
+    assertEquals("mentre respira la Perla non si ricompone", composed, compositions)
+    assertEquals("e chi le sta accanto non si ridisegna", drawn, neighbour)
+  }
+
+  @Test fun `con Riduci movimento finito da piccola e la goccia bianca con l'anello`() {
+    var side by mutableStateOf(24.dp)
+    show {
+      CompositionLocalProvider(LocalFluidMotionPolicy provides FluidMotionPolicy(durationScale = 0f)) {
+        FluidAriaMark(FluidAriaState.Done, Modifier.padding(40.dp), size = side)
+      }
+    }
+    val pearl = pearls.single()
+    draw()
+    assertEquals("nessun passo: è una posa ferma", 0, pearl.steps)
+    val u = pearl.uniforms
+    assertEquals("la goccia piccola è bianca piena", 1f, u.solid, 0.001f)
+    assertEquals("ed è accesa", 1f, u.shapes[1 * 4 + 3], 0.001f)
+    // L'anello è il pezzo 5: un cerchio col foro, attorno alla goccia piccola, con un vuoto in mezzo.
+    val dot = u.pieces[1 * 4 + 2]
+    val outer = u.pieces[5 * 4 + 2]
+    val hole = u.shapes[5 * 4 + 2]
+    assertEquals("l'anello ha il centro della goccia", u.pieces[1 * 4], u.pieces[5 * 4], 0.001f)
+    assertEquals(u.pieces[1 * 4 + 1], u.pieces[5 * 4 + 1], 0.001f)
+    assertTrue("goccia $dot, foro $hole, anello $outer", hole > dot + 0.07f && outer > hole + 0.09f)
+    // Da media «finito» resta quello di prima: niente bianco pieno.
+    side = 36.dp
+    advance(64)
+    draw()
+    assertEquals(0f, pearl.uniforms.solid, 0.001f)
+  }
+
   // ------------------------------------------------------------------------------------------------ l'icona
 
   @Test fun `l'icona di Aria e adattiva e ha lo strato per le icone a tema`() {

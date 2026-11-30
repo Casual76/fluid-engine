@@ -82,7 +82,10 @@ private val FullDepth: () -> Float = { 1f }
 private val NeverFrozen: () -> Boolean = { false }
 internal val FluidGlassIconLensSize: Dp = FluidMetrics.GlassButtonLens
 
-/** Height of a glass action button, matching [FluidButtonDefaults] at `Medium`. */
+/**
+ * L'altezza di un tasto di vetro con un testo a `Regular`: 48 dp. Dalla R6 C4b e' anche quella del [FluidButton] medio
+ * ([FluidButtonDefaults.height]): pieni e di vetro della stessa taglia sono alti uguali.
+ */
 internal val FluidGlassButtonHeight: Dp = 48.dp
 
 /**

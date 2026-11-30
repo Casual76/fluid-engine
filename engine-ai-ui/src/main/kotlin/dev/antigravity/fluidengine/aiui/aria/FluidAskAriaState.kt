@@ -189,6 +189,15 @@ object FluidAskAriaDefaults {
   /** Lo spazio fra il campo e la più alta fra la tastiera e la barra di sistema: 8 dp, sempre. */
   val KeyboardGap: Dp = 8.dp
 
+  /**
+   * Il gesto «trascina in giù»: quanta strada deve fare la superficie sotto il suo posto perché, lasciata, si
+   * rimpicciolisca nella goccia. Poco più dell'altezza del campo a una riga: un trascinamento voluto, non uno sfioro.
+   */
+  val PullTravel: Dp = 64.dp
+
+  /** O quanto in fretta, in dp al secondo: un colpo verso il basso la rimpicciolisce comunque (la soglia dei fogli). */
+  val PullVelocity: Dp = 900.dp
+
   /** La superficie non si allarga oltre questa misura (tablet, orizzontale) e sta al centro. */
   val MaxWidth: Dp = 520.dp
 
@@ -383,6 +392,22 @@ internal fun fluidAskAriaShowsPill(stage: FluidAskAriaStage, squeezed: Boolean, 
  * - [Forget]: l'app non ha più nessuna domanda.
  */
 internal enum class AskAriaIntake { Wait, Same, Fresh, Forget }
+
+/** Che cosa fa la superficie trascinata in giù quando il dito la lascia. */
+internal enum class AskAriaPullEnd { Back, Shrink }
+
+/**
+ * La superficie è scesa di [offsetPx] sotto il suo posto e il dito la lascia con [velocityPx] (px al secondo, positiva
+ * verso il basso). Si rimpicciolisce nella goccia se ha fatto più strada di [travelPx], o con un colpo verso il basso
+ * più veloce di [flingPx]; un colpo verso l'alto la riporta su comunque, anche da lontano (ci si è ripensato). Sotto le
+ * due soglie torna al suo posto. Pura.
+ */
+internal fun fluidAskAriaPullEnd(offsetPx: Float, velocityPx: Float, travelPx: Float, flingPx: Float): AskAriaPullEnd = when {
+  offsetPx <= 0f -> AskAriaPullEnd.Back
+  velocityPx <= -flingPx -> AskAriaPullEnd.Back
+  offsetPx >= travelPx || velocityPx >= flingPx -> AskAriaPullEnd.Shrink
+  else -> AskAriaPullEnd.Back
+}
 
 /**
  * @param current la domanda che la superficie sta guardando.

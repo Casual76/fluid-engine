@@ -498,6 +498,12 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       builder.setGroup(group)
       // Un figlio della raffica tace: suona il primo, il riassunto non suona mai (GROUP_ALERT_CHILDREN).
       if (!alert) builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+    } else if (!alert) {
+      // R6 · C2: una notifica sola che non deve suonare (il riepilogo spento consegna le attese): il gruppo «muto» di
+      // Android, che lascia suonare solo un riassunto che non c'è.
+      builder.setGroup(NotificationCompat.GROUP_KEY_SILENT)
+      builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+      builder.setSilent(true)
     }
     message.reply?.let { reply ->
       val input = RemoteInput.Builder(ReplyKey).setLabel(reply.hint)
@@ -532,6 +538,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    * pubblicare un secondo, «di filo», nello stesso gruppo (R5 · C5).
    */
   private fun summaryLater(group: String) {
+    // R6 · C2: il gruppo «muto» di Android non è un filo, e non ha un riassunto.
+    if (group == NotificationCompat.GROUP_KEY_SILENT) return
     gate.submit("sum/$group") { if (group == DigestGroup) refreshDigestSummary() else refreshSummary(group, alert = false) }
   }
 
@@ -603,6 +611,11 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    * metà, le attese erano perse). Con le notifiche (o il canale) spente restano in coda per il riepilogo dopo; una
    * notifica di un canale che l'app non dichiara più si toglie, perché non potrebbe uscire mai. Col riepilogo spento
    * conta solo il canale del messaggio, non quello del riepilogo (R5 · C5).
+   *
+   * **Col riepilogo spento** (R6 · C2, review R6 W2 Sol 4) ciò che aspettava esce in silenzio, ognuno nel suo filo come una
+   * notifica qualunque, e **senza** il riassunto «Riepilogo · N notifiche»: prima, col canale Android «Riepilogo» acceso,
+   * il riassunto arrivava lo stesso e poteva suonare. Lo stato del riepilogo si legge al turno di ogni pubblicazione, non
+   * quando la consegna parte: spento a metà giro, il riassunto non esce.
    */
   internal fun deliverDigest() = onMain {
     val queue = store.read().digestQueue.filter { channel(it.channel) != null }
@@ -619,10 +632,18 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       gate.submit("msg/${message.id}", group = message.thread) {
         // Col riepilogo acceso aspetta anche il canale «Riepilogo» (Muse A). Spento, quel canale non conta più (R5 · C5,
         // W4 Sol 2): ciò che aspettava esce sul canale del messaggio, in silenzio, invece di restare in coda per sempre.
-        val needsDigestChannel = store.read().digestEnabled
-        if (!canPost(channel.id) || (needsDigestChannel && !channelAllowed(FluidNotifyChannel.DigestId))) return@submit
-        poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, DigestGroup, alert = false))
-        digestPublished[message.id] = message
+        val digestOn = store.read().digestEnabled
+        if (!canPost(channel.id) || (digestOn && !channelAllowed(FluidNotifyChannel.DigestId))) return@submit
+        if (digestOn) {
+          poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, DigestGroup, alert = false))
+          digestPublished[message.id] = message
+        } else {
+          // R6 · C2: spento, niente gruppo del riepilogo e niente suo riassunto. Esce nel suo filo (che ha il suo riassunto,
+          // muto) o da sola, e in silenzio: arriva tardi, e la persona ha appena tolto il riepilogo.
+          val thread = message.thread?.let { ThreadGroupPrefix + it }
+          poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, thread, alert = false))
+          if (thread != null) summaryLater(thread)
+        }
         // Uscita: via dalla coda (solo questa versione: una più nuova con lo stesso id arrivata nel frattempo resta).
         store.update { memory -> memory.copy(digestQueue = memory.digestQueue.filterNot { it == message }) }
       }
@@ -630,7 +651,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     gate.submit("digest") {
       val shown = digestPublished.values.toList()
       digestPublished.clear()
-      if (shown.isNotEmpty() && canPost(FluidNotifyChannel.DigestId)) showDigestSummary(shown)
+      // R6 · C2: il riassunto solo se il riepilogo è ancora acceso adesso, non solo il suo canale Android.
+      if (shown.isNotEmpty() && store.read().digestEnabled && canPost(FluidNotifyChannel.DigestId)) showDigestSummary(shown)
       // L'allarme serve ancora se qualcosa è rimasto in coda o è arrivato nel frattempo.
       armDigest()
       centerImpl.refreshSettings()

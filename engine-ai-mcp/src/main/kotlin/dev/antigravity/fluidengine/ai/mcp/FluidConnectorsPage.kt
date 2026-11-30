@@ -63,7 +63,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class FluidConnectorsLabels(
   val title: String = "Connettori",
-  val intro: String = "I connettori collegano l'assistente ai servizi che usi (il calendario, le attivita', la casa). " +
+  val intro: String = "I connettori collegano l'assistente ai servizi che usi (il calendario, le attività, la casa). " +
     "I loro strumenti si usano solo quando servono, e prima di fare qualcosa l'assistente te lo chiede.",
   val yours: String = "I tuoi connettori",
   val emptyTitle: String = "Nessun connettore",
@@ -84,7 +84,7 @@ data class FluidConnectorsLabels(
   val signOut: String = "Esci",
   val refresh: String = "Aggiorna",
   val remove: String = "Togli connettore",
-  val removeConfirm: String = "Togliere il connettore? L'assistente non potra' piu' usarlo.",
+  val removeConfirm: String = "Togliere il connettore? L'assistente non potrà più usarlo.",
   val removeYes: String = "Togli",
   val cancel: String = "Annulla",
   val working: String = "In corso…",
@@ -95,13 +95,13 @@ data class FluidConnectorsLabels(
   val policyAlways: String = "Sempre",
   val policyOff: String = "Spento",
   val policyLabel: String = "Prima di usarlo",
-  val heldNew: String = "Nuovo: l'assistente non lo usa finche' non lo approvi",
+  val heldNew: String = "Nuovo: l'assistente non lo usa finché non lo approvi",
   val heldChanged: String = "Cambiato dal servizio: rivedilo e approvalo",
   val approve: String = "Approva",
   /** Dalla R4 la riga di uno strumento non lo mostra (solo il nome e la regola): resta per le app che lo usano. */
   val readOnly: String = "legge e basta, secondo il servizio",
   /** Dalla R4 la riga di uno strumento non lo mostra (solo il nome e la regola): resta per le app che lo usano. */
-  val writes: String = "puo' cambiare dati, secondo il servizio",
+  val writes: String = "può cambiare dati, secondo il servizio",
 )
 
 /**

@@ -211,15 +211,18 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
 
 | stadio | cosa si vede | come ci si arriva |
 |---|---|---|
-| `Closed` | solo la goccia, al suo posto; mostra lo stato col solo logo, senza scritte | all'inizio; toccando o scorrendo la pagina; la X; il tasto indietro senza tastiera; la pagina che non è più davanti |
+| `Closed` | solo la goccia, al suo posto; mostra lo stato col solo logo, senza scritte | all'inizio; toccando o scorrendo la pagina; **trascinando in giù la superficie**; la X; il tasto indietro senza tastiera; la pagina che non è più davanti |
 | `Field` | il campo in fondo, la goccia sopra il «+», i suggerimenti su una riga | il tocco sulla goccia senza niente da leggere: **la tastiera sale subito** |
 | `Working` | il campo e la goccia in una pillola con la frase di stato | mandata la domanda (subito, prima che l'app risponda): la tastiera scende da sola |
 | `Open` | la risposta (o i passaggi svolti) nello stesso vetro del campo | **appena Aria scrive** (il testo compare carattere per carattere); il tocco sulla pillola mentre lavora (i passaggi); il tocco sulla goccia con una risposta |
 | `Brief` | la risposta in due righe | la freccia in giù della risposta aperta; un tocco la riapre |
 
 - **Una Perla sola.** È lo stesso nodo (`movableContentOf`) che si sposta fra il posto della pagina, la pillola e la
-  testa della risposta. Sopra il campo non sta **dentro** i vetri ma sopra: i contenuti che si danno il cambio non ne
-  mostrano mai due, nemmeno per un fotogramma.
+  testa della risposta. Nella goccia sopra il campo sta **sopra** il vetro e non dentro: quando la goccia confluisce
+  nel campo il suo vetro esce col suo contenuto, e la Perla non deve restarci come un'ombra. In testa alla risposta è
+  **contenuto del vetro del campo**, fuori dai contenuti che si danno il cambio (mai due, nemmeno per un fotogramma):
+  il vetro e il suo contenuto li disegna il piano, un fotogramma dopo la misura o con la sua molla, e posata sopra i
+  vetri la Perla sporgeva per un attimo dal bordo mentre la risposta cresceva (visto sul tablet, R12).
 - **La goccia si fonde col campo** (la scelta 2a di Alessio). La goccia e il campo sono due pezzi dello **stesso**
   `FluidGlassContainer`, a 6 dp: quando c'è da leggere la goccia esce dalla composizione e il piano flottante la fa
   **confluire** nel campo (e rinascere dal campo quando Aria torna a lavorare). Il vetro viaggia solo in quel cambio
@@ -237,6 +240,19 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   la superficie si rimpicciolisce e lascia la finestra; la domanda resta alla goccia.
 - **La tastiera.** Il campo sta a `KeyboardGap` (8 dp) dalla più alta fra tastiera e barra di sistema. Finché c'è, la
   finestra non si sposta (`FluidFieldKeepsWindow`): senza, in una finestra `adjustPan` il campo salirebbe due volte.
+  Vale anche dopo che l'app ha lasciato il primo piano ed è tornata (F9.16c): lì Android rimetteva `adjustPan` da sé, e
+  il campo ripreso stava molto sopra la tastiera (`componenti/barre.md`, «La finestra non si sposta mai»).
+- **Trascinare in giù rimpicciolisce** (F9.16c, scelta di Alessio del 30 novembre 2026). Sulla superficie aperta il
+  vetro **segue il dito** (il campo, la goccia, i suggerimenti, la risposta). Lasciato oltre `PullTravel` (64 dp di
+  strada) o con un colpo in giù più veloce di `PullVelocity` (900 dp al secondo, la soglia con cui si chiudono i
+  fogli) rientra nella goccia, come quando si tocca la pagina: la domanda resta e la tastiera scende. Sotto le soglie,
+  o con un colpo verso l'alto, torna su con la molla dei fogli (`FluidMotion.SheetSettle`). **Una risposta lunga scorre
+  per prima**: il gesto sposta la superficie solo quando la risposta è in cima e il dito scende ancora, come nei fogli
+  di iOS; e una superficie già scesa risale prima che il testo ricominci a scorrere. Dalla testa della risposta, che
+  non scorre, si trascina sempre; una bozza di più di sei righe, che scorre nel campo, tiene il gesto come la
+  risposta. È solo verticale e non dichiara
+  zone escluse: i gesti di sistema dai bordi restano del sistema. Per TalkBack non cambia niente: per rimpicciolire c'è
+  già l'azione del tasto della goccia («Rimanda Aria al suo posto») e il gesto «indietro».
 - **Chi si misura per primo.** La riga di scrittura ha sempre i suoi 52 dp e il tasto a destra la sua misura
   (`requiredSize`): con poco spazio cede la risposta, che scorre dentro, mai «Invia». La superficie non passa sopra la
   barra di stato; la risposta aperta è alta al più il 60% dello schermo (col testo grande, tutto il posto). Se non c'è
@@ -260,7 +276,13 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
 
 `FluidAskAriaDefaults`: il campo 52 dp con raggio 26 (la capsula di F8.34, anche quando cresce); «+», microfono, Invia e
 Ferma dischi da 44 dp a 4 dp dal bordo, col centro a 26; il campo a 16 dp dai lati e largo al più 520 dp; la goccia un
-tondo da 40 in un bersaglio da 48, a 6 dp dal campo, col centro sull'asse del «+»; la Perla 24 dp.
+tondo da 40 in un bersaglio da 48, a 6 dp dal campo, col centro sull'asse del «+»; la Perla 24 dp; il gesto in giù
+`PullTravel` 64 dp e `PullVelocity` 900 dp al secondo.
+
+**«Invia» è il tasto di tutto il sistema** (F9.16c, scelta di Alessio del 30 novembre 2026): il disco di **vetro
+tinto** da 44 dp del campo dei messaggi di PampAI, `FluidSendKey` di `engine-ui` ([barre.md](../componenti/barre.md)).
+La superficie non ha un tasto suo: prima era un disco pieno d'accento, diverso da quello della chat. E gli 8 dp fra il
+vetro e la tastiera ora sono gli stessi nel campo dei messaggi della barra (prima 2).
 
 ## Trappole
 
@@ -279,6 +301,18 @@ tondo da 40 in un bersaglio da 48, a 6 dp dal campo, col centro sull'asse del «
   `Snapshot.sendApplyNotifications()` prima e `waitForIdle()` dopo. La superficie scrive due stati durante la misura
   (lo spazio stretto, i posti della Perla), e senza quelle chiamate la composizione li vede in ritardo: una pillola che
   «non rientra» in una prova è questo, non il componente (come fa `FluidAskAriaUiTest.advance`).
+- Chi scrive un gesto che **sposta il pezzo che tocca** tenga fermo nella finestra chi ascolta il dito. Un nodo che
+  segue il dito esattamente non lo vede più muoversi, e Compose non gli consegna l'evento: con `Modifier.draggable` sul
+  pezzo la superficie seguiva a metà, e leggendo il dito nelle coordinate della radice a scatti. `askAriaPullDrag`
+  ascolta e poi riabbassa quello che viene dopo di lui, e chi posa il pezzo lo mette più su di altrettanto.
+- Nelle prove il gesto si inietta **sulla radice**, in coordinate dello schermo, un passo a fotogramma (come fa
+  `FluidAskAriaUiTest.finger`): il nodo trascinato si sposta sotto il dito, e un dito tenuto fermo qualche fotogramma
+  prima di lasciare toglie lo slancio, così conta solo la strada. Lo scarto del tocco in Robolectric è di 16 dp, non 8:
+  si legge da `ViewConfiguration`, non si scrive a mano.
+- **Il modo della tastiera che conta è quello che arriva al window manager**, non quello della `Window`: nelle prove si
+  legge dal `ViewRootImpl` (`mWindowAttributes`, come `FluidAskAriaUiTest.sentAdjust`), e si prova anche dopo aver
+  nascosto e rimostrato la vista radice della finestra, che è quello che Android fa quando l'app lascia il primo piano
+  e ci torna (`awayAndBack`). Una prova che guarda solo `window.attributes` resta verde col difetto.
 - In Robolectric aprire il campo fa ridistribuire alla finestra i suoi inset veri (zero): barre e tastiera finte vanno
   rimesse dopo l'apertura (come fa `F9p16AskAriaUiTest.settle`).
 - Nelle prove con la grafica nativa di Robolectric e i verdetti degli shader accettati il contenitore fuso (goccia e

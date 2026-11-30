@@ -193,6 +193,13 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `class FluidSearchNavigation(val current: Int, val total: Int, val onPrevious: () -> Unit, val onNext: () -> Unit)` — La navigazione fra i risultati di una ricerca dentro la pagina: «3/12» e i due tasti che vanno avanti e indietro.
 - `@Composable fun FluidSearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier, backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop…, placeholder: String? = null, labels: FluidSearchLabels = FluidSearchLabels(), onSearch: (() -> Unit)? = null, expanded: Boolean = true, onExpandedChange: ((Boolean) -> Unit)? = null, navigation: FluidSearchNavigation? = null, autoFocus: Boolean = true, onPhoto: Boolean = false, keyboardOptions: KeyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), tokens: List<FluidToken> = emptyList(), onTokensChange: ((List<FluidToken>) -> Unit)? = null, filters: FluidFilterSet? = null)` — Un campo di ricerca in vetro: la capsula con la lente a sinistra, il testo, la crocetta che svuota e — se serve — «3/12» con i due tasti per scorrere i risultati dentro la pagina.
 
+## `engine-ui/ui/fluid/FluidSendKey.kt`
+
+- `object FluidSendKeyDefaults` — Le misure di «Invia» ([FluidSendKey]).
+  - `val Size: Dp` — Il disco: 44 dp, largo quanto il posto di un comando del campo ([FluidSearchFieldDefaults.ActionSize]). Scelta di Alessio del 23 novembre 2026 (F6B.15): in un campo da 52 dp ha 4 dp di vetro tutto intorno.
+  - `val Glyph: Dp` — La freccia nel disco.
+- `@Composable fun FluidSendKey(label: String, onClick: (() -> Unit)?, modifier: Modifier = Modifier, sending: FluidActionState = FluidActionState.Idle, stateful: Boolean = false)` — «Invia»: il disco di **vetro tinto** dell'accento con la freccia in su. **Un tasto solo in tutto il sistema** (scelta di Alessio del 30 novembre 2026): è quello del campo dei messaggi nella barra (`FluidSearchSpec.message`, e il composer di PampAI, `fluidAssistantField`), ed è lo stesso dove un campo vive fuori dalla barra, come la superficie «Chiedi ad Aria» di `engine-ai-ui`.
+
 ## `engine-ui/ui/fluid/FluidSplitButton.kt`
 
 - `object FluidSplitButtonDefaults` — Le misure del tasto diviso (F6B.11). **Il tasto diviso visibile non c'è in iOS** (c'è in Material 3 Expressive e nei menu a tendina con azione principale del Mac, R8): l'aspetto è una scelta Fluid, a occhio (23 novembre 2026), dentro la scelta di Alessio del 21 novembre 2026 («un vetro solo, con un filo sottile fra azione e freccia»).

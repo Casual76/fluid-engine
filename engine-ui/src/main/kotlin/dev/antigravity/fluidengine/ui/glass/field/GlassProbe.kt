@@ -672,6 +672,19 @@ internal class GlassProbeState(
     target = filter.target(nowMillis, seed)
   }
 
+  /**
+   * R6-C3c · Come [restore], con le statistiche vere dell'ultima lettura di un'altra sonda sullo stesso fondo (la decisione
+   * della barra che torna su una pagina già letta): il lato [dark], la media filtrata [luminance] e [stats] finché non arriva
+   * la lettura nuova. Solo prima
+   * della prima lettura. Dal filo principale.
+   */
+  internal fun restore(nowMillis: Long, dark: Boolean, luminance: Float, stats: GlassBackdropStats) {
+    if (readings > 0 || !luminance.isFinite()) return
+    filter.restore(nowMillis, dark, luminance.coerceIn(0f, 1f))
+    this.stats = stats
+    target = filter.target(nowMillis, stats)
+  }
+
   /** Una lettura nuova a [nowMillis]. Dal filo principale, fuori dal disegno. */
   internal fun publish(nowMillis: Long, stats: GlassBackdropStats) {
     if (readings == 0) firstDeliveredAt = SystemClock.uptimeMillis()

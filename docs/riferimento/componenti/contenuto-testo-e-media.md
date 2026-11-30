@@ -556,7 +556,7 @@ il testo che compare intero; il vecchio va via di colpo), `FluidTextArrival.Line
   altri. Solo «Riduci movimento» mette tutto dentro subito.
 
 **Il disegno.** Un `Text` solo e un layout solo. Il testo vero si disegna fino al primo carattere non ancora a fuoco (due
-ritagli rettangolari). I caratteri in volo si raggruppano per gradino di sfocatura (al più 6, fitti vicino al nitido e larghi in alto, sulla radice di σ):
+ritagli rettangolari; su una riga mista, i tratti dei caratteri già letti: vedi «Trappole»). I caratteri in volo si raggruppano per gradino di sfocatura (al più 6, fitti vicino al nitido e larghi in alto, sulla radice di σ):
 ogni gruppo è un livello **piccolo**, grande quanto le sue righe più il margine della sfocatura, spostato della salita del
 suo gradino, con l'opacità di ogni carattere stampata in `DstIn` sulla sua cella. Niente ritagli a path (le maschere della
 CPU), niente layer fuori schermo grande quanto il paragrafo (che tagliava l'alone sopra la prima riga e sotto l'ultima), e
@@ -566,9 +566,14 @@ diverso (di serie il nuovo compare e basta, con `Lines` arriva riga per riga); c
 
 **Trappole.** La sfocatura vuole Android 12 (`RenderEffect`): sotto restano la dissolvenza e la salita. Non si disegna la
 sagoma dei glifi: `TextLayoutResult.getPathForRange` dà il riquadro della selezione (il primo giro sul Tab S9 ha mostrato
-rettangoli al posto delle lettere sfocate), quindi la copia è sempre il testo vero, coi colori dei suoi link. Le celle sono
-orizzontali per riga: una riga che mescola testo da sinistra a destra e da destra a sinistra può mostrare per un attimo una
-cella spostata. L'inchiostro di un glifo che esce dalla sua riga (un accento alto con l'interlinea stretta) si vede quando il
+rettangoli al posto delle lettere sfocate), quindi la copia è sempre il testo vero, coi colori dei suoi link. **Una riga
+mista** (italiano ed ebraico sulla stessa riga, un numero in una frase araba: un tratto col verso opposto a quello del
+paragrafo) si ritaglia dai riquadri dei caratteri, dove il layout li mette davvero: il testo vero sono i caratteri prima
+del fronte, e ogni carattere in volo ha i suoi tratti (R6-C3, review R6 W3, Sol 2). Fino alla R6-C3 il ritaglio andava
+nel verso del paragrafo fino al bordo del fronte, che nel tratto rovesciato cade dall'altra parte: la lettera già letta
+spariva per tutta l'attesa e quelle in arrivo si vedevano prima della loro animazione. Lo stesso vale per il testo vecchio
+che esce. Una riga si guarda una volta per layout, e solo le righe miste prendono i riquadri dei loro caratteri.
+L'inchiostro di un glifo che esce dalla sua riga (un accento alto con l'interlinea stretta) si vede quando il
 carattere è a fuoco, non durante l'arrivo.
 
 ### `FluidExpandableText`: il testo che si espande

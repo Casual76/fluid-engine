@@ -1638,7 +1638,16 @@ su un `nestedScroll` del corpo, e `CompositionLocalProvider(LocalFluidGlassQuali
   resta ~59% del raggio. La dispersione si spegne sotto 0,75. La risoluzione si dimezza con l’isteresi descritta in «Il costo».
 - **Tetto da fuori** (`ceiling`): il livello è il **minimo** fra scorrimento e tetto. `FluidScreen` lo aggancia al movimento fra
   pagine: mentre due pagine si attraversano esistono due fondali e due serie di pannelli, e il vetro resta al pavimento
-  (un timbro da 40 ms che scade da solo, perché nessuna delle due pagine sa quando l'altra ha finito).
+  (un timbro da 40 ms che scade da solo, perché nessuna delle due pagine sa quando l'altra ha finito). Quando il timbro
+  scade il vetro **risale con la rampa della posa** (R6-C3, review R6 W3, Opus 2; il rischio di M4): un vetro che ha
+  letto il tetto basso viene ridisegnato al livello che aveva, e da lì il 12% della distanza per fotogramma, ~40
+  fotogrammi. La fine del movimento si conta sui fotogrammi senza timbri nuovi (`RouteMotionSignals.stamps`, 40 ms),
+  non sull'orologio di sistema, che nelle prove Robolectric è fermo: lì il tetto resta giù come prima e nessuno chiede
+  fotogrammi per sempre. Lo fa la qualità di `FluidScreen`; un tetto passato a mano a `rememberFluidGlassQuality` vale
+  com'è. Fino alla R6-C3 il tetto, una scadenza sull'orologio, non faceva ridisegnare nessuno: il vetro della pagina
+  arrivata (o della scheda arrivata col passo laterale) restava con la lente a un quarto finché qualcos'altro non lo
+  ridisegnava, 100–300 ms dopo sul Tab S9, e allora la lente tornava intera in un fotogramma. Un movimento nuovo la
+  riporta giù subito.
 
 **Trappole.** Un `LocalFluidGlassQuality` assente non è un errore: vale 1. La qualità è letta come *stato* dentro le
 lambda di disegno, non catturata in composizione: un cambio di livello ridisegna e basta, non ricompone.
@@ -1981,6 +1990,16 @@ del vetro (pesanti apposta e invisibili, F7.38) votavano in ritardo, e sul Tab S
 Protetto in 56 s (`C8bAmbientPageTest`). Un moto vero sopra lo sfondo vota coi suoi fotogrammi come prima. Nelle
 build di prova la riga dei voti conta le epoche e i cambi di frequenza (`epoche=`, `frequenze=`). `glassBudgetStart` scrive il SoC letto, la classe e quanto è costata la lettura
 (`socReadNs`).
+
+**La vita d'ambiente ha una porta pubblica** (F9.15c): `rememberFluidGlassAmbient()` dà un `FluidGlassAmbient` a un
+componente che a pagina ferma vuole muoversi da solo, piano (un respiro, un luccichio). `allowed` è vero solo sul gradino
+`Pieno` di questa scala (che col risparmio energetico o col telefono caldo non c'è), ed è uno stato di Compose: segue la
+scala quando scende e quando risale. `markFrame(frameTimeNanos)` segna per la finestra un fotogramma che il componente
+ha chiesto da solo, con l'ora del `Choreographer` (quella di `withFrameNanos`): è la stessa lista dello sfondo vivo, e
+vale la stessa regola, cioè solo passi lenti (fino a trenta al secondo) che non spostano niente che l'utente stia
+guardando. Un moto vero non si segna. La usa la Perla di Aria per il respiro a riposo
+([la Perla](../moduli/ai-ui-perla.md), «Il respiro segue il gradino del vetro»). Per guardare i due casi sullo stesso
+dispositivo: `FluidGlassDiagnostics.simulateAmbient(context, allowed)`, solo nelle build di debug e di misura.
 
 **Il telefono debole simulato** (F7.26, solo debug e bench, niente proprietà di sistema): l'extra
 `fluid.glass.device` della prima Activity applica un profilo prima del suo contenuto, quindi prima della prima cattura.

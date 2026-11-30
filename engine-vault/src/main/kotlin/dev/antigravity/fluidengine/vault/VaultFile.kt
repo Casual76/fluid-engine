@@ -8,6 +8,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -131,14 +132,25 @@ class VaultFile internal constructor(
    * @throws VaultCorruptStreamException se l'intestazione, la lunghezza o l'ultimo pezzo non tornano.
    * @throws VaultException.Locked se la sezione è chiusa (una sezione «solo telefono» si apre da sola).
    */
-  suspend fun openChannel(): VaultFileChannel = section.withKeyAt { key, keyEpoch ->
-    val channel = VaultFileChannel.open(section, name, file, key)
-    // Se fra la chiave presa e qui la sezione si è chiusa, la chiusura non ha visto questo canale: si chiude da solo.
-    if (!section.track(channel, keyEpoch)) {
-      channel.close()
-      throw VaultException.Locked(section.name)
+  suspend fun openChannel(): VaultFileChannel {
+    // R6-C1 (`review/R6/w1/sol.md` 4): il canale nasce sul filo della cassaforte; se chi lo chiede è annullato mentre torna,
+    // `withContext` scarta il risultato. Prima il canale restava nel registro della sezione (con la chiave del file e il
+    // pezzo in chiaro) fino alla sua chiusura: adesso chi non lo riceve lo chiude.
+    val opened = AtomicReference<VaultFileChannel?>()
+    try {
+      return section.withKeyAt { key, keyEpoch ->
+        val channel = VaultFileChannel.open(section, name, file, key)
+        // Se fra la chiave presa e qui la sezione si è chiusa, la chiusura non ha visto questo canale: si chiude da solo.
+        if (!section.track(channel, keyEpoch)) {
+          channel.close()
+          throw VaultException.Locked(section.name)
+        }
+        opened.set(channel)
+        channel
+      }.also { opened.set(null) }
+    } finally {
+      opened.getAndSet(null)?.close()
     }
-    channel
   }
 
   /**
@@ -173,9 +185,14 @@ class VaultFile internal constructor(
    */
   suspend fun openFileDescriptor(context: Context): ParcelFileDescriptor {
     val channel = openChannel()
+    // R6-C1 · Come il canale: un descrittore nato mentre chi lo chiede è annullato si chiude (con lui il suo filo).
+    val made = AtomicReference<ParcelFileDescriptor?>()
     return try {
-      withContext(section.io) { VaultProxyDescriptor.open(context.applicationContext ?: context, channel) }
+      withContext(section.io) {
+        VaultProxyDescriptor.open(context.applicationContext ?: context, channel).also(made::set)
+      }.also { made.set(null) }
     } catch (t: Throwable) {
+      made.getAndSet(null)?.let { descriptor -> runCatching { descriptor.close() } }
       channel.close()
       throw t
     }

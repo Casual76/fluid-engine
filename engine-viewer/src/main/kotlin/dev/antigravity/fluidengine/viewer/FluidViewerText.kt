@@ -11,7 +11,8 @@ import java.util.ServiceLoader
 // F9.13 · Il testo per Aria, estratto dai visori (§ 5.2 della bozza di F9.13): la forma `text` di un file che il modello
 // non legge cosi' com'e'. Sempre UTF-8 per chi lo manda; i segni di pagina di un PDF («[Pagina 41]»); si ferma a un tetto
 // e lo dice; rifiuta la cartella sicura. Le famiglie (Office, EPUB) aggiungono il loro estrattore
-// ([FluidViewerTextExtractor]); il testo vero dei PDF arriva da F8.31 ([FluidPdfTextSource]), o da «Leggi testo».
+// ([FluidViewerTextExtractor]); il testo vero dei PDF arriva da F8.31 ([FluidPdfTextSource], il fornitore di
+// `engine-viewer-pdf` dalla R6-C2), e «Leggi testo» riempie le pagine che non ne hanno.
 
 /**
  * Il testo di un file per Aria. [text] e' gia' tagliato a `maxChars`; [totalChars] e' quanto sarebbe stato intero (null
@@ -59,7 +60,9 @@ interface FluidPdfTextSource : java.io.Closeable {
 /**
  * **L'aggancio del testo vero dei PDF** (F9.13 → F8.31): un modulo che sa leggere il testo di un PDF (`engine-viewer-pdf`,
  * con `FluidPdfDocument`) lo dichiara in `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`, e
- * [FluidViewerText.pdf] lo trova da solo. Senza, il testo di un PDF viene solo da «Leggi testo».
+ * [FluidViewerText.pdf] lo trova da solo. Dalla R6-C2 `engine-viewer-pdf` lo dichiara davvero (`FluidPdfAriaText`): il
+ * § 13 del rapporto di F9.13 lo chiedeva all'unione R11, e non c'era. Senza il modulo, il testo di un PDF viene solo da
+ * «Leggi testo».
  */
 interface FluidPdfTextProvider {
   /** Il testo di [uri] pagina per pagina; null se il file non si apre (anche con una password che manca). */
@@ -148,9 +151,11 @@ object FluidViewerText {
   }
 
   /**
-   * Il testo di un PDF per Aria (§ 5.2): prima il testo vero (un [FluidPdfTextProvider], F8.31), poi, se quello non c'e'
-   * o non ha testo (una scansione), le pagine di «Leggi testo» ([ocr], se il visore le ha). Le [pages] scelte coi loro
-   * segni, al piu' [maxChars]. [sensitive] rifiuta prima di aprire il file.
+   * Il testo di un PDF per Aria (§ 5.2): prima il testo vero (un [FluidPdfTextProvider], F8.31), poi, se quello non c'e',
+   * le pagine di «Leggi testo» ([ocr], se il visore le ha). Col testo vero, «Leggi testo» vale **solo per le pagine che
+   * non ne hanno** (una scansione incollata in un PDF di testo, R6-C2): prima una pagina scansita restava vuota se il resto
+   * del documento aveva testo. Le [pages] scelte coi loro segni, al piu' [maxChars]. [sensitive] rifiuta prima di aprire
+   * il file.
    */
   suspend fun pdf(
     context: Context,
@@ -167,7 +172,7 @@ object FluidViewerText {
     for (provider in providers) {
       val source = runCatching { provider.open(context, uri, password) }.getOrNull() ?: continue
       try {
-        return pdf(source, pages, maxChars, language = language)
+        return pdf(if (ocr != null) FilledByOcr(source, ocr) else source, pages, maxChars, language = language)
       } catch (e: FluidViewerTextException) {
         if (e.failure != FluidViewerTextFailure.NoText) throw e
       } finally {
@@ -207,6 +212,19 @@ object FluidViewerText {
     }
     if (!any) throw FluidViewerTextException(FluidViewerTextFailure.NoText)
     return out.result(pages = range.first..last, pageCount = count, stoppedEarly = last < range.last)
+  }
+
+  /**
+   * R6-C2 · Il testo vero di [real] pagina per pagina, e per una pagina senza testo quello di «Leggi testo» ([ocr]). Si
+   * chiude solo [real]: [ocr] e' del visore, che lo tiene.
+   */
+  private class FilledByOcr(private val real: FluidPdfTextSource, private val ocr: FluidPdfTextSource) : FluidPdfTextSource {
+    override val pageCount: Int get() = real.pageCount
+
+    override suspend fun pageText(page: Int): String? =
+      real.pageText(page)?.takeIf { it.isNotBlank() } ?: if (page <= ocr.pageCount) ocr.pageText(page) else null
+
+    override fun close() = real.close()
   }
 
   /** Legge [input] fino a [max] byte; oltre, il file e' troppo grande anche come sorgente. */

@@ -180,7 +180,7 @@ internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Cus
           session.startSelection()
         })
         if (session.selecting) {
-          val all = session.selectedItems.size == session.index.tree.extractable.size
+          val all = session.allSelected
           add(FluidContextAction(if (all) strings.deselectAll else strings.selectAll) {
             if (all) session.clearSelection() else session.selectAll()
           })
@@ -196,7 +196,7 @@ internal fun archivePageContent(session: ArchiveSession): FluidViewerContent.Cus
     if (session.selecting) {
       button("fluid.archive.done", FluidIcons.Close, strings.done, session::endSelection,
         placement = FluidToolbarPlacement.BottomBar)
-      val count = session.selectedItems.size
+      val count = session.selectedCount
       button("fluid.archive.extract-selected", FluidIcons.Download, strings.extractSelected(count),
         session::requestExtractSelected, placement = FluidToolbarPlacement.BottomBar, enabled = !session.busy && count > 0)
     } else if (session.canExport) button("fluid.archive.extract", FluidIcons.Download, strings.extractAll, session::requestExport,

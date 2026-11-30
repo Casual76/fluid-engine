@@ -80,12 +80,39 @@ class FluidPdfFamily : FluidViewerFamily {
   }
 }
 
-/** Le licenze del modulo: da aggiungere a `fluidLicensesSection(licences = …)` in un'app che include engine-viewer-pdf. */
+/**
+ * Le licenze del modulo: da aggiungere a `fluidLicensesSection(licences = …)` in un'app che include engine-viewer-pdf.
+ *
+ * R6 W1: dopo PDFium e il collegamento JNI, le librerie compilate **dentro** `libpdfium.so` (la build `chromium/6322`
+ * di bblanchon/pdfium-binaries, PDFium 124.0.6322.0; l'elenco e le prove lette dal binario sono in LICENSES/PDFium.md).
+ * FreeType e libjpeg-turbo chiedono una frase precisa nei crediti: sta nell'autore, che la riga mostra sempre.
+ */
 val FluidPdfLicenses: List<FluidLicense> = listOf(
   FluidLicense("PDFium", "The PDFium Authors (Google e Foxit)", "BSD-3-Clause e Apache-2.0",
     "https://pdfium.googlesource.com/pdfium/", "Legge e disegna i PDF, in un processo isolato."),
   FluidLicense("PdfiumAndroidKt", "John Gray, Bartosz Schiller, Bekket McClane", "Apache-2.0",
     "https://github.com/johngray1965/PdfiumAndroidKt", "Il collegamento JNI di PDFium."),
+  FluidLicense("FreeType", "Portions of this software are copyright © 2023 The FreeType Project (www.freetype.org). " +
+    "All rights reserved.", "FreeType License (FTL)", "https://freetype.org/", "I caratteri dei PDF, dentro PDFium."),
+  FluidLicense("OpenJPEG", "Université catholique de Louvain (UCL), CNES, CS Systèmes d'Information e altri",
+    "BSD-2-Clause", "https://www.openjpeg.org/", "Le immagini JPEG 2000 dei PDF, dentro PDFium."),
+  FluidLicense("libjpeg-turbo", "The libjpeg-turbo Project — This software is based in part on the work of the " +
+    "Independent JPEG Group.", "IJG, BSD-3-Clause e Zlib", "https://libjpeg-turbo.org/",
+    "Le immagini JPEG dei PDF, dentro PDFium."),
+  FluidLicense("Little CMS", "Marti Maria Saguer", "MIT", "https://www.littlecms.com/",
+    "I profili di colore ICC dei PDF, dentro PDFium."),
+  // Uguale, campo per campo, a quella di engine-viewer-archive: un'app con tutti e due i moduli la mostra una volta sola
+  // (i crediti tolgono i doppioni per nome e licenza). Se le due divergono, GalleryLicensesTest se ne accorge.
+  FluidLicense("zlib", "Jean-loup Gailly e Mark Adler", "Zlib", "https://zlib.net/", "Decodifica DEFLATE e gzip."),
+  FluidLicense("ICU", "Unicode, Inc. e IBM", "Unicode-DFS-2016 e ICU", "https://icu.unicode.org/",
+    "Le proprietà dei caratteri Unicode (come maiuscole e minuscole), dentro PDFium."),
+  FluidLicense("Abseil", "The Abseil Authors", "Apache-2.0", "https://abseil.io/", "Le basi C++ di PDFium."),
+  FluidLicense("cpu_features", "Google LLC", "Apache-2.0", "https://github.com/google/cpu_features",
+    "Riconosce il processore ARM per zlib, dentro PDFium."),
+  FluidLicense("Anti-Grain Geometry", "Maxim Shemanarev — Copyright 2002–2005", "AGG 2.3, permissiva",
+    "https://sourceforge.net/projects/agg/", "Il disegno dei tracciati delle pagine, dentro PDFium."),
+  FluidLicense("LLVM libc++, libc++abi e libunwind", "LLVM Project", "Apache-2.0 WITH LLVM-exception",
+    "https://llvm.org/", "La libreria C++ di PDFium e del collegamento JNI."),
 )
 
 /** Il processo isolato delle miniature: uno, legato finché servono miniature e sciolto dopo [IdleMillis] di riposo. */

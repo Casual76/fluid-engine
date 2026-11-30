@@ -89,8 +89,9 @@ LazyColumn {
 4. `slots.afterKeys`
 5. **Ordine dei servizi**: solo con **piu' di un** servizio verificato. Chat sempre; trascrizione se `transcription`. La frase sotto il titolo cambia senza
    riserva automatica (vedi sotto).
-6. **Modelli** (dalla 4.0, F9.12: «I modelli di Aria», sotto): se `options.models` **e** almeno un servizio verificato; lo **stile** in cima
-   (Svelta, Equilibrata, Accurata, «Su misura»), «Solo modelli gratuiti» e «Mando spesso foto e documenti»; **cosa usa ogni compito** sul servizio di
+6. **Modelli** (dalla 4.0, F9.12: «I modelli di Aria», sotto): se `options.models` **e** almeno un servizio verificato; lo **stile** in cima, in
+   righe con la spunta (Svelta, Equilibrata, Accurata, e «Su misura» solo quando serve; R6-C2b), poi «Solo modelli gratuiti» e «Mando spesso foto e
+   documenti» in un gruppo loro; **cosa usa ogni compito** sul servizio di
    tutti i compiti (con le righe dell'app in `slots.tasks`); «Dietro le quinte» e «Aggiorna il catalogo» in **Avanzate**; «Rifai la scelta guidata».
    I fogli sono dichiarati **sempre** (mai dentro un `let`). Il foglio aperto si salva, e dentro il catalogo di OpenRouter la
    ricerca e i filtri (R5): dopo una rotazione il foglio torna aperto con la ricerca scritta; cosi' anche la scelta guidata a meta'.
@@ -239,16 +240,38 @@ livello» di prima (15 righe con tre chiavi, coi codici dei modelli).
   Ragionamento medio.
 - **Accurata** (`ACCURATE`): il piu' capace del servizio per tutto (Groq `AiModelStyles.GROQ_ACCURATE`, Gemini l'ultimo Pro, OpenRouter il primo di
   `OPENROUTER_DEEP_PREFERRED`), ragionamento alto.
-- **«Solo modelli gratuiti»** (`freeOnly`, acceso di serie): su OpenRouter solo i `:free` e il router dei gratuiti. Groq e Gemini non cambiano (gratis fino
-  al tetto della chiave). **«Mando spesso foto e documenti»** (`mediaOften`): il modello delle domande difficili deve vedere le immagini.
+- **«Solo modelli gratuiti»** (`freeOnly`, acceso di serie): su OpenRouter solo i `:free` e il router dei gratuiti, **anche nella richiesta** (R6-C2: la
+  chat, il profondo, il router e le riserve salvate prima; senza un gratuito la domanda finisce come al tetto del giorno, mai a pagamento; vedi
+  [ai-chiavi-rete-voce.md](ai-chiavi-rete-voce.md)). Groq e Gemini non cambiano (gratis fino al tetto della chiave). **«Mando spesso foto e documenti»** (`mediaOften`): il modello delle domande difficili deve vedere le immagini.
 - **«Su misura»**: `AiModelStyles.current` torna `null` quando chat e domande difficili del servizio non sono il piano di nessuno stile (un modello scelto a
-  mano). Il segmento compare solo in quel caso.
+  mano). La sua riga compare solo in quel caso, scelta e senza tocco: si esce toccando uno stile.
+
+**Lo stile in righe con la spunta** (R6-C2b, scelta di Alessio del 30/11 sulla review R6 W2 Opus 3). Nelle impostazioni lo stile sono le stesse righe
+della scelta guidata (`FluidStyleRow`: icona, nome, frase, «Consigliata» su Equilibrata, la spunta nel suo posto fisso), come una preferenza nelle
+Impostazioni di iOS (la regola dei segmentati in [`../regole.md`](../regole.md)). Prima era un `FluidSegmentedControl` a quattro voci lunghe in una card:
+a 360 dp «Equilibrata» prendeva i puntini. I due interruttori stanno in un gruppo loro, sotto.
+
+**In «Su misura» gli interruttori tengono i modelli scelti a mano** (R6-C2b, scelta di Alessio del 30/11 sulla review R6 W2 Opus 4). Con uno stile
+scelto un interruttore riapplica lo stile, come prima (`applyModelStyle`). In «Su misura» invece la sezione chiede
+`AiModelStyles.customFixes(provider, catalogue, settings, choice)` per ogni servizio verificato: cambia (`setModel`) solo i compiti che non rispettano
+piu' la scelta, cioe' un modello a pagamento con «Solo modelli gratuiti» (su OpenRouter) o, con «Mando spesso foto e documenti», le domande difficili
+che non vedono le foto. Ognuno prende il modello del piano dello stile che rispetta la scelta. Poi salva la scelta (`saveModelStyle`) e lo dice con
+una frase breve sotto il gruppo (`FluidModelWords.customNote`: «Tengo i modelli che hai scelto. «Conversare» era a pagamento: ora usa Gratuiti a
+rotazione.»), che TalkBack legge quando cambia. Il ragionamento non cambia. Prima un interruttore riapplicava lo stile e la scelta a mano spariva
+in silenzio. Prove: `R6c2bStyleRowsUiTest` (`engine-ai-ui`), `R6c2bCustomFixesTest` (`engine-ai`), `F9p12ModelsUiTest.suMisuraInterruttore`.
 
 **I compiti** (domande 2 e 3 di Alessio): **un servizio per tutti i compiti** (`fluidAiPrimaryService`); «Conversare» e' la chat, «Domande difficili, foto e
 documenti» il profondo (un compito solo), «Dettatura» la trascrizione (del primo verificato dell'ordine della voce), le righe dell'app in `slots.tasks`.
 **Dietro le quinte** (il router, i riassunti) sta in «Avanzate» su **Automatico** (`AiModelStyles.routerIsAutomatic`). Ogni riga apre un **foglio dal basso**:
 tre consigliati (`AiModelStyles.recommended`, con le etichette di `FluidModelWords.traits` e il costo), poi «Tutti i modelli» (gli elenchi di sempre,
 `FluidOpenRouterList`, `FluidSimpleModelList`). Un modello scelto a mano segna la scelta (`saveModelStyle(choice.copy(chosenAtMillis = …))`).
+
+**I fogli dei modelli** (R6-C2, review R6 W2 Opus 1): il servizio, i compiti e la scelta guidata stanno in `FluidSheetScaffold`, coi margini dei fogli
+(20 dp), lo spazio della barra di sistema (gesti o tre tasti) e il corpo che scorre; la spunta delle righe ha un posto fisso (`FluidCheckSlot`), cosi'
+le etichette stanno in colonna. In «Tutti i modelli» il corpo non scorre: la lista prende l'altezza che resta nel foglio (`FluidOpenRouterList(fillHeight
+= true)` col `weight` della colonna), e gli ultimi modelli si raggiungono scorrendo lei. Prima i gruppi andavano da bordo a bordo, «Continua» finiva
+sotto la barra e «Scelgo io i modelli» sotto il fondo del foglio (alto al piu' 640 dp, senza scorrimento). Prove: `R6c2ModelSheetsUiTest`, a 412 × 915 dp
+coi tre tasti e col testo al 130%: ogni tasto si guarda **intero e sopra la barra** prima di toccarlo.
 
 **I costi a parole** (domanda 6): «Gratis · oggi 12 di 1000» dove il servizio dice la quota (i gratuiti di OpenRouter da `openRouterQuota`, Groq dalle
 intestazioni dell'ultima richiesta a quel modello in `recent`); «Circa 0,3 centesimi a domanda» per un modello a pagamento (una domanda tipica di Aria:
@@ -257,7 +280,9 @@ intestazioni dell'ultima richiesta a quel modello in `recent`); «Circa 0,3 cent
 **La scelta guidata** (`FluidAiStyleGuide`): tre stili con «Consigliata» su Equilibrata, i due interruttori, «Continua» o «Scelgo io i modelli»; poi il
 riepilogo dei compiti, «Va bene» o «Cambia qualcosa». Non salva niente: `onDone` riceve la scelta con `chosenAtMillis`, e l'app chiama `applyModelStyle`.
 La prima volta va **dopo la chiave e il consenso**, come pagina della prima volta (`showTitle = false` se la pagina ha gia' il titolo); nelle impostazioni la
-apre «Rifai la scelta guidata» in un foglio.
+apre «Rifai la scelta guidata» in un foglio. **In un foglio dal basso si passa `inSheet = true`** (R6-C2): la scelta si dispone con `FluidSheetScaffold`, i
+due tasti fermi in fondo e interi anche col testo al 130%; il foglio del portale consegna il pannello e basta. I due interruttori sono nello stesso ordine
+delle impostazioni: prima «Solo modelli gratuiti», poi «Mando spesso foto e documenti».
 
 **Non cosi'**: non mostrare i codici dei modelli nelle righe (stanno nel catalogo completo); non aprire la scelta guidata con un pop-up all'avvio (la prima
 volta e' un passo del percorso, poi c'e' il consiglio in chat, una volta).

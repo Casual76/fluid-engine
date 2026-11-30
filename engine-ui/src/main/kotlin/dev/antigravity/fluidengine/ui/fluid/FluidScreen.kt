@@ -1417,6 +1417,8 @@ private fun FluidScreenLayout(
   val routeSignals = LocalRouteMotionSignals.current
   ObserveGlassScroll(listState)
   val glassQuality = rememberFluidGlassQuality { routeSignals.glassQuality }
+  // R6-C3: i timbri del movimento, perché a movimento finito il vetro risalga con la rampa (`FluidGlassQuality.routeStamps`).
+  glassQuality.routeStamps = remember(routeSignals) { { routeSignals.stamps } }
   val qualityConnection = remember(glassQuality) {
     fluidGlassQualityScrollConnection(glassQuality)
   }
@@ -2403,6 +2405,8 @@ internal class FluidScrollEdgeShade(
    * [darkContent] come prima.
    */
   val veil: (() -> Color)? = null,
+  /** R6-C3c · La sonda della striscia, per chi tiene l'ultima misura di una pagina (`FluidBarShadeMemory`). */
+  val probe: dev.antigravity.fluidengine.ui.glass.field.GlassProbeState? = null,
 ) {
   /** Da che parte sta l'inchiostro della barra: cambia una volta per attraversamento, nel fotogramma trasparente. */
   val inkOnDark: Boolean get() = host?.inkOnDark ?: false
@@ -2526,14 +2530,24 @@ internal fun fluidStatusBarLightOver(shade: FluidScrollEdgeShade?): Boolean? {
   return if (appearance.isMeasured) !appearance.isDark else null
 }
 
+/**
+ * R6-C3c · Da dove nasce la decisione della striscia sul fondale di una pagina che la barra ha già letto a riposo: il lato
+ * [dark], la media filtrata [luminance] e le statistiche [stats] della sua ultima lettura (vedi `FluidBarShadeMemory` nella barra dell'host).
+ */
+@Immutable
+internal class FluidBarShadeSeed(val dark: Boolean, val luminance: Float, val stats: GlassBackdropStats)
+
 @Composable
-internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState): FluidScrollEdgeShade {
+internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState, seed: FluidBarShadeSeed? = null): FluidScrollEdgeShade {
   if (!glassProbeAvailable()) return NoScrollEdgeShade
   val darkTheme = GlassDefaults.isDarkSurface()
   // Sul tema scuro la striscia vela verso il fondo scuro a riposo e verso quello del tema chiaro quando la barra gira.
   val darkVeil = MaterialTheme.colorScheme.background
   val lightVeil = LocalFluidThemeSides.current?.scheme(false)?.background ?: FluidScrollEdgeLightVeilFallback
   val probe = rememberGlassProbeState(initialDark = darkTheme)
+  // R6-C3c: tornata sul fondale di una pagina già letta, la decisione nasce dalla sua ultima misura, prima di nascere qui
+  // sotto (`seedFromProbe`): i tasti ospitati non passano dall'aspetto «senza misura» (il lampo tornando da «Duna»).
+  if (seed != null) remember(probe) { probe.restore(android.os.SystemClock.uptimeMillis(), seed.dark, seed.luminance, seed.stats); true }
   // F2.3c: la barra è un vetro che gira, con la legge del giro dei tasti (i tempi sono le sue manopole): il filtro
   // della sonda decide il lato (0,45 e 0,62, la permanenza), la prima lettura decide subito, e striscia, titolo e
   // tasti si muovono da quella decisione.
@@ -2544,6 +2558,7 @@ internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState): FluidSc
     inkFollows = true,
     flipAllowed = true,
     large = false,
+    seedFromProbe = seed != null,
   )
   val ink = rememberGlassInk(large = false)
   ink.bind(host, darkSide = darkTheme)
@@ -2566,6 +2581,7 @@ internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState): FluidSc
       } else {
         null
       },
+      probe = probe,
     )
   }
 }

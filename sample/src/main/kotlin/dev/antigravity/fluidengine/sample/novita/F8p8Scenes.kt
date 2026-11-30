@@ -319,7 +319,7 @@ private fun ScatteredDaysScene(onBack: () -> Unit) {
       maxDate = F8p8Today,
       locale = Locale.ITALY,
     )
-    Readout(if (set.isEmpty()) "Nessun giorno" else "${set.size} giorni: " + set.sorted().joinToString(", ") { "${it.dayOfMonth}/${it.monthValue}" })
+    Readout(f8p8ScatteredReadout(set))
     Caption("Un tocco accende o spegne un giorno; cambia mese e i giorni dell'altro mese restano scelti. I giorni dopo oggi sono spenti.")
   }
 }
@@ -362,6 +362,14 @@ private fun RangeScene(onBack: () -> Unit) {
 
 /** «1 giorno», «12 giorni»: il numero col singolare o il plurale (F8.35b; prima un periodo di un giorno era «1 giorni»). */
 internal fun f8p8Count(n: Long, one: String, many: String): String = "$n ${if (n == 1L) one else many}"
+
+/**
+ * La riga sotto «I giorni da giustificare»: «Nessun giorno», «1 giorno: 12/11», «2 giorni: 12/11, 21/11». R6 (w4 sol 6):
+ * scriveva il numero davanti a «giorni» anche con un giorno solo («1 giorni»), come il periodo prima di F8.35b.
+ */
+internal fun f8p8ScatteredReadout(days: Set<LocalDate>): String =
+  if (days.isEmpty()) "Nessun giorno"
+  else f8p8Count(days.size.toLong(), "giorno", "giorni") + ": " + days.sorted().joinToString(", ") { "${it.dayOfMonth}/${it.monthValue}" }
 
 // --- La capsula ---------------------------------------------------------------------------------------------------
 

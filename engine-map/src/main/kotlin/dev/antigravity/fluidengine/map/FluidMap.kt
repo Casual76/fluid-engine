@@ -61,6 +61,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
@@ -266,11 +267,31 @@ fun FluidMap(
     val layoutDirection = LocalLayoutDirection.current
     // Il foglio sopra la mappa: i comandi (in Mappe di iOS 26) e l'attribuzione ci stanno appoggiati sopra, e lo seguono
     // quando si posa a un'altra altezza (con la molla dei comandi; col movimento ridotto subito).
-    val lift = animateDpAsState(
+    var liftFromSheet by remember(state) { mutableStateOf(state.restoredFromSave) }
+    val animatedLift = animateDpAsState(
       targetValue = state.bottomObscured,
-      animationSpec = if (reduced) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
+      animationSpec = if (reduced || liftFromSheet) snap() else spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow),
       label = "fluid-map-lift",
     )
+    // R6-C3 (review R6 W3, Sol 1) · Dopo la ricreazione dell'attività il foglio è già al suo detent dal primo fotogramma
+    // (M1b), ma la molla dei comandi ripartiva da zero: lo stato ricreato non sa quanto copre il foglio, che lo scrive dopo
+    // la composizione. Per ~400 ms crediti e comandi passavano sotto il foglio a metà. Il primo valore dopo un ripristino si
+    // legge al layout, dove il foglio l'ha già scritto, e la molla lo raggiunge senza correre; poi la molla di sempre.
+    val lift = remember(state, animatedLift) {
+      object : androidx.compose.runtime.State<androidx.compose.ui.unit.Dp> {
+        override val value: androidx.compose.ui.unit.Dp
+          get() {
+            val animated = animatedLift.value
+            return if (liftFromSheet) state.bottomObscured else animated
+          }
+      }
+    }
+    if (liftFromSheet) LaunchedEffect(state) {
+      // Il primo valore scritto dal foglio (nella composizione del ripristino) è arrivato alla molla: da qui la molla.
+      snapshotFlow { animatedLift.value == state.bottomObscured }.first { it }
+      liftFromSheet = false
+      state.restoredFromSave = false
+    }
     val aboveSheet = controls.placement == FluidMapControlsPlacement.AboveSheet
     // I crediti sotto il punto e i segnaposto (F8.26d): il vetro dei crediti non copre un grappolo che gli passa accanto,
     // come le etichette della mappa stanno sotto i segnaposto. I comandi restano sopra tutto.

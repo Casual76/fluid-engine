@@ -8,6 +8,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import dev.antigravity.fluidengine.viewer.FluidViewerDocument
@@ -19,7 +20,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
-import dev.antigravity.fluidengine.ui.fluid.FluidSelectionState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -91,8 +91,17 @@ internal class ArchiveSession(
   /** F8.33 · La pagina sta scegliendo le voci da estrarre. */
   var selecting by mutableStateOf(false)
     private set
-  /** F8.33 · Le voci scelte, per percorso (stabile fra un'apertura e l'altra dello stesso file). */
-  val selection = FluidSelectionState<String>()
+  /**
+   * F8.33 · Le voci scelte. R6-C1: per numero della voce nell'archivio, in un insieme di bit ([ArchiveChoice]), non più per
+   * percorso: «Seleziona tutto» è un passo solo e lo stato salvato della pagina resta piccolo anche a 10.000 voci.
+   */
+  var choice by mutableStateOf(ArchiveChoice.None)
+    private set
+  /**
+   * R6-C1 · Le righe dei file che la pagina mostra adesso (la scrive [ArchivePage]): quelle della cartella aperta col
+   * filtro scelto, o i risultati della ricerca. È il perimetro di «Seleziona tutto» ([selectAllScope]).
+   */
+  internal var shownItems: List<ArchiveItem> by mutableStateOf(emptyList(), referentialEqualityPolicy())
   private val extractor = ArchiveExtractor(request.source, reader, limits)
   private val operations = Mutex()
   private val resources = FluidGlassResources.get(request.context)
@@ -119,7 +128,9 @@ internal class ArchiveSession(
   private val canExtract: Boolean get() = canRead && index.tree.extractable.isNotEmpty() &&
     runCatching { ArchiveGuard.readable(index) }.isSuccess
   /** F8.33 · Le voci scelte che si possono estrarre, nell'ordine dell'archivio. */
-  val selectedItems: List<ArchiveItem> get() = index.tree.extractable.filter { selection.isSelected(it.path) }
+  val selectedItems: List<ArchiveItem> get() = choice.let { chosen -> index.tree.extractable.filter { it in chosen } }
+  /** R6-C1 · Quante voci sono scelte, senza scorrere l'elenco (la scelta contiene solo voci di [ArchiveTree.extractable]). */
+  val selectedCount: Int get() = choice.count
   val canUnlockHeaders: Boolean get() = index.protection == ArchiveProtection.SevenZipHeaders && SevenZipAes.available
   private val canRead: Boolean get() = !index.streamedZip && index.protection != ArchiveProtection.Rar &&
     (!index.sevenZipFallback || SevenZipAes.available)
@@ -178,6 +189,8 @@ internal class ArchiveSession(
       val updated = withContext(Dispatchers.IO) { operations.withLock { ArchiveGuard.sanitize(reader.index(value), limits) } }
       encoding = value
       index = updated
+      // R6-C1 · La scelta resta sulle stesse voci (lo stesso ordinale), ma solo su quelle che il nuovo elenco offre.
+      choice = choice.within(updated.tree)
       rowPreviews.evictAll()
       replacePassword(null)
     }
@@ -207,24 +220,41 @@ internal class ArchiveSession(
   }
 
   fun endSelection() {
-    selection.clear()
+    choice = ArchiveChoice.None
     selecting = false
   }
 
-  fun selectAll() { for (item in index.tree.extractable) selection.select(item.path) }
+  /**
+   * Le voci che «Seleziona tutto» prende. R6-C1, scelta di Alessio del 30/11: **quelle che si vedono**, come File di iOS:
+   * i file della cartella aperta col filtro scelto (o i risultati della ricerca), fra quelli che si estraggono; non più
+   * tutto l'archivio. Le voci scelte in altre cartelle restano scelte, e la riga in cima dice quante sono in tutto. Il
+   * perimetro sta in questa riga sola.
+   */
+  private fun selectAllScope(): List<ArchiveItem> = index.tree.let { tree -> shownItems.filter(tree::isExtractable) }
 
-  fun clearSelection() = selection.clear()
+  /** «Seleziona tutto»: le voci di [selectAllScope], in un passo solo (R6-C1). */
+  fun selectAll() { choice = choice.plus(selectAllScope()) }
+
+  /** «Deseleziona tutto»: toglie le stesse voci che «Seleziona tutto» prende. */
+  fun clearSelection() { choice = choice.minus(selectAllScope()) }
+
+  /** Vero se «Seleziona tutto» non sceglierebbe niente di più: il menu offre «Deseleziona tutto». */
+  val allSelected: Boolean get() = choice.let { chosen -> selectAllScope().let { all -> all.isNotEmpty() && all.all { it in chosen } } }
 
   /** Una voce si sceglie solo se si può estrarre (non un collegamento, non un nome doppio). */
-  fun canChoose(item: ArchiveItem): Boolean = selecting && index.tree.extractable.any { it.ordinal == item.ordinal }
+  fun canChoose(item: ArchiveItem): Boolean = selecting && index.tree.isExtractable(item)
 
-  fun toggle(item: ArchiveItem) { if (canChoose(item)) selection.toggle(item.path) }
+  fun toggle(item: ArchiveItem) { if (canChoose(item)) choice = choice.with(item, item !in choice) }
+
+  /** [item] è fra le voci scelte. */
+  fun isChosen(item: ArchiveItem): Boolean = item in choice
 
   /**
    * F8.33 · La pagina ricreata (il processo ucciso, la rotazione) rimette la selezione salvata, se il file è lo stesso:
-   * con un'altra impronta la lascia cadere e lo dice ([notice]). Vero se il file è lo stesso.
+   * con un'altra impronta la lascia cadere e lo dice ([notice]). Vero se il file è lo stesso. R6-C1: la selezione salvata
+   * è l'insieme di bit di [ArchiveChoice.words], legato all'impronta.
    */
-  fun restore(savedFingerprint: String?, paths: List<String>, wasSelecting: Boolean): Boolean {
+  fun restore(savedFingerprint: String?, words: LongArray?, wasSelecting: Boolean): Boolean {
     val before = savedFingerprint?.let(FluidArchiveFingerprint::decode)
     val now = fingerprint
     if (before != null && now != null && !before.matches(now)) {
@@ -233,9 +263,8 @@ internal class ArchiveSession(
       return false
     }
     if (wasSelecting && canSelect) {
-      val offered = index.tree.extractable.mapTo(HashSet()) { it.path }
       selecting = true
-      for (path in paths) if (path in offered) selection.select(path)
+      choice = (words?.let(ArchiveChoice::restore) ?: ArchiveChoice.None).within(index.tree)
     }
     return true
   }
@@ -296,6 +325,7 @@ internal class ArchiveSession(
           operations.withLock { ArchiveGuard.sanitize(SevenZipAes.unlock(request.source, index, checkNotNull(key), limits), limits) }
         }
         index = unlockedIndex
+        choice = choice.within(unlockedIndex.tree)
         rowPreviews.evictAll()
       }
       is ArchiveAction.Export -> export(key, action.paths)

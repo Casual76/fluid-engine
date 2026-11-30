@@ -9,6 +9,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
@@ -47,6 +48,23 @@ internal fun capsuleSafePadding(height: Dp, contentHeight: Dp): Dp =
   capsuleCurveInset(height.value, contentHeight.value).dp + FluidCapsuleCurveClearance
 
 /**
+ * Quanto stanno le lettere dentro la loro riga, in frazione dell'altezza di riga: la cima delle ascendenti della prima riga
+ * sta circa a un quarto dell'altezza di riga sotto la cima della riga (Inter, 17/23 sp e 34/46 sp: 0,24), e cosi' la linea
+ * di base dell'ultima dal fondo. Un po' meno, per stare dalla parte sicura. Per [capsuleWrappedPadding].
+ */
+internal const val FluidCapsuleGlyphInset: Float = 0.2f
+
+/**
+ * Il margine laterale che tiene fuori dalla curva le lettere di un'etichetta **su più righe** alta [contentHeight] (righe
+ * alte [line]) in una capsula alta [height] (R6, w4 opus 1): la curva all'altezza della cima delle lettere della prima riga
+ * e della base dell'ultima ([FluidCapsuleGlyphInset] dentro la riga), più [FluidCapsuleCurveClearance]. Non la riga intera,
+ * come per una riga sola ([capsuleSafePadding]): con più righe il testo è alto quasi quanto la capsula, e l'angolo della
+ * riga starebbe sempre sul raggio pieno. Pura, in qualunque unità (la distanza in più nella stessa).
+ */
+internal fun capsuleWrappedPadding(height: Float, contentHeight: Float, line: Float, clearance: Float): Float =
+  capsuleCurveInset(height, (contentHeight - 2f * FluidCapsuleGlyphInset * line).coerceAtLeast(0f)) + clearance
+
+/**
  * L'altezza di una riga di testo dello stile [style]: la sua altezza di riga, o 1,3 volte il corpo se non la dice. Per la
  * stima di [fluidCapsuleLabelPadding] prima della misura.
  */
@@ -70,10 +88,17 @@ internal fun Density.fluidTextLine(style: TextStyle): Dp {
  *   margine da 24 dp poteva dare.
  * - **La curva chiede di più** (un tasto alto con l'etichetta in fondo, [FluidButtonLabelPlacement.Below]): vince la curva.
  *
+ * - **L'etichetta va a capo** (R6, w4 opus 1): il margine non cede. Cedere serve a tenerla su una riga; a capo il testo
+ *   prende tutta la larghezza che gli si dà, e con il margine di una riga (circa 5 dp in un tasto da 48) la prima lettera
+ *   di ogni riga stava sulla curva, che a quell'altezza entra di 8–10 dp. Su più righe il margine è [comfortable], com'era
+ *   prima di R10-A, o quello che tiene la cima della prima riga e la base dell'ultima fuori dalla curva
+ *   ([capsuleWrappedPadding]) se è di più (il testo grande).
+ *
  * Il contenuto si misura una volta: [singleLine] è la sua altezza su una riga (l'icona e la riga del testo), che decide la
- * curva prima della misura. Se il contenuto viene più alto (un'etichetta su due righe), la curva si riconta con l'altezza
- * vera e il margine cresce dove c'è posto. Il contenuto sta al centro, in orizzontale e in verticale. [minHeight] è
- * l'altezza minima della capsula; [vertical] il margine sopra e sotto.
+ * curva prima della misura. Se su una riga non entra, le misure intrinseche dicono prima della misura se andrà a capo e
+ * quanto sarà alto. Se il contenuto viene più alto per altro (un'icona grande), la curva si riconta con l'altezza vera e il
+ * margine cresce dove c'è posto. Il contenuto sta al centro, in orizzontale e in verticale. [minHeight] è l'altezza minima
+ * della capsula; [vertical] il margine sopra e sotto.
  */
 internal fun Modifier.fluidCapsuleLabelPadding(
   comfortable: Dp,
@@ -89,9 +114,11 @@ internal fun Modifier.fluidCapsuleLabelPadding(
   var floor = ceil(capsuleCurveInset(estimatedHeight, estimate) + clearance).toInt()
   val comfy = max(comfortable.roundToPx(), floor)
   val bounded = constraints.hasBoundedWidth
+  val side = if (bounded) measurable.wrappedSide(constraints.maxWidth, floor, comfy, minH, v, estimate, clearance) else floor
+  floor = max(floor, side)
   val inner = Constraints(
     minWidth = 0,
-    maxWidth = if (bounded) (constraints.maxWidth - 2 * floor).coerceAtLeast(0) else Constraints.Infinity,
+    maxWidth = if (bounded) (constraints.maxWidth - 2 * side).coerceAtLeast(0) else Constraints.Infinity,
     minHeight = 0,
     maxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - 2 * v).coerceAtLeast(0) else Constraints.Infinity,
   )
@@ -108,4 +135,41 @@ internal fun Modifier.fluidCapsuleLabelPadding(
   layout(width, height) {
     placeable.place((width - placeable.width) / 2, (height - placeable.height) / 2)
   }
+}
+
+/**
+ * Il margine con cui misurare il contenuto di [fluidCapsuleLabelPadding] largo al più [maxWidth]: [floor] (quello di una
+ * riga) se il contenuto ci sta su una riga o prende i puntini; se andrà a capo, [comfy] o quello di
+ * [capsuleWrappedPadding], ricontato due volte perché un margine più largo può portare una riga in più. Lo dicono le misure
+ * intrinseche; un contenuto che non le sa dare (una `SubcomposeLayout` dell'app) resta col margine di una riga, com'era.
+ */
+private fun IntrinsicMeasurable.wrappedSide(
+  maxWidth: Int,
+  floor: Int,
+  comfy: Int,
+  minHeight: Int,
+  vertical: Int,
+  line: Float,
+  clearance: Float,
+): Int = try {
+  if (maxIntrinsicWidth(Constraints.Infinity) <= maxWidth - 2 * floor) {
+    floor
+  } else {
+    var side = floor
+    var tall = minIntrinsicHeight((maxWidth - 2 * comfy).coerceAtLeast(0))
+    if (tall > line + 1f) {
+      side = comfy
+      var rounds = 2
+      while (rounds-- > 0) {
+        val capsule = max(minHeight, tall + 2 * vertical).toFloat()
+        val need = ceil(capsuleWrappedPadding(capsule, tall.toFloat(), line, clearance)).toInt()
+        if (need <= side) break
+        side = need
+        tall = minIntrinsicHeight((maxWidth - 2 * side).coerceAtLeast(0))
+      }
+    }
+    side
+  }
+} catch (_: IllegalStateException) {
+  floor
 }

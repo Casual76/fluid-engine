@@ -413,6 +413,29 @@ class FluidAskAriaLogicTest {
     assertEquals(FluidAskAriaStage.Working, waiting.stage)
   }
 
+  @Test fun `trascinata in giù si rimpicciolisce oltre la soglia o con un colpo veloce`() {
+    // F9.16c, la scelta 3 di Alessio del 30 novembre. A densità 2: 64 dp di strada, 900 dp al secondo.
+    val travel = 128f
+    val fling = 1800f
+    // Sotto le due soglie torna su.
+    assertEquals(AskAriaPullEnd.Back, fluidAskAriaPullEnd(60f, 0f, travel, fling))
+    assertEquals(AskAriaPullEnd.Back, fluidAskAriaPullEnd(127f, 1000f, travel, fling))
+    // Oltre la strada, anche da ferma.
+    assertEquals(AskAriaPullEnd.Shrink, fluidAskAriaPullEnd(128f, 0f, travel, fling))
+    assertEquals(AskAriaPullEnd.Shrink, fluidAskAriaPullEnd(300f, 400f, travel, fling))
+    // Un colpo veloce in giù, anche con poca strada.
+    assertEquals(AskAriaPullEnd.Shrink, fluidAskAriaPullEnd(20f, 1800f, travel, fling))
+    // Un colpo verso l'alto la riporta su, anche da lontano: ci si è ripensato.
+    assertEquals(AskAriaPullEnd.Back, fluidAskAriaPullEnd(300f, -1800f, travel, fling))
+    assertEquals(AskAriaPullEnd.Shrink, fluidAskAriaPullEnd(300f, -400f, travel, fling))
+    // Non scesa non fa niente, nemmeno con un colpo.
+    assertEquals(AskAriaPullEnd.Back, fluidAskAriaPullEnd(0f, 5000f, travel, fling))
+    // Le misure: più del campo a una riga (un trascinamento voluto), e la velocità con cui si chiudono i fogli.
+    assertEquals(64f, FluidAskAriaDefaults.PullTravel.value)
+    assertEquals(900f, FluidAskAriaDefaults.PullVelocity.value)
+    assertTrue(FluidAskAriaDefaults.PullTravel > FluidAskAriaDefaults.FieldHeight)
+  }
+
   @Test fun `le parole hanno tutte la loro versione inglese`() {
     val italian = FluidAskAriaStrings()
     val english = FluidAskAriaStrings.english()

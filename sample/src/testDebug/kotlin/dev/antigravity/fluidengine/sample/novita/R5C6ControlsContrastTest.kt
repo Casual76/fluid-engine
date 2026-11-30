@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -46,6 +48,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidTitleCollapse
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.page.FluidSegmentedPager
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -337,6 +340,63 @@ class R5C6CalendarWeekdaysTest : R5C6Base() {
     assertTrue("intestazioni misurate: ${headers.size}", headers.size == 4)
     val weak = headers.filter { it.ratio < TextMin }
     assertTrue("intestazioni dei giorni sotto ${TextMin}:1:\n" + weak.joinToString("\n"), weak.isEmpty())
+  }
+
+  /**
+   * R6 · C4 (w4 sol 2): sopra «Foto chiara» e «Foto scura» il calendario sta su un pannello di vetro, e il grigio del tema,
+   * fatto per la pagina piatta, si confondeva con la foto: nelle catture di F8.35 «LUN» a 1,57:1 in chiaro sulla foto
+   * chiara, «VEN» a 2,34:1 in scuro sulla foto scura. Ogni lettera misurata nel suo riquadro di testo, in chiaro e in
+   * scuro, sulle due foto, nelle due scene del calendario: 4,5:1, come sulla pagina.
+   */
+  @Test fun sopraLeFotoLeIntestazioniSiLeggono() {
+    val rows = ArrayList<F8p28Reading>()
+    for (dark in listOf(false, true)) {
+      for (scene in listOf("calendario-giorni", "calendario-intervallo")) {
+        for (ground in listOf("Foto chiara", "Foto scura")) {
+          mountScene(scene, dark)
+          choose(ground)
+          val shot = capture()
+          val name = "$scene-${theme(dark)}-${ground.lowercase().replace(' ', '-')}"
+          save(shot, name)
+          for (letter in Weekdays) {
+            // Le lettere stanno sotto un `clearAndSetSemantics`: nell'albero non unito ci sono, coi loro riquadri.
+            val node = compose.onAllNodesWithText(letter, useUnmergedTree = true).fetchSemanticsNodes()
+              .single { it.boundsInWindow.width > 0f }
+            rows += measure(shot, node.boundsInWindow, name, theme(dark), 0, "intestazioni", letter, false)
+          }
+        }
+      }
+    }
+    report("calendario-foto.tsv", rows)
+    assertTrue("lettere misurate: ${rows.size}", rows.size == 2 * 2 * 2 * Weekdays.size)
+    val weak = rows.filter { it.ratio < TextMin }
+    assertTrue("intestazioni sopra le foto sotto ${TextMin}:1:\n" + weak.joinToString("\n"), weak.isEmpty())
+  }
+
+  /**
+   * La guardia dell'altra parte: sulla pagina piatta (lo sfondo «Pagina» delle scene) le lettere restano nel grigio del
+   * tema (`onSurfaceVariant` dell'engine, `#68686E` in chiaro e `#AAAAB2` in scuro), e intorno non c'è nessun velo.
+   */
+  @Test fun sullaPaginaLeIntestazioniRestanoComErano() {
+    val problems = ArrayList<String>()
+    for (dark in listOf(false, true)) {
+      mountScene("calendario-intervallo", dark)
+      val shot = capture()
+      val expected = if (dark) 0xFFAAAAB2.toInt() else 0xFF68686E.toInt()
+      for (letter in Weekdays) {
+        val node = compose.onAllNodesWithText(letter, useUnmergedTree = true).fetchSemanticsNodes()
+          .single { it.boundsInWindow.width > 0f }
+        val reading = measure(shot, node.boundsInWindow, "pagina", theme(dark), 0, "intestazioni", letter, false)
+        val ink = Color(expected).luminance()
+        if (abs(reading.ink - ink) > 0.03f) problems += "$letter ${theme(dark)}: inchiostro ${reading.ink}, il grigio del tema $ink"
+      }
+    }
+    assertTrue("sulla pagina le intestazioni sono cambiate:\n" + problems.joinToString("\n"), problems.isEmpty())
+  }
+
+  private companion object {
+    /** Le intestazioni di `Locale.ITALY`, da lunedì. */
+    val Weekdays = listOf("LUN", "MAR", "MER", "GIO", "VEN", "SAB", "DOM")
   }
 
   private fun dayCell(day: String): Rect = compose.onAllNodes(

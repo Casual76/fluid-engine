@@ -403,7 +403,9 @@ tastiera, il contatore e le frecce, l'area viva, la barra in alto ferma (i suoi 
 ## Il composer dentro il campo
 
 **Cosa fa.** Il campo con più righe (`message`, `note`, `assistant`) **cresce di riga in riga** fino a `maxLines`, poi il
-testo scorre dentro. È un pannello che cresce: il **bordo basso resta sopra la tastiera** e sale quello alto. Dentro il
+testo scorre dentro. È un pannello che cresce: il **bordo basso resta sopra la tastiera** e sale quello alto. I campi dei
+messaggi (`message`, `assistant`) hanno il vetro a **8 dp** dalla tastiera (F9.16c); la nota e la ricerca restano
+com'erano. Dentro il
 campo ci sono le parti del composer:
 - il **vassoio degli allegati** sopra il testo, che cresce verso l'alto e si richiude col bordo basso fermo;
 - lo **slot a sinistra** (il «+»);
@@ -810,6 +812,13 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
 - **Ferma, una frase sola** (F8.20b): «In pausa · 12,7 MB di 48 MB», «Aspetto il Wi-Fi · Rete a consumo», «Non riuscito ·
   Il server non risponde (503)», «Completato · 48 MB», che si tronca invece di accavallarsi (sul Tab S9 due testi affiancati
   si sovrapponevano); mentre corre, i numeri che scorrono e il passo che cede lo spazio.
+- **Mentre corre, solo pezzi interi** (R6): la riga sotto la barra resta nella sua colonna e non taglia mai un numero a
+  metà. È fatta di pezzi (il nome dell'operazione, i file, i byte, la velocità, il tempo che manca) e quando la colonna è
+  stretta (il telefono, il tasto «Annulla», una lingua lunga) cedono **interi**, in quest'ordine: il tempo che manca, la
+  velocità, i byte, il nome. Il numero principale (i file di un'operazione, i byte di uno scaricamento) resta; se nemmeno
+  lui ci sta, la percentuale. Prima, a 411 dp, un'estrazione scriveva i byte sotto «Annulla» e una compressione finiva
+  tagliata dalla card («… 312 MB di 1,5»); uno scaricamento tagliava il passo a metà parola. TalkBack dice sempre la riga
+  intera.
 - **Le operazioni sui file** (F8.33, E-12 di Pampa Archive): oltre allo scaricare e al caricare, **Copia, Sposta,
   Comprimi ed Estrai**, che un'app fa con una coda sua (`FluidTransferControls`) e mostra qui. Ognuna ha la sua icona
   (`fluidTransferIcon`: `ContentCopy`, `DriveFileMove`, `FolderZip`, `Unarchive`) e le sue parole scritte per intero, col

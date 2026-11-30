@@ -151,6 +151,8 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 ## `engine-map/map/FluidMapPostcard.kt`
 
 - `object FluidMapPostcardDefaults` — I numeri della cartolina.
+  - `val RetryMillis: List<Long>` — R6 C4b · Le attese prima dei nuovi tentativi quando la cartolina non arriva (il motore non la dà, la dà senza tessere o non risponde entro [SnapshotTimeoutMillis]): 1,5, 4, 10, 20 e 30 s, poi la cartolina resta col colore dello stile fino alla prossima volta che compare. Fino alla R6 il tentativo era uno solo: sul Tab S9 le cartoline di Firenze restavano vuote anche dopo che la mappa viva aveva caricato le strade.
+  - `const val SnapshotTimeoutMillis: Long` — R6 C4b · Quanto si aspetta una fotografia della mappa prima di darla per persa: 20 s.
   - `const val Zoom: Double` — Lo zoom di serie: un quartiere, come la mappa del pannello info di Foto. A occhio, 26/11/2026.
   - `val ViewerHeight: Dp` — L'altezza nel pannello info dei visori: 160 dp, la mappa di «Informazioni» di Foto in iOS 26. A occhio, 26/11/2026.
   - `val MinWidth: Dp` — La cartolina piu' stretta che tiene i crediti in vista: 80 dp. Li' «© OpenStreetMap» sta su una riga, sopra [CreditsMinFontSize]; piu' stretta non e' garantito (F8.26d). Vale a ogni grandezza del carattere di sistema (R3): le prove la tengono ferma a carattere 1, 1,3 e 2.

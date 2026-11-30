@@ -133,7 +133,6 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
-import dev.antigravity.fluidengine.ui.fluid.icons.ArrowUpward
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
@@ -159,6 +158,27 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.animate
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import dev.antigravity.fluidengine.ui.fluid.FluidSendKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import kotlin.math.abs
 
 // «Chiedi ad Aria», la superficie (F9.16): il modo di chiamare Aria da qualunque pagina e visore. Un componente solo,
 // che vive in una `Box` qualunque sopra la pagina (lo slot `overlay` di `FluidScreen`, la radice di un visore) e non
@@ -185,6 +205,9 @@ import kotlinx.coroutines.launch
  *   (passando una [FluidAskAriaTurn] con quell'identificatore) o non lo lascia ([FluidAskAriaState.release]) il campo
  *   non ne manda un altro. Una domanda nuova fa ripartire la superficie dalla pillola, anche se quella di prima stava
  *   scrivendo; gli aggiornamenti tardivi di quella di prima non contano.
+ * - **Trascinata in giù si rimpicciolisce.** La superficie segue il dito; lasciata oltre
+ *   [FluidAskAriaDefaults.PullTravel] (o con un colpo più veloce di [FluidAskAriaDefaults.PullVelocity]) rientra nella
+ *   goccia, se no torna su. La risposta lunga scorre per prima: il gesto comincia quando è in cima.
  * - **Invia è intero.** La riga di scrittura si misura per prima, coi suoi tasti da [FluidAskAriaDefaults.ActionSize];
  *   quello che Aria ha da dire prende lo spazio che resta e, se non basta, scorre dentro. La superficie non passa mai
  *   sopra la barra di stato.
@@ -542,6 +565,21 @@ private fun BoxScope.AskAriaDock(
   }
   Spacer(area.fillMaxHeight().width(1.dp).onSizeChanged { size -> state.squeeze(size.height < needed) })
 
+  // Il gesto «trascina in giù» (F9.16c): la superficie segue il dito e, lasciata oltre la soglia, si rimpicciolisce
+  // nella goccia come quando si tocca la pagina (la domanda resta, la tastiera scende).
+  val scope = rememberCoroutineScope()
+  val pull = remember { AskAriaPull(scope) }
+  val pullTravel = with(density) { FluidAskAriaDefaults.PullTravel.toPx() }
+  val pullFling = with(density) { FluidAskAriaDefaults.PullVelocity.toPx() }
+  SideEffect {
+    pull.travelPx = pullTravel
+    pull.flingPx = pullFling
+    pull.reduced = reduced
+    pull.onShrink = { state.onPageInteraction() }
+  }
+  // Riaperta prima di essere sparita del tutto: riparte dal suo posto, non da dove era stata lasciata.
+  LaunchedEffect(state.isOpen) { if (state.isOpen) pull.reset() }
+
   val kind = fluidAskAriaTray(stage, hasChips = tray != null, squeezed = state.squeezed, hasTurn = turn != null)
   // La goccia sopra il campo. Mentre la superficie se ne va resta com'era: non confluisce nel campo che sta sfumando.
   val lastPill = remember { booleanArrayOf(false) }
@@ -569,7 +607,10 @@ private fun BoxScope.AskAriaDock(
       // L'entrata è uno spostamento di layout e non la traslazione di uno strato: così i posti della Perla sanno dove
       // sono a ogni fotogramma, e il volo arriva dove la goccia è davvero (con lo strato il posto restava quello del
       // primo fotogramma, e all'arrivo c'era uno scatto di qualche dp). Con «Riduci movimento» il campo non si sposta.
-      .offset { IntOffset(0, if (reduced) 0 else ((1f - presence().coerceIn(0f, 1f)) * entry).roundToInt()) }
+      // Il trascinamento in giù sposta il contenitore intero, come l'entrata: il vetro e il contenuto restano insieme.
+      .offset {
+        IntOffset(0, (if (reduced) 0 else ((1f - presence().coerceIn(0f, 1f)) * entry).roundToInt()) + pull.offset.roundToInt())
+      }
       .graphicsLayer { alpha = (presence().coerceIn(0f, 1f) * 1.6f).coerceAtMost(1f) },
     animation = if (fused && state.fusing) FluidGlassAnimation.Default else FluidGlassAnimation.None,
   ) {
@@ -581,7 +622,7 @@ private fun BoxScope.AskAriaDock(
         if (fused) {
           if (pillShown) {
             // L'identità va scritta prima del vetro, nella stessa catena: è così che il piano sa chi confluisce in chi.
-            AskAriaPill(state, turn, onRetry, strings, reduced, Modifier.layoutId(AskAriaSlot.Pill)) {
+            AskAriaPill(state, turn, onRetry, strings, reduced, Modifier.layoutId(AskAriaSlot.Pill).askAriaPullDrag(pull)) {
               fluidGlassId(PillGlassId, ids).askAriaPillGlass(backdrop, tint)
             }
           }
@@ -593,7 +634,7 @@ private fun BoxScope.AskAriaDock(
             exit = fadeOut(tween(ReducedFadeMillis)),
           ) {
             FluidGlassNested {
-              FluidGlassContainer(animation = FluidGlassAnimation.None) {
+              FluidGlassContainer(modifier = Modifier.askAriaPullDrag(pull), animation = FluidGlassAnimation.None) {
                 AskAriaPill(state, turn, onRetry, strings, reduced, Modifier) { askAriaPillGlass(backdrop, tint) }
               }
             }
@@ -609,7 +650,7 @@ private fun BoxScope.AskAriaDock(
             exit = fadeOut(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeOut()),
           ) {
             Row(
-              Modifier.horizontalScroll(rememberScrollState()).padding(end = FluidAskAriaDefaults.SideMargin)
+              Modifier.askAriaPullDrag(pull).horizontalScroll(rememberScrollState()).padding(end = FluidAskAriaDefaults.SideMargin)
                 .semantics { contentDescription = strings.suggestions }.testTag(FluidAskAriaTags.Suggestions),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -620,13 +661,15 @@ private fun BoxScope.AskAriaDock(
             }
           }
         }
-        AskAriaField(state, turn, backdrop, tint, ids, kind, reduced, send, onStop, onRetry, onClose, onAdd, onVoice, onStopListening,
-          tray, details, onCopy, onContinue, strings, Modifier.layoutId(AskAriaSlot.Field))
-        // La Perla sopra il campo: una sola, sopra i vetri e non dentro. Nella pillola e in testa alla risposta sta qui.
+        AskAriaField(state, turn, backdrop, tint, ids, kind, reduced, pull, send, onStop, onRetry, onClose, onAdd, onVoice, onStopListening,
+          level, tray, details, onCopy, onContinue, strings, Modifier.layoutId(AskAriaSlot.Field))
+        // La Perla nella goccia sopra il campo sta **sopra** il vetro e non dentro: quando la goccia confluisce nel campo
+        // il suo vetro esce col suo contenuto, e la Perla non deve restarci come un'ombra. In testa alla risposta invece è
+        // contenuto del vetro del campo (vedi [AskAriaField]).
         val side = LocalFluidGlassAppearance.current
         SideEffect { state.dockSide = side }
         Box(Modifier.layoutId(AskAriaSlot.Mark).size(FluidAskAriaDefaults.MarkSize), contentAlignment = Alignment.Center) {
-          if (state.markPlace != AskAriaMarkPlace.Home && !state.flying) {
+          if (state.markPlace == AskAriaMarkPlace.Pill && !state.flying) {
             // In chat la frase accanto dice già lo stato: la Perla non lo ripete a TalkBack.
             state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
           }
@@ -661,15 +704,16 @@ private fun BoxScope.AskAriaDock(
       if (state.occupiedHeightPx != total) state.occupiedHeightPx = total
       layout(width, height) {
         val fieldTop = height - field.height
-        field.place(side, fieldTop)
+        // I pezzi che si possono trascinare si posano più su di quanto la superficie è scesa: chi ascolta il dito resta
+        // fermo nella finestra, e il loro vetro riscende di altrettanto (vedi [askAriaPullDrag]).
+        val pulled = pull.offset.roundToInt()
+        field.place(side, fieldTop - pulled)
         val rowBottom = fieldTop - gap
-        pill?.place(pillStart, rowBottom - pill.height)
-        chips?.place(suggestionsStart, rowBottom - (rowBox + chips.height) / 2)
-        // La Perla: nel tondo della goccia (sull'asse del «+») o nel centro dell'angolo del vetro, in testa alla risposta.
+        pill?.place(pillStart, rowBottom - pill.height - pulled)
+        chips?.place(suggestionsStart, rowBottom - (rowBox + chips.height) / 2 - pulled)
+        // La Perla nel tondo della goccia, sull'asse del «+».
         val markX = side + FluidAskAriaDefaults.FieldRadius.roundToPx() - markSize / 2
-        val markY = if (state.markPlace == AskAriaMarkPlace.Header) fieldTop + FluidAskAriaDefaults.FieldRadius.roundToPx() - markSize / 2
-        else rowBottom - (pill?.height ?: rowBox) / 2 - markSize / 2
-        mark.place(markX, markY)
+        mark.place(markX, rowBottom - (pill?.height ?: rowBox) / 2 - markSize / 2)
         marker.place(0, height - occupied)
       }
     }
@@ -678,6 +722,190 @@ private fun BoxScope.AskAriaDock(
 
 /** Di quanto sale il campo entrando, quando non lo porta la tastiera. */
 private val DockEntry = 28.dp
+
+/**
+ * Il trascinamento in giù della superficie (F9.16c, scelta di Alessio del 30 novembre 2026): **la superficie segue il
+ * dito**; lasciata oltre la soglia si rimpicciolisce nella goccia, sotto torna su con la molla dei fogli
+ * ([fluidAskAriaPullEnd]). Si prende dal vetro: il campo, la goccia, i suggerimenti ([askAriaPullDrag]).
+ *
+ * - **Non ruba lo scorrimento.** Dentro una zona che scorre ([askAriaPullZone]: la risposta lunga, una bozza di molte
+ *   righe) il gesto è della zona finché ha da scorrere indietro; quando è in cima e il dito scende ancora, quello che
+ *   lei non usa passa alla superficie ([connection]) e da lì in poi il gesto è della superficie. Dalla testa della
+ *   risposta, che non scorre, si trascina sempre.
+ * - **Non ruba i gesti di sistema.** È solo verticale e solo in giù, parte dal vetro e non dichiara zone escluse: il
+ *   gesto «indietro» dai bordi e quello dal fondo restano del sistema. Se il sistema si prende il dito a metà, la
+ *   superficie torna al suo posto.
+ *
+ * Lo spostamento è uno stato semplice e non un `Animatable`: deve arrivare nello stesso fotogramma del dito.
+ * L'animazione serve solo per tornare a posto.
+ */
+@Stable
+private class AskAriaPull(private val scope: CoroutineScope) {
+  /** Di quanto la superficie è scesa sotto il suo posto, in px. */
+  var offset by mutableFloatStateOf(0f)
+    private set
+
+  // Scritti a ogni composizione: le soglie in px, «Riduci movimento», e che cosa vuol dire rimpicciolirsi.
+  var travelPx = 0f
+  var flingPx = 0f
+  var reduced = false
+  var onShrink: () -> Unit = {}
+
+  /** Le zone che scorrono in verticale dentro la superficie. */
+  val zones = ArrayList<AskAriaPullZone>()
+
+  private var settling: Job? = null
+
+  /** Il dito sposta la superficie di [delta] px (in giù positivo), mai sopra il suo posto. Restituisce quanto ne ha usato. */
+  fun dragBy(delta: Float): Float {
+    settling?.cancel()
+    val before = offset
+    offset = (before + delta).coerceAtLeast(0f)
+    return offset - before
+  }
+
+  /**
+   * Vero se un trascinamento in giù partito da [at] (coordinate della radice) è della superficie: non lo è dentro una
+   * zona che ha ancora da scorrere indietro.
+   */
+  fun free(at: Offset): Boolean = zones.none { zone -> zone.keeps() && zone.bounds()?.contains(at) == true }
+
+  /** Il dito la lascia con [velocity] px al secondo. Rimpicciolita resta dov'è mentre sfuma: la rimette a posto [reset]. */
+  fun release(velocity: Float) {
+    if (offset <= 0f) return
+    when (fluidAskAriaPullEnd(offset, velocity, travelPx, flingPx)) {
+      AskAriaPullEnd.Shrink -> {
+        settling?.cancel()
+        onShrink()
+      }
+      AskAriaPullEnd.Back -> settle(velocity)
+    }
+  }
+
+  /** Torna al suo posto: con la molla dei fogli, o subito con «Riduci movimento». */
+  fun settle(velocity: Float = 0f) {
+    settling?.cancel()
+    if (offset <= 0f) return
+    if (reduced) {
+      offset = 0f
+      return
+    }
+    settling = scope.launch {
+      animate(offset, 0f, initialVelocity = velocity, animationSpec = FluidMotion.SheetSettle) { value, _ ->
+        offset = value.coerceAtLeast(0f)
+      }
+    }
+  }
+
+  fun reset() {
+    settling?.cancel()
+    offset = 0f
+  }
+
+  /**
+   * Quello che una zona che scorre lascia alla superficie: è arrivata in cima e il dito scende ancora. È il passaggio
+   * di mano: dal fotogramma dopo la superficie è scesa, e il gesto lo tiene [askAriaPullDrag].
+   */
+  val connection = object : NestedScrollConnection {
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+      // Solo il dito, mai lo slancio di uno scorrimento: una risposta lanciata verso la cima non trascina la superficie.
+      if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+      return Offset(0f, dragBy(available.y))
+    }
+  }
+}
+
+/** Una zona della superficie che scorre in verticale: finché [keeps] è vero, un trascinamento partito lì dentro è suo. */
+private class AskAriaPullZone(val bounds: () -> Rect?, val keeps: () -> Boolean)
+
+/** Dichiara questo pezzo come zona che scorre: [keeps] dice se adesso ha da scorrere indietro (non è in cima). */
+@Composable
+private fun Modifier.askAriaPullZone(pull: AskAriaPull, keeps: () -> Boolean): Modifier {
+  val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  val currentKeeps by rememberUpdatedState(keeps)
+  DisposableEffect(pull) {
+    val zone = AskAriaPullZone({ coordinates[0]?.takeIf { it.isAttached }?.boundsInRoot() }, { currentKeeps() })
+    pull.zones += zone
+    onDispose { pull.zones -= zone }
+  }
+  return onPlaced { coordinates[0] = it }
+}
+
+/**
+ * Il trascinamento in giù preso da un pezzo della superficie: il campo, la goccia, i suggerimenti.
+ *
+ * **Chi ascolta il dito resta fermo nella finestra.** Un nodo che segue il dito esattamente non lo vede più muoversi
+ * (nelle sue coordinate la posizione non cambia), e Compose non gli consegna quell'evento: con `Modifier.draggable` sul
+ * pezzo la superficie seguiva il dito a metà, e leggendo il dito nelle coordinate della radice a scatti, un evento
+ * saltato ogni tre. Per questo il modificatore fa due cose, in quest'ordine: **ascolta**, e poi **riabbassa** quello che
+ * viene dopo di lui (il vetro, il contenuto) di quanto la superficie è scesa. Il contenitore scende, chi lo posa mette il
+ * pezzo più su di altrettanto ([AskAriaDock]), e il pezzo riscende: il vetro e il contenuto restano fermi nel
+ * contenitore (nessun viaggio del piano), chi ascolta resta fermo nella finestra. Va quindi scritto **prima** del vetro.
+ *
+ * Il dito si guarda **prima dei figli** (il passaggio iniziale): così il gesto parte anche da sopra un tasto, e mentre la
+ * superficie è scesa la risposta sotto il dito non scorre.
+ */
+@Composable
+private fun Modifier.askAriaPullDrag(pull: AskAriaPull): Modifier {
+  val coordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+  return this.onPlaced { coordinates[0] = it }.pointerInput(pull) {
+    val slop = viewConfiguration.touchSlop
+    val tracker = VelocityTracker()
+    awaitEachGesture {
+      fun root(change: PointerInputChange): Offset =
+        coordinates[0]?.takeIf { it.isAttached }?.localToRoot(change.position) ?: change.position
+      val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+      val start = root(down)
+      var last = start.y
+      var mine = false
+      var sideways = false
+      var lifted = false
+      tracker.resetTracking()
+      tracker.addPosition(down.uptimeMillis, start)
+      try {
+        while (true) {
+          val event = awaitPointerEvent(PointerEventPass.Initial)
+          val change = event.changes.firstOrNull { it.id == down.id } ?: break
+          val at = root(change)
+          tracker.addPosition(change.uptimeMillis, at)
+          if (!change.pressed) {
+            // Lasciata: vale anche per quello che lo scorrimento della risposta le ha passato all'ultimo momento.
+            lifted = true
+            if (mine) pull.dragBy(at.y - last)
+            if (pull.offset > 0f) pull.release(tracker.calculateVelocity().y)
+            break
+          }
+          val step = at.y - last
+          last = at.y
+          if (!mine && !sideways) {
+            val dx = at.x - start.x
+            val dy = at.y - start.y
+            when {
+              // Già scesa (sta tornando su, o la risposta le ha appena passato il gesto): la si riprende al volo.
+              pull.offset > 0f -> mine = true
+              // Un gesto di lato (la fila dei suggerimenti, il gesto «indietro» dal bordo): non è suo.
+              abs(dx) > slop && abs(dx) >= abs(dy) -> sideways = true
+              dy > slop && pull.free(start) -> {
+                mine = true
+                // Lo scarto del tocco non si recupera: la superficie parte da ferma.
+                pull.dragBy(dy - slop)
+                change.consume()
+                continue
+              }
+            }
+          }
+          if (mine) {
+            pull.dragBy(step)
+            change.consume()
+          }
+        }
+      } finally {
+        // Il gesto tolto a metà (il sistema si è preso il dito, il pezzo è uscito dalla composizione): non resta a metà.
+        if (!lifted && mine) pull.settle()
+      }
+    }
+  }.offset { IntOffset(0, pull.offset.roundToInt()) }
+}
 
 /** Lo spazio fra il bersaglio della goccia (48 dp, col tondo da 40 al centro) e il campo: col margine del bersaglio fa 6 dp. */
 private val AboveFieldGap = FluidAskAriaDefaults.PillGap - (FluidAskAriaDefaults.PillTarget - FluidAskAriaDefaults.PillHeight) / 2
@@ -766,54 +994,70 @@ private fun AskAriaPill(
 @Composable
 private fun AskAriaField(
   state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, tint: GlassTint, ids: FluidGlassNamespace,
-  kind: AskAriaTray, reduced: Boolean, send: (String) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit,
-  onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, tray: (@Composable RowScope.() -> Unit)?,
-  details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?, onContinue: (() -> Unit)?,
-  strings: FluidAskAriaStrings, modifier: Modifier,
+  kind: AskAriaTray, reduced: Boolean, pull: AskAriaPull, send: (String) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit,
+  onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
+  tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
+  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, modifier: Modifier,
 ) {
   // Con del testo da leggere il campo è un pannello, e come i pannelli con del testo scurisce in continuo (F3.2e);
   // vuoto è una capsula, che gira.
   val reading = kind == AskAriaTray.Brief || kind == AskAriaTray.Open
   val largeText = LocalDensity.current.fontScale > 1.2f
   val openMax = if (largeText) Dp.Unspecified else (LocalConfiguration.current.screenHeightDp * FluidAskAriaDefaults.OpenMaxFraction).dp
-  Column(
+  Box(
     modifier
+      // Il gesto «trascina in giù»: chi ascolta il dito sta prima del vetro, fermo nella finestra (vedi [askAriaPullDrag]).
+      .askAriaPullDrag(pull)
       .fluidGlassId(FieldGlassId, ids)
       .fluidGlassPanel(backdrop = backdrop, tint = tint, shape = AskAriaFieldShape, role = FluidAssistantSurface.Composer.role, large = reading)
       .clip(AskAriaFieldShape)
-      .testTag(FluidAskAriaTags.Glass),
+      .testTag(FluidAskAriaTags.Glass)
+      // Quello che la risposta che scorre lascia alla superficie, quando è in cima.
+      .nestedScroll(pull.connection),
   ) {
-    val column = this
-    FluidAssistantPanelContent {
-      with(column) {
-        AnimatedContent(
-          targetState = kind,
-          modifier = Modifier.weight(1f, fill = false).then(if (openMax.isSpSpecified) Modifier.heightIn(max = openMax) else Modifier),
-          transitionSpec = {
-            if (reduced) {
-              (fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))) using SizeTransform(clip = false) { _, _ -> snap() }
-            } else {
-              // Il contenuto arriva dopo la forma: prima cresce il vetro, poi compaiono le parole. Mentre la goccia entra
-              // nel campo o ne esce la misura cambia subito e la forma la porta il vetro, in un viaggio solo col suo.
-              (fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))) using
-                SizeTransform(clip = false) { _, _ -> if (state.fusing) snap() else FluidMotion.standard() }
+    Column(Modifier.fillMaxWidth()) {
+      val column = this
+      FluidAssistantPanelContent {
+        with(column) {
+          AnimatedContent(
+            targetState = kind,
+            modifier = Modifier.weight(1f, fill = false).then(if (openMax.isSpSpecified) Modifier.heightIn(max = openMax) else Modifier),
+            transitionSpec = {
+              if (reduced) {
+                (fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))) using SizeTransform(clip = false) { _, _ -> snap() }
+              } else {
+                // Il contenuto arriva dopo la forma: prima cresce il vetro, poi compaiono le parole. Mentre la goccia entra
+                // nel campo o ne esce la misura cambia subito e la forma la porta il vetro, in un viaggio solo col suo.
+                (fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))) using
+                  SizeTransform(clip = false) { _, _ -> if (state.fusing) snap() else FluidMotion.standard() }
+              }
+            },
+            contentAlignment = Alignment.TopStart,
+            label = "ask aria tray",
+          ) { shown ->
+            when (shown) {
+              AskAriaTray.None -> Spacer(Modifier.fillMaxWidth())
+              AskAriaTray.Chips -> Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = TrayInset, end = TrayInset, top = TrayInset),
+                horizontalArrangement = Arrangement.spacedBy(TrayInset),
+                verticalAlignment = Alignment.CenterVertically,
+              ) { tray?.invoke(this) }
+              AskAriaTray.Brief -> AskAriaBrief(state, turn, strings)
+              AskAriaTray.Open -> AskAriaOpen(state, turn, backdrop, reduced, pull, onRetry, onClose, details, onCopy, onContinue, strings)
             }
-          },
-          contentAlignment = Alignment.TopStart,
-          label = "ask aria tray",
-        ) { shown ->
-          when (shown) {
-            AskAriaTray.None -> Spacer(Modifier.fillMaxWidth())
-            AskAriaTray.Chips -> Row(
-              Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = TrayInset, end = TrayInset, top = TrayInset),
-              horizontalArrangement = Arrangement.spacedBy(TrayInset),
-              verticalAlignment = Alignment.CenterVertically,
-            ) { tray?.invoke(this) }
-            AskAriaTray.Brief -> AskAriaBrief(state, turn, strings)
-            AskAriaTray.Open -> AskAriaOpen(state, turn, backdrop, reduced, onRetry, onClose, details, onCopy, onContinue, strings)
           }
+          AskAriaInputRow(state, turn, reduced, pull, send, onStop, onAdd, onVoice, onStopListening, strings)
         }
-        AskAriaInputRow(state, turn, reduced, send, onStop, onAdd, onVoice, onStopListening, strings)
+      }
+    }
+    // La Perla in testa alla risposta: **contenuto del vetro del campo**, fuori dai contenuti che si danno il cambio (mai
+    // due). Il vetro e il suo contenuto li disegna il piano, un fotogramma dopo la misura o con la sua molla: posata sopra
+    // i vetri, mentre la risposta cresceva la Perla sporgeva per un attimo dal bordo (visto sul tablet, R12). Qui dentro
+    // sale col vetro, nello stesso fotogramma.
+    if (state.markPlace == AskAriaMarkPlace.Header && !state.flying) {
+      Box(Modifier.padding(start = HeaderInset, top = HeaderInset).size(FluidAskAriaDefaults.MarkSize), contentAlignment = Alignment.Center) {
+        // In chat la domanda accanto dice già di chi è la risposta: la Perla non ripete lo stato a TalkBack.
+        state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
       }
     }
   }
@@ -877,8 +1121,9 @@ private fun askAriaUncertainInk(): Color = if (GlassDefaults.isDarkSurface()) Co
  */
 @Composable
 private fun AskAriaOpen(
-  state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, reduced: Boolean, onRetry: (() -> Unit)?,
-  onClose: () -> Unit, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?, onContinue: (() -> Unit)?,
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, backdrop: GlassBackdropState, reduced: Boolean, pull: AskAriaPull,
+  onRetry: (() -> Unit)?, onClose: () -> Unit, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
+  onContinue: (() -> Unit)?,
   strings: FluidAskAriaStrings,
 ) {
   val t = turn ?: return
@@ -906,7 +1151,8 @@ private fun AskAriaOpen(
     // Mentre scrive si segue la fine, ma solo se ci si era: chi risale a rileggere resta dov'è.
     FluidFollowAnswer(scroll, following = t.writing)
     Column(
-      Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(horizontal = 20.dp)
+      // Il gesto «trascina in giù» non ruba lo scorrimento: finché la risposta non è in cima, qui dentro è suo.
+      Modifier.weight(1f, fill = false).askAriaPullZone(pull) { scroll.value > 0 }.verticalScroll(scroll).padding(horizontal = 20.dp)
         .then(if (reduced) Modifier else Modifier.animateContentSize(FluidMotion.standard())),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1012,6 +1258,9 @@ private fun AskAriaPampaiChip(backdrop: GlassBackdropState, strings: FluidAskAri
 /** Che cosa mostra il tasto a destra del campo. */
 private enum class AskAriaKey { Voice, Send, Stop, StopListening, None }
 
+/** Quante righe mostra il campo prima di scorrere dentro. */
+private const val DraftLines = 6
+
 /** Per quanto, dopo un invio, un tocco su «Ferma» non conta: il secondo tocco di un doppio tocco su «Invia». */
 private const val SendGuardMillis = 400L
 
@@ -1022,7 +1271,7 @@ private const val SendGuardMillis = 400L
  */
 @Composable
 private fun AskAriaInputRow(
-  state: FluidAskAriaState, turn: FluidAskAriaTurn?, reduced: Boolean, send: (String) -> Unit, onStop: () -> Unit,
+  state: FluidAskAriaState, turn: FluidAskAriaTurn?, reduced: Boolean, pull: AskAriaPull, send: (String) -> Unit, onStop: () -> Unit,
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, strings: FluidAskAriaStrings,
 ) {
   val scheme = MaterialTheme.colorScheme
@@ -1075,6 +1324,8 @@ private fun AskAriaInputRow(
     else -> AskAriaKey.None
   }
   val prompt = if (turn != null) strings.placeholderAgain else strings.placeholder
+  // Una bozza con più righe di quante il campo ne mostra scorre dentro il campo: lì il trascinamento è suo.
+  var draftScrolls by remember { mutableStateOf(false) }
   Row(Modifier.fillMaxWidth().heightIn(min = line.row), verticalAlignment = Alignment.Bottom) {
     if (onAdd != null) {
       Box(Modifier.width(FluidAskAriaDefaults.ActionInset + FluidAskAriaDefaults.ActionSize).height(line.row)
@@ -1091,12 +1342,14 @@ private fun AskAriaInputRow(
       BasicTextField(
         value = state.draft,
         onValueChange = { state.draft = it },
-        maxLines = 6,
+        maxLines = DraftLines,
+        onTextLayout = { draftScrolls = it.lineCount > DraftLines },
         textStyle = style.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
         keyboardActions = KeyboardActions(onSend = { sendHere(state.draft) }),
-        modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) state.focusField() }
+        modifier = Modifier.fillMaxWidth().askAriaPullZone(pull) { draftScrolls }
+          .focusRequester(focus).onFocusChanged { if (it.isFocused) state.focusField() }
           .semantics { contentDescription = prompt }.testTag(FluidAskAriaTags.Field),
       )
     }
@@ -1117,12 +1370,12 @@ private fun AskAriaInputRow(
         label = "ask aria key",
       ) { face ->
         when (face) {
-          AskAriaKey.Send -> Box(
-            Modifier.requiredSize(FluidAskAriaDefaults.ActionSize).clip(CircleShape).background(scheme.primary)
-              .fluidPressable(onClick = { sendHere(state.draft) }, role = Role.Button)
-              .semantics { contentDescription = strings.send }.testTag(FluidAskAriaTags.Send),
-            contentAlignment = Alignment.Center,
-          ) { FluidIcon(FluidIcons.ArrowUpward, null, tint = scheme.onPrimary, size = 24.dp) }
+          // «Invia» è il tasto di tutto il sistema (F9.16c, scelta di Alessio del 30 novembre 2026): il disco di vetro
+          // tinto del campo dei messaggi di PampAI, da 44 dp. Prima era un disco pieno d'accento, solo qui.
+          AskAriaKey.Send -> FluidSendKey(
+            strings.send, onClick = { sendHere(state.draft) },
+            modifier = Modifier.requiredSize(FluidAskAriaDefaults.ActionSize).testTag(FluidAskAriaTags.Send),
+          )
           AskAriaKey.Stop -> FluidCapsuleAction(
             FluidIcons.Filled.Stop, strings.stop,
             // Un invio che aspetta ancora l'app si chiude qui (una sua risposta tardiva non conterà); poi lo ferma l'app.

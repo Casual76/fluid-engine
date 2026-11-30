@@ -314,7 +314,8 @@ internal fun F9p12ChatScene(onBack: () -> Unit) {
       onManual = { guide = null },
       glass = false,
       dictation = "Whisper Large v3 · OpenRouter",
+      // R6-C2: nel foglio la scelta mette da se' i margini, la barra di sistema, lo scorrimento e i tasti fermi.
+      inSheet = true,
     )
-    Spacer(Modifier.height(16.dp))
   }
 }

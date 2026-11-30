@@ -469,3 +469,14 @@ mai scelto. `AiSettingsStore.applyModelStyle(choice, catalogues, providers)` scr
 e il router di serie di Groq non si salvano (come la verifica), il profondo si salva sempre (anche quando e' la chat, perche' il riallineamento non lo
 cambi). Poi il ragionamento dello stile e la scelta. `setModelStyle(choice)` salva solo la scelta. Dopo la verifica di una chiave nuova, se la persona
 aveva gia' scelto, l'app riapplica lo stile: la verifica sceglie i modelli di serie. Prove: `AiModelStylesTest`.
+
+**«Solo modelli gratuiti» vale nella richiesta** (R6-C2, review R6 W2 Sol 1). Il piano sceglie fra i gratuiti, e senza nessun gratuito utilizzabile
+nel catalogo non ripiega sul flash a pagamento (`AiDefaults.OPENROUTER_CHAT_FALLBACK`): la chat del piano e' `null`. Ma il piano non basta, perche' le
+scelte salvate prima restano. Per questo `ProviderFactory.build` applica il limite a ogni domanda (`AiFreeOnly.limit`): su OpenRouter con l'interruttore
+acceso la chat, il profondo, il router e **le riserve** (`openRouterFallbacks`, che OpenRouter prova da solo quando il gratuito e' al limite) sono solo
+gratuiti (`AiFreeOnly.isFree`: `:free`, il router dei gratuiti, o i prezzi a zero del catalogo). Un modello salvato a pagamento lascia il posto a quello
+dello stile; il profondo e il router, senza un gratuito, li fa la chat; le riserve a pagamento restano salvate ma non partono (spento l'interruttore
+tornano). Senza catalogo la chat di serie e' `openrouter/free`. **Senza nessun gratuito utilizzabile la domanda non parte**: finisce come al tetto del
+giorno dei gratuiti (`AiError.RateLimited` con `freeModelCap`, l'attesa fino a mezzanotte UTC), quello che l'interruttore promette; con un altro servizio
+verificato l'orchestratore passa a lui come per un 429. `forVerification` resta senza limite (legge catalogo e crediti, non fa domande).
+Prove: `R6c2FreeOnlyTest`.

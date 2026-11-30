@@ -120,7 +120,8 @@ class FluidMapPhoneFixesTest {
   fun `sul tablet i tasti della scheda restano con l'etichetta accanto all'icona`() {
     show { Box(Modifier.requiredWidth(700.dp)) { FluidMapPlaceCard(FluidMapPlace("Duomo", duomo), onDirections = {}) } }
     val button = compose.onNodeWithTag(FluidMapPlaceTags.Directions).fetchSemanticsNode().boundsInRoot
-    assertTrue("basso ${button.height}", button.height < 50f * 2.625f)
+    // Accanto all'icona, non sotto (sotto il tasto e' alto almeno 56 dp). Dalla R6 C4b il tasto medio e' 48 dp come il vetro (144 px: la soglia di prima, 131, era tarata sui 42 dp).
+    assertTrue("basso ${button.height}", button.height < 55.5f * 2.625f)
     assertEquals(1, layoutOf("Indicazioni").lineCount)
   }
 

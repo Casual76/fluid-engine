@@ -125,10 +125,22 @@ data class FluidPagesPresetStrings(
   /** F8.31 · La selezione del testo ([FluidPageText]) e la copia. */
   val copy: String = "Copia",
   val selectAll: String = "Seleziona tutto",
+  /**
+   * Il nome delle due maniglie di prima. R6: le maniglie sono quelle di «Leggi testo», disegnate e senza un nome per
+   * TalkBack (che ha il testo della pagina e «Copia il testo della pagina»); restano per compatibilità e non si usano.
+   */
   val selectionStart: String = "Inizio della selezione",
   val selectionEnd: String = "Fine della selezione",
   val copyPageText: String = "Copia il testo della pagina",
   val copyText: String = "Copia il testo",
+  /** R6 · «Copia il testo» su un documento senza testo (una scansione): lo dice, invece di non fare niente. */
+  val copyTextNone: String = "Questo documento non ha testo da copiare.",
+  /** R6 · «Copia il testo» oltre i 200.000 caratteri: copia fin lì e dice fino a che pagina (da 1, di `count`). */
+  val copyTextTruncated: (page: Int, count: Int) -> String = { page, count ->
+    "Il testo è troppo lungo: copiato fino a pagina $page di $count."
+  },
+  /** R6 · «Condividi» del menu della selezione (quello di «Leggi testo»): il testo scelto alle altre app. */
+  val share: String = "Condividi",
 )
 
 /**
@@ -170,6 +182,8 @@ fun FluidPagesPreset(
     val resumeAt = remember(resume) { resume?.position?.takeIf { it.page in 0 until count } }
     val pages = rememberLazyListState(initialFirstVisibleItemIndex = resumeAt?.page ?: 0)
     val horizontal = rememberScrollState()
+    // R6: lo scorrimento della colonna, che il menu della selezione (nel livello dello schermo del visore) segue.
+    val viewport = remember(pages, horizontal) { ViewerViewport(pages, horizontal) }
     val info = LocalViewerInfo.current
     val type = info?.file?.name?.substringAfterLast('.', "")?.lowercase()
     val slides = type in setOf("pptx", "odp")
@@ -257,6 +271,7 @@ fun FluidPagesPreset(
     LaunchedEffect(active) { if (!active) selection.clear() }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
+    val notice = rememberViewerNotice(info?.file?.name)
     ViewerPresetToolbar {
       if (searchPages != null && finding) search(FluidSearchSpec.findInPage(query, { query = it },
         FluidSearchNavigation(cursor, hits.size,
@@ -286,8 +301,15 @@ fun FluidPagesPreset(
           if (textSource != null) add(FluidContextAction(strings.copyText) {
             scope.launch {
               try {
-                textSource.documentText(count, FluidTextPresetDefaults.CopyTextMaxChars)?.takeIf { it.isNotEmpty() }
-                  ?.let { clipboard.setText(AnnotatedString(it)) }
+                val document = textSource.documentText(count, FluidTextPresetDefaults.CopyTextMaxChars)
+                // R6 (review W1, difetto 6): mai un tocco che non fa niente senza dirlo. Un PDF scansito non ha testo da
+                // copiare; uno lungo copia i primi 200.000 caratteri (il tetto degli appunti) e dice fino a che pagina.
+                if (document.text.isEmpty()) {
+                  notice(strings.copyTextNone)
+                } else {
+                  clipboard.setText(AnnotatedString(document.text))
+                  if (document.truncated) notice(strings.copyTextTruncated(document.page, count))
+                }
               } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
             }
           })
@@ -362,6 +384,14 @@ fun FluidPagesPreset(
             selectedPage = page
           }
         }
+        // R6 (review W1, difetto 7): le capacità delle pagine sono un oggetto solo per il documento, e nessuno se la sorgente
+        // non ha né testo né collegamenti (il PDF di serie, Office). Un oggetto nuovo a ogni composizione rifaceva ogni
+        // pagina in vista a ogni pagina che entrava in cima durante uno scorrimento; prima della F8.31 si saltavano.
+        val currentGoTo by rememberUpdatedState(goTo)
+        val features = remember(textSource, linkSource, selection, count, viewport) {
+          if (textSource == null && linkSource == null) null
+          else ViewerPageFeatures(textSource, linkSource, selection, count, viewport) { page, top -> currentGoTo(page, top) }
+        }
         LaunchedEffect(match, pixelWidth) {
           if (match != null) {
             val bounds = match.bounds.firstOrNull()
@@ -413,10 +443,13 @@ fun FluidPagesPreset(
           ) {
             items(count) { index ->
               val onScreen by remember(pages, index) { derivedStateOf { viewerPageOnScreen(pages, index) } }
+              // R6: la prima pagina in vista si legge solo durante l'entrata dalla miniatura; letta sempre, ogni pagina in
+              // vista si ricomponeva a ogni pagina che passava in cima.
               ViewerPage(cache, index, pixelWidth, preview, false, strings, strings.page(index + 1, count),
-                match?.takeIf { finding && it.page == index }, entrance = entrance.takeIf { index == pages.firstVisibleItemIndex },
+                match?.takeIf { finding && it.page == index },
+                entrance = if (entrance != null && index == pages.firstVisibleItemIndex) entrance else null,
                 onScreen = onScreen, signals = pageSignals, overlays = cache.overlays, settled = !preview && active,
-                features = ViewerPageFeatures(textSource, linkSource, selection, count, goTo))
+                features = features)
             }
           }
         }

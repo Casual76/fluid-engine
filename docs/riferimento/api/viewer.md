@@ -266,6 +266,10 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `fun FluidViewerDocument.officeInfo(): FluidViewerInfo` — Metadata for FluidViewerInfoProvider. Read it inside composition to follow progressive pagination.
 
+## `engine-viewer-pdf/viewer/pdf/FluidPdfAriaText.kt`
+
+- `class FluidPdfAriaText : FluidPdfTextProvider` — R6-C2 · **Il testo vero dei PDF per Aria** (l'aggancio di F9.13 a F8.31, § 13 del rapporto di F9.13): il fornitore che `FluidViewerText.pdf` trova da solo, perche' `engine-viewer-pdf` lo dichiara in `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`.
+
 ## `engine-viewer-pdf/viewer/pdf/FluidPdfDocument.kt`
 
 - `class FluidPdfDocument private constructor(context: Context, private val session: PdfSession, initial: PdfSession.Opened, private val source: Closeable?) : FluidPageSource, FluidPagePassword, FluidPageOutline, FluidPageLinks, FluidPageText, FluidPageTextSearch, Closeable` — F8.31 · Un PDF aperto con PDFium **in un processo isolato**: le pagine per il preset (coi moduli e le annotazioni come il documento li disegna, in sola lettura) e le capacità che il preset riconosce da sé:
@@ -632,7 +636,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `interface FluidPdfTextSource : java.io.Closeable` — Il testo di un PDF pagina per pagina (da 1), da chi lo sa: il testo vero del PDF (F8.31, `engine-viewer-pdf`) o le pagine lette con «Leggi testo» (OCR, `engine-viewer-ocr`). Null per una pagina senza testo. [close] lascia il documento.
   - `val pageCount: Int`
   - `suspend fun pageText(page: Int): String?`
-- `interface FluidPdfTextProvider` — **L'aggancio del testo vero dei PDF** (F9.13 → F8.31): un modulo che sa leggere il testo di un PDF (`engine-viewer-pdf`, con `FluidPdfDocument`) lo dichiara in `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`, e [FluidViewerText.pdf] lo trova da solo. Senza, il testo di un PDF viene solo da «Leggi testo».
+- `interface FluidPdfTextProvider` — **L'aggancio del testo vero dei PDF** (F9.13 → F8.31): un modulo che sa leggere il testo di un PDF (`engine-viewer-pdf`, con `FluidPdfDocument`) lo dichiara in `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`, e [FluidViewerText.pdf] lo trova da solo.
   - `suspend fun open(context: Context, uri: Uri, password: String? = null): FluidPdfTextSource?` — Il testo di [uri] pagina per pagina; null se il file non si apre (anche con una password che manca).
 - `interface FluidViewerTextExtractor` — Un estrattore di una famiglia: dice se prende un tipo ([accepts]) e ne estrae il testo dai byte.
   - `fun accepts(mime: String, extension: String): Boolean`
@@ -643,7 +647,7 @@ _Generato sull'engine 3.1.2 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val builtIn: List<FluidViewerTextExtractor>` — Le famiglie di serie in questo modulo: la famiglia «testo» e la mail. Office ed EPUB stanno nei loro moduli.
   - `fun extract(input: InputStream, mime: String, extension: String, maxChars: Int, sensitive: Boolean = false, extractors: List<FluidViewerTextExtractor> = builtIn, sourceMaxBytes: Long = DefaultSourceMaxBytes): FluidViewerTextResult` — Il testo per Aria di un file, dai suoi byte ([input], letti al piu' fino a [sourceMaxBytes]). [mime] e [extension] dicono il tipo; [extractors] sono le famiglie (di serie [builtIn]; `engine-viewer-all` le da' tutte). [sensitive]: il file sta nella cartella sicura, e si rifiuta **prima** di leggere un byte.
   - `val pdfProviders: List<FluidPdfTextProvider> by lazy` — I fornitori del testo vero dei PDF presenti nell'app ([FluidPdfTextProvider]); di solito nessuno o uno.
-  - `suspend fun pdf(context: Context, uri: Uri, pages: IntRange? = null, maxChars: Int, sensitive: Boolean = false, password: String? = null, ocr: FluidPdfTextSource? = null, providers: List<FluidPdfTextProvider> = pdfProviders, language: String = "it"): FluidViewerTextResult` — Il testo di un PDF per Aria (§ 5.2): prima il testo vero (un [FluidPdfTextProvider], F8.31), poi, se quello non c'e' o non ha testo (una scansione), le pagine di «Leggi testo» ([ocr], se il visore le ha). Le [pages] scelte coi loro segni, al piu' [maxChars]. [sensitive] rifiuta prima di aprire il file.
+  - `suspend fun pdf(context: Context, uri: Uri, pages: IntRange? = null, maxChars: Int, sensitive: Boolean = false, password: String? = null, ocr: FluidPdfTextSource? = null, providers: List<FluidPdfTextProvider> = pdfProviders, language: String = "it"): FluidViewerTextResult` — Il testo di un PDF per Aria (§ 5.2): prima il testo vero (un [FluidPdfTextProvider], F8.31), poi, se quello non c'e', le pagine di «Leggi testo» ([ocr], se il visore le ha). Col testo vero, «Leggi testo» vale **solo per le pagine che non ne hanno** (una scansione incollata in un PDF di testo, R6-C2): prima una pagina scansita restava vuota se il resto del documento aveva testo.
   - `suspend fun pdf(source: FluidPdfTextSource, pages: IntRange? = null, maxChars: Int, sensitive: Boolean = false, language: String = "it"): FluidViewerTextResult` — Il testo di un PDF per Aria, dalle pagine di [source] (il testo vero di F8.31, o «Leggi testo»): solo le [pages] scelte (di serie tutte), ognuna col suo segno («[Pagina 41]»), al piu' [maxChars]. [sensitive] rifiuta subito. Senza testo in nessuna pagina: [FluidViewerTextFailure.NoText] (il tasto propone «Leggi testo»).
   - `fun normalize(text: String): String` — A capo unici, niente caratteri di controllo (tranne a capo e tabulazione), spazi in fondo alle righe tolti.
   - `class Capped(private val max: Int)` — Un testo che cresce fino a un tetto: dopo, conta soltanto.

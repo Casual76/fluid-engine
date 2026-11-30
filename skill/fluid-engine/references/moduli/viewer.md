@@ -328,11 +328,15 @@ val pdf = FluidViewerText.pdf(context, uri, pages = 41..80, maxChars = caps.text
   data, oggetto e il testo, senza gli allegati della mail).
 - **Le famiglie** aggiungono il loro estrattore (`FluidViewerTextExtractor`): Word, fogli, presentazioni, OpenDocument e
   RTF in `engine-viewer-office` (`FluidOfficeText`), EPUB in `engine-viewer-data` (`FluidDataText`).
-- **Il PDF a pagine**, coi segni «[Pagina 41]» (`pageMark`): prima il **testo vero** da un `FluidPdfTextProvider` (F8.31,
-  `engine-viewer-pdf`, trovato da solo con `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`),
-  poi, se non c'e' o la pagina e' una scansione, le pagine di «Leggi testo» (`ocr`, un `FluidPdfTextSource`). Senza tutti e
-  due: `NoText`, e il tasto del visore propone «Leggi testo». Passato il tetto non si leggono altre pagine: `pages` sono
-  quelle lette davvero e `totalChars` e' `null`.
+- **Il PDF a pagine**, coi segni «[Pagina 41]» (`pageMark`): prima il **testo vero** da un `FluidPdfTextProvider` (F8.31:
+  `FluidPdfAriaText` di `engine-viewer-pdf`, trovato da solo con
+  `META-INF/services/dev.antigravity.fluidengine.viewer.FluidPdfTextProvider`; **collegato dalla R6-C2**, all'unione R11
+  mancava), e «Leggi testo» (`ocr`, un `FluidPdfTextSource`) **solo per le pagine senza testo** (una scansione incollata in
+  un PDF di testo). Senza il modulo PDF, tutto da «Leggi testo». Senza nessuno dei due: `NoText`, e il tasto del visore
+  propone «Leggi testo». Passato il tetto non si leggono altre pagine: `pages` sono quelle lette davvero e `totalChars` e'
+  `null`.
 
 Provato in `F9p13ViewerTextTest` (Robolectric): le codifiche, la mail, il PDF dal testo vero e da «Leggi testo», le pagine
-scelte coi segni, il tetto, la cartella sicura, il tipo senza testo, il file rovinato.
+scelte coi segni, il tetto, la cartella sicura, il tipo senza testo, il file rovinato. `R6c2PdfTextPagesTest`: «Leggi
+testo» solo per la pagina scansita. Il fornitore vero: `R6c2PdfAriaTextTest` in `engine-viewer-pdf` (la scoperta e la
+chiamata di serie) e `FluidPdfDeviceTest.r6c2AriaGetsTheRealTextThroughDiscovery` sul dispositivo.

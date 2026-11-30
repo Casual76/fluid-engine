@@ -88,7 +88,7 @@ Misurati da F6C.15 nella bench della galleria (R8 come la release, firmata di de
 | `engine-viewer-graphics` | 186,5 KB | 186,5 KB | 186,5 KB | 186,5 KB | solo DEX, con AndroidSVG ed ExifInterface | Apache-2.0 |
 | `engine-viewer-3d` | 6,4 MB | 4,9 MB | 7,1 MB | 6,9 MB | le librerie native di Filament (`libfilament-jni.so`, `libgltfio-jni.so`, `libfilament-utils-jni.so`) 6.645.392 B (arm64), DEX 46,6 KB, l'ambiente IBL e il piano d'ombra 52,4 KB | Filament Apache-2.0; ambiente e ombra originali, licenza dell'engine |
 | `engine-viewer-ar` | 317,0 KB | 263,4 KB | 327,2 KB | 317,0 KB | misurato da F6C.16 nel suo APK di prova, senza R8: DEX 143,3 KB (il modulo e ARCore), il materiale della fotocamera 8,9 KB, il JNI di ARCore; Filament è contato nel 3D | ARCore: condizioni aggiuntive di Google; materiale originale |
-| `engine-viewer-pdf` | 5,2 MB | 3,4 MB | 4,8 MB | 4,8 MB | F8.31: le librerie native di PDFium (`libpdfium.so` e `libpdfiumandroid.so`, non compresse nell'APK; nel download 2,6 / 2,1 / 2,5 / 2,5 MB) più il DEX del modulo ([`viewer-pdf.md`](viewer-pdf.md), «Il peso») | PDFium BSD-3-Clause e Apache-2.0; PdfiumAndroidKt Apache-2.0 |
+| `engine-viewer-pdf` | 5,2 MB | 3,4 MB | 4,8 MB | 4,8 MB | F8.31: le librerie native di PDFium (`libpdfium.so` e `libpdfiumandroid.so`, non compresse nell'APK; nel download 2,6 / 2,1 / 2,5 / 2,5 MB) più il DEX del modulo ([`viewer-pdf.md`](viewer-pdf.md), «Il peso») | PDFium BSD-3-Clause e Apache-2.0 (con dentro FreeType, OpenJPEG, libjpeg-turbo, Little CMS, zlib, ICU, Abseil, cpu_features, AGG e libc++: R6-C1, `LICENSES/PDFium.md`); PdfiumAndroidKt Apache-2.0 |
 | `engine-viewer-ocr` | 16,1 MB | 1,6 MB | 1,6 MB | 16,6 MB | misurato da F8.17b nella bench con R8 (bytedeco 1.5.14): le librerie native di Tesseract, Leptonica e JavaCPP 14.468.480 B (arm64; bytedeco non dà le librerie a 32 bit, dove «Leggi testo» non compare), il modello `ita.traineddata` 1,28 MB nella voce compressa (2,7 MB grezzo), DEX 320,9 KB (i collegamenti tenuti per JavaCPP) | Tesseract, JavaCPP Apache-2.0; Leptonica BSD-2-Clause e le sue librerie d'immagine; modello Apache-2.0 |
 
 Per confronto, `engine-viewer` da solo (il registro, PDF, testo, GIF, Media3) porta 65,5 KB di DEX. Il DEX conta le classi del pacchetto del modulo e delle sue librerie: il codice che R8 fonde in classi di altri pacchetti (alcune lambda) resta fuori, quindi è una stima per difetto. Lo script della misura è `artifacts/liquid-glass/sessioni/f6c-15/strumenti/misura-pesi.py` del worktree dei visori; i numeri sono nella voce `apk` di `families.json`.
@@ -165,13 +165,25 @@ FluidArchive.open(context, uri, nome, expected = FluidArchiveFingerprint.decode(
 - **La pagina ricreata** (il processo ucciso, la rotazione) salva la selezione, il fatto di essere in selezione e
   l'impronta nel suo stato (`rememberSaveable`); con lo stesso file li rimette, con un altro li lascia cadere col
   percorso aperto e lo dice in cima: «L'archivio è cambiato da quando l'hai lasciato: la selezione è stata tolta.». La
-  password non si salva mai: dopo una ripresa si chiede di nuovo.
+  password non si salva mai: dopo una ripresa si chiede di nuovo. **La selezione è compatta** (R6-C1): un bit per voce, al
+  numero della voce nell'archivio (uguale con ogni codifica dei nomi), mai i percorsi; nello stato salvato al più 1,25 KB
+  a 10.000 voci, con tutto o con metà scelto (prima ~2 MB, oltre il limite di Android: `TransactionTooLargeException`
+  quando l'app va dietro). «Seleziona tutto» è un passo solo (prima una voce alla volta: 1,6 s a 10.000 voci sul PC) e
+  **prende le voci che si vedono** (scelta di Alessio del 30/11, come File di iOS): i file della cartella aperta col filtro
+  scelto, o i risultati della ricerca, fra quelli che si estraggono; non più tutto l'archivio. Le voci scelte in un'altra
+  cartella restano scelte, e la riga in cima dice quante sono in tutto; «Deseleziona tutto» toglie solo quelle che si
+  vedono. Il perimetro sta in una riga (`ArchiveSession.selectAllScope`).
 - **Niente a metà.** Tutto ciò che si controlla senza un'uscita si controlla prima della prima (e prima di chiamare la
   callback dell'app, che altrimenti sceglierebbe una destinazione per niente): il RAR protetto, la password che manca
   (`PasswordNeeded`) o è sbagliata (provata su una voce cifrata sola, la più piccola), i limiti sui pesi dichiarati, le
   voci che non ci sono più. Una voce che si ferma a metà (un errore, un annullamento) va a `FluidArchiveTarget.abandoned`;
   la cartella di serie scrive ogni voce in un file nascosto accanto (`.nome.….fluid-part`) e la rinomina solo intera,
-  rimette la data della voce, e alla ripresa toglie i pezzi lasciati da un processo ucciso.
+  rimette la data della voce, e alla ripresa toglie i pezzi lasciati da un processo ucciso. **I file a metà sono di un
+  lavoro** (R6-C1): ogni `FluidArchiveTarget.directory(…)` li tiene dall'apertura alla pubblicazione (un registro del
+  processo e il lucchetto del file, che vede anche un altro processo), e si toglie solo quello che nessuno tiene più.
+  Due estrazioni nella stessa cartella non si cancellano il lavoro: con «Rinomina» il secondo `README.txt` diventa
+  «README (2).txt» quando si pubblica. Prima la seconda toglieva il file a metà della prima, che si fermava con un
+  errore.
 - **I RAR protetti** non si estraggono: libarchive non decifra i RAR e nessun decodificatore qui è verificato per la loro
   cifratura. La pagina e `FluidArchive` lo dicono per intero (`FluidArchiveProblem.RarProtected`) senza aprire un'uscita.
   ZIP cifrati (ZipCrypto e AES, libarchive) e 7z cifrati (Commons Compress) restano quelli provati sul dispositivo.
@@ -261,7 +273,12 @@ loro (le note del relatore) che un involucro nasconderebbe. Basta la dipendenza 
   selezione. Con la modalità accesa basta un tocco. **Le maniglie** di iOS (la sbarra col pallino) spostano i due capi; la
   selezione segue le righe (un pezzo di riga per riga toccata, storto come la riga in una foto storta). Sopra (o sotto) compare **il menu** di vetro con «Copia»,
   «Seleziona tutto» e «Condividi»: resta almeno 8 dp dentro l'immagine e dentro lo schermo e si sposta invece di tagliarsi,
-  come iOS (R1, dal tablet); in un'immagine più stretta del menu sta al centro. Un tocco fuori la toglie.
+  come iOS (R1, dal tablet); in un'immagine più stretta del menu sta al centro. Un tocco fuori la toglie. **Le maniglie e
+  il menu sono un pezzo comune di `engine-ui`** (R6, scelta di Alessio del 30/11): `FluidTextSelectionMenu` (il menu, il suo
+  posto nel livello dello schermo del visore o dentro l'immagine, `FluidTextSelectionMenuTags` per le prove),
+  `drawFluidTextSelectionHandles` e `fluidTextSelectionHandleAt` (le maniglie e il dito che le prende,
+  `FluidTextSelectionDefaults`: 28 dp di presa, 8 dp dal bordo). Lo usa anche il testo vero dei PDF
+  ([viewer-pdf](viewer-pdf.md)): nei due visori la selezione è la stessa.
 - **Lo zoom, le pagine e le rotazioni**: il disegno sta **dentro** il riquadro dell'immagine che lo zoom del visore
   ingrandisce, quindi le righe seguono la foto da sole (pizzico, doppio tocco, spostamento, schermo girato); le maniglie
   e il menu restano della stessa misura a ogni zoom (la scala si legge nel disegno), e **nitidi**: niente strati fuori

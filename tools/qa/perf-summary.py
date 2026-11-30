@@ -526,6 +526,30 @@ def read_meta(path: Path) -> dict:
     return meta
 
 
+def session_format(folder: Path) -> str:
+    """Il formato dello schermo d'inizio della sessione («1080x2400@420»), dalle righe `stato_inizio` di `sessione.txt`."""
+    path = folder / "sessione.txt"
+    state: dict = {}
+    if path.exists():
+        for line in read_text(path).splitlines():
+            if line.startswith("stato_inizio wm_") and "=" in line:
+                key, value = line.split("=", 1)
+                state[key.split()[-1]] = value.strip()
+    if state.get("wm_size") and state.get("wm_density"):
+        return f'{state["wm_size"]}@{state["wm_density"]}'
+    return ""
+
+
+def run_format(meta: dict, fallback: str = "") -> str:
+    """Il formato dello schermo di una corsa (R6 C4): quello che `perf-glass.sh` scrive in `meta.txt`, o dimensioni e
+    densità della corsa; per gli archivi di prima, che non lo scrivevano, quello d'inizio della sessione ([fallback])."""
+    if meta.get("formato"):
+        return meta["formato"]
+    if meta.get("wm_size") and meta.get("wm_density"):
+        return f'{meta["wm_size"]}@{meta["wm_density"]}'
+    return fallback
+
+
 def run_dumps(folder: Path) -> list[Path]:
     """I dump di una corsa in ordine: i sondaggi `fs-NNN.gfx`, poi il finale `fine.gfx` (porta il riassunto)."""
     dumps = sorted(folder.glob("fs-*.gfx"))
@@ -535,7 +559,7 @@ def run_dumps(folder: Path) -> list[Path]:
     return dumps
 
 
-def summarize_run(folder: Path, options: RunOptions) -> dict:
+def summarize_run(folder: Path, options: RunOptions, screen: str = "") -> dict:
     meta = read_meta(folder / "meta.txt")
     row = {
         "corsa": folder.name,
@@ -543,6 +567,7 @@ def summarize_run(folder: Path, options: RunOptions) -> dict:
         "apk": meta.get("apk", ""),
         "giro": meta.get("giro", ""),
         "tema": meta.get("tema", ""),
+        "formato": run_format(meta, screen),
         "pilota": meta.get("pilota", ""),
         "pelle_prima": meta.get("pelle_prima", ""),
         "pelle_dopo": meta.get("pelle_dopo", ""),
@@ -660,34 +685,52 @@ def session_apks(folder: Path, rows: list[dict]) -> list[str]:
     return order
 
 
-def duplicate_attempts(folders, valid_for_summary):
-    """La stessa scelta per sessione e fasi: prima corsa conclusa con dati validi per il riepilogo."""
+def choose_attempts(folders, valid_for_summary, usable_for_phases=None, screen=""):
+    """Il tentativo da tenere per giro, scenario, braccio e formato dello schermo, fra quelli conclusi `esito=valida`.
+
+    Il primo per data con dati validi per il riepilogo (`gfxinfo`); se nessuno li ha e [usable_for_phases] c'è (le fasi),
+    il primo con FrameTimeline utilizzabile (R6 C4, w4 sol 4: prima restava il primo per data, anche senza traccia, e la
+    sola traccia del giro spariva dai gruppi); se no il primo. Restituisce i duplicati col motivo e, per chi resta, il
+    motivo della scelta. Due formati diversi non sono tentativi dello stesso giro: stanno in gruppi diversi.
+    """
     by_round = {}
     for path in folders:
         meta = read_meta(path / "meta.txt")
         key = (meta.get("giro"), meta.get("scenario"), meta.get("apk"))
         if meta.get("esito") == "valida" and all(key):
             order = (meta.get("fine") or "~", meta.get("inizio") or "~", path.name)
-            by_round.setdefault(key, []).append((order, path))
+            by_round.setdefault((*key, run_format(meta, screen)), []).append((order, path))
 
-    duplicates = {}
+    duplicates, kept = {}, {}
     for attempts in by_round.values():
         if len(attempts) < 2:
             continue
         paths = [path for _, path in sorted(attempts)]
-        # Fasi può usare una traccia anche in assenza di un riepilogo gfxinfo valido.
-        kept = next((path for path in paths if valid_for_summary(path)), paths[0])
+        chosen = next((path for path in paths if valid_for_summary(path)), None)
+        why = "il primo con gfxinfo valido"
+        if chosen is None and usable_for_phases is not None:
+            chosen = next((path for path in paths if usable_for_phases(path)), None)
+            why = "nessun gfxinfo valido: il primo con FrameTimeline utilizzabile"
+        if chosen is None:
+            chosen, why = paths[0], "nessun tentativo utilizzabile: il primo per data"
+        kept[chosen] = f"conservato fra {len(paths)} tentativi, {why}"
         for path in paths:
-            if path != kept:
-                duplicates[path] = f"tentativo duplicato del giro, conservato {kept.name}"
-    return duplicates
+            if path != chosen:
+                duplicates[path] = f"tentativo duplicato del giro, conservato {chosen.name} ({why})"
+    return duplicates, kept
+
+
+def duplicate_attempts(folders, valid_for_summary, usable_for_phases=None, screen=""):
+    """I tentativi esclusi di [choose_attempts], col motivo."""
+    return choose_attempts(folders, valid_for_summary, usable_for_phases, screen)[0]
 
 
 def summarize_session(folder: Path, options: RunOptions) -> tuple[list[dict], str]:
     runs_root = folder / "corse"
     run_folders = sorted(p for p in (runs_root.iterdir() if runs_root.exists() else []) if p.is_dir())
-    summaries = {p: summarize_run(p, options) for p in run_folders}
-    for path, reason in duplicate_attempts(run_folders, lambda p: summaries[p]["valida"] == "si").items():
+    screen = session_format(folder)
+    summaries = {p: summarize_run(p, options, screen) for p in run_folders}
+    for path, reason in duplicate_attempts(run_folders, lambda p: summaries[p]["valida"] == "si", screen=screen).items():
         row = summaries[path]
         if row["valida"] == "si":
             row["valida"] = "no"
@@ -698,32 +741,41 @@ def summarize_session(folder: Path, options: RunOptions) -> tuple[list[dict], st
     for row in rows:
         if row["scenario"] and row["scenario"] not in scenarios:
             scenarios.append(row["scenario"])
+    # R6 C4 (w4 sol 1): le corse di formati dello schermo diversi non si mescolano. Con un formato solo i titoli restano
+    # quelli di sempre.
+    screens = list(dict.fromkeys(r["formato"] for r in rows))
+    split = len(screens) > 1
     lines = [
         f"# Riassunto dei tempi · {folder.name}",
         "",
         f"Corse: {len(rows)}, valide {sum(r['valida'] == 'si' for r in rows)}. Soglia del passo lungo "
         f"{_fmt(options.long_step_ms)} ms, finestra iniziale {_fmt(options.window_ms)} ms. Le colonne seguono l'ordine "
         "degli APK della sessione; ogni cella è la mediana delle corse valide, salvo dove la riga dice altro. Le "
-        "definizioni sono in testa a `tools/qa/perf-summary.py`.",
+        "definizioni sono in testa a `tools/qa/perf-summary.py`."
+        + (" Le corse sono in formati dello schermo diversi: una sezione per formato." if split else ""),
         "",
     ]
     for scenario in scenarios:
-        lines.append(f"## {scenario}")
-        lines.append("")
-        lines.append("| misura | " + " | ".join(apks) + " |")
-        lines.append("|---|" + "---|" * len(apks))
-        for key, label, how in TABLE_ROWS:
-            cells = []
-            for apk in apks:
-                every = [r for r in rows if r["scenario"] == scenario and r["apk"] == apk]
-                valid = [r for r in every if r["valida"] == "si"]
-                cells.append(aggregate(valid, key, how, every))
-            lines.append(f"| {label} | " + " | ".join(cells) + " |")
-        invalid = [r for r in rows if r["scenario"] == scenario and r["valida"] != "si"]
-        if invalid:
+        for shape in screens if split else [None]:
+            chosen = [r for r in rows if r["scenario"] == scenario and (shape is None or r["formato"] == shape)]
+            if not chosen:
+                continue
+            lines.append(f"## {scenario}" if shape is None else f"## {scenario} · {shape or 'formato sconosciuto'}")
             lines.append("")
-            lines.append("Corse scartate: " + "; ".join(f"`{r['corsa']}` ({r['motivo']})" for r in invalid) + ".")
-        lines.append("")
+            lines.append("| misura | " + " | ".join(apks) + " |")
+            lines.append("|---|" + "---|" * len(apks))
+            for key, label, how in TABLE_ROWS:
+                cells = []
+                for apk in apks:
+                    every = [r for r in chosen if r["apk"] == apk]
+                    valid = [r for r in every if r["valida"] == "si"]
+                    cells.append(aggregate(valid, key, how, every))
+                lines.append(f"| {label} | " + " | ".join(cells) + " |")
+            invalid = [r for r in chosen if r["valida"] != "si"]
+            if invalid:
+                lines.append("")
+                lines.append("Corse scartate: " + "; ".join(f"`{r['corsa']}` ({r['motivo']})" for r in invalid) + ".")
+            lines.append("")
     return rows, "\n".join(lines)
 
 

@@ -7,13 +7,16 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.channels.OverlappingFileLockException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 import java.util.Locale
 
@@ -208,10 +211,35 @@ internal object DiscardOutput : OutputStream() {
 /**
  * Le voci in una cartella del disco ([FluidArchiveTarget.directory]). Ogni voce va in un file nascosto accanto al suo
  * posto e si rinomina solo alla fine: un file col nome giusto è sempre intero.
+ *
+ * R6-C1 (`review/R6/w1/sol.md` 2) · I file a metà sono **di un lavoro** (`.<nome>.<lavoro>-<n>.fluid-part`), e il lavoro li
+ * tiene dall'apertura alla pubblicazione: nel registro di questo processo ([Live]) e col lucchetto del file, che vede
+ * anche un altro processo. Prima una seconda estrazione nella stessa cartella cercava «il file a metà lasciato da un
+ * processo ucciso» solo per nome e toglieva quello della prima, ancora viva: la prima si fermava con un errore e restava
+ * solo il file della seconda, anche con «Rinomina». Adesso si toglie solo il file a metà che nessuno tiene più, cioè quello
+ * di una ripresa abbandonata (il processo ucciso a metà di una voce). «Rinomina» si applica quando la voce si pubblica
+ * ([completed]), sul primo nome libero in quel momento.
  */
 internal class ArchiveDirectoryTarget(directory: File, private val conflict: FluidArchiveConflict) : FluidArchiveTarget {
   private val root: File = directory.canonicalFile
-  private val parts = HashMap<String, File>()
+  private val parts = HashMap<String, Part>()
+  /** Il lavoro: un nome a caso, nel nome dei suoi file a metà. */
+  private val job = token()
+  private var serial = 0
+
+  /** Un file a metà e il canale che lo scrive: il canale tiene il lucchetto del file fino alla pubblicazione. */
+  private class Part(val file: File, val channel: FileChannel) {
+    /** Chiude il canale (e con lui il lucchetto), toglie il file se è ancora lì (non pubblicato) ed esce dal registro. */
+    fun release() {
+      try {
+        channel.close()
+      } catch (_: IOException) {
+        // Il file si toglie lo stesso.
+      }
+      file.delete()
+      synchronized(Live) { Live.remove(file.path) }
+    }
+  }
 
   override suspend fun open(entry: FluidArchiveEntry): OutputStream? = withContext(Dispatchers.IO) {
     val destination = place(entry)
@@ -221,44 +249,88 @@ internal class ArchiveDirectoryTarget(directory: File, private val conflict: Flu
       if (conflict == FluidArchiveConflict.Skip) return@withContext null
       if (destination.isDirectory && conflict != FluidArchiveConflict.Rename) throw ArchiveProblem.Conflict.error()
     }
-    // Un file a metà della stessa voce, lasciato da un processo ucciso: alla ripresa si toglie.
-    parent.listFiles { file -> file.isFile && file.name.startsWith(".${destination.name}.") && file.name.endsWith(PartSuffix) }
-      ?.forEach { it.delete() }
-    val part = File(parent, ".${destination.name}.${token()}$PartSuffix")
-    val stream = try {
-      FileOutputStream(part)
-    } catch (e: IOException) {
-      throw ArchiveProblem.Unreadable.error(e)
+    val part = synchronized(Live) {
+      // Un file a metà della stessa voce che nessuno tiene più (il processo ucciso): alla ripresa si toglie. Quello di un
+      // lavoro vivo, di questo processo o di un altro, resta.
+      sweep(parent, destination.name)
+      val file = File(parent, ".${destination.name}.$job-${serial++}$PartSuffix")
+      val channel = try {
+        FileChannel.open(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
+      } catch (e: IOException) {
+        throw ArchiveProblem.Unreadable.error(e)
+      }
+      // Il lucchetto dice agli altri processi che il file è vivo. Su un disco senza lucchetti resta il registro.
+      try {
+        channel.tryLock()
+      } catch (_: IOException) {
+        // Nessun lucchetto: vale il registro.
+      } catch (_: OverlappingFileLockException) {
+        // Nessun lucchetto: vale il registro.
+      }
+      Live += file.path
+      Part(file, channel)
     }
-    synchronized(parts) { parts[entry.path] = part }
-    stream
+    synchronized(parts) { parts.put(entry.path, part) }?.release()
+    PartOutput(part.channel)
   }
 
-  override suspend fun completed(entry: FluidArchiveEntry) = withContext(Dispatchers.IO) {
+  // La voce è intera: la pubblicazione (un cambio di nome) si finisce anche se intanto il lavoro è annullato, e il file a
+  // metà esce sempre dal registro.
+  override suspend fun completed(entry: FluidArchiveEntry) = withContext(NonCancellable + Dispatchers.IO) {
     val part = synchronized(parts) { parts.remove(entry.path) } ?: return@withContext
+    var placed: File? = null
     try {
       val destination = place(entry)
-      var placed: File? = null
       var attempt = 1
       while (placed == null) {
         if (attempt > MaxRenames) throw ArchiveProblem.Conflict.error()
         val candidate = if (attempt == 1) destination else numbered(destination, attempt)
         when {
-          !candidate.exists() -> if (move(part, candidate, replace = false)) placed = candidate
+          !candidate.exists() -> if (move(part.file, candidate, replace = false)) placed = candidate
           conflict == FluidArchiveConflict.Skip -> return@withContext
           candidate.isDirectory -> if (conflict != FluidArchiveConflict.Rename) throw ArchiveProblem.Conflict.error()
-          conflict == FluidArchiveConflict.Replace -> if (move(part, candidate, replace = true)) placed = candidate
+          conflict == FluidArchiveConflict.Replace -> if (move(part.file, candidate, replace = true)) placed = candidate
         }
         attempt++
       }
-      entry.modifiedAtMillis?.let { placed.setLastModified(it) }
     } finally {
-      part.delete()
+      part.release()
     }
+    entry.modifiedAtMillis?.let { placed?.setLastModified(it) }
+    Unit
   }
 
   override suspend fun abandoned(entry: FluidArchiveEntry) {
-    withContext(NonCancellable + Dispatchers.IO) { synchronized(parts) { parts.remove(entry.path) }?.delete() }
+    withContext(NonCancellable + Dispatchers.IO) { synchronized(parts) { parts.remove(entry.path) }?.release() }
+  }
+
+  /**
+   * Toglie i file a metà di [name] in [folder] che nessuno tiene: non sono di un lavoro vivo di questo processo ([Live])
+   * e il loro lucchetto si prende (un altro processo vivo lo terrebbe; quello di un processo ucciso il sistema l'ha già
+   * lasciato). Nel dubbio (un disco senza lucchetti, un file che non si apre) il file resta: meglio un file nascosto in più
+   * che il lavoro di un altro perso. Si chiama col monitor di [Live].
+   */
+  private fun sweep(folder: File, name: String) {
+    val found = folder.listFiles { file -> file.isFile && file.name.startsWith(".$name.") && file.name.endsWith(PartSuffix) }
+      ?: return
+    for (file in found) {
+      if (file.path in Live) continue
+      if (abandonedPart(file)) file.delete()
+    }
+  }
+
+  private fun abandonedPart(file: File): Boolean {
+    return try {
+      FileChannel.open(file.toPath(), StandardOpenOption.WRITE).use { channel ->
+        val lock = channel.tryLock() ?: return false
+        lock.release()
+        true
+      }
+    } catch (_: OverlappingFileLockException) {
+      false
+    } catch (_: IOException) {
+      false
+    }
   }
 
   /** Il posto di [entry]: dentro la cartella anche dopo aver seguito i collegamenti che ci sono già. */
@@ -319,5 +391,28 @@ internal class ArchiveDirectoryTarget(directory: File, private val conflict: Flu
     const val PartSuffix = ".fluid-part"
     const val MaxRenames = 9_999
     val Random = SecureRandom()
+
+    /** R6-C1 · I file a metà dei lavori vivi di questo processo (il percorso): nessuno li toglie. */
+    val Live = HashSet<String>()
+  }
+}
+
+/**
+ * R6-C1 · L'uscita di un file a metà: scrive nel canale del file e alla chiusura lo lascia aperto, perché il canale tiene il
+ * lucchetto fino alla pubblicazione ([ArchiveDirectoryTarget.completed]) o all'abbandono.
+ */
+private class PartOutput(private val channel: FileChannel) : OutputStream() {
+  private var closed = false
+
+  override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+  override fun write(b: ByteArray, off: Int, len: Int) {
+    if (closed) throw IOException("Stream closed")
+    val buffer = ByteBuffer.wrap(b, off, len)
+    while (buffer.hasRemaining()) channel.write(buffer)
+  }
+
+  override fun close() {
+    closed = true
   }
 }

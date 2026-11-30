@@ -10,16 +10,16 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | famiglia | file | dichiarazioni |
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
-| [Barre di navigazione e di azione](barre.md) | 21 | 296 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 58 | 526 |
+| [Barre di navigazione e di azione](barre.md) | 22 | 300 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 59 | 535 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
 | [Controlli](controlli.md) | 29 | 367 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 127 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 128 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 69 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 215 |
-| [Vetro](vetro.md) | 34 | 278 |
+| [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
 | [Tema, forma, tipo](tema.md) | 11 | 151 |
 | [Icone (FluidIcons)](icone.md) | 5 | 218 |
@@ -38,7 +38,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 133 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 52 | 406 |
+| [engine-viewer](viewer.md) | 53 | 407 |
 | [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
@@ -62,17 +62,17 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-search](search.md) | 8 | 154 |
 | [engine-search-semantic](search-semantic.md) | 2 | 9 |
 | [engine-scan e engine-scan-core](scan.md) | 11 | 129 |
-| [engine-map](map.md) | 13 | 184 |
+| [engine-map](map.md) | 13 | 186 |
 | [engine-health](health.md) | 8 | 148 |
 | [engine-diagnostics](diagnostics.md) | 9 | 107 |
 | [engine-feedback](feedback.md) | 4 | 63 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |
-| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 174 |
+| [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 182 |
 | [engine-ai-bridge](ai-bridge.md) | 20 | 366 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 158 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 46 | 439 |
+| [engine-ai-ui](ai-ui.md) | 46 | 442 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

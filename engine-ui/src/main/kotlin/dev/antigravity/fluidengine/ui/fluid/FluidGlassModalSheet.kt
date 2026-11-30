@@ -465,6 +465,12 @@ private class FluidSheetMotion {
    */
   var pageLook: Boolean by mutableStateOf(false)
 
+  /**
+   * R6-C3 · Il detent rimesso dalla ricreazione ([FluidSheetRestMemory.restore]) quando l'app ne sceglie un altro: lo
+   * scrive il primo layout, e un effetto lo dice all'app con `onSelectedDetentChange` (vedi sotto).
+   */
+  var restoredNotice: FluidSheetDetent? by mutableStateOf(null)
+
   fun restIndex(stops: FluidSheetStops, selected: FluidSheetDetent?): Int {
     val rest = stops.indexOf(restDetent)
     if (rest >= 0) return rest
@@ -482,32 +488,48 @@ private class FluidSheetMotion {
 
 /**
  * M1b (R5 W2 Opus 2) · Il detent di riposo di un foglio, salvato con lo stato del modale (F8.29): al salvataggio legge
- * dove sta il foglio adesso ([motion]), alla ricreazione lo rimette una volta sola ([restore]), al primo layout. Un indice
- * fra i detent dichiarati: un foglio che dopo la ricreazione ne dichiara altri parte dal suo di sempre.
+ * dove sta il foglio adesso ([motion]), alla ricreazione lo rimette una volta sola ([restore]), al primo layout.
+ *
+ * R6-C3 (review R6 W3, Sol 3) · Si salva **il detent** (il tipo e il suo valore, [fluidSheetDetentKey]), non la sua
+ * posizione fra quelli ordinati per altezza: ruotando, `Medium` (52% della finestra) passa sotto un `Height(200.dp)` e la
+ * stessa posizione era un altro detent. Si salva anche quando il foglio sta al detent scelto dall'app (Sol 1): un'app che
+ * tiene la sua scelta in un `remember` la perde nella ricreazione, il foglio no. Se il detent salvato non c'è più fra quelli
+ * dichiarati, il foglio va alla scelta di serie (quella dell'app, o il più basso).
  */
-private class FluidSheetRestMemory(private var pending: Int = -1) {
+private class FluidSheetRestMemory(private var pending: FluidSheetDetent? = null) {
   var motion: FluidSheetMotion? = null
 
-  /** L'indice del detent di riposo adesso, o -1 se il foglio non si è mosso dal detent scelto dall'app. */
-  fun current(): Int {
-    val m = motion ?: return -1
-    val stops = m.stops ?: return -1
-    if (!m.detented) return -1
-    return stops.indexOf(m.restDetent)
+  /** La scelta dell'app adesso (`selectedDetent`), per il detent di un foglio che il dito non ha mosso. */
+  var selected: () -> FluidSheetDetent? = { null }
+
+  /** Il detent di riposo adesso, o null se il foglio non ha (ancora) i suoi detent. */
+  fun current(): FluidSheetDetent? {
+    val m = motion ?: return null
+    val stops = m.stops ?: return null
+    if (!m.detented) return null
+    return stops.detents[m.restIndex(stops, selected())]
   }
 
-  /** Rimette il detent salvato, se c'è e se il foglio non ha ancora un detent suo. */
-  fun restore(stops: FluidSheetStops) {
-    val index = pending
-    if (index < 0) return
-    pending = -1
-    val m = motion ?: return
-    if (m.restDetent == null && index < stops.detents.size) m.restDetent = stops.detents[index]
+  /**
+   * Rimette il detent salvato, se c'è fra quelli di adesso e se il foglio non ha ancora un detent suo; restituisce il
+   * detent rimesso, null se non ha rimesso niente.
+   */
+  fun restore(stops: FluidSheetStops): FluidSheetDetent? {
+    val saved = pending ?: return null
+    pending = null
+    val m = motion ?: return null
+    if (m.restDetent != null) return null
+    val index = stops.indexOf(saved)
+    if (index < 0) return null
+    return stops.detents[index].also { m.restDetent = it }
   }
 
   companion object {
-    val Saver: androidx.compose.runtime.saveable.Saver<FluidSheetRestMemory, Int> =
-      androidx.compose.runtime.saveable.Saver(save = { it.current() }, restore = { FluidSheetRestMemory(it) })
+    val Saver: androidx.compose.runtime.saveable.Saver<FluidSheetRestMemory, String> =
+      androidx.compose.runtime.saveable.Saver(
+        save = { memory -> memory.current()?.let { fluidSheetDetentKey(it) } },
+        restore = { FluidSheetRestMemory(fluidSheetDetentOfKey(it)) },
+      )
   }
 }
 
@@ -598,6 +620,17 @@ private fun FluidSheetPane(
     FluidSheetRestMemory()
   }
   restMemory.motion = motion
+  restMemory.selected = { sink.spec?.selected }
+  // R6-C3 (review R6 W3, Sol 1) · Il detent rimesso dalla ricreazione, detto all'app: una scelta tenuta in un `remember`
+  // (il sample della mappa fino alla R6-C3) ripartiva dal suo valore iniziale e diceva un'altra altezza a chi la legge (la
+  // mappa sotto, che metteva comandi e crediti sopra il foglio basso). Fuori dal layout, una volta per ricreazione.
+  LaunchedEffect(motion, sink) {
+    snapshotFlow { motion.restoredNotice }.collect { restored ->
+      if (restored == null) return@collect
+      motion.restoredNotice = null
+      sink.onDetentChange(restored)
+    }
+  }
   val statusBars = WindowInsets.statusBars
   // Il velo che a tutta altezza fa del foglio una pagina: il colore della pagina del tema (bianco sul chiaro, il grigio
   // rialzato #1B1B1E sullo scuro: quelli del foglio di Apple).
@@ -847,12 +880,23 @@ private fun FluidSheetPane(
     content = {
       val pageSheet = motion.pageLook
       // F8.27: il velo della pagina sotto un foglio pagina segue quanto il foglio è in scena (la salita, il dito, l'uscita).
+      // R6-C3b (review R6 W3, Opus 3; scelta di Alessio del 30/11, 6:30): anche sotto gli altri fogli il velo segue il dito
+      // che tira giù il foglio oltre il detent più basso: si schiarisce mentre il foglio scende, torna se il dito lo riporta
+      // su, e all'uscita parte da lì (la molla dell'host lo moltiplica fino a zero, senza salti). Fino alla R6-C3b la pagina
+      // restava scura al 23% finché il dito non lasciava, e si schiariva solo con la molla dell'uscita.
       SideEffect {
         sheetBackground.travel = if (!pageSheet) null else ({
           val stops = motion.stops
           val sunk = if (stops != null) fluidSheetSinkPx(motion.position(stops, sink.spec?.selected), stops) else 0f
           // La parte in scena, con la stessa traslazione del foglio qui sotto: la corsa per il resto lasciato dal dito.
           (fluidPageSheetTravel(slide()) * (1f - sunk / max(1f, motion.largePx))).coerceIn(0f, 1f)
+        })
+        // Il velo dei fogli e lo scrim di vetro dei fogli alti quanto il contenuto: l'host lo moltiplica per la presenza.
+        sheetBackground.finger = if (pageSheet) null else ({
+          val stops = motion.stops
+          if (stops == null) 1f else {
+            fluidSheetFingerVeil(fluidSheetSinkPx(motion.position(stops, sink.spec?.selected), stops), stops.lowest)
+          }
         })
       }
       val sharedMaterial = motion.detentedLook && !pageSheet
@@ -1089,8 +1133,9 @@ private fun FluidSheetPane(
       motion.detented = true
       if (!motion.detentedLook) motion.detentedLook = true
       if (motion.pageLook != spec.page) motion.pageLook = spec.page
-      // M1b: il detent di prima della ricreazione, una volta sola, prima di leggere la posizione.
-      restMemory.restore(stops)
+      // M1b: il detent di prima della ricreazione, una volta sola, prima di leggere la posizione. R6-C3: se l'app ne
+      // sceglie un altro, il foglio glielo dice (l'effetto di `restoredNotice`).
+      restMemory.restore(stops)?.let { restored -> if (restored != spec.selected) motion.restoredNotice = restored }
       val position = motion.position(stops, spec.selected)
       // La soglia di `undimmedUpTo`: il tocco e il fuoco cambiano di colpo alla quota, il velo cresce con la strada fino al
       // detent sopra (F5B, giro di correzione). Senza un detent sopra la pagina resta attiva e chiara a ogni altezza.

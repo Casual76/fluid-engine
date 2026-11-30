@@ -54,12 +54,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.findNearestAncestor
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -74,6 +78,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -84,6 +89,7 @@ import dev.antigravity.fluidengine.foundation.FluidDates
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronLeft
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.glass.backdrop.GlassContainerKey
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import java.time.DayOfWeek
@@ -673,7 +679,17 @@ internal fun FluidCalendarContent(
     state.pagingEnabled = !overflow
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
       CalendarHeader(state, locale, labels, Modifier.width(if (overflow) available else grid))
-      val gridHeight = FluidCalendarDefaults.WeekdayRowHeight + row * FluidCalendarDefaults.Rows
+      // R6 C4b (Tab S9, testo al 200%): la fila delle iniziali cresce col testo. Alta 20 dp fissi, al 200% la riga del testo
+      // (32 dp) si impaginava in 20 e la parte bassa di «LUN», «MAR»… si tagliava. A 100% resta 20 dp.
+      // La riga vera del testo, misurata: con la scala del carattere e' piu' alta dell'altezza di riga dello stile (22,5 dp al
+      // 130%, 33 al 200%, contro 20,8 e 32).
+      val weekdayStyle = weekdayStyle()
+      val measurer = rememberTextMeasurer()
+      val weekdayLinePx = remember(weekdayStyle, density, locale) {
+        measurer.measure("LUN", weekdayStyle, maxLines = 1, density = density).size.height
+      }
+      val weekdayRow = fluidCalendarWeekdayRowHeight(with(density) { weekdayLinePx.toDp() })
+      val gridHeight = weekdayRow + row * FluidCalendarDefaults.Rows
       val body: @Composable () -> Unit = {
         // La griglia o le ruote del mese e dell'anno: le scambia il tocco sul titolo, cioe' l'app, e il contenuto che
         // cambia identita' entra sfocato (R7). Le ruote stanno nell'altezza della griglia: la pagina sotto non si muove.
@@ -686,7 +702,7 @@ internal fun FluidCalendarContent(
             MonthYearWheels(state, locale, labels, minDate, maxDate, today, Modifier.width(grid).height(gridHeight))
           } else {
             Column {
-              WeekdayRow(weekStart, locale, column)
+              WeekdayRow(weekStart, locale, column, weekdayRow)
               CalendarPager(state, cells, column, row, circle, capsule, pagingEnabled = !overflow)
             }
           }
@@ -868,20 +884,99 @@ private fun CalendarArrow(
 }
 
 @Composable
-private fun WeekdayRow(weekStart: DayOfWeek, locale: Locale, column: Dp) {
+private fun WeekdayRow(weekStart: DayOfWeek, locale: Locale, column: Dp, height: Dp) {
   // R5 (w4 sol 4): il grigio del testo secondario, non l'inchiostro al 30% (il `tertiaryLabel` del selettore di iOS). Sono
   // le intestazioni delle colonne e servono a scegliere il giorno: al 30% facevano 1,99:1 in chiaro e 2,49:1 in scuro, ora
   // 4,5:1 e oltre (`R5C6CalendarWeekdaysTest`). La gerarchia coi numeri la tengono il corpo piu' piccolo e il maiuscolo.
-  val color = MaterialTheme.colorScheme.onSurfaceVariant
+  //
+  // R6 (w4 sol 2): quel grigio e' fatto per la pagina piatta del tema. Su un vetro sopra una foto (e sullo sfondo vivo) la
+  // foto passa, e le lettere si confondevano: 1,57:1 in chiaro sulla foto chiara, 2,34:1 in scuro sulla foto scura. Li' la
+  // regola del testo secondario dove sotto non c'e' la pagina ([FluidSecondaryInkOnBusy]: l'inchiostro pieno all'85%, come
+  // il valore delle sezioni di vetro e il sottotitolo sullo sfondo vivo) e un fondo locale: un velo del colore della pagina
+  // dietro la riga ([FluidCalendarDefaults.WeekdayGroundAlpha]), che sulla foto tiene ogni lettera sopra 4,5:1 e sul vetro
+  // di un foglio sopra la pagina quasi non si vede. Il vetro lo dice l'albero ([fluidCalendarWeekdayGround]), e lo si
+  // legge nel disegno: sulla pagina piatta la riga e' quella di prima, al pixel.
+  val scheme = MaterialTheme.colorScheme
+  val flatInk = scheme.onSurfaceVariant
+  val busyInk = scheme.onSurface.copy(alpha = FluidSecondaryInkOnBusy)
+  val veil = scheme.surface.copy(alpha = FluidCalendarDefaults.WeekdayGroundAlpha)
+  val vivid = LocalFluidVividCanvas.current
+  val ground = remember { FluidCalendarWeekdayGround() }
+  val ink = remember(ground, flatInk, busyInk, vivid) { ColorProducer { if (vivid || ground.onGlass) busyInk else flatInk } }
+  val style = weekdayStyle()
   val letters = remember(weekStart, locale) {
     List(7) { weekStart.plus(it.toLong()).getDisplayName(JavaTextStyle.SHORT, locale).trimEnd('.').uppercase(locale) }
   }
-  Row(Modifier.height(FluidCalendarDefaults.WeekdayRowHeight).clearAndSetSemantics {}) {
+  Row(
+    Modifier
+      .height(height)
+      .fluidCalendarWeekdayGround(ground)
+      .drawBehind {
+        if (!vivid && !ground.onGlass) return@drawBehind
+        // Alto quanto la fila, che dalla R6 C4b cresce col testo ([fluidCalendarWeekdayRowHeight]).
+        drawRoundRect(veil, cornerRadius = CornerRadius(size.height / 2f))
+      }
+      .clearAndSetSemantics {},
+  ) {
     letters.forEach { letter ->
       Box(Modifier.width(column), contentAlignment = Alignment.Center) {
-        BasicText(letter, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold, color = color), maxLines = 1)
+        BasicText(letter, style = style, maxLines = 1, color = ink)
       }
     }
+  }
+}
+
+/** Lo stile delle iniziali dei giorni: `labelMedium` in semigrassetto, maiuscolo. */
+@Composable
+private fun weekdayStyle() = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+
+/**
+ * R6 C4b · L'altezza della fila delle iniziali: [FluidCalendarDefaults.WeekdayRowHeight] (20 dp), o la riga del testo se è
+ * più alta ([line], misurata con la scala del carattere: 22,5 dp al 130%, 33 al 200%). Pura.
+ */
+internal fun fluidCalendarWeekdayRowHeight(line: Dp): Dp = maxOf(FluidCalendarDefaults.WeekdayRowHeight, line)
+
+/**
+ * R6 (w4 sol 2) · Dove sta la riga dei giorni della settimana: su un vetro ([onGlass]) o sulla pagina. Un modificatore di
+ * vetro non puo' dare un CompositionLocal al contenuto; un nodo si' puo' essere trovato da un nodo figlio, come fa il vetro
+ * annidato (`GlassNesting.kt`): qualunque superficie di vetro, o contenitore che dichiara un materiale, fra gli antenati.
+ * Si scrive all'attacco e si legge nel disegno: nessuna ricomposizione, e il primo fotogramma e' gia' quello giusto.
+ */
+@Stable
+internal class FluidCalendarWeekdayGround {
+  var onGlass by mutableStateOf(false)
+}
+
+/** Scrive in [ground] se la riga sta su un vetro, all'attacco del nodo. */
+internal fun Modifier.fluidCalendarWeekdayGround(ground: FluidCalendarWeekdayGround): Modifier =
+  this then WeekdayGroundElement(ground)
+
+private class WeekdayGroundElement(val ground: FluidCalendarWeekdayGround) : ModifierNodeElement<WeekdayGroundNode>() {
+  override fun create() = WeekdayGroundNode(ground)
+
+  override fun update(node: WeekdayGroundNode) {
+    if (node.ground !== ground) {
+      node.ground = ground
+      node.read()
+    }
+  }
+
+  override fun equals(other: Any?): Boolean = other is WeekdayGroundElement && other.ground === ground
+
+  override fun hashCode(): Int = System.identityHashCode(ground)
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidCalendarWeekdayGround"
+  }
+}
+
+private class WeekdayGroundNode(var ground: FluidCalendarWeekdayGround) : Modifier.Node() {
+  override fun onAttach() = read()
+
+  fun read() {
+    if (!isAttached) return
+    val onGlass = findNearestAncestor(GlassContainerKey) != null
+    if (ground.onGlass != onGlass) ground.onGlass = onGlass
   }
 }
 
@@ -1155,13 +1250,8 @@ private fun CalendarDay(
     if (isToday) append(", ").append(labels.today)
     if (mark != null) append(", ").append(labels.markText(mark))
   }
-  val rangeState = when {
-    outside -> null
-    style and FluidCalendarStyle.RangeStart != 0 -> labels.rangeStart
-    style and FluidCalendarStyle.RangeEnd != 0 -> labels.rangeEnd
-    style and FluidCalendarStyle.InRange != 0 -> labels.inRange
-    else -> null
-  }
+  // R6 (w4 sol 5): un giorno che e' inizio e fine ha lo stato suo, cosi' il secondo tocco si sente.
+  val rangeState = if (outside) null else labels.rangeState(style)
   val tint = accent.copy(alpha = FluidCalendarDefaults.SelectedTintAlpha)
   val withMarks = marks != null
   val base = Modifier

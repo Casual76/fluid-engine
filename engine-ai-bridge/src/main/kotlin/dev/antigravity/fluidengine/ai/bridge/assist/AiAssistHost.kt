@@ -739,7 +739,10 @@ class AiAssistHost(
     flush(s, urgent = true)
   }
 
-  /** A domanda finita, la chat ricorda l'ultima domanda (per `assist_chat`), solo se il modello e' stato chiamato. */
+  /**
+   * A domanda finita, la chat ricorda l'ultima domanda (per `assist_chat`), solo se il modello e' stato chiamato, con
+   * l'identita' della domanda (R6-C2): un cliente riaperto riprende da qui solo il suo biglietto.
+   */
   private fun recordChat(s: Session, error: AiAssistError?) {
     val f = files ?: return
     val chatId = s.chatId ?: return
@@ -755,7 +758,7 @@ class AiAssistHost(
       f.chats.put(record.copy(
         questions = record.questions + 1,
         lastAtMillis = wallClock(),
-        last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone),
+        last = AiAssistChatLast(question, s.sent.toString(), error?.code ?: AiAssistHistoryEntry.OutcomeDone, requestId = s.id),
       ))
     }
   }

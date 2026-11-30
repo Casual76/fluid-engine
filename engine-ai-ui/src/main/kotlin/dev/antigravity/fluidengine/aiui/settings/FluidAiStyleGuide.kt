@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.aiui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -28,10 +29,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
-import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
-import dev.antigravity.fluidengine.ui.fluid.icons.Bolt
-import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
@@ -51,8 +50,14 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
  * `AiSettingsStore.applyModelStyle` (i modelli di ogni servizio verificato, il ragionamento, la scelta). [onManual]
  * («Scelgo io i modelli») porta l'app alla pagina dei modelli.
  *
+ * **In un foglio dal basso** ([inSheet], R6-C2): la scelta si dispone da se' con `FluidSheetScaffold`, coi margini dei
+ * fogli, lo spazio della barra di sistema, il corpo che scorre e i due tasti fermi in fondo, interi anche col testo al
+ * 130%. Va passato vero dentro `FluidGlassModalPortal` (le impostazioni lo fanno; il consiglio in chat di un'app pure);
+ * il foglio del portale consegna il pannello e basta.
+ *
  * @param provider il servizio di tutti i compiti (di solito il primo verificato, [fluidAiPrimaryService]).
  * @param dictation la riga della dettatura nel riepilogo («Whisper Large v3 · Groq»); null non la mostra.
+ * @param inSheet vero dentro un foglio dal basso: il titolo, i margini, lo scorrimento e i tasti fermi li mette la scelta.
  */
 @Composable
 fun FluidAiStyleGuide(
@@ -67,57 +72,83 @@ fun FluidAiStyleGuide(
   dictation: String? = null,
   showTitle: Boolean = true,
   clock: () -> Long = System::currentTimeMillis,
+  inSheet: Boolean = false,
 ) {
   // Come i fogli delle impostazioni (R5): la scelta a meta' e il passo tornano dopo una ricreazione.
   var choice by rememberSaveable(stateSaver = AiModelStyleChoiceSaver) { mutableStateOf(initial) }
   var summary by rememberSaveable { mutableStateOf(false) }
-  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+  val title = if (summary) strings.summaryTitle else strings.guideTitle
+  val subtitle = if (summary) styleLine(choice, strings) else strings.guideSubtitle
+  val body: @Composable ColumnScope.() -> Unit = {
     if (!summary) {
-      if (showTitle) Heading(strings.guideTitle, strings.guideSubtitle)
-      FluidListGroup(glass = glass) {
-        AiModelStyle.entries.forEachIndexed { index, style ->
-          if (index > 0) FluidListDivider()
-          StyleRow(
-            icon = when (style) {
-              AiModelStyle.FAST -> FluidIcons.Bolt
-              AiModelStyle.BALANCED -> FluidIcons.AutoAwesome
-              AiModelStyle.ACCURATE -> FluidIcons.Psychology
-            },
-            title = FluidModelWords.style(style, strings),
-            subtitle = FluidModelWords.styleDetail(style, strings),
-            selected = choice.style == style,
-            tag = if (style == AiModelStyle.BALANCED) strings.styleRecommended else null,
-            strings = strings,
-          ) { choice = choice.copy(style = style) }
-        }
-      }
-      FluidSectionHeader(title = strings.guideMore)
-      FluidListGroup(glass = glass) {
-        FluidToggleRow(title = strings.mediaTitle, subtitle = strings.mediaDetail, checked = choice.mediaOften, onCheckedChange = { choice = choice.copy(mediaOften = it) })
-        FluidListDivider()
-        FluidToggleRow(title = strings.freeOnlyTitle, subtitle = strings.freeOnlyDetail, checked = choice.freeOnly, onCheckedChange = { choice = choice.copy(freeOnly = it) })
-      }
-      Buttons(strings.guideContinue, strings.guideManual, onPrimary = { summary = true }, onSecondary = onManual)
+      StyleStep(choice, strings, glass) { choice = it }
     } else {
-      val plan = AiModelStyles.plan(provider, catalogue, choice)
-      val free = if (choice.freeOnly) " · ${strings.freeOnlyTitle.lowercase()}" else ""
-      Heading(strings.summaryTitle, FluidModelWords.style(choice.style, strings) + free)
-      Text(
-        fluidFormat(strings.summaryService, provider.label),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 4.dp),
-      )
-      FluidListGroup(glass = glass) {
-        SummaryRow(FluidIcons.Forum, strings.taskChat, plan.chat, provider, catalogue, strings)
-        FluidListDivider()
-        SummaryRow(FluidIcons.Psychology, strings.taskDeep, plan.deep ?: plan.chat, provider, catalogue, strings)
-        if (dictation != null) {
-          FluidListDivider()
-          FluidListRow(title = strings.taskStt, subtitle = dictation, disclosure = false, leading = { FluidIcon(FluidIcons.Mic, contentDescription = null) })
-        }
-      }
-      Buttons(strings.summaryOk, strings.summaryChange, onPrimary = { onDone(choice.copy(chosenAtMillis = clock())) }, onSecondary = { summary = false })
+      SummaryStep(provider, catalogue, choice, strings, glass, dictation)
+    }
+  }
+  val buttons: @Composable ColumnScope.() -> Unit = {
+    if (!summary) {
+      FluidButton(text = strings.guideContinue, onClick = { summary = true }, fillWidth = true)
+      FluidButton(text = strings.guideManual, onClick = onManual, style = FluidButtonStyle.Plain, fillWidth = true)
+    } else {
+      FluidButton(text = strings.summaryOk, onClick = { onDone(choice.copy(chosenAtMillis = clock())) }, fillWidth = true)
+      FluidButton(text = strings.summaryChange, onClick = { summary = false }, style = FluidButtonStyle.Plain, fillWidth = true)
+    }
+  }
+  if (inSheet) {
+    // R6-C2 (review R6, W2 Opus 1): nel foglio dal basso i margini e la barra di sistema del foglio, il corpo che scorre e i
+    // due tasti fermi in fondo. Prima il foglio, alto al piu' 640 dp e senza scorrimento, lasciava «Scelgo io i modelli»
+    // sotto il fondo e «Continua» sotto la barra dei gesti; col testo al 130% la scelta non si poteva finire.
+    FluidSheetScaffold(title = title, modifier = modifier, message = subtitle, actions = buttons, content = body)
+  } else {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      if (summary || showTitle) Heading(title, subtitle)
+      body()
+      Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+    }
+  }
+}
+
+/** «Accurata · solo modelli gratuiti»: la riga sotto il titolo del riepilogo. */
+private fun styleLine(choice: AiModelStyleChoice, strings: FluidAiSettingsStrings): String =
+  FluidModelWords.style(choice.style, strings) + if (choice.freeOnly) " · ${strings.freeOnlyTitle.lowercase()}" else ""
+
+/** Il primo passo: i tre stili con la spunta, poi i due interruttori nell'ordine delle impostazioni (prima i gratuiti). */
+@Composable
+private fun ColumnScope.StyleStep(choice: AiModelStyleChoice, strings: FluidAiSettingsStrings, glass: Boolean, onChoice: (AiModelStyleChoice) -> Unit) {
+  FluidListGroup(glass = glass) {
+    AiModelStyle.entries.forEachIndexed { index, style ->
+      if (index > 0) FluidListDivider()
+      // R6-C2b: la stessa riga delle impostazioni (icona, nome, frase, «Consigliata», la spunta nel suo posto).
+      FluidStyleRow(style, selected = choice.style == style, strings = strings) { onChoice(choice.copy(style = style)) }
+    }
+  }
+  FluidSectionHeader(title = strings.guideMore)
+  FluidListGroup(glass = glass) {
+    // R6-C2 (Opus 6): lo stesso ordine delle impostazioni, prima i gratuiti, che valgono per tutti i servizi.
+    FluidToggleRow(title = strings.freeOnlyTitle, subtitle = strings.freeOnlyDetail, checked = choice.freeOnly, onCheckedChange = { onChoice(choice.copy(freeOnly = it)) })
+    FluidListDivider()
+    FluidToggleRow(title = strings.mediaTitle, subtitle = strings.mediaDetail, checked = choice.mediaOften, onCheckedChange = { onChoice(choice.copy(mediaOften = it)) })
+  }
+}
+
+/** Il riepilogo: il servizio della chiave e i modelli di ogni compito, col costo a parole. */
+@Composable
+private fun ColumnScope.SummaryStep(provider: ProviderId, catalogue: ModelCatalogue?, choice: AiModelStyleChoice, strings: FluidAiSettingsStrings, glass: Boolean, dictation: String?) {
+  val plan = AiModelStyles.plan(provider, catalogue, choice)
+  Text(
+    fluidFormat(strings.summaryService, provider.label),
+    style = MaterialTheme.typography.bodyMedium,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.padding(horizontal = 4.dp),
+  )
+  FluidListGroup(glass = glass) {
+    SummaryRow(FluidIcons.Forum, strings.taskChat, plan.chat, provider, catalogue, strings)
+    FluidListDivider()
+    SummaryRow(FluidIcons.Psychology, strings.taskDeep, plan.deep ?: plan.chat, provider, catalogue, strings)
+    if (dictation != null) {
+      FluidListDivider()
+      FluidListRow(title = strings.taskStt, subtitle = dictation, disclosure = false, leading = { FluidIcon(FluidIcons.Mic, contentDescription = null) })
     }
   }
 }
@@ -145,20 +176,6 @@ private fun Heading(title: String, subtitle: String) {
 }
 
 @Composable
-private fun StyleRow(icon: ImageVector, title: String, subtitle: String, selected: Boolean, tag: String?, strings: FluidAiSettingsStrings, onClick: () -> Unit) {
-  FluidListRow(
-    title = title,
-    subtitle = subtitle,
-    onClick = onClick,
-    disclosure = false,
-    selected = selected,
-    leading = { FluidIcon(icon, contentDescription = null) },
-    labels = if (tag == null) null else ({ FluidModelTag(tag, accent = true) }),
-    badge = if (selected) ({ FluidIcon(FluidIcons.Check, contentDescription = strings.chosen, tint = MaterialTheme.colorScheme.primary) }) else null,
-  )
-}
-
-@Composable
 private fun SummaryRow(icon: ImageVector, task: String, model: String?, provider: ProviderId, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings) {
   val info = model?.let { id -> catalogue?.chat?.firstOrNull { it.id == id } }
   val traits = info?.let { FluidModelWords.traits(provider, it, strings) }.orEmpty()
@@ -169,12 +186,4 @@ private fun SummaryRow(icon: ImageVector, task: String, model: String?, provider
     leading = { FluidIcon(icon, contentDescription = null) },
     labels = if (traits.isEmpty()) null else ({ traits.forEach { FluidModelTag(it) } }),
   )
-}
-
-@Composable
-private fun Buttons(primary: String, secondary: String, onPrimary: () -> Unit, onSecondary: () -> Unit) {
-  Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    FluidButton(text = primary, onClick = onPrimary, fillWidth = true)
-    FluidButton(text = secondary, onClick = onSecondary, style = FluidButtonStyle.Plain, fillWidth = true)
-  }
 }

@@ -202,6 +202,9 @@ class FluidCalendarMarks {
  *   ancora la fine («Dal 23 nov 2026»), quanti giorni sparsi («3 giorni»).
  * @property showMonthYear e [hideMonthYear] cosa fa il doppio tocco di TalkBack sul titolo; [monthWheel] e [yearWheel] i
  *   nomi delle due ruote.
+ * @property rangeSingleDay lo stato di un giorno che e' inizio e fine di un intervallo (lo stesso giorno toccato due
+ *   volte): dopo il primo tocco il giorno dice [rangeStart], dopo il secondo questo, e TalkBack sente che la scelta e'
+ *   finita (R6, w4 sol 5).
  */
 @Immutable
 data class FluidCalendarLabels(
@@ -222,10 +225,24 @@ data class FluidCalendarLabels(
   val hideMonthYear: String = "Torna ai giorni",
   val monthWheel: String = "Mese",
   val yearWheel: String = "Anno",
+  val rangeSingleDay: String = "inizio e fine dell'intervallo",
 ) {
   /** Il segno come lo legge TalkBack. */
   internal fun markText(mark: FluidCalendarMark): String =
     mark.description ?: if (mark.count == 1) oneMark else manyMarks.replace("%d", mark.count.toString())
+
+  /**
+   * Lo stato di un giorno nell'intervallo come lo legge TalkBack, dallo stile ([fluidCalendarStyleOf]); null fuori
+   * dall'intervallo. Un giorno che e' inizio e fine ha il suo ([rangeSingleDay]): prima diceva l'inizio anche a intervallo
+   * chiuso, e il secondo tocco non cambiava niente per chi ascolta. Pura.
+   */
+  internal fun rangeState(style: Int): String? = when {
+    style and FluidCalendarStyle.RangeStart != 0 && style and FluidCalendarStyle.RangeEnd != 0 -> rangeSingleDay
+    style and FluidCalendarStyle.RangeStart != 0 -> rangeStart
+    style and FluidCalendarStyle.RangeEnd != 0 -> rangeEnd
+    style and FluidCalendarStyle.InRange != 0 -> inRange
+    else -> null
+  }
 
   companion object {
     /** Le stesse in inglese. */
@@ -247,6 +264,7 @@ data class FluidCalendarLabels(
       hideMonthYear = "Back to days",
       monthWheel = "Month",
       yearWheel = "Year",
+      rangeSingleDay = "start and end of range",
     )
   }
 }
@@ -287,6 +305,14 @@ object FluidCalendarDefaults {
    * lettere al centro della prima riga ci sono cosi' 10 + 22 = 32 dp: 31 nel render di SwiftUI, 33 nelle HIG.
    */
   val WeekdayRowHeight: Dp = 20.dp
+
+  /**
+   * R6 (w4 sol 2): il fondo locale della fila delle lettere quando sotto non c'e' la pagina (un vetro, lo sfondo vivo): il
+   * colore della pagina del tema a questa opacita', in una capsula larga quanto la fila. Sopra «Foto chiara» e «Foto
+   * scura» della galleria porta ogni lettera, con l'inchiostro all'85%, sopra 4,5:1 nei due temi; sul vetro di un foglio o
+   * di un popover sopra la pagina e' un velo dello stesso colore del vetro, e quasi non si vede.
+   */
+  internal const val WeekdayGroundAlpha: Float = 0.3f
 
   /** Il numero del giorno: **20 sp** regular; scelto e oggi semibold, e il scelto 7% piu' grande (misurato: +7%). */
   const val DayFontSp: Float = 20f

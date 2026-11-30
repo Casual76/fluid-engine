@@ -14,8 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.runtime.toMutableStateList
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +71,12 @@ internal object ComposerSceneTags {
   fun message(index: Int) = "composer:messaggio:$index"
 }
 
+/** I nomi degli allegati del vassoio di «Messaggio» («Foto 1», «Documento 2»…), salvati come lista (R6, w4 sol 3). */
+private val ComposerAttachmentsSaver = listSaver<SnapshotStateList<String>, String>(
+  save = { it.toList() },
+  restore = { it.toMutableStateList() },
+)
+
 /** Un messaggio della chat: di chi lo manda e cosa dice. */
 private data class ChatLine(val mine: Boolean, val text: String)
 
@@ -108,12 +117,15 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
   var active by rememberSaveable { mutableStateOf(false) }
   var listening by remember { mutableStateOf(false) }
   val lines = remember { mutableStateListOf<ChatLine>().apply { addAll(ChatOpening) } }
-  val attachments = remember { mutableStateListOf<String>() }
+  // R6 (w4 sol 3): gli allegati scelti e quello aperto si salvano per nome e per identificatore del file, come la bozza:
+  // dopo una ricreazione tornano il vassoio e il visore, che si riapre quando il file è di nuovo pronto.
+  val attachments = rememberSaveable(saver = ComposerAttachmentsSaver) { mutableStateListOf<String>() }
   // F6B.16: allegati veri con l'anteprima (una foto, poi il PDF del quaderno, poi l'altra foto…).
   val files by rememberComposerAttachmentFiles()
   // F8.27b: un tocco sull'allegato lo apre nel foglio del visore, come in «Aria»; la X lo toglie.
-  var preview by remember { mutableStateOf<FluidViewerFile?>(null) }
-  ComposerAttachmentPreview(preview) { preview = null }
+  var previewId by rememberSaveable { mutableStateOf<String?>(null) }
+  val preview: FluidViewerFile? = previewId?.let { files?.get(it) }
+  ComposerAttachmentPreview(preview) { previewId = null }
   val send = rememberFluidActionRunner(FluidActionPreset.Send)
   val trailing = if (listening) {
     FluidSearchTrailing.stop(onStop = { listening = false; text = "Ci vediamo domani alle dieci" }, label = "Smetti di dettare")
@@ -140,7 +152,7 @@ internal fun MessageComposerScene(onBack: () -> Unit) {
             val file = files?.get(source.id)
             // F8.34: la foto nelle sue proporzioni, intera.
             ComposerFileAttachment(file, name, photo, onRemove = { attachments.remove(name) },
-              onOpen = file?.let { { preview = it } }, aspectRatio = if (photo) rememberPhotoAspect(source) else null)
+              onOpen = file?.let { { previewId = source.id } }, aspectRatio = if (photo) rememberPhotoAspect(source) else null)
           }
         }
       }

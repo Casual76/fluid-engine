@@ -34,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -108,11 +107,18 @@ import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Un'azione dell'app nel foglio, sopra quelle dell'engine (come «Aggiungi a Nota rapida» sopra «Copia» in iOS).
@@ -337,8 +343,10 @@ fun FluidShareSheet(
   // R4 · Mentre «Salva in File» scrive, niente chiude il foglio: ne' la «x», ne' il back, ne' il velo, ne' il dito (il
   // foglio torna su con la molla). Chiuso a meta', il file si finiva di scrivere lo stesso, ma nessuno diceva com'era
   // andata. Il foglio si chiude da se' dopo la spunta di «Salvato»; con un errore resta aperto e lo dice.
-  val saving = remember { mutableStateOf(false) }
-  val dismiss: () -> Unit = { if (!saving.value) onDismissRequest() }
+  // R6-C1 (`review/R6/w1/sol.md` 3): la scrittura e il suo esito stanno in una sessione dell'attivita' ([FluidShareSave]),
+  // non piu' nella composizione: una ricreazione durante «Salvo…» non li perde.
+  val save = rememberFluidShareSave()
+  val dismiss: () -> Unit = { if (!save.saving) onDismissRequest() }
   FluidGlassSheet(
     item = item.takeUnless { lost },
     onDismissRequest = dismiss,
@@ -403,11 +411,11 @@ fun FluidShareSheet(
           ShareSheetBody(
             ready ?: current ?: shown, dismiss, actions, options, trust, chooserActions, labels, onShared, encoder,
             header = current ?: shown,
-            onOptions = if (copyOptions != null) ({ if (!saving.value) memory.optionsOpen = true }) else null,
+            onOptions = if (copyOptions != null) ({ if (!save.saving) memory.optionsOpen = true }) else null,
             copying = ready == null && problem == null,
             problem = problem,
             people = people,
-            saving = saving,
+            save = save,
           )
         }
         SharePage.Options -> if (copyOptions != null) {
@@ -516,6 +524,78 @@ internal class FluidShareMemory {
       },
     )
   }
+}
+
+/**
+ * R6-C1 (`review/R6/w1/sol.md` 3) · «Salva in File» del foglio: la scrittura e il suo esito, fuori dalla composizione.
+ * Dentro un'attivita' vive nel suo `ViewModelStore` ([FluidShareSaveSession], con la chiave del foglio), come gli arrivi di
+ * R5-C2: una ricreazione durante «Salvo…» (una rotazione in un'app senza `configChanges`, il tema, la lingua) non la
+ * interrompe, il foglio rifatto dice ancora «Salvo…» e non lascia salvare di nuovo, e quando la scrittura finisce riceve la
+ * spunta o l'errore una volta sola. Prima la scrittura stava nello scope della composizione e «Salvo…» in un `remember`:
+ * la copia gia' partita finiva di scrivere, ma il foglio rifatto non riceveva ne' la spunta ne' l'errore. Senza un
+ * `ViewModelStoreOwner` (una prova, un'anteprima) il lavoro sta nello scope della composizione, come prima.
+ *
+ * Si scrive e si legge dal thread principale.
+ */
+@Stable
+internal class FluidShareSave(private val scope: CoroutineScope) {
+  /** L'apertura del foglio che ha chiesto la scrittura: l'esito vale solo per lei (un'apertura nuova riparte da capo). */
+  var opening by mutableStateOf<String?>(null)
+    private set
+
+  /** Una scrittura in corso: niente chiude il foglio e le altre azioni non rispondono (R4). */
+  var saving by mutableStateOf(false)
+    private set
+
+  /** L'esito dell'ultima scrittura; null finche' non c'e'. */
+  var outcome by mutableStateOf<FluidShareSaveOutcome?>(null)
+    private set
+
+  /** L'esito e' gia' arrivato all'app (`onShared`) e al dito: una composizione rifatta non lo ripete. */
+  var heard: Boolean = false
+
+  /** Scrive con [write] su `Dispatchers.IO`, per l'apertura [opening]. Una scrittura alla volta. */
+  fun start(opening: String, write: suspend () -> FluidShareSaveOutcome) {
+    if (saving) return
+    this.opening = opening
+    outcome = null
+    heard = false
+    saving = true
+    scope.launch {
+      try {
+        outcome = try {
+          withContext(Dispatchers.IO) { write() }
+        } catch (c: CancellationException) {
+          throw c
+        } catch (_: Exception) {
+          FluidShareSaveOutcome(emptyList(), ok = false)
+        }
+      } finally {
+        saving = false
+      }
+    }
+  }
+}
+
+/** R6-C1 · Com'e' andato «Salva in File»: i documenti scritti, e se sono tutti quelli chiesti. */
+@Immutable
+internal data class FluidShareSaveOutcome(val uris: List<Uri>, val ok: Boolean)
+
+/** R6-C1 · La sessione di «Salva in File» di un foglio, nel `ViewModelStore` dell'attivita': una ricreazione la tiene. */
+internal class FluidShareSaveSession : ViewModel() {
+  val save = FluidShareSave(viewModelScope)
+}
+
+/** La sessione di «Salva in File» del foglio dichiarato qui (R6-C1). */
+@Composable
+internal fun rememberFluidShareSave(): FluidShareSave {
+  val key = rememberSaveable { UUID.randomUUID().toString() }
+  val owner = LocalViewModelStoreOwner.current
+  if (owner != null) {
+    return viewModel(viewModelStoreOwner = owner, key = "fluid-share-save:$key") { FluidShareSaveSession() }.save
+  }
+  val scope = rememberCoroutineScope()
+  return remember(scope) { FluidShareSave(scope) }
 }
 
 /** Il testo piu' lungo che una copia porta nello stato salvato: 20 000 caratteri (40 KB nel `Bundle`). A occhio. */
@@ -634,7 +714,7 @@ private fun ColumnScope.ShareSheetBody(
   problem: String? = null,
   header: FluidShareItem = item,
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
-  saving: MutableState<Boolean> = remember { mutableStateOf(false) },
+  save: FluidShareSave = rememberFluidShareSave(),
 ) {
   val context = LocalContext.current
   val haptics = rememberFluidHaptics()
@@ -647,7 +727,11 @@ private fun ColumnScope.ShareSheetBody(
   var qrShown by rememberSaveable(item) { mutableStateOf<String?>(null) }
   var pane by remember(item) { mutableStateOf(if (qrShown != null) SharePane.Qr else SharePane.Actions) }
   var copied by remember(item) { mutableStateOf(false) }
-  var saved by remember(item) { mutableStateOf<Boolean?>(null) }
+  // R6-C1 · Questa apertura del foglio: resta la stessa dopo una ricreazione (lo stato salvato del corpo) e cambia a ogni
+  // apertura nuova. L'esito di «Salva in File» ([FluidShareSave]) vale solo per l'apertura che l'ha chiesto.
+  val opening = rememberSaveable { UUID.randomUUID().toString() }
+  val saveOutcome = save.outcome?.takeIf { save.opening == opening }
+  val saved: Boolean? = saveOutcome?.ok
   // R2 · Dopo il primo esito (la spunta di «Copiato» resta 450 ms) le altre azioni non rispondono: un esito solo, una
   // chiusura sola. Letto e scritto solo nei tocchi, quindi non e' uno stato di Compose.
   val done = remember(item) { booleanArrayOf(false) }
@@ -665,34 +749,43 @@ private fun ColumnScope.ShareSheetBody(
   }
 
   /** Un tocco su un'azione: niente, se il foglio ha gia' un esito o se sta salvando (R4). */
-  fun act(block: () -> Unit): () -> Unit = { if (!done[0] && !saving.value) block() }
+  fun act(block: () -> Unit): () -> Unit = { if (!done[0] && !save.saving) block() }
 
   // R4 · «Salva in File» mostra «Salvo…» finche' il file non e' scritto: intanto le altre azioni non rispondono e il
-  // foglio non si chiude (vedi FluidShareSheet).
+  // foglio non si chiude (vedi FluidShareSheet). R6-C1: la scrittura gira nella sessione dell'attivita' ([FluidShareSave])
+  // col `Context` dell'applicazione, e l'esito lo raccoglie la composizione che c'e' quando arriva (qui sotto).
+  val application = context.applicationContext ?: context
   val saveOne = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(fluidSaveMime(item))) { uri ->
-    if (uri != null) scope.launch {
-      saving.value = true
-      val ok = try {
-        withContext(Dispatchers.IO) { runCatching { fluidSaveInto(context.contentResolver, item, uri) }.isSuccess }
-      } finally {
-        saving.value = false
+    if (uri != null) {
+      val what = item
+      save.start(opening) {
+        fluidSaveInto(application.contentResolver, what, uri)
+        FluidShareSaveOutcome(listOf(uri), ok = true)
       }
-      saved = ok
-      haptics.play(if (ok) FluidHapticEvent.Success else FluidHapticEvent.Error)
-      if (ok) finish(FluidShareOutcome.Saved(listOf(uri)), FluidShareDoneMillis)
     }
   }
   val saveMany = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
-    if (tree != null) scope.launch {
-      saving.value = true
-      val written = try {
-        withContext(Dispatchers.IO) { runCatching { fluidSaveAllInto(context, item, tree) }.getOrDefault(emptyList()) }
-      } finally {
-        saving.value = false
+    if (tree != null) {
+      val what = item
+      save.start(opening) {
+        val written = fluidSaveAllInto(application, what, tree)
+        FluidShareSaveOutcome(written, ok = written.size == what.uris.size)
       }
-      saved = written.size == item.uris.size
-      haptics.play(if (saved == true) FluidHapticEvent.Success else FluidHapticEvent.Error)
-      if (saved == true) finish(FluidShareOutcome.Saved(written), FluidShareDoneMillis)
+    }
+  }
+  // L'esito, una volta sola: la spunta (o l'errore) e `onShared` dalla prima composizione che lo vede; la chiusura dopo
+  // la spunta anche da una composizione rifatta durante quei 450 ms.
+  LaunchedEffect(saveOutcome) {
+    val now = saveOutcome ?: return@LaunchedEffect
+    if (!save.heard) {
+      save.heard = true
+      haptics.play(if (now.ok) FluidHapticEvent.Success else FluidHapticEvent.Error)
+      if (now.ok && !done[0]) report(FluidShareOutcome.Saved(now.uris))
+    }
+    if (now.ok) {
+      done[0] = true
+      delay(FluidShareDoneMillis)
+      dismiss()
     }
   }
 
@@ -721,7 +814,7 @@ private fun ColumnScope.ShareSheetBody(
   Column(Modifier.testTag(FluidShareSheetTags.Sheet).fillMaxWidth().weight(1f, fill = false)) {
     // La testata legge l'oggetto com'era prima della copia: la miniatura viene dal file al suo posto e non si rilegge
     // dall'Uri della copia quando la copia e' pronta (e' la stessa immagine).
-    ShareHeader(header, labels, onClose = onDismissRequest, onOptions = onOptions, busy = copying, closeEnabled = !saving.value)
+    ShareHeader(header, labels, onClose = onDismissRequest, onOptions = onOptions, busy = copying, closeEnabled = !save.saving)
     Spacer(Modifier.height(14.dp))
     // Il corpo cambia identita' (azioni o QR) per un tocco che chiede un'altra cosa: entra sfocato, come le ruote del
     // calendario (F8.8); la fila delle app dentro scorre col dito ed e' nitida.
@@ -783,7 +876,7 @@ private fun ColumnScope.ShareSheetBody(
             if (options.saveToFiles && (item.hasFiles || item.text != null)) add(
               ShareCommand(
                 FluidShareSheetTags.Save,
-                if (saving.value) labels.saving else when (saved) { true -> labels.saved; false -> labels.saveFailed; null -> labels.saveToFiles },
+                if (save.saving) labels.saving else when (saved) { true -> labels.saved; false -> labels.saveFailed; null -> labels.saveToFiles },
                 when (saved) { true -> FluidIcons.Check; false -> FluidIcons.Warning; null -> FluidIcons.Save },
                 changed = saved != null,
                 onClick = act { runCatching { if (item.uris.size > 1) saveMany.launch(null) else saveOne.launch(fluidSaveName(item)) } },

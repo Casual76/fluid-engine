@@ -543,11 +543,9 @@ def session_identity(folder, legacy):
         if match:
             label, sha, tune = match.groups()
             apk[label] = (sha.lower(), tune or "-")
-        if line.startswith("stato_inizio wm_") and "=" in line:
-            key, value = line.split("=", 1)
-            settings[key.split()[-1]] = value
-    if settings.get("wm_size") and settings.get("wm_density"):
-        settings["formato"] = f'{settings["wm_size"]}@{settings["wm_density"]}'
+    screen = legacy.session_format(folder)
+    if screen:
+        settings["formato"] = screen
     return apk, settings
 
 
@@ -557,7 +555,9 @@ def load_run(legacy, args, folder, identity):
     sha, tune = apks.get(meta.get("apk"), ("", "-"))
     meta.setdefault("sha", sha)
     meta.setdefault("tune", tune)
-    meta.setdefault("formato", session.get("formato", ""))
+    # R6 C4 (w4 sol 1): il formato della corsa, che perf-glass.sh scrive per corsa; quello d'inizio della sessione solo
+    # per gli archivi di prima. Prima ogni corsa prendeva quello d'inizio, anche dopo una ripresa in un altro formato.
+    meta["formato"] = legacy.run_format(meta, session.get("formato", ""))
     path = (args.metadati / f"{folder.name}.json" if args.metadati else folder / "f7-8.json")
     if path.exists():
         meta.update(json.loads(path.read_text(encoding="utf-8-sig")))
@@ -613,13 +613,19 @@ def run(args, legacy):
     if args.scena:
         folders = [path for path in folders if legacy.read_meta(path / "meta.txt").get("scenario") in args.scena]
     options = legacy._options(args)
-    duplicates = legacy.duplicate_attempts(
+    # Le corse si leggono prima di scegliere i tentativi (R6 C4, w4 sol 4): senza un gfxinfo valido conta il primo
+    # tentativo con dati FrameTimeline utilizzabili, e lo si sa solo dopo aver letto la traccia.
+    loaded = {path: load_run(legacy, args, path, identity) for path in folders}
+    duplicates, kept = legacy.choose_attempts(
         folders, lambda path: legacy.summarize_run(path, options)["valida"] == "si",
-    ) if runs.is_dir() else {}
+        lambda path: any(s.name == "FrameTimeline" and s.frames for s in loaded[path][1]),
+        identity[1].get("formato", ""),
+    ) if runs.is_dir() else ({}, {})
     phase_rows = []
     groups = defaultdict(list)
     for path in folders:
-        meta, sources, windows = load_run(legacy, args, path, identity)
+        meta, sources, windows = loaded[path]
+        choice = kept.get(path) or ("duplicato" if path in duplicates else "")
         for source in sources:
             anchors = [f.anchor for f in source.frames]
             for window in windows:
@@ -639,7 +645,7 @@ def run(args, legacy):
                              "fonte_hz": ("VsyncPeriod" if source.periods else "FrameInterval")
                              if hz else "", **dim}
                     estimated = source.name == "stima IntendedVsync"
-                    phase_rows.append({"corsa": path.name, "finestra": window.label,
+                    phase_rows.append({"corsa": path.name, "scelta_tentativo": choice, "finestra": window.label,
                                        "inizio_ns": window.start, "fine_ns": window.end,
                                        "posa": "si" if window.pose else "no",
                                        "layer": " | ".join(sorted({f.layer for f in bucket.frames})),

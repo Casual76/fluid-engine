@@ -1,0 +1,14 @@
+{
+  "kind": "notice",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "notice",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "what": "readded"
+    }
+  ]
+}

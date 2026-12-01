@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import dev.antigravity.fluidengine.viewer.FluidDecodedImage
 import dev.antigravity.fluidengine.viewer.FluidViewerException
 import dev.antigravity.fluidengine.viewer.FluidViewerRequest
-import java.io.File
 
 /** The camera's JPEG is already developed. A DNG with only a Bayer image needs the system decoder. */
 internal suspend fun dngThumbnail(request: FluidViewerRequest, edge: Int, maxPixels: Long) =
@@ -103,11 +102,12 @@ private suspend fun embeddedDngPreview(request: FluidViewerRequest, edge: Int, m
     null
   }
 
+/** L'ultimo tentativo: la decodifica DNG di Android, dalla sorgente (F8.38: mai da `/proc/self/fd/N`). */
 private suspend fun platformDngThumbnail(request: FluidViewerRequest, edge: Int, maxPixels: Long) =
   if (Build.VERSION.SDK_INT < 28) null else try {
-    request.source.seekable().use { descriptor ->
-      val image = FluidDecodedImage.decode(File("/proc/self/fd/${descriptor.fd}"), minOf(maxPixels, edge.toLong() * edge),
-        animate = false).still?.asAndroidBitmap() ?: return@use null
+    val image = FluidDecodedImage.decode(request.context, request.source, minOf(maxPixels, edge.toLong() * edge),
+      animate = false).still?.asAndroidBitmap()
+    if (image == null) null else {
       val (width, height) = fitRaster(image.width, image.height, edge)
       Bitmap.createScaledBitmap(image, width, height, true)
         .also { if (it !== image) image.recycle() }.asImageBitmap()

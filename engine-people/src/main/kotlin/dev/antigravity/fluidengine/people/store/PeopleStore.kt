@@ -18,6 +18,8 @@ import dev.antigravity.fluidengine.people.PeopleEvent
 import dev.antigravity.fluidengine.people.PeopleGroup
 import dev.antigravity.fluidengine.people.PeopleState
 import dev.antigravity.fluidengine.people.client.EnvelopePriority
+import dev.antigravity.fluidengine.people.crypto.ChatTooLarge
+import dev.antigravity.fluidengine.people.crypto.ChatTypes
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -139,7 +141,9 @@ class PeopleDispatcher(private val people: PeopleClient, private val notifier: A
         apps += app
       }
       "messaggio" -> notices += StoreNotice(sender, s("text") ?: "Ti ha scritto", app = "dev.pampa.mail")
-      else -> notices += StoreNotice(sender, "Ti ha mandato qualcosa: aggiorna Pampa Store per vederlo")
+      // M-44 · `file` e `letta` li prende Mail (M-21); i tipi sconosciuti arrivano come `PeopleEvent.Unknown`. Mai più
+      // una notifica dello Store per ogni busta.
+      else -> Unit
     }
   }
 
@@ -225,25 +229,30 @@ class PeopleProviderMethods(
   private suspend fun send(caller: String, st: PeopleState, r: JsonObject): JsonObject {
     val to = (r["to"] as? JsonPrimitive)?.content ?: return fail("bad_request")
     val id = PampaBase64.encode(PampaCrypto.random(12))
-    val payload = buildJsonObject {
-      put("t", "condivisione")
-      put("id", id)
-      put("app", caller)
-      put("kind", (r["kind"] as? JsonPrimitive)?.content ?: "copy")
-      put("title", (r["title"] as? JsonPrimitive)?.content.orEmpty())
-      put("payload", (r["payload"] as? JsonPrimitive)?.content ?: "{}")
-    }
+    // M-44 · Come prima di F7, con `v` (contratto `people.chat`).
+    val payload = ChatTypes.condivisione(
+      id = id,
+      app = caller,
+      kind = (r["kind"] as? JsonPrimitive)?.content ?: "copy",
+      title = (r["title"] as? JsonPrimitive)?.content.orEmpty(),
+      payload = (r["payload"] as? JsonPrimitive)?.content ?: "{}",
+    )
     if (to == appId(st, caller, "devices")) {
       people.sendToMyDevices(JsonObject(payload + mapOf("from" to JsonPrimitive(deviceName()))))
       return ok(id)
     }
-    st.contacts.values.firstOrNull { it.accepted && appId(st, caller, "p:${it.code}") == to }?.let {
-      people.sendMessage(it.code, payload, EnvelopePriority.HIGH)
-      return ok(id)
-    }
-    st.groups.values.firstOrNull { appId(st, caller, "g:${it.id}") == to }?.let {
-      people.groupMessage(it.id, payload)
-      return ok(id)
+    try {
+      st.contacts.values.firstOrNull { it.accepted && appId(st, caller, "p:${it.code}") == to }?.let {
+        people.sendMessage(it.code, payload, EnvelopePriority.HIGH)
+        return ok(id)
+      }
+      st.groups.values.firstOrNull { appId(st, caller, "g:${it.id}") == to }?.let {
+        people.groupMessage(it.id, payload)
+        return ok(id)
+      }
+    } catch (_: ChatTooLarge) {
+      // M-44 · Una busta oltre il tetto della Chat: non parte niente.
+      return fail("too_large")
     }
     return fail("unknown_person")
   }
@@ -279,8 +288,12 @@ class PeopleProviderMethods(
     val itemId = (r["item"] as? JsonPrimitive)?.content ?: return fail("bad_request")
     val text = (r["text"] as? JsonPrimitive)?.content?.take(REPLY_MAX) ?: return fail("bad_request")
     val item = st.inbox.firstOrNull { it.id == itemId && it.app == caller } ?: return fail("not_allowed")
-    val payload = buildJsonObject { put("t", "risposta"); put("item", item.id); put("app", caller); put("text", text) }
-    val messageId = people.sendMessage(item.from, payload, EnvelopePriority.HIGH)
+    val payload = ChatTypes.risposta(item = item.id, app = caller, text = text)
+    val messageId = try {
+      people.sendMessage(item.from, payload, EnvelopePriority.HIGH)
+    } catch (_: ChatTooLarge) {
+      return fail("too_large")
+    }
     people.edit { s ->
       val i = s.inbox.indexOfFirst { it.id == itemId && it.app == caller }
       if (i >= 0) s.inbox[i] = s.inbox[i].copy(replies = s.inbox[i].replies + buildJsonObject { put("from", "Tu"); put("text", text); put("at", System.currentTimeMillis()); put("mine", true) })

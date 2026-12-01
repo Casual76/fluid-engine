@@ -1,0 +1,36 @@
+{
+  "method": "chat.backup.put",
+  "capability": "chat.backup",
+  "request": {
+    "piece": "2026-11",
+    "size": 48213,
+    "sha256": "h6Mb-XY2gj8vfsAFQlf07Dwequ5uCvUh24OwdHxtJBA",
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "attempt": "Pa_PqmIYNDJ2_0ImP-EAug",
+    "uri": "content://com.pampa.store.account/chat/c3zmD8z52oifRgXAogR5tQ",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

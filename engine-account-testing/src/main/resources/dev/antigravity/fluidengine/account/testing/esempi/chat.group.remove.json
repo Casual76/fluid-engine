@@ -1,0 +1,38 @@
+{
+  "method": "chat.group.remove",
+  "capability": "chat.groups",
+  "provisional": true,
+  "request": {
+    "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+    "op": "l23IgemrRx4neNYHm1hx_w",
+    "pids": [
+      "83EdFUXcoXxJ5u6q8Z2_jw"
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "state": "proposed",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

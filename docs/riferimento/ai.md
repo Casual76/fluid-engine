@@ -146,8 +146,12 @@ dei modelli») e `moduli/ai-orchestrator.md` (`AiOrchestratorConfig`).
 - **`Conversation` e' in memoria.** La cronologia su disco e' dell'app; bastano gli `Exchange`.
 - **Groq non legge documenti.** `ProviderCapabilities` lo sa; un PDF su Groq passa dal
   `attachmentFallback`, o non passa.
-- **`RECORD_AUDIO` arriva col modulo.** Chi include `engine-ai` lo ha nel manifest fuso: il
-  permesso a runtime si chiede solo dall'onboarding o dalle impostazioni, mai a sorpresa.
+- **`RECORD_AUDIO` lo dichiara l'app che usa la voce** (dalla F8.40, richiesta M-14 di Pampa Mail). Fino alla R14
+  arrivava con `engine-ai`, quindi in ogni app con l'IA, il ponte o «Chiedi ad Aria», anche in quelle che non ascoltano
+  mai. Chi usa la voce (`AndroidPcmSource`, il microfono di `engine-ai-ui` con `onVoice`) mette nel suo manifest
+  `<uses-permission android:name="android.permission.RECORD_AUDIO" />`: senza, Android nega il permesso subito, senza
+  chiedere, e il microfono non parte. Il permesso a runtime si chiede solo dall'onboarding, dalle impostazioni o al
+  tocco del microfono, mai a sorpresa.
 
 ## Dalla 1.27.0: i tool federati (`engine-ai-bridge`)
 

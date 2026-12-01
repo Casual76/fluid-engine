@@ -374,7 +374,7 @@ internal suspend fun fluidOpenWithRegistry(
       val icon = if (fluidIsApk(source)) {
         try {
           FluidViewerRaster.render(context, androidx.compose.ui.unit.IntSize(416, 416)) { size ->
-            fluidApkIcon(context, source, size.width)?.asImageBitmap()
+            fluidApkIcon(context, source, size.width, options.sourceMaxCopyBytes)?.asImageBitmap()
           }
         } catch (e: kotlinx.coroutines.CancellationException) {
           throw e

@@ -1,0 +1,71 @@
+{
+  "method": "chat.contacts",
+  "capability": "chat",
+  "request": {
+    "since": 6,
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "version": 7,
+    "people": [
+      {
+        "pid": "Nlq584O-hAcmEGeFPrDmJQ",
+        "name": "Marco Rossi",
+        "initials": "MR",
+        "mineral": "CuDOPaWHOtac3gko_y6y1Q",
+        "verified": true,
+        "how": "qr",
+        "notice": "keys",
+        "blockedByMe": false,
+        "sealed": false
+      }
+    ],
+    "groups": [
+      {
+        "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+        "name": "4F",
+        "holder": "gYRq4HPvuFYz7UdSzSSZmg",
+        "admins": [
+          "gYRq4HPvuFYz7UdSzSSZmg"
+        ],
+        "members": [
+          {
+            "pid": "Nlq584O-hAcmEGeFPrDmJQ",
+            "name": "Marco Rossi",
+            "mineral": "CuDOPaWHOtac3gko_y6y1Q",
+            "since": 1795176000000
+          }
+        ],
+        "rev": 12,
+        "managing": true
+      }
+    ],
+    "requests": {
+      "count": 1
+    },
+    "more": true,
+    "after": "cnVicmljYXwy",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

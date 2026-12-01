@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -54,6 +59,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -119,6 +125,21 @@ internal class AdaptiveCells(r: Rect, val unfold: Float) {
   val stepX = adaptiveTabWidth * (1f - unfold)
   val stepY = row * unfold
   val toggleX = lerp(pad, r.width - row - pad, unfold)
+}
+
+/**
+ * Il posto di ogni voce nella capsula in alto (F8.37): l'ordine dell'elenco, con la voce della ricerca spostata in fondo.
+ * Nella colonna vale l'ordine dell'elenco. Senza ricerca è l'elenco com'è.
+ */
+internal fun adaptiveAcrossOrder(items: List<FluidTabItem>): IntArray {
+  val search = items.indexOfFirst { it.role == FluidTabRole.Search }
+  return IntArray(items.size) { i ->
+    when {
+      search < 0 || i < search -> i
+      i == search -> items.lastIndex
+      else -> i - 1
+    }
+  }
 }
 
 private fun share(value: Float, from: Float, to: Float) =
@@ -187,6 +208,39 @@ fun FluidAdaptiveNavigation(
   modifier: Modifier = Modifier,
   onReselect: (FluidTabItem) -> Unit = {},
   content: @Composable (PaddingValues) -> Unit,
+) = FluidAdaptiveNavigation(items, selectedRoute, onSelect, modifier, onReselect, searchBarContent = null,
+  searchActivation = FluidTabSearchActivation.Automatic, content = content)
+
+/**
+ * La navigazione adattiva **con la ricerca** (F8.37, domanda 1 di Pampa Archive): la stessa dichiarazione di sempre, più
+ * una voce con [FluidTabItem.role] `FluidTabRole.Search` e il campo, scritto una volta sola per tutte le forme.
+ *
+ * - **Sotto i 600 dp** la voce è **il tondo della ricerca** a destra della pillola, come nella tab bar di iOS 26 (con una
+ *   voce `Prominent` rientra fra le schede col suo nome). Con [searchActivation] `SearchTabSelection` e un
+ *   [searchBarContent] sceglierla apre il campo nel tondo, come la barra a DSL: il gruppo si raccoglie, il campo prende il
+ *   fuoco, e Indietro torna all'ultima destinazione visitata.
+ * - **Sopra i 600 dp** la ricerca è **una destinazione come le altre**, come su iPadOS: una riga del rail e della barra
+ *   laterale, al suo posto nell'elenco; nella tab bar in alto **la lente in fondo**, senza scritta (la ricerca «fissata»
+ *   in fondo alla tab bar di iPadOS, e il tondo del telefono). Scelta, **lo stesso [searchBarContent] sta in cima alla
+ *   pagina**, centrato, sotto la navigazione, in un vetro a capsula: prende il fuoco, e Indietro torna alla destinazione
+ *   di prima. La pagina lo conta come la fascia della tab bar in alto: `insets.top`, e le barre di [FluidScreen] stanno
+ *   sotto il campo, non dietro.
+ *
+ * [searchBarContent] riceve un `Modifier` che porta il vetro e il fuoco: va sul campo o su un suo antenato, come nella
+ * barra. Con `Automatic` (o senza [searchBarContent]) la voce resta il tondo e una destinazione, e il campo è della pagina.
+ * Un overload e non due parametri in coda: [searchActivation] non ha valore di serie, quindi nessuna chiamata di prima
+ * arriva qui, e l'altra firma è questa con `Automatic` e nessun campo.
+ */
+@Composable
+fun FluidAdaptiveNavigation(
+  items: List<FluidTabItem>,
+  selectedRoute: String?,
+  onSelect: (FluidTabItem) -> Unit,
+  modifier: Modifier = Modifier,
+  onReselect: (FluidTabItem) -> Unit = {},
+  searchBarContent: (@Composable (Modifier) -> Unit)? = null,
+  searchActivation: FluidTabSearchActivation,
+  content: @Composable (PaddingValues) -> Unit,
 ) {
   var sidebar by rememberSaveable { mutableStateOf(false) }
   val backdrop = rememberGlassBackdrop()
@@ -194,6 +248,14 @@ fun FluidAdaptiveNavigation(
   // La navigazione adattiva è una shell: il pannello pubblica qui la sostituzione.
   // Solo la forma Bottom monta una tab bar e la prende, anche in una galleria con una shell esterna.
   val chrome = if (items.isEmpty()) LocalFluidChromeController.current else rememberFluidChromeController()
+  // F8.37: la ricerca. Il campo in pagina vale sopra i 600 dp; sotto lo apre la tab bar, nel tondo.
+  val searchItem = items.firstOrNull { it.role == FluidTabRole.Search }
+  val searching = searchItem != null && selectedRoute == searchItem.route
+  val fieldWanted = searching && searchActivation == FluidTabSearchActivation.SearchTabSelection && searchBarContent != null
+  // L'ultima destinazione che non è la ricerca: il ritorno di Indietro. Sopravvive alla ricreazione, come la rotta.
+  var lastRoute by rememberSaveable { mutableStateOf<String?>(null) }
+  if (!searching && items.any { it.route == selectedRoute }) SideEffect { lastRoute = selectedRoute }
+  var fieldHeight by remember { mutableStateOf(FluidSearchFieldDefaults.Height) }
   BoxWithConstraints(modifier.fillMaxSize()) {
    val window = maxHeight
    // La barra di stato (scelta di Alessio del 22 novembre 2026, sulle riprese di F6B.12: il rail saliva sotto l'ora).
@@ -225,19 +287,27 @@ fun FluidAdaptiveNavigation(
     val band by remember(stage) {
       derivedStateOf { if (stage == null) 0.dp else ((stage.poses.top.bottom + edge) * (1f - stage.poses.slide(stage.current()))).dp }
     }
+    // F8.37: il campo della ricerca in cima alla pagina, sopra i 600 dp. Sta sotto la fascia della capsula (o a un margine
+    // dal bordo alto, senza capsula) e la pagina lo conta come quella fascia: niente le finisce sotto.
+    val pageField = fieldWanted && form != AdaptiveForm.Bottom && items.isNotEmpty()
+    val fieldTop by remember(stage) { derivedStateOf { maxOf(band, edge.dp) } }
+    val pageBand by remember(stage, pageField) {
+      derivedStateOf { if (pageField) fieldTop + fieldHeight + edge.dp else band }
+    }
     Box(Modifier.adaptiveWindowPage(statusTop).glassBackdropSource(backdrop).adaptiveColumnGround(start, ground)) {
       CompositionLocalProvider(
         LocalBackgroundExtensionStart provides start,
         LocalFluidChromeController provides chrome,
-        LocalFluidTopChromeBand provides band,
+        LocalFluidTopChromeBand provides pageBand,
       ) {
         Box(Modifier.fillMaxSize().layout { measurable, constraints ->
           val dx = start().roundToPx().coerceIn(0, constraints.maxWidth)
           val page = measurable.measure(constraints.offset(horizontal = -dx))
           layout(constraints.maxWidth, page.height) { page.placeRelative(dx, 0) }
         }) {
+          val top = if (stage != null) (stage.poses.top.bottom + edge).dp + statusTop else 0.dp
           content(PaddingValues(
-            top = if (stage != null) (stage.poses.top.bottom + edge).dp + statusTop else 0.dp,
+            top = if (pageField) maxOf(top, statusTop + pageBand) else top,
             bottom = if (items.isNotEmpty() && form == AdaptiveForm.Bottom) FluidTabBarDefaults.ContentInset else 0.dp,
           ))
         }
@@ -248,7 +318,8 @@ fun FluidAdaptiveNavigation(
       AdaptiveForm.Bottom -> CompositionLocalProvider(LocalFluidChromeController provides chrome) {
         FluidFloatingTabBar(items, selectedRoute, onSelect, rememberFluidFloatingTabBarScrollConnection(), backdrop,
           Modifier.align(Alignment.BottomCenter).padding(horizontal = FluidTabBarDefaults.HorizontalMargin)
-            .padding(bottom = FluidTabBarDefaults.BottomMargin), onReselect)
+            .padding(bottom = FluidTabBarDefaults.BottomMargin), onReselect,
+          searchBarContent = searchBarContent, searchActivation = searchActivation)
       }
       AdaptiveForm.Rail -> FluidTabRail(items, selectedRoute, onSelect, backdrop,
         Modifier.padding(FluidSidebarDefaults.Margin), onReselect)
@@ -278,7 +349,62 @@ fun FluidAdaptiveNavigation(
         }
       }
     }
+    if (pageField && searchBarContent != null) {
+      AdaptivePageSearchField(backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent)
+      // Composto dopo la pagina: con la pagina della ricerca che nasce nello stesso passo, Indietro tocca prima a lui.
+      val keyboard = LocalSoftwareKeyboardController.current
+      val back = items.firstOrNull { it.route == lastRoute && it.role != FluidTabRole.Search }
+        ?: items.firstOrNull { it.role != FluidTabRole.Search }
+      if (back != null) BackHandler {
+        keyboard?.hide()
+        onSelect(back)
+      }
+    }
    }
+  }
+}
+
+/**
+ * Il campo della ricerca in cima alla pagina (F8.37), sopra i 600 dp: il [content] dell'app in un vetro a capsula, largo
+ * quanto la pagina meno i margini e al più [FluidFloatingCapsuleDefaults.MaxWidth], centrato sulla pagina, a [top] dal
+ * bordo alto del riquadro sotto la barra di stato. Segue la pagina mentre la colonna si apre ([start], letto in misura).
+ * Alto almeno [FluidSearchFieldDefaults.Height]; se il testo grande lo allunga, l'altezza vera torna con [onHeight] e la
+ * pagina la conta. Compare con la pagina della ricerca, senza viaggio (su iPad il campo è della pagina), e prende il fuoco.
+ */
+@Composable
+private fun AdaptivePageSearchField(
+  backdrop: GlassBackdropState, start: () -> Dp, top: () -> Dp, onHeight: (Dp) -> Unit,
+  content: @Composable (Modifier) -> Unit,
+) {
+  val focus = remember { FocusRequester() }
+  val keyboard = LocalSoftwareKeyboardController.current
+  val ink = rememberGlassInk()
+  Layout(
+    modifier = Modifier.fillMaxSize(),
+    content = {
+      GlassInkContent(ink, fluidChromeInk()) {
+        // Il vetro lo porta il modificatore, come nel tondo della tab bar: il campo dell'engine non se ne fa un altro.
+        CompositionLocalProvider(LocalFluidSearchTabSurface provides true) {
+          content(Modifier.fillMaxWidth().heightIn(min = FluidSearchFieldDefaults.Height)
+            .fluidFloatingGlass(backdrop = backdrop, onPhoto = false, ink = ink).focusRequester(focus))
+        }
+      }
+    },
+  ) { measurables, constraints ->
+    val left = start().roundToPx().coerceIn(0, constraints.maxWidth)
+    val margin = edge.dp.roundToPx()
+    val room = (constraints.maxWidth - left - 2 * margin).coerceAtLeast(0)
+    val width = room.coerceAtMost(FluidFloatingCapsuleDefaults.MaxWidth.roundToPx())
+    val minHeight = FluidSearchFieldDefaults.Height.roundToPx().coerceAtMost(constraints.maxHeight)
+    val fields = measurables.map { it.measure(Constraints(width, width, minHeight, constraints.maxHeight)) }
+    val height = fields.maxOfOrNull { it.height } ?: minHeight
+    onHeight(height.toDp())
+    val x = left + margin + (room - width) / 2
+    val y = top().roundToPx()
+    layout(constraints.maxWidth, constraints.maxHeight) { fields.forEach { it.placeRelative(x, y) } }
+  }
+  LaunchedEffect(Unit) {
+    if (runCatching { focus.requestFocus() }.getOrDefault(false)) keyboard?.show()
   }
 }
 
@@ -359,6 +485,9 @@ private fun AdaptiveTabs(
   val labels = LocalFluidLabels.current
   val ink = adaptiveTabsInk()
   val slots = AdaptiveCells(r, u)
+  // F8.37: la ricerca sta in fondo alla capsula (la ricerca «fissata» di iPadOS, come il tondo del telefono) e al suo posto
+  // nella colonna; nel viaggio va dall'una all'altra insieme alle altre voci.
+  val across = adaptiveAcrossOrder(items)
   // Le icone e le scritte prendono l'inchiostro da qui (FluidIcon e Text leggono LocalContentColor).
   CompositionLocalProvider(LocalContentColor provides ink) {
   Box(Modifier.fillMaxSize().fluidClip(if (u == 0f) FluidCapsuleShape else ContinuousCornerShape(FluidRadius.Group))) {
@@ -381,14 +510,24 @@ private fun AdaptiveTabs(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(0.dp, BiasAlignment.Horizontal(-u)),
           ) {
-            if (u > 0f) FluidIcon(item.barIcon, null, Modifier.size((FluidMetrics.BarIconSize.value * u).dp))
-            Box(Modifier.padding(start = (8f * u).dp)) {
-              val title: @Composable () -> Unit = {
-                FloatingTabLabel {
-                  Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                }
+            // F8.37: nella capsula la ricerca è la lente, senza scritta; il nome per TalkBack sta sul glifo. Cambia al primo
+            // passo della colonna, quando l'inchiostro è già sfocato e spento (ink = u alla fine della prima tratta).
+            val lens = item.role == FluidTabRole.Search && u == 0f
+            if (lens) {
+              val glyph: @Composable () -> Unit = {
+                FluidIcon(item.barIcon, item.label, Modifier.size(FluidMetrics.BarIconSize))
               }
-              if (item.badge != null) FluidTabBadgeAnchor(item.badge, title) else title()
+              if (item.badge != null) FluidTabBadgeAnchor(item.badge, glyph) else glyph()
+            } else {
+              if (u > 0f) FluidIcon(item.barIcon, null, Modifier.size((FluidMetrics.BarIconSize.value * u).dp))
+              Box(Modifier.padding(start = (8f * u).dp)) {
+                val title: @Composable () -> Unit = {
+                  FloatingTabLabel {
+                    Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+                  }
+                }
+                if (item.badge != null) FluidTabBadgeAnchor(item.badge, title) else title()
+              }
             }
           }
         } }
@@ -399,7 +538,7 @@ private fun AdaptiveTabs(
         val stepY = slots.stepY.dp.toPx()
         val cells = children.map { it.measure(Constraints.fixed(w, h)) }
         layout(w + (stepX * cells.lastIndex).roundToInt(), h + (stepY * cells.lastIndex).roundToInt()) {
-          cells.forEachIndexed { i, cell -> cell.placeRelative((i * stepX).roundToInt(), (i * stepY).roundToInt()) }
+          cells.forEachIndexed { i, cell -> cell.placeRelative((across[i] * stepX).roundToInt(), (i * stepY).roundToInt()) }
         }
       }
     }

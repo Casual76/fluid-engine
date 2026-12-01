@@ -183,7 +183,7 @@ material;NotificationsActive;notifications_active;FluidIcons.NotificationsActive
 material;PersonOff;person_off;;fuori dal set: per averla, la riga `person_off` in fluid-icons.txt
 material;PhotoCamera;photo_camera;FluidIcons.PhotoCamera;
 material;Replay;replay;FluidIcons.Replay;
-material;RestoreFromTrash;restore_from_trash;;fuori dal set: per averla, la riga `restore_from_trash` in fluid-icons.txt
+material;RestoreFromTrash;restore_from_trash;FluidIcons.RestoreFromTrash;
 material;SwitchAccount;switch_account;;fuori dal set: per averla, la riga `switch_account` in fluid-icons.txt
 material;TaskAlt;task_alt;;fuori dal set: per averla, la riga `task_alt` in fluid-icons.txt
 material;Today;today;FluidIcons.Today;
@@ -201,7 +201,7 @@ material;AudioFile;audio_file;FluidIcons.AudioFile;
 material;AutoStories;auto_stories;;fuori dal set: per averla, la riga `auto_stories` in fluid-icons.txt
 material;Calculate;calculate;FluidIcons.Calculate;
 material;Chat;chat;;fuori dal set: per averla, la riga `chat` in fluid-icons.txt
-material;ContentCut;content_cut;;fuori dal set: per averla, la riga `content_cut` in fluid-icons.txt
+material;ContentCut;content_cut;FluidIcons.ContentCut;
 material;CoPresent;co_present;;fuori dal set: per averla, la riga `co_present` in fluid-icons.txt
 material;Create;edit;FluidIcons.Edit;
 material;DataUsage;data_usage;;fuori dal set: per averla, la riga `data_usage` in fluid-icons.txt

@@ -71,6 +71,9 @@ include ':engine-notify'
 include ':engine-account'
 include ':engine-account-host'
 include ':engine-account-ui'
+// M-47 · Il corredo della Chat per le prove: il motore finto, la scena, gli esempi e il corredo del contratto. Solo
+// testImplementation: non entra mai in un APK.
+include ':engine-account-testing'
 // F10.6 · Le persone sul telefono (engine-people: la crittografia di Codex, la persona, la casella, gli spazi) e il campanello
 // di FCM solo per Pampa Store (engine-push-fcm). Opt-in tutti e due.
 include ':engine-people'

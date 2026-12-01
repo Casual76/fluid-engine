@@ -3,8 +3,8 @@
 Generato da `tools/icons/gen_fluid_icons.py`: non modificare a mano. Stesse righe, in forma da script, in
 `corrispondenza.csv` (`origine;nome;symbols;fluid;nota`).
 
-Il set ha **176 icone** al tratto e **31** varianti piene. Delle icone Material del
-censimento (`censimento-app.txt`) **185 su 361** hanno un equivalente nel set (1700 usi su 2117); **176** restano fuori (417 usi). Per ognuna
+Il set ha **179 icone** al tratto e **31** varianti piene. Delle icone Material del
+censimento (`censimento-app.txt`) **187 su 361** hanno un equivalente nel set (1705 usi su 2117); **174** restano fuori (412 usi). Per ognuna
 c'e' il nome di Material Symbols: per portarla nel set basta la riga nell'elenco.
 
 **Come si migra.** `Icons.Rounded.X` (o `Icons.AutoMirrored.Rounded.X`, `Icons.Outlined.X`) diventa
@@ -150,6 +150,7 @@ piena.
 | `NotificationsActive` | 3 | `FluidIcons.NotificationsActive` |  |
 | `PhotoCamera` | 3 | `FluidIcons.PhotoCamera` |  |
 | `Replay` | 3 | `FluidIcons.Replay` |  |
+| `RestoreFromTrash` | 3 | `FluidIcons.RestoreFromTrash` |  |
 | `Today` | 3 | `FluidIcons.Today` |  |
 | `UnfoldMore` | 3 | `FluidIcons.UnfoldMore` |  |
 | `VolumeOff` | 3 | `FluidIcons.VolumeOff` | si gira da sola da destra a sinistra |
@@ -159,6 +160,7 @@ piena.
 | `Archive` | 2 | `FluidIcons.Archive` |  |
 | `AudioFile` | 2 | `FluidIcons.AudioFile` |  |
 | `Calculate` | 2 | `FluidIcons.Calculate` |  |
+| `ContentCut` | 2 | `FluidIcons.ContentCut` |  |
 | `Create` | 2 | `FluidIcons.Edit` |  |
 | `DeleteOutline` | 2 | `FluidIcons.Delete` |  |
 | `FolderZip` | 2 | `FluidIcons.FolderZip` |  |
@@ -263,7 +265,6 @@ due app o almeno dieci volte, e quelle delle tab bar. Qui sotto il resto, con il
 | `NearMe` | 3 | Fluid-transit | `near_me` |
 | `NewReleases` | 3 | MyCloud-Gallery-2 | `new_releases` |
 | `PersonOff` | 3 | MyCloud-Gallery-2 | `person_off` |
-| `RestoreFromTrash` | 3 | MyCloud-Gallery-2 | `restore_from_trash` |
 | `SwitchAccount` | 3 | MyCloud-Gallery-2 | `switch_account` |
 | `TaskAlt` | 3 | MyCloud-Gallery-2 | `task_alt` |
 | `Update` | 3 | MyCloud-Gallery-2 | `update` |
@@ -273,7 +274,6 @@ due app o almeno dieci volte, e quelle delle tab bar. Qui sotto il resto, con il
 | `AutoStories` | 2 | classeviva-expressive | `auto_stories` |
 | `Chat` | 2 | MyCloud-Gallery-2 | `chat` |
 | `CoPresent` | 2 | classeviva-expressive | `co_present` |
-| `ContentCut` | 2 | MyCloud-Gallery-2 | `content_cut` |
 | `DataUsage` | 2 | MyCloud-Gallery-2 | `data_usage` |
 | `Directions` | 2 | Fluid-transit | `directions` |
 | `Explore` | 2 | Fluid-transit | `explore` |

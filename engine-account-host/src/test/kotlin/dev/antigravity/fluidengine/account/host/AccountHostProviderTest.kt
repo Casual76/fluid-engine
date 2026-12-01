@@ -84,6 +84,7 @@ class AccountHostProviderTest {
   private val stranger = 10_004
   private val shared = 10_005
   private val weather = 10_006
+  private val archive = 10_007
 
   private class IntermittentKeystore(private val memory: MemoryVaultKeystore = MemoryVaultKeystore()) :
     VaultKeystore by memory {
@@ -128,6 +129,7 @@ class AccountHostProviderTest {
           notes -> arrayOf("dev.pampa.pampanotes")
           gallery -> arrayOf("dev.pampa.mycloudgallery")
           weather -> arrayOf("dev.pampa.fluidweather")
+          archive -> arrayOf("dev.pampa.archive")
           shared -> arrayOf("dev.pampa.pampai", "dev.pampa.pampanotes")
           stranger -> arrayOf("com.altra.firma")
           else -> null
@@ -223,6 +225,33 @@ class AccountHostProviderTest {
     assertEquals(AppKeyResult.NotAllowed, store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.APP))
     assertTrue(store.clientFor(weather).also { it.refresh() }.appKey(KeyPurpose.BACKUP) is AppKeyResult.Ok)
     assertEquals(AppKeyResult.NotAllowed, store.clientFor(notes).also { it.refresh() }.appKey(KeyPurpose.APP))
+  }
+
+  @Test
+  fun `F10_14 - Pampa Archive dallo Store - i token sync e le sue due chiavi, niente luoghi ne' altri pubblici`() = runBlocking {
+    val store = Store()
+    store.signIn()
+    val client = store.clientFor(archive)
+    assertTrue(client.refresh() is AccountState.SignedIn)
+    assertTrue(client.token("sync", setOf("sync.data")) is TokenResult.Ok)
+    assertTrue(client.token("sync", setOf("sync.backup")) is TokenResult.Ok)
+    assertTrue(client.token("sync", setOf("sync.data", "sync.backup")) is TokenResult.Ok)
+    assertEquals(TokenResult.NotAllowed, client.token("sync", setOf("sync.places")))
+    assertEquals(TokenResult.NotAllowed, client.token("sync", setOf("sync.data", "sync.places")))
+    assertEquals(TokenResult.NotAllowed, client.token("persone", setOf("persone")))
+    assertEquals(TokenResult.NotAllowed, client.token("notes", setOf("notes.sync")))
+    assertEquals(TokenResult.NotAllowed, client.token("account", setOf("account")))
+
+    val custody = store.custody.startEncryption(RecoveryCode.generate())
+    val app = client.appKey(KeyPurpose.APP) as AppKeyResult.Ok
+    val backup = client.appKey(KeyPurpose.BACKUP) as AppKeyResult.Ok
+    assertArrayEquals(custody.appKeys("dev.pampa.archive", AppKeyPurpose.APP).keys.getValue(1), app.currentKey)
+    assertArrayEquals(custody.appKeys("dev.pampa.archive", AppKeyPurpose.BACKUP).keys.getValue(1), backup.currentKey)
+    assertFalse("le chiavi sono sue, non di PampAI", app.currentKey.contentEquals(custody.appKeys("dev.pampa.pampai", AppKeyPurpose.APP).keys.getValue(1)))
+
+    // I luoghi non li chiede: lo Store non li concede nemmeno se qualcuno ci prova.
+    assertFalse(store.places.setAccess("dev.pampa.archive", PlaceAccess.READ))
+    assertEquals(PlacesResult.NotAllowed, client.places())
   }
 
   @Test

@@ -140,7 +140,7 @@ class KeyCustody private constructor(
     return AppKeySet(current, out)
   }
 
-  /** Le chiavi comuni `K_com(name)`: «places», «rubrica», «persona». Solo lo Store (e Pampa Mail per la rubrica). */
+  /** Le chiavi comuni `K_com(name)`: «places», «rubrica», «persona». **Solo lo Store**: nessuna porta del provider le dà a un'app (F10.17). */
   fun sharedKeys(name: String, from: Int = rootOfChain()): AppKeySet =
     AppKeySet(current, TreeMap(cds.tailMap(from, true).mapValues { CustodyMath.sharedKey(it.value, accountId, name) }))
 

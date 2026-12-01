@@ -5,7 +5,8 @@
 .DESCRIPTION
   Controlla le quattro cose che possono divergere in silenzio:
     - engine.properties, ENGINE_VERSION e EngineBuild.VERSION dicono la stessa versione;
-    - la cartella dell'engine e' agganciata al tag corrispondente;
+    - la cartella dell'engine e' agganciata al tag corrispondente, oppure, su un ramo senza tag (il 4.0 prima
+      della 4.0.0), al commit che engine.properties scrive in `engine.commit` (F8.40);
     - il settings.gradle include davvero i moduli che engine.properties dichiara;
     - nessuno ha modificato l'engine in locale senza committare (il modo tipico in cui una copia
       condivisa smette di essere condivisa).
@@ -160,10 +161,27 @@ if (Test-Path -LiteralPath (Join-Path $engineFull ".git")) {
       # solo i tag dell'engine fra quelli che puntano qui.
       $pointing = Invoke-Git @("tag", "--points-at", "HEAD")
       $engineTags = @($pointing.Lines | ForEach-Object { $_.Trim() } | Where-Object { $_ -like "engine-*" })
+      # F8.40 (M-02, Pampa Mail): un'app agganciata per commit a un ramo senza tag (il 4.0 prima della 4.0.0) lo
+      # scrive in engine.properties come `engine.commit`. Allora il controllo e' sul commit: l'engine deve essere li'.
+      # engine-update.ps1 riscrive engine.properties senza quella riga quando l'app torna su un tag.
+      $pinnedCommit = $properties["engine.commit"]
       if ($pointing.Code -ne 0) {
         Warn "git non dice quali tag puntano qui: salto il controllo del tag."
       } elseif ($engineTags -contains "engine-$pinned") {
         Ok "agganciato al tag engine-$pinned"
+      } elseif (-not [string]::IsNullOrWhiteSpace($pinnedCommit)) {
+        $pinnedCommit = $pinnedCommit.Trim().ToLowerInvariant()
+        $head = Invoke-Git @("rev-parse", "HEAD")
+        $headSha = (@($head.Lines) | Select-Object -First 1)
+        if ($pinnedCommit -notmatch '^[0-9a-f]{7,40}$') {
+          Bad "engine.commit dice '$pinnedCommit', che non e' un commit (da 7 a 40 cifre esadecimali)"
+        } elseif ($head.Code -ne 0 -or [string]::IsNullOrWhiteSpace($headSha)) {
+          Warn "git non dice su che commit e' l'engine: salto il controllo di engine.commit."
+        } elseif ($headSha.Trim().ToLowerInvariant().StartsWith($pinnedCommit)) {
+          Ok "agganciato per commit a $($headSha.Trim().Substring(0, 7)) (ramo senza tag: va bene finche' la $(($pinned -split '-')[0]) non ha il suo tag)"
+        } else {
+          Bad "engine.commit dice $pinnedCommit ma l'engine e' su $($headSha.Trim().Substring(0, 7)): git -C $enginePath checkout $pinnedCommit"
+        }
       } elseif ($engineTags.Count -gt 0) {
         Bad "agganciato a $($engineTags -join ', '), ma engine.properties dice $pinned"
       } else {

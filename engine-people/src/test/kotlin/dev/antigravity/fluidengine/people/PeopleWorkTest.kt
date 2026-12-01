@@ -14,9 +14,7 @@ import dev.antigravity.fluidengine.people.testing.MemoryPersonVault
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -56,7 +54,7 @@ class PeopleWorkTest {
     context.client = alessio
 
     server.offline = true
-    alessio.sendMessage(mamma.identity().code, buildJsonObject { put("t", "messaggio"); put("text", "dalla galleria") })
+    alessio.sendMessage(mamma.identity().code, dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, "dalla galleria"))
     val info = WorkManager.getInstance(context).getWorkInfosForUniqueWork(PeopleWork.UNIQUE).get().single()
     assertEquals("la coda ha chiesto un lavoro", WorkInfo.State.ENQUEUED, info.state)
     assertEquals(NetworkType.CONNECTED, info.constraints.requiredNetworkType)

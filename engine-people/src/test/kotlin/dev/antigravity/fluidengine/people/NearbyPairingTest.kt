@@ -10,9 +10,7 @@ import dev.antigravity.fluidengine.people.testing.FakePeopleServer
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -50,7 +48,7 @@ class NearbyPairingTest {
     // Al server sono andate solo le due impronte dei gettoni (e la rubrica agli altri miei dispositivi): niente richieste.
     assertTrue(server.requestLog.drop(before).none { it.path.contains("/buste") && it.body.toString().contains("richiesta") })
     // E si scrivono subito, anche sull'altro dispositivo di Alessio, che ha la rubrica dal primo.
-    marco.client.sendMessage(alessio.code, buildJsonObject { put("t", "messaggio"); put("text", "eccomi") })
+    marco.client.sendMessage(alessio.code, dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, "eccomi"))
     alessio.device(1).client.pickup()
     val msg = alessio.device(0).client.pickup().filterIsInstance<PeopleEvent.Message>().single()
     assertEquals("eccomi", msg.payload["text"]!!.jsonPrimitive.content)

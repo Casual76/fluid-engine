@@ -167,7 +167,8 @@ PdfRenderer(descriptor).use { … }
 - **Il descrittore** è `StorageManager.openProxyFileDescriptor` (Android 8, AppFuse): chi lo riceve vede un file normale,
   ricercabile e di sola lettura, e i byte si decifrano quando li chiede. Le letture arrivano su un filo della cassaforte,
   **uno per descrittore**: chi legge può stare anche sul thread principale. Riaprirlo per percorso (`/proc/self/fd/N`)
-  non è provato e AppFuse potrebbe rifiutarlo: si passa quello, o un suo `dup`. Ogni lettura passa dal kernel, quindi per chi
+  non va (`EACCES` sugli emulatori Android 11 e 15, 30/11): si passa quello, o un suo `dup`; i visori dell'engine non lo riaprono più
+  (F8.38). Ogni lettura passa dal kernel, quindi per chi
   sa leggere un `SeekableByteChannel` o un `InputStream` il canale costa meno. Se il telefono non lo dà (`IOException`),
   si ripiega sul canale, **mai** su una copia in chiaro.
 
@@ -239,8 +240,10 @@ provato sull'emulatore, il resto viene dal codice):
 | famiglia, formato | dalla cassaforte | perché |
 |---|---|---|
 | PDF (`engine-viewer`) | **nessuna copia** (*provato*) | `PdfRenderer` sul descrittore ricercabile |
+| PDF con `engine-viewer-pdf` (PDFium isolato) | **nessuna copia** (*provato* sull'emulatore, F8.31c; sul telefono da provare) | il processo isolato legge un duplicato del proxy a pezzi; se un telefono non glielo lasciasse leggere, con `sourceMaxCopyBytes = 0` la frase «Su questo telefono il PDF si apre solo da una copia…», mai una copia |
 | foto JPEG, PNG, GIF, WebP, riquadri delle foto grandi | **nessuna copia** col fornitore (*provato*, JPEG); **copia temporanea** con una sorgente scritta a mano | `ImageDecoder` dall'`Uri`; la sorgente a mano passa da `FluidSeekableCopy` |
-| HEIF, AVIF, DNG con `engine-viewer-graphics` | **nessuna copia**, ma **da provare** | la famiglia riapre il descrittore da `/proc/self/fd/N`, che un descrittore di AppFuse potrebbe rifiutare: senza il modulo, HEIF e AVIF passano da `ImageDecoder` come le altre foto |
+| HEIF, AVIF, DNG con `engine-viewer-graphics` | **nessuna copia** (*provato* sull'emulatore coi proxy, F8.38) | `ImageDecoder` dall'`Uri` (o dal descrittore della sorgente), mai da `/proc/self/fd/N`: anche il DNG a piena risoluzione |
+| l'icona di un APK | con `sourceMaxCopyBytes = 0` **niente icona** | `PackageManager` vuole un percorso: senza copia non c'è (F8.38) |
 | testo e codice, miniature di serie (anche video e PDF) | **nessuna copia** | flusso o descrittore; le miniature restano in memoria |
 | video e audio | **nessuna copia** (*provato* con `MediaPlayer`, `MediaExtractor`, `MediaMetadataRetriever`) | il `Player` è dell'app: Media3 legge il `content://` con `ContentDataSource`, o un `DataSource` dell'app sopra `openChannel()`; niente `SimpleCache` |
 | dati: Markdown, HTML, JSON, XML, ICS, VCF, CSV in UTF-8, EPUB | **nessuna copia** | in memoria, o sul descrittore |

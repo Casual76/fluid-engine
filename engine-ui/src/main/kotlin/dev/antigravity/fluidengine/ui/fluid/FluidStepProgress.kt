@@ -41,6 +41,9 @@ object FluidStepProgressDefaults {
   /** Lo spazio fra i segmenti. */
   val SegmentGap: Dp = 4.dp
 
+  /** Le righe di serie di etichetta e dettaglio (F8.40): due, perche' il testo grande vada a capo. */
+  const val LabelMaxLines: Int = 2
+
   /** «Passo 2 di 5». Un'app in un'altra lingua passa la sua frase come `label`. */
   fun label(step: Int, steps: Int): String = "Passo $step di $steps"
 }
@@ -92,6 +95,9 @@ internal fun fluidStepSegmented(requested: Boolean, steps: Int): Boolean =
  *   compilare. Solo nella forma a segmenti, e fermo con le animazioni ridotte.
  * @param color il riempimento; di serie l'accento. La barra continua lo porta da sola a un contrasto
  *   di 3:1 sulla pista ([FluidProgressBar]).
+ * @param labelMaxLines quante righe possono prendere [label] e [detail] prima dei puntini (4.0, F8.40, richiesta M-10 di
+ *   Pampa Mail): di serie 2, cosi' col testo al 200% la frase va a capo invece di troncarsi; 1 e' la riga sola di
+ *   prima. I nomi dei passi sotto la barra restano su una riga: in colonne strette una parola sola si spezzerebbe.
  */
 @Composable
 fun FluidStepProgress(
@@ -110,8 +116,10 @@ fun FluidStepProgress(
    * lista lunga diversa da [steps]: niente nomi.
    */
   labels: List<String>? = null,
+  labelMaxLines: Int = FluidStepProgressDefaults.LabelMaxLines,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val lines = labelMaxLines.coerceAtLeast(1)
   val position = animateFloatAsState(
     targetValue = step.coerceIn(0, steps.coerceAtLeast(0)).toFloat(),
     animationSpec = if (reducedMotion) snap() else FluidMotion.smooth(),
@@ -145,7 +153,7 @@ fun FluidStepProgress(
           fontFeatureSettings = "tnum",
         ),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
+        maxLines = lines,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f, fill = detail == null),
       )
@@ -156,7 +164,7 @@ fun FluidStepProgress(
           color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
           // A destra, contro il bordo della barra: e' il nome del passo, non la continuazione della frase.
           textAlign = TextAlign.End,
-          maxLines = 1,
+          maxLines = lines,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f, fill = true),
         )

@@ -230,8 +230,9 @@ fun rememberFluidContextMenu(
   val entry = rememberFluidGlassModalEntry()
   // F7.29b (D2): il layer nasce con la sua display list vuota. Al distacco l'overlay lo disegna prima che la riga lo
   // registri, e un layer mai registrato si registrava due volte nello stesso fotogramma (vuoto dall'overlay, vero dalla
-  // riga).
-  val layer = rememberRecordedGraphicsLayer()
+  // riga). F8.39: e puo' sopravvivere all'ancora, finche' la card che lo mostra non ha finito di uscire.
+  val layerOwner = rememberRetainableGraphicsLayer()
+  val layer = layerOwner.layer
   val controller = remember(host, entry, layer) {
     FluidContextMenuController(host, entry, layer)
   }
@@ -254,12 +255,22 @@ fun rememberFluidContextMenu(
     host?.register(entry)
     FluidContextLifts.attach(entry, controller.lift)
     onDispose {
-      // The recording belongs to this node and dies with it. Clearing the host's reference first is
-      // what stops the overlay from replaying a layer the runtime has already released.
-      entry.preview = null
-      entry.visible = false
       FluidContextLifts.detach(entry)
-      host?.unregister(entry)
+      if (host != null && entry.lifted && host.entries.any { it === entry }) {
+        // F8.39 (M-03 di Pampa Mail): l'elemento se ne va mentre il suo menu e' in scena o si sta chiudendo — un'azione
+        // del menu l'ha tolto dalla lista (archivia, elimina), o la pagina e' cambiata. Prima la voce si toglieva qui, e
+        // menu, velo e card sparivano nello stesso fotogramma: il salto. Ora la voce si ritira come un avviso
+        // (`retire`): il menu si chiude fino in fondo, la card si dissolve dov'e' (la riga a cui tornare non c'e'
+        // piu') e il layer resta vivo finche' lei lo mostra. Lo toglie e lo libera il layer dei menu a uscita finita.
+        entry.releaseOnExit = layerOwner.retain()
+        host.retire(entry)
+      } else {
+        // The recording belongs to this node and dies with it. Clearing the host's reference first is
+        // what stops the overlay from replaying a layer the runtime has already released.
+        entry.preview = null
+        entry.visible = false
+        host?.unregister(entry)
+      }
     }
   }
 
@@ -335,30 +346,41 @@ internal fun Modifier.contextMenuAnchor(
     // scelto al down, l'unico che vede i movimenti dopo che il menu e' comparso sopra. Mentre il menu
     // ha il dito, consuma: la lista attorno resta ferma.
     .fluidMenuPointerRelay(controller.handOff)
-    .pointerInput(controller, group) {
+    .pointerInput(controller, group, highlight) {
       try {
         awaitPointerEventScope {
           var down: Offset? = null
+          // F8.39 (M-03 di Pampa Mail): il dito e' passato a qualcun altro (lo scorrimento della lista, un gesto di lato,
+          // un secondo dito) prima che il menu si aprisse. Fino al rilascio la riga non si registra piu' e non si gonfia.
+          var taken = false
           while (true) {
             val changes = awaitPointerEvent(PointerEventPass.Initial).changes
             val held = changes.any { it.pressed }
-            controller.arm(held)
-            if (group == null) continue
+            controller.arm(held && !taken)
             if (!held) {
-              group.release(controller)
+              group?.release(controller)
               down = null
+              taken = false
             } else {
               val change = changes.first()
               val origin = down
               if (origin == null) {
                 down = change.position
-                group.press(controller)
+                group?.press(controller)
               }
               // Alla prima passata consumata dallo scroll la lista riprende la catena ordinaria.
               val final = awaitPointerEvent(PointerEventPass.Final).changes
-              if (changes.size > 1 || (origin != null && (change.position - origin).getDistance() > viewConfiguration.touchSlop) ||
-                final.any { it.isConsumed && it.position != it.previousPosition }) {
-                group.release(controller)
+              val takenAway = changes.size > 1 || final.any { it.isConsumed && it.position != it.previousPosition }
+              if (takenAway || (origin != null && (change.position - origin).getDistance() > viewConfiguration.touchSlop)) {
+                group?.release(controller)
+              }
+              // La luce e la scala del dito si spengono qui, per ogni ancora: dentro `FluidListGroup`, dentro
+              // `fluidGroupedItems` e da sola. La luce guarda il consumo solo nel passaggio `Main`, dove la riga arriva
+              // prima della lista che la contiene, e da sola restava accesa (e la riga gonfia) finche' il dito era giu'.
+              // Mai a menu aperto: li' il dito e' del menu, che consuma, e la card parte dalla scala di adesso.
+              if (takenAway && !taken && !controller.entry.lifted) {
+                taken = true
+                highlight.cancel()
               }
             }
           }

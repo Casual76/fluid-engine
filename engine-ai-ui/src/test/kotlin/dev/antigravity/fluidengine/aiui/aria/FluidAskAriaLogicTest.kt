@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,6 +21,80 @@ class FluidAskAriaLogicTest {
   private val question = "Perché questo voto abbassa la media?"
   private fun turn(state: FluidAriaState, answer: String = "", error: String? = null, id: String = "a") =
     FluidAskAriaTurn(id, question, state, status = "Sto pensando…", answer = answer, error = error)
+
+  // ---- la goccia spenta (F9.17) -----------------------------------------------------------------------------------
+
+  private fun state(stage: FluidAskAriaStage = FluidAskAriaStage.Closed) = FluidAskAriaState(AskAriaPose(stage), "")
+
+  @Test fun `spenta il tocco sulla goccia non apre il campo - mostra il perché e poi lo toglie`() {
+    val aria = state()
+    aria.unavailableIs(FluidAskAriaUnavailable("PampAI non c'è", "Installa PampAI"))
+    aria.onHome()
+    assertFalse("il campo non si apre", aria.isOpen)
+    assertTrue("si vede la riga del perché", aria.showsWhy)
+    aria.onHome()
+    assertFalse("un altro tocco la toglie", aria.showsWhy)
+    assertFalse(aria.isOpen)
+  }
+
+  @Test fun `spenta non parte niente - né il campo da codice né un invio`() {
+    val aria = state()
+    aria.unavailableIs(FluidAskAriaUnavailable("Aria non legge i file della cartella sicura"))
+    aria.openField()
+    assertFalse("il campo non si apre nemmeno da codice (la pressione lunga, l'ascolto)", aria.isOpen)
+    aria.expand()
+    assertFalse(aria.isOpen)
+    assertNull("e nessun invio arriva all'app", aria.send("Riassumi il file"))
+    assertNull(aria.pending)
+  }
+
+  @Test fun `diventata non disponibile mentre era aperta rientra nella goccia`() {
+    // Si sfoglia da un file che Aria legge a uno della cartella sicura.
+    for (stage in listOf(FluidAskAriaStage.Field, FluidAskAriaStage.Working, FluidAskAriaStage.Open)) {
+      val aria = state(stage)
+      aria.unavailableIs(FluidAskAriaUnavailable("Aria non legge i file della cartella sicura"))
+      assertEquals("$stage", FluidAskAriaStage.Closed, aria.stage)
+      assertFalse("$stage: la riga non compare da sola", aria.showsWhy)
+    }
+  }
+
+  @Test fun `tornata disponibile la riga se ne va e il tocco apre di nuovo il campo`() {
+    val aria = state()
+    aria.unavailableIs(FluidAskAriaUnavailable("Non sei a casa"))
+    aria.onHome()
+    assertTrue(aria.showsWhy)
+    aria.unavailableIs(null)
+    assertFalse(aria.showsWhy)
+    assertNull(aria.unavailable)
+    aria.onHome()
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+  }
+
+  @Test fun `toccare la pagina o chiudere toglie la riga del perché`() {
+    val aria = state()
+    aria.unavailableIs(FluidAskAriaUnavailable("PampAI non c'è", "Installa PampAI"))
+    aria.onHome()
+    aria.onPageInteraction()
+    assertFalse(aria.showsWhy)
+    aria.onHome()
+    aria.close()
+    assertFalse(aria.showsWhy)
+  }
+
+  @Test fun `le stesse parole non cambiano lo stato - l'azione nuova sì`() {
+    // Un'app scrive `FluidAskAriaUnavailable(...)` dentro la sua composizione: a ogni giro è un oggetto nuovo.
+    val aria = state()
+    var first = 0
+    var second = 0
+    val a = FluidAskAriaUnavailable("PampAI non c'è", "Installa PampAI") { first++ }
+    aria.unavailableIs(a)
+    aria.unavailableIs(FluidAskAriaUnavailable("PampAI non c'è", "Installa PampAI") { second++ })
+    assertSame("lo stato non cambia: nessuno si ricompone", a, aria.unavailable)
+    aria.unavailableAction?.invoke()
+    assertEquals("ma il tasto fa l'ultima azione data", 0 to 1, first to second)
+    aria.unavailableIs(FluidAskAriaUnavailable("PampAI va aggiornata", "Aggiorna PampAI"))
+    assertEquals("parole nuove: lo stato cambia", "PampAI va aggiornata", aria.unavailable?.note)
+  }
 
   @Test fun `il primo tocco apre il campo e la tastiera sale subito`() {
     val pose = fluidAskAriaOnHome(closed, null)
@@ -440,7 +515,7 @@ class FluidAskAriaLogicTest {
     val italian = FluidAskAriaStrings()
     val english = FluidAskAriaStrings.english()
     val words = FluidAskAriaStrings::class.java.declaredFields.filter { it.type == String::class.java }
-    assertEquals("diciannove parole", 19, words.size)
+    assertEquals("ventuno parole", 21, words.size)
     for (word in words) {
       word.isAccessible = true
       val it = word.get(italian) as String

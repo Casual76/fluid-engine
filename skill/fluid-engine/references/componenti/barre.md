@@ -40,7 +40,9 @@ proprio margine.
 | tenerla ferma (ricerca in corso, una finestra che nasce dalla banda) | `scrollConnection.locked = true` |
 | un pallino o un numero su una zona | `FluidTabItem(badge = FluidTabBadge(count))` o `tab(…, badge = …)` |
 | un'azione primaria («Scrivi») sempre visibile, o in testa al rail | `standaloneTab(…)` senza ruolo; sul rail `FluidTabRail(header = { … })` |
+| che quell'azione resti **ferma** al bordo, stessa taglia a barra aperta e ripiegata (Mail di iOS 26) | `standaloneTab(key, icon, anchor = FluidStandaloneAnchor.PinnedEnd, onClick)` (F8.39) |
 | la stessa navigazione su telefono e tablet | `FluidAdaptiveNavigation(items, route, onSelect) { insets -> … }` |
+| la stessa, col tondo della ricerca sul telefono e il campo in cima alla pagina sul tablet | `FluidTabItem(…, role = FluidTabRole.Search)` e `FluidAdaptiveNavigation(…, searchActivation = FluidTabSearchActivation.SearchTabSelection, searchBarContent = { field -> … }) { insets -> … }` (sezione «La ricerca nella navigazione adattiva») |
 | che in selezione la tab bar **diventi** le azioni e poi torni com'era | niente sulla tab bar: la pagina dichiara `selection(…)` nella sua barra; la tab bar sta dentro `ProvideFluidChrome` o è quella di `FluidAdaptiveNavigation` (sezione «La tab bar che diventa le azioni») |
 | una barra laterale chiamata a mano (anche su telefono) | `FluidSidebar` |
 | «Non così»: la barra dentro `Scaffold(bottomBar = …)` | lo `Scaffold` toglie spazio alla pagina; la barra deve galleggiare **sopra**, perché il contenuto le scorra sotto sfocato |
@@ -64,6 +66,11 @@ La riga dei controlli misura 46 dp, come il vetro di un tasto. Le icone misurano
 Una capsula di tre azioni occupa 138 dp prima di eventuali margini, con un passo di 46 dp. Il titolo agganciato
 parte a 86 dp per lato e si sposta se le azioni chiedono più spazio. Il tocco dei tasti copre anche il riquadro
 attorno al disco.
+
+Il tocco sulla riga, dove non c'è un tasto, riporta la lista in cima («Torna all'inizio», 48 dp di bersaglio). Dalla F8.40
+(richiesta M-08 di Pampa Mail) quel bersaglio è un **fratello** dei controlli, posato sotto di loro, e non più il loro
+genitore: per TalkBack è un pulsante a sé, «Torna all'inizio», e il titolo, l'indietro e le azioni sono nodi loro. Prima
+era un nodo solo che si prendeva il titolo («Torna all'inizio, Posta») e conteneva i tasti. Il dito fa quello di prima.
 
 ## La barra in basso dichiarata
 
@@ -460,7 +467,8 @@ su questi valori: cambiare `initialIsInline` ricrea la connessione e ne azzera l
 scelta è il tondo, la barra mostra l'ultima scheda normale davvero scelta. Un tocco sulla scheda ripiegata riapre la barra
 e chiama anche il suo `onClick` (nella forma a elenco `onReselect`). Tenendo premuto il glifo e trascinando si scorre fra
 le destinazioni e si sceglie al rilascio. `foldAlignment` (di serie `Start`) dice da che parte si raccoglie: ripiegata è
-l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il gruppo è sempre centrato.
+l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il gruppo è sempre centrato. Con il tasto azione
+fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `foldAlignment` nello spazio prima del tasto.
 
 ### La fila aperta e la bolla
 
@@ -505,7 +513,18 @@ l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il grup
   Liquid è il terzo vetro del piano; altrimenti, con tutte e due le bande, viaggia come elemento condiviso (e le due copie
   restano composte per tutta la piega).
 - **`standaloneTab` senza ruolo** è un tasto accanto alla bolla, non una zona («Scrivi»): TalkBack lo dice pulsante, la sua
-  `key` non va passata come `selectedTabKey`, il nome sta nella `contentDescription` dell'icona.
+  `key` non va passata come `selectedTabKey`, il nome sta nella `contentDescription` dell'icona. Di serie
+  (`FluidStandaloneAnchor.FollowsBar`) segue la barra: aperta sta nel gruppo centrato, ripiegata si stringe accanto alla
+  scheda verso `foldAlignment` e passa da 62 a 52 dp.
+- **Il tasto azione fermo** (4.0, F8.39, richiesta M-04 di Pampa Mail): `standaloneTab(key = …, icon = …, anchor =
+  FluidStandaloneAnchor.PinnedEnd, onClick = …)`. Il tasto sta al **bordo finale** della barra (a sinistra da destra a
+  sinistra), **62 dp** (l'altezza della barra aperta), e **non si muove** quando la barra si ripiega: stesso rettangolo,
+  come «Scrivi» nella Mail di iOS 26. Aperta la pillola resta centrata nello spazio che il tasto le lascia (sul telefono
+  dove stava); ripiegata la scheda va verso `foldAlignment`, centrata in altezza sul tasto, e la barra resta alta 62 dp:
+  il bordo dello scorrimento delle schermate (`FluidTabBarFold`) la tratta da aperta. Con un accessorio il tasto è già
+  in fondo alla fila e prende la stessa taglia fissa. Vale solo senza ruolo: `Search` e `Prominent` hanno il loro posto.
+  `anchor` sta al terzo posto, come il `badge` di `tab`: si chiama per nome. In galleria: «Barre in basso», capitolo
+  «Tasto azione fermo» (`PinnedActionStage`), con il tasto di sempre accanto per il confronto.
 - **`FluidTabRole.Prominent`** è una destinazione nel tondo a destra: diametro della barra aperta, solo il glifo, varco di
   0,115 H (circa 7 dp), le proporzioni del telefono in R5 T6; resta a barra ripiegata. Scelta, prende l'accento e TalkBack
   la dice scheda selezionata. Su una tela larga il gruppo di tre schede arriva a 5,23 H e resta centrato.
@@ -513,6 +532,10 @@ l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il grup
   prende il tondo. Con `searchActivation = FluidTabSearchActivation.SearchTabSelection` sceglierla apre `searchBarContent`
   (il modificatore ricevuto va sul campo o su un antenato, perché possa prendere il fuoco) e Indietro torna all'ultima
   destinazione visitata, anche alla prominente. Con `Automatic` il campo lo guida l'app con `searchMode`.
+- **Nella forma a elenco i ruoli stanno nelle voci** (F8.37): `FluidTabItem(…, role = FluidTabRole.Search)` (o
+  `Prominent`) va nel tondo, e l'overload con `searchActivation` (senza valore di serie) e `searchBarContent` fa il resto,
+  come la DSL. Una voce per ruolo: la seconda `Search` o `Prominent` fa cadere la barra. Nel tondo la voce non porta il
+  segno e il suo nome per TalkBack è il `label`; il tondo si annuncia come scheda (`Role.Tab`), scelta o no.
 
 ### Il materiale
 
@@ -538,8 +561,9 @@ nuovo `puckColor` non specificato non lava la bolla; scritto dall'app diventa un
 **Trappole.** La connessione va sull'antenato delle pagine. Una pagina che cambia senza passare dall'host e senza cambiare
 `selectedTabKey` può lasciare `scrolling` alzato: `settle()`. `FluidTabBarDefaults.ContentInset` (80) non è quello della
 tab bar flottante (78). `standaloneTab` senza ruolo chiamato due volte sovrascrive il primo. Ogni scheda vuole una `key`
-unica e stabile. Le schede a elenco dicono `selected` ma non hanno `Role.Tab` né il tag `top_level_<rotta>` (il rail sì):
-un test le cerca dall'etichetta.
+unica e stabile. Dalla F8.39 (richiesta M-07 di Pampa Mail) le zone della barra aperta, nella DSL e nella forma a elenco,
+dicono a TalkBack `Role.Tab` e `selected` sul nodo della zona, come il rail; il tasto accanto resta un pulsante. Il tag
+`top_level_<rotta>` ce l'ha solo il rail: un test le cerca dall'etichetta.
 
 **Non usarla quando** c'è un solo livello di navigazione (lista → dettaglio): bastano `onBack` e `FluidScreen`.
 
@@ -615,6 +639,48 @@ Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDra
   }
 }
 ```
+
+### La ricerca nella navigazione adattiva (F8.37)
+
+Una voce con `role = FluidTabRole.Search` e l'overload con `searchActivation` e `searchBarContent` danno la ricerca in
+ogni forma, con **un campo solo scritto una volta** (la domanda 1 di Pampa Archive: prima l'app doveva montare a mano la
+barra a DSL sotto i 600 dp).
+
+```kotlin
+val destinations = listOf(
+  FluidTabItem("recenti", "Recenti", FluidIcons.History),
+  FluidTabItem("sfoglia", "Sfoglia", FluidIcons.Folder),
+  FluidTabItem("cerca", "Cerca", FluidIcons.Search, role = FluidTabRole.Search),
+)
+FluidAdaptiveNavigation(
+  destinations, route, { route = it.route },
+  searchActivation = FluidTabSearchActivation.SearchTabSelection,
+  searchBarContent = { field -> FluidSearchField(query, { query = it }, field, autoFocus = false) },
+) { insets -> ArchivePages(route, query) }
+```
+
+| forma | la voce della ricerca | scelta, con `SearchTabSelection` |
+|---|---|---|
+| tab bar in basso (sotto 600 dp) | il **tondo** a destra della pillola, come in iOS 26 (con una `Prominent` rientra fra le schede) | il tondo si allunga nel campo, il gruppo si raccoglie, il campo prende il fuoco |
+| rail (600–999 dp) | una riga come le altre, al suo posto | il campo **in cima alla pagina**, accanto al rail |
+| tab bar in alto (da 1000 dp) | **la lente in fondo** alla capsula, senza scritta (la ricerca «fissata» di iPadOS) | il campo sotto la fascia della capsula |
+| barra laterale | una riga con la scritta, **al suo posto nell'elenco** (nel viaggio va dal fondo della capsula alla sua riga) | il campo in cima alla pagina, accanto alla colonna |
+
+**Indietro** torna all'ultima destinazione visitata che non è la ricerca, in tutte le forme (la memoria sopravvive alla
+ricreazione e al cambio di forma). Il campo in pagina è il `searchBarContent` dell'app in un vetro a capsula (il
+modificatore porta il vetro e il fuoco, come nel tondo: `FluidSearchField` non se ne fa un altro), centrato sulla pagina,
+largo al più 560 dp, alto almeno 52; compare con la pagina della ricerca, senza viaggio, perché su iPad il campo è della
+pagina e non della tab bar. **La pagina lo conta come la fascia della tab bar in alto**: `insets.top` comincia sotto il
+campo, e le barre di `FluidScreen` stanno sotto, non dietro (la regola delle sovrapposizioni). Col testo grande il campo
+si allunga e la pagina segue. Con `Automatic`, o senza `searchBarContent`, la voce è il tondo e una destinazione, e il
+campo è della pagina. La firma di prima resta identica: le app di oggi non cambiano.
+
+**Perché la ricerca sul tablet è una destinazione e non il campo della barra laterale.** Su iPadOS la scheda della ricerca
+sta in fondo alla tab bar e fra le schede nella barra laterale, e il campo è quello della sua pagina; un campo dentro la
+colonna non avrebbe posto nel rail (84 dp) né nella capsula in alto, e cambierebbe posto a ogni forma. La scena è in
+«Elementi nuovi» → «Ricerca nella navigazione adattiva» (`--es gallery.page NewElements --es novita.scene
+ricerca-adattiva`); le prove `F8p37AdaptiveSearchTest` e `F8p37ScenesTest` (sample) e `F8p37TabRoleCompatTest`
+(engine-ui).
 
 **La barra di stato** (F6B.12, scelta di Alessio del 22 novembre 2026). Il rail, la tab bar in alto e la barra laterale
 stanno sotto la barra di stato, come la barra in alto di `FluidScreen`; la pagina resta a finestra intera e la conta da sé,
@@ -746,7 +812,9 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   attivo, ritorno interrotto, finestra traslata dalla tastiera. `FluidToolbarSearchHostTest` (sample): schermata senza
   DSL, host dichiarato, tondo della tab bar, digitazione e sostituzione.
 - `FluidAdaptiveNavigationTest`: quale forma a quale larghezza, le pose e la traiettoria delle due tratte; esporta le
-  tracce. `FluidTabBarExtensionsTest` (sample): segni, pulsante, movimento ridotto, rail con l'azione in testa, riga e
+  tracce. `F8p37AdaptiveSearchTest` (sample): la voce della ricerca in ogni forma (il tondo, la riga del rail, la lente in
+  fondo alla capsula, la riga al suo posto nella barra laterale), il campo che prende il fuoco, Indietro, la pagina sotto
+  il campo anche col testo al 200%, TalkBack sul tondo; le voci senza ruolo come prima. `FluidTabBarExtensionsTest` (sample): segni, pulsante, movimento ridotto, rail con l'azione in testa, riga e
   colonna alle ordinate giuste, la rotta ripristinata attraverso il rail e la ricreazione, i pixel dell'estensione nei due versi di lettura e
   il raccordo nitido-sfocato.
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.

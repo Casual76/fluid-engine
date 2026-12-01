@@ -27,6 +27,9 @@ object PeopleLabels {
   const val SPACE_AAD = "pampa/v1/spazio|<spaceId>|<epoch>|<recordId>|<version>"
   const val SPACE_SIG = "pampa/v1/spazio-firma|<spaceId>|<epoch>|<recordId>|<version>|"
 
+  /** F10.16 · M-44 · La firma dei contenuti di gruppo (`GroupSigned`): senza l'epoca del gruppo. */
+  const val GROUP_SIG = "pampa/v1/gruppo-firma|<group>|<w>|<e>|"
+
   /** F10.6 · L'impegno di chi comincia lo scambio delle parole: `SHA-256(etichetta ‖ nonce ‖ radice ‖ enc ‖ enc dell'altro)`. */
   const val WORDS_COMMIT = "pampa/v1/parole-impegno|"
 

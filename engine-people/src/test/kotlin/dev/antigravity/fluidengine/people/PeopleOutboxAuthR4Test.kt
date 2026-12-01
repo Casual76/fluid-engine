@@ -48,7 +48,7 @@ class PeopleOutboxAuthR4Test {
       null
     }
     val message = "Ci vediamo domani"
-    val payload = buildJsonObject { put("t", "messaggio"); put("text", message) }
+    val payload = dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, message)
     server.offline = true
     if (groupId != null) sender.client.groupMessage(groupId, payload)
     else sender.client.sendMessage(recipients.single().code, payload)

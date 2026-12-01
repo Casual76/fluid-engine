@@ -1512,27 +1512,36 @@ internal class GlassLiquidSurface(
     out: GlassRecipe,
     material: GlassAdaptiveMaterial,
     side: GlassRecipe,
-  ): GlassRecipe = glassRecipe(
-    role = role,
-    widthDp = widthDp,
-    heightDp = heightDp,
-    darkSide = darkSide,
-    variant = variant,
-    optics = optics,
-    intensity = intensity(),
-    opticalDepth = opticalDepth(),
-    quality = quality(),
-    pressed = pressed(),
-    film = film(),
-    tint = tint(),
-    nested = nested,
-    profile = profile,
-    adaptive = adaptive?.invoke(material, nested),
-    preference = preference,
-    out = out,
-    scratch = side,
-    accessibility = accessibility(),
-  )
+  ): GlassRecipe {
+    val sensed = adaptive?.invoke(material, nested)
+    // R6-C3d: la ricetta senza misura mentre una misura entra; il contenitore nasce la prima volta che serve.
+    val entering = sensed != null && sensed.measured && sensed.measureShare < 1f
+    return glassRecipe(
+      role = role,
+      widthDp = widthDp,
+      heightDp = heightDp,
+      darkSide = darkSide,
+      variant = variant,
+      optics = optics,
+      intensity = intensity(),
+      opticalDepth = opticalDepth(),
+      quality = quality(),
+      pressed = pressed(),
+      film = film(),
+      tint = tint(),
+      nested = nested,
+      profile = profile,
+      adaptive = sensed,
+      preference = preference,
+      out = out,
+      scratch = side,
+      accessibility = accessibility(),
+      firstReading = if (entering) firstReading ?: GlassRecipe().also { firstReading = it } else null,
+    )
+  }
+
+  /** R6-C3d · Il contenitore della ricetta senza misura per [recipe], mentre una prima lettura tardiva entra. */
+  private var firstReading: GlassRecipe? = null
 
   // ---- Il vetro annidato -----------------------------------------------------------------------------------
 

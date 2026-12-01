@@ -40,6 +40,9 @@
  *   when an optional [Backdrop] is supplied — chromatic lens refraction and
  *   an accent-tinted glass sample of the selected tab's icon showing through
  *   the puck. See [GlassDragAnimation] and [GlassTouchHighlight].
+ * - 4.0 (F8.39): an action standaloneTab can be pinned to the end edge again,
+ *   at the open bar's size in both states (FluidStandaloneAnchor.PinnedEnd);
+ *   the expanded tabs say Role.Tab and selected to accessibility.
  */
 
 package dev.antigravity.fluidengine.ui.fluid
@@ -99,6 +102,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.ColorScheme
@@ -460,7 +464,9 @@ fun FluidFloatingTabBar(
     // LOCAL CHANGE (4.0, seguito di F2.5): la barra dice alle schermate della stessa finestra se e' piegata, perche' il
     // bordo dello scorrimento in basso segua la sua altezza (52 dp piegata, 62 aperta). Vedi `FluidTabBarFold`.
     val foldSignal = remember(routeView) { FluidTabBarFold.of(routeView) }
-    SideEffect { foldSignal.value = scrollConnection.isInline }
+    // F8.39 (M-04): col tasto azione fermo la barra ripiegata resta alta quanto lui, cioe' quanto la barra aperta.
+    val pinnedStandalone = scope.pinnedStandalone
+    SideEffect { foldSignal.value = scrollConnection.isInline && !pinnedStandalone }
     DisposableEffect(foldSignal) { onDispose { foldSignal.value = false } }
     LaunchedEffect(scrollConnection, scrollConnection.foldedSelection) {
         if (scrollConnection.foldedSelection != null) {
@@ -1083,6 +1089,32 @@ fun FluidFloatingTabBar(
     accentColor: Color? = null,
     foldAlignment: Alignment.Horizontal = Alignment.Start,
 ) {
+    FluidFloatingTabBar(items, selectedRoute, onSelect, scrollConnection, backdrop, modifier, onReselect, glass, accentColor,
+        foldAlignment, searchBarContent = null, searchActivation = FluidTabSearchActivation.Automatic)
+}
+
+/**
+ * La forma a elenco con la ricerca (F8.37): le voci con [FluidTabItem.role] `Search` o `Prominent` vanno nel tondo
+ * accanto alla pillola, e con [searchActivation] `SearchTabSelection` e un [searchBarContent] scegliere la ricerca apre
+ * il campo nel tondo, come nella forma a DSL. Un overload e non due parametri in coda: [searchActivation] non ha valore di
+ * serie, così nessuna chiamata di prima arriva qui.
+ */
+@Composable
+@Suppress("ModifierParameter") // stessa posizione di `modifier` della forma a elenco di prima
+fun FluidFloatingTabBar(
+    items: List<FluidTabItem>,
+    selectedRoute: String?,
+    onSelect: (FluidTabItem) -> Unit,
+    scrollConnection: FluidFloatingTabBarScrollConnection,
+    backdrop: GlassBackdropState? = null,
+    modifier: Modifier = Modifier,
+    onReselect: (FluidTabItem) -> Unit = {},
+    glass: FluidFloatingTabBarGlass = FluidFloatingTabBarGlass(),
+    accentColor: Color? = null,
+    foldAlignment: Alignment.Horizontal = Alignment.Start,
+    searchBarContent: (@Composable (Modifier) -> Unit)? = null,
+    searchActivation: FluidTabSearchActivation,
+) {
     if (items.isEmpty()) return
     FluidFloatingTabBar(
         selectedTabKey = selectedRoute,
@@ -1092,8 +1124,33 @@ fun FluidFloatingTabBar(
         glass = glass,
         accentColor = accentColor,
         foldAlignment = foldAlignment,
+        searchBarContent = searchBarContent,
+        searchActivation = searchActivation,
     ) {
+        // F8.37: chi sta nel tondo. La prominente sempre; la ricerca se non c'e' una prominente (allora rientra fra le
+        // schede col suo titolo, come nella forma a DSL).
+        val prominent = items.any { it.role == FluidTabRole.Prominent }
         items.forEach { item ->
+            val onClick = { if (item.route == selectedRoute) onReselect(item) else onSelect(item) }
+            if (item.role != FluidTabRole.Standard) {
+                val inCircle = item.role == FluidTabRole.Prominent || !prominent
+                standaloneTab(
+                    key = item.route,
+                    // Nel tondo il titolo non si mostra: il nome per TalkBack sta sul glifo, e `selected` lo mette il
+                    // tondo stesso (con `Role.Tab`). Fra le schede e' una scheda come le altre.
+                    icon = {
+                        FluidIcon(
+                            imageVector = item.barIcon,
+                            contentDescription = if (inCircle) item.label else null,
+                            modifier = if (inCircle) Modifier else Modifier.fluidTabSelected(item.route == selectedRoute),
+                        )
+                    },
+                    role = item.role,
+                    onClick = onClick,
+                    title = { Text(item.label) },
+                )
+                return@forEach
+            }
             tab(
                 key = item.route,
                 title = { Text(item.label) },
@@ -1111,7 +1168,7 @@ fun FluidFloatingTabBar(
                         modifier = Modifier.fluidTabSelected(item.route == selectedRoute),
                     )
                 },
-                onClick = { if (item.route == selectedRoute) onReselect(item) else onSelect(item) },
+                onClick = onClick,
                 // pm-f1/ge (E01): il segno della voce, se c'e'. Null e' la scheda di sempre.
                 badge = item.badge,
             )
@@ -1221,7 +1278,48 @@ interface FluidFloatingTabBarScope {
         title: @Composable () -> Unit = {},
     ) = standaloneTab(key, icon, onClick, indication, title)
 
+    /**
+     * Il tasto azione accanto alla pillola con il suo **posto** (F8.39, M-04 di Pampa Mail): come l'altro
+     * `standaloneTab`, piu' [anchor].
+     *
+     * Con [FluidStandaloneAnchor.PinnedEnd] il tasto sta al bordo finale della barra e non si muove: stesso posto e
+     * stessa taglia (l'altezza della barra aperta, 62 dp) a barra aperta e ripiegata, come «Scrivi» nella Mail di
+     * iOS 26 mentre la barra sotto si ripiega. Vedi [FluidStandaloneAnchor] per dove vanno la pillola e la scheda
+     * ripiegata. Con [FluidStandaloneAnchor.FollowsBar] e' il tasto di sempre.
+     *
+     * [anchor] sta al **terzo** posto e non in coda, come il `badge` di `tab`: in coda avrebbe tolto la lambda
+     * finale a chi la usa, e al terzo posto nessuna chiamata scritta prima puo' arrivare qui (l'altro ha una
+     * lambda, quello col ruolo un [FluidTabRole]). Si chiama per nome:
+     * `standaloneTab(key = …, icon = …, anchor = FluidStandaloneAnchor.PinnedEnd, onClick = …)`.
+     *
+     * Di serie inoltra all'altro `standaloneTab` **senza** il posto: un'implementazione di questa interfaccia
+     * scritta prima compila com'era e lo ignora. La barra dell'engine lo ridefinisce.
+     */
+    fun standaloneTab(
+        key: Any,
+        icon: @Composable () -> Unit,
+        anchor: FluidStandaloneAnchor,
+        onClick: () -> Unit,
+        indication: (@Composable () -> Indication)? = null,
+        title: @Composable () -> Unit = {},
+    ) = standaloneTab(key, icon, onClick, indication, title)
+
 }
+
+/**
+ * Dove sta il tasto azione accanto alla pillola (`standaloneTab` senza ruolo; F8.39, M-04 di Pampa Mail).
+ *
+ * - [FollowsBar], di serie: com'e' sempre stato. A barra aperta il tasto e la pillola sono un gruppo centrato; a
+ *   barra ripiegata si stringono verso `foldAlignment` e il tasto passa da 62 a 52 dp.
+ * - [PinnedEnd]: il tasto sta **fermo** al bordo finale della barra (a destra, a sinistra in una lingua da destra a
+ *   sinistra), alto quanto la barra aperta, nello stesso punto a barra aperta e ripiegata: la mano lo ritrova dove
+ *   l'ha lasciato. A barra aperta la pillola resta centrata nello spazio che il tasto le lascia (sul telefono e'
+ *   esattamente dove stava); a barra ripiegata la scheda in linea va verso `foldAlignment` in quello spazio,
+ *   centrata in altezza sul tasto. Ripiegata la barra resta alta quanto il tasto, e il bordo dello scorrimento delle
+ *   schermate segue quell'altezza. Con un accessorio (il lettore) il tasto e' gia' al bordo e prende la stessa
+ *   taglia fissa. Non vale per la ricerca e per la destinazione prominente ([FluidTabRole]), che hanno il loro posto.
+ */
+enum class FluidStandaloneAnchor { FollowsBar, PinnedEnd }
 
 /**
  * Plain release-triggered [clickable]. Firing on finger-DOWN (the old behaviour)
@@ -1329,6 +1427,9 @@ private fun SharedTransitionScope.InlineBar(
     val inlineFloor = if (solo) sizes.inlineSoloHeight else sizes.inlineHeight
 
     val anchoredWidth = anchoredWidthPx?.let { with(LocalDensity.current) { it.toDp() } }
+    // F8.39 (M-04): il tasto azione fermo al bordo finale. La riga resta larga quanto la barra, il tasto ci sta in fondo
+    // alla taglia della barra aperta, e la scheda va verso [foldAlignment] nello spazio che resta.
+    val pinned = scope.pinnedStandalone && anchoredWidth == null
     // With an accessory the row spans the full width ([tab][accessory][standalone],
     // iOS 26 Apple Music style); without one it packs to [foldAlignment].
     Row(
@@ -1336,7 +1437,7 @@ private fun SharedTransitionScope.InlineBar(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .then(if (anchoredWidth != null) Modifier.width(anchoredWidth) else Modifier.fillMaxWidth())
-            .then(if (accessory == null && anchoredWidth == null) Modifier.wrapContentWidth(foldAlignment) else Modifier)
+            .then(if (accessory == null && anchoredWidth == null && !pinned) Modifier.wrapContentWidth(foldAlignment) else Modifier)
             .height(IntrinsicSize.Max)
             // Only without an accessory. With one, the band — a now-playing pill, two lines of
             // text and a progress line — is what decides how tall this row is, and a floor that
@@ -1364,12 +1465,13 @@ private fun SharedTransitionScope.InlineBar(
                     // Alone, it takes the whole floor and squares itself off, so the bigger height
                     // is a bigger *button* and not a bigger gap around the same icon. In a row it
                     // stays content-sized, because there the thing it has to match is its neighbour.
-                    modifier = if (solo) {
-                        scrub
+                    modifier = when {
+                        solo -> scrub
                             .fillMaxHeight()
                             .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                    } else {
-                        scrub
+                        // M-04: lo spazio prima del tasto fermo, e la scheda dentro verso [foldAlignment].
+                        pinned && accessory == null -> Modifier.weight(1f).wrapContentWidth(foldAlignment).then(scrub)
+                        else -> scrub
                     }
                 )
             }
@@ -1393,6 +1495,8 @@ private fun SharedTransitionScope.InlineBar(
         }
 
         if (accessory == null && anchoredWidth != null && inlineTab != null) Spacer(Modifier.weight(1f))
+        // M-04 senza schede: il tasto resta comunque in fondo.
+        if (pinned && accessory == null && inlineTab == null) Spacer(Modifier.weight(1f))
         if (standaloneTab != null) {
             InlineStandaloneTab(
                 standaloneTab = standaloneTab,
@@ -1408,14 +1512,19 @@ private fun SharedTransitionScope.InlineBar(
                 // measurement can under-report the mini player's actual
                 // (dynamically-measured) content height — floor it explicitly
                 // so the standalone tab pill can't end up shorter.
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .fillMaxHeight()
-                    // Height-first: aspectRatio resolves from maxWidth by default,
-                    // so on a narrow bar the leftover width — not the row height —
-                    // decided the circle's diameter and it came out smaller than the
-                    // bar beside it.
-                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                modifier = if (pinned) {
+                    // M-04: la taglia della barra aperta e il suo fondo, gli stessi di [ExpandedBar].
+                    Modifier.align(Alignment.Bottom).size(sizes.barHeight)
+                } else {
+                    Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .fillMaxHeight()
+                        // Height-first: aspectRatio resolves from maxWidth by default,
+                        // so on a narrow bar the leftover width — not the row height —
+                        // decided the circle's diameter and it came out smaller than the
+                        // bar beside it.
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                }
             )
         }
     }
@@ -2160,6 +2269,8 @@ private fun SharedTransitionScope.ExpandedBar(
 ) {
     val hasTabGroup = scope.tabs.isNotEmpty()
     val standaloneTab = scope.standaloneTab
+    // F8.39 (M-04): il tasto azione fermo al bordo finale, alla taglia della barra (vedi [FluidStandaloneAnchor]).
+    val pinned = scope.pinnedStandalone
 
     // The accessory matches the tab row's own (content-sized, not full-bleed)
     // width, so both pills line up edge to edge. The tab row is measured first
@@ -2243,6 +2354,8 @@ private fun SharedTransitionScope.ExpandedBar(
             horizontalArrangement = Arrangement.spacedBy(tabBarGap(sizes, scope.standaloneTab?.role)),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                // F8.39 (M-04): col tasto fermo la riga e' larga quanto la barra, e il tasto sta in fondo.
+                .then(if (pinned) Modifier.fillMaxWidth() else Modifier)
                 .height(IntrinsicSize.Max)
                 // A floor, not a fixed height, and the difference is a font scale away: at 130%
                 // text a one-line label is genuinely taller than the bar's nominal height, and a
@@ -2276,7 +2389,13 @@ private fun SharedTransitionScope.ExpandedBar(
                         // Weighted, so the row can never hand it more than what is
                         // left beside the circle; fill = false so a wide screen
                         // does not stretch it past its own width either.
-                        modifier = Modifier.weight(1f, fill = false)
+                        // M-04: col tasto fermo prende tutto lo spazio prima del tasto e ci sta centrata (sul
+                        // telefono e' dove stava: il gruppo centrato la metteva gia' li').
+                        modifier = if (pinned) {
+                            Modifier.weight(1f).wrapContentWidth(Alignment.CenterHorizontally)
+                        } else {
+                            Modifier.weight(1f, fill = false)
+                        }
                     )
                 }
             }
@@ -2293,17 +2412,25 @@ private fun SharedTransitionScope.ExpandedBar(
                     tabBarContentModifier = tabBarContentModifier,
                     modifier = Modifier
                         .onSizeChanged { circleWidthPx = it.width }
-                        // Same floor the inline row already needed: IntrinsicSize.Max
-                        // can under-report the tab group's real height, and without a
-                        // floor this circle shrinks to that under-reported value while
-                        // the tab pill measures its true (taller) content — which is
-                        // the search pill looking smaller than the nav bar.
-                        .defaultMinSize(minHeight = 48.dp)
-                        .fillMaxHeight()
-                        // Height-first, as in the inline row: the default resolves the
-                        // square from maxWidth, so leftover row width could decide the
-                        // diameter instead of the bar height.
-                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                        .then(
+                            if (pinned) {
+                                // M-04: la taglia della barra aperta, al fondo della riga: la stessa di [InlineBar].
+                                Modifier.align(Alignment.Bottom).size(sizes.barHeight)
+                            } else {
+                                Modifier
+                                    // Same floor the inline row already needed: IntrinsicSize.Max
+                                    // can under-report the tab group's real height, and without a
+                                    // floor this circle shrinks to that under-reported value while
+                                    // the tab pill measures its true (taller) content — which is
+                                    // the search pill looking smaller than the nav bar.
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .fillMaxHeight()
+                                    // Height-first, as in the inline row: the default resolves the
+                                    // square from maxWidth, so leftover row width could decide the
+                                    // diameter instead of the bar height.
+                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                            }
+                        )
                 )
             }
         }
@@ -3092,7 +3219,11 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 Modifier
                             }
                         )
+                        // F8.39 (M-07 di Pampa Mail): la zona e' una scheda, scelta o no, come nel rail. Sul nodo della
+                        // zona, che e' il `clickable`: il ruolo non sale da un figlio (vedi `fluidTabSelected`).
+                        .semantics { this.selected = tab.key == selectedTabKey }
                         .tapClickable(
+                            role = Role.Tab,
                             // No ripple here, and this is the row where that matters: the puck
                             // *is* the selection indicator, so a ripple under it is a second
                             // answer to the same question, and the two do not arrive together.
@@ -4272,6 +4403,18 @@ internal class FluidFloatingTabBarScopeImpl : FluidFloatingTabBarScope {
     }
 
     override fun standaloneTab(
+        key: Any, icon: @Composable () -> Unit, anchor: FluidStandaloneAnchor, onClick: () -> Unit,
+        indication: (@Composable () -> Indication)?, title: @Composable () -> Unit,
+    ) {
+        action?.let { declared.remove(it) }
+        action = FluidFloatingTabBarTab(key, title, icon, onClick, indication, anchor = anchor).also(declared::add)
+    }
+
+    /** Il tasto azione e' fermo al bordo finale (F8.39): solo senza ruolo, la ricerca e la prominente hanno il loro posto. */
+    val pinnedStandalone: Boolean
+        get() = standaloneTab?.let { it.role == FluidTabRole.Standard && it.anchor == FluidStandaloneAnchor.PinnedEnd } == true
+
+    override fun standaloneTab(
         key: Any, icon: @Composable () -> Unit, role: FluidTabRole, onClick: () -> Unit,
         indication: (@Composable () -> Indication)?, title: @Composable () -> Unit,
     ) {
@@ -4300,6 +4443,8 @@ internal data class FluidFloatingTabBarTab(
     // pm-f1/ge (E01): disegnato solo dalla riga aperta (ExpandedTabs), mai dalla scheda in linea.
     val badge: FluidTabBadge? = null,
     val role: FluidTabRole = FluidTabRole.Standard,
+    // F8.39 (M-04): il posto del tasto azione; letto solo per il tasto senza ruolo.
+    val anchor: FluidStandaloneAnchor = FluidStandaloneAnchor.FollowsBar,
 )
 
 /**

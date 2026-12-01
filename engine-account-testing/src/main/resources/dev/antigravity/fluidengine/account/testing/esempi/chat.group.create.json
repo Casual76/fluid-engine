@@ -1,0 +1,35 @@
+{
+  "method": "chat.group.create",
+  "capability": "chat.groups",
+  "provisional": true,
+  "request": {
+    "op": "pdZE8zqszuzgJiJ_7dwhCA",
+    "name": "4F",
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

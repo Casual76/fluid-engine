@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -98,6 +99,10 @@ class FluidAskAriaUiTest {
   private var registry by mutableStateOf(newRegistry(null))
   private var shown by mutableStateOf(true)
 
+  /** F9.17 · Aria qui non si può chiamare, e perché: la pagina lo dà al posto della goccia. */
+  private var unavailable by mutableStateOf<FluidAskAriaUnavailable?>(null)
+  private var actions = 0
+
   /** L'app che non ha ancora dato il primo aggiornamento (il ponte aspetta la connessione): l'invio resta in attesa. */
   private var slow = false
   private val requests = ArrayList<FluidAskAriaRequest>()
@@ -134,7 +139,7 @@ class FluidAskAriaUiTest {
     state = aria
     Box((if (boxHeight != null) Modifier.fillMaxWidth().height(boxHeight) else Modifier.fillMaxSize()).testTag("schermo")) {
       Box(Modifier.fillMaxSize().fluidAskAriaPage(aria).testTag("pagina"))
-      FluidAskAriaHome(aria, Modifier.align(Alignment.TopEnd).padding(16.dp), backdrop = backdrop)
+      FluidAskAriaHome(aria, Modifier.align(Alignment.TopEnd).padding(16.dp), backdrop = backdrop, unavailable = unavailable)
       FluidAskAria(
         state = aria, turn = turn, backdrop = backdrop,
         onSend = { request ->
@@ -1457,6 +1462,113 @@ class FluidAskAriaUiTest {
     wait(60)
     println("TRACCIA gesto-rimpicciolita " + lines.joinToString(" "))
     assertEquals(FluidAskAriaStage.Closed, state.stage)
+  }
+
+  // ---- la goccia spenta (F9.17, la richiesta E-17 di Pampa Archive) ------------------------------------------------
+
+  private fun back() {
+    compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    advance(600)
+  }
+
+  private fun tapHome() {
+    compose.onNodeWithTag(FluidAskAriaTags.Home).performClick()
+    advance(700)
+  }
+
+  private fun texts(part: String): Int = compose.onAllNodesWithText(part, substring = true, useUnmergedTree = true).fetchSemanticsNodes().size
+
+  @Test fun `spenta la goccia resta al suo posto e al tocco mostra la riga e l'azione al posto del campo`() {
+    unavailable = FluidAskAriaUnavailable("PampAI non c'è", "Installa PampAI") { actions++ }
+    content()
+    val window = compose.activity.window
+    val mode = window.attributes.softInputMode
+    // Spenta, non nascosta: il tasto c'è, la Perla c'è, e il tasto dice perché.
+    assertEquals("un'Aria sola, al suo posto", 1, marks())
+    assertTrue(bounds(FluidAskAriaTags.Home).contains(bounds(FluidAskAriaTags.Mark).center))
+    val home = compose.onNodeWithTag(FluidAskAriaTags.Home).fetchSemanticsNode().config
+    assertEquals("Chiedi ad Aria", home.getOrNull(SemanticsProperties.ContentDescription)?.first())
+    assertEquals("TalkBack sente la ragione arrivando sul tasto", "PampAI non c'è", home.getOrNull(SemanticsProperties.StateDescription))
+    assertEquals("Mostra perché", homeAction())
+    assertFalse(exists(FluidAskAriaTags.Unavailable))
+    tapHome()
+    assertFalse("il campo non si apre", state.isOpen)
+    assertFalse(exists(FluidAskAriaTags.Field))
+    assertFalse("la tastiera non sale", state.keyboard)
+    assertEquals("e la finestra non cambia modo: non c'è un campo", mode, window.attributes.softInputMode)
+    // La riga, dove sarebbe comparso il campo: 16 dp dai lati, 8 dal fondo, alta almeno 52.
+    val row = bounds(FluidAskAriaTags.Unavailable)
+    assertDp(8f, screen().bottom - row.bottom, "la riga a 8 dp dal fondo")
+    assertDp(16f, row.left, "a 16 dp dal bordo sinistro")
+    assertDp(16f, screen().right - row.right, "a 16 dp dal bordo destro")
+    assertTrue("alta almeno quanto il campo: ${row.height / px}", row.height / px >= 51.5f)
+    assertEquals(1, texts("PampAI non c'è"))
+    val action = bounds(FluidAskAriaTags.UnavailableAction)
+    assertTrue("l'azione sta dentro la riga, a destra: $action in $row", row.contains(action.topLeft) && row.contains(action.bottomRight - Offset(1f, 1f)) && action.center.x > row.center.x)
+    assertEquals("Nascondi il motivo", homeAction())
+    assertEquals("la Perla resta al suo posto: non scende", 1, marks())
+    assertTrue(bounds(FluidAskAriaTags.Home).contains(bounds(FluidAskAriaTags.Mark).center))
+    compose.onNodeWithTag(FluidAskAriaTags.UnavailableAction).performClick()
+    advance(300)
+    assertEquals("il tasto fa l'azione dell'app", 1, actions)
+    assertTrue("niente è partito verso l'app", sent.isEmpty())
+    tapHome()
+    assertFalse("un altro tocco sulla goccia toglie la riga", exists(FluidAskAriaTags.Unavailable))
+  }
+
+  @Test fun `la riga del perché se ne va toccando la pagina e con l'indietro, e un tocco sulla riga non la toglie`() {
+    unavailable = FluidAskAriaUnavailable("Aria non legge i file della cartella sicura")
+    content()
+    tapHome()
+    assertTrue(exists(FluidAskAriaTags.Unavailable))
+    assertFalse("senza niente da fare non c'è un tasto", exists(FluidAskAriaTags.UnavailableAction))
+    // Un tocco sulla riga è suo: non passa alla pagina sotto.
+    compose.onNodeWithTag(FluidAskAriaTags.Unavailable, useUnmergedTree = true).performTouchInput { click(center) }
+    advance(600)
+    assertTrue("la riga resta", exists(FluidAskAriaTags.Unavailable))
+    compose.onNodeWithTag("pagina").performTouchInput { click(Offset(centerX, height * 0.3f)) }
+    advance(700)
+    assertFalse("toccata la pagina, la riga se ne va", exists(FluidAskAriaTags.Unavailable))
+    tapHome()
+    assertTrue(exists(FluidAskAriaTags.Unavailable))
+    back()
+    assertFalse("l'indietro la toglie", exists(FluidAskAriaTags.Unavailable))
+    assertFalse(state.isOpen)
+  }
+
+  @Test fun `aperta e diventata non disponibile rientra nella goccia, e tornata disponibile si riapre`() {
+    content()
+    open()
+    assertTrue(state.isOpen)
+    // Si è sfogliato verso un file che Aria non può leggere.
+    unavailable = FluidAskAriaUnavailable("Aria non legge i file della cartella sicura")
+    Snapshot.sendApplyNotifications()
+    advance(1200)
+    assertFalse("la superficie rientra da sola", state.isOpen)
+    assertFalse(exists(FluidAskAriaTags.Field))
+    assertEquals(1, marks())
+    assertTrue("la Perla è tornata al suo posto", bounds(FluidAskAriaTags.Home).contains(bounds(FluidAskAriaTags.Mark).center))
+    tapHome()
+    assertFalse(state.isOpen)
+    assertTrue(exists(FluidAskAriaTags.Unavailable))
+    unavailable = null
+    Snapshot.sendApplyNotifications()
+    advance(900)
+    assertFalse("tornata disponibile, la riga se ne va", exists(FluidAskAriaTags.Unavailable))
+    tapHome()
+    assertTrue("e il tocco chiama di nuovo Aria", state.isOpen)
+  }
+
+  @Test fun `col testo al 200 per cento la riga del perché cresce e l'azione resta intera`() {
+    unavailable = FluidAskAriaUnavailable("Per leggere i file con Aria, PampAI va aggiornata", "Aggiorna PampAI") { actions++ }
+    content(fontScale = 2f)
+    tapHome()
+    val row = bounds(FluidAskAriaTags.Unavailable)
+    val action = bounds(FluidAskAriaTags.UnavailableAction)
+    assertTrue("la riga sta nello schermo: $row", row.left >= 0f && row.right <= screen().right && row.top >= 0f)
+    assertTrue("l'azione sta dentro la riga: $action in $row", row.contains(action.topLeft) && row.contains(action.bottomRight - Offset(1f, 1f)))
+    assertTrue("e si tocca: alta ${action.height / px} dp", action.height / px >= 40f)
+    assertDp(8f, screen().bottom - row.bottom, "sempre a 8 dp dal fondo")
   }
 
   @Test fun `in scuro le misure sono le stesse`() {

@@ -6,5 +6,10 @@
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
     </activity>
+    <!-- F8.38 · I file del corpus come descrittori proxy, come il NAS e la cartella sicura di Pampa Archive. -->
+    <provider
+      android:name="dev.antigravity.fluidengine.viewer.graphics.ProxyCorpusProvider"
+      android:authorities="dev.antigravity.fluidengine.viewer.graphics.test.proxy"
+      android:exported="false" />
   </application>
 </manifest>

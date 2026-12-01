@@ -8,9 +8,13 @@ package dev.antigravity.fluidengine.foundation
  *
  * Kept in step with the `ENGINE_VERSION` file at the root of the engine by `tools/engine-release.ps1`,
  * and checked by `tools/engine-doctor.ps1`.
+ *
+ * F8.40 (M-02, Pampa Mail): finche' il ramo 4.0 non ha un tag dice `4.0.0-dev`, un'anteprima della 4.0.0. Sta sopra
+ * ogni 3.x per [compareVersions], quindi un manifest remoto che chiede la 3.1.3 non manda ad aggiornare chi e'
+ * agganciato al ramo; sta sotto la 4.0.0, e [isStableVersionNewer] non la offre mai sul canale stabile.
  */
 object EngineBuild {
-  const val VERSION: String = "3.1.3"
+  const val VERSION: String = "4.0.0-dev"
 }
 
 /**

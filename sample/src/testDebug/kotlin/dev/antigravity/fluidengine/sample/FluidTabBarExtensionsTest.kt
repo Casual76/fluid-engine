@@ -378,8 +378,8 @@ class FluidTabBarExtensionsTest {
     compose.onNodeWithContentDescription("Scrivi")
       .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
       .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Selected))
-    // Le zone restano come erano: nessun ruolo nuovo.
-    compose.onNodeWithText("Posta").assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
+    // Le zone sono schede (F8.39, richiesta M-07 di Pampa Mail): il cerchio no.
+    compose.onNodeWithText("Posta").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab))
 
     compose.onNodeWithContentDescription("Scrivi").performClick()
     compose.waitForIdle()

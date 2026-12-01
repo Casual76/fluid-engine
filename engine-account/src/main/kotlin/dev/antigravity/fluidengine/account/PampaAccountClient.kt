@@ -191,6 +191,13 @@ class PampaAccountClient(
       publish(AccountState.NoStore, definitive = host == null)
       return null
     }
+    // M-47 · Un `unavailable` del provider (tempo scaduto, guasto) è un esito incerto, non uno Store vecchio: non porta
+    // `capabilities`, e leggerlo come un elenco vuoto faceva dire «Aggiorna Pampa Store» e perdere le capacità. Si
+    // tiene quello che si sapeva, e si rilegge al prossimo avviso o in primo piano.
+    if ((negotiated["ok"] as? JsonPrimitive)?.booleanOrNull == false && (negotiated["reason"] as? JsonPrimitive)?.content == "unavailable") {
+      _ready.value = true
+      return null
+    }
     capabilities = (negotiated["capabilities"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content }?.toSet().orEmpty()
     if ("state" !in capabilities) {
       publish(AccountState.StoreTooOld("state"))
@@ -241,6 +248,24 @@ class PampaAccountClient(
   internal suspend fun callPeople(method: String, request: JsonObject): JsonObject? = withContext(Dispatchers.IO) {
     if (host == null && refresh() is AccountState.NoStore) return@withContext null
     call(method, request)
+  }
+
+  /**
+   * M-47 · La porta della Chat, per la facciata `PampaChats`: come [callPeople], ma rende il [CallResult] **intero**
+   * (contratto della Chat § 1.5, correzione C2). La facciata deve distinguere un esito incerto ([CallResult.Failed],
+   * anche una risposta troppo grande) da uno Store assente ([CallResult.Missing], [CallResult.Denied], o nessuno Store
+   * trovato, reso come [CallResult.Missing]): [callPeople] rende `null` per tutti e due, e resta com'è per
+   * [PampaPeople]. Uno Store che ci rifiuta o che sparisce si dimentica come in ogni altra chiamata.
+   */
+  internal suspend fun callChat(method: String, request: JsonObject): CallResult = withContext(Dispatchers.IO) {
+    if (host == null) refresh()
+    val h = host ?: return@withContext CallResult.Missing
+    val r = transport.call(h.authority, method, request)
+    if (r is CallResult.Denied || r is CallResult.Missing) {
+      host = null
+      _state.value = AccountState.NoStore
+    }
+    r
   }
 
   /**

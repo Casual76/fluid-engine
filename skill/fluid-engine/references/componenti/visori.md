@@ -10,6 +10,7 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 |---|---|
 | **aprire un file** (un allegato, un file di una chat, un documento): il foglio di serie, come Quick Look in Mail (F8.27) | `if (aperto != null) FluidFileViewer(count, initial = aperto, content = …, onDismissRequest = { aperto = null })`: sale dal basso, X in alto a sinistra, condividi a destra (sotto, «Il foglio») |
 | aprire una miniatura **di una griglia** a tutto schermo (le foto, lo sfoglia-file), sfogliare, chiudere tornando alla miniatura | `fluidFileViewerRoute(...)` nel `FluidNavHost` + `FluidFileViewer(count, content = …)`; la miniatura ha `Modifier.fluidViewerThumbnail(...)` |
+| mettere qualcosa **sopra il file** (la superficie «Chiedi ad Aria»), nel foglio o a tutto schermo (F9.17) | `FluidFileViewer(…, overlay = { vetro -> FluidAskAria(state, turn, vetro, onSend) })`: sopra la capsula in basso, col suo indietro per primo (sotto, «Sopra il file») |
 | condividi in alto a destra nel foglio, con «Apri nell'app predefinita» | niente con `engine-viewer` (`files.fileActions(i)` dà `shareItem`); senza, `FluidViewerFileActions(shareItem = FluidShareItem.file(uri, nome, tipo))` |
 | aprire file dal disco (PDF, testo, GIF, video) senza scrivere decodificatori | `rememberFluidViewerFiles(files, …)` di `engine-viewer`, e `content = files::content` |
 | aprire anche DOCX, ZIP, Markdown, JSON, HEIC, SVG, font, modelli 3D | aggiungere il modulo della famiglia (o `engine-viewer-all`): si registra da solo e `rememberFluidViewerFiles` lo usa ([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md)) |
@@ -100,6 +101,7 @@ fun NavGraphBuilder.fluidFileViewerRoute(
   strings: FluidViewerStrings = FluidViewerStrings(),                  // «2 di 5», Informazioni, Fine…
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },  // F6C.19: il menu del file
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = /* i preset */,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},     // F9.17: chi sta sopra il file (Aria)
 )
 
 // F8.27: fuori da una rotta, con la sua chiusura. Il foglio è di serie; `onDismissRequest` arriva a uscita finita.
@@ -107,7 +109,12 @@ fun NavGraphBuilder.fluidFileViewerRoute(
   count: Int, initial: Int = 0, content: (index: Int) -> FluidViewerContent, /* …gli stessi parametri… */
   onDismissRequest: (() -> Unit)?,
   presentation: FluidViewerPresentation = FluidViewerPresentation.Sheet, // o Overlay, la sovrapposizione di prima
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},     // F9.17: lo stesso slot, dentro il foglio
 )
+
+// F9.17: dentro lo slot `overlay`. Mentre `enabled` è vero il dito che torna al file chiama `onTouch`, e quel tocco non
+// nasconde le barre. Fuori dallo slot di un visore non fa niente.
+@Composable fun FluidViewerFileTouch(enabled: Boolean, onTouch: () -> Unit)
 enum class FluidViewerPresentation { Sheet, Overlay }                  // lo zoom dalla miniatura è la rotta
 
 data class FluidViewerFileActions(                                     // F6C.19, engine-ui: una voce c'è solo se non è null
@@ -274,6 +281,47 @@ della galleria («Messaggio» da F8.27b: prima il tocco sull'allegato lo togliev
 | assestamento | un superamento appena visibile, fermo verso 400 ms | atterra fermo in cima a 222 ms, senza superarla (`fluidPageSheetTravel`: l'ultimo quinto della corsa rallenta fino a zero; i contenitori non rimbalzano) |
 | chiusura col dito | il foglio segue il dito, la pagina si schiarisce; lasciato, esce con la sua velocità | lo stesso: al pixel, il velo con lui; al rilascio parte alla velocità del dito e la molla d'uscita lo porta da lì al fondo in ≈250 ms; chiude oltre 110 dp o con un colpo oltre 900 dp/s |
 | ritorno (X) | esce in basso (nessuna misura nostra di Quick Look; il foglio di Apple scende senza rimbalzo, WWDC25 219 f7422–f7434: 70% a 167 ms) | la molla d'uscita dell'host (critica, 420): 60% a 100 ms, 85% a 167, 90% a 190 ms; il velo se ne va con lui |
+
+## Sopra il file: lo slot `overlay` (F9.17)
+
+Il posto di chi sta **sopra il file**, per «Chiedi ad Aria» dentro i visori (la richiesta E-15 di Pampa Archive). È lo
+stesso slot di `FluidScreen`: una scatola grande quanto il visore che riceve il fondale del visore (il file) per il suo
+vetro. Vale nelle due forme: a tutto schermo e nel foglio (lì chi ci sta è contenuto del foglio, non della pagina sotto).
+
+```kotlin
+val aria = rememberFluidAskAriaState()
+FluidFileViewer(
+  count = files.count, content = files::content, onDismissRequest = { aperto = null },
+  // Il posto della goccia: un tasto della barra del visore, con la Perla dentro.
+  toolbar = { item("aria", "Chiedi ad Aria", onClick = { aria.onHome() }) { FluidAskAriaHomeMark(aria, announce = false) } },
+  overlay = { vetro -> FluidAskAria(state = aria, turn = turn, backdrop = vetro, onSend = { … }) },
+)
+```
+
+Che cosa fa il visore per chi sta nello slot:
+
+- **Lo spazio in fondo.** La scatola finisce sulla cima della capsula in basso (gli strumenti, «•••», «i») e toglie quel
+  tratto dagli inset. Chi si appoggia in fondo con `navigationBarsPadding()` e `imePadding()`, come la superficie di Aria,
+  sta così a 8 dp sopra la capsula, e a 8 dp sopra la tastiera quando c'è, senza contare niente due volte. Senza capsula
+  (una foto a tutto schermo senza strumenti) la scatola arriva in fondo.
+- **Non salta.** Il posto della capsula resta suo anche quando le barre si nascondono al tocco: la superficie non si
+  sposta.
+- **Il dito che torna al file.** Con `FluidViewerFileTouch(enabled) { … }` chi si è aperto sopra il file si richiude al
+  primo tocco, scorrimento o sfoglio del file, e **quel tocco non nasconde le barre** (né chiude il foglio o la rotta): la
+  goccia torna al suo tasto, che resta in vista. Il tocco dopo nasconde le barre, come sempre. `FluidAskAria` la chiama
+  da sé: in un visore non serve `fluidAskAriaPage`.
+- **Uno strumento prende il file.** Aprire uno strumento del visore fa rientrare chi stava sopra, allo stesso modo.
+- **L'indietro.** Un `BackHandler` composto dentro lo slot viene **prima** dello strumento attivo e del visore: con Aria
+  aperta il primo indietro la rimpicciolisce, il secondo chiude lo strumento, il terzo il visore (o il foglio). Il
+  pannello informazioni, i menu e i fogli aperti sopra restano i primi, come sempre.
+- **L'accessorio della pagina** (`FluidViewerPageAccessory`, il tasto di «Leggi testo») si ritira mentre qualcuno tiene il
+  file, per non stare sotto la superficie.
+- **Sopra una foto lo slot è sul lato scuro**, come le barre del visore: il fondo è nero anche col tema chiaro, e il
+  vetro e l'inchiostro di chi ci sta sono quelli dei tasti del visore, non quelli del tema.
+
+Che cosa **non** fa: le file che un tipo di file mette sopra la capsula per conto suo (lo scorritore di un video, le
+schede di un foglio di calcolo) restano dove sono, e una superficie aperta le copre finché è aperta. Lo slot non aggiunge
+vetro: il vetro è quello di chi ci sta.
 
 ## I preset «D · Mix»
 
@@ -705,6 +753,15 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
 
 ## Trappole
 
+- **Una `Box` attorno al visore non è lo slot** (F9.17). Mettere la superficie di Aria accanto al visore, in una
+  scatola dell'app con un suo `glassBackdropSource`, sembra funzionare a tutto schermo ma: il campo finisce **sopra**
+  la capsula degli strumenti (si appoggia al fondo dello schermo); il tocco sul file nasconde le barre insieme alla
+  goccia che ci sta dentro; l'indietro chiude lo strumento e lascia Aria aperta; e **nel foglio non funziona affatto**,
+  perché il foglio lo disegna l'host dei modali alla radice e la superficie resta nella pagina sotto, coperta. In più
+  il fondale dell'app registra tutto il visore una seconda volta. Si usa lo slot `overlay`.
+- **Nel foglio lo slot si compone alla radice**, col foglio: come per il `content`, un `CompositionLocalProvider`
+  dell'app attorno al visore non arriva a chi sta nello slot. Lo stato (`rememberFluidAskAriaState()`) si crea nella
+  pagina e si passa dentro: quello arriva.
 - **Il foglio senza host.** Il foglio è un portale dell'host dei modali: senza `FluidGlassModalHost` alla radice il visore
   con `onDismissRequest` torna alla sovrapposizione (non sparisce).
 - **I `CompositionLocal` della pagina non arrivano nel foglio.** Il foglio lo disegna l'host alla radice: il visore porta
@@ -738,6 +795,13 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
 
 ## Cosa è verificato dai test
 
+- `F9p17AriaViewerUiTest` (sample, F9.17): lo slot `overlay` con «Chiedi ad Aria», a tutto schermo e nel foglio. Il
+  campo sta sopra la capsula degli strumenti e a 8 dp dalla tastiera, una volta sola; nascoste le barre non si
+  sposta; un tocco sul file rimpicciolisce Aria e le barre restano, il tocco dopo le nasconde; sfogliare la
+  rimpicciolisce; aprire uno strumento la rimpicciolisce; l'indietro chiude prima Aria, poi lo strumento, poi il
+  visore o il foglio; nel foglio la superficie è contenuto del foglio. Le stesse prove, col visore montato col ripiego
+  (una `Box` attorno), sono **rosse** sul codice di prima. `F9p17AriaViewerBoardsTest` fa le catture (una foto vera,
+  un PDF finto, il ripiego a confronto); `F9p17SceneUiTest` prova la scena della galleria coi file veri.
 - `F8p27ViewerSheetTest` (sample, Robolectric col vetro vero e il dito vero, F8.27): il foglio di serie con la X in alto a
   sinistra, condividi a destra e «i» in basso, niente indietro, a tutta larghezza fin sotto la barra di stato; la X
   chiude e l'app lo sa a uscita finita; il dito in giù chiude una foto a 1×, non una foto ingrandita né col pannello info

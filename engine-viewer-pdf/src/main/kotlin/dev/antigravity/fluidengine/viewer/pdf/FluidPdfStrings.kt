@@ -16,6 +16,19 @@ import java.util.Locale
 data class FluidPdfStrings(
   /** Lo sconosciuto di un PDF rotto, o che ha fatto cadere il motore isolato. */
   val cannotOpen: String = "Non riesco ad aprirlo.",
+  /** F8.31c · Il file non si legge, neanche dall'app: la cassaforte chiusa, il permesso tolto, il file sparito. */
+  val cannotRead: String = "Non riesco a leggere il file.",
+  /**
+   * F8.31c · Il telefono non lascia leggere il file al motore protetto, e le copie di questo file sono spente
+   * (`FluidViewerOptions(sourceMaxCopyBytes = 0)`, la cassaforte).
+   */
+  val needsCopy: String = "Su questo telefono il PDF si apre solo da una copia, e per questo file le copie sono spente.",
+  /** F8.31c · Il PDF andrebbe copiato per aprirlo, ma è più grande della copia permessa. */
+  val tooLargeToCopy: String = "Il PDF è troppo grande per aprirlo da una copia.",
+  /** F8.31c · Una lettura del file non riesce, anche dopo i tentativi (il NAS che non risponde): si riprova dopo. */
+  val notResponding: String = "Il file non risponde. Riprova tra poco.",
+  /** F8.31c · Il file arriva così piano che il motore si è fermato (il NAS lento). */
+  val tooSlow: String = "Il file arriva troppo piano. Riprova tra poco.",
   val pages: String = "Pagine",
   val version: String = "Versione",
   val versionValue: (String) -> String = { "PDF $it" },

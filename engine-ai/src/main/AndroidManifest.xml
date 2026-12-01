@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- L'assistente ascolta solo quando l'utente tocca il tasto: il permesso si chiede
-       nell'onboarding (pagina dell'assistente) o dalle impostazioni, mai a sorpresa. -->
-  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- Nessun permesso (F8.40, M-14). Fino alla R14 qui c'era RECORD_AUDIO, per la voce dell'assistente
+       (`AndroidPcmSource`): arrivava in ogni app che include l'IA, il ponte (`engine-ai-bridge`) o «Chiedi ad
+       Aria», anche in quelle che non ascoltano mai (Pampa Mail, Pampa Archive). Ora lo dichiara l'app che usa la
+       voce, nel suo manifest: una riga, `<uses-permission android:name="android.permission.RECORD_AUDIO" />`.
+       Il registratore (`engine-audio`) lo dichiara ancora da se', perche' registrare e' tutto quello che fa. -->
 </manifest>

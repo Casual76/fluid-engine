@@ -387,7 +387,7 @@ capture.record(File(context.cacheDir, "ai/domanda.wav")).collect { e ->
 **Trappole.**
 - **`stopNow()` prima che il flusso sia raccolto si perde**: `record` azzera la richiesta di stop all'inizio della raccolta. Il tocco sul tasto che arriva fra la creazione del flusso e la sua raccolta non ferma niente.
 - **Le soglie sono state rifatte il 2026-09-03** dopo la prima prova su un telefono vero, dove la voce non veniva mai riconosciuta: la versione precedente chiedeva -34 dBFS (RMS 655), cioe' una voce alzata a pochi centimetri dal microfono; una persona a mezzo metro sta fra 100 e 250 di RMS. Prima di toccare i numeri di `VadConfig`, provare su un telefono vero in una stanza vera.
-- `AndroidPcmSource` **presume il permesso concesso**: se manca, `AudioRecord` non si inizializza e si vede `UNAVAILABLE`. `RECORD_AUDIO` arriva nel manifest fuso insieme al modulo: il permesso a runtime si chiede dall'onboarding o dalle impostazioni, **mai a sorpresa**.
+- `AndroidPcmSource` **presume il permesso concesso**: se manca, `AudioRecord` non si inizializza e si vede `UNAVAILABLE`. `RECORD_AUDIO` **lo dichiara l'app** nel suo manifest (dalla F8.40: prima arrivava col modulo, anche nelle app che non ascoltano): `<uses-permission android:name="android.permission.RECORD_AUDIO" />`. Senza, Android lo nega subito e la sorgente resta `UNAVAILABLE`. Il permesso a runtime si chiede dall'onboarding o dalle impostazioni, **mai a sorpresa**.
 - Senza `Context` (`AndroidPcmSource()`) niente fuoco audio.
 - `Event.Finished.file` e' il `target` che si e' passato: si **cancella** dopo la trascrizione (e' la voce dell'utente).
 

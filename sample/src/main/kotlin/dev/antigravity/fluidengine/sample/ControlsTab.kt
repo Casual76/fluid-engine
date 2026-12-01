@@ -58,8 +58,7 @@ internal fun ControlsTab(bottomInset: Dp) {
           label = { it },
         )
         Text(
-          text = "Trascina la pastiglia fra i segmenti: la lente rifrange la copia " +
-            "accentata delle etichette, non un riempimento.",
+          text = "Trascina la pastiglia per cambiare segmento.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

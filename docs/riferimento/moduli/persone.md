@@ -6,9 +6,10 @@
 Le persone dell'Account Pampa sul telefono (F10.6, `artifacts/ecosistema/account/d/server-e-chiavi.md` § 10;
 `progetto.md` § 3.5–3.12): la crittografia di Codex portata nell'engine, la persona divisa in radice e chiavi di lavoro,
 la casella con la coda in uscita, gli spazi condivisi e la vicinanza con la runa. Pacchetto
-`dev.antigravity.fluidengine.people`. **Opt-in**, lo usano **Pampa Store** (tutto) e **Pampa Mail** (la crittografia
-delle conversazioni). Le altre app vedono solo la fila delle persone, «Condivisi con te», «Da X» e «Rispondi»,
-attraverso lo Store ([account](account.md), `PampaPeople`) e i componenti di [account-ui](account-ui.md).
+`dev.antigravity.fluidengine.people`. **Opt-in**, lo usa **Pampa Store**. **Pampa Mail non lo porta** (F10.17, M-18): la
+Chat passa dal canale `chat.*` dello Store ([account](account.md)), e le chiavi della rubrica, delle conversazioni e dei
+sigilli restano nello Store. Le altre app vedono solo la fila delle persone, «Condivisi con te», «Da X» e «Rispondi»,
+attraverso lo Store (`PampaPeople`) e i componenti di [account-ui](account-ui.md).
 
 Catalogo completo delle firme: [`../api/people.md`](../api/people.md).
 
@@ -24,7 +25,8 @@ Catalogo completo delle firme: [`../api/people.md`](../api/people.md).
 | ritirare (campanello, canale aperto) | `client.onBell()` → `List<PeopleEvent>`; nello Store `PeopleBell(client, PeopleDispatcher(client, AndroidAppNotifier(ctx))).ring(data)` |
 | le quattro parole al telefono | `client.words(codice)` (pronte quando lo scambio con l'impegno è finito), poi `markWordsVerified` |
 | mandare un messaggio o una cosa condivisa | `client.sendMessage(codice, json)`; «I tuoi dispositivi»: `client.sendToMyDevices(json)` |
-| un gruppo | `createGroup`, `groupInvite` (il QR da 24 ore), `joinGroup`, `approve`, `groupMessage`, `removeFromGroup` |
+| scrivere un contenuto della Chat (F10.16) | `ChatTypes.messaggio(ChatTypes.newMid(), ora, testo, re, seal)`, `file`, `letta`; la copia ai miei dispositivi con `copyToMyDevices = true` |
+| un gruppo | `createGroup`, `groupInvite` (il QR da 24 ore), `joinGroup`, `approve`, `groupMessage` (firmato, rende il `mid`), `removeFromGroup` |
 | una lista condivisa | `SharedSpaces(client)`: `create`, `share`, `removeMembers`; `open(id, FluidSync(store, spaces.relay, spaces.sealer, nodo), SharedListItem.Codec)` |
 | i metodi `people.*`, `share.*`, `devices.send` del provider | `AccountProtocolHandler(…, people = PeopleProviderMethods(client))` di [account-host](account-host.md) |
 | la coda in uscita in sottofondo | `PeopleClient(…, scheduler = PeopleWork.scheduler(context))`, e la `Application` dello Store come `PeopleWorkHost` |
@@ -52,6 +54,9 @@ codice del server e quelli di Codex.
 | `NearbyHandshake`, `PampaRune` | saluto, sfida firmata, runa di 4 glifi dalle due effimere | `NearbyHandshake`, `RuneAlphabet`, `SeededRandom` |
 | `PersonQr` | `PMQ1:` + scheda, invito da 24 ore e un segreto che il server non vede | il QR dell'alpha |
 | `EpochKeyring` | le chiavi a epoche di gruppi e spazi: chi esce tiene il passato | `GroupSecret` |
+| `ChatTypes` | i tipi della Chat dentro le buste (F10.16): campi comuni, costruttori, controllo della forma, tetti | nuovo |
+| `GroupSigned` | l'involucro firmato dei contenuti di gruppo `{ d, w, e, s, k }` | nuovo, come i record degli spazi |
+| `GroupMemberKeys` | «questo membro è valido?»: codice e casella dalla radice, chiavi firmate dalla radice | nuovo |
 
 **Le quattro parole e il «compleanno».** Le parole nascono dalla chiave di coppia e da due nonce scambiati con un
 impegno, come lo SAS di ZRTP: chi comincia (chi chiede, o chi rinnova le chiavi) manda solo l'impegno, l'altro risponde
@@ -64,6 +69,17 @@ ha rinnovato le chiavi») e la verifica a distanza è da rifare (`PeoplePolicy.R
 **Le classi delle chiavi (Q7 A).** `PersonVault` ha due ruoli: `ROOT` (la radice, classe madre: solo a telefono
 sbloccato, per firmare la scheda e le chiavi nuove) e `WORK` (chiavi di lavoro, rubrica, posta: classe consegna, dal
 primo sblocco). Lo Store lo collega alla sua `CustodyVault` con `KeyClassPolicy`.
+
+**Gli identificativi della Chat (M-46).** `PeopleChatIds` calcola `pid` dalla radice pubblica verificata del contatto,
+`directCid` da quella dell'altra persona e `groupCid` dai 16 byte dell'id del gruppo. Per una conversazione esistente
+`directCidForChatId` traduce il filo attivo con la rubrica. `personForPid` ritrova nello Store un contatto accettato
+e raggiungibile. Fra Store le persone si chiamano con la casella e i gruppi col loro id.
+
+Il segreto degli id nasce dalla radice privata e sta nel file cifrato `persona-lavoro.bin`, in classe consegna.
+Si calcola alla creazione, all'importazione della persona e alla prima lettura sbloccata di una persona già presente.
+La copia della persona porta la radice e il dispositivo ricalcola il segreto. Nome nuovo, rotazione delle chiavi di
+lavoro e ripristino della rubrica conservano gli id. `serviceKey` deriva una chiave diversa per ogni etichetta di
+servizio. La prima, `PampaChatIds.SEAL_DESCRIPTOR`, è riservata ai descrittori dei sigilli.
 
 **La coda in uscita (critica M3).** Ogni busta si chiude e si firma quando la prepari e aspetta in
 `PeopleState.outbox`. Senza rete resta, con un 429 o la casella piena aspetta. Quando l'accesso va rinnovato
@@ -112,6 +128,50 @@ finisce anche se WorkManager lo sostituisce: niente doppioni.
 conversazione che non ho ancora resta da parte, cifrata, fino a 100 buste, 1 MiB e 30 giorni; si apre quando arriva la
 «chiave-chat» (o lo stato del gruppo) e torna come `PeopleEvent.Message` col suo numero di busta.
 
+**I tipi della Chat dentro le buste (F10.16, M-44 + S4).** Il contratto è `people.chat` di `e2e.json` (progetto del canale
+della Chat di Pampa Mail, § 2.2–§ 2.4). Il server non vede i tipi: stanno nel contenuto cifrato.
+- **I campi comuni**: ogni contenuto nuovo porta `t`, `v` (oggi 1), `id` (il `mid`: 16 byte a caso, uguale in tutte le
+  copie dello stesso messaggio) e `at`; `q: 1` se è silenzioso. `condivisione` e `risposta` aggiungono solo `v`.
+- **Fissati coi vettori**: `messaggio` (`text` fino a 8.000 caratteri e 16 KB; `re = { id, a }`, il `mid` citato e la
+  casella del suo autore, senza pezzi di testo; `seal = { k }`), `file` (la forma; la chiave è di M-25), `letta`
+  (silenziosa, fino a 100 `mid`), `copia` e `letta-mia` (CDXB a me stesso, con `to`: la casella dell'altro o l'id del
+  gruppo, mai il filo). **Riservati** (`ChatTypes.RESERVED`): `invito-gruppo` e i quattro tipi del sigillo, trattati
+  come sconosciuti finché M-26 e M-41 non li fissano. Nelle buste una persona è la sua **casella**, mai `pid`, `cid` o il
+  codice `PMP-`.
+- **Gli sconosciuti**: con `q` spariscono in silenzio, senza `q` diventano `PeopleEvent.Unknown` (per Mail una voce
+  `unknown`). **Mai più una notifica dello Store per ogni busta.** Un `messaggio`, `file` o `letta` con la forma
+  sbagliata (anche senza `v`, `id` o `at`) è `Detected`.
+- **`minStore` non consuma**: una busta per uno Store più nuovo resta chiusa fra quelle in attesa (100 buste, 1 MiB, 30
+  giorni) e si riapre al primo ritiro dopo l'aggiornamento; intanto `PeopleEvent.TooNew`.
+- **Il peso**: ogni busta chiusa dello stesso invio, compresa la copia (che porta anche la mia scheda), sta sotto 60 KB;
+  se no `ChatTooLarge` e non parte niente (il provider risponde `too_large`).
+- **Il filtro delle buste è per mittente e filo**: la chiave è casella + filo + id della busta (in 16 byte di SHA-256).
+  Due mittenti con lo stesso id passano tutti e due; le voci di prima (l'id da solo) valgono ancora. Una busta si segna
+  solo quando è presa davvero: una falsa con l'id di una vera non la fa sparire.
+- **L'evento di un messaggio** porta l'autore verificato (`from`, la casella), il filo e l'id della busta
+  (`PeopleEvent.Message.envelope`): è ciò su cui si costruisce il riferimento della Chat.
+
+**La firma dei gruppi (F10.16, decisione di Alessio «dal primo giorno»).** Ogni contenuto che viaggia con la chiave di
+un gruppo sta nell'**involucro firmato** di `GroupSigned`: `d` (il contenuto come testo), `w` (la casella di chi scrive),
+`e` (la sua epoca di lavoro), `s` (Ed25519 della sua chiave di lavoro su `"pampa/v1/gruppo-firma|<gruppo>|<w>|<e>|" ‖ d`)
+e, facoltativo, `k` (le sue chiavi di lavoro firmate dalla radice). La firma **non** copre l'epoca del gruppo né il
+destinatario: è una per tutti i membri. Chi riceve, prima di dare qualunque cosa:
+- senza involucro o senza firma, con `w` diverso dalla casella da cui arriva o una firma che non torna: scarta;
+- `e` più nuova con `k` firmato dalla radice (o con la scheda di contatto già arrivata): aggiorna le chiavi del membro
+  e passa; senza, la busta aspetta le chiavi;
+- `e` più vecchia: passa solo se la busta è chiusa con un'epoca del gruppo precedente a quella in cui ho saputo delle
+  chiavi nuove (`GroupMember.keysAt`, con le chiavi di prima in `older`); altrimenti scarta;
+- 3 scarti (o stati scartati) in un giorno nello stesso gruppo: `PeopleEvent.GroupIntegrity`, al più una al giorno.
+
+Chi ha rinnovato le chiavi mette `k` finché lo stato del gruppo non riporta la sua epoca nuova; e `rotateWork` **rifirma**
+i messaggi di gruppo ancora in coda (stesso `d`, stesso `mid`), richiusi con l'epoca del gruppo di prima. **Nello stato
+`gruppo` ogni membro porta `sig`**, la firma della sua radice sulle sue chiavi: `GroupMemberKeys.verify` controlla codice
+e casella dalla radice, la firma, la radice uguale a quella che conosco per quella casella o quel codice, e nella mia voce
+una mia chiave (anche vecchia, o più nuova firmata dalla mia radice). Un membro che non passa, o senza `sig`, fa
+scartare lo stato intero. Le chiavi di un membro non tornano indietro: tengo le più nuove e applico il resto. Lo stato e
+`fuori` li manda l'amministratore riconosciuto **per casella e radice**, non per codice. Il resto dei gruppi (registro,
+più amministratori, chiavi a parte) è di M-26.
+
 **I record degli spazi portano le chiavi di chi scrive (R2).** Dentro il record, accanto alla firma, c'è il campo
 facoltativo `k`: le chiavi di lavoro pubbliche di chi scrive, firmate dalla sua radice. Chi legge controlla la firma con
 la scheda fra gli scriventi se è della stessa epoca, altrimenti con `k`, se la radice è quella che il proprietario ha
@@ -121,6 +181,10 @@ come prima. Ogni guasto di un record è `SyncSealException`, mai un'altra eccezi
 ## Trappole
 
 - `PeopleClient` vuole la persona (`PersonaStore.create`) prima di tutto: senza, `identity()` fallisce.
+- **Un `messaggio` di prima di F10.16** (solo `t` e `text`) non è più valido: chi riceve lo scarta. Si scrive coi
+  costruttori di `ChatTypes`.
+- **Un gruppo nato prima di F10.16** ha membri senza `sig`: i suoi stati si scartano interi. Si rifà il gruppo (sono
+  solo telefoni di prova: il server delle persone non è ancora acceso).
 - Un dispositivo che ritira **non** rimanda la rubrica per ciò che riceve (lo riceve anche l'altro): solo per ciò che fa.
 - `SharedSpace.put/add/remove` senza gettone di scrittura sono `IllegalStateException`: una scrittura che il server
   rifiuterebbe resterebbe in coda e fermerebbe anche la lettura dello spazio.
@@ -145,4 +209,7 @@ si apre),
 `PeopleR2Test` e `PeopleSocketR2Test` (R2: busta malformata, schede, spazi e gruppi rimandati, persona e rubrica vecchie,
 contatto tolto che torna, blocco senza rete, messaggio prima della chiave, coda fermata a metà, contatto ri-aggiunto, il
 canale che tace).
+`ChatVectorsTest` (F10.16: i vettori di `people.chat` scritti dal server con WebCrypto, rifatti al byte; i casi da
+rifiutare) e `PeopleChatM44Test` (l'involucro firmato, le chiavi dei membri, chi manda lo stato, la rifirma in coda, gli
+sconosciuti, `minStore`, il filtro per mittente, il peso con la copia, `copia` e `letta-mia`).
 Il passaggio Store → app col provider vero è `PeopleBridgeTest` in `engine-account-host`.

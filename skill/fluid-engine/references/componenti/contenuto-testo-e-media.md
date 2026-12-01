@@ -68,7 +68,8 @@ Su un fondo che cambia colore il riempimento è calcolato una volta per accento 
 ```kotlin
 FluidStepProgress(step: Int, steps: Int, label: String = FluidStepProgressDefaults.label(step, steps),
   detail: String? = null, segmented: Boolean = false, pulseCurrent: Boolean = false,
-  color: Color = MaterialTheme.colorScheme.primary, labels: List<String>? = null)
+  color: Color = MaterialTheme.colorScheme.primary, labels: List<String>? = null,
+  labelMaxLines: Int = FluidStepProgressDefaults.LabelMaxLines /* 2 */)
 ```
 
 **Uso** (da `CapsulesAndPartsDemo`):
@@ -86,6 +87,7 @@ FluidStepProgress(step = step, steps = 5, segmented = true, pulseCurrent = true,
 - `labels` (3.0.1): un nome per passo sotto la barra, i fatti e quello in corso nel colore del testo, quello in corso in grassetto, i successivi attenuati. Se la lunghezza non è `steps`, **nessun nome** (silenzioso).
 - **TalkBack**: un blocco solo, letto come `label`, con `progressBarRangeInfo` (passo corrente su `1..steps`) e il nome del passo in corso come stato (se ci sono `labels`).
 - Le cifre sono tabulari: «Passo 9 di 14» e «Passo 10 di 14» non spostano quello che hanno a destra. Un'app in un'altra lingua passa la sua frase come `label`.
+- **`label` e `detail` vanno a capo** (F8.40, richiesta M-10 di Pampa Mail): fino a `labelMaxLines` righe, di serie 2, poi i puntini. Col testo al 200% «Passo 2 di 4 · Aggiunta account» si legge intero invece di troncarsi; a testo normale una frase corta resta su una riga, com'era. `labelMaxLines = 1` è la riga sola di prima. I nomi dei passi sotto la barra (`labels`) restano su una riga: in colonne strette una parola sola si spezzerebbe a metà.
 
 **Trappole.** `step` fuori da `0..steps` si ferma ai limiti. `labels` di lunghezza sbagliata sparisce senza errore.
 

@@ -1,0 +1,45 @@
+{
+  "method": "chat.send",
+  "capability": "chat",
+  "request": {
+    "cid": "5U6inPxrvmon20JdGCJlcw",
+    "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+    "body": {
+      "text": "Sì, alle 5 davanti a scuola",
+      "re": {
+        "mid": "OCav8o0u825l6OgNop9l-w",
+        "from": "Nlq584O-hAcmEGeFPrDmJQ"
+      },
+      "seal": {
+        "k": "rune"
+      }
+    },
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "state": "queued",
+    "at": 1796040000000,
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

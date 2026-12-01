@@ -2538,7 +2538,16 @@ internal fun fluidStatusBarLightOver(shade: FluidScrollEdgeShade?): Boolean? {
 internal class FluidBarShadeSeed(val dark: Boolean, val luminance: Float, val stats: GlassBackdropStats)
 
 @Composable
-internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState, seed: FluidBarShadeSeed? = null): FluidScrollEdgeShade {
+internal fun rememberFluidScrollEdgeShade(
+  backdrop: GlassBackdropState,
+  seed: FluidBarShadeSeed? = null,
+  /**
+   * R6-C3d · La decisione che questa prende il posto di (quella del fondale di prima): con [seed], la misura della nuova
+   * entra da quanta ne mostrava quella (`GlassAdaptiveState.enterFrom`), invece di comparire intera nel fotogramma del
+   * cambio. Null, o senza [seed], non fa niente.
+   */
+  enterFrom: GlassAdaptiveState? = null,
+): FluidScrollEdgeShade {
   if (!glassProbeAvailable()) return NoScrollEdgeShade
   val darkTheme = GlassDefaults.isDarkSurface()
   // Sul tema scuro la striscia vela verso il fondo scuro a riposo e verso quello del tema chiaro quando la barra gira.
@@ -2560,6 +2569,13 @@ internal fun rememberFluidScrollEdgeShade(backdrop: GlassBackdropState, seed: Fl
     large = false,
     seedFromProbe = seed != null,
   )
+  // R6-C3d: tornata sul fondale di una pagina, la decisione nasce misurata (R6-C3c), ma i tasti ospitati mostravano fino al
+  // fotogramma prima la decisione della transizione: senza misura (la sua sonda non aveva ancora letto) o con la misura che
+  // stava entrando. La misura della pagina entra da lì, letta senza osservarla.
+  // Solo alla nascita: se la memoria arriva più tardi (`seed` da null a un valore), la decisione mostrata è già questa.
+  if (seed != null && enterFrom != null && enterFrom !== host) {
+    remember(host) { host.enterFrom(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { enterFrom.measureShareNow }); true }
+  }
   val ink = rememberGlassInk(large = false)
   ink.bind(host, darkSide = darkTheme)
   // F7.33d (D7, D9 e D-3 di Alessio): una barra a cavallo di un confine resta del tema dell'app, anche sopra la superficie
@@ -2696,6 +2712,11 @@ internal fun BoxScope.FluidTopBarGlass(
  * La riga dei controlli: sotto la barra di stato, alta 46 dp, toccata riporta in cima. Tap-the-bar-
  * to-scroll-up covers the control row only and is exposed as a named action, never as the anonymous
  * unchecked selection control that `selectable` would create.
+ *
+ * F8.40 (M-08, Pampa Mail): il bersaglio «Torna all'inizio» e' un **fratello** dei controlli, posato sotto di loro, e
+ * non piu' il loro genitore. Da genitore, per TalkBack era un nodo solo che si prendeva il titolo e conteneva i tasti
+ * («Torna all'inizio, Posta», con l'indietro e le azioni dentro). Il dito fa quello di prima: un tasto prende il suo
+ * tocco, e dove non c'e' un tasto (il titolo agganciato, lo spazio fra i tasti) il tocco arriva al bersaglio sotto.
  */
 @Composable
 internal fun FluidTopBarRow(
@@ -2716,29 +2737,35 @@ internal fun FluidTopBarRow(
     Box(
       modifier = modifier
         .fillMaxWidth()
-        .height(FluidScreenDefaults.ControlRowHeight)
-        .then(
-          if (onTapTitle != null) {
-            // F6B.8b: la fascia è alta 46 dp come i tasti della barra; il suo bersaglio arriva a 48 uscendo di 1 dp sopra e
-            // sotto, come quello dei tasti (la riga e il suo contenuto non si muovono).
-            Modifier
-              .fluidTargetOutset(TopBarRowTarget)
-              .height(FluidScreenDefaults.ControlRowHeight + TopBarRowTarget.top + TopBarRowTarget.bottom)
-              .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onTapTitle,
-              )
-              .semantics { contentDescription = scrollToTopLabel }
-              .fluidTargetInner(TopBarRowTarget)
-          } else {
-            Modifier
-          },
-        ),
+        .height(FluidScreenDefaults.ControlRowHeight),
       contentAlignment = Alignment.Center,
-      content = content,
-    )
+    ) {
+      // F6B.8b: la fascia è alta 46 dp come i tasti della barra; il suo bersaglio arriva a 48 uscendo di 1 dp sopra e
+      // sotto, come quello dei tasti (la riga e il suo contenuto non si muovono). Composto per primo, sta sotto i
+      // controlli: il tocco lo raggiunge solo dove nessun controllo lo prende. Sempre composto, anche senza tocco (la
+      // barra ritirata), perche' il contenuto dopo di lui non cambi posto nella composizione.
+      Box(
+        Modifier
+          .matchParentSize()
+          .then(
+            if (onTapTitle != null) {
+              Modifier
+                .fluidTargetOutset(TopBarRowTarget)
+                .fillMaxSize()
+                .clickable(
+                  interactionSource = interactionSource,
+                  indication = null,
+                  role = Role.Button,
+                  onClick = onTapTitle,
+                )
+                .semantics { contentDescription = scrollToTopLabel }
+            } else {
+              Modifier
+            },
+          ),
+      )
+      content()
+    }
   }
 }
 

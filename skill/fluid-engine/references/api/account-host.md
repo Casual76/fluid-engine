@@ -1,6 +1,6 @@
 # API · engine-account-host
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-account-host/account/host/AccountChangedBroadcaster.kt`
 
@@ -12,7 +12,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `fun interface BackupDirectory` — Dove lo Store trova i backup di un'app sul server (pacchetto 5, `BackupScheduler`). `null` se non lo sa (offline).
   - `suspend fun available(packageName: String): List<BackupInfo>?`
-- `class AccountProtocolHandler(private val session: AccountSession, private val custody: CustodyService, private val policy: AppPolicy, private val places: PlacesStore, private val appearance: AppearanceStore, private val backups: BackupDirectory, private val storeVersion: String, private val hasRecovery: () -> Boolean = { false }, private val people: AccountPeopleMethods? = null)` — Il protocollo del provider dello Store, metodo per metodo (`b\api.md` § 5.3), senza Android: chi chiama è già stato riconosciuto dal sistema ([caller] viene dall'UID del Binder, mai dall'app). Ogni risposta porta `protocol` e `capabilities`.
+- `class AccountProtocolHandler(private val session: AccountSession, private val custody: CustodyService, private val policy: AppPolicy, private val places: PlacesStore, private val appearance: AppearanceStore, private val backups: BackupDirectory, private val storeVersion: String, private val hasRecovery: () -> Boolean = { false }, private val people: AccountPeopleMethods? = null, private val chat: AccountChatMethods? = null)` — Il protocollo del provider dello Store, metodo per metodo (`b\api.md` § 5.3), senza Android: chi chiama è già stato riconosciuto dal sistema ([caller] viene dall'UID del Binder, mai dall'app). Ogni risposta porta `protocol` e `capabilities`.
   - `suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject`
 - `abstract class AccountHostProvider : ContentProvider()` — Il provider firmato dello Store (`b\api.md` § 5.1 e § 5.2): autorità `<applicationId>.account`, meta-data `dev.pampa.account.HOST = 1`, `exported="true"` **senza** `android:permission` (il permesso `signature` ha già dato problemi al ponte dei tool). Il controllo è a ogni chiamata, ed è l'unico cancello:
   - `abstract fun handler(): AccountProtocolHandler` — Il gestore dello Store, già collegato a sessione, custodia, luoghi e aspetto.
@@ -50,14 +50,16 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 - `class AppPolicy(val apps: Map<String, AppEntry> = DEFAULT, val devBuild: Boolean = false)` — La tabella delle app sul telefono (`b\architettura.md` § 2.3; contratto `Pampa-account\contract\v1\apps.json`): chi può chiedere quale pubblico e quali ambiti, chi può avere i luoghi. Sta due volte, qui per rispondere offline «non ammesso» e nel Worker (`src/apps.ts`), che è quella che conta. Tutte e due sono codice rivisto in git.
   - `enum class Places` — Se l'app può avere i luoghi comuni: mai (MyCloud Gallery: la sua «casa» resta sua), o chiedendo all'utente.
-  - `data class AppEntry(val packageName: String, val name: String, val audiences: Map<String, Set<String>>, val places: Places = Places.NEVER, val googleServices: Set<String> = emptySet())`
+  - `data class AppEntry(val packageName: String, val name: String, val audiences: Map<String, Set<String>>, val places: Places = Places.NEVER, val googleServices: Set<String> = emptySet(), val capabilities: Set<String> = emptySet())`
   - `fun entryFor(packageName: String): AppEntry?` — La voce di [packageName], tenendo conto delle varianti di sviluppo solo se [devBuild].
   - `fun allows(packageName: String, audience: String, scopes: Set<String>): Boolean` — L'app può chiedere [audience] con [scopes]? Ambiti vuoti valgono «tutti quelli ammessi».
+  - `fun allowsCapability(packageName: String, capability: String): Boolean` — F10.17 · [packageName] ha [capability]? È **l'unico** controllo per ogni metodo `chat.*` e per la porta dei file (M-18), da rifare a ogni chiamata col pacchetto che dice il sistema. Una figlia (`chat.files`, …) vale solo insieme alla base `chat`. Le varianti di sviluppo, come sempre, solo se [devBuild].
   - `fun workKeyGrants(installed: Collection<String>? = null): List<WorkKeyGrant>` — Le chiavi di lavoro da tenere pronte (`CustodyKeyring`): `sync.data` dà la chiave dell'app, `sync.backup` quella del backup.
   - `companion object`
     - `val DEV_SUFFIXES`
     - `const val STORE` — I pacchetti dello Store: il vero e quello di sviluppo (critica M9).
     - `const val STORE_DEBUG`
+    - `const val ARCHIVE` — Pampa Archive (F10.14): lo stesso pacchetto di `AiAssistPolicy` (F10.13), firmato con la chiave dello Store.
     - `val DEFAULT: Map<String, AppEntry>` — La tabella di partenza, uguale a `apps.json` del contratto v1 (una prova le confronta).
 
 ## `engine-account-host/account/host/AppearanceStore.kt`
@@ -275,7 +277,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val current: Int get()` — L'epoca con cui si scrive oggi.
   - `val knownDoors: Set<String> get()` — Le porte che questo telefono ha creato o aperto: se il server ne toglie una, se ne accorge.
   - `fun appKeys(packageName: String, purpose: AppKeyPurpose, from: Int = rootOfChain()): AppKeySet` — Le chiavi di [packageName] per [purpose], una per epoca della catena di oggi (K3: mai quelle di un'altra app).
-  - `fun sharedKeys(name: String, from: Int = rootOfChain()): AppKeySet` — Le chiavi comuni `K_com(name)`: «places», «rubrica», «persona». Solo lo Store (e Pampa Mail per la rubrica).
+  - `fun sharedKeys(name: String, from: Int = rootOfChain()): AppKeySet` — Le chiavi comuni `K_com(name)`: «places», «rubrica», «persona». **Solo lo Store**: nessuna porta del provider le dà a un'app (F10.17).
   - `fun rootOfChain(): Int` — La radice della catena di oggi: 1, o l'epoca dell'ultimo «Ricomincia».
   - `fun buildDoor(door: DoorSecret, view: KeysView?): DoorInfo` — La porta di [door] per tutte le epoche della catena di oggi, col tag dell'epoca di riferimento [reference] e il `check` della radice. Prima di costruirla verifica lo stato del server ([verify]), se c'è.
   - `fun forgetDoor(doorId: String)` — Una porta tolta da questo telefono (col sì del server): non la si cerca più.

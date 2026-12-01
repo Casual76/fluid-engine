@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.viewer
 
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -41,6 +42,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
 import dev.antigravity.fluidengine.ui.fluid.viewer.fluidAnimatedImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
@@ -83,6 +85,12 @@ class FluidDecodedImage private constructor(
   private fun withRegion(open: () -> ParcelFileDescriptor?): FluidDecodedImage =
     if (bitmap == null || (sourceWidth <= width && sourceHeight <= height)) this
     else FluidDecodedImage(width, height, sourceWidth, sourceHeight, bitmap, animation, open)
+
+  /**
+   * Solo per le prove: riapre l'originale come fanno i tasselli allo zoom (F8.38: dalla sorgente, mai da un
+   * `/proc/self/fd/N` già chiuso). `null` se l'immagine non ha tasselli (non ridotta, animata).
+   */
+  internal fun openRegionForTest(): ParcelFileDescriptor? = region?.invoke()
 
   /** Vero se è un contenuto che si riproduce (una GIF o una WebP animata, decodificata su Android 9+). */
   val animated: Boolean get() = animation != null
@@ -149,7 +157,45 @@ class FluidDecodedImage private constructor(
       ).withRegion { resolver.openFileDescriptor(uri, "r") }
     }
 
-    /** Decodifica da un file dell'app. */
+    /**
+     * F8.38 · Decodifica da una sorgente del registro ([FluidViewerSource]) **senza mai riaprire il descrittore per
+     * percorso** (`/proc/self/fd/N`): un descrittore proxy (il NAS o la cassaforte di un archivio,
+     * `StorageManager.openProxyFileDescriptor`) non si riapre così, e un numero già chiuso può essere di un altro file.
+     *
+     * - un `Uri` ([FluidViewerSource.of] con un `Uri`): come [decode] dall'`Uri`, con `ImageDecoder` sul `ContentResolver`;
+     * - un file dell'app: come [decode] dal file;
+     * - un'altra sorgente: da Android 10 `ImageDecoder` sul descrittore della sorgente ([FluidViewerSource.seekable], un
+     *   `AssetFileDescriptor` nuovo a ogni lettura); su Android 9 `BitmapFactory` sul suo flusso ([FluidViewerSource.open]).
+     *
+     * I tasselli di una foto ridotta (F8.18) riaprono l'originale **dalla sorgente**, a ogni zoom: la sorgente deve
+     * restare aperta finché l'immagine si mostra (il documento del registro la tiene). Serve a `engine-viewer-graphics`
+     * (HEIF, AVIF, DNG), che è un altro modulo.
+     */
+    suspend fun decode(
+      context: Context,
+      source: FluidViewerSource,
+      maxPixels: Long = DefaultMaxPixels,
+      animate: Boolean = true,
+    ): FluidDecodedImage = when (source) {
+      is FluidViewerUriSource -> decode(context, source.uri, maxPixels, animate)
+      is FluidViewerFileSource -> decode(source.file, maxPixels, animate)
+      else -> {
+        ViewerMemory.get(context)
+        decode(maxPixels, animate,
+          source = {
+            if (Build.VERSION.SDK_INT >= 29) ImageDecoder.createSource {
+              AssetFileDescriptor(runBlocking { source.seekable() }, 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+            } else null
+          },
+          stream = { runBlocking { source.open() } },
+        ).withRegion { runBlocking { source.seekable() } }
+      }
+    }
+
+    /**
+     * Decodifica da un file dell'app. F8.38: [file] è un file vero, mai un `/proc/self/fd/N` (i tasselli lo riaprono
+     * dopo, quando quel numero può essere già chiuso o di un altro file): per un descrittore, [decode] da una sorgente.
+     */
     suspend fun decode(file: File, maxPixels: Long = DefaultMaxPixels, animate: Boolean = true): FluidDecodedImage =
       decode(maxPixels, animate,
         source = { if (Build.VERSION.SDK_INT >= 28) ImageDecoder.createSource(file) else null },

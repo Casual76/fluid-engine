@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import android.os.Build
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +46,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -598,6 +602,8 @@ private fun FluidMenuCells(
   hidden: Boolean = false,
 ) {
   val density = LocalDensity.current
+  // F8.40 (M-06): se una riga del livello ha il segno a inizio riga, la colonna c'e' per tutte (le etichette allineate).
+  val leadingColumn = remember(cells) { fluidMenuHasLeadingColumn(cells.entries) }
   for (index in 0 until cells.size) {
     val entry = cells.entries[index]
     val height = with(density) { cells.heights[index].toDp() }
@@ -626,10 +632,15 @@ private fun FluidMenuCells(
         header = entry.kind == FluidMenuCellKind.Header,
         interactive = interactive,
         hidden = hidden,
+        leadingColumn = leadingColumn,
       )
     }
   }
 }
+
+/** Se le righe (non le tessere) di un livello tengono la colonna del segno a inizio riga (F8.40, M-06). Pura. */
+internal fun fluidMenuHasLeadingColumn(entries: List<FluidMenuEntry>): Boolean =
+  entries.any { it.kind != FluidMenuCellKind.Tile && it.action.leading != null }
 
 /**
  * Il livello che se ne va durante un cambio di livello (F5A.3): le sue celle, dove stava il suo pannello rispetto a
@@ -799,6 +810,8 @@ private fun FluidGlassMenuRow(
   header: Boolean = false,
   interactive: Boolean = true,
   hidden: Boolean = false,
+  /** F8.40 (M-06): la colonna del segno a inizio riga, anche vuota se una sorella ce l'ha. */
+  leadingColumn: Boolean = false,
 ) {
   val base = if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
   // F7.30: parcheggiato, il testo resta misurato ma senza semantica (vedi `FluidMenuCells`).
@@ -836,6 +849,27 @@ private fun FluidGlassMenuRow(
       MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
     } else {
       MaterialTheme.typography.bodyLarge
+    }
+    // F8.40 (M-06): il segno a inizio riga, nella colonna delle icone (22 dp), prima dell'etichetta. Un colore dato
+    // dall'app si attenua come la voce quando e' spenta.
+    if (leadingColumn) {
+      Box(modifier = Modifier.size(FluidMenuRowGlyph), contentAlignment = Alignment.Center) {
+        val dim = if (action.enabled || header) 1f else 0.38f
+        when (val lead = action.leading) {
+          is FluidContextLeading.Icon -> FluidIcon(
+            imageVector = lead.icon,
+            contentDescription = null,
+            tint = if (lead.tint.isSpecified) lead.tint.copy(alpha = lead.tint.alpha * dim) else tone,
+            size = FluidMenuRowGlyph,
+          )
+          is FluidContextLeading.Dot -> Box(
+            Modifier
+              .size(FluidMenuLeadingDot)
+              .background(lead.color.copy(alpha = lead.color.alpha * dim), CircleShape),
+          )
+          null -> Unit
+        }
+      }
     }
     if (subtitle == null) {
       Text(
@@ -1073,3 +1107,6 @@ internal val FluidMenuTileGap = 4.dp
 
 /** Quanto e' tenue il sottotitolo (e il gallone) rispetto all'inchiostro della voce. */
 private const val FluidMenuSubtitleAlpha = 0.6f
+
+/** Il pallino di colore a inizio riga ([FluidContextLeading.Dot], F8.40): 12 dp al centro della colonna da 22. */
+internal val FluidMenuLeadingDot = 12.dp

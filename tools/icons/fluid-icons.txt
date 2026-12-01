@@ -197,3 +197,6 @@ crop                          # F8.17: «Ritaglia» nella revisione della scansi
 rotate_right                  # F8.17: «Ruota» nella revisione della scansione
 flashlight_on                 # F8.17: la torcia accesa sulla fotocamera dello scanner
 flashlight_off                # F8.17: la torcia spenta sulla fotocamera dello scanner
+restore_from_trash            # F8.36: l'operazione «Ripristina» dei trasferimenti (E-14 di Pampa Archive)
+publish                       # F8.36: l'operazione «Pubblica» dei trasferimenti (E-14 di Pampa Archive)
+content_cut                   # F8.36: l'operazione «Taglia» (audio e video) dei trasferimenti (E-14 di Pampa Archive)

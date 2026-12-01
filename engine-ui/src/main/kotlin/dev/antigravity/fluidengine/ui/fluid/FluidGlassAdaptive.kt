@@ -461,8 +461,17 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
    * che [adopt] vuole ultimo.
    */
   private val onText = GlassChase(GlassLiquidAdaptiveMillis)
+
+  /**
+   * R6-C3d · Quanta parte della ricetta misurata la superficie mette ([GlassAdaptiveMaterial.measureShare]): uno, salvo
+   * nei ~300 ms ([GlassLiquidAdaptiveMillis]) dopo una **prima** lettura arrivata tardi, col vetro già visto senza misura
+   * ([GlassAdaptiveLateFirstReadingMillis]), dove sale da zero, e dopo [enterFrom]. Sul Tab S9, chiudendo «Duna» al buio,
+   * la decisione della barra nata senza misura all'inizio della chiusura leggeva a +209–300 ms, e i tasti che ospita
+   * passavano da 94 a 63 livelli fra due vsync. Sta prima di [darkness], che [adopt] vuole ultimo.
+   */
+  private val measureFade = GlassChase(GlassLiquidAdaptiveMillis).also { it.snap(1f) }
   private val darkness = GlassChase(GlassLiquidLargeDarkenMillis)
-  private val chases = arrayOf(luminance, deviation, texture, red, green, blue, onText, darkness)
+  private val chases = arrayOf(luminance, deviation, texture, red, green, blue, onText, measureFade, darkness)
 
   /** L'istante dell'ultimo passo degli inseguitori; `Long.MIN_VALUE` quando sono fermi. */
   private var chasedAt = Long.MIN_VALUE
@@ -601,6 +610,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
         spread = profile.adaptive.darkLevelSpread,
       )
       out.onTextFade = onText.value
+      out.measureShare = measureFade.value
     }
     out.darkness = side
     // Un piccolo che non gira (il contenuto non segue l'inchiostro) tiene il lato del tema: sul lato scuro prende il
@@ -720,8 +730,10 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
       // scuro in un fotogramma (da 135–142 a 48 sul Tab S9): ora scurisce coi tempi dei grandi (R4 A6, ≈1,5 s), come
       // quando un grande passa sopra il nero. Corpo, colore e trama decidono subito come prima: sopra il nero il corpo
       // chiaro misurato è quello che si vedeva senza misura (≈140, `bench/f2-2/misure.md`).
-      val late = first && !reduced && continuous && shownUnmeasuredAt != Long.MIN_VALUE &&
+      // R6-C3d: una prima lettura tardi, per ogni superficie: la misura entra in [GlassLiquidAdaptiveMillis] ([measureFade]).
+      val lateFirst = first && !reduced && shownUnmeasuredAt != Long.MIN_VALUE &&
         nowMillis() - shownUnmeasuredAt > GlassAdaptiveLateFirstReadingMillis
+      val late = lateFirst && continuous
       // M1c2, il registro spento di serie: come un grande prende la sua prima misura.
       if (first && continuous) dev.antigravity.fluidengine.ui.glass.field.GlassSheetProbeLog.d {
         val shown = if (shownUnmeasuredAt == Long.MIN_VALUE) "mai disegnato" else "${nowMillis() - shownUnmeasuredAt} ms dopo il primo disegno"
@@ -741,7 +753,14 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
         onText.snap(0f)
         onText.aim(1f)
       }
-      if (shadowFades || late) chase()
+      // R6-C3d: il vetro si è visto senza misura per più di [GlassAdaptiveLateFirstReadingMillis]: la ricetta misurata
+      // entra da zero in ~300 ms, come il soffitto del gruppo (M3c) e l'ombra sul testo (M4), invece che in un fotogramma.
+      // Una lettura che arriva col vetro (i primi due o tre fotogrammi) decide subito come prima.
+      if (lateFirst) {
+        measureFade.snap(0f)
+        measureFade.aim(1f)
+      }
+      if (shadowFades || late || lateFirst) chase()
       return
     }
     drivesDarkness = continuous
@@ -833,6 +852,8 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
   fun adopt(from: GlassAdaptiveState, continuous: Boolean) {
     if (!from.measured) return
     for (i in 0 until chases.size - 1) chases[i].snap(from.chases[i].value)
+    // R6-C3d: una misura che entrava in [from] continua a entrare da dove è, alla prossima corsa degli inseguitori.
+    measureFade.aim(1f)
     val side = from.sideNow
     darkness.snap(if (side.isFinite()) side.coerceIn(0f, 1f) else from.darkness.value)
     backdropNow = from.backdropNow
@@ -885,6 +906,7 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     green.snap(if (color.isSpecifiedColor()) color.green else stats.green)
     blue.snap(if (color.isSpecifiedColor()) color.blue else stats.blue)
     onText.snap(1f)
+    measureFade.snap(1f)
     darkness.snap(if (darkSide) 1f else glassBlackShare(stats.luminance, stats.variance))
     backdropNow = stats.luminance
     chasedAt = Long.MIN_VALUE
@@ -905,8 +927,34 @@ internal class GlassAdaptiveState(private val timing: GlassFlipTiming = GlassFli
     }
   }
 
+  /**
+   * R6-C3d · Quanta misura questa superficie mostra adesso, 0..1, per chi le succede ([enterFrom]): zero se si è vista
+   * senza misura, la parte della misura che sta entrando se ne sta entrando una, uno altrimenti (e se non si è mai vista).
+   * Lettura di stato: chi la legge in composizione la legge senza osservarla.
+   */
+  val measureShareNow: Float
+    get() = when {
+      !measured -> if (shownUnmeasuredAt == Long.MIN_VALUE) 1f else 0f
+      else -> measureFade.value.coerceIn(0f, 1f)
+    }
+
+  /**
+   * R6-C3d · Una superficie già misurata alla nascita ([seed]) che prende il posto di un'altra sullo schermo (la decisione
+   * della barra tornata sul fondale di una pagina, dalla memoria di R6-C3c) continua da quanta misura mostrava quella
+   * ([share], da [measureShareNow]): la sua misura entra da lì in ~300 ms, alla prima corsa degli inseguitori (la prima
+   * lettura che segue, `rememberGlassAdaptiveState`). Prima, se la decisione della transizione non aveva ancora letto o
+   * stava ancora entrando, i tasti ospitati cambiavano aspetto nel fotogramma del cambio. Con [share] a uno non fa niente.
+   * Dopo [seed], in composizione, alla nascita.
+   */
+  fun enterFrom(share: Float) {
+    if (!measured || !(share < 1f)) return
+    measureFade.snap(share.coerceIn(0f, 1f))
+    measureFade.aim(1f)
+  }
+
   fun reset(darkSide: Boolean, flipping: Boolean, inking: Boolean) {
     adopted = false
+    measureFade.snap(1f)
     drawnSinceAdopt = true
     themeDark = darkSide
     endCatchUp()

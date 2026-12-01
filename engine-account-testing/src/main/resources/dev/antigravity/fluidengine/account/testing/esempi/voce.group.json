@@ -1,0 +1,29 @@
+{
+  "kind": "group",
+  "capability": "chat.groups",
+  "provisional": true,
+  "items": [
+    {
+      "seq": 51,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "removed",
+      "who": "gYRq4HPvuFYz7UdSzSSZmg",
+      "target": "83EdFUXcoXxJ5u6q8Z2_jw",
+      "rev": 13
+    },
+    {
+      "seq": 52,
+      "kind": "group",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "event": "renamed",
+      "who": "gYRq4HPvuFYz7UdSzSSZmg",
+      "name": "4F · gita",
+      "rev": 14
+    }
+  ]
+}

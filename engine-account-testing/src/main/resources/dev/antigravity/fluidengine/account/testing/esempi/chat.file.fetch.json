@@ -1,0 +1,37 @@
+{
+  "method": "chat.file.fetch",
+  "capability": "chat.files",
+  "request": {
+    "ref": {
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "mid": "OCav8o0u825l6OgNop9l-w"
+    },
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "state": "downloading",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

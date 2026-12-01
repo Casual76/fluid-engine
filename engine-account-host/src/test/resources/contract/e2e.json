@@ -116,7 +116,8 @@
       "nearbyKey": "pampa/v1/vicino-chiave",
       "nearbyMaterial": "pampa/v1/vicino-materiale",
       "spaceAad": "pampa/v1/spazio|<spaceId>|<epoch>|<recordId>|<version>",
-      "spaceSig": "pampa/v1/spazio-firma|<spaceId>|<epoch>|<recordId>|<version>|"
+      "spaceSig": "pampa/v1/spazio-firma|<spaceId>|<epoch>|<recordId>|<version>|",
+      "groupSig": "pampa/v1/gruppo-firma|<group>|<w>|<e>|"
     },
     "formulas": {
       "code": "\"PMP-\" + Crockford32(SHA-256(utf8(code) || rootPub)[0..5]), 8 caratteri in due gruppi da 4: PMP-XXXX-XXXX",
@@ -138,7 +139,9 @@
       "wordsResponderNonceValue": "HMAC-SHA256(HKDF-SHA256(ikm = chiave privata di firma all'epoca, salt = vuoto, info = wordsResponderNonce), impegno ricevuto || utf8(\"|<mia epoca>|<sua epoca>\"))[0..16]: uguale su tutti i dispositivi della stessa persona",
       "wordsSaltValue": "SHA-256(utf8(wordsSalt) || nonce di chi comincia || nonce di chi risponde). Chi comincia rivela il suo nonce solo dopo aver ricevuto quello dell'altro, e l'altro controlla che torni con l'impegno. Il sale vuoto vale solo per le prove d'interoperabilità",
       "qrProofValue": "base64url(HMAC-SHA256(HKDF-SHA256(ikm = segreto del QR(16), salt = vuoto, info = qrProof), utf8(scheda di chi chiede, raw)))",
-      "spaceRecord": "AES-256-GCM(K_spazio(epoca), nonce 12, aad = utf8(spaceAad)); dentro: {\"d\": dati, \"w\": codice PMP- di chi scrive, \"e\": sua epoca di lavoro, \"s\": Ed25519(sign, utf8(spaceSig) || utf8(d)), \"k\": {\"epoch\", \"enc\", \"sign\", \"sig\"}, le chiavi di lavoro pubbliche di chi scrive, firmate dalla sua radice (facoltativo, R2-AC2: servono a controllare la firma di chi ha rinnovato le chiavi dopo l'invio dello spazio; un record di un engine più vecchio non le ha)}"
+      "spaceRecord": "AES-256-GCM(K_spazio(epoca), nonce 12, aad = utf8(spaceAad)); dentro: {\"d\": dati, \"w\": codice PMP- di chi scrive, \"e\": sua epoca di lavoro, \"s\": Ed25519(sign, utf8(spaceSig) || utf8(d)), \"k\": {\"epoch\", \"enc\", \"sign\", \"sig\"}, le chiavi di lavoro pubbliche di chi scrive, firmate dalla sua radice (facoltativo, R2-AC2: servono a controllare la firma di chi ha rinnovato le chiavi dopo l'invio dello spazio; un record di un engine più vecchio non le ha)}",
+      "groupSigned": "{\"d\": il contenuto vero scritto come testo JSON (t, v, id, at e il resto), \"w\": la casella di chi scrive, \"e\": la sua epoca di lavoro, \"s\": base64url(Ed25519(sign di chi scrive all'epoca e, utf8(groupSig con group, w, e) || utf8(d))), \"k\": {\"epoch\", \"enc\", \"sign\", \"sig\"}, le sue chiavi di lavoro pubbliche firmate dalla sua radice (facoltativo: le mette chi ha rinnovato le chiavi finché lo stato del gruppo non riporta l'epoca nuova)}. Dentro la PMX1 del gruppo, uguale per tutti i membri: non copre il destinatario né l'epoca del gruppo",
+      "groupMemberSig": "ogni membro dello stato «gruppo» porta sig = workSig delle sue chiavi di lavoro (enc, sign, workEpoch), fatta dalla sua radice: codice e casella devono venire da root, e root deve aver firmato quelle chiavi"
     },
     "envelope": {
       "to": "<id della casella del destinatario>",
@@ -170,12 +173,24 @@
         "dispositivi",
         "ingresso",
         "gruppo",
-        "fuori"
+        "fuori",
+        "spazio",
+        "copia",
+        "letta-mia"
       ],
       "pmx1": [
         "condivisione",
         "risposta",
-        "messaggio"
+        "messaggio",
+        "file",
+        "letta"
+      ],
+      "reserved": [
+        "invito-gruppo",
+        "sigillo-proposta",
+        "sigillo-ok",
+        "sigillo-via",
+        "sigillato"
       ]
     },
     "copies": {
@@ -188,6 +203,469 @@
         "collection": "rubrica",
         "recordId": "contatti",
         "aad": "recordAad(accountId, \"com.pampa.store\", \"rubrica\", \"contatti\", version)"
+      }
+    },
+    "chat": {
+      "version": 1,
+      "common": {
+        "t": "il tipo",
+        "v": "la versione dei tipi di chi scrive: oggi 1",
+        "id": "il mid: 16 byte a caso in base64url senza riempimento (22 caratteri), scelto da chi scrive, uguale in tutte le copie dello stesso messaggio (a ogni membro del gruppo e ai miei dispositivi)",
+        "at": "l'ora di chi scrive, in millisecondi",
+        "q": "1 se è una cosa silenziosa (una spunta, un fatto tecnico): chi non conosce il tipo la butta senza dire niente"
+      },
+      "rules": {
+        "unknown": "un tipo sconosciuto con q si butta in silenzio; senza q diventa una voce «unknown» visibile nella conversazione, mai una notifica dello Store per ogni busta. I tipi riservati, ricevuti prima del tempo, si trattano allo stesso modo",
+        "fields": "in ricezione i campi che non si conoscono si ignorano; un campo non cambia mai significato; i dati binari sono in base64url senza riempimento. In invio un campo sconosciuto non si manda",
+        "minStore": "chi riceve una busta con minStore più alta della sua versione non la consuma: la tiene chiusa nel posto delle buste in attesa (30 giorni, 100 buste, 1 MiB) e la riapre quando lo Store si aggiorna; se scade, voce gap con too_new",
+        "names": "nelle buste una persona si nomina con la sua casella (a, to: 16 byte nati dalla radice, mai il codice PMP- di 40 bit), un gruppo col suo id, una conversazione a due con la casella dell'altro. pid, cid e persona non viaggiano mai in una busta; il filo (chatId) non dice qual è una conversazione",
+        "weight": "lo Store controlla ogni busta chiusa dello stesso invio, compresa la copia ai miei dispositivi: se una sola supera envelopeBytes l'invio intero si rifiuta con too_large e non parte niente",
+        "author": "l'autore è quello verificato dal trasporto: la casella da cui la busta è arrivata e con cui si è aperta e, nei gruppi, la firma. Niente di ciò che sta scritto dentro il contenuto lo sostituisce",
+        "filter": "la stessa busta consegnata due volte si scarta con la chiave casella di chi manda + filo + id della busta: due mittenti con lo stesso id di busta passano tutti e due"
+      },
+      "limits": {
+        "envelopeBytes": 61440,
+        "textChars": 8000,
+        "textBytes": 16384,
+        "readIds": 100,
+        "readRefs": 100,
+        "thumbBytes": 12288,
+        "waveValues": 64,
+        "waveMax": 255,
+        "midBytes": 16
+      },
+      "kinds": {
+        "pmx1": {
+          "messaggio": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "text",
+              "re",
+              "seal"
+            ],
+            "required": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "text"
+            ],
+            "priority": "high",
+            "notes": "text: fino a textChars caratteri e textBytes in UTF-8. re = { id, a }: il mid citato e la casella del suo autore, senza pezzi di testo. seal = { k: \"rune\" | \"roccia\" | \"quadro\" | \"sorpresa\" }: al passo 1 solo k"
+          },
+          "file": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "k",
+              "name",
+              "mime",
+              "size",
+              "f",
+              "key",
+              "sha",
+              "exp",
+              "w",
+              "h",
+              "thumb",
+              "dur",
+              "wave",
+              "text",
+              "re",
+              "seal"
+            ],
+            "required": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "k",
+              "name",
+              "mime",
+              "size",
+              "f",
+              "key",
+              "sha",
+              "exp"
+            ],
+            "priority": "high",
+            "notes": "k: foto, voce o file. f: l'id del file sul server; key: la chiave del file, 32 byte (la forma; il resto è di M-25); sha: SHA-256 del file in chiaro, 32 byte; exp: quando il server lo cancella, in millisecondi. Foto: w, h, thumb (fino a thumbBytes). Voce: dur in millisecondi, wave fino a waveValues interi da 0 a waveMax"
+          },
+          "letta": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "q",
+              "ids"
+            ],
+            "required": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "q",
+              "ids"
+            ],
+            "priority": "normal",
+            "notes": "q: 1. ids: da 1 a readIds mid di messaggi di chi riceve la spunta"
+          },
+          "condivisione": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "app",
+              "kind",
+              "title",
+              "payload"
+            ],
+            "required": [
+              "t",
+              "app"
+            ],
+            "priority": "high",
+            "notes": "come prima di F7; da ora porta anche v"
+          },
+          "risposta": {
+            "fields": [
+              "t",
+              "v",
+              "item",
+              "app",
+              "text"
+            ],
+            "required": [
+              "t",
+              "app",
+              "item"
+            ],
+            "priority": "high",
+            "notes": "come prima di F7; da ora porta anche v"
+          }
+        },
+        "cdxbSelf": {
+          "copia": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "to",
+              "m"
+            ],
+            "required": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "to",
+              "m"
+            ],
+            "priority": "normal",
+            "notes": "to: la casella dell'altra persona o l'id del gruppo, mai il filo. m: lo stesso contenuto mandato, con lo stesso id; nei gruppi l'involucro firmato. id e at sono quelli di m"
+          },
+          "letta-mia": {
+            "fields": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "to",
+              "refs"
+            ],
+            "required": [
+              "t",
+              "v",
+              "id",
+              "at",
+              "to",
+              "refs"
+            ],
+            "priority": "normal",
+            "notes": "refs: da 1 a readRefs coppie { a, id }, con a la casella dell'autore oppure \"me\""
+          }
+        },
+        "cdxb": {
+          "gruppo": {
+            "fields": [
+              "t",
+              "group",
+              "name",
+              "epoch",
+              "keys",
+              "members"
+            ],
+            "member": [
+              "name",
+              "code",
+              "mailbox",
+              "root",
+              "enc",
+              "sign",
+              "workEpoch",
+              "token",
+              "sig"
+            ],
+            "priority": "normal",
+            "notes": "dal passo 1 ogni membro porta sig (people.formulas.groupMemberSig). Uno stato con un membro che non passa, o senza sig, si scarta intero. Chi manda lo stato si riconosce da casella e radice, non dal codice"
+          },
+          "fuori": {
+            "fields": [
+              "t",
+              "group"
+            ],
+            "priority": "normal",
+            "notes": "chi lo manda si riconosce da casella e radice; lo stato firmato che ti toglie arriva con M-26"
+          }
+        }
+      },
+      "reserved": {
+        "pmx1": {
+          "invito-gruppo": [
+            "group",
+            "name",
+            "invite",
+            "admin"
+          ],
+          "sigillo-proposta": [
+            "s",
+            "salt",
+            "kdf",
+            "chk"
+          ],
+          "sigillo-ok": [
+            "q",
+            "s",
+            "chk"
+          ],
+          "sigillo-via": [
+            "s"
+          ],
+          "sigillato": [
+            "s",
+            "k",
+            "c"
+          ]
+        }
+      },
+      "groupSigned": {
+        "fields": [
+          "d",
+          "w",
+          "e",
+          "s",
+          "k"
+        ],
+        "label": "groupSig",
+        "input": "utf8(groupSig con group, w, e) || utf8(d)",
+        "receive": [
+          "manca l'involucro o la firma: si scarta (non c'è un modo vecchio senza firma)",
+          "w non è la casella da cui la busta è arrivata, o non è un membro: si scarta",
+          "e è l'epoca di lavoro verificata dalla radice per quel membro: si controlla la firma con la sua chiave",
+          "e è più nuova e k è firmato dalla radice di quel membro: si controllano k e la firma, poi si aggiornano le sue chiavi",
+          "e è più nuova e k manca o non torna: la busta aspetta chiusa (30 giorni, 100 buste, 1 MiB) le chiavi del membro; se scade, gap con no_key",
+          "e è più vecchia: vale solo se la PMX1 è chiusa con un'epoca del gruppo precedente a quella in cui ho saputo delle chiavi nuove di quel membro; altrimenti si scarta",
+          "3 scarti (o stati scartati) in un giorno nello stesso gruppo: una voce group con integrity"
+        ],
+        "resign": "un contenuto ancora in coda quando cambia la mia epoca di lavoro si rifirma con la chiave nuova e con k: stesso d, stesso id"
+      },
+      "vectors": {
+        "people": [
+          {
+            "name": "Alessio",
+            "rootSeed": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
+            "rootPub": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
+            "code": "PMP-4K3K-3RJD",
+            "mailbox": "WA9UI88IdFO5AlweUXvA0w",
+            "works": [
+              {
+                "epoch": 1,
+                "encSeed": "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0A",
+                "signSeed": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A",
+                "enc": "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns",
+                "sign": "rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc",
+                "sig": "ElfAD3Zt1UBMrub7F5vUpO4NKOJDW15h7VCauuxTVFdnyfPUZOTxKCNqg3vS9LyxPTdvWuEsFBctf5lKM9OfCA"
+              },
+              {
+                "epoch": 2,
+                "encSeed": "IiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QEE",
+                "signSeed": "QkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGE",
+                "enc": "hsFaERkgHSqaYCOs7q9JZkpUGGrS20ZYRTMXB7baKw0",
+                "sign": "xdssU8K8892IbwXmCsmCjtJE5hpP3AknfVi99K8bop8",
+                "sig": "FtyfpfZDrMztahWGFracurcWWpPt1Ueys-1uKoJE5n0H8RtvK46XYwbdHXH8rlwCit0o7a3Tb_4YUlYDuVhtBw"
+              }
+            ]
+          },
+          {
+            "name": "Marco",
+            "rootSeed": "YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4A",
+            "rootPub": "iC0Oo7KGTnpYfz5pjOpEWZmDEuZV4F-l6LURnYuqyM0",
+            "code": "PMP-36XX-CR3C",
+            "mailbox": "dmCsVYsJ7bZRZOOqYTAbTw",
+            "works": [
+              {
+                "epoch": 1,
+                "encSeed": "gYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6A",
+                "signSeed": "oaKjpKWmp6ipqqusra6vsLGys7S1tre4ubq7vL2-v8A",
+                "enc": "iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc",
+                "sign": "C0eCPnEJXdWb54rCccV27zifh7ZFYasHz5pOvNAtIEE",
+                "sig": "eIDy4BM0o29ZtS0lI7nL7D4aQiw-T3KkIapzl1Isdb6C4cI5ZR3h26axZHsQuQnay5zfwzCbq8IPNgDBNk-MAQ"
+              }
+            ]
+          },
+          {
+            "name": "Bruno",
+            "rootSeed": "wcLDxMXGx8jJysvMzc7P0NHS09TV1tfY2drb3N3e3-A",
+            "rootPub": "dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw",
+            "code": "PMP-PFH4-HPSR",
+            "mailbox": "MhobXxyCQhU7OCyfNrDL1g",
+            "works": [
+              {
+                "epoch": 1,
+                "encSeed": "0dLT1NXW19jZ2tvc3d7f4OHi4-Tl5ufo6err7O3u7_A",
+                "signSeed": "4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_wA",
+                "enc": "IcMzK2G-antquEYeFVZRsXUBtuB1Muz5q2ZhvVospXU",
+                "sign": "bI0UsEdZPXEX3ERZV9i91ncsMD0GQpf9yOMpkn03C9o",
+                "sig": "1TSHR1RmDQojRnGhQzbTng3ONe0oCBF0M8FiWkYOnY_5SkXRrjMzFYzA7OhZ3ijJUbphhdnla0CcJii2c7DVDA"
+              }
+            ]
+          }
+        ],
+        "group": {
+          "id": "cHFyc3R1dnd4eXp7fH1-fw",
+          "name": "3ªB · gita a Firenze",
+          "epoch": 3,
+          "key": "c3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZI",
+          "other": "cXJzdHV2d3h5ent8fX5_gA"
+        },
+        "contents": {
+          "messaggio": "{\"t\":\"messaggio\",\"v\":1,\"id\":\"MTIzNDU2Nzg5Ojs8PT4_QA\",\"at\":1764000100000,\"text\":\"Ciao Marco! Ci vediamo alle sei? È presto 🌅 «ok»\",\"re\":{\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"a\":\"dmCsVYsJ7bZRZOOqYTAbTw\"},\"seal\":{\"k\":\"rune\"}}",
+          "messaggioGruppo": "{\"t\":\"messaggio\",\"v\":1,\"id\":\"Njc4OTo7PD0-P0BBQkNERQ\",\"at\":1764000200000,\"text\":\"Domani niente compiti: partenza alle 7 \\\"puntuali\\\"\"}",
+          "fileFoto": "{\"t\":\"file\",\"v\":1,\"id\":\"Nzg5Ojs8PT4_QEFCQ0RFRg\",\"at\":1764000300000,\"k\":\"foto\",\"name\":\"gita.jpg\",\"mime\":\"image/jpeg\",\"size\":482113,\"f\":\"f_ODk6Ozw9Pj9AQUJDREVGRw\",\"key\":\"OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1g\",\"sha\":\"Ojs8PT4_QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFk\",\"exp\":1766592000000,\"w\":1600,\"h\":1200,\"thumb\":\"Ozw9Pj9AQUJDREVGR0hJSktMTU5PUFFS\",\"text\":\"La foto di gruppo\"}",
+          "fileVoce": "{\"t\":\"file\",\"v\":1,\"id\":\"PD0-P0BBQkNERUZHSElKSw\",\"at\":1764000400000,\"k\":\"voce\",\"name\":\"voce.m4a\",\"mime\":\"audio/mp4\",\"size\":30211,\"f\":\"f_PT4_QEFCQ0RFRkdISUpLTA\",\"key\":\"Pj9AQUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF0\",\"sha\":\"P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV4\",\"exp\":1766592000000,\"dur\":4200,\"wave\":[0,12,40,96,255,180,64,8]}",
+          "letta": "{\"t\":\"letta\",\"v\":1,\"id\":\"QEFCQ0RFRkdISUpLTE1OTw\",\"at\":1764000500000,\"q\":1,\"ids\":[\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"LzAxMjM0NTY3ODk6Ozw9Pg\"]}",
+          "condivisione": "{\"t\":\"condivisione\",\"v\":1,\"id\":\"REVGR0hJSktMTU5P\",\"app\":\"dev.pampa.notes\",\"kind\":\"copy\",\"title\":\"Lista della spesa\",\"payload\":\"{\\\"items\\\":[\\\"latte\\\",\\\"pane\\\"]}\"}",
+          "risposta": "{\"t\":\"risposta\",\"v\":1,\"item\":\"REVGR0hJSktMTU5P\",\"app\":\"dev.pampa.notes\",\"text\":\"Grazie, preso!\"}",
+          "copia": "{\"t\":\"copia\",\"v\":1,\"id\":\"MTIzNDU2Nzg5Ojs8PT4_QA\",\"at\":1764000100000,\"to\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"m\":{\"t\":\"messaggio\",\"v\":1,\"id\":\"MTIzNDU2Nzg5Ojs8PT4_QA\",\"at\":1764000100000,\"text\":\"Ciao Marco! Ci vediamo alle sei? È presto 🌅 «ok»\",\"re\":{\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\",\"a\":\"dmCsVYsJ7bZRZOOqYTAbTw\"},\"seal\":{\"k\":\"rune\"}}}",
+          "copiaGruppo": "{\"t\":\"copia\",\"v\":1,\"id\":\"Njc4OTo7PD0-P0BBQkNERQ\",\"at\":1764000200000,\"to\":\"cHFyc3R1dnd4eXp7fH1-fw\",\"m\":{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAQ\"}}",
+          "lettaMia": "{\"t\":\"letta-mia\",\"v\":1,\"id\":\"RUZHSElKS0xNTk9QUVJTVA\",\"at\":1764000600000,\"to\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"refs\":[{\"a\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"id\":\"MDEyMzQ1Njc4OTo7PD0-Pw\"},{\"a\":\"me\",\"id\":\"MTIzNDU2Nzg5Ojs8PT4_QA\"}]}",
+          "gruppo": "{\"t\":\"gruppo\",\"group\":\"cHFyc3R1dnd4eXp7fH1-fw\",\"name\":\"3ªB · gita a Firenze\",\"epoch\":3,\"keys\":{\"3\":\"c3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZI\"},\"members\":[{\"name\":\"Alessio\",\"code\":\"PMP-4K3K-3RJD\",\"mailbox\":\"WA9UI88IdFO5AlweUXvA0w\",\"root\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"enc\":\"WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns\",\"sign\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"workEpoch\":1,\"token\":\"kZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7A\",\"sig\":\"ElfAD3Zt1UBMrub7F5vUpO4NKOJDW15h7VCauuxTVFdnyfPUZOTxKCNqg3vS9LyxPTdvWuEsFBctf5lKM9OfCA\"},{\"name\":\"Marco\",\"code\":\"PMP-36XX-CR3C\",\"mailbox\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"root\":\"iC0Oo7KGTnpYfz5pjOpEWZmDEuZV4F-l6LURnYuqyM0\",\"enc\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"sign\":\"C0eCPnEJXdWb54rCccV27zifh7ZFYasHz5pOvNAtIEE\",\"workEpoch\":1,\"token\":\"kpOUlZaXmJmam5ydnp-goaKjpKWmp6ipqqusra6vsLE\",\"sig\":\"eIDy4BM0o29ZtS0lI7nL7D4aQiw-T3KkIapzl1Isdb6C4cI5ZR3h26axZHsQuQnay5zfwzCbq8IPNgDBNk-MAQ\"},{\"name\":\"Bruno\",\"code\":\"PMP-PFH4-HPSR\",\"mailbox\":\"MhobXxyCQhU7OCyfNrDL1g\",\"root\":\"dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw\",\"enc\":\"IcMzK2G-antquEYeFVZRsXUBtuB1Muz5q2ZhvVospXU\",\"sign\":\"bI0UsEdZPXEX3ERZV9i91ncsMD0GQpf9yOMpkn03C9o\",\"workEpoch\":1,\"token\":\"k5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbI\",\"sig\":\"1TSHR1RmDQojRnGhQzbTng3ONe0oCBF0M8FiWkYOnY_5SkXRrjMzFYzA7OhZ3ijJUbphhdnla0CcJii2c7DVDA\"}]}"
+        },
+        "signed": {
+          "group": "cHFyc3R1dnd4eXp7fH1-fw",
+          "writer": "WA9UI88IdFO5AlweUXvA0w",
+          "d": "{\"t\":\"messaggio\",\"v\":1,\"id\":\"Njc4OTo7PD0-P0BBQkNERQ\",\"at\":1764000200000,\"text\":\"Domani niente compiti: partenza alle 7 \\\"puntuali\\\"\"}",
+          "input": "cGFtcGEvdjEvZ3J1cHBvLWZpcm1hfGNIRnljM1IxZG5kNGVYcDdmSDEtZnd8V0E5VUk4OElkRk81QWx3ZVVYdkEwd3wxfHsidCI6Im1lc3NhZ2dpbyIsInYiOjEsImlkIjoiTmpjNE9UbzdQRDAtUDBCQlFrTkVSUSIsImF0IjoxNzY0MDAwMjAwMDAwLCJ0ZXh0IjoiRG9tYW5pIG5pZW50ZSBjb21waXRpOiBwYXJ0ZW56YSBhbGxlIDcgXCJwdW50dWFsaVwiIn0",
+          "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAQ\"}",
+          "inputK": "cGFtcGEvdjEvZ3J1cHBvLWZpcm1hfGNIRnljM1IxZG5kNGVYcDdmSDEtZnd8V0E5VUk4OElkRk81QWx3ZVVYdkEwd3wyfHsidCI6Im1lc3NhZ2dpbyIsInYiOjEsImlkIjoiTmpjNE9UbzdQRDAtUDBCQlFrTkVSUSIsImF0IjoxNzY0MDAwMjAwMDAwLCJ0ZXh0IjoiRG9tYW5pIG5pZW50ZSBjb21waXRpOiBwYXJ0ZW56YSBhbGxlIDcgXCJwdW50dWFsaVwiIn0",
+          "jsonK": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":2,\"s\":\"rhBMW7XcZDDHtGUIid4vdhQELoK2KBzH4DGWSLkog6DSLaH5qQlK18Dd_bc1n03fFSPbRV8ZlUg9dEetfKjNBA\",\"k\":{\"epoch\":2,\"enc\":\"hsFaERkgHSqaYCOs7q9JZkpUGGrS20ZYRTMXB7baKw0\",\"sign\":\"xdssU8K8892IbwXmCsmCjtJE5hpP3AknfVi99K8bop8\",\"sig\":\"FtyfpfZDrMztahWGFracurcWWpPt1Ueys-1uKoJE5n0H8RtvK46XYwbdHXH8rlwCit0o7a3Tb_4YUlYDuVhtBw\"}}"
+        },
+        "pmx1": {
+          "chat": {
+            "from": "WA9UI88IdFO5AlweUXvA0w",
+            "to": "dmCsVYsJ7bZRZOOqYTAbTw",
+            "thread": "EhMUFRYXGBkaGxwdHh8gIQ",
+            "epoch": 2,
+            "key": "ExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTI",
+            "id": "UFFSU1RVVldYWVpbXF1eXw",
+            "nonce": "UVJTVFVWV1hZWltc",
+            "content": "messaggio",
+            "data": "UE1YMQAAAAJQUVJTVFVWV1hZWltcXV5fUVJTVFVWV1hZWltcg19mu7bIpwC5vk9GgKIR1pwK29PC9oM6omg0HF3BcxHfCqJM5tq9b8BQ5IhZomnoUQxvldrroJLBSG9jvnhDsyVxsFK7SwaY5n-BSJ1noUwHBycGaSgpPr5TYDHDaPaWiJo3iFi3JMlvATeCgKSglkhcZPRoL2Ttuhu9Dz60b4rCox_3dCzS2SP3BzefqN74I9eHv6KAzmRr1LMXHf-JwlKH3wrX36XcbMBLNaLeaWBJEOmS8pZZcK8luek51p40IuJk83qyQrb9NUX4vGhGsq0bUXZZD8ijXId3L3nCuyl4DD8pdW-MZCMpz08Lfw"
+          },
+          "group": {
+            "from": "WA9UI88IdFO5AlweUXvA0w",
+            "to": "dmCsVYsJ7bZRZOOqYTAbTw",
+            "thread": "cHFyc3R1dnd4eXp7fH1-fw",
+            "epoch": 3,
+            "key": "c3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZI",
+            "id": "UlNUVVZXWFlaW1xdXl9gYQ",
+            "nonce": "U1RVVldYWVpbXF1e",
+            "content": "signed.json",
+            "data": "UE1YMQAAAANSU1RVVldYWVpbXF1eX2BhU1RVVldYWVpbXF1eS6-rtbIeXOjt9OMVf5DYLA1pMHXrhzQ6iKaF6Qz91eGxbVYRCQ0bkdeKGxVA_abW0gz3-ifXSs59OBFgjiIHzT_vPPgGzOkxrNn4S8hT45pwPO6OnHxZsRTXYVDs7xReX5b7c4QBlmW1e9oBtimNgwxR857XYBRUWmGgRZqVboW6mD2Kubb29IEIsH0hyP0PJs_5aqrnUELJH7SiEmiOUxcwsKCOOENt-Z8xUDwVddN711A6gWBS87Z4-OW8iPuG_uX0_0-ZgzwTMIPHE7HGqun0Q7klIBZspkiFseTVvUE5HJR3BZAAtw7Txd30UhknL_cjdZBdhnJ8tuYXfAiLEOAoJg5XYB8o9hj5ZlwRyWfe4JPWpDs80TwNtgACoZZ7VHcd1wxwgcYFcVBP29NSYNo"
+          },
+          "groupK": {
+            "from": "WA9UI88IdFO5AlweUXvA0w",
+            "to": "dmCsVYsJ7bZRZOOqYTAbTw",
+            "thread": "cHFyc3R1dnd4eXp7fH1-fw",
+            "epoch": 3,
+            "key": "c3R1dnd4eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QkZI",
+            "id": "VFVWV1hZWltcXV5fYGFiYw",
+            "nonce": "VVZXWFlaW1xdXl9g",
+            "content": "signed.jsonK",
+            "data": "UE1YMQAAAANUVVZXWFlaW1xdXl9gYWJjVVZXWFlaW1xdXl9gYrs8eDVHi5YQwjT8k9ht1cj2A9NvrY8HMrSL6w3ZqSd0dNMq3vbm_UvFTwJobZd_HCBiGqSCgKbxnp5UZBylJ1BXydGNl5z2k_wgBF6x6QldjFAoKSw1mxwtpAmCebSk8S88A9BEZmhmm0BqHzsonf1bXih0CPNNVAD7z9pYu9cgmlf-Cw3QJpodpfbuyX0c321UJ2-yZ7ji5UkPvdyW1x7kK1FBKvaykD3Qnff9-Ugo3Ow85S5nm3g4GILT3J5wjAPispK47eU5rJnyIWMERpQbS0qnVxYyBUmoKzWvmF0UgHl2hqKy0hTSIZVhWn6LBMQyvyCj-9lLIebMP03n0maZS6nQzZbrYbD3ZVXh0pavRPN_b5cBxBjGrsfTn7NVidCeUlQGtjKD5x5J4GoVD-Ou7sGUaWlpVHZaYmrM3c5_bpk3UWhmU93UAzacQLAmHarltxgDMH0sJwP5qlnxWzQno6XA00DvRX0btn58YWZGtIYs47y-eQtDeGQBgCfuLzkLq6NRoOZbhRexnqtJ6tkJvRC82ibjLl-HtTJfIT8vuv0SdyaTyZXzMKvUgvHQ9jQLV3l817vOKRnzFo0FiN7Kt2hvjwyBj0lAdaVAp7ta4EKQW4IdmBHUKtMmYa7-HysSY3nye-KLd0ttSIPT235qUu_pFulntt544R4dBjz6ixXVLZH-DuA"
+          }
+        },
+        "member": {
+          "json": "{\"name\":\"Alessio\",\"code\":\"PMP-4K3K-3RJD\",\"mailbox\":\"WA9UI88IdFO5AlweUXvA0w\",\"root\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"enc\":\"WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns\",\"sign\":\"rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc\",\"workEpoch\":1,\"token\":\"kZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7A\",\"sig\":\"ElfAD3Zt1UBMrub7F5vUpO4NKOJDW15h7VCauuxTVFdnyfPUZOTxKCNqg3vS9LyxPTdvWuEsFBctf5lKM9OfCA\"}",
+          "input": "cGFtcGEvdjEvY2hpYXZpLWRpLWxhdm9yb3wxfFhpr_RQVJcyy6rtXl35swptoxyw5XQrrVrUoado8aZ7rcFAEfgtHFbZVqpPnXPYhYNhpgYEhSXg0Ixjjcdd2Mc"
+        },
+        "rejected": [
+          {
+            "case": "firma-sbagliata",
+            "what": "l'ultimo byte della firma cambiato",
+            "group": "cHFyc3R1dnd4eXp7fH1-fw",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAA\"}"
+          },
+          {
+            "case": "altro-gruppo",
+            "what": "una firma valida per il gruppo, controllata per un altro gruppo",
+            "group": "cXJzdHV2d3h5ent8fX5_gA",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAQ\"}"
+          },
+          {
+            "case": "scrittore-falso",
+            "what": "w è Alessio, ma la firma è della chiave di lavoro di Bruno",
+            "group": "cHFyc3R1dnd4eXp7fH1-fw",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"UMs12Jo7uiRpdLWoT2x94mw9K6ZVJwpXBXjPHhD2xRd1kY1x_eDUA5X7CtVfHX4coHP89wrh-kI_NkCkvJDpBQ\"}"
+          },
+          {
+            "case": "contenuto-cambiato",
+            "what": "d cambiato dopo la firma",
+            "group": "cHFyc3R1dnd4eXp7fH1-fw",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 9 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":1,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAQ\"}"
+          },
+          {
+            "case": "chiavi-non-della-radice",
+            "what": "k con le chiavi di Alessio, ma firmate dalla radice di Bruno",
+            "group": "cHFyc3R1dnd4eXp7fH1-fw",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":2,\"s\":\"rhBMW7XcZDDHtGUIid4vdhQELoK2KBzH4DGWSLkog6DSLaH5qQlK18Dd_bc1n03fFSPbRV8ZlUg9dEetfKjNBA\",\"k\":{\"epoch\":2,\"enc\":\"hsFaERkgHSqaYCOs7q9JZkpUGGrS20ZYRTMXB7baKw0\",\"sign\":\"xdssU8K8892IbwXmCsmCjtJE5hpP3AknfVi99K8bop8\",\"sig\":\"FArtNFehMK6OtrjTFSmBTxB6YZDnDFP38KJTIA7I6bTOlBmuB4NMtwBe8QdjZs5Lxtjk7lxgIGHgIgx7NuhSDg\"}}"
+          },
+          {
+            "case": "epoca-cambiata",
+            "what": "e portata a 2 su una firma fatta con l'epoca 1",
+            "group": "cHFyc3R1dnd4eXp7fH1-fw",
+            "json": "{\"d\":\"{\\\"t\\\":\\\"messaggio\\\",\\\"v\\\":1,\\\"id\\\":\\\"Njc4OTo7PD0-P0BBQkNERQ\\\",\\\"at\\\":1764000200000,\\\"text\\\":\\\"Domani niente compiti: partenza alle 7 \\\\\\\"puntuali\\\\\\\"\\\"}\",\"w\":\"WA9UI88IdFO5AlweUXvA0w\",\"e\":2,\"s\":\"QnXEj6ruz4kk3gXS9gWs_k4uZkVVgPavfhSbBYmX9CyHw6Vaamqi_EPXFHa49yfylFUz_h9mAeCWigWcVqiOAQ\"}"
+          }
+        ],
+        "rejectedMembers": [
+          {
+            "case": "chiave-sostituita",
+            "what": "la chiave per firmare di Alessio sostituita con quella di Bruno, sig di prima",
+            "json": "{\"name\":\"Alessio\",\"code\":\"PMP-4K3K-3RJD\",\"mailbox\":\"WA9UI88IdFO5AlweUXvA0w\",\"root\":\"ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ\",\"enc\":\"WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns\",\"sign\":\"bI0UsEdZPXEX3ERZV9i91ncsMD0GQpf9yOMpkn03C9o\",\"workEpoch\":1,\"token\":\"kZKTlJWWl5iZmpucnZ6foKGio6SlpqeoqaqrrK2ur7A\",\"sig\":\"ElfAD3Zt1UBMrub7F5vUpO4NKOJDW15h7VCauuxTVFdnyfPUZOTxKCNqg3vS9LyxPTdvWuEsFBctf5lKM9OfCA\"}"
+          },
+          {
+            "case": "senza-sig",
+            "what": "un membro senza la firma della radice: lo stato si scarta intero",
+            "json": "{\"name\":\"Marco\",\"code\":\"PMP-36XX-CR3C\",\"mailbox\":\"dmCsVYsJ7bZRZOOqYTAbTw\",\"root\":\"iC0Oo7KGTnpYfz5pjOpEWZmDEuZV4F-l6LURnYuqyM0\",\"enc\":\"iDGGuAC0HVzwQpaV2ps8xPMo680YSm5IL6V4wQPwbHc\",\"sign\":\"C0eCPnEJXdWb54rCccV27zifh7ZFYasHz5pOvNAtIEE\",\"workEpoch\":1,\"token\":\"kpOUlZaXmJmam5ydnp-goaKjpKWmp6ipqqusra6vsLE\"}"
+          },
+          {
+            "case": "codice-falso",
+            "what": "il codice di Alessio su un membro con la radice di Bruno",
+            "json": "{\"name\":\"Bruno\",\"code\":\"PMP-4K3K-3RJD\",\"mailbox\":\"MhobXxyCQhU7OCyfNrDL1g\",\"root\":\"dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw\",\"enc\":\"IcMzK2G-antquEYeFVZRsXUBtuB1Muz5q2ZhvVospXU\",\"sign\":\"bI0UsEdZPXEX3ERZV9i91ncsMD0GQpf9yOMpkn03C9o\",\"workEpoch\":1,\"token\":\"k5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbI\",\"sig\":\"1TSHR1RmDQojRnGhQzbTng3ONe0oCBF0M8FiWkYOnY_5SkXRrjMzFYzA7OhZ3ijJUbphhdnla0CcJii2c7DVDA\"}"
+          },
+          {
+            "case": "casella-falsa",
+            "what": "la casella di Alessio su un membro con la radice di Bruno",
+            "json": "{\"name\":\"Bruno\",\"code\":\"PMP-PFH4-HPSR\",\"mailbox\":\"WA9UI88IdFO5AlweUXvA0w\",\"root\":\"dSnEVtk40rj-kPpsz5FtNGdwpkvLt7UyO2h6zeIM0Aw\",\"enc\":\"IcMzK2G-antquEYeFVZRsXUBtuB1Muz5q2ZhvVospXU\",\"sign\":\"bI0UsEdZPXEX3ERZV9i91ncsMD0GQpf9yOMpkn03C9o\",\"workEpoch\":1,\"token\":\"k5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbI\",\"sig\":\"1TSHR1RmDQojRnGhQzbTng3ONe0oCBF0M8FiWkYOnY_5SkXRrjMzFYzA7OhZ3ijJUbphhdnla0CcJii2c7DVDA\"}"
+          }
+        ]
       }
     }
   }

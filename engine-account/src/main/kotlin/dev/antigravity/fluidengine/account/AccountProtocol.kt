@@ -67,7 +67,7 @@ object AccountProtocol {
   const val METHOD_SHARE_HIDE = "share.hide"
   const val METHOD_DEVICES_SEND = "devices.send"
 
-  /** Le capacità che uno Store con `engine-people` aggiunge a [CAPABILITIES]. */
+  /** Le capacità che uno Store con `engine-people` aggiunge a [CAPABILITIES]. Quelle della Chat: [AccountChatCapabilities]. */
   val PEOPLE_CAPABILITIES = listOf("people", "share", "devices")
 
   /** Cosa può cambiare (il contenuto di `what`). */

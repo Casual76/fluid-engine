@@ -26,7 +26,7 @@ import org.junit.Test
  * il server finto, che ha le regole del Worker vero.
  */
 class PeopleBenchTest {
-  private fun text(t: String): JsonObject = buildJsonObject { put("t", "messaggio"); put("text", t) }
+  private fun text(t: String): JsonObject = dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, t)
 
   /** A chiede a B col codice, B accetta dal primo dispositivo, e tutti ritirano finché le parole sono pronte. */
   private fun befriend(a: BenchPerson, b: BenchPerson) = runBlocking {

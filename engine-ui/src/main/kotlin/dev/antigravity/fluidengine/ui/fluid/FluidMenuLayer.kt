@@ -145,6 +145,17 @@ internal fun FluidMenuLayer(
   // sulla sua molla. Il menu dal tasto e quello del gruppo non la vedono: il loro viaggio resta quello di `FluidMenuJourney`.
   val birth = remember { FluidContextBirth() }
   val bornLiquid = liquidMenu && !reducedMotion && entry.presentation == FluidGlassModalPresentation.ContextMenu
+  // F8.39 (M-03 di Pampa Mail): la riga e' uscita dalla lista mentre il menu era in scena o si chiudeva (la voce e'
+  // ritirata, `retiring`). Non c'e' piu' una riga su cui la card possa posarsi e ricomparire: la card si dissolve dov'e',
+  // e l'uscita aspetta anche lei.
+  val orphanFade = remember { Animatable(1f, 0.001f) }
+  LaunchedEffect(entry.retiring, reducedMotion) {
+    when {
+      !entry.retiring -> orphanFade.snapTo(1f)
+      reducedMotion -> orphanFade.snapTo(0f)
+      else -> orphanFade.animateTo(0f, FluidMotion.fadeOut(FluidContextOrphanFadeMillis))
+    }
+  }
   // L'uscita aspetta anche la goccia (3.0): un'azione della barra torna al suo tasto solo quando la
   // coda si e' posata su di lui, se no il tasto vero comparirebbe sopra una goccia ancora in moto. Il
   // contestuale a quel punto e' gia' spento (la dissolvenza), e non aspetta niente; la card della nascita, si'.
@@ -152,7 +163,15 @@ internal fun FluidMenuLayer(
     derivedStateOf {
       journey.settledClosed && !fade.isRunning && fade.value <= 0.001f &&
         (entry.presentation != FluidGlassModalPresentation.Expand || physics.liquid.quiet) &&
-        !birth.card.isRunning && birth.card.value <= 0.001f
+        !birth.card.isRunning && birth.card.value <= 0.001f &&
+        (!entry.retiring || (!orphanFade.isRunning && orphanFade.value <= 0.001f))
+    }
+  }
+  // F8.39: l'immagine di una riga uscita resta viva finche' questo layer c'e'; poi si libera (vedi `releaseOnExit`).
+  DisposableEffect(entry) {
+    onDispose {
+      entry.releaseOnExit?.invoke()
+      entry.releaseOnExit = null
     }
   }
 
@@ -244,6 +263,8 @@ internal fun FluidMenuLayer(
     if (!neverOpened) SideEffect {
       entry.lifted = false
       lastAnchor?.consume(false)
+      // F8.39: la voce ritirata (la sua riga e' uscita) si toglie adesso, non un fotogramma prima.
+      host.finishExit(entry)
     }
     if (!keepsReady) return
   }
@@ -285,6 +306,7 @@ internal fun FluidMenuLayer(
     birth = if (bornLiquid) birth else null,
     groupAtHome = groupAtHome,
     parking = if (keepsReady) FluidMenuParkingState(body = bodyParked, scrim = exited, generation = generation[0]) else null,
+    previewAlpha = { orphanFade.value },
   )
 }
 
@@ -362,6 +384,8 @@ private fun FluidMenuLayerContent(
   groupAtHome: Boolean,
   /** F7.30: il parcheggio del menu tenuto pronto ([FluidMenuReadiness]), o null: il contenuto nasce e muore con l'apertura. */
   parking: FluidMenuParkingState? = null,
+  /** F8.39: quanto si vede la card del contestuale; scende a zero solo se la sua riga e' uscita (la voce ritirata). */
+  previewAlpha: () -> Float = { 1f },
 ) {
   val density = LocalDensity.current
   val haptics = LocalFluidHaptics.current
@@ -682,6 +706,7 @@ private fun FluidMenuLayerContent(
           progress = if (birth != null) ({ birth.card.value }) else progress,
           anchorScale = lift.anchorScale, presence = fade, paneTint = paneTint, backdrop = backdrop,
           onMeasured = { if (lift.previewSize != it) lift.previewSize = it },
+          opacity = previewAlpha,
         )
       } else if (anchor == null) {
         FluidLiftedPreview(
@@ -698,6 +723,7 @@ private fun FluidMenuLayerContent(
           closing = { !entry.visible },
           anchorScale = lift?.anchorScale ?: { 1f },
           shape = lift?.previewShape,
+          opacity = previewAlpha,
         )
       }
 
@@ -1157,6 +1183,8 @@ internal fun fluidMenuLevelWidth(
     hasCheck = rows.any { (it.action.selected && it.kind == FluidMenuCellKind.Row) || it.opensSubmenu || it.kind == FluidMenuCellKind.Header },
     density = density,
     hostWidthPx = hostWidthPx,
+    // F8.40 (M-06): la colonna del segno a inizio riga, come la disegna `FluidMenuCells`.
+    hasLeading = fluidMenuHasLeadingColumn(entries),
   )
 }
 
@@ -1723,6 +1751,13 @@ private fun FluidAlertButton(
 
 /** L'arrivo dello scrim e del materiale dei menu dell'host; interna per la traccia del contestuale (F5A.4). */
 internal const val FluidMenuLayerFadeInMillis = 110
+
+/**
+ * F8.39 · Quanto ci mette a dissolversi la card di una riga uscita dalla lista mentre il menu si chiudeva: quanto la
+ * riga che esce dalla lista ([FluidMotion.GroupedItemFadeOutMillis]) piu' poco, cosi' la card non resta dopo che le
+ * righe sotto sono salite. A occhio, da guardare sul telefono.
+ */
+internal const val FluidContextOrphanFadeMillis = 180
 
 /** Il velo che entra ([FluidMenuLayerFadeInMillis], EaseOut) letto a [birthMillis] dalla nascita del menu (S4f, NO 1). */
 internal fun fluidMenuBirthFade(birthMillis: Float): Float =

@@ -28,6 +28,8 @@
  *     `glass/field/GlassFieldHealth.kt`, so the shader probe, the bench and the instrumented test
  *     compile it; the glow asks the compiler's verdict and falls back to the flat lift when the device
  *     refuses it, and takes its instance from the shared shader cache (entry 15 of the license file);
+ *   - 4.0 (F8.39): the highlight can be cancelled from outside (`cancel`), when an ancestor has taken the
+ *     gesture (entry 25 of the license file);
  *   - the engine's formatting.
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -588,6 +590,15 @@ class GlassTouchHighlight(
     pressMotion.release()
     animationScope.launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
   }
+
+  /**
+   * Fluid Engine (4.0, F8.39): il dito e' passato a qualcun altro — lo scorrimento della lista attorno, un gesto di lato —
+   * e la luce si spegne adesso, col dito ancora giu'. [gestureModifier] guarda il consumo solo nel passaggio `Main`, dove
+   * chi sta sotto (la riga) arriva prima dell'antenato che scorre: da solo non lo vedeva mai, e la luce restava accesa
+   * fino al rilascio. Lo chiama chi guarda il passaggio `Final` (l'ancora del menu contestuale). Il rilascio del dito,
+   * dopo, non cambia niente.
+   */
+  internal fun cancel() = relax()
 }
 
 /** Le tre grandezze hanno orologi distinti. La coda conserva il raggio raggiunto al distacco. */

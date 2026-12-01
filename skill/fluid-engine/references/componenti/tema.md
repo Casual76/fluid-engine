@@ -384,13 +384,20 @@ dicono «che tipo di cosa sono» senza dipingersi da soli. Colori (contenitore �
 |---|---|---|
 | `Primary` | `primaryContainer` | `onPrimaryContainer` |
 | `Success` | `0xFFE8F5E9` chiaro / `0xFF0F2D1D` scuro | `0xFF1B5E20` / `0xFF81C784` |
-| `Warning` | `0xFFFFF3E0` / `0xFF332000` | `0xFFE65100` / `0xFFFFB74D` |
+| `Warning` | `0xFFFFF3E0` / `0xFF332000` | `0xFFB64000` / `0xFFFFB74D` |
 | `Danger` | `errorContainer` | **`error`** (non `onErrorContainer`: sul chiaro e' un bruno quasi nero) |
 | `Info` | `secondaryContainer` | `onSecondaryContainer` |
 | `Neutral` | `surfaceContainerHigh` | `onSurfaceVariant` |
 
 **`Success` e `Warning` sono colori fissi**: non seguono il marchio ne' il colore dinamico (un verde e un arancio devono restare
 verde e arancio). Gli altri quattro si tingono col tema.
+
+**Il contenuto di `Warning` in chiaro e' `#B64000`** (F8.40, richiesta M-11 di Pampa Mail; prima `#E65100`): la stessa tinta
+arancio, piu' scura quanto basta per **4,5:1 su ogni superficie chiara che lo porta** (5,1:1 sul suo contenitore, da 4,5 a 5,6:1 su
+card in evidenza, fondo e gruppi, anche con l'accento piu' scuro, che tinge le superfici). `#E65100` stava fra 3,0 e 3,8:1: un titolo
+d'avviso o un badge «Attenzione» non arrivavano al minimo per il testo. **Cambia a vista** in tutte le app: badge, titoli degli avvisi,
+piastrelle e valori col tono `Warning`, l'indicatore di sincronizzazione parziale; i widget (`warningTone` di `engine-widget`) seguono.
+Lo scuro non cambia. `F8p40MailRequestsTest` misura il contrasto coi quattro accenti dell'engine e uno quasi nero.
 
 ## La palette d'identità: `FluidIdentityColors` (3.1.0)
 
@@ -722,7 +729,10 @@ titolo appena questo viaggia al centro della barra. Un rosso che non si puo' int
 - **`FluidSyncAction`**: il dettaglio si apre come **foglio di vetro dentro la composizione** (`FluidGlassModalPortal`, variante a
   `item`: il pannello esce intero col testo che aveva) **se c'e' un `FluidGlassModalHost` alla radice**; senza, il foglio di piattaforma
   (`FluidSheet`, deprecato). L'app non aggiunge niente per l'uno o l'altro: aggiornare l'engine basta. Il dettaglio dice quando, il
-  messaggio, le sezioni non arrivate e «Riprova adesso».
+  messaggio, le sezioni non arrivate e «Riprova adesso». **«Tutti i dati risultano aggiornati» solo dopo un aggiornamento riuscito**
+  (F8.40, richiesta M-05 di Pampa Mail): `IDLE`, almeno una volta completato, senza messaggio e senza sezioni mancanti. Prima bastava
+  non avere un messaggio, e la frase compariva anche offline, a meta', in errore e quando non si era mai aggiornato. Il messaggio
+  del dettaglio offline ha il tono `Neutral` come l'indicatore e l'avviso, non piu' il rosso di `Danger`.
 - **`SyncStatus.lastSyncLabel(now, strings)`**: `SYNCING` → «in corso»; mai → «Mai aggiornato»; sotto il minuto «adesso»; sotto l'ora «N min fa»;
   sotto il giorno «N h fa»; poi la data `dd/MM HH:mm` nel fuso del telefono. Le frasi vengono da `FluidSyncStrings` (vedi
   [impostazioni.md](impostazioni.md)).

@@ -1,0 +1,69 @@
+{
+  "about": "F8.36 (E-19 di Pampa Archive) · I tipi che i visori aprono, per i filtri «Apri con…» del manifest di un'app: \"builtin\" sono i preset di serie di engine-viewer (FluidViewerType.builtinTypes; un MIME che finisce con /* vale per tutto il genere, salvo excludedMimeTypes; mimeSuffixes non si possono scrivere in un filtro), \"families\" i tipi dei moduli di famiglia di engine-viewer-all (FluidViewerRegistry.families[*].types). Lo scrive FluidViewerType.typesJson(); la prova F8p36ViewerTypesJsonTest della galleria lo confronta (con la variabile FLUID_VIEWER_TYPES_WRITE=1 lo riscrive). Non si modifica a mano.",
+  "builtin": [
+    {"id": "image", "preset": "Image", "extensions": ["apng", "avif", "bmp", "dib", "gif", "heic", "heif", "ico", "jfif", "jpe", "jpeg", "jpg", "png", "wbmp", "webp"], "mimeTypes": ["image/apng", "image/avif", "image/bmp", "image/gif", "image/heic", "image/heic-sequence", "image/heif", "image/heif-sequence", "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/vnd.microsoft.icon", "image/vnd.wap.wbmp", "image/webp", "image/x-bmp", "image/x-icon", "image/x-ms-bmp"], "excludedMimeTypes": [], "mimeSuffixes": []},
+    {"id": "video", "preset": "Video", "extensions": ["3g2", "3gp", "avi", "m4v", "mkv", "mov", "mp4", "webm"], "mimeTypes": ["video/*"], "excludedMimeTypes": [], "mimeSuffixes": []},
+    {"id": "audio", "preset": "Audio", "extensions": ["aac", "amr", "flac", "m4a", "m4b", "mp3", "oga", "ogg", "opus", "wav", "weba"], "mimeTypes": ["audio/*"], "excludedMimeTypes": [], "mimeSuffixes": []},
+    {"id": "pdf", "preset": "Pages", "extensions": ["pdf"], "mimeTypes": ["application/pdf", "application/x-pdf"], "excludedMimeTypes": [], "mimeSuffixes": []},
+    {"id": "text", "preset": "Text", "extensions": ["atom", "bib", "c", "cc", "cfg", "cjs", "conf", "cpp", "cs", "css", "csv", "cxx", "dart", "diff", "editorconfig", "env", "geojson", "gitattributes", "gitignore", "go", "gpx", "gradle", "groovy", "h", "hh", "hpp", "htm", "html", "ini", "java", "js", "json", "json5", "jsonc", "jsx", "kml", "kt", "kts", "less", "log", "lua", "markdown", "md", "mdown", "mjs", "ndjson", "patch", "php", "plist", "pro", "properties", "py", "pyw", "rb", "rs", "rss", "scss", "sql", "srt", "swift", "tex", "text", "toml", "ts", "tsv", "tsx", "txt", "vtt", "webmanifest", "xhtml", "xml", "xsd", "xsl", "xslt", "yaml", "yml"], "mimeTypes": ["application/ecmascript", "application/javascript", "application/json", "application/sql", "application/toml", "application/x-javascript", "application/x-latex", "application/x-ndjson", "application/x-properties", "application/x-sql", "application/x-subrip", "application/x-tex", "application/x-yaml", "application/xml", "application/yaml", "text/*"], "excludedMimeTypes": ["text/richtext", "text/rtf"], "mimeSuffixes": ["+json", "+xml"]}
+  ],
+  "families": [
+    {"family": "3d", "types": [
+      {"id": "glb", "label": "GLB", "preset": "Custom", "extensions": ["glb"], "mimeTypes": ["model/gltf-binary"]},
+      {"id": "gltf", "label": "glTF", "preset": "Custom", "extensions": ["gltf"], "mimeTypes": ["model/gltf+json"]},
+      {"id": "obj", "label": "Wavefront OBJ", "preset": "Custom", "extensions": ["obj"], "mimeTypes": ["model/obj"]},
+      {"id": "stl", "label": "STL", "preset": "Custom", "extensions": ["stl"], "mimeTypes": ["application/sla", "application/vnd.ms-pki.stl", "model/stl"]},
+      {"id": "usdz", "label": "USDZ", "preset": "Custom", "extensions": ["usdz"], "mimeTypes": ["model/vnd.usdz+zip"]}
+    ]},
+    {"family": "archive", "types": [
+      {"id": "Zip", "label": "Archivio ZIP", "preset": "Custom", "extensions": ["zip"], "mimeTypes": ["application/x-zip-compressed", "application/zip"]},
+      {"id": "SevenZip", "label": "Archivio 7z", "preset": "Custom", "extensions": ["7z"], "mimeTypes": ["application/x-7z-compressed"]},
+      {"id": "Rar", "label": "Archivio RAR", "preset": "Custom", "extensions": ["rar"], "mimeTypes": ["application/vnd.rar", "application/x-rar-compressed"]},
+      {"id": "Tar", "label": "Archivio TAR", "preset": "Custom", "extensions": ["tar"], "mimeTypes": ["application/x-tar"]},
+      {"id": "Compressed", "label": "Archivio compresso", "preset": "Custom", "extensions": ["bz2", "gz", "tbz", "tbz2", "tgz", "txz", "tzst", "xz", "zst"], "mimeTypes": ["application/gzip", "application/x-bzip2", "application/x-gzip", "application/x-xz", "application/zstd"]}
+    ]},
+    {"family": "data", "types": [
+      {"id": "markdown", "label": "Documento Markdown", "preset": "Custom", "extensions": ["markdown", "md", "mdown", "mkd", "mkdn"], "mimeTypes": ["text/markdown", "text/x-markdown"]},
+      {"id": "html", "label": "Pagina web", "preset": "Custom", "extensions": ["htm", "html", "xhtml"], "mimeTypes": ["application/xhtml+xml", "text/html"]},
+      {"id": "csv", "label": "Tabella CSV", "preset": "Grid", "extensions": ["csv"], "mimeTypes": ["application/csv", "text/comma-separated-values", "text/csv"]},
+      {"id": "tsv", "label": "Tabella TSV", "preset": "Grid", "extensions": ["tab", "tsv"], "mimeTypes": ["text/tab-separated-values"]},
+      {"id": "json", "label": "Dati JSON", "preset": "Custom", "extensions": ["geojson", "har", "json", "json5", "jsonc", "jsonld", "topojson", "webmanifest"], "mimeTypes": ["application/geo+json", "application/json", "application/ld+json", "application/manifest+json", "text/json"]},
+      {"id": "ndjson", "label": "Dati NDJSON", "preset": "Custom", "extensions": ["jsonl", "ldjson", "ndjson"], "mimeTypes": ["application/jsonl", "application/x-jsonlines", "application/x-ndjson"]},
+      {"id": "xml", "label": "Documento XML", "preset": "Custom", "extensions": ["atom", "gpx", "kml", "ncx", "opf", "resx", "rss", "xliff", "xml", "xsd", "xsl", "xslt"], "mimeTypes": ["application/atom+xml", "application/gpx+xml", "application/rss+xml", "application/vnd.google-earth.kml+xml", "application/xml", "text/xml"]},
+      {"id": "plist", "label": "Property list", "preset": "Custom", "extensions": ["plist"], "mimeTypes": ["application/x-bplist", "application/x-plist"]},
+      {"id": "epub", "label": "Libro EPUB", "preset": "Custom", "extensions": ["epub"], "mimeTypes": ["application/epub+zip"]},
+      {"id": "eml", "label": "Messaggio di posta", "preset": "Custom", "extensions": ["eml", "mht", "mhtml"], "mimeTypes": ["message/rfc822"]},
+      {"id": "ics", "label": "Calendario", "preset": "Custom", "extensions": ["ical", "ics", "ifb", "vcs"], "mimeTypes": ["text/calendar"]},
+      {"id": "vcf", "label": "Contatti", "preset": "Custom", "extensions": ["vcard", "vcf"], "mimeTypes": ["text/directory", "text/vcard", "text/x-vcard"]}
+    ]},
+    {"family": "graphics", "types": [
+      {"id": "heif", "label": "HEIC / HEIF", "preset": "Image", "extensions": ["heic", "heics", "heif", "heifs"], "mimeTypes": ["image/heic", "image/heic-sequence", "image/heif", "image/heif-sequence"]},
+      {"id": "avif", "label": "AVIF", "preset": "Image", "extensions": ["avif", "avifs"], "mimeTypes": ["image/avif", "image/avif-sequence"]},
+      {"id": "dng", "label": "DNG", "preset": "Image", "extensions": ["dng"], "mimeTypes": ["image/dng", "image/x-adobe-dng"]},
+      {"id": "cr2", "label": "Canon CR2", "preset": "Image", "extensions": ["cr2"], "mimeTypes": ["image/x-canon-cr2"]},
+      {"id": "cr3", "label": "Canon CR3", "preset": "Image", "extensions": ["cr3"], "mimeTypes": ["image/x-canon-cr3"]},
+      {"id": "nef", "label": "Nikon NEF", "preset": "Image", "extensions": ["nef"], "mimeTypes": ["image/x-nikon-nef"]},
+      {"id": "arw", "label": "Sony ARW", "preset": "Image", "extensions": ["arw"], "mimeTypes": ["image/x-sony-arw"]},
+      {"id": "tiff", "label": "TIFF", "preset": "Pages", "extensions": ["tif", "tiff"], "mimeTypes": ["image/tiff", "image/x-tiff"]},
+      {"id": "psd", "label": "Photoshop", "preset": "Image", "extensions": ["psb", "psd"], "mimeTypes": ["image/psd", "image/vnd.adobe.photoshop", "image/x-photoshop"]},
+      {"id": "svg", "label": "SVG", "preset": "Image", "extensions": ["svg", "svgz"], "mimeTypes": ["image/svg+xml", "image/svg+xml-compressed"]},
+      {"id": "ttf", "label": "TrueType", "preset": "Custom", "extensions": ["ttf"], "mimeTypes": ["application/x-font-ttf", "font/ttf"]},
+      {"id": "otf", "label": "OpenType", "preset": "Custom", "extensions": ["otf"], "mimeTypes": ["application/x-font-opentype", "font/otf"]},
+      {"id": "ttc", "label": "Collezione di caratteri", "preset": "Custom", "extensions": ["otc", "ttc"], "mimeTypes": ["font/collection"]},
+      {"id": "woff", "label": "WOFF", "preset": "Custom", "extensions": ["woff"], "mimeTypes": ["application/font-woff", "font/woff"]},
+      {"id": "woff2", "label": "WOFF2", "preset": "Custom", "extensions": ["woff2"], "mimeTypes": ["application/font-woff2", "font/woff2"]}
+    ]},
+    {"family": "office", "types": [
+      {"id": "docx", "label": "Documento Word", "preset": "Pages", "extensions": ["docx"], "mimeTypes": ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]},
+      {"id": "odt", "label": "Documento OpenDocument", "preset": "Pages", "extensions": ["odt"], "mimeTypes": ["application/vnd.oasis.opendocument.text"]},
+      {"id": "rtf", "label": "Documento RTF", "preset": "Pages", "extensions": ["rtf"], "mimeTypes": ["application/rtf", "text/rtf"]},
+      {"id": "xlsx", "label": "Cartella Excel", "preset": "Grid", "extensions": ["xlsx"], "mimeTypes": ["application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"]},
+      {"id": "ods", "label": "Foglio OpenDocument", "preset": "Grid", "extensions": ["ods"], "mimeTypes": ["application/vnd.oasis.opendocument.spreadsheet"]},
+      {"id": "pptx", "label": "Presentazione PowerPoint", "preset": "Pages", "extensions": ["pptx"], "mimeTypes": ["application/vnd.openxmlformats-officedocument.presentationml.presentation"]},
+      {"id": "odp", "label": "Presentazione OpenDocument", "preset": "Pages", "extensions": ["odp"], "mimeTypes": ["application/vnd.oasis.opendocument.presentation"]}
+    ]},
+    {"family": "pdf", "types": [
+      {"id": "pdf", "label": "Documento PDF", "preset": "Pages", "extensions": ["pdf"], "mimeTypes": ["application/pdf", "application/x-pdf"]}
+    ]}
+  ]
+}

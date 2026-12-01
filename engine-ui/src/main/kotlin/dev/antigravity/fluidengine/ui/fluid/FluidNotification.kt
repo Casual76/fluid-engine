@@ -1443,12 +1443,17 @@ internal fun FluidNotificationCard(
             Column(
               modifier = Modifier
                 .weight(1f)
+                // F8.40 (M-09, Pampa Mail): senza titolo la frase sta al centro della riga dell'icona e della X (48 dp
+                // con i 5 sopra e sotto), come una notifica di una riga sola. Col titolo la colonna e' gia' alta 48.
+                .then(if (notification.title.isEmpty()) Modifier.heightIn(min = NotificationOneLineRow) else Modifier)
                 .padding(vertical = 5.dp),
-              verticalArrangement = Arrangement.spacedBy(2.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
             ) {
               val text = notification.title to notification.message
               val wording: @Composable (Pair<String, String>) -> Unit = { (title, message) ->
-                if (title.isNotEmpty() || notification.inlineActions.isEmpty()) Text(
+                // F8.40 (M-09): un titolo vuoto non si disegna. Prima, senza azioni, restava un testo vuoto alto una riga
+                // e la frase scendeva sotto di lui.
+                if (title.isNotEmpty()) Text(
                   text = title,
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.SemiBold,
@@ -1558,3 +1563,6 @@ internal const val NotificationExitMillis = 180
 
 /** Le righe del messaggio a card chiusa. */
 private const val NotificationCollapsedLines = 2
+
+/** F8.40 (M-09): l'altezza della riga dell'icona (38 dp con 5 sopra) e della X (48): una notifica di una riga sola. */
+private val NotificationOneLineRow = 48.dp

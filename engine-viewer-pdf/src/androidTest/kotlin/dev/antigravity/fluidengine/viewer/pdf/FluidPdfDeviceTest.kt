@@ -283,12 +283,11 @@ class FluidPdfDeviceTest {
     try {
       val opened = runCatching { FluidPdfDocument.open(context, proxy) }
       log("descrittore proxy nel processo isolato: ${opened.exceptionOrNull() ?: "aperto"}")
-      val pdf = opened.getOrElse { e ->
-        // Il processo isolato non legge il descrittore proxy: lo dice in chiaro, e il duplicato è chiuso.
-        assertEquals("Non riesco ad aprirlo.", (e as FluidViewerException).notice)
-        assertTrue("il descrittore proxy si è chiuso dappertutto", released.await(5, java.util.concurrent.TimeUnit.SECONDS))
-        return@runBlocking
-      }
+      // F8.31c · Stretta: il processo isolato **deve** leggere il descrittore proxy (prima la prova accettava anche il rifiuto).
+      val pdf = opened.getOrElse { e -> throw AssertionError("il processo isolato non legge il descrittore proxy: $e", e) }
+      assertFalse("dal descrittore, non da una copia", pdf.readsFromCopyForTest)
+      assertTrue(pdf.pageText(0).text.contains("Il gatto dorme sul divano."))
+      assertEquals(1, pdf.searchPages("gatto").size)
       pdf.render(0, IntSize(300, 424))
       assertEquals(1, pdf.probeForTest("/").openDocuments)
       deny.set(true)

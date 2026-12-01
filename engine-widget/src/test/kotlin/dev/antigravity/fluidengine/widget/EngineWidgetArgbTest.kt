@@ -38,7 +38,7 @@ class EngineWidgetArgbTest {
     // Il velo del separatore e' composto: un widget sta sullo sfondo, e un alfa farebbe passare lo sfondo.
     assertEquals(0xFF, argb.hairline ushr 24)
     assertNotEquals(argb.card, argb.hairline)
-    assertEquals(Color(0xFFE65100).toArgb(), argb.warning)
+    assertEquals(Color(0xFFB64000).toArgb(), argb.warning)
   }
 
   @Test

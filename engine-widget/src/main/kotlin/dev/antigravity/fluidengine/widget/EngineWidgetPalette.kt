@@ -228,7 +228,8 @@ private const val TileAlpha = 0.16f
 private const val HairlineAlpha = 0.10f
 
 // Warning and success have no Material role, so the design system carries fixed pairs for them.
-private val WarningContentLight = Color(0xFFE65100)
+// F8.40 (M-11): l'arancio chiaro e' quello del tono Warning dell'app (#B64000, 4,5:1 e oltre sulle superfici chiare).
+private val WarningContentLight = Color(0xFFB64000)
 private val WarningContentDark = Color(0xFFFFB74D)
 private val SuccessContentLight = Color(0xFF1B5E20)
 private val SuccessContentDark = Color(0xFF81C784)

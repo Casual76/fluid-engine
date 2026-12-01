@@ -3,7 +3,7 @@
 
 # API · engine-foundation
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-foundation/foundation/AppUpdate.kt`
 
@@ -596,11 +596,19 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `val Move: FluidTransferDirection` — Uno spostamento (F8.33): alla fine l'originale non c'e' piu'.
     - `val Compress: FluidTransferDirection` — La creazione di un archivio (F8.33): file e cartelle in uno ZIP, un 7z…
     - `val Extract: FluidTransferDirection` — L'estrazione di un archivio, tutto o alcune voci (F8.33).
-    - `val all: List<FluidTransferDirection> by lazy` — Tutti i versi.
-    - `fun named(name: String): FluidTransferDirection` — Il verso col nome [name] (quello salvato), di serie [Download].
+    - `val Trash: FluidTransferDirection` — F8.36 · Un'eliminazione che mette nel cestino: si può ancora ripristinare.
+    - `val Restore: FluidTransferDirection` — F8.36 · Un ripristino dal cestino, al posto di prima.
+    - `val EmptyTrash: FluidTransferDirection` — F8.36 · Lo svuotamento del cestino: quello che c'era non si ripristina più.
+    - `val Protect: FluidTransferDirection` — F8.36 · La protezione: file e cartelle che entrano in un posto chiuso (una cartella sicura, una cassaforte).
+    - `val Publish: FluidTransferDirection` — F8.36 · La pubblicazione: una copia che diventa visibile in un altro posto (un NAS, una cartella condivisa).
+    - `val Trim: FluidTransferDirection` — F8.36 · Il taglio di un audio o di un video: un pezzo diventa un file.
+    - `val all: List<FluidTransferDirection> by lazy` — Tutti i versi di serie (le operazioni dell'app non ci sono: le conosce solo lei).
+    - `fun custom(name: String): FluidTransferDirection` — F8.36 · Un'operazione dell'app, col nome stabile [name]: minuscole, cifre, `-` e `_`, con **almeno un punto** («archivio.distruggi», «dev.pampa.archive.shred»), lungo da 3 a 64 caratteri. Il punto la tiene separata dai versi di serie, che non ne hanno: un verso nuovo dell'engine non prende mai il nome di un'operazione dell'app.
+    - `fun named(name: String): FluidTransferDirection` — Il verso col nome [name] (quello salvato): uno di serie, o dalla F8.36 l'operazione dell'app con quel nome ([custom]); un nome che non è né l'uno né l'altro torna [Download], come prima.
 - `class FluidTransferState private constructor(val name: String)` — Dove sta un trasferimento. Non e' un `enum` (regola 3.11): uno stato nuovo non rompe i `when` delle app.
   - `val active: Boolean get()` — In coda, in corso o in attesa: non e' fermo per scelta e non e' finito.
   - `val finished: Boolean get()` — Finito: riuscito o annullato.
+  - `val attention: Boolean get()` — F8.36 · Aspetta la persona: un conflitto da scegliere o un esito da controllare. Non e' attivo e non e' finito.
   - `companion object`
     - `val Queued: FluidTransferState`
     - `val Running: FluidTransferState`
@@ -609,6 +617,8 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `val Failed: FluidTransferState`
     - `val Completed: FluidTransferState`
     - `val Cancelled: FluidTransferState`
+    - `val Conflict: FluidTransferState` — F8.36 · Fermo a meta' su un conflitto: nella destinazione c'e' gia' un elemento con quel nome, o l'originale e' cambiato, e l'operazione non decide da sola (sostituire, tenere tutti e due, saltare). Riparte dopo la scelta.
+    - `val Review: FluidTransferState` — F8.36 · Finito, ma l'esito non e' certo e va controllato: la destinazione non ha confermato la scrittura (un NAS caduto a meta'), o una verifica non torna. Non si toglie con «Togli i completati».
     - `val all: List<FluidTransferState> by lazy` — Tutti gli stati.
     - `fun named(name: String): FluidTransferState` — Lo stato col nome [name] (quello salvato), di serie [Queued].
 - `class FluidTransferFailure private constructor(val kind: String, val retryable: Boolean, val code: Int? = null, val message: String? = null, val phrase: String? = null)` — Perche' un trasferimento non e' riuscito. [retryable] dice se ha senso riprovare da soli (la rete caduta, un server occupato) o se serve qualcuno (il file non c'e' piu', l'accesso e' negato, il disco e' pieno). Il tasto «Riprova» c'e' sempre.
@@ -642,7 +652,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `const val Damaged: String`
     - `const val Changed: String`
     - `const val Limit: String`
-- `data class FluidTransferItem(val id: String, val title: String, val direction: FluidTransferDirection, val state: FluidTransferState, val bytesDone: Long = 0L, val bytesTotal: Long = -1L, val bytesPerSecond: Long = 0L, val remainingMillis: Long? = null, val subtitle: String? = null, val failure: FluidTransferFailure? = null, val waitingFor: List<FluidConditionReason> = emptyList(), val canForce: Boolean = false, val resumable: Boolean = true, val attempts: Int = 0, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val createdAtMillis: Long = 0L, val finishedAtMillis: Long? = null, val filesDone: Int = 0, val filesTotal: Int = -1, val canPause: Boolean = true, val canCancel: Boolean = true)` — Un trasferimento come si mostra: la riga della pagina «Trasferimenti», la pillola, la notifica.
+- `data class FluidTransferItem(val id: String, val title: String, val direction: FluidTransferDirection, val state: FluidTransferState, val bytesDone: Long = 0L, val bytesTotal: Long = -1L, val bytesPerSecond: Long = 0L, val remainingMillis: Long? = null, val subtitle: String? = null, val failure: FluidTransferFailure? = null, val waitingFor: List<FluidConditionReason> = emptyList(), val canForce: Boolean = false, val resumable: Boolean = true, val attempts: Int = 0, val wifiOnly: Boolean = false, val chargingOnly: Boolean = false, val createdAtMillis: Long = 0L, val finishedAtMillis: Long? = null, val filesDone: Int = 0, val filesTotal: Int = -1, val canPause: Boolean = true, val canCancel: Boolean = true, val waitingPhrase: String? = null)` — Un trasferimento come si mostra: la riga della pagina «Trasferimenti», la pillola, la notifica.
   - `val progress: Float?` — L'avanzamento da 0 a 1, o null se il peso non si sa.
 - `data class FluidTransferOverview(val items: List<FluidTransferItem> = emptyList())` — Tutti i trasferimenti insieme, per la pillola e la notifica: quanti ce ne sono in giro, l'avanzamento complessivo, la velocita' e il tempo che manca.
   - `val active: List<FluidTransferItem> get()` — In coda, in corso o in attesa.
@@ -650,6 +660,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val waiting: List<FluidTransferItem> get()` — Quelli in attesa delle condizioni.
   - `val failed: List<FluidTransferItem> get()` — Quelli non riusciti.
   - `val paused: List<FluidTransferItem> get()` — Quelli fermati dall'utente.
+  - `val attention: List<FluidTransferItem> get()` — F8.36 · Quelli che aspettano la persona: un conflitto da scegliere, un esito da controllare.
   - `val progress: Float?` — L'avanzamento di tutti quelli in giro (attivi e in pausa), pesato sui byte, o null se qualcuno non ha un peso.
   - `val bytesPerSecond: Long get()` — La velocita' di quello in corso, o 0.
   - `val remainingMillis: Long?` — Il tempo che manca a tutti quelli in giro alla velocita' di adesso, o null.
@@ -660,3 +671,11 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun force(id: String)` — «Fallo comunque»: parte anche se le condizioni direbbero di aspettare (non senza rete).
   - `fun cancel(id: String)` — Annulla e toglie il file a meta'.
   - `fun clearFinished()` — Toglie dalla lista quelli finiti.
+
+## `engine-foundation/foundation/transfer/FluidTransferOperationLabels.kt`
+
+- `data class FluidTransferOperationLabels(val name: String, val running: String, val completed: String, val failed: String, val cancelled: String, val spoken: String = name, val plural: FluidTransferOperationLabels? = null)` — F8.33 · Le parole di un'operazione sui file nella pagina «Trasferimenti» (Copia, Sposta, Comprimi, Estrai e dalla F8.36 le altre), scritte per intero perché il genere cambia («Copia completata», «Spostamento completato»): [name] sta davanti ai numeri mentre corre e nelle frasi ferme, [running] quando non c'è ancora una percentuale, le altre alla fine.
+  - `fun forCount(count: Int): FluidTransferOperationLabels` — Le parole per [count] elementi: queste per uno, [plural] (se c'è) per gli altri numeri.
+  - `companion object`
+    - `fun italian(direction: FluidTransferDirection): FluidTransferOperationLabels?` — Le parole di serie, in italiano, di un'operazione dell'engine; null per scaricare, caricare e le operazioni dell'app.
+    - `fun english(direction: FluidTransferDirection): FluidTransferOperationLabels?` — Le parole di serie, in inglese; null come per [italian].

@@ -672,6 +672,8 @@ internal fun fluidMenuRowHeight(lineHeight: Dp): Dp = max(FluidMenuMinRowHeight.
  * @param labelWidthsPx la larghezza di ogni etichetta, nel tipo delle voci.
  * @param hasIcon, hasCheck se qualche voce ha l'icona o la spunta (lo spazio vale per tutte, le colonne
  *   restano allineate).
+ * @param hasLeading se qualche voce ha il segno a inizio riga (F8.40, [FluidContextAction.leading]): la colonna da
+ *   22 dp e i 12 dp dall'etichetta, per tutte come le altre colonne.
  */
 internal fun fluidMenuPanelWidth(
   metrics: FluidMenuPanelMetrics,
@@ -680,10 +682,12 @@ internal fun fluidMenuPanelWidth(
   hasCheck: Boolean,
   density: Float,
   hostWidthPx: Float,
+  hasLeading: Boolean = false,
 ): Float {
   val widest = labelWidthsPx.maxOrNull() ?: 0f
   // Le misure della riga di FluidGlassMenuPanel: 16 dp per lato, 12 dp fra l'etichetta e ogni segno da 22.
   val extras = (FluidMenuRowSidePadding.value * 2f +
+    (if (hasLeading) FluidMenuRowGlyph.value + FluidMenuRowGap.value else 0f) +
     (if (hasIcon) FluidMenuRowGlyph.value + FluidMenuRowGap.value else 0f) +
     (if (hasCheck) FluidMenuRowGlyph.value + FluidMenuRowGap.value else 0f)) * density +
     metrics.paddingPx * 2f

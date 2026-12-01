@@ -38,6 +38,9 @@ import kotlin.math.roundToInt
  *   (`FluidViewerException.notice`): non passa al `PdfRenderer` dentro il processo dell'app.
  * - Se il motore isolato non c'è (la JVM delle prove, un dispositivo che rifiuta il servizio) la famiglia dà `null` e i PDF
  *   si aprono come prima, col `PdfRenderer` di serie.
+ * - F8.31c · Se il telefono non lascia leggere il descrittore al processo isolato (un descrittore proxy), il PDF si apre da
+ *   una copia privata entro il più piccolo fra `FluidViewerOptions.sourceMaxCopyBytes` e `pdfMaxCopyBytes`; con 0 (la
+ *   cassaforte) mai una copia, ma la frase `FluidPdfStrings.needsCopy`. Mai il `PdfRenderer` dentro il processo dell'app.
  */
 class FluidPdfFamily : FluidViewerFamily {
   override val id: String = "pdf"
@@ -59,7 +62,7 @@ class FluidPdfFamily : FluidViewerFamily {
     if (!FluidPdfIsolation.engineAvailable) return null
     val descriptor = request.source.seekable()
     val document = try {
-      FluidPdfDocument.open(request.context, descriptor, null, owned = null)
+      FluidPdfDocument.open(request.context, descriptor, null, owned = null, maxCopyBytes = copyBudget(request))
     } catch (e: FluidViewerException) {
       // Il motore non c'è su questo dispositivo: i PDF tornano al PdfRenderer di serie. Un file rotto invece si ferma qui.
       if (e.failure == FluidViewerFailure.Unsupported && e.notice == null) return null
@@ -77,6 +80,12 @@ class FluidPdfFamily : FluidViewerFamily {
   override suspend fun thumbnail(request: FluidViewerRequest, sizePx: Int): ImageBitmap? {
     if (!FluidPdfIsolation.engineAvailable) return null
     return FluidPdfThumbnails.render(request.context, request, sizePx)
+  }
+
+  internal companion object {
+    /** F8.31c · La copia privata permessa per un descrittore che il processo isolato non legge: 0 se le copie sono spente. */
+    fun copyBudget(request: FluidViewerRequest): Long =
+      minOf(request.options.sourceMaxCopyBytes, request.options.pdfMaxCopyBytes).coerceAtLeast(0L)
   }
 }
 
@@ -138,13 +147,17 @@ internal object FluidPdfThumbnails {
   /** Quanto resta legato il processo delle miniature dopo l'ultima: 15 s, a occhio (29/11/2026). */
   private const val IdleMillis = 15_000L
 
+  /** F8.31c · La copia privata di una miniatura (il processo isolato non legge il descrittore): al più 32 MB. */
+  private const val ThumbnailCopyBytes = 32L * 1024 * 1024
+
   suspend fun render(context: Context, request: FluidViewerRequest, sizePx: Int): ImageBitmap? = lock.withLock {
     idle?.cancel()
     try {
       val link = connection?.takeIf { it.alive } ?: FluidPdfConnection.bind(context, shared = "thumbnails")?.also { connection = it }
         ?: return@withLock null
       val descriptor = request.source.seekable()
-      val session = PdfSession(context.applicationContext ?: context, descriptor, shared = link)
+      val session = PdfSession(context.applicationContext ?: context, descriptor, shared = link,
+        maxCopyBytes = minOf(FluidPdfFamily.copyBudget(request), ThumbnailCopyBytes))
       try {
         withContext(Dispatchers.IO) {
           when (session.open(null)) {

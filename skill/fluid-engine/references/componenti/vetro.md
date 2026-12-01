@@ -512,6 +512,16 @@ grandi (≈1,5 s, come quando un grande passa sopra il nero); corpo, colore e tr
 nero il corpo chiaro misurato è quello che si vedeva senza misura (≈140). Una lettura che arriva col vetro (due o tre
 fotogrammi) decide subito come sempre.
 
+**E la misura di un vetro che la sua prima lettura trova già in scena entra in ~300 ms** (R6-C3d, dal Tab S9 sulla R13),
+per ogni vetro, piccolo o grande: dopo la stessa soglia di 150 ms la ricetta **misurata** (il velo scuro dei piccoli che
+passa a quello dei grandi sopra un fondo con una parte chiara, il pavimento del velo chiaro, il soffitto, l'ombra e il suo
+colore) cede da quella **senza misura** dello stesso lato, campo per campo (`GlassAdaptiveMaterial.measureShare`, inseguito
+in `GlassLiquidAdaptiveMillis` come il soffitto del gruppo di M3c e l'ombra sul testo di M4). Prima entrava in un
+fotogramma: chiudendo «Duna» al buio la decisione della barra, nata senza misura all'inizio della chiusura, leggeva a
++209–300 ms, e i tasti che ospita passavano da 94 a 63 livelli fra due vsync (i fotogrammi originali della ripresa, 8 ms
+l'uno dall'altro). Il lato non cambia: chi gira gira come prima, con la legge del giro. Col movimento ridotto tutto va
+subito, come sempre.
+
 **Il vetro di un foglio che sale** (M1c2, scelta di Alessio del 29/11: «il foglio di condivisione, e ogni vetro grande
 che entra sopra un fondo scuro, sale già scuro»). Il vetro di un foglio vola mentre sale, e la sua sonda tace fino
 all'arrivo; in più il foglio rifà il suo vetro nei primi fotogrammi (la forma degli angoli bassi arriva dopo la prima
@@ -2372,6 +2382,13 @@ foglio, l'avviso e il popover. Numeri e prove in [controlli.md](controlli.md), �
 - La prima lettura tardi di un grande (M1b): `M1bLargeFirstReadingTest` (`engine-ui`, JVM, 8 ms a fotogramma: un pannello
   che si disegna 350 ms senza misura e poi legge il nero scurisce al più del 5% a fotogramma, a metà fra 200 e 900 ms;
   una lettura che arriva al terzo fotogramma decide subito).
+- La misura che entra (R6-C3d): `R6c3dFirstReadingTest` (`engine-ui`, JVM, 8 ms a fotogramma: la decisione della barra al
+  buio disegnata 300 ms senza misura, poi la lettura della griglia; il corpo di un tasto ospitato cambia al più di 4 livelli
+  a fotogramma, a metà fra 60 e 200 ms, ed è la misura intera alla fine; una lettura al terzo fotogramma decide subito),
+  `R6c3dPureTest` (la ricetta ai due capi è quella senza misura e quella misurata, al bit; `enterFrom`) e
+  `R6c3dDunaStepTest` (`sample`, la chiusura vera di «Duna» al buio, il corpo dei tasti fotogramma per fotogramma, con
+  una griglia finta che ha la parte chiara del tablet: al PC le miniature non si caricano e la striscia legge un fondo scuro
+  uniforme, dove la misura non cambia il velo).
 - **Non verificato dai test**: com'è il vetro. Gli host dei test non hanno fondale; sfocatura, lente, bordo e ombra si guardano in mano (dimensione D1 di `docs/10-coerenza.md`), e le tre costanti della taglia sono da giudicare su un dispositivo. Il materiale nuovo è misurato sul banco (`tools/glassbench`) e **visto su un solo dispositivo, un Tab S9** (vedi «I limiti dichiarati oggi»).
 
 ## Dove guardare

@@ -42,7 +42,7 @@ engine-account-host il motore dell'account in Pampa Store: provider firmato, ses
                     codice di recupero, backup dello Store (opt-in, solo lo Store)
 engine-account-ui   la riga «Account Pampa», l'avatar e i componenti delle persone (opt-in)
 engine-people       le persone dell'account: crittografia di Codex, persona, casella con la coda in uscita,
-                    gruppi, spazi condivisi, vicinanza con la runa (opt-in, Pampa Store e Pampa Mail)
+                    gruppi, spazi condivisi, vicinanza con la runa (opt-in, solo Pampa Store)
 engine-push-fcm     il campanello di Pampa Store con FCM, spento fino all'accesso (opt-in, solo lo Store)
 engine-transfer     il centro trasferimenti: coda persistita di scaricamenti e caricamenti lunghi, pausa e
                     ripresa con Range, solo Wi-Fi e in carica, WorkManager col servizio dataSync (opt-in)
@@ -104,9 +104,9 @@ dall'engine che descrive. La stessa documentazione, leggibile senza la skill, e'
 
 ```powershell
 # installazione come giunzione (le modifiche sono subito live)
-New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skillsluid-engine" -Target "<engine>\skillluid-engine"
+New-Item -ItemType Junction -Path "$env:USERPROFILE\.claude\skills\fluid-engine" -Target "<engine>\skill\fluid-engine"
 # oppure una copia, da rifare dopo ogni modifica
-Copy-Item -Recurse -Force "<engine>\skillluid-engine" "$env:USERPROFILE\.claude\skills\"
+Copy-Item -Recurse -Force "<engine>\skill\fluid-engine" "$env:USERPROFILE\.claude\skills\"
 ```
 
 Dopo ogni release: `python -I skill/fluid-engine/scripts/gen_api_catalog.py`, aggiornare le schede toccate,
@@ -187,10 +187,11 @@ l'elenco nella schermata "informazioni" di ogni app senza doverlo riscrivere cin
 | [Inter](https://github.com/rsms/inter) | Rasmus Andersson | SIL OFL 1.1 — [`LICENSES/Inter.md`](LICENSES/Inter.md) |
 
 **Il permesso per le librerie di Google (dalla 4.0).** `engine-auth-google` si collega a librerie di Google non
-libere (Play services, `googleid`; più avanti Firebase Cloud Messaging). L'engine aggiunge per queste il permesso della
-GPL-3.0, sezione 7, col testo della FSF: [`LICENSES/Permesso-librerie-Google.md`](LICENSES/Permesso-librerie-Google.md).
-Vale per il codice di Alessio, non per quello di LibrePods (lì il permesso lo possono dare solo i suoi autori): il file
-dice cosa vuol dire per un'app che unisce `engine-ui` e Play services.
+libere (Play services, `googleid`; più avanti Firebase Cloud Messaging), e da F8.41 `engine-viewer-ar` porta ARCore,
+che non è libero neanche lui. L'engine aggiunge per queste il permesso della GPL-3.0, sezione 7, col testo della FSF:
+[`LICENSES/Permesso-librerie-Google.md`](LICENSES/Permesso-librerie-Google.md). Vale per il codice di Alessio, non per
+quello di LibrePods (lì il permesso lo possono dare solo i suoi autori): il file dice cosa vuol dire per un'app che
+unisce `engine-ui` e Play services o ARCore.
 
 **Dalla 3.0 l'engine contiene codice GPL-3.0, e un'app che lo distribuisce è distribuita sotto
 GPL-3.0.** È il codice dei pulsanti di LibrePods — la pressione che parte al contatto, la deriva

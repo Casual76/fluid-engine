@@ -1,0 +1,38 @@
+{
+  "method": "chat.alert",
+  "capability": "chat",
+  "request": {
+    "queue": "vzowKlDlWRTiotqSh7PKYQ",
+    "results": [
+      {
+        "seq": 41,
+        "result": "shown"
+      }
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

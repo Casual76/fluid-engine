@@ -31,6 +31,33 @@ internal object PdfProtocol {
   const val Exit: Int = IBinder.FIRST_CALL_TRANSACTION + 8
   /** Chi è il processo: isolato, uid, e se legge un file dell'app (le prove dell'isolamento). */
   const val Probe: Int = IBinder.FIRST_CALL_TRANSACTION + 9
+  /**
+   * F8.31c · L'app dà al processo, subito dopo il legame, il suo ascoltatore ([ListenerDescriptor]): prima di uscire per la
+   * guardia il processo gli dice perché ([LastWords]), così l'app distingue un file lento da un PDF ostile.
+   */
+  const val Listen: Int = IBinder.FIRST_CALL_TRANSACTION + 10
+  /** F8.31c · Solo nelle app di debug: le soglie della guardia per le prove ([PdfGuard.Limits]). */
+  const val Tune: Int = IBinder.FIRST_CALL_TRANSACTION + 11
+  /** F8.31c · Solo nelle app di debug: il motore gira a vuoto per un tempo dato, senza leggere il file (la prova della guardia). */
+  const val Spin: Int = IBinder.FIRST_CALL_TRANSACTION + 12
+
+  /** La prima e l'ultima domanda che il processo conosce. */
+  const val FirstCode: Int = Open
+  const val LastCode: Int = Spin
+
+  /** F8.31c · L'ascoltatore dell'app: una sola chiamata, senza risposta (`FLAG_ONEWAY`). */
+  const val ListenerDescriptor: String = "dev.antigravity.fluidengine.viewer.pdf.FluidPdfEngineListener/1"
+  const val LastWords: Int = IBinder.FIRST_CALL_TRANSACTION
+
+  /** F8.31c · Perché la guardia ferma il processo ([LastWords]). */
+  object ExitReason {
+    /** Il motore lavora da [PdfGuard.Limits.idleMillis] senza leggere il file: un PDF fatto per non finire mai. */
+    const val Idle = 1
+    /** Una lettura del file non torna da [PdfGuard.Limits.stalledReadMillis]: il file non risponde, il PDF non c'entra. */
+    const val StalledRead = 2
+    /** La domanda dura oltre [PdfGuard.Limits.callMillis] pur leggendo: un file troppo lento per questa pagina. */
+    const val TooLong = 3
+  }
 
   /** Gli stati di una risposta. */
   object Status {
@@ -43,8 +70,17 @@ internal object PdfProtocol {
     const val Corrupt = 3
     /** Il motore non c'è (la libreria nativa non si carica su questo dispositivo). */
     const val Unavailable = 4
-    /** Una domanda sbagliata (una pagina fuori misura, un documento non aperto). */
+    /** Una domanda sbagliata (una pagina fuori misura). */
     const val Failed = 5
+    /**
+     * F8.31c · Il file non si legge da questo processo e non tornerà a leggersi: all'apertura un descrittore che il processo
+     * isolato non può leggere (o la cassaforte già chiusa); dopo, la revoca (il documento laggiù è già chiuso).
+     */
+    const val Unreadable = 6
+    /** F8.31c · Il documento non è aperto nel processo (chiuso dalla memoria o dopo un errore): l'app lo riapre. */
+    const val NotOpen = 7
+    /** F8.31c · Una lettura del file è fallita anche dopo i tentativi (un errore passeggero): il documento resta aperto. */
+    const val Retry = 8
   }
 
   /** I tetti di ciò che si accetta dall'altra parte. */

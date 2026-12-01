@@ -1,0 +1,85 @@
+{
+  "method": "chat.hello",
+  "capability": "chat",
+  "request": {
+    "contract": {
+      "min": 1,
+      "max": 1
+    },
+    "types": {
+      "min": 1,
+      "max": 1
+    }
+  },
+  "reply": {
+    "ok": true,
+    "signedIn": true,
+    "wipes": [
+      {
+        "id": "G0P-LYsJBofFd8FHzbchwg",
+        "account": "acc-vecchio",
+        "at": 1795953600000
+      }
+    ],
+    "grant": {
+      "state": "granted",
+      "g": "e1gCaUJz89Q0naG4bmGAlA"
+    },
+    "account": {
+      "id": "acc-ada"
+    },
+    "persona": "q_wkMwv_O3JNBjQkAnZzcw",
+    "me": {
+      "pid": "gYRq4HPvuFYz7UdSzSSZmg",
+      "name": "Ada",
+      "mineral": "CRp3WHalkSFV_6h7UvGiSA"
+    },
+    "contract": {
+      "min": 1,
+      "max": 1
+    },
+    "types": {
+      "min": 1,
+      "max": 1
+    },
+    "limits": {
+      "textChars": 8000,
+      "textBytes": 16384,
+      "fileBytes": 24900000,
+      "thumbBytes": 12288,
+      "groupMembers": 100,
+      "replyBytes": 256000,
+      "pageItems": 100
+    },
+    "push": {
+      "state": "fcm"
+    },
+    "storeAlerts": "on",
+    "queue": {
+      "id": "vzowKlDlWRTiotqSh7PKYQ",
+      "pending": 3,
+      "oldestAt": 1796039940000
+    },
+    "otherDevices": 1,
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

@@ -44,7 +44,7 @@ Il pannello che cresce dal tasto e' fatto a mano dentro l'overlay.
   sul corpo scorrevole, come per ogni vetro dell'engine): card, barra e pillole rifrangono quello.
 - Il foglio dei dettagli e il picker dei modelli passano dal **host dei modali** (`FluidGlassModalHost` alla
   radice). Senza host non si aprono **e non vanno in crash**: il portale esce in silenzio.
-- Nessun permesso proprio: `RECORD_AUDIO` arriva con `engine-ai`, e l'overlay lo chiede **solo** al tocco del microfono.
+- Nessun permesso proprio, e dalla F8.40 nemmeno da `engine-ai`: `RECORD_AUDIO` lo dichiara nel suo manifest l'app che usa la voce; l'overlay lo chiede **solo** al tocco del microfono.
 
 ## L'overlay
 

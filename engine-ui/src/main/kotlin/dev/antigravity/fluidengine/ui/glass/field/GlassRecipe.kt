@@ -223,6 +223,12 @@ internal class GlassRecipe {
  *   (`GlassAdaptiveState`), che scrive qui il suo valore dopo la misura. La dissolvenza va sull'effetto e non sulla
  *   trama perché il tetto ([GlassLiquidShadowOnTextCap]) la taglierebbe: sul lato scuro l'ombra arriva al tetto con
  *   poco più di un terzo della trama, e i 300 ms diventerebbero 45.
+ * @property measureShare R6-C3d: quanta parte della ricetta **misurata** [glassRecipe] mette adesso, 0..1, contro quella
+ *   senza misura dello stesso lato (uno di serie e dopo ogni [measure] e [unmeasured]: tutta la misura). Lo abbassa solo
+ *   lo stato adattivo quando la **prima** lettura arriva tardi, col vetro già visto senza misura, e quando una decisione
+ *   della barra continua da dove era la decisione di prima (`GlassAdaptiveState.enterFrom`): la misura entra in ~300 ms
+ *   invece che in un fotogramma. Sul Tab S9, chiudendo «Duna» al buio, il corpo dei tasti della barra passava da 94 a 63
+ *   livelli fra due vsync.
  */
 internal class GlassAdaptiveMaterial {
   var measured: Boolean = false
@@ -235,6 +241,7 @@ internal class GlassAdaptiveMaterial {
   var holdsSide: Boolean = false
   var holdShare: Float = 1f
   var onTextFade: Float = 1f
+  var measureShare: Float = 1f
 
   /** Nessuna misura e il lato del tema: la ricetta di oggi. Restituisce sé stesso. */
   fun unmeasured(): GlassAdaptiveMaterial {
@@ -248,6 +255,7 @@ internal class GlassAdaptiveMaterial {
     holdsSide = false
     holdShare = 1f
     onTextFade = 1f
+    measureShare = 1f
     return this
   }
 
@@ -270,6 +278,7 @@ internal class GlassAdaptiveMaterial {
     this.texture = if (texture.isFinite()) clampGlassUnit(texture) else 0f
     this.color = color
     onTextFade = 1f
+    measureShare = 1f
     return this
   }
 }
@@ -563,6 +572,9 @@ internal fun glassPreferenceVeil(preference: Float, profile: GlassLiquidPreferen
  * @param out il contenitore da riscrivere; di serie uno nuovo.
  * @param scratch un secondo contenitore per la ricetta dell'altro lato, quando il lato è a metà strada; se manca e
  *   serve, se ne alloca uno. Chi chiama a ogni fotogramma ne tiene uno.
+ * @param firstReading R6-C3d: un terzo contenitore, per la ricetta **senza misura** mentre una misura entra
+ *   ([GlassAdaptiveMaterial.measureShare] sotto uno, ~300 ms dopo una prima lettura tardiva); se manca e serve, se ne
+ *   alloca uno. Chi chiama a ogni fotogramma ne tiene uno.
  */
 internal fun glassRecipe(
   role: GlassRole,
@@ -586,10 +598,56 @@ internal fun glassRecipe(
   scratch: GlassRecipe? = null,
   accessibility: GlassMaterialAccessibility = GlassMaterialAccessibility.Default,
   filmCeiling: Float = Float.NaN,
+  firstReading: GlassRecipe? = null,
 ): GlassRecipe {
   val darkness = adaptive?.darkness ?: Float.NaN
   val side = if (darkness.isFinite()) clampGlassUnit(darkness) else if (darkSide) 1f else 0f
   val live = adaptive?.takeIf { it.measured }
+  // R6-C3d: una misura che entra (la prima lettura arrivata tardi, col vetro già visto senza misura) è la ricetta senza
+  // misura dello stesso lato che cede a quella misurata per [GlassAdaptiveMaterial.measureShare], campo per campo: a uno è
+  // la ricetta misurata al bit, a zero quella senza misura al bit. Prima la misura entrava in un fotogramma.
+  val share = live?.measureShare ?: 1f
+  if (live == null || !(share < 1f)) {
+    return glassRecipeLive(
+      side, role, widthDp, heightDp, variant, optics, intensity, opticalDepth, quality, pressed, film, tint, nested,
+      profile, largeVeil, live, preference, out, scratch, accessibility, filmCeiling,
+    )
+  }
+  glassRecipeLive(
+    side, role, widthDp, heightDp, variant, optics, intensity, opticalDepth, quality, pressed, film, tint, nested,
+    profile, largeVeil, live, preference, out, scratch, accessibility, filmCeiling,
+  )
+  val before = glassRecipeLive(
+    side, role, widthDp, heightDp, variant, optics, intensity, opticalDepth, quality, pressed, film, tint, nested,
+    profile, largeVeil, null, preference, firstReading ?: GlassRecipe(), scratch, accessibility, filmCeiling,
+  )
+  return lerpGlassRecipe(before, out, share, out)
+}
+
+/** La ricetta di [glassRecipe] per il lato continuo [side] e la misura [live] (o nessuna): un lato, o la mescola dei due. */
+private fun glassRecipeLive(
+  side: Float,
+  role: GlassRole,
+  widthDp: Float,
+  heightDp: Float,
+  variant: GlassLiquidVariant,
+  optics: GlassOptics,
+  intensity: Float,
+  opticalDepth: Float,
+  quality: Float,
+  pressed: Float,
+  film: Color,
+  tint: Color,
+  nested: Boolean,
+  profile: GlassLiquidProfile,
+  largeVeil: Float,
+  live: GlassAdaptiveMaterial?,
+  preference: Float,
+  out: GlassRecipe,
+  scratch: GlassRecipe?,
+  accessibility: GlassMaterialAccessibility,
+  filmCeiling: Float,
+): GlassRecipe {
   if (side <= 0f || side >= 1f) {
     return glassRecipeSide(
       role, widthDp, heightDp, side >= 1f, variant, optics, intensity, opticalDepth, quality, pressed, film, tint,

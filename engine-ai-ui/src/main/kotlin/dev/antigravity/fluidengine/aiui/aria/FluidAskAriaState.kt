@@ -144,6 +144,9 @@ data class FluidAskAriaStrings(
   val showSteps: String = "Mostra i passaggi",
   val sendHome: String = "Rimanda Aria al suo posto",
   val mark: FluidAriaStrings = FluidAriaMarkDefaults.Strings,
+  /** F9.17 · Che cosa fa il tocco sulla goccia spenta ([FluidAskAriaUnavailable]), per TalkBack. */
+  val showWhy: String = "Mostra perché",
+  val hideWhy: String = "Nascondi il motivo",
 ) {
   companion object {
     fun english(): FluidAskAriaStrings = FluidAskAriaStrings(
@@ -167,9 +170,35 @@ data class FluidAskAriaStrings(
       showSteps = "Show the steps",
       sendHome = "Send Aria back to its place",
       mark = FluidAriaStrings.english(),
+      showWhy = "Show why",
+      hideWhy = "Hide the reason",
     )
   }
 }
+
+/**
+ * Aria qui non si può chiamare, e perché (F9.17, la richiesta E-17 di Pampa Archive): **una riga** e, se c'è qualcosa da
+ * fare, **un'azione**. Si dà al posto della goccia ([FluidAskAriaHome], [FluidAskAriaHomeMark]): la goccia resta al suo
+ * posto, **spenta e non nascosta** (la scelta di Alessio del 26/11/2026 per il tasto di F9.1b); un tocco non apre il
+ * campo, mostra la riga e l'azione dove sarebbe comparso il campo, e un altro tocco le toglie.
+ *
+ * Le parole le dà l'app. Di solito vengono da `AiAssistEntry` di `engine-ai-bridge` (`note` e `actionLabel`: «PampAI
+ * non c'è» e «Installa PampAI», «PampAI va aggiornata» e «Aggiorna PampAI», «Aria non legge i file della cartella
+ * sicura»), oppure sono sue («Non sei a casa»). La regola delle parole è quella di Aria: **PampAI è l'app, Aria
+ * l'assistente** («Installa PampAI», mai «Installa Aria»).
+ *
+ * Finché c'è, dalla superficie non parte niente: il campo non si apre e nessun invio arriva all'app.
+ *
+ * @param note la riga che dice perché.
+ * @param actionLabel il tasto accanto alla riga; null: nessuna azione (non c'è niente che la persona possa fare qui).
+ * @param onAction che cosa fa il tasto: apre lo Store, apre PampAI.
+ */
+@Stable
+class FluidAskAriaUnavailable(
+  val note: String,
+  val actionLabel: String? = null,
+  val onAction: (() -> Unit)? = null,
+)
 
 /** Le misure della superficie: quelle del campo di F8.34 e del progetto. */
 object FluidAskAriaDefaults {
@@ -246,6 +275,10 @@ object FluidAskAriaTags {
   /** «Continua in PampAI»: la capsula con la scritta sotto la risposta. */
   const val Continue: String = "ask-aria-continue"
   const val Copy: String = "ask-aria-copy"
+
+  /** F9.17 · La riga del perché Aria non si può chiamare, e il suo tasto. */
+  const val Unavailable: String = "ask-aria-unavailable"
+  const val UnavailableAction: String = "ask-aria-unavailable-action"
   fun suggestion(index: Int): String = "ask-aria-suggestion-$index"
 }
 
@@ -570,22 +603,68 @@ class FluidAskAriaState internal constructor(
     if (squeezed != value) change { squeezed = value }
   }
 
-  /** Il tocco sulla goccia al suo posto: la chiama, o la rimanda su. */
-  fun onHome() = move(fluidAskAriaOnHome(pose, turn))
+  /**
+   * Perché Aria qui non si può chiamare, o null se si può (F9.17). Lo scrive il posto della goccia ([FluidAskAriaHome],
+   * [FluidAskAriaHomeMark]). Finché c'è, la superficie resta chiusa: il campo non si apre e nessun invio arriva all'app.
+   */
+  var unavailable: FluidAskAriaUnavailable? by mutableStateOf(null)
+    private set
 
-  /** Apre il campo senza tastiera (per esempio prima di far partire l'ascolto). */
+  /** Vero mentre la riga del perché è in vista: un tocco sulla goccia spenta la mostra, un altro la toglie. */
+  var showsWhy: Boolean by mutableStateOf(false)
+    private set
+
+  /** Il tasto della riga del perché: l'ultimo che l'app ha dato (non è stato, così un'azione nuova non ricompone niente). */
+  internal var unavailableAction: (() -> Unit)? = null
+
+  /**
+   * Il posto della goccia dice se Aria si può chiamare. Diventata non disponibile mentre era aperta (si è passati a un
+   * file che Aria non può leggere), rientra nella goccia. Lo stato cambia solo se cambiano le parole.
+   */
+  internal fun unavailableIs(reason: FluidAskAriaUnavailable?) {
+    val before = unavailable
+    unavailableAction = reason?.onAction
+    if (reason == null) {
+      if (before != null) {
+        unavailable = null
+        showsWhy = false
+      }
+      return
+    }
+    if (before == null || before.note != reason.note || before.actionLabel != reason.actionLabel) unavailable = reason
+    if (isOpen) move(AskAriaPose(FluidAskAriaStage.Closed))
+  }
+
+  /**
+   * Il tocco sulla goccia al suo posto: la chiama, o la rimanda su. Con la goccia spenta ([unavailable]) non apre il
+   * campo: mostra la riga del perché, o la toglie.
+   */
+  fun onHome() {
+    if (unavailable != null) {
+      showsWhy = !showsWhy
+      return
+    }
+    move(fluidAskAriaOnHome(pose, turn))
+  }
+
+  /** Apre il campo senza tastiera (per esempio prima di far partire l'ascolto). Con la goccia spenta non fa niente. */
   fun openField() {
+    if (unavailable != null) return
     if (pose.stage == FluidAskAriaStage.Closed) move(AskAriaPose(FluidAskAriaStage.Field))
   }
 
   /**
    * La pagina è stata toccata o scorsa, o non è più davanti (un'altra scheda): Aria si rimpicciolisce, senza fermare
-   * niente. La domanda resta a disposizione della goccia.
+   * niente. La domanda resta a disposizione della goccia. Anche la riga del perché se ne va.
    */
-  fun onPageInteraction() = move(fluidAskAriaOnPage(pose))
+  fun onPageInteraction() {
+    showsWhy = false
+    move(fluidAskAriaOnPage(pose))
+  }
 
   /** La risposta intera. */
   fun expand() {
+    if (unavailable != null) return
     if (turn?.readable == true) move(AskAriaPose(FluidAskAriaStage.Open))
   }
 
@@ -595,7 +674,10 @@ class FluidAskAriaState internal constructor(
   }
 
   /** Chiude Aria: la goccia torna al suo posto. Dimenticare la domanda è dell'app (`onClose` della superficie). */
-  fun close() = move(AskAriaPose(FluidAskAriaStage.Closed))
+  fun close() {
+    showsWhy = false
+    move(AskAriaPose(FluidAskAriaStage.Closed))
+  }
 
   /**
    * L'app **non manda** l'invio [id] (l'ha rifiutato: manca il sì, non c'è PampAI) o l'ha annullato prima di dare la sua
@@ -641,7 +723,8 @@ class FluidAskAriaState internal constructor(
    */
   internal fun send(text: String): FluidAskAriaRequest? {
     val clean = text.trim()
-    if (clean.isEmpty() || pending != null) return null
+    // Con la goccia spenta non parte niente, nemmeno se un invio arrivasse da un campo che sta ancora uscendo.
+    if (clean.isEmpty() || pending != null || unavailable != null) return null
     val request = FluidAskAriaRequest(UUID.randomUUID().toString(), clean)
     change {
       pending = request

@@ -82,7 +82,7 @@
         { "name": "Materiale originale per il fondo della fotocamera", "license": "Stessa licenza del Fluid Engine", "weight": "9.144 B non compressi, 3.749 B nella voce ZIP dell'APK debug di prova" }
       ],
       "libraries": [
-        { "coordinates": "com.google.ar:core", "license": "ARCore Additional Terms of Service", "weight": "APK di prova: 96.111 B DEX comuni più JNI, 168.768 B arm64-v8a, 113.916 B armeabi-v7a, 179.212 B x86 e 168.720 B x86_64" },
+        { "coordinates": "com.google.ar:core", "license": "ARCore Additional Terms of Service (non libera: entra col permesso della GPL-3.0 sezione 7, LICENSES/Permesso-librerie-Google.md, F8.41)", "weight": "APK di prova: 96.111 B DEX comuni più JNI, 168.768 B arm64-v8a, 113.916 B armeabi-v7a, 179.212 B x86 e 168.720 B x86_64" },
         { "coordinates": "com.google.android.filament:filament-android", "license": "Apache-2.0", "weight": "Condivisa con engine-viewer-3d" },
         { "coordinates": "com.google.android.filament:gltfio-android", "license": "Apache-2.0", "weight": "Condivisa con engine-viewer-3d" },
         { "coordinates": "com.google.android.filament:filament-utils-android", "license": "Apache-2.0", "weight": "Condivisa con engine-viewer-3d" }

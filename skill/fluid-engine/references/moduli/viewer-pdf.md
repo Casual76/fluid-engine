@@ -18,6 +18,8 @@ come prima, col `PdfRenderer` dentro il processo dell'app e solo le pagine.
 | i PDF nei visori con testo, link, indice, password, moduli, proprietà | la dipendenza; `rememberFluidViewerFiles` e il registro fanno il resto |
 | le righe del pannello info di un PDF | `fluidDataViewerInfo(document, azioni)` (i fatti e le sezioni che la famiglia dà) |
 | aprire un PDF fuori dal visore (un indice, Aria) | `FluidPdfDocument.open(context, uri)` → da chiudere (`use`) |
+| un PDF da un descrittore proxy (il NAS, la cartella sicura) | il registro con l'`Uri` del fornitore; fuori dal visore `FluidPdfDocument.open(context, descriptor, maxCopyBytes = …)` (sotto, «Un descrittore proxy») |
+| niente copie in chiaro di un file (la cartella sicura) | `FluidViewerOptions(sourceMaxCopyBytes = 0)`; fuori dal visore `maxCopyBytes = 0` (il valore di serie col descrittore) |
 | tutto il testo di un PDF per l'app o per Aria | `FluidPdfDocument.readText(context, uri)` → `FluidPdfText` (testo, pagine lette, troncato) |
 | le proprietà (titolo, autore, date, pagine, versione, cifratura) | `document.properties` → `FluidPdfProperties`; le righe: `document.details()` |
 | l'`Application` dell'app che legge file o rete all'avvio | `if (FluidPdfIsolation.isIsolatedProcess()) return` in testa a `onCreate` (sotto, «L'Application») |
@@ -61,6 +63,10 @@ sorgente e le mostra da sé. Il PDF di questo modulo le ha tutte.
   senza password», «No»). Solo quello che il file dichiara: niente si inventa.
 - **Un PDF rotto, o che fa cadere il motore**, dà lo sconosciuto con **«Non riesco ad aprirlo.»** e «Apri con…»; l'app resta
   in piedi. Il registro si ferma lì (`FluidViewerException.notice`): il file **non** passa al `PdfRenderer` dentro l'app.
+- **Un file che arriva piano o sparisce per un attimo** (F8.31c, il NAS) non è un PDF rotto: la pagina che non arriva dice
+  «Il file non risponde. Riprova tra poco.» o «Il file arriva troppo piano. Riprova tra poco.» e la pagina dopo si riprova;
+  un file che non si legge più (la cassaforte chiusa) dice «Non riesco a leggere il file.». Le frasi sono in
+  `FluidPdfStrings` (`notResponding`, `tooSlow`, `cannotRead`, `needsCopy`, `tooLargeToCopy`).
 - Restano quelle di prima: il bilancio dei documenti grandi, la ripresa dallo stesso punto, «Vai a pagina…», le miniature,
   la stampa, «Leggi testo» per le pagine scansite (`engine-viewer-ocr`, che lascia passare le capacità).
 
@@ -129,19 +135,63 @@ cambia la build in `pdfium.gradle`, l'elenco si rifà sulla build nuova, dagli s
 - **La caduta.** Se il processo cade mentre lavora a una domanda, la colpa è del file: il documento passa a «rotto» e non si
   riapre più (un PDF ostile non fa ripartire il motore all'infinito); le pagine dicono «Impossibile mostrare la pagina». Se è
   sparito mentre non lavorava (il sistema l'ha chiuso), si lega un processo nuovo e si riapre, con la password di prima.
-- **La guardia.** Una chiamata che resta in PDFium oltre 30 s (`FluidPdfService.WatchdogMillis`) fa uscire il processo:
-  l'app non resta appesa.
+- **La guardia** (F8.31c, `PdfGuard`) conta il tempo in cui PDFium lavora **senza leggere il file**: oltre 30 s
+  (`PdfGuard.Limits.idleMillis`; un PDF fatto per non finire mai) il processo esce e il documento passa a «rotto», come in
+  F8.31. Un motore che **aspetta il file** non è fermo: esce solo se una lettura non torna da 90 s
+  (`stalledReadMillis`) o se una domanda dura oltre 5 minuti pur leggendo (`callMillis`). Prima di uscire dice perché
+  all'app (un ascoltatore che il collegamento gli dà, `PdfProtocol.Listen`): per un file lento la domanda fallisce con
+  «Il file arriva troppo piano.» e il documento **si riapre** alla domanda dopo, in un processo nuovo, al più 3 volte
+  (`PdfSession.MaxSlowExits`; poi «rotto»). Fino a F8.31b contava il tempo totale (30 s), e un PDF lento dal NAS passava a
+  «rotto» per sempre.
+- **Le letture** (F8.31c, `PdfFileReader`). PDFium legge il file **da Kotlin** (`FPDF_LoadCustomDocument`, il
+  `nativeOpenCustomDocument` del collegamento), non più col suo `pread`: ogni lettura passa dai tentativi e segna
+  l'avanzamento per la guardia. Un errore **passeggero** (`EIO`, `EAGAIN`, `EINTR`, `ETIMEDOUT`, la rete) si ritenta due
+  volte (dopo 250 ms e 1 s, `PdfRead`); se resta, la domanda risponde «riprova» (`Status.Retry`), il documento **resta
+  aperto** e si riapre nel motore, dallo stesso descrittore, prima della domanda dopo. Un errore **definitivo** (`EACCES`,
+  `EPERM`, `EBADF`: la revoca) non si ritenta. Le letture piccole si servono da blocchi di 64 KiB tenuti in memoria (32
+  per documento, 2 MiB): con un proxy ogni `pread` è un giro fino al fornitore. Le letture grandi (una foto di qualche MB)
+  si fanno a pezzi da 256 KiB (`PdfRead.MaxPread`), e ognuno segna l'avanzamento: in un colpo solo, da un NAS lento, la
+  guardia le prendeva per una lettura appesa anche mentre i byte arrivavano (visto sull'emulatore).
 - **I descrittori ricevuti si chiudono sempre** (contratto con la cassaforte, F8.32): quando il visore chiude il documento,
   quando l'apertura fallisce (password, file rotto, motore che non c'è), quando la memoria chiude il documento, quando il file
   smette di leggersi (un descrittore della cassaforte con la sezione chiusa dà `EACCES`: il processo se ne accorge alla
-  domanda dopo e chiude il suo duplicato) e quando il processo muore. Un descrittore della cassaforte resta leggibile da qui
-  solo finché il documento è aperto.
+  domanda dopo, con un byte letto dal file e non dai blocchi, e chiude il suo duplicato) e quando il processo muore. Un
+  errore passeggero **non** chiude il duplicato (F8.31c). Un descrittore della cassaforte resta leggibile da qui solo
+  finché il documento è aperto.
 - **I tetti.** Le risposte si leggono con tetti (200.000 caratteri per pagina, 2.000 collegamenti, 5.000 voci e 32 livelli
   d'indice, 2.000 risultati) e un valore fuori misura vale «documento rotto»; un indice in cerchio si visita una volta.
 - **La memoria.** Le pagine passano dalla coda di engine-viewer (`FluidPageRenderer`): un thread solo, le cache, le quote del
   visore, le pagine nella memoria grafica sui telefoni deboli. Quando il processo va in background il documento si chiude
   nel motore e si riapre al ritorno, con la password di prima: `rememberFluidViewerFiles` lo tiene come il PDF di serie
   (non lo chiude del tutto), così non si chiede di nuovo la password.
+
+## Un descrittore proxy (il NAS e la cartella sicura)
+
+F8.31c, per Pampa Archive: i file del NAS e della cartella sicura arrivano come **descrittori proxy**
+(`StorageManager.openProxyFileDescriptor`, AppFuse), dall'`Uri` di un fornitore dell'app o direttamente.
+
+- **Dall'`Uri` del fornitore, nel registro** (la strada dell'archivio): la famiglia chiede `source.seekable()`, il descrittore
+  del fornitore, che è ricercabile e quindi **non si copia**; il processo isolato ne riceve un duplicato e lo legge a pezzi.
+  Le opzioni decidono la copia di ripiego: `minOf(sourceMaxCopyBytes, pdfMaxCopyBytes)`.
+- **Fuori dal visore**: `FluidPdfDocument.open(context, descriptor, password, maxCopyBytes)`. **`maxCopyBytes` è 0 di
+  serie**: un descrittore della cassaforte non finisce mai in chiaro nella cache. Per un file del NAS l'app può permettere
+  la copia (per esempio `FluidViewerSource.DefaultMaxCopyBytes`). `open(context, uri, …, maxCopyBytes)` ha di serie i
+  512 MB di prima (che valgono anche per una pipe).
+- **Il ripiego, se il telefono non lascia leggere il descrittore al processo isolato** (`fstat` o il primo byte falliscono
+  laggiù, o il binder non passa il descrittore): l'app prova a leggerlo lei.
+  - se non lo legge neanche l'app, il file non si legge: «Non riesco a leggere il file.»;
+  - se lo legge e la copia è permessa, il PDF si apre da una **copia privata** in `cacheDir/fluid-viewer` (letta coi
+    tentativi, entro il tetto, cancellata alla chiusura del documento; il proxy del NAS si chiude appena la copia è fatta);
+    oltre il tetto «Il PDF è troppo grande per aprirlo da una copia.»;
+  - con le copie spente (la cartella sicura): «Su questo telefono il PDF si apre solo da una copia, e per questo file le
+    copie sono spente.». **Mai** il `PdfRenderer` dentro il processo dell'app.
+  - Le miniature fanno lo stesso con un tetto di 32 MB; oltre, l'icona del documento.
+- **Cosa è provato.** Sugli emulatori il processo isolato legge il descrittore proxy (le prove lo **pretendono**: sotto,
+  «Cosa è verificato dai test»); sul telefono vero la prova è da fare (`F8p31cProxyDeviceTest` e
+  `FluidPdfDeviceTest#theIsolatedProcessAlwaysClosesTheDescriptorItReceived`). Il ripiego si prova fingendo il rifiuto
+  (`PdfSession.refuseInEngineForTest`, solo nelle prove): un rifiuto vero non si può provocare.
+- **Il ritmo.** Prima di ogni domanda il processo legge un byte all'inizio del file (la prova della revoca): con un proxy è
+  una lettura in più, che di solito il kernel serve dalla sua cache.
 
 ## L'Application
 
@@ -243,8 +293,23 @@ processo è più breve: va misurato sul Tab S9.
   disegnati, e il confronto col `PdfRenderer` (che non li disegna né su Android 11, né 13, né 15); la password (chiuso,
   sbagliata, giusta); il cifrato senza password; il file rotto e troncato; il motore che cade (l'app resta, l'altro
   documento no); il processo isolato (`Process.isIsolated()`, un altro uid, il file dell'app che non si legge, un processo
-  per documento); il descrittore proxy (come quello della cassaforte) letto dal processo isolato e chiuso dappertutto
-  (`onRelease`); l'indice in cerchio e la pagina di cinque metri; il registro e la miniatura.
+  per documento); l'indice in cerchio e la pagina di cinque metri; il registro e la miniatura. Il descrittore proxy (come
+  quello della cassaforte): fino a F8.31b la prova accettava **anche il rifiuto** (bastava «Non riesco ad aprirlo.» e
+  `onRelease`), quindi non diceva che il processo isolato lo leggesse; da F8.31c la prova **pretende** l'apertura, il testo
+  e «Trova» dal proxy, e la chiusura dappertutto (`onRelease`).
+- `F8p31cPdfReadTest` (Robolectric): la guardia (un motore che gira a vuoto si ferma; un file lento che legge no; una
+  lettura appesa e una domanda infinita sono colpa del file), i tentativi (un `EIO` si ritenta, `EACCES` no), i blocchi
+  (due letture piccole, un giro solo fino al file), la prova della revoca che va al file e non ai blocchi.
+- `F8p31cProxyDeviceTest` (sul dispositivo, con un proxy che fa da NAS): il NAS lento (60 pagine, 60 ms per lettura):
+  apertura, testo, «Trova», pagine, `onRelease`; una pagina più lunga della soglia senza letture che si apre lo stesso, nello
+  stesso processo; il motore che gira a vuoto ancora fermato e «rotto»; la lettura appesa che ferma il motore ma non il
+  documento; un `EIO` ritentato dentro la lettura; un `EIO` che dura 2,5 s che fa fallire la pagina e poi la lascia aprire,
+  nello stesso processo; il rifiuto finto con la copia privata (cancellata alla chiusura) e con le copie spente (la frase,
+  nessuna copia, dal registro come la cartella sicura); oltre il tetto della copia. Verde il 30/11/2026 sugli emulatori
+  Android 11 (3 GB) e 15 (4 GB) x86_64, insieme alle 15 prove di prima: 23 su 23 su tutti e due. Due cadute viste e
+  capite: con la soglia «senza letture» a 1,5 s un emulatore carico è rimasto fermo più a lungo durante un'apertura (le
+  prove ora usano 3 s, il valore vero è 30); `formsAndAnnotationsAreDrawnReadOnly` una volta su Android 15, nella suite
+  intera, ha ricevuto una pagina più piccola del chiesto dalla memoria dei visori (da sola passa).
 - `FluidPdfViewerDeviceUiTest` (sul dispositivo, il visore vero con PDFium): la richiesta della password, l'errore, le
   pagine dopo quella giusta; la prima pagina coi collegamenti, la presa lunga su «gatto» con «Copia», il collegamento che
   porta a pagina 3. Con `-e mostra 1` si ferma a ogni passo per guardarlo. Verde su Android 11 (3 GB) e 15 (4 GB); con la

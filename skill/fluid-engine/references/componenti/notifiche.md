@@ -105,7 +105,9 @@ data class FluidNotificationAction(val label: String, val onClick: () -> Unit)
 **Trappole.**
 
 - *`id` o `message` vuoti → la notifica è rifiutata* (`FluidNotificationDelivery.Rejected`) senza entrare in coda; il titolo vuoto invece è
-  ammesso.
+  ammesso. **Senza titolo la card è una riga sola** (F8.40, richiesta M-09 di Pampa Mail): il titolo vuoto non si disegna e la frase sta
+  al centro della riga dell'icona e della X («Messaggio archiviato»). Fino alla R14, senza azioni restava un testo vuoto alto una riga e la
+  frase scendeva sotto di lui.
 - *Lo stesso `id` per due messaggi diversi*: finché il primo è in coda o a vista, il secondo **non crea una card**, attende la consegna del primo.
   Per eventi diversi un `id` diverso («sync-$n»); per lo stesso evento osservato da più schermate, lo stesso.
 

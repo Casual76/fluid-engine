@@ -1,6 +1,405 @@
 # API · engine-account
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+
+## `engine-account-testing/account/testing/ChatBaseContract.kt`
+
+- `abstract class ChatBaseContract : ChatContractTest()` — **Il corredo del contratto, la base** (capacità `chat`): il permesso, il tetto delle risposte, il ritiro, il cambio di coda, l'invio, gli esiti, chi suona, le cancellazioni, i `gap`, gli sconosciuti (P1–P11 di § 8.1) e gli scenari «A» di § 8.2 che toccano la base. Il codice in testa a ogni prova è quello del catalogo ([ChatScenarios]).
+  - `fun `B01 una risposta col g di prima si butta`()`
+  - `fun `B02 revoca prima del punto d'uscita - nessuna voce esce`()`
+  - `val (pid, cid)`
+  - `val page`
+- `fun `B03 revoca dopo il punto d'uscita - la risposta vale, il saluto dopo chiude`()`
+- `val (pid, cid)`
+- `val hello`
+- `fun `B04 cambio di account con un invio in volo - stale_grant e niente sotto il nuovo account`()`
+- `fun `B05 senza saluto la facciata non chiama lo Store`()`
+- `fun `B06 pagine sotto il tetto con caratteri non latini, nessuna voce saltata`()`
+- `fun `B07 una voce fuori misura diventa un gap con oversize`()`
+- `fun `B08 una rubrica grande va a pagine, nessuna sopra il tetto`()`
+- `fun `B09 una chiamata grande alla volta, e due chiamate insieme`()`
+- `fun `B10 una risposta troppo grande e' un esito incerto, non uno Store assente`()`
+- `val mail`
+- `val before`
+- `fun `B11 pull ridà le stesse voci finché non confermi, ack si ferma al consegnato`()`
+- `fun `B12 una conferma con la coda di prima - stale_queue, e nessuna voce tolta`()`
+- `fun `B13 Store ucciso fra ritiro e conferma - le stesse voci, nessun doppione in Mail`()`
+- `fun `B14 la coda cambia nome - da capo, una riga, rinvio con lo stesso mid solo sotto i 7 giorni`()`
+- `fun `B15 si perde solo l'archivio della coda - coda nuova, nessun gap inventato`()`
+- `val (pid, cid)`
+- `val before`
+- `val after`
+- `fun `B16 si perde solo lo stato - stessa coda, nessun doppione`()`
+- `fun `B17 stesso mid stesso contenuto, contenuto diverso, campo sconosciuto`()`
+- `fun `B18 limiti e forma di Mail - too_large, bad_request, from me, conversazione sconosciuta`()`
+- `fun `B19 Store ucciso durante un invio - il messaggio arriva una volta sola`()`
+- `fun `B20 risposta persa dopo l'azione - send e ack si ripetono senza doppioni`()`
+- `val (pid, cid)`
+- `val m`
+- `val page`
+- `fun `B21 Store ucciso dopo in coda con le buste perse - failed lost, poi Riprova`()`
+- `fun `B22 chat_send non aspetta la rete - queued subito, waiting offline, poi sent`()`
+- `fun `B23 tetto del giorno - waiting con until, poi parte una volta`()`
+- `fun `B24 casella piena - waiting, dopo 7 giorni failed expired, Riprova`()`
+- `fun `B25 mai indietro da un esito finale`()`
+- `fun `B26 gruppo con consegne fallite - partial 28 di 30, Riprova non tocca le prese`()`
+- `fun `B27 un destinatario tolto mentre aspetta esce dai numeri`()`
+- `fun `B28 Mail in tempo - ring true, nessuna riserva`()`
+- `fun `B29 Mail in ritardo - la riserva suona, poi ring false e la riserva sparisce`()`
+- `fun `B30 la riserva segue Mail - mai detto in silenzio, spento niente, Store senza permesso niente`()`
+- `fun `B31 Mail cade fra conferma e notifica - riserva in silenzio, al riavvio Mail mostra`()`
+- `fun `B32 pagina mista - due esiti diversi, nessuna riserva`()`
+- `fun `B33 la riserva resta finché tutto ciò che copre è sistemato`()`
+- `fun `B34 chi ha detto no - un avviso al giorno, senza riserva`()`
+- `fun `B35 uscita da remoto - ordini sempre nel saluto, Mail cancella e conferma, rifatto non fa danni`()`
+- `fun `B36 uscita da remoto con l'avviso perso e subito un altro account - si cancella prima di aprire`()`
+- `val disk`
+- `val mail`
+- `val (pid, cid)`
+- `val again`
+- `fun `B37 due ordini di fila per due account - tutti e due eseguiti`()`
+- `fun `B38 pulizia interrotta - l'ordine resta e si rifà, conferma solo alla fine`()`
+- `val disk`
+- `val mail`
+- `fun `B39 avvio nuovo con lo Store che non risponde - archivio chiuso, sola lettura solo nello stesso avvio`()`
+- `fun `B40 Mail chiusa più di 30 giorni - gap expired con quante, il resto arriva`()`
+- `fun `B41 coda che trabocca - gap overflow col posto riservato, seq mai riusati`()`
+- `fun `B42 due gap sovrapposti con cause diverse - una riga sola`()`
+- `fun `B43 un gap su una pagina già letta - Mail segna solo ciò che non ha`()`
+- `fun `B44 voci sconosciute - messe da parte e confermate, la coda non si ferma`()`
+- `fun `B45 Store assente - zona chiusa, nessuna chiamata`()`
+- `fun `B46 Store con un'altra firma - Store assente, mai incerto`()`
+- `fun `B47 Store vecchio - senza chat la funzione manca, senza chat_files manca solo quella`()`
+- `fun `B48 metodo sconosciuto nelle due forme - funzione assente, mai guasto, mai un no`()`
+- `fun `B49 chiamata fallita senza risposta - si ripete con pause crescenti, poi incerto`()`
+- `fun `B50 il sì tolto nello Store - not_granted, zona chiusa, la coda aspetta`()`
+- `fun `B51 uscita volontaria e rientro - l'archivio resta e riappare`()`
+- `val mail`
+- `val (pid, cid)`
+- `fun `B52 cambio di account - due archivi mai mischiati, tornando il primo riappare`()`
+- `fun `B53 persona nuova - l'archivio di prima diventa il profilo precedente`()`
+- `val mail`
+- `val persona`
+- `val (pid, cid)`
+- `fun `B54 Mail reinstallata - il sì va ridato`()`
+- `fun `B55 telefono mai sbloccato - locked, poi tutto`()`
+- `fun `B56 Mail vecchia e Store nuovo - client_too_old, e il livello comune`()`
+- `fun `B57 saluto col sì e senza - limiti, coda, campanello, permesso dello Store`()`
+- `fun `B58 stesso mid da due autori nello stesso gruppo - due messaggi`()`
+- `fun `B59 stesso riferimento con un contenuto diverso - resta il primo`()`
+- `fun `B60 Mail uccisa fra scrittura e conferma - nessun doppione, una notifica`()`
+- `fun `B61 avvisi doppi, in ritardo o persi - sono suggerimenti`()`
+- `fun `B62 copia ripulita - i miei dagli altri dispositivi e le cose condivise in silenzio`()`
+- `fun `B63 letture - al più 100, spunte solo con le conferme accese`()`
+- `fun `B64 aggancio e impostazioni - stato voluto, ripetibile`()`
+
+## `engine-account-testing/account/testing/ChatContractHarness.kt`
+
+- `interface ChatContractHarness` — Ciò che serve al corredo del contratto per far girare uno scenario (M-47, punto 8): una facciata **vera** sopra lo Store che si prova, la scena per provocare i casi, e i controlli che valgono per ogni risposta. Il motore finto la dà con [FakeChatHarness]; il gestore vero (M-20) la darà sopra lo Store di prova, con le capacità che ha già.
+  - `val chats: PampaChats` — La facciata, sopra lo Store che si prova. Ripete subito dopo un esito incerto (le pause sono istantanee).
+  - `val scene: ChatScene`
+  - `val clock: FakeChatClock`
+  - `val capabilities: Set<String>` — Le capacità che lo Store sotto prova sa già fare: gli scenari delle altre si saltano (`assume`).
+  - `fun restartMail(): PampaChats` — Una facciata nuova sopra lo stesso Store: Mail uccisa e ripartita (il permesso si rilegge col saluto).
+  - `fun mail(facade: PampaChats = chats, disk: ProvaMail.Disk = ProvaMail.Disk()): ProvaMail` — Una piccola Mail di prova sopra [facade], col suo disco [disk] (che dura quando Mail riparte).
+  - `fun violations(): List<String>` — I difetti di forma visti finora: risposte fuori schema, campi vietati, risposte sopra il tetto. Devono essere zero.
+  - `fun expectFutureKind(kind: String)` — Una voce con questo `kind` inventato entrerà apposta nella coda: lo schema chiuso la lascia passare.
+- `class FakeChatHarness(override val capabilities: Set<String> = AccountChatCapabilities.ALL.toSet(), seed: Long = 47L, wrap: (AccountTransport) -> AccountTransport = { it }) : ChatContractHarness` — Il corredo sopra il **motore finto**: lo Store finto, un cliente dell'account vero ([PampaAccountClient]) col trasporto che controlla ogni risposta (schema chiuso, campi vietati), e la facciata vera. Gli avvisi del finto vanno al cliente (`onChanged`), come quelli dello Store vero.
+  - `val store`
+- `class CheckingTransport(private val inner: AccountTransport, private val problems: MutableList<String>, private val futureKinds: Set<String> = emptySet()) : AccountTransport` — Un trasporto che passa le chiamate allo Store e **controlla ogni risposta** dei metodi `chat.*`: lo schema chiuso del metodo e la prova dei campi vietati. Lo stesso controllo, sopra il gestore vero, è la prova F7.C di § 1.6.
+- `fun AccountStreams.Companion.none(): AccountStreams` — Una porta dei flussi qualunque, per chi costruisce una facciata a mano nelle prove.
+
+## `engine-account-testing/account/testing/ChatContractTest.kt`
+
+- `abstract class ChatContractTest` — La base di ogni classe del **corredo del contratto** (M-47, punto 8). Una classe per capacità; ogni prova è uno scenario del catalogo ([ChatScenarios]), col suo codice in testa al nome (`B07`, `F03`, …). Scritte contro la facciata e la scena, girano uguali sul motore finto e, capacità per capacità, sul gestore vero.
+  - `fun prepareHarness()`
+  - `fun repliesInShape()`
+
+## `engine-account-testing/account/testing/ChatExamples.kt`
+
+- `object ChatExamples` — **Gli esempi condivisi** (M-47, punto 7): per ogni metodo e ogni voce della coda il JSON già scritto come file, **già ripulito** secondo § 1.6, in `esempi/` accanto a questa classe. Li leggono la facciata (che deve capirli), il motore finto e, al passo 2, il gestore vero (che deve capirne le richieste e rispondere con la stessa forma): così i due lati leggono gli stessi byte.
+  - `class MethodExample(val method: String, val capability: String, val provisional: Boolean, val request: JsonObject, val reply: JsonObject)` — Un esempio di metodo: la richiesta di Mail e una risposta dello Store.
+  - `class ItemExample(val kind: String, val capability: String, val provisional: Boolean, val items: List<JsonObject>)` — Gli esempi di una voce della coda, uno per forma (per `message`: un corpo per riga della tabella di § 1.6).
+  - `val METHODS: List<String>` — I metodi con un esempio: tutti quelli di § 1.5 (`chat.wipe.done` è lo stesso metodo di `wipe.done`).
+  - `fun method(name: String): MethodExample`
+  - `fun items(kind: String): ItemExample`
+  - `fun text(file: String): String` — Il testo di un esempio, così com'è nel file.
+
+## `engine-account-testing/account/testing/ChatFilesContract.kt`
+
+- `abstract class ChatFilesContract : ChatContractTest()` — **Il corredo del contratto, i file** (capacità `chat.files`, P12 di § 8.1, § 3.7): si scrive e si legge **solo coi flussi della facciata**, senza toccare un `content://`. Tentativo, fine del flusso, byte in più, `commit` ripetuto, `cancel` dopo la partenza, `done` con l'impronta, `needs_word` per un file sigillato.
+  - `fun `F01 un file mandato coi soli flussi della facciata`()`
+  - `fun `F02 la risposta di prepare persa - stesso tentativo, stesso biglietto`()`
+  - `fun `F03 flusso interrotto o Store caduto a metà - tentativo fallito, poi uno nuovo`()`
+  - `fun `F04 byte in più del dichiarato - failed, commit not_ready`()`
+  - `fun `F05 commit ripetuto dopo una risposta persa - stesso esito, un file solo`()`
+  - `fun `F06 annullare prima della partenza e dopo`()`
+  - `fun `F07 ricevere - fetch fuori dalla chiamata, open, lettura col flusso, done con l'impronta`()`
+  - `val (pid, cid)`
+  - `val photo`
+  - `val message`
+  - `val body`
+  - `val down`
+  - `val read`
+- `fun `F08 un flusso chiuso per errore - file incompleto, un biglietto nuovo`()`
+- `fun `F09 il file di una conversazione sigillata - needs_word senza il sigillo aperto`()`
+- `fun `F10 il sì tolto durante una scrittura - flusso chiuso, i messaggi già presi partono`()`
+- `fun `F11 un biglietto già usato o scaduto non apre niente`()`
+- `fun `F12 un file scaduto sul server - non è più disponibile`()`
+- `fun `F13 lo stato dei file - al più 100 riferimenti, sconosciuto per chi non c'è`()`
+- `val (pid, cid)`
+
+## `engine-account-testing/account/testing/ChatMoreContracts.kt`
+
+- `abstract class ChatGroupsContract : ChatContractTest()` — **Il corredo del contratto, i gruppi** (capacità `chat.groups`, P13). **PROVVISORIO** (D-75): segue il § 3.8 della v3 (il titolare sul telefono), che si riscrive con la fila dei cambiamenti sul server. Mail non costruisce le pagine dei gruppi prima della rilettura; questi scenari si riscrivono con lei.
+  - `fun `G01 eventi in ordine di rev, uno stato vecchio si ignora`()`
+  - `fun `G02 una proposta con il suo esito - proposta, poi fatta o rifiutata`()`
+  - `fun `G03 dopo removed più niente da quel gruppo`()`
+  - `fun `G04 gestione ferma - paused, e i gesti restano proposte`()`
+  - `fun `G05 un gesto ripetuto sul suo op non si fa due volte`()`
+  - `fun `G06 chi chiede di entrare, a pagine, e l'ammissione`()`
+  - `val gcid`
+  - `val ids`
+  - `val first`
+  - `val second`
+- `fun `G07 inviti, QR e uscita`()`
+- `abstract class ChatLiveContract : ChatContractTest()` — **Il corredo del contratto, «sta scrivendo» e «in linea»** (capacità `chat.live`, P15 di § 8.1, § 3.6).
+  - `fun `L01 in linea spento - né domande né risposte, e non vedo gli altri`()`
+  - `fun `L02 fine toglie subito`()`
+  - `fun `L03 scadenza a 60 secondi senza fine`()`
+  - `fun `L04 sta scrivendo solo verso una sessione viva con scrive acceso, al più ogni 3 secondi`()`
+  - `fun `L05 l'aggancio scade da solo se Mail muore`()`
+  - `val (pid, cid)`
+- `abstract class ChatSealContract : ChatContractTest()` — **Il corredo del contratto, i sigilli** (capacità `chat.seal`, P14 di § 8.1, § 3.9).
+  - `fun `S01 needs_word su send e seal_open senza il sigillo aperto qui`()`
+  - `fun `S02 il rito - parola sbagliata no, giusta sì con la gemma, e il sigillo si apre`()`
+  - `fun `S03 su un telefono nuovo col descrittore - si apre con la parola giusta, anche senza il contatto`()`
+  - `fun `S04 una derivazione alla volta, una prova ogni 2 secondi e 10 l'ora`()`
+  - `val (_, cid)`
+  - `val s`
+  - `val gate`
+- `fun `S05 due proposte insieme - resta quella col nome più piccolo`()`
+- `fun `S06 il sigillo-ok perso - la proposta si rimanda e il sigillo diventa attivo`()`
+- `fun `S07 richiudi su questo telefono - serve di nuovo la parola`()`
+- `fun `S08 un contenuto spostato su un altro messaggio non si apre, e i sigilli solo a due`()`
+- `abstract class ChatBackupContract : ChatContractTest()` — **Il corredo del contratto, la copia della Chat** (capacità `chat.backup`, P16 di § 8.1, § 4.3).
+  - `fun `K01 un giro intero coi flussi, senza chiavi`()`
+  - `fun `K02 due dispositivi - stale_base, poi si fonde e si riprova`()`
+  - `fun `K03 una fotografia eredita la base - si toglie solo con una lapide`()`
+  - `fun `K04 un telefono che non ha deciso il ripristino non pubblica sopra`()`
+  - `fun `K05 un indice con un pezzo mai arrivato - la fotografia non si vede`()`
+  - `fun `K06 revoca durante il ripristino - il tubo si chiude, niente esce dopo`()`
+  - `fun `K07 un commit ripetuto dopo una risposta persa - una fotografia sola`()`
+
+## `engine-account-testing/account/testing/ChatScene.kt`
+
+- `class FakeChatClock(start: Long = START)` — L'orologio pilotabile del motore finto (M-47, punto 3): non passa da solo. [advance] fa passare 8 secondi, 24 ore, 7 giorni o 30 giorni in un colpo, e il finto fa scadere quello che deve (attese della riserva, aggancio, sessioni, coda, consegne in attesa, biglietti).
+  - `fun advance(millis: Long)`
+  - `fun advanceSeconds(s: Long)`
+  - `fun advanceHours(h: Long)`
+  - `fun advanceDays(d: Long)`
+  - `companion object`
+    - `const val START` — Il 30 novembre 2026, a mezzogiorno UTC: un'ora fissa, così ogni corsa dà gli stessi numeri.
+    - `const val DAY`
+- `class ChatGate` — Un cancello per tenere ferma una chiamata finché la prova non lo apre (due chiamate insieme, risposte lente).
+  - `fun open()`
+  - `fun awaitEntered(seconds: Long = 5): Boolean` — Aspetta che una chiamata sia arrivata al cancello (al più [seconds]).
+- `enum class FaultPoint` — Dove si mette un guasto in una chiamata (M-47, punto 4).
+- `sealed interface FaultAction` — Che cosa succede nel punto del guasto.
+  - `data object Crash : FaultAction` — Lo Store cade: la chiamata finisce senza risposta (`Failed`) e il finto riparte tenendo il disco.
+  - `data object Unavailable : FaultAction` — Lo Store risponde `unavailable` come il provider (senza `protocol` né `capabilities`).
+  - `data object LoseReply : FaultAction` — La risposta si perde per strada (`Failed`), ma lo Store ha fatto quello che ha fatto.
+  - `data object TooLarge : FaultAction` — La risposta supera il tetto: il trasporto la rifiuta come Android (`Failed`).
+  - `data object Revoke : FaultAction` — Il sì viene tolto in quel punto (dalla pagina dell'account nello Store).
+  - `data class SwitchAccount(val account: String) : FaultAction` — Esce l'account ed entra un altro, in quel punto.
+  - `data class Hold(val gate: ChatGate) : FaultAction` — La chiamata si ferma al cancello finché la prova non lo apre.
+  - `data class Delay(val millis: Long) : FaultAction` — Nella chiamata passa del tempo (Argon2id, un file): l'orologio va avanti di [millis].
+  - `class Run(val block: () -> Unit) : FaultAction` — Un comando qualunque, in quel punto.
+- `enum class StreamFault` — I guasti dei flussi (M-47, punto 4).
+- `enum class NoticeMode` — Come arrivano gli avvisi `CHANGED` all'ascoltatore del cliente (M-47, punto 5).
+- `data class FallbackShown(val at: Long, val seqs: List<Long>, val sound: Boolean)` — Una notifica della riserva dello Store (§ 5.2): sempre e solo «Nuovo messaggio», col suono o in silenzio.
+- `interface ChatScene` — **I comandi di scena** (M-47, punto 6): come si provoca ogni caso del piano di prova (§ 8.2) e come si guarda cosa ha fatto lo Store. Il corredo del contratto parla solo con la facciata e con questa scena: il motore finto la fa tutta dal passo 1; il gestore vero (M-20) la fa sopra lo Store di prova, capacità per capacità.
+  - `fun signIn(account: String = "acc-ada", name: String = "Ada")` — Entra un account nello Store, con la sua persona.
+  - `fun grant()` — L'utente dice sì alla Chat (la pagina `chat.request`): `g` nuovo.
+  - `fun deny()` — L'utente dice no.
+  - `fun revoke()` — Il sì viene tolto dalla pagina dell'account nello Store.
+  - `fun signOut()` — Uscita volontaria dall'account: lo stato delle persone e la coda se ne vanno.
+  - `fun switchAccount(account: String, name: String = "Bruno")` — Esce l'account ed entra [account] (con la sua persona e una coda nuova).
+  - `fun remoteWipe()` — Uscita da remoto: un ordine di cancellazione durevole per l'account di adesso, poi fuori.
+  - `fun newPersona()` — «Ricomincia»: una persona nuova sullo stesso account, con id nuovi.
+  - `fun reinstallMail()` — Mail disinstallata e reinstallata: il sì non vale più.
+  - `fun locked(on: Boolean)` — Telefono mai sbloccato dall'accensione: i metodi rispondono `locked`.
+  - `fun notAllowed(on: Boolean)` — La tabella delle app non dà la capacità a questo pacchetto: `not_allowed`.
+  - `fun addContact(name: String, verified: Boolean = false): String` — Un contatto nuovo: ridà il suo `pid`.
+  - `fun cidOf(pid: String): String` — La conversazione a due con [pid].
+  - `fun addGroup(name: String, members: List<String>, holderIsMe: Boolean = true): String` — Un gruppo coi miei contatti [members] (provvisorio): ridà il `cid`. [holderIsMe]: il titolare sono io.
+  - `fun incoming(cid: String, from: String, text: String, at: Long? = null, mid: String? = null, re: ChatQuote? = null): String` — Un messaggio in arrivo da [from] in [cid]: ridà il `mid`. [at] è l'ora di chi scrive.
+  - `fun incomingFromMe(cid: String, text: String, mid: String? = null): String` — Un mio messaggio scritto su un altro mio dispositivo (`from: "me"`).
+  - `fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, sealedWith: String? = null): String` — Un file in arrivo: lo Store lo scaricherà con `chat.file.fetch`. Ridà il `mid`.
+  - `fun incomingSealed(cid: String, from: String, s: String, text: String): String` — Un messaggio sigillato col sigillo [s], scritto con la parola giusta.
+  - `fun incomingShare(cid: String, from: String, app: String)` — Una cosa condivisa da un'altra app: card minima, in silenzio.
+  - `fun incomingGroupInvite(cid: String, from: String, groupName: String)` — Un invito in un gruppo (provvisorio).
+  - `fun receipt(cid: String, by: String, mids: List<String>)`
+  - `fun readElsewhere(cid: String, refs: List<ChatRef>)`
+  - `fun notice(cid: String, what: String)`
+  - `fun unknownEnvelope(cid: String, visible: Boolean = true)` — Una busta che questo Store non sa aprire: voce `unknown`.
+  - `fun inventedItem(kind: String = "nuova-cosa")` — Una voce con un `kind` inventato, che nessuna Mail di oggi conosce.
+  - `fun gap(cause: String, cids: List<String> = emptyList(), from: Long? = null, to: Long? = null)` — Una voce `gap` scritta dallo Store per una causa sua (`no_key`, `too_new`, `device_stale`).
+  - `fun restartStore()` — Lo Store viene ucciso e ripartito: perde la memoria, tiene il disco, rimette d'accordo i due archivi.
+  - `fun resetQueue()` — Lo Store perde solo l'archivio della coda di Mail: `queue` nuovo.
+  - `fun losePeopleState()` — Lo Store perde solo lo stato delle persone (messo da parte): la coda resta, il ritiro riparte.
+  - `fun wipeStoreData()` — Lo Store coi dati cancellati: «uscito», senza sì, senza coda.
+  - `fun storeInstalled(installed: Boolean)` — Lo Store disinstallato (`Missing`); [installed] lo rimette.
+  - `fun storeForeign(on: Boolean)` — Uno Store con un'altra firma (`Denied`).
+  - `fun storeSilent(on: Boolean)` — Ogni chiamata fallisce senza risposta (`Failed`).
+  - `fun capabilities(caps: Set<String>)` — Le capacità annunciate (meno capacità: uno Store vecchio o di prova).
+  - `fun contract(min: Int, max: Int)` — Le versioni del contratto che lo Store sa parlare.
+  - `fun unknownMethodForm(old: Boolean)` — La forma di «metodo sconosciuto»: [old] vero per `{"error": …}` di uno Store di oggi, falso per `unknown_method`.
+  - `fun storeAlerts(on: Boolean)`
+  - `fun push(state: ChatPushState, why: String? = null)`
+  - `fun otherDevices(n: Int)`
+  - `fun queueCap(items: Int)` — Quante voci tiene la coda prima di buttare le più vecchie (con un `gap`).
+  - `fun advance(millis: Long)`
+  - `fun serverDown(on: Boolean)`
+  - `fun dailyLimit(until: Long)` — Il tetto del giorno raggiunto fino a [until] (0 per toglierlo).
+  - `fun mailboxFull(pid: String, on: Boolean)`
+  - `fun gone(pid: String)` — [pid] ha lasciato Pampa: le consegne a lui falliscono per sempre (`gone`).
+  - `fun loseOutbox()` — Lo Store perde le buste della coda in uscita (ucciso dopo «in coda»).
+  - `fun groupEvent(cid: String, event: String, rev: Long, who: String? = null, target: String? = null, name: String? = null)` — Un fatto del gruppo con la revisione [rev]: uno stato più vecchio di quello che c'è si ignora.
+  - `fun removedFromGroup(cid: String)` — Mi tolgono dal gruppo: dopo, più niente da quel gruppo.
+  - `fun holderDecides(cid: String, op: String, accept: Boolean)` — Il titolare decide una proposta [op].
+  - `fun groupPaused(cid: String, paused: Boolean)` — La gestione del gruppo si ferma (decisione 5) o riparte.
+  - `fun removeMember(cid: String, pid: String)` — Un membro viene tolto (da un altro amministratore).
+  - `fun joinRequest(cid: String, name: String): String` — Qualcuno chiede di entrare: ridà il `joinId`.
+  - `fun peerProposesSeal(cid: String, word: String): String` — L'altra persona propone il sigillo con [word]: ridà `s`.
+  - `fun peerAcceptsSeal(cid: String, word: String, lost: Boolean = false)` — L'altra persona scrive la stessa parola della mia proposta; con [lost] il suo `sigillo-ok` si perde.
+  - `fun bothProposeSeal(cid: String, myWord: String, peerWord: String): String` — Le due persone propongono insieme: resta quella col nome più piccolo. Ridà il `s` che resta.
+  - `fun sealActiveElsewhere(cid: String, word: String): String` — Il sigillo [s] è attivo su questa conversazione ma la chiave **non** è su questo telefono (un secondo dispositivo).
+  - `fun peerOpens(cid: String, pid: String, typing: Boolean = true)` — L'altra persona apre la conversazione (manda `ci-sei`), con «sta scrivendo» acceso o no.
+  - `fun peerTyping(cid: String, pid: String)`
+  - `fun peerCloses(cid: String, pid: String)` — L'altra persona chiude: arriva `fine`.
+  - `fun fault(method: String, point: FaultPoint, action: FaultAction, times: Int = 1)` — Un guasto in [point] della prossima chiamata a [method] (o delle prossime [times]).
+  - `fun streamFault(fault: StreamFault)`
+  - `fun notices(mode: NoticeMode)`
+  - `fun flushNotices()` — Consegna gli avvisi fermati con [NoticeMode.HELD].
+  - `val fallbackLog: List<FallbackShown>` — Le notifiche della riserva dello Store, in ordine.
+  - `val fallbackVisible: Boolean` — La riserva è a schermo adesso? Si toglie quando tutto ciò che copriva è sistemato.
+  - `val dailyNotices: Int` — Gli avvisi «una volta al giorno» a chi ha detto no o non ha il sì.
+  - `fun deliveries(mid: String): Map<String, Int>` — Quante buste del messaggio [mid] il server ha consegnato a ciascun destinatario: mai più di una.
+  - `val channelLog: List<String>` — Ciò che lo Store ha mandato sul canale aperto (`ci-sei`, `ci-sono`, `scrive`, `fine`).
+  - `val receiptsSent: List<String>` — Le spunte e le letture mandate (`letta:<cid>:<mid>`, `letta-mia:<cid>:<mid>`).
+  - `val calls: List<String>` — I metodi chiamati, in ordine (per contare le chiamate di Mail).
+  - `val wipeOrders: List<String>` — Gli ordini di cancellazione che lo Store tiene ancora.
+  - `val pending: Int` — Le voci nella coda di Mail.
+  - `val sealLog: List<String>` — I `sigillo-ok` mandati e le proposte rimandate (`ok:<s>`, `proposta:<s>`).
+
+## `engine-account-testing/account/testing/ChatShapes.kt`
+
+- `object ChatSchemas` — **Gli schemi chiusi** del contratto `chat.*` (M-47, punto 7; § 1.6): ogni risposta e ogni voce della coda ha la sua forma, e **un campo non previsto è un errore**. Li passano gli esempi condivisi, ogni risposta del motore finto nel corredo e, dal passo 2, ogni risposta del gestore vero.
+  - `sealed interface Shape` — Una forma.
+  - `val body: Shape` — Il corpo di un messaggio per Mail: una forma per riga della tabella «Mail riceve» (§ 1.6), scelta da `t`.
+  - `val item: Shape` — Le voci della coda (§ 1.6), scelte da `kind`.
+  - `val methods: Set<String> get()` — I metodi che hanno uno schema.
+  - `fun checkReply(method: String, reply: JsonObject, futureKinds: Set<String> = emptySet()): List<String>` — Controlla una risposta di [method]: ridà gli errori, vuoti se la forma è giusta. [futureKinds]: `kind` inventati che una prova ha messo apposta nella coda (una voce che nessuna Mail di oggi conosce).
+  - `fun checkItem(item: JsonObject, futureKinds: Set<String> = emptySet()): List<String>` — Controlla una voce della coda da sola (per gli esempi delle voci).
+- `object ChatForbidden` — **La prova dei campi vietati** (§ 1.6, F7.C): in nessuna risposta, voce o esempio ci devono essere una chiave, un gettone, una scheda, una prova di sigillo, un sale, una casella, un filo, un id esterno di busta o un codice `PMP-`; un `invite` deve essere un nome opaco dello Store, non un gettone.
+  - `val KEYS: Set<String>` — I nomi di campo che non escono mai dallo Store verso Mail.
+  - `fun scan(json: JsonElement, path: String = "$"): List<String>` — Ridà i campi vietati trovati in [json] (vuoto se è pulito), coi percorsi.
+
+## `engine-account-testing/account/testing/ChatShapesContract.kt`
+
+- `abstract class ChatShapesContract : ChatContractTest()` — **Il corredo del contratto, le forme** (P2 e P11 di § 8.1, per tutte le capacità): gli esempi condivisi passano lo schema chiuso e la prova dei campi vietati, la facciata li legge, e lo Store sotto prova capisce ogni richiesta d'esempio. Le risposte vere dello Store sono controllate allo stesso modo in ogni scenario degli altri corredi.
+  - `fun `E01 ogni esempio passa il suo schema chiuso e la prova dei campi vietati`()`
+  - `fun `E02 la facciata legge ogni esempio senza buttare niente`()`
+  - `fun `E03 ogni metodo, ogni voce e ogni corpo di messaggio ha il suo esempio`()`
+  - `fun `E04 lo Store capisce ogni richiesta d'esempio`()`
+  - `val wrong`
+- `fun `E05 la prova dei campi vietati trova quello che deve`()`
+
+## `engine-account-testing/account/testing/FakeChatState.kt`
+
+- `class FakeChatDisk` — **Il disco del motore finto** (M-47, punto 2): ciò che resta quando lo Store viene ucciso e ripartito. Un finto nuovo costruito con lo stesso disco è lo Store riacceso. Dentro ci sono i due archivi dello Store (§ 3.2) — la coda di Mail e lo stato delle persone — che si possono perdere uno alla volta, più ciò che sta fuori da tutti e due: la sessione dell'account, il sì per account, gli ordini di cancellazione, e il s…
+
+## `engine-account-testing/account/testing/FakeChatStore.kt`
+
+- `class FakeChatStore(val clock: FakeChatClock = FakeChatClock(), val disk: FakeChatDisk = FakeChatDisk(), seed: Long = 47L) : AccountTransport, ChatScene` — **Il motore finto della Chat** (M-47, punto 1): uno Store che parla il contratto `chat.*` senza crittografia e senza rete. È un [AccountTransport]: si attacca al cliente dell'account come lo Store vero, e la facciata `PampaChats` non sa la differenza. Per la base (`chat`) fa tutto; per file, gruppi (provvisori), presenza, sigilli e copia della Chat fa le macchine a stati che Mail vede.
+  - `val streams` — La porta dei flussi finta (biglietti in memoria, coi guasti dei flussi).
+  - `val host: dev.antigravity.fluidengine.account.StoreHost?` — Lo Store visto dal cliente: `null` quando è disinstallato.
+  - `val violations: List<String> get()` — Le risposte sopra il tetto che il trasporto ha rifiutato senza che un guasto lo chiedesse: devono essere zero.
+  - `companion object`
+    - `const val PACKAGE`
+    - `const val AUTHORITY`
+    - `const val FILE_LIMIT` — Il tetto di un file per Mail: 25 MB del server meno ciò che aggiunge la cifratura a blocchi (§ 3.7).
+    - `const val RING_WAIT` — L'attesa prima della riserva (§ 5.2): 8 secondi.
+    - `const val MAX_GAPS`
+    - `val ALL_CAPABILITIES: Set<String>` — Tutte le capacità del protocollo dell'account, delle persone e della Chat: lo Store della grande uscita.
+
+## `engine-account-testing/account/testing/FakeChatStreams.kt`
+
+- `class FakeChatStreams internal constructor(private val store: FakeChatStore) : AccountStreams` — **La porta dei flussi finta** (M-47, punto 0): i biglietti dello Store finto diventano flussi in memoria. Fa gli stessi controlli della porta vera dello Store (biglietto esistente, non usato, non scaduto, stesso permesso e stesso account, direzione giusta) e consuma il biglietto in un colpo.
+
+## `engine-account-testing/account/testing/ProvaMail.kt`
+
+- `class ProvaMail(private val chats: PampaChats, val disk: Disk = Disk(), private val now: () -> Long)` — **La piccola Mail di prova** (M-47, «È finita quando»): una Mail ridotta all'osso, scritta **solo** contro la facciata [PampaChats], che fa le cose che il contratto chiede a Mail (§ 3.1, § 3.2, § 4.2, § 4.4, § 5.2): gli ordini di cancellazione prima di tutto, l'archivio che si apre solo dopo un saluto vivo, il ritiro scritto in una transazione e poi confermato, i doppioni fermati dal riferimento intero, gli invii rip…
+  - `class Disk` — Il disco di Mail: archivi (uno per account e persona), notifiche da fare, righe negli avvisi.
+    - `val archives`
+    - `val notifications`
+    - `val warnings`
+    - `val wiped` — Gli account cancellati per un ordine dello Store, in ordine.
+  - `class Archive(val account: String, val persona: String)` — L'archivio delle conversazioni di un account e di una persona (§ 4.1). Mai mischiati.
+    - `val messages`
+    - `val conflicts` — Stesso riferimento, contenuto diverso: vale il primo, il secondo va in diagnostica.
+    - `var queue: String?`
+    - `var seq`
+    - `val sends`
+    - `val gaps`
+    - `val asides` — Le voci che questa Mail mette da parte (sconosciute), confermate lo stesso.
+    - `val others`
+    - `var previous` — Il profilo precedente («Ricomincia»): resta, in sola lettura.
+  - `class Outgoing(val mid: String, val cid: String, val body: ChatBody, val firstAt: Long)` — Un mio messaggio: «in attesa» in Mail finché lo Store non l'ha preso, poi gli esiti dello Store.
+    - `var state: String`
+    - `var reason: String?`
+  - `class Notification(val account: String, val queue: String, val seq: Long, val ref: ChatRef)` — Una notifica da fare, scritta nella stessa transazione del messaggio; mostrata una volta.
+    - `var shown`
+    - `var sound: Boolean?`
+  - `enum class Zone`
+  - `class Killed : RuntimeException("Mail uccisa")` — Mail uccisa a metà (un gancio delle prove).
+  - `var zone`
+  - `var line: String?` — La riga in cima alla zona, se c'è.
+  - `var lastHello: ChatHello?`
+  - `var killAfterArchive` — Gancio: uccide Mail dopo la transazione del ritiro, prima di `chat.ack`.
+  - `var killAfterAck` — Gancio: uccide Mail dopo aver confermato, prima di mostrare le notifiche.
+  - `var killMidWipe` — Gancio: uccide Mail a metà di una cancellazione, prima di `wipe.done`.
+  - `val archive: Archive? get()` — L'archivio aperto adesso.
+  - `suspend fun start(): Zone` — Avvio nuovo di Mail (§ 4.2): ordini di cancellazione, poi l'archivio solo dopo un saluto vivo.
+  - `suspend fun refresh(): Zone` — Un avviso `state`, `wiped` o `chat` con la zona chiusa: si saluta di nuovo.
+  - `suspend fun sync(): Int` — Ritira e conferma finché c'è (§ 3.2): pagina, transazione (voci, posizione, notifiche da fare), `chat.ack`, notifiche, `chat.alert`. Ridà quante voci ha visto.
+  - `suspend fun send(cid: String, text: String, mid: String = newMid()): Outgoing` — Scrive un messaggio: prima nell'archivio («in attesa»), poi allo Store. Ridà il messaggio con lo stato di adesso.
+  - `suspend fun retry(mid: String): Outgoing` — «Riprova» (o il rinvio a un avviso): **lo stesso `mid`**.
+  - `suspend fun resendPending()` — I messaggi ancora «in attesa» in Mail ripartono, solo se hanno meno di 7 giorni (§ 3.1).
+  - `companion object`
+    - `const val PENDING` — Lo stato di un messaggio che lo Store non ha ancora preso: «in attesa», ed è di Mail.
+    - `const val QUEUED`
+    - `const val WAITING`
+    - `const val NOT_SENT` — «non inviato», con Riprova.
+    - `const val SEVEN_DAYS`
+    - `fun newMid(): String` — Un `mid`: 16 byte da un generatore crittografico, in base64url (§ 1.4).
+
+## `engine-account/account/AccountChat.kt`
+
+- `object AccountChatCapabilities` — F10.17 · Le capacità della Chat sul telefono (M-18; progetto della Chat di Pampa Mail, § 1.3): `chat` è la base, le altre sono le sue figlie. Lo Store le annuncia **solo a chi le ha** nella sua tabella delle app (`AppPolicy`, solo Pampa Mail) e solo se le sa fare; a ogni metodo `chat.*` controlla quella che serve ([forMethod]). Il protocollo resta `1`: sono capacità nuove, e il server non le conosce.
+  - `const val CHAT` — La base: `chat.hello`, `chat.settings`, `chat.contacts`, `chat.pull`, `chat.ack`, `chat.send` e gli altri.
+  - `const val FILES` — `chat.file.*` e i descrittori di file.
+  - `const val GROUPS` — `chat.group.*`.
+  - `const val LIVE` — `chat.typing` e `chat.live` («sta scrivendo», «in linea»).
+  - `const val SEAL` — `chat.seal.*` (le conversazioni sigillate).
+  - `const val BACKUP` — `chat.backup.*` (la copia della Chat, che chiude lo Store).
+  - `val ALL: List<String>`
+  - `const val METHOD_PREFIX` — Come cominciano tutti i metodi della Chat.
+  - `fun forMethod(method: String): String?` — La capacità che serve per il metodo [method], oltre alla base; `null` se non è un metodo della Chat. Un `chat.*` che non si conosce vuole la base: chi non ha la Chat non scopre quali metodi esistono.
+- `interface AccountChatMethods` — F10.17 · Il gestore dei metodi `chat.*` dentro lo Store: lo darà M-20 al provider di `engine-account-host`, come [AccountPeopleMethods] per le persone. [caller] è il pacchetto di chi chiama, preso dal sistema e già controllato: firma, un solo pacchetto per UID, e la capacità che il metodo chiede (`not_allowed` se manca). Il resto (l'account, il sì dell'utente, il numero del permesso) è del gestore.
+  - `val capabilities: Set<String>` — Le capacità che questo Store sa fare ([AccountChatCapabilities.ALL] quando le avrà tutte).
+  - `suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject`
 
 ## `engine-account/account/AccountProtocol.kt`
 
@@ -35,7 +434,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `const val METHOD_SHARE_REPLY`
   - `const val METHOD_SHARE_HIDE`
   - `const val METHOD_DEVICES_SEND`
-  - `val PEOPLE_CAPABILITIES` — Le capacità che uno Store con `engine-people` aggiunge a [CAPABILITIES].
+  - `val PEOPLE_CAPABILITIES` — Le capacità che uno Store con `engine-people` aggiunge a [CAPABILITIES]. Quelle della Chat: [AccountChatCapabilities].
   - `object What` — Cosa può cambiare (il contenuto di `what`).
     - `const val STATE`
     - `const val APPEARANCE`
@@ -98,6 +497,14 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `object AccountJson` — I pezzi del protocollo scritti in JSON, uguali per lo Store e per le app.
   - `fun placeJson(p: Place): JsonObject` — Un luogo come viaggia nel provider: `{ id, name, kind, lat, lon, address? }`.
   - `fun place(o: JsonObject): Place`
+
+## `engine-account/account/AccountStreams.kt`
+
+- `interface AccountStreams` — M-47 · La porta dei flussi, accanto ad [AccountTransport] (contratto della Chat § 1.5, correzione C1): apre in scrittura o in lettura un biglietto `content://` che lo Store ha dato in una risposta (`chat.file.prepare`, `chat.file.open`, `chat.backup.put`, `chat.backup.get`). **Mail non tocca mai un indirizzo**: la facciata `PampaChats` prende il biglietto dalla risposta e le dà un flusso.
+  - `fun openWrite(uri: String): OutputStream` — Il flusso dove scrivere il file in chiaro; lo Store lo cifra mentre arriva. Chiuderlo vuol dire «finito».
+  - `fun openRead(uri: String): InputStream` — Il flusso da cui leggere. Arrivato in fondo, un flusso che lo Store ha chiuso **per un errore** (il sì tolto, un sigillo richiuso, un guasto) lancia `IOException` invece di finire pulito: il file letto è incompleto.
+  - `companion object`
+    - `fun system(context: Context): AccountStreams` — La porta vera: `openFileDescriptor` sul provider dello Store, coi tubi che dicono se l'altro capo è caduto.
 
 ## `engine-account/account/PampaAccount.kt`
 
@@ -281,6 +688,290 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun seal(p: BackupPackage, key: ByteArray, epoch: Int, accountId: String, n: Long): ByteArray` — Chiude [p] per il server: il numero [n] del backup e l'[epoch] della chiave entrano nei dati associati, così il server non può scambiare due backup né rimetterne uno di un'altra app. Oltre [MAX_BYTES] è un errore.
   - `fun epochOf(blob: ByteArray): Int` — L'epoca scritta nella testa di un blob, per scegliere la chiave.
   - `fun open(blob: ByteArray, keyFor: (Int) -> ByteArray?, accountId: String, app: String, n: Long): BackupPackage` — Apre un blob del server: la chiave dell'epoca scritta nella testa ([keyFor]), e gli stessi dati associati. Un backup spostato (altro numero, altra app, altro account) non si apre.
+
+## `engine-account/account/chat/ChatJson.kt`
+
+- `object ChatJson` — M-47 · La codifica JSON del contratto `chat.*` dal lato di Mail (§ 1.5, § 1.6): le richieste che la facciata scrive e le risposte e le voci che legge. Si legge con le regole di § 1.3: **un campo sconosciuto si ignora**, un campo che manca o ha la forma sbagliata fa della risposta una [ChatRefusal.MALFORMED] (della voce, una [ChatItem.Unrecognized]).
+  - `class Malformed(message: String) : Exception(message)` — Una forma che la facciata non capisce: diventa [ChatRefusal.MALFORMED], mai un crash.
+  - `fun item(o: JsonObject): ChatItem` — Una voce di `chat.pull`. Mai un'eccezione: una forma storta o un `kind` nuovo è [ChatItem.Unrecognized].
+  - `fun body(o: JsonObject): ChatMessageBody` — Il corpo di un messaggio per Mail (la colonna «Mail riceve» di § 1.6), dal campo `t`.
+  - `fun ref(o: JsonObject): ChatRef`
+  - `fun refJson(r: ChatRef): JsonObject`
+  - `fun hello(o: JsonObject): ChatHello`
+  - `fun settings(o: JsonObject): ChatSettings`
+  - `fun contacts(o: JsonObject): ChatContactsPage`
+  - `fun page(o: JsonObject): ChatPage`
+  - `fun ack(o: JsonObject): ChatAck`
+  - `fun sendResult(o: JsonObject): ChatSendResult`
+  - `fun attach(o: JsonObject): ChatAttach`
+  - `fun fileUpload(o: JsonObject): ChatFileUpload`
+  - `fun fileDownload(o: JsonObject): ChatFileDownload`
+  - `fun backupUpload(o: JsonObject): ChatBackupUpload`
+  - `fun fileStatus(o: JsonObject): List<ChatFileProgress>`
+  - `fun joins(o: JsonObject): ChatJoinPage`
+  - `fun live(o: JsonObject): ChatLive`
+  - `fun sealOpened(o: JsonObject): ChatSealOpened`
+  - `fun snapshots(o: JsonObject): List<ChatSnapshot>`
+  - `fun capabilities(o: JsonObject): Set<String>` — Le capacità in cima a una risposta (`capabilities`), o nessuna se la risposta non le porta.
+  - `fun helloRequest(contract: IntRange, types: IntRange): JsonObject`
+  - `fun settingsRequest(c: ChatSettingsChange?): JsonObject`
+  - `fun sendRequest(cid: String, mid: String, body: ChatBody): JsonObject`
+  - `fun fileDraftRequest(d: ChatFileDraft): JsonObject`
+  - `fun backupIndexJson(index: ChatBackupIndex): JsonObject`
+
+## `engine-account/account/chat/ChatModel.kt`
+
+- `data class ChatRef(val cid: String, val from: String, val mid: String)` — Il nome completo di un messaggio per Mail (§ 1.4): conversazione, autore e `mid`. [from] è un `pid` oppure [ME] (un mio messaggio). **Un messaggio si riconosce sempre dal riferimento intero, mai dal solo `mid`**: in un gruppo due autori possono usare lo stesso `mid`, e restano due messaggi.
+  - `val mine: Boolean get()`
+  - `companion object`
+    - `const val ME`
+- `sealed interface ChatResult<out T>` — Il risultato di ogni metodo della facciata. Nessun caso è un'eccezione: lo Store che manca è un valore.
+  - `data class Ok<T>(val value: T) : ChatResult<T>`
+  - `data class Refused(val reason: ChatRefusal, val detail: JsonObject = JsonObject(emptyMap())) : ChatResult<Nothing>` — Lo Store ha detto di no, col suo motivo (§ 1.5, «Errori comuni a tutti»). [detail] è la risposta intera.
+    - `val wire: String get()` — Il motivo come l'ha scritto lo Store, anche quando la facciata non lo conosce ([ChatRefusal.OTHER]).
+  - `data object FeatureAbsent : ChatResult<Nothing>` — La funzione non c'è (§ 1.3): lo Store non annuncia la capacità, oppure ha risposto «metodo sconosciuto» in una delle due forme (`{"error": …}` di uno Store di oggi, `unknown_method` da M-20). **Mai** un guasto, **mai** un «no» dell'utente: Mail nasconde la funzione.
+  - `data object Uncertain : ChatResult<Nothing>` — **Esito incerto** (§ 1.5, C2): lo Store ha risposto `unavailable`, oppure la chiamata è fallita senza risposta (`Failed`, anche una risposta troppo grande), anche dopo le ripetizioni con pause crescenti. Una scrittura può essere avvenuta: si ripete la **stessa** chiamata (ogni metodo che scrive si può ripetere senza danni).
+  - `data object StoreAbsent : ChatResult<Nothing>` — «Store assente» (C2): nessuno Store, oppure uno Store con un'altra firma (`Missing`, `Denied`). Mai incerto.
+  - `data object StaleReply : ChatResult<Nothing>` — La risposta portava un numero del permesso `g` diverso da quello che la facciata ha adesso, o nessuno (§ 1.2, regola 5): è vecchia e la facciata la butta. Mail rifà `chat.hello` e poi decide.
+- `fun <T> ChatResult<T>.valueOrNull(): T?` — Il valore, o `null` se il risultato non è [ChatResult.Ok].
+- `enum class ChatRefusal(val wire: String)` — I motivi di un «no» dello Store (§ 1.5), più tre della sola facciata ([STREAM_BROKEN], [MALFORMED], [OTHER]).
+  - `companion object`
+    - `fun of(wire: String?): ChatRefusal`
+- `enum class ChatSignal(val wire: String)` — Gli avvisi `CHANGED` che interessano la Chat (§ 1.7): **un suggerimento, non un ordine**. Si rilegge sempre.
+  - `companion object`
+    - `fun of(wire: String): ChatSignal?`
+- `data class ChatHello(val signedIn: Boolean, val wipes: List<ChatWipe>, val grant: ChatGrant, val account: String? = null, val persona: String? = null, val me: ChatMe? = null, val contract: IntRange? = null, val types: IntRange? = null, val limits: ChatLimits? = null, val push: ChatPush? = null, val storeAlerts: Boolean? = null, val queue: ChatQueueInfo? = null, val otherDevices: Int? = null, val capabilities: Set<String> = emptySet())` — La risposta di `chat.hello` (§ 1.5). Senza il sì ci sono solo [signedIn], [wipes] e [grant].
+  - `val granted: Boolean get()`
+- `data class ChatWipe(val id: String, val account: String, val at: Long)` — Un ordine di cancellazione durevole (§ 4.4, M-48): si esegue **prima** di aprire qualunque archivio.
+- `enum class ChatGrantState(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String?): ChatGrantState?`
+- `data class ChatGrant(val state: ChatGrantState, val g: String?)` — Lo stato del sì dell'utente e il numero del permesso `g` (16 byte a caso, nuovo a ogni cambio, § 1.2).
+- `data class ChatMe(val pid: String, val name: String, val mineral: String?)`
+- `data class ChatLimits(val textChars: Int, val textBytes: Int, val fileBytes: Long, val thumbBytes: Int, val groupMembers: Int, val replyBytes: Int, val pageItems: Int)` — I limiti annunciati in `chat.hello` (§ 1.5): testo, file, anteprima, gruppo, tetto di una risposta, pagine.
+- `enum class ChatPushState(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String?): ChatPushState?`
+- `data class ChatPush(val state: ChatPushState, val why: String? = null)` — La salute del campanello (M-49): con [ChatPushState.DEGRADED] c'è anche il motivo.
+- `data class ChatQueueInfo(val id: String, val pending: Int, val oldestAt: Long?)` — La coda di Mail: il suo nome, quante voci aspettano, e da quando.
+- `data class ChatSettings(val receipts: Boolean, val typing: Boolean, val presence: Boolean, val quiet: Set<String>, val mailAlerts: Boolean?)` — Le impostazioni della Chat che lo Store fa rispettare (§ 1.5, § 3.6, § 5.2).
+- `data class ChatSettingsChange(val receipts: Boolean? = null, val typing: Boolean? = null, val presence: Boolean? = null, val quiet: Set<String>? = null, val mailAlerts: Boolean? = null)` — I valori da cambiare in `chat.settings`: `null` vuol dire «lascia com'è». Scrive lo stato voluto, non un comando.
+- `data class ChatContactsPage(val version: Long, val notModified: Boolean, val people: List<ChatPerson>, val groups: List<ChatGroup>, val requests: Int, val after: String?)` — Una pagina della rubrica per Mail (§ 1.5). [after] non nullo vuol dire «c'è un'altra pagina»: si ridà ad `after`.
+  - `val more: Boolean get()`
+- `data class ChatPerson(val pid: String, val name: String, val initials: String, val mineral: String?, val verified: Boolean, val how: String?, val notice: String?, val blockedByMe: Boolean, val sealed: Boolean)` — Una persona per Mail: nome, minerale, verifica e blocchi. Niente codice `PMP-`, niente casella, niente chiavi.
+- `data class ChatGroup(val cid: String, val name: String, val holder: String?, val admins: List<String>, val members: List<ChatMember>, val rev: Long, val managing: Boolean)` — Un gruppo per Mail. **Provvisorio** (D-75).
+- `data class ChatMember(val pid: String, val name: String, val mineral: String?, val since: Long)`
+- `data class ChatPage(val queue: String, val items: List<ChatItem>, val more: Boolean)` — Una pagina della coda di Mail (§ 1.5): le voci più vecchie non ancora confermate, in ordine di `seq`.
+  - `val lastSeq: Long? get()` — Il `seq` più alto della pagina: è quello da confermare con `chat.ack`.
+- `enum class ChatDeliveryState(val wire: String)` — L'esito di un invio, fino a quello finale (§ 1.6).
+  - `val final: Boolean get()`
+  - `companion object`
+    - `fun of(wire: String?): ChatDeliveryState?`
+- `data class ChatDeliveryCount(val total: Int, val accepted: Int, val waiting: Int, val failed: Int)` — I numeri di un invio a un gruppo: «preso in carico per 27 di 30».
+- `data class ChatQuote(val mid: String, val from: String)` — Una citazione nella forma di Mail: il `mid` e l'autore (`pid` o [ChatRef.ME]). Mai un pezzetto di testo.
+- `sealed interface ChatItem` — Una voce della coda di Mail (§ 1.6). Ogni voce si conferma, anche quelle che Mail non sa usare.
+  - `val seq: Long`
+  - `val cid: String?`
+  - `val at: Long`
+  - `val notify: Boolean` — Lo Store dice se merita una notifica: sa di blocchi e silenzi.
+  - `data class Message(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val from: String, val body: ChatMessageBody, val seed: Long?) : ChatItem` — Un messaggio ricevuto, o scritto da me su un altro mio dispositivo (`from: "me"`). [at] è l'ora di chi scrive.
+    - `val ref: ChatRef get()`
+  - `data class Status(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val mid: String, val state: ChatDeliveryState, val reason: String?, val until: Long?, val to: ChatDeliveryCount?) : ChatItem` — Com'è andato un mio invio. Per i gruppi c'è [to]; per `waiting` e `failed` il motivo.
+  - `data class Receipt(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val by: String, val mids: List<String>) : ChatItem` — Qualcuno ha letto: [mids] sono **miei** messaggi.
+  - `data class Read(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val refs: List<ChatRef>) : ChatItem` — Ho letto io su un altro dispositivo: toglie solo le notifiche dei messaggi che copre.
+  - `data class Group(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val who: String?, val target: String?, val name: String?, val rev: Long?) : ChatItem` — Un fatto di un gruppo. **Provvisorio** (D-75): gli eventi si rivedono con la riscrittura del § 3.8.
+  - `data class Seal(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val event: String, val s: String, val sd: String?) : ChatItem` — Un fatto del sigillo (§ 3.9), col descrittore opaco [sd] da tenere nell'archivio e nel backup.
+  - `data class Notice(override val seq: Long, override val cid: String, override val at: Long, override val notify: Boolean, val what: String) : ChatItem` — Una riga di servizio nella conversazione (`readded`: «Vi siete aggiunti di nuovo»).
+  - `data class Gap(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val causes: List<String>, val fromSeq: Long?, val toSeq: Long?, val from: Long?, val to: Long?, val cids: List<String>, val lost: Int?) : ChatItem` — Qualcosa è andato perso **davvero** (§ 1.6). [lost] solo se lo Store lo sa: mai un numero inventato.
+  - `data class Unknown(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val visible: Boolean, val minStore: String?, val minMail: String?) : ChatItem` — Una cosa che lo Store non sa aprire, o che questa Mail non conosce: si mette da parte e **si conferma**.
+  - `data class Unrecognized(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val kind: String, val raw: JsonObject) : ChatItem` — Una voce che **questa facciata** non sa leggere (un `kind` nuovo, o una forma storta): [raw] è il JSON intero. Come [Unknown], si mette da parte e si conferma: la coda non si ferma (§ 1.3, regola 2).
+- `sealed interface ChatMessageBody` — Il corpo di un messaggio per Mail: la copia ripulita della busta (§ 1.6), un tipo per riga della tabella.
+  - `data class Text(val text: String, val re: ChatQuote?, val seal: String?) : ChatMessageBody` — `messaggio`: testo, citazione, sigillo scelto (al passo 1 solo `k`).
+  - `data class File(val kind: ChatFileKind, val name: String, val mime: String, val size: Long, val sha: String, val exp: Long?, val width: Int?, val height: Int?, val thumb: String?, val durationMs: Long?, val wave: List<Int>?, val text: String?, val re: ChatQuote?, val seal: String?) : ChatMessageBody` — `file`: una foto, una voce o un file. Il file vero si prende con `chat.file.fetch` e `chat.file.open`.
+  - `data class Sealed(val s: String, val k: String, val c: String) : ChatMessageBody` — `sigillato`: la forma chiusa [c], così com'è; si apre con `chat.seal.open` solo col sigillo aperto qui.
+  - `data class Share(val reply: Boolean, val app: String, val label: String, val link: String) : ChatMessageBody` — `condivisione` e `risposta`: la card minima. Il titolo dell'app non passa; il contenuto resta all'app.
+  - `data class GroupInvite(val name: String, val by: String, val invite: String) : ChatMessageBody` — `invito-gruppo`: il nome del gruppo, chi invita, e un [invite] **opaco** da ridare a `chat.group.join`.
+- `data class ChatRing(val seq: Long, val ring: Boolean)` — Il diritto di suonare per una voce (§ 5.2): `true` tocca a Mail; `false` la riserva ha già suonato.
+- `data class ChatAck(val left: Int, val alerts: List<ChatRing>)` — La risposta di `chat.ack`: quante voci restano, e chi suona voce per voce.
+- `enum class ChatAlertOutcome(val wire: String)`
+- `data class ChatAlertResult(val seq: Long, val result: ChatAlertOutcome)`
+- `data class ChatBody(val text: String, val re: ChatQuote? = null, val seal: String? = null)` — Il corpo di un invio, **nella forma di Mail** (§ 1.5, C3): lo Store lo traduce nella forma della busta.
+- `data class ChatSendResult(val state: ChatDeliveryState, val at: Long)` — La risposta di `chat.send`: lo stato di adesso del `mid` (di solito `queued`) e l'ora.
+- `data class ChatAttach(val live: Boolean, val lease: Int)` — La risposta di `chat.attach`: c'è il canale aperto col server? Per quanti secondi vale l'aggancio.
+- `enum class ChatFileKind(val wire: String)`
+  - `companion object`
+    - `fun of(wire: String?): ChatFileKind?`
+- `data class ChatFileDraft(val cid: String, val mid: String, val kind: ChatFileKind, val name: String, val mime: String, val size: Long, val width: Int? = null, val height: Int? = null, val durationMs: Long? = null, val wave: List<Int>? = null, val thumb: String? = null, val text: String? = null, val re: ChatQuote? = null, val seal: String? = null)` — Un file da mandare (§ 3.7): i dati di `chat.file.prepare`.
+- `class ChatTicket internal constructor(internal val uri: String)` — Un biglietto dello Store per un flusso: **opaco**. Mail non vede l'indirizzo: lo dà alla facciata ([PampaChats.write], [PampaChats.read]), che apre il flusso con la porta dei flussi. Vale una volta.
+- `data class ChatFileUpload(val ref: ChatRef, val attempt: String, val ticket: ChatTicket)` — La risposta di `chat.file.prepare`: il riferimento costruito dallo Store, il tentativo e il biglietto per scrivere.
+- `data class ChatFileDownload(val ticket: ChatTicket, val size: Long, val mime: String, val sha: String)` — La risposta di `chat.file.open`: il biglietto per leggere, con lunghezza, tipo e impronta da controllare.
+- `enum class ChatFileState(val wire: String)` — Gli stati di un file (§ 1.5, `chat.file.status`).
+  - `companion object`
+    - `fun of(wire: String?): ChatFileState`
+- `enum class ChatFileCancel(val wire: String)` — La risposta di `chat.file.cancel`.
+- `data class ChatFileProgress(val ref: ChatRef, val state: ChatFileState, val done: Long, val total: Long)`
+- `enum class ChatGroupChange(val wire: String)` — L'esito di un gesto di gestione (**provvisorio**, D-75): proposto al titolare, o già fatto.
+  - `companion object`
+    - `fun of(wire: String?): ChatGroupChange?`
+- `data class ChatJoinRequest(val joinId: String, val name: String, val mineral: String?, val at: Long)`
+- `data class ChatJoinPage(val joins: List<ChatJoinRequest>, val after: String?)`
+- `data class ChatLiveEntry(val cid: String, val pid: String, val until: Long)`
+- `data class ChatLive(val typing: List<ChatLiveEntry>, val online: List<ChatLiveEntry>)` — Chi sta scrivendo e chi è in linea **adesso**, con la scadenza di ogni voce. Sta solo in memoria.
+- `data class ChatSealStart(val s: String, val gem: String, val sd: String)` — La risposta di `chat.seal.begin`: il nome del sigillo, il seme della gemma e il descrittore opaco.
+- `data class ChatSealMatch(val match: Boolean, val gem: String?)` — La risposta di `chat.seal.enter`: la parola è la stessa? Se sì, la gemma, e il sigillo è aperto su questo telefono.
+- `data class ChatSealedItem(val ref: ChatRef, val blob: String)` — Una forma chiusa da aprire, col suo riferimento intero.
+- `data class ChatOpenedItem(val ref: ChatRef, val body: ChatMessageBody)`
+- `data class ChatSealOpened(val items: List<ChatOpenedItem>, val more: Boolean)` — I contenuti aperti, ripuliti come in § 1.6. [more]: altre forme della richiesta aspettano la chiamata dopo.
+- `data class ChatBackupPiece(val name: String, val sha256: String, val size: Long)` — Un pezzo della copia: nome, impronta del contenuto in chiaro, lunghezza.
+- `data class ChatBackupIndex(val pieces: List<ChatBackupPiece>, val tombstones: List<String> = emptyList())` — L'indice di una fotografia (§ 4.3): i pezzi, **compresi quelli ereditati dalla base**, e le cancellazioni volute (lapidi). Un pezzo della base si toglie solo con una lapide.
+- `data class ChatBackupUpload(val attempt: String, val ticket: ChatTicket)`
+- `data class ChatSnapshot(val name: String, val at: Long, val base: String?)` — Una fotografia completa: nome, data, e da quale fotografia parte.
+
+## `engine-account/account/chat/ChatWire.kt`
+
+- `object ChatWire` — M-47 · Il contratto `chat.*` fra Pampa Store e Pampa Mail, come parole sul filo (contratto della Chat, `Pampa mail\docs\fase-7\progetto-canale-chat.md` al commit `fb39f3d`, § 1). Le stesse costanti le usano la facciata ([PampaChats]), il motore finto di `engine-account-testing` e, al passo 2, il gestore vero nello Store (M-20).
+  - `const val HELLO`
+  - `const val SETTINGS`
+  - `const val CONTACTS`
+  - `const val PULL`
+  - `const val ACK`
+  - `const val ALERT`
+  - `const val SEND`
+  - `const val READ`
+  - `const val ATTACH`
+  - `const val DETACH`
+  - `const val WIPE_DONE` — Il metodo comune di tutte le app (M-48): conferma un ordine di cancellazione. `chat.wipe.done` è lo stesso.
+  - `const val CHAT_WIPE_DONE`
+  - `const val FILE_PREPARE`
+  - `const val FILE_COMMIT`
+  - `const val FILE_CANCEL`
+  - `const val FILE_FETCH`
+  - `const val FILE_OPEN`
+  - `const val FILE_DONE`
+  - `const val FILE_STATUS`
+  - `const val GROUP_CREATE` — I gruppi sono **provvisori** (D-75): si rivedono con la riscrittura del § 3.8.
+  - `const val GROUP_INVITE`
+  - `const val GROUP_QR`
+  - `const val GROUP_JOIN`
+  - `const val GROUP_PENDING`
+  - `const val GROUP_APPROVE`
+  - `const val GROUP_REMOVE`
+  - `const val GROUP_ADMIN`
+  - `const val GROUP_HOLDER`
+  - `const val GROUP_RENAME`
+  - `const val GROUP_LEAVE`
+  - `const val TYPING`
+  - `const val LIVE`
+  - `const val SEAL_BEGIN`
+  - `const val SEAL_ENTER`
+  - `const val SEAL_OPEN`
+  - `const val SEAL_FORGET`
+  - `const val SEAL_REMOVE`
+  - `const val BACKUP_PUT`
+  - `const val BACKUP_COMMIT`
+  - `const val BACKUP_LIST`
+  - `const val BACKUP_GET`
+  - `val METHODS: Set<String>` — I metodi `chat.*` del contratto (§ 1.5). Quale capacità serve a ognuno lo dice [AccountChatCapabilities.forMethod] (M-18), la stessa regola del provider dello Store. `wipe.done` non ne chiede: è di tutte le app.
+  - `val WITHOUT_GRANT: Set<String>` — I metodi che non portano `g` (§ 1.2): `chat.hello` dice lo stato del permesso, `wipe.done` vale anche senza account.
+  - `val BIG_CALLS: Set<String>` — Le chiamate grandi (§ 1.5): la facciata ne fa al più una alla volta, per non sommare due risposte nel buffer.
+  - `object Kind` — Le voci della coda (§ 1.6).
+    - `const val MESSAGE`
+    - `const val STATUS`
+    - `const val RECEIPT`
+    - `const val READ`
+    - `const val GROUP`
+    - `const val SEAL`
+    - `const val NOTICE`
+    - `const val GAP`
+    - `const val UNKNOWN`
+    - `val ALL`
+  - `object Body` — I tipi del corpo di un messaggio per Mail (la colonna «Mail riceve» di § 1.6), nel campo `t` di `body`.
+    - `const val TEXT`
+    - `const val FILE`
+    - `const val SEALED`
+    - `const val SHARE`
+    - `const val SHARE_REPLY`
+    - `const val GROUP_INVITE`
+  - `object What` — Le parole nuove dell'avviso `CHANGED` (§ 1.7), accanto a quelle che c'erano (`state`, `wiped`, `keys`, `people`).
+    - `const val CHAT`
+    - `const val LIVE`
+  - `const val REPLY_LIMIT_BYTES` — Il tetto di **ogni** risposta, contata come la conta Android ([replyBytes]): 256 KB. Si legge in kB da mille byte, la lettura più stretta (il contratto dice «una busta da 64 KiB, scritta in UTF-16, dà circa 131 KB»).
+  - `const val ITEM_LIMIT_BYTES` — Il tetto di una voce della coda nella chiamata: 136 KB, il massimo di una busta da 64 KiB in UTF-16 più i campi.
+  - `const val PAGE_ITEMS` — Le voci di una pagina di `chat.pull`, di serie e al più.
+  - `const val MAX_REFS` — Le liste che Mail manda: `chat.read` e `chat.file.status` al più 100 riferimenti, `chat.seal.open` 20 voci.
+  - `const val MAX_SEAL_ITEMS`
+  - `const val TEXT_MAX_CHARS` — Il testo di un messaggio: fino a 8.000 caratteri **e** 16 KB in UTF-8 (§ 2.3).
+  - `const val TEXT_MAX_UTF8`
+  - `const val THUMB_MAX_BYTES` — L'anteprima di una foto: fino a 12 KB (§ 3.7).
+  - `fun parcelBytes(text: String): Int` — I byte che una stringa occupa in una chiamata fra app, come li scrive `Parcel.writeString`: la lunghezza (4 byte), poi ogni carattere UTF-16 in due byte, più il terminatore, arrotondato a 4. Un emoji sono due caratteri UTF-16.
+  - `fun replyBytes(reply: JsonObject): Int` — I byte di una risposta del provider (§ 1.5): il `Bundle` con un testo solo sotto la chiave `json`, come lo scrive `AccountHostProvider`. È **la** funzione che conta: la usano il motore finto e, al passo 2, il gestore vero (M-20). Il conto non dipende dalla piattaforma: è la stessa aritmetica di `Parcel`, provata contro Android al gradino B.
+  - `fun textBytes(json: String): Int` — Come [replyBytes], per un testo JSON già scritto.
+  - `fun itemBytes(item: JsonObject): Int` — I byte di una voce della coda dentro la risposta, contati allo stesso modo (per [ITEM_LIMIT_BYTES]).
+
+## `engine-account/account/chat/PampaChats.kt`
+
+- `data class ChatOptions(val contract: IntRange = 1..1, val types: IntRange = 1..1, val retryDelaysMillis: List<Long> = listOf(500, 1_000, 2_000, 4_000), val sleep: suspend (Long) -> Unit = { delay(it) })` — Come si comporta la facciata: le versioni che Mail sa parlare e le pause fra una ripetizione e l'altra.
+- `class PampaChats(private val client: PampaAccountClient, private val streams: AccountStreams, private val options: ChatOptions = ChatOptions())` — M-47 · **La facciata della Chat**: l'unica porta fra Pampa Mail e la Chat dello Store (contratto della Chat § 1.5, § 7.2). Mail non riceve mai una chiave e non va mai in rete per la Chat: chiede allo Store con i metodi `chat.*`, e lo Store cifra, firma, manda, ritira e apre.
+  - `val signals: SharedFlow<ChatSignal>` — Gli avvisi dello Store che interessano la Chat (§ 1.7). Un avviso è **un suggerimento**: dentro c'è solo una parola, e Mail rilegge sempre (`chat.hello`, `chat.pull`, `chat.contacts`, `chat.live`).
+  - `val capabilities: Set<String> get()` — Le capacità annunciate dall'ultima risposta dello Store (o dalla negoziazione del cliente).
+  - `fun has(capability: String): Boolean` — Lo Store annuncia questa capacità ([AccountChatCapabilities])? Senza, Mail nasconde la funzione (§ 1.3).
+  - `val granted: Boolean get()` — C'è un permesso valido, letto dall'ultimo `chat.hello`? Senza, ogni metodo tranne il saluto risponde `stale_grant`.
+  - `suspend fun hello(): ChatResult<ChatHello>` — Il saluto (§ 1.5): lo stato del permesso e gli ordini di cancellazione, **sempre**; il resto solo col sì. Prende il numero del permesso `g` che le altre chiamate porteranno. Mail lo chiama all'avvio, a ogni avviso `state`, `wiped` o `chat` con la zona chiusa, e dopo ogni [ChatRefusal.STALE_GRANT] o [ChatResult.StaleReply].
+  - `suspend fun settings(change: ChatSettingsChange? = null): ChatResult<ChatSettings>` — Legge le impostazioni ([change] nullo) o scrive lo stato voluto, e ridà i valori che valgono adesso.
+  - `suspend fun contacts(since: Long? = null, after: String? = null): ChatResult<ChatContactsPage>` — La rubrica per Mail, a pagine (§ 1.5). [since]: la versione già letta (risponde `notModified` se non è cambiata); [after]: il segno della pagina dopo, da [ChatContactsPage.after].
+  - `suspend fun pull(max: Int = ChatWire.PAGE_ITEMS): ChatResult<ChatPage>` — Una pagina della coda di Mail (§ 3.2): **sempre le più vecchie non ancora confermate**, uguali finché non le confermi. Mail le scrive nel suo archivio insieme a `queue` e al `seq` più alto, **in una transazione sola**, e solo dopo chiama [ack]. Ogni voce si conferma, anche quelle che Mail non sa usare.
+  - `suspend fun ack(queue: String, upTo: Long): ChatResult<ChatAck>` — Conferma le voci della coda [queue] fino a [upTo] (§ 1.5): solo quelle già consegnate in un `chat.pull`. Nella stessa risposta lo Store dice, voce per voce, se il diritto di suonare è di Mail (§ 5.2). Ripetuto, ridà gli stessi valori. Con un'altra coda: [ChatRefusal.STALE_QUEUE], e non conferma niente.
+  - `suspend fun alert(queue: String, results: List<ChatAlertResult>): ChatResult<Unit>` — Gli esiti delle notifiche, voce per voce (§ 5.2): `shown`, `muted`, `denied`. Per ogni voce vale il primo.
+  - `suspend fun send(cid: String, mid: String, body: ChatBody): ChatResult<ChatSendResult>` — Manda un messaggio (§ 3.1). [mid]: 16 byte a caso in base64url, scelti da Mail e **sempre gli stessi** per lo stesso messaggio: dopo un esito incerto si ripete la stessa chiamata, e dopo `failed` o `partial` la stessa chiamata è **Riprova** (riapre solo le consegne fallite). Lo Store risponde senza aspettare la rete.
+  - `suspend fun read(cid: String, refs: List<ChatRef>): ChatResult<Unit>` — I messaggi letti **adesso** (al più 100 riferimenti): le spunte e la lettura sugli altri miei dispositivi (§ 3.4).
+  - `suspend fun attach(focus: String? = null, leaseSeconds: Int = 60): ChatResult<ChatAttach>` — Tiene aperto il canale mentre la zona è a schermo (§ 3.5): si rinnova ogni 45 secondi circa. [focus] è la conversazione aperta, se c'è.
+  - `suspend fun detach(): ChatResult<Unit>`
+  - `suspend fun wipeDone(id: String): ChatResult<Unit>` — Conferma un ordine di cancellazione (§ 4.4, M-48), **solo dopo** aver cancellato tutto ciò che riguarda il suo account. Non chiede il permesso: vale anche senza account e con un altro account dentro.
+  - `suspend fun prepareFile(draft: ChatFileDraft): ChatResult<ChatFileUpload>` — Prepara un file da mandare (§ 3.7): lo Store costruisce il riferimento, dà un tentativo e un biglietto per scrivere. Ripetuta coi dati uguali ridà lo stesso tentativo finché il biglietto non è usato.
+  - `suspend fun commitFile(ref: ChatRef, attempt: String, size: Long, sha256: String): ChatResult<ChatDeliveryState>` — Conferma il file scritto: lo Store accetta solo se il flusso di quel tentativo è finito e lunghezza e impronta tornano.
+  - `suspend fun cancelFile(ref: ChatRef): ChatResult<ChatFileCancel>`
+  - `suspend fun fetchFile(ref: ChatRef): ChatResult<ChatFileState>` — Fa partire lo scaricamento **fuori dalla chiamata**; lo stato si segue con [fileStatus].
+  - `suspend fun openFile(ref: ChatRef): ChatResult<ChatFileDownload>` — Un biglietto nuovo per leggere un file pronto, con lunghezza e impronta da controllare prima di [fileDone].
+  - `suspend fun fileDone(ref: ChatRef, sha: String): ChatResult<Unit>` — Ho letto tutto e l'impronta torna: lo Store può cancellare la sua copia cifrata.
+  - `suspend fun fileStatus(refs: List<ChatRef>): ChatResult<List<ChatFileProgress>>`
+  - `suspend fun <R> write(ticket: ChatTicket, block: (OutputStream) -> R): ChatResult<R>` — Scrive nel flusso di un biglietto (un file da mandare, un pezzo della copia della Chat). Chiudere vuol dire «finito». Un flusso rotto (il sì tolto, un biglietto già usato o scaduto, un guasto) è [ChatRefusal.STREAM_BROKEN]: si rifà `prepare` (o `put`) per un tentativo nuovo.
+  - `suspend fun <R> read(ticket: ChatTicket, block: (InputStream) -> R): ChatResult<R>` — Legge dal flusso di un biglietto. Un flusso che lo Store chiude per un errore lancia in fondo, e il risultato è [ChatRefusal.STREAM_BROKEN]: il file è incompleto, Mail lo butta e chiede un biglietto nuovo.
+  - `suspend fun groupCreate(op: String, name: String): ChatResult<String>` — **Provvisorio** (D-75). Crea un gruppo; [op] è il nome del gesto, scelto da Mail: ripetuto, non crea un secondo gruppo.
+  - `suspend fun groupInvite(cid: String, pids: List<String>): ChatResult<Unit>` — **Provvisorio**. Invita dei contatti: parte un invito nella conversazione a due con ciascuno.
+  - `suspend fun groupQr(cid: String): ChatResult<String>` — **Provvisorio**. Il testo del QR del gruppo, valido 24 ore.
+  - `suspend fun groupJoin(qr: String? = null, invite: String? = null): ChatResult<Unit>` — **Provvisorio**. Chiede di entrare, col testo di un QR o con l'[invite] opaco di un invito ricevuto.
+  - `suspend fun groupPending(cid: String, after: String? = null): ChatResult<ChatJoinPage>` — **Provvisorio**. Chi ha chiesto di entrare, a pagine.
+  - `suspend fun groupApprove(cid: String, op: String, joinIds: List<String>): ChatResult<ChatGroupChange>` — **Provvisorio**. Ogni gesto di gestione è una proposta con un nome [op]: ripetuta, non si fa due volte.
+  - `suspend fun groupRemove(cid: String, op: String, pids: List<String>): ChatResult<ChatGroupChange>`
+  - `suspend fun groupAdmin(cid: String, op: String, pid: String, on: Boolean): ChatResult<ChatGroupChange>`
+  - `suspend fun groupHolder(cid: String, op: String, pid: String): ChatResult<ChatGroupChange>`
+  - `suspend fun groupRename(cid: String, op: String, name: String): ChatResult<ChatGroupChange>`
+  - `suspend fun groupLeave(cid: String): ChatResult<Unit>`
+  - `suspend fun typing(cid: String, on: Boolean): ChatResult<Unit>` — Sto scrivendo in [cid] (o ho smesso). Vale solo con la zona agganciata e quella conversazione a fuoco (§ 3.6).
+  - `suspend fun live(): ChatResult<ChatLive>` — Chi sta scrivendo e chi è in linea **adesso**: cose che stanno solo in memoria nello Store.
+  - `suspend fun sealBegin(cid: String, word: String): ChatResult<ChatSealStart>` — Comincia il rito della parola (§ 3.9). Mail passa la parola allo Store e **la dimentica**: non la scrive in nessun log, e nemmeno la facciata.
+  - `suspend fun sealEnter(cid: String, s: String, word: String, sd: String? = null): ChatResult<ChatSealMatch>` — Prova la parola per il sigillo [s]. [sd]: il descrittore che Mail tiene (dalla voce `seal` o dal backup), quando questo telefono non ha i dati del sigillo (dopo un ripristino). Con `match` il sigillo è aperto su questo telefono.
+  - `suspend fun sealOpen(cid: String, s: String, items: List<ChatSealedItem>): ChatResult<ChatSealOpened>` — Apre forme chiuse del sigillo [s] (al più 20), col sigillo aperto su questo telefono; se no `needs_word`.
+  - `suspend fun sealForget(cid: String): ChatResult<Unit>` — «Richiudi su questo telefono»: lo Store dimentica la chiave del sigillo; Mail cancella ciò che aveva aperto.
+  - `suspend fun sealRemove(cid: String): ChatResult<Unit>` — «Togli il sigillo» (o annulla una proposta), per tutti e due.
+  - `suspend fun backupPut(piece: String, size: Long, sha256: String): ChatResult<ChatBackupUpload>` — Un biglietto per scrivere un pezzo della copia, in chiaro: lo chiude lo Store, con una chiave che Mail non vede.
+  - `suspend fun backupCommit(index: ChatBackupIndex, base: String?): ChatResult<String>` — Pubblica una fotografia (§ 4.3): l'indice coi pezzi, **compresi quelli della base**. [base] è la fotografia da cui si parte (`null` solo se non ce n'è nessuna): se nel frattempo ne è nata una più nuova, [ChatRefusal.STALE_BASE].
+  - `suspend fun backupList(): ChatResult<List<ChatSnapshot>>`
+  - `suspend fun backupGet(snapshot: String, piece: String? = null): ChatResult<ChatTicket>` — Un biglietto per leggere un pezzo di una fotografia, o il suo indice se [piece] è nullo.
+  - `suspend fun raw(method: String, request: JsonObject): ChatResult<JsonObject>` — Una chiamata `chat.*` scritta a mano, con le stesse regole di tutte le altre (il permesso `g`, le ripetizioni, la capacità, una chiamata grande alla volta): ridà la risposta intera. Serve alle prove del contratto (un campo che lo Store non conosce, § 1.3 regola 2) e a provare un metodo nuovo prima che la facciata lo conosca.
+  - `companion object`
+    - `fun of(context: Context): PampaChats` — La facciata di questo processo, sopra il cliente dell'account ([PampaAccount]) e la porta dei flussi vera.
+
+## `engine-account/account/crypto/PampaChatIds.kt`
+
+- `object PampaChatIds` — Formule v1 degli identificativi Chat (M-46), condivise con il banco JVM. Lo Store custodisce il segreto e consegna all'app solo gli identificativi. Le etichette e l'ordine dei byte sono fissati dal vettore M-46.
+  - `const val SEAL_DESCRIPTOR` — Etichetta della chiave dei descrittori dei sigilli.
+  - `fun deriveSecret(privateRoot: ByteArray): ByteArray` — Dal seme privato Ed25519 della persona, 32 byte in HKDF-SHA256.
+  - `fun pid(secret: ByteArray, publicRoot: ByteArray): String` — Identificativo di una persona, dalla sua radice pubblica verificata.
+  - `fun directCid(secret: ByteArray, publicRoot: ByteArray): String` — Identificativo della chat a due, dalla radice pubblica verificata dell'altra persona.
+  - `fun groupCid(secret: ByteArray, groupId: String): String` — Identificativo della chat di gruppo, dall'id del gruppo (16 byte in base64url canonica).
+  - `fun persona(secret: ByteArray): String` — Identificativo del profilo locale, che cambia con «Ricomincia».
+  - `fun serviceKey(secret: ByteArray, label: String): ByteArray` — Chiave di servizio di 32 byte. Assegnare un'etichetta fissa distinta a ogni servizio dello Store.
 
 ## `engine-account/account/crypto/PampaCrypto.kt`
 

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- Nessun permesso: RECORD_AUDIO arriva con engine-ai, e l'overlay lo chiede a runtime solo
-       quando l'utente tocca il microfono. -->
+  <!-- Nessun permesso, nemmeno RECORD_AUDIO (F8.40, M-14): il microfono c'e' solo se l'app passa `onVoice`, e chi usa
+       la voce dichiara il permesso nel suo manifest. L'overlay e il campo lo chiedono a runtime solo al tocco del
+       microfono; senza la riga nel manifest dell'app Android lo nega subito, senza chiedere. -->
 
   <!-- R4 · La riga di stato di PampAI (`FluidAssistantStatusRow`) mostra l'icona dell'app di cui PampAI usa gli
        strumenti: «Leggo il meteo» con l'icona di Fluid Weather. Per leggerla l'app che chiede deve vedere quelle app

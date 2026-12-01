@@ -1,0 +1,57 @@
+{
+  "method": "chat.seal.open",
+  "capability": "chat.seal",
+  "request": {
+    "cid": "5U6inPxrvmon20JdGCJlcw",
+    "s": "WKIQ1XHwXtQqO8wFFIG-lA",
+    "items": [
+      {
+        "ref": {
+          "cid": "5U6inPxrvmon20JdGCJlcw",
+          "from": "Nlq584O-hAcmEGeFPrDmJQ",
+          "mid": "OCav8o0u825l6OgNop9l-w"
+        },
+        "blob": "Zm9ybWEgY2hpdXNhIGRlbCBjb250ZW51dG8gc2lnaWxsYXRv"
+      }
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "items": [
+      {
+        "ref": {
+          "cid": "5U6inPxrvmon20JdGCJlcw",
+          "from": "Nlq584O-hAcmEGeFPrDmJQ",
+          "mid": "OCav8o0u825l6OgNop9l-w"
+        },
+        "body": {
+          "t": "messaggio",
+          "text": "Solo per noi due"
+        }
+      }
+    ],
+    "more": false,
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

@@ -89,10 +89,17 @@
     "dev.pampa.mail": {
       "name": "Pampa Mail",
       "audiences": {
-        "persone": [
-          "persone"
-        ],
         "sync": [
+          "sync.backup"
+        ]
+      },
+      "googleServices": []
+    },
+    "dev.pampa.archive": {
+      "name": "Pampa Archive",
+      "audiences": {
+        "sync": [
+          "sync.data",
           "sync.backup"
         ]
       },

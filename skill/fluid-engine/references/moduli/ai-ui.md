@@ -50,7 +50,7 @@ Cosa sta altrove: l'orchestratore, gli stati, i provider, le chiavi e le imposta
 - **Opt-in.** `tools/engine-install.ps1 -Modules engine-ai-ui` (porta con se' `engine-ui`, `engine-ai` ed `engine-foundation`); le app che non lo chiedono non cambiano.
 - **Dipendenze** (`engine-ai-ui/build.gradle`): `api project(':engine-ui')` e `api project(':engine-ai')`. Sono `api` perche' le firme pubbliche parlano `AssistantState`, `ProviderId`,
   `GlassBackdropState`: un'app che include il modulo le usa senza ridichiararle.
-- **Nessun permesso proprio** (il manifest e' vuoto): `RECORD_AUDIO` arriva con `engine-ai`, e la UI lo chiede a runtime **solo** quando l'utente tocca il microfono.
+- **Nessun permesso proprio** (il manifest e' vuoto), e dalla F8.40 nemmeno `RECORD_AUDIO` da `engine-ai`: lo dichiara nel suo manifest l'app che usa la voce (quella che passa `onVoice`). La UI lo chiede a runtime **solo** quando l'utente tocca il microfono; senza la riga nel manifest Android lo nega subito.
 - **Richiede**, intorno: un `FluidTheme`, un `GlassBackdropState` della pagina, e un **host dei modali alla radice** (`FluidGlassModalHost`): il picker dei modelli e il foglio «Dettagli» ci passano e,
   senza, **non si aprono e non danno errore**.
 - **Struttura** (`dev.antigravity.fluidengine.aiui`): `overlay/`, `halo/`, `chat/`, `markdown/` (solo `FluidAssistantMarkdownOptions`), `settings/`, `strings/`, `memory/` (la card e la pagina della memoria, F9.3 e F9.3b: [ai-memory.md](ai-memory.md)), `aria/` (la Perla, F9.15: [ai-ui-perla.md](ai-ui-perla.md)), piu' `FluidAiUiDemo`.

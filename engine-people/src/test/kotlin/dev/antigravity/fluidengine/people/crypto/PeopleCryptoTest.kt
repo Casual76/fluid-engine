@@ -261,7 +261,7 @@ class PeopleCryptoTest {
       "wordsResponderNonce" to PeopleLabels.WORDS_RESPONDER_NONCE, "qrProof" to PersonQr.QR_PROOF,
       "nearbyName" to PeopleLabels.NEARBY_NAME, "nearbyAuth" to PeopleLabels.NEARBY_AUTH, "nearbyRune" to PeopleLabels.NEARBY_RUNE,
       "nearbyChat" to PeopleLabels.NEARBY_CHAT, "nearbyKey" to PeopleLabels.NEARBY_KEY, "nearbyMaterial" to PeopleLabels.NEARBY_MATERIAL,
-      "spaceAad" to PeopleLabels.SPACE_AAD, "spaceSig" to PeopleLabels.SPACE_SIG,
+      "spaceAad" to PeopleLabels.SPACE_AAD, "spaceSig" to PeopleLabels.SPACE_SIG, "groupSig" to PeopleLabels.GROUP_SIG,
     )
     assertEquals("ogni etichetta del contratto ha la sua copia", labels.keys, ours.keys)
     for ((k, v) in ours) assertEquals(k, (labels[k] as JsonPrimitive).content, v)

@@ -28,7 +28,7 @@ import dev.antigravity.fluidengine.ui.page.FluidPageHost
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 
 /**
- * «Barre in basso, ricerca e schede»: tutto F4B in una pagina, in quattro capitoli.
+ * «Barre in basso, ricerca e schede»: tutto F4B in una pagina, in quattro capitoli, piu' il tasto fermo di F8.39.
  *
  * 1. **Barra in basso e capsula.** Le azioni della pagina stanno in basso, sul piano dell'host: fra «Raccolta» e
  *    «Foto» il più resta fermo e gli altri entrano ed escono; il più si stacca dal gruppo e ci torna; la capsula
@@ -39,6 +39,8 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
  *    scheda prominente.
  * 4. **Tab bar in alto e barra laterale**: apre «Navigazione adattiva», che sta da sola perché vuole la finestra
  *    intera ([TabletNavigationPage]).
+ * 5. **Tasto azione fermo** ([PinnedActionStage], F8.39): «Scrivi» al bordo finale, fermo a barra aperta e
+ *    ripiegata, accanto al tasto di sempre per il confronto.
  *
  * Il vetro in basso e le sue coordinate appartengono all'host. Le righe del primo capitolo e quella della ricerca in
  * basso hanno le frasi che le riprese di F4B.1 e F4B.2 toccano: non vanno cambiate senza cambiare quelle.
@@ -126,6 +128,11 @@ internal fun BottomBarPage(onClose: () -> Unit) {
           FluidListRow(title = "Apri la navigazione adattiva", subtitle = "«Atlante cromatico», a finestra intera",
             onClick = { openPage?.invoke(GalleryPage.TabletNavigation) })
         }
+        // F8.39 (M-04 di Pampa Mail): in fondo, per non spostare i capitoli che le prove e le riprese cercano.
+        item(key = "capitolo-tasto-fermo") {
+          Chapter("Tasto azione fermo", "«Scrivi» resta nello stesso posto e alla stessa taglia a barra aperta e ripiegata.")
+        }
+        item(key = "tasto-fermo") { PinnedActionStage() }
       }
     }
   }

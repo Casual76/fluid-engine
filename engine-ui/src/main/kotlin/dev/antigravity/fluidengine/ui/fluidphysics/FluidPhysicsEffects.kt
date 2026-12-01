@@ -844,6 +844,9 @@ internal class PhysicsLiquidRecipes {
 
   /** La ricetta dell'altro lato quando il lato è a metà (F2.3b, `glassRecipe(scratch)`). */
   val side = GlassRecipe()
+
+  /** R6-C3d · La ricetta senza misura mentre una prima lettura tardiva entra (`glassRecipe(firstReading)`): nasce quando serve. */
+  var firstReading: GlassRecipe? = null
 }
 
 private val NeutralPlaneFilm = GlassTint(Color.Transparent, Color.Transparent, Color.Transparent, GlassTintMode.Neutral)
@@ -950,6 +953,11 @@ internal fun physicsLiquidRecipe(
       scratch = scratch.side,
       accessibility = accessibility,
       filmCeiling = of.darkCeiling,
+      firstReading = if (adaptive != null && adaptive.measured && adaptive.measureShare < 1f) {
+        scratch.firstReading ?: GlassRecipe().also { scratch.firstReading = it }
+      } else {
+        null
+      },
     )
   }
   val recipe = fill(tint, scratch.to)

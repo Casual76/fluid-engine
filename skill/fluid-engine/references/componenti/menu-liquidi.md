@@ -71,6 +71,7 @@ data class FluidContextAction(
   val subtitle: String? = null,        // seconda riga, più piccola e più tenue
   val children: List<FluidContextAction> = emptyList(), // sottomenu, un livello
   val keepsMenuOpen: Boolean = false,  // la scelta non chiude il menu
+  val leading: FluidContextLeading? = null, // segno a inizio riga: icona o pallino di colore (F8.40)
   val onClick: () -> Unit,
 ) {
   // La firma della 3.x, sette argomenti: la chiamata per posizione resta valida.
@@ -106,6 +107,18 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
 - **`keepsMenuOpen`**: la scelta fa `Tap` e chiama `onClick`, e il menu resta com'è. Perché la voce mostri lo stato nuovo (la spunta
   di un interruttore) il menu va scritto con `FluidMenuActions { … }`, il cui contenuto si rilegge a ogni ridisegno: una
   `listOf(…)` resta la fotografia dell'apertura.
+- **`leading`** (F8.40, richiesta M-06 di Pampa Mail) è il segno a inizio riga: `FluidContextLeading.Dot(color)`, un
+  pallino pieno da 12 dp (il colore di un account nel menu dell'avatar, di un'etichetta, di un calendario), oppure
+  `FluidContextLeading.Icon(icon, tint)`, un'icona nell'inchiostro della voce o nel `tint` dato. Sta nella colonna da
+  22 dp a 16 dp dal bordo, 12 dp prima dell'etichetta; se una riga del livello ce l'ha, la colonna c'è per tutte e le
+  etichette restano allineate (come in iOS); per la voce più lunga il pannello conta 34 dp in più, fino al tetto di
+  sempre. Una voce spenta lo attenua con sé.
+  `icon` resta a destra. Nelle tessere della fila in cima non si disegna. TalkBack non lo legge: il nome lo dice
+  l'etichetta, e il colore da solo non basta mai. `onClick` diventa l'undicesimo componente della data class.
+
+  ```kotlin
+  FluidContextAction("mario@pampa.dev", leading = FluidContextLeading.Dot(account.color)) { switchTo(account) }
+  ```
 - **`destructive`** è un colore, non una conferma: l'azione parte alla scelta. Per una cosa che non si disfa, la voce apre un
   `FluidConfirmSheet` o un `FluidAlert`.
 - L'etichetta sta su una riga sola, con i puntini oltre il tetto della larghezza (vedi «Il pannello»).
@@ -629,13 +642,26 @@ Box(
 - **L'ancora registra solo mentre un dito è giù.** `fluidContextMenuAnchor` osserva il tocco nel passaggio *Initial* senza consumare
   niente, e dipinge l'elemento in un `GraphicsLayer` fra il tocco e il rilascio: a riposo una lista di ancore non costa nulla. Mentre
   il dito è giù l'elemento si gonfia del 2% e accende la luce dei controlli di vetro (con il movimento ridotto non si gonfia).
-- **Il sollevamento è continuo.** Al click lungo la card parte dalla scala che l'elemento ha **sotto il dito** (`fluidLiftStartFraction`:
+- **Il gesto preso da un antenato spegne la luce** (4.0, F8.39, richiesta M-03 di Pampa Mail). Quando la lista attorno prende il
+  dito per scorrere (o un gesto di lato, o un secondo dito) prima che il menu si apra, l'ancora lo vede nel passaggio *Final* e
+  luce e gonfiore si spengono subito, col dito ancora giù; fino al rilascio l'elemento non si registra più. Vale per ogni ancora:
+  dentro `FluidListGroup`, dentro `fluidGroupedItems` (la riga di Mail) e da sola. Prima la luce guardava il consumo solo nel
+  passaggio *Main*, dove la riga arriva prima della lista, e restava accesa con la riga gonfia finché il dito era giù (il gruppo
+  liberava solo il ritaglio dei suoi angoli). A menu aperto il dito è del menu e niente cambia.- **Il sollevamento è continuo.** Al click lungo la card parte dalla scala che l'elemento ha **sotto il dito** (`fluidLiftStartFraction`:
   la riga gonfiata e la card sono lo stesso rettangolo) e cresce al 3% **attorno al centro** (`fluidLiftedFrame`) con la molla del
   menu, oltrepasso compreso. La partenza resta ferma per tutta l'andata e torna viva al ritorno: a dito alzato la card finisce
   esattamente sull'elemento a riposo, che ricompare nella pagina nello stesso fotogramma. L'immagine **segue la sagoma del vetro**
   (`fluidLiftContentMap`: centrata, una scala sola, il minore dei due rapporti dei lati). Aperto, l'elemento non si disegna più nel suo
   posto (lo spazio resta riservato) e torna alla pagina **solo a uscita finita**.
-- **Lo sfondo** (scelta di Alessio: «scurito con una sfocatura leggera») ha un livello suo, più scuro di quello dei menu dal tasto. Tre
+- **Un'azione che toglie l'elemento** (archivia, elimina: l'app lo toglie dalla lista nel suo `onClick`) non lascia un buco né
+  un salto (4.0, F8.39, richiesta M-03 di Pampa Mail). In una lista con l'animazione degli elementi (`fluidGroupedItems`,
+  `animateItem`) le righe sotto salgono con la loro molla mentre il menu si chiude; quando l'elemento esce dalla composizione
+  con il menu ancora in scena o in uscita, la voce **si ritira** (`retire`, come un avviso): il menu e il velo finiscono la loro
+  uscita, la card **si dissolve dov'è** in 180 ms (`FluidContextOrphanFadeMillis`; non c'è più una riga su cui posarsi) e
+  l'immagine registrata resta viva finché lei la mostra. Prima la voce si toglieva dall'host nel fotogramma in cui l'elemento
+  usciva, e menu, velo e card sparivano di colpo a metà uscita. Niente da cambiare nell'app; vale anche quando l'elemento esce
+  per un'altra ragione (una pagina che cambia). Se l'app toglie l'elemento più tardi, a menu chiuso, la riga è già tornata e la
+  lista la porta via con la sua animazione.- **Lo sfondo** (scelta di Alessio: «scurito con una sfocatura leggera») ha un livello suo, più scuro di quello dei menu dal tasto. Tre
   candidati: **A** 18% / 30% di nero (chiaro / scuro), sfocatura 3,75 dp; **B** 24% / 38%, 5 dp; **C** 32% / 48%, 6,5 dp. Di serie
   **C**, scelto sulle catture S10a. Nessuno passa i 7 dp di sfocatura: oltre ~8 dp uno scrim a tutto schermo
   trasmette la media della pagina. La pellicola della finestra del menu porta lo stesso nero, perché campiona la pagina cruda: un
@@ -972,6 +998,10 @@ Puri, in `engine-ui` (JVM):
   il vetro che dietro un'anteprima personalizzata non traspare: sotto l'11% nello scambio, sotto il 5% con la tessera davanti), i
   tre livelli dello sfondo (più scuri dei menu, in ordine, sotto il tetto della sfocatura), la manopola `ctxscrim`.
 - `DropPlanTest`: con la molla vera del menu, nei fotogrammi oltre l'1 a goccia non posata il ritaglio c'è e sta dentro la goccia.
+- `F8p39ContextMenuMailTest` (galleria, F8.39): lo scorrimento che spegne luce e gonfiore col dito ancora giù, dentro
+  `fluidGroupedItems` e dentro `FluidListGroup`; «Archivia» che toglie la riga mentre il menu si chiude (la riga sotto sale con la
+  molla della lista, il menu finisce la sua uscita, nessuna voce resta nell'host), col vetro liquido e con quello di prima. Rosse
+  sulla base `155c65b`.
 - Le correzioni dopo S4f: `AltroNascitaPassoLungoTest` (la nascita vera di «Altro» sui fotogrammi del Tab S9, col passo lungo
   iniziale: prima e dopo l'orologio costante), `GruppoRitornoIconeTest` (le icone del gruppo al ritorno da fermo e nell'annullo:
   mai fuori dal vetro), `IndietroPredittivoMenuTest` (il vetro che segue il gesto, il congedo dalla sagoma tirata, il gesto

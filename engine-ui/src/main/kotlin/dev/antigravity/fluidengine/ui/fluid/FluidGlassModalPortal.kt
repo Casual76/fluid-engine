@@ -93,6 +93,9 @@ enum class FluidGlassModalPresentation {
  * compila come prima (per posizione no: il settimo e' [subtitle]); `component7` e' [subtitle] e [onClick] e'
  * `component10`, quindi una destrutturazione a sette non e' piu' l'azione; `equals` e `hashCode` contano anche i
  * tre campi nuovi, e due voci uguali in tutto il resto ma con figli diversi sono diverse.
+ *
+ * F8.40 (M-06, Pampa Mail): [leading], il segno a inizio riga, sta anch'esso prima di [onClick]. [onClick] diventa
+ * `component11` (il decimo e' [leading]); le chiamate per nome, a sette per posizione e con la lambda in coda restano.
  */
 @Immutable
 data class FluidContextAction(
@@ -130,6 +133,13 @@ data class FluidContextAction(
    * stato nuovo il menu va dichiarato con [FluidMenuActions] e un contenuto che legge quello stato.
    */
   val keepsMenuOpen: Boolean = false,
+  /**
+   * Il segno a inizio riga (4.0, F8.40, richiesta M-06 di Pampa Mail): un'icona o un pallino di colore prima
+   * dell'etichetta, per esempio il colore di un account nel menu dell'avatar. Se una voce del menu ce l'ha, la
+   * colonna c'e' per tutte, cosi' le etichette restano allineate, come nei menu di iOS. [icon] resta a destra.
+   * Nelle tessere della fila in cima non si disegna. Null: niente segno, la riga di sempre.
+   */
+  val leading: FluidContextLeading? = null,
   val onClick: () -> Unit,
 ) {
   /**
@@ -157,6 +167,25 @@ data class FluidContextAction(
     keepsMenuOpen = false,
     onClick = onClick,
   )
+}
+
+/**
+ * Il segno a inizio riga di una voce di menu ([FluidContextAction.leading], 4.0, F8.40): sta nella colonna da 22 dp
+ * delle icone delle voci, a 16 dp dal bordo e a 12 dall'etichetta. In una voce spenta si attenua con lei.
+ */
+@Immutable
+sealed interface FluidContextLeading {
+  /**
+   * Un'icona. Di serie ha l'inchiostro della voce (il rosso di una voce distruttiva); [tint] la colora, per un'icona
+   * che porta un colore suo (la cartella di un colore scelto).
+   */
+  data class Icon(val icon: ImageVector, val tint: Color = Color.Unspecified) : FluidContextLeading
+
+  /**
+   * Un pallino pieno da 12 dp del colore dato: il colore e' un dato (l'account, l'etichetta, il calendario), non un tono
+   * dell'engine. Non dice niente a TalkBack: il nome lo dice gia' l'etichetta, e il colore da solo non basta mai.
+   */
+  data class Dot(val color: Color) : FluidContextLeading
 }
 
 /**

@@ -14,6 +14,8 @@ La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui
 | ho bisogno di… | uso |
 |---|---|
 | chiamare Aria da una pagina o da un visore | `FluidAskAria` nella `Box` sopra la pagina + `rememberFluidAskAriaState()` |
+| chiamarla **dentro un visore** (F9.17) | `FluidAskAria` nello slot `overlay` di `FluidFileViewer`, la goccia in un `item` della sua barra (sotto, «Nel visore») |
+| dire che qui Aria **non si può chiamare**, e perché (PampAI manca, la cartella sicura, «Non sei a casa») | `FluidAskAriaUnavailable(riga, azione)` al posto della goccia (sotto, «La goccia spenta») |
 | dire dove sta la goccia quando è chiusa | `FluidAskAriaHome(state)` dove voglio: fra le azioni della barra, in un angolo, fra i tasti di un visore |
 | la goccia dentro un tasto mio | `FluidAskAriaHomeMark(state)` nel mio tasto, che chiama `state.onHome()` |
 | rimpicciolire Aria quando si usa la pagina | `Modifier.fluidAskAriaPage(state)` sul contenuto, o `state.onPageInteraction()` (per esempio allo scorrere) |
@@ -61,7 +63,15 @@ fun BoxScope.FluidAskAria(
 
 @Composable
 fun FluidAskAriaHome(state: FluidAskAriaState, modifier: Modifier = Modifier, backdrop: GlassBackdropState = currentGlassBackdrop(),
-  size: Dp = 44.dp, markSize: Dp = 24.dp, onLongPress: (() -> Unit)? = null, …)
+  size: Dp = 44.dp, markSize: Dp = 24.dp, onLongPress: (() -> Unit)? = null, …,
+  unavailable: FluidAskAriaUnavailable? = null)                    // F9.17: spenta, con la riga e l'azione
+
+@Composable
+fun FluidAskAriaHomeMark(state: FluidAskAriaState, size: Dp = 24.dp, level: () -> Float = …, announce: Boolean = true,
+  unavailable: FluidAskAriaUnavailable? = null)                    // la Perla da sola, in un tasto dell'app
+
+// F9.17: Aria qui non si può chiamare. Una riga e, se c'è qualcosa da fare, un'azione; le parole le dà l'app.
+class FluidAskAriaUnavailable(val note: String, val actionLabel: String? = null, val onAction: (() -> Unit)? = null)
 
 data class FluidAskAriaRequest(val id: String, val text: String)   // l'identificatore lo dà la superficie
 
@@ -183,6 +193,66 @@ Finché `recovering` è vero un `turn` null non vuol dire «nessuna domanda»: l
 righe), la goccia aspetta sopra il campo, e quando la risposta torna è dove la si era lasciata, senza cenno e senza
 ripartire. Solo quando `recovering` torna falso con `turn` ancora null la superficie torna al campo. Una rotazione
 semplice (il ViewModel sopravvive) non passa nemmeno da qui: la domanda c'è già al primo fotogramma.
+
+### Nel visore (F9.17)
+
+Nel visore la superficie sta nello slot `overlay` di `FluidFileViewer`, che le dà il fondale (il file) e il posto: il
+campo sopra la capsula in basso, fermo anche quando le barre si nascondono. La goccia sta in un tasto della barra del
+visore (`item` della barra, con `FluidAskAriaHomeMark` dentro). Vale nel foglio e a tutto schermo.
+
+```kotlin
+val aria = rememberFluidAskAriaState()
+FluidFileViewer(
+  count = files.count, content = files::content, onPageChange = { pagina = it }, onDismissRequest = { aperto = null },
+  toolbar = {
+    item("aria", "Chiedi ad Aria", onClick = { aria.onHome() }) { FluidAskAriaHomeMark(aria, announce = false, unavailable = spenta) }
+  },
+  overlay = { vetro ->
+    // La domanda è del file in vista: sfogliando verso un altro file la superficie mostra la sua, o niente.
+    FluidAskAria(state = aria, turn = sessione(pagina).turn, backdrop = vetro, onSend = { sessione(pagina).ask(it) })
+  },
+)
+```
+
+- **Non serve `fluidAskAriaPage`**: nello slot la superficie sente da sé il dito che torna al file (un tocco, uno
+  scorrimento, lo sfoglio verso un altro file) e si rimpicciolisce. Quel tocco non nasconde le barre del visore.
+- **L'indietro**: prima Aria (si rimpicciolisce), poi lo strumento attivo, poi il visore. Non c'è niente da scrivere.
+- **Uno strumento del visore** che si apre fa rientrare Aria nella goccia.
+- Il resto è come in una pagina: la domanda fuori dal visore (un ViewModel, una sessione per file), `recovering` mentre
+  la si ricollega.
+
+Il visore è in [../componenti/visori.md](../componenti/visori.md), «Sopra il file».
+
+### La goccia spenta (F9.17)
+
+Quando Aria qui non si può chiamare, la goccia **resta al suo posto, spenta** (attenuata, non nascosta: la scelta di
+Alessio del 26/11/2026 per il tasto di F9.1b). Un tocco non apre il campo: mostra **una riga e, se c'è qualcosa da fare,
+un'azione**, dove sarebbe comparso il campo. Un altro tocco, un tocco sulla pagina o l'indietro le tolgono.
+
+```kotlin
+// Le parole vengono da engine-ai-bridge: il tasto del file (o AiAssistEntry.of(status) per una pagina).
+val entry = AiAssistFileEntry.of(status, plan)             // spento: note = «PampAI non c'è», actionLabel = «Installa PampAI»
+val spenta = if (entry.enabled) null else FluidAskAriaUnavailable(
+  note = entry.note ?: "Aria non è disponibile",
+  actionLabel = entry.actionLabel,
+  onAction = entry.action?.let { azione -> { when (azione) {
+    AiAssistEntry.ActionInstall, AiAssistEntry.ActionUpdate -> client.installIntent()?.let(context::startActivity)
+    AiAssistEntry.ActionOpen -> client.openIntent()?.let(context::startActivity)
+  } } },
+)
+FluidAskAriaHome(aria, unavailable = spenta)               // o FluidAskAriaHomeMark(aria, unavailable = spenta) in un tasto mio
+```
+
+- **Le parole sono dell'app**, quasi sempre quelle di `AiAssistEntry`: «PampAI non c'è» e «Installa PampAI», «PampAI va
+  aggiornata» e «Aggiorna PampAI», «Aria non legge i file della cartella sicura» (senza azione). Una riga sua, come «Non
+  sei a casa», ha la stessa forma. La regola è quella di Aria: **PampAI è l'app, Aria l'assistente**.
+- **Finché è spenta non parte niente**: il campo non si apre (nemmeno con `openField()`), la tastiera non sale, la
+  finestra non cambia modo e nessun `onSend` arriva all'app. Col file della cartella sicura è la garanzia che serve.
+- **Diventata spenta mentre era aperta** (si è sfogliato verso un file che Aria non può leggere) la superficie rientra
+  nella goccia da sola.
+- La riga la disegna `FluidAskAria`: la superficie va montata anche quando Aria è spenta.
+- TalkBack: il tasto dice la ragione come stato («Chiedi ad Aria, PampAI non c'è») e l'azione del tocco è «Mostra
+  perché»; la riga, quando compare, è un'area viva.
 
 ### Cosa vede Aria
 
@@ -319,6 +389,13 @@ vetro e la tastiera ora sono gli stessi nel campo dei messaggi della barra (prim
   campo a 6 dp) cade su «program is too large»: lì i verdetti vanno rifiutati
   (`FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = false)`). La fusione si prova per stato
   (`FluidGlassContainerDiagnostics.lastJourney`: la goccia `MergeIntoNeighbour` nel campo) e si guarda sul dispositivo.
+- **Spenta, la superficie va montata lo stesso**: la riga del perché la disegna `FluidAskAria`. Senza, il tocco sulla
+  goccia spenta non mostra niente.
+- **`FluidAskAriaUnavailable` si può scrivere dentro la composizione**: lo stato cambia solo se cambiano le parole, e
+  il tasto fa sempre l'ultima azione data. Non serve un `remember`.
+- **Nel visore la superficie va nello slot `overlay`**, non in una `Box` attorno al visore: lì il campo copre la
+  capsula degli strumenti, l'indietro chiude lo strumento prima di Aria, e nel foglio la superficie resta nella
+  pagina sotto (`componenti/visori.md`, «Trappole»).
 
 ## Non usarla quando
 
@@ -335,4 +412,7 @@ visori.
 | `engine-ai-ui/src/test/…/aria/FluidAskAriaLogicTest.kt`, `FluidAskAriaUiTest.kt` | le regole e le misure |
 | `sample/…/novita/F9p16Scenes.kt` | le due scene della galleria («Elementi nuovi › Chiedi ad Aria»), con Aria a copione e la risposta fuori dalla pagina |
 | `sample/src/testDebug/…/novita/F9p16AskAriaUiTest.kt` | le scene in formato telefono, in chiaro e in scuro, con le catture; la ricreazione; «Cosa vede Aria» |
+| `engine-ui/…/ui/fluid/viewer/FluidViewerOverlay.kt` | lo slot `overlay` del visore: il posto, il tocco sul file (`FluidViewerFileTouch`) |
+| `sample/…/novita/F9p17Scenes.kt` | la scena «Chiedi ad Aria su un file»: il visore con una foto, un PDF e un file della cartella sicura, e la goccia spenta |
+| `sample/src/testDebug/…/novita/F9p17AriaViewerUiTest.kt`, `F9p17AriaViewerBoardsTest.kt`, `F9p17SceneUiTest.kt` | Aria nel visore: lo spazio in fondo, le barre al tocco, l'indietro, il foglio; le catture; la scena coi file veri |
 | `sample/src/testDebug/resources/bilanci/f9p16.bilancio` | il bilancio del vetro delle due scene (`F8BalanceTest.f9p16`) |

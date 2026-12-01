@@ -1,0 +1,52 @@
+{
+  "kind": "status",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "status",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+      "state": "sent"
+    },
+    {
+      "seq": 52,
+      "kind": "status",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+      "state": "waiting",
+      "reason": "daily_limit",
+      "until": 1796076000000
+    },
+    {
+      "seq": 53,
+      "kind": "status",
+      "cid": "7Vl0RZfh301tCZwYb1-WfQ",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "Y0pHTThQQR2Y8OUe9PEMiQ",
+      "state": "partial",
+      "reason": "gone",
+      "to": {
+        "total": 30,
+        "accepted": 28,
+        "waiting": 0,
+        "failed": 2
+      }
+    },
+    {
+      "seq": 54,
+      "kind": "status",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "T7V0HmIZZ-8MEpTFYLtfRg",
+      "state": "failed",
+      "reason": "lost"
+    }
+  ]
+}

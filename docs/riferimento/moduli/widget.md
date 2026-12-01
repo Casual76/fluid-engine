@@ -82,7 +82,7 @@ val palette = engineWidgetPalette(context, settings)       // brand: il colore d
 - **Un tema fissato nell'app vince su quello del launcher**: con l'app forzata su `DARK`, il widget resta scuro su una home chiara — come ogni altra superficie di quell'app, ed e' cio' che fa leggere il widget come parte di essa. `SYSTEM` segue il launcher.
   Con `LIGHT`/`DARK`/`AMOLED` fissati le due meta' della coppia giorno/notte sono **uguali**.
 - **Toni** (contenitore + contenuto leggibile): `primaryTone`/`secondaryTone`/`neutralTone` sono ruoli Material (`primaryContainer`/`onPrimaryContainer`, `secondaryContainer`/…, `surfaceContainerHigh`/`onSurfaceVariant`);
-  `dangerTone` e' l'errore del tema in tinta (16% sulla card); `warningTone` e `successTone` sono **coppie fisse** del design system perche' non hanno un ruolo Material (avviso arancio `#E65100`/`#FFB74D`, successo verde `#1B5E20`/`#81C784`, chiaro/scuro), anch'essi al 16% sulla card.
+  `dangerTone` e' l'errore del tema in tinta (16% sulla card); `warningTone` e `successTone` sono **coppie fisse** del design system perche' non hanno un ruolo Material (avviso arancio `#B64000`/`#FFB74D` dalla F8.40, prima `#E65100`, successo verde `#1B5E20`/`#81C784`, chiaro/scuro), anch'essi al 16% sulla card.
   I toni sono **coppie**, non colori sciolti: un widget non ha un tema a cui ricadere, e una volta separati niente a valle sa piu' quale colore di contenuto andava con quale contenitore.
 - `hairline` e' `onSurface` al 10% composto sulla card; `card` e' `surfaceContainerLow`; `attention` e' `error`.
 - Colore dinamico: solo con `dynamicColorEnabled`, `accentMode == AccentMode.DYNAMIC` **e** Android 12 o superiore; altrimenti il marchio.

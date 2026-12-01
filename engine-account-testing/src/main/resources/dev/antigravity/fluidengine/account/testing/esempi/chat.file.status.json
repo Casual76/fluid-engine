@@ -1,0 +1,65 @@
+{
+  "method": "chat.file.status",
+  "capability": "chat.files",
+  "request": {
+    "refs": [
+      {
+        "cid": "5U6inPxrvmon20JdGCJlcw",
+        "from": "me",
+        "mid": "4eLhE6iYzDvgxyi5y0Jprg"
+      },
+      {
+        "cid": "5U6inPxrvmon20JdGCJlcw",
+        "from": "Nlq584O-hAcmEGeFPrDmJQ",
+        "mid": "OCav8o0u825l6OgNop9l-w"
+      }
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "files": [
+      {
+        "ref": {
+          "cid": "5U6inPxrvmon20JdGCJlcw",
+          "from": "me",
+          "mid": "4eLhE6iYzDvgxyi5y0Jprg"
+        },
+        "state": "uploading",
+        "done": 120000,
+        "total": 312000
+      },
+      {
+        "ref": {
+          "cid": "5U6inPxrvmon20JdGCJlcw",
+          "from": "Nlq584O-hAcmEGeFPrDmJQ",
+          "mid": "OCav8o0u825l6OgNop9l-w"
+        },
+        "state": "ready",
+        "done": 312000,
+        "total": 312000
+      }
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

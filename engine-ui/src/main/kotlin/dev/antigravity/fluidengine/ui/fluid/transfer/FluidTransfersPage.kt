@@ -67,8 +67,15 @@ import dev.antigravity.fluidengine.ui.fluid.activity.LocalFluidActivityLabels
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudDownload
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
 import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
+import dev.antigravity.fluidengine.ui.fluid.icons.ContentCut
+import dev.antigravity.fluidengine.ui.fluid.icons.Delete
+import dev.antigravity.fluidengine.ui.fluid.icons.DeleteForever
+import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.DriveFileMove
 import dev.antigravity.fluidengine.ui.fluid.icons.FolderZip
+import dev.antigravity.fluidengine.ui.fluid.icons.Lock
+import dev.antigravity.fluidengine.ui.fluid.icons.Publish
+import dev.antigravity.fluidengine.ui.fluid.icons.RestoreFromTrash
 import dev.antigravity.fluidengine.ui.fluid.icons.Unarchive
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyPreset
@@ -90,18 +97,44 @@ import kotlinx.coroutines.flow.conflate
 // ================================================================================================================
 
 /**
- * F8.33 · Le parole di un'operazione sui file nella pagina «Trasferimenti» (Copia, Sposta, Comprimi, Estrai), scritte per
- * intero perché il genere cambia («Copia completata», «Spostamento completato»): [name] sta davanti ai numeri mentre
- * corre e nelle frasi ferme, [running] quando non c'è ancora una percentuale, le altre alla fine.
+ * F8.33 · Le parole di un'operazione sui file nella pagina «Trasferimenti». Dalla F8.36 la classe sta in `engine-foundation`
+ * ([dev.antigravity.fluidengine.foundation.transfer.FluidTransferOperationLabels], con [spoken][FluidTransferOperationLabels.spoken]
+ * per TalkBack e [plural][FluidTransferOperationLabels.plural]), perché le usa anche la notifica di `engine-transfer`; questo
+ * nome resta, ed è la stessa classe.
+ */
+typealias FluidTransferOperationLabels = dev.antigravity.fluidengine.foundation.transfer.FluidTransferOperationLabels
+
+/**
+ * F8.36 · **Un'operazione dell'app** per la pagina «Trasferimenti», la riga e la pillola (E-14 di Pampa Archive): il
+ * verso ([FluidTransferDirection.custom], un nome stabile che l'app salva col suo lavoro e rilegge con
+ * [FluidTransferDirection.named] anche dopo che il processo è stato ucciso), l'[icon] e le parole ([labels]: il nome, le
+ * frasi della riga, il singolare e il plurale, il nome per TalkBack). Si dichiara nelle parole della pagina:
+ *
+ * ```
+ * val shred = FluidTransferOperation(
+ *   FluidTransferDirection.custom("archivio.distruggi"), FluidIcons.DeleteForever,
+ *   FluidTransferOperationLabels("Distruzione", "Distruzione in corso", "Distruzione completata",
+ *     "Distruzione non riuscita", "Distruzione annullata", spoken = "Distruzione sicura"),
+ * )
+ * CompositionLocalProvider(LocalFluidTransferLabels provides FluidTransferLabels(operations = listOf(shred))) { … }
+ * ```
+ *
+ * Un'operazione dichiarata col verso di una di serie (per esempio [FluidTransferDirection.Trash]) ne prende il posto:
+ * così un'app dice «Spostamento nel cestino» invece di «Eliminazione», con le sue parole e la sua icona.
  */
 @Immutable
-data class FluidTransferOperationLabels(
-  val name: String,
-  val running: String,
-  val completed: String,
-  val failed: String,
-  val cancelled: String,
+data class FluidTransferOperation(
+  val direction: FluidTransferDirection,
+  val icon: ImageVector,
+  val labels: FluidTransferOperationLabels,
 )
+
+/** Le parole di serie di un'operazione dell'engine, per i valori di [FluidTransferLabels]. */
+internal fun italianOperation(direction: FluidTransferDirection): FluidTransferOperationLabels =
+  FluidTransferOperationLabels.italian(direction) ?: error("Nessuna parola di serie per $direction")
+
+internal fun englishOperation(direction: FluidTransferDirection): FluidTransferOperationLabels =
+  FluidTransferOperationLabels.english(direction) ?: error("No default words for $direction")
 
 /** Le parole dei trasferimenti, di serie in italiano ([english] per l'inglese). Si cambiano con [LocalFluidTransferLabels]. */
 @Immutable
@@ -143,15 +176,12 @@ data class FluidTransferLabels(
   val conditions: FluidConditionPhrases = FluidConditionPhrases(),
   /** L'azione di TalkBack che apre la riga. */
   val open: String = "Apri",
-  // F8.33 · Le operazioni sui file (E-12 di Pampa Archive).
-  val copy: FluidTransferOperationLabels = FluidTransferOperationLabels(
-    "Copia", "Copia in corso", "Copia completata", "Copia non riuscita", "Copia annullata"),
-  val move: FluidTransferOperationLabels = FluidTransferOperationLabels(
-    "Spostamento", "Spostamento in corso", "Spostamento completato", "Spostamento non riuscito", "Spostamento annullato"),
-  val compress: FluidTransferOperationLabels = FluidTransferOperationLabels(
-    "Compressione", "Compressione in corso", "Compressione completata", "Compressione non riuscita", "Compressione annullata"),
-  val extract: FluidTransferOperationLabels = FluidTransferOperationLabels(
-    "Estrazione", "Estrazione in corso", "Estrazione completata", "Estrazione non riuscita", "Estrazione annullata"),
+  // F8.33 · Le operazioni sui file (E-12 di Pampa Archive). Dalla F8.36 le parole di serie vengono da foundation
+  // (`FluidTransferOperationLabels.italian`), le stesse della notifica: «Copia», «Spostamento», «Compressione», «Estrazione».
+  val copy: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Copy),
+  val move: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Move),
+  val compress: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Compress),
+  val extract: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Extract),
   /** F8.33 · «3 di 12 file»: [done] e [total] già scritti nella lingua, [count] il totale (per il plurale). */
   val files: (done: String, total: String, count: Int) -> String = { done, total, _ -> "$done di $total file" },
   /** F8.33 · «12 file», alla fine di un'operazione. */
@@ -162,6 +192,28 @@ data class FluidTransferLabels(
   val failureDamaged: String = "Il file è danneggiato",
   val failureChanged: String = "Il file è cambiato nel frattempo",
   val failureLimit: String = "Supera i limiti di sicurezza",
+  // F8.36 · Le altre operazioni di un gestore di file (E-14 di Pampa Archive).
+  val trash: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Trash),
+  val restore: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Restore),
+  val emptyTrash: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.EmptyTrash),
+  val protect: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Protect),
+  val publish: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Publish),
+  val trim: FluidTransferOperationLabels = italianOperation(FluidTransferDirection.Trim),
+  /**
+   * F8.36 · Le operazioni dell'app ([FluidTransferOperation]): il verso, l'icona e le parole. Vincono su quelle di serie
+   * con lo stesso verso.
+   */
+  val operations: List<FluidTransferOperation> = emptyList(),
+  /** F8.36 · Lo stato [FluidTransferState.Conflict]: l'operazione aspetta una scelta. */
+  val conflict: String = "Serve una scelta",
+  /** F8.36 · Lo stato [FluidTransferState.Review]: l'esito va controllato. */
+  val review: String = "Da controllare",
+  /** F8.36 · Il titolo della sezione di quelli da controllare. */
+  val reviewSection: String = "Da controllare",
+  /** F8.36 · Il tasto di un conflitto: apre il foglio dell'app dove si sceglie. */
+  val choose: String = "Scegli",
+  /** F8.36 · Il tasto di un esito da controllare: apre il foglio dell'app. */
+  val check: String = "Controlla",
 ) {
   /**
    * Il motivo di [failure], in parole. La frase dell'app ([FluidTransferFailure.phrase], F8.33) vince su quella di serie del
@@ -184,14 +236,29 @@ data class FluidTransferLabels(
     else -> failureUnknown
   }
 
-  /** F8.33 · Le parole dell'operazione di [direction], o null per lo scaricamento e il caricamento (le righe di prima). */
-  fun operation(direction: FluidTransferDirection): FluidTransferOperationLabels? = when (direction) {
-    FluidTransferDirection.Copy -> copy
-    FluidTransferDirection.Move -> move
-    FluidTransferDirection.Compress -> compress
-    FluidTransferDirection.Extract -> extract
-    else -> null
-  }
+  /**
+   * F8.33 · Le parole dell'operazione di [direction], o null per lo scaricamento e il caricamento (le righe di prima). Dalla
+   * F8.36 prima quelle dichiarate dall'app ([operations]), poi le dieci di serie; un'operazione dell'app non dichiarata
+   * non ha parole sue e si mostra con quelle generiche («In corso», «Completato»).
+   */
+  fun operation(direction: FluidTransferDirection): FluidTransferOperationLabels? =
+    operations.firstOrNull { it.direction == direction }?.labels ?: when (direction) {
+      FluidTransferDirection.Copy -> copy
+      FluidTransferDirection.Move -> move
+      FluidTransferDirection.Compress -> compress
+      FluidTransferDirection.Extract -> extract
+      FluidTransferDirection.Trash -> trash
+      FluidTransferDirection.Restore -> restore
+      FluidTransferDirection.EmptyTrash -> emptyTrash
+      FluidTransferDirection.Protect -> protect
+      FluidTransferDirection.Publish -> publish
+      FluidTransferDirection.Trim -> trim
+      else -> null
+    }
+
+  /** F8.36 · Le parole dell'operazione di [item], al singolare o al plurale secondo i suoi file. */
+  internal fun operation(item: FluidTransferItem): FluidTransferOperationLabels? =
+    operation(item.direction)?.forCount(fluidTransferCount(item))
 
   companion object {
     fun english(): FluidTransferLabels = FluidTransferLabels(
@@ -228,12 +295,10 @@ data class FluidTransferLabels(
       count = { n -> if (n == 1) "1 transfer" else "$n transfers" },
       conditions = FluidConditionPhrases.english(),
       open = "Open",
-      copy = FluidTransferOperationLabels("Copy", "Copying", "Copy complete", "Copy failed", "Copy cancelled"),
-      move = FluidTransferOperationLabels("Move", "Moving", "Move complete", "Move failed", "Move cancelled"),
-      compress = FluidTransferOperationLabels("Compression", "Compressing", "Compression complete", "Compression failed",
-        "Compression cancelled"),
-      extract = FluidTransferOperationLabels("Extraction", "Extracting", "Extraction complete", "Extraction failed",
-        "Extraction cancelled"),
+      copy = englishOperation(FluidTransferDirection.Copy),
+      move = englishOperation(FluidTransferDirection.Move),
+      compress = englishOperation(FluidTransferDirection.Compress),
+      extract = englishOperation(FluidTransferDirection.Extract),
       files = { done, total, count -> if (count == 1) "$done of $total file" else "$done of $total files" },
       fileCount = { formatted, count -> if (count == 1) "$formatted file" else "$formatted files" },
       failurePassword = "The right password is needed",
@@ -242,9 +307,26 @@ data class FluidTransferLabels(
       failureDamaged = "The file is damaged",
       failureChanged = "The file changed in the meantime",
       failureLimit = "It exceeds the safety limits",
+      trash = englishOperation(FluidTransferDirection.Trash),
+      restore = englishOperation(FluidTransferDirection.Restore),
+      emptyTrash = englishOperation(FluidTransferDirection.EmptyTrash),
+      protect = englishOperation(FluidTransferDirection.Protect),
+      publish = englishOperation(FluidTransferDirection.Publish),
+      trim = englishOperation(FluidTransferDirection.Trim),
+      conflict = "Needs a choice",
+      review = "Needs checking",
+      reviewSection = "Needs checking",
+      choose = "Choose",
+      check = "Check",
     )
   }
 }
+
+/**
+ * F8.36 · Quanti elementi conta l'operazione di [item], per il singolare e il plurale delle sue parole: i file, se li conta;
+ * se no uno (la riga porta il nome di quell'uno).
+ */
+internal fun fluidTransferCount(item: FluidTransferItem): Int = if (item.filesTotal > 0) item.filesTotal else 1
 
 /** Le parole dei trasferimenti, di serie in italiano. */
 val LocalFluidTransferLabels = staticCompositionLocalOf { FluidTransferLabels() }
@@ -278,9 +360,13 @@ data class FluidTransferPhrases(
  * Le frasi della riga di [item]. Pura. Per un'operazione sui file (F8.33: Copia, Sposta, Comprimi, Estrai) le frasi dicono
  * l'operazione col genere giusto («Estrazione · 42%», «Compressione completata · 12 file · 48 MB») e i file contati vengono
  * prima dei byte («3 di 12 file · 50,4 MB di 120 MB»); le righe di scaricamento e caricamento restano quelle di prima.
+ *
+ * F8.36: le parole dell'operazione al singolare o al plurale secondo i file ([FluidTransferOperationLabels.forCount]), la
+ * frase d'attesa dell'app al posto di quella di serie («Pubblicazione · Non sei a casa»), e i due stati che aspettano la
+ * persona («Copia · Serve una scelta · C'è già «Affitto.pdf»», «Pubblicazione · Da controllare»).
  */
 fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, maxRetries: Int = 3): FluidTransferPhrases {
-  val operation = labels.operation(item.direction)
+  val operation = labels.operation(item)
   val bytes = fluidTransferBytes(item, labels)
   val files = fluidTransferFiles(item, labels)
   val amount = when {
@@ -293,8 +379,11 @@ fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, m
     state == FluidTransferState.Running -> {
       listOfNotNull(fluidTransferSpeed(item, labels), fluidTransferLeft(item, labels)).joinToString(" · ").ifEmpty { null }
     }
-    state == FluidTransferState.Waiting -> labels.conditions.waitingFor(item.waitingFor)
+    // F8.36 · La frase d'attesa dell'app («Non sei a casa») al posto di quella di serie del primo motivo.
+    state == FluidTransferState.Waiting -> item.waitingPhrase ?: labels.conditions.waitingFor(item.waitingFor)
     state == FluidTransferState.Failed -> labels.failure(item.failure)
+    // F8.36 · Un conflitto o un esito da controllare dicono il perché, se l'app lo dà («C'è già «Foto.jpg»»).
+    state.attention -> item.failure?.let(labels::failure)
     state == FluidTransferState.Queued && item.failure != null -> labels.retrying(item.attempts, maxRetries)
     state == FluidTransferState.Paused && !item.resumable -> labels.restarts
     else -> null
@@ -310,6 +399,8 @@ fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, m
     FluidTransferState.Failed -> operation?.failed ?: labels.failed
     FluidTransferState.Completed -> operation?.completed ?: labels.completed
     FluidTransferState.Cancelled -> operation?.cancelled ?: labels.cancelled
+    FluidTransferState.Conflict -> labels.conflict
+    FluidTransferState.Review -> labels.review
     else -> state.name
   }
   val total = item.bytesTotal.takeIf { it > 0L }?.let(FluidFormat::bytes)
@@ -322,6 +413,8 @@ fun fluidTransferPhrases(item: FluidTransferItem, labels: FluidTransferLabels, m
     else listOfNotNull(operation.completed, item.filesTotal.takeIf { it > 0 }?.let { labels.fileCount(FluidFormat.number(it.toDouble()), it) },
       total ?: bytes.takeIf { item.bytesDone > 0L })
     FluidTransferState.Queued -> listOfNotNull(operation?.name, status, pace)
+    // F8.36 · «Copia · Serve una scelta · C'è già un elemento con lo stesso nome», «Pubblicazione · Da controllare».
+    FluidTransferState.Conflict, FluidTransferState.Review -> listOfNotNull(operation?.name, status, pace)
     else -> listOfNotNull(status, pace)
   }.distinct().joinToString(" · ")
   return FluidTransferPhrases(amount, pace, status, line)
@@ -420,8 +513,14 @@ internal fun fluidTransferLineFit(widths: IntArray, ranks: IntArray, available: 
  * - **Un trasferimento che aspetta** dice il perche' («Aspetto il Wi-Fi · Rete a consumo») e offre «Fallo comunque»
  *   quando si puo' forzare; uno non riuscito dice il motivo e offre «Riprova».
  * - **TalkBack**: una riga e' un nodo solo (nome, stato, avanzamento) con le azioni come azioni di accessibilita'.
+ * - **Le operazioni** (F8.33, F8.36): Copia, Sposta, Comprimi, Estrai, Elimina nel cestino, Ripristina, Svuota, Proteggi,
+ *   Pubblica, Taglia e quelle dell'app ([FluidTransferOperation]) hanno la loro icona e le loro parole.
+ * - **Chi aspetta la persona** (F8.36): un conflitto ([FluidTransferState.Conflict]) sta fra quelli in corso e offre
+ *   «Scegli», un esito incerto ([FluidTransferState.Review]) ha la sua sezione «Da controllare» e offre «Controlla»; tutti e
+ *   due aprono [onOpen], il foglio dell'app.
  *
- * @param onOpen il tocco su un trasferimento completato (aprire il file); null: la riga non si tocca.
+ * @param onOpen il tocco su un trasferimento completato (aprire il file) e, dalla F8.36, su uno che aspetta la persona
+ *   (aprire il foglio dove si sceglie o si controlla); null: la riga non si tocca.
  */
 @Composable
 fun FluidTransfersPage(
@@ -433,7 +532,10 @@ fun FluidTransfersPage(
   onOpen: ((FluidTransferItem) -> Unit)? = null,
 ) {
   val labels = LocalFluidTransferLabels.current
-  val running = items.filter { it.state.active || it.state == FluidTransferState.Paused }
+  val running = items.filter {
+    it.state.active || it.state == FluidTransferState.Paused || it.state == FluidTransferState.Conflict
+  }
+  val review = items.filter { it.state == FluidTransferState.Review }
   val failed = items.filter { it.state == FluidTransferState.Failed }
   val finished = items.filter { it.state.finished }.sortedByDescending { it.finishedAtMillis ?: 0L }
   FluidScreen(title = title ?: labels.title, modifier = modifier, onBack = onBack) {
@@ -445,6 +547,11 @@ fun FluidTransfersPage(
     if (running.isNotEmpty()) {
       item(key = "in-corso") {
         FluidTransferSection(labels.inProgress, running, controls, onOpen)
+      }
+    }
+    if (review.isNotEmpty()) {
+      item(key = "da-controllare") {
+        FluidTransferSection(labels.reviewSection, review, controls, onOpen)
       }
     }
     if (failed.isNotEmpty()) {
@@ -482,7 +589,7 @@ private fun FluidTransferSection(
       items.forEachIndexed { index, item ->
         if (index > 0) FluidListDivider()
         androidx.compose.runtime.key(item.id) {
-          val open = onOpen?.takeIf { item.state == FluidTransferState.Completed }
+          val open = onOpen?.takeIf { item.state == FluidTransferState.Completed || item.state.attention }
           FluidTransferRow(item, controls, onOpen = open?.let { { it(item) } })
         }
       }
@@ -513,17 +620,17 @@ fun FluidTransferRow(
       if (steady) delay(TextIntervalMillis)
     }
   }
-  val current = shown.copy(state = item.state, failure = item.failure, waitingFor = item.waitingFor)
+  val current = shown.copy(state = item.state, failure = item.failure, waitingFor = item.waitingFor,
+    waitingPhrase = item.waitingPhrase)
   val phrases = fluidTransferPhrases(current, labels)
-  val action = fluidTransferAction(item, labels)
-  // F8.33 · TalkBack dice anche l'operazione quando lo stato non la nomina già («Documenti, Copia, In pausa, …»).
-  val operation = labels.operation(item.direction)?.name?.takeIf { it !in phrases.status }
-  val spoken = listOfNotNull(item.title, operation, phrases.status, phrases.amount, phrases.pace).joinToString(", ")
+  val action = fluidTransferAction(item, labels, canOpen = onOpen != null)
+  val spoken = fluidTransferSpoken(current, phrases, labels)
   val accessibility = buildList {
-    for (each in fluidTransferAccessibilityActions(item, labels)) {
-      add(CustomAccessibilityAction(each.label) { each.run(controls, item.id); true })
+    for (each in fluidTransferAccessibilityActions(item, labels, canOpen = onOpen != null)) {
+      add(CustomAccessibilityAction(each.label) { if (each.opens) onOpen?.invoke() else each.run(controls, item.id); true })
     }
-    if (onOpen != null) add(CustomAccessibilityAction(labels.open) { onOpen(); true })
+    // «Apri» quando nessuna azione apre già (F8.36: «Scegli» e «Controlla» aprono il foglio dell'app).
+    if (onOpen != null && action?.opens != true) add(CustomAccessibilityAction(labels.open) { onOpen(); true })
   }
   Row(
     modifier = modifier
@@ -534,7 +641,7 @@ fun FluidTransferRow(
     verticalAlignment = Alignment.CenterVertically,
   ) {
     FluidIcon(
-      fluidTransferIcon(item.direction),
+      fluidTransferIcon(item.direction, labels),
       null,
       size = 22.dp,
       tint = if (item.state == FluidTransferState.Failed) scheme.error else scheme.primary,
@@ -559,7 +666,8 @@ fun FluidTransferRow(
       item.subtitle?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      if (!item.state.finished && item.state != FluidTransferState.Failed) {
+      // F8.36: un esito da controllare è finito, senza barra; un conflitto è fermo a metà, con la barra attenuata.
+      if (!item.state.finished && item.state != FluidTransferState.Failed && item.state != FluidTransferState.Review) {
         val fraction = item.progress
         FluidProgressBar(
           progress = { fraction ?: 0f },
@@ -590,7 +698,7 @@ fun FluidTransferRow(
       Spacer(Modifier.width(8.dp))
       FluidButton(
         text = action.label,
-        onClick = { action.run(controls, item.id) },
+        onClick = { if (action.opens) onOpen?.invoke() else action.run(controls, item.id) },
         style = if (action.primary) FluidButtonStyle.Tinted else FluidButtonStyle.Plain,
         size = FluidButtonSize.Small,
         // Per TalkBack il tasto e' gia' un'azione della riga (una riga, un nodo): qui resta solo per il dito (R2: prima
@@ -654,45 +762,78 @@ private fun FluidTransferRunningLine(pieces: List<FluidTransferLinePiece>, perce
 }
 
 /**
- * Le azioni di TalkBack di una riga, senza «Apri»: il tasto che serve adesso, poi «Annulla» se si può annullare
- * ([FluidTransferItem.canCancel], F8.33) e non è già il tasto.
+ * F8.36 · Ciò che TalkBack dice di una riga: il nome, l'operazione quando lo stato non la nomina già («Documenti, Copia, In
+ * pausa, …», F8.33) o quando ha un nome suo per l'orecchio («Foto, Eliminazione nel cestino, Eliminazione · 42%, …»), lo
+ * stato, i numeri e il passo (anche la frase d'attesa dell'app). Pura.
  */
-internal fun fluidTransferAccessibilityActions(item: FluidTransferItem, labels: FluidTransferLabels): List<FluidTransferAction> =
+internal fun fluidTransferSpoken(item: FluidTransferItem, phrases: FluidTransferPhrases, labels: FluidTransferLabels): String {
+  val operation = labels.operation(item)
+  val named = operation?.let { if (it.spoken != it.name || it.name !in phrases.status) it.spoken else null }
+  return listOfNotNull(item.title, named, phrases.status, phrases.amount, phrases.pace).joinToString(", ")
+}
+
+/**
+ * Le azioni di TalkBack di una riga, senza «Apri»: il tasto che serve adesso, poi «Annulla» se si può annullare
+ * ([FluidTransferItem.canCancel], F8.33) e non è già il tasto. [canOpen]: la riga apre il foglio dell'app (F8.36).
+ */
+internal fun fluidTransferAccessibilityActions(
+  item: FluidTransferItem,
+  labels: FluidTransferLabels,
+  canOpen: Boolean = false,
+): List<FluidTransferAction> =
   buildList {
-    val action = fluidTransferAction(item, labels)
+    val action = fluidTransferAction(item, labels, canOpen)
     action?.let(::add)
-    if (item.canCancel && action?.cancels != true && !item.state.finished && item.state != FluidTransferState.Failed) {
+    if (item.canCancel && action?.cancels != true && !item.state.finished && item.state != FluidTransferState.Failed &&
+      item.state != FluidTransferState.Review
+    ) {
       add(fluidTransferCancel(labels))
     }
   }
 
 /** Le parole delle azioni di TalkBack di una riga (per le prove). */
-internal fun fluidTransferAccessibilityLabels(item: FluidTransferItem, labels: FluidTransferLabels): List<String> =
-  fluidTransferAccessibilityActions(item, labels).map { it.label }
+internal fun fluidTransferAccessibilityLabels(
+  item: FluidTransferItem,
+  labels: FluidTransferLabels,
+  canOpen: Boolean = false,
+): List<String> = fluidTransferAccessibilityActions(item, labels, canOpen).map { it.label }
 
 /** F8.33 · Il nome dell'operazione davanti ai numeri di una riga che corre; null per scaricare e caricare. */
 internal fun fluidTransferRunningPrefix(item: FluidTransferItem, labels: FluidTransferLabels): String? =
-  labels.operation(item.direction)?.name
+  labels.operation(item)?.name
 
 /**
- * L'icona del verso di un trasferimento, quella della riga e della pillola: la nuvola per la rete, e dalla F8.33 le
- * operazioni sui file (Copia, Sposta, Comprimi, Estrai).
+ * L'icona del verso di un trasferimento, quella della riga e della pillola: la nuvola per la rete, dalla F8.33 le
+ * operazioni sui file (Copia, Sposta, Comprimi, Estrai) e dalla F8.36 le altre (il cestino, il ripristino, lo
+ * svuotamento, il lucchetto, la pubblicazione, le forbici).
+ *
+ * F8.36: con [labels] vince l'icona di un'operazione dichiarata dall'app ([FluidTransferLabels.operations]); un'operazione
+ * dell'app non dichiarata ha l'icona di un documento, non la nuvola dello scaricamento.
  */
-fun fluidTransferIcon(direction: FluidTransferDirection): ImageVector = when (direction) {
-  FluidTransferDirection.Upload -> FluidIcons.CloudUpload
-  FluidTransferDirection.Copy -> FluidIcons.ContentCopy
-  FluidTransferDirection.Move -> FluidIcons.DriveFileMove
-  FluidTransferDirection.Compress -> FluidIcons.FolderZip
-  FluidTransferDirection.Extract -> FluidIcons.Unarchive
-  else -> FluidIcons.CloudDownload
-}
+fun fluidTransferIcon(direction: FluidTransferDirection, labels: FluidTransferLabels? = null): ImageVector =
+  labels?.operations?.firstOrNull { it.direction == direction }?.icon ?: when (direction) {
+    FluidTransferDirection.Download -> FluidIcons.CloudDownload
+    FluidTransferDirection.Upload -> FluidIcons.CloudUpload
+    FluidTransferDirection.Copy -> FluidIcons.ContentCopy
+    FluidTransferDirection.Move -> FluidIcons.DriveFileMove
+    FluidTransferDirection.Compress -> FluidIcons.FolderZip
+    FluidTransferDirection.Extract -> FluidIcons.Unarchive
+    FluidTransferDirection.Trash -> FluidIcons.Delete
+    FluidTransferDirection.Restore -> FluidIcons.RestoreFromTrash
+    FluidTransferDirection.EmptyTrash -> FluidIcons.DeleteForever
+    FluidTransferDirection.Protect -> FluidIcons.Lock
+    FluidTransferDirection.Publish -> FluidIcons.Publish
+    FluidTransferDirection.Trim -> FluidIcons.ContentCut
+    else -> FluidIcons.Description
+  }
 
-/** Il tasto che serve adesso a [item]. */
+/** Il tasto che serve adesso a [item]. [opens]: apre il foglio dell'app (F8.36) invece di chiamare i comandi. */
 @Immutable
 internal class FluidTransferAction(
   val label: String,
   val primary: Boolean,
   val cancels: Boolean = false,
+  val opens: Boolean = false,
   val run: (FluidTransferControls, String) -> Unit,
 )
 
@@ -701,9 +842,11 @@ private fun fluidTransferCancel(labels: FluidTransferLabels) =
 
 /**
  * Il tasto che serve adesso a [item]: «Pausa» se la pausa ha senso ([FluidTransferItem.canPause], F8.33), se no «Annulla»
- * se si può annullare, se no niente; «Riprendi», «Fallo comunque», «Riprova» come prima.
+ * se si può annullare, se no niente; «Riprendi», «Fallo comunque», «Riprova» come prima. F8.36: un conflitto offre
+ * «Scegli» e un esito incerto «Controlla», che aprono il foglio dell'app, quando la riga lo sa aprire ([canOpen]); se no
+ * il conflitto offre «Annulla» (se si può) e l'esito niente.
  */
-internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferLabels): FluidTransferAction? {
+internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferLabels, canOpen: Boolean = false): FluidTransferAction? {
   val pause = if (item.canPause) FluidTransferAction(labels.pause, false) { c, id -> c.pause(id) } else null
   val cancel = if (item.canCancel) fluidTransferCancel(labels) else null
   return when (item.state) {
@@ -711,6 +854,8 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
     FluidTransferState.Paused -> FluidTransferAction(labels.resume, true) { c, id -> c.resume(id) }
     FluidTransferState.Waiting -> if (item.canForce) FluidTransferAction(labels.force, true) { c, id -> c.force(id) } else pause ?: cancel
     FluidTransferState.Failed -> FluidTransferAction(labels.retry, true) { c, id -> c.retry(id) }
+    FluidTransferState.Conflict -> if (canOpen) FluidTransferAction(labels.choose, true, opens = true) { _, _ -> } else cancel
+    FluidTransferState.Review -> if (canOpen) FluidTransferAction(labels.check, true, opens = true) { _, _ -> } else null
     else -> null
   }
 }
@@ -722,6 +867,11 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
  *
  * L'avanzamento la pillola lo legge da uno stato (niente ripubblicazioni a ogni byte); l'attivita' si ripubblica solo
  * quando cambia cosa dice (il titolo, la pausa, l'attesa).
+ *
+ * F8.36: l'icona di un'operazione dell'app ([FluidTransferLabels.operations]); per un'operazione sola in corso il dettaglio
+ * dice cosa fa («Eliminazione in corso»), anche nella notifica viva che la specchia fuori; un'attesa dice la frase dell'app
+ * ([FluidTransferItem.waitingPhrase]) se c'è. Un conflitto o un esito da controllare tengono la pillola, ferma, finché la
+ * persona non li ha visti: «Serve una scelta», «Da controllare», senza «Riprendi».
  *
  * @param onOpen «Apri» nella card: di solito la pagina «Trasferimenti».
  */
@@ -736,23 +886,27 @@ fun FluidTransferActivity(
   val labels = LocalFluidTransferLabels.current
   val activityLabels = LocalFluidActivityLabels.current
   val progress = remember { mutableFloatStateOf(0f) }
-  val lead = overview.running ?: overview.active.firstOrNull() ?: overview.paused.firstOrNull()
+  val lead = overview.running ?: overview.active.firstOrNull() ?: overview.paused.firstOrNull() ?: overview.attention.firstOrNull()
+  val around = overview.active.size + overview.paused.size + overview.attention.size
   val fraction = overview.progress ?: lead?.progress ?: 0f
   // L'avanzamento lo legge la pillola mentre disegna: si scrive dopo la composizione, non durante.
   SideEffect { progress.floatValue = fraction }
   val face = lead?.let { item ->
     FluidTransferFace(
       leadId = item.id,
-      title = if (overview.active.size + overview.paused.size > 1) labels.count(overview.active.size + overview.paused.size) else item.title,
+      title = if (around > 1) labels.count(around) else item.title,
       upload = item.direction == FluidTransferDirection.Upload,
-      icon = fluidTransferIcon(item.direction),
-      canPause = item.canPause,
-      canCancel = item.canCancel,
+      icon = fluidTransferIcon(item.direction, labels),
+      canPause = item.canPause && !item.state.attention,
+      canResume = !item.state.attention,
+      canCancel = item.canCancel && item.state != FluidTransferState.Review,
       paused = overview.active.isEmpty(),
       detail = when (item.state) {
-        FluidTransferState.Waiting -> labels.conditions.waitingFor(item.waitingFor)
+        FluidTransferState.Waiting -> item.waitingPhrase ?: labels.conditions.waitingFor(item.waitingFor)
         FluidTransferState.Paused -> labels.paused
-        else -> item.title.takeIf { overview.active.size > 1 }
+        FluidTransferState.Conflict -> labels.conflict
+        FluidTransferState.Review -> labels.review
+        else -> item.title.takeIf { overview.active.size > 1 } ?: labels.operation(item)?.running?.takeIf { around == 1 }
       },
     )
   }
@@ -775,7 +929,7 @@ fun FluidTransferActivity(
           detail = face.detail,
           paused = face.paused,
           onPause = if (face.canPause) ({ currentControls.pause(face.leadId) }) else null,
-          onResume = { currentControls.resume(face.leadId) },
+          onResume = if (face.canResume) ({ currentControls.resume(face.leadId) }) else null,
           onCancel = if (face.canCancel) ({ currentControls.cancel(face.leadId) }) else null,
           onOpen = currentOpen?.let { open -> { open() } },
           labels = activityLabels,
@@ -803,6 +957,7 @@ private data class FluidTransferFace(
   val upload: Boolean,
   val icon: ImageVector,
   val canPause: Boolean,
+  val canResume: Boolean,
   val canCancel: Boolean,
   val paused: Boolean,
   val detail: String?,

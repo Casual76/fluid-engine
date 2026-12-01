@@ -5,7 +5,9 @@
 # Fluid Engine
 
 Le fondamenta condivise delle app Android di Antigravity, estratte da ClasseViva Expressive. Un repo a sé,
-agganciato a un tag dentro ogni app che lo usa. **Versione documentata: 3.1.3** (schede, catalogo API e changelog allineati).
+agganciato a un tag dentro ogni app che lo usa. **Versione documentata: 4.0.0-dev** (schede, catalogo API e changelog allineati).
+Il ramo 4.0 non ha ancora un tag: dice `4.0.0-dev` finché `engine-release.ps1` non taglia la 4.0.0, e un'app ci si
+aggancia per commit (`engine.commit` in `engine.properties`, vedi `ADOZIONE.md`, «Agganciarsi al ramo 4.0 per commit»).
 
 Questa skill è la documentazione dell'engine **e** le regole per lavorarci senza romperlo. Non è un riassunto:
 dietro c'è una scheda per ogni famiglia di componenti e per ogni modulo, e un catalogo di tutte le API pubbliche
@@ -83,6 +85,8 @@ configura ferma tutto il build). Tutto sotto `dev.antigravity.fluidengine.*`. De
 | `engine-account` | l'Account Pampa visto da un'app: chi sei, token per il suo servizio, chiavi dell'app, backup, aspetto e luoghi comuni, sempre attraverso Pampa Store e **mai la rete** (**opt-in**, dalla 4.0) | `moduli/account.md` |
 | `engine-account-host` | il motore dell'account dentro Pampa Store: provider firmato, sessione, custodia delle chiavi (epoche, porte, passaggio col QR, due classi), codice di recupero, backup dello Store (**opt-in**, solo lo Store) | `moduli/account-host.md` |
 | `engine-account-ui` | la riga «Account Pampa» e l'avatar, nei quattro stati, e i componenti delle persone (`FluidPeopleRow` con «I tuoi dispositivi», `FluidSharedWithYou`, `FluidAttribution`, `FluidQuickReply`), senza grafica finale (**opt-in**) | `moduli/account-ui.md` |
+| `engine-people` | le persone dell'account: la crittografia di Codex (PMX1, CDXB, CDXM, schede, quattro parole con l'impegno), la persona in radice e chiavi di lavoro, la casella con la coda in uscita, gli spazi condivisi sopra `engine-sync`, la vicinanza con la runa (**opt-in**, solo Pampa Store: Pampa Mail passa dal canale `chat.*`) | `moduli/persone.md` |
+| `engine-account-testing` | il corredo della Chat per le prove di Pampa Mail: il motore finto dietro la facciata `PampaChats`, i comandi di scena, la piccola Mail di prova, gli esempi JSON con gli schemi chiusi, il corredo del contratto per capacità (**opt-in**, solo `testImplementation`, M-47) | `moduli/account-testing.md` |
 | `engine-people` | le persone dell'account: la crittografia di Codex (PMX1, CDXB, CDXM, schede, quattro parole con l'impegno), la persona in radice e chiavi di lavoro, la casella con la coda in uscita, gli spazi condivisi sopra `engine-sync`, la vicinanza con la runa (**opt-in**, Pampa Store e Pampa Mail) | `moduli/persone.md` |
 | `engine-push-fcm` | il campanello di Pampa Store con Firebase Messaging, spento (FCM e Analytics) fino all'accesso (**opt-in**, solo lo Store) | `moduli/push-fcm.md` |
 | `engine-media` | foto e allegati: il selettore di foto e video di vetro (scelta in ordine, album, ricerca anche per significato, anteprima dalla miniatura, «solo alcune foto»), il contratto delle sorgenti fra app (MyCloud Gallery in F12), il Photo Picker di Android dove basta, il pannello degli allegati del «+» (**opt-in**, dalla 4.0) | `moduli/media.md` |
@@ -129,6 +133,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | l'Account Pampa in un'app: la riga nelle impostazioni, un token per il servizio, le chiavi per sincronizzare, il backup | `moduli/account.md`, `moduli/account-ui.md` (opt-in) |
 | custodire le chiavi dell'account in Pampa Store (porte, epoche, passaggio, codice di recupero) | `moduli/account-host.md` (opt-in, solo lo Store) |
 | condividere con una persona, «Condivisi con te», «Da X», «Rispondi», «I tuoi dispositivi» in un'app | `moduli/account.md` (`PampaPeople`), `moduli/account-ui.md` (opt-in) |
+| la Chat in Pampa Mail: la facciata `PampaChats`, e il motore finto per provarla | `moduli/account.md` («La Chat di Pampa Mail»), `moduli/account-testing.md` |
 | le persone nello Store o in Pampa Mail: rubrica, casella, gruppi, spazi, campanello | `moduli/persone.md`, `moduli/push-fcm.md` (opt-in) |
 | «Offline · 3 modifiche in attesa» sopra il contenuto, o sapere se c'è internet senza falsi allarmi (Wi-Fi d'albergo, VPN, micro-cadute) | `componenti/elementi-dinamici.md` («La capsula della rete») e `moduli/net.md` |
 | non scaricare un file grande con la rete a consumo, il risparmio dati, la batteria scarica o il telefono caldo, con «Fallo comunque» | `moduli/foundation.md` («Le condizioni del telefono») e `moduli/net.md` |

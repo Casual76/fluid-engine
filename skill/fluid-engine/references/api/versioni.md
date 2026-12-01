@@ -1,6 +1,6 @@
 # Versioni (generato dal CHANGELOG)
 
-_Generato da `scripts/gen_api_catalog.py` sull'engine 3.1.3. Non si modifica a mano: per il testo intero si apre `CHANGELOG.md` alla radice dell'engine._
+_Generato da `scripts/gen_api_catalog.py` sull'engine 4.0.0-dev. Non si modifica a mano: per il testo intero si apre `CHANGELOG.md` alla radice dell'engine._
 
 Una riga per versione (la sua prima voce) e, sotto, ogni voce **BREAKING**: sono quelle da leggere prima di aggiornare un'app. «Cambia a vista» / «Cambia al tatto» nel changelog segnano le modifiche che non rompono la compilazione ma si notano.
 

@@ -15,6 +15,12 @@ import dev.antigravity.fluidengine.foundation.FluidConditionReason
  * - [Copy], [Move], [Compress], [Extract] (F8.33, E-12 di Pampa Archive): le operazioni lunghe sui file che un'app fa con
  *   una coda sua e mostra nella stessa pagina «Trasferimenti», con la loro icona e le loro parole. Non usano la rete
  *   ([network] falso): per loro l'attesa del Wi-Fi non c'entra, ma la pausa, l'annullamento e l'errore leggibile si.
+ * - [Trash], [Restore], [EmptyTrash], [Protect], [Publish], [Trim] (F8.36, E-14 di Pampa Archive): le altre operazioni di
+ *   un gestore di file, con la loro icona e le loro parole come le quattro di prima.
+ * - **Un'operazione dell'app** (F8.36): [custom] con un nome stabile scelto dall'app («archivio.distruggi»). Si salva col
+ *   suo [name] e si rilegge con [named], anche dopo che il processo è stato ucciso: due versi con lo stesso nome sono lo
+ *   stesso verso, mai un indice o una posizione in una lista. L'icona e le parole le dichiara l'app nella pagina
+ *   (`FluidTransferOperation` di engine-ui) e, per la notifica, nelle parole di `engine-transfer`.
  */
 class FluidTransferDirection private constructor(val name: String) {
   /** Passa dalla rete: lo scaricamento e il caricamento. */
@@ -40,11 +46,54 @@ class FluidTransferDirection private constructor(val name: String) {
     /** L'estrazione di un archivio, tutto o alcune voci (F8.33). */
     val Extract: FluidTransferDirection = FluidTransferDirection("extract")
 
-    /** Tutti i versi. */
-    val all: List<FluidTransferDirection> by lazy { listOf(Download, Upload, Copy, Move, Compress, Extract) }
+    /** F8.36 · Un'eliminazione che mette nel cestino: si può ancora ripristinare. */
+    val Trash: FluidTransferDirection = FluidTransferDirection("trash")
 
-    /** Il verso col nome [name] (quello salvato), di serie [Download]. */
-    fun named(name: String): FluidTransferDirection = all.firstOrNull { it.name == name } ?: Download
+    /** F8.36 · Un ripristino dal cestino, al posto di prima. */
+    val Restore: FluidTransferDirection = FluidTransferDirection("restore")
+
+    /** F8.36 · Lo svuotamento del cestino: quello che c'era non si ripristina più. */
+    val EmptyTrash: FluidTransferDirection = FluidTransferDirection("empty-trash")
+
+    /** F8.36 · La protezione: file e cartelle che entrano in un posto chiuso (una cartella sicura, una cassaforte). */
+    val Protect: FluidTransferDirection = FluidTransferDirection("protect")
+
+    /** F8.36 · La pubblicazione: una copia che diventa visibile in un altro posto (un NAS, una cartella condivisa). */
+    val Publish: FluidTransferDirection = FluidTransferDirection("publish")
+
+    /** F8.36 · Il taglio di un audio o di un video: un pezzo diventa un file. */
+    val Trim: FluidTransferDirection = FluidTransferDirection("trim")
+
+    /** Tutti i versi di serie (le operazioni dell'app non ci sono: le conosce solo lei). */
+    val all: List<FluidTransferDirection> by lazy {
+      listOf(Download, Upload, Copy, Move, Compress, Extract, Trash, Restore, EmptyTrash, Protect, Publish, Trim)
+    }
+
+    /**
+     * F8.36 · Un'operazione dell'app, col nome stabile [name]: minuscole, cifre, `-` e `_`, con **almeno un punto**
+     * («archivio.distruggi», «dev.pampa.archive.shred»), lungo da 3 a 64 caratteri. Il punto la tiene separata dai versi
+     * di serie, che non ne hanno: un verso nuovo dell'engine non prende mai il nome di un'operazione dell'app. Il nome è
+     * l'identità: si salva così com'è e [named] lo rilegge uguale, anche a processo nuovo.
+     *
+     * @throws IllegalArgumentException se il nome non ha quella forma.
+     */
+    fun custom(name: String): FluidTransferDirection {
+      require(appName(name)) {
+        "Il nome di un'operazione dell'app vuole minuscole, cifre, '-', '_' e almeno un punto (archivio.distruggi): «$name»"
+      }
+      return FluidTransferDirection(name)
+    }
+
+    /**
+     * Il verso col nome [name] (quello salvato): uno di serie, o dalla F8.36 l'operazione dell'app con quel nome
+     * ([custom]); un nome che non è né l'uno né l'altro torna [Download], come prima.
+     */
+    fun named(name: String): FluidTransferDirection =
+      all.firstOrNull { it.name == name } ?: if (appName(name)) FluidTransferDirection(name) else Download
+
+    private fun appName(name: String): Boolean =
+      name.length in 3..64 && '.' in name && name.first() != '.' && name.last() != '.' && !name.contains("..") &&
+        name.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' || it == '_' }
   }
 }
 
@@ -56,7 +105,10 @@ class FluidTransferDirection private constructor(val name: String) {
  * - [Waiting]: aspetta le condizioni (il Wi-Fi, la carica, la rete): il perche' e' in [FluidTransferItem.waitingFor];
  * - [Paused]: l'ha fermato l'utente, riprende da dov'era;
  * - [Failed]: non e' riuscito, il motivo e' in [FluidTransferItem.failure]; si riprova;
- * - [Completed], [Cancelled]: finito.
+ * - [Completed], [Cancelled]: finito;
+ * - [Conflict], [Review] (F8.36): **chiedono la persona**, e fino a lei restano li' ([attention]). Il dettaglio («C'è già
+ *   «Foto.jpg» nella cartella») e' la frase di [FluidTransferItem.failure]; la scelta o il controllo li fa il foglio
+ *   dell'app, che la pagina apre col tocco o col tasto della riga.
  */
 class FluidTransferState private constructor(val name: String) {
   /** In coda, in corso o in attesa: non e' fermo per scelta e non e' finito. */
@@ -64,6 +116,9 @@ class FluidTransferState private constructor(val name: String) {
 
   /** Finito: riuscito o annullato. */
   val finished: Boolean get() = this == Completed || this == Cancelled
+
+  /** F8.36 · Aspetta la persona: un conflitto da scegliere o un esito da controllare. Non e' attivo e non e' finito. */
+  val attention: Boolean get() = this == Conflict || this == Review
 
   override fun equals(other: Any?): Boolean = other is FluidTransferState && other.name == name
   override fun hashCode(): Int = name.hashCode()
@@ -78,8 +133,22 @@ class FluidTransferState private constructor(val name: String) {
     val Completed: FluidTransferState = FluidTransferState("completed")
     val Cancelled: FluidTransferState = FluidTransferState("cancelled")
 
+    /**
+     * F8.36 · Fermo a meta' su un conflitto: nella destinazione c'e' gia' un elemento con quel nome, o l'originale e'
+     * cambiato, e l'operazione non decide da sola (sostituire, tenere tutti e due, saltare). Riparte dopo la scelta.
+     */
+    val Conflict: FluidTransferState = FluidTransferState("conflict")
+
+    /**
+     * F8.36 · Finito, ma l'esito non e' certo e va controllato: la destinazione non ha confermato la scrittura (un NAS
+     * caduto a meta'), o una verifica non torna. Non si toglie con «Togli i completati».
+     */
+    val Review: FluidTransferState = FluidTransferState("review")
+
     /** Tutti gli stati. */
-    val all: List<FluidTransferState> by lazy { listOf(Queued, Running, Waiting, Paused, Failed, Completed, Cancelled) }
+    val all: List<FluidTransferState> by lazy {
+      listOf(Queued, Running, Waiting, Paused, Failed, Completed, Cancelled, Conflict, Review)
+    }
 
     /** Lo stato col nome [name] (quello salvato), di serie [Queued]. */
     fun named(name: String): FluidTransferState = all.firstOrNull { it.name == name } ?: Queued
@@ -203,6 +272,10 @@ class FluidTransferFailure private constructor(
  * @param canPause la pausa ha senso (F8.33): falso per un'operazione che non si ferma a meta' (uno spostamento nello
  *   stesso disco, che e' un cambio di nome). Senza, la riga non offre «Pausa».
  * @param canCancel si puo' annullare (F8.33): falso per un'operazione che, cominciata, va finita.
+ * @param waitingPhrase la frase d'attesa dell'app (F8.36), gia' nella sua lingua: «Non sei a casa», «Chiavetta
+ *   scollegata», «Serve la password». In [FluidTransferState.Waiting] la pagina, la pillola e la notifica la dicono al
+ *   posto di quella di serie del primo motivo di [waitingFor] (che resta accanto, se c'e'), e TalkBack la legge. Serve
+ *   quando l'app aspetta qualcosa che le condizioni del telefono non conoscono.
  */
 data class FluidTransferItem(
   val id: String,
@@ -227,6 +300,7 @@ data class FluidTransferItem(
   val filesTotal: Int = -1,
   val canPause: Boolean = true,
   val canCancel: Boolean = true,
+  val waitingPhrase: String? = null,
 ) {
   /** L'avanzamento da 0 a 1, o null se il peso non si sa. */
   val progress: Float?
@@ -253,6 +327,9 @@ data class FluidTransferOverview(val items: List<FluidTransferItem> = emptyList(
 
   /** Quelli fermati dall'utente. */
   val paused: List<FluidTransferItem> get() = items.filter { it.state == FluidTransferState.Paused }
+
+  /** F8.36 · Quelli che aspettano la persona: un conflitto da scegliere, un esito da controllare. */
+  val attention: List<FluidTransferItem> get() = items.filter { it.state.attention }
 
   /**
    * L'avanzamento di tutti quelli in giro (attivi e in pausa), pesato sui byte, o null se qualcuno non ha un peso.

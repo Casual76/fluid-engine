@@ -50,6 +50,10 @@ diviso, il titolo selettore e la regola dello stesso posto sono **provvisori**: 
 | la pagina «Trasferimenti» e la sua riga | `FluidTransfersPage(items, controls)`, `FluidTransferRow(item, controls)` (F8.20) |
 | una copia, uno spostamento, una compressione o un'estrazione dell'app nella stessa pagina | `FluidTransferItem(…, direction = FluidTransferDirection.Extract, filesDone = 3, filesTotal = 12, canPause = …)` (F8.33) |
 | i trasferimenti nella pillola, con l'esito alla fine | `FluidTransferActivity(attivita, overview, controls, onOpen = …)` (F8.20) |
+| eliminare nel cestino, ripristinare, svuotare, proteggere, pubblicare, tagliare nella stessa pagina | `direction = FluidTransferDirection.Trash` (`Restore`, `EmptyTrash`, `Protect`, `Publish`, `Trim`) (F8.36) |
+| un'operazione dell'app, con la sua icona e le sue parole (anche al plurale) | `FluidTransferDirection.custom("archivio.distruggi")` e `FluidTransferLabels(operations = listOf(FluidTransferOperation(verso, icona, parole)))` (F8.36) |
+| «Non sei a casa», «Chiavetta scollegata» al posto dell'attesa di serie | `FluidTransferItem(…, state = Waiting, waitingPhrase = "Non sei a casa")` (F8.36) |
+| un conflitto da scegliere, un esito da controllare | `state = FluidTransferState.Conflict` o `Review`, e `onOpen` della pagina apre il foglio dell'app (F8.36) |
 | un'azione con le sue varianti in un vetro solo | `split(id, text, onClick, menu = { … })`, `FluidSplitButton(…)` |
 | il titolo che apre la scelta dell'account o della località | `title(mode, menu = { … })` o `title(mode, panel = { … })` |
 
@@ -829,10 +833,39 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   (`FluidTransferFailure.withPhrase`, o `FluidArchiveException.transferFailure()` per un archivio) vince su quella di serie,
   e ci sono i generi nuovi (password, nome già usato, non si apre qui, danneggiato, cambiato, oltre i limiti). Le righe di
   scaricamento e caricamento non cambiano di una virgola.
+- **Le altre operazioni e quelle dell'app** (F8.36, E-14 di Pampa Archive). Accanto alle quattro di F8.33 ci sono
+  **Elimina** (nel cestino, `Trash`: «Eliminazione», e TalkBack dice «Eliminazione nel cestino»), **Ripristina**
+  (`Restore`), **Svuota** (`EmptyTrash`), **Proteggi** (`Protect`, un posto chiuso), **Pubblica** (`Publish`, una copia che
+  si vede altrove: un NAS) e **Taglia** (`Trim`, un pezzo d'audio o di video), con le icone `Delete`, `RestoreFromTrash`,
+  `DeleteForever`, `Lock`, `Publish`, `ContentCut` e le parole scritte per intero. **Un'operazione dell'app** si dichiara
+  con un nome stabile, `FluidTransferDirection.custom("archivio.distruggi")` (minuscole e almeno un punto, così un verso
+  nuovo dell'engine non le prende mai il nome), e una `FluidTransferOperation(verso, icona, parole)` in
+  `FluidTransferLabels.operations`. L'app salva solo il nome col suo lavoro e lo rilegge con
+  `FluidTransferDirection.named(nome)` anche a processo nuovo: due versi con lo stesso nome sono lo stesso verso, mai
+  un indice. Le parole (`FluidTransferOperationLabels`, ora in foundation) hanno `spoken`, il nome per TalkBack, e
+  `plural`, le parole per più elementi («Spostato nel cestino», «Spostati nel cestino»): la pagina sceglie con i file
+  dell'operazione (`forCount`), il singolare per uno. Dichiarata col verso di una di serie, ne prende il posto (le parole
+  e l'icona dell'app per `Trash`). Una non dichiarata si legge lo stesso: l'icona di un documento e le parole generiche.
+- **Le attese dell'app** (F8.36): `waitingPhrase` («Non sei a casa», «Chiavetta scollegata», «Serve la password») sta al
+  posto della frase di serie del primo motivo, e il motivo del telefono resta accanto se c'è («Pubblicazione · Non sei a
+  casa · Senza rete»). La dicono la riga, TalkBack, la pillola e la notifica viva.
+- **Chi aspetta la persona** (F8.36): `FluidTransferState.Conflict` («Serve una scelta», fermo a metà fra quelli in
+  corso, la barra attenuata) e `FluidTransferState.Review` («Da controllare», finito ma incerto, nella sua sezione, senza
+  barra e senza «Annulla»). Il perché è la frase di `failure` («C'è già «Affitto.pdf»», «Il NAS non ha confermato»). Il
+  tasto è **«Scegli»** o **«Controlla»** e apre `onOpen`, il foglio dell'app (anche il tocco sulla riga e l'azione di
+  TalkBack, senza un «Apri» doppione); senza `onOpen` il conflitto offre «Annulla» e l'esito niente. Non sono attivi né
+  finiti (`state.attention`, `overview.attention`): «Togli i completati» non li tocca, e la pillola resta, ferma e senza
+  «Riprendi», finché ci sono.
+- **La pillola dice cosa fa** (F8.36): con un'operazione sola in corso il dettaglio è il suo «in corso» («Eliminazione in
+  corso»), e un'attesa dice la frase dell'app. Per una coda dell'app (non quella di `engine-transfer`) è anche ciò che
+  dice la notifica viva che la specchia (`mirrorOutside`). Le prove: `F8p36TransferOperationsTest` (engine-ui),
+  `F8p36TransfersPageUiTest` (galleria, 411 dp col testo al 200%).
 - Le parole in `FluidTransferLabels` (italiano, `english()`), da `LocalFluidTransferLabels`; le frasi di una riga sono pure
   (`fluidTransferPhrases`, con la riga ferma in `line`).
 
-**In galleria**: «Elementi nuovi › Centro trasferimenti» (`--es novita.scene trasferimenti`), con la coda vera
+**In galleria**: «Elementi nuovi › Operazioni sui file» (`--es novita.scene trasferimenti-operazioni`, F8.36) con
+una coda finta ferma e ogni operazione, le attese dell'app, un conflitto e un esito da controllare; e «Elementi nuovi ›
+Centro trasferimenti» (`--es novita.scene trasferimenti`), con la coda vera
 (`FluidTransfers.from`: la coda della `GalleryApplication`, con SQLite, WorkManager e la notifica viva di `engine-notify`), il
 server di prova sul loopback della galleria o quello del PC (`adb reverse`), e l'interruttore di sviluppo «Simula una rete a
 consumo».

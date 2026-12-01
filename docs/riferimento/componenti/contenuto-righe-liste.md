@@ -219,6 +219,11 @@ fluidGroupedItems(count = ids.size, key = { index -> ids[index] }) { index ->   
 - `contentType` di serie è `FluidGroupedItemsDefaults.ContentType`: tutte le righe si riciclano fra loro. Righe di forma diversa (una riga e un'intestazione di giorno) passano i loro tipi.
 - `dividers = false` per righe che disegnano un filo proprio; `animateItems = false` spegne `animateItem` (col movimento ridotto non anima comunque).
 - `count <= 0` non emette niente.
+- **Il menu contestuale della riga** (`FluidListRow(contextActions = …)`, F8.39, richiesta M-03 di Pampa Mail): scorrendo, la riga
+  tenuta premuta torna a riposo appena la lista prende il dito (luce e gonfiore spenti, come dentro `FluidListGroup`), e un'azione
+  del menu che toglie la riga dalla lista (archivia, elimina) la fa uscire con l'animazione della lista mentre il menu si chiude:
+  le righe sotto salgono con la molla, la card sollevata si dissolve dov'è, il menu finisce la sua uscita. Niente da passare: basta
+  `animateItems` di serie e una `key` stabile (vedi [menu-liquidi.md](menu-liquidi.md), «Il menu contestuale»).
 
 **Trappole.**
 - **Le chiavi sono dell'intera lista**: uniche e salvabili in un `Bundle` (stringhe, numeri). Due sezioni con gli stessi id si prefissano (`"posta:$id"`). Mai l'indice.

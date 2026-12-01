@@ -109,6 +109,75 @@ data class FluidViewerType(
       return FluidViewerResolver.candidates(families, mimeType, fileName, header, null).firstOrNull()?.type ?: builtin.type
     }
 
+    /**
+     * F8.36 · **I tipi che i preset di serie aprono da soli** (E-19 di Pampa Archive), senza moduli di famiglia: le
+     * immagini, i video, gli audio, il PDF, il testo e il codice. È l'elenco per i filtri «Apri con…» del manifest, lo
+     * stesso che [of] usa: ogni estensione e ogni MIME qui risolvono al loro preset (lo prova `F8p36ViewerTypesTest`), e
+     * nessun tipo che [of] apre per estensione o per MIME manca. Per i tipi delle famiglie installate c'è
+     * `FluidViewerRegistry.families[*].types`; tutti e due stanno anche, per la build, in `engine-viewer/viewer-types.json`.
+     *
+     * Cosa non c'è, perché un filtro del manifest non lo sa dire: i nomi senza estensione che si leggono come testo
+     * (README, Makefile, `.gitignore`), la firma dei primi byte e i MIME che si riconoscono dal suffisso
+     * ([FluidViewerBuiltinType.mimeSuffixes], `application/…+json`). Un eseguibile non c'è mai.
+     */
+    val builtinTypes: List<FluidViewerBuiltinType> by lazy {
+      listOf(
+        FluidViewerBuiltinType("image", FluidViewerPreset.Image, ImageExtensions, DecodableImageMimes),
+        FluidViewerBuiltinType("video", FluidViewerPreset.Video, VideoExtensions, setOf("video/*")),
+        FluidViewerBuiltinType("audio", FluidViewerPreset.Audio, AudioExtensions, setOf("audio/*")),
+        FluidViewerBuiltinType("pdf", FluidViewerPreset.Pages, setOf("pdf"), PdfMimes),
+        FluidViewerBuiltinType("text", FluidViewerPreset.Text, TextExtensions, setOf("text/*") + TextMimes,
+          excludedMimeTypes = TextExcludedMimes, mimeSuffixes = TextMimeSuffixes),
+      )
+    }
+
+    /**
+     * F8.36 · I tipi che si aprono, in JSON, per una build o una prova: [builtinTypes] e i tipi di [families] (di serie
+     * quelle installate), sempre nello stesso ordine (le famiglie per `id`, le liste in ordine alfabetico), così due
+     * elenchi uguali sono lo stesso testo. È il formato di `engine-viewer/viewer-types.json`; un'app che installa solo
+     * alcune famiglie scrive il suo con le sue.
+     */
+    fun typesJson(families: List<FluidViewerFamily> = FluidViewerRegistry.families): String = buildString {
+      fun text(value: String): String = buildString {
+        append('"')
+        for (c in value) when {
+          c == '"' -> append("\\\"")
+          c == '\\' -> append("\\\\")
+          c < ' ' -> append("\\u%04x".format(c.code))
+          else -> append(c)
+        }
+        append('"')
+      }
+      fun list(values: Collection<String>): String = values.sorted().joinToString(", ", "[", "]") { text(it) }
+      append("{\n")
+      append("  \"about\": ").append(text(TypesJsonAbout)).append(",\n")
+      append("  \"builtin\": [\n")
+      append(builtinTypes.joinToString(",\n") { t ->
+        "    {\"id\": ${text(t.id)}, \"preset\": ${text(t.preset.toString())}, \"extensions\": ${list(t.extensions)}, " +
+          "\"mimeTypes\": ${list(t.mimeTypes)}, \"excludedMimeTypes\": ${list(t.excludedMimeTypes)}, " +
+          "\"mimeSuffixes\": ${list(t.mimeSuffixes)}}"
+      })
+      append("\n  ],\n")
+      append("  \"families\": [\n")
+      append(families.sortedBy { it.id }.joinToString(",\n") { family ->
+        "    {\"family\": ${text(family.id)}, \"types\": [\n" + family.types.joinToString(",\n") { t ->
+          "      {\"id\": ${text(t.id)}, \"label\": ${text(t.label)}, \"preset\": ${text(t.preset.toString())}, " +
+            "\"extensions\": ${list(t.extensions.map { FluidViewerFamilyType.normalizedExtension(it) })}, " +
+            "\"mimeTypes\": ${list(t.mimeTypes)}}"
+        } + "\n    ]}"
+      })
+      append(if (families.isEmpty()) "  ]\n" else "\n  ]\n")
+      append("}\n")
+    }
+
+    private const val TypesJsonAbout =
+      "F8.36 (E-19 di Pampa Archive) · I tipi che i visori aprono, per i filtri «Apri con…» del manifest di un'app: " +
+        "\"builtin\" sono i preset di serie di engine-viewer (FluidViewerType.builtinTypes; un MIME che finisce con /* vale " +
+        "per tutto il genere, salvo excludedMimeTypes; mimeSuffixes non si possono scrivere in un filtro), \"families\" i " +
+        "tipi dei moduli di famiglia di engine-viewer-all (FluidViewerRegistry.families[*].types). Lo scrive " +
+        "FluidViewerType.typesJson(); la prova F8p36ViewerTypesJsonTest della galleria lo confronta (con la variabile " +
+        "FLUID_VIEWER_TYPES_WRITE=1 lo riscrive). Non si modifica a mano."
+
     /** Il preset di serie (F6C.4), senza le famiglie, e la forza con cui l'ha deciso (per l'ordine del registro). */
     internal fun builtin(mimeType: String?, fileName: String, header: ByteArray? = null): FluidViewerBuiltin {
       val kind = FluidFileKind.from(mimeType, fileName)
@@ -251,19 +320,46 @@ data class FluidViewerType(
       "application/x-tex", "application/x-latex",
     )
 
+    private val PdfMimes = setOf("application/pdf", "application/x-pdf")
+    // I testi ricchi hanno un MIME text/… ma il preset del testo li mostrerebbe come codice: vanno allo sconosciuto.
+    private val TextExcludedMimes = setOf("text/rtf", "text/richtext")
+    private val TextMimeSuffixes = setOf("+json", "+xml")
+
+    // F8.36: le stesse liste di `builtinTypes`, una sola fonte per l'elenco pubblico e per la risoluzione.
     private fun presetForMime(mime: String): FluidViewerPreset? = when {
-      mime == "application/pdf" || mime == "application/x-pdf" -> FluidViewerPreset.Pages
+      mime in PdfMimes -> FluidViewerPreset.Pages
       mime in DecodableImageMimes -> FluidViewerPreset.Image
       mime.startsWith("image/") -> FluidViewerPreset.Unknown
       mime.startsWith("video/") -> FluidViewerPreset.Video
       mime.startsWith("audio/") -> FluidViewerPreset.Audio
-      mime == "text/rtf" || mime == "text/richtext" -> FluidViewerPreset.Unknown
+      mime in TextExcludedMimes -> FluidViewerPreset.Unknown
       mime.startsWith("text/") -> FluidViewerPreset.Text
-      mime in TextMimes || mime.endsWith("+json") || mime.endsWith("+xml") -> FluidViewerPreset.Text
+      mime in TextMimes || TextMimeSuffixes.any { mime.endsWith(it) } -> FluidViewerPreset.Text
       else -> null
     }
   }
 }
+
+/**
+ * F8.36 · Un gruppo di tipi che un preset di serie apre da solo ([FluidViewerType.builtinTypes]), come
+ * `FluidViewerFamilyType` per le famiglie: [id] stabile («image», «video», «audio», «pdf», «text»), il [preset], le
+ * [extensions] (minuscole, senza punto) e i [mimeTypes]. Un MIME col jolly del genere («video/» e l'asterisco) vale per tutto il genere,
+ * come nei filtri del manifest; [excludedMimeTypes] sono le eccezioni di quel genere (`text/rtf` non è testo semplice).
+ * [mimeSuffixes] sono i suffissi che bastano da soli (`application/ld+json` è testo per «+json»): un filtro del manifest
+ * non li sa dire, l'elenco li dichiara per onestà.
+ *
+ * Per un `<intent-filter>` di `ACTION_VIEW`, una riga `<data android:mimeType="…"/>` per ogni MIME; le estensioni servono
+ * ai filtri sui percorsi (`pathSuffix`) e ai controlli di un'app.
+ */
+@Immutable
+data class FluidViewerBuiltinType(
+  val id: String,
+  val preset: FluidViewerPreset,
+  val extensions: Set<String>,
+  val mimeTypes: Set<String>,
+  val excludedMimeTypes: Set<String> = emptySet(),
+  val mimeSuffixes: Set<String> = emptySet(),
+)
 
 /** Il preset di serie deciso da `FluidViewerType.builtin` e la forza del riconoscimento (`FluidViewerStrength`). */
 internal class FluidViewerBuiltin(val type: FluidViewerType, val strength: Int)

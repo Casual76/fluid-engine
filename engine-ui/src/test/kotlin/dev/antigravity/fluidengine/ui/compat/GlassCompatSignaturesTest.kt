@@ -439,6 +439,9 @@ internal fun contextActionsOfThe40(log: MutableList<String>): List<FluidContextA
     keepsMenuOpen = false,
     onClick = { log += "dieci" },
   ),
+  // F8.40 (M-06): il segno a inizio riga, per nome, con la lambda in coda.
+  FluidContextAction("Account", leading = FluidContextLeading.Dot(Color(0xFF34C759))) { log += "segno" },
+  FluidContextAction("Cartella", leading = FluidContextLeading.Icon(Icons.Rounded.Delete, tint = Color.Red)) { log += "icona a inizio" },
 )
 
 // --- FluidCapsuleAction (F6B.3a) ---------------------------------------------------------------------------
@@ -578,11 +581,13 @@ class GlassCompatSignaturesTest {
     val log = mutableListOf<String>()
     val actions = contextActionsOfThe40(log)
     actions.forEach { it.onClick() }
-    assertEquals(listOf("sottotitolo", "madre", "resta", "dieci"), log)
+    assertEquals(listOf("sottotitolo", "madre", "resta", "dieci", "segno", "icona a inizio"), log)
     assertEquals("Per data", actions[0].subtitle)
     assertEquals("Griglia", actions[1].children.single().label)
     assertTrue(actions[2].keepsMenuOpen)
     assertEquals("Sotto", actions[3].subtitle)
+    assertEquals(FluidContextLeading.Dot(Color(0xFF34C759)), actions[4].leading)
+    assertEquals(Color.Red, (actions[5].leading as FluidContextLeading.Icon).tint)
   }
 
   @Test
@@ -594,15 +599,18 @@ class GlassCompatSignaturesTest {
     assertEquals("Y", copied.label)
     assertEquals("Sotto", copied.subtitle)
     assertTrue(copied.onClick === onClick)
-    // La destrutturazione: il settimo componente e' il sottotitolo, l'azione e' il decimo.
-    val (_, _, _, _, _, _, seventh, children, keeps, tenth) = action
+    // La destrutturazione: il settimo componente e' il sottotitolo, il decimo il segno a inizio riga (F8.40, M-06),
+    // l'azione l'undicesimo.
+    val (_, _, _, _, _, _, seventh, children, keeps, tenth, eleventh) = action
     assertNull(seventh)
     assertTrue(children.isEmpty())
     assertFalse(keeps)
-    assertTrue(tenth === onClick)
+    assertNull(tenth)
+    assertTrue(eleventh === onClick)
     // `equals` conta i campi nuovi: con figli diversi e' un'altra voce.
     assertFalse(action == action.copy(children = listOf(action)))
     assertFalse(action == action.copy(keepsMenuOpen = true))
+    assertFalse(action == action.copy(leading = FluidContextLeading.Dot(Color.Red)))
     assertEquals(action, action.copy())
   }
 

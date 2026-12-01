@@ -1,9 +1,12 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
@@ -37,4 +40,46 @@ internal fun rememberRecordedGraphicsLayer(): GraphicsLayer {
   val layer = rememberGraphicsLayer()
   remember(layer) { layer.recordEmpty() }
   return layer
+}
+
+/**
+ * F8.39 · Un layer come [rememberRecordedGraphicsLayer] che può sopravvivere alla composizione che lo ha creato.
+ *
+ * Di serie si libera quando esce dalla composizione, come quello di Compose. Chi chiama [retain] prima di quel momento ne
+ * prende la liberazione: il layer resta vivo e si libera quando chi lo ha preso chiama il rilascio restituito (una volta
+ * sola, anche se lo chiama di più). Serve al menu contestuale: la riga può uscire dalla lista mentre la card che mostra
+ * la sua immagine si sta ancora dissolvendo.
+ */
+internal class FluidRetainableGraphicsLayer(private val context: GraphicsContext) : RememberObserver {
+  val layer: GraphicsLayer = context.createGraphicsLayer().recordEmpty()
+  private var retained = false
+  private var released = false
+
+  /** Prende la liberazione del layer: da qui la composizione non lo libera più, lo libera la funzione restituita. */
+  fun retain(): () -> Unit {
+    retained = true
+    return ::release
+  }
+
+  private fun release() {
+    if (released) return
+    released = true
+    context.releaseGraphicsLayer(layer)
+  }
+
+  override fun onRemembered() {}
+
+  override fun onForgotten() {
+    if (!retained) release()
+  }
+
+  override fun onAbandoned() {
+    if (!retained) release()
+  }
+}
+
+@Composable
+internal fun rememberRetainableGraphicsLayer(): FluidRetainableGraphicsLayer {
+  val context = LocalGraphicsContext.current
+  return remember(context) { FluidRetainableGraphicsLayer(context) }
 }

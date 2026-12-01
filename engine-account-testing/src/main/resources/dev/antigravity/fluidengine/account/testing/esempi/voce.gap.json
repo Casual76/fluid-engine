@@ -1,0 +1,24 @@
+{
+  "kind": "gap",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "gap",
+      "at": 1796040000000,
+      "notify": false,
+      "causes": [
+        "expired",
+        "no_key"
+      ],
+      "fromSeq": 12,
+      "toSeq": 19,
+      "from": 1793361600000,
+      "to": 1793448000000,
+      "cids": [
+        "5U6inPxrvmon20JdGCJlcw"
+      ],
+      "lost": 8
+    }
+  ]
+}

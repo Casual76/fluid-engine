@@ -1,0 +1,17 @@
+{
+  "kind": "receipt",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "receipt",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "by": "Nlq584O-hAcmEGeFPrDmJQ",
+      "mids": [
+        "4eLhE6iYzDvgxyi5y0Jprg"
+      ]
+    }
+  ]
+}

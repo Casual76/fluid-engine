@@ -1,0 +1,36 @@
+{
+  "method": "chat.seal.begin",
+  "capability": "chat.seal",
+  "request": {
+    "cid": "5U6inPxrvmon20JdGCJlcw",
+    "word": "nuvola arancione bassa",
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "s": "WKIQ1XHwXtQqO8wFFIG-lA",
+    "gem": "q8Zr1Pn0aBc",
+    "sd": "ZGVzY3JpdHRvcmUgb3BhY28sIGNoaXVzbyBkYWxsbyBTdG9yZQ",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

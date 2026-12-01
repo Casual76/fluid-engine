@@ -161,6 +161,8 @@ internal fun BoxScope.ViewerChrome(
   fileActions: FluidViewerFileActions? = null, print: (() -> Unit)? = null,
   /** F6C.19 · «Nascondi controlli» nel «•••» di una pagina che non ha azioni del tipo. */
   onHideControls: (() -> Unit)? = null,
+  /** F9.17 · Il telaio dice qui se ha la capsula in basso: lo slot `overlay` del visore finisce sulla sua cima. */
+  bottomBar: MutableState<Boolean>? = null,
 ) {
   val policy = LocalFluidMotionPolicy.current
   val progress = remember { Animatable(if (visible) 0f else 1f) }
@@ -419,6 +421,10 @@ internal fun BoxScope.ViewerChrome(
     SideEffect { chrome?.setBackdropFront(replacement, front) }
     // Una ricerca dichiarata (F6C.2, «trova» del preset testo): la disegna la barra dell'host, o qui fuori da un host.
     val search = rememberToolbarSearch(rememberOwnedSearch(declaration.search), width, declared = true)
+    // F9.17: detto mentre il telaio si compone, prima dello slot che lo legge (nessuna lettura di prima da rifare). La
+    // capsula conta anche quando le barre sono nascoste: il posto sopra di lei non salta.
+    val hasBottomBar = declaration.hasBottomBar && search?.occupiesBottom != true
+    if (bottomBar != null && bottomBar.value != hasBottomBar) bottomBar.value = hasBottomBar
     FluidPageChromeContent(title, Modifier.align(Alignment.TopCenter), onBack, backdrop,
       barTint = null, toolbar = declaration, actions = {}, minimize = minimize, search = search)
     if (!anchored) {

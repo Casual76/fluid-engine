@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer.pdf
 
 import android.graphics.Bitmap
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import androidx.compose.ui.geometry.Rect
@@ -16,6 +17,7 @@ import io.legere.pdfiumandroid.core.jni.NativeFindResult
 import io.legere.pdfiumandroid.core.jni.NativePage
 import io.legere.pdfiumandroid.core.jni.NativePageLink
 import io.legere.pdfiumandroid.core.jni.NativeTextPage
+import io.legere.pdfiumandroid.core.util.PdfiumNativeSourceBridge
 import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
@@ -25,6 +27,9 @@ import kotlin.math.min
  * per [PdfiumEngine.Document]; tutte le chiamate al motore passano da [lock] (PDFium non è thread-safe e i fili del binder
  * sono più d'uno). Le coordinate escono in frazioni della pagina come la si vede (la rotazione del documento compresa),
  * con la trasformazione che usa la resa stessa (`FPDF_PageToDevice`).
+ *
+ * F8.31c · PDFium legge il file da [PdfFileReader] (`FPDF_LoadCustomDocument`), non col suo `pread`: le letture passano
+ * dai tentativi sugli errori passeggeri e segnano l'avanzamento per la guardia.
  */
 internal object PdfiumEngine {
   val lock = Any()
@@ -53,46 +58,104 @@ internal object PdfiumEngine {
     object NeedsPassword : Opened
     object WrongPassword : Opened
     class Corrupt(val message: String) : Opened
+    /**
+     * F8.31c · Il file non si legge da questo processo: `fstat` o il primo byte falliscono (un descrittore che il processo
+     * isolato non può leggere, la cassaforte chiusa), o le letture dell'apertura. [transient] vero se l'errore può passare.
+     */
+    class Unreadable(val message: String, val transient: Boolean) : Opened
   }
 
   /** Apre il PDF di [descriptor] (che il documento tiene finché si chiude: PDFium legge il file mentre serve). */
   fun open(descriptor: ParcelFileDescriptor, password: String?): Opened = synchronized(lock) {
+    val fd = descriptor.fileDescriptor
+    val size = try {
+      Os.fstat(fd).st_size
+    } catch (e: ErrnoException) {
+      return Opened.Unreadable("fstat: ${PdfRead.name(e.errno)}", PdfRead.transient(e.errno))
+    }
+    if (size <= 0L) return Opened.Corrupt("PDF vuoto")
+    when (val state = PdfRead.probe(fd)) {
+      is PdfRead.State.Revoked -> return Opened.Unreadable("pread: $state", transient = false)
+      is PdfRead.State.Transient -> return Opened.Unreadable("pread: $state", transient = true)
+      PdfRead.State.Ok -> Unit
+    }
+    val reader = PdfFileReader(fd, size)
     val ptr = try {
-      core.openDocument(descriptor.fd, password?.takeIf { it.isNotEmpty() })
+      openNative(reader, password)
     } catch (_: PdfPasswordException) {
       return if (password.isNullOrEmpty()) Opened.NeedsPassword else Opened.WrongPassword
     } catch (e: IOException) {
-      return Opened.Corrupt(e.message ?: "PDF non valido")
+      return unreadableOrCorrupt(reader, e.message ?: "PDF non valido")
     } catch (e: RuntimeException) {
-      return Opened.Corrupt(e.message ?: "PDF non valido")
+      return unreadableOrCorrupt(reader, e.message ?: "PDF non valido")
     }
-    if (ptr == 0L) return Opened.Corrupt("PDF non valido")
+    if (ptr == 0L) return unreadableOrCorrupt(reader, "PDF non valido")
     val count = try { document.getPageCount(ptr) } catch (e: RuntimeException) { -1 }
     if (count <= 0) {
       try { document.closeDocument(ptr) } catch (_: RuntimeException) { }
-      return Opened.Corrupt("PDF senza pagine")
+      return unreadableOrCorrupt(reader, "PDF senza pagine")
     }
-    Opened.Ok(Document(ptr, descriptor, count, !password.isNullOrEmpty()))
+    reader.dirty = false
+    Opened.Ok(Document(ptr, descriptor, reader, count, password?.takeIf { it.isNotEmpty() }))
   }
+
+  /** Un'apertura fallita mentre il file non si leggeva non è un PDF rotto: è un file che non si legge. */
+  private fun unreadableOrCorrupt(reader: PdfFileReader, message: String): Opened {
+    reader.revoked?.let { return Opened.Unreadable("lettura: ${PdfRead.name(it)}", transient = false) }
+    if (reader.failures.get() > 0) return Opened.Unreadable("lettura fallita: $message", transient = true)
+    return Opened.Corrupt(message)
+  }
+
+  private fun openNative(reader: PdfFileReader, password: String?): Long =
+    core.openCustomDocument(PdfiumNativeSourceBridge(reader), password?.takeIf { it.isNotEmpty() }, reader.length)
+
+  /** Una domanda in cui una lettura del file è fallita (anche dopo i tentativi): la risposta non sarebbe intera. */
+  class ReadFailed(message: String, val revoked: Boolean) : IOException(message)
 
   /** Un PDF aperto nel motore. Ogni metodo prende [lock]. */
   class Document internal constructor(
     private var ptr: Long,
     private val descriptor: ParcelFileDescriptor,
+    private val reader: PdfFileReader,
     val pageCount: Int,
-    private val openedWithPassword: Boolean,
+    /** F8.31c · Per riaprire il documento nel motore dopo una lettura fallita; resta in questo processo. */
+    private val password: String?,
   ) {
+    private val openedWithPassword: Boolean = password != null
     val closed: Boolean get() = ptr == 0L
 
+    /** Quante letture sono fallite finora: la domanda confronta il numero di prima e quello di dopo ([checkReads]). */
+    val failedReads: Int get() = reader.failures.get()
+
     /**
-     * Vero se il file si legge ancora: un byte all'inizio, con `pread`. Un descrittore della cassaforte (`engine-vault`, un
-     * descrittore proxy) smette di leggersi quando la sezione si chiude (`EACCES`): allora il processo chiude il suo
-     * duplicato subito, senza aspettare l'app.
+     * Si legge ancora? Un byte all'inizio, dal file (non dai blocchi), con i tentativi. Un descrittore della cassaforte
+     * smette di leggersi quando la sezione si chiude (`EACCES`, [PdfRead.State.Revoked]): allora il processo chiude il suo
+     * duplicato subito, senza aspettare l'app. Un errore passeggero ([PdfRead.State.Transient]) lascia il documento aperto.
      */
-    fun readable(): Boolean = try {
-      Os.pread(descriptor.fileDescriptor, ByteArray(1), 0, 1, 0) >= 0
-    } catch (_: Exception) {
-      false
+    fun readable(): PdfRead.State = reader.probe()
+
+    /** Lancia [ReadFailed] se dopo [before] una lettura è fallita: la risposta non sarebbe intera (una pagina senza la foto). */
+    fun checkReads(before: Int) {
+      if (reader.failures.get() == before) return
+      val revoked = reader.revoked
+      throw ReadFailed(if (revoked != null) "Il file non si legge più: ${PdfRead.name(revoked)}" else "Una lettura del file è fallita", revoked != null)
+    }
+
+    /**
+     * F8.31c · Dopo una lettura fallita il documento si riapre nel motore dallo stesso descrittore, prima della domanda dopo:
+     * così un errore passeggero non lascia a PDFium oggetti letti a metà. Falso se non si riapre (il file ancora non si legge).
+     */
+    fun refresh(): Boolean = synchronized(lock) {
+      if (!reader.dirty && ptr != 0L) return true
+      if (ptr != 0L) {
+        try { document.closeDocument(ptr) } catch (_: RuntimeException) { }
+        ptr = 0L
+      }
+      reader.forget()
+      reader.dirty = false
+      ptr = try { openNative(reader, password) } catch (_: IOException) { 0L } catch (_: RuntimeException) { 0L }
+      if (ptr == 0L) reader.dirty = true
+      ptr != 0L
     }
 
     fun close() = synchronized(lock) {
@@ -100,6 +163,7 @@ internal object PdfiumEngine {
         try { document.closeDocument(ptr) } catch (_: RuntimeException) { }
         ptr = 0L
       }
+      reader.close()
       try { descriptor.close() } catch (_: IOException) { }
     }
 
@@ -253,7 +317,7 @@ internal object PdfiumEngine {
       check(ptr != 0L) { "Documento chiuso" }
       fun meta(tag: String) = try { document.getDocumentMetaText(ptr, tag) } catch (_: RuntimeException) { "" }
         .replace(Regex("""[\u0000-\u001F]+"""), " ").trim().takeIf { it.isNotEmpty() }
-      val (head, tail) = readEnds(descriptor)
+      val (head, tail) = readEnds(reader)
       FluidPdfProperties(
         pageCount = pageCount,
         version = PdfFileFacts.version(head),
@@ -349,20 +413,10 @@ internal object PdfiumEngine {
     }
   }
 
-  /** I primi e gli ultimi byte del file, per la versione e la cifratura. Il descrittore non si sposta: `pread`. */
-  private fun readEnds(descriptor: ParcelFileDescriptor): Pair<ByteArray, ByteArray> = try {
-    val size = Os.fstat(descriptor.fileDescriptor).st_size
-    fun read(offset: Long, length: Int): ByteArray {
-      val buffer = ByteArray(length)
-      var filled = 0
-      while (filled < length) {
-        val n = Os.pread(descriptor.fileDescriptor, buffer, filled, length - filled, offset + filled)
-        if (n <= 0) break
-        filled += n
-      }
-      return buffer.copyOf(filled)
-    }
-    read(0, min(1024L, size).toInt()) to read(max(0L, size - TailBytes), min(TailBytes, size).toInt())
+  /** I primi e gli ultimi byte del file, per la versione e la cifratura: dal file, senza i blocchi. */
+  private fun readEnds(reader: PdfFileReader): Pair<ByteArray, ByteArray> = try {
+    val size = reader.length
+    reader.readDirect(0, min(1024L, size).toInt()) to reader.readDirect(max(0L, size - TailBytes), min(TailBytes, size).toInt())
   } catch (_: Exception) {
     ByteArray(0) to ByteArray(0)
   }

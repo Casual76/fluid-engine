@@ -3,8 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
   <!--
-    La pagina «Assistente» (F3.2b) porta engine-ai-ui, e con lui engine-ai, che dichiara RECORD_AUDIO per la voce
-    dell'assistente. La galleria non ascolta mai: il permesso non deve arrivare nell'APK.
+    Il registratore delle scene audio (engine-audio, F8.13) dichiara RECORD_AUDIO. Fluid Glass pubblicata non ascolta
+    mai: il permesso non deve arrivare nell'APK (la build di debug lo rimette, src/debug). Dalla F8.40 l'IA (engine-ai)
+    non lo porta piu'.
   -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
 

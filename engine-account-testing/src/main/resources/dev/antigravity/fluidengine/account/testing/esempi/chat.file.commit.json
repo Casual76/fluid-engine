@@ -1,0 +1,40 @@
+{
+  "method": "chat.file.commit",
+  "capability": "chat.files",
+  "request": {
+    "ref": {
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "from": "me",
+      "mid": "4eLhE6iYzDvgxyi5y0Jprg"
+    },
+    "attempt": "Pa_PqmIYNDJ2_0ImP-EAug",
+    "size": 312000,
+    "sha256": "h6Mb-XY2gj8vfsAFQlf07Dwequ5uCvUh24OwdHxtJBA",
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "state": "queued",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

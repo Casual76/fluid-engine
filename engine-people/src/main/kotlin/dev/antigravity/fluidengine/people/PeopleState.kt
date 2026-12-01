@@ -101,8 +101,27 @@ data class IncomingRequest(
   val at: Long,
 )
 
-/** Un membro di un gruppo come lo conosce l'amministratore: niente codice da mostrare agli altri (P3). */
-data class GroupMember(val name: String, val code: String, val mailbox: String, val root: String, val enc: String, val sign: String, val workEpoch: Int, val token: String)
+/**
+ * Un membro di un gruppo come lo conosce l'amministratore: niente codice da mostrare agli altri (P3).
+ *
+ * F10.16 · M-44 · [sig] è la firma della sua radice sulle sue chiavi di lavoro (la stessa della scheda): viaggia nello
+ * stato `gruppo`, e chi lo riceve controlla ogni membro (`GroupMemberKeys`). [keysAt] e [older] restano su questo
+ * telefono: l'epoca del gruppo in cui ho saputo delle chiavi di adesso, e le chiavi per firmare di prima (epoca →
+ * pubblica), per un messaggio partito prima del rinnovo e arrivato tardi (§ 2.4).
+ */
+data class GroupMember(
+  val name: String,
+  val code: String,
+  val mailbox: String,
+  val root: String,
+  val enc: String,
+  val sign: String,
+  val workEpoch: Int,
+  val token: String,
+  val sig: String? = null,
+  val keysAt: Int = 0,
+  val older: Map<Int, String> = emptyMap(),
+)
 
 data class PeopleGroup(
   val id: String,
@@ -132,7 +151,21 @@ internal data class PrintOp(val add: Boolean, val kind: String, val print: Strin
  * conversazione che non ho ancora, perché la busta «chiave-chat» (o lo stato del gruppo) è in ritardo. È già cifrata:
  * resta così finché la chiave arriva, al massimo [PeopleState.WAITING_DAYS] giorni.
  */
-internal data class WaitingMessage(val n: Long, val from: String, val data: String, val at: Long)
+internal data class WaitingMessage(
+  val n: Long,
+  val from: String,
+  val data: String,
+  val at: Long,
+  /**
+   * F10.16 · M-44 · La busta chiede uno Store più nuovo ([minStore]): non si consuma, resta chiusa qui e si riapre
+   * quando lo Store si aggiorna, coi dati che servono a ritirarla di nuovo ([kind], [via], [priority], [sentAt]).
+   */
+  val minStore: String? = null,
+  val kind: String? = null,
+  val via: String? = null,
+  val priority: String? = null,
+  val sentAt: Long? = null,
+)
 
 /** La scheda più nuova fra due della stessa persona: epoca di lavoro più alta, a pari epoca l'ora più recente (R2). */
 internal fun fresherCard(kept: PersonCard, incoming: PersonCard): PersonCard =
@@ -194,8 +227,14 @@ class PeopleState {
    * [TOMBSTONE_DAYS] giorni, come le pietre tombali della sincronizzazione.
    */
   internal val removedContacts = TreeMap<String, Long>()
-  /** Le PMX1 che aspettano la loro chiave (R2), dalla più vecchia. */
+  /**
+   * Le PMX1 che aspettano la loro chiave (R2), dalla più vecchia; da M-44 anche i messaggi di gruppo firmati con
+   * un'epoca di lavoro che non conosco ancora, e le buste per uno Store più nuovo.
+   */
   internal val waitingMessages = ArrayList<WaitingMessage>()
+  /** F10.16 · M-44 · Gli scarti per firma (e gli stati scartati) di ogni gruppo nelle ultime 24 ore, e l'ultimo avviso. */
+  internal val groupDiscards = TreeMap<String, MutableList<Long>>()
+  internal val integrityAt = TreeMap<String, Long>()
   /** La versione dell'ultima copia della rubrica ripresa dal server: una più vecchia non si riprende (R2). */
   internal var importedRubrica: Long = 0
   var cursor: Long = 0
@@ -227,7 +266,21 @@ class PeopleState {
     putJsonArray("undispatched") { undispatched.takeLast(UNDISPATCHED_KEEP).forEach { e -> eventJson(e)?.let { add(it) } } }
     putJsonArray("prints") { pendingPrints.forEach { p -> add(buildJsonObject { put("add", p.add); put("kind", p.kind); put("print", p.print) }) } }
     putJsonObject("removed") { removedContacts.forEach { (k, v) -> put(k, v) } }
-    putJsonArray("waiting") { waitingMessages.forEach { w -> add(buildJsonObject { put("n", w.n); put("from", w.from); put("data", w.data); put("at", w.at) }) } }
+    putJsonArray("waiting") {
+      waitingMessages.forEach { w ->
+        add(buildJsonObject {
+          put("n", w.n); put("from", w.from); put("data", w.data); put("at", w.at)
+          w.minStore?.let { put("minStore", it) }; w.kind?.let { put("kind", it) }; w.via?.let { put("via", it) }
+          w.priority?.let { put("priority", it) }; w.sentAt?.let { put("sentAt", it) }
+        })
+      }
+    }
+    putJsonObject("integrity") {
+      for (g in groupDiscards.keys + integrityAt.keys) putJsonObject(g) {
+        putJsonArray("at") { groupDiscards[g].orEmpty().forEach { add(JsonPrimitive(it)) } }
+        integrityAt[g]?.let { put("said", it) }
+      }
+    }
     put("importedRubrica", importedRubrica)
   }
 
@@ -268,7 +321,15 @@ class PeopleState {
       o.arr("undispatched").forEach { e -> event(this, e.jsonObject)?.let { undispatched += it } }
       o.arr("prints").forEach { val p = it.jsonObject; pendingPrints += PrintOp(p.bool("add"), p.str("kind"), p.str("print")) }
       (o["removed"] as? JsonObject)?.forEach { (k, v) -> removedContacts[k] = (v as? JsonPrimitive)?.longOrNull ?: 0L }
-      o.arr("waiting").forEach { val w = it.jsonObject; waitingMessages += WaitingMessage(w.long("n"), w.str("from"), w.str("data"), w.long("at")) }
+      o.arr("waiting").forEach {
+        val w = it.jsonObject
+        waitingMessages += WaitingMessage(w.long("n"), w.str("from"), w.str("data"), w.long("at"), w.opt("minStore"), w.opt("kind"), w.opt("via"), w.opt("priority"), (w["sentAt"] as? JsonPrimitive)?.longOrNull)
+      }
+      (o["integrity"] as? JsonObject)?.forEach { (g, v) ->
+        val i = v.jsonObject
+        i.arr("at").mapNotNull { (it as? JsonPrimitive)?.longOrNull }.takeIf { it.isNotEmpty() }?.let { groupDiscards[g] = it.toMutableList() }
+        (i["said"] as? JsonPrimitive)?.longOrNull?.let { integrityAt[g] = it }
+      }
       importedRubrica = o.long("importedRubrica")
     }
 
@@ -276,6 +337,7 @@ class PeopleState {
       is PeopleEvent.Message -> buildJsonObject {
         put("k", "m"); put("n", e.n); put("code", e.code); put("thread", e.thread); put("payload", e.payload); put("id", e.messageId)
         e.group?.let { put("group", it) }
+        if (e.from.isNotEmpty()) put("from", e.from)
       }
       is PeopleEvent.FromMyDevices -> buildJsonObject { put("k", "d"); put("n", e.n); put("payload", e.payload) }
       // La richiesta intera sta già in [requests].
@@ -285,7 +347,7 @@ class PeopleState {
     }
 
     private fun event(st: PeopleState, o: JsonObject): PeopleEvent? = when (o.opt("k")) {
-      "m" -> PeopleEvent.Message(o.long("n"), o.str("code"), o.str("thread"), o["payload"]!!.jsonObject, o.str("id"), o.opt("group"))
+      "m" -> PeopleEvent.Message(o.long("n"), o.str("code"), o.str("thread"), o["payload"]!!.jsonObject, o.str("id"), o.opt("group"), o.opt("from") ?: "")
       "d" -> PeopleEvent.FromMyDevices(o.long("n"), o["payload"]!!.jsonObject)
       "r" -> st.requests[o.long("n")]?.let { PeopleEvent.Request(it.n, it) }
       "t" -> PeopleEvent.TooNew(o.long("n"), o.str("minStore"))
@@ -337,16 +399,41 @@ class PeopleState {
 
     private fun request(o: JsonObject) = IncomingRequest(o.long("n"), PersonCard.verify(o.str("card"), o.str("sig")), o.str("greeting"), o.str("token"), o.str("chatId"), d(o.str("chatKey")), o.opt("via"), o.opt("invite"), o.opt("wordsCommit")?.let(::d), o.opt("qrProof"), o.long("at"))
 
+    /** Un membro come viaggia nello stato `gruppo`: da M-44 con [GroupMember.sig] (contratto `people.chat`). */
     fun memberJson(m: GroupMember): JsonObject = buildJsonObject {
       put("name", m.name); put("code", m.code); put("mailbox", m.mailbox); put("root", m.root); put("enc", m.enc); put("sign", m.sign); put("workEpoch", m.workEpoch); put("token", m.token)
+      m.sig?.let { put("sig", it) }
     }
 
-    fun member(o: JsonObject) = GroupMember(o.str("name"), o.str("code"), o.str("mailbox"), o.str("root"), o.str("enc"), o.str("sign"), o.long("workEpoch").toInt(), o.str("token"))
+    fun member(o: JsonObject) = GroupMember(
+      o.str("name"), o.str("code"), o.str("mailbox"), o.str("root"), o.str("enc"), o.str("sign"), o.long("workEpoch").toInt(), o.str("token"),
+      sig = o.opt("sig"),
+      keysAt = o.long("keysAt").toInt(),
+      older = (o["older"] as? JsonObject)?.entries?.mapNotNull { (e, k) -> e.toIntOrNull()?.let { it to (k as JsonPrimitive).content } }?.toMap().orEmpty(),
+    )
+
+    /** Un membro come sta nel file dello stato: quello che viaggia, più quello che resta qui (M-44). */
+    private fun localMemberJson(m: GroupMember): JsonObject = JsonObject(
+      memberJson(m) + buildJsonObject {
+        if (m.keysAt != 0) put("keysAt", m.keysAt)
+        if (m.older.isNotEmpty()) putJsonObject("older") { m.older.forEach { (e, k) -> put(e.toString(), k) } }
+      },
+    )
+
+    /** Lo stato `gruppo` che l'amministratore manda a tutti: oggi `group`, `name`, `epoch`, `keys`, `members` (con `sig`). */
+    fun groupStateJson(g: PeopleGroup): JsonObject = buildJsonObject {
+      put("t", "gruppo")
+      put("group", g.id)
+      put("name", g.name)
+      put("epoch", g.epoch)
+      putJsonObject("keys") { g.keys.forEach { (e, k) -> put(e.toString(), b(k)) } }
+      putJsonArray("members") { g.members.values.forEach { add(memberJson(it)) } }
+    }
 
     private fun groupJson(g: PeopleGroup): JsonObject = buildJsonObject {
       put("id", g.id); put("name", g.name); put("admin", g.admin); put("epoch", g.epoch); put("myToken", g.myToken)
       putJsonObject("keys") { g.keys.forEach { (e, k) -> put(e.toString(), b(k)) } }
-      putJsonArray("members") { g.members.values.forEach { add(memberJson(it)) } }
+      putJsonArray("members") { g.members.values.forEach { add(localMemberJson(it)) } }
     }
 
     private fun group(o: JsonObject) = PeopleGroup(

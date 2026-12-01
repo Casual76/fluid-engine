@@ -8,6 +8,8 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
 import android.os.Process
+import dev.antigravity.fluidengine.account.AccountChatCapabilities
+import dev.antigravity.fluidengine.account.AccountChatMethods
 import dev.antigravity.fluidengine.account.AccountJson
 import dev.antigravity.fluidengine.account.AccountPeopleMethods
 import dev.antigravity.fluidengine.account.AccountProtocol
@@ -44,7 +46,9 @@ fun interface BackupDirectory {
  * - `negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store, anche fuori dalla tabella, e
  *   `appearance` anche senza account;
  * - `token`, `appKey` e i luoghi solo a chi è nella tabella ([AppPolicy]) e solo per ciò che è suo (K3, M9);
- * - `google` risponde «non concesso» finché le concessioni non si accendono (scelta N6).
+ * - `google` risponde «non concesso» finché le concessioni non si accendono (scelta N6);
+ * - F10.17 · ogni `chat.*` solo a chi ha la capacità che il metodo chiede ([AppPolicy.allowsCapability], controllata a
+ *   ogni chiamata e prima di tutto il resto), e le capacità `chat*` si annunciano solo a lui.
  */
 class AccountProtocolHandler(
   private val session: AccountSession,
@@ -61,6 +65,11 @@ class AccountProtocolHandler(
    * non li annuncia e le app non mostrano la fila (P1). Rispondono solo alle app della tabella.
    */
   private val people: AccountPeopleMethods? = null,
+  /**
+   * F10.17 · I metodi della Chat (`chat.*`), che arrivano con M-20. Senza, lo Store non annuncia la Chat a nessuno e
+   * Pampa Mail la mostra come funzione che non c'è.
+   */
+  private val chat: AccountChatMethods? = null,
 ) {
   suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject {
     val body: JsonObject = when (method) {
@@ -78,13 +87,36 @@ class AccountProtocolHandler(
       AccountProtocol.METHOD_BACKUP_AVAILABLE -> backupAvailable(caller)
       AccountProtocol.METHOD_OPEN -> buildJsonObject { put("ok", true) }
       in PEOPLE_METHODS -> peopleCall(caller, method, request)
-      else -> buildJsonObject { put("error", "metodo sconosciuto: $method") }
+      else -> AccountChatCapabilities.forMethod(method)?.let { chatCall(caller, method, it, request) } ?: unknownMethod(method)
     }
-    val capabilities = if (people != null) AccountProtocol.CAPABILITIES + AccountProtocol.PEOPLE_CAPABILITIES else AccountProtocol.CAPABILITIES
     return JsonObject(body + mapOf(
       "protocol" to JsonPrimitive(AccountProtocol.PROTOCOL),
-      "capabilities" to JsonArray(capabilities.map(::JsonPrimitive)),
+      "capabilities" to JsonArray(capabilitiesFor(caller).map(::JsonPrimitive)),
     ))
+  }
+
+  /**
+   * Le capacità che si dicono a [caller]: quelle di ogni app, e quelle della Chat solo a chi le ha (F10.17). Il gestore
+   * della Chat si interroga solo per lui: le altre app non pagano niente.
+   */
+  private fun capabilitiesFor(caller: String): List<String> {
+    val common = if (people != null) AccountProtocol.CAPABILITIES + AccountProtocol.PEOPLE_CAPABILITIES else AccountProtocol.CAPABILITIES
+    if (!policy.allowsCapability(caller, AccountChatCapabilities.CHAT)) return common
+    val known = chat?.capabilities ?: return common
+    return common + AccountChatCapabilities.ALL.filter { chatServes(known, it) && policy.allowsCapability(caller, it) }
+  }
+
+  /** Lo Store sa fare [capability]? Una figlia vale solo insieme alla base. */
+  private fun chatServes(known: Set<String>, capability: String) = AccountChatCapabilities.CHAT in known && capability in known
+
+  /**
+   * F10.17 · Un metodo `chat.*`: prima la tabella delle app, a ogni chiamata (M-18), poi il gestore. Chi non ha la
+   * capacità riceve `not_allowed` anche senza account e anche se lo Store la Chat non l'ha ancora.
+   */
+  private suspend fun chatCall(caller: String, method: String, capability: String, request: JsonObject?): JsonObject {
+    if (!policy.allowsCapability(caller, capability)) return fail("not_allowed")
+    val handler = chat?.takeIf { chatServes(it.capabilities, capability) } ?: return unknownMethod(method)
+    return handler.handle(caller, method, request)
   }
 
   private fun state(caller: String): JsonObject = when (val s = session.state.value) {
@@ -187,6 +219,8 @@ class AccountProtocolHandler(
   }
 
   private fun fail(reason: String) = buildJsonObject { put("ok", false); put("reason", reason) }
+
+  private fun unknownMethod(method: String) = buildJsonObject { put("error", "metodo sconosciuto: $method") }
 
   private companion object {
     val PEOPLE_METHODS = setOf(

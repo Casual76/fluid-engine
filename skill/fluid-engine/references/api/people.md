@@ -1,6 +1,6 @@
 # API · engine-people
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-people/people/PeopleClient.kt`
 
@@ -20,7 +20,8 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val n: Long`
   - `data class Request(override val n: Long, val request: IncomingRequest) : PeopleEvent`
   - `data class Accepted(override val n: Long, val code: String) : PeopleEvent`
-  - `data class Message(override val n: Long, val code: String, val thread: String, val payload: JsonObject, val messageId: String, val group: String? = null) : PeopleEvent`
+  - `data class Message(override val n: Long, val code: String, val thread: String, val payload: JsonObject, val messageId: String, val group: String? = null, val from: String = "") : PeopleEvent` — Un messaggio aperto. Da M-44 porta l'**autore verificato** ([from]: la casella da cui la busta è arrivata e con cui si è aperta, e nei gruppi anche la firma), il filo ([thread]) e l'id della busta ([messageId]): insieme sono l'identità della busta ([envelope]), su cui M-21 costruisce il riferimento. Il `mid` è dentro [payload] (`id`). Nei gruppi [payload] è il contenuto vero, già tolto dall'involucro firmato;
+    - `val envelope: String get()`
   - `data class ChatKey(override val n: Long, val code: String, val epoch: Int) : PeopleEvent`
   - `data class WordsReady(override val n: Long, val code: String) : PeopleEvent`
   - `data class WordsChanged(override val n: Long, val code: String, val byThem: Boolean) : PeopleEvent` — Le parole con [code] sono cambiate: [byThem] se ha rinnovato lui, altrimenti ho rinnovato io.
@@ -32,6 +33,10 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `data class RubricaSynced(override val n: Long, val code: String) : PeopleEvent`
   - `data class Detected(override val n: Long, val what: String) : PeopleEvent`
   - `data class TooNew(override val n: Long, val minStore: String) : PeopleEvent` — La busta chiede uno Store più nuovo (critica M2): la card «Aggiorna Pampa Store per vederlo».
+  - `data class Unknown(override val n: Long, val from: String, val thread: String, val group: String?, val type: String?) : PeopleEvent` — F10.16 · M-44 · Un contenuto di un tipo che questo Store non conosce (anche riservato, arrivato prima del tempo), senza `q`: per Mail una voce `unknown` visibile («Aggiorna per vedere questo messaggio»). Mai una notifica dello Store per ogni busta. [from] è la casella verificata; [thread] il filo, vuoto per una CDXB.
+  - `data class MyCopy(override val n: Long, val to: String, val payload: JsonObject, val group: String?) : PeopleEvent` — F10.16 · M-44 · La `copia` di un messaggio che ho mandato da un altro mio dispositivo: [to] è la casella o il gruppo.
+  - `data class MyRead(override val n: Long, val to: String, val refs: List<ChatTypes.ReadRef>) : PeopleEvent` — F10.16 · M-44 · `letta-mia`: ho letto questi messaggi su un altro mio dispositivo.
+  - `data class GroupIntegrity(override val n: Long, val group: String) : PeopleEvent` — F10.16 · M-44 · In questo gruppo 3 buste o stati scartati in un giorno: qualcuno prova a scrivere a nome di altri.
 - `data class FlushReport(val sent: Int, val kept: Int, val undeliverable: List<String>, val offline: Boolean)` — Com'è andata la coda: quante buste sono partite, quante restano, e quelle che non arriveranno mai.
 - `data class WordsView(val words: List<String>, val gem: ByteArray, val verified: Boolean, val notice: ContactNotice?)` — Le parole di una coppia, come le mostra la conversazione.
 - `data class GroupInvite(val group: String, val token: String, val admin: PersonCard)` — Il QR di un gruppo, da proiettare in classe: 24 ore, 100 ingressi, un amministratore approva.
@@ -53,7 +58,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun words(code: String): WordsView?` — Le parole con [code], se lo scambio con l'impegno è finito; altrimenti `null` («le parole arrivano fra poco»).
   - `suspend fun markWordsVerified(code: String)` — Le parole tornavano al telefono: [code] è verificato a distanza, per le chiavi di oggi.
   - `suspend fun dismissNotice(code: String)` — L'utente ha visto l'avviso delle parole cambiate.
-  - `suspend fun sendMessage(code: String, payload: JsonObject, priority: EnvelopePriority = EnvelopePriority.HIGH): String` — Un messaggio (o una cosa condivisa) nella conversazione con [code]: una PMX1, chiusa adesso, in coda.
+  - `suspend fun sendMessage(code: String, payload: JsonObject, priority: EnvelopePriority = EnvelopePriority.HIGH, copyToMyDevices: Boolean = false): String` — Un messaggio (o una cosa condivisa) nella conversazione con [code]: una PMX1, chiusa adesso, in coda. Rende l'id della busta; il `mid` è dentro il contenuto ([ChatTypes]).
   - `suspend fun sendToMyDevices(payload: JsonObject)` — «I tuoi dispositivi» (scelta Q1): una CDXB a me stesso, che apre ogni mio dispositivo. Il server non tiene cronologie.
   - `suspend fun flush(): FlushReport` — Riprova le buste in coda. Senza rete o con l'accesso da rinnovare, le buste aspettano. Un rifiuto definitivo le toglie.
   - `suspend fun onBell(): List<PeopleEvent>` — Il campanello (o il canale aperto) ha suonato: ritira, apre, e riprova la coda.
@@ -63,7 +68,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun groupInvite(groupId: String): GroupInvite` — Il QR del gruppo: 24 ore, 100 ingressi. Chi lo inquadra chiede di entrare, e io approvo.
   - `suspend fun joinGroup(invite: GroupInvite)` — Ho inquadrato il QR di un gruppo: chiedo di entrare all'amministratore, col mio gettone per il gruppo.
   - `suspend fun approve(groupId: String, joins: List<PeopleEvent.Join>)` — Approvo chi ha chiesto di entrare, e mando a tutti lo stato del gruppo: chiavi, membri, gettoni.
-  - `suspend fun groupMessage(groupId: String, payload: JsonObject): String` — Un messaggio al gruppo: una PMX1 per ogni membro, ognuna con le due caselle nei dati associati.
+  - `suspend fun groupMessage(groupId: String, payload: JsonObject, copyToMyDevices: Boolean = false): String` — Un messaggio al gruppo: una PMX1 per ogni membro, ognuna con le due caselle nei dati associati.
   - `suspend fun removeFromGroup(groupId: String, codes: List<String>)` — Tolgo dei membri (P6: chi esce tiene il passato e perde il futuro): epoca nuova, chiave nuova, gettoni nuovi per chi resta. Lo stato nuovo parte coi gettoni **vecchi**, gli unici che le caselle accettano ancora; chi esce riceve «fuori».
   - `fun exportRubrica(accountId: String, epoch: Int, kRubrica: ByteArray, version: Long): String` — La rubrica chiusa per il server sotto `K_com(rubrica)` all'epoca [epoch] (`b\chiavi.md` § 12): i contatti coi gettoni e le conversazioni, i bloccati, i gruppi e gli spazi. Un telefono nuovo, o un altro dispositivo dopo un «perso o rubato», la riprende con [importRubrica] insieme alla persona. Dati associati `accountId|com.pampa.store|rubrica|contatti|<versione>`.
   - `suspend fun importRubrica(accountId: String, field: String, version: Long, keyFor: (Int) -> ByteArray?)` — Riprende la rubrica dalla copia del server. Quello che c'è già sul telefono e non è nella copia resta.
@@ -83,7 +88,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `val name: String get()`
   - `val accepted: Boolean get()`
 - `data class IncomingRequest(val n: Long, val card: PersonCard, val greeting: String, val token: String, val chatId: String, val chatKey: ByteArray, val via: String?, val invite: String?, val wordsCommit: ByteArray?, val qrProof: String?, val at: Long)` — Una richiesta arrivata, da accettare, ignorare o bloccare. Porta solo la scheda e un saluto.
-- `data class GroupMember(val name: String, val code: String, val mailbox: String, val root: String, val enc: String, val sign: String, val workEpoch: Int, val token: String)` — Un membro di un gruppo come lo conosce l'amministratore: niente codice da mostrare agli altri (P3).
+- `data class GroupMember(val name: String, val code: String, val mailbox: String, val root: String, val enc: String, val sign: String, val workEpoch: Int, val token: String, val sig: String? = null, val keysAt: Int = 0, val older: Map<Int, String> = emptyMap())` — Un membro di un gruppo come lo conosce l'amministratore: niente codice da mostrare agli altri (P3).
 - `data class PeopleGroup(val id: String, val name: String, val admin: String, val epoch: Int, val keys: Map<Int, ByteArray>, val members: Map<String, GroupMember>, val myToken: String)`
 - `data class GivenInvite(val token: String, val kind: String, val group: String? = null, val qrSecret: ByteArray? = null, val expiresAt: Long = 0)` — Un invito che ho dato io (QR, link, gruppo): solo io so che è mio. Il segreto del QR non va mai al server.
 - `data class OutboxItem(val id: String, val envelope: OutEnvelope, val group: Boolean, val attempts: Int, val notBefore: Long, val createdAt: Long, val label: String)` — Una busta già chiusa e firmata nella coda in uscita (critica M3): si riprova da sola, senza chiavi.
@@ -110,8 +115,9 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `fun fromJson(o: JsonObject): PeopleState`
     - `fun contactJson(c: Contact): JsonObject`
     - `fun contact(o: JsonObject): Contact`
-    - `fun memberJson(m: GroupMember): JsonObject`
+    - `fun memberJson(m: GroupMember): JsonObject` — Un membro come viaggia nello stato `gruppo`: da M-44 con [GroupMember.sig] (contratto `people.chat`).
     - `fun member(o: JsonObject)`
+    - `fun groupStateJson(g: PeopleGroup): JsonObject` — Lo stato `gruppo` che l'amministratore manda a tutti: oggi `group`, `name`, `epoch`, `keys`, `members` (con `sig`).
 - `class PeopleStateStore(private val file: File, private val vault: PersonVault)` — Il file dello stato delle persone, chiuso in classe consegna ([PersonKeyRole.WORK]).
   - `fun load(): PeopleState`
   - `fun save(state: PeopleState)`
@@ -221,6 +227,52 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
     - `fun create(): EpochKeyring`
     - `fun of(keys: Map<Int, ByteArray>): EpochKeyring`
 
+## `engine-people/people/crypto/ChatTypes.kt`
+
+- `object ChatTypes` — F10.16 · M-44 · I tipi dentro le buste della Chat (progetto del canale della Chat § 2.2–§ 2.3; contratto `people.chat` in `Pampa-account\contract\v1\e2e.json`, S4). Il server non li vede: stanno nel contenuto cifrato.
+  - `const val VERSION`
+  - `const val MESSAGGIO`
+  - `const val FILE`
+  - `const val LETTA`
+  - `const val CONDIVISIONE`
+  - `const val RISPOSTA`
+  - `const val COPIA`
+  - `const val LETTA_MIA`
+  - `val PMX1_FIXED: Set<String>` — I tipi fissati al passo 1 che viaggiano in una PMX1 (in una conversazione o in un gruppo).
+  - `val SELF_FIXED: Set<String>` — I tipi fissati al passo 1 delle CDXB a me stesso (per gli altri miei dispositivi).
+  - `val RESERVED: Set<String>` — Nomi presi, forma da fissare (M-26, M-41): finché non c'è, chi li riceve li tratta come sconosciuti.
+  - `val SEALS: Set<String>` — I sigilli che Mail sa disegnare oggi (`seal.k`). In ricezione un nome nuovo non fa scartare il messaggio.
+  - `val FILE_KINDS: Set<String>`
+  - `const val ENVELOPE_MAX_BYTES` — Il tetto di **ogni** busta chiusa di un invio, compresa la copia ai miei dispositivi: oltre, `too_large`.
+  - `const val TEXT_MAX_CHARS`
+  - `const val TEXT_MAX_BYTES`
+  - `const val READ_MAX`
+  - `const val THUMB_MAX_BYTES`
+  - `const val WAVE_MAX_VALUES`
+  - `const val WAVE_MAX`
+  - `const val MID_BYTES`
+  - `const val ME` — In `letta-mia`, l'autore che sono io.
+  - `fun newMid(): String` — Un `mid` nuovo: 16 byte da un generatore crittografico, in base64url.
+  - `data class Ref(val id: String, val a: String)` — Il messaggio citato (`re`): il suo `mid` e la casella di chi l'ha scritto. Niente pezzi di testo.
+  - `data class ReadRef(val a: String, val id: String)` — Un messaggio letto (`letta-mia`): la casella dell'autore, o [ME], e il suo `mid`.
+  - `class FileFields(val k: String, val name: String, val mime: String, val size: Long, val f: String, val key: ByteArray, val sha: ByteArray, val exp: Long, val w: Int? = null, val h: Int? = null, val thumb: ByteArray? = null, val dur: Long? = null, val wave: List<Int>? = null, val text: String? = null, val re: Ref? = null, val seal: String? = null)` — I campi di un `file` oltre ai comuni (§ 2.3). [key] e [sha] sono di 32 byte; [thumb] fino a [THUMB_MAX_BYTES].
+  - `fun messaggio(id: String, at: Long, text: String, re: Ref? = null, seal: String? = null): JsonObject`
+  - `fun file(id: String, at: Long, x: FileFields): JsonObject`
+  - `fun letta(id: String, at: Long, ids: List<String>): JsonObject` — Ho letto questi tuoi messaggi: silenziosa (`q: 1`), da 1 a [READ_MAX] `mid`.
+  - `fun condivisione(id: String, app: String, kind: String, title: String, payload: String): JsonObject` — Una cosa condivisa da un'app: come prima di F7, con `v`. [id] è quello dell'app (12 byte), non un `mid`.
+  - `fun risposta(item: String, app: String, text: String): JsonObject`
+  - `fun copia(id: String, at: Long, to: String, m: JsonObject): JsonObject` — La copia di un messaggio che ho mandato, per gli altri miei dispositivi: [to] è la casella dell'altra persona o l'id del gruppo (mai il filo), [m] lo stesso contenuto (nei gruppi l'involucro firmato), [id] e [at] i suoi.
+  - `fun lettaMia(id: String, at: Long, to: String, refs: List<ReadRef>): JsonObject` — Ho letto questi messaggi, per gli altri miei dispositivi: da 1 a [READ_MAX] coppie casella (o [ME]) e `mid`.
+  - `fun typeOf(content: JsonObject): String?` — Il tipo di un contenuto (`t`), se c'è.
+  - `fun isQuiet(content: JsonObject): Boolean` — È una cosa silenziosa (`q: 1`)? Chi non conosce il tipo la butta senza dire niente.
+  - `fun midOf(content: JsonObject): String?` — Il `mid` di un contenuto, se è uno di 16 byte.
+  - `fun isMid(s: String): Boolean`
+  - `fun isBoxOrGroup(s: String): Boolean` — Una casella o l'id di un gruppo: 16 byte in base64url.
+  - `fun problem(content: JsonObject): String?` — Cosa non va in un contenuto di un tipo fissato al passo 1, o `null` se va bene. Un tipo che non è fissato (anche riservato) non si controlla qui: è sconosciuto, e lo decide chi riceve (§ 2.2, regola 1). I campi in più si ignorano (regola 2). `condivisione` e `risposta` restano quelle di prima: niente campi comuni obbligatori.
+  - `fun textProblem(text: String): String?` — Il testo sta nei due tetti (§ 2.3): [TEXT_MAX_CHARS] caratteri **e** [TEXT_MAX_BYTES] in UTF-8.
+  - `fun checkWeight(sizes: Collection<Int>)` — Ogni busta chiusa di un invio, compresa la copia, sta sotto [ENVELOPE_MAX_BYTES]? Se no, [ChatTooLarge].
+- `class ChatTooLarge(val bytes: Int) : IllegalArgumentException("busta da $bytes byte, oltre ${ChatTypes.ENVELOPE_MAX_BYTES}")` — Una busta dello stesso invio, copia compresa, supera [ChatTypes.ENVELOPE_MAX_BYTES]: non parte niente (`too_large`).
+
 ## `engine-people/people/crypto/ItalianWords.kt`
 
 - `object ItalianWords` — L'elenco italiano di 2.048 parole delle quattro parole della verifica a distanza (`d\server-e-chiavi.md` § 4; contratto `e2e.json` → `people.formulas.words`): ogni parola porta 11 bit, quattro parole 44 bit.
@@ -305,6 +357,17 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `fun open(key: ByteArray, spaceId: String, epoch: Int, recordId: String, version: Long, ciphertext: ByteArray): Opened` — Apre un record; [PeopleDetected] se è stato spostato, rinominato, rinumerato o cambiato, o se dentro un campo è storto (R2: mai un'altra eccezione). Non controlla la firma.
   - `fun signedBy(opened: Opened, signPub: ByteArray, spaceId: String, epoch: Int, recordId: String, version: Long): Boolean` — La firma di [opened] è della chiave di lavoro [signPub]?
   - `fun aad(spaceId: String, epoch: Int, recordId: String, version: Long): ByteArray`
+- `object GroupSigned` — F10.16 · M-44 · L'**involucro firmato** dei contenuti di gruppo (progetto della Chat § 2.4, decisione 1 di Alessio: «firma dei gruppi dal primo giorno»). Ogni contenuto che viaggia con la chiave di un gruppo è firmato da chi lo scrive, con la sua chiave di lavoro per le firme, come i record degli spazi ([SpaceRecordCipher]):
+  - `class Opened(val d: String, val writer: String, val writerEpoch: Int, val signature: ByteArray, val writerKeys: WorkPublic?)`
+  - `fun seal(groupId: String, writerMailbox: String, writer: WorkKeys, d: String, carryKeys: Boolean): JsonObject` — Firma [d] per il gruppo [groupId]; con [carryKeys] mette anche `k` (chi ha rinnovato le chiavi, o una rifirma).
+  - `fun looksLike(o: JsonObject): Boolean` — È un involucro? Ha `d`, `w`, `e` e `s`, e nessun tipo: un contenuto vero ha sempre `t`.
+  - `fun parse(o: JsonObject): Opened` — Legge un involucro; [PeopleDetected] se manca un campo o un campo è storto. Non controlla la firma.
+  - `fun signedBy(opened: Opened, groupId: String, signPub: ByteArray): Boolean` — La firma di [opened] è della chiave di lavoro [signPub], per il gruppo [groupId]?
+  - `fun signatureInput(groupId: String, writer: String, epoch: Int, d: String): ByteArray`
+  - `fun workJson(w: WorkPublic): JsonObject` — `{ epoch, enc, sign, sig }`: le chiavi di lavoro pubbliche con la firma della radice, come `k` dei record.
+- `class MyKeys(val mailbox: String, val code: String, val root: ByteArray, val works: Map<Int, WorkPublic>)` — Le mie chiavi, per controllare la mia voce in uno stato di gruppo: casella, codice, radice e ogni mia epoca di lavoro.
+- `object GroupMemberKeys` — F10.16 · M-44 · «Questo membro è valido?» (progetto della Chat § 2.4, O-B1 della v2): **una funzione sola** per ogni membro di uno stato `gruppo`. Senza, un amministratore d'accordo col server potrebbe scrivere che la chiave per firmare di Ada è la sua, e poi far arrivare a Bruno una busta «da Ada» scritta da lui.
+  - `fun verify(code: String, mailbox: String, root: String, enc: String, sign: String, workEpoch: Int, sig: String?, knownRoots: Collection<ByteArray>, me: MyKeys): WorkPublic` — Le chiavi di lavoro verificate del membro, oppure [PeopleDetected] col motivo: - c'è `sig`, la firma della radice sulle chiavi (un membro senza `sig` non passa: non c'è un modo vecchio); - codice e casella vengono dalla radice scritta accanto; - la radice ha firmato quelle chiavi, e la chiave di cifratura non è debole;
 
 ## `engine-people/people/crypto/PeopleKeys.kt`
 
@@ -366,6 +429,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `const val WORDS`
   - `const val SPACE_AAD`
   - `const val SPACE_SIG`
+  - `const val GROUP_SIG` — F10.16 · M-44 · La firma dei contenuti di gruppo (`GroupSigned`): senza l'epoca del gruppo.
   - `const val WORDS_COMMIT` — F10.6 · L'impegno di chi comincia lo scambio delle parole: `SHA-256(etichetta ‖ nonce ‖ radice ‖ enc ‖ enc dell'altro)`.
   - `const val WORDS_SALT` — F10.6 · Il sale delle parole e della gemma: `SHA-256(etichetta ‖ nonce di chi comincia ‖ nonce di chi risponde)`.
   - `const val NEARBY_NAME` — F10.6 · Il saluto della vicinanza e la runa (`NearbyHandshake` di Codex, con l'etichetta di Pampa).
@@ -430,6 +494,17 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
   - `suspend fun snapshot(): Map<String, T>`
 - `data class SharedListItem(val text: String, val done: Boolean = false, val assignee: String? = null)` — Una voce di una lista condivisa (spesa, materiale per la gita): il testo, la spunta, a chi è assegnata («@mamma»).
   - `object Codec : SharedSpaceCodec<SharedListItem>`
+
+## `engine-people/people/store/PeopleChatIds.kt`
+
+- `class PeopleChatIds(private val people: PeopleClient)` — Identificativi Chat per il gestore nello Store. [PersonLockedException] va tradotta in `locked` dal gestore. Alle chiamate fra app si passano solo le stringhe degli id. Fra Store si usano caselle e id di gruppo.
+  - `fun persona(): String` — Profilo corrente, per ricollegare l'archivio della Chat dopo un ripristino.
+  - `fun pid(publicRoot: ByteArray): String` — Id della persona, dalla radice pubblica già verificata dal chiamante.
+  - `fun directCid(publicRoot: ByteArray): String` — Id della chat a due, dalla radice pubblica già verificata dell'altra persona.
+  - `fun groupCid(groupId: String): String` — Id della chat di gruppo, dallo stesso id del gruppo usato fra Store.
+  - `fun personForPid(pid: String): Contact?` — Risoluzione interna nella rubrica, fra i contatti accettati e raggiungibili.
+  - `fun directCidForChatId(chatId: String): String?` — Converte il filo di trasporto attivo di un contatto esistente nel suo cid stabile.
+  - `fun serviceKey(label: String): ByteArray` — Deriva una chiave per un servizio interno allo Store. Non usarla in una risposta del provider.
 
 ## `engine-people/people/store/PeopleStore.kt`
 

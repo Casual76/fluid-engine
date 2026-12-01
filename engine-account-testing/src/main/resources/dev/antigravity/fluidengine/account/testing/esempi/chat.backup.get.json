@@ -1,0 +1,34 @@
+{
+  "method": "chat.backup.get",
+  "capability": "chat.backup",
+  "request": {
+    "snapshot": "foto-4-egJ1j8",
+    "piece": "2026-11",
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "uri": "content://com.pampa.store.account/chat/fBaWwULIkq8AYJEoJDRQOw",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

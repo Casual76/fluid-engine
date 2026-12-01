@@ -94,6 +94,7 @@ $EngineModules = [ordered]@{
   "engine-account"    = @("engine-foundation", "engine-storage")
   "engine-account-host" = @("engine-foundation", "engine-storage", "engine-account", "engine-auth", "engine-vault", "engine-sync")
   "engine-account-ui" = @("engine-foundation", "engine-ui", "engine-storage", "engine-account")
+  "engine-account-testing" = @("engine-foundation", "engine-storage", "engine-account")
   "engine-people"     = @("engine-foundation", "engine-storage", "engine-account", "engine-sync")
   "engine-push-fcm"   = @("engine-foundation")
   "engine-transfer"   = @("engine-foundation", "engine-net")
@@ -155,6 +156,8 @@ $EngineModules = [ordered]@{
 # di Pampa Store (ServiceLoader), e l'icona segue la famiglia comune se l'app ha gli activity-alias col meta-data
 # dev.pampa.account.ICON_SET. engine-account-host porta anche engine-sync (i luoghi fra i dispositivi).
 # Store: -Modules ...,engine-account-ui.
+# engine-account-testing (M-47: il motore finto della Chat, la scena e il corredo del contratto) e' solo per le prove:
+# Pampa Mail lo include (-Modules ...,engine-account-testing) e lo prende con testImplementation, mai in un APK.
 # engine-people (F10.6: le persone, la crittografia di Codex, la casella, gli spazi; porta Bouncy Castle ed engine-sync) lo
 # chiedono solo Pampa Store e Pampa Mail; engine-push-fcm (F10.6: il campanello, Firebase Messaging, permesso GPL-3.0 par. 7)
 # solo Pampa Store: -Modules ...,engine-people,engine-push-fcm.
@@ -163,7 +166,7 @@ $EngineModules = [ordered]@{
 # (-Modules ...,engine-transfer); la pagina "Trasferimenti" e la pillola stanno gia' in engine-ui.
 # engine-files (F8.18: lo sfoglia-file, sopra engine-viewer) idem: lo chiede un'app che fa sfogliare o scegliere file
 # (-Modules ...,engine-files). Nessun permesso: le cartelle arrivano dal selettore di sistema.
-$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory")
+$OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-mcp", "engine-richtext", "engine-viewer", "engine-sync", "engine-revisions", "engine-auth", "engine-auth-google", "engine-vault", "engine-security", "engine-qr", "engine-share-in", "engine-notify", "engine-account", "engine-account-host", "engine-account-ui", "engine-account-testing", "engine-people", "engine-push-fcm", "engine-transfer", "engine-files", "engine-media", "engine-audio", "engine-playback", "engine-transcript", "engine-ink", "engine-search", "engine-search-semantic", "engine-editor", "engine-scan-core", "engine-scan", "engine-map", "engine-health", "engine-diagnostics", "engine-feedback", "engine-ai-memory")
 # engine-ai-memory (F9.3: la memoria di PampAI, cifrata con engine-vault, la pertinenza con engine-search, l'estrattore
 # dopo i turni, la revoca, i ricordi delle altre app, la memoria di prima di Room v7) idem: lo chiede solo PampAI
 # (-Modules ...,engine-ai-memory). Le altre app propongono i ricordi col formato di engine-ai (ai.memory) e non lo
@@ -306,7 +309,7 @@ l'engine non e' in $engineFull. Aggiungilo prima:
 
 Se il repo dell'engine e' ancora una cartella locale, git rifiuta il trasporto 'file' e serve:
 
-  git -c protocol.file.allow=always submodule add "C:\percorsoluid-engine" $EnginePath
+  git -c protocol.file.allow=always submodule add "C:\percorso\fluid-engine" $EnginePath
 
 In alternativa, senza git: -Mode copy -Source <cartella dell'engine>
 "@
@@ -425,6 +428,7 @@ $notes = @(
   @("engine-account", "l'Account Pampa visto da un'app, attraverso Pampa Store e mai la rete (opt-in)"),
   @("engine-account-host", "il motore dell'account dentro Pampa Store: custodia delle chiavi, sessione (opt-in, solo lo Store)"),
   @("engine-account-ui", "la riga Account Pampa, l'avatar e i componenti delle persone (opt-in)"),
+  @("engine-account-testing", "il motore finto della Chat e il corredo del contratto, solo per le prove di Pampa Mail (opt-in, testImplementation)"),
   @("engine-people", "le persone: crittografia di Codex, persona, casella, coda in uscita, spazi (opt-in, Store e Pampa Mail)"),
   @("engine-push-fcm", "il campanello di FCM, spento fino all'accesso (opt-in, solo lo Store)"),
   @("engine-transfer", "centro trasferimenti: coda persistita, pausa e ripresa con Range, WorkManager e dataSync (opt-in)"),

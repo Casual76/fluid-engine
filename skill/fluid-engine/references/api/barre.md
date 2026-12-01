@@ -1,10 +1,11 @@
 # API · Barre di navigazione e di azione
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ui/ui/fluid/FluidAdaptiveNavigation.kt`
 
 - `@Composable fun FluidAdaptiveNavigation(items: List<FluidTabItem>, selectedRoute: String?, onSelect: (FluidTabItem) -> Unit, modifier: Modifier = Modifier, onReselect: (FluidTabItem) -> Unit = {}, content: @Composable (PaddingValues) -> Unit)` — Mantiene una sola dichiarazione delle destinazioni quando la finestra cambia misura. La pagina resta composta, la rotta appartiene all'app e la preferenza per il pannello sopravvive alla ricreazione dell'Activity. Il contenuto riceve gli spazi liberi sopra e sotto e viene disposto accanto alla colonna. Su immagini e fondali a tutta larghezza [fluidBackgroundExtension] continua la pagina sotto il vetro.
+- `@Composable fun FluidAdaptiveNavigation(items: List<FluidTabItem>, selectedRoute: String?, onSelect: (FluidTabItem) -> Unit, modifier: Modifier = Modifier, onReselect: (FluidTabItem) -> Unit = {}, searchBarContent: (@Composable (Modifier) -> Unit)? = null, searchActivation: FluidTabSearchActivation, content: @Composable (PaddingValues) -> Unit)` — La navigazione adattiva **con la ricerca** (F8.37, domanda 1 di Pampa Archive): la stessa dichiarazione di sempre, più una voce con [FluidTabItem.role] `FluidTabRole.Search` e il campo, scritto una volta sola per tutte le forme.
 
 ## `engine-ui/ui/fluid/FluidBackgroundExtension.kt`
 
@@ -99,11 +100,14 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `@Composable fun rememberFluidFloatingTabBarScrollConnection(initialIsInline: Boolean = false, scrollThreshold: Dp = 50.dp, expandThreshold: Dp = 8.dp, inlineBehavior: FluidFloatingTabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.OnScrollDown): FluidFloatingTabBarScrollConnection` — Creates and remembers a [FluidFloatingTabBarScrollConnection] instance.
 - `enum class FluidFloatingTabBarInlineBehavior` — Defines when the floating tab bar should transition to inline state.
 - `@Composable fun FluidFloatingTabBar(items: List<FluidTabItem>, selectedRoute: String?, onSelect: (FluidTabItem) -> Unit, scrollConnection: FluidFloatingTabBarScrollConnection, backdrop: GlassBackdropState? = null, modifier: Modifier = Modifier, onReselect: (FluidTabItem) -> Unit = {}, glass: FluidFloatingTabBarGlass = FluidFloatingTabBarGlass(), accentColor: Color? = null, foldAlignment: Alignment.Horizontal = Alignment.Start)` — The same bar, for a screen whose navigation is a list of destinations and nothing more.
+- `@Composable fun FluidFloatingTabBar(items: List<FluidTabItem>, selectedRoute: String?, onSelect: (FluidTabItem) -> Unit, scrollConnection: FluidFloatingTabBarScrollConnection, backdrop: GlassBackdropState? = null, modifier: Modifier = Modifier, onReselect: (FluidTabItem) -> Unit = {}, glass: FluidFloatingTabBarGlass = FluidFloatingTabBarGlass(), accentColor: Color? = null, foldAlignment: Alignment.Horizontal = Alignment.Start, searchBarContent: (@Composable (Modifier) -> Unit)? = null, searchActivation: FluidTabSearchActivation)` — La forma a elenco con la ricerca (F8.37): le voci con [FluidTabItem.role] `Search` o `Prominent` vanno nel tondo accanto alla pillola, e con [searchActivation] `SearchTabSelection` e un [searchBarContent] scegliere la ricerca apre il campo nel tondo, come nella forma a DSL. Un overload e non due parametri in coda: [searchActivation] non ha valore di serie, così nessuna chiamata di prima arriva qui.
 - `interface FluidFloatingTabBarScope`
   - `fun tab(key: Any, title: @Composable () -> Unit, icon: @Composable () -> Unit, onClick: () -> Unit, indication: (@Composable () -> Indication)? = null)` — Adds a regular tab to the floating tab bar.
   - `fun tab(key: Any, title: @Composable () -> Unit, icon: @Composable () -> Unit, badge: FluidTabBadge?, onClick: () -> Unit, indication: (@Composable () -> Indication)? = null)` — Una zona **col segno** (3.1.0, pm-f1/ge E01): come l'altro `tab`, piu' [badge].
   - `fun standaloneTab(key: Any, icon: @Composable () -> Unit, onClick: () -> Unit, indication: (@Composable () -> Indication)? = null, title: @Composable () -> Unit = {})` — Adds a standalone tab to the floating tab bar.
   - `fun standaloneTab(key: Any, icon: @Composable () -> Unit, role: FluidTabRole, onClick: () -> Unit, indication: (@Composable () -> Indication)? = null, title: @Composable () -> Unit = {})` — Search cede il tondo a Prominent. Il titolo serve quando la ricerca rientra nel gruppo.
+  - `fun standaloneTab(key: Any, icon: @Composable () -> Unit, anchor: FluidStandaloneAnchor, onClick: () -> Unit, indication: (@Composable () -> Indication)? = null, title: @Composable () -> Unit = {})` — Il tasto azione accanto alla pillola con il suo **posto** (F8.39, M-04 di Pampa Mail): come l'altro `standaloneTab`, piu' [anchor].
+- `enum class FluidStandaloneAnchor` — Dove sta il tasto azione accanto alla pillola (`standaloneTab` senza ruolo; F8.39, M-04 di Pampa Mail).
 - `data class FluidFloatingTabBarColors(val backgroundColor: Color, val accessoryBackgroundColor: Color)` — Represents the colors used in [FluidFloatingTabBar].
 - `data class FluidFloatingTabBarShapes(val tabBarShape: Shape, val tabShape: Shape, val standaloneTabShape: Shape, val accessoryShape: Shape)` — Represents the shapes used in [FluidFloatingTabBar].
 - `data class FluidFloatingTabBarElevations(val inlineElevation: Dp, val expandedElevation: Dp)` — Represents the elevations used in [FluidFloatingTabBar].
@@ -212,7 +216,7 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 
 ## `engine-ui/ui/fluid/FluidTabBar.kt`
 
-- `data class FluidTabItem(val route: String, val label: String, val icon: ImageVector, val badge: FluidTabBadge? = null, val filledIcon: ImageVector? = null)` — Una destinazione della navigazione: la barra a elenco ([FluidFloatingTabBar]) e il rail ([FluidTabRail]).
+- `data class FluidTabItem(val route: String, val label: String, val icon: ImageVector, val badge: FluidTabBadge? = null, val filledIcon: ImageVector? = null, val role: FluidTabRole = FluidTabRole.Standard)` — Una destinazione della navigazione: la barra a elenco ([FluidFloatingTabBar]) e il rail ([FluidTabRail]).
 - `data class FluidTabBadge(val count: Int? = null, val contentDescription: String? = null, val color: Color = Color.Unspecified)` — Il segno su una zona della barra o del rail: un pallino («ci sono novita'») o un numero.
   - `companion object`
     - `val Dot: FluidTabBadge` — Il pallino senza numero: «ci sono novita'».

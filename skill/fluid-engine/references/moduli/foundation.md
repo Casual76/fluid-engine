@@ -421,13 +421,32 @@ pausa e l'annullamento hanno senso (`canPause`, `canCancel`, veri di serie: un'a
 la frase per la persona quando chi lo produce la sa dire meglio (`phrase`, `withPhrase`; un archivio: «Questo archivio RAR
 protetto non si apre qui»), e i generi nuovi sono `password`, `conflict`, `unsupported`, `damaged`, `changed`, `limit`.
 
+**Le altre operazioni, quelle dell'app e le attese** (F8.36, E-14 di Pampa Archive). Altri sei versi di serie: `Trash`
+(nel cestino), `Restore`, `EmptyTrash`, `Protect` (in un posto chiuso), `Publish` (una copia che si vede altrove, un NAS)
+e `Trim` (un pezzo d'audio o di video). **Un'operazione dell'app** è `FluidTransferDirection.custom(nome)`: un nome stabile
+di minuscole, cifre, `-` e `_` con **almeno un punto** («archivio.distruggi»), così un verso nuovo dell'engine, che non ha
+punti, non le prende mai il posto. Il nome è l'identità: l'app lo salva col suo lavoro e `named(nome)` lo rilegge uguale a
+processo nuovo (prima `named` di un nome sconosciuto dava `Download`; lo fa ancora per un nome che non ha la forma di
+un'operazione dell'app, quindi i nomi salvati di prima tornano uguali). Le parole di un'operazione,
+`FluidTransferOperationLabels` (dalla F8.36 qui, per la pagina e per la notifica di `engine-transfer`; il nome di
+engine-ui resta come alias), hanno `spoken` (il nome per TalkBack) e `plural` (le parole per più elementi), scelte con
+`forCount(n)`; quelle di serie sono `FluidTransferOperationLabels.italian(verso)` e `english(verso)`. L'elemento ha
+`waitingPhrase`, la frase d'attesa dell'app («Non sei a casa») che pagina, pillola e notifica dicono al posto di quella di
+serie; e due stati nuovi che **aspettano la persona** (`attention`): `Conflict` (fermo a metà, serve una scelta) e
+`Review` (finito, ma l'esito va controllato), col perché nella frase di `failure`. `FluidConditionReason` resta delle
+condizioni del telefono: un'attesa dell'app è la sua frase, non un motivo nuovo.
+
 ```kotlin
 data class FluidTransferItem(id, title, direction, state, bytesDone, bytesTotal = -1, bytesPerSecond = 0,
   remainingMillis = null, subtitle, failure, waitingFor, canForce, resumable, attempts, wifiOnly, chargingOnly,
-  createdAtMillis, finishedAtMillis, filesDone = 0, filesTotal = -1, canPause = true, canCancel = true) { val progress: Float? }
-data class FluidTransferOverview(items) { active; running; waiting; failed; paused; progress; bytesPerSecond; remainingMillis }
-class FluidTransferState { Queued, Running, Waiting, Paused, Failed, Completed, Cancelled; active; finished }
-class FluidTransferDirection { Download, Upload, Copy, Move, Compress, Extract; network; all; named(name) }   // F8.33
+  createdAtMillis, finishedAtMillis, filesDone = 0, filesTotal = -1, canPause = true, canCancel = true,
+  waitingPhrase = null) { val progress: Float? }                                                         // F8.36
+data class FluidTransferOverview(items) { active; running; waiting; failed; paused; attention; progress; bytesPerSecond; remainingMillis }
+class FluidTransferState { Queued, Running, Waiting, Paused, Failed, Completed, Cancelled, Conflict, Review; active; finished; attention }
+class FluidTransferDirection { Download, Upload, Copy, Move, Compress, Extract, Trash, Restore, EmptyTrash, Protect, Publish,
+  Trim; network; all; named(name); custom(name) }                                                       // F8.33, F8.36
+data class FluidTransferOperationLabels(name, running, completed, failed, cancelled, spoken = name, plural = null) {
+  forCount(n); italian(verso); english(verso) }                                                       // F8.36
 class FluidTransferFailure { network(), server(code), notFound(), unauthorized(), storage(), integrity(), unknown(),
   password(), conflict(), unsupported(), damaged(), changed(), limit(); kind; retryable; code; phrase; withPhrase() }
 interface FluidTransferControls { pause; resume; retry; force; cancel; clearFinished }

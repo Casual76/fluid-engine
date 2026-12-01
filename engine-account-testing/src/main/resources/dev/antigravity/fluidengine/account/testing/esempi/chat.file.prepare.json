@@ -1,0 +1,52 @@
+{
+  "method": "chat.file.prepare",
+  "capability": "chat.files",
+  "request": {
+    "cid": "5U6inPxrvmon20JdGCJlcw",
+    "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+    "kind": "foto",
+    "name": "gita.jpg",
+    "mime": "image/jpeg",
+    "size": 312000,
+    "w": 2048,
+    "h": 1536,
+    "thumb": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v",
+    "text": "La gita",
+    "re": {
+      "mid": "OCav8o0u825l6OgNop9l-w",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ"
+    },
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "ref": {
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "from": "me",
+      "mid": "4eLhE6iYzDvgxyi5y0Jprg"
+    },
+    "attempt": "Pa_PqmIYNDJ2_0ImP-EAug",
+    "uri": "content://com.pampa.store.account/chat/c3zmD8z52oifRgXAogR5tQ",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

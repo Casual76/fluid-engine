@@ -313,15 +313,7 @@ fun FluidPillTabs(
   onSelect: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  // Lo stesso controllo segmentato del resto del design system, non un secondo disegno.
-  //
-  // Questo era un guscio solido con una pastiglia bianca e un'ombra sotto: la sola superficie
-  // dell'interfaccia rimasta a fingere il rilievo invece di averlo. La differenza non e' l'aspetto,
-  // e' che [FluidSegmentedControl] tiene *una copia invisibile delle etichette tinte d'accento*
-  // sotto una lente, quindi il segmento scelto non viene colorato, viene **visto attraverso il
-  // vetro** — ed e' trascinabile fra i segmenti come la pastiglia della tab bar.
-  //
-  // Il nome resta perche' e' quello che le app chiamano.
+  // Il nome resta perché è quello che chiamano le app.
   FluidSegmentedControl(
     options = options,
     selected = selected,
@@ -996,7 +988,13 @@ private fun FluidSyncDetails(
       FluidInlineMessage(
         message = message,
         title = if (status.state == SyncState.OFFLINE) sync.offline else sync.detail,
-        tone = if (status.state == SyncState.PARTIAL) FluidTone.Warning else FluidTone.Danger,
+        // F8.40 (M-05, Pampa Mail): senza rete non e' un guasto, come nell'indicatore e nell'avviso (F8.20): il tono
+        // neutro, non il rosso del pericolo.
+        tone = when (status.state) {
+          SyncState.PARTIAL -> FluidTone.Warning
+          SyncState.OFFLINE -> FluidTone.Neutral
+          else -> FluidTone.Danger
+        },
       )
     }
     if (status.failedSections.isNotEmpty()) {
@@ -1013,7 +1011,12 @@ private fun FluidSyncDetails(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
     }
-    if (status.message.isNullOrBlank() && status.failedSections.isEmpty() && status.state != SyncState.SYNCING) {
+    // F8.40 (M-05, Pampa Mail): «tutti i dati aggiornati» solo dopo un aggiornamento riuscito. Prima bastava che non ci
+    // fossero un messaggio e sezioni mancanti, e la frase compariva anche offline, a meta', in errore e mai aggiornato.
+    if (
+      status.state == SyncState.IDLE && status.lastSuccessfulSyncEpochMillis != null &&
+      status.message.isNullOrBlank() && status.failedSections.isEmpty()
+    ) {
       Text(
         text = sync.allUpToDate,
         style = MaterialTheme.typography.bodyMedium,
@@ -1865,10 +1868,13 @@ private fun toneColors(tone: FluidTone): ToneColors {
     } else {
       ToneColors(Color(0xFFE8F5E9), Color(0xFF1B5E20))
     }
+    // F8.40 (M-11, Pampa Mail): in chiaro l'arancio e' #B64000, la stessa tinta di #E65100 (21 gradi) piu' scura quanto
+    // basta per 4,5:1 su ogni superficie chiara che lo porta: 5,1:1 sul suo contenitore, 4,5:1 sulla card in evidenza
+    // anche con l'accento piu' scuro. #E65100 stava fra 3,0 e 3,8:1. Lo scuro non cambia.
     FluidTone.Warning -> if (isDark) {
       ToneColors(Color(0xFF332000), Color(0xFFFFB74D))
     } else {
-      ToneColors(Color(0xFFFFF3E0), Color(0xFFE65100))
+      ToneColors(Color(0xFFFFF3E0), Color(0xFFB64000))
     }
     // Il contenuto e' `error`, non `onErrorContainer`: questo colore va sulla piastrella di una riga
     // e sul suo occhiello, sopra il gruppo, e `onErrorContainer` sul chiaro e' un bruno quasi nero.

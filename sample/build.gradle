@@ -195,8 +195,8 @@ dependencies {
   implementation project(':engine-richtext')
   // L'interfaccia dell'assistente (F3.2b): la pagina «Assistente» ne mostra le superfici con dati finti. Non chiede
   // chiavi, rete o servizi all'avvio. `implementation` e non `debugImplementation`: la pagina sta in src/main con le
-  // altre. Porta con se' il permesso RECORD_AUDIO di engine-ai, che la galleria non chiede mai (il composer della pagina
-  // ha requestMicPermission = false).
+  // altre. Dalla F8.40 non porta piu' il permesso RECORD_AUDIO (lo dichiara chi usa la voce); il composer della pagina
+  // ha comunque requestMicPermission = false.
   implementation project(':engine-ai-ui')
   // F9.2 · I connettori MCP: la pagina «Connettori» della galleria, su due server finti in memoria.
   implementation project(':engine-ai-mcp')

@@ -101,6 +101,11 @@ internal fun FluidLiftedPreview(
   anchorScale: () -> Float = { 1f },
   /** La forma della card e del ritaglio; null: il raggio dei pannelli. */
   shape: Shape? = null,
+  /**
+   * F8.39 · Quanto si vede la card, vetro e immagine insieme: 1, tranne quando la riga e' uscita dalla lista mentre il
+   * menu si chiudeva. Allora non c'e' una riga su cui posarsi e ricomparire, e la card si dissolve dov'e'.
+   */
+  opacity: () -> Float = { 1f },
 ) {
   if (bounds == null || bounds.width <= 0f || bounds.height <= 0f) return
   if (preview == null) return
@@ -136,7 +141,7 @@ internal fun FluidLiftedPreview(
     )
   }
   val fallback = MaterialTheme.colorScheme.surfaceContainerHigh
-  val materialPresence: () -> Float = { fluidLiftMaterialPresence(presence(), lift(), closing()) }
+  val materialPresence: () -> Float = { fluidLiftMaterialPresence(presence(), lift(), closing()) * opacity().coerceIn(0f, 1f) }
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -180,6 +185,8 @@ internal fun FluidLiftedPreview(
         scaleY = map.scale
         clip = true
         this.shape = clipShape
+        // F8.39: l'immagine non si sfuma mai, tranne quando la riga a cui tornare non c'e' piu' (vedi [opacity]).
+        alpha = opacity().coerceIn(0f, 1f)
       }
       .drawBehind { if (!preview.isReleased) drawLayer(preview) },
   )
@@ -201,6 +208,8 @@ internal fun FluidCustomLiftedPreview(
   paneTint: Color?,
   backdrop: GlassBackdropState?,
   onMeasured: (IntSize) -> Unit,
+  /** F8.39 · Come [FluidLiftedPreview]: scende a zero solo se l'elemento e' uscito mentre il menu si chiudeva. */
+  opacity: () -> Float = { 1f },
 ) {
   if (source.isEmpty || margins.isEmpty) return
   val clipShape = shape ?: ContinuousCornerShape(FluidPopoverRadius)
@@ -210,7 +219,9 @@ internal fun FluidCustomLiftedPreview(
   fun frame() = fluidCustomPreviewFrame(source, anchorScale(), destination, viewport, margins, progress())
   fun mix() = if (recording == null || recording.isReleased || recording.size == IntSize.Zero) 1f
     else fluidPreviewMix(progress())
-  val materialPresence = { fluidLiftMaterialPresence(presence(), progress(), closing = false, custom = true) }
+  val materialPresence = {
+    fluidLiftMaterialPresence(presence(), progress(), closing = false, custom = true) * opacity().coerceIn(0f, 1f)
+  }
 
   Box(
     Modifier.absoluteOffset {
@@ -235,6 +246,7 @@ internal fun FluidCustomLiftedPreview(
         // della card e serve solo nell'incrocio. Anche due slot traslucidi conservano il loro alfa.
         val i = mix()
         compositingStrategy = if (i > 0f && i < 1f) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        alpha = opacity().coerceIn(0f, 1f)
       },
       content = {
         Box(Modifier.drawBehind { if (recording != null && !recording.isReleased) drawLayer(recording) })

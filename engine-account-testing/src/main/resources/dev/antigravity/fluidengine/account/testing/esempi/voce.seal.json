@@ -1,0 +1,16 @@
+{
+  "kind": "seal",
+  "capability": "chat.seal",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "seal",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "event": "proposed",
+      "s": "WKIQ1XHwXtQqO8wFFIG-lA",
+      "sd": "ZGVzY3JpdHRvcmUgb3BhY28sIGNoaXVzbyBkYWxsbyBTdG9yZQ"
+    }
+  ]
+}

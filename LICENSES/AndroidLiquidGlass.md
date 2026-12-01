@@ -277,6 +277,13 @@ Le modifiche fatte finora:
     `layerBlock` passa nel disegno di serie (`drawn`), e la goccia dei menù porta l'alfa in uno strato suo dentro la
     trasformazione (`alpha`, F7.31b).
 
+25. **La luce del dito si spegne quando il gesto passa a un antenato** (4.0, `GlassInteraction.kt`, F8.39; richiesta
+    M-03 di Pampa Mail). `GlassTouchHighlight` guadagna `cancel()`, interna, che fa quello che fa il rilascio del dito
+    (`relax`). A monte la luce guarda il consumo solo nel passaggio `Main`, dove la riga arriva prima della lista che la
+    contiene: quando la lista prende il dito per scorrere, la luce non lo vedeva e restava accesa fino al rilascio. Ora
+    l'ancora del menu contestuale (`FluidContextMenu.kt`, codice dell'engine) guarda il passaggio `Final` e la spegne.
+    Nessuna firma pubblica cambia; senza chi la chiama la luce e' quella di sempre.
+
 ## Cosa fare in pratica
 
 Tenere questo file nel repo e riportare **AndroidLiquidGlass — Apache-2.0 — Copyright 2025 Kyant**

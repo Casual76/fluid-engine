@@ -1,6 +1,6 @@
 # API · Icone (FluidIcons)
 
-_Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a mano._
+_Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica a mano._
 
 ## `engine-ui/ui/fluid/FluidIcon.kt`
 
@@ -34,9 +34,9 @@ _Generato sull'engine 3.1.3 da `scripts/gen_api_catalog.py`. Non si modifica a m
 - `object FluidIcons` — Le icone dell'engine: Material Symbols arrotondate a peso 500, al tratto.
   - `object Filled` — Le stesse sagome a riempimento pieno, solo per le icone che ne hanno bisogno: la scheda della tab bar (in Apple la tab bar e' piena e le barre al tratto, R6), la forma «accesa» di uno stato (preferito, scelto) e i comandi di riproduzione. Nelle barre si usa la forma al tratto.
 
-## Il set: 176 icone al tratto, 31 anche piene
+## Il set: 179 icone al tratto, 31 anche piene
 
-Dai file generati da `tools/icons/gen_fluid_icons.py` (`FluidIconsFilled.kt`: 31; `FluidIconsOutline.kt`: 176), una riga per icona invece che una per dichiarazione. Ogni riga vale la proprietà al tratto `val FluidIcons.<icona>: ImageVector` e, quando la terza colonna non è vuota, anche quella piena `val FluidIcons.Filled.<icona>: ImageVector`, con l'uso per cui la piena esiste. Si importano per nome (`import dev.antigravity.fluidengine.ui.fluid.icons.<icona>`): lo stesso import porta tutte e due. La seconda colonna è il nome in Material Symbols, quello da cercare partendo da un'icona Material; la corrispondenza con le icone che le app usano oggi è in `tools/icons/corrispondenza.md`.
+Dai file generati da `tools/icons/gen_fluid_icons.py` (`FluidIconsFilled.kt`: 31; `FluidIconsOutline.kt`: 179), una riga per icona invece che una per dichiarazione. Ogni riga vale la proprietà al tratto `val FluidIcons.<icona>: ImageVector` e, quando la terza colonna non è vuota, anche quella piena `val FluidIcons.Filled.<icona>: ImageVector`, con l'uso per cui la piena esiste. Si importano per nome (`import dev.antigravity.fluidengine.ui.fluid.icons.<icona>`): lo stesso import porta tutte e due. La seconda colonna è il nome in Material Symbols, quello da cercare partendo da un'icona Material; la corrispondenza con le icone che le app usano oggi è in `tools/icons/corrispondenza.md`.
 
 | icona | Material Symbols | piena |
 |---|---|---|
@@ -77,6 +77,7 @@ Dai file generati da `tools/icons/gen_fluid_icons.py` (`FluidIconsFilled.kt`: 31
 | `Code` | `code` |  |
 | `Computer` | `computer` |  |
 | `ContentCopy` | `content_copy` |  |
+| `ContentCut` | `content_cut` |  |
 | `Crop` | `crop` |  |
 | `Delete` | `delete` |  |
 | `DeleteForever` | `delete_forever` |  |
@@ -171,11 +172,13 @@ Dai file generati da `tools/icons/gen_fluid_icons.py` (`FluidIconsFilled.kt`: 31
 | `PriorityHigh` | `priority_high` |  |
 | `Psychology` | `psychology` |  |
 | `Public` | `public` |  |
+| `Publish` | `publish` |  |
 | `QrCode` | `qr_code` |  |
 | `QrCodeScanner` | `qr_code_scanner` |  |
 | `Redo` | `redo` |  |
 | `Refresh` | `refresh` |  |
 | `Replay` | `replay` |  |
+| `RestoreFromTrash` | `restore_from_trash` |  |
 | `RotateRight` | `rotate_right` |  |
 | `Save` | `save` |  |
 | `Schedule` | `schedule` |  |

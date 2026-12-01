@@ -18,9 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -70,7 +68,7 @@ class PeopleHttpTest {
       a.pickup()
       b.pickup()
       assertEquals(a.words(b.identity().code)!!.words, b.words(a.identity().code)!!.words)
-      a.sendMessage(b.identity().code, buildJsonObject { put("t", "messaggio"); put("text", "su HTTP") })
+      a.sendMessage(b.identity().code, dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, "su HTTP"))
       assertEquals("su HTTP", b.pickup().filterIsInstance<PeopleEvent.Message>().single().payload["text"]!!.jsonPrimitive.content)
       val recorded = (1..server.requestCount).map { server.takeRequest(1, TimeUnit.SECONDS)!! }
       assertTrue(recorded.all { it.getHeader("pampa-store-version") == "1.0.0" && it.getHeader("authorization")!!.startsWith("Bearer ") })

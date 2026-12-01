@@ -13,7 +13,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.media.MediaMetadataRetriever
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.IntSize
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
@@ -55,7 +54,7 @@ internal suspend fun fluidThumbnailOf(
   val start = FluidViewerType.builtin(source.mimeType, source.name, null).type
   // Un eseguibile non arriva mai a una famiglia e non si apre: di un APK si legge solo l'icona, come fa il preset
   // sconosciuto per il suo avviso.
-  if (start.executable) return if (fluidIsApk(source)) thumbnailSafely { apkThumbnail(app, source, size) } else null
+  if (start.executable) return if (fluidIsApk(source)) thumbnailSafely { apkThumbnail(app, source, size, options) } else null
   val families = FluidViewerRegistry.families
   val needsHeader = start.preset == FluidViewerPreset.Unknown && start.mimeType == null
   val probe = FluidViewerProbe.read(source, families, always = needsHeader)
@@ -239,8 +238,8 @@ private suspend fun audioThumbnail(source: FluidViewerSource, size: Int): FluidF
  * L'icona di un APK, letta dal pacchetto come fa il preset sconosciuto per il suo avviso, con un alone del suo colore
  * (§5.1, «l'eseguibile con l'icona e l'alone»). Il pacchetto non si installa e non si esegue.
  */
-private suspend fun apkThumbnail(context: Context, source: FluidViewerSource, size: Int): FluidFileThumbnail? {
-  val glyph = fluidApkIcon(context, source, (size * .56f).roundToInt()) ?: return null
+private suspend fun apkThumbnail(context: Context, source: FluidViewerSource, size: Int, options: FluidViewerOptions): FluidFileThumbnail? {
+  val glyph = fluidApkIcon(context, source, (size * .56f).roundToInt(), options.sourceMaxCopyBytes) ?: return null
   val halo = averageColor(glyph)
   val image = FluidThumbnailPainter.symbol(size) { canvas, side ->
     val edge = glyph.width.toFloat()
@@ -256,33 +255,54 @@ private suspend fun apkThumbnail(context: Context, source: FluidViewerSource, si
   return FluidFileThumbnail.of(image, fillsByKind = false)
 }
 
-/** Read the actual declared application icon. The page and the thumbnail supply their own shape and halo. */
-internal suspend fun fluidApkIcon(context: Context, source: FluidViewerSource, size: Int): Bitmap? =
+/**
+ * Read the actual declared application icon. The page and the thumbnail supply their own shape and halo.
+ *
+ * F8.38 · `PackageManager` legge un APK solo da un percorso. Un file dell'app si legge dal suo. Un'altra sorgente dal
+ * percorso del suo descrittore **aperto per tutta la lettura** (`/proc/self/fd/N`): se Android non lo riapre (un
+ * descrittore proxy del NAS o della cassaforte, un provider che non dà il permesso sul percorso), da una copia privata
+ * in `cacheDir/fluid-viewer`, entro [maxCopyBytes] e al più [ApkIconCopyBytes], cancellata appena letta l'icona. Con
+ * [maxCopyBytes] 0 (la cassaforte, `FluidViewerOptions(sourceMaxCopyBytes = 0)`) mai una copia: niente icona.
+ */
+internal suspend fun fluidApkIcon(context: Context, source: FluidViewerSource, size: Int, maxCopyBytes: Long = 0): Bitmap? =
   withContext(Dispatchers.IO) {
     val direct = when (source) {
       is FluidViewerFileSource -> source.file.takeIf { it.isFile }?.path
       is FluidViewerUriSource -> source.uri.takeIf { it.scheme == "file" }?.path?.takeIf { File(it).isFile }
       else -> null
     }
-    val descriptor: ParcelFileDescriptor? = if (direct == null) source.seekable() else null
-    try {
-      val path = direct ?: "/proc/self/fd/${requireNotNull(descriptor).fd}"
-      val pm = context.packageManager
-      val info = pm.getPackageArchiveInfo(path, PackageManager.GET_META_DATA) ?: return@withContext null
-      val application = info.applicationInfo ?: return@withContext null
-      application.sourceDir = path
-      application.publicSourceDir = path
-      if (application.icon == 0) return@withContext null
-      val icon = pm.getDrawable(application.packageName, application.icon, application) ?: return@withContext null
-      val edge = size.coerceIn(1, FluidThumbnailPainter.MaxSizePx)
-      Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888).also { bitmap ->
-        icon.setBounds(0, 0, edge, edge)
-        icon.draw(Canvas(bitmap))
-      }
-    } finally {
-      descriptor?.close()
+    if (direct != null) return@withContext apkIcon(context, direct, size)
+    source.seekable().use { descriptor ->
+      val path = "/proc/self/fd/${descriptor.fd}"
+      // Android riapre il percorso? Se sì l'icona si legge da lì, col descrittore ancora aperto; se no si copia.
+      val readable = try { File(path).inputStream().use { it.read() }; true } catch (_: java.io.IOException) { false } catch (_: SecurityException) { false }
+      if (readable) return@withContext apkIcon(context, path, size)
+    }
+    val budget = minOf(maxCopyBytes, ApkIconCopyBytes)
+    if (budget <= 0L) return@withContext null
+    FluidSeekableCopy(File(context.cacheDir, "fluid-viewer"), budget, source.name) { source.open() }.use { copy ->
+      val file = try { copy.file() } catch (_: FluidViewerException) { return@withContext null }
+      apkIcon(context, file.path, size)
     }
   }
+
+/** F8.38 · La copia privata di un APK per leggerne l'icona: al più 200 MB, a occhio (30/11/2026). */
+internal const val ApkIconCopyBytes: Long = 200L * 1024 * 1024
+
+private fun apkIcon(context: Context, path: String, size: Int): Bitmap? {
+  val pm = context.packageManager
+  val info = pm.getPackageArchiveInfo(path, PackageManager.GET_META_DATA) ?: return null
+  val application = info.applicationInfo ?: return null
+  application.sourceDir = path
+  application.publicSourceDir = path
+  if (application.icon == 0) return null
+  val icon = pm.getDrawable(application.packageName, application.icon, application) ?: return null
+  val edge = size.coerceIn(1, FluidThumbnailPainter.MaxSizePx)
+  return Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888).also { bitmap ->
+    icon.setBounds(0, 0, edge, edge)
+    icon.draw(Canvas(bitmap))
+  }
+}
 
 /** Il colore medio dei pixel visibili di [bitmap], su una griglia rada. */
 private fun averageColor(bitmap: Bitmap): Int {

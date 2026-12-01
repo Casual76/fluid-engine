@@ -17,6 +17,8 @@ Catalogo completo delle firme: [`../api/account-host.md`](../api/account-host.md
 |---|---|
 | esporre l'account alle app | una sottoclasse di `AccountHostProvider` che da' un `AccountProtocolHandler` |
 | esporre le persone alle app (F10.6) | `AccountProtocolHandler(…, people = PeopleProviderMethods(peopleClient))` di [persone](persone.md): solo alle app della tabella, solo con qualcuno dentro |
+| esporre la Chat a Pampa Mail (F10.17) | `AccountProtocolHandler(…, chat = …)` con un `AccountChatMethods` (M-20): il provider controlla la capacità e annuncia la Chat solo a lei |
+| un'app ha questa capacità? (ogni metodo `chat.*` e la porta dei file) | `AppPolicy.allowsCapability(pacchetto, capacità)`: l'unico controllo, a ogni chiamata |
 | entrare, rinnovare, uscire | `AccountSession`: `adopt(risposta d'ingresso)`, `storeToken()`, `appToken(…)`, `signOut()`, `onRevoked(motivo)` |
 | la sessione di recupero diventata normale (passkey aggiunta, Google collegato) | `AccountSession.promote()`, poi `CustodyService.ensureDeviceDoor()` |
 | la prima cifratura, il codice di recupero, una porta | `CustodyService.startEncryption(codice)`, `createRecoveryCode()`, `addPrfDoor(…)` |
@@ -57,6 +59,19 @@ pacchetto da `getPackagesForUid` (dal sistema; un UID condiviso e' rifiutato), p
 uguale a `contract/v1/apps.json`). `negotiate`, `state` e `appearance` rispondono a ogni app con la firma dello Store;
 token, chiavi e luoghi solo a chi e' nella tabella, e solo per cio' che e' suo (K3). Lo Store ha `sync.places`,
 `sync.backup` e, da F10.7, `sync.data`, per le copie della persona e della rubrica (raccolte `persona` e `rubrica`).
+Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.pampa.archive`): pubblico `sync` con
+`sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
+`apps.json` del server dalla F10.14. La parte di Aria dell'archivio e' un'altra tabella (`AiAssistPolicy`, F10.13).
+
+**Le capacita' della Chat (F10.17, M-18 e S7).** In `AppPolicy.AppEntry` c'e' `capabilities`: le sei `chat*` di
+[account](account.md) le ha **solo Pampa Mail** (`dev.pampa.mail`; le `.debug` e `.dev` solo nello Store di sviluppo).
+Il campo sta **solo nella tabella del telefono**, come i luoghi: riguarda il canale fra due app, e in `apps.json` non
+c'e'. A ogni `chat.*` il gestore controlla, dopo firma e pacchetto, `allowsCapability` con la capacita' del metodo (una
+figlia vale solo insieme alla base): chi non l'ha riceve `not_allowed`, anche senza account e anche se lo Store la Chat
+non l'ha ancora. Le capacita' `chat*` si annunciano solo a chi le ha e solo se c'e' un gestore; per le altre app le
+risposte restano identiche. Pampa Mail **non ha piu' il pubblico `persone`** (S7: sul server dal ramo `f7-chat-s7`, e un
+token emesso prima viene rifiutato) e le resta il suo backup (`sync.backup`). Le chiavi comuni (`places`, `rubrica`,
+`persona`) sono solo dello Store: nessuna porta del provider le da' a un'app, e `appKey` da' a ognuno solo le chiavi sue.
 
 **Backup e allegati delle raccolte (R4).** Il Worker conserva i byte del primo salvataggio accettato. Un backup
 ripetuto con lo stesso numero riceve ancora `409 backup_order` e si può scaricare la copia accettata. Per un allegato,
@@ -190,6 +205,11 @@ per un errore di I/O. Il client tiene l'ultimo aspetto ricevuto anche quando il 
 Durante un guasto passeggero, `appKey` risponde `locked`. Il provider risponde `unavailable` per le operazioni
 dei luoghi che al momento non riesce a completare.
 
+**Identificativi della Chat (M-46).** Lo Store legge il segreto dal file della persona in classe consegna. Per un
+profilo creato prima di M-46 c'è una migrazione al primo uso a telefono sbloccato, perché serve la radice in classe
+madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore traduce `PersonLockedException` in
+`locked`. Le risposte identificano persone e conversazioni con gli id di Mail. Le chiavi di servizio restano nello Store.
+
 ## I limiti, scritti
 
 - **La rimessa in pari vuole la madre**: si fa a telefono sbloccato, al primo sblocco dopo una rotazione.
@@ -215,7 +235,19 @@ dei luoghi che al momento non riesce a completare.
   persa, file toccato, `NeedsAuthentication`, la custodia intera).
 - `AccountSessionTest` (su HTTP con MockWebServer): la prova del dispositivo verificata, i token, le uscite, il
   passaggio fra due telefoni, il server ostile, niente segreti in intestazioni e corpi.
-- `AccountHostProviderTest` (Robolectric): firme diverse a ogni metodo, UID condiviso, K3, luoghi, `wiped`.
+- `AccountHostProviderTest` (Robolectric): firme diverse a ogni metodo, UID condiviso, K3, luoghi, `wiped`; da F10.14
+  Pampa Archive dallo Store (i token `sync` coi suoi due ambiti, le sue chiavi dell'app e del backup, niente luoghi).
+- F10.17 (M-18): `M18ChatPolicyTest` (le capacita' solo a Mail e alle sue varianti di sviluppo, la capacita' di ogni
+  metodo, Mail senza `persone`, le altre app come prima); `M18ChatProviderTest` (Robolectric: `not_allowed` a ogni
+  altra app su ogni `chat.*`, le capacita' annunciate solo a Mail, il controllo a ogni chiamata, `unavailable` senza
+  `capabilities`, le altre app con le stesse risposte con e senza la Chat); `M18ChatKeysTest`, la prova **delle porte
+  generiche**: ogni app bussa a ogni metodo del provider (e alle porte di Android) con una persona vera dentro, e in
+  nessuna risposta compare una chiave della rubrica, delle conversazioni, dei gruppi o di un'altra app. **Chi aggiunge
+  una chiave della Chat la mette li' e la riesegue** (M-25, M-27, M-41, M-46); un metodo nuovo la fa cadere finche'
+  non dice come si bussa.
+- `AppPolicyTest`: la tabella e' quella di `contract/v1/apps.json`. `F10p14ArchivePolicyTest` (F10.14): la riga di Pampa
+  Archive, i due ambiti accettati, gli altri ambiti e pubblici rifiutati, `.debug`/`.dev` solo nello Store di sviluppo,
+  le due chiavi di lavoro solo se l'archivio e' installato.
 - `StoreBackupTest`: il backup una volta, solo se cambiato, in tasca con la A, chiuso con la C, WorkManager.
   L'impronta vale per un conto e un'epoca (R2, `StoreBackupR2Test`): un altro account sullo stesso telefono e una
   rotazione rifanno il backup.

@@ -166,6 +166,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import dev.antigravity.fluidengine.ui.fluid.FluidSendKey
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileTouch
+import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -273,6 +275,9 @@ fun BoxScope.FluidAskAria(
   // La finestra resta ferma mentre il campo c'è: senza, in una finestra `adjustPan` Android la sposta e il campo aggiunge
   // la tastiera, cioè sale due volte (il difetto 1 di F9.1).
   if (open && front) FluidFieldKeepsWindow()
+  // Sopra un file del visore (lo slot `overlay` di `FluidFileViewer`, F9.17): il dito che torna al file rimpicciolisce
+  // Aria, come [fluidAskAriaPage] su una pagina, e quel tocco non nasconde le barre. Fuori da un visore non fa niente.
+  FluidViewerFileTouch(enabled = open || state.showsWhy) { state.onPageInteraction() }
   // Con «Riduci movimento» il campo sfuma, senza spostarsi.
   val presence by animateFloatAsState(if (open) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria presence")
   val haptics = rememberFluidHaptics()
@@ -299,7 +304,7 @@ fun BoxScope.FluidAskAria(
     }
     if (doneId != null) spoken[0] = doneId
   }
-  BackHandler(enabled = open) { if (state.keyboard) state.keyboardGone() else state.onPageInteraction() }
+  BackHandler(enabled = open || state.showsWhy) { if (open && state.keyboard) state.keyboardGone() else state.onPageInteraction() }
   var origin by remember { mutableStateOf(Offset.Zero) }
   Box(modifier.matchParentSize().onGloballyPositioned { origin = it.positionInRoot() }) {
     if (open || presence > 0.001f) {
@@ -307,6 +312,7 @@ fun BoxScope.FluidAskAria(
         onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth)
     }
     AskAriaFlight(state, { origin }, reduced, level)
+    AskAriaWhy(state, backdrop, reduced, maxWidth)
   }
 }
 
@@ -344,6 +350,8 @@ private const val FieldGlassId = "ask-aria-campo"
  * @param size il lato del tasto.
  * @param markSize il lato della Perla: 24 dp in un tasto da 44, di più in un tondo più grande.
  * @param onLongPress la pressione lunga: di solito apre il campo e fa partire l'ascolto (scelta 8a).
+ * @param unavailable Aria qui non si può chiamare, e perché (F9.17): la goccia resta al suo posto, spenta; un tocco
+ *   mostra la riga e l'azione dove sarebbe comparso il campo, e non apre niente. Null: si può chiamare.
  */
 @Composable
 fun FluidAskAriaHome(
@@ -355,6 +363,7 @@ fun FluidAskAriaHome(
   onLongPress: (() -> Unit)? = null,
   level: () -> Float = FluidAriaMarkDefaults.Silent,
   strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+  unavailable: FluidAskAriaUnavailable? = null,
 ) {
   // Lo stato lo dice il tasto, una volta: la Perla dentro tace (se parlassero tutti e due TalkBack lo leggerebbe doppio).
   // E solo quando la Perla è qui: scesa sopra il campo, lo stato lo dice la frase della pillola.
@@ -371,15 +380,22 @@ fun FluidAskAriaHome(
         // Scritta prima del tasto: è questa l'azione che TalkBack legge. Con Aria scesa il tocco la rimanda al suo posto.
         .semantics(mergeDescendants = true) {
           contentDescription = strings.ask
-          if (aria != FluidAriaState.Idle) stateDescription = words
-          if (announces) liveRegion = LiveRegionMode.Polite
-          onClick(label = if (state.isOpen) strings.sendHome else strings.ask) { state.onHome(); true }
+          // Spenta: il tasto dice perché, e il tocco mostra la riga con l'azione (non apre il campo).
+          if (unavailable != null) stateDescription = unavailable.note
+          else if (aria != FluidAriaState.Idle) stateDescription = words
+          if (announces && unavailable == null) liveRegion = LiveRegionMode.Polite
+          val action = when {
+            unavailable != null -> if (state.showsWhy) strings.hideWhy else strings.showWhy
+            state.isOpen -> strings.sendHome
+            else -> strings.ask
+          }
+          onClick(label = action) { state.onHome(); true }
         }
-        .fluidPressable(onClick = state::onHome, onLongClick = onLongPress, role = Role.Button)
+        .fluidPressable(onClick = state::onHome, onLongClick = onLongPress.takeIf { unavailable == null }, role = Role.Button)
         .testTag(FluidAskAriaTags.Home),
       contentAlignment = Alignment.Center,
     ) {
-      FluidAskAriaHomeMark(state, markSize, level, announce = false)
+      FluidAskAriaHomeMark(state, markSize, level, announce = false, unavailable = unavailable)
       AskAriaNudge(state)
     }
   }
@@ -392,6 +408,8 @@ fun FluidAskAriaHome(
  *
  * @param announce vero perché TalkBack dica lo stato dalla Perla (non c'è nessuna scritta accanto); falso se lo dice già
  *   il tasto dell'app.
+ * @param unavailable Aria qui non si può chiamare, e perché (F9.17): la Perla resta al suo posto, spenta, e
+ *   [FluidAskAriaState.onHome] non apre il campo ma mostra la riga con l'azione. Null: si può chiamare.
  */
 @Composable
 fun FluidAskAriaHomeMark(
@@ -399,16 +417,86 @@ fun FluidAskAriaHomeMark(
   size: Dp = FluidAskAriaDefaults.MarkSize,
   level: () -> Float = FluidAriaMarkDefaults.Silent,
   announce: Boolean = true,
+  unavailable: FluidAskAriaUnavailable? = null,
 ) {
   // Il lato del vetro in cui la Perla sta qui: lo porta con sé nella prima metà del volo.
   val side = LocalFluidGlassAppearance.current
   SideEffect {
     state.homeMarkSize = size
     state.homeSide = side
+    // Il posto della goccia dice alla superficie se Aria si può chiamare (F9.17).
+    state.unavailableIs(unavailable)
   }
-  Box(Modifier.size(size).onGloballyPositioned { state.homeCenter = it.boundsInRoot().center }, contentAlignment = Alignment.Center) {
+  val place = Modifier.size(size).onGloballyPositioned { state.homeCenter = it.boundsInRoot().center }
+    // Spenta, non nascosta: la Perla resta dov'è, attenuata. Senza una scritta accanto, la ragione la dice lei.
+    .then(if (unavailable == null) Modifier else Modifier.alpha(UnavailableAlpha))
+    .then(if (unavailable == null || !announce) Modifier else Modifier.semantics { stateDescription = unavailable.note })
+  Box(place, contentAlignment = Alignment.Center) {
     if (state.markPlace == AskAriaMarkPlace.Home && !state.flying) state.Mark(size, announce = announce, level = level)
     else Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+  }
+}
+
+/** Quanto si attenua la Perla al suo posto quando Aria non si può chiamare: spenta, non nascosta. */
+private const val UnavailableAlpha = 0.42f
+
+/**
+ * La riga del perché Aria qui non si può chiamare ([FluidAskAriaUnavailable], F9.17): **al posto del campo**, con le sue
+ * misure (16 dp dai lati, 8 dal fondo, alta almeno 52 dp), la riga a sinistra e l'azione a destra. Non è la superficie
+ * aperta: non c'è un campo, la tastiera non sale, la finestra non cambia modo. Se ne va con un altro tocco sulla goccia,
+ * con un tocco sulla pagina o sul file, o con l'indietro.
+ */
+@Composable
+private fun BoxScope.AskAriaWhy(state: FluidAskAriaState, backdrop: GlassBackdropState, reduced: Boolean, maxWidth: Dp) {
+  val reason = state.unavailable
+  val shown = state.showsWhy && reason != null
+  val presence by animateFloatAsState(if (shown) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria why")
+  // Mentre esce resta l'ultima ragione: le parole non spariscono prima del vetro.
+  val last = remember { arrayOfNulls<FluidAskAriaUnavailable>(1) }
+  if (reason != null) last[0] = reason
+  val words = last[0] ?: return
+  if (!shown && presence <= 0.001f) return
+  val entry = with(LocalDensity.current) { DockEntry.toPx() }
+  val tint = GlassDefaults.floatingTint()
+  FluidGlassContainer(
+    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+      .padding(horizontal = FluidAskAriaDefaults.SideMargin, vertical = FluidAskAriaDefaults.KeyboardGap)
+      .widthIn(max = maxWidth).fillMaxWidth()
+      // Entra come il campo: sale di poco e compare. Con «Riduci movimento» compare e basta.
+      .offset { IntOffset(0, if (reduced) 0 else ((1f - presence.coerceIn(0f, 1f)) * entry).roundToInt()) }
+      .graphicsLayer { alpha = (presence.coerceIn(0f, 1f) * 1.6f).coerceAtMost(1f) },
+    animation = FluidGlassAnimation.None,
+  ) {
+    Row(
+      Modifier.fillMaxWidth().heightIn(min = FluidAskAriaDefaults.FieldHeight)
+        .fluidGlassPanel(backdrop = backdrop, tint = tint, shape = AskAriaFieldShape, role = FluidAssistantSurface.Composer.role, large = false)
+        .clip(AskAriaFieldShape)
+        // Il nome per le prove e l'area viva stanno sul vetro intero, prima dei margini del contenuto. Un'area viva:
+        // TalkBack dice la riga quando compare, senza che il fuoco si sposti dal tasto.
+        .testTag(FluidAskAriaTags.Unavailable)
+        .semantics { liveRegion = LiveRegionMode.Polite }
+        // Il vetro prende i suoi tocchi: senza, un tocco sulla riga passerebbe alla pagina sotto, che la toglierebbe.
+        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
+        .padding(start = 20.dp, end = FluidAskAriaDefaults.ActionInset * 2, top = 4.dp, bottom = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      FluidAssistantPanelContent {
+        Text(
+          words.note,
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onSurface,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+        )
+        val label = words.actionLabel
+        if (label != null) {
+          Spacer(Modifier.width(10.dp))
+          FluidButton(label, onClick = { state.unavailableAction?.invoke() }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small,
+            modifier = Modifier.testTag(FluidAskAriaTags.UnavailableAction))
+        }
+      }
+    }
   }
 }
 

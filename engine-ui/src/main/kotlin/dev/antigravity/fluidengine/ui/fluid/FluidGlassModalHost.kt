@@ -365,6 +365,12 @@ internal class FluidGlassModalEntry(
 
   /** Ritirata con [FluidGlassModalHostState.retire]: il layer la toglie a uscita finita. */
   var retiring: Boolean by mutableStateOf(false)
+
+  /**
+   * F8.39 · Cosa liberare quando il layer di questa voce ritirata se ne va: l'immagine della riga di un menu contestuale
+   * la cui riga e' uscita mentre il menu si chiudeva (vedi `rememberFluidContextMenu`). Null per tutto il resto.
+   */
+  var releaseOnExit: (() -> Unit)? = null
 }
 
 /**

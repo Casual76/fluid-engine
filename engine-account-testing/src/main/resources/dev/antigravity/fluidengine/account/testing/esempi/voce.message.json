@@ -1,0 +1,155 @@
+{
+  "kind": "message",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "mid": "OCav8o0u825l6OgNop9l-w",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "messaggio",
+        "text": "Ci vediamo alle 5?",
+        "re": {
+          "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+          "from": "me"
+        },
+        "seal": {
+          "k": "sorpresa"
+        }
+      },
+      "seed": 7311452090412215533
+    },
+    {
+      "seq": 52,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+      "from": "me",
+      "body": {
+        "t": "messaggio",
+        "text": "Scritto dal tablet"
+      },
+      "seed": -2318890034716629301
+    },
+    {
+      "seq": 53,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "mid": "73Nx4hIn5czXSepCK2AKsQ",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "file",
+        "k": "foto",
+        "name": "gita.jpg",
+        "mime": "image/jpeg",
+        "size": 312000,
+        "sha": "h6Mb-XY2gj8vfsAFQlf07Dwequ5uCvUh24OwdHxtJBA",
+        "exp": 1798632000000,
+        "w": 2048,
+        "h": 1536,
+        "thumb": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v",
+        "text": "La gita"
+      },
+      "seed": 11
+    },
+    {
+      "seq": 54,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "mid": "AKlZY22WhD0afV4vdVIK2Q",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "file",
+        "k": "voce",
+        "name": "voce.m4a",
+        "mime": "audio/mp4",
+        "size": 51200,
+        "sha": "h6Mb-XY2gj8vfsAFQlf07Dwequ5uCvUh24OwdHxtJBA",
+        "exp": 1798632000000,
+        "dur": 12000,
+        "wave": [
+          0,
+          10,
+          40,
+          80,
+          60,
+          20,
+          5,
+          0
+        ]
+      },
+      "seed": 12
+    },
+    {
+      "seq": 55,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "mid": "bZXXTHIxCeFe2HLtbmyv9Q",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "sigillato",
+        "s": "WKIQ1XHwXtQqO8wFFIG-lA",
+        "k": "testo",
+        "c": "Zm9ybWEgY2hpdXNhIGRlbCBjb250ZW51dG8gc2lnaWxsYXRv"
+      },
+      "seed": 13
+    },
+    {
+      "seq": 56,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "Tb6AzCj3YPedBM3cGMOrow",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "condivisione",
+        "app": "dev.pampa.notes",
+        "label": "Una cosa condivisa da Notes",
+        "link": "7ACzrEhn1E0c1itzL8v-0A"
+      }
+    },
+    {
+      "seq": 57,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "mid": "-WNAIAYY90dBiRIYyLMYkg",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "risposta",
+        "app": "dev.pampa.notes",
+        "label": "Una risposta in Notes",
+        "link": "7ACzrEhn1E0c1itzL8v-0A"
+      }
+    },
+    {
+      "seq": 58,
+      "kind": "message",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": true,
+      "mid": "fIJdVhNyC6_d7P6hw7ceJA",
+      "from": "Nlq584O-hAcmEGeFPrDmJQ",
+      "body": {
+        "t": "invito-gruppo",
+        "name": "4F",
+        "by": "Nlq584O-hAcmEGeFPrDmJQ",
+        "invite": "1u_7Mj76_9jrT8nkw2xiJQ"
+      }
+    }
+  ]
+}

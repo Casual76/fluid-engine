@@ -213,3 +213,113 @@ object SpaceRecordCipher {
   private fun signatureInput(spaceId: String, epoch: Int, recordId: String, version: Long, data: String): ByteArray =
     PeopleLabels.utf8(PeopleLabels.SPACE_SIG, "spaceId" to spaceId, "epoch" to epoch, "recordId" to recordId, "version" to version) + data.toByteArray(Charsets.UTF_8)
 }
+
+/**
+ * F10.16 · M-44 · L'**involucro firmato** dei contenuti di gruppo (progetto della Chat § 2.4, decisione 1 di Alessio:
+ * «firma dei gruppi dal primo giorno»). Ogni contenuto che viaggia con la chiave di un gruppo è firmato da chi lo
+ * scrive, con la sua chiave di lavoro per le firme, come i record degli spazi ([SpaceRecordCipher]):
+ *
+ * ```
+ * { "d": il contenuto vero scritto come testo JSON, "w": la casella di chi scrive, "e": la sua epoca di lavoro,
+ *   "s": Ed25519(sign all'epoca e, "pampa/v1/gruppo-firma|<gruppo>|<w>|<e>|" ‖ d),
+ *   "k": le sue chiavi di lavoro pubbliche, firmate dalla sua radice (facoltativo) }
+ * ```
+ *
+ * La firma copre il gruppo, chi scrive e il contenuto (con il suo `id` e la sua ora); **non** copre il destinatario né
+ * l'epoca del gruppo: è la stessa per tutti i membri, e una busta rimasta in coda si richiude a un cambio d'epoca del
+ * gruppo senza rifirmarla. È generico: M-26 lo riuserà per gli stati del gruppo.
+ */
+object GroupSigned {
+  class Opened(val d: String, val writer: String, val writerEpoch: Int, val signature: ByteArray, val writerKeys: WorkPublic?)
+
+  /** Firma [d] per il gruppo [groupId]; con [carryKeys] mette anche `k` (chi ha rinnovato le chiavi, o una rifirma). */
+  fun seal(groupId: String, writerMailbox: String, writer: WorkKeys, d: String, carryKeys: Boolean): JsonObject {
+    val sig = writer.sign.sign(signatureInput(groupId, writerMailbox, writer.epoch, d))
+    return kotlinx.serialization.json.buildJsonObject {
+      put("d", JsonPrimitive(d))
+      put("w", JsonPrimitive(writerMailbox))
+      put("e", JsonPrimitive(writer.epoch))
+      put("s", JsonPrimitive(PampaBase64.encode(sig)))
+      if (carryKeys) put("k", workJson(writer.public))
+    }
+  }
+
+  /** È un involucro? Ha `d`, `w`, `e` e `s`, e nessun tipo: un contenuto vero ha sempre `t`. */
+  fun looksLike(o: JsonObject): Boolean = o["t"] == null && o["d"] is JsonPrimitive && o["s"] is JsonPrimitive
+
+  /** Legge un involucro; [PeopleDetected] se manca un campo o un campo è storto. Non controlla la firma. */
+  fun parse(o: JsonObject): Opened {
+    fun s(k: String) = (o[k] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: throw PeopleDetected("messaggio di gruppo senza firma")
+    val e = (o["e"] as? JsonPrimitive)?.takeIf { !it.isString }?.content?.toIntOrNull()?.takeIf { it >= 1 } ?: throw PeopleDetected("messaggio di gruppo senza firma")
+    val sig = runCatching { PampaBase64.decode(s("s")) }.getOrNull()?.takeIf { it.size == Ed25519Key.SIGNATURE_BYTES } ?: throw PeopleDetected("firma del messaggio di gruppo non valida")
+    val keys = o["k"]?.let { k -> (k as? JsonObject)?.let(::readWork) ?: throw PeopleDetected("chiavi di lavoro non valide nel messaggio di gruppo") }
+    return Opened(s("d"), s("w"), e, sig, keys)
+  }
+
+  /** La firma di [opened] è della chiave di lavoro [signPub], per il gruppo [groupId]? */
+  fun signedBy(opened: Opened, groupId: String, signPub: ByteArray): Boolean =
+    Ed25519Key.verify(signPub, signatureInput(groupId, opened.writer, opened.writerEpoch, opened.d), opened.signature)
+
+  fun signatureInput(groupId: String, writer: String, epoch: Int, d: String): ByteArray =
+    PeopleLabels.utf8(PeopleLabels.GROUP_SIG, "group" to groupId, "w" to writer, "e" to epoch) + d.toByteArray(Charsets.UTF_8)
+
+  /** `{ epoch, enc, sign, sig }`: le chiavi di lavoro pubbliche con la firma della radice, come `k` dei record. */
+  fun workJson(w: WorkPublic): JsonObject = kotlinx.serialization.json.buildJsonObject {
+    put("epoch", JsonPrimitive(w.epoch))
+    put("enc", JsonPrimitive(PampaBase64.encode(w.enc)))
+    put("sign", JsonPrimitive(PampaBase64.encode(w.sign)))
+    put("sig", JsonPrimitive(PampaBase64.encode(w.sig)))
+  }
+
+  private fun readWork(k: JsonObject): WorkPublic? = runCatching {
+    WorkPublic(
+      (k["epoch"] as JsonPrimitive).content.toInt(),
+      PampaBase64.decode((k["enc"] as JsonPrimitive).content),
+      PampaBase64.decode((k["sign"] as JsonPrimitive).content),
+      PampaBase64.decode((k["sig"] as JsonPrimitive).content),
+    )
+  }.getOrNull()
+}
+
+/** Le mie chiavi, per controllare la mia voce in uno stato di gruppo: casella, codice, radice e ogni mia epoca di lavoro. */
+class MyKeys(val mailbox: String, val code: String, val root: ByteArray, val works: Map<Int, WorkPublic>)
+
+/**
+ * F10.16 · M-44 · «Questo membro è valido?» (progetto della Chat § 2.4, O-B1 della v2): **una funzione sola** per
+ * ogni membro di uno stato `gruppo`. Senza, un amministratore d'accordo col server potrebbe scrivere che la chiave per
+ * firmare di Ada è la sua, e poi far arrivare a Bruno una busta «da Ada» scritta da lui.
+ */
+object GroupMemberKeys {
+  /**
+   * Le chiavi di lavoro verificate del membro, oppure [PeopleDetected] col motivo:
+   * - c'è `sig`, la firma della radice sulle chiavi (un membro senza `sig` non passa: non c'è un modo vecchio);
+   * - codice e casella vengono dalla radice scritta accanto;
+   * - la radice ha firmato quelle chiavi, e la chiave di cifratura non è debole;
+   * - la radice è quella che conosco già per quella casella o quel codice ([knownRoots]): la radice di una persona
+   *   che conosco non cambia mai;
+   * - nella mia voce ([me]): una delle mie epoche di lavoro, anche vecchia, con le mie chiavi di quell'epoca; oppure
+   *   un'epoca più nuova di quelle che ho qui, firmata dalla mia radice (l'ha rinnovata un altro mio dispositivo).
+   *   Una chiave che non è mai stata mia non passa.
+   */
+  fun verify(code: String, mailbox: String, root: String, enc: String, sign: String, workEpoch: Int, sig: String?, knownRoots: Collection<ByteArray>, me: MyKeys): WorkPublic {
+    if (sig.isNullOrEmpty()) throw PeopleDetected("membro senza la firma della radice")
+    val rootBytes = decode(root, 32) ?: throw PeopleDetected("membro con una radice non valida")
+    if (code != PersonCode.of(rootBytes)) throw PeopleDetected("membro con un codice che non viene dalla radice")
+    if (mailbox != PersonCode.mailboxOf(rootBytes)) throw PeopleDetected("membro con una casella che non viene dalla radice")
+    val work = runCatching { WorkPublic(workEpoch, decode(enc, 32)!!, decode(sign, 32)!!, decode(sig, 64)!!) }.getOrNull()
+      ?: throw PeopleDetected("membro con chiavi di lavoro non valide")
+    if (!work.signedBy(rootBytes)) throw PeopleDetected("chiavi del membro non firmate dalla sua radice")
+    if (X25519Key.isWeak(work.enc)) throw PeopleDetected("chiave di cifratura debole")
+    if (knownRoots.any { !it.contentEquals(rootBytes) }) throw PeopleDetected("radice cambiata per una persona che conosco")
+    if (mailbox == me.mailbox || code == me.code) {
+      if (!rootBytes.contentEquals(me.root)) throw PeopleDetected("la mia voce con un'altra radice")
+      val mine = me.works[workEpoch]
+      val newest = me.works.keys.maxOrNull() ?: 0
+      if (mine != null && (!mine.enc.contentEquals(work.enc) || !mine.sign.contentEquals(work.sign))) throw PeopleDetected("nella mia voce una chiave che non è mai stata mia")
+      if (mine == null && workEpoch <= newest) throw PeopleDetected("nella mia voce una chiave che non è mai stata mia")
+    }
+    return work
+  }
+
+  private fun decode(s: String, n: Int): ByteArray? = runCatching { PampaBase64.decode(s) }.getOrNull()?.takeIf { it.size == n }
+}

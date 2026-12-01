@@ -1,0 +1,51 @@
+// M-47 · Il corredo della Chat per le prove (contratto della Chat di Pampa Mail, § 7.2 e § 8.1): il motore finto della
+// Chat, che si attacca alla facciata `PampaChats` come un `AccountTransport`, con la porta dei flussi finta, l'orologio
+// pilotabile, i guasti piazzabili e lo stato che dura; i comandi di scena; la piccola Mail di prova; gli esempi JSON
+// ripuliti con gli schemi chiusi e la prova dei campi vietati; il corredo di prove del contratto, per capacità.
+//
+// Solo per le prove: un'app lo prende con
+//
+//   testImplementation project(':engine-account-testing')
+//
+// e non entra mai nell'APK. Il gestore vero dello Store (M-20, passo 2) fa girare lo stesso corredo con la sua scena.
+// Gira sulla JVM: niente Android nel codice (le prove non hanno bisogno di Robolectric).
+plugins {
+  id 'com.android.library'
+  id 'org.jetbrains.kotlin.android'
+}
+
+apply from: "${projectDir}/../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.account.testing'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    minSdk engine.minSdk
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+
+  testOptions {
+    unitTests.all {
+      // Gli Store bugiardi li fa girare solo `CorredoSmascheraTest`, che si aspetta che cadano.
+      exclude '**/*Bugiardo*'
+    }
+  }
+}
+
+dependencies {
+  api project(':engine-account')
+  api "org.jetbrains.kotlinx:kotlinx-serialization-json:${engine.serialization}"
+  // Il corredo è fatto di classi di prova JUnit 4, che chi lo usa estende.
+  api "junit:junit:${engine.junit}"
+
+  testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+}

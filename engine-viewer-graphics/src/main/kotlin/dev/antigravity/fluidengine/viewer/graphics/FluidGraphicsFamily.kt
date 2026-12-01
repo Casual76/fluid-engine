@@ -203,11 +203,14 @@ class FluidGraphicsFamily : FluidViewerFamily {
     }
   }
 
-  /** Il descrittore resta aperto durante la decodifica Android, anche per provider e flussi del registro. */
+  /**
+   * La decodifica di Android (HEIF, AVIF, DNG) dalla sorgente del registro. F8.38: mai più dal percorso
+   * `/proc/self/fd/N` del suo descrittore. Quel percorso riapre il file (un descrittore proxy del NAS o della cassaforte
+   * non si riapre così), e i tasselli dello zoom lo riaprivano **dopo** la chiusura del descrittore: niente tasselli, o
+   * quelli di un altro file che aveva preso lo stesso numero.
+   */
   private suspend fun decodePlatform(request: FluidViewerRequest, max: Long): FluidDecodedImage =
-    request.source.seekable().use {
-      FluidDecodedImage.decode(File("/proc/self/fd/${it.fd}"), max, animate = false)
-    }
+    FluidDecodedImage.decode(request.context, request.source, max, animate = false)
 
   private suspend fun readSvg(request: FluidViewerRequest): SvgPainter {
     val input = request.source.open().use { it.readGraphic(MaxSvgBytes) }

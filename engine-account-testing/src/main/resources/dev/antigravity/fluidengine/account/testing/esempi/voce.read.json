@@ -1,0 +1,20 @@
+{
+  "kind": "read",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "read",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "refs": [
+        {
+          "cid": "5U6inPxrvmon20JdGCJlcw",
+          "from": "Nlq584O-hAcmEGeFPrDmJQ",
+          "mid": "OCav8o0u825l6OgNop9l-w"
+        }
+      ]
+    }
+  ]
+}

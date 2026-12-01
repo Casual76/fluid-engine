@@ -422,11 +422,17 @@ internal fun BoxScope.FluidAnchoredBar(
   // facevano un giro, `F7p33fStatusBarTest`).
   val shadeMemory = remember(state) { FluidBarShadeMemory() }
   val restPage = shown.lastOrNull { it.second.backdrop === barBackdrop }?.first
+  // R6-C3d · Quella nata dalla memoria continua da quanta misura mostrava la decisione di prima ([FluidBarShadeMemory.shown]):
+  // alla fine dello zoom di «Duna» la decisione della transizione poteva non aver letto, o avere la misura ancora in entrata,
+  // e i tasti ospitati cambiavano aspetto nel fotogramma del cambio.
   val shade = if (scrollEdge && barBackdrop != null) {
-    key(barBackdrop) { rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }) }
+    key(barBackdrop) {
+      rememberFluidScrollEdgeShade(barBackdrop, seed = restPage?.let { shadeMemory.seedOf(it) }, enterFrom = shadeMemory.shown)
+    }
   } else {
     NoScrollEdgeShade
   }
+  SideEffect { shadeMemory.shown = shade.host }
   if (restPage != null) shadeMemory.Follow(restPage, shade)
   // F7.33f: la pagina di cui la barra legge la registrazione (il visore a riposo) sa la decisione della barra, per l'ora e
   // le icone di sistema. Fra due pagine (le registrazioni impilate) nessuna: la pagina tiene l'ultima decisione.
@@ -1528,6 +1534,12 @@ internal class FluidBarShadeMemory {
   }
 
   fun seedOf(page: Any): dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSeed? = seeds[page]
+
+  /**
+   * R6-C3d · La decisione che la barra ha dato ai suoi tasti nell'ultimo fotogramma composto (scritta in un `SideEffect`):
+   * quella che la nata dalla memoria sostituisce sullo schermo. Un campo semplice: chi la legge è la composizione dopo.
+   */
+  var shown: dev.antigravity.fluidengine.ui.fluid.GlassAdaptiveState? = null
 
   /** Tiene la misura di [shade] per [page] finché la barra la legge a riposo. */
   @Composable

@@ -96,6 +96,13 @@ fun NavGraphBuilder.fluidFileViewerRoute(
  * F6C.19: with a file name from [FluidViewerInfoProvider] the title is that name without its extension, with «⌄», and
  * it opens the file menu ([FluidViewerFileActions]): [fileActions] gives the page's actions (with `engine-viewer`,
  * `files.fileActions(index)`), the viewer adds «Stampa» for a paged document and «Informazioni».
+ *
+ * F9.17 · [overlay] è il posto di chi sta **sopra il file** (la superficie «Chiedi ad Aria»), come lo slot `overlay` di
+ * `FluidScreen`: una scatola grande quanto il visore, sopra il file e il telaio e sotto il pannello informazioni, che
+ * riceve il fondale del visore per il suo vetro. La scatola finisce sulla cima della capsula in basso (e toglie quel
+ * tratto dagli inset), anche quando le barre sono nascoste: chi si appoggia in fondo non copre la capsula e non salta.
+ * Un `BackHandler` composto lì dentro viene prima dello strumento attivo e del visore; il dito che torna al file si
+ * sente con [FluidViewerFileTouch].
  */
 @Composable
 fun FluidFileViewer(
@@ -111,6 +118,7 @@ fun FluidFileViewer(
   strings: FluidViewerStrings = FluidViewerStrings(),
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
 ) {
   require(count >= 0)
   val route = LocalViewerRoute.current
@@ -140,6 +148,12 @@ fun FluidFileViewer(
   }
   val openInfo = { if (hasInfo) infoOpen = true }
   val toggle = { chromeVisible = !chromeVisible }
+  // F9.17: chi sta nello slot `overlay` (la superficie di Aria). Il tocco sul file che lo fa rientrare non nasconde anche
+  // le barre: la goccia torna al suo tasto, che deve restare in vista. Il tocco dopo le nasconde, come sempre.
+  val overlayHost = remember { ViewerOverlayHost() }
+  val tapToggle = { if (!overlayHost.claimed) toggle() }
+  // La capsula in basso c'è (lo dice il telaio): lo slot finisce sulla sua cima.
+  val bottomBar = remember { mutableStateOf(false) }
   // F8.27: dentro il foglio (il modo di serie per aprire un file) la X e il back, finiti pannello e strumento, chiudono il
   // foglio con la sua uscita; l'app lo sa a uscita finita.
   val sheet = LocalViewerSheet.current
@@ -158,13 +172,13 @@ fun FluidFileViewer(
   // F8.27: nel foglio, col pannello info o uno strumento aperti il dito in giu' e' loro: il foglio resta (come la rotta,
   // che col pannello aperto non si chiude dal dito).
   if (sheet != null) DisposableEffect(sheet) {
-    sheet.holds.value = { dismissState.value }
+    sheet.holds.value = { dismissState.value || overlayHost.claimed }
     onDispose { sheet.holds.value = { false } }
   }
   val mediaDismiss = remember { mutableStateOf(false) }
   DisposableEffect(pageSpace, density) {
     pageSpace?.host?.verticalDismissRelease?.set(pageSpace.page) { travel, speed ->
-      !dismissState.value && if (mediaDismiss.value || route == null) viewerDismissRelease(travel, speed, density)
+      !dismissState.value && !overlayHost.claimed && if (mediaDismiss.value || route == null) viewerDismissRelease(travel, speed, density)
       else viewerDocumentDismissRelease(travel, speed, density)
     }
     onDispose {
@@ -174,9 +188,13 @@ fun FluidFileViewer(
       }
     }
   }
-  if (front && !LocalFluidPagePreparing.current && (infoOpen || tool != null)) {
-    FluidSelectionBackEffect(enabled = true, onExit = goBack)
-  }
+  // F9.17: sempre composto (acceso solo con lo strumento o il pannello aperti), e prima dello slot `overlay`. Così
+  // l'indietro di chi sta nello slot (Aria aperta) viene prima dello strumento, in qualunque ordine si siano aperti.
+  // Prima nasceva quando si apriva lo strumento, e passava davanti a chi c'era già: l'indietro chiudeva lo strumento
+  // e lasciava Aria aperta.
+  FluidSelectionBackEffect(enabled = front && !LocalFluidPagePreparing.current && (infoOpen || tool != null), onExit = goBack)
+  // Uno strumento prende il file: chi stava sopra rientra, come quando il dito tocca il file.
+  LaunchedEffect(tool?.id) { if (tool != null) overlayHost.release() }
 
   val backdrop = rememberGlassBackdrop()
   val barShade = remember { FluidBarShadeSink() }
@@ -277,7 +295,7 @@ fun FluidFileViewer(
       val photoSpace = viewerPhotoSpace(infoOpen && !wideInspector && file is FluidViewerContent.Image)
       val theme = MaterialTheme.colorScheme
       val ink = if (photo) Color.White else theme.onSurface
-      val body = Modifier.fillMaxSize().glassBackdropSource(backdrop)
+      val body = Modifier.fillMaxSize().glassBackdropSource(backdrop).viewerOverlayTouch(overlayHost)
         .then(if (pager == null || tool != null) Modifier.viewerBackdrop(pageColor, documentRoute = documentRoute) else Modifier)
         .semantics {
           customActions = buildList {
@@ -290,8 +308,8 @@ fun FluidFileViewer(
           when {
             tool != null -> Box(Modifier.fillMaxSize().viewerVerticalInput(
               infoEnabled = false, holdDown = true, zoomed = { false }, onInfo = openInfo,
-            ).viewerTap(toggle)) { tool.body(index) }
-            pager == null -> Box(Modifier.fillMaxSize().viewerTap(toggle), contentAlignment = Alignment.Center) {
+            ).viewerTap(tapToggle)) { tool.body(index) }
+            pager == null -> Box(Modifier.fillMaxSize().viewerTap(tapToggle), contentAlignment = Alignment.Center) {
               Text(strings.empty)
             }
             else -> HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
@@ -311,9 +329,9 @@ fun FluidFileViewer(
                 .viewerVerticalInput(hasInfo, infoOpen, { zoom.isZoomed }, openInfo)
               val input = if (item.frameZoomed) {
                 gestures.viewerPinchDismiss(pageSpace, zoom, enabled = !infoOpen)
-                  .fluidZoomInput(zoom, ratio, onTap = toggle, immediateTap = video != null)
+                  .fluidZoomInput(zoom, ratio, onTap = tapToggle, immediateTap = video != null)
               } else {
-                gestures.viewerTap(toggle)
+                gestures.viewerTap(tapToggle)
               }
               // Only a photo or a video is the same visual element at both ends of the trip.
               // Documents use the host's snapshot of the actual app thumbnail, even with a custom renderer.
@@ -356,7 +374,7 @@ fun FluidFileViewer(
           }
         }
       }
-      if (pager != null) ViewerAccessory(accessories, index, chromeVisible && tool == null && !infoOpen, backdrop)
+      if (pager != null) ViewerAccessory(accessories, index, chromeVisible && tool == null && !infoOpen && !overlayHost.holding, backdrop)
       // F7.33f: la barra in alto (la sua o quella dell'host) dice qui la sua decisione, per l'ora e le icone di sistema.
       BlackMediaAppearance(photo) {
         CompositionLocalProvider(LocalFluidBarShadeSink provides barShade) {
@@ -364,7 +382,7 @@ fun FluidFileViewer(
         select = { selected = it }, onBack = goBack, onInfo = openInfo.takeIf { hasInfo }, strings = strings,
           preset = presetBar.of(index), width = maxWidth, fileName = suppliedInfo?.file?.name,
           documentRoute = documentRoute, file = file, info = suppliedInfo, fileActions = pageActions[index],
-          print = printFor(index), onHideControls = { chromeVisible = false })
+          print = printFor(index), onHideControls = { chromeVisible = false }, bottomBar = bottomBar)
         }
       }
       // F7.33d: il livello dello schermo della pagina (il menu della selezione di «Leggi testo»), fuori dalla sorgente.
@@ -372,6 +390,11 @@ fun FluidFileViewer(
       // lo copriva fino a circa 360 px (sul Tab S9 il menu vicino alla barra aveva la metà alta nascosta): la striscia
       // ridisegna la pagina registrata, che il livello non ce l'ha.
       if (pager != null && tool == null) ViewerPageLayer(accessories, index, backdrop)
+      // F9.17: lo slot di chi sta sopra il file. Sopra il telaio (la Perla di Aria vola dal suo tasto nella barra fino al
+      // campo), sotto il pannello informazioni e i modali; il suo fondo è la cima della capsula in basso. Come le barre,
+      // sopra una foto (il fondo nero) sta sul lato scuro anche col tema chiaro: il vetro e l'inchiostro di chi ci sta
+      // sono quelli dei tasti del visore, non quelli del tema.
+      BlackMediaAppearance(photo) { ViewerOverlaySlot(overlayHost, backdrop, bottomBar.value, overlay) }
       if (file != null) ViewerInfo(infoOpen, wideInspector, backdrop, strings, { infoOpen = false }) {
         ViewerInfoBody(suppliedInfo ?: defaultViewerInfo(file, strings), backdrop, strings, { infoOpen = false }) {
           info?.invoke(index)
@@ -444,6 +467,9 @@ internal fun viewerUnanchoredOpacity(exit: Float): Float = 1f - exit.coerceIn(0f
  * [FluidViewerPresentation.Overlay] is the overlay of before: a downward drag or an inward pinch at 1× shrinks the media
  * into the underlying app; inside a page host its route owns dismissal. Grids that open from a thumbnail use
  * [fluidFileViewerRoute] (the zoom). [onBack] still handles the explicit back button of the overlay.
+ *
+ * F9.17 · [overlay] è lo stesso slot dell'altra forma, dentro il foglio o la sovrapposizione: chi ci sta (la superficie
+ * «Chiedi ad Aria») è contenuto del visore, non della pagina sotto.
  */
 @Composable
 fun FluidFileViewer(
@@ -461,10 +487,11 @@ fun FluidFileViewer(
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
   onDismissRequest: (() -> Unit)?,
   presentation: FluidViewerPresentation = FluidViewerPresentation.Sheet,
+  overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
 ) {
   val body: @Composable (Modifier) -> Unit = { slot ->
     FluidFileViewer(count, initial, content, toolbar, tools, info, onBack, slot, onPageChange, strings, fileActions,
-      renderContent)
+      renderContent, overlay)
   }
   if (onDismissRequest != null && presentation == FluidViewerPresentation.Sheet &&
     LocalFluidGlassModalHostState.current != null) {

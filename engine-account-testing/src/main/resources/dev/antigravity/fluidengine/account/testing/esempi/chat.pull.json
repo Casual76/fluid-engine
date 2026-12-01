@@ -1,0 +1,59 @@
+{
+  "method": "chat.pull",
+  "capability": "chat",
+  "request": {
+    "max": 100,
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "queue": "vzowKlDlWRTiotqSh7PKYQ",
+    "items": [
+      {
+        "seq": 41,
+        "kind": "message",
+        "cid": "5U6inPxrvmon20JdGCJlcw",
+        "at": 1796039970000,
+        "notify": true,
+        "mid": "OCav8o0u825l6OgNop9l-w",
+        "from": "Nlq584O-hAcmEGeFPrDmJQ",
+        "body": {
+          "t": "messaggio",
+          "text": "Ci vediamo alle 5?"
+        },
+        "seed": 7311452090412215533
+      },
+      {
+        "seq": 42,
+        "kind": "status",
+        "cid": "5U6inPxrvmon20JdGCJlcw",
+        "at": 1796039980000,
+        "notify": false,
+        "mid": "4eLhE6iYzDvgxyi5y0Jprg",
+        "state": "sent"
+      }
+    ],
+    "more": false,
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

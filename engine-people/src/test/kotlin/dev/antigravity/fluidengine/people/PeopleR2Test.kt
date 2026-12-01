@@ -45,7 +45,7 @@ import org.junit.Test
  * del rapporto (server ostile, busta malformata, ritorno indietro), che sulla base passava e ora è respinto.
  */
 class PeopleR2Test {
-  private fun text(t: String): JsonObject = buildJsonObject { put("t", "messaggio"); put("text", t) }
+  private fun text(t: String): JsonObject = dev.antigravity.fluidengine.people.crypto.ChatTypes.messaggio(dev.antigravity.fluidengine.people.crypto.ChatTypes.newMid(), 1_764_000_000_000, t)
 
   /** Il server ostile (o un mittente qualsiasi) mette una busta nella casella di [to], col mittente [from]. */
   private fun inject(server: FakePeopleServer, to: BenchPerson, from: String, data: ByteArray, kind: String = "envelope") {

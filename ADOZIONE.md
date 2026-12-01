@@ -509,6 +509,26 @@ pulsanti. Le app Pampa la prendono una alla volta; per ognuna l'ordine è questo
 
 ---
 
+## Agganciarsi al ramo 4.0 per commit (F8.40, dal 30 novembre 2026)
+
+Finché la 4.0.0 non ha il suo tag, il ramo `t3/liquid-glass-engine` dice **`4.0.0-dev`** (`ENGINE_VERSION` ed
+`EngineBuild.VERSION`). Un'app che lo prova prima dell'uscita (Pampa Mail, Pampa Archive) ci si aggancia per commit:
+
+1. `git -C engine fetch`, poi `git -C engine checkout <commit>`: un commit preciso, mai la punta del ramo.
+2. In `engine.properties` `engine.version=4.0.0-dev` e una riga in più, `engine.commit=<commit>` (7 cifre bastano).
+3. `engine-doctor.ps1 -AppRoot .` è verde: confronta il numero con quello dell'engine e, al posto del tag, controlla
+   che l'engine sia proprio su quel commit («agganciato per commit a …»).
+4. Si committano insieme `engine` ed `engine.properties`, come per un tag. Un commit nuovo si prende solo quando serve
+   (l'inizio di una fase, una correzione chiesta), e si leggono le voci del `CHANGELOG.md` sotto «4.0.0 - in
+   lavorazione» che non c'erano: le **BREAKING** chiedono una modifica nell'app.
+
+Quando esce la 4.0.0, `engine-update.ps1 -AppRoot . -Version 4.0.0` aggancia l'app al tag e riscrive
+`engine.properties` senza `engine.commit`. Un manifest remoto che chiede la 3.x non manda ad aggiornare chi è sul
+ramo (`4.0.0-dev` viene dopo ogni 3.x); uno che chiede la 4.0.0 sì, ed è giusto: un'anteprima viene prima della
+versione che prepara.
+
+---
+
 ## Regole che valgono per ogni fase
 
 - **La firma di release è `C:\VibeCoded Projects\pampa.jks`, alias `pampa`**, per tutte le app —

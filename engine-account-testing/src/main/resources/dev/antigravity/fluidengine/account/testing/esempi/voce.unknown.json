@@ -1,0 +1,15 @@
+{
+  "kind": "unknown",
+  "capability": "chat",
+  "items": [
+    {
+      "seq": 51,
+      "kind": "unknown",
+      "cid": "5U6inPxrvmon20JdGCJlcw",
+      "at": 1796040000000,
+      "notify": false,
+      "visible": true,
+      "minStore": "10.0.0"
+    }
+  ]
+}

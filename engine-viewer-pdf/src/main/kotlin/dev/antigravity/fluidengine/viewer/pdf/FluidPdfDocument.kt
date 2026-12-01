@@ -26,6 +26,7 @@ import dev.antigravity.fluidengine.viewer.FluidViewerFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -55,6 +56,11 @@ import kotlin.coroutines.coroutineContext
  *
  * Si apre con [open] (o lo apre da sé la famiglia del modulo, nei visori). Sulla JVM delle prove il motore non c'è: [open]
  * dà una `FluidViewerException` `Unsupported`.
+ *
+ * F8.31c · **Un descrittore proxy** (`StorageManager.openProxyFileDescriptor`: il NAS e la cassaforte di un archivio) si
+ * legge dal processo isolato come un file: PDFium chiede i pezzi che servono, una lettura che fallisce per un attimo si
+ * ritenta, un file lento non fa scattare la guardia. Se il telefono non lascia leggere il descrittore al processo isolato,
+ * il documento si apre da una copia privata entro `maxCopyBytes` (0: mai una copia, la frase `FluidPdfStrings.needsCopy`).
  */
 class FluidPdfDocument private constructor(
   context: Context,
@@ -201,6 +207,15 @@ class FluidPdfDocument private constructor(
   /** Solo per le prove: chi è il processo del motore. */
   internal suspend fun probeForTest(path: String): PdfProbe = withContext(Dispatchers.IO) { session.probe(path) }
 
+  /** Solo per le prove: il motore gira a vuoto per [millis] senza leggere il file (la guardia lo deve fermare). */
+  internal suspend fun spinEngineForTest(millis: Long) = withContext(Dispatchers.IO) { session.spinForTest(millis) }
+
+  /** Solo per le prove: il documento è passato a «rotto» (non si riapre più). */
+  internal val brokenForTest: FluidViewerException? get() = session.failure
+
+  /** Solo per le prove: il documento si legge da una copia privata. */
+  internal val readsFromCopyForTest: Boolean get() = session.readsFromCopy
+
   override fun close() = renderer.close()
 
   companion object {
@@ -211,11 +226,15 @@ class FluidPdfDocument private constructor(
 
     /**
      * Apre il PDF di [descriptor], che passa al documento (lo chiude lui, anche se l'apertura fallisce). Il descrittore
-     * deve leggersi con `pread` (un file vero): per un `Uri` qualunque l'altro [open], che copia quando serve. Con una
-     * password che manca o è sbagliata il documento si apre chiuso ([locked]).
+     * deve leggersi con `pread` (un file vero, o un descrittore proxy): per un `Uri` qualunque l'altro [open], che copia
+     * quando serve. Con una password che manca o è sbagliata il documento si apre chiuso ([locked]).
+     *
+     * F8.31c · [maxCopyBytes] è la copia privata permessa se il processo isolato non legge il descrittore: **0 di serie**
+     * (mai una copia: un descrittore della cassaforte non finisce in chiaro nella cache). Per un file del NAS l'app può
+     * permetterla, per esempio `FluidViewerSource.DefaultMaxCopyBytes`.
      */
-    suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String? = null): FluidPdfDocument =
-      open(context, descriptor, password, owned = null)
+    suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String? = null, maxCopyBytes: Long = 0): FluidPdfDocument =
+      open(context, descriptor, password, owned = null, maxCopyBytes = maxCopyBytes)
 
     /** Apre un PDF da un file dell'app. */
     suspend fun open(context: Context, file: File, password: String? = null): FluidPdfDocument {
@@ -226,18 +245,32 @@ class FluidPdfDocument private constructor(
       return open(context, descriptor, password, owned = null)
     }
 
-    /** Apre un PDF da un `Uri` (`content://`, `file://`); un flusso che non si sposta si copia nella cache dell'app. */
-    suspend fun open(context: Context, uri: Uri, password: String? = null, name: String = uri.lastPathSegment ?: "documento.pdf"): FluidPdfDocument {
-      val source = FluidViewerSource.of(context, uri, name, "application/pdf")
+    /**
+     * Apre un PDF da un `Uri` (`content://`, `file://`); un flusso che non si sposta si copia nella cache dell'app, entro
+     * [maxCopyBytes]. F8.31c: lo stesso tetto vale per la copia privata di un descrittore che il processo isolato non legge;
+     * per un file della cassaforte 0 (mai una copia).
+     */
+    suspend fun open(
+      context: Context,
+      uri: Uri,
+      password: String? = null,
+      name: String = uri.lastPathSegment ?: "documento.pdf",
+      maxCopyBytes: Long = FluidViewerSource.DefaultMaxCopyBytes,
+    ): FluidPdfDocument {
+      val source = FluidViewerSource.of(context, uri, name, "application/pdf", maxCopyBytes = maxCopyBytes)
       val descriptor = try { source.seekable() } catch (t: Throwable) { source.close(); throw t }
-      return open(context, descriptor, password, owned = source)
+      return open(context, descriptor, password, owned = source, maxCopyBytes = maxCopyBytes)
     }
 
-    internal suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String?, owned: Closeable?): FluidPdfDocument {
+    internal suspend fun open(context: Context, descriptor: ParcelFileDescriptor, password: String?, owned: Closeable?,
+      maxCopyBytes: Long = 0): FluidPdfDocument {
       val app = context.applicationContext ?: context
-      val session = PdfSession(app, descriptor)
+      val session = PdfSession(app, descriptor, maxCopyBytes = maxCopyBytes)
       val opened = try {
-        withContext(Dispatchers.IO) { session.open(password) }
+        withContext(Dispatchers.IO) {
+          val job = coroutineContext[Job]
+          session.open(password) { job?.isActive != false }
+        }
       } catch (t: Throwable) {
         session.close()
         owned?.close()

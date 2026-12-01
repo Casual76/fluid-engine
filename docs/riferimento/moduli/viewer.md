@@ -25,6 +25,7 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | capire perché un file è finito allo sconosciuto | `FluidViewerDocument.failure` (`FluidViewerException` con un `FluidViewerFailure`) |
 | aprire anche DOCX, ZIP, Markdown, SVG, font, modelli 3D | la dipendenza del modulo di famiglia, o `engine-viewer-all` ([`viewer-famiglie.md`](viewer-famiglie.md)): si registra da sola |
 | sapere quali famiglie ci sono, toglierne o metterne una configurata | `FluidViewerRegistry.families`, `uninstall(id)`, `install(famiglia)` |
+| l'elenco dei tipi che i preset di serie aprono, per i filtri «Apri con…» del manifest | `FluidViewerType.builtinTypes` (estensioni e MIME per preset) e, per la build, `engine-viewer/viewer-types.json` (F8.36) |
 | aprire un file che non ha un `Uri` (la voce di un archivio, un allegato, un flusso) | `FluidViewerRegistry.open(context, FluidViewerSource.of(…))` |
 | scrivere una famiglia mia | `FluidViewerFamily` in `META-INF/services` (sotto, e [`viewer-famiglie.md`](viewer-famiglie.md#scrivere-un-modulo-di-famiglia)) |
 | tasselli da 200 MP, motion photo, un lettore con coda | **non questo modulo**: il composable dell'app come `FluidViewerContent.Image` o `Media` |
@@ -42,6 +43,35 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 4. **La firma dei primi byte** (`header`, se c'è e se nome e MIME tacciono): PDF, PNG, JPEG, GIF, WebP, BMP (con la misura dell'intestazione: «BM» da solo comincia troppi testi), HEIF e AVIF, MP4 e MOV, Matroska e WebM, WAV, AVI, MP3, FLAC, Ogg. Il testo non si riconosce dalla firma: lo decide la lettura vera.
 
 Le immagini **senza un decodificatore della piattaforma** (SVG, TIFF, PSD, RAW) vanno allo sconosciuto, anche se `kind` è `Image`: niente librerie pesanti, e «Apri con…» c'è sempre. Così i documenti Office, gli archivi, gli ebook, i font e il 3D, **finché l'app non aggiunge il modulo della loro famiglia**: un tipo di famiglia batte questa tabella dei «noti ma senza decodificatore» (sotto). `FluidViewerPreset` **non è un `enum`** (regola 3.11): un preset nuovo sarà una costante in più, e chi confronta scrive un `else`.
+
+### L'elenco dei tipi di serie (F8.36, E-19 di Pampa Archive)
+
+`FluidViewerType.builtinTypes` dice **cosa aprono da soli i preset di serie**, come `FluidViewerRegistry.families[*].types`
+lo dice per le famiglie: un `FluidViewerBuiltinType` per preset (`id` «image», «video», «audio», «pdf», «text»), con le
+estensioni e i MIME. Le liste sono **le stesse** che il risolutore usa (una fonte sola), e `F8p36ViewerTypesTest` lo prova
+nei due versi: ogni voce si apre col suo preset secondo `of`, e niente di quello che `of` apre per estensione o per MIME
+manca. Un MIME che finisce con `/*` («video/*», «audio/*», «text/*») vale per tutto il genere, come nei filtri del
+manifest; `excludedMimeTypes` ne dice le eccezioni (`text/rtf`, `text/richtext`); `mimeSuffixes` («+json», «+xml») sono
+regole che un filtro non sa scrivere e restano per onestà. Non ci sono i nomi senza estensione letti come testo (README,
+Makefile) né la firma dei primi byte, e mai un eseguibile.
+
+**Per la build**: `engine-viewer/viewer-types.json` ha la parte `builtin` e, in `families`, i tipi di ogni modulo di
+famiglia di `engine-viewer-all`, nel formato di `FluidViewerType.typesJson(famiglie)` (ordine fisso: due elenchi uguali sono
+lo stesso testo). Un'app che genera i filtri del manifest lo legge da `engine/engine-viewer/viewer-types.json`; se installa
+solo alcune famiglie, scrive il suo con `typesJson(le sue)` in una prova. Il file non si scrive a mano: lo confronta
+`F8p36ViewerTypesJsonTest` della galleria (tutte le famiglie), e con `FLUID_VIEWER_TYPES_WRITE=1` lo riscrive; la parte
+`builtin` la controlla anche `F8p36ViewerTypesTest` di `engine-viewer`. Sta in un file suo e non in `families.json`,
+che dice chi entra nella build (moduli, librerie, pesi) e che leggono tre controlli e la pagina «Pesi».
+
+```xml
+<intent-filter>
+  <action android:name="android.intent.action.VIEW" />
+  <category android:name="android.intent.category.DEFAULT" />
+  <data android:scheme="content" />
+  <data android:mimeType="video/*" />           <!-- una riga per MIME di viewer-types.json -->
+  <data android:mimeType="application/pdf" />
+</intent-filter>
+```
 
 ## Il registro e i moduli di famiglia
 
@@ -166,6 +196,8 @@ Scelta di Alessio del 21 novembre 2026: le decodifica questo modulo, **da un fil
 - Un'animata va a `fluidAnimatedImage` del preset immagine: **parte solo sulla pagina ferma** (`currentFluidViewerPageActive()`) e si ferma quando la si lascia, come Gallery-2; col **movimento ridotto** (`LocalFluidMotionPolicy`) resta ferma e TalkBack ha l'azione «Riproduci animazione». Disegnata fuori dal visore con `FluidDecodedImage.Body`, parte quando entra in composizione.
 - **Sotto Android 9** (API 28) non c'è `AnimatedImageDrawable`: `BitmapFactory` dà il primo fotogramma.
 - **F8.18, i tasselli.** Una foto ferma ridotta (oltre il tetto di 12 MP) e letta da un indirizzo o da un file sa riaprire l'originale: dentro il visore, ingrandita oltre la sua risoluzione e ferma, riceve il tassello della parte in vista alla risoluzione dello schermo (`BitmapRegionDecoder`, la memoria dal registro del visore), sopra la foto ridotta. Non c'è niente da chiamare: lo fa `FluidDecodedImage.content`. Una foto girata dall'EXIF resta senza tasselli.
+- **F8.38, da una sorgente del registro senza riaprire per percorso.** `FluidDecodedImage.decode(context, source, maxPixels, animate)` decodifica da una `FluidViewerSource` **senza mai riaprire il suo descrittore da `/proc/self/fd/N`**: un `Uri` va per `decode(context, uri)` (`ImageDecoder` sul `ContentResolver`), un file dell'app per `decode(file)`, un'altra sorgente (scritta a mano) da Android 10 con `ImageDecoder` su un `AssetFileDescriptor` nuovo di `source.seekable()` e su Android 9 con `BitmapFactory` sul flusso di `source.open()`. I **tasselli** riaprono l'originale **dalla sorgente** a ogni zoom (la sorgente resta aperta finché il documento si mostra). È la strada di `engine-viewer-graphics` (HEIF, AVIF, DNG). `decode(file)` vuole un file vero: un `File("/proc/self/fd/N")` è il difetto di prima, perché i tasselli lo riaprivano dopo la chiusura del descrittore (niente tasselli, o quelli di un altro file che aveva preso lo stesso numero).
+- **F8.38, l'icona di un APK.** `PackageManager` legge un APK solo da un percorso: un file dell'app dal suo; un'altra sorgente dal percorso del suo descrittore **aperto per tutta la lettura**, e se Android non lo riapre (un descrittore proxy) da una copia privata in `cacheDir/fluid-viewer`, entro `FluidViewerOptions.sourceMaxCopyBytes` e al più 200 MB, cancellata appena letta l'icona. Con `sourceMaxCopyBytes = 0` (la cartella sicura) niente copia e niente icona.
 - `FluidImageHeader.read(bytes)` legge dai primi byte di una GIF o di una WebP misura, animazione, fotogrammi e giri senza decodificare i pixel: per un rapporto d'aspetto prima della decodifica, o per decidere di non animare una GIF enorme.
 
 ## Media3: `FluidMedia3Session`

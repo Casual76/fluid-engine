@@ -1,3 +1,9 @@
+// F6C.16 · Il modello 3D posato nella stanza con ARCore. Opt-in: chiede la fotocamera, quindi la galleria non lo include.
+//
+// Licenze (F8.41): ARCore (`com.google.ar:core`) non è una libreria libera. Google la distribuisce con le «ARCore
+// Additional Terms of Service» e viaggia dentro l'APK, con la sua libreria nativa. È coperta dal permesso della
+// GPL-3.0 § 7 in `LICENSES/Permesso-librerie-Google.md` (scelta di Alessio del 30/11/2026, E-20), che vale per il
+// codice di Alessio; per le parti di LibrePods resta il dubbio scritto lì.
 plugins {
   id 'com.android.library'
   id 'org.jetbrains.kotlin.android'

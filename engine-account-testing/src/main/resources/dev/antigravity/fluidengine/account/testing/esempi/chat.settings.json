@@ -1,0 +1,43 @@
+{
+  "method": "chat.settings",
+  "capability": "chat",
+  "request": {
+    "typing": true,
+    "mailAlerts": "on",
+    "quiet": [
+      "7Vl0RZfh301tCZwYb1-WfQ"
+    ],
+    "g": "e1gCaUJz89Q0naG4bmGAlA"
+  },
+  "reply": {
+    "ok": true,
+    "receipts": true,
+    "typing": true,
+    "presence": true,
+    "quiet": [
+      "7Vl0RZfh301tCZwYb1-WfQ"
+    ],
+    "mailAlerts": "on",
+    "g": "e1gCaUJz89Q0naG4bmGAlA",
+    "protocol": 1,
+    "capabilities": [
+      "appKey",
+      "appearance",
+      "backup",
+      "chat",
+      "chat.backup",
+      "chat.files",
+      "chat.groups",
+      "chat.live",
+      "chat.seal",
+      "devices",
+      "google",
+      "open",
+      "people",
+      "places",
+      "share",
+      "state",
+      "token"
+    ]
+  }
+}

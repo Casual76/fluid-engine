@@ -34,6 +34,9 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | mandare a una persona, a un gruppo o ai miei dispositivi | `PampaPeople.send(context, id, ShareKind.COPY, titolo, json)` → `ShareResult.Queued`; `PampaPeople.sendToMyDevices(context, indirizzo)` |
 | «Condivisi con te» e la notifica dell'app | `PampaPeople.received(context)`; `PampaPeople.onReceived(context) { items -> … }` in `Application.onCreate` |
 | «Rispondi», «Togli dai condivisi», «Non mostrare più da X» | `PampaPeople.reply(context, item, testo)`, `PampaPeople.hide(context, item, muteSender)` |
+| sapere se lo Store ha la Chat (solo Pampa Mail, F10.17) | `client.storeCapabilities` contiene `AccountChatCapabilities.CHAT` (e le figlie) |
+| la Chat in Pampa Mail (M-47): saluto, ritiro, conferma, invio, file | `PampaChats.of(context)`: `hello()`, `pull()`, `ack(queue, upTo)`, `send(cid, mid, ChatBody(testo))`; i file con `prepareFile` e `write(ticket) { … }` |
+| provare la Chat senza lo Store | [account-testing](account-testing.md): il motore finto, la scena, il corredo del contratto |
 
 ## Come funziona
 
@@ -137,6 +140,12 @@ lei. Quando arriva qualcosa lo Store manda l'avviso esplicito `CHANGED` con `wha
 la notifica **dell'app** («Alessio ti ha condiviso una lista»). Uno Store senza le persone risponde `NoPeople` e la fila
 non c'è. Il gestore nello Store è `AccountPeopleMethods`, dato da `engine-people`.
 
+**Gli identificativi della Chat (M-46).** `pid`, `cid` e `persona` sono stringhe opache di 16 byte in base64url,
+senza riempimento. Valgono nell'archivio della Chat di quel profilo, su tutti i suoi dispositivi e dopo un ripristino.
+`persona` cambia con «Ricomincia» e permette di riconoscere l'archivio del profilo precedente. Gli id della fila
+`people.row` e dei metodi di condivisione continuano a usare il sale per app. `PampaChatIds` fissa le formule comuni
+al banco JVM. L'app riceve dallo Store le stringhe degli id.
+
 **Ogni cosa arriva una volta (R2).** Il punto fin dove l'app ha già ricevuto (l'ora più alta e gli id già consegnati a
 quell'ora) sta nella copia locale del cliente (`pampa_account`, voce `peopleDelivered`) e si scrive solo **dopo** che i
 lavori di `onReceived` hanno finito. Un'app uccisa e fatta ripartire dall'avviso non rinotifica la posta di sempre; due
@@ -150,6 +159,57 @@ stessi dati associati di `a` + `b|c`.
 Con R4 il blocco locale silenzia anche i messaggi di gruppo già in casella e quelli in attesa di una chiave,
 anche quando il telefono blocca la persona offline. La rubrica cifrata resta al suo posto se la custodia non
 risponde. La rilettura fallisce per quel giro e può riuscire al successivo.
+
+## La Chat (F10.17)
+
+Le capacità della Chat di Pampa Mail (progetto della Chat, § 1.3; M-18) stanno in `AccountChatCapabilities`: `chat`
+(la base), `chat.files`, `chat.groups`, `chat.live`, `chat.seal` e `chat.backup`. Il protocollo resta `1`: sono capacità
+nuove. Lo Store le annuncia **solo a Pampa Mail** e solo se le sa fare; le altre app ricevono l'elenco di sempre. Quale
+capacità serve a un metodo lo dice `AccountChatCapabilities.forMethod(metodo)` (un `chat.*` sconosciuto vuole la base).
+L'`unavailable` che il provider scrive da sé, per un guasto o per il tempo scaduto, **non** porta `capabilities`: chi
+legge le risposte non le deve pretendere. Il gestore nello Store è `AccountChatMethods` (i metodi arrivano con M-20; la
+facciata di Mail con M-47). Con la Chat **Mail non riceve chiavi** e non va in rete: parla solo con lo Store.
+
+## La Chat di Pampa Mail: la facciata `PampaChats` (M-47)
+
+`PampaChats` (pacchetto `dev.antigravity.fluidengine.account.chat`) è l'unica porta fra Pampa Mail e la Chat dello
+Store (contratto della Chat, `Pampa mail\docs\fase-7\progetto-canale-chat.md` al commit `fb39f3d`, § 1.5 e § 7.2).
+**Mail non riceve mai una chiave e non va mai in rete per la Chat**: chiede con i metodi `chat.*`, e lo Store cifra,
+firma, manda, ritira e apre. Sta sopra `AccountTransport`, quindi il codice di Mail che gira sul motore finto
+([account-testing](account-testing.md)) è lo stesso che girerà sul gestore vero (M-20, passo 2).
+
+- **Ogni metodo del § 1.5**, per le sei capacità (`AccountChatCapabilities`, di M-18): la base (`hello`, `settings`,
+  `contacts`, `pull`, `ack`, `alert`, `send`, `read`, `attach`, `detach`, `wipeDone`), i file, i gruppi (**provvisori**,
+  D-75: Mail non ci costruisce sopra prima della riscrittura del § 3.8), «sta scrivendo» e «in linea», i sigilli, la
+  copia della Chat. Le risposte e le voci della coda sono tipi (`ChatHello`, `ChatPage`, `ChatItem.Message`, …); la
+  codifica JSON è `ChatJson`, le parole del contratto e i tetti `ChatWire`.
+- **Il risultato è sempre un valore** (`ChatResult`): `Ok`; `Refused` col motivo dello Store (`ChatRefusal`);
+  `FeatureAbsent` (capacità non annunciata, o «metodo sconosciuto» nelle due forme: mai un guasto, mai un «no»);
+  `Uncertain` (`unavailable`, o la chiamata fallita senza risposta, **anche una risposta troppo grande**: si ripete la
+  stessa chiamata); `StoreAbsent` (nessuno Store, o uno con un'altra firma); `StaleReply` (una risposta col numero del
+  permesso di prima: si butta, § 1.2 regola 5).
+- **Il numero del permesso `g`**: lo prende `hello()`, lo mette in ogni chiamata, controlla che ogni risposta lo
+  ripeta. Dopo `stale_grant`, `not_granted`, `signed_out`, `no_people` lo dimentica: senza saluto non chiama.
+- **Le ripetizioni** dopo un esito incerto, con pause crescenti (`ChatOptions.retryDelaysMillis`, di serie 0,5, 1, 2 e
+  4 secondi), poi `Uncertain`. Ogni metodo che scrive si ripete senza danni (lo stesso `mid`, lo stesso `op`).
+- **Una chiamata grande alla volta** (`chat.pull`, `chat.contacts`, `chat.seal.open`, `chat.group.pending`): due
+  risposte grandi non si sommano nel buffer delle chiamate fra app.
+- **I flussi** (C1): i biglietti di `chat.file.prepare`, `chat.file.open`, `chat.backup.put` e `chat.backup.get` sono
+  `ChatTicket` opachi, e si aprono con `write(ticket) { out -> … }` e `read(ticket) { input -> … }`. **Mail non tocca
+  mai un `content://`**: la facciata apre il flusso con la porta dei flussi, `AccountStreams`, accanto ad
+  `AccountTransport` (la vera usa `openFileDescriptor` e i tubi che dicono se l'altro capo è caduto). Un biglietto che
+  non è un `content://` dello Store si rifiuta (`MALFORMED`). Un flusso rotto è `STREAM_BROKEN`.
+- **Gli avvisi** `chat`, `people`, `chat.live`, `state`, `wiped` arrivano in `signals`: sono suggerimenti, si rilegge
+  sempre.
+
+**Il tetto di una risposta** è 256 kB contati come li conta Android (`ChatWire.replyBytes`: due byte per carattere
+UTF-16, il terminatore, il `Bundle`), una voce della coda al più 136 kB. È **la** funzione che conta: la usano il finto
+e il gestore vero. Si legge in kB da mille byte, la lettura più stretta.
+
+**La porta della Chat del cliente.** `PampaAccountClient` dà alla facciata il `CallResult` **intero** (`callChat`,
+correzione C2 del contratto): `callPeople`, che rende `null` sia per lo Store assente sia per un guasto, resta com'è per
+`PampaPeople`. E un `negotiate` che risponde `unavailable` non fa più dire «Aggiorna Pampa Store» né perdere le
+capacità: è un esito incerto, e si tiene quello che si sapeva (difetto trovato da M-18).
 
 ## Usarlo in un'app
 
@@ -198,11 +258,16 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
   vero con gli alias trovati dal meta-data.
 - Due app finte che cambiano tema insieme col `FluidTheme` vero: `sample`, `F10p8SharedThemeTest`.
 - Il provider da capo a fondo col cliente vero sta nelle prove di [account-host](account-host.md).
+- `PampaChatsTest` (M-47): la porta della Chat che distingue l'esito incerto dallo Store assente, il permesso `g`, le
+  due forme di «metodo sconosciuto», le ripetizioni, i biglietti solo dello Store, il conto dei byte di `Parcel`,
+  `negotiate` con `unavailable`. Il corredo del contratto intero sta in [account-testing](account-testing.md).
 
 ## File
 
 `engine-account/src/main/kotlin/dev/antigravity/fluidengine/account/`: `PampaAccount.kt` (la facciata, il ricevitore,
-la copia locale), `PampaAccountClient.kt`, `StoreLocator.kt`, `AccountProtocol.kt` (protocollo e tipi),
+la copia locale), `PampaAccountClient.kt`, `StoreLocator.kt`, `AccountProtocol.kt` (protocollo e tipi), `AccountChat.kt` (le capacità
+della Chat e il suo gestore),
 `PampaAppearance.kt` (il tema comune e la sorgente di `EngineSettingsStore`), `PampaAppIcons.kt` (le icone), `crypto/`
-(`PampaCrypto`, `PampaLabels`, `PampaEnvelope`), `backup/` (`PampaBackup`, `PampaCbor`);
+(`PampaCrypto`, `PampaLabels`, `PampaEnvelope`), `backup/` (`PampaBackup`, `PampaCbor`), `AccountStreams.kt` (la porta
+dei flussi), `chat/` (`PampaChats`, `ChatModel`, `ChatJson`, `ChatWire`: la facciata della Chat, M-47);
 `src/main/resources/META-INF/services/` (la sorgente per `ServiceLoader`).

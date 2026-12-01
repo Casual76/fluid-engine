@@ -70,6 +70,15 @@ import kotlin.math.roundToInt
  *   non per il riempimento. Null (di serie): [icon] su ogni scheda, come fino alla 3.x. In coda e con default, dalla
  *   4.0: le voci costruite per posizione con tre o quattro argomenti compilano come prima. [icon] resta l'icona della
  *   zona dove serve al tratto (un menu, una riga che la nomina).
+ * @param role che cosa è la voce nella tab bar del telefono (F8.37). [FluidTabRole.Standard] (di serie): una scheda della
+ *   pillola, come fino alla 4.0. [FluidTabRole.Search]: la ricerca, **il tondo a destra della pillola** come nella tab
+ *   bar di iOS 26 (con una prominente rientra fra le schede); con `FluidTabSearchActivation.SearchTabSelection` e un
+ *   `searchBarContent` sceglierla apre il campo, e Indietro torna alla destinazione di prima.
+ *   [FluidTabRole.Prominent]: la destinazione prominente, nel tondo. Una sola voce per ruolo (`Search`, `Prominent`): la
+ *   barra rifiuta la seconda. Nel tondo la voce non porta il segno ([badge]) e il suo nome per TalkBack è [label].
+ *   Su rail, tab bar in alto e barra laterale ([FluidAdaptiveNavigation]) la ricerca è una destinazione come le altre;
+ *   nella tab bar in alto è la lente in fondo, senza scritta. In coda e con default: le voci di prima compilano e si
+ *   comportano come prima.
  */
 @Immutable
 data class FluidTabItem(
@@ -78,6 +87,7 @@ data class FluidTabItem(
   val icon: ImageVector,
   val badge: FluidTabBadge? = null,
   val filledIcon: ImageVector? = null,
+  val role: FluidTabRole = FluidTabRole.Standard,
 )
 
 /**

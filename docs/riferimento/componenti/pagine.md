@@ -732,6 +732,20 @@ FluidTabPages(selected = route) { key ->
   JVM non si vede: una prova con `recreate()` passa. Una chiave così fa il suo `hashCode()` dal nome (`voce.name.hashCode()`).
 - La sonda del lato di ogni vetro di una pagina nascosta (come di quella coperta in `FluidPageHost`) lascia la sua
   casella (64 per finestra) e la riprende quando la pagina torna in vista, tenendo intanto l'ultimo lato.
+- **Dentro una pagina di un host** (le zone di un'app nella radice di un `FluidNavHost`, con le pagine di dettaglio che
+  arrivano da destra sopra di loro, come il guscio di Pampa Mail) la barra in alto la disegna l'host, una per host. Dalla
+  F8.50 (richiesta M-58 di Pampa Mail) è **sempre quella della pagina in vista**: titolo grande, titolo agganciato e
+  tasti. Ogni pagina delle schede ha il suo posto della barra, e solo quella in vista lo passa all'host, come solo lei
+  gli offre il fondale. Tornando a una scheda viva la sua barra vale **dal fotogramma del cambio**, quando la pagina di
+  prima è ancora sopra (la dissolvenza, la consegna). Una scheda che si compone nel cambio (la prima visita, o ogni
+  visita di una scheda che non resta viva) dice la sua barra solo nella misura di quel fotogramma (`FluidScreen` sta
+  dentro un `BoxWithConstraints`): per quel fotogramma l'host tiene la barra della pagina di prima, che è ancora quella
+  sopra, mai una barra vuota, e dal fotogramma dopo c'è la sua. Una pagina di dettaglio sopra le schede ha la sua barra
+  come sempre, e vince finché è in cima; tornando indietro c'è la barra della scheda in vista in quel momento, anche se
+  è cambiata sotto il dettaglio. Niente da passare: è il comportamento di serie. Fino alla F8.50 le pagine registravano tutte nel posto
+  della pagina dell'host e vinceva l'ultima registrata: con le schede vive, tornando a una scheda già vista restavano il
+  titolo e i tasti dell'ultima aperta per la prima volta; con una sola viva, la pagina che usciva lasciava il suo titolo
+  sopra quella nuova finché usciva di composizione. Prova: `F8p50TabPagesBarTest` (Robolectric, fotogramma per fotogramma).
 
 **Trappole.** Il costo è la memoria delle pagine visitate e il lavoro di quelle che, nascoste, si muovono da sole:
 una pagina con un'animazione infinita la fermi quando non è davanti (`LocalFluidRouteFront`). Non è un host di

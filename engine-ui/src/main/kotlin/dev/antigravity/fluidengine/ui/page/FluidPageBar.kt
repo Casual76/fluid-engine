@@ -8,9 +8,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -232,45 +234,144 @@ internal class FluidPageBarTargetMemory {
   }
 }
 
+/** Chi dice una barra a un posto: la registrazione di una schermata, o le pagine di [FluidTabPages] (F8.50). */
+internal interface FluidPageBarSource {
+  /** La barra che dice adesso, o null. */
+  val spec: FluidPageBarSpec?
+}
+
 /**
  * Il posto della barra di una pagina, dato dall'host a ogni pagina. Piu' registrazioni nella stessa
  * pagina (una `FluidScreen` dentro un'altra cosa che ne ha gia' una): vince l'ultima.
+ *
+ * F8.50 · Anche ogni pagina di [FluidTabPages] dentro una pagina dell'host ha un posto così ([tabSlot]), che l'host non
+ * conosce: al posto della pagina dell'host arriva solo la barra della scheda in vista ([FluidTabPagesBar]). [page] resta
+ * quella dell'host, e [host] è il posto che l'host conosce (l'identità dei tasti della barra, per lo zoom che parte da
+ * uno di loro).
  */
-internal class FluidPageBarSlot(
+internal class FluidPageBarSlot private constructor(
   val page: Any,
   private val registry: SnapshotStateMap<Any, FluidPageBarSlot>,
+  /** La chiave in [registry]: la pagina dell'host, o la scheda per il posto di una pagina di [FluidTabPages]. */
+  private val key: Any,
+  host: FluidPageBarSlot?,
 ) : RememberObserver {
 
-  private val registrations = mutableStateListOf<FluidPageBarRegistration>()
+  constructor(page: Any, registry: SnapshotStateMap<Any, FluidPageBarSlot>) : this(page, registry, page, null)
+
+  /** Il posto che l'host conosce: questo, o per il posto di una scheda quello della pagina dell'host che la contiene. */
+  val host: FluidPageBarSlot = host ?: this
+
+  private val registrations = mutableStateListOf<FluidPageBarSource>()
 
   /** La barra che la pagina chiede adesso, o null se la pagina non ne ha una. */
   val spec: FluidPageBarSpec? get() = registrations.lastOrNull()?.spec
 
-  internal fun add(registration: FluidPageBarRegistration) {
-    registrations += registration
+  /** Se qualcuno ha già detto qualcosa a questo posto (anche una barra che non c'è ancora). */
+  internal val described: Boolean get() = registrations.isNotEmpty()
+
+  /**
+   * F8.50 · Il posto ha passato la sua prima composizione. Prima, un posto vuoto non dice ancora niente: la sua pagina
+   * può registrarsi più tardi nello stesso fotogramma (una `FluidScreen` lo fa sempre: sta dentro un `BoxWithConstraints`,
+   * che si compone nella misura). Dopo, un posto vuoto è una pagina senza barra.
+   */
+  internal var settled: Boolean by mutableStateOf(false)
+    private set
+
+  internal fun add(source: FluidPageBarSource) {
+    registrations += source
   }
 
-  internal fun remove(registration: FluidPageBarRegistration) {
-    registrations.remove(registration)
+  internal fun remove(source: FluidPageBarSource) {
+    registrations.remove(source)
   }
+
+  /** F8.50 · Il posto della scheda [tab] di un [FluidTabPages] dentro questo, tenuto in [tabs]. */
+  internal fun tabSlot(tab: Any, tabs: FluidPageBarRegistry): FluidPageBarSlot = FluidPageBarSlot(page, tabs, tab, this.host)
 
   init {
     // In composizione: la barra dell'host si compone dopo le pagine e trova il posto subito.
-    registry[page] = this
+    registry[key] = this
   }
 
-  override fun onRemembered() = Unit
+  override fun onRemembered() {
+    settled = true
+  }
 
   override fun onForgotten() {
-    if (registry[page] === this) registry.remove(page)
+    if (registry[key] === this) registry.remove(key)
   }
 
   override fun onAbandoned() = onForgotten()
 }
 
+/**
+ * F8.50 (richiesta M-58 di Pampa Mail) · Le pagine di un [FluidTabPages] dentro una pagina di un host. Ogni scheda ha il suo
+ * posto della barra ([slots], dato da [slotFor]): le schede nascoste restano composte e registrano la loro barra lì, dove
+ * l'host non guarda. Al posto della pagina dell'host ([slot]) arriva una registrazione sola, questa, che dice la barra
+ * della scheda in vista ([show]) e di nessun'altra: è lo stesso isolamento del fondale della chrome, che una scheda
+ * nascosta non offre.
+ *
+ * Fino alla F8.50 le schede registravano tutte nel posto della pagina dell'host, e vinceva l'ultima registrata: con le
+ * schede vive, tornando a una scheda già vista la barra (titolo grande, titolo agganciato, tasti) restava quella dell'ultima
+ * scheda aperta per la prima volta; con una scheda sola viva, quella che usciva toglieva la sua registrazione dopo la
+ * composizione, e la barra la disegnava ancora per un fotogramma sopra la pagina nuova.
+ *
+ * La scheda in vista cambia nella composizione di [FluidTabPages], prima delle pagine e della barra dell'host (che si
+ * compone dopo le pagine), quindi la barra di una scheda già composta vale dal fotogramma del cambio. Un'eccezione sola:
+ * una scheda alla sua prima composizione (la prima visita, o ogni visita di una che non resta viva) non ha ancora detto
+ * niente, perché la sua `FluidScreen` si registra nella misura dello stesso fotogramma (vedi [FluidPageBarSlot.settled]);
+ * per quel fotogramma resta la barra della scheda di prima, che è ancora a vista (la consegna, o la dissolvenza), e dal
+ * fotogramma dopo c'è la sua. Senza, la barra dell'host spariva per un fotogramma a ogni prima visita.
+ */
+internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageBarSource, RememberObserver {
+  /** I posti delle schede composte, dalla loro chiave. */
+  private val slots: FluidPageBarRegistry = mutableStateMapOf()
+
+  /** La scheda in vista. Scritta in composizione, prima delle pagine: la legge la barra dell'host, che viene dopo. */
+  private var shown: Any? by mutableStateOf(null)
+
+  /** La scheda in vista prima dell'ultimo cambio (vedi sopra); non uno stato, la si legge solo dopo [shown]. */
+  private var previous: Any? = null
+
+  override val spec: FluidPageBarSpec?
+    get() {
+      val page = shown ?: return null
+      val current = slots[page]
+      if (current != null && (current.described || current.settled)) return current.spec
+      return previous?.let { slots[it] }?.spec
+    }
+
+  /** La scheda [page] è quella in vista. */
+  fun show(page: Any) {
+    val before = Snapshot.withoutReadObservation { shown }
+    if (before == page) return
+    previous = before
+    shown = page
+  }
+
+  /** Il posto della scheda [page], da dare alla sua pagina come `LocalFluidPageBar`. */
+  fun slotFor(page: Any): FluidPageBarSlot = slot.tabSlot(page, slots)
+
+  init {
+    // Nella composizione, come una registrazione: la barra dell'host la trova già nel primo fotogramma.
+    slot.add(this)
+  }
+
+  override fun onRemembered() = Unit
+
+  override fun onForgotten() {
+    slot.remove(this)
+  }
+
+  override fun onAbandoned() {
+    slot.remove(this)
+  }
+}
+
 /** Una registrazione: entra nel posto mentre si ricorda, ne esce quando la composizione la dimentica. */
-internal class FluidPageBarRegistration(private val slot: FluidPageBarSlot) : RememberObserver {
-  var spec: FluidPageBarSpec? by mutableStateOf(null)
+internal class FluidPageBarRegistration(private val slot: FluidPageBarSlot) : FluidPageBarSource, RememberObserver {
+  override var spec: FluidPageBarSpec? by mutableStateOf(null)
 
   init {
     // Nella composizione, non in un effetto: la barra dell'host si compone dopo le pagine nello

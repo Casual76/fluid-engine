@@ -79,6 +79,13 @@ import kotlin.math.sign
  * non si poteva, perché due pagine composte lo registravano tutte e due. Lo stato salvabile di ogni pagina (le chiavi
  * che si salvano in un `Bundle`) sopravvive anche alla ricreazione dell'attività.
  *
+ * **Dentro una pagina di un host** (`FluidNavHost`, [FluidPageHost]), dove la barra in alto la disegna l'host, la barra
+ * (titolo grande, titolo agganciato, tasti) è sempre **quella della pagina in vista**, dal fotogramma del cambio (F8.50,
+ * richiesta M-58 di Pampa Mail): ogni pagina ha il suo posto della barra, e una nascosta non lo passa all'host, come non
+ * gli offre il fondale. Le pagine che l'host apre sopra (lo stack di `FluidNavHost`) hanno la loro barra come sempre, e
+ * vince la loro finché sono in cima. Fino alla F8.50 vinceva l'ultima pagina registrata, e con più pagine vive la barra
+ * poteva restare quella di un'altra scheda.
+ *
  * **La chiave deve avere lo stesso `hashCode()` in ogni processo** (4.0, R10-A). Ogni pagina sta sotto `key(chiave)`, e
  * lo stato salvato dei suoi `rememberSaveable` si ritrova per la chiave composta della posizione, che contiene
  * `hashCode()` della chiave. Vanno bene le stringhe, i numeri, le costanti di un enum passate così come sono (dalla R10-A
@@ -130,6 +137,10 @@ fun <K : Any> FluidTabPages(
   // è la stessa in cui la shell lo passa alla barra (`activeBackdrop`).
   val chrome = LocalFluidChromeController.current
   val elected = chrome?.activeBackdrop?.value
+  // F8.50 · Dentro una pagina di un host la barra in alto la disegna l'host: ogni scheda ha il suo posto, e al posto della
+  // pagina arriva solo la barra della scheda in vista. Fuori da un host non c'è niente da fare.
+  val hostBar = LocalFluidPageBar.current
+  val bar = remember(hostBar) { hostBar?.let { FluidTabPagesBar(it) } }
 
   // Il cambio si decide qui, in composizione: la pagina che arriva col passo deve stare al suo 13% già nel primo
   // fotogramma in cui c'è. Campi semplici, scritti e letti in questa stessa composizione; la fine del passo ricompone
@@ -176,6 +187,9 @@ fun <K : Any> FluidTabPages(
     Snapshot.withoutReadObservation { pages.handoverDrawn++ }
   }
   pages.current = selected
+  // F8.50 · La barra della scheda in vista, e di nessun'altra, va all'host (vedi [FluidTabPagesBar]): scritta qui, prima
+  // delle pagine e della barra dell'host, vale dal fotogramma del cambio.
+  bar?.show(selected)
   if (keepAlive(selected) && selected !in pages.visited) pages.visited += selected
   val leaving = pages.leaving
   val handover = pages.handover
@@ -289,7 +303,7 @@ fun <K : Any> FluidTabPages(
         else -> TabPageRole.Hidden
       }
       key(page) {
-        TabPageSlot(page, role, pages, parentFront, view, holder, content)
+        TabPageSlot(page, role, pages, parentFront, view, holder, bar, content)
       }
     }
   }
@@ -387,8 +401,12 @@ private fun <K : Any> TabPageSlot(
   parentFront: State<Boolean>,
   view: android.view.View,
   holder: SaveableStateHolder,
+  bar: FluidTabPagesBar?,
   content: @Composable (K) -> Unit,
 ) {
+  // F8.50 · Il posto della barra di questa scheda: la sua `FluidScreen` si registra qui, e l'host lo legge solo da scheda
+  // in vista.
+  val pageBar = remember(bar) { bar?.slotFor(page) }
   val hidden = role == TabPageRole.Hidden
   val shown = role == TabPageRole.Shown
   val handingOver = role == TabPageRole.Handover
@@ -480,6 +498,7 @@ private fun <K : Any> TabPageSlot(
       // fotogramma del tocco, che la bolla aspetta, e il passaggio a nascosta cambia solo la posa.
       LocalCoveredGlassView provides (if (hidden || dissolvingOut) view else LocalCoveredGlassView.current),
       LocalFluidRouteFront provides front,
+      LocalFluidPageBar provides (pageBar ?: LocalFluidPageBar.current),
     ) {
       CappedLifecycle(capped = hidden || dissolvingOut) {
         val registry = LocalSaveableStateRegistry.current

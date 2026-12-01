@@ -170,8 +170,9 @@ fun rememberFluidToolbarTransitionSource(id: Any): FluidTransitionSource {
   return remember(owner, id) { FluidTransitionSource(FluidTransitionSourceKey(owner, id)) }
 }
 
+// F8.50: il posto che l'host conosce, anche dentro una scheda di FluidTabPages (lo zoom `fromToolbar` cerca il tasto lì).
 @Composable
-private fun fluidToolbarTransitionSourceOwner(): Any = LocalFluidPageBar.current ?: LocalView.current
+private fun fluidToolbarTransitionSourceOwner(): Any = LocalFluidPageBar.current?.host ?: LocalView.current
 
 @Composable
 internal fun Modifier.fluidToolbarTransitionSource(

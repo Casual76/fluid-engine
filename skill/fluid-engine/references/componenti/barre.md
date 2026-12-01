@@ -499,6 +499,14 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   delle pagine, `setTransitionBackdrop`); col movimento ridotto la pagina di prima resta a vista per il fotogramma della
   consegna, quello in cui la shell porta il fondale nuovo alla barra (vedi [pagine.md](pagine.md)). Fino a M5b, a ogni
   cambio, due fotogrammi col vetro della pagina vecchia sotto la pagina già nuova (Tab S9, 48 cambi su 48).
+- **La barra in alto al cambio di scheda** (F8.50, richiesta M-58 di Pampa Mail): con le schede in `FluidTabPages` dentro
+  la radice di un `FluidNavHost` la barra in alto la disegna l'host, ed è quella della scheda scelta: titolo grande,
+  titolo agganciato e tasti, anche con tutte le schede vive, dal fotogramma del tocco per una scheda già composta e dal
+  fotogramma dopo per una che si compone lì (nel primo resta quella della pagina di prima, che è ancora sopra); le
+  schede nascoste e quella che si dissolve non la toccano. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
+  l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
+  teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
+  [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
 - **Premuta, la bolla Liquid diventa lente**: la sua scala segue la pressione ottica (×78/56 della cella, circa +39%
   della larghezza, formata a 133–167 ms) e al rilascio torna in circa 80 ms. Dalla 4.0 (M5) premuta è la **lente
   limpida dell'engine 3**, sopra il vetro di riposo che resta quello nuovo: **senza una sfocatura sua** guarda la barra
@@ -833,6 +841,11 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   dispersione contate nei pixel), la piega col vetro di prima. `M5FoldTraceTest`: la piega col vetro nuovo senza
   disegno (il palco a più lastre non compila al PC): viaggi, ripartenze, arrivi e tasti fotogramma per fotogramma.
   `M5TabPagesTest`, `M5GalleryTabsTest`: le pagine delle schede vive, nascoste e fuori dall'albero, il passo laterale.
+- `F8p50TabPagesBarTest` (sample, F8.50): le schede in `FluidTabPages` nella radice di un `FluidNavHost`, fotogramma per
+  fotogramma: con tutte le schede vive, avanti e indietro fra tre, il titolo e i tasti della barra in alto sono sempre
+  quelli della scheda in vista, dal fotogramma del cambio; lo stesso con una scheda sola viva (il ripiego di Pampa Mail);
+  un dettaglio sopra una scheda ha la sua barra finché è in cima, e indietro torna quella della scheda; una scheda che si
+  registra nella misura non lascia mai la barra vuota alla prima visita.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

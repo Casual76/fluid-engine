@@ -375,6 +375,8 @@ class AndroidGlassResourcesTest {
     assertEquals(GlassOptics.Protected, resources.decision(null).optics)
   }
 
+  // Qui si prova la precedenza delle uscite. La memoria del worker Gradle non deve abbassare il livello iniziale.
+  @Config(shadows = [RecoveryTestHeap::class])
   @Test fun aNewerOrdinaryExitInOurProcessSupersedesAnOlderOom() {
     prepare()
     previous(ApplicationExitInfo.REASON_LOW_MEMORY, "", Application.getProcessName())

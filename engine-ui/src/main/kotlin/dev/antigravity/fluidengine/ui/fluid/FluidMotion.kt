@@ -603,10 +603,41 @@ object FluidMotion {
    * La pagina cambia nel fotogramma del tocco (la scelta di Alessio del 28/11: «insieme, come iOS»), e quel fotogramma,
    * con il seguente in cui la barra riceve il fondale della pagina nuova, è il più caro del cambio. Le animazioni di
    * Compose vanno a orologio: partita lì, la bolla salterebbe avanti di quanto durano quei fotogrammi. Partita dopo, il
-   * suo viaggio (217 ms di lente, `tabBarTapLensPressure`) si vede tutto, anche quando la pagina si costruisce da zero
-   * alla prima visita. A 120 Hz sono 17 ms, sotto la soglia a cui si vede che la bolla parte dopo la pagina.
+   * suo viaggio (250 ms di lente dalla M5c, `tabBarTapLensPressure`) si vede tutto, anche quando la pagina si costruisce
+   * da zero alla prima visita. A 120 Hz sono 17 ms, sotto la soglia a cui si vede che la bolla parte dopo la pagina.
+   *
+   * M5c: dalla stessa partenza conta anche `FluidTabPages`, che fa dissolvere la pagina dopo [TabSwitchHoldMillis].
    */
   const val TabPuckPageFrames: Int = 2
+
+  /**
+   * M5c · Quanto la lente della bolla resta piena dopo un tocco su una scheda, dalla partenza della bolla
+   * ([TabPuckPageFrames] fotogrammi dopo il tocco): 180 ms. Poi la lente si sgonfia (70 ms) e la pagina **si dissolve**
+   * insieme ([TabSwitchDissolveMillis], `FluidTabPages`).
+   *
+   * Apple Music su iOS 26 (la ripresa di MacStories a 60 Hz, `tab_switch`, tempo zero sull'ultimo riposo f620): la lente si
+   * gonfia in 50–67 ms, arriva sulla scheda nuova a ~117 ms, resta piena fino a f630 (167 ms), e da f631 (183 ms) si
+   * sgonfia mentre la pagina si dissolve; a f635–f636 (250–267 ms) è tutto a riposo. Fino a M5c la lente era piena solo
+   * fra 100 e 133 ms e la pagina cambiava in un fotogramma: sul Tab S9 Alessio la vedeva «sempre così veloce», e la
+   * pagina «senza animazione».
+   */
+  const val TabSwitchHoldMillis: Int = 180
+
+  /**
+   * M5c · La dissolvenza della pagina al cambio di scheda: 90 ms, da [TabSwitchHoldMillis] dopo la partenza della bolla,
+   * sulla curva [TabSwitchDissolve]. La pagina di prima sta sopra e sfuma; quella nuova è già sotto, intera.
+   */
+  const val TabSwitchDissolveMillis: Int = 90
+
+  /**
+   * M5c · La curva della dissolvenza al cambio di scheda: `1 − (1 − t)³`, rapida all'inizio. Misurata sui fotogrammi di
+   * Apple Music (la luce della pagina fra la vecchia e la nuova, f631–f636: 0,05, 0,49, 0,80, 0,94, 0,98, 1): con 90 ms e
+   * la partenza a ~181 ms la curva passa per tutti entro 0,03.
+   */
+  val TabSwitchDissolve: Easing = Easing { t ->
+    val left = 1f - t.coerceIn(0f, 1f)
+    1f - left * left * left
+  }
 
   /** La barra ripiegata che si apre e si chiude: (0,9, rigidezza 400), un filo di assestamento. */
   val TabBarFold: SpringSpec<Float> = spring(0.9f, Spring.StiffnessMediumLow)

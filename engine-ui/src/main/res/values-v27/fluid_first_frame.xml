@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="Fluid.Platform.NavigationBar" parent="Fluid.Platform">
+    <item name="android:windowLightNavigationBar">@bool/fluid_light_bars</item>
+  </style>
+</resources>

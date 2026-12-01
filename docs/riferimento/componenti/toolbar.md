@@ -261,6 +261,7 @@ del contenitore:
 | un tasto che ne prende **lo stesso posto** (l'indietro che diventa «Seleziona tutto», Chiudi al posto dell'indietro) | **lo stesso vetro**, anche con un `id` diverso: cambia misura con la molla e il contenuto si scambia sfocato (F6B.11, «La regola dello stesso posto») |
 | un `id` che se ne va | confluisce nel vicino, o se ne va da solo (sopra) |
 | icone separate che diventano un gruppo, o il contrario | lo stesso vetro che si fonde o si divide; le icone che restano nitide |
+| un `id` nuovo dentro un vetro che c'era e si allarga (un gruppo che guadagna un tasto; due vetri che diventano una capsula di tre) | **nasce dagli altri col vetro** (M5c): parte dalla cucitura fra i suoi vicini com'erano prima (fra due vetri che si fondono, a metà dello spazio fra loro; in fondo a un gruppo che cresce, dal bordo della capsula), si vede dal primo fotogramma, piccolo e sfocato, e scivola al suo posto mentre il vetro si allarga, ritagliato da lui; non entra più per conto suo a 0,36 T al suo posto, quando il vetro era già largo e vuoto («compariva dal niente», Tab S9, R13). Non nella ricerca, nella tastiera, nella barra in basso e col movimento ridotto |
 | il titolo in linea | si scambia sfocandosi, con un passo di 8 dp nel verso della navigazione (nessuno fra schede) |
 | il titolo grande | è contenuto: viaggia nitido con la sua pagina |
 

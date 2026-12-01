@@ -17,18 +17,17 @@
   <color name="fluid_page_background">#FFF2F2F7</color>
   <bool name="fluid_light_bars">true</bool>
   <style name="Fluid.Platform" parent="android:Theme.Material.Light.NoActionBar" />
-  <style name="Theme.Fluid" parent="Fluid.Platform">
+  <style name="Fluid.Platform.NavigationBar" parent="Fluid.Platform" />
+  <style name="Theme.Fluid" parent="Fluid.Platform.NavigationBar">
     <item name="android:windowBackground">@color/fluid_page_background</item>
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
     <item name="android:windowLightStatusBar">@bool/fluid_light_bars</item>
-    <item name="android:windowLightNavigationBar">@bool/fluid_light_bars</item>
   </style>
   <!-- Il parent esplicito: senza, il nome col punto lo farebbe figlio di Theme.Fluid, col suo fondo. -->
-  <style name="Theme.Fluid.SystemSplash" parent="Fluid.Platform">
+  <style name="Theme.Fluid.SystemSplash" parent="Fluid.Platform.NavigationBar">
     <item name="android:statusBarColor">@android:color/transparent</item>
     <item name="android:navigationBarColor">@android:color/transparent</item>
     <item name="android:windowLightStatusBar">@bool/fluid_light_bars</item>
-    <item name="android:windowLightNavigationBar">@bool/fluid_light_bars</item>
   </style>
 </resources>

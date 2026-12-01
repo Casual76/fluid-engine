@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ui.fluid.toolbar
 
 import androidx.compose.foundation.layout.windowInsetsPadding
 
+import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Build
 import android.view.ViewTreeObserver
@@ -974,6 +975,8 @@ internal object FluidFieldWindowLease {
    * `forwardNavigation` c'è solo prima del primo fuoco), e la finestra si spostava con la tastiera. La riga `window.push`
    * dice se la radice è la decor della finestra e se i parametri sono gli stessi.
    */
+  // Sostituisce solo i bit ADJUST già letti dalla finestra e conserva lo stato e i flag della radice.
+  @SuppressLint("WrongConstant")
   private fun push(window: android.view.Window, view: android.view.View) {
     val root = view.rootView
     val params = root.layoutParams as? WindowManager.LayoutParams

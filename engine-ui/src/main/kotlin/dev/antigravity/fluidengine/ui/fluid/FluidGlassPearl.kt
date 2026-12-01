@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShader
 import dev.antigravity.fluidengine.ui.glass.backdrop.RuntimeShaderCacheImpl
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.RuntimeShaderEffect
 import dev.antigravity.fluidengine.ui.glass.backdrop.internal.chain
+import dev.antigravity.fluidengine.ui.glass.backdrop.isRuntimeShaderSupported
 import dev.antigravity.fluidengine.ui.glass.backdrop.obtainEngineShader
 import dev.antigravity.fluidengine.ui.glass.field.GlassFieldHealth
 import dev.antigravity.fluidengine.ui.glass.field.GlassPearlPieces
@@ -79,6 +80,7 @@ object FluidGlassPearl {
  * il dispositivo non ha AGSL o se il compilatore rifiuta la sorgente: la goccia resta senza rifrazione.
  */
 fun BackdropEffectScope.glassPearlLens(uniforms: RuntimeShader.() -> Unit) {
+  if (!isRuntimeShaderSupported()) return
   val shader = obtainEngineShader("GlassPearlLens", GlassShaderSources.PearlLens) ?: return
   renderEffect = renderEffect.chain(RuntimeShaderEffect(shader.apply(uniforms), "content"))
 }

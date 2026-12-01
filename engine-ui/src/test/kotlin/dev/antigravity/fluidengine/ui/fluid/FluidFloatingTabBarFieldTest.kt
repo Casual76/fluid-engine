@@ -182,14 +182,16 @@ internal class FluidFloatingTabBarFieldTest {
       .getValueFromNanos((ms.coerceAtLeast(0.0) * 1_000_000).toLong(),
       AnimationVector1D(from), AnimationVector1D(0f), AnimationVector1D(0f)).value
 
-  @Test fun tapLensIsNearRestAt200MsEvenWhenRetargetedWhileInflated() {
+  // M5c: la lente piena fino a 180 ms e a riposo a 250, come Apple Music (fino a M5c: a riposo a 217, all'8% a 200).
+  @Test fun tapLensHoldsUntil180MsAndRestsAt250EvenWhenRetargetedWhileInflated() {
     assertEquals(0f, sampleTapPressure(0.0), 0f)
     assertEquals(0.96f, sampleTapPressure(117.0), .001f)
-    assertEquals(0.08f, sampleTapPressure(200.0), .001f)
-    assertEquals(0f, sampleTapPressure(217.0), 0f)
+    assertEquals(0.96f, sampleTapPressure(180.0), .001f)
+    assertEquals(0.55f, sampleTapPressure(200.0), .001f)
+    assertEquals(0f, sampleTapPressure(250.0), 0f)
     assertEquals(0.55f, sampleTapPressure(0.0, from = 0.55f), 0f)
     assertEquals(0.7f, sampleTapPressure(33.0, from = 0.7f), 0f)
-    assertEquals(0f, sampleTapPressure(217.0, from = 0.55f), 0f)
+    assertEquals(0f, sampleTapPressure(250.0, from = 0.55f), 0f)
   }
 
   @Test fun exportSelectionAndPressure() {

@@ -30,9 +30,10 @@ import org.robolectric.util.ReflectionHelpers
  *
  * I tre ordini: la posa e poi la frequenza (il caso del pacchetto F7.26h2), la frequenza e poi la posa (il difetto), la
  * frequenza col dito ancora giù e poi la posa. Tutti e tre devono risalire allo stesso livello.
+ * La quota di heap del dispositivo di prova resta fissa, come la memoria disponibile e la temperatura.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], manifest = Config.NONE)
+@Config(sdk = [34], manifest = Config.NONE, shadows = [RecoveryTestHeap::class])
 class R5RefreshBeforePoseTest {
   private val app: Application get() = RuntimeEnvironment.getApplication()
 

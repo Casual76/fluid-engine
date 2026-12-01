@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -62,7 +61,6 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.LocalFluidThemeSides
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 /** Optional player capability. Publish the result through durationMillis, without starting playback. */
 interface FluidMediaDurationLoader {
@@ -107,6 +105,54 @@ data class FluidViewerPageMatch(val page: Int, val bounds: List<androidx.compose
 @Composable
 fun FluidViewerInfoProvider(info: @Composable (Int) -> FluidViewerInfo?, content: @Composable () -> Unit) {
   CompositionLocalProvider(LocalViewerInfoSource provides info, content = content)
+}
+
+/**
+ * **Il pannello «Informazioni» dei visori fuori dal visore** (F8.43, richiesta E-26 di Pampa Archive): lo stesso pannello
+ * che [FluidFileViewer] apre col tasto «i» (la miniatura, il titolo, le capsule dei fatti, le sezioni con le righe che si
+ * copiano con la pressione lunga, le azioni), in un foglio di vetro che sale dal basso a metà altezza e si tira fino in
+ * cima. Per le pagine che mostrano file senza aprirli: Sfoglia, Recenti, i risultati di una ricerca.
+ *
+ * A differenza del visore la pagina sotto si scurisce subito (il foglio è modale): fuori dal visore non c'è un file da
+ * continuare a guardare. Come ogni foglio di vetro vuole l'host dei modali della pagina (`FluidGlassModalHost`).
+ *
+ * ```
+ * var info by remember { mutableStateOf<FluidViewerInfo?>(null) }
+ * // … al tocco su «Informazioni» nel menu di un file:
+ * info = fluidFileItemInfo(item, where = "Archivio › Foto")   // engine-files
+ * FluidFileInfoSheet(info, onDismissRequest = { info = null })
+ * ```
+ *
+ * @param info le informazioni da mostrare; null: il foglio è chiuso (e scende con le ultime informazioni mostrate).
+ * @param onDismissRequest la «x», il tocco fuori, il tasto indietro e il foglio tirato giù: chi chiama mette null.
+ * @param strings le parole del pannello, quelle dei visori.
+ * @param extra un pezzo dell'app sotto le capsule dei fatti, come il contenuto in più del visore.
+ */
+@Composable
+fun FluidFileInfoSheet(
+  info: FluidViewerInfo?,
+  onDismissRequest: () -> Unit,
+  strings: FluidViewerStrings = FluidViewerStrings(),
+  extra: @Composable () -> Unit = {},
+) {
+  // Mentre il foglio scende, le ultime informazioni restano: il contenuto non sparisce a metà discesa.
+  val last = remember { arrayOfNulls<FluidViewerInfo>(1) }
+  if (info != null) last[0] = info
+  val shown = info ?: last[0]
+  val backdrop = LocalGlassBackdrop.current ?: rememberGlassBackdrop()
+  var large by androidx.compose.runtime.saveable.rememberSaveable(info != null) { mutableStateOf(false) }
+  val pageColors = MaterialTheme.colorScheme
+  CompositionLocalProvider(LocalFluidSheetEdgeToEdge provides true) {
+    FluidGlassSheet(visible = info != null, onDismissRequest = onDismissRequest, paneTitle = strings.info,
+      detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large),
+      selectedDetent = if (large) FluidSheetDetent.Large else FluidSheetDetent.Medium,
+      onSelectedDetentChange = { large = it == FluidSheetDetent.Large },
+      undimmedUpTo = null) {
+      CompositionLocalProvider(LocalViewerInfoPageColors provides pageColors) {
+        if (shown != null) ViewerInfoBody(shown, backdrop, strings, onDismissRequest, extra)
+      }
+    }
+  }
 }
 
 internal val LocalViewerInfoSource = staticCompositionLocalOf<@Composable (Int) -> FluidViewerInfo?> { { null } }
@@ -478,7 +524,7 @@ private fun ViewerInfoContents(info: FluidViewerInfo, backdrop: GlassBackdropSta
     info.file.kind == FluidFileKind.Executable -> fileStrings.executableType
     else -> LocalFluidLabels.current.fileKind(info.file.kind)
   }
-  val locale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+  val locale = currentLocale()
   val today = if (info.file.modifiedAtMillis != null) rememberCurrentDate() else null
   val summary = info.subtitle ?: fluidUnknownDetails(info.file, kind, fileStrings, locale, today)
   val rows = buildList {

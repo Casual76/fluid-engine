@@ -14,11 +14,11 @@ import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.TraversableNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireView
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.input.nestedscroll.nestedScrollModifierNode
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalView
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerFallbackWriter
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerFallbackWriterKey
@@ -105,7 +105,7 @@ internal class FluidChromePageWriterNode : DelegatingNode(), DrawModifierNode, G
   }
 
   override fun onAttach() {
-    val view = currentValueOf(LocalView).rootView
+    val view = requireView().rootView
     root = view
     LayerFallbackWriters.register(view, this)
   }

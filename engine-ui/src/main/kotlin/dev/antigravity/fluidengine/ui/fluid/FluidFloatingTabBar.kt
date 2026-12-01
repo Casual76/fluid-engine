@@ -241,14 +241,23 @@ private const val PuckEnterScale = 0.82f
 private const val PuckRestHighlightAlpha = 0.5f
 private const val PuckRestShadowAlpha = 0.35f
 
-/** R1 T2, Home → New a 60 Hz. Al tocco la lente rientra mentre la selezione finisce la corsa. */
+/**
+ * La lente della bolla al tocco su una scheda, dalla partenza della bolla. M5c, Apple Music su iOS 26 (MacStories, 60 Hz,
+ * `tab_switch` f620–f637): si gonfia in 67 ms (f621–f624), resta piena mentre arriva sulla scheda e fino a
+ * [FluidMotion.TabSwitchHoldMillis] (f630), poi si sgonfia in 70 ms (f631–f635) **insieme alla pagina che si dissolve**
+ * (`FluidTabPages`). Fino a M5c (R1 T2, F4B) era piena solo fra 100 e 133 ms e a riposo a 217: sul Tab S9 Alessio la vedeva
+ * «sempre così veloce».
+ */
 internal fun tabBarTapLensPressure(from: Float) = keyframes<Float> {
-    durationMillis = 217
-    maxOf(0.12f, from) at 33
-    maxOf(0.55f, from) at 67
-    0.96f at 100
-    0.96f at 133
-    0.08f at 200
+    val hold = FluidMotion.TabSwitchHoldMillis
+    durationMillis = hold + 70
+    maxOf(0.30f, from) at 17
+    maxOf(0.70f, from) at 33
+    0.96f at 67
+    0.96f at hold
+    0.55f at hold + 20
+    0.20f at hold + 37
+    0.06f at hold + 53
 }
 
 /**
@@ -2997,11 +3006,19 @@ private fun SharedTransitionScope.ExpandedTabs(
     // frame of every press — the row, its tabs, their icons and labels, sixty times a second,
     // for a Boolean that changes exactly twice per gesture.
     val tapLensPressure = remember(dampedDragAnimation) { Animatable(0f) }
+    // M5c · La lente limpida e la riga nascosta che lei guarda, composte **dal fotogramma del tocco** fino a dopo la fine
+    // della dissolvenza della pagina, col vetro nuovo. Fino a M5c si componevano quando la pressione partiva (il primo
+    // fotogramma della bolla) e uscivano quando tornava a zero (l'ultimo): due fotogrammi più cari proprio sui bordi del
+    // movimento, e le animazioni vanno a orologio, quindi un fotogramma lungo lì salta avanti la bolla. Il fotogramma del
+    // tocco è già il caro (la pagina che cambia) e la bolla lo aspetta (`TabPuckPageFrames`). A pressione zero la lente è
+    // trasparente e la riga nascosta lo è sempre: tenerle composte non cambia niente di quello che si vede.
+    val lensHeld = remember(dampedDragAnimation) { mutableStateOf(false) }
+    val lensGeneration = remember(dampedDragAnimation) { intArrayOf(0) }
     val lensPressure = remember(dampedDragAnimation) {
         { maxOf(dampedDragAnimation.pressProgress, tapLensPressure.value) }
     }
-    val tabsTinted by remember(lensPressure) {
-        derivedStateOf { lensPressure() > 0f }
+    val tabsTinted by remember(lensPressure, lensHeld) {
+        derivedStateOf { lensPressure() > 0f || lensHeld.value }
     }
     // Letta una volta qui, in composizione, e passata al puck cosi': la scelta di cosa campionare e
     // quella di quanto sfocare devono cambiare nello stesso fotogramma, e una lambda che rileggesse
@@ -3262,19 +3279,32 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     // Le pagine delle schede restano vive (`FluidTabPages`): dalla
                                     // seconda visita quei fotogrammi costano poco.
                                     tapTarget[0] = index
-                                    if (liquidPuck != null) tapTravel.value = true
+                                    // M5c: la lente si compone adesso, nel fotogramma del tocco (vedi `lensHeld`).
+                                    val generation = ++lensGeneration[0]
+                                    if (liquidPuck != null) {
+                                        tapTravel.value = true
+                                        lensHeld.value = true
+                                    }
                                     tab.onClick()
                                     animationScope.launch {
                                         repeat(FluidMotion.TabPuckPageFrames) { withFrameNanos { } }
                                         // Un altro tocco, un trascinamento o una scelta da fuori nel
                                         // frattempo: questa partenza non vale più.
-                                        if (tapTarget[0] != index) return@launch
+                                        if (tapTarget[0] != index) {
+                                            if (lensGeneration[0] == generation) lensHeld.value = false
+                                            return@launch
+                                        }
                                         tapTarget[0] = -1
                                         // Il tocco Liquid fa ancora lente; il rientro ottico può partire
                                         // anche mentre la molla sta finendo la corsa verso la scheda.
                                         if (liquidPuck != null) {
                                             dampedDragAnimation.updateValue(index.toFloat())
                                             tapLensPressure.animateTo(0f, tabBarTapLensPressure(tapLensPressure.value))
+                                            // M5c: la lente esce di composizione dopo la fine della dissolvenza della
+                                            // pagina (20 ms dopo la lente) e due fotogrammi, quando non si muove più
+                                            // niente. Un tocco nuovo nel frattempo la tiene per sé.
+                                            repeat(4) { withFrameNanos { } }
+                                            if (lensGeneration[0] == generation) lensHeld.value = false
                                         } else {
                                             dampedDragAnimation.animateToValue(index.toFloat())
                                         }

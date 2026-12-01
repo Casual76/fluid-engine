@@ -29,6 +29,7 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | riaprire un documento o un testo dove l'utente era (pagina, zoom, riga) | `FluidViewerResumeProvider(rememberFluidViewerResume(files)) { FluidFileViewer(…) }` (sotto, «Riprendi dallo stesso punto») |
 | portare le posizioni su un altro dispositivo | `FluidViewerResumeStore.get(context)`: `observe`, `export`, `import` |
 | sfogliare cartelle e aprire i file da lì | [`files.md`](files.md) (`engine-files`) |
+| il pannello «Informazioni» di un file **fuori dal visore** (una pagina di file, i recenti) | `FluidFileInfoSheet(info, onDismissRequest)` di engine-ui (F8.43, E-26); le informazioni di un elemento di `engine-files` con `fluidFileItemInfo(item, where)` |
 
 ## Il risolutore
 

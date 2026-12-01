@@ -176,12 +176,14 @@ internal fun FluidGlassModalSheet(
   } else {
     // M1c2 (scelta di Alessio del 29/11: il foglio di vetro «sale già scuro» sopra un fondo scuro) · La misura dei vetri del
     // foglio, una sola: la riempie la sonda ferma del foglio al suo posto d'arrivo (`FluidSheetPane`), e la usa il suo vetro.
-    val sheetProbe = dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState(GlassDefaults.isDarkSurface())
+    val probe = dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState(GlassDefaults.isDarkSurface())
     // Il nome per il registro dei fogli (spento di serie): le sonde di questa misura dicono cosa fanno.
-    remember(sheetProbe) {
-      sheetProbe.logLabel = "foglio ${System.identityHashCode(sheetProbe)}"
-      // La sua prima lettura non aspetta il RenderThread libero oltre 33 ms: deve tornare prima che il foglio si veda.
-      sheetProbe.urgentFirstReading = true
+    val sheetProbe = remember(probe) {
+      probe.apply {
+        logLabel = "foglio ${System.identityHashCode(this)}"
+        // La sua prima lettura non aspetta il RenderThread libero oltre 33 ms: deve tornare prima che il foglio si veda.
+        urgentFirstReading = true
+      }
     }
     val glassSheet = backdrop != null && !page
     CompositionLocalProvider(
@@ -421,6 +423,29 @@ internal class FluidSheetPageVeil(val color: Color, val alpha: () -> Float, val 
 internal val LocalFluidSheetPageVeil = androidx.compose.runtime.staticCompositionLocalOf<FluidSheetPageVeil?> { null }
 
 /**
+ * R6-C1b · Quanto il contenuto di un foglio a detent è più stretto di come sarà in cima, in pixel: a un detent parziale il
+ * foglio rientra di [FluidSheetFloatingInset] per lato (10 dp in tutto su un telefono) e si allarga a filo mentre sale.
+ * Lo scrive il layout del foglio, prima di misurare il contenuto, e lo legge la misura del contenuto nello stesso
+ * passaggio. Chi conta le colonne dalla larghezza ([fluidSheetSteadyColumns]) le conta con la larghezza di cima: senza,
+ * le miniature del PDF a 411 dp erano 2 a metà foglio e 3 in cima, e saltavano mentre il foglio saliva.
+ */
+internal class FluidSheetWidthSlack {
+  var px: Int = 0
+}
+
+internal val LocalFluidSheetWidthSlack = androidx.compose.runtime.staticCompositionLocalOf<FluidSheetWidthSlack?> { null }
+
+/**
+ * R6-C1b · Le colonne di una griglia di celle larghe almeno [minCellPx], come `GridCells.Adaptive`, ma contate sulla
+ * larghezza che il contenuto avrà col foglio in cima ([slack] in più di [availablePx]): il numero di colonne dipende solo
+ * dalla larghezza dello schermo, come in Anteprima e in File di iOS, e non dall'altezza del foglio.
+ */
+internal fun fluidSheetSteadyColumns(availablePx: Int, spacingPx: Int, minCellPx: Int, slack: FluidSheetWidthSlack?): Int {
+  val steady = availablePx + (slack?.px ?: 0).coerceAtLeast(0)
+  return ((steady + spacingPx) / (minCellPx.coerceAtLeast(1) + spacingPx)).coerceAtLeast(1)
+}
+
+/**
  * Lo stato del moto di un foglio: il detent in cui sta e quanto il dito (o la molla) lo ha spostato da lì.
  *
  * La posizione e' un'altezza: quella del detent di riposo più [drag] (positivo verso l'alto). Il dito scrive [drag] al
@@ -465,6 +490,9 @@ private class FluidSheetMotion {
 
   /** F8.10, diagnostica: lo strato del contenuto per la fotografia a riposo ([GlassStateDump]). */
   val dumpLayer = GlassLayerProbe("sheetLayer")
+
+  /** R6-C1b · La larghezza che manca al contenuto per essere quella di cima ([LocalFluidSheetWidthSlack]). */
+  val widthSlack = FluidSheetWidthSlack()
 
   /**
    * Lo stesso fatto come stato, per la composizione (la forma): lo scrive il layout quando cambia. Un foglio con i detent
@@ -1110,6 +1138,7 @@ private fun FluidSheetPane(
           CompositionLocalProvider(
             LocalFluidSheetSink provides sink,
             LocalFluidSheetPageVeil provides pageVeil,
+            LocalFluidSheetWidthSlack provides motion.widthSlack,
             LocalFluidTopChromeBand provides 0.dp,
             // M1c2: la misura del foglio è del suo vetro; un vetro nel contenuto o un foglio aperto dentro no.
             dev.antigravity.fluidengine.ui.glass.field.LocalGlassProbeShared provides null,
@@ -1195,6 +1224,8 @@ private fun FluidSheetPane(
       // M1 (28/11): sempre dal basso. Il pannello sta al suo detent; la salita, l'uscita e il dito sono la traslazione del
       // suo strato (sopra). Prima, con una sorgente (F5B.3), qui il vetro prendeva la sagoma che cresceva dal tasto.
       motion.panelBounds = Rect(left.toFloat(), top.toFloat(), (left + width).toFloat(), (top + height).toFloat())
+      // R6-C1b: quanto manca alla larghezza di cima (il rientro dei detent parziali), prima di misurare il contenuto.
+      motion.widthSlack.px = if (spec.page) 0 else (min(windowWidth, maxWidth).roundToInt() - width).coerceAtLeast(0)
       val placeable = panel.measure(Constraints.fixed(width, height))
       val probed = probe?.measure(Constraints.fixed(width, height))
       layout(constraints.maxWidth, constraints.maxHeight) {
@@ -1208,6 +1239,7 @@ private fun FluidSheetPane(
       // della galleria, che non scorre, andava a capo e perdeva il tasto in fondo sotto il tetto (sessioni/f5b-2).
       val width = min(windowWidth, maxWidth).coerceAtLeast(0f).roundToInt()
       val cap = min(FluidSheetMaxHeight.toPx(), windowHeight).roundToInt().coerceAtLeast(0)
+      motion.widthSlack.px = 0
       val placeable = panel.measure(Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = cap))
       motion.stops = FluidSheetStops(FluidSheetContentDetents, floatArrayOf(placeable.height.toFloat()))
       motion.stopsKey = null

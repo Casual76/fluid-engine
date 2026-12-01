@@ -138,7 +138,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `const val MaxHistory: Int` — Quanti passi tiene l'annulla.
     - `const val MaxSavedLength: Int` — Oltre questa lunghezza lo stato salvato da Android non porta il documento (vedi la nota sul salvataggio in [FluidRichTextState]).
-    - `val Saver: Saver<FluidRichTextState, Any>` — Salva documento, selezione, «Aa», lo stile in sospeso e il foglio del link aperto (con le sue bozze) in tipi che un `Bundle` accetta. Non la cronologia.
+    - `val Saver: Saver<FluidRichTextState, Any>` — Salva documento, selezione, «Aa», lo stile in sospeso e il foglio del link aperto (con le sue bozze) in tipi che un `Bundle` accetta. Se manca spazio, il salvataggio privilegia il documento e poi lo stile in sospeso. La cronologia resta in memoria.
 - `@Composable fun rememberFluidRichTextState(initial: FluidRichTextDocument = FluidRichTextDocument.Empty): FluidRichTextState` — Crea e ricorda lo stato di un editor, salvato per la rotazione e la morte del processo.
 
 ## `engine-richtext/richtext/FluidRichTextToolbar.kt`

@@ -237,7 +237,14 @@ posto e si trasformano** in quelli della pagina d'arrivo, invece di entrare e us
   si tocca (niente lampi: non ci sono più due righe sovrapposte); due tasti che cambiano solo icona **non aprono nemmeno un
   viaggio**; un tasto nuovo **nasce dal fianco del vicino col collo** (D3) o compare per lente se non ha un vicino (l'indietro
   fra radice e figlia, R7 21); uno che se ne va confluisce nel vicino o scompare per lente; un gruppo che cresce o si divide
-  è lo stesso vetro che cambia larghezza. Cade il limite «solo capsule, al più sei coppie» della barra di prima.
+  è lo stesso vetro che cambia larghezza. **Un tasto nuovo in un vetro che c'era e che si allarga nasce dagli altri** (M5c):
+  parte dalla cucitura fra i suoi vicini com'erano prima, si vede dal primo fotogramma e scivola al suo posto mentre il vetro
+  si allarga, ritagliato da lui, come in iOS 26 quando cambiano le azioni della barra (il gruppo si allarga e il tasto esce
+  dalla capsula). Due vetri che diventano una capsula di tre («Allegato» → «Gruppo» della prova «Barre fra pagine»): il vetro
+  di Modifica si allarga, quello di Preferito confluisce in lui, e Condividi esce dal punto in cui si toccano; fino a M5c
+  entrava per conto suo a 0,36 T, al suo posto, quando la capsula era già larga e vuota, e sul Tab S9 Alessio lo vedeva
+  «comparire dal niente». Compare dal niente solo un tasto che non aveva vetri vicini. Cade il limite
+  «solo capsule, al più sei coppie» della barra di prima.
 - **Il tempo è quello del piano**, non il progresso della pagina (R7 punto 2): il viaggio parte al push (o al rilascio che
   conferma) e dura quanto dice il piano flottante (300 ms un cambio di contesto, 540 una nascita, 430 una comparsa); un cambio
   che arriva a metà riparte da dove i vetri si trovano.

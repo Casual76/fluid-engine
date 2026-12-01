@@ -669,9 +669,27 @@ FluidTabPages(selected = route) { key ->
 ```
 
 **Comportamento.**
-- Al tocco su una scheda la pagina cambia **subito**, in un fotogramma, come in iOS; la bolla della tab bar viaggia
-  insieme (scelta di Alessio del 28/11, [barre.md](barre.md), «La fila aperta e la bolla»).
-- **La consegna** (M5b): nel fotogramma del cambio la pagina nuova è composta, posata e registra il suo fondale, ma è
+- **Al tocco su una scheda la pagina si dissolve, come in iOS** (M5c; Apple Music su iOS 26, la ripresa di MacStories a
+  60 Hz): nel fotogramma del tocco la pagina nuova si compone, si posa, è davanti e registra il suo fondale, ma sta
+  **sotto** quella di prima, che resta sopra e intera (già fuori dalla chrome, senza tocchi né TalkBack) finché la lente
+  della bolla resta piena: `FluidMotion.TabSwitchHoldMillis` (180 ms) dalla partenza della bolla, che parte
+  `TabPuckPageFrames` fotogrammi dopo il tocco. Poi la pagina di prima **sfuma** in `TabSwitchDissolveMillis` (90 ms, curva
+  `TabSwitchDissolve`, rapida all'inizio) mentre la lente si sgonfia: tutto a riposo a ~270 ms dalla partenza. Il
+  fotogramma caro (la pagina che si compone alla prima visita) cade prima che la bolla parta; la dissolvenza è solo
+  un'alfa sulla pagina di prima, in uno **strato fisso dal fotogramma del tocco** (`CompositingStrategy.Offscreen`): la
+  pagina è ferma, lo strato si disegna una volta e poi si compone con l'alfa, una dissolvenza vera. Sotto Robolectric le
+  altre strade sbagliavano: con la composizione di serie lo strato nasceva al primo fotogramma della dissolvenza e lì la
+  pagina di prima spariva per un fotogramma; con la nuova sopra che compare spariva la nuova; con l'alfa su ogni disegno
+  (`ModulateAlpha`) i disegni uno sull'altro trasparivano e la pagina schiariva a bande. La pagina di prima è «coperta» (ciclo di vita a
+  `CREATED`, sonde ferme) dal fotogramma del tocco: i due locali statici che lo dicono, cambiati alla fine, facevano
+  ricomporre tutta la pagina subito dopo l'animazione. Per tutto il cambio la chrome (la tab bar che prende
+  `activeBackdrop`) rifrange **le pagine come stanno sullo schermo**: il contenitore si registra (solo finché qualcuno lo
+  legge) ed è il fondale di transizione della chrome (`setTransitionBackdrop`), come l'host delle pagine nei suoi passi;
+  sotto Robolectric il vetro della barra segue la dissolvenza con un fotogramma di ritardo (16 ms lì, 8 a 120 Hz).
+  Un secondo tocco durante l'attesa: sfuma la pagina che si vede ancora; se è proprio quella scelta, niente
+  dissolvenza. Fino alla R14 il cambio era in un fotogramma (M5, scelta di Alessio del 28/11 «insieme, come iOS»): sul
+  Tab S9 Alessio la vedeva «cambiare senza animazione» ([barre.md](barre.md), «La fila aperta e la bolla»).
+- **La consegna** (M5b, dalla M5c **col movimento ridotto**): nel fotogramma del cambio la pagina nuova è composta, posata e registra il suo fondale, ma è
   trasparente sotto quella di prima, che resta a vista (già fuori dalla chrome: non è davanti, non registra il fondale,
   senza tocchi né TalkBack). La consegna finisce nella composizione in cui la chrome ha eletto il fondale della pagina
   nuova (`activeBackdrop`), cioè quella in cui la shell lo passa alla barra: da lì si vedono insieme la pagina nuova e il
@@ -692,7 +710,7 @@ FluidTabPages(selected = route) { key ->
 - `step(from, to)` (di serie `0`) dà il **passo laterale** dell'engine fra schede: `1` o `-1` è il verso nella fila, la
   pagina che arriva viene da quel lato, opaca e sopra, per il 13% della larghezza, e quella che esce va dall'altra parte
   e sfuma in 150 ms (i numeri di «Il passo fra schede», sotto). È il passo delle app quando si cambia scheda lasciando
-  una pagina aperta dentro un'altra; fra schede alla radice il cambio resta in un fotogramma. Col movimento ridotto
+  una pagina aperta dentro un'altra; fra schede alla radice il cambio è la dissolvenza (sopra). Col movimento ridotto
   sempre in un fotogramma. Della pagina che esce si disegna solo la striscia che quella in arrivo non copre ancora, e la
   sua dissolvenza va su ogni disegno (`CompositingStrategy.ModulateAlpha`), non in uno strato grande quanto lo schermo
   (M5b: prima ogni fotogramma del passo disegnava due pagine intere). Sotto una chrome che rifrange le pagine (la tab bar che

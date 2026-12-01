@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -528,7 +529,10 @@ internal fun fluidMenuUsesField(): Boolean {
   }
   if (available) {
     val view = LocalView.current
-    remember(view) { GlassWarmUp.request(GlassWarmFamily.MenuContent, view) }
+    DisposableEffect(view) {
+      GlassWarmUp.request(GlassWarmFamily.MenuContent, view)
+      onDispose {}
+    }
   }
   return available
 }

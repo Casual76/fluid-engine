@@ -192,13 +192,30 @@ solo fondo dello stile anche 12 s dopo che la mappa viva aveva caricato le strad
   disegna quando lo stile c'è e le tessere no) finiva in memoria e su disco, e la cartolina restava vuota a ogni
   apertura. Ora non si tiene e la cartolina riprova (`fluidPostcardLooksEmpty`; una cartolina di mare aperto, di un
   colore solo ma non del fondo, vale);
-- fra la R8, che le faceva, e la R11 c'è il posto del segnaposto: se con lui la fotografia fallisce o esce vuota, il
-  motore la rifà subito senza, e per il resto del processo non lo mette più (meglio un nome sotto il segnaposto che una
-  cartolina vuota).
+- fra la R8, che le faceva, e la R11 c'è il posto del segnaposto: se con lui la fotografia fallisce, lancia o esce vuota,
+  il motore la rifà subito senza, e per il resto del processo non lo mette più (meglio un nome sotto il segnaposto che
+  una cartolina vuota).
 
-Sul telefono il registro dice cosa succede: `adb logcat -s FluidMap` («MapSnapshotter dice …», «fotografia senza
-tessere», «il posto del segnaposto resta spento»). Al PC MapLibre non gira: le prove (`R6c4bPostcardRetryTest`) usano un
-motore finto che la prima volta fa come la fotografia del tablet.
+**Lo stile in linea e il posto del segnaposto** (4.0, R6-C4c). La causa vera delle cartoline vuote del Tab S9 (R11–R13):
+lo stile scaricato e riscritto nella lingua (R4) va a MapLibre **come testo** (`Style.Builder.fromJson`), e
+`MapSnapshotter` lo legge **dentro il suo costruttore**. Le sorgenti, gli strati e le immagini aggiunti allo
+`Style.Builder` (`withSource`, `withLayer`, `withImage`) arrivano lì, prima che la fotografia esista dal lato nativo, e il
+costruttore lancia `IllegalStateException: invalid native peer`. Succedeva a ogni cartolina con la rete, in debug come con
+R8; con lo stile per indirizzo (`fromUri`) MapLibre lo legge dopo, e le aggiunte vanno. Ora con lo stile in linea il posto
+del segnaposto è **scritto nel testo dello stile** (`FluidMapStyleLoader.withPinReserve`: la sorgente col punto e lo strato
+in cima), e l'immagine trasparente si dà alla fotografia appena costruita (`addImage`, e di nuovo se MapLibre dice che
+manca); un'eccezione di MapLibre non esce più dal motore, che rifà la fotografia senza il posto. Chi usa `MapSnapshotter`
+con uno stile in linea fuori dall'engine: niente aggiunte allo `Style.Builder`, si scrivono nello stile. E `cancel()` solo
+sul thread principale: una fotografia fermata dal tempo massimo (20 s, che scade su un altro filo) faceva cadere l'app
+(`CalledFromWorkerThreadException`); ora il motore la ferma passando dal thread principale.
+
+Sul telefono il registro dice cosa succede: `adb logcat -s FluidMap` («fatta, col posto del segnaposto» quando il motore la
+fa; «MapSnapshotter lancia» o «MapSnapshotter dice …», «fotografia senza tessere», «il posto del segnaposto resta spento»
+quando no; dalla cache nessuna riga). Al PC MapLibre non gira: le prove (`R6c4bPostcardRetryTest`) usano un motore finto
+che la prima volta fa come la fotografia del tablet; la fotografia vera si prova sull'emulatore con
+`R6c4cPostcardDeviceTest` (`:engine-map:connectedDebugAndroidTest`, senza rete: la fotografia deve arrivare, con la mappa
+e col posto del segnaposto). Sull'emulatore x86_64 (SwiftShader) le fotografie di MapLibre non hanno né scritte né icone,
+con o senza il posto: i nomi attorno al segnaposto si guardano sul telefono.
 
 **I crediti della cartolina** (F8.26d) stanno nell'angolo su un fondo chiaro o scuro, così si leggono anche sopra i nomi
 della mappa, e **su una riga che non va a capo**. Se la scritta corta non ci sta resta la forma compatta

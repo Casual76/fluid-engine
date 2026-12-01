@@ -181,6 +181,13 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import kotlin.math.abs
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.semantics.hideFromAccessibility
 
 // «Chiedi ad Aria», la superficie (F9.16): il modo di chiamare Aria da qualunque pagina e visore. Un componente solo,
 // che vive in una `Box` qualunque sopra la pagina (lo slot `overlay` di `FluidScreen`, la radice di un visore) e non
@@ -198,7 +205,14 @@ import kotlin.math.abs
  * la goccia scende sopra il campo; mentre Aria lavora restano la goccia con una frase e il campo; appena scrive, la
  * goccia **si fonde col campo** e la risposta compare nello stesso vetro, carattere per carattere; toccando la pagina
  * ([fluidAskAriaPage], o [FluidAskAriaState.onPageInteraction]) tutto rientra nella goccia, che torna al suo posto e
- * mostra lo stato col solo logo. **La Perla è una sola**: lo stesso nodo, che si sposta.
+ * mostra lo stato col solo logo. **Scorrere la pagina no** (F9.16d): la chat resta aperta in basso. **La Perla è una
+ * sola**: lo stesso nodo, che si sposta.
+ *
+ * - **Il logo è una chat nuova** (F9.16d). Toccare la Perla sopra il campo o in testa alla risposta azzera la
+ *   conversazione in corso e lascia il campo pronto, con la tastiera; la Perla fa il suo tuffo. L'app dimentica la
+ *   domanda in [onNewChat] (di serie [onClose]).
+ * - **Il posto della goccia non resta vuoto** (F9.16d). Aria scesa, il tasto di [FluidAskAriaHome] sfuma e il suo posto
+ *   resta libero; torna mentre la goccia rientra.
  *
  * - **La tastiera.** Il campo sta a [FluidAskAriaDefaults.KeyboardGap] dalla più alta fra la tastiera e la barra di
  *   sistema, e la finestra non si sposta ([FluidFieldKeepsWindow]). La tastiera sale da sola solo quando non c'è niente
@@ -238,6 +252,9 @@ import kotlin.math.abs
  * @param details quello che sta sotto la risposta aperta: una proposta di Aria, un avviso.
  * @param onCopy «Copia» sotto la risposta; null: niente.
  * @param onContinue «Continua in PampAI» sotto la risposta (la capsula «PampAI ↗»); null: niente.
+ * @param onNewChat il tocco sul logo di Aria (F9.16d): una chat nuova. La superficie la comincia da sé (la domanda di
+ *   prima non si mostra più, resta il campo pronto); l'app dimentica la domanda (passa `turn = null`). Di serie è
+ *   [onClose]. Se Aria ci lavorava ancora, prima arriva [onStop].
  */
 @Composable
 fun BoxScope.FluidAskAria(
@@ -261,11 +278,26 @@ fun BoxScope.FluidAskAria(
   onContinue: (() -> Unit)? = null,
   strings: FluidAskAriaStrings = FluidAskAriaStrings(),
   maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
+  onNewChat: () -> Unit = onClose,
 ) {
   SideEffect { state.sync(turn, recovering) }
   // La domanda che si mostra: quella accettata o, mentre un invio aspetta l'app, quella appena mandata. Non `turn`: un
   // aggiornamento tardivo di una domanda già sostituita non deve arrivare allo schermo.
   val shown = state.turn
+  // Il tocco sul logo (F9.16d): una chat nuova. La superficie la comincia da sé; l'app dimentica la domanda e, se Aria ci
+  // lavorava ancora (o un invio aspettava), prima la ferma.
+  val currentStop by rememberUpdatedState(onStop)
+  val currentNewChat by rememberUpdatedState(onNewChat)
+  val newChat: () -> Unit = remember(state) {
+    {
+      val waiting = state.pending != null
+      val before = state.newChat()
+      if (before != null) {
+        if (waiting || before.working) currentStop()
+        currentNewChat()
+      }
+    }
+  }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val open = state.isOpen
   // Davanti: non lo è la pagina di una scheda nascosta (resta composta), né una pagina coperta da un'altra. Lì la
@@ -309,7 +341,7 @@ fun BoxScope.FluidAskAria(
   Box(modifier.matchParentSize().onGloballyPositioned { origin = it.positionInRoot() }) {
     if (open || presence > 0.001f) {
       AskAriaDock(state, shown, backdrop, { presence }, reduced, onSend, onStop, onRetry, onClose, suggestions, onAdd, onVoice,
-        onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth)
+        onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth, newChat)
     }
     AskAriaFlight(state, { origin }, reduced, level)
     AskAriaWhy(state, backdrop, reduced, maxWidth)
@@ -343,8 +375,10 @@ private const val FieldGlassId = "ask-aria-campo"
 /**
  * Il posto della goccia quando Aria è chiusa o rimpicciolita: **lo sceglie l'app**, mettendo questo tasto dove vuole
  * (fra le azioni della barra, in un angolo, fra i tasti di un visore). È un tasto tondo di vetro con la Perla dentro; la
- * Perla mostra lo stato col solo logo, senza scritte. Un tocco chiama Aria; quando Aria è scesa il posto resta, vuoto, e
- * un tocco la rimanda su. Chi vuole un tasto suo usa [FluidAskAriaHomeMark] dentro il suo.
+ * Perla mostra lo stato col solo logo, senza scritte. Un tocco chiama Aria. **Quando Aria è scesa il tasto sfuma** e il
+ * suo posto resta libero (nella barra niente si sposta); torna mentre la goccia rientra (F9.16d: fino a F9.16c restava un
+ * tasto vuoto col puntino, e Alessio sul Tab S9 lo ha visto come un difetto). Per rimandarla su restano il tocco sulla
+ * pagina, il gesto «trascina giù» e l'indietro. Chi vuole un tasto suo usa [FluidAskAriaHomeMark] dentro il suo.
  *
  * @param backdrop quello che il vetro del tasto rifrange; di serie quello del punto in cui sta.
  * @param size il lato del tasto.
@@ -372,13 +406,21 @@ fun FluidAskAriaHome(
   // Da solo si annuncia solo la fine (una risposta pronta, un errore): gli altri stati si sentono arrivando sul tasto,
   // e non interrompono la lettura della pagina a ogni passo di Aria.
   val announces = aria == FluidAriaState.Done || aria == FluidAriaState.Error
-  FluidAssistantSmallGlass(modifier) { outer ->
+  // Aria scesa: il tasto sfuma mentre la Perla parte e torna mentre rientra. Il posto resta, e TalkBack non lo trova.
+  val away = state.isOpen
+  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val shown by animateFloatAsState(if (away) 0f else 1f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria home")
+  FluidAssistantSmallGlass(modifier.graphicsLayer { alpha = shown }) { outer ->
     Box(
       outer
         .size(size)
         .glassControlSurface(backdrop = backdrop, shape = FluidCapsuleShape)
-        // Scritta prima del tasto: è questa l'azione che TalkBack legge. Con Aria scesa il tocco la rimanda al suo posto.
+        // Scritta prima del tasto: è questa l'azione che TalkBack legge.
         .semantics(mergeDescendants = true) {
+          if (away) {
+            hideFromAccessibility()
+            return@semantics
+          }
           contentDescription = strings.ask
           // Spenta: il tasto dice perché, e il tocco mostra la riga con l'azione (non apre il campo).
           if (unavailable != null) stateDescription = unavailable.note
@@ -391,11 +433,11 @@ fun FluidAskAriaHome(
           }
           onClick(label = action) { state.onHome(); true }
         }
-        .fluidPressable(onClick = state::onHome, onLongClick = onLongPress.takeIf { unavailable == null }, role = Role.Button)
+        .fluidPressable(onClick = state::onHome, onLongClick = onLongPress.takeIf { unavailable == null }, enabled = !away, role = Role.Button)
         .testTag(FluidAskAriaTags.Home),
       contentAlignment = Alignment.Center,
     ) {
-      FluidAskAriaHomeMark(state, markSize, level, announce = false, unavailable = unavailable)
+      AskAriaHomeMark(state, markSize, level, announce = false, unavailable = unavailable, dot = false)
       AskAriaNudge(state)
     }
   }
@@ -418,6 +460,20 @@ fun FluidAskAriaHomeMark(
   level: () -> Float = FluidAriaMarkDefaults.Silent,
   announce: Boolean = true,
   unavailable: FluidAskAriaUnavailable? = null,
+) = AskAriaHomeMark(state, size, level, announce, unavailable, dot = true)
+
+/**
+ * La Perla al suo posto. [dot]: con Aria scesa resta un puntino (il tasto è dell'app, e resta); [FluidAskAriaHome] non lo
+ * vuole, perché il suo tasto sfuma tutto (F9.16d).
+ */
+@Composable
+private fun AskAriaHomeMark(
+  state: FluidAskAriaState,
+  size: Dp,
+  level: () -> Float,
+  announce: Boolean,
+  unavailable: FluidAskAriaUnavailable?,
+  dot: Boolean,
 ) {
   // Il lato del vetro in cui la Perla sta qui: lo porta con sé nella prima metà del volo.
   val side = LocalFluidGlassAppearance.current
@@ -433,7 +489,7 @@ fun FluidAskAriaHomeMark(
     .then(if (unavailable == null || !announce) Modifier else Modifier.semantics { stateDescription = unavailable.note })
   Box(place, contentAlignment = Alignment.Center) {
     if (state.markPlace == AskAriaMarkPlace.Home && !state.flying) state.Mark(size, announce = announce, level = level)
-    else Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
+    else if (dot) Box(Modifier.size(5.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), CircleShape))
   }
 }
 
@@ -638,7 +694,7 @@ private fun BoxScope.AskAriaDock(
   onSend: (FluidAskAriaRequest) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit, suggestions: List<String>,
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
   tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
-  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, maxWidth: Dp,
+  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, maxWidth: Dp, newChat: () -> Unit,
 ) {
   val stage = state.stage
   val density = LocalDensity.current
@@ -729,7 +785,9 @@ private fun BoxScope.AskAriaDock(
           }
         }
         // I suggerimenti, a destra della goccia, scorrono di lato fino al bordo dello schermo. Non sono pezzi del piano:
-        // una riga che scorre dentro un contenitore sarebbe un viaggio a ogni fotogramma.
+        // una riga che scorre dentro un contenitore sarebbe un viaggio a ogni fotogramma. Verso la goccia spariscono
+        // **dietro di lei** (F9.16d): la finestra della fila comincia al centro della goccia, e lì la fila sfuma e si
+        // ferma al suo bordo curvo ([askAriaSuggestionsEdge]).
         FluidGlassNested {
           AnimatedVisibility(
             visible = suggestionsShown,
@@ -737,8 +795,10 @@ private fun BoxScope.AskAriaDock(
             enter = fadeIn(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeIn()),
             exit = fadeOut(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeOut()),
           ) {
+            val chips = rememberScrollState()
             Row(
-              Modifier.askAriaPullDrag(pull).horizontalScroll(rememberScrollState()).padding(end = FluidAskAriaDefaults.SideMargin)
+              Modifier.askAriaPullDrag(pull).askAriaSuggestionsEdge(chips).horizontalScroll(chips)
+                .padding(start = SuggestionsLead, end = FluidAskAriaDefaults.SideMargin)
                 .semantics { contentDescription = strings.suggestions }.testTag(FluidAskAriaTags.Suggestions),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -750,16 +810,26 @@ private fun BoxScope.AskAriaDock(
           }
         }
         AskAriaField(state, turn, backdrop, tint, ids, kind, reduced, pull, send, onStop, onRetry, onClose, onAdd, onVoice, onStopListening,
-          level, tray, details, onCopy, onContinue, strings, Modifier.layoutId(AskAriaSlot.Field))
+          level, tray, details, onCopy, onContinue, strings, newChat, Modifier.layoutId(AskAriaSlot.Field))
         // La Perla nella goccia sopra il campo sta **sopra** il vetro e non dentro: quando la goccia confluisce nel campo
         // il suo vetro esce col suo contenuto, e la Perla non deve restarci come un'ombra. In testa alla risposta invece è
-        // contenuto del vetro del campo (vedi [AskAriaField]).
+        // contenuto del vetro del campo (vedi [AskAriaField]). Il suo posto è il logo (F9.16d): un tocco, una chat nuova.
         val side = LocalFluidGlassAppearance.current
         SideEffect { state.dockSide = side }
-        Box(Modifier.layoutId(AskAriaSlot.Mark).size(FluidAskAriaDefaults.MarkSize), contentAlignment = Alignment.Center) {
-          if (state.markPlace == AskAriaMarkPlace.Pill && !state.flying) {
-            // In chat la frase accanto dice già lo stato: la Perla non lo ripete a TalkBack.
-            state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+        if (pillShown) {
+          // Mentre Aria lavora la goccia (con la sua Perla) è il tasto dei passaggi, la scelta 6: il logo non è un tasto
+          // suo, così un tocco appena mandata la domanda (la pillola è ancora stretta) non la ferma. Il suo posto segue il
+          // dito senza ascoltarlo, e il tocco passa alla goccia.
+          val logo = stage != FluidAskAriaStage.Working
+          AskAriaLogo(
+            state, strings, newChat,
+            Modifier.layoutId(AskAriaSlot.Mark).then(if (logo) Modifier.askAriaPullDrag(pull) else Modifier.offset { IntOffset(0, pull.offset.roundToInt()) }),
+            enabled = logo,
+          ) {
+            if (state.markPlace == AskAriaMarkPlace.Pill && !state.flying) {
+              // In chat la frase accanto dice già lo stato: la Perla non lo ripete a TalkBack.
+              state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+            }
           }
         }
         Spacer(Modifier.layoutId(AskAriaSlot.Marker).testTag(FluidAskAriaTags.Dock))
@@ -775,7 +845,9 @@ private fun BoxScope.AskAriaDock(
       val rowMax = (height - reserved).coerceAtLeast(0)
       val pill = measurables.firstOrNull { it.layoutId == AskAriaSlot.Pill }
         ?.measure(Constraints(maxWidth = (width - pillStart - side).coerceAtLeast(0), maxHeight = rowMax))
-      val suggestionsStart = pillStart + FluidAskAriaDefaults.PillHeight.roundToPx() + 8.dp.roundToPx()
+      // La finestra della fila comincia al centro della goccia, sotto di lei: la fila ci sparisce dietro (F9.16d). Da ferma
+      // comincia 8 dp dopo la goccia, come prima ([SuggestionsLead], dentro lo scorrimento).
+      val suggestionsStart = pillStart + FluidAskAriaDefaults.PillHeight.roundToPx() / 2
       val chips = measurables.firstOrNull { it.layoutId == AskAriaSlot.Suggestions }
         ?.measure(Constraints(maxWidth = (width - suggestionsStart).coerceAtLeast(0), maxHeight = rowMax))
       // La riga della goccia: alta quanto il suo bersaglio (48 dp), o quanto una frase su due righe col testo grande.
@@ -786,7 +858,8 @@ private fun BoxScope.AskAriaDock(
         .measure(Constraints(minWidth = fieldWidth, maxWidth = fieldWidth, maxHeight = (height - above).coerceAtLeast(0)))
       val occupied = (above + field.height).coerceAtMost(height)
       val markSize = FluidAskAriaDefaults.MarkSize.roundToPx()
-      val mark = measurables.first { it.layoutId == AskAriaSlot.Mark }.measure(Constraints.fixed(markSize, markSize))
+      val logo = LogoTarget.roundToPx()
+      val mark = measurables.firstOrNull { it.layoutId == AskAriaSlot.Mark }?.measure(Constraints.fixed(logo, logo))
       val marker = measurables.first { it.layoutId == AskAriaSlot.Marker }.measure(Constraints.fixed(width, occupied))
       val total = occupied + (FluidAskAriaDefaults.KeyboardGap * 2).roundToPx()
       if (state.occupiedHeightPx != total) state.occupiedHeightPx = total
@@ -799,9 +872,10 @@ private fun BoxScope.AskAriaDock(
         val rowBottom = fieldTop - gap
         pill?.place(pillStart, rowBottom - pill.height - pulled)
         chips?.place(suggestionsStart, rowBottom - (rowBox + chips.height) / 2 - pulled)
-        // La Perla nel tondo della goccia, sull'asse del «+».
+        // La Perla nel tondo della goccia, sull'asse del «+», al centro del bersaglio del logo. Il logo si trascina come
+        // la goccia: si posa più su e il suo contenuto riscende (vedi [askAriaPullDrag]).
         val markX = side + FluidAskAriaDefaults.FieldRadius.roundToPx() - markSize / 2
-        mark.place(markX, rowBottom - (pill?.height ?: rowBox) / 2 - markSize / 2)
+        mark?.place(markX - (logo - markSize) / 2, rowBottom - (pill?.height ?: rowBox) / 2 - markSize / 2 - (logo - markSize) / 2 - pulled)
         marker.place(0, height - occupied)
       }
     }
@@ -1001,6 +1075,102 @@ private val AboveFieldGap = FluidAskAriaDefaults.PillGap - (FluidAskAriaDefaults
 /** Dove comincia la goccia: 6 dp dentro il bordo del campo, così il centro del tondo da 40 sta a 26 dp, sull'asse del «+». */
 private val PillStart = FluidAskAriaDefaults.SideMargin + (FluidAskAriaDefaults.FieldRadius - FluidAskAriaDefaults.PillHeight / 2)
 
+/** Il bersaglio del logo attorno alla Perla da 24 dp: 48 dp, come ogni tasto. */
+private val LogoTarget = 48.dp
+
+/** Di quanto il bersaglio del logo esce dalla Perla, da ogni lato. */
+private val LogoReach = (LogoTarget - FluidAskAriaDefaults.MarkSize) / 2
+
+/**
+ * Il logo di Aria come tasto (F9.16d, scelta di Alessio del 30/11 dal tablet): nella goccia sopra il campo e in testa
+ * alla risposta. Un tocco comincia **una chat nuova** ([FluidAskAriaState.newChat]) e la Perla fa il suo tuffo: la
+ * piccola si tuffa nella grande e riesce, il gesto del riposo, che è lo stato di una chat appena cominciata. Il bersaglio
+ * è di 48 dp attorno alla Perla; la Perla la mette [content] (se in quel momento sta lì), qui c'è il tocco. Per TalkBack
+ * è un tasto col nome di Aria e il suo stato, e l'azione «Nuova chat».
+ */
+@Composable
+private fun AskAriaLogo(
+  state: FluidAskAriaState, strings: FluidAskAriaStrings, onNewChat: () -> Unit, modifier: Modifier,
+  enabled: Boolean = true,
+  content: @Composable BoxScope.() -> Unit,
+) {
+  val name = strings.mark.describe(state.markState)
+  Box(
+    modifier
+      .size(LogoTarget)
+      // Spento (mentre Aria lavora, nella goccia) è solo il posto della Perla: niente tocco e niente nome, che sono della
+      // goccia che lo contiene.
+      .then(
+        if (!enabled) {
+          Modifier
+        } else {
+          Modifier
+            .semantics(mergeDescendants = true) {
+              contentDescription = name
+              onClick(label = strings.newChat) { onNewChat(); true }
+            }
+            .fluidPressable(onClick = onNewChat, pressedScale = 1f, role = Role.Button)
+            .testTag(FluidAskAriaTags.Logo)
+        },
+      ),
+    contentAlignment = Alignment.Center,
+    content = content,
+  )
+}
+
+/** Dove la fila dei suggerimenti comincia da ferma, nella sua finestra che parte dal centro della goccia: 8 dp dopo la goccia. */
+private val SuggestionsLead = FluidAskAriaDefaults.PillHeight / 2 + 8.dp
+
+/** Il bordo morbido del tondo della goccia dietro cui la fila sparisce. */
+private val SuggestionsSoftEdge = 4.dp
+
+/** Quanto sopra e sotto la fila si tiene di quello che i suggerimenti disegnano fuori da sé (l'ombra del vetro). */
+private val SuggestionsShadowRoom = 30.dp
+
+/**
+ * La fila dei suggerimenti sparisce **dietro la goccia** (F9.16d). Sul Tab S9 Alessio ha visto un taglio dritto accanto al
+ * logo: era il bordo della finestra della fila, che cominciava 8 dp dopo la goccia e tagliava di netto i suggerimenti e
+ * la loro ombra (un riquadro alto quanto la fila più l'ombra). Ora la finestra comincia al centro della goccia e qui, sul
+ * disegno della fila:
+ *
+ * - dentro il tondo della goccia la fila non c'è: ci entra dal bordo curvo, morbido di [SuggestionsSoftEdge], come gli
+ *   allegati dietro il bordo del campo (F8.34b);
+ * - quello che le si avvicina sfuma: trasparente al centro della goccia, pieno appena fuori dal suo bordo. Così anche
+ *   l'ombra sopra e sotto la goccia non ha un bordo dritto.
+ *
+ * Il disegno passa da uno strato suo, alto quanto la fila più [SuggestionsShadowRoom] sopra e sotto (l'ombra resta
+ * intera), e solo quando la fila è scorsa: da ferma niente le arriva vicino, e si disegna come prima. Il bersaglio dei
+ * tocchi non cambia.
+ */
+private fun Modifier.askAriaSuggestionsEdge(scroll: ScrollState): Modifier = drawWithContent {
+  if (scroll.value == 0) {
+    drawContent()
+    return@drawWithContent
+  }
+  val r = (FluidAskAriaDefaults.PillHeight / 2).toPx()
+  val soft = SuggestionsSoftEdge.toPx()
+  val room = SuggestionsShadowRoom.toPx()
+  val centre = Offset(0f, size.height / 2f)
+  val area = Rect(-(r + soft), -room, size.width, size.height + room)
+  drawIntoCanvas { canvas ->
+    canvas.saveLayer(area, Paint())
+    drawContent()
+    drawCircle(
+      Brush.radialGradient(0f to Color.Black, r / (r + soft) to Color.Black, 1f to Color.Transparent, center = centre, radius = r + soft),
+      radius = r + soft,
+      center = centre,
+      blendMode = BlendMode.DstOut,
+    )
+    drawRect(
+      Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.Black, startX = 0f, endX = r + soft),
+      topLeft = area.topLeft,
+      size = area.size,
+      blendMode = BlendMode.DstIn,
+    )
+    canvas.restore()
+  }
+}
+
 /** Il vetro della goccia: un pannello piccolo, che gira col lato come la pillola ridotta dell'assistente. */
 @Composable
 private fun Modifier.askAriaPillGlass(backdrop: GlassBackdropState, tint: GlassTint): Modifier = fluidGlassPanel(
@@ -1026,13 +1196,21 @@ private fun AskAriaPill(
   Box(
     modifier
       .heightIn(min = FluidAskAriaDefaults.PillTarget)
-      // Scritta prima del tasto: è questa l'azione che TalkBack legge, col suo nome. Senza la frase la goccia dice chi è
-      // («Aria», «Aria: risposta pronta»): un pulsante senza nome non si capisce.
-      .semantics(mergeDescendants = true) {
-        if (text == null) contentDescription = name
-        onClick(label = if (working) strings.showSteps else strings.sendHome) { state.onPill(); true }
-      }
-      .fluidPressable(onClick = state::onPill, pressedScale = 1f, role = Role.Button)
+      // Col campo la goccia è il logo, e il tocco è suo (F9.16d: una chat nuova, [AskAriaLogo], col nome di Aria per
+      // TalkBack). Mentre Aria lavora la goccia intera, Perla compresa, apre i passaggi svolti (la scelta 6): è questa
+      // l'azione che TalkBack legge, e senza la frase accanto dice chi è.
+      .then(
+        if (!working) {
+          Modifier
+        } else {
+          Modifier
+            .semantics(mergeDescendants = true) {
+              if (text == null) contentDescription = name
+              onClick(label = strings.showSteps) { state.onPill(); true }
+            }
+            .fluidPressable(onClick = state::onPill, pressedScale = 1f, role = Role.Button)
+        },
+      )
       .testTag(FluidAskAriaTags.Pill),
     contentAlignment = Alignment.Center,
   ) {
@@ -1085,7 +1263,7 @@ private fun AskAriaField(
   kind: AskAriaTray, reduced: Boolean, pull: AskAriaPull, send: (String) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit,
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
   tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
-  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, modifier: Modifier,
+  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, newChat: () -> Unit, modifier: Modifier,
 ) {
   // Con del testo da leggere il campo è un pannello, e come i pannelli con del testo scurisce in continuo (F3.2e);
   // vuoto è una capsula, che gira.
@@ -1141,11 +1319,15 @@ private fun AskAriaField(
     // La Perla in testa alla risposta: **contenuto del vetro del campo**, fuori dai contenuti che si danno il cambio (mai
     // due). Il vetro e il suo contenuto li disegna il piano, un fotogramma dopo la misura o con la sua molla: posata sopra
     // i vetri, mentre la risposta cresceva la Perla sporgeva per un attimo dal bordo (visto sul tablet, R12). Qui dentro
-    // sale col vetro, nello stesso fotogramma.
-    if (state.markPlace == AskAriaMarkPlace.Header && !state.flying) {
-      Box(Modifier.padding(start = HeaderInset, top = HeaderInset).size(FluidAskAriaDefaults.MarkSize), contentAlignment = Alignment.Center) {
-        // In chat la domanda accanto dice già di chi è la risposta: la Perla non ripete lo stato a TalkBack.
-        state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+    // sale col vetro, nello stesso fotogramma. Il suo posto è il logo (F9.16d): un tocco, una chat nuova. Sta sopra le due
+    // righe e la testa della risposta, che hanno i loro tocchi: sul logo vince il logo.
+    val header = state.markPlace == AskAriaMarkPlace.Header && !state.flying
+    if (reading || header) {
+      AskAriaLogo(state, strings, newChat, Modifier.padding(start = HeaderInset - LogoReach, top = HeaderInset - LogoReach)) {
+        if (header) {
+          // In chat la domanda accanto dice già di chi è la risposta: la Perla non ripete lo stato a TalkBack.
+          state.Mark(FluidAskAriaDefaults.MarkSize, announce = false, level = level)
+        }
       }
     }
   }
@@ -1218,6 +1400,18 @@ private fun AskAriaOpen(
   val scheme = MaterialTheme.colorScheme
   val largeText = LocalDensity.current.fontScale > 1.2f
   val hasAnswer = t.answer.isNotBlank()
+  // La risposta già scritta che si espande (dalle due righe, o riaperta dalla goccia) entra carattere per carattere, col
+  // testo che appare di M7, come quando arrivava (F9.16d, «mi ero spiegato male»): per un passaggio il testo è «quello
+  // che arriva», poi è finito, e i caratteri in volo finiscono il loro arrivo. Con «Riduci movimento» compare e basta.
+  val entering = remember { state.arrive && !reduced }
+  var arriving by remember { mutableStateOf(entering) }
+  LaunchedEffect(Unit) {
+    state.arrive = false
+    if (arriving) {
+      withFrameNanos { }
+      arriving = false
+    }
+  }
   Column(Modifier.fillMaxWidth().semantics { paneTitle = strings.answerPane }.testTag(FluidAskAriaTags.Answer)) {
     Row(
       Modifier.fillMaxWidth().heightIn(min = FluidAskAriaDefaults.FieldHeight).padding(start = HeaderInset, end = FluidAskAriaDefaults.ActionInset),
@@ -1254,8 +1448,9 @@ private fun AskAriaOpen(
           modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
       }
       if (hasAnswer) {
-        // Il testo compare mentre arriva, carattere per carattere (M7); con «Riduci movimento» compare fermo.
-        FluidMarkdown(t.answer.trimEnd(), streaming = t.writing && !reduced, modifier = Modifier.testTag(FluidAskAriaTags.AnswerText))
+        // Il testo compare mentre arriva, carattere per carattere (M7), e così entra quando si espande (F9.16d); con
+        // «Riduci movimento» compare fermo.
+        FluidMarkdown(t.answer.trimEnd(), streaming = (t.writing || arriving) && !reduced, modifier = Modifier.testTag(FluidAskAriaTags.AnswerText))
       }
       t.notes.forEach { note ->
         // Ogni riga col suo esito: la spunta solo per una cosa fatta. Un'azione incerta o fallita ha il suo segno e il

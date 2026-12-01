@@ -91,12 +91,11 @@ import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireGraphicsContext
+import androidx.compose.ui.node.requireView
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import dev.antigravity.fluidengine.ui.fluid.FluidGlassQuality
 import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassQuality
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
@@ -923,7 +922,6 @@ internal class GlassProbeNode(
   /** Il riposo di questa sonda (F7.4, [GlassProbeRest]): rallenta quando le sue letture tornano uguali. */
   private var rest: GlassProbeRest? = null
   private var view: View? = null
-  private var quality: FluidGlassQuality? = null
   private var coordinates: LayoutCoordinates? = null
   private var sources: List<LayerBackdrop> = emptyList()
   private var sourcesUnannounced = true
@@ -1041,8 +1039,7 @@ internal class GlassProbeNode(
   }
 
   override fun onAttach() {
-    view = currentValueOf(LocalView)
-    quality = currentValueOf(LocalFluidGlassQuality)
+    view = requireView()
     val density = requireDensity().density
     scheduler = GlassProbeScheduler(fastPxPerSecond = GlassProbeFastMotionDpPerSecond * density)
     rest = GlassProbeRest()
@@ -1073,7 +1070,6 @@ internal class GlassProbeNode(
     scheduler = null
     rest = null
     view = null
-    quality = null
   }
 
   override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -1136,9 +1132,10 @@ internal class GlassProbeNode(
     val now = SystemClock.uptimeMillis()
     // Le letture osservate: dove stanno le sorgenti (`layerCoordinates` cambia a ogni loro posizionamento) e la qualità.
     var covered = false
+    var qualityLevel = 1f
     observeReads {
       for (layer in sources) layer.layerCoordinates
-      quality?.level
+      qualityLevel = currentValueOf(LocalFluidGlassQuality)?.level ?: 1f
       region?.invoke()
       placement.update(this, requireDensity(), Size.Zero, null, coordinates)
       covered = currentValueOf(LocalCoveredGlassView) === view
@@ -1179,7 +1176,7 @@ internal class GlassProbeNode(
     }
     // F7.4: il contenuto che scorre sotto il vetro non lascia riposare la sonda, anche dove due letture tornano uguali.
     if (contentScrolling(now)) rest?.onMoved()
-    val suspended = (quality?.level ?: 1f) < GlassProbeQualityFloor
+    val suspended = qualityLevel < GlassProbeQualityFloor
     scheduler.setSuspended(suspended)
     // G1: le varianti «cosa fa il vetro mentre scorri» (`flipscroll`). Di serie (`live`) non si legge niente qui.
     val scrollWake = if (state.scroll == GlassFlipScroll.Live) Long.MAX_VALUE else followScroll(now)

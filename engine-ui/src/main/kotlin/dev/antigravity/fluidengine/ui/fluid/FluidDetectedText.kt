@@ -29,7 +29,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
@@ -108,7 +107,7 @@ internal fun DetectedTextContent(
   holdTail: Boolean = reveal,
 ) {
   val context = LocalContext.current
-  val locale = detection.locale ?: LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+  val locale = detection.locale ?: currentLocale()
   val kinds = detection.kinds
   var values by remember(text, locale, kinds, context, reveal) { mutableStateOf(emptyList<FluidDetectedValue>()) }
   LaunchedEffect(text, locale, kinds, context, reveal) {

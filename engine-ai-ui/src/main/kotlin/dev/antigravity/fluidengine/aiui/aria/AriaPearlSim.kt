@@ -197,9 +197,28 @@ internal class AriaPearlSim(
 
   private var level = 0f
 
+  /**
+   * F9.16d · Da quanti secondi è partito il tuffo chiesto da fuori ([cue]); [CueSeconds] o più: nessuno. È il gesto del
+   * riposo in cui la piccola si tuffa nella grande e riesce, quando lo chiede chi impagina la Perla (il logo toccato in
+   * «Chiedi ad Aria»: una chat nuova), invece che al suo turno.
+   */
+  private var cueSince = CueSeconds
+
   init {
     snap()
   }
+
+  /**
+   * F9.16d · Il tuffo, adesso: la piccola si tuffa nella grande e riesce, in mezzo secondo, come nel gesto del riposo.
+   * Si vede a riposo (è una posa del riposo, lo stato di una chat nuova) e solo in una Perla che si muove: ferma o con
+   * «Riduci movimento» non c'è.
+   */
+  fun cue() {
+    cueSince = 0f
+  }
+
+  /** Vero mentre il tuffo chiesto da fuori è in corso. */
+  val cueing: Boolean get() = cueSince < CueSeconds
 
   /** Cambia lo stato: i bersagli sono quelli nuovi dal prossimo passo. Lo stesso stato non fa niente. */
   fun set(next: FluidAriaState) {
@@ -278,6 +297,7 @@ internal class AriaPearlSim(
       }
       voiceTime += h
       sinceChange += h
+      if (cueSince < CueSeconds) cueSince += h
       targets()
       val settle = smooth(sinceChange / SoftSeconds)
       for (i in 0 until AriaPieces) {
@@ -379,7 +399,7 @@ internal class AriaPearlSim(
     // Mentre il lato sfuma i fotogrammi servono tutti: tre decimi di secondo a trenta al secondo si vedrebbero a scalini.
     if (still || !breathing || turning) return false
     return when (state) {
-      FluidAriaState.Idle -> sinceChange > CalmAfterSeconds && idleGesturePhase() <= 0f
+      FluidAriaState.Idle -> sinceChange > CalmAfterSeconds && idleGesturePhase() <= 0f && !cueing
       // Finito, da grande: fra un cerchio e l'altro restano il respiro e la piccola che pulsa.
       FluidAriaState.Done -> doneBreathing && sinceChange > doneOut() + CalmAfterSeconds && doneSignal() < 0f
       else -> false
@@ -396,7 +416,7 @@ internal class AriaPearlSim(
 
   private fun movesByItself(): Boolean = when (state) {
     FluidAriaState.Listening, FluidAriaState.Thinking, FluidAriaState.UsingTools, FluidAriaState.Answering -> true
-    FluidAriaState.Idle -> breathing || idleGesturePhase() > 0f
+    FluidAriaState.Idle -> breathing || idleGesturePhase() > 0f || cueing
     // Finito: l'arrivo, poi (da grande) il respiro; da media e da piccola solo il segnale che torna ogni tanto.
     FluidAriaState.Done -> doneBreathing || sinceChange < doneOut() + DoneFirstSignal || doneSignal() >= 0f
     // Errore: lo scossone, poi un piccolo no ogni tanto.
@@ -539,6 +559,8 @@ internal class AriaPearlSim(
           by -= 0.03f * g
         }
       }
+      // F9.16d · Il tuffo chiesto da fuori prende il posto del gesto del turno, se cadono insieme.
+      if (cueing) dive = true
     }
     var sx = bx + cos(angle) * IdleCompanionReach + 0.02f * breath * sin(t * 0.83f + 1f)
     var sy = by + sin(angle) * IdleCompanionReach + 0.028f * breath * sin(t * 0.61f)
@@ -949,6 +971,9 @@ internal class AriaPearlSim(
 
     /** Quanto dura la finestra del gesto, alla fine di ogni giro. */
     const val IdleGestureSeconds: Float = 1.5f
+
+    /** F9.16d · Quanto dura il tuffo chiesto da fuori: quanto quello del turno (mezzo secondo dentro, poi riesce). */
+    const val CueSeconds: Float = 0.5f
 
     /** Per quanto, dopo un cambio di stato, le molle sono più morbide. */
     const val SoftSeconds: Float = 0.55f

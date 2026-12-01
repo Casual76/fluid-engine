@@ -15,8 +15,17 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Search
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidSelectionBackEffect
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -249,7 +258,6 @@ fun FluidPagesPreset(
         scale = next
       }
     }
-    val currentZoomTo by rememberUpdatedState(zoomTo)
     // F6C.19: le azioni del tipo in «•••» (Anteprima e Keynote di iOS 26): vai a una pagina o a una slide, le miniature,
     // le note del relatore se la sorgente le conosce (`FluidPageNotes`), e da ingranditi «Adatta alla larghezza».
     var goingTo by rememberSaveable { mutableStateOf(false) }
@@ -322,8 +330,10 @@ fun FluidPagesPreset(
         }
       }
     }
-    val transform = rememberTransformableState { zoom, _, _ -> currentZoomTo(scale * zoom) }
-    val preview by remember { derivedStateOf { scrolling || transform.isTransformInProgress || jumps.jumping } }
+    // R6-C1b: il pizzico a due dita, ancorato al punto sotto le dita (vedi [ViewerPagesPinch]).
+    val pinch = remember(pages, horizontal) { ViewerPagesPinch(pages, horizontal) }
+    LaunchedEffect(pinch) { pinch.syncHorizontal() }
+    val preview by remember { derivedStateOf { scrolling || pinch.active || jumps.jumping } }
     val current by remember(pages, count) {
       derivedStateOf {
         selectedPage?.takeIf { it < count && pages.layoutInfo.visibleItemsInfo.any { item -> item.index == it } }
@@ -373,6 +383,14 @@ fun FluidPagesPreset(
         val pageWidth = (column - margin * 2).coerceAtLeast(1.dp) * scale
         val edge = maxOf(margin, (maxWidth - column) / 2 + margin)
         val pixelWidth = with(LocalDensity.current) { pageWidth.roundToPx() }
+        // R6-C1b: le misure del pizzico, che non dipendono dallo zoom: la pagina a 100%, il margine ai lati, la finestra.
+        val basePagePx = with(LocalDensity.current) { (column - margin * 2).coerceAtLeast(1.dp).toPx() }
+        val edgePx = with(LocalDensity.current) { edge.toPx() }
+        val viewportPx = constraints.maxWidth
+        val pinchStep: (Float, Offset, Offset) -> Unit = { change, pan, centroid ->
+          pinch.step(change, pan, centroid, scale, basePagePx, edgePx, viewportPx) { scale = it }
+        }
+        val currentPinchStep by rememberUpdatedState(pinchStep)
         // F8.31: un collegamento interno porta alla sua pagina, e al punto della pagina se il documento lo dice.
         val goTo: (Int, Float?) -> Unit = { page, top ->
           scope.launch {
@@ -434,8 +452,12 @@ fun FluidPagesPreset(
                   })
                 }
               }
-              .transformable(transform, canPan = { false })
+              // R6-C1b: due dita sono dello zoom, prima della lista, del testo, del pager dei file e del foglio.
+              .viewerPagesPinch(pinch) { change, pan, centroid -> currentPinchStep(change, pan, centroid) }
               .horizontalScroll(horizontal, enabled = FluidZoom.isZoomed(scale))
+              // R6-C1b: lo scorrimento di lato che il pizzico ha chiesto e che `horizontal` non può ancora prendere (il
+              // suo massimo è quello della larghezza di prima fino alla misura nuova): la differenza si disegna qui.
+              .graphicsLayer { translationX = pinch.compensationX() }
               .wrapContentWidth(Alignment.Start, unbounded = true).width(pageWidth + edge * 2),
             state = pages,
             contentPadding = remember(edge, bottom, firstPageTop) { ViewerColumnPadding(edge, firstPageTop, bottom) },
@@ -488,8 +510,11 @@ fun FluidPagesPreset(
         FluidGlassSheet(visible = thumbnails, onDismissRequest = { thumbnails = false }, paneTitle = strings.thumbnails,
           detents = setOf(FluidSheetDetent.Medium, FluidSheetDetent.Large)) {
           val grid = rememberLazyGridState(initialFirstVisibleItemIndex = current)
+          // R6-C1b: le colonne dalla larghezza di cima del foglio, non da quella di adesso (a metà rientra di 10 dp).
+          val slack = LocalFluidSheetWidthSlack.current
+          val cells = remember(slack) { ViewerThumbnailCells(ThumbnailColumnWidth, slack) }
           LazyVerticalGrid(
-            columns = GridCells.Adaptive(ThumbnailColumnWidth), state = grid, modifier = Modifier.fillMaxSize(),
+            columns = cells, state = grid, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(gap), horizontalArrangement = Arrangement.spacedBy(gap),
             verticalArrangement = Arrangement.spacedBy(gap),
           ) {
@@ -768,7 +793,168 @@ internal const val ViewerJumpSettleMillis = 150L
 /** F8.18: quanto la pagina resta ferma prima di salvare la posizione. 400 ms, a occhio (25 novembre 2026). */
 internal const val ViewerResumeSettleMillis = 400L
 private const val MaxPageAspect = 20f
+
+/**
+ * R6-C1b · Il pizzico a due dita sulle pagine, come in File di iOS: il punto sotto le dita resta sotto le dita, e le
+ * due dita spostano la pagina mentre la ingrandiscono.
+ *
+ * Prima c'era `transformable` sul contenitore della colonna, e non ingrandiva mai: né col dito di Alessio né col gesto di
+ * agent-device né in Robolectric (R6-C1b, giro rosso: 10 pizzichi su 10 restano a 100%, anche quello simmetrico). In
+ * Compose foundation 1.11 `transformable`, finché non supera la sua soglia, guarda anche il passaggio finale dei tocchi
+ * e si ferma se qualcuno ha consumato il gesto dopo di lui. Il telaio del visore (`viewerVerticalInput` in
+ * FluidFileViewer.kt), genitore della colonna, con due dita giù consuma gli spostamenti nel passaggio principale (per
+ * tenere il pizzico lontano dal pager e dalla chiusura): così a ogni evento lo zoom si annullava prima di cominciare.
+ * L'azione «Ingrandisci» di TalkBack, che le prove di prima usavano, non passa dalle dita.
+ *
+ * Qui il riconoscitore guarda nel passaggio iniziale ([viewerPagesPinch]), prima dei figli e prima che il telaio consumi
+ * (come il pizzico di [FluidGridPreset]): con due dita giù il gesto è suo, consuma tutto e figli e genitori lasciano
+ * (la lista non scorre, il testo non si seleziona, il pager non sfoglia). Con un dito solo non tocca niente.
+ *
+ * Lo zoom cambia la larghezza delle pagine (non uno strato scalato: le pagine si ridisegnano nitide e la presa lunga dopo
+ * lo zoom trova la parola, R6-C1). Il punto sotto le dita si tiene coi due scorrimenti: in verticale con
+ * `requestScrollToItem` sulla pagina sotto le dita (preso alla misura nuova, nello stesso fotogramma), di lato con
+ * [horizontal]. Quest'ultimo non accetta un valore oltre il massimo della larghezza di prima, che si aggiorna solo alla
+ * misura: finché non lo prende, [pendingX] tiene il valore chiesto e lo strato della colonna disegna la differenza
+ * ([compensationX]); [syncHorizontal] lo passa a [horizontal] appena può.
+ */
+@Stable
+internal class ViewerPagesPinch(private val pages: LazyListState, private val horizontal: ScrollState) {
+  /** Vero mentre due dita sono sulle pagine: le pagine restano anteprime, come durante lo scorrimento. */
+  var active: Boolean by mutableStateOf(false)
+
+  /** Lo scorrimento di lato chiesto dal pizzico e non ancora preso da [horizontal]; null se non ce n'è. */
+  var pendingX: Int? by mutableStateOf(null)
+    private set
+
+  /** La pagina ancorata dall'ultimo passo, finché la lista non si misura di nuovo (più eventi nello stesso fotogramma). */
+  private var anchorInfo: LazyListLayoutInfo? = null
+  private var anchorIndex = -1
+  private var anchorTop = 0f
+
+  /** Lo spostamento di lato che lo strato della colonna disegna, perché si veda [pendingX] e non lo scorrimento di adesso. */
+  fun compensationX(): Float {
+    val target = pendingX ?: return 0f
+    return (minOf(horizontal.value, horizontal.maxValue) - target).toFloat()
+  }
+
+  /**
+   * Un passo del pizzico: lo zoom cambia di [change] attorno a [centroid] (il centro delle dita prima del passo, nelle
+   * coordinate della colonna), e le dita si spostano di [pan]. [basePagePx] è la pagina a zoom 1, [edgePx] il margine ai
+   * lati della colonna, [viewportPx] la larghezza della finestra; [setScale] scrive lo zoom nuovo.
+   */
+  fun step(
+    change: Float, pan: Offset, centroid: Offset, scale: Float,
+    basePagePx: Float, edgePx: Float, viewportPx: Int, setScale: (Float) -> Unit,
+  ) {
+    if (!change.isFinite() || change <= 0f || scale <= 0f) return
+    val next = FluidZoom.clampScale(scale * change, FluidZoom.DefaultMaxScale)
+    val ratio = next / scale
+    // Di lato: il punto del documento sotto le dita ([centroid]) resta sotto le dita, spostate di [pan]. I margini non
+    // crescono con lo zoom, le pagine sì.
+    val shown = pendingX ?: horizontal.value
+    val x = shown + centroid.x
+    val widthNext = basePagePx * next + edgePx * 2f
+    val maxX = (widthNext - viewportPx).coerceAtLeast(0f)
+    val targetX = (edgePx + (x - edgePx) * ratio - centroid.x - pan.x).coerceIn(0f, maxX)
+    // In verticale: la pagina sotto le dita, con la sua cima riportata in proporzione. Gli spazi fra le pagine non
+    // crescono: l'errore è al più uno spazio, e solo se le dita stanno fra due pagine.
+    val info = pages.layoutInfo
+    val start = info.viewportStartOffset
+    var index: Int
+    var top: Float
+    if (info === anchorInfo && anchorIndex >= 0) {
+      index = anchorIndex
+      top = anchorTop
+    } else {
+      val items = info.visibleItemsInfo
+      val item = items.firstOrNull { centroid.y < it.offset - start + it.size + info.mainAxisItemSpacing } ?: items.lastOrNull()
+      if (item == null) {
+        if (next != scale) setScale(next)
+        return
+      }
+      index = item.index
+      top = (item.offset - start).toFloat()
+    }
+    val topNext = centroid.y + (top - centroid.y) * ratio + pan.y
+    anchorInfo = info
+    anchorIndex = index
+    anchorTop = topNext
+    pages.requestScrollToItem(index, (-start - topNext).roundToInt())
+    pendingX = targetX.roundToInt()
+    if (next != scale) setScale(next)
+  }
+
+  /**
+   * Passa [pendingX] a [horizontal] appena il suo massimo lo permette (alla misura con lo zoom nuovo). Se il massimo non
+   * arriva (gli arrotondamenti della larghezza), a dita alzate lo prende comunque, fermato al massimo.
+   */
+  suspend fun syncHorizontal() {
+    snapshotFlow { Triple(pendingX, horizontal.maxValue, active) }.collectLatest { (target, max, pinching) ->
+      if (target == null) return@collectLatest
+      if (target > max + 2) {
+        if (pinching) return@collectLatest
+        delay(48)
+      }
+      horizontal.scrollTo(target.coerceAtMost(horizontal.maxValue))
+      if (pendingX == target) pendingX = null
+    }
+  }
+}
+
+/**
+ * R6-C1b · Il riconoscitore del pizzico delle pagine ([ViewerPagesPinch]), nel passaggio iniziale: con due dita giù
+ * consuma tutto (anche il dito che resta dopo, fino a quando si alzano tutti) e chiama [onStep] con lo zoom, lo
+ * spostamento e il centro delle dita di prima. Con un dito solo lascia il gesto ai figli.
+ */
+internal fun Modifier.viewerPagesPinch(
+  pinch: ViewerPagesPinch,
+  onStep: (change: Float, pan: Offset, centroid: Offset) -> Unit,
+): Modifier = pointerInput(pinch) {
+  awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    var pinching = false
+    try {
+      do {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val fingers = event.changes.count { it.pressed }
+        if (fingers >= 2) {
+          if (!pinching) {
+            pinching = true
+            pinch.active = true
+          }
+          val change = event.calculateZoom()
+          val pan = event.calculatePan()
+          val centroid = event.calculateCentroid(useCurrent = false)
+          if (centroid.isSpecified && (change != 1f || pan != Offset.Zero)) onStep(change, pan, centroid)
+        }
+        if (pinching) event.changes.forEach { it.consume() }
+      } while (event.changes.any { it.pressed })
+    } finally {
+      if (pinching) pinch.active = false
+    }
+  }
+}
+
 private val ThumbnailColumnWidth = 112.dp
+
+/**
+ * R6-C1b · Le colonne delle miniature, come `GridCells.Adaptive(minSize)` ma contate sulla larghezza del foglio in cima
+ * ([fluidSheetSteadyColumns]): il numero dipende solo dalla larghezza dello schermo, come in Anteprima e in File di iOS.
+ * Con `Adaptive`, a 411 dp il foglio a metà (rientrato di 5 dp per lato) dava 2 colonne e quello in cima 3, e le
+ * miniature saltavano da 2 a 3 mentre il foglio saliva. Le celle restano larghe quanto lo spazio che c'è.
+ */
+private class ViewerThumbnailCells(private val minSize: Dp, private val slack: FluidSheetWidthSlack?) : GridCells {
+  override fun Density.calculateCrossAxisCellSizes(availableSize: Int, spacing: Int): List<Int> {
+    val count = fluidSheetSteadyColumns(availableSize, spacing, minSize.roundToPx(), slack)
+    val gridSize = (availableSize - spacing * (count - 1)).coerceAtLeast(0)
+    val slot = gridSize / count
+    val remaining = gridSize % count
+    return List(count) { slot + if (it < remaining) 1 else 0 }
+  }
+
+  override fun equals(other: Any?): Boolean = other is ViewerThumbnailCells && other.minSize == minSize && other.slack === slack
+  override fun hashCode(): Int = minSize.hashCode() * 31 + System.identityHashCode(slack)
+}
 private const val ThumbnailEdge = 192
 private const val PreviewEdge = 384
 private const val ReadingEdge = 2048

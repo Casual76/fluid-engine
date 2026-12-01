@@ -241,6 +241,16 @@ fun FluidAriaMark(
   }
   val probe = LocalAriaPearlProbe.current
   if (probe != null) SideEffect { probe(pearl) }
+  // F9.16d · Il tuffo a richiesta: chi impagina la Perla alza il contatore (`LocalAriaPearlCue`), e lei lo fa una volta.
+  // Il contatore che c'era quando è nata non conta: una Perla che arriva non ripete un tuffo vecchio.
+  val cue = LocalAriaPearlCue.current
+  val cued = remember(pearl) { intArrayOf(cue) }
+  LaunchedEffect(pearl, cue, canMove) {
+    if (cue != cued[0]) {
+      cued[0] = cue
+      if (canMove) pearl.cue()
+    }
+  }
 
   // La lente: solo dove si vede (da media in su), dove c'è qualcosa da piegare e dove il dispositivo la sa disegnare.
   // Il suo verdetto si chiede per ultimo, e solo qui: una Perla piccola non fa compilare un programma che non userà.
@@ -319,6 +329,12 @@ fun FluidAriaWarmUp(lens: Boolean = false) {
 
 /** Solo per le prove: riceve la Perla montata, per leggerne i passi, la posa e il pittore. Nulla in produzione. */
 internal val LocalAriaPearlProbe = staticCompositionLocalOf<((AriaPearl) -> Unit)?> { null }
+
+/**
+ * F9.16d · Il tuffo a richiesta: un contatore che chi impagina la Perla alza quando vuole la posa breve del riposo (la
+ * piccola che si tuffa nella grande e riesce). Lo usa «Chiedi ad Aria» per il logo toccato: una chat nuova.
+ */
+internal val LocalAriaPearlCue = androidx.compose.runtime.compositionLocalOf { 0 }
 
 /** La sagoma del nodo della lente: il suo rettangolo. La silhouette vera la scolpisce l'alfa dello shader. */
 private val LensShape: () -> Shape = { RectangleShape }

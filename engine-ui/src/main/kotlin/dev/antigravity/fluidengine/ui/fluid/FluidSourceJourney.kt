@@ -184,7 +184,7 @@ internal fun GraphicsLayerScope.fluidModalLensEffect(
 ): RenderEffect? {
   val blur = fluidMenuLensBlurDp(focus)
   val strength = fluidMenuLensStrength(focus)
-  if (lens != null && (blur > 0f || strength > 0f)) {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && lens != null && (blur > 0f || strength > 0f)) {
     val padding = Offset(size.width, size.height) * ((1f - map.scale) / 2f)
     return lens.effect(physics.ensurePlan(), pane.topLeft + map.translation + padding, map.scale, density, blur, strength)
   }

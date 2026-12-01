@@ -49,6 +49,7 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassLightEnvironment
 import dev.antigravity.fluidengine.ui.glass.field.LocalFluidGlassMotionLight
 import dev.antigravity.fluidengine.ui.glass.field.LocalGlassLightEnvironment
 
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -2383,7 +2384,11 @@ private class DrawBackdropNode(
         resources = FluidGlassResources.get(view.context)
         windowLease = window?.let(resources::acquire)
         renderState = resources.renderState(window)
-        bytesPerPixel = if (window?.isWideColorGamut == true) 8 else 4
+        bytesPerPixel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 && window?.isWideColorGamut == true) {
+            8
+        } else {
+            4
+        }
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
         // Fluid Engine addition (F1A.7): il nodo, la sua cattura e la superficie, nella diagnostica.

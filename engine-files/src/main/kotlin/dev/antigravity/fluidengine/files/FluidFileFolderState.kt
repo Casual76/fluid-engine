@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -40,12 +41,18 @@ value class FluidFileLayout private constructor(private val id: Int) {
  * - **A pagine**: la prima pagina all'apertura ([start]), le altre quando la lista si avvicina alla fine ([loadMore]).
  *   [complete] è vero quando la sorgente non ne ha altre. Un id già arrivato che una pagina dopo ripete (un segno a
  *   spostamento, una cartella che cambia mentre si scorre) non entra una seconda volta (R3).
- * - **L'ordine** ([sortBy]): una sorgente che ordina da sé si rilegge dall'inizio; le altre si riordinano in memoria.
+ * - **L'ordine** ([sortBy]): una sorgente che sa dare quell'ordine ([FluidFileSource.sortKeys]) si rilegge
+ *   dall'inizio; per le altre si riordina in memoria.
  * - **La ricerca** ([search]): una sorgente che cerca da sé riceve le parole; per le altre si legge tutta la cartella e
  *   si filtrano i nomi, senza badare a maiuscole e accenti. [items] è ciò che si vede, [files] solo i file (per il
  *   visore, nello stesso ordine).
  * - **Lenta e fallibile**: [loading] mentre aspetta; [failure] se la sorgente ha lanciato (le righe già arrivate
  *   restano), e [retry] riprova dal punto in cui si era fermata.
+ * - **Incompleta** ([unread], F8.43, E-24): quanti elementi la sorgente non è riuscita a leggere, sommati su tutte le
+ *   pagine arrivate, e il perché.
+ * - **La pagina dopo** (F8.43, E-21): chi la chiede da un effetto lo lega a [pagesRead], che cresce a ogni pagina
+ *   arrivata, anche a una fatta solo di elementi già visti; [loadedCount] in quel caso non cambia. Lo fa da sé
+ *   [FluidFileLoadMoreRow].
  */
 @Stable
 class FluidFileFolderState internal constructor(
@@ -69,6 +76,21 @@ class FluidFileFolderState internal constructor(
   var complete: Boolean by mutableStateOf(false)
     private set
 
+  /**
+   * Gli elementi che la sorgente non è riuscita a leggere in questa lettura della cartella, sommati pagina per pagina
+   * ([FluidFilePage.unread]); null se non ne manca nessuno. Si azzera rileggendo da capo ([refresh]).
+   */
+  var unread: FluidFileUnread? by mutableStateOf(null)
+    private set
+
+  /**
+   * Quante pagine sono arrivate dalla sorgente da quando la cartella è aperta, **comprese** quelle senza elementi nuovi
+   * (F8.43, E-21). Non torna mai indietro, nemmeno rileggendo da capo: un effetto che chiede la pagina dopo si lega a
+   * questo numero, e riparte a ogni pagina che arriva.
+   */
+  var pagesRead: Int by mutableIntStateOf(0)
+    private set
+
   /** Il punto della lista, che resta quando si torna alla cartella. */
   val listState: LazyListState = LazyListState()
 
@@ -83,7 +105,7 @@ class FluidFileFolderState internal constructor(
 
   /** Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. */
   val items: List<FluidFileItem> by derivedStateOf {
-    val ordered = if (source.sorts) loaded else loaded.sortedWith(sort.comparator(locale))
+    val ordered = if (sort.key in source.sortKeys) loaded else loaded.sortedWith(sort.comparator(locale))
     val words = fluidFileSearchWords(query, locale)
     if (words.isEmpty() || source.searches) ordered else ordered.filter { fluidFileMatches(it, words, locale) }
   }
@@ -118,6 +140,9 @@ class FluidFileFolderState internal constructor(
         loaded = loaded + page.items.filter { seen.add(it.id) }
         next = page.next
         complete = page.next == null
+        // E-24: i conti si sommano, il motivo resta quello della prima pagina che ne ha uno.
+        page.unread?.let { unread = unread?.plus(it) ?: it }
+        pagesRead++
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (error: Exception) {
@@ -142,6 +167,7 @@ class FluidFileFolderState internal constructor(
     loading = false
     failure = null
     complete = false
+    unread = null
     next = null
     loaded = emptyList()
     seen.clear()
@@ -151,11 +177,16 @@ class FluidFileFolderState internal constructor(
     loadMore()
   }
 
-  /** Cambia l'ordine. Lo stesso ordine non fa niente. */
+  /**
+   * Cambia l'ordine. Lo stesso ordine non fa niente. Si rilegge da capo se l'ordine della sorgente cambia: verso una
+   * chiave che sa dare, o lasciandone una che sapeva dare (le pagine dopo arriverebbero in un altro ordine).
+   */
   fun sortBy(sort: FluidFileSort) {
     if (sort == this.sort) return
+    val keys = source.sortKeys
+    val before = this.sort.key in keys
     this.sort = sort
-    if (source.sorts) refresh()
+    if (before || sort.key in keys) refresh()
   }
 
   /**

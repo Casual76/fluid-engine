@@ -406,7 +406,10 @@ fun FluidGlassContainer(
     // I programmi dei campi a più pezzi si scaldano quando il contenitore entra in scena, non al primo viaggio (F3.8a):
     // un contenitore annuncia che i suoi vetri viaggeranno.
     val view = LocalView.current
-    remember(view) { GlassWarmUp.request(GlassWarmFamily.Group, view) }
+    DisposableEffect(view) {
+      GlassWarmUp.request(GlassWarmFamily.Group, view)
+      onDispose {}
+    }
   }
 
   // ---- L'adattamento uniforme (F3-g) ----
@@ -3832,13 +3835,12 @@ private fun FluidGlassRestPlane(
   fieldPressed: () -> Boolean,
   backdrop: GlassBackdropState,
 ) {
-  val physics = rememberFluidPhysicsState(remember { current.value.form() })
-  field.physics = physics
+  val fieldPhysics = rememberFluidPhysicsState(remember { current.value.form() })
+  field.physics = fieldPhysics
   val look = field.look
   val latest by rememberUpdatedState(current)
-  remember(physics) {
-    physics.driveByFrame({ latest.value }, AtRest)
-    Unit
+  val physics = remember(fieldPhysics) {
+    fieldPhysics.apply { driveByFrame({ latest.value }, AtRest) }
   }
   val ink = remember { GlassInk() }
   Box(
@@ -3864,11 +3866,10 @@ private fun FluidGlassRestPlane(
 @Composable
 private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: FluidGlassStageField, backdrop: GlassBackdropState) {
   val look = field.look
-  val physics = rememberFluidPhysicsState(FluidForm.Slab(Rect(0f, 0f, 1f, 1f)))
+  val stagePhysics = rememberFluidPhysicsState(FluidForm.Slab(Rect(0f, 0f, 1f, 1f)))
   // Guidata subito al fotogramma di adesso: il suo primo disegno è già quello giusto.
-  remember(physics, field.index) {
-    state.bindStage(field.index, physics)
-    Unit
+  val physics = remember(stagePhysics, field.index) {
+    stagePhysics.also { state.bindStage(field.index, it) }
   }
   DisposableEffect(physics, field.index) {
     onDispose { state.unbindStage(field.index, physics) }

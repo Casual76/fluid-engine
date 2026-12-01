@@ -897,7 +897,7 @@ private fun PickerHeader(strings: FluidColorPickerStrings, onEyedropper: (() -> 
 @Composable
 private fun Caption(text: String) {
   Text(
-    text = text.uppercase(Locale.getDefault()),
+    text = text.uppercase(currentLocale()),
     style = MaterialTheme.typography.labelMedium,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     modifier = Modifier.padding(start = 4.dp),

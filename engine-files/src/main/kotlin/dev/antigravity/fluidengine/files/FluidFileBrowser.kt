@@ -168,6 +168,11 @@ data class FluidFileBrowserStrings(
   val searchIn: (String) -> String = { "Cerca" },
   val items: (Int) -> String = { if (it == 1) "1 elemento" else "$it elementi" },
   val loading: String = "Caricamento",
+  /**
+   * F8.43 (E-24) · La riga in fondo a un elenco incompleto: quanti elementi la sorgente non è riuscita a leggere. Il
+   * perché, se la sorgente lo dice, segue dopo un punto in mezzo («3 elementi non letti · Accesso negato»).
+   */
+  val unread: (Int) -> String = { if (it == 1) "1 elemento non letto" else "$it elementi non letti" },
   val failedTitle: String = "Non riesco a leggere la cartella",
   val failedDetail: String = "La posizione non risponde o il permesso non c'è più.",
   val retry: String = "Riprova",
@@ -300,6 +305,8 @@ object FluidFileBrowserTags {
   const val Folder = "fluid-files:cartella"
   fun location(id: String) = "fluid-files:posizione:$id"
   fun item(id: String) = "fluid-files:elemento:$id"
+  /** F8.43 (E-24): la riga dell'elenco incompleto ([FluidFileUnreadNote]). */
+  const val Unread = "fluid-files:non-letti"
 }
 
 /**
@@ -566,7 +573,7 @@ private fun FolderPage(
   val grid = state.layout == FluidFileLayout.Grid
   val recents = folder.source.id == FluidFileRecents.SourceId
   BoxWithConstraints(Modifier.fillMaxSize()) {
-    val columns = ((maxWidth - 32.dp) / GridCellWidth).toInt().coerceIn(3, 8)
+    val columns = FluidFileBrowserDefaults.gridColumns(maxWidth - 32.dp)
     val cellPx = with(LocalDensity.current) { ((maxWidth - 32.dp) / columns).roundToPx() }
     FluidScreen(
       title = folder.name,
@@ -625,8 +632,10 @@ private fun FolderPage(
                 if (item == null) {
                   Spacer(Modifier.weight(1f))
                 } else {
-                  FileTile(item, folder, namespace, cellPx, strings, locale, selecting, selection.isSelected(item.id),
-                    Modifier.weight(1f)) {
+                  FluidFileTile(item, modifier = Modifier.weight(1f), selecting = selecting,
+                    selected = selection.isSelected(item.id),
+                    thumbnail = FluidViewerThumbnail(thumbnailKey(folder, item), namespace), thumbnailSizePx = cellPx,
+                    strings = strings) {
                     if (selecting) { if (!item.isFolder) selection.toggle(item.id) } else onOpen(item)
                   }
                 }
@@ -645,23 +654,18 @@ private fun FolderPage(
             }
             FluidListGroup(segment = segment) {
               if (index > 0) FluidListDivider()
-              FileRow(item, folder, namespace, cellPx, strings, locale, selecting, selection.isSelected(item.id)) {
+              FluidFileRow(item, selecting = selecting, selected = selection.isSelected(item.id),
+                thumbnail = FluidViewerThumbnail(thumbnailKey(folder, item), namespace), thumbnailSizePx = cellPx / 2,
+                strings = strings) {
                 if (selecting) { if (!item.isFolder) selection.toggle(item.id) } else onOpen(item)
               }
             }
           }
         }
       }
-      if (items.isNotEmpty() && !folder.complete) item(key = "altre") {
-        // La pagina dopo: questa riga entra in composizione poco prima di arrivare in vista (la lista pigra la prepara).
-        LaunchedEffect(folder.loadedCount, folder.failure) { if (folder.failure == null) folder.loadMore() }
-        if (folder.failure != null) {
-          FluidEmptyState(strings.failedTitle, strings.failedDetail, strings.retry, folder::retry)
-        } else {
-          Text(strings.loading, Modifier.fillMaxWidth().padding(vertical = 16.dp), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-      }
+      if (items.isNotEmpty() && !folder.complete) item(key = "altre") { FluidFileLoadMoreRow(folder, strings) }
+      // F8.43 (E-24): l'elenco incompleto lo dice in fondo, con una riga discreta.
+      folder.unread?.let { unread -> item(key = "non-letti") { FluidFileUnreadNote(unread, strings) } }
     }
   }
 }
@@ -745,7 +749,7 @@ private fun thumbnailKey(folder: FluidFileFolderState, item: FluidFileItem): Str
 @Composable
 private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier) {
   if (item.isFolder) {
-    Box(modifier, contentAlignment = Alignment.Center) { FolderGlyph(Modifier.fillMaxSize(0.82f)) }
+    Box(modifier, contentAlignment = Alignment.Center) { FluidFileFolderGlyph(Modifier.fillMaxSize(0.82f)) }
   } else {
     val thumbnail = rememberFluidFileThumbnail(item.viewerFile(), sizePx)
     Box(modifier, contentAlignment = Alignment.Center) {
@@ -755,12 +759,44 @@ private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier) 
 }
 
 /**
- * La cartella piena, come le cartelle di File (il dorso con la linguetta e il davanti, nel colore dell'accento; il dorso
- * più chiaro). Disegnata qui perché il set di icone dell'engine ha solo la cartella al tratto. Le proporzioni sono a
- * occhio dalle schermate di iOS 26 (25 novembre 2026): larga 1, alta 0,78, linguetta al 40 %.
+ * I numeri dello sfoglia-file (F8.43, E-23), per un'app che compone le sue pagine con [FluidFileTile] e [FluidFileRow]
+ * e vuole la stessa griglia.
+ */
+object FluidFileBrowserDefaults {
+  /**
+   * La tessera della griglia: almeno 112 dp, come le icone di File sull'iPhone (tre colonne a 390 pt di larghezza, viste
+   * nelle schermate di iOS 26; a occhio, 25 novembre 2026). Sul tablet le colonne crescono fino a otto.
+   */
+  val GridCellWidth: Dp = 112.dp
+
+  /** Lo spazio fra le tessere, di lato e fra le file. */
+  val GridSpacing: Dp = 12.dp
+
+  /** La miniatura di una riga dell'elenco: 44 dp, il bersaglio di Apple. A occhio, 25 novembre 2026. */
+  val RowThumbnail: Dp = 44.dp
+
+  /** Le colonne della griglia: almeno tre. */
+  const val MinColumns: Int = 3
+
+  /** Le colonne della griglia: al più otto. */
+  const val MaxColumns: Int = 8
+
+  /**
+   * Quante colonne di tessere stanno in [contentWidth], la larghezza della colonna della pagina **senza** i margini (in
+   * una `FluidScreen` di serie, la larghezza meno 32 dp).
+   */
+  fun gridColumns(contentWidth: Dp): Int = (contentWidth / GridCellWidth).toInt().coerceIn(MinColumns, MaxColumns)
+}
+
+/**
+ * **La cartella disegnata** dello sfoglia-file (F8.43, E-23: prima privata): la cartella piena come quelle di File di
+ * iOS, il dorso con la linguetta e il davanti, nel colore dell'accento, il dorso più chiaro. Disegnata perché il set di
+ * icone dell'engine ha solo la cartella al tratto. Le proporzioni sono a occhio dalle schermate di iOS 26 (25 novembre
+ * 2026): larga 1, alta 0,78, linguetta al 40 %. Riempie la sua scatola in larghezza e sta al centro in altezza; non dice
+ * niente a TalkBack (lo dice la tessera o la riga intorno).
  */
 @Composable
-private fun FolderGlyph(modifier: Modifier) {
+fun FluidFileFolderGlyph(modifier: Modifier = Modifier) {
   val front = MaterialTheme.colorScheme.primary
   val back = androidx.compose.ui.graphics.lerp(front, MaterialTheme.colorScheme.surface, 0.35f)
   androidx.compose.foundation.Canvas(modifier) {
@@ -774,24 +810,40 @@ private fun FolderGlyph(modifier: Modifier) {
   }
 }
 
+/**
+ * **La tessera di un file o di una cartella** nella griglia «Icone» dello sfoglia-file (F8.43, E-23: prima privata): la
+ * miniatura vera del file (o [FluidFileFolderGlyph]), il nome su due righe col taglio in mezzo, la data e la dimensione
+ * (per una cartella quanti elementi ha). TalkBack legge nome, tipo, data e dimensione in una frase sola; in selezione la
+ * tessera porta il segno e dice se è scelta. Il tag delle prove è [FluidFileBrowserTags.item].
+ *
+ * Larga quanto le dà chi la mette (di solito `Modifier.weight(1f)` in una fila di [FluidFileBrowserDefaults.gridColumns]
+ * colonne, con [FluidFileBrowserDefaults.GridSpacing] fra l'una e l'altra), alta quanto serve.
+ *
+ * @param thumbnail la chiave del viaggio d'oro verso il visore (`FluidViewerThumbnail`); null: niente viaggio.
+ * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura (la larghezza della colonna); 0, di serie: quello
+ *   di [FluidFileBrowserDefaults.GridCellWidth].
+ * @param onLongClick la pressione lunga (il menu dell'app); null: nessuna.
+ */
 @Composable
-private fun FileTile(
+fun FluidFileTile(
   item: FluidFileItem,
-  folder: FluidFileFolderState,
-  namespace: dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace,
-  sizePx: Int,
-  strings: FluidFileBrowserStrings,
-  locale: Locale,
-  selecting: Boolean,
-  selected: Boolean,
-  modifier: Modifier,
+  modifier: Modifier = Modifier,
+  selecting: Boolean = false,
+  selected: Boolean = false,
+  thumbnail: FluidViewerThumbnail? = null,
+  thumbnailSizePx: Int = 0,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  onLongClick: (() -> Unit)? = null,
   onClick: () -> Unit,
 ) {
+  val locale = LocalConfiguration.current.locales[0]
+  val sizePx = if (thumbnailSizePx > 0) thumbnailSizePx
+    else with(LocalDensity.current) { FluidFileBrowserDefaults.GridCellWidth.roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Small)
   val description = describe(item, strings, locale)
   Column(
     modifier.testTag(FluidFileBrowserTags.item(item.id))
-      .fluidPressable(onClick = onClick, role = Role.Button)
+      .fluidPressable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
       .semantics(mergeDescendants = true) {
         contentDescription = description
         if (selecting && !item.isFolder) this.selected = selected
@@ -800,7 +852,8 @@ private fun FileTile(
   ) {
     Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
       val thumb = if (item.isFolder) Modifier.fillMaxSize()
-        else Modifier.fillMaxSize(0.92f).fluidViewerThumbnail(FluidViewerThumbnail(thumbnailKey(folder, item), namespace), shape)
+        else Modifier.fillMaxSize(0.92f)
+          .then(if (thumbnail != null) Modifier.fluidViewerThumbnail(thumbnail, shape) else Modifier)
           .shadow(1.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
       ItemThumbnail(item, sizePx, thumb)
       if (selecting && !item.isFolder) FluidSelectionMark(selected, Modifier.align(Alignment.BottomEnd).padding(4.dp),
@@ -820,18 +873,31 @@ private fun FileTile(
   }
 }
 
+/**
+ * **La riga di un file o di una cartella** nella vista «Elenco» dello sfoglia-file (F8.43, E-23: prima privata): una
+ * `FluidListRow` con la miniatura da 44 dp (o [FluidFileFolderGlyph]), il nome su due righe, «data · dimensione» sotto,
+ * la freccia per una cartella. Va dentro un `FluidListGroup`, come ogni riga. TalkBack e il tag delle prove come
+ * [FluidFileTile].
+ *
+ * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura; 0, di serie: il doppio di
+ *   [FluidFileBrowserDefaults.RowThumbnail], per lo schermo fitto.
+ * @param contextActions il menu della pressione lunga (quello di `FluidListRow`); null: nessuno.
+ */
 @Composable
-private fun FileRow(
+fun FluidFileRow(
   item: FluidFileItem,
-  folder: FluidFileFolderState,
-  namespace: dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace,
-  sizePx: Int,
-  strings: FluidFileBrowserStrings,
-  locale: Locale,
-  selecting: Boolean,
-  selected: Boolean,
+  modifier: Modifier = Modifier,
+  selecting: Boolean = false,
+  selected: Boolean = false,
+  thumbnail: FluidViewerThumbnail? = null,
+  thumbnailSizePx: Int = 0,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  contextActions: (() -> List<FluidContextAction>)? = null,
   onClick: () -> Unit,
 ) {
+  val locale = LocalConfiguration.current.locales[0]
+  val sizePx = if (thumbnailSizePx > 0) thumbnailSizePx
+    else with(LocalDensity.current) { (FluidFileBrowserDefaults.RowThumbnail * 2).roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Small)
   val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
   val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
@@ -839,7 +905,7 @@ private fun FileRow(
   FluidListRow(
     title = item.name,
     subtitle = listOfNotNull(date, size).joinToString(" · "),
-    modifier = Modifier.testTag(FluidFileBrowserTags.item(item.id)).semantics {
+    modifier = modifier.testTag(FluidFileBrowserTags.item(item.id)).semantics {
       contentDescription = description
       if (selecting && !item.isFolder) this.selected = selected
     },
@@ -852,14 +918,57 @@ private fun FileRow(
           Spacer(Modifier.size(12.dp))
         }
         val thumb = if (item.isFolder) Modifier.size(RowThumbnail)
-          else Modifier.size(RowThumbnail).fluidViewerThumbnail(FluidViewerThumbnail(thumbnailKey(folder, item), namespace), shape)
+          else Modifier.size(RowThumbnail)
+            .then(if (thumbnail != null) Modifier.fluidViewerThumbnail(thumbnail, shape) else Modifier)
             .clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-        ItemThumbnail(item, sizePx / 2, thumb)
+        ItemThumbnail(item, sizePx, thumb)
       }
     },
     disclosure = item.isFolder && !selecting,
+    contextActions = contextActions,
     onClick = onClick,
   )
+}
+
+/**
+ * **La riga «Caricamento» in fondo a una cartella a pagine** (F8.43, E-21): finché è in composizione (la lista pigra la
+ * prepara poco prima che arrivi in vista) chiede la pagina dopo **a ogni pagina che arriva**
+ * ([FluidFileFolderState.pagesRead]), anche a una fatta solo di elementi già visti; dopo un errore diventa «Riprova». Va
+ * in fondo alla lista, come item, finché la cartella non è completa:
+ * `if (items.isNotEmpty() && !folder.complete) item { FluidFileLoadMoreRow(folder) }`.
+ */
+@Composable
+fun FluidFileLoadMoreRow(
+  folder: FluidFileFolderState,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  modifier: Modifier = Modifier,
+) {
+  // E-21: legato alle pagine arrivate e non agli elementi. Una pagina di soli elementi già visti (un inventario riletto
+  // da capo) non cambia il conto degli elementi: legato a quello, l'effetto non ripartiva e la cartella restava a metà.
+  LaunchedEffect(folder, folder.pagesRead, folder.failure) { if (folder.failure == null) folder.loadMore() }
+  if (folder.failure != null) {
+    FluidEmptyState(strings.failedTitle, strings.failedDetail, strings.retry, folder::retry)
+  } else {
+    Text(strings.loading, modifier.fillMaxWidth().padding(vertical = 16.dp), textAlign = TextAlign.Center,
+      style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+  }
+}
+
+/**
+ * **La riga discreta di un elenco incompleto** (F8.43, E-24): «3 elementi non letti · Accesso negato», piccola e
+ * centrata, nell'inchiostro secondario, in fondo alla cartella. Lo sfoglia-file la mette da sé quando la sorgente lo dice
+ * ([FluidFilePage.unread]); un'app che compone le sue pagine la mette dove vuole.
+ */
+@Composable
+fun FluidFileUnreadNote(
+  unread: FluidFileUnread,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  modifier: Modifier = Modifier,
+) {
+  val text = listOfNotNull(strings.unread(unread.count), unread.reason?.takeIf { it.isNotBlank() }).joinToString(" · ")
+  Text(text, modifier.fillMaxWidth().testTag(FluidFileBrowserTags.Unread).padding(vertical = 12.dp),
+    textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
@@ -903,7 +1012,49 @@ private fun FileViewerPage(
   }
 }
 
-/** Il pannello info di un file: tipo, dimensione, data, posizione, e i dettagli letti dal visore o dalla famiglia. */
+/**
+ * **Le informazioni di un file o di una cartella** per il pannello «Informazioni» (F8.43, E-26): quelle che lo
+ * sfoglia-file dà al visore, ora pubbliche, per aprire lo stesso pannello **fuori dal visore** (da Sfoglia, dai Recenti)
+ * col foglio `FluidFileInfoSheet` di engine-ui. Tipo, dimensione (per una cartella quanti elementi ha), data di modifica
+ * e posizione; con un [document] già aperto dal visore anche i dettagli letti dalla famiglia (pagine, autore, …).
+ *
+ * ```
+ * var info by remember { mutableStateOf<FluidViewerInfo?>(null) }
+ * FluidFileTile(item, onLongClick = { info = fluidFileItemInfo(item, where = "Archivio › Foto") }) { … }
+ * FluidFileInfoSheet(info, onDismissRequest = { info = null })
+ * ```
+ *
+ * @param where dove sta l'elemento, già nelle parole dell'app («Su questo telefono › Download»); null: la riga non c'è.
+ */
+fun fluidFileItemInfo(
+  item: FluidFileItem,
+  where: String?,
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  locale: Locale = Locale.getDefault(),
+  document: FluidViewerDocument? = null,
+): FluidViewerInfo {
+  val kind = if (item.isFolder) strings.folder else strings.kindName(item.kind)
+  val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
+  val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
+  val file = FluidViewerInfoSection(strings.infoFile, listOfNotNull(
+    FluidViewerInfoRow(strings.infoKind, kind),
+    size?.let { FluidViewerInfoRow(strings.infoSize, it, if (item.isFolder) it else item.sizeBytes.toString()) },
+    date?.let { FluidViewerInfoRow(strings.infoModified, it) },
+    where?.let { FluidViewerInfoRow(strings.infoWhere, it) },
+  ))
+  val details = document?.details.orEmpty().groupBy { it.section ?: strings.infoDetails }.map { (title, rows) ->
+    FluidViewerInfoSection(title, rows.map { FluidViewerInfoRow(it.label, it.value) })
+  }
+  return FluidViewerInfo(
+    file = FluidFileInfo(item.name, item.mimeType, if (item.isFolder) null else item.sizeBytes,
+      modifiedAtMillis = item.modifiedAtMillis),
+    subtitle = where,
+    facts = listOfNotNull(kind, size, date),
+    sections = listOf(file) + details,
+  )
+}
+
+/** Il pannello info di un file del visore: [fluidFileItemInfo] con la posizione della cartella. */
 private fun fileInfo(
   item: FluidFileItem,
   document: FluidViewerDocument?,
@@ -911,25 +1062,8 @@ private fun fileInfo(
   strings: FluidFileBrowserStrings,
   locale: Locale,
 ): FluidViewerInfo {
-  val kind = strings.kindName(item.kind)
-  val size = item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
-  val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
   val where = if (folder.folder == null) folder.source.title else "${folder.source.title} › ${folder.name}"
-  val file = FluidViewerInfoSection(strings.infoFile, listOfNotNull(
-    FluidViewerInfoRow(strings.infoKind, kind),
-    size?.let { FluidViewerInfoRow(strings.infoSize, it, item.sizeBytes.toString()) },
-    date?.let { FluidViewerInfoRow(strings.infoModified, it) },
-    FluidViewerInfoRow(strings.infoWhere, where),
-  ))
-  val details = document?.details.orEmpty().groupBy { it.section ?: strings.infoDetails }.map { (title, rows) ->
-    FluidViewerInfoSection(title, rows.map { FluidViewerInfoRow(it.label, it.value) })
-  }
-  return FluidViewerInfo(
-    file = FluidFileInfo(item.name, item.mimeType, item.sizeBytes, modifiedAtMillis = item.modifiedAtMillis),
-    subtitle = where,
-    facts = listOfNotNull(kind, size, date),
-    sections = listOf(file) + details,
-  )
+  return fluidFileItemInfo(item, where, strings, locale, document)
 }
 
 /**
@@ -983,14 +1117,8 @@ private fun folderRoute(source: String, folder: String?, name: String) =
 private fun viewerRoute(source: String, folder: String?, index: Int) =
   "fluid-files/file/${Uri.encode(source)}/${Uri.encode(folder ?: RootFolder)}/$index"
 
-/**
- * La tessera della griglia: almeno 112 dp, come le icone di File sull'iPhone (tre colonne a 390 pt di larghezza, viste
- * nelle schermate di iOS 26; a occhio, 25 novembre 2026). Sul tablet le colonne crescono fino a otto.
- */
-private val GridCellWidth: Dp = 112.dp
-private val GridSpacing: Dp = 12.dp
-/** La miniatura di una riga dell'elenco: 44 dp, il bersaglio di Apple. A occhio, 25 novembre 2026. */
-private val RowThumbnail: Dp = 44.dp
+private val GridSpacing: Dp = FluidFileBrowserDefaults.GridSpacing
+private val RowThumbnail: Dp = FluidFileBrowserDefaults.RowThumbnail
 /** Da quanti elementi compare lo scorrimento rapido. */
 private const val FastScrollFrom = 60
 

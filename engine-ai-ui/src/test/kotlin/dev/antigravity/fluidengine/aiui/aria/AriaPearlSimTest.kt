@@ -795,4 +795,33 @@ class AriaPearlSimTest {
     /** Quanta parte del quadrato può cambiare in un fotogramma a 120 Hz. */
     const val MaxShapeChange = 0.07f
   }
+
+  @Test
+  fun `F9p16d - il tuffo a richiesta - la piccola si tuffa nella grande e riesce, poi la Perla si ferma`() {
+    // Il logo toccato in «Chiedi ad Aria» (una chat nuova): la posa breve del riposo, chiesta da fuori invece che al suo
+    // turno. Lontano dal gesto del turno (che cade fra 5 e 6,5 s), per vedere solo questo.
+    for (size in sizes) {
+      val s = sim(FluidAriaState.Idle, size)
+      s.run(0.3f)
+      fun gap(): Float = kotlin.math.hypot(s.p[AriaChannels + AriaX] - s.p[AriaX], s.p[AriaChannels + AriaY] - s.p[AriaY])
+      val rest = gap()
+      assertFalse(s.cueing)
+      s.cue()
+      assertTrue(s.cueing)
+      var least = rest
+      // Il mezzo secondo e un fotogramma: a passi da 1/120 s la somma resta un soffio sotto 0,5.
+      s.run(AriaPearlSim.CueSeconds + 1f / 60f) { least = minOf(least, gap()) }
+      assertFalse("$size: il tuffo dura mezzo secondo", s.cueing)
+      assertTrue("$size: la piccola si tuffa verso la grande ($rest -> $least)", least < rest - 0.25f)
+      s.run(1.5f)
+      assertEquals("$size: e torna al suo posto", rest, gap(), 0.03f)
+      if (size != AriaPearlSize.Large) assertTrue("$size: poi la Perla si ferma (non chiede fotogrammi)", s.settled())
+    }
+    // Ferma (non è la prima della pagina, o «Riduci movimento») il tuffo non c'è.
+    val still = sim(FluidAriaState.Idle, AriaPearlSize.Small, still = true)
+    val before = still.p.copyOf()
+    still.cue()
+    still.run(0.5f)
+    assertTrue("ferma non si tuffa", before.indices.all { abs(before[it] - still.p[it]) < 0.001f })
+  }
 }

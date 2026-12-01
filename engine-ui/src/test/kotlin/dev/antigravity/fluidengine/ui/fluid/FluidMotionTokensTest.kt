@@ -123,6 +123,20 @@ class FluidMotionTokensTest {
     assertEquals(2, FluidMotion.TabPuckPageFrames)
   }
 
+  @Test
+  fun `the tab switch holds the lens 180 ms and dissolves the page in 90 (M5c, Apple Music)`() {
+    assertEquals(180, FluidMotion.TabSwitchHoldMillis)
+    assertEquals(90, FluidMotion.TabSwitchDissolveMillis)
+    // I fotogrammi di Apple Music f632–f635 (la dissolvenza partita a ~181 ms): 0,49, 0,80, 0,94, 0,98.
+    val measured = listOf(200.0 to 0.49f, 217.0 to 0.80f, 233.0 to 0.94f, 250.0 to 0.98f)
+    for ((ms, light) in measured) {
+      val t = ((ms - 181.0) / FluidMotion.TabSwitchDissolveMillis).toFloat()
+      assertEquals("a $ms ms", light, FluidMotion.TabSwitchDissolve.transform(t), 0.04f)
+    }
+    assertEquals(0f, FluidMotion.TabSwitchDissolve.transform(0f), 0f)
+    assertEquals(1f, FluidMotion.TabSwitchDissolve.transform(1f), 0f)
+  }
+
   // --- Foglio e pop-up ---------------------------------------------------------------------------
 
   @Test

@@ -515,7 +515,7 @@ class FluidAskAriaLogicTest {
     val italian = FluidAskAriaStrings()
     val english = FluidAskAriaStrings.english()
     val words = FluidAskAriaStrings::class.java.declaredFields.filter { it.type == String::class.java }
-    assertEquals("ventuno parole", 21, words.size)
+    assertEquals("ventidue parole (F9.16d: «Nuova chat»)", 22, words.size)
     for (word in words) {
       word.isAccessible = true
       val it = word.get(italian) as String
@@ -525,5 +525,70 @@ class FluidAskAriaLogicTest {
     }
     // Le frasi di stato della Perla seguono la lingua della superficie.
     assertNotEquals(italian.mark.describe(FluidAriaState.Thinking), english.mark.describe(FluidAriaState.Thinking))
+  }
+
+  // ---- F9.16d · il logo, la risposta che si espande -------------------------------------------------------------------
+
+  @Test fun `F9p16d - il logo comincia una chat nuova e la domanda di prima non torna`() {
+    val aria = state(FluidAskAriaStage.Field)
+    aria.sync(null)
+    val done = turn(FluidAriaState.Done, "Perché vale.")
+    aria.sync(done)
+    assertEquals(FluidAskAriaStage.Open, aria.stage)
+    assertEquals("dà la domanda di prima, che l'app dimentica", done, aria.newChat())
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+    assertTrue("il campo è pronto, con la tastiera", aria.keyboard)
+    assertEquals(null, aria.turn)
+    assertEquals("la Perla fa il suo tuffo", 1, aria.cues)
+    assertEquals("e sta sopra il campo", AskAriaMarkPlace.Pill, aria.targetPlace)
+    // L'app è lenta a dimenticarla: un suo aggiornamento tardivo non la rimette.
+    aria.sync(done)
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+    assertEquals(null, aria.turn)
+    aria.sync(null)
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+    // Un invio che aspetta l'app si chiude: una sua risposta tardiva non conta.
+    val request = aria.ask("Ciao")
+    assertEquals(FluidAskAriaStage.Working, aria.stage)
+    aria.newChat()
+    assertEquals(null, aria.pending)
+    aria.sync(FluidAskAriaTurn(request.id, "Ciao", FluidAriaState.Thinking))
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+    assertEquals(null, aria.turn)
+    // A campo vuoto non c'è niente da azzerare: il tuffo sì, e il campo resta.
+    assertEquals(null, aria.newChat())
+    assertEquals(FluidAskAriaStage.Field, aria.stage)
+    assertEquals(3, aria.cues)
+    // Chiusa, o spenta, non fa niente.
+    val closed = state()
+    assertEquals(null, closed.newChat())
+    assertEquals(0, closed.cues)
+  }
+
+  @Test fun `F9p16d - la risposta che si espande entra e quella che torna dopo una rotazione no`() {
+    val aria = state(FluidAskAriaStage.Field)
+    aria.sync(null)
+    aria.sync(turn(FluidAriaState.Done, "Perché vale."))
+    assertFalse("arrivata dal vivo è già entrata", aria.arrive)
+    aria.brief()
+    aria.expand()
+    assertTrue("dalle due righe entra carattere per carattere", aria.arrive)
+    aria.arrive = false
+    aria.onPageInteraction()
+    aria.onHome()
+    assertEquals(FluidAskAriaStage.Open, aria.stage)
+    assertTrue("riaperta dalla goccia, anche", aria.arrive)
+    // Ricreata: lo stadio salvato torna e la risposta ricollegata non riparte.
+    val restored = state(FluidAskAriaStage.Open)
+    restored.sync(turn(FluidAriaState.Done, "Perché vale."))
+    assertEquals(FluidAskAriaStage.Open, restored.stage)
+    assertFalse(restored.arrive)
+    // Mentre scrive non serve: il testo arriva da sé, carattere per carattere.
+    val writing = state()
+    writing.sync(null)
+    writing.sync(turn(FluidAriaState.Answering, "Perché"))
+    writing.onHome()
+    assertEquals(FluidAskAriaStage.Open, writing.stage)
+    assertFalse(writing.arrive)
   }
 }

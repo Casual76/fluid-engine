@@ -262,7 +262,8 @@ class FluidAskAriaUiTest {
       compose.onNodeWithTag(FluidAskAriaTags.Home).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
     assertEquals("Chiedi ad Aria", homeAction())
     open()
-    assertEquals("con Aria scesa il tocco la rimanda su, e TalkBack lo dice", "Rimanda Aria al suo posto", homeAction())
+    // F9.16d: con Aria scesa il tasto sfuma (Alessio dal tablet: un tasto vuoto col puntino) e TalkBack non lo trova.
+    assertEquals("con Aria scesa il tasto non ha un'azione", null, homeAction())
   }
 
   @Test fun `aperta il campo sta a 8 dp dal fondo ed è una capsula da 52`() {
@@ -873,9 +874,10 @@ class FluidAskAriaUiTest {
     // Review di Aria (Opus 3): senza la frase era un pulsante senza nome.
     content()
     open()
-    val idle = compose.onNodeWithTag(FluidAskAriaTags.Pill).fetchSemanticsNode().config
+    // F9.16d: senza la frase la goccia è il logo, col nome di Aria; il tocco comincia una chat nuova.
+    val idle = compose.onNodeWithTag(FluidAskAriaTags.Logo).fetchSemanticsNode().config
     assertEquals("a riposo dice chi è", "Aria", idle.getOrNull(SemanticsProperties.ContentDescription)?.first())
-    assertEquals("Rimanda Aria al suo posto", idle.getOrNull(SemanticsActions.OnClick)?.label)
+    assertEquals("Nuova chat", idle.getOrNull(SemanticsActions.OnClick)?.label)
     // Con la frase accanto il nome è la frase: non si sente due volte.
     set(tools())
     val working = compose.onNodeWithTag(FluidAskAriaTags.Pill).fetchSemanticsNode().config
@@ -1090,7 +1092,7 @@ class FluidAskAriaUiTest {
     assertDp(52f, bounds(FluidAskAriaTags.Glass).height, "e il campo a una riga")
     assertDp(208f, screen().bottom - bounds(FluidAskAriaTags.Glass).bottom, "a 8 dp dalla tastiera")
     assertEquals("la goccia in orizzontale dice che c'è una risposta", "Aria: risposta pronta",
-      compose.onNodeWithTag(FluidAskAriaTags.Pill).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.first())
+      compose.onNodeWithTag(FluidAskAriaTags.Logo).fetchSemanticsNode().config.getOrNull(SemanticsProperties.ContentDescription)?.first())
     // Giù la tastiera, il posto torna: la risposta riappare nel vetro del campo e la Perla torna in testa.
     insets(imeDp = 0)
     advance(900)
@@ -1578,5 +1580,122 @@ class FluidAskAriaUiTest {
     assertDp(52f, glass.height, "il campo a una riga")
     assertDp(8f, screen().bottom - glass.bottom, "a 8 dp dal fondo")
     assertEquals(1, marks())
+  }
+
+  // ---- F9.16d · quello che Alessio ha visto col dito sul Tab S9 (R13) ----------------------------------------------------
+
+  /** Il dito che scorre la pagina verso l'alto, piano, partendo da [fromDp]: uno scorrimento vero, non un tocco. */
+  private fun scrollPage(fromDp: Float, byDp: Float = 120f) {
+    val finger = compose.onNodeWithTag("pagina")
+    finger.performTouchInput { down(Offset(width / 2f, fromDp * px)) }
+    advance(16)
+    repeat(12) {
+      finger.performTouchInput { moveBy(Offset(0f, -byDp / 12f * px), 16) }
+      advance(16)
+    }
+    finger.performTouchInput { up() }
+    advance(900)
+  }
+
+  /** Un tocco dove sta la Perla: il logo di Aria, così come si vede. */
+  private fun tapLogo() {
+    val at = mark()!!
+    compose.onNode(androidx.compose.ui.test.isRoot()).performTouchInput { down(at); up() }
+    advance(900)
+  }
+
+  @Test fun `F9p16d - scorrere la pagina non rimpicciolisce la chat e toccarla sì`() {
+    // Scelta di Alessio dal tablet (R13): rimpicciolita la chat, scorrere la pagina non la riporta alla goccia; resta
+    // aperta in basso. Gli altri modi di rientrare restano: il tocco sulla pagina, il gesto «trascina giù», l'indietro.
+    content()
+    open()
+    ask()
+    set(done())
+    compose.onNodeWithTag(FluidAskAriaTags.Reduce).performClick()
+    advance(900)
+    assertEquals(FluidAskAriaStage.Brief, state.stage)
+    scrollPage(fromDp = 300f)
+    assertEquals("scorsa la pagina, la chat resta in due righe", FluidAskAriaStage.Brief, state.stage)
+    assertTrue(exists(FluidAskAriaTags.Brief))
+    // Anche con la risposta aperta e col campo.
+    act { expand() }
+    scrollPage(fromDp = 160f)
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    // Toccarla sì.
+    compose.onNodeWithTag("pagina").performTouchInput { down(Offset(40f, 120f * px)); up() }
+    advance(1200)
+    assertEquals(FluidAskAriaStage.Closed, state.stage)
+  }
+
+  @Test fun `F9p16d - indietro chiude tutto anche dalle due righe`() {
+    content()
+    open()
+    ask()
+    set(done())
+    compose.onNodeWithTag(FluidAskAriaTags.Reduce).performClick()
+    advance(900)
+    scrollPage(fromDp = 300f)
+    compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+    advance(1200)
+    assertEquals(FluidAskAriaStage.Closed, state.stage)
+    assertTrue("la Perla è tornata al suo posto", bounds(FluidAskAriaTags.Home).contains(mark()!!))
+  }
+
+  @Test fun `F9p16d - toccare il logo in testa alla risposta comincia una chat nuova`() {
+    content()
+    open()
+    ask()
+    set(done())
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    val before = closes
+    tapLogo()
+    assertEquals("la Perla fa il suo tuffo", 1, state.cues)
+    assertEquals("l'app dimentica la domanda (la X, se l'app non ha un modo suo)", before + 1, closes)
+    assertEquals("resta il campo", FluidAskAriaStage.Field, state.stage)
+    assertTrue("pronto: la tastiera sale", state.keyboard)
+    assertFalse(exists(FluidAskAriaTags.Answer))
+    assertTrue("i suggerimenti sono tornati", exists(FluidAskAriaTags.suggestion(0)))
+    assertEquals(1, marks())
+  }
+
+  @Test fun `F9p16d - mentre lavora la goccia apre i passaggi e il logo in testa ferma la domanda e comincia da capo`() {
+    content()
+    open()
+    ask()
+    set(tools())
+    assertEquals(FluidAskAriaStage.Working, state.stage)
+    // Mentre lavora la goccia, Perla compresa, è il tasto dei passaggi (la scelta 6): un tocco appena mandata la domanda,
+    // con la pillola ancora stretta, non la ferma.
+    assertFalse("nella goccia che lavora il logo non è un tasto suo", exists(FluidAskAriaTags.Logo))
+    tapLogo()
+    assertEquals(FluidAskAriaStage.Open, state.stage)
+    assertTrue("i passaggi svolti", state.pose.steps)
+    assertTrue("la domanda c'è ancora", turn != null)
+    // In testa ai passaggi il logo comincia una chat nuova, e ferma la domanda.
+    tapLogo()
+    assertEquals(FluidAskAriaStage.Field, state.stage)
+    assertEquals("la domanda non c'è più", null, turn)
+    assertFalse(exists(FluidAskAriaTags.Status))
+  }
+
+  @Test fun `F9p16d - a campo aperto il logo sopra il campo non rimanda Aria al suo posto`() {
+    content()
+    open()
+    tapLogo()
+    assertEquals(FluidAskAriaStage.Field, state.stage)
+    assertTrue(exists(FluidAskAriaTags.suggestion(0)))
+  }
+
+  @Test fun `F9p16d - con Aria aperta il tasto della goccia non resta vuoto col puntino`() {
+    content()
+    open()
+    val home = compose.onNodeWithTag(FluidAskAriaTags.Home).fetchSemanticsNode().config
+    assertEquals("nessuna azione per un tasto che non si vede", null, home.getOrNull(SemanticsActions.OnClick)?.label)
+    assertTrue("TalkBack non lo trova", home.contains(SemanticsProperties.HideFromAccessibility))
+    // Rientrata Aria il tasto torna, con la Perla dentro e la sua azione.
+    compose.onNodeWithTag("pagina").performTouchInput { down(Offset(40f, 300f)); up() }
+    advance(1200)
+    assertEquals("Chiedi ad Aria", homeAction())
+    assertFalse(compose.onNodeWithTag(FluidAskAriaTags.Home).fetchSemanticsNode().config.contains(SemanticsProperties.HideFromAccessibility))
   }
 }

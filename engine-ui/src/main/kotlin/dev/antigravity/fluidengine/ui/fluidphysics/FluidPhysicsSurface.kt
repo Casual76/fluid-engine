@@ -305,7 +305,10 @@ internal fun Modifier.fluidPhysicsSurfaceInked(
     val screenDensity = LocalDensity.current.density
     val view = LocalView.current
     // La famiglia dei gruppi e della goccia si scalda quando una superficie che viaggia entra in scena.
-    remember(view) { GlassWarmUp.request(GlassWarmFamily.Group, view) }
+    DisposableEffect(view) {
+      GlassWarmUp.request(GlassWarmFamily.Group, view)
+      onDispose {}
+    }
     val published = exports?.layerBackdrop
     if (published != null) {
       // Come una lastra `Liquid`: chi campiona questo materiale da un nodo fratello sta su questo pannello.

@@ -198,10 +198,7 @@ internal fun rememberLiveNow(key: Any?, nextChange: (Long) -> Long): Long {
 
 /** La lingua della configurazione, quella che l'app mostra. */
 @Composable
-internal fun currentLocale(): Locale {
-  val locales = LocalConfiguration.current.locales
-  return if (locales.isEmpty) Locale.getDefault() else locales[0]
-}
+internal fun currentLocale(): Locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
 
 /**
  * Un tempo relativo che **si aggiorna da solo**, al passo giusto: «ora», «2 min fa», «tra 3 giorni» (F8.1,

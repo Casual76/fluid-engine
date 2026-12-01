@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -180,7 +179,7 @@ fun FluidUnknownPreset(
   val image = file.icon ?: details?.thumbnail
   val accent = viewerAccent(details?.copy(thumbnail = image) ?: FluidViewerInfo(info, thumbnail = image), colors.primary)
   val dark = GlassDefaults.isDarkSurface()
-  val locale = LocalConfiguration.current.locales.get(0) ?: Locale.getDefault()
+  val locale = currentLocale()
   val displayFile = details?.file ?: info
   val today = if (displayFile.modifiedAtMillis != null) rememberCurrentDate() else null
   val apk = viewerIsApk(info)

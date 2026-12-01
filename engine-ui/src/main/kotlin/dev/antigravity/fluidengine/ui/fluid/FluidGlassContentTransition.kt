@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LocalContentColor
@@ -1082,7 +1083,7 @@ internal fun glassContentBlurMix(sigmaPx: Float, floorPx: Float = GlassContentBl
  * layer in piu'; costa il secondo ramo solo negli ultimi fotogrammi della messa a fuoco. Null quando non c'e' niente da
  * sfocare.
  *
- * Serve Android 12 (API 31), come ogni `RenderEffect`: chi chiama lo controlla gia'.
+ * Sotto Android 12 (API 31) restituisce null: il sistema non può applicare `RenderEffect`.
  */
 internal fun glassContentBlurEffect(
   sigmaXPx: Float,
@@ -1091,6 +1092,7 @@ internal fun glassContentBlurEffect(
   radiusOf: (Float) -> Float = ::glassContentBlurRadiusPx,
   tileMode: TileMode = TileMode.Decal,
 ): RenderEffect? {
+  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
   val sigma = max(sigmaXPx, sigmaYPx)
   val weight = glassContentBlurMix(sigma, floorPx)
   if (weight < GlassContentBlurMixOff) return null
@@ -1108,8 +1110,8 @@ internal fun glassContentBlurEffect(
 }
 
 /** `PLUS` di (sfocato x [weight]) e (nitido x (1 - [weight])) sullo stesso contenuto. Vedi [glassContentBlurEffect]. */
+@RequiresApi(Build.VERSION_CODES.S)
 private fun glassMixedBlur(rx: Float, ry: Float, weight: Float, tileMode: TileMode): RenderEffect {
-  check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
   val blurred = android.graphics.RenderEffect.createBlurEffect(rx, ry, tileMode.toAndroidTileMode())
   val blurredPart = android.graphics.RenderEffect.createColorFilterEffect(glassAlphaScale(weight), blurred)
   val sharpPart = android.graphics.RenderEffect.createColorFilterEffect(glassAlphaScale(1f - weight))

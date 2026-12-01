@@ -60,12 +60,10 @@ enum class FluidRichTextChangeSource {
  * confrontare documenti; [document] e' immutabile e si legge in O(1). [lastChangeSource] dice chi ha
  * fatto l'ultima modifica. Il salvataggio vero (una bozza su disco) e' dell'app: lo stato salvato da
  * Android (`rememberSaveable`) serve a ricreare la schermata, non e' una garanzia contro la perdita di
- * testo, e per un documento oltre [MaxSavedLength] caratteri, o il cui valore salvato (testo, tratti
- * con formato, indirizzi dei link, stili dei paragrafi, selezione) scritto in un `Parcel` supererebbe un
- * tetto di 256 KB, **non** salva il documento (un `Bundle` troppo grande fa cadere l'app: molti link
- * lunghi pesano molto anche in poco testo): in quel caso l'app lo riapre dalla sua bozza, e per questo la
- * bozza resta compito dell'app. Il tetto e' un limite superiore: cio' che il `Saver` restituisce non
- * pesa mai di piu', in un `Parcel`. Sotto i due tetti si ripristina tutto, come prima.
+ * testo. Il valore che il `Saver` restituisce, scritto in un `Parcel` con `writeValue`, pesa al massimo
+ * 256 KB. Se lo stato completo supera il tetto, il foglio del link con le sue bozze viene escluso per
+ * primo, poi lo stile in sospeso. Se il documento da solo supera il tetto in byte o [MaxSavedLength]
+ * caratteri, l'app lo riapre dalla sua bozza su disco.
  *
  * **Modificarlo dal codice.** [setDocument], [replace], [insert], [replaceSelection] (una firma, il
  * risultato di un assistente), i comandi della barra ([toggle], [toggleList], [toggleQuote],
@@ -142,7 +140,7 @@ class FluidRichTextState(
 
   /**
    * Il testo e l'indirizzo che si stanno scrivendo nel foglio del link. Stanno qui e non nel foglio perche'
-   * resistano alla rotazione con lui (il [Saver] li porta).
+   * resistano alla rotazione con lui quando il [Saver] ha spazio per il foglio.
    */
   internal var linkDraftText: String by mutableStateOf("")
   internal var linkDraftAddress: String by mutableStateOf("")
@@ -576,35 +574,40 @@ class FluidRichTextState(
 
     /**
      * Salva documento, selezione, «Aa», lo stile in sospeso e il foglio del link aperto (con le sue bozze) in
-     * tipi che un `Bundle` accetta. Non la cronologia.
+     * tipi che un `Bundle` accetta. Se manca spazio, il salvataggio privilegia il documento e poi lo
+     * stile in sospeso. La cronologia resta in memoria.
      */
     val Saver: Saver<FluidRichTextState, Any> = Saver(
       save = { state ->
         val doc = state.document
-        if (doc.text.length > MaxSavedLength) {
-          null
-        } else {
-          val links = linksOf(doc)
-          if (savedSizeEstimate(doc, links) > MaxSavedBytes) {
-            // Troppi link, troppi tratti: il valore qui sotto, in un Parcel, supererebbe il tetto. Non si
-            // salva il documento (vedi la nota sul salvataggio in FluidRichTextState), come per un testo
-            // troppo lungo.
-            null
-          } else {
-            arrayListOf(
-              doc.text,
-              encodeRuns(doc),
-              ArrayList(links),
-              encodeParagraphs(doc),
-              state.selection.start,
-              state.selection.end,
-              state.isFormattingRequested,
-              SavedParagraphsVersion,
-              savePending(state.pending),
-              saveLinkSheet(state),
-            )
-          }
+        if (doc.text.length > MaxSavedLength) return@Saver null
+
+        val links = linksOf(doc)
+        var pending = savePending(state.pending)
+        var linkSheet = saveLinkSheet(state)
+        var size = savedSizeEstimate(doc, links, pending, linkSheet)
+        if (size > MaxSavedBytes) {
+          size -= savedFieldsBytes(linkSheet)
+          linkSheet = arrayListOf()
         }
+        if (size > MaxSavedBytes) {
+          size -= savedFieldsBytes(pending)
+          pending = arrayListOf()
+        }
+        if (size > MaxSavedBytes) return@Saver null
+
+        arrayListOf(
+          doc.text,
+          encodeRuns(doc),
+          ArrayList(links),
+          encodeParagraphs(doc),
+          state.selection.start,
+          state.selection.end,
+          state.isFormattingRequested,
+          SavedParagraphsVersion,
+          pending,
+          linkSheet,
+        )
       },
       restore = { saved ->
         runCatching {
@@ -625,9 +628,10 @@ class FluidRichTextState(
 
     /**
      * Il tetto, in byte, del valore che [Saver] restituisce, scritto in un `Parcel` con `writeValue`:
-     * un valore salvato non pesa mai di piu', e un documento che lo supererebbe non viene salvato. Sta
-     * ben sotto il limite di una transazione Binder (circa 1 MB, condiviso da tutto lo stato della
-     * schermata): un documento con molti link lunghi sta in poco testo ma pesa molto, e `MaxSavedLength`
+     * un valore salvato non pesa mai di piu'. Per far spazio al documento si escludono prima il foglio
+     * del link e poi lo stile in sospeso. Il tetto sta ben sotto il limite di una transazione Binder
+     * (circa 1 MB, condiviso da tutto lo stato della schermata): un documento con molti link lunghi sta
+     * in poco testo ma pesa molto, e `MaxSavedLength`
      * da solo non lo vede. Il tetto conta solo quel valore: la chiave e la lista in cui `rememberSaveable`
      * lo avvolge, e lo stato del resto della schermata, stanno fuori.
      */
@@ -641,23 +645,23 @@ class FluidRichTextState(
     private const val SavedMarginBytes: Long = 64
 
     /**
-     * La parte del valore salvato che non dipende dal documento, in byte: la lista esterna (12), le
-     * intestazioni dei due `IntArray` (8 l'una), la lista dei link (12) e i quattro valori in coda,
-     * cioe' i due capi della selezione, «Aa» e la versione del formato (8 l'uno). Le intestazioni delle
-     * stringhe stanno in [parcelStringBytes].
+     * La parte fissa del valore salvato: quattro intestazioni di lista (12 byte l'una), due
+     * intestazioni di `IntArray` (8 l'una), i due capi della selezione, «Aa» e la versione del
+     * formato (8 l'uno). Le due liste dello stato opzionale tengono l'intestazione anche da vuote.
      */
-    private const val SavedFixedBytes: Long = 12 + 8 + 8 + 12 + 4 * 8
+    private const val SavedFixedBytes: Long = 4 * 12 + 2 * 8 + 4 * 8
 
     /**
      * Una stringa di [length] caratteri scritta con `Parcel.writeValue`: il tipo (4 byte), la lunghezza
      * (4), poi i caratteri in UTF-16 (2 byte per `Char`: un'emoji fuori dal BMP sono due `Char`, e
      * `String.length` li conta gia' cosi') con il terminatore, allineati a 4 byte.
      */
-    private fun parcelStringBytes(length: Int): Long = 8L + (2L * (length + 1) + 3L) / 4L * 4L
+    private fun parcelStringBytes(length: Int): Long = 8L + (2L * (length + 1L) + 3L) / 4L * 4L
 
     /**
-     * Un limite superiore, in byte, della dimensione del valore che [Saver] restituisce per [doc], scritto
-     * in un `Parcel` con `writeValue`. [links] sono gli indirizzi distinti del documento ([linksOf]).
+     * Un limite superiore, in byte, per la forma che [Saver] scrive in un `Parcel` con `writeValue`.
+     * [links] sono gli indirizzi distinti del documento ([linksOf]). [pending] e [linkSheet] sono le
+     * liste gia' codificate da [savePending] e [saveLinkSheet], vuote se la relativa voce e' assente.
      *
      * Il conto segue la codifica vera del `Parcel`, voce per voce (ogni `writeValue` comincia con un
      * `Int` che dice il tipo; un `Int` sono 4 byte):
@@ -672,18 +676,35 @@ class FluidRichTextState(
      * | gli stili dei paragrafi, un `IntArray` di un `Int` per paragrafo | `8 + 4 * paragrafi` |
      * | i due capi della selezione e la versione del formato, tre `Int`: tipo e valore | `3 * 8` |
      * | «Aa», un booleano: tipo e un `Int` | 8 |
+     * | stile in sospeso: lista, piu' due `Int` e la stringa del link se lo stile c'e' | `12 + (2 * 8 + stringa(link))` |
+     * | foglio del link: lista, piu' due `Int`, un booleano e quattro stringhe se aperto | `12 + (3 * 8 + somma delle 4 stringhe)` |
      *
-     * `pad4` arrotonda al multiplo di 4 successivo. In tutto `72 + stringa(testo) + 8 * tratti +
-     * 4 * paragrafi + somma di stringa(indirizzo)`, piu' [SavedMarginBytes] di margine. Con un `Parcel`
-     * vero (API 37) la differenza fra la stima e la dimensione misurata e' esattamente il margine; prima
-     * di Android 13 le due liste non scrivono la loro lunghezza in byte, e la differenza e' di 8 byte in
-     * piu'. La prova che lo misura sul dispositivo e' `FluidRichTextSavedParcelTest` (nella galleria).
+     * `pad4` arrotonda al multiplo di 4 successivo. Si sommano 96 byte fissi, le parti variabili
+     * (testo, tratti, paragrafi, indirizzi distinti e contenuto delle due liste opzionali) e
+     * [SavedMarginBytes] di margine. Il link assente nello stile in sospeso e' una stringa vuota
+     * quando lo stile c'e'. Da Android 13 la differenza fra stima e dimensione vera e' il margine.
+     * Prima le quattro liste scrivono 4 byte in meno ciascuna. La prova in galleria e'
+     * `FluidRichTextSavedParcelTest`.
      */
-    internal fun savedSizeEstimate(doc: FluidRichTextDocument, links: List<String>): Long {
+    internal fun savedSizeEstimate(
+      doc: FluidRichTextDocument,
+      links: List<String>,
+      pending: List<Any> = emptyList(),
+      linkSheet: List<Any> = emptyList(),
+    ): Long {
       var size = SavedFixedBytes + SavedMarginBytes + parcelStringBytes(doc.text.length)
       size += 8L * doc.runs.size + 4L * doc.paragraphCount
       for (link in links) size += parcelStringBytes(link.length)
-      return size
+      return size + savedFieldsBytes(pending) + savedFieldsBytes(linkSheet)
+    }
+
+    /** Le intestazioni delle liste sono gia' in [SavedFixedBytes]. */
+    private fun savedFieldsBytes(fields: List<Any>): Long = fields.sumOf { field ->
+      when (field) {
+        is Int, is Boolean -> 8L
+        is String -> parcelStringBytes(field.length)
+        else -> error("Tipo non previsto nello stato dell'editor: ${field.javaClass}")
+      }
     }
 
     // Lo stile scelto col cursore fermo: posizione, i tre interruttori, il link ("" se non c'e').

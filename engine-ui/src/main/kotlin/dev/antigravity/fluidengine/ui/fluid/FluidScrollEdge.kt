@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -264,7 +265,10 @@ internal fun FluidScrollEdgeStrip(
   // Il programma della striscia è il più caro a freddo (43–51 ms sul Tab S9): si scalda fuori schermo quando la prima
   // striscia entra in composizione, come fanno lastre e gruppi (`GlassWarmUp`), non al primo scorrimento.
   val view = LocalView.current
-  remember(view) { GlassWarmUp.request(GlassWarmFamily.ScrollEdge, view) }
+  DisposableEffect(view) {
+    GlassWarmUp.request(GlassWarmFamily.ScrollEdge, view)
+    onDispose {}
+  }
   // F7.4, leva 9: la metà risoluzione cambia la resa ed è spenta di serie (`GlassFieldLevers.edgeHalf`, scelta di
   // Alessio). L'altezza del componente resta quella della risoluzione piena: chi lo posa non vede differenze.
   val scale = if (GlassFieldLevers.edgeHalf) GlassScrollEdgeHalfScale else GlassScrollEdgeCaptureScale

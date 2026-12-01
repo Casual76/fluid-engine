@@ -8,14 +8,14 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 182 |
 | [Barre di navigazione e di azione](barre.md) | 22 | 306 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 60 | 538 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 61 | 546 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
 | [Controlli](controlli.md) | 29 | 367 |
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 18 | 131 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 69 |
-| [Pressione, gesto e movimento](movimento.md) | 8 | 215 |
+| [Pressione, gesto e movimento](movimento.md) | 8 | 218 |
 | [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 107 |
 | [Tema, forma, tipo](tema.md) | 11 | 151 |
@@ -52,7 +52,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-people](people.md) | 22 | 439 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 5 | 63 |
-| [engine-files](files.md) | 6 | 82 |
+| [engine-files](files.md) | 6 | 101 |
 | [engine-audio](audio.md) | 4 | 43 |
 | [engine-playback](playback.md) | 3 | 42 |
 | [engine-transcript](transcript.md) | 2 | 27 |
@@ -69,7 +69,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai-bridge](ai-bridge.md) | 20 | 366 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 158 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
-| [engine-ai-ui](ai-ui.md) | 46 | 447 |
+| [engine-ai-ui](ai-ui.md) | 46 | 448 |
 
 Le icone fanno eccezione: in [icone.md](icone.md) il set è una tabella con una riga per icona (il nome, quello di Material Symbols, la variante piena), non una riga per dichiarazione.
 

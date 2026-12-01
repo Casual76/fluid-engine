@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.aiui.aria
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -147,6 +148,8 @@ data class FluidAskAriaStrings(
   /** F9.17 · Che cosa fa il tocco sulla goccia spenta ([FluidAskAriaUnavailable]), per TalkBack. */
   val showWhy: String = "Mostra perché",
   val hideWhy: String = "Nascondi il motivo",
+  /** F9.16d · Che cosa fa il tocco sul logo di Aria sopra il campo o in testa alla risposta, per TalkBack. */
+  val newChat: String = "Nuova chat",
 ) {
   companion object {
     fun english(): FluidAskAriaStrings = FluidAskAriaStrings(
@@ -172,6 +175,7 @@ data class FluidAskAriaStrings(
       mark = FluidAriaStrings.english(),
       showWhy = "Show why",
       hideWhy = "Hide the reason",
+      newChat = "New chat",
     )
   }
 }
@@ -279,6 +283,9 @@ object FluidAskAriaTags {
   /** F9.17 · La riga del perché Aria non si può chiamare, e il suo tasto. */
   const val Unavailable: String = "ask-aria-unavailable"
   const val UnavailableAction: String = "ask-aria-unavailable-action"
+
+  /** F9.16d · Il logo di Aria sopra il campo o in testa alla risposta: un tocco comincia una chat nuova. */
+  const val Logo: String = "ask-aria-logo"
   fun suggestion(index: Int): String = "ask-aria-suggestion-$index"
 }
 
@@ -308,7 +315,10 @@ internal fun fluidAskAriaOnHome(pose: AskAriaPose, turn: FluidAskAriaTurn?): Ask
   else -> AskAriaPose(FluidAskAriaStage.Field, keyboard = true)
 }
 
-/** La pagina toccata o scorsa: tutto rientra nella goccia, niente si ferma. Pura. */
+/**
+ * La pagina toccata: tutto rientra nella goccia, niente si ferma. Pura. Scorrerla no (F9.16d, scelta di Alessio del
+ * 30/11 dal tablet): la chat resta aperta in basso, vedi [fluidAskAriaPage].
+ */
 internal fun fluidAskAriaOnPage(pose: AskAriaPose): AskAriaPose =
   if (pose.stage == FluidAskAriaStage.Closed) pose else AskAriaPose(FluidAskAriaStage.Closed)
 
@@ -552,6 +562,16 @@ class FluidAskAriaState internal constructor(
   /** Cresce a ogni risposta finita mentre Aria era rimpicciolita: il cenno e la vibrazione, una volta. */
   internal var nudges by mutableIntStateOf(0)
 
+  /** F9.16d · Cresce a ogni tocco sul logo: la Perla fa il suo tuffo, una volta (`LocalAriaPearlCue`). */
+  internal var cues by mutableIntStateOf(0)
+
+  /**
+   * F9.16d · Vero quando la risposta già scritta sta per espandersi (dalle due righe, o riaperta dalla goccia): il suo
+   * testo entra carattere per carattere, col testo che appare di M7, come quando arrivava. Lo spegne la risposta aperta,
+   * appena lo legge. Non lo accende una ricreazione: una risposta che torna dopo una rotazione non riparte.
+   */
+  internal var arrive by mutableStateOf(false)
+
   /** Se l'ultimo cenno era per un errore: un'altra vibrazione e un altro colore. */
   internal var nudgeFailed by mutableStateOf(false)
 
@@ -577,7 +597,9 @@ class FluidAskAriaState internal constructor(
   }
 
   @Composable
-  internal fun Mark(size: Dp, announce: Boolean, level: () -> Float) = markContent(markState, size, announce, level)
+  internal fun Mark(size: Dp, announce: Boolean, level: () -> Float) {
+    CompositionLocalProvider(LocalAriaPearlCue provides cues) { markContent(markState, size, announce, level) }
+  }
 
   /**
    * Un cambio dello stato: se a superficie aperta la goccia entra nel campo o ne esce, il vetro viaggia per quel cambio
@@ -644,8 +666,13 @@ class FluidAskAriaState internal constructor(
       showsWhy = !showsWhy
       return
     }
-    move(fluidAskAriaOnHome(pose, turn))
+    val next = fluidAskAriaOnHome(pose, turn)
+    if (pose.stage == FluidAskAriaStage.Closed && next.stage == FluidAskAriaStage.Open) arrive = turn.hasWritten()
+    move(next)
   }
+
+  /** La risposta c'è già scritta (non sta arrivando): quella che, espandendosi, entra carattere per carattere. */
+  private fun FluidAskAriaTurn?.hasWritten(): Boolean = this != null && answer.isNotBlank() && !writing
 
   /** Apre il campo senza tastiera (per esempio prima di far partire l'ascolto). Con la goccia spenta non fa niente. */
   fun openField() {
@@ -654,18 +681,49 @@ class FluidAskAriaState internal constructor(
   }
 
   /**
-   * La pagina è stata toccata o scorsa, o non è più davanti (un'altra scheda): Aria si rimpicciolisce, senza fermare
-   * niente. La domanda resta a disposizione della goccia. Anche la riga del perché se ne va.
+   * La pagina è stata toccata, o non è più davanti (un'altra scheda): Aria si rimpicciolisce, senza fermare niente. La
+   * domanda resta a disposizione della goccia. Anche la riga del perché se ne va. **Scorrere la pagina non la chiama**
+   * (F9.16d): la chat resta aperta in basso mentre si legge la pagina.
    */
   fun onPageInteraction() {
     showsWhy = false
     move(fluidAskAriaOnPage(pose))
   }
 
-  /** La risposta intera. */
+  /** La risposta intera. Se era in due righe, il suo testo entra carattere per carattere (F9.16d). */
   fun expand() {
     if (unavailable != null) return
-    if (turn?.readable == true) move(AskAriaPose(FluidAskAriaStage.Open))
+    val now = turn
+    if (now?.readable == true) {
+      if (pose.stage != FluidAskAriaStage.Open) arrive = now.hasWritten()
+      move(AskAriaPose(FluidAskAriaStage.Open))
+    }
+  }
+
+  /**
+   * Il tocco sul logo di Aria, sopra il campo o in testa alla risposta (F9.16d, scelta di Alessio del 30/11 dal tablet):
+   * **una chat nuova**. La conversazione in corso si azzera qui, subito: la domanda (anche un invio che l'app non ha
+   * ancora accettato) non si mostra più, e un suo aggiornamento tardivo non conta. Resta il campo, pronto, con la
+   * tastiera; la bozza resta. La Perla fa il suo tuffo ([cues]).
+   *
+   * Dà la domanda che c'era, o null se non ce n'era: **dimenticarla è dell'app** (`onNewChat` della superficie, che di
+   * serie è `onClose`), e se Aria ci lavorava ancora la superficie chiede prima di fermarla (`onStop`).
+   */
+  internal fun newChat(): FluidAskAriaTurn? {
+    if (unavailable != null || !isOpen) return null
+    val before = turn
+    cues++
+    change {
+      pending?.let {
+        pending = null
+        retire(it.id)
+      }
+      accepted?.let { retire(it.id) }
+      accepted = null
+      arrive = false
+      pose = AskAriaPose(FluidAskAriaStage.Field, keyboard = true)
+    }
+    return before
   }
 
   /** La risposta in due righe. */
@@ -849,13 +907,29 @@ fun rememberFluidAskAriaState(): FluidAskAriaState =
   rememberSaveable(saver = FluidAskAriaState.Saver) { FluidAskAriaState(AskAriaPose(FluidAskAriaStage.Closed), "") }
 
 /**
- * Sul contenuto della pagina: un tocco o l'inizio di uno scorrimento **rimpicciolisce** Aria (la superficie rientra nella
- * goccia, che torna al suo posto), senza consumare il gesto: la pagina lo riceve come sempre. Va sul contenuto, non sulla
- * radice che contiene anche la superficie.
+ * Sul contenuto della pagina: un **tocco** **rimpicciolisce** Aria (la superficie rientra nella goccia, che torna al suo
+ * posto), senza consumare il gesto: la pagina lo riceve come sempre. Va sul contenuto, non sulla radice che contiene
+ * anche la superficie.
+ *
+ * **Scorrere la pagina no** (F9.16d, scelta di Alessio del 30/11 dal tablet): un dito che si sposta oltre la soglia del
+ * tocco è uno scorrimento, e la chat resta aperta in basso, anche rimpicciolita in due righe. Il tocco conta quando il dito
+ * si alza senza essersi spostato (anche dopo una pressione lunga). Per chiudere tutto restano il tocco, il gesto
+ * «trascina giù» sulla superficie e l'indietro. Fino a F9.16c bastava il primo contatto, e lo scorrimento la chiudeva.
  */
 fun Modifier.fluidAskAriaPage(state: FluidAskAriaState): Modifier = pointerInput(state) {
   awaitEachGesture {
-    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-    state.onPageInteraction()
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    val slop = viewConfiguration.touchSlop
+    while (true) {
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+      if (!change.pressed) {
+        state.onPageInteraction()
+        return@awaitEachGesture
+      }
+      // Oltre la soglia è uno scorrimento: la pagina scorre e Aria resta dov'è. Si guarda prima che la pagina si muova
+      // (il passaggio iniziale), quando il dito è ancora dove la pagina lo vede.
+      if ((change.position - down.position).getDistance() > slop) return@awaitEachGesture
+    }
   }
 }

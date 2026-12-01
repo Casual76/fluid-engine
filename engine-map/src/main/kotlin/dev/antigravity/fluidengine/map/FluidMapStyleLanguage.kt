@@ -128,6 +128,55 @@ internal object FluidMapStyleLoader {
     return gson.toJson(style)
   }
 
+  /**
+   * R6-C4c · Lo stile [json] col posto del segnaposto della cartolina (R10-A) **scritto dentro**: una sorgente GeoJSON
+   * [id] col punto [longitude], [latitude] e, in cima agli strati, uno strato di simboli [id] che usa l'immagine [id]
+   * appoggiata sulla punta, sempre piazzato e d'ingombro per gli altri simboli. Null se [json] non e' uno stile con gli
+   * strati. Puro.
+   *
+   * Con lo stile in linea le aggiunte dello `Style.Builder` arrivano a MapLibre dentro il costruttore della fotografia, prima
+   * che esista, e la fotografia lancia («invalid native peer», Tab S9, R13): scritte nello stile, MapLibre le legge col
+   * resto. L'immagine non sta nel testo: la da' il motore alla fotografia costruita (`FluidMapLibreEngine`).
+   */
+  fun withPinReserve(json: String, id: String, longitude: Double, latitude: Double): String? {
+    val root = try {
+      JsonParser.parseString(json)
+    } catch (e: Exception) {
+      return null
+    }
+    if (!root.isJsonObject) return null
+    val style = root.asJsonObject
+    val layers = style.get("layers")?.takeIf { it.isJsonArray }?.asJsonArray ?: return null
+    val sources = style.get("sources")?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject().also { style.add("sources", it) }
+    sources.add(id, JsonObject().apply {
+      addProperty("type", "geojson")
+      add("data", JsonObject().apply {
+        addProperty("type", "Feature")
+        add("properties", JsonObject())
+        add("geometry", JsonObject().apply {
+          addProperty("type", "Point")
+          add("coordinates", JsonArray().apply { add(longitude); add(latitude) })
+        })
+      })
+    })
+    // Uno strato con lo stesso nome (uno stile gia' passato di qui) va via: MapLibre non ne vuole due.
+    val kept = JsonArray()
+    for (layer in layers) if (!(layer.isJsonObject && layer.asJsonObject.get("id")?.stringOrNull() == id)) kept.add(layer)
+    kept.add(JsonObject().apply {
+      addProperty("id", id)
+      addProperty("type", "symbol")
+      addProperty("source", id)
+      add("layout", JsonObject().apply {
+        addProperty("icon-image", id)
+        addProperty("icon-anchor", "bottom")
+        addProperty("icon-allow-overlap", true)
+        addProperty("icon-ignore-placement", false)
+      })
+    })
+    style.add("layers", kept)
+    return gson.toJson(style)
+  }
+
   /** [field] con ogni scelta del nome al posto di [label]; il resto com'e'. */
   private fun relabel(field: JsonElement, label: JsonElement): JsonElement {
     if (choosesName(field) || namesOnly(field)) return label.deepCopy()

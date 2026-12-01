@@ -119,9 +119,37 @@ data class FluidFileQuery(
   }
 }
 
-/** Una pagina di una cartella: gli elementi e il segno per la prossima ([next]); null se è l'ultima. */
+/**
+ * Gli elementi che una sorgente ha visto in una cartella ma **non è riuscita a leggere** (F8.43, richiesta E-24 di Pampa
+ * Archive): un errore del disco, un accesso negato, un file che sparisce mentre si legge. L'elenco è **incompleto** e la
+ * pagina lo dice con una riga discreta in fondo ([FluidFileUnreadNote]), senza fermare niente.
+ *
+ * @param count quanti elementi non si sono letti (più di zero).
+ * @param reason il perché, già nelle parole dell'app («Accesso negato», «Errore del disco»); null: la riga dice solo
+ *   quanti sono. Di più motivi, l'app dà quello del primo, come fa l'inventario di Pampa Archive.
+ */
 @Immutable
-data class FluidFilePage(val items: List<FluidFileItem>, val next: String? = null)
+data class FluidFileUnread(val count: Int, val reason: String? = null) {
+  init {
+    require(count > 0) { "FluidFileUnread: servono elementi non letti, non $count" }
+  }
+
+  /** Questi più [other]: i conti si sommano, il motivo resta il primo che c'è. */
+  operator fun plus(other: FluidFileUnread?): FluidFileUnread =
+    if (other == null) this else FluidFileUnread(count + other.count, reason ?: other.reason)
+}
+
+/**
+ * Una pagina di una cartella: gli elementi, il segno per la prossima ([next]; null se è l'ultima) e, se la sorgente non è
+ * riuscita a leggere qualcosa, quanti elementi mancano e perché ([unread], F8.43, E-24). Il browser somma gli [unread]
+ * di tutte le pagine della cartella ([FluidFileFolderState.unread]).
+ */
+@Immutable
+data class FluidFilePage(
+  val items: List<FluidFileItem>,
+  val next: String? = null,
+  val unread: FluidFileUnread? = null,
+)
 
 /**
  * **Il contratto di una sorgente di file** (la scheda dell'idea: «paginata, lenta, che può fallire»). Le due di serie
@@ -134,9 +162,12 @@ data class FluidFilePage(val items: List<FluidFileItem>, val next: String? = nul
  *   sorgenti dei visori.
  * - **Le pagine**: al più [FluidFileQuery.limit] elementi e il segno per la prossima. Il browser chiede la prossima
  *   quando la lista si avvicina alla fine.
- * - [sorts]: vero se la sorgente rende già gli elementi nell'ordine chiesto (le due di serie: leggono la cartella intera
- *   e la tagliano a pezzi). Falso: il browser ordina in memoria ciò che ha, e le pagine nuove si inseriscono al loro
- *   posto.
+ * - [sorts]: vero se la sorgente rende già gli elementi nell'ordine chiesto, **qualunque** sia (le due di serie: leggono
+ *   la cartella intera e la tagliano a pezzi). Falso: il browser ordina in memoria ciò che ha, e le pagine nuove si
+ *   inseriscono al loro posto.
+ * - [sortKeys] (F8.43, E-25): gli ordini che la sorgente sa dare davvero, quando sono solo alcuni (una share che sa
+ *   ordinare per nome e per data ma non per tipo). Di serie è tutto o niente, da [sorts]: chi oggi dice vero o falso non
+ *   cambia niente.
  * - [searches]: vero se la sorgente cerca da sé ([FluidFileQuery.search]); falso: il browser legge tutta la cartella e
  *   filtra i nomi in memoria (senza badare a maiuscole e accenti).
  * - [changes] avvisa quando la cartella cambia (un provider che finisce di caricare, un file nuovo): il browser rilegge.
@@ -151,6 +182,17 @@ interface FluidFileSource {
   /** L'icona nella lista delle posizioni; null: la cartella. */
   val icon: ImageVector? get() = null
   val sorts: Boolean get() = false
+
+  /**
+   * Le chiavi d'ordine che la sorgente rende già ordinate (F8.43, E-25), nei due versi. Per una chiave che c'è il browser
+   * si fida dell'ordine delle pagine e, cambiando ordine, rilegge da capo; per una che non c'è ordina in memoria ciò che
+   * è arrivato. [FluidFileQuery.sort] porta sempre l'ordine scelto: una chiave che la sorgente non sa la ignora e rende
+   * il suo ordine di serie (il browser rilegge da capo anche quando si passa da una chiave sua a una che non sa).
+   *
+   * Di serie segue [sorts]: tutte le chiavi ([FluidFileSortKey.all]) se è vero, nessuna se è falso.
+   */
+  val sortKeys: Set<FluidFileSortKey> get() = if (sorts) FluidFileSortKey.all.toSet() else emptySet()
+
   val searches: Boolean get() = false
 
   suspend fun list(query: FluidFileQuery): FluidFilePage

@@ -479,19 +479,29 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   che resta dopo il tondo. L'etichetta è una riga (11 sp, `labelMedium`) che si scala fino a 0,75 prima di tagliarsi.
 - **La bolla** è trascinabile: si assesta sulla scheda più vicina e naviga solo dopo un vero trascinamento; tira fino a
   4 dp nel verso del dito e rientra con una molla sottosmorzata (0,5), la gelatina di slider e interruttore. **Al tocco di
-  una scheda la pagina cambia subito, nel fotogramma del tocco, e la bolla viaggia insieme**, come in iOS (4.0, M5,
-  scelta di Alessio del 28/11): la bolla parte dopo `FluidMotion.TabPuckPageFrames` fotogrammi (2, 17 ms a 120 Hz),
-  quelli che portano la pagina nuova e il suo fondale alla barra, così il suo viaggio si vede tutto anche alla prima
-  visita di una pagina che si costruisce da zero. Fino a M5 la pagina aspettava 160 ms (`TabPuckLeadMillis`, ora
-  `@Deprecated`) e il suo fotogramma più caro cadeva sull'arrivo: la bolla ne saltava la fine. Le pagine delle schede
-  vanno tenute vive (`FluidTabPages`, [pagine.md](pagine.md); [../regole.md](../regole.md)).
+  una scheda l'app riceve la scelta nel fotogramma del tocco, la pagina nuova si costruisce lì (nascosta), e la bolla
+  viaggia**: parte dopo `FluidMotion.TabPuckPageFrames` fotogrammi (2, 17 ms a 120 Hz), quelli che portano la pagina nuova
+  e il suo fondale alla barra, così il suo viaggio si vede tutto anche alla prima visita di una pagina che si costruisce
+  da zero (4.0, M5). Fino a M5 la pagina aspettava 160 ms (`TabPuckLeadMillis`, ora `@Deprecated`) e il suo fotogramma
+  più caro cadeva sull'arrivo: la bolla ne saltava la fine. Le pagine delle schede vanno tenute vive (`FluidTabPages`,
+  [pagine.md](pagine.md); [../regole.md](../regole.md)).
+- **Il tempo del tocco è quello di Apple Music** (M5c, iOS 26, la ripresa di MacStories a 60 Hz, `tab_switch` f620–f637):
+  dalla partenza la lente si gonfia in 67 ms, arriva sulla scheda e **resta piena fino a 180 ms**
+  (`FluidMotion.TabSwitchHoldMillis`), poi si sgonfia in 70 ms **mentre la pagina si dissolve** in 90 ms
+  (`TabSwitchDissolveMillis`, curva `TabSwitchDissolve`, `1 − (1 − t)³`: passa per i fotogrammi di Apple entro 0,03),
+  tutto a riposo a ~270 ms. Fino a M5c la lente era piena solo fra 100 e 133 ms, a riposo a 217, e la pagina cambiava in
+  un fotogramma: sul Tab S9 (R13) Alessio vedeva «l'animazione sempre così veloce, gli ultimi fotogrammi persi, e la
+  pagina che cambia senza animazione». Col vetro nuovo la lente e la riga nascosta che lei guarda si compongono **nel
+  fotogramma del tocco** (già il caro, e la bolla lo aspetta) ed escono dopo la dissolvenza: prima si componevano sul primo
+  fotogramma della bolla e uscivano sull'ultimo, i due bordi del movimento.
 - **Il vetro della barra al cambio di scheda** (M5b) rifrange la pagina nuova insieme alla pagina: i tre vetri del piano
   prendono il fondale della barra come fondale del punto, e il vetro a riposo cambia fondale nella stessa composizione in
   cui la barra lo riceve (prima aspettava il passo dopo del piano). Il campo della barra non si rifà più quando cambia il
-  fondale (lo tiene in uno stato): la barra non si ricompone tutta nel fotogramma dopo il tocco. Con `FluidTabPages` la
-  pagina di prima resta a vista per il fotogramma della consegna, quello in cui la shell porta il fondale nuovo alla
-  barra (vedi [pagine.md](pagine.md)). Fino a M5b, a ogni cambio, due fotogrammi col vetro della pagina vecchia sotto la
-  pagina già nuova (Tab S9, 48 cambi su 48).
+  fondale (lo tiene in uno stato): la barra non si ricompone tutta nel fotogramma dopo il tocco. Con `FluidTabPages`, per
+  tutta la dissolvenza (M5c) la barra rifrange le due pagine come stanno sullo schermo (la registrazione del contenitore
+  delle pagine, `setTransitionBackdrop`); col movimento ridotto la pagina di prima resta a vista per il fotogramma della
+  consegna, quello in cui la shell porta il fondale nuovo alla barra (vedi [pagine.md](pagine.md)). Fino a M5b, a ogni
+  cambio, due fotogrammi col vetro della pagina vecchia sotto la pagina già nuova (Tab S9, 48 cambi su 48).
 - **Premuta, la bolla Liquid diventa lente**: la sua scala segue la pressione ottica (×78/56 della cella, circa +39%
   della larghezza, formata a 133–167 ms) e al rilascio torna in circa 80 ms. Dalla 4.0 (M5) premuta è la **lente
   limpida dell'engine 3**, sopra il vetro di riposo che resta quello nuovo: **senza una sfocatura sua** guarda la barra
@@ -559,7 +569,7 @@ nuovo `puckColor` non specificato non lava la bolla; scritto dall'app diventa un
   cambiarne la misura; **solo a barra aperta**, e TalkBack lo dice una volta sul nodo della scheda («Chat, novità»). Nella
   DSL è l'overload `tab(key, title, icon, badge, onClick)`: la firma della 3.0 resta identica.
 - **Movimento ridotto**: la piega è un cambio in un fotogramma, la bolla arriva al suo posto senza viaggiare e la pagina
-  non aspetta; restano il dito che trascina la bolla e il suo schiacciamento.
+  non aspetta né si dissolve; restano il dito che trascina la bolla e il suo schiacciamento.
 
 **Trappole.** La connessione va sull'antenato delle pagine. Una pagina che cambia senza passare dall'host e senza cambiare
 `selectedTabKey` può lasciare `scrolling` alzato: `settle()`. `FluidTabBarDefaults.ContentInset` (80) non è quello della
@@ -771,7 +781,7 @@ Codice nuovo usa `FluidFloatingTabBar` con la sua connessione.
 | `FluidFloatingTabBarDefaults` | `TabWidth` 88 (tetto), `OpenHeight` 62 (pavimento: col testo al 130% cresce), `FoldedHeight` 52, `FoldedSoloHeight` 64, `Spacing` 8, `BottomMargin` 16, `HorizontalMargin` 14, `ContentInset` 78, `contentInsetWithAccessory(h)` = 78 + h + 8 |
 | `FluidFloatingTabBarGlass` | `blurRadius` 2,5 (base o finale, vedi sopra), `puckOpacity` 0,26 |
 | connessione | `scrollThreshold` 50, `expandThreshold` 8, `inlineBehavior` `OnScrollDown` |
-| tempi (`FluidMotion`) | `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `FloatingTabSearchPage`, `TabPuckPageFrames` 2 (`TabPuckLeadMillis` 160 `@Deprecated`), `TabTugReturn`; la piega di prima: `GooeyMillis` 300, `GooeyPulse` 12 |
+| tempi (`FluidMotion`) | `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `FloatingTabSearchPage`, `TabPuckPageFrames` 2 (`TabPuckLeadMillis` 160 `@Deprecated`), `TabSwitchHoldMillis` 180, `TabSwitchDissolveMillis` 90, `TabSwitchDissolve` (M5c), `TabTugReturn`; la piega di prima: `GooeyMillis` 300, `GooeyPulse` 12 |
 | bolla | premuta ×78/56 della cella, icona ×1,12; lente limpida 10/12 dp, piena a metà pressione; inchiostro ≥ 3:1; rientro 0,076 H |
 | scheda prominente | tondo 1,00 H, varco 0,115 H; gruppo di tre 5,23 H su una tela larga |
 | `FluidFloatingCapsuleDefaults` | `Height` 62, `ActionSize` 48, `Spacing` 4, `ContentPadding` 6 e 7, `MaxWidth` 560 |

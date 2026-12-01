@@ -1247,9 +1247,10 @@ c'è l'aiuto dell'engine che tiene conto del vincolo: **`FluidTabPages(selected)
 visitate e lascia offrire il fondale solo a quella in vista ([componenti/pagine.md](componenti/pagine.md)). La galleria
 lo usa per le sue cinque schede. Con un `NavController` lo fa già `FluidNavHost`.
 
-Con le pagine vive la tab bar cambia la pagina **nel fotogramma del tocco**, come iOS, e la bolla viaggia insieme
-(scelta di Alessio del 28/11): fino a M5 la pagina aspettava 160 ms dietro la bolla, e il suo fotogramma più caro
-cadeva sull'arrivo della bolla, che saltava la fine.
+Con le pagine vive la tab bar dà la scelta all'app **nel fotogramma del tocco** e la pagina nuova si compone lì, prima
+che la bolla parta: fino a M5 la pagina aspettava 160 ms dietro la bolla, e il suo fotogramma più caro cadeva sull'arrivo
+della bolla, che saltava la fine. Dalla M5c `FluidTabPages` la mostra come Apple Music su iOS 26: la pagina di prima
+resta sopra finché la lente della bolla è piena, poi si dissolve in 90 ms mentre la lente si sgonfia.
 
 **Come si verifica.** Nel codice: dentro il contenuto della tab bar, un `when` sulla scheda scelta senza
 `SaveableStateHolder`, senza un `Pager` o un contenitore che tenga le pagine composte, è il caso da guardare. A

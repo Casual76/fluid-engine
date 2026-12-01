@@ -472,6 +472,24 @@ Accanto a `fluidReorderable` e su `FluidSelectionState`: lo scorrimento automati
 - Il gesto preso dalla selezione si consuma prima di tutti: la lista non scorre sotto il dito e la cella non riceve il
   tocco al rilascio.
 
+### Il pizzico su una pagina: `fluidPinchColumns` e `fluidPinchRows` (F8.43)
+
+La richiesta E-22 di Pampa Archive: la griglia col pizzico **dentro una `FluidScreen`**, con la barra, la ricerca e il titolo selettore della pagina, invece della `FluidPreviewGrid` che è una lista a sé. Il contenuto di una `FluidScreen` è già una lista pigra (il titolo grande, la barra che si ritira, il vetro della barra la leggono): una griglia pigra dentro non scorrerebbe insieme. Così le file restano item della lista della pagina, e il pizzico si aggiunge alla pagina con un modificatore.
+
+```kotlin
+val pinch = rememberFluidPinchColumnsState()          // density, pinchScale; salvabile
+val list = rememberLazyListState()
+FluidScreen(title = "Foto", listState = list, itemSpacing = 2.dp,
+  modifier = Modifier.fluidPinchColumns(pinch, list), toolbar = { search(…) }) {
+  fluidPinchRows(pinch, foto, spacing = 2.dp) { f -> Miniatura(f, Modifier.fillMaxWidth().aspectRatio(1f)) }
+}
+```
+
+- **Lo stesso gesto della griglia**, per costruzione: `FluidPreviewGrid` e `fluidPinchColumns` chiamano la stessa funzione (`fluidPinchDensityGesture`). Le densità di serie (3, 5, 9), il cambio a metà strada in scala geometrica (`SwitchAtFraction`), la soglia del pizzico (`PinchSlop`), l'elastico oltre le densità estreme, la molla del ritorno (`Settle`), il tic a ogni cambio, «Riduci movimento» (niente scala) e le azioni «Più colonne» e «Meno colonne» di TalkBack.
+- **L'elemento sotto le dita resta sotto le dita** al cambio di densità, alla stessa altezza dentro la sua fila: le file dicono dove sono, il modificatore trova quella sotto le dita e sposta la lista della pagina. L'altezza della fila nuova è quella misurata l'ultima volta a quel numero di colonne (la prima volta, stimata in proporzione).
+- **Si ingrandiscono solo le file**, attorno al punto fra le dita e solo nel disegno: il titolo, la barra e gli altri item della pagina restano fermi.
+- `itemSpacing` della pagina uguale a `spacing` delle file, per lo stesso spazio di lato e fra le file. Gli altri item (un'intestazione, «Caricamento») stanno prima o dopo le file, come sempre.
+
 ### `FluidPreviewGrid`, `FluidPreviewGridState`, `FluidPreviewGridSection`
 
 La griglia di anteprime, come la libreria di Foto ma per qualunque contenuto (nota di Alessio: «più in generale una

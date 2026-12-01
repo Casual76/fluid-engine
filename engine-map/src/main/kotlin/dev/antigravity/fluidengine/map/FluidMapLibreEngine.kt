@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Trace
 import android.graphics.Bitmap
 import android.util.DisplayMetrics
@@ -194,21 +196,59 @@ class FluidMapLibreEngine(
     // un nome sotto il segnaposto che una cartolina vuota. Il registro dice cosa e' successo (`adb logcat -s FluidMap`).
     val background = if (request.dark) request.style.darkSwatch else request.style.swatch
     val reserved = if (reserveWorks) take(request, reserve = true) else null
-    if (reserved != null && !fluidPostcardLooksEmpty(reserved, background)) return@withContext reserved
+    if (reserved != null && !fluidPostcardLooksEmpty(reserved, background)) {
+      Log.i(FluidMapLog, "cartolina ${request.camera.center}: fatta, col posto del segnaposto")
+      return@withContext reserved
+    }
     val plain = take(request, reserve = false)
     if (reserveWorks && plain != null && !fluidPostcardLooksEmpty(plain, background)) {
       reserveWorks = false
       Log.w(FluidMapLog, "cartolina: col posto del segnaposto ${if (reserved == null) "nessuna fotografia" else "solo il fondo"}, " +
         "senza la mappa c'e': il posto del segnaposto resta spento in questo processo")
     }
+    if (plain != null) Log.i(FluidMapLog, "cartolina ${request.camera.center}: fatta, senza il posto del segnaposto")
     plain ?: reserved
   }
 
-  /** Una fotografia di [request], col posto del segnaposto ([reserve]) o senza. Null se MapLibre dice di no (registrato). */
+  /**
+   * Una fotografia di [request], col posto del segnaposto ([reserve]) o senza. Null se MapLibre dice di no o lancia
+   * (registrato): la cartolina allora rifà la fotografia senza il posto ([snapshot]) o riprova più tardi.
+   *
+   * **R6-C4c · Lo stile in linea si carica dentro il costruttore.** Lo stile scaricato e riscritto nella lingua (R4) va a
+   * MapLibre come testo (`Style.Builder.fromJson`), e MapLibre lo legge **dentro** il costruttore di `MapSnapshotter`: il
+   * suo `onDidFinishLoadingStyle` parte prima che la fotografia esista dal lato nativo. Le sorgenti, gli strati e le
+   * immagini aggiunte allo `Style.Builder` ([withPinReserve]) arrivano proprio lì, e MapLibre risponde `IllegalStateException:
+   * invalid native peer`, dal costruttore. Sul Tab S9 (R13, dopo `pm clear`) le due cartoline della scena uscivano così:
+   * l'eccezione arrivava a [FluidMapSnapshots], che la prendeva per una libreria che manca e non riprovava più, e restavano
+   * il fondo, il segnaposto e i crediti. Con lo stile per indirizzo (`fromUri`) la lettura è dopo, e le aggiunte vanno.
+   *
+   * Quindi con lo stile in linea il posto del segnaposto sta **nel testo dello stile** (sorgente e strato,
+   * [FluidMapStyleLoader.withPinReserve]) e lo `Style.Builder` resta senza aggiunte; l'immagine trasparente, che nel testo non
+   * può stare, si dà alla fotografia appena costruita (`addImage`), e di nuovo se MapLibre dice che manca
+   * (`onStyleImageMissing`). Con lo stile per indirizzo resta com'era (R10-A). Un'eccezione di MapLibre non esce più da qui.
+   */
   private suspend fun take(request: FluidMapSnapshotRequest, reserve: Boolean): ImageBitmap? {
     // La lingua della chiave della cache (FluidMapSnapshots): la cartolina e' scritta in quella.
-    val builder = styleBuilder(request.style.uriFor(request.dark), FluidMapStyleLoader.labelLanguage())
-    if (reserve) reservePostcardPin(builder, request)
+    val style = styleBuilder(request.style.uriFor(request.dark), FluidMapStyleLoader.labelLanguage())
+    val pin = if (reserve) pinReserve(request) else null
+    val inline = style.json
+    val builder = when {
+      pin == null -> style
+      // Il testo dello stile si rilegge e si riscrive fuori dal thread principale, come la lingua (R4).
+      inline != null -> withContext(Dispatchers.Default) {
+        FluidMapStyleLoader.withPinReserve(inline, PostcardPinReserveId, pin.longitude, pin.latitude)
+      }?.let { Style.Builder().fromJson(it) }
+        ?: run {
+          Log.w(FluidMapLog, "cartolina: il posto del segnaposto non entra nello stile")
+          return null
+        }
+      else -> style.withPinReserve(pin)
+    }
+    val label = when {
+      pin == null -> ""
+      inline != null -> " (col posto del segnaposto, stile in linea)"
+      else -> " (col posto del segnaposto, stile per indirizzo)"
+    }
     val widthDp = (request.widthPx / request.density).toInt().coerceAtLeast(1)
     val heightDp = (request.heightPx / request.density).toInt().coerceAtLeast(1)
     return suspendCancellableCoroutine { continuation ->
@@ -219,17 +259,44 @@ class FluidMapLibreEngine(
         .withPixelRatio(request.density)
         .withLogo(false)
         .withAttribution(false)
-      val snapshotter = MapSnapshotter(appContext, options)
-      continuation.invokeOnCancellation { snapshotter.cancel() }
+      val snapshotter = try {
+        MapSnapshotter(appContext, options).also { snapshotter ->
+          if (pin != null && inline != null) {
+            // Lo stile in linea e' gia' letto e la fotografia esiste: ora l'immagine si puo' dare.
+            snapshotter.addImage(PostcardPinReserveId, pin.image, false)
+            snapshotter.setObserver(object : MapSnapshotter.Observer {
+              override fun onDidFinishLoadingStyle() = Unit
+
+              override fun onStyleImageMissing(imageName: String) {
+                if (imageName == PostcardPinReserveId) snapshotter.addImage(PostcardPinReserveId, pin.image, false)
+              }
+            })
+          }
+        }
+      } catch (e: RuntimeException) {
+        // Una libreria che manca e' un Error, non passa di qui: lo prende FluidMapSnapshots e non riprova.
+        Log.w(FluidMapLog, "cartolina$label: MapSnapshotter lancia", e)
+        continuation.resume(null)
+        return@suspendCancellableCoroutine
+      }
+      // R6-C4c: la fotografia lasciata a metà si ferma sul thread principale, l'unico che MapSnapshotter accetta. La
+      // cancellazione arriva anche da altri fili: il tempo massimo di FluidMapSnapshots (20 s) scade sul DefaultExecutor,
+      // e `cancel()` chiamato da lì faceva cadere l'app (CalledFromWorkerThreadException, emulatore, 1/12).
+      continuation.invokeOnCancellation {
+        if (Looper.myLooper() == Looper.getMainLooper()) snapshotter.cancel() else mainHandler.post { snapshotter.cancel() }
+      }
       snapshotter.start(
         { snapshot -> if (continuation.isActive) continuation.resume(snapshot.bitmap.asImageBitmap()) },
         { error ->
-          Log.w(FluidMapLog, "cartolina${if (reserve) " (col posto del segnaposto)" else ""}: MapSnapshotter dice «$error»")
+          Log.w(FluidMapLog, "cartolina$label: MapSnapshotter dice «$error»")
           if (continuation.isActive) continuation.resume(null)
         },
       )
     }
   }
+
+  /** R10-A · Il posto del segnaposto di una cartolina: l'immagine trasparente e il punto dove sta. */
+  private class PinReserve(val image: Bitmap, val longitude: Double, val latitude: Double)
 
   /**
    * R10-A · Il posto del segnaposto nella cartolina, dentro la mappa ferma. La cartolina disegna il suo segnaposto sopra
@@ -240,7 +307,7 @@ class FluidMapLibreEngine(
    * sposta o la toglie, come le scritte sotto un segnaposto vero di Mappe. Il simbolo non si vede: la cartolina e' uguale
    * a prima, salvo i nomi che non finiscono piu' sotto il segnaposto.
    */
-  private fun reservePostcardPin(builder: Style.Builder, request: FluidMapSnapshotRequest) {
+  private fun pinReserve(request: FluidMapSnapshotRequest): PinReserve {
     val reserve = postcardPinReserve()
     val width = (reserve.width.value * request.density).roundToInt().coerceAtLeast(1)
     val height = (reserve.height.value * request.density).roundToInt().coerceAtLeast(1)
@@ -248,12 +315,16 @@ class FluidMapLibreEngine(
     val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
       density = (request.density * DisplayMetrics.DENSITY_DEFAULT).roundToInt()
     }
-    val point = String.format(
-      Locale.ROOT, "{\"type\":\"Point\",\"coordinates\":[%.6f,%.6f]}",
-      request.camera.center.wrappedLongitude, request.camera.center.latitude,
-    )
-    builder
-      .withImage(PostcardPinReserveId, image)
+    return PinReserve(image, request.camera.center.wrappedLongitude, request.camera.center.latitude)
+  }
+
+  /**
+   * Il posto del segnaposto come aggiunte dello `Style.Builder` (R10-A): **solo per lo stile per indirizzo**, che MapLibre
+   * legge dopo il costruttore. Con lo stile in linea le aggiunte arriverebbero prima della fotografia ([take]).
+   */
+  private fun Style.Builder.withPinReserve(pin: PinReserve): Style.Builder {
+    val point = String.format(Locale.ROOT, "{\"type\":\"Point\",\"coordinates\":[%.6f,%.6f]}", pin.longitude, pin.latitude)
+    return withImage(PostcardPinReserveId, pin.image)
       .withSource(GeoJsonSource(PostcardPinReserveId, point))
       .withLayer(
         SymbolLayer(PostcardPinReserveId, PostcardPinReserveId).withProperties(
@@ -266,11 +337,18 @@ class FluidMapLibreEngine(
   }
 
   companion object {
-    /** R10-A: l'immagine, la sorgente e lo strato del posto del segnaposto nella cartolina ([reservePostcardPin]). */
+    /** R10-A: l'immagine, la sorgente e lo strato del posto del segnaposto nella cartolina ([pinReserve]). */
     private const val PostcardPinReserveId = "fluid-postcard-pin"
 
-    /** R6 C4b: falso quando in questo processo il posto del segnaposto ha svuotato una cartolina ([snapshot]). */
-    @Volatile private var reserveWorks = true
+    /** R6-C4c: dove si ferma una fotografia cancellata da un altro filo ([take]). */
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    /**
+     * R6 C4b: falso quando in questo processo il posto del segnaposto ha svuotato una cartolina ([snapshot]). R6-C4c:
+     * interno perché la prova sul dispositivo (`R6c4cPostcardDeviceTest`) lo legge: vero dopo una cartolina vuol dire che
+     * la fotografia buona è quella col posto, non il ripiego.
+     */
+    @Volatile internal var reserveWorks = true
 
     /** Avvia MapLibre una volta per processo (dal thread principale). Niente chiave: OpenFreeMap non ne chiede. */
     fun ensureStarted(context: Context) {

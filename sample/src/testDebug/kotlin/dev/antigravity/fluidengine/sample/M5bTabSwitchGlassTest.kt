@@ -40,8 +40,10 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModel
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.ProvideFluidChrome
 import dev.antigravity.fluidengine.ui.fluid.fluidChromePages
 import dev.antigravity.fluidengine.ui.fluid.icons.Animation
@@ -134,8 +136,12 @@ class M5bTabSwitchGlassTest {
     return bitmap
   }
 
-  /** [lateral]: il passo laterale fra le schede (`step`), quello delle app con una pagina aperta dentro una scheda. */
-  private fun scene(lateral: Boolean = false) {
+  /**
+   * [lateral]: il passo laterale fra le schede (`step`), quello delle app con una pagina aperta dentro una scheda. [reduced]:
+   * il movimento ridotto, dove il cambio resta in un fotogramma (dalla M5c il cambio di serie è la dissolvenza con la bolla,
+   * provata in `M5cTabSwitchTest`).
+   */
+  private fun scene(lateral: Boolean = false, reduced: Boolean = false) {
     compose.mainClock.autoAdvance = false
     compose.setContent {
       view = LocalView.current
@@ -143,6 +149,7 @@ class M5bTabSwitchGlassTest {
         CompositionLocalProvider(
           LocalFluidGlassModel provides FluidGlassModel.Liquid,
           LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+          LocalFluidMotionPolicy provides if (reduced) FluidMotionPolicy(0f) else FluidMotionPolicy.Default,
         ) {
           val chrome = rememberFluidChromeController()
           val fallback = rememberGlassBackdrop()
@@ -292,8 +299,9 @@ class M5bTabSwitchGlassTest {
   private fun describe(seen: List<Seen>) =
     seen.joinToString("; ") { "f${it.frame} pagina=${pages[it.page].first}(${it.pageRgb}) vetro=${pages[it.glass].first}(${it.glassRgb})" }
 
+  // M5c: il cambio in un fotogramma della M5b resta col movimento ridotto; quello di serie (la dissolvenza) è in M5cTabSwitchTest.
   @Test fun `al cambio di scheda il vetro della barra mostra la pagina nuova insieme alla pagina`() {
-    scene()
+    scene(reduced = true)
     // A riposo il vetro mostra la pagina rossa.
     val rest = window()
     val r = bar()

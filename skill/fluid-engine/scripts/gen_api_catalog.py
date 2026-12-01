@@ -77,6 +77,8 @@ UI_FLUID_FILES = {
         "FluidDisclosureGroup", "FluidDragSelection", "FluidPreviewGrid",
         # F8.15: il confronto a tendina fra due versioni della stessa immagine
         "FluidBeforeAfter",
+        # F8.43: il pizzico di FluidPreviewGrid su una pagina (E-22 di Pampa Archive)
+        "FluidPinchColumns",
     ],
     # il contenuto web chiuso per costruzione
     "contenuto-web": [

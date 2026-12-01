@@ -1276,29 +1276,30 @@ internal fun rememberGlassAdaptiveState(
    */
   seedFromProbe: Boolean = false,
 ): GlassAdaptiveState {
-  val state = remember(probe, timing) { GlassAdaptiveState(timing) }
+  val adaptive = remember(probe, timing) { GlassAdaptiveState(timing) }
   // Il profilo (per la stima del corpo di un grande) e il movimento ridotto si leggono in composizione: valgono per le
   // letture e i giri che vengono dopo.
-  state.profile = profile
-  state.reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  adaptive.profile = profile
+  adaptive.reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val mode = glassInkMode(inkFollows = inkFollows, large = large, flipAllowed = flipAllowed)
   val continuous = mode == GlassInkMode.Continuous
   val flipping = mode == GlassInkMode.Flip
   val inking = flipping || continuous
   // Il modo si fissa in composizione, non in un effetto: il primo fotogramma deve già stare sul lato del tema (un
   // effetto arriva dopo il primo disegno, e il lato di partenza dello stato è il chiaro).
-  remember(state, darkSide, flipping, inking) {
-    state.reset(darkSide, flipping, inking)
-    if (adoptFrom != null && inking) state.adopt(adoptFrom, continuous)
-    if (seedFromProbe) {
-      // Letta senza osservarla: la misura che cambia dopo la segue l'effetto qui sotto, non questo blocco.
-      Snapshot.withoutReadObservation {
-        val target = probe.target
-        val stats = probe.stats
-        if (target.measured && stats != null) state.seed(target, stats, darkSide, continuous)
+  val state = remember(adaptive, darkSide, flipping, inking) {
+    adaptive.apply {
+      reset(darkSide, flipping, inking)
+      if (adoptFrom != null && inking) adopt(adoptFrom, continuous)
+      if (seedFromProbe) {
+        // Letta senza osservarla: la misura che cambia dopo la segue l'effetto qui sotto, non questo blocco.
+        Snapshot.withoutReadObservation {
+          val target = probe.target
+          val stats = probe.stats
+          if (target.measured && stats != null) seed(target, stats, darkSide, continuous)
+        }
       }
     }
-    Unit
   }
   // Le letture della sonda si seguono fuori dalla composizione: lette qui, ricomporrebbero chi possiede il vetro a ogni
   // lettura (fino a otto volte al secondo mentre lo sfondo scorre).

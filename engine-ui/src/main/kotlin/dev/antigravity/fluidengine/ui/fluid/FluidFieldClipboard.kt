@@ -202,21 +202,23 @@ internal fun fluidPasteMatches(kind: FluidPasteKind, facts: FluidClipFacts?): Bo
 }
 
 /**
- * I fatti degli appunti per [kind], letti da [manager] **senza il contenuto** da Android 12 in poi ([sdk] ≥ 31): i tipi
+ * I fatti degli appunti per [kind], letti da [manager] **senza il contenuto** da Android 12 in poi (API 31): i tipi
  * e la classificazione. Sotto Android 12, dove non c'è nessun avviso, il testo corto si legge.
  */
-internal fun fluidClipFacts(manager: ClipboardManager, kind: FluidPasteKind, sdk: Int = Build.VERSION.SDK_INT): FluidClipFacts? {
+internal fun fluidClipFacts(manager: ClipboardManager, kind: FluidPasteKind): FluidClipFacts? {
   val description = runCatching { manager.primaryClipDescription }.getOrNull() ?: return null
   val mimes = (0 until description.mimeTypeCount).map { description.getMimeType(it) }
   var classified = false
   var otp = 0f
   var url = 0f
-  if (sdk >= 31 && runCatching { description.classificationStatus }.getOrNull() == ClipDescription.CLASSIFICATION_COMPLETE) {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    runCatching { description.classificationStatus }.getOrNull() == ClipDescription.CLASSIFICATION_COMPLETE
+  ) {
     classified = true
     otp = runCatching { description.getConfidenceScore(FluidClipRules.OtpEntity) }.getOrDefault(0f)
     url = runCatching { description.getConfidenceScore(FluidClipRules.UrlEntity) }.getOrDefault(0f)
   }
-  val text = if (sdk < 31 && !kind.isImage && mimes.any { it.startsWith("text/") }) {
+  val text = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !kind.isImage && mimes.any { it.startsWith("text/") }) {
     runCatching { manager.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString() }.getOrNull()
       ?.takeIf { it.length <= FluidClipRules.MaxSilentText }
   } else null
@@ -224,8 +226,8 @@ internal fun fluidClipFacts(manager: ClipboardManager, kind: FluidPasteKind, sdk
 }
 
 /** Il clip da classificare ancora: il sistema lo classifica dopo averlo annunciato, e qui si riprova un poco. */
-private fun ClipDescription.awaitingClassification(sdk: Int = Build.VERSION.SDK_INT): Boolean =
-  sdk >= 31 && hasMimeType("text/*") &&
+private fun ClipDescription.awaitingClassification(): Boolean =
+  Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && hasMimeType("text/*") &&
     runCatching { classificationStatus }.getOrNull() == ClipDescription.CLASSIFICATION_NOT_COMPLETE
 
 /**

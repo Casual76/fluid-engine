@@ -461,10 +461,11 @@ private fun FluidModalSavedState(
     content()
     return
   }
-  remember<Unit>(holder, name) {
+  val savedKey = remember(holder, name) {
     if (!Snapshot.withoutReadObservation { entry.visible }) holder.removeState(name)
+    name
   }
-  holder.SaveableStateProvider(name, content)
+  holder.SaveableStateProvider(savedKey, content)
 }
 
 /**
@@ -582,7 +583,7 @@ private fun FluidGlassModalPaneLayer(
   // layout below, per axis, from the two rectangles. M1b: a restored entry starts at its own.
   val start = if (restored) 1f else 0f
   val scaleX = remember { Animatable(start) }
-  val scaleY = remember { Animatable(start) }
+  val verticalScale = remember { Animatable(start) }
   val fade = remember { Animatable(start) }
   // M1b (29/11, dal tablet su M1: «lo scattino d'assestamento») · Un foglio sale sulla molla 0,74 / 260, che supera la
   // cima del 3% e torna sotto di 0,03² ≈ 0,1% prima di fermarsi. Il foglio taglia la corsa a 1, quindi il superamento non
@@ -591,7 +592,9 @@ private fun FluidGlassModalPaneLayer(
   // all'arrivo la corsa è la stessa al pixel, dopo resta in cima (i contenitori non rimbalzano). Solo per ciò che sale dal
   // basso: il pop-up vuole il suo superamento.
   val slidesUp = fluidModalSlidesUp(entry.presentation)
-  remember(slidesUp) { scaleY.updateBounds(upperBound = if (slidesUp) 1f else null) }
+  val scaleY = remember(verticalScale, slidesUp) {
+    verticalScale.apply { updateBounds(upperBound = if (slidesUp) 1f else null) }
+  }
 
   // Fluid Engine, 1.9.5: tutto quello che nasce da un'ancora (pop-up con origine, Expand) apre la
   // finestra di Fluid-physics — la sagoma viaggia dall'ancora al pannello con la rifrazione

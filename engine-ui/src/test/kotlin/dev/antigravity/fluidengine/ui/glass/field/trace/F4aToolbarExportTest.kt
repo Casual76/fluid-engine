@@ -32,7 +32,9 @@ class F4aToolbarExportTest {
   private data class Prepared(val input: Input, val resolved: FluidToolbarResolved,
     val ids: Map<FluidToolbarGroupId, FluidToolbarGlassId>, val plane: GlassPlaneState,
     val transfers: Map<Any, FluidToolbarTransfer>,
-    val departures: List<FluidToolbarGhost>, val arrivals: Map<Any, FluidToolbarElement>)
+    val departures: List<FluidToolbarGhost>, val arrivals: Map<Any, FluidToolbarElement>,
+    /** M5c: le cuciture degli arrivi in un vetro che si allarga (`FluidToolbarMemory.arrivalSeams`). */
+    val seams: Map<Any, Float> = emptyMap())
   private data class Face(val icon: String?, val label: String?, val color: String, val size: Float) {
     fun content(): Map<String, Any?> = if (icon != null) mapOf("icon" to icon, "iconSizeDp" to size)
       else mapOf("label" to label, "labelSizeDp" to 17f, "labelWeight" to 500)
@@ -117,7 +119,8 @@ class F4aToolbarExportTest {
           contentKey = fluidToolbarGlassContentKey(group))
       }
       Prepared(input, resolved, memory.glassIds.toMap(), GlassPlaneState(pieces, 16f * density,
-        Rect(0f, 0f, width * density, height * density)), memory.transfers.toMap(), memory.ghosts.toList(), memory.arrivals.toMap())
+        Rect(0f, 0f, width * density, height * density)), memory.transfers.toMap(), memory.ghosts.toList(), memory.arrivals.toMap(),
+        memory.arrivalSeams.toMap())
     }
   }
 
@@ -287,20 +290,25 @@ class F4aToolbarExportTest {
         }
         val fading = mutableListOf<Map<String, Any?>>()
         fun addFading(element: FluidToolbarElement, glass: FluidToolbarGlassId, role: GlassContentRole, clip: Boolean) {
-          val alpha = GlassContentCurves.alpha(role, u, true)
+          // M5c: chi nasce dalla cucitura fa le curve dalla soglia d'entrata e scivola dalla cucitura, come in produzione.
+          val seam = if (role == GlassContentRole.Enter) current.seams[element.item.id] else null
+          val uu = if (seam != null) fluidToolbarSeamPhase(u.coerceAtMost(GlassContentDefaults.EnterEnd)) else u
+          val alpha = GlassContentCurves.alpha(role, uu, true)
           if (alpha <= 0.001f) return
           val glyph = face(element.item, dark)
           val bounds = driver.frame?.pieces?.find { it.piece.id == glass }?.bounds
           val group = current.resolved.groups.firstOrNull { it.id == element.groupId }
-          val offset = if (role == GlassContentRole.Enter && bounds != null && group != null)
+          val center = element.leftDp + element.widthDp / 2f
+          val offset = if (seam != null) fluidToolbarSeamCenter(seam, center, u) - center
+            else if (role == GlassContentRole.Enter && bounds != null && group != null)
             bounds.center.x / density - group.leftDp - group.widthDp / 2f else 0f
-          val blur = GlassContentCurves.blur(role, u) * GlassContentDefaults.PeakBlur
+          val blur = GlassContentCurves.blur(role, uu) * GlassContentDefaults.PeakBlur
           val layer = linkedMapOf<String, Any?>("name" to "${element.item.id}-$role",
             "color" to glyph.color, "x" to element.leftDp + offset, "y" to top,
             "w" to element.widthDp, "h" to metrics.buttonWidthDp, "alpha" to alpha,
-            "scale" to GlassContentCurves.scale(role, u),
+            "scale" to GlassContentCurves.scale(role, uu),
             "blurDp" to glassContentBlurRadiusPx(glassContentSigmaPx(blur, glyph.size * density)) / density, "marginDp" to 12)
-          if (clip && bounds != null) layer["clip"] = mapOf("x" to bounds.left / density, "y" to top,
+          if (clip && bounds != null && seam == null) layer["clip"] = mapOf("x" to bounds.left / density, "y" to top,
             "w" to bounds.width / density, "h" to metrics.buttonWidthDp, "radius" to 0)
           layer.putAll(glyph.content())
           fading += layer
@@ -403,6 +411,25 @@ class F4aToolbarExportTest {
       }
       output?.let { result.write(File(it, "correzione/$name/trace.json")) }
     }
+  }
+
+  // M5c: da due tasti a tre («Barre fra pagine», «Allegato» → «Gruppo»), dal Kotlin di produzione. Con GLASS_M5C_DIR la
+  // traccia per il banco (le lastre Liquid fuse non si disegnano sotto Robolectric).
+  @Test fun `M5c da Allegato a Gruppo, la traccia per il banco`() {
+    val attachment = buildFluidToolbar(noop) {
+      button("lead", FluidIcons.Edit, "Modifica", onClick = noop)
+      spacer()
+      button("trail", FluidIcons.Favorite, "Preferito", onClick = noop)
+    }
+    val group = buildFluidToolbar(noop) {
+      button("lead", FluidIcons.Edit, "Modifica", onClick = noop)
+      button("mid", FluidIcons.IosShare, "Condividi", onClick = noop)
+      button("trail", FluidIcons.Favorite, "Preferito", onClick = noop)
+    }
+    val result = trace("allegato-gruppo", listOf(Input(-100.0, "Allegato", attachment), Input(0.0, "Gruppo", group)), 122,
+      kept = FluidToolbarKeptContent.Soft, phase = "m5c")
+    assertTrue(result.frames.isNotEmpty())
+    GlassTraceOutput.requestedDir(System.getenv("GLASS_M5C_DIR"))?.let { result.write(File(it, "allegato-gruppo/trace.json")) }
   }
 
   @Test fun sameIconsStayUniqueAcrossS6GroupChanges() {

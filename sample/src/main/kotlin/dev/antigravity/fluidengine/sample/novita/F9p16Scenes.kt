@@ -17,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -306,8 +305,9 @@ private fun F9p16Scene(onBack: () -> Unit, file: Boolean) {
   var withPage by rememberSaveable { mutableStateOf(true) }
   var sheet by remember { mutableStateOf(false) }
   val list = rememberLazyListState()
-  // Scorrere la pagina è «riprendere a usare l'app»: Aria si rimpicciolisce, e non si ferma.
-  LaunchedEffect(list, aria) { snapshotFlow { list.isScrollInProgress }.collect { if (it) aria.onPageInteraction() } }
+  // Scorrere la pagina non rimpicciolisce Aria (F9.16d, scelta di Alessio del 30/11 dal tablet): la chat resta aperta in
+  // basso mentre si legge. Toccarla sì: lo fa `fluidAskAriaPage` sul contenuto. Fino a F9.16c qui lo scorrimento la
+  // chiudeva.
   val density = LocalDensity.current
   // Che cosa parte con la domanda: la pagina, se la persona non l'ha esclusa. Si decide all'invio, da un posto solo.
   val page = if (!file && withPage) F9p16Page else null
@@ -408,7 +408,7 @@ private fun F9p16Scene(onBack: () -> Unit, file: Boolean) {
             FluidListDivider()
             FluidListRow(title = "Interrogazione", subtitle = "Lunedì 14 dicembre")
           }
-          FluidSectionFootnote("Tocca la goccia in alto a destra. Aria qui è a copione: pensa, guarda nel registro, scrive la risposta. Scorri o tocca la pagina mentre lavora: si rimpicciolisce e resta solo il logo. «Fammi un piano di ripasso» è una risposta lunga che la prima volta si interrompe apposta: sotto resta «Riprova».")
+          FluidSectionFootnote("Tocca la goccia in alto a destra. Aria qui è a copione: pensa, guarda nel registro, scrive la risposta. Tocca la pagina mentre lavora: si rimpicciolisce e resta solo il logo; scorrerla no, la chat resta aperta in basso. Tocca il logo di Aria sopra il campo per una chat nuova. «Fammi un piano di ripasso» è una risposta lunga che la prima volta si interrompe apposta: sotto resta «Riprova».")
         }
       }
     }
@@ -461,7 +461,7 @@ internal val F9p16Section = NewElementSection(
 internal val F9p16TryItems: List<TryItem> = listOf(
   TryItem(
     "f9-16-superficie", TryArea.Pages, "Chiedi ad Aria",
-    "Tocca la goccia in alto a destra, scrivi una lettera e guarda sparire i suggerimenti, manda e scorri la pagina mentre Aria lavora, poi tocca di nuovo la goccia.",
+    "Tocca la goccia in alto a destra, scorri i suggerimenti fin dietro la goccia, scrivi una lettera e guarda sparire i suggerimenti, manda e tocca la pagina mentre Aria lavora, poi tocca di nuovo la goccia e tocca il logo di Aria per cominciare una chat nuova.",
     TryTarget.Page(GalleryPage.NewElements, "Elementi nuovi › La superficie"),
   ),
   TryItem(

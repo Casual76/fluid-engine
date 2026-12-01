@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -334,10 +333,7 @@ private fun BigDecimal.stripTrailingZerosSafe(): BigDecimal =
 
 /** La lingua in uso, quella della configurazione (cambia col sistema senza riavviare la pagina). */
 @Composable
-internal fun fluidCurrentLocale(): Locale {
-  val configuration = LocalConfiguration.current
-  return if (android.os.Build.VERSION.SDK_INT >= 24) configuration.locales[0] ?: Locale.getDefault() else Locale.getDefault()
-}
+internal fun fluidCurrentLocale(): Locale = currentLocale()
 
 /** La capsula dell'unità: il simbolo e, con delle scelte, il segno su-giù dei pop-up di iOS; toccata apre il menu. */
 @Composable

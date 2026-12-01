@@ -114,6 +114,16 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
     if (moving && (posed || turned)) wake.trySend(Unit)
   }
 
+  /**
+   * F9.16d · Il tuffo, adesso (vedi `AriaPearlSim.cue`): sveglia il ciclo se dormiva. In una Perla che non si muove non
+   * fa niente.
+   */
+  fun cue() {
+    if (sim.still) return
+    sim.cue()
+    wake.trySend(Unit)
+  }
+
   /** Ricalcola i numeri degli shader dalla simulazione e chiede il disegno. */
   private fun refresh() {
     uniforms.fill(sim, optics, density, sim.lum, shadow.contact, shadow.veil, shadow.light, shadow.glow, dense)

@@ -40,8 +40,10 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ObserverModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -766,7 +768,7 @@ private class FluidSymbolEffectNode(
   private var trigger: Any?,
   private var discrete: Boolean,
   private var active: Boolean,
-) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode {
+) : Modifier.Node(), LayoutModifierNode, CompositionLocalConsumerModifierNode, ObserverModifierNode {
   private val clock = FluidSymbolClock()
   private val frame = FluidSymbolFrame()
 
@@ -783,10 +785,24 @@ private class FluidSymbolEffectNode(
   }
 
   override fun onAttach() {
-    clock.setReduced(currentValueOf(LocalFluidMotionPolicy).reducedMotion, coroutineScope)
-    // Una pagina coperta (CREATED) o l'app in sottofondo: il giro dei fotogrammi si ferma (R2).
-    lifecycle = currentValueOf(LocalLifecycleOwner).lifecycle.also { it.addObserver(lifecycleObserver) }
+    onObservedReadsChanged()
     if (!discrete && active) clock.setActive(effect, true, coroutineScope)
+  }
+
+  override fun onObservedReadsChanged() {
+    var reduced = false
+    lateinit var nextLifecycle: Lifecycle
+    observeReads {
+      reduced = currentValueOf(LocalFluidMotionPolicy).reducedMotion
+      nextLifecycle = currentValueOf(LocalLifecycleOwner).lifecycle
+    }
+    clock.setReduced(reduced, coroutineScope)
+    if (lifecycle === nextLifecycle) return
+    lifecycle?.removeObserver(lifecycleObserver)
+    lifecycle = nextLifecycle
+    // Una pagina coperta (CREATED) o l'app in sottofondo: il giro dei fotogrammi si ferma (R2).
+    clock.setStopped(!nextLifecycle.currentState.isAtLeast(Lifecycle.State.STARTED), coroutineScope)
+    nextLifecycle.addObserver(lifecycleObserver)
   }
 
   override fun onDetach() {
@@ -810,8 +826,6 @@ private class FluidSymbolEffectNode(
   }
 
   override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-    // Il movimento ridotto cambiato: Compose rimisura i nodi che leggono i locali quando i locali cambiano.
-    clock.setReduced(currentValueOf(LocalFluidMotionPolicy).reducedMotion, coroutineScope)
     val placeable = measurable.measure(constraints)
     return layout(placeable.width, placeable.height) { placeable.placeWithLayer(0, 0, layerBlock = layerBlock) }
   }

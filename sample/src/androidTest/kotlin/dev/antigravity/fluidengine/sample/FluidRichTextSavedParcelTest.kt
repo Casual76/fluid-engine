@@ -3,10 +3,12 @@ package dev.antigravity.fluidengine.sample
 import android.os.Parcel
 import android.util.Log
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.antigravity.fluidengine.richtext.FluidRichTextBlock
 import dev.antigravity.fluidengine.richtext.FluidRichTextDocument
 import dev.antigravity.fluidengine.richtext.FluidRichTextInlineFormat
+import dev.antigravity.fluidengine.richtext.FluidRichTextInlineStyle
 import dev.antigravity.fluidengine.richtext.FluidRichTextLinks
 import dev.antigravity.fluidengine.richtext.FluidRichTextParagraphStyle
 import dev.antigravity.fluidengine.richtext.FluidRichTextState
@@ -44,8 +46,10 @@ class FluidRichTextSavedParcelTest {
     val saved: Any?,
   )
 
-  private fun save(document: FluidRichTextDocument): Any? =
-    with(FluidRichTextState.Saver) { SaverScope { true }.save(FluidRichTextState(document)) }
+  private fun save(document: FluidRichTextDocument): Any? = save(FluidRichTextState(document))
+
+  private fun save(state: FluidRichTextState): Any? =
+    with(FluidRichTextState.Saver) { SaverScope { true }.save(state) }
 
   private fun parcelSize(value: Any): Int {
     val parcel = Parcel.obtain()
@@ -58,7 +62,7 @@ class FluidRichTextSavedParcelTest {
   }
 
   /** Il valore attraversa un `Parcel` (scritto, riletto dai byte) e torna uno stato. */
-  private fun throughParcel(value: Any): FluidRichTextDocument? {
+  private fun throughParcel(value: Any): FluidRichTextState? {
     val out = Parcel.obtain()
     val back = Parcel.obtain()
     return try {
@@ -67,7 +71,7 @@ class FluidRichTextSavedParcelTest {
       back.unmarshall(bytes, 0, bytes.size)
       back.setDataPosition(0)
       val read = back.readValue(javaClass.classLoader)
-      read?.let { FluidRichTextState.Saver.restore(it)?.document }
+      read?.let { FluidRichTextState.Saver.restore(it) }
     } finally {
       out.recycle()
       back.recycle()
@@ -90,7 +94,7 @@ class FluidRichTextSavedParcelTest {
   }
 
   /** Lo stesso valore che il `Saver` restituisce, per forma e dimensione: serve per i documenti rifiutati. */
-  private fun sameShapeValue(document: FluidRichTextDocument): Any = arrayListOf(
+  private fun sameShapeValue(document: FluidRichTextDocument): List<Any> = arrayListOf(
     document.text,
     IntArray(runCount(document) * 2),
     ArrayList(linksOf(document)),
@@ -99,16 +103,19 @@ class FluidRichTextSavedParcelTest {
     0,
     false,
     2,
+    arrayListOf<Any>(),
+    arrayListOf<Any>(),
   )
 
-  private fun estimate(document: FluidRichTextDocument): Long =
-    estimateMethod.invoke(FluidRichTextState.Companion, document, linksOf(document)) as Long
+  private fun estimate(document: FluidRichTextDocument, value: List<*>): Long =
+    estimateMethod.invoke(FluidRichTextState.Companion, document, linksOf(document), value[8], value[9]) as Long
 
   private fun measure(name: String, document: FluidRichTextDocument): Row {
     val saved = save(document)
-    val shaped = parcelSize(sameShapeValue(document))
+    val shape = sameShapeValue(document)
+    val shaped = parcelSize(shape)
     if (saved != null) assertEquals("$name: la ricostruzione pesa quanto il valore salvato", parcelSize(saved), shaped)
-    val row = Row(name, document, estimate(document), shaped, saved)
+    val row = Row(name, document, estimate(document, shape), shaped, saved)
     Log.i(
       Tag,
       "documento=\"$name\" caratteri=${document.text.length} tratti=${runCount(document)} paragrafi=${document.paragraphCount} " +
@@ -144,7 +151,7 @@ class FluidRichTextSavedParcelTest {
   /** 63 link lunghissimi e uno di [length] caratteri: con [length] la dimensione si regola a pochi byte dal tetto. */
   private fun tuned(length: Int) = buildFluidRichText {
     repeat(63) { index -> paragraph { link("x", url(FluidRichTextLinks.MaxLength, index)) } }
-    paragraph { link("x", url(length, 63)) }
+    paragraph { link("xx", url(length, 63)) }
   }
 
   private fun repeatedUrl(count: Int) = buildFluidRichText {
@@ -263,7 +270,7 @@ class FluidRichTextSavedParcelTest {
       when {
         saved == null -> null
         row.parcel > Cap -> "salvato, ma nel Parcel pesa ${row.parcel} B: oltre $Cap"
-        throughParcel(saved) != row.document -> "salvato, ma dal Parcel non torna identico"
+        throughParcel(saved)?.document != row.document -> "salvato, ma dal Parcel non torna identico"
         else -> null
       }
     }
@@ -283,11 +290,59 @@ class FluidRichTextSavedParcelTest {
     assertTrue("la decisione non segue il tetto:\n$failed", failed.isEmpty())
   }
 
-  /** I numeri che C4 ha misurato sulla 3.1.2: la codifica del `Parcel` e' quella, byte per byte. */
+  /** Le misure di C4 piu' le due liste vuote introdotte nella 4.0, su Android 13 e successivi. */
   @Test fun theParcelMeasuresWhatC4Measured() {
-    assertEquals(271_740, parcelSize(sameShapeValue(shortLinks(4001))))
-    assertEquals(260_240, parcelSize(sameShapeValue(longLinks(67))))
-    assertEquals(80_128, parcelSize(sameShapeValue(repeatedUrl(4000))))
+    assertEquals(271_764, parcelSize(sameShapeValue(shortLinks(4001))))
+    assertEquals(260_264, parcelSize(sameShapeValue(longLinks(67))))
+    assertEquals(80_152, parcelSize(sameShapeValue(repeatedUrl(4000))))
+  }
+
+  private fun stateWithOpenLinkSheet(document: FluidRichTextDocument, cursor: Int): FluidRichTextState =
+    FluidRichTextState(document, TextRange(cursor)).apply {
+      toggle(FluidRichTextInlineStyle.Bold)
+      openLinkEditor.invoke(this)
+      setLinkDraftAddress.invoke(this, url(8_000, 64))
+    }
+
+  @Test fun pendingFormatAndTheOpenSheetFitAndComeBackWhenThereIsRoom() {
+    val document = buildFluidRichText { paragraph { link("xx", url(FluidRichTextLinks.MaxLength, 0)) } }
+    val state = stateWithOpenLinkSheet(document, 1)
+    val (saved, restored) = checkSavedState(state)
+    assertTrue((saved[8] as List<*>).isNotEmpty())
+    assertTrue((saved[9] as List<*>).isNotEmpty())
+    assertEquals(saved[8], restored[8])
+    assertEquals(saved[9], restored[9])
+  }
+
+  @Test fun theSheetFallsBackBeforeThePendingFormatAndTheDocument() {
+    val document = tuned(800)
+
+    // A fine link il grassetto in sospeso e' senza link e occupa gli ultimi byte disponibili.
+    val (withoutSheet, restored) = checkSavedState(stateWithOpenLinkSheet(document, document.text.length))
+    assertTrue((withoutSheet[8] as List<*>).isNotEmpty())
+    assertEquals(emptyList<Any>(), withoutSheet[9])
+    assertEquals(withoutSheet[8], restored[8])
+    assertEquals(withoutSheet[9], restored[9])
+
+    // Dentro il link, anche l'indirizzo ereditato dallo stile in sospeso supera lo spazio rimasto.
+    val (documentOnly, restoredDocumentOnly) = checkSavedState(stateWithOpenLinkSheet(document, document.text.length - 1))
+    assertEquals(emptyList<Any>(), documentOnly[8])
+    assertEquals(emptyList<Any>(), documentOnly[9])
+    assertEquals(documentOnly[8], restoredDocumentOnly[8])
+    assertEquals(documentOnly[9], restoredDocumentOnly[9])
+  }
+
+  private fun checkSavedState(state: FluidRichTextState): Pair<List<*>, List<*>> {
+    val saved = save(state) as List<*>
+    val bytes = parcelSize(saved)
+    val estimate = estimate(state.document, saved)
+    Log.i(Tag, "stato con foglio: stima=$estimate parcel=$bytes scarto=${estimate - bytes}")
+    assertTrue("Parcel da $bytes B, tetto $Cap B", bytes <= Cap)
+    assertTrue("stima $estimate B, Parcel vero $bytes B", estimate - bytes in 64L..Slack.toLong())
+    val restored = checkNotNull(throughParcel(saved))
+    assertEquals(state.document, restored.document)
+    assertEquals(state.selection, restored.selection)
+    return saved to (save(restored) as List<*>)
   }
 
   private companion object {
@@ -298,15 +353,22 @@ class FluidRichTextSavedParcelTest {
 
     /**
      * Di quanto la stima puo' superare il `Parcel` vero: i 64 byte di margine che la stima dichiara, piu'
-     * gli 8 delle due lunghezze di lista che Android scrive solo dalla 13 (API 33) in poi.
+     * i 16 delle quattro lunghezze di lista che Android scrive solo dalla 13 (API 33) in poi.
      */
-    const val Slack = 64 + 8
+    const val Slack = 64 + 16
 
     /** Le misure si fanno una volta per processo: le quattro prove leggono la stessa tabella. */
     var measured: List<Row>? = null
 
     val estimateMethod = FluidRichTextState.Companion::class.java.declaredMethods
-      .first { it.name.startsWith("savedSizeEstimate") }
+      .single { it.name.startsWith("savedSizeEstimate") && it.parameterCount == 4 }
+      .apply { isAccessible = true }
+
+    val openLinkEditor = FluidRichTextState::class.java.methods
+      .single { it.name.substringBefore('$') == "openLinkEditor" && it.parameterCount == 0 }
+
+    val setLinkDraftAddress = FluidRichTextState::class.java.declaredMethods
+      .single { it.name.startsWith("setLinkDraftAddress") }
       .apply { isAccessible = true }
   }
 }

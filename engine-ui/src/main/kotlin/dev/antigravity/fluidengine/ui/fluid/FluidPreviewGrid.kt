@@ -62,7 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -79,7 +78,6 @@ import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * Un gruppo della [FluidPreviewGrid]: un'intestazione ([title], per esempio il mese) e i suoi elementi. [title] null:
@@ -353,69 +351,17 @@ fun <T, K : Any> FluidPreviewGrid(
     currentHaptics.play(FluidHapticEvent.Tick)
   }
 
+  // F8.43: il gesto è in un punto solo (fluidPinchDensityGesture), lo stesso di fluidPinchColumns per le pagine.
   val pinch = Modifier.pointerInput(cellAspectRatio, spacingPx, padStartPx, padEndPx) {
-    awaitEachGesture {
-      awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-      var startSpan = 0f
-      var zoom = 1f
-      var pinching = false
-      // La scala di partenza: quella che la griglia aveva (un pizzico che riprende mentre torna).
-      var base = 1f
-      while (true) {
-        val event = awaitPointerEvent(PointerEventPass.Initial)
-        val pressed = event.changes.filter { it.pressed }
-        if (pressed.size < 2) {
-          if (pressed.isEmpty() || pinching) break
-          continue
-        }
-        val a = pressed[0].position
-        val b = pressed[1].position
-        val span = (a - b).getDistance()
-        val focal = (a + b) / 2f
-        if (startSpan == 0f) {
-          startSpan = span
-          base = state.scale.value
-          continue
-        }
-        if (startSpan <= 0f) continue
-        zoom = span / startSpan
-        if (!pinching && abs(zoom - 1f) > FluidPreviewGridDefaults.PinchSlop) pinching = true
-        if (!pinching) continue
-        event.changes.forEach(PointerInputChange::consume)
-        state.focal = focal
-        var visual = base * zoom
-        val now = state.density.coerceIn(0, currentColumns.size - 1)
-        val cols = currentColumns[now]
-        // Ingrandire porta a meno colonne (indice piu' basso), rimpicciolire a piu' colonne.
-        val fewer = now - 1
-        val more = now + 1
-        if (fewer >= 0) {
-          val ratio = cols.toFloat() / currentColumns[fewer]
-          if (visual >= ratio.pow(FluidPreviewGridDefaults.SwitchAtFraction)) {
-            switchTo(fewer, focal)
-            base /= ratio
-            visual /= ratio
-          }
-        }
-        if (more < currentColumns.size) {
-          val ratio = cols.toFloat() / currentColumns[more]
-          if (visual <= ratio.pow(FluidPreviewGridDefaults.SwitchAtFraction)) {
-            switchTo(more, focal)
-            base /= ratio
-            visual /= ratio
-          }
-        }
-        // Oltre la densita' estrema la griglia cede poco: un elastico, non uno zoom libero.
-        val atMost = if (state.density <= 0) 1f + (visual - 1f).coerceAtLeast(0f) * 0.25f else visual
-        val bounded = if (state.density >= currentColumns.size - 1 && atMost < 1f) 1f - (1f - atMost) * 0.25f else atMost
-        scope.launch { state.scale.snapTo(if (currentReduced) 1f else bounded) }
-      }
-      if (pinching) {
-        scope.launch {
-          if (currentReduced) state.scale.snapTo(1f) else state.scale.animateTo(1f, FluidPreviewGridDefaults.Settle)
-        }
-      }
-    }
+    fluidPinchDensityGesture(
+      density = { state.density },
+      columns = { currentColumns },
+      scale = state.scale,
+      reduced = { currentReduced },
+      scope = scope,
+      onFocal = { state.focal = it },
+      switchTo = { next, focal -> switchTo(next, focal) },
+    )
   }
 
   val selectionModifier = if (selection != null) {
@@ -829,5 +775,3 @@ fun FluidPreviewGridHeader(title: String, modifier: Modifier = Modifier) {
 
 private object HeaderContentType
 private object CellContentType
-
-private fun Float.pow(e: Float): Float = Math.pow(this.toDouble(), e.toDouble()).toFloat()

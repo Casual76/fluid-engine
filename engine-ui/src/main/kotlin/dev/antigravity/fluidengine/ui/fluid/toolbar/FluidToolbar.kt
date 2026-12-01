@@ -1062,6 +1062,14 @@ internal class FluidToolbarMemory {
 
   var arrivals by mutableStateOf(emptyMap<Any, FluidToolbarElement>())
     private set
+
+  /**
+   * M5c · Per un tasto che arriva in un vetro che c'era e si allarga, il punto della barra (dp, dall'inizio) da cui nasce:
+   * la cucitura fra i suoi vicini come stavano prima (fra due vetri che si fondono, a metà dello spazio fra loro; in fondo a
+   * un gruppo che cresce, il bordo del vicino). Vedi [fluidToolbarSeamCenter].
+   */
+  var arrivalSeams: Map<Any, Float> = emptyMap()
+    private set
   var searchArrivals: Set<Any> = emptySet()
     private set
   private var previousSearchActive: Boolean? = null
@@ -1134,12 +1142,39 @@ internal class FluidToolbarMemory {
       }
       val visible = next.elements.filterNot { it.inOverflow }.mapTo(HashSet()) { it.item.id }
       ghosts = ghosts.filter { it.element.item.id !in visible && fresh.none { new -> new.element.item.id == it.element.item.id } } + fresh
+      // M5c · I vetri che c'erano e che cambiano larghezza: un tasto nuovo in uno di loro **arriva col vetro** (segue il
+      // suo centro in viaggio e ne è ritagliato, come chi prende il posto di un tasto che esce), cioè nasce dal vetro degli
+      // altri: il gruppo si allarga e il tasto esce dalla capsula, come in iOS 26 quando cambiano le azioni della barra.
+      // Fino a M5c entrava per conto suo (`entersBlurred`), sfocato al suo posto d'arrivo e da scala 0,75 su un orologio
+      // suo: sul Tab S9, da «Allegato» a «Gruppo» della prova «Barre fra pagine», Alessio lo vedeva comparire dal niente
+      // mentre gli altri due vetri si fondevano. Non nella ricerca e nella tastiera (hanno i loro orologi), non nella barra
+      // in basso (i tasti cavalcano il bordo, F4A.2b), non col movimento ridotto; un tasto in un vetro nuovo lo porta il piano.
+      val grown = if (motion != FluidToolbarMotion.Full || searchChanged || changesKeyboardContext || ridesEdge) {
+        emptySet()
+      } else {
+        next.groups.filter { group ->
+          val glass = ids[group.id] ?: return@filter false
+          val old = before.groups.firstOrNull { glassIds[it.id] == glass } ?: return@filter false
+          old.widthDp != group.widthDp
+        }.mapTo(HashSet()) { it.id }
+      }
       // Uno scambio avvia i due contenuti sullo stesso orologio, anche se cambia il vetro.
       val newArrivals = entering.filter { end ->
-        end.item.contentKey == null && (searchSwap || leaving.any { it.side == end.side })
+        end.item.contentKey == null && (searchSwap || leaving.any { it.side == end.side } || end.groupId in grown)
       }.associateBy { it.item.id }
       val keptArrivals = arrivals.filter { (id, element) -> next.element(id) == element }
       searchArrivals = (searchArrivals intersect keptArrivals.keys) + if (searchSwap) newArrivals.keys else emptySet()
+      // M5c: chi arriva in un vetro che si allarga, e non al posto di un tasto che esce, nasce dalla cucitura dei vicini.
+      val seams = HashMap<Any, Float>()
+      for (end in newArrivals.values) {
+        if (end.groupId !in grown || searchSwap || leaving.any { it.side == end.side }) continue
+        val group = next.groups.firstOrNull { it.id == end.groupId } ?: continue
+        val index = group.items.indexOfFirst { it.id == end.item.id }.takeIf { it >= 0 } ?: continue
+        val left = group.items.getOrNull(index - 1)?.let { before.element(it.id) }?.takeIf { !it.inOverflow }
+        val right = group.items.getOrNull(index + 1)?.let { before.element(it.id) }?.takeIf { !it.inOverflow }
+        fluidToolbarSeam(left?.let { it.leftDp + it.widthDp }, right?.leftDp)?.let { seams[end.item.id] = it }
+      }
+      arrivalSeams = arrivalSeams.filterKeys { it in keptArrivals } + seams
       arrivals = keptArrivals + newArrivals
       previousIds = before.elements.filter { !it.inOverflow }.mapTo(HashSet()) { it.item.id }
       previousGlass = glassIds.values.toSet()
@@ -1157,6 +1192,7 @@ internal class FluidToolbarMemory {
   fun finishArrival(element: FluidToolbarElement) {
     if (arrivals[element.item.id] === element) {
       searchArrivals = searchArrivals - element.item.id
+      arrivalSeams = arrivalSeams - element.item.id
       arrivals = arrivals - element.item.id
     }
   }
@@ -1596,7 +1632,8 @@ internal fun FluidToolbarGroups(
             clipToGlass = true, effects = effects, height = resolved.metrics.buttonWidthDp.dp,
             searchInk = searchInk.takeIf { element.item.id in memory.searchArrivals },
             modifier = Modifier.align(Alignment.CenterStart).offset(x = element.leftDp.dp),
-            group = resolved.groups.first { it.id == element.groupId }) { memory.finishArrival(element) }
+            group = resolved.groups.first { it.id == element.groupId },
+            seam = memory.arrivalSeams[element.item.id]) { memory.finishArrival(element) }
         }
         for ((id, trip) in trips) {
           val entry = declaration.buttons[id] ?: continue
@@ -1855,6 +1892,7 @@ private fun FluidToolbarGroupPiece(
           selection = selection.getValue(item.id),
           interactive = interactive,
           // Un tasto nuovo dentro un vetro che c'era entra sfocato; uno che arriva con un vetro nuovo lo porta il piano.
+          // M5c: in un vetro che c'era e si allarga arriva col vetro (`memory.arrivals`), e qui non entra.
           entersBlurred = memory.settled && item.id !in memory.arrivals && item.id !in memory.previousIds && glass in memory.previousGlass,
           shapeKey = fluidToolbarSlotShapeKey(group, FluidToolbarTuning.keptContent),
           menuSource = menuSource,
@@ -2399,13 +2437,17 @@ private class FluidToolbarEffects(density: Float) {
 
 }
 
-/** Un contenuto in uscita resta nel riferimento della barra. Chi entra segue il centro del vetro in viaggio. */
+/**
+ * Un contenuto in uscita resta nel riferimento della barra. Chi entra segue il centro del vetro in viaggio; con [seam]
+ * (M5c, un tasto nuovo in un vetro che si allarga) nasce da quel punto della barra e scivola al suo posto, visibile da
+ * subito ([fluidToolbarSeamCenter], [fluidToolbarSeamPhase]).
+ */
 @Composable
 private fun FluidToolbarFadingFace(
   element: FluidToolbarElement, glass: FluidToolbarGlassId, namespace: FluidGlassNamespace,
   plane: FluidGlassContainerState?, entering: Boolean, clipToGlass: Boolean,
   effects: FluidToolbarEffects, height: Dp, modifier: Modifier, group: FluidToolbarGroup? = null,
-  searchInk: State<Float>? = null, finished: () -> Unit,
+  searchInk: State<Float>? = null, seam: Float? = null, finished: () -> Unit,
 ) {
   val item = element.item
   val source = rememberFluidToolbarTransitionSource(item.id)
@@ -2448,19 +2490,24 @@ private fun FluidToolbarFadingFace(
       val bounds = if (clipToGlass) plane?.flightOf(qualified)?.bounds else null
       val barWidth = plane?.coordinates?.size?.width ?: 0
       val left = if (rtl) barWidth - (element.leftDp + element.widthDp).dp.toPx() else element.leftDp.dp.toPx()
-      val offset = if (entering && bounds != null && group != null) {
+      val offset = if (entering && seam != null) {
+        val center = element.leftDp + element.widthDp / 2f
+        (fluidToolbarSeamCenter(seam, center, phase.value) - center).dp.toPx() * if (rtl) -1f else 1f
+      } else if (entering && bounds != null && group != null) {
         val targetCenter = (group.leftDp + group.widthDp / 2f).dp.toPx()
         bounds.center.x - if (rtl) barWidth - targetCenter else targetCenter
       } else 0f
       translate(left = offset) {
-        if (bounds == null) this@drawWithContent.drawContent()
+        // M5c: chi nasce dalla cucitura non si ritaglia sul suo vetro: all'inizio sta nel collo fra i due vetri che si
+        // fondono, metà su ciascuno, e il ritaglio del solo vetro che si allarga lo tagliava con un bordo dritto.
+        if (bounds == null || seam != null) this@drawWithContent.drawContent()
         else clipRect(
           left = bounds.left - left - offset, right = bounds.right - left - offset,
         ) { this@drawWithContent.drawContent() }
       }
     }
     .graphicsLayer {
-      val u = phase.value
+      val u = if (entering && seam != null) fluidToolbarSeamPhase(phase.value) else phase.value
       val inkPhase = searchInk?.value
       val opacity = if (inkPhase == null) GlassContentCurves.alpha(role, u, blurAvailable)
         else toolbarSearchInkAlpha(inkPhase, overflow)
@@ -2474,6 +2521,40 @@ private fun FluidToolbarFadingFace(
     }, contentAlignment = Alignment.Center) {
     FluidToolbarFaceContent(face, FluidToolbarDefaults.textStyle())
   }
+}
+
+/**
+ * M5c · La cucitura da cui nasce un tasto nuovo in un vetro che si allarga, dal bordo destro del vicino che lo precede
+ * ([leftEdge]) e dal bordo sinistro di quello che lo segue ([rightEdge]), com'erano prima (dp, dall'inizio della barra): a
+ * metà fra i due se ci sono tutti e due (due vetri che si fondono), altrimenti il bordo che c'è (in fondo a un gruppo che
+ * cresce, il tasto esce dalla capsula). Null senza vicini: il tasto lo porta il suo vetro. Pura.
+ */
+internal fun fluidToolbarSeam(leftEdge: Float?, rightEdge: Float?): Float? = when {
+  leftEdge != null && rightEdge != null -> (leftEdge + rightEdge) / 2f
+  else -> leftEdge ?: rightEdge
+}
+
+/**
+ * M5c · Dove sta il centro di un tasto che nasce dalla cucitura [seamDp] e va al suo centro [centerDp], alla fase [u] del
+ * suo arrivo (0 alla partenza, [GlassContentDefaults.EnterEnd] alla fine): scivola con la curva `1 − (1 − t)³`, veloce
+ * all'inizio come il vetro che si allarga. Pura.
+ */
+internal fun fluidToolbarSeamCenter(seamDp: Float, centerDp: Float, u: Float): Float {
+  val t = (u / GlassContentDefaults.EnterEnd).coerceIn(0f, 1f)
+  val left = 1f - t
+  return seamDp + (centerDp - seamDp) * (1f - left * left * left)
+}
+
+/**
+ * M5c · La fase delle curve d'entrata ([GlassContentCurves]) per un tasto che nasce dalla cucitura: la stessa corsa, ma
+ * dalla soglia in cui il contenuto nuovo comincia a esserci ([GlassContentDefaults.EnterAt]) invece che dal vuoto, così il
+ * tasto si vede dal primo fotogramma, piccolo e sfocato, mentre esce dagli altri (fino a M5c entrava a 0,36 T, quando il
+ * vetro era già largo e vuoto: «compare dal niente»). Pura.
+ */
+internal fun fluidToolbarSeamPhase(u: Float): Float {
+  val end = GlassContentDefaults.EnterEnd
+  val start = GlassContentDefaults.EnterAt
+  return start + u.coerceIn(0f, end) * (end - start) / end
 }
 
 /** Le copie che viaggiano nel piano non passano dal modificatore che nasconde lo slot originale. */

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import android.graphics.text.LineBreaker
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -362,7 +363,7 @@ internal fun fluidPdfPieces(
       .setAlignment(align)
       .setLineSpacing(0f, FluidPdfType.LineSpacing)
       .setIncludePad(false)
-      .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+      .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
       .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NORMAL)
       .build()
 

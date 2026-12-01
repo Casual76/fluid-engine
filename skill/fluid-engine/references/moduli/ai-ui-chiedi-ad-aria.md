@@ -3,8 +3,9 @@
 Il modo di chiamare Aria da **qualunque pagina e visore**: una goccia nel posto che la pagina sceglie, il campo in fondo,
 e quello che Aria ha da dire nello stesso vetro del campo. Un componente solo, che vive in una `Box` sopra la pagina e non
 conosce né il ponte né l'orchestratore: riceve **una domanda intera** (`FluidAskAriaTurn`) e risponde con callback.
-Dalla 4.0 (F9.16; F9.16b dopo la review dedicata del 30 novembre 2026). Il progetto, con le scelte di Alessio del 29
-novembre 2026, è in `artifacts/liquid-glass/sessioni/aria-identita/superficie.md`.
+Dalla 4.0 (F9.16; F9.16b dopo la review dedicata del 30 novembre 2026; F9.16d dopo la prova col dito di Alessio sul Tab
+S9). Il progetto, con le scelte di Alessio del 29 novembre 2026, è in
+`artifacts/liquid-glass/sessioni/aria-identita/superficie.md`.
 
 La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui-perla.md](ai-ui-perla.md). Il punto d'ingresso del modulo è
 [ai-ui.md](ai-ui.md); il catalogo delle firme [../api/ai-ui.md](../api/ai-ui.md).
@@ -18,7 +19,8 @@ La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui
 | dire che qui Aria **non si può chiamare**, e perché (PampAI manca, la cartella sicura, «Non sei a casa») | `FluidAskAriaUnavailable(riga, azione)` al posto della goccia (sotto, «La goccia spenta») |
 | dire dove sta la goccia quando è chiusa | `FluidAskAriaHome(state)` dove voglio: fra le azioni della barra, in un angolo, fra i tasti di un visore |
 | la goccia dentro un tasto mio | `FluidAskAriaHomeMark(state)` nel mio tasto, che chiama `state.onHome()` |
-| rimpicciolire Aria quando si usa la pagina | `Modifier.fluidAskAriaPage(state)` sul contenuto, o `state.onPageInteraction()` (per esempio allo scorrere) |
+| rimpicciolire Aria quando si tocca la pagina | `Modifier.fluidAskAriaPage(state)` sul contenuto, o `state.onPageInteraction()`. **Non allo scorrere** (F9.16d): la chat resta aperta in basso |
+| una chat nuova | niente: il tocco sul logo di Aria la comincia da sé; l'app dimentica la domanda in `onNewChat` (di serie `onClose`) |
 | mandare la domanda | `onSend = { request -> … }`: `request.text`, e **`request.id` va nella `FluidAskAriaTurn`** che ne nasce |
 | dire che la domanda non parte (manca il sì, non c'è PampAI) | `state.release(request.id)`: il campo si sblocca e il testo torna dentro |
 | riempire la domanda da `AiAssistProgress` | `FluidAskAriaTurn(id, …)` con `fluidAskAriaState(finished, failed, hasText, thinking)` (sotto, «Dal ponte») |
@@ -59,6 +61,7 @@ fun BoxScope.FluidAskAria(
   onContinue: (() -> Unit)? = null,           // la capsula «PampAI ↗» sotto la risposta
   strings: FluidAskAriaStrings = FluidAskAriaStrings(),
   maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
+  onNewChat: () -> Unit = onClose,            // F9.16d: il logo toccato, una chat nuova; l'app dimentica la domanda
 )
 
 @Composable
@@ -93,7 +96,7 @@ data class FluidAskAriaNote(val text: String, val kind: FluidAskAriaNoteKind)   
 val aria = rememberFluidAskAriaState()
 val turn by model.turn.collectAsStateWithLifecycle()
 val list = rememberLazyListState()
-LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { if (it) aria.onPageInteraction() } }
+// Scorrere la pagina NON rimpicciolisce Aria (F9.16d): niente `onPageInteraction()` allo scorrere. Il tocco sì, sotto.
 
 FluidScreen(
   title = "Matematica", onBack = onBack, listState = list,
@@ -281,11 +284,39 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
 
 | stadio | cosa si vede | come ci si arriva |
 |---|---|---|
-| `Closed` | solo la goccia, al suo posto; mostra lo stato col solo logo, senza scritte | all'inizio; toccando o scorrendo la pagina; **trascinando in giù la superficie**; la X; il tasto indietro senza tastiera; la pagina che non è più davanti |
-| `Field` | il campo in fondo, la goccia sopra il «+», i suggerimenti su una riga | il tocco sulla goccia senza niente da leggere: **la tastiera sale subito** |
+| `Closed` | solo la goccia, al suo posto; mostra lo stato col solo logo, senza scritte | all'inizio; **toccando** la pagina (scorrerla no, F9.16d); **trascinando in giù la superficie**; la X; il tasto indietro senza tastiera; la pagina che non è più davanti |
+| `Field` | il campo in fondo, la goccia sopra il «+», i suggerimenti su una riga | il tocco sulla goccia senza niente da leggere: **la tastiera sale subito**; **il tocco sul logo** (una chat nuova, F9.16d) |
 | `Working` | il campo e la goccia in una pillola con la frase di stato | mandata la domanda (subito, prima che l'app risponda): la tastiera scende da sola |
 | `Open` | la risposta (o i passaggi svolti) nello stesso vetro del campo | **appena Aria scrive** (il testo compare carattere per carattere); il tocco sulla pillola mentre lavora (i passaggi); il tocco sulla goccia con una risposta |
-| `Brief` | la risposta in due righe | la freccia in giù della risposta aperta; un tocco la riapre |
+| `Brief` | la risposta in due righe | la freccia in giù della risposta aperta; un tocco la riapre (e il testo entra carattere per carattere, F9.16d) |
+
+- **Scorrere la pagina non rimpicciolisce** (F9.16d, scelta di Alessio del 30/11 dal tablet). `fluidAskAriaPage` conta
+  un **tocco**: il dito che si alza senza essersi spostato oltre la soglia del tocco (anche dopo una pressione lunga).
+  Uno scorrimento lascia la chat aperta in basso, anche in due righe. Per chiudere tutto restano il tocco sulla pagina,
+  il gesto «trascina giù» e l'indietro (che chiude tutto, anche dalle due righe). Fino a F9.16c bastava il primo contatto,
+  e la ricetta diceva di chiamare `onPageInteraction()` allo scorrere: un'app che lo fa va corretta. **Nel visore**, per
+  ora, il dito che torna al file la rimpicciolisce anche scorrendo il file (F9.17, `FluidViewerFileTouch`).
+- **Il logo è una chat nuova** (F9.16d). La Perla nella goccia sopra il campo (col campo; non mentre Aria lavora) e in
+  testa alla risposta o ai passaggi è un tasto (`FluidAskAriaTags.Logo`, bersaglio di 48 dp): un tocco azzera la conversazione in corso e lascia il campo pronto, con
+  la tastiera e i suggerimenti. La superficie lo fa da sé, subito (`state.newChat()`): la domanda di prima non si mostra
+  più, e un suo aggiornamento tardivo non conta; l'app la dimentica in `onNewChat` (di serie `onClose`), e se Aria ci
+  lavorava ancora prima arriva `onStop`. La bozza resta. La Perla fa **il tuffo**: la piccola si tuffa nella grande e
+  riesce, mezzo secondo, il gesto del riposo (lo stato di una chat appena cominciata), chiesto da fuori invece che al suo
+  turno. Con «Riduci movimento» il tuffo non c'è. Col campo il tocco sulla goccia non rimanda più Aria al suo posto: è il
+  logo. **Mentre Aria lavora** la goccia, Perla compresa, resta il tasto dei passaggi svolti (la scelta 6): nel primo
+  secondo dopo l'invio la pillola sta ancora crescendo e il suo centro cade sulla Perla, e un tocco lì fermerebbe la
+  domanda appena partita. Per una chat nuova mentre lavora c'è il logo in testa ai passaggi o alla risposta.
+- **Il posto della goccia non resta vuoto** (F9.16d). Con Aria scesa il tasto di `FluidAskAriaHome` sfuma (e TalkBack
+  non lo trova) e torna mentre la goccia rientra; il suo posto resta, così nella barra niente si sposta. Fino a F9.16c
+  restava un tasto di vetro vuoto con un puntino. `FluidAskAriaHomeMark`, dentro un tasto dell'app, tiene il puntino:
+  il tasto è dell'app.
+- **I suggerimenti spariscono dietro la goccia** (F9.16d). La finestra della fila comincia al centro della goccia: quello
+  che scorre verso la goccia sfuma e sparisce dietro il suo bordo curvo, ombra compresa. Fino a F9.16c la finestra
+  cominciava 8 dp dopo la goccia e lì tagliava di netto i suggerimenti e la loro ombra. Da ferma la fila comincia dove
+  cominciava.
+- **La risposta che si espande entra carattere per carattere** (F9.16d). Aperta dalle due righe, o riaperta dalla
+  goccia, la risposta già scritta entra col testo che appare di M7 (`FluidMarkdown` con `streaming` per un passaggio),
+  come quando arrivava. Una risposta che torna dopo una rotazione no, e con «Riduci movimento» compare e basta.
 
 - **Una Perla sola.** È lo stesso nodo (`movableContentOf`) che si sposta fra il posto della pagina, la pillola e la
   testa della risposta. Nella goccia sopra il campo sta **sopra** il vetro e non dentro: quando la goccia confluisce
@@ -322,7 +353,7 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   non scorre, si trascina sempre; una bozza di più di sei righe, che scorre nel campo, tiene il gesto come la
   risposta. È solo verticale e non dichiara
   zone escluse: i gesti di sistema dai bordi restano del sistema. Per TalkBack non cambia niente: per rimpicciolire c'è
-  già l'azione del tasto della goccia («Rimanda Aria al suo posto») e il gesto «indietro».
+  il gesto «indietro».
 - **Chi si misura per primo.** La riga di scrittura ha sempre i suoi 52 dp e il tasto a destra la sua misura
   (`requiredSize`): con poco spazio cede la risposta, che scorre dentro, mai «Invia». La superficie non passa sopra la
   barra di stato; la risposta aperta è alta al più il 60% dello schermo (col testo grande, tutto il posto). Se non c'è
@@ -337,9 +368,9 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
 - **«Riduci movimento».** Niente volo e niente molle: la Perla sparisce da un posto e compare nell'altro, il tasto a
   destra cambia subito, il campo, la goccia e i suggerimenti sfumano brevi senza spostarsi.
 - **TalkBack.** Il tasto della goccia dice «Chiedi ad Aria» e, quando Aria è lì e non è a riposo, lo stato; da solo si
-  annuncia solo la **fine** (una risposta pronta, un errore), non ogni passo. Con Aria scesa l'azione del tasto si chiama
-  «Rimanda Aria al suo posto». La goccia sopra il campo ha il suo nome («Aria», «Aria: risposta pronta») quando non c'è
-  la frase accanto. La frase di stato della pillola è un'area viva. «Risposta pronta» si annuncia una volta, e solo per
+  annuncia solo la **fine** (una risposta pronta, un errore), non ogni passo. Con Aria scesa il tasto sfuma e TalkBack non
+  lo trova. Il logo (la goccia sopra il campo, la Perla in testa alla risposta) è un tasto col nome di Aria e lo stato
+  («Aria», «Aria: risposta pronta») e l'azione «Nuova chat». La frase di stato della pillola è un'area viva. «Risposta pronta» si annuncia una volta, e solo per
   una risposta: un errore lo dice il suo avviso, con le sue parole. Il pannello aperto si chiama «Risposta di Aria».
 
 ## Le misure
@@ -363,7 +394,12 @@ vetro e la tastiera ora sono gli stessi nel campo dei messaggi della barra (prim
 - **`turn.id` deve essere quello dell'invio.** Una `FluidAskAriaTurn` con un altro `id` mentre un invio aspetta è, per la
   superficie, un aggiornamento tardivo di un'altra domanda: non la mostra, e il campo resta su «Ferma».
 - **La risposta non sta nella pagina**: in un `remember` si perde a ogni rotazione (sopra, «La ricreazione»).
-- «Ferma» e la X non dimenticano da sole: `onStop` e `onClose` sono dell'app, che di solito mette `turn = null`.
+- «Ferma» e la X non dimenticano da sole: `onStop` e `onClose` sono dell'app, che di solito mette `turn = null`. La
+  chat nuova invece sì, sullo schermo: la superficie non mostra più la domanda di prima anche se l'app tarda a
+  dimenticarla (`onNewChat`).
+- **Scorrere la pagina non chiama `onPageInteraction()`** (F9.16d): un'app scritta sulla ricetta di F9.16 (lo
+  scorrimento che rimpicciolisce) va corretta, se no la chat si chiude scorrendo, al contrario di quello che Alessio ha
+  scelto.
 - **Un contenitore di vetro attorno alla superficie non serve**: la goccia e il campo hanno il loro. I pezzi che l'app
   mette nel `tray` e in `details` sono vetro annidato del campo.
 - Nelle prove Compose la Perla, mentre Aria lavora, chiede un fotogramma dopo l'altro: orologio a mano

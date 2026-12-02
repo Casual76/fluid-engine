@@ -66,6 +66,11 @@ interface HapticPort {
  * regola). A forza 1 i telefoni senza primitive suonano la costante di sempre: chi non tocca il cursore non sente niente
  * di diverso. Le allerte non si attenuano, e i tre colpi del tasto che cresce sono costanti del produttore: la forza non
  * li tocca. [strengthControl] (e [info]) dice quale strada ha questo telefono.
+ *
+ * **Il filo (F8.74, K-10).** Costruito cosi', il motore chiama il vibratore sul filo di chi chiama, come sempre: e' la
+ * forma delle prove e di chi lo costruisce a mano con una porta sua. I motori dell'engine ([fluidHapticsFor] e quello di
+ * `FluidTheme`) decidono il colpo qui, sul filo e nel momento dell'evento, e consegnano solo la chiamata al vibratore a
+ * una coda del processo (`FluidHapticQueue`): `play` non aspetta il sistema.
  */
 class FluidHapticsImpl(
   private val port: HapticPort,
@@ -74,7 +79,37 @@ class FluidHapticsImpl(
   private val strength: () -> Float = { EngineHapticsStrength.Default },
 ) : FluidHaptics {
 
+  /** Dove va il colpo deciso: nullo, sul filo di chi chiama; altrimenti nella coda (F8.74). Fissato alla costruzione. */
+  private var delivery: FluidHapticDelivery? = null
+
+  /** I motori dell'engine (F8.74): le reti qui, la chiamata al vibratore nella coda di [delivery]. */
+  internal constructor(
+    port: HapticPort,
+    enabled: () -> Boolean,
+    clock: () -> Long,
+    strength: () -> Float,
+    delivery: FluidHapticDelivery?,
+  ) : this(port, enabled, clock, strength) {
+    this.delivery = delivery
+  }
+
   private val supported: Set<Int> by lazy { port.supportedPrimitives(FluidHapticPatterns.primitivesUsed) }
+
+  // Per evento: le sue primitive ci sono tutte (e non e' solo di piattaforma). Calcolato una volta, cosi' la domanda che
+  // `play` si fa a ogni evento non costruisce una lista ogni volta.
+  private val composable: BooleanArray by lazy {
+    BooleanArray(FluidHapticEvent.entries.size) { index ->
+      val event = FluidHapticEvent.entries[index]
+      // `all` su una lista vuota e' vero: gli eventi solo di piattaforma non hanno composizione e non
+      // sono "a composizione" per nessun device.
+      event !in FluidHapticPatterns.platformOnly && FluidHapticPatterns.composition(event).all { it.id in supported }
+    }
+  }
+
+  // L'epoca dell'interruttore (F8.74): sale ogni volta che un evento trova l'aptica spenta. Un colpo in coda deciso
+  // prima, con un'epoca vecchia, non suona piu'.
+  @Volatile
+  private var epoch = 0
   // Meta' del minimo, non zero: un orologio di prova che parte da 0 deve far passare il primo tick.
   private var lastContinuousAt = Long.MIN_VALUE / 2
   private var lastDiscreteAt = Long.MIN_VALUE / 2
@@ -90,19 +125,18 @@ class FluidHapticsImpl(
     }
 
   /** Vero se questo evento andra' a composizione (le sue primitive ci sono tutte). */
-  fun usesComposition(event: FluidHapticEvent): Boolean =
-    // `all` su una lista vuota e' vero: gli eventi solo di piattaforma non hanno composizione e non
-    // sono "a composizione" per nessun device.
-    event !in FluidHapticPatterns.platformOnly &&
-      port.hasVibrator && FluidHapticPatterns.composition(event).all { it.id in supported }
+  fun usesComposition(event: FluidHapticEvent): Boolean = port.hasVibrator && composable[event.ordinal]
 
   override fun play(event: FluidHapticEvent) {
-    if (!enabled()) return
+    if (!enabled()) {
+      cancelQueued()
+      return
+    }
     if (!port.hasVibrator) return
     if (event in FluidHapticPatterns.platformOnly) {
       // I tre colpi di un tasto che cresce (3.0): la costante di sistema e basta, senza rete e
       // senza orologio. Vedi [FluidHapticPatterns.platformOnly].
-      port.platform(FluidHapticPatterns.fallback(event))
+      dispatch(event, EngineHapticsStrength.Default, FlagPlatformOnly)
       return
     }
     // Niente cancello sull'impostazione tattile di sistema: il valore di
@@ -132,17 +166,85 @@ class FluidHapticsImpl(
     val attention = event == FluidHapticEvent.AlertAlarm || event == FluidHapticEvent.AlertWatch || event == FluidHapticEvent.AlertClear
     // Le allerte devono farsi sentire: la forza regolata dall'utente non le attenua (e non le rinforza).
     val factor = if (attention) EngineHapticsStrength.Default else EngineHapticsStrength.coerce(strength())
+    var flag = if (attention) FlagAttention else 0
+    if (usesComposition(event)) flag = flag or FlagComposition
+    // La forza regolabile dove non ci sono primitive (F8.66): i tasti della digitazione, se la forza non e' quella di
+    // serie (e il telefono regola l'ampiezza, chiesto alla consegna). A forza 1 la costante di sistema per il tasto e'
+    // gia' quella giusta.
+    if (event in FluidHapticPatterns.keyEvents && factor != EngineHapticsStrength.Default) flag = flag or FlagKeyCandidate
+    dispatch(event, factor, flag)
+  }
+
+  /**
+   * Il colpo deciso da [play] o [grain], consegnato: sul filo di chi chiama senza coda, altrimenti nella coda (F8.74).
+   * Col tema la costante di piattaforma vuole il filo principale: resta qui se la coda e' vuota (niente da superare),
+   * altrimenti si accoda e il filo della coda la rimanda al filo principale, in ordine.
+   */
+  private fun dispatch(event: FluidHapticEvent?, value: Float, flag: Int) {
+    val target = delivery
+    if (target == null) {
+      deliver(event, value, flag, onQueue = false)
+      return
+    }
+    if (target.mainThread != null && startsOnPlatform(flag) && target.queue.isIdle()) {
+      deliver(event, value, flag, onQueue = false)
+      return
+    }
+    target.queue.offer(this, event, value, flag, epoch)
+  }
+
+  /** Vero se il primo tentativo del colpo e' la costante di piattaforma (niente composizione, niente colpo d'ampiezza). */
+  private fun startsOnPlatform(flag: Int): Boolean =
+    flag and FlagPlatformOnly != 0 ||
+      (flag and FlagComposition == 0 && (flag and FlagKeyCandidate == 0 || !port.hasAmplitudeControl))
+
+  /** L'aptica e' spenta: i colpi ancora in coda di questo motore non suonano piu' (F8.74). */
+  private fun cancelQueued() {
+    if (delivery != null) epoch++
+  }
+
+  /** Dal filo della coda: il colpo, se l'interruttore non e' stato spento dopo (vedi [epoch]). */
+  internal fun deliverQueued(event: FluidHapticEvent?, value: Float, flag: Int, queuedEpoch: Int) {
+    if (queuedEpoch != epoch) return
+    deliver(event, value, flag, onQueue = true)
+  }
+
+  /**
+   * La catena di sempre, dalla strada piu' fine: la composizione, il colpo d'ampiezza dei tasti, la costante di
+   * piattaforma. Un evento ([event]) con la sua forza ([value]), o un granello della grana ([event] nullo, [value] la sua
+   * forza gia' regolata).
+   */
+  private fun deliver(event: FluidHapticEvent?, value: Float, flag: Int, onQueue: Boolean) {
+    if (event == null) {
+      if (flag and FlagComposition != 0 &&
+        port.vibrate(listOf(HapticPrimitiveStep(HapticPrimitive.TICK, value)), attention = false)
+      ) {
+        return
+      }
+      // Il tick di sistema che usa LibrePods per la stessa cosa: senza primitive non si dosa la forza,
+      // ma il treno resta un treno.
+      platform(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick, onQueue)
+      return
+    }
+    if (flag and FlagPlatformOnly != 0) {
+      platform(FluidHapticPatterns.fallback(event), onQueue)
+      return
+    }
+    val attention = flag and FlagAttention != 0
     // Se la composizione non parte (permesso mancante, device che la rifiuta) resta la costante
     // di piattaforma: meglio un feedback diverso da quello disegnato che nessun feedback.
-    if (usesComposition(event) && port.vibrate(scaled(FluidHapticPatterns.composition(event), factor), attention)) return
-    // La forza regolabile dove non ci sono primitive (F8.66): i tasti della digitazione, se il telefono regola l'ampiezza
-    // e la forza non e' quella di serie. A forza 1 la costante di sistema per il tasto e' gia' quella giusta.
-    if (event in FluidHapticPatterns.keyEvents && factor != EngineHapticsStrength.Default && port.hasAmplitudeControl &&
-      port.vibrateOneShot(KEY_ONE_SHOT_MILLIS, FluidHapticPatterns.keyAmplitude(event, factor), attention)
+    if (flag and FlagComposition != 0 && port.vibrate(scaled(FluidHapticPatterns.composition(event), value), attention)) return
+    if (flag and FlagKeyCandidate != 0 && port.hasAmplitudeControl &&
+      port.vibrateOneShot(KEY_ONE_SHOT_MILLIS, FluidHapticPatterns.keyAmplitude(event, value), attention)
     ) {
       return
     }
-    port.platform(FluidHapticPatterns.fallback(event))
+    platform(FluidHapticPatterns.fallback(event), onQueue)
+  }
+
+  private fun platform(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType, onQueue: Boolean) {
+    val main = delivery?.mainThread
+    if (onQueue && main != null) main.platform(port, type) else port.platform(type)
   }
 
   /** I tasti della digitazione: la forza si regola come dice [strengthControlFor] per `KeyTap`. */
@@ -157,13 +259,17 @@ class FluidHapticsImpl(
   }
 
   override fun grain(intensity: Float, style: FluidHapticGrainStyle) {
-    if (!enabled() || !port.hasVibrator || port.powerSave) return
+    if (!enabled()) {
+      cancelQueued()
+      return
+    }
+    if (!port.hasVibrator || port.powerSave) return
     if (style == FluidHapticGrainStyle.LibrePods) {
       // Un tick di sistema per ogni evento che ha deciso [FluidHapticGrain], **senza tetto**: e'
       // quello che fa LibrePods (`StyledButton.kt:382`), e il pavimento qui sotto trasformerebbe il
       // suo "ronzio a ogni evento" in una cosa piu' educata che non e' la sua. Il risparmio
       // energetico lo zittisce comunque, come ogni vibrazione che si ripete.
-      port.platform(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
+      dispatch(null, 0f, FlagPlatformOnly)
       return
     }
     // Il pavimento della grana, non quello dei tick continui: a 40 ms la grana sarebbe di nuovo un
@@ -172,12 +278,8 @@ class FluidHapticsImpl(
     if (now - lastGrainAt < GRAIN_MIN_GAP_MILLIS) return
     lastGrainAt = now
     // La forza regolata vale anche per la grana dell'engine (quella di LibrePods e' la costante di sistema, sopra).
-    val step = HapticPrimitiveStep(HapticPrimitive.TICK, (intensity * EngineHapticsStrength.coerce(strength())).coerceIn(0f, 1f))
-    if (HapticPrimitive.TICK !in supported || !port.vibrate(listOf(step), attention = false)) {
-      // Il tick di sistema che usa LibrePods per la stessa cosa: senza primitive non si dosa la forza,
-      // ma il treno resta un treno.
-      port.platform(androidx.compose.ui.hapticfeedback.HapticFeedbackType.SegmentFrequentTick)
-    }
+    val level = (intensity * EngineHapticsStrength.coerce(strength())).coerceIn(0f, 1f)
+    dispatch(null, level, if (HapticPrimitive.TICK in supported) FlagComposition else 0)
   }
 
   /** Cosa sa fare questo device, per una pagina di prova: motore, primitive, cancelli di sistema. */
@@ -205,6 +307,12 @@ class FluidHapticsImpl(
 
     /** Il tetto della grana: un granello ogni 8 ms al massimo (sotto, il motore non li separa). */
     const val GRAIN_MIN_GAP_MILLIS = 8L
+
+    // Le bandiere di un colpo deciso (F8.74): cosa provare, in che ordine, con che uso.
+    private const val FlagAttention = 1
+    private const val FlagComposition = 2
+    private const val FlagKeyCandidate = 4
+    private const val FlagPlatformOnly = 8
   }
 }
 
@@ -368,8 +476,19 @@ fun fluidHapticsFor(
   context: Context,
   enabled: () -> Boolean,
   strength: () -> Float,
-): FluidHaptics =
-  FluidHapticsImpl(AndroidHapticPort(context.applicationContext ?: context), enabled = enabled, strength = strength)
+): FluidHaptics = fluidHapticsForPort(AndroidHapticPort(context.applicationContext ?: context), enabled, strength)
+
+/**
+ * Il motore di [fluidHapticsFor] su una porta qualunque (F8.74): le reti sul filo di chi chiama, la chiamata al vibratore
+ * nella coda del processo, la costante di piattaforma dal filo della coda (la porta senza `View` la suona con gli effetti
+ * di fabbrica). Le prove ci mettono una porta finta.
+ */
+internal fun fluidHapticsForPort(
+  port: HapticPort,
+  enabled: () -> Boolean,
+  strength: () -> Float,
+  delivery: FluidHapticDelivery = FluidHapticDelivery.Viewless,
+): FluidHapticsImpl = FluidHapticsImpl(port, enabled, System::currentTimeMillis, strength, delivery)
 
 /**
  * [fluidHapticsFor] con la forza di serie (1): la forma di sempre, `fluidHapticsFor(context) { prefs.hapticsEnabled }`.
@@ -384,7 +503,12 @@ fun fluidHapticsFor(
   enabled: () -> Boolean = { true },
 ): FluidHaptics = fluidHapticsFor(context, enabled = enabled, strength = { EngineHapticsStrength.Default })
 
-/** L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento. */
+/**
+ * L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento.
+ *
+ * Dalla F8.74 la composizione e il colpo d'ampiezza vanno al vibratore dalla coda del processo, come per [fluidHapticsFor];
+ * la costante di piattaforma passa dal `HapticFeedback` di Compose, cioe' da un `View`, e resta sul filo principale.
+ */
 @Composable
 fun rememberAndroidFluidHaptics(enabled: Boolean, strength: Float = EngineHapticsStrength.Default): FluidHaptics {
   val context = LocalContext.current
@@ -395,7 +519,9 @@ fun rememberAndroidFluidHaptics(enabled: Boolean, strength: Float = EngineHaptic
     FluidHapticsImpl(
       AndroidHapticPort(context.applicationContext, platform),
       enabled = { enabledState.value },
+      clock = System::currentTimeMillis,
       strength = { strengthState.value },
+      delivery = FluidHapticDelivery.Theme,
     )
   }
 }

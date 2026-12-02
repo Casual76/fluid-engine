@@ -2,12 +2,19 @@ package dev.antigravity.fluidengine.account.ui
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
@@ -17,7 +24,11 @@ import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatarDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
+import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Person
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 
 /**
@@ -114,15 +125,56 @@ fun pampaAccountRowModel(state: AccountState, labels: PampaAccountLabels = Pampa
 }
 
 /**
- * L'avatar dell'account: le iniziali del nome su un colore che viene dall'id dell'account (lo stesso in ogni app), o il
- * glifo di una persona quando nessuno è entrato. È [FluidAvatar] dell'engine: nessuna crittografia, nessuna chiave
- * (progetto, T10).
+ * F8.79 (M-95) · Vero se l'avatar dell'account è **neutro**: nessuno è entrato (`NoStore`, `StoreTooOld`, `SignedOut`).
+ * Il colore d'identità (quello che viene dall'id dell'account, lo stesso in ogni app Pampa) è di chi è entrato: senza
+ * Store un tondo ocra pieno diceva «c'è un account» dove non c'è niente, ed era la sola cosa colorata di una riga che
+ * il menu dell'avatar, nello stesso stato, mostra grigia e discreta.
+ */
+val PampaAccountRowModel.neutralAvatar: Boolean get() = action != PampaAccountAction.OPEN_ACCOUNT
+
+/**
+ * L'avatar dell'account: le iniziali del nome su un colore che viene dall'id dell'account (lo stesso in ogni app), o,
+ * quando nessuno è entrato, il glifo di una persona **neutro** ([neutralAvatar], F8.79, M-95): un tondo appena velato
+ * nell'inchiostro del testo secondario (`onSurfaceVariant`) col glifo nello stesso inchiostro, senza il colore
+ * d'identità. È [FluidAvatar] dell'engine: nessuna crittografia, nessuna chiave (progetto, T10).
  */
 @Composable
 fun PampaAccountAvatar(state: AccountState, modifier: Modifier = Modifier, size: Dp = FluidAvatarDefaults.Size) {
   val model = pampaAccountRowModel(state, PampaAccountLabels.of(fluidLanguage()))
-  FluidAvatar(name = model.avatarName, key = model.avatarKey, modifier = modifier, size = size)
+  PampaAvatarFor(model, modifier, size)
 }
+
+/** L'avatar di [model]: quello dell'account se si è entrati, quello neutro negli altri stati. */
+@Composable
+private fun PampaAvatarFor(model: PampaAccountRowModel, modifier: Modifier = Modifier, size: Dp = FluidAvatarDefaults.Size) {
+  if (model.neutralAvatar) {
+    PampaNeutralAvatar(modifier, size)
+  } else {
+    FluidAvatar(name = model.avatarName, key = model.avatarKey, modifier = modifier, size = size)
+  }
+}
+
+/**
+ * F8.79 (M-95) · L'avatar di chi non è entrato: il glifo di una persona in `onSurfaceVariant` su un tondo dello stesso
+ * inchiostro al 14% (si legge su ogni fondo del tema, chiaro e scuro, e non porta nessun colore dell'identità). Decorativo:
+ * la riga dice già «Account Pampa» e cosa fare.
+ */
+@Composable
+private fun PampaNeutralAvatar(modifier: Modifier = Modifier, size: Dp = FluidAvatarDefaults.Size) {
+  val ink = MaterialTheme.colorScheme.onSurfaceVariant
+  Box(
+    modifier = modifier.size(size).clip(FluidCapsuleShape).background(ink.copy(alpha = NeutralAvatarFill)).clearAndSetSemantics { },
+    contentAlignment = Alignment.Center,
+  ) {
+    FluidIcon(imageVector = FluidIcons.Person, contentDescription = null, tint = ink, size = size * NeutralAvatarGlyph)
+  }
+}
+
+/** Il velo del tondo neutro: il 14% dell'inchiostro, quanto la selezione di una riga della barra laterale. */
+private const val NeutralAvatarFill = 0.14f
+
+/** Il glifo in frazione del lato: poco più della metà del tondo, come quello di [FluidAvatar]. */
+private const val NeutralAvatarGlyph = 0.58f
 
 /**
  * La riga «Account Pampa» per le impostazioni di un'app, nei quattro stati di [AccountState]:
@@ -145,7 +197,7 @@ fun PampaAccountRow(
     title = model.title,
     subtitle = model.subtitle,
     modifier = modifier,
-    leading = { FluidAvatar(name = model.avatarName, key = model.avatarKey) },
+    leading = { PampaAvatarFor(model) },
     leadingTile = false,
     onClick = { onAction(model.action) },
   )

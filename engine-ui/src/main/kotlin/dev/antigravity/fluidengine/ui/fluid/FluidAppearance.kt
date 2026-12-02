@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.AccentMode
+import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
+import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
@@ -94,6 +96,15 @@ data class FluidAppearanceStrings(
   val glassPreferenceColored: String = "Colorato",
   val glassMotionLight: String = "Luce in movimento",
   val glassMotionLightDetail: String = "I riflessi del vetro seguono l'inclinazione del dispositivo.",
+  /**
+   * F8.78 · Con Pampa Store (`fluidAppearanceSection(shared = …)`), sotto la voce scelta: il valore viene dallo Store
+   * ([fromShared]) o è un'eccezione di quest'app ([localChoice]).
+   */
+  val fromShared: String = "Da Pampa Store",
+  val localChoice: String = "Solo in quest'app",
+  /** F8.78 · La riga che toglie le eccezioni di quest'app, quando ce n'è almeno una. */
+  val followShared: String = "Torna a seguire Pampa Store",
+  val followSharedDetail: String = "Le scelte fatte in quest'app tornano quelle di Pampa Store.",
 ) {
   /** Il nome di una delle tre voci di tema. [ThemeMode.AMOLED] e' "Scuro": il nero e' un interruttore. */
   fun themeLabel(mode: ThemeMode): String = when (mode) {
@@ -131,6 +142,10 @@ data class FluidAppearanceStrings(
       glassPreferenceColored = "Tinted",
       glassMotionLight = "Light in motion",
       glassMotionLightDetail = "The glass reflections follow the tilt of the device.",
+      fromShared = "From Pampa Store",
+      localChoice = "Only in this app",
+      followShared = "Follow Pampa Store again",
+      followSharedDetail = "Choices made in this app go back to the ones in Pampa Store.",
     )
   }
 }
@@ -260,6 +275,29 @@ object FluidAppearance {
     if (glassRow) add(FluidAppearanceSwitch.Glass)
     if (haptics) add(FluidAppearanceSwitch.Haptics)
   }
+
+  /**
+   * F8.78 · Chi decide la voce [item], in parole, per il sottotitolo della sezione: [FluidAppearanceStrings.localChoice]
+   * se è un'eccezione di quest'app, [FluidAppearanceStrings.fromShared] se il valore viene dallo Store, `null` senza
+   * Store ([shared] `null`) o se lo Store su quella voce non sceglie niente (vale l'app, come sempre).
+   */
+  fun originLabel(item: EngineAppearanceItem, shared: EngineAppearanceOrigin?, strings: FluidAppearanceStrings): String? = when {
+    shared == null -> null
+    shared.isLocal(item) -> strings.localChoice
+    shared.isFromShared(item) -> strings.fromShared
+    else -> null
+  }
+
+  /** F8.78 · Il sottotitolo di una voce con sotto chi la decide ([origin]), su una riga sua; senza [origin] è [subtitle]. */
+  fun withOrigin(subtitle: String, origin: String?): String = when {
+    origin == null -> subtitle
+    subtitle.isBlank() -> origin
+    else -> "$subtitle\n$origin"
+  }
+
+  /** F8.78 · Se la sezione mostra la riga «Torna a seguire Pampa Store»: con lo Store, almeno un'eccezione, e chi la tocca. */
+  fun showsFollowShared(shared: EngineAppearanceOrigin?, hasCallback: Boolean): Boolean =
+    shared != null && shared.hasLocal && hasCallback
 
   /**
    * Il valore del cursore del vetro in parole, per la riga e per TalkBack: «Trasparente» nel primo quinto, «Di serie»
@@ -434,6 +472,13 @@ fun FluidAccentPicker(
  *   cursore. In cima il cursore si aggancia al valore di serie esatto.
  * @param glassMotionLight scelta dell'app per il riflesso che segue l'inclinazione. La riga compare se arriva anche
  *   [onGlassMotionLightChange]; l'app conserva la scelta e la fornisce con `LocalFluidGlassMotionLight` al tema.
+ * @param shared F8.78 (M-92 di Pampa Mail, D-81) · **con Pampa Store**, chi decide ogni voce
+ *   (`EngineSettingsStore.appearanceOrigin`, o `EngineLocalAppearance.origin` per un'app col suo archivio). Sotto il tema
+ *   scelto, l'accento e il cursore del vetro la sezione scrive «Da Pampa Store» o «Solo in quest'app»; il resto non
+ *   cambia, e ogni voce si tocca come sempre: è l'app a farne un'eccezione locale (`EngineSettingsStore.updateFromApp`),
+ *   lo Store non si apre. `null` (di serie): senza Store, la sezione di sempre.
+ * @param onFollowShared F8.78 · «Torna a seguire Pampa Store»: la riga compare in fondo quando [shared] ha almeno
+ *   un'eccezione locale, e il tocco la chiama (`EngineSettingsStore.followShared()`, tutte le eccezioni insieme).
  */
 fun LazyListScope.fluidAppearanceSection(
   settings: EngineSettings,
@@ -455,6 +500,8 @@ fun LazyListScope.fluidAppearanceSection(
   onGlassPreferenceChange: ((Float) -> Unit)? = null,
   glassMotionLight: Boolean? = null,
   onGlassMotionLightChange: ((Boolean) -> Unit)? = null,
+  shared: EngineAppearanceOrigin? = null,
+  onFollowShared: (() -> Unit)? = null,
 ) {
   // Una modifica che non cambia niente non e' una modifica: lo store non la riscrive e il flusso non
   // si muove per niente. Tocca la riga gia' scelta, ed e' il caso piu' comune di tutti.
@@ -467,12 +514,17 @@ fun LazyListScope.fluidAppearanceSection(
   }
   item(key = "$keyPrefix-theme") {
     val choice = FluidAppearance.themeChoice(settings)
+    // F8.78: con lo Store, sotto la voce scelta chi l'ha decisa.
+    val themeOrigin = FluidAppearance.originLabel(EngineAppearanceItem.Theme, shared, strings)
     FluidListGroup(modifier = Modifier.selectableGroup(), glass = glass) {
       FluidAppearance.ThemeChoices.forEachIndexed { index, mode ->
         if (index > 0) FluidListDivider()
         FluidChoiceRow(
           title = strings.themeLabel(mode),
-          subtitle = if (mode == ThemeMode.SYSTEM) strings.themeSystemDetail else "",
+          subtitle = FluidAppearance.withOrigin(
+            if (mode == ThemeMode.SYSTEM) strings.themeSystemDetail else "",
+            themeOrigin.takeIf { mode == choice },
+          ),
           selected = mode == choice,
           onSelect = { emit(FluidAppearance.withThemeMode(settings, mode)) },
         )
@@ -496,7 +548,10 @@ fun LazyListScope.fluidAppearanceSection(
     FluidListGroup(glass = glass) {
       FluidListRow(
         title = strings.accent,
-        subtitle = FluidAppearance.accentLabel(chosen, brand.label, strings.accentDynamic, presets),
+        subtitle = FluidAppearance.withOrigin(
+          FluidAppearance.accentLabel(chosen, brand.label, strings.accentDynamic, presets),
+          FluidAppearance.originLabel(EngineAppearanceItem.Accent, shared, strings),
+        ),
       )
       Box(modifier = Modifier.padding(start = AccentPickerInset, end = 16.dp, bottom = 8.dp)) {
         FluidAccentPicker(
@@ -556,13 +611,29 @@ fun LazyListScope.fluidAppearanceSection(
     FluidListGroup(glass = glass) {
       FluidSliderRow(
         title = strings.glassPreference,
-        subtitle = strings.glassPreferenceDetail,
+        subtitle = FluidAppearance.withOrigin(
+          strings.glassPreferenceDetail,
+          FluidAppearance.originLabel(EngineAppearanceItem.Glass, shared, strings),
+        ),
         value = FluidGlassPreference.effective(glassPreference),
         onValueChange = onGlassPreferenceChange,
         valueLabel = FluidAppearance.glassPreferenceLabel(glassPreference, strings),
         valueRange = FluidGlassPreference.Transparent..FluidGlassPreference.Default,
         snapValues = listOf(FluidGlassPreference.Default),
       )
+    }
+  }
+  // F8.78: in fondo, perché comparire quando si tocca una voce non sposti le voci sopra sotto il dito.
+  if (onFollowShared != null && FluidAppearance.showsFollowShared(shared, hasCallback = true)) {
+    item(key = "$keyPrefix-follow-shared") {
+      FluidListGroup(glass = glass) {
+        FluidListRow(
+          title = strings.followShared,
+          subtitle = strings.followSharedDetail,
+          onClick = onFollowShared,
+          disclosure = false,
+        )
+      }
     }
   }
   if (footnote != null) {

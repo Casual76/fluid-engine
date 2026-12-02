@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.storage
 
 import android.content.Context
 import dev.antigravity.fluidengine.foundation.AccentMode
+import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
+import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import java.util.ServiceConfigurationError
@@ -63,6 +65,44 @@ data class EngineAppearanceLayer(
     get() = themeMode == null && accent == null && glassPreference == null && textScale == null &&
       highContrast == null && reducedMotion == null && iconSet == null
 
+  /**
+   * F8.78 · Le voci dell'aspetto che queste scelte coprono (i campi non nulli). La famiglia d'icone non è una voce del
+   * tema e non c'è.
+   */
+  val items: Set<EngineAppearanceItem>
+    get() = buildSet {
+      if (themeMode != null) add(EngineAppearanceItem.Theme)
+      if (accent != null) add(EngineAppearanceItem.Accent)
+      if (glassPreference != null) add(EngineAppearanceItem.Glass)
+      if (textScale != null) add(EngineAppearanceItem.TextScale)
+      if (highContrast != null) add(EngineAppearanceItem.Contrast)
+      if (reducedMotion != null) add(EngineAppearanceItem.Motion)
+    }
+
+  /** F8.78 · Le stesse scelte senza le voci [local] (le eccezioni locali dell'app): su quelle resta il valore dell'app. */
+  fun except(local: Set<EngineAppearanceItem>): EngineAppearanceLayer = if (local.isEmpty()) {
+    this
+  } else {
+    copy(
+      themeMode = themeMode.takeUnless { EngineAppearanceItem.Theme in local },
+      accent = accent.takeUnless { EngineAppearanceItem.Accent in local },
+      glassPreference = glassPreference.takeUnless { EngineAppearanceItem.Glass in local },
+      textScale = textScale.takeUnless { EngineAppearanceItem.TextScale in local },
+      highContrast = highContrast.takeUnless { EngineAppearanceItem.Contrast in local },
+      reducedMotion = reducedMotion.takeUnless { EngineAppearanceItem.Motion in local },
+    )
+  }
+
+  /**
+   * F8.78 · [applyTo] con le eccezioni locali dell'app: sulle voci [local] vince l'app, sulle altre lo Store. La regola
+   * di chi vince diventa: **eccezione locale dell'app, poi eccezione dell'app nello Store, poi tema comune, poi valori
+   * dell'app**.
+   */
+  fun applyTo(own: EngineSettings, local: Set<EngineAppearanceItem>): EngineSettings = except(local).applyTo(own)
+
+  /** F8.78 · Chi decide ogni voce con le eccezioni locali [local], per la sezione Aspetto. */
+  fun origin(local: Set<EngineAppearanceItem>): EngineAppearanceOrigin = EngineAppearanceOrigin(shared = items, local = local)
+
   companion object {
     val EMPTY = EngineAppearanceLayer()
 
@@ -72,6 +112,69 @@ data class EngineAppearanceLayer(
     /** L'accento comune «i colori del sistema» (Android 12+; sotto, il marchio dell'app). */
     const val ACCENT_SYSTEM = "system"
   }
+}
+
+/**
+ * F8.78 (M-92 di Pampa Mail, D-81) · L'aspetto di un'app **con le sue eccezioni locali**: le impostazioni dell'app
+ * ([own]) e le voci che l'app ha cambiato da sé mentre c'era lo Store ([local]). È quello che [EngineSettingsStore]
+ * salva; un'app con un suo archivio delle impostazioni (Pampa Mail le tiene in `SharedPreferences`) tiene questi due
+ * campi e chiama le stesse regole, così tutte le app Pampa si comportano uguale.
+ *
+ * - **Con lo Store** ([shown] con uno strato non nullo): le voci in [local] valgono come le ha scelte l'app, le altre
+ *   seguono lo Store. Toccare una voce nella sezione Aspetto ([change]) la cambia **solo in quest'app** e la segna come
+ *   eccezione locale; lo Store non si apre e non si scrive. [followShared] toglie le eccezioni e la voce torna a
+ *   seguire lo Store.
+ * - **Senza Store** (strato `null`): [local] non conta, [change] scrive le impostazioni come sempre e non segna niente.
+ */
+data class EngineLocalAppearance(
+  val own: EngineSettings = EngineSettings(),
+  val local: Set<EngineAppearanceItem> = emptySet(),
+) {
+  /** Quello che il tema dipinge e la sezione mostra: [own] con sopra lo strato comune [shared], tranne le voci [local]. */
+  fun shown(shared: EngineAppearanceLayer?): EngineSettings = shared?.applyTo(own, local) ?: own
+
+  /** Chi decide ogni voce, per la sezione Aspetto; `null` senza Store (la sezione è quella di sempre). */
+  fun origin(shared: EngineAppearanceLayer?): EngineAppearanceOrigin? = shared?.origin(local)
+
+  /**
+   * Un tocco nella sezione Aspetto: la sezione mostrava [shown] e chiede [next]. Con lo Store le voci che cambiano
+   * ([EngineAppearanceItem.changed]) passano in [own] e diventano eccezioni locali; le voci non toccate restano come
+   * sono in [own] (sotto lo Store), così non si congela in [own] un valore che era dello Store. Nero assoluto e aptica
+   * sono sempre dell'app: cambiano in [own] e non sono eccezioni. Senza Store ([shared] `null`) [own] diventa [next].
+   */
+  fun change(shared: EngineAppearanceLayer?, shown: EngineSettings, next: EngineSettings): EngineLocalAppearance {
+    if (shared == null) return copy(own = next)
+    val items = EngineAppearanceItem.changed(shown, next)
+    var s = own
+    if (EngineAppearanceItem.Theme in items) {
+      s = s.copy(themeMode = next.themeMode, amoledEnabled = next.amoledEnabled)
+    } else if (isPureBlack(next) != isPureBlack(shown)) {
+      // Il nero cambia da solo: il tema resta quello che segue lo Store, e il nero resta un interruttore sotto «Scuro».
+      s = s.copy(themeMode = if (s.themeMode == ThemeMode.AMOLED) ThemeMode.DARK else s.themeMode, amoledEnabled = isPureBlack(next))
+    }
+    if (EngineAppearanceItem.Accent in items) {
+      s = s.copy(accentMode = next.accentMode, customAccentName = next.customAccentName, dynamicColorEnabled = next.dynamicColorEnabled)
+    }
+    if (EngineAppearanceItem.Glass in items) s = s.copy(glassPreference = next.glassPreference)
+    if (EngineAppearanceItem.TextScale in items) s = s.copy(textScale = next.textScale)
+    if (EngineAppearanceItem.Contrast in items) s = s.copy(highContrast = next.highContrast)
+    if (EngineAppearanceItem.Motion in items) s = s.copy(reducedMotion = next.reducedMotion)
+    if (next.hapticsEnabled != shown.hapticsEnabled) s = s.copy(hapticsEnabled = next.hapticsEnabled)
+    if (next.hapticsStrength != shown.hapticsStrength) s = s.copy(hapticsStrength = next.hapticsStrength)
+    return EngineLocalAppearance(own = s, local = local + items)
+  }
+
+  /** [change] a partire da quello che si vede adesso con [shared]. */
+  fun change(shared: EngineAppearanceLayer?, next: EngineSettings): EngineLocalAppearance = change(shared, shown(shared), next)
+
+  /**
+   * «Torna a seguire Pampa Store»: toglie le eccezioni locali di [items] (di serie tutte). Le impostazioni dell'app non
+   * cambiano: tornano sotto lo Store, e dove lo Store non sceglie niente resta il valore dell'app.
+   */
+  fun followShared(items: Set<EngineAppearanceItem> = EngineAppearanceItem.All): EngineLocalAppearance =
+    if (local.none { it in items }) this else copy(local = local - items)
+
+  private fun isPureBlack(settings: EngineSettings) = settings.amoledEnabled || settings.themeMode == ThemeMode.AMOLED
 }
 
 /**

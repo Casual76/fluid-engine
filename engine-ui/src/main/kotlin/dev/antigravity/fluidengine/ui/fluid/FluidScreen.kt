@@ -458,7 +458,16 @@ class FluidChromeController internal constructor(
   fun revealBottomBar() {
     pendingScrollPx = 0f
     _bottomBarOffsetPx.floatValue = 0f
+    reveals.intValue++
   }
+
+  /**
+   * Quante volte la chrome in basso è stata rivelata ([revealBottomBar]): la lista davanti tornata in cima, comunque ci sia
+   * arrivata (col dito o con un salto programmato, che non passa dallo scorrimento annidato), o una pagina arrivata
+   * davanti. La pillola di `FluidAdaptiveNavigation` lo segue e si riapre (F8.77, M-90 di Pampa Mail), come la tab bar
+   * di iOS quando la lista torna in cima.
+   */
+  internal val reveals = mutableIntStateOf(0)
 
   suspend fun settleBottomBar(velocityY: Float) {
     pendingScrollPx = 0f

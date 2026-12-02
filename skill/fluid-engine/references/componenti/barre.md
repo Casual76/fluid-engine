@@ -481,8 +481,13 @@ attaccata alla barra non sente scorrere niente).
 su questi valori: cambiare `initialIsInline` ricrea la connessione e ne azzera lo stato.
 
 **Ripiegata** si vede solo la scheda scelta (52 dp), più la banda e il tondo se ci sono; da sola sale a 64 dp. Se la
-scelta è il tondo, la barra mostra l'ultima scheda normale davvero scelta. Un tocco sulla scheda ripiegata riapre la barra
-e chiama anche il suo `onClick` (nella forma a elenco `onReselect`). Tenendo premuto il glifo e trascinando si scorre fra
+scelta è il tondo, la barra mostra l'ultima scheda normale davvero scelta. **Un tocco sulla scheda ripiegata riapre la
+barra e basta** (4.0, F8.75b), come la barra ridotta di iOS 26: non chiama il suo `onClick`, quindi nella forma a elenco e
+in `FluidAdaptiveNavigation` niente `onReselect`. Fino alla F8.75 lo chiamava, e un'app che al secondo tocco torna alla
+radice della scheda perdeva la pagina (Pampa Archive: in Sfoglia, dentro una cartella, riaprire la barra dopo aver scorso
+riportava all'inizio). A barra aperta il secondo tocco resta `onReselect` (sotto). Nella ricerca la scheda raccolta nel
+tondo invece sceglie ancora: è l'uscita dalla ricerca. `FluidFoldingTabBar` (deprecata) tiene il tocco di prima, da cui
+arriva il suo `onExpandRequest`. Tenendo premuto il glifo e trascinando si scorre fra
 le destinazioni e si sceglie al rilascio. `foldAlignment` (di serie `Start`) dice da che parte si raccoglie: ripiegata è
 l'unico bersaglio, e dove si posa decide se il pollice ci arriva; aperta il gruppo è sempre centrato. Con il tasto azione
 fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `foldAlignment` nello spazio prima del tasto.
@@ -496,6 +501,15 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   slider e interruttore. **Al rilascio** si assesta sulla scheda più vicina, l'app riceve la scelta subito e la pagina
   cambia in un fotogramma; senza un vero trascinamento non naviga. Dalla F4B.3 alla R16 (col piano) la si prendeva anche
   tenendo premuta un'altra scheda, e la molla era critica.
+- **Il secondo tocco sulla scheda scelta** (4.0, F8.75, richiesta E-51 di Pampa Archive): un tocco breve sulla bolla
+  ferma, cioè sulla scheda già scelta, chiama l'`onClick` di quella scheda, nella forma a elenco e in
+  `FluidAdaptiveNavigation` **`onReselect`**, una volta, col colpo del tocco di una scheda (`Tap`): l'app ci fa ciò che fa
+  iPhone, la scheda torna alla radice della sua pila (o la pagina in cima). Breve vuol dire che il dito non si sposta
+  oltre la soglia del tocco e si alza prima della pressione lunga; la bolla si gonfia e si posa come prima. La presa che
+  si muove resta un trascinamento (sopra), e la presa lunga lasciata lì non fa niente, come prima. Fino alla R19 la bolla,
+  che sta sopra la scheda scelta, prendeva il tocco e il `clickable` della scheda sotto non lo vedeva: `onReselect`
+  arrivava solo con TalkBack (l'azione della scheda, che resta com'era), o per caso se il dito tremava di un pixel. La
+  pillola guidata da un pager (`FluidSegmentedPager`) non cambia.
 - **Al tocco di una scheda** (3.x): la bolla fa il viaggio premuto (`animateToValue`: si preme, attraversa, si posa, come
   se un dito l'avesse trascinata) e **la pagina la aspetta**: l'app riceve la scelta `FluidMotion.TabPuckLeadMillis` (160 ms)
   dopo il tocco, mentre la bolla si posa. Il viaggio va su fotogrammi leggeri e la pagina si costruisce mentre arriva.
@@ -634,12 +648,17 @@ dicono a TalkBack `Role.Tab` e `selected` sul nodo della zona, come il rail; il 
 
 Quando la pagina davanti entra in selezione con le azioni al posto della tab bar (`selection(…)` con
 `FluidSelectionBarPlacement.ReplacingTabBar`, la posizione di serie: [toolbar.md](toolbar.md), «La selezione»), **la
-pillola delle schede diventa la capsula delle azioni nello stesso contenitore del piano**: le schede escono sfocate, le
+pillola delle schede diventa la capsula delle azioni nello stesso vetro**: le schede escono sfocate, le
 azioni entrano sfocate e la larghezza cambia in continuo. Il tondo della ricerca o della scheda prominente diventa il
 vetro di «Altro» se il preset ha un trabocco (Gallery), oppure confluisce nella capsula (un preset senza trabocco, come
 «Solo Elimina»: resta un vetro solo, al centro). «Fine» e il back confermato rifanno il viaggio inverso e la tab bar
 torna com'era: la scheda scelta, i segni, la posizione della lista. È la scelta di Alessio del 21 novembre, «un vetro
 solo»; dopo i video gli va bene l'attimo di vetro vuoto fra le due facce.
+
+Dalla F8.58 il piano resta solo alla pillola guidata da un pager: di serie la capsula è **il vetro della riga delle
+schede**, che cambia misura e posto, con le schede che escono dentro di lui. Fino alla F8.76 quel vetro spariva ad azioni
+arrivate (M-88 di Pampa Mail: le azioni strette al centro, icone nude sopra la lista); ora resta, in chiaro e in scuro,
+nella `FluidFloatingTabBar` diretta, in quella di `FluidAdaptiveNavigation` e a barra ripiegata.
 
 ```kotlin
 val chrome = rememberFluidChromeController()
@@ -682,8 +701,10 @@ La scena della galleria è «Elementi dinamici» → «Posta in arrivo» (`--es 
 selezione-posta`), con la tab bar di `FluidAdaptiveNavigation` su telefono e il rail o la barra laterale su tablet. Le
 prove: `FluidFloatingTabBarSelectionTest` (engine: modello, geometria, annullo e conferma, preset, tracce a 120 Hz) e
 `FluidTabSelectionHostTest` (sample: la barra al ritorno uguale al pixel all'entrata, badge, scheda e lista conservati,
-le azioni nel pannello a 800 e 1400 dp); le tracce `selezione-entra`, `selezione-esce`, `selezione-back-confermato` e
-`selezione-back-annullato` in `tools/glassbench/traces/f6b/`.
+le azioni nel pannello a 800 e 1400 dp), `F8p76SelectionGlassTest` (sample: il vetro sotto le azioni arrivate, in chiaro
+e in scuro, nella tab bar diretta e in quella adattiva, ripiegata, col vetro di prima e sul tablet col rail); le tracce
+`selezione-entra`, `selezione-esce`, `selezione-back-confermato` e `selezione-back-annullato` in
+`tools/glassbench/traces/f6b/`.
 
 ## Telefono e tablet: la navigazione adattiva
 
@@ -696,7 +717,8 @@ la scelta del pannello si salva con l'Activity e ritorna quando la finestra si r
 con `rememberFluidFloatingTabBarScrollConnection()` e come la tab bar di iOS 26 col «minimize on scroll». Lo scorrimento
 della pagina attiva arriva da sé alla pillola: le pagine di `FluidScreen` (e ogni lista dentro `content`) non collegano
 niente. Stesse regole e stessi tempi della barra a DSL (sezione «Quando si ripiega»): si rimpicciolisce dopo **50 dp**
-scorsi in giù, torna grande dopo **8 dp** in su o tirando in cima, un cambio di scheda la riapre, e col campo della
+scorsi in giù, torna grande dopo **8 dp** in su o tirando in cima (e, dalla F8.77, quando la lista davanti torna in cima
+anche con un salto), un cambio di scheda la riapre, e col campo della
 ricerca aperto nel tondo resta aperta. `tabBarInlineBehavior` (in tutte le firme) lo sceglie: di serie
 `FluidFloatingTabBarInlineBehavior.OnScrollDown`, `Never` la tiene sempre grande, com'era prima della F8.45. Sopra i
 600 dp (rail, tab bar in alto, barra laterale) lo scorrimento non tocca la navigazione; tornando sotto i 600 dp la
@@ -746,6 +768,40 @@ telefono quelle destinazioni stanno fra le schede e il tondo spetta all'azione. 
 
 In galleria, «Elementi nuovi» → «Navigazione della posta» → «Posta con Scrivi». Scorri l'elenco sul
 telefono e prova «Cartelle archiviate» col testo di sistema al 200% su uno schermo largo.
+
+### La barra di sistema, la pillola in cima e il registro della radice (F8.77)
+
+Tre richieste di Pampa Mail (M-89, M-90, M-91, dal suo F3.2), per una navigazione adattiva che fa da guscio dell'app.
+
+- **La barra di navigazione del sistema** (M-89). La pillola e il rail stanno **sopra** la barra dei gesti o dei tre
+  tasti, come `FluidBottomBar` (`navigationBarsPadding()`); la pagina resta **a finestra intera** e ci scorre sotto. La
+  pagina conta la barra da sé, come conta la barra di stato: `FluidScreen` lo fa già, e l'ultima riga resta sopra la
+  pillola. Lo spazio in fondo che `content` riceve (`insets.calculateBottomPadding()`) è quello della pillola **sopra** la
+  barra di sistema, la barra esclusa: lo stesso numero di prima, quello che va in `ProvideFluidChrome(bottomInset = …)`.
+  Un contenuto che non è una `FluidScreen` aggiunge la barra da sé (`navigationBarsPadding()`). Un'app che toglie ancora
+  la barra al contenitore (`Modifier.navigationBarsPadding()`, la regola di prima) ha la pillola **allo stesso posto**: la
+  parte già consumata da un antenato non si conta due volte; solo il contenuto, lì, si ferma sopra la barra. I ritagli e
+  la barra di sistema ai lati (tre tasti in orizzontale) restano dell'app, sul contenitore. La barra laterale degli
+  schermi da 1000 dp non è cambiata.
+- **In cima la pillola è aperta** (M-90). Quando la lista della `FluidScreen` davanti torna in cima, **comunque ci
+  arrivi**, la pillola ripiegata si riapre, come la tab bar di iOS col «minimize on scroll». Prima la riapriva solo lo
+  scorrimento annidato (il dito che risale o tira giù in cima): un salto programmato (`scrollToItem(0)`, il secondo tocco
+  sulla scheda, «3 nuove in alto») o lo scatto del titolo grande che riporta la lista in cima la lasciavano ripiegata. Non
+  serve niente: lo dice la `FluidScreen` al registro della navigazione (`FluidChromeController.revealBottomBar()`, lo
+  stesso segnale che riporta su la barra in basso). Con `OnScrollUp` e `Never`, e con la ricerca aperta nel tondo
+  (`locked`), non cambia niente. Una lista che non è di una `FluidScreen` non lo dice: lì vale ancora lo scorrimento.
+- **Il registro della chrome si vede da fuori** (M-91). Le pagine dentro la navigazione continuano a registrarsi nel
+  registro suo, dove la pillola trova la capsula della selezione. In più la navigazione **si registra in quello di fuori**
+  (`LocalFluidChromeController`, di solito quello della radice dell'app con `ProvideFluidChrome`) come una pagina, col
+  fondale di tutto il suo contenuto. Così un modale o un avviso montato alla radice con
+  `FluidGlassModalHost(state, backdrop = rootController.activeBackdrop.value ?: riserva)` **sopra una destinazione
+  rifrange lei**, non il fondale di riserva; una pagina di dettaglio sopra (un `FluidScreen` registrato dopo, davanti) vince
+  l'elezione come prima, e chiusa torna la destinazione. È davanti quando la sua pagina è davanti (`LocalFluidRouteFront`,
+  per esempio la rotta di un `FluidNavHost`). Dentro una `FluidScreen` che serve già lo stesso registro non si registra.
+
+Le prova `F8p77MailNavigationTest` (sample): la pillola sale di quanto è alta la barra (24 e 48 dp) e la pagina resta a
+finestra intera; con la barra già tolta al contenitore sale di 24, non di 48; un `scrollToItem(0)` riapre la pillola e il
+dito la ripiega ancora; il registro della radice vede la navigazione, poi la pagina sopra, poi di nuovo la navigazione.
 
 ### Il visore a tutto schermo sul tablet (F8.57)
 
@@ -915,7 +971,9 @@ rotta la goccia non si mostra. Ogni scheda ha `Role.Tab`, `selected` e il tag `t
 `header = { … }` un'azione sta in testa, fuori dal vetro, 8 dp sopra la capsula. Fuori da `FluidAdaptiveNavigation` si usa
 dentro `FluidPaneScaffold` (`rail = { FluidTabRail(…) }`, larghezza di layout 112 dp, [schermata.md](schermata.md)).
 
-Le etichette vanno a capo quando serve. La scheda più alta determina l'altezza comune, così la goccia
+Le etichette vanno a capo quando serve, **fra le parole** (F8.79, M-94 di Pampa Mail): col testo grande una parola più larga della scheda («Raccolte» al 200% in 76 dp) non si spezza più a metà
+(«Racco / lte»): il testo del rail si rimpicciolisce quanto basta perché la parola più lunga di tutte le schede stia su una riga, uguale per tutte, e mai sotto la taglia del 100% (11 sp); al 100% non cambia niente.
+La scheda più alta determina l'altezza comune, così la goccia
 segue la selezione senza coprire le icone o le scritte. Se le schede superano l'altezza disponibile,
 si può scorrerle sotto l'intestazione.
 
@@ -987,6 +1045,9 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   il campo anche col testo al 200%, TalkBack sul tondo; le voci senza ruolo come prima. `FluidTabBarExtensionsTest` (sample): segni, pulsante, movimento ridotto, rail con l'azione in testa, riga e
   colonna alle ordinate giuste, la rotta ripristinata attraverso il rail e la ricreazione, i pixel dell'estensione nei due versi di lettura e
   il raccordo nitido-sfocato.
+- `F8p77MailNavigationTest` (sample, F8.77): la pillola sopra la barra di sistema (gesti e tre tasti) con la pagina a
+  finestra intera, la barra già tolta al contenitore che non si conta due volte, la pillola riaperta da un salto in cima
+  e ripiegata ancora dal dito, la navigazione nel registro della radice sotto una pagina di dettaglio.
 - `F8p57FullScreenViewerTest` (sample, F8.57): un visore in rotta dentro la navigazione adattiva a 1280 dp con la barra
   laterale, a 1280 dp con la tab bar in alto e a 800 dp col rail e il campo della ricerca: a visore fermo la barra non c'è
   nell'albero di TalkBack (né unito né no) e il file parte dal bordo dello schermo largo quanto lui; chiuso, la barra torna
@@ -1010,6 +1071,15 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   scheda ripiegata solo con `showsWhenFolded` e le sue frasi per TalkBack. `F8p73SelectionTitleTest`: l'inchiostro del
   titolo grande prima, in selezione e dopo «Fine», la lista ferma, sul telefono (col vetro di prima e con quello nuovo)
   e sul tablet (sulla base, in selezione, 0 pixel). `F8p39PinnedActionTest` col vetro senza piano (sopra).
+- F8.75 (sample, richiesta E-51 di Pampa Archive): `F8p75ReselectTest`, col tocco vero (gli eventi del dito mandati alla
+  vista) al telefono di Archive: il secondo tocco sulla scheda scelta chiama `onReselect` una volta, col colpo `Tap` e
+  senza scegliere niente, nella barra a elenco diretta, nella navigazione adattiva e nel guscio di Archive (pagine in
+  `FluidTabPages`, la ricerca nel tondo), anche dopo un cambio di scheda; il dito che trema di un pixel resta un tocco
+  (uno, non due); il trascinamento sceglie al rilascio e non riseleziona; la presa lunga lasciata lì non fa niente. Sulla
+  base `base-r19i` cadono le quattro del secondo tocco (nessun `onReselect`; col dito che trema arriva, ma senza il colpo).
+  F8.75b, nella stessa prova: la scheda ripiegata riapre la barra e basta, senza `onReselect` né `onClick`, nella barra a
+  elenco, in quella a DSL e nella navigazione adattiva ripiegata scorrendo col dito (sulla F8.75 chiamava `onReselect`),
+  e riaperta il secondo tocco è di nuovo `onReselect`; nella ricerca la scheda raccolta nel tondo sceglie ancora.
 - M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: al tocco la pagina aspetta la bolla
   (160 ms, dalla F8.58; dalla M5 alla R16 cambiava nel fotogramma del tocco), la bolla premuta e trascinata col vetro
   nuovo e con quello di prima (le frange della dispersione contate nei pixel), la piega col vetro di prima.

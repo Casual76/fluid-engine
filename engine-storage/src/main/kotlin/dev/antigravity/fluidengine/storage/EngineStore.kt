@@ -3,14 +3,18 @@ package dev.antigravity.fluidengine.storage
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.foundation.AccentMode
+import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
+import dev.antigravity.fluidengine.foundation.EngineAppearanceOrigin
 import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
@@ -20,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -29,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One DataStore for everything the engine itself keeps.
@@ -56,6 +62,12 @@ internal val Context.fluidEngineStore: DataStore<Preferences> by preferencesData
  * interroga) **la prima volta che qualcuno raccoglie** [settings] o [sharedAppearance], e lo fa su `Dispatchers.IO`, non
  * sul filo di chi raccoglie. Il tema comune arriva come prima: il primo valore di [settings] aspetta lo Store come
  * prima. Per il primo fotogramma dopo la morte del processo c'è [lastKnown].
+ *
+ * **F8.78 (M-92 di Pampa Mail, D-81) · Le eccezioni locali.** Con lo Store, toccare tema, accento o vetro nella sezione
+ * Aspetto dell'app ([updateFromApp]) cambia **solo quest'app**: la voce diventa un'eccezione locale, salvata qui accanto
+ * alle impostazioni dell'app, e vince sullo Store; le voci non toccate seguono ancora lo Store; [followShared] torna a
+ * seguirlo. Lo Store non si apre e non si scrive. [appearanceOrigin] dice alla sezione chi decide ogni voce. Senza
+ * Store tutto resta come prima. Le regole sono quelle di [EngineLocalAppearance].
  */
 class EngineSettingsStore(private val context: Context) {
 
@@ -72,6 +84,12 @@ class EngineSettingsStore(private val context: Context) {
 
   /** Le impostazioni dell'app, senza l'aspetto comune: quelle che scrive [update]. */
   val ownSettings: Flow<EngineSettings> = context.fluidEngineStore.data.map { it.toSettings() }
+
+  /**
+   * F8.78 · Le impostazioni dell'app con le sue eccezioni locali (le voci che ha cambiato da sé con lo Store), lette
+   * insieme dallo stesso file.
+   */
+  val localAppearance: Flow<EngineLocalAppearance> = context.fluidEngineStore.data.map { it.toLocalAppearance() }
 
   /** F8.72 · Il flusso della sorgente, chiesto una volta sola per questo oggetto (vedi [sharedLayer]). */
   private val sharedLayerOnce = lazy { sharedSource.value?.layer(context) }
@@ -96,13 +114,28 @@ class EngineSettingsStore(private val context: Context) {
   }
 
   /**
-   * Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è. Ogni valore diventa
-   * anche l'ultimo valore buono per il prossimo avvio ([lastKnown]), scritto fuori dal filo principale.
+   * Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è, tranne le voci che
+   * l'app ha cambiato da sé (F8.78, le eccezioni locali). Ogni valore diventa anche l'ultimo valore buono per il
+   * prossimo avvio ([lastKnown]), scritto fuori dal filo principale: le eccezioni locali ci sono già dentro.
    */
   val settings: Flow<EngineSettings> = flow {
     val layer = sharedLayer()
-    emitAll(if (layer == null) ownSettings else combine(ownSettings, layer) { own, shared -> shared?.applyTo(own) ?: own })
+    emitAll(if (layer == null) ownSettings else combine(localAppearance, layer) { app, shared -> app.shown(shared) })
   }.onEach { EngineSettingsHint.offer(context, it) }
+
+  /**
+   * F8.78 · Chi decide ogni voce dell'aspetto, per la sezione Aspetto (`fluidAppearanceSection(shared = …)`): le voci
+   * che lo Store sceglie e le eccezioni locali di quest'app. `null` senza Store: la sezione è quella di sempre. Come
+   * [settings], avvia la sorgente solo quando qualcuno lo raccoglie.
+   */
+  val appearanceOrigin: Flow<EngineAppearanceOrigin?> = flow {
+    val layer = sharedLayer()
+    if (layer == null) {
+      emit(null)
+    } else {
+      emitAll(combine(localAppearance.map { it.local }.distinctUntilChanged(), layer) { local, shared -> shared?.origin(local) }.distinctUntilChanged())
+    }
+  }
 
   suspend fun current(): EngineSettings = settings.first()
 
@@ -117,9 +150,12 @@ class EngineSettingsStore(private val context: Context) {
   fun lastKnown(): EngineSettings? = EngineSettingsHint.read(context)
 
   /**
-   * F10.8 · La sezione Aspetto dell'app, quando c'è lo Store: «Segui Pampa Store» ([followShared] `true`) oppure i
-   * valori di quest'app ([exception], solo i campi non nulli). Li scrive lo Store. Risponde `false` senza sorgente:
-   * allora l'app scrive le sue impostazioni con [update], come sempre.
+   * F10.8 · L'eccezione di quest'app **tenuta nello Store**: «Segui Pampa Store» ([followShared] `true`) oppure i valori
+   * di quest'app ([exception], solo i campi non nulli). Li scrive lo Store. Risponde `false` senza sorgente.
+   *
+   * Dalla F8.78 la sezione Aspetto dell'app non la usa più: un tocco nell'app è un'eccezione **locale**
+   * ([updateFromApp], [followShared]), tenuta dall'engine nelle impostazioni dell'app. Questa resta per chi scrive
+   * apposta l'eccezione nello Store; le due si sommano (prima la locale, poi quella dello Store, poi il comune).
    */
   suspend fun setSharedException(followShared: Boolean, exception: EngineAppearanceLayer? = null): Boolean {
     val source = source() ?: return false
@@ -127,24 +163,96 @@ class EngineSettingsStore(private val context: Context) {
     return true
   }
 
-  suspend fun update(transform: (EngineSettings) -> EngineSettings) {
+  /**
+   * F8.78 · **Un cambio fatto nella sezione Aspetto dell'app**: la sezione mostrava [shown] (quello che dà [settings]) e
+   * chiede [next]. Con lo Store le voci che cambiano diventano eccezioni locali di quest'app e vincono sullo Store; le
+   * altre lo seguono ancora. Senza Store è [update] con [next], come sempre. Scrive solo le impostazioni dell'app.
+   *
+   * ```kotlin
+   * fluidAppearanceSection(
+   *   settings = settings,
+   *   onSettingsChange = { next -> scope.launch { store.updateFromApp(settings, next) } },
+   *   shared = origin, onFollowShared = { scope.launch { store.followShared() } },
+   * )
+   * ```
+   */
+  suspend fun updateFromApp(shown: EngineSettings, next: EngineSettings) {
+    val shared = currentShared()
     context.fluidEngineStore.edit { preferences ->
-      val next = transform(preferences.toSettings())
-      preferences[Keys.ThemeMode] = next.themeMode.name
-      preferences[Keys.AccentMode] = next.accentMode.name
-      preferences[Keys.CustomAccentName] = next.customAccentName
-      preferences[Keys.DynamicColorEnabled] = next.dynamicColorEnabled
-      preferences[Keys.AmoledEnabled] = next.amoledEnabled
-      preferences[Keys.HapticsEnabled] = next.hapticsEnabled
-      // F10.8: i campi nuovi si scrivono solo se diversi dal valore di serie, cosi' un file vecchio resta uguale.
-      next.glassPreference.let { if (it == null) preferences.remove(Keys.GlassPreference) else preferences[Keys.GlassPreference] = it }
-      if (next.textScale == 1f) preferences.remove(Keys.TextScale) else preferences[Keys.TextScale] = next.textScale
-      if (!next.highContrast) preferences.remove(Keys.HighContrast) else preferences[Keys.HighContrast] = true
-      if (!next.reducedMotion) preferences.remove(Keys.ReducedMotion) else preferences[Keys.ReducedMotion] = true
-      // F8.66: la forza dell'aptica si scrive solo se non e' quella di serie, e sempre nei suoi limiti.
-      EngineHapticsStrength.coerce(next.hapticsStrength).let {
-        if (it == EngineHapticsStrength.Default) preferences.remove(Keys.HapticsStrength) else preferences[Keys.HapticsStrength] = it
-      }
+      preferences.write(preferences.toLocalAppearance().change(shared, shown, next))
+    }
+  }
+
+  /** F8.78 · [updateFromApp] da codice: [transform] riceve quello che si vede adesso (lo Store sopra, eccezioni comprese). */
+  suspend fun updateFromApp(transform: (EngineSettings) -> EngineSettings) {
+    val shared = currentShared()
+    context.fluidEngineStore.edit { preferences ->
+      val app = preferences.toLocalAppearance()
+      val shown = app.shown(shared)
+      preferences.write(app.change(shared, shown, transform(shown)))
+    }
+  }
+
+  /**
+   * F8.78 · **«Torna a seguire Pampa Store»**: toglie le eccezioni locali di [items], di serie tutte. Quelle voci tornano
+   * a seguire lo Store; dove lo Store non sceglie niente resta il valore dell'app. Non scrive lo Store.
+   */
+  suspend fun followShared(items: Set<EngineAppearanceItem> = EngineAppearanceItem.All) {
+    context.fluidEngineStore.edit { preferences ->
+      val app = preferences.toLocalAppearance()
+      val next = app.followShared(items)
+      if (next != app) preferences.writeLocal(next.local)
+    }
+  }
+
+  /**
+   * F8.78 · Lo strato comune di adesso, o `null` senza Store. Avvia la sorgente come [settings]; una sorgente che non
+   * risponde entro un secondo vale «senza Store» (il tocco scrive l'app come prima, non resta appeso).
+   */
+  private suspend fun currentShared(): EngineAppearanceLayer? {
+    val layer = sharedLayer() ?: return null
+    return withTimeoutOrNull(SharedWaitMillis) { layer.first() }
+  }
+
+  /**
+   * Scrive le impostazioni dell'app così come sono, **senza eccezioni locali**: con lo Store un valore scritto qui
+   * resta sotto lo Store finché l'app non ne fa un'eccezione. Per la sezione Aspetto c'è [updateFromApp] (F8.78).
+   */
+  suspend fun update(transform: (EngineSettings) -> EngineSettings) {
+    context.fluidEngineStore.edit { preferences -> preferences.write(transform(preferences.toSettings())) }
+  }
+
+  /** F8.78 · Le impostazioni dell'app e le sue eccezioni locali, nello stesso file. */
+  private fun MutablePreferences.write(app: EngineLocalAppearance) {
+    write(app.own)
+    writeLocal(app.local)
+  }
+
+  /** F8.78 · Le eccezioni locali: la chiave c'è solo se ce n'è almeno una, così un file senza eccezioni resta uguale. */
+  private fun MutablePreferences.writeLocal(local: Set<EngineAppearanceItem>) {
+    if (local.isEmpty()) remove(Keys.LocalAppearance) else this[Keys.LocalAppearance] = EngineAppearanceItem.namesOf(local)
+  }
+
+  private fun Preferences.toLocalAppearance() =
+    EngineLocalAppearance(own = toSettings(), local = EngineAppearanceItem.fromNames(this[Keys.LocalAppearance]))
+
+  /** Le impostazioni dell'app nel file dell'engine (senza toccare le eccezioni locali). */
+  private fun MutablePreferences.write(next: EngineSettings) {
+    val preferences = this
+    preferences[Keys.ThemeMode] = next.themeMode.name
+    preferences[Keys.AccentMode] = next.accentMode.name
+    preferences[Keys.CustomAccentName] = next.customAccentName
+    preferences[Keys.DynamicColorEnabled] = next.dynamicColorEnabled
+    preferences[Keys.AmoledEnabled] = next.amoledEnabled
+    preferences[Keys.HapticsEnabled] = next.hapticsEnabled
+    // F10.8: i campi nuovi si scrivono solo se diversi dal valore di serie, cosi' un file vecchio resta uguale.
+    next.glassPreference.let { if (it == null) preferences.remove(Keys.GlassPreference) else preferences[Keys.GlassPreference] = it }
+    if (next.textScale == 1f) preferences.remove(Keys.TextScale) else preferences[Keys.TextScale] = next.textScale
+    if (!next.highContrast) preferences.remove(Keys.HighContrast) else preferences[Keys.HighContrast] = true
+    if (!next.reducedMotion) preferences.remove(Keys.ReducedMotion) else preferences[Keys.ReducedMotion] = true
+    // F8.66: la forza dell'aptica si scrive solo se non e' quella di serie, e sempre nei suoi limiti.
+    EngineHapticsStrength.coerce(next.hapticsStrength).let {
+      if (it == EngineHapticsStrength.Default) preferences.remove(Keys.HapticsStrength) else preferences[Keys.HapticsStrength] = it
     }
   }
 
@@ -200,8 +308,14 @@ class EngineSettingsStore(private val context: Context) {
     val HighContrast = booleanPreferencesKey("high_contrast")
     val ReducedMotion = booleanPreferencesKey("reduced_motion")
     val HapticsStrength = floatPreferencesKey("haptics_strength")
+
+    /** F8.78 · Le eccezioni locali: i nomi delle voci (`EngineAppearanceItem`) che l'app ha cambiato da sé con lo Store. */
+    val LocalAppearance = stringSetPreferencesKey("local_appearance")
   }
 }
+
+/** F8.78 · Quanto un cambio dall'app aspetta lo strato comune prima di valere «senza Store». */
+private const val SharedWaitMillis = 1_000L
 
 /**
  * F8.72 · L'ultimo valore buono di [EngineSettingsStore.settings] (vedi [EngineSettingsStore.lastKnown]): un file di

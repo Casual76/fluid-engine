@@ -21,6 +21,19 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun check(currentVersionName: String, channel: UpdateChannel = UpdateChannel.STABLE, ignoredVersion: String = ""): Result<AvailableAppUpdate?>`
   - `fun install(update: AvailableAppUpdate): Flow<AppUpdateInstallState>`
 
+## `engine-foundation/foundation/EngineAppearanceOrigin.kt`
+
+- `enum class EngineAppearanceItem` — F8.78 (M-92 di Pampa Mail, decisione D-81) · Le voci dell'aspetto che l'aspetto comune (Pampa Store) può scegliere per tutte le app Pampa, ognuna con i campi di [EngineSettings] che la fanno.
+  - `companion object`
+    - `val All: Set<EngineAppearanceItem>` — Tutte le voci: «torna a seguire Pampa Store» di serie le toglie tutte.
+    - `fun changed(before: EngineSettings, after: EngineSettings): Set<EngineAppearanceItem>` — Le voci che cambiano da [before] a [after]. Il tema si confronta come lo mostra la sezione Aspetto: `AMOLED` è «scuro», quindi accendere o spegnere il nero non cambia la voce del tema.
+    - `fun namesOf(items: Set<EngineAppearanceItem>): Set<String>` — I nomi delle voci, per salvarle (un insieme di stringhe).
+    - `fun fromNames(names: Collection<String>?): Set<EngineAppearanceItem>` — Le voci da nomi salvati; un nome che non si conosce più (una voce tolta da un engine nuovo) si salta.
+- `data class EngineAppearanceOrigin(val shared: Set<EngineAppearanceItem> = emptySet(), val local: Set<EngineAppearanceItem> = emptySet())` — F8.78 · **Chi decide** ogni voce dell'aspetto quando c'è l'aspetto comune di Pampa Store: è quello che la sezione Aspetto dell'engine (`fluidAppearanceSection(shared = …)`) scrive sotto ogni voce. Senza Store non c'è (`null`): la sezione è quella di sempre.
+  - `fun isLocal(item: EngineAppearanceItem): Boolean` — La voce è un'eccezione di quest'app: vale il valore dell'app, anche se lo Store ne ha uno.
+  - `fun isFromShared(item: EngineAppearanceItem): Boolean` — Il valore che si vede viene dallo Store: lo Store lo sceglie e l'app non l'ha cambiato.
+  - `val hasLocal: Boolean get()` — Almeno un'eccezione locale: è il momento della riga «Torna a seguire Pampa Store».
+
 ## `engine-foundation/foundation/EngineConfig.kt`
 
 - `data class EngineFlag(val key: String, val default: Boolean = false)` — A flag, declared where it is used.

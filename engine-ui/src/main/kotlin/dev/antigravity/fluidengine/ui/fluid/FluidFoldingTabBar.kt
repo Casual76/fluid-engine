@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.animation.core.Animatable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
@@ -112,6 +113,9 @@ fun FluidFoldingTabBar(
   // things driving one state fight each other.
   LaunchedEffect(scroll) { scroll.locked = true }
 
+  // F8.75b: la barra nuova, ripiegata, riapre e basta; questa tiene il tocco di prima, che chiama anche l'`onClick` della
+  // scheda ripiegata: e' da li' che arriva `onExpandRequest` a chi possiede la piega (qui sotto).
+  CompositionLocalProvider(LocalFluidTabBarFoldedTapClicks provides true) {
   FluidFloatingTabBar(
     selectedTabKey = selectedRoute,
     scrollConnection = scroll,
@@ -149,6 +153,7 @@ fun FluidFoldingTabBar(
         },
       )
     }
+  }
   }
 }
 

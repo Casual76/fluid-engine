@@ -33,7 +33,7 @@ UI_FLUID_FILES = {
     # una schermata e il suo scheletro
     "schermata": [
         "FluidScreen", "FluidChromePageWriter", "FluidScrollEdge", "FluidCollapsingHeader", "FluidContainerScaffold", "FluidListDetail",
-        "FluidPaneScaffold", "FluidSidebar", "FluidColumns", "FluidGridColumns",
+        "FluidPaneScaffold", "FluidSidebar", "FluidWordFit", "FluidColumns", "FluidGridColumns",
         "FluidReadingWidth", "FluidAmbient", "FluidAmbientSurface", "FluidOverscroll",
         "FluidScrollPhysics", "FluidFastScroller", "FluidSectionIndex",
     ],

@@ -18,6 +18,12 @@ fissa sui telefoni che non sanno regolarla: vedi «La forza e i tasti della digi
 di 50 ms del Cancella) che non si parlano. Adesso `FluidTheme(settings, haptics = haptics)` prende il motore già creato:
 `LocalFluidHaptics` è proprio lui, e la rete è una. Di serie `haptics = null` e il tema fa come sempre.
 
+**`play` non aspetta il vibratore (F8.74, K-10).** Il motore decide tutto sul filo di chi chiama, nel momento dell'evento
+(interruttore, forza, reti, la strada del colpo), e consegna **solo la chiamata al vibratore** a una coda del processo, che un
+filo solo svuota in ordine. Sul Tab S9 quella chiamata teneva fermo il filo principale 2-3 ms per tasto. Vale per
+`fluidHapticsFor` e per il motore del tema; la costante di piattaforma del tema (che passa da un `View`) resta sul filo
+principale. Vedi «Il filo: chi aspetta il vibratore».
+
 Il modello mentale, in due frasi. **Una vibrazione per momento**: due eventi di controllo a meno di 70 ms l'uno dall'altro
 sono lo stesso momento detto da due componenti, e il secondo non suona (con **un'eccezione voluta**: i tre colpi di un
 tasto che cresce). **Il vocabolario è chiuso e il motore decide il come**: il call-site dice *cosa è successo*
@@ -226,6 +232,51 @@ tutte le primitive tranne `THUD`, `Error` ripiega e `Tap` resta in composizione.
 - *Sintomo:* in risparmio energetico la grana e i `Tick` spariscono ma il tasto vibra ancora. *Causa:* è la regola: restano
   i controlli (`Tap`, `PressDown`…), spariscono quelli che si ripetono.
 
+## Il filo: chi aspetta il vibratore (F8.74, K-10)
+
+**Il problema.** Chiamare il vibratore (`Vibrator.vibrate`, `View.performHapticFeedback`) attraversa il processo di sistema.
+Sul Tab S9 (niente primitive, niente ampiezza) `play(KeyTap)` della Fluid Keyboard teneva fermo il filo principale per
+2,2-2,7 ms di mediana a tasto, fino a 10 ms; con l'aptica spenta 0,03 ms. Le reti dell'engine non costavano niente: era la
+chiamata.
+
+**La regola.** Si divide `play` in due:
+
+- **sul filo di chi chiama, nel momento dell'evento, come prima**: l'interruttore e la forza (letti a ogni evento), il
+  vibratore che c'è o no, il risparmio energetico, la rete dei 70 ms, i 40 ms dei tick, il passo di 50 ms del Cancella, il
+  tetto della grana, e quale strada prende il colpo (composizione, colpo d'ampiezza, costante);
+- **nel filo della coda**: solo la consegna del colpo già deciso al vibratore, con la catena dei ripieghi di sempre (se la
+  composizione non parte, la costante).
+
+| cosa | come |
+|---|---|
+| la coda | **una sola per processo** (`FluidHapticQueue`, interna): il motore della tastiera e quello del tema ci passano insieme |
+| l'ordine | quello degli eventi: primo entrato, primo uscito, un filo solo |
+| colpi persi o doppi | nessuno: ogni colpo entra una volta ed esce una volta. Il tetto è di 1024 colpi in attesa (un vibratore bloccato da secondi): oltre, il colpo nuovo si scarta e si conta |
+| memoria | un anello di array già pronto: la coda non aggiunge niente a quello che `play` chiede sul filo di chi chiama (misurato al PC contro il motore sincrono) |
+| il filo | uno per processo, demone, a priorità alta (`THREAD_PRIORITY_URGENT_DISPLAY`). Parte al primo colpo e **si ferma da solo dopo 10 s** senza colpi; da fermo non tiene niente (i posti dell'anello si svuotano a ogni consegna). Una tastiera o un servizio che si chiude non lascia fili vivi |
+| l'interruttore | letto al momento dell'evento, come prima. In più ogni evento che trova l'aptica spenta **ritira i colpi di quel motore ancora in coda**: un colpo vecchio non arriva dopo lo spegnimento. Un colpo già nel vibratore finisce |
+
+**Cosa resta sul filo di chi chiama.**
+
+- **La costante di piattaforma del tema.** Nel motore di `FluidTheme` passa dal `HapticFeedback` di Compose, cioè da un
+  `View`, che vuole il filo principale. A coda vuota (il caso di ogni giorno) suona subito, sul filo di chi chiama, come prima;
+  se davanti c'è ancora un colpo da consegnare, si accoda e il filo della coda la rimanda al filo principale e aspetta che sia
+  suonata, così l'ordine resta (se il filo principale non risponde entro 500 ms, il colpo si ritira). Su un telefono come il
+  Tab S9 **col tema** ogni colpo è una costante, quindi lì il tema costa come prima. La tastiera (`fluidHapticsFor`) no: suona
+  gli effetti di fabbrica direttamente dal vibratore, e ogni suo colpo va alla coda.
+- **Le domande al telefono** che decidono la strada: le primitive (una volta sola), il vibratore, il risparmio energetico,
+  l'ampiezza (solo per un tasto con la forza diversa da 1). Su Android le risposte sono in memoria dopo la prima volta.
+- **La partenza del filo**, una volta ogni pausa lunga (la creazione di un filo, una frazione di millisecondo).
+- **`FluidHapticsImpl` costruito a mano** (`FluidHapticsImpl(port, enabled, clock, strength)`): resta sincrono, come sempre.
+  È la forma delle prove con una porta finta (deterministiche, nessuna attesa) e di chi ha una porta sua.
+
+`FluidHapticTrace` registra nel momento dell'evento, sul filo di chi chiama, come prima: la coda non cambia quello che dice.
+
+**Come si misura sul Tab S9.** Nella Fluid Keyboard, la stessa misura che ha trovato il problema (il tempo di
+`FluidHapticsImpl.play` attorno alla chiamata, `SystemClock.elapsedRealtimeNanos` prima e dopo, sei serie di tasti): prima
+2,2-2,7 ms di mediana; con questa versione deve stare vicino a quello dell'aptica spenta (centesimi di millisecondo). Per il
+ritardo fra tasto e colpo, `adb shell dumpsys vibrator_manager` elenca le ultime vibrazioni con il loro istante.
+
 ## La forza e i tasti della digitazione (F8.66, K-04)
 
 **Cos'è.** Il pezzo che la Fluid Keyboard ha chiesto (K-04): un colpo per tasto che non si perde a scrittura veloce, un passo
@@ -429,7 +480,9 @@ keyView.setOnTouchListener { _, e -> if (e.actionMasked == ACTION_DOWN) haptics.
 **Comportamento.** **Creala una volta**: tiene lo stato delle reti (i 70 ms, i 40 ms, il tetto della grana) e chiede al
 telefono le primitive una volta sola. `enabled` è letto a **ogni** evento (`EngineSettings.hapticsEnabled`): cambiarlo dalle
 impostazioni vale subito. Il ripiego dove le primitive mancano è l'**effetto di fabbrica** più vicino (nessun `View` da cui chiedere
-una costante di tocco). Usa `context.applicationContext`. `VIBRATE` lo dichiara `engine-ui`.
+una costante di tocco). Usa `context.applicationContext`. `VIBRATE` lo dichiara `engine-ui`. Dalla F8.74 `play` **non aspetta
+il vibratore**: le reti si decidono sul filo di chi chiama, la chiamata al vibratore la fa il filo della coda del processo
+(vedi «Il filo: chi aspetta il vibratore»). Si può chiamare dal filo principale a ogni tasto.
 
 **Trappole.** *Sintomo:* un'app che mescola Compose e viste suona **due volte** lo stesso istante. *Causa:* due motori, due
 reti che non si parlano; se lo istante lo dici da due parti, dillo da una. *Sintomo:* la tastiera sembra senza forza
@@ -535,6 +588,10 @@ private class FakePort(
 }
 ```
 
+`FluidHapticsImpl` costruito così chiama la porta **sul filo della prova**, subito (F8.74): niente coda, niente attese,
+le prove restano deterministiche. La coda dei motori dell'engine si prova con un costruttore interno e una coda propria
+(`F8p74HapticQueueTest`).
+
 Per un test di `fluidHapticsFor` («senza `View`») la stessa porta annota `predefinedHapticFor(type)`
 (`FluidViewlessHapticsTest`). Per i vocabolari: scorri `FluidHapticEvent.entries` come fanno i test esistenti.
 
@@ -617,6 +674,14 @@ proprio) e in `FluidPressTest`; un trascinamento «piano non vibra, veloce sì»
   costanti; senza primitive né ampiezza la forza è fissa; con l'ampiezza i tasti suonano un colpo regolato (e a forza 1 la costante);
   se il colpo regolato non parte resta la costante; i due eventi in coda al vocabolario; il registro stima il tasto sempre suonato e
   la ripetizione col suo passo.
+- `F8p74PlayDoesNotWaitTest` (JVM, F8.74, cade sulla base): venti tasti su un vibratore finto da 5 ms, `play` non lo aspetta
+  e il vibratore non è mai chiamato dal filo di chi suona; i colpi arrivano tutti, in ordine. `F8p74HapticQueueTest` (9): sotto
+  una raffica di 600 eventi di ogni genere la coda consegna gli stessi colpi del motore sincrono, nello stesso ordine, su tre
+  telefoni (con le primitive, senza, con l'ampiezza); due motori sulla stessa coda nell'ordine delle chiamate; l'interruttore
+  spento a metà raffica ritira i colpi in coda (eventi e grana); col tema la costante resta sul filo di chi chiama a coda vuota
+  e passa dal filo principale, in ordine, se no; il filo si ferma da solo, non tiene in vita il motore e riparte; uno per
+  coda, demone; la coda piena scarta e conta; l'anello cresce senza perdere niente. `F8p74HapticQueueMisuraTest`: le misure
+  al PC (prima e dopo, ritardo, memoria).
 - **Non verificato da nessun test:** quanto *sembrano* i pattern in mano (si tarano sul telefono con «Prova i feedback»),
   e il comportamento di un vibratore reale che tronca un'altra vibrazione.
 
@@ -626,6 +691,7 @@ proprio) e in `FluidPressTest`; un trascinamento «piano non vibra, veloce sì»
 |---|---|
 | `FluidHaptics.kt` | `FluidHapticEvent` (il vocabolario), `FluidHaptics`, `NoOpFluidHaptics`, `HapticPrimitive`, `HapticPrimitiveStep`, `FluidHapticPatterns` (pattern, ripieghi, insiemi, finestra) |
 | `AndroidFluidHaptics.kt` | `HapticPort`, `FluidHapticsImpl` (cancelli, reti), `AndroidHapticPort`, `fluidHapticsFor`, `rememberAndroidFluidHaptics`, `FluidHapticsInfo` |
+| `FluidHapticQueue.kt` | la coda del processo e il suo filo (`FluidHapticQueue`), dove va il colpo (`FluidHapticDelivery`), il salto sul filo principale del tema (`AndroidMainThreadHop`): tutti interni, F8.74 |
 | `FluidViewlessHaptics.kt` | gli effetti di fabbrica (`PredefinedHaptic`) e le forme d'onda per Android 8-9 (interni) |
 | `FluidHapticGrain.kt` | `FluidHapticGrainStyle`, `FluidHapticGrainConfig`, `LocalFluidHapticGrainConfig`, l'algoritmo (interno) |
 | `FluidHapticDetents.kt` | le tacche dei gesti continui, 55 ms (interno; le usano `FluidSlider` e `FluidScrubber`) |

@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -148,13 +149,25 @@ fun FluidSidebarSection(
   detail: String? = null,
   uppercase: Boolean = true,
 ) {
+  // F8.79 (M-94): col testo grande il titolo va a capo a parola intera, senza spezzarne nessuna.
+  val largeText = LocalDensity.current.fontScale >= FluidSidebarLargeTextScale
   val titleText: @Composable (Modifier) -> Unit = { textModifier ->
-    Text(
-      text = if (uppercase) title.uppercase() else title,
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = textModifier,
-    )
+    if (largeText) {
+      FluidWrappedLabel(
+        text = if (uppercase) title.uppercase() else title,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = textModifier,
+        maxLines = Int.MAX_VALUE,
+      )
+    } else {
+      Text(
+        text = if (uppercase) title.uppercase() else title,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = textModifier,
+      )
+    }
   }
   if (leading == null && detail == null) {
     // Il percorso di sempre: un testo solo, senza una Row in mezzo.
@@ -173,7 +186,9 @@ fun FluidSidebarSection(
         text = detail,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
+        // F8.79 (M-94): col testo grande il dettaglio (l'indirizzo dell'account) va a capo invece di uscire dalla riga.
+        maxLines = if (largeText) 2 else 1,
+        overflow = if (largeText) TextOverflow.Ellipsis else TextOverflow.Clip,
       )
     }
   }
@@ -317,21 +332,37 @@ fun FluidSidebarRow(
         Icon(imageVector = icon, contentDescription = null, tint = accent, modifier = Modifier.size(16.dp))
       }
     }
-    Text(
-      text = label,
-      style = MaterialTheme.typography.bodyLarge,
-      fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-      color = if (selected) scheme.primary else scheme.onSurface,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-      modifier = Modifier.weight(1f),
-    )
+    // F8.79 (M-94): col testo grande (130% e oltre) la voce va a capo a parola intera, fino a tre righe, come una lista di
+    // iOS; al testo di serie e' una riga con i puntini, come prima. TalkBack legge il testo intero in ogni caso.
+    val wrapLines = fluidSidebarWrapLines(LocalDensity.current.fontScale)
+    if (wrapLines > 1) {
+      FluidWrappedLabel(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        color = if (selected) scheme.primary else scheme.onSurface,
+        modifier = Modifier.weight(1f),
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = wrapLines,
+      )
+    } else {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.bodyLarge,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (selected) scheme.primary else scheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+    }
     if (detail != null) {
       Text(
         text = detail,
         style = MaterialTheme.typography.labelMedium,
         color = scheme.onSurfaceVariant,
-        maxLines = 1,
+        // Il dettaglio e' un numero o una parola: una riga, e col testo grande due (mai tagliato a meta' di una parola).
+        maxLines = if (wrapLines > 1) 2 else 1,
+        overflow = if (wrapLines > 1) TextOverflow.Ellipsis else TextOverflow.Clip,
       )
     }
     if (badge != null) {

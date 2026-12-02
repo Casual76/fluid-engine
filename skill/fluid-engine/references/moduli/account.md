@@ -23,7 +23,8 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | il backup dei dati piccoli dell'app | un `PampaBackupSource` (la lista dell'app) e `PampaBackupFormat.seal/open` |
 | proporre il ripristino al primo avvio | `PampaAccount.availableBackups(context)` |
 | il tema comune dello Store nel mio `FluidTheme` | niente: con `engine-account` fra le dipendenze `EngineSettingsStore.settings` lo mette da sé (F10.8) |
-| la sezione Aspetto dell'app con lo Store | `EngineSettingsStore.setSharedException(followShared, EngineAppearanceLayer(…))` |
+| la sezione Aspetto dell'app con lo Store: un tocco cambia solo quest'app, «Torna a seguire Pampa Store» (F8.78, D-81) | `fluidAppearanceSection(shared = store.appearanceOrigin, onFollowShared = { store.followShared() })` con `store.updateFromApp(shown, next)` ([impostazioni](../componenti/impostazioni.md), «Con Pampa Store») |
+| scrivere apposta l'eccezione dell'app **nello Store** | `EngineSettingsStore.setSharedException(followShared, EngineAppearanceLayer(…))` |
 | l'aspetto comune grezzo (anche senza account) | `PampaAccount.appearance(context)`; tradotto per il tema `PampaAppearance.layerOf` |
 | i luoghi comuni (Casa, Scuola) | `PampaAccount.places(context)` (si rilegge da sé agli avvisi), `putPlace` — solo col permesso dell'utente |
 | chiedere i luoghi la prima volta | `PampaAccount.placesAccess(context)` (`NOT_ASKED`?) e `placesRequestIntent(context)` con `startActivityForResult` |
@@ -133,6 +134,15 @@ trasparente, `PampaAppearance.glassPreferenceOf` = chiarezza × 0,5, e a 1 il ve
 `motion.reduced`, `icon.set`. Un valore che non si capisce vale «nessuna scelta» su quel campo. Senza Store
 (`NoStore`) lo strato è `null` e l'app ha il suo tema (R1). Il primo valore arriva dalla copia locale, così il tema non
 lampeggia.
+
+**L'eccezione locale (F8.78, M-92 di Pampa Mail, D-81).** Sopra a tutto questo c'è un gradino che tiene l'engine, non lo
+Store: quando l'utente cambia tema, accento o vetro **nelle Impostazioni di un'app**, la scelta vale solo per quell'app e
+vince sullo Store (`EngineSettingsStore.updateFromApp`, `EngineLocalAppearance`); le voci non toccate seguono lo Store, e
+«Torna a seguire Pampa Store» (`followShared`) le riporta. Si scrive solo nel file dell'engine dell'app: niente rete, niente
+login, lo Store non si apre e non riceve niente. La regola completa diventa **eccezione locale, poi eccezione dell'app nello
+Store, poi tema comune, poi valori dell'app**. Senza Store non cambia niente. La sezione Aspetto dell'engine
+(`fluidAppearanceSection(shared, onFollowShared)`, in `engine-ui`, che non porta questo modulo) scrive «Da Pampa Store» o
+«Solo in quest'app» sotto ogni voce.
 
 **Le icone (F10.8, critica C6).** L'app dichiara un `<activity-alias>` per famiglia, col meta-data
 `dev.pampa.account.ICON_SET` (`default`, `tinted`, `dark`, `clear`) e uno solo acceso nel manifest (l'icona di serie).
@@ -312,6 +322,10 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
 - `PampaAppIconsTest` (F10.8, Robolectric): l'app chiusa cambia subito, quella aperta al sottofondo; il `PackageManager`
   vero con gli alias trovati dal meta-data.
 - Due app finte che cambiano tema insieme col `FluidTheme` vero: `sample`, `F10p8SharedThemeTest`.
+- F8.78 (M-92, D-81): `F8p78LocalAppearanceStoreTest` (Robolectric, `EngineSettingsStore` col file vero e lo Store
+  finto: segue, eccezione locale che resta quando lo Store cambia, torna a seguire tutte o una, `update` che non fa
+  eccezioni, senza Store, `lastKnown` con le eccezioni senza avviare la sorgente); la sezione col fondale in `sample`,
+  `F8p78SharedAppearanceUiTest`.
 - Il provider da capo a fondo col cliente vero sta nelle prove di [account-host](account-host.md).
 - F8.72 (K-09.3 e K-09.4): `AccountNoticeGateTest` (il limite col tempo finto: una raffica, avvisi distanti, il `what`
   vuoto), `F8p72ChangedReceiverTest` (Robolectric: venti avvisi veri, due riletture dello Store; sulla base erano venti),

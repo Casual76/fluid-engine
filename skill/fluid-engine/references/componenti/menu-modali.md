@@ -1155,7 +1155,22 @@ FluidDrawer(state = drawer, backdrop = backdrop /* null: lastra opaca */, paneTi
 // il tasto che lo apre: FluidBarAction(icon = Menu, contentDescription = "Cartelle", onClick = { drawer.open() })
 // il contenitore di pagina e barra: Modifier.fluidDrawerObscured(drawer)
 ```
-Altri parametri: `modifier`, `width` (di serie `FluidDrawerDefaults.Width`, 320 dp), `listState`, `returnFocusTo`. `backdrop` non ha un default: o il fondale della chrome, o `null`.
+Altri parametri: `modifier`, `width` (di serie `FluidDrawerDefaults.Width`, 320 dp), `listState`, `returnFocusTo`, `startInset` (F8.79, qui sotto). `backdrop` non ha un default: o il fondale della chrome, o `null`.
+
+**Accanto al rail** (F8.79, M-93 di Pampa Mail). Su un tablet la navigazione adattiva ha il rail alla sinistra (da 600 dp), e il pannello, composto in radice per coprire anche la pillola del telefono, lo copriva: il rail
+restava sotto il velo e si intravedeva nel vetro. `startInset` è lo spazio che il pannello lascia libero dal bordo d'inizio della finestra (da destra in RTL), **misurato dal bordo della finestra**: il pannello e il velo
+cominciano **dopo**. Il pannello esce dal bordo del rail e lo stesso bordo lo ritaglia (un pannello da 320 dp che scorre fuori non si disegna sopra il rail); il rail resta scoperto, nitido, e **si tocca** (cambiando zona dal
+rail l'app chiude il pannello; `fluidDrawerObscured` lo nasconde a TalkBack solo se l'app lo mette sul contenitore che lo contiene: è una scelta dell'app, il pannello non ne sa niente). Il tetto dell'85% vale sulla finestra che resta dopo il rail.
+Il numero lo dà `FluidAdaptiveNavigationOptions.railInset(windowWidth)` (112 dp dove la navigazione è un rail, 0 altrove: pillola, tab bar in alto, barra laterale), con le stesse soglie della navigazione:
+```kotlin
+BoxWithConstraints(Modifier.fillMaxSize()) {
+  val options = FluidAdaptiveNavigationOptions(primaryAction = compose)
+  FluidAdaptiveNavigation(items, route, onSelect, options) { insets -> … }
+  FluidDrawer(state = drawer, backdrop = backdrop, startInset = options.railInset(maxWidth)) { … }   // dopo la navigazione, in radice
+}
+```
+Perché un numero e non «il pannello lo legge dalla navigazione»: il pannello sta in radice, **fuori** dalla navigazione (deve coprire la pillola), quindi nessun valore di composizione passa dall'una all'altro; l'app ha già
+larghezza e opzioni. Di serie `startInset` è 0: tutta la finestra, come prima.
 
 **Si apre solo dall'app.** Un tasto (☰) chiama `FluidDrawerState.open()`. **Nessun gesto dal bordo**: con la navigazione a gesti il bordo è il back di Android (che in radice esce dall'app) e dentro l'app è il back
 dell'engine (`FluidBackSwipe.EdgeOnly`); un pannello che lo contendesse renderebbe imprevedibili tutti e due. **Si chiude** col back (di sistema, a tasti, predittivo), toccando la pagina oscurata, trascinandolo verso il bordo
@@ -1372,6 +1387,8 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
 - **Il velo di oggi** (`F5bCorrSheetTraceTest`, `tools/glassbench/traces/f5b-corr`): la soglia graduata sul dito di Apple
   (nessun fotogramma oltre otto livelli di luce, il primo sotto uno) e il foglio fermo a metà e in cima, sul chiaro e sullo
   scuro, col velo di prima e con quello nuovo.
+- `F8p79DrawerBesideRailTest` (`sample`, 6) e `F8p79WideScreensRulesTest` (`engine-ui`, 8; F8.79): il numero del rail (112 dp da 600 a 999 dp, zero altrove, anche con `keepRailOnWideScreens`); il pannello che comincia dopo il rail (124 dp con il
+  margine, in RTL a destra), col rail rosso intatto sotto il velo, il rail che si tocca da aperto, la pagina velata che chiude, il pannello in uscita che non passa sul rail; senza `startInset` com'era.
 - `FluidDrawerRulesTest` (`engine-ui`, 12) e `FluidDrawerTest` (`sample`, 17; 3.1.0): la larghezza (85% al massimo, mai negativa), il rilascio con la regola del back delle pagine (lento = distanza, spinta = chiude, contraria = tiene
   aperto), lo stato che salva solo «aperto o chiuso»; poi il comportamento: si apre col tasto e si chiude toccando la pagina oscurata, il back chiude il pannello e non la pagina, **menu → pannello → selezione → pagina**, riaperto torna
   davanti alla selezione, il dito lo segue 1:1 (anche dalla pagina oscurata) e verso destra non si muove, **nessun gesto dal bordo lo apre**, movimento ridotto, TalkBack (pagina nascosta, annuncio, «chiudi»), ricreazione, tolto da aperto.

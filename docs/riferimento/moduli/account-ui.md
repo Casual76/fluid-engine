@@ -22,7 +22,8 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 | la riga come voce del menu dell'avatar, gia' collegata (F8.71) | `val account = rememberPampaAccountMenuAction()` e `FluidMenuActions { listOf(account(), …) }` |
 | la voce del menu con uno stato mio | `pampaAccountMenuAction(state, onAction = { … })` |
 | fare quello che chiede un tocco (lo Store, o la pagina per scaricarlo) | `openPampaAccountAction(context, action)` |
-| l'avatar dell'account altrove | `PampaAccountAvatar(state)` |
+| l'avatar dell'account altrove | `PampaAccountAvatar(state)` (neutro se nessuno è entrato, F8.79) |
+| sapere se l'avatar è neutro, senza Compose | `pampaAccountRowModel(state).neutralAvatar` |
 | le parole in un'altra lingua | `PampaAccountLabels(…)` |
 | cosa mostra la riga, senza Compose | `pampaAccountRowModel(state)` |
 | la fila delle persone nel foglio di condivisione | `FluidShareSheet(…, people = { item, dismiss -> FluidPeopleRow(rememberPampaPeopleRow(), onPick = { … PampaPeople.send(…); dismiss() }) })` |
@@ -98,6 +99,17 @@ sessione di recupero, le parole in un'altra lingua. `F8p71AccountMenuActionTest`
 italiano e in inglese, col segno giusto e il tocco che chiama `onAction`. Nella galleria `F8p71AccountMenuTest`: la voce
 nel menu vero (entrati l'avatar col colore dell'account, senza Store il tocco apre `PampaStoreLinks.DOWNLOAD_PAGE`);
 `F8p71MenuWrapUiTest`: il menu dell'avatar al 200% in inglese e al 100%, coi testi interi.
+
+### L'avatar senza Store è neutro (F8.79, M-95)
+
+Nei tre stati senza account (`NoStore`, `StoreTooOld`, `SignedOut`) la riga e `PampaAccountAvatar` non portano il colore
+d'identità: prima era un tondo ocra pieno (il colore della chiave «pampa»), la sola cosa colorata di una riga che il menu
+dell'avatar, nello stesso stato, mostra grigia e discreta. Ora è il glifo di una persona in `onSurfaceVariant` su un tondo
+dello stesso inchiostro al 14%, decorativo; il colore d'identità (dall'id dell'account, lo stesso in ogni app) è di chi è
+entrato, sessione di recupero compresa. `pampaAccountRowModel(state).neutralAvatar` lo dice senza Compose. La voce di menu
+di F8.71 era già neutra (`FluidContextLeading.Icon(FluidIcons.Person)` nell'inchiostro del menu, senza tinta): non cambia.
+Prove: `F8p79NeutralAvatarModelTest` (engine-account-ui) e `F8p79AccountAvatarTest` (galleria: i pixel della riga e
+dell'avatar, chiaro e scuro, nei tre stati senza colore e da entrati con).
 
 ## File
 

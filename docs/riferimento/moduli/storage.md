@@ -23,6 +23,8 @@ Catalogo completo delle firme: [`../api/storage.md`](../api/storage.md).
 | leggere le impostazioni una volta, fuori da una schermata | `EngineSettingsStore.current()` |
 | il primo fotogramma giusto dopo la morte del processo (una tastiera, una finestra che compare da sola) | `store.lastKnown() ?: EngineSettings()` come valore iniziale, poi `store.settings` (F8.72) |
 | cambiare un solo campo | un setter (`setThemeMode`, `setCustomAccent`, …) o `update { it.copy(...) }` |
+| la sezione Aspetto con Pampa Store: il tocco cambia solo quest'app, «Torna a seguire Pampa Store» (F8.78) | `updateFromApp(shown, next)`, `followShared()`, `appearanceOrigin` ([impostazioni](../componenti/impostazioni.md), «Con Pampa Store») |
+| le stesse regole in un'app che salva le impostazioni da sé | `EngineLocalAppearance(own, local)`: `shown`, `change`, `followShared`, `origin` (F8.78) |
 | la copia del manifest per la config remota | `EngineConfigCache` (la crea chi costruisce `EngineRemoteConfig`, non la leggi tu) |
 | salvare **altre** preferenze dell'app | il tuo DataStore, con un **nome diverso** da `fluid_engine` |
 | un database, un file, una cache d'immagini | non e' compito di questo modulo |
@@ -66,6 +68,12 @@ class EngineSettingsStore(context: Context) {           // F8.72: la sorgente co
   suspend fun current(): EngineSettings
   fun lastKnown(): EngineSettings?                     // F8.72: l'ultimo valore buono, letto subito
   suspend fun update(transform: (EngineSettings) -> EngineSettings)
+  // F8.78 · le eccezioni locali (con Pampa Store)
+  val localAppearance: Flow<EngineLocalAppearance>      // le impostazioni dell'app e le voci cambiate da sé
+  val appearanceOrigin: Flow<EngineAppearanceOrigin?>   // chi decide ogni voce; null senza Store
+  suspend fun updateFromApp(shown: EngineSettings, next: EngineSettings)
+  suspend fun updateFromApp(transform: (EngineSettings) -> EngineSettings)
+  suspend fun followShared(items: Set<EngineAppearanceItem> = EngineAppearanceItem.All)
   suspend fun setThemeMode(mode: ThemeMode)
   suspend fun setAccentMode(mode: AccentMode)
   suspend fun setCustomAccent(name: String)            // imposta anche accentMode = CUSTOM_PRESET
@@ -110,6 +118,15 @@ scope.launch { store.setThemeMode(ThemeMode.DARK) }
   prima che `settings` risponda: dopo la morte del processo i valori di serie farebbero comparire per qualche fotogramma il tema, l'accento
   o la vibrazione sbagliati. È un'ipotesi (lo Store cambiato a processo morto la rende vecchia), mai una scrittura: `settings` la corregge
   appena arriva. Un file che non si legge dà `null`; un valore che non si capisce vale quello di serie.
+- **Le eccezioni locali** (4.0, F8.78, M-92 di Pampa Mail, decisione D-81). Con lo Store, `updateFromApp(shown, next)` è il tocco nella
+  sezione Aspetto: le voci che cambiano (`EngineAppearanceItem.changed`: tema, accento, vetro, testo, contrasto, movimento) passano nelle
+  impostazioni dell'app e diventano **eccezioni locali**, che vincono sullo Store; le voci non toccate restano come sono nell'app, sotto lo
+  Store (non si congela un valore dello Store nell'app). Nero assoluto e aptica cambiano nell'app e non sono eccezioni. `followShared(items)`
+  toglie le eccezioni (di serie tutte) e non cambia le impostazioni dell'app. Le eccezioni stanno nello stesso file (chiave
+  `local_appearance`, i nomi delle voci, **scritta solo se ce n'è almeno una**: un file senza eccezioni resta identico), si scrivono nella stessa
+  transazione delle impostazioni, e `settings` e `lastKnown()` le hanno già dentro. Senza Store `updateFromApp` è `update` con `next`. `update`
+  resta com'era: scrive l'app **senza** fare eccezioni. Le regole stanno in `EngineLocalAppearance` (pura), che un'app con un suo archivio
+  (Pampa Mail, in `SharedPreferences`) usa uguale. Se la sorgente non dice lo strato entro un secondo, il tocco vale «senza Store».
 
 ```kotlin
 // Una tastiera: il primo fotogramma con l'ultimo tema buono, poi quello vero.
@@ -131,7 +148,8 @@ lifecycleScope.launch { store.settings.collect { settings = it } }
 
 **Versione.** Dalla 1.0; `hapticsEnabled`/`setHapticsEnabled` dalla 1.19.0; `hapticsStrength`/`setHapticsStrength` dalla F8.66 (K-04: la forza
 dell'aptica, chiave `haptics_strength`, **scritta solo se diversa da 1** e riportata nei limiti di `EngineHapticsStrength` anche in lettura);
-il costruttore che non cerca la sorgente e `lastKnown()` dalla F8.72.
+il costruttore che non cerca la sorgente e `lastKnown()` dalla F8.72; le eccezioni locali (`updateFromApp`, `followShared`,
+`localAppearance`, `appearanceOrigin`, chiave `local_appearance`) dalla F8.78.
 
 ## `EngineConfigCache` e `CachedManifest`
 
@@ -170,7 +188,9 @@ Nessun oggetto `Defaults`. Il nome del file DataStore e' `fluid_engine` (privato
 `EngineFirstUseStoreTest` (F8.11): la memoria della prima volta resta su disco. F8.72, in `engine-account` (dove `ServiceLoader` trova
 la sorgente vera): `F8p72SettingsStartupTest` (il costruttore non cerca e non avvia la sorgente, la sorgente parte fuori dal filo di chi
 raccoglie e una volta sola, il tema dello Store arriva come prima), `F8p72SettingsHintTest` (l'ultimo valore buono, anche col comune sopra,
-e i file rovinati) e `F8p72AvvioMisuraTest` (i numeri prima e dopo). Per il resto le garanzie sopra vengono dal codice e dal KDoc, non da una prova: in
+e i file rovinati) e `F8p72AvvioMisuraTest` (i numeri prima e dopo). F8.78: `F8p78LocalAppearanceTest` (qui, senza Android: le regole di
+`EngineLocalAppearance` e dello strato) e `F8p78LocalAppearanceStoreTest` (in `engine-account`, col file vero: segue, eccezione, torna a
+seguire, `update` senza eccezioni, senza Store, `lastKnown` con le eccezioni senza avviare la sorgente). Per il resto le garanzie sopra vengono dal codice e dal KDoc, non da una prova: in
 particolare la tolleranza ai nomi di enum sconosciuti e l'atomicita' di `update` non sono coperte. Le rappresentazioni che il resto dell'engine usa
 (`EngineSettings`, il parse del manifest) sono invece provate in `engine-foundation` ([foundation](foundation.md)).
 

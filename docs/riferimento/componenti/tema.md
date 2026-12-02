@@ -501,9 +501,17 @@ Con i valori di serie dei quattro campi di F10.8 il tema e' quello di prima, al 
 **L'aspetto comune di Pampa Store (F10.8).** Con `engine-account` fra le dipendenze, `EngineSettingsStore.settings` mette
 sopra le impostazioni dell'app quelle comuni dello Store (`EngineSharedAppearance`, trovata con `ServiceLoader`): per ogni
 campo **l'eccezione dell'app, poi il tema comune, poi il valore dell'app** (`EngineAppearanceLayer.applyTo`). Le
-impostazioni dell'app sole sono `ownSettings`; la sezione Aspetto dell'app, quando lo Store c'e', scrive l'eccezione con
-`setSharedException(followShared, EngineAppearanceLayer(…))`, perche' sul telefono il tema comune lo scrive solo lo Store.
-Senza Store `settings` e' quello di sempre. L'accento comune arriva come colore: `customAccentName = "#ff9500"` vale il
+impostazioni dell'app sole sono `ownSettings`. Senza Store `settings` e' quello di sempre.
+
+**L'eccezione locale (F8.78, M-92 di Pampa Mail, D-81).** Con lo Store, toccare tema, accento o vetro nella sezione Aspetto
+dell'app cambia **solo quell'app**: `EngineSettingsStore.updateFromApp(shown, next)` scrive il valore nelle impostazioni
+dell'app e segna la voce come **eccezione locale** (`EngineAppearanceItem`, nel file dell'engine), che vince sullo Store; le
+voci non toccate seguono lo Store; `followShared()` le toglie («Torna a seguire Pampa Store»). Lo Store non si apre e non si
+scrive. La regola completa, voce per voce: **eccezione locale, poi eccezione dell'app nello Store, poi tema comune, poi valori
+dell'app** (`EngineLocalAppearance.shown`). `settings` e `lastKnown()` hanno già le eccezioni: dal primo fotogramma il tema è
+quello giusto, senza lavoro in più all'avvio. `appearanceOrigin` dice alla sezione chi decide ogni voce. Come cablarla:
+[impostazioni.md](impostazioni.md), «Con Pampa Store». `setSharedException` (l'eccezione tenuta nello Store, F10.8) resta per
+chi la scrive apposta. L'accento comune arriva come colore: `customAccentName = "#ff9500"` vale il
 preset con quel colore (in chiaro o in scuro), o il piu' vicino fra i preset dell'app (`FluidAppearance.presetName`
 dice quale). Dettagli: [`../moduli/account.md`](../moduli/account.md).
 Per un'app con un suo store basta mappare. La traduzione fra quello che mostra una pagina «Aspetto» e questi campi (`AMOLED`
@@ -836,6 +844,7 @@ titolo appena questo viaggia al centro della barra. Un rosso che non si puo' int
 | `…/ui/fluid/FluidShape.kt` | `ContinuousCornerShape`, `FluidCapsuleShape`, `FluidRadius` e il costruttore del path continuo |
 | `…/ui/fluid/FluidType.kt` | `FluidFontFamily`, `FluidDisplayFontFamily`, `fluidTypography`, `FluidTextStyles`, il tracking |
 | `engine-foundation/…/EngineSettings.kt` | `EngineSettings`, `ThemeMode`, `AccentMode` |
-| `engine-storage/…/EngineStore.kt` | `EngineSettingsStore` |
+| `engine-storage/…/EngineStore.kt` | `EngineSettingsStore` (con le eccezioni locali di F8.78: `updateFromApp`, `followShared`, `appearanceOrigin`) |
+| `engine-storage/…/EngineSharedAppearance.kt` | `EngineAppearanceLayer`, `EngineLocalAppearance` (F8.78), `EngineSharedAppearance` |
 | `sample/…/GalleryActivity.kt`, `SettingsTab.kt` | il tema alla radice e la pagina che lo cambia dal vivo |
 | `../api/tema.md` | tutte le firme di questa scheda |

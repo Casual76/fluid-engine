@@ -94,6 +94,9 @@ import dev.antigravity.fluidengine.ui.page.FluidPageHostState
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
 import dev.antigravity.fluidengine.ui.page.LocalSharedPage
+import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
+import androidx.compose.foundation.layout.navigationBars
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -235,6 +238,23 @@ data class FluidAdaptiveNavigationOptions(
   val primaryAction: FluidNavigationPrimaryAction? = null,
   val fullScreenFileViewers: Boolean = true,
 )
+
+/**
+ * F8.79 (M-93, Pampa Mail) · Quanto spazio occupa il rail dal bordo d'inizio della finestra, con queste opzioni, in una
+ * finestra larga [windowWidth]: la larghezza del rail con i suoi margini ([FluidPaneSizes.rail], 112 dp) dove la
+ * navigazione adattiva e' un rail (da 600 dp; oltre i 1000 solo con [FluidAdaptiveNavigationOptions.keepRailOnWideScreens]),
+ * zero altrove (la pillola del telefono, la tab bar in alto e la barra laterale non tolgono spazio al pannello).
+ *
+ * E' il numero da passare a `FluidDrawer(startInset = …)` quando il pannello e' composto alla radice, fuori dalla
+ * navigazione, che non lo puo' leggere da sola: l'app ha gia' la larghezza (`BoxWithConstraints`) e le opzioni.
+ * Segue le stesse soglie che la navigazione usa per scegliere la forma: un solo posto, niente numeri copiati.
+ */
+fun FluidAdaptiveNavigationOptions.railInset(windowWidth: Dp): Dp =
+  if (adaptiveForm(windowWidth, sidebar = false, keepRailOnWideScreens = keepRailOnWideScreens) == AdaptiveForm.Rail) {
+    FluidPaneSizes().rail
+  } else {
+    0.dp
+  }
 
 /**
  * Chi chiede tutto lo schermo alla navigazione adattiva larga (F8.57, richiesta E-33 di Pampa Archive): i visori dei file
@@ -476,8 +496,21 @@ internal fun AdaptiveFullScreenRequest(enabled: Boolean, fileViewer: Boolean): B
  * a tutta larghezza [fluidBackgroundExtension] continua la pagina sotto il vetro.
  * Il rail, la tab bar in alto e la barra laterale stanno sotto la barra di stato, come la barra in alto di [FluidScreen]
  * (F6B.12): la pagina resta a finestra intera e conta da sé la barra di stato. Se un antenato ha già consumato la barra di
- * stato (`safeDrawingPadding`, la regola di prima), non si conta due volte. Gli altri inset di sistema (la barra di
- * navigazione, i ritagli ai lati) li applica l'app al contenitore.
+ * stato (`safeDrawingPadding`, la regola di prima), non si conta due volte.
+ * **La barra di navigazione del sistema** (F8.77, M-89 di Pampa Mail) vale lo stesso in fondo: la pillola e il rail stanno
+ * sopra di lei, come `FluidBottomBar`, e la pagina resta a finestra intera e ci scorre sotto, contandola da sé come la barra
+ * di stato (`FluidScreen` lo fa: l'ultima riga resta sopra la pillola). Lo spazio in fondo che il contenuto riceve è quello
+ * della pillola sopra la barra di sistema, la barra esclusa, come [LocalFluidBottomInset]. Un'app che la toglie ancora al
+ * contenitore (`navigationBarsPadding`) ha la pillola allo stesso posto: la parte consumata non si conta due volte. I
+ * ritagli e la barra di sistema ai lati (tre tasti in orizzontale) li applica l'app al contenitore.
+ *
+ * **Il registro della chrome** (F8.77, M-91 di Pampa Mail): le pagine dentro la navigazione si registrano in un registro
+ * suo, in cui la pillola trova la capsula della selezione. La navigazione stessa si registra in quello di fuori
+ * ([LocalFluidChromeController], per esempio della radice dell'app) come una pagina col fondale del suo contenuto: i modali
+ * e gli avvisi montati alla radice con `activeBackdrop` di quel registro, sopra una destinazione, rifrangono lei.
+ *
+ * **In cima la pillola è aperta** (F8.77, M-90 di Pampa Mail): quando la lista della `FluidScreen` davanti torna in cima,
+ * anche con un salto programmato che non passa dallo scorrimento annidato, la pillola ripiegata si riapre.
  * Dove la navigazione toglie spazio alla pagina (la colonna del rail e della barra laterale, per tutta l'altezza, barra
  * di stato compresa) mette lo sfondo del tema, `MaterialTheme.colorScheme.background`: la finestra non si vede mai
  * (scelta di Alessio del 22 novembre 2026). Un fondale che vuole continuare sotto il vetro, come su iPad, usa
@@ -571,7 +604,15 @@ fun FluidAdaptiveNavigation(
   val namespace = rememberFluidGlassNamespace()
   // La navigazione adattiva è una shell: il pannello pubblica qui la sostituzione.
   // Solo la forma Bottom monta una tab bar e la prende, anche in una galleria con una shell esterna.
-  val chrome = if (items.isEmpty()) LocalFluidChromeController.current else rememberFluidChromeController()
+  val outerChrome = LocalFluidChromeController.current
+  val chrome = if (items.isEmpty()) outerChrome else rememberFluidChromeController()
+  // F8.77 (M-91 di Pampa Mail): il registro suo resta (la pillola vi prende la capsula della selezione delle sue pagine),
+  // ma la navigazione si registra in quello di fuori come una pagina, col fondale di tutto il suo contenuto: i modali e gli
+  // avvisi montati alla radice, che leggono quel registro, sopra una destinazione rifrangono lei e non il fondale di
+  // riserva. Come una FluidScreen: solo se nessuna schermata di fuori serve già lo stesso registro, e davanti quando la sua
+  // pagina è davanti (una pagina di dettaglio sopra, registrata dopo, vince l'elezione).
+  val publishes = items.isNotEmpty() && !LocalFluidPagePreparing.current &&
+    fluidScreenServesChrome(outerChrome, LocalFluidScreenChrome.current)
   // F8.37: la ricerca. Il campo in pagina vale sopra i 600 dp; sotto lo apre la tab bar, nel tondo.
   val searchItem = items.firstOrNull { it.role == FluidTabRole.Search }
   val searching = searchItem != null && selectedRoute == searchItem.route
@@ -583,6 +624,16 @@ fun FluidAdaptiveNavigation(
   // F8.45 (E-27 di Pampa Archive): la connessione della pillola, la stessa della barra a DSL (50 dp per rimpicciolirsi,
   // 8 dp per tornare). Sta qui fuori perché la pagina la porta nel suo `nestedScroll` e la barra la legge.
   val tabScroll = rememberFluidFloatingTabBarScrollConnection(inlineBehavior = tabBarInlineBehavior)
+  if (publishes && outerChrome != null) {
+    val registration = remember { Any() }
+    DisposableEffect(outerChrome, registration) {
+      outerChrome.registerBackdrop(registration, backdrop)
+      onDispose { outerChrome.unregisterBackdrop(registration) }
+    }
+    SideEffect { outerChrome.updateBackdrop(registration, backdrop) }
+    val front by LocalFluidRouteFront.current
+    LaunchedEffect(outerChrome, registration, front) { outerChrome.setBackdropFront(registration, front) }
+  }
   // F8.57 (E-33 di Pampa Archive): le pagine che chiedono tutto lo schermo. Una navigazione senza voci è la sola pagina:
   // lascia passare le richieste a quella di fuori.
   val outerFullScreen = LocalFluidAdaptiveFullScreen.current
@@ -652,6 +703,15 @@ fun FluidAdaptiveNavigation(
         tabScroll.expand()
       }
     }
+    // F8.77 (M-90 di Pampa Mail): la pillola si riapre da sé quando la lista davanti torna in cima, comunque ci arrivi. Un
+    // salto programmato (il secondo tocco sulla scheda, «3 nuove in alto») non passa dallo scorrimento annidato: lo dice la
+    // FluidScreen davanti al suo registro, che è questo ([FluidChromeController.revealBottomBar]). Come la tab bar di iOS col
+    // «minimize on scroll»: in cima è grande. Con la ricerca aperta (`locked`) la piega resta di chi la tiene.
+    if (pill && tabBarInlineBehavior == FluidFloatingTabBarInlineBehavior.OnScrollDown && chrome != null) {
+      LaunchedEffect(tabScroll, chrome) {
+        snapshotFlow { chrome.reveals.intValue }.drop(1).collect { if (!tabScroll.locked) tabScroll.expand() }
+      }
+    }
     val fieldTop by remember(stage) { derivedStateOf { maxOf(band, edge.dp) } }
     val pageBand by remember(stage, pageField) {
       derivedStateOf { if (pageField) fieldTop + fieldHeight + edge.dp else band }
@@ -692,9 +752,14 @@ fun FluidAdaptiveNavigation(
     }
     if (items.isEmpty()) return@BoxWithConstraints
     if (!covered) when (form) {
+      // F8.77 (M-89 di Pampa Mail): la pillola e il rail stanno sopra la barra di navigazione del sistema, come
+      // `FluidBottomBar`; la pagina resta a finestra intera e ci scorre sotto. La parte già consumata da un antenato (l'app
+      // che la toglie al contenitore, la regola di prima) non si conta due volte: il posto è lo stesso nei due casi.
       AdaptiveForm.Bottom -> CompositionLocalProvider(LocalFluidChromeController provides chrome) {
         FluidFloatingTabBarFromItems(items, selectedRoute, onSelect, tabScroll, backdrop,
-          Modifier.align(Alignment.BottomCenter).padding(horizontal = FluidTabBarDefaults.HorizontalMargin)
+          Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(horizontal = FluidTabBarDefaults.HorizontalMargin)
             .padding(bottom = FluidTabBarDefaults.BottomMargin), onReselect,
           searchBarContent = searchBarContent, searchActivation = searchActivation, primaryAction = primaryAction)
       }
@@ -707,7 +772,8 @@ fun FluidAdaptiveNavigation(
             }
           }
         } else null,
-        modifier = Modifier.padding(FluidSidebarDefaults.Margin),
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+          .padding(FluidSidebarDefaults.Margin),
         onReselect = onReselect,
       )
       else -> if (stage != null) {

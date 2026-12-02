@@ -641,14 +641,21 @@ private fun FluidTabRailBody(
     derivedStateOf { drop.value.roundToInt().coerceIn(0, items.size - 1) }
   }
 
-  val labelStyle = MaterialTheme.typography.labelSmall.copy(
+  val baseLabelStyle = MaterialTheme.typography.labelSmall.copy(
     fontWeight = FontWeight.Medium,
     textAlign = TextAlign.Center,
   )
   val measurer = rememberTextMeasurer(cacheSize = items.size)
   BoxWithConstraints(modifier = modifier.width(FluidTabBarDefaults.RailWidth)) {
+    // F8.79 (M-94): col testo grande una parola piu' larga della scheda («Raccolte» al 200%) non si spezza piu' a meta'
+    // («Racco / lte»): il testo si rimpicciolisce quanto basta perche' la parola piu' lunga stia su una riga, uguale per
+    // tutte le schede, e mai sotto la taglia del 100%. Le parole piu' corte vanno a capo come prima, e al testo di serie
+    // niente cambia.
+    val labelWidth = (with(density) { maxWidth.roundToPx() } - 2 * with(density) { RailLabelSidePadding.roundToPx() }).coerceAtLeast(0)
+    val labelStyle = remember(items.map { it.label }, baseLabelStyle, labelWidth, density) {
+      fluidFitWordStyle(measurer, items.map { it.label }, baseLabelStyle, labelWidth, density)
+    }
     val itemHeight = with(density) {
-      val labelWidth = (maxWidth.roundToPx() - 2 * RailLabelSidePadding.roundToPx()).coerceAtLeast(0)
       val labelMaxHeight = items.maxOf { item ->
         measurer.measure(item.label, labelStyle, constraints = Constraints(maxWidth = labelWidth)).size.height
       }

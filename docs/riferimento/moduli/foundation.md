@@ -45,6 +45,7 @@ con `fluidAddressCallerTrusted`. La [scheda delle pagine](../componenti/pagine.m
 | sapere cosa vale per **questa** app dal manifest | `resolveEngineConfig(manifest, applicationId, fetchedAt)` (lo chiama `EngineRemoteConfig`, di solito non a mano) |
 | dire al design system tema, accento, aptica | `EngineSettings` (mappa i tuoi settings con un `map { }`, non adottare il modello) |
 | salvare quelle impostazioni | `EngineSettingsStore` in `engine-storage` ([storage](storage.md)); foundation non salva niente |
+| sapere, con Pampa Store, quali voci dell'aspetto vengono dallo Store e quali sono eccezioni dell'app (F8.78) | `EngineAppearanceItem` (le voci), `EngineAppearanceOrigin` (`shared`, `local`): li dà `EngineSettingsStore.appearanceOrigin` e li legge `fluidAppearanceSection(shared = …)` ([impostazioni](../componenti/impostazioni.md), «Con Pampa Store») |
 | mostrare «aggiornato 5 min fa / offline / errore» | `SyncStatus` + `SyncState`; la riga la disegna `engine-ui` (`FluidSync*`); la sincronizzazione vera lo riempie da sola (`FluidSync.status` di [sync](sync.md)) |
 | confrontare due testi a pezzi (parole o righe) con un tetto di lavoro (F8.21) | `FluidTextDiff.words(t)`, `FluidTextDiff.lines(t)`, `FluidTextDiff.diff(a, b, maxEdits)` → `FluidDiff` (`matchInB`, `hunks`) o null oltre il tetto |
 | un'altra implementazione dell'aggiornamento in-app (non GitHub) | implementare `AppUpdater`; l'UI parla solo questo contratto |

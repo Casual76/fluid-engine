@@ -52,6 +52,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | un'app con un solo colore, senza selettore | `fluidAppearanceSection(accent = false)` |
 | un'app che ha gia' l'aptica altrove | `fluidAppearanceSection(haptics = false)` |
 | una pagina che si chiama gia' «Aspetto» | `fluidAppearanceSection(title = null)` (niente testata duplicata) |
+| la sezione Aspetto **con Pampa Store**: un tocco cambia solo quest'app, «Da Pampa Store» sotto le voci, «Torna a seguire Pampa Store» (F8.78) | `fluidAppearanceSection(shared = origin, onFollowShared = …)` con `EngineSettingsStore.appearanceOrigin` / `updateFromApp` / `followShared` (sotto, «Con Pampa Store») |
 | l'aggiornamento in-app, con il minimo di cablaggio | `rememberFluidUpdateController(updater, appScope, versione)` + `fluidUpdateSection(update.state, update::check, update::install, …)` |
 | un avviso all'avvio, in un foglio di vetro | `FluidUpdatePromptSheet(state, onInstall, onLater, onSkip)` |
 | il contenuto dell'avviso dentro un foglio/pop-up mio | `FluidUpdatePrompt(…)` dentro un `FluidGlassModalPortal` o `FluidSheetScaffold` |
@@ -92,6 +93,9 @@ fun LazyListScope.fluidAppearanceSection(
   pureBlack: Boolean = true,
   accent: Boolean = true,
   haptics: Boolean = true,
+  // … il cursore del vetro e la luce in movimento (4.0)
+  shared: EngineAppearanceOrigin? = null,     // F8.78: con Pampa Store, chi decide ogni voce
+  onFollowShared: (() -> Unit)? = null,       // F8.78: «Torna a seguire Pampa Store»
 )
 ```
 
@@ -138,11 +142,70 @@ fluidAppearanceSection(
   spenta, cioe' per niente, e senza il colpo di prova chi la accende non sentirebbe mai com'e'. Il primo valore letto non conta (altrimenti
   ogni apertura della pagina con l'aptica accesa vibrerebbe).
 - **Ordine degli `item`**: `$keyPrefix-header` (se `title != null`), `-theme`, `-accent` (se `accent`), `-switches` (se ci sono righe),
-  `-footnote` (se `footnote != null`).
+  `-glass-preference` (il cursore del vetro), `-follow-shared` (F8.78, con lo Store e almeno un'eccezione), `-footnote` (se `footnote != null`).
 - **Accessibilita'.** Il gruppo del tema e' un `selectableGroup`; ogni disco e' un `FluidColorDot` (bersaglio 48 dp, ruolo `RadioButton`, nome
   per chi legge lo schermo: un colore da solo non e' un'etichetta); la testata e' un `heading()` per TalkBack.
 - **Il pallino dei «Colori di sistema»** mostra **il colore vero** del telefono (non un grigio con una parola: scegliere e' guardare) e non si
   disegna sotto Android 12 o con `dynamicAccent = false`.
+
+**Con Pampa Store: l'eccezione locale (F8.78, M-92 di Pampa Mail, decisione D-81 di Alessio).** Vale per tutte le app Pampa, ed è
+l'engine a tenerla, così nessuna app la riscrive.
+
+- **Cosa vede l'utente.** Con lo Store, nelle Impostazioni dell'app toccare il tema, l'accento o il cursore del vetro **cambia solo
+  quell'app**: la scelta è un'eccezione per l'app e vince sull'aspetto comune. Le voci non toccate **seguono ancora lo Store** (anche quando
+  lo Store cambia). Lo Store non si apre e non si scrive. Sotto la voce scelta del tema, sotto il nome dell'accento e sopra il cursore del
+  vetro la sezione scrive **«Da Pampa Store»** (il valore viene dallo Store) o **«Solo in quest'app»** (è un'eccezione); in inglese «From
+  Pampa Store» / «Only in this app». Quando c'è almeno un'eccezione, in fondo alla sezione compare **«Torna a seguire Pampa Store»** («Follow
+  Pampa Store again»), che le toglie tutte insieme. Senza Store la sezione è quella di sempre.
+- **Nero assoluto, aptica e la riga «Vetro» (acceso o spento)** restano sempre dell'app: lo Store non li sceglie, non sono eccezioni.
+- **Dove sta la regola**: `EngineLocalAppearance` (`engine-storage`), cioè le impostazioni dell'app (`own`) più le voci cambiate da sé
+  (`local`, insieme di `EngineAppearanceItem`: `Theme`, `Accent`, `Glass`, `TextScale`, `Contrast`, `Motion`). Chi vince, voce per voce:
+  **eccezione locale dell'app, poi eccezione dell'app tenuta nello Store, poi tema comune, poi valori dell'app**. `EngineSettingsStore` la
+  salva nel suo file (chiave `local_appearance`, presente solo se c'è un'eccezione) e la applica in `settings` e nell'ultimo valore buono
+  (`lastKnown`, F8.72): le eccezioni valgono dal primo fotogramma, senza costi in più all'avvio.
+- **Tutte insieme, non voce per voce, nella sezione.** Come le impostazioni per app di iOS (Accessibilità › Impostazioni per app): lì
+  ogni voce ha la sua «Default», e togliere l'app dall'elenco le riporta tutte. Qui i controlli sono righe a spunta, pallini e un cursore, dove
+  una quinta scelta «come lo Store» non ha posto; e l'utente pensa «voglio Mail come le altre», non «il colore come le altre». Quindi la riga
+  le toglie **tutte insieme**; il modello sa farlo anche **voce per voce** (`followShared(setOf(EngineAppearanceItem.Accent))`) per un'app che
+  lo vuole offrire. La riga sta **in fondo**: comparendo al primo tocco non sposta sotto il dito le voci sopra.
+
+Con `EngineSettingsStore` (cinque righe):
+
+```kotlin
+val store = remember { EngineSettingsStore(context) }
+val settings by store.settings.collectAsState(initial = store.lastKnown() ?: EngineSettings())
+val origin by store.appearanceOrigin.collectAsState(initial = null)
+val scope = rememberCoroutineScope()
+FluidScreen(title = "Aspetto") {
+  fluidAppearanceSection(
+    settings = settings,
+    onSettingsChange = { next -> scope.launch { store.updateFromApp(settings, next) } },   // non update { next }
+    glassPreference = settings.glassPreference ?: FluidGlassPreference.Default,
+    onGlassPreferenceChange = { v -> scope.launch { store.updateFromApp(settings, settings.copy(glassPreference = v)) } },
+    shared = origin,
+    onFollowShared = { scope.launch { store.followShared() } },
+    title = null,
+  )
+}
+```
+
+Con un archivio dell'app suo (Pampa Mail tiene le impostazioni in `SharedPreferences`): l'app salva `own` e `local` (i nomi con
+`EngineAppearanceItem.namesOf` / `fromNames`) e chiama le stesse regole, con lo strato comune che ha già (`PampaAccountClient.sharedLayer`):
+
+```kotlin
+val app = EngineLocalAppearance(own = saved.appearance, local = saved.local)
+val shown = app.shown(layer)                     // quello che FluidTheme dipinge e la sezione mostra
+fluidAppearanceSection(
+  settings = shown,
+  onSettingsChange = { next -> save(app.change(layer, shown, next)) },
+  shared = app.origin(layer),                    // null senza Store
+  onFollowShared = { save(app.followShared()) },
+)
+```
+
+**Attenzione**: con lo Store, `EngineSettingsStore.update { next }` scrive le impostazioni dell'app **senza** farne un'eccezione (come
+prima della F8.78: il valore resta sotto lo Store). Per la sezione Aspetto si usa `updateFromApp`. `setSharedException` (F10.8) resta e
+scrive l'eccezione **nello Store**: è un'altra cosa, e le due si sommano.
 
 **Luce in movimento (4.0).** L'app conserva la preferenza e fornisce `LocalFluidGlassMotionLight` attorno a `FluidTheme`.
 La scelta è spenta di serie. Su Android 13 e successivi, il primo vetro Liquid con luce disegnata sul nodo avvia
@@ -166,7 +229,8 @@ neutro. A posa stabile il riflesso si posa e il sensore resta pronto a rilevare 
 **Non usarla quando.** Un'app con un'unica preferenza «tema» in una riga: `FluidAppearance.withThemeMode` + una `FluidChoiceRow` tua (la
 traduzione resta quella dell'engine, non riscriverla).
 
-**Versione.** 3.0. `title` 3.0.1 (null = niente testata); `pureBlack`, `accent`, `haptics` 3.0.4 (e il gruppo che sparisce se non ha righe).
+**Versione.** 3.0. `title` 3.0.1 (null = niente testata); `pureBlack`, `accent`, `haptics` 3.0.4 (e il gruppo che sparisce se non ha righe);
+`shared`, `onFollowShared` 4.0 (F8.78).
 
 ## FluidAppearance, FluidAccentChoice, FluidAppearanceStrings
 
@@ -191,10 +255,14 @@ ha senso in una sola delle tre piu' un interruttore che ha senso in un'altra: ch
 | `accentLabel(choice, brandLabel, dynamicLabel, presets)` | il nome da mostrare |
 | `hapticsPreview(previous, now)` | vero solo se si passa da spento (`false`) ad acceso: il primo valore letto (`null`) non vibra |
 | `switchRows(glassRow, haptics)` | le righe del gruppo interruttori nell'ordine in cui si disegnano |
+| `originLabel(item, shared, strings)` (F8.78) | «Solo in quest'app» per un'eccezione locale, «Da Pampa Store» se il valore viene dallo Store, `null` senza Store o se lo Store su quella voce non sceglie niente |
+| `withOrigin(subtitle, origin)` (F8.78) | il sottotitolo con chi decide su una riga sua |
+| `showsFollowShared(shared, hasCallback)` (F8.78) | la riga «Torna a seguire Pampa Store» c'è solo con lo Store, almeno un'eccezione e chi la tocca |
 
 **`FluidAppearanceStrings`**: i 13 campi (`title`, `themeSystem`, `themeSystemDetail`, `themeLight`, `themeDark`, `pureBlack`, `pureBlackDetail`,
-`accent`, `accentDynamic`, `glass`, `glassDetail`, `haptics`, `hapticsDetail`) e `themeLabel(mode)`, che dice «Scuro» anche per `AMOLED`
-(non c'e' una quarta voce).
+`accent`, `accentDynamic`, `glass`, `glassDetail`, `haptics`, `hapticsDetail`), quelli del cursore del vetro e della luce in movimento
+(4.0), i quattro di Pampa Store (F8.78: `fromShared`, `localChoice`, `followShared`, `followSharedDetail`) e `themeLabel(mode)`, che dice
+«Scuro» anche per `AMOLED` (non c'e' una quarta voce). Italiano di serie, `english()` e `of(lingua)` dalla F8.53.
 
 ## FluidAccentPicker
 
@@ -641,6 +709,12 @@ di serie, ma la riga la conta ancora finché l'app non riparte.
 - `FluidAppearanceSectionTest` (`sample`, Robolectric, 9): la sezione parte dal valore delle impostazioni, scegliere «Scuro» cambia solo il tema, toccare la voce gia' scelta non
   scrive, il nero non risponde nel chiaro e risponde nello scuro, un `AMOLED` salvato si legge «Scuro» + nero, un preset scrive l'accento, la riga del vetro compare solo se l'app la porta,
   l'aptica accesa fa sentire un colpo e spenta no.
+- F8.78: `F8p78AppearanceOriginTest` (`engine-ui`: «Da Pampa Store» / «Solo in quest'app», la riga solo con un'eccezione, le parole
+  nelle due lingue), `F8p78LocalAppearanceTest` (`engine-storage`: segue, eccezione, nero e aptica che restano dell'app, torna a seguire
+  tutte o una, senza Store, ogni campo di `EngineSettings` considerato), `F8p78LocalAppearanceStoreTest` (`engine-account`, Robolectric, il
+  file vero: lo Store che cambia sotto un'eccezione, `update` che non fa eccezioni, `lastKnown` con le eccezioni senza avviare la sorgente),
+  `F8p78SharedAppearanceUiTest` (`sample`, Robolectric: la sezione col fondale, con e senza Store, italiano e inglese, il tocco, il cursore,
+  «Torna a seguire», con le catture).
 - `FluidUpdateModelTest`: i conti puri (peso sconosciuto = niente, percentuale per difetto e fra 0 e 100, note senza Markdown, «mai controllato», data nel futuro), la
   traduzione dai tipi di foundation (progress null senza peso, i tre passi d'attesa, permesso ≠ fallimento), `isBusy` anche per l'attesa del sistema, `canInstall`.
 - `FluidUpdateControllerTest`: nessuna novita' = aggiornata (non errore); un controllo che non riesce, anche se l'updater lancia, e' `CheckFailed`; un secondo tocco non rilancia;
@@ -661,6 +735,8 @@ di serie, ma la riga la conta ancora finché l'app non riparte.
 | percorso (da `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`) | cosa c'e' dentro |
 |---|---|
 | `FluidAppearance.kt` | `fluidAppearanceSection`, `FluidAppearance`, `FluidAccentChoice`, `FluidAccentPicker`, `FluidAppearanceStrings`, `FluidAppearanceSwitch` |
+| `engine-foundation/…/EngineAppearanceOrigin.kt` | `EngineAppearanceItem`, `EngineAppearanceOrigin` (F8.78) |
+| `engine-storage/…/EngineSharedAppearance.kt`, `EngineStore.kt` | `EngineLocalAppearance`, `EngineAppearanceLayer.except` / `origin`; `EngineSettingsStore.updateFromApp` / `followShared` / `appearanceOrigin` (F8.78) |
 | `FluidUpdateModel.kt` | `FluidUpdateUiState`, `FluidUpdateRelease`, `FluidUpdateStage`, `FluidUpdateStrings` (+ `english()`), `FluidUpdate`, le traduzioni da foundation |
 | `FluidUpdateController.kt` | `FluidUpdateController`, `rememberFluidUpdateController` |
 | `FluidUpdateUi.kt` | `fluidUpdateSection`, `FluidUpdatePrompt`, `FluidUpdatePromptSheet`, `FluidUpdateChannelStyle` |

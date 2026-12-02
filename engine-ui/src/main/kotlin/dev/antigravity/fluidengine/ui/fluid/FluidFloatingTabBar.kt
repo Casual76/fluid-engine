@@ -761,6 +761,15 @@ internal class FluidTabBarPuckDriver {
 internal val LocalFluidTabBarPuckDriver = staticCompositionLocalOf<FluidTabBarPuckDriver?> { null }
 
 /**
+ * F8.75b · Vero: il tocco sulla scheda ripiegata, oltre a riaprire la barra, chiama anche l'`onClick` di quella scheda,
+ * com'era fino alla F8.75. Di serie falso: la scheda ripiegata riapre la barra e basta, come la barra ridotta di iOS 26
+ * (scelta di Alessio del 2/12, per Pampa Archive: riaprire la barra dopo aver scorso non deve riportare la scheda alla
+ * radice). Lo accende solo [FluidFoldingTabBar] (deprecata), che con quel tocco chiama `onExpandRequest` di chi possiede
+ * la piega. Interno: nessuna app ci contava (cercato nelle app Pampa e nella galleria il 2/12).
+ */
+internal val LocalFluidTabBarFoldedTapClicks = staticCompositionLocalOf { false }
+
+/**
  * True for exactly the frames of a tab bar transition (inline <-> expanded <->
  * search). The bar's glass surfaces pass it to `drawBackdrop`'s `frozen`, which
  * makes them reuse their last backdrop capture instead of re-recording the whole
@@ -1515,13 +1524,18 @@ private fun SharedTransitionScope.InlineBar(
     ) {
         if (inlineTab != null) {
             val shown = tabs.firstOrNull { it.key == preview } ?: inlineTab
+            // F8.75b: ripiegata, la scheda riapre la barra e basta (vedi `LocalFluidTabBarFoldedTapClicks`).
+            val foldedTapClicks = LocalFluidTabBarFoldedTapClicks.current
             WithTabBarPlane(LocalTabBarField.current?.group) {
                 InlineTab(
                     inlineTab = shown,
                     selected = (preview ?: inlineTab.key) == selectedTabKey,
                     // F8.73 (M-86): il pallino di un segno che chiede di vedersi anche ripiegato.
                     foldedBadge = fluidFoldedTabBadge(shown.key, tabs.map { it.key to it.badge }),
-                    onInlineTabClick = onInlineTabClick,
+                    onInlineTabClick = {
+                        onInlineTabClick()
+                        if (foldedTapClicks) shown.onClick()
+                    },
                     shapes = shapes,
                     sizes = sizes,
                     colors = colors,
@@ -2126,7 +2140,13 @@ private fun Modifier.tabBarPane(
         val h = rect?.height?.roundToInt() ?: face.height
         bridge.dx = if (rect != null && sourceRect != null) (rect.left - sourceRect.left).roundToInt() else 0
         bridge.dy = if (rect != null && sourceRect != null) (rect.top - sourceRect.top).roundToInt() else 0
-        layout(w, h) { if (stage.clock.value < 1f) face.place((w - face.width) / 2, (h - face.height) / 2) }
+        // F8.76 (M-88 di Pampa Mail): senza piano il vetro di questo pannello lo disegna questo stesso nodo, e a viaggio
+        // finito il contenuto non posato se lo portava via: ad azioni arrivate la capsula restava senza vetro, icone nude
+        // sopra la lista (dalla F8.58, quando il ramo senza piano è diventato quello di serie). Senza piano il contenuto
+        // si posa sempre e lo nasconde `selectionInk` (opacità zero da 0,45 T). Col piano il vetro è del piano: com'era.
+        layout(w, h) {
+            if (field == null || stage.clock.value < 1f) face.place((w - face.width) / 2, (h - face.height) / 2)
+        }
     }.selectionInk(stage.clock, actions = false)
 }
 
@@ -2229,10 +2249,9 @@ private fun SharedTransitionScope.InlineTab(
             .then(glow.modifier)
             .tapClickable(
                 indication = inlineTab.indication?.invoke(),
-                onClick = {
-                    onInlineTabClick()
-                    inlineTab.onClick()
-                }
+                // F8.75b: il tocco fa quello che dice chi posa la scheda. Ripiegata riapre la barra e basta (fino alla
+                // F8.75 chiamava anche `inlineTab.onClick()`, cioè `onReselect`); raccolta nel tondo della ricerca sceglie.
+                onClick = onInlineTabClick,
             )
             // F8.48 (M-61, Pampa Mail): la scheda ripiegata dice se e' quella scelta, come le schede della pillola aperta.
             .semantics {
@@ -2641,9 +2660,10 @@ private fun SharedTransitionScope.SearchExpandedBar(
                         selected = inlineTab.key == selectedTabKey,
                         foldedBadge = null,
                         // Already expanded — a tap here should just navigate
-                        // (inlineTab.onClick, fired inside InlineTab itself), not
-                        // trigger the inline scroll-connection's expand().
-                        onInlineTabClick = {},
+                        // (inlineTab.onClick), not trigger the inline
+                        // scroll-connection's expand(). F8.75b: InlineTab no longer
+                        // calls it by itself (folded, the tab only reopens the bar).
+                        onInlineTabClick = { inlineTab.onClick() },
                         shapes = shapes,
                         sizes = sizes,
                         colors = colors,
@@ -2908,6 +2928,10 @@ private fun SharedTransitionScope.ExpandedTabs(
     // M5: la scheda toccata la cui bolla aspetta i fotogrammi della pagina per partire, o -1. Un campo semplice: lo
     // leggono il tocco, la sua partenza e la conferma della selezione, mai il disegno.
     val tapTarget = remember(animationScope, tabsCount, isLtr) { intArrayOf(-1) }
+    // F8.75 (E-51 di Pampa Archive): vero quando il gesto sulla bolla e' stato il secondo tocco sulla scheda gia' scelta,
+    // gia' consegnato all'app (vedi `puckReselect`): il rilascio della presa qui sotto non lo ripete. Un campo semplice,
+    // come `tapTarget`: lo scrive il tocco e lo legge il rilascio dello stesso gesto, mai il disegno.
+    val reselectTapped = remember(animationScope, tabsCount, isLtr) { booleanArrayOf(false) }
     // Read out here: what is below is a remembered object, not composition, and
     // a local cannot be asked for from inside one.
     val crossingHaptics = LocalFluidHaptics.current
@@ -2947,7 +2971,9 @@ private fun SharedTransitionScope.ExpandedTabs(
                         offsetAnimation.animateTo(0f, FluidMotion.TabTugReturn)
                     }
                 }
-                if (hasDraggedPuck) {
+                // F8.75: un dito che trema di un pixel muove la presa, ma il gesto resta un tocco, e se era il secondo
+                // tocco sulla scheda scelta l'app l'ha gia' avuto.
+                if (hasDraggedPuck && !reselectTapped[0]) {
                     currentTabs.value.getOrNull(targetIndex)?.onClick?.invoke()
                 }
             },
@@ -3059,6 +3085,45 @@ private fun SharedTransitionScope.ExpandedTabs(
                     animationScope.launch { offsetAnimation.snapTo(offsetAnimation.value + dx) }
                 }
                 last = clamped
+            }
+        }
+    }
+
+    // F8.75 (richiesta E-51 di Pampa Archive) · Il secondo tocco sulla scheda gia' scelta, col dito.
+    //
+    // Sulla scheda scelta sta la bolla, una sorella della fila disegnata sopra di lei e con i suoi gesti (la luce del
+    // dito e la presa della 3.x): un tocco li' lo prende lei, e il `clickable` della scheda sotto non lo vede mai. Fino
+    // alla R19 il secondo tocco arrivava solo con TalkBack (il nodo della scheda), o per caso: se il dito tremava di un
+    // pixel la presa «si muoveva» e il rilascio sceglieva la scheda stessa.
+    //
+    // Questo e' il tocco della scheda sotto la bolla: un dito che scende sulla scheda scelta (quella dell'app, sotto la
+    // bolla), non si sposta oltre la soglia del tocco e si alza prima della pressione lunga, con un rilascio che nessuno
+    // ha preso. Chiama l'`onClick` della scheda (nella forma a elenco `onReselect`) col colpo del tocco di una scheda,
+    // come il ramo «stessa scheda» del `clickable` qui sotto. Non consuma niente: la bolla si gonfia e si posa come
+    // prima, e la presa che si muove resta un trascinamento. Sta dopo la presa nella catena, quindi vede il rilascio
+    // prima di lei (passaggio `Main`, dall'interno all'esterno) e la avvisa con `reselectTapped`. Solo la tab bar: la
+    // pillola guidata da un pager (`puckDriver`) e il piano (`field`) non cambiano.
+    val reselectHaptics by rememberUpdatedState(crossingHaptics)
+    val reselectKey by rememberUpdatedState(selectedTabKey)
+    val puckReselect = if (field != null || puckDriver != null) Modifier else Modifier.pointerInput(dampedDragAnimation, isLtr) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            reselectTapped[0] = false
+            // La scheda sotto il dito: la bolla e' larga una scheda e sta dove dice il suo valore.
+            val offset = (down.position.x / size.width.coerceAtLeast(1) - 0.5f) * if (isLtr) 1f else -1f
+            val under = (dampedDragAnimation.value + offset).roundToInt()
+            val tab = currentTabs.value.getOrNull(under)
+            if (standaloneSelected || under != currentIndex || tab == null || tab.key != reselectKey) return@awaitEachGesture
+            while (true) {
+                val touch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+                if ((touch.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
+                if (touch.pressed) continue
+                if (!touch.isConsumed && touch.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
+                    reselectTapped[0] = true
+                    reselectHaptics.play(FluidHapticEvent.Tap)
+                    tab.onClick()
+                }
+                return@awaitEachGesture
             }
         }
     }
@@ -3636,7 +3701,9 @@ private fun SharedTransitionScope.ExpandedTabs(
 
         // The draggable selection puck. Position and press/velocity-driven
         // scale come from dampedDragAnimation; tapping a tab still works via
-        // each tab's own clickable — the puck only intercepts drags.
+        // each tab's own clickable — the puck only intercepts drags. Except the tab
+        // under the puck, the selected one, whose clickable never sees a finger:
+        // its tap is `puckReselect` (F8.75).
         //
         // LOCAL CHANGE: it grows in with the tabs it belongs to. The tab group is
         // a shared element and travels between the two states; the puck is not
@@ -3687,6 +3754,8 @@ private fun SharedTransitionScope.ExpandedTabs(
                 }
                 .then(interactiveHighlight.gestureModifier)
                 .then(if (field == null) dampedDragAnimation.modifier else Modifier)
+                // F8.75: dopo la presa, per vedere il rilascio prima di lei (vedi `puckReselect`).
+                .then(puckReselect)
                 .width(sizes.tabWidth)
                 .fillMaxHeight()
                 // The puck's shape in plain paint, under the glass, while it is

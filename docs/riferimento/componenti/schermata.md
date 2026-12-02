@@ -867,6 +867,9 @@ visibili in una volta). L'elenco+dettaglio **affiancati** sono `FluidListDetailS
     (un `FluidBadge` coi non letti); non cambia la semantica della riga: **se porta un numero, la riga lo dice una volta sola** (nel nome, non anche nel badge).
   - **`minHeight`**: di serie 44 dp (`RowHeight`); una riga che è il bersaglio principale di una barra usata col dito passa `FluidSidebarDefaults.ComfortableRowHeight` (48 dp, QLT-21); col testo grande la riga cresce comunque.
     `RowHeight` resta a 44 perché cambiarla sposterebbe tutte le barre che esistono. Il pannello `FluidDrawer` ([`menu-modali.md`](menu-modali.md)) usa le stesse righe.
+  - **Testo grande (F8.79, M-94 di Pampa Mail)**: da 130% in su (`fontScale ≥ 1,3`, la soglia dei menu) il nome della riga va a capo **a parola intera**, fino a tre righe, come una lista di iOS, e la riga si alza; prima era `maxLines = 1`
+    coi puntini e al 200% si leggeva «Posta in ar…». Se la parola più lunga non sta nella larghezza della riga («Contrassegnati»), il testo si rimpicciolisce **quanto basta** perché stia su una riga, mai sotto la taglia del 100%:
+    nessuna parola spezzata a metà. Lo stesso per il titolo di una sezione; il dettaglio (`detail`) va su due righe. Sotto il 130% e al 100% la riga è identica a prima (una riga, i puntini, 44 dp).
   - **Sezione**: `leading` (l'avatar o il colore di un account, quando il gruppo è «le cartelle di questo account»; non è toccabile: un'intestazione che si apre è una `FluidSidebarRow`), `detail` (una parola o un numero a destra:
     «12», l'indirizzo), `uppercase = false` quando il titolo è un nome proprio o un indirizzo, che le maiuscole deformano.
 

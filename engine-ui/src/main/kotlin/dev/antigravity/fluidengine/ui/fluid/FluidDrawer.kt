@@ -50,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -267,6 +268,15 @@ internal fun fluidDrawerReleaseCloses(closedPx: Float, velocityPx: Float, travel
  * `FluidSidebarRow(minHeight = FluidSidebarDefaults.ComfortableRowHeight)` (la barra laterale resta a 44).
  * Il contenuto scorre (e' una `LazyColumn`), quindi il testo al 200% allunga la lista e non taglia niente.
  *
+ * **Accanto al rail** (F8.79, M-93 di Pampa Mail). Su un tablet la navigazione adattiva ha il rail alla sinistra
+ * ([FluidAdaptiveNavigation], da 600 dp), e il pannello, composto alla radice per coprire anche la pillola del telefono,
+ * lo coprirebbe: il rail resterebbe sotto il velo e si intravedrebbe nel vetro. Con [startInset] (la larghezza che il
+ * rail occupa dal bordo d'inizio della finestra, [railInset] la da' per le opzioni della navigazione) il pannello e il
+ * velo cominciano **dopo** il rail: il pannello esce dal bordo del rail, e lo stesso bordo lo ritaglia (un pannello di
+ * 320 dp che scorre fuori non si disegna sopra il rail); il rail resta scoperto, nitido, e si tocca (l'app, cambiando
+ * zona dal rail, chiude il pannello). Il tetto dell'85% vale sulla finestra che resta dopo il rail, quindi la pagina
+ * oscurata a destra si vede sempre. Con [startInset] zero (di serie) niente cambia.
+ *
  * **Dove si rompe.** Composto solo mentre e' aperto (`if (open) FluidDrawer(…)`) non ha un'uscita: va
  * composto sempre. Un'app che lo toglie dalla composizione col pannello aperto (la finestra diventa larga
  * e passa alla barra laterale) lo trova chiuso, senza animazione: niente scrim ne' gestori rimasti in giro.
@@ -283,6 +293,10 @@ internal fun fluidDrawerReleaseCloses(closedPx: Float, velocityPx: Float, travel
  *   tastiera: il ☰ che l'ha aperto. Col dito non succede niente (il fuoco non si mostra al tocco).
  * @param header in testa, ferma: l'account, un titolo.
  * @param footer in fondo, ferma, sotto una riga sottile: «Impostazioni».
+ * @param startInset quanto spazio lascia libero dal bordo d'inizio della finestra (da sinistra; da destra in RTL): la
+ *   larghezza del rail della navigazione adattiva con i suoi margini, **misurata dal bordo della finestra** (i margini di
+ *   sistema compresi: il pannello non ne conta di suoi sul lato d'inizio). Di serie 0: tutta la finestra, come prima.
+ *   Per un'app con [FluidAdaptiveNavigation] e il pannello alla radice: `startInset = options.railInset(maxWidth)`.
  * @param content le righe: [FluidSidebarSection], [FluidSidebarRow] (anche annidate, con `level`).
  */
 @Composable
@@ -296,6 +310,7 @@ fun FluidDrawer(
   returnFocusTo: FocusRequester? = null,
   header: (@Composable ColumnScope.() -> Unit)? = null,
   footer: (@Composable ColumnScope.() -> Unit)? = null,
+  startInset: Dp = 0.dp,
   content: LazyListScope.() -> Unit,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
@@ -383,6 +398,9 @@ fun FluidDrawer(
     Box(
       modifier = modifier
         .fillMaxSize()
+        // F8.79 (M-93): accanto al rail il pannello e il velo cominciano dopo di lui, ritagliati sul suo bordo (padding
+        // d'inizio: segue la direzione del testo). Il resto del pannello e' lo stesso, nel riquadro che resta.
+        .then(if (startInset > 0.dp) Modifier.padding(start = startInset).clipToBounds() else Modifier)
         .semantics { isTraversalGroup = true }
         .focusGroup()
         .onPreviewKeyEvent { event ->
@@ -440,8 +458,9 @@ fun FluidDrawer(
               }
             }
             .windowInsetsPadding(
+              // Dopo il rail il bordo d'inizio non e' piu' quello della finestra: i margini di sistema stanno dentro [startInset].
               WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                .only(WindowInsetsSides.Start + WindowInsetsSides.Vertical),
+                .only(if (startInset > 0.dp) WindowInsetsSides.Vertical else WindowInsetsSides.Start + WindowInsetsSides.Vertical),
             )
             .padding(start = FluidDrawerDefaults.Margin, top = FluidDrawerDefaults.Margin, bottom = FluidDrawerDefaults.Margin)
             .width(panelWidth)

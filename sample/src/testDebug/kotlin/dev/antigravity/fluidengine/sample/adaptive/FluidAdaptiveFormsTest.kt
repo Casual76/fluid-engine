@@ -52,9 +52,10 @@ import org.robolectric.annotation.GraphicsMode
  * verticale (753 dp) e in orizzontale (1205 dp), finestra divisa stretta (320 dp). Le immagini vanno in
  * `build/reports/f6b-12/forme/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "it-rIT")
 class FluidAdaptiveFormsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -191,28 +192,28 @@ class FluidAdaptiveFormsTest {
     check(form, "di-nuovo-a-riposo", picture = false)
   }
 
-  @Test @Config(qualifiers = "w360dp-h800dp-port-xhdpi")
+  @Test @Config(qualifiers = "it-w360dp-h800dp-port-xhdpi")
   fun `telefono a 360 dp in verticale`() = restAndSelection("telefono-360-verticale")
 
-  @Test @Config(qualifiers = "w800dp-h360dp-land-xhdpi")
+  @Test @Config(qualifiers = "it-w800dp-h360dp-land-xhdpi")
   fun `telefono a 360 dp in orizzontale`() = restAndSelection("telefono-360-orizzontale")
 
-  @Test @Config(qualifiers = "w412dp-h915dp-port-xhdpi")
+  @Test @Config(qualifiers = "it-w412dp-h915dp-port-xhdpi")
   fun `telefono a 412 dp in verticale`() = restAndSelection("telefono-412-verticale")
 
-  @Test @Config(qualifiers = "w915dp-h412dp-land-xhdpi")
+  @Test @Config(qualifiers = "it-w915dp-h412dp-land-xhdpi")
   fun `telefono a 412 dp in orizzontale`() = restAndSelection("telefono-412-orizzontale")
 
-  @Test @Config(qualifiers = "w673dp-h841dp-port-xhdpi")
+  @Test @Config(qualifiers = "it-w673dp-h841dp-port-xhdpi")
   fun `pieghevole aperto`() = restAndSelection("pieghevole-673")
 
-  @Test @Config(qualifiers = "w753dp-h1205dp-port-xhdpi")
+  @Test @Config(qualifiers = "it-w753dp-h1205dp-port-xhdpi")
   fun `tablet in verticale`() = restAndSelection("tablet-verticale")
 
-  @Test @Config(qualifiers = "w1205dp-h753dp-land-xhdpi")
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-xhdpi")
   fun `tablet in orizzontale, con la tab bar in alto`() = restAndSelection("tablet-orizzontale")
 
-  @Test @Config(qualifiers = "w1205dp-h753dp-land-xhdpi")
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-land-xhdpi")
   fun `tablet in orizzontale, con la barra laterale aperta`() {
     open()
     tap("Pannello laterale")
@@ -225,6 +226,6 @@ class FluidAdaptiveFormsTest {
     check("tablet-orizzontale-barra-laterale", "richiusa")
   }
 
-  @Test @Config(qualifiers = "w320dp-h753dp-port-xhdpi")
+  @Test @Config(qualifiers = "it-w320dp-h753dp-port-xhdpi")
   fun `finestra divisa stretta`() = restAndSelection("finestra-divisa-320")
 }

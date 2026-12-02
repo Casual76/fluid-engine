@@ -69,9 +69,10 @@ import org.robolectric.annotation.GraphicsMode
  * La galleria dichiara `configChanges` e non ricrea l'attività girando lo schermo: le ricreazioni qui le fa
  * `StateRestorationTester`, e una volta `ActivityScenario.recreate()`, la rotazione vera di un'app senza `configChanges`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h780dp-xhdpi")
 class F8p29ModalStateUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

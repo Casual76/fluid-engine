@@ -295,6 +295,9 @@ internal fun fluidSheetStack(
  *
  * Senza un `FluidGlassModalHost` in scope non si apre e non va in crash (e' la regola del portale).
  *
+ * @param confirmLabel di serie `LocalFluidLabels.current.confirm` («Conferma», «Confirm»: F8.53, prima scritto qui in
+ *   italiano); meglio passare il verbo vero («Elimina dal telefono»).
+ * @param cancelLabel di serie `LocalFluidLabels.current.cancel` («Annulla», «Cancel»).
  * @param tone il tono della piastrella; di serie `Danger` se [destructive], altrimenti `Primary`.
  * @param presentation `Sheet` di serie; un `Popover` con [origin] nasce dal tasto che l'ha aperto (e
  *   allora il foglio non lascia lo spazio della barra di navigazione, che a mezz'aria sarebbe vuoto).
@@ -309,8 +312,8 @@ fun FluidConfirmSheet(
   message: String? = null,
   icon: (@Composable () -> Unit)? = null,
   tone: FluidTone? = null,
-  confirmLabel: String = "Conferma",
-  cancelLabel: String = "Annulla",
+  confirmLabel: String = LocalFluidLabels.current.confirm,
+  cancelLabel: String = LocalFluidLabels.current.cancel,
   destructive: Boolean = false,
   confirmEnabled: Boolean = true,
   presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Sheet,

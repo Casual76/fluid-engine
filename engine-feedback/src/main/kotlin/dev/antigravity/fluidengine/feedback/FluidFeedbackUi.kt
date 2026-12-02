@@ -80,6 +80,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
@@ -313,7 +315,7 @@ fun rememberFluidFeedbackState(
 fun FluidFeedbackHost(
   state: FluidFeedbackState,
   modifier: Modifier = Modifier,
-  labels: FluidFeedbackLabels = FluidFeedbackLabels(),
+  labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()),
   content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -383,7 +385,7 @@ fun FluidFeedbackHost(
         state.shareItem = null
         if (state.phase == FeedbackPhase.Closed && state.draft.canSend) state.open()
       },
-      actions = remember(context) { whatsappActions(context) },
+      actions = remember(context, labels) { whatsappActions(context, labels) },
       onShared = {
         // Partito: la bozza si dimentica e il foglio non torna.
         state.discard()
@@ -434,6 +436,8 @@ private fun BoxScope.FeedbackMarkup(state: FluidFeedbackState, phase: FeedbackPh
 private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+  // F8.53: la data di LEGGIMI.txt nella Locale delle parole della pagina.
+  val locale = fluidFormatLocale()
   val visible = state.phase == FeedbackPhase.Composing && state.shareItem == null
   // Le informazioni si raccolgono all'apertura (la coda si legge in sottofondo) e restano per la bozza.
   if (visible && state.info == null) {
@@ -479,7 +483,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
               val result = runCatching {
                 // Lo ZIP (F8.24b): LEGGIMI.txt, il JSON, lo screenshot segnato e il registro pulito, nella cartella del
                 // foglio Condividi, che lo manda come documento.
-                val file = FluidFeedbackFile.writeToFile(context, draft, ready, labels)
+                val file = FluidFeedbackFile.writeToFile(context, draft, ready, labels, locale)
                 FluidShareItem.file(context, file, FluidFeedbackFile.MimeType)
               }
               state.busy = false
@@ -699,7 +703,7 @@ private class FeedbackPart(val key: String, val title: String, val subtitle: Str
 fun FluidFeedbackRow(
   modifier: Modifier = Modifier,
   state: FluidFeedbackState? = LocalFluidFeedback.current,
-  labels: FluidFeedbackLabels = FluidFeedbackLabels(),
+  labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()),
 ) {
   if (state == null) return
   FluidListRow(
@@ -716,11 +720,11 @@ fun FluidFeedbackRow(
 internal val WhatsappPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
 
 /** L'azione «WhatsApp» del foglio Condividi, se WhatsApp c'è: lo stesso invio, diretto a lui. */
-private fun whatsappActions(context: Context): List<FluidShareAction> {
+private fun whatsappActions(context: Context, labels: FluidFeedbackLabels): List<FluidShareAction> {
   val pm = context.packageManager
   val pkg = WhatsappPackages.firstOrNull { runCatching { pm.getPackageInfo(it, 0) }.isSuccess } ?: return emptyList()
   return listOf(
-    FluidShareAction(id = "whatsapp", title = FluidFeedbackLabels().whatsapp, icon = FluidIcons.Forum) { item ->
+    FluidShareAction(id = "whatsapp", title = labels.whatsapp, icon = FluidIcons.Forum) { item ->
       runCatching {
         context.startActivity(FluidShareIntents.send(item).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
       }

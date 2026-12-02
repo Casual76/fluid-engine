@@ -16,6 +16,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingExcept
 import dev.antigravity.fluidengine.auth.AuthResult
 import dev.antigravity.fluidengine.auth.FluidAuthErrors
 import dev.antigravity.fluidengine.auth.FluidAuthLabels
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -61,7 +62,7 @@ object FluidGoogleSignIn {
     webClientId: String,
     nonce: String,
     returning: Boolean,
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(activity)),
   ): AuthResult<FluidGoogleIdToken> {
     if (webClientId.isBlank() || nonce.isBlank()) return AuthResult.Failed(labels.badRequest, null)
     val option = if (returning) {

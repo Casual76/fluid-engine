@@ -1,8 +1,13 @@
 package dev.antigravity.fluidengine.vault
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+
 /**
  * Le frasi pronte della cassaforte: i dialoghi e i casi che la persona deve capire senza sapere cos'è un Keystore.
- * Italiano di serie, [English] per un'app in inglese; un'app le cambia con `copy`.
+ * Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli
+ * altri casi ([of]; [FluidVault.get] la legge dal `Context`). `VaultLabels()` resta l'italiano, [English] (o [english])
+ * l'inglese; un'app che passa le sue frasi vince sempre, e le cambia con `copy`.
  *
  * Il tono è quello di Apple quando una cosa si chiude per sicurezza: si dice cos'è successo e cosa fare, senza colpe e
  * senza parole tecniche («Hai aggiunto un'impronta», non «KeyPermanentlyInvalidatedException»).
@@ -82,6 +87,16 @@ data class VaultLabels(
   }
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ VaultLabels() }, { English })
+
+    /** F8.53 · Le parole di una lingua: `VaultLabels()` in italiano, [English] in inglese. Di serie la cassaforte usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): VaultLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le frasi in inglese, come `english()` delle altre liste dell'engine: è [English]. */
+    @JvmStatic
+    fun english(): VaultLabels = English
+
     /** Le frasi in inglese. */
     val English: VaultLabels = VaultLabels(
       unlockTitle = "Unlock",

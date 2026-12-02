@@ -4,6 +4,7 @@
  */
 package dev.antigravity.fluidengine.viewer.ocr
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 
 /**
@@ -14,7 +15,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidLicense
  * fluidLicensesSection(licences = FluidEngineLicenses + FluidOcrLicenses)
  * ```
  */
-val FluidOcrLicenses: List<FluidLicense> = listOf(
+val FluidOcrLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("Tesseract OCR", "Google e i collaboratori di Tesseract", "Apache-2.0",
     "https://github.com/tesseract-ocr/tesseract", "Il riconoscimento del testo di «Leggi testo», sul telefono"),
   FluidLicense("tessdata_fast (ita)", "Google e i collaboratori di Tesseract", "Apache-2.0",
@@ -28,8 +29,8 @@ val FluidOcrLicenses: List<FluidLicense> = listOf(
     "https://github.com/bytedeco/javacpp-presets", "Il collegamento fra Kotlin e Tesseract"),
 )
 
-/** F8.52 · Le stesse licenze di [FluidOcrLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidOcrLicensesEnglish: List<FluidLicense> = FluidOcrLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidOcrLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidOcrLicensesEnglish: List<FluidLicense> = FluidOcrLicensesItalian.map { licence ->
   when (licence.name) {
     "Tesseract OCR" -> licence.copy(author = "Google and the Tesseract contributors",
       role = "Text recognition for “Read Text”, on the phone")
@@ -42,3 +43,10 @@ val FluidOcrLicensesEnglish: List<FluidLicense> = FluidOcrLicenses.map { licence
     else -> licence
   }
 }
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidOcrLicensesItalian] su un telefono italiano,
+ * [FluidOcrLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidOcrLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidOcrLicensesItalian, FluidOcrLicensesEnglish)

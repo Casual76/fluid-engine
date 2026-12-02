@@ -38,20 +38,21 @@ import org.robolectric.annotation.GraphicsMode
  * sopra le schede, e le schede sopra la capsula in basso, sia in un'app senza tab bar sia con l'inset di una tab bar
  * (la galleria nel formato telefono): come Numbers. Anche le pagine e le slide finiscono sopra la capsula.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h740dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h740dp-mdpi")
 class FluidGridTabsBoundsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
   @Test fun phone360() = checkGrid("360 dp")
 
-  @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
+  @Config(sdk = [35], qualifiers = "it-w412dp-h892dp-mdpi")
   @Test fun phone412() = checkGrid("412 dp")
 
   @Test fun pagesEndAboveTheCapsule360() = checkPages("360 dp")
 
-  @Config(sdk = [35], qualifiers = "w412dp-h892dp-mdpi")
+  @Config(sdk = [35], qualifiers = "it-w412dp-h892dp-mdpi")
   @Test fun pagesEndAboveTheCapsule412() = checkPages("412 dp")
 
   /** Three sheets: tabs, a coordinate sheet with [rows] rows of five columns. */

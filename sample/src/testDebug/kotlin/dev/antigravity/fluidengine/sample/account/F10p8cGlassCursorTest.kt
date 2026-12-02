@@ -36,9 +36,10 @@ import org.robolectric.annotation.GraphicsMode
  * colorata di prima trova il cursore in cima, «Di serie», e la riga non riscrive il valore da sola; quando l'utente lo
  * muove, il valore nuovo arriva all'app.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w420dp-h800dp-xhdpi")
+@Config(qualifiers = "it-w420dp-h800dp-xhdpi")
 class F10p8cGlassCursorTest {
   @get:Rule val compose = createComposeRule()
 

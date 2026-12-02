@@ -91,9 +91,10 @@ import org.robolectric.annotation.GraphicsMode
  * l'esadecimale, salva i recenti; il contagocce prende il pixel giusto della finestra (PixelCopy vero); il tema della
  * pagina entra ed esce sfumando, e col movimento ridotto subito. Col vetro vero (verdetti degli shader accettati).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p7ColorUiTest {
 
   @get:Rule

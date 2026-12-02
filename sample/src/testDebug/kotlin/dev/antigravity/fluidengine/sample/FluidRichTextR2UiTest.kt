@@ -71,9 +71,10 @@ import org.robolectric.annotation.GraphicsMode
  * link col documento che cambia (53) e alla rotazione (minore). Le prove di costo confrontano due misure
  * dello stesso giro, non un tempo assoluto.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidRichTextR2UiTest {
   @get:Rule val compose = createComposeRule()
 

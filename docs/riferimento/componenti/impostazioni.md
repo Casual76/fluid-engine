@@ -18,18 +18,19 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 
 ## Regole che valgono per tutte e quattro
 
-- **Tutte le parole sono in italiano di serie.** Un'app in una lingua non scrive niente; un'app tradotta passa **tutte** le parole di
-  quell'insieme. Una sola lasciata di serie e' una frase italiana in mezzo a una pagina inglese, e nessuno se ne accorge finche' non
-  gira il telefono (e' successo nei crediti: due frasi italiane in una pagina inglese). Le sezioni sono funzioni di `LazyListScope`: **non leggono le risorse
-  Android da se'**, le legge l'app prima e le passa.
+- **Le parole di serie seguono la lingua del telefono (F8.53):** italiano se è italiano, inglese in tutti gli altri casi
+  ([../regole.md](../regole.md), «La lingua di ripiego è l'inglese»). Un'app in italiano e inglese non scrive niente; un'app in
+  un'altra lingua passa **tutte** le parole di quell'insieme (parte da `X.english()` con `copy`). Le sezioni sono funzioni di
+  `LazyListScope`, fuori dalla composizione: di serie usano la lingua del processo (`FluidLanguage.current`); un'app con una
+  lingua sua (`LocalFluidLanguage`) passa `strings = X.of(lingua)`.
 - **Gli insiemi di parole e la loro versione inglese:**
 
   | insieme | dove si passa | inglese pronto? |
   |---|---|---|
   | `FluidLabels` (con `FluidLabels.sync`: `FluidSyncStrings`) | `CompositionLocalProvider(LocalFluidLabels provides …)` alla radice | si': `FluidLabels.english()`, `FluidSyncStrings.english()` |
   | `FluidUpdateStrings` | `strings =` di `fluidUpdateSection`, `FluidUpdatePrompt*`, `rememberFluidUpdateController` | si': `FluidUpdateStrings.english()` |
-  | `FluidAppearanceStrings` | `strings =` di `fluidAppearanceSection` | **no**: va scritta tutta (13 campi) |
-  | titolo e nota dei crediti | `title =`, `footnote =` di `fluidLicensesSection` | **no**: due stringhe |
+  | `FluidAppearanceStrings` | `strings =` di `fluidAppearanceSection` | si' (F8.53): `FluidAppearanceStrings.english()` |
+  | titolo e nota dei crediti | `title =`, `footnote =` di `fluidLicensesSection` | si' (F8.53): `FluidLabels.licensesTitle` e `licensesFootnote` |
 
   L'inglese e' un **punto di partenza** (`.copy(...)`) per un'app in un'altra lingua, non il prodotto finito.
 - **Una modifica che non cambia niente non e' una modifica.** `fluidAppearanceSection` e il selettore dell'accento non chiamano
@@ -59,7 +60,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | il contenuto dell'avviso dentro un foglio/pop-up mio | `FluidUpdatePrompt(…)` dentro un `FluidGlassModalPortal` o `FluidSheetScaffold` |
 | un aggiornamento con un updater che **non** e' `EngineAppUpdater` | implementare `AppUpdater` (foundation) e passarlo al controllore; il disegno e' lo stesso |
 | i conti dell'aggiornamento (peso, percentuale, note senza Markdown, «controllato N min fa») | `FluidUpdate.sizeLabel` / `percent` / `plainNotes` / `notesSummary` / `lastCheckLabel` / `progressText` |
-| un'app in inglese | `FluidLabels.english()` alla radice, `FluidUpdateStrings.english()`, e `FluidAppearanceStrings(...)` scritto a mano |
+| un'app in inglese | niente (F8.53): su un telefono che non è in italiano le parole sono già inglesi; per forzarle, `LocalFluidLanguage provides FluidLanguage.English` |
 | la qualità di registrazione scelta dall'utente (voce per l'IA, standard, alta, senza perdita, con lo spazio di un'ora) | `FluidRecordingQualityRow(selected, onSelected)` in un `FluidListGroup(glass = true)` ([controlli-gesto](controlli-gesto.md), «L'audio») |
 | i crediti nella pagina «Informazioni» | `fluidLicensesSection()` (obbligatorio dalla 3.0) |
 | le funzioni sperimentali da accendere nelle impostazioni (il Laboratorio, come «Feature Flags» di Safari) | `FluidLab.create(context, esperimenti)` una volta, `FluidLabRow(lab, onClick)` nelle impostazioni e `FluidLabPage(lab, onBack, onReportProblem)` |
@@ -219,6 +220,10 @@ FluidAccentPicker(
   fondo: con un fondo trasparente ogni pallino sarebbe quello scuro).
 - `dynamicColor`: `null` nasconde il pallino. Di serie lo chiede al telefono (`fluidDynamicAccentColor`): `null` sotto Android 12.
 - La forma a `EngineSettings` non chiama la callback se la scelta non cambia niente.
+- **I nomi dei preset di serie seguono la lingua** (F8.53 · K-09.2): `presets` di serie e' `fluidAccentPresetsOf(fluidLanguage())`,
+  quindi i pallini si chiamano «Blu», «Arancio», «Indaco», «Verde» su un telefono italiano e «Blue», «Orange», «Indigo», «Green»
+  altrimenti, per chi legge e per TalkBack. Il pallino acceso si riconosce dal **nome** salvato (`fluid`, `ember`, `ocean`, `jade`),
+  che non cambia con la lingua. Vedi [tema.md](tema.md), «I preset di serie».
 
 ## fluidUpdateSection
 
@@ -463,21 +468,36 @@ dentro i componenti: un'app inglese li leggeva in italiano con TalkBack.
 | `search` (`FluidSearchLabels`) | i campi della ricerca (barra, `FluidSearchField`, «Trova») e i segnaposto dei preset (F8.52) | italiano |
 | `filters` (`FluidFilterLabels`) | le pillole dei filtri, se l'app non dà `LocalFluidFilterLabels` (F8.52) | italiano |
 
-**Uso.** Una volta alla radice, **sopra gli host** (che le leggono dove sono composti: menu e pop-up compresi), e **tutte**:
+**Di serie seguono la lingua (F8.53).** Un'app che non passa niente ha l'italiano su un telefono (o un'app) in italiano e
+l'inglese in tutte le altre lingue: `LocalFluidLabels` ha di serie `FluidLabels.of(LocalFluidLanguage.current)`, e la lingua
+la dice Android per le risorse (`FluidLanguage.of(context)`, la voce `fluid_language`: `en` in `values/`, `it` in
+`values-it`). Conta la lingua scelta per l'app (`setApplicationLocales`), e dopo un cambio di lingua basta la ricreazione.
+Le righe `LocalFluidLabels provides FluidLabels.english()` delle app restano valide, ma non servono più.
+
+**Uso, per parole proprie.** Una volta alla radice, **sopra gli host** (che le leggono dove sono composti: menu e pop-up
+compresi); quelle dell'app vincono:
 
 ```kotlin
-CompositionLocalProvider(LocalFluidLabels provides FluidLabels.english()) { App() }
 // un'app in un'altra lingua parte dall'inglese:
 CompositionLocalProvider(LocalFluidLabels provides FluidLabels.english().copy(close = stringResource(R.string.close))) { App() }
+// un'app con una regola sua per la lingua (per esempio una lingua scelta dentro l'app) la dice una volta sola:
+CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { App() }
 ```
 
 **Comportamento.**
 
 - **Dove un componente ha gia' un parametro per la stessa parola vince il parametro** (`FluidPromptAlert(cancelLabel)`, `FluidSlider(contentDescription)`,
   `FluidSearchLabels`, `FluidUpdateStrings`): queste sono solo le parole che prima stavano dentro il componente.
-- **Un componente non legge le risorse da se'**: non sa in che lingua e' l'app, e un engine che indovinasse dalla lingua del telefono metterebbe frasi inglesi
-  in un'app italiana su un telefono inglese. Le passa l'app.
-- `LocalFluidLabels` e' un `staticCompositionLocalOf` con default `FluidLabels()` (italiano): cambiare il valore ricompone tutto il sotto-albero.
+- **La lingua viene dalle risorse, non dalla lista delle lingue del telefono** (F8.53): così le parole in Kotlin sono sempre nella stessa lingua
+  delle risorse dell'engine e dell'app (con la stessa disposizione `values/` inglese, `values-it` italiano). Un'app italiana su un telefono inglese
+  che vuole l'engine in italiano lo dice con la lingua dell'app (`setApplicationLocales`) o con `LocalFluidLanguage`.
+- `LocalFluidLabels` e `LocalFluidLanguage` hanno un valore di serie calcolato (`compositionLocalWithComputedDefaultOf`): letti dove non sono dati,
+  seguono il `LocalContext` e la `LocalConfiguration`. Dati dall'app, cambiare il valore ricompone tutto il sotto-albero.
+- `FluidLabels.calendar` (F8.53): le parole del calendario (`FluidCalendar`, `FluidDateCapsule`, la griglia di `FluidDateTimeSheet`, la data di fine
+  del pannello «Ripeti»). Prima le sceglievano i componenti dalla Locale; ora vengono dalle parole dell'app, come le altre (M-63 di Pampa Mail).
+- `cancel`, `save`, `undo`, `go`, `fastScroll`, `licensesTitle`, `licensesFootnote` (F8.53): le parole che alcuni componenti scrivevano da sé come
+  valore di serie di un parametro (`FluidConfirmSheet`, `FluidConfirmationDialog`, `FluidPromptAlert`, la notifica con «Annulla», i visori,
+  `FluidFastScroller`, `fluidLicensesSection`). Il parametro passato dall'app vince.
 - **`FluidSyncStrings`** (3.0.4): le frasi dell'indicatore di sincronizzazione, dell'avviso e del suo dettaglio; `lastSyncLabel(strings = …)` le prende da li'. Le frasi con un
   numero sono funzioni (`minutesAgo`, `hoursAgo`, `notUpdated`, `updatedOn`).
 
@@ -494,8 +514,8 @@ campo inglese vuoto, (d) nessuna eccezione dichiarata che non esiste piu'. Un ca
 test cade lo stesso**, perche' altrimenti nessuno guarderebbe cosa dice. (Il CHANGELOG dice anche «o perde un segnaposto»: il test non controlla i segnaposto uno per uno, ma
 confronta l'output dei campionatori.)
 
-**Versione.** `FluidLabels`/`LocalFluidLabels` 3.0.1; `message`, `sync`, `FluidSyncStrings` e tutte le versioni `english()` 3.0.4. Restano in italiano di serie le frasi di
-`FluidAppearanceStrings` e i default dei crediti.
+**Versione.** `FluidLabels`/`LocalFluidLabels` 3.0.1; `message`, `sync`, `FluidSyncStrings` e tutte le versioni `english()` 3.0.4. Di serie nella lingua
+del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei parametri: 4.0 (F8.53).
 
 ## fluidLicensesSection, FluidLicenseGroup, FluidLicenseDetails
 

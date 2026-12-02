@@ -52,6 +52,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchField
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchNavigation
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.rememberEmptyGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.icons.DocumentScanner
@@ -70,7 +71,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 fun FluidLiveTextControls(
   state: FluidLiveTextState,
   modifier: Modifier = Modifier,
-  strings: FluidLiveTextStrings = FluidLiveText.strings,
+  strings: FluidLiveTextStrings = FluidLiveText.stringsFor(fluidLanguage()),
 ) {
   val motion = LocalFluidMotionPolicy.current
   val shown by animateFloatAsState(if (state.hasText) 1f else 0f,

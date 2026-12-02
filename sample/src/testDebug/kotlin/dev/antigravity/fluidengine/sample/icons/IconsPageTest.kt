@@ -170,6 +170,7 @@ class IconsPageTest {
       .map { it.name.removePrefix("get") }
 }
 
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 /**
  * Le taglie e i margini che i componenti dell'engine danno alle icone dalla 4.0 (F1A.11), misurati su un albero vero.
  *
@@ -179,7 +180,7 @@ class IconsPageTest {
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class IconSizesInComponentsTest {
 
   @get:Rule
@@ -228,7 +229,7 @@ class IconSizesInComponentsTest {
   }
 
   @Test
-  fun `la barra - freccia a 25, azioni a 28, vetri a 16 dp dal bordo e a 8 fra loro`() {
+  fun `la barra - tasti da 48 col nome, vetri a 16 dp dal bordo e a 8 fra loro`() {
     compose.setContent {
       Themed {
         Box(Modifier.fillMaxSize().testTag("schermo")) {
@@ -242,8 +243,11 @@ class IconSizesInComponentsTest {
     compose.waitForIdle()
     val width = compose.onNodeWithTag("schermo").getUnclippedBoundsInRoot().width
     val halfLens = FluidMetrics.GlassButtonLens / 2
-    assertDp("freccia", FluidMetrics.BackIconSize, widthOf("Indietro"))
-    assertDp("azione", FluidMetrics.BarIconSize, widthOf("Cerca"))
+    // F8.48 (M-56): il nome sta sul tasto, che è una foglia; il glifo dentro non è più nell'albero. Si misura il tasto,
+    // il bersaglio da 48 dp col vetro al centro: la taglia dei glifi della barra la scrivono `FluidBackButton`
+    // (`FluidMetrics.BackIconSize`) e `FluidBarAction` (`FluidMetrics.BarIconSize`).
+    assertDp("tasto indietro", 48.dp, widthOf("Indietro"))
+    assertDp("tasto azione", 48.dp, widthOf("Cerca"))
     // L'icona sta al centro del vetro: il vetro del tasto indietro comincia a 16 dp dal bordo sinistro...
     assertDp("vetro indietro dal bordo", 16.dp, centerXOf("Indietro") - halfLens)
     // ... quello dell'ultima azione finisce a 16 dp dal bordo destro, e fra i due vetri delle azioni ci sono 8 dp.

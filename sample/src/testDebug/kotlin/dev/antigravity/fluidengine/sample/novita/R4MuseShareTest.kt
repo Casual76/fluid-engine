@@ -94,9 +94,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * - 18: mentre «Salva in File» scrive, il foglio dice «Salvo…» e niente lo chiude; finito, l'esito arriva;
  * - R2-F4: una copia col documento da stampare tiene «Stampa» dopo la rotazione, e una copia enorme non va nel `Bundle`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R4MuseShareTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -11,13 +11,18 @@ import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatarDefaults
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 
 /**
- * Le parole della riga «Account Pampa» (`b\architettura.md` § 2.4). Di serie in italiano; un'app in un'altra lingua
- * passa le sue. Sono di base: la grafica e le parole finali arrivano con F10.11.
+ * Le parole della riga «Account Pampa» (`b\architettura.md` § 2.4). Di serie (F8.53) seguono la lingua del telefono:
+ * italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `PampaAccountLabels()` resta
+ * l'italiano, [english] l'inglese; un'app che passa le sue parole vince sempre. Sono di base: la grafica e le parole finali
+ * arrivano con F10.11.
  */
 data class PampaAccountLabels(
   val title: String = "Account Pampa",
@@ -27,7 +32,25 @@ data class PampaAccountLabels(
   val signedIn: String = "Account Pampa",
   /** Accanto al nome, se la sessione è nata dal codice di recupero e non è ancora normale. */
   val recoverySession: String = "Entrato col codice di recupero",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ PampaAccountLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `PampaAccountLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): PampaAccountLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): PampaAccountLabels = PampaAccountLabels(
+      title = "Pampa Account",
+      noStore = "Pampa Account works with Pampa Store",
+      storeTooOld = "Update Pampa Store to use your account",
+      signedOut = "Sign in with Pampa Store",
+      signedIn = "Pampa Account",
+      recoverySession = "Signed in with a recovery code",
+    )
+  }
+}
 
 /** Cosa fa un tocco sulla riga, secondo lo stato. */
 enum class PampaAccountAction {
@@ -44,8 +67,11 @@ enum class PampaAccountAction {
 /** Quello che mostra la riga, ricavato dallo stato senza Compose: titolo, sottotitolo, nome per l'avatar, azione. */
 data class PampaAccountRowModel(val title: String, val subtitle: String, val avatarName: String, val avatarKey: String, val action: PampaAccountAction)
 
-/** La riga per [state]. Una funzione pura: le prove la controllano stato per stato. */
-fun pampaAccountRowModel(state: AccountState, labels: PampaAccountLabels = PampaAccountLabels()): PampaAccountRowModel = when (state) {
+/**
+ * La riga per [state]. Una funzione pura: le prove la controllano stato per stato. Di serie le parole della lingua del
+ * processo ([FluidLanguage.current]); i componenti passano quelle della composizione.
+ */
+fun pampaAccountRowModel(state: AccountState, labels: PampaAccountLabels = PampaAccountLabels.of(FluidLanguage.current)): PampaAccountRowModel = when (state) {
   AccountState.NoStore -> PampaAccountRowModel(labels.title, labels.noStore, "", "pampa", PampaAccountAction.DOWNLOAD_STORE)
   is AccountState.StoreTooOld -> PampaAccountRowModel(labels.title, labels.storeTooOld, "", "pampa", PampaAccountAction.UPDATE_STORE)
   AccountState.SignedOut -> PampaAccountRowModel(labels.title, labels.signedOut, "", "pampa", PampaAccountAction.SIGN_IN)
@@ -65,7 +91,7 @@ fun pampaAccountRowModel(state: AccountState, labels: PampaAccountLabels = Pampa
  */
 @Composable
 fun PampaAccountAvatar(state: AccountState, modifier: Modifier = Modifier, size: Dp = FluidAvatarDefaults.Size) {
-  val model = pampaAccountRowModel(state)
+  val model = pampaAccountRowModel(state, PampaAccountLabels.of(fluidLanguage()))
   FluidAvatar(name = model.avatarName, key = model.avatarKey, modifier = modifier, size = size)
 }
 
@@ -83,7 +109,7 @@ fun PampaAccountRow(
   state: AccountState,
   onAction: (PampaAccountAction) -> Unit,
   modifier: Modifier = Modifier,
-  labels: PampaAccountLabels = PampaAccountLabels(),
+  labels: PampaAccountLabels = PampaAccountLabels.of(fluidLanguage()),
 ) {
   val model = pampaAccountRowModel(state, labels)
   FluidListRow(
@@ -104,7 +130,7 @@ fun PampaAccountRow(
 fun PampaAccountRow(
   onDownloadStore: () -> Unit,
   modifier: Modifier = Modifier,
-  labels: PampaAccountLabels = PampaAccountLabels(),
+  labels: PampaAccountLabels = PampaAccountLabels.of(fluidLanguage()),
 ) {
   val context = LocalContext.current
   val state by PampaAccount.state(context).collectAsState()

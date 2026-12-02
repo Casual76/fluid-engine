@@ -19,6 +19,7 @@ import dev.antigravity.fluidengine.ai.provider.ModelRouting
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
@@ -60,7 +61,7 @@ fun FluidModelTipCard(
   onChoose: () -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   glass: Boolean = true,
 ) {
   FluidCard(modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite }, glass = glass) {

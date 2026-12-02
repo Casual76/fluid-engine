@@ -30,9 +30,10 @@ import org.robolectric.annotation.GraphicsMode
  * F9.2 · Le scene della galleria: la ricerca dei tool sul catalogo vero di PampAI, la tabella dei gettoni, e la pagina
  * «Connettori» sui server finti con l'accesso del NAS (il browser finto approva e torna).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F9p2ScenesUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

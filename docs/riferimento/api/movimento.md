@@ -120,11 +120,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val GooeyPulse: KeyframesSpec<Float>` — Il picco di sfocatura della piegatura: 0 all'inizio, 1 a meta' (curva `FastOutSlowIn`), 0 alla fine.
   - `val PuckEnter: TweenSpec<Float>` — Il puck che entra con la barra che si apre: lungo quanto la piegatura ([GooeyMillis]), `FastOutSlowIn`.
   - `val FoldCrossFade: SpringSpec<Float>` — Il cambio fra barra in linea ed estesa: la dissolvenza di serie di `AnimatedContent` (rigidezza 400, critica).
-  - `const val TabPuckLeadMillis: Long` — **DEPRECATO: Dalla 4.0 (M5) la pagina cambia nel fotogramma del tocco, come in iOS, e la bolla parte dopo TabPuckPageFrames ** — Quanto il puck resta solo a viaggiare prima che la pagina scelta cominci a costruirsi, in millisecondi.
+  - `const val TabPuckLeadMillis: Long` — Quanto il puck resta solo a viaggiare prima che la pagina scelta cominci a costruirsi, in millisecondi.
   - `const val TabPuckPageFrames: Int` — Quanti fotogrammi la bolla della tab bar aspetta, dopo il tocco su una scheda, prima di partire (4.0, M5): due.
-  - `const val TabSwitchHoldMillis: Int` — M5c · Quanto la lente della bolla resta piena dopo un tocco su una scheda, dalla partenza della bolla ([TabPuckPageFrames] fotogrammi dopo il tocco): 180 ms. Poi la lente si sgonfia (70 ms) e la pagina **si dissolve** insieme ([TabSwitchDissolveMillis], `FluidTabPages`).
-  - `const val TabSwitchDissolveMillis: Int` — M5c · La dissolvenza della pagina al cambio di scheda: 90 ms, da [TabSwitchHoldMillis] dopo la partenza della bolla, sulla curva [TabSwitchDissolve]. La pagina di prima sta sopra e sfuma; quella nuova è già sotto, intera.
-  - `val TabSwitchDissolve: Easing` — M5c · La curva della dissolvenza al cambio di scheda: `1 − (1 − t)³`, rapida all'inizio. Misurata sui fotogrammi di Apple Music (la luce della pagina fra la vecchia e la nuova, f631–f636: 0,05, 0,49, 0,80, 0,94, 0,98, 1): con 90 ms e la partenza a ~181 ms la curva passa per tutti entro 0,03.
+  - `const val TabSwitchHoldMillis: Int` — F8.58: dalla F8.58 la usa solo la pillola guidata da un pager (`FluidSegmentedPager`); la tab bar è tornata al tocco della 3.x e `FluidTabPages` al cambio in un fotogramma.
+  - `const val TabSwitchDissolveMillis: Int` — **DEPRECATO: F8.58: FluidTabPages non dissolve più la pagina al cambio di scheda (il cambio è in un fotogramma, come nella 3.x). ** — M5c · La dissolvenza della pagina al cambio di scheda: 90 ms, da [TabSwitchHoldMillis] dopo la partenza della bolla, sulla curva [TabSwitchDissolve]. La pagina di prima sta sopra e sfuma; quella nuova è già sotto, intera.
+  - `val TabSwitchDissolve: Easing` — **DEPRECATO: F8.58: FluidTabPages non dissolve più la pagina al cambio di scheda (il cambio è in un fotogramma, come nella 3.x). ** — M5c · La curva della dissolvenza al cambio di scheda: `1 − (1 − t)³`, rapida all'inizio. Misurata sui fotogrammi di Apple Music (la luce della pagina fra la vecchia e la nuova, f631–f636: 0,05, 0,49, 0,80, 0,94, 0,98, 1): con 90 ms e la partenza a ~181 ms la curva passa per tutti entro 0,03.
   - `val TabBarFold: SpringSpec<Float>` — La barra ripiegata che si apre e si chiude: (0,9, rigidezza 400), un filo di assestamento.
   - `const val TabEnterMillis: Int` — Durata e finestra (frazioni della durata) dell'entrata di una scheda: invisibile fino a meta', piena a 0,8.
   - `const val TabEnterStartFraction: Float`
@@ -229,14 +229,15 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/fluid/FluidMotionPolicy.kt`
 
-- `data class FluidMotionPolicy(val durationScale: Float)` — One source of truth for motion that must disappear when the system animator scale is zero.
+- `data class FluidMotionPolicy(val durationScale: Float, val clockScale: Float = 1f)` — One source of truth for motion that must disappear when the system animator scale is zero.
   - `val reducedMotion: Boolean get()`
   - `val allowDecorativeMotion: Boolean get()`
   - `val allowElasticity: Boolean get()`
+  - `val specScale: Float` — F8.48 · Il fattore per le durate scritte in un `AnimationSpec` (`tween`, `keyframes`) che gira su un'animazione di Compose: [durationScale] diviso la parte che Compose applica da sé ([clockScale]). Zero col movimento ridotto.
   - `companion object`
     - `val Default`
 - `val LocalFluidMotionPolicy`
-- `@Composable fun rememberFluidMotionPolicy(): FluidMotionPolicy`
+- `@Composable fun rememberFluidMotionPolicy(): FluidMotionPolicy` — La policy della scala di sistema («Durata animazione» delle opzioni sviluppatore), letta da [MotionDurationScale] del contesto della composizione: [FluidMotionPolicy.durationScale] e [FluidMotionPolicy.clockScale] valgono tutte e due quella scala (F8.48: prima solo la prima, e le durate degli `AnimationSpec` dell'engine la prendevano due volte).
 - `@Composable fun FluidMotionPolicyProvider(policy: FluidMotionPolicy = rememberFluidMotionPolicy(), content: @Composable () -> Unit)`
 
 ## `engine-ui/ui/fluid/FluidPress.kt`

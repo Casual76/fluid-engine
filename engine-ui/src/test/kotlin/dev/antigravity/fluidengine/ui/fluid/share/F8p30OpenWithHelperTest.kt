@@ -24,7 +24,8 @@ import org.robolectric.shadows.ShadowToast
  * [F8p30OpenWithTest].
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+// F8.53 · L'avviso di serie segue la lingua del telefono: le prove leggono l'italiano.
+@Config(sdk = [35], qualifiers = "it")
 class F8p30OpenWithHelperTest {
   private val app: Application = RuntimeEnvironment.getApplication()
   private val own get() = ComponentName(app.packageName, "dev.prova.archivio.VisorePdf")

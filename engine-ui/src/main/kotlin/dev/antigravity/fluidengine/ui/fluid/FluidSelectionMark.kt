@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 /** Le misure e le parole del [FluidSelectionMark]. */
 object FluidSelectionMarkDefaults {
@@ -43,15 +44,26 @@ object FluidSelectionMarkDefaults {
    */
   const val PhotoScrimAlpha: Float = 0.28f
 
-  /** Cosa legge TalkBack, per stato. Un'app in un'altra lingua passa la sua. */
-  fun description(selected: Boolean): String = if (selected) "Selezionato" else "Non selezionato"
+  /**
+   * Cosa legge TalkBack, per stato. F8.53 · Nella lingua del telefono ([FluidLanguage.current]): [FluidLabels.selected] e
+   * [FluidLabels.notSelected], «Selezionato» e «Non selezionato» in italiano. Un'app in un'altra lingua passa la sua.
+   */
+  fun description(selected: Boolean): String =
+    FluidLabels.of(FluidLanguage.current).let { if (selected) it.selected else it.notSelected }
 
   /**
    * Cosa legge TalkBack per un segno col numero d'ordine (F8.14): «Selezionato, numero 2». Senza numero, come
    * [description].
    */
   fun description(selected: Boolean, number: Int?): String =
-    if (selected && number != null) "Selezionato, numero $number" else description(selected)
+    description(FluidLabels.of(FluidLanguage.current), selected, number)
+
+  /** F8.53 · Lo stesso con le parole [labels] (`FluidLabels.selectedNumber`: «Selezionato, numero 2», «Selected, number 2»). */
+  internal fun description(labels: FluidLabels, selected: Boolean, number: Int?): String = when {
+    selected && number != null -> String.format(java.util.Locale.ROOT, labels.selectedNumber, number)
+    selected -> labels.selected
+    else -> labels.notSelected
+  }
 }
 
 /**
@@ -102,7 +114,8 @@ internal const val FluidSelectionCheckStroke: Float = 0.085f
  *   che si legge sul disco ([fluidSelectionCheckColor]). Di serie: l'accento e la sua coppia
  *   `onPrimary`.
  * @param contentDescription cosa legge TalkBack per questo segno; di serie «Selezionato» o «Non
- *   selezionato» ([FluidSelectionMarkDefaults.description]). Null lo rende muto — quando e' la riga
+ *   selezionato» nella lingua del telefono (F8.53: [FluidLabels.selected] e [FluidLabels.notSelected] di
+ *   [LocalFluidLabels]). Null lo rende muto — quando e' la riga
  *   a dire lo stato (`Modifier.semantics { selected = ... }`) e dirlo due volte e' rumore.
  * @param number il numero d'ordine della scelta (F8.14, la selezione ordinata del selettore di foto, come
  *   `PHPickerConfiguration.Selection.ordered` di iOS): a segno pieno il disco porta il numero al posto della spunta. Quando
@@ -118,7 +131,7 @@ fun FluidSelectionMark(
   size: Dp = FluidSelectionMarkDefaults.Size,
   onPhoto: Boolean = false,
   tint: Color = Color.Unspecified,
-  contentDescription: String? = FluidSelectionMarkDefaults.description(selected),
+  contentDescription: String? = LocalFluidLabels.current.let { if (selected) it.selected else it.notSelected },
   number: Int? = null,
 ) {
   val scheme = MaterialTheme.colorScheme

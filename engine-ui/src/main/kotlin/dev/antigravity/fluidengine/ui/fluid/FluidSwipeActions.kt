@@ -2,7 +2,6 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import android.os.Handler
 import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
@@ -803,7 +802,7 @@ fun Modifier.fluidSwipeActions(
   }
   SideEffect { state.updateConfig(config) }
   if (state.isOpen && LocalOnBackPressedDispatcherOwner.current != null) {
-    BackHandler { state.close() }
+    FluidBackHandler { state.close() }
   }
 
   val rowFill = if (fill.isSpecified) fill else scheme.surfaceContainerLow

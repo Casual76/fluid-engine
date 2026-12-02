@@ -100,6 +100,10 @@ data class FluidViewerType(
      * registro (firma dei primi byte, estensione, MIME, priorità): un `.docx` con `engine-viewer-office` è un
      * documento a pagine di «office». Le firme sulle voci di uno ZIP qui non si leggono: le guarda `open`. Senza
      * famiglie il risultato è quello di sempre.
+     *
+     * F8.61: la firma di una compressione (gzip, bzip2, xz, Zstandard) è un involucro e non batte una famiglia che
+     * riconosce il file dal nome o dal MIME: un `.svgz` (o `image/svg+xml-compressed`) è l'SVG di «graphics», mentre
+     * un `.gz` e un gzip senza un nome che una famiglia conosce restano archivi.
      */
     fun of(mimeType: String?, fileName: String, header: ByteArray? = null): FluidViewerType {
       val builtin = builtin(mimeType, fileName, header)
@@ -230,6 +234,17 @@ data class FluidViewerType(
         at(0, 0xFF) && header.size >= 2 && (header[1].toInt() and 0xE0) == 0xE0 -> FluidViewerPreset.Audio // MPEG audio
         else -> null
       }
+    }
+
+    /**
+     * F8.61 · Vero se [header] comincia con la firma di una compressione di un solo flusso: gzip (`1f 8b 08`), bzip2
+     * (`BZh`), xz (`fd 37 7a 58 5a 00`) e Zstandard (`28 b5 2f fd`). È l'involucro di un `.gz` o di un `.tar.xz`, ma
+     * anche di un `.svgz`: il risolutore ([FluidViewerResolver]) non lo lascia vincere su un nome che una famiglia
+     * conosce.
+     */
+    internal fun compressionEnvelope(header: ByteArray): Boolean {
+      fun at(vararg bytes: Int): Boolean = header.size >= bytes.size && bytes.indices.all { header[it].toInt() and 0xFF == bytes[it] }
+      return at(0x1F, 0x8B, 0x08) || at(0x42, 0x5A, 0x68) || at(0xFD, 0x37, 0x7A, 0x58, 0x5A, 0x00) || at(0x28, 0xB5, 0x2F, 0xFD)
     }
 
     // «BM» da solo è l'inizio di troppi testi: serve anche la misura dell'intestazione DIB, che ha pochi valori.

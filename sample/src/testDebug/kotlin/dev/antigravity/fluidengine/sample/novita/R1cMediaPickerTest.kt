@@ -58,9 +58,10 @@ import org.robolectric.annotation.GraphicsMode
  * - una chiave senza elemento (scelta dall'app, mai arrivata da una pagina) non fa un ✓ muto: esce dalla scelta e si dice;
  * - una sorgente che non risponde non sembra una libreria vuota: lo dice, e «Riprova» riparte.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class R1cMediaPickerTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -1,11 +1,14 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
- * Le parole del testo che si muove (F8.1), **in italiano di serie** come il resto di [FluidLabels], che le porta in
- * `FluidLabels.liveText`. Le frasi con un segnaposto (`%1$s`) restano stringhe, così un'app le traduce come le sue
- * risorse.
+ * Le parole del testo che si muove (F8.1), che [FluidLabels] porta in `FluidLabels.liveText`. Di serie (F8.53) seguono la
+ * lingua del telefono come il resto di [FluidLabels]: italiano se è italiano, altrimenti inglese; `FluidLiveTextStrings()`
+ * resta l'italiano, [english] l'inglese. Le frasi con un segnaposto (`%1$s`) restano stringhe, così un'app le traduce come
+ * le sue risorse.
  */
 @Immutable
 data class FluidLiveTextStrings(
@@ -31,6 +34,12 @@ data class FluidLiveTextStrings(
   val retry: String = "Riprova",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidLiveTextStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidLiveTextStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidLiveTextStrings = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidLiveTextStrings = FluidLiveTextStrings(
       more = "more",
@@ -48,8 +57,10 @@ data class FluidLiveTextStrings(
 }
 
 /**
- * Le parole degli stati pronti di una pagina (F8.1, `stati-pronti`), **in italiano di serie**: `FluidLabels.contentStates`.
- * I titoli e le frasi sono quelli di `ContentUnavailableView` di Apple, detti come li direbbe una persona.
+ * Le parole degli stati pronti di una pagina (F8.1, `stati-pronti`): `FluidLabels.contentStates`. Di serie (F8.53) seguono
+ * la lingua del telefono: italiano se è italiano, altrimenti inglese; `FluidContentStateStrings()` resta l'italiano,
+ * [english] l'inglese. I titoli e le frasi sono quelli di `ContentUnavailableView` di Apple, detti come li direbbe una
+ * persona.
  */
 @Immutable
 data class FluidContentStateStrings(
@@ -89,6 +100,12 @@ data class FluidContentStateStrings(
   val loading: String = "Caricamento",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidContentStateStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidContentStateStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidContentStateStrings = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidContentStateStrings = FluidContentStateStrings(
       noResultsFor = "No Results for “%1\$s”",

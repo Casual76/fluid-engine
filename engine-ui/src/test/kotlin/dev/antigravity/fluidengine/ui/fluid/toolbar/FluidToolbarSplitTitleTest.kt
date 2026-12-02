@@ -59,14 +59,18 @@ class FluidToolbarSplitTitleTest {
 
   /** La posta che sfoglia: l'indietro della schermata, «Seleziona», il filtro. */
   private fun browsing(): FluidToolbarDeclaration = buildFluidScreenToolbar(noop) {
-    selectButton(onClick = noop)
+    selectButton(onClick = noop, label = italian.select)
     button("filtri", FluidIcons.FilterList, "Filtri", onClick = noop)
   }
 
+  /** F8.53 · Le parole italiane passate: di serie seguirebbero la lingua della JVM (e le larghezze contano i caratteri). */
+  private val italian = FluidSelectionLabels()
+
   /** La stessa pagina in selezione: «Seleziona tutto» al posto dell'indietro, il conteggio, «Fine». */
   private fun selecting(): FluidToolbarDeclaration = buildFluidScreenToolbar(noop) {
-    selection(selection(), count = null, onSelectAll = noop, onDone = noop,
-      actions = FluidSelectionActions.mail(onDelete = noop, onArchive = noop, onMove = noop, onMarkRead = noop))
+    selection(selection(), count = null, onSelectAll = noop, onDone = noop, labels = italian,
+      actions = FluidSelectionActions.mail(onDelete = noop, onArchive = noop, onMove = noop, onMarkRead = noop,
+        labels = FluidSelectionActionLabels()))
   }
 
   private fun FluidToolbarResolved.groupOf(id: Any): FluidToolbarGroup = groups.single { group -> group.items.any { it.id == id } }
@@ -199,7 +203,7 @@ class FluidToolbarSplitTitleTest {
   @Test fun `un tasto che c'e' nei due stati non e' mai una sostituzione`() {
     val before = resolve(browsing())
     val after = resolve(buildFluidScreenToolbar(noop) {
-      selectButton(onClick = noop)
+      selectButton(onClick = noop, label = italian.select)
       button("filtri", FluidIcons.FilterList, "Filtri", onClick = noop)
       button("nuovo", FluidIcons.Add, "Nuovo", onClick = noop)
     })

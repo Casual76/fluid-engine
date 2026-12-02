@@ -3,14 +3,18 @@ package dev.antigravity.fluidengine.aiui.strings
 import androidx.compose.runtime.Immutable
 import dev.antigravity.fluidengine.ai.orchestrator.SwitchReason
 import dev.antigravity.fluidengine.ai.provider.ModelTier
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
- * Le parole dell'overlay, della card e della chat: tutte, con i default italiani.
+ * Le parole dell'overlay, della card e della chat: tutte.
  *
- * Come `FluidAppearanceStrings`: un'app in una lingua sola non scrive niente, un'app tradotta le
- * passa **tutte** (una sola lasciata al default e' una frase italiana in mezzo a una pagina
- * inglese, e nessuno se ne accorge finche' non gira il telefono). Un componente non puo' leggere le
- * risorse da se': le legge l'app, prima, e le passa. I modelli con segnaposto usano il formato di
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAssistantStrings()` resta l'italiano, [english] l'inglese.
+ *
+ * Come `FluidAppearanceStrings`: un'app in italiano o in inglese non scrive niente, un'app tradotta in un'altra lingua le
+ * passa **tutte** (una sola lasciata al default e' una frase inglese in mezzo a una pagina tedesca, e nessuno se ne
+ * accorge finche' non gira il telefono). I modelli con segnaposto usano il formato di
  * `String.format` (`%1$s`, `%2$d`): sono quelli che una risorsa Android ha gia', senza argomenti.
  *
  * Quello che qui **non** c'e' e' il dominio. Le frasi dei gruppi di strumenti dell'app ("Guardo i
@@ -148,9 +152,15 @@ data class FluidAssistantStrings(
   val statusFor: (key: String, tier: ModelTier) -> String? = { _, _ -> null },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAssistantStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAssistantStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAssistantStrings = ByLanguage.of(language)
+
     /**
-     * Le stesse parole in inglese (3.0.4); il default dell'engine resta l'italiano. Per un'app in inglese e'
-     * quella da passare, e `statusFor` (il dominio) si aggiunge con `copy(statusFor = ...)`.
+     * Le stesse parole in inglese (3.0.4); dalla F8.53 sono già quelle di serie su un telefono che non è in italiano.
+     * `statusFor` (il dominio) si aggiunge con `copy(statusFor = ...)`, a [of] come a questa.
      */
     fun english(): FluidAssistantStrings = FluidAssistantStrings(
       title = "Assistant",

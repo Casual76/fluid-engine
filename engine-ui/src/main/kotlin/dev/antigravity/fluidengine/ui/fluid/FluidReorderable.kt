@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDragAnimation
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropLens
@@ -57,7 +59,8 @@ import kotlinx.coroutines.launch
 // e funzionano su una `LazyColumn`, una `LazyRow` e una `LazyVerticalGrid` allo stesso modo.
 
 /**
- * Le parole dell'accessibilita' del riordino, in italiano di serie.
+ * Le parole dell'accessibilita' del riordino. Di serie (F8.53) seguono la lingua del telefono: italiano se e' italiano,
+ * altrimenti inglese; `FluidReorderStrings()` resta l'italiano, [english] l'inglese.
  *
  * Chi non puo' trascinare (TalkBack, la tastiera, un interruttore) sposta una riga con due azioni, e
  * sono le stesse due frecce che `ProviderOrderList` metteva sulla riga: qui non sono tasti da disegnare,
@@ -67,7 +70,21 @@ import kotlinx.coroutines.launch
 data class FluidReorderStrings(
   val moveBefore: String = "Sposta prima",
   val moveAfter: String = "Sposta dopo",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidReorderStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidReorderStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidReorderStrings = ByLanguage.of(language)
+
+    /** Le stesse in inglese: «earlier» e «later» valgono per una colonna, una fila e una griglia. */
+    fun english(): FluidReorderStrings = FluidReorderStrings(
+      moveBefore = "Move earlier",
+      moveAfter = "Move later",
+    )
+  }
+}
 
 /** Le misure del riordino. */
 object FluidReorderDefaults {
@@ -673,7 +690,7 @@ fun LazyItemScope.fluidReorderable(
   key: Any,
   enabled: Boolean = true,
   shape: Shape = ContinuousCornerShape(FluidRadius.Card),
-  strings: FluidReorderStrings = FluidReorderStrings(),
+  strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
 ): Modifier = Modifier.fluidReorderableChain(
   state = state,
   key = key,
@@ -697,7 +714,7 @@ fun LazyGridItemScope.fluidReorderable(
   key: Any,
   enabled: Boolean = true,
   shape: Shape = ContinuousCornerShape(FluidRadius.Card),
-  strings: FluidReorderStrings = FluidReorderStrings(),
+  strings: FluidReorderStrings = FluidReorderStrings.of(fluidLanguage()),
 ): Modifier = Modifier.fluidReorderableChain(
   state = state,
   key = key,

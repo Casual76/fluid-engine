@@ -35,6 +35,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -143,7 +144,7 @@ fun FluidHealthPermissionRows(
   availability: FluidHealthAvailability = FluidHealthAvailability.Available,
   onOpenHealthConnect: (() -> Unit)? = null,
   needsSettings: (FluidHealthMetric) -> Boolean = { false },
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
   glass: Boolean = false,
 ) {
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -164,7 +165,7 @@ fun FluidHealthPermissionRows(
         val wantsRead = FluidHealthPermission.read(metric) in asked
         val wantsWrite = FluidHealthPermission.write(metric) in asked
         val what = when {
-          wantsRead && wantsWrite -> "${labels.read} e ${labels.write.lowercase()}"
+          wantsRead && wantsWrite -> labels.readAndWrite(labels.read, labels.write)
           wantsWrite -> labels.write
           else -> labels.read
         }
@@ -229,15 +230,14 @@ fun FluidHealthPrivacyPage(
   asked: List<FluidHealthPermission>,
   privacyUrl: String?,
   onBack: () -> Unit,
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
 ) {
   val uri = LocalUriHandler.current
-  FluidScreen(title = "Salute e privacy", onBack = onBack) {
+  FluidScreen(title = labels.privacyTitle, onBack = onBack) {
     item(key = "testo") {
       Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text(
-          "$appName legge da Health Connect solo le misure qui sotto, e scrive solo quelle segnate. I dati restano sul " +
-            "telefono, cifrati, e non finiscono in nessuna statistica, rapporto di errori o servizio esterno.",
+          labels.privacyText(appName),
           style = MaterialTheme.typography.bodyLarge,
         )
       }
@@ -248,7 +248,7 @@ fun FluidHealthPrivacyPage(
     if (privacyUrl != null) {
       item(key = "informativa") {
         FluidButton(
-          text = "Leggi l'informativa",
+          text = labels.privacyPolicy,
           onClick = { runCatching { uri.openUri(privacyUrl) } },
           style = FluidButtonStyle.Tinted,
           modifier = Modifier.padding(16.dp),

@@ -410,9 +410,11 @@ tempo da sé accanto alla barra usa gli stessi.
 
 - **`valueDescription` per un'altra unità va passato**: di serie dice «1:05 di 3:20» come se il valore fossero millisecondi, e la
   cronologia di un radar direbbe un orario che non è.
-- **Parole in italiano scritte nei default**: `FluidScrubberDefaults.ContentDescription` («Posizione»), `StepBackLabel` («Indietro»),
-  `StepForwardLabel` («Avanti») non passano da `FluidLabels` né da `FluidLabels.english()`. Un'app in un'altra lingua li passa
-  *sempre*, o TalkBack dice una frase italiana.
+- **Le parole di serie vengono da `FluidLabels`** (F8.53): `scrubberPosition` («Posizione»), `scrubberStepBack` («Indietro»),
+  `scrubberStepForward` («Avanti»), nella lingua del telefono; le costanti `FluidScrubberDefaults.ContentDescription`,
+  `StepBackLabel`, `StepForwardLabel` restano, in italiano. Lo stesso per l'onda audio (`audioPosition`, `audioStepBack`,
+  `audioStepForward`, `audioPositionOf`, `waveformZoomIn`, `waveformZoomOut`) e per i due cursori di `FluidRangeSlider`
+  (`rangeStart`, `rangeEnd`). Prima erano italiane in ogni lingua.
 - **Presa e rilascio senza muoversi chiamano comunque `onSeek`** (col valore mostrato in quel momento, cioè la posizione corrente):
   il codice fa `currentOnSeek(value)` a ogni sollevamento che conclude un gesto della maniglia. Un lettore che reagisce al seek
   con un riavvio vedrà un salto a se stesso.

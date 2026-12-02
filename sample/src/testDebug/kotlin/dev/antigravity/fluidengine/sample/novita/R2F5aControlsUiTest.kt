@@ -151,9 +151,10 @@ private class CountingControls : FluidTransferControls {
  * «Riduci movimento», la cache dei colori senza le immagini, la capsula della rete (il tetto, gli annunci, la
  * ricreazione) e la riga dei trasferimenti.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R2F5aControlsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

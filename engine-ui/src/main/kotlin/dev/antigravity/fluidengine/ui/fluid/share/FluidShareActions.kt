@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.ui.fluid.share
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.vector.ImageVector
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.OpenInNew
 
@@ -28,12 +30,15 @@ object FluidShareActions {
    *
    * Il foglio passa l'oggetto già pronto: un file dell'app fuori dalla cartella dell'engine è già copiato lì, quindi l'Uri è
    * un `content://` che l'altra app può leggere.
+   *
+   * F8.53 · Di serie [title] e [noOtherApp] sono quelli del visore (`FluidViewerStrings`) nella lingua di [context]:
+   * «Apri nell'app predefinita» in italiano, «Open in Default App» in inglese.
    */
   fun openInDefaultApp(
     context: Context,
-    title: String = "Apri nell'app predefinita",
+    title: String = FluidLabels.of(FluidLanguage.of(context)).viewer.frame.openInDefaultApp,
     icon: ImageVector = FluidIcons.OpenInNew,
-    noOtherApp: String = FluidOpenWith.NoOtherAppNotice,
+    noOtherApp: String = fluidNoOtherAppNotice(FluidLanguage.of(context)),
     onNoOtherApp: ((FluidShareItem) -> Unit)? = null,
   ): FluidShareAction = FluidShareAction(OpenInDefaultAppId, title, icon) { item ->
     val notice: () -> Unit = onNoOtherApp?.let { { it(item) } } ?: { FluidOpenWith.showNoOtherApp(context, noOtherApp) }

@@ -58,8 +58,9 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi",
+@Config(sdk = [35], qualifiers = "it-w412dp-h915dp-xxhdpi",
   shadows = [ShadowFirstPagePdfRenderer::class, ShadowFirstPagePdfPage::class])
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 class F8p34cTrayEndsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

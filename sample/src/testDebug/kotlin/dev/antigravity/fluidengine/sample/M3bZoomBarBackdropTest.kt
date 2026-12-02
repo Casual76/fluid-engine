@@ -63,9 +63,10 @@ import org.robolectric.annotation.GraphicsMode
  * tondo dell'indietro contro quelli appena fuori, e l'identità del fondale della barra fotogramma per fotogramma
  * ([FluidPageBarBackdropTrace]). Con `M3B_TAVOLE_DIR` i fotogrammi della cima vanno in PNG per le tavole.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xhdpi")
 class M3bZoomBarBackdropTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private var diagnosticsWere = false

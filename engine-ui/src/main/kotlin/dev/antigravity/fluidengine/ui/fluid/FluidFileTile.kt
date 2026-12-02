@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -52,6 +51,8 @@ sealed interface FluidFileStatus {
  * [thumbnail] e [trailingMenu] sono dell'app: il menu deve usare gli host Fluid, la miniatura non deve sostituire
  * l'avviso sugli eseguibili. [onClick] scarica Remote o apre Ready; durante trasferimento/errore e disabilitato.
  * Estensioni patologiche piu larghe di due righe richiedono al chiamante spazio sufficiente per essere leggibili.
+ * [locale] scrive il peso; di serie (F8.53) [fluidFormatLocale], quella delle frasi dell'engine: il peso sta nella frase
+ * di TalkBack con le parole dell'engine.
  */
 @Composable
 fun FluidFileTile(
@@ -66,7 +67,7 @@ fun FluidFileTile(
   onRemove: (() -> Unit)? = null,
   thumbnail: (@Composable () -> Unit)? = null,
   trailingMenu: (@Composable () -> Unit)? = null,
-  locale: Locale = LocalConfiguration.current.locales[0],
+  locale: Locale = fluidFormatLocale(),
 ) {
   val labels = LocalFluidLabels.current
   val kind = remember(name, mimeType) { FluidFileKind.from(mimeType, name) }

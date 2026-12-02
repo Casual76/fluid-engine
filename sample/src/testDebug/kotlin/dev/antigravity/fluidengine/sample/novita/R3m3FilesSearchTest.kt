@@ -59,9 +59,10 @@ import org.robolectric.annotation.GraphicsMode
  * - (Muse 18) un indice che non risponde (la cassaforte chiusa sotto la ricerca) non sembra «Nessun risultato» e non
  *   lascia i risultati della domanda di prima; ricordare la domanda in quel momento non fa cadere l'app.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class R3m3FilesSearchTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

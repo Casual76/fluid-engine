@@ -26,8 +26,9 @@ import org.robolectric.annotation.Config
  * ripetizioni, i contatti, gli errori, i libri protetti e il pannello info di ogni file di prova senza una parola
  * italiana. Senza passare niente resta l'italiano di prima, anche su un telefono in un'altra lingua.
  */
+// F8.53: la prova legge le parole italiane di serie; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "it-rIT")
 class F8p52DataEnglishTest {
   private lateinit var context: Context
   private lateinit var dir: File

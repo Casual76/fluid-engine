@@ -53,7 +53,8 @@ import org.robolectric.shadows.ShadowAlarmManager
  * (Robolectric, sdk 34). Ogni prova è caduta sul codice di prima (`bce39db`) e passa con la correzione.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [34], qualifiers = "it")
 class FluidNotifyR2Test {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

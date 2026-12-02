@@ -54,9 +54,10 @@ import org.robolectric.shadows.ShadowLog
  * vetro vero (verdetti degli shader accettati) e senza disegnare (il corpo del vetro in viaggio non compila in Robolectric).
  * La pagina A ha «Cerca»; B l'indietro, «Condividi» e «Preferito».
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class M3bLegacyBarPlaneTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

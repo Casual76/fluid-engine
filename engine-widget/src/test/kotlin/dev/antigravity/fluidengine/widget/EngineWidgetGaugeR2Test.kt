@@ -26,7 +26,8 @@ private val GlanceUnitTimeout = 30.seconds
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
+// F8.53 · Le parole di serie seguono la lingua del telefono: la frase di TalkBack controllata è quella italiana.
+@Config(sdk = [35], qualifiers = "it")
 class EngineWidgetGaugeR2Test {
 
   @Test

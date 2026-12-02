@@ -89,6 +89,7 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.glass.backdrop.Backdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassDrawOffset
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.layerBackdrop
@@ -222,11 +223,11 @@ fun FluidScrubber(
   onScrubEnd: (() -> Unit)? = null,
   startLabel: FluidScrubberFormat? = null,
   endLabel: FluidScrubberFormat? = null,
-  contentDescription: String = FluidScrubberDefaults.ContentDescription,
+  contentDescription: String = LocalFluidLabels.current.scrubberPosition,
   valueDescription: FluidScrubberFormat = FluidScrubbing.Spoken,
   keyStep: Float = 0f,
-  stepBackLabel: String = FluidScrubberDefaults.StepBackLabel,
-  stepForwardLabel: String = FluidScrubberDefaults.StepForwardLabel,
+  stepBackLabel: String = LocalFluidLabels.current.scrubberStepBack,
+  stepForwardLabel: String = LocalFluidLabels.current.scrubberStepForward,
   backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
   onStartLabelClick: (() -> Unit)? = null,
   onEndLabelClick: (() -> Unit)? = null,
@@ -792,11 +793,11 @@ fun FluidScrubber(
   onScrubEnd: (() -> Unit)? = null,
   startLabel: FluidScrubberFormat? = null,
   endLabel: FluidScrubberFormat? = null,
-  contentDescription: String = FluidScrubberDefaults.ContentDescription,
+  contentDescription: String = LocalFluidLabels.current.scrubberPosition,
   valueDescription: FluidScrubberFormat = FluidScrubbing.Spoken,
   keyStep: Float = 0f,
-  stepBackLabel: String = FluidScrubberDefaults.StepBackLabel,
-  stepForwardLabel: String = FluidScrubberDefaults.StepForwardLabel,
+  stepBackLabel: String = LocalFluidLabels.current.scrubberStepBack,
+  stepForwardLabel: String = LocalFluidLabels.current.scrubberStepForward,
   backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
   onStartLabelClick: (() -> Unit)? = null,
   onEndLabelClick: (() -> Unit)? = null,
@@ -880,7 +881,10 @@ private fun ScrubberLabel(text: String, style: TextStyle, color: Color, onClick:
 /** Le misure, i testi e le soglie dello scrubber che un'app puo' voler conoscere. */
 object FluidScrubberDefaults {
 
-  /** Il nome per TalkBack, quando l'app non ne da' uno piu' preciso. */
+  /**
+   * Il nome per TalkBack, quando l'app non ne da' uno piu' preciso. In italiano: dalla F8.53 lo scrubber di serie usa
+   * `FluidLabels.scrubberPosition` (e `scrubberStepBack`, `scrubberStepForward` per le due azioni), nella lingua del telefono.
+   */
   const val ContentDescription: String = "Posizione"
 
   /** Le due azioni di TalkBack per muoversi del `keyStep` di [FluidScrubber]. */
@@ -1093,9 +1097,13 @@ object FluidScrubbing {
   /** La durata intera, «3:20». */
   val Total: FluidScrubberFormat = { _, range -> clock((range.endInclusive - range.start).toLong()) }
 
-  /** Il valore a voce, «1:05 di 3:20»: il default di [FluidScrubber]. */
+  /**
+   * Il valore a voce, «1:05 di 3:20»: il default di [FluidScrubber]. F8.53 · Nella lingua del telefono
+   * ([FluidLanguage.current]), con la frase del tempo del visore (`FluidMediaPresetStrings.time`): «1:05 of 3:20» in
+   * inglese.
+   */
   val Spoken: FluidScrubberFormat = { position, range ->
-    "${Elapsed(position, range)} di ${Total(position, range)}"
+    FluidLabels.of(FluidLanguage.current).viewer.media.time(Elapsed(position, range), Total(position, range))
   }
 
   // --- Posizione e frazione ------------------------------------------------------------------------

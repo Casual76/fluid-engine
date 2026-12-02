@@ -51,6 +51,7 @@ import dev.antigravity.fluidengine.aiui.strings.FluidAssistantStrings
 import dev.antigravity.fluidengine.aiui.strings.FluidAssistantTexts
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import kotlinx.coroutines.delay
@@ -132,7 +133,7 @@ fun BoxScope.FluidAssistantOverlay(
   overlay: FluidAssistantOverlayState,
   backdrop: GlassBackdropState,
   actions: FluidAssistantActions,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
   speaker: FluidSpeaker? = null,
   speakReplies: Boolean = false,

@@ -64,7 +64,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.findNearestAncestor
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -514,8 +513,8 @@ fun FluidCalendar(
   maxDate: LocalDate? = null,
   isDateEnabled: ((LocalDate) -> Boolean)? = null,
   today: LocalDate = remember { LocalDate.now() },
-  locale: Locale = LocalConfiguration.current.locales[0],
-  labels: FluidCalendarLabels = FluidCalendarLabels(),
+  locale: Locale = fluidFormatLocale(),
+  labels: FluidCalendarLabels = LocalFluidLabels.current.calendar,
 ) = FluidCalendarContent(
   selection, onSelectionChange, modifier, state, marks, minDate, maxDate, isDateEnabled, today, locale, labels,
   fullDayDescriptions = false,

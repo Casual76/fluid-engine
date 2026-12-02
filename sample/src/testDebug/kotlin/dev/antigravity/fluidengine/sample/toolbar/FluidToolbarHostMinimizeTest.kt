@@ -60,9 +60,10 @@ import org.robolectric.annotation.GraphicsMode
  * che al 200% titolo, campo e bersagli non si sovrappongono e i bersagli restano di 48 dp. Non prova come si vede: il
  * disegno si guarda sull'emulatore e sul tablet (`riprese.md` della sessione).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidToolbarHostMinimizeTest {
 
   @get:Rule

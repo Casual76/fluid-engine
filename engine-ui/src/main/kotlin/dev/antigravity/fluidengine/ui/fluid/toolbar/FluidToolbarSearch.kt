@@ -7,7 +7,6 @@ import android.graphics.Rect
 import android.os.Build
 import android.view.ViewTreeObserver
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -39,7 +38,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -124,6 +122,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPurpose
 import dev.antigravity.fluidengine.ui.fluid.FluidSendKey
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchClosesOnSubmit
+import dev.antigravity.fluidengine.ui.fluid.fluidTopChromeInset
+import dev.antigravity.fluidengine.ui.fluid.viewer.LocalViewerSheet
+import dev.antigravity.fluidengine.ui.fluid.viewer.ViewerBoardTopInset
 import dev.antigravity.fluidengine.ui.fluid.FluidSendKeyDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
@@ -235,6 +236,7 @@ import androidx.compose.foundation.layout.requiredHeight
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidIconSize
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /** Le sedi di Principal appartengono al contenuto. Le altre due sono sul piano della barra. */
 internal enum class FluidToolbarSearchSite {
@@ -302,7 +304,7 @@ internal fun toolbarSearchInkBlur(progress: Float, overflow: Boolean): Float {
 internal fun rememberToolbarSearchInk(active: Boolean): State<Float> {
   val target = if (active) 1f else 0f
   val phase = remember { Animatable(target) }
-  val scale = LocalFluidMotionPolicy.current.durationScale
+  val scale = LocalFluidMotionPolicy.current.specScale
   LaunchedEffect(active, scale) {
     val remaining = kotlin.math.abs(target - phase.value)
     phase.animateTo(target, tween((ToolbarSearchInkMillis * remaining * scale).roundToInt(), easing = LinearEasing))
@@ -311,7 +313,10 @@ internal fun rememberToolbarSearchInk(active: Boolean): State<Float> {
 }
 
 internal val LocalPrincipalSearchActive = compositionLocalOf { false }
-/** F8.52 · Le parole della ricerca della barra: quelle di `FluidLabels.search` (di serie italiane). */
+/**
+ * F8.52 · Le parole della ricerca della barra: quelle di `FluidLabels.search`. Di serie (F8.53) nella lingua del telefono:
+ * «Close search» e «Clear» su un telefono che non è in italiano (M-73 di Pampa Mail).
+ */
 private val SearchLabels: FluidSearchLabels
   @Composable @ReadOnlyComposable get() = LocalFluidLabels.current.search
 private val SearchOnly = buildFluidToolbar(null) {}
@@ -535,6 +540,23 @@ private fun Modifier.searchImeViewport(imeGap: Dp): Modifier {
   }
 }
 
+/**
+ * Lo spazio sopra la riga del campo in alto (F8.62, E-47 di Pampa Archive): **lo stesso della riga dei tasti** della
+ * barra che il campo prende ([fluidTopChromeInset], cioè la barra di stato e la fascia della tab bar in alto; nel visore
+ * almeno [ViewerBoardTopInset], come la sua barra). Quando la ricerca sta nella barra in alto, i tasti (l'indietro, «•••»)
+ * e il campo li disegna questa riga, non la barra: se stesse altrove, i tasti salterebbero.
+ *
+ * Prima era `statusBarsPadding()`, che conta la barra di stato **non ancora consumata**: `FluidAdaptiveNavigation` la
+ * consuma per la sua colonna e poi rimette la pagina a finestra intera, e lì dentro valeva zero. Col rail del tablet (e
+ * con la pillola del telefono, per un campo in alto) la freccia, «•••» e «Cerca in …» finivano sotto l'ora; nella tab bar
+ * in alto finivano sopra la capsula.
+ */
+@Composable
+internal fun toolbarSearchTopInset(declaration: FluidToolbarDeclaration?): Dp {
+  val viewerMinimum = if (declaration?.viewerLayout == true && LocalViewerSheet.current == null) ViewerBoardTopInset else 0.dp
+  return maxOf(fluidTopChromeInset(), viewerMinimum)
+}
+
 /** La finestra IME guida solo la quota. Il piano conserva la propria cattura e l'editor il proprio focus. */
 @Composable
 internal fun FluidToolbarSearchOverlay(
@@ -567,7 +589,9 @@ internal fun FluidToolbarSearchOverlay(
     LocalFluidGlassQuality provides null) {
     val viewport = if (keyboardDock == null) Modifier.padding(reserved).searchImeViewport(toolbarSearchImeGap(search.spec, rowHeight))
       else Modifier.windowInsetsPadding(keyboardDock.insets).padding(bottom = FluidKeyboardSearchClearance)
-    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().then(viewport)
+    // F8.62 (E-47 di Pampa Archive): la riga del campo comincia dove comincia la riga dei tasti della barra, non dove
+    // finisce la barra di stato ancora da consumare. Vedi [toolbarSearchTopInset].
+    BoxWithConstraints(Modifier.fillMaxSize().padding(top = toolbarSearchTopInset(declaration)).navigationBarsPadding().then(viewport)
       .onPlaced { tokens.root = it }) {
       val available = constraints.maxHeight
       val page = declaration ?: SearchOnly
@@ -1494,7 +1518,7 @@ private fun ToolbarSearchField(
       }
     }
   }
-  BackHandler(enabled = active && modals?.isOnScreen != true, onBack = close)
+  FluidBackHandler(enabled = active && modals?.isOnScreen != true, onBack = close)
   LaunchedEffect(active) {
     if (active) {
       focus.requestFocus()
@@ -1520,7 +1544,7 @@ private fun ToolbarSearchField(
   val born = remember { Animatable(if (spec.showsAtRest || motion.reducedMotion) GlassContentDefaults.EnterEnd else 0f) }
   LaunchedEffect(born) {
     if (born.value < GlassContentDefaults.EnterEnd) born.animateTo(GlassContentDefaults.EnterEnd,
-      tween((GlassContentDefaults.DurationMs * GlassContentDefaults.EnterEnd * motion.durationScale).roundToInt(), easing = LinearEasing))
+      tween((GlassContentDefaults.DurationMs * GlassContentDefaults.EnterEnd * motion.specScale).roundToInt(), easing = LinearEasing))
   }
   val blurAvailable = Build.VERSION.SDK_INT >= 31
   val bornLayer = if (spec.showsAtRest) Modifier else Modifier.graphicsLayer {
@@ -1952,7 +1976,7 @@ private fun Modifier.toolbarSearchVoiceSwap(voice: Boolean): Modifier {
       return@LaunchedEffect
     }
     phase.snapTo(0f)
-    phase.animateTo(end, tween((GlassContentDefaults.DurationMs * end * policy.durationScale).roundToInt(), easing = LinearEasing))
+    phase.animateTo(end, tween((GlassContentDefaults.DurationMs * end * policy.specScale).roundToInt(), easing = LinearEasing))
   }
   val blurAvailable = Build.VERSION.SDK_INT >= 31
   return graphicsLayer {
@@ -2027,7 +2051,7 @@ internal class ToolbarSearchLeaving {
 @Composable
 private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidGlassNamespace, upward: Boolean, finished: () -> Unit) {
   val phase = remember { Animatable(0f) }
-  val scale = LocalFluidMotionPolicy.current.durationScale
+  val scale = LocalFluidMotionPolicy.current.specScale
   LaunchedEffect(phase) {
     phase.animateTo(GlassContentDefaults.ExitEnd,
       tween((GlassContentDefaults.DurationMs * GlassContentDefaults.ExitEnd * scale).roundToInt(), easing = LinearEasing))
@@ -2173,7 +2197,7 @@ private fun FluidToolbarPrincipalSearch(
     keyboard?.hide()
     toggle(false)
   }
-  BackHandler(enabled = active) { close() }
+  FluidBackHandler(enabled = active) { close() }
 
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   val expansion = animateFloatAsState(

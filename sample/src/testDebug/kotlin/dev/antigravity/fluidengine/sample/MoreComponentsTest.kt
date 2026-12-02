@@ -115,9 +115,10 @@ private class MoreHaptics : FluidHaptics {
  * dice e' com'e' il vetro (gli host dei test non hanno fondale): la goccia dell'elemento sollevato e quella della
  * maniglia si guardano in mano.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h800dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h800dp-xhdpi")
 class MoreComponentsTest {
 
   @get:Rule

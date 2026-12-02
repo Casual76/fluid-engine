@@ -66,9 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  * capsula. E la ripresa dopo la ricreazione con l'esecutore che si salva da sé. Non prova come si vede: i fotogrammi
  * sono di `FluidActionFramesTest`, le catture di `FluidActionCaptureTest`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidActionButtonUiTest {
 
   @get:Rule

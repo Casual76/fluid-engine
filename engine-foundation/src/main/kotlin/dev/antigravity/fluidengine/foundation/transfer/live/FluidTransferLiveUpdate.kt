@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.foundation.transfer.live
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.live.FluidLiveAction
 import dev.antigravity.fluidengine.foundation.live.FluidLiveKind
 import dev.antigravity.fluidengine.foundation.live.FluidLiveOutcome
@@ -20,12 +21,13 @@ const val FluidTransferLiveUpdateId: String = "transfers"
  * parole sono quelle di [TransferNotificationPhrases.text].
  *
  * @param controls i comandi da chiamare quando si tocca «Pausa» o «Annulla».
- * @param phrases le parole della notifica, di serie italiane.
+ * @param phrases le parole della notifica. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]):
+ *   italiano su un telefono in italiano, inglese altrimenti.
  * @param open l’indirizzo dell’app da aprire al tocco della notifica.
  */
 fun FluidTransferOverview.toLiveUpdate(
   controls: FluidTransferControls,
-  phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
   open: String? = null,
 ): FluidLiveUpdate {
   val item = running ?: active.firstOrNull() ?: attention.firstOrNull()
@@ -62,12 +64,13 @@ fun FluidTransferOverview.toLiveUpdate(
  * lo dice la pagina). Pura.
  *
  * F8.36: un'operazione si nomina («Estrazione completata: Vacanze.zip», non «Vacanze.zip scaricato»), e un esito da
- * controllare ([FluidTransferState.Review]) finito nel giro non passa per riuscito: «Da controllare: Foto».
+ * controllare ([FluidTransferState.Review]) finito nel giro non passa per riuscito: «Da controllare: Foto». Di serie
+ * (F8.53) le parole della lingua del processo ([FluidLanguage.current]).
  */
 fun fluidTransferOutcome(
   overview: FluidTransferOverview,
   sinceMillis: Long,
-  phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
 ): FluidLiveOutcome {
   val ended = overview.items.filter { (it.finishedAtMillis ?: Long.MIN_VALUE) >= sinceMillis }
   val failed = ended.firstOrNull { it.state == FluidTransferState.Failed }

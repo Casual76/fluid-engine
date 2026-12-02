@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ai.orchestrator.AssistantState
+import dev.antigravity.fluidengine.aiui.aria.AriaPearlPalette
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import kotlin.math.PI
@@ -155,6 +156,23 @@ data class FluidHaloColours(val accent: Color, val secondary: Color, val tertiar
     /** Primario, secondario, terziario ed errore del tema corrente. */
     @Composable
     fun fromTheme(): FluidHaloColours = MaterialTheme.colorScheme.let { FluidHaloColours(it.primary, it.secondary, it.tertiary, it.error) }
+
+    /**
+     * F8.68 · I colori di Aria, quelli della Perla (Aurora, la scelta di Alessio del 29 novembre 2026): il blu `#3457FF`,
+     * il viola `#8B5CFF`, il filo d'acqua `#3FD9F2`, e il rosso del primo tono d'errore della Perla `#D93A4A`. Uguali in
+     * ogni app e in chiaro e in scuro: un alone accanto alla Perla (la barra della dettatura di una tastiera, K-07.7) le
+     * somiglia, invece di prendere i colori del tema. Si leggono dalla Perla stessa: se lei cambia, cambia anche l'alone.
+     */
+    fun aurora(): FluidHaloColours {
+      val tones = AriaPearlPalette.Aurora
+      val failure = AriaPearlPalette.Error
+      return FluidHaloColours(
+        accent = Color(tones[0], tones[1], tones[2]),
+        secondary = Color(tones[3], tones[4], tones[5]),
+        tertiary = Color(tones[6], tones[7], tones[8]),
+        error = Color(failure[0], failure[1], failure[2]),
+      )
+    }
   }
 }
 
@@ -191,9 +209,13 @@ class FluidHaloClock {
 @Composable
 fun rememberFluidHaloClock(running: Boolean, speed: Float, target: () -> Float, economy: Boolean = false): FluidHaloClock {
   val clock = remember { FluidHaloClock() }
-  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val motion = LocalFluidMotionPolicy.current
+  val reducedMotion = motion.reducedMotion
   val currentSpeed by rememberUpdatedState(speed)
   val currentTarget by rememberUpdatedState(target)
+  // F8.48 (M-55): il tempo delle macchie segue la scala delle animazioni (a 0,5 vanno al doppio). L'ampiezza no: risponde
+  // alla voce, e la voce ha il suo tempo.
+  val timeScale by rememberUpdatedState(motion.durationScale.takeIf { it > 0f } ?: 1f)
   LaunchedEffect(running, economy, reducedMotion) {
     if (reducedMotion) {
       // Niente moto: il tempo resta dov'e', l'ampiezza salta al bersaglio (e lo segue se cambia).
@@ -211,7 +233,7 @@ fun rememberFluidHaloClock(running: Boolean, speed: Float, target: () -> Float, 
         if (last != 0L) {
           // Il tetto al dt: tornando dal background il primo fotogramma non teletrasporta le macchie.
           val dt = ((now - last) / 1_000_000_000f).coerceAtMost(MaxFrameDt)
-          clock.time += dt * currentSpeed
+          clock.time += dt * currentSpeed / timeScale
           val goal = if (running) currentTarget().coerceIn(0f, 1f) else 0f
           clock.amplitude = haloApproach(clock.amplitude, goal, dt)
         }

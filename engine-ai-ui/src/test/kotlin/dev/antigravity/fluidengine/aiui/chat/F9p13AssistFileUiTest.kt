@@ -108,7 +108,8 @@ class F9p13AssistFileUiTest {
     assertEquals("Contratto affitto.pdf · size unknown", en[0])
     assertEquals("Aria reads the text of the file, pages 41–80 of 120, up to 120,000 characters.", en[1])
     assertTrue(en[2].endsWith("it's free."))
-    val photo = fluidAssistFileLines(FluidAssistFileFacts("foto.jpg", 300 * 1024L, original = true, photo = true, keepDays = 7))
+    // F8.53: le parole italiane passate apposta (di serie le righe seguono la lingua del processo).
+    val photo = fluidAssistFileLines(FluidAssistFileFacts("foto.jpg", 300 * 1024L, original = true, photo = true, keepDays = 7), FluidAssistFileStrings())
     assertEquals("foto.jpg · 300 KB", photo[0])
     assertEquals("Aria guarda la foto.", photo[1])
     assertTrue(photo[4].contains("7 giorni"))

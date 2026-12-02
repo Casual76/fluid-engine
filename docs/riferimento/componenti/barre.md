@@ -424,11 +424,27 @@ FluidFloatingTabBar(
 }
 ```
 
-### Tre pose e un campo
+### Tre pose e il movimento della 3.x
 
-La barra ha tre pose: aperta, ripiegata e ricerca attiva. Col materiale Liquid e il pannello di serie (da Android 13)
-**gruppo, tondo e lettore sono tre vetri dello stesso piano**, con lo stesso riferimento al fondale: il piano misura solo
-la posa d'arrivo e li porta ciascuno con la sua sagoma, la sua luce e la sua ombra, senza ricatture durante il cambio.
+La barra ha tre pose: aperta, ripiegata e ricerca attiva. **Dalla F8.58 si passa dall'una all'altra come nella 3.x**
+(Alessio sul Tab S9 il 1/12: «la vecchia pillola, quella dell'engine 3.x, andava sempre»; restano le icone e il vetro
+nuovi): le due barre si incrociano in dissolvenza (`FluidMotion.FoldCrossFade`), la scheda scelta, il tondo e la banda
+viaggiano come elementi condivisi, l'impulso gommoso (`GooeyPulse`, 12 dp di picco) le fonde e le stacca, e la bolla
+entra con la barra che si apre (`PuckEnter`, da 0,82, lunga quanto la piega, `GooeyMillis` 300 ms). **I tasti entrano
+senza la sfocatura lunga del piano**, con la loro entrata di sempre (`TabEnter*`: invisibili fino a 75 ms, la sfocatura
+finisce a 120 ms quando sono piene). I pannelli sono il vetro nuovo, **uno per pannello** (la riga, il tondo, la banda, e
+nella dissolvenza le due righe), che seguono il lato misurato da una sonda sola sulla barra (F2.3b, la barra che gira); la
+bolla è quella nuova (`LiquidPuck`). Fino alla F8.58 il ramo senza piano metteva un vetro solo su tutti i pannelli: col
+materiale nuovo la sua luce si registrava una volta per pannello in ogni fotogramma di moto, con la misura dell'ultimo.
+L'ombra di un pannello è quella della barra, fuori dal ritaglio; la superficie non ne fa una sua: cadrebbe dentro il
+ritaglio, invisibile, e nella piega cambierebbe forma insieme a quella della barra, con una maschera d'ombra nuova a ogni
+fotogramma. Vale per `FluidFloatingTabBar`, e quindi per `FluidTabBar`,
+`FluidFoldingTabBar` e la pillola di `FluidAdaptiveNavigation`.
+
+**Il piano della F4B.3, fino alla R16.** Col materiale Liquid e il pannello di serie gruppo, tondo e lettore erano tre vetri
+dello stesso piano, e le pose erano viaggi del piano; sul Tab S9 Alessio vedeva l'apertura «un po' robotica» e i tasti
+entrare sfocati. Il piano resta solo per la pillola guidata da un pager (`FluidSegmentedPager`, che non si ripiega mai: lì
+niente cambia). Questo era il suo movimento:
 
 - **La piega** (234 ms, `FluidMotion.FloatingTabFold`, dalla piega di Musica): il gruppo si stringe nel tondo a sinistra;
   l'inchiostro in volo (glifi e titoli) resta composto anche a riposo, invisibile, così la partenza e l'arrivo non lo
@@ -444,9 +460,8 @@ la posa d'arrivo e li porta ciascuno con la sua sagoma, la sua luce e la sua omb
 - **La ricerca** (133 ms, `FluidMotion.TabBarSearch`, dalla ricerca di Foto): il gruppo si raccoglie nel tondo della
   scheda corrente mentre il tondo della ricerca si allunga nel campo. La pagina e la tastiera sono dell'app; per la
   pagina che sbianca c'è `FluidMotion.FloatingTabSearchPage`.
-- Con un pannello disegnato dall'app (`tabBarContentModifier`) o col materiale Classic resta la piega di prima, a elementi
-  condivisi con l'impulso gommoso da 12 dp. Per confrontare le due pieghe sulla stessa build c'è il tag diagnostico
-  `log.tag.FluidTabBarGooey=DEBUG`, letto alla composizione della barra.
+- Dalla F8.58 la piega della 3.x vale sempre, anche col pannello di serie e il materiale Liquid. Il tag diagnostico
+  `log.tag.FluidTabBarGooey=DEBUG` toglie il piano anche alla pillola del pager.
 
 ### Quando si ripiega
 
@@ -479,31 +494,28 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
 
 - Le schede sono larghe uguali; `TabWidth` 88 dp è un **tetto**: su un telefono stretto `fittedTabWidth` divide lo spazio
   che resta dopo il tondo. L'etichetta è una riga (11 sp, `labelMedium`) che si scala fino a 0,75 prima di tagliarsi.
-- **La bolla** è trascinabile: si assesta sulla scheda più vicina e naviga solo dopo un vero trascinamento; tira fino a
-  4 dp nel verso del dito e rientra con una molla sottosmorzata (0,5), la gelatina di slider e interruttore. **Al tocco di
-  una scheda l'app riceve la scelta nel fotogramma del tocco, la pagina nuova si costruisce lì (nascosta), e la bolla
-  viaggia**: parte dopo `FluidMotion.TabPuckPageFrames` fotogrammi (2, 17 ms a 120 Hz), quelli che portano la pagina nuova
-  e il suo fondale alla barra, così il suo viaggio si vede tutto anche alla prima visita di una pagina che si costruisce
-  da zero (4.0, M5). Fino a M5 la pagina aspettava 160 ms (`TabPuckLeadMillis`, ora `@Deprecated`) e il suo fotogramma
-  più caro cadeva sull'arrivo: la bolla ne saltava la fine. Le pagine delle schede vanno tenute vive (`FluidTabPages`,
-  [pagine.md](pagine.md); [../regole.md](../regole.md)).
-- **Il tempo del tocco è quello di Apple Music** (M5c, iOS 26, la ripresa di MacStories a 60 Hz, `tab_switch` f620–f637):
-  dalla partenza la lente si gonfia in 67 ms, arriva sulla scheda e **resta piena fino a 180 ms**
-  (`FluidMotion.TabSwitchHoldMillis`), poi si sgonfia in 70 ms **mentre la pagina si dissolve** in 90 ms
-  (`TabSwitchDissolveMillis`, curva `TabSwitchDissolve`, `1 − (1 − t)³`: passa per i fotogrammi di Apple entro 0,03),
-  tutto a riposo a ~270 ms. Fino a M5c la lente era piena solo fra 100 e 133 ms, a riposo a 217, e la pagina cambiava in
-  un fotogramma: sul Tab S9 (R13) Alessio vedeva «l'animazione sempre così veloce, gli ultimi fotogrammi persi, e la
-  pagina che cambia senza animazione». Col vetro nuovo la lente e la riga nascosta che lei guarda si compongono **nel
-  fotogramma del tocco** (già il caro, e la bolla lo aspetta) ed escono dopo la dissolvenza: prima si componevano sul primo
-  fotogramma della bolla e uscivano sull'ultimo, i due bordi del movimento.
-- **Il vetro della barra al cambio di scheda** (M5b) rifrange la pagina nuova insieme alla pagina: i tre vetri del piano
-  prendono il fondale della barra come fondale del punto, e il vetro a riposo cambia fondale nella stessa composizione in
-  cui la barra lo riceve (prima aspettava il passo dopo del piano). Il campo della barra non si rifà più quando cambia il
-  fondale (lo tiene in uno stato): la barra non si ricompone tutta nel fotogramma dopo il tocco. Con `FluidTabPages`, per
-  tutta la dissolvenza (M5c) la barra rifrange le due pagine come stanno sullo schermo (la registrazione del contenitore
-  delle pagine, `setTransitionBackdrop`); col movimento ridotto la pagina di prima resta a vista per il fotogramma della
-  consegna, quello in cui la shell porta il fondale nuovo alla barra (vedi [pagine.md](pagine.md)). Fino a M5b, a ogni
-  cambio, due fotogrammi col vetro della pagina vecchia sotto la pagina già nuova (Tab S9, 48 cambi su 48).
+- **La bolla** è trascinabile (3.x): il dito la prende **sulla bolla** e lei lo segue 1:1, con un tick per ogni scheda
+  attraversata; tira la barra fino a 4 dp nel verso del dito e rientra con una molla sottosmorzata (0,5), la gelatina di
+  slider e interruttore. **Al rilascio** si assesta sulla scheda più vicina, l'app riceve la scelta subito e la pagina
+  cambia in un fotogramma; senza un vero trascinamento non naviga. Dalla F4B.3 alla R16 (col piano) la si prendeva anche
+  tenendo premuta un'altra scheda, e la molla era critica.
+- **Al tocco di una scheda** (3.x): la bolla fa il viaggio premuto (`animateToValue`: si preme, attraversa, si posa, come
+  se un dito l'avesse trascinata) e **la pagina la aspetta**: l'app riceve la scelta `FluidMotion.TabPuckLeadMillis` (160 ms)
+  dopo il tocco, mentre la bolla si posa. Il viaggio va su fotogrammi leggeri e la pagina si costruisce mentre arriva.
+  Le pagine delle schede vanno tenute vive (`FluidTabPages`, [pagine.md](pagine.md); [../regole.md](../regole.md)).
+  **Dalla M5 alla R16** l'app riceveva la scelta nel fotogramma del tocco e la bolla partiva dopo `TabPuckPageFrames`
+  fotogrammi; dalla M5c (Apple Music su iOS 26) la lente restava piena fino a 180 ms (`TabSwitchHoldMillis`) e la pagina
+  si dissolveva in 90 ms (`TabSwitchDissolveMillis`). Sul Tab S9 il 1/12 Alessio sentiva «il lag finale» e gli mancavano
+  «interi frame» al rilascio, e col cambio veloce il bench cadeva (sotto). Quei tempi restano solo alla pillola del pager.
+- **Il vetro della barra al cambio di scheda** rifrange la pagina nuova insieme alla pagina: con `FluidTabPages` la pagina
+  di prima resta a vista per il fotogramma della consegna, quello in cui la shell porta il fondale nuovo alla barra (M5b,
+  vedi [pagine.md](pagine.md)). Fino a M5b, a ogni cambio, due fotogrammi col vetro della pagina vecchia sotto la pagina
+  già nuova (Tab S9, 48 cambi su 48). **Il crash della R16**: dalla M5c alla R16, per tutta la dissolvenza, il fondale
+  della chrome era la registrazione del contenitore delle pagine (`setTransitionBackdrop`); un vetro **dentro** una
+  pagina che rifrange il fondale della chrome (i tasti flottanti di «Materiale» nella galleria) disegnava così la
+  registrazione che conteneva lui stesso, un giro chiuso di RenderNode, e il RenderThread finiva lo stack (SIGSEGV, sei
+  volte in dieci minuti). Dalla F8.58 `FluidTabPages` non si registra più, e un vetro dentro un fondale che lo contiene
+  non lo disegna (`LayerBackdrop.sourceFor`).
 - **La barra in alto al cambio di scheda** (F8.50, richiesta M-58 di Pampa Mail): con le schede in `FluidTabPages` dentro
   la radice di un `FluidNavHost` la barra in alto la disegna l'host, ed è quella della scheda scelta: titolo grande,
   titolo agganciato e tasti, anche con tutte le schede vive, dal fotogramma del tocco per una scheda già composta e dal
@@ -512,8 +524,9 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
-- **Premuta, la bolla Liquid diventa lente**: la sua scala segue la pressione ottica (×78/56 della cella, circa +39%
-  della larghezza, formata a 133–167 ms) e al rilascio torna in circa 80 ms. Dalla 4.0 (M5) premuta è la **lente
+- **Premuta, la bolla Liquid diventa lente**: cresce a ×78/56 della cella (circa +39% della larghezza) con le molle della
+  goccia (`DropScaleX`, `DropScaleY`, come nella 3.x; dalla F4B.3 alla R16 seguiva la curva della lente, `tabLensScale`,
+  che resta alla pillola del pager), e si schiaccia col segno della velocità. Dalla 4.0 (M5) premuta è la **lente
   limpida dell'engine 3**, sopra il vetro di riposo che resta quello nuovo: **senza una sfocatura sua** guarda la barra
   (la riga nascosta dell'engine 3: la pagina col materiale della barra e le icone tinte) e, oltre il bordo della barra,
   la pagina; la piega ai bordi (10 e 12 dp alla pressione piena, `lens` di Kyant), con le frange della dispersione, il
@@ -539,6 +552,13 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   `key` non va passata come `selectedTabKey`, il nome sta nella `contentDescription` dell'icona. Di serie
   (`FluidStandaloneAnchor.FollowsBar`) segue la barra: aperta sta nel gruppo centrato, ripiegata si stringe accanto alla
   scheda verso `foldAlignment` e passa da 62 a 52 dp.
+- **La scheda ripiegata per TalkBack** (4.0, F8.48, richiesta M-61 di Pampa Mail): ripiegata la barra mostra solo l'icona
+  della scheda scelta, e l'icona di una scheda è muta (il nome è il `title`). Il titolo resta composto sopra la scheda
+  senza disegnarsi: la scheda si legge col suo nome e come scelta, come nella pillola aperta, e il tocco riapre la
+  pillola (e chiama `onClick` della scheda, come sempre). Fino alla F8.48 era un nodo che si tocca senza nome, e
+  `agent-device` mostrava solo «Scrivi». Con la pillola aperta niente cambia.
+- **Sotto un menu o un modale** la barra si toglie dall'albero dell'accessibilità da sola (F8.48, M-56): vedi
+  «Il fuoco, il back, la semantica» in [menu-modali.md](menu-modali.md).
 - **Il tasto azione fermo** (4.0, F8.39, richiesta M-04 di Pampa Mail): `standaloneTab(key = …, icon = …, anchor =
   FluidStandaloneAnchor.PinnedEnd, onClick = …)`. Il tasto sta al **bordo finale** della barra (a sinistra da destra a
   sinistra), **62 dp** (l'altezza della barra aperta), e **non si muove** quando la barra si ripiega: stesso rettangolo,
@@ -579,7 +599,7 @@ nuovo `puckColor` non specificato non lava la bolla; scritto dall'app diventa un
   cambiarne la misura; **solo a barra aperta**, e TalkBack lo dice una volta sul nodo della scheda («Chat, novità»). Nella
   DSL è l'overload `tab(key, title, icon, badge, onClick)`: la firma della 3.0 resta identica.
 - **Movimento ridotto**: la piega è un cambio in un fotogramma, la bolla arriva al suo posto senza viaggiare e la pagina
-  non aspetta né si dissolve; restano il dito che trascina la bolla e il suo schiacciamento.
+  non la aspetta (l'app riceve la scelta nel fotogramma del tocco); resta il dito che trascina la bolla.
 
 **Trappole.** La connessione va sull'antenato delle pagine. Una pagina che cambia senza passare dall'host e senza cambiare
 `selectedTabKey` può lasciare `scrolling` alzato: `settle()`. `FluidTabBarDefaults.ContentInset` (80) non è quello della
@@ -804,6 +824,18 @@ antenati, presa in fase di misura, giusta dal primo fotogramma. Gli altri inset 
 lati) restano dell'app. Prima il rail saliva sotto l'ora (la posta sul Tab S9, riprese di F6B.12). Lo prova
 `FluidAdaptiveStatusBarTest` (sample).
 
+**La riga dei tasti con la ricerca nella barra** (F8.62, richiesta E-47 di Pampa Archive). Quando una `FluidScreen` ha la
+ricerca nella barra in alto (`toolbar { title(); action(…); search(…) }` su tablet, o `FluidSearchPlacement.TopBar`), la
+riga in alto (la freccia, «•••», il campo) la disegna il piano della ricerca, non la barra. Quel piano contava solo la
+barra di stato non ancora consumata: dentro la navigazione adattiva, che la consuma per la sua colonna e poi rimette la
+pagina a finestra intera, valeva zero, e sul Tab S9 col rail la freccia copriva l'ora (nella tab bar in alto la riga
+sarebbe finita sopra la capsula). Ora il piano comincia dove comincia la riga della barra: barra di stato, fascia della
+tab bar in alto e, nel visore, il minimo della sua tavola. Vale in tutte le forme, con o senza azioni, nella schermata da
+sola e nell'host delle pagine (`FluidNavHost`, `FluidPageHost`); le app non toccano gli inset. Lo prova
+`F8p62StatusBarToolbarTest` (sample): rail, tab bar in alto e telefono, con e senza host e azioni, la riga con la
+ricerca sta dove sta quella senza ricerca (6 casi su 7 rossi sulla base; il telefono con la ricerca in basso, di serie,
+era già giusto e resta come controllo).
+
 **Lo sfondo dietro la colonna** (F6B.12, scelta di Alessio del 22 novembre 2026: «di serie nell'engine»). Dove la
 navigazione toglie spazio alla pagina, cioè la colonna del rail e della barra laterale, per tutta l'altezza e quindi anche
 sotto l'ora, `FluidAdaptiveNavigation` mette da sé lo sfondo del tema (`MaterialTheme.colorScheme.background`, lo stesso
@@ -886,8 +918,8 @@ Codice nuovo usa `FluidFloatingTabBar` con la sua connessione.
 | `FluidFloatingTabBarDefaults` | `TabWidth` 88 (tetto), `OpenHeight` 62 (pavimento: col testo al 130% cresce), `FoldedHeight` 52, `FoldedSoloHeight` 64, `Spacing` 8, `BottomMargin` 16, `HorizontalMargin` 14, `ContentInset` 78, `contentInsetWithAccessory(h)` = 78 + h + 8 |
 | `FluidFloatingTabBarGlass` | `blurRadius` 2,5 (base o finale, vedi sopra), `puckOpacity` 0,26 |
 | connessione | `scrollThreshold` 50, `expandThreshold` 8, `inlineBehavior` `OnScrollDown` |
-| tempi (`FluidMotion`) | `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `FloatingTabSearchPage`, `TabPuckPageFrames` 2 (`TabPuckLeadMillis` 160 `@Deprecated`), `TabSwitchHoldMillis` 180, `TabSwitchDissolveMillis` 90, `TabSwitchDissolve` (M5c), `TabTugReturn`; la piega di prima: `GooeyMillis` 300, `GooeyPulse` 12 |
-| bolla | premuta ×78/56 della cella, icona ×1,12; lente limpida 10/12 dp, piena a metà pressione; inchiostro ≥ 3:1; rientro 0,076 H |
+| tempi (`FluidMotion`) | la tab bar (3.x, dalla F8.58): `TabPuckLeadMillis` 160 (la pagina aspetta la bolla), `FoldCrossFade`, `GooeyMillis` 300, `GooeyPulse` 12, `PuckEnter`, `TabTugReturn`; la pillola del pager: `FloatingTabFold` 234 ms, `TabBarSearch` 133 ms, `TabBarPlayer`, `TabPuckPageFrames` 2, `TabSwitchHoldMillis` 180; `TabSwitchDissolveMillis` 90 e `TabSwitchDissolve` `@Deprecated` (nessuno li usa); `FloatingTabSearchPage` per la pagina della ricerca |
+| bolla | premuta ×78/56 della cella, icona ×1,12; lente limpida 10/12 dp, piena a metà pressione; inchiostro ≥ 3:1; rientro 4 dp (0,076 H col piano, solo nel pager) |
 | scheda prominente | tondo 1,00 H, varco 0,115 H; gruppo di tre 5,23 H su una tela larga |
 | `FluidFloatingCapsuleDefaults` | `Height` 62, `ActionSize` 48, `Spacing` 4, `ContentPadding` 6 e 7, `MaxWidth` 560 |
 | ricerca dichiarata | lente 46, campo 40 (riga del tocco 48), velo 40% nero o 16% bianco secondo l'inchiostro |
@@ -902,10 +934,10 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
 
 | traccia | Apple | lettura |
 |---|---|---|
-| `tabbar-piega` | Musica, WWDC25 284 f5414 | stesse fasi alle stesse ore: gruppo nel tondo a 67–100 ms, lettore in linea a 200–234 |
+| `tabbar-piega` | Musica, WWDC25 284 f5414 | (il piano, fino alla R16) stesse fasi alle stesse ore: gruppo nel tondo a 67–100 ms, lettore in linea a 200–234. Dalla F8.58 la piega è quella della 3.x, a dissolvenza |
 | `tabbar-ricerca` | Foto, 284 f30302 | il gruppo si raccoglie e il campo si allunga in 133 ms come in Apple; la salita con la tastiera è dell'app |
 | `ricerca-apre` | Salute, WWDC25 256 f7320 | la lente arriva a sinistra ~33 ms prima, il testo è leggibile a ~233 ms come in Apple; i vicini vanno in «Altro» e non nel tondo della scheda |
-| `bolla-pressione`, `bolla-cambio` | Musica iOS 26, registrazione a 60 Hz (R1 T2) | lente formata a 133–167 ms e rientro in ~80 ms come in Apple; nel cambio la bolla arriva un fotogramma prima |
+| `bolla-pressione`, `bolla-cambio` | Musica iOS 26, registrazione a 60 Hz (R1 T2) | (fino alla R16, e nella pillola del pager) lente formata a 133–167 ms e rientro in ~80 ms come in Apple; nel cambio la bolla arriva un fotogramma prima. Dalla F8.58 la tab bar ha il viaggio premuto della 3.x |
 | `tabbar-in-barra-laterale`, `barra-laterale-in-tabbar` | Musica per iPad, WWDC25 208 | le due tratte nei due versi entro un fotogramma |
 | `capsula-cambia` | Foto, WWDC25 219 f8551 | il gruppo si stringe e il più va col suo vetro: +0,154 H a 300 ms contro +0,162 di Apple, di nuovo al posto a ~480 ms (Apple ~490), fase per fase entro 0,015 H |
 
@@ -946,11 +978,19 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   la barra; una pagina con `FluidAdaptiveNavigationFullScreen { }` copre anche con i visori spenti. Con `F8P57_TAVOLE`
   salva la tavola dei fotogrammi dell'entrata e dell'uscita.
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.
-- M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: il tocco cambia la pagina nel fotogramma
-  del tocco (prima 160 ms dopo), la bolla premuta e trascinata col vetro nuovo e con quello di prima (le frange della
-  dispersione contate nei pixel), la piega col vetro di prima. `M5FoldTraceTest`: la piega col vetro nuovo senza
-  disegno (il palco a più lastre non compila al PC): viaggi, ripartenze, arrivi e tasti fotogramma per fotogramma.
-  `M5TabPagesTest`, `M5GalleryTabsTest`: le pagine delle schede vive, nascoste e fuori dall'albero, il passo laterale.
+- F8.58 (sample): `F8p58PillTest`, col vetro vero, fotogramma per fotogramma nella shell di un'app: al tocco l'app riceve
+  la scelta 160 ms dopo e la pagina cambia in un fotogramma col vetro che la segue; trascinata, la pagina cambia solo al
+  rilascio, in un fotogramma; la piega e la riapertura in più fotogrammi senza viaggi del piano; nessun vetro di una
+  pagina rifrange mai una registrazione che lo contiene, anche coi tocchi veloci (rossa sulla base `1fc4ca7`); i tempi
+  dei fotogrammi nella galleria vera. `F8p58SelfReadGuardTest`: un vetro dentro un fondale che lo registra non lo
+  disegna, uno fuori sì, e la scena del foglio si legge anche da dentro.
+- M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: al tocco la pagina aspetta la bolla
+  (160 ms, dalla F8.58; dalla M5 alla R16 cambiava nel fotogramma del tocco), la bolla premuta e trascinata col vetro
+  nuovo e con quello di prima (le frange della dispersione contate nei pixel), la piega col vetro di prima.
+  `M5FoldTraceTest`: la piega senza disegno: viaggi, ripartenze, arrivi e tasti fotogramma per fotogramma (dalla F8.58
+  nessun viaggio). `M5bTabSwitchGlassTest`: il vetro della barra mostra la pagina nuova insieme alla pagina, di serie,
+  col movimento ridotto e nel passo laterale. `M5TabPagesTest`, `M5GalleryTabsTest`: le pagine delle schede vive,
+  nascoste e fuori dall'albero, il passo laterale.
 - `F8p50TabPagesBarTest` (sample, F8.50): le schede in `FluidTabPages` nella radice di un `FluidNavHost`, fotogramma per
   fotogramma: con tutte le schede vive, avanti e indietro fra tre, il titolo e i tasti della barra in alto sono sempre
   quelli della scheda in vista, dal fotogramma del cambio; lo stesso con una scheda sola viva (il ripiego di Pampa Mail);
@@ -963,8 +1003,9 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
 
 Sotto `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 
-- `FluidFloatingTabBar.kt`: le due forme, `FluidTabRole`, `FluidTabSearchActivation`, la connessione, i tre vetri del
-  piano, la bolla, i `Defaults` (vendored, a quattro spazi). `FluidGooey.kt`: la piega di prima.
+- `FluidFloatingTabBar.kt`: le due forme, `FluidTabRole`, `FluidTabSearchActivation`, la connessione, la bolla, i tre
+  vetri del piano (solo per la pillola del pager), i `Defaults` (vendored, a quattro spazi). `FluidGooey.kt`: l'impulso
+  gommoso della piega della 3.x.
 - `FluidFloatingCapsule.kt`: capsula, azione, `fluidCapsuleInsets`. `toolbar/FluidBottomBar.kt`: la sede in basso.
 - `FluidSearch.kt`: `FluidSearchSpec` e le sue enumerazioni. `toolbar/FluidToolbarSearch.kt`: le sedi, il viaggio, la
   tastiera. `FluidSearchField.kt`: il campo.

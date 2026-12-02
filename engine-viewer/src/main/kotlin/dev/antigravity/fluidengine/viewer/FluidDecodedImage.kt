@@ -107,9 +107,16 @@ class FluidDecodedImage private constructor(
    * il disegno di [Body].
    */
   fun content(contentDescription: String? = null): FluidViewerContent.Image {
-    val drawable = animation ?: return FluidViewerContent.Image(aspectRatio) { Body(contentDescription, Modifier.fillMaxSize()) }
-    return fluidAnimatedImage(drawable, contentDescription, aspectRatio = aspectRatio)
+    val drawable = animation ?: return FluidViewerContent.Image(aspectRatio, transparent) { Body(contentDescription, Modifier.fillMaxSize()) }
+    return fluidAnimatedImage(drawable, contentDescription, aspectRatio = aspectRatio, transparent = transparent)
   }
+
+  /**
+   * F8.61 · Vero se l'immagine ha il canale alfa (un PNG con la trasparenza, una WebP o una GIF): il visore le mette
+   * dietro la scacchiera chiara. Una foto JPEG no. Un'animazione conta come trasparente (GIF e WebP animate lo sono
+   * spesso, e dietro un fotogramma pieno la scacchiera non si vede).
+   */
+  val transparent: Boolean get() = bitmap?.hasAlpha ?: true
 
   /** Disegna l'immagine adattata al posto che ha; se è animata la fa partire (salvo il movimento ridotto). */
   @Composable

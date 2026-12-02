@@ -400,6 +400,16 @@ scuro, periodi diversi per macchia (curve di Lissajous: mai in sincrono), il col
 `Failed` -> `ERROR`; il resto (`Idle`, `HeardNothing`, `Cancelled`) -> `IDLE`. `FluidHaloColours.cycle(mood)` da' sei voci per umore
 (`colours[i % 6]`); le alpha parziali (0,8, 0,9) rendono alcune macchie piu' deboli: un alone tutto uguale sembra stampato.
 
+**I colori di Aria** (F8.68, K-07.7 della Fluid Keyboard). `FluidHaloColours.fromTheme()` prende i colori del tema (con
+quelli di serie, verde acqua); un alone che sta **accanto alla Perla** (la barra della dettatura di una tastiera) usa
+`FluidHaloColours.aurora()`: il blu `#3457FF`, il viola `#8B5CFF`, il filo d'acqua `#3FD9F2` della Perla
+([ai-ui-perla.md](ai-ui-perla.md)) e il suo rosso d'errore `#D93A4A`, letti dalla Perla stessa. Sono gli stessi in ogni app
+e in chiaro e in scuro: l'alone somiglia alla Perla invece che all'app.
+
+```kotlin
+FluidHaloField(mood = mood, level = { mic.level }, spec = FluidHaloFieldSpec(blendMode = haloBlendForTheme()), colours = FluidHaloColours.aurora())
+```
+
 ## L'aptica di stato: `FluidAssistantHapticTracker`
 
 L'assistente e' la parte dell'app che si usa senza guardarla: si sente sotto il dito. Il conto e' una **macchina a stati

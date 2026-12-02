@@ -25,6 +25,7 @@ Prima di ogni ricetta: **dove sei?** Dentro `engine/` di un'app non stai lavoran
 12. [Un modulo nuovo dell'engine](#un-modulo-nuovo-dellengine)
 13. [Tagliare una release e aggiornare le app](#tagliare-una-release-e-aggiornare-le-app)
 14. [Giudicare un'animazione di vetro](#giudicare-unanimazione-di-vetro)
+15. [Ospitare l'engine in un servizio (tastiera, overlay)](#ospitare-lengine-in-un-servizio-tastiera-overlay)
 
 ---
 
@@ -91,8 +92,8 @@ Dettagli, override per app, kill switch: `config-remota.md` e `moduli/config.md`
    tag.
 3. Dipendenza: `implementation project(':engine-ui')` (e gli altri solo se servono davvero).
 4. Tema: `FluidTheme(settings = …, brand = AccentPreset(…)) { … }` alla radice.
-   Subito dentro, **`FluidMotionPolicyProvider { … }`**: `FluidTheme` non lo installa (verificato nel codice 3.0.4), e senza
-   di lui il movimento decorativo dell'engine ignora la scala di animazione di sistema a zero (`componenti/movimento.md`).
+   Dalla 4.0 `FluidTheme` segue da sé la scala di animazione di sistema, lo zero e (F8.48) le scale intermedie: il
+   `FluidMotionPolicyProvider { … }` subito dentro, che serviva fino alla 3.x, non serve più (`componenti/movimento.md`).
 5. Collegamenti nella `Application` (flag, compatibilità, widget): `templates/EngineBootstrap.kt.txt`.
 6. **Licenza.** Dalla 3.0 l'engine contiene codice GPL-3.0 (LibrePods): un'app che lo include si distribuisce
    sotto GPL-3.0, con i sorgenti a chi riceve l'APK, e la sua pagina «informazioni» chiama
@@ -239,3 +240,41 @@ fondo a `regole.md`: registra con `screenrecord`, estrai i fotogrammi con **`-fp
 rate variabile `fps=30` riordina e duplica), guarda **i primi 5** fotogrammi, e per i difetti di un fotogramma solo
 la misura batte l'occhio (`signalstats,metadata=print`: la luminanza per frame, un lampo è un picco isolato).
 Gli script sono in `tools/qa/` (`strumenti-e-qa.md`).
+
+## Ospitare l'engine in un servizio (tastiera, overlay)
+
+Una tastiera (`InputMethodService`), una finestra sopra le app o un'anteprima non hanno un'Activity: niente
+`OnBackPressedDispatcherOwner`, niente `NavigationEventDispatcherOwner`. Dalla 4.0 (F8.67, K-07.1 della Fluid Keyboard)
+i componenti dell'engine non lo presumono più: usano `FluidBackHandler` e `FluidPredictiveBackHandler`, che senza un
+proprietario **non fanno niente** (lo dice una riga del log di debug, tag `FluidBack`) invece di far cadere l'app. Il menu
+che si trasforma, «Chiedi ad Aria», la ricerca, i fogli e i menu funzionano; il tasto indietro però non li chiude.
+
+1. **Il ciclo di vita e lo stato salvato** si danno sempre alla vista, come in ogni `ComposeView` fuori da un'Activity
+   (`setViewTreeLifecycleOwner`, `setViewTreeViewModelStoreOwner`, `setViewTreeSavedStateRegistryOwner`, sulla
+   DecorView della finestra e sulla `ComposeView`). *Perché*: Compose non parte senza.
+2. **Se l'indietro deve chiudere prima il menu o la superficie**, si dà anche un proprietario del back, legato alla
+   finestra. È quello che fa la Fluid Keyboard:
+
+   ```kotlin
+   val back = object : OnBackPressedDispatcherOwner {
+     override val lifecycle: Lifecycle get() = lifecycleRegistry          // quello del servizio
+     override val onBackPressedDispatcher = OnBackPressedDispatcher {
+       requestHideSelf(0)                                                  // nessun gestore acceso: fa il servizio
+     }
+   }
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+     window?.window?.let { back.onBackPressedDispatcher.setOnBackInvokedDispatcher(it.onBackInvokedDispatcher) }
+   }
+   decor.setViewTreeOnBackPressedDispatcherOwner(back)
+   composeView.setViewTreeOnBackPressedDispatcherOwner(back)
+   ```
+
+   *Perché*: da API 33 il sistema manda l'indietro al `OnBackInvokedDispatcher` della finestra; legato lì, il
+   dispatcher lo passa ai gestori dell'engine (l'ultimo acceso risponde per primo) e, se nessuno lo vuole, al suo
+   ripiego (qui: nascondere la tastiera). Sotto la 33 questo legame non c'è: la Fluid Keyboard l'ha provato da 33 in su,
+   e sotto si comporta come senza proprietario (i componenti funzionano, l'indietro non li chiude).
+3. **Nei componenti dell'app** che possono finire in un servizio, `FluidBackHandler` al posto di `BackHandler`.
+
+Prove: `F8p67NoBackOwnerTest` (sample: «Chiedi ad Aria» e il menu che si trasforma in una finestra senza proprietario
+del back) e `F8p67FluidBackHandlerTest`. Le altre richieste della tastiera (il campo esterno di «Chiedi ad Aria», i
+margini nella finestra della tastiera) sono in `qa/T0/k07.md` del suo repo.

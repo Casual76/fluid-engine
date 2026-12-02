@@ -50,9 +50,10 @@ import org.robolectric.annotation.GraphicsMode
  * tastiera: solo i fogli avevano `imePadding`. Qui la tastiera e' un inserto `ime` mandato alla vista di
  * Compose, come lo manda il sistema.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidPopoverKeyboardTest {
 
   @get:Rule

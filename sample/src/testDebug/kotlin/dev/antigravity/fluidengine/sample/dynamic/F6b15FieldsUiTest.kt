@@ -62,9 +62,10 @@ import org.robolectric.annotation.GraphicsMode
  * - **i gettoni negli altri campi**: il campo sotto il titolo e `FluidSearchField` nella pagina, col viaggio dalla pillola;
  * - **la barra in basso a 28 dp dal bordo dello schermo**, come iOS 26.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F6b15FieldsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -171,10 +172,10 @@ class F6b15FieldsUiTest {
     assertTrue("$width: la prima pillola c'è", pills("Anna").size == 1)
   }
 
-  @Test @Config(qualifiers = "w1205dp-h753dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-xhdpi")
   fun `sul tablet la fila delle pillole sotto il campo in alto non copre l'intestazione`() = checkPillsApartFromHeader("tablet")
 
-  @Test @Config(qualifiers = "w360dp-h780dp-xhdpi")
+  @Test @Config(qualifiers = "it-w360dp-h780dp-xhdpi")
   fun `a 360 dp la fila delle pillole e l'intestazione sono disgiunte`() = checkPillsApartFromHeader("360")
 
   @Test fun `a 412 dp la fila delle pillole e l'intestazione sono disgiunte`() = checkPillsApartFromHeader("412")
@@ -204,16 +205,16 @@ class F6b15FieldsUiTest {
     }
   }
 
-  @Test @Config(qualifiers = "w753dp-h1205dp-xhdpi")
+  @Test @Config(qualifiers = "it-w753dp-h1205dp-xhdpi")
   fun `sul tablet in verticale la prima pillola prende il dito`() = checkFirstPillTakesTheFinger("tablet")
 
   @Test fun `a 412 dp la prima pillola prende il dito`() = checkFirstPillTakesTheFinger("412")
 
-  @Test @Config(qualifiers = "w1205dp-h753dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-xhdpi")
   fun `sul tablet in orizzontale la prima pillola prende il dito`() = checkFirstPillTakesTheFinger("1205")
 
   /** Lo stesso col vetro vero (verdetti degli shader accettati), se Robolectric lo regge: sul Tab S9 c'è lui. */
-  @Test @Config(qualifiers = "w753dp-h1205dp-xhdpi")
+  @Test @Config(qualifiers = "it-w753dp-h1205dp-xhdpi")
   fun `sul tablet in verticale col vetro vero la prima pillola prende il dito`() {
     FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
     try {

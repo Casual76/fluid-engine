@@ -46,9 +46,10 @@ import org.robolectric.annotation.GraphicsMode
  * R1-C · L'editor delle foto (F8.15) nei casi della review R1 (Muse 6 e 10): una seconda bitmap aperta nello stesso posto
  * parte dalla foto com'e', non dalla ricetta della prima; una foto che non si apre ha «Riprova».
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h860dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h860dp-xhdpi")
 class R1cEditorTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

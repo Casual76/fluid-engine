@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.media
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -94,6 +93,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchField
 import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidPermissionSource
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBack
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
@@ -125,6 +125,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.format.FormatStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /** I numeri del selettore (F8.14). */
 object FluidMediaPickerDefaults {
@@ -222,7 +223,7 @@ fun FluidMediaPicker(
   // Dopo la morte del processo l'anteprima non ha piu' la sua lista: si torna alla pagina sotto.
   if (stack.lastOrNull() == PagePreview && preview.feed == null) stack = stack.dropLast(1)
   val back: () -> Unit = { if (stack.size > 1) stack = stack.dropLast(1) else onCancel() }
-  BackHandler(enabled = stack.size <= 1) { onCancel() }
+  FluidBackHandler(enabled = stack.size <= 1) { onCancel() }
 
   val permission = rememberFluidPermission(
     permission = if (FluidMediaKind.Video in state.request.kinds) FluidPermission.PhotosAndVideos else FluidPermission.Photos,
@@ -536,7 +537,8 @@ private fun PickerGrid(
   }
   val version = feed.version
   val sections = remember(feed, version) { listOf(FluidPreviewGridSection("tutto", null, feed.items.toList())) }
-  val locale = LocalConfiguration.current.locales[0]
+  // F8.53: le date (la bolla dello scorrimento, TalkBack) nella Locale delle parole.
+  val locale = fluidFormatLocale()
   val cellPx = with(LocalDensity.current) { 140.dp.roundToPx() }
   val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + bottomRoom
   Box(Modifier.fillMaxSize()) {

@@ -43,6 +43,8 @@ class FluidEnglishStringsTest {
       when (value) {
         is String -> put(name, value)
         is Boolean, is Function<*> -> Unit
+        // F8.53: la Locale dei numeri di `FluidAssistFileStrings` (italiano / inglese), non una parola.
+        is java.util.Locale -> Unit
         is Map<*, *> -> @Suppress("UNCHECKED_CAST") (value as Map<ProviderId, FluidProviderGuide>).forEach { (provider, guide) ->
           put("$name.$provider.tagline", guide.tagline)
           guide.steps.forEachIndexed { index, step -> put("$name.$provider.step$index", step) }

@@ -113,15 +113,26 @@ class LayerBackdrop internal constructor(
      */
     internal fun sourceFor(reader: LayoutCoordinates): LayerBackdrop? {
         if (graphicsLayer.isReleased || !reader.isAttached) return null
-        if (ownCoordinates?.isAttached == true) return pageSourceOrSelf()
+        val own = ownCoordinates
+        if (own?.isAttached == true) {
+            // Fluid Engine addition (4.0.0, F8.58): un vetro che sta dentro il contenuto che questo layer registra non lo
+            // disegna. Lo disegnerebbe dentro la propria registrazione: il RenderNode del layer contiene il vetro, e il vetro
+            // contiene il RenderNode del layer, un giro chiuso che il RenderThread percorre finché lo stack non finisce
+            // (SIGSEGV, «stack pointer is not in a rw map»). Successo nella R16 sul Tab S9: durante la dissolvenza di M5c la
+            // chrome rifrangeva il contenitore di `FluidTabPages`, e i tasti flottanti di una pagina rifrangevano la chrome.
+            // Solo per i layer che registrano il contenuto del loro nodo (`layerBackdrop` col disegno di serie): il materiale
+            // che un pannello pubblica per il vetro che ha dentro registra il fondale del pannello, non i suoi figli, e la
+            // scena del foglio (`rememberSheetScene`) registra la pagina sotto, non la lastra: lì leggere da dentro è la regola.
+            if (onDraw === DefaultOnDraw && isRecordedByLayerBackdropNode() && reader.isWithin(own)) {
+                GlassFrameDiagnostics.event("selfRead", this) { "un vetro dentro la registrazione di questo layer: non disegnata" }
+                return null
+            }
+            return pageSourceOrSelf()
+        }
         val shell = chromeFallback ?: return null
         val pages = shell.ownCoordinates ?: return null
         if (ownerNode != null || !pages.isAttached || shell.graphicsLayer.isReleased) return null
-        var ancestor: LayoutCoordinates? = reader
-        while (ancestor != null) {
-            if (ancestor === pages) return null
-            ancestor = ancestor.parentCoordinates
-        }
+        if (reader.isWithin(pages)) return null
         return shell
     }
 
@@ -329,6 +340,22 @@ internal class ReaderCount {
  * su richiesta solo se qualcuno lo sta guardando. Pura, per poterla provare in un test.
  */
 internal fun exportWanted(onDemand: Boolean, readers: Int): Boolean = !onDemand || readers > 0
+
+/**
+ * Fluid Engine addition (4.0.0, F8.58): se [this] sta dentro [container], cioè se risalendo dai suoi coordinatori si
+ * arriva a quello di [container] (lo stesso compreso). Per un layer registrato da un `layerBackdrop`, [container] è il
+ * coordinatore del suo nodo: chi sta dentro si disegna nella sua registrazione. Due nodi distinti in fila sulla stessa
+ * catena di modificatori, senza un modificatore di layout fra loro, hanno lo stesso coordinatore: chi legge lì conta come
+ * dentro, e non disegna il layer (meglio un vetro senza fondale per un fotogramma che un giro chiuso).
+ */
+internal fun LayoutCoordinates.isWithin(container: LayoutCoordinates): Boolean {
+    var ancestor: LayoutCoordinates? = this
+    while (ancestor != null) {
+        if (ancestor === container) return true
+        ancestor = ancestor.parentCoordinates
+    }
+    return false
+}
 
 private val NoContainers = emptyArray<WeakReference<LayerBackdrop>>()
 

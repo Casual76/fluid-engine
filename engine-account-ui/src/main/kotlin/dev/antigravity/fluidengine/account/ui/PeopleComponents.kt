@@ -33,6 +33,8 @@ import dev.antigravity.fluidengine.account.PampaPeople
 import dev.antigravity.fluidengine.account.PeopleRowEntry
 import dev.antigravity.fluidengine.account.PeopleRowKind
 import dev.antigravity.fluidengine.account.SharedItem
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -41,6 +43,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Forum
@@ -54,8 +57,10 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.util.concurrent.TimeUnit
 
 /**
- * Le parole dei componenti delle persone (`progetto.md` § 3.7). Di serie in italiano; sono di base, le parole e la
- * grafica finali arrivano con F10.11.
+ * Le parole dei componenti delle persone (`progetto.md` § 3.7). Di serie (F8.53) seguono la lingua del telefono: italiano
+ * su un telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `PeopleLabels()` resta l'italiano,
+ * [english] l'inglese; un'app che passa le sue parole vince sempre. Sono di base, le parole e la grafica finali arrivano
+ * con F10.11.
  */
 data class PeopleLabels(
   val devices: String = "I tuoi dispositivi",
@@ -78,7 +83,41 @@ data class PeopleLabels(
   val wordsChangedMine: String = "Le parole con %1\$s sono cambiate perché hai rinnovato le tue chiavi. Confrontatele di nuovo per tenere il segno «verificato».",
   val compareAgain: String = "Confronta di nuovo",
   val later: String = "Più tardi",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ PeopleLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `PeopleLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): PeopleLabels = ByLanguage.of(language)
+
+    /**
+     * F8.53 · Le stesse parole in inglese. [daysAgo] si usa solo da due giorni in su (oggi e ieri hanno le loro parole),
+     * quindi è sempre al plurale.
+     */
+    fun english(): PeopleLabels = PeopleLabels(
+      devices = "Your devices",
+      more = "More…",
+      sharedWithYou = "Shared with You",
+      from = "From %s",
+      today = "today",
+      yesterday = "yesterday",
+      daysAgo = "%d days ago",
+      reply = "Reply",
+      openConversation = "Open conversation",
+      removeFromShared = "Remove from Shared with You",
+      muteSender = "Stop showing items from %s in this app",
+      replyTo = "Reply to %s",
+      replyPlaceholder = "Write a reply",
+      send = "Send",
+      close = "Close",
+      wordsChangedTheirs = "Your words with %1\$s changed because %1\$s renewed their keys. Compare them again to keep the “verified” mark.",
+      wordsChangedMine = "Your words with %1\$s changed because you renewed your keys. Compare them again to keep the “verified” mark.",
+      compareAgain = "Compare again",
+      later = "Later",
+    )
+  }
+}
 
 /** Cosa mostra la fila: le voci, nell'ordine, e se c'è «Altri…». Una funzione pura: le prove la controllano. */
 data class PeopleRowModel(val entries: List<PeopleRowEntry>, val hasMore: Boolean)
@@ -93,8 +132,11 @@ fun peopleRowModel(entries: List<PeopleRowEntry>, max: Int = 8): PeopleRowModel 
   return PeopleRowModel(devices + people.take(max), people.size > max)
 }
 
-/** «Da Alessio · ieri» per una cosa ricevuta all'ora [at], se adesso è [now]. */
-fun sharedSubtitle(item: SharedItem, now: Long, labels: PeopleLabels = PeopleLabels()): String {
+/**
+ * «Da Alessio · ieri» per una cosa ricevuta all'ora [at], se adesso è [now]. Di serie le parole della lingua del processo
+ * ([FluidLanguage.current]); i componenti passano quelle della composizione.
+ */
+fun sharedSubtitle(item: SharedItem, now: Long, labels: PeopleLabels = PeopleLabels.of(FluidLanguage.current)): String {
   val days = TimeUnit.MILLISECONDS.toDays((now - item.receivedAt).coerceAtLeast(0))
   val whenText = when (days) {
     0L -> labels.today
@@ -110,15 +152,19 @@ enum class AttributionAction { REPLY, OPEN_CONVERSATION, REMOVE, MUTE_SENDER }
 /** Le voci in rosso, nel menu della riga e nel foglio. */
 private val AttributionAction.destructive: Boolean get() = this == AttributionAction.MUTE_SENDER
 
-fun attributionLabels(name: String, labels: PeopleLabels = PeopleLabels()): Map<AttributionAction, String> = mapOf(
+/** Le quattro voci del tocco su «Da [name]», nell'ordine. Di serie le parole della lingua del processo ([FluidLanguage.current]). */
+fun attributionLabels(name: String, labels: PeopleLabels = PeopleLabels.of(FluidLanguage.current)): Map<AttributionAction, String> = mapOf(
   AttributionAction.REPLY to labels.reply,
   AttributionAction.OPEN_CONVERSATION to labels.openConversation,
   AttributionAction.REMOVE to labels.removeFromShared,
   AttributionAction.MUTE_SENDER to labels.muteSender.format(name),
 )
 
-/** L'avviso delle parole cambiate: [byThem] se ha rinnovato l'altro, altrimenti ho rinnovato io. */
-fun wordsChangedText(name: String, byThem: Boolean, labels: PeopleLabels = PeopleLabels()): String =
+/**
+ * L'avviso delle parole cambiate: [byThem] se ha rinnovato l'altro, altrimenti ho rinnovato io. Di serie le parole della
+ * lingua del processo ([FluidLanguage.current]).
+ */
+fun wordsChangedText(name: String, byThem: Boolean, labels: PeopleLabels = PeopleLabels.of(FluidLanguage.current)): String =
   (if (byThem) labels.wordsChangedTheirs else labels.wordsChangedMine).format(name)
 
 /**
@@ -134,7 +180,7 @@ fun FluidPeopleRow(
   onPick: (PeopleRowEntry) -> Unit,
   modifier: Modifier = Modifier,
   onMore: (() -> Unit)? = null,
-  labels: PeopleLabels = PeopleLabels(),
+  labels: PeopleLabels = PeopleLabels.of(fluidLanguage()),
 ) {
   val model = peopleRowModel(entries)
   if (model.entries.isEmpty()) return
@@ -193,7 +239,7 @@ fun FluidSharedWithYou(
   modifier: Modifier = Modifier,
   now: Long = System.currentTimeMillis(),
   onAttribution: ((SharedItem, AttributionAction) -> Unit)? = null,
-  labels: PeopleLabels = PeopleLabels(),
+  labels: PeopleLabels = PeopleLabels.of(fluidLanguage()),
 ) {
   if (items.isEmpty()) return
   Column(modifier.fillMaxWidth()) {
@@ -225,7 +271,7 @@ fun FluidAttribution(
   from: PeopleRowEntry,
   onAction: (AttributionAction) -> Unit,
   modifier: Modifier = Modifier,
-  labels: PeopleLabels = PeopleLabels(),
+  labels: PeopleLabels = PeopleLabels.of(fluidLanguage()),
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   FluidChip(
@@ -276,7 +322,7 @@ fun FluidQuickReply(
   quoted: String,
   onSend: (String) -> Unit,
   onDismissRequest: () -> Unit,
-  labels: PeopleLabels = PeopleLabels(),
+  labels: PeopleLabels = PeopleLabels.of(fluidLanguage()),
 ) {
   // R5 (Muse 3): il testo della risposta si salva, come il campo di `FluidPromptAlert` (F8.29b): con un `remember` il
   // foglio riaperto dall'app dopo una ricreazione (rotazione, tema, processo ripreso) tornava vuoto. Riparte vuoto a una
@@ -285,7 +331,8 @@ fun FluidQuickReply(
   FluidGlassSheet(visible = visible, onDismissRequest = onDismissRequest, detents = setOf(FluidSheetDetent.Medium), paneTitle = labels.replyTo.format(to)) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Text(labels.replyTo.format(to), style = MaterialTheme.typography.titleMedium)
-      if (quoted.isNotBlank()) Text("«$quoted»", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
+      // F8.53 · Le virgolette della lingua delle parole: «…» in italiano, “…” in inglese.
+      if (quoted.isNotBlank()) Text(fluidLanguage().pick("«$quoted»", "“$quoted”"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
       FluidTextField(value = text, onValueChange = { text = it }, placeholder = labels.replyPlaceholder, singleLine = false, minLines = 2)
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
         FluidButton(text = labels.close, onClick = onDismissRequest, style = FluidButtonStyle.Plain)
@@ -307,7 +354,7 @@ fun FluidWordsChangedNotice(
   onCompare: () -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
-  labels: PeopleLabels = PeopleLabels(),
+  labels: PeopleLabels = PeopleLabels.of(fluidLanguage()),
 ) {
   FluidListGroup(modifier.fillMaxWidth(), glass = true) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

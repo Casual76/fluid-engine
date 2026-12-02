@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -743,7 +742,7 @@ fun FluidAdaptiveNavigation(
       val back = items.firstOrNull { it.route == lastRoute && it.role != FluidTabRole.Search }
         ?: items.firstOrNull { it.role != FluidTabRole.Search }
       // F8.57: con una pagina a tutto schermo davanti (un visore aperto dai risultati) Indietro chiude prima lei.
-      if (back != null) BackHandler(enabled = !asked) {
+      if (back != null) FluidBackHandler(enabled = !asked) {
         keyboard?.hide()
         onSelect(back)
       }

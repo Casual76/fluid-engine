@@ -1,12 +1,14 @@
 package dev.antigravity.fluidengine.viewer.office
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.util.Locale
 
 /**
  * F8.52 · Le parole della famiglia «office»: i nomi dei tipi, il pannello info, i testi che le pagine disegnano al posto
- * di ciò che non sanno rendere e le frasi degli errori. Di serie in italiano. La famiglia si trova da sola
- * (`META-INF/services`): un'app che traduce le cambia una volta all'avvio, prima di aprire il primo file:
+ * di ciò che non sanno rendere e le frasi degli errori. Di serie (F8.53) nella lingua del telefono, italiano o inglese. La famiglia si trova da sola
+ * (`META-INF/services`): un'app con parole sue le cambia una volta all'avvio, prima di aprire il primo file:
  *
  * ```kotlin
  * FluidOfficeStrings.current = FluidOfficeStrings.english()
@@ -94,12 +96,28 @@ data class FluidOfficeStrings(
   val formatLocale: (device: Locale) -> Locale = { it },
 ) {
   companion object {
-    /** Le parole in uso. Un'app che traduce le cambia all'avvio. */
-    @Volatile
+    /**
+     * Le parole in uso. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]): `FluidOfficeStrings()` su un
+     * telefono italiano, [english] su tutti gli altri, e seguono un cambio di lingua. Un'app che le cambia all'avvio vince.
+     */
     @JvmStatic
-    var current: FluidOfficeStrings = FluidOfficeStrings()
+    var current: FluidOfficeStrings
+      get() = explicit ?: of(FluidLanguage.current)
+      set(value) { explicit = value }
 
-    /** Le stesse parole in inglese: `FluidOfficeStrings.current = FluidOfficeStrings.english()` all'avvio. */
+    @Volatile
+    private var explicit: FluidOfficeStrings? = null
+
+    private val ByLanguage = FluidLanguageWords({ FluidOfficeStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidOfficeStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidOfficeStrings = ByLanguage.of(language)
+
+    /**
+     * Le stesse parole in inglese. Dalla F8.53 la riga all'avvio `FluidOfficeStrings.current = FluidOfficeStrings.english()` non serve
+     * più (su un telefono che non è in italiano sono già queste); resta valida.
+     */
     fun english(): FluidOfficeStrings = FluidOfficeStrings(
       word = "Word Document",
       openDocumentText = "OpenDocument Text",

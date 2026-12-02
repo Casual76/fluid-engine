@@ -1,11 +1,12 @@
 package dev.antigravity.fluidengine.viewer
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * F8.52 · Le frasi dei file che non si aprono nel registro e nei preset di serie di engine-viewer: finiscono nel
- * messaggio di [FluidViewerException] (e quindi in [FluidViewerDocument.failure]), che un'app può mostrare. Di serie in
- * italiano; un'app tradotta le cambia una volta all'avvio:
+ * messaggio di [FluidViewerException] (e quindi in [FluidViewerDocument.failure]), che un'app può mostrare. Di serie (F8.53) nella lingua del telefono, italiano o inglese; un'app con parole sue le cambia una volta all'avvio:
  *
  * ```kotlin
  * FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()
@@ -39,12 +40,28 @@ data class FluidViewerErrorStrings(
   val fileUnreadable: (name: String) -> String = { "File non leggibile: $it" },
 ) {
   companion object {
-    /** Le frasi in uso. Un'app che traduce le cambia all'avvio. */
-    @Volatile
+    /**
+     * Le frasi in uso. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]): `FluidViewerErrorStrings()` su un
+     * telefono italiano, [english] su tutti gli altri, e seguono un cambio di lingua. Un'app che le cambia all'avvio vince.
+     */
     @JvmStatic
-    var current: FluidViewerErrorStrings = FluidViewerErrorStrings()
+    var current: FluidViewerErrorStrings
+      get() = explicit ?: of(FluidLanguage.current)
+      set(value) { explicit = value }
 
-    /** Le stesse frasi in inglese: `FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()` all'avvio. */
+    @Volatile
+    private var explicit: FluidViewerErrorStrings? = null
+
+    private val ByLanguage = FluidLanguageWords({ FluidViewerErrorStrings() }, { english() })
+
+    /** F8.53 · Le frasi di una lingua: `FluidViewerErrorStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidViewerErrorStrings = ByLanguage.of(language)
+
+    /**
+     * Le stesse frasi in inglese. Dalla F8.53 la riga all'avvio `FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()` non serve
+     * più (su un telefono che non è in italiano sono già queste); resta valida.
+     */
     fun english(): FluidViewerErrorStrings = FluidViewerErrorStrings(
       imageUnreadable = "The image can’t be read",
       permissionDenied = "Permission denied",

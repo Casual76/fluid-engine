@@ -287,7 +287,8 @@ object FluidFastScrollerDefaults {
  * @param label l'etichetta di un elemento, dal suo indice: il mese, la lettera iniziale. Null o vuota: la
  *   bolla non c'e' (e non suona niente) per quel punto.
  * @param minItems sotto questa lunghezza non compare; [FluidFastScrollerDefaults.MinItems].
- * @param contentDescription il nome del cursore per TalkBack.
+ * @param contentDescription il nome del cursore per TalkBack; di serie (F8.53) `FluidLabels.fastScroll` in scope
+ *   («Scorrimento rapido», «Fast scroll»).
  */
 @Composable
 fun FluidFastScroller(
@@ -296,7 +297,7 @@ fun FluidFastScroller(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState? = null,
   minItems: Int = FluidFastScrollerDefaults.MinItems,
-  contentDescription: String = "Scorrimento rapido",
+  contentDescription: String = LocalFluidLabels.current.fastScroll,
 ) {
   val enabled by remember(target, minItems) {
     derivedStateOf { FluidFastScroll.isScrollable(target.totalItems, target.visibleItems, minItems) }
@@ -537,7 +538,7 @@ fun FluidFastScroller(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState? = null,
   minItems: Int = FluidFastScrollerDefaults.MinItems,
-  contentDescription: String = "Scorrimento rapido",
+  contentDescription: String = LocalFluidLabels.current.fastScroll,
 ) {
   FluidFastScroller(rememberFluidFastScrollTarget(state), label, modifier, backdrop, minItems, contentDescription)
 }
@@ -550,7 +551,7 @@ fun FluidFastScroller(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState? = null,
   minItems: Int = FluidFastScrollerDefaults.MinItems,
-  contentDescription: String = "Scorrimento rapido",
+  contentDescription: String = LocalFluidLabels.current.fastScroll,
 ) {
   FluidFastScroller(rememberFluidFastScrollTarget(state), label, modifier, backdrop, minItems, contentDescription)
 }

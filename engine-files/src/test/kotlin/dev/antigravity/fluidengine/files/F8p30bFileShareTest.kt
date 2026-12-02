@@ -26,7 +26,8 @@ import org.robolectric.shadows.ShadowToast
  * sono rosse lì.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+// F8.53: l'avviso di serie segue la lingua delle risorse; la prova legge quello italiano.
+@Config(sdk = [35], qualifiers = "it")
 class F8p30bFileShareTest {
   private val app: Application = RuntimeEnvironment.getApplication()
   private val own get() = ComponentName(app.packageName, "dev.prova.archivio.SalvaNellArchivio")

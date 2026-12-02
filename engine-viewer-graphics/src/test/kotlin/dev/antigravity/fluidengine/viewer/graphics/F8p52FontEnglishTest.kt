@@ -12,7 +12,8 @@ import org.robolectric.annotation.Config
 @Config(sdk = [31])
 class F8p52FontEnglishTest {
   @After fun tearDown() {
-    FluidGraphicsStrings.current = FluidGraphicsStrings()
+    // F8.53: torna a «segue la lingua»; rimettere `FluidGraphicsStrings()` la inchioderebbe in italiano per le prove dopo.
+    FluidGraphicsStrings::class.java.getDeclaredField("explicit").apply { isAccessible = true }.set(null, null)
   }
 
   private fun bytes(name: String): ByteArray = checkNotNull(javaClass.getResourceAsStream("/corpus/$name")).use { it.readBytes() }

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.aiui.markdown.FluidAssistantMarkdownOptions
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidMarkdownParser
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
@@ -97,9 +98,15 @@ fun FluidPillAction(
 
 /**
  * Mette [text] negli appunti. Da Android 13 la conferma la mostra il sistema; prima no, e il tocco
- * sembrava non fare niente, quindi sotto il 33 si mostra un avviso con [confirmation].
+ * sembrava non fare niente, quindi sotto il 33 si mostra un avviso con [confirmation]. Il [label] di serie (F8.53) è
+ * «Assistente» o «Assistant», secondo la lingua di [context].
  */
-fun fluidCopyToClipboard(context: Context, text: String, label: String = "Assistente", confirmation: String? = null) {
+fun fluidCopyToClipboard(
+  context: Context,
+  text: String,
+  label: String = FluidLanguage.of(context).pick("Assistente", "Assistant"),
+  confirmation: String? = null,
+) {
   val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return
   clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
   if (Build.VERSION.SDK_INT < 33 && confirmation != null) Toast.makeText(context, confirmation, Toast.LENGTH_SHORT).show()

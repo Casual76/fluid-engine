@@ -78,8 +78,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `fun SyncStatus.noticeMessage(): String?` — The sentence [FluidSyncNotice] would show, or null when there is nothing to say.
 - `@Composable fun FluidSyncNotice(status: SyncStatus, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null)` — The one thing the sync knows that the page cannot say for itself, said on the page.
 - `@Composable fun FluidSyncAction(status: SyncStatus, modifier: Modifier = Modifier, onRetry: (() -> Unit)? = null)` — The sync indicator, and the explanation behind it.
+- `@Composable fun FluidSyncDetailsSheet(status: SyncStatus?, onDismiss: () -> Unit, onRetry: (() -> Unit)? = null)` — **Il dettaglio della sincronizzazione**, aperto finché [status] non è null (F8.67, richieste M-72 e M-77 di Pampa Mail): lo stesso foglio di [FluidSyncAction] e di `sync` della barra dichiarata, per chi disegna l'indicatore da sé. Il titolo e quando si è aggiornato sono un'intestazione centrata, il resto parte dal bordo del testo della scheda; «Riprova adesso» c'è con [onRetry] (chiude il foglio e poi la chiama).
 - `@Composable fun FluidInlineMessage(message: String, modifier: Modifier = Modifier, title: String? = null, tone: FluidTone = FluidTone.Info, onDismiss: (() -> Unit)? = null, onClick: (() -> Unit)? = null, action: String? = null, leading: (@Composable () -> Unit)? = null, glass: Boolean = false)` — Un messaggio dentro la pagina: una frase, se serve un titolo, e se serve qualcosa da toccare.
-- `fun SyncStatus.lastSyncLabel(nowEpochMillis: Long = System.currentTimeMillis(), strings: FluidSyncStrings = FluidSyncStrings()): String`
+- `fun SyncStatus.lastSyncLabel(nowEpochMillis: Long = System.currentTimeMillis(), strings: FluidSyncStrings = FluidSyncStrings.of(FluidLanguage.current), locale: Locale = FluidLanguage.current.formatLocale(Locale.getDe…): String`
 - `@Composable fun FluidQuickAction(label: String, modifier: Modifier = Modifier, onClick: () -> Unit)` — **DEPRECATO: Era una AssistChip di Material; adesso è un FluidChip non selezionato. Usa FluidChip ** — Il pulsante a pillola di prima, sotto il nome che le app già chiamano.
 - `val FluidGroupOpenEdge: Dp` — Quanto ritaglia un lato aperto di [FluidListGroup], e quanto devono sovrapporsi due pezzi.
 - `enum class FluidGroupSegment`
@@ -153,10 +154,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class AccentPreset(val name: String, val label: String, val light: Color, val dark: Color, val poles: AccentPoles? = null)` — The seed of an app palette.
   - `fun resolve(isDark: Boolean): Color`
 - `data class AccentPoles(val secondaryLight: Color, val secondaryDark: Color, val tertiaryLight: Color, val tertiaryDark: Color, val secondaryBlend: Float = 0.26f, val tertiaryBlend: Float = 0.22f)` — Where an accent's secondary and tertiary families are pulled towards.
-- `val fluidAccentPresets` — Names are kept from the previous palette so a stored preference still resolves; the colours are the iOS system set, which is tuned for exactly this job.
+- `val fluidAccentPresets: List<AccentPreset>` — Names are kept from the previous palette so a stored preference still resolves; the colours are the iOS system set, which is tuned for exactly this job.
+- `fun fluidAccentPresetsOf(language: FluidLanguage): List<AccentPreset>` — I quattro preset di serie con le etichette di [language] (F8.53 · K-09.2): stessi nomi e stessi colori in ogni lingua, sempre la stessa lista per la stessa lingua.
 - `val FluidDefaultBrand: AccentPreset` — The accent an app falls back to before it has one of its own.
 - `fun fluidBrandAccent(isDark: Boolean, brand: AccentPreset = FluidDefaultBrand): Color`
-- `@Composable fun FluidTheme(settings: EngineSettings, brand: AccentPreset = FluidDefaultBrand, presets: List<AccentPreset> = fluidAccentPresets, systemBars: Boolean = true, content: @Composable () -> Unit)`
+- `@Composable fun FluidTheme(settings: EngineSettings, brand: AccentPreset = FluidDefaultBrand, presets: List<AccentPreset> = fluidAccentPresets, systemBars: Boolean = true, followSystemAnimationScale: Boolean = true, content: @Composable () -> Unit)`
 - `fun fluidColorScheme(settings: EngineSettings, isDark: Boolean, brand: AccentPreset = FluidDefaultBrand, presets: List<AccentPreset> = fluidAccentPresets, dynamicScheme: ColorScheme? = null): ColorScheme` — The app palette, resolved outside a composition.
 - `@Composable fun FluidScreenSurface(modifier: Modifier = Modifier, content: @Composable () -> Unit)`
 

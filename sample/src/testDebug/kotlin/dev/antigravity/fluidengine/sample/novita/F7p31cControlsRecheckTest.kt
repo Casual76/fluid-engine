@@ -88,9 +88,10 @@ import org.robolectric.shadows.ShadowTrace
  * della semantica in **ogni finestra** (popup e lenti comprese), il nodo, i suoi modificatori e se quello che TalkBack
  * sente è cambiato davvero. Poi gli altri controlli col dito di F7.24, uno per uno.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w753dp-h1205dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w753dp-h1205dp-xhdpi")
 class F7p31cControlsRecheckTest {
 
   @get:Rule

@@ -15,6 +15,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
@@ -38,7 +41,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
  * Il menu si legge quando si apre: lo stato letto dentro (una voce scelta, un timer acceso) è quello di quel momento.
  * Una pagina senza azioni del tipo ha in «•••» «Nascondi controlli».
  */
-fun FluidToolbarScope.viewerTypeActions(label: String = "Altro", menu: () -> List<FluidContextAction>) {
+fun FluidToolbarScope.viewerTypeActions(label: String = FluidLabels.of(FluidLanguage.current).more, menu: () -> List<FluidContextAction>) {
   action(ViewerTypeActionsId, FluidIcons.MoreHoriz, label, placement = FluidToolbarPlacement.BottomBar, menu = menu)
 }
 
@@ -88,8 +91,8 @@ internal fun <T : Any> ViewerGoToAlert(
   parse: (String) -> T?,
   onGo: (T) -> Unit,
   onDismiss: () -> Unit,
-  go: String = "Vai",
-  cancel: String = "Annulla",
+  go: String = LocalFluidLabels.current.go,
+  cancel: String = LocalFluidLabels.current.cancel,
 ) {
   var text by remember(visible) { mutableStateOf("") }
   val value = parse(text)

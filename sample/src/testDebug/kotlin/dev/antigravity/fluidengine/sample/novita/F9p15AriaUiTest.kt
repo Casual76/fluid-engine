@@ -48,9 +48,10 @@ import org.robolectric.annotation.GraphicsMode
  * Le forme, i passaggi e le pause della simulazione li prova `AriaPearlSimTest` in `engine-ai-ui`; la Perla montata
  * `FluidAriaMarkTest`; il costo del vetro `F8BalanceTest` col frammento `f9p15.bilancio`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h2400dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h2400dp-xhdpi")
 class F9p15AriaUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -138,8 +138,8 @@ class M5bTabSwitchGlassTest {
 
   /**
    * [lateral]: il passo laterale fra le schede (`step`), quello delle app con una pagina aperta dentro una scheda. [reduced]:
-   * il movimento ridotto, dove il cambio resta in un fotogramma (dalla M5c il cambio di serie è la dissolvenza con la bolla,
-   * provata in `M5cTabSwitchTest`).
+   * il movimento ridotto (la barra sceglie nel fotogramma del tocco). Di serie il cambio è in un fotogramma, come nella 3.x
+   * (F8.58; dalla M5c alla R16 era una dissolvenza con la bolla), e arriva quando la bolla si posa.
    */
   private fun scene(lateral: Boolean = false, reduced: Boolean = false) {
     compose.mainClock.autoAdvance = false
@@ -246,14 +246,25 @@ class M5bTabSwitchGlassTest {
 
   private class Seen(val frame: Int, val page: Int, val glass: Int, val pageRgb: String, val glassRgb: String)
 
-  /** Un tocco sulla scheda [index] e i primi fotogrammi da lì: di che pagina è la fascia sopra la barra e di che il vetro. */
+  /**
+   * Un tocco sulla scheda [index] e i primi fotogrammi da quando la scelta arriva all'app: di che pagina è la fascia sopra la
+   * barra e di che il vetro. F8.58: col tocco della 3.x la scelta arriva `TabPuckLeadMillis` dopo il tocco (col movimento
+   * ridotto subito); fino ad allora si guarda solo che la pagina resti quella di prima.
+   */
   private fun switchTo(case: String, index: Int): List<Seen> {
     val density = view.resources.displayMetrics.density
     val r = bar()
     val at = tabCenter(index)
+    val target = pages[index].first
     finger.down(at)
     frame()
     finger.up(at)
+    var waited = 0
+    while (selected != target && waited < 30) {
+      frame()
+      waited++
+    }
+    assertEquals("$case: la scelta arriva all'app", target, selected)
     val seen = ArrayList<Seen>()
     for (i in 0 until 8) {
       frame()
@@ -299,9 +310,14 @@ class M5bTabSwitchGlassTest {
   private fun describe(seen: List<Seen>) =
     seen.joinToString("; ") { "f${it.frame} pagina=${pages[it.page].first}(${it.pageRgb}) vetro=${pages[it.glass].first}(${it.glassRgb})" }
 
-  // M5c: il cambio in un fotogramma della M5b resta col movimento ridotto; quello di serie (la dissolvenza) è in M5cTabSwitchTest.
-  @Test fun `al cambio di scheda il vetro della barra mostra la pagina nuova insieme alla pagina`() {
-    scene(reduced = true)
+  // F8.58: il cambio di serie è di nuovo quello in un fotogramma della M5b (dalla M5c alla R16 la prova girava col movimento
+  // ridotto, e il cambio di serie era la dissolvenza di `M5cTabSwitchTest`, tolta).
+  @Test fun `al cambio di scheda il vetro della barra mostra la pagina nuova insieme alla pagina`() = glassFollowsThePage(reduced = false)
+
+  @Test fun `col movimento ridotto il vetro della barra mostra la pagina nuova insieme alla pagina`() = glassFollowsThePage(reduced = true)
+
+  private fun glassFollowsThePage(reduced: Boolean) {
+    scene(reduced = reduced)
     // A riposo il vetro mostra la pagina rossa.
     val rest = window()
     val r = bar()

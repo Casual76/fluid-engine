@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.graphics
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.os.Build
@@ -35,15 +36,15 @@ import java.util.zip.GZIPInputStream
 import kotlin.math.ceil
 
 /** Licenze da aggiungere alla lista di [dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection]. */
-val FluidGraphicsViewerLicenses: List<FluidLicense> = listOf(
+val FluidGraphicsViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("AndroidSVG", "Paul LeBeau", "Apache-2.0", "https://github.com/BigBadaboom/androidsvg",
     "Anteprima vettoriale SVG e SVGZ"),
   FluidLicense("AndroidX ExifInterface", "Android Open Source Project", "Apache-2.0",
     "https://developer.android.com/jetpack/androidx/releases/exifinterface", "Dati della fotocamera nelle foto RAW"),
 )
 
-/** F8.52 · Le stesse licenze di [FluidGraphicsViewerLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidGraphicsViewerLicensesEnglish: List<FluidLicense> = FluidGraphicsViewerLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidGraphicsViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidGraphicsViewerLicensesEnglish: List<FluidLicense> = FluidGraphicsViewerLicensesItalian.map { licence ->
   when (licence.name) {
     "AndroidSVG" -> licence.copy(role = "SVG and SVGZ vector previews")
     "AndroidX ExifInterface" -> licence.copy(role = "Camera data in RAW photos")
@@ -95,7 +96,8 @@ class FluidGraphicsFamily : FluidViewerFamily {
       "svg" -> {
         val painter = readSvg(request)
         val words = FluidGraphicsStrings.current
-        FluidViewerOpened(FluidViewerContent.Image(painter, request.source.name), listOf(
+        // F8.61: un SVG può avere un fondo trasparente, e il visore gli mette dietro la scacchiera chiara.
+        FluidViewerOpened(FluidViewerContent.Image(painter, request.source.name, transparent = true), listOf(
           FluidViewerDetail(words.format, if (painter.compressed) "SVGZ" else "SVG"),
           FluidViewerDetail(words.dimensions, "${painter.width} × ${painter.height}"),
           FluidViewerDetail(words.rendering, words.vectorDrawing, words.sectionReading),
@@ -269,7 +271,7 @@ private fun platformLimitation(format: String): String? = when {
 }
 
 private fun bitmapViewer(bitmap: Bitmap, name: String, details: List<FluidViewerDetail>) =
-  FluidViewerOpened(FluidViewerContent.Image(BitmapPainter(bitmap.asImageBitmap()), name),
+  FluidViewerOpened(FluidViewerContent.Image(BitmapPainter(bitmap.asImageBitmap()), name, transparent = bitmap.hasAlpha()),
     details + FluidViewerDetail(FluidGraphicsStrings.current.pixelPreview, "${bitmap.width} × ${bitmap.height}", FluidGraphicsStrings.current.sectionImage))
 
 private class SvgPainter(svg: SVG, val width: Float, val height: Float, val compressed: Boolean) : Painter() {
@@ -287,3 +289,10 @@ private class SvgPainter(svg: SVG, val width: Float, val height: Float, val comp
     }
   }
 }
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidGraphicsViewerLicensesItalian] su un telefono italiano,
+ * [FluidGraphicsViewerLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidGraphicsViewerLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidGraphicsViewerLicensesItalian, FluidGraphicsViewerLicensesEnglish)

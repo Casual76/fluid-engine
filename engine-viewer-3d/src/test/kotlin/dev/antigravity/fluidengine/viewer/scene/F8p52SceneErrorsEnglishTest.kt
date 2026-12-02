@@ -12,11 +12,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** F8.52 · Le frasi degli errori di un modello seguono le parole in uso, e le famiglie dei tipi si leggono in inglese. */
+// F8.53: la prova legge le parole italiane di serie; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [31])
+@Config(sdk = [31], qualifiers = "it-rIT")
 class F8p52SceneErrorsEnglishTest {
   @After fun tearDown() {
-    FluidSceneStrings.current = FluidSceneStrings()
+    // F8.53: torna a «segue la lingua»; rimettere `FluidSceneStrings()` la inchioderebbe in italiano per le prove dopo.
+    FluidSceneStrings::class.java.getDeclaredField("explicit").apply { isAccessible = true }.set(null, null)
   }
 
   private fun message(name: String, input: ByteArray): String = runBlocking {

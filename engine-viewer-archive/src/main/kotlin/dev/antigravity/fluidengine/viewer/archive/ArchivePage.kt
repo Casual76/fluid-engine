@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -114,6 +113,7 @@ import java.text.Collator
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.util.Locale
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /** The D Mix archive wash, chosen by eye on 22 November 2026. */
 private object ArchiveMixProfile {
@@ -201,11 +201,11 @@ internal fun ArchivePage(session: ArchiveSession, viewer: FluidViewerCustomScope
   LaunchedEffect(index) {
     if (folder.isNotEmpty() && index.tree.children(folder.substringBeforeLast('/', "")).none { it.path == folder }) folder = ""
   }
-  BackHandler(enabled = viewer.active && !viewer.finding && folder.isNotEmpty() && session.preview == null && session.pending == null && menu == null) {
+  FluidBackHandler(enabled = viewer.active && !viewer.finding && folder.isNotEmpty() && session.preview == null && session.pending == null && menu == null) {
     folder = folder.substringBeforeLast('/', "")
   }
   // F8.33 · Il back esce prima dalla selezione, poi dalle cartelle (composto dopo: vince).
-  BackHandler(enabled = viewer.active && session.selecting && session.preview == null && session.pending == null && menu == null) {
+  FluidBackHandler(enabled = viewer.active && session.selecting && session.preview == null && session.pending == null && menu == null) {
     session.endSelection()
   }
 

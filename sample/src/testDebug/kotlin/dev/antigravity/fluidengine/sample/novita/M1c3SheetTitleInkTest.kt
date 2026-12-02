@@ -108,9 +108,10 @@ import org.robolectric.annotation.GraphicsMode
  * Più un foglio di vetro qualunque sopra una pagina nera, e la guardia: senza nessuna lettura il foglio si mostra lo
  * stesso (al più 150 ms di attesa, poi la riserva di M1b).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-notnight-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-notnight-xhdpi")
 class M1c3SheetTitleInkTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

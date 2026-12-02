@@ -1,11 +1,14 @@
 package dev.antigravity.fluidengine.viewer.archive
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.util.Locale
 
 /**
- * Le parole del visore degli archivi (R4, `review/R4/w5/opus.md` D6), in italiano di serie. Come le altre
- * `Fluid*Strings`: un'app tradotta le passa a [FluidArchiveFamily]:
+ * Le parole del visore degli archivi (R4, `review/R4/w5/opus.md` D6). Di serie (F8.53) seguono la lingua del telefono:
+ * `FluidArchiveStrings()` è l'italiano, [english] l'inglese, [of] quelle di una lingua. Un'app con parole sue le passa a
+ * [FluidArchiveFamily], e vincono:
  *
  * ```kotlin
  * FluidViewerRegistry.install(FluidArchiveFamily(strings = FluidArchiveStrings(emptyFolder = "Empty folder")))
@@ -148,9 +151,16 @@ data class FluidArchiveStrings(
   val find: String = "Trova",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidArchiveStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidArchiveStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidArchiveStrings = ByLanguage.of(language)
+
     /**
-     * F8.49 (E-34) · Le stesse parole in inglese. Si danno alla famiglia all'avvio:
-     * `FluidViewerRegistry.install(FluidArchiveFamily(strings = FluidArchiveStrings.english()))`.
+     * F8.49 (E-34) · Le stesse parole in inglese. Dalla F8.53 non serve più darle alla famiglia all'avvio
+     * (`FluidViewerRegistry.install(FluidArchiveFamily(strings = FluidArchiveStrings.english()))`): senza parole sue la
+     * famiglia usa quelle della lingua. La riga resta valida.
      */
     fun english(): FluidArchiveStrings = FluidArchiveStrings(
       zip = "ZIP archive", sevenZip = "7z archive", rar = "RAR archive", tar = "TAR archive",

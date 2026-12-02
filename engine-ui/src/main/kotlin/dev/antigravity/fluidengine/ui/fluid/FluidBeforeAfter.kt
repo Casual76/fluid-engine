@@ -45,6 +45,8 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.viewer.currentFluidViewerZoom
 import dev.antigravity.fluidengine.ui.glass.backdrop.glassDrawOffset
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -88,7 +90,10 @@ fun rememberFluidBeforeAfterState(initial: Float = 0.5f): FluidBeforeAfterState 
     FluidBeforeAfterState(initial)
   }
 
-/** Le parole del confronto. */
+/**
+ * Le parole del confronto. **F8.53 · Di serie seguono la lingua del telefono**: italiano se e' italiano, altrimenti
+ * inglese. `FluidBeforeAfterLabels()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua.
+ */
 @Immutable
 data class FluidBeforeAfterLabels(
   val before: String = "Prima",
@@ -97,7 +102,23 @@ data class FluidBeforeAfterLabels(
   val divider: String = "Confronto prima e dopo",
   /** Lo stato della maniglia per TalkBack: quanta parte di «prima» si vede. */
   val state: (Int) -> String = { "Prima al $it%" },
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidBeforeAfterLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidBeforeAfterLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidBeforeAfterLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidBeforeAfterLabels = FluidBeforeAfterLabels(
+      before = "Before",
+      after = "After",
+      divider = "Before and after comparison",
+      state = { "Before: $it%" },
+    )
+  }
+}
 
 /**
  * Il **confronto a tendina** (idea `confronto-prima-dopo`, F8.15): due versioni della stessa immagine una sopra l'altra,
@@ -132,7 +153,7 @@ fun FluidBeforeAfter(
   after: @Composable () -> Unit,
   modifier: Modifier = Modifier,
   state: FluidBeforeAfterState = rememberFluidBeforeAfterState(),
-  labels: FluidBeforeAfterLabels = FluidBeforeAfterLabels(),
+  labels: FluidBeforeAfterLabels = FluidBeforeAfterLabels.of(fluidLanguage()),
   showLabels: Boolean = true,
 ) {
   val scope = rememberCoroutineScope()

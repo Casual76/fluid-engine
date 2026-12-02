@@ -118,6 +118,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -199,8 +201,10 @@ fun rememberFluidRecentColors(
 }
 
 /**
- * Le parole del selettore, in italiano di serie. [colorName] dice un colore a parole a chi usa TalkBack: un colore da
- * solo non e' un'etichetta.
+ * Le parole del selettore. [colorName] dice un colore a parole a chi usa TalkBack: un colore da solo non e' un'etichetta.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano se e' italiano, altrimenti inglese (anche i nomi dei
+ * colori). `FluidColorPickerStrings()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua.
  */
 data class FluidColorPickerStrings(
   val title: String = "Colori",
@@ -226,6 +230,35 @@ data class FluidColorPickerStrings(
     FluidColorPickerMode.Grid -> grid
     FluidColorPickerMode.Spectrum -> spectrum
     FluidColorPickerMode.Sliders -> sliders
+  }
+
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidColorPickerStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidColorPickerStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidColorPickerStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese, coi nomi dei colori in inglese («dark blue», «light gray»). */
+    fun english(): FluidColorPickerStrings = FluidColorPickerStrings(
+      title = "Colors",
+      grid = "Grid",
+      spectrum = "Spectrum",
+      sliders = "Sliders",
+      red = "Red",
+      green = "Green",
+      blue = "Blue",
+      hex = "Hex color",
+      opacity = "Opacity",
+      recents = "Recents",
+      addToRecents = "Save color",
+      eyedropper = "Eyedropper",
+      eyedropperHint = "Drag the loupe over the color and lift your finger",
+      close = "Close",
+      current = "Selected color",
+      custom = "Other color",
+      colorName = { fluidColorName(it, FluidLanguage.English) },
+    )
   }
 }
 
@@ -397,42 +430,77 @@ fun fluidParseHexColor(text: String): Color? {
  * Un colore detto a parole, in italiano: «rosso», «blu scuro», «verde chiaro», «grigio», «bianco», con l'opacita' se
  * non e' piena. Per TalkBack: e' il nome che il selettore da' a ogni casella, al pozzetto e ai recenti.
  */
-fun fluidColorName(color: Color): String {
-  if (color.alpha < 0.05f) return "trasparente"
+fun fluidColorName(color: Color): String = fluidColorName(color, FluidLanguage.Italian)
+
+/**
+ * F8.53 · Lo stesso nome in una lingua: in inglese «red», «dark blue», «light gray», «red, opacity 50%». Le soglie sono
+ * le stesse nelle due lingue.
+ */
+fun fluidColorName(color: Color, language: FluidLanguage): String {
+  val english = language == FluidLanguage.English
+  if (color.alpha < 0.05f) return if (english) "transparent" else "trasparente"
   val hsv = colorToHsv(color)
   val h = hsv[0]
   val s = hsv[1]
   val v = hsv[2]
-  val base = when {
-    v < 0.12f -> "nero"
-    s < 0.12f && v > 0.94f -> "bianco"
-    s < 0.12f -> when {
-      v > 0.72f -> "grigio chiaro"
-      v < 0.38f -> "grigio scuro"
-      else -> "grigio"
+  // L'ombra: -1 scuro, 1 chiaro, 0 niente.
+  val (word, shade) = when {
+    v < 0.12f -> FluidColorWord.Black to 0
+    s < 0.12f && v > 0.94f -> FluidColorWord.White to 0
+    s < 0.12f -> FluidColorWord.Gray to when {
+      v > 0.72f -> 1
+      v < 0.38f -> -1
+      else -> 0
     }
     else -> {
       val hue = when {
-        h < 15f || h >= 345f -> "rosso"
-        h < 40f -> if (v < 0.6f || (s < 0.5f && v < 0.8f)) "marrone" else "arancione"
-        h < 68f -> if (v < 0.5f) "verde oliva" else "giallo"
-        h < 160f -> "verde"
-        h < 185f -> "verde acqua"
-        h < 205f -> "azzurro"
-        h < 255f -> "blu"
-        h < 290f -> "viola"
-        h < 330f -> "magenta"
-        else -> "rosa"
+        h < 15f || h >= 345f -> FluidColorWord.Red
+        h < 40f -> if (v < 0.6f || (s < 0.5f && v < 0.8f)) FluidColorWord.Brown else FluidColorWord.Orange
+        h < 68f -> if (v < 0.5f) FluidColorWord.Olive else FluidColorWord.Yellow
+        h < 160f -> FluidColorWord.Green
+        h < 185f -> FluidColorWord.Turquoise
+        h < 205f -> FluidColorWord.Azure
+        h < 255f -> FluidColorWord.Blue
+        h < 290f -> FluidColorWord.Purple
+        h < 330f -> FluidColorWord.Magenta
+        else -> FluidColorWord.Pink
       }
-      when {
-        hue == "marrone" || hue == "verde oliva" -> hue
-        v < 0.45f -> "$hue scuro"
-        s < 0.45f && v > 0.8f -> "$hue chiaro"
-        else -> hue
+      hue to when {
+        hue == FluidColorWord.Brown || hue == FluidColorWord.Olive -> 0
+        v < 0.45f -> -1
+        s < 0.45f && v > 0.8f -> 1
+        else -> 0
       }
     }
   }
-  return if (color.alpha < 0.995f) "$base, opacità ${(color.alpha * 100).roundToInt()} %" else base
+  val name = if (english) word.english else word.italian
+  val base = when (shade) {
+    -1 -> if (english) "dark $name" else "$name scuro"
+    1 -> if (english) "light $name" else "$name chiaro"
+    else -> name
+  }
+  if (color.alpha >= 0.995f) return base
+  val opacity = (color.alpha * 100).roundToInt()
+  return if (english) "$base, opacity $opacity%" else "$base, opacità $opacity %"
+}
+
+/** I nomi dei colori di [fluidColorName], nelle due lingue. */
+private enum class FluidColorWord(val italian: String, val english: String) {
+  Black("nero", "black"),
+  White("bianco", "white"),
+  Gray("grigio", "gray"),
+  Red("rosso", "red"),
+  Brown("marrone", "brown"),
+  Orange("arancione", "orange"),
+  Olive("verde oliva", "olive green"),
+  Yellow("giallo", "yellow"),
+  Green("verde", "green"),
+  Turquoise("verde acqua", "turquoise"),
+  Azure("azzurro", "cyan"),
+  Blue("blu", "blue"),
+  Purple("viola", "purple"),
+  Magenta("magenta", "magenta"),
+  Pink("rosa", "pink"),
 }
 
 /** Tinta (0–360), saturazione e valore (0–1) di un colore, come `android.graphics.Color.colorToHSV`, ma pura. */
@@ -547,7 +615,7 @@ fun FluidColorWell(
   enabled: Boolean = true,
   supportsOpacity: Boolean = true,
   recents: FluidRecentColors = rememberFluidRecentColors(),
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   val description = "$label, ${strings.colorName(color)}"
@@ -597,7 +665,7 @@ fun FluidColorRow(
   enabled: Boolean = true,
   supportsOpacity: Boolean = true,
   recents: FluidRecentColors = rememberFluidRecentColors(),
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
 ) {
   var open by rememberSaveable { mutableStateOf(false) }
   val name = strings.colorName(color)
@@ -665,7 +733,7 @@ fun FluidColorSwatches(
   selected: Color?,
   onSelect: (Color) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
   customLabel: String? = strings.custom,
   supportsOpacity: Boolean = false,
   recents: FluidRecentColors = rememberFluidRecentColors(),
@@ -717,7 +785,7 @@ fun FluidColorPickerSheet(
   onDismissRequest: () -> Unit,
   supportsOpacity: Boolean = true,
   recents: FluidRecentColors = rememberFluidRecentColors(),
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
 ) {
   var eyedropping by remember { mutableStateOf(false) }
   // Il modo resta quello di prima riaprendo il foglio e tornando dal contagocce, come iOS.
@@ -782,7 +850,7 @@ fun FluidColorPickerSheet(
   supportsOpacity: Boolean = true,
   recents: FluidRecentColors = rememberFluidRecentColors(),
   @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
 ) = FluidColorPickerSheet(visible, color, onColorChange, onDismissRequest, supportsOpacity, recents, strings = strings)
 
 /**
@@ -805,7 +873,7 @@ fun FluidColorPicker(
   initialMode: FluidColorPickerMode = FluidColorPickerMode.Grid,
   onEyedropper: (() -> Unit)? = null,
   onClose: (() -> Unit)? = null,
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
   mode: FluidColorPickerMode? = null,
   onModeChange: (FluidColorPickerMode) -> Unit = {},
 ) {
@@ -1389,7 +1457,7 @@ private val EyedropperIcon: ImageVector by lazy {
 fun FluidColorEyedropper(
   active: Boolean,
   onPick: (Color?) -> Unit,
-  strings: FluidColorPickerStrings = FluidColorPickerStrings(),
+  strings: FluidColorPickerStrings = FluidColorPickerStrings.of(fluidLanguage()),
 ) {
   if (!active) return
   val view = LocalView.current

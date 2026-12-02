@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,9 +19,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -44,6 +51,7 @@ import dev.antigravity.fluidengine.ui.theme.BlackMediaAppearance
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** Put [fluidViewerThumbnail] before the thumbnail's drawing and clipping modifiers. */
 data class FluidViewerThumbnail(val id: Any, val namespace: FluidGlassNamespace)
@@ -257,7 +265,7 @@ fun FluidFileViewer(
   LaunchedEffect(entrance.ready, motion) {
     if (!entrance.ready) return@LaunchedEffect
     if (motion.reducedMotion) reveal.snapTo(1f)
-    else reveal.animateTo(1f, tween((ViewerEntranceMotion.RevealMillis * motion.durationScale).toInt(), easing = LinearEasing))
+    else reveal.animateTo(1f, tween((ViewerEntranceMotion.RevealMillis * motion.specScale).toInt(), easing = LinearEasing))
     entrance.revealed = true
   }
   DisposableEffect(pageSpace, documentRoute, sourcedEntrance, entrance, reveal) {
@@ -357,7 +365,10 @@ fun FluidFileViewer(
               Box(input.viewerBackdrop(if (item.blackBackground) Color.Black else theme.surface,
                 documentRoute = documentRoute), contentAlignment = Alignment.Center) {
                 val pageInfo = pageDetails[page]
+                // F8.61 (E-46): un'immagine con la trasparenza ha dietro la scacchiera chiara, solo dentro i suoi bordi e
+                // nello strato dello zoom (si ingrandisce con lei). Fuori resta il nero delle foto.
                 val fitted = if (item is FluidViewerContent.Image) Modifier.viewerFit(ratio).then(shared).fluidZoomLayer(zoom)
+                  .then(if (item.transparent && ratio != null) Modifier.viewerTransparencyBoard() else Modifier)
                   else if (video != null) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(shared)
                 val menuLabels = if (pageInfo == null) emptySet() else viewerFileMenuEntries(pageActions[page],
                   pageInfo.actions, printFor(page), openInfo.takeIf { hasInfo }, emptySet(), strings).mapTo(HashSet()) { it.label }
@@ -525,6 +536,31 @@ private fun viewerBackAction(): () -> Unit {
   val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
   return remember(dispatcher) { { dispatcher?.onBackPressed() } }
 }
+
+/**
+ * F8.61 · La scacchiera dietro un'immagine trasparente (E-46 di Pampa Archive): quadretti di 8 dp, bianchi e grigio
+ * chiaro, in tutti e due i temi. Chiara perché una scritta scura su un PNG trasparente si legga (sul nero delle foto
+ * spariva); a quadretti perché la parte trasparente si veda come tale e non come un bianco dell'immagine. Un solo
+ * tassello di 2 × 2 quadretti ripetuto da uno shader: nessun disegno per quadretto.
+ */
+internal fun Modifier.viewerTransparencyBoard(): Modifier = drawWithCache {
+  val cell = ViewerBoardCell.toPx().coerceAtLeast(1f)
+  val edge = (cell * 2).roundToInt().coerceAtLeast(2)
+  val tile = ImageBitmap(edge, edge)
+  Canvas(tile).apply {
+    val half = edge / 2f
+    drawRect(0f, 0f, edge.toFloat(), edge.toFloat(), Paint().apply { color = ViewerBoardLight })
+    val dark = Paint().apply { color = ViewerBoardDark }
+    drawRect(half, 0f, edge.toFloat(), half, dark)
+    drawRect(0f, half, half, edge.toFloat(), dark)
+  }
+  val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
+  onDrawBehind { drawRect(brush) }
+}
+
+internal val ViewerBoardCell = 8.dp
+internal val ViewerBoardLight = Color(0xFFFFFFFF)
+internal val ViewerBoardDark = Color(0xFFE3E3E3)
 
 @Composable
 private fun Modifier.viewerTap(onTap: () -> Unit): Modifier {

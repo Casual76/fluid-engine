@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -12,8 +13,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.vector.ImageVector
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudUpload
@@ -245,8 +248,9 @@ data class FluidActionWords @JvmOverloads constructor(
 )
 
 /**
- * Le parole dei preset, **in italiano di serie** come [dev.antigravity.fluidengine.ui.fluid.FluidLabels]: un'app tradotta
- * le passa una volta alla radice con [LocalFluidActionLabels] ([english] per l'inglese). Un preset su misura porta le sue.
+ * Le parole dei preset. Di serie (F8.53) seguono la lingua del telefono come [dev.antigravity.fluidengine.ui.fluid.FluidLabels]:
+ * italiano se è italiano, altrimenti inglese; `FluidActionLabels()` resta l'italiano, [english] l'inglese. Un'app tradotta
+ * in un'altra lingua le passa una volta alla radice con [LocalFluidActionLabels]. Un preset su misura porta le sue.
  */
 @Immutable
 data class FluidActionLabels(
@@ -273,6 +277,12 @@ data class FluidActionLabels(
   val percent: (Int) -> String = { "$it%" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidActionLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidActionLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidActionLabels = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidActionLabels = FluidActionLabels(
       send = FluidActionWords("Send", "Sending…", "Sent", "Couldn't send", "Sending canceled", "Paused"),
@@ -292,8 +302,10 @@ data class FluidActionLabels(
   }
 }
 
-/** Le parole dei preset per l'albero: di serie in italiano. */
-val LocalFluidActionLabels: ProvidableCompositionLocal<FluidActionLabels> = staticCompositionLocalOf { FluidActionLabels() }
+/** Le parole dei preset per l'albero: di serie (F8.53) quelle della lingua del telefono ([LocalFluidLanguage]). */
+val LocalFluidActionLabels: ProvidableCompositionLocal<FluidActionLabels> = compositionLocalWithComputedDefaultOf {
+  FluidActionLabels.of(LocalFluidLanguage.currentValue)
+}
 
 // ================================================================================================================
 // I preset

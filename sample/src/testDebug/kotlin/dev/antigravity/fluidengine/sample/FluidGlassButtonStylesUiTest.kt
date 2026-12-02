@@ -65,9 +65,10 @@ import org.robolectric.annotation.GraphicsMode
  * della chiusura di F4A: ogni tasto, compresi quelli della barra di sempre, si tocca su almeno 44 dp (i 44 pt di
  * Apple), senza cambiare cio' che si vede. Il vetro resta della sua misura; il bersaglio e' il riquadro attorno.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidGlassButtonStylesUiTest {
 
   @get:Rule
@@ -134,7 +135,7 @@ class FluidGlassButtonStylesUiTest {
   }
 
   @Test
-  @Config(qualifiers = "w360dp-h640dp-340dpi")
+  @Config(qualifiers = "it-w360dp-h640dp-340dpi")
   fun `il tocco oltre il vetro arriva anche senza allargamento implicito della piattaforma`() {
     var compact = 0
     var back = 0

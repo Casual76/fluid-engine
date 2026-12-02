@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.scene
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,13 +42,13 @@ import dev.antigravity.fluidengine.viewer.FluidViewerSignature
 import java.text.NumberFormat
 
 /** Licenze da aggiungere alla lista di [dev.antigravity.fluidengine.ui.fluid.fluidLicensesSection]. */
-val FluidSceneViewerLicenses: List<FluidLicense> = listOf(
+val FluidSceneViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("Filament, gltfio e Filament Utils", "Google", "Apache-2.0",
     "https://github.com/google/filament/blob/v1.71.5/LICENSE", "Modelli 3D, materiali e luce"),
 )
 
-/** F8.52 · Le stesse licenze di [FluidSceneViewerLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidSceneViewerLicensesEnglish: List<FluidLicense> = FluidSceneViewerLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidSceneViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidSceneViewerLicensesEnglish: List<FluidLicense> = FluidSceneViewerLicensesItalian.map { licence ->
   when (licence.name) {
     "Filament, gltfio e Filament Utils" ->
       licence.copy(name = "Filament, gltfio and Filament Utils", role = "3D models, materials and light")
@@ -185,3 +186,10 @@ internal class ScenePage(
     },
   )
 }
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidSceneViewerLicensesItalian] su un telefono italiano,
+ * [FluidSceneViewerLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidSceneViewerLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidSceneViewerLicensesItalian, FluidSceneViewerLicensesEnglish)

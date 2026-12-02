@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import dev.antigravity.fluidengine.foundation.FluidConditionReason
 import dev.antigravity.fluidengine.foundation.FluidDeviceConditions
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidWork
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidStatusBadge
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import java.util.Locale
 
 // L'aggiornamento in-app, il lato che disegna (3.0, fase 12c). Il modello, le parole e le funzioni pure
 // stanno in `FluidUpdateModel.kt`: qui ci sono solo le due superfici che le app si riscrivevano.
@@ -75,7 +77,7 @@ fun FluidUpdatePrompt(
   onLater: () -> Unit,
   modifier: Modifier = Modifier,
   onSkip: (() -> Unit)? = null,
-  strings: FluidUpdateStrings = FluidUpdateStrings(),
+  strings: FluidUpdateStrings = FluidUpdateStrings.of(fluidLanguage()),
   insetBottom: Boolean = true,
 ) {
   val release = state.release ?: return
@@ -96,11 +98,13 @@ fun FluidUpdatePrompt(
   // del tocco e il tasto diventa «Aggiorna comunque». Senza nessuno che legge le condizioni non cambia niente.
   val waiting = rememberFluidUpdateWaiting(state is FluidUpdateUiState.Available)
   val reasons = LocalFluidConnectionLabels.current.conditions
+  // F8.53 · I pesi («12,4 MB», «12.4 MB») nella Locale della lingua delle parole.
+  val locale = fluidFormatLocale()
   val message = if (state is FluidUpdateUiState.Available) {
-    strings.availableMessage(FluidUpdate.sizeLabel(release.sizeBytes)) +
+    strings.availableMessage(FluidUpdate.sizeLabel(release.sizeBytes, locale)) +
       (waiting?.let { " " + String.format(strings.costlyNetwork, reasons.reason(it)) } ?: "")
   } else {
-    FluidUpdate.progressText(state, strings)
+    FluidUpdate.progressText(state, strings, locale)
   }
 
   FluidSheetScaffold(
@@ -236,7 +240,7 @@ fun FluidUpdatePromptSheet(
   onLater: () -> Unit,
   modifier: Modifier = Modifier,
   onSkip: (() -> Unit)? = null,
-  strings: FluidUpdateStrings = FluidUpdateStrings(),
+  strings: FluidUpdateStrings = FluidUpdateStrings.of(fluidLanguage()),
 ) {
   FluidGlassModalPortal(
     item = state?.takeIf { it.release != null },
@@ -296,6 +300,8 @@ enum class FluidUpdateChannelStyle {
  * @param glass i gruppi in vetro, se la schermata ha un canvas ambientale (come `FluidListGroup`).
  * @param footnote una nota sotto la sezione.
  * @param keyPrefix il prefisso delle chiavi degli item, se la pagina ha due sezioni di questo tipo.
+ * @param strings le parole: di serie (F8.53) quelle della lingua del telefono ([FluidLanguage.current], perche' la
+ *   sezione non e' un composable); un'app con una lingua scelta dentro l'app le passa.
  * @param autoCheck il controllo all'avvio (3.0.1), **distinto** da [autoDownload]: cercare una versione nuova
  *   a ogni apertura non vuol dire scaricarla senza chiedere. Compare, con [onAutoCheckChange], nello stesso
  *   gruppo dello scarico automatico e sopra di lui. Chi lo onora e' l'app (o [rememberFluidUpdateController]
@@ -319,7 +325,7 @@ fun LazyListScope.fluidUpdateSection(
   onAutoDownloadChange: ((Boolean) -> Unit)? = null,
   onSkip: (() -> Unit)? = null,
   supported: Boolean = true,
-  strings: FluidUpdateStrings = FluidUpdateStrings(),
+  strings: FluidUpdateStrings = FluidUpdateStrings.of(FluidLanguage.current),
   glass: Boolean = false,
   footnote: String? = null,
   keyPrefix: String = "fluid-update",
@@ -340,11 +346,13 @@ fun LazyListScope.fluidUpdateSection(
   item(key = "$keyPrefix-status") {
     val release = state.release
     val busy = state.isBusy
+    // F8.53 · I pesi nella Locale della lingua delle parole, come nell'avviso.
+    val locale = fluidFormatLocale()
     val rows = buildList<@Composable () -> Unit> {
       if (currentVersion != null) {
         add { FluidListRow(title = strings.currentVersion, subtitle = currentVersion) }
       }
-      statusRow(state, strings)?.let { row -> add { FluidUpdateStatusRow(row) } }
+      statusRow(state, strings, locale)?.let { row -> add { FluidUpdateStatusRow(row) } }
       if (busy && state !is FluidUpdateUiState.Checking) {
         add { Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { FluidUpdateProgress(state) } }
       }
@@ -361,7 +369,7 @@ fun LazyListScope.fluidUpdateSection(
             },
             subtitle = if (state is FluidUpdateUiState.Available) {
               listOfNotNull(
-                FluidUpdate.sizeLabel(release.sizeBytes),
+                FluidUpdate.sizeLabel(release.sizeBytes, locale),
                 waiting?.let { String.format(strings.costlyNetwork, reasons.reason(it)) },
               ).joinToString(" · ")
             } else {
@@ -476,7 +484,7 @@ private class FluidUpdateRowSpec(
  * Cosa dice la riga di stato per [state], o null se non c'e' niente da dire (non si e' ancora
  * controllato, o si sta controllando: ne parla la riga dell'azione).
  */
-private fun statusRow(state: FluidUpdateUiState, strings: FluidUpdateStrings): FluidUpdateRowSpec? = when (state) {
+private fun statusRow(state: FluidUpdateUiState, strings: FluidUpdateStrings, locale: Locale): FluidUpdateRowSpec? = when (state) {
   FluidUpdateUiState.Idle, FluidUpdateUiState.Checking -> null
   FluidUpdateUiState.UpToDate -> FluidUpdateRowSpec(strings.upToDate, strings.upToDateDetail)
   is FluidUpdateUiState.CheckFailed -> FluidUpdateRowSpec(
@@ -486,17 +494,17 @@ private fun statusRow(state: FluidUpdateUiState, strings: FluidUpdateStrings): F
   is FluidUpdateUiState.Available -> FluidUpdateRowSpec(
     title = strings.available(state.release.version),
     subtitle = FluidUpdate.notesSummary(state.release.notes)
-      .ifBlank { strings.availableMessage(FluidUpdate.sizeLabel(state.release.sizeBytes)) },
+      .ifBlank { strings.availableMessage(FluidUpdate.sizeLabel(state.release.sizeBytes, locale)) },
     isNew = true,
     newLabel = strings.newBadge,
     subtitleMaxLines = FluidUpdateNotesSummaryLines,
   )
   is FluidUpdateUiState.Downloading, is FluidUpdateUiState.Working ->
-    FluidUpdateRowSpec(strings.updating, FluidUpdate.progressText(state, strings).orEmpty())
+    FluidUpdateRowSpec(strings.updating, FluidUpdate.progressText(state, strings, locale).orEmpty())
   is FluidUpdateUiState.Installed -> FluidUpdateRowSpec(strings.installed, "")
-  is FluidUpdateUiState.Failed -> FluidUpdateRowSpec(strings.failedTitle, FluidUpdate.progressText(state, strings).orEmpty())
+  is FluidUpdateUiState.Failed -> FluidUpdateRowSpec(strings.failedTitle, FluidUpdate.progressText(state, strings, locale).orEmpty())
   is FluidUpdateUiState.NeedsPermission ->
-    FluidUpdateRowSpec(strings.available(state.release.version), FluidUpdate.progressText(state, strings).orEmpty())
+    FluidUpdateRowSpec(strings.available(state.release.version), FluidUpdate.progressText(state, strings, locale).orEmpty())
 }
 
 @Composable

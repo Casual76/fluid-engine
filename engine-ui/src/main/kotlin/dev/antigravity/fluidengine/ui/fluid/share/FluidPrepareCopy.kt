@@ -46,6 +46,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -62,6 +64,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
@@ -107,7 +110,10 @@ class FluidCopyCheck(val label: String, val value: String, val passed: Boolean =
 @Immutable
 class FluidPreparedCopy(val item: FluidShareItem, val checks: List<FluidCopyCheck>)
 
-/** Le parole del foglio, di serie in italiano. */
+/**
+ * Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidPrepareCopyLabels()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidPrepareCopyLabels(
   val title: String = "Opzioni",
@@ -128,6 +134,12 @@ data class FluidPrepareCopyLabels(
   val back: String = "Indietro",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidPrepareCopyLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidPrepareCopyLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidPrepareCopyLabels = ByLanguage.of(language)
+
     fun english(): FluidPrepareCopyLabels = FluidPrepareCopyLabels(
       title = "Options", message = "Choose what goes out. The summary says what the copy really contains.",
       format = "Format", include = "Include", preparing = "Preparing the copy…", ready = "Ready to share",
@@ -169,7 +181,7 @@ fun fluidCopyProblems(
   options: List<FluidCopyOption>,
   choice: FluidCopyChoice,
   copy: FluidPreparedCopy,
-  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
+  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels.of(FluidLanguage.current),
 ): List<String> {
   val failed = copy.checks.filter { !it.passed }.map { "${it.label}: ${it.value}" }
   // Una verifica fallita e' gia' nell'elenco: «non verificato» e' solo il dato lasciato a casa senza nessuna verifica.
@@ -198,7 +210,7 @@ fun FluidPrepareCopySheet(
   prepare: suspend (FluidCopyChoice) -> FluidPreparedCopy,
   formats: List<FluidCopyFormat> = emptyList(),
   options: List<FluidCopyOption> = emptyList(),
-  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
+  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels.of(fluidLanguage()),
 ) {
   // R2 · La scelta si salva qui, dove il foglio e' dichiarato, e non nel contenuto: quello lo compone l'host dei modali
   // alla radice, e alla rotazione (o col processo ripristinato) ripartirebbe dalle scelte di serie, rimettendo in
@@ -232,7 +244,7 @@ fun FluidPrepareCopySheet(
   formats: List<FluidCopyFormat> = emptyList(),
   options: List<FluidCopyOption> = emptyList(),
   @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
-  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
+  labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels.of(fluidLanguage()),
 ) = FluidPrepareCopySheet(visible, onDismissRequest, onReady, prepare, formats, options, labels = labels)
 
 /** La scelta del foglio delle opzioni a se', salvata col foglio: sopravvive alla rotazione e al processo ucciso (R2). */
@@ -294,7 +306,7 @@ class FluidShareCopyOptions(
   val prepare: suspend (FluidCopyChoice) -> FluidPreparedCopy,
   val formats: List<FluidCopyFormat> = emptyList(),
   val options: List<FluidCopyOption> = emptyList(),
-  val labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels(),
+  val labels: FluidPrepareCopyLabels = FluidPrepareCopyLabels.of(FluidLanguage.current),
 ) {
   /** La scelta di partenza: il primo formato e le [options] con `included`. */
   internal val startChoice: FluidCopyChoice
@@ -624,6 +636,12 @@ private fun Checks(checks: List<FluidCopyCheck>) {
 object FluidCopyTools {
   private val photoTemporaryName = Regex("""\.fluid-photo-\d+\.tmp""")
 
+  /**
+   * F8.53 · I messaggi degli errori: il foglio li mostra sotto «La copia non si è potuta preparare» ([FluidCopyState.Failed]),
+   * quindi sono nella lingua del telefono.
+   */
+  private fun words(italian: String, english: String): String = FluidLanguage.current.pick(italian, english)
+
   /** I campi EXIF che dicono dove e quando e' stata fatta una foto col GPS. */
   val LocationTags: List<String> = listOf(
     ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
@@ -644,7 +662,7 @@ object FluidCopyTools {
 
   /** Copia l'immagine di [source] in [target]. */
   fun copy(resolver: ContentResolver, source: Uri, target: File) {
-    requireNotNull(resolver.openInputStream(source)) { "Il file non si legge" }.use { input ->
+    requireNotNull(resolver.openInputStream(source)) { words("Il file non si legge", "The file can't be read") }.use { input ->
       target.outputStream().use { input.copyTo(it) }
     }
   }
@@ -655,7 +673,8 @@ object FluidCopyTools {
    * non si può scrivere o verificare.
    */
   fun copyWithoutLocation(resolver: ContentResolver, source: Uri, target: File) {
-    val exifSource = resolver.openInputStream(source) ?: throw IOException("La foto non si legge")
+    val unreadable = words("La foto non si legge", "The photo can't be read")
+    val exifSource = resolver.openInputStream(source) ?: throw IOException(unreadable)
     val metadata = exifSource.use { input ->
       val original = ExifInterface(input)
       listOf(ExifInterface.TAG_ORIENTATION, ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL)
@@ -671,15 +690,17 @@ object FluidCopyTools {
     val temporary = File.createTempFile(".fluid-photo-", ".tmp", folder)
     try {
       val options = BitmapFactory.Options().apply { inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB) }
-      val pixelSource = resolver.openInputStream(source) ?: throw IOException("La foto non si legge")
+      val pixelSource = resolver.openInputStream(source) ?: throw IOException(unreadable)
       val bitmap = pixelSource.use { input ->
         BitmapFactory.decodeStream(input, null, options)
-      } ?: throw IOException("La foto non si legge")
+      } ?: throw IOException(unreadable)
       val hdr = Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()
       try {
-        if (options.outMimeType != "image/jpeg") throw IOException("La foto non è un JPEG")
+        if (options.outMimeType != "image/jpeg") throw IOException(words("La foto non è un JPEG", "The photo isn't a JPEG"))
         val written = temporary.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) }
-        if (!written) throw IOException("La foto senza posizione non si scrive")
+        if (!written) {
+          throw IOException(words("La foto senza posizione non si scrive", "The photo without location can't be written"))
+        }
       } finally {
         bitmap.recycle()
       }
@@ -688,7 +709,9 @@ object FluidCopyTools {
         for ((tag, value) in metadata) exif.setAttribute(tag, value)
         exif.saveAttributes()
       }
-      if (verifyPrivateJpeg(temporary) != hdr) throw IOException("Il gain map del JPEG non è stato conservato")
+      if (verifyPrivateJpeg(temporary) != hdr) {
+        throw IOException(words("Il gain map del JPEG non è stato conservato", "The JPEG gain map wasn't kept"))
+      }
       Files.move(temporary.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
     } finally {
       temporary.delete()

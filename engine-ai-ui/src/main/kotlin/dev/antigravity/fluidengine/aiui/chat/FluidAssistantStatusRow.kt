@@ -58,6 +58,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidArrivingText
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
@@ -66,6 +68,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSymbol
 import dev.antigravity.fluidengine.ui.fluid.FluidSymbolEffect
 import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.AccountBalance
 import dev.antigravity.fluidengine.ui.fluid.icons.Apps
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
@@ -206,8 +209,11 @@ private fun ArrivingLine(text: String, style: TextStyle, color: Color, maxLines:
 }
 
 /**
- * Le parole del ragionamento, coi default italiani e [english]. [worked] ha la durata in `%1$s` («Ci ho lavorato 8 s»:
- * Aria che parla in prima persona, scelta del 28/11); [seconds], [minutes] e [hours] il numero in `%1$d`.
+ * Le parole del ragionamento. [worked] ha la durata in `%1$s` («Ci ho lavorato 8 s»: Aria che parla in prima persona,
+ * scelta del 28/11); [seconds], [minutes] e [hours] il numero in `%1$d`.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAssistantReasoningStrings()` resta l'italiano, [english] l'inglese.
  */
 @Immutable
 data class FluidAssistantReasoningStrings(
@@ -240,6 +246,12 @@ data class FluidAssistantReasoningStrings(
   }
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAssistantReasoningStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAssistantReasoningStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAssistantReasoningStrings = ByLanguage.of(language)
+
     fun english(): FluidAssistantReasoningStrings = FluidAssistantReasoningStrings(
       worked = "Worked for %1\$s",
       show = "Show the reasoning",
@@ -282,7 +294,7 @@ fun FluidAssistantReasoning(
   workMillis: Long? = null,
   headerModifier: Modifier = Modifier,
   initiallyExpanded: Boolean = false,
-  strings: FluidAssistantReasoningStrings = FluidAssistantReasoningStrings(),
+  strings: FluidAssistantReasoningStrings = FluidAssistantReasoningStrings.of(fluidLanguage()),
   style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
   if (steps.isEmpty()) return

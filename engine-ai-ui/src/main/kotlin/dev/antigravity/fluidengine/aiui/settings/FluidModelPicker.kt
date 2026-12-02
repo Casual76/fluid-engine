@@ -39,7 +39,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidItemSpacing
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -61,9 +63,11 @@ private fun ModelRow(
   onClick: () -> Unit,
   badge: (@Composable () -> Unit)? = null,
 ) {
+  // F8.53: i prezzi con la Locale delle frasi dell'engine («0,30 $» in italiano, «0.30 $» in inglese).
+  val locale = fluidFormatLocale()
   val meta = buildList {
     FluidModelText.contextLabel(model.contextWindow)?.let { add(fluidFormat(strings.metaContext, it)) }
-    if (model.pricePromptPerM != null) add(fluidFormat(strings.metaPrice, FluidModelText.priceLabel(model.pricePromptPerM), FluidModelText.priceLabel(model.priceCompletionPerM)))
+    if (model.pricePromptPerM != null) add(fluidFormat(strings.metaPrice, FluidModelText.priceLabel(model.pricePromptPerM, locale), FluidModelText.priceLabel(model.priceCompletionPerM, locale)))
     if (model.free) add(strings.metaFree)
     if (model.supportsReasoning) add(strings.metaReasons)
     if (model.supportsVision) add(strings.metaSees)
@@ -107,7 +111,7 @@ fun FluidModelPickerPortal(
   onFallbacks: (List<String>) -> Unit,
   onDismiss: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
 ) {
   FluidGlassModalPortal(
     item = request,
@@ -204,7 +208,7 @@ fun FluidSimpleModelList(
   selected: String?,
   onSelect: (String) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
 ) {
   if (models.isEmpty()) {
     Text(strings.pickerNone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = modifier.padding(8.dp))
@@ -241,7 +245,7 @@ fun FluidOpenRouterList(
   onPrimary: (String) -> Unit,
   onFallbacks: (List<String>) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   fillHeight: Boolean = false,
 ) {
   // R5 (Opus W3 4): la ricerca e i filtri si salvano. Dentro il foglio dell'host tornano dopo una ricreazione (F8.29); con

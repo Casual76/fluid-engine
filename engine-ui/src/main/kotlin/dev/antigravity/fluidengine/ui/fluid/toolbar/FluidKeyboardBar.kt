@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid.toolbar
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
 import android.content.res.Configuration
 import android.os.Build
 import android.view.View
@@ -329,9 +331,9 @@ fun FluidToolbarScope.fieldNavigation(
   keyboardController: SoftwareKeyboardController? = null,
   hasPrevious: Boolean = true,
   hasNext: Boolean = true,
-  previousLabel: String = "Campo precedente",
-  nextLabel: String = "Campo successivo",
-  doneLabel: String = "Fatto",
+  previousLabel: String = FluidLabels.of(FluidLanguage.current).previousField,
+  nextLabel: String = FluidLabels.of(FluidLanguage.current).nextField,
+  doneLabel: String = FluidLabels.of(FluidLanguage.current).keyboardDone,
 ) {
   button(KeyboardPresetId.Previous, FluidIcons.KeyboardArrowUp, previousLabel,
     { focusManager.moveFocus(FocusDirection.Previous) }, enabled = hasPrevious)
@@ -349,11 +351,11 @@ fun FluidToolbarScope.quickActions(
   onAttach: (() -> Unit)? = null,
   onPhoto: (() -> Unit)? = null,
   onDictate: (() -> Unit)? = null,
-  attachmentLabel: String = "Allega",
-  photoLabel: String = "Foto",
-  dictationLabel: String = "Dettatura",
+  attachmentLabel: String = FluidLabels.of(FluidLanguage.current).attach,
+  photoLabel: String = FluidLabels.of(FluidLanguage.current).photo,
+  dictationLabel: String = FluidLabels.of(FluidLanguage.current).dictation,
   onWritingTools: (() -> Unit)? = null,
-  writingToolsLabel: String = "Strumenti di scrittura",
+  writingToolsLabel: String = FluidLabels.of(FluidLanguage.current).writingTools,
 ) {
   if (onAttach != null) button(KeyboardPresetId.Attachment, FluidIcons.AttachFile, attachmentLabel, onAttach)
   if (onPhoto != null) button(KeyboardPresetId.Photo, FluidIcons.PhotoLibrary, photoLabel, onPhoto)
@@ -385,8 +387,8 @@ fun FluidToolbarScope.history(
   canRedo: Boolean,
   onUndo: () -> Unit,
   onRedo: () -> Unit,
-  undoLabel: String = "Annulla",
-  redoLabel: String = "Ripeti",
+  undoLabel: String = FluidLabels.of(FluidLanguage.current).undo,
+  redoLabel: String = FluidLabels.of(FluidLanguage.current).redo,
 ) {
   button(KeyboardPresetId.Undo, FluidIcons.Undo, undoLabel, onUndo, enabled = canUndo)
   button(KeyboardPresetId.Redo, FluidIcons.Redo, redoLabel, onRedo, enabled = canRedo)
@@ -394,13 +396,14 @@ fun FluidToolbarScope.history(
 
 /**
  * «Trova» accanto alle frecce, con lo stesso contatore e le parole di F6B.6. Il blocco della barra non è componibile e
- * non legge `LocalFluidLabels` da sé: un'app tradotta passa `labels` (per esempio `LocalFluidLabels.current.search`,
- * letto nella schermata, fuori dal blocco; F8.52).
+ * non legge `LocalFluidLabels` da sé: di serie (F8.53) usa le parole della lingua del processo ([FluidLanguage.current]);
+ * un'app con parole sue passa `labels` (per esempio `LocalFluidLabels.current.search`, letto nella schermata, fuori dal
+ * blocco; F8.52).
  */
 fun FluidToolbarScope.findInText(
   query: String,
   navigation: FluidSearchNavigation,
-  labels: FluidSearchLabels = FluidSearchLabels(),
+  labels: FluidSearchLabels = FluidSearchLabels.of(FluidLanguage.current),
 ) {
   val speech = fluidSearchCounterSpeech(query, navigation, labels)
   if (speech != null) {

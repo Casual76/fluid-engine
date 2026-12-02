@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.work.ForegroundInfo
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.live.FluidLiveOutcome
 import dev.antigravity.fluidengine.foundation.live.FluidLiveUpdate
 import dev.antigravity.fluidengine.foundation.live.FluidLiveUpdateSink
@@ -38,14 +39,15 @@ import dev.antigravity.fluidengine.foundation.transfer.live.toLiveUpdate as foun
  *
  * @param live dove pubblicare e chiudere l'attività: `FluidNotify.get(context).liveUpdates`.
  * @param foreground la notifica del servizio in primo piano per un'attività: `FluidLiveUpdates.foreground`.
- * @param phrases le parole, di serie italiane.
+ * @param phrases le parole. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]) quando la notifica
+ *   nasce: italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi.
  * @param open dove porta il tocco sulla notifica (un indirizzo dell'app), o null per aprire l'app.
  * @param controls chi riceve «Pausa» e «Annulla»: di serie la coda dell'app ([FluidTransfers.from]).
  */
 class LiveTransferNotifications(
   private val live: FluidLiveUpdateSink,
   private val foreground: (FluidLiveUpdate, Int) -> Notification,
-  private val phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  private val phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
   private val open: String? = null,
   private val controls: (Context) -> FluidTransferControls = { FluidTransfers.from(it) },
 ) : FluidTransferNotifications {
@@ -85,7 +87,7 @@ class LiveTransferNotifications(
 )
 fun FluidTransferOverview.toLiveUpdate(
   controls: FluidTransferControls,
-  phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
   open: String? = null,
 ): FluidLiveUpdate = foundationToLiveUpdate(controls, phrases, open)
 
@@ -100,5 +102,5 @@ fun FluidTransferOverview.toLiveUpdate(
 fun fluidTransferOutcome(
   overview: FluidTransferOverview,
   sinceMillis: Long,
-  phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
 ): FluidLiveOutcome = foundationFluidTransferOutcome(overview, sinceMillis, phrases)

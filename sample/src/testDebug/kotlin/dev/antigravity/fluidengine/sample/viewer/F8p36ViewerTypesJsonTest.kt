@@ -17,8 +17,9 @@ import org.robolectric.annotation.Config
  * il file com'è. Con la variabile d'ambiente `FLUID_VIEWER_TYPES_WRITE=1` la prova riscrive il file invece di confrontarlo
  * (dopo un tipo nuovo in una famiglia o nei preset di serie).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "it-rIT")
 class F8p36ViewerTypesJsonTest {
 
   @Test fun `viewer-types json e' l'elenco dei visori di adesso`() {

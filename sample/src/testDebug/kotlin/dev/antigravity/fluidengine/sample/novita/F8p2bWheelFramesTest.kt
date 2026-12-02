@@ -45,9 +45,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * I PNG vanno in `sample/build/reports/f8-2b/fermi/`: la finestra intera e il ritaglio della ruota.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w393dp-h852dp-420dpi")
+@Config(sdk = [35], qualifiers = "it-w393dp-h852dp-420dpi")
 class F8p2bWheelFramesTest {
 
   @get:Rule

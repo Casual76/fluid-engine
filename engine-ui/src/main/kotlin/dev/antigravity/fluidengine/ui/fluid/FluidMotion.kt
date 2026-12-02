@@ -590,15 +590,20 @@ object FluidMotion {
   /** Il cambio fra barra in linea ed estesa: la dissolvenza di serie di `AnimatedContent` (rigidezza 400, critica). */
   val FoldCrossFade: SpringSpec<Float> = spring(stiffness = Spring.StiffnessMediumLow)
 
-  /** Quanto il puck resta solo a viaggiare prima che la pagina scelta cominci a costruirsi, in millisecondi. */
-  @Deprecated(
-    "Dalla 4.0 (M5) la pagina cambia nel fotogramma del tocco, come in iOS, e la bolla parte dopo TabPuckPageFrames " +
-      "fotogrammi: la barra non usa più questo anticipo. Resta per chi lo leggeva; si toglie in una versione dopo.",
-  )
+  /**
+   * Quanto il puck resta solo a viaggiare prima che la pagina scelta cominci a costruirsi, in millisecondi.
+   *
+   * F8.58: di nuovo il tempo della tab bar, come nella 3.x. Dalla M5 alla R16 la pagina cambiava nel fotogramma del tocco
+   * (e il token era deprecato); sul Tab S9 il fotogramma caro cadeva sulla partenza della bolla e la fine del viaggio
+   * perdeva fotogrammi. Ora la bolla viaggia premuta su fotogrammi leggeri e la pagina si costruisce mentre si posa.
+   */
   const val TabPuckLeadMillis: Long = 160L
 
   /**
    * Quanti fotogrammi la bolla della tab bar aspetta, dopo il tocco su una scheda, prima di partire (4.0, M5): due.
+   *
+   * F8.58: dalla F8.58 vale solo per la pillola guidata da un pager (`FluidSegmentedPager`), che resta com'era. La tab bar
+   * è tornata al tocco della 3.x ([TabPuckLeadMillis]).
    *
    * La pagina cambia nel fotogramma del tocco (la scelta di Alessio del 28/11: «insieme, come iOS»), e quel fotogramma,
    * con il seguente in cui la barra riceve il fondale della pagina nuova, è il più caro del cambio. Le animazioni di
@@ -611,6 +616,9 @@ object FluidMotion {
   const val TabPuckPageFrames: Int = 2
 
   /**
+   * F8.58: dalla F8.58 la usa solo la pillola guidata da un pager (`FluidSegmentedPager`); la tab bar è tornata al tocco
+   * della 3.x e `FluidTabPages` al cambio in un fotogramma.
+   *
    * M5c · Quanto la lente della bolla resta piena dopo un tocco su una scheda, dalla partenza della bolla
    * ([TabPuckPageFrames] fotogrammi dopo il tocco): 180 ms. Poi la lente si sgonfia (70 ms) e la pagina **si dissolve**
    * insieme ([TabSwitchDissolveMillis], `FluidTabPages`).
@@ -627,6 +635,10 @@ object FluidMotion {
    * M5c · La dissolvenza della pagina al cambio di scheda: 90 ms, da [TabSwitchHoldMillis] dopo la partenza della bolla,
    * sulla curva [TabSwitchDissolve]. La pagina di prima sta sopra e sfuma; quella nuova è già sotto, intera.
    */
+  @Deprecated(
+    "F8.58: FluidTabPages non dissolve più la pagina al cambio di scheda (il cambio è in un fotogramma, come nella 3.x). " +
+      "Resta per chi lo leggeva; si toglie in una versione dopo.",
+  )
   const val TabSwitchDissolveMillis: Int = 90
 
   /**
@@ -634,6 +646,10 @@ object FluidMotion {
    * Apple Music (la luce della pagina fra la vecchia e la nuova, f631–f636: 0,05, 0,49, 0,80, 0,94, 0,98, 1): con 90 ms e
    * la partenza a ~181 ms la curva passa per tutti entro 0,03.
    */
+  @Deprecated(
+    "F8.58: FluidTabPages non dissolve più la pagina al cambio di scheda (il cambio è in un fotogramma, come nella 3.x). " +
+      "Resta per chi la leggeva; si toglie in una versione dopo.",
+  )
   val TabSwitchDissolve: Easing = Easing { t ->
     val left = 1f - t.coerceIn(0f, 1f)
     1f - left * left * left

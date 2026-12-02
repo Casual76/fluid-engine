@@ -2,14 +2,19 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import android.util.Log
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.antigravity.fluidengine.foundation.FluidFirstUseMemory
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Le parole della prima volta (F8.11): il foglio di benvenuto e delle novità, la spiegazione di un permesso e il suo
- * «Apri Impostazioni». Di serie in italiano; [english] è la versione inglese completa. Un'app in un'altra lingua ne dà
- * una sua con [LocalFluidFirstUseLabels].
+ * «Apri Impostazioni». **F8.53 · Di serie seguono la lingua del telefono**: italiano se è italiano, altrimenti inglese.
+ * `FluidFirstUseLabels()` resta l'italiano, [english] la versione inglese completa, [of] quelle di una lingua. Un'app in
+ * un'altra lingua ne dà una sua con [LocalFluidFirstUseLabels].
  *
  * Sono a parte da [FluidLabels] perché i pacchetti di F8 corrono insieme: ognuno porta le sue parole senza toccare la
  * classe di tutti (come `FluidSpecialFieldLabels` di F8.3).
@@ -40,6 +45,12 @@ data class FluidFirstUseLabels(
   val permissionTitle: (FluidPermission) -> String = { "Consentire l'accesso ${it.name}?" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidFirstUseLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidFirstUseLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidFirstUseLabels = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidFirstUseLabels = FluidFirstUseLabels(
       welcomeTitle = { "Welcome to $it" },
@@ -67,8 +78,12 @@ private fun englishName(permission: FluidPermission): String = when (permission.
   else -> permission.id
 }
 
-/** Le parole della prima volta per il sottoalbero. */
-val LocalFluidFirstUseLabels = staticCompositionLocalOf { FluidFirstUseLabels() }
+/**
+ * Le parole della prima volta per il sottoalbero. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: italiano
+ * se è italiano, altrimenti inglese. Quelle date dall'app vincono.
+ */
+val LocalFluidFirstUseLabels: ProvidableCompositionLocal<FluidFirstUseLabels> =
+  compositionLocalWithComputedDefaultOf { FluidFirstUseLabels.of(LocalFluidLanguage.currentValue) }
 
 /**
  * La memoria della prima volta per il sottoalbero: cosa ha già visto il benvenuto, quali permessi sono già stati chiesti.

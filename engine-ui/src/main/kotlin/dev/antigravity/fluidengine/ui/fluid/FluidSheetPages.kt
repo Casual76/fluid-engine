@@ -5,7 +5,6 @@
  */
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.MutatorMutex
@@ -128,7 +127,7 @@ fun <T : Any> FluidSheetPages(
   }
 
   val canGoBack = pages.size > 1
-  PredictiveBackHandler(enabled = canGoBack) { events ->
+  FluidPredictiveBackHandler(enabled = canGoBack) { events ->
     try {
       motion.stop()
       events.collect { if (!reduced) motion.travel = it.progress.coerceIn(0f, 1f) * motion.width }
@@ -288,13 +287,14 @@ private class SheetPagesMotion<T : Any> {
  * la pagina arriva.
  *
  * @param onBack null per una pagina senza indietro (la prima).
+ * @param backLabel il nome del tasto indietro per TalkBack: di serie (F8.53) [FluidLabels.back] della lingua del telefono.
  */
 @Composable
 fun FluidSheetPageBar(
   title: String,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  backLabel: String = "Indietro",
+  backLabel: String = LocalFluidLabels.current.back,
   trailing: @Composable RowScope.() -> Unit = {},
 ) {
   Box(

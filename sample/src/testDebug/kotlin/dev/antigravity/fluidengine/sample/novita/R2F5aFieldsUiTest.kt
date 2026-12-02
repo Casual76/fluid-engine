@@ -124,9 +124,10 @@ private class ManualLifecycle : LifecycleOwner {
  * secondo piano, la valuta che non si converte, i mesi e le durate negative di `FluidFormat`, il pannello «Ripeti» che
  * non tocca la regola e resiste alla ricreazione, la capsula di una durata negativa.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R2F5aFieldsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

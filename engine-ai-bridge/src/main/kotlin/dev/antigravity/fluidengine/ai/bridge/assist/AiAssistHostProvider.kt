@@ -25,7 +25,9 @@ import kotlinx.serialization.json.JsonObject
  * `exported="true"` **senza `android:permission`** e il meta-data `dev.antigravity.fluidengine.ai.ASSIST_HOST` con
  * valore `4` (F9.13; `3` per un ospite senza i file; F8.63: `5` con le chat di testo). La sottoclasse da' l'[AiAssistHost] del processo (con l'esecutore, il
  * registro del consenso, la tabella e, per i file, [AiAssistFileHost]) e, se vuole, la memoria per i ricordi delle altre
- * app (`memory`, R3-S1b); il resto sta qui. F9.13: anche `assist_chat`, dopo lo stesso cancello.
+ * app (`memory`, R3-S1b); il resto sta qui. F9.13: anche `assist_chat`, dopo lo stesso cancello. F8.64: anche `dictate`
+ * (col canale di ritorno, come `assist_ask`), `dictate_status` e `dictate_cancel`; il meta-data resta `5` (la dettatura e'
+ * una capacita' negoziata dentro il 5).
  *
  * **Il cancello**, a ogni chiamata e prima di leggere la richiesta, su ogni metodo (anche uno sconosciuto):
  * 1. la firma di chi chiama (`Binder.getCallingUid()`) e' quella dell'ospite ([compareSignatures]), altrimenti
@@ -65,6 +67,10 @@ abstract class AiAssistHostProvider : ContentProvider() {
         AiAssistProtocol.METHOD_POLL -> host.poll(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_CANCEL -> host.cancel(caller(host, packageName, withTools = false), request)
         AiAssistProtocol.METHOD_CHAT -> host.chat(caller(host, packageName, withTools = false), request)
+        // F8.64 (K-01): la dettatura, dopo lo stesso cancello.
+        AiAssistProtocol.METHOD_DICTATE -> dictate(host, caller(host, packageName, withTools = false), request, extras?.getBinder(AiAssistProtocol.KEY_CALLBACK), out)
+        AiAssistProtocol.METHOD_DICTATE_STATUS -> host.dictationStatus(caller(host, packageName, withTools = false), request)
+        AiAssistProtocol.METHOD_DICTATE_CANCEL -> host.cancelDictation(caller(host, packageName, withTools = false), request)
         in AiMemoryProtocol.Methods -> memoryCall(host, method, extras?.getString(AiAssistProtocol.KEY_JSON), packageName)
         else -> BridgeProtocol.errorResponse("metodo sconosciuto: $method")
       }
@@ -96,7 +102,17 @@ abstract class AiAssistHostProvider : ContentProvider() {
 
   private fun ask(host: AiAssistHost, caller: AiAssistCaller, request: JsonObject?, callback: IBinder?, out: Bundle): JsonObject {
     val listener = callback?.let { BinderListener(it) }
-    val outcome = host.ask(caller, request, listener)
+    return attach(host, host.ask(caller, request, listener), listener, out)
+  }
+
+  /** F8.64: una dettatura, con lo stesso canale di ritorno e lo stesso gettone di `assist_ask`. */
+  private fun dictate(host: AiAssistHost, caller: AiAssistCaller, request: JsonObject?, callback: IBinder?, out: Bundle): JsonObject {
+    val listener = callback?.let { BinderListener(it) }
+    return attach(host, host.dictate(caller, request, listener), listener, out)
+  }
+
+  /** Il gettone dell'ospite per l'app e la morte dell'app osservata (una domanda o una dettatura accettata). */
+  private fun attach(host: AiAssistHost, outcome: AiAssistHost.AskOutcome, listener: BinderListener?, out: Bundle): JsonObject {
     val session = outcome.session ?: return outcome.response
     val token = Binder()
     session.token = token

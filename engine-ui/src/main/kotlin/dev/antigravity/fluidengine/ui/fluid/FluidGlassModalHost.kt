@@ -2,7 +2,6 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntRect
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
@@ -47,6 +46,11 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.layout.Layout
@@ -379,12 +383,70 @@ internal class FluidGlassModalEntry(
  * A translucent pop-up that still lets the focus walk into the page behind it is *worse* than an
  * opaque one: the page is visible, so nothing warns the person that what they just landed on is not
  * reachable. Apply it to whatever the app puts under [FluidGlassModalHost].
+ *
+ * F8.48 (M-56): segna `hideFromAccessibility()` sul nodo che lo porta. In Compose 1.10 quella proprietà rende invisibile
+ * il nodo, non i suoi figli (`SemanticsNode.isHidden` non guarda i genitori): chi legge l'albero saltando i rami invisibili
+ * (`agent-device`, UiAutomator) non vede la pagina, ma i figli restano nell'albero. Resta così di proposito: togliere i
+ * discendenti farebbe sparire i nodi della pagina anche dalle prove di Compose mentre un menu è aperto o si chiude.
  */
 @Composable
 fun Modifier.fluidGlassModalObscured(): Modifier {
   val host = LocalFluidGlassModalHostState.current ?: return this
   if (!host.blocksPage) return this
   return this.semantics { hideFromAccessibility() }
+}
+
+/**
+ * F8.48 (M-56, Pampa Mail) · Quello che usa da sé la chrome dell'engine che sta **fuori** dalla scatola delle pagine (la
+ * pillola delle schede, il rail): con un menu o un modale aperto toglie il nodo dall'albero dell'accessibilità,
+ * **discendenti compresi**, come un dialogo copre la finestra sotto.
+ *
+ * I discendenti spariscono davvero: in Compose 1.10 `hideFromAccessibility()` nasconde solo il nodo che lo porta
+ * (`SemanticsNode.isHidden` non guarda i genitori). E lo stato dell'host si osserva dal nodo, non in composizione: aprire
+ * il menu rifà la semantica e non ricompone niente nel fotogramma della nascita del menu, il più caro. Senza un host non
+ * aggiunge niente.
+ */
+@Composable
+internal fun Modifier.fluidGlassModalObscuredQuietly(): Modifier {
+  val host = LocalFluidGlassModalHostState.current ?: return this
+  return this then FluidModalObscuredElement(host)
+}
+
+private data class FluidModalObscuredElement(val host: FluidGlassModalHostState) : ModifierNodeElement<FluidModalObscuredNode>() {
+  override fun create() = FluidModalObscuredNode(host)
+  override fun update(node: FluidModalObscuredNode) {
+    if (node.host !== host) {
+      node.host = host
+      node.observe()
+    }
+  }
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidGlassModalObscuredQuietly"
+  }
+}
+
+private class FluidModalObscuredNode(var host: FluidGlassModalHostState) :
+  Modifier.Node(), SemanticsModifierNode, ObserverModifierNode {
+  private var blocking = false
+
+  override val shouldClearDescendantSemantics: Boolean get() = blocking
+
+  override fun onAttach() = observe()
+
+  override fun onObservedReadsChanged() = observe()
+
+  fun observe() {
+    var now = false
+    observeReads { now = host.blocksPage }
+    if (now != blocking) {
+      blocking = now
+      invalidateSemantics()
+    }
+  }
+
+  override fun SemanticsPropertyReceiver.applySemantics() {
+    if (blocking) hideFromAccessibility()
+  }
 }
 
 /**
@@ -769,7 +831,7 @@ private fun FluidGlassModalPaneLayer(
   // Predictive back drives the same retreat the drag does, so letting go halfway puts the modal
   // back where it was instead of jumping.
   var backProgress by remember { mutableFloatStateOf(0f) }
-  PredictiveBackHandler(enabled = entry.visible) { events ->
+  FluidPredictiveBackHandler(enabled = entry.visible) { events ->
     try {
       events.collect { backProgress = it.progress.coerceIn(0f, 1f) }
       backProgress = 0f

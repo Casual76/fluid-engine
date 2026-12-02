@@ -37,6 +37,8 @@ Modello mentale: **il cliente decide e conferma, l'ospite esegue e si difende**.
 | una chat di testo di «Chiedi ad Aria» che si riprende in PampAI, **senza file** | `start(AiAssistRequest(AiAssistTask.answer(…), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull))`, poi `openChatIntent(chatId)` |
 | aggiungere il testo del campo a una domanda, solo col sì di quella domanda | `AiAssistField.ofThisQuestion(testo, yesForThisQuestion)` in `AiAssistRequest.field` |
 | essere PampAI col protocollo 5 | `AiAssistHost(…, texts = AiAssistTextChats(registro))`, e un esecutore che rispetta `AiAssistCall.history` e usa `AiAssistCall.prompt` |
+| **dettare** con Aria dalla tastiera (l'audio a registrazione finita, o il testo del riconoscitore), senza che resti niente in PampAI | `AiAssistClient.dictate(AiAssistDictationRequest(…))`, `observeDictation(opId)`, `dictationStatus(opId)`, `cancelDictation(opId)` (sezione «La dettatura») |
+| essere PampAI per la dettatura | `AiAssistHost(…, texts = …, dictation = AiAssistDictationHost(transcriber, reader, temps, receipts))` |
 | un permesso `AI_TOOLS` | non esiste piu' (dalla 3.0.0): vedi sicurezza |
 
 ## Sicurezza e fiducia (la regola trasversale)
@@ -545,9 +547,10 @@ pampai.observe(s.ticket).collect { … };  launcher.launch(pampai.openChatIntent
 - **Il testo del campo non si salva**: con `full` la chat tiene la domanda (`task.text`) e la risposta; il campo sta solo
   nel turno di quella domanda, e una domanda dopo senza il sì non lo vede.
 - **La tastiera** (`AiAssistPolicy.KeyboardPackage`, `dev.pampa.keyboard`) ha `answer`, `rewrite`, `translate`,
-  `dictate` (riservato a K-01: oggi un PampAI risponde `needs_update`) e `chat`, e `requiresHistory`: una sua domanda della
-  3 o della 4 riceve `failed` e niente parte. Il foglio del sì le dice che il testo va al servizio scelto in PampAI, con
-  le sue regole di conservazione, e che restano solo le chat di «Chiedi ad Aria». La `.debug`
+  `dictate` (F8.64: la dettatura, sezione sotto) e `chat`, e `requiresHistory`: una sua domanda della
+  3 o della 4 riceve `failed` e niente parte. Il foglio del sì le dice che il testo, l'audio e le parole per dettare vanno
+  al servizio scelto in PampAI, con le sue regole di conservazione, che PampAI cancella l'audio appena trascritto e che
+  restano solo le chat di «Chiedi ad Aria». La `.debug`
   (`AiAssistPolicy.KeyboardDevPackage`, firmata con `pampa.jks`) solo con un PampAI di sviluppo (`DEV_SIGNERS`).
 - **«Continua in PampAI»**: `AiAssistChatLink.resolve` apre anche le chat di testo di un'app con l'ambito `chat`.
 
@@ -556,11 +559,102 @@ Con `full` la domanda e la risposta nella chat `AiAssistCall.chat.chatId` (la st
 **mai** il campo. Al modello va `AiAssistCall.prompt` cosi' com'e'. Per Traduci senza lingua di partenza,
 `sink.textLanguage("de")` quando la sa.
 
-**Come si aggiungera' `dictate` (K-01).** Un compito nuovo del 5 (`KindsV5` + `dictate`, `scopeFor` → `ScopeDictate`, gia'
-nella voce della tastiera), sempre `none` (la regola «`full` solo per `answer`» lo copre gia'), con una capacita' sua
-(`assist_dictate`) per il canale dell'audio e `dictate_status`; i passi (accettato, trascrivo, il grezzo, sistemo) come
-eventi nuovi, che un'app di prima ignora (l'assemblatore salta i tipi sconosciuti). Un PampAI che non la sa risponde gia'
-oggi `needs_update`.
+**La dettatura** (K-01) e' arrivata con F8.64: un metodo suo, `dictate`, dentro il 5 (sezione sotto). Non passa da
+`assist_ask`: un `dictate` mandato come domanda riceve ancora `needs_update`.
+
+## La dettatura: la tastiera (F8.64, `assist_dictate`)
+
+**Cos'e'.** La richiesta K-01 della Fluid Keyboard (`PIANO.md` § 5.1, con D-16: con la dettatura in PampAI **non resta
+niente**). La tastiera registra; **a registrazione finita** manda ad Aria l'audio (o il testo del riconoscitore del
+telefono, la strada di solo testo); PampAI trascrive col servizio scelto, manda **prima il testo grezzo**, poi il testo
+ripulito nello stile chiesto. Il rapporto: `artifacts/liquid-glass/sessioni/keyboard/f8-64/rapporto.md` (fuori da git).
+
+**La negoziazione prima dell'audio.** La capacita' `assist_dictate` (`AiAssistProtocol.CAP_DICTATE`) dentro il 5, col
+blocco `dictate.version` = 1 (`AiAssistDictationCapabilities.Version`). Un ospite la offre **solo** col 5 e con le parti
+della dettatura (`AiAssistHost(…, texts = …, dictation = AiAssistDictationHost(…))`); il meta-data resta `5`. Senza, il
+cliente **non crea l'indirizzo dell'audio e non manda niente**: `needs_update` con `needs = [dictate]` («Per dettare con
+Aria, PampAI va aggiornata», `AiAssistError.needsDictate`), o `[history]` per un PampAI di prima del 5.
+
+| campo di `dictate` | cosa vuol dire |
+|---|---|
+| `protocol`, `history` | `5` e sempre `none` (altrimenti `failed`) |
+| `opId` | l'identificativo **scelto dall'app** prima di mandare (`AiAssistDictation.newOpId()`, 128 bit): i doppioni si scartano per chiamante + `opId` |
+| `lang` | la lingua dell'interfaccia (frasi ed errori) |
+| `dictate.language` | la lingua di chi parla, BCP-47 («it», «en»), o `auto` solo se il servizio lo dichiara |
+| `dictate.style` | `clean` (Pulito), `chat`, `email`, `notes`, `custom` (`AiAssistDictation.Styles`); uno sconosciuto: `needs_update` |
+| `dictate.instruction` | solo con `custom`: al piu' 500 caratteri, un paragrafo, nel suo blocco |
+| `dictate.vocabulary` | le parole dell'utente in ordine d'importanza (al piu' 400, di 64 caratteri): PampAI le taglia al limite del servizio (Whisper 224 gettoni, `AiAssistDictation.cutVocabulary`) |
+| `dictate.context` | `{text, yes: "dictation"}`: il testo prima del cursore, al piu' 1.000 caratteri, solo col sì di **questa** dettatura (`AiAssistDictationContext.ofThisDictation`); come dato, mai salvato |
+| `dictate.audio` | `{uri, mime, size}`: l'indirizzo usa e getta **del provider dell'app che chiama** (`content://<app>.ai.attach/…`), il MIME e il peso esatto |
+| `dictate.text` | invece dell'audio: il testo del riconoscitore del telefono (al piu' 24.000 caratteri) |
+
+**L'audio.** Viaggia come un indirizzo di sola lettura del provider dell'app (`AiAssistAttachmentProvider`, lo stesso
+meccanismo dei file: un gettone a caso, **una lettura**, il permesso al **solo pacchetto di PampAI**), mai sul trasporto
+dei file delle chat (niente chat, niente copia di 30 giorni). Scade col passo del trasferimento (60 s) se PampAI non lo
+apre; si chiude e il permesso si toglie alla ricevuta (`audio received`), al rifiuto, all'annullamento. **Il formato
+canonico** e' WAV PCM16LE, 16 kHz, mono, intestazione di 44 byte, al piu' **9.600.044 byte** (5 minuti,
+`AiAssistDictation.MaxWavBytes`; `wavHeader` scrive l'intestazione giusta). PampAI controlla il peso dichiarato **prima di
+aprire** (`audio_too_long`), poi durante la lettura il tetto, il peso esatto e l'errore del tubo (`audio_unreadable`) e
+l'intestazione (`audio_unsupported`). Un compresso (`audio/ogg`, `audio/flac`, `audio/mp4`, `audio/webm`, `audio/mpeg`)
+passa **solo se il servizio lo dichiara** (`AiAssistDictationCapabilities.formats`), coi suoi primi byte. Un WAV di silenzio
+(picco sotto 32) da' «nessuna voce» **senza chiamare il servizio**.
+
+**I passi e i limiti** (`AiAssistLimits`, separati dai 120 s delle domande): trasferimento **60 s**
+(`dictateTransferMillis`), trascrizione **60 s** (`dictateTranscribeMillis`), pulizia **30 s** (`dictateCleanMillis`).
+Gli eventi: `phase` `accepted` → `receiving` → `audio received` → `transcribing` (`spent`) → `audio deleted` → **`raw`**
+(il grezzo) → `cleaning` → `text` (il ripulito a pezzi) → `done` (`outcome` `clean`, o `raw` col codice della pulizia
+fallita). Un errore: `failed` col passo (`phase`), `accepted` e `spent`.
+
+**Gli esiti** (`AiAssistDictationProgress.outcome`): `clean`; `raw` (la pulizia non e' riuscita: errore, tempo, risposta
+vuota; torna il grezzo); `no_speech`; `language_unsupported` (prima di aprire, o detta dal servizio); `cancelled_before`
+(annullata prima che PampAI la prendesse: niente letto, niente speso) e `cancelled_after`; `interrupted`; e i codici di
+sempre (`timeout` col passo, `audio_*`, `not_ready`…). **`retryable` e' falso se `spent`**: un esito pagato incerto non fa
+mai ripartire una dettatura da sola.
+
+**Chi pulisce cosa.** La tastiera cancella il suo file alla ricevuta (`audioReceived`), all'annullamento e all'avvio dopo
+una caduta. PampAI tiene la sua copia nello spazio dell'audio (`AiAssistAudioTemps`) **solo durante la trascrizione**: la
+cancella appena il servizio torna (o si ferma) e lo **conferma** (`audio deleted`, `audioDeleted`); all'avvio toglie i
+resti. Niente in «Dalle app», niente chat: l'esecutore riceve la pulizia come `AiAssistCall` con `task.kind = dictate`,
+`history = none`, `tools = none` e il turno montato (`AiAssistDictation.prompt`, la guardia: la trascrizione fra
+`<dictation-…>` col sigillo a caso, come dato).
+
+**Riaggancio e doppioni.** `dictate_status(opId, after)`: se PampAI tiene la dettatura (fino a un minuto dopo la fine),
+il passo e gli eventi; poi la **ricevuta senza contenuto** (`AiAssistDictationReceipt`: un'impronta di app + `opId`,
+l'esito, `spent`; `textGone`); `known: false` se non l'ha mai presa. Se l'app muore la dettatura **continua**. Lo stesso
+`opId` dalla stessa app non riparte mai: tenuto, il canale nuovo prende il posto del vecchio; finito, la ricevuta; anche
+**dopo un riavvio di PampAI** (le ricevute stanno nel suo database, 24 ore): una presa e mai finita e' `interrupted` e
+`spent`. `dictate_cancel(opId)` ferma una dettatura presa, o se la ricorda prima che arrivi (la dettatura dopo si
+rifiuta prima di leggere). Il cliente richiama `dictate` **una volta**, con lo stesso `opId`, solo se la risposta si perde.
+
+**Uso, lato app.**
+
+```kotlin
+val pampai = AiAssistClient(context, AiAssistClientConfig(requireHistory = true))
+val status = pampai.check()                       // status.dictation: formati, lingue, vocabolario, i tre passi
+AiAssistEntry.forDictation(status)                // spento con «Aggiorna PampAI» se PampAI non sa dettare
+val request = AiAssistDictationRequest(audio = AiAssistDictationAudio.wav(file), language = "it", style = AiAssistDictation.StyleChat,
+  vocabulary = parole, context = AiAssistDictationContext.ofThisDictation(primaDelCursore, yesForThisDictation = chipAcceso))
+when (val s = pampai.dictate(request)) {          // ricorda request.opId prima, per dictationStatus dopo una caduta
+  is AiAssistDictationStart.Started -> pampai.observeDictation(s.opId).collect { p ->
+    if (p.audioReceived) file.delete()             // la ricevuta: la tastiera cancella il suo file
+    p.raw?.let { mostraGrezzo(it) }; if (p.done) inserisci(p.text)
+  }
+  is AiAssistDictationStart.Refused -> mostra(s.error.message())
+}
+pampai.cancelDictation(request.opId)              // anche prima che PampAI l'abbia presa
+pampai.dictate(AiAssistDictationRequest(text = dalRiconoscitore, style = AiAssistDictation.StyleClean))   // solo testo
+```
+
+Il manifest della tastiera dichiara il provider dei file dell'engine (`AiAssistAttachmentProvider`,
+`${applicationId}.ai.attach`, non esportato, `grantUriPermissions`).
+
+**Per PampAI.** `AiAssistDictationHost(transcriber, reader = AiAssistContentFileReader(context), temps =
+DirectoryAiAssistAudioTemps(File(noBackupFilesDir, "dictation")), receipts = <le ricevute nel database>)`.
+`AiAssistTranscriber.capabilities(caller)` dice cosa sa fare **adesso** il servizio scelto per la voce (null: nessuna
+chiave, resta il solo testo); `transcribe(call)` chiama il servizio (`provider.transcribe(call.audio, call.mime,
+TranscribeOptions(sttModel, call.language, prompt = call.hint))` di `engine-ai`), senza altre copie dell'audio e senza
+registri col testo; `countTokens` puo' contare coi gettoni veri. L'esecutore riceve la pulizia come una domanda
+`history = none` e da' al modello `AiAssistCall.prompt` cosi' com'e'.
 
 ## Token, costanti, Defaults
 
@@ -588,6 +682,7 @@ oggi `needs_update`.
 - **Aria e PampAI (F9.11, F9.11b).** `AiAssistAriaTextsTest` (8): in italiano e in inglese i testi dove l'assistente risponde, aspetta, si ferma o dà il permesso dicono Aria e mai PampAI («Aria non è autorizzata per quest'app», «Per mandare la pagina ad Aria serve il tuo sì», col tasto spento senza azioni); quelli sull'app (non c'è, va aggiornata, i tre tasti) dicono PampAI e mai Aria; «Aria non è pronta: apri PampAI…» col tasto «Apri PampAI»; la spiegazione senza lo Store con tutti e due; le tre domande del foglio del sì; nessun «a PampAI» e nessun «a Aria». Nel sample `F9p11AriaTest` (3, Robolectric): le scene della galleria («Chiedi ad Aria…», «Cosa vede Aria», il tasto spento, il foglio del sì, «Può chiedere ad Aria», «Aria si è fermata», «La risposta di Aria», le sezioni dell'indice) senza un testo che mandi qualcosa «a PampAI» o gli dia il permesso; F9.11b: il tasto spento di un'app rifiutata («Aria non è autorizzata per quest'app») e le due righe del permesso in «Gli errori»; le catture in chiaro e in scuro in `sample/build/f9p11-pixels/`.
 - **Il file aperto e una chat (F9.13).** `F9p13FormatTest` (13): ogni messaggio della 4 va e torna, campi ed eventi sconosciuti ignorati, una domanda della 3 letta com'era, `[4,3]` con un ospite 3 da' 3 e `[3]` con un ospite 4 da' 3, le parole coi numeri delle capacita' in italiano e in inglese, le regole di F9.11. `F9p13ClientTest` (9): un ospite 3 da' `needs_update` con **zero indirizzi**; la risposta di `assist_ask` persa recuperata con lo stesso `sendId` (una domanda sola); la X non manda `assist_cancel`, Ferma si'; `observe` si riattacca col poll e poi con `assist_chat`; `plan` riga per riga. `F9p13AttachmentTest` (8): un altro uid, una seconda apertura, dopo 60 s, dopo la ricevuta: rifiutati; la sorgente ferma 15 s chiusa con l'errore che arriva a chi legge; `abort`; mai un byte oltre il peso; un PDF dentro uno ZIP col peso `null`; la cartella sicura; nessun gettone dopo la morte dell'app. `F9p13HostTest` (17): ogni punto dell'ordine dei controlli rifiuta senza aprire l'indirizzo; il cancello; la chat pronta solo col file; la fila; l'app che muore; i 30 giorni; i tre rimandi; il modello che cambia (anche in fila); `tools = none`; la revoca del sì; niente nomi nei log. `F10p13DevSignatureTest` (5): la firma di sviluppo nei due versi. Il rosso: con le guardie tolte una per una (i «mutanti», rapporto di F9.13) le prove cadono.
 - **La tastiera (F8.63, protocollo 5).** `K05HistoryProtocolTest` (13): la negoziazione col PampAI nuovo e con quelli di prima; un PampAI di prima che non riceve testo («Aggiorna PampAI», nessun `assist_ask`); la seconda cintura (`task.input`); `none` senza tracce a domanda finita, in errore, scaduta, fermata e con l'app morta; `none` con una chat rifiutato; `full` che crea e allunga una chat senza file, la riapre e non la da' ad altri; le regole di `full`; la chat fermata prima del modello che non resta e la risposta che continua senza l'app; il campo solo col sì e mai salvato; il tetto dei 24.000; la tastiera mai dalla 3 o dalla 4; lo stesso invio; il cliente da capo a fondo. `K02WritingToolsTest` (7): Correggi e Rendi più chiaro, la guardia col sigillo, l'istruzione (500, pulita), Traduci con le lingue, la 3 che non conosce gli strumenti nuovi, i casi scritti della conservazione e `lost` all'app. `K03KeyboardPolicyTest` (4): la voce della tastiera, la `.debug` solo di sviluppo, `assist_scope` e `dictate`, il foglio del sì.
+- **La dettatura (F8.64, K-01).** `K01DictationTest` (14): la negoziazione (`assist_dictate` solo col 5 e le parti della dettatura; con un PampAI di F8.63 «Aggiorna PampAI», **zero indirizzi** e nessun `dictate`); l'indirizzo dell'audio concesso solo a PampAI, letto una volta, tolto alla ricevuta, al rifiuto e alla scadenza di 60 s, e solo dal provider dell'app che chiama; il WAV canonico fino a 9.600.044 byte, il tetto prima di aprire, le intestazioni sbagliate, il peso che non torna, i compressi solo se dichiarati, il silenzio senza il servizio; i limiti per passo (130 s di dettatura con ogni passo nel suo limite, il trasferimento fermo a 60 s, la trascrizione a 60 s, la pulizia a 30 s col grezzo); il grezzo prima del ripulito; ogni esito; l'annullamento prima (niente letto) e dopo (il servizio fermato, la copia tolta); PampAI che muore (niente riparte da solo) e la risposta persa (una trascrizione); `dictate_status` da un'altra tastiera e la ricevuta senza testo; i doppioni anche dopo un riavvio; niente in «Dalle app»; il solo testo con gli stili, il vocabolario e il testo prima del cursore; la guardia e il taglio del vocabolario; le parole. Cambiate: `K03KeyboardPolicyTest` (`dictate` ha il suo ambito e il foglio del sì dice dell'audio) e `AiAssistFirstUseTest` (i cinque codici della dettatura nell'elenco di «Riprova»: si riprova solo `audio_unreadable`).
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo.
 
 ## Dove guardare
@@ -601,6 +696,7 @@ oggi `needs_update`.
 - `.../assist/AiAssistChats.kt`, `AiAssistChatLink.kt` — F9.13: il registro delle chat, lo spazio delle copie, il cancello del file, la fila, l'Activity di passaggio.
 - `.../assist/AiAssistSigners.kt` — F10.13: le impronte dei certificati.
 - `.../assist/AiAssistWriting.kt` — F8.63: il turno montato (`AiAssistPrompt`), la guardia, le lingue BCP-47, il controllo di cosa resta intatto.
+- `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
 - `sample/src/testDebug/.../AiToolHostProviderGuardTest.kt` — l'unico esempio eseguibile di una sottoclasse (il sample non espone tool veri).
 

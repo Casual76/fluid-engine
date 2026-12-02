@@ -53,6 +53,8 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckBox
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckBoxOutlineBlank
@@ -63,6 +65,9 @@ import kotlinx.coroutines.delay
 /**
  * Le parole del renderer: l'etichetta del blocco di codice e il suo tasto. Come le altre
  * `Fluid*Strings`: un'app tradotta le passa tutte.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano se e' italiano, altrimenti inglese.
+ * `FluidMarkdownStrings()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua.
  */
 @Immutable
 data class FluidMarkdownStrings(
@@ -76,7 +81,26 @@ data class FluidMarkdownStrings(
   /** Il segno di una voce da fare, fatta e no (3.0.1), per TalkBack. */
   val taskDone: String = "Fatto",
   val taskOpen: String = "Da fare",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidMarkdownStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidMarkdownStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidMarkdownStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidMarkdownStrings = FluidMarkdownStrings(
+      codeLabel = "code",
+      copy = "copy",
+      copied = "copied",
+      copyDescription = "Copy code",
+      codeBlockDescription = "Block of %1\$s",
+      taskDone = "Done",
+      taskOpen = "To do",
+    )
+  }
+}
 
 /**
  * Colori e misure del testo Markdown. Di serie vengono dal tema ([FluidMarkdownDefaults.style]):
@@ -201,7 +225,7 @@ fun FluidMarkdown(
   streaming: Boolean = false,
   animateFirst: Boolean = streaming,
   style: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
-  strings: FluidMarkdownStrings = FluidMarkdownStrings(),
+  strings: FluidMarkdownStrings = FluidMarkdownStrings.of(fluidLanguage()),
   options: FluidMarkdownOptions = FluidMarkdownOptions(),
   onLinkClick: ((String) -> Unit)? = null,
   selectable: Boolean = false,
@@ -221,7 +245,7 @@ fun FluidMarkdown(
   streaming: Boolean = false,
   animateFirst: Boolean = streaming,
   style: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
-  strings: FluidMarkdownStrings = FluidMarkdownStrings(),
+  strings: FluidMarkdownStrings = FluidMarkdownStrings.of(fluidLanguage()),
   options: FluidMarkdownOptions = FluidMarkdownOptions(),
   onLinkClick: ((String) -> Unit)? = null,
   selectable: Boolean = false,

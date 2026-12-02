@@ -68,10 +68,11 @@ private class ScrubberTracer : CompositionTracer {
  * F7.25 · Il primo fotogramma della maniglia dello scorrimento rapido, col dito vero, sul PDF di 5000 pagine: che cosa
  * si compone quando la si prende e ai primi salti.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @OptIn(InternalComposeTracingApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h800dp-xhdpi")
 class F7p25ScrubberFirstFrameTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

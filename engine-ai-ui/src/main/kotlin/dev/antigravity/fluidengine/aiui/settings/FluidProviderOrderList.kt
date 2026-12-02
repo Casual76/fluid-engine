@@ -24,6 +24,7 @@ import androidx.compose.ui.zIndex
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.DragHandle
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -53,7 +54,7 @@ fun FluidProviderOrderList(
   available: Set<ProviderId>,
   onReorder: (List<ProviderId>) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   glass: Boolean = false,
   draggable: Boolean = true,
 ) {

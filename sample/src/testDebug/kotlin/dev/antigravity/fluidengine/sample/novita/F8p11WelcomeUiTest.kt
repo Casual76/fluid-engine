@@ -75,9 +75,10 @@ import org.robolectric.annotation.GraphicsMode
  * sopra un'azione in corso; i passi coi pallini; il testo grande col tasto fermo in basso; le righe che entrano una dopo
  * l'altra (dai fotogrammi); TalkBack.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h780dp-xhdpi")
 class F8p11WelcomeUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -222,7 +223,7 @@ class F8p11WelcomeUiTest {
     assertEquals(1, finished)
   }
 
-  @Config(qualifiers = "w360dp-h560dp-xhdpi")
+  @Config(qualifiers = "it-w360dp-h560dp-xhdpi")
   @Test fun colTestoGrandeIlTastoRestaFermoInBasso() {
     val pages = listOf(FluidWelcomePage("Benvenuto in Note", features))
     compose.setContent {
@@ -283,7 +284,7 @@ class F8p11WelcomeUiTest {
    * La tavola contro Apple: il benvenuto nel formato di un iPhone (393 × 852 punti a 3×, come lo schermo di Password di
    * iOS 18 misurato), in chiaro e in scuro. Con `GLASS_F8P11_PIXELS` le immagini finiscono su disco per la tavola.
    */
-  @Config(qualifiers = "w393dp-h852dp-xxhdpi")
+  @Config(qualifiers = "it-w393dp-h852dp-xxhdpi")
   @Test fun tavolaNelFormatoTelefono() {
     var dark by mutableStateOf(false)
     compose.setContent {

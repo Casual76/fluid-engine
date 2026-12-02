@@ -41,6 +41,8 @@ class FluidEnglishStringsTest {
         // F8.52: la ricerca e i filtri dentro FluidLabels.
         value is FluidSearchLabels -> putAll(flatten("$prefix$name.", value, searchSamplers))
         value is FluidFilterLabels -> putAll(flatten("$prefix$name.", value, emptyMap()))
+        // F8.53: le parole del calendario, tutte stringhe.
+        value is FluidCalendarLabels -> putAll(flatten("$prefix$name.", value, emptyMap()))
         value is Function<*> -> {
           val sampler = samplers[name] ?: error("$prefix$name e' una funzione senza campionatore nel test")
           put("$prefix$name", (sampler as (Any) -> String)(value))
@@ -131,7 +133,19 @@ class FluidEnglishStringsTest {
   }
 
   @Test
-  fun `lastSyncLabel dice le frasi che gli si danno e in italiano di serie`() {
+  fun `lastSyncLabel dice le frasi che gli si danno e di serie quelle della lingua`() {
+    // F8.53: di serie le frasi seguono la lingua del processo (`Locale.getDefault()`): la prova la fissa, prima dipendeva
+    // dalla lingua della JVM solo per caso (le frasi erano italiane per tutte le lingue).
+    val before = java.util.Locale.getDefault()
+    java.util.Locale.setDefault(java.util.Locale.ITALY)
+    try {
+      italianByDefault()
+    } finally {
+      java.util.Locale.setDefault(before)
+    }
+  }
+
+  private fun italianByDefault() {
     val now = 1_700_000_000_000L
     fun status(agoMillis: Long?) = SyncStatus(
       state = SyncState.IDLE,

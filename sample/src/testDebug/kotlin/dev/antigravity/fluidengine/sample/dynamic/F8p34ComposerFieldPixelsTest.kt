@@ -99,9 +99,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Le misure di ogni prova si scrivono in `build/reports/f8-34/misure/`, coi ritagli del campo.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h915dp-xxhdpi")
 class F8p34ComposerFieldPixelsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

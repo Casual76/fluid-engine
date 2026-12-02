@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.archive
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -34,7 +35,7 @@ internal interface ArchiveDecoder {
 internal class NativeArchive(
   private val source: FluidViewerSource,
   private val hint: ArchiveFormat,
-  private val strings: FluidArchiveStrings = FluidArchiveStrings(),
+  private val strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current),
   private val limits: FluidArchiveLimits = FluidArchiveLimits(),
 ) : ArchiveDecoder {
   override suspend fun index(encoding: ArchiveEncoding): ArchiveIndex {
@@ -155,12 +156,20 @@ internal class NativeArchive(
     block: suspend (Reader) -> T,
   ): T = source.seekable().use { descriptor ->
     val archive = Archive.readNew()
+    var entry = 0L
     try {
       val size = descriptor.statSize.takeIf { it >= 0 } ?: source.sizeBytes
+      // F8.61 (E-43): il binario Android di libarchive non ha iconv né `nl_langinfo`, e senza un charset dichiarato il
+      // «charset corrente» è vuoto. Ogni nome UTF-8 (ZIP col bit 11, TAR PAX, RAR 5) o UTF-16 (7z, RAR 4) con un
+      // carattere fuori dall'ASCII diventava allora «?» con un avviso, e l'avviso usciva come eccezione: l'archivio
+      // intero «danneggiato». Col charset UTF-8 libarchive converte da sé (UTF-16 → UTF-8, e NFD → NFC) e non avvisa.
+      Archive.setCharset(archive, ArchiveCharset)
       setup(archive, streamedZip, password)
       Archive.readOpenFd(archive, descriptor.fd, ArchiveBufferSize.toLong())
-      block(Reader(archive, size, encoding, streamedZip))
+      entry = ArchiveEntry.new2(archive)
+      block(Reader(archive, entry, size, encoding, streamedZip))
     } finally {
+      if (entry != 0L) runCatching { ArchiveEntry.free(entry) }
       runCatching { Archive.readFree(archive) }
     }
   }
@@ -201,6 +210,8 @@ internal class NativeArchive(
 
   private inner class Reader(
     private val archive: Long,
+    /** La voce dove libarchive scrive l'intestazione: nostra, così un avviso sul nome non la porta via con sé. */
+    private val header: Long,
     val compressedSize: Long?,
     private val encoding: ArchiveEncoding,
     private val streamedZip: Boolean,
@@ -235,7 +246,15 @@ internal class NativeArchive(
     }
 
     fun next(): NativeEntry? {
-      val entry = Archive.readNextHeader(archive)
+      // Il JNI lancia un'eccezione anche per un avviso (ARCHIVE_WARN), e con `readNextHeader` la voce andava persa con
+      // tutto l'elenco. Con `readNextHeader2` la voce è nostra: un nome che non si converte resta una voce, col
+      // carattere sostitutivo al posto dei byte che non si leggono. Ogni altro errore resta un errore.
+      val entry = try {
+        Archive.readNextHeader2(archive, header)
+      } catch (e: ArchiveException) {
+        if (!archiveNameWarning(e.message)) throw e
+        header
+      }
       if (entry == 0L) return null
       val raw = formatCode == Archive.FORMAT_RAW
       if (raw && Archive.filterCode(archive, 0) == Archive.FILTER_NONE) throw ArchiveProblem.Broken.error()
@@ -300,10 +319,39 @@ private fun String.isTarName(): Boolean = lowercase(Locale.ROOT).let {
     it.endsWith(".tzst") || ".tar." in it
 }
 
-private fun ArchiveException.problem(): ArchiveProblem {
+/** Il charset che si dichiara a libarchive per i nomi: UTF-8, quello che il JVM legge ([ArchiveEntry.pathname]). */
+private val ArchiveCharset = "UTF-8".encodeToByteArray()
+
+private fun ArchiveException.problem(): ArchiveProblem = archiveProblem(code, message)
+
+/**
+ * F8.61 · Il motivo di un errore di libarchive. [code] è l'`errno` di `archive_errno`: un errore di lettura del file
+ * (un permesso perso, un file sparito, un disco che non risponde) **non è un archivio rotto** e dà
+ * [ArchiveProblem.Unreadable], come gli altri file che non si leggono. Le parole della password danno
+ * [ArchiveProblem.Locked]; il resto (un formato che non torna, un file troncato) [ArchiveProblem.Broken].
+ */
+internal fun archiveProblem(code: Int, message: String?): ArchiveProblem {
   val reason = message.orEmpty().lowercase(Locale.ROOT)
   return when {
     "passphrase" in reason || "password" in reason || "encrypt" in reason || "crypto codec" in reason -> ArchiveProblem.Locked
+    code in ReadErrnos -> ArchiveProblem.Unreadable
     else -> ArchiveProblem.Broken
   }
+}
+
+/**
+ * Gli `errno` di Linux (quelli di Android) che dicono «il file non si legge»: EPERM, ENOENT, EIO, ENXIO, EBADF, EACCES,
+ * ENOTCONN, ETIMEDOUT, ESTALE. Un archivio rotto ha `ARCHIVE_ERRNO_FILE_FORMAT` (EILSEQ, 84), `ARCHIVE_ERRNO_MISC` (-1)
+ * o EINVAL; la memoria (ENOMEM) resta all'archivio, perché un'intestazione rotta può chiedere misure assurde.
+ */
+private val ReadErrnos = setOf(1, 2, 5, 6, 9, 13, 107, 110, 116)
+
+/**
+ * F8.61 · Vero per l'avviso di libarchive su un nome (o un collegamento) che non si converte: «Pathname cannot be
+ * converted from UTF-8 to current locale», «Linkname can't be converted…». È un avviso, non un errore: l'intestazione è
+ * stata letta e l'archivio va avanti.
+ */
+internal fun archiveNameWarning(message: String?): Boolean {
+  val reason = message.orEmpty().lowercase(Locale.ROOT)
+  return "cannot be converted" in reason || "can't be converted" in reason || "could not be converted" in reason
 }

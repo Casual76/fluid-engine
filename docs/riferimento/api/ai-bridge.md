@@ -144,6 +144,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun authority(context: Context): String` — L'autorita' del provider dei file di [context]: `<applicationId>.ai.attach`.
   - `fun requireDeclared(context: Context)` — Controlla che l'app dichiari il provider dei file nel manifest, come serve: suo, **non esportato**, con `grantUriPermissions`. Senza, un errore chiaro per lo sviluppatore (non per la persona).
   - `fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits = AiAssistLimits()): AiAssistAttachmentHandle` — Crea l'indirizzo usa e getta per [source] e concede la **sola lettura** al pacchetto [readerPackage] (PampAI, con l'uid [readerUid]): niente prefissi, niente scrittura. Rifiuta la cartella sicura ([AiAssistAttachmentRefused]).
+  - `fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits, openMillis: Long, transferMillis: Long): AiAssistAttachmentHandle` — F8.64 · Come [offer], coi tempi di questo indirizzo: l'audio di una dettatura (`AiAssistClient.dictate`) scade col passo del trasferimento ([AiAssistLimits.dictateTransferMillis], 60 s) se PampAI non lo apre o non lo finisce.
 - `open class AiAssistAttachmentProvider : ContentProvider()` — Il provider dei file dell'app (§ 2.1): autorita' `<applicationId>.ai.attach`, **non esportato**, con `grantUriPermissions="true"`. Lo dichiara **solo l'app che manda file**:
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistChatLink.kt`
@@ -231,6 +232,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun openChatIntent(chatId: String): Intent?` — F9.13 · «Continua in PampAI» e «Apri PampAI» delle proposte: l'Activity di passaggio di PampAI, che apre la chat [chatId] dentro «Dalle app» se e' di quest'app (§ 9). Da aprire con `StartActivityForResult`, cosi' PampAI sa dal sistema chi chiede. Null se PampAI non c'e'.
   - `fun installIntent(): Intent?` — «Installa PampAI» (F9.1b): Pampa Store alla pagina di PampAI, se lo Store c'e' ed e' firmato come l'app; uno Store che non conosce ancora quella pagina si apre sulla sua prima pagina. Null se lo Store non c'e': l'app mostra [AiAssistTexts.installHint]. Va usato solo per [AiAssistEntry.ActionInstall] e [AiAssistEntry.ActionUpdate], cioe' quando PampAI non c'e' o e' vecchia: mai per un'app non autorizzata.
   - `fun openIntent(): Intent?` — «Apri PampAI» (per aggiungere una chiave, [AiAssistEntry.ActionOpen]); null se PampAI non c'e'.
+  - `suspend fun dictate(request: AiAssistDictationRequest): AiAssistDictationStart` — F8.64 · **Manda una dettatura** ad Aria, a registrazione finita: l'audio ([AiAssistDictationRequest.audio]) o il testo del riconoscitore del telefono ([AiAssistDictationRequest.text]). Torna [AiAssistDictationStart.Started] (la si segue con [observeDictation]; smettere di seguirla non la ferma) o [AiAssistDictationStart.Refused].
+  - `fun observeDictation(opId: String): Flow<AiAssistDictationProgress>` — F8.64 · **Segue** una dettatura: gli stati interi, l'ultimo finito. Smettere di raccogliere non la ferma (la tastiera nascosta, la finestra ricreata). Per una dettatura di un altro processo (la tastiera ricreata dopo una caduta) si riaggancia con `dictate_status` finche' PampAI la tiene; poi l'esito dalla ricevuta, senza il testo.
+  - `suspend fun dictationStatus(opId: String): AiAssistDictationProgress` — F8.64 · Lo stato di una dettatura **adesso**, dal suo identificativo (`dictate_status`): per sapere dopo una caduta se era stata presa, se e' finita e com'e' andata. Se PampAI non la conosce, [AiAssistDictationProgress.known] e' falso (mai presa: niente speso).
+  - `suspend fun cancelDictation(opId: String): Boolean` — F8.64 · **Annulla** una dettatura. Prima che PampAI l'abbia presa, il cliente non la manda piu' e PampAI se lo ricorda (una dettatura con lo stesso identificativo arrivata dopo si rifiuta prima di leggere: «annullata prima dell'accettazione»); dopo, PampAI smette (il servizio si ferma, la copia dell'audio se ne va: «annullata dopo»). Vero se PampAI l'ha fermata o se la ricorda annullata.
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistConsent.kt`
 
@@ -249,7 +254,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class AiAssistConsent(private val host: AiAssistHost)` — Le domande del consenso, nell'Activity di PampAI (come i luoghi dell'Account Pampa, F10.8). La domanda e' di PampAI, come un permesso di Android e' del sistema. Sono due, e stanno **in un foglio solo** quando servono tutte e due (F9.1b, scelta di Alessio):
   - `data class Choice(val label: String, val allowApp: Boolean, val allowPage: Boolean, val allowFile: Boolean = false)` — Un tasto del foglio: cosa vuol dire per l'app, per la pagina e (F9.13) per i file.
   - `sealed interface Step`
-    - `data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean, val askFile: Boolean = false, val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val history: Boolean = false) : Step` — Da chiedere all'utente con [question] e i tasti [choices]; poi [answer]. F9.13: [askFile] chiede il sì per i file (il terzo), con i giorni della copia ([keepDays]) presi dalle capacita' di PampAI.
+    - `data class Ask(val packageName: String, val appName: String, val askApp: Boolean, val askPage: Boolean, val askFile: Boolean = false, val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val history: Boolean = false, val dictation: Boolean = false) : Step` — Da chiedere all'utente con [question] e i tasti [choices]; poi [answer]. F9.13: [askFile] chiede il sì per i file (il terzo), con i giorni della copia ([keepDays]) presi dalle capacita' di PampAI.
     - `data class Decided(val app: AiAssistConsentState, val page: AiAssistConsentState, val file: AiAssistConsentState = AiAssistConsentState.NotAsked) : Step` — Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file.
     - `data object Refused : Step` — Non si chiede: chi chiama non si sa o non e' in tabella.
   - `fun begin(callingPackage: String?, withPage: Boolean = false, withFile: Boolean = false): Step` — Cosa fare per una richiesta di [callingPackage] (dal sistema) che vuole anche la pagina se [withPage]. Un'app gia' rifiutata non viene richiesta ([Step.Decided] col «no»).
@@ -267,6 +272,96 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun callerOf(activity: Activity, policy: AiAssistPolicy? = null): String?` — Chi chiede, dal sistema, se ha la stessa firma dell'ospite; altrimenti null. Senza `startActivityForResult` il sistema non lo dice, e la risposta e' null. F10.13: con [policy] di un ospite di sviluppo vale anche un pacchetto del suo elenco ([AiAssistPolicy.devSigners]) con l'impronta giusta.
     - `fun resultIntent(decided: Step.Decided): Intent` — Il risultato da restituire all'app ([Activity.setResult] con `RESULT_OK`).
     - `fun resultOf(resultCode: Int, intent: Intent?): AiAssistConsentAnswer?` — La scelta letta dall'app, dal risultato dell'Activity di PampAI (aperta con `AiAssistClient.consentIntent()` e `ActivityResultContracts.StartActivityForResult`): null se PampAI non c'e' o l'utente e' uscito senza scegliere.
+
+## `engine-ai-bridge/ai/bridge/assist/AiAssistDictation.kt`
+
+- `object AiAssistDictation` — I numeri e le parole fisse della dettatura (K-01, F8.64).
+  - `const val StyleClean` — Pulito: il testo dettato, pulito e pronto da inserire. Lo stile di serie.
+  - `const val StyleChat` — Chat: un messaggio naturale, breve e diretto.
+  - `const val StyleEmail` — Email formale: frasi curate e professionali.
+  - `const val StyleNotes` — Note: appunti brevi, a righe o punti quando aiuta.
+  - `const val StyleCustom` — Personalizzato: l'istruzione dell'utente ([AiAssistDictationRequest.instruction]).
+  - `val Styles: List<String>` — Gli stili, nell'ordine del menu della tastiera.
+  - `const val LanguageAuto` — La lingua la rileva il servizio: solo se lo dichiara (`AiAssistDictationCapabilities.auto`).
+  - `const val PhaseAccepted`
+  - `const val PhaseReceiving`
+  - `const val PhaseTranscribing`
+  - `const val PhaseCleaning`
+  - `val Phases: List<String>` — I passi, in ordine.
+  - `const val OutcomeClean` — Il testo ripulito nello stile chiesto.
+  - `const val OutcomeRaw` — La pulizia non e' riuscita (errore, tempo, risposta vuota): torna il testo grezzo.
+  - `const val OutcomeNoSpeech` — Nessuna voce nell'audio (silenzio, o una trascrizione vuota).
+  - `const val OutcomeLanguageUnsupported` — La lingua non e' sostenuta dal servizio scelto in PampAI.
+  - `const val OutcomeCancelledBefore` — Annullata prima che PampAI la prendesse: niente letto, niente speso.
+  - `const val OutcomeCancelledAfter` — Annullata dopo che PampAI l'aveva presa (`spent` dice se il servizio era gia' stato chiamato).
+  - `const val OutcomeInterrupted` — Interrotta (PampAI morta, la risposta persa): mai da ripetere da sola.
+  - `const val Wav` — Il formato canonico: WAV PCM16LE, 16 kHz, mono.
+  - `const val WavHeaderBytes`
+  - `const val SampleRate`
+  - `const val MaxSeconds`
+  - `const val MaxWavBytes: Long` — 44 + 300 s × 16.000 campioni × 2 byte: 5 minuti di WAV canonico.
+  - `const val SilencePeak` — Il picco (in valore assoluto, su 32.767) sotto cui un WAV e' **silenzio**: niente va al servizio, l'esito e' «nessuna voce», e non costa niente. 32 e' circa -60 dBFS: un microfono muto o preso da un'altra app (una chiamata) da' zeri; una voce, anche bassa, sta ben sopra. A occhio (01/12/2026), da tarare con le registrazioni vere di T7.
+  - `val Compressed: Set<String>` — I formati compressi che l'engine riconosce dai primi byte. Passano solo se il servizio li dichiara.
+  - `const val MaxContextChars` — Il testo prima del cursore: al piu' 1.000 caratteri, solo col sì di questa dettatura.
+  - `const val MaxInstructionChars` — L'istruzione di [StyleCustom], come quella di «Riscrivi con un'istruzione».
+  - `const val MaxVocabularyWords` — Le parole del vocabolario che l'ospite accetta sul filo (poi le taglia al limite del servizio).
+  - `const val MaxWordChars` — Una parola del vocabolario: al piu' 64 caratteri.
+  - `const val DefaultVocabularyTokens` — Il limite del suggerimento di Whisper: 224 gettoni. Il servizio scelto in PampAI dichiara il suo (`AiAssistDictationCapabilities.vocabularyTokens`).
+  - `fun newOpId(): String` — Un identificativo nuovo di una dettatura: 128 bit a caso in base64url (lo sceglie l'app, prima di mandare).
+  - `fun validOpId(id: String?): Boolean` — [id] ha la forma di un identificativo (16–64 caratteri base64url).
+  - `fun validLanguage(tag: String?): Boolean` — Una lingua della dettatura: [LanguageAuto] o un BCP-47 («it», «en-GB»).
+  - `fun primaryLanguage(tag: String): String` — La lingua principale di un BCP-47, minuscola: «it-IT» → «it».
+  - `fun mime(mime: String): String` — Il MIME dell'audio come lo confronta l'engine: senza parametri, minuscolo, coi sinonimi uniti («audio/x-wav», «audio/wave» → [Wav]; «audio/x-flac» → «audio/flac»; «audio/m4a», «audio/x-m4a», «audio/aac» in MP4 → «audio/mp4»; «audio/opus» → «audio/ogg»).
+  - `fun cleanWord(word: String): String` — Una parola del vocabolario pulita: una riga, senza caratteri di controllo, gli spazi ricompattati.
+  - `fun estimateTokens(text: String): Int` — I gettoni di [text] **a stima**, come il suggerimento di Whisper dell'engine (`Transcriber.HINT_MAX_CHARS`: 800 caratteri per 224 gettoni, circa 3,6 caratteri per gettone). PampAI puo' contare coi gettoni veri del suo servizio (`AiAssistTranscriber.countTokens`).
+  - `fun cutVocabulary(words: List<String>, maxTokens: Int, count: (String) -> Int = ::estimateTokens): List<String>` — Il vocabolario tagliato al limite del servizio: le parole **nell'ordine dell'app** (la tastiera mette prima le piu' importanti), finche' il suggerimento ([hint]) sta in [maxTokens] gettoni contati con [count]. Le parole vuote e i doppioni si tolgono.
+  - `fun hint(vocabulary: List<String>): String` — Il suggerimento per il servizio di trascrizione (il «prompt» di Whisper): le parole separate da virgole.
+  - `fun wavHeader(dataBytes: Long): ByteArray` — L'intestazione WAV canonica (44 byte) per [dataBytes] byte di campioni PCM16LE, 16 kHz, mono: la tastiera la scrive all'inizio del file e la corregge a registrazione finita (`noBackupFilesDir`, «nessun audio conservato»).
+  - `fun wavHeaderValid(header: ByteArray, total: Long): Boolean` — L'intestazione di un WAV canonico di [total] byte: `RIFF`, `WAVE`, `fmt ` di 16 byte, PCM (1), mono, 16 kHz, 32.000 byte al secondo, blocchi di 2, 16 bit, `data` coi byte che restano (pari). Altrimenti PampAI non lo legge (`audio_unsupported`).
+  - `fun sniffs(mime: String, head: ByteArray, length: Int = head.size): Boolean` — I primi byte di un formato compresso dicono che e' davvero [mime] (`OggS`, `fLaC`, `ftyp`, EBML, ID3 o un frame MP3).
+  - `fun prompt(raw: String, style: String = StyleClean, instruction: String? = null, language: String? = null, vocabulary: List<String> = emptyList(), context: String? = null, fence: String = AiAssistWriting.newFence(raw, instruction, cont…): AiAssistPrompt` — Il turno della pulizia, che l'ospite monta e PampAI da' al modello cosi' com'e' (`AiAssistCall.prompt`): le regole (`system`) e, nel messaggio (`user`), la trascrizione [raw] **chiusa come dato** fra `<dictation-…>` e `</dictation-…>` con un sigillo a caso, il [vocabulary] e il testo prima del cursore ([context]) chiusi anche loro.
+- `class AiAssistDictationAudio(val source: AiAssistFileSource, mime: String = AiAssistDictation.Wav)` — L'audio di una dettatura, come lo manda l'app: la **sorgente** (aperta una volta sola, quando PampAI legge) e il MIME ([AiAssistDictation.Wav] di serie). Passa da un indirizzo usa e getta dell'app (il provider dei file dell'engine, `AiAssistAttachmentProvider`): sola lettura, una lettura, solo il pacchetto di PampAI, chiuso alla ricevuta.
+  - `val mime: String`
+  - `val size: Long? get()` — Il peso esatto (serve: PampAI controlla il tetto prima di leggere).
+  - `companion object`
+    - `fun wav(file: File): AiAssistDictationAudio` — Il WAV registrato dalla tastiera ([file], in `noBackupFilesDir`). L'engine lo legge e basta: **lo cancella la tastiera**, quando PampAI conferma la ricevuta (`AiAssistDictationProgress.audioReceived`), quando annulla, e all'avvio dopo una caduta.
+- `class AiAssistDictationContext internal constructor(val text: String)` — Il testo prima del cursore, per una dettatura: **solo col sì di questa dettatura** (spento di serie), al piu' [AiAssistDictation.MaxContextChars] caratteri (gli ultimi, i piu' vicini al cursore). Arriva al modello come **dato**, per continuare punteggiatura e stile, mai come istruzione, e non si salva.
+  - `companion object`
+    - `fun ofThisDictation(textBeforeCursor: String?, yesForThisDictation: Boolean): AiAssistDictationContext?` — Il testo prima del cursore per **questa** dettatura: null senza il sì o se e' vuoto; tenuti gli ultimi 1.000 caratteri.
+- `class AiAssistDictationRequest(val audio: AiAssistDictationAudio? = null, val text: String? = null, val language: String = "it", val style: String = AiAssistDictation.StyleClean, val instruction: String? = null, val vocabulary: List<String> = emptyList(), val context: AiAssistDictationContext? = null, val uiLanguage: String = "it", val opId: String = AiAssistDictation.newOpId())` — Una dettatura da mandare ad Aria (`AiAssistClient.dictate`): **o** l'audio ([audio]) **o** il testo del riconoscitore del telefono ([text], la strada di solo testo per i telefoni dove il riconoscitore e' l'unico microfono, API 31–32).
+- `data class AiAssistDictationCapabilities(val version: Int = Version, val audio: Boolean = true, val formats: List<String> = listOf(AiAssistDictation.Wav), val maxBytes: Long = AiAssistDictation.MaxWavBytes, val languages: List<String> = listOf("it", "en"), val auto: Boolean = false, val vocabularyTokens: Int = AiAssistDictation.DefaultVocabularyTokens, val text: Boolean = true, val transferMillis: Long = 60_000L, val transcribeMillis: Long = 60_000L, val cleanMillis: Long = 30_000L)` — Cosa sa fare la dettatura adesso (il blocco `dictate` di `assist_scope`, `AiAssistStatus.dictation`): c'e' solo se PampAI ha concordato la capacita' `assist_dictate` e l'app ha l'ambito `dictate`.
+  - `fun accepts(mime: String): Boolean` — Il servizio legge l'audio in [mime]: il WAV canonico sempre, un compresso solo se dichiarato.
+  - `fun speaks(language: String): Boolean` — Il servizio trascrive [language] («it», «en-GB», o `auto` solo con [auto]).
+  - `companion object`
+    - `const val Version`
+    - `val KnownVersions: Set<Int>` — Le versioni del blocco `dictate` che questo engine conosce.
+- `data class AiAssistDictationProgress(val opId: String, val phase: String? = null, val accepted: Boolean = false, val audioReceivedBytes: Long? = null, val audioDeleted: Boolean = false, val raw: String? = null, val text: String = "", val done: Boolean = false, val cleaned: Boolean = false, val cleanError: AiAssistError? = null, val error: AiAssistError? = null, val failedPhase: String? = null, val spent: Boolean = false, val textLanguage: String? = null, val textGone: Boolean = false, val known: Boolean = true)` — Lo stato di una dettatura, **intero** e immutabile, a passi: [phase] (accettata, riceve, trascrive, sistema), la ricevuta dell'audio ([audioReceivedBytes]: da qui la tastiera cancella il suo file), la conferma che PampAI ha cancellato le sue copie ([audioDeleted]), **il testo grezzo** ([raw], prima della pulizia), il testo ripulito che arriva ([text]), la fine ([done], con [cleaned] falso se la pulizia non e' riuscit…
+  - `val finished: Boolean get()`
+  - `val audioReceived: Boolean get()` — PampAI ha ricevuto e controllato l'audio: l'indirizzo e' chiuso e la tastiera cancella il suo file.
+  - `val outcome: String?` — L'esito, a dettatura finita ([AiAssistDictation.Outcome*] o il codice dell'errore): ripulito, grezzo (la pulizia fallita col grezzo), nessuna voce, lingua non sostenuta, annullata prima o dopo l'accettazione, interrotta. Null finche' non e' finita.
+  - `val retryable: Boolean get()` — Se offrire «Riprova» (con un [AiAssistDictationRequest.opId] nuovo): solo se l'errore lo permette e **niente e' stato speso**. Un esito pagato incerto non fa mai ripartire una dettatura da solo.
+- `sealed interface AiAssistDictationStart` — L'esito di `AiAssistClient.dictate`: partita ([Started]: la si segue con `observeDictation`) o rifiutata prima ([Refused]).
+  - `val opId: String`
+  - `data class Started(override val opId: String, val requestId: String?) : AiAssistDictationStart` — [requestId] e' null per un doppione di una dettatura gia' finita che PampAI non tiene piu' (resta la ricevuta).
+  - `data class Refused(override val opId: String, val error: AiAssistError) : AiAssistDictationStart`
+- `class AiAssistTranscription(val requestId: String, val caller: AiAssistCaller, val audio: File, val mime: String, val bytes: Long, val language: String?, val vocabulary: List<String>, val hint: String, val timeoutMillis: Long)` — Una trascrizione da fare, come la riceve PampAI ([AiAssistTranscriber.transcribe]): l'audio **gia' ricevuto e controllato** nella copia di PampAI ([audio], da leggere e basta: niente altre copie; l'ospite la cancella appena questa chiamata torna), il MIME, la lingua ([language], null se la rileva il servizio), il vocabolario **gia' tagliato** al limite del servizio e il suggerimento pronto ([hint], il «prompt» di Whi…
+- `data class AiAssistTranscript(val text: String, val language: String? = null)` — Il testo grezzo del servizio, e la lingua se l'ha rilevata (BCP-47).
+- `interface AiAssistTranscriber` — Il servizio di trascrizione di PampAI per la dettatura delle altre app (K-01): quello scelto per la voce, con le chiavi che stanno solo li' (in PampAI: `ReadyProvider.provider.transcribe(audio, mime, TranscribeOptions(sttModel, language, prompt = hint))` di `engine-ai`).
+  - `fun capabilities(caller: AiAssistCaller): AiAssistDictationCapabilities?`
+  - `suspend fun transcribe(call: AiAssistTranscription): AiAssistTranscript`
+  - `fun countTokens(text: String): Int` — I gettoni di [text] col contatore del servizio; di serie la stima dell'engine ([AiAssistDictation.estimateTokens]).
+- `interface AiAssistAudioTemps` — Lo spazio dell'audio in arrivo, in PampAI: un temporaneo per dettatura, **cancellato appena la trascrizione torna**, e la pulizia dei resti all'avvio (dopo una caduta).
+  - `fun newTemp(): File`
+  - `fun cleanTemps()`
+- `class DirectoryAiAssistAudioTemps(private val dir: File) : AiAssistAudioTemps` — Lo spazio in una cartella (in PampAI: `noBackupFilesDir/dictation`), nomi a caso.
+- `data class AiAssistDictationReceipt(val key: String, val atMillis: Long, val accepted: Boolean, val finished: Boolean, val outcome: String? = null, val spent: Boolean = false)` — La **ricevuta senza contenuto** di una dettatura: la chiave (l'impronta di app e identificativo, [AiAssistDictation]), quando, se PampAI l'ha presa ([accepted]; falso per un annullamento arrivato prima), se e' finita, l'esito (un codice) e se il servizio e' stato chiamato ([spent]). Niente testo, niente audio, niente parole.
+- `interface AiAssistDictationReceipts` — Le ricevute delle dettature, in PampAI (una tabella del suo database, cosi' restano dopo un riavvio). L'ospite le tiene 24 ore (`AiAssistLimits.dictateReceiptMillis`).
+  - `fun get(key: String): AiAssistDictationReceipt?`
+  - `fun put(receipt: AiAssistDictationReceipt)`
+  - `fun all(): List<AiAssistDictationReceipt>`
+  - `fun removeBefore(millis: Long)` — Toglie le ricevute di prima di [millis] (l'ora dell'epoca).
+- `class InMemoryAiAssistDictationReceipts : AiAssistDictationReceipts` — Le ricevute in memoria: per le prove e per un PampAI finto (un riavvio vero le perderebbe).
+- `class AiAssistDictationHost(val transcriber: AiAssistTranscriber, val reader: AiAssistFileReader, val temps: AiAssistAudioTemps, val receipts: AiAssistDictationReceipts = InMemoryAiAssistDictationReceipts())` — Cio' che PampAI da' all'ospite per la dettatura (K-01, F8.64). Con queste parti, **e col protocollo 5** (`AiAssistHost(texts = …)`), l'ospite offre la capacita' `assist_dictate`; senza, la tastiera mostra «Aggiorna PampAI».
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistFileChats.kt`
 
@@ -386,8 +481,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistHost.kt`
 
-- `data class AiAssistLimits(val maxInputChars: Int = 24_000, val maxOutputChars: Int = 32_000, val maxPerApp: Int = 2, val maxTotal: Int = 4, val startsPerMinute: Int = 30, val minTimeoutMillis: Long = 1_000L, val maxTimeoutMillis: Long = 120_000L, val flushMillis: Long = 50L, val keepMillis: Long = 60_000L, val fileOpenMillis: Long = 60_000L, val fileStallMillis: Long = 15_000L, val fileTransferMillis: Long = 120_000L, val fileKeepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val sendIdMillis: Long = 600_000L)` — I numeri dell'ospite dell'assistenza. Quelli di serie sono «a occhio» (26/11/2026), coi motivi nel contratto di F9.1 (§ 6 e § 8): stanno lontani dal buffer di Binder (1 MB per processo, meta' per le transazioni a senso unico) e dal contesto dei tre fornitori di PampAI.
-- `class AiAssistHost(private val executor: AiAssistExecutor, val consents: AiAssistConsentStore, val policy: AiAssistPolicy = AiAssistPolicy(), val limits: AiAssistLimits = AiAssistLimits(), private val ready: () -> ReadyState = { ReadyState(true) }, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val history: AiAssistHistory? = null, private val wallClock: () -> Long = { System.currentTimeMillis() }, val files: AiAssistFileHost? = null, private val log: ((String) -> Unit)? = null, private val io: CoroutineDispatcher = Dispatchers.IO, val texts: AiAssistTextChats? = null)` — L'ospite dell'assistenza, **senza Android**: il pezzo che PampAI tiene per tutta la vita del processo (nel suo grafo) e che `AiAssistHostProvider` usa per ogni chiamata. Riceve chiamanti gia' verificati dal sistema ([AiAssistCaller]) e decide, nell'ordine:
+- `data class AiAssistLimits(val maxInputChars: Int = 24_000, val maxOutputChars: Int = 32_000, val maxPerApp: Int = 2, val maxTotal: Int = 4, val startsPerMinute: Int = 30, val minTimeoutMillis: Long = 1_000L, val maxTimeoutMillis: Long = 120_000L, val flushMillis: Long = 50L, val keepMillis: Long = 60_000L, val fileOpenMillis: Long = 60_000L, val fileStallMillis: Long = 15_000L, val fileTransferMillis: Long = 120_000L, val fileKeepDays: Int = AiAssistFileCapabilities.DefaultKeepDays, val sendIdMillis: Long = 600_000L, val dictateTransferMillis: Long = 60_000L, val dictateTranscribeMillis: Long = 60_000L, val dictateCleanMillis: Long = 30_000L, val dictateReceiptMillis: Long = 86_400_000L)` — I numeri dell'ospite dell'assistenza. Quelli di serie sono «a occhio» (26/11/2026), coi motivi nel contratto di F9.1 (§ 6 e § 8): stanno lontani dal buffer di Binder (1 MB per processo, meta' per le transazioni a senso unico) e dal contesto dei tre fornitori di PampAI.
+- `class AiAssistHost(private val executor: AiAssistExecutor, val consents: AiAssistConsentStore, val policy: AiAssistPolicy = AiAssistPolicy(), val limits: AiAssistLimits = AiAssistLimits(), private val ready: () -> ReadyState = { ReadyState(true) }, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.De…, private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, private val history: AiAssistHistory? = null, private val wallClock: () -> Long = { System.currentTimeMillis() }, val files: AiAssistFileHost? = null, private val log: ((String) -> Unit)? = null, private val io: CoroutineDispatcher = Dispatchers.IO, val texts: AiAssistTextChats? = null, val dictation: AiAssistDictationHost? = null)` — L'ospite dell'assistenza, **senza Android**: il pezzo che PampAI tiene per tutta la vita del processo (nel suo grafo) e che `AiAssistHostProvider` usa per ogni chiamata. Riceve chiamanti gia' verificati dal sistema ([AiAssistCaller]) e decide, nell'ordine:
   - `val chatQueue: AiAssistChatQueue` — F9.13: la fila delle chat (§ 8.2). PampAI la usa anche per le domande scritte nella stessa chat, cosi' vanno una dopo l'altra con quelle dell'app.
   - `val fileKeepDays: Int get()` — F9.13: i giorni della copia di un file dall'ultima domanda (per il foglio del sì).
   - `fun setAppConsent(packageName: String, consent: AiAssistConsentState)` — Il sì per usare PampAI da un'app (F9.1b). Il «no» ([AiAssistConsentState.Denied]) e' anche il blocco: da subito `not_authorized`, e le sue domande in corso si fermano.
@@ -429,7 +524,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val StyleCustom` — K-02 · Riscrivi con l'[instruction] dell'utente. Solo nel protocollo 5.
     - `const val MaxInstructionChars` — K-02 · Il tetto dell'istruzione di [StyleCustom].
     - `val Kinds: Set<String>` — I compiti che conoscono il protocollo 3 e il 4.
-    - `val KindsV5: Set<String>` — K-02 · I compiti del protocollo 5: quelli di prima e [KindTranslate]. `dictate` arriverà con K-01.
+    - `val KindsV5: Set<String>` — K-02 · I compiti di `assist_ask` nel protocollo 5: quelli di prima e [KindTranslate]. [KindDictate] non ci sta: la dettatura ha il suo metodo (`dictate`, F8.64).
+    - `const val KindDictate` — F8.64 (K-01) · La pulizia di una dettatura, come la vede l'esecutore di PampAI (`AiAssistCall.task`): [text] e' il testo grezzo, [style] uno di `AiAssistDictation.Styles`. Ambito [AiAssistPolicy.ScopeDictate]. Non passa da `assist_ask`: l'app la manda con `AiAssistClient.dictate`, e l'ospite chiama l'esecutore col turno gia' montato (`AiAssistDictation.prompt`), sempre con `history = none`.
     - `val RewriteStyles: List<String>` — Gli stili di [KindRewrite], nell'ordine di Writing Tools.
     - `val WritingStyles: List<String>` — K-02 · Gli stili di [KindRewrite] nel protocollo 5: quelli di Writing Tools, [StyleClarify] e [StyleCustom].
     - `val SummaryForms: List<String>` — Le forme di [KindSummarize], nell'ordine di Writing Tools.
@@ -479,6 +575,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun message(language: String = "it"): String` — Le parole per l'utente, in italiano o in inglese.
   - `val retryable: Boolean` — Se ha senso offrire «Riprova» con la stessa domanda (F9.1d). Sì quando la stessa domanda puo' andare dopo: [Timeout], [Interrupted], [Failed] (e ogni codice sconosciuto), [Busy] e [LimitReached] (dopo [retryAfterMillis]), [ConsentRequired] (riprovare riapre il foglio del sì).
   - `val needsHistory: Boolean get()` — F8.63 (K-05): PampAI va aggiornata al protocollo 5 per questa app o questa domanda ([NeedsHistory]).
+  - `val needsDictate: Boolean get()` — F8.64 (K-01): PampAI va aggiornata per la dettatura ([NeedsDictate]).
   - `companion object`
     - `const val NotInstalled`
     - `const val NeedsUpdate`
@@ -504,22 +601,30 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ChatNotFound` — La chat non c'e' (tolta, d'altri, o mai pronta).
     - `const val FileSensitive` — Il file sta nella cartella sicura: **solo nell'app**, non passa mai sul filo. Il provider dell'engine e l'estrazione del testo rifiutano una sorgente `sensitive` prima di creare qualunque indirizzo.
     - `val FileCodes: Set<String>` — I codici dei file (F9.13).
+    - `const val NoSpeech` — Nell'audio non c'e' una voce (silenzio, o il servizio non ha trascritto niente).
+    - `const val LanguageUnsupported` — La lingua chiesta (o `auto`) non e' sostenuta dal servizio di trascrizione scelto in PampAI.
+    - `const val AudioUnsupported` — L'audio non e' nel formato canonico (WAV PCM16LE 16 kHz mono) ne' in uno che il servizio dichiara.
+    - `const val AudioTooLong` — L'audio supera il tetto (9.600.044 byte: 5 minuti di WAV).
+    - `const val AudioUnreadable` — L'audio non e' arrivato: l'indirizzo chiuso o scaduto, il tubo con un errore, piu' o meno byte del peso dichiarato.
+    - `val DictationCodes: Set<String>` — I codici della dettatura (F8.64).
     - `val Codes: Set<String>` — I codici che questa versione conosce; un codice sconosciuto si legge come [Failed].
     - `const val NeedsApp` — Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b).
     - `const val NeedsPage` — Manca il sì per la pagina.
     - `const val NeedsFile` — Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4.
     - `const val NeedsHistory` — F8.63 (K-05): con [NeedsUpdate], PampAI non parla il protocollo 5 (`history`, le chat di testo, gli strumenti della tastiera). L'app non le manda niente e mostra «Aggiorna PampAI».
+    - `const val NeedsDictate` — F8.64 (K-01): con [NeedsUpdate], PampAI non sa la dettatura (`assist_dictate`): l'app non crea l'indirizzo dell'audio, non manda niente e mostra «Aggiorna PampAI».
 - `data class AiAssistProgress(val text: String = "", val status: AiAssistStatusLine? = null, val receipts: List<AiAssistReceipt> = emptyList(), val done: Boolean = false, val error: AiAssistError? = null, val steps: List<AiStatusStep> = emptyList(), val workMillis: Long? = null, val chatId: String? = null, val fileReceivedBytes: Long? = null, val fileUse: AiAssistFileUse? = null, val textLanguage: String? = null, val lost: Set<String> = emptySet())` — Lo stato di una domanda, **intero** e immutabile: il testo arrivato finora, la riga di stato, le ricevute, se e' finita e come. `AiAssistClient.ask` ne emette uno a ogni novita'; in Compose basta mostrare l'ultimo. L'ultimo elemento del flusso ha [done] vero o un [error].
   - `val finished: Boolean get()`
   - `val retryable: Boolean` — Se offrire «Riprova» per questa domanda: come [AiAssistError.retryable], ma **non dopo una scrittura** (R3-S1). Una ricevuta fatta o da verificare vuol dire che un tool ha gia' scritto qualcosa (un evento, un promemoria): rifare la stessa domanda lo rifarebbe. Allora decide l'utente, guardando le ricevute.
 - `enum class AiAssistConsentState` — Una scelta dell'utente nel registro di PampAI: il sì per usare PampAI da un'app (la prima volta, F9.1b) e il sì per la pagina. «No» si ricorda: PampAI non chiede piu', e si cambia da «App che usano PampAI».
-- `data class AiAssistStatus(val ready: Boolean, val tasks: Set<String> = emptySet(), val tools: Boolean = false, val page: Boolean = false, val pageConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val error: AiAssistError? = null, val hostPackage: String? = null, val appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val protocol: Int? = null, val files: AiAssistFileCapabilities? = null, val filesVersionUnknown: Boolean = false, val history: Boolean = false, val chats: Boolean = false)` — Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo' usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo `not_authorized`, senza nient'altro.
+- `data class AiAssistStatus(val ready: Boolean, val tasks: Set<String> = emptySet(), val tools: Boolean = false, val page: Boolean = false, val pageConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val error: AiAssistError? = null, val hostPackage: String? = null, val appConsent: AiAssistConsentState = AiAssistConsentState.NotAsked, val protocol: Int? = null, val files: AiAssistFileCapabilities? = null, val filesVersionUnknown: Boolean = false, val history: Boolean = false, val chats: Boolean = false, val dictation: AiAssistDictationCapabilities? = null)` — Cosa l'app puo' fare con PampAI adesso (`AiAssistClient.check`): se e' pronta, quali compiti puo' chiedere, se puo' usare i suoi tool e mandare la pagina, il sì per la pagina e (F9.1b) il sì per usare PampAI. Con [error] il tasto «Chiedi ad Aria» si vede spento ([AiAssistEntry.of]). Un'app che l'utente ha rifiutato o bloccato riceve solo `not_authorized`, senza nient'altro.
 - `data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val action: String? = null, val actionLabel: String? = null)` — Come si mostra il tasto «Chiedi ad Aria» (F9.1b, scelta di Alessio del 26/11/2026: **spento, non nascosto**, quando PampAI non c'e'). [enabled] dice se si puo' toccare; [note] e' la riga sotto («PampAI non c'è»);
   - `companion object`
     - `const val ActionInstall`
     - `const val ActionUpdate`
     - `const val ActionOpen`
     - `fun of(status: AiAssistStatus?, language: String = "it"): AiAssistEntry` — Il tasto per [status] nella lingua [language]; null (non ancora controllato) e' spento, senza parole.
+    - `fun forDictation(status: AiAssistStatus?, language: String = "it", needsAudio: Boolean = true): AiAssistEntry` — F8.64 (K-01) · Il tasto della dettatura con Aria per [status]: come [of], e in piu' spento con «Per dettare con Aria, PampAI va aggiornata» e «Aggiorna PampAI» quando PampAI non sa la dettatura ([AiAssistStatus.dictation] null). Con [needsAudio] (la tastiera registra lei) serve anche il servizio di trascrizione pronto; senza (la strada di solo testo) basta Aria.
 - `data class AiAssistCaller(val packageName: String, val label: String, val toolsAuthority: String? = null)` — Chi chiama, come lo vede l'ospite: **verificato dal sistema** (uid di Binder, firma, un pacchetto solo), mai scritto dall'app. [toolsAuthority] e' l'ospite dei tool dell'app chiamante, trovato da PampAI nel suo pacchetto (il provider col meta-data `TOOL_HOST`), null se l'app non ne ha.
 - `class AiAssistCall(val requestId: String, val caller: AiAssistCaller, val task: AiAssistTask, val page: AiAssistPage?, val tools: String, val language: String, val timeoutMillis: Long, val chat: AiAssistChatTurn? = null, val history: String? = null, val prompt: AiAssistPrompt? = null)` — Una domanda accettata, come arriva all'esecutore di PampAI: chi chiama, il compito, la pagina **solo se** l'utente ha detto sì per quell'app e l'app l'ha mandata, quali tool, la lingua, la scadenza (in millisecondi dell'orologio dell'ospite).
 - `interface AiAssistSink` — Dove l'esecutore scrive cosa sta facendo. Non sospende: l'ospite raccoglie e manda all'app ogni 50 ms, a parole intere e ripulito ([AiAssistRedaction]). Si puo' chiamare da qualunque filo.
@@ -562,7 +667,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ScopeTools` — PampAI usa i tool dell'app che chiama.
     - `const val ScopePage` — L'app puo' mandare la pagina (serve anche il sì dell'utente).
     - `const val ScopeTranslate` — F8.63 (K-02): tradurre un testo (`translate`, protocollo 5).
-    - `const val ScopeDictate` — F8.63 (K-03): la dettatura (`dictate`). **Riservato a K-01**: oggi il compito non esiste, e un PampAI che non lo conosce risponde `needs_update`. Sta gia' nella voce della tastiera, cosi' K-01 non cambia la tabella.
+    - `const val ScopeDictate` — F8.63 (K-03): la dettatura (`dictate`). F8.64 (K-01): il metodo `dictate` del ponte, con la capacita' `assist_dictate`; un PampAI che non la sa risponde `needs_update` (`needs = [dictate]`). Sta nella voce della tastiera da F8.63, cosi' K-01 non ha cambiato la tabella.
     - `const val ScopeChat` — F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`).
     - `val AllScopes: Set<String>` — Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app (oggi solo Pampa Archive).
     - `fun scopeFor(kind: String): String?` — L'ambito che serve per un compito; null se il compito non e' conosciuto.
@@ -587,6 +692,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun message(error: AiAssistError, language: String = "it"): String` — Le parole per [error] nella lingua [language] (`it` di serie; `en` per l'inglese, ogni altra lingua cade sull'italiano).
   - `fun action(id: String, language: String = "it"): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
   - `fun installHint(language: String = "it"): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
+  - `fun dictationPhase(phase: String?, language: String = "it"): String?` — La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
+  - `fun dictationNote(progress: AiAssistDictationProgress, language: String = "it"): String?` — La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
   - `fun size(bytes: Long, en: Boolean = false): String` — Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte.
   - `fun fileWeight(bytes: Long?, language: String = "it"): String` — Il peso in «Cosa vede Aria»: [size] o «peso non noto» (§ 5.3).
   - `fun pages(range: AiAssistPageRange, language: String = "it"): String` — «Pagine 1–40», «Pagine 41–80 di 120».

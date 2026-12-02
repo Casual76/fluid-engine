@@ -480,7 +480,7 @@ internal fun ToolbarSearchTokenStrip(
   val gather = FluidSearchTokenRules.gathered(steady.map { widths.getValue(it.id) }, roomDp, gap, countWidth)
   val gatheredIds = steady.take(gather).mapTo(HashSet()) { it.id }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
-  val motionScale = LocalFluidMotionPolicy.current.durationScale
+  val motionScale = LocalFluidMotionPolicy.current.specScale
   val blurAvailable = android.os.Build.VERSION.SDK_INT >= 31
   val onChange = spec.onTokensChange
   Row(verticalAlignment = Alignment.CenterVertically) {
@@ -676,7 +676,7 @@ internal fun BoxScope.ToolbarSearchTokenFlights(stage: ToolbarSearchTokenStage, 
 private fun ToolbarSearchTokenFlyer(stage: ToolbarSearchTokenStage, flight: ToolbarSearchTokenFlight, backdrop: GlassBackdropState?) {
   val motion = LocalFluidMotionPolicy.current
   LaunchedEffect(flight) {
-    flight.progress.animateTo(1f, tween((FluidSearchTokenDefaults.FlightMillis * motion.durationScale).roundToInt(),
+    flight.progress.animateTo(1f, tween((FluidSearchTokenDefaults.FlightMillis * motion.specScale).roundToInt(),
       easing = androidx.compose.animation.core.CubicBezierEasing(.38f, 0f, .35f, 1f)))
     stage.land(flight)
   }

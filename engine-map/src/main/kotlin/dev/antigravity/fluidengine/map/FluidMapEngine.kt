@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /** Un credito della mappa: la riga da leggere e il collegamento che la spiega. */
 @Immutable
@@ -178,7 +180,8 @@ fun rememberFluidMapEngine(): FluidMapEngine {
 }
 
 /**
- * Le parole della mappa, per TalkBack e per gli scritti. Italiano di serie; [English] per le app in inglese.
+ * Le parole della mappa, per TalkBack e per gli scritti. Di serie (F8.53) seguono la lingua del telefono: italiano se
+ * è italiano, altrimenti inglese ([of]). `FluidMapLabels()` resta l'italiano, [english] (e [English]) l'inglese.
  */
 @Immutable
 data class FluidMapLabels(
@@ -211,10 +214,27 @@ data class FluidMapLabels(
   val lastKnownLocation: String = "Ultima posizione nota",
   /** Il centraggio richiesto aspetta un nuovo rilevamento. */
   val locationWaiting: String = "In attesa della posizione",
+  /**
+   * F8.53 · Il nome di uno stile nel pannello dei livelli e per TalkBack. Di serie quello dello stile
+   * ([FluidMapStyle.label]: «Esplora», «Essenziale», «Vivace» per quelli di [FluidMapStyles]); in [english] i nomi
+   * inglesi degli stili di serie.
+   */
+  val styleName: (FluidMapStyle) -> String = { it.label },
+  /**
+   * F8.53 · La riga di un credito nei crediti della mappa. Di serie quella del credito ([FluidMapCredit.text]); in
+   * [english] le righe inglesi dei crediti di OpenFreeMap ([FluidMapStyles.OpenFreeMapAttribution]).
+   */
+  val creditText: (FluidMapCredit) -> String = { it.text },
 ) {
   companion object {
-    /** Le stesse parole in inglese. */
-    val English: FluidMapLabels = FluidMapLabels(
+    private val ByLanguage = FluidLanguageWords({ FluidMapLabels() }, { English })
+
+    /** F8.53 · Le parole di una lingua: `FluidMapLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidMapLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese, tutte (le stesse di [English]). */
+    fun english(): FluidMapLabels = FluidMapLabels(
       map = "Map", location = "Location", locationFollowing = "Location, the map follows you",
       compass = { "Compass, $it degrees. Tap to face north" },
       layers = "Map layers", layersTitle = "Map", credits = "Map credits", zoomIn = "Zoom in", zoomOut = "Zoom out",
@@ -224,6 +244,25 @@ data class FluidMapLabels(
       postcard = { "Map of $it" }, loading = "Loading the map", unavailable = "Map unavailable",
       visiblePlaces = { if (it == 1) "Map, one place in view" else "Map, $it places in view" }, copyShort = "Copy",
       lastKnownLocation = "Last known location", locationWaiting = "Waiting for location",
+      styleName = { style ->
+        when (style) {
+          FluidMapStyles.Explore -> "Explore"
+          FluidMapStyles.Essential -> "Essential"
+          FluidMapStyles.Vivid -> "Vivid"
+          else -> style.label
+        }
+      },
+      creditText = { credit ->
+        when (FluidMapStyles.OpenFreeMapAttribution.credits.indexOf(credit)) {
+          0 -> "Data © OpenStreetMap contributors, ODbL license"
+          1 -> "Tiles by OpenFreeMap"
+          2 -> "Style © OpenMapTiles"
+          else -> credit.text
+        }
+      },
     )
+
+    /** Le stesse parole in inglese ([english]). */
+    val English: FluidMapLabels = english()
   }
 }

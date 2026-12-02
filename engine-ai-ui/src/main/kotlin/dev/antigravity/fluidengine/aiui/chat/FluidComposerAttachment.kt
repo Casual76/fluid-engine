@@ -48,6 +48,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -251,7 +252,8 @@ internal var composerAttachmentAsksTrayRoom: Boolean = true
  * Così l'ultimo allegato aggiunto è sempre quello in vista; un vassoio che non scorre non si muove.
  *
  * @param label il nome: scritto accanto a un file, letto da TalkBack per una foto.
- * @param removeDescription ciò che TalkBack dice della X.
+ * @param removeDescription ciò che TalkBack dice della X: di serie (F8.53) «Togli <nome>» o «Remove <nome>», secondo la
+ *   lingua del telefono.
  * @param aspectRatio (F8.34) le proporzioni di una foto, larghezza su altezza; null: il quadrato. Per un file non conta.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -261,7 +263,7 @@ fun FluidComposerAttachment(
   onRemove: () -> Unit,
   modifier: Modifier = Modifier,
   style: FluidComposerAttachmentStyle = FluidComposerAttachmentStyle.File,
-  removeDescription: String = "Togli $label",
+  removeDescription: String = fluidLanguage().pick("Togli $label", "Remove $label"),
   onOpen: (() -> Unit)? = null,
   aspectRatio: Float? = null,
   preview: @Composable BoxScope.() -> Unit,

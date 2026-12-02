@@ -93,9 +93,10 @@ import org.robolectric.Robolectric
  * destinazioni, la fila delle app tiene solo le app fidate, e l'invio di una copia che non corrisponde alle opzioni e'
  * bloccato.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p10ShareUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

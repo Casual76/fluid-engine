@@ -80,13 +80,14 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(
   sdk = [35],
-  qualifiers = "w411dp-h891dp-mdpi",
+  qualifiers = "it-w411dp-h891dp-mdpi",
   application = GlassBenchDevice::class,
   shadows = [
     GlassBenchHeap::class, CountingRenderNode::class, CountingBitmap::class, CountingRenderEffect::class,
     CountingRuntimeShader::class,
   ],
 )
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 class PampaiPagesCostR4Test {
 
   @get:Rule

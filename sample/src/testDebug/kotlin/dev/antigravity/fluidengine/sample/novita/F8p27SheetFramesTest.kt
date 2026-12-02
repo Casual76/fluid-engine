@@ -60,9 +60,10 @@ import java.time.Duration
  * velo della pagina cresce con la salita fino al 23% (31% sullo scuro); il dito lo porta giù e il velo si schiarisce con
  * lui; dopo il rilascio il foglio continua a scendere, mai su.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p27SheetFramesTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

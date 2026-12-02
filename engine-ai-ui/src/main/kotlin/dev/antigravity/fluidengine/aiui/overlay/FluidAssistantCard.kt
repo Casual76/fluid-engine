@@ -46,6 +46,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -96,7 +97,7 @@ fun FluidAssistantCard(
   onConfirm: (Long, Boolean) -> Unit,
   modifier: Modifier = Modifier,
   onTapBody: () -> Unit = {},
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
   maxBodyHeight: Dp = 380.dp,
   markdownStyle: FluidMarkdownStyle? = null,

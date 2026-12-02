@@ -268,13 +268,22 @@ interface FluidViewerCustomScope {
  * The frame owns geometry and gestures. A renderer can read the sources without owning their lifecycle.
  */
 interface FluidViewerContent {
+  /**
+   * A photo or a drawing. [transparent] (F8.61, E-46 of Pampa Archive) says that the image has an alpha channel (a PNG
+   * with transparency, an SVG): the frame then draws a light checkerboard behind it, inside the image's bounds only, so
+   * the transparent part reads as transparent and dark writing on it stays readable on the black photo page.
+   */
   class Image(
     val aspectRatio: Float? = null,
+    val transparent: Boolean = false,
     val draw: @Composable () -> Unit,
   ) : FluidViewerContent {
+    /** The form before F8.61, also with the drawing inside the parentheses: `Image(ratio, { … })`. Not transparent. */
+    constructor(aspectRatio: Float?, draw: @Composable () -> Unit) : this(aspectRatio, false, draw)
+
     constructor(painter: Painter, description: String? = null, aspectRatio: Float? = painter.intrinsicSize
-      .takeIf { it.isSpecified && it.width > 0f && it.height > 0f }?.let { it.width / it.height }) :
-      this(aspectRatio, { Image(painter, description, Modifier.fillMaxSize()) })
+      .takeIf { it.isSpecified && it.width > 0f && it.height > 0f }?.let { it.width / it.height }, transparent: Boolean = false) :
+      this(aspectRatio, transparent, { Image(painter, description, Modifier.fillMaxSize()) })
   }
 
   /** A non-null video surface identifies a video, even while it is buffering. */

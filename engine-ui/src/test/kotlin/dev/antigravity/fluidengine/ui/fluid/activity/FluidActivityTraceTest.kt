@@ -243,7 +243,9 @@ class FluidActivityTraceTest {
   ): Pair<FluidToolbarResolved, FluidToolbarDeclaration> {
     val base = declaration()
     val bar = if (!withActivity) base else fluidToolbarWithActivityOf(
-      base, FluidActivityDisplay(FluidActivity.sync(progress = { Progress }), outcome), FluidActivityLabels(), PillWidth,
+      // F8.53 · Le parole italiane passate anche al preset: di serie seguirebbe la lingua della JVM.
+      base, FluidActivityDisplay(FluidActivity.sync(progress = { Progress }, labels = FluidActivityLabels()), outcome),
+      FluidActivityLabels(), PillWidth,
       FluidActivityReadout.Percent, minimalOnly = false,
     ) {}
     return resolveFluidToolbarFitting(fluidToolbarModel(bar, textWidth, title = Title), Width, metrics = metrics, narrow = narrow) to bar

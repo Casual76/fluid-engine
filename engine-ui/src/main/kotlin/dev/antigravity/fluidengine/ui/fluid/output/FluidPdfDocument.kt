@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.ui.fluid.output
 
 import android.graphics.Typeface
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -80,7 +82,8 @@ class FluidPdfDocument(
   val pageSize: FluidPdfPageSize = FluidPdfPageSize.A4,
   val marginPt: Float = 48f,
   val locale: Locale = Locale.getDefault(),
-  val pageLabel: (page: Int, pages: Int) -> String = { page, pages -> "Pagina $page di $pages" },
+  /** «Pagina 2 di 5» a piè di pagina. Di serie (F8.53) nella lingua di [locale]: «Page 2 of 5» se non è l'italiano. */
+  val pageLabel: (page: Int, pages: Int) -> String = FluidLabels.of(FluidLanguage.of(locale)).viewer.pages.page,
 ) {
   init {
     require(marginPt >= 0f && marginPt * 2 < minOf(pageSize.widthPt, pageSize.heightPt) - 72) { "Margini troppo larghi per la pagina" }

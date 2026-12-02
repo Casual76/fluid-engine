@@ -65,11 +65,14 @@ import org.junit.Test
  */
 class FluidActivityQueueTest {
 
-  private val sync = FluidActivity.sync(progress = { 0.4f })
-  private val upload = FluidActivity.transfer("upload", progress = { 0.25f }, upload = true)
-  private val download = FluidActivity.transfer("download", progress = { 0.7f })
-  private val recording = FluidActivity.recording(startedAtMillis = 1_000L)
-  private val assistant = FluidActivity.assistant(detail = "Cerco nelle note")
+  /** F8.53 · I preset prendono di serie le parole della lingua della JVM: le prove leggono l'italiano, quindi lo passano. */
+  private val italian = FluidActivityLabels()
+
+  private val sync = FluidActivity.sync(progress = { 0.4f }, labels = italian)
+  private val upload = FluidActivity.transfer("upload", progress = { 0.25f }, upload = true, labels = italian)
+  private val download = FluidActivity.transfer("download", progress = { 0.7f }, labels = italian)
+  private val recording = FluidActivity.recording(startedAtMillis = 1_000L, labels = italian)
+  private val assistant = FluidActivity.assistant(detail = "Cerco nelle note", labels = italian)
 
   // ---------------------------------------------------------------------------------------------------------------
   // La coda
@@ -461,7 +464,7 @@ class FluidActivityQueueTest {
     var cancelled = 0
     var opened = 0
     val transfer = FluidActivity.transfer("t", progress = { 0.5f }, onPause = { paused++ }, onCancel = { cancelled++ },
-      onOpen = { opened++ })
+      onOpen = { opened++ }, labels = italian)
     val commands = fluidActivityCardCommands(FluidActivityDisplay(transfer), labels)
     assertEquals(listOf("Pausa", "Annulla", "Apri"), commands.map { it.action.label })
     assertEquals(listOf(false, true, false), commands.map { it.action.destructive })
@@ -469,15 +472,18 @@ class FluidActivityQueueTest {
     commands.forEach { it.action.onClick() }
     assertEquals(listOf(1, 1, 1), listOf(paused, cancelled, opened))
     // In pausa offre Riprendi; finita, la card dice l'esito e non ha comandi.
-    val resumed = FluidActivity.transfer("t", progress = { 0.5f }, paused = true, onPause = {}, onResume = {})
+    val resumed = FluidActivity.transfer("t", progress = { 0.5f }, paused = true, onPause = {}, onResume = {}, labels = italian)
     assertEquals(listOf("Riprendi"), fluidActivityCardCommands(FluidActivityDisplay(resumed), labels).map { it.action.label })
     assertTrue(fluidActivityCardCommands(FluidActivityDisplay(transfer, FluidActivityOutcome.succeeded()), labels).isEmpty())
     // I preset: registrazione, assistente, timer.
     assertEquals(listOf("Pausa", "Interrompi"),
-      fluidActivityCardCommands(FluidActivityDisplay(FluidActivity.recording(0L, onPause = {}, onStop = {})), labels).map { it.action.label })
+      fluidActivityCardCommands(FluidActivityDisplay(FluidActivity.recording(0L, onPause = {}, onStop = {}, labels = italian)), labels)
+        .map { it.action.label })
     assertEquals(listOf("Interrompi", "Apri"),
-      fluidActivityCardCommands(FluidActivityDisplay(FluidActivity.assistant(onStop = {}, onOpen = {})), labels).map { it.action.label })
-    val timer = FluidActivity.timer(endsAtMillis = 60_000L, pausedRemainingMillis = 30_000L, totalMillis = 60_000L, onResume = {}, onCancel = {})
+      fluidActivityCardCommands(FluidActivityDisplay(FluidActivity.assistant(onStop = {}, onOpen = {}, labels = italian)), labels)
+        .map { it.action.label })
+    val timer = FluidActivity.timer(endsAtMillis = 60_000L, pausedRemainingMillis = 30_000L, totalMillis = 60_000L, onResume = {},
+      onCancel = {}, labels = italian)
     assertEquals(listOf("Riprendi", "Annulla"), fluidActivityCardCommands(FluidActivityDisplay(timer), labels).map { it.action.label })
     assertEquals(0.5f, timer.progress!!(), 0.0001f)
     assertEquals(30_000L, timer.time!!.shownMillis(999_999L))

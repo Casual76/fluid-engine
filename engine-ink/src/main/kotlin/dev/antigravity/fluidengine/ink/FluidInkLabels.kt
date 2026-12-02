@@ -1,10 +1,14 @@
 package dev.antigravity.fluidengine.ink
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
- * Le parole del disegno, in italiano di serie (le app le traducono passando le loro). Sono quelle di Markup in italiano
- * dove ci sono («Penna», «Evidenziatore», «Matita», «Gomma», «Lazo», «Righello»), e le dice anche TalkBack.
+ * Le parole del disegno. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese
+ * ([Companion.of]); `FluidInkLabels()` resta l'italiano, [english] l'inglese, e le app in un'altra lingua passano le
+ * loro. Sono quelle di Markup dove ci sono («Penna», «Evidenziatore», «Matita», «Gomma», «Lazo», «Righello»), e le dice
+ * anche TalkBack.
  */
 @Immutable
 data class FluidInkLabels(
@@ -60,5 +64,57 @@ data class FluidInkLabels(
     FluidInkTool.Eraser -> eraser
     FluidInkTool.Lasso -> lasso
     else -> tool.toString()
+  }
+
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidInkLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidInkLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidInkLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese: quelle di Markup in inglese dove ci sono. */
+    fun english(): FluidInkLabels = FluidInkLabels(
+      pen = "Pen",
+      highlighter = "Highlighter",
+      pencil = "Pencil",
+      monoline = "Monoline",
+      eraser = "Eraser",
+      lasso = "Lasso",
+      ruler = "Ruler",
+      color = "Color",
+      undo = "Undo",
+      redo = "Redo",
+      done = "Done",
+      cancel = "Close",
+      more = "More options",
+      width = { "Width ${it + 1} of 5" },
+      opacity = "Opacity",
+      objectEraser = "Object eraser",
+      areaEraser = "Pixel eraser",
+      delete = "Delete",
+      duplicate = "Duplicate",
+      recolor = "Recolor",
+      clearAll = "Clear all",
+      stylusOnly = "Draw with stylus only",
+      autoMinimize = "Auto-minimize",
+      shapes = "Perfect shapes",
+      moveToTop = "Move to top",
+      moveToBottom = "Move to bottom",
+      expand = "Show tools",
+      discardTitle = "Discard changes?",
+      discard = "Discard changes",
+      keepEditing = "Keep editing",
+      canvas = { n ->
+        when (n) {
+          0 -> "Drawing canvas, empty"
+          1 -> "Drawing canvas, one stroke"
+          else -> "Drawing canvas, $n strokes"
+        }
+      },
+      selected = { n -> if (n == 1) "One stroke selected" else "$n strokes selected" },
+      rulerAngle = { "$it°" },
+      loading = "Opening…",
+    )
   }
 }

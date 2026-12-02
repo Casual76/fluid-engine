@@ -52,9 +52,10 @@ import org.robolectric.annotation.GraphicsMode
  * TalkBack arriva subito), e il dito che trascina non ricompone il corpo della tendina a ogni fotogramma: la linea, il
  * taglio e la maniglia si leggono nel disegno e nella posa.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class R1cBeforeAfterTest {
   @get:Rule val compose = createComposeRule()
 

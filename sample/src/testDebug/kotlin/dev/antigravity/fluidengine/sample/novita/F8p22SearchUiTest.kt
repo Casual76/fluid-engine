@@ -70,9 +70,10 @@ internal class F8p22FixtureEmbedder : FluidTextEmbedder {
  * tipo con la parola corretta, TalkBack (righe, intestazioni, area viva, il campo), il significato che arriva sfocato e
  * fermo con «Riduci movimento», e «Cerca in Pampa» con le cinque app finte della build di debug attraverso il ponte vero.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p22SearchUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

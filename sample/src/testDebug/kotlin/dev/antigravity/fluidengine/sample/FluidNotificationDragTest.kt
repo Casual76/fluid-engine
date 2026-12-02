@@ -74,9 +74,10 @@ private class RecordedHaptics : FluidHaptics {
  * finisce lontano restino due cose diverse (il tasto tiene il dito: la card non si trascina da li'),
  * e che un dito appoggiato fermi davvero il conto alla rovescia.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidNotificationDragTest {
 
   @get:Rule

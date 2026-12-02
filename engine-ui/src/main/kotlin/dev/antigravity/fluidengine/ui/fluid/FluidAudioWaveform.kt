@@ -126,11 +126,23 @@ object FluidAudioWaveformDefaults {
   const val StepBackLabel: String = "Indietro di 15 secondi"
   const val StepForwardLabel: String = "Avanti di 15 secondi"
 
-  /** Il valore a voce: «1:05 di 3:20». */
+  /** Il valore a voce: «1:05 di 3:20». In italiano; i componenti di serie usano `FluidLabels.audioPositionOf` (F8.53). */
   val Spoken: (positionMillis: Long, durationMillis: Long) -> String = { position, duration ->
     "${FluidScrubbing.clock(position)} di ${FluidScrubbing.clock(duration)}"
   }
 }
+
+/**
+ * F8.53 · Il valore a voce dell'onda con la frase [pattern] (`%1$s` la posizione, `%2$s` la durata), da
+ * `FluidLabels.audioPositionOf`: «1:05 di 3:20», «1:05 of 3:20». La stessa lambda per la stessa frase, così il componente
+ * non riceve a ogni composizione un parametro nuovo.
+ */
+internal fun fluidAudioSpoken(pattern: String): (positionMillis: Long, durationMillis: Long) -> String =
+  AudioSpokenCache.getOrPut(pattern) {
+    { position, duration -> String.format(java.util.Locale.ROOT, pattern, FluidScrubbing.clock(position), FluidScrubbing.clock(duration)) }
+  }
+
+private val AudioSpokenCache = java.util.concurrent.ConcurrentHashMap<String, (Long, Long) -> String>()
 
 /**
  * L'**onda audio da scorrere**, tutta nella riga (F8.13, idea `onda-audio`): il messaggio audio di Messaggi di iOS 26.
@@ -172,11 +184,11 @@ fun FluidAudioWaveform(
   pendingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
   barWidth: Dp = FluidAudioWaveformDefaults.BarWidth,
   barPitch: Dp = FluidAudioWaveformDefaults.BarPitch,
-  contentDescription: String = FluidAudioWaveformDefaults.ContentDescription,
-  valueDescription: (positionMillis: Long, durationMillis: Long) -> String = FluidAudioWaveformDefaults.Spoken,
+  contentDescription: String = LocalFluidLabels.current.audioPosition,
+  valueDescription: (positionMillis: Long, durationMillis: Long) -> String = fluidAudioSpoken(LocalFluidLabels.current.audioPositionOf),
   keyStepMillis: Long = FluidAudioWaveformDefaults.KeyStepMillis,
-  stepBackLabel: String = FluidAudioWaveformDefaults.StepBackLabel,
-  stepForwardLabel: String = FluidAudioWaveformDefaults.StepForwardLabel,
+  stepBackLabel: String = LocalFluidLabels.current.audioStepBack,
+  stepForwardLabel: String = LocalFluidLabels.current.audioStepForward,
 ) {
   val duration = durationMillis.coerceAtLeast(0L)
   val haptics = LocalFluidHaptics.current
@@ -558,13 +570,13 @@ fun FluidAudioTimeline(
   playheadColor: Color = if (recording) recordingRed() else MaterialTheme.colorScheme.primary,
   bandColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
   rulerColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-  contentDescription: String = FluidAudioTimelineDefaults.ContentDescription,
-  valueDescription: (positionMillis: Long, durationMillis: Long) -> String = FluidAudioWaveformDefaults.Spoken,
+  contentDescription: String = LocalFluidLabels.current.audioPosition,
+  valueDescription: (positionMillis: Long, durationMillis: Long) -> String = fluidAudioSpoken(LocalFluidLabels.current.audioPositionOf),
   keyStepMillis: Long = FluidAudioWaveformDefaults.KeyStepMillis,
-  stepBackLabel: String = FluidAudioWaveformDefaults.StepBackLabel,
-  stepForwardLabel: String = FluidAudioWaveformDefaults.StepForwardLabel,
-  zoomInLabel: String = FluidAudioTimelineDefaults.ZoomInLabel,
-  zoomOutLabel: String = FluidAudioTimelineDefaults.ZoomOutLabel,
+  stepBackLabel: String = LocalFluidLabels.current.audioStepBack,
+  stepForwardLabel: String = LocalFluidLabels.current.audioStepForward,
+  zoomInLabel: String = LocalFluidLabels.current.waveformZoomIn,
+  zoomOutLabel: String = LocalFluidLabels.current.waveformZoomOut,
 ) {
   val density = LocalDensity.current
   val haptics = LocalFluidHaptics.current

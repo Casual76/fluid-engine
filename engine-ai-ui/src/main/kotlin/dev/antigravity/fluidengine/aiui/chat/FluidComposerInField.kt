@@ -52,6 +52,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTrailing
 import dev.antigravity.fluidengine.ui.fluid.fluidComposerTrayScroll
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
@@ -102,9 +103,9 @@ fun fluidAssistantField(
   onStopListening: () -> Unit = {},
   onMute: () -> Unit = {},
   onAdd: (() -> Unit)? = null,
-  prompt: String = FluidChatStrings().composerPlaceholder,
-  strings: FluidChatStrings = FluidChatStrings(),
-  addDescription: String = "Aggiungi",
+  prompt: String = FluidChatStrings.of(fluidLanguage()).composerPlaceholder,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  addDescription: String = fluidLanguage().pick("Aggiungi", "Add"),
   leading: (@Composable () -> Unit)? = null,
   chips: (@Composable RowScope.() -> Unit)? = null,
   pills: (@Composable () -> Unit)? = null,

@@ -2,6 +2,11 @@ package dev.antigravity.fluidengine.aiui.aria
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -18,10 +23,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassAppearance
 import java.util.UUID
 import kotlin.math.ceil
@@ -122,7 +130,12 @@ fun fluidAskAriaState(finished: Boolean, failed: Boolean, hasText: Boolean, thin
   else -> FluidAriaState.UsingTools
 }
 
-/** Le parole della superficie, con i default italiani e [english]. [mark] sono le frasi di stato della Perla. */
+/**
+ * Le parole della superficie. [mark] sono le frasi di stato della Perla.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAskAriaStrings()` resta l'italiano, [english] l'inglese (con [mark] in inglese).
+ */
 @Immutable
 data class FluidAskAriaStrings(
   val ask: String = "Chiedi ad Aria",
@@ -144,7 +157,7 @@ data class FluidAskAriaStrings(
   val continueInPampai: String = "Continua in PampAI",
   val showSteps: String = "Mostra i passaggi",
   val sendHome: String = "Rimanda Aria al suo posto",
-  val mark: FluidAriaStrings = FluidAriaMarkDefaults.Strings,
+  val mark: FluidAriaStrings = FluidAriaStrings(),
   /** F9.17 · Che cosa fa il tocco sulla goccia spenta ([FluidAskAriaUnavailable]), per TalkBack. */
   val showWhy: String = "Mostra perché",
   val hideWhy: String = "Nascondi il motivo",
@@ -152,6 +165,12 @@ data class FluidAskAriaStrings(
   val newChat: String = "Nuova chat",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAskAriaStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAskAriaStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAskAriaStrings = ByLanguage.of(language)
+
     fun english(): FluidAskAriaStrings = FluidAskAriaStrings(
       ask = "Ask Aria",
       placeholder = "Ask Aria…",
@@ -204,6 +223,40 @@ class FluidAskAriaUnavailable(
   val onAction: (() -> Unit)? = null,
 )
 
+/**
+ * Chi scrive la bozza della superficie (F8.68, la richiesta K-07.2 della Fluid Keyboard).
+ *
+ * - [Field]: il campo di serie. Lo scrive la tastiera del telefono: la superficie chiede il fuoco e la tastiera quando
+ *   serve ([FluidAskAriaState.keyboard]), e l'Invio della tastiera manda la domanda.
+ * - [External]: **il campo esterno**. La bozza la scrive chi ospita la superficie, coi suoi tasti, in
+ *   [FluidAskAriaState.draft], e la manda con [FluidAskAriaState.submit] (il suo Invio). La superficie non chiede mai il
+ *   fuoco né una tastiera, [FluidAskAriaState.keyboard] resta falso, e il cursore lo disegna lei, dove dice chi ospita. È
+ *   il caso di una tastiera che ospita «Chiedi ad Aria» nella sua finestra (un `InputMethodService`): lì un campo vero
+ *   non riceve nessuna tastiera, e non avrebbe mai un cursore.
+ */
+@Stable
+sealed interface FluidAskAriaInput {
+  /** Il campo di serie, scritto dalla tastiera del telefono. */
+  object Field : FluidAskAriaInput
+
+  /**
+   * Il campo esterno: la bozza la scrive chi ospita.
+   *
+   * @param selection dove sta il cursore di chi ospita nella bozza (`TextRange(n)`), o la parte selezionata
+   *   (`TextRange(da, a)`), in caratteri di [FluidAskAriaState.draft]. Null: il cursore in fondo alla bozza. Oltre la
+   *   bozza si ferma al suo bordo.
+   * @param active vero mentre i tasti di chi ospita scrivono qui: solo allora si vedono il cursore (che lampeggia, ed è
+   *   fermo con «Riduci movimento») o la selezione.
+   * @param onPlaceCursor un tocco nel campo: il carattere più vicino al dito, perché chi ospita ci sposti il suo cursore.
+   *   Null: il tocco nel campo non fa niente.
+   */
+  class External(
+    val selection: TextRange? = null,
+    val active: Boolean = true,
+    val onPlaceCursor: ((Int) -> Unit)? = null,
+  ) : FluidAskAriaInput
+}
+
 /** Le misure della superficie: quelle del campo di F8.34 e del progetto. */
 object FluidAskAriaDefaults {
   /** Il campo a una riga: una capsula alta 52 dp, come il campo della barra (F8.34). */
@@ -250,6 +303,14 @@ object FluidAskAriaDefaults {
 
   /** Sotto questa altezza non c'è posto per la risposta (orizzontale con la tastiera): resta la goccia. */
   val TrayMinRoom: Dp = 72.dp
+
+  /**
+   * F8.68 · I margini di sistema di serie della superficie: la barra di stato, la barra di sistema e la tastiera. La
+   * superficie sta fra la barra di stato e la più alta fra la tastiera e la barra di sistema (K-07.3: dentro una tastiera,
+   * che ha la barra di sistema sotto i suoi tasti, si passa `WindowInsets(0)`).
+   */
+  val windowInsets: WindowInsets
+    @Composable get() = WindowInsets.statusBars.union(WindowInsets.navigationBars).union(WindowInsets.ime)
 }
 
 /** I tag delle prove: gli stessi nell'engine e nelle app. */
@@ -286,6 +347,10 @@ object FluidAskAriaTags {
 
   /** F9.16d · Il logo di Aria sopra il campo o in testa alla risposta: un tocco comincia una chat nuova. */
   const val Logo: String = "ask-aria-logo"
+
+  /** F8.68 · Il cursore e la selezione del campo esterno ([FluidAskAriaInput.External]), disegnati dalla superficie. */
+  const val Cursor: String = "ask-aria-cursor"
+  const val Selection: String = "ask-aria-selection"
   fun suggestion(index: Int): String = "ask-aria-suggestion-$index"
 }
 
@@ -491,12 +556,36 @@ internal fun fluidAskAriaTextLine(height: Dp, line: Dp, density: Density): AskAr
  * Lo stato di «Chiedi ad Aria», tenuto dalla pagina con [rememberFluidAskAriaState]. La pagina lo dà a [FluidAskAria] (la
  * superficie), a [FluidAskAriaHome] (il posto della goccia) e, se vuole che toccare la pagina rimpicciolisca Aria, a
  * [fluidAskAriaPage].
+ *
+ * **Fuori dalla composizione** (F8.68, K-07.4): chi non ha uno stato salvato con la pagina (un servizio, come la finestra
+ * di una tastiera, non salva mai niente) lo crea con il costruttore pubblico e lo tiene lui, accanto al resto del suo
+ * stato. Lo stesso oggetto si dà alla superficie a ogni composizione, anche a quella di una finestra nuova dopo una
+ * rotazione: lo stadio, la bozza, l'invio che aspetta e la domanda accettata restano.
  */
 @Stable
 class FluidAskAriaState internal constructor(
   initial: AskAriaPose, draft: String, pending: FluidAskAriaRequest? = null,
 ) {
-  internal var pose by mutableStateOf(initial)
+  /**
+   * F8.68 · Uno stato nuovo, chiuso, con [draft] nel campo: per chi lo tiene **fuori dalla composizione** (vedi sopra).
+   * Dentro una pagina resta [rememberFluidAskAriaState], che lo salva con la pagina.
+   */
+  constructor(draft: String = "") : this(AskAriaPose(FluidAskAriaStage.Closed), draft)
+
+  /**
+   * F8.68 · Vero se la bozza la scrive chi ospita ([FluidAskAriaInput.External]): lo dice la superficie a ogni
+   * composizione. Allora la superficie non vuole mai la tastiera, e lo stadio non la chiede.
+   */
+  private var external = false
+
+  private var poseState by mutableStateOf(initial)
+
+  internal var pose: AskAriaPose
+    get() = poseState
+    // Col campo esterno la tastiera è di chi ospita: lo stadio non la vuole mai (K-07.2: prima restava «su» per sempre).
+    set(value) {
+      poseState = if (external && value.keyboard) value.copy(keyboard = false) else value
+    }
 
   /** Dove si trova la superficie. */
   val stage: FluidAskAriaStage get() = pose.stage
@@ -504,7 +593,7 @@ class FluidAskAriaState internal constructor(
   /** Vero se Aria è scesa: c'è il campo. */
   val isOpen: Boolean get() = pose.stage != FluidAskAriaStage.Closed
 
-  /** Vero se la superficie vuole la tastiera. */
+  /** Vero se la superficie vuole la tastiera. Col campo esterno ([FluidAskAriaInput.External]) mai. */
   val keyboard: Boolean get() = pose.keyboard
 
   /** Vero se c'è una risposta finita mentre si usava l'app e non ancora aperta. */
@@ -790,6 +879,61 @@ class FluidAskAriaState internal constructor(
       if (pose.stage != FluidAskAriaStage.Closed) pose = AskAriaPose(FluidAskAriaStage.Working)
     }
     return request
+  }
+
+  /** F8.68 · Chi riceve gli invii di [submit]: la superficie composta con questo stato (il suo `onSend`), o nessuno. */
+  private var sender: ((FluidAskAriaRequest) -> Unit)? = null
+
+  /**
+   * F8.68 · Manda la bozza, come il tasto «Invia»: è l'Invio di chi la scrive da sé (il campo esterno,
+   * [FluidAskAriaInput.External], K-07.2), e vale anche col campo di serie. L'invio arriva all'app dall'`onSend` della
+   * superficie, col suo identificatore, e lo stato fa quello che fa col tasto: i suggerimenti spariscono, la bozza si
+   * svuota, Aria pensa.
+   *
+   * Dà l'invio, o null se non parte niente: la superficie non è composta o è chiusa, la bozza è vuota (o solo spazi), un
+   * invio aspetta già l'app, o Aria qui non si può chiamare ([unavailable]). Chi tiene un suo cursore lo rimette
+   * all'inizio quando l'invio parte: la bozza adesso è vuota.
+   */
+  fun submit(): FluidAskAriaRequest? {
+    val deliver = sender ?: return null
+    if (!isOpen) return null
+    val request = send(draft) ?: return null
+    deliver(request)
+    return request
+  }
+
+  /** F8.68 · La superficie dice chi scrive la bozza. Col campo esterno una tastiera voluta prima si lascia. */
+  internal fun inputIs(external: Boolean) {
+    if (this.external == external) return
+    this.external = external
+    if (external && pose.keyboard) pose = pose.copy(keyboard = false)
+  }
+
+  /** Quante superfici sono in scena con questo stato: di solito una, due per un attimo se la superficie cambia posto. */
+  private var surfaces = 0
+
+  /** F8.68 · La superficie entra in scena con questo stato: gli invii di [submit] vanno a lei (all'ultima arrivata). */
+  internal fun attach(deliver: (FluidAskAriaRequest) -> Unit) {
+    surfaces++
+    sender = deliver
+  }
+
+  /**
+   * F8.68 · La superficie esce di scena. Lo stato può restarle dopo (lo tiene chi ospita, K-07.4): quello che era della
+   * sua composizione non resta a metà. Una Perla in volo si posa nel suo posto, e i posti sopra il campo si
+   * dimenticano: la superficie che torna (in una finestra nuova, dopo una rotazione) non riparte da un volo vecchio
+   * con le coordinate di una finestra che non c'è più. Il vetro smette di viaggiare. Se intanto è entrata un'altra
+   * superficie, i posti e il volo sono già suoi, e restano.
+   */
+  internal fun detach(deliver: (FluidAskAriaRequest) -> Unit) {
+    if (sender === deliver) sender = null
+    surfaces = (surfaces - 1).coerceAtLeast(0)
+    if (surfaces > 0) return
+    flying = false
+    markPlace = targetPlace
+    fusing = false
+    pillCenter = Offset.Unspecified
+    headerCenter = Offset.Unspecified
   }
 
   /** «Ferma» mentre l'invio aspetta ancora l'app: l'invio si chiude qui, e una sua risposta tardiva non conta. */

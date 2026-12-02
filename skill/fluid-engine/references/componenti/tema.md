@@ -209,12 +209,19 @@ colore dello sfondo su AMOLED sparirebbe): vedi `GlassDefaults.glassFilm()` in `
 **I preset di serie.** `fluidAccentPresets` = quattro preset con **nomi conservati dalla palette precedente** (cosi' una
 preferenza salvata si risolve ancora) e colori del set di sistema iOS:
 
-| `name` | `label` | chiaro | scuro |
+| `name` | `label` (italiano / altre lingue) | chiaro | scuro |
 |---|---|---|---|
-| `fluid` | Blu | `0xFF007AFF` | `0xFF0A84FF` |
-| `ember` | Arancio | `0xFFFF9500` | `0xFFFF9F0A` |
-| `ocean` | Indaco | `0xFF5856D6` | `0xFF7D7AFF` |
-| `jade` | Verde | `0xFF34C759` | `0xFF30D158` |
+| `fluid` | Blu / Blue | `0xFF007AFF` | `0xFF0A84FF` |
+| `ember` | Arancio / Orange | `0xFFFF9500` | `0xFFFF9F0A` |
+| `ocean` | Indaco / Indigo | `0xFF5856D6` | `0xFF7D7AFF` |
+| `jade` | Verde / Green | `0xFF34C759` | `0xFF30D158` |
+
+**Le etichette seguono la lingua, i nomi no** (F8.53 · K-09.2). `label` e' quello che si legge sotto il selettore e che TalkBack
+dice sui pallini: italiano su un telefono italiano, inglese in ogni altra lingua (la regola di `regole.md`, «La lingua di
+ripiego e' l'inglese»). `name` e' quello che le impostazioni salvano e confrontano (`customAccentName`), e **non cambia mai**:
+una scelta fatta in una lingua si ritrova nell'altra. `fluidAccentPresets` da' la lista della lingua del processo;
+`fluidAccentPresetsOf(lingua)` quella di una lingua (in una composizione `fluidAccentPresetsOf(fluidLanguage())`, il valore di
+serie di `FluidAccentPicker`). Un'app con preset suoi scrive le sue etichette: vincono, come tutte le parole date dall'app.
 
 `FluidDefaultBrand` (nome `fluid`, etichetta «Fluid», `0xFF1F9E6E` / `0xFF2ED8A0`, verde) e' il marchio di ripiego prima che
 l'app ne abbia uno. Un'app con un'identita' passa il **suo** preset a `FluidTheme(brand = …)`; un'app che vuole altri preset nel
@@ -734,9 +741,25 @@ titolo appena questo viaggia al centro della barra. Un rosso che non si puo' int
   (F8.40, richiesta M-05 di Pampa Mail): `IDLE`, almeno una volta completato, senza messaggio e senza sezioni mancanti. Prima bastava
   non avere un messaggio, e la frase compariva anche offline, a meta', in errore e quando non si era mai aggiornato. Il messaggio
   del dettaglio offline ha il tono `Neutral` come l'indicatore e l'avviso, non piu' il rosso di `Danger`.
-- **`SyncStatus.lastSyncLabel(now, strings)`**: `SYNCING` → «in corso»; mai → «Mai aggiornato»; sotto il minuto «adesso»; sotto l'ora «N min fa»;
-  sotto il giorno «N h fa»; poi la data `dd/MM HH:mm` nel fuso del telefono. Le frasi vengono da `FluidSyncStrings` (vedi
-  [impostazioni.md](impostazioni.md)).
+- **Nella barra dichiarata** (4.0, F8.67, richiesta M-72 di Pampa Mail): `toolbar { sync(status, onRetry) }` è
+  l'indicatore come elemento della barra, col bersaglio di 48 dp, il nome dello stato per TalkBack e lo stesso dettaglio
+  di `FluidSyncAction` (anche dal menu «Altro»); vedi [toolbar.md](toolbar.md). Un `FluidSyncAction` dentro un `item`
+  senza nome, tocco e menu ora si legge e si tocca anche lui: la barra non ne cancella più la semantica.
+- **`FluidSyncDetailsSheet(status, onDismiss, onRetry)`** (4.0, F8.67): il foglio del dettaglio da solo, aperto finché
+  `status` non è null, per chi disegna l'indicatore da sé (Pampa Mail ne aveva una copia). È lo stesso di
+  `FluidSyncAction` e di `sync` della barra: vetro dell'host dei modali o foglio di piattaforma, «Riprova adesso» con
+  `onRetry` (chiude e poi la chiama), uscita intera col testo che aveva.
+- **Gli allineamenti del dettaglio** (4.0, F8.67, richiesta M-77 di Pampa Mail), come nei fogli di iOS: il titolo e la riga
+  «Aggiornato …» sono un'**intestazione centrata** (il sottotitolo sotto il titolo); la scheda del messaggio sta a 20 dp
+  dai bordi col testo a 36, e le frasi sotto di lei («Non aggiornate: …», l'anno non aperto, «Tutti i dati risultano
+  aggiornati») partono **dal bordo del testo della scheda**, come le note sotto una sezione. «Riprova adesso» è largo
+  quanto la scheda. Prima la riga «Aggiornato …» e quelle frasi stavano a 20 dp, sotto un titolo centrato e 16 dp prima
+  del testo della scheda. Lo misura `F8p67SyncDetailsAlignmentTest` (sample: dove il testo è disegnato davvero).
+- **`SyncStatus.lastSyncLabel(now, strings, locale)`**: `SYNCING` → «in corso»; mai → «Mai aggiornato»; sotto il minuto «adesso»; sotto l'ora «N min fa»;
+  sotto il giorno «N h fa»; poi la data nel fuso del telefono: in italiano `dd/MM HH:mm` («24/11 14:32», come sempre), nelle altre lingue la data e
+  l'ora brevi della Locale («11/24/26, 2:32 PM» in en-US; F8.53, M-63 di Pampa Mail: prima `dd/MM HH:mm` anche in inglese). Le frasi vengono da
+  `FluidSyncStrings` (vedi [impostazioni.md](impostazioni.md)); di serie quelle della lingua del processo, e i componenti passano
+  `LocalFluidLabels.current.sync` e `fluidFormatLocale()`.
 
 **Trappole.**
 

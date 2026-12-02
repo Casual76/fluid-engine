@@ -68,6 +68,17 @@ class F8p52ViewerErrorsEnglishTest {
 
 
   @Test fun `l'italiano di serie non cambia e le parole in uso si cambiano`() {
+    // F8.53: le frasi di serie seguono la lingua del processo; la prova la fissa (prima dipendeva dalla JVM per caso).
+    val before = java.util.Locale.getDefault()
+    java.util.Locale.setDefault(java.util.Locale.ITALY)
+    try {
+      italianByDefault()
+    } finally {
+      java.util.Locale.setDefault(before)
+    }
+  }
+
+  private fun italianByDefault() {
     val italian = FluidViewerErrorStrings()
     assertEquals(
       listOf("Immagine non leggibile", "Permesso negato", "Immagine non decodificabile",
@@ -91,7 +102,8 @@ class F8p52ViewerErrorsEnglishTest {
       FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()
       assertEquals("The PDF is damaged or invalid", FluidViewerErrorStrings.current.pdfBroken)
     } finally {
-      FluidViewerErrorStrings.current = italian
+      // F8.53: torna a «segue la lingua»; rimettere `FluidViewerErrorStrings()` la inchioderebbe in italiano per le prove dopo.
+      FluidViewerErrorStrings::class.java.getDeclaredField("explicit").apply { isAccessible = true }.set(null, null)
     }
   }
 }

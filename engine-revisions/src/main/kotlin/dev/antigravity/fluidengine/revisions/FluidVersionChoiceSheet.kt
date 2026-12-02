@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -57,6 +59,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
@@ -68,7 +72,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Le parole del foglio, nella lingua dell'app: di serie italiane, [english] per l'inglese. I titoli seguono il foglio di
+ * Le parole del foglio, nella lingua dell'app. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano,
+ * altrimenti inglese ([of]); `FluidVersionLabels()` resta l'italiano, [english] l'inglese. I titoli seguono il foglio di
  * iOS per i documenti di iCloud in conflitto («Risolvi conflitto», fiducia media: la guida di Pages, letta il 24/11/2026);
  * i tasti sono quelli del brief di F8.21 («tieni questa», «tieni tutte e due»).
  */
@@ -94,7 +99,13 @@ data class FluidVersionLabels(
   val updatedTitle: String = "È arrivata una versione nuova",
 ) {
   companion object {
-    fun english() = FluidVersionLabels(
+    private val ByLanguage = FluidLanguageWords({ FluidVersionLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidVersionLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidVersionLabels = ByLanguage.of(language)
+
+    fun english(): FluidVersionLabels = FluidVersionLabels(
       title = "Resolve Conflict",
       message = { "“$it” changed on more than one device. Choose which version to keep." },
       keepOne = "Keep This Version",
@@ -156,9 +167,9 @@ fun FluidVersionChoiceSheet(
   onDecision: (FluidVersionDecision) -> Unit,
   onDismissRequest: () -> Unit,
   source: FluidTransitionSource? = null,
-  labels: FluidVersionLabels = FluidVersionLabels(),
+  labels: FluidVersionLabels = FluidVersionLabels.of(fluidLanguage()),
   zone: ZoneId = ZoneId.systemDefault(),
-  locale: Locale = Locale.getDefault(),
+  locale: Locale = fluidFormatLocale(),
 ) {
   // R4 (Muse 25): la scelta e il blocco del doppio tocco sopravvivono alla rotazione. Si salvano qui, dove il foglio e'
   // dichiarato, come in `FluidDateTimeSheet`: fino a F8.29 l'host dei modali componeva il contenuto sotto una chiave che
@@ -186,9 +197,9 @@ fun FluidVersionChoicePane(
   choice: FluidVersionChoice,
   onDecision: (FluidVersionDecision) -> Unit,
   onDismissRequest: () -> Unit,
-  labels: FluidVersionLabels = FluidVersionLabels(),
+  labels: FluidVersionLabels = FluidVersionLabels.of(fluidLanguage()),
   zone: ZoneId = ZoneId.systemDefault(),
-  locale: Locale = Locale.getDefault(),
+  locale: Locale = fluidFormatLocale(),
   modifier: Modifier = Modifier,
 ) {
   val picks = rememberSaveable(saver = VersionPicks.Saver) { VersionPicks() }

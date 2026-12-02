@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.History
 import dev.antigravity.fluidengine.viewer.resumeTargetExists
@@ -111,7 +112,8 @@ class FluidFileRecents @VisibleForTesting internal constructor(
   /** Da quale sorgente viene il recente [item] (per aprirlo con le stesse regole). */
   fun sourceOf(item: FluidFileItem): String? = entries.firstOrNull { it.item.uri == item.uri }?.sourceId
 
-  internal var words: FluidFileBrowserStrings = FluidFileBrowserStrings()
+  /** Le parole dei recenti: di serie (F8.53) quelle della lingua del processo; lo sfoglia-file ci mette le sue. */
+  internal var words: FluidFileBrowserStrings = FluidFileBrowserStrings.of(FluidLanguage.current)
 
   /** Aspetta che le scritture in sottofondo siano finite. Per le prove. */
   @VisibleForTesting

@@ -27,7 +27,8 @@ import java.util.Locale
  * @param openLink cosa fa un tocco su un collegamento (http, https, mailto, tel). `null`: il gestore di sistema.
  * @param openFile «Apri con…» per un file dentro il file (l'allegato di una mail): l'app riceve una copia in cache.
  *   `null`: l'allegato si apre solo dentro il visore.
- * @param strings le parole delle pagine.
+ * @param strings le parole delle pagine. Di serie (F8.53) quelle della lingua del telefono, scelte quando il file si apre;
+ *   quelle date dall'app vincono.
  * @param locale la Locale di date e numeri (F8.52). `null`: quella che le parole scelgono dalla configurazione del
  *   telefono ([FluidDataStrings.formatLocale]): di serie l'italiano, in inglese quella del telefono se è inglese.
  */
@@ -37,7 +38,7 @@ data class FluidDataSettings(
   val remoteImages: ((Uri) -> FluidWebResponse)? = null,
   val openLink: ((String) -> Unit)? = null,
   val openFile: ((name: String, mimeType: String?, file: File) -> Unit)? = null,
-  val strings: FluidDataStrings = FluidDataStrings(),
+  val strings: FluidDataStrings = UnsetDataStrings,
   val locale: Locale? = null,
 )
 

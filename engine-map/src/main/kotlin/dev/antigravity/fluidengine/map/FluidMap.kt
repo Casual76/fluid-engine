@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import kotlinx.coroutines.Dispatchers
@@ -161,7 +162,7 @@ fun FluidMap(
   engine: FluidMapEngine = rememberFluidMapEngine(),
   controls: FluidMapControls = FluidMapControls.All,
   contentPadding: PaddingValues = PaddingValues(0.dp),
-  labels: FluidMapLabels = FluidMapLabels(),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
   backdrop: GlassBackdropState = rememberGlassBackdrop(),
   markerContent: (@Composable (cluster: FluidMapCluster, selected: Boolean) -> Unit)? = null,
 ) {

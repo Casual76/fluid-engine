@@ -48,6 +48,8 @@ class FluidVaultTest {
     return FluidVault.create(
       dir = dir,
       keystore = keystore,
+      // F8.53 · Di serie le frasi seguono la lingua della JVM: le prove controllano quelle italiane, e le passano.
+      labels = VaultLabels(),
       clock = { testScheduler.currentTime },
       scope = backgroundScope,
       io = StandardTestDispatcher(testScheduler),

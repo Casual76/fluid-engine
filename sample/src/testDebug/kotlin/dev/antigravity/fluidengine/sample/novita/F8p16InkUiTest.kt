@@ -112,9 +112,10 @@ private class FakeStylus(private val view: View) {
  * sposta, le forme tenendo fermo, due dita che ingrandiscono, annulla e ripristina dai tasti, TalkBack e «Riduci
  * movimento». Sul computer androidx.ink non ha la libreria nativa: disegna il ripiego, col modello di sempre.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p16InkUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -528,7 +529,7 @@ class F8p16InkUiTest {
    * e il tratto comincia e finisce dove il dito comincia e finisce. Sul Tab S9 i tratti finiti uscivano piccoli di 2,625
    * volte (la matrice non messa sul canvas): questa prova guarda la catena intera evento → foglio → schermo.
    */
-  @Config(qualifiers = "w411dp-h891dp-420dpi")
+  @Config(qualifiers = "it-w411dp-h891dp-420dpi")
   @Test fun aStrokeLandsUnderTheFingerAt420dpi() {
     show()
     val c = middle()

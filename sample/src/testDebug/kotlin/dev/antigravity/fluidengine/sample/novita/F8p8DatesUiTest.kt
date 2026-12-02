@@ -117,10 +117,11 @@ private class DayCounter : CompositionTracer {
  * A 400 dp e densita' 2 una colonna e' 57 dp (114 px) e una riga 46,9 dp (94 px): sette colonne fanno 800 px, e una pagina
  * e' larga 800 px. La griglia comincia sotto la testata (44 dp) e la fila delle lettere (20 dp).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @OptIn(InternalComposeTracingApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p8DatesUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

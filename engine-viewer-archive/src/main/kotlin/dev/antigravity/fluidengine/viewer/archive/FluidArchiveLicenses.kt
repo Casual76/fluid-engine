@@ -1,9 +1,10 @@
 package dev.antigravity.fluidengine.viewer.archive
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidLicense
 
 /** Add to `FluidEngineLicenses` in `fluidLicensesSection(licences = …)` when the app includes the archive family. */
-val FluidArchiveLicenses: List<FluidLicense> = buildList {
+val FluidArchiveLicensesItalian: List<FluidLicense> = buildList {
   add(FluidLicense("libarchive-android", "Google LLC e Zhang Hai", "Apache-2.0",
     "https://github.com/zhanghai/libarchive-android", "Collegamento Android per libarchive."))
   add(FluidLicense("libarchive", "Tim Kientzle e contributori", "BSD-2-Clause",
@@ -28,8 +29,8 @@ val FluidArchiveLicenses: List<FluidLicense> = buildList {
   }
 }
 
-/** F8.52 · Le stesse licenze di [FluidArchiveLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidArchiveLicensesEnglish: List<FluidLicense> = FluidArchiveLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidArchiveLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidArchiveLicensesEnglish: List<FluidLicense> = FluidArchiveLicensesItalian.map { licence ->
   when (licence.name) {
     "libarchive-android" -> licence.copy(author = "Google LLC and Zhang Hai", role = "Android bindings for libarchive.")
     "libarchive" -> licence.copy(author = "Tim Kientzle and contributors", role = "Reading ZIP, 7z, RAR and TAR.")
@@ -47,3 +48,10 @@ val FluidArchiveLicensesEnglish: List<FluidLicense> = FluidArchiveLicenses.map {
     else -> licence
   }
 }
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidArchiveLicensesItalian] su un telefono italiano,
+ * [FluidArchiveLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidArchiveLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidArchiveLicensesItalian, FluidArchiveLicensesEnglish)

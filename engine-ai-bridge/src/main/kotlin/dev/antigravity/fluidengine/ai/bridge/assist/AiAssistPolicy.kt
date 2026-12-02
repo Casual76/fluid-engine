@@ -101,8 +101,9 @@ class AiAssistPolicy(
     const val ScopeTranslate = "translate"
 
     /**
-     * F8.63 (K-03): la dettatura (`dictate`). **Riservato a K-01**: oggi il compito non esiste, e un PampAI che non lo
-     * conosce risponde `needs_update`. Sta gia' nella voce della tastiera, cosi' K-01 non cambia la tabella.
+     * F8.63 (K-03): la dettatura (`dictate`). F8.64 (K-01): il metodo `dictate` del ponte, con la capacita'
+     * `assist_dictate`; un PampAI che non la sa risponde `needs_update` (`needs = [dictate]`). Sta nella voce della
+     * tastiera da F8.63, cosi' K-01 non ha cambiato la tabella.
      */
     const val ScopeDictate = "dictate"
 
@@ -121,6 +122,7 @@ class AiAssistPolicy(
       AiAssistTask.KindRewrite -> ScopeRewrite
       AiAssistTask.KindSummarize -> ScopeSummarize
       AiAssistTask.KindTranslate -> ScopeTranslate
+      AiAssistTask.KindDictate -> ScopeDictate
       else -> null
     }
 

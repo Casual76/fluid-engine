@@ -86,9 +86,10 @@ import androidx.compose.ui.platform.testTag
  * dal suo stato sul nodo della zona (`stateDescription`), perche' e' li' che TalkBack lo legge: il segno
  * disegnato e' muto.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidTabBarExtensionsTest {
 
   @get:Rule
@@ -157,7 +158,7 @@ class FluidTabBarExtensionsTest {
   }
 
   @Test
-  @Config(qualifiers = "w360dp-h640dp-mdpi")
+  @Config(qualifiers = "it-w360dp-h640dp-mdpi")
   fun backgroundExtendsOnlyTheLeadingEdgeAndKeepsTheOriginal() {
     var direction by mutableStateOf(LayoutDirection.Ltr)
     compose.setContent {
@@ -193,7 +194,7 @@ class FluidTabBarExtensionsTest {
   }
 
   @Test
-  @Config(qualifiers = "w360dp-h640dp-mdpi")
+  @Config(qualifiers = "it-w360dp-h640dp-mdpi")
   fun reflectiveBackgroundKeepsAColorStripeContinuousAsThePageMoves() {
     var inset by mutableStateOf(0.dp)
     compose.setContent {
@@ -229,7 +230,7 @@ class FluidTabBarExtensionsTest {
   }
 
   @Test
-  @Config(qualifiers = "w360dp-h640dp-340dpi")
+  @Config(qualifiers = "it-w360dp-h640dp-340dpi")
   fun translucentArcOutsideThePageDoesNotPaintOverItsReflection() {
     var inset by mutableStateOf(20.dp)
     compose.setContent {
@@ -265,7 +266,7 @@ class FluidTabBarExtensionsTest {
   }
 
   @Test
-  @Config(qualifiers = "w1280dp-h800dp-mdpi")
+  @Config(qualifiers = "it-w1280dp-h800dp-mdpi")
   fun adaptiveColumnAndSelectedRouteSurviveNarrowingAndRestoration() {
     val restoration = StateRestorationTester(compose)
     var width by mutableStateOf(1180.dp)
@@ -435,16 +436,17 @@ class FluidTabBarExtensionsTest {
   }
 
   /**
-   * Il controllo: dalla 4.0 (M5, scelta di Alessio del 28/11: «insieme, come iOS») anche a scala normale la pagina cambia
-   * nel fotogramma del tocco e la pillola viaggia insieme. Fino a M5 la pagina aspettava la pillola (160 ms).
+   * Il controllo: a scala normale la pagina aspetta la pillola (160 ms), come nella 3.x. F8.58: tornato alla prova della
+   * 3.x; dalla M5 alla R16 (scelta di Alessio del 28/11, «insieme, come iOS», ritirata il 1/12) la pagina cambiava nel
+   * fotogramma del tocco.
    */
   @Test
-  fun `a scala normale il tocco sceglie la zona subito e la pillola viaggia insieme`() {
+  fun `a scala normale il tocco aspetta il viaggio della pillola`() {
     showList()
     compose.mainClock.autoAdvance = false
     compose.onNodeWithText("Cerca").performClick()
     compose.mainClock.advanceTimeBy(32)
-    assertEquals("search", selected)
+    assertEquals("mail", selected)
     compose.mainClock.advanceTimeBy(400)
     assertEquals("search", selected)
     compose.mainClock.autoAdvance = true

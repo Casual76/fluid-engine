@@ -760,7 +760,8 @@ class FluidTransfersTest {
     val item = transfers.item("apk")!!
     assertEquals(FluidTransferState.Failed, item.state)
     assertNotNull("finishedAtMillis", item.finishedAtMillis)
-    val outcome = fluidTransferOutcome(transfers.overview.value, since)
+    // F8.53 · Di serie le parole seguono la lingua della JVM: la prova controlla quelle italiane, e le passa.
+    val outcome = fluidTransferOutcome(transfers.overview.value, since, TransferNotificationPhrases())
     assertTrue("$outcome", outcome.failed)
     assertEquals("Pampa Notes 2.4 non riuscito", outcome.message)
   }

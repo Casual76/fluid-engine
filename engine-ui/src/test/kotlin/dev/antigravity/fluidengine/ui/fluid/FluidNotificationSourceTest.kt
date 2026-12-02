@@ -40,7 +40,8 @@ class FluidNotificationSourceTest {
   @Test fun undoPresetExecutesOneActionForAllObservers() = runTest {
     val state = host()
     var undos = 0
-    val notice = FluidNotification.undo("In corso", 4, { undos++ }, id = "invia")
+    // F8.53 · «Annulla» passato: di serie seguirebbe la lingua della JVM («Undo» in inglese).
+    val notice = FluidNotification.undo("In corso", 4, { undos++ }, id = "invia", undoLabel = FluidLabels().undo)
     val result = backgroundScope.async { state.showForResult(notice) }
     val duplicate = backgroundScope.async { state.showForResult(notice) }
     runCurrent()
@@ -78,8 +79,10 @@ class FluidNotificationSourceTest {
   @Test fun bulkReplacementKeepsOneUndoForTheCombinedOperation() = runTest {
     val state = host()
     val restored = mutableListOf<Int>()
-    val old = FluidNotification.undo("Eliminata una voce", 4, { restored += 1 }, group = "elimina", id = "uno")
-    val new = FluidNotification.undo("Eliminate due voci", 4, { restored += listOf(1, 2) }, group = "elimina", id = "due")
+    val italian = FluidLabels().undo
+    val old = FluidNotification.undo("Eliminata una voce", 4, { restored += 1 }, group = "elimina", id = "uno", undoLabel = italian)
+    val new = FluidNotification.undo("Eliminate due voci", 4, { restored += listOf(1, 2) }, group = "elimina", id = "due",
+      undoLabel = italian)
     val oldResult = backgroundScope.async { state.showForResult(old) }
     runCurrent()
     state.markPresented(old.id)

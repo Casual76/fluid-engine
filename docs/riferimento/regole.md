@@ -567,10 +567,11 @@ selezione) può toglierlo.
 suggerimenti, `FluidPageChrome`, le pagine dell'host) fornisce `LocalContentColor` dal suo fondo; un host nuovo
 fa lo stesso (`FluidHostContentColorTest`). Un testo senza colore esplicito non esce mai nero sul nero.
 
-**Le parole dell'engine sono dell'app (3.0.1).** Le etichette che l'engine dice da sé (occhio del campo
-segreto, chiudi, indietro, «Torna all'inizio»…) vengono da `LocalFluidLabels`, italiano di serie: un'app
-tradotta le fornisce in radice (`FluidLabels.english()` per l'inglese, dalla 3.0.4, con le frasi della sincronizzazione);
-un componente nuovo non scrive stringhe fisse, aggiunge una voce lì (e la sua traduzione in `english()`: un test lo verifica).
+**Le parole dell'engine seguono la lingua, e quelle dell'app vincono (3.0.1, F8.53).** Le etichette che l'engine dice da sé
+(occhio del campo segreto, chiudi, indietro, «Torna all'inizio»…) vengono da `LocalFluidLabels`: di serie quelle della lingua
+del telefono, italiano se è italiano e inglese in tutti gli altri casi (la regola sotto, «La lingua di ripiego è l'inglese»).
+Un'app con parole sue le fornisce in radice e vincono. Un componente nuovo non scrive stringhe fisse: aggiunge una voce in
+una lista di parole, con l'italiano, la traduzione in `english()` e l'`of(lingua)` della lista (le prove lo verificano).
 
 Il codice è `ui/page/` e `ui/navigation/`; la ricetta di migrazione sta in `docs/03-design-system.md`.
 `FluidRouteMotionHost` resta, deprecato, per chi non migra (non sfoca più né arrotonda): dentro un `FluidNavHost` non va
@@ -710,6 +711,45 @@ mette insieme sotto un dito finto in un albero Compose vero con l'aptica registr
 nessuna grana, il rilascio fermo che lascia aperto). Quello che nessun test dice è com'è il vetro: gli
 host dei test non hanno fondale, e la goccia sul vetro, il cambio di proprietario fra tasto e finestra e
 la tastiera sopra un avviso con un campo si guardano in mano. `opensOn` (su `FluidBarAction`) ha solo la demo; `opensOnTap` e' coperto da tre test in `FluidApiAdditionsTest`.
+
+## La lingua di ripiego è l'inglese (4.0, F8.53)
+
+Scelta di Alessio del 1/12/2026, per le app Pampa e per l'engine: **telefono (o app) in italiano → italiano; telefono in
+qualsiasi altra lingua → inglese.** Le risorse di Android dell'engine erano già così (`values/` inglese, `values-it`
+italiano); dalla F8.53 lo sono anche le parole scritte in Kotlin, le liste `*Labels` e `*Strings`.
+
+- **Chi sceglie la lingua.** `FluidLanguage.of(context)` (engine-foundation) legge la voce `fluid_language` delle risorse
+  dell'engine (`en` in `values/`, `it` in `values-it`): è la lingua che Android ha scelto per le risorse, quindi le parole in
+  Kotlin non discordano mai dalle risorse dell'engine e dell'app, qualunque lista di lingue abbia il telefono. Conta la
+  lingua scelta per l'app (`setApplicationLocales`, «Lingua dell'app»), contano le lingue che l'app tiene
+  (`resourceConfigurations`), e dopo un cambio di lingua la ricreazione basta.
+- **Nei componenti** la lingua è `LocalFluidLanguage` (di serie dal `LocalContext`); `LocalFluidLabels` e le altre liste
+  locali hanno di serie `X.of(lingua)`, i parametri `labels`/`strings` dei componenti `X.of(fluidLanguage())`. Le date e i
+  numeri nelle frasi dell'engine usano `fluidFormatLocale()`: la Locale del telefono se è della stessa lingua delle parole
+  (it-CH, en-GB restano tali), altrimenti la lingua da sola (su un telefono francese «Nov 24», mai «24 nov.» in una pagina
+  inglese).
+- **Fuori da una composizione** (le liste globali come `FluidPdfStrings.current` e `FluidLiveText.strings`, le funzioni senza
+  `Context`, i messaggi d'errore) vale `FluidLanguage.current`, la lingua di `Locale.getDefault()`, che Android tiene uguale
+  a quella scelta per le risorse. Dove c'è un `Context` (una notifica, un widget, un file che si apre) si usa
+  `FluidLanguage.of(context)`.
+- **L'app vince sempre.** Parole passate a un componente, date in radice (`LocalFluidLabels provides …`) o all'avvio
+  (`FluidPdfStrings.current = …`) restano le sue. I costruttori non cambiano: `X()` è l'italiano, `X.english()` l'inglese,
+  `X.of(lingua)` quelle di una lingua. Un'app con una regola sua per la lingua dà `LocalFluidLanguage` una volta alla
+  radice, e parole e date dell'engine la seguono.
+- **Una lista nuova** ha il suo `english()` completo (ogni campo, anche le lambda e le liste annidate), il suo `of(lingua)` e
+  la voce in `F8p53WordsEnglishTest` (galleria); i suoi valori di serie seguono la lingua come sopra. Mai
+  `if (locale.language == "it") italiano else inglese` dentro un componente: le parole vengono dalla lista.
+- **Etichetta e nome salvato sono due cose.** Quello che un'app salva e confronta (il nome di un preset dell'accento,
+  `fluid`/`ember`/`ocean`/`jade`; un id) non si traduce mai; si traduce solo l'etichetta che si legge e che TalkBack dice
+  («Verde» / «Green», K-09.2: `fluidAccentPresets`, `fluidAccentPresetsOf(lingua)`). Una scelta fatta in una lingua si
+  ritrova nell'altra.
+- **I plurali.** L'engine non ha `plurals` nelle risorse: le scelte singolare/plurale sono nelle lambda delle liste, scritte
+  per la lingua della frase (1 → singolare in tutte e due; lo 0 è plurale). Così non vale il difetto dei plurali di Android,
+  che sceglie la forma con le regole della prima lingua del telefono anche quando la frase è inglese («0 text» con il
+  telefono in francese). Un `plurals` nuovo nelle risorse dell'engine va letto con le risorse di un Context configurato sulla
+  lingua delle parole (`createConfigurationContext` con `FluidLanguage.locale`), mai con quelle del telefono.
+- **Le prove** che leggono parole italiane lo dicono: `@Config(qualifiers = "it")` (Robolectric è in en-US di serie), o le
+  parole passate esplicitamente; una prova JVM pura fissa `Locale.setDefault`.
 
 ## L'engine non conosce il dominio
 
@@ -1250,10 +1290,12 @@ c'è l'aiuto dell'engine che tiene conto del vincolo: **`FluidTabPages(selected)
 visitate e lascia offrire il fondale solo a quella in vista ([componenti/pagine.md](componenti/pagine.md)). La galleria
 lo usa per le sue cinque schede. Con un `NavController` lo fa già `FluidNavHost`.
 
-Con le pagine vive la tab bar dà la scelta all'app **nel fotogramma del tocco** e la pagina nuova si compone lì, prima
-che la bolla parta: fino a M5 la pagina aspettava 160 ms dietro la bolla, e il suo fotogramma più caro cadeva sull'arrivo
-della bolla, che saltava la fine. Dalla M5c `FluidTabPages` la mostra come Apple Music su iOS 26: la pagina di prima
-resta sopra finché la lente della bolla è piena, poi si dissolve in 90 ms mentre la lente si sgonfia.
+La tab bar dà la scelta all'app **160 ms dopo il tocco** (`FluidMotion.TabPuckLeadMillis`), mentre la bolla si posa,
+e `FluidTabPages` cambia la pagina in un fotogramma: è il movimento della 3.x, tornato con la F8.58 (Alessio sul Tab S9,
+1/12: «la vecchia pillola andava sempre»). Dalla M5 alla R16 la scelta arrivava nel fotogramma del tocco e dalla M5c la
+pagina si dissolveva per ~270 ms: il fotogramma caro cadeva sulla partenza della bolla, la fine perdeva fotogrammi, e il
+contenitore delle pagine fatto fondale della chrome chiudeva un giro di RenderNode coi vetri dentro le pagine (crash).
+Con le pagine vive il fotogramma del cambio costa poco anche così.
 
 **Come si verifica.** Nel codice: dentro il contenuto della tab bar, un `when` sulla scheda scelta senza
 `SaveableStateHolder`, senza un `Pager` o un contenitore che tenga le pagine composte, è il caso da guardare. A

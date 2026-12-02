@@ -32,6 +32,11 @@ La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui
 | le capsule del file nel campo («Pagine 1–40 · cambia», «Cosa vede Aria») | lo slot `tray` |
 | una proposta sotto la risposta (il cambio di modello) | lo slot `details` |
 | lasciare alla pagina il posto in fondo | `state.occupiedHeightPx` |
+| ospitare Aria **dentro una tastiera** (la bozza la scrivono i miei tasti) | `input = FluidAskAriaInput.External(selection)` e `state.submit()` sul mio Invio (sotto, «Dentro una tastiera», F8.68) |
+| tenere lo stato **fuori dalla composizione** (un servizio, che non salva niente) | `FluidAskAriaState()` tenuto da me, dato alla superficie a ogni composizione |
+| margini di sistema diversi da quelli della finestra (la barra di sistema sotto i miei tasti) | `windowInsets = WindowInsets(0)`, o i miei |
+| un tetto all'altezza della superficie | `maxHeight` |
+| l'alone accanto alla Perla coi colori di Aria | `FluidHaloColours.aurora()` ([ai-ui-overlay.md](ai-ui-overlay.md)) |
 | una conversazione a pagina intera | non qui: [ai-ui-chat.md](ai-ui-chat.md) |
 | l'assistente dall'alto o il pannello ancorato di prima | [ai-ui-overlay.md](ai-ui-overlay.md): restano finché le app non passano a questa superficie |
 
@@ -41,6 +46,14 @@ La Perla (`FluidAriaMark`, il logo vivo di Aria, F9.15) ha la sua scheda: [ai-ui
 enum class FluidAskAriaStage { Closed, Field, Working, Brief, Open }
 
 @Composable fun rememberFluidAskAriaState(): FluidAskAriaState      // stadio, bozza e invio in attesa, salvati con la pagina
+FluidAskAriaState(draft: String = "")                               // F8.68: lo stato tenuto da chi ospita (un servizio)
+state.submit(): FluidAskAriaRequest?                                // F8.68: l'Invio di chi scrive la bozza da sé; null se non parte
+
+// F8.68: chi scrive la bozza. Di serie il campo; col campo esterno chi ospita (una tastiera), e il cursore lo disegna la superficie.
+sealed interface FluidAskAriaInput {
+  object Field : FluidAskAriaInput
+  class External(val selection: TextRange? = null, val active: Boolean = true, val onPlaceCursor: ((Int) -> Unit)? = null) : FluidAskAriaInput
+}
 
 @Composable
 fun BoxScope.FluidAskAria(
@@ -65,6 +78,9 @@ fun BoxScope.FluidAskAria(
   strings: FluidAskAriaStrings = FluidAskAriaStrings(),
   maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
   onNewChat: () -> Unit = onClose,            // F9.16d: il logo toccato, una chat nuova; l'app dimentica la domanda
+  input: FluidAskAriaInput = FluidAskAriaInput.Field,            // F8.68: chi scrive la bozza
+  windowInsets: WindowInsets = FluidAskAriaDefaults.windowInsets, // F8.68: barra di stato, barra di sistema e tastiera
+  maxHeight: Dp = Dp.Unspecified,             // F8.68: il tetto della superficie intera, 8 dp sopra e sotto compresi
 )
 
 @Composable
@@ -268,6 +284,82 @@ FluidAskAriaHome(aria, unavailable = spenta)               // o FluidAskAriaHome
 - TalkBack: il tasto dice la ragione come stato («Chiedi ad Aria, PampAI non c'è») e l'azione del tocco è «Mostra
   perché»; la riga, quando compare, è un'area viva.
 
+### Dentro una tastiera (F8.68)
+
+Le richieste K-07.2–K-07.5 e K-07.7 della Fluid Keyboard, dalle sue prove sul tablet (T0.3). Nella finestra di una
+tastiera (un `InputMethodService`) la superficie non può fare come in un'app: un campo vero non riceve nessuna tastiera
+(la tastiera è lei), il servizio non salva mai lo stato, la barra di sistema sta sotto i tasti, e lo spazio sopra i tasti
+è poco. Quattro pezzi, tutti con un valore di serie che lascia le app come prima:
+
+- **Il campo esterno** (`input = FluidAskAriaInput.External(…)`). La bozza la scrivono i tasti di chi ospita, in
+  `state.draft`; il suo Invio la manda con `state.submit()`, che passa dall'`onSend` della superficie come il tasto
+  «Invia» (stesso identificatore, stessi suggerimenti che spariscono, stessa attesa). La superficie **non chiede mai il
+  fuoco né una tastiera** (`state.keyboard` resta falso, e l'indietro chiude Aria al primo colpo) e **disegna il cursore**
+  dove dice `selection`: 2 dp, il colore d'accento, che lampeggia (fermo con «Riduci movimento»); una selezione
+  (`TextRange(da, a)`) si vede col colore delle selezioni del tema; con `active = false` niente cursore. Un tocco nel
+  campo dà a chi ospita il carattere più vicino al dito (`onPlaceCursor`).
+- **Lo stato tenuto da chi ospita** (`FluidAskAriaState()`). Si crea nel servizio, accanto al resto del suo stato, e si
+  dà alla superficie a ogni composizione: dopo una rotazione la finestra rinasce, e stadio, bozza, invio in attesa e
+  domanda accettata sono ancora lì (con `rememberFluidAskAriaState()` un servizio la ritrovava chiusa e senza bozza).
+  Il cenno di una risposta già arrivata non vibra di nuovo.
+- **I margini** (`windowInsets`). Di serie la barra di stato, la barra di sistema e la tastiera; dentro una tastiera
+  `WindowInsets(0)`: senza, il campo galleggiava ~48 dp sopra i tasti (il margine della barra di sistema, che lì sta
+  sotto).
+- **Il tetto** (`maxHeight`). La superficie intera, dalla goccia sopra il campo al fondo (8 dp sopra e sotto compresi),
+  non lo supera; la risposta aperta prende quello che resta e scorre dentro. Senza, la risposta arriva al 60% dello
+  **schermo**, e in orizzontale spingeva i tasti fuori.
+
+**D-25** (la scelta di Alessio): dalla tastiera «Chiedi ad Aria» è **per sempre una chat semplice**, senza gli strumenti,
+le pagine o i file delle app. Quindi niente «+» (`onAdd`), niente `tray` e niente `details`.
+
+```kotlin
+class AriaKeyboardService : InputMethodService() {
+  // Lo stato di Aria vive nel servizio, come il resto: la finestra rinasce a ogni rotazione, lui resta.
+  val aria = FluidAskAriaState()
+  var turn by mutableStateOf<FluidAskAriaTurn?>(null)
+  val editor = KeyboardEditor()                    // il campo interno della tastiera: testo e cursore
+
+  // Con Aria aperta i tasti scrivono nella sua bozza, non nell'app.
+  fun onText(text: String) {
+    if (!aria.isOpen) return commitToApp(text)
+    editor.insert(text)
+    aria.draft = editor.text
+  }
+
+  // L'Invio: la domanda parte da `onSend`, come dal tasto «Invia». Partita, la bozza è vuota.
+  fun onEnter() {
+    if (!aria.isOpen) return enterToApp()
+    if (aria.submit() != null) editor.clear()
+  }
+}
+
+@Composable
+fun KeyboardWindow(service: AriaKeyboardService, backdrop: GlassBackdropState, keysHeight: Dp) {
+  BoxWithConstraints(Modifier.fillMaxSize()) {
+    val above = maxHeight - keysHeight
+    Box(Modifier.fillMaxWidth().height(above)) {
+      FluidAskAriaHome(service.aria, Modifier.align(Alignment.BottomEnd))
+      FluidAskAria(
+        state = service.aria, turn = service.turn, backdrop = backdrop,
+        onSend = { request -> service.ask(request) },          // la domanda che ne nasce porta `request.id`
+        onClose = { service.turn = null },
+        input = FluidAskAriaInput.External(
+          selection = service.editor.selection,
+          onPlaceCursor = { service.editor.moveCursor(it) },
+        ),
+        windowInsets = WindowInsets(0),                         // la barra di sistema sta sotto i tasti
+        maxHeight = above,                                      // i tasti restano in vista, anche in orizzontale
+      )                                                         // D-25: niente onAdd, tray, details
+    }
+    Keys(Modifier.align(Alignment.BottomCenter).height(keysHeight))
+  }
+}
+```
+
+L'indietro: in una finestra senza Activity `FluidAskAria` vuole ancora un `OnBackPressedDispatcherOwner` (K-07.1, un
+altro pacchetto, F8.67); fino ad allora chi ospita lo mette sulla sua vista, come fa la prova
+`F8p68AskAriaWindowHostTest`.
+
 ### Cosa vede Aria
 
 La pagina che parte con la domanda sta **in un posto solo**: un `AiAssistPage`. Da lì vengono l'anteprima del foglio «Cosa
@@ -445,6 +537,15 @@ vetro e la tastiera ora sono gli stessi nel campo dei messaggi della barra (prim
 - **Nel visore la superficie va nello slot `overlay`**, non in una `Box` attorno al visore: lì il campo copre la
   capsula degli strumenti, l'indietro chiude lo strumento prima di Aria, e nel foglio la superficie resta nella
   pagina sotto (`componenti/visori.md`, «Trappole»).
+- **Col campo esterno la bozza e il cursore sono di chi ospita** (F8.68). `submit()` svuota la bozza: chi tiene un suo
+  cursore lo rimette all'inizio quando dà un invio; `release(id)` la rimette nel campo, e chi ospita porta il suo
+  cursore in fondo. La superficie ferma una `selection` fuori dalla bozza al suo bordo, ma non la corregge per chi ospita.
+- **`submit()` vuole la superficie in scena e aperta**: con Aria chiusa (i tasti scrivono nell'app) o non ancora
+  composta dà null e non manda niente.
+- **Uno stato tenuto da chi ospita va a una superficie per volta.** Fra due composizioni (la finestra che rinasce) non
+  serve niente: uscendo di scena la superficie lascia lo stato pulito (la Perla posata, il vetro fermo).
+- **`maxHeight` è il tetto della superficie, non della `Box`**: la superficie sta in fondo alla `Box` che la contiene e
+  non la supera mai; il tetto serve quando la `Box` è più alta del posto che si vuole dare ad Aria.
 
 ## Non usarla quando
 
@@ -459,6 +560,7 @@ visori.
 | `engine-ai-ui/…/aiui/aria/FluidAskAriaState.kt` | gli stadi, la domanda e l'invio, le regole pure, lo stato, `fluidAskAriaPage` |
 | `engine-ai-ui/…/aiui/aria/FluidAskAria.kt` | la superficie, il posto della goccia, il contenitore di vetro, il volo, il campo, la risposta |
 | `engine-ai-ui/src/test/…/aria/FluidAskAriaLogicTest.kt`, `FluidAskAriaUiTest.kt` | le regole e le misure |
+| `engine-ai-ui/src/test/…/aria/F8p68AskAriaHostTest.kt`, `F8p68AskAriaWindowHostTest.kt` | F8.68: il campo esterno, i margini, il tetto, lo stato tenuto da chi ospita; la stessa superficie in una finestra senza Activity |
 | `sample/…/novita/F9p16Scenes.kt` | le due scene della galleria («Elementi nuovi › Chiedi ad Aria»), con Aria a copione e la risposta fuori dalla pagina |
 | `sample/src/testDebug/…/novita/F9p16AskAriaUiTest.kt` | le scene in formato telefono, in chiaro e in scuro, con le catture; la ricreazione; «Cosa vede Aria» |
 | `engine-ui/…/ui/fluid/viewer/FluidViewerOverlay.kt` | lo slot `overlay` del visore: il posto, il tocco sul file (`FluidViewerFileTouch`) |

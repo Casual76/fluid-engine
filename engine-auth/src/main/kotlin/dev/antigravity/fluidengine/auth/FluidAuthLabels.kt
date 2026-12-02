@@ -1,11 +1,16 @@
 package dev.antigravity.fluidengine.auth
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+
 /**
  * Le frasi di [AuthResult]: quelle che vede l'utente quando una passkey o una password non va.
  *
- * **In italiano di serie**, come `FluidLabels` di `engine-ui` (che questo modulo non vede: non porta Compose). Un'app
- * in una lingua sola non scrive niente; una tradotta le passa a [FluidPasskeys], [FluidPasswords] e a
- * [AuthResult.phrase], tutte: una sola lasciata di serie è una frase italiana in un'app inglese. [english] è pronta.
+ * **Di serie seguono la lingua del telefono** (F8.53), come `FluidLabels` di `engine-ui` (che questo modulo non vede: non
+ * porta Compose): italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]).
+ * [FluidPasskeys] e [FluidPasswords] la leggono dall'`Activity` (`FluidLanguage.of(activity)`), [AuthResult.phrase] dalla
+ * lingua del processo. `FluidAuthLabels()` resta l'italiano, [english] l'inglese; un'app che passa le sue parole vince
+ * sempre (e le passa a tutte e tre, se ha una lingua sua).
  *
  * Le frasi dicono cosa fare, non cosa è successo dentro: nessun nome di eccezione, nessun codice. Sono generiche
  * di proposito (il modulo non sa per quale servizio entri): un'app che vuole il suo nome lo mette con `copy`, per
@@ -39,6 +44,12 @@ data class FluidAuthLabels(
   val generic: String = "Qualcosa non è andato. Riprova.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAuthLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAuthLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAuthLabels = ByLanguage.of(language)
+
     /** Le stesse frasi in inglese. Un'app in un'altra lingua parte da questa con `copy(...)` o le scrive tutte. */
     fun english(): FluidAuthLabels = FluidAuthLabels(
       cancelled = "Cancelled.",

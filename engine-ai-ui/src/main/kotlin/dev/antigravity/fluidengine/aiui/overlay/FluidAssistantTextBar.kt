@@ -32,6 +32,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowUpward
@@ -67,7 +68,7 @@ fun FluidAssistantTextBar(
   onNewConversation: () -> Unit,
   modifier: Modifier = Modifier,
   autoFocus: Boolean = true,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   leading: (@Composable RowScope.() -> Unit)? = null,
 ) {
   var text by rememberSaveable { mutableStateOf("") }

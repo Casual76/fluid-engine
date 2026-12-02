@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.activity.compose.BackHandler
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -156,6 +157,12 @@ data class FluidSearchLabels(
   val tokensGathered: (count: Int) -> String = { "altri $it" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSearchLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSearchLabels()` in italiano, [english] in inglese. Di serie i campi usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSearchLabels = ByLanguage.of(language)
+
     /** F8.52 · Le stesse parole in inglese: le porta `FluidLabels.english().search`. */
     fun english(): FluidSearchLabels = FluidSearchLabels(
       search = "Search",
@@ -316,7 +323,7 @@ fun FluidSearchField(
     }
     wasOpen = open
   }
-  BackHandler(enabled = collapsible && open && !tabSurface) { onExpandedChange?.invoke(false) }
+  FluidBackHandler(enabled = collapsible && open && !tabSurface) { onExpandedChange?.invoke(false) }
   // F2.3b: il campo possiede la sua lente e il suo testo e gira come i tasti di vetro.
   val searchInk = rememberGlassInk()
 

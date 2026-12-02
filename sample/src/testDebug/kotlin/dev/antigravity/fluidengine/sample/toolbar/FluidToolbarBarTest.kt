@@ -87,9 +87,10 @@ import org.robolectric.annotation.GraphicsMode
  * grappolo (review di F3, D R4), e che una pagina con lo slot `actions` di sempre **non cambia**. Non prova come si vede:
  * Robolectric non disegna; i viaggi si guardano sul tablet (`riprese.md` della sessione).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidToolbarBarTest {
 
   @get:Rule

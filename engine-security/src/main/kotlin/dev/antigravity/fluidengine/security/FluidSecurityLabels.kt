@@ -1,12 +1,17 @@
 package dev.antigravity.fluidengine.security
 
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import kotlin.time.Duration
 
 /**
  * Le parole del blocco: la schermata di vetro, il dialogo, il PIN, la riga delle impostazioni, il contenuto protetto.
- * Italiano di serie, [English] per un'app in inglese. `%1$s` è il nome dell'app o della cosa protetta.
+ * Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli
+ * altri casi ([of], [LocalFluidSecurityLabels]). `FluidSecurityLabels()` resta l'italiano, [English] (o [english])
+ * l'inglese; un'app che passa le sue parole vince sempre. `%1$s` è il nome dell'app o della cosa protetta.
  *
  * Le frasi seguono iOS: «Richiedi Face ID», «Visualizza album», «Visualizza nota» (support.apple.com, «Lock or hide an
  * app on iPhone», «Lock your notes on iPhone», «Hide photos and videos», iOS 27, lette il 24/11/2026), dette con le
@@ -120,6 +125,16 @@ data class FluidSecurityLabels(
   }
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSecurityLabels() }, { English })
+
+    /** F8.53 · Le parole di una lingua: `FluidSecurityLabels()` in italiano, [English] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSecurityLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le parole in inglese, come `english()` delle altre liste dell'engine: è [English]. */
+    @JvmStatic
+    fun english(): FluidSecurityLabels = English
+
     /** Le parole in inglese. */
     val English: FluidSecurityLabels = FluidSecurityLabels(
       lockedTitle = "%1\$s is locked",
@@ -168,5 +183,10 @@ data class FluidSecurityLabels(
   }
 }
 
-/** Le parole del blocco per questo albero. */
-val LocalFluidSecurityLabels: ProvidableCompositionLocal<FluidSecurityLabels> = staticCompositionLocalOf { FluidSecurityLabels() }
+/**
+ * Le parole del blocco per questo albero. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]:
+ * `FluidSecurityLabels()` in italiano, [FluidSecurityLabels.English] in tutte le altre lingue. Quelle date dall'app vincono.
+ */
+val LocalFluidSecurityLabels: ProvidableCompositionLocal<FluidSecurityLabels> = compositionLocalWithComputedDefaultOf {
+  FluidSecurityLabels.of(LocalFluidLanguage.currentValue)
+}

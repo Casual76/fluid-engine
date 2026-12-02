@@ -81,9 +81,10 @@ import org.robolectric.annotation.GraphicsMode
  *   250 ms, più il fotogramma del lettore. Così cade M1c come sul tablet. Con M1c2 la lettura di nascita del foglio ha il
  *   tetto corto, 33 ms (`GlassProbeUrgentCeilingNanos`, `thumbnailUrgentDelayMillisForTesting`); le altre restano a 250.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-notnight-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-notnight-xhdpi")
 class M1c2ViewerShareGlassTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

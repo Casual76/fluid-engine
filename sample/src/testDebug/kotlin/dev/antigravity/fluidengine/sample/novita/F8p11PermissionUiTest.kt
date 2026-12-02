@@ -59,9 +59,10 @@ import org.robolectric.annotation.GraphicsMode
  * ritorno dalle impostazioni che rilegge lo stato da solo, la memoria che distingue «mai chiesto» da «negato per sempre», e
  * le foto «solo alcune» di Android 14.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h780dp-xhdpi")
 class F8p11PermissionUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

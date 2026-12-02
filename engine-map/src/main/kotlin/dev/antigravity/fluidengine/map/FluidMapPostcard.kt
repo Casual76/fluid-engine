@@ -62,6 +62,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidImagePhase
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerLocation
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -140,13 +143,14 @@ fun FluidMapPostcard(
   engine: FluidMapEngine = rememberFluidMapEngine(),
   shape: Shape = ContinuousCornerShape(FluidRadius.Card),
   markerTint: Color = Color.Unspecified,
-  labels: FluidMapLabels = FluidMapLabels(),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
   onClick: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val density = LocalDensity.current.density
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-  val description = labels.postcard(title ?: FluidGeoFormat.display(point))
+  // F8.53: le coordinate nella Locale delle parole («O» per ovest solo in italiano).
+  val description = labels.postcard(title ?: FluidGeoFormat.display(point, fluidFormatLocale()))
   BoxWithConstraints(
     modifier
       .clip(shape)
@@ -301,7 +305,7 @@ fun fluidViewerLocation(
   title: String? = null,
   zoom: Double = FluidMapPostcardDefaults.Zoom,
   style: FluidMapStyle = FluidMapStyles.Explore,
-  labels: FluidMapLabels = FluidMapLabels(),
+  labels: FluidMapLabels = FluidMapLabels.of(FluidLanguage.current),
   onOpen: (() -> Unit)? = null,
 ): FluidViewerLocation = FluidViewerLocation(
   coordinates = FluidGeoFormat.display(point),

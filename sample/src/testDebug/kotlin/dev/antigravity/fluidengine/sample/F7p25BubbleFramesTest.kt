@@ -53,9 +53,10 @@ import org.robolectric.annotation.GraphicsMode
  * da che cosa ha girato prima nella stessa JVM (lo stato del vetro di processo cambia l'ombra della goccia di qualche
  * livello): il confronto al bit con la base si fa con la prova da sola, «in chiaro» per prima (rapporto di F7.25).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h800dp-xhdpi")
 class F7p25BubbleFramesTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

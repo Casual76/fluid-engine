@@ -2,12 +2,15 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * Le parole dei campi speciali (F8.3): il campo con unità, il campo a codice, il campo password, il valore riservato, la
- * copia delicata e il tasto incolla. Di serie in italiano; [English] è la versione inglese completa. Un'app in un'altra
- * lingua ne dà una sua con [LocalFluidSpecialFieldLabels].
+ * copia delicata e il tasto incolla. **F8.53 · Di serie seguono la lingua del telefono**: italiano se è italiano,
+ * altrimenti inglese. `FluidSpecialFieldLabels()` resta l'italiano, [English] (o [english]) la versione inglese completa,
+ * [of] quelle di una lingua. Un'app in un'altra lingua ne dà una sua con [LocalFluidSpecialFieldLabels].
  *
  * Sono a parte da [FluidLabels] perché i pacchetti di F8 corrono insieme: ognuno porta le sue parole senza toccare la
  * classe di tutti.
@@ -87,6 +90,15 @@ data class FluidSpecialFieldLabels(
   val pasteImage: String = "Incolla l'immagine",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSpecialFieldLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSpecialFieldLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSpecialFieldLabels = ByLanguage.of(language)
+
+    /** F8.53 · La versione inglese completa: [English], col nome delle altre liste. */
+    fun english(): FluidSpecialFieldLabels = English
+
     /** La versione inglese completa. */
     val English: FluidSpecialFieldLabels = FluidSpecialFieldLabels(
       unitPicker = "Change unit",
@@ -133,6 +145,9 @@ data class FluidSpecialFieldLabels(
   }
 }
 
-/** Le parole dei campi speciali in uso. */
+/**
+ * Le parole dei campi speciali in uso. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: italiano se è
+ * italiano, altrimenti inglese. Quelle date dall'app vincono.
+ */
 val LocalFluidSpecialFieldLabels: ProvidableCompositionLocal<FluidSpecialFieldLabels> =
-  staticCompositionLocalOf { FluidSpecialFieldLabels() }
+  compositionLocalWithComputedDefaultOf { FluidSpecialFieldLabels.of(LocalFluidLanguage.currentValue) }

@@ -21,6 +21,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import kotlinx.coroutines.delay
 
 /**
@@ -50,8 +52,9 @@ sealed interface FluidWidgetPinState {
 }
 
 /**
- * Le parole della vetrina, in italiano semplice. Un'app in un'altra lingua passa le sue; [appName] entra nella strada a
- * mano («cerca «Pampa Widgets»»).
+ * Le parole della vetrina, in italiano semplice; [appName] entra nella strada a mano («cerca «Pampa Widgets»»). Di serie
+ * (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi
+ * ([of]). `FluidWidgetShowcaseStrings()` resta l'italiano, [english] l'inglese; un'app che passa le sue parole vince sempre.
  */
 data class FluidWidgetShowcaseStrings(
   val add: String = "Aggiungi alla Home",
@@ -70,7 +73,32 @@ data class FluidWidgetShowcaseStrings(
   val resizeHint: String = "Arriva nella taglia di serie: sulla Home tienilo premuto e trascina i bordi per cambiarla.",
   val nextSize: String = "Taglia dopo",
   val previousSize: String = "Taglia prima",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidWidgetShowcaseStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidWidgetShowcaseStrings()` in italiano, [english] in inglese. Di serie la vetrina usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidWidgetShowcaseStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidWidgetShowcaseStrings = FluidWidgetShowcaseStrings(
+      add = "Add to Home Screen",
+      asking = "Confirm on the Home Screen.",
+      added = "Added to the Home Screen.",
+      notAdded = "Not added. You can try again anytime.",
+      manualSteps = { app -> "Touch and hold an empty area of the Home Screen, tap “Widgets” and search for “$app”." },
+      noAnswer = "The launcher didn't respond.",
+      unsupported = "This launcher doesn't allow adding widgets from an app.",
+      preview = { title, size -> "Preview of the $title widget, size $size" },
+      // Uguale all'italiano: solo i segnaposto (il nome della taglia lo dà [FluidWidgetSize.label]).
+      sizeOf = { label, c, r -> "$label · $c×$r" },
+      resizeHint = "It arrives in its default size: on the Home Screen, touch and hold it and drag the edges to change it.",
+      nextSize = "Next size",
+      previousSize = "Previous size",
+    )
+  }
+}
 
 /** La frase da mostrare sotto il tasto per [state], o `null` se non c'è niente da dire. */
 fun FluidWidgetShowcaseStrings.messageFor(state: FluidWidgetPinState, appName: String): String? = when (state) {

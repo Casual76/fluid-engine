@@ -52,7 +52,8 @@ import org.robolectric.annotation.GraphicsMode
  * Il difetto: la barra dell'host era quella dell'ultima `FluidScreen` registrata nel posto della pagina, e le zone nascoste
  * restavano registrate. Con tutte le zone vive, tornando a una zona già vista restavano il titolo e i tasti dell'ultima
  * zona aperta per la prima volta; col ripiego di Mail (solo la Posta viva) la zona lasciata restava registrata finché
- * usciva di composizione (con la dissolvenza di M5c, per tutto il cambio), e la barra la disegnava sopra la Posta.
+ * usciva di composizione (con la dissolvenza di M5c, per tutto il cambio; dalla F8.58 il cambio è in un fotogramma), e la
+ * barra la disegnava sopra la Posta.
  *
  * Cosa si guarda, fotogramma per fotogramma (orologio fermo, un passo da 16 ms alla volta): nell'albero della semantica
  * **unito**, quello di TalkBack, le zone nascoste e quella che si dissolve sono vuote (`clearAndSetSemantics`; nell'albero
@@ -64,7 +65,7 @@ import org.robolectric.annotation.GraphicsMode
  * **La prima composizione di una zona.** `FluidScreen` sta dentro un `BoxWithConstraints`, e registra la sua barra nella
  * misura, dopo la composizione della barra dell'host: nel fotogramma in cui una zona si compone per la prima volta (la
  * prima visita, o ogni visita di una zona che non resta viva) la sua barra non c'è ancora. Lì l'host tiene quella della
- * zona di prima, che in quel fotogramma è ancora sopra (la dissolvenza di M5c), e mai una barra vuota; dal fotogramma
+ * zona di prima, che in quel fotogramma è ancora sopra (la consegna di `FluidTabPages`), e mai una barra vuota; dal fotogramma
  * dopo la sua. Il ritorno a una zona viva, il difetto di M-58, ha la barra giusta già nel fotogramma del cambio.
  */
 @RunWith(RobolectricTestRunner::class)

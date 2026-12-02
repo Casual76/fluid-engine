@@ -89,9 +89,10 @@ private class WheelHaptics : FluidHaptics {
  * In Robolectric la densita' e' 2 (xhdpi): una voce della ruota e' 64 px, una tacca della ghiera 18 px, e lo slop del
  * tocco e' 32 px (16 dp, il doppio di un telefono): la ruota e la ghiera si prendono il dito a meta', 16 px.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p2GesturesUiTest {
 
   @get:Rule

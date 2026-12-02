@@ -60,9 +60,10 @@ import org.robolectric.annotation.GraphicsMode
  * la riga di uno scaricamento resta quella di prima. La pillola prende l'icona dell'operazione e non offre la pausa che
  * non c'è. Formato telefono (400 dp).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p33TransfersPageUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

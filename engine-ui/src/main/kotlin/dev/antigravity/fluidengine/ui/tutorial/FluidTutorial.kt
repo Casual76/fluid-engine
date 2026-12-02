@@ -34,12 +34,24 @@ data class FluidTutorial(
 /** Il gesto che il callout mima: un dito disegnato vale piu' di una frase che lo descrive. */
 enum class FluidGestureHint { Tap, LongPress, SwipeHorizontal, DragReorder, Scrub, LongPressAndTap }
 
-/** Le parole dei tasti del callout, in lingua dell'app. */
+/**
+ * Le parole dei tasti del callout, in lingua dell'app: non hanno valori di serie, le passa sempre l'app. F8.53 · [english]
+ * le dà pronte in inglese.
+ */
 data class FluidTutorialLabels(
   val dismiss: String,
   val next: String,
   val optOut: String,
-)
+) {
+  companion object {
+    /** Le parole in inglese. */
+    fun english(): FluidTutorialLabels = FluidTutorialLabels(
+      dismiss = "OK",
+      next = "Next",
+      optOut = "Don't show again",
+    )
+  }
+}
 
 /**
  * Quando un suggerimento puo' comparire. Pura di proposito: le regole sono tutte di tempo e di

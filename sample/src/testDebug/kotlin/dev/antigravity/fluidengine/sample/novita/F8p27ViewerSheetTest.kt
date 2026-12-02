@@ -97,9 +97,10 @@ import kotlin.math.min
  *   l'angolo e fuori dallo schermo, restano interi dentro il foglio e dentro i suoi angoli arrotondati; senza il
  *   contenimento il gel sarebbe uscito (il riquadro «senza» lo dice, ed è la prova rossa).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p27ViewerSheetTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

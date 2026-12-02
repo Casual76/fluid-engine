@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F8.53: la lingua delle parole dell engine, la stessa che Android sceglie per le risorse (values/ inglese,
+  values-it italiano). La legge FluidLanguage.of(context): non si traduce in altre lingue.
+-->
+<resources>
+    <string name="fluid_language">en</string>
+</resources>

@@ -1,11 +1,13 @@
 package dev.antigravity.fluidengine.viewer.graphics
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * F8.52 · Le parole della famiglia «graphics» (immagini speciali, RAW, TIFF, Photoshop, SVG e caratteri): il pannello
- * info, il provino dei caratteri con il suo «•••» e le frasi degli errori. Di serie in italiano. La famiglia si trova da
- * sola (`META-INF/services`): un'app che traduce le cambia una volta all'avvio, prima di aprire il primo file:
+ * info, il provino dei caratteri con il suo «•••» e le frasi degli errori. Di serie (F8.53) nella lingua del telefono, italiano o inglese. La famiglia si trova da
+ * sola (`META-INF/services`): un'app con parole sue le cambia una volta all'avvio, prima di aprire il primo file:
  *
  * ```kotlin
  * FluidGraphicsStrings.current = FluidGraphicsStrings.english()
@@ -63,12 +65,28 @@ data class FluidGraphicsStrings(
   val errors: FluidGraphicsErrorStrings = FluidGraphicsErrorStrings(),
 ) {
   companion object {
-    /** Le parole in uso. Un'app che traduce le cambia all'avvio. */
-    @Volatile
+    /**
+     * Le parole in uso. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]): `FluidGraphicsStrings()` su un
+     * telefono italiano, [english] su tutti gli altri, e seguono un cambio di lingua. Un'app che le cambia all'avvio vince.
+     */
     @JvmStatic
-    var current: FluidGraphicsStrings = FluidGraphicsStrings()
+    var current: FluidGraphicsStrings
+      get() = explicit ?: of(FluidLanguage.current)
+      set(value) { explicit = value }
 
-    /** Le stesse parole in inglese: `FluidGraphicsStrings.current = FluidGraphicsStrings.english()` all'avvio. */
+    @Volatile
+    private var explicit: FluidGraphicsStrings? = null
+
+    private val ByLanguage = FluidLanguageWords({ FluidGraphicsStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidGraphicsStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidGraphicsStrings = ByLanguage.of(language)
+
+    /**
+     * Le stesse parole in inglese. Dalla F8.53 la riga all'avvio `FluidGraphicsStrings.current = FluidGraphicsStrings.english()` non serve
+     * più (su un telefono che non è in italiano sono già queste); resta valida.
+     */
     fun english(): FluidGraphicsStrings = FluidGraphicsStrings(
       fontCollection = "Font collection",
       preview = "Preview",

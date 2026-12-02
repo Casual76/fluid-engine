@@ -144,9 +144,10 @@ import dev.antigravity.fluidengine.sample.dynamic.ActivityPillScene
  *    e la diagnostica non li conta ancora: qui si contano i nodi dalla catena, e il loro layer si legge dal codice
  *    (`createGraphicsLayer` nel loro `onAttach`).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w800dp-h1280dp-mdpi", application = GlassBenchDevice::class, shadows = [GlassBenchHeap::class])
+@Config(sdk = [35], qualifiers = "it-w800dp-h1280dp-mdpi", application = GlassBenchDevice::class, shadows = [GlassBenchHeap::class])
 class GlassNodeCountTest {
 
   @get:Rule
@@ -1304,6 +1305,10 @@ class GlassNodeCountTest {
     // del menu si muove e ricattura per 6 fotogrammi in più (l'ultima cattura al fotogramma 45). Il costo per fotogramma
     // non cambia: una cattura (due in 4 fotogrammi), sempre 652 × 684 px, una finitura; il viaggio è più lungo del 37% e
     // le catture crescono del 15%.
+    // F8.58 (01/12): `tab-bar/monta` e `tab-bar/fermo` con la cattura e i layer espliciti più alti di 54 px invece di 52
+    // (i layer larghi 264 invece di 263): la tab bar torna al movimento della 3.x, senza il piano, col rientro della pillola
+    // della 3.x (4 dp invece di 0,076 dell'altezza). Ombre e nodi come prima: i pannelli non fanno un'ombra loro dentro
+    // il ritaglio, quella che si vede è `barShadow`.
     // M5 (unione R9, 29/11): `tab-bar/monta` e `tab-bar/fermo` da 2 a 3 layer espliciti. Il terzo è `lensRow`
     // (`ExpandedTabs`), la riga nascosta che la lente limpida della bolla premuta guarda (la scelta di Alessio: la bolla
     // come nell'engine 3). Si ricorda sempre e si registra solo mentre c'è pressione: a riposo è vuoto (0 × 0 px).
@@ -1346,8 +1351,8 @@ class GlassNodeCountTest {
       foglio-trascinato/dopo-giu   0/1/0   1/1/0/0   0/0     0/0        0/0/0/0         0      3/0    0/0
       popover/monta                1/2/0   2/2/0/0   2/1     812/1292   1/812/1292/1    4      3/0    406/646
       popover/fermo                1/2/0   2/2/0/0   0/0     0/0        0/0/0/0         0      2/0    0/0
-      tab-bar/monta                2/3/2   3/3/0/2   3/0     199/52     0/0/0/0         41     3/0    263/52
-      tab-bar/fermo                2/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/0    263/52
+      tab-bar/monta                2/3/2   3/3/0/2   3/0     199/54     0/0/0/0         41     3/0    264/54
+      tab-bar/fermo                2/3/2   3/3/0/2   0/0     0/0        0/0/0/0         0      3/0    264/54
       otto-lastre/monta            8/8/8   8/8/0/1   8/0     274/102    0/0/0/0         8      1/0    0/0
       otto-lastre/fermo            8/8/8   8/8/0/1   0/0     0/0        0/0/0/0         0      1/0    0/0
       otto-lastre/su               8/8/8   8/8/0/1   0/0     0/0        0/0/0/0         0      1/0    0/0

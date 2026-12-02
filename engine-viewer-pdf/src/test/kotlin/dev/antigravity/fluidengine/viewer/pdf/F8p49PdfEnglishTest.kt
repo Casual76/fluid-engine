@@ -14,13 +14,23 @@ import org.junit.Test
  */
 class F8p49PdfEnglishTest {
   private val locale = Locale.getDefault()
-  private val current = FluidPdfStrings.current
 
-  @Before fun italianPhone() = Locale.setDefault(Locale.ITALY)
+  @Before fun italianPhone() {
+    Locale.setDefault(Locale.ITALY)
+    followLanguage()
+  }
 
   @After fun restore() {
     Locale.setDefault(locale)
-    FluidPdfStrings.current = current
+    followLanguage()
+  }
+
+  /**
+   * F8.53 · Toglie le parole date «dall'app»: dalla F8.53 [FluidPdfStrings.current] segue la lingua finché nessuno lo
+   * assegna, e rimettere il valore letto prima lo renderebbe fisso per le prove dopo.
+   */
+  private fun followLanguage() {
+    FluidPdfStrings::class.java.getDeclaredField("explicit").apply { isAccessible = true }.set(null, null)
   }
 
   @Suppress("UNCHECKED_CAST")

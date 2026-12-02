@@ -99,9 +99,10 @@ import org.robolectric.annotation.GraphicsMode
  * In più, il caso del video di Alessio (`zoom-tasti-fogli-1501.mp4`, f0168–f0179): «Sposta» tenuto e tirato in giù 1,1 s
  * dopo il ritorno da «Duna» col tasto indietro. La diagnosi aveva aspettato 2 s; qui il ritorno è seguito a più distanze.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F7p36ToolbarDragTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

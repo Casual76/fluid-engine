@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.office
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.content.Context
 import android.graphics.Typeface
 import android.text.Layout
@@ -11,7 +12,7 @@ import dev.antigravity.fluidengine.viewer.FluidViewerDetail
 /**
  * Pass FluidEngineLicenses + FluidOfficeLicenses to fluidLicensesSection when distributing Office.
  */
-val FluidOfficeLicenses: List<FluidLicense> =
+val FluidOfficeLicensesItalian: List<FluidLicense> =
   listOf(
     FluidLicense(
       "Carlito",
@@ -36,9 +37,9 @@ val FluidOfficeLicenses: List<FluidLicense> =
     ),
   )
 
-/** F8.52 · Le stesse licenze di [FluidOfficeLicenses] in inglese, per i crediti di un'app in inglese. */
+/** F8.52 · Le stesse licenze di [FluidOfficeLicensesItalian] in inglese, per i crediti di un'app in inglese. */
 val FluidOfficeLicensesEnglish: List<FluidLicense> =
-  FluidOfficeLicenses.map { licence ->
+  FluidOfficeLicensesItalian.map { licence ->
     when (licence.name) {
       "Carlito" -> licence.copy(role = "Calibri metrics in documents.")
       "Caladea" -> licence.copy(role = "Cambria metrics in documents.")
@@ -246,3 +247,10 @@ internal fun alignment(value: String?) =
   }
 
 internal fun simpleParagraph(text: String, ink: Ink = Ink()) = Paragraph(listOf(Run(text, ink)))
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidOfficeLicensesItalian] su un telefono italiano,
+ * [FluidOfficeLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidOfficeLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidOfficeLicensesItalian, FluidOfficeLicensesEnglish)

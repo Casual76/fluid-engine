@@ -27,7 +27,8 @@ import org.robolectric.shadows.ShadowToast
  * Le voci partono da un'attività, come nel visore (`LocalContext`): il menu del file non aggiunge `FLAG_ACTIVITY_NEW_TASK`.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+// F8.53: la prova legge le parole italiane di serie; Robolectric di serie è in en-US, dove ora sono inglesi.
+@Config(sdk = [35], qualifiers = "it-rIT")
 class F8p30ViewerOpenWithTest {
   private val app: Application = RuntimeEnvironment.getApplication()
   private val activity: Activity by lazy { Robolectric.buildActivity(Activity::class.java).setup().get() }

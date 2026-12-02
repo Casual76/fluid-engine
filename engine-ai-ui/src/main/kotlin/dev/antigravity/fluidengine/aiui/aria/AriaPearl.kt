@@ -133,10 +133,14 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
   /**
    * Il ciclo: un passo a fotogramma finché qualcosa si muove, poi il sonno. [level] è la voce, letta qui e solo qui.
    * Va lanciato in un effetto che vive finché la Perla può muoversi, e si cancella quando non si vede più.
+   *
+   * F8.48 (M-55): [timeScale] è la scala delle animazioni (`FluidMotionPolicy.durationScale`): a 0,5 la Perla vive al
+   * doppio, a 2 alla metà. Il tempo della simulazione è quello dell'orologio diviso la scala; a 1 è quello di sempre.
    */
-  suspend fun run(level: () -> Float) {
+  suspend fun run(timeScale: () -> Float = { 1f }, level: () -> Float) {
     var last = 0L
     while (true) {
+      val scale = timeScale().takeIf { it > 0f } ?: 1f
       if (sim.settled()) {
         last = 0L
         val quiet = sim.quietSeconds()
@@ -145,7 +149,7 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
         } else {
           // Fra un gesto e l'altro nessun fotogramma: la Perla è ferma, e il tempo passa lo stesso.
           val nap = max(quiet, MinNapSeconds)
-          if (withTimeoutOrNull((nap * 1000f).toLong()) { wake.receive() } == null) sim.sleep(nap)
+          if (withTimeoutOrNull((nap * scale * 1000f).toLong()) { wake.receive() } == null) sim.sleep(nap)
         }
         continue
       }
@@ -153,7 +157,7 @@ internal class AriaPearl(state: FluidAriaState, size: AriaPearlSize) {
       val calm = sim.calm()
       if (calm) delay(CalmDelayMillis)
       withFrameNanos { now ->
-        val dt = if (last == 0L) FirstFrameSeconds else min(max((now - last) / 1_000_000_000f, 0f), MaxFrameSeconds)
+        val dt = if (last == 0L) FirstFrameSeconds else min(max((now - last) / 1_000_000_000f / scale, 0f), MaxFrameSeconds)
         last = now
         // Un passo del respiro è vita d'ambiente: la Perla lo chiede da sola, a pagina ferma. Lo dice al vetro, se no
         // la finestra resterebbe «in moto» finché Aria è sullo schermo (vedi `FluidGlassAmbient`). I passi a ogni

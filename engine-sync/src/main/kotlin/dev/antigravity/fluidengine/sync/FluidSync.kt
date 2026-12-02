@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.sync
 
 import android.content.Context
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
 import dev.antigravity.fluidengine.foundation.text.FluidTextDiff
@@ -68,7 +70,11 @@ data class SyncOverview(
   val spaces: Int = 0,
 )
 
-/** Le frasi dello stato, nella lingua dell'app: di serie italiane, [english] per l'inglese. */
+/**
+ * Le frasi dello stato, nella lingua dell'app. Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono
+ * (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `SyncPhrases()` resta l'italiano, [english] l'inglese;
+ * un'app che passa le sue frasi vince sempre.
+ */
 data class SyncPhrases(
   val pendingOffline: (Int) -> String = { n ->
     if (n == 1) "Una modifica in attesa: parte quando torna la rete." else "$n modifiche in attesa: partono quando torna la rete."
@@ -81,6 +87,12 @@ data class SyncPhrases(
   val waitingForKey: String = "Le modifiche aspettano la chiave dell'account: restano qui.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ SyncPhrases() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `SyncPhrases()` in italiano, [english] in inglese. Di serie [toSyncStatus] usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): SyncPhrases = ByLanguage.of(language)
+
     fun english() = SyncPhrases(
       pendingOffline = { n -> if (n == 1) "One change waiting: it goes out when you're back online." else "$n changes waiting: they go out when you're back online." },
       offline = "You're offline: your changes stay here.",
@@ -102,10 +114,11 @@ data class SyncPhrases(
  * In ogni caso [SyncStatus.pending] dice quante modifiche aspettano di partire (F8.20): la capsula «Offline · 3 modifiche
  * in attesa» la legge da qui.
  *
- * [label] da' il nome di uno spazio per `failedSections` (di serie il suo identificativo).
+ * [label] da' il nome di uno spazio per `failedSections` (di serie il suo identificativo). Di serie (F8.53) le frasi della
+ * lingua del processo ([FluidLanguage.current]).
  */
 fun SyncOverview.toSyncStatus(
-  phrases: SyncPhrases = SyncPhrases(),
+  phrases: SyncPhrases = SyncPhrases.of(FluidLanguage.current),
   label: (SyncSpaceId) -> String = { it.value },
 ): SyncStatus {
   if (syncing) return SyncStatus(state = SyncState.SYNCING, lastSuccessfulSyncEpochMillis = lastSuccessMillis, pending = pending)

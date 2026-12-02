@@ -68,9 +68,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * I fermi in chiaro e in scuro si salvano in `build/f8-6b/` (densita' xxhdpi, 3 px a dp), per la tavola contro Borsa.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xxhdpi")
 class F8p6bDueDitaUiTest {
 
   @get:Rule

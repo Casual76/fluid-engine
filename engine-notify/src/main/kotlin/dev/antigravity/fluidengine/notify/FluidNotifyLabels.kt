@@ -1,9 +1,16 @@
 package dev.antigravity.fluidengine.notify
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+
 /**
- * Le parole di engine-notify, di serie in italiano ([english] per l'inglese): i nomi dei canali dell'engine, le frasi
- * della fine di un'attività, il riepilogo, i promemoria e i controlli di «Le notifiche non arrivano?». Le parole delle
- * pagine stanno in engine-ui (`FluidNotifyPageLabels`).
+ * Le parole di engine-notify: i nomi dei canali dell'engine, le frasi della fine di un'attività, il riepilogo, i
+ * promemoria e i controlli di «Le notifiche non arrivano?». Le parole delle pagine stanno in engine-ui
+ * (`FluidNotifyPageLabels`).
+ *
+ * Di serie (F8.53) seguono la lingua del telefono: italiano su un telefono (o un'app) in italiano, inglese in tutti gli
+ * altri casi ([of]; `FluidNotifyConfig` prende quella del processo all'install). `FluidNotifyLabels()` resta l'italiano,
+ * [english] l'inglese; un'app che passa le sue parole vince sempre.
  */
 data class FluidNotifyLabels(
   val liveChannel: String = "Attività in corso",
@@ -65,6 +72,12 @@ data class FluidNotifyLabels(
     "Una parte della memoria dei promemoria era rovinata e non si è potuta leggere: controlla «Cosa succederà» e rimetti quelli che mancano.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidNotifyLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidNotifyLabels()` in italiano, [english] in inglese. Di serie engine-notify usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidNotifyLabels = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidNotifyLabels = FluidNotifyLabels(
       liveChannel = "Ongoing activities",
@@ -75,6 +88,8 @@ data class FluidNotifyLabels(
       digestChannelDescription = "Notifications collected at the times you chose",
       done = "Done", failed = "Failed", paused = "Paused", meName = "You", unfollow = "Stop following",
       digestTitle = { count -> if (count == 1) "Summary · 1 notification" else "Summary · $count notifications" },
+      // F8.53 · Uguale all'italiano: il numero col segno di percentuale si scrive così anche in inglese.
+      percent = { "$it%" },
       lateDeviceOff = "The phone was off or had just restarted",
       lateInexact = "Without exact alarms Android may move it by a few minutes",
       lateSystem = "The system delayed it to save battery",
@@ -82,10 +97,10 @@ data class FluidNotifyLabels(
       checkPermissionOff = "Off: the app can't show anything",
       checkChannelOff = "Turned off in Android settings",
       checkExact = "Reminders on the minute", checkExactOk = "Allowed: they arrive on time",
-      checkExactOff = "Without «Alarms & reminders» they can arrive up to 10 minutes late",
+      checkExactOff = "Without “Alarms & reminders” they can arrive up to 10 minutes late",
       checkSuspended = "Sleeping app", checkSuspendedOk = "The app can work in the background",
-      checkSuspendedSamsung = "One UI put the app to sleep: notifications and reminders may be late or missing. Open Battery and choose «Unrestricted».",
-      checkSuspendedOther = "Android restricts the app in the background: notifications and reminders may be late. Open Battery and choose «Unrestricted».",
+      checkSuspendedSamsung = "One UI put the app to sleep: notifications and reminders may be late or missing. Open Battery and choose “Unrestricted”.",
+      checkSuspendedOther = "Android restricts the app in the background: notifications and reminders may be late. Open Battery and choose “Unrestricted”.",
       checkFocus = "Focus modes", checkFocusOk = "None active",
       checkFocusOn = "Do Not Disturb is on: notifications arrive silently",
       checkLive = "Live Updates", checkLiveOk = "On: ongoing activities stay in the status bar",
@@ -95,7 +110,7 @@ data class FluidNotifyLabels(
       latePastWhenScheduled = "It was already past when the app scheduled it",
       checkStorage = "Reminder storage",
       checkStorageWriteFailed = "I can't save reminders and the summary: the phone may be out of space. Until they are saved, a restart loses them.",
-      checkStorageUnreadable = "Part of the reminder storage was damaged and couldn't be read: check «What's coming up» and add back the missing ones.",
+      checkStorageUnreadable = "Part of the reminder storage was damaged and couldn't be read: check “What's coming up” and add back the missing ones.",
     )
   }
 }

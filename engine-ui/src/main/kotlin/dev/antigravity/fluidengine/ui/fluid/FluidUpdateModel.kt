@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import dev.antigravity.fluidengine.foundation.AppUpdateErrorKind
 import dev.antigravity.fluidengine.foundation.AppUpdateInstallState
 import dev.antigravity.fluidengine.foundation.AvailableAppUpdate
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.util.Locale
 
 // L'aggiornamento in-app, il lato che non disegna (3.0, fase 12c).
@@ -177,8 +179,9 @@ fun AppUpdateInstallState.toFluidUpdateState(release: FluidUpdateRelease): Fluid
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Le parole dell'aggiornamento, **in italiano di serie** (come `FluidAppearanceStrings`): un'app a una
- * lingua non scrive niente, una tradotta le passa tutte, e nessuna frase italiana resta in mezzo a una
+ * Le parole dell'aggiornamento. Di serie (F8.53) seguono la lingua del telefono: italiano se e' italiano,
+ * altrimenti inglese; `FluidUpdateStrings()` resta l'italiano, [english] l'inglese, [of] quelle di una
+ * lingua. Un'app tradotta in un'altra lingua le passa tutte, e nessuna frase italiana resta in mezzo a una
  * pagina inglese. Le frasi con un numero dentro sono funzioni, perche' "1 minuto" e "2 minuti" non sono
  * la stessa frase con un numero diverso.
  */
@@ -252,9 +255,15 @@ data class FluidUpdateStrings(
   val installAnyway: String = "Aggiorna comunque",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidUpdateStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidUpdateStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidUpdateStrings = ByLanguage.of(language)
+
     /**
-     * Le stesse parole in inglese (3.0.4). Il default resta l'italiano: un'app inglese passa
-     * `FluidUpdateStrings.english()`, una in un'altra lingua le scrive tutte (o parte da questa con `copy`).
+     * Le stesse parole in inglese (3.0.4). Dalla F8.53 i componenti le usano da soli su un telefono non italiano; una
+     * app in un'altra lingua le scrive tutte (o parte da questa con `copy`).
      */
     fun english(): FluidUpdateStrings = FluidUpdateStrings(
       promptTitle = { "Update $it" },
@@ -385,7 +394,7 @@ object FluidUpdate {
   fun lastCheckLabel(
     lastCheckedAtMillis: Long?,
     nowMillis: Long,
-    strings: FluidUpdateStrings = FluidUpdateStrings(),
+    strings: FluidUpdateStrings = FluidUpdateStrings.of(FluidLanguage.current),
   ): String {
     if (lastCheckedAtMillis == null || lastCheckedAtMillis <= 0L) return strings.lastCheckedNever
     val elapsed = (nowMillis - lastCheckedAtMillis).coerceAtLeast(0L)
@@ -408,7 +417,7 @@ object FluidUpdate {
    */
   fun progressText(
     state: FluidUpdateUiState,
-    strings: FluidUpdateStrings = FluidUpdateStrings(),
+    strings: FluidUpdateStrings = FluidUpdateStrings.of(FluidLanguage.current),
     locale: Locale = Locale.getDefault(),
   ): String? = when (state) {
     is FluidUpdateUiState.Downloading -> strings.downloading(

@@ -57,9 +57,10 @@ import org.robolectric.annotation.GraphicsMode
  * F6C.2 sul runtime Android: i preset immagine, testo e sconosciuto dentro il telaio, e FluidImageViewer di prima con il
  * suo pager e la sua chiusura. Il dito vero (un puntatore, due), il dispatcher del back, la semantica.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-mdpi")
 class FluidViewerPresetsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

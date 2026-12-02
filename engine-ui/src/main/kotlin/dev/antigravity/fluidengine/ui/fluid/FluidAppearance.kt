@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
@@ -32,6 +34,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresets
+import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetFor
 
 /**
@@ -61,10 +64,11 @@ sealed interface FluidAccentChoice {
 /**
  * Le parole della sezione "Aspetto".
  *
- * **In italiano di serie**, come `fluidLicensesSection`: un'app a una lingua non scrive niente, e
- * un'app tradotta le passa tutte. Lasciarne una sola al default e' una frase italiana in mezzo a una
- * pagina inglese, e nessuno se ne accorge finche' non si gira il telefono. La sezione e' una funzione
- * di `LazyListScope`, quindi non puo' leggere le risorse da se': le legge l'app, prima, e le passa.
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi. `FluidAppearanceStrings()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua. Un'app
+ * con parole sue (un'altra lingua, una frase diversa) le passa tutte e vincono. La sezione e' una funzione di
+ * `LazyListScope`, quindi non legge la composizione: di serie prende la lingua del processo ([FluidLanguage.current]);
+ * un'app che sceglie la lingua da se' le passa con `FluidAppearanceStrings.of(lingua)`.
  */
 @Immutable
 data class FluidAppearanceStrings(
@@ -96,6 +100,38 @@ data class FluidAppearanceStrings(
     ThemeMode.SYSTEM -> themeSystem
     ThemeMode.LIGHT -> themeLight
     ThemeMode.DARK, ThemeMode.AMOLED -> themeDark
+  }
+
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAppearanceStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAppearanceStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAppearanceStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidAppearanceStrings = FluidAppearanceStrings(
+      title = "Appearance",
+      themeSystem = "System",
+      themeSystemDetail = "Follows the phone's settings.",
+      themeLight = "Light",
+      themeDark = "Dark",
+      pureBlack = "Pure black",
+      pureBlackDetail = "Black backgrounds in the dark theme, for OLED screens.",
+      accent = "Accent",
+      accentDynamic = "System colors",
+      glass = "Glass",
+      glassDetail = "Glass surfaces where the screen has them.",
+      haptics = "Haptics",
+      hapticsDetail = "The vibrations that go with your taps.",
+      glassPreference = "Glass appearance",
+      glassPreferenceDetail = "From clear, which shows what's behind it, to the default glass, which is more blurred.",
+      glassPreferenceTransparent = "Clear",
+      glassPreferenceDefault = "Default",
+      glassPreferenceColored = "Tinted",
+      glassMotionLight = "Light in motion",
+      glassMotionLightDetail = "The glass reflections follow the tilt of the device.",
+    )
   }
 }
 
@@ -269,6 +305,8 @@ internal fun fluidDynamicAccentColor(isDark: Boolean): Color? {
  * schermo, perche' un colore da solo non e' un'etichetta. Il gruppo e' un `selectableGroup`, e a
  * capo va da se' se non ci stanno tutti.
  *
+ * @param presets i preset; di serie i quattro dell'engine con le etichette nella lingua del telefono (F8.53 · K-09.2:
+ *   «Verde» in italiano, «Green» altrimenti). Il pallino scelto si riconosce dal nome, che non cambia con la lingua.
  * @param dynamicColor il colore di sistema; `null` nasconde il pallino (di serie: lo chiede al
  *   telefono, e sotto Android 12 non c'e').
  * @param brandLabel il nome del marchio: lo e' per chi legge lo schermo, e per la sezione che lo scrive.
@@ -280,10 +318,10 @@ fun FluidAccentPicker(
   onSelect: (FluidAccentChoice) -> Unit,
   modifier: Modifier = Modifier,
   brand: AccentPreset = FluidDefaultBrand,
-  presets: List<AccentPreset> = fluidAccentPresets,
+  presets: List<AccentPreset> = fluidAccentPresetsOf(fluidLanguage()),
   dynamicColor: Color? = fluidDynamicAccentColor(GlassDefaults.isDarkSurface()),
   brandLabel: String = brand.label,
-  dynamicLabel: String = FluidAppearanceStrings().accentDynamic,
+  dynamicLabel: String = FluidAppearanceStrings.of(fluidLanguage()).accentDynamic,
 ) {
   // Lo dice il tema, non la luminanza del fondo: con il fondo trasparente (un'immagine dietro la
   // pagina) la luminanza e' zero, e ogni pallino sarebbe quello scuro.
@@ -328,10 +366,10 @@ fun FluidAccentPicker(
   onSettingsChange: (EngineSettings) -> Unit,
   modifier: Modifier = Modifier,
   brand: AccentPreset = FluidDefaultBrand,
-  presets: List<AccentPreset> = fluidAccentPresets,
+  presets: List<AccentPreset> = fluidAccentPresetsOf(fluidLanguage()),
   dynamicColor: Color? = fluidDynamicAccentColor(GlassDefaults.isDarkSurface()),
   brandLabel: String = brand.label,
-  dynamicLabel: String = FluidAppearanceStrings().accentDynamic,
+  dynamicLabel: String = FluidAppearanceStrings.of(fluidLanguage()).accentDynamic,
 ) {
   FluidAccentPicker(
     selected = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null),
@@ -374,7 +412,8 @@ fun FluidAccentPicker(
  *
  * [onSettingsChange] riceve l'[EngineSettings] **intero e nuovo**, e non viene chiamato se la scelta
  * non cambia niente: l'app lo scrive nel suo store (`EngineSettingsStore.update { next }`) e il tema,
- * che gia' lo osserva, fa il resto. Le parole stanno in [strings] e sono in italiano di serie.
+ * che gia' lo osserva, fa il resto. Le parole stanno in [strings] e di serie seguono la lingua del telefono
+ * (F8.53, [FluidLanguage.current]: italiano se e' italiano, altrimenti inglese).
  *
  * @param glass le tre liste in vetro, se la schermata ha un canvas ambientale (come `FluidListGroup`).
  * @param dynamicAccent offrire il pallino dei colori di sistema (dove il telefono li ha).
@@ -403,7 +442,7 @@ fun LazyListScope.fluidAppearanceSection(
   presets: List<AccentPreset> = fluidAccentPresets,
   glassEnabled: Boolean? = null,
   onGlassEnabledChange: ((Boolean) -> Unit)? = null,
-  strings: FluidAppearanceStrings = FluidAppearanceStrings(),
+  strings: FluidAppearanceStrings = FluidAppearanceStrings.of(FluidLanguage.current),
   glass: Boolean = false,
   dynamicAccent: Boolean = true,
   footnote: String? = null,

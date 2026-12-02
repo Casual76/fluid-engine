@@ -108,7 +108,8 @@ class FakeMediaStore : ContentProvider() {
  * Foto e la condizione della ricerca, contro un MediaStore finto registrato in Robolectric.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53: i nomi degli album seguono la lingua delle risorse; la prova legge quelli italiani.
+@Config(sdk = [34], qualifiers = "it")
 class FluidDeviceMediaSourceTest {
   private val app: Application = ApplicationProvider.getApplicationContext()
 

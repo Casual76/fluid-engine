@@ -12,6 +12,7 @@ import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.aiui.strings.fluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.util.Locale
 
 /** La quota di oggi di un modello, quando il servizio la dice: quante domande usate, e il tetto. */
@@ -22,6 +23,9 @@ data class FluidModelQuota(val used: Int, val limit: Int)
  * `qwen/qwen3.8-27b`; «Gratuiti a rotazione», non `openrouter/free`), cosa sa fare, e quanto costa **a parole** («Gratis ·
  * oggi 12 di 1.000», «Circa 0,3 centesimi a domanda»; scelta di Alessio del 29/11, domanda 6). Il codice del modello resta
  * nei dettagli del catalogo. Pure: provate in `FluidModelWordsTest`.
+ *
+ * Senza parole passate (F8.53) usano quelle della lingua del processo ([FluidLanguage.current]); i componenti
+ * dell'engine passano sempre le loro.
  */
 object FluidModelWords {
 
@@ -44,7 +48,7 @@ object FluidModelWords {
   private val brandWithVersion = Regex("^([a-z]+)(\\d+(?:\\.\\d+)*)$")
 
   /** Il nome umano di un modello: dal catalogo se c'e' un nome vero, se no dal codice. */
-  fun name(provider: ProviderId, id: String, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String {
+  fun name(provider: ProviderId, id: String, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String {
     if (ModelRouting.isRouter(provider, id)) return if (id == AiDefaults.OPENROUTER_FREE_ROUTER) strings.nameFreeRouter else strings.nameAutoRouter
     val display = (catalogue?.chat?.firstOrNull { it.id == id } ?: catalogue?.stt?.firstOrNull { it.id == id })?.displayName
     return humanize(display?.takeIf { it != id } ?: id)
@@ -80,7 +84,7 @@ object FluidModelWords {
   }
 
   /** Cosa sa fare, in poche parole: vede le foto, legge i PDF, pensa; per un router, che cambia a ogni domanda. */
-  fun traits(provider: ProviderId, model: ModelInfo, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): List<String> = buildList {
+  fun traits(provider: ProviderId, model: ModelInfo, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): List<String> = buildList {
     if (ModelRouting.isRouter(provider, model.id)) add(strings.traitRotates)
     if (AiModelStyles.sees(provider, model)) add(strings.traitSees)
     if (model.supportsDocuments) add(strings.traitPdf)
@@ -92,7 +96,7 @@ object FluidModelWords {
    * tipica ([TYPICAL_INPUT_TOKENS], [TYPICAL_OUTPUT_TOKENS]) in centesimi; se no «Gratis, con un tetto al giorno»: Groq e
    * Gemini con la chiave gratuita, e i gratuiti di OpenRouter.
    */
-  fun cost(model: ModelInfo?, quota: FluidModelQuota?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String {
+  fun cost(model: ModelInfo?, quota: FluidModelQuota?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String {
     val cents = AiModelCost.centsPerQuestion(model)
     return when {
       cents != null -> if (cents < 0.1) strings.costUnderTenth else fluidFormat(strings.costPerQuestion, decimal(cents, strings))
@@ -127,7 +131,7 @@ object FluidModelWords {
   }
 
   /** Il nome di uno stile. */
-  fun style(style: AiModelStyle?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String = when (style) {
+  fun style(style: AiModelStyle?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String = when (style) {
     AiModelStyle.FAST -> strings.styleFast
     AiModelStyle.BALANCED -> strings.styleBalanced
     AiModelStyle.ACCURATE -> strings.styleAccurate
@@ -135,7 +139,7 @@ object FluidModelWords {
   }
 
   /** La frase di uno stile. */
-  fun styleDetail(style: AiModelStyle?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String = when (style) {
+  fun styleDetail(style: AiModelStyle?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String = when (style) {
     AiModelStyle.FAST -> strings.styleFastDetail
     AiModelStyle.BALANCED -> strings.styleBalancedDetail
     AiModelStyle.ACCURATE -> strings.styleAccurateDetail
@@ -147,7 +151,7 @@ object FluidModelWords {
    * perché non rispettava più la scelta il compito, il motivo e il modello nuovo. «Tengo i modelli che hai scelto.
    * «Conversare» era a pagamento: ora usa Gratuiti a rotazione.»
    */
-  fun customNote(fixes: List<AiModelFix>, provider: ProviderId, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()): String =
+  fun customNote(fixes: List<AiModelFix>, provider: ProviderId, catalogue: ModelCatalogue?, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current)): String =
     (listOf(strings.customKept) + fixes.map { fix ->
       val task = when (fix.tier) {
         ModelTier.CHAT -> strings.taskChat

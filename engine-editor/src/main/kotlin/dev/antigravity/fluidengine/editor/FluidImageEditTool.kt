@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerToolsScope
@@ -44,13 +45,15 @@ fun rememberFluidImageEditTool(): FluidImageEditTool = remember { FluidImageEdit
  *
  * @param source la foto della pagina [index]; null se la pagina non e' una foto (lo strumento non si apre).
  * @param initial la ricetta con cui riaprire la pagina (una modifica salvata), di serie la foto com'e'.
+ * @param label il nome del tasto; di serie (F8.53) nella lingua del processo: «Modifica» in italiano, «Edit» in inglese.
+ * @param strings le parole dell'editor; di serie (F8.53) quelle della lingua del processo ([FluidImageEditorStrings.of]).
  */
 fun FluidViewerToolsScope.fluidImageEditTool(
   tool: FluidImageEditTool,
   source: (index: Int) -> FluidEditorSource?,
   initial: (index: Int) -> FluidImageEdit = { FluidImageEdit.Original },
-  label: String = "Modifica",
-  strings: FluidImageEditorStrings = FluidImageEditorStrings(),
+  label: String = FluidLanguage.current.pick("Modifica", "Edit"),
+  strings: FluidImageEditorStrings = FluidImageEditorStrings.of(FluidLanguage.current),
   aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
   id: String = "fluid-image-edit",
   onDone: (index: Int, edit: FluidImageEdit) -> Unit,

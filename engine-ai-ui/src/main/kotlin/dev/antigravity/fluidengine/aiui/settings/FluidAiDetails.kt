@@ -22,8 +22,11 @@ import dev.antigravity.fluidengine.ai.provider.OpenRouterKeyInfo
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
 import dev.antigravity.fluidengine.aiui.strings.fluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidChip
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -45,16 +48,21 @@ fun FluidOpenRouterKeyDetails(
   info: OpenRouterKeyInfo?,
   modifier: Modifier = Modifier,
   quota: FluidOpenRouterQuota? = null,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
 ) {
+  // F8.53: i dollari nelle frasi con la Locale della lingua delle parole («0,123 $» in italiano, «0.123 $» in inglese).
+  val locale = fluidFormatLocale()
   Column(modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-    fluidOpenRouterLines(settings, catalogue, info, quota, strings).forEach { line ->
+    fluidOpenRouterLines(settings, catalogue, info, quota, strings, locale).forEach { line ->
       Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
   }
 }
 
-/** Le righe dei dettagli di OpenRouter: crediti, modello scelto, gratuiti di oggi. */
+/**
+ * Le righe dei dettagli di OpenRouter: crediti, modello scelto, gratuiti di oggi. [locale] di serie e' quella del
+ * processo; [FluidOpenRouterKeyDetails] passa quella delle frasi dell'engine (`fluidFormatLocale()`, F8.53).
+ */
 fun fluidOpenRouterLines(
   settings: AiSettings,
   catalogue: ModelCatalogue?,
@@ -96,7 +104,7 @@ fun FluidOpenRouterDataPolicyRow(
   policy: OpenRouterDataPolicy,
   onPolicy: (OpenRouterDataPolicy) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
 ) {
   val strict = policy == OpenRouterDataPolicy.DENY
   FluidChoiceRowWithChips(
@@ -144,16 +152,21 @@ fun FluidChoiceRowWithChips(
  * costo, l'attesa, l'errore.
  */
 @Composable
-fun FluidRecentRequestRow(log: AiRequestLog, modifier: Modifier = Modifier, strings: FluidAiSettingsStrings = FluidAiSettingsStrings()) {
+fun FluidRecentRequestRow(log: AiRequestLog, modifier: Modifier = Modifier, strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage())) {
+  // F8.53: l'ora e il costo con la Locale delle frasi dell'engine, non quella del processo.
+  val locale = fluidFormatLocale()
   FluidListRow(
     title = log.question.take(80),
-    subtitle = fluidRequestDetails(log, strings),
-    meta = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(log.startedAtMillis)),
+    subtitle = fluidRequestDetails(log, strings, locale),
+    meta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Date(log.startedAtMillis)),
     modifier = modifier,
   )
 }
 
-/** Le righe sotto una domanda del registro; pura, e provata. */
+/**
+ * Le righe sotto una domanda del registro; pura, e provata. [locale] (il costo) di serie e' quella del processo;
+ * [FluidRecentRequestRow] passa quella delle frasi dell'engine (`fluidFormatLocale()`, F8.53).
+ */
 fun fluidRequestDetails(log: AiRequestLog, strings: FluidAiSettingsStrings, locale: Locale = Locale.getDefault()): String {
   // Chi ha risposto, in ordine: la catena dei modelli veri se c'e', altrimenti servizio e modelli di livello.
   val chain = log.modelsUsed
@@ -179,6 +192,9 @@ fun fluidRequestDetails(log: AiRequestLog, strings: FluidAiSettingsStrings, loca
  * loro modelli, le quote residue lette dagli header (token e richieste che restano), e le ultime
  * richieste. Le domande restano in memoria e spariscono con l'app. **Dati, non flussi**: l'app legge
  * i suoi (`AiDiagnosticsLog.entries`, `rateLimits`, `AiKeyStore.states`) e passa i valori.
+ *
+ * [strings] di serie (F8.53): le parole della lingua del processo ([FluidLanguage.current]), perche' `LazyListScope` non
+ * e' una composizione; dentro un composable si passano quelle della composizione (`FluidAiSettingsStrings.of(fluidLanguage())`).
  */
 fun LazyListScope.fluidAiDiagnosticsSection(
   settings: AiSettings,
@@ -186,7 +202,7 @@ fun LazyListScope.fluidAiDiagnosticsSection(
   enabled: Boolean,
   rateLimits: Map<ProviderId, RateLimitInfo>,
   requests: List<AiRequestLog>,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current),
   glass: Boolean = false,
   keyPrefix: String = "fluid-ai-diag",
 ) {

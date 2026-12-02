@@ -50,6 +50,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidPagerDots
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import kotlinx.coroutines.launch
 
 /** I tag delle prove della vetrina. */
@@ -98,7 +99,7 @@ fun FluidWidgetShowcase(
   entries: List<FluidWidgetEntry>,
   appName: String,
   modifier: Modifier = Modifier,
-  strings: FluidWidgetShowcaseStrings = FluidWidgetShowcaseStrings(),
+  strings: FluidWidgetShowcaseStrings = FluidWidgetShowcaseStrings.of(fluidLanguage()),
   home: (@Composable () -> Unit)? = null,
 ) {
   Column(modifier, verticalArrangement = Arrangement.spacedBy(FluidWidgetShowcaseDimens.Gap)) {
@@ -121,7 +122,7 @@ fun FluidWidgetShowcaseCard(
   entry: FluidWidgetEntry,
   appName: String,
   modifier: Modifier = Modifier,
-  strings: FluidWidgetShowcaseStrings = FluidWidgetShowcaseStrings(),
+  strings: FluidWidgetShowcaseStrings = FluidWidgetShowcaseStrings.of(fluidLanguage()),
   home: (@Composable () -> Unit)? = null,
 ) {
   val colors = MaterialTheme.colorScheme

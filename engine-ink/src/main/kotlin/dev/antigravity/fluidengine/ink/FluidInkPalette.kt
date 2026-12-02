@@ -76,6 +76,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassId
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
@@ -140,7 +141,7 @@ object FluidInkPaletteDefaults {
 fun FluidInkPalette(
   state: FluidInkState,
   modifier: Modifier = Modifier,
-  labels: FluidInkLabels = FluidInkLabels(),
+  labels: FluidInkLabels = FluidInkLabels.of(fluidLanguage()),
   tools: List<FluidInkTool> = FluidInkTool.all,
   showsRuler: Boolean = true,
 ) {

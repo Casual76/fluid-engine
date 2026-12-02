@@ -63,6 +63,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
@@ -115,7 +116,7 @@ fun FluidAssistantDock(
   backdrop: GlassBackdropState,
   actions: FluidAssistantActions,
   modifier: Modifier = Modifier,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
   suggestions: List<String> = emptyList(),
   maxChips: Int = 3,

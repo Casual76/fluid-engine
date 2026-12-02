@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ui.fluid.toolbar
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -34,6 +33,8 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMark
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMarkDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMode
@@ -58,6 +59,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.PhotoAlbum
 import dev.antigravity.fluidengine.ui.fluid.icons.VisibilityOff
 import kotlin.math.max
 import kotlin.math.roundToInt
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 // ================================================================================================================
 // La barra delle azioni di selezione (piano «iOS in Android», F6B.1)
@@ -144,8 +146,9 @@ object FluidSelectionToolbarIds {
 }
 
 /**
- * Le parole della selezione, di serie in italiano. Un'app in un'altra lingua, o che vuole «3 note» invece di
- * «3 selezionati», passa le sue.
+ * Le parole della selezione. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidSelectionLabels()` resta l'italiano, [english] l'inglese. Un'app in un'altra lingua, o che vuole «3 note» invece
+ * di «3 selezionati», passa le sue.
  *
  * @property count il titolo con N elementi scelti (N ≥ 1).
  * @property none il titolo a zero: la selezione è aperta ma niente è scelto ancora.
@@ -164,6 +167,12 @@ data class FluidSelectionLabels(
   val allBut: (Int) -> String = { "Tutti tranne $it" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSelectionLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSelectionLabels()` in italiano, [english] in inglese. Di serie la barra usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSelectionLabels = ByLanguage.of(language)
+
     /** Le parole inglesi della barra, comprese le selezioni di cui non si conosce il totale. */
     fun english(): FluidSelectionLabels = FluidSelectionLabels(
       select = "Select",
@@ -321,7 +330,10 @@ fun FluidToolbarScope.selection(
 val FluidToolbarScope.selectionHasItems: Boolean
   get() = CurrentSelection.get()?.hasItems ?: true
 
-/** Le parole delle azioni dei preset, di serie in italiano. */
+/**
+ * Le parole delle azioni dei preset. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti
+ * inglese; `FluidSelectionActionLabels()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidSelectionActionLabels(
   val share: String = "Condividi",
@@ -334,7 +346,29 @@ data class FluidSelectionActionLabels(
   val hide: String = "Nascondi",
   val duplicate: String = "Duplica",
   val compress: String = "Comprimi",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSelectionActionLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSelectionActionLabels()` in italiano, [english] in inglese. Di serie i preset usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSelectionActionLabels = ByLanguage.of(language)
+
+    /** Le stesse in inglese, come le barre di Mail, Foto e File. */
+    fun english(): FluidSelectionActionLabels = FluidSelectionActionLabels(
+      share = "Share",
+      delete = "Delete",
+      move = "Move",
+      archive = "Archive",
+      markRead = "Mark as read",
+      favorite = "Favorite",
+      addToAlbum = "Add to album",
+      hide = "Hide",
+      duplicate = "Duplicate",
+      compress = "Compress",
+    )
+  }
+}
 
 /**
  * I preset delle azioni di selezione (F6B.1): funzioni che ricevono le callback e scrivono azioni, priorità e trabocco
@@ -363,7 +397,7 @@ object FluidSelectionActions {
     onArchive: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
     onMarkRead: (() -> Unit)? = null,
-    labels: FluidSelectionActionLabels = FluidSelectionActionLabels(),
+    labels: FluidSelectionActionLabels = FluidSelectionActionLabels.of(FluidLanguage.current),
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
@@ -391,7 +425,7 @@ object FluidSelectionActions {
     onAddToAlbum: (() -> Unit)? = null,
     onHide: (() -> Unit)? = null,
     onDuplicate: (() -> Unit)? = null,
-    labels: FluidSelectionActionLabels = FluidSelectionActionLabels(),
+    labels: FluidSelectionActionLabels = FluidSelectionActionLabels.of(FluidLanguage.current),
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
@@ -417,7 +451,7 @@ object FluidSelectionActions {
     onDelete: () -> Unit,
     onDuplicate: (() -> Unit)? = null,
     onCompress: (() -> Unit)? = null,
-    labels: FluidSelectionActionLabels = FluidSelectionActionLabels(),
+    labels: FluidSelectionActionLabels = FluidSelectionActionLabels.of(FluidLanguage.current),
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
@@ -438,15 +472,18 @@ object FluidSelectionActions {
   /** Solo «Elimina», a destra (una lista di cronologia, di bozze). */
   fun deleteOnly(
     onDelete: () -> Unit,
-    label: String = FluidSelectionActionLabels().delete,
+    label: String = FluidSelectionActionLabels.of(FluidLanguage.current).delete,
   ): FluidToolbarScope.() -> Unit = {
     button("delete", FluidIcons.Delete, label, onDelete, placement = selectionActionPlacement(),
       role = FluidButtonRole.Destructive, enabled = selectionHasItems)
   }
 }
 
-/** Le parole di serie, una volta sola. */
-internal val FluidSelectionDefaultLabels = FluidSelectionLabels()
+/**
+ * Le parole di serie, una volta sola per lingua. F8.53 · Quelle della lingua del telefono ([FluidLanguage.current]): la
+ * barra si dichiara fuori dalla composizione, quindi non legge `LocalFluidLanguage`.
+ */
+internal val FluidSelectionDefaultLabels: FluidSelectionLabels get() = FluidSelectionLabels.of(FluidLanguage.current)
 
 /**
  * Il tasto occupa il posto dell'indietro e non conta nel tetto dei tre gruppi della barra (R5 B11: «indietro più tre
@@ -611,7 +648,7 @@ internal fun FluidSelectionBackEffect(enabled: Boolean, onExit: () -> Unit) {
   SideEffect { gesture.isBackEnabled = enabled }
   val dispatcher = LocalNavigationEventDispatcherOwner.current?.navigationEventDispatcher
   if (dispatcher == null) {
-    BackHandler(enabled = enabled) { current() }
+    FluidBackHandler(enabled = enabled) { current() }
     return
   }
   LifecycleStartEffect(gesture, dispatcher) {
@@ -639,7 +676,7 @@ internal fun rememberFluidTitleHandoff(hidden: Boolean): State<Float> {
     if (policy.reducedMotion) {
       progress.snapTo(target)
     } else {
-      val millis = (GlassContentDefaults.DurationMs * GlassContentDefaults.ExitEnd * policy.durationScale).roundToInt()
+      val millis = (GlassContentDefaults.DurationMs * GlassContentDefaults.ExitEnd * policy.specScale).roundToInt()
       progress.animateTo(target, tween(millis.coerceAtLeast(0), easing = LinearEasing))
     }
   }
@@ -724,7 +761,7 @@ fun FluidSelectionLeading(
     if (policy.reducedMotion) {
       progress.snapTo(target)
     } else {
-      val millis = (GlassContentDefaults.DurationMs * GlassContentDefaults.EnterEnd * policy.durationScale).roundToInt()
+      val millis = (GlassContentDefaults.DurationMs * GlassContentDefaults.EnterEnd * policy.specScale).roundToInt()
       progress.animateTo(target, tween(millis.coerceAtLeast(0), easing = LinearEasing))
     }
   }

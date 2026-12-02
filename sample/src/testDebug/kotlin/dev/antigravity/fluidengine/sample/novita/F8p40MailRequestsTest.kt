@@ -95,9 +95,10 @@ import org.robolectric.annotation.GraphicsMode
  * Ogni prova dice nel nome la richiesta. Quelle di M-06 (il segno a inizio riga nei menu) stanno in
  * `F8p40MenuLeadingTest`, perche' usano un'API che prima non c'era.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class F8p40MailRequestsTest {
 
   @get:Rule

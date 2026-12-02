@@ -46,9 +46,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h780dp-mdpi")
 class FluidDocumentJourneyUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var nav: NavHostController
@@ -119,7 +120,7 @@ class FluidDocumentJourneyUiTest {
   }
 
   @Test
-  @Config(qualifiers = "w412dp-h860dp-mdpi")
+  @Config(qualifiers = "it-w412dp-h860dp-mdpi")
   fun predictiveBackCancelsThenCommitsAndTheButtonCanCloseWithoutAThumbnail() {
     install()
     val dispatcher = compose.activity.onBackPressedDispatcher

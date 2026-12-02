@@ -64,9 +64,10 @@ import org.robolectric.annotation.GraphicsMode
  *   nessuna attesa breve, nessun tentativo.
  * - **Maniglia presa**: la bolla si vede e la sua sonda legge come prima; quando la bolla sparisce torna a tacere.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h800dp-xhdpi")
 class F7p25eHiddenBubbleProbeTest {
 
   @get:Rule

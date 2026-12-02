@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.sample.bilanci
 
+import org.robolectric.annotation.Config
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -23,6 +24,8 @@ import org.junit.runner.notification.RunListener
  * Gli ordini completi delle due classi (più di un minuto ciascuno) sono uno strumento: girano solo con la variabile
  * d'ambiente `FLUID_BILANCI_ORDINE=1`, e nel lotto si saltano.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
+@Config(qualifiers = "it-rIT")
 class BalanceOrderTest {
 
   private fun only(type: Class<*>, vararg methods: String): Request =

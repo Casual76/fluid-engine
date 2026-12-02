@@ -87,9 +87,10 @@ import org.robolectric.annotation.GraphicsMode
  *   sopra la foto, fra il suo bordo e quello del vetro. **Il rosso è nella stessa build**: con l'interruttore delle prove
  *   `composerAttachmentAsksTrayRoom` spento (com'era prima: 6 dp di vetro) lo stesso tocco non arriva.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p27cPhotoRemoveTargetUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

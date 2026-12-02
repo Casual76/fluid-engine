@@ -67,8 +67,8 @@ class F8p52GraphicsEnglishTest {
   private val italianWords = setOf("e", "o", "dei", "del", "della", "di", "dentro", "contributori", "altri", "il", "la", "le", "i", "per", "nel", "nei")
 
   @Test fun `le licenze in inglese hanno le stesse opere e nessuna parola italiana`() {
-    assertEquals(FluidGraphicsViewerLicenses.map { it.url }, FluidGraphicsViewerLicensesEnglish.map { it.url })
-    for ((italian, english) in FluidGraphicsViewerLicenses.zip(FluidGraphicsViewerLicensesEnglish)) {
+    assertEquals(FluidGraphicsViewerLicensesItalian.map { it.url }, FluidGraphicsViewerLicensesEnglish.map { it.url })
+    for ((italian, english) in FluidGraphicsViewerLicensesItalian.zip(FluidGraphicsViewerLicensesEnglish)) {
       assertTrue("${italian.name}: la descrizione resta in italiano", italian.role != english.role)
       val text = listOf(english.name, english.author, english.licence, english.role).joinToString(" ")
       val left = text.split(Regex("[^\\p{L}'’]+")).filter { it in italianWords }

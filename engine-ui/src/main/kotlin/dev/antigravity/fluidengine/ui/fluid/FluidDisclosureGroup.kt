@@ -44,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import kotlinx.coroutines.delay
@@ -127,7 +129,11 @@ internal object FluidDisclosureMotion {
   val RowMinHeight: Dp = 44.dp
 }
 
-/** Le parole di [FluidDisclosureGroup] per TalkBack: lo stato della riga e le due azioni. */
+/**
+ * Le parole di [FluidDisclosureGroup] per TalkBack: lo stato della riga e le due azioni. **F8.53 · Di serie seguono la
+ * lingua del telefono**: italiano se e' italiano, altrimenti inglese. `FluidDisclosureLabels()` resta l'italiano,
+ * [english] l'inglese, [of] quelle di una lingua.
+ */
 @Immutable
 data class FluidDisclosureLabels(
   val expanded: String = "Espanso",
@@ -136,6 +142,12 @@ data class FluidDisclosureLabels(
   val collapse: String = "Comprimi",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidDisclosureLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidDisclosureLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidDisclosureLabels = ByLanguage.of(language)
+
     fun english() = FluidDisclosureLabels(expanded = "Expanded", collapsed = "Collapsed", expand = "Expand", collapse = "Collapse")
   }
 }
@@ -184,7 +196,7 @@ private object DisclosurePiece {
  * @param leading cio' che sta prima del titolo (una piastrella, un'icona), o null.
  * @param backdrop cio' che i due vetri rifrangono; null li fa superfici piene.
  * @param onExpandedChange chiamata dopo ogni cambio fatto dal dito o da TalkBack, col valore nuovo.
- * @param labels le parole per TalkBack ([FluidDisclosureLabels.english] in inglese).
+ * @param labels le parole per TalkBack; di serie (F8.53) quelle della lingua del telefono ([FluidDisclosureLabels.of]).
  * @param content il contenuto aperto, in una colonna larga quanto la sezione.
  */
 @Composable
@@ -197,7 +209,7 @@ fun FluidDisclosureGroup(
   enabled: Boolean = true,
   backdrop: GlassBackdropState? = LocalFluidCanvasBackdrop.current,
   onExpandedChange: ((Boolean) -> Unit)? = null,
-  labels: FluidDisclosureLabels = FluidDisclosureLabels(),
+  labels: FluidDisclosureLabels = FluidDisclosureLabels.of(fluidLanguage()),
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val expanded = state.expanded

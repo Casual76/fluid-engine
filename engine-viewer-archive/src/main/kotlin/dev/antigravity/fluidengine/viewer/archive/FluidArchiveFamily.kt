@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer.archive
 
 import androidx.compose.runtime.Composable
 import androidx.core.content.FileProvider
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
@@ -100,18 +101,27 @@ class FluidArchiveExtraction internal constructor(
  * too. The selection and the open folder survive a recreated page; if the file changed meanwhile (its
  * [FluidArchiveFingerprint]), the page drops them and says so. `limits` are the safety limits ([FluidArchiveLimits]).
  *
- * @property strings the words of the archive pages (R4): Italian by default.
+ * @property strings the words of the archive pages (R4). Without strings from the app they follow the phone's language
+ *   (F8.53): Italian on an Italian phone, English on every other one, read again when a file opens.
  */
 class FluidArchiveFamily private constructor(
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
-  val strings: FluidArchiveStrings,
+  /** The app's words, or null: then the words of the language ([FluidArchiveStrings.of]). */
+  private val given: FluidArchiveStrings?,
   private val onExtract: (suspend (FluidArchiveExtraction) -> Unit)?,
   private val limits: FluidArchiveLimits,
   @Suppress("UNUSED_PARAMETER") marker: Unit,
 ) : FluidViewerFamily {
   @JvmOverloads
   constructor(onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)? = null) :
-    this(onExtractAll, FluidArchiveStrings(), null, FluidArchiveLimits(), Unit)
+    this(onExtractAll, null, null, FluidArchiveLimits(), Unit)
+
+  /** The words in use: the app's, or those of the process language ([FluidLanguage.current]). */
+  val strings: FluidArchiveStrings get() = given ?: FluidArchiveStrings.of(FluidLanguage.current)
+
+  /** The words for a file being opened: the app's, or those of the language of [context]. */
+  private fun stringsFor(context: android.content.Context): FluidArchiveStrings =
+    given ?: FluidArchiveStrings.of(FluidLanguage.of(context))
 
   /**
    * An app in another language passes its own [strings] (R4); [onExtractAll] as above. F8.33: [onExtract] for the chosen
@@ -126,7 +136,18 @@ class FluidArchiveFamily private constructor(
 
   override val id = "archive"
 
-  override val types = listOf(
+  /** F8.53 · The type names follow the words in use each time the registry asks (a language change needs no restart). */
+  override val types: List<FluidViewerFamilyType>
+    get() {
+      val words = strings
+      typesCache?.let { (cached, list) -> if (cached === words) return list }
+      return archiveTypes(words).also { typesCache = words to it }
+    }
+
+  @Volatile
+  private var typesCache: Pair<FluidArchiveStrings, List<FluidViewerFamilyType>>? = null
+
+  private fun archiveTypes(strings: FluidArchiveStrings): List<FluidViewerFamilyType> = listOf(
     type(ArchiveFormat.Zip, strings.zip, setOf("zip"), setOf("application/zip", "application/x-zip-compressed"),
       FluidViewerSignature.anyOf(bytes(0x50, 0x4b, 3, 4), bytes(0x50, 0x4b, 5, 6))),
     type(ArchiveFormat.SevenZip, strings.sevenZip, setOf("7z"), setOf("application/x-7z-compressed"),
@@ -145,6 +166,7 @@ class FluidArchiveFamily private constructor(
   override suspend fun open(request: FluidViewerRequest): FluidViewerOpened? = withContext(Dispatchers.IO) {
     val format = ArchiveFormat.valueOf(request.type.id)
     if (format == ArchiveFormat.Zip && request.source.name.hasDedicatedViewerWithoutModule()) return@withContext null
+    val strings = stringsFor(request.context)
     val reader = NativeArchive(request.source, format, strings, limits)
     val index = ArchiveGuard.sanitize(reader.index(ArchiveEncoding.Cp437), limits)
     val fingerprint = archiveFingerprint(request.source, index, revision = null)

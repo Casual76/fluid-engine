@@ -48,9 +48,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** Riprese PixelCopy dell'entry point di produzione: sei tasti, riuscita/rifiuto, temi chiaro/scuro. */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w420dp-h400dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w420dp-h400dp-xhdpi")
 class F6b3GlyphFramesTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

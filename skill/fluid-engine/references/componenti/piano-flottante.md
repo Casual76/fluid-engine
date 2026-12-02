@@ -373,10 +373,10 @@ al posto nuovo nel fotogramma dopo il cambio; **anche se arrivano a viaggio avvi
 F3.12c la scala a zero in corsa sollevava un'eccezione e `None` lasciava finire il viaggio), il viaggio finisce in quel
 fotogramma. La scala di sistema allunga i viaggi (è il «lento» delle riprese).
 **Il contenitore la legge da solo** (la scala di sistema, `MotionDurationScale`), in ogni app. **Il contenuto no**:
-`FluidGlassContentTransition` legge `LocalFluidMotionPolicy`, che vale scala 1 finché la radice dell'app non installa
-`FluidMotionPolicyProvider` (`FluidTheme` non lo fa: la trappola nota dell'engine, in [movimento.md](movimento.md),
-«Movimento ridotto»). Senza il fornitore, col movimento ridotto il vetro va al posto nuovo e le icone si sfocano comunque
-per 300 ms. **Da installare nella radice di ogni app che adotta il piano.**
+`FluidGlassContentTransition` legge `LocalFluidMotionPolicy`. Dalla 4.0 `FluidTheme` la dà con la scala di sistema, lo
+zero e (F8.48) le scale intermedie ([movimento.md](movimento.md), «Movimento ridotto»): fuori da un `FluidTheme` serve
+`FluidMotionPolicyProvider`, se no col movimento ridotto il vetro va al posto nuovo e le icone si sfocano comunque per
+300 ms.
 
 ## Il passaggio di consegne: riposo e palco
 

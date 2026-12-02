@@ -172,6 +172,19 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   pagina si vede e niente avvisa che non è raggiungibile. La nasconde solo mentre è aperto un compito **modale**, e smette
   **nell'istante in cui si chiede la chiusura**: va bene per l'accessibilità, è sbagliato per quello che il pannello ha
   preso in prestito dalla pagina (per quello c'è `isOnScreen`).
+- **La barra delle schede si nasconde da sé** (4.0, F8.48, richiesta M-56 di Pampa Mail). `FluidFloatingTabBar` (e quindi
+  `FluidTabBar`) e `FluidTabRail` stanno di solito **accanto** alla scatola delle pagine, non dentro: con un menu o un
+  modale aperto le schede e il tondo («Scrivi») restavano nell'albero di TalkBack, dietro il menu. Ora, con un
+  `FluidGlassModalHost` in scope, escono dall'albero dell'accessibilità **coi loro figli** mentre è aperto un compito
+  **modale**, e tornano alla chiusura. Lo stato dell'host si osserva dal nodo della semantica, non in composizione: aprire
+  il menu non ricompone la barra.
+  Le altre cose dell'app che stanno fuori da `fluidGlassModalObscured()` restano da coprire a mano.
+- **Cosa vuol dire «nascosta»** (F8.48). In Compose 1.10 `hideFromAccessibility()` rende invisibile il nodo che lo porta,
+  **non i suoi figli** (`SemanticsNode.isHidden` non guarda i genitori). `fluidGlassModalObscured()` lo mette sul
+  contenitore della pagina: chi legge l'albero saltando i rami invisibili (`agent-device`, UiAutomator) non vede la
+  pagina, ma le righe restano nell'albero, e nelle prove di Compose si trovano anche col modale aperto. Resta così di
+  proposito: toglierle cambierebbe le prove di tutte le app. La pillola e il rail, invece, a modale aperto escono
+  dall'albero coi loro figli. Che TalkBack non arrivi alle righe della pagina dietro un menu va provato sul telefono.
 - **Colore del testo.** L'host sta alla radice, fuori da una `Surface`, dove `LocalContentColor` vale nero: ogni host
   fornisce `onSurface` (dalla 3.0.1), quindi un `Text` nudo nel pannello è leggibile anche sul tema scuro
   (`FluidHostContentColorTest`).
@@ -1213,8 +1226,8 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
 - **Precisione al minuto.** I controlli personalizzati scelgono minuti interi (le proposte rapide valgono invece **all'istante esatto** che l'app ha passato, secondi compresi); un intervallo che non contiene nessun minuto intero non ha selezione personalizzata (le proposte rapide, esatte, restano usabili).
 - **La griglia del mese è il calendario in pagina** (4.0, F8.8): `FluidCalendar` con un giorno solo, la testata col mese e le frecce, il mese che cambia anche col dito, oggi nell'accento ([date.md](date.md)). TalkBack legge il giorno intero, con l'anno.
 - **Testo grande.** La griglia del mese ha sette colonne vere: a testo grande le celle crescono e la griglia **scorre di lato** invece di stringere i bersagli sotto i 48 dp o di tagliare i numeri; il mese allora cambia con le frecce.
-- **Lingua e formato.** `locale` decide il primo giorno della settimana e i formati delle date; il sistema decide 12/24 ore, salvo `use24Hour`. Le parole sono `FluidLabels.dateTime` (`FluidDateTimeLabels`, con la versione
-  inglese di `FluidLabels.english()`).
+- **Lingua e formato.** `locale` decide il primo giorno della settimana e i formati delle date (di serie `fluidFormatLocale()`: la Locale del telefono se è della lingua delle parole, altrimenti la lingua da sola, F8.53); il sistema decide 12/24 ore, salvo `use24Hour`. Le parole sono `FluidLabels.dateTime` (`FluidDateTimeLabels`, con la versione
+  inglese di `FluidLabels.english()`) e, per la griglia del mese, `FluidLabels.calendar` (F8.53, M-63: prima la griglia sceglieva le sue parole dalla Locale e non da quelle dell'app). Di serie seguono la lingua del telefono.
 - **Dichiarazione e chiusura.** Resta **composto** mentre `visible` diventa falso, così l'host può invertire l'apertura. L'app lo chiude in `onDismissRequest` o `onConfirm`; **annullare non conferma mai** (il back annulla).
   La scelta in corso sopravvive al ripristino dello stato (`rememberSaveable`: l'ora locale, il mese, l'offset, tutto come stringhe), salvata dove il foglio è dichiarato: da F8.29 anche lo stato dentro il foglio tornerebbe da solo.
 

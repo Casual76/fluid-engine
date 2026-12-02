@@ -48,9 +48,10 @@ import org.robolectric.annotation.GraphicsMode
  * movimento (il difetto visto da F8.18), anche quando la lista sta ancora correndo da un lancio. E il PDF di migliaia
  * di pagine: salti avanti e indietro col cursore, in fila, ciascuno dove deve.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h800dp-xhdpi")
 class F7p22ScrubberJumpsTest {
 
   @get:Rule

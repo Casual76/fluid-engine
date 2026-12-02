@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -90,8 +89,8 @@ fun FluidDateCapsule(
   isDateEnabled: ((LocalDate) -> Boolean)? = null,
   marks: FluidCalendarMarks? = null,
   today: LocalDate = remember { LocalDate.now() },
-  locale: Locale = LocalConfiguration.current.locales[0],
-  labels: FluidCalendarLabels = FluidCalendarLabels(),
+  locale: Locale = fluidFormatLocale(),
+  labels: FluidCalendarLabels = LocalFluidLabels.current.calendar,
   text: (FluidDateSelection) -> String = { fluidDateCapsuleText(it, locale, labels) },
   closeOnSelection: Boolean = false,
 ) {

@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.viewer.data
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,6 +83,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /**
  * La pagina vera di un tipo, dentro la pagina `Custom` che il telaio mostra. Le azioni e «Trova» stanno qui, non nella
@@ -363,7 +363,7 @@ private fun styled(
  */
 @Composable
 internal fun DataNested(scope: FluidViewerCustomScope, document: FluidViewerDocument, back: String, close: () -> Unit) {
-  BackHandler(onBack = close)
+  FluidBackHandler(onBack = close)
   Box(Modifier.fillMaxSize()) {
     when (val content = document.content) {
       is FluidViewerContent.Pages -> FluidPagesPreset(content, scope.chromeVisible)

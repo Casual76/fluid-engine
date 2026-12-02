@@ -110,9 +110,10 @@ class CountingClipboardShadow : ShadowClipboardManager() {
  * all'errore, le regole della password, il velo che si ricopre e la finestra fuori dalle recenti, il clip riservato con la
  * sua scadenza, il tasto incolla che compare solo coi dati concordati.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi", shadows = [CountingClipboardShadow::class])
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi", shadows = [CountingClipboardShadow::class])
 class F8p3FieldsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

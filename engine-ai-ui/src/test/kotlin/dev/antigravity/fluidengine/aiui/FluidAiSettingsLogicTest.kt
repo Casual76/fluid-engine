@@ -290,7 +290,9 @@ class FluidAiSettingsLogicTest {
     assertNull(FluidModelText.contextLabel(null))
     assertEquals("—", FluidModelText.priceLabel(null))
     assertEquals("0 $", FluidModelText.priceLabel(0.0))
-    assertEquals("<0,01 $", FluidModelText.priceLabel(0.004))
+    // F8.53: anche sotto il centesimo i decimali seguono la Locale (prima la virgola era fissa).
+    assertEquals("<0,01 $", FluidModelText.priceLabel(0.004, Locale.ITALY))
+    assertEquals("<0.01 $", FluidModelText.priceLabel(0.004, Locale.US))
     assertEquals("0.30 $", FluidModelText.priceLabel(0.3, Locale.US))
     assertEquals("0,30 $", FluidModelText.priceLabel(0.3, Locale.ITALY))
   }

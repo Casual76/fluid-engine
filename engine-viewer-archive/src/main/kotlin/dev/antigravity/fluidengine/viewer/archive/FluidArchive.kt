@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerException
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
@@ -398,7 +399,7 @@ class FluidArchive internal constructor(
       revision: String? = null,
       expected: FluidArchiveFingerprint? = null,
       limits: FluidArchiveLimits = FluidArchiveLimits(),
-      strings: FluidArchiveStrings = FluidArchiveStrings(),
+      strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.of(context)),
     ): FluidArchive {
       val size = withContext(Dispatchers.IO) { uriSize(context, uri) }
       val source = FluidViewerSource.of(context, uri, name, mimeType, size)
@@ -411,7 +412,7 @@ class FluidArchive internal constructor(
       revision: String? = null,
       expected: FluidArchiveFingerprint? = null,
       limits: FluidArchiveLimits = FluidArchiveLimits(),
-      strings: FluidArchiveStrings = FluidArchiveStrings(),
+      strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current),
     ): FluidArchive = openOwned(FluidViewerSource.of(file), revision, expected, limits, strings)
 
     /** Apre una sorgente qualunque; la sorgente resta di chi chiama, che la chiude. Come le altre. */
@@ -420,7 +421,7 @@ class FluidArchive internal constructor(
       revision: String? = null,
       expected: FluidArchiveFingerprint? = null,
       limits: FluidArchiveLimits = FluidArchiveLimits(),
-      strings: FluidArchiveStrings = FluidArchiveStrings(),
+      strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current),
     ): FluidArchive {
       val format = withContext(Dispatchers.IO) { detectArchiveFormat(source) }
         ?: throw FluidArchiveException(ArchiveProblem.Broken, strings.problem(ArchiveProblem.Broken))

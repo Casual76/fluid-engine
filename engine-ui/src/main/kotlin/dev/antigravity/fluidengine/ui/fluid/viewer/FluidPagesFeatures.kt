@@ -8,6 +8,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -46,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -81,6 +86,13 @@ import kotlin.math.roundToInt
  * La richiesta della password al posto delle pagine: il titolo, la frase col nome del file, il campo, «Apri» e l'errore
  * che si legge anche con TalkBack. Un tentativo sbagliato svuota il campo e lascia il fuoco lì, come lo sblocco di
  * Anteprima.
+ *
+ * F8.61 (E-44 di Pampa Archive): **lo sfoglio passa al file accanto anche partendo dal campo.** Il campo di testo tiene
+ * per sé ogni trascinamento che comincia su di lui, e nel visore di una cartella la pagina della password diventava un
+ * vicolo cieco: il campo è largo quanto la colonna, e uno scorrimento a metà schermo ci passava sopra. Finché il campo non
+ * ha il fuoco, sopra di lui sta [ViewerPasswordTapOnly]: prende solo il tocco (che dà il fuoco e la tastiera) e lascia lo
+ * sfoglio al pager. L'occhio che mostra la password resta scoperto. Col fuoco il campo è di nuovo tutto suo (il cursore,
+ * la pressione lunga per incollare).
  */
 @Composable
 internal fun ViewerPagesPassword(
@@ -124,18 +136,23 @@ internal fun ViewerPagesPassword(
         style = MaterialTheme.typography.titleLarge.viewerSize(20f, FontWeight.Bold))
       Text(fileName?.let(strings.passwordMessageFor) ?: strings.passwordMessage, textAlign = TextAlign.Center,
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.viewerSize(15f))
-      FluidPasswordField(
-        value = password,
-        onValueChange = { password = it; if (it.isNotEmpty()) wrong = false },
-        modifier = Modifier.fillMaxWidth(),
-        rules = null,
-        newPassword = false,
-        label = strings.password,
-        enabled = !working,
-        isError = wrong || failed,
-        supportingText = null,
-        keyboardActions = KeyboardActions(onDone = { submit() }),
-      )
+      val focus = remember { FocusRequester() }
+      var fieldFocused by remember(source) { mutableStateOf(false) }
+      Box(Modifier.fillMaxWidth()) {
+        FluidPasswordField(
+          value = password,
+          onValueChange = { password = it; if (it.isNotEmpty()) wrong = false },
+          modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { fieldFocused = it.hasFocus },
+          rules = null,
+          newPassword = false,
+          label = strings.password,
+          enabled = !working,
+          isError = wrong || failed,
+          supportingText = null,
+          keyboardActions = KeyboardActions(onDone = { submit() }),
+        )
+        if (!fieldFocused && !working) ViewerPasswordTapOnly(focus, Modifier.matchParentSize())
+      }
       val message = when {
         failed -> strings.passwordFailed
         wrong -> strings.passwordWrong
@@ -148,6 +165,28 @@ internal fun ViewerPagesPassword(
     }
   }
 }
+
+/**
+ * F8.61 · Lo strato sopra il campo della password che prende solo il tocco: dà il fuoco al campo (e la tastiera) e non
+ * trattiene i trascinamenti, che arrivano al pager del visore come sul resto della pagina. Lascia scoperta la fine del
+ * campo, dove sta l'occhio che mostra la password. Non ha semantica: TalkBack arriva al campo come prima.
+ */
+@Composable
+private fun ViewerPasswordTapOnly(focus: FocusRequester, modifier: Modifier) {
+  val keyboard = LocalSoftwareKeyboardController.current
+  Box(modifier.padding(end = ViewerPasswordEyeReserve).pointerInput(focus) {
+    detectTapGestures(onTap = {
+      focus.requestFocus()
+      keyboard?.show()
+    })
+  })
+}
+
+/**
+ * La fine del campo lasciata scoperta: solo il tasto dell'occhio (24 dp) e il margine del campo dopo di lui (12 dp). Il
+ * tasto è un tasto: come «Apri», lascia passare lo sfoglio. Il resto del campo, fino al tasto, sta sotto lo strato.
+ */
+private val ViewerPasswordEyeReserve = FluidFieldTrailingSize + FluidTextFieldHorizontalPadding
 
 /** Il foglio dell'indice: le voci rientrate per livello, il numero della pagina in fondo, un tocco porta lì. */
 @Composable

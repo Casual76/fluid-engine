@@ -414,6 +414,8 @@ fun FluidRangeSlider(
     // 4. I due nodi per TalkBack, sopra le maniglie: invisibili, senza gesti (il dito e' della riga).
     val nodeSize = FluidSliderMetrics.Height
     val nodePx = with(density) { nodeSize.toPx() }
+    // F8.53: i nomi di serie dei due cursori nella lingua delle parole (prima «Minimo» e «Massimo» in ogni lingua).
+    val rangeWords = LocalFluidLabels.current
     val minLabel = labels.decrease
     val maxLabel = labels.increase
     for (which in intArrayOf(RangeStart, RangeEnd)) {
@@ -424,7 +426,7 @@ fun FluidRangeSlider(
       val lower = if (which == RangeStart) valueRange.start else min(top, shownStart + gap)
       val upper = if (which == RangeStart) max(valueRange.start, shownEnd - gap) else top
       val name = (if (which == RangeStart) startContentDescription else endContentDescription)
-        ?: if (which == RangeStart) FluidRangeSliderDefaults.StartDescription else FluidRangeSliderDefaults.EndDescription
+        ?: if (which == RangeStart) rangeWords.rangeStart else rangeWords.rangeEnd
       val state = if (which == RangeStart) startStateDescription else endStateDescription
       val stepSize = fluidRangeAccessibilityStep(valueRange)
       // F7.31: il nodo segue la maniglia quando il dito si ferma, come la sua semantica (vedi FluidSettledPosition).
@@ -477,7 +479,10 @@ fun FluidRangeSlider(
   }
 }
 
-/** I nomi di serie delle due maniglie per TalkBack. Un'app in un'altra lingua li passa sempre. */
+/**
+ * I nomi delle due maniglie per TalkBack, in italiano. Dalla F8.53 il cursore di serie usa `FluidLabels.rangeStart` e
+ * `rangeEnd`, nella lingua del telefono; quelli passati dall'app vincono.
+ */
 object FluidRangeSliderDefaults {
   const val StartDescription: String = "Minimo"
   const val EndDescription: String = "Massimo"

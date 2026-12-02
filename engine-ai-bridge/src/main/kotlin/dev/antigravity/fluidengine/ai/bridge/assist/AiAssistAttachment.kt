@@ -133,6 +133,7 @@ internal class AiAssistAttachmentRegistry(
     val readerUid: Int,
     val uri: String,
     val size: Long?,
+    val transferMillis: Long,
   ) {
     var state = AiAssistAttachmentHandle.State.Offered
     var bytes = 0L
@@ -147,8 +148,17 @@ internal class AiAssistAttachmentRegistry(
   /**
    * Crea il gettone e l'indirizzo per [source], lo lega a chi puo' leggere ([readerPackage], [readerUid]) e concede
    * il permesso. Rifiuta una sorgente della cartella sicura (`file_sensitive`), senza creare niente.
+   *
+   * F8.64: [openMillis] e [transferMillis] sono i tempi di questo indirizzo (di serie quelli dei file); l'audio di una
+   * dettatura usa il passo del trasferimento (60 s) per tutti e due.
    */
-  fun offer(source: AiAssistFileSource, readerPackage: String, readerUid: Int): AiAssistAttachmentHandle {
+  fun offer(
+    source: AiAssistFileSource,
+    readerPackage: String,
+    readerUid: Int,
+    openMillis: Long = limits.fileOpenMillis,
+    transferMillis: Long = limits.fileTransferMillis,
+  ): AiAssistAttachmentHandle {
     if (source.sensitive) {
       source.close()
       throw AiAssistAttachmentRefused(AiAssistError(AiAssistError.FileSensitive))
@@ -156,11 +166,11 @@ internal class AiAssistAttachmentRegistry(
     val bytes = ByteArray(16).also { random.nextBytes(it) }
     val token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
     val uri = "content://$authority/f/$token"
-    val entry = Entry(source, readerPackage, readerUid, uri, source.size)
+    val entry = Entry(source, readerPackage, readerUid, uri, source.size, transferMillis)
     synchronized(lock) { entries[token] = entry }
     grant(readerPackage, uri)
     // Il tempo per aprire l'indirizzo parte dal permesso.
-    val cancel = schedule(limits.fileOpenMillis) {
+    val cancel = schedule(openMillis) {
       val expired = synchronized(lock) { entries[token]?.state == AiAssistAttachmentHandle.State.Offered }
       if (expired) close(token, error = "expired")
     }
@@ -198,7 +208,7 @@ internal class AiAssistAttachmentRegistry(
     synchronized(lock) { entry.pipe = out }
     // Fermo per troppo, o troppo lungo in tutto: si chiude con un errore che arriva a chi legge (`checkError`).
     val stall = schedule(limits.fileStallMillis) { watchStall(token) }
-    val total = schedule(limits.fileTransferMillis) { close(token, error = "transfer_timeout") }
+    val total = schedule(entry.transferMillis) { close(token, error = "transfer_timeout") }
     synchronized(lock) { entry.timers += stall; entry.timers += total }
     run { copy(token, entry, out) }
     return forReader
@@ -374,7 +384,22 @@ object AiAssistAttachments {
    * Crea l'indirizzo usa e getta per [source] e concede la **sola lettura** al pacchetto [readerPackage] (PampAI, con
    * l'uid [readerUid]): niente prefissi, niente scrittura. Rifiuta la cartella sicura ([AiAssistAttachmentRefused]).
    */
-  fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits = AiAssistLimits()): AiAssistAttachmentHandle {
+  fun offer(context: Context, source: AiAssistFileSource, readerPackage: String, readerUid: Int, limits: AiAssistLimits = AiAssistLimits()): AiAssistAttachmentHandle =
+    offer(context, source, readerPackage, readerUid, limits, limits.fileOpenMillis, limits.fileTransferMillis)
+
+  /**
+   * F8.64 · Come [offer], coi tempi di questo indirizzo: l'audio di una dettatura (`AiAssistClient.dictate`) scade col
+   * passo del trasferimento ([AiAssistLimits.dictateTransferMillis], 60 s) se PampAI non lo apre o non lo finisce.
+   */
+  fun offer(
+    context: Context,
+    source: AiAssistFileSource,
+    readerPackage: String,
+    readerUid: Int,
+    limits: AiAssistLimits,
+    openMillis: Long,
+    transferMillis: Long,
+  ): AiAssistAttachmentHandle {
     if (source.sensitive) {
       source.close()
       throw AiAssistAttachmentRefused(AiAssistError(AiAssistError.FileSensitive))
@@ -385,7 +410,7 @@ object AiAssistAttachments {
       source.close()
       throw e
     }
-    return registry(context, limits).offer(source, readerPackage, readerUid)
+    return registry(context, limits).offer(source, readerPackage, readerUid, openMillis, transferMillis)
   }
 }
 

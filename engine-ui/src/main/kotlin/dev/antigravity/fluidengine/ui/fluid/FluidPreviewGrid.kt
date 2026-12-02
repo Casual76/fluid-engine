@@ -74,6 +74,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.theme.LocalFluidStatusBarSide
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
@@ -264,7 +266,7 @@ fun <T, K : Any> FluidPreviewGrid(
   onItemClick: ((T) -> Unit)? = null,
   fastScrollLabel: ((T) -> String?)? = null,
   header: (@Composable (FluidPreviewGridSection<T>) -> Unit)? = null,
-  labels: FluidPreviewGridLabels = FluidPreviewGridLabels(),
+  labels: FluidPreviewGridLabels = FluidPreviewGridLabels.of(fluidLanguage()),
   title: String? = null,
   dateLabel: ((T) -> String?)? = null,
   navigation: (@Composable () -> Unit)? = null,
@@ -553,7 +555,7 @@ fun <T, K : Any> FluidPreviewGrid(
                 selected = selected,
                 onPhoto = true,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp),
-                contentDescription = FluidSelectionMarkDefaults.description(selected, number),
+                contentDescription = FluidSelectionMarkDefaults.description(LocalFluidLabels.current, selected, number),
                 number = shownNumber,
               )
             }
@@ -745,13 +747,23 @@ private fun PreviewGridTitle(
   }
 }
 
-/** Le parole della griglia per TalkBack: le due azioni che fanno cio' che fa il pizzico. */
+/**
+ * Le parole della griglia per TalkBack: le due azioni che fanno cio' che fa il pizzico. Di serie (F8.53) seguono la lingua
+ * del telefono: italiano se e' italiano, altrimenti inglese; `FluidPreviewGridLabels()` resta l'italiano, [english]
+ * l'inglese.
+ */
 @Immutable
 data class FluidPreviewGridLabels(
   val fewerColumns: String = "Meno colonne",
   val moreColumns: String = "Più colonne",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidPreviewGridLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidPreviewGridLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidPreviewGridLabels = ByLanguage.of(language)
+
     fun english() = FluidPreviewGridLabels(fewerColumns = "Fewer columns", moreColumns = "More columns")
   }
 }

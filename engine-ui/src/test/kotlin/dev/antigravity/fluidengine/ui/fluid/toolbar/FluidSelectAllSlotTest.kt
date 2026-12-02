@@ -32,7 +32,9 @@ class FluidSelectAllSlotTest {
 
   private fun notes(count: Int = 3) = buildFluidScreenToolbar(onBack = noop) {
     val state = FluidSelectionState<Int>().apply { select(1) }
-    selection(state, count = count, onSelectAll = noop, onDone = noop, placement = FluidSelectionBarPlacement.Top) {
+    // F8.53 · Le parole italiane passate: di serie seguirebbero la lingua della JVM (e le larghezze contano i caratteri).
+    selection(state, count = count, onSelectAll = noop, onDone = noop, placement = FluidSelectionBarPlacement.Top,
+      labels = FluidSelectionLabels()) {
       button("sposta", FluidIcons.DriveFileMove, "Sposta", onClick = noop, enabled = selectionHasItems)
       button("elimina", FluidIcons.Delete, "Elimina", onClick = noop, role = FluidButtonRole.Destructive,
         enabled = selectionHasItems)

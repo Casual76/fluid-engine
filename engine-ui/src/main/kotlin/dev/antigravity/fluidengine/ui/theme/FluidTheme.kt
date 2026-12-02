@@ -56,6 +56,8 @@ import dev.antigravity.fluidengine.ui.glass.quality.android.ObserveGlassWindow
 import dev.antigravity.fluidengine.ui.glass.quality.android.LocalGlassHostView
 import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -111,12 +113,32 @@ data class AccentPoles(
 /**
  * Names are kept from the previous palette so a stored preference still resolves; the colours are
  * the iOS system set, which is tuned for exactly this job.
+ *
+ * F8.53 · K-09.2: le etichette ([AccentPreset.label], quelle scritte sotto il selettore e lette da TalkBack sui
+ * pallini) seguono la lingua del processo ([FluidLanguage.current]: «Blu», «Arancio», «Indaco», «Verde» in italiano,
+ * «Blue», «Orange», «Indigo», «Green» in ogni altra lingua). I nomi ([AccentPreset.name]: `fluid`, `ember`, `ocean`,
+ * `jade`), quelli che le impostazioni salvano e confrontano, **non cambiano mai**. In una composizione
+ * `fluidAccentPresetsOf(fluidLanguage())`, che è il valore di serie di `FluidAccentPicker`.
  */
-val fluidAccentPresets = listOf(
-  AccentPreset("fluid", "Blu", Color(0xFF007AFF), Color(0xFF0A84FF)),
-  AccentPreset("ember", "Arancio", Color(0xFFFF9500), Color(0xFFFF9F0A)),
-  AccentPreset("ocean", "Indaco", Color(0xFF5856D6), Color(0xFF7D7AFF)),
-  AccentPreset("jade", "Verde", Color(0xFF34C759), Color(0xFF30D158)),
+val fluidAccentPresets: List<AccentPreset>
+  get() = fluidAccentPresetsOf(FluidLanguage.current)
+
+/**
+ * I quattro preset di serie con le etichette di [language] (F8.53 · K-09.2): stessi nomi e stessi colori in ogni
+ * lingua, sempre la stessa lista per la stessa lingua.
+ */
+fun fluidAccentPresetsOf(language: FluidLanguage): List<AccentPreset> = AccentPresetWords.of(language)
+
+private val AccentPresetWords = FluidLanguageWords(
+  italian = { accentPresets(blue = "Blu", orange = "Arancio", indigo = "Indaco", green = "Verde") },
+  english = { accentPresets(blue = "Blue", orange = "Orange", indigo = "Indigo", green = "Green") },
+)
+
+private fun accentPresets(blue: String, orange: String, indigo: String, green: String): List<AccentPreset> = listOf(
+  AccentPreset("fluid", blue, Color(0xFF007AFF), Color(0xFF0A84FF)),
+  AccentPreset("ember", orange, Color(0xFFFF9500), Color(0xFFFF9F0A)),
+  AccentPreset("ocean", indigo, Color(0xFF5856D6), Color(0xFF7D7AFF)),
+  AccentPreset("jade", green, Color(0xFF34C759), Color(0xFF30D158)),
 )
 
 /**
@@ -186,6 +208,14 @@ fun FluidTheme(
    * asked for its own side.
    */
   systemBars: Boolean = true,
+  /**
+   * F8.48 (M-55, Pampa Mail) · Se l'engine segue anche le scale **intermedie** delle animazioni di sistema («Durata
+   * animazione» a 0,5, 1,5, 2…): le sue animazioni decorative, i suoi orologi e le sue molle durano secondo la scala.
+   * Di serie sì. A zero il movimento ridotto vale comunque, anche con `false`. Con `false` la policy resta quella di
+   * fuori (di serie 1) per le scale intermedie, com'era fino alla 4.0: le animazioni di Compose (molle, tween) seguono la
+   * scala del sistema da sole, quindi si ferma solo la parte che l'engine misura col suo orologio.
+   */
+  followSystemAnimationScale: Boolean = true,
   content: @Composable () -> Unit,
 ) {
   ObserveGlassWindow(activityToo = true)
@@ -250,12 +280,12 @@ fun FluidTheme(
     LocalFluidSystemContrast provides if (settings.highContrast) maxOf(systemContrast, FluidSystemContrast.High) else systemContrast,
     LocalGlassSystemReduceTransparency provides rememberGlassSystemReduceTransparency(),
     LocalGlassMultiWindow provides rememberGlassMultiWindow(),
-    LocalFluidMotionPolicy provides when {
-      // «Riduci movimento» dell'aspetto comune (F10.8) vale come l'animazione spenta del sistema.
-      settings.reducedMotion && !motionPolicy.reducedMotion -> FluidMotionPolicy(durationScale = 0f)
-      systemMotion.reducedMotion && !motionPolicy.reducedMotion -> systemMotion
-      else -> motionPolicy
-    },
+    LocalFluidMotionPolicy provides fluidThemeMotionPolicy(
+      outer = motionPolicy,
+      system = systemMotion,
+      reducedBySettings = settings.reducedMotion,
+      followSystemAnimationScale = followSystemAnimationScale,
+    ),
     LocalGlassLightEnvironment provides rememberGlassLightEnvironment(),
   ) {
     FluidSharedAppearanceLocals(settings) {
@@ -268,6 +298,26 @@ fun FluidTheme(
       )
     }
   }
+}
+
+/**
+ * F8.48 (M-55) · La policy del movimento che il tema dà al suo contenuto.
+ *
+ * - «Riduci movimento» dell'aspetto comune (F10.8) vale come l'animazione spenta del sistema.
+ * - La scala di sistema a zero spegne il movimento, sempre.
+ * - Una scala intermedia (0,5, 2…) arriva al contenuto se [followSystemAnimationScale] e se fuori dal tema non c'è già
+ *   una policy (un `FluidMotionPolicyProvider` dell'app, o il tema di fuori che l'ha già data): quella vince.
+ */
+internal fun fluidThemeMotionPolicy(
+  outer: FluidMotionPolicy,
+  system: FluidMotionPolicy,
+  reducedBySettings: Boolean,
+  followSystemAnimationScale: Boolean,
+): FluidMotionPolicy = when {
+  reducedBySettings && !outer.reducedMotion -> FluidMotionPolicy(durationScale = 0f)
+  system.reducedMotion && !outer.reducedMotion -> system
+  followSystemAnimationScale && outer == FluidMotionPolicy.Default && system != FluidMotionPolicy.Default -> system
+  else -> outer
 }
 
 /**

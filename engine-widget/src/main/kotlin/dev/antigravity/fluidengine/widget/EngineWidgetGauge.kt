@@ -29,6 +29,7 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.unit.ColorProvider
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidDataLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidGaugeReading
@@ -62,6 +63,8 @@ import kotlin.math.sin
  * @param tone the colour of the value below every threshold; the accent by default.
  * @param size the diameter of arc and ring; the bar takes [barWidth].
  * @param barWidth the width of the capacity bar: Glance cannot measure, so the cell width minus its padding.
+ * @param labels the words of the TalkBack sentence. By default (F8.53) those of the widget context's language: Italian on
+ *   an Italian phone, English otherwise (a widget has no app composition, so it reads Glance's `LocalContext`).
  */
 @Composable
 fun EngineWidgetGauge(
@@ -80,7 +83,7 @@ fun EngineWidgetGauge(
   tone: ColorProvider = palette.accent,
   size: Dp = if (style == FluidGaugeStyle.Ring) EngineWidgetGaugeMetrics.RingSize else EngineWidgetGaugeMetrics.ArcSize,
   barWidth: Dp = EngineWidgetGaugeMetrics.BarWidth,
-  labels: FluidDataLabels = FluidDataLabels(),
+  labels: FluidDataLabels = FluidDataLabels.of(FluidLanguage.of(LocalContext.current)),
 ) {
   val reading = fluidGaugeReading(value, range, thresholds)
   val active = if (reading.active >= 0) engineWidgetThresholdColor(reading.active, thresholds, palette) else tone

@@ -4,6 +4,8 @@ import androidx.compose.runtime.Immutable
 import dev.antigravity.fluidengine.ai.keys.ThinkingLevel
 import dev.antigravity.fluidengine.ai.provider.ModelTier
 import dev.antigravity.fluidengine.ai.provider.ProviderId
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * La guida di un servizio: dove si prende la chiave, in quattro passi. Senza dominio — sono le
@@ -117,9 +119,12 @@ object FluidProviderGuides {
 }
 
 /**
- * Le parole delle impostazioni dell'assistente: tutte, con i default italiani, come
- * `FluidAppearanceStrings`. Un'app in una lingua sola non scrive niente, tranne le frasi del suo
- * dominio (il nome dell'assistente, cosa parte verso il servizio); un'app tradotta le passa tutte.
+ * Le parole delle impostazioni dell'assistente: tutte, come `FluidAppearanceStrings`. Un'app in una lingua sola non
+ * scrive niente, tranne le frasi del suo dominio (il nome dell'assistente, cosa parte verso il servizio); un'app tradotta
+ * le passa tutte.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAiSettingsStrings()` resta l'italiano, [english] l'inglese.
  *
  * I modelli con segnaposto sono nel formato di `String.format` (`%1$s`, `%2$d`).
  */
@@ -359,9 +364,16 @@ data class FluidAiSettingsStrings(
   val tipDismiss: String = "No, grazie",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAiSettingsStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAiSettingsStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAiSettingsStrings = ByLanguage.of(language)
+
     /**
-     * Le stesse parole in inglese (3.0.4), con le guide in inglese; il default dell'engine resta l'italiano. Le
-     * frasi del dominio (`keyDisclosure`, `privacyNote`) le scrive l'app: la nota sulla privacy qui e' quella generica.
+     * Le stesse parole in inglese (3.0.4), con le guide in inglese; dalla F8.53 sono già quelle di serie su un telefono che
+     * non è in italiano. Le frasi del dominio (`keyDisclosure`, `privacyNote`) le scrive l'app: la nota sulla privacy qui
+     * e' quella generica.
      */
     fun english(): FluidAiSettingsStrings = FluidAiSettingsStrings(
       enabledTitle = "Assistant",

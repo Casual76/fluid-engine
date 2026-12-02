@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.foundation.transfer.live
 
 import dev.antigravity.fluidengine.foundation.FluidConditionPhrases
 import dev.antigravity.fluidengine.foundation.FluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferDirection
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferOperationLabels
@@ -9,7 +11,9 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 import java.time.Duration
 
 /**
- * Le parole della notifica semplice e della notifica viva, di serie italiane.
+ * Le parole della notifica semplice e della notifica viva. Di serie (F8.53) seguono la lingua del telefono: italiano su un
+ * telefono (o un'app) in italiano, inglese in tutti gli altri casi ([Companion.of]). `TransferNotificationPhrases()` resta
+ * l'italiano, [english] l'inglese; un'app che passa le sue parole vince sempre.
  *
  * F8.36 (E-14 di Pampa Archive): anche le operazioni sui file, per un'app che mostra la sua coda con [toLiveUpdate]. Il
  * nome dell'operazione va davanti ai numeri («Estrazione · 3 di 12 file · 50,4 MB di 120 MB · ancora 17 s»), l'esito la
@@ -93,6 +97,15 @@ data class TransferNotificationPhrases(
     operationOf(item)?.let { operationOutcome(item.title, it.failed) } ?: failedOne(item.title)
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ TransferNotificationPhrases() }, { english() })
+
+    /**
+     * F8.53 · Le parole di una lingua: `TransferNotificationPhrases()` in italiano, [english] in inglese. Di serie le notifiche
+     * usano quelle della lingua del telefono. (Non è il campo [of], la preposizione «di».)
+     */
+    @JvmStatic
+    fun of(language: FluidLanguage): TransferNotificationPhrases = ByLanguage.of(language)
+
     /** Le parole inglesi per i trasferimenti e le operazioni sui file. */
     fun english(): TransferNotificationPhrases = TransferNotificationPhrases(
       title = "Transfers",

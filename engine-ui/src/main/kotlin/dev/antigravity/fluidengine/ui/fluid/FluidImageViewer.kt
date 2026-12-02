@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.viewer.LocalViewerPage
 import dev.antigravity.fluidengine.ui.fluid.viewer.rememberViewerPage
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -382,7 +384,11 @@ private fun rememberImageViewerTitle(): (page: Int, pageCount: Int) -> String? {
   return remember(counter) { { page: Int, count: Int -> if (count > 1) counter(page + 1, count) else null } }
 }
 
-/** Le parole del visualizzatore, in italiano di serie. */
+/**
+ * Le parole del visualizzatore. **F8.53 · Di serie seguono la lingua del telefono** (i componenti le leggono da
+ * `FluidLabels.viewer.imageViewer` in scope): italiano se e' italiano, altrimenti inglese. `FluidImageViewerStrings()`
+ * resta l'italiano, [english] l'inglese, [of] quelle di una lingua.
+ */
 @Immutable
 data class FluidImageViewerStrings(
   val zoomIn: String = "Ingrandisci",
@@ -390,6 +396,12 @@ data class FluidImageViewerStrings(
   val zoomState: (percent: Int) -> String = { "Zoom $it%" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidImageViewerStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidImageViewerStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidImageViewerStrings = ByLanguage.of(language)
+
     /** F8.49 (E-34) · Le stesse parole in inglese. */
     fun english(): FluidImageViewerStrings = FluidImageViewerStrings(
       zoomIn = "Zoom in", zoomOut = "Zoom out", zoomState = { "Zoom $it%" },

@@ -185,11 +185,15 @@ object FluidModelText {
     }
   }
 
-  /** Dollari per milione di token: "—" se sconosciuto, "0 $" se gratis, "<0,01 $" sotto il centesimo. */
+  /**
+   * Dollari per milione di token: "—" se sconosciuto, "0 $" se gratis, "<0,01 $" sotto il centesimo. I decimali con
+   * [locale] (F8.53: anche sotto il centesimo, prima sempre con la virgola); i componenti passano `fluidFormatLocale()`,
+   * di serie e' quella del processo.
+   */
   fun priceLabel(perM: Double?, locale: Locale = Locale.getDefault()): String = when {
     perM == null -> "—"
     perM == 0.0 -> "0 $"
-    perM < 0.01 -> "<0,01 $"
+    perM < 0.01 -> "<" + String.format(locale, "%.2f $", 0.01)
     else -> String.format(locale, "%.2f $", perM)
   }
 }

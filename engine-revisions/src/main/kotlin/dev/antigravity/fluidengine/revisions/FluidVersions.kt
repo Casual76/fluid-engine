@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.revisions
 
+import android.icu.text.DateTimePatternGenerator
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.text.FluidTextDiff
 import java.time.Instant
 import java.time.LocalDate
@@ -232,25 +234,44 @@ private fun clip(text: String, changed: List<IntRange>, maxChars: Int, compared:
 }
 
 /**
- * L'ora di una versione come la dice il foglio: «Oggi, 14:32», «Ieri, 9:10», «21 nov, 18:05», «21 nov 2025, 18:05».
- * Pura, con il giorno di oggi dato ([today]).
+ * L'ora di una versione come la dice il foglio: «Oggi, 14:32», «Ieri, 9:10», «21 nov, 18:05», «21 nov 2025, 18:05»; in
+ * inglese americano «Yesterday, 9:10 AM», «Nov 21, 6:05 PM», «Nov 21, 2025, 6:05 PM». Pura, con il giorno di oggi dato
+ * ([today]).
+ *
+ * F8.53: i formati seguono [locale] (i pattern di ICU per «jmm», «dMMM» e «dMMMy»; l'ora con la lunghezza chiesta, così in
+ * italiano resta «9:10» e non «09:10»); in italiano escono come prima. Di serie le parole sono quelle della lingua di
+ * [locale].
  */
 fun fluidVersionTime(
   millis: Long,
   zone: ZoneId,
   locale: Locale,
   today: LocalDate,
-  labels: FluidVersionLabels = FluidVersionLabels(),
+  labels: FluidVersionLabels = FluidVersionLabels.of(FluidLanguage.of(locale)),
 ): String {
   val at = Instant.ofEpochMilli(millis).atZone(zone)
-  val time = DateTimeFormatter.ofPattern("H:mm", locale).format(at)
+  val time = versionFormatter(locale, "jmm", "H:mm").format(at)
   val day = at.toLocalDate()
   return when (day) {
     today -> labels.today(time)
     today.minusDays(1) -> labels.yesterday(time)
     else -> {
-      val pattern = if (day.year == today.year) "d MMM" else "d MMM yyyy"
-      labels.onDay(DateTimeFormatter.ofPattern(pattern, locale).format(at).replace(".", ""), time)
+      val formatter = if (day.year == today.year) versionFormatter(locale, "dMMM", "d MMM")
+        else versionFormatter(locale, "dMMMy", "d MMM yyyy")
+      labels.onDay(formatter.format(at).replace(".", ""), time)
     }
   }
 }
+
+/**
+ * F8.53 · Il formato di [skeleton] nella Locale, dal generatore di pattern di ICU di Android: in italiano «H:mm»,
+ * «d MMM», «d MMM y», gli stessi pattern fissi di prima (provati con ICU4J 77.1 il 1/12/2026, in it-IT, it e it-CH); in
+ * inglese americano «h:mm a», «MMM d», «MMM d, y»; in inglese britannico «H:mm», «d MMM», «d MMM y». L'ora tiene la
+ * lunghezza dello scheletro (`MATCH_HOUR_FIELD_LENGTH`): senza, l'italiano diventerebbe «HH:mm». Dove ICU non c'è (le
+ * prove sulla JVM) o il pattern non si legge, il pattern fisso [fallback].
+ */
+private fun versionFormatter(locale: Locale, skeleton: String, fallback: String): DateTimeFormatter = runCatching {
+  val pattern = DateTimePatternGenerator.getInstance(locale)
+    .getBestPattern(skeleton, DateTimePatternGenerator.MATCH_HOUR_FIELD_LENGTH)
+  DateTimeFormatter.ofPattern(pattern, locale)
+}.getOrElse { DateTimeFormatter.ofPattern(fallback, locale) }

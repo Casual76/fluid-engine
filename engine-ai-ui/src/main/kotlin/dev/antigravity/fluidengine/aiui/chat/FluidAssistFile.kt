@@ -26,7 +26,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.aiui.R
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
@@ -36,6 +39,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Info
 import dev.antigravity.fluidengine.ui.fluid.icons.SwapHoriz
 import dev.antigravity.fluidengine.ui.theme.FluidCard
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 // F9.13 · I pezzi di interfaccia del file ad Aria (§ 17 della bozza di F9.13): «Cosa vede Aria», la pillola delle pagine,
@@ -60,7 +64,12 @@ data class FluidAssistFileFacts(
   val keepDays: Int = 30,
 )
 
-/** Le parole dei pezzi del file, in italiano di serie; [english] in inglese. */
+/**
+ * Le parole dei pezzi del file.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAssistFileStrings()` resta l'italiano, [english] l'inglese.
+ */
 data class FluidAssistFileStrings(
   val title: String = "Cosa vede Aria",
   val weightUnknown: String = "peso non noto",
@@ -103,8 +112,20 @@ data class FluidAssistFileStrings(
   val sendAsText: String = "Mandalo come testo",
   val choosePages: String = "Scegli le pagine",
   val openPampai: String = "Apri PampAI",
+  /**
+   * F8.53 · La Locale dei numeri nelle righe, la stessa delle parole: «1,8 MB» e «fino a 120.000 caratteri» in italiano,
+   * «1.8 MB» e «up to 120,000 characters» in [english]. Prima si indovinava dalla frase di [weightUnknown]; un'app
+   * tradotta mette la sua.
+   */
+  val numberLocale: Locale = Locale.ITALIAN,
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidAssistFileStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAssistFileStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAssistFileStrings = ByLanguage.of(language)
+
     fun english(): FluidAssistFileStrings = FluidAssistFileStrings(
       title = "What Aria sees",
       weightUnknown = "size unknown",
@@ -142,19 +163,23 @@ data class FluidAssistFileStrings(
       sendAsText = "Send it as text",
       choosePages = "Choose the pages",
       openPampai = "Open PampAI",
+      numberLocale = Locale.ENGLISH,
     )
   }
 }
 
 private fun String.f(vararg args: Any): String = String.format(Locale.ROOT, this, *args)
 
-/** Il peso a parole: «1,8 MB», «300 KB» (un MB e' 1024 × 1024 byte, come le capacita'). */
+/**
+ * Il peso a parole: «1,8 MB», «300 KB» (un MB e' 1024 × 1024 byte, come le capacita'). La virgola dei decimali e' quella
+ * di [FluidAssistFileStrings.numberLocale] (F8.53).
+ */
 internal fun fluidFileWeight(bytes: Long?, strings: FluidAssistFileStrings): String {
   bytes ?: return strings.weightUnknown
-  val en = strings.weightUnknown == FluidAssistFileStrings.english().weightUnknown
+  val decimal = DecimalFormatSymbols.getInstance(strings.numberLocale).decimalSeparator
   fun fmt(v: Double, unit: String): String {
     val r = Math.round(v * 10.0) / 10.0
-    val s = if (r == Math.floor(r)) r.toLong().toString() else r.toString().let { if (en) it else it.replace('.', ',') }
+    val s = if (r == Math.floor(r)) r.toLong().toString() else r.toString().replace('.', decimal)
     return "$s $unit"
   }
   return when {
@@ -164,8 +189,11 @@ internal fun fluidFileWeight(bytes: Long?, strings: FluidAssistFileStrings): Str
   }
 }
 
-/** Le righe di «Cosa vede Aria», nell'ordine del § 7; le stesse che legge TalkBack. */
-fun fluidAssistFileLines(facts: FluidAssistFileFacts, strings: FluidAssistFileStrings = FluidAssistFileStrings()): List<String> = buildList {
+/**
+ * Le righe di «Cosa vede Aria», nell'ordine del § 7; le stesse che legge TalkBack. Di serie (F8.53) con le parole della
+ * lingua del processo ([FluidLanguage.current]); [FluidAssistFileDisclosure] le passa le sue.
+ */
+fun fluidAssistFileLines(facts: FluidAssistFileFacts, strings: FluidAssistFileStrings = FluidAssistFileStrings.of(FluidLanguage.current)): List<String> = buildList {
   add("${facts.name} · ${fluidFileWeight(facts.sizeBytes, strings)}")
   val form = when {
     facts.original && facts.photo -> strings.readsPhoto
@@ -175,7 +203,7 @@ fun fluidAssistFileLines(facts: FluidAssistFileFacts, strings: FluidAssistFileSt
   }
   val part = listOfNotNull(
     facts.pages?.let { p -> facts.pageCount?.let { strings.pages.f(p.first, p.last, it) } },
-    facts.textChars?.takeIf { !facts.original }?.let { strings.chars.f(String.format(if (strings.weightUnknown == "size unknown") Locale.ENGLISH else Locale.ITALIAN, "%,d", it)) },
+    facts.textChars?.takeIf { !facts.original }?.let { strings.chars.f(String.format(strings.numberLocale, "%,d", it)) },
   )
   add((listOf(form) + part).joinToString(", ") + ".")
   val cost = when (facts.cost) {
@@ -201,7 +229,7 @@ fun fluidAssistFileLines(facts: FluidAssistFileFacts, strings: FluidAssistFileSt
 fun FluidAssistFileDisclosure(
   facts: FluidAssistFileFacts,
   modifier: Modifier = Modifier,
-  strings: FluidAssistFileStrings = FluidAssistFileStrings(),
+  strings: FluidAssistFileStrings = FluidAssistFileStrings.of(fluidLanguage()),
   glass: Boolean = false,
 ) {
   val lines = fluidAssistFileLines(facts, strings)
@@ -229,7 +257,7 @@ fun FluidAssistPagesPill(
   pageCount: Int,
   onChange: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAssistFileStrings = FluidAssistFileStrings(),
+  strings: FluidAssistFileStrings = FluidAssistFileStrings.of(fluidLanguage()),
 ) {
   val description = strings.pagesPillDescription.f(pages.first, pages.last, pageCount)
   Row(
@@ -261,7 +289,7 @@ fun FluidAssistToolsNotice(
   toolsOn: Boolean,
   onToolsChange: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAssistFileStrings = FluidAssistFileStrings(),
+  strings: FluidAssistFileStrings = FluidAssistFileStrings.of(fluidLanguage()),
   glass: Boolean = false,
 ) {
   val text = if (toolsOn) strings.toolsNoticeOn else strings.toolsNoticeOff.f(appName)
@@ -307,7 +335,7 @@ fun FluidAssistFileModelSwitch(
   onSendAsText: (() -> Unit)? = null,
   onChoosePages: (() -> Unit)? = null,
   onOpenPampai: (() -> Unit)? = null,
-  strings: FluidAssistFileStrings = FluidAssistFileStrings(),
+  strings: FluidAssistFileStrings = FluidAssistFileStrings.of(fluidLanguage()),
   glass: Boolean = false,
 ) {
   val named = modelName != null

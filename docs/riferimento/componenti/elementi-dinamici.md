@@ -353,7 +353,7 @@ I campi in coda a `FluidSearchSpec` (F6B.6), tutti con un valore di serie che ri
 (`FluidSearchTrailing`), `showsAtRest`.
 
 **Le parole** (F8.52). Il segnaposto di un preset senza `prompt` e i nomi per TalkBack vengono da
-`FluidLabels.search` (`FluidSearchLabels`): con `FluidLabels.english()` sono in inglese («Search», «Message», «Note»,
+`FluidLabels.search` (`FluidSearchLabels`): di serie nella lingua del telefono (F8.53), in inglese «Search», «Message», «Note»,
 «Ask the assistant», «Find on Page»); un `prompt` dell'app vince. `spec.prompt` di un preset resta la parola italiana per
 chi lo legge: la traduce chi disegna il campo. Fuori da una composizione (`findInText`) le parole si passano:
 `labels = LocalFluidLabels.current.search`.
@@ -505,8 +505,9 @@ FluidScreen(title = "Fermate", search = FluidSearchSpec.search(query, { query = 
 
 I preset (`FluidFilterPresets`): `scopes` (ambiti, esclusivi), `choices` (scelta multipla), `range` e `lastDays`
 (intervalli), `recent`, `nearby`, `popular`, `nearbyAndPopular`. Le parole: `FluidFilterLabels`, che di serie vengono da
-`FluidLabels.filters` (in inglese con `FluidLabels.english()`, F8.52); un `LocalFluidFilterLabels` dato dall'app vince.
-Le etichette di `lastDays` sono `FluidFilterPresets.daysLabel` («1 giorno», «7 giorni»); in inglese
+`FluidLabels.filters` (F8.52; di serie nella lingua del telefono, F8.53); un `LocalFluidFilterLabels` dato dall'app vince.
+Le etichette di `lastDays` (F8.53: di serie nella lingua del processo, col nome `FluidFilterLabels.period` e la voce
+`otherPeriod`) sono `FluidFilterPresets.daysLabel` («1 giorno», «7 giorni»); in inglese
 `dayLabel = FluidFilterPresets::englishDaysLabel` («1 day», «7 days»). Prima di F8.35c con 1 diceva «1 giorni».
 
 **Le scelte di Alessio.** La fila che diventa menu è un **comportamento di serie** dei filtri, non un componente: quando

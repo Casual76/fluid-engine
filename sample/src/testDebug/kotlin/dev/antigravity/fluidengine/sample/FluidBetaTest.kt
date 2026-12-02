@@ -65,6 +65,7 @@ private class BetaHaptics : FluidHaptics {
   }
 }
 
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 /**
  * La beta della 3.0 nella galleria vera: la pagina "Da provare" elenca le voci e ogni collegamento
  * apre la sua demo, le demo si raggiungono con due tocchi dal lancio, e il registro aptico della
@@ -75,7 +76,7 @@ private class BetaHaptics : FluidHaptics {
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h800dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h800dp-xhdpi")
 class FluidBetaGalleryTest {
 
   @get:Rule

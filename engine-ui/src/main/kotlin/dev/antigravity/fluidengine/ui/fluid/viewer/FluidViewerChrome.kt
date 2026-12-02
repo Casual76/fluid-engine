@@ -217,7 +217,7 @@ internal fun BoxScope.ViewerChrome(
   LaunchedEffect(visible, policy) {
     val target = if (visible) 0f else 1f
     if (policy.reducedMotion) progress.snapTo(target) else progress.animateTo(target, tween(
-      ViewerChromeMotion.duration(!visible, abs(target - progress.value), policy.durationScale), easing = LinearEasing,
+      ViewerChromeMotion.duration(!visible, abs(target - progress.value), policy.specScale), easing = LinearEasing,
     ))
   }
   val space = LocalSharedPage.current
@@ -231,10 +231,10 @@ internal fun BoxScope.ViewerChrome(
     snapshotFlow { host.upper == space.page && host.isMoving && host.opening }.collectLatest { entering ->
       if (entering) {
         arrival.snapTo(1f)
-        arrival.animateTo(0f, tween(ViewerChromeMotion.duration(false, 1f, policy.durationScale), easing = LinearEasing))
+        arrival.animateTo(0f, tween(ViewerChromeMotion.duration(false, 1f, policy.specScale), easing = LinearEasing))
       } else if (arrival.value > 0f) {
         // The spring can finish before V5 has brought the bars into focus.
-        arrival.animateTo(0f, tween(ViewerChromeMotion.duration(false, arrival.value, policy.durationScale),
+        arrival.animateTo(0f, tween(ViewerChromeMotion.duration(false, arrival.value, policy.specScale),
           easing = LinearEasing))
       }
     }

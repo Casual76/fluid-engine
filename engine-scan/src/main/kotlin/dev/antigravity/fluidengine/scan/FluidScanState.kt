@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -460,11 +462,16 @@ class FluidScanState internal constructor(
   }
 
   /**
-   * «Scansione 25 nov 2026, 14.32»: la data nella lingua del telefono, la parola in italiano come le altre parole di serie
-   * ([FluidScanStrings]). Un'app in un'altra lingua passa il suo nome con [FluidScanOptions.title] (R3).
+   * «Scansione 25 nov 2026, 14.32»: la parola e la data nella lingua delle parole di serie ([FluidScanStrings]; F8.53:
+   * quella delle risorse dell'app, «Scan Nov 25, 2026, 2.32 PM» in inglese), la data nella Locale del telefono se è della
+   * stessa lingua. Un'app in un'altra lingua passa il suo nome con [FluidScanOptions.title] (R3).
    */
-  fun defaultTitle(): String =
-    "Scansione " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date()).replace(':', '.')
+  fun defaultTitle(): String {
+    val language = FluidLanguage.of(context)
+    val locale = language.formatLocale(Locale.getDefault())
+    return language.pick("Scansione ", "Scan ") +
+      DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date()).replace(':', '.')
+  }
 
   internal companion object {
     private val PdfTemporaryName = Regex("""\.fluid-scan-\d+\.pdf\.tmp""")

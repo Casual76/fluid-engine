@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -47,7 +48,10 @@ fun FluidAssistantHalo(
   height: Dp = 132.dp,
   colours: FluidHaloColours = FluidHaloColours.fromTheme(),
 ) {
-  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  val motion = LocalFluidMotionPolicy.current
+  val reducedMotion = motion.reducedMotion
+  // F8.48 (M-55): il giro dell'aureola segue la scala delle animazioni (a 0,5 va al doppio).
+  val timeScale by rememberUpdatedState(motion.durationScale.takeIf { it > 0f } ?: 1f)
   val visible = mood != FluidHaloMood.HIDDEN
   val presence by animateFloatAsState(
     targetValue = if (visible) 1f else 0f,
@@ -85,7 +89,7 @@ fun FluidAssistantHalo(
     var last = 0L
     while (true) {
       withFrameNanos { now ->
-        if (last != 0L) time += (now - last) / 1_000_000_000f * speed
+        if (last != 0L) time += (now - last) / 1_000_000_000f * speed / timeScale
         last = now
       }
     }

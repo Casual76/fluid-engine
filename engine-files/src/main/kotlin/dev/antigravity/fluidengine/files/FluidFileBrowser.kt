@@ -39,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -60,6 +59,8 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import dev.antigravity.fluidengine.foundation.FluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidFastScroller
@@ -79,6 +80,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonList
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonTile
 import dev.antigravity.fluidengine.ui.fluid.fluidFileGlyph
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenWith
@@ -132,8 +135,9 @@ import java.time.Instant
 import java.util.Locale
 
 /**
- * Le parole dello sfoglia-file (F8.18), in italiano di serie: un'app in un'altra lingua passa le sue. I numeri sono già
- * formattati da chi chiama.
+ * Le parole dello sfoglia-file (F8.18). Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano,
+ * altrimenti inglese ([of]). `FluidFileBrowserStrings()` resta l'italiano, [english] l'inglese; un'app in un'altra
+ * lingua passa le sue. I numeri sono già formattati da chi chiama.
  */
 @Immutable
 data class FluidFileBrowserStrings(
@@ -214,7 +218,83 @@ data class FluidFileBrowserStrings(
       else -> "File"
     }
   },
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidFileBrowserStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidFileBrowserStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidFileBrowserStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese, come File di iOS in inglese. */
+    fun english(): FluidFileBrowserStrings = FluidFileBrowserStrings(
+      browse = "Browse",
+      recents = "Recents",
+      locations = "Locations",
+      addLocation = "Add a location…",
+      addLocationDetail = "A folder on the phone or in an app, like Drive",
+      removeLocation = "Remove from locations",
+      locationsFootnote = "The folders you add stay here. Touch and hold a folder to remove it: " +
+        "the files stay where they are.",
+      phone = "On this phone",
+      downloads = "Downloads",
+      media = "Photos and videos",
+      folder = "Folder",
+      more = "More",
+      select = "Select",
+      icons = "Icons",
+      list = "List",
+      name = "Name",
+      kind = "Kind",
+      date = "Date",
+      size = "Size",
+      ascendingName = "A to Z",
+      descendingName = "Z to A",
+      newestFirst = "Newest first",
+      oldestFirst = "Oldest first",
+      largestFirst = "Largest first",
+      smallestFirst = "Smallest first",
+      searchIn = { "Search" },
+      items = { if (it == 1) "1 item" else "$it items" },
+      loading = "Loading",
+      unread = { if (it == 1) "1 item couldn't be read" else "$it items couldn't be read" },
+      failedTitle = "Can't read the folder",
+      failedDetail = "The location isn't responding, or the permission is gone.",
+      retry = "Try again",
+      emptyTitle = "Empty folder",
+      emptyDetail = "Nothing here yet.",
+      noResults = { "No results for “$it”" },
+      noResultsDetail = "Try a different word.",
+      noRecentsTitle = "Nothing yet",
+      noRecentsDetail = "Files you open show up here, most recent first.",
+      open = "Open",
+      share = "Share",
+      noOtherAppToShare = "No other app can receive these files",
+      scrubber = "Scroll the folder",
+      infoFile = "File",
+      infoKind = "Kind",
+      infoSize = "Size",
+      infoModified = "Modified",
+      infoWhere = "Where",
+      infoDetails = "Details",
+      kindName = { kind ->
+        when (kind) {
+          FluidFileKind.Image -> "Image"
+          FluidFileKind.Video -> "Video"
+          FluidFileKind.Audio -> "Audio"
+          FluidFileKind.Pdf -> "PDF"
+          FluidFileKind.Document -> "Document"
+          FluidFileKind.Spreadsheet -> "Spreadsheet"
+          FluidFileKind.Presentation -> "Presentation"
+          FluidFileKind.Archive -> "Archive"
+          FluidFileKind.Text -> "Text"
+          FluidFileKind.Executable -> "Executable"
+          else -> "File"
+        }
+      },
+    )
+  }
+}
 
 /**
  * Lo stato dello sfoglia-file: come si mostrano le cartelle ([layout]) e in che ordine ([sort]), uguali per tutte come
@@ -329,6 +409,8 @@ object FluidFileBrowserTags {
   const val Unread = "fluid-files:non-letti"
   /** F8.56 (E-38): l'icona del tipo che sta al posto della miniatura che non c'è, in una tessera o in una riga. */
   fun typeIcon(id: String) = "fluid-files:icona:$id"
+  /** F8.62 (E-48): il posto del tasto del menu a fine riga ([FluidFileRow] con `menuButton`). */
+  fun itemMenu(id: String) = "fluid-files:menu:$id"
 }
 
 /**
@@ -384,7 +466,7 @@ fun FluidFileBrowser(
   openWith: ((FluidViewerFile) -> Unit)? = null,
   share: ((List<FluidFileItem>) -> Unit)? = null,
   media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   addLocationHint: Uri? = FluidFileLocations.PhoneHint,
 ) {
   val context = LocalContext.current
@@ -591,7 +673,7 @@ private fun FolderPage(
   var selecting by rememberSaveable { mutableStateOf(false) }
   val items = folder.items
   val chosen = { items.filter { selection.isSelected(it.id) && !it.isFolder } }
-  val locale = LocalConfiguration.current.locales[0]
+  val locale = fluidFormatLocale()
   val grid = state.layout == FluidFileLayout.Grid
   val recents = folder.source.id == FluidFileRecents.SourceId
   BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -756,12 +838,17 @@ private fun GridSkeleton(columns: Int) {
 }
 
 /** Il nome per TalkBack di un elemento: nome, tipo, data e dimensione (o quanti elementi ha una cartella). */
-private fun describe(item: FluidFileItem, strings: FluidFileBrowserStrings, locale: Locale): String = listOfNotNull(
-  item.name,
-  if (item.isFolder) strings.folder else strings.kindName(item.kind),
-  item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) },
-  if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) },
-).joinToString(", ")
+private fun describe(item: FluidFileItem, strings: FluidFileBrowserStrings, locale: Locale, facts: String? = null): String =
+  listOfNotNull(
+    item.name,
+    if (item.isFolder) strings.folder else strings.kindName(item.kind),
+  ).plus(
+    // F8.62 (E-49): con un sottotitolo dell'app TalkBack dice quello, come lo si legge sotto il nome.
+    if (facts != null) listOfNotNull(facts.takeIf { it.isNotBlank() }) else listOfNotNull(
+      item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) },
+      if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) },
+    ),
+  ).joinToString(", ")
 
 /** La chiave del viaggio d'oro di un file: sorgente, cartella, file. */
 private fun thumbnailKey(folder: FluidFileFolderState, item: FluidFileItem): String =
@@ -881,13 +968,13 @@ fun FluidFileTile(
   selected: Boolean = false,
   thumbnail: FluidViewerThumbnail? = null,
   thumbnailSizePx: Int = 0,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   onLongClick: (() -> Unit)? = null,
   selectable: Boolean = !item.isFolder,
   menuButton: (@Composable () -> Unit)? = null,
   onClick: () -> Unit,
 ) {
-  val locale = LocalConfiguration.current.locales[0]
+  val locale = fluidFormatLocale()
   val sizePx = if (thumbnailSizePx > 0) thumbnailSizePx
     else with(LocalDensity.current) { FluidFileBrowserDefaults.GridCellWidth.roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Small)
@@ -931,8 +1018,9 @@ fun FluidFileTile(
 
 /**
  * **La riga di un file o di una cartella** nella vista «Elenco» dello sfoglia-file (F8.43, E-23: prima privata): una
- * `FluidListRow` con la miniatura da 44 dp (o [FluidFileFolderGlyph]), il nome su due righe, «data · dimensione» sotto,
- * la freccia per una cartella; dove la miniatura non c'è, l'icona del tipo (F8.56). Va dentro un `FluidListGroup`, come
+ * `FluidListRow` con la miniatura da 44 dp (o [FluidFileFolderGlyph]), il nome su due righe, «data · dimensione» sotto
+ * (o il sottotitolo dell'app, F8.62), la freccia per una cartella; dove la miniatura non c'è, l'icona del tipo (F8.56); a
+ * fine riga, se c'è, il posto del tasto del menu (F8.62). Va dentro un `FluidListGroup`, come
  * ogni riga. TalkBack e il tag delle prove come [FluidFileTile].
  *
  * ```
@@ -953,6 +1041,17 @@ fun FluidFileTile(
  *   sfoglia-file; vero anche per una cartella (F8.56, E-37).
  * @param customActions le azioni di TalkBack **sulla riga** (F8.56, E-37), ognuna col suo nome («Seleziona», «Altre
  *   azioni»): quelle di `FluidListRow`.
+ * @param subtitle **il sottotitolo dell'app** (F8.62, E-49 di Pampa Archive), al posto di «data · dimensione»: per
+ *   «Recenti», «Download › Lavoro · 1 dic 2026». TalkBack dice nome, tipo e questo sottotitolo. null, di serie: «data ·
+ *   dimensione», come prima.
+ * @param disclosure **la freccia** a fine riga (F8.62, E-48 di Pampa Archive). Di serie c'è sulle cartelle, anche
+ *   quando accanto c'è [menuButton]: «›» dice che la riga si apre, «⌄» che ha un menu. `false` la toglie (la riga
+ *   dell'archivio prima di F8.62). In selezione non c'è mai.
+ * @param menuButton **il posto del tasto del menu dell'elemento** a fine riga (F8.62, E-48), dopo la freccia: un
+ *   quadrato di 48 dp che il contenuto riempie, come in [FluidFileTile]; la grafica, più piccola, va centrata dentro. Il
+ *   suo tocco è suo: non apre l'elemento e non fa la pressione lunga. Per TalkBack, o il tasto dà il suo nome, o lo si
+ *   toglie (`clearAndSetSemantics {}`) e il menu va fra le [customActions] della riga. In selezione non c'è (la riga
+ *   prende tutta la larghezza). null, di serie: niente, e la riga è com'era.
  */
 @Composable
 fun FluidFileRow(
@@ -962,23 +1061,66 @@ fun FluidFileRow(
   selected: Boolean = false,
   thumbnail: FluidViewerThumbnail? = null,
   thumbnailSizePx: Int = 0,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   contextActions: (() -> List<FluidContextAction>)? = null,
   onLongClick: (() -> Unit)? = null,
   selectable: Boolean = !item.isFolder,
   customActions: List<CustomAccessibilityAction> = emptyList(),
+  subtitle: String? = null,
+  disclosure: Boolean = item.isFolder,
+  menuButton: (@Composable () -> Unit)? = null,
   onClick: () -> Unit,
 ) {
-  val locale = LocalConfiguration.current.locales[0]
+  if (menuButton == null) {
+    FileRowContent(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions, onLongClick,
+      selectable, customActions, subtitle, disclosure, onClick)
+    return
+  }
+  // F8.62 (E-48): il tasto sta accanto alla riga, non dentro: il suo tocco non è quello della riga, e la riga resta un
+  // nodo solo per TalkBack. La struttura non cambia entrando in selezione: sparisce solo il tasto.
+  Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Box(Modifier.weight(1f)) {
+      FileRowContent(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions, onLongClick,
+        selectable, customActions, subtitle, disclosure, onClick)
+    }
+    if (!selecting) {
+      Box(Modifier.testTag(FluidFileBrowserTags.itemMenu(item.id)).size(MenuButtonTarget), propagateMinConstraints = true) {
+        menuButton()
+      }
+    }
+  }
+}
+
+@Composable
+private fun FileRowContent(
+  item: FluidFileItem,
+  modifier: Modifier,
+  selecting: Boolean,
+  selected: Boolean,
+  thumbnail: FluidViewerThumbnail?,
+  thumbnailSizePx: Int,
+  strings: FluidFileBrowserStrings,
+  contextActions: (() -> List<FluidContextAction>)?,
+  onLongClick: (() -> Unit)?,
+  selectable: Boolean,
+  customActions: List<CustomAccessibilityAction>,
+  subtitle: String?,
+  disclosure: Boolean,
+  onClick: () -> Unit,
+) {
+  val locale = fluidFormatLocale()
   val sizePx = if (thumbnailSizePx > 0) thumbnailSizePx
     else with(LocalDensity.current) { (FluidFileBrowserDefaults.RowThumbnail * 2).roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Small)
-  val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
-  val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
-  val description = describe(item, strings, locale)
+  val facts = subtitle ?: run {
+    val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
+    val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
+    listOfNotNull(date, size).joinToString(" · ")
+  }
+  val description = describe(item, strings, locale, subtitle)
   FluidListRow(
     title = item.name,
-    subtitle = listOfNotNull(date, size).joinToString(" · "),
+    subtitle = facts,
     modifier = modifier.testTag(FluidFileBrowserTags.item(item.id)).semantics {
       contentDescription = description
       if (selecting && selectable) this.selected = selected
@@ -998,7 +1140,7 @@ fun FluidFileRow(
         ItemThumbnail(item, sizePx, thumb)
       }
     },
-    disclosure = item.isFolder && !selecting,
+    disclosure = disclosure && !selecting,
     contextActions = contextActions,
     onClick = onClick,
     onLongClick = onLongClick,
@@ -1016,7 +1158,7 @@ fun FluidFileRow(
 @Composable
 fun FluidFileLoadMoreRow(
   folder: FluidFileFolderState,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   modifier: Modifier = Modifier,
 ) {
   // E-21: legato alle pagine arrivate e non agli elementi. Una pagina di soli elementi già visti (un inventario riletto
@@ -1038,7 +1180,7 @@ fun FluidFileLoadMoreRow(
 @Composable
 fun FluidFileUnreadNote(
   unread: FluidFileUnread,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(fluidLanguage()),
   modifier: Modifier = Modifier,
 ) {
   val text = listOfNotNull(strings.unread(unread.count), unread.reason?.takeIf { it.isNotBlank() }).joinToString(" · ")
@@ -1063,7 +1205,7 @@ private fun FileViewerPage(
   val files = remember(items) { items.mapNotNull { it.viewerFile() } }
   val opened = rememberFluidViewerFiles(files, openWith = openWith, share = share, media = media)
   val resume = rememberFluidViewerResume(opened)
-  val locale = LocalConfiguration.current.locales[0]
+  val locale = fluidFormatLocale()
   // Un file che il visore non riesce più a leggere esce dai recenti (la ripresa toglie da sé la sua posizione).
   val currentUnreadable by rememberUpdatedState(onUnreadable)
   LaunchedEffect(opened) {
@@ -1101,12 +1243,14 @@ private fun FileViewerPage(
  * ```
  *
  * @param where dove sta l'elemento, già nelle parole dell'app («Su questo telefono › Download»); null: la riga non c'è.
+ * @param strings e [locale]: di serie (F8.53) le parole e la Locale della lingua del processo; da un composable si
+ *   passano quelle della pagina (`FluidFileBrowserStrings.of(fluidLanguage())`, `fluidFormatLocale()`).
  */
 fun fluidFileItemInfo(
   item: FluidFileItem,
   where: String?,
-  strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
-  locale: Locale = Locale.getDefault(),
+  strings: FluidFileBrowserStrings = FluidFileBrowserStrings.of(FluidLanguage.current),
+  locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
   document: FluidViewerDocument? = null,
 ): FluidViewerInfo {
   val kind = if (item.isFolder) strings.folder else strings.kindName(item.kind)
@@ -1152,7 +1296,9 @@ internal fun shareItems(
   context: Context,
   items: List<FluidFileItem>,
   title: String? = null,
-  onNoOtherApp: () -> Unit = { FluidOpenWith.showNoOtherApp(context, FluidFileBrowserStrings().noOtherAppToShare) },
+  onNoOtherApp: () -> Unit = {
+    FluidOpenWith.showNoOtherApp(context, FluidFileBrowserStrings.of(FluidLanguage.of(context)).noOtherAppToShare)
+  },
 ): FluidOpenResult {
   val shared = items.mapNotNull { item -> item.uri?.takeIf { it.scheme == "content" }?.let { item to it } }
   if (shared.isEmpty()) return FluidOpenResult.Failed
@@ -1160,7 +1306,8 @@ internal fun shareItems(
     val (file, uri) = shared.first()
     FluidShareItem.file(uri, file.name, file.mimeType ?: "*/*", sizeBytes = file.sizeBytes)
   } else {
-    FluidShareItem.files(shared.map { it.second }, title ?: "${shared.size} file", "*/*")
+    FluidShareItem.files(shared.map { it.second },
+      title ?: FluidLanguage.of(context).pick("${shared.size} file", "${shared.size} files"), "*/*")
   }
   if (FluidOpenWith.otherApps(context, FluidShareIntents.send(item)).isEmpty()) {
     onNoOtherApp()

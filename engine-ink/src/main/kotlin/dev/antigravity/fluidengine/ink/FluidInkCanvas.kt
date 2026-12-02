@@ -90,6 +90,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
@@ -151,7 +152,7 @@ fun FluidInkCanvas(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState? = null,
   contentPadding: PaddingValues = PaddingValues(0.dp),
-  labels: FluidInkLabels = FluidInkLabels(),
+  labels: FluidInkLabels = FluidInkLabels.of(fluidLanguage()),
   selectionActions: Boolean = true,
 ) {
   val density = LocalDensity.current

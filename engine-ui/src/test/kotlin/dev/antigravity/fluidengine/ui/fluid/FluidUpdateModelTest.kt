@@ -85,26 +85,29 @@ class FluidUpdateModelTest {
   private val day = 24 * hour
   private val now = 1_000_000_000_000L
 
+  /** F8.53 · Le parole di serie seguono la lingua della JVM: le prove leggono l'italiano, quindi lo passano. */
+  private val italian = FluidUpdateStrings()
+
   @Test
   fun `a check that never happened says so`() {
-    assertEquals("Mai controllato", FluidUpdate.lastCheckLabel(null, now))
-    assertEquals("Mai controllato", FluidUpdate.lastCheckLabel(0L, now))
+    assertEquals("Mai controllato", FluidUpdate.lastCheckLabel(null, now, italian))
+    assertEquals("Mai controllato", FluidUpdate.lastCheckLabel(0L, now, italian))
   }
 
   @Test
   fun `a recent check is now, then minutes, hours and days`() {
-    assertEquals("Controllato adesso", FluidUpdate.lastCheckLabel(now - 30_000L, now))
-    assertEquals("Controllato 1 minuto fa", FluidUpdate.lastCheckLabel(now - minute, now))
-    assertEquals("Controllato 5 minuti fa", FluidUpdate.lastCheckLabel(now - 5 * minute, now))
-    assertEquals("Controllato 1 ora fa", FluidUpdate.lastCheckLabel(now - 90 * minute, now))
-    assertEquals("Controllato 5 ore fa", FluidUpdate.lastCheckLabel(now - 5 * hour, now))
-    assertEquals("Controllato ieri", FluidUpdate.lastCheckLabel(now - 30 * hour, now))
-    assertEquals("Controllato 3 giorni fa", FluidUpdate.lastCheckLabel(now - 3 * day, now))
+    assertEquals("Controllato adesso", FluidUpdate.lastCheckLabel(now - 30_000L, now, italian))
+    assertEquals("Controllato 1 minuto fa", FluidUpdate.lastCheckLabel(now - minute, now, italian))
+    assertEquals("Controllato 5 minuti fa", FluidUpdate.lastCheckLabel(now - 5 * minute, now, italian))
+    assertEquals("Controllato 1 ora fa", FluidUpdate.lastCheckLabel(now - 90 * minute, now, italian))
+    assertEquals("Controllato 5 ore fa", FluidUpdate.lastCheckLabel(now - 5 * hour, now, italian))
+    assertEquals("Controllato ieri", FluidUpdate.lastCheckLabel(now - 30 * hour, now, italian))
+    assertEquals("Controllato 3 giorni fa", FluidUpdate.lastCheckLabel(now - 3 * day, now, italian))
   }
 
   @Test
   fun `a check dated in the future is now, not minus some minutes`() {
-    assertEquals("Controllato adesso", FluidUpdate.lastCheckLabel(now + 10 * minute, now))
+    assertEquals("Controllato adesso", FluidUpdate.lastCheckLabel(now + 10 * minute, now, italian))
   }
 
   @Test
@@ -209,26 +212,26 @@ class FluidUpdateModelTest {
   @Test
   fun `a download says how much and how far, and without a size only how far`() {
     val withSize = FluidUpdateUiState.Downloading(release, 0.5f, downloadedBytes = 6L * 1024 * 1024, totalBytes = 12L * 1024 * 1024)
-    assertEquals("Scaricati 6,0 MB di 12,0 MB · 50%", FluidUpdate.progressText(withSize, locale = it))
+    assertEquals("Scaricati 6,0 MB di 12,0 MB · 50%", FluidUpdate.progressText(withSize, italian, locale = it))
     val unknown = FluidUpdateUiState.Downloading(release, progress = null)
-    assertEquals("Download in corso…", FluidUpdate.progressText(unknown, locale = it))
+    assertEquals("Download in corso…", FluidUpdate.progressText(unknown, italian, locale = it))
   }
 
   @Test
   fun `a waiting step uses the installer's words or its own`() {
-    assertEquals("Controllo la firma", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Verifying, "Controllo la firma")))
-    assertEquals("Verifica del file…", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Verifying)))
-    assertEquals("Installazione…", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Installing)))
+    assertEquals("Controllo la firma", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Verifying, "Controllo la firma"), italian))
+    assertEquals("Verifica del file…", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Verifying), italian))
+    assertEquals("Installazione…", FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.Installing), italian))
     assertEquals(
       "Conferma l'installazione nella finestra di Android.",
-      FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.AwaitingUser)),
+      FluidUpdate.progressText(FluidUpdateUiState.Working(release, FluidUpdateStage.AwaitingUser), italian),
     )
   }
 
   @Test
   fun `a failure with no message still says something`() {
-    assertEquals("Disco pieno", FluidUpdate.progressText(FluidUpdateUiState.Failed(release, "Disco pieno")))
-    assertEquals("Aggiornamento non riuscito", FluidUpdate.progressText(FluidUpdateUiState.Failed(release, "")))
+    assertEquals("Disco pieno", FluidUpdate.progressText(FluidUpdateUiState.Failed(release, "Disco pieno"), italian))
+    assertEquals("Aggiornamento non riuscito", FluidUpdate.progressText(FluidUpdateUiState.Failed(release, ""), italian))
   }
 
   @Test

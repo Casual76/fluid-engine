@@ -50,9 +50,10 @@ import org.robolectric.util.ReflectionHelpers
  * Si conta dalla diagnostica dell'engine (`piece.detach`), come in `GlassNodeCountTest`; il piano vero
  * (`forceShaderVerdictsForTesting(accept = true)`), senza disegno, nella scena vera «Posta».
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1205dp-h753dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w1205dp-h753dp-xhdpi")
 class FluidActivityBarStaysTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

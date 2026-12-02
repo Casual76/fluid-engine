@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.notify
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+
 // F8.19 · `notifiche-di-sistema`: una notifica vera di Android, descritta con dati e non con un builder. Le azioni e le
 // risposte non portano funzioni (una notifica sopravvive al processo dell'app): portano una chiave, e il tocco arriva
 // all'app come [FluidNotifyEvent], al gestore dato in `FluidNotifyConfig.onEvent`.
@@ -24,10 +26,13 @@ class FluidNotifyAction(val label: String, val key: String, val opensApp: Boolea
  * @param label la scritta del tasto («Rispondi»).
  * @param hint il segnaposto del campo («Scrivi ad Alessio»).
  * @param choices le risposte pronte, o vuoto.
+ *
+ * Di serie (F8.53) [label] e [hint] seguono la lingua del processo ([FluidLanguage.current]): «Rispondi» e «Scrivi una
+ * risposta» in italiano, «Reply» e «Write a reply» nelle altre lingue.
  */
 class FluidNotifyReply(
-  val label: String = "Rispondi",
-  val hint: String = "Scrivi una risposta",
+  val label: String = FluidLanguage.current.pick("Rispondi", "Reply"),
+  val hint: String = FluidLanguage.current.pick("Scrivi una risposta", "Write a reply"),
   val choices: List<String> = emptyList(),
 ) {
   override fun equals(other: Any?): Boolean =

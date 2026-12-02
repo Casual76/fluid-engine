@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -75,12 +76,43 @@ data class FluidWidgetSize(
   val dpSize: DpSize get() = DpSize(width, height)
 
   companion object {
-    val Small: FluidWidgetSize = FluidWidgetSize("Piccolo", 158.dp, 158.dp, 2, 2)
-    val Medium: FluidWidgetSize = FluidWidgetSize("Medio", 338.dp, 158.dp, 4, 2)
-    val Large: FluidWidgetSize = FluidWidgetSize("Grande", 338.dp, 354.dp, 4, 4)
+    private val ItalianSizes: List<FluidWidgetSize> by lazy {
+      listOf(
+        FluidWidgetSize("Piccolo", 158.dp, 158.dp, 2, 2),
+        FluidWidgetSize("Medio", 338.dp, 158.dp, 4, 2),
+        FluidWidgetSize("Grande", 338.dp, 354.dp, 4, 4),
+      )
+    }
 
-    /** Le tre taglie di iPhone, nell'ordine della galleria. */
-    val All: List<FluidWidgetSize> = listOf(Small, Medium, Large)
+    private val EnglishSizes: List<FluidWidgetSize> by lazy {
+      listOf(
+        FluidWidgetSize("Small", 158.dp, 158.dp, 2, 2),
+        FluidWidgetSize("Medium", 338.dp, 158.dp, 4, 2),
+        FluidWidgetSize("Large", 338.dp, 354.dp, 4, 4),
+      )
+    }
+
+    /**
+     * F8.53 · Le tre taglie di iPhone, nell'ordine della galleria, coi nomi nella lingua [language]: «Piccolo», «Medio»,
+     * «Grande» in italiano, «Small», «Medium», «Large» in inglese (i nomi della galleria dei widget di iPhone).
+     */
+    @JvmStatic
+    fun all(language: FluidLanguage): List<FluidWidgetSize> = if (language == FluidLanguage.Italian) ItalianSizes else EnglishSizes
+
+    /** La piccola (2×2), col nome nella lingua del processo (F8.53, [FluidLanguage.current]). */
+    val Small: FluidWidgetSize get() = All[0]
+
+    /** La media (4×2), col nome nella lingua del processo. */
+    val Medium: FluidWidgetSize get() = All[1]
+
+    /** La grande (4×4), col nome nella lingua del processo. */
+    val Large: FluidWidgetSize get() = All[2]
+
+    /**
+     * Le tre taglie di iPhone, nell'ordine della galleria. Dalla F8.53 i nomi seguono la lingua del processo
+     * ([FluidLanguage.current]): italiani su un telefono in italiano, inglesi negli altri; [all] per una lingua scelta.
+     */
+    val All: List<FluidWidgetSize> get() = all(FluidLanguage.current)
   }
 }
 
@@ -106,7 +138,7 @@ sealed interface FluidWidgetPreview {
  * @property title il nome del widget («Agenda»).
  * @property description una frase su cosa mostra.
  * @property preview l'anteprima ([FluidWidgetPreview]).
- * @property sizes le taglie, nell'ordine; di serie le tre di iPhone.
+ * @property sizes le taglie, nell'ordine; di serie le tre di iPhone, coi nomi nella lingua del processo (F8.53).
  */
 @Immutable
 data class FluidWidgetEntry(

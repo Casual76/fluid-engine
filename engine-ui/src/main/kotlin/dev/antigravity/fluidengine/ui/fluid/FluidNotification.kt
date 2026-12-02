@@ -86,6 +86,7 @@ import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
@@ -179,6 +180,8 @@ data class FluidNotification(
      * Il tempo di lettura include quello che serve per mostrare l'esito dopo la scadenza.
      * Per «Annulla invio» in un tasto usare invece [FluidUndoCountdown]. Questo preset è per un
      * avviso con testo che l'app sceglie di mostrare.
+     *
+     * F8.53 · [undoLabel] di serie è [FluidLabels.undo] della lingua del telefono: «Annulla» in italiano, «Undo» in inglese.
      */
     fun undo(
       title: String,
@@ -188,7 +191,7 @@ data class FluidNotification(
       group: String? = null,
       id: String = java.util.UUID.randomUUID().toString(),
       message: String = title,
-      undoLabel: String = "Annulla",
+      undoLabel: String = FluidLabels.of(FluidLanguage.current).undo,
     ): FluidNotification {
       val countdown = FluidNotificationCountdown(seconds * 1_000L)
       return FluidNotification(

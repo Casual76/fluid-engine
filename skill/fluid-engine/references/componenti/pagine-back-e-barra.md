@@ -92,6 +92,20 @@ Il rilascio col dito, oltre la soglia, manda al dispatcher di navigationevent lo
 - **sotto la soglia nessun gestore gira**: e' un gesto annullato;
 - un gestore che toglie la pagina da se' (un «salva e chiude») la fa uscire con la pila accorciata una volta sola: la molla riprende da dove era arrivata;
 - un gestore **registrato prima dell'host** (piu' in alto nell'albero, composto prima) sta sotto di lui e il dito toglie la pagina lo stesso;
+- **smontare un `FluidNavHost` non fa cadere l'app** (4.0, F8.67, richiesta M-75 di Pampa Mail). I gestori delle pagine stanno in un
+  ramo del dispatcher dell'host; `NavigationEventDispatcher.dispose` di androidx.navigationevent 1.0.0 cade
+  (`ConcurrentModificationException`) se il ramo si chiude con due o più gestori ancora dentro, e i gestori composti in
+  sotto-composizioni (dentro una `FluidScreen`, un `BoxWithConstraints`, una lista) se ne vanno **dopo** il ramo. Ora il ramo,
+  quando esce di composizione (l'host smontato, il dispatcher di sopra cambiato), si spegne subito e si chiude al giro dopo del
+  filo principale, quando quei gestori se ne sono andati; se uno resta lo stesso, il ramo resta spento e lo scrive nel log
+  (`FluidPages`), senza cadere. L'app non deve più comporre i suoi gestori solo quando servono per evitarlo (resta la regola
+  sull'ordine, sopra);
+- **senza un proprietario del back non cade niente** (4.0, F8.67, K-07.1 della Fluid Keyboard). In un servizio (una tastiera, un
+  overlay) non c'è un'Activity, e `BackHandler` di androidx lancia `IllegalStateException` se non trova né un
+  `NavigationEventDispatcherOwner` né un `OnBackPressedDispatcherOwner`. L'engine usa ovunque **`FluidBackHandler`** e
+  **`FluidPredictiveBackHandler`**: con un proprietario sono quelli di androidx, identici; senza non fanno niente e lo dicono una
+  volta nel log di debug (`FluidBack`). Le app li usano nei loro componenti che possono finire in un servizio. Come dare il back a
+  un servizio: [ricette.md](../ricette.md), «Ospitare l'engine in un servizio»;
 - dopo un gestore che ha consumato il dito, un gesto senza gestore toglie la pagina di nuovo normalmente;
 - una spinta corta e veloce passa dal gestore come una lenta.
 
@@ -368,6 +382,7 @@ Funzioni pure utili a chi scrive un test o una shell: `page()` e `pageReturn()` 
   spinta corta, spinta indietro oltre meta'; la velocita' del dito nella molla; il tasto indietro con corsa monotona; il salto di piu' pagine; il tasto indietro della barra uno e fermo al pixel; il titolo grande che viaggia con la sua pagina; riga che scorre di lato che passa la mano o scorre prima; cursore e segmentato che non portano mai indietro; un gesto che parte sulla barra e' della barra; RTL; animazioni ridotte; la bozza con modifiche che chiede al dito.
 - `FluidPageBackHandlerTest` (12): `BackHandler` e `PredictiveBackHandler` attivi rispondono al dito oltre la soglia, la pagina torna con la molla, sotto soglia non gira, un gestore che toglie la pagina da se', uno spento non cambia niente, uno registrato prima dell'host sta sotto, il back di sistema con e senza gestori.
 - `FluidPageSystemBackTest` (4): col dito fermo dopo un passo indietro la pagina resta sotto il dito; il dito che torna verso il bordo la porta con se' anche quando il sistema azzera il progresso; un annullo vero si riconosce ancora in anticipo; il back di sistema che prende un gesto gia' partito nell'app continua da dove e' la pagina.
+- `F8p67NavHostDisposeTest` (`sample`, Robolectric, F8.67): smontare l'host con due gestori dell'app in sotto-composizioni e la ricerca dichiarata, cambiare il dispatcher di sopra (il back arriva ancora alla pagina) e ricreare l'attività, senza cadere; il difetto di androidx sul dispatcher nudo. `FluidPagesDispatcherTest` (`engine-ui`, puri): il ramo si spegne subito, si chiude dopo i suoi gestori, una volta sola, e non cade con un gestore rimasto o col padre già chiuso. `F8p67NoBackOwnerTest` (`sample`, K-07.1): «Chiedi ad Aria» e il menu che si trasforma si aprono e si chiudono in una finestra senza proprietario del back; `F8p67FluidBackHandlerTest`: con un proprietario `FluidBackHandler` e `FluidPredictiveBackHandler` sono quelli di androidx, senza scrivono una riga di debug e non cadono.
 - `FluidPageStateRestorationTest` (3): lo stato della pagina in cima e di quella coperta sopravvive alla ricreazione dell'Activity (`FluidNavHost` anche a due ricreazioni di fila, `FluidPageHost`).
 - `FluidPeerNavigationTest` (3): le schede non si accumulano nemmeno quando la partenza non c'e' piu'; una figlia si chiude passando a un'altra scheda; la scheda sotto una figlia si ritrova con la sua voce e quella in cima non cambia.
 - `FluidPageFractionTest` (2): `fractionToward` a riposo, in movimento (mai fuori da 0..1) e fermo fra pagine dello stesso lato. `FluidNavHostPageColorTest` (4): `pageColor` di serie, colorato, trasparente, `Unspecified`.

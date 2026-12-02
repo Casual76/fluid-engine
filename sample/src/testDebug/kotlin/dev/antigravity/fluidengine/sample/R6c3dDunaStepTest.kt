@@ -77,9 +77,10 @@ import org.robolectric.annotation.GraphicsMode
  * che entra in ~300 ms ne cambia al più ~4,5); prima cambiava di ~30 nel fotogramma del cambio. La prova della prima
  * lettura tardiva di una sola decisione, a 120 Hz, è `R6c3dFirstReadingTest` (engine-ui).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xhdpi")
 class R6c3dDunaStepTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var nav: NavHostController

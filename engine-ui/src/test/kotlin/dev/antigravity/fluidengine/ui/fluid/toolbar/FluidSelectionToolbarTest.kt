@@ -60,6 +60,13 @@ class FluidSelectionToolbarTest {
   private var selectedAll = 0
   private val noop: () -> Unit = {}
 
+  /**
+   * F8.53 · Le parole di serie della barra e dei preset seguono la lingua della JVM: le prove leggono l'italiano (e le
+   * larghezze finte contano i caratteri), quindi lo passano.
+   */
+  private val italian = FluidSelectionLabels()
+  private val actionWords = FluidSelectionActionLabels()
+
   private fun state(vararg keys: Int) = FluidSelectionState<Int>().apply { keys.forEach(::select) }
 
   /** La pagina in selezione, come la scrive un'app: Mail con le sue azioni. */
@@ -71,7 +78,7 @@ class FluidSelectionToolbarTest {
     selectAll: (() -> Unit)? = { selectedAll++; state.selectAll("query@t0") },
     labels: FluidSelectionLabels = FluidSelectionLabels(),
     actions: FluidToolbarScope.() -> Unit = FluidSelectionActions.mail(onDelete = noop, onArchive = noop, onMove = noop,
-      onMarkRead = noop),
+      onMarkRead = noop, labels = actionWords),
   ): FluidToolbarDeclaration = buildFluidScreenToolbar(onBack) {
     selection(state, count = count, onSelectAll = selectAll, onDone = { done++ }, placement = placement, labels = labels,
       actions = actions)
@@ -79,7 +86,7 @@ class FluidSelectionToolbarTest {
 
   /** La stessa pagina fuori selezione: «Seleziona» e il filtro. */
   private fun browsing(onBack: (() -> Unit)? = noop): FluidToolbarDeclaration = buildFluidScreenToolbar(onBack) {
-    selectButton(onClick = noop)
+    selectButton(onClick = noop, label = italian.select)
     button("filter", FluidIcons.FilterList, "Filtra", onClick = noop)
   }
 
@@ -487,7 +494,7 @@ class FluidSelectionToolbarTest {
     assertFalse(bar.hasBottomBar)
     // Una sola azione e niente «Seleziona tutto»: ci sta accanto a «Fine».
     val one = top(selecting(state(1), placement = FluidSelectionBarPlacement.Top, selectAll = null,
-      actions = FluidSelectionActions.deleteOnly(onDelete = noop)), width = 600f)
+      actions = FluidSelectionActions.deleteOnly(onDelete = noop, label = actionWords.delete)), width = 600f)
     assertTrue(one.visibleIds().containsAll(listOf("delete", FluidSelectionToolbarIds.Count, FluidSelectionToolbarIds.Toggle)))
     assertEquals("«Fine» è il più esterno a destra", FluidSelectionToolbarIds.Toggle,
       one.elements.filter { it.side == FluidToolbarSide.Trailing && !it.inOverflow }.maxBy { it.leftDp }.item.id)
@@ -547,7 +554,7 @@ class FluidSelectionToolbarTest {
     assertTrue("«Elimina» resta", "delete" in narrow.visibleIds())
 
     val gallery = selecting(state(1), actions = FluidSelectionActions.gallery(onShare = noop, onDelete = noop,
-      onFavorite = noop, onAddToAlbum = noop, onHide = noop, onDuplicate = noop))
+      onFavorite = noop, onAddToAlbum = noop, onHide = noop, onDuplicate = noop, labels = actionWords))
     val g = bottom(gallery)
     assertTrue(g.fits)
     assertEquals(setOf("share", "favorite", "album", "delete"), g.visibleIds().filter { it != FluidToolbarOverflowId }.toSet())
@@ -556,14 +563,14 @@ class FluidSelectionToolbarTest {
     assertTrue("tre gruppi con «Altro»", g.groups.size <= 3)
 
     val files = selecting(state(1), actions = FluidSelectionActions.files(onShare = noop, onMove = noop, onDelete = noop,
-      onDuplicate = noop, onCompress = noop))
+      onDuplicate = noop, onCompress = noop, labels = actionWords))
     val f = bottom(files)
     assertTrue(f.fits)
     assertTrue(f.visibleIds().containsAll(listOf("share", "duplicate", "move", "delete")))
     assertTrue(f.overflow.any { it.id == "compress" })
     assertTrue(f.groups.size <= 3)
 
-    val only = selecting(state(1), actions = FluidSelectionActions.deleteOnly(onDelete = noop))
+    val only = selecting(state(1), actions = FluidSelectionActions.deleteOnly(onDelete = noop, label = actionWords.delete))
     assertEquals(listOf("delete"), bottom(only).visibleIds())
     assertTrue(only.buttons.getValue("delete").destructive)
     assertEquals("anche da sola sta in basso", FluidToolbarPlacement.BottomBar, only.buttons.getValue("delete").placement)
@@ -608,11 +615,11 @@ class FluidSelectionToolbarTest {
     )
     fun gallery(selecting: Boolean) = onlyBottom(buildFluidScreenToolbar(noop) {
       if (selecting) {
-        selection(state(1, 2, 3), count = null, onSelectAll = noop, onDone = noop,
+        selection(state(1, 2, 3), count = null, onSelectAll = noop, onDone = noop, labels = italian,
           actions = FluidSelectionActions.gallery(onShare = noop, onDelete = noop, onFavorite = noop,
-            onAddToAlbum = noop, onHide = noop))
+            onAddToAlbum = noop, onHide = noop, labels = actionWords))
       } else {
-        selectButton(onClick = noop)
+        selectButton(onClick = noop, label = italian.select)
         group("foto", placement = FluidToolbarPlacement.BottomBar) {
           button("share", FluidIcons.IosShare, "Condividi", onClick = noop)
           flexibleSpacer()
@@ -623,11 +630,11 @@ class FluidSelectionToolbarTest {
     })
     fun files(selecting: Boolean) = onlyBottom(buildFluidScreenToolbar(noop) {
       if (selecting) {
-        selection(state(1, 2), count = null, onSelectAll = noop, onDone = noop,
+        selection(state(1, 2), count = null, onSelectAll = noop, onDone = noop, labels = italian,
           actions = FluidSelectionActions.files(onShare = noop, onMove = noop, onDelete = noop, onDuplicate = noop,
-            onCompress = noop))
+            onCompress = noop, labels = actionWords))
       } else {
-        selectButton(onClick = noop)
+        selectButton(onClick = noop, label = italian.select)
         group("file", placement = FluidToolbarPlacement.BottomBar) {
           button("filter", FluidIcons.FilterList, "Filtra", onClick = noop)
           flexibleSpacer()

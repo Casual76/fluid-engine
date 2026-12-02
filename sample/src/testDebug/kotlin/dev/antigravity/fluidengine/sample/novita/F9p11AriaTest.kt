@@ -63,9 +63,10 @@ import org.robolectric.annotation.GraphicsMode
  * Le catture, in chiaro e in scuro, finiscono in `sample/build/f9p11-pixels/` (vetro di ripiego, come in
  * [F9p1AssistUiTest]: col materiale `Liquid` Robolectric non compila le lastre).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F9p11AriaTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

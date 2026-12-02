@@ -27,6 +27,7 @@ import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
 import java.io.File
 import java.time.ZoneId
@@ -78,7 +79,8 @@ class FluidNotifyResult private constructor(val name: String) {
  * @param smallIcon l'icona piccola della barra di stato (bianca su trasparente): di serie la campanella dell'engine. Le
  *   attività vive hanno le icone del loro genere.
  * @param color l'accento delle notifiche (l'icona e i tasti), o null; mai un fondo pieno (vietato ai Live Update).
- * @param labels le parole.
+ * @param labels le parole. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current], che Android tiene
+ *   uguale a quella delle risorse dell'app), lette quando la configurazione nasce: di solito nell'`Application.onCreate`.
  * @param onEvent i tocchi dell'utente (tasti, risposte, promemoria): sul thread principale.
  * @param launchActivity l'attività da aprire al tocco di una notifica; di serie quella di avvio dell'app.
  */
@@ -86,7 +88,7 @@ class FluidNotifyConfig(
   val channels: List<FluidNotifyChannel> = emptyList(),
   val smallIcon: Int = 0,
   val color: Int? = null,
-  val labels: FluidNotifyLabels = FluidNotifyLabels(),
+  val labels: FluidNotifyLabels = FluidNotifyLabels.of(FluidLanguage.current),
   val onEvent: (FluidNotifyEvent) -> Unit = {},
   val launchActivity: Class<out Activity>? = null,
 )
@@ -959,7 +961,9 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     fun get(context: Context): FluidNotify {
       val current = instance
       if (current != null && current.context === context.applicationContext) return current
-      return install(context, current?.config ?: FluidNotifyConfig(), byApp = current?.installedByApp ?: false)
+      // F8.53 · Senza l'install dell'app le parole di serie vengono dalla lingua di [context].
+      val config = current?.config ?: FluidNotifyConfig(labels = FluidNotifyLabels.of(FluidLanguage.of(context)))
+      return install(context, config, byApp = current?.installedByApp ?: false)
     }
 
     internal fun peek(): FluidNotify? = instance

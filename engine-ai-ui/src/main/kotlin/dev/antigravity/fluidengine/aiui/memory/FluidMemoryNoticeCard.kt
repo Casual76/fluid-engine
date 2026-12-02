@@ -20,12 +20,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ai.memory.AiMemoryNotice
 import dev.antigravity.fluidengine.aiui.chat.FluidPillAction
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidArrivingText
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationAction
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -62,7 +64,7 @@ fun FluidMemoryNoticeCard(
   notice: AiMemoryNotice,
   onUndo: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidMemoryStrings = FluidMemoryStrings(),
+  strings: FluidMemoryStrings = FluidMemoryStrings.of(fluidLanguage()),
   onOpen: (() -> Unit)? = null,
   glass: Boolean = true,
   onAnswer: (accept: Boolean) -> Unit = {},
@@ -150,11 +152,14 @@ object FluidMemoryNotices {
    * («ClasseViva vuole che lo ricordi», «Ho ricordato · da ClasseViva»), o sopra l'overlay dell'assistente. In linea,
    * subito toccabili, Ricorda e No per una domanda ([onAnswer]) o Annulla se si puo' annullare. Una domanda non
    * scade da sola: se la notifica sparisce, resta fra quelle «Da confermare» della pagina.
+   *
+   * Di serie (F8.53) le parole della lingua del processo ([FluidLanguage.current]); da un composable si passano quelle
+   * della composizione (`FluidMemoryStrings.of(fluidLanguage())`).
    */
   fun notification(
     notice: AiMemoryNotice,
     onUndo: () -> Unit,
-    strings: FluidMemoryStrings = FluidMemoryStrings(),
+    strings: FluidMemoryStrings = FluidMemoryStrings.of(FluidLanguage.current),
     onAnswer: (accept: Boolean) -> Unit = {},
   ): FluidNotification {
     val detail = FluidMemoryTexts.detail(notice, strings)

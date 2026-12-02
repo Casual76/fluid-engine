@@ -3133,16 +3133,29 @@ private fun FluidTitleFacet(
 @Composable
 internal fun FluidBackButton(onBack: () -> Unit) {
   val backLabel = LocalFluidLabels.current.back
-  FluidGlassIconButton(
+  // Come `FluidGlassIconButton`, col nome sul tasto.
+  FluidGlassIconButtonCore(
     onClick = onBack,
     modifier = Modifier.padding(start = FluidBarEdgeInset),
+    backdrop = currentGlassBackdrop(),
+    enabled = true,
+    selected = false,
+    shape = FluidCapsuleShape,
+    onLongClick = null,
     // I tasti della barra di sempre non seguono la taglia ne' lo stile d'ambiente (F6.4): come quelli con un menu.
     size = FluidGlassSize.Regular,
+    haptic = FluidHapticEvent.Tap,
+    longClickHaptic = FluidHapticEvent.GestureStart,
+    press = rememberFluidPressState(FluidPressFeedback.ExpandRound),
     style = FluidGlassButtonStyle.Glass,
+    // F8.48 (M-56, Pampa Mail): il nome sta sul nodo che si tocca, che è una foglia. Col nome sul glifo l'albero
+    // dell'accessibilità aveva un pulsante senza nome e, dentro, un'etichetta «Indietro» che non si tocca: `agent-device`
+    // lo dava come «pulsante senza nome accanto a Indietro» (TalkBack lo ricomponeva dai figli).
+    accessibleName = backLabel,
   ) {
     FluidIcon(
       imageVector = FluidIcons.ArrowBackIosNew,
-      contentDescription = backLabel,
+      contentDescription = null,
       tint = fluidChromeInk(),
       size = FluidMetrics.BackIconSize,
     )
@@ -3200,7 +3213,8 @@ fun FluidBarAction(
     buttonFace = {
       FluidIcon(
         imageVector = icon,
-        contentDescription = contentDescription,
+        // Il nome lo porta il tasto (F8.48): vedi `FluidBarActionImpl`.
+        contentDescription = null,
         tint = iconTint,
         size = FluidMetrics.BarIconSize,
       )
@@ -3258,16 +3272,8 @@ fun FluidBarAction(
     enabled = enabled,
     actions = actions,
     opensOn = opensOn,
-    buttonFace = {
-      Box(
-        modifier = if (contentDescription != null) {
-          Modifier.semantics { this.contentDescription = contentDescription }
-        } else {
-          Modifier
-        },
-        contentAlignment = Alignment.Center,
-      ) { content() }
-    },
+    // Il nome lo porta il tasto (F8.48): vedi `FluidBarActionImpl`. Senza nome il contenuto resta com'era, e lo dice lui.
+    buttonFace = { Box(contentAlignment = Alignment.Center) { content() } },
     // La faccia del menu la disegna l'host, fuori dal tasto: le si da' la taglia che il tasto da' alla sua icona,
     // cosi' una [FluidIcon] nel contenuto e' la stessa nei due posti.
     menuFace = { CompositionLocalProvider(LocalFluidIconSize provides FluidMetrics.BarIconSize) { content() } },
@@ -3277,9 +3283,12 @@ fun FluidBarAction(
 /**
  * Il corpo di tutte e due le [FluidBarAction]: il tasto di vetro, e il menu che il tasto diventa.
  *
- * [buttonFace] sta nel tasto (con il nome per TalkBack, se ce l'ha); [menuFace] e' la faccia che
- * l'host porta nel viaggio del menu, e non porta nomi: il tasto non c'e' piu', e due nodi con lo stesso
- * nome sono rumore.
+ * [buttonFace] sta nel tasto; [menuFace] e' la faccia che l'host porta nel viaggio del menu, e non porta nomi: il tasto
+ * non c'e' piu', e due nodi con lo stesso nome sono rumore.
+ *
+ * F8.48 (M-56, Pampa Mail): il nome per TalkBack ([contentDescription]) sta sul **nodo che si tocca**, che diventa una
+ * foglia (`accessibleName` di [FluidGlassIconButtonCore]), non sulla faccia. Sulla faccia l'albero dell'accessibilita'
+ * aveva un pulsante senza nome con dentro un'etichetta che non si tocca. Senza [contentDescription] niente cambia.
  */
 @Composable
 private fun FluidBarActionImpl(
@@ -3293,13 +3302,22 @@ private fun FluidBarActionImpl(
   menuFace: @Composable () -> Unit,
 ) {
   if (actions == null) {
-    FluidGlassIconButton(
+    // Come `FluidGlassIconButton`, col nome sul tasto.
+    FluidGlassIconButtonCore(
       onClick = onClick,
       modifier = modifier,
+      backdrop = currentGlassBackdrop(),
       enabled = enabled,
+      selected = false,
+      shape = FluidCapsuleShape,
+      onLongClick = null,
       // Come il tasto con un menu qui sotto: la barra di sempre non segue la taglia ne' lo stile d'ambiente (F6.4).
       size = FluidGlassSize.Regular,
+      haptic = FluidHapticEvent.Tap,
+      longClickHaptic = FluidHapticEvent.GestureStart,
+      press = rememberFluidPressState(FluidPressFeedback.ExpandRound),
       style = FluidGlassButtonStyle.Glass,
+      accessibleName = contentDescription,
     ) { buttonFace() }
     return
   }
@@ -3373,6 +3391,7 @@ private fun FluidBarActionImpl(
     haptic = if (opensOn == FluidMenuOpensOn.Tap) FluidHapticEvent.Open else FluidHapticEvent.Tap,
     longClickHaptic = null,
     press = press,
+    accessibleName = contentDescription,
     // Il cancello sulla LENTE: si nasconde il vetro (con la sua icona), non il riquadro da 48 dp.
     lensModifier = Modifier.drawWithContent { if (!anchor.hidden) drawContent() },
     onLensPlaced = { coordinates ->

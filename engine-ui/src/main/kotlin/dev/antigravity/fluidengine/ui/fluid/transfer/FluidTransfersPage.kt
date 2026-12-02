@@ -14,7 +14,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -44,6 +45,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidConditionPhrases
 import dev.antigravity.fluidengine.foundation.FluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferControls
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferDirection
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
@@ -60,6 +63,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivity
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHostState
@@ -117,7 +121,8 @@ typealias FluidTransferOperationLabels = dev.antigravity.fluidengine.foundation.
  *   FluidTransferOperationLabels("Distruzione", "Distruzione in corso", "Distruzione completata",
  *     "Distruzione non riuscita", "Distruzione annullata", spoken = "Distruzione sicura"),
  * )
- * CompositionLocalProvider(LocalFluidTransferLabels provides FluidTransferLabels(operations = listOf(shred))) { … }
+ * val parole = LocalFluidTransferLabels.current   // F8.53: di serie quelle della lingua del telefono
+ * CompositionLocalProvider(LocalFluidTransferLabels provides parole.copy(operations = listOf(shred))) { … }
  * ```
  *
  * Un'operazione dichiarata col verso di una di serie (per esempio [FluidTransferDirection.Trash]) ne prende il posto:
@@ -137,7 +142,10 @@ internal fun italianOperation(direction: FluidTransferDirection): FluidTransferO
 internal fun englishOperation(direction: FluidTransferDirection): FluidTransferOperationLabels =
   FluidTransferOperationLabels.english(direction) ?: error("No default words for $direction")
 
-/** Le parole dei trasferimenti, di serie in italiano ([english] per l'inglese). Si cambiano con [LocalFluidTransferLabels]. */
+/**
+ * Le parole dei trasferimenti. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidTransferLabels()` resta l'italiano, [english] l'inglese. Si cambiano con [LocalFluidTransferLabels].
+ */
 @Immutable
 data class FluidTransferLabels(
   val title: String = "Trasferimenti",
@@ -262,6 +270,12 @@ data class FluidTransferLabels(
     operation(item.direction)?.forCount(fluidTransferCount(item))
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidTransferLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidTransferLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidTransferLabels = ByLanguage.of(language)
+
     fun english(): FluidTransferLabels = FluidTransferLabels(
       title = "Transfers",
       inProgress = "In progress",
@@ -314,6 +328,8 @@ data class FluidTransferLabels(
       protect = englishOperation(FluidTransferDirection.Protect),
       publish = englishOperation(FluidTransferDirection.Publish),
       trim = englishOperation(FluidTransferDirection.Trim),
+      // Le operazioni dell'app non sono parole di serie: nessuna, come nell'italiano.
+      operations = emptyList(),
       conflict = "Needs a choice",
       review = "Needs checking",
       reviewSection = "Needs checking",
@@ -329,8 +345,10 @@ data class FluidTransferLabels(
  */
 internal fun fluidTransferCount(item: FluidTransferItem): Int = if (item.filesTotal > 0) item.filesTotal else 1
 
-/** Le parole dei trasferimenti, di serie in italiano. */
-val LocalFluidTransferLabels = staticCompositionLocalOf { FluidTransferLabels() }
+/** Le parole dei trasferimenti: di serie (F8.53) quelle della lingua del telefono ([LocalFluidLanguage]). */
+val LocalFluidTransferLabels: ProvidableCompositionLocal<FluidTransferLabels> = compositionLocalWithComputedDefaultOf {
+  FluidTransferLabels.of(LocalFluidLanguage.currentValue)
+}
 
 /** I tag per le prove. */
 object FluidTransferTags {

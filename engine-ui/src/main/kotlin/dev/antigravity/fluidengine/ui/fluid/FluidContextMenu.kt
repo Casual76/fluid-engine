@@ -85,6 +85,15 @@ class FluidContextMenuController internal constructor(
   internal var copyRowOnLift = false
     private set
 
+  /**
+   * F8.67 (M-76 di Pampa Mail) · Il menu si è aperto senza un dito sull'ancora (un tocco su un altro bersaglio, come quello
+   * di un elemento della barra che sta sopra il contenuto, o TalkBack): niente è stato registrato durante la pressione, e
+   * l'ancora registra la sua faccia una volta al sollevamento, come quelle con `captureOnLift`. Prima la card sollevata
+   * era vuota (il cerchio bianco dell'avatar di Mail).
+   */
+  internal var copyAtLift = false
+    private set
+
   /** Whether the element is currently painting itself into [layer] for the overlay to replay. */
   internal var recording by mutableStateOf(false)
 
@@ -120,7 +129,10 @@ class FluidContextMenuController internal constructor(
     entry.actions = list
     entry.preview = layer
     entry.openedAt = resolvedHost.nextSequence()
-    if (!entry.lifted) copyRowOnLift = true
+    if (!entry.lifted) {
+      copyRowOnLift = true
+      copyAtLift = !recording
+    }
     entry.visible = true
     entry.lifted = true
     recording = true
@@ -129,7 +141,10 @@ class FluidContextMenuController internal constructor(
     return true
   }
 
-  internal fun rowCopied() { copyRowOnLift = false }
+  internal fun rowCopied() {
+    copyRowOnLift = false
+    copyAtLift = false
+  }
 
   fun dismiss() {
     entry.visible = false
@@ -460,7 +475,7 @@ internal fun Modifier.recordContextPreview(
       if (controller.entry.lifted) {
         // Il menu della barra apre al rilascio, anche senza un frame disegnato durante la
         // pressione (o da TalkBack). Registra la faccia una volta sola al sollevamento.
-        if (captureOnLift && controller.copyRowOnLift) {
+        if ((captureOnLift || controller.copyAtLift) && controller.copyRowOnLift) {
           controller.layer.record { this@drawWithContent.drawContent() }
           controller.rowCopied()
           GlassFrameDiagnostics.event("menu.preview.record", controller.layer)

@@ -59,9 +59,10 @@ import org.robolectric.annotation.GraphicsMode
  * Si legge l'inchiostro di «Cartelle», la voce non scelta (niente lente né velo sopra): nel riquadro della scritta, il
  * pixel più lontano dal colore che ci sta più spesso. I PNG vanno in `build/reports/f6b-12/voci/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w1400dp-h900dp-xhdpi")
 class FluidAdaptiveNavigationInkTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -189,14 +190,14 @@ class FluidAdaptiveNavigationInkTest {
     check("tab-bar-alto-chiaro-contenuto", appInk)
   }
 
-  @Test @Config(qualifiers = "w800dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w800dp-h900dp-xhdpi")
   fun `il rail in scuro con una Surface ha l'inchiostro del tema, come prima`() {
     show(ThemeMode.DARK, Around.Surface, sidebar = false)
     // Il rail non ha mai seguito la Surface dell'app (fluidChromeInk dalla 3.x): resta così.
     check("rail-scuro-surface", theme)
   }
 
-  @Test @Config(qualifiers = "w800dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w800dp-h900dp-xhdpi")
   fun `il rail in chiaro senza Surface ha l'inchiostro del tema`() {
     show(ThemeMode.LIGHT, Around.Nothing, sidebar = false)
     check("rail-chiaro", theme)

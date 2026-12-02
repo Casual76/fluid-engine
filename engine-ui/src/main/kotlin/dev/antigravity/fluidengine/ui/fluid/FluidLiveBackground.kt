@@ -266,7 +266,10 @@ internal fun FluidLiveAmbientLayers(
  */
 @Composable
 private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEvery: Int, glassHeld: () -> Boolean) {
-  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val motion = LocalFluidMotionPolicy.current
+  val reduced = motion.reducedMotion
+  // F8.48 (M-55): lo sfondo segue la scala delle animazioni del sistema (a 0,5 va al doppio).
+  val timeScale = motion.durationScale.takeIf { it > 0f } ?: 1f
   val power = rememberPowerConditions()
   val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
   val running = !reduced && !power.saving && !power.batteryLow && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
@@ -274,7 +277,7 @@ private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEv
   // F7.38b (C8b): i fotogrammi che lo sfondo chiede si segnano per la finestra, perché il rilevatore del moto non li conti.
   val view = LocalView.current
   val marker = remember(view) { LiveFrameMarker(view) }
-  LaunchedEffect(running, frameRateHz, state, glassEvery) {
+  LaunchedEffect(running, frameRateHz, state, glassEvery, timeScale) {
     state.isRunning = running
     if (!running) {
       // Fermo: col movimento ridotto la posa di riposo; negli altri casi resta dov'era, e ripartirà da lì.
@@ -283,7 +286,7 @@ private fun LiveClock(state: FluidLiveBackgroundState, frameRateHz: Int, glassEv
       if (glassEvery > 0) state.glassSeconds = state.seconds
       return@LaunchedEffect
     }
-    runLiveClock(state, frameRateHz, glassEvery, held = { held() }, mark = marker::mark)
+    runLiveClock(state, frameRateHz, glassEvery, held = { held() }, mark = marker::mark, timeScale = timeScale)
   }
 }
 
@@ -311,16 +314,20 @@ internal suspend fun runLiveClock(
   glassEvery: Int,
   held: () -> Boolean,
   mark: (Long) -> Unit = {},
+  /** F8.48 (M-55): la scala delle animazioni; il tempo dello sfondo è quello dell'orologio diviso lei. */
+  timeScale: Float = 1f,
 ) {
   val periodNanos = 1_000_000_000L / frameRateHz.coerceIn(1, 120)
   var origin = Long.MIN_VALUE
   val resumeAt = state.seconds
-  fun secondsAt(now: Long): Float = (((now - origin) / 1e9) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
+  val scale = timeScale.toDouble().takeIf { it > 0.0 } ?: 1.0
+  fun secondsAt(now: Long): Float = (((now - origin) / 1e9 / scale) % FluidLiveBackgroundDefaults.WrapSeconds).toFloat()
   var steps = 0
   var glassAt = Long.MIN_VALUE
   while (true) {
     val stepAt = withFrameNanos { now ->
-      if (origin == Long.MIN_VALUE) origin = now - (resumeAt * 1e9f).toLong()
+      // A scala 1 il conto di sempre, in Float: la ripresa cade sullo stesso nanosecondo di prima.
+      if (origin == Long.MIN_VALUE) origin = now - if (scale == 1.0) (resumeAt * 1e9f).toLong() else (resumeAt * 1e9 * scale).toLong()
       state.seconds = secondsAt(now)
       state.framesDrawn++
       mark(now)

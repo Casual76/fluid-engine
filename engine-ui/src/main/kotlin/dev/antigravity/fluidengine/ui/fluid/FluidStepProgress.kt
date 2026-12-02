@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import androidx.compose.ui.util.lerp
 
 /** Le misure e le parole di [FluidStepProgress]. */
@@ -44,8 +45,11 @@ object FluidStepProgressDefaults {
   /** Le righe di serie di etichetta e dettaglio (F8.40): due, perche' il testo grande vada a capo. */
   const val LabelMaxLines: Int = 2
 
-  /** «Passo 2 di 5». Un'app in un'altra lingua passa la sua frase come `label`. */
-  fun label(step: Int, steps: Int): String = "Passo $step di $steps"
+  /**
+   * «Passo 2 di 5». F8.53 · Nella lingua del telefono ([FluidLanguage.current]): «Step 2 of 5» in inglese, la frase di
+   * [FluidFirstUseLabels.stepPosition]. Un'app in un'altra lingua passa la sua frase come `label`.
+   */
+  fun label(step: Int, steps: Int): String = FluidFirstUseLabels.of(FluidLanguage.current).stepPosition(step, steps)
 }
 
 /**
@@ -87,7 +91,8 @@ internal fun fluidStepSegmented(requested: Boolean, steps: Int): Boolean =
  * di avanzamento: chi non vede sa a che punto e', non solo che c'e' una barra.
  *
  * @param step il passo corrente, da 1; fuori da 0..[steps] si ferma ai limiti.
- * @param label la frase a sinistra; di serie «Passo 2 di 5» ([FluidStepProgressDefaults.label]).
+ * @param label la frase a sinistra; di serie «Passo 2 di 5», nella lingua del telefono (F8.53:
+ *   [FluidFirstUseLabels.stepPosition] di [LocalFluidFirstUseLabels], «Step 2 of 5» in inglese).
  * @param detail a destra, piu' piano: il nome del passo, o una percentuale. Null: niente.
  * @param segmented un segmento per passo invece della barra continua.
  * @param pulseCurrent il passo in corso respira, come il pallino dal vivo ([FluidLiveDot], lo stesso
@@ -104,7 +109,7 @@ fun FluidStepProgress(
   step: Int,
   steps: Int,
   modifier: Modifier = Modifier,
-  label: String = FluidStepProgressDefaults.label(step, steps),
+  label: String = LocalFluidFirstUseLabels.current.stepPosition(step, steps),
   detail: String? = null,
   segmented: Boolean = false,
   pulseCurrent: Boolean = false,

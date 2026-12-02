@@ -18,6 +18,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import dev.antigravity.fluidengine.auth.AuthResult
 import dev.antigravity.fluidengine.auth.FluidAuthLabels
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.tasks.await
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -82,7 +83,7 @@ object FluidGoogleAccess {
     context: Context,
     scopes: Set<String>,
     account: Account? = null,
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(context)),
   ): GoogleAccess {
     if (!isEnabled) return GoogleAccess.Off
     if (scopes.isEmpty()) return GoogleAccess.Failed(labels.badRequest)
@@ -99,7 +100,7 @@ object FluidGoogleAccess {
   }
 
   /** Dopo il consenso: il risultato dell'intent di [GoogleAccess.NeedsConsent]. */
-  fun fromConsent(context: Context, data: Intent?, labels: FluidAuthLabels = FluidAuthLabels()): GoogleAccess {
+  fun fromConsent(context: Context, data: Intent?, labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(context))): GoogleAccess {
     if (!isEnabled) return GoogleAccess.Off
     if (data == null) return GoogleAccess.Failed(labels.cancelled)
     return try {
@@ -117,7 +118,7 @@ object FluidGoogleAccess {
     context: Context,
     account: Account?,
     scopes: Set<String> = emptySet(),
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(context)),
   ): AuthResult<Unit> {
     if (!isEnabled) return AuthResult.Ok(Unit)
     if (account == null) return AuthResult.Failed(labels.badRequest, null)

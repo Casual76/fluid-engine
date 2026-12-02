@@ -59,9 +59,10 @@ import org.robolectric.annotation.GraphicsMode
  * e col vetro vero (verdetti degli shader accettati): due versioni, la scelta di una, di tutte e due, una revisione nuova a
  * foglio aperto, TalkBack, «Riduci movimento», e niente che si muove a riposo. Formato telefono (400 dp).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p21VersionSheetUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

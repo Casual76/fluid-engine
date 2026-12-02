@@ -143,8 +143,14 @@ internal class FluidViewerCandidate(
   val priority: Int,
   val family: FluidViewerFamily?,
   val familyType: FluidViewerFamilyType?,
+  /**
+   * F8.61 · Vero se il tipo l'ha riconosciuto solo la firma di una compressione (gzip, bzip2, xz, Zstandard), non il
+   * suo nome: dice come è impacchettato il file, non cosa c'è dentro ([FluidViewerResolver.candidates]).
+   */
+  val envelope: Boolean = false,
 ) {
-  override fun toString(): String = "${family?.id ?: "serie"}:${familyType?.id ?: type.preset} forza $strength priorità $priority"
+  override fun toString(): String =
+    "${family?.id ?: "serie"}:${familyType?.id ?: type.preset} forza $strength priorità $priority${if (envelope) " (involucro)" else ""}"
 }
 
 /** I primi byte e, per gli ZIP, i nomi delle voci: letti una volta, solo se servono. */
@@ -216,6 +222,7 @@ internal object FluidViewerResolver {
     val leaf = fileName.substringAfterLast('/').substringAfterLast('\\').lowercase(Locale.ROOT)
     val extension = FluidViewerType.extensionOf(leaf)
     val baseKind = FluidFileKind.from(mimeType, fileName)
+    val compressed = header != null && FluidViewerType.compressionEnvelope(header)
     val out = ArrayList<FluidViewerCandidate>()
     if (builtin.type.preset != FluidViewerPreset.Unknown) {
       // La firma che conferma il preset deciso dal nome o dal MIME lo porta alla forza della firma: l'HEIC di serie
@@ -227,21 +234,30 @@ internal object FluidViewerResolver {
     for (family in families) {
       for (type in family.types) {
         var strength = 0
-        type.signature?.let { strength = maxOf(strength, it.strength(header, entries)) }
-        if (extension.isNotEmpty() && type.extensions.any { wanted ->
-            val clean = FluidViewerFamilyType.normalizedExtension(wanted)
-            clean == extension || clean.contains('.') && leaf.endsWith(".$clean")
-          }
-        ) strength = maxOf(strength, FluidViewerStrength.Extension)
+        val bytes = type.signature?.strength(header, entries) ?: 0
+        strength = maxOf(strength, bytes)
+        val named = extension.isNotEmpty() && type.extensions.any { wanted ->
+          val clean = FluidViewerFamilyType.normalizedExtension(wanted)
+          clean == extension || clean.contains('.') && leaf.endsWith(".$clean")
+        }
+        if (named) strength = maxOf(strength, FluidViewerStrength.Extension)
         if (mime != null && type.mimeTypes.any { mimeMatches(it, mime) }) strength = maxOf(strength, FluidViewerStrength.Mime)
         if (strength == 0) continue
         val kind = if (baseKind == FluidFileKind.Other) type.kind else baseKind
         val resolved = FluidViewerType(type.preset, kind, mime, null, family = family.id, label = type.label, familyType = type.id)
-        out += FluidViewerCandidate(resolved, strength, type.priority, family, type)
+        val envelope = compressed && bytes == FluidViewerStrength.Bytes && !named
+        out += FluidViewerCandidate(resolved, strength, type.priority, family, type, envelope)
       }
     }
+    // F8.61 (E-45 di Pampa Archive): la firma di una compressione dice come è impacchettato il file, non cosa c'è
+    // dentro. Un `.svgz` è un gzip, ma il nome (o il MIME `image/svg+xml-compressed`) dice che è un SVG: quando una
+    // famiglia riconosce il file dal nome o dal MIME, il tipo che ha solo la firma dell'involucro passa dopo di lei.
+    // Un `.gz` (il nome dell'archivio) e un gzip che nessuna famiglia nomina restano archivi; i preset di serie non
+    // contano (un `.txt` compresso resta un archivio, come prima). Se la famiglia poi non lo apre, si passa al dopo.
+    val recognized = out.any { it.family != null && !it.envelope }
     return out.sortedWith(
-      compareByDescending<FluidViewerCandidate> { it.strength }
+      compareBy<FluidViewerCandidate> { if (recognized && it.envelope) 1 else 0 }
+        .thenByDescending { it.strength }
         .thenByDescending { it.priority }
         .thenBy { if (it.family == null) 0 else 1 }
         .thenBy { it.family?.id.orEmpty() }

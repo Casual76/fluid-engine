@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.search
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -103,6 +106,12 @@ data class FluidSearchLabels(
   val failed: String = "Impossibile cercare adesso",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSearchLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSearchLabels()` in italiano, [english] in inglese. Di serie i campi usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSearchLabels = ByLanguage.of(language)
+
     /** F8.52 · Le stesse parole in inglese: `fluidSearchResults(…, labels = FluidSearchLabels.english())`. */
     fun english(): FluidSearchLabels = FluidSearchLabels(
       results = "%d results",
@@ -386,7 +395,7 @@ class FluidSearchState internal constructor(
     prompt: String? = null,
     kinds: Map<String, FluidSearchKindStyle> = emptyMap(),
     placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
-    labels: FluidSearchLabels = FluidSearchLabels(),
+    labels: FluidSearchLabels = FluidSearchLabels.of(FluidLanguage.current),
   ): FluidSearchSpec = FluidSearchSpec.search(
     query = query,
     onQueryChange = { query = it },
@@ -403,7 +412,7 @@ class FluidSearchState internal constructor(
 }
 
 /** La fila dei tipi per il campo: una pillola per tipo, che scelta diventa gettone. */
-fun fluidSearchKindFilters(kinds: Map<String, FluidSearchKindStyle>, labels: FluidSearchLabels = FluidSearchLabels()): FluidFilterSet? =
+fun fluidSearchKindFilters(kinds: Map<String, FluidSearchKindStyle>, labels: FluidSearchLabels = FluidSearchLabels.of(FluidLanguage.current)): FluidFilterSet? =
   if (kinds.isEmpty()) null else FluidFilterPresets.tokens(
     kinds.map { (id, style) -> FluidFilterValue(FluidSearchDefaults.KindTokenPrefix + id, style.label) },
     label = labels.kinds,
@@ -492,7 +501,7 @@ fun LazyListScope.fluidSearchResults(
   kinds: Map<String, FluidSearchKindStyle> = emptyMap(),
   onOpen: (FluidSearchHit) -> Unit,
   meta: (FluidSearchHit) -> String? = { null },
-  labels: FluidSearchLabels = FluidSearchLabels(),
+  labels: FluidSearchLabels = FluidSearchLabels.of(FluidLanguage.current),
 ) {
   val results = state.results
   if (state.query.isBlank()) return
@@ -571,7 +580,7 @@ fun FluidSearchResultRow(
   style: FluidSearchKindStyle?,
   onOpen: (FluidSearchHit) -> Unit,
   meta: String? = null,
-  labels: FluidSearchLabels = FluidSearchLabels(),
+  labels: FluidSearchLabels = FluidSearchLabels.of(fluidLanguage()),
 ) {
   val highlight = fluidSearchHighlight()
   val title = hit.title?.toAnnotatedString(highlight) ?: AnnotatedString(hit.id)

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.viewer.archive
 
 import java.io.IOException
+import java.text.Normalizer
 import java.util.Locale
 
 internal const val ArchiveEntryLimit = 128L * 1024 * 1024
@@ -165,8 +166,17 @@ internal class ArchiveTree(items: List<ArchiveItem>) {
   fun bytesIn(path: String): Long? = folderBytes[path]?.takeUnless { path in foldersWithUnknownSize }
 }
 
-/** Paths stay relative and portable, even when a caller uses a Windows-backed document provider. */
-internal fun archiveSafePath(name: String): String? {
+/**
+ * Paths stay relative and portable, even when a caller uses a Windows-backed document provider.
+ *
+ * F8.61 (E-43): in NFC, come li scrive una tastiera. Un nome che arriva da un Mac (NFD: la «a» e l'accento combinante)
+ * si mostra, si cerca e si estrae come lo stesso nome in NFC; libarchive normalizza già i nomi UTF-8 e UTF-16, e qui
+ * passano allo stesso modo quelli decodificati sul JVM (uno ZIP senza il bit UTF-8, il 7z cifrato di commons-compress).
+ * Un nome con il carattere sostitutivo (byte che non si leggono) resta fuori dall'elenco e si conta fra i nascosti.
+ */
+internal fun archiveSafePath(raw: String): String? {
+  if (raw.length > 1024) return null
+  val name = Normalizer.normalize(raw, Normalizer.Form.NFC)
   if (name.length > 1024 || name.startsWith('/') || name.startsWith('\\')) return null
   if (name.any { it < ' ' || it == '\u007f' || it == ':' || it == '\ufffd' }) return null
   val parts = name.replace('\\', '/').split('/').filter { it.isNotEmpty() && it != "." }

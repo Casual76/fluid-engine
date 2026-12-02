@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.auth
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+
 /**
  * L'esito di una chiamata a Credential Manager, con l'errore già tradotto in una frase che si può mostrare.
  *
@@ -57,9 +59,10 @@ sealed interface AuthResult<out T> {
 /**
  * La frase da mostrare per questo esito, o `null` se è andata ([AuthResult.Ok]). Per [AuthResult.Failed] è il suo
  * messaggio, già scelto quando è nato; per gli altri casi viene da [labels]. [password] è vero per gli esiti di
- * [FluidPasswords]: cambia solo la frase di [AuthResult.NoCredential] («nel gestore delle password…»).
+ * [FluidPasswords]: cambia solo la frase di [AuthResult.NoCredential] («nel gestore delle password…»). Di serie (F8.53) le
+ * parole della lingua del processo ([FluidLanguage.current]).
  */
-fun AuthResult<*>.phrase(labels: FluidAuthLabels = FluidAuthLabels(), password: Boolean = false): String? = when (this) {
+fun AuthResult<*>.phrase(labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.current), password: Boolean = false): String? = when (this) {
   is AuthResult.Ok -> null
   AuthResult.Cancelled -> labels.cancelled
   AuthResult.NoCredential -> if (password) labels.noPassword else labels.noCredential

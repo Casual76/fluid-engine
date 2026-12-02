@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.ui.graphics.Color
+import java.util.Locale
 import kotlin.math.hypot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -45,7 +46,18 @@ class FluidSelectionMarkTest {
 
   @Test
   fun `the default description says the state`() {
-    assertEquals("Selezionato", FluidSelectionMarkDefaults.description(true))
-    assertEquals("Non selezionato", FluidSelectionMarkDefaults.description(false))
+    // F8.53 · Le parole di serie seguono la lingua del processo (FluidLanguage.current): la prova la fissa, prima
+    // l'italiano e poi l'inglese, e alla fine rimette quella di prima.
+    val before = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.ITALY)
+      assertEquals("Selezionato", FluidSelectionMarkDefaults.description(true))
+      assertEquals("Non selezionato", FluidSelectionMarkDefaults.description(false))
+      Locale.setDefault(Locale.US)
+      assertEquals("Selected", FluidSelectionMarkDefaults.description(true))
+      assertEquals("Not selected", FluidSelectionMarkDefaults.description(false))
+    } finally {
+      Locale.setDefault(before)
+    }
   }
 }

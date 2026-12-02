@@ -42,9 +42,10 @@ import org.robolectric.annotation.GraphicsMode
  * il vassoio, X compresa. La prova controlla anche che il vassoio sia davvero più lungo di quanto si vede, altrimenti non
  * proverebbe niente.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], shadows = [ShadowFirstPagePdfRenderer::class, ShadowFirstPagePdfPage::class])
+@Config(sdk = [35], shadows = [ShadowFirstPagePdfRenderer::class, ShadowFirstPagePdfPage::class], qualifiers = "it-rIT")
 class FluidComposerTrayUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -117,9 +118,9 @@ class FluidComposerTrayUiTest {
     assertTrue("$width: il vassoio è scorso fino al PDF (${range.value()})", range.value() > 0f)
   }
 
-  @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun `a 360 dp il PDF appena aggiunto si vede con la sua X`() = checkTray("360")
+  @Test @Config(qualifiers = "it-w360dp-h780dp-xhdpi") fun `a 360 dp il PDF appena aggiunto si vede con la sua X`() = checkTray("360")
 
-  @Test @Config(qualifiers = "w412dp-h915dp-xhdpi") fun `a 412 dp il PDF appena aggiunto si vede con la sua X`() = checkTray("412")
+  @Test @Config(qualifiers = "it-w412dp-h915dp-xhdpi") fun `a 412 dp il PDF appena aggiunto si vede con la sua X`() = checkTray("412")
 
   private companion object {
     /** Mezzo dp: gli arrotondamenti dei pixel. */

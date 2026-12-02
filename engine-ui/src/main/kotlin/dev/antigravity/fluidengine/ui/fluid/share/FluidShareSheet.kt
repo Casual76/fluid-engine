@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -70,6 +69,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FileIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -87,6 +88,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.fluidFileExtension
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
@@ -167,7 +170,10 @@ sealed class FluidShareOutcome {
   class Action(val id: String) : FluidShareOutcome()
 }
 
-/** Le parole del foglio, di serie in italiano; [english] per l'inglese. */
+/**
+ * Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidShareLabels()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidShareLabels(
   val copy: String = "Copia",
@@ -205,6 +211,12 @@ data class FluidShareLabels(
   val saving: String = "Salvo…",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidShareLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidShareLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidShareLabels = ByLanguage.of(language)
+
     fun english(): FluidShareLabels = FluidShareLabels(
       copy = "Copy", copied = "Copied", saveToFiles = "Save to Files", saved = "Saved", saveFailed = "Not saved",
       showQr = "Show as QR Code", print = "Print", moreApps = "More Apps…", more = "More", close = "Close", done = "Done",
@@ -264,7 +276,7 @@ fun FluidShareSheet(
   options: FluidShareOptions = FluidShareOptions(),
   trust: FluidShareTrust = FluidShareTrust.SameSigner,
   chooserActions: List<FluidShareChooserAction> = emptyList(),
-  labels: FluidShareLabels = FluidShareLabels(),
+  labels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
   copyOptions: FluidShareCopyOptions? = null,
   onShared: (FluidShareOutcome) -> Unit = {},
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
@@ -311,7 +323,7 @@ fun FluidShareSheet(
   options: FluidShareOptions = FluidShareOptions(),
   trust: FluidShareTrust = FluidShareTrust.SameSigner,
   chooserActions: List<FluidShareChooserAction> = emptyList(),
-  labels: FluidShareLabels = FluidShareLabels(),
+  labels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
   copyOptions: FluidShareCopyOptions? = null,
   onShared: (FluidShareOutcome) -> Unit = {},
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
@@ -380,7 +392,8 @@ fun FluidShareSheet(
     // Un file dell'app fuori dalla cartella dell'engine si copia li' adesso, fuori dal thread principale e col tetto
     // delle opzioni; l'esito vale solo per l'oggetto da cui e' partito.
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
+    // F8.53 · I pesi nella Locale della lingua delle parole.
+    val locale = fluidFormatLocale()
     // R4 · La copia fatta si ricorda col foglio: dopo una rotazione si riusa se i file sono ancora li', invece di ricopiare
     // da capo (un video, centinaia di MB) e lasciare la copia di prima orfana nella cache.
     val staging by produceState<Pair<FluidShareItem, FluidShareStaged>?>(null, current, options.copyLimitBytes) {
@@ -393,7 +406,7 @@ fun FluidShareSheet(
     }
     val result = staging?.takeIf { it.first === current }?.second
     val ready = current?.let { now -> if (!now.needsCopy) now else (result as? FluidShareStaged.Ready)?.item }
-    val copyLabels = copyOptions?.labels ?: FluidPrepareCopyLabels()
+    val copyLabels = copyOptions?.labels ?: FluidPrepareCopyLabels.of(fluidLanguage())
     val problem = when {
       // Una scelta da rispettare senza la copia e senza chi la prepara (l'app ha tolto le opzioni): non parte niente.
       current == null && check == null -> copyLabels.failed
@@ -977,7 +990,8 @@ private fun ShareHeader(
   busy: Boolean = false,
   closeEnabled: Boolean = true,
 ) {
-  val locale = LocalConfiguration.current.locales[0]
+  // F8.53 · Il peso nella Locale della lingua delle parole («245 KB», «4,2 MB» / «4.2 MB»).
+  val locale = fluidFormatLocale()
   Row(
     Modifier.testTag(FluidShareSheetTags.Header).fillMaxWidth().padding(start = 16.dp, end = 10.dp),
     verticalAlignment = Alignment.CenterVertically,

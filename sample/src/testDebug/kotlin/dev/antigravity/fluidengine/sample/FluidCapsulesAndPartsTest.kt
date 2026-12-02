@@ -94,9 +94,10 @@ private class CapsuleHaptics : FluidHaptics {
  * composizione, che un tocco sul suo vetro non arrivi alla pagina sotto, che il cerchio di ricerca si
  * apra, che i punti del pager dicano la pagina che il pager ha.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidCapsulesAndPartsTest {
 
   @get:Rule

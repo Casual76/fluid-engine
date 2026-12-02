@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.view.WindowManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -77,6 +76,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -91,7 +92,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Link
@@ -104,7 +107,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.Locale
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /** Dove l'app puo' mettere cio' che arriva: un quaderno, un album, una cartella del NAS. */
 @Immutable
@@ -250,7 +253,10 @@ internal class FluidShareInSession : ViewModel() {
   var state: FluidShareInState? = null
 }
 
-/** Le parole del foglio, di serie in italiano. */
+/**
+ * Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese
+ * ([of]). `FluidShareInLabels()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidShareInLabels(
   val cancel: String = "Annulla",
@@ -271,7 +277,37 @@ data class FluidShareInLabels(
   val notAShare: String = "non è una condivisione",
   val empty: String = "vuoto",
   val failed: String = "Non si è salvato",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidShareInLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidShareInLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidShareInLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidShareInLabels = FluidShareInLabels(
+      cancel = "Cancel",
+      save = "Save",
+      destination = "Where",
+      reading = "Reading what was shared…",
+      copying = "Copying %1\$d of %2\$d…",
+      saving = "Saving…",
+      saved = "Saved",
+      nothing = "Nothing to save here.",
+      textSelection = "Selected text",
+      rejected = "Not received: %s",
+      tooLarge = "too large",
+      tooMany = "too many files",
+      typeNotAccepted = "type not accepted",
+      unreadable = "can't be read",
+      unsafe = "not safe",
+      notAShare = "not a share",
+      empty = "empty",
+      failed = "Couldn't save",
+    )
+  }
+}
 
 /** I tag dei test e delle riprese. */
 object FluidShareInTags {
@@ -308,7 +344,7 @@ fun FluidShareInSheet(
   onClose: () -> Unit,
   title: String,
   initialDestination: String? = null,
-  labels: FluidShareInLabels = FluidShareInLabels(),
+  labels: FluidShareInLabels = FluidShareInLabels.of(fluidLanguage()),
 ) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val haptics = rememberFluidHaptics()
@@ -330,7 +366,7 @@ fun FluidShareInSheet(
 
   // R4 · Anche il tasto Indietro (Muse W3 2): fuori dal salvataggio lo prende Android e l'attivita' si chiude come
   // sempre; mentre l'app salva lo prende il foglio, e non fa niente.
-  BackHandler(enabled = state.phase == FluidShareInPhase.Saving) {}
+  FluidBackHandler(enabled = state.phase == FluidShareInPhase.Saving) {}
 
   fun dismiss() {
     // R2 · Mentre l'app salva, niente chiude il foglio (Annulla, il velo, il dito, Indietro): l'attivita' che si chiude
@@ -527,7 +563,8 @@ internal fun problemText(problem: FluidShareInProblem?, labels: FluidShareInLabe
 
 @Composable
 private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels) {
-  val locale = Locale.getDefault()
+  // F8.53: le dimensioni dei file nella Locale delle parole, come la tessera di serie.
+  val locale = fluidFormatLocale()
   val shape = ContinuousCornerShape(FluidRadius.Card)
   when (val now = state.incoming) {
     is FluidIncoming.Text -> Column(

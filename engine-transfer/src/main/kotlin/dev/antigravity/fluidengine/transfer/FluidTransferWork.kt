@@ -19,6 +19,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferDirection
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferOverview
 import dev.antigravity.fluidengine.foundation.transfer.live.TransferNotificationPhrases
@@ -147,10 +148,11 @@ interface FluidTransferNotifications {
  * corso, «12,4 MB di 48 MB · ancora 17 s» e la barra. Il tocco apre l'app. Niente stile personalizzato: e' la notifica di
  * un servizio, non una notifica viva (quella e' di `engine-notify`).
  *
- * @param phrases le parole, di serie italiane ([TransferNotificationPhrases.english] per l'inglese).
+ * @param phrases le parole. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]) quando la notifica
+ *   nasce: italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi.
  */
 open class SimpleTransferNotifications(
-  private val phrases: TransferNotificationPhrases = TransferNotificationPhrases(),
+  private val phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.current),
 ) : FluidTransferNotifications {
   override fun foregroundInfo(context: Context, overview: FluidTransferOverview): ForegroundInfo {
     val notification = build(context, overview)

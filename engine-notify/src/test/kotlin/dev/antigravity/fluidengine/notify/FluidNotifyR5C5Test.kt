@@ -26,7 +26,8 @@ import org.robolectric.annotation.Config
  * del riepilogo già consegnato, e spegnere il riepilogo col suo canale Android spento consegna ciò che aspettava.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [34], qualifiers = "it")
 class FluidNotifyR5C5Test {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

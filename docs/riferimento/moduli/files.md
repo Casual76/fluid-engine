@@ -111,7 +111,7 @@ Le **richieste E-21…E-26 di Pampa Archive**, che scrive le sue pagine «Sfogli
 | pezzo | cosa |
 |---|---|
 | `FluidFileTile(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, onLongClick, selectable, menuButton) { onClick }` | la tessera della griglia «Icone»: la miniatura vera (o la cartella disegnata, o l'icona del tipo), il nome su due righe, data e peso; in selezione il segno; il posto del tasto del menu. Larga quanto le si dà |
-| `FluidFileRow(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions, onLongClick, selectable, customActions) { onClick }` | la riga dell'elenco, dentro un `FluidListGroup`; `contextActions` è il menu di `FluidListRow`, `onLongClick` e `customActions` la pressione lunga e le azioni di TalkBack |
+| `FluidFileRow(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions, onLongClick, selectable, customActions, subtitle, disclosure, menuButton) { onClick }` | la riga dell'elenco, dentro un `FluidListGroup`; `contextActions` è il menu di `FluidListRow`, `onLongClick` e `customActions` la pressione lunga e le azioni di TalkBack; `subtitle` il sottotitolo dell'app, `disclosure` la freccia, `menuButton` il «⌄» a fine riga (F8.62) |
 | `FluidFileFolderGlyph(modifier)` | la cartella piena nel colore dell'accento (prima copiata dall'archivio) |
 | `FluidFileBrowserDefaults` | `GridCellWidth` (112 dp), `GridSpacing` (12 dp), `RowThumbnail` (44 dp), `gridColumns(larghezzaSenzaMargini)` (da 3 a 8) |
 | `FluidFileLoadMoreRow(folder, strings)` | la riga «Caricamento» in fondo, che chiede le pagine dopo (legata a `pagesRead`) e diventa «Riprova» |
@@ -145,7 +145,9 @@ Le richieste **E-37 e E-38 di Pampa Archive**: quello che l'archivio doveva aggi
 - **Pressione lunga**: `onLongClick` sulla tessera (c'era) e ora sulla riga. Sulla riga, con `contextActions` la pressione lunga apre il menu e `onLongClick` vale se il menu non si apre (la regola di `FluidListRow`).
 - **TalkBack sulla riga**: `customActions` mette le azioni sul nodo della riga, ognuna col suo nome («Seleziona», «Altre azioni»). TalkBack ha anche la sua azione di pressione lunga, senza nome: il nome lo dà un'azione personalizzata. Sulla tessera le stesse azioni si aggiungono col modificatore: `Modifier.fluidAccessibilityActions(azioni)`.
 - **Il tasto del menu sulla tessera** (`menuButton`): un posto di **48 × 48 dp** nell'angolo in alto a destra della miniatura. Il contenuto lo **riempie** (il bersaglio non è mai più piccolo di un dito): la grafica, più piccola, va centrata dentro. Il suo tocco non apre l'elemento né fa la pressione lunga; per TalkBack è un elemento a parte, col **nome** che gli dà l'app (`contentDescription`). In selezione sparisce.
-- **Il tasto del menu sulla riga** non ha un posto suo: l'app lo mette accanto, in una `Row` con la riga a `Modifier.weight(1f)`. Sulle cartelle la riga tiene la sua freccia.
+- **Il tasto del menu sulla riga** (`menuButton`, F8.62, E-48): un posto di **48 × 48 dp** a fine riga, dopo la freccia, con le stesse regole di quello della tessera (lo riempie, il tocco è suo, in selezione sparisce e la riga prende tutta la larghezza). Il `modifier` resta sulla riga, non sul tasto.
+- **La freccia** (`disclosure`, F8.62, E-48): di serie sulle cartelle, **anche accanto al «⌄»** («›» si apre, «⌄» ha un menu). `disclosure = false` la toglie. In selezione non c'è mai.
+- **Il sottotitolo dell'app** (`subtitle`, F8.62, E-49): al posto di «data · dimensione», per esempio «Download › Lavoro · 1 dic 2026» nei Recenti. TalkBack dice nome, tipo e questo sottotitolo.
 
 ```kotlin
 val menu = rememberFluidContextMenu(actions = { azioni(item) })
@@ -161,12 +163,24 @@ FluidFileTile(item,
   }) { if (scegliendo) scegli(item) else apri(item) }
 
 FluidListGroup {
-  FluidFileRow(item, selecting = scegliendo, selected = item.id in scelti, selectable = true,
+  FluidFileRow(item, Modifier.fluidContextMenuAnchor(menu), selecting = scegliendo, selected = item.id in scelti,
+    selectable = true,
     onLongClick = { scegli(item) },
-    customActions = listOf(CustomAccessibilityAction("Seleziona") { scegli(item); true })) {
+    customActions = listOf(CustomAccessibilityAction("Altre azioni") { menu.open(); true }),
+    menuButton = {
+      // Per TalkBack il menu è un'azione della riga: il tasto si toglie dall'albero.
+      Box(Modifier.clearAndSetSemantics {}.fluidPressable(onClick = { menu.open() }, role = Role.Button,
+        haptic = FluidHapticEvent.Open), contentAlignment = Alignment.Center) {
+        FluidIcon(FluidIcons.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
+    }) {
     if (scegliendo) scegli(item) else apri(item)
   }
 }
+
+// I Recenti: la cartella d'origine e la data al posto di «data · dimensione».
+FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).joinToString(" · "),
+  contextActions = { azioniDeiRecenti(aperto) }) { apri(item) }
 ```
 
 ## Trappole
@@ -188,6 +202,7 @@ FluidListGroup {
 - Nella galleria, `F8p43FilesUiTest` col dito vero: E-21 (rossa sulla base `9a8c4eb`: la cartella si fermava dopo la pagina ripetuta), la riga dell'elenco incompleto in fondo (E-24), tessera, riga e cartella disegnata da sole (E-23), il pizzico in una `FluidScreen` che passa a 3 colonne tenendo la cella sotto le dita e lo scorrimento a un dito che resta della pagina (E-22), il pannello «Informazioni» aperto da una riga e chiuso con la ✕ (E-26).
 - `F8p56RestartTest` (F8.56, E-40, rossa sulla base `1fc4ca7`): una pagina ripartita da capo non somma di nuovo i non letti, azzera il conto se la lettura nuova non ne ha, i segni di prima tornano validi, e chi riparte sempre si ferma con «Riprova».
 - Nella galleria, `F8p56FilesUiTest` col dito vero (F8.56): la riga con la pressione lunga e l'azione di TalkBack col nome, le cartelle scelte sulla riga e sulla tessera (e di serie no), il posto del tasto del menu da 48 dp che non apre l'elemento e sparisce in selezione, l'icona del tipo dove la miniatura non c'è, e le file del pizzico riconosciute dalla chiave (E-39, con `F8p56PinchRowTest` in `engine-ui`).
+- Nella galleria, `F8p62FileRowTest` (F8.62, E-48 ed E-49): la freccia delle cartelle accanto al «⌄» (contata nei pixel) e tolta con `disclosure = false`, il «⌄» da 48 dp dopo la riga col suo tocco, che sparisce in selezione lasciando alla riga tutta la larghezza; il sottotitolo dell'app al posto di «data · dimensione», detto anche da TalkBack.
 - Nella galleria, `F8p18FilesUiTest` col dito vero: le schede Recenti e Sfoglia (si apre su Recenti quando ce n'è uno, la scheda resta tornando indietro, un file si riapre dai Recenti), la cartella in griglia e in elenco, l'ordine, la ricerca, i nomi per TalkBack, la cartella lunga a pagine con lo scorrimento rapido, il file aperto nel visore e nei recenti, la cartella concessa col selettore di sistema simulato, «Riduci movimento». `R3m3FilesSearchTest` (R3): una sorgente con le pagine sovrapposte, in elenco, ogni file una volta e senza cadere.
 
 ## Dove guardare

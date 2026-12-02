@@ -167,6 +167,12 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidContextMenu
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
+import dev.antigravity.fluidengine.foundation.SyncStatus
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuOpensOn
+import dev.antigravity.fluidengine.ui.fluid.FluidSyncStrings
+import dev.antigravity.fluidengine.ui.theme.FluidSyncDetailsSheet
+import dev.antigravity.fluidengine.ui.theme.FluidSyncIndicator
+import dev.antigravity.fluidengine.ui.theme.fluidSyncSpokenLabel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlin.math.ceil
@@ -211,6 +217,9 @@ object FluidToolbarIds {
 
   /** La conferma (la spunta tinta). */
   val Confirm: Any = FluidToolbarRoleId("confirm")
+
+  /** L'indicatore della sincronizzazione ([FluidToolbarScope.sync]). */
+  val Sync: Any = FluidToolbarRoleId("sync")
 }
 
 /** Un'identità di serie della DSL: un tipo suo, perché non si confonda con una stringa dell'app. */
@@ -559,9 +568,21 @@ class FluidToolbarScope internal constructor() {
 
   /**
    * Un elemento libero, **col suo vetro**, per ciò che la DSL non copre (un avatar, un indicatore): [content] sta in un
-   * vetro di [width] × 44 dp (di serie un tondo). Ha la sua identità come gli altri e non si unisce a nessun gruppo.
-   * Per TalkBack passare [label] e dichiarare qui [onClick] se il contenuto esegue un comando.
-   * Il bersaglio della barra porta nome e azione anche quando quel comando passa nel menu «Altro».
+   * vetro di [width] × 46 dp (di serie un tondo). Ha la sua identità come gli altri e non si unisce a nessun gruppo.
+   *
+   * **Chi parla e chi si tocca.** Con [label], [onClick] o [menu] il bersaglio è della barra: almeno 48 dp, il nome
+   * [label] per TalkBack, il tocco, e il contenuto è solo un disegno (muto, perché TalkBack non dica il nome due volte).
+   * Il bersaglio della barra porta nome e azione anche quando quel comando passa nel menu «Altro». **Senza nessuno dei
+   * tre** il contenuto è un controllo suo (F8.67, richiesta M-72 di Pampa Mail): tiene la sua semantica e il suo tocco, e
+   * TalkBack lo legge e lo attiva com'è. Prima la barra lo zittiva, e un controllo dentro un elemento libero non si
+   * trovava. Nel menu «Altro» un elemento così non ha un'azione: se può finirci, dargli [label] e [onClick].
+   *
+   * @param menu un menu che si apre **dal vetro dell'elemento**, come quello di [action] (F8.67, richiesta M-71 di Pampa
+   *   Mail: l'avatar fissato a destra che apre gli account). Il vetro diventa il pannello e il pannello torna vetro; la
+   *   pressione lunga lo apre col dito che sceglie una voce senza staccarsi; TalkBack lo trova fra le azioni del tasto.
+   *   Senza [onClick] anche il tocco apre il menu. Nel menu «Altro» l'azione viene prima, poi le voci.
+   * @param opensOn con [onClick] e [menu], quale gesto apre il menu: di serie la pressione lunga, e il tocco fa
+   *   [onClick]; [FluidMenuOpensOn.Tap] il tocco apre il menu e [onClick] non viene chiamato. Come in `FluidBarAction`.
    */
   fun item(
     id: Any,
@@ -570,11 +591,37 @@ class FluidToolbarScope internal constructor() {
     placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
     priority: FluidToolbarPriority = FluidToolbarPriority.Automatic,
     onClick: (() -> Unit)? = null,
+    menu: (() -> List<FluidContextAction>)? = null,
+    opensOn: FluidMenuOpensOn = FluidMenuOpensOn.LongPress,
     content: @Composable () -> Unit,
   ) {
     entries += FluidToolbarButtonEntry(
       id = id, role = FluidToolbarRole.Text, placement = placement, priority = priority, label = label,
-      onClick = onClick, width = width, custom = content, overflow = inOverflow,
+      onClick = onClick.takeUnless { menu != null && opensOn == FluidMenuOpensOn.Tap }, width = width, custom = content,
+      overflow = inOverflow, menu = menu,
+    )
+  }
+
+  /**
+   * **L'indicatore della sincronizzazione** nella barra (F8.67, richiesta M-72 di Pampa Mail): il glifo di
+   * [dev.antigravity.fluidengine.ui.theme.FluidSyncIndicator] col suo vetro, che al tocco apre il dettaglio di
+   * [dev.antigravity.fluidengine.ui.theme.FluidSyncAction] (cosa è successo e, con [onRetry], «Riprova adesso»). Il
+   * bersaglio è della barra, di 48 dp, e per TalkBack ha il nome dello stato («Sincronizzazione in corso», «Offline») con
+   * le parole di [dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels]: niente da scrivere nell'app. Nel menu «Altro»
+   * è una voce con lo stesso nome, che apre lo stesso dettaglio. Se la pagina toglie l'indicatore mentre il dettaglio è
+   * aperto, il dettaglio si chiude scorrendo via.
+   */
+  fun sync(
+    status: SyncStatus,
+    onRetry: (() -> Unit)? = null,
+    id: Any = FluidToolbarIds.Sync,
+    placement: FluidToolbarPlacement = FluidToolbarPlacement.Automatic,
+    priority: FluidToolbarPriority = FluidToolbarPriority.High,
+  ) {
+    entries += FluidToolbarButtonEntry(
+      id = id, role = FluidToolbarRole.Text, placement = placement, priority = priority, onClick = null,
+      width = FluidMetrics.GlassButtonLens, custom = { FluidSyncIndicator(status) }, overflow = inOverflow,
+      sync = FluidToolbarSync(status, onRetry),
     )
   }
 
@@ -689,7 +736,12 @@ internal class FluidToolbarButtonEntry(
   val type: FluidToolbarElementType? = null,
   val undo: FluidUndoCountdown? = null,
   val transientUndo: Boolean = false,
+  /** L'indicatore della sincronizzazione ([FluidToolbarScope.sync]): il tocco apre il suo dettaglio. */
+  val sync: FluidToolbarSync? = null,
 ) : FluidToolbarEntry
+
+/** Cosa sa la barra di un [FluidToolbarScope.sync]: lo stato da dire e da mostrare, e il «Riprova adesso». */
+internal class FluidToolbarSync(val status: SyncStatus, val onRetry: (() -> Unit)?)
 
 /**
  * **Il punto unico di registrazione degli elementi nuovi della barra** (F6B.3a), lato resa: ciò che un tipo d'elemento
@@ -1072,6 +1124,13 @@ internal class FluidToolbarMemory {
     private set
   var searchArrivals: Set<Any> = emptySet()
     private set
+
+  /**
+   * F8.67 · L'id del [FluidToolbarScope.sync] il cui dettaglio è aperto, o null. Sta nella memoria della barra e non nel
+   * posto del tasto: il dettaglio resta aperto se l'indicatore passa nel menu «Altro» o se la pagina lo toglie (allora si
+   * chiude scorrendo via), e lo apre anche la voce del menu «Altro».
+   */
+  var syncDetails by mutableStateOf<Any?>(null)
   private var previousSearchActive: Boolean? = null
   private var ghostSerial = 0
 
@@ -1524,7 +1583,7 @@ internal fun FluidToolbarGroups(
       ridesEdge = bar == FluidToolbarBar.Bottom || bar == FluidToolbarBar.Keyboard)
     val searchInk = if (searchActive != null && !reducedMotion) rememberToolbarSearchInk(searchActive) else null
     val selection = HashMap<Any, State<Float>>()
-    val duration = (GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.durationScale).toInt()
+    val duration = (GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.specScale).toInt()
     for (element in resolved.elements) {
       if (element.inOverflow) continue
       key(element.item.id) {
@@ -1535,6 +1594,7 @@ internal fun FluidToolbarGroups(
         )
       }
     }
+    if (interactive) FluidToolbarSyncDetails(declaration, memory)
     val namespace = rememberFluidGlassNamespace()
     val menuSource = remember { FluidToolbarMenuSource() }
     val animation = if (searchField == null) FluidGlassAnimation.Default else ToolbarSearchAnimation
@@ -1679,7 +1739,7 @@ private fun FluidToolbarTravellingButton(
     !trip.startItem.isPrimary && !element.item.isPrimary
   val localInk = if (trip.changesInkInPlace(element.item) && !selectionChanges) {
     val phase = remember(trip) { Animatable(0f) }
-    val duration = GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.durationScale
+    val duration = GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.specScale
     LaunchedEffect(phase, duration) {
       phase.animateTo(1f, tween(duration.toInt().coerceAtLeast(0), easing = LinearEasing))
     }
@@ -2004,6 +2064,7 @@ internal fun FluidToolbarSelectionSlots(
   interactive: Boolean,
 ) {
   val memory = remember { FluidToolbarMemory() }
+  if (interactive) FluidToolbarSyncDetails(declaration, memory)
   val menu = remember { FluidToolbarMenuSource() }
   val glass = remember(elements) { FluidToolbarGlassId(FluidToolbarGroupId(elements.mapTo(linkedSetOf()) { it.item.id })) }
   for (element in elements) key(element.item.id) {
@@ -2012,6 +2073,27 @@ internal fun FluidToolbarSelectionSlots(
       onGlass = false, glass = glass, memory = memory, namespace = pane.namespace,
       selection = rememberUpdatedState(if (item.selected) 1f else 0f), interactive = interactive,
       entersBlurred = false, menuSource = menu, groupShared = false, groupCount = elements.size, pane = pane)
+  }
+}
+
+/**
+ * F8.67 · Il dettaglio di ogni [FluidToolbarScope.sync] della barra, composto qui e non nel posto del tasto: lo apre il
+ * bersaglio o la voce del menu «Altro» ([FluidToolbarMemory.syncDetails]). Un indicatore che la pagina toglie mentre il suo
+ * dettaglio è aperto resta qui, chiuso, finché il foglio non è uscito scorrendo.
+ */
+@Composable
+private fun FluidToolbarSyncDetails(declaration: FluidToolbarDeclaration, memory: FluidToolbarMemory) {
+  val declared = declaration.buttons.values.mapNotNull { entry -> entry.sync?.let { entry.id to it } }.toMap()
+  val known = remember { LinkedHashMap<Any, FluidToolbarSync>() }
+  known.putAll(declared)
+  val open = memory.syncDetails
+  if (open != null && open !in declared) SideEffect { if (memory.syncDetails == open) memory.syncDetails = null }
+  for ((id, sync) in known) key(id) {
+    FluidSyncDetailsSheet(
+      status = sync.status.takeIf { open == id && id in declared },
+      onRetry = sync.onRetry,
+      onDismiss = { if (memory.syncDetails == id) memory.syncDetails = null },
+    )
   }
 }
 
@@ -2076,6 +2158,8 @@ private data class FluidToolbarFace(
   val countdown: FluidUndoCountdown? = null,
   val width: Dp = 0.dp,
   val height: Dp = 0.dp,
+  /** Il contenuto libero parla da sé (F8.67): un controllo dentro un elemento libero senza nome, tocco e menu. */
+  val speaks: Boolean = false,
 )
 
 /** La taglia dell'icona di un tasto della barra: quella del chevron per l'indietro, quella della barra per gli altri. */
@@ -2126,6 +2210,12 @@ private fun FluidToolbarSlot(
   val countdown = entry?.undo
   if (interactive && countdown != null) TrackFluidUndoDeadline(countdown.state)
   val undoDescription = if (interactive) rememberFluidUndoDescription(countdown) else null
+  // F8.67 (M-72): un elemento libero senza nome, tocco e menu è un controllo suo, e parla e si tocca da sé.
+  val ownControls = entry?.custom != null && entry.label == null && entry.onClick == null && entry.menu == null &&
+    entry.sync == null
+  // F8.67 (M-72): l'indicatore della sincronizzazione apre il suo dettaglio, che la barra tiene nella sua memoria.
+  val tap: (() -> Unit)? = entry?.takeIf { it.sync != null }?.let { syncing -> { memory.syncDetails = syncing.id } }
+    ?: entry?.onClick
   val face = FluidToolbarFace(
     key = item.glassContent,
     icon = if (overflow) FluidIcons.MoreHoriz else entry?.icon,
@@ -2137,10 +2227,12 @@ private fun FluidToolbarSlot(
     countdown = countdown,
     width = widthDp.dp,
     height = resolved.metrics.buttonWidthDp.dp,
+    speaks = ownControls,
   )
   val label = when {
     overflow -> declaration.overflowLabel ?: labels.more
     entry == null -> null
+    entry.sync != null -> fluidSyncSpokenLabel(entry.sync.status, labels.sync)
     entry.label != null -> entry.label
     entry.defaultLabel == FluidToolbarDefaultLabel.Back -> labels.back
     entry.defaultLabel == FluidToolbarDefaultLabel.Close -> labels.close
@@ -2153,10 +2245,11 @@ private fun FluidToolbarSlot(
   val textStyle = FluidToolbarDefaults.textStyle()
   // Il trabocco: le azioni nascoste, nel menu «Altro» e, per TalkBack, come azioni del tasto.
   val hidden = if (overflow) resolved.overflow.mapNotNull { declaration.buttons[it.id] } else emptyList()
+  val openSync: (Any) -> Unit = { id -> memory.syncDetails = id }
   val menu = if (overflow && interactive) {
     rememberFluidContextMenu(actions = {
       hidden.flatMap { button ->
-        val own = button.contextAction(labels.back, labels.close, labels.confirm)
+        val own = button.contextAction(labels.back, labels.close, labels.confirm, labels.sync, openSync)
         // F6B.11: un'azione col suo menu (il tasto diviso, `action(…, onClick)`) porta prima l'azione, poi le voci.
         val menu = button.menu?.invoke()
         when {
@@ -2256,9 +2349,10 @@ private fun FluidToolbarSlot(
       key = { it?.key },
       blurReference = FluidMetrics.BarIconSize,
       shapeKey = shapeKey,
-      // Il nome lo dice il bersaglio (sotto): la faccia è muta, o TalkBack direbbe la scritta due volte.
+      // Il nome lo dice il bersaglio (sotto): la faccia è muta, o TalkBack direbbe la scritta due volte. Un elemento libero
+      // che è un controllo suo (F8.67) parla da sé, e un bersaglio sopra di lui non c'è.
       modifier = Modifier
-        .clearAndSetSemantics { }
+        .then(if (ownControls) Modifier else Modifier.clearAndSetSemantics { })
         .then(if (iconLayer == null) Modifier else Modifier.drawWithContent {
           if (!transientFace) {
             iconLayer.record { this@drawWithContent.drawContent() }
@@ -2334,7 +2428,7 @@ private fun FluidToolbarSlot(
     }
     // Il bersaglio: almeno 48 dp per lato, centrato sul posto, senza cambiare la misura del vetro. M2: tiene il dito
     // ([fluidToolbarTarget]); prima era un `clickable` (e `combinedClickable` per il menu dichiarato).
-    if (targetsShown && zone == null) Box(
+    if (targetsShown && zone == null && !ownControls) Box(
       Modifier
         .requiredSize(max(width, FluidMetrics.TouchTarget), FluidMetrics.TouchTarget)
         .then(if (active != null) Modifier.clearAndSetSemantics { } else Modifier)
@@ -2350,11 +2444,11 @@ private fun FluidToolbarSlot(
             menu != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = true, onClick = {
               if (menu.open()) haptics.play(FluidHapticEvent.Open)
             })
-            entry?.onClick != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = enabled && accepts, onClick = {
+            tap != null -> Modifier.fluidToolbarTarget(group = groupPress, enabled = enabled && accepts, onClick = {
               // Anche il doppio tocco di TalkBack: un tasto con esito che lavora non riparte.
               if (accepts) {
                 haptics.play(FluidHapticEvent.Tap)
-                entry.onClick.invoke()
+                tap()
               }
             })
             else -> Modifier
@@ -2368,7 +2462,7 @@ private fun FluidToolbarSlot(
           typeSlot?.describe(this, label)
           if (undoDescription != null) fluidUndoDescription(undoDescription)
           if (hidden.isNotEmpty()) {
-            customActions = hidden.map { it.contextAction(labels.back, labels.close, labels.confirm) }
+            customActions = hidden.map { it.contextAction(labels.back, labels.close, labels.confirm, labels.sync, openSync) }
               .filter { it.enabled }.map { action ->
                 CustomAccessibilityAction(action.label) {
                   action.onClick()
@@ -2453,7 +2547,7 @@ private fun FluidToolbarFadingFace(
   val source = rememberFluidToolbarTransitionSource(item.id)
   val overflow = item.id == FluidToolbarOverflowId
   val role = if (entering) GlassContentRole.Enter else GlassContentRole.Exit
-  val duration = GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.durationScale
+  val duration = GlassContentDefaults.DurationMs * LocalFluidMotionPolicy.current.specScale
   val end = GlassContentCurves.end(role)
   val phase = remember { Animatable(0f) }
   val qualified = remember(namespace, glass) { FluidGlassQualifiedId(namespace, glass) }
@@ -2575,7 +2669,8 @@ private fun FluidToolbarFaceContent(face: FluidToolbarFace, textStyle: TextStyle
         Text(face.countdown.label, style = textStyle, color = face.color, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
     }
-    face.custom != null -> Box(Modifier.clearAndSetSemantics { }, contentAlignment = Alignment.Center) { face.custom.invoke() }
+    face.custom != null -> Box(if (face.speaks) Modifier else Modifier.clearAndSetSemantics { },
+      contentAlignment = Alignment.Center) { face.custom.invoke() }
     face.typed != null -> face.typed.invoke(face.color)
     face.text != null -> Text(
       text = face.text,
@@ -2594,16 +2689,27 @@ private fun FluidToolbarFaceContent(face: FluidToolbarFace, textStyle: TextStyle
   }
 }
 
-/** Il tasto come voce del menu «Altro». */
-private fun FluidToolbarButtonEntry.contextAction(back: String, close: String, confirm: String): FluidContextAction =
-  FluidContextAction(
-    label = accessibleName(back, close, confirm),
+/**
+ * Il tasto come voce del menu «Altro». L'indicatore della sincronizzazione (F8.67) ha il nome del suo stato e apre il suo
+ * dettaglio con [openSync].
+ */
+private fun FluidToolbarButtonEntry.contextAction(
+  back: String,
+  close: String,
+  confirm: String,
+  syncWords: FluidSyncStrings,
+  openSync: (Any) -> Unit,
+): FluidContextAction {
+  val opens: (() -> Unit)? = if (sync != null) ({ openSync(id) }) else onClick
+  return FluidContextAction(
+    label = sync?.let { fluidSyncSpokenLabel(it.status, syncWords) } ?: accessibleName(back, close, confirm),
     icon = icon,
     destructive = destructive,
-    enabled = enabled && onClick != null && type?.acceptsTap != false,
+    enabled = enabled && opens != null && type?.acceptsTap != false,
     selected = selected,
-    onClick = { onClick?.invoke() },
+    onClick = { opens?.invoke() },
   )
+}
 
 
 private fun FluidToolbarButtonEntry.accessibleName(back: String, close: String, confirm: String): String =

@@ -316,9 +316,11 @@ class FluidPermit(
 }
 
 /**
- * Le parole dei motivi, di serie in italiano ([english] per l'inglese): [reason] e' il perche' breve («Rete a consumo»),
- * [waitingFor] la frase di chi aspetta («Aspetto il Wi-Fi»). Le usano la pagina dei trasferimenti, la loro notifica e la
- * scena della galleria; un'app le passa tradotte.
+ * Le parole dei motivi: [reason] e' il perche' breve («Rete a consumo»), [waitingFor] la frase di chi aspetta («Aspetto il
+ * Wi-Fi»). Le usano la pagina dei trasferimenti, la loro notifica e la scena della galleria; un'app le passa tradotte.
+ *
+ * F8.53 · Di serie i componenti seguono la lingua del telefono ([of]): italiano su un telefono (o un'app) in italiano,
+ * inglese in tutti gli altri casi. `FluidConditionPhrases()` resta l'italiano, [english] l'inglese.
  */
 data class FluidConditionPhrases(
   val offline: String = "Senza rete",
@@ -365,6 +367,12 @@ data class FluidConditionPhrases(
   }
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidConditionPhrases() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidConditionPhrases()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidConditionPhrases = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidConditionPhrases = FluidConditionPhrases(
       offline = "No network",

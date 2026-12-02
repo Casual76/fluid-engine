@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.viewer.data
 import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.viewer.FluidViewerFamily
 import dev.antigravity.fluidengine.viewer.FluidViewerFamilyType
@@ -46,45 +47,60 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
 
   override val id: String = Id
 
-  override val types: List<FluidViewerFamilyType> = listOf(
+  /**
+   * F8.53 · I nomi dei tipi seguono le parole in uso ogni volta che il registro li chiede: quelle dell'app, o quelle della
+   * lingua del processo ([FluidLanguage.current]) se l'app non ne ha date. Dopo un cambio di lingua il pannello info
+   * dice «CSV Table» o «Tabella CSV» senza riavviare l'app.
+   */
+  override val types: List<FluidViewerFamilyType>
+    get() {
+      val names = settings.forLanguage(FluidLanguage.current).strings.typeNames
+      typesCache?.let { (cached, list) -> if (cached === names) return list }
+      return dataTypes(names).also { typesCache = names to it }
+    }
+
+  @Volatile
+  private var typesCache: Pair<FluidDataTypeStrings, List<FluidViewerFamilyType>>? = null
+
+  private fun dataTypes(names: FluidDataTypeStrings): List<FluidViewerFamilyType> = listOf(
     FluidViewerFamilyType(
-      Markdown, settings.strings.typeNames.markdown, extensions = setOf("md", "markdown", "mdown", "mkd", "mkdn"),
+      Markdown, names.markdown, extensions = setOf("md", "markdown", "mdown", "mkd", "mkdn"),
       mimeTypes = setOf("text/markdown", "text/x-markdown"), kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Html, settings.strings.typeNames.html, extensions = setOf("html", "htm", "xhtml"), mimeTypes = setOf("text/html", "application/xhtml+xml"),
+      Html, names.html, extensions = setOf("html", "htm", "xhtml"), mimeTypes = setOf("text/html", "application/xhtml+xml"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Csv, settings.strings.typeNames.csv, extensions = setOf("csv"), mimeTypes = setOf("text/csv", "application/csv", "text/comma-separated-values"),
+      Csv, names.csv, extensions = setOf("csv"), mimeTypes = setOf("text/csv", "application/csv", "text/comma-separated-values"),
       kind = FluidFileKind.Spreadsheet, priority = Priority, preset = FluidViewerPreset.Grid,
     ),
     FluidViewerFamilyType(
-      Tsv, settings.strings.typeNames.tsv, extensions = setOf("tsv", "tab"), mimeTypes = setOf("text/tab-separated-values"),
+      Tsv, names.tsv, extensions = setOf("tsv", "tab"), mimeTypes = setOf("text/tab-separated-values"),
       kind = FluidFileKind.Spreadsheet, priority = Priority, preset = FluidViewerPreset.Grid,
     ),
     FluidViewerFamilyType(
-      Json, settings.strings.typeNames.json, extensions = setOf("json", "jsonc", "json5", "geojson", "webmanifest", "har", "jsonld", "topojson"),
+      Json, names.json, extensions = setOf("json", "jsonc", "json5", "geojson", "webmanifest", "har", "jsonld", "topojson"),
       mimeTypes = setOf("application/json", "application/geo+json", "application/ld+json", "application/manifest+json", "text/json"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Ndjson, settings.strings.typeNames.ndjson, extensions = setOf("ndjson", "jsonl", "ldjson"),
+      Ndjson, names.ndjson, extensions = setOf("ndjson", "jsonl", "ldjson"),
       mimeTypes = setOf("application/x-ndjson", "application/jsonl", "application/x-jsonlines"), kind = FluidFileKind.Text,
       priority = Priority,
     ),
     FluidViewerFamilyType(
-      Xml, settings.strings.typeNames.xml, extensions = setOf("xml", "xsd", "xsl", "xslt", "kml", "gpx", "rss", "atom", "opf", "ncx", "xliff", "resx"),
+      Xml, names.xml, extensions = setOf("xml", "xsd", "xsl", "xslt", "kml", "gpx", "rss", "atom", "opf", "ncx", "xliff", "resx"),
       mimeTypes = setOf("application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/gpx+xml",
         "application/vnd.google-earth.kml+xml"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Plist, settings.strings.typeNames.plist, extensions = setOf("plist"), mimeTypes = setOf("application/x-plist", "application/x-bplist"),
+      Plist, names.plist, extensions = setOf("plist"), mimeTypes = setOf("application/x-plist", "application/x-bplist"),
       signature = FluidViewerSignature.ascii("bplist00"), kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Epub, settings.strings.typeNames.epub, extensions = setOf("epub"), mimeTypes = setOf("application/epub+zip"),
+      Epub, names.epub, extensions = setOf("epub"), mimeTypes = setOf("application/epub+zip"),
       // L'EPUB vuole «mimetype» come prima voce, non compressa: il suo testo sta a 38 byte dall'inizio.
       signature = FluidViewerSignature.anyOf(
         FluidViewerSignature.ascii("mimetypeapplication/epub+zip", offset = 30),
@@ -93,15 +109,15 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
       kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Eml, settings.strings.typeNames.eml, extensions = setOf("eml", "mht", "mhtml"), mimeTypes = setOf("message/rfc822"),
+      Eml, names.eml, extensions = setOf("eml", "mht", "mhtml"), mimeTypes = setOf("message/rfc822"),
       kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Ics, settings.strings.typeNames.ics, extensions = setOf("ics", "ical", "ifb", "vcs"), mimeTypes = setOf("text/calendar"),
+      Ics, names.ics, extensions = setOf("ics", "ical", "ifb", "vcs"), mimeTypes = setOf("text/calendar"),
       signature = FluidViewerSignature.ascii("BEGIN:VCALENDAR"), kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Vcf, settings.strings.typeNames.vcf, extensions = setOf("vcf", "vcard"), mimeTypes = setOf("text/vcard", "text/x-vcard", "text/directory"),
+      Vcf, names.vcf, extensions = setOf("vcf", "vcard"), mimeTypes = setOf("text/vcard", "text/x-vcard", "text/directory"),
       signature = FluidViewerSignature.ascii("BEGIN:VCARD"), kind = FluidFileKind.Document, priority = Priority,
     ),
   )
@@ -111,7 +127,7 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
     var opened: FluidViewerOpened? = null
     try {
       withContext(Dispatchers.IO) {
-        val open = DataOpen(request, settings)
+        val open = DataOpen(request, settings.forLanguage(FluidLanguage.of(request.context)))
         opened = when (request.type.id) {
           Markdown -> open.markdown()
           Html -> open.html()
@@ -140,7 +156,7 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
    * della data, la foto o le iniziali del contatto. `null` se il file non si legge: il registro passa al testo di serie.
    */
   override suspend fun thumbnail(request: FluidViewerRequest, sizePx: Int): ImageBitmap? = withContext(Dispatchers.IO) {
-    dev.antigravity.fluidengine.viewer.FluidViewerRaster.thumbnail(request.context, sizePx) { DataThumbnail.of(request, settings, it) }
+    dev.antigravity.fluidengine.viewer.FluidViewerRaster.thumbnail(request.context, sizePx) { DataThumbnail.of(request, settings.forLanguage(FluidLanguage.of(request.context)), it) }
   }
 
   companion object {

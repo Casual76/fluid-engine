@@ -6,10 +6,13 @@ import android.os.Process
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * F8.31 · Le parole del PDF fuori dal preset delle pagine: la frase del file che non si apre e le righe del pannello info.
- * La famiglia si apre da sola (`META-INF/services`): un'app che traduce mette le sue in [current], una volta all'avvio.
+ * La famiglia si apre da sola (`META-INF/services`). Di serie (F8.53) [current] segue la lingua del telefono: italiano se è
+ * italiano, altrimenti inglese. Un'app con parole sue le mette in [current], una volta all'avvio, e vincono.
  * Le parole della richiesta della password, dell'indice e della selezione stanno in `FluidPagesPresetStrings`.
  */
 @Immutable
@@ -52,18 +55,34 @@ data class FluidPdfStrings(
     DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, Locale.getDefault()).format(Date(millis))
   },
   /**
-   * F8.49 (E-34) · Il nome del tipo, sotto il nome del file nel pannello info. La famiglia lo legge quando si registra:
-   * si cambia [current] all'avvio, prima di aprire il primo file.
+   * F8.49 (E-34) · Il nome del tipo, sotto il nome del file nel pannello info. La famiglia lo rilegge da [current] ogni volta
+   * che il registro chiede i tipi (F8.53).
    */
   val documentType: String = "Documento PDF",
 ) {
   companion object {
-    /** Le parole in uso. Un'app che traduce le cambia all'avvio. */
-    @Volatile
+    /**
+     * Le parole in uso. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]): `FluidPdfStrings()` su
+     * un telefono italiano, [english] su tutti gli altri, e seguono un cambio di lingua. Un'app che le cambia all'avvio vince.
+     */
     @JvmStatic
-    var current: FluidPdfStrings = FluidPdfStrings()
+    var current: FluidPdfStrings
+      get() = explicit ?: of(FluidLanguage.current)
+      set(value) { explicit = value }
 
-    /** F8.49 (E-34) · Le stesse parole in inglese: `FluidPdfStrings.current = FluidPdfStrings.english()` all'avvio. */
+    @Volatile
+    private var explicit: FluidPdfStrings? = null
+
+    private val ByLanguage = FluidLanguageWords({ FluidPdfStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidPdfStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidPdfStrings = ByLanguage.of(language)
+
+    /**
+     * F8.49 (E-34) · Le stesse parole in inglese. Dalla F8.53 la riga all'avvio `FluidPdfStrings.current =
+     * FluidPdfStrings.english()` non serve più (resta valida).
+     */
     fun english(): FluidPdfStrings = FluidPdfStrings(
       cannotOpen = "Couldn’t open it.",
       cannotRead = "Couldn’t read the file.",

@@ -112,6 +112,12 @@ data class AiAssistHostInfo(val packageName: String, val authority: String, val 
 /** F9.13: chi crea l'indirizzo usa e getta di un file per PampAI (di serie [AiAssistAttachments]). */
 internal fun interface AiAssistAttacher {
   fun offer(source: AiAssistFileSource, host: AiAssistHostInfo): AiAssistAttachmentHandle
+
+  /**
+   * F8.64: l'indirizzo dell'audio di una dettatura: lo stesso meccanismo (sola lettura, una lettura, solo PampAI), che
+   * scade col passo del trasferimento ([transferMillis]) se PampAI non lo apre o non lo finisce.
+   */
+  fun offerAudio(source: AiAssistFileSource, host: AiAssistHostInfo, transferMillis: Long): AiAssistAttachmentHandle = offer(source, host)
 }
 
 /** Ogni quanto l'app controlla con `assist_poll` se PampAI tace: un tool lungo, o un invio perso (a occhio, 26/11/2026). */
@@ -181,7 +187,13 @@ class AiAssistClient internal constructor(
     io = Dispatchers.IO,
     install = { AiAssistLocator.storeIntent(context.applicationContext, config, AiAssistLocator.isDebuggable(context)) },
     launch = { pkg -> try { context.packageManager.getLaunchIntentForPackage(pkg) } catch (e: Exception) { null } },
-    attacher = AiAssistAttacher { source, host -> AiAssistAttachments.offer(context, source, host.packageName, host.uid, config.limits) },
+    attacher = object : AiAssistAttacher {
+      override fun offer(source: AiAssistFileSource, host: AiAssistHostInfo): AiAssistAttachmentHandle =
+        AiAssistAttachments.offer(context, source, host.packageName, host.uid, config.limits)
+
+      override fun offerAudio(source: AiAssistFileSource, host: AiAssistHostInfo, transferMillis: Long): AiAssistAttachmentHandle =
+        AiAssistAttachments.offer(context, source, host.packageName, host.uid, config.limits, transferMillis, transferMillis)
+    },
   )
 
   /** F9.13: le domande avviate con [start] da questo cliente, per [observe] e [cancel] (pacchetto dell'invio → stato). */
@@ -277,15 +289,15 @@ class AiAssistClient internal constructor(
    * invio, la morte di PampAI, il tempo [limit]. Vero se la fine l'ha decisa l'app (allora la domanda va annullata in
    * PampAI).
    */
-  private suspend fun follow(
+  private suspend fun <P> follow(
     connection: AiAssistConnection,
     id: String,
-    assembler: AiAssistAssembler,
+    assembler: AiAssistEventAssembler<P>,
     inbox: Channel<String>,
     hostDied: CompletableDeferred<Unit>,
     polled: Boolean,
     limit: Long,
-    emit: suspend (AiAssistProgress) -> Unit,
+    emit: suspend (P) -> Unit,
   ): Boolean {
     var endedHere = false
     suspend fun poll(after: Long): Boolean {
@@ -298,7 +310,7 @@ class AiAssistClient internal constructor(
     }
 
     val inTime = withTimeoutOrNull(limit) {
-      while (!assembler.progress.finished) {
+      while (!assembler.finished) {
         if (polled) {
           delay(config.pollIntervalMillis)
           if (!poll(assembler.last)) break
@@ -587,7 +599,250 @@ class AiAssistClient internal constructor(
   /** «Apri PampAI» (per aggiungere una chiave, [AiAssistEntry.ActionOpen]); null se PampAI non c'e'. */
   fun openIntent(): Intent? = host()?.let { launch(it.packageName) }
 
-  private fun handle(assembler: AiAssistAssembler, batch: String): Boolean {
+  // ── F8.64 · la dettatura (K-01) ───────────────────────────────────────────────────────────────────────────
+
+  /** F8.64: le dettature avviate da questo cliente (opId → stato), per [observeDictation] e [cancelDictation]. */
+  private val dictations = ConcurrentHashMap<String, LiveDictation>()
+
+  /** F8.64: gli opId che l'app ha annullato prima che PampAI li prendesse. */
+  private val cancelledHere: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+  /**
+   * F8.64 · **Manda una dettatura** ad Aria, a registrazione finita: l'audio ([AiAssistDictationRequest.audio]) o il testo
+   * del riconoscitore del telefono ([AiAssistDictationRequest.text]). Torna [AiAssistDictationStart.Started] (la si segue
+   * con [observeDictation]; smettere di seguirla non la ferma) o [AiAssistDictationStart.Refused].
+   *
+   * Nell'ordine: PampAI con la firma giusta; la negoziazione: **senza il 5 e `assist_dictate`, nessun indirizzo e niente
+   * mandato** (`needs_update` con `needs = [history]` o `[dictate]`); l'indirizzo usa e getta dell'audio (sola lettura,
+   * una lettura, solo PampAI, scade col passo del trasferimento); `dictate` con l'identificativo dell'app. Se la risposta
+   * si perde, si richiama **una volta** con lo stesso identificativo (PampAI scarta il doppione). Alla ricevuta dell'audio
+   * l'indirizzo si chiude (il permesso si toglie) e la tastiera cancella il suo file. **Mai** una dettatura nuova da sola:
+   * un esito pagato incerto ([AiAssistDictationProgress.spent]) non fa ripartire niente.
+   */
+  suspend fun dictate(request: AiAssistDictationRequest): AiAssistDictationStart = withContext(io) {
+    checkDictation(request)
+    val opId = request.opId
+    fun refused(error: AiAssistError): AiAssistDictationStart {
+      runCatching { request.audio?.source?.close() }
+      return AiAssistDictationStart.Refused(opId, error)
+    }
+    if (opId in cancelledHere) return@withContext refused(AiAssistError(AiAssistError.Cancelled))
+    val host = when (val l = locate()) {
+      is Located.Found -> l.host
+      is Located.Missing -> return@withContext refused(l.error)
+    }
+    var connection = connector.open(host) ?: return@withContext refused(AiAssistError(AiAssistError.NotInstalled))
+    val agreement = when (val n = negotiateAgreement(connection)) {
+      is Negotiated.Agreed -> n.agreement
+      is Negotiated.Refused -> { connection.close(); return@withContext refused(n.error) }
+    }
+    // La negoziazione prima dell'audio: un PampAI che non sa la dettatura non riceve niente, nemmeno l'indirizzo.
+    if (!agreement.history) { connection.close(); return@withContext refused(needsHistory()) }
+    if (!agreement.dictate) { connection.close(); return@withContext refused(needsDictate()) }
+    if (opId in cancelledHere) { connection.close(); return@withContext refused(AiAssistError(AiAssistError.Cancelled)) }
+    val handle = try {
+      request.audio?.let { attacher.offerAudio(it.source, host, config.limits.dictateTransferMillis) }
+    } catch (e: AiAssistAttachmentRefused) {
+      connection.close()
+      return@withContext AiAssistDictationStart.Refused(opId, e.error)
+    }
+    val json = AiAssistDictationProtocol.dictateRequest(request, handle?.uri)
+    val inbox = Channel<String>(Channel.UNLIMITED)
+    val hostDied = CompletableDeferred<Unit>()
+    val polled = config.pollIntervalMillis > 0
+    fun dictateOn(c: AiAssistConnection) = c.call(
+      AiAssistProtocol.METHOD_DICTATE, json,
+      onBatch = if (polled) null else { batch -> inbox.trySend(batch) },
+      onHostDied = { hostDied.complete(Unit) },
+    )
+    var reply = dictateOn(connection)
+    if (reply is AiAssistReply.Failed) {
+      // La risposta persa: una volta sola, lo stesso opId (PampAI scarta il doppione, non trascrive due volte).
+      connection.close()
+      connection = connector.open(host) ?: run { handle?.close(); return@withContext AiAssistDictationStart.Refused(opId, AiAssistError(AiAssistError.Interrupted)) }
+      reply = dictateOn(connection)
+    }
+    val body = (reply as? AiAssistReply.Ok)?.json
+    val error = if (reply is AiAssistReply.Ok) AiAssistProtocol.errorOf(body) else reply.error()
+    if (error != null) {
+      handle?.close()
+      connection.close()
+      return@withContext AiAssistDictationStart.Refused(opId, error)
+    }
+    val requestId = AiAssistProtocol.requestIdOf(body)
+    if (requestId == null) {
+      // Un doppione che PampAI non tiene piu': resta la sua ricevuta, senza contenuto. Niente riparte.
+      handle?.close()
+      connection.close()
+      val status = body?.get("status") as? JsonObject ?: return@withContext AiAssistDictationStart.Refused(opId, AiAssistError(AiAssistError.Failed))
+      val live = LiveDictation(opId, null, null)
+      live.state.value = AiAssistDictationProtocol.progressOfReceipt(opId, status)
+      live.closed = true
+      dictations[opId] = live
+      background.launch { delay(config.limits.keepMillis); dictations.remove(opId, live) }
+      return@withContext AiAssistDictationStart.Started(opId, null)
+    }
+    val live = LiveDictation(opId, connection, handle)
+    dictations[opId] = live
+    live.job = background.launch {
+      var endedHere = false
+      try {
+        live.state.value = live.assembler.progress
+        endedHere = follow(connection, requestId, live.assembler, inbox, hostDied, polled, dictationGuardMillis()) { p ->
+          // La ricevuta dell'audio: l'indirizzo si chiude subito e il permesso si toglie.
+          if (p.audioReceived) live.handle?.close()
+          live.state.value = p
+        }
+      } finally {
+        live.handle?.close()
+        val finished = live.assembler.finished
+        if (!finished || endedHere) cancelDictationQuietly(connection, opId) else connection.close()
+        live.state.value = live.assembler.progress
+        live.closed = true
+        background.launch { delay(config.limits.keepMillis); dictations.remove(opId, live) }
+      }
+    }
+    AiAssistDictationStart.Started(opId, requestId)
+  }
+
+  /**
+   * F8.64 · **Segue** una dettatura: gli stati interi, l'ultimo finito. Smettere di raccogliere non la ferma (la tastiera
+   * nascosta, la finestra ricreata). Per una dettatura di un altro processo (la tastiera ricreata dopo una caduta) si
+   * riaggancia con `dictate_status` finche' PampAI la tiene; poi l'esito dalla ricevuta, senza il testo.
+   */
+  fun observeDictation(opId: String): Flow<AiAssistDictationProgress> = flow {
+    val live = dictations[opId]
+    if (live != null) {
+      emitAll(live.state.transformWhile { emit(it); !it.finished })
+      return@flow
+    }
+    reattachDictation(opId) { emit(it) }
+  }.flowOn(io)
+
+  /**
+   * F8.64 · Lo stato di una dettatura **adesso**, dal suo identificativo (`dictate_status`): per sapere dopo una caduta
+   * se era stata presa, se e' finita e com'e' andata. Se PampAI non la conosce, [AiAssistDictationProgress.known] e' falso
+   * (mai presa: niente speso).
+   */
+  suspend fun dictationStatus(opId: String): AiAssistDictationProgress = withContext(io) {
+    dictations[opId]?.let { return@withContext it.state.value }
+    val host = when (val l = locate()) {
+      is Located.Found -> l.host
+      is Located.Missing -> return@withContext AiAssistDictationProgress(opId, error = l.error)
+    }
+    val connection = connector.open(host) ?: return@withContext AiAssistDictationProgress(opId, error = AiAssistError(AiAssistError.NotInstalled))
+    try {
+      negotiatedForDictation(connection)?.let { return@withContext AiAssistDictationProgress(opId, error = it) }
+      val r = connection.call(AiAssistProtocol.METHOD_DICTATE_STATUS, AiAssistDictationProtocol.statusRequest(opId))
+      val body = (r as? AiAssistReply.Ok)?.json
+      if (r !is AiAssistReply.Ok) return@withContext AiAssistDictationProgress(opId, error = r.error())
+      when (val status = AiAssistDictationProtocol.statusOf(opId, body)) {
+        is AiAssistDictationProtocol.Status.Final -> status.progress
+        is AiAssistDictationProtocol.Status.Live -> AiAssistDictationAssembler(opId).also { it.add(status.events) }.progress
+      }
+    } finally {
+      connection.close()
+    }
+  }
+
+  /**
+   * F8.64 · **Annulla** una dettatura. Prima che PampAI l'abbia presa, il cliente non la manda piu' e PampAI se lo ricorda
+   * (una dettatura con lo stesso identificativo arrivata dopo si rifiuta prima di leggere: «annullata prima
+   * dell'accettazione»); dopo, PampAI smette (il servizio si ferma, la copia dell'audio se ne va: «annullata dopo»).
+   * Vero se PampAI l'ha fermata o se la ricorda annullata.
+   */
+  suspend fun cancelDictation(opId: String): Boolean = withContext(io) {
+    val live = dictations[opId]
+    if (live == null) cancelledHere += opId
+    live?.handle?.close()
+    val own = live?.connection?.takeUnless { live.closed }
+    val connection = own ?: run {
+      val host = (locate() as? Located.Found)?.host ?: return@withContext live == null
+      connector.open(host) ?: return@withContext live == null
+    }
+    val reply = connection.call(AiAssistProtocol.METHOD_DICTATE_CANCEL, AiAssistDictationProtocol.cancelRequest(opId))
+    if (own == null) connection.close()
+    val body = (reply as? AiAssistReply.Ok)?.json
+    body?.get("cancelled").let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" } || live == null
+  }
+
+  private suspend fun reattachDictation(opId: String, emit: suspend (AiAssistDictationProgress) -> Unit) {
+    val assembler = AiAssistDictationAssembler(opId)
+    val host = (locate() as? Located.Found)?.host ?: run { assembler.fail(AiAssistError(AiAssistError.NotInstalled)); emit(assembler.progress); return }
+    val connection = connector.open(host) ?: run { assembler.fail(AiAssistError(AiAssistError.NotInstalled)); emit(assembler.progress); return }
+    try {
+      negotiatedForDictation(connection)?.let { assembler.fail(it); emit(assembler.progress); return }
+      emit(assembler.progress)
+      while (!assembler.finished) {
+        val r = connection.call(AiAssistProtocol.METHOD_DICTATE_STATUS, AiAssistDictationProtocol.statusRequest(opId, assembler.last))
+        if (r !is AiAssistReply.Ok) { assembler.fail(r.error()); emit(assembler.progress); return }
+        when (val status = AiAssistDictationProtocol.statusOf(opId, r.json)) {
+          is AiAssistDictationProtocol.Status.Final -> { emit(status.progress); return }
+          is AiAssistDictationProtocol.Status.Live -> {
+            if (assembler.add(status.events)) emit(assembler.progress)
+            if (status.finished && assembler.finished) break
+          }
+        }
+        delay(ReattachPollMillis)
+      }
+    } finally {
+      connection.close()
+    }
+  }
+
+  /** La negoziazione per la dettatura: null se si puo' chiedere, altrimenti l'errore («Aggiorna PampAI»). */
+  private fun negotiatedForDictation(connection: AiAssistConnection): AiAssistError? = when (val n = negotiateAgreement(connection)) {
+    is Negotiated.Refused -> n.error
+    is Negotiated.Agreed -> when {
+      !n.agreement.history -> needsHistory()
+      !n.agreement.dictate -> needsDictate()
+      else -> null
+    }
+  }
+
+  /** La guardia dell'app per una dettatura: i tre passi (60 + 60 + 30 s) e la grazia. */
+  internal fun dictationGuardMillis(): Long =
+    config.limits.dictateTransferMillis + config.limits.dictateTranscribeMillis + config.limits.dictateCleanMillis + config.graceMillis
+
+  /** Le regole della dettatura dalla parte dell'app, prima di parlare con PampAI. */
+  private fun checkDictation(request: AiAssistDictationRequest) {
+    require((request.audio != null) != (request.text != null)) { "una dettatura manda l'audio o il testo, uno dei due (F8.64)" }
+    require(AiAssistDictation.validOpId(request.opId)) { "opId: 16–64 caratteri base64url (AiAssistDictation.newOpId())" }
+    require(request.style in AiAssistDictation.Styles) { "lo stile e' uno di ${AiAssistDictation.Styles} (F8.64)" }
+    require(AiAssistDictation.validLanguage(request.language)) { "la lingua e' un BCP-47 o \"auto\" (F8.64)" }
+    if (request.style == AiAssistDictation.StyleCustom) {
+      val clean = AiAssistWriting.cleanInstruction(request.instruction.orEmpty())
+      require(clean.isNotEmpty() && clean.length <= AiAssistDictation.MaxInstructionChars) { "lo stile custom vuole un'istruzione di al piu' 500 caratteri" }
+    } else {
+      require(request.instruction == null) { "l'istruzione va solo con lo stile custom" }
+    }
+    request.text?.let { require(it.isNotBlank()) { "il testo della dettatura e' vuoto" } }
+    request.audio?.let { require(it.size != null) { "l'audio della dettatura dice il suo peso (PampAI controlla il tetto prima di leggere)" } }
+  }
+
+  /** L'annullamento di una dettatura esce anche se chi segue e' stato cancellato, entro due secondi. */
+  private suspend fun cancelDictationQuietly(connection: AiAssistConnection, opId: String) = withContext(NonCancellable) {
+    val cleanup = CoroutineScope(SupervisorJob() + io)
+    val job = cleanup.launch {
+      try { connection.call(AiAssistProtocol.METHOD_DICTATE_CANCEL, AiAssistDictationProtocol.cancelRequest(opId)) } catch (_: Exception) { }
+      connection.close()
+    }
+    withTimeoutOrNull(2_000L) { job.join() }
+    Unit
+  }
+
+  /** F8.64: «PampAI va aggiornata» per la dettatura. */
+  private fun needsDictate() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsDictate))
+
+  /** Una dettatura avviata da questo cliente: la connessione tenuta aperta, l'indirizzo dell'audio, gli stati. */
+  private class LiveDictation(opId: String, val connection: AiAssistConnection?, val handle: AiAssistAttachmentHandle?) {
+    val assembler = AiAssistDictationAssembler(opId)
+    val state = MutableStateFlow(assembler.progress)
+    @Volatile var job: Job? = null
+    @Volatile var closed = false
+  }
+
+  private fun handle(assembler: AiAssistEventAssembler<*>, batch: String): Boolean {
     val parsed = AiAssistProtocol.batchOf(batch) ?: return false
     return assembler.add(parsed.events)
   }

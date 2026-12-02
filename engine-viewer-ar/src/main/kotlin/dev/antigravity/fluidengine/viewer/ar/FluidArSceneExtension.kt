@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.ar
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -34,13 +35,13 @@ import dev.antigravity.fluidengine.viewer.scene.FluidSceneViewerExtension
 import kotlinx.coroutines.CancellationException
 
 /** Licenze e condizioni per la sezione licenze dell'app che include questo modulo. */
-val FluidArViewerLicenses: List<FluidLicense> = listOf(
+val FluidArViewerLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("ARCore SDK for Android", "Google", "ARCore Additional Terms of Service",
     "https://developers.google.com/ar/develop/terms", "Posa dei modelli nello spazio"),
 )
 
-/** F8.52 · Le stesse licenze di [FluidArViewerLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidArViewerLicensesEnglish: List<FluidLicense> = FluidArViewerLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidArViewerLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidArViewerLicensesEnglish: List<FluidLicense> = FluidArViewerLicensesItalian.map { licence ->
   when (licence.name) {
     "ARCore SDK for Android" -> licence.copy(role = "Placing models in the room")
     else -> licence
@@ -175,3 +176,10 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 }
 
 internal const val ArLog = "FluidArViewer"
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidArViewerLicensesItalian] su un telefono italiano,
+ * [FluidArViewerLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidArViewerLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidArViewerLicensesItalian, FluidArViewerLicensesEnglish)

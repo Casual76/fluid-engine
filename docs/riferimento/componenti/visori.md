@@ -37,7 +37,7 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 | comandi miei nella barra del visore | `toolbar = { i -> button(...) }` (la DSL della toolbar, [`toolbar.md`](toolbar.md)) |
 | Rinomina, Sposta, Duplica, Elimina nel menu del nome in cima | `fileActions = { i -> files.fileActions(i, FluidViewerFileCommands(rename = …, delete = …)) }` (sotto, «Il titolo e il menu del file») |
 | dare all'altra app il permesso di leggere un file **solo al tocco** di Condividi, Apri con… e Copia (F8.49) | `FluidViewerFileCommands(outgoing = { file, gesto -> … FluidViewerOutgoing(uri) })` (sotto, «L'indirizzo solo al tocco») |
-| i visori in inglese (F8.49, F8.52) | `LocalFluidLabels provides FluidLabels.english()` alla radice; i moduli con un loro elenco di parole all'avvio (sotto, «Le parole dei visori») |
+| i visori in inglese (F8.49) | niente dalla F8.53: su un telefono che non è in italiano sono già in inglese, moduli compresi (sotto, «Le parole dei visori») |
 | «Mostra nella cartella» nel menu del file | `more = { file -> listOf(FluidViewerInfoAction(labels.viewer.frame.showInFolder) { … }) }`; con `engine-files`, `FluidFileBrowserState.openedFolder` dice se la cartella è già aperta ([`../moduli/files.md`](../moduli/files.md)) |
 | le azioni del mio tipo in «•••» (una famiglia, una pagina `Custom`) | `viewerTypeActions { listOf(FluidContextAction(…) { … }) }` nelle `actions` della pagina (sotto, «Le azioni del tipo in «•••»») |
 | il visore fuori da una rotta come prima (la sovrapposizione), con la chiusura col dito | l'overload con `onDismissRequest` e `presentation = FluidViewerPresentation.Overlay` |
@@ -356,7 +356,7 @@ la lente occupa il posto a destra, «Altro» tiene Ordina, Filtra e Codifica dei
 
 | tipo | cosa fa il preset (engine) | cosa resta all'app |
 |---|---|---|
-| **Immagine** | disegna il contenuto; zoom, pager, chiusura del telaio; un'animazione (`fluidAnimatedImage`) parte solo sulla pagina ferma, si ferma lasciandola, col movimento ridotto aspetta l'azione TalkBack «Riproduci animazione» | leggere il file (o `engine-viewer`), i metadati, i tasselli, la foto in movimento |
+| **Immagine** | disegna il contenuto; zoom, pager, chiusura del telaio; un'animazione (`fluidAnimatedImage`) parte solo sulla pagina ferma, si ferma lasciandola, col movimento ridotto aspetta l'azione TalkBack «Riproduci animazione»; dietro un'immagine trasparente (`transparent`) la scacchiera chiara (F8.61, sotto) | leggere il file (o `engine-viewer`), i metadati, i tasselli, la foto in movimento |
 | **Video** | un solo gruppo di comandi di vetro limpido (`Clear`, M2) sopra il video: il Play al centro compare e sparisce **per lente** (R4 B3: 430 ms in entrata, 470 in uscita), lo scrubber (`FluidScrubber`) col tempo in cifre tabulari; i comandi seguono le barre, senza timer | il player e la sua versione, la superficie (con i suoi comandi spenti), l'autoplay, **cosa fare quando lo si sfoglia via** (sotto), codec, errori, il rilascio |
 | **Audio** | copertina da 280 dp con alone, titolo e artista, onda di seek da 302 × 44 dp, tempo trascorso e rimanente, play da 68 dp (col glifo Play o Pausa sempre dell'inchiostro del pannello e il nome «Riproduci»/«Pausa» per TalkBack, F8.60), salti e capitolo corrente. La durata si chiede **prima di Play** con `FluidMediaDurationLoader`. Senza copertina si disegna quella generata dal tema | player e copertina, forma d'onda, capitoli, `audioFormat` e `audioOutput` in `FluidViewerInfo`. Con `FluidAudioSpeed` si può cambiare la velocità. Configura i salti con `FluidMediaPresetStrings`, 15 s nella galleria e 10 s di serie |
 | **Documento a pagine** | le pagine in colonna a tutta larghezza (l'ultima finisce sopra la capsula in basso, anche con una tab bar nell'app), pizzico fino a 4× sulla colonna intera, **ancorato al punto sotto le dita** come in File di iOS (R6-C1b: due dita sono dello zoom prima della lista, del testo, del pager dei file e del foglio; le due dita spostano anche la pagina), una capsula «2 di 6» che apre le miniature (le colonne dipendono solo dalla larghezza dello schermo, non dall'altezza del foglio: R6-C1b) (non con una pagina sola: «1 pagina» sotto il nome basta, come Quick Look, R5 `review/R5/w2/opus.md` 10, scelta di Alessio), «Trova» in basso se l'app dà la ricerca (`searchPages` del pannello); anteprime leggere mentre si scorre (lato lungo 384 px), nitide da fermo (2048 px), una cache di sei bitmap; F8.18: da 12 pagine la **barra di scorrimento di tutto il documento** con «Pagina 1234 di 5000», e il bilancio automatico (sotto) | la sorgente delle pagine (o `FluidPdfPageSource` di `engine-viewer`, o Office) e la ricerca |
@@ -396,6 +396,29 @@ fun FollowPage(player: Player, resume: Boolean, memory: Memory) {
 }
 // FluidViewerContent.Media(session, sampleVideo = true, videoSurface = { FollowPage(...); FluidMedia3Video(session) })
 ```
+
+### La trasparenza: la scacchiera chiara (F8.61, E-46 di Pampa Archive)
+
+Un PNG con la trasparenza e una scritta scura (`immagini/png-trasparente.png` del corpus dell'archivio) sul nero delle
+foto non si leggeva. `FluidViewerContent.Image(…, transparent = true)` dice che l'immagine ha il canale alfa, e il telaio
+le disegna dietro **una scacchiera chiara**: quadretti di 8 dp bianchi e grigio chiaro (`#FFFFFF`, `#E3E3E3`), **solo
+dentro i bordi dell'immagine** e nello strato dello zoom (si ingrandisce con lei); fuori resta il nero delle foto. È la
+stessa in tutti e due i temi: una scacchiera scura nasconderebbe di nuovo la scritta scura.
+
+- **Chi lo dice.** `engine-viewer` da solo: `FluidDecodedImage.transparent` è il canale alfa della bitmap (un PNG RGBA,
+  una WebP con l'alfa sì; un JPEG no), e un'animazione conta come trasparente. `engine-viewer-graphics`: ogni SVG, e le
+  bitmap della famiglia (HEIC, AVIF, RAW, PSD) col loro `hasAlpha`. «Leggi testo» lo porta con sé. Un'app che disegna da
+  sé le sue foto passa `transparent` quando lo sa (`FluidViewerContent.Image(ratio, transparent = true) { … }`,
+  `fluidAnimatedImage(…, transparent = true)`); di serie è falso, e il visore resta com'era.
+- **Perché così e non come Foto.** Foto e Quick Look di Apple non disegnano una scacchiera: mettono l'immagine sul fondo
+  della pagina, bianco nel tema chiaro. Qui il visore delle foto è nero anche nel tema chiaro (come la galleria del
+  telefono), quindi un fondo chiaro serve comunque; la scacchiera, come negli editor di immagini, dice in più «qui è
+  trasparente» e non «qui è bianco».
+- **Nelle miniature no.** La tessera di una griglia ha già il fondo del tema (chiaro nel tema chiaro), e una scacchiera
+  a quella misura è solo rumore.
+
+Prova: `F8p61TransparentImageTest` (`engine-viewer`): il PNG del corpus, la zona trasparente in alto a destra chiara e
+il nero fuori dall'immagine.
 
 ## Il titolo e il menu del file (F6C.19)
 
@@ -536,17 +559,16 @@ di spegnimento vive con la pagina: lasciando il visore si spegne.
 
 I visori di `engine-ui` leggono le parole da `LocalFluidLabels.current.viewer` (`FluidViewerWords`): il telaio (`frame`),
 i preset (`image`, `media`, `pages`, `text`, `unknown`, `grid`), il visualizzatore di immagini (`imageViewer`) e il foglio
-di condivisione che il visore apre (`share`). Di serie sono in italiano. Un'app in inglese passa alla radice
-`FluidLabels.english()` e non scrive niente; il parametro `strings` di un componente, se c'è, vince.
+di condivisione che il visore apre (`share`). **Di serie seguono la lingua del telefono (F8.53)**: italiano se è
+italiano, inglese in tutti gli altri casi, senza scrivere niente. Il parametro `strings` di un componente, se c'è, vince;
+le `LocalFluidLabels` date dall'app pure.
 
-```kotlin
-CompositionLocalProvider(LocalFluidLabels provides if (inglese) FluidLabels.english() else FluidLabels()) { App() }
-```
+Le parole dei moduli stanno nel loro modulo (`engine-ui` non li conosce), ognuna col suo `english()`, e **seguono la lingua
+da sole** (F8.53): la famiglia le sceglie quando un file si apre (dal `Context` della richiesta), le liste globali dalla
+lingua del processo. Le righe all'avvio di F8.49 qui sotto **non servono più**: restano valide per un'app che vuole parole
+sue, e allora vincono.
 
-Le parole dei moduli stanno nel loro modulo (`engine-ui` non li conosce) e si danno **all'avvio**, ognuna col suo
-`english()`:
-
-| modulo | elenco | come si dà |
+| modulo | elenco | parole proprie dell'app (facoltativo) |
 |---|---|---|
 | `engine-viewer-archive` | `FluidArchiveStrings` | `FluidViewerRegistry.install(FluidArchiveFamily(strings = FluidArchiveStrings.english()))` (con `onExtractAll` o `onExtract` se l'app li usa) |
 | `engine-viewer-data` | `FluidDataStrings` (coi gruppi `typeNames`, `page`, `info`, `calendar`, `contacts`, `errors`) | `FluidViewerRegistry.install(FluidDataFamily(FluidDataSettings(strings = FluidDataStrings.english())))`; per date e numeri di un'altra Locale, `locale = …` |
@@ -562,7 +584,9 @@ La parola «Mostra nella cartella» è in `viewer.frame.showInFolder`, per la vo
 la disegna da sé). Le azioni sui dati riconosciuti in un testo (`engine-ui`, `fluid_detected_text`) sono risorse di
 Android, in inglese e in italiano.
 
-Tutte insieme, in un'app in inglese, all'avvio (`Application.onCreate`):
+Dalla F8.53 queste righe **non servono più**: le liste globali (`…Strings.current`) seguono la lingua del processo finché
+l'app non le assegna, e le famiglie scelgono le parole quando un file si apre. Restano valide: tutte insieme, per un'app
+che vuole fissare l'inglese qualunque sia il telefono (`Application.onCreate`):
 
 ```kotlin
 FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()
@@ -578,15 +602,17 @@ FluidViewerRegistry.install(
 ```
 
 **La ricerca** (F8.52): il campo di «Trova» sopra un documento, e ogni campo della barra, leggono `FluidLabels.search`
-(e le pillole dei filtri `FluidLabels.filters`): con `FluidLabels.english()` sono in inglese senza passare niente.
+(e le pillole dei filtri `FluidLabels.filters`): di serie seguono la lingua del telefono (F8.53), senza passare niente.
 
-**Date e numeri** (F8.52): la famiglia dei dati li scrive nella Locale di `FluidDataSettings.locale`; senza, di serie in
-italiano su ogni telefono (come prima), con `FluidDataStrings.english()` in quella del telefono se è inglese, altrimenti
-in inglese americano. Office fa la stessa scelta (`FluidOfficeStrings.formatLocale`). Il testo del file (nomi, valori,
+**Date e numeri** (F8.52): la famiglia dei dati li scrive nella Locale di `FluidDataSettings.locale`; senza, con le parole
+in uso: all'italiana con le parole italiane, e con quelle inglesi nella Locale del telefono se è inglese, altrimenti in
+inglese americano. Dalla F8.53 le parole di serie sono quelle della lingua del telefono, quindi su un telefono francese
+date e numeri sono inglesi. Office fa la stessa scelta (`FluidOfficeStrings.formatLocale`). Il testo del file (nomi, valori,
 date scritte dentro) resta com'è.
 
-**Le licenze** (F8.52): ogni modulo dei visori ha anche `…LicensesEnglish` (`FluidPdfLicensesEnglish`,
-`FluidOfficeLicensesEnglish`…): le stesse opere con le descrizioni in inglese
+**Le licenze** (F8.52, F8.53): `FluidPdfLicenses`, `FluidOfficeLicenses` e le altre liste dei visori sono quelle della
+lingua del processo; `…LicensesItalian` e `…LicensesEnglish` (`FluidPdfLicensesEnglish`, `FluidOfficeLicensesEnglish`…)
+sono le due gemelle fisse, le stesse opere con le descrizioni nelle due lingue, per un'app che vuole una lingua sua
 ([`../moduli/viewer-famiglie.md`](../moduli/viewer-famiglie.md)).
 
 **Resta in italiano**:
@@ -595,8 +621,8 @@ date scritte dentro) resta com'è.
   `engine-viewer-pdf`: la persona vede quelle di `FluidPdfStrings`);
 - il testo che i visori danno ad Aria (`FluidViewerText`: «[Pagina 3]», «Da», «Oggetto») e gli errori di quella
   estrazione;
-- fuori dai visori e dalla ricerca: i crediti dell'engine (`FluidEngineLicenses`, i titoli di `fluidLicensesSection`),
-  «Annulla» e «Ripeti» della barra sopra la tastiera e le altre parole elencate nelle schede dei loro componenti.
+- fuori dai visori e dalla ricerca: le descrizioni dei crediti dell'engine (`FluidEngineLicenses`; il titolo e la nota di
+  `fluidLicensesSection` seguono la lingua dalla F8.53) e le liste delle licenze dei moduli che non sono visori.
 
 ## Il pannello info
 
@@ -768,7 +794,7 @@ una sorgente dell'app o un'altra famiglia può dare le stesse.
 
 | capacità | cosa mette il preset |
 |---|---|
-| `FluidPagePassword` (`locked`, `unlock(password)`) | finché il documento è chiuso, al posto delle pagine: «Documento protetto», la frase col nome del file, il campo, «Apri»; «Password non corretta. Riprova.» (anche a TalkBack) e il campo vuoto; con quella giusta le pagine al loro posto. Niente «Nessuna pagina» |
+| `FluidPagePassword` (`locked`, `unlock(password)`) | finché il documento è chiuso, al posto delle pagine: «Documento protetto», la frase col nome del file, il campo, «Apri»; «Password non corretta. Riprova.» (anche a TalkBack) e il campo vuoto; con quella giusta le pagine al loro posto. Niente «Nessuna pagina». **Lo sfoglio passa** al file accanto anche partendo dal campo (F8.61, E-44 di Pampa Archive): finché il campo non ha il fuoco prende solo il tocco, che gli dà il fuoco e la tastiera; l'occhio resta suo; col fuoco il campo è tutto suo (cursore, incolla). Prova: `F8p61PasswordSwipeUiTest` (`engine-viewer-pdf`) |
 | `FluidPageOutline` (`outline()` → `FluidPageOutlineItem`) | «Indice» in «•••» se c'è almeno una voce; il foglio con le voci rientrate e il numero della pagina; un tocco porta lì |
 | `FluidPageLinks` (`links(i)` → `FluidPageLink`) | un bersaglio trasparente per collegamento sopra la pagina, con il nome per TalkBack («Vai a pagina 3», «Collegamento: esempio.it»); interno → la sua pagina (e il punto, se `top` c'è); esterno → `LocalUriHandler`, **solo** `http`, `https`, `mailto`, `tel` (`FluidPageLink.isSafeExternal`) |
 | `FluidPageText` (`pageText(i)` → `FluidPageTextLayout`) | il testo della pagina per TalkBack (con «Copia il testo della pagina»); la **presa lunga** che seleziona la parola e il dito giù che allarga (a ogni zoom e larghezza della finestra); la selezione di «Leggi testo» (R6, `FluidTextSelectionMenu`): le maniglie di iOS, il menu di vetro con «Copia», «Seleziona tutto» e «Condividi» nel livello dello schermo del visore, almeno 8 dp dentro lo schermo; un tocco altrove che la toglie; «Copia il testo» in «•••» (il documento fino a `FluidTextPresetDefaults.CopyTextMaxChars`: oltre si taglia e lo dice, `copyTextTruncated`; senza testo lo dice, `copyTextNone`, con la notifica dell'engine o un `Toast`) |

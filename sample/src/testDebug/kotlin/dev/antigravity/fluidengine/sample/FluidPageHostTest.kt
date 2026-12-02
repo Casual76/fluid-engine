@@ -53,9 +53,10 @@ import org.robolectric.annotation.GraphicsMode
  * barra ancorata: la posizione di una pagina e' quella di una sua riga (il titolo c'e' due volte, nella
  * pagina e nella barra), meno quella che ha a riposo.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidPageHostTest {
 
   @get:Rule

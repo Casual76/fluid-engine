@@ -3,9 +3,11 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.ui.graphics.Color
 import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresets
+import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -146,7 +148,11 @@ class FluidAppearanceTest {
   fun `il nome del colore e' quello del marchio, dei colori di sistema o del preset`() {
     assertEquals("Classeviva", FluidAppearance.accentLabel(FluidAccentChoice.Brand, "Classeviva", "Sistema"))
     assertEquals("Sistema", FluidAppearance.accentLabel(FluidAccentChoice.Dynamic, "Classeviva", "Sistema"))
-    assertEquals("Verde", FluidAppearance.accentLabel(FluidAccentChoice.Preset("jade"), "Classeviva", "Sistema"))
+    // F8.53 · K-09.2: le etichette dei preset di serie seguono la lingua; la prova le fissa (prima dipendeva dalla JVM).
+    val italian = fluidAccentPresetsOf(FluidLanguage.Italian)
+    val english = fluidAccentPresetsOf(FluidLanguage.English)
+    assertEquals("Verde", FluidAppearance.accentLabel(FluidAccentChoice.Preset("jade"), "Classeviva", "Sistema", italian))
+    assertEquals("Green", FluidAppearance.accentLabel(FluidAccentChoice.Preset("jade"), "Classeviva", "Sistema", english))
     assertEquals("x", FluidAppearance.accentLabel(FluidAccentChoice.Preset("x"), "Classeviva", "Sistema"))
   }
 

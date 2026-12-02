@@ -13,6 +13,8 @@ import androidx.compose.ui.geometry.Size
  * Chiede una conferma sopra l'elemento da cui parte. Con una [source] disponibile la pagina
  * resta attiva e si annulla toccando fuori. Al centro, la conferma interrompe il compito e offre
  * il tasto Annulla. Ogni scelta abilitata chiude la conferma e poi esegue l'azione.
+ *
+ * [cancelLabel] di serie (F8.53) e' `FluidLabels.cancel` in scope: «Annulla» in italiano, «Cancel» in inglese.
  */
 @Composable
 fun FluidConfirmationDialog(
@@ -21,7 +23,7 @@ fun FluidConfirmationDialog(
   source: FluidTransitionSource? = null,
   title: String? = null,
   actions: List<FluidAlertAction>,
-  cancelLabel: String = "Annulla",
+  cancelLabel: String = LocalFluidLabels.current.cancel,
 ) {
   val cancel = FluidAlertAction(cancelLabel, onDismissRequest)
   val spec = FluidAlertSpec(
@@ -48,7 +50,7 @@ fun <T : Any> FluidConfirmationDialog(
   onDismissRequest: () -> Unit,
   source: FluidTransitionSource? = null,
   title: ((T) -> String?)? = null,
-  cancelLabel: String = "Annulla",
+  cancelLabel: String = LocalFluidLabels.current.cancel,
   actions: (T) -> List<FluidAlertAction>,
 ) {
   var lastItem by remember { mutableStateOf(item) }

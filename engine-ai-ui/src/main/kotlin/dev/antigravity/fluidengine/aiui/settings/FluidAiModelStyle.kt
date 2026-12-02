@@ -40,6 +40,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Bolt
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
@@ -260,7 +261,8 @@ internal fun FluidAiModelStyleSection(
         FluidIcons.Refresh,
         strings.modelsRefresh,
         if (refreshedAt != null) {
-          fluidFormat(strings.modelsRefreshedAt, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(refreshedAt)))
+          // F8.53: la data con la Locale delle frasi dell'engine, non quella del processo.
+          fluidFormat(strings.modelsRefreshedAt, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, fluidFormatLocale()).format(Date(refreshedAt)))
         } else {
           strings.modelsNeverRead
         },

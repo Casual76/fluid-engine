@@ -50,9 +50,10 @@ import org.robolectric.annotation.GraphicsMode
  * cartella in griglia con le miniature vere e in elenco. Le schermate vanno in `sample/build/f8-18-sfoglia` (per la
  * tavola accanto ad Apple); la prova controlla che il contenuto ci sia e che il tema scuro sia scuro.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h892dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h892dp-xxhdpi")
 class F8p18BrowserPixelsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var root: File

@@ -36,11 +36,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidArrivingText
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 
 // F8.25b · Il riquadro delle Impostazioni rapide: un pezzo per la pagina delle impostazioni dell'app, separato dalla
 // vetrina dei widget (FluidWidgetShowcase), dove non va mai.
@@ -71,14 +74,35 @@ sealed interface FluidQuickTileState {
   data object Unsupported : FluidQuickTileState
 }
 
-/** Le parole del riquadro rapido, in italiano semplice. Un'app in un'altra lingua passa le sue. */
+/**
+ * Le parole del riquadro rapido, in italiano semplice. Di serie (F8.53) seguono la lingua del telefono: italiano su un
+ * telefono (o un'app) in italiano, inglese in tutti gli altri casi ([of]). `FluidQuickTileStrings()` resta l'italiano,
+ * [english] l'inglese; un'app che passa le sue parole vince sempre.
+ */
 data class FluidQuickTileStrings(
   val add: String = "Aggiungi alle Impostazioni rapide",
   val added: String = "Nelle Impostazioni rapide.",
   val alreadyAdded: String = "È già nelle Impostazioni rapide.",
   val notAdded: String = "Non aggiunto.",
   val unsupported: String = "Si può proporre da Android 13: aprilo dalle Impostazioni rapide, tocca la matita e trascinalo su.",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidQuickTileStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidQuickTileStrings()` in italiano, [english] in inglese. Di serie la scheda usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidQuickTileStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidQuickTileStrings = FluidQuickTileStrings(
+      add = "Add to Quick Settings",
+      added = "In Quick Settings.",
+      alreadyAdded = "Already in Quick Settings.",
+      notAdded = "Not added.",
+      unsupported = "Adding it from here needs Android 13: open Quick Settings, tap the pencil and drag it up.",
+    )
+  }
+}
 
 /** La frase per l'esito del riquadro rapido, o `null` se non c'è niente da dire. */
 fun FluidQuickTileStrings.messageFor(state: FluidQuickTileState): String? = when (state) {
@@ -147,7 +171,7 @@ class FluidQuickTileRequest internal constructor(private val context: Context, v
 fun FluidQuickTileCard(
   offer: FluidQuickTileOffer,
   modifier: Modifier = Modifier,
-  strings: FluidQuickTileStrings = FluidQuickTileStrings(),
+  strings: FluidQuickTileStrings = FluidQuickTileStrings.of(fluidLanguage()),
 ) {
   val context = LocalContext.current
   val request = remember(context, offer) { FluidQuickTileRequest(context, offer) }

@@ -19,8 +19,9 @@ import org.robolectric.annotation.Config
  * F8.35c · Le informazioni di un file con una riga, una parola o una colonna sola dicono «1 riga», «1 parola», «1 colonna»,
  * non «1 righe», «1 parole», «1 colonne».
  */
+// F8.53: la prova legge le parole italiane di serie; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "it-rIT")
 class F8p35cDataPluralsTest {
   private lateinit var context: Context
   private lateinit var dir: File

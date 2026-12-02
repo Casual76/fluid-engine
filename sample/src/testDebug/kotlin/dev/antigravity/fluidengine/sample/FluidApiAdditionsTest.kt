@@ -82,9 +82,10 @@ import org.robolectric.annotation.GraphicsMode
  * che sceglie in un pop-up, la riga con lo slider, la sezione degli aggiornamenti, il fondo del
  * visualizzatore, i nomi dei passi, l'indice dei gruppi di vetro, lo stato del menu da lontano.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidApiAdditionsTest {
 
   @get:Rule

@@ -71,9 +71,10 @@ import org.robolectric.annotation.GraphicsMode
 /** I file delle famiglie che sulla JVM non hanno il decodificatore della piattaforma (`ImageDecoder`). */
 private val NativeOnly = setOf("grafica-heic", "grafica-avif", "grafica-dng")
 
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-mdpi")
 class VisoriGalleryTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,6 +77,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -96,6 +96,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /**
  * Le misure della testata e della barra in basso, dalle schermate di Foto in iOS 26 e 27 («Ritaglia» e «Regola»,
@@ -153,7 +154,7 @@ fun FluidImageEditor(
   onCancel: () -> Unit,
   onDone: (FluidImageEdit) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidImageEditorStrings = FluidImageEditorStrings(),
+  strings: FluidImageEditorStrings = FluidImageEditorStrings.of(fluidLanguage()),
   aspects: List<FluidCropAspect> = FluidCropAspect.Presets,
   onMarkup: (() -> Unit)? = null,
 ) = EditorScaffold(state, onCancel, onDone, modifier, strings, aspects, onMarkup, embedded = false)
@@ -181,7 +182,7 @@ internal fun EditorScaffold(
   val cancel = {
     if (state.hasChanges) confirmDiscard = true else onCancel()
   }
-  BackHandler(enabled = !embedded || state.aspectPanel || state.splitCompare) {
+  FluidBackHandler(enabled = !embedded || state.aspectPanel || state.splitCompare) {
     when {
       state.aspectPanel -> state.aspectPanel = false
       state.splitCompare -> state.splitCompare = false

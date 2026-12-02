@@ -73,9 +73,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Le catture vanno in `sample/build/r5c8-catture/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xhdpi")
 class R5c8GlassAndLiveTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

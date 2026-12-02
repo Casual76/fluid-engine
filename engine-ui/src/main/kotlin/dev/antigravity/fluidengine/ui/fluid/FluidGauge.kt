@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -212,7 +213,7 @@ fun fluidGaugeDescription(
   thresholds: List<FluidGaugeThreshold>,
   thresholdTexts: List<String>,
   reading: FluidGaugeReading,
-  labels: FluidDataLabels = FluidDataLabels(),
+  labels: FluidDataLabels = FluidDataLabels.of(FluidLanguage.current),
 ): String {
   val parts = mutableListOf(labels.gaugeValueOf(valueText, minText, maxText))
   thresholds.forEachIndexed { i, t ->

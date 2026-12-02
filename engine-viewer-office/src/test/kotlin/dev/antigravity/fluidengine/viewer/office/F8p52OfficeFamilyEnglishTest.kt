@@ -20,7 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class F8p52OfficeFamilyEnglishTest {
   @After fun tearDown() {
-    FluidOfficeStrings.current = FluidOfficeStrings()
+    // F8.53: torna a «segue la lingua»; rimettere `FluidOfficeStrings()` la inchioderebbe in italiano per le prove dopo.
+    FluidOfficeStrings::class.java.getDeclaredField("explicit").apply { isAccessible = true }.set(null, null)
   }
 
   private fun facts(name: String): Pair<String, List<String>> = runBlocking {

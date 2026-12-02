@@ -22,6 +22,8 @@ object AiAssistTexts {
         AiAssistError.NeedsFile in error.needs -> if (en) "To read files with Aria, PampAI needs an update" else "Per leggere i file con Aria, PampAI va aggiornata"
         // F8.63: PampAI non parla il 5 (la tastiera, o una domanda con `history`).
         AiAssistError.NeedsHistory in error.needs -> if (en) "To use Aria from this app, PampAI needs an update" else "Per usare Aria da quest'app, PampAI va aggiornata"
+        // F8.64: PampAI parla il 5 ma non sa la dettatura (`assist_dictate`).
+        AiAssistError.NeedsDictate in error.needs -> if (en) "To dictate with Aria, PampAI needs an update" else "Per dettare con Aria, PampAI va aggiornata"
         else -> if (en) "PampAI needs an update" else "PampAI va aggiornata"
       }
       AiAssistError.NotAuthorized -> if (en) "Aria isn't authorized for this app" else "Aria non è autorizzata per quest'app"
@@ -47,6 +49,12 @@ object AiAssistTexts {
       AiAssistError.FileExpired -> if (en) "The file is no longer in PampAI: send it again with your question" else "Il file non è più in PampAI: rimandalo con la domanda"
       AiAssistError.ChatNotFound -> if (en) "The conversation is no longer in PampAI" else "La conversazione non c'è più in PampAI"
       AiAssistError.FileSensitive -> if (en) "Aria doesn't read files in the secure folder" else "Aria non legge i file della cartella sicura"
+      // ── F8.64 · la dettatura ──
+      AiAssistError.NoSpeech -> if (en) "Aria didn't hear any voice" else "Aria non ha sentito nessuna voce"
+      AiAssistError.LanguageUnsupported -> if (en) "Aria can't transcribe this language with the service chosen in PampAI" else "Aria non sa trascrivere questa lingua con il servizio scelto in PampAI"
+      AiAssistError.AudioUnsupported -> if (en) "Aria can't read this audio" else "Aria non può leggere questo audio"
+      AiAssistError.AudioTooLong -> if (en) "The dictation is too long for Aria (5 minutes at most)" else "La dettatura è troppo lunga per Aria (massimo 5 minuti)"
+      AiAssistError.AudioUnreadable -> if (en) "Aria couldn't receive the audio" else "Aria non è riuscita a ricevere l'audio"
       AiAssistError.NotReady -> error.reason?.takeIf { it.isNotBlank() }?.let { if (en) "Aria isn't ready: $it" else "Aria non è pronta: $it" }
         ?: if (en) "Aria isn't ready: open PampAI and add a key" else "Aria non è pronta: apri PampAI e aggiungi una chiave"
       AiAssistError.LimitReached -> if (en) "Limit reached: try again ${retry(error.retryAfterMillis, true)}" else "Limite raggiunto: riprova ${retry(error.retryAfterMillis, false)}"
@@ -75,6 +83,36 @@ object AiAssistTexts {
   fun installHint(language: String = "it"): String =
     if (language.lowercase().startsWith("en")) "Aria, the assistant of the Pampa apps, lives in the PampAI app: it installs from Pampa Store, which isn't on this phone. Install Pampa Store first, then PampAI from it."
     else "Aria, l'assistente delle app Pampa, sta nell'app PampAI: si installa da Pampa Store, che su questo telefono non c'è. Installa prima Pampa Store, poi PampAI da lì."
+
+  // ── F8.64 · la dettatura ──────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio
+   * ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
+   */
+  fun dictationPhase(phase: String?, language: String = "it"): String? {
+    val en = en(language)
+    return when (phase) {
+      AiAssistDictation.PhaseAccepted -> if (en) "Dictation sent to Aria" else "Dettatura mandata ad Aria"
+      AiAssistDictation.PhaseReceiving -> if (en) "Sending the audio to Aria" else "Mando l'audio ad Aria"
+      AiAssistDictation.PhaseTranscribing -> if (en) "Aria is transcribing…" else "Aria trascrive…"
+      AiAssistDictation.PhaseCleaning -> if (en) "Aria is tidying up the text…" else "Aria sistema il testo…"
+      else -> null
+    }
+  }
+
+  /**
+   * La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una
+   * dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
+   */
+  fun dictationNote(progress: AiAssistDictationProgress, language: String = "it"): String? {
+    val en = en(language)
+    return when {
+      progress.textGone && progress.done -> if (en) "The dictation finished, but its text is no longer in PampAI" else "La dettatura è finita, ma il testo non è più in PampAI"
+      progress.done && !progress.cleaned -> if (en) "Aria couldn't tidy up the text: this is the transcript" else "Aria non è riuscita a sistemare il testo: questa è la trascrizione"
+      else -> null
+    }
+  }
 
   // ── F9.13 · i file ────────────────────────────────────────────────────────────────────────────────────────
 

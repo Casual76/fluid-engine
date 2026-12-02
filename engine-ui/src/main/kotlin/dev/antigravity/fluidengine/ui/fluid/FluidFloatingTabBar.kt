@@ -48,7 +48,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import android.annotation.SuppressLint
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -148,6 +147,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -209,6 +209,9 @@ import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidOnDrawBackdrop
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidSurface
 import dev.antigravity.fluidengine.ui.glass.field.glassFieldRenders
+import dev.antigravity.fluidengine.ui.glass.field.glassProbe
+import dev.antigravity.fluidengine.ui.glass.field.glassProbeAvailable
+import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckFilm
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckLensDepth
 import dev.antigravity.fluidengine.ui.glass.field.glassPuckOptics
@@ -216,6 +219,7 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPuckProfile
 import dev.antigravity.fluidengine.ui.glass.field.glassShadow as glassFieldShadow
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.runtime.Stable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -247,6 +251,9 @@ private const val PuckRestShadowAlpha = 0.35f
  * [FluidMotion.TabSwitchHoldMillis] (f630), poi si sgonfia in 70 ms (f631–f635) **insieme alla pagina che si dissolve**
  * (`FluidTabPages`). Fino a M5c (R1 T2, F4B) era piena solo fra 100 e 133 ms e a riposo a 217: sul Tab S9 Alessio la vedeva
  * «sempre così veloce».
+ *
+ * F8.58: dalla F8.58 la usa solo la pillola guidata da un pager (`FluidSegmentedPager`). La tab bar al tocco fa di nuovo
+ * il viaggio premuto della 3.x (`animateToValue`), e `FluidTabPages` non dissolve più la pagina.
  */
 internal fun tabBarTapLensPressure(from: Float) = keyframes<Float> {
     val hold = FluidMotion.TabSwitchHoldMillis
@@ -443,7 +450,7 @@ fun FluidFloatingTabBar(
     val destination = scope.destination(selectedTabKey)
     if (destination != null && destination.role != FluidTabRole.Search) SideEffect { previousDestinationKey = destination.key }
     val returnTab = scope.destination(previousDestinationKey) ?: scope.tabs.firstOrNull { it.role != FluidTabRole.Search }
-    if (activateSearch && !selecting && returnTab != null) BackHandler {
+    if (activateSearch && !selecting && returnTab != null) FluidBackHandler {
         keyboard?.hide()
         returnTab.onClick()
     }
@@ -517,7 +524,12 @@ fun FluidFloatingTabBar(
     // condiviso sono un'animazione della transizione, e la terrebbero in moto. A scala normale la
     // chiave e' fissa e tutto e' come prima.
     val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
-    val planeEnabled = !tabBarGooeyRequested() && tabBarContentModifier === Modifier && backdropState != null &&
+    // F8.58 (Alessio sul Tab S9, 1/12: «la vecchia pillola, quella dell'engine 3.x, andava sempre»): la tab bar si apre e si
+    // chiude come nella 3.x, con la dissolvenza fra le due barre, gli elementi condivisi e l'impulso gommoso, e i tasti
+    // entrano senza sfocatura. Il piano (F4B.3: la piega sul campo, l'inchiostro in volo sfocato, il palco della bolla)
+    // resta solo per la pillola guidata da un pager (`FluidSegmentedPager`, che non si ripiega mai): lì niente cambia. Il
+    // vetro dei pannelli resta quello nuovo (`glassSurfaceInked`, la pillola `LiquidPuck`).
+    val planeEnabled = drivenByPager && !tabBarGooeyRequested() && tabBarContentModifier === Modifier && backdropState != null &&
         glassFieldRenders(shapes.tabBarShape) && glassFieldRenders(shapes.standaloneTabShape) &&
         glassFieldRenders(shapes.accessoryShape) &&
         rememberFluidGlassModel(shapes.tabBarShape, GlassFalloff.Uniform, GlassDefaults.optics(GlassRole.Floating)) == FluidGlassModel.Liquid
@@ -556,7 +568,22 @@ fun FluidFloatingTabBar(
     }
     val inFlight by remember { derivedStateOf { clock.value > 0f } }
     val replacing = selecting || inFlight
-    val shellModifier = modifier.fluidToolbarMinimizeLayer(replacement?.minimize, towardsBottom = true)
+    // F8.48 (M-56, Pampa Mail): la barra sta quasi sempre fuori dalla scatola delle pagine che l'app nasconde con
+    // `fluidGlassModalObscured()` (accanto a lei, sopra le pagine), quindi con un menu o un modale aperto le schede e il
+    // tondo restavano nell'albero di TalkBack, dietro al menu. Si nasconde da sé, come un dialogo copre la finestra sotto;
+    // lo stato si legge nella semantica, così aprire il menu non ricompone la barra.
+    // F8.58: il lato della barra (chiaro o scuro secondo la pagina sotto, F2.3b) lo misura una sonda sola, qui sulla barra
+    // intera, e lo lega all'inchiostro del contenuto; i vetri dei pannelli lo seguono (vedi `TabBarOwnGlass`). Col piano lo
+    // fanno i suoi vetri, e qui non si misura niente.
+    val ink = rememberGlassInk()
+    val barTint = GlassDefaults.floatingTint()
+    val minimized = modifier.fluidToolbarMinimizeLayer(replacement?.minimize, towardsBottom = true)
+        .fluidGlassModalObscuredQuietly()
+    val shellModifier = if (!planeEnabled && tabBarContentModifier === Modifier && backdropState != null) {
+        minimized.tabBarSide(ink, backdropState, barTint, shapes.tabBarShape)
+    } else {
+        minimized
+    }
     TabBarFieldHost(shellModifier, backdropState.takeIf { planeEnabled }, sizes, visual, scope, selectedTabKey, accentColor, replacing) {
     TabBarSelectionHost(chrome, declaration, replacement?.context, replacing, clock.asState(), sizes,
         group = scope.tabs.isNotEmpty(), standalone = scope.standaloneTab != null) {
@@ -593,18 +620,15 @@ fun FluidFloatingTabBar(
         // quindi `FluidFloatingTabBarGlass.blurRadius` e' il suo raggio finale (vedi il KDoc).
         val appSuppliesPane = tabBarContentModifier !== Modifier
         // LOCAL CHANGE (4.0, F2.3b): la barra possiede il suo contenuto, e col suo pannello gira come i tasti (R4 B6,
-        // WWDC25: «le barre e la tab bar girano come i piccoli»). Un patto solo per tutti i pannelli della barra (la
-        // riga, il tondo della ricerca, l'accessorio): sono lo stesso modificatore, e girano insieme. Il pannello di
-        // un'app (`tabBarContentModifier`) non lo sa fare: resta del lato del tema.
-        val ink = rememberGlassInk()
+        // WWDC25: «le barre e la tab bar girano come i piccoli»). Il pannello di un'app (`tabBarContentModifier`) non lo
+        // sa fare: resta del lato del tema.
+        // F8.58: **un vetro per pannello** (la riga, il tondo, la banda, e nella dissolvenza della piega anche le due
+        // righe), che seguono il lato misurato da una sonda sola sulla barra (`tabBarSide`, sopra). Fino alla F8.58
+        // il ramo senza piano metteva lo stesso vetro su tutti i pannelli: col materiale nuovo la sua luce (un RenderNode
+        // solo) si registrava una volta per pannello in ogni fotogramma di moto, e l'ultimo pannello dava la misura alla
+        // luce di tutti. Col piano non succedeva; dalla F8.58 il ramo senza piano è quello di serie.
         val ownGlass = if (makesOwnGlass && field == null) {
-            Modifier.glassSurfaceInked(
-                ink = ink,
-                state = backdropState,
-                tint = GlassDefaults.floatingTint(),
-                shape = shapes.tabBarShape,
-                role = GlassRole.Floating,
-            )
+            remember(backdropState, barTint) { TabBarOwnGlass(backdropState, barTint) }
         } else {
             tabBarContentModifier
         }
@@ -2014,6 +2038,42 @@ private fun TabBarFieldHost(
     }
 }
 
+/**
+ * F8.58 · Il vetro che la barra si fa da sola quando non c'è il piano: non un modificatore da posare, ma il segno per
+ * [tabBarPane], che ne fa **uno per pannello** (la riga delle schede, il tondo, la banda, la scheda ripiegata). È un
+ * `Modifier` solo perché viaggia dove viaggiava il pannello (`tabBarContentModifier`), e i controlli «c'è un pannello?»
+ * (`!== Modifier`) restano veri. I vetri dei pannelli stanno dentro `GlassInkContent`: sono annidati nel lato che
+ * [tabBarSide] misura, e lo seguono senza una sonda loro.
+ */
+private class TabBarOwnGlass(val state: GlassBackdropState, val tint: GlassTint) : Modifier.Element
+
+/**
+ * F8.58 · Il lato della barra senza piano (F2.3b: chiaro o scuro secondo la pagina sotto): una sonda sola, sul nodo della
+ * barra, uno stato adattivo, e l'inchiostro del contenuto legato a lui. Gli stessi conti che fa la lastra Liquid col suo
+ * inchiostro (`glassLiquidSurface`), qui fuori dai pannelli, perché i pannelli sono più d'uno e nella dissolvenza della
+ * piega le righe sono due. Col vetro di prima (o senza sonde) l'inchiostro resta quello del tema.
+ */
+@Composable
+private fun Modifier.tabBarSide(ink: GlassInk, backdrop: GlassBackdropState, tint: GlassTint, shape: Shape): Modifier {
+    val optics = remember { GlassDefaults.optics(GlassRole.Floating) }
+    val liquid = rememberFluidGlassModel(shape, GlassFalloff.Uniform, optics) == FluidGlassModel.Liquid
+    if (!liquid || !glassProbeAvailable()) {
+        ink.unbind()
+        return this
+    }
+    val darkSide = GlassDefaults.isDarkSurface()
+    val probe = rememberGlassProbeState(initialDark = darkSide)
+    val adaptive = rememberGlassAdaptiveState(
+        probe = probe,
+        role = GlassRole.Floating,
+        darkSide = darkSide,
+        inkFollows = true,
+        flipAllowed = glassTintLiquidMode(tint) != GlassTintMode.Fixed,
+    )
+    ink.bind(adaptive, darkSide)
+    return glassProbe(backdrop.backdrop, probe)
+}
+
 @Composable
 private fun Modifier.tabBarPane(
     piece: TabBarPiece, shape: Shape, elevation: Dp, background: Color, pane: Modifier, compact: Boolean = false,
@@ -2041,7 +2101,17 @@ private fun Modifier.tabBarPane(
         val glass = joined.fluidGlassPanel(field.backdrop, field.tint, shape)
         if (piece == TabBarPiece.Group && bridge == null) glass.graphicsLayer { alpha = if (field.travellingBounds() == null) 1f else 0f } else glass
     } else {
-        panel.barShadow(shape, elevation, pane !== Modifier).background(background, shape).fluidClip(shape).then(pane)
+        // F8.58: il vetro che la barra si fa da sola, uno per pannello (vedi `TabBarOwnGlass`). Senza la sua ombra: quella
+        // del pannello è `barShadow`, qui sotto, fuori dal ritaglio. L'ombra che la superficie farebbe da sé cadrebbe dentro
+        // il ritaglio, invisibile, e con la stessa forma di quella della barra: nella piega le due maschere cambiavano
+        // forma insieme a ogni fotogramma, e il pool delle ombre ne creava una nuova e ne liberava una a ogni fotogramma.
+        val glass = if (pane is TabBarOwnGlass) {
+            val optics = remember { GlassDefaults.optics(GlassRole.Floating).copy(shadowAlpha = 0f) }
+            Modifier.glassSurface(state = pane.state, tint = pane.tint, shape = shape, role = GlassRole.Floating, optics = optics)
+        } else {
+            pane
+        }
+        panel.barShadow(shape, elevation, pane !== Modifier).background(background, shape).fluidClip(shape).then(glass)
     }
     if (bridge == null || stage == null) return surface
     return surface.fluidClip(shape).layout { child, _ ->
@@ -2157,8 +2227,16 @@ private fun SharedTransitionScope.InlineTab(
                     inlineTab.onClick()
                 }
             )
+            // F8.48 (M-61, Pampa Mail): la scheda ripiegata dice se e' quella scelta, come le schede della pillola aperta.
+            .semantics { this.selected = selected }
             .padding(sizes.tabInlineContentPadding)
     ) {
+        // F8.48 (M-61): ripiegata la scheda mostra solo l'icona, e l'icona di una scheda e' muta (il nome e' il titolo):
+        // il nodo che si tocca non aveva nome, e `agent-device` mostrava solo «Scrivi». Il titolo resta composto sopra la
+        // scheda, senza disegnarsi: da' il nome alla scheda per TalkBack, come nella pillola aperta, e non si vede.
+        Box(Modifier.matchParentSize().drawWithContent { }, contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalTextStyle provides FluidFloatingTabBarDefaults.labelStyle()) { inlineTab.title() }
+        }
         Tab(
             icon = {
                 Box(
@@ -3293,8 +3371,28 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     currentIndex = index
                                     dampedDragAnimation.snapToValue(index.toFloat())
                                     tab.onClick()
+                                } else if (index != currentIndex && puckDriver == null) {
+                                    currentIndex = index
+                                    // F8.58: il tocco della 3.x, che sul Tab S9 «andava sempre» (Alessio, 1/12).
+                                    // animateToValue, which is press-travel-release: the puck grows into glass,
+                                    // crosses, and settles, exactly as if a finger had dragged it there and let go.
+                                    dampedDragAnimation.animateToValue(index.toFloat())
+                                    // And the page waits for it. The puck's animation is driven by wall clock,
+                                    // and composing a new page takes the main thread for long enough that the
+                                    // next frame to reach the screen can be eighty milliseconds late: the journey
+                                    // runs on cheap frames, and the page starts building as it lands. The cost is
+                                    // `FluidMotion.TabPuckLeadMillis` before the page changes. Dalla M5 alla R16
+                                    // la pagina cambiava nel fotogramma del tocco (e dalla M5c si dissolveva con la
+                                    // lente piena fino a 180 ms): sul tablet il fotogramma caro cadeva sulla
+                                    // partenza della bolla e la fine perdeva fotogrammi («il lag finale»).
+                                    animationScope.launch {
+                                        delay(FluidMotion.TabPuckLeadMillis)
+                                        tab.onClick()
+                                    }
                                 } else if (index != currentIndex) {
                                     currentIndex = index
+                                    // F8.58: da qui in giù solo la pillola guidata da un pager (`FluidSegmentedPager`),
+                                    // che resta com'era.
                                     // M5 (scelta di Alessio del 28/11): insieme, come iOS. La pagina
                                     // cambia adesso, nel fotogramma del tocco, e la bolla viaggia
                                     // insieme. Fino a M5 la pagina aspettava 160 ms dietro la bolla
@@ -3755,9 +3853,16 @@ private fun SharedTransitionScope.ExpandedTabs(
                     val velocity = if (tapTravel.value) 0f else dampedDragAnimation.velocity
                     val squash = glassDropSquash(velocity, GlassDropRecipe.SquashDivisor,
                         signed = true, reducedMotion = reducedMotion)
-                    val scale = FluidMotion.tabLensScale(lensPressure(), dampedDragAnimation.pressedScale)
-                    scaleX = scale / squash.xDivisor
-                    scaleY = scale * squash.yFactor
+                    if (puckDriver == null) {
+                        // F8.58: la crescita della 3.x, le molle della goccia (`DropScaleX`, `DropScaleY`), anche al
+                        // tocco (press-travel-release). Dalla F4B.3 la seguiva la curva della lente (`tabLensScale`).
+                        scaleX = dampedDragAnimation.scaleX / squash.xDivisor
+                        scaleY = dampedDragAnimation.scaleY * squash.yFactor
+                    } else {
+                        val scale = FluidMotion.tabLensScale(lensPressure(), dampedDragAnimation.pressedScale)
+                        scaleX = scale / squash.xDivisor
+                        scaleY = scale * squash.yFactor
+                    }
                 }
                 Box(Modifier.matchParentSize().then(liquidPuck.puckModifier(backdrop, stretch, puckFrozen)))
                 // M5 (Alessio, 28/11: «non calcola nemmeno rifrazione, riflessione, aberrazione cromatica… sempre senza

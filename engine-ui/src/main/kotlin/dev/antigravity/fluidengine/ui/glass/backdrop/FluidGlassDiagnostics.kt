@@ -110,6 +110,7 @@ object FluidGlassDiagnostics {
   private val choices = AtomicIntegerArray(FluidGlassModelReason.entries.size)
   private val nodes = AtomicIntegerArray(FluidGlassNodeKind.entries.size)
   private val layers = AtomicIntegerArray(FluidGlassLayerKind.entries.size)
+  private val madeLayerCounts = AtomicIntegerArray(FluidGlassLayerKind.entries.size)
 
   /**
    * Le superfici di vetro vive, per il materiale che disegnano: una per nodo di `drawBackdrop` attaccato.
@@ -166,6 +167,12 @@ object FluidGlassDiagnostics {
   /** I layer del vetro vivi, per tipo: creati e rilasciati dai nodi di [liveNodes]. Stesso limite. */
   val liveLayers: Map<FluidGlassLayerKind, Int> get() = snapshot(FluidGlassLayerKind.entries, layers)
 
+  /**
+   * F8.58 · I layer del vetro creati finora, per tipo: non scende, e la differenza fra due letture dice quanti ne sono
+   * nati in mezzo. Per le prove: un layer creato e uno rilasciato nello stesso fotogramma non si vedono in [liveLayers].
+   */
+  internal val madeLayers: Map<FluidGlassLayerKind, Int> get() = snapshot(FluidGlassLayerKind.entries, madeLayerCounts)
+
   private fun <K> snapshot(keys: List<K>, values: AtomicIntegerArray): MutableMap<K, Int> {
     val out = LinkedHashMap<K, Int>(keys.size)
     for ((index, key) in keys.withIndex()) out[key] = values.get(index)
@@ -186,6 +193,7 @@ object FluidGlassDiagnostics {
 
   internal fun countLayer(kind: FluidGlassLayerKind, delta: Int) {
     layers.addAndGet(kind.ordinal, delta)
+    if (delta > 0) madeLayerCounts.addAndGet(kind.ordinal, delta)
   }
 
   // ---- Il riscaldamento (4.0.0, F1A.7) -----------------------------------------------------------------------

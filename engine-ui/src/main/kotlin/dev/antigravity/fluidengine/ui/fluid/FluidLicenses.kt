@@ -14,9 +14,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineBuild
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
+import java.util.Locale
 
 /**
  * A third-party work the engine ships inside the app binary.
@@ -119,35 +121,43 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
  * page with its own header, its own version row and its own order, and a second screen would be one
  * more place to navigate to and forget about.
  *
- * The default [title] and [footnote] are **in Italian**, so a single-language app writes nothing.
- * A translated app passes its own strings: leave the defaults and it ends up with two Italian
- * sentences in the middle of an English page — that happened, and nobody notices until the phone
- * is turned to English.
+ * F8.53: the default [title] and [footnote] **follow the phone's language** — Italian on an Italian
+ * phone (or app), English everywhere else — from `FluidLabels.licensesTitle` and
+ * `FluidLabels.licensesFootnote` (`%1$s` is the engine version). The section is not composable, so
+ * the defaults are resolved inside the items, from the words in scope ([LocalFluidLabels]): labels
+ * given at the root, or a language chosen with [LocalFluidLanguage], apply here too. A text equal
+ * to the default counts as the default; any other text the app passes wins, and `null` still means
+ * no footnote.
  *
  * @param glass il gruppo di vetro, su una pagina con un canvas ambientale, come `FluidListGroup(glass)`
  *   (3.0.1): era l'unico gruppo opaco di una pagina «informazioni» tutta di vetro.
  */
 fun LazyListScope.fluidLicensesSection(
-  title: String = "Licenze e crediti",
-  footnote: String? = "Il Fluid Engine ${EngineBuild.VERSION} include queste opere di terze parti, " +
-    "fra cui codice GPL-3.0 (LibrePods): quest'app si distribuisce con la stessa licenza, " +
-    "e i sorgenti sono a disposizione di chi la riceve. " +
-    "Le licenze complete sono nel repository dell'engine, in LICENSES/.",
+  title: String = FluidLabels.of(FluidLanguage.current).licensesTitle,
+  footnote: String? = fluidLicensesFootnote(FluidLabels.of(FluidLanguage.current)),
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
 ) {
+  // Le parole di serie sono quelle della lingua del processo; dentro gli item si rileggono da quelle in scope.
+  val defaults = FluidLabels.of(FluidLanguage.current)
+  val defaultTitle = title == defaults.licensesTitle
+  val defaultFootnote = footnote != null && footnote == fluidLicensesFootnote(defaults)
   item(key = "fluid-licences-header") {
-    FluidSectionHeader(title = title)
+    FluidSectionHeader(title = if (defaultTitle) LocalFluidLabels.current.licensesTitle else title)
   }
   item(key = "fluid-licences-body") {
     FluidLicenseGroup(licences = licences, glass = glass)
   }
   if (footnote != null) {
     item(key = "fluid-licences-footnote") {
-      FluidSectionFootnote(text = footnote)
+      FluidSectionFootnote(text = if (defaultFootnote) fluidLicensesFootnote(LocalFluidLabels.current) else footnote)
     }
   }
 }
+
+/** F8.53 · La nota sotto le licenze nelle parole [labels], con la versione dell'engine. */
+private fun fluidLicensesFootnote(labels: FluidLabels): String =
+  String.format(Locale.ROOT, labels.licensesFootnote, EngineBuild.VERSION)
 
 /** The same list outside a lazy layout, for a page built out of a `Column`. [glass]: vedi [fluidLicensesSection]. */
 @Composable

@@ -16,7 +16,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -62,13 +61,15 @@ fun FluidDateTimeSheet(
   maximumInstant: Instant? = null,
   zone: ZoneId = ZoneId.systemDefault(),
   clock: Clock = Clock.systemUTC(),
-  locale: Locale = LocalConfiguration.current.locales[0],
+  locale: Locale = fluidFormatLocale(),
   use24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
   title: String = LocalFluidLabels.current.dateTime.title,
   message: String? = null,
 ) {
   require(minimumInstant == null || maximumInstant == null || maximumInstant >= minimumInstant)
   val labels = LocalFluidLabels.current.dateTime
+  // F8.53 (M-63): la griglia del mese prende le parole dalla stessa lista di quelle del foglio, non dalla Locale.
+  val calendarWords = LocalFluidLabels.current.calendar
   val density = LocalDensity.current
   val policy = LocalFluidMotionPolicy.current
   val seed = remember(visible, zone, initialInstant, minimumInstant, maximumInstant, clock) {
@@ -84,7 +85,7 @@ fun FluidDateTimeSheet(
   if (visible && !wasVisible) state.reset(seed.atZone(zone).toLocalDateTime().withSecond(0).withNano(0).toString(), quickOptions.isEmpty())
   wasVisible = visible
   val request = DateTimeRequest(quickOptions.toList(), initialInstant, minimumInstant, maximumInstant,
-    zone, clock, locale, use24Hour, title, message, labels)
+    zone, clock, locale, use24Hour, title, message, labels, calendarWords)
   FluidGlassModalPortal(
     item = request.takeIf { visible }, onDismissRequest = onDismissRequest,
     presentation = FluidGlassModalPresentation.Sheet, paneTitle = title,
@@ -92,7 +93,7 @@ fun FluidDateTimeSheet(
     // Portal content runs at the host: preserve feature-local accessibility and motion settings.
     CompositionLocalProvider(LocalDensity provides density, LocalFluidMotionPolicy provides policy) {
       DateTimeBody(kept.options, kept.initial, kept.min, kept.max, kept.zone, kept.clock,
-        kept.locale, kept.use24Hour, kept.title, kept.message, kept.words, state, onDismissRequest, onConfirm)
+        kept.locale, kept.use24Hour, kept.title, kept.message, kept.words, kept.calendarWords, state, onDismissRequest, onConfirm)
     }
   }
 }
@@ -100,14 +101,14 @@ fun FluidDateTimeSheet(
 private data class DateTimeRequest(
   val options: List<FluidQuickTimeOption>, val initial: Instant?, val min: Instant?, val max: Instant?,
   val zone: ZoneId, val clock: Clock, val locale: Locale, val use24Hour: Boolean,
-  val title: String, val message: String?, val words: FluidDateTimeLabels,
+  val title: String, val message: String?, val words: FluidDateTimeLabels, val calendarWords: FluidCalendarLabels,
 )
 
 @Composable
 private fun DateTimeBody(
   options: List<FluidQuickTimeOption>, initial: Instant?, min: Instant?, max: Instant?, zone: ZoneId,
   clock: Clock, locale: Locale, use24Hour: Boolean, title: String, message: String?, words: FluidDateTimeLabels,
-  state: DateTimeState, dismiss: () -> Unit, confirm: (FluidDateTimeSelection) -> Unit,
+  calendarWords: FluidCalendarLabels, state: DateTimeState, dismiss: () -> Unit, confirm: (FluidDateTimeSelection) -> Unit,
 ) {
   var now by remember(clock) { mutableStateOf(clock.instant()) }
   LaunchedEffect(clock) { while (true) { now = clock.instant(); delay(1000) } }
@@ -168,8 +169,7 @@ private fun DateTimeBody(
         isDateEnabled = { FluidDateTimeMath.dayAvailable(it, zone, now, min, max) },
         today = now.atZone(zone).toLocalDate(),
         locale = locale,
-        labels = (if (locale.language == "it") FluidCalendarLabels() else FluidCalendarLabels.english())
-          .copy(previousMonth = words.previousMonth, nextMonth = words.nextMonth),
+        labels = calendarWords.copy(previousMonth = words.previousMonth, nextMonth = words.nextMonth),
         fullDayDescriptions = true,
       )
       val pattern = DateFormat.getBestDateTimePattern(locale, if (use24Hour) "Hm" else "hm")

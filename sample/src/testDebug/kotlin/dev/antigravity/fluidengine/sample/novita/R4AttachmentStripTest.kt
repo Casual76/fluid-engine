@@ -82,9 +82,10 @@ import org.robolectric.annotation.GraphicsMode
  * - W4 muse 5, la metà dei doppioni: una sorgente che dà due volte lo stesso elemento non fa cadere la striscia;
  * - W3 muse 33: una rotazione durante una consegna lenta non la annulla in silenzio, la foto arriva lo stesso.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-420dpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-420dpi")
 class R4AttachmentStripTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

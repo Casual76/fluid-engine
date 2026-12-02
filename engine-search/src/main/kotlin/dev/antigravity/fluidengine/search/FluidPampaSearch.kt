@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.search
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -213,6 +215,12 @@ data class FluidPampaSearchLabels(
   val byMeaning: String = "per significato",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidPampaSearchLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidPampaSearchLabels()` in italiano, [english] in inglese. Di serie i campi usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidPampaSearchLabels = ByLanguage.of(language)
+
     /** F8.52 · Le stesse parole in inglese: `fluidPampaResults(…, labels = FluidPampaSearchLabels.english())`. */
     fun english(): FluidPampaSearchLabels = FluidPampaSearchLabels(
       prompt = "Search Pampa",
@@ -250,7 +258,7 @@ class FluidPampaSearchState internal constructor(query: String = "", active: Boo
   }
 
   /** Il campo «Cerca in Pampa». */
-  fun spec(labels: FluidPampaSearchLabels = FluidPampaSearchLabels(), placement: FluidSearchPlacement = FluidSearchPlacement.Automatic): FluidSearchSpec =
+  fun spec(labels: FluidPampaSearchLabels = FluidPampaSearchLabels.of(FluidLanguage.current), placement: FluidSearchPlacement = FluidSearchPlacement.Automatic): FluidSearchSpec =
     FluidSearchSpec.search(
       query = query,
       onQueryChange = { query = it },
@@ -305,7 +313,7 @@ fun LazyListScope.fluidPampaResults(
   onOpen: (FluidPampaHit) -> Unit,
   onOpenApp: (FluidPampaApp) -> Unit = {},
   appIcon: (FluidPampaApp) -> (@Composable () -> Unit)? = { null },
-  labels: FluidPampaSearchLabels = FluidPampaSearchLabels(),
+  labels: FluidPampaSearchLabels = FluidPampaSearchLabels.of(FluidLanguage.current),
 ) {
   val results = state.results
   if (state.query.isBlank() || results.groups.isEmpty()) return

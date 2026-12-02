@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.lab.FluidExperiment
 import dev.antigravity.fluidengine.foundation.lab.FluidExperimentApplies
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
@@ -22,6 +24,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Forum
 import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
@@ -39,7 +42,8 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 // è la riga sotto il nome («Al prossimo avvio»), che è testo semplice. Nessun numero di movimento qui.
 
 /**
- * Le parole del Laboratorio. In italiano di serie; [english] è il punto di partenza per un'app tradotta.
+ * Le parole del Laboratorio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidLabLabels()` resta l'italiano, [english] l'inglese (e il punto di partenza per un'app tradotta in un'altra lingua).
  *
  * @param footnote la nota sotto l'elenco: cosa vuol dire «sperimentale», in parole dell'utente.
  */
@@ -64,6 +68,12 @@ data class FluidLabLabels(
   val rowSome: (Int) -> String = { n -> if (n == 1) "1 funzione accesa" else "$n funzioni accese" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidLabLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidLabLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidLabLabels = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidLabLabels = FluidLabLabels(
       title = "Lab",
@@ -113,7 +123,7 @@ fun FluidLabPage(
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
   onReportProblem: (() -> Unit)? = null,
-  labels: FluidLabLabels = FluidLabLabels(),
+  labels: FluidLabLabels = FluidLabLabels.of(fluidLanguage()),
 ) {
   val state by lab.state.collectAsStateWithLifecycle()
   // R5 (C2, trovato da C3): la conferma di «Ripristina tutto» si salva, come gli altri avvisi dell'engine: con un `remember`
@@ -195,7 +205,7 @@ fun FluidLabRow(
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
   hideWhenEmpty: Boolean = true,
-  labels: FluidLabLabels = FluidLabLabels(),
+  labels: FluidLabLabels = FluidLabLabels.of(fluidLanguage()),
 ) {
   if (hideWhenEmpty && lab.experiments.isEmpty()) return
   val state by lab.state.collectAsStateWithLifecycle()

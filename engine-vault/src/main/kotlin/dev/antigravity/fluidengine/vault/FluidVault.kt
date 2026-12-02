@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.io.File
 import javax.crypto.Cipher
 import kotlin.coroutines.CoroutineContext
@@ -264,9 +265,10 @@ class FluidVault internal constructor(
 
     /**
      * La cassaforte [name] di questa app, una per processo. Al primo uso si mette in ascolto dello schermo che si spegne
-     * (per chiudere le sezioni all'impronta), con un ricevitore non esportato.
+     * (per chiudere le sezioni all'impronta), con un ricevitore non esportato. Di serie (F8.53) le frasi della lingua di
+     * [context] (`VaultLabels.of(FluidLanguage.of(context))`), scelte quando la cassaforte nasce.
      */
-    fun get(context: Context, name: String = DefaultSection, labels: VaultLabels = VaultLabels()): FluidVault {
+    fun get(context: Context, name: String = DefaultSection, labels: VaultLabels = VaultLabels.of(FluidLanguage.of(context))): FluidVault {
       requireName(name)
       val app = context.applicationContext ?: context
       synchronized(vaults) {
@@ -298,7 +300,7 @@ class FluidVault internal constructor(
       dir: File,
       keystore: VaultKeystore,
       name: String = DefaultSection,
-      labels: VaultLabels = VaultLabels(),
+      labels: VaultLabels = VaultLabels.of(FluidLanguage.current),
       clock: () -> Long = SystemClock::elapsedRealtime,
       scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
       io: CoroutineDispatcher = Dispatchers.IO,

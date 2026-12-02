@@ -1516,6 +1516,15 @@ private class SharedGlassShadow(val context: GraphicsContext) {
   var users = 0
   val counted = FluidGlassDiagnostics.enabled
 
+  /**
+   * F8.58 · La maschera che il primo utente ha lasciato per fare questa, quando quella restava ad altri: chi la tiene
+   * ancora e cambia forma nello stesso modo trova qui la compagna che si muove con lui.
+   */
+  var from: SharedGlassShadow? = null
+
+  /** F8.58 · Questa maschera è nata da due lastre che hanno cambiato forma insieme (vedi [GlassShadowPool.acquire]). */
+  var coMoved = false
+
   init {
     if (counted) FluidGlassDiagnostics.countLayer(FluidGlassLayerKind.Shadow, 1)
   }
@@ -1539,8 +1548,18 @@ private object GlassShadowPool {
     val same = if (GlassCostLevers.shadows) {
       active.firstOrNull { it.context === context && it.matches(pieces, spec, density) }
     } else null
-    if (same != null) {
+    // F8.58 · Due lastre uguali che cambiano forma insieme, fotogramma dopo fotogramma (le due barre della dissolvenza
+    // della tab bar, che con gli elementi condivisi stanno sugli stessi limiti per tutta la piega). La prima che disegna
+    // lascia la maschera comune e ne fa una nuova (`from`); la seconda la trova uguale alla sua forma nuova, la raggiunge e
+    // libera la vecchia. Al fotogramma dopo da capo: un layer creato e uno liberato a ogni fotogramma del moto (la
+    // «fabbrica a ogni fotogramma» dei bilanci, F7.29). Dal secondo passo insieme la seconda non raggiunge più la
+    // compagna: tiene la sua maschera, sola, e la aggiorna sul posto, come la prima. Restano due layer finché si muovono
+    // insieme, nessuno nuovo. Un passo solo (una forma che si assesta) e il ritorno di una lastra alla forma di un'altra
+    // (il tasto premuto che torna a riposo) si uniscono come prima.
+    val split = same != null && old != null && old.users == 1 && same.from === old
+    if (same != null && !(split && old!!.coMoved)) {
       same.users++
+      if (split) same.coMoved = true
       release(old)
       return same
     }
@@ -1548,6 +1567,7 @@ private object GlassShadowPool {
       release(old)
       SharedGlassShadow(context).also {
         it.users = 1
+        it.from = old
         active.add(it)
       }
     }
@@ -1561,6 +1581,7 @@ private object GlassShadowPool {
     if (entry == null) return
     entry.users--
     if (entry.users > 0) return
+    entry.from = null
     active.remove(entry)
     entry.context.releaseGraphicsLayer(entry.layer)
     if (entry.counted) FluidGlassDiagnostics.countLayer(FluidGlassLayerKind.Shadow, -1)

@@ -92,10 +92,11 @@ private class R2LockAuthenticator(var answer: VaultAuthResult = VaultAuthResult.
  * il sensore bloccato, la riga delle impostazioni che dice gli errori, rilegge il blocco schermo e chiede chi sei prima
  * di spegnere, e il dialogo della cassaforte sul thread principale.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p23LockR2Test {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

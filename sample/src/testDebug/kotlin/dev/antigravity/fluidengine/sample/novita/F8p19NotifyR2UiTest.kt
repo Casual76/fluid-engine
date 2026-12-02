@@ -51,8 +51,9 @@ import org.robolectric.annotation.Config
  * R2 · La pagina delle impostazioni delle notifiche (F8.19) davanti ai difetti della review R2: gli orari del riepilogo
  * fedeli a quelli salvati (minuti e terzo orario compresi) e un tocco che non riesce ad aprire le impostazioni di Android.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p19NotifyR2UiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

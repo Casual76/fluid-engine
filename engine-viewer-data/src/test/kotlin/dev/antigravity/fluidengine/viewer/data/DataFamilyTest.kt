@@ -32,7 +32,8 @@ import java.io.FileInputStream
  * plist, EPUB, le regole della rete chiusa, e il giro intero dal registro alla pagina.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+// F8.53: la prova legge le parole italiane di serie; Robolectric di serie è in en-US, dove ora sono inglesi.
+@Config(sdk = [35], qualifiers = "it-rIT")
 class DataFamilyTest {
   private lateinit var context: Context
   private lateinit var dir: File

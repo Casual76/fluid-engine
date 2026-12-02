@@ -11,6 +11,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.antigravity.fluidengine.foundation.AppUpdater
 import dev.antigravity.fluidengine.foundation.AvailableAppUpdate
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.UpdateChannel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -47,7 +48,7 @@ class FluidUpdateController(
   private val scope: CoroutineScope,
   /** La versione installata, **senza** il suffisso delle build di debug: il manifest conosce solo le release. */
   private val currentVersion: String,
-  private val strings: FluidUpdateStrings = FluidUpdateStrings(),
+  private val strings: FluidUpdateStrings = FluidUpdateStrings.of(FluidLanguage.current),
   private val now: () -> Long = System::currentTimeMillis,
 ) {
   var state: FluidUpdateUiState by mutableStateOf(FluidUpdateUiState.Idle)
@@ -150,7 +151,7 @@ fun rememberFluidUpdateController(
   channel: UpdateChannel = UpdateChannel.STABLE,
   ignoredVersion: String = "",
   checkOnStart: Boolean = false,
-  strings: FluidUpdateStrings = FluidUpdateStrings(),
+  strings: FluidUpdateStrings = FluidUpdateStrings.of(fluidLanguage()),
 ): FluidUpdateController {
   val controller = remember(updater, scope, currentVersion) {
     FluidUpdateController(updater = updater, scope = scope, currentVersion = currentVersion, strings = strings)

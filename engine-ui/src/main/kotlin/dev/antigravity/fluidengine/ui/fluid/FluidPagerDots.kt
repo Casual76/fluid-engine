@@ -108,7 +108,8 @@ internal fun fluidPagerDotsShown(pageCount: Int, maxVisible: Int): Int =
  * Vedi la versione a posizione [FluidPagerDots] per i dettagli; questa legge `currentPage +
  * currentPageOffsetFraction` dallo stato, che e' la posizione del dito.
  *
- * @param pageLabel cosa dice TalkBack («Pagina 2 di 5»): la pagina corrente e quante sono.
+ * @param pageLabel cosa dice TalkBack («Pagina 2 di 5»): la pagina corrente e quante sono. Di serie (F8.53) nella lingua
+ *   del telefono, la frase dei visori (`FluidPagesPresetStrings.page` di [LocalFluidLabels]): «Page 2 of 5» in inglese.
  */
 @Composable
 fun FluidPagerDots(
@@ -118,7 +119,7 @@ fun FluidPagerDots(
   activeColor: Color = color,
   maxVisible: Int = FluidPagerDotsDefaults.MaxVisible,
   hideForSinglePage: Boolean = true,
-  pageLabel: (page: Int, count: Int) -> String = { page, count -> "Pagina $page di $count" },
+  pageLabel: (page: Int, count: Int) -> String = LocalFluidLabels.current.viewer.pages.page,
 ) {
   FluidPagerDots(
     pageCount = state.pageCount,
@@ -170,7 +171,7 @@ fun FluidPagerDots(
   activeColor: Color = color,
   maxVisible: Int = FluidPagerDotsDefaults.MaxVisible,
   hideForSinglePage: Boolean = true,
-  pageLabel: (page: Int, count: Int) -> String = { page, count -> "Pagina $page di $count" },
+  pageLabel: (page: Int, count: Int) -> String = LocalFluidLabels.current.viewer.pages.page,
 ) {
   if (pageCount <= 0 || (hideForSinglePage && pageCount == 1)) return
   val visible = maxVisible.coerceAtLeast(1)

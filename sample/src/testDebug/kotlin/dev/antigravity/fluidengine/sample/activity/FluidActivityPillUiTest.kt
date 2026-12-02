@@ -77,9 +77,10 @@ import org.robolectric.annotation.GraphicsMode
  * la pillola che torna compatta; una pillola sola con due barre in vista, di serie in quella del dettaglio. Non prova come si vede: i fotogrammi sono le tracce
  * del banco (`FluidActivityTraceTest` di engine-ui).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h900dp-xhdpi")
 class FluidActivityPillUiTest {
 
   @get:Rule
@@ -268,7 +269,7 @@ class FluidActivityPillUiTest {
   }
 
   @Test
-  @Config(qualifiers = "w900dp-h700dp-xhdpi")
+  @Config(qualifiers = "it-w900dp-h700dp-xhdpi")
   fun `con due barre in vista la pillola sta in quella del dettaglio, o in quella che l'app sceglie`() {
     val activities = FluidActivityHostState()
     compose.setContent {

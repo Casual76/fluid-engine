@@ -69,7 +69,7 @@ class FluidLiveTextExtension : FluidViewerExtension {
     if (!FluidLiveText.enabled) return content
     val key = readingKey(file)
     return when (content) {
-      is FluidViewerContent.Image -> FluidViewerContent.Image(content.aspectRatio) {
+      is FluidViewerContent.Image -> FluidViewerContent.Image(content.aspectRatio, content.transparent) {
         LiveTextImage(key, content.aspectRatio ?: 1f, content.draw) { ctx -> decodeForReading(ctx, file.uri, ReadMaxPixels) }
       }
       // Solo i PDF (i documenti scansiti): un documento Office ha già il suo testo, e la sua sorgente ha capacità sue

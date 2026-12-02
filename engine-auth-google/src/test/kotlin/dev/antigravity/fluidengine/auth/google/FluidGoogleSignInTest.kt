@@ -24,10 +24,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Base64
 
-/** «Continua con Google» e le concessioni spente (scelta N6), senza Google: al posto del gestore uno finto. */
+/**
+ * «Continua con Google» e le concessioni spente (scelta N6), senza Google: al posto del gestore uno finto.
+ *
+ * F8.53 · Le frasi di serie seguono la lingua del telefono: la classe gira in italiano (`qualifiers = "it"`), la lingua di
+ * [labels].
+ */
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "it")
 class FluidGoogleSignInTest {
 
   private class FakeGateway : GoogleGateway {

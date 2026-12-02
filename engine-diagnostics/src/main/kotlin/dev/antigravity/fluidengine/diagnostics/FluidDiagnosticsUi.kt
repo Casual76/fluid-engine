@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -38,7 +40,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetScaffold
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidItemSpacing
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
 import dev.antigravity.fluidengine.ui.fluid.icons.Error
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -70,7 +74,11 @@ import kotlinx.serialization.json.JsonObject
 // «Privacy in pratica» della scheda: cosa si raccoglie in parole semplici, e cosa c'è sul telefono adesso, riga per riga,
 // col JSON vero che partirebbe. Righe di impostazioni senza vetro; il foglio è il foglio di vetro dell'engine.
 
-/** Le parole della diagnostica. In italiano di serie; [english] è il punto di partenza per un'app tradotta. */
+/**
+ * Le parole della diagnostica. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti
+ * inglese ([of]). `FluidDiagnosticsLabels()` resta l'italiano, [english] l'inglese e il punto di partenza per un'app
+ * tradotta.
+ */
 @Immutable
 data class FluidDiagnosticsLabels(
   val consentTitle: (appName: String) -> String = { "Aiuta a migliorare $it" },
@@ -126,6 +134,12 @@ data class FluidDiagnosticsLabels(
   val notSharedFootnote: String = "Non condividi: niente si raccoglie e niente parte.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidDiagnosticsLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidDiagnosticsLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidDiagnosticsLabels = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidDiagnosticsLabels = FluidDiagnosticsLabels(
       consentTitle = { "Help improve $it" },
@@ -212,7 +226,7 @@ fun FluidDiagnosticsConsentPrompt(
   diagnostics: FluidDiagnostics,
   modifier: Modifier = Modifier,
   enabled: Boolean = true,
-  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels(),
+  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels.of(fluidLanguage()),
 ) {
   val consent by diagnostics.consent.collectAsStateWithLifecycle()
   val appName = diagnostics.config.appName
@@ -291,7 +305,7 @@ fun FluidDiagnosticsSettingsGroup(
   diagnostics: FluidDiagnostics,
   onOpenData: () -> Unit,
   modifier: Modifier = Modifier,
-  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels(),
+  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels.of(fluidLanguage()),
 ) {
   val consent by diagnostics.consent.collectAsStateWithLifecycle()
   val count by diagnostics.queue.count.collectAsStateWithLifecycle()
@@ -332,7 +346,7 @@ fun FluidDiagnosticsDataPage(
   diagnostics: FluidDiagnostics,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels(),
+  labels: FluidDiagnosticsLabels = FluidDiagnosticsLabels.of(fluidLanguage()),
 ) {
   val consent by diagnostics.consent.collectAsStateWithLifecycle()
   val count by diagnostics.queue.count.collectAsStateWithLifecycle()
@@ -346,6 +360,8 @@ fun FluidDiagnosticsDataPage(
     }
   }
   val records = read.orEmpty()
+  // F8.53: l'ora dei rapporti nella Locale delle parole (su un telefono francese le parole e i mesi sono inglesi).
+  val locale = fluidFormatLocale()
   // R4 (Muse 44): girando il telefono il rapporto aperto e la conferma restano (il rapporto per id: si ritrova quando la
   // coda e' letta di nuovo), e «Invia ora» continua. Prima la rotazione chiudeva il rapporto e annullava l'invio senza
   // dire niente.
@@ -380,7 +396,7 @@ fun FluidDiagnosticsDataPage(
       val record = records[i]
       FluidListRow(
         title = fluidDiagnosticsTitle(record, labels),
-        subtitle = fluidDiagnosticsSubtitle(record, labels),
+        subtitle = fluidDiagnosticsSubtitle(record, labels, locale),
         modifier = Modifier.testTag(FluidDiagnosticsTags.record(record.id)),
         leading = { FluidIcon(fluidDiagnosticsIcon(record), contentDescription = null) },
         tone = when (record.kind) {
@@ -425,7 +441,7 @@ fun FluidDiagnosticsDataPage(
   ) { record ->
     FluidSheetScaffold(
       title = fluidDiagnosticsTitle(record, labels),
-      message = fluidDiagnosticsSubtitle(record, labels),
+      message = fluidDiagnosticsSubtitle(record, labels, locale),
       actions = {
         FluidButton(text = labels.close, onClick = { shownId = null }, style = FluidButtonStyle.Tinted, fillWidth = true)
       },
@@ -512,8 +528,15 @@ internal fun fluidDiagnosticsTitle(record: FluidDiagnosticsRecord, labels: Fluid
   FluidDiagnosticsKind.Frames -> labels.kindFrames(record.frames?.page.orEmpty())
 }
 
-/** La riga sotto: per i fotogrammi i conti, per gli altri il tipo; poi l'ora e la versione. */
-internal fun fluidDiagnosticsSubtitle(record: FluidDiagnosticsRecord, labels: FluidDiagnosticsLabels, locale: Locale = Locale.getDefault()): String {
+/**
+ * La riga sotto: per i fotogrammi i conti, per gli altri il tipo; poi l'ora e la versione. F8.53: la pagina passa la
+ * Locale delle sue parole (`fluidFormatLocale()`); di serie quella della lingua del processo.
+ */
+internal fun fluidDiagnosticsSubtitle(
+  record: FluidDiagnosticsRecord,
+  labels: FluidDiagnosticsLabels,
+  locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
+): String {
   val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(Date(record.hourMillis))
   val what = when (record.kind) {
     FluidDiagnosticsKind.Crash -> record.crash?.type?.substringAfterLast('.').orEmpty()

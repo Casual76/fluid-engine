@@ -66,9 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  * - difetto 17: nel pannello una foto in consegna da una sorgente lenta non si allega due volte e conta già per il tetto,
  *   e una consegna rifiutata (o che fallisce) lo dice con l'avviso del selettore.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class R3m1MediaTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

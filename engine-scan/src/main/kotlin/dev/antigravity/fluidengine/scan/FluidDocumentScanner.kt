@@ -4,7 +4,6 @@
  */
 package dev.antigravity.fluidengine.scan
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,11 +25,14 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAlert
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationDialog
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidMorphMenuHost
@@ -38,8 +40,12 @@ import dev.antigravity.fluidengine.ui.fluidphysics.LocalFluidMorphMenuState
 import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidMorphMenuState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
-/** Le parole dello scanner, in italiano di serie. */
+/**
+ * Le parole dello scanner. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese
+ * ([of]). `FluidScanStrings()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidScanStrings(
   val cancel: String = "Annulla",
@@ -111,7 +117,80 @@ data class FluidScanStrings(
   val ok: String = "OK",
   /** Nella revisione, al posto della pagina che non si è potuta pulire. */
   val pageFailed: String = "Pagina non leggibile",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidScanStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidScanStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidScanStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese: quelle dello scanner di VisionKit in inglese dove ci sono. */
+    fun english(): FluidScanStrings = FluidScanStrings(
+      cancel = "Cancel",
+      save = "Save",
+      saveCount = { n -> "Save ($n)" },
+      shutter = "Take photo",
+      auto = "Auto",
+      manual = "Manual",
+      autoDescription = "Automatic capture",
+      torch = "Flash",
+      torchOn = "Turn on flashlight",
+      torchOff = "Turn off flashlight",
+      filter = "Filters",
+      filterNames = { f ->
+        when (f) {
+          FluidScanFilter.Grayscale -> "Grayscale"
+          FluidScanFilter.BlackAndWhite -> "Black & White"
+          FluidScanFilter.Photo -> "Photo"
+          else -> "Document"
+        }
+      },
+      hintFind = "Position the document in view",
+      hintCloser = "Move closer",
+      hintSteady = "Hold steady",
+      hintCapturing = "Scanning…",
+      pages = { n -> if (n == 1) "1 page" else "$n pages" },
+      openPages = "Review pages",
+      pageOf = { i, n -> "$i of $n" },
+      page = { i, n -> "Page $i of $n" },
+      back = "Back to camera",
+      crop = "Crop",
+      rotate = "Rotate",
+      retake = "Retake",
+      delete = "Delete",
+      done = "Done",
+      reset = "Detect edges",
+      wholePhoto = "Whole photo",
+      corners = listOf("Top left corner", "Top right corner", "Bottom right corner", "Bottom left corner"),
+      moveLeft = "Move left",
+      moveRight = "Move right",
+      moveUp = "Move up",
+      moveDown = "Move down",
+      discardTitle = { n -> if (n == 1) "Discard the scan?" else "Discard $n scans?" },
+      discard = "Discard",
+      keepScanning = "Keep scanning",
+      permissionTitle = "Scanning needs the camera",
+      permissionAction = "Allow camera",
+      unavailable = "The camera isn't available",
+      saving = "Saving…",
+      pageAdded = { n -> "Page $n scanned" },
+      documentFound = "Document found",
+      captureFailed = "Couldn't take the photo, try again",
+      pagesFull = { n -> if (n == 1) "You've reached the limit of 1 page" else "You've reached the limit of $n pages" },
+      saveFailedTitle = "Couldn't save",
+      saveFailed = { pages ->
+        when (pages.size) {
+          0 -> "The document couldn't be written: free up some space and try again."
+          1 -> "Page ${pages[0]} can't be read: redo it with Retake or delete it."
+          else -> "Pages ${pages.joinToString(", ")} can't be read: redo them with Retake or delete them."
+        }
+      },
+      ok = "OK",
+      pageFailed = "Page can't be read",
+    )
+  }
+}
 
 /** I tag dei test dello scanner. */
 object FluidScanTags {
@@ -171,7 +250,7 @@ fun FluidDocumentScanner(
   onDone: (FluidScanResult) -> Unit,
   onCancel: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidScanStrings = FluidScanStrings(),
+  strings: FluidScanStrings = FluidScanStrings.of(fluidLanguage()),
   /** Vero per aprire sulla revisione della prima pagina se [state] ne ha già (una scansione ripresa). */
   openReview: Boolean = false,
 ) {
@@ -219,7 +298,7 @@ fun FluidDocumentScanner(
       when (val s = screen) {
         ScanScreen.Camera, is ScanScreen.Retake -> {
           val retake = s as? ScanScreen.Retake
-          BackHandler { if (retake != null) screen = ScanScreen.Review(retake.returnTo) else cancel() }
+          FluidBackHandler { if (retake != null) screen = ScanScreen.Review(retake.returnTo) else cancel() }
           ScanCameraScreen(
             state = state, camera = camera, backdrop = backdrop, strings = strings,
             auto = auto, onAutoChange = { auto = it }, filter = filter,
@@ -249,7 +328,7 @@ fun FluidDocumentScanner(
           )
         }
         is ScanScreen.Review -> {
-          BackHandler { screen = ScanScreen.Camera }
+          FluidBackHandler { screen = ScanScreen.Camera }
           ScanReviewScreen(
             state = state, initial = s.page, backdrop = backdrop, strings = strings, saving = saving,
             onBack = { screen = ScanScreen.Camera },
@@ -261,7 +340,7 @@ fun FluidDocumentScanner(
           )
         }
         is ScanScreen.CropPage -> {
-          BackHandler { screen = ScanScreen.Review(s.returnTo) }
+          FluidBackHandler { screen = ScanScreen.Review(s.returnTo) }
           ScanCropScreen(
             state = state, id = s.id, backdrop = backdrop, strings = strings,
             onDone = { quad -> if (quad != null) state.setQuad(s.id, quad); screen = ScanScreen.Review(s.returnTo) },

@@ -36,7 +36,8 @@ class K03KeyboardPolicyTest {
     assertEquals(listOf("dev.pampa.keyboard"), AiAssistPolicy.DEFAULT.values.filter { it.requiresHistory }.map { it.packageName })
     assertEquals(listOf("dev.pampa.keyboard"), AiAssistPolicy.DEFAULT.values.filter { AiAssistPolicy.ScopeChat in it.scopes }.map { it.packageName })
     assertEquals(AiAssistPolicy.ScopeTranslate, AiAssistPolicy.scopeFor(AiAssistTask.KindTranslate))
-    assertNull("dictate arriva con K-01", AiAssistPolicy.scopeFor("dictate"))
+    // F8.64: dictate e' arrivato con K-01 (il suo metodo, non assist_ask).
+    assertEquals(AiAssistPolicy.ScopeDictate, AiAssistPolicy.scopeFor(AiAssistTask.KindDictate))
   }
 
   @Test fun `la debug firmata con pampa_jks solo da un PampAI di sviluppo`() {
@@ -82,10 +83,13 @@ class K03KeyboardPolicyTest {
     val host = v5Host(ScriptedExecutor { _, _ -> }, consents = InMemoryAiAssistConsentStore(), policy = AiAssistPolicy())
     val ask = AiAssistConsent(host).begin("dev.pampa.keyboard") as AiAssistConsent.Step.Ask
     assertTrue(ask.askApp && ask.history)
+    // F8.64 (K-01): la tastiera detta, e il foglio dice anche dell'audio e delle parole per dettare.
+    assertTrue(ask.dictation)
     assertEquals(
-      "Fluid Keyboard vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, con la tua chiave, e " +
-        "quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di «Chiedi ad Aria», per " +
-        "continuarle lì; correzioni, traduzioni e il resto non restano. Consenti?",
+      "Fluid Keyboard vuole usare Aria. Il testo che le mandi, l'audio delle dettature e le parole che usi per dettare " +
+        "vanno al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può avere regole sue di " +
+        "conservazione. PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le chat di «Chiedi ad " +
+        "Aria», per continuarle lì; dettature, correzioni, traduzioni e il resto non restano. Consenti?",
       ask.question,
     )
     // La prima domanda prima del sì: consent_required, e niente parte.

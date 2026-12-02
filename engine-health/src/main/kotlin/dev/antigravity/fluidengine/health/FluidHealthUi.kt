@@ -43,6 +43,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.health.icons.DirectionsRun
 import dev.antigravity.fluidengine.health.icons.Footprint
 import dev.antigravity.fluidengine.health.icons.MonitorWeight
@@ -52,6 +54,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIdentityColors
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Bedtime
 import dev.antigravity.fluidengine.ui.fluid.icons.Favorite
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -73,8 +77,9 @@ object FluidHealthTags {
 }
 
 /**
- * Le parole della salute, per le card, TalkBack e le righe dei permessi. Italiano di serie; [English] per le app in
- * inglese. Le frasi dicono **fatti**, mai cause: «Nessun dato dalle 14:10», non «orologio scarico».
+ * Le parole della salute, per le card, TalkBack e le righe dei permessi. Di serie (F8.53) seguono la lingua del
+ * telefono: italiano se è italiano, altrimenti inglese ([of]). `FluidHealthLabels()` resta l'italiano, [english] (e
+ * [English]) l'inglese. Le frasi dicono **fatti**, mai cause: «Nessun dato dalle 14:10», non «orologio scarico».
  */
 @Immutable
 data class FluidHealthLabels(
@@ -115,9 +120,27 @@ data class FluidHealthLabels(
   val liters: String = "l",
   val steps: String = "passi",
   val minutes: String = "min",
+  /** F8.53 · Cosa chiede una riga dei permessi quando chiede le due cose: «Lettura e scrittura». */
+  val readAndWrite: (read: String, write: String) -> String = { r, w -> "$r e ${w.lowercase()}" },
+  /** F8.53 · Il titolo della pagina della privacy ([FluidHealthPrivacyPage]). */
+  val privacyTitle: String = "Salute e privacy",
+  /** F8.53 · Il testo della pagina della privacy, col nome dell'app. */
+  val privacyText: (appName: String) -> String = { app ->
+    "$app legge da Health Connect solo le misure qui sotto, e scrive solo quelle segnate. I dati restano sul " +
+      "telefono, cifrati, e non finiscono in nessuna statistica, rapporto di errori o servizio esterno."
+  },
+  /** F8.53 · Il tasto che apre l'informativa dell'app. */
+  val privacyPolicy: String = "Leggi l'informativa",
 ) {
   companion object {
-    val English: FluidHealthLabels = FluidHealthLabels(
+    private val ByLanguage = FluidLanguageWords({ FluidHealthLabels() }, { English })
+
+    /** F8.53 · Le parole di una lingua: `FluidHealthLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidHealthLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese, tutte (le stesse di [English]). */
+    fun english(): FluidHealthLabels = FluidHealthLabels(
       metricName = { m ->
         when (m) {
           FluidHealthMetric.Steps -> "Steps"; FluidHealthMetric.Sleep -> "Sleep"; FluidHealthMetric.HeartRate -> "Heart rate"
@@ -131,8 +154,18 @@ data class FluidHealthLabels(
       writeOnly = "Write only", unavailable = "Health Connect isn't available on this phone",
       needsUpdate = "Health Connect needs an update", openHealthConnect = "Open Health Connect",
       askAgain = "Allow in Health Connect", watch = "watch", phone = "phone", ring = "ring", scale = "scale",
-      steps = "steps",
+      beatsPerMinute = "bpm", kilograms = "kg", liters = "L", steps = "steps", minutes = "min",
+      readAndWrite = { r, w -> "$r and ${w.lowercase()}" },
+      privacyTitle = "Health and privacy",
+      privacyText = { app ->
+        "$app reads only the measurements below from Health Connect, and writes only the ones marked. The data stays " +
+          "on the phone, encrypted, and never ends up in any statistics, error report or outside service."
+      },
+      privacyPolicy = "Read the privacy policy",
     )
+
+    /** Le parole in inglese ([english]). */
+    val English: FluidHealthLabels = english()
   }
 
   /**
@@ -254,7 +287,7 @@ fun FluidHealthRings(
   modifier: Modifier = Modifier,
   diameter: Dp = FluidHealthRingDefaults.Diameter,
   stroke: Dp = FluidHealthRingDefaults.Stroke,
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
   center: (@Composable () -> Unit)? = null,
 ) {
   require(rings.size in 1..3) { "Da uno a tre anelli" }
@@ -324,7 +357,7 @@ fun FluidHealthDayCard(
   modifier: Modifier = Modifier,
   title: String? = null,
   sources: List<FluidHealthSource> = emptyList(),
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
   glass: Boolean = false,
 ) {
   val colors = ringColors(rings)
@@ -350,7 +383,7 @@ fun FluidHealthDayCard(
           }
         }
       }
-      labels.sourceLine(sources)?.let {
+      labels.sourceLine(sources, fluidFormatLocale())?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 12.dp))
       }
     }
@@ -375,7 +408,7 @@ fun FluidHealthCard(
   time: String? = null,
   sources: List<FluidHealthSource> = emptyList(),
   note: String? = null,
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
   glass: Boolean = false,
   onClick: (() -> Unit)? = null,
   chart: (@Composable () -> Unit)? = null,
@@ -383,7 +416,8 @@ fun FluidHealthCard(
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val tint = FluidHealthColors.of(metric, dark)
   val name = labels.metricName(metric)
-  val sourceLine = labels.sourceLine(sources)
+  // F8.53: «Sounds e Fitbit» con la congiunzione della lingua delle parole.
+  val sourceLine = labels.sourceLine(sources, fluidFormatLocale())
   val description = listOfNotNull(name, value?.let { listOfNotNull(it, unit).joinToString(" ") } ?: labels.noData, time, sourceLine, note).joinToString(", ")
   FluidCard(modifier = modifier, glass = glass, onClick = onClick) {
     Column(
@@ -439,7 +473,7 @@ fun FluidHealthWeek(
   modifier: Modifier = Modifier,
   goal: Double? = null,
   height: Dp = 72.dp,
-  labels: FluidHealthLabels = FluidHealthLabels(),
+  labels: FluidHealthLabels = FluidHealthLabels.of(fluidLanguage()),
 ) {
   val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
   val tint = FluidHealthColors.of(metric, dark)

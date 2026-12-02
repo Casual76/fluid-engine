@@ -64,9 +64,10 @@ import org.robolectric.annotation.GraphicsMode
  * del vassoio, il titolo grande selettore e la fascia del titolo agganciato hanno ora il bersaglio da 48 dp attorno al
  * disegno di prima (vedi [knownSmall]). La scena `gettoni` ha il viaggio vero della pillola nel campo.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class FluidDynamicFieldsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -485,6 +486,6 @@ class FluidDynamicFieldsUiTest {
     }
   }
 
-  @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun `a 360 dp nessun bersaglio sta sopra un altro`() = checkScenes("360")
-  @Test @Config(qualifiers = "w412dp-h915dp-xhdpi") fun `a 412 dp nessun bersaglio sta sopra un altro`() = checkScenes("412")
+  @Test @Config(qualifiers = "it-w360dp-h780dp-xhdpi") fun `a 360 dp nessun bersaglio sta sopra un altro`() = checkScenes("360")
+  @Test @Config(qualifiers = "it-w412dp-h915dp-xhdpi") fun `a 412 dp nessun bersaglio sta sopra un altro`() = checkScenes("412")
 }

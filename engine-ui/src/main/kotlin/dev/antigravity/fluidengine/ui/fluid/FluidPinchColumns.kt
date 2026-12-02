@@ -250,7 +250,7 @@ fun Modifier.fluidPinchColumns(
   state: FluidPinchColumnsState,
   listState: LazyListState,
   columns: List<Int> = FluidPreviewGridDefaults.Columns,
-  labels: FluidPreviewGridLabels = FluidPreviewGridLabels(),
+  labels: FluidPreviewGridLabels = FluidPreviewGridLabels.of(fluidLanguage()),
 ): Modifier {
   require(columns.isNotEmpty()) { "fluidPinchColumns: servono delle colonne" }
   val currentColumns by rememberUpdatedState(columns)

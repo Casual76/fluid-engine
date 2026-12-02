@@ -98,8 +98,8 @@ internal fun fluidPromptInitialSelection(
  * l'aptica dei menu — e **sale sopra la tastiera** (l'avviso nell'host ha `imePadding`): il campo non le
  * finisce sotto. Senza host resta la finestra di piattaforma di prima, che dipinge il suo vetro. (Fino alla
  * 2.13 era sempre una finestra di piattaforma, e questa nota diceva che non rifrangeva la pagina: non e'
- * piu' vero.) Le parole di serie sono in italiano; un'app tradotta le passa tutte (vedi
- * `fluidLicensesSection`).
+ * piu' vero.) Le parole di serie (F8.53) seguono la lingua del telefono, da [LocalFluidLabels]: «Salva» e «Annulla» in
+ * italiano, «Save» e «Cancel» in inglese; un'app in un'altra lingua le passa tutte (vedi `fluidLicensesSection`).
  *
  * @param onConfirm riceve il testo gia' ritagliato (se [trim]) e **non chiude** l'avviso: lo possiede
  *   chi lo mostra, come per ogni portale.
@@ -119,8 +119,8 @@ fun FluidPromptAlert(
   message: String? = null,
   initialValue: String = "",
   placeholder: String? = null,
-  confirmLabel: String = "Salva",
-  cancelLabel: String = "Annulla",
+  confirmLabel: String = LocalFluidLabels.current.save,
+  cancelLabel: String = LocalFluidLabels.current.cancel,
   validate: (String) -> FluidPromptValidation = ::fluidPromptNotBlank,
   keyboardOptions: KeyboardOptions = KeyboardOptions(
     capitalization = KeyboardCapitalization.Sentences,

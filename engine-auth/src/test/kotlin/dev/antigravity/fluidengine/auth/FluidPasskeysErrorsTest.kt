@@ -53,8 +53,12 @@ import org.robolectric.annotation.Config
  * Gli errori di Credential Manager, ognuno con la sua frase pronta (B § 9.2). Robolectric dà l'Activity, la versione di
  * Android e il blocco schermo veri; al posto del gestore c'è uno finto che lancia le eccezioni vere di
  * `androidx.credentials` 1.6.0.
+ *
+ * F8.53 · Le frasi di serie seguono la lingua del telefono: la classe gira in italiano (`qualifiers = "it"`), che è la
+ * lingua delle frasi che controlla.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "it")
 class FluidPasskeysErrorsTest {
 
   private class FakeGateway : CredentialGateway {
@@ -251,6 +255,18 @@ class FluidPasskeysErrorsTest {
     screenLock(true)
     val failed = runBlocking { FluidPasskeys.create(activity, "{}", labels = english) }
     assertEquals(english.badRequest, failed.phrase())
+  }
+
+  @Test
+  @Config(qualifiers = "fr")
+  fun suUnTelefonoNonItalianoLeFrasiDiSerieSonoInglesi() {
+    // F8.53 · Senza parole passate: dall'Activity (create, get) e dalla lingua del processo (phrase).
+    val english = FluidAuthLabels.english()
+    gateway.createError = CreateCredentialUnknownException("qualcosa")
+    assertEquals(english.generic, (create() as AuthResult.Failed).message)
+    gateway.getError = NoCredentialException()
+    assertEquals(english.noCredential, get().phrase())
+    assertEquals(FluidAuthLabels(), FluidAuthLabels.of(dev.antigravity.fluidengine.foundation.FluidLanguage.Italian))
   }
 
   // --- quando va ----------------------------------------------------------------------------------------------

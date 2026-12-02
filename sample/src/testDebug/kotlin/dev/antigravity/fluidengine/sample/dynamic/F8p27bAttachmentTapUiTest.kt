@@ -62,9 +62,10 @@ import org.robolectric.annotation.GraphicsMode
  * - Con `onOpen` il tocco sul riquadro apre e non toglie.
  * - La scena «Messaggio»: il tocco sull'allegato apre il foglio del visore, e l'allegato resta nel vassoio.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p27bAttachmentTapUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

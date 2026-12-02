@@ -136,9 +136,10 @@ class F8p14MediaStore : ContentProvider() {
  * della sorgente esterna finta (MyCloud Gallery), il permesso negato e «solo alcune foto» col dialogo di Android finto,
  * TalkBack, l'anteprima che nasce dalla foto, il «+» e il pannello al posto della tastiera, il movimento ridotto.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p14MediaUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

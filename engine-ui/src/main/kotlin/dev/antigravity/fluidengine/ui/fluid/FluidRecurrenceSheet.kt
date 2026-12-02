@@ -34,7 +34,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -58,7 +59,8 @@ import java.time.format.TextStyle as JavaTextStyle
 import java.util.Locale
 
 /**
- * Le parole del pannello «Ripeti», di serie in italiano; [english] per l'inglese. Le frasi della regola non stanno qui:
+ * Le parole del pannello «Ripeti». Di serie (F8.53) quelle della lingua del telefono: `FluidRecurrenceLabels()` è l'italiano,
+ * [english] l'inglese, [of] quelle di una lingua. Le frasi della regola non stanno qui:
  * le scrive [FluidRecurrenceText] nella lingua del pannello.
  */
 @Immutable
@@ -89,6 +91,12 @@ data class FluidRecurrenceLabels(
   val cancel: String = "Annulla",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidRecurrenceLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidRecurrenceLabels()` in italiano, [english] in inglese. Di serie il pannello usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidRecurrenceLabels = ByLanguage.of(language)
+
     /** Le stesse in inglese, come la schermata Repeat di Calendario. */
     fun english(): FluidRecurrenceLabels = FluidRecurrenceLabels(
       title = "Repeat",
@@ -134,8 +142,8 @@ fun FluidRecurrenceSheet(
   onConfirm: (FluidRecurrenceRule?) -> Unit,
   start: LocalDate,
   initialRule: FluidRecurrenceRule? = null,
-  locale: Locale = LocalConfiguration.current.locales[0],
-  labels: FluidRecurrenceLabels = FluidRecurrenceLabels(),
+  locale: Locale = fluidFormatLocale(),
+  labels: FluidRecurrenceLabels = FluidRecurrenceLabels.of(fluidLanguage()),
   @Suppress("UNUSED_PARAMETER") source: FluidTransitionSource?,
   previewCount: Int = 5,
 ) = FluidRecurrenceSheet(visible, onDismissRequest, onConfirm, start, initialRule, locale, labels, previewCount = previewCount)
@@ -166,10 +174,12 @@ fun FluidRecurrenceSheet(
   onConfirm: (FluidRecurrenceRule?) -> Unit,
   start: LocalDate,
   initialRule: FluidRecurrenceRule? = null,
-  locale: Locale = LocalConfiguration.current.locales[0],
-  labels: FluidRecurrenceLabels = FluidRecurrenceLabels(),
+  locale: Locale = fluidFormatLocale(),
+  labels: FluidRecurrenceLabels = FluidRecurrenceLabels.of(fluidLanguage()),
   previewCount: Int = 5,
 ) {
+  // F8.53 (M-63): la capsula della data di fine prende le parole del calendario dalla lista dell'app, non dalla Locale.
+  val calendarWords = LocalFluidLabels.current.calendar
   // La bozza resiste alla rotazione e al processo ucciso, come il calendario accanto (R2, difetto 39).
   val draft = rememberSaveable(visible, initialRule, start, saver = fluidRecurrenceDraftSaver(initialRule, start, locale)) {
     FluidRecurrenceDraft(initialRule, start, locale)
@@ -187,7 +197,7 @@ fun FluidRecurrenceSheet(
         FluidButton(labels.cancel, onDismissRequest, style = FluidButtonStyle.Plain, fillWidth = true, size = FluidButtonSize.Large)
       },
     ) {
-      RecurrenceBody(draft, start, locale, labels, previewCount)
+      RecurrenceBody(draft, start, locale, labels, previewCount, calendarWords)
     }
   }
 }
@@ -389,6 +399,7 @@ private fun RecurrenceBody(
   locale: Locale,
   labels: FluidRecurrenceLabels,
   previewCount: Int,
+  calendarWords: FluidCalendarLabels,
 ) {
   val rule = draft.rule()
   val summary = rule?.let { FluidRecurrenceText.describe(it, start, locale) } ?: labels.never
@@ -464,7 +475,7 @@ private fun RecurrenceBody(
           label = labels.endOnDate,
           minDate = start,
           locale = locale,
-          labels = if (locale.language == "it") FluidCalendarLabels() else FluidCalendarLabels.english(),
+          labels = calendarWords,
         )
       }
       FluidEndMode.AfterCount -> FluidStepper(

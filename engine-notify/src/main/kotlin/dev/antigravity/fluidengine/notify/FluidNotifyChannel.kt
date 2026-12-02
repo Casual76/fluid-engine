@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.notify
 
 import android.app.NotificationManager
 import androidx.core.app.NotificationCompat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 // F8.19 · `notifiche-di-sistema`: i canali con parole comuni. Un canale è ciò che l'utente accende e spegne nelle
 // impostazioni di Android, quindi il nome dice *cosa arriva* («Voti nuovi»), non come lo chiama il codice. Il riferimento
@@ -69,7 +70,8 @@ class FluidNotifyChannelGroup(val id: String, val name: String) {
  * @param description quando arriva («Quando la scuola pubblica un voto»).
  * @param importance quanto interrompe; Android la usa solo alla prima creazione, poi decide l'utente.
  * @param group la sezione delle impostazioni, o null.
- * @param summary la frase che raccoglie più notifiche dello stesso filo («3 nuovi voti»): di serie «N notifiche».
+ * @param summary la frase che raccoglie più notifiche dello stesso filo («3 nuovi voti»): di serie «N notifiche», o
+ *   «N notifications» quando la lingua del processo non è l'italiano (F8.53, [FluidLanguage.current] alla creazione).
  * @param digestible falso per un canale che arriva **sempre subito**, anche col riepilogo acceso (una persona che scrive,
  *   un'allerta). Di serie vero per [FluidNotifyImportance.Normal] e [FluidNotifyImportance.Quiet], falso per
  *   [FluidNotifyImportance.Urgent].
@@ -84,7 +86,7 @@ class FluidNotifyChannel(
   val description: String,
   val importance: FluidNotifyImportance = FluidNotifyImportance.Normal,
   val group: FluidNotifyChannelGroup? = null,
-  val summary: (count: Int) -> String = { count -> "$count notifiche" },
+  val summary: (count: Int) -> String = defaultChannelSummary(FluidLanguage.current),
   val digestible: Boolean = importance != FluidNotifyImportance.Urgent,
   val badge: Boolean = true,
   val category: String? = null,
@@ -109,3 +111,11 @@ class FluidNotifyChannel(
     const val DigestId: String = "fluid.digest"
   }
 }
+
+/** F8.53 · La frase di serie che raccoglie più notifiche di un filo, nella lingua [language]. */
+internal fun defaultChannelSummary(language: FluidLanguage): (count: Int) -> String =
+  if (language == FluidLanguage.Italian) {
+    { count -> "$count notifiche" }
+  } else {
+    { count -> if (count == 1) "1 notification" else "$count notifications" }
+  }

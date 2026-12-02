@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.runtime.Stable
@@ -51,8 +50,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalCoveredGlassView
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
-import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
-import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.theme.LocalFluidRouteFront
 import dev.antigravity.fluidengine.ui.theme.LocalRouteMotionSignals
 import kotlin.coroutines.coroutineContext
@@ -60,12 +57,12 @@ import kotlin.math.sign
 
 /**
  * Le pagine delle schede di una tab bar, **tenute vive** (4.0): una pagina già visitata resta composta, col suo stato e
- * le sue liste, e tornarci non la ricostruisce. Al tocco su una scheda la pagina nuova si costruisce **subito**, nascosta
- * sotto quella di prima, e **si dissolve** mentre la bolla della tab bar si posa, come in iOS (M5c, Apple Music su iOS 26:
- * la lente resta piena [FluidMotion.TabSwitchHoldMillis] dalla sua partenza, poi si sgonfia, e la pagina si dissolve in
- * [FluidMotion.TabSwitchDissolveMillis] sulla curva [FluidMotion.TabSwitchDissolve]). Il fotogramma caro (la pagina che si
- * compone) cade prima che la bolla parta; la dissolvenza è solo un'alfa. Per tutto il cambio la chrome rifrange le pagine
- * come stanno sullo schermo (la vecchia sopra la nuova, con la sua alfa).
+ * le sue liste, e tornarci non la ricostruisce. Quando [selected] cambia la pagina cambia **in un fotogramma**, come nella
+ * 3.x (F8.58): la tab bar la sceglie mentre la bolla si posa (`FluidMotion.TabPuckLeadMillis` dopo il tocco), e la pagina
+ * nuova si vede insieme al vetro della barra che la rifrange (la consegna di M5b, un fotogramma). Dalla M5c alla R16 la
+ * pagina si dissolveva sopra la nuova per tutta la lente della bolla, e la chrome rifrangeva il contenitore delle pagine:
+ * un vetro dentro una pagina che rifrange il fondale della chrome (i tasti flottanti della galleria) disegnava così la
+ * registrazione che lo conteneva, un giro chiuso di RenderNode, e sul Tab S9 l'app cadeva (SIGSEGV nel RenderThread).
  *
  * ```kotlin
  * FluidTabPages(selected = route) { key ->
@@ -108,16 +105,14 @@ import kotlin.math.sign
  * @param modifier il posto delle pagine.
  * @param keepAlive quali chiavi restano vive quando non sono in vista (di serie tutte). Una chiave che non resta viva
  *   esce di composizione appena non è più scelta, o finito il passo laterale.
- * @param step il cambio da `from` a `to`: `0` (di serie) è il cambio di iOS, **la dissolvenza** con la bolla (dalla M5c;
- *   fino alla R14 era un cambio in un fotogramma); `1` o `-1` è il **passo
- *   laterale** dell'engine fra schede, verso la fine o verso l'inizio della fila (la pagina che arriva viene da quel lato,
- *   opaca e sopra, per il 13% della larghezza; quella che esce va dall'altra parte dello stesso tanto e sfuma in 150 ms:
+ * @param step il cambio da `from` a `to`: `0` (di serie) è il **cambio in un fotogramma** (come nella 3.x; dalla M5c alla
+ *   R16 era una dissolvenza con la bolla, tolta dalla F8.58); `1` o `-1` è il **passo laterale** dell'engine fra schede,
+ *   verso la fine o verso l'inizio della fila (la pagina che arriva viene da quel lato, opaca e sopra, per il 13% della larghezza; quella che esce va dall'altra parte dello stesso tanto e sfuma in 150 ms:
  *   `FluidMotion.PeerSlideFraction`, `DurationPeer`, `DurationPeerFadeOut`, come fra schede in `FluidPageHost`). È il
  *   passo delle app quando si cambia scheda lasciando una pagina aperta dentro un'altra. Col movimento ridotto il cambio
- *   è sempre in un fotogramma. Nel passo e col movimento ridotto, sotto una chrome che rifrange le pagine, la pagina nuova
- *   si vede dal fotogramma dopo il tocco, insieme al vetro che la rifrange (M5b; il passo laterale dalla R6-C3); nella
- *   dissolvenza il vetro rifrange le due pagine come stanno sullo schermo (M5c).
- * @param content la pagina di una chiave, anche di una che sta uscendo col passo o dissolvendosi.
+ *   è sempre in un fotogramma. Sotto una chrome che rifrange le pagine, la pagina nuova si vede dal fotogramma dopo il
+ *   cambio, insieme al vetro che la rifrange (M5b; il passo laterale dalla R6-C3).
+ * @param content la pagina di una chiave, anche di una che sta uscendo col passo.
  */
 @Composable
 fun <K : Any> FluidTabPages(
@@ -149,22 +144,6 @@ fun <K : Any> FluidTabPages(
   val last = pages.current
   if (last != null && last != selected) {
     val direction = if (reduced) 0 else step(last, selected).sign
-    // M5c · Il cambio di iOS è una dissolvenza: la pagina di prima resta sopra, intera, finché la lente della bolla non
-    // comincia a sgonfiarsi, poi sfuma sopra la nuova (vedi [FluidTabPagesDissolve]). Un secondo cambio durante una
-    // dissolvenza: la pagina che si vede ancora quasi tutta resta quella che sfuma; se è proprio quella scelta adesso, non
-    // c'è niente da dissolvere. Il tempo letto senza osservarlo: cambia a ogni fotogramma.
-    val dissolves = direction == 0 && !reduced
-    val previous = pages.dissolve
-    val stillShowing = pages.dissolving?.takeIf {
-      previous != null && Snapshot.withoutReadObservation { FluidMotion.TabSwitchDissolve.transform(previous.time) } < 0.5f
-    }
-    pages.dissolving = when {
-      !dissolves -> null
-      stillShowing == selected -> null
-      stillShowing != null -> stillShowing
-      else -> last
-    }
-    pages.dissolve = if (pages.dissolving != null) FluidTabPagesDissolve() else null
     pages.leaving = if (direction != 0) last else null
     pages.direction = direction * layoutSign
     pages.clock = if (direction != 0) FluidTabPagesClock() else null
@@ -175,7 +154,7 @@ fun <K : Any> FluidTabPages(
     // fotogramma, e col passo la pagina nuova si vedeva (al suo 13%) dal fotogramma del tocco con sotto il vetro della barra
     // la pagina di prima. Ora il passo comincia dal fotogramma dopo, insieme al vetro nuovo; il suo orologio parte comunque
     // da lì (il primo fotogramma non conta tempo). Senza chrome non c'è un vetro da aspettare, e il passo parte subito.
-    val handsOver = !dissolves && (direction == 0 || chrome != null)
+    val handsOver = direction == 0 || chrome != null
     pages.handover = if (handsOver) last else null
     pages.handoverElected = elected
     if (handsOver) pages.handoverToken++
@@ -193,33 +172,7 @@ fun <K : Any> FluidTabPages(
   if (keepAlive(selected) && selected !in pages.visited) pages.visited += selected
   val leaving = pages.leaving
   val handover = pages.handover
-  val dissolving = pages.dissolving
-  pages.visited.removeAll { it != selected && it != leaving && it != handover && it != dissolving && !keepAlive(it) }
-
-  val dissolve = pages.dissolve
-  if (dissolve != null) LaunchedEffect(dissolve) {
-    // M5c · Il tempo della dissolvenza parte con la bolla della tab bar, che parte `TabPuckPageFrames` fotogrammi dopo il
-    // tocco: questo effetto nasce nella composizione del fotogramma del tocco, e il suo primo fotogramma è il seguente.
-    // Da lì il tempo è quello dell'orologio, come per la bolla (un fotogramma lungo salta avanti tutte e due insieme).
-    repeat(FluidMotion.TabPuckPageFrames - 1) { withFrameNanos { } }
-    val start = withFrameNanos { it }
-    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    if (scale > 0f) {
-      val hold = FluidMotion.TabSwitchHoldMillis * scale
-      val length = FluidMotion.TabSwitchDissolveMillis * scale
-      do {
-        val now = withFrameNanos { it }
-        dissolve.time = (((now - start) / 1_000_000f - hold) / length).coerceIn(0f, 1f)
-      } while (dissolve.time < 1f)
-    } else {
-      dissolve.time = 1f
-    }
-    if (pages.dissolve === dissolve) {
-      pages.dissolving = null
-      pages.dissolve = null
-      pages.ended++
-    }
-  }
+  pages.visited.removeAll { it != selected && it != leaving && it != handover && !keepAlive(it) }
 
   val clock = pages.clock
   if (clock != null) LaunchedEffect(clock) {
@@ -264,41 +217,26 @@ fun <K : Any> FluidTabPages(
     }
   }
 
-  val composed = (pages.visited + listOfNotNull(leaving, handover, dissolving, selected)).distinct()
+  val composed = (pages.visited + listOfNotNull(leaving, handover, selected)).distinct()
   // Lo stato salvato di una pagina che non resta viva se ne va con lei: riaperta, riparte da capo.
   SideEffect {
     for (gone in pages.composed) if (gone !in composed) holder.removeState(tabPageSaveKey(gone))
     pages.composed = composed
   }
 
-  // M5c · Durante la dissolvenza la chrome (la tab bar) rifrange le pagine **come stanno sullo schermo**: la registrazione
-  // di questo contenitore, con la pagina di prima sopra e la sua alfa (come l'host delle pagine nei suoi passi,
-  // `setTransitionBackdrop`). Senza, il vetro della barra mostrava la pagina nuova per tutta l'attesa della bolla, con quella
-  // di prima ancora a vista. Si registra solo finché qualcuno la legge, e solo durante il cambio: a riposo l'albero è quello
-  // di sempre. Nel primo fotogramma la barra ha ancora il fondale della pagina di prima, che è quella a vista. La
-  // registrazione parte dal fotogramma del tocco e non al primo lettore: la barra la legge dal fotogramma dopo, e la trova
-  // pronta (su richiesta sarebbe arrivata un fotogramma più tardi, con la barra ferma sulla cattura di prima).
-  val stack = if (dissolving != null && chrome != null) {
-    rememberGlassBackdrop().also { state -> remember(state) { state.layerBackdrop?.onDemand = false } }
-  } else {
-    null
-  }
-  if (stack != null && chrome != null) {
-    val owner = remember { Any() }
-    DisposableEffect(chrome, stack) {
-      chrome.setTransitionBackdrop(owner, stack)
-      onDispose { chrome.setTransitionBackdrop(owner, null) }
-    }
-  }
-
-  Box(if (stack != null) modifier.glassBackdropSource(stack) else modifier) {
+  // F8.58 · Il contenitore non si registra mai come fondale della chrome. Dalla M5c alla R16 si registrava durante la
+  // dissolvenza (`setTransitionBackdrop`), e un vetro dentro una pagina che rifrange il fondale della chrome (i tasti
+  // flottanti di «Materiale» nella galleria, una pagina che passa `activeBackdrop` ai suoi vetri) disegnava la
+  // registrazione che conteneva lui stesso: un giro chiuso di RenderNode (crash sul Tab S9, R16). Chi rifrange le pagine
+  // le ha dalla `FluidScreen` in vista; e un vetro dentro un fondale che lo contiene non lo disegna più
+  // (`LayerBackdrop.sourceFor`).
+  Box(modifier) {
     for (page in composed) {
       // R6-C3: nel fotogramma della consegna la pagina di prima è intera anche quando poi esce col passo laterale (prima
       // la consegna, poi la striscia che esce).
       val role = when (page) {
         selected -> TabPageRole.Shown
         handover -> TabPageRole.Handover
-        dissolving -> TabPageRole.Dissolving
         leaving -> TabPageRole.Leaving
         else -> TabPageRole.Hidden
       }
@@ -313,12 +251,8 @@ fun <K : Any> FluidTabPages(
  * Il posto di una pagina. [Handover] (M5b) è la pagina di prima nel fotogramma del cambio senza passo: a vista, sopra e
  * opaca come prima, ma già fuori dalla chrome (non è davanti, non registra il fondale), senza tocchi né TalkBack; quella
  * nuova sta sotto, composta e posata ma trasparente. Dal fotogramma dopo è nascosta come le altre.
- *
- * [Dissolving] (M5c) è la pagina di prima nel cambio di iOS: sopra, fuori dalla chrome come nella consegna, senza tocchi
- * né TalkBack; intera finché la lente della bolla resta piena, poi sfuma (l'alfa di [FluidTabPagesDissolve]). Quella nuova
- * sta sotto, intera, già davanti.
  */
-private enum class TabPageRole { Shown, Leaving, Handover, Dissolving, Hidden }
+private enum class TabPageRole { Shown, Leaving, Handover, Hidden }
 
 /**
  * M5b · La striscia della pagina che esce col passo laterale che la pagina in arrivo non copre ancora, da [left] a
@@ -363,16 +297,6 @@ private class FluidTabPagesClock {
   var time by mutableFloatStateOf(0f)
 }
 
-/**
- * M5c · La dissolvenza del cambio di iOS: [time] 0..1 lineare, 0 per tutta l'attesa della bolla
- * ([FluidMotion.TabSwitchHoldMillis]), poi in [FluidMotion.TabSwitchDissolveMillis]. Letto in disegno dalla pagina che sfuma,
- * con la curva [FluidMotion.TabSwitchDissolve].
- */
-@Stable
-private class FluidTabPagesDissolve {
-  var time by mutableFloatStateOf(0f)
-}
-
 @Stable
 private class FluidTabPagesState<K : Any> {
   var current: K? = null
@@ -388,9 +312,6 @@ private class FluidTabPagesState<K : Any> {
   /** Cresce quando una consegna finisce: lo legge solo il disegno della pagina nuova (scritto anche in composizione). */
   var handoverDrawn by mutableIntStateOf(0)
   var composed: List<K> = emptyList()
-  /** M5c: la pagina di prima che sfuma sopra la nuova (vedi [TabPageRole.Dissolving]), e il suo tempo. */
-  var dissolving: K? = null
-  var dissolve: FluidTabPagesDissolve? = null
 }
 
 @Composable
@@ -410,7 +331,6 @@ private fun <K : Any> TabPageSlot(
   val hidden = role == TabPageRole.Hidden
   val shown = role == TabPageRole.Shown
   val handingOver = role == TabPageRole.Handover
-  val dissolvingOut = role == TabPageRole.Dissolving
   val signals = LocalRouteMotionSignals.current
   // M5b · Lo stesso stato «davanti» per tutta la vita della pagina: cambia il suo valore, non l'oggetto. `LocalFluidRouteFront`
   // è un locale **statico**, e fino a M5b ogni cambio di scheda forniva uno stato nuovo alle due pagine (quella che arriva
@@ -424,7 +344,7 @@ private fun <K : Any> TabPageSlot(
     Modifier
       .fillMaxSize()
       // Chi arriva sta sopra, opaco: chi esce si vede solo nella striscia che l'altro non copre ancora.
-      .zIndex(if (handingOver || dissolvingOut) 3f else if (shown) 2f else if (role == TabPageRole.Leaving) 1f else 0f)
+      .zIndex(if (handingOver) 3f else if (shown) 2f else if (role == TabPageRole.Leaving) 1f else 0f)
       .then(
         if (hidden) {
           Modifier.layout { measurable, constraints ->
@@ -437,18 +357,6 @@ private fun <K : Any> TabPageSlot(
             // M5b: la pagina nuova, nel fotogramma della consegna, c'è ma non si vede (la copre quella di prima). Letto
             // `handoverDrawn` perché il blocco giri di nuovo quando la consegna finisce.
             pages.handoverDrawn
-            // M5c: la pagina di prima sopra la nuova, intera per l'attesa della bolla e poi sfumata, in uno **strato fisso dal
-            // fotogramma del tocco** (`Offscreen`): la pagina è ferma (coperta, sotto), lo strato si disegna una volta e poi si
-            // compone con l'alfa, una dissolvenza vera. Provate sotto Robolectric le altre strade: con la composizione di serie
-            // lo strato nasceva al primo fotogramma della dissolvenza e in quel fotogramma la pagina di prima spariva (si vedeva
-            // tutta la nuova, poi di nuovo la vecchia al 65%); con la pagina nuova sopra che compare, spariva la nuova; con
-            // l'alfa su ogni disegno (`ModulateAlpha`) i disegni uno sull'altro trasparivano e la pagina schiariva a bande.
-            if (dissolvingOut) {
-              val dissolve = pages.dissolve
-              alpha = if (dissolve == null) 0f else 1f - FluidMotion.TabSwitchDissolve.transform(dissolve.time)
-              compositingStrategy = CompositingStrategy.Offscreen
-              return@graphicsLayer
-            }
             if (shown && pages.handover != null) {
               alpha = 0f
               return@graphicsLayer
@@ -478,7 +386,7 @@ private fun <K : Any> TabPageSlot(
         },
       )
       .then(
-        if (role == TabPageRole.Leaving || handingOver || dissolvingOut) {
+        if (role == TabPageRole.Leaving || handingOver) {
           Modifier.pointerInput(Unit) {
             awaitPointerEventScope {
               while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
@@ -492,15 +400,16 @@ private fun <K : Any> TabPageSlot(
   ) {
     CompositionLocalProvider(
       LocalFluidPagePreparing provides (!shown || LocalFluidPagePreparing.current),
-      // M5c: la pagina che sfuma è già «coperta» dal fotogramma del tocco (ciclo di vita a `CREATED`, le sonde del vetro
-      // lasciano la casella), come sarà da nascosta. Sono due locali statici: cambiati alla fine della dissolvenza facevano
-      // ricomporre tutta la pagina (al PC ~4.500 composable, 4 ms) subito dopo l'animazione; cambiati qui cadono nel
-      // fotogramma del tocco, che la bolla aspetta, e il passaggio a nascosta cambia solo la posa.
-      LocalCoveredGlassView provides (if (hidden || dissolvingOut) view else LocalCoveredGlassView.current),
+      // La pagina di prima è già «coperta» dal fotogramma del cambio (ciclo di vita a `CREATED`, le sonde del vetro lasciano
+      // la casella), come sarà da nascosta: è la regola che la M5c dava alla pagina che sfumava, qui per la consegna (F8.58).
+      // Sono due locali statici: cambiati al fotogramma dopo farebbero ricomporre tutta la pagina (al PC ~4.500 composable,
+      // 4 ms) mentre la bolla si posa; cambiati qui cadono nel fotogramma del cambio, e il passaggio a nascosta cambia solo
+      // la posa.
+      LocalCoveredGlassView provides (if (hidden || handingOver) view else LocalCoveredGlassView.current),
       LocalFluidRouteFront provides front,
       LocalFluidPageBar provides (pageBar ?: LocalFluidPageBar.current),
     ) {
-      CappedLifecycle(capped = hidden || dissolvingOut) {
+      CappedLifecycle(capped = hidden || handingOver) {
         val registry = LocalSaveableStateRegistry.current
         val saveKey = tabPageSaveKey(page)
         if (registry == null || registry.canBeSaved(saveKey)) {

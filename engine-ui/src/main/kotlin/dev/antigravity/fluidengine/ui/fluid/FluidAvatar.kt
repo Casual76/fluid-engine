@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Person
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
@@ -459,11 +460,13 @@ private fun FluidAvatarOverflowCell(text: String, size: Dp, modifier: Modifier) 
  * @param names i nomi di **tutte** le persone, nell'ordine del mosaico.
  * @param max lo stesso tetto del mosaico; i nomi oltre le celle vere (una in meno dell'ultima, se ce n'e'
  *   una che dice il resto) vanno nel «e altri».
+ * @param labels le parole; di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]). Da un
+ *   componente si passano quelle in scope (`LocalFluidLabels.current`).
  */
 fun fluidAvatarStackDescription(
   names: List<String>,
   max: Int = FluidAvatarDefaults.StackMax,
-  labels: FluidLabels = FluidLabels(),
+  labels: FluidLabels = FluidLabels.of(FluidLanguage.current),
 ): String {
   val layout = fluidAvatarStackCells(names.size, max)
   val named = names.take(layout.visible.coerceAtLeast(0))

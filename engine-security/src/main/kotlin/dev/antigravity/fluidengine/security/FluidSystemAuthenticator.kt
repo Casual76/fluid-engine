@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.vault.VaultAuthMethod
 import dev.antigravity.fluidengine.vault.VaultAuthRequest
 import dev.antigravity.fluidengine.vault.VaultAuthResult
@@ -106,7 +107,7 @@ object FluidBiometrics {
  */
 class FluidSystemAuthenticator(
   private val activity: Activity,
-  private val labels: FluidSecurityLabels = FluidSecurityLabels(),
+  private val labels: FluidSecurityLabels = FluidSecurityLabels.of(FluidLanguage.of(activity)),
 ) : VaultAuthenticator {
 
   override suspend fun authenticate(request: VaultAuthRequest): VaultAuthResult = when (request.method) {

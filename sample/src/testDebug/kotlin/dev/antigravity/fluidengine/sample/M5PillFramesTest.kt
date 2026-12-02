@@ -43,6 +43,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarScrollConnection
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Animation
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
@@ -373,13 +374,14 @@ class M5PillFramesTest {
   @Test fun `bolla premuta, vetro di prima, chiaro`() = hold("premuta-classic-chiaro", dark = false, liquid = false)
   @Test fun `bolla premuta, vetro di prima, scuro`() = hold("premuta-classic-scuro", dark = true, liquid = false)
 
-  // --- Il tocco cambia la pagina subito (M5, scelta di Alessio: «insieme, come iOS») -----------------------------
+  // --- Il tocco della 3.x: la pagina aspetta la bolla (F8.58) --------------------------------------------------------
 
   /**
-   * Toccata una scheda, l'app riceve il tocco nello stesso fotogramma: la pagina cambia subito e la bolla viaggia
-   * insieme. Fino a M5 la pagina aspettava `TabPuckLeadMillis` (160 ms) dietro la bolla.
+   * F8.58 · Toccata una scheda, la bolla fa il viaggio premuto e l'app riceve il tocco `TabPuckLeadMillis` (160 ms) dopo,
+   * mentre la bolla si posa: il tocco della 3.x, che sul Tab S9 «andava sempre». Dalla M5 alla R16 l'app lo riceveva nel
+   * fotogramma del tocco (la scelta di Alessio del 28/11, «insieme, come iOS», ritirata il 1/12).
    */
-  private fun tapChangesPageAtOnce(liquid: Boolean) {
+  private fun tapWaitsForThePuck(liquid: Boolean) {
     scene(dark = false, liquid = liquid, flat = false)
     clicks.clear()
     val target = tabCenter("Impostazioni")
@@ -394,10 +396,11 @@ class M5PillFramesTest {
     val clicked = clicks.singleOrNull { it.first == "impostazioni" }
     assertTrue("vetro $glass: la scheda non è stata scelta", clicked != null)
     val delay = clicked!!.second - up
-    assertTrue("vetro $glass: la pagina è cambiata $delay ms dopo il tocco", delay <= 16)
+    val lead = FluidMotion.TabPuckLeadMillis
+    assertTrue("vetro $glass: la pagina è cambiata $delay ms dopo il tocco (3.x: $lead)", delay >= lead - 16 && delay <= lead + 32)
   }
 
-  @Test fun `toccata una scheda, la pagina cambia nel fotogramma del tocco, vetro nuovo`() = tapChangesPageAtOnce(liquid = true)
+  @Test fun `toccata una scheda, la pagina aspetta la bolla come nella 3x, vetro nuovo`() = tapWaitsForThePuck(liquid = true)
 
-  @Test fun `toccata una scheda, la pagina cambia nel fotogramma del tocco, vetro di prima`() = tapChangesPageAtOnce(liquid = false)
+  @Test fun `toccata una scheda, la pagina aspetta la bolla come nella 3x, vetro di prima`() = tapWaitsForThePuck(liquid = false)
 }

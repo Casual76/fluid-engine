@@ -87,9 +87,10 @@ import org.robolectric.annotation.GraphicsMode
  * aperto. Le icone delle app sono finte (un tondo del loro colore, dal `PackageManager` di Robolectric): sul telefono c'e'
  * quella vera di Pampa Mail, Fluid Weather, ClasseViva.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R4StatoRigheTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

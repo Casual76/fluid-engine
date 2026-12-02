@@ -6,6 +6,7 @@ package dev.antigravity.fluidengine.map
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -251,12 +252,16 @@ object FluidGeoFormat {
   /** Le cifre dopo la virgola: cinque, circa 1,1 m all'equatore. Fiducia alta (la scheda di Mappe di iOS 26). */
   const val Decimals: Int = 5
 
-  /** Il punto da leggere, nella lingua del telefono: «43,77310° N, 11,25560° E». */
-  fun display(point: FluidGeoPoint, locale: Locale = Locale.getDefault()): String {
+  /**
+   * Il punto da leggere, nella lingua del telefono: «43,77310° N, 11,25560° E». F8.53: l'ovest è «O» solo in italiano
+   * ([FluidLanguage.of] di [locale]); di serie la Locale della lingua del processo (le parole dell'engine: su un telefono
+   * francese i numeri e i punti cardinali inglesi), da un composable si passa `fluidFormatLocale()`.
+   */
+  fun display(point: FluidGeoPoint, locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault())): String {
     val lat = String.format(locale, "%.${Decimals}f", abs(point.latitude))
     val lon = String.format(locale, "%.${Decimals}f", abs(point.wrappedLongitude))
     val ns = if (point.latitude >= 0) "N" else "S"
-    val ew = if (point.wrappedLongitude >= 0) "E" else "O".takeIf { locale.language == "it" } ?: "W"
+    val ew = if (point.wrappedLongitude >= 0) "E" else FluidLanguage.of(locale).pick("O", "W")
     return "$lat° $ns, $lon° $ew"
   }
 

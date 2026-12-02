@@ -66,9 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  * le scritte, 3:1 per i simboli, come WCAG AA e la guida dell'accessibilità di Apple. I PNG e le misure vanno in
  * `build/reports/f7-33/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xhdpi")
 class F7p33LightContentTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

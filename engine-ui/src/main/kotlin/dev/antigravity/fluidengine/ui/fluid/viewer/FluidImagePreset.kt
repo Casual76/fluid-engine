@@ -159,6 +159,7 @@ data class FluidImagePresetStrings(
  * - Con il movimento ridotto non parte da sola; TalkBack ha l'azione «Riproduci animazione» (e «Metti in pausa»).
  * - [still] è il fermo di ripiego (il primo fotogramma, una miniatura): si vede finché l'animazione non è partita.
  * - Zoom, pager e congedo sono quelli di ogni immagine. Il visore non possiede il drawable: lo ferma, non lo ricicla.
+ * - [transparent] (F8.61): l'animazione ha il canale alfa, e il visore le mette dietro la scacchiera chiara.
  *
  * @param aspectRatio larghezza su altezza; di serie dalle misure del drawable, poi da quelle di [still].
  */
@@ -168,7 +169,8 @@ fun fluidAnimatedImage(
   still: Painter? = null,
   aspectRatio: Float? = drawableAspectRatio(drawable) ?: still?.intrinsicSize?.let(::sizeAspectRatio),
   strings: FluidImagePresetStrings? = null,
-): FluidViewerContent.Image = FluidViewerContent.Image(aspectRatio) {
+  transparent: Boolean = false,
+): FluidViewerContent.Image = FluidViewerContent.Image(aspectRatio, transparent) {
   // F8.49: senza parole sue, quelle del visore dove la pagina si disegna (`LocalFluidLabels`).
   FluidAnimatedImage(drawable, description = description, still = still,
     strings = strings ?: LocalFluidLabels.current.viewer.image)

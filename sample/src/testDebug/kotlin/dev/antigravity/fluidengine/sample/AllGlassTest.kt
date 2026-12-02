@@ -101,9 +101,10 @@ private class GlassHaptics : FluidHaptics {
  * chiusura di una pagina intera e il vecchio foglio chiudano — e che ogni cosa resti corretta senza
  * fondale, che e' la meta' della richiesta.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class AllGlassTest {
 
   @get:Rule

@@ -104,6 +104,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassTint
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
@@ -278,8 +279,8 @@ fun FluidComposer(
   action: FluidComposerAction,
   onSend: () -> Unit,
   modifier: Modifier = Modifier,
-  placeholder: String = FluidChatStrings().composerPlaceholder,
-  strings: FluidChatStrings = FluidChatStrings(),
+  placeholder: String = FluidChatStrings.of(fluidLanguage()).composerPlaceholder,
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
   onStop: () -> Unit = {},
   onVoice: () -> Unit = {},
   onStopListening: () -> Unit = {},
@@ -528,7 +529,7 @@ fun FluidComposerPill(
   modifier: Modifier = Modifier,
   accent: Boolean = false,
   removable: Boolean = true,
-  removeDescription: String = "Togli",
+  removeDescription: String = fluidLanguage().pick("Togli", "Remove"),
   trailingLink: ImageVector? = null,
 ) {
   val bg = if (accent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
@@ -620,7 +621,7 @@ fun FluidComposerVoiceLine(
   amplitude: () -> Float,
   onTap: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
 ) {
   val scheme = MaterialTheme.colorScheme
   val caption = transcribing || partial.isNullOrBlank()

@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer.archive
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileDate
 import dev.antigravity.fluidengine.viewer.FluidFileThumbnail
@@ -84,7 +85,7 @@ internal suspend fun readArchiveRowPreview(context: Context, staged: File, item:
 }
 
 internal fun archiveRowSubtitle(item: ArchiveItem, preview: ArchiveRowPreview?, locale: Locale, today: LocalDate,
-  strings: FluidArchiveStrings = FluidArchiveStrings()): String {
+  strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current)): String {
   if (item.kind == ArchiveKind.Link) return strings.link
   if (item.kind == ArchiveKind.Special) return strings.special
   if (item.encrypted) return strings.protectedEntry

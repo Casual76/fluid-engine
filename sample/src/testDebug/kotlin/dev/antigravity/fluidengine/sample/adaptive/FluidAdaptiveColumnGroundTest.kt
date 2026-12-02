@@ -61,9 +61,10 @@ import org.robolectric.annotation.GraphicsMode
  * l'ora e a metà altezza, e (con la barra laterale) fra il pannello e la pagina. I PNG vanno in
  * `build/reports/f6b-12/colonna/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w800dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w800dp-h900dp-xhdpi")
 class FluidAdaptiveColumnGroundTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -181,10 +182,10 @@ class FluidAdaptiveColumnGroundTest {
     assertNear("$mode, fra il pannello e la pagina", ground, bitmap.at(298f, 450f))
   }
 
-  @Test @Config(qualifiers = "w1400dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1400dp-h900dp-xhdpi")
   fun `in chiaro dietro la barra laterale aperta c'e' lo sfondo del tema`() = sidebar(ThemeMode.LIGHT)
 
-  @Test @Config(qualifiers = "w1400dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1400dp-h900dp-xhdpi")
   fun `in scuro dietro la barra laterale aperta c'e' lo sfondo del tema`() = sidebar(ThemeMode.DARK)
 
   @Test fun `un fondale con fluidBackgroundExtension vince sullo sfondo di serie`() {

@@ -645,6 +645,10 @@ Box(
 - **L'ancora registra solo mentre un dito è giù.** `fluidContextMenuAnchor` osserva il tocco nel passaggio *Initial* senza consumare
   niente, e dipinge l'elemento in un `GraphicsLayer` fra il tocco e il rilascio: a riposo una lista di ancore non costa nulla. Mentre
   il dito è giù l'elemento si gonfia del 2% e accende la luce dei controlli di vetro (con il movimento ridotto non si gonfia).
+- **Aperto senza un dito sull'ancora** (4.0, F8.67, richiesta M-76 di Pampa Mail): se `open()` arriva da un altro bersaglio
+  (il tocco su un elemento della barra che sta sopra il contenuto, un tasto accanto) o da TalkBack, niente è stato registrato
+  durante la pressione, e l'ancora registra la sua faccia **una volta al sollevamento**. Prima la card sollevata era vuota
+  (il cerchio bianco dell'avatar di Mail nella barra dell'host). Aperto dal click lungo sull'ancora, niente cambia.
 - **Il gesto preso da un antenato spegne la luce** (4.0, F8.39, richiesta M-03 di Pampa Mail). Quando la lista attorno prende il
   dito per scorrere (o un gesto di lato, o un secondo dito) prima che il menu si apra, l'ancora lo vede nel passaggio *Final* e
   luce e gonfiore si spengono subito, col dito ancora giù; fino al rilascio l'elemento non si registra più. Vale per ogni ancora:

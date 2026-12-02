@@ -51,6 +51,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidFormat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.audio.FluidAudioEnvelope
 import dev.antigravity.fluidengine.foundation.audio.FluidRecordingQuality
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
@@ -59,6 +61,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Pause
 import dev.antigravity.fluidengine.ui.fluid.icons.PlayArrow
 import dev.antigravity.fluidengine.ui.fluid.icons.Replay
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaSession
+import java.util.Locale
 
 // F8.13 · Il registratore con l'onda (idea `registratore-vocale`), vicino a Memo Vocali di iOS 26 per misure e
 // comportamento: il tasto rosso che galleggia sopra l'elenco, e il pannello della registrazione che nasce da lui (il
@@ -78,7 +81,10 @@ enum class FluidRecorderPhase {
   Paused,
 }
 
-/** I testi del registratore, in italiano di serie. Un'app tradotta li passa tutti. */
+/**
+ * I testi del registratore. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidRecorderStrings()` resta l'italiano, [english] l'inglese. Un'app tradotta in un'altra lingua li passa tutti.
+ */
 @Immutable
 data class FluidRecorderStrings(
   val record: String = "Registra",
@@ -93,7 +99,31 @@ data class FluidRecorderStrings(
   val skipForward: String = "Avanti di 15 secondi",
   val clipping: String = "Il suono è troppo forte",
   val interrupted: String = "In pausa: il microfono serve a un'altra app",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidRecorderStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidRecorderStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidRecorderStrings = ByLanguage.of(language)
+
+    /** Le stesse in inglese, come Memo Vocali (Voice Memos). */
+    fun english(): FluidRecorderStrings = FluidRecorderStrings(
+      record = "Record",
+      pause = "Pause",
+      resume = "Resume",
+      done = "Done",
+      newRecording = "New recording",
+      duration = "Duration",
+      play = "Play",
+      pausePlayback = "Pause playback",
+      skipBack = "Back 15 seconds",
+      skipForward = "Forward 15 seconds",
+      clipping = "The sound is too loud",
+      interrupted = "Paused: another app is using the microphone",
+    )
+  }
+}
 
 /** Le misure del registratore, da Memo Vocali di iOS 26 (guida dell'iPhone, «Make a recording», 1,13 px per punto). */
 object FluidRecorderDefaults {
@@ -137,7 +167,7 @@ fun FluidRecorderClock(
   modifier: Modifier = Modifier,
   style: TextStyle = FluidTextStyles.largeNumeric,
   color: Color = MaterialTheme.colorScheme.onSurface,
-  label: String = FluidRecorderStrings().duration,
+  label: String = FluidRecorderStrings.of(fluidLanguage()).duration,
 ) {
   val measurer = rememberTextMeasurer(cacheSize = 0)
   val glyphs = remember(style, color, measurer) { ClockGlyphs(measurer, style.copy(color = color)) }
@@ -231,7 +261,7 @@ fun FluidRecordButton(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState = currentGlassBackdrop(),
   enabled: Boolean = true,
-  label: String = FluidRecorderStrings().record,
+  label: String = FluidRecorderStrings.of(fluidLanguage()).record,
 ) {
   FluidGlassIconButton(
     onClick = onClick,
@@ -268,7 +298,7 @@ fun FluidRecorderPanel(
   onResume: () -> Unit,
   onDone: () -> Unit,
   modifier: Modifier = Modifier,
-  title: String = FluidRecorderStrings().newRecording,
+  title: String = FluidRecorderStrings.of(fluidLanguage()).newRecording,
   subtitle: String? = null,
   playback: FluidMediaSession? = null,
   backdrop: GlassBackdropState = currentGlassBackdrop(),
@@ -277,7 +307,7 @@ fun FluidRecorderPanel(
   leading: (@Composable () -> Unit)? = null,
   bottomStart: (@Composable () -> Unit)? = null,
   bottomEnd: (@Composable () -> Unit)? = null,
-  strings: FluidRecorderStrings = FluidRecorderStrings(),
+  strings: FluidRecorderStrings = FluidRecorderStrings.of(fluidLanguage()),
 ) {
   val scheme = MaterialTheme.colorScheme
   val red = recordingRed()
@@ -473,7 +503,7 @@ fun FluidVoiceRecorder(
   envelope: FluidAudioEnvelope,
   elapsedMillis: () -> Long,
   modifier: Modifier = Modifier,
-  title: String = FluidRecorderStrings().newRecording,
+  title: String = FluidRecorderStrings.of(fluidLanguage()).newRecording,
   subtitle: String? = null,
   playback: FluidMediaSession? = null,
   backdrop: GlassBackdropState = currentGlassBackdrop(),
@@ -482,7 +512,7 @@ fun FluidVoiceRecorder(
   leading: (@Composable () -> Unit)? = null,
   bottomStart: (@Composable () -> Unit)? = null,
   bottomEnd: (@Composable () -> Unit)? = null,
-  strings: FluidRecorderStrings = FluidRecorderStrings(),
+  strings: FluidRecorderStrings = FluidRecorderStrings.of(fluidLanguage()),
 ) {
   val namespace = rememberFluidGlassNamespace()
   FluidGlassContainer(modifier = modifier) {
@@ -541,8 +571,9 @@ private const val RecorderGlassId = "fluid-recorder"
 // ----------------------------------------------------------------------------------------------------------------------
 
 /**
- * I testi della riga della qualità, in italiano di serie: il titolo, il nome di ogni preimpostazione e la riga sotto
- * («AAC 96 kbit/s · circa 44 MB all'ora»). Un'app tradotta li passa tutti.
+ * I testi della riga della qualità: il titolo, il nome di ogni preimpostazione e la riga sotto («AAC 96 kbit/s · circa
+ * 44 MB all'ora»). Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese;
+ * `FluidRecordingQualityStrings()` resta l'italiano, [english] l'inglese. Un'app tradotta in un'altra lingua li passa tutti.
  */
 @Immutable
 data class FluidRecordingQualityStrings(
@@ -553,10 +584,27 @@ data class FluidRecordingQualityStrings(
   val lossless: String = "Senza perdita",
   /** La riga sotto una preimpostazione: il formato e lo spazio di un'ora già scritto («43,6 MB»). */
   val detail: (quality: FluidRecordingQuality, perHour: String) -> String = { quality, perHour ->
-    val format = if (quality.lossless) "WAV ${quality.sampleRate / 1000} kHz" else "AAC ${quality.bitRate / 1000} kbit/s"
-    "$format · circa $perHour all'ora"
+    "${fluidRecordingQualityFormat(quality)} · circa $perHour all'ora"
   },
 ) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidRecordingQualityStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidRecordingQualityStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidRecordingQualityStrings = ByLanguage.of(language)
+
+    /** Le stesse in inglese. «Standard» è la stessa parola. */
+    fun english(): FluidRecordingQualityStrings = FluidRecordingQualityStrings(
+      title = "Recording quality",
+      voice = "Voice for AI",
+      standard = "Standard",
+      high = "High",
+      lossless = "Lossless",
+      detail = { quality, perHour -> "${fluidRecordingQualityFormat(quality)} · about $perHour per hour" },
+    )
+  }
+
   /** Il nome di [quality]; una preimpostazione che questi testi non conoscono si chiama col suo id. */
   fun label(quality: FluidRecordingQuality): String = when (quality) {
     FluidRecordingQuality.Voice -> voice
@@ -591,11 +639,12 @@ fun FluidRecordingQualityRow(
   modifier: Modifier = Modifier,
   qualities: List<FluidRecordingQuality> = FluidRecordingQuality.All,
   enabled: Boolean = true,
-  strings: FluidRecordingQualityStrings = FluidRecordingQualityStrings(),
+  strings: FluidRecordingQualityStrings = FluidRecordingQualityStrings.of(fluidLanguage()),
 ) {
-  val options = remember(qualities, strings) {
+  val locale = fluidFormatLocale()
+  val options = remember(qualities, strings, locale) {
     qualities.map { quality ->
-      FluidPickerOption(key = quality.id, label = strings.label(quality), subtitle = fluidRecordingQualityDetail(quality, strings))
+      FluidPickerOption(key = quality.id, label = strings.label(quality), subtitle = fluidRecordingQualityDetail(quality, strings, locale))
     }
   }
   FluidPickerRow(
@@ -604,11 +653,21 @@ fun FluidRecordingQualityRow(
     options = options,
     onSelected = { id -> qualities.firstOrNull { it.id == id }?.let(onSelected) },
     modifier = modifier,
-    subtitle = fluidRecordingQualityDetail(selected, strings),
+    subtitle = fluidRecordingQualityDetail(selected, strings, locale),
     enabled = enabled,
   )
 }
 
-/** La riga sotto una preimpostazione, con lo spazio di un'ora nella lingua del telefono. */
-internal fun fluidRecordingQualityDetail(quality: FluidRecordingQuality, strings: FluidRecordingQualityStrings): String =
-  strings.detail(quality, FluidFormat.bytes(quality.bytesPerHour))
+/**
+ * La riga sotto una preimpostazione, con lo spazio di un'ora nella Locale [locale] (F8.53: nella riga quella della lingua
+ * delle parole, [fluidFormatLocale]).
+ */
+internal fun fluidRecordingQualityDetail(
+  quality: FluidRecordingQuality,
+  strings: FluidRecordingQualityStrings,
+  locale: Locale = Locale.getDefault(),
+): String = strings.detail(quality, FluidFormat.bytes(quality.bytesPerHour, locale = locale))
+
+/** Il formato di una preimpostazione, senza parole: «WAV 48 kHz», «AAC 96 kbit/s». */
+private fun fluidRecordingQualityFormat(quality: FluidRecordingQuality): String =
+  if (quality.lossless) "WAV ${quality.sampleRate / 1000} kHz" else "AAC ${quality.bitRate / 1000} kbit/s"

@@ -4,13 +4,17 @@ import dev.antigravity.fluidengine.ai.memory.AiMemory
 import dev.antigravity.fluidengine.ai.memory.AiMemoryExclusion
 import dev.antigravity.fluidengine.ai.memory.AiMemoryNotice
 import dev.antigravity.fluidengine.ai.memory.AiMemorySource
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.time.Instant
 import java.time.ZoneId
 
 /**
  * Le parole della memoria (F9.3, F9.3b): la card «Vuoi che lo ricordi?» o «Ho ricordato…» e la pagina «Cosa ricordo di
- * te». Di serie in italiano;
- * [english] per un'app in inglese. Le frasi con `%s` ricevono il nome dell'app o il testo.
+ * te». Le frasi con `%s` ricevono il nome dell'app o il testo.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidMemoryStrings()` resta l'italiano, [english] l'inglese.
  *
  * I mesi sono scritti qui e non chiesti a `java.time`: su Android 16 il formato italiano di `java.time` mette la
  * maiuscola al mese («24 Nov»), e la data in una riga deve leggersi come il resto della frase.
@@ -92,6 +96,12 @@ data class FluidMemoryStrings(
   ),
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidMemoryStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidMemoryStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidMemoryStrings = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidMemoryStrings = FluidMemoryStrings(
       remembered = "Remembered",

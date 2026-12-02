@@ -32,9 +32,10 @@ import org.robolectric.annotation.GraphicsMode
  * telefono che arriva alla Tile, e il preferito del polso che passa da «In coda» a «Registrato» una volta sola anche
  * dopo un riavvio dell'orologio e una riconsegna.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xxhdpi")
 class F8p25GalleryTest {
   @get:Rule val compose = createComposeRule()
 

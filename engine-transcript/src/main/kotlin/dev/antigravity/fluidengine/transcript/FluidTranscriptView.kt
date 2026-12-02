@@ -40,16 +40,22 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidScrubbing
 import dev.antigravity.fluidengine.ui.fluid.FluidSpokenText
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import kotlin.math.abs
 
-/** I testi della vista, in italiano di serie. */
+/**
+ * I testi della vista. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese
+ * ([of]). `FluidTranscriptStrings()` resta l'italiano, [english] l'inglese.
+ */
 @Immutable
 data class FluidTranscriptStrings(
   /** Il tasto che riporta la pagina alla voce dopo aver letto altrove. */
@@ -63,7 +69,23 @@ data class FluidTranscriptStrings(
    * novembre 2026). Vuota: niente frase.
    */
   val empty: String = "Nessuna trascrizione",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidTranscriptStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidTranscriptStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidTranscriptStrings = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese. */
+    fun english(): FluidTranscriptStrings = FluidTranscriptStrings(
+      returnToVoice = "Back to playback",
+      listenFromHere = "Listen from here",
+      nowPlaying = "Now playing",
+      empty = "No transcript",
+    )
+  }
+}
 
 /**
  * Lo stato di una [FluidTranscriptView]: la lista e se la pagina **segue la voce**. Segue di serie; smette appena il dito
@@ -147,7 +169,7 @@ fun FluidTranscriptView(
   state: FluidTranscriptState = rememberFluidTranscriptState(),
   contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
   backdrop: GlassBackdropState = currentGlassBackdrop(),
-  strings: FluidTranscriptStrings = FluidTranscriptStrings(),
+  strings: FluidTranscriptStrings = FluidTranscriptStrings.of(fluidLanguage()),
   header: (LazyListScope.() -> Unit)? = null,
 ) {
   val latestPosition by rememberUpdatedState(position)

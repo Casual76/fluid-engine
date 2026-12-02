@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPearl
 import dev.antigravity.fluidengine.ui.fluid.FluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
@@ -43,6 +45,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.currentCanvasBackdrop
 import dev.antigravity.fluidengine.ui.fluid.currentFluidReduceTransparency
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassAmbient
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassSampling
 import dev.antigravity.fluidengine.ui.glass.backdrop.drawPlainBackdrop
@@ -78,8 +81,11 @@ data class FluidAriaShadow(val contact: Float, val veil: Float, val light: Float
 }
 
 /**
- * Le parole che TalkBack dice per la Perla, con i default italiani: una frase per stato, detta quando lo stato cambia.
- * A riposo dice solo il nome. Come le altre `Fluid*Strings`: un'app tradotta le passa tutte.
+ * Le parole che TalkBack dice per la Perla: una frase per stato, detta quando lo stato cambia. A riposo dice solo il
+ * nome. Come le altre `Fluid*Strings`: un'app tradotta le passa tutte.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidAriaStrings()` resta l'italiano, [english] l'inglese.
  */
 @Immutable
 data class FluidAriaStrings(
@@ -103,7 +109,13 @@ data class FluidAriaStrings(
   }
 
   companion object {
-    /** Le stesse parole in inglese; il default dell'engine resta l'italiano. */
+    private val ByLanguage = FluidLanguageWords({ FluidAriaStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidAriaStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidAriaStrings = ByLanguage.of(language)
+
+    /** Le stesse parole in inglese: dalla F8.53 sono già quelle di serie su un telefono che non è in italiano. */
     fun english(): FluidAriaStrings = FluidAriaStrings(
       idle = "Aria",
       listening = "Aria is listening",
@@ -133,8 +145,13 @@ object FluidAriaMarkDefaults {
   /** L'ombra di serie: «Di luce». */
   val Shadow: FluidAriaShadow = FluidAriaShadow.OfLight
 
-  /** Le parole di serie, in italiano. */
-  val Strings: FluidAriaStrings = FluidAriaStrings()
+  /**
+   * Le parole di serie di TalkBack della Perla (F8.53, K-07.8 della Fluid Keyboard): quelle della lingua del processo
+   * ([FluidLanguage.current]), italiane su un telefono italiano e inglesi su tutti gli altri. Prima erano sempre italiane.
+   * Dentro una composizione [FluidAriaMark] usa quelle della composizione (`FluidAriaStrings.of(fluidLanguage())`);
+   * per l'italiano fisso c'è `FluidAriaStrings()`.
+   */
+  val Strings: FluidAriaStrings get() = FluidAriaStrings.of(FluidLanguage.current)
 }
 
 /**
@@ -198,11 +215,12 @@ fun FluidAriaMark(
   backdrop: GlassBackdropState? = currentCanvasBackdrop() ?: LocalGlassBackdrop.current,
   animated: Boolean = true,
   announce: Boolean = true,
-  strings: FluidAriaStrings = FluidAriaMarkDefaults.Strings,
+  strings: FluidAriaStrings = FluidAriaStrings.of(fluidLanguage()),
   shadow: FluidAriaShadow = FluidAriaMarkDefaults.Shadow,
 ) {
   val density = LocalDensity.current.density
-  val reduced = LocalFluidMotionPolicy.current.reducedMotion
+  val motion = LocalFluidMotionPolicy.current
+  val reduced = motion.reducedMotion
   val backdropLum = if (GlassDefaults.isDarkSurface()) AriaPearl.DarkBackdrop else AriaPearl.LightBackdrop
   val dense = currentFluidReduceTransparency() || LocalFluidSystemContrast.current >= FluidSystemContrast.High
   val sizeClass = AriaPearlSize.of(size.value)
@@ -236,8 +254,10 @@ fun FluidAriaMark(
     )
   }
   val currentLevel by rememberUpdatedState(level)
+  // F8.48 (M-55): la Perla segue la scala delle animazioni del sistema.
+  val timeScale by rememberUpdatedState(motion.durationScale)
   LaunchedEffect(pearl, canMove) {
-    if (canMove) pearl.run { currentLevel() }
+    if (canMove) pearl.run(timeScale = { timeScale }) { currentLevel() }
   }
   val probe = LocalAriaPearlProbe.current
   if (probe != null) SideEffect { probe(pearl) }

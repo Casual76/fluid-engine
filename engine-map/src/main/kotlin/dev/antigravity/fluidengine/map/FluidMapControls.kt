@@ -226,7 +226,7 @@ private fun FluidMapLayersButton(state: FluidMapState, styles: List<FluidMapStyl
   val dark = MaterialTheme.colorScheme.surface.let { (it.red * 0.299f + it.green * 0.587f + it.blue * 0.114f) < 0.5f }
   FluidCapsuleAction(
     icon = FluidIcons.Map,
-    contentDescription = "${labels.layers}, ${style.label}",
+    contentDescription = "${labels.layers}, ${labels.styleName(style)}",
     onClick = { open = true },
     modifier = Modifier
       .onGloballyPositioned { origin = it.boundsInRoot() }
@@ -269,7 +269,7 @@ private fun FluidMapLayersButton(state: FluidMapState, styles: List<FluidMapStyl
             drawRect(if (dark) s.darkSwatch else s.swatch)
             drawLine(if (dark) Color(0x55FFFFFF) else Color(0x33000000), Offset(0f, size.height * 0.7f), Offset(size.width, size.height * 0.3f), 2.dp.toPx())
           }
-          Text(s.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+          Text(labels.styleName(s), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
           if (chosen) FluidIcon(FluidIcons.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         }
       }
@@ -400,7 +400,11 @@ internal fun FluidMapCreditsPopover(
             .padding(horizontal = 16.dp),
           contentAlignment = Alignment.CenterStart,
         ) {
-          Text(credit.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+          Text(
+            labels.creditText(credit),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.primary,
+          )
         }
       }
     }

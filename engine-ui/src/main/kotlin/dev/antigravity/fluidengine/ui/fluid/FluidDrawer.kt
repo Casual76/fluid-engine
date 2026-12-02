@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -351,7 +350,7 @@ fun FluidDrawer(
 
   // Il back, solo da aperto: entra nella pila del dispatcher adesso, sopra tutto quello che c'era.
   if (state.isOpen) {
-    PredictiveBackHandler { events ->
+    FluidPredictiveBackHandler { events ->
       var started = false
       var from = 1f
       try {

@@ -266,8 +266,9 @@ Ogni compito ha la sua ricetta con i passi e il perché in `ricette.md`. Qui, il
 
 ## Il movimento ridotto
 
-`FluidTheme` applica il movimento ridotto quando la durata delle animazioni di sistema è a zero (4.0).
-Per un tema proprio o per seguire anche le scale intermedie, usa `FluidMotionPolicyProvider`
+`FluidTheme` applica il movimento ridotto quando la durata delle animazioni di sistema è a zero (4.0), e segue anche
+le scale intermedie, 0,5 o 2 (F8.48; `followSystemAnimationScale = false` le spegne). Per un tema proprio usa
+`FluidMotionPolicyProvider`. Nei `tween` dei tuoi componenti la durata va per `specScale`, non per `durationScale`
 (`componenti/movimento.md`).
 
 ## Prima di dire che hai finito

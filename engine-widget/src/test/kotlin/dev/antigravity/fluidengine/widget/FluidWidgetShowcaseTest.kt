@@ -49,8 +49,9 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 // Lo schermo di un telefono, il bersaglio (Galaxy S25: 411×891 dp a 420 dpi). Su quello di serie di Robolectric
-// (320×470 dp) la scheda e' piu' alta dello schermo e il tasto resta fuori.
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+// (320×470 dp) la scheda e' piu' alta dello schermo e il tasto resta fuori. In italiano (F8.53): le parole di serie
+// seguono la lingua del telefono, e le prove controllano quelle italiane.
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xxhdpi")
 class FluidWidgetShowcaseTest {
 
   @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
@@ -312,7 +313,7 @@ class FluidWidgetShowcaseTest {
   }
 
   @Test
-  @Config(sdk = [32], qualifiers = "w411dp-h891dp-xxhdpi")
+  @Config(sdk = [32], qualifiers = "it-w411dp-h891dp-xxhdpi")
   fun `prima di Android 13 la scheda del riquadro dice la strada a mano`() {
     quickTileCard()
     rule.onNodeWithText(

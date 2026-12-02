@@ -24,6 +24,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
@@ -41,7 +42,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 fun FluidFailureDetailsSheet(
   report: FluidFailureReport?,
   onDismiss: () -> Unit,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
 ) {
   val context = LocalContext.current
   FluidGlassModalPortal(
@@ -68,7 +69,7 @@ fun FluidFailureDetailsSheet(
 
 /** Il contenuto del foglio, a se' per le anteprime. */
 @Composable
-fun FluidFailureDetailsContent(report: FluidFailureReport, strings: FluidAssistantStrings = FluidAssistantStrings()) {
+fun FluidFailureDetailsContent(report: FluidFailureReport, strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage())) {
   val rows = buildList {
     // Senza servizio (nessuna chiave, un errore prima di chiamarne uno) la riga non c'e'.
     report.provider?.let { add(DetailRow(strings.failureService, it.label, report.model.orEmpty())) }

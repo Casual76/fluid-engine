@@ -38,9 +38,10 @@ import org.robolectric.annotation.GraphicsMode
  * trovata con ServiceLoader). Il riconoscitore qui è finto: le librerie native di Tesseract per il computer stanno solo
  * nelle prove di engine-viewer-ocr.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p17DocumentsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

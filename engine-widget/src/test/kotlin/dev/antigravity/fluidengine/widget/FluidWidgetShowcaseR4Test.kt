@@ -45,7 +45,9 @@ import org.robolectric.annotation.Config
  * vero è la traccia Perfetto sul tablet).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+// F8.53 · In italiano: le parole di serie della vetrina seguono la lingua del telefono, e la prova le confronta con
+// `FluidWidgetShowcaseStrings()`.
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xxhdpi")
 class FluidWidgetShowcaseR4Test {
 
   @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()

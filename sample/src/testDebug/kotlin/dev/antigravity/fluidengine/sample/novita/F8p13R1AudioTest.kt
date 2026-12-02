@@ -86,9 +86,10 @@ private class PlayingSession(duration: Long = 58_804L) : FluidMediaSession {
  *  - D8: le scene della galleria non si ricompongono a ogni fotogramma dell'ascolto;
  *  - Muse 15: una trascrizione vuota dice che è vuota.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p13R1AudioTest {
 
   @get:Rule

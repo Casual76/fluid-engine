@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ui.fluidphysics
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -127,6 +126,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToInt
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /**
  * Il tasto che SI ESPANDE nel proprio menù contestuale — la prima integrazione vera di
@@ -606,7 +606,7 @@ fun FluidMorphMenuHost(
   // registrava una volta sola all'avvio e restava sotto di loro: il back toglieva la sottopagina e il
   // menu restava in scena. Ora fa come i modali, che compongono il loro gestore con la voce aperta. Il
   // congedo lo toglie: un secondo back, anche durante il ritorno, va alla pagina.
-  if (state.isOpen) BackHandler {
+  if (state.isOpen) FluidBackHandler {
     if (levels.openParent < 0) state.dismiss()
     else if (!levels.swapping) levels.change(-1, state.placement?.current?.frame, scope, reducedMotion)
   }

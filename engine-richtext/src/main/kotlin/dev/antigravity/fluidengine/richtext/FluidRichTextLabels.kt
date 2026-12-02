@@ -2,15 +2,20 @@ package dev.antigravity.fluidengine.richtext
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 
 /**
  * Le parole che l'editor e la sua barra dicono da se': i nomi dei tasti per TalkBack, lo stato al
  * cursore, il foglio del link.
  *
  * Stanno nel modulo e non in `FluidLabels` di `engine-ui` perche' il modulo e' opt-in: un'app che non
- * lo include non deve vedersi crescere le parole dell'engine. Come `FluidLabels`, **in italiano di
- * serie**, con [english] pronto; un'app tradotta le passa una volta alla radice:
+ * lo include non deve vedersi crescere le parole dell'engine. Come `FluidLabels`, **di serie (F8.53)
+ * seguono la lingua del telefono**: italiano se è italiano, altrimenti inglese ([of]);
+ * `FluidRichTextLabels()` resta l'italiano, [english] l'inglese. Un'app tradotta le passa una volta alla
+ * radice:
  *
  * ```kotlin
  * CompositionLocalProvider(LocalFluidRichTextLabels provides FluidRichTextLabels(bold = stringResource(R.string.bold), …)) { … }
@@ -63,6 +68,12 @@ data class FluidRichTextLabels(
   val level: String = "livello %1\$d",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidRichTextLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidRichTextLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidRichTextLabels = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidRichTextLabels = FluidRichTextLabels(
       formatting = "Formatting",
@@ -93,8 +104,13 @@ data class FluidRichTextLabels(
   }
 }
 
-/** Le parole dell'editor per l'albero sotto. Di serie l'italiano. */
-val LocalFluidRichTextLabels: ProvidableCompositionLocal<FluidRichTextLabels> = staticCompositionLocalOf { FluidRichTextLabels() }
+/**
+ * Le parole dell'editor per l'albero sotto. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: l'italiano su
+ * un telefono italiano, l'inglese negli altri casi. Quelle date dall'app vincono.
+ */
+val LocalFluidRichTextLabels: ProvidableCompositionLocal<FluidRichTextLabels> = compositionLocalWithComputedDefaultOf {
+  FluidRichTextLabels.of(LocalFluidLanguage.currentValue)
+}
 
 /**
  * Cosa TalkBack dice dello stato al cursore: gli stili accesi, l'elenco (col livello da 2 in su:

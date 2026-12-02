@@ -77,8 +77,9 @@ import org.robolectric.annotation.Config
  * delle notifiche con TalkBack (nomi, stati, azioni, bersagli da 44 dp) e con «Riduci movimento», e le scene della
  * galleria. Android 16 vero è nelle prove di engine-notify (sdk 36 vuole Java 21; qui il JDK è il 17).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p19NotifyUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

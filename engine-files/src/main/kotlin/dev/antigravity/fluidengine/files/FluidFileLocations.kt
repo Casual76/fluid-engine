@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Cloud
 import dev.antigravity.fluidengine.ui.fluid.icons.Download
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -173,8 +174,11 @@ class FluidFileLocations internal constructor(context: Context) {
     prefs.edit().putStringSet(OwnedKey, owned).putStringSet(HiddenKey, hidden).apply()
   }
 
-  /** Le parole delle posizioni (le stesse di [FluidFileBrowserStrings]). */
-  internal var words: FluidFileBrowserStrings = FluidFileBrowserStrings()
+  /**
+   * Le parole delle posizioni (le stesse di [FluidFileBrowserStrings]). Di serie (F8.53) quelle della lingua delle risorse
+   * dell'app; lo sfoglia-file ci mette le sue.
+   */
+  internal var words: FluidFileBrowserStrings = FluidFileBrowserStrings.of(FluidLanguage.of(app))
 
   companion object {
     internal const val ExternalStorage = "com.android.externalstorage.documents"

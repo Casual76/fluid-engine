@@ -1,9 +1,16 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerWords
+import java.util.Locale
 
 /**
  * Le parole che l'engine dice da se', quelle che nessun parametro passava (3.0.1): i nomi per TalkBack di
@@ -11,21 +18,20 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerWords
  * l'occhio di un campo segreto, il tasto indietro della barra, il titolo di un menu di azioni, le azioni di
  * TalkBack di una notifica e dell'indice di sezione.
  *
- * **In italiano di serie**, come `FluidSearchLabels`, `FluidUpdateStrings` e `FluidAppearanceStrings`: un'app
- * in una lingua sola non scrive niente, una tradotta le passa una volta alla radice e valgono per tutto
- * l'albero, menu e pop-up compresi (gli host le leggono dove sono composti):
+ * **F8.53 · Di serie seguono la lingua del telefono** ([LocalFluidLanguage]): italiano su un telefono (o un'app) in
+ * italiano, inglese in tutti gli altri casi. Un'app che non passa niente non scrive niente; conta anche la lingua scelta
+ * per l'app (`setApplicationLocales`). Il costruttore `FluidLabels()` resta l'italiano e [english] l'inglese;
+ * [of] dà quelle di una lingua.
+ *
+ * Un'app che vuole parole sue (un'altra lingua, una frase diversa) le passa una volta alla radice e **vincono**, per
+ * tutto l'albero, menu e pop-up compresi (gli host le leggono dove sono composti):
  *
  * ```kotlin
- * CompositionLocalProvider(LocalFluidLabels provides FluidLabels(
- *   close = stringResource(R.string.close),
+ * CompositionLocalProvider(LocalFluidLabels provides FluidLabels.of(lingua).copy(
  *   back = stringResource(R.string.back),
  *   …
  * )) { App() }
  * ```
- *
- * Un componente non legge le risorse da se': non sa in che lingua e' l'app, e un engine che indovinasse
- * dalla lingua del telefono metterebbe frasi inglesi in un'app italiana su un telefono inglese. Le passa
- * l'app, e le passa **tutte**: una sola lasciata di serie e' una frase italiana in una pagina inglese.
  *
  * Dove un componente ha gia' un parametro per la stessa parola (`FluidPromptAlert(cancelLabel)`,
  * `FluidSlider(contentDescription)`, `FluidSearchLabels`) vince il parametro: queste sono solo le parole
@@ -244,6 +250,63 @@ data class FluidLabels(
    */
   val filters: FluidFilterLabels = FluidFilterLabels(),
   // --- fine F8.52 ---
+  // --- F8.53 ---
+  /**
+   * Le parole del calendario (`FluidCalendar`, `FluidDateCapsule`, la griglia del foglio data e ora e la data di fine del
+   * pannello «Ripeti»): i componenti le leggono da qui quando l'app non dà le loro `labels` (prima le sceglievano dalla
+   * Locale, M-63 di Pampa Mail).
+   */
+  val calendar: FluidCalendarLabels = FluidCalendarLabels(),
+  /**
+   * «Annulla»: il tasto che chiude senza fare niente, dove un componente lo scriveva da sé (`FluidConfirmSheet`,
+   * `FluidConfirmationDialog`, `FluidPromptAlert`, il «Vai a» dei visori). Un parametro passato dall'app vince.
+   */
+  val cancel: String = "Annulla",
+  /** «Salva»: la conferma di serie di `FluidPromptAlert`. */
+  val save: String = "Salva",
+  /** L'«Annulla» di un'azione appena fatta (il tasto di una notifica in-app con il conto alla rovescia): «Undo». */
+  val undo: String = "Annulla",
+  /** «Vai»: la conferma di un salto (alla pagina, alla riga) dei visori. */
+  val go: String = "Vai",
+  /** Il nome per TalkBack della maniglia di scorrimento rapido (`FluidFastScroller`). */
+  val fastScroll: String = "Scorrimento rapido",
+  /** Il titolo della sezione delle licenze (`fluidLicensesSection`). */
+  val licensesTitle: String = "Licenze e crediti",
+  /** La nota sotto le licenze dell'engine: `%1$s` è la versione dell'engine. */
+  val licensesFootnote: String = "Il Fluid Engine %1\$s include queste opere di terze parti, " +
+    "fra cui codice GPL-3.0 (LibrePods): quest'app si distribuisce con la stessa licenza, " +
+    "e i sorgenti sono a disposizione di chi la riceve. " +
+    "Le licenze complete sono nel repository dell'engine, in LICENSES/.",
+  /** Il nome per TalkBack dell'onda audio e della linea del tempo (`FluidAudioWaveform`, `FluidAudioTimeline`). */
+  val audioPosition: String = "Posizione nell'audio",
+  /** Le azioni di TalkBack dell'onda audio: un salto di 15 secondi indietro e avanti. */
+  val audioStepBack: String = "Indietro di 15 secondi",
+  val audioStepForward: String = "Avanti di 15 secondi",
+  /** Il valore a voce dell'onda audio: `%1$s` la posizione, `%2$s` la durata («1:05 di 3:20»). */
+  val audioPositionOf: String = "%1\$s di %2\$s",
+  /** Le azioni di TalkBack della linea del tempo che si ingrandisce col pizzico. */
+  val waveformZoomIn: String = "Ingrandisci l'onda",
+  val waveformZoomOut: String = "Riduci l'onda",
+  /** Il nome per TalkBack della barra di avanzamento da scorrere (`FluidScrubber`) e i suoi salti. */
+  val scrubberPosition: String = "Posizione",
+  val scrubberStepBack: String = "Indietro",
+  val scrubberStepForward: String = "Avanti",
+  /** I due cursori di `FluidRangeSlider`, per TalkBack. */
+  val rangeStart: String = "Minimo",
+  val rangeEnd: String = "Massimo",
+  /** Un segno di selezione col numero d'ordine (il selettore di foto), per TalkBack: `%1$d` è il numero. */
+  val selectedNumber: String = "Selezionato, numero %1\$d",
+  /** La barra sopra la tastiera (`fieldNavigation`, `quickActions`, `undoRedo`): i tasti e i loro nomi per TalkBack. */
+  val previousField: String = "Campo precedente",
+  val nextField: String = "Campo successivo",
+  val keyboardDone: String = "Fatto",
+  val attach: String = "Allega",
+  val photo: String = "Foto",
+  val dictation: String = "Dettatura",
+  val writingTools: String = "Strumenti di scrittura",
+  /** «Ripeti»: il contrario di [undo] nella barra sopra la tastiera. */
+  val redo: String = "Ripeti",
+  // --- fine F8.53 ---
 ) {
   // --- F8.1 ---
   /** Le parole del testo che si muove, raggruppate: `FluidExpandableText`, `FluidTimerText`, `FluidAsyncImage`. */
@@ -300,9 +363,18 @@ data class FluidLabels(
   )
   // --- fine pm-f1/gf2 ---
   companion object {
+    private val Words = FluidLanguageWords({ FluidLabels() }, { english() })
+
     /**
-     * Le stesse parole in inglese (3.0.4): un'app inglese passa `FluidLabels.english()` alla radice e non
-     * scrive niente; una in un'altra lingua parte da questa con `copy(...)` o le scrive tutte.
+     * F8.53 · Le parole di una lingua: `FluidLabels()` per l'italiano, [english] per l'inglese. Sono quelle che i
+     * componenti usano quando l'app non dà le sue; un'app in un'altra lingua parte da qui con `copy(...)`.
+     */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidLabels = Words.of(language)
+
+    /**
+     * Le stesse parole in inglese (3.0.4). Dalla F8.53 non serve più passarle alla radice: su un telefono che non è in
+     * italiano sono già queste. Restano valide per chi le passa.
      */
     fun english(): FluidLabels = FluidLabels(
       close = "Close",
@@ -435,15 +507,48 @@ data class FluidLabels(
       search = FluidSearchLabels.english(),
       filters = FluidFilterLabels.english(),
       // --- fine F8.52 ---
+      // --- F8.53 ---
+      calendar = FluidCalendarLabels.english(),
+      cancel = "Cancel",
+      save = "Save",
+      undo = "Undo",
+      go = "Go",
+      fastScroll = "Fast scroll",
+      licensesTitle = "Licenses and credits",
+      licensesFootnote = "Fluid Engine %1\$s includes these third-party works, " +
+        "including GPL-3.0 code (LibrePods): this app is distributed under the same license, " +
+        "and the source code is available to anyone who receives it. " +
+        "The full licenses are in the engine repository, under LICENSES/.",
+      audioPosition = "Audio position",
+      audioStepBack = "Back 15 seconds",
+      audioStepForward = "Forward 15 seconds",
+      audioPositionOf = "%1\$s of %2\$s",
+      waveformZoomIn = "Zoom in on waveform",
+      waveformZoomOut = "Zoom out of waveform",
+      scrubberPosition = "Position",
+      scrubberStepBack = "Back",
+      scrubberStepForward = "Forward",
+      rangeStart = "Minimum",
+      rangeEnd = "Maximum",
+      selectedNumber = "Selected, number %1\$d",
+      previousField = "Previous field",
+      nextField = "Next field",
+      keyboardDone = "Done",
+      attach = "Attach",
+      photo = "Photo",
+      dictation = "Dictation",
+      writingTools = "Writing Tools",
+      redo = "Redo",
+      // --- fine F8.53 ---
     )
   }
 }
 
 /**
  * Le frasi della sincronizzazione che prima erano scritte dentro `FluidSyncIndicator`, `FluidSyncNotice`,
- * `FluidSyncAction` e `lastSyncLabel` (3.0.4): in italiano di serie, come il resto di [FluidLabels], che le
- * porta in `FluidLabels.sync`. Le due frasi che nominano «la scuola» sono quelle del dominio di
- * ClasseViva: un'app con un'altra fonte le riscrive.
+ * `FluidSyncAction` e `lastSyncLabel` (3.0.4). Come il resto di [FluidLabels], che le porta in `FluidLabels.sync`, di
+ * serie seguono la lingua del telefono (F8.53): `FluidSyncStrings()` è l'italiano, [english] l'inglese. Le due frasi che
+ * nominano «la scuola» sono quelle del dominio di ClasseViva: un'app con un'altra fonte le riscrive.
  */
 @Immutable
 data class FluidSyncStrings(
@@ -498,6 +603,12 @@ data class FluidSyncStrings(
     if (count == 1) offlinePendingOne else String.format(java.util.Locale.ROOT, offlinePending, count)
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidSyncStrings() }, { english() })
+
+    /** F8.53 · Le frasi di una lingua: `FluidSyncStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSyncStrings = ByLanguage.of(language)
+
     /** Le stesse frasi in inglese (3.0.4). */
     fun english(): FluidSyncStrings = FluidSyncStrings(
       neverCompleted = "Sync never completed",
@@ -528,8 +639,45 @@ data class FluidSyncStrings(
   }
 }
 
-/** Le parole dell'engine in scope: di serie quelle italiane. Vedi [FluidLabels]. */
-val LocalFluidLabels: ProvidableCompositionLocal<FluidLabels> = staticCompositionLocalOf { FluidLabels() }
+/**
+ * F8.53 · La lingua delle parole dell'engine in scope. Di serie quella che Android ha scelto per le risorse del `Context`
+ * ([FluidLanguage.of]): italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi; segue la lingua
+ * scelta per l'app e la ricreazione dopo un cambio di lingua.
+ *
+ * Tutte le parole di serie la seguono: [LocalFluidLabels], le altre liste dei componenti (`labels`, `strings`) e la Locale
+ * delle date ([fluidFormatLocale]). Un'app con una regola sua (una lingua scelta dentro l'app) la dà una volta alla radice:
+ * `CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { App() }`.
+ */
+val LocalFluidLanguage: ProvidableCompositionLocal<FluidLanguage> = compositionLocalWithComputedDefaultOf {
+  // Letta solo perché chi legge la lingua si ricomponga quando la configurazione cambia senza ricreare l'attività.
+  LocalConfiguration.currentValue
+  FluidLanguage.of(LocalContext.currentValue)
+}
+
+/** F8.53 · La lingua delle parole dell'engine in scope ([LocalFluidLanguage]). */
+@Composable
+@ReadOnlyComposable
+fun fluidLanguage(): FluidLanguage = LocalFluidLanguage.current
+
+/**
+ * F8.53 · La Locale delle date e dei numeri dentro le frasi dell'engine: quella del telefono se è della lingua delle parole
+ * (it-IT, it-CH, en-US, en-GB), altrimenti la lingua da sola. Su un telefono in francese le parole sono inglesi e anche i
+ * mesi: «Nov 24», mai «24 nov.» in una pagina inglese ([FluidLanguage.formatLocale]).
+ */
+@Composable
+@ReadOnlyComposable
+fun fluidFormatLocale(): Locale {
+  val locales = LocalConfiguration.current.locales
+  return LocalFluidLanguage.current.formatLocale(if (locales.isEmpty) null else locales.get(0))
+}
+
+/**
+ * Le parole dell'engine in scope. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: `FluidLabels()` in
+ * italiano, `FluidLabels.english()` in tutte le altre lingue. Quelle date dall'app vincono. Vedi [FluidLabels].
+ */
+val LocalFluidLabels: ProvidableCompositionLocal<FluidLabels> = compositionLocalWithComputedDefaultOf {
+  FluidLabels.of(LocalFluidLanguage.currentValue)
+}
 
 // --- pm-f1/gf2 ---
 /** Translatable calendar controls, kept together so callers can supply other languages. */
@@ -550,6 +698,12 @@ data class FluidDateTimeLabels(
   val invalid: String = "Scegli un orario futuro entro i limiti consentiti.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidDateTimeLabels() }, { english() })
+
+    /** F8.53 · The words of one language: `FluidDateTimeLabels()` in Italian, [english] in English. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidDateTimeLabels = ByLanguage.of(language)
+
     /** Complete English vocabulary; dates themselves use the supplied locale. */
     fun english() = FluidDateTimeLabels(
       title = "Date and time", choose = "Choose date and time", confirm = "Confirm", cancel = "Cancel",

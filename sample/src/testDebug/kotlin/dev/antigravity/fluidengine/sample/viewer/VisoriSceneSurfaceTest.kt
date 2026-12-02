@@ -33,9 +33,10 @@ import org.robolectric.annotation.GraphicsMode
  * non si apre su questo dispositivo»). Qui quel messaggio è la prova che la superficie è stata accesa; una superficie
  * tenuta spenta lascia la pagina vuota, come sul tablet.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-mdpi")
 class VisoriSceneSurfaceTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

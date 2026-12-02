@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidDateRange
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -193,8 +195,9 @@ class FluidCalendarMarks {
 }
 
 /**
- * Le parole del calendario: i tasti del mese, e cosa legge TalkBack su un giorno («25 novembre, 3 impegni»). Di serie in
- * italiano; [english] per l'inglese.
+ * Le parole del calendario: i tasti del mese, e cosa legge TalkBack su un giorno («25 novembre, 3 impegni»). Di serie
+ * (F8.53) i componenti prendono `LocalFluidLabels.current.calendar`, che segue la lingua del telefono:
+ * `FluidCalendarLabels()` è l'italiano, [english] l'inglese, [of] quelle di una lingua.
  *
  * @property oneMark e [manyMarks] il segno di serie, quando l'app non da' una [FluidCalendarMark.description]:
  *   `manyMarks` ha `%d` al posto del numero.
@@ -245,6 +248,12 @@ data class FluidCalendarLabels(
   }
 
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidCalendarLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidCalendarLabels()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidCalendarLabels = ByLanguage.of(language)
+
     /** Le stesse in inglese. */
     fun english(): FluidCalendarLabels = FluidCalendarLabels(
       previousMonth = "Previous month",

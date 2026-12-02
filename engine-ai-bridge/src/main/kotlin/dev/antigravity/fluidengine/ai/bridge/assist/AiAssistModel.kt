@@ -95,8 +95,19 @@ data class AiAssistTask(
     /** I compiti che conoscono il protocollo 3 e il 4. */
     val Kinds: Set<String> = setOf(KindAnswer, KindRewrite, KindSummarize)
 
-    /** K-02 · I compiti del protocollo 5: quelli di prima e [KindTranslate]. `dictate` arriverà con K-01. */
+    /**
+     * K-02 · I compiti di `assist_ask` nel protocollo 5: quelli di prima e [KindTranslate]. [KindDictate] non ci sta: la
+     * dettatura ha il suo metodo (`dictate`, F8.64).
+     */
     val KindsV5: Set<String> = Kinds + KindTranslate
+
+    /**
+     * F8.64 (K-01) · La pulizia di una dettatura, come la vede l'esecutore di PampAI (`AiAssistCall.task`): [text] e' il
+     * testo grezzo, [style] uno di `AiAssistDictation.Styles`. Ambito [AiAssistPolicy.ScopeDictate]. Non passa da
+     * `assist_ask`: l'app la manda con `AiAssistClient.dictate`, e l'ospite chiama l'esecutore col turno gia' montato
+     * (`AiAssistDictation.prompt`), sempre con `history = none`.
+     */
+    const val KindDictate = "dictate"
 
     /** Gli stili di [KindRewrite], nell'ordine di Writing Tools. */
     val RewriteStyles: List<String> = listOf(StyleProofread, StyleRewrite, StyleFriendly, StyleProfessional, StyleConcise)
@@ -397,11 +408,16 @@ data class AiAssistError(
       NotAuthorized, NotInstalled, NeedsUpdate, NotReady, TooLarge, Cancelled -> false
       // F9.13: questi chiedono un'azione diversa (scegliere le pagine, mandare il testo, rimandare il file, aprire PampAI).
       FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileExpired, ChatNotFound, FileSensitive -> false
+      // F8.64: la stessa dettatura darebbe lo stesso esito (si detta di nuovo, o si cambia lingua o formato).
+      NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong -> false
       else -> true
     }
 
   /** F8.63 (K-05): PampAI va aggiornata al protocollo 5 per questa app o questa domanda ([NeedsHistory]). */
   val needsHistory: Boolean get() = code == NeedsUpdate && NeedsHistory in needs
+
+  /** F8.64 (K-01): PampAI va aggiornata per la dettatura ([NeedsDictate]). */
+  val needsDictate: Boolean get() = code == NeedsUpdate && NeedsDictate in needs
 
   companion object {
     const val NotInstalled = "not_installed"
@@ -458,8 +474,28 @@ data class AiAssistError(
     /** I codici dei file (F9.13). */
     val FileCodes: Set<String> = setOf(FileUnsupported, FileTooLarge, FilePages, FileNeedsText, FileNoReader, FileNoText, FileUnreadable, FileChanged, FileExpired, ChatNotFound, FileSensitive)
 
+    // ── F8.64 · la dettatura (K-01) ──────────────────────────────────────────────────────────────────────────
+
+    /** Nell'audio non c'e' una voce (silenzio, o il servizio non ha trascritto niente). */
+    const val NoSpeech = "no_speech"
+
+    /** La lingua chiesta (o `auto`) non e' sostenuta dal servizio di trascrizione scelto in PampAI. */
+    const val LanguageUnsupported = "language_unsupported"
+
+    /** L'audio non e' nel formato canonico (WAV PCM16LE 16 kHz mono) ne' in uno che il servizio dichiara. */
+    const val AudioUnsupported = "audio_unsupported"
+
+    /** L'audio supera il tetto (9.600.044 byte: 5 minuti di WAV). */
+    const val AudioTooLong = "audio_too_long"
+
+    /** L'audio non e' arrivato: l'indirizzo chiuso o scaduto, il tubo con un errore, piu' o meno byte del peso dichiarato. */
+    const val AudioUnreadable = "audio_unreadable"
+
+    /** I codici della dettatura (F8.64). */
+    val DictationCodes: Set<String> = setOf(NoSpeech, LanguageUnsupported, AudioUnsupported, AudioTooLong, AudioUnreadable)
+
     /** I codici che questa versione conosce; un codice sconosciuto si legge come [Failed]. */
-    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed) + FileCodes
+    val Codes: Set<String> = setOf(NotInstalled, NeedsUpdate, NotAuthorized, ConsentRequired, NotReady, LimitReached, Busy, TooLarge, Cancelled, Timeout, Interrupted, Failed) + FileCodes + DictationCodes
 
     /** Manca il sì per usare PampAI da quest'app (la prima volta, F9.1b). */
     const val NeedsApp = "app"
@@ -475,6 +511,12 @@ data class AiAssistError(
      * della tastiera). L'app non le manda niente e mostra «Aggiorna PampAI».
      */
     const val NeedsHistory = "history"
+
+    /**
+     * F8.64 (K-01): con [NeedsUpdate], PampAI non sa la dettatura (`assist_dictate`): l'app non crea l'indirizzo
+     * dell'audio, non manda niente e mostra «Aggiorna PampAI».
+     */
+    const val NeedsDictate = "dictate"
   }
 }
 
@@ -564,6 +606,11 @@ data class AiAssistStatus(
   val history: Boolean = false,
   /** F8.63 (K-05): l'app puo' aprire chat di testo senza file (l'ambito `chat`), con un PampAI che parla il 5. */
   val chats: Boolean = false,
+  /**
+   * F8.64 (K-01): cosa sa fare la dettatura adesso (il blocco `dictate`), solo se PampAI ha concordato `assist_dictate` e
+   * l'app ha l'ambito `dictate`; null altrimenti (il tasto del microfono: [AiAssistEntry.forDictation]).
+   */
+  val dictation: AiAssistDictationCapabilities? = null,
 )
 
 /**
@@ -593,6 +640,27 @@ data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val act
         AiAssistError.NotReady -> AiAssistEntry(false, note, ActionOpen, AiAssistTexts.action(ActionOpen, language))
         else -> AiAssistEntry(false, note)
       }
+    }
+
+    /**
+     * F8.64 (K-01) · Il tasto della dettatura con Aria per [status]: come [of], e in piu' spento con «Per dettare con Aria,
+     * PampAI va aggiornata» e «Aggiorna PampAI» quando PampAI non sa la dettatura ([AiAssistStatus.dictation] null). Con
+     * [needsAudio] (la tastiera registra lei) serve anche il servizio di trascrizione pronto; senza (la strada di solo
+     * testo) basta Aria.
+     */
+    fun forDictation(status: AiAssistStatus?, language: String = "it", needsAudio: Boolean = true): AiAssistEntry {
+      val base = of(status, language)
+      if (!base.enabled) return base
+      val caps = status?.dictation
+      if (caps == null) {
+        val error = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsDictate))
+        return AiAssistEntry(false, error.message(language), ActionUpdate, AiAssistTexts.action(ActionUpdate, language))
+      }
+      if (needsAudio && !caps.audio) {
+        val error = AiAssistError(AiAssistError.NotReady)
+        return AiAssistEntry(false, error.message(language), ActionOpen, AiAssistTexts.action(ActionOpen, language))
+      }
+      return base
     }
   }
 }
@@ -743,7 +811,7 @@ data class AiAssistHistoryEntry(
  * partire. Non deve bloccare: si chiama dal filo che chiude la domanda.
  *
  * F8.63 (K-05): **mai** per una domanda del protocollo 5. Con `history = none` non resta niente, nemmeno in errore; con
- * `history = full` la domanda sta nella sua chat di testo, non come voce singola.
+ * `history = full` la domanda sta nella sua chat di testo, non come voce singola. F8.64 (K-01): mai per una dettatura.
  */
 fun interface AiAssistHistory {
   fun record(entry: AiAssistHistoryEntry)

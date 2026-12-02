@@ -196,7 +196,11 @@ internal fun rememberLiveNow(key: Any?, nextChange: (Long) -> Long): Long {
   return now
 }
 
-/** La lingua della configurazione, quella che l'app mostra. */
+/**
+ * La lingua della configurazione, quella che l'app mostra. Per le parole che l'engine scrive da sé (i tempi relativi, la
+ * frase del conto alla rovescia) si usa [fluidFormatLocale] (F8.53): la lingua delle parole dell'engine, così una frase
+ * inglese non porta una durata in francese.
+ */
 @Composable
 internal fun currentLocale(): Locale = LocalConfiguration.current.locales[0] ?: Locale.ROOT
 
@@ -207,6 +211,9 @@ internal fun currentLocale(): Locale = LocalConfiguration.current.locales[0] ?: 
  * [FluidLiveClockProvider] sulla pagina tutti i tempi della pagina battono insieme.
  *
  * TalkBack legge la forma intera («2 minuti fa»).
+ *
+ * @param locale la lingua del tempo; di serie (F8.53) [fluidFormatLocale]: quella del telefono se è della lingua delle
+ *   parole dell'engine (it-IT, en-GB), altrimenti l'inglese («2 min ago» su un telefono francese, come le altre parole).
  */
 @Composable
 fun FluidRelativeText(
@@ -215,7 +222,7 @@ fun FluidRelativeText(
   style: TextStyle = LocalTextStyle.current,
   color: Color = Color.Unspecified,
   width: FluidFormatWidth = FluidFormatWidth.Short,
-  locale: Locale = currentLocale(),
+  locale: Locale = fluidFormatLocale(),
 ) {
   val now = rememberLiveNow(instant) { at -> FluidFormat.relativeNextChangeMillis(instant, Instant.ofEpochMilli(at)) }
   val at = Instant.ofEpochMilli(now)
@@ -269,7 +276,8 @@ fun FluidTimerText(
 @Composable
 private fun FluidTimerDigits(seconds: Long, modifier: Modifier, style: TextStyle, color: Color, spoken: Boolean) {
   SideEffect { FluidLiveTimeDiagnostics.timerCompositions++ }
-  val locale = currentLocale()
+  // F8.53: la lingua delle parole dell'engine, perché la durata sta nella frase di [FluidLiveTextStrings.remaining].
+  val locale = fluidFormatLocale()
   val text = FluidFormat.timer(Duration.ofSeconds(seconds), locale)
   FluidNumericText(
     text = text,
@@ -338,7 +346,7 @@ fun FluidCountdownBadge(
 ) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val seconds = rememberFluidSecondsLeft(endsAt, onExpire)
-  val spoken = fluidRemainingWords(seconds, currentLocale(), LocalFluidLabels.current.liveText)
+  val spoken = fluidRemainingWords(seconds, fluidFormatLocale(), LocalFluidLabels.current.liveText)
   val totalSeconds = total?.seconds?.takeIf { it > 0L }
   val fraction = if (totalSeconds == null) 0f else (seconds.toFloat() / totalSeconds).coerceIn(0f, 1f)
   // Letto solo nel disegno: l'anello che avanza non ricompone.

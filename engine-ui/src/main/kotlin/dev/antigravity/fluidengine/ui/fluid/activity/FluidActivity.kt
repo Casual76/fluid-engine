@@ -32,7 +32,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -84,6 +86,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -94,6 +98,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidPaneRole
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidPaneRole
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.fluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
@@ -322,7 +327,7 @@ data class FluidActivity(
       detail: String? = null,
       onCancel: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Sync, progress = progress, title = title ?: labels.sync,
       actions = listOfNotNull(onCancel?.let { FluidActivityAction(labels.cancel, it, FluidIcons.Close, destructive = true) }),
@@ -340,7 +345,7 @@ data class FluidActivity(
       id: String = "sync",
       onSyncNow: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Offline, title = labels.offline,
       actions = listOfNotNull(onSyncNow?.let { FluidActivityAction(labels.syncNow, it, FluidIcons.Sync) }),
@@ -360,7 +365,7 @@ data class FluidActivity(
       onResume: (() -> Unit)? = null,
       onCancel: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
       /** F8.33 · L'icona dell'operazione (Copia, Sposta, Comprimi, Estrai); null: la nuvola del verso. */
       icon: ImageVector? = null,
     ): FluidActivity = FluidActivity(
@@ -386,7 +391,7 @@ data class FluidActivity(
       onResume: (() -> Unit)? = null,
       onStop: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Recording, title = title ?: labels.recording,
       actions = listOfNotNull(
@@ -404,7 +409,7 @@ data class FluidActivity(
       detail: String? = null,
       onStop: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Assistant, title = title ?: labels.assistant,
       actions = listOfNotNull(onStop?.let { FluidActivityAction(labels.stop, it, FluidIcons.Stop) }),
@@ -425,7 +430,7 @@ data class FluidActivity(
       onResume: (() -> Unit)? = null,
       onCancel: (() -> Unit)? = null,
       onOpen: (() -> Unit)? = null,
-      labels: FluidActivityLabels = FluidActivityLabels(),
+      labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
     ): FluidActivity {
       val total = totalMillis?.takeIf { it > 0L }
       val progress: (() -> Float)? = total?.let { all ->
@@ -515,7 +520,11 @@ class FluidActivityPlacement private constructor(internal val name: String) {
   }
 }
 
-/** Le parole della pillola e della card, di serie in italiano ([english] per l'inglese). Si cambiano alla radice con [LocalFluidActivityLabels]. */
+/**
+ * Le parole della pillola e della card. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano,
+ * altrimenti inglese; `FluidActivityLabels()` resta l'italiano, [english] l'inglese. Si cambiano alla radice con
+ * [LocalFluidActivityLabels].
+ */
 @Immutable
 data class FluidActivityLabels(
   /** Breve di proposito: la frase della pillola sta in ≈120 dp (FluidActivityProfile.PhraseMax). */
@@ -550,6 +559,12 @@ data class FluidActivityLabels(
   val syncNow: String = "Sincronizza ora",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidActivityLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidActivityLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidActivityLabels = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidActivityLabels = FluidActivityLabels(
       sync = "Syncing", upload = "Uploading", download = "Downloading", recording = "Recording", assistant = "Assistant",
@@ -565,8 +580,10 @@ data class FluidActivityLabels(
   }
 }
 
-/** Le parole della pillola, di serie in italiano. */
-val LocalFluidActivityLabels = staticCompositionLocalOf { FluidActivityLabels() }
+/** Le parole della pillola: di serie (F8.53) quelle della lingua del telefono ([LocalFluidLanguage]). */
+val LocalFluidActivityLabels: ProvidableCompositionLocal<FluidActivityLabels> = compositionLocalWithComputedDefaultOf {
+  FluidActivityLabels.of(LocalFluidLanguage.currentValue)
+}
 
 /** Le identità della pillola nella barra: per aprire qualcosa dalla pillola con `rememberFluidToolbarTransitionSource`. */
 object FluidActivityIds {
@@ -1244,7 +1261,7 @@ internal fun FluidActivityRetractedRing(
   val narrow = rememberFluidToolbarRetracting(minimize)
   val home = animateFloatAsState(
     targetValue = if (narrow) 1f else 0f,
-    animationSpec = tween((GlassContentDefaults.DurationMs * policy.durationScale).roundToInt().coerceAtLeast(0)),
+    animationSpec = tween((GlassContentDefaults.DurationMs * policy.specScale).roundToInt().coerceAtLeast(0)),
     label = "activity ring home",
   )
   val retracted = rememberFluidActivityRetracted(minimize)
@@ -1747,7 +1764,7 @@ private fun rememberFluidActivityPulse(outcome: FluidActivityOutcome?): FluidAct
     pulse.phase.snapTo(1f)
     delay((GlassContentDefaults.DurationMs * FluidActivityProfile.PulseDelayFraction * policy.durationScale).toLong().coerceAtLeast(0L))
     pulse.phase.snapTo(0f)
-    pulse.phase.animateTo(1f, tween((FluidActivityProfile.PulseMs * policy.durationScale).roundToInt().coerceAtLeast(0), easing = LinearEasing))
+    pulse.phase.animateTo(1f, tween((FluidActivityProfile.PulseMs * policy.specScale).roundToInt().coerceAtLeast(0), easing = LinearEasing))
   }
   return pulse
 }

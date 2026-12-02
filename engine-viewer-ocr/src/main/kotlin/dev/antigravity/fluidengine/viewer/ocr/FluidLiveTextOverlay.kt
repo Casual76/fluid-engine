@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidTextSelectionDefaults
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidTextSelectionEdge
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidTextSelectionMenu
@@ -98,7 +100,7 @@ object FluidLiveTextTags {
 fun FluidLiveTextOverlay(
   state: FluidLiveTextState,
   modifier: Modifier = Modifier,
-  strings: FluidLiveTextStrings = FluidLiveText.strings,
+  strings: FluidLiveTextStrings = FluidLiveText.stringsFor(fluidLanguage()),
 ) {
   val text = state.text ?: return
   if (text.isEmpty) return
@@ -379,7 +381,7 @@ private val LiveTextMenuTags = FluidTextSelectionMenuTags(
 
 internal fun copy(context: Context, text: String) {
   val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-  clipboard.setPrimaryClip(ClipData.newPlainText(FluidLiveText.strings.liveText, text))
+  clipboard.setPrimaryClip(ClipData.newPlainText(FluidLiveText.stringsFor(FluidLanguage.of(context)).liveText, text))
 }
 
 internal fun share(context: Context, text: String) {

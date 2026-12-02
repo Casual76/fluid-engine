@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -203,8 +205,17 @@ data class FluidFilterLabels(
   val removeRecent: String = "Rimuovi dai recenti",
   /** Lo stato vuoto, solo dopo il primo carattere. */
   val noResults: String = "Nessun risultato",
+  /** F8.53 · Il filtro pronto degli ultimi giorni ([FluidFilterPresets.lastDays]): il nome, e la voce che li esclude. */
+  val period: String = "Periodo",
+  val otherPeriod: String = "Altro",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidFilterLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidFilterLabels()` in italiano, [english] in inglese. Di serie i campi usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidFilterLabels = ByLanguage.of(language)
+
     /** F8.52 · Le stesse parole in inglese: le porta `FluidLabels.english().filters`. */
     fun english(): FluidFilterLabels = FluidFilterLabels(
       filters = "Filters",
@@ -214,6 +225,8 @@ data class FluidFilterLabels(
       anyValue = "Any",
       removeRecent = "Remove from recents",
       noResults = "No results",
+      period = "Period",
+      otherPeriod = "Other",
     )
   }
 }
@@ -976,10 +989,10 @@ object FluidFilterPresets {
    */
   fun lastDays(
     id: String = "periodo",
-    label: String = "Periodo",
+    label: String = FluidFilterLabels.of(FluidLanguage.current).period,
     days: List<Int> = listOf(7, 30),
-    dayLabel: (Int) -> String = { daysLabel(it) },
-    other: String? = "Altro",
+    dayLabel: (Int) -> String = { FluidLanguage.current.pick(daysLabel(it), englishDaysLabel(it)) },
+    other: String? = FluidFilterLabels.of(FluidLanguage.current).otherPeriod,
   ): FluidFilter = range(
     id = id,
     label = label,

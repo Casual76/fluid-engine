@@ -83,8 +83,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `data class FluidRichTextLabels(val formatting: String = "Formattazione", val formattingBar: String = "Barra di formattazione", val bold: String = "Grassetto", val italic: String = "Corsivo", val underline: String = "Sottolineato", val bulletList: String = "Elenco puntato", val numberedList: String = "Elenco numerato", val quote: String = "Citazione", val link: String = "Link", val undo: String = "Annulla", val redo: String = "Ripeti", val linkTitle: String = "Link", val linkText: String = "Testo", val linkAddress: String = "Indirizzo", val linkAddressPlaceholder: String = "esempio.it", val linkInvalid: String = "Questo indirizzo non si può usare", val linkConfirm: String = "Fatto", val linkCancel: String = "Annulla", val linkRemove: String = "Togli il link", val linkTo: String = "link a %1\$s", val separator: String = ", ", val increaseIndent: String = "Aumenta rientro", val decreaseIndent: String = "Riduci rientro", val level: String = "livello %1\$d")` — Le parole che l'editor e la sua barra dicono da se': i nomi dei tasti per TalkBack, lo stato al cursore, il foglio del link.
   - `companion object`
+    - `fun of(language: FluidLanguage): FluidRichTextLabels` — F8.53 · Le parole di una lingua: `FluidRichTextLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono.
     - `fun english(): FluidRichTextLabels` — Le stesse parole in inglese.
-- `val LocalFluidRichTextLabels: ProvidableCompositionLocal<FluidRichTextLabels>` — Le parole dell'editor per l'albero sotto. Di serie l'italiano.
+- `val LocalFluidRichTextLabels: ProvidableCompositionLocal<FluidRichTextLabels>` — Le parole dell'editor per l'albero sotto. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: l'italiano su un telefono italiano, l'inglese negli altri casi. Quelle date dall'app vincono.
 
 ## `engine-richtext/richtext/FluidRichTextLinks.kt`
 

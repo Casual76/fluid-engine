@@ -81,6 +81,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidTextExit
 import dev.antigravity.fluidengine.ui.fluid.FluidTextMotion
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidContextMenuAnchor
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -126,7 +127,7 @@ fun FluidUserBubble(
   leading: (@Composable () -> Unit)? = null,
   attachments: (@Composable ColumnScope.() -> Unit)? = null,
   below: (@Composable () -> Unit)? = null,
-  strings: FluidChatStrings = FluidChatStrings(),
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
   glass: Boolean = false,
   maxWidthFraction: Float = 0.86f,
 ) {
@@ -180,7 +181,7 @@ fun FluidQueuedBubble(
   onCancel: () -> Unit,
   modifier: Modifier = Modifier,
   attachmentCount: Int = 0,
-  strings: FluidChatStrings = FluidChatStrings(),
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
 ) {
   Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
@@ -323,8 +324,8 @@ fun FluidAssistantBubble(
   switchLine: String? = null,
   actions: (@Composable RowScope.() -> Unit)? = null,
   animateSize: Boolean = streaming,
-  strings: FluidChatStrings = FluidChatStrings(),
-  assistantStrings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  assistantStrings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),
   glass: Boolean = false,
   arrival: FluidTextArrival = FluidTextArrival.Streaming,
@@ -581,8 +582,8 @@ fun FluidLiveBubble(
   onConfirm: (Long, Boolean) -> Unit,
   modifier: Modifier = Modifier,
   style: FluidMessageStyle = FluidMessageStyle.Bubble,
-  strings: FluidChatStrings = FluidChatStrings(),
-  assistantStrings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidChatStrings = FluidChatStrings.of(fluidLanguage()),
+  assistantStrings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   chipLabel: (AnswerChip) -> String = ::fluidDefaultChipLabel,
   onChip: (AnswerChip) -> Unit = {},
   markdownStyle: FluidMarkdownStyle = FluidMarkdownDefaults.style(),

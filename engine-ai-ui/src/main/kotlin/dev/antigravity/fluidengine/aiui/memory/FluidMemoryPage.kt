@@ -39,6 +39,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Apps
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
@@ -130,7 +131,7 @@ fun FluidMemoryPage(
   actions: FluidMemoryActions,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  strings: FluidMemoryStrings = FluidMemoryStrings(),
+  strings: FluidMemoryStrings = FluidMemoryStrings.of(fluidLanguage()),
   blockedApps: Set<String> = emptySet(),
   nowMillis: Long = System.currentTimeMillis(),
   zone: ZoneId = ZoneId.systemDefault(),

@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ink
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,12 +42,14 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Redo
 import dev.antigravity.fluidengine.ui.fluid.icons.Undo
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /** I tag dell'editor. */
 object FluidInkEditorTags {
@@ -79,7 +80,7 @@ fun FluidInkEditor(
   onDone: () -> Unit,
   modifier: Modifier = Modifier,
   title: String? = null,
-  labels: FluidInkLabels = FluidInkLabels(),
+  labels: FluidInkLabels = FluidInkLabels.of(fluidLanguage()),
   busy: Boolean = false,
 ) {
   val backdrop = rememberGlassBackdrop()
@@ -87,7 +88,7 @@ fun FluidInkEditor(
   var confirm by remember { mutableStateOf(false) }
   val changed = state.revision != startRevision.intValue && !state.isEmpty
   val askCancel: () -> Unit = { if (changed) { confirm = true } else { onCancel() } }
-  BackHandler(enabled = !confirm) { askCancel() }
+  FluidBackHandler(enabled = !confirm) { askCancel() }
   val barKey = remember { Any() }
   DisposableEffect(state, barKey) { onDispose { state.inkMasks.remove(barKey) } }
 

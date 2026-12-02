@@ -476,7 +476,8 @@ fun FluidTabRail(
   onReselect: (FluidTabItem) -> Unit = {},
 ) {
   if (items.isEmpty()) return
-  FluidTabRailBody(items, selectedRoute, onSelect, backdrop, modifier, onReselect)
+  // F8.48 (M-56): sotto un modale o un menu aperto il rail sparisce per TalkBack, come la pagina (vedi FluidFloatingTabBar).
+  FluidTabRailBody(items, selectedRoute, onSelect, backdrop, modifier.fluidGlassModalObscuredQuietly(), onReselect)
 }
 
 /**
@@ -510,11 +511,11 @@ fun FluidTabRail(
 ) {
   if (items.isEmpty()) return
   if (header == null) {
-    FluidTabRailBody(items, selectedRoute, onSelect, backdrop, modifier, onReselect)
+    FluidTabRailBody(items, selectedRoute, onSelect, backdrop, modifier.fluidGlassModalObscuredQuietly(), onReselect)
     return
   }
   Column(
-    modifier = modifier.width(FluidTabBarDefaults.RailWidth),
+    modifier = modifier.fluidGlassModalObscuredQuietly().width(FluidTabBarDefaults.RailWidth),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(FluidTabBarDefaults.RailHeaderSpacing),
   ) {

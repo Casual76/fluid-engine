@@ -11,6 +11,7 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -66,7 +67,7 @@ object FluidPasskeys {
     requestJson: String,
     prf: FluidPrfInput? = FluidPrfInput.PampaV1,
     evaluatePrfAtCreation: Boolean = true,
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(activity)),
   ): AuthResult<FluidPasskeyResult> {
     unsupportedReason(activity)?.let { return AuthResult.Unsupported(it) }
     // Anche Credential Manager rilegge il JSON (il nome dell'utente per il foglio) e lancia IllegalArgumentException:
@@ -104,7 +105,7 @@ object FluidPasskeys {
     requestJson: String,
     prf: FluidPrfInput? = FluidPrfInput.PampaV1,
     onlyOnThisPhone: Boolean = false,
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(activity)),
   ): AuthResult<FluidPasskeyResult> {
     unsupportedReason(activity)?.let { return AuthResult.Unsupported(it) }
     val getRequest = try {

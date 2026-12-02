@@ -186,8 +186,8 @@ fun FluidMediaPreset(
             visible = chromeVisible,
             modifier = Modifier.align(Alignment.BottomCenter)
               .padding(bottom = capsuleTop),
-            enter = fadeIn(tween(ViewerChromeMotion.duration(false, 1f, policy.durationScale))),
-            exit = fadeOut(tween(ViewerChromeMotion.duration(true, 1f, policy.durationScale))),
+            enter = fadeIn(tween(ViewerChromeMotion.duration(false, 1f, policy.specScale))),
+            exit = fadeOut(tween(ViewerChromeMotion.duration(true, 1f, policy.specScale))),
           ) {
             val semantics = if (chromeVisible) Modifier else Modifier.clearAndSetSemantics { hideFromAccessibility() }
             PlaybackTimeline(session, duration, chromeVisible && canSeek, backdrop, video = true,

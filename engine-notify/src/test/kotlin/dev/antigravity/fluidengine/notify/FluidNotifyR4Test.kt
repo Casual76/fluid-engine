@@ -32,7 +32,8 @@ import org.robolectric.shadows.ShadowAlarmManager
  * coda (`w3/sol.md` n. 3) e la spia «Memoria dei promemoria» che non si spegne (`w3/giullare.md` n. 1).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [34], qualifiers = "it")
 class FluidNotifyR4Test {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

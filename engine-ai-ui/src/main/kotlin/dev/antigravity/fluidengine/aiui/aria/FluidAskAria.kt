@@ -1,7 +1,6 @@
 package dev.antigravity.fluidengine.aiui.aria
 
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -29,24 +28,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -130,6 +136,7 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.currentGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassId
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
@@ -188,6 +195,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.semantics.hideFromAccessibility
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 // «Chiedi ad Aria», la superficie (F9.16): il modo di chiamare Aria da qualunque pagina e visore. Un componente solo,
 // che vive in una `Box` qualunque sopra la pagina (lo slot `overlay` di `FluidScreen`, la radice di un visore) e non
@@ -255,6 +263,15 @@ import androidx.compose.ui.semantics.hideFromAccessibility
  * @param onNewChat il tocco sul logo di Aria (F9.16d): una chat nuova. La superficie la comincia da sé (la domanda di
  *   prima non si mostra più, resta il campo pronto); l'app dimentica la domanda (passa `turn = null`). Di serie è
  *   [onClose]. Se Aria ci lavorava ancora, prima arriva [onStop].
+ * @param input chi scrive la bozza (F8.68, K-07.2): di serie il campo, con la tastiera del telefono;
+ *   [FluidAskAriaInput.External] se la scrive chi ospita coi suoi tasti (una tastiera): allora niente fuoco e niente
+ *   tastiera, il cursore lo disegna la superficie, e l'Invio di chi ospita chiama [FluidAskAriaState.submit].
+ * @param windowInsets i margini di sistema che la superficie lascia liberi (F8.68, K-07.3): di serie la barra di stato,
+ *   la barra di sistema e la tastiera ([FluidAskAriaDefaults.windowInsets]). Dentro la finestra di una tastiera, dove la
+ *   barra di sistema sta sotto i tasti, `WindowInsets(0)`.
+ * @param maxHeight quanto può essere alta la superficie intera (F8.68, K-07.5), dalla goccia sopra il campo al fondo,
+ *   con gli 8 dp sopra e sotto e senza i margini di [windowInsets]: la risposta aperta prende quello che resta, e poi
+ *   scorre dentro. Di serie nessun tetto: la risposta arriva al più al 60% dello schermo.
  */
 @Composable
 fun BoxScope.FluidAskAria(
@@ -276,11 +293,25 @@ fun BoxScope.FluidAskAria(
   details: (@Composable ColumnScope.() -> Unit)? = null,
   onCopy: (() -> Unit)? = null,
   onContinue: (() -> Unit)? = null,
-  strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+  strings: FluidAskAriaStrings = FluidAskAriaStrings.of(fluidLanguage()),
   maxWidth: Dp = FluidAskAriaDefaults.MaxWidth,
   onNewChat: () -> Unit = onClose,
+  input: FluidAskAriaInput = FluidAskAriaInput.Field,
+  windowInsets: WindowInsets = FluidAskAriaDefaults.windowInsets,
+  maxHeight: Dp = Dp.Unspecified,
 ) {
+  // F8.68 · Chi scrive la bozza: col campo esterno la superficie non vuole mai la tastiera (lo dice allo stato per primo).
+  val external = input is FluidAskAriaInput.External
+  SideEffect { state.inputIs(external) }
   SideEffect { state.sync(turn, recovering) }
+  // F8.68 · L'Invio di chi scrive la bozza da sé ([FluidAskAriaState.submit]) arriva qui, come il tasto «Invia». Uscendo
+  // di scena la superficie lascia lo stato pulito: chi lo tiene fuori dalla composizione lo ridà a quella che viene dopo.
+  val currentSend by rememberUpdatedState(onSend)
+  DisposableEffect(state) {
+    val deliver: (FluidAskAriaRequest) -> Unit = { currentSend(it) }
+    state.attach(deliver)
+    onDispose { state.detach(deliver) }
+  }
   // La domanda che si mostra: quella accettata o, mentre un invio aspetta l'app, quella appena mandata. Non `turn`: un
   // aggiornamento tardivo di una domanda già sostituita non deve arrivare allo schermo.
   val shown = state.turn
@@ -305,16 +336,22 @@ fun BoxScope.FluidAskAria(
   val front = LocalFluidRouteFront.current.value
   LaunchedEffect(front) { if (!front) state.onPageInteraction() }
   // La finestra resta ferma mentre il campo c'è: senza, in una finestra `adjustPan` Android la sposta e il campo aggiunge
-  // la tastiera, cioè sale due volte (il difetto 1 di F9.1).
-  if (open && front) FluidFieldKeepsWindow()
+  // la tastiera, cioè sale due volte (il difetto 1 di F9.1). Col campo esterno nessuna tastiera sale per il campo.
+  if (open && front && !external) FluidFieldKeepsWindow()
   // Sopra un file del visore (lo slot `overlay` di `FluidFileViewer`, F9.17): il dito che torna al file rimpicciolisce
   // Aria, come [fluidAskAriaPage] su una pagina, e quel tocco non nasconde le barre. Fuori da un visore non fa niente.
   FluidViewerFileTouch(enabled = open || state.showsWhy) { state.onPageInteraction() }
   // Con «Riduci movimento» il campo sfuma, senza spostarsi.
   val presence by animateFloatAsState(if (open) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria presence")
   val haptics = rememberFluidHaptics()
+  // Il cenno che c'era quando la superficie è entrata in scena non vibra di nuovo (F8.68: uno stato tenuto fuori dalla
+  // composizione torna con i suoi cenni già dati, a ogni rotazione).
+  val felt = remember(state) { intArrayOf(state.nudges) }
   LaunchedEffect(state.nudges) {
-    if (state.nudges > 0) haptics.play(if (state.nudgeFailed) FluidHapticEvent.Error else FluidHapticEvent.ReplyReady)
+    if (state.nudges != felt[0]) {
+      felt[0] = state.nudges
+      haptics.play(if (state.nudgeFailed) FluidHapticEvent.Error else FluidHapticEvent.ReplyReady)
+    }
   }
   // Il vetro viaggia solo mentre la goccia entra nel campo o ne esce: finito quel cambio torna a seguire il contenuto.
   LaunchedEffect(state.fusions) {
@@ -336,15 +373,15 @@ fun BoxScope.FluidAskAria(
     }
     if (doneId != null) spoken[0] = doneId
   }
-  BackHandler(enabled = open || state.showsWhy) { if (open && state.keyboard) state.keyboardGone() else state.onPageInteraction() }
+  FluidBackHandler(enabled = open || state.showsWhy) { if (open && state.keyboard) state.keyboardGone() else state.onPageInteraction() }
   var origin by remember { mutableStateOf(Offset.Zero) }
   Box(modifier.matchParentSize().onGloballyPositioned { origin = it.positionInRoot() }) {
     if (open || presence > 0.001f) {
       AskAriaDock(state, shown, backdrop, { presence }, reduced, onSend, onStop, onRetry, onClose, suggestions, onAdd, onVoice,
-        onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth, newChat)
+        onStopListening, level, tray, details, onCopy, onContinue, strings, maxWidth, newChat, input, windowInsets, maxHeight)
     }
     AskAriaFlight(state, { origin }, reduced, level)
-    AskAriaWhy(state, backdrop, reduced, maxWidth)
+    AskAriaWhy(state, backdrop, reduced, maxWidth, windowInsets)
   }
 }
 
@@ -396,7 +433,7 @@ fun FluidAskAriaHome(
   markSize: Dp = FluidAskAriaDefaults.MarkSize,
   onLongPress: (() -> Unit)? = null,
   level: () -> Float = FluidAriaMarkDefaults.Silent,
-  strings: FluidAskAriaStrings = FluidAskAriaStrings(),
+  strings: FluidAskAriaStrings = FluidAskAriaStrings.of(fluidLanguage()),
   unavailable: FluidAskAriaUnavailable? = null,
 ) {
   // Lo stato lo dice il tasto, una volta: la Perla dentro tace (se parlassero tutti e due TalkBack lo leggerebbe doppio).
@@ -503,7 +540,9 @@ private const val UnavailableAlpha = 0.42f
  * con un tocco sulla pagina o sul file, o con l'indietro.
  */
 @Composable
-private fun BoxScope.AskAriaWhy(state: FluidAskAriaState, backdrop: GlassBackdropState, reduced: Boolean, maxWidth: Dp) {
+private fun BoxScope.AskAriaWhy(
+  state: FluidAskAriaState, backdrop: GlassBackdropState, reduced: Boolean, maxWidth: Dp, windowInsets: WindowInsets,
+) {
   val reason = state.unavailable
   val shown = state.showsWhy && reason != null
   val presence by animateFloatAsState(if (shown) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria why")
@@ -515,7 +554,8 @@ private fun BoxScope.AskAriaWhy(state: FluidAskAriaState, backdrop: GlassBackdro
   val entry = with(LocalDensity.current) { DockEntry.toPx() }
   val tint = GlassDefaults.floatingTint()
   FluidGlassContainer(
-    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding()
+    // I margini della superficie, in fondo e ai lati (F8.68: quelli che dà chi ospita).
+    modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(windowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
       .padding(horizontal = FluidAskAriaDefaults.SideMargin, vertical = FluidAskAriaDefaults.KeyboardGap)
       .widthIn(max = maxWidth).fillMaxWidth()
       // Entra come il campo: sale di poco e compare. Con «Riduci movimento» compare e basta.
@@ -564,8 +604,12 @@ private fun BoxScope.AskAriaWhy(state: FluidAskAriaState, backdrop: GlassBackdro
 private fun BoxScope.AskAriaNudge(state: FluidAskAriaState) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val pulse = remember { Animatable(1f) }
+  // Il cenno che c'era quando il tasto è entrato in scena non si ripete (F8.68: lo stato tenuto fuori dalla composizione).
+  val seen = remember(state) { intArrayOf(state.nudges) }
   LaunchedEffect(state.nudges) {
-    if (state.nudges > 0 && !reduced) {
+    if (state.nudges == seen[0]) return@LaunchedEffect
+    seen[0] = state.nudges
+    if (!reduced) {
       pulse.snapTo(0f)
       pulse.animateTo(1f, tween(NudgeMillis))
     }
@@ -695,12 +739,15 @@ private fun BoxScope.AskAriaDock(
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
   tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
   onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, maxWidth: Dp, newChat: () -> Unit,
+  input: FluidAskAriaInput, windowInsets: WindowInsets, maxHeight: Dp,
 ) {
   val stage = state.stage
   val density = LocalDensity.current
   val entry = with(density) { DockEntry.toPx() }
-  // Dalla barra di stato alla più alta fra tastiera e barra di sistema: la superficie non esce mai da qui.
-  val area = Modifier.align(Alignment.BottomCenter).statusBarsPadding().navigationBarsPadding().imePadding()
+  // Dalla barra di stato alla più alta fra tastiera e barra di sistema: la superficie non esce mai da qui. Sono i margini
+  // di serie: chi ospita può dare i suoi (F8.68, K-07.3), e un tetto all'altezza, 8 dp sopra e sotto compresi (K-07.5).
+  val area = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(windowInsets)
+    .then(if (maxHeight.isSpSpecified) Modifier.heightIn(max = maxHeight) else Modifier)
     .padding(top = FluidAskAriaDefaults.KeyboardGap, bottom = FluidAskAriaDefaults.KeyboardGap)
   // Il posto per la risposta, tolte la riga di scrittura e la riga della goccia: se non ce n'è (in orizzontale con la
   // tastiera) resta la goccia. Lo misura una scatola vuota grande quanto l'area; vale dal fotogramma dopo.
@@ -810,7 +857,7 @@ private fun BoxScope.AskAriaDock(
           }
         }
         AskAriaField(state, turn, backdrop, tint, ids, kind, reduced, pull, send, onStop, onRetry, onClose, onAdd, onVoice, onStopListening,
-          level, tray, details, onCopy, onContinue, strings, newChat, Modifier.layoutId(AskAriaSlot.Field))
+          level, tray, details, onCopy, onContinue, strings, newChat, input, maxHeight, Modifier.layoutId(AskAriaSlot.Field))
         // La Perla nella goccia sopra il campo sta **sopra** il vetro e non dentro: quando la goccia confluisce nel campo
         // il suo vetro esce col suo contenuto, e la Perla non deve restarci come un'ombra. In testa alla risposta invece è
         // contenuto del vetro del campo (vedi [AskAriaField]). Il suo posto è il logo (F9.16d): un tocco, una chat nuova.
@@ -1263,13 +1310,16 @@ private fun AskAriaField(
   kind: AskAriaTray, reduced: Boolean, pull: AskAriaPull, send: (String) -> Unit, onStop: () -> Unit, onRetry: (() -> Unit)?, onClose: () -> Unit,
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, level: () -> Float,
   tray: (@Composable RowScope.() -> Unit)?, details: (@Composable ColumnScope.() -> Unit)?, onCopy: (() -> Unit)?,
-  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, newChat: () -> Unit, modifier: Modifier,
+  onContinue: (() -> Unit)?, strings: FluidAskAriaStrings, newChat: () -> Unit, input: FluidAskAriaInput, maxHeight: Dp,
+  modifier: Modifier,
 ) {
   // Con del testo da leggere il campo è un pannello, e come i pannelli con del testo scurisce in continuo (F3.2e);
   // vuoto è una capsula, che gira.
   val reading = kind == AskAriaTray.Brief || kind == AskAriaTray.Open
   val largeText = LocalDensity.current.fontScale > 1.2f
-  val openMax = if (largeText) Dp.Unspecified else (LocalConfiguration.current.screenHeightDp * FluidAskAriaDefaults.OpenMaxFraction).dp
+  // Il tetto della risposta: il 60% dello schermo; col tetto di chi ospita (F8.68, K-07.5) quello che resta sotto di lui.
+  val openMax = if (largeText || maxHeight.isSpSpecified) Dp.Unspecified
+    else (LocalConfiguration.current.screenHeightDp * FluidAskAriaDefaults.OpenMaxFraction).dp
   Box(
     modifier
       // Il gesto «trascina in giù»: chi ascolta il dito sta prima del vetro, fermo nella finestra (vedi [askAriaPullDrag]).
@@ -1312,7 +1362,7 @@ private fun AskAriaField(
               AskAriaTray.Open -> AskAriaOpen(state, turn, backdrop, reduced, pull, onRetry, onClose, details, onCopy, onContinue, strings)
             }
           }
-          AskAriaInputRow(state, turn, reduced, pull, send, onStop, onAdd, onVoice, onStopListening, strings)
+          AskAriaInputRow(state, turn, reduced, pull, send, onStop, onAdd, onVoice, onStopListening, strings, input)
         }
       }
     }
@@ -1556,6 +1606,7 @@ private const val SendGuardMillis = 400L
 private fun AskAriaInputRow(
   state: FluidAskAriaState, turn: FluidAskAriaTurn?, reduced: Boolean, pull: AskAriaPull, send: (String) -> Unit, onStop: () -> Unit,
   onAdd: (() -> Unit)?, onVoice: (() -> Unit)?, onStopListening: () -> Unit, strings: FluidAskAriaStrings,
+  input: FluidAskAriaInput,
 ) {
   val scheme = MaterialTheme.colorScheme
   val density = LocalDensity.current
@@ -1563,31 +1614,35 @@ private fun AskAriaInputRow(
   val lineHeight = with(density) { if (style.lineHeight.isSp) style.lineHeight.toDp() else 24.dp }
   val line = fluidAskAriaTextLine(FluidAskAriaDefaults.FieldHeight, lineHeight, density)
   val focus = remember { FocusRequester() }
-  val focusManager = LocalFocusManager.current
-  val keyboard = LocalSoftwareKeyboardController.current
-  val wanted = state.keyboard
-  val had = remember { booleanArrayOf(false) }
-  LaunchedEffect(wanted) {
-    if (wanted) {
-      // Fra la composizione e qui lo stadio può essere già cambiato (una risposta arrivata nello stesso fotogramma del
-      // tocco): il fuoco chiesto adesso rimetterebbe la tastiera che nessuno vuole più.
-      if (!state.keyboard) return@LaunchedEffect
-      runCatching { focus.requestFocus() }
-      keyboard?.show()
-    } else if (had[0]) {
-      focusManager.clearFocus()
-      keyboard?.hide()
+  // F8.68 · Col campo esterno la bozza la scrive chi ospita: niente fuoco e niente tastiera, mai (K-07.2).
+  val external = input as? FluidAskAriaInput.External
+  if (external == null) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val wanted = state.keyboard
+    val had = remember { booleanArrayOf(false) }
+    LaunchedEffect(wanted) {
+      if (wanted) {
+        // Fra la composizione e qui lo stadio può essere già cambiato (una risposta arrivata nello stesso fotogramma del
+        // tocco): il fuoco chiesto adesso rimetterebbe la tastiera che nessuno vuole più.
+        if (!state.keyboard) return@LaunchedEffect
+        runCatching { focus.requestFocus() }
+        keyboard?.show()
+      } else if (had[0]) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+      }
+      had[0] = wanted
     }
-    had[0] = wanted
-  }
-  // La tastiera chiusa dal sistema (il tasto indietro, il gesto): la superficie lo sa, e resta dov'è.
-  val ime = WindowInsets.ime
-  LaunchedEffect(wanted, density) {
-    if (!wanted) return@LaunchedEffect
-    var up = false
-    snapshotFlow { ime.getBottom(density) > 0 }.collect { visible ->
-      if (up && !visible) state.keyboardGone()
-      up = visible
+    // La tastiera chiusa dal sistema (il tasto indietro, il gesto): la superficie lo sa, e resta dov'è.
+    val ime = WindowInsets.ime
+    LaunchedEffect(wanted, density) {
+      if (!wanted) return@LaunchedEffect
+      var up = false
+      snapshotFlow { ime.getBottom(density) > 0 }.collect { visible ->
+        if (up && !visible) state.keyboardGone()
+        up = visible
+      }
     }
   }
   // «Ferma» compare dove c'era «Invia»: il secondo tocco di un doppio tocco (con una tastiera fisica il campo non si
@@ -1622,19 +1677,23 @@ private fun AskAriaInputRow(
       if (state.draft.isEmpty()) {
         Text(prompt, style = style, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
       }
-      BasicTextField(
-        value = state.draft,
-        onValueChange = { state.draft = it },
-        maxLines = DraftLines,
-        onTextLayout = { draftScrolls = it.lineCount > DraftLines },
-        textStyle = style.copy(color = scheme.onSurface),
-        cursorBrush = SolidColor(scheme.primary),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-        keyboardActions = KeyboardActions(onSend = { sendHere(state.draft) }),
-        modifier = Modifier.fillMaxWidth().askAriaPullZone(pull) { draftScrolls }
-          .focusRequester(focus).onFocusChanged { if (it.isFocused) state.focusField() }
-          .semantics { contentDescription = prompt }.testTag(FluidAskAriaTags.Field),
-      )
+      if (external != null) {
+        AskAriaExternalDraft(state, external, style.copy(color = scheme.onSurface), lineHeight, reduced, pull, prompt)
+      } else {
+        BasicTextField(
+          value = state.draft,
+          onValueChange = { state.draft = it },
+          maxLines = DraftLines,
+          onTextLayout = { draftScrolls = it.lineCount > DraftLines },
+          textStyle = style.copy(color = scheme.onSurface),
+          cursorBrush = SolidColor(scheme.primary),
+          keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+          keyboardActions = KeyboardActions(onSend = { sendHere(state.draft) }),
+          modifier = Modifier.fillMaxWidth().askAriaPullZone(pull) { draftScrolls }
+            .focusRequester(focus).onFocusChanged { if (it.isFocused) state.focusField() }
+            .semantics { contentDescription = prompt }.testTag(FluidAskAriaTags.Field),
+        )
+      }
     }
     // Il tasto a destra: uno solo, sulla stessa sagoma; la sua misura non si tocca.
     Box(
@@ -1676,6 +1735,108 @@ private fun AskAriaInputRow(
             modifier = Modifier.testTag(FluidAskAriaTags.Voice))
           AskAriaKey.None -> Spacer(Modifier.size(FluidAskAriaDefaults.ActionSize))
         }
+      }
+    }
+  }
+}
+
+/** Il cursore del campo esterno: largo come quello del campo di serie. */
+private val CursorWidth = 2.dp
+
+/** Il lampeggio del cursore del campo esterno: mezzo secondo acceso e mezzo spento, come quello del campo di serie. */
+private const val CursorBlinkMillis = 500L
+
+/**
+ * F8.68 · Il campo esterno (K-07.2): la bozza la scrive chi ospita ([FluidAskAriaInput.External]), e qui non c'è un
+ * campo di testo. Niente fuoco e niente tastiera: è il testo della bozza, con le misure del campo di serie (fino a
+ * [DraftLines] righe, poi scorre dentro, e lì il trascinamento è suo), e sopra **il cursore** o la selezione dove dice chi
+ * ospita.
+ *
+ * - Il cursore è quello del campo di serie: 2 dp, il colore d'accento, alto quanto la riga. Lampeggia mezzo secondo
+ *   acceso e mezzo spento e si riaccende a ogni lettera e a ogni spostamento; con «Riduci movimento» resta acceso.
+ * - La selezione ha il colore delle selezioni del tema, dietro il testo, e allora il cursore non c'è.
+ * - La riga col cursore resta in vista: in fondo mentre si scrive, più su se chi ospita sposta il cursore indietro.
+ * - Un tocco dà a chi ospita il carattere più vicino al dito ([FluidAskAriaInput.External.onPlaceCursor]).
+ */
+@Composable
+private fun AskAriaExternalDraft(
+  state: FluidAskAriaState, input: FluidAskAriaInput.External, style: TextStyle, lineHeight: Dp, reduced: Boolean,
+  pull: AskAriaPull, prompt: String,
+) {
+  val draft = state.draft
+  val length = draft.length
+  val asked = input.selection
+  val selection = if (asked == null) TextRange(length) else TextRange(asked.start.coerceIn(0, length), asked.end.coerceIn(0, length))
+  val caret = if (input.active && selection.collapsed) selection.end else null
+  val marked = input.active && !selection.collapsed
+  var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+  val scroll = rememberScrollState()
+  // Acceso a ogni lettera e a ogni spostamento, poi lampeggia; fermo con «Riduci movimento».
+  var lit by remember { mutableStateOf(true) }
+  LaunchedEffect(draft, caret, reduced) {
+    lit = true
+    if (caret == null || reduced) return@LaunchedEffect
+    while (true) {
+      delay(CursorBlinkMillis)
+      lit = !lit
+    }
+  }
+  val density = LocalDensity.current
+  val window = with(density) { (lineHeight * DraftLines).roundToPx() }
+  LaunchedEffect(selection.end, layout, window) {
+    val measured = layout ?: return@LaunchedEffect
+    val rect = measured.getCursorRect(selection.end.coerceAtMost(measured.layoutInput.text.length))
+    val shown = minOf(window, measured.size.height)
+    val top = rect.top.roundToInt()
+    val bottom = rect.bottom.roundToInt()
+    if (top < scroll.value) scroll.scrollTo(top) else if (bottom > scroll.value + shown) scroll.scrollTo(bottom - shown)
+  }
+  val currentPlace by rememberUpdatedState(input.onPlaceCursor)
+  val place = input.onPlaceCursor != null
+  val selectionColour = LocalTextSelectionColors.current.backgroundColor
+  val cursorColour = MaterialTheme.colorScheme.primary
+  Box(
+    Modifier
+      .fillMaxWidth()
+      .heightIn(max = lineHeight * DraftLines)
+      .askAriaPullZone(pull) { (layout?.lineCount ?: 0) > DraftLines }
+      .then(
+        if (!place) {
+          Modifier
+        } else {
+          Modifier.pointerInput(Unit) {
+            detectTapGestures { at ->
+              val measured = layout ?: return@detectTapGestures
+              currentPlace?.invoke(measured.getOffsetForPosition(Offset(at.x, at.y + scroll.value)))
+            }
+          }
+        },
+      )
+      .verticalScroll(scroll)
+      .semantics { contentDescription = prompt }
+      .testTag(FluidAskAriaTags.Field),
+  ) {
+    Box(Modifier.fillMaxWidth()) {
+      val measured = layout?.takeIf { it.layoutInput.text.text == draft }
+      if (marked && measured != null) {
+        val path = measured.getPathForRange(selection.min, selection.max)
+        Spacer(Modifier.matchParentSize().drawBehind { drawPath(path, selectionColour) }.testTag(FluidAskAriaTags.Selection))
+      }
+      BasicText(draft, Modifier.fillMaxWidth(), style = style, onTextLayout = { layout = it })
+      if (caret != null && measured != null) {
+        val rect = measured.getCursorRect(caret)
+        Box(
+          Modifier
+            .offset {
+              // Come il cursore del campo di serie: dentro il bordo destro anche a fine riga.
+              val x = minOf(rect.left.roundToInt(), measured.size.width - CursorWidth.roundToPx()).coerceAtLeast(0)
+              IntOffset(x, rect.top.roundToInt())
+            }
+            .size(CursorWidth, with(density) { rect.height.toDp() })
+            .graphicsLayer { alpha = if (lit) 1f else 0f }
+            .background(cursorColour)
+            .testTag(FluidAskAriaTags.Cursor),
+        )
       }
     }
   }

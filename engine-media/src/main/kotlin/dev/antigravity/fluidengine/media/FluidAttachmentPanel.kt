@@ -60,7 +60,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -95,6 +94,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSelectionMarkDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import dev.antigravity.fluidengine.ui.fluid.fluidPermissionSource
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.glassSurface
@@ -120,7 +121,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -169,24 +169,27 @@ class FluidAttachmentSource(
   val onClick: () -> Unit,
 ) {
   companion object {
+    /** F8.53 · Le parole dei nomi di serie: quelle della lingua del processo ([FluidMediaLabels.of]). */
+    private val words: FluidMediaLabels get() = FluidMediaLabels.of(FluidLanguage.current)
+
     /** La fotocamera: l'app apre la sua cattura (con un `FileProvider` suo per `ACTION_IMAGE_CAPTURE`). */
-    fun camera(onClick: () -> Unit, label: String = FluidMediaLabels().camera): FluidAttachmentSource =
+    fun camera(onClick: () -> Unit, label: String = words.camera): FluidAttachmentSource =
       FluidAttachmentSource("camera", label, FluidIcons.PhotoCamera, FluidTone.Neutral, onClick = onClick)
 
     /** Le foto: di solito il selettore intero ([FluidMediaPicker]) o il Photo Picker di Android. */
-    fun photos(onClick: () -> Unit, label: String = FluidMediaLabels().photos): FluidAttachmentSource =
+    fun photos(onClick: () -> Unit, label: String = words.photos): FluidAttachmentSource =
       FluidAttachmentSource("photos", label, FluidIcons.PhotoLibrary, FluidTone.Primary, onClick = onClick)
 
     /** I file: il selettore di documenti di Android (`OpenMultipleDocuments`) o il visore dei file dell'app. */
-    fun files(onClick: () -> Unit, label: String = FluidMediaLabels().files): FluidAttachmentSource =
+    fun files(onClick: () -> Unit, label: String = words.files): FluidAttachmentSource =
       FluidAttachmentSource("files", label, FluidIcons.Folder, FluidTone.Info, onClick = onClick)
 
     /** La posizione: l'app la chiede (col permesso dal tasto, F8.11) e la allega come vuole. */
-    fun location(onClick: () -> Unit, label: String = FluidMediaLabels().location): FluidAttachmentSource =
+    fun location(onClick: () -> Unit, label: String = words.location): FluidAttachmentSource =
       FluidAttachmentSource("location", label, FluidIcons.LocationOn, FluidTone.Success, onClick = onClick)
 
     /** Un messaggio vocale o un audio. */
-    fun audio(onClick: () -> Unit, label: String = FluidMediaLabels().audio): FluidAttachmentSource =
+    fun audio(onClick: () -> Unit, label: String = words.audio): FluidAttachmentSource =
       FluidAttachmentSource("audio", label, FluidIcons.Mic, FluidTone.Danger, onClick = onClick)
 
     /** Una fonte di un'altra app o dell'app stessa, con l'icona degli allegati. */
@@ -502,7 +505,8 @@ private fun AttachmentRecents(
   }
   val cellPx = with(LocalDensity.current) { FluidAttachmentPanelDefaults.RecentSize.roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Control)
-  val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+  // F8.53: la data per TalkBack nella Locale delle parole.
+  val locale = fluidFormatLocale()
   val pending = deliveries.pending
   val atLimit = attached.size + pending.count { it !in attached } >= maxAttachments
   LazyRow(

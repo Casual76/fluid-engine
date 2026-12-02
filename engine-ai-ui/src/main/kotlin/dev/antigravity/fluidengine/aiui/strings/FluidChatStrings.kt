@@ -1,12 +1,16 @@
 package dev.antigravity.fluidengine.aiui.strings
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
- * Le parole del kit della chat (bolle, composer, azioni sotto una risposta), con i default
- * italiani. Come le altre `Fluid*Strings`: un'app tradotta le passa tutte. Le frasi dello stato
- * dell'assistente ("Ti ascolto…", "Trascrivo…") non sono qui: sono di [FluidAssistantStrings], che la
- * riga della voce del composer legge.
+ * Le parole del kit della chat (bolle, composer, azioni sotto una risposta). Come le altre `Fluid*Strings`: un'app
+ * tradotta le passa tutte. Le frasi dello stato dell'assistente ("Ti ascolto…", "Trascrivo…") non sono qui: sono di
+ * [FluidAssistantStrings], che la riga della voce del composer legge.
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidChatStrings()` resta l'italiano, [english] l'inglese.
  */
 @Immutable
 data class FluidChatStrings(
@@ -51,7 +55,13 @@ data class FluidChatStrings(
   val failedGeneric: String = "Qualcosa è andato storto.",
 ) {
   companion object {
-    /** Le stesse parole in inglese (3.0.4); il default dell'engine resta l'italiano. */
+    private val ByLanguage = FluidLanguageWords({ FluidChatStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidChatStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidChatStrings = ByLanguage.of(language)
+
+    /** Le stesse parole in inglese (3.0.4): dalla F8.53 sono già quelle di serie su un telefono che non è in italiano. */
     fun english(): FluidChatStrings = FluidChatStrings(
       composerPlaceholder = "Write a message…",
       composerBusyPlaceholder = "Meanwhile, write the next one…",

@@ -15,8 +15,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
 import dev.antigravity.fluidengine.ui.fluid.FluidNotification
 import dev.antigravity.fluidengine.ui.fluid.FluidNotificationTone
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidNotificationHostState
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -60,7 +63,11 @@ enum class FluidOpenResult {
  * permesso di lettura va con l'intent (`FLAG_GRANT_READ_URI_PERMISSION` e il `ClipData`).
  */
 object FluidOpenWith {
-  /** L'avviso di serie quando nessun'altra app apre il file. */
+  /**
+   * L'avviso quando nessun'altra app apre il file, in italiano. Di serie (F8.53) le funzioni qui sotto usano quello della
+   * lingua del telefono (`FluidViewerStrings.noOtherApp` di [FluidLabels.viewer]: questo in italiano, «No other app opens
+   * this file» in inglese).
+   */
   const val NoOtherAppNotice: String = "Nessun'altra app apre questo file"
 
   /**
@@ -119,7 +126,7 @@ object FluidOpenWith {
 
   /**
    * **«Apri con…»**: il selettore di Android su [uri] senza questa app. Se nessun'altra app apre il file, [onNoOtherApp]
-   * (di serie il `Toast` con [NoOtherAppNotice]) e nessun intent.
+   * (di serie il `Toast` con l'avviso nella lingua del telefono) e nessun intent.
    */
   fun openWith(
     context: Context,
@@ -152,7 +159,7 @@ object FluidOpenWith {
    * Il ripiego dell'avviso, quando non c'è una pagina dell'engine con la sua notifica (fuori da Compose, o un'app senza
    * `FluidNotificationHost`): un `Toast` breve con [text]. Dentro una pagina vale [rememberFluidNoOtherAppNotice].
    */
-  fun showNoOtherApp(context: Context, text: CharSequence = NoOtherAppNotice) {
+  fun showNoOtherApp(context: Context, text: CharSequence = fluidNoOtherAppNotice(FluidLanguage.of(context))) {
     runCatching { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
   }
 
@@ -160,7 +167,10 @@ object FluidOpenWith {
    * F8.30b · L'avviso come notifica dell'engine (la card di vetro di `FluidNotificationHost`): col nome del file
    * ([detail]) come titolo e [text] sotto; senza nome, solo [text]. Tono `Info`: non è un errore, è una cosa da sapere.
    */
-  fun noOtherAppNotification(text: String = NoOtherAppNotice, detail: String? = null): FluidNotification {
+  fun noOtherAppNotification(
+    text: String = fluidNoOtherAppNotice(FluidLanguage.current),
+    detail: String? = null,
+  ): FluidNotification {
     val title = detail?.takeIf { it.isNotBlank() }.orEmpty()
     return FluidNotification(id = NoOtherAppNotificationId, title = title, message = text, tone = FluidNotificationTone.Info)
   }
@@ -228,7 +238,7 @@ object FluidOpenWith {
  * La usano da sé il foglio di condivisione del visore, il menu del file del visore e il Condividi di `FluidFileBrowser`.
  */
 @Composable
-fun rememberFluidNoOtherAppNotice(text: String = FluidOpenWith.NoOtherAppNotice): (detail: String?) -> Unit {
+fun rememberFluidNoOtherAppNotice(text: String = LocalFluidLabels.current.viewer.frame.noOtherApp): (detail: String?) -> Unit {
   val host = LocalFluidNotificationHostState.current
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
@@ -244,3 +254,6 @@ fun rememberFluidNoOtherAppNotice(text: String = FluidOpenWith.NoOtherAppNotice)
     show
   }
 }
+
+/** F8.53 · L'avviso «Nessun'altra app …» nella lingua [language]: lo stesso del visore (`FluidViewerStrings.noOtherApp`). */
+internal fun fluidNoOtherAppNotice(language: FluidLanguage): String = FluidLabels.of(language).viewer.frame.noOtherApp

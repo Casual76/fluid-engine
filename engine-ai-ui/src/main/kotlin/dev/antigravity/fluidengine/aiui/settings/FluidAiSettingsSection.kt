@@ -36,6 +36,7 @@ import dev.antigravity.fluidengine.ai.provider.OpenRouterDataPolicy
 import dev.antigravity.fluidengine.ai.provider.OpenRouterKeyInfo
 import dev.antigravity.fluidengine.ai.provider.ProviderId
 import dev.antigravity.fluidengine.aiui.strings.FluidAiSettingsStrings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
@@ -206,7 +207,9 @@ enum class FluidAiSettingsPart { Enabled, Keys, Order, Models, Preferences, Priv
  * E' l'**unione** di `assistantSettingsItems` di ClasseViva e PampAI (quasi lo stesso file: PampAI lo
  * aveva portato), di `AiSettingsScreen` di FluidWeather e delle chiavi di Fluid-transit. La sezione
  * non sa niente del dominio: i testi dell'app (il nome dell'assistente, cosa parte verso il servizio)
- * sono in [strings], le voci che l'engine non puo' conoscere in [slots].
+ * sono in [strings], le voci che l'engine non puo' conoscere in [slots]. Di serie (F8.53) [strings] sono le parole della
+ * lingua del processo ([FluidLanguage.current]): `LazyListScope` non e' una composizione, e chi vuole quelle della
+ * composizione passa `FluidAiSettingsStrings.of(fluidLanguage())`.
  *
  * **I dati escono dalle callback, non da un ViewModel.** `LazyListScope` non puo' leggere stato da
  * se': la pagina raccoglie i flussi e passa [state].
@@ -220,7 +223,7 @@ enum class FluidAiSettingsPart { Enabled, Keys, Order, Models, Preferences, Priv
 fun LazyListScope.fluidAiSettingsSection(
   state: FluidAiSettingsState,
   actions: FluidAiSettingsActions,
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(FluidLanguage.current),
   options: FluidAiSettingsOptions = FluidAiSettingsOptions(),
   slots: FluidAiSettingsSlots = FluidAiSettingsSlots(),
   glass: Boolean = true,

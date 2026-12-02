@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.archive
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.viewer.FluidViewerRaster
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageRead
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
@@ -52,7 +53,7 @@ internal class ArchiveSession(
   initialIndex: ArchiveIndex,
   private val readRowFile: (suspend (ArchiveItem, File) -> Unit)? = null,
   private val onExtractAll: (suspend (FluidArchiveExtraction) -> Unit)?,
-  val strings: FluidArchiveStrings = FluidArchiveStrings(),
+  val strings: FluidArchiveStrings = FluidArchiveStrings.of(FluidLanguage.current),
   /**
    * R5 · Solo per le prove (sul JVM libarchive non c'è): legge una voce non protetta nel file d'anteprima al posto del
    * lettore nativo, come [readRowFile] per le miniature. Null nell'app.

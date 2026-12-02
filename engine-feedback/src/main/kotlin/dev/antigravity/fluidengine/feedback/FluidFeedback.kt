@@ -8,6 +8,7 @@ import dev.antigravity.fluidengine.diagnostics.FluidDiagnostics
 import dev.antigravity.fluidengine.diagnostics.FluidDiagnosticsKind
 import dev.antigravity.fluidengine.diagnostics.FluidLog
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import java.io.File
 import java.net.URLEncoder
@@ -139,6 +140,8 @@ class FluidFeedbackInfo(
       val configuration = app.resources.configuration
       val metrics = app.resources.displayMetrics
       val dark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+      // F8.53: il valore della riga «Aspetto» nella lingua delle parole di serie (quella delle risorse dell'app).
+      val words = FluidLanguage.of(app)
       val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
       val crashes = diagnostics?.queue?.records().orEmpty()
         .filter { it.kind == FluidDiagnosticsKind.Crash || it.kind == FluidDiagnosticsKind.Exit }
@@ -162,7 +165,8 @@ class FluidFeedbackInfo(
         android = "${Build.VERSION.RELEASE.orEmpty()} (API ${Build.VERSION.SDK_INT})",
         language = locale.toLanguageTag(),
         screen = "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi",
-        appearance = (if (dark) "scuro" else "chiaro") + " · testo ${Math.round(configuration.fontScale * 100)}%",
+        appearance = (if (dark) words.pick("scuro", "dark") else words.pick("chiaro", "light")) +
+          words.pick(" · testo ", " · text ") + "${Math.round(configuration.fontScale * 100)}%",
         experiments = lab?.enabledExperiments()?.map { it.title }.orEmpty(),
         crashes = crashes.map(FluidPrivacyScrubber::scrub),
         log = FluidLog.export(config.logLines),
@@ -184,7 +188,11 @@ object FluidFeedbackText {
    * Il titolo della issue: la prima riga della frase, al massimo 80 caratteri, dopo l'app e la versione (R3: la
    * versione solo con «L'app e il telefono» acceso).
    */
-  fun title(draft: FluidFeedbackDraft, info: FluidFeedbackInfo, labels: FluidFeedbackLabels = FluidFeedbackLabels()): String {
+  fun title(
+    draft: FluidFeedbackDraft,
+    info: FluidFeedbackInfo,
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
+  ): String {
     val first = FluidPrivacyScrubber.scrub(draft.description.trim().lineSequence().firstOrNull().orEmpty())
     val summary = if (first.length > 80) first.take(79).trimEnd() + "…" else first
     val app = if (draft.includeDevice) "${info.appName} ${info.appVersion}" else info.appName
@@ -199,7 +207,7 @@ object FluidFeedbackText {
   fun issueBody(
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
-    labels: FluidFeedbackLabels = FluidFeedbackLabels(),
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
     screenshotName: String? = null,
     logLimit: Int = info.log.size,
     crashLimit: Int = info.crashes.size,
@@ -252,7 +260,7 @@ object FluidFeedbackText {
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
     github: FluidFeedbackGitHub,
-    labels: FluidFeedbackLabels = FluidFeedbackLabels(),
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
     screenshotName: String? = null,
     maxLength: Int = MaxIssueUrlLength,
   ): String {

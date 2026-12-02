@@ -1,6 +1,5 @@
 package dev.antigravity.fluidengine.ai.mcp
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +32,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -47,6 +48,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.fluidGroupedItems
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
@@ -55,10 +57,14 @@ import dev.antigravity.fluidengine.ui.theme.FluidTone
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 import kotlinx.coroutines.launch
+import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
 /**
- * Le parole della pagina «Connettori» (4.0, F9.2), in italiano di serie: un'app in un'altra lingua le passa
- * tutte. Le frasi spiegano cosa succede con parole di tutti i giorni (niente "MCP", niente "OAuth").
+ * Le parole della pagina «Connettori» (4.0, F9.2): un'app in un'altra lingua le passa tutte. Le frasi spiegano cosa
+ * succede con parole di tutti i giorni (niente "MCP", niente "OAuth").
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidConnectorsLabels()` resta l'italiano, [english] l'inglese.
  */
 @Immutable
 data class FluidConnectorsLabels(
@@ -102,7 +108,57 @@ data class FluidConnectorsLabels(
   val readOnly: String = "legge e basta, secondo il servizio",
   /** Dalla R4 la riga di uno strumento non lo mostra (solo il nome e la regola): resta per le app che lo usano. */
   val writes: String = "può cambiare dati, secondo il servizio",
-)
+) {
+  companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidConnectorsLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidConnectorsLabels()` in italiano, [english] in inglese. Di serie la pagina usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidConnectorsLabels = ByLanguage.of(language)
+
+    /** F8.53 · Le stesse parole in inglese, tutte: su un telefono che non è in italiano sono quelle di serie. */
+    fun english(): FluidConnectorsLabels = FluidConnectorsLabels(
+      title = "Connectors",
+      intro = "Connectors link the assistant to the services you use (your calendar, your tasks, your home). " +
+        "Their tools are used only when needed, and the assistant asks you before doing anything.",
+      yours = "Your connectors",
+      emptyTitle = "No connectors",
+      emptyDetail = "Add one with the service's address or its QR code.",
+      add = "Add",
+      addHeader = "Add a connector",
+      addressLabel = "Service address",
+      addressPlaceholder = "https://…",
+      addressInvalid = "An https address is needed",
+      scanQr = "Scan a QR code",
+      scanQrDetail = "The service's QR code carries its address",
+      statusNew = "Not connected yet",
+      statusReady = "Connected",
+      statusSignIn = "Sign-in needed",
+      statusError = "Can't be reached",
+      tools = { n -> if (n == 1) "1 tool" else "$n tools" },
+      signIn = "Sign in",
+      signOut = "Sign out",
+      refresh = "Refresh",
+      remove = "Remove connector",
+      removeConfirm = "Remove the connector? The assistant will no longer be able to use it.",
+      removeYes = "Remove",
+      cancel = "Cancel",
+      working = "Working…",
+      toolsHeader = "Tools",
+      instructionsHeader = "Notes from the service",
+      instructionsDetail = "Written by the service: you read them, the assistant never gets them.",
+      policyAsk = "Ask",
+      policyAlways = "Always",
+      policyOff = "Off",
+      policyLabel = "Before using it",
+      heldNew = "New: the assistant won't use it until you approve it",
+      heldChanged = "Changed by the service: review it and approve it",
+      approve = "Approve",
+      readOnly = "only reads, according to the service",
+      writes = "can change data, according to the service",
+    )
+  }
+}
 
 /**
  * La pagina «Connettori» (4.0, F9.2): l'elenco dei connettori, l'aggiunta da indirizzo o da QR, l'accesso
@@ -143,7 +199,7 @@ fun FluidConnectorsPage(
   modifier: Modifier = Modifier,
   onBack: (() -> Unit)? = null,
   onScanQr: (suspend () -> String?)? = null,
-  labels: FluidConnectorsLabels = FluidConnectorsLabels(),
+  labels: FluidConnectorsLabels = FluidConnectorsLabels.of(fluidLanguage()),
 ) {
   // R5 C3 (W3 Opus 2): null finche' la lista non e' letta (il DataStore e i gettoni cifrati). Con un iniziale vuoto il
   // primo fotogramma diceva «Nessun connettore» prima della lista vera, e una ricreazione dentro un connettore passava
@@ -203,7 +259,7 @@ fun FluidConnectorsPage(
     selectedName = null
     confirmRemove = false
   }
-  BackHandler(enabled = current != null || reopening) { close() }
+  FluidBackHandler(enabled = current != null || reopening) { close() }
 
   FluidScreen(
     title = current?.connector?.name ?: if (reopening) selectedName.orEmpty() else labels.title,

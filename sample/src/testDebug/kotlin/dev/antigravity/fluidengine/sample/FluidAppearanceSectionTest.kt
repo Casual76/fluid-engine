@@ -59,9 +59,10 @@ private class AppearanceHaptics(
  * Lo schermo e' alto abbastanza da tenere tutta la sezione composta (una `LazyColumn` compone solo
  * quello che si vede, e qui interessa la sezione intera, non lo scorrimento).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h2400dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h2400dp-xhdpi")
 class FluidAppearanceSectionTest {
 
   @get:Rule

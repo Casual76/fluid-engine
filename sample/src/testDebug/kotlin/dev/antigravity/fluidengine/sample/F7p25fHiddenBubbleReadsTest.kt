@@ -63,9 +63,10 @@ import org.robolectric.annotation.GraphicsMode
  * e nessun altro vetro. I vetri della scena sono due: la bolla e la goccia della maniglia (sempre posata, trasparente
  * quando lo scorrimento rapido è nascosto).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h800dp-xhdpi")
 class F7p25fHiddenBubbleReadsTest {
 
   @get:Rule

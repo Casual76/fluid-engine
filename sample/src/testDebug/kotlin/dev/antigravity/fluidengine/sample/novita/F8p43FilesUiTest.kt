@@ -88,9 +88,10 @@ import org.robolectric.annotation.GraphicsMode
  * spostamento) non deve fermare il caricamento. Prima la pagina dopo si chiedeva con un effetto legato al numero di
  * elementi arrivati: una pagina senza elementi nuovi non lo cambiava, e la cartella restava a metà per sempre.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p43FilesUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

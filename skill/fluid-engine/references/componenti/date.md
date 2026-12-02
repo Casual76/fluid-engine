@@ -50,10 +50,16 @@ FluidCalendar(
   minDate: LocalDate? = null, maxDate: LocalDate? = null,
   isDateEnabled: ((LocalDate) -> Boolean)? = null,
   today: LocalDate = remember { LocalDate.now() },
-  locale: Locale = LocalConfiguration.current.locales[0],
-  labels: FluidCalendarLabels = FluidCalendarLabels(),   // FluidCalendarLabels.english()
+  locale: Locale = fluidFormatLocale(),            // F8.53: la Locale del telefono se è della lingua delle parole
+  labels: FluidCalendarLabels = LocalFluidLabels.current.calendar,   // F8.53: segue la lingua; .english(), .of(lingua)
 )
 ```
+
+**La lingua (F8.53).** Di serie parole e date seguono la lingua del telefono: italiano se è italiano, inglese in tutti gli
+altri casi (su un telefono francese «Nov 24, 2026» e «Previous month», mai «24 nov. 2026» con parole inglesi). Le parole
+vengono da `FluidLabels.calendar`, quindi un'app che dà le sue `LocalFluidLabels` le dà anche al calendario, e
+`FluidDateCapsule`, la griglia di `FluidDateTimeSheet` e la data di fine del pannello «Ripeti» le prendono dallo stesso
+posto (prima le sceglievano dalla Locale).
 
 **La scelta.** Il calendario non tiene la scelta: chiama `onSelectionChange` e mostra quella che riceve.
 - `Single`: il tocco sceglie il giorno.
@@ -189,7 +195,7 @@ FluidRecurrenceSheet(
   visible: Boolean, onDismissRequest: () -> Unit,
   onConfirm: (FluidRecurrenceRule?) -> Unit,      // null = «Mai»
   start: LocalDate, initialRule: FluidRecurrenceRule? = null,
-  locale: Locale = …, labels: FluidRecurrenceLabels = FluidRecurrenceLabels(),   // .english()
+  locale: Locale = fluidFormatLocale(), labels: FluidRecurrenceLabels = FluidRecurrenceLabels.of(fluidLanguage()),   // .english()
   source: FluidTransitionSource? = null, previewCount: Int = 5,
 )
 ```

@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.viewer.data
 
 import androidx.compose.ui.graphics.ImageBitmap
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoAction
@@ -55,7 +56,9 @@ fun fluidDataViewerInfo(
     val section = d.section ?: continue
     sections.getOrPut(section) { ArrayList() } += FluidViewerInfoRow(d.label, d.value)
   }
-  val size = file.sizeBytes?.let { DataWords.of(settings ?: installedDataSettings(), Locale.getDefault()).size(it) }
+  // F8.53: senza parole dell'app, quelle della lingua del processo.
+  val words = (settings ?: installedDataSettings()).forLanguage(FluidLanguage.current)
+  val size = file.sizeBytes?.let { DataWords.of(words, Locale.getDefault()).size(it) }
   return FluidViewerInfo(
     file = file,
     subtitle = listOfNotNull(label, size).joinToString(" · ").takeIf { it.isNotEmpty() },

@@ -152,11 +152,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidRowPressable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
 
@@ -699,15 +703,7 @@ private fun FluidSyncIndicatorSurface(
     status.state == SyncState.OFFLINE -> FluidTone.Neutral
     else -> FluidTone.Danger
   }
-  val sync = LocalFluidLabels.current.sync
-  val label = when {
-    notStarted -> notice.orEmpty()
-    status.state == SyncState.IDLE -> if (neverSynced) sync.neverCompleted else sync.completed
-    status.state == SyncState.SYNCING -> sync.inProgress
-    status.state == SyncState.PARTIAL -> sync.partial
-    status.state == SyncState.OFFLINE -> if (status.pending > 0) sync.offlinePending(status.pending) else sync.offline
-    else -> sync.failed
-  }
+  val label = fluidSyncSpokenLabel(status, LocalFluidLabels.current.sync)
   val colors = toneColors(tone)
   val container by animateColorAsState(
     targetValue = colors.container,
@@ -782,6 +778,22 @@ private fun FluidSyncIndicatorSurface(
         )
       }
     }
+  }
+}
+
+/**
+ * Il nome dell'indicatore per TalkBack: la frase dello stato (quella dell'avviso se la fonte non ha ancora dati). Lo
+ * stesso per [FluidSyncIndicator] e per `sync` della barra dichiarata (F8.67).
+ */
+internal fun fluidSyncSpokenLabel(status: SyncStatus, sync: FluidSyncStrings): String {
+  val notice = status.notice?.takeIf(String::isNotBlank)
+  return when {
+    notice != null -> notice
+    status.state == SyncState.IDLE -> if (status.lastSuccessfulSyncEpochMillis == null) sync.neverCompleted else sync.completed
+    status.state == SyncState.SYNCING -> sync.inProgress
+    status.state == SyncState.PARTIAL -> sync.partial
+    status.state == SyncState.OFFLINE -> if (status.pending > 0) sync.offlinePending(status.pending) else sync.offline
+    else -> sync.failed
   }
 }
 
@@ -915,8 +927,6 @@ fun FluidSyncAction(
   onRetry: (() -> Unit)? = null,
 ) {
   var showDetails by remember { mutableStateOf(false) }
-  val modalHost = LocalFluidGlassModalHostState.current
-  val detailsTitle = LocalFluidLabels.current.sync.detailsTitle
 
   // Nella barra l'indicatore e' vetro e si tocca come ogni tasto di vetro: una pressione sola per il
   // vetro e per il click, e niente increspatura di Material sopra a una lente. Altrove e' un cerchio
@@ -935,12 +945,33 @@ fun FluidSyncAction(
     press = if (onGlass) press else null,
   )
 
+  FluidSyncDetailsSheet(status = status.takeIf { showDetails }, onRetry = onRetry, onDismiss = { showDetails = false })
+}
+
+/**
+ * **Il dettaglio della sincronizzazione**, aperto finché [status] non è null (F8.67, richieste M-72 e M-77 di Pampa Mail):
+ * lo stesso foglio di [FluidSyncAction] e di `sync` della barra dichiarata, per chi disegna l'indicatore da sé. Il titolo
+ * e quando si è aggiornato sono un'intestazione centrata, il resto parte dal bordo del testo della scheda; «Riprova
+ * adesso» c'è con [onRetry] (chiude il foglio e poi la chiama). Il foglio di vetro dell'host dei modali se l'app ne ha
+ * uno, se no il foglio di piattaforma. [onDismiss]: il foglio chiede di chiudersi (fuori, indietro, «Riprova adesso»);
+ * l'app passa `null` a [status]. Chiuso, il foglio esce intero col testo che aveva.
+ */
+@Suppress("DEPRECATION")
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FluidSyncDetailsSheet(
+  status: SyncStatus?,
+  onDismiss: () -> Unit,
+  onRetry: (() -> Unit)? = null,
+) {
+  val modalHost = LocalFluidGlassModalHostState.current
+  val detailsTitle = LocalFluidLabels.current.sync.detailsTitle
   if (modalHost != null) {
     // La variante con l'elemento, non quella booleana: alla chiusura lo stato smette di essere
     // "aperto" e il pannello deve uscire intero, col testo che aveva, mentre lo scrim sfuma.
     FluidGlassModalPortal(
-      item = status.takeIf { showDetails },
-      onDismissRequest = { showDetails = false },
+      item = status,
+      onDismissRequest = onDismiss,
       presentation = FluidGlassModalPresentation.Sheet,
       paneTitle = detailsTitle,
     ) { shown ->
@@ -955,18 +986,24 @@ fun FluidSyncAction(
           style = MaterialTheme.typography.titleLarge,
           textAlign = TextAlign.Center,
         )
-        FluidSyncDetails(status = shown, onRetry = onRetry, onDone = { showDetails = false })
+        FluidSyncDetails(status = shown, onRetry = onRetry, onDone = onDismiss)
       }
     }
-  } else if (showDetails) {
+  } else if (status != null) {
     FluidSheet(
-      onDismissRequest = { showDetails = false },
+      onDismissRequest = onDismiss,
       title = detailsTitle,
     ) {
-      FluidSyncDetails(status = status, onRetry = onRetry, onDone = { showDetails = false })
+      FluidSyncDetails(status = status, onRetry = onRetry, onDone = onDismiss)
     }
   }
 }
+
+/**
+ * F8.67 (M-77) · Dove comincia il testo dentro una scheda del dettaglio ([FluidInlineMessage]): il margine interno di
+ * [FluidCard]. Le frasi fuori dalla scheda partono da qui, non dal bordo della scheda.
+ */
+private val SyncDetailsTextInset = 16.dp
 
 /** Quello che sta dentro il dettaglio della sincronizzazione, qualunque sia la superficie che lo porta. */
 @Composable
@@ -983,10 +1020,14 @@ private fun FluidSyncDetails(
       .padding(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(14.dp),
   ) {
+    // F8.67 (M-77 di Pampa Mail): come nei fogli di iOS, il titolo e quando si è aggiornato sono un'intestazione sola,
+    // centrata (il sottotitolo sotto il titolo). Prima questa riga stava a sinistra a 20 dp, sotto un titolo centrato.
     Text(
-      text = status.lastSyncLabel(strings = sync),
+      text = status.lastSyncLabel(strings = sync, locale = fluidFormatLocale()),
+      modifier = Modifier.fillMaxWidth(),
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center,
     )
     status.message?.takeIf(String::isNotBlank)?.let { message ->
       FluidInlineMessage(
@@ -1001,9 +1042,11 @@ private fun FluidSyncDetails(
         },
       )
     }
+    // F8.67 (M-77): le frasi sotto la scheda partono dal bordo del suo testo, come le note sotto una sezione di iOS.
     if (status.failedSections.isNotEmpty()) {
       Text(
         text = sync.notUpdated(status.failedSections.joinToString(", ")),
+        modifier = Modifier.padding(horizontal = SyncDetailsTextInset),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -1011,6 +1054,7 @@ private fun FluidSyncDetails(
     if (status.notice != null) {
       Text(
         text = sync.yearNotOpen,
+        modifier = Modifier.padding(horizontal = SyncDetailsTextInset),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -1023,6 +1067,7 @@ private fun FluidSyncDetails(
     ) {
       Text(
         text = sync.allUpToDate,
+        modifier = Modifier.padding(horizontal = SyncDetailsTextInset),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -1137,8 +1182,17 @@ fun FluidInlineMessage(
 
 fun SyncStatus.lastSyncLabel(
   nowEpochMillis: Long = System.currentTimeMillis(),
-  /** Le frasi, nella lingua dell'app (3.0.4): di serie italiane. I composable passano `LocalFluidLabels.current.sync`. */
-  strings: FluidSyncStrings = FluidSyncStrings(),
+  /**
+   * Le frasi, nella lingua dell'app (3.0.4). Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]):
+   * italiane su un telefono italiano, inglesi su tutti gli altri. I composable passano `LocalFluidLabels.current.sync`.
+   */
+  strings: FluidSyncStrings = FluidSyncStrings.of(FluidLanguage.current),
+  /**
+   * F8.53 (M-63) · La Locale della data dopo il primo giorno: in italiano «24/11 14:32» come prima, nelle altre lingue la
+   * data e l'ora brevi della Locale («11/24/26, 2:32 PM» in en-US, «24/11/2026, 14:32» in en-GB). Di serie quella della
+   * lingua del processo; i composable passano `fluidFormatLocale()`.
+   */
+  locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
 ): String {
   if (state == SyncState.SYNCING) return strings.inProgress
   val last = lastSuccessfulSyncEpochMillis ?: return strings.never
@@ -1150,7 +1204,7 @@ fun SyncStatus.lastSyncLabel(
     ageMillis < minute -> strings.justNow
     ageMillis < hour -> strings.minutesAgo((ageMillis / minute).toInt())
     ageMillis < day -> strings.hoursAgo((ageMillis / hour).toInt())
-    else -> strings.updatedOn(lastSyncDateFormatter.format(Instant.ofEpochMilli(last)))
+    else -> strings.updatedOn(lastSyncDateFormatter(locale).format(Instant.ofEpochMilli(last)))
   }
 }
 
@@ -1191,8 +1245,17 @@ fun FluidQuickAction(
   )
 }
 
-private val lastSyncDateFormatter: DateTimeFormatter =
-  DateTimeFormatter.ofPattern("dd/MM HH:mm").withZone(ZoneId.systemDefault())
+/**
+ * La data dell'ultima sincronizzazione dopo il primo giorno. In italiano «24/11 14:32», come sempre; nelle altre lingue
+ * (F8.53, M-63: prima era `dd/MM HH:mm` anche in inglese) la data e l'ora brevi della Locale, con le cifre e l'ordine suoi.
+ * `java.time` e non le ICU di Android: solo cifre, nessun nome di mese, e gira uguale nelle prove sulla JVM.
+ */
+private fun lastSyncDateFormatter(locale: Locale): DateTimeFormatter =
+  if (locale.language == FluidLanguage.Italian.tag) {
+    DateTimeFormatter.ofPattern("dd/MM HH:mm", locale)
+  } else {
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(locale)
+  }.withZone(ZoneId.systemDefault())
 
 /**
  * Where a piece sits inside a list that had to be cut up. See [FluidListGroup].

@@ -18,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,7 +29,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,12 +44,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.FluidConditionPhrases
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.SyncState
 import dev.antigravity.fluidengine.foundation.SyncStatus
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionButton
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.emptyBackdrop
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionPreset
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionWords
+import dev.antigravity.fluidengine.ui.fluid.action.LocalFluidActionLabels
 import dev.antigravity.fluidengine.ui.fluid.action.rememberFluidActionRunner
 import dev.antigravity.fluidengine.ui.fluid.icons.Check
 import dev.antigravity.fluidengine.ui.fluid.icons.CloudOff
@@ -147,8 +151,9 @@ internal object FluidConnectionRule {
 }
 
 /**
- * Le parole della capsula e del suo pannello, di serie in italiano ([english] per l'inglese). Si cambiano alla radice con
- * [LocalFluidConnectionLabels].
+ * Le parole della capsula e del suo pannello. **F8.53 · Di serie seguono la lingua del telefono**: italiano se e'
+ * italiano, altrimenti inglese. `FluidConnectionLabels()` resta l'italiano, [english] l'inglese, [of] quelle di una
+ * lingua. Si cambiano alla radice con [LocalFluidConnectionLabels].
  */
 @Immutable
 data class FluidConnectionLabels(
@@ -191,6 +196,12 @@ data class FluidConnectionLabels(
   val lastSyncNever: String = "mai",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidConnectionLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidConnectionLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidConnectionLabels = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidConnectionLabels = FluidConnectionLabels(
       offline = "Offline",
@@ -199,6 +210,7 @@ data class FluidConnectionLabels(
       syncing = "syncing",
       synced = "All up to date",
       pending = { n -> if (n == 1) "1 change waiting" else "$n changes waiting" },
+      separator = " · ",
       panelOffline = "You're offline",
       panelNoInternet = "This network has no internet",
       panelOnline = "Online",
@@ -230,7 +242,7 @@ data class FluidConnectionLabels(
  */
 fun fluidConnectionLastSync(
   status: SyncStatus,
-  labels: FluidConnectionLabels = FluidConnectionLabels(),
+  labels: FluidConnectionLabels = FluidConnectionLabels.of(FluidLanguage.current),
   nowEpochMillis: Long = System.currentTimeMillis(),
   zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ): String {
@@ -250,8 +262,12 @@ fun fluidConnectionLastSync(
   }
 }
 
-/** Le parole della capsula della rete, di serie in italiano. */
-val LocalFluidConnectionLabels = staticCompositionLocalOf { FluidConnectionLabels() }
+/**
+ * Le parole della capsula della rete. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: italiano se e'
+ * italiano, altrimenti inglese. Quelle date dall'app vincono.
+ */
+val LocalFluidConnectionLabels: ProvidableCompositionLocal<FluidConnectionLabels> =
+  compositionLocalWithComputedDefaultOf { FluidConnectionLabels.of(LocalFluidLanguage.currentValue) }
 
 /** I tag per le prove. */
 object FluidConnectionCapsuleTags {
@@ -544,7 +560,8 @@ private fun FluidConnectionPanel(
     )
     Text(detail, style = MaterialTheme.typography.bodyMedium, color = secondary)
     if (onSyncNow != null) {
-      val preset = remember(labels) {
+      val actionWords = LocalFluidActionLabels.current
+      val preset = remember(labels, actionWords) {
         FluidActionPreset.custom(
           idle = FluidIcons.Sync,
           success = FluidIcons.Check,
@@ -555,6 +572,8 @@ private fun FluidConnectionPanel(
             succeeded = labels.synced2,
             failed = labels.syncFailed,
             cancelled = labels.syncNow,
+            // F8.53: «In pausa» / «Paused» nella lingua delle parole (prima sempre il valore di serie italiano).
+            paused = actionWords.send.paused,
           ),
         )
       }

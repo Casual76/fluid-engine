@@ -59,9 +59,10 @@ import org.robolectric.annotation.GraphicsMode
  * i recenti con la ✕, lo stato vuoto prima del primo carattere, la semantica e i bersagli da 48 dp. La regola del
  * trabocco con i numeri di Transit e' in `engine-ui/.../FluidFilterChipsTest.kt`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidFilterChipsUiTest {
 
   @get:Rule

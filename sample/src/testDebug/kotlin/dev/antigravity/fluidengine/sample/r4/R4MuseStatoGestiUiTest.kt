@@ -57,9 +57,10 @@ import org.robolectric.annotation.GraphicsMode
  * l'attivita' si ricrea (una rotazione, il tema scuro, la finestra divisa). La galleria dichiara `configChanges` e non lo
  * vedeva; qui la ricreazione la fa `StateRestorationTester`, come in un'app normale.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h780dp-xhdpi")
 class R4MuseStatoGestiUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

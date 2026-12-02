@@ -68,9 +68,10 @@ import org.robolectric.annotation.GraphicsMode
  * menu, e il congedo. I fotogrammi vanno in `build/reports/f6b-8/fotogrammi/`, con la cronologia; il video lo monta
  * `ffmpeg` (rapporto della sessione).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w360dp-h560dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w360dp-h560dp-xhdpi")
 class F6b8FilterFramesTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

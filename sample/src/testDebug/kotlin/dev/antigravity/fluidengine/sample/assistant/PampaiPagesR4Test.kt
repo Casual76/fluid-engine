@@ -106,9 +106,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Le prove a orologio fermo portano in vista per chiave e toccano con le azioni dei nodi, come `F9p3MemoryUiTest`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class PampaiPagesR4Test {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

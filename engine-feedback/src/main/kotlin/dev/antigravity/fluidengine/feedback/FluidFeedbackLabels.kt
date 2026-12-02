@@ -1,10 +1,13 @@
 package dev.antigravity.fluidengine.feedback
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
- * Le parole di «Segnala un problema» (F8.24). In italiano di serie; [english] è il punto di partenza per un'app
- * tradotta. Le frasi con un pezzo variabile sono funzioni.
+ * Le parole di «Segnala un problema» (F8.24). Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano,
+ * altrimenti inglese ([of]). `FluidFeedbackLabels()` resta l'italiano, [english] l'inglese e il punto di partenza per
+ * un'app tradotta. Le frasi con un pezzo variabile sono funzioni.
  */
 @Immutable
 data class FluidFeedbackLabels(
@@ -81,6 +84,12 @@ data class FluidFeedbackLabels(
     "prima che il file partisse.",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidFeedbackLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidFeedbackLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidFeedbackLabels = ByLanguage.of(language)
+
     /** Le stesse parole in inglese. */
     fun english(): FluidFeedbackLabels = FluidFeedbackLabels(
       title = "Report a problem",

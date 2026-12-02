@@ -65,9 +65,10 @@ import org.robolectric.annotation.GraphicsMode
  * I tocchi passano dall'azione OnClick dei nodi, dopo aver portato in vista l'elemento della lista per chiave: con
  * l'orologio fermo `performScrollTo` scorre con un'animazione che non finisce mai e riempie la memoria della JVM.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F9p3MemoryUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -24,12 +24,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * F8.24 · «Segnala un problema», la parte senza interfaccia: cosa si raccoglie, i dati personali tolti, il file (il
  * file ZIP), l'indirizzo della issue precompilata e il suo tetto.
  */
 @RunWith(RobolectricTestRunner::class)
+// F8.53: le parole di serie seguono la lingua; queste prove leggono quelle italiane.
+@Config(qualifiers = "it")
 class FluidFeedbackTest {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val github = FluidFeedbackGitHub("Casual76", "fluid-engine", template = "segnalazione.md")

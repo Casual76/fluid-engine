@@ -1,7 +1,5 @@
 package dev.antigravity.fluidengine.ui.fluid
 
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
@@ -457,7 +455,7 @@ private fun FluidMenuLayerContent(
   // registrato: un menu tenuto pronto da prima deve stare davanti a cio' che la pagina ha registrato dopo, come quando
   // nasceva all'apertura.
   key(parking?.generation) {
-    PredictiveBackHandler(enabled = entry.visible) { events ->
+    FluidPredictiveBackHandler(enabled = entry.visible) { events ->
       try {
         events.collect { event ->
           val p = event.progress.coerceIn(0f, 1f)
@@ -474,7 +472,7 @@ private fun FluidMenuLayerContent(
     }
     // Il back dentro un sottomenu torna al menu di prima (F5A.3); al primo livello resta quello predittivo, che congeda.
     // Composto dopo il predittivo, e quindi davanti a lui finche' un sottomenu e' aperto.
-    BackHandler(enabled = entry.visible && levels.openParent >= 0) {
+    FluidBackHandler(enabled = entry.visible && levels.openParent >= 0) {
       if (!levels.swapping) levels.change(-1, targetPanel[0], scope, reducedMotion)
     }
   }
@@ -1424,7 +1422,7 @@ private fun FluidAlertLayerContent(
     selection.onPick = pick
   }
 
-  BackHandler(enabled = entry.visible) { entry.onDismissRequest() }
+  FluidBackHandler(enabled = entry.visible) { entry.onDismissRequest() }
   // Il fuoco entra nella card, non in un segnaposto: e' un gruppo, quindi lo prende il suo primo
   // figlio che lo vuole — il campo di un `FluidPromptAlert` (e con lui la tastiera), un pulsante con
   // la tastiera fisica. Un fotogramma dopo: il contenuto e' composto nell'host, non dal chiamante.

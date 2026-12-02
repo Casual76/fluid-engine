@@ -39,6 +39,8 @@ cedono» e «Un solo vocabolario di movimento» in [../regole.md](../regole.md).
 | un segno che pulsa (un pallino «dal vivo») | `FluidMotion.pulse(...)` dentro `rememberInfiniteTransition`, **solo se** `LocalFluidMotionPolicy.current.allowDecorativeMotion` |
 | un giro che si ripete (spinner, barra indeterminata) | `FluidMotion.loop(durationMillis, ...)` con `SpinnerMillis` / `IndeterminateMillis` |
 | spegnere il movimento decorativo | `FluidTheme` applica la durata di sistema a zero. I tuoi componenti leggono `LocalFluidMotionPolicy`. Fuori dal tema usa `FluidMotionPolicyProvider` |
+| seguire la «Durata animazione» intermedia (0,5, 2…) | niente: `FluidTheme` la segue di serie (4.0, F8.48). `followSystemAnimationScale = false` la spegne |
+| la durata di un `tween` in un componente tuo | `millis * policy.specScale`, **non** `durationScale`: Compose ci mette già la scala del sistema |
 | sapere che «oggi» è oggi anche dopo mezzanotte | `rememberCurrentDate()`; **non** `remember { LocalDate.now() }` |
 | due forme che si fondono come gocce | `Modifier.gooey { raggioPx }` (offscreen layer + soglia sull'alfa) |
 | far muovere un'icona come SF Symbols (rimbalzo, dondolio, rotazione, respiro, colore variabile, Draw On) | `Modifier.fluidSymbolEffect(FluidSymbolEffect.Bounce, trigger)` o `FluidSymbol`: [festa-e-simboli.md](festa-e-simboli.md) |
@@ -389,7 +391,7 @@ Questi tempi sono **del componente che li usa**: un'app non li sceglie, li legge
 | goccia (vetro liquido) | `dropOpen()` (ζ 0,72, k 500, ~0,28 s), `dropClose()` (k 158, ~0,50 s), `DropPoints` 48, `DropStiffnessNear` 1500, `DropStiffnessFar` 320, `DropDamping` 0,72, `DropEdgeTensionDefault` 0,2, `DropInflationGain` 0,55, `DropPeakOvershoot` 0,0384 | lo scelgono menu e morph; l'andata è stata portata da 0,42 a 0,28 s in 3.0.4 (k 224→500) |
 | contenuto liquido | `LiquidContentOpenFrom/To` 0,4–0,75, `LiquidContentCloseFrom/To` 0,62–0,94, `LiquidContentMinScale` 0,86, `LiquidLensFullSpeedDp` 700, `LiquidLensFollowSeconds` 0,06 | il contenuto arriva a corpo quasi formato e **se ne va per primo** |
 | pop-up e fogli | `PopoverFadeInMillis` 110, `PopoverFadeOutMillis` 240, `PopoverWindow*`, `PopoverOpenX/Y`, `PopoverExit`, `SheetSettle` | `PopoverOpenX` e `PopoverOpenY` hanno smorzamenti diversi apposta: due molle diverse danno lo squash, due uguali un pallone |
-| barra a pillola | `TabTugReturn`, `GooeyMillis` 300, `GooeyPulse`, `PuckEnter`, `FoldCrossFade`, `TabBarFold`, `TabPuckPageFrames` 2, `TabSwitchHoldMillis` 180, `TabSwitchDissolveMillis` 90, `TabSwitchDissolve`, `TabEnter*`, `tabEnterAlpha`, `tabEnterBlur` | stanno qui perché fra i numeri scritti a mano della fase 10. `TabPuckLeadMillis` (160) è `@Deprecated` dalla 4.0 (M5): l'app riceve la scelta nel fotogramma del tocco e la bolla parte dopo `TabPuckPageFrames` fotogrammi; dalla M5c la lente resta piena `TabSwitchHoldMillis` e la pagina si dissolve in `TabSwitchDissolveMillis` (Apple Music, iOS 26) |
+| barra a pillola | `TabTugReturn`, `GooeyMillis` 300, `GooeyPulse`, `PuckEnter`, `FoldCrossFade`, `TabBarFold`, `TabPuckLeadMillis` 160, `TabEnter*`, `tabEnterAlpha`, `tabEnterBlur`; per la pillola del pager `TabPuckPageFrames` 2 e `TabSwitchHoldMillis` 180 | stanno qui perché fra i numeri scritti a mano della fase 10. Dalla F8.58 la tab bar ha di nuovo il movimento della 3.x: al tocco la bolla fa il viaggio premuto e l'app riceve la scelta `TabPuckLeadMillis` dopo, mentre la bolla si posa (non più `@Deprecated`). Dalla M5 alla R16 la scelta arrivava nel fotogramma del tocco e dalla M5c la pagina si dissolveva (`TabSwitchDissolveMillis` 90 e `TabSwitchDissolve`, ora `@Deprecated`) |
 | goccia di Kyant / bagliore | `dropValue`, `dropVelocity`, `DropPress`, `DropScaleX/Y`, `GlowPosition`, `GlowPress` | `GlowPress` è la stessa molla `(0,5; 300)` dei tasti di LibrePods |
 | respiro e giri | `pulse(...)`, `PulseMillis` 900, `PulseLowAlpha` 0,35, `PulseFillLowAlpha` 0,55, `loop(...)`, `SpinnerMillis` 900, `IndeterminateMillis` 1100 | vedi sotto |
 | attese | `FastScrollerHideMillis` 1200, `ScrubberHoldMillis` 3000 | attese, non movimento |
@@ -435,10 +437,11 @@ Un'app non lo installa: arriva col tema. Un componente Material usato **fuori** 
 
 ```kotlin
 @Immutable
-data class FluidMotionPolicy(val durationScale: Float) {
+data class FluidMotionPolicy(val durationScale: Float, val clockScale: Float = 1f) {
   val reducedMotion: Boolean          // durationScale <= 0
   val allowDecorativeMotion: Boolean  // !reducedMotion
   val allowElasticity: Boolean        // !reducedMotion
+  val specScale: Float                // durationScale / clockScale (0 col movimento ridotto)
   companion object { val Default = FluidMotionPolicy(durationScale = 1f) }
 }
 val LocalFluidMotionPolicy: ProvidableCompositionLocal<FluidMotionPolicy>   // statico, di serie Default
@@ -448,8 +451,9 @@ val LocalFluidMotionPolicy: ProvidableCompositionLocal<FluidMotionPolicy>   // s
 
 **Come si spegne il movimento decorativo.**
 
-1. **Fornire la policy.** `FluidTheme` applica la scala di sistema a zero e normalmente eredita la policy già attiva.
-   Usa il provider in un tema personalizzato, per seguire anche le scale intermedie o per provare la modalità ridotta:
+1. **Fornire la policy.** `FluidTheme` applica la scala di sistema, **anche quella intermedia** (dalla 4.0, F8.48:
+   prima solo lo zero), e normalmente eredita la policy già attiva. Usa il provider in un tema personalizzato o per
+   provare la modalità ridotta:
 
    ```kotlin
    FluidTheme(settings = settings) {
@@ -469,7 +473,7 @@ val LocalFluidMotionPolicy: ProvidableCompositionLocal<FluidMotionPolicy>   // s
    ```
 
 `rememberFluidMotionPolicy()` legge `MotionDurationScale` dal contesto della coroutine di composizione (è la scala
-«Durata animazione» delle opzioni sviluppatore) e vale `max(scala, 0)`. Anche senza provider, **le animazioni di
+«Durata animazione» delle opzioni sviluppatore) e vale `max(scala, 0)`, in `durationScale` e in `clockScale`. Anche senza provider, **le animazioni di
 Compose** (molle, tween) con scala 0 arrivano a destinazione da sole in un fotogramma: la policy serve per le decisioni
 che non sono un'animazione (non creare la transizione infinita, dimezzare la crescita, togliere la deriva).
 
@@ -484,6 +488,28 @@ che non sono un'animazione (non creare la transizione infinita, dimezzare la cre
   leggono `LocalFluidMotionPolicy` (ci sono ~50 punti nell'engine); cosa cambia lo dice la scheda di ciascuno.
 - **Eccezioni note** (R1, da `docs/10-coerenza.md`): lo squash di pillola e interruttore **non guarda** il movimento
   ridotto; era così e cambiarlo è una decisione, non una correzione.
+
+**Le scale intermedie (4.0, F8.48, richiesta M-55 di Pampa Mail).** Con «Durata animazione» a 0,5 `FluidTheme` dà al
+contenuto `durationScale = 0,5`: le animazioni dell'engine durano la metà, a 2 il doppio. A zero resta il movimento
+ridotto di sempre. Due scale nella policy, perché la scala non si moltiplichi due volte:
+
+- `durationScale` è la scala **intera**: la usano gli orologi dell'engine fatti a mano (`withFrameNanos`: gli spinner,
+  il cambio del titolo della barra, il contenuto che si sfoca nei vetri, gli aloni dell'assistente, la Perla di Aria, lo
+  sfondo vivo) e i `delay` che aspettano un'animazione.
+- `clockScale` è la parte che **Compose applica già da sé**: `Animatable`, `animate*AsState`, `AnimatedVisibility` e
+  `rememberInfiniteTransition` durano `durata × MotionDurationScale` senza che nessuno glielo chieda. Le durate scritte
+  in un loro `AnimationSpec` vanno moltiplicate per `specScale` (`durationScale / clockScale`, cioè 1 con la scala del
+  sistema), mai per `durationScale`: fino alla 4.0 le app che installavano `FluidMotionPolicyProvider` avevano quei
+  `tween` alla scala al quadrato (0,25 invece di 0,5).
+- Le sorgenti che leggono `MotionDurationScale` da sole (il viaggio dei vetri e la goccia, le pagine di `FluidNavHost`, il
+  cambio di scheda di `FluidTabPages`, la superficie di Fluid-physics) non guardano la policy: seguivano la scala già prima
+  e non cambiano.
+
+**Spegnerlo:** `FluidTheme(followSystemAnimationScale = false)` lascia la policy di fuori (di serie 1) per le scale
+intermedie, com'era fino alla 4.0; lo zero vale comunque. Le animazioni di Compose seguono il sistema lo stesso: si ferma
+solo la parte che l'engine misura col suo orologio. Una policy dell'app attorno al tema (`FluidMotionPolicyProvider`)
+vince sulle scale intermedie, non sullo zero. Prove: `F8p48MotionScaleTest` (sample, con `MotionDurationScale` 0,5 nel
+contesto della composizione) e `F8p48ThemeMotionPolicyTest` (engine-ui).
 
 **Trappole.** Fuori da `FluidTheme` e dal provider si applica `Default`. Leggi i valori che cambiano a ogni fotogramma
 in disegno. Un cambio della policy ricompone l'albero che la usa.

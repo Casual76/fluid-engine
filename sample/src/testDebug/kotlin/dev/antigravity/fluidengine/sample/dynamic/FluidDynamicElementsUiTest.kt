@@ -51,9 +51,10 @@ import org.robolectric.annotation.GraphicsMode
  * L'orologio è sempre a mano, a fotogrammi da 16 ms, come in `FluidElementToPageUiTest`: le barre e i vetri possono
  * chiedere fotogrammi anche a riposo.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidDynamicElementsUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -144,7 +145,7 @@ class FluidDynamicElementsUiTest {
 
   // Una finestra alta: l'indice sta tutto nello schermo. Lo scorrimento delle prove (`performScrollToNode`) aspetta che la
   // lista si fermi, e con l'orologio a mano non si ferma mai.
-  @Test @Config(qualifiers = "w400dp-h2400dp-xhdpi")
+  @Test @Config(qualifiers = "it-w400dp-h2400dp-xhdpi")
   fun `l'indice elenca ogni scena con un bersaglio da 48 dp, e il back della scena torna all'indice`() {
     open(null)
     compose.onNodeWithTag(DynamicTags.Index).assertExists()
@@ -204,7 +205,7 @@ class FluidDynamicElementsUiTest {
     assertFalse(reads("Annulla l'archiviazione"))
   }
 
-  @Test @Config(qualifiers = "w1400dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1400dp-h900dp-xhdpi")
   fun `posta sul tablet - con la barra laterale le azioni stanno nel pannello della lista`() {
     open(DynamicScene.SelectionMail)
     button("Pannello laterale").performClick()
@@ -321,7 +322,7 @@ class FluidDynamicElementsUiTest {
     button("Non aggiunto ai preferiti")
   }
 
-  @Test @Config(qualifiers = "w400dp-h2400dp-xhdpi")
+  @Test @Config(qualifiers = "it-w400dp-h2400dp-xhdpi")
   fun `tasti - lo scaricamento si mette in pausa, tiene la percentuale e riprende`() {
     open(DynamicScene.ActionButtons)
     compose.onNodeWithTag(ActionSceneTags.outcome(ActionOutcome.Success)).performClick()

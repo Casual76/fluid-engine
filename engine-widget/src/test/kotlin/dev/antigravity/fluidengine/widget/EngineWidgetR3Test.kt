@@ -54,7 +54,9 @@ import kotlin.math.roundToInt
  * senza senso).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
+// F8.53 · In italiano: le parole e i nomi delle taglie di serie seguono la lingua del telefono, e le prove li controllano
+// in italiano («Grande», «Piccolo»).
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class EngineWidgetR3Test {
 

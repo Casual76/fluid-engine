@@ -13,16 +13,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import java.text.DateFormatSymbols
 import java.time.LocalTime
 import java.util.Locale
 
 /**
  * Le parole di una durata a ruota: le unita' ferme nella fascia (il timer di Orologio scrive «ore», «min», «s») e i
- * nomi delle colonne per TalkBack.
+ * nomi delle colonne per TalkBack. Di serie (F8.53) seguono la lingua del telefono: italiano se e' italiano, altrimenti
+ * inglese; `FluidDurationUnits()` resta l'italiano, [english] l'inglese.
  */
 @Immutable
 data class FluidDurationUnits(
@@ -34,6 +36,12 @@ data class FluidDurationUnits(
   val secondsName: String = "Secondi",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidDurationUnits() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidDurationUnits()` in italiano, [english] in inglese. Di serie la ruota usa quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidDurationUnits = ByLanguage.of(language)
+
     /** Le stesse in inglese, come il timer di Orologio in inglese: «hours», «min», «sec». */
     fun english(): FluidDurationUnits = FluidDurationUnits(
       hours = "hours",
@@ -64,7 +72,7 @@ data class FluidDurationUnits(
  * @param maxHours l'ultima ora (23 in Orologio).
  * @param minuteInterval il passo dei minuti (`minuteInterval` di `UIDatePicker`: 1, 5, 15…), un divisore di 60.
  * @param minimumSeconds la durata piu' corta: di serie un secondo, o un minuto senza secondi.
- * @param units le parole: di serie in italiano, [FluidDurationUnits.english] per l'inglese.
+ * @param units le parole: di serie (F8.53) quelle della lingua del telefono ([FluidDurationUnits.of]).
  * @param cyclic minuti e secondi girano all'infinito; di serie no, come il timer di Orologio di iOS 27.
  */
 @Composable
@@ -76,7 +84,7 @@ fun FluidDurationWheel(
   maxHours: Int = 23,
   minuteInterval: Int = 1,
   minimumSeconds: Long = if (showSeconds) 1L else 60L,
-  units: FluidDurationUnits = FluidDurationUnits(),
+  units: FluidDurationUnits = FluidDurationUnits.of(fluidLanguage()),
   enabled: Boolean = true,
   cyclic: Boolean = false,
 ) {
@@ -144,7 +152,9 @@ fun FluidDurationWheel(
  * @param time l'ora scelta; i secondi si ignorano.
  * @param onTimeChange la ruota si e' fermata su un'altra ora.
  * @param use24Hour di serie quello del sistema.
- * @param locale le parole di AM e PM e l'ordine delle colonne.
+ * @param locale le parole di AM e PM e l'ordine delle colonne. Di serie (F8.53) [fluidFormatLocale]: quella del telefono
+ *   se e' della lingua delle parole dell'engine (it-IT, en-GB restano tali), altrimenti l'inglese, cosi' AM e PM non
+ *   sono di un'altra lingua rispetto ai nomi delle colonne.
  * @param minuteInterval il passo dei minuti (1, 5, 15…), un divisore di 60: l'ora data si arrotonda per difetto.
  * @param hourDescription il nome della colonna delle ore per TalkBack; di serie quello di `FluidLabels`.
  * @param minuteDescription quello dei minuti.
@@ -155,7 +165,7 @@ fun FluidTimeWheel(
   onTimeChange: (LocalTime) -> Unit,
   modifier: Modifier = Modifier,
   use24Hour: Boolean = DateFormat.is24HourFormat(LocalContext.current),
-  locale: Locale = LocalConfiguration.current.locales[0],
+  locale: Locale = fluidFormatLocale(),
   minuteInterval: Int = 1,
   hourDescription: String = LocalFluidLabels.current.dateTime.hour,
   minuteDescription: String = LocalFluidLabels.current.dateTime.minute,

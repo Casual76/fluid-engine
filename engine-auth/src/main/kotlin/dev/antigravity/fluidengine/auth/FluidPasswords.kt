@@ -7,6 +7,7 @@ import androidx.credentials.GetPasswordOption
 import androidx.credentials.PasswordCredential
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialException
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Una password (o un codice) letta dal gestore. [toString] non stampa il segreto. */
@@ -36,7 +37,7 @@ object FluidPasswords {
     activity: Activity,
     id: String,
     secret: String,
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(activity)),
   ): AuthResult<Unit> {
     if (id.isBlank() || secret.isEmpty()) return AuthResult.Failed(labels.badRequest, null)
     val request = try {
@@ -61,7 +62,7 @@ object FluidPasswords {
   suspend fun get(
     activity: Activity,
     ids: Set<String> = emptySet(),
-    labels: FluidAuthLabels = FluidAuthLabels(),
+    labels: FluidAuthLabels = FluidAuthLabels.of(FluidLanguage.of(activity)),
   ): AuthResult<FluidSavedPassword> {
     val request = GetCredentialRequest.Builder().addCredentialOption(GetPasswordOption(ids)).build()
     val response = try {

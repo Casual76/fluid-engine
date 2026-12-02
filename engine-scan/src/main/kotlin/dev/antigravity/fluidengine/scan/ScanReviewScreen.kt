@@ -66,6 +66,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidReorderStrings
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.fluidGlass
 import dev.antigravity.fluidengine.ui.fluid.fluidMoved
@@ -146,7 +147,7 @@ internal fun ScanReviewScreen(
           val thumb = state.thumbnail(p.id)
           val chosen = index == current
           Box(fluidReorderable(reorder, key = p.id, shape = ContinuousCornerShape(FluidRadius.Small),
-            strings = FluidReorderStrings())
+            strings = FluidReorderStrings.of(fluidLanguage()))
             .height(ReviewDefaults.StripThumbHeight).aspectRatio(ReviewDefaults.ThumbAspect)
             .testTag(FluidScanTags.stripPage(index))
             .clip(ContinuousCornerShape(FluidRadius.Small))

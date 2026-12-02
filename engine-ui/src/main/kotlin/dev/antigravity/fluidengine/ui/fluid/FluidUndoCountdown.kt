@@ -1,5 +1,9 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
+import android.icu.util.ULocale
 import android.os.SystemClock
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.runtime.Composable
@@ -31,6 +35,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import java.util.Locale
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
@@ -101,19 +107,31 @@ fun rememberFluidUndoCountdownState(timing: FluidNotificationCountdown): FluidUn
   return state
 }
 
-/** La faccia temporanea di un tasto. Testo, lingua, azione e navigazione appartengono al chiamante. */
+/**
+ * La faccia temporanea di un tasto. Testo, lingua, azione e navigazione appartengono al chiamante. F8.53 · Di serie
+ * [label] e [remainingLabel] seguono la lingua del telefono ([FluidLanguage.current]): «Annulla» e «5 secondi» in
+ * italiano, «Undo» e «5 seconds» in inglese.
+ */
 @Immutable
 data class FluidUndoCountdown(
   val state: FluidUndoCountdownState,
   val onUndo: () -> Unit,
-  val label: String = "Annulla",
+  val label: String = FluidLabels.of(FluidLanguage.current).undo,
   val accessibilityLabel: String = label,
-  val remainingLabel: (Long) -> String = { seconds -> if (seconds == 1L) "1 secondo" else "$seconds secondi" },
+  val remainingLabel: (Long) -> String = { seconds -> fluidUndoSeconds(seconds, FluidLanguage.current) },
 ) {
   internal fun undo() {
     state.undo(onUndo)
   }
 }
+
+/**
+ * F8.53 · «1 secondo», «5 secondi» (o «1 second», «5 seconds»): i secondi per esteso nella lingua [language], con le
+ * parole delle ICU (`MeasureFormat` largo, solo secondi: 60 resta «60 secondi», come prima).
+ */
+internal fun fluidUndoSeconds(seconds: Long, language: FluidLanguage): String =
+  MeasureFormat.getInstance(ULocale.forLocale(language.formatLocale(Locale.getDefault())), MeasureFormat.FormatWidth.WIDE)
+    .formatMeasures(Measure(seconds, MeasureUnit.SECOND))
 
 @Composable
 internal fun TrackFluidUndoDeadline(state: FluidUndoCountdownState?) {

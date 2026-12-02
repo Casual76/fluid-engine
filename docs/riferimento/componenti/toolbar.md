@@ -52,7 +52,8 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 | `primary(id, icon, label, onClick, enabled, tint)` | l'azione principale con un'icona sua, vetro tinto | a sé |
 | `button(id, icon, label, onClick, placement, priority, role, tint, selected, enabled, badge, badgeDot, sharedBackground)` | un tasto con un'icona (28 dp) | con le icone vicine dello stesso lato |
 | `text(id, text, onClick, placement, priority, role, tint, enabled)` | un tasto con una scritta («Seleziona»), largo quanto la scritta misurata più 16 dp per lato | a sé (testo e icone mai insieme) |
-| `item(id, label?, width = 44.dp, placement, priority, onClick?) { … }` | un elemento **libero col suo vetro** per ciò che la DSL non copre (un avatar, un indicatore) | a sé |
+| `item(id, label?, width = 46.dp, placement, priority, onClick?, menu?, opensOn) { … }` | un elemento **libero col suo vetro** per ciò che la DSL non copre (un avatar, un indicatore); con `menu` apre il suo menu **dal suo vetro**; senza nome, tocco e menu è un controllo suo (vedi «L'elemento libero: il menu, i controlli suoi, la sincronizzazione», F8.67) | a sé |
+| `sync(status, onRetry?, id = FluidToolbarIds.Sync, placement, priority = High)` | **l'indicatore della sincronizzazione**: il glifo di `FluidSyncIndicator` col suo vetro, che al tocco apre il dettaglio di `FluidSyncAction` (F8.67) | a sé |
 | `spacer(width?)` | uno spazio fisso: spezza un gruppo in due vetri (di serie 12 dp, la distanza fra due gruppi) | — |
 | `flexibleSpacer()` | uno spazio flessibile: spinge ciò che segue all'altro estremo | — |
 | `group(id, placement, priority, sharedBackground) { … }` | un gruppo esplicito: i suoi tasti stanno insieme e non si uniscono ai vicini di fuori | il suo |
@@ -134,7 +135,8 @@ posto del titolo**. `id` diversi per tasti diversi: due tasti con lo stesso `id`
   centrato sul tasto, senza cambiare il vetro. Un tasto spento ha il contenuto al 38%.
   Per un avatar o un contenuto libero si danno nome e comando al posto, per esempio
   `item("profilo", label = "Profilo", onClick = apriProfilo) { Avatar() }`. TalkBack legge quel nome e invoca
-  la stessa azione dal trabocco. Per `back()` e `close()` il callback è obbligatorio e manca un parametro
+  la stessa azione dal trabocco. Un `item` **senza** `label`, `onClick` e `menu` è invece un controllo suo (F8.67): il
+  contenuto tiene la sua semantica e il suo tocco, e la barra non gli mette sopra un bersaglio. Per `back()` e `close()` il callback è obbligatorio e manca un parametro
   `enabled`. Per rimuovere l'uscita durante un salvataggio occorre anche togliere l'eventuale `onBack` automatico.
   Le parole di serie vengono da `LocalFluidLabels`: `back`, `close`, **`confirm`** («Conferma» / «Confirm») e
   **`more`** («Altro» / «More»), personalizzabili alla radice e indipendenti da `dateTimeConfirm` e `actions`.
@@ -452,6 +454,46 @@ pressione lunga apre il menu dallo stesso vetro. È un sovraccarico: la forma co
 Da solo: `FluidSplitButton(label, onClick, menu, icon?, menuLabel?, enabled, style)`. Quando il menu rientra, la faccia del
 tasto torna e resta (F6B.11b: la barra tiene il vetro del tasto sul piano mentre il menu ce l'ha in prestito).
 
+## L'elemento libero: il menu, i controlli suoi, la sincronizzazione (F8.67)
+
+Le richieste M-71, M-72 e M-76 di Pampa Mail, per la barra della sua Posta: il ☰ a sinistra, l'indicatore della
+sincronizzazione e l'avatar fissato a destra che apre gli account.
+
+```kotlin
+toolbar = {
+  button("cartelle", Icons.Rounded.Menu, "Cartelle", onClick = apriCartelle, placement = FluidToolbarPlacement.Navigation)
+  if (mostraSync) sync(stato, onRetry = aggiorna)
+  item("account", label = "Account", placement = FluidToolbarPlacement.PinnedTrailing, menu = { vociAccount() }) {
+    Avatar()
+  }
+}
+```
+
+- **`item(…, menu, opensOn)`**: il menu si apre **dal vetro dell'elemento**, come quello di `action` (il vetro diventa il
+  pannello e il pannello torna vetro; la pressione lunga lo apre col dito che sceglie una voce senza staccarsi). Senza
+  `onClick` anche il tocco apre il menu. Con `onClick` il tocco fa l'azione e la pressione lunga apre il menu, che TalkBack
+  trova fra le azioni del tasto («Altro (Account)»); con `opensOn = FluidMenuOpensOn.Tap` il tocco apre il menu e
+  `onClick` non viene chiamato, come in `FluidBarAction`. La faccia del menu in viaggio è il contenuto dell'elemento. Nel
+  menu «Altro» l'azione viene prima, poi le voci. Non serve più il menu contestuale con l'avatar come anteprima.
+- **Chi parla e chi si tocca.** Con `label`, `onClick` o `menu` il bersaglio è della barra (48 dp, il nome, il tocco) e il
+  contenuto è un disegno muto. **Senza nessuno dei tre** il contenuto è un controllo suo: tiene la sua semantica e il suo
+  tocco (prima la barra lo zittiva, e un `FluidSyncAction` dentro un `item` non c'era per TalkBack). Nel menu «Altro» un
+  elemento così non ha un'azione: se può finirci, gli si danno `label` e `onClick`.
+- **`sync(status, onRetry)`**: l'indicatore della sincronizzazione come elemento della barra. Il bersaglio è della barra,
+  di 48 dp, «pulsante», col nome dello stato dalle parole di `LocalFluidLabels.sync` («Aggiornamento in corso»,
+  «Offline · 3 modifiche in attesa»: lo stesso di `FluidSyncIndicator`); il tocco apre il dettaglio di `FluidSyncAction`
+  (stesse parole, stessi toni, «Riprova adesso» con `onRetry`). Il dettaglio sta nella memoria della barra, non nel posto
+  del tasto: lo apre anche la voce del menu «Altro», con lo stesso nome, e se la pagina toglie l'indicatore mentre il
+  dettaglio è aperto il dettaglio si chiude scorrendo via. Di serie `priority = High` e `id = FluidToolbarIds.Sync`.
+  Perché un elemento della DSL invece di rendere pubblico solo il dettaglio: così l'app non scrive niente (né il nome
+  per TalkBack, né lo stato del foglio, né il foglio), e parole e toni restano in un posto solo. Per chi disegna
+  l'indicatore da sé c'è anche il foglio intero, `FluidSyncDetailsSheet(status, onDismiss, onRetry)` (vedi
+  [tema.md](tema.md)).
+- **L'anteprima del menu contestuale dentro la barra** (M-76): un'ancora `fluidContextMenuAnchor` dentro un elemento della
+  barra, col menu aperto dal tocco sul bersaglio della barra, registrava solo sotto il dito sull'ancora; il bersaglio sta
+  sopra, e la card sollevata era vuota (un cerchio bianco). Ora un menu aperto senza un dito sull'ancora (un altro
+  bersaglio, TalkBack) registra la faccia una volta al sollevamento (vedi [menu-liquidi.md](menu-liquidi.md)).
+
 ## Il titolo che diventa selettore (F6B.11)
 
 > **Provvisorio**, come il resto di F6B.11.
@@ -559,6 +601,14 @@ tiene fra i tasti e lascia il titolo. La coda, i preset e le forme: [elementi-di
   «Condividi», il click dopo un trascinamento entro 16 dp e non oltre, il click lungo solo dentro lo slop, la capsula del
   gruppo che segue il dito col suo elastico e l'indietro come l'engine 3, il gruppo della scena «Zoom» che risponde anche
   subito dopo il ritorno da una card. `F7p36DragFramesTest` salva le tavole fotogramma per fotogramma (`build/reports/m2/`, solo con `GLASS_M2_FRAMES`).
+- `F8p67ToolbarMenuSyncTest` (galleria, Robolectric, F8.67): l'avatar fissato con `menu` apre il menu della barra
+  (presentazione `Expand`, con l'ancora del tasto e l'origine nel posto dell'elemento) e la voce arriva all'app; con
+  `onClick` il tocco fa l'azione e la pressione lunga il menu («Altro (Account)» per TalkBack); con `opensOn = Tap` il
+  tocco apre il menu. `sync` è un pulsante di 48 dp col nome dello stato, che segue lo stato; il doppio tocco apre il
+  dettaglio e «Riprova adesso» chiama `onRetry`, anche dal menu «Altro»; tolto a dettaglio aperto, il dettaglio si
+  chiude. `F8p67ItemControlsTest`: un controllo e `FluidSyncAction` dentro un `item` senza nome si leggono e si toccano
+  (TalkBack e dito), un `item` col nome resta un bersaglio solo con la faccia muta, e il menu contestuale aperto dal
+  bersaglio della barra mostra l'elemento nella card (i pixel).
 - **Non verificato dai test**: come si vede. I viaggi si guardano sul tablet (`--es gallery.page toolbar --es
   toolbar.scene sfoglia-seleziona --es toolbar.auto true`, `adb logcat -s FluidBarre`).
 

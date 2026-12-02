@@ -33,6 +33,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidLiveDot
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.glassControlSurface
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
@@ -71,7 +72,7 @@ fun FluidStopPill(
   backdrop: GlassBackdropState,
   onStop: () -> Unit,
   modifier: Modifier = Modifier,
-  contentDescription: String = FluidAssistantStrings().stop,
+  contentDescription: String = FluidAssistantStrings.of(fluidLanguage()).stop,
 ) {
   FluidAssistantSmallGlass(modifier) { outer ->
     Box(
@@ -189,7 +190,7 @@ fun FluidListeningHint(
   elapsedMillis: Long,
   onStop: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
 ) {
   Row(modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp), horizontalArrangement = Arrangement.Center) {
     FluidAssistantSmallGlass(Modifier) { outer ->
@@ -229,7 +230,7 @@ fun FluidConfirmationRow(
   pending: PendingConfirmation,
   onConfirm: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidAssistantStrings = FluidAssistantStrings(),
+  strings: FluidAssistantStrings = FluidAssistantStrings.of(fluidLanguage()),
   fillButtons: Boolean = false,
 ) {
   Column(modifier) {

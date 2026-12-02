@@ -66,9 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  * sporge di 16 dp a destra e sopra. Prima un documento aveva una X nuda in fondo alla riga, col bersaglio dentro il
  * riquadro. Il centro del documento lo apre, il nome non passa sotto il cerchio, il vicino non entra nel bersaglio.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class R6c1DocumentRemoveTargetUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

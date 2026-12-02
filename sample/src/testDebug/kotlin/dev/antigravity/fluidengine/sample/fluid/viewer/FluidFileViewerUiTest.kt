@@ -53,9 +53,10 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /** Actual destinations, pointer input, sheet portal and system back dispatcher on Android's JVM runtime. */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-mdpi")
 class FluidFileViewerUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var nav: NavHostController
@@ -669,7 +670,7 @@ class FluidFileViewerUiTest {
     shot("05-ritorno")
   }
 
-  @Config(qualifiers = "w1000dp-h800dp-mdpi")
+  @Config(qualifiers = "it-w1000dp-h800dp-mdpi")
   @Test fun largeWindowPresentsInfoBesideTheFile() {
     show()
     compose.onNodeWithContentDescription("Informazioni").performClick()

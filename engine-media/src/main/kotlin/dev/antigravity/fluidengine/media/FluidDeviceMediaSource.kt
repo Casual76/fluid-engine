@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -51,12 +52,14 @@ import kotlin.coroutines.resume
  * MediaStore, che l'app legge col suo permesso.
  *
  * @param kinds i tipi che la sorgente elenca e per cui chiede l'accesso (di serie foto e video).
+ * @param label il nome della sorgente; di serie (F8.53) nella lingua delle risorse di [context]: «Su questo telefono»,
+ *   «On this phone». Anche i nomi degli album seguono quella lingua.
  */
 @Stable
 class FluidDeviceMediaSource(
   context: Context,
   private val kinds: Set<FluidMediaKind> = FluidMediaKind.PhotosAndVideos,
-  override val label: String = "Su questo telefono",
+  override val label: String = FluidLanguage.of(context).pick("Su questo telefono", "On this phone"),
 ) : FluidMediaSource {
 
   private val context: Context = context.applicationContext ?: context
@@ -89,7 +92,7 @@ class FluidDeviceMediaSource(
         if (rows.size % 512 == 0) coroutineContext.ensureActive()
       }
     }
-    fluidDeviceAlbums(rows, kinds, Build.VERSION.SDK_INT >= 30)
+    fluidDeviceAlbums(rows, kinds, Build.VERSION.SDK_INT >= 30, FluidLanguage.of(context))
   }
 
   override suspend fun page(query: FluidMediaQuery, cursor: String?, limit: Int): FluidMediaPage = withContext(Dispatchers.IO) {
@@ -401,25 +404,38 @@ internal const val DeviceBucketPrefix = "bucket:"
 /**
  * Gli album del telefono dalle righe (dal piu' recente): Recenti, Preferiti (se [favorites] e ce ne sono), Video (se ce ne
  * sono e i [kinds] li vogliono), Screenshot, poi le cartelle per numero di elementi, la Fotocamera per prima. Le parole
- * sono quelle di Foto. Pura, per le prove.
+ * sono quelle di Foto, nella lingua [language] (F8.53: la sorgente passa quella delle risorse). Pura, per le prove.
  */
-internal fun fluidDeviceAlbums(rows: List<DeviceRow>, kinds: Set<FluidMediaKind>, favorites: Boolean): List<FluidMediaAlbum> {
+internal fun fluidDeviceAlbums(
+  rows: List<DeviceRow>,
+  kinds: Set<FluidMediaKind>,
+  favorites: Boolean,
+  language: FluidLanguage = FluidLanguage.current,
+): List<FluidMediaAlbum> {
   val source = FluidDeviceMediaSource.SourceId
-  if (rows.isEmpty()) return listOf(FluidMediaAlbum(source, DeviceAlbumAll, "Recenti", 0, null, FluidMediaAlbumRole.All))
+  val recents = language.pick("Recenti", "Recents")
+  if (rows.isEmpty()) return listOf(FluidMediaAlbum(source, DeviceAlbumAll, recents, 0, null, FluidMediaAlbumRole.All))
   val out = ArrayList<FluidMediaAlbum>()
-  out += FluidMediaAlbum(source, DeviceAlbumAll, "Recenti", rows.size, rows.first().item(), FluidMediaAlbumRole.All)
+  out += FluidMediaAlbum(source, DeviceAlbumAll, recents, rows.size, rows.first().item(), FluidMediaAlbumRole.All)
   if (favorites) {
     val fav = rows.filter { it.favorite }
-    if (fav.isNotEmpty()) out += FluidMediaAlbum(source, DeviceAlbumFavorites, "Preferiti", fav.size, fav.first().item(), FluidMediaAlbumRole.Favorites)
+    if (fav.isNotEmpty()) {
+      out += FluidMediaAlbum(source, DeviceAlbumFavorites, language.pick("Preferiti", "Favorites"), fav.size, fav.first().item(),
+        FluidMediaAlbumRole.Favorites)
+    }
   }
   if (FluidMediaKind.Video in kinds) {
     val videos = rows.filter { it.kind == FluidMediaKind.Video }
     if (videos.isNotEmpty() && videos.size < rows.size) {
-      out += FluidMediaAlbum(source, DeviceAlbumVideos, "Video", videos.size, videos.first().item(), FluidMediaAlbumRole.Videos)
+      out += FluidMediaAlbum(source, DeviceAlbumVideos, language.pick("Video", "Videos"), videos.size, videos.first().item(),
+        FluidMediaAlbumRole.Videos)
     }
   }
   val shots = rows.filter { it.screenshot }
-  if (shots.isNotEmpty()) out += FluidMediaAlbum(source, DeviceAlbumScreenshots, "Screenshot", shots.size, shots.first().item(), FluidMediaAlbumRole.Screenshots)
+  if (shots.isNotEmpty()) {
+    out += FluidMediaAlbum(source, DeviceAlbumScreenshots, language.pick("Screenshot", "Screenshots"), shots.size,
+      shots.first().item(), FluidMediaAlbumRole.Screenshots)
+  }
   val buckets = rows.filter { it.bucketId != null && !it.screenshot }.groupBy { it.bucketId!! }
   val ordered = buckets.entries.sortedWith(compareByDescending<Map.Entry<String, List<DeviceRow>>> { e -> e.value.first().camera }.thenByDescending { it.value.size })
   for ((bucket, list) in ordered) {
@@ -428,7 +444,7 @@ internal fun fluidDeviceAlbums(rows: List<DeviceRow>, kinds: Set<FluidMediaKind>
     out += FluidMediaAlbum(
       source = source,
       id = DeviceBucketPrefix + bucket,
-      title = if (camera) "Fotocamera" else first.bucketName ?: "Cartella",
+      title = if (camera) language.pick("Fotocamera", "Camera") else first.bucketName ?: language.pick("Cartella", "Folder"),
       count = list.size,
       cover = first.item(),
       role = if (camera) FluidMediaAlbumRole.Camera else FluidMediaAlbumRole.User,

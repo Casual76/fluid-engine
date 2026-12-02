@@ -30,6 +30,8 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import java.text.DateFormat
@@ -68,7 +70,7 @@ fun FluidAiKeySetup(
   modifier: Modifier = Modifier,
   initiallyExpanded: Boolean = false,
   onVerified: (VerifyResult.Ok) -> Unit = {},
-  strings: FluidAiSettingsStrings = FluidAiSettingsStrings(),
+  strings: FluidAiSettingsStrings = FluidAiSettingsStrings.of(fluidLanguage()),
   onSurface: Color = MaterialTheme.colorScheme.onSurface,
   onSurfaceVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
@@ -89,7 +91,8 @@ fun FluidAiKeySetup(
         Text(provider.label, style = MaterialTheme.typography.titleSmall, color = onSurface)
         Text(
           text = when {
-            state.verified -> fluidFormat(strings.keyVerifiedOn, DateFormat.getDateInstance(DateFormat.SHORT).format(Date(state.verifiedAtMillis!!)))
+            // F8.53: la data con la Locale delle frasi dell'engine, non quella del processo.
+            state.verified -> fluidFormat(strings.keyVerifiedOn, DateFormat.getDateInstance(DateFormat.SHORT, fluidFormatLocale()).format(Date(state.verifiedAtMillis!!)))
             state.present -> strings.keySavedUnverified
             else -> guide.tagline
           },

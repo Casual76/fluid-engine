@@ -60,9 +60,10 @@ import org.robolectric.annotation.GraphicsMode
  * 48 × 48 dp e, sul telefono (360 e 412 dp, in verticale e in orizzontale), sul pieghevole e sul tablet, **nessuna
  * intersezione** fra i bersagli della barra, tutti dentro lo schermo. Come si vede lo dicono il banco e il tablet.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class FluidSplitTitleUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -291,12 +292,12 @@ class FluidSplitTitleUiTest {
     assertBarTargetsApart("$name, titolo con il menu")
   }
 
-  @Test @Config(qualifiers = "w360dp-h780dp-xhdpi") fun `a 360 dp i bersagli della barra non si toccano`() = checkScenes("360")
-  @Test @Config(qualifiers = "w412dp-h915dp-xhdpi") fun `a 412 dp i bersagli della barra non si toccano`() = checkScenes("412")
-  @Test @Config(qualifiers = "w780dp-h360dp-xhdpi") fun `in orizzontale sul telefono i bersagli non si toccano`() = checkScenes("780x360")
-  @Test @Config(qualifiers = "w673dp-h841dp-xhdpi") fun `sul pieghevole aperto i bersagli non si toccano`() = checkScenes("673")
-  @Test @Config(qualifiers = "w753dp-h1205dp-xhdpi") fun `sul tablet in verticale i bersagli non si toccano`() = checkScenes("753")
-  @Test @Config(qualifiers = "w1205dp-h753dp-xhdpi") fun `sul tablet in orizzontale i bersagli non si toccano`() = checkScenes("1205")
+  @Test @Config(qualifiers = "it-w360dp-h780dp-xhdpi") fun `a 360 dp i bersagli della barra non si toccano`() = checkScenes("360")
+  @Test @Config(qualifiers = "it-w412dp-h915dp-xhdpi") fun `a 412 dp i bersagli della barra non si toccano`() = checkScenes("412")
+  @Test @Config(qualifiers = "it-w780dp-h360dp-xhdpi") fun `in orizzontale sul telefono i bersagli non si toccano`() = checkScenes("780x360")
+  @Test @Config(qualifiers = "it-w673dp-h841dp-xhdpi") fun `sul pieghevole aperto i bersagli non si toccano`() = checkScenes("673")
+  @Test @Config(qualifiers = "it-w753dp-h1205dp-xhdpi") fun `sul tablet in verticale i bersagli non si toccano`() = checkScenes("753")
+  @Test @Config(qualifiers = "it-w1205dp-h753dp-xhdpi") fun `sul tablet in orizzontale i bersagli non si toccano`() = checkScenes("1205")
 
   // --- Un tasto che cambia nello stesso posto resta un vetro solo --------------------------------------------------
 

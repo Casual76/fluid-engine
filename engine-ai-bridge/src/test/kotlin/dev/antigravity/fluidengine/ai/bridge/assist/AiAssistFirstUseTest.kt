@@ -120,9 +120,15 @@ class AiAssistFirstUseTest {
       AiAssistError.FileUnsupported, AiAssistError.FileTooLarge, AiAssistError.FilePages, AiAssistError.FileNeedsText, AiAssistError.FileNoReader,
       AiAssistError.FileNoText, AiAssistError.FileExpired, AiAssistError.ChatNotFound, AiAssistError.FileSensitive,
     )
-    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever)
+    // F8.64: i codici della dettatura. Si riprova (con una dettatura nuova) solo se l'audio non e' arrivato; gli altri
+    // darebbero lo stesso esito (si detta di nuovo, si cambia lingua o formato).
+    val dictationAgain = setOf(AiAssistError.AudioUnreadable)
+    val dictationNever = setOf(AiAssistError.NoSpeech, AiAssistError.LanguageUnsupported, AiAssistError.AudioUnsupported, AiAssistError.AudioTooLong)
+    assertEquals("ogni codice ha la sua risposta", AiAssistError.Codes, again + never + fileAgain + fileNever + dictationAgain + dictationNever)
     fileAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
     fileNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
+    dictationAgain.forEach { assertTrue(it, AiAssistError(it).retryable) }
+    dictationNever.forEach { assertFalse(it, AiAssistError(it).retryable) }
     again.forEach { assertTrue(it, AiAssistError(it).retryable) }
     never.forEach { assertFalse(it, AiAssistError(it).retryable) }
     // Un codice che questa versione non conosce si legge come «failed»: si puo' riprovare.

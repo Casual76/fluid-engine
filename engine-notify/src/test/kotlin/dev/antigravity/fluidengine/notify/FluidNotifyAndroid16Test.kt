@@ -32,7 +32,8 @@ import org.robolectric.annotation.Config
  * codice di Android 16 dice se la notifica ha tutto ciò che serve per diventare un Live Update.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [36], qualifiers = "it")
 class FluidNotifyAndroid16Test {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

@@ -58,6 +58,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassSheet
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
@@ -221,7 +224,7 @@ object FluidMapPlaceTags {
 fun FluidMapPlaceCard(
   place: FluidMapPlace,
   modifier: Modifier = Modifier,
-  labels: FluidMapLabels = FluidMapLabels(),
+  labels: FluidMapLabels = FluidMapLabels.of(fluidLanguage()),
   onDirections: (() -> Unit)? = null,
   onShare: (() -> Unit)? = null,
   onCopy: (() -> Unit)? = null,
@@ -299,7 +302,7 @@ fun FluidMapPlaceCard(
       }
     }
     Text(
-      if (copied) labels.copied else FluidGeoFormat.display(place.point),
+      if (copied) labels.copied else FluidGeoFormat.display(place.point, fluidFormatLocale()),
       style = MaterialTheme.typography.bodySmall,
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier
@@ -324,7 +327,11 @@ object FluidMapActions {
   }
 
   /** Il nome e il collegamento a OpenStreetMap del luogo, col foglio di condivisione di Android. */
-  fun share(context: Context, place: FluidMapPlace, labels: FluidMapLabels = FluidMapLabels()) {
+  fun share(
+    context: Context,
+    place: FluidMapPlace,
+    labels: FluidMapLabels = FluidMapLabels.of(FluidLanguage.of(context)),
+  ) {
     val text = "${place.title}\n${FluidGeoFormat.openStreetMapUrl(place.point)}"
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, place.title)
     context.startActivity(Intent.createChooser(send, labels.share).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

@@ -40,9 +40,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidTabSelectionHostTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private val selection = FluidSelectionState<Int>()
@@ -214,9 +215,9 @@ class FluidTabSelectionHostTest {
     assertEquals(1, tapped)
   }
 
-  @Test @Config(qualifiers = "w800dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w800dp-h900dp-xhdpi")
   fun railLeavesActionsInTheList() = pane(false)
 
-  @Test @Config(qualifiers = "w1400dp-h900dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1400dp-h900dp-xhdpi")
   fun sidebarLeavesActionsInTheList() = pane(true)
 }

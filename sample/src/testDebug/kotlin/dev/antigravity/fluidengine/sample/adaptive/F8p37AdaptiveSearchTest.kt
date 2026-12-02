@@ -66,9 +66,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * La finestra è larga 1280 dp; la navigazione riceve la larghezza di un `Box` (telefono 400, rail 800, in alto 1280).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1280dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w1280dp-h800dp-mdpi")
 class F8p37AdaptiveSearchTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -161,6 +162,9 @@ class F8p37AdaptiveSearchTest {
 
     back()
     assertEquals("Indietro torna alla destinazione di prima", "cartelle", route)
+    // F8.58: la barra torna aperta con la dissolvenza della 3.x (elementi condivisi compresi), non col piano: il campo che
+    // esce resta composto finché la transizione non è finita.
+    advance(800)
     editor().assertDoesNotExist()
     circle().assertExists()
   }

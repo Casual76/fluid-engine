@@ -31,6 +31,11 @@ import kotlinx.serialization.json.put
  * testo della domanda sta in `task.input`, non in `task.text`, cosi' un ospite di prima (che ignora i campi che non
  * conosce) non trova il testo e rifiuta la domanda senza farla e senza salvarla. Il 5 non chiede i file: un ospite puo'
  * parlarlo anche senza [CAP_FILES].
+ *
+ * **F8.64 · la dettatura** (K-01) = la capacita' [CAP_DICTATE] dentro il 5, col blocco `dictate` di versione
+ * [AiAssistDictationCapabilities.Version]: i metodi [METHOD_DICTATE], [METHOD_DICTATE_STATUS], [METHOD_DICTATE_CANCEL]
+ * (il formato: `AiAssistDictationProtocol`). Un ospite la offre solo col 5; senza, il cliente non crea l'indirizzo
+ * dell'audio e non manda niente.
  */
 internal object AiAssistProtocol {
   /** Il protocollo delle domande di testo (F9.1). */
@@ -49,13 +54,16 @@ internal object AiAssistProtocol {
 
   /** F8.63 (K-05): `history`, chat di testo, testo del campo, strumenti della tastiera. Solo col 5. */
   const val CAP_HISTORY = "assist_history"
+
+  /** F8.64 (K-01): la dettatura (`dictate`, `dictate_status`, `dictate_cancel`). Solo col 5. */
+  const val CAP_DICTATE = "assist_dictate"
   val CAPABILITIES: Set<String> = setOf(CAP_ASSIST, CAP_STREAM)
 
   /** Le capacita' della 4 (col blocco dei file). */
   val CAPABILITIES_FILES: Set<String> = CAPABILITIES + CAP_FILES
 
-  /** F8.63: tutte le capacita' che questo engine sa chiedere. */
-  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY
+  /** F8.63: tutte le capacita' che questo engine sa chiedere. F8.64: anche la dettatura. */
+  val CAPABILITIES_ALL: Set<String> = CAPABILITIES_FILES + CAP_HISTORY + CAP_DICTATE
 
   /** Il meta-data sul `<provider>` dell'ospite, col protocollo come valore. */
   const val META_ASSIST_HOST = "dev.antigravity.fluidengine.ai.ASSIST_HOST"
@@ -75,6 +83,15 @@ internal object AiAssistProtocol {
   /** F9.13: una chat dei file, vista dall'app proprietaria. */
   const val METHOD_CHAT = "assist_chat"
 
+  /** F8.64 (K-01): una dettatura, a registrazione finita (col canale di ritorno, come `assist_ask`). */
+  const val METHOD_DICTATE = "dictate"
+
+  /** F8.64: lo stato di una dettatura dal suo identificativo, per riagganciarsi. */
+  const val METHOD_DICTATE_STATUS = "dictate_status"
+
+  /** F8.64: l'annullamento di una dettatura, anche prima che PampAI l'abbia presa. */
+  const val METHOD_DICTATE_CANCEL = "dictate_cancel"
+
   const val KEY_JSON = "json"
   const val KEY_CALLBACK = "callback"
   const val KEY_TOKEN = "token"
@@ -93,6 +110,17 @@ internal object AiAssistProtocol {
   const val TYPE_ATTACHMENT = "attachment"
   const val ATTACHMENT_RECEIVED = "received"
   const val ATTACHMENT_USED = "used"
+
+  /** F8.64: un passo della dettatura (`state`: `accepted`, `receiving`, `transcribing`, `cleaning`). */
+  const val TYPE_PHASE = "phase"
+
+  /** F8.64: il testo grezzo della dettatura, prima della pulizia (`text`). */
+  const val TYPE_RAW = "raw"
+
+  /** F8.64: l'audio ricevuto e controllato (`received`, coi `bytes`), poi cancellato da PampAI (`deleted`). */
+  const val TYPE_AUDIO = "audio"
+  const val AUDIO_RECEIVED = "received"
+  const val AUDIO_DELETED = "deleted"
 
   val json: Json = Json { ignoreUnknownKeys = true; isLenient = false }
 
@@ -124,8 +152,9 @@ internal object AiAssistProtocol {
    * cliente sa prima di creare un indirizzo se il blocco dei file e' di una versione che conosce.
    *
    * F8.63: con [history] l'ospite parla anche il 5 e offre [CAP_HISTORY]; con il 5 offre [CAP_FILES] solo se ha i file.
+   * F8.64: con [dictation] (e il 5) offre anche [CAP_DICTATE], col blocco `dictate.version`.
    */
-  fun negotiate(request: JsonObject?, files: Boolean = false, history: Boolean = false): JsonObject = buildJsonObject {
+  fun negotiate(request: JsonObject?, files: Boolean = false, history: Boolean = false, dictation: Boolean = false): JsonObject = buildJsonObject {
     val versions = (request?.get("versions") as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content?.toIntOrNull() }
     val mine = buildList {
       if (history) add(PROTOCOL_HISTORY)
@@ -142,15 +171,20 @@ internal object AiAssistProtocol {
         addAll(CAPABILITIES)
         if (files && version >= PROTOCOL_FILES) add(CAP_FILES)
         if (history && version >= PROTOCOL_HISTORY) add(CAP_HISTORY)
+        if (history && dictation && version >= PROTOCOL_HISTORY) add(CAP_DICTATE)
       }
       val agreed = offered.intersect(requested)
       put("capabilities", buildJsonArray { agreed.forEach { add(JsonPrimitive(it)) } })
       if (CAP_FILES in agreed) put("files", buildJsonObject { put("version", AiAssistFileCapabilities.Version) })
+      if (CAP_DICTATE in agreed) put("dictate", buildJsonObject { put("version", AiAssistDictationCapabilities.Version) })
     }
   }
 
-  /** Cosa si e' concordato: il protocollo, le capacita' e la versione del blocco dei file (null se non c'e'). */
-  data class Agreement(val protocol: Int, val capabilities: Set<String>, val filesVersion: Int?) {
+  /**
+   * Cosa si e' concordato: il protocollo, le capacita' e la versione del blocco dei file (null se non c'e'). F8.64: e
+   * quella del blocco della dettatura ([dictateVersion]).
+   */
+  data class Agreement(val protocol: Int, val capabilities: Set<String>, val filesVersion: Int?, val dictateVersion: Int? = null) {
     /** Si possono mandare file e chat: la 4, `assist_files` e una `files.version` conosciuta (§ 3). */
     val files: Boolean
       get() = protocol >= PROTOCOL_FILES && CAP_FILES in capabilities && filesVersion != null && filesVersion in AiAssistFileCapabilities.KnownVersions
@@ -162,6 +196,13 @@ internal object AiAssistProtocol {
     /** F8.63 (K-05): si puo' mandare una domanda con `history`: il 5 e `assist_history`. */
     val history: Boolean
       get() = protocol >= PROTOCOL_HISTORY && CAP_HISTORY in capabilities
+
+    /**
+     * F8.64 (K-01): si puo' mandare una dettatura: il 5 con `assist_history`, `assist_dictate` e una `dictate.version`
+     * conosciuta. Senza, l'app non crea l'indirizzo dell'audio.
+     */
+    val dictate: Boolean
+      get() = history && CAP_DICTATE in capabilities && dictateVersion != null && dictateVersion in AiAssistDictationCapabilities.KnownVersions
 
     /** Il numero da mettere nelle richieste che seguono (`assist_scope`): il piu' alto che si puo' usare. */
     val usable: Int
@@ -180,7 +221,8 @@ internal object AiAssistProtocol {
     val caps = (response["capabilities"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.toSet()
     if (CAP_ASSIST !in caps) return null
     val filesVersion = (response["files"] as? JsonObject)?.get("version").long()?.toInt()
-    return Agreement(protocol, caps, filesVersion)
+    val dictateVersion = (response["dictate"] as? JsonObject)?.get("version").long()?.toInt()
+    return Agreement(protocol, caps, filesVersion, dictateVersion)
   }
 
   /** Il cliente legge la negoziazione: l'ospite parla l'assistenza? */
@@ -202,6 +244,7 @@ internal object AiAssistProtocol {
     files: AiAssistFileCapabilities? = null,
     history: Boolean = false,
     chats: Boolean = false,
+    dictation: AiAssistDictationCapabilities? = null,
   ): JsonObject = buildJsonObject {
     put("protocol", protocol)
     put("tasks", buildJsonArray { tasks.sorted().forEach { add(JsonPrimitive(it)) } })
@@ -217,6 +260,8 @@ internal object AiAssistProtocol {
     // F8.63: il 5 (history) e, con l'ambito `chat`, le chat di testo.
     if (history) put("history", true)
     if (chats) put("chats", true)
+    // F8.64: la dettatura, col 5 e l'ambito `dictate`.
+    dictation?.let { put("dictate", AiAssistDictationProtocol.capabilitiesJson(it)) }
   }
 
   /** Il blocco `files` (§ 4.2). */
@@ -291,6 +336,7 @@ internal object AiAssistProtocol {
         (filesBlock != null && agreement?.files == true && files == null),
       history = agreement?.history == true && response["history"].bool() == true,
       chats = agreement?.history == true && response["chats"].bool() == true,
+      dictation = if (agreement?.dictate == true) AiAssistDictationProtocol.capabilitiesOf(response["dictate"] as? JsonObject) else null,
     )
   }
 
@@ -620,7 +666,10 @@ internal object AiAssistProtocol {
   /** I sì che mancano: solo quelli conosciuti. */
   fun needsOf(array: JsonArray?): Set<String> =
     array.orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
-      .filterTo(LinkedHashSet()) { it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage || it == AiAssistError.NeedsFile || it == AiAssistError.NeedsHistory }
+      .filterTo(LinkedHashSet()) {
+        it == AiAssistError.NeedsApp || it == AiAssistError.NeedsPage || it == AiAssistError.NeedsFile || it == AiAssistError.NeedsHistory ||
+          it == AiAssistError.NeedsDictate
+      }
 
   // ── gli eventi ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -705,6 +754,12 @@ internal data class AiAssistWireEvent(
   val textLanguage: String? = null,
   /** F8.63: per `done` di uno strumento di scrittura, cosa non e' arrivato intatto (`AiAssistWriting.Lost*`). */
   val lost: Set<String> = emptySet(),
+  /** F8.64: per `failed` di una dettatura, il passo in cui si e' fermata. */
+  val phase: String? = null,
+  /** F8.64: per `failed` di una dettatura, se PampAI l'aveva presa. */
+  val accepted: Boolean? = null,
+  /** F8.64: per `phase` e `failed` di una dettatura, il servizio e' stato (o sta per essere) chiamato: puo' essere costato. */
+  val spent: Boolean? = null,
 ) {
   /** Una riga di stato come passo della sequenza (R4). */
   fun step(): AiStatusStep = AiStatusStep(
@@ -743,6 +798,9 @@ internal data class AiAssistWireEvent(
     if (pageRange == null) pageLimit?.let { put("pages", it) }
     textLanguage?.let { put("textLang", it) }
     if (lost.isNotEmpty()) put("lost", buildJsonArray { lost.forEach { add(JsonPrimitive(it)) } })
+    phase?.let { put("phase", it) }
+    accepted?.let { put("accepted", it) }
+    spent?.let { put("spent", it) }
   }
 
   val terminal: Boolean get() = type == AiAssistProtocol.TYPE_DONE || type == AiAssistProtocol.TYPE_FAILED
@@ -780,9 +838,25 @@ internal data class AiAssistWireEvent(
         textLanguage = json["textLang"].str()?.takeIf { AiAssistWriting.validLanguage(it) },
         lost = (json["lost"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }
           .filterTo(LinkedHashSet()) { it in AiAssistWriting.LostKinds },
+        phase = json["phase"].str()?.take(40),
+        accepted = json["accepted"].bool(),
+        spent = json["spent"].bool(),
       )
     }
   }
+}
+
+/**
+ * Chi mette insieme gli eventi di una richiesta nel suo stato [P] (una domanda, F8.64 una dettatura): il cliente li segue
+ * tutti allo stesso modo (il canale di ritorno, `assist_poll` sui buchi, la morte di PampAI, il tempo).
+ */
+internal interface AiAssistEventAssembler<P> {
+  val progress: P
+  val last: Long
+  val missingAfter: Long?
+  val finished: Boolean
+  fun add(events: List<AiAssistWireEvent>): Boolean
+  fun fail(error: AiAssistError): Boolean
 }
 
 /**
@@ -792,13 +866,15 @@ internal data class AiAssistWireEvent(
  * R4: ogni riga di stato e' anche un passo di [AiAssistProgress.steps] (`AiStatusStep.append`), e [clock] misura
  * [AiAssistProgress.workMillis], dalla nascita dell'assemblatore (la domanda) al primo pezzo di risposta o alla fine.
  */
-internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, chatId: String? = null) {
-  var progress: AiAssistProgress = AiAssistProgress(chatId = chatId)
+internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }, chatId: String? = null) : AiAssistEventAssembler<AiAssistProgress> {
+  override var progress: AiAssistProgress = AiAssistProgress(chatId = chatId)
     private set
 
   /** L'ultimo `seq` messo insieme. */
-  var last: Long = 0L
+  override var last: Long = 0L
     private set
+
+  override val finished: Boolean get() = progress.finished
 
   private val waiting = java.util.TreeMap<Long, AiAssistWireEvent>()
   private val startedAt = clock()
@@ -818,7 +894,7 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
     if (workMillis != null || (steps.isEmpty() && text.isEmpty())) this else copy(workMillis = (clock() - startedAt).coerceAtLeast(0L))
 
   /** Aggiunge [events]; vero se [progress] e' cambiato. */
-  fun add(events: List<AiAssistWireEvent>): Boolean {
+  override fun add(events: List<AiAssistWireEvent>): Boolean {
     var changed = false
     for (e in events) if (e.seq > last) waiting[e.seq] = e
     while (true) {
@@ -830,10 +906,10 @@ internal class AiAssistAssembler(private val clock: () -> Long = { System.nanoTi
   }
 
   /** C'e' un buco: gli eventi dopo [last] sono arrivati ma non quello subito dopo. */
-  val missingAfter: Long? get() = if (waiting.isNotEmpty()) last else null
+  override val missingAfter: Long? get() = if (waiting.isNotEmpty()) last else null
 
   /** Chiude con un errore del cliente (tempo scaduto, ospite morto), se non e' gia' finito. */
-  fun fail(error: AiAssistError): Boolean {
+  override fun fail(error: AiAssistError): Boolean {
     if (progress.finished) return false
     progress = progress.copy(error = error).timed()
     return true

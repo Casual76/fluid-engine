@@ -15,6 +15,7 @@ import android.view.PixelCopy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareFiles
 import java.io.File
 import java.io.IOException
@@ -72,8 +73,8 @@ object FluidFeedbackFile {
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
     screenshot: ByteArray?,
-    labels: FluidFeedbackLabels = FluidFeedbackLabels(),
-    locale: Locale = Locale.getDefault(),
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
+    locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
   ): List<Pair<String, ByteArray>> {
     val withShot = screenshot != null && draft.includeScreenshot
     val withLog = draft.includeLog && info.log.isNotEmpty()
@@ -85,12 +86,15 @@ object FluidFeedbackFile {
     return out
   }
 
-  /** Il testo di `LEGGIMI.txt`, coi fine riga di Windows (si apre bene anche nel Blocco note). */
+  /**
+   * Il testo di `LEGGIMI.txt`, coi fine riga di Windows (si apre bene anche nel Blocco note). F8.53: di serie le parole
+   * e la Locale della data sono quelle della lingua del processo (su un telefono francese parole e mesi inglesi).
+   */
   fun readme(
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
-    labels: FluidFeedbackLabels = FluidFeedbackLabels(),
-    locale: Locale = Locale.getDefault(),
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
+    locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
     withScreenshot: Boolean = draft.attachedScreenshot != null,
     withLog: Boolean = draft.includeLog && info.log.isNotEmpty(),
   ): String {
@@ -190,8 +194,8 @@ object FluidFeedbackFile {
     context: Context,
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
-    labels: FluidFeedbackLabels = FluidFeedbackLabels(),
-    locale: Locale = Locale.getDefault(),
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.of(context)),
+    locale: Locale = FluidLanguage.of(context).formatLocale(Locale.getDefault()),
   ): File = withContext(Dispatchers.IO) {
     val shot = draft.attachedScreenshot?.readBytes()
     val file = FluidShareFiles.newFile(context, FluidFeedbackText.fileName(info, "zip"))

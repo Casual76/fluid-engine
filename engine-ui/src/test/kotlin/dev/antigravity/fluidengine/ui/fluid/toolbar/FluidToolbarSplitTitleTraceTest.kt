@@ -86,16 +86,21 @@ class FluidToolbarSplitTitleTraceTest {
 
   // --- tasto-cambia-un-vetro ----------------------------------------------------------------------------------------
 
+  /** F8.53 · Le parole italiane passate: di serie seguirebbero la lingua della JVM, e le tracce cambierebbero. */
+  private val italian = FluidSelectionLabels()
+
   private fun browsing(): FluidToolbarDeclaration = buildFluidScreenToolbar(noop) {
     title(FluidToolbarTitleMode.Inline)
-    selectButton(onClick = noop)
+    selectButton(onClick = noop, label = italian.select)
     button("cerca", FluidIcons.Search, "Cerca", onClick = noop)
   }
 
   private fun selecting(): FluidToolbarDeclaration = buildFluidScreenToolbar(noop) {
     title(FluidToolbarTitleMode.Inline)
     selection(FluidSelectionState<Int>().apply { select(1); select(2) }, count = null, onSelectAll = noop, onDone = noop,
-      actions = FluidSelectionActions.mail(onDelete = noop, onArchive = noop, onMove = noop, onMarkRead = noop))
+      labels = italian,
+      actions = FluidSelectionActions.mail(onDelete = noop, onArchive = noop, onMove = noop, onMarkRead = noop,
+        labels = FluidSelectionActionLabels()))
   }
 
   @Test fun `tasto-cambia-un-vetro, un vetro solo nel posto dell'indietro in ogni fotogramma`() {

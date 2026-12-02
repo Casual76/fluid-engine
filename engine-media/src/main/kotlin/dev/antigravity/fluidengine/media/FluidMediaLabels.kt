@@ -1,11 +1,16 @@
 package dev.antigravity.fluidengine.media
 
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
 
 /**
- * Le parole del selettore e del pannello degli allegati (F8.14). Di serie in italiano; [english] e' la versione inglese
- * completa. Un'app in un'altra lingua ne da' una sua con [LocalFluidMediaLabels].
+ * Le parole del selettore e del pannello degli allegati (F8.14). Di serie (F8.53) seguono la lingua del telefono:
+ * italiano se è italiano, altrimenti inglese ([of]). `FluidMediaLabels()` resta l'italiano, [english] e' la versione
+ * inglese completa. Un'app in un'altra lingua ne da' una sua con [LocalFluidMediaLabels].
  */
 @Immutable
 data class FluidMediaLabels(
@@ -91,6 +96,12 @@ data class FluidMediaLabels(
   val attach: String = "Allega",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidMediaLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidMediaLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidMediaLabels = ByLanguage.of(language)
+
     /** Le parole in inglese. */
     fun english(): FluidMediaLabels = FluidMediaLabels(
       photosTab = "Photos",
@@ -169,5 +180,10 @@ data class FluidMediaLabels(
   }
 }
 
-/** Le parole del selettore e del pannello ([FluidMediaLabels]). */
-val LocalFluidMediaLabels = staticCompositionLocalOf { FluidMediaLabels() }
+/**
+ * Le parole del selettore e del pannello ([FluidMediaLabels]). Di serie (F8.53) quelle della lingua di
+ * [LocalFluidLanguage]; quelle date dall'app vincono.
+ */
+val LocalFluidMediaLabels: ProvidableCompositionLocal<FluidMediaLabels> = compositionLocalWithComputedDefaultOf {
+  FluidMediaLabels.of(LocalFluidLanguage.currentValue)
+}

@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.pdf
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.content.Context
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -45,10 +46,24 @@ import kotlin.math.roundToInt
 class FluidPdfFamily : FluidViewerFamily {
   override val id: String = "pdf"
 
-  override val types: List<FluidViewerFamilyType> = listOf(
+  /**
+   * F8.53 · Il nome del tipo segue le parole in uso ([FluidPdfStrings.current]) ogni volta che il registro lo chiede: dopo un
+   * cambio di lingua il pannello info dice «PDF Document» o «Documento PDF» senza riavviare l'app.
+   */
+  override val types: List<FluidViewerFamilyType>
+    get() {
+      val label = FluidPdfStrings.current.documentType
+      typesCache?.let { (cached, list) -> if (cached == label) return list }
+      return pdfTypes(label).also { typesCache = label to it }
+    }
+
+  @Volatile
+  private var typesCache: Pair<String, List<FluidViewerFamilyType>>? = null
+
+  private fun pdfTypes(label: String): List<FluidViewerFamilyType> = listOf(
     FluidViewerFamilyType(
       id = "pdf",
-      label = FluidPdfStrings.current.documentType,
+      label = label,
       extensions = setOf("pdf"),
       mimeTypes = setOf("application/pdf", "application/x-pdf"),
       signature = FluidViewerSignature.ascii("%PDF-"),
@@ -98,7 +113,7 @@ class FluidPdfFamily : FluidViewerFamily {
  * binario, sono in LICENSES/PDFium.md). FreeType e libjpeg-turbo chiedono una frase precisa nei crediti: sta
  * nell'autore, che la riga mostra sempre.
  */
-val FluidPdfLicenses: List<FluidLicense> = listOf(
+val FluidPdfLicensesItalian: List<FluidLicense> = listOf(
   FluidLicense("PDFium", "The PDFium Authors (Google e Foxit)", "BSD-3-Clause e Apache-2.0",
     "https://pdfium.googlesource.com/pdfium/", "Legge e disegna i PDF, in un processo isolato."),
   FluidLicense("PdfiumAndroidKt", "John Gray, Bartosz Schiller, Bekket McClane", "Apache-2.0",
@@ -137,8 +152,8 @@ val FluidPdfLicenses: List<FluidLicense> = listOf(
     "https://github.com/fastfloat/fast_float", "Legge i numeri decimali dei PDF, dentro PDFium."),
 )
 
-/** F8.52 · Le stesse licenze di [FluidPdfLicenses] in inglese, per i crediti di un'app in inglese. */
-val FluidPdfLicensesEnglish: List<FluidLicense> = FluidPdfLicenses.map { licence ->
+/** F8.52 · Le stesse licenze di [FluidPdfLicensesItalian] in inglese, per i crediti di un'app in inglese. */
+val FluidPdfLicensesEnglish: List<FluidLicense> = FluidPdfLicensesItalian.map { licence ->
   when (licence.name) {
     "PDFium" -> licence.copy(author = "The PDFium Authors (Google and Foxit)", licence = "BSD-3-Clause and Apache-2.0",
       role = "Reads and draws PDFs, in an isolated process.")
@@ -216,3 +231,10 @@ internal object FluidPdfThumbnails {
     }
   }
 }
+
+/**
+ * F8.53 · Le licenze nella lingua del processo ([FluidLanguage.current]): [FluidPdfLicensesItalian] su un telefono italiano,
+ * [FluidPdfLicensesEnglish] su tutti gli altri. Un'app che vuole una lingua fissa usa direttamente una delle due.
+ */
+val FluidPdfLicenses: List<FluidLicense>
+  get() = FluidLanguage.current.pick(FluidPdfLicensesItalian, FluidPdfLicensesEnglish)

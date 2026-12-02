@@ -59,8 +59,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * lasciava salvare una seconda volta. Ora: una scrittura sola, «Salvo…» anche nel foglio rifatto, un esito solo, e il
  * foglio si chiude da sé.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R6c1ShareSaveRecreateTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

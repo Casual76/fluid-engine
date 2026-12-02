@@ -23,7 +23,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `data class FluidTutorial(val id: String, val priority: Int, val title: String, val text: String, val hint: FluidGestureHint? = null, val anchorId: String = id)` — Un suggerimento al primo uso (1.20.0): due parole di titolo, **una frase**, e il gesto disegnato se il gesto e' la cosa da spiegare. Non e' un tour: e' quello che una persona accanto direbbe indicando l'elemento, la prima volta che lo si incontra.
 - `enum class FluidGestureHint` — Il gesto che il callout mima: un dito disegnato vale piu' di una frase che lo descrive.
-- `data class FluidTutorialLabels(val dismiss: String, val next: String, val optOut: String)` — Le parole dei tasti del callout, in lingua dell'app.
+- `data class FluidTutorialLabels(val dismiss: String, val next: String, val optOut: String)` — Le parole dei tasti del callout, in lingua dell'app: non hanno valori di serie, le passa sempre l'app. F8.53 · [english] le dà pronte in inglese.
+  - `companion object`
+    - `fun english(): FluidTutorialLabels` — Le parole in inglese.
 - `data class FluidTutorialPolicy(val quietMillis: Long = DEFAULT_QUIET_MILLIS)` — Quando un suggerimento puo' comparire. Pura di proposito: le regole sono tutte di tempo e di stato, e un tempo si prova con un orologio finto meglio che con un dito.
   - `fun choose(candidates: List<FluidTutorial>, anchors: Map<String, Rect>, nowMillis: Long, lastInteractionMillis: Long, loading: Boolean, modalPresenting: Boolean, awaitingInteraction: Boolean): FluidTutorial?`
   - `companion object`

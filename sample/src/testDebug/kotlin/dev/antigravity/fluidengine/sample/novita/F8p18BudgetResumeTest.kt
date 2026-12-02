@@ -83,9 +83,10 @@ private class FakeSession(duration: Long) : FluidMediaSession {
  * stesso punto: pagine (pagina e zoom) e testo (riga), con la posizione offerta quando il file è cambiato; un audio
  * riparte dall'inizio (F8.18b).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-mdpi")
 class F8p18BudgetResumeTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

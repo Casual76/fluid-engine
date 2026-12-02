@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCheck
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyFix
@@ -46,7 +49,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.text.DateFormat
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -61,7 +66,10 @@ import java.util.Locale
 // passa da [FluidGlassContentTransition], il numero delle notifiche in attesa da [FluidNumericText]. Il dito non muove
 // niente qui: le liste scorrono nitide.
 
-/** Le parole delle pagine delle notifiche, di serie in italiano ([english] per l'inglese). */
+/**
+ * Le parole delle pagine delle notifiche. Di serie (F8.53) le pagine seguono la lingua del telefono: italiano se è
+ * italiano, altrimenti inglese; `FluidNotifyPageLabels()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua.
+ */
 @Immutable
 data class FluidNotifyPageLabels(
   val settingsTitle: String = "Notifiche",
@@ -119,6 +127,12 @@ data class FluidNotifyPageLabels(
   val notShown: String = "Non mostrato",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidNotifyPageLabels() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidNotifyPageLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidNotifyPageLabels = ByLanguage.of(language)
+
     /** Le parole inglesi. */
     fun english(): FluidNotifyPageLabels = FluidNotifyPageLabels(
       settingsTitle = "Notifications", upcomingTitle = "What's coming up", healthTitle = "Notifications not arriving?",
@@ -245,7 +259,7 @@ fun FluidNotificationSettingsPage(
   modifier: Modifier = Modifier,
   onOpenUpcoming: (() -> Unit)? = null,
   onOpenHealth: (() -> Unit)? = null,
-  labels: FluidNotifyPageLabels = FluidNotifyPageLabels(),
+  labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
 ) {
   RefreshOnResume(center)
   val settings by center.settings.collectAsStateWithLifecycle()
@@ -254,9 +268,10 @@ fun FluidNotificationSettingsPage(
   }
   // Le ore intere dalle 5 alle 23, più gli orari salvati come sono (8:30, le 3 di notte): la scelta non li arrotonda
   // e non li perde (R2; prima un 8:30 dato con `center.setDigest` diventava 8:00 al primo tocco).
-  val times = remember(settings.digest.times) {
+  val locale = fluidFormatLocale()
+  val times = remember(settings.digest.times, locale) {
     ((5..23).map { it * 60 } + settings.digest.times).distinct().sorted()
-      .map { minutes -> FluidPickerOption(minutes, "%d:%02d".format(minutes / 60, minutes % 60)) }
+      .map { minutes -> FluidPickerOption(minutes, fluidNotifyDigestTime(minutes, locale)) }
   }
   val opener = rememberSettingsOpener(center)
   FluidScreen(title = labels.settingsTitle, onBack = onBack, modifier = modifier.testTag(FluidNotifyPageTags.Settings)) {
@@ -432,6 +447,18 @@ internal fun fluidNotifyWhen(millis: Long, nowMillis: Long, zone: ZoneId, locale
   return labels.at(dayText, time)
 }
 
+/**
+ * F8.53 · L'ora di un riepilogo ([minutes] dalla mezzanotte) nella Locale [locale]: «8:30» dove le ore si contano fino a
+ * 24 (com'è sempre stata, anche in italiano), «8:30 AM» dove si contano fino a 12 (en-US). Prima era sempre «8:30».
+ */
+internal fun fluidNotifyDigestTime(minutes: Int, locale: Locale): String {
+  val hour = Math.floorMod(minutes / 60, 24)
+  val minute = Math.floorMod(minutes, 60)
+  val pattern: String? = AndroidDateFormat.getBestDateTimePattern(locale, "jmm")
+  if (pattern == null || pattern.none { it == 'h' || it == 'K' }) return String.format(locale, "%d:%02d", hour, minute)
+  return LocalTime.of(hour, minute).format(DateTimeFormatter.ofPattern(pattern, locale))
+}
+
 /** Il ritardo di un promemoria arrivato, in parole. */
 internal fun fluidNotifyDelay(delivery: FluidReminderDelivery, labels: FluidNotifyPageLabels): String {
   val minutes = delivery.delayMillis / 60_000L
@@ -442,15 +469,18 @@ internal fun fluidNotifyDelay(delivery: FluidReminderDelivery, labels: FluidNoti
  * «Cosa succederà» (F8.19, `promemoria-affidabili`): i promemoria in programma, dal più vicino, con l'ora e se arriverà
  * al minuto; sotto, quelli arrivati, con il ritardo vero e il perché. Un promemoria si toglie col menu della riga (e con
  * l'azione di TalkBack «Togli»).
+ *
+ * Di serie (F8.53) [labels] e [locale] seguono la lingua del telefono ([fluidFormatLocale]): le date dentro le frasi sono
+ * nella lingua delle parole («oggi alle 20:00», «today at 8:00 PM»).
  */
 @Composable
 fun FluidUpcomingRemindersPage(
   center: FluidNotifyCenter,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  labels: FluidNotifyPageLabels = FluidNotifyPageLabels(),
+  labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
   zone: ZoneId = ZoneId.systemDefault(),
-  locale: Locale = Locale.getDefault(),
+  locale: Locale = fluidFormatLocale(),
   now: () -> Long = System::currentTimeMillis,
 ) {
   RefreshOnResume(center)
@@ -544,7 +574,7 @@ fun FluidNotificationHealthPage(
   center: FluidNotifyCenter,
   onBack: (() -> Unit)?,
   modifier: Modifier = Modifier,
-  labels: FluidNotifyPageLabels = FluidNotifyPageLabels(),
+  labels: FluidNotifyPageLabels = FluidNotifyPageLabels.of(fluidLanguage()),
 ) {
   RefreshOnResume(center)
   val health by center.health.collectAsStateWithLifecycle()

@@ -262,7 +262,8 @@ class FluidMonogramTest {
   @Test
   fun `stack description names the visible people and says the rest in the app's words`() {
     val names = listOf("Anna", "Bruno", "Carla", "Dario", "Elena", "Fabio")
-    assertEquals("Anna, Bruno, Carla e altri 3", fluidAvatarStackDescription(names))
+    // F8.53: di serie le parole della lingua della JVM; qui le italiane, esplicite.
+    assertEquals("Anna, Bruno, Carla e altri 3", fluidAvatarStackDescription(names, labels = FluidLabels()))
     assertEquals("Anna, Bruno", fluidAvatarStackDescription(names.take(2)))
     assertEquals(
       "Anna, Bruno, Carla and 3 more",

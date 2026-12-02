@@ -38,7 +38,8 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowBroadcastPendingResult
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [34], qualifiers = "it")
 class FluidNotifyMuseATest {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

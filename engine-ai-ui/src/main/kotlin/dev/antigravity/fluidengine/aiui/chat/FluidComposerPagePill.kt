@@ -25,7 +25,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
 import dev.antigravity.fluidengine.ui.fluid.icons.Close
@@ -33,8 +36,11 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Description
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 
 /**
- * Le parole del chip «Questa pagina» (F9.1), con i default italiani e [english]. La pagina passa all'assistente, Aria
- * (F9.11: PampAI è l'app, Aria l'assistente).
+ * Le parole del chip «Questa pagina» (F9.1). La pagina passa all'assistente, Aria (F9.11: PampAI è l'app, Aria
+ * l'assistente).
+ *
+ * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
+ * gli altri casi ([of]). `FluidPageContextStrings()` resta l'italiano, [english] l'inglese.
  *
  * @param description per TalkBack, col titolo della pagina in `%1$s`.
  */
@@ -50,6 +56,12 @@ data class FluidPageContextStrings(
   val add: String = "Aggiungi la pagina",
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidPageContextStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidPageContextStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidPageContextStrings = ByLanguage.of(language)
+
     fun english(): FluidPageContextStrings = FluidPageContextStrings(
       label = "This page",
       addLabel = "Add this page",
@@ -86,7 +98,7 @@ fun FluidComposerPagePill(
   onIncludedChange: (Boolean) -> Unit,
   onShowContents: () -> Unit,
   modifier: Modifier = Modifier,
-  strings: FluidPageContextStrings = FluidPageContextStrings(),
+  strings: FluidPageContextStrings = FluidPageContextStrings.of(fluidLanguage()),
 ) {
   val height = LocalComposerPillHeight.current
   val large = height > ComposerPillHeightBefore

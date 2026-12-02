@@ -81,9 +81,10 @@ import java.time.Duration
  *   fotogrammi della salita (la nascita di F8.27b resta com'era).
  * - **Opus 10** · Un documento di una pagina non ha la capsula «1 di 1» (scelta di Alessio: sparisce); con più pagine c'è.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R5c1ViewerSheetTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

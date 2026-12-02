@@ -74,9 +74,10 @@ import org.robolectric.annotation.GraphicsMode
  * coi tempi del lettore del Tab S9 (`thumbnailDelayMillisForTesting` 266 ms): una decisione che nasce senza misura ci resta
  * per ~16 fotogrammi, come sul tablet. La misura dei pixel si rifà sul tablet.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w411dp-h891dp-xhdpi")
 class R6c3cDunaFlashTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   private lateinit var nav: NavHostController

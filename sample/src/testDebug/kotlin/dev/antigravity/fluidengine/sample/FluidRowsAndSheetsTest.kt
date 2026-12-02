@@ -96,9 +96,10 @@ private class RowsHaptics : FluidHaptics {
  * che una riga di scelta sia un radio per TalkBack, che l'avviso con un campo si apra sul campo e
  * confermi con la tastiera, e che i tasti di un foglio restino in vista sotto un corpo troppo lungo.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h640dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h640dp-xhdpi")
 class FluidRowsAndSheetsTest {
 
   @get:Rule

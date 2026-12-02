@@ -22,8 +22,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
-/** Le parole di «Leggi testo», in italiano di serie. */
+/**
+ * Le parole di «Leggi testo». Di serie (F8.53) quelle della lingua del telefono ([FluidLiveText.strings]):
+ * `FluidLiveTextStrings()` è l'italiano, [english] l'inglese, [of] quelle di una lingua.
+ */
 @Immutable
 data class FluidLiveTextStrings(
   val liveText: String = "Leggi testo",
@@ -44,10 +49,17 @@ data class FluidLiveTextStrings(
   val selection: (String) -> String = { text -> "Selezionato: $text" },
 ) {
   companion object {
+    private val ByLanguage = FluidLanguageWords({ FluidLiveTextStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidLiveTextStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidLiveTextStrings = ByLanguage.of(language)
+
     /**
-     * F8.49 (E-34) · Le stesse parole in inglese, da dare all'avvio:
-     * `FluidLiveText.strings = FluidLiveTextStrings.english()`. Il modello che legge resta quello italiano
-     * (`tessdata_fast ita`): cambiare le parole non cambia la lingua che si riconosce.
+     * F8.49 (E-34) · Le stesse parole in inglese. Dalla F8.53 non serve più darle all'avvio
+     * (`FluidLiveText.strings = FluidLiveTextStrings.english()`): su un telefono che non è in italiano sono già queste; la
+     * riga resta valida. Il modello che legge resta quello italiano (`tessdata_fast ita`): cambiare le parole non cambia
+     * la lingua che si riconosce.
      */
     fun english(): FluidLiveTextStrings = FluidLiveTextStrings(
       liveText = "Live Text",
@@ -80,9 +92,19 @@ object FluidLiveText {
   @Volatile
   var recognizer: (Context) -> FluidTextRecognizer = { FluidTesseractRecognizer(it) }
 
-  /** Le parole. */
+  /**
+   * Le parole. Di serie (F8.53) seguono la lingua: quelle di [FluidLanguage.current] fuori da una composizione, quelle della
+   * composizione nei componenti ([stringsFor]). Quelle date dall'app (`FluidLiveText.strings = …`) vincono sempre.
+   */
+  var strings: FluidLiveTextStrings
+    get() = explicitStrings ?: FluidLiveTextStrings.of(FluidLanguage.current)
+    set(value) { explicitStrings = value }
+
   @Volatile
-  var strings: FluidLiveTextStrings = FluidLiveTextStrings()
+  private var explicitStrings: FluidLiveTextStrings? = null
+
+  /** F8.53 · Le parole per una lingua: quelle date dall'app, se ci sono, altrimenti quelle della lingua. */
+  internal fun stringsFor(language: FluidLanguage): FluidLiveTextStrings = explicitStrings ?: FluidLiveTextStrings.of(language)
 
   /** L'ultimo errore di una lettura (la foto che non si apre, il riconoscimento che manca), per i log dell'app. */
   @Volatile

@@ -16,12 +16,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * R3 (review `sol-ai`, n. 5, 12 e 13) · Gli IPv6 compressi non entrano nello ZIP; lo screenshot di lavoro se ne va con
  * la bozza; con «L'app e il telefono» spento i dati dell'app (versione, pacchetto, build, engine) non sono in nessun file.
  */
 @RunWith(RobolectricTestRunner::class)
+// F8.53: le parole di serie seguono la lingua; queste prove leggono quelle italiane.
+@Config(qualifiers = "it")
 class FluidFeedbackR3Test {
   private val context: Context = ApplicationProvider.getApplicationContext()
   private val config = FluidFeedbackConfig("Pampa Notes")

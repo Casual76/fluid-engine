@@ -48,8 +48,9 @@ import org.robolectric.annotation.Config
  * fondevano, e il secondo non tornava più) né scavalcarlo (la scelta saltava nell'altra riga). Il centro finto mette in
  * ordine e toglie i doppioni come quello vero (`FluidNotifyCenterImpl.setDigest`).
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class R5C5DigestTimesUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

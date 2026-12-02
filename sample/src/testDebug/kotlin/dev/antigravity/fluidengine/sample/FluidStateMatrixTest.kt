@@ -65,9 +65,10 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Lo schermo e' alto (800 dp) come in `FluidBetaGalleryTest`: la barra flottante in basso ha bisogno di posto.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(qualifiers = "w360dp-h800dp-xhdpi")
+@Config(qualifiers = "it-w360dp-h800dp-xhdpi")
 class FluidStateMatrixTest {
 
   @get:Rule

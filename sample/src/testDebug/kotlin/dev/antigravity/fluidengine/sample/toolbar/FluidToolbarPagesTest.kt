@@ -62,9 +62,10 @@ import org.robolectric.annotation.GraphicsMode
  * pagina, che all'annullo non succede niente e che alla conferma la barra passa alla pagina sotto; e che due pagine con
  * le `actions` di sempre non hanno il contenitore del modello. Non prova come si vede: i viaggi si guardano sul tablet.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class FluidToolbarPagesTest {
   @Test fun ilCampioneUniformeRichiedeIlProprioExtra() {
     assertFalse(ToolbarPagesLaunch.parse { null }.uniform)

@@ -69,9 +69,10 @@ import org.robolectric.annotation.GraphicsMode
  * (la sezione di PampAI finto esce da sotto), e «non autorizzata» non ha «Riprova». Le catture (vetro di ripiego,
  * `Balanced`: col materiale `Liquid` Robolectric non compila le lastre) finiscono in `sample/build/f9p1d-pixels/`.
  */
+// F8.53: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F9p1AssistUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

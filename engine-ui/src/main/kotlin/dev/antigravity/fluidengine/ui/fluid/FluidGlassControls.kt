@@ -43,6 +43,8 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -964,6 +966,14 @@ internal fun FluidGlassIconButtonCore(
   /** Lo stile (F6.4). Di serie il vetro dei tasti: l'ancora di un menu della barra non segue lo stile d'ambiente. */
   style: FluidGlassButtonStyle = FluidGlassButtonStyle.Glass,
   lensWidth: Dp = lens,
+  /**
+   * F8.48 (M-56, Pampa Mail) · Il nome del tasto per l'accessibilità, **sul nodo che si tocca**. Con un nome il tasto è
+   * una foglia: il suo contenuto esce dall'albero dell'accessibilità e il nome è suo. Serve perché Compose 1.10 non
+   * scrive la `contentDescription` di un nodo che unisce i figli e ne ha (un cliccabile col suo glifo dentro): il nome
+   * stava sul glifo e `agent-device` mostrava un pulsante senza nome accanto a un'etichetta che non si tocca. Null: il
+   * contenuto dice il nome, come prima.
+   */
+  accessibleName: String? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
   // F2.3: il contenuto del tasto segue l'inchiostro del lato del vetro, e solo cosi' il vetro gira con lo sfondo. Sul
@@ -1000,7 +1010,9 @@ internal fun FluidGlassIconButtonCore(
         pressState = if (look.glassless) null else press,
         longClickHaptic = longClickHaptic,
         grip = grip,
-      ),
+      )
+      // Dopo il click nella catena: il nodo resta cliccabile col suo ruolo, e i figli escono dall'albero (vedi sopra).
+      .then(if (accessibleName != null) Modifier.clearAndSetSemantics { contentDescription = accessibleName } else Modifier),
     content = {
       val lensChain = Modifier.size(lensWidth, lens)
         .then(if (onLensPlaced != null) Modifier.onGloballyPositioned(onLensPlaced) else Modifier)

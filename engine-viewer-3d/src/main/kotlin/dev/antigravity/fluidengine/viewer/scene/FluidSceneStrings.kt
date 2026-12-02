@@ -1,11 +1,13 @@
 package dev.antigravity.fluidengine.viewer.scene
 
 import androidx.compose.runtime.Immutable
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 
 /**
  * F8.52 · Le parole della famiglia dei modelli 3D: il pannello info, i comandi della barra e di «•••», la pagina del
- * modello e le frasi degli errori (anche di [openFluidSceneModel] e di [FluidSceneModel.load]). Di serie in italiano.
- * La famiglia si trova da sola (`META-INF/services`): un'app che traduce le cambia una volta all'avvio:
+ * modello e le frasi degli errori (anche di [openFluidSceneModel] e di [FluidSceneModel.load]). Di serie (F8.53) nella lingua del telefono, italiano o inglese.
+ * La famiglia si trova da sola (`META-INF/services`): un'app con parole sue le cambia una volta all'avvio:
  *
  * ```kotlin
  * FluidSceneStrings.current = FluidSceneStrings.english()
@@ -40,12 +42,28 @@ data class FluidSceneStrings(
   val errors: FluidSceneErrorStrings = FluidSceneErrorStrings(),
 ) {
   companion object {
-    /** Le parole in uso. Un'app che traduce le cambia all'avvio. */
-    @Volatile
+    /**
+     * Le parole in uso. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]): `FluidSceneStrings()` su un
+     * telefono italiano, [english] su tutti gli altri, e seguono un cambio di lingua. Un'app che le cambia all'avvio vince.
+     */
     @JvmStatic
-    var current: FluidSceneStrings = FluidSceneStrings()
+    var current: FluidSceneStrings
+      get() = explicit ?: of(FluidLanguage.current)
+      set(value) { explicit = value }
 
-    /** Le stesse parole in inglese: `FluidSceneStrings.current = FluidSceneStrings.english()` all'avvio. */
+    @Volatile
+    private var explicit: FluidSceneStrings? = null
+
+    private val ByLanguage = FluidLanguageWords({ FluidSceneStrings() }, { english() })
+
+    /** F8.53 · Le parole di una lingua: `FluidSceneStrings()` in italiano, [english] in inglese. */
+    @JvmStatic
+    fun of(language: FluidLanguage): FluidSceneStrings = ByLanguage.of(language)
+
+    /**
+     * Le stesse parole in inglese. Dalla F8.53 la riga all'avvio `FluidSceneStrings.current = FluidSceneStrings.english()` non serve
+     * più (su un telefono che non è in italiano sono già queste); resta valida.
+     */
     fun english(): FluidSceneStrings = FluidSceneStrings(
       format = "Format",
       triangles = "Triangles",

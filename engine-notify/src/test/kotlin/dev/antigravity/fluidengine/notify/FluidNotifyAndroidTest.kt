@@ -42,7 +42,8 @@ import org.robolectric.shadows.ShadowAlarmManager
  * 15 (sdk 34). Android 16 è in `FluidNotifyAndroid16Test` (vuole Java 21).
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+// F8.53 · Le parole di serie seguono la lingua del telefono: le prove controllano quelle italiane.
+@Config(sdk = [34], qualifiers = "it")
 class FluidNotifyAndroidTest {
   private lateinit var app: Application
   private lateinit var notify: FluidNotify

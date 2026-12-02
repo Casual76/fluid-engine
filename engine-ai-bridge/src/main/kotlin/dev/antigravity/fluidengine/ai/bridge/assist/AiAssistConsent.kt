@@ -129,9 +129,19 @@ class AiAssistConsent(private val host: AiAssistHost) {
        * testo va al servizio scelto in PampAI, con le sue regole, e cosa resta in PampAI.
        */
       val history: Boolean = false,
+      /**
+       * F8.64 (K-01): l'app detta con Aria (l'ambito `dictate`): la prima domanda dice anche che l'audio e le parole per la
+       * dettatura vanno al servizio scelto in PampAI, e distingue fra la cancellazione di PampAI (l'audio appena
+       * trascritto) e le regole di conservazione del servizio.
+       */
+      val dictation: Boolean = false,
     ) : Step {
       val question: String
         get() = when {
+          askApp && history && dictation -> "$appName vuole usare Aria. Il testo che le mandi, l'audio delle dettature e le " +
+            "parole che usi per dettare vanno al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può " +
+            "avere regole sue di conservazione. PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le " +
+            "chat di «Chiedi ad Aria», per continuarle lì; dettature, correzioni, traduzioni e il resto non restano. Consenti?"
           askApp && history -> "$appName vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, " +
             "con la tua chiave, e quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di " +
             "«Chiedi ad Aria», per continuarle lì; correzioni, traduzioni e il resto non restano. Consenti?"
@@ -180,7 +190,10 @@ class AiAssistConsent(private val host: AiAssistHost) {
     val askFile = withFile && file == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopeFile in entry.scopes
     val askPage = !askFile && withPage && page == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopePage in entry.scopes
     return if (askApp || askPage || askFile) {
-      Step.Ask(callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays, history = entry.requiresHistory)
+      Step.Ask(
+        callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays, history = entry.requiresHistory,
+        dictation = entry.requiresHistory && AiAssistPolicy.ScopeDictate in entry.scopes,
+      )
     } else {
       Step.Decided(app, page, file)
     }

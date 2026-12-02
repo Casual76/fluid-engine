@@ -186,7 +186,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ui/ui/page/FluidTabPages.kt`
 
-- `@Composable fun <K : Any> FluidTabPages(selected: K, modifier: Modifier = Modifier, keepAlive: (K) -> Boolean = { true }, step: (from: K, to: K) -> Int = { _, _ -> 0 }, content: @Composable (K) -> Unit)` — Le pagine delle schede di una tab bar, **tenute vive** (4.0): una pagina già visitata resta composta, col suo stato e le sue liste, e tornarci non la ricostruisce. Al tocco su una scheda la pagina nuova si costruisce **subito**, nascosta sotto quella di prima, e **si dissolve** mentre la bolla della tab bar si posa, come in iOS (M5c, Apple Music su iOS 26: la lente resta piena [FluidMotion.TabSwitchHoldMillis] dalla…
+- `@Composable fun <K : Any> FluidTabPages(selected: K, modifier: Modifier = Modifier, keepAlive: (K) -> Boolean = { true }, step: (from: K, to: K) -> Int = { _, _ -> 0 }, content: @Composable (K) -> Unit)` — Le pagine delle schede di una tab bar, **tenute vive** (4.0): una pagina già visitata resta composta, col suo stato e le sue liste, e tornarci non la ricostruisce. Quando [selected] cambia la pagina cambia **in un fotogramma**, come nella 3.x (F8.58): la tab bar la sceglie mentre la bolla si posa (`FluidMotion.TabPuckLeadMillis` dopo il tocco), e la pagina nuova si vede insieme al vetro della barra che la rifrange (l…
 
 ## `engine-ui/ui/page/FluidZoom.kt`
 

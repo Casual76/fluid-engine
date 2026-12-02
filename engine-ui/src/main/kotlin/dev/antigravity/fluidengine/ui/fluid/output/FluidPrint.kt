@@ -16,6 +16,8 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintJob
 import android.print.PrintManager
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.FluidLabels
 import dev.antigravity.fluidengine.ui.fluid.share.FluidImageSample
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import kotlinx.coroutines.CancellationException
@@ -74,20 +76,20 @@ object FluidPrint {
    * Stampa un'immagine (un'immagine da condividere, una foto) al centro del foglio, intera, coi margini del documento.
    * La bitmap resta del chiamante.
    */
-  fun printImage(context: Context, image: Bitmap, jobName: String = "Immagine"): PrintJob? {
+  fun printImage(context: Context, image: Bitmap, jobName: String = FluidLabels.of(FluidLanguage.of(context)).fileImage): PrintJob? {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return null
     return manager.print(jobName, FluidImagePrintAdapter(jobName) { image }, PrintAttributes.Builder().build())
   }
 
   /** Stampa l'immagine di [uri], letta alla misura che serve a un foglio a 300 dpi. */
-  fun printImage(context: Context, uri: Uri, jobName: String = "Immagine"): PrintJob? {
+  fun printImage(context: Context, uri: Uri, jobName: String = FluidLabels.of(FluidLanguage.of(context)).fileImage): PrintJob? {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return null
     val resolver = context.applicationContext.contentResolver
     return manager.print(jobName, FluidImagePrintAdapter(jobName) { fluidDecodeForPrint(resolver, uri) }, PrintAttributes.Builder().build())
   }
 
   /** Stampa un PDF gia' fatto (un `content://`): Android lo passa com'e' alla stampante. */
-  fun printPdf(context: Context, uri: Uri, jobName: String = "Documento"): PrintJob? {
+  fun printPdf(context: Context, uri: Uri, jobName: String = FluidLabels.of(FluidLanguage.of(context)).fileDocument): PrintJob? {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return null
     val resolver = context.applicationContext.contentResolver
     return manager.print(jobName, FluidPdfFilePrintAdapter(jobName) { out ->

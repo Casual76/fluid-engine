@@ -30,7 +30,7 @@ scattano, e dove.
 | mandare adesso (col sì) | `diagnostics.send()` (sospesa); di serie parte da sola al massimo una volta al giorno |
 | tenere tutto sul telefono, senza servizio | `endpoint = null`: la rete non si apre mai |
 | scrivere un evento per «Segnala un problema» | `FluidLog.event("sync", "Sincronizzate 3 note")`, `.warn`, `.error` |
-| togliere i dati personali da un testo | `FluidPrivacyScrubber.scrub(testo)` |
+| togliere i dati personali da un testo | `FluidPrivacyScrubber.scrub(testo)` (dalla F8.69 sta in [`engine-foundation`](foundation.md), con lo stesso nome: anche senza questo modulo) |
 | segnare quanto dura un passaggio (solo debug e dev) | `FluidTrace.section(FluidTraceNames.Decode) { … }`, `FluidTrace.async(FluidTraceNames.OpenItem) { … }` |
 | un intervallo che comincia qui e finisce altrove | `val i = FluidTrace.begin(nome)` e `i.end()` |
 | i crediti | `fluidLicensesSection(licences = FluidEngineLicenses + FluidDiagnosticsLicenses)` |
@@ -207,8 +207,10 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
 `engine-diagnostics/src/main/kotlin/dev/antigravity/fluidengine/diagnostics/`: `FluidDiagnostics.kt` (il consenso,
 l'installazione, l'invio), `FluidDiagnosticsRecord.kt` (cosa c'è in un rapporto, `FluidCrash`), `FluidDiagnosticsQueue.kt`,
 `FluidCrashHandler.kt`, `FluidExitReasons.kt`, `FluidFrames.kt` (JankStats e `FluidDiagnosticsPage`),
-`FluidDiagnosticsUi.kt` (il foglio, le righe, la pagina), `FluidLog.kt` (il registro e `FluidPrivacyScrubber`),
+`FluidDiagnosticsUi.kt` (il foglio, le righe, la pagina), `FluidLog.kt` (il registro; il filtro `FluidPrivacyScrubber` sta in `engine-foundation` dalla F8.69),
 `FluidTrace.kt` (e i due `FluidTraceBackend` in `src/debug` e `src/release`), `testing/FluidDiagnosticsTesting.kt`.
 
 Installazione: `engine-install.ps1 -AppRoot . -Modules engine-diagnostics` (opt-in; porta `engine-ui` e
-`engine-foundation`). Nel `build.gradle` dell'app: `implementation project(':engine-diagnostics')`.
+`engine-foundation`). Nel `build.gradle` dell'app: `implementation project(':engine-diagnostics')`. **Facoltativo per
+`engine-feedback`** (F8.69, K-07.11): «Segnala un problema» non lo porta più dietro e funziona senza (niente arresti e niente
+registro nella segnalazione); un'app che vuole gli arresti lo chiede per nome. Vedi [feedback.md](feedback.md).

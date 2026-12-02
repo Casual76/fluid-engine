@@ -456,6 +456,47 @@ In `sample/src/testDebug/…/novita/`, Robolectric con la grafica vera:
 Il PDF vero (con `PdfDocument`, che Robolectric non ha) si rilegge sul dispositivo nella scena «La pagella in PDF»: le
 pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
 
+## Un'app che non condivide: togliere le dichiarazioni di `engine-ui` (F8.69, K-07.10)
+
+`engine-ui` mette nel manifest di **ogni** app che lo prende tre `<queries>` (le app che ricevono `SEND` e `SEND_MULTIPLE`, e
+quelle che aprono un `content://` con `VIEW`) e il provider delle uscite (`FluidShareFileProvider`, autorità
+`<applicationId>.fluid.share`). Servono al foglio Condividi, alla fila delle app Pampa e ad «Apri con…». Un'app che non condivide
+e non apre file (una **tastiera**, un servizio) non ne ha bisogno, e vedere più app del necessario è proprio ciò che una tastiera
+deve poter evitare. Le app di oggi **non cambiano**: senza una riga in più nel loro manifest, il manifest unito è quello di sempre.
+
+**La via: togliere dal manifest dell'app, con `tools:node="remove"`.** Due righe, nel manifest dell'app (o di un suo sapore):
+
+```xml
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+  <queries tools:node="remove" />
+
+  <application>
+    <provider android:name="dev.antigravity.fluidengine.ui.fluid.share.FluidShareFileProvider" tools:node="remove" />
+  </application>
+</manifest>
+```
+
+- `<queries tools:node="remove" />` toglie **tutte** le `<queries>` che i moduli portano (anche quelle di `engine-feedback`, le due
+  app di WhatsApp: una tastiera non le vuole). Resta tutto il resto: il permesso `VIBRATE` e il provider di avvio.
+- Chi vuole tenere le `<queries>` degli altri moduli toglie le tre intenzioni di `engine-ui` una per una (`<intent
+  tools:node="remove">` con la stessa `action` e gli stessi `data`): la variante `senzaDettaglio` di `tools/qa/app-leggera`.
+- **Cosa succede dopo.** Il foglio Condividi si apre, ma non trova altre app Pampa (resta «Altre app…», che è di Android);
+  «Apri con…» dice «Nessun'altra app»; `FluidShareFiles.stage` e il foglio rispondono «non leggibile» invece di partire,
+  perché senza provider non c'è l'Uri (`FileProvider` lancia `IllegalArgumentException`, che il foglio prende). Chiamare a mano
+  `FluidShareFiles.uriFor` (o `FluidShareImage`, `FluidPdf`) in un'app così lancia lo stesso errore: una tastiera non li chiama.
+- **La prova:** `tools/qa/app-leggera/verifica.ps1` fonde il manifest per tre varianti (`piena` = le app di oggi, `senza`,
+  `senzaDettaglio`) e controlla le tre cose: la piena ha ancora tutto; le altre non hanno più le `<queries>` di condivisione né il
+  provider, e tengono `VIBRATE` e il provider di avvio.
+
+**Perché questa via e non un'altra.** (1) *Un modulo a parte* per condivisione e apertura: spostare il manifest in un
+modulo nuovo obbligherebbe ogni app a includerlo (o a vedere `engine-ui` perdere le dichiarazioni): le app di oggi dovrebbero
+cambiare, e il codice del foglio resterebbe comunque in `engine-ui`. (2) *Un segnaposto del manifest*: i segnaposto sostituiscono
+il valore di un attributo, non decidono se un elemento (`<queries>`, `<provider>`) c'è; e uno non definito ferma il build di
+tutte le app di oggi. (3) `tools:node="remove"` è lo strumento del fusore dei manifest fatto per questo: nessuna riga cambia
+nell'engine, le app che non lo scrivono sono identiche a prima, e chi lo scrive vede nel manifest unito cosa è tolto.
+
 ## Dove guardare
 
 - `engine-ui/…/ui/fluid/share/`: `FluidShareItem.kt`, `FluidShareIntents.kt`, `FluidShareTargets.kt`, `FluidShareFiles.kt`,
@@ -463,5 +504,5 @@ pagine con `PdfRenderer` e, da Android 15, il testo della prima pagina.
   predefinita», F8.27), `FluidOpenWith.kt` (aprire in un'altra app senza la propria, F8.30).
 - `engine-ui/…/ui/fluid/output/`: `FluidOffscreen.kt` (la vista fuori dallo schermo), `FluidPrintPanel.kt`,
   `FluidShareImage.kt`, `FluidPdfDocument.kt`, `FluidPdf.kt`, `FluidPrint.kt`.
-- Il manifest di `engine-ui`: il `<queries>` e il provider delle uscite.
+- Il manifest di `engine-ui`: il `<queries>` e il provider delle uscite (e come toglierli: «Un'app che non condivide»).
 - La galleria: «Elementi nuovi», F8.10 (`sample/…/novita/F8p10Scenes.kt`).

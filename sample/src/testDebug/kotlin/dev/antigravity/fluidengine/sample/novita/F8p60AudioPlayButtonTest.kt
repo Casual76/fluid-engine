@@ -58,9 +58,10 @@ import org.robolectric.annotation.GraphicsMode
  * [FluidGlassProbeDiagnostics]), cioè una lettura che non è il pannello chiaro su cui il tasto sta: sulla base il tasto
  * la segue (il glifo diventa chiaro sul disco chiaro), con F8.60 resta del pannello.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w752dp-h1204dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w752dp-h1204dp-xhdpi")
 class F8p60AudioPlayButtonTest {
 
   @get:Rule

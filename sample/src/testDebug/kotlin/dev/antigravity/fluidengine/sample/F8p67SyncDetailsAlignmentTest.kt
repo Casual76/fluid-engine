@@ -48,9 +48,10 @@ import org.robolectric.annotation.GraphicsMode
  * dp sotto un titolo centrato e «Non aggiornate: …» a 20 dp, 16 dp prima del testo della scheda (a 36). Questa classe usa
  * solo API che c'erano già: compila sulla base e lì cade.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p67SyncDetailsAlignmentTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

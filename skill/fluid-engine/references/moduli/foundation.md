@@ -596,6 +596,8 @@ La parte visibile e' in [../componenti/prima-volta.md](../componenti/prima-volta
 - `.../AppUpdate.kt` — `AppUpdater`, `UpdateChannel`, `AvailableAppUpdate`, `AppUpdateInstallState`, `AppUpdateErrorKind`.
 - `.../SyncStatus.kt` — `SyncStatus`, `SyncState`.
 - `.../FluidConditions.kt` — le condizioni, i lavori, la regola, i motivi e le loro parole, il posto solo (F8.20).
+- `.../diagnostics/FluidPrivacyScrubber.kt` — il filtro dei dati personali (F8.69, K-07.11): sta qui ma nel pacchetto
+  `dev.antigravity.fluidengine.diagnostics`, col nome di sempre; vedi «Il filtro dei dati personali» sotto.
 - `.../transfer/FluidTransfer.kt` — il modello dei trasferimenti (F8.20).
 - `.../FluidRecurrence.kt`, `.../FluidRecurrenceText.kt`, `.../FluidDates.kt` — la ricorrenza, la sua frase, gli intervalli di giorni (F8.8).
 - `templates/engine-manifest.json`, `manifest.json` (radice) — il modello e il manifest vero di Fluid Glass.
@@ -648,3 +650,16 @@ non costano niente. Sta qui perche' lo usano due moduli che non si conoscono: `e
 `engine-revisions` per segnare i passaggi diversi. Per testi lunghi si chiama fuori dal thread principale. Il tetto limita il
 conto di Myers (circa 4 MB al peggio), non i pezzi: per due testi di qualche megabyte pezzi, mappa e corrispondenze sono
 decine di megabyte (R2), da poter dare o da tagliare prima.
+
+## Il filtro dei dati personali: `FluidPrivacyScrubber` (F8.24, qui dalla F8.69)
+
+`FluidPrivacyScrubber.scrub(testo)` toglie da un testo quello che non deve uscire dal telefono (mail, telefoni, IBAN, carte col
+controllo di Luhn, codici fiscali, indirizzi IP, chiavi e token, identificativi, percorsi e file) e mette al posto di ogni dato un
+segno fra «»: «[email]», «[telefono]», «[chiave]». Non può trovare un nome o il testo di una nota: quelli non si scrivono nel
+registro.
+
+**Perché sta in `engine-foundation` (F8.69, K-07.11).** Prima stava in `engine-diagnostics`, che può mandare dati in rete; ma
+«Segnala un problema» (`engine-feedback`) ne ha bisogno **sempre**, per la frase che l'utente scrive, anche in un'app che non
+porta la diagnostica (una tastiera). Il pacchetto e il nome per intero sono rimasti
+`dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber`: chi lo importava compila e gira com'era, e `engine-diagnostics`
+lo ha ancora (ci arriva da `engine-foundation`). Il registro circolare `FluidLog` resta in [`engine-diagnostics`](diagnostics.md).

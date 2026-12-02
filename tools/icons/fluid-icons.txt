@@ -200,3 +200,10 @@ flashlight_off                # F8.17: la torcia spenta sulla fotocamera dello s
 restore_from_trash            # F8.36: l'operazione «Ripristina» dei trasferimenti (E-14 di Pampa Archive)
 publish                       # F8.36: l'operazione «Pubblica» dei trasferimenti (E-14 di Pampa Archive)
 content_cut                   # F8.36: l'operazione «Taglia» (audio e video) dei trasferimenti (E-14 di Pampa Archive)
+
+## Le icone di una tastiera (F8.69, K-07.12 della Fluid Keyboard): le forme piene servono al tasto premuto e al blocco maiuscole
+backspace pieno               # F8.69: il tasto «Cancella» di una tastiera
+keyboard pieno                # F8.69: «Tastiera», nelle impostazioni e nel selettore della tastiera
+keyboard_return pieno         # F8.69: il tasto «Invio» di una tastiera
+shift pieno                   # F8.69: il tasto «Maiuscole»; piena quando e' attivo
+shift_lock pieno              # F8.69: il blocco maiuscole (due tocchi sul tasto Maiuscole)

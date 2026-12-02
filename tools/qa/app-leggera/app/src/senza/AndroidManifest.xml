@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+  <!--
+    K-07.10 · La via consigliata per un'app che non condivide e non apre file (una tastiera): due righe, e il manifest unito
+    non ha piu' ne' le `<queries>` di condivisione e apertura di engine-ui, ne' il suo FileProvider. Le app di oggi non
+    scrivono niente di tutto questo e restano com'erano.
+  -->
+  <queries tools:node="remove" />
+
+  <application>
+    <provider android:name="dev.antigravity.fluidengine.ui.fluid.share.FluidShareFileProvider" tools:node="remove" />
+  </application>
+</manifest>

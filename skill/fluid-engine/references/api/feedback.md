@@ -13,7 +13,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class FluidFeedbackInfo(val appName: String, val appId: String, val appVersion: String, val versionCode: Long, val buildType: String, val engineVersion: String, val device: String, val android: String, val language: String, val screen: String, val appearance: String, val experiments: List<String>, val crashes: List<String>, val log: List<String>, val createdAtMillis: Long)` — Le informazioni che una segnalazione può allegare, raccolte quando il foglio si apre ([collect]). Niente di nascosto: il foglio le mostra tutte, e parte solo ciò che l'utente lascia acceso.
   - `fun deviceRows(labels: FluidFeedbackLabels): List<Pair<String, String>>` — Le righe «etichetta — valore» dell'app e del telefono, nell'ordine in cui si leggono.
   - `companion object`
-    - `fun collect(context: Context, config: FluidFeedbackConfig, lab: FluidLab? = null, diagnostics: FluidDiagnostics? = FluidDiagnostics.get(), now: Long = System.currentTimeMillis(), locale: Locale = Locale.getDefault()): FluidFeedbackInfo` — Raccoglie le informazioni adesso. Legge la coda della diagnostica (se c'è): da un filo in sottofondo. Il registro esce già coi dati personali tolti ([FluidLog.export]); i crash portano solo il tipo e il primo passaggio del codice dell'app.
+    - `fun collect(context: Context, config: FluidFeedbackConfig, lab: FluidLab? = null, diagnostics: FluidFeedbackDiagnostics? = feedbackDefaultDiagnostics(), now: Long = System.currentTimeMillis(), locale: Locale = Locale.getDefault()): FluidFeedbackInfo` — Raccoglie le informazioni adesso. Legge la coda della diagnostica (se c'è): da un filo in sottofondo. Il registro esce già coi dati personali tolti (`FluidLog.export`); i crash portano solo il tipo e il primo passaggio del codice dell'app.
 - `object FluidFeedbackText` — Il testo di una segnalazione (F8.24): lo stesso per il file e per la issue, così quello che si vede nel foglio è quello che parte. Le sezioni spente non ci sono.
   - `const val MaxIssueUrlLength: Int` — La lunghezza massima dell'indirizzo della issue: GitHub rifiuta gli indirizzi troppo lunghi (a occhio, 8 kB).
   - `fun title(draft: FluidFeedbackDraft, info: FluidFeedbackInfo, labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current)): String` — Il titolo della issue: la prima riga della frase, al massimo 80 caratteri, dopo l'app e la versione (R3: la versione solo con «L'app e il telefono» acceso).
@@ -50,6 +50,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun of(language: FluidLanguage): FluidFeedbackLabels` — F8.53 · Le parole di una lingua: `FluidFeedbackLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono.
     - `fun english(): FluidFeedbackLabels` — Le stesse parole in inglese.
 
+## `engine-feedback/feedback/FluidFeedbackModules.kt`
+
+- `object FluidFeedbackModules` — Quali moduli facoltativi ci sono nel build di questa app (F8.69, K-07.11 della Fluid Keyboard).
+  - `val hasDiagnostics: Boolean get()` — Vero se `engine-diagnostics` è nel build: la segnalazione porta gli ultimi arresti e il registro circolare (se l'utente li lascia). Falso: non li ha, e `FluidFeedbackInfo.collect` li lascia vuoti.
+  - `val hasInk: Boolean get()` — Vero se `engine-ink` è nel build: lo screenshot si segna col dito prima di allegarlo. Falso: entra com'è, senza il tasto «Segna».
+
 ## `engine-feedback/feedback/FluidFeedbackUi.kt`
 
 - `object FluidFeedbackTags` — I tag dei test di «Segnala un problema».
@@ -71,7 +77,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val PreviewToggle`
   - `const val Credit`
   - `fun include(part: String): String` — L'interruttore di una parte («screenshot», «telefono», «prove», «arresti», «eventi»).
-- `class FluidFeedbackState internal constructor(val config: FluidFeedbackConfig, internal val lab: FluidLab?, internal val diagnostics: FluidDiagnostics?, private val cacheDir: File)` — Lo stato di «Segnala un problema» di un'app (F8.24): la frase, lo screenshot e cosa allegare restano anche se il foglio si chiude, finché la segnalazione non parte. Si ottiene con [rememberFluidFeedbackState] e si passa a [FluidFeedbackHost]; [open] apre il foglio da qualunque punto (la riga [FluidFeedbackRow], il Laboratorio).
+- `class FluidFeedbackState internal constructor(val config: FluidFeedbackConfig, internal val lab: FluidLab?, internal val diagnostics: FluidFeedbackDiagnostics?, private val cacheDir: File)` — Lo stato di «Segnala un problema» di un'app (F8.24): la frase, lo screenshot e cosa allegare restano anche se il foglio si chiude, finché la segnalazione non parte. Si ottiene con [rememberFluidFeedbackState] e si passa a [FluidFeedbackHost]; [open] apre il foglio da qualunque punto (la riga [FluidFeedbackRow], il Laboratorio).
   - `var draft by mutableStateOf(FluidFeedbackDraft())` — Quello che l'utente sta scrivendo.
   - `var info by mutableStateOf<FluidFeedbackInfo?>(null)` — Le informazioni raccolte all'apertura del foglio, o nulla finché non sono pronte.
   - `val isOpen: Boolean get()` — Vero se il foglio, la capsula o la segnatura sono aperti.
@@ -80,6 +86,6 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun update(transform: (FluidFeedbackDraft) -> FluidFeedbackDraft)` — Cambia la bozza. Se cambia lo screenshot, si cancella solo la vecchia copia nella cartella di lavoro.
   - `fun discard()` — Dimentica la bozza: dopo l'invio, o quando l'utente la butta. R3 · Con lei se ne va lo screenshot di lavoro, se è della cartella di lavoro ([FluidFeedbackFile.workDir]; un file dell'app messo nella bozza da lei resta): lo ZIP e la copia in Download, se c'erano, sono già fatti.
 - `val LocalFluidFeedback` — La segnalazione della pagina, se l'app ha un [FluidFeedbackHost] sopra: `LocalFluidFeedback.current?.open()`.
-- `@Composable fun rememberFluidFeedbackState(config: FluidFeedbackConfig, lab: FluidLab? = null, diagnostics: FluidDiagnostics? = FluidDiagnostics.get()): FluidFeedbackState` — Lo stato di «Segnala un problema» ([FluidFeedbackState]). [lab] aggiunge le funzioni in prova accese; [diagnostics] gli ultimi arresti della coda (di serie quella installata nel processo).
+- `@Composable fun rememberFluidFeedbackState(config: FluidFeedbackConfig, lab: FluidLab? = null, diagnostics: FluidFeedbackDiagnostics? = feedbackDefaultDiagnostics()): FluidFeedbackState` — Lo stato di «Segnala un problema» ([FluidFeedbackState]). [lab] aggiunge le funzioni in prova accese; [diagnostics] gli ultimi arresti della coda (di serie quella installata nel processo).
 - `@Composable fun FluidFeedbackHost(state: FluidFeedbackState, modifier: Modifier = Modifier, labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()), content: @Composable () -> Unit)` — L'ospite di «Segnala un problema» (F8.24): si mette **una volta**, attorno al contenuto dell'app (dentro `FluidTheme`, attorno al `FluidNavHost`), perché la capsula della cattura deve restare sopra mentre l'utente cambia pagina. Porta il foglio, la capsula, la segnatura dello screenshot e il foglio Condividi; fornisce [LocalFluidFeedback].
 - `@Composable fun FluidFeedbackRow(modifier: Modifier = Modifier, state: FluidFeedbackState? = LocalFluidFeedback.current, labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()))` — La riga «Segnala un problema» per la pagina «Informazioni» (in un `FluidListGroup`). Apre il foglio di [state], o di [LocalFluidFeedback] se non lo si passa.

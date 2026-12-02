@@ -4,13 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -38,6 +34,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBar
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarInlineBehavior
 import dev.antigravity.fluidengine.ui.fluid.FluidTabBarPuckDriver
+import dev.antigravity.fluidengine.ui.fluid.fluidTopChromeInset
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidTabBarPuckDriver
@@ -159,8 +156,11 @@ fun FluidSegmentedPager(
     snapshotFlow { pager.isScrollInProgress }.collect { moving -> if (!moving) state.userDriven = false }
   }
   val driver = state.driver
-  // La capsula sta sotto la barra di stato: il margine delle pagine la conta.
-  val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+  // La capsula sta sotto la barra di stato: il margine delle pagine la conta. F8.62 (secondo giro, lo stesso difetto di
+  // E-47): la barra di stato e la fascia della tab bar in alto, come la riga della barra di una `FluidScreen`. Prima la
+  // capsula usava `statusBarsPadding()`, che dentro `FluidAdaptiveNavigation` (la barra di stato consumata per la sua
+  // colonna, la pagina rimessa a finestra intera) valeva zero: la capsula saliva sotto l'ora, e le pagine no.
+  val statusTop = fluidTopChromeInset()
   driver.position = { pager.currentPage + pager.currentPageOffsetFraction }
   driver.active = { state.userDriven }
 
@@ -179,7 +179,7 @@ fun FluidSegmentedPager(
         Modifier
           .align(Alignment.TopCenter)
           .fillMaxWidth()
-          .statusBarsPadding()
+          .padding(top = statusTop)
           .padding(
             horizontal = FluidFloatingTabBarDefaults.HorizontalMargin,
             vertical = FluidSegmentedPagerDefaults.TopMargin,

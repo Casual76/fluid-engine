@@ -29,6 +29,9 @@ enum class FluidJumpDirection { Up, Down }
  * - **Vetro**: e' un [FluidGlassButton] compatto (bersaglio di 48 dp, la pressione e l'aptica dei tasti). Si mette
  *   nell'`overlay` di [FluidScreen], che gli passa il fondale; di serie campiona il canvas se c'e', altrimenti la
  *   chrome in scope.
+ * - **Dove**: la posizione la da' l'app col [modifier]. L'`overlay` sta sotto la barra e sotto il suo velo: in alto la
+ *   pillola va da [FluidScreenDefaults.topOverlayInset] in giu' (F8.62, M-78 di Pampa Mail), non subito sotto la barra
+ *   di stato, dove resterebbe coperta (invisibile, ma toccabile).
  * - **Entra per offset e alfa, mai per scala**: un layer scalato sopra un vetro rifrange cio' che non c'e' piu'
  *   (`regole.md`, «Un ingresso non scala un vetro»). Col movimento ridotto compare e sparisce e basta.
  * - **TalkBack** la annuncia senza interrompere (`liveRegion` educata): quando compare e quando l'etichetta cambia

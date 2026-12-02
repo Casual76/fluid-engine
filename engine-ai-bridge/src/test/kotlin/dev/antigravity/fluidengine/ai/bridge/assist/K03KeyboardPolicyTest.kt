@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
@@ -90,7 +91,7 @@ class K03KeyboardPolicyTest {
         "vanno al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può avere regole sue di " +
         "conservazione. PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le chat di «Chiedi ad " +
         "Aria», per continuarle lì; dettature, correzioni, traduzioni e il resto non restano. Consenti?",
-      ask.question,
+      ask.question(FluidLanguage.Italian),
     )
     // La prima domanda prima del sì: consent_required, e niente parte.
     val json: JsonObject = v5Json(none(AiAssistTask.proofread("testo")))

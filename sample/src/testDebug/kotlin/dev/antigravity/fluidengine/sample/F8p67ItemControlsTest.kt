@@ -78,9 +78,10 @@ import org.robolectric.annotation.GraphicsMode
  *   Sulla base registrava solo sotto il dito sull'ancora, e il bersaglio della barra sta sopra: la card era vuota (il
  *   cerchio bianco visto da Mail).
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p67ItemControlsTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

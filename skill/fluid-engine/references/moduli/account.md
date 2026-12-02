@@ -15,7 +15,8 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | ho bisogno di… | uso |
 |---|---|
 | sapere se c'e' l'account e chi e' | `PampaAccount.state(context)` (`StateFlow<AccountState>`: `NoStore`, `StoreTooOld`, `SignedOut`, `SignedIn`) |
-| la riga «Account Pampa» nelle impostazioni | [account-ui](account-ui.md), `PampaAccountRow(onDownloadStore = …)` |
+| la riga «Account Pampa» nelle impostazioni | [account-ui](account-ui.md), `PampaAccountRow()` |
+| la stessa riga come voce del menu dell'avatar | [account-ui](account-ui.md), `rememberPampaAccountMenuAction()` |
 | un token per il mio servizio (Notes, `sync`) | `PampaAccount.token(context, "notes", setOf("notes.sync"))` → `TokenResult` (15 minuti, solo in memoria) |
 | le chiavi per `engine-sync` o per il backup | `PampaAccount.appKey(context, KeyPurpose.APP)` / `KeyPurpose.BACKUP` → `AppKeyResult.Ok(current, keys)` |
 | cifrare una riga sincronizzata | `PampaRecordCipher(accountId, pacchetto).seal(key, epoca, raccolta, id, versione, byte)` e `open(…)` |
@@ -28,6 +29,7 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 | chiedere i luoghi la prima volta | `PampaAccount.placesAccess(context)` (`NOT_ASKED`?) e `placesRequestIntent(context)` con `startActivityForResult` |
 | l'icona che segue la famiglia d'icone comune | un `<activity-alias>` per famiglia col meta-data `dev.pampa.account.ICON_SET` (sotto) |
 | aprire lo Store sulla pagina giusta | `PampaAccount.storeIntent(context, AccountSections.SIGN_IN)` |
+| dove si scarica lo Store quando non c'e' (F8.71) | `PampaStoreLinks.DOWNLOAD_PAGE`, `PampaStoreLinks.downloadPageIntent()`; la fila coi ripieghi `PampaStoreLinks.intents(context, storeIntent)` e `PampaStoreLinks.open(context, intents)` |
 | cancellare le copie dopo un'uscita da remoto | `PampaAccount.onWiped(context) { … }` |
 | le primitive (HKDF, HMAC, AES-256-GCM) | `PampaCrypto`, con le etichette del contratto in `PampaLabels` |
 | la fila delle persone (F10.6) | `PampaPeople.row(context)` → `List<PeopleRowEntry>`: «I tuoi dispositivi», poi persone e gruppi; vuota senza Store o senza contatti (P1) |
@@ -64,11 +66,34 @@ Store tiene il protocollo `1` per sempre; le novita' arrivano come capacita' (`p
 **Gli avvisi.** Lo Store manda a ogni app Pampa un broadcast esplicito `dev.pampa.account.CHANGED` con solo `what`
 (`state`, `appearance`, `grants`, `places`, `keys`, `wiped`). L'app **non si fida del contenuto**: rilegge dal provider.
 `wiped` (uscita da remoto) chiama i lavori di `onWiped` solo se lo Store conferma: nessuno dentro e un'uscita da remoto
-piu' nuova dell'ultima gestita. Un broadcast falso costa una lettura in piu'. L'uscita si segna «gestita» solo **dopo**
+piu' nuova dell'ultima gestita. Un broadcast falso costa al piu' una lettura (sotto, «Il ricevitore aperto»). L'uscita si segna «gestita» solo **dopo**
 che tutti i lavori sono finiti senza errori (R2): se l'app muore a metà o un lavoro lancia, la prima lettura dallo Store
 (`refresh`, all'avvio e a ogni avviso) li rifà tutti; sono cancellazioni, rifarle non fa danni. Una risposta dello
 Store di forma inattesa dà l'esito «non disponibile» (`AppKeyResult.NoStore`, `TokenResult.Unavailable`,
 `PlacesResult.NoStore`), mai un crash.
+
+**Il ricevitore aperto** (4.0, F8.72, K-09.4 della Fluid Keyboard). `PampaAccountChangedReceiver` è esportato senza
+permesso: lo Store installato (`com.pampa.store`) manda l'avviso così, senza permessi e senza dire chi è, e un permesso
+sul ricevitore lo zittirebbe. Quindi chiunque può mandarlo (e svegliare il processo dell'app), e l'engine limita quanto
+costa:
+- **al più una rilettura al secondo** dallo Store per gli avvisi (`AccountNoticeGate`): una raffica, vera o falsa, fa una
+  rilettura subito e una alla fine del secondo, coi `what` di tutti insieme. Nessun avviso si perde: ognuno è servito al
+  più un secondo dopo. Le chiamate dirette a `client.onChanged` (le prove, il corredo di `account-testing`) non passano
+  dal limite;
+- **il mittente, dove Android lo dice**: da Android 14, se chi manda condivide chi è
+  (`BroadcastOptions.setShareIdentityEnabled(true)`), un mittente che non è lo Store (uno dei pacchetti di
+  `StoreLocator.candidates()`, con la firma dell'app) è ignorato prima di toccare lo Store. Chi non lo dice passa dal
+  limite;
+- il cliente si crea fuori dal filo principale, non più nel `onReceive`.
+
+**Per la prossima versione dello Store** (non fatto: lo Store installato non cambia). (1) Mandare l'avviso con
+`setShareIdentityEnabled(true)` da Android 14: subito, senza toccare le app, l'engine lo riconosce. (2) Per non far
+svegliare l'app da nessun altro: un permesso di firma, per esempio `dev.pampa.account.permission.NOTIFY`, dichiarato
+nel manifest di `engine-account` (`protectionLevel="signature"`: le app Pampa hanno tutte la firma di `pampa.jks`) e
+chiesto dallo Store con `<uses-permission>`; lo Store nuovo lo tiene e lo annuncia fra le capacità di `negotiate`.
+Solo quando nessun telefono ha più lo Store di prima, l'engine mette `android:permission` sul ricevitore (o un secondo
+ricevitore col permesso, e il primo spento con `setComponentEnabledSetting` quando lo Store annuncia la capacità).
+Prima, quel permesso zittirebbe lo Store vecchio: per questo oggi non c'è.
 
 **Uscita letta all'avvio (M-68).** Se lo Store ha già segnalato un'uscita e i lavori di pulizia devono ancora
 essere registrati, il primo `onWiped` fa partire la conferma in sottofondo. I lavori registrati durante la pulizia
@@ -234,8 +259,8 @@ capacità: è un esito incerto, e si tiene quello che si sapeva (difetto trovato
 ## Usarlo in un'app
 
 ```kotlin
-// Le impostazioni
-PampaAccountRow(onDownloadStore = { openUri(STORE_RELEASE_PAGE) })
+// Le impostazioni: senza Store il tocco apre PampaStoreLinks.DOWNLOAD_PAGE (F8.71)
+PampaAccountRow()
 
 // Un token per Notes
 when (val t = PampaAccount.token(context, "notes", setOf("notes.sync"))) {
@@ -288,6 +313,10 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
   vero con gli alias trovati dal meta-data.
 - Due app finte che cambiano tema insieme col `FluidTheme` vero: `sample`, `F10p8SharedThemeTest`.
 - Il provider da capo a fondo col cliente vero sta nelle prove di [account-host](account-host.md).
+- F8.72 (K-09.3 e K-09.4): `AccountNoticeGateTest` (il limite col tempo finto: una raffica, avvisi distanti, il `what`
+  vuoto), `F8p72ChangedReceiverTest` (Robolectric: venti avvisi veri, due riletture dello Store; sulla base erano venti),
+  `F8p72ChangedSenderTest` (un mittente che non è lo Store non tocca lo Store), `F8p72SettingsStartupTest`,
+  `F8p72SettingsHintTest` e `F8p72AvvioMisuraTest` (vedi [storage](storage.md)).
 - `PampaChatsTest` (M-47): la porta della Chat che distingue l'esito incerto dallo Store assente, il permesso `g`, le
   due forme di «metodo sconosciuto», le ripetizioni, i biglietti solo dello Store, il conto dei byte di `Parcel`,
   `negotiate` con `unavailable`. Il corredo del contratto intero sta in [account-testing](account-testing.md).
@@ -295,7 +324,7 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
 ## File
 
 `engine-account/src/main/kotlin/dev/antigravity/fluidengine/account/`: `PampaAccount.kt` (la facciata, il ricevitore,
-la copia locale), `PampaAccountClient.kt`, `StoreLocator.kt`, `AccountProtocol.kt` (protocollo e tipi), `AccountChat.kt` (le capacità
+la copia locale), `AccountNotices.kt` (il limite degli avvisi, F8.72), `PampaAccountClient.kt`, `StoreLocator.kt`, `AccountProtocol.kt` (protocollo e tipi), `AccountChat.kt` (le capacità
 della Chat e il suo gestore),
 `PampaAppearance.kt` (il tema comune e la sorgente di `EngineSettingsStore`), `PampaAppIcons.kt` (le icone), `crypto/`
 (`PampaCrypto`, `PampaLabels`, `PampaEnvelope`), `backup/` (`PampaBackup`, `PampaCbor`), `AccountStreams.kt` (la porta

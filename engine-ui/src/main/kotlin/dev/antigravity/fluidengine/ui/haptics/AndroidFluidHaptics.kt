@@ -366,10 +366,23 @@ private const val NO_REPEAT = -1
  */
 fun fluidHapticsFor(
   context: Context,
-  enabled: () -> Boolean = { true },
-  strength: () -> Float = { EngineHapticsStrength.Default },
+  enabled: () -> Boolean,
+  strength: () -> Float,
 ): FluidHaptics =
   FluidHapticsImpl(AndroidHapticPort(context.applicationContext ?: context), enabled = enabled, strength = strength)
+
+/**
+ * [fluidHapticsFor] con la forza di serie (1): la forma di sempre, `fluidHapticsFor(context) { prefs.hapticsEnabled }`.
+ *
+ * R19 · Due firme e non una con `strength` in coda: F8.66 aveva aggiunto la forza come **ultimo** parametro con un valore
+ * di serie, e la lambda fuori dalle parentesi finiva su `strength` (un `Boolean` dove serve un `Float`): le app che la
+ * scrivevano così non compilavano più (l'ha trovato la Fluid Keyboard). Con una sola firma a tre e `enabled` di serie
+ * Kotlin non sa scegliere fra le due; per questo nella firma a tre `enabled` e `strength` si passano tutti e due.
+ */
+fun fluidHapticsFor(
+  context: Context,
+  enabled: () -> Boolean = { true },
+): FluidHaptics = fluidHapticsFor(context, enabled = enabled, strength = { EngineHapticsStrength.Default })
 
 /** L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento. */
 @Composable

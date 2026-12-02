@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -754,6 +755,28 @@ object FluidScreenDefaults {
   fun topBarHeight(): Dp =
     fluidTopChromeInset() + ControlRowHeight
 
+  /**
+   * **Dove finisce la chrome in alto, velo compreso** (F8.62, richiesta M-78 di Pampa Mail): [topBarHeight] più la coda
+   * dello sfondo della barra, cioè il velo del bordo dello scorrimento ([FluidScrollEdgeDefaults.reach] del lato alto,
+   * 61,6 dp) o, dove quello non c'è, la fascia di ripiego (34 dp). È l'altezza che il velo usa davvero, nella schermata da
+   * sola e nella barra dell'host delle pagine.
+   *
+   * Serve a un pezzo dell'`overlay` di [FluidScreen] che sta in alto, come la [FluidJumpPill] «N nuove ↑». L'overlay sta
+   * **sotto** la barra e sotto il suo velo (nell'host delle pagine la barra si disegna sopra le pagine): posato più su, non
+   * si vede ma si tocca. Da qui in giù è libero. Vale col rail e la pillola delle schede, con la tab bar in alto (la sua
+   * fascia è compresa) e con la ricerca nella barra (la riga è la stessa).
+   *
+   * ```
+   * overlay = { backdrop ->
+   *   FluidJumpPill(visible = nuove > 0, label = "$nuove nuove in alto", onClick = { … }, backdrop = backdrop,
+   *     modifier = Modifier.align(Alignment.TopCenter).padding(top = FluidScreenDefaults.topOverlayInset()))
+   * }
+   * ```
+   */
+  @Composable
+  fun topOverlayInset(): Dp =
+    fluidTopBarChromeHeight(fluidTopChromeInset(), fluidChromeScrollEdge())
+
   /** Bottom padding a scrolling body needs so its last item clears the system and tab bars. */
   @Composable
   fun bottomContentPadding(extra: Dp = 0.dp): Dp =
@@ -1145,6 +1168,10 @@ private fun FluidScreenLayout(
 
   // La selezione dichiarata (F6B.1): il back che ne esce, il conteggio annunciato, la barra in basso pubblicata alla shell.
   val selection = toolbar?.selection
+  // F8.73 (M-87): il centro della barra occupato (il conteggio della selezione) prende il posto del titolo agganciato, e
+  // il titolo grande resta, disegnato dalla sua copia nella lista. Letto in disegno, dalla dichiarazione di adesso.
+  val currentToolbar = rememberUpdatedState(toolbar)
+  val titleCeded = remember { { currentToolbar.value?.hasPrincipal == true } }
   val bottomReplacement = remember { FluidBottomReplacement() }
   bottomReplacement.declaration = toolbar
   bottomReplacement.replacesTabBar = toolbar?.bottomReplacesTabBar == true
@@ -1515,6 +1542,7 @@ private fun FluidScreenLayout(
               selector = titleSelector,
               // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
               vivid = vividCanvas,
+              standsAlone = titleCeded,
             )
           }
         }
@@ -1644,6 +1672,7 @@ private fun FluidScreenLayout(
               selector = titleSelector,
               // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
               vivid = vividCanvas,
+              standsAlone = titleCeded,
             )
           }
         }
@@ -2026,6 +2055,13 @@ internal fun FluidLargeTitle(
    * scendeva a 1,8–2:1.
    */
   vivid: Boolean = false,
+  /**
+   * F8.73 (M-87 di Pampa Mail) · Vero quando il centro della barra è occupato (il conteggio di una selezione,
+   * `FluidToolbarDeclaration.hasPrincipal`): il titolo agganciato ha ceduto il posto, e il titolo grande lo disegna
+   * questa copia, che scorre con la lista e svanisce sotto la barra senza trasformarsi. Come in iOS, dove un elemento
+   * al centro della barra prende il posto del solo titolo piccolo. Letto in disegno.
+   */
+  standsAlone: () -> Boolean = { false },
 ) {
   val largeLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
   val largeFontPx = with(LocalDensity.current) { if (style.fontSize.isSpecified) style.fontSize.toPx() else 0f }
@@ -2072,9 +2108,11 @@ internal fun FluidLargeTitle(
           ) && !morphState.compactHasVisualOverflow && morphState.isMeasured
           // While morphing, this copy only reserves the space and carries the heading semantics;
           // the single visible title is the bar's, transformed onto this exact anchor.
+          // F8.73 (M-87): finché il titolo agganciato ha ceduto il posto, la copia della barra non c'è e il titolo
+          // grande è questo (vedi [standsAlone]).
           alpha = expandedTitleAlpha(
             progress = collapseProgress.value,
-            morphing = morphing,
+            morphing = morphing && !standsAlone(),
             reducedMotion = reducedMotion,
           )
         }
@@ -2856,7 +2894,15 @@ private fun BoxScope.FluidToolbarTopRow(
   if (namesTitle && (showsTitle || !titleGone)) {
     Box(Modifier.matchParentSize().zIndex(if (handingOff) 1f else 0f).graphicsLayer {
       alpha = fade()
-      fluidTitleHandoffLayer(handoff.value, if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.toPx() else 0f)
+      // F8.73 (M-87 di Pampa Mail): finché questa copia è il titolo grande (trasformata sulla sua ancora, non ancora
+      // agganciata) non esce sfocandosi e non rientra: quando il centro si occupa il titolo grande lo disegna la sua copia
+      // nella lista (`FluidLargeTitle.standsAlone`) e questa si toglie nello stesso fotogramma, al ritorno si rimette.
+      // Le due copie stanno sullo stesso punto: il titolo grande resta fermo. Agganciata, lo scambio di F6B.1 com'era.
+      if (morphState != null && collapseProgress.value < 1f) {
+        if (!showsTitle) alpha = 0f
+      } else {
+        fluidTitleHandoffLayer(handoff.value, if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.toPx() else 0f)
+      }
     }) {
       // Col sottotitolo il titolo agganciato sale: l'ancora del morph si misura dal posto, che sale con lui.
       Box(Modifier.fillMaxSize().padding(bottom = if (subtitle != null) FluidToolbarSubtitleLift else 0.dp)) {

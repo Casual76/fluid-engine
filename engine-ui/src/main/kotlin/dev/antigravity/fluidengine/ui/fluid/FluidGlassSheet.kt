@@ -206,9 +206,34 @@ fun FluidGlassSheet(
   paneTint: Color? = null,
   undimmedUpTo: FluidSheetDetent?,
   content: @Composable ColumnScope.() -> Unit,
+) = FluidHeldGlassSheet(
+  visible, onDismissRequest, detents, selectedDetent, onSelectedDetentChange, dragIndicator,
+  transition, paneTitle, paneTint, undimmedUpTo, held = null, content = content,
+)
+
+/**
+ * F8.72 · [FluidGlassSheet] che il contenuto può **tenere**: finché [held] è vero il dito non lo trascina e lo scorrimento
+ * annidato non lo abbassa (come `interactiveDismissDisabled` di SwiftUI). Il back e lo scrim chiamano comunque
+ * [onDismissRequest]: chi tiene il foglio li ignora lì. [held] va passato **sempre lo stesso** (un `remember` che legge
+ * uno stato): la specifica del foglio si confronta per uguaglianza, e una lambda nuova a ogni composizione la rifarebbe.
+ */
+@Composable
+internal fun FluidHeldGlassSheet(
+  visible: Boolean,
+  onDismissRequest: () -> Unit,
+  detents: Set<FluidSheetDetent> = setOf(FluidSheetDetent.Large),
+  selectedDetent: FluidSheetDetent? = null,
+  onSelectedDetentChange: (FluidSheetDetent) -> Unit = {},
+  dragIndicator: Boolean = true,
+  transition: FluidSheetTransition = FluidSheetTransition.Slide,
+  paneTitle: String? = null,
+  paneTint: Color? = null,
+  undimmedUpTo: FluidSheetDetent? = null,
+  held: (() -> Boolean)?,
+  content: @Composable ColumnScope.() -> Unit,
 ) {
   val spec = FluidSheetSpec(detents.toList(), selectedDetent, dragIndicator, transition, undimmedUpTo,
-    edgeToEdge = LocalFluidSheetEdgeToEdge.current)
+    edgeToEdge = LocalFluidSheetEdgeToEdge.current, held = held)
   FluidGlassModalPortal(
     visible = visible,
     onDismissRequest = onDismissRequest,
@@ -393,7 +418,7 @@ internal data class FluidSheetSpec(
   /**
    * F8.27 · Per un foglio pagina: vero mentre il contenuto tiene il foglio (il visore col pannello info o uno strumento
    * aperti). Il dito allora non lo trascina e lo scorrimento annidato non lo abbassa. Letta nella composizione e nei
-   * gesti: legge stati.
+   * gesti: legge stati. F8.72: anche per un foglio normale ([FluidHeldGlassSheet]), il benvenuto con un passo da fare.
    */
   val held: (() -> Boolean)? = null,
 )

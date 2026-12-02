@@ -65,6 +65,10 @@ import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileReader
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistFileHost
 import dev.antigravity.fluidengine.ai.bridge.assist.DirectoryAiAssistFileStorage
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistChatStore
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistChatStore
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistDictationHost
+import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistTextChats
+import dev.antigravity.fluidengine.ai.bridge.assist.DirectoryAiAssistAudioTemps
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistError
 import dev.antigravity.fluidengine.ai.bridge.assist.InMemoryAiAssistHistory
 import dev.antigravity.fluidengine.ai.bridge.assist.AiAssistHistoryEntry
@@ -265,7 +269,7 @@ internal object F9p1FakePampai {
   const val AskMeasure = "#misura"
   const val AskMemory = "#memoria"
 
-  @Volatile private var made: Pair<Context, AiAssistHost>? = null
+  @Volatile private var made: Pair<Context, F9p1FakeParts>? = null
 
   /**
    * Solo per le prove (F9.13): chi apre gli indirizzi dei file. In Robolectric `createReliablePipe` e' un file temporaneo,
@@ -277,7 +281,16 @@ internal object F9p1FakePampai {
   /** La chat «Dalle app» del PampAI finto: in memoria, nel processo `:pampai` (PampAI vera la scrive nel suo database). */
   val history = InMemoryAiAssistHistory(capacity = 100)
 
-  fun host(context: Context): AiAssistHost {
+  /** L'ospite del processo (F8.65: col 5 e la dettatura). */
+  fun host(context: Context): AiAssistHost = parts(context).host
+
+  /**
+   * F8.65: l'ospite che risponde alle app: quello di [host], oppure, con la simulazione «PampAI vecchio»
+   * ([F8p65Lab.Modes.old]), uno della 4 senza il 5 ne' la dettatura (stessa tabella, stessi sì, stessa «Dalle app»).
+   */
+  fun serving(context: Context): AiAssistHost = parts(context).let { if (F8p65Lab.modes(context).old) it.legacy else it.host }
+
+  fun parts(context: Context): F9p1FakeParts {
     val app = context.applicationContext
     made?.takeIf { it.first === app }?.let { return it.second }
     return synchronized(this) {
@@ -285,29 +298,69 @@ internal object F9p1FakePampai {
     }
   }
 
-  private fun create(context: Context): AiAssistHost {
+  /**
+   * F8.65, solo per le prove (sulla JVM c'e' un processo solo): «riavvia» il PampAI finto. L'ospite di prima si ferma
+   * senza scrivere piu' niente, e se ne fa uno nuovo alla prossima chiamata, con le stesse ricevute (nel file) e la
+   * memoria vuota, come dopo la morte del processo `:pampai`.
+   */
+  internal fun restartForTests() {
+    val old = synchronized(this) { made.also { made = null } }?.second ?: return
+    old.receipts.frozen = true
+    old.host.cancelAll()
+    old.legacy.cancelAll()
+  }
+
+  private fun create(context: Context): F9p1FakeParts {
     val pkg = context.packageName
     // F9.13: anche i file (la galleria fa la parte di Pampa Archive); F10.13: Pampa Archive in tabella, e la PampAI di
     // prova e' un ospite di sviluppo (devBuild), quindi accetta dev.pampa.archive.debug firmata con pampa.jks.
     val scopes = setOf(AiAssistPolicy.ScopeAnswer, AiAssistPolicy.ScopeSummarize, AiAssistPolicy.ScopeTools, AiAssistPolicy.ScopePage, AiAssistPolicy.ScopeFile)
     val archive = AiAssistPolicy.DEFAULT.getValue("dev.pampa.archive")
-    return AiAssistHost(
-      executor = F9p1FakeModel(pkg),
-      // Nella debug il registro sta in un file (si toglie a fine sessione con run-as); nella bench, che non si apre con
-      // run-as, resta in memoria: il tablet torna com'era senza file in piu'.
-      consents = if (context.isDebuggableApp(extrasWithoutDebuggable = false)) SharedPreferencesAiAssistConsentStore(context, ConsentFile) else InMemoryAiAssistConsentStore(),
-      policy = AiAssistPolicy(mapOf(pkg to AiAssistPolicy.Entry(pkg, "Fluid Glass", scopes), archive.packageName to archive), devBuild = true),
+    // F8.65 (K-06): anche la Fluid Keyboard (la .debug firmata con pampa.jks passa: ospite di sviluppo), e la galleria
+    // con la voce della tastiera quando le prove lo chiedono (F8p65Apps).
+    val keyboard = AiAssistPolicy.DEFAULT.getValue(AiAssistPolicy.KeyboardPackage)
+    val apps = F8p65Apps(context, mapOf(pkg to AiAssistPolicy.Entry(pkg, "Fluid Glass", scopes), archive.packageName to archive, keyboard.packageName to keyboard))
+    val policy = AiAssistPolicy(apps, devBuild = true)
+    // Nella debug il registro sta in un file (si toglie a fine sessione con run-as); nella bench, che non si apre con
+    // run-as, resta in memoria: il tablet torna com'era senza file in piu'.
+    val consents = if (context.isDebuggableApp(extrasWithoutDebuggable = false)) SharedPreferencesAiAssistConsentStore(context, ConsentFile) else InMemoryAiAssistConsentStore()
+    val reader = fileReaderForTests?.invoke(context) ?: AiAssistContentFileReader(context)
+    val files = AiAssistFileHost(
+      chats = InMemoryAiAssistChatStore(),
+      storage = DirectoryAiAssistFileStorage(java.io.File(context.cacheDir, "f9p13-copie")),
+      pdfPages = F9p13FakePdfPages,
+      reader = reader,
+      models = F9p13FakeModels,
+    )
+    val model = F9p1FakeModel(pkg)
+    // F8.65: le chat di testo (il 5), le domande e risposte che il finto salva, le ricevute nel file, l'audio in arrivo.
+    val textChats = InMemoryAiAssistChatStore()
+    val turns = F8p65Turns()
+    val receipts = F8p65Receipts(context)
+    val audioDir = java.io.File(context.noBackupFilesDir, "f8p65-dettatura")
+    val host = AiAssistHost(
+      executor = F8p65KeyboardModel(context, turns, model),
+      consents = consents,
+      policy = policy,
       ready = { ReadyState(true) },
       history = history,
       wallClock = { F9p13FakeModels.now() },
-      files = AiAssistFileHost(
-        chats = InMemoryAiAssistChatStore(),
-        storage = DirectoryAiAssistFileStorage(java.io.File(context.cacheDir, "f9p13-copie")),
-        pdfPages = F9p13FakePdfPages,
-        reader = fileReaderForTests?.invoke(context) ?: AiAssistContentFileReader(context),
-        models = F9p13FakeModels,
-      ),
+      files = files,
+      log = { Log.i(F8p65LogTag, "ospite: $it") },
+      texts = AiAssistTextChats(textChats),
+      dictation = AiAssistDictationHost(F8p65FakeTranscriber(context), reader, DirectoryAiAssistAudioTemps(audioDir), receipts),
     )
+    // Il PampAI di prima (la 4): stessa tabella, stessi sì, stessa «Dalle app»; niente 5, niente dettatura.
+    val legacy = AiAssistHost(
+      executor = model,
+      consents = consents,
+      policy = policy,
+      ready = { ReadyState(true) },
+      history = history,
+      wallClock = { F9p13FakeModels.now() },
+      files = files,
+    )
+    return F9p1FakeParts(host, legacy, textChats, turns, receipts, audioDir)
   }
 
   /** Il cliente della galleria: PampAI e' la galleria stessa (il suo provider `<pacchetto>.ai.assist`). */
@@ -331,9 +384,26 @@ internal object F9p1FakePampai {
   }
 }
 
-/** Il provider dell'ospite finto (nel manifest di debug e della bench, processo `:pampai`, non esportato). */
+/**
+ * F8.65: le parti del PampAI finto di un processo: l'ospite col 5 e la dettatura ([host]), quello della 4 per la
+ * simulazione «PampAI vecchio» ([legacy]), e cio' che tiene per la tastiera (le chat di testo, le domande e risposte
+ * salvate, le ricevute, la cartella dell'audio in arrivo).
+ */
+internal class F9p1FakeParts(
+  val host: AiAssistHost,
+  val legacy: AiAssistHost,
+  val textChats: AiAssistChatStore,
+  val turns: F8p65Turns,
+  val receipts: F8p65Receipts,
+  val audioDir: java.io.File,
+)
+
+/**
+ * Il provider dell'ospite finto (nel manifest di debug e della bench, processo `:pampai`). F8.65: risponde l'ospite di
+ * [F9p1FakePampai.serving] (quello della 4 se si simula un PampAI vecchio).
+ */
 class F9p1FakePampaiHost : AiAssistHostProvider() {
-  override fun host(): AiAssistHost = F9p1FakePampai.host(context!!)
+  override fun host(): AiAssistHost = F9p1FakePampai.serving(context!!)
 }
 
 /**
@@ -450,9 +520,20 @@ class F9p1FakePampaiActivity : ComponentActivity() {
       AiAssistConsent.Step.Refused -> { setResult(RESULT_CANCELED); finish(); return }
       else -> Unit
     }
+    // F8.65: la simulazione «il foglio del sì dice no» risponde come la persona che tocca «Non consentire».
+    if (step is AiAssistConsent.Step.Ask && F8p65Lab.modes(this).refuseSheet) {
+      val decided = consent.answer(step, step.choices.last { !it.allowApp })
+      F8p65Diary.add("il foglio del sì ha detto no da solo (${step.packageName})")
+      setResult(RESULT_OK, AiAssistConsent.resultIntent(decided))
+      finish()
+      return
+    }
+    // F8.65: «Prove della Fluid Keyboard», dalle impostazioni o direttamente (`--es pagina tastiera`).
+    val keyboardFirst = step == null && intent?.getStringExtra(F8p65Control.ExtraPage) == F8p65Control.PageKeyboard
     setContent {
       FluidMotionPolicyProvider {
         FluidTheme(settings = remember { EngineSettings() }) {
+          var keyboard by rememberSaveable { mutableStateOf(keyboardFirst) }
           if (step is AiAssistConsent.Step.Ask) {
             F9p1ConsentPage(step, onAnswer = { choice ->
               val decided = consent.answer(step, choice)
@@ -460,8 +541,10 @@ class F9p1FakePampaiActivity : ComponentActivity() {
               setResult(RESULT_OK, AiAssistConsent.resultIntent(decided))
               finish()
             }, onBack = { setResult(RESULT_CANCELED); finish() })
+          } else if (keyboard) {
+            F8p65KeyboardPage(onBack = { if (keyboardFirst) finish() else { keyboard = false } })
           } else {
-            F9p1FakeSettingsPage(host, onBack = ::finish)
+            F9p1FakeSettingsPage(host, onBack = ::finish, onKeyboard = { keyboard = true })
           }
         }
       }
@@ -477,7 +560,9 @@ internal fun F9p1ConsentPage(ask: AiAssistConsent.Step.Ask, onAnswer: (AiAssistC
         Text(ask.question, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         FluidSectionFootnote(
           (if (ask.askPage) "La pagina passa solo quando chiedi qualcosa, e il chip «Questa pagina» mostra cosa. " else "") +
-            "Le domande restano nella chat «Dalle app» di PampAI. Puoi cambiare idea da «App che usano PampAI».",
+            // F8.65: un'app del 5 (la tastiera) non lascia niente in «Dalle app».
+            (if (ask.history) "In PampAI restano solo le chat di «Chiedi ad Aria». " else "Le domande restano nella chat «Dalle app» di PampAI. ") +
+            "Puoi cambiare idea da «App che usano PampAI».",
         )
         ask.choices.forEachIndexed { index, choice ->
           FluidButton(
@@ -499,7 +584,7 @@ private fun consentLine(state: AiAssistConsentState, allowed: String, denied: St
 }
 
 @Composable
-internal fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
+internal fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit, onKeyboard: (() -> Unit)? = null) {
   val context = LocalContext.current
   val pkg = context.packageName
   var app by remember { mutableStateOf(host.consents.appConsent(pkg)) }
@@ -538,6 +623,15 @@ internal fun F9p1FakeSettingsPage(host: AiAssistHost, onBack: () -> Unit) {
       }
     }
     item(key = "file") { F9p13FakeFileSettings(host) }
+    // F8.65: le simulazioni e cosa ha salvato per la Fluid Keyboard, in una pagina a parte.
+    if (onKeyboard != null) item(key = "tastiera") {
+      Column {
+        FluidSectionHeader(title = "Fluid Keyboard")
+        FluidListGroup {
+          FluidListRow(title = "Prove della Fluid Keyboard", subtitle = "Il sì, le simulazioni, cosa ha salvato, il diario", onClick = onKeyboard)
+        }
+      }
+    }
     item(key = "dalle-app") {
       Column(Modifier.testTag(F9p1Tags.History)) {
         FluidSectionHeader(title = "Dalle app", detail = if (entries.isEmpty()) "Nessuna domanda" else "${entries.size} domande, la più nuova in cima")

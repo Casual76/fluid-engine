@@ -35,11 +35,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-storage/storage/EngineStore.kt`
 
-- `class EngineSettingsStore @JvmOverloads constructor(private val context: Context, private val shared: EngineSharedAppearance? = EngineSharedAppearance.current())` — The appearance settings the design system reads.
+- `class EngineSettingsStore(private val context: Context)` — The appearance settings the design system reads.
   - `val ownSettings: Flow<EngineSettings>` — Le impostazioni dell'app, senza l'aspetto comune: quelle che scrive [update].
   - `val sharedAppearance: Flow<EngineAppearanceLayer?>` — F10.8 · Le scelte comuni per quest'app (eccezione compresa), o `null` senza sorgente.
-  - `val settings: Flow<EngineSettings>` — Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è.
+  - `val settings: Flow<EngineSettings>` — Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è. Ogni valore diventa anche l'ultimo valore buono per il prossimo avvio ([lastKnown]), scritto fuori dal filo principale.
   - `suspend fun current(): EngineSettings`
+  - `fun lastKnown(): EngineSettings?` — F8.72 · **L'ultimo valore buono**: l'ultimo che [settings] ha dato in quest'app, letto **subito** da un file piccolo e sincrono (come il primo fotogramma pronto di `engine-ui`), o `null` se non ce n'è ancora uno (il primo avvio). È per chi deve disegnare prima che [settings] risponda (una tastiera che compare dopo la morte del processo): parte da qui, non dai valori di serie, e passa a [settings] quando arriva.
   - `suspend fun setSharedException(followShared: Boolean, exception: EngineAppearanceLayer? = null): Boolean` — F10.8 · La sezione Aspetto dell'app, quando c'è lo Store: «Segui Pampa Store» ([followShared] `true`) oppure i valori di quest'app ([exception], solo i campi non nulli). Li scrive lo Store. Risponde `false` senza sorgente: allora l'app scrive le sue impostazioni con [update], come sempre.
   - `suspend fun update(transform: (EngineSettings) -> EngineSettings)`
   - `suspend fun setThemeMode(mode: ThemeMode)`

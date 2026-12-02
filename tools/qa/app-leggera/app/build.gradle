@@ -1,0 +1,76 @@
+// F8.69 · L'app finta: tre varianti dello stesso manifest, per provare le tre vie di una tastiera.
+//
+//   piena          niente di speciale: e' come sono le app di oggi (le dichiarazioni di engine-ui ci sono tutte).
+//   senza          `<queries tools:node="remove"/>` e il provider tolti con una riga ciascuno (K-07.10, la via consigliata).
+//   senzaDettaglio le stesse cose tolte una per una (la via per chi vuole tenere le `queries` di altri moduli).
+//
+// Nessuna delle tre ha engine-diagnostics ed engine-ink (K-07.11): il settings.gradle non li include.
+plugins {
+  id 'com.android.application'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+apply from: "${projectDir}/../../../../versions.gradle"
+
+android {
+  namespace = 'dev.antigravity.fluidengine.prova.leggera'
+  compileSdk engine.compileSdk
+
+  defaultConfig {
+    applicationId 'dev.antigravity.fluidengine.prova.leggera'
+    minSdk engine.minSdk
+    targetSdk engine.compileSdk
+    versionCode 1
+    versionName '1'
+  }
+
+  buildFeatures {
+    compose = true
+  }
+
+  flavorDimensions = ['manifest']
+  productFlavors {
+    piena { dimension 'manifest' }
+    senza { dimension 'manifest' }
+    senzaDettaglio { dimension 'manifest' }
+  }
+
+  compileOptions {
+    sourceCompatibility engine.javaVersion
+    targetCompatibility engine.javaVersion
+  }
+
+  kotlinOptions {
+    jvmTarget = engine.jvmTarget
+  }
+
+  testOptions {
+    unitTests {
+      includeAndroidResources = true
+    }
+  }
+}
+
+dependencies {
+  // Come una tastiera: il design system e la segnalazione. Niente diagnostica, niente disegno.
+  implementation project(':engine-ui')
+  implementation project(':engine-feedback')
+
+  testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
+}
+
+// Le dipendenze di esecuzione di ogni variante, una per riga, in app/build/dipendenze-<variante>.txt: le legge verifica.ps1.
+tasks.register('dipendenzeLeggera') {
+  doLast {
+    ['piena', 'senza', 'senzaDettaglio'].each { variant ->
+      def configuration = project.configurations.getByName("${variant}DebugRuntimeClasspath")
+      def names = configuration.incoming.resolutionResult.allComponents.collect { it.toString() }.sort()
+      def file = new File(project.layout.buildDirectory.get().asFile, "dipendenze-${variant}.txt")
+      file.parentFile.mkdirs()
+      file.text = names.join(System.lineSeparator()) + System.lineSeparator()
+    }
+  }
+}

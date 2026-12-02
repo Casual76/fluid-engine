@@ -528,7 +528,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun availableBackups(context: Context): List<BackupInfo>`
   - `fun storeIntent(context: Context, section: String): Intent?` — L'intent che apre lo Store sulla pagina [section] (`AccountSections`), o `null` senza Store.
   - `fun onWiped(context: Context, handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma un'uscita da remoto, come cancellare le copie sincronizzate e le chiavi. Durante il lavoro, chiama l'account dallo stesso contesto di coroutine. Vedi [PampaAccountClient.onWiped].
-- `class PampaAccountChangedReceiver : BroadcastReceiver()` — L'avviso `dev.pampa.account.CHANGED` dello Store (`b\api.md` § 5.4). Esportato senza permesso di proposito: chiunque può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider. Un avviso falso costa una lettura in più.
+- `class PampaAccountChangedReceiver : BroadcastReceiver()` — L'avviso `dev.pampa.account.CHANGED` dello Store (`b\api.md` § 5.4). Esportato senza permesso di proposito: chiunque può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider.
 
 ## `engine-account/account/PampaAccountClient.kt`
 
@@ -654,6 +654,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun item(o: JsonObject)`
 - `fun interface AccountPeopleMethods` — Il gestore dei metodi delle persone dentro lo Store: lo dà `engine-people` (`PeopleProviderMethods`) al provider di `engine-account-host`. Sta qui, nel protocollo comune, così i due moduli non dipendono l'uno dall'altro. [caller] è il pacchetto di chi chiama, preso dal sistema e già controllato (firma, tabella delle app).
   - `suspend fun handle(caller: String, method: String, request: JsonObject?): JsonObject`
+
+## `engine-account/account/PampaStoreLinks.kt`
+
+- `object PampaStoreLinks` — F8.71 (M-83, Pampa Mail) · Dove si va per Pampa Store, in un posto solo per tutto l'ecosistema.
+  - `const val DOWNLOAD_PAGE: String` — La pagina da cui si scarica Pampa Store, quando sul telefono non c'e'.
+  - `fun downloadPageIntent(page: String = DOWNLOAD_PAGE): Intent` — L'intent che apre [page] nel browser, in un compito suo.
+  - `fun intents(context: Context, storeIntent: Intent?, downloadPage: String? = DOWNLOAD_PAGE): List<Intent>` — Gli intent da provare per aprire lo Store, nell'ordine: [storeIntent] (lo Store sulla sua pagina, di solito [PampaAccount.storeIntent]); lo Store com'e', dalla sua attivita' principale, per uno Store vecchio che non conosce `dev.pampa.account.OPEN`; la pagina [downloadPage]. Senza Store ([storeIntent] `null`) resta solo la pagina. Con [downloadPage] `null` la pagina non c'e' (l'app ha un suo ripiego).
+  - `fun open(context: Context, intents: List<Intent>): Boolean` — Apre il primo di [intents] che il telefono sa aprire. `false` se nessuno: il tocco non fa niente, mai un crash (un'attivita' che manca o che non e' esportata per noi passa alla prossima).
 
 ## `engine-account/account/StoreLocator.kt`
 

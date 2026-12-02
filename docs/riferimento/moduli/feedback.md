@@ -13,9 +13,11 @@ dito (il Markup di [`engine-ink`](ink.md)), il campo «Cosa non va?», **tutto q
 - **una issue pubblica su GitHub**, già scritta nel browser, che l'utente manda dal suo account: GitHub gli dà i crediti
   della segnalazione, e il corpo lo ringrazia per nome se vuole.
 
-Pacchetto `dev.antigravity.fluidengine.feedback`. **Opt-in**; porta `engine-ui`, [`engine-diagnostics`](diagnostics.md)
-(il registro circolare `FluidLog`, il filtro dei dati personali, gli ultimi arresti) ed `engine-ink` (circa 1,3 MB di
-libreria nativa per ABI). Nessun permesso, nessuna libreria nuova, nessun servizio.
+Pacchetto `dev.antigravity.fluidengine.feedback`. **Opt-in**; porta `engine-ui` e `engine-foundation` (il filtro dei dati
+personali, `FluidPrivacyScrubber`, sta lì). [`engine-diagnostics`](diagnostics.md) (il registro circolare `FluidLog` e gli
+ultimi arresti) ed [`engine-ink`](ink.md) (segnare lo screenshot; circa 1,3 MB di libreria nativa per ABI) sono
+**facoltativi** (F8.69, K-07.11): non si portano più dietro, e se non ci sono la segnalazione funziona lo stesso (sotto,
+«Senza diagnostica e senza disegno»). Nessun permesso, nessuna libreria nuova, nessun servizio.
 
 Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 
@@ -29,7 +31,8 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 | aprirlo da un tasto mio | `LocalFluidFeedback.current?.open()` |
 | solo il file per WhatsApp | non offrire `github` (`FluidFeedbackConfig(appName)`) |
 | le funzioni in prova nella segnalazione | passare `lab` a `rememberFluidFeedbackState` |
-| gli ultimi arresti nella segnalazione | la diagnostica installata nel processo (di serie `FluidDiagnostics.get()`) |
+| gli ultimi arresti nella segnalazione | la diagnostica installata nel processo (di serie `FluidDiagnostics.get()`); serve `engine-diagnostics` nel build |
+| una segnalazione **senza** diagnostica e senza disegno (una tastiera) | non includere `engine-diagnostics` ed `engine-ink` nel `settings.gradle`: funziona, lo screenshot entra com'è; `FluidFeedbackModules` dice cosa c'è |
 | il testo o l'indirizzo della issue lontano dal foglio | `FluidFeedbackText.issueBody(draft, info)`, `FluidFeedbackText.issueUrl(draft, info, github)` |
 | lo ZIP lontano dal foglio | `FluidFeedbackFile.writeToFile(context, draft, info)`; i file senza scrivere niente: `FluidFeedbackFile.entries(draft, info, screenshot)` |
 | le parole in inglese | `FluidFeedbackLabels.english()` |
@@ -126,12 +129,43 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   file, che c'è già mentre si scrive), la capsula della cattura e «Annulla».
 - Sul tablet (F8.24): la segnalazione con lo screenshot segnato e il foglio Condividi verso WhatsApp senza inviare.
 
+## Senza diagnostica e senza disegno (F8.69, K-07.11)
+
+`engine-diagnostics` può mandare dati in rete (se l'app gli dà un indirizzo) ed `engine-ink` porta una libreria nativa: un'app
+che non li vuole (una tastiera) non deve trascinarli. **Entrano se il progetto c'è nel `settings.gradle` dell'app** (quello che
+scrive `engine-install.ps1`), come prima; **se non c'è**, `engine-feedback` si compila e funziona senza:
+
+| modulo assente | cosa cambia nella segnalazione | cosa resta uguale |
+|---|---|---|
+| `engine-diagnostics` | niente ultimi arresti e niente registro nello ZIP e nella issue (senza il modulo nessuno li scrive); `FluidFeedbackInfo.collect` li lascia vuoti | il testo, lo ZIP (`LEGGIMI.txt`, il JSON, lo screenshot), la issue, il **filtro dei dati personali** (sta in `engine-foundation`) |
+| `engine-ink` | lo screenshot entra **com'è**, senza la segnatura col dito; il tasto «Segna di nuovo» non c'è | la cattura, «Dalle foto», la miniatura, l'anteprima |
+
+- **Le firme sono quelle di prima.** Il tipo `FluidFeedbackDiagnostics` (nelle firme di `rememberFluidFeedbackState` e di
+  `FluidFeedbackInfo.collect`) **è** `FluidDiagnostics` quando il modulo c'è; quando non c'è, il parametro `diagnostics` resta e può
+  valere solo `null`. Una chiamata che non lo nomina compila in tutti e due i casi.
+- **Il «modulo presente».** `FluidFeedbackModules.hasDiagnostics` e `FluidFeedbackModules.hasInk` dicono cosa c'è in questa app
+  (per una pagina di impostazioni che descrive cosa parte). Si decide quando l'app si compila, non a runtime: nessuna strada
+  tocca una classe che manca.
+- **Per averli:** `engine-install.ps1 -AppRoot . -Modules engine-feedback,engine-diagnostics,engine-ink`. Un'app che li ha già
+  (nel suo `settings.gradle` e in `engine.modules`) li ha ancora: non cambia niente finché non rilancia l'installazione senza
+  chiederli. Chiedendo **solo** `engine-feedback` lo script lo dice (in giallo) e non li include.
+- **La prova:** `tools/qa/app-leggera` è un'app finta che usa `engine-feedback` **senza** i due moduli e senza le dichiarazioni
+  di condivisione di `engine-ui`; `verifica.ps1` ne controlla il manifest unito e le dipendenze, e `LeggeraTest` gira la
+  segnalazione per davvero (le classi dei due moduli non ci sono, lo ZIP si scrive).
+
+**Trappole.** *Sintomo:* «Segna di nuovo» e la segnatura sono spariti dopo l'aggiornamento. *Causa:* l'app rilanciata
+l'installazione chiedendo il solo `engine-feedback`, e `engine-ink` non è più nel `settings.gradle`: aggiungilo a `-Modules`.
+*Sintomo:* `FluidFeedbackDiagnostics` è `Nothing` nell'IDE. *Causa:* `engine-diagnostics` non è nel build; è voluto.
+
 ## Dove guardare
 
 `engine-feedback/src/main/kotlin/dev/antigravity/fluidengine/feedback/`: `FluidFeedback.kt` (la configurazione, la bozza,
 cosa si raccoglie, il testo e l'indirizzo della issue), `FluidFeedbackFile.kt` (lo ZIP, Download, la cattura con
-`PixelCopy`), `FluidFeedbackUi.kt` (lo stato, l'ospite, la capsula, la segnatura, il foglio, la riga),
-`FluidFeedbackLabels.kt`.
+`PixelCopy`), `FluidFeedbackUi.kt` (lo stato, l'ospite, la capsula, il foglio, la riga), `FluidFeedbackLabels.kt`,
+`FluidFeedbackModules.kt` (cosa c'è in questo build). Le due cartelle scelte da `build.gradle` secondo i moduli presenti:
+`src/diagnostics` o `src/noDiagnostics` (`FeedbackDiagnostics.kt`: la coda degli arresti, il registro) e `src/ink` o `src/noInk`
+(`FeedbackMarkup.kt`: la segnatura dello screenshot).
 
-Installazione: `engine-install.ps1 -AppRoot . -Modules engine-feedback` (opt-in; porta `engine-diagnostics`, `engine-ink`,
-`engine-ui` e `engine-foundation`). Nel `build.gradle` dell'app: `implementation project(':engine-feedback')`.
+Installazione: `engine-install.ps1 -AppRoot . -Modules engine-feedback` (opt-in; porta `engine-ui` e `engine-foundation`; con
+`,engine-diagnostics,engine-ink` in più, i due facoltativi: dalla F8.69 non si portano più dietro). Nel `build.gradle` dell'app:
+`implementation project(':engine-feedback')`.

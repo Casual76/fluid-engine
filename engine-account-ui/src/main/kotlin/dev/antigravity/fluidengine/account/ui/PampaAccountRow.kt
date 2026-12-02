@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.account.ui
 
-import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import dev.antigravity.fluidengine.account.AccountSections
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
+import dev.antigravity.fluidengine.account.PampaStoreLinks
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.ui.fluid.FluidAvatar
@@ -54,7 +56,7 @@ data class PampaAccountLabels(
 
 /** Cosa fa un tocco sulla riga, secondo lo stato. */
 enum class PampaAccountAction {
-  /** Lo Store non c'è: la sua pagina di rilascio. */
+  /** Lo Store non c'è: la pagina da cui si scarica ([PampaStoreLinks.DOWNLOAD_PAGE]). */
   DOWNLOAD_STORE,
   /** Lo Store è vecchio: la sua pagina, per aggiornarlo. */
   UPDATE_STORE,
@@ -62,7 +64,34 @@ enum class PampaAccountAction {
   SIGN_IN,
   /** Dentro: lo Store sulla pagina dell'account. */
   OPEN_ACCOUNT,
+  ;
+
+  /**
+   * F8.71 · La pagina dello Store per quest'azione ([AccountSections]): lo Store vecchio si apre sull'account, e da lì si
+   * aggiorna. `null` per [DOWNLOAD_STORE]: lo Store non c'è.
+   */
+  val storeSection: String?
+    get() = when (this) {
+      DOWNLOAD_STORE -> null
+      UPDATE_STORE -> AccountSections.ACCOUNT
+      SIGN_IN -> AccountSections.SIGN_IN
+      OPEN_ACCOUNT -> AccountSections.ACCOUNT
+    }
 }
+
+/**
+ * F8.71 (M-82, M-83) · Fa quello che dice [action], come la riga «Account Pampa» e la sua voce di menu: apre lo Store
+ * sulla pagina giusta ([storeIntent], di serie [PampaAccount.storeIntent]); se lo Store è vecchio e non conosce la
+ * pagina, lo Store com'è; senza Store la pagina da cui si scarica ([downloadPage], di serie
+ * [PampaStoreLinks.DOWNLOAD_PAGE]; `null` se l'app ha un suo ripiego). `false` se niente sul telefono sa aprirli: il
+ * tocco non fa niente, mai un crash. **Nessuna rete e nessun login**: si aprono solo lo Store o quella pagina.
+ */
+fun openPampaAccountAction(
+  context: Context,
+  action: PampaAccountAction,
+  storeIntent: (String) -> Intent? = { PampaAccount.storeIntent(context, it) },
+  downloadPage: String? = PampaStoreLinks.DOWNLOAD_PAGE,
+): Boolean = PampaStoreLinks.open(context, PampaStoreLinks.intents(context, action.storeSection?.let(storeIntent), downloadPage))
 
 /** Quello che mostra la riga, ricavato dallo stato senza Compose: titolo, sottotitolo, nome per l'avatar, azione. */
 data class PampaAccountRowModel(val title: String, val subtitle: String, val avatarName: String, val avatarKey: String, val action: PampaAccountAction)
@@ -97,7 +126,7 @@ fun PampaAccountAvatar(state: AccountState, modifier: Modifier = Modifier, size:
 
 /**
  * La riga «Account Pampa» per le impostazioni di un'app, nei quattro stati di [AccountState]:
- * - `NoStore`: «L'Account Pampa si usa con Pampa Store», il tocco porta alla pagina di rilascio dello Store;
+ * - `NoStore`: «L'Account Pampa si usa con Pampa Store», il tocco porta alla pagina da cui si scarica lo Store;
  * - `StoreTooOld`: «Aggiorna Pampa Store per usare l'account»;
  * - `SignedOut`: «Accedi con Pampa Store», che apre lo Store sulla pagina giusta;
  * - `SignedIn`: «Alessio · Account Pampa», con l'avatar.
@@ -124,11 +153,13 @@ fun PampaAccountRow(
 
 /**
  * La riga già collegata a [PampaAccount]: legge lo stato, lo rilegge quando la riga compare, e al tocco apre lo Store
- * sulla pagina giusta. Senza Store chiama [onDownloadStore] (l'indirizzo della pagina di rilascio lo sa l'app, R8).
+ * sulla pagina giusta ([openPampaAccountAction]). Senza Store, di serie, apre la pagina da cui si scarica
+ * ([PampaStoreLinks.DOWNLOAD_PAGE], F8.71, M-83); un'app che vuole fare altro passa [onDownloadStore], che vale anche
+ * quando lo Store c'è ma niente sa aprirlo.
  */
 @Composable
 fun PampaAccountRow(
-  onDownloadStore: () -> Unit,
+  onDownloadStore: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
   labels: PampaAccountLabels = PampaAccountLabels.of(fluidLanguage()),
 ) {
@@ -136,21 +167,7 @@ fun PampaAccountRow(
   val state by PampaAccount.state(context).collectAsState()
   LaunchedEffect(Unit) { PampaAccount.refresh(context) }
   PampaAccountRow(state, modifier = modifier, labels = labels, onAction = { action ->
-    val section = when (action) {
-      PampaAccountAction.DOWNLOAD_STORE -> null
-      PampaAccountAction.UPDATE_STORE -> AccountSections.ACCOUNT
-      PampaAccountAction.SIGN_IN -> AccountSections.SIGN_IN
-      PampaAccountAction.OPEN_ACCOUNT -> AccountSections.ACCOUNT
-    }
-    val intent = section?.let { PampaAccount.storeIntent(context, it) }
-    if (intent == null) {
-      onDownloadStore()
-    } else {
-      try {
-        context.startActivity(intent)
-      } catch (_: ActivityNotFoundException) {
-        onDownloadStore()
-      }
-    }
+    val opened = openPampaAccountAction(context, action, downloadPage = if (onDownloadStore == null) PampaStoreLinks.DOWNLOAD_PAGE else null)
+    if (!opened) onDownloadStore?.invoke()
   })
 }

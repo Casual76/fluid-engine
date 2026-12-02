@@ -1,0 +1,38 @@
+// F8.69 (K-07.10 e K-07.11) · «App leggera»: un'app finta che usa l'engine come lo userebbe una tastiera, cioe' SENZA
+// engine-diagnostics (che puo' mandare dati in rete), SENZA engine-ink (la libreria nativa del disegno) e SENZA le
+// dichiarazioni di condivisione e di apertura file di engine-ui. Serve a provare che si puo': il manifest unito e le
+// dipendenze si controllano con `verifica.ps1`.
+//
+// Esiste solo nel build dell'engine, a mano o dalla coda: non entra mai in un'app e non e' nel settings.gradle principale.
+// E' un build a parte, come quello di un'app vera: include i moduli dell'engine per cartella, sotto gli stessi nomi
+// (vedi tools/engine-install.ps1), e NON include engine-diagnostics ne' engine-ink.
+pluginManagement {
+  repositories {
+    google()
+    mavenCentral()
+    gradlePluginPortal()
+  }
+}
+
+dependencyResolutionManagement {
+  repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+  repositories {
+    google()
+    mavenCentral()
+  }
+}
+
+rootProject.name = 'app-leggera'
+
+include ':app'
+
+// La radice dell'engine: tools/qa/app-leggera -> tre livelli sopra.
+def engineDir = file('../../..')
+[
+  'engine-foundation',
+  'engine-ui',
+  'engine-feedback',
+].each { name ->
+  include ":$name"
+  project(":$name").projectDir = new File(engineDir, name)
+}

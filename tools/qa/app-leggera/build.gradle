@@ -1,0 +1,20 @@
+// F8.69 · La radice del build «app leggera»: i plugin alle stesse versioni della radice dell'engine (build.gradle).
+plugins {
+  id 'com.android.application' version '8.13.2' apply false
+  id 'com.android.library' version '8.13.2' apply false
+  id 'org.jetbrains.kotlin.android' version '2.2.20' apply false
+  id 'org.jetbrains.kotlin.plugin.compose' version '2.2.20' apply false
+}
+
+allprojects {
+  group = 'dev.antigravity.fluidengine'
+  version = '1.0.0'
+}
+
+// I moduli dell'engine scrivono le loro uscite sotto build/moduli di QUESTO build, non nelle loro cartelle build/: cosi'
+// una corsa dell'app leggera e una del build principale dell'engine, nella stessa cartella, non si pestano i piedi.
+subprojects {
+  if (path != ':app') {
+    layout.buildDirectory.set(rootProject.layout.buildDirectory.dir("moduli/${name}"))
+  }
+}

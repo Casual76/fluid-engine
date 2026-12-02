@@ -307,6 +307,14 @@ data class FluidLabels(
   /** «Ripeti»: il contrario di [undo] nella barra sopra la tastiera. */
   val redo: String = "Ripeti",
   // --- fine F8.53 ---
+  // --- F8.73 ---
+  /**
+   * Lo stato della scheda ripiegata quando il segno che si vede è di un'altra scheda (M-86: `FluidTabBadge(showsWhenFolded
+   * = true)` sulla Chat, pillola ripiegata sulla Posta): «Posta, novità in un'altra scheda». Vale se il segno non ha una
+   * sua frase ([FluidTabBadge.contentDescription]).
+   */
+  val tabBadgeElsewhere: String = "Novità in un'altra scheda",
+  // --- fine F8.73 ---
 ) {
   // --- F8.1 ---
   /** Le parole del testo che si muove, raggruppate: `FluidExpandableText`, `FluidTimerText`, `FluidAsyncImage`. */
@@ -540,6 +548,7 @@ data class FluidLabels(
       writingTools = "Writing Tools",
       redo = "Redo",
       // --- fine F8.53 ---
+      tabBadgeElsewhere = "New in another tab",
     )
   }
 }

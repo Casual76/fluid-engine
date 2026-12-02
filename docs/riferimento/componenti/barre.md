@@ -567,7 +567,12 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   il bordo dello scorrimento delle schermate (`FluidTabBarFold`) la tratta da aperta. Con un accessorio il tasto è già
   in fondo alla fila e prende la stessa taglia fissa. Vale solo senza ruolo: `Search` e `Prominent` hanno il loro posto.
   `anchor` sta al terzo posto, come il `badge` di `tab`: si chiama per nome. In galleria: «Barre in basso», capitolo
-  «Tasto azione fermo» (`PinnedActionStage`), con il tasto di sempre accanto per il confronto.
+  «Tasto azione fermo» (`PinnedActionStage`), con il tasto di sempre accanto per il confronto. **Fermo anche senza il
+  piano** (F8.73, M-84 di Pampa Mail): con la R17 corta, nel vetro che la barra si fa senza il piano e senza shader
+  (Robolectric senza grafica nativa, telefoni senza il vetro nuovo) il tasto saliva di 9 dp ripiegando (837 → 828 px a
+  412 × 915 dp). Dalla F8.58 il ramo senza piano è quello di tutte le tab bar, con un vetro per pannello, e il tasto non
+  si muove più: `F8p39PinnedActionTest` lo prova col vetro nuovo, con quello di prima, dentro la chrome, nella shell di
+  Mail in piccolo e senza shader sull'SDK 34 (le due prove senza shader cadono sulla R17 corta coi numeri di Mail).
 - **`FluidTabRole.Prominent`** è una destinazione nel tondo a destra: diametro della barra aperta, solo il glifo, varco di
   0,115 H (circa 7 dp), le proporzioni del telefono in R5 T6; resta a barra ripiegata. Scelta, prende l'accento e TalkBack
   la dice scheda selezionata. Su una tela larga il gruppo di tre schede arriva a 5,23 H e resta centrato.
@@ -596,8 +601,26 @@ nuovo `puckColor` non specificato non lava la bolla; scritto dall'app diventa un
 
 - **`FluidTabBadge`**: `count = null` è il pallino (`FluidTabBadge.Dot`), un numero diventa «99+» oltre 99, zero o meno
   niente. Lo disegna la barra in tutte le copie (riga nascosta, icona sopra la bolla), all'angolo dell'icona senza
-  cambiarne la misura; **solo a barra aperta**, e TalkBack lo dice una volta sul nodo della scheda («Chat, novità»). Nella
-  DSL è l'overload `tab(key, title, icon, badge, onClick)`: la firma della 3.0 resta identica.
+  cambiarne la misura; di serie **solo a barra aperta**, e TalkBack lo dice una volta sul nodo della scheda («Chat,
+  novità»). Nella DSL è l'overload `tab(key, title, icon, badge, onClick)`: la firma della 3.0 resta identica.
+- **Il pallino è intero** (F8.73, M-85 di Pampa Mail): sporge di 2 dp dall'angolo dell'icona, e sulle schede non scelte lo
+  strato con cui la scheda entra (alfa e sfocatura, presente anche a riposo) lo tagliava ai bordi dell'icona: se ne
+  vedeva un quarto, coi lati in alto e a destra dritti. Ora lo stesso strato sta sull'icona e sul segno, ognuno nei suoi
+  limiti: il pallino resta tondo a riposo, sulla scheda scelta e sulle altre, sotto la bolla che passa, in chiaro e in
+  scuro, col vetro nuovo e con quello di prima. Durante la piega (circa 300 ms) entra ed esce con la sua scheda, come
+  prima.
+- **Anche a pillola ripiegata, se l'app lo chiede** (F8.73, M-86): `FluidTabBadge(…, showsWhenFolded = true)` (di serie
+  `false`, come prima). Ripiegata la pillola porta **un pallino sull'icona della scheda ripiegata**, nello stesso angolo
+  del segno a barra aperta, qualunque sia la scheda del segno (prima quello della scheda stessa); col colore del segno,
+  sempre pallino anche per un numero (il numero si legge riaprendo). TalkBack lo dice sulla scheda ripiegata: la frase del
+  segno se è suo («Chat, 3 novità»), altrimenti la frase dell'app (`contentDescription`) o «Novità in un'altra scheda»
+  (`FluidLabels.tabBadgeElsewhere`, «New in another tab»). Per Pampa Mail: il segno della Chat quando scrive una persona
+  (D-66), gli altri restano di serie. **Perché lì**: in iOS 26 la tab bar ridotta (`tabBarMinimizeBehavior`) mostra solo
+  l'icona della scheda scelta; Apple non documenta i segni delle altre schede in quella forma, e un iPhone su cui
+  guardarlo non l'abbiamo avuto. L'angolo dell'unica icona rimasta è il posto che il segno ha già a barra aperta, non
+  sposta niente e non chiede spazio: la pillola ripiegata è tonda, 48 dp, e il pallino (8 dp, centro 2 dp dentro l'angolo
+  dell'icona da 28) ci sta dentro. In galleria: «Pannello laterale e schede» › «Pillola a tre zone», tasti «Ripiega» e
+  «Solo aperta».
 - **Movimento ridotto**: la piega è un cambio in un fotogramma, la bolla arriva al suo posto senza viaggiare e la pagina
   non la aspetta (l'app riceve la scelta nel fotogramma del tocco); resta il dito che trascina la bolla.
 
@@ -984,6 +1007,12 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   pagina rifrange mai una registrazione che lo contiene, anche coi tocchi veloci (rossa sulla base `1fc4ca7`); i tempi
   dei fotogrammi nella galleria vera. `F8p58SelfReadGuardTest`: un vetro dentro un fondale che lo registra non lo
   disegna, uno fuori sì, e la scena del foglio si legge anche da dentro.
+- F8.73 (sample, richieste M-84…M-87 di Pampa Mail): `F8p73TabBadgeTest`, di pixel: la stessa barra col segno e senza,
+  la differenza è il pallino, largo e alto 8 dp (sulla base 6 per 6, il quarto) sulla scheda non scelta e su quella
+  scelta, in chiaro, in scuro e col vetro di prima, e nella galleria aperta; ripiegata, il pallino sull'icona della
+  scheda ripiegata solo con `showsWhenFolded` e le sue frasi per TalkBack. `F8p73SelectionTitleTest`: l'inchiostro del
+  titolo grande prima, in selezione e dopo «Fine», la lista ferma, sul telefono (col vetro di prima e con quello nuovo)
+  e sul tablet (sulla base, in selezione, 0 pixel). `F8p39PinnedActionTest` col vetro senza piano (sopra).
 - M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: al tocco la pagina aspetta la bolla
   (160 ms, dalla F8.58; dalla M5 alla R16 cambiava nel fotogramma del tocco), la bolla premuta e trascinata col vetro
   nuovo e con quello di prima (le frange della dispersione contate nei pixel), la piega col vetro di prima.

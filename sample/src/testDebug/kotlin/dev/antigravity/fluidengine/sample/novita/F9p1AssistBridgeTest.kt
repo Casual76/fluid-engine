@@ -48,8 +48,9 @@ import org.robolectric.shadows.ShadowBinder
  * Il `PackageManager` di Robolectric risponde sempre «firme uguali»: il confronto e i pacchetti dell'uid stanno in
  * [GatedHost], come in `AiToolHostProviderGuardTest`.
  */
+// F8.70: la prova legge la domanda italiana del sì di PampAI, che ora segue la lingua; Robolectric di serie è in en-US.
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "it")
 class F9p1AssistBridgeTest {
 
   /** L'ospite finto con un cancello comandato dalla prova. */

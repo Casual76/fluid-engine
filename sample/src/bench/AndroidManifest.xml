@@ -33,7 +33,7 @@
     -->
     <provider android:name="dev.antigravity.fluidengine.sample.novita.F9p1FakePampaiHost"
         android:authorities="${applicationId}.ai.assist" android:exported="true" android:process=":pampai">
-      <meta-data android:name="dev.antigravity.fluidengine.ai.ASSIST_HOST" android:value="4" />
+      <meta-data android:name="dev.antigravity.fluidengine.ai.ASSIST_HOST" android:value="5" />
     </provider>
     <!-- F9.13 · La galleria manda anche file ad Aria (fa la parte di Pampa Archive): il provider degli indirizzi usa e getta. -->
     <provider android:name="dev.antigravity.fluidengine.ai.bridge.assist.AiAssistAttachmentProvider"

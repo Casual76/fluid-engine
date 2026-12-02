@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -105,20 +106,20 @@ class AiAssistAriaTextsTest {
     assertEquals(
       "Scuola vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
         "Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?",
-      both.question,
+      both.question(FluidLanguage.Italian),
     )
     val app = consent.begin(Apps.School) as AiAssistConsent.Step.Ask
     assertEquals(
       "Scuola vuole usare Aria: quando le chiedi qualcosa da Scuola, la domanda va ad Aria e al tuo fornitore di IA, con la tua chiave. Consenti?",
-      app.question,
+      app.question(FluidLanguage.Italian),
     )
     host.setAppConsent(Apps.School, AiAssistConsentState.Allowed)
     val page = consent.begin(Apps.School, withPage = true) as AiAssistConsent.Step.Ask
     assertEquals(
       "Scuola vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?",
-      page.question,
+      page.question(FluidLanguage.Italian),
     )
-    listOf(both, app, page).forEach { assertFalse(it.question, it.question.contains("PampAI")) }
+    listOf(both, app, page).map { it.question(FluidLanguage.Italian) }.forEach { assertFalse(it, it.contains("PampAI")) }
   }
 
   @Test fun `nessun testo manda qualcosa a PampAI come se fosse l'assistente`() {

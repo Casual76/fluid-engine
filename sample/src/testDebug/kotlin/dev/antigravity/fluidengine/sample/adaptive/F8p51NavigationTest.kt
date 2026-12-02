@@ -64,9 +64,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1280dp-h768dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w1280dp-h768dp-mdpi")
 class F8p51NavigationTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

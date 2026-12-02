@@ -24,6 +24,7 @@ righe e le card di questa scheda sono i mattoni di `FluidScreen` ([schermata.md]
 | vestire un'app intera | `FluidTheme(settings, brand = …)` alla radice, una volta |
 | tingere **una pagina** coi colori della sua immagine (una copertina), leggibile in chiaro e in scuro | `FluidContentTheme(colors)` con `rememberFluidContentColors` → [colore.md](colore.md) |
 | vestire un pezzo di schermata con un'altra «parte» (testata su una copertina scura) | `FluidTheme(settings, systemBars = false) { … }`: **non** rivendica le barre di sistema |
+| un tema in una finestra che ha già il suo motore dell'aptica (una tastiera, un servizio) | `FluidTheme(settings, haptics = haptics)`: i componenti suonano **sullo stesso motore** dei tasti (F8.69, K-07.9) |
 | i colori dell'app fuori da una composizione (widget Glance, notifiche) | `fluidColorScheme(settings, isDark, brand, presets, dynamicScheme)` |
 | il colore dell'app (marchio) | `AccentPreset("nome", "Etichetta", chiaro, scuro)` e `brand = …`: tutto il resto si deriva |
 | sapere se la superficie e' scura **senza** interrogare il sistema | `GlassDefaults.isDarkSurface()` (legge `LocalFluidSurfaceSide`, poi la palette) |
@@ -74,6 +75,7 @@ fun FluidTheme(
   brand: AccentPreset = FluidDefaultBrand,
   presets: List<AccentPreset> = fluidAccentPresets,
   systemBars: Boolean = true,
+  haptics: FluidHaptics? = null, // F8.69 (K-07.9): il motore già creato da chi ospita il tema; null = il tema crea il suo
   content: @Composable () -> Unit,
 )
 ```
@@ -125,6 +127,11 @@ setContent {
 - **Forme Material.** `extraSmall` = `FluidRadius.Small`, `small` = `Control`, `medium` = `Card`, `large` = `Group`,
   `extraLarge` = `Sheet`, tutte continue. Un componente Material che legge `MaterialTheme.shapes.*` ha gia' l'angolo giusto.
 - **Costo.** Il tema non crea layer ne' registrazioni: ricostruisce lo schema colori a ogni cambio di `settings`/`isDark`.
+- **L'aptica (F8.69, K-07.9).** Di serie il tema crea **il suo** motore (uno per tema), dietro `settings.hapticsEnabled` e
+  `settings.hapticsStrength`. Con `haptics = …` usa quello che gli dai: lo mette in `LocalFluidHaptics` com'e', e l'interruttore
+  e la forza sono quelli del motore passato (i lambda di `fluidHapticsFor`), non quelli di `settings`. Serve a chi ha gia' un
+  motore nella finestra (una tastiera col suo `fluidHapticsFor`): due motori avrebbero due serie di reti antiraffica che non si
+  parlano. Si passa lo stesso a ogni tema della finestra. Vedi [aptica.md](aptica.md).
 
 **Trappole.**
 
@@ -144,7 +151,7 @@ setContent {
 **Non usarlo quando.** Per un widget di Glance (non c'e' un `MaterialTheme` da leggere): `fluidColorScheme` o `EngineWidgetPalette`
 (famiglia widget).
 
-**Versione.** `presets` (e `AccentPoles`) dalla 1.10; `systemBars` dalla 2.4; il lato via `LocalFluidSurfaceSide` dalla 2.0; il
+**Versione.** `presets` (e `AccentPoles`) dalla 1.10; `haptics` dalla 4.0 (F8.69); `systemBars` dalla 2.4; il lato via `LocalFluidSurfaceSide` dalla 2.0; il
 contrasto di sistema (`LocalFluidSystemContrast`) dalla 3.0.
 
 ## La palette da un colore solo

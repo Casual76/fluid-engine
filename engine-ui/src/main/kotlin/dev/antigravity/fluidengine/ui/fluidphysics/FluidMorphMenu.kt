@@ -52,7 +52,9 @@ import dev.antigravity.fluidengine.ui.fluid.FluidMenuAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuJourney
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuCellKind
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuContentMap
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuEntry
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuElementSize
+import dev.antigravity.fluidengine.ui.fluid.FluidMenuTextWrap
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuLevelClipCeiling
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuLevelPeakBlurDp
 import dev.antigravity.fluidengine.ui.fluid.FluidMenuLevels
@@ -111,6 +113,7 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuPanelMetrics
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuLabelMeasure
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuStructureMetrics
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuSubtitleMeasure
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidMenuTextWrap
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidPressState
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.publishWhenMenuQuiet
@@ -207,6 +210,8 @@ class FluidMorphMenuState internal constructor() {
   /** La larghezza di un'etichetta nel tipo delle voci, e la densita': il pannello si allarga per le voci lunghe (3.0.1). */
   internal var labelWidth: ((String) -> Float)? = null
   internal var subtitleWidth: ((String) -> Float)? = null
+  /** F8.71 (M-80): chi misura le righe del testo che va a capo. */
+  internal var textWrap: FluidMenuTextWrap? = null
   internal var structureMetrics: ((FluidMenuElementSize) -> FluidMenuStructureMetrics)? = null
   internal var density: Float = 1f
   internal var liquidMenu: Boolean = false
@@ -291,20 +296,23 @@ class FluidMorphMenuState internal constructor() {
     val elementSize = fluidMenuElementSizeOf(items)
     val sm = structureMetrics?.invoke(elementSize) ?: return null
     val source = anchor.restBounds.translate(-origin.x, -origin.y)
-    fun width(cells: FluidMenuStructure): Float = fluidMenuLevelWidth(
-      cells.entries, m, labelWidth ?: { 0f }, subtitleWidth ?: { 0f }, density, host.width,
+    fun width(entries: List<FluidMenuEntry>): Float = fluidMenuLevelWidth(
+      entries, m, labelWidth ?: { 0f }, subtitleWidth ?: { 0f }, density, host.width,
     )
-    val written = fluidMenuStructure(fluidMenuEntries(list, elementSize, reversed = false), sm)
+    // F8.71 (M-80): prima la larghezza, poi le righe che vanno a capo a quella larghezza, poi l'altezza.
+    fun cells(entries: List<FluidMenuEntry>): FluidMenuStructure =
+      fluidMenuStructure(entries, sm, textWrap?.lines(entries, width(entries)))
+    val written = cells(fluidMenuEntries(list, elementSize, reversed = false))
     val rootFrame = solveFluidMenuPanel(
-      source, host, width(written), written.height, m.gapPx, m.marginPx, FluidMenuPlacement.AboveOrBelow,
+      source, host, width(written.entries), written.height, m.gapPx, m.marginPx, FluidMenuPlacement.AboveOrBelow,
     )
     val up = fluidMenuOpensUpward(source, rootFrame)
     val reverse = fluidMenuReverses(fluidMenuOrderOf(items), up, fromButton = true)
-    val root = if (reverse) fluidMenuStructure(fluidMenuEntries(list, elementSize, reversed = true), sm) else written
+    val root = if (reverse) cells(fluidMenuEntries(list, elementSize, reversed = true)) else written
     fun level(index: Int): MorphMenuLevel {
       val action = list.getOrNull(index)?.takeIf { it.children.isNotEmpty() } ?: return MorphMenuLevel(root, rootFrame)
-      val cells = fluidMenuStructure(fluidMenuSubmenuEntries(action, reverse), sm)
-      return MorphMenuLevel(cells, fluidMenuSubmenuPanel(rootFrame, width(cells), cells.height, host, m.marginPx, up))
+      val sub = cells(fluidMenuSubmenuEntries(action, reverse))
+      return MorphMenuLevel(sub, fluidMenuSubmenuPanel(rootFrame, width(sub.entries), sub.height, host, m.marginPx, up))
     }
     return MorphMenuPlacement(level(parent), if (swapping) level(previous) else null, elementSize)
   }
@@ -549,6 +557,7 @@ fun FluidMorphMenuHost(
   val metrics = rememberFluidMenuPanelMetrics()
   val labelWidth = rememberFluidMenuLabelMeasure()
   val subtitleWidth = rememberFluidMenuSubtitleMeasure()
+  val textWrap = rememberFluidMenuTextWrap()
   val rowMetrics = rememberFluidMenuStructureMetrics(metrics, FluidMenuElementSize.Small)
   val mediumMetrics = rememberFluidMenuStructureMetrics(metrics, FluidMenuElementSize.Medium)
   val scope = rememberCoroutineScope()
@@ -561,6 +570,7 @@ fun FluidMorphMenuHost(
     state.metrics = metrics
     state.labelWidth = labelWidth
     state.subtitleWidth = subtitleWidth
+    state.textWrap = textWrap
     state.structureMetrics = { if (it == FluidMenuElementSize.Medium) mediumMetrics else rowMetrics }
     state.density = density.density
     state.selection.touchSlop = touchSlop

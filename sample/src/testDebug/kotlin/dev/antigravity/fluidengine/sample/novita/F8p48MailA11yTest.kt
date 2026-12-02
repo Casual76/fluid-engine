@@ -69,9 +69,10 @@ import org.robolectric.annotation.GraphicsMode
  * 2. Nelle pagine con l'indietro e senza azioni («Informazioni», «Pannello di debug») non ci deve essere un pulsante
  *    senza nome accanto a «Torna all'inizio» e «Indietro».
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h900dp-xhdpi")
 class F8p48MailA11yTest {
 
   @get:Rule

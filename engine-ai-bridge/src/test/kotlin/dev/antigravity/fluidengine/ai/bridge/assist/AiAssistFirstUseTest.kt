@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.advanceTimeBy
@@ -48,10 +49,10 @@ class AiAssistFirstUseTest {
     val consent = AiAssistConsent(host)
     val ask = consent.begin(Apps.School, withPage = true) as AiAssistConsent.Step.Ask
     assertTrue(ask.askApp && ask.askPage)
-    assertEquals(listOf("Consenti", "Senza la pagina", "Non consentire"), ask.choices.map { it.label })
+    assertEquals(listOf("Consenti", "Senza la pagina", "Non consentire"), ask.choices(FluidLanguage.Italian).map { it.label })
     assertEquals(
       "Scuola vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?",
-      ask.question,
+      ask.question(FluidLanguage.Italian),
     )
     // «Senza la pagina»: l'app sì, la pagina no.
     assertEquals(AiAssistConsent.Step.Decided(AiAssistConsentState.Allowed, AiAssistConsentState.Denied), consent.answer(ask, ask.choices[1]))
@@ -60,8 +61,8 @@ class AiAssistFirstUseTest {
     val weather = consent.begin(Apps.Weather, withPage = true) as AiAssistConsent.Step.Ask
     assertTrue(weather.askApp)
     assertFalse(weather.askPage)
-    assertEquals(listOf("Consenti", "Non consentire"), weather.choices.map { it.label })
-    assertTrue(weather.question.startsWith("Meteo vuole usare Aria: quando le chiedi qualcosa da Meteo"))
+    assertEquals(listOf("Consenti", "Non consentire"), weather.choices(FluidLanguage.Italian).map { it.label })
+    assertTrue(weather.question(FluidLanguage.Italian).startsWith("Meteo vuole usare Aria: quando le chiedi qualcosa da Meteo"))
     assertEquals(AiAssistConsent.Step.Refused, consent.begin(Apps.Stranger))
   }
 

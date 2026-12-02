@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.SemanticsNodeInteractionCollection
 import androidx.compose.ui.test.getBoundsInRoot
@@ -59,9 +60,10 @@ import org.robolectric.annotation.GraphicsMode
  * della barra, che è sempre stata giusta), nella stessa composizione, e la vuole anche sotto la barra di stato.
  * La barra di stato è finta: 48 px (24 dp a xhdpi), come in `FluidAdaptiveStatusBarTest`.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w800dp-h1280dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w800dp-h1280dp-xhdpi")
 class F8p62StatusBarToolbarTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -76,8 +78,15 @@ class F8p62StatusBarToolbarTest {
     FluidTabItem("cerca", "Cerca", FluidIcons.Search, role = FluidTabRole.Search),
   )
 
+  /**
+   * R19 · Ogni fotogramma consegna prima le scritture di stato della prova (`Snapshot.sendApplyNotifications()`), come
+   * `advance()` di `F8p67ToolbarMenuSyncTest` (F8.67c): una prova prima di questa può lasciare fermo il postino di Compose
+   * della JVM, e un cambio senza animazioni non arriverebbe alla barra. Con la barra di stato finta ferma di F8.62c sono
+   * due difese diverse per le stesse cadute (la freccia a 0 dp invece di 23).
+   */
   private fun advance(ms: Int) {
     repeat((ms + 15) / 16) {
+      Snapshot.sendApplyNotifications()
       compose.mainClock.advanceTimeByFrame()
       shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
@@ -122,13 +131,7 @@ class F8p62StatusBarToolbarTest {
    * gli inset della sua finestra, che la barra di stato non l'ha. Sul telefono vero gli inset di nuovo consegnati la hanno.
    */
   private fun statusBar() {
-    compose.runOnUiThread {
-      val bars = WindowInsetsCompat.Builder()
-        .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 48, 0, 0))
-        .setVisible(WindowInsetsCompat.Type.statusBars(), true)
-        .build()
-      ViewCompat.dispatchApplyWindowInsets(root, bars)
-    }
+    compose.runOnUiThread { installFakeStatusBar(root) }
     advance(400)
   }
 
@@ -185,25 +188,25 @@ class F8p62StatusBarToolbarTest {
     assertRowStays("rail, senza azioni")
   }
 
-  @Test @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1280dp-h800dp-xhdpi")
   fun `tablet in orizzontale, tab bar in alto, la riga sta sotto la capsula`() {
     show(hosted = true)
     assertRowStays("tab bar in alto, host")
   }
 
-  @Test @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+  @Test @Config(qualifiers = "it-w1280dp-h800dp-xhdpi")
   fun `tablet in orizzontale, schermata da sola`() {
     show(hosted = false)
     assertRowStays("tab bar in alto, da sola")
   }
 
-  @Test @Config(qualifiers = "w400dp-h860dp-xhdpi")
+  @Test @Config(qualifiers = "it-w400dp-h860dp-xhdpi")
   fun `telefono con la pillola e la ricerca chiesta in alto`() {
     show(hosted = true, placement = FluidSearchPlacement.TopBar)
     assertRowStays("telefono, ricerca in alto")
   }
 
-  @Test @Config(qualifiers = "w400dp-h860dp-xhdpi")
+  @Test @Config(qualifiers = "it-w400dp-h860dp-xhdpi")
   fun `telefono con la pillola e la ricerca di serie`() {
     show(hosted = true)
     assertRowStays("telefono, ricerca di serie")

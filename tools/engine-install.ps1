@@ -21,6 +21,9 @@
   chiedere engine-update porta con se' engine-net e engine-foundation.
   Serve alle app che non possono ospitarli tutti: senza il plugin Compose nel build root dell'app,
   engine-ui non riesce nemmeno a configurarsi, e un modulo che non configura ferma tutto il build.
+  L'elenco si scrive con le virgole, senza spazi: -Modules engine-ui,engine-feedback. Funziona sia con -Command sia
+  con -File (F8.69): con -File PowerShell non riconosce la virgola come un elenco e passa "a,b,c" come un nome solo, e lo
+  script lo spezza da se' (anche su punto e virgola e spazi, se l'elenco e' fra virgolette: "a, b").
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File engine\tools\engine-install.ps1 -AppRoot .
@@ -29,6 +32,11 @@
   Un'app di sole View, che vuole solo l'aggiornamento in-app:
 
   powershell -ExecutionPolicy Bypass -File engine\tools\engine-install.ps1 -AppRoot . -Modules engine-update
+
+.EXAMPLE
+  Piu' moduli, con -File (l'elenco e' una stringa separata da virgole):
+
+  powershell -ExecutionPolicy Bypass -File engine\tools\engine-install.ps1 -AppRoot . -Modules engine-ui,engine-storage,engine-feedback
 #>
 [CmdletBinding()]
 param(
@@ -112,7 +120,10 @@ $EngineModules = [ordered]@{
   "engine-scan-core"  = @()
   "engine-scan"       = @("engine-foundation", "engine-ui", "engine-scan-core")
   "engine-diagnostics" = @("engine-foundation", "engine-ui")
-  "engine-feedback"   = @("engine-foundation", "engine-ui", "engine-diagnostics", "engine-ink")
+  # F8.69 (K-07.11) - engine-diagnostics ed engine-ink sono facoltativi: non si portano dietro. Se il progetto c'e' nel
+  # settings.gradle, engine-feedback li usa (build.gradle); se non c'e', la segnalazione funziona senza. Per averli:
+  # -Modules ...,engine-feedback,engine-diagnostics,engine-ink.
+  "engine-feedback"   = @("engine-foundation", "engine-ui")
   "engine-ai-memory"  = @("engine-foundation", "engine-ui", "engine-vault", "engine-ai", "engine-ai-bridge", "engine-search")
 }
 
@@ -210,7 +221,11 @@ $OptInModules = @("engine-wear", "engine-wear-sync", "engine-ai-ui", "engine-ai-
 # chiesto una volta e la coda sul telefono; il registro circolare; le tracce dei tempi solo nella build di debug; porta
 # JankStats, Apache-2.0) idem: -Modules ...,engine-diagnostics. Senza un indirizzo nella sua configurazione non apre mai
 # la rete. engine-feedback (F8.24: "Segnala un problema", lo screenshot segnato col dito, lo ZIP per WhatsApp, la issue
-# su GitHub nel browser) porta engine-diagnostics ed engine-ink: -Modules ...,engine-feedback. Nessun permesso.
+# su GitHub nel browser): -Modules ...,engine-feedback. Nessun permesso. Dalla F8.69 (K-07.11) engine-diagnostics (gli arresti
+# e il registro nello ZIP) ed engine-ink (segnare lo screenshot col dito) sono FACOLTATIVI e non si portano piu' dietro: chi li
+# vuole li chiede per nome (-Modules ...,engine-feedback,engine-diagnostics,engine-ink), chi no ha la segnalazione senza (lo
+# screenshot entra com'e', niente arresti e niente registro) e non paga ne' la libreria nativa di ink ne' un modulo che puo'
+# mandare dati in rete. Un'app che li ha gia' nel suo settings.gradle (o in engine.modules) li ha ancora.
 
 # F6C.8: i moduli di famiglia dei visori (Office, archivi, testi ricchi e dati, immagini speciali e font, 3D) e il
 # visore universale engine-viewer-all. La lista, con il peso e le licenze, e' quella dell'engine stesso
@@ -272,6 +287,14 @@ function Resolve-Modules {
   # Riordinati come in $EngineModules, cosi' il blocco nel settings.gradle e' stabile fra due
   # esecuzioni e un rilancio non produce un diff fatto di sole righe spostate.
   return @($EngineModules.Keys | Where-Object { $selected.Contains($_) })
+}
+
+# F8.69 (K-07.13) - Con `powershell -File engine-install.ps1 -Modules a,b,c` PowerShell non costruisce l'array: la riga
+# di comando di -File e' testo, e "a,b,c" arriva come UN nome solo (con -Command l'elenco e' un vero array). Qui ogni
+# voce si spezza su virgola, punto e virgola e spazi, cosi' le due forme danno lo stesso elenco; le voci vuote (una
+# virgola in fondo) si ignorano e i doppioni spariscono. Un nome sbagliato resta un errore, detto per nome.
+if ($Modules) {
+  $Modules = @($Modules | ForEach-Object { "$_" -split '[,;\s]+' } | Where-Object { $_ } | Select-Object -Unique)
 }
 
 if (-not $Modules -or $Modules.Count -eq 0) {
@@ -395,6 +418,13 @@ $excludedModules = @($EngineModules.Keys | Where-Object { $Modules -notcontains 
 if ($excludedModules.Count -gt 0) {
   Write-Host "moduli esclusi: $($excludedModules -join ', ')" -ForegroundColor DarkGray
 }
+# F8.69 (K-07.11) - engine-feedback non porta piu' con se' i due moduli facoltativi: lo si dice, perche' prima li portava.
+if ($Modules -contains "engine-feedback") {
+  $feedbackWithout = @("engine-diagnostics", "engine-ink") | Where-Object { $Modules -notcontains $_ }
+  if (@($feedbackWithout).Count -gt 0) {
+    Write-Host "engine-feedback senza: $(@($feedbackWithout) -join ', ') (facoltativi: senza engine-diagnostics niente arresti e registro nello ZIP, senza engine-ink lo screenshot entra senza segnatura). Per averli: -Modules ...,engine-feedback,$(@($feedbackWithout) -join ',')" -ForegroundColor Yellow
+  }
+}
 
 Write-Host ""
 $buildFileName = if ($isKotlinDsl) { "build.gradle.kts" } else { "build.gradle" }
@@ -445,7 +475,7 @@ $notes = @(
   @("engine-editor", "modifica delle foto: ritaglio, raddrizza, regolazioni con la ruota, Auto, originale sempre recuperabile (opt-in)"),
   @("engine-scan", "scanner di documenti: fotocamera di vetro, bordi dal vivo, filtri, fila delle pagine, PDF per URI (opt-in)"),
   @("engine-diagnostics", "diagnostica dal campo: crash, blocchi, chiusure di sistema, scatti per pagina, col consenso; tracce solo in debug (opt-in)"),
-  @("engine-feedback", "Segnala un problema: screenshot segnato, PDF per WhatsApp, issue su GitHub; porta engine-ink (opt-in)"),
+  @("engine-feedback", "Segnala un problema: screenshot, ZIP per WhatsApp, issue su GitHub; arresti e registro con engine-diagnostics, screenshot segnato con engine-ink, entrambi facoltativi (opt-in)"),
   @("engine-ai-memory", "memoria di PampAI: ricordi cifrati, estrattore dopo i turni, pertinenza, revoca, ricordi delle app (opt-in, solo PampAI)")
 )
 foreach ($family in $ViewerFamilies) {

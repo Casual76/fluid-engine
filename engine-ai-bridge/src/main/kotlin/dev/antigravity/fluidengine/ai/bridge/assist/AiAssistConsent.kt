@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 /**
  * Il registro delle scelte dell'utente per le app che chiedono a PampAI: il sì per **usare PampAI** da un'app (F9.1b:
@@ -136,35 +137,75 @@ class AiAssistConsent(private val host: AiAssistHost) {
        */
       val dictation: Boolean = false,
     ) : Step {
+      /**
+       * La domanda nella lingua del processo ([FluidLanguage.current]): l'italiano su un telefono in italiano, l'inglese
+       * negli altri casi (F8.70; prima era sempre italiana). Per una lingua data, [question] con la lingua.
+       */
       val question: String
-        get() = when {
-          askApp && history && dictation -> "$appName vuole usare Aria. Il testo che le mandi, l'audio delle dettature e le " +
-            "parole che usi per dettare vanno al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può " +
-            "avere regole sue di conservazione. PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le " +
-            "chat di «Chiedi ad Aria», per continuarle lì; dettature, correzioni, traduzioni e il resto non restano. Consenti?"
-          askApp && history -> "$appName vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, " +
-            "con la tua chiave, e quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di " +
-            "«Chiedi ad Aria», per continuarle lì; correzioni, traduzioni e il resto non restano. Consenti?"
-          askFile -> {
-            val head = if (askApp) "$appName vuole usare Aria e mandarle il file che hai aperto quando le chiedi qualcosa."
-            else "$appName vuole mandare ad Aria il file che hai aperto quando le chiedi qualcosa."
-            "$head Il file va al tuo fornitore di IA, con la tua chiave. In PampAI la chat resta in «Dalle app» finché non " +
-              "la togli, la copia del file fino a $keepDays ${if (keepDays == 1) "giorno" else "giorni"} dopo l'ultima domanda. Consenti?"
-          }
-          askApp && askPage -> "$appName vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
-            "Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?"
-          askApp -> "$appName vuole usare Aria: quando le chiedi qualcosa da $appName, la domanda va ad Aria e al tuo " +
-            "fornitore di IA, con la tua chiave. Consenti?"
-          else -> "$appName vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?"
-        }
+        get() = question(FluidLanguage.current)
 
-      /** I tasti, il primo e' quello principale. Con i file: «Consenti» e «Non consentire» (§ 7). */
-      val choices: List<Choice>
-        get() = if (askApp && askPage && !askFile) {
-          listOf(Choice("Consenti", true, true), Choice("Senza la pagina", true, false), Choice("Non consentire", false, false))
-        } else {
-          listOf(Choice("Consenti", true, true, allowFile = askFile), Choice("Non consentire", false, false))
+      /** F8.70 · La domanda in [language]: l'italiano di sempre, o l'inglese. */
+      fun question(language: FluidLanguage): String = if (language == FluidLanguage.Italian) italianQuestion() else englishQuestion()
+
+      private fun englishQuestion(): String = when {
+        askApp && history && dictation -> "$appName wants to use Aria. The text you send to Aria, the audio of your dictations " +
+          "and the words you use for dictation go to the AI service chosen in PampAI, with your key, and that service may " +
+          "have its own retention rules. PampAI deletes the audio as soon as it's transcribed. Only your “Ask Aria” chats " +
+          "stay in PampAI, so you can continue them there; dictations, corrections, translations and everything else don't. Allow?"
+        askApp && history -> "$appName wants to use Aria. The text you send to Aria goes to the AI service chosen in PampAI, " +
+          "with your key, and that service may have its own retention rules. Only your “Ask Aria” chats stay in PampAI, so " +
+          "you can continue them there; corrections, translations and everything else don't. Allow?"
+        askFile -> {
+          val head = if (askApp) "$appName wants to use Aria and send it the file you have open when you ask something."
+          else "$appName wants to send Aria the file you have open when you ask something."
+          "$head The file goes to your AI provider, with your key. In PampAI the chat stays in “From apps” until you remove " +
+            "it, and the copy of the file for up to $keepDays ${if (keepDays == 1) "day" else "days"} after the last question. Allow?"
         }
+        askApp && askPage -> "$appName wants to use Aria and send it the page you're viewing when you ask something. " +
+          "Your questions and the page go to your AI provider, with your key. Allow?"
+        askApp -> "$appName wants to use Aria: when you ask something from $appName, the question goes to Aria and to your " +
+          "AI provider, with your key. Allow?"
+        else -> "$appName wants to send Aria the page you're viewing when you ask something. The text goes to your AI provider. Allow?"
+      }
+
+      private fun italianQuestion(): String = when {
+        askApp && history && dictation -> "$appName vuole usare Aria. Il testo che le mandi, l'audio delle dettature e le " +
+          "parole che usi per dettare vanno al servizio di IA scelto in PampAI, con la tua chiave, e quel servizio può " +
+          "avere regole sue di conservazione. PampAI cancella l'audio appena l'ha trascritto. In PampAI restano solo le " +
+          "chat di «Chiedi ad Aria», per continuarle lì; dettature, correzioni, traduzioni e il resto non restano. Consenti?"
+        askApp && history -> "$appName vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, " +
+          "con la tua chiave, e quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di " +
+          "«Chiedi ad Aria», per continuarle lì; correzioni, traduzioni e il resto non restano. Consenti?"
+        askFile -> {
+          val head = if (askApp) "$appName vuole usare Aria e mandarle il file che hai aperto quando le chiedi qualcosa."
+          else "$appName vuole mandare ad Aria il file che hai aperto quando le chiedi qualcosa."
+          "$head Il file va al tuo fornitore di IA, con la tua chiave. In PampAI la chat resta in «Dalle app» finché non " +
+            "la togli, la copia del file fino a $keepDays ${if (keepDays == 1) "giorno" else "giorni"} dopo l'ultima domanda. Consenti?"
+        }
+        askApp && askPage -> "$appName vuole usare Aria e mandarle la pagina che hai davanti quando le chiedi qualcosa. " +
+          "Le domande e la pagina vanno al tuo fornitore di IA, con la tua chiave. Consenti?"
+        askApp -> "$appName vuole usare Aria: quando le chiedi qualcosa da $appName, la domanda va ad Aria e al tuo " +
+          "fornitore di IA, con la tua chiave. Consenti?"
+        else -> "$appName vuole mandare ad Aria la pagina che hai davanti quando le chiedi qualcosa. Il testo va al tuo fornitore di IA. Consenti?"
+      }
+
+      /**
+       * I tasti, il primo e' quello principale. Con i file: «Consenti» e «Non consentire» (§ 7). F8.70: nella lingua del
+       * processo, come [question] («Allow», «Without the Page», «Don't Allow» in inglese).
+       */
+      val choices: List<Choice>
+        get() = choices(FluidLanguage.current)
+
+      /** F8.70 · I tasti in [language]. Cambia solo l'etichetta: cosa vuol dire ogni tasto resta lo stesso. */
+      fun choices(language: FluidLanguage): List<Choice> {
+        val allow = language.pick("Consenti", "Allow")
+        val deny = language.pick("Non consentire", "Don't Allow")
+        return if (askApp && askPage && !askFile) {
+          listOf(Choice(allow, true, true), Choice(language.pick("Senza la pagina", "Without the Page"), true, false), Choice(deny, false, false))
+        } else {
+          listOf(Choice(allow, true, true, allowFile = askFile), Choice(deny, false, false))
+        }
+      }
     }
 
     /** Gia' deciso: niente da chiedere. F9.13: anche [file], il sì per i file. */

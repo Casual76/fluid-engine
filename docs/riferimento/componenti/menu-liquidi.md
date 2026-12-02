@@ -74,7 +74,7 @@ data class FluidContextAction(
   val subtitle: String? = null,        // seconda riga, più piccola e più tenue
   val children: List<FluidContextAction> = emptyList(), // sottomenu, un livello
   val keepsMenuOpen: Boolean = false,  // la scelta non chiude il menu
-  val leading: FluidContextLeading? = null, // segno a inizio riga: icona o pallino di colore (F8.40)
+  val leading: FluidContextLeading? = null, // segno a inizio riga: icona, pallino di colore (F8.40) o avatar (F8.71)
   val onClick: () -> Unit,
 ) {
   // La firma della 3.x, sette argomenti: la chiamata per posizione resta valida.
@@ -116,15 +116,32 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
   22 dp a 16 dp dal bordo, 12 dp prima dell'etichetta; se una riga del livello ce l'ha, la colonna c'è per tutte e le
   etichette restano allineate (come in iOS); per la voce più lunga il pannello conta 34 dp in più, fino al tetto di
   sempre. Una voce spenta lo attenua con sé.
+  Dalla F8.71 (richiesta M-81 di Pampa Mail) c'è anche `FluidContextLeading.Avatar(name, key, color)`: il
+  `FluidAvatar` dell'engine alla misura della colonna (22 dp), con le iniziali di `name` sul colore che viene da `key`
+  (`fluidIdentityColor`, lo stesso dell'avatar di quella persona altrove); un nome vuoto mostra il glifo di una persona.
+  È il segno della voce «Account Pampa» quando si è entrati (`pampaAccountMenuAction` di `engine-account-ui`).
   `icon` resta a destra. Nelle tessere della fila in cima non si disegna. TalkBack non lo legge: il nome lo dice
   l'etichetta, e il colore da solo non basta mai. `onClick` diventa l'undicesimo componente della data class.
 
   ```kotlin
   FluidContextAction("mario@pampa.dev", leading = FluidContextLeading.Dot(account.color)) { switchTo(account) }
+  FluidContextAction(profile.name, subtitle = "Account Pampa", leading = FluidContextLeading.Avatar(profile.name, key = profile.id)) { … }
   ```
 - **`destructive`** è un colore, non una conferma: l'azione parte alla scelta. Per una cosa che non si disfa, la voce apre un
   `FluidConfirmSheet` o un `FluidAlert`.
-- L'etichetta sta su una riga sola, con i puntini oltre il tetto della larghezza (vedi «Il pannello»).
+- **Il testo va a capo** (F8.71, richiesta M-80 di Pampa Mail), come nei menu di iOS. Il pannello prima si allarga fino al
+  suo tetto (vedi «Il pannello»); quello che non ci sta ancora va a capo invece di finire coi puntini:
+  - al testo di serie l'etichetta resta su **una** riga (una voce è una riga) e il sottotitolo, che è una frase, va a
+    capo fino a **due** righe (al 100% in inglese «Theme, glass and icon with Pampa Store» si tagliava già);
+  - col testo grande (`fontScale` da 1,3 in su, `FluidMenuLargeTextScale`) vanno a capo tutti e due, fino a **tre**
+    righe; oltre, i puntini (TalkBack legge comunque il testo intero).
+
+  Le righe si misurano una volta per livello, quando il pannello sa la sua larghezza, con lo stesso tipo che le disegna
+  (`FluidMenuTextWrap`); la riga si alza di una riga di testo per ogni riga in più (23 sp per l'etichetta, 21 per il
+  sottotitolo, scalati col font) e disegna lo stesso massimo, quindi il testo non esce mai dalla sua cella e il dito
+  sceglie la riga che vede. Una voce che sta su una riga ha l'altezza di prima **al bit**: i menu di sempre, le loro
+  prove e i bilanci non cambiano. Il menu che cambia testo col pannello aperto (`FluidMenuActions`) si rimisura come
+  prima; le tessere della fila non vanno a capo.
 
 **La firma e la compatibilità.** Tutti i campi con un valore di serie stanno **prima** di `onClick`, perché la lambda in coda resti
 l'azione. La chiamata della 3.x a sette argomenti per posizione (`FluidContextAction("X", null, false, true, false, false, {})`)
@@ -806,10 +823,10 @@ pannello: vetro su vetro) e la colonna delle voci.
 
 | misura | valore |
 |---|---|
-| altezza di una riga | `max(48 dp, lineHeight + 24 dp)`: segue il font; con il sottotitolo 60 dp |
+| altezza di una riga | `max(48 dp, lineHeight + 24 dp)`: segue il font; con il sottotitolo 60 dp; per ogni riga di testo in più (F8.71) una riga del suo tipo |
 | tessere della fila | `Small` alta quanto una riga, `Medium` 68 dp |
 | padding del pannello / banda di sezione | 6 dp / 8 dp |
-| larghezza | 252 dp, o quanto serve alla voce più lunga (etichetta + icona 22 dp + spunta 22 dp + 12 dp fra i segni + 16 dp per lato) fino a **340 dp**, mai oltre lo schermo meno 16 dp per lato; oltre, i puntini |
+| larghezza | 252 dp, o quanto serve alla voce più lunga (etichetta + icona 22 dp + spunta 22 dp + 12 dp fra i segni + 16 dp per lato) fino a **340 dp**, mai oltre lo schermo meno 16 dp per lato; oltre, il testo va a capo (F8.71: il sottotitolo fino a due righe, col testo grande tutti e due fino a tre) e poi i puntini |
 | icona e spunta di una riga | `FluidIcon` da 22 dp, riga da 48 dp e testo da 17 sp |
 | distanza dall'ancora / margine | 12 dp / 16 dp |
 | raggio | `FluidRadius.Group` (22 dp) |

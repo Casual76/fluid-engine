@@ -6,6 +6,9 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
@@ -14,6 +17,7 @@ import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -37,11 +41,21 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBar
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidFloatingTabBarScrollConnection
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
+import dev.antigravity.fluidengine.ui.fluid.FluidScreen
+import dev.antigravity.fluidengine.ui.fluid.FluidScrollToTopBus
 import dev.antigravity.fluidengine.ui.fluid.FluidStandaloneAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidTabBarFold
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModel
+import dev.antigravity.fluidengine.ui.fluid.ProvideFluidChrome
+import dev.antigravity.fluidengine.ui.fluid.rememberFluidChromeController
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidFloatingTabBarScrollConnection
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
+import dev.antigravity.fluidengine.ui.navigation.FluidNavHost
+import dev.antigravity.fluidengine.ui.navigation.composable
+import dev.antigravity.fluidengine.ui.navigation.rememberFluidNavController
+import dev.antigravity.fluidengine.ui.page.FluidTabPages
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import kotlin.math.abs
 import org.junit.After
@@ -78,20 +92,76 @@ class F8p39PinnedActionTest {
 
   @After fun stop() = FluidGlassDiagnostics.resetForTesting()
 
+  /**
+   * Il vetro della barra. [Glass.None]: nessun fondale (la capsula piena). [Glass.Liquid]: il materiale nuovo (gli
+   * shader accettati). [Glass.Classic]: il vetro della 3.x, chiesto dall'app (`LocalFluidGlassModel`). [Glass.NoShaders]:
+   * il fondale c'è ma gli shader no, come in Robolectric senza grafica nativa e sui telefoni fino ad Android 12 (M-84).
+   */
+  private enum class Glass { None, Liquid, Classic, NoShaders }
+
   private fun show(
     anchor: FluidStandaloneAnchor?,
     rtl: Boolean = false,
     foldAlignment: Alignment.Horizontal = Alignment.Start,
     glass: Boolean = false,
+    kind: Glass = if (glass) Glass.Liquid else Glass.None,
+    chrome: Boolean = false,
+    shell: Boolean = false,
   ) {
-    if (glass) FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
+    if (kind == Glass.Liquid || kind == Glass.Classic) FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
     compose.setContent {
       view = LocalView.current
-      CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+      CompositionLocalProvider(
+        LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+        LocalFluidGlassModel provides if (kind == Glass.Classic) FluidGlassModel.Classic else FluidGlassModel.Liquid,
+      ) {
         FluidTheme(settings = remember { EngineSettings() }) {
           val scroll = rememberFluidFloatingTabBarScrollConnection()
           bar = scroll
-          val backdrop = if (glass) rememberGlassBackdrop() else null
+          val backdrop = if (kind != Glass.None) rememberGlassBackdrop() else null
+          // M-84: anche dentro la chrome di una shell, come Pampa Mail (la barra legge il registro della chrome).
+          val controller = if (chrome || shell) rememberFluidChromeController() else null
+          val bus = remember { FluidScrollToTopBus() }
+          @Composable fun withChrome(content: @Composable () -> Unit) {
+            if (controller == null) content() else ProvideFluidChrome(controller, 0.dp, bus, content)
+          }
+          withChrome {
+          if (shell) {
+            // M-84: la shell di Pampa Mail in piccolo. Le zone in `FluidTabPages` nella radice di un `FluidNavHost`, una
+            // `FluidScreen` per zona, la pillola sopra l'host col fondale della pagina davanti (quello della chrome), in un
+            // `Box` col margine di serie e la barra di sistema.
+            Box(Modifier.fillMaxSize()) {
+              Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
+                FluidNavHost(navController = rememberFluidNavController(), startDestination = "zone", modifier = Modifier.fillMaxSize()) {
+                  composable("zone") {
+                    FluidTabPages(selected = "mail") { _ ->
+                      FluidScreen(title = "Posta in arrivo") {
+                        items(30) { i -> Text("Riga $i", Modifier.fillMaxWidth().height(56.dp)) }
+                      }
+                    }
+                  }
+                }
+              }
+              Box(
+                Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                  .padding(horizontal = FluidFloatingTabBarDefaults.HorizontalMargin, vertical = FluidFloatingTabBarDefaults.BottomMargin),
+              ) {
+                FluidFloatingTabBar(
+                  selectedTabKey = "mail",
+                  scrollConnection = scroll,
+                  backdrop = controller!!.activeBackdrop.value ?: backdrop,
+                  foldAlignment = foldAlignment,
+                  modifier = Modifier.testTag("barra"),
+                ) {
+                  tab(key = "mail", title = { Text("Posta") }, icon = { Icon(Icons.Rounded.Inbox, "Posta") }, onClick = {})
+                  tab(key = "search", title = { Text("Cerca") }, icon = { Icon(Icons.Rounded.Search, null) }, onClick = {})
+                  tab(key = "chat", title = { Text("Chat") }, icon = { Icon(Icons.Rounded.Forum, null) }, onClick = {})
+                  standaloneTab(key = "write", icon = { Icon(Icons.Rounded.Edit, "Scrivi") },
+                    anchor = anchor ?: FluidStandaloneAnchor.FollowsBar, onClick = { writes++ })
+                }
+              }
+            }
+          } else
           Box(Modifier.fillMaxSize().nestedScroll(scroll)) {
             FluidFloatingTabBar(
               selectedTabKey = "mail",
@@ -109,6 +179,7 @@ class F8p39PinnedActionTest {
                 standaloneTab(key = "write", icon = { Icon(Icons.Rounded.Edit, "Scrivi") }, anchor = anchor, onClick = { writes++ })
               }
             }
+          }
           }
         }
       }
@@ -133,9 +204,15 @@ class F8p39PinnedActionTest {
     assertTrue("$what: $expected contro $actual", off <= 1f)
   }
 
-  private fun pinnedStaysPut(glass: Boolean) {
-    show(FluidStandaloneAnchor.PinnedEnd, glass = glass)
+  private fun pinnedStaysPut(
+    glass: Boolean,
+    kind: Glass = if (glass) Glass.Liquid else Glass.None,
+    chrome: Boolean = false,
+    shell: Boolean = false,
+  ) {
+    show(FluidStandaloneAnchor.PinnedEnd, kind = kind, chrome = chrome, shell = shell)
     val open = write()
+    val openBar = barRect()
     val side = px(FluidFloatingTabBarDefaults.OpenHeight.value)
     assertEquals("aperta, il tasto e' alto quanto la barra", side, open.height, 1f)
     assertEquals("aperta, il tasto e' tondo", side, open.width, 1f)
@@ -143,7 +220,12 @@ class F8p39PinnedActionTest {
     assertTrue("aperta, la pillola sta prima del tasto", inlineTab().right <= open.left)
 
     fold()
-    assertSame("ripiegata, il tasto non si muove e non cambia taglia", open, write())
+    // M-84: le misure nel registro della prova (aperta e ripiegata), per confrontare le versioni.
+    println("F8.73 M-84 [$kind, chrome=$chrome, shell=$shell] aperta: barra $openBar, Scrivi $open; " +
+      "ripiegata: barra ${barRect()}, Scrivi ${write()}")
+    // M-84: nel messaggio anche la barra e la scheda, per vedere chi si e' mosso.
+    assertSame("ripiegata ($kind), il tasto non si muove e non cambia taglia; barra $openBar -> ${barRect()}, " +
+      "scheda ${inlineTab()}", open, write())
     assertEquals("ripiegata, la scheda va all'inizio", barRect().left, inlineTab().left, 1f)
     assertTrue("ripiegata, fra scheda e tasto c'e' aria", inlineTab().right < write().left)
     assertFalse("ripiegata col tasto fermo la barra resta alta quanto la barra aperta", folded())
@@ -156,8 +238,39 @@ class F8p39PinnedActionTest {
   @Test
   fun scriviFermoAllaStessaTagliaABarraApertaERipiegata() = pinnedStaysPut(glass = false)
 
+  /** Il vetro nuovo. Dalla F8.58 la tab bar non usa piu' il piano: e' il vetro della barra senza piano. */
   @Test
   fun scriviFermoAncheColVetroDellaBarra() = pinnedStaysPut(glass = true)
+
+  /** M-84 (Pampa Mail): il vetro della 3.x (materiale Classic), sempre senza piano. */
+  @Test
+  fun scriviFermoColVetroDiPrima() = pinnedStaysPut(glass = true, kind = Glass.Classic)
+
+  /** M-84: il vetro della 3.x dentro la chrome di una shell, come la pillola di Pampa Mail. */
+  @Test
+  fun scriviFermoColVetroDiPrimaDentroLaChrome() = pinnedStaysPut(glass = true, kind = Glass.Classic, chrome = true)
+
+  /**
+   * M-84, il caso di Pampa Mail (`ZonesShellTest.writeStaysPutAlsoOutsideTheLiquidPlane`): Robolectric senza grafica
+   * nativa sull'SDK 34, il fondale c'e' e gli shader no. Mail ci vedeva Scrivi salire di 9 dp ripiegando (R17 corta).
+   */
+  @Test
+  @Config(sdk = [34], qualifiers = "it-w412dp-h915dp")
+  @GraphicsMode(GraphicsMode.Mode.LEGACY)
+  fun scriviFermoSenzaShaderComeInPampaMail() = pinnedStaysPut(glass = true, kind = Glass.NoShaders, chrome = true)
+
+  /** M-84: lo stesso nella shell di Mail in piccolo (host, pagine delle zone, `FluidScreen`), senza shader. */
+  @Test
+  @Config(sdk = [34], qualifiers = "it-w412dp-h915dp")
+  @GraphicsMode(GraphicsMode.Mode.LEGACY)
+  fun scriviFermoNellaShellSenzaShader() = pinnedStaysPut(glass = true, kind = Glass.NoShaders, shell = true)
+
+  /** M-84: la shell col vetro di prima e con quello nuovo, sull'SDK 35 con la grafica nativa. */
+  @Test
+  fun scriviFermoNellaShellColVetroDiPrima() = pinnedStaysPut(glass = true, kind = Glass.Classic, shell = true)
+
+  @Test
+  fun scriviFermoNellaShellColVetroNuovo() = pinnedStaysPut(glass = true, kind = Glass.Liquid, shell = true)
 
   @Test
   fun scriviFermoRestaUnPulsanteCheSiTocca() {

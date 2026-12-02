@@ -250,7 +250,7 @@ internal fun LazyListScope.gapsDemoItems() {
     val context = LocalContext.current
     // La forza (F8.66, K-04): letta dal motore a ogni evento, come farebbe una tastiera con la sua impostazione.
     val strength = remember { mutableFloatStateOf(EngineHapticsStrength.Default) }
-    val haptics = remember(context) { fluidHapticsFor(context, strength = { strength.floatValue }) }
+    val haptics = remember(context) { fluidHapticsFor(context, enabled = { true }, strength = { strength.floatValue }) }
     val scope = rememberCoroutineScope()
     // Una volta sola: chiede al vibratore (un passaggio dal servizio), e il cursore ricompone a ogni passo.
     val control = remember(haptics) { haptics.strengthControl }

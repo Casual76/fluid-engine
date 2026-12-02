@@ -647,7 +647,13 @@ FluidSegmentedPager(segments = listOf("Voti", "Note", "Assenze"), state = pager)
 | `state.animateScrollToPage(i)` | porta pager e pillola |
 | `backdrop` | ciò che la capsula rifrange; di serie le pagine stesse |
 | `beyondViewportPageCount` | le pagine vicine restano composte (di serie 1): la pillola non aspetta una pagina che si costruisce |
-| `contentPadding` (di `page`) | il margine in alto da lasciare alla capsula, **barra di stato compresa** (F8.4b) |
+| `contentPadding` (di `page`) | il margine in alto da lasciare alla capsula, **barra di stato compresa** (F8.4b); dentro `FluidAdaptiveNavigation` con la tab bar in alto anche la sua fascia (F8.62) |
+
+- **Sotto la barra di stato anche nella navigazione adattiva** (F8.62, secondo giro, lo stesso difetto di E-47 di Pampa
+  Archive). La capsula si posava con `statusBarsPadding()`, che dentro `FluidAdaptiveNavigation` (la barra di stato
+  consumata per la sua colonna, la pagina rimessa a finestra intera) valeva zero: col rail e col telefono la capsula
+  saliva sotto l'ora, con la tab bar in alto sotto la capsula delle schede. Ora capsula e pagine partono dove parte la
+  riga della barra di una `FluidScreen`. Lo prova `F8p62StatusBarPlacesTest` (sample), rossa sulla base.
 
 - Guidata dal pager, la barra **non** è la navigazione: le azioni della selezione (`selection(…)`) non la sostituiscono.
 - **Senza segmenti** (i dati non ancora arrivati) non mostra niente, né pagine né capsula, e `selectedPage` resta 0: lo

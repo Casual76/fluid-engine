@@ -8,7 +8,15 @@
 //   implementation project(':engine-feedback')
 //
 // Nessuna libreria nuova, nessun permesso: il browser e WhatsApp li apre Android, la issue la scrive l'utente dal suo
-// account GitHub. Porta engine-ink (androidx.ink e la sua libreria nativa, circa 1,3 MB per ABI).
+// account GitHub.
+//
+// F8.69 (K-07.11) · Due moduli sono FACOLTATIVI: engine-diagnostics (la coda degli arresti e il registro circolare;
+// manda dati in rete se l'app gli da' un indirizzo) ed engine-ink (segnare lo screenshot col dito: androidx.ink e la sua
+// libreria nativa, circa 1,3 MB per ABI). Entrano se il progetto c'e' nel build dell'app (settings.gradle, quello che
+// scrive engine-install.ps1), come prima; se non c'e', «Segnala un problema» funziona senza: niente arresti e niente
+// registro nello ZIP, e lo screenshot entra com'e', senza segnatura. Le firme pubbliche restano quelle di prima (il
+// tipo `FluidFeedbackDiagnostics` e' `FluidDiagnostics` quando il modulo c'e'); `FluidFeedbackModules` dice cosa c'e'.
+// Il filtro dei dati personali, che serve sempre, sta in engine-foundation.
 plugins {
   id 'com.android.library'
   id 'org.jetbrains.kotlin.android'
@@ -17,9 +25,22 @@ plugins {
 
 apply from: "${projectDir}/../versions.gradle"
 
+// F8.69 (K-07.11) · I due moduli facoltativi: ci sono se il build dell'app li include (come fa engine-viewer-all con le
+// sue famiglie). Il codice che li nomina sta in una cartella a parte, scelta qui; con loro assenti c'e' la versione
+// senza, con le stesse firme.
+def hasDiagnostics = rootProject.findProject(':engine-diagnostics') != null
+def hasInk = rootProject.findProject(':engine-ink') != null
+
 android {
   namespace = 'dev.antigravity.fluidengine.feedback'
   compileSdk engine.compileSdk
+
+  sourceSets {
+    main {
+      java.srcDir hasDiagnostics ? 'src/diagnostics/kotlin' : 'src/noDiagnostics/kotlin'
+      java.srcDir hasInk ? 'src/ink/kotlin' : 'src/noInk/kotlin'
+    }
+  }
 
   defaultConfig {
     minSdk engine.minSdk
@@ -46,11 +67,12 @@ android {
 }
 
 dependencies {
-  // `api`: le firme pubbliche parlano Compose, FluidLab (engine-foundation) e il registro di engine-diagnostics.
+  // `api`: le firme pubbliche parlano Compose, FluidLab (engine-foundation) e, se c'e', la diagnostica.
   api project(':engine-ui')
-  api project(':engine-diagnostics')
+  // Facoltativi (F8.69): se il progetto non c'e' nel build dell'app, restano fuori dal grafo e dall'APK.
+  if (hasDiagnostics) api project(':engine-diagnostics')
   // Lo screenshot si segna col foglio di Markup dell'engine: un dettaglio del flusso, non della sua firma.
-  implementation project(':engine-ink')
+  if (hasInk) implementation project(':engine-ink')
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"

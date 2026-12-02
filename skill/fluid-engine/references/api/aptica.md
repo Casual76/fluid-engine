@@ -24,7 +24,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val GRAIN_MIN_GAP_MILLIS` — Il tetto della grana: un granello ogni 8 ms al massimo (sotto, il motore non li separa).
 - `data class FluidHapticsInfo(val engine: FluidHapticEngine, val hasVibrator: Boolean, val supportedPrimitives: Set<Int>, val systemHapticsEnabled: Boolean, val powerSave: Boolean, val hasAmplitudeControl: Boolean = false, val strengthControl: FluidHapticStrengthControl = FluidHapticStrengthControl.Fixed)` — La fotografia del vibratore per una pagina "Prova i feedback".
 - `class AndroidHapticPort(private val context: Context, private val platformHaptics: HapticFeedback? = null) : HapticPort` — Il vibratore vero, e le costanti di Compose per il ripiego.
-- `fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }, strength: () -> Float = { EngineHapticsStrength.Default }): FluidHaptics` — L'aptica dell'engine per il codice che non e' Compose: una tastiera (`InputMethodService`), un `View`, un servizio, un'attivita' a viste.
+- `fun fluidHapticsFor(context: Context, enabled: () -> Boolean, strength: () -> Float): FluidHaptics` — L'aptica dell'engine per il codice che non e' Compose: una tastiera (`InputMethodService`), un `View`, un servizio, un'attivita' a viste.
+- `fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }): FluidHaptics` — [fluidHapticsFor] con la forza di serie (1): la forma di sempre, `fluidHapticsFor(context) { prefs.hapticsEnabled }`.
 - `@Composable fun rememberAndroidFluidHaptics(enabled: Boolean, strength: Float = EngineHapticsStrength.Default): FluidHaptics` — L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento.
 
 ## `engine-ui/ui/haptics/FluidHapticGrain.kt`

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.aspectRatio
@@ -672,9 +671,13 @@ private fun FluidPreviewGridChrome(
       LocalGlassBackdrop provides backdrop,
       LocalFluidCanvasBackdrop provides null,
     ) {
+      // F8.62 (secondo giro, lo stesso difetto di E-47): la testata comincia dove comincia la riga della barra di una
+      // `FluidScreen` (la barra di stato e la fascia della tab bar in alto), non dove finisce la barra di stato ancora da
+      // consumare: dentro `FluidAdaptiveNavigation`, che la consuma per la sua colonna e rimette la pagina a finestra
+      // intera, `statusBarsPadding()` valeva zero e la testata saliva sotto l'ora.
       Column(
         Modifier
-          .statusBarsPadding()
+          .padding(top = fluidTopChromeInset())
           .padding(
             start = FluidPreviewGridChromeLook.SideMargin,
             end = FluidPreviewGridChromeLook.SideMargin,

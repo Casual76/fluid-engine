@@ -13,7 +13,7 @@ Tutti PowerShell, da lanciare con `powershell -ExecutionPolicy Bypass -File <scr
 
 | script | dove si lancia | cosa fa | note |
 |---|---|---|---|
-| `engine-install.ps1 -AppRoot .` | nell'app | inserisce il blocco nel `settings.gradle`, scrive `engine.properties`, stampa le dipendenze da incollare | idempotente; `-Modules a,b` (le dipendenze si chiudono da sole; **i moduli opt-in — `engine-wear`, `engine-ai-ui`, `engine-richtext`, `engine-viewer` e le sue famiglie, `engine-auth`, `engine-auth-google` — entrano solo se chiesti per nome**); `-EnginePath` se `engine/` è occupata; `-Mode copy -Source <cartella>` senza git; `-Channel stable|beta`. **Opt-in** per nome: `engine-wear`, `engine-ai-ui` |
+| `engine-install.ps1 -AppRoot .` | nell'app | inserisce il blocco nel `settings.gradle`, scrive `engine.properties`, stampa le dipendenze da incollare | idempotente; `-Modules a,b` (le dipendenze si chiudono da sole; l'elenco si scrive con le virgole e vale anche con `-File`: dalla F8.69 lo script spezza da sé «a,b,c», che con `-File` arriva come un nome solo; **i moduli opt-in — `engine-wear`, `engine-ai-ui`, `engine-richtext`, `engine-viewer` e le sue famiglie, `engine-auth`, `engine-auth-google` — entrano solo se chiesti per nome**); `-EnginePath` se `engine/` è occupata; `-Mode copy -Source <cartella>` senza git; `-Channel stable|beta`. **Opt-in** per nome: `engine-wear`, `engine-ai-ui`; `engine-feedback` non porta più `engine-diagnostics` ed `engine-ink` (F8.69: chi li vuole li chiede, e lo script lo dice) |
 | `engine-update.ps1 -AppRoot . -Version X` (o `-Latest`) | nell'app | aggancia il tag, riscrive `engine.properties`, stampa il changelog con le voci **BREAKING** | rifiuta di partire se `engine/` ha modifiche non committate (`-AllowDirty` le perde); non compila e non committa; esce 0 / 1; è un **porto**? non tocca niente e lo dice |
 | `engine-update-all.ps1 -Root "…" -Version X` | nell'engine | lo stesso su ogni progetto con un `engine.properties` sotto `-Root` | **`-WhatIf` prima, sempre**; `-Build` compila ognuna e si ferma alla prima che fallisce; elenca i porti senza toccarli |
 | `engine-doctor.ps1 -AppRoot .` | nell'app | controlla che `engine.properties`, `ENGINE_VERSION`, `EngineBuild.VERSION`, il tag agganciato e il `settings.gradle` dicano la stessa cosa, e che `engine/` non abbia modifiche locali | **da eseguire prima di dire «ho finito»**: rileva la variante silenziosa. Per un porto confronta `FLUID_PORT_OF` |
@@ -22,7 +22,17 @@ Tutti PowerShell, da lanciare con `powershell -ExecutionPolicy Bypass -File <scr
 Trappole di PowerShell 5.1 già pagate dagli script (stanno nel codice, vale ricordarle se ne scrivi uno): `Get-Content -Raw`
 decodifica in ANSI, non UTF-8 (un file accentato riscritto si corrompe); `Set-Content -Encoding utf8` scrive un BOM (e
 un BOM in testa a un `settings.gradle` è una modifica gratuita); git scrive su stderr anche quando va bene, e con
-`$ErrorActionPreference = "Stop"` diventa un errore terminante; un array non passa da `-File`.
+`$ErrorActionPreference = "Stop"` diventa un errore terminante; un array non passa da `-File` (`engine-install.ps1` dalla F8.69 spezza da sé `-Modules a,b,c`; gli altri script no: più voci
+→ `-Command`).
+
+### L'app leggera: la prova di chi non vuole condivisione, diagnostica e disegno (F8.69)
+
+`tools/qa/app-leggera/` è un build a parte (non è nel `settings.gradle` dell'engine) con un'app finta che usa `engine-ui` e
+`engine-feedback` **senza** `engine-diagnostics`, `engine-ink` e le dichiarazioni di condivisione: lo stato di una tastiera.
+Tre varianti dello stesso manifest (`piena`, `senza`, `senzaDettaglio`: la ricetta in
+[condivisione.md](componenti/condivisione.md), «Un'app che non condivide»). `verifica.ps1 [-ConProve]` costruisce i tre manifest
+uniti, scrive le dipendenze e controlla che le app di oggi (`piena`) abbiano ancora tutto e le altre no; `-SoloControlli` rilegge
+una corsa fatta dalla coda. `LeggeraTest` (Robolectric) gira la segnalazione senza i due moduli facoltativi.
 
 ## Gli script della skill (`skill/fluid-engine/scripts/`)
 
@@ -50,6 +60,17 @@ girano più in parallelo. Serve `local.properties` con `sdk.dir`. Dentro un'app,
 
 I test d'interfaccia stanno in `sample/src/testDebug` (Robolectric: gesti, pagine, menu, semantica, contrasto) e
 non girano da soli con `:engine-ui:test`. Una galleria che compila non prova niente sull'aspetto.
+
+**Il vetro in Robolectric: SDK 35 e grafica nativa** (nota di Pampa Mail, F8.73). Le prove della galleria girano
+sull'SDK 35 (`sample/src/testDebug/resources/robolectric.properties`, e `@Config(sdk = [35])` in quasi 400 file); quelle
+che guardano il vetro nuovo mettono anche `@GraphicsMode(GraphicsMode.Mode.NATIVE)` e
+`FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)`. **Con l'SDK 34 e la grafica nativa gli shader che
+dichiarano `layout(color)`** (quelli di Fluid-physics, `fluidphysics/FluidPhysicsShaders.kt`) **non compilano** («'color' is
+not a valid layout qualifier»): una pagina che ne usa uno cade. Senza grafica nativa (il modo di serie, `LEGACY`) gli
+shader non ci sono, e il vetro è quello della 3.x (`FluidGlassModel.Classic`) qualunque SDK. Quindi: le prove del vetro di
+un'app vanno sull'SDK 35 con la grafica nativa; sull'SDK 34 o senza grafica nativa si prova il vetro di prima, che è anche
+quello dei telefoni fino ad Android 12. Su altri SDK girano soprattutto le prove della scelta del materiale
+(`GlassPathSelectionTest`: 26, 31, 32, 35) e del contrasto sotto Android 13 (`R5C6ControlsContrastTest`, 32).
 
 **Le prove strumentate** (`sample/src/androidTest`, `:sample:connectedDebugAndroidTest`) servono dove Robolectric non basta: una `WebView` vera (`FluidWebContentInstrumentedTest`: rete e script chiusi, link, renderer che muore, altezza, **il vetro che contiene davvero i pixel della WebView**; dalla 3.1.1 `FluidWebContentNetworkCensusTest` e `FluidWebContentSealInstrumentedTest`: un socket in ascolto che conta le connessioni native, il contatore DNS di sistema e il DOM che Chromium costruisce davvero). Girano **solo su emulatore o dispositivo**, non nella suite JVM, e richiedono un dispositivo acceso. Dalla 3.1.1 c'è anche `FluidWebContentRendererLifecycleTest`: 60 documenti aperti e chiusi in un solo processo, contando i processi renderer dell'app (`dumpsys activity services` incrociato con `ps`), che devono tornare al numero di partenza. Fino a K1 le prove che aprono decine di documenti andavano divise in più lanci (`am instrument … -e webChunk i/n`), perché ogni contenitore lasciava un processo renderer vivo fino alla fine del processo di prova; ora il contenitore lo termina alla chiusura e le prove girano intere. `FluidWebContentProfileReuseTest` guarda che cosa passa fra due documenti che usano, uno dopo l'altro, lo stesso profilo. Le lancia tutte `tools/qa/web-network-tests.sh` (installa i due APK di debug, 14 lanci, un processo nuovo per lancio, raccoglie esiti e log, esce 1 se un lancio fallisce). Su API 37 serve Espresso 3.7.0 esplicito (la versione transitiva chiamava un'API rimossa).
 

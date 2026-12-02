@@ -357,7 +357,7 @@ FluidJumpPill(visible = newAbove > 0 && !atTop, label = "$newAbove nuove in alto
 **Comportamento.** È un `FluidGlassButton` compatto (bersaglio 48 dp, pressione e aptica dei tasti). Entra per **offset e alfa, mai per scala** (un layer scalato sopra un vetro rifrange ciò che non c'è più: `regole.md`,
 «Un ingresso non scala un vetro»); col movimento ridotto compare e sparisce e basta. TalkBack la annuncia senza interrompere (`liveRegion` educata) quando compare e quando l'etichetta cambia.
 
-**Trappole.** L'etichetta è quella che si legge e deve dire **cosa e dove** («3 nuove in alto»): la freccia è decorazione. La posizione (sotto la barra di stato, sopra la pillola della barra) la decide l'app col `modifier`.
+**Trappole.** L'etichetta è quella che si legge e deve dire **cosa e dove** («3 nuove in alto»): la freccia è decorazione. La posizione la decide l'app col `modifier`, **sotto il velo della barra**, non sotto la barra di stato: l'`overlay` sta sotto la barra e sotto il suo velo, e una pillola posata più su non si vede ma si tocca (M-78 di Pampa Mail). In alto: `Modifier.align(Alignment.TopCenter).padding(top = FluidScreenDefaults.topOverlayInset())` (F8.62), che vale col rail, con la tab bar in alto e con la ricerca nella barra; in basso, sopra la pillola della barra.
 Non è una notifica: non ha durata, sparisce quando il conteggio torna a zero.
 
 ### `FluidEmptyState` con un'azione, `FluidStatusBadge` a colore libero
@@ -559,6 +559,11 @@ griglia di anteprime… configurabile all'applicazione dell'app»).
   sua altezza (provato: 30% prima, 30% dopo). Oltre la densità estrema cede poco; al rilascio torna in scala 1 (molla
   0,86 / 380). Un tic a ogni cambio. TalkBack: «Meno colonne», «Più colonne». `state.density` si può anche scrivere; un
   valore fuori dalle colonne (un ripristino dopo un aggiornamento con meno densità) si corregge anche nello stato (R2).
+- **La testata sotto la barra di stato anche nella navigazione adattiva** (F8.62, secondo giro, lo stesso difetto di
+  E-47 di Pampa Archive): la testata parte dove parte la riga della barra di una `FluidScreen` (la barra di stato, e con
+  la tab bar in alto anche la sua fascia). Prima si posava con `statusBarsPadding()`, che dentro `FluidAdaptiveNavigation`
+  valeva zero: col rail e col telefono il titolo e i tasti salivano sotto l'ora. Lo prova `F8p62StatusBarPlacesTest`
+  (sample), rossa sulla base.
 - **La testata come Foto** (F8.4b, scelta di Alessio del 24 novembre 2026: «Come Foto»). Con `title` il titolo grande e,
   sotto, la data degli elementi in cima stanno **sopra le foto**, che scorrono fin sotto la barra di stato; i tasti sono
   vetro che galleggia; un velo scuro che sfuma (nero al 50% in cima, 22% a metà, a occhio sulla libreria di Foto di iOS

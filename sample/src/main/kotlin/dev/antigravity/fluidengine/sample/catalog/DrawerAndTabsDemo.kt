@@ -106,8 +106,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidTheme
  * Sta nella galleria come pagina «Pannello laterale e schede» (con la matrice degli stati). Le sezioni:
  *
  * 1. **La pillola a tre zone** (Posta, Cerca, Chat) col cerchio «Scrivi» accanto: il pallino sulla Chat si
- *    accende e si spegne, un numero al posto del pallino, la barra si ripiega (il segno sparisce, il
- *    cerchio resta) e si riapre. «Scrivi» e' un pulsante: non cambia la zona.
+ *    accende e si spegne, un numero al posto del pallino, la barra si ripiega (il cerchio resta; dalla F8.73 il
+ *    pallino della Chat resta sull'icona della scheda ripiegata, «Solo aperta» lo toglie) e si riapre. «Scrivi» e' un
+ *    pulsante: non cambia la zona.
  * 2. **Il rail con «Scrivi» in testa**, per le finestre da 600 dp, col segno sulle zone.
  * 3. **Il pannello delle cartelle**: si apre dal ☰ (non dal bordo), sezioni per identita' (avatar,
  *    indirizzo, colore), righe annidate a 48 dp con i numeri, piede fermo. Si chiude toccando fuori, col
@@ -242,11 +243,13 @@ private fun TabDestinationsSection() {
 private fun PillSection() {
   FluidSectionHeader(
     title = "Pillola a tre zone",
-    detail = "Il pallino della Chat solo a barra aperta; «Scrivi» e' un pulsante, non una zona.",
+    detail = "Il pallino della Chat anche a pillola ripiegata, sull'icona della scheda (F8.73: «una persona ha scritto»); " +
+      "«Solo aperta» lo lascia alla barra aperta. «Scrivi» e' un pulsante, non una zona.",
   )
   var dot by remember { mutableStateOf(true) }
   var count by remember { mutableStateOf(false) }
   var folded by remember { mutableStateOf(false) }
+  var whenFolded by remember { mutableStateOf(true) }
   var zone by remember { mutableStateOf("mail") }
   var writes by remember { mutableIntStateOf(0) }
   // Un flusso: al 200% i tre tasti non stanno affiancati, e in una `Row` «Numero» si spezzava e «Ripiega» spariva.
@@ -254,14 +257,16 @@ private fun PillSection() {
     FluidButton(text = if (dot) "Spegni il segno" else "Accendi il segno", onClick = { dot = !dot }, style = FluidButtonStyle.Tinted)
     FluidButton(text = if (count) "Pallino" else "Numero", onClick = { count = !count }, style = FluidButtonStyle.Tinted)
     FluidButton(text = if (folded) "Riapri" else "Ripiega", onClick = { folded = !folded }, style = FluidButtonStyle.Tinted)
+    FluidButton(text = if (whenFolded) "Solo aperta" else "Anche ripiegata", onClick = { whenFolded = !whenFolded },
+      style = FluidButtonStyle.Tinted)
   }
   Stage(height = 220.dp, modifier = Modifier.testTag("pill-stage")) { backdrop ->
     PillBar(
       backdrop = backdrop,
       badge = when {
         !dot -> null
-        count -> FluidTabBadge(count = 12)
-        else -> FluidTabBadge.Dot
+        count -> FluidTabBadge(count = 12, showsWhenFolded = whenFolded)
+        else -> FluidTabBadge(showsWhenFolded = whenFolded)
       },
       folded = folded,
       zone = zone,

@@ -95,9 +95,10 @@ import org.robolectric.annotation.GraphicsMode
  * pressione lunga, le azioni di TalkBack e le cartelle che si scelgono; la tessera con le cartelle che si scelgono, il
  * posto del tasto del menu e l'icona del tipo quando la miniatura non c'è; le file del pizzico riconosciute dalla chiave.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w400dp-h800dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w400dp-h800dp-xhdpi")
 class F8p56FilesUiTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

@@ -55,14 +55,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import dev.antigravity.fluidengine.diagnostics.FluidDiagnostics
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
-import dev.antigravity.fluidengine.ink.FluidInkEditor
-import dev.antigravity.fluidengine.ink.FluidInkExport
-import dev.antigravity.fluidengine.ink.FluidInkSheet
-import dev.antigravity.fluidengine.ink.FluidInkSheetLoad
-import dev.antigravity.fluidengine.ink.FluidInkTool
-import dev.antigravity.fluidengine.ink.rememberFluidInkState
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
@@ -163,7 +156,7 @@ internal sealed interface FeedbackPhase {
 class FluidFeedbackState internal constructor(
   val config: FluidFeedbackConfig,
   internal val lab: FluidLab?,
-  internal val diagnostics: FluidDiagnostics?,
+  internal val diagnostics: FluidFeedbackDiagnostics?,
   private val cacheDir: File,
 ) {
   internal var phase by mutableStateOf<FeedbackPhase>(FeedbackPhase.Closed)
@@ -231,7 +224,7 @@ class FluidFeedbackState internal constructor(
      * l'immagine che si segna sta solo in memoria, e il foglio torna al suo posto con la bozza di prima. Le informazioni
      * si raccolgono di nuovo all'apertura del foglio, come la prima volta.
      */
-    fun saver(config: FluidFeedbackConfig, lab: FluidLab?, diagnostics: FluidDiagnostics?, cacheDir: File): Saver<FluidFeedbackState, Any> =
+    fun saver(config: FluidFeedbackConfig, lab: FluidLab?, diagnostics: FluidFeedbackDiagnostics?, cacheDir: File): Saver<FluidFeedbackState, Any> =
       listSaver<FluidFeedbackState, Any>(
         save = { state ->
           val draft = state.draft
@@ -296,7 +289,7 @@ val LocalFluidFeedback = staticCompositionLocalOf<FluidFeedbackState?> { null }
 fun rememberFluidFeedbackState(
   config: FluidFeedbackConfig,
   lab: FluidLab? = null,
-  diagnostics: FluidDiagnostics? = FluidDiagnostics.get(),
+  diagnostics: FluidFeedbackDiagnostics? = feedbackDefaultDiagnostics(),
 ): FluidFeedbackState {
   val cacheDir = LocalContext.current.cacheDir
   // R5 (Muse 3, Opus W2 4): salvato, non ricordato. Con un `remember` una ricreazione chiudeva il foglio e buttava la frase
@@ -395,41 +388,9 @@ fun FluidFeedbackHost(
   }
 }
 
-/** La segnatura dello screenshot col Markup dell'engine, sopra tutto. Al ✓ il PNG segnato prende il posto della bozza. */
-@Composable
-private fun BoxScope.FeedbackMarkup(state: FluidFeedbackState, phase: FeedbackPhase.Marking, labels: FluidFeedbackLabels) {
-  val context = LocalContext.current
-  val scope = rememberCoroutineScope()
-  val ink = rememberFluidInkState(tool = FluidInkTool.Pen)
-  val sheet = remember(phase.serial) { FluidInkSheet.image(phase.image) }
-  var saving by remember(phase.serial) { mutableStateOf(false) }
-  FluidInkEditor(
-    state = ink,
-    sheet = FluidInkSheetLoad.Ready(sheet),
-    onCancel = { state.open() },
-    onDone = {
-      saving = true
-      scope.launch {
-        val file = File(FluidFeedbackFile.workDir(context), "screenshot-${System.currentTimeMillis()}.png")
-        val ok = runCatching {
-          withContext(Dispatchers.IO) {
-            file.outputStream().buffered().use { out ->
-              FluidInkExport.image(context, sheet, ink.strokes, out, format = Bitmap.CompressFormat.PNG, quality = 100)
-            }
-          }
-        }.isSuccess
-        if (ok) {
-          state.update { it.copy(screenshot = file, includeScreenshot = true) }
-        }
-        saving = false
-        state.open()
-      }
-    },
-    modifier = Modifier.fillMaxSize().testTag(FluidFeedbackTags.Markup),
-    title = labels.markTitle,
-    busy = saving,
-  )
-}
+// F8.69 (K-07.11) · La segnatura dello screenshot (`FeedbackMarkup`) sta in `src/ink` (col Markup di engine-ink, sopra tutto;
+// al ✓ il PNG segnato prende il posto della bozza) o in `src/noInk` (senza engine-ink lo screenshot entra com'è). Come la
+// diagnostica, la cartella la sceglie `build.gradle` secondo i moduli che il build dell'app include.
 
 /** Il foglio della segnalazione. */
 @Composable
@@ -605,15 +566,18 @@ private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackL
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(labels.screenshotWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FluidButton(
-              text = labels.markAgain,
-              onClick = { image?.let(state::mark) },
-              modifier = Modifier.testTag(FluidFeedbackTags.Mark),
-              style = FluidButtonStyle.Tinted,
-              size = FluidButtonSize.Medium,
-              enabled = image != null,
-              leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
-            )
+            // Senza engine-ink non c'è niente da segnare: il tasto non compare (F8.69).
+            if (FeedbackHasInk) {
+              FluidButton(
+                text = labels.markAgain,
+                onClick = { image?.let(state::mark) },
+                modifier = Modifier.testTag(FluidFeedbackTags.Mark),
+                style = FluidButtonStyle.Tinted,
+                size = FluidButtonSize.Medium,
+                enabled = image != null,
+                leading = { FluidIcon(FluidIcons.Edit, contentDescription = null) },
+              )
+            }
             FluidButton(
               text = labels.removeScreenshot,
               onClick = { state.update { it.copy(screenshot = null) } },

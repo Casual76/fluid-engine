@@ -546,6 +546,7 @@ private fun FluidMenuLayerContent(
     val labelWidth = rememberFluidMenuLabelMeasure()
     val subtitleWidth = rememberFluidMenuSubtitleMeasure()
     val structureMetrics = rememberFluidMenuStructureMetrics(metrics, elementSize)
+    val textWrap = rememberFluidMenuTextWrap()
     val densityValue = LocalDensity.current.density
     // I figli si posano in coordinate della finestra, come il vetro: l'allineamento d'inizio in RTL li metteva a destra
     // (x = larghezza dell'host - la loro), e `absoluteOffset` ci aggiungeva il loro `left` (S4c sul Tab S9, ripresa 24).
@@ -561,12 +562,14 @@ private fun FluidMenuLayerContent(
       if (fresh) levels.reset()
       // Le celle del primo livello nell'ordine scritto: l'altezza non dipende dal capovolgimento, quindi il pannello si
       // risolve con queste e l'ordine si sceglie dopo, sapendo da che parte si apre.
-      val written = remember(list, elementSize, structureMetrics) {
-        fluidMenuStructure(fluidMenuEntries(list, elementSize, reversed = false), structureMetrics)
-      }
+      val writtenEntries = remember(list, elementSize) { fluidMenuEntries(list, elementSize, reversed = false) }
       // Largo quanto serve alla voce piu' lunga, fino a un tetto (3.0.1): vedi [fluidMenuPanelWidth].
-      val panelWidth = remember(written, metrics, labelWidth, subtitleWidth, host.width) {
-        fluidMenuLevelWidth(written.entries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+      val panelWidth = remember(writtenEntries, metrics, labelWidth, subtitleWidth, host.width) {
+        fluidMenuLevelWidth(writtenEntries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+      }
+      // F8.71 (M-80): l'altezza viene dopo la larghezza, perche' un testo che non ci sta va a capo e alza la sua riga.
+      val written = remember(writtenEntries, structureMetrics, panelWidth, textWrap) {
+        fluidMenuStructure(writtenEntries, structureMetrics, textWrap.lines(writtenEntries, panelWidth))
       }
       // F5A.4: il contestuale si apre accanto alla card SOLLEVATA (o all'anteprima personalizzata, alla sua
       // taglia misurata), non accanto alla riga a riposo: la card cresce attorno al centro, e un'anteprima
@@ -602,15 +605,17 @@ private fun FluidMenuLayerContent(
       val root = if (!reversed) {
         written
       } else {
-        remember(list, elementSize, structureMetrics) {
-          fluidMenuStructure(fluidMenuEntries(list, elementSize, reversed = true), structureMetrics)
+        remember(list, elementSize, structureMetrics, panelWidth, textWrap) {
+          val entries = fluidMenuEntries(list, elementSize, reversed = true)
+          fluidMenuStructure(entries, structureMetrics, textWrap.lines(entries, panelWidth))
         }
       }
       // Il sottomenu aperto, se c'e' (e se la voce madre ha ancora dei figli: il contenuto vivo puo' averli tolti).
       fun submenuLevel(parentIndex: Int): Pair<FluidMenuStructure, Rect>? {
         val parent = list.getOrNull(parentIndex)?.takeIf { it.children.isNotEmpty() } ?: return null
-        val cells = fluidMenuStructure(fluidMenuSubmenuEntries(parent, reversed), structureMetrics)
-        val width = fluidMenuLevelWidth(cells.entries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+        val entries = fluidMenuSubmenuEntries(parent, reversed)
+        val width = fluidMenuLevelWidth(entries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
+        val cells = fluidMenuStructure(entries, structureMetrics, textWrap.lines(entries, width))
         return cells to fluidMenuSubmenuPanel(rootPanel, width, cells.height, host, metrics.marginPx, upward)
       }
       // Il pannello disegna il livello verso cui si va da subito; finche' il contenuto cambia, anche quello che se ne va.
@@ -1220,6 +1225,41 @@ internal fun rememberFluidMenuStructureMetrics(
         },
         paddingPx = metrics.paddingPx,
         sectionGapPx = metrics.sectionGapPx,
+        // F8.71 (M-80): una riga di testo in piu' quando la voce va a capo.
+        labelLinePx = line(body).toPx(),
+        subtitleLinePx = line(subtitle).toPx(),
+      )
+    }
+  }
+}
+
+/**
+ * F8.71 (M-80): chi misura quante righe prende il testo delle voci, con lo stesso tipo che le disegna (`bodyLarge`,
+ * in grassetto per l'intestazione di un sottomenu; `bodyMedium` per il sottotitolo) e i limiti della scala del testo di
+ * adesso ([fluidMenuWrapLimits]). Al testo di serie misura solo i sottotitoli.
+ */
+@Composable
+internal fun rememberFluidMenuTextWrap(): FluidMenuTextWrap {
+  val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+  val density = LocalDensity.current
+  val body = MaterialTheme.typography.bodyLarge
+  val subtitle = MaterialTheme.typography.bodyMedium
+  return remember(measurer, density, body, subtitle) {
+    val header = body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    with(density) {
+      FluidMenuTextWrap(
+        limits = fluidMenuWrapLimits(fontScale),
+        sidePx = FluidMenuRowSidePadding.roundToPx(),
+        columnPx = FluidMenuRowGlyph.roundToPx() + FluidMenuRowGap.roundToPx(),
+        measure = { text, isHeader, isSubtitle, widthPx, maxLines ->
+          measurer.measure(
+            text,
+            style = if (isSubtitle) subtitle else if (isHeader) header else body,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            maxLines = maxLines,
+            constraints = androidx.compose.ui.unit.Constraints(maxWidth = widthPx),
+          ).lineCount
+        },
       )
     }
   }

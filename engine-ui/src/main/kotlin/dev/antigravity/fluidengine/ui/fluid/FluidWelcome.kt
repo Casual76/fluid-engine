@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -86,6 +87,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Shield
 import dev.antigravity.fluidengine.ui.fluid.icons.Star
 import dev.antigravity.fluidengine.ui.fluid.icons.Sync
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -152,6 +154,12 @@ object FluidWelcomeDefaults {
   /** Sopra la nota sulla privacy e fra la nota e il tasto: **16 dp**, a occhio il 24 novembre 2026. */
   val FooterGap: Dp = 16.dp
 
+  /**
+   * F8.72 · Fra la frase di un passo da fare e il tasto spento: **8 dp**, a occhio il 2 dicembre 2026 (la frase appartiene
+   * al tasto, più vicina a lui che ai pallini).
+   */
+  val BlockedReasonGap: Dp = 8.dp
+
   /** Oltre questa larghezza il contenuto resta centrato (come [FluidSheetScaffoldDefaults.MaxWidth]). */
   val MaxWidth: Dp = 560.dp
 
@@ -197,6 +205,19 @@ data class FluidWelcomeFeature(
  * «Continua»); [icon] è il segno sopra il titolo, nell'accento (l'icona dell'app, la campanella di un passo sulle
  * notifiche); [message] è una frase centrata sotto il titolo, per un passo senza righe (come «Turn On Notifications» di
  * Password).
+ *
+ * **F8.72 · Un passo da fare** ([canContinue]). Come un passo obbligatorio di iOS (l'assistente d'inizio, un
+ * `OBWelcomeController` col tasto spento), il tasto in basso resta spento finché il passo non è fatto, e sopra il tasto
+ * una frase dice perché ([blockedReason], di serie «Completa questo passo per continuare.»). Finché un passo è da fare
+ * il dito non va oltre quel passo (sfogliando si torna indietro, non avanti) e il foglio non si chiude né col dito né col
+ * back (come `interactiveDismissDisabled` di SwiftUI). Se un passo già fatto torna da fare (la tastiera spenta di nuovo
+ * nelle impostazioni), il foglio torna a quel passo.
+ *
+ * @param canContinue se dal passo si può andare avanti; null (di serie): sempre, come prima. È letta nella composizione:
+ *   uno stato letto qui dentro (`{ setup.enabled }`) riaccende il tasto da solo quando cambia, anche con le pagine in un
+ *   `remember`.
+ * @param blockedReason la frase sopra il tasto spento, nelle parole dell'app; null: quella dell'engine
+ *   (`LocalFluidFirstUseLabels.stepRequired`).
  */
 @Immutable
 class FluidWelcomePage(
@@ -206,7 +227,31 @@ class FluidWelcomePage(
   val content: (@Composable ColumnScope.() -> Unit)? = null,
   val icon: ImageVector? = null,
   val message: String? = null,
+  val canContinue: (() -> Boolean)? = null,
+  val blockedReason: String? = null,
 )
+
+/** F8.72 · Si può andare avanti da questo passo adesso? Legge [FluidWelcomePage.canContinue] (null: sì). */
+internal fun FluidWelcomePage.allowsContinue(): Boolean = canContinue?.invoke() != false
+
+/**
+ * F8.72 · Fin dove si può sfogliare: fino al primo passo da fare compreso, o tutte le pagine. È il numero di pagine che il
+ * pager conosce: oltre, il dito trova la fine.
+ */
+internal fun fluidWelcomeReachable(allowed: List<Boolean>): Int {
+  val firstBlocked = allowed.indexOfFirst { !it }
+  return if (firstBlocked < 0) allowed.size else firstBlocked + 1
+}
+
+/**
+ * F8.72 · Quando il benvenuto si segna come visto.
+ *
+ * - [OnShow] (di serie, come sempre): appena prima che il foglio compaia. Chi chiude l'app a foglio aperto non lo rivede.
+ * - [OnFinish]: quando il foglio si chiude ([FluidWelcomeState.dismiss], cioè l'ultimo «Continua» o il foglio tirato
+ *   giù quando si può). Chi lascia l'app a metà, o la cui app muore a metà, lo ritrova all'avvio dopo. Per un benvenuto
+ *   con dei passi da fare ([FluidWelcomePage.canContinue]): la tastiera da attivare, un permesso senza cui l'app non va.
+ */
+enum class FluidWelcomeSeen { OnShow, OnFinish }
 
 /** Una novità del manifest come riga del foglio, con l'icona del suo simbolo ([fluidReleaseNoteIcon]). */
 fun FluidReleaseNote.toWelcomeFeature(icon: ImageVector = fluidReleaseNoteIcon(symbol)): FluidWelcomeFeature =
@@ -266,7 +311,8 @@ object FluidLaunchOrigin {
  * (`suppressed`), mai sopra un'azione in corso (`busy`, o un altro modale già aperto nell'host), e mai nel primo
  * fotogramma (la decisione legge la memoria, quindi arriva qualche fotogramma dopo la pagina). La versione si segna come
  * vista **appena prima che il foglio compaia** (il foglio aspetta la scrittura): chi chiude l'app a foglio aperto non lo
- * rivede. Se invece l'attività si ricrea a foglio aperto (una rotazione, il tema scuro), il foglio resta in scena (R4).
+ * rivede. Con [FluidWelcomeSeen.OnFinish] (F8.72) si segna invece quando il foglio si chiude ([dismiss]). Se l'attività si
+ * ricrea a foglio aperto (una rotazione, il tema scuro), il foglio resta in scena (R4).
  * Una memoria che non si legge (un DataStore corrotto, un errore di IO) decide «niente»: meglio nessun foglio che
  * lo stesso foglio a ogni avvio; una che non si scrive non ferma il foglio.
  */
@@ -277,6 +323,8 @@ class FluidWelcomeState internal constructor(
   /** La versione dell'app che questo stato guarda (di solito `BuildConfig.VERSION_NAME`). */
   val versionName: String,
   private val scope: CoroutineScope,
+  /** F8.72 · Quando la versione si segna come vista. */
+  val markSeen: FluidWelcomeSeen = FluidWelcomeSeen.OnShow,
 ) {
   /** Cosa mostrare: il benvenuto, le novità, o niente. Resta valido mentre il foglio esce. */
   var kind: FluidWelcomeKind? by mutableStateOf(null)
@@ -298,10 +346,18 @@ class FluidWelcomeState internal constructor(
   internal var finished by mutableStateOf(false)
   internal var epoch by mutableIntStateOf(0)
 
-  /** Chiude il foglio (il «Continua» dell'ultimo passo, o il foglio tirato giù). La versione è già segnata come vista. */
+  /**
+   * Chiude il foglio (il «Continua» dell'ultimo passo, o il foglio tirato giù). Con [FluidWelcomeSeen.OnShow] la versione
+   * è già segnata come vista; con [FluidWelcomeSeen.OnFinish] si segna adesso (F8.72), mentre il foglio scende. La
+   * scrittura non si ferma se chi tiene lo stato esce di scena subito dopo (l'app che alla fine cambia pagina); una
+   * scrittura che non riesce lo fa rivedere, non lo perde.
+   */
   fun dismiss() {
+    val wasShowing = isShowing
     isShowing = false
     finished = true
+    // Staccata dal ciclo di vita dello stato apposta: e' una scrittura di pochi byte che deve arrivare.
+    if (markSeen == FluidWelcomeSeen.OnFinish && wasShowing) scope.launch(NonCancellable) { writeSeen() }
   }
 
   /** Dimentica la versione vista e decide di nuovo: per le prove e per una voce «Mostra di nuovo le novità». */
@@ -318,7 +374,7 @@ class FluidWelcomeState internal constructor(
     }
   }
 
-  internal suspend fun markSeen(): Boolean = memory.writeSafely(key, versionName)
+  internal suspend fun writeSeen(): Boolean = memory.writeSafely(key, versionName)
 
   internal suspend fun load() {
     val read = memory.readSafely(key)
@@ -342,6 +398,8 @@ class FluidWelcomeState internal constructor(
  *   aggiornamento alla stessa ora).
  * @param memory dove ricordare la versione vista; di serie quella del sottoalbero ([LocalFluidFirstUseMemory]).
  * @param scope più fogli indipendenti nella stessa app (l'app e una sua sezione) hanno nomi diversi.
+ * @param markSeen F8.72 · quando segnare la versione come vista: di serie all'apertura, come sempre;
+ *   [FluidWelcomeSeen.OnFinish] per un benvenuto con dei passi da fare, che torna finché non si arriva in fondo.
  */
 @Composable
 fun rememberFluidWelcomeState(
@@ -353,13 +411,15 @@ fun rememberFluidWelcomeState(
   freshInstall: Boolean? = null,
   memory: FluidFirstUseMemory = LocalFluidFirstUseMemory.current,
   scope: String = "app",
+  markSeen: FluidWelcomeSeen = FluidWelcomeSeen.OnShow,
 ): FluidWelcomeState {
   val coroutines = rememberCoroutineScope()
   // R4 (Muse 24): il foglio in scena sopravvive alla ricreazione dell'attivita' (rotazione, tema scuro, finestra divisa).
   // La versione e' gia' segnata come vista, quindi una decisione nuova direbbe «niente» e il foglio sparirebbe per sempre.
+  // F8.72: con `OnFinish` non e' ancora segnata, e il foglio resta in scena lo stesso (non riparte dalla decisione).
   val onScreen = rememberSaveable(scope, versionName) { mutableStateOf<String?>(null) }
-  val state = remember(memory, scope, versionName) {
-    FluidWelcomeState(memory, FluidFirstUseKeys.welcomeSeen(scope), versionName, coroutines).apply {
+  val state = remember(memory, scope, versionName, markSeen) {
+    FluidWelcomeState(memory, FluidFirstUseKeys.welcomeSeen(scope), versionName, coroutines, markSeen).apply {
       val shown = Snapshot.withoutReadObservation { onScreen.value }
       FluidWelcomeKind.entries.firstOrNull { it.name == shown }?.let { restored ->
         kind = restored
@@ -387,14 +447,15 @@ fun rememberFluidWelcomeState(
     val kind = fluidWelcomeKind(versionName, seen, fresh, hasNews == true, hasWelcome)
     state.kind = kind
     state.isDecided = true
-    if (kind == null && fluidWelcomeMarksSilently(versionName, seen)) state.markSeen()
+    if (kind == null && fluidWelcomeMarksSilently(versionName, seen)) state.writeSeen()
   }
   val hostBusy = LocalFluidGlassModalHostState.current?.isPresenting == true
   LaunchedEffect(state, state.kind, state.finished, suppressed, busy, hostBusy) {
     if (state.kind == null || state.finished || state.isShowing || suppressed || busy || hostBusy) return@LaunchedEffect
     // Prima si segna, poi si mostra (R2): un processo ucciso nei primi istanti a foglio comparso non lo fa rivedere. Se
     // nel frattempo qualcosa cambia (un modale, un'azione dell'app) l'effetto riparte e il foglio aspetta ancora.
-    state.markSeen()
+    // F8.72: con `OnFinish` si segna alla chiusura (`dismiss`), e qui si mostra soltanto.
+    if (state.markSeen == FluidWelcomeSeen.OnShow) state.writeSeen()
     state.isShowing = true
   }
   return state
@@ -413,6 +474,10 @@ private fun Context.isFreshInstall(): Boolean = runCatching {
  * Si chiude col «Continua» dell'ultimo passo o tirandolo giù: tutti e due chiamano [onFinish] (di solito
  * [FluidWelcomeState.dismiss]). Serve un `FluidGlassModalHost` alla radice. Le [pages] devono restare le stesse mentre il
  * foglio esce.
+ *
+ * F8.72 · Finché un passo è da fare ([FluidWelcomePage.canContinue] falso, in qualunque pagina) il foglio è **tenuto**:
+ * il dito non lo tira giù, e il back non lo chiude (come un dialogo di Android che non si annulla). Si esce solo dal
+ * tasto dell'ultimo passo. Senza passi da fare il foglio è quello di prima.
  */
 @Composable
 fun FluidWelcomeSheet(
@@ -424,13 +489,21 @@ fun FluidWelcomeSheet(
   onPrivacyClick: (() -> Unit)? = null,
 ) {
   if (pages.isEmpty()) return
-  FluidGlassSheet(
+  val holding = pages.any { !it.allowsContinue() }
+  val holdingNow = rememberUpdatedState(holding)
+  // La stessa lambda a ogni composizione: la specifica del foglio si confronta per uguaglianza.
+  val held = remember { { holdingNow.value } }
+  FluidHeldGlassSheet(
     visible = visible,
-    onDismissRequest = onFinish,
+    onDismissRequest = { if (!holdingNow.value) onFinish() },
     detents = setOf(FluidSheetDetent.Large),
     dragIndicator = false,
     paneTitle = pages.first().title,
+    // Un'app senza passi da fare ha il foglio di prima, anche nella sua specifica.
+    held = if (pages.any { it.canContinue != null }) held else null,
   ) {
+    // Il back di un foglio tenuto: preso qui (sopra quello dell'host) e lasciato cadere, senza l'anteprima del ritorno.
+    FluidBackHandler(enabled = holding) {}
     FluidWelcomeContent(
       pages = pages,
       onFinish = onFinish,
@@ -465,6 +538,8 @@ fun FluidWelcomeSheet(
  *   le muove l'app, quindi si sfocano. Col movimento ridotto sono già al loro posto.
  * - **Più passi** ([pages] più d'uno): scorrono col dito (nitidi), i pallini ([FluidPagerDots]) stanno sopra il tasto e il
  *   tasto porta al passo dopo; l'ultimo chiama [onFinish].
+ * - **F8.72 · Un passo da fare** ([FluidWelcomePage.canContinue] falso): il tasto è spento e sopra c'è il perché; il dito
+ *   sfoglia fino a quel passo e non oltre. I pallini contano sempre tutti i passi.
  *
  * @param background disegnato sotto tutto, per esempio uno sfondo vivo ([FluidLiveBackgroundCanvas]) in una pagina di
  *   benvenuto. Nullo: niente, si vede il fondo di chi lo contiene.
@@ -481,7 +556,16 @@ fun FluidWelcomeContent(
   if (pages.isEmpty()) return
   val labels = LocalFluidFirstUseLabels.current
   val coroutines = rememberCoroutineScope()
-  val pager = rememberPagerState { pages.size }
+  // F8.72 · Le pagine lette adesso: un passo da fare ferma il tasto e il dito. Il pager conosce le pagine fino al primo
+  // passo da fare compreso; quando uno già fatto torna da fare e si è oltre, prima si torna lì e poi le pagine calano.
+  val allowed = pages.map { it.allowsContinue() }
+  val reachable = fluidWelcomeReachable(allowed)
+  val pageLimit = remember { mutableIntStateOf(reachable) }
+  val pager = rememberPagerState { pageLimit.intValue.coerceIn(1, pages.size) }
+  LaunchedEffect(reachable) {
+    if (reachable < pageLimit.intValue && pager.currentPage >= reachable) pager.animateScrollToPage(reachable - 1)
+    pageLimit.intValue = reachable
+  }
   val largeText = LocalDensity.current.fontScale >= FluidWelcomeDefaults.LargeTextScale
   val privacyInBody = largeText && privacyNote != null
   val fadeColor = if (background == null) MaterialTheme.colorScheme.background else Color.Unspecified
@@ -523,16 +607,35 @@ fun FluidWelcomeContent(
               Spacer(Modifier.height(FluidWelcomeDefaults.FooterGap))
             }
             if (pages.size > 1) {
-              FluidPagerDots(state = pager, pageLabel = labels.stepPosition)
+              // Tutti i passi, anche quelli che il dito non raggiunge ancora.
+              FluidPagerDots(
+                pageCount = pages.size,
+                position = { pager.currentPage + pager.currentPageOffsetFraction },
+                pageLabel = labels.stepPosition,
+              )
               Spacer(Modifier.height(FluidWelcomeDefaults.FooterGap))
             }
             val current = pager.currentPage.coerceIn(0, pages.lastIndex)
+            val canContinue = allowed.getOrElse(current) { true }
+            if (!canContinue) {
+              Text(
+                text = pages[current].blockedReason ?: labels.stepRequired,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+              )
+              Spacer(Modifier.height(FluidWelcomeDefaults.BlockedReasonGap))
+            }
             FluidButton(
               text = pages[current].actionLabel ?: labels.continueLabel,
               onClick = {
+                // Riletto al tocco: il passo può essere tornato da fare fra il disegno e il dito.
+                if (!pages[current].allowsContinue()) return@FluidButton
                 if (current >= pages.lastIndex) onFinish() else coroutines.launch { pager.animateScrollToPage(current + 1) }
               },
               size = FluidButtonSize.Large,
+              enabled = canContinue,
               fillWidth = true,
             )
           }

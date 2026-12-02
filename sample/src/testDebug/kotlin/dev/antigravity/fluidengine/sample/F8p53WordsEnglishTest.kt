@@ -50,6 +50,8 @@ class F8p53WordsEnglishTest(private val name: String) {
       "feedback.FluidFeedbackLabels",
       "files.FluidFileBrowserStrings",
       "foundation.FluidConditionPhrases",
+      // F8.70: F8.46 l'ha spostata in engine-foundation; in engine-transfer resta un typealias, che non ha una classe.
+      "foundation.transfer.live.TransferNotificationPhrases",
       "health.FluidHealthLabels",
       "ink.FluidInkLabels",
       "map.FluidMapLabels",
@@ -62,7 +64,6 @@ class F8p53WordsEnglishTest(private val name: String) {
       "sharein.FluidShareInLabels",
       "sync.SyncPhrases",
       "transcript.FluidTranscriptStrings",
-      "transfer.TransferNotificationPhrases",
       "ui.fluid.FluidAppearanceStrings",
       "ui.fluid.FluidBeforeAfterLabels",
       "ui.fluid.FluidCalendarLabels",

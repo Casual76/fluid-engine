@@ -124,6 +124,12 @@ val FluidIcons.Backpack: ImageVector
 
 private var _backpack: ImageVector? = null
 
+/** `backspace`, al tratto. Nel set per: F8.69: il tasto «Cancella» di una tastiera. Si gira da sola nelle lingue da destra a sinistra. */
+val FluidIcons.Backspace: ImageVector
+  get() = _backspace ?: icon("FluidIcons.Backspace", true, "M9.08 19.2Q8.52 19.2 8.03 18.95Q7.54 18.71 7.22 18.25L3.74 13.31Q3.31 12.71 3.31 12Q3.31 11.29 3.74 10.69L7.22 5.75Q7.54 5.3 8.03 5.05Q8.52 4.8 9.08 4.8H18.93Q19.87 4.8 20.54 5.46Q21.2 6.13 21.2 7.07V16.93Q21.2 17.87 20.54 18.54Q19.87 19.2 18.93 19.2H9.08ZM18.93 16.93V12V7.07V16.93ZM9.08 16.93H18.93V7.07H9.08L5.59 12L9.08 16.93ZM14.01 13.5L15.72 15.22Q16.02 15.52 16.47 15.51Q16.92 15.51 17.22 15.21Q17.52 14.91 17.52 14.46Q17.52 14.01 17.22 13.71L15.51 12L17.22 10.29Q17.52 9.99 17.52 9.53Q17.52 9.08 17.22 8.78Q16.92 8.48 16.47 8.48Q16.02 8.48 15.72 8.78L14.01 10.5L12.29 8.78Q11.99 8.48 11.54 8.48Q11.09 8.48 10.8 8.78Q10.5 9.08 10.5 9.53Q10.5 9.99 10.8 10.29L12.5 12L10.79 13.71Q10.49 14.01 10.49 14.46Q10.5 14.91 10.8 15.21Q11.09 15.51 11.55 15.51Q12 15.51 12.3 15.21L14.01 13.5Z").also { _backspace = it }
+
+private var _backspace: ImageVector? = null
+
 /** `bedtime`, al tratto. Nel set per: 2 app, 3 usi. */
 val FluidIcons.Bedtime: ImageVector
   get() = _bedtime ?: icon("FluidIcons.Bedtime", false, "M13.1 23.12Q10.98 23.12 9.12 22.31Q7.26 21.5 5.88 20.12Q4.5 18.74 3.69 16.88Q2.88 15.02 2.88 12.9Q2.88 9.73 4.64 7.14Q6.4 4.54 9.37 3.41Q10.02 3.14 10.61 3.53Q11.19 3.91 11.2 4.61Q11.18 6.68 11.92 8.56Q12.65 10.43 14.11 11.89Q15.57 13.35 17.44 14.08Q19.32 14.81 21.37 14.8Q22.13 14.82 22.51 15.36Q22.89 15.91 22.64 16.56Q21.49 19.54 18.9 21.33Q16.3 23.12 13.1 23.12ZM13.1 20.84Q15.19 20.84 16.99 19.82Q18.79 18.8 19.86 16.99Q17.76 16.76 15.88 15.87Q13.99 14.98 12.49 13.48Q10.99 11.98 10.09 10.1Q9.19 8.22 8.97 6.12Q7.18 7.19 6.17 9Q5.16 10.81 5.16 12.9Q5.16 16.22 7.47 18.53Q9.78 20.84 13.1 20.84Z").also { _bedtime = it }
@@ -556,6 +562,12 @@ val FluidIcons.Key: ImageVector
 
 private var _key: ImageVector? = null
 
+/** `keyboard`, al tratto. Nel set per: F8.69: «Tastiera», nelle impostazioni e nel selettore della tastiera. */
+val FluidIcons.Keyboard: ImageVector
+  get() = _keyboard ?: icon("FluidIcons.Keyboard", false, "M4 19.28Q3.06 19.28 2.39 18.61Q1.72 17.94 1.72 17V7Q1.72 6.06 2.39 5.39Q3.06 4.73 4 4.73H20Q20.94 4.73 21.61 5.39Q22.28 6.06 22.28 7V17Q22.28 17.94 21.61 18.61Q20.94 19.28 20 19.28H4ZM4 17H20V7H4V17ZM9 16H15Q15.42 16 15.71 15.71Q16 15.42 16 15Q16 14.58 15.71 14.29Q15.42 14 15 14H9Q8.58 14 8.29 14.29Q8 14.58 8 15Q8 15.42 8.29 15.71Q8.58 16 9 16ZM4 17V7V17ZM6 10Q6.43 10 6.71 9.71Q7 9.43 7 9Q7 8.58 6.71 8.29Q6.43 8 6 8Q5.58 8 5.29 8.29Q5 8.58 5 9Q5 9.43 5.29 9.71Q5.58 10 6 10ZM9 10Q9.43 10 9.71 9.71Q10 9.43 10 9Q10 8.58 9.71 8.29Q9.43 8 9 8Q8.58 8 8.29 8.29Q8 8.58 8 9Q8 9.43 8.29 9.71Q8.58 10 9 10ZM12 10Q12.42 10 12.71 9.71Q13 9.43 13 9Q13 8.58 12.71 8.29Q12.42 8 12 8Q11.58 8 11.29 8.29Q11 8.58 11 9Q11 9.43 11.29 9.71Q11.58 10 12 10ZM15 10Q15.42 10 15.71 9.71Q16 9.43 16 9Q16 8.58 15.71 8.29Q15.42 8 15 8Q14.58 8 14.29 8.29Q14 8.58 14 9Q14 9.43 14.29 9.71Q14.58 10 15 10ZM18 10Q18.42 10 18.71 9.71Q19 9.43 19 9Q19 8.58 18.71 8.29Q18.42 8 18 8Q17.58 8 17.29 8.29Q17 8.58 17 9Q17 9.43 17.29 9.71Q17.58 10 18 10ZM6 13Q6.43 13 6.71 12.71Q7 12.42 7 12Q7 11.58 6.71 11.29Q6.43 11 6 11Q5.58 11 5.29 11.29Q5 11.58 5 12Q5 12.42 5.29 12.71Q5.58 13 6 13ZM9 13Q9.43 13 9.71 12.71Q10 12.42 10 12Q10 11.58 9.71 11.29Q9.43 11 9 11Q8.58 11 8.29 11.29Q8 11.58 8 12Q8 12.42 8.29 12.71Q8.58 13 9 13ZM12 13Q12.42 13 12.71 12.71Q13 12.42 13 12Q13 11.58 12.71 11.29Q12.42 11 12 11Q11.58 11 11.29 11.29Q11 11.58 11 12Q11 12.42 11.29 12.71Q11.58 13 12 13ZM15 13Q15.42 13 15.71 12.71Q16 12.42 16 12Q16 11.58 15.71 11.29Q15.42 11 15 11Q14.58 11 14.29 11.29Q14 11.58 14 12Q14 12.42 14.29 12.71Q14.58 13 15 13ZM18 13Q18.42 13 18.71 12.71Q19 12.42 19 12Q19 11.58 18.71 11.29Q18.42 11 18 11Q17.58 11 17.29 11.29Q17 11.58 17 12Q17 12.42 17.29 12.71Q17.58 13 18 13Z").also { _keyboard = it }
+
+private var _keyboard: ImageVector? = null
+
 /** `keyboard_arrow_down`, al tratto. Nel set per: engine, 2 app, 7 usi. */
 val FluidIcons.KeyboardArrowDown: ImageVector
   get() = _keyboardArrowDown ?: icon("FluidIcons.KeyboardArrowDown", false, "M12 15.11Q11.78 15.11 11.57 15.04Q11.37 14.96 11.2 14.79L6.6 10.2Q6.29 9.88 6.29 9.4Q6.29 8.92 6.6 8.6Q6.92 8.29 7.4 8.29Q7.88 8.29 8.2 8.6L12 12.41L15.8 8.6Q16.12 8.29 16.6 8.29Q17.08 8.29 17.4 8.6Q17.71 8.92 17.71 9.4Q17.71 9.88 17.4 10.2L12.8 14.79Q12.63 14.96 12.43 15.04Q12.22 15.11 12 15.11Z").also { _keyboardArrowDown = it }
@@ -567,6 +579,12 @@ val FluidIcons.KeyboardArrowUp: ImageVector
   get() = _keyboardArrowUp ?: icon("FluidIcons.KeyboardArrowUp", false, "M12 10.99L8.2 14.8Q7.88 15.11 7.4 15.11Q6.92 15.11 6.6 14.8Q6.29 14.48 6.29 14Q6.29 13.52 6.6 13.2L11.2 8.61Q11.54 8.27 12 8.27Q12.46 8.27 12.8 8.61L17.4 13.2Q17.71 13.52 17.71 14Q17.71 14.48 17.4 14.8Q17.08 15.11 16.6 15.11Q16.12 15.11 15.8 14.8L12 10.99Z").also { _keyboardArrowUp = it }
 
 private var _keyboardArrowUp: ImageVector? = null
+
+/** `keyboard_return`, al tratto. Nel set per: F8.69: il tasto «Invio» di una tastiera. Si gira da sola nelle lingue da destra a sinistra. */
+val FluidIcons.KeyboardReturn: ImageVector
+  get() = _keyboardReturn ?: icon("FluidIcons.KeyboardReturn", true, "M7.12 13.14L9.79 15.8Q10.11 16.12 10.11 16.6Q10.11 17.08 9.79 17.4Q9.47 17.71 8.99 17.71Q8.52 17.71 8.2 17.4L3.6 12.8Q3.43 12.63 3.35 12.43Q3.28 12.22 3.28 12Q3.28 11.78 3.35 11.57Q3.43 11.37 3.6 11.2L8.2 6.6Q8.52 6.29 8.99 6.29Q9.47 6.29 9.79 6.6Q10.11 6.92 10.11 7.4Q10.11 7.88 9.79 8.2L7.12 10.86H18.93V8Q18.93 7.52 19.26 7.19Q19.59 6.86 20.07 6.86Q20.54 6.86 20.87 7.19Q21.2 7.52 21.2 8V10.86Q21.2 11.81 20.54 12.47Q19.87 13.14 18.93 13.14H7.12Z").also { _keyboardReturn = it }
+
+private var _keyboardReturn: ImageVector? = null
 
 /** `label`, al tratto. Nel set per: galleria, 1 usi. Si gira da sola nelle lingue da destra a sinistra. */
 val FluidIcons.Label: ImageVector
@@ -939,6 +957,18 @@ val FluidIcons.Shield: ImageVector
   get() = _shield ?: icon("FluidIcons.Shield", false, "M12 22.09Q11.81 22.09 11.63 22.06Q11.46 22.04 11.29 21.98Q7.87 20.84 5.83 17.74Q3.8 14.64 3.8 11.1V6.43Q3.8 5.71 4.21 5.14Q4.62 4.57 5.28 4.32L11.2 2.1Q11.6 1.95 12 1.95Q12.4 1.95 12.8 2.1L18.72 4.32Q19.38 4.57 19.79 5.14Q20.2 5.71 20.2 6.43V11.1Q20.2 14.64 18.17 17.74Q16.13 20.84 12.71 21.98Q12.54 22.04 12.37 22.06Q12.19 22.09 12 22.09ZM12 19.83Q14.56 18.97 16.24 16.53Q17.93 14.1 17.93 11.1V6.43L12 4.21L6.07 6.43V11.1Q6.07 14.1 7.76 16.53Q9.44 18.97 12 19.83Z").also { _shield = it }
 
 private var _shield: ImageVector? = null
+
+/** `shift`, al tratto. Nel set per: F8.69: il tasto «Maiuscole»; piena quando e' attivo. */
+val FluidIcons.Shift: ImageVector
+  get() = _shift ?: icon("FluidIcons.Shift", false, "M7.88 19.98V13.12H5.14Q4.41 13.12 4.1 12.48Q3.8 11.83 4.26 11.27L11.12 2.88Q11.46 2.46 12 2.46Q12.54 2.46 12.88 2.88L19.74 11.27Q20.2 11.83 19.9 12.48Q19.59 13.12 18.86 13.12H16.12V19.98Q16.12 20.46 15.79 20.79Q15.46 21.12 14.98 21.12H9.02Q8.54 21.12 8.21 20.79Q7.88 20.46 7.88 19.98ZM10.16 18.84H13.84V10.84H16.45L12 5.4L7.55 10.84H10.16V18.84Z").also { _shift = it }
+
+private var _shift: ImageVector? = null
+
+/** `shift_lock`, al tratto. Nel set per: F8.69: il blocco maiuscole (due tocchi sul tasto Maiuscole). */
+val FluidIcons.ShiftLock: ImageVector
+  get() = _shiftLock ?: icon("FluidIcons.ShiftLock", false, "M7.88 16.98V13.12H5.14Q4.41 13.12 4.1 12.48Q3.8 11.83 4.26 11.27L11.12 2.89Q11.46 2.47 12 2.47Q12.54 2.47 12.88 2.89L19.74 11.27Q20.2 11.83 19.9 12.48Q19.59 13.12 18.86 13.12H16.12V16.98Q16.12 17.46 15.79 17.79Q15.46 18.12 14.98 18.12H9.02Q8.54 18.12 8.21 17.79Q7.88 17.46 7.88 16.98ZM10.16 15.84H13.84V10.84H16.45L12 5.4L7.55 10.84H10.16V15.84ZM4.93 22.34Q4.46 22.34 4.13 22.01Q3.8 21.68 3.8 21.2Q3.8 20.72 4.13 20.4Q4.46 20.07 4.93 20.07H19.07Q19.54 20.07 19.87 20.4Q20.2 20.72 20.2 21.2Q20.2 21.68 19.87 22.01Q19.54 22.34 19.07 22.34H4.93Z").also { _shiftLock = it }
+
+private var _shiftLock: ImageVector? = null
 
 /** `shuffle`, al tratto. Nel set per: galleria (F8.7b, la pagina del brano: il tasto «casuale» di Apple Music); Fluidify. */
 val FluidIcons.Shuffle: ImageVector

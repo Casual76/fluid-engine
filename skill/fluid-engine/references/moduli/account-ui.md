@@ -1,7 +1,7 @@
 # engine-account-ui
 
 La faccia dell'Account Pampa in ogni app (F10.4 e F10.6), **di base e senza grafica finale**: la riga «Account Pampa»
-per le impostazioni e l'avatar, nei quattro stati di [account](account.md), e i componenti delle persone. Pacchetto `dev.antigravity.fluidengine.account.ui`.
+per le impostazioni, la stessa come voce del menu dell'avatar (F8.71) e l'avatar, nei quattro stati di [account](account.md), e i componenti delle persone. Pacchetto `dev.antigravity.fluidengine.account.ui`.
 **Opt-in**, sopra `engine-ui` ed `engine-account`.
 
 Nessuna chiave e nessuna crittografia (progetto dell'account, T10): un'app che mostra solo chi sei non si porta dietro
@@ -14,8 +14,11 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 
 | ho bisogno di… | uso |
 |---|---|
-| la riga nelle impostazioni, gia' collegata | `PampaAccountRow(onDownloadStore = { … })` dentro un `FluidListGroup` |
+| la riga nelle impostazioni, gia' collegata | `PampaAccountRow()` dentro un `FluidListGroup` (senza Store apre `PampaStoreLinks.DOWNLOAD_PAGE`; `onDownloadStore = { … }` per fare altro) |
 | la riga con uno stato mio (anteprime, prove) | `PampaAccountRow(state, onAction = { … })` |
+| la riga come voce del menu dell'avatar, gia' collegata (F8.71) | `val account = rememberPampaAccountMenuAction()` e `FluidMenuActions { listOf(account(), …) }` |
+| la voce del menu con uno stato mio | `pampaAccountMenuAction(state, onAction = { … })` |
+| fare quello che chiede un tocco (lo Store, o la pagina per scaricarlo) | `openPampaAccountAction(context, action)` |
 | l'avatar dell'account altrove | `PampaAccountAvatar(state)` |
 | le parole in un'altra lingua | `PampaAccountLabels(…)` |
 | cosa mostra la riga, senza Compose | `pampaAccountRowModel(state)` |
@@ -30,14 +33,42 @@ Catalogo completo delle firme: [`../api/account-ui.md`](../api/account-ui.md).
 
 | stato | titolo | sottotitolo | al tocco |
 |---|---|---|---|
-| `NoStore` | Account Pampa | L'Account Pampa si usa con Pampa Store | `onDownloadStore` (la pagina di rilascio la sa l'app) |
+| `NoStore` | Account Pampa | L'Account Pampa si usa con Pampa Store | la pagina da cui si scarica lo Store, `PampaStoreLinks.DOWNLOAD_PAGE` (o `onDownloadStore`) |
 | `StoreTooOld` | Account Pampa | Aggiorna Pampa Store per usare l'account | lo Store |
 | `SignedOut` | Account Pampa | Accedi con Pampa Store | lo Store sulla pagina d'accesso |
 | `SignedIn` | il nome | Account Pampa (o «Entrato col codice di recupero») | lo Store sulla pagina dell'account |
 
 La riga e' una `FluidListRow` dell'engine con un `FluidAvatar` davanti: le iniziali del nome su un colore che viene
 dall'id dell'account, quindi uguale in ogni app; senza account, il glifo di una persona. La riga collegata legge
-`PampaAccount.state`, lo rilegge quando compare, e apre lo Store con `PampaAccount.storeIntent`.
+`PampaAccount.state`, lo rilegge quando compare, e al tocco fa `openPampaAccountAction`.
+
+**Cosa apre un tocco** (`openPampaAccountAction`, F8.71): lo Store sulla pagina dell'azione (`PampaAccount.storeIntent`
+con `PampaAccountAction.storeSection`); se lo Store e' vecchio e non conosce la pagina, lo Store com'e' (la sua
+attivita' principale, dove si aggiorna); senza Store la pagina da cui si scarica, `PampaStoreLinks.DOWNLOAD_PAGE` di
+`engine-account` (oggi i rilasci di Pampa Store su GitHub; quando nascera' la pagina su `pampa-apps.com` si cambia
+li'). Se niente sul telefono sa aprirli il tocco non fa niente: mai un crash. **Nessuna rete e nessun login**.
+
+### La voce del menu dell'avatar (F8.71, M-82)
+
+Il menu dell'engine prende voci, non righe composte, e resta cosi': `pampaAccountMenuAction(state, onAction)` e' la
+riga fatta voce, con le stesse regole e le stesse parole (`pampaAccountRowModel`) e il tocco che chiama `onAction` con
+l'azione dello stato. Il segno a inizio riga e' l'avatar piccolo dell'account (`FluidContextLeading.Avatar`, M-81)
+quando si e' entrati, il glifo di una persona nell'inchiostro del menu negli altri stati: discreta, nessun colore e
+nessun avviso. Nessuna icona a destra, per lasciare il posto al testo; col testo grande va a capo (M-80).
+
+`rememberPampaAccountMenuAction(labels, startsSection, onAction)` e' la voce gia' collegata: legge `PampaAccount.state`
+dal vivo, lo rilegge quando compare, e di serie al tocco fa `openPampaAccountAction`. Restituisce la voce di adesso
+(`() -> FluidContextAction`): letta dentro `FluidMenuActions { … }`, lo Store che arriva, se ne va o cambia stato col
+menu aperto cambia la voce sotto gli occhi. Nella barra dichiarata (F8.67) sta in cima al menu dell'avatar:
+
+```kotlin
+val account = rememberPampaAccountMenuAction()
+val state by PampaAccount.state(context).collectAsState()
+// nella barra dichiarata (FluidToolbarScope)
+item("avatar", label = "Account", opensOn = FluidMenuOpensOn.Tap, menu = {
+  FluidMenuActions { listOf(account(), FluidContextAction("Impostazioni", startsSection = true) { … }) }
+}) { PampaAccountAvatar(state) }
+```
 
 ## Le persone (F10.6)
 
@@ -60,8 +91,12 @@ dall'id dell'account, quindi uguale in ogni app; senza account, il glifo di una 
 
 `PeopleComponentsModelTest`: la fila (dispositivi in cima, otto, «Altri…», vuota senza nessuno), «Da X · ieri», le
 quattro voci, il testo delle parole cambiate. `PampaAccountRowModelTest`: i quattro stati con le frasi di `b/architettura.md` § 2.4, l'azione di ogni stato, la
-sessione di recupero, le parole in un'altra lingua.
+sessione di recupero, le parole in un'altra lingua. `F8p71AccountMenuActionTest`: la voce del menu nei quattro stati, in
+italiano e in inglese, col segno giusto e il tocco che chiama `onAction`. Nella galleria `F8p71AccountMenuTest`: la voce
+nel menu vero (entrati l'avatar col colore dell'account, senza Store il tocco apre `PampaStoreLinks.DOWNLOAD_PAGE`);
+`F8p71MenuWrapUiTest`: il menu dell'avatar al 200% in inglese e al 100%, coi testi interi.
 
 ## File
 
-`engine-account-ui/src/main/kotlin/dev/antigravity/fluidengine/account/ui/PampaAccountRow.kt`.
+`engine-account-ui/src/main/kotlin/dev/antigravity/fluidengine/account/ui/PampaAccountRow.kt`,
+`engine-account-ui/src/main/kotlin/dev/antigravity/fluidengine/account/ui/PampaAccountMenu.kt`.

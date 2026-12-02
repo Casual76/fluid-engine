@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.storage
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -13,11 +14,21 @@ import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * One DataStore for everything the engine itself keeps.
@@ -40,24 +51,70 @@ internal val Context.fluidEngineStore: DataStore<Preferences> by preferencesData
  * poi il tema comune, poi il valore dell'app. Così `FluidTheme` cambia quando l'utente cambia tema nello Store, senza
  * che l'app faccia niente. Senza Store, o senza `engine-account`, [settings] è quello di sempre.
  *
- * @param shared la sorgente dell'aspetto comune; di serie quella trovata ([EngineSharedAppearance.current]).
+ * **F8.72 (K-09.3) · Costruirlo non costa niente.** Il costruttore non cerca la sorgente e non la avvia: la cerca
+ * (`ServiceLoader`) e la avvia (con `engine-account`, il cliente di Pampa Store: lo trova, ne controlla la firma, lo
+ * interroga) **la prima volta che qualcuno raccoglie** [settings] o [sharedAppearance], e lo fa su `Dispatchers.IO`, non
+ * sul filo di chi raccoglie. Il tema comune arriva come prima: il primo valore di [settings] aspetta lo Store come
+ * prima. Per il primo fotogramma dopo la morte del processo c'è [lastKnown].
  */
-class EngineSettingsStore @JvmOverloads constructor(
-  private val context: Context,
-  private val shared: EngineSharedAppearance? = EngineSharedAppearance.current(),
-) {
+class EngineSettingsStore(private val context: Context) {
+
+  /**
+   * La sorgente dell'aspetto comune: di serie quella trovata da sé ([EngineSharedAppearance.current]), cercata la prima
+   * volta che serve (F8.72); con l'altro costruttore quella data.
+   */
+  @Volatile private var sharedSource: Lazy<EngineSharedAppearance?> = lazy { EngineSharedAppearance.current() }
+
+  /** @param shared la sorgente dell'aspetto comune; `null`: nessuna, solo le impostazioni dell'app. */
+  constructor(context: Context, shared: EngineSharedAppearance?) : this(context) {
+    sharedSource = lazyOf(shared)
+  }
 
   /** Le impostazioni dell'app, senza l'aspetto comune: quelle che scrive [update]. */
   val ownSettings: Flow<EngineSettings> = context.fluidEngineStore.data.map { it.toSettings() }
 
-  /** F10.8 · Le scelte comuni per quest'app (eccezione compresa), o `null` senza sorgente. */
-  val sharedAppearance: Flow<EngineAppearanceLayer?> = shared?.layer(context) ?: flowOf(null)
+  /** F8.72 · Il flusso della sorgente, chiesto una volta sola per questo oggetto (vedi [sharedLayer]). */
+  private val sharedLayerOnce = lazy { sharedSource.value?.layer(context) }
 
-  /** Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è. */
-  val settings: Flow<EngineSettings> =
-    if (shared == null) ownSettings else combine(ownSettings, sharedAppearance) { own, layer -> layer?.applyTo(own) ?: own }
+  /**
+   * F8.72 · La sorgente: cercarla legge i `META-INF/services` dell'APK; la prima volta fuori dal filo di chi chiede.
+   */
+  private suspend fun source(): EngineSharedAppearance? =
+    if (sharedSource.isInitialized()) sharedSource.value else withContext(Dispatchers.IO) { sharedSource.value }
+
+  /**
+   * F8.72 · Il flusso della sorgente, o `null` senza sorgente. Chiederlo avvia la sorgente (con `engine-account` il
+   * cliente dello Store, che registra un ricevitore e apre la sua copia locale): la prima volta su `Dispatchers.IO`.
+   */
+  private suspend fun sharedLayer(): Flow<EngineAppearanceLayer?>? =
+    if (sharedLayerOnce.isInitialized()) sharedLayerOnce.value else withContext(Dispatchers.IO) { sharedLayerOnce.value }
+
+  /** F10.8 · Le scelte comuni per quest'app (eccezione compresa), o `null` senza sorgente. */
+  val sharedAppearance: Flow<EngineAppearanceLayer?> = flow {
+    val layer = sharedLayer()
+    if (layer == null) emit(null) else emitAll(layer)
+  }
+
+  /**
+   * Quello che il tema deve dipingere: le impostazioni dell'app con sopra l'aspetto comune, se c'è. Ogni valore diventa
+   * anche l'ultimo valore buono per il prossimo avvio ([lastKnown]), scritto fuori dal filo principale.
+   */
+  val settings: Flow<EngineSettings> = flow {
+    val layer = sharedLayer()
+    emitAll(if (layer == null) ownSettings else combine(ownSettings, layer) { own, shared -> shared?.applyTo(own) ?: own })
+  }.onEach { EngineSettingsHint.offer(context, it) }
 
   suspend fun current(): EngineSettings = settings.first()
+
+  /**
+   * F8.72 · **L'ultimo valore buono**: l'ultimo che [settings] ha dato in quest'app, letto **subito** da un file piccolo e
+   * sincrono (come il primo fotogramma pronto di `engine-ui`), o `null` se non ce n'è ancora uno (il primo avvio). È per
+   * chi deve disegnare prima che [settings] risponda (una tastiera che compare dopo la morte del processo): parte da qui,
+   * non dai valori di serie, e passa a [settings] quando arriva. Può essere vecchio (lo Store cambiato a processo morto):
+   * resta un'ipotesi, mai una scrittura. Costa la lettura di un file di poche centinaia di byte, la prima volta nel
+   * processo; un file che non si legge dà `null`.
+   */
+  fun lastKnown(): EngineSettings? = EngineSettingsHint.read(context)
 
   /**
    * F10.8 · La sezione Aspetto dell'app, quando c'è lo Store: «Segui Pampa Store» ([followShared] `true`) oppure i
@@ -65,7 +122,7 @@ class EngineSettingsStore @JvmOverloads constructor(
    * allora l'app scrive le sue impostazioni con [update], come sempre.
    */
   suspend fun setSharedException(followShared: Boolean, exception: EngineAppearanceLayer? = null): Boolean {
-    val source = shared ?: return false
+    val source = source() ?: return false
     source.setException(context, followShared, exception)
     return true
   }
@@ -143,6 +200,75 @@ class EngineSettingsStore @JvmOverloads constructor(
     val HighContrast = booleanPreferencesKey("high_contrast")
     val ReducedMotion = booleanPreferencesKey("reduced_motion")
     val HapticsStrength = floatPreferencesKey("haptics_strength")
+  }
+}
+
+/**
+ * F8.72 · L'ultimo valore buono di [EngineSettingsStore.settings] (vedi [EngineSettingsStore.lastKnown]): un file di
+ * preferenze di poche centinaia di byte, letto in modo sincrono e scritto fuori dal filo principale, uno per app. Non il
+ * DataStore dell'engine: leggerlo in modo bloccante costa più del fotogramma che vuole salvare.
+ */
+internal object EngineSettingsHint {
+  private const val File = "fluid_engine_settings_hint"
+  private const val Version = 1
+
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val latest = AtomicReference<EngineSettings?>(null)
+  private val writing = Mutex()
+
+  fun read(context: Context): EngineSettings? = runCatching { read(prefs(context)) }.getOrNull()
+
+  /** Un valore nuovo da ricordare: lo scrive presto, in ordine, l'ultimo vince. Non blocca chi chiama. */
+  fun offer(context: Context, settings: EngineSettings) {
+    latest.set(settings)
+    val app = context.applicationContext ?: context
+    scope.launch {
+      writing.withLock { latest.getAndSet(null)?.let { runCatching { write(app, it) } } }
+    }
+  }
+
+  internal fun write(context: Context, settings: EngineSettings) {
+    val prefs = prefs(context)
+    if (read(prefs) == settings) return
+    val editor = prefs.edit()
+      .putInt("v", Version)
+      .putString("themeMode", settings.themeMode.name)
+      .putString("accentMode", settings.accentMode.name)
+      .putString("customAccentName", settings.customAccentName)
+      .putBoolean("dynamicColorEnabled", settings.dynamicColorEnabled)
+      .putBoolean("amoledEnabled", settings.amoledEnabled)
+      .putBoolean("hapticsEnabled", settings.hapticsEnabled)
+      .putFloat("textScale", settings.textScale)
+      .putBoolean("highContrast", settings.highContrast)
+      .putBoolean("reducedMotion", settings.reducedMotion)
+      .putFloat("hapticsStrength", settings.hapticsStrength)
+    val glass = settings.glassPreference
+    if (glass == null) editor.remove("glassPreference") else editor.putFloat("glassPreference", glass)
+    editor.apply()
+  }
+
+  private fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(File, Context.MODE_PRIVATE)
+
+  private fun read(prefs: SharedPreferences): EngineSettings? {
+    if (prefs.getInt("v", 0) != Version) return null
+    val defaults = EngineSettings()
+    return EngineSettings(
+      themeMode = prefs.getString("themeMode", null)?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: defaults.themeMode,
+      accentMode = prefs.getString("accentMode", null)?.let { runCatching { AccentMode.valueOf(it) }.getOrNull() } ?: defaults.accentMode,
+      customAccentName = prefs.getString("customAccentName", null) ?: defaults.customAccentName,
+      dynamicColorEnabled = prefs.getBoolean("dynamicColorEnabled", defaults.dynamicColorEnabled),
+      amoledEnabled = prefs.getBoolean("amoledEnabled", defaults.amoledEnabled),
+      hapticsEnabled = prefs.getBoolean("hapticsEnabled", defaults.hapticsEnabled),
+      glassPreference = if (prefs.contains("glassPreference")) {
+        prefs.getFloat("glassPreference", 0f).takeIf { it.isFinite() }?.coerceIn(0f, 1f)
+      } else {
+        null
+      },
+      textScale = prefs.getFloat("textScale", defaults.textScale).takeIf { it.isFinite() && it > 0f } ?: defaults.textScale,
+      highContrast = prefs.getBoolean("highContrast", defaults.highContrast),
+      reducedMotion = prefs.getBoolean("reducedMotion", defaults.reducedMotion),
+      hapticsStrength = EngineHapticsStrength.coerce(prefs.getFloat("hapticsStrength", defaults.hapticsStrength)),
+    )
   }
 }
 

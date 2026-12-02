@@ -24,6 +24,7 @@ d'avvio di Android non si tocca.
 | non mostrarlo a chi arriva da un link o da una notifica | `suppressed = initialAddress != null || FluidLaunchOrigin.isDirect(intent)`; sulle notifiche dell'app `putExtra(FluidLaunchOrigin.ExtraFromNotification, true)` |
 | più passi coi pallini | `FluidWelcomeSheet(…, pages = listOf(FluidWelcomePage(…), …))` (o `FluidWelcomeContent` in una pagina intera) |
 | un passo del benvenuto che chiede un permesso | `FluidWelcomePage(…, content = { … un tasto con rememberFluidPermission … })` |
+| un passo che va fatto prima di andare avanti (attivare la tastiera, un permesso senza cui l'app non va) | `FluidWelcomePage(…, canContinue = { setup.enabled }, blockedReason = "Attiva … per continuare.")` e `rememberFluidWelcomeState(…, markSeen = FluidWelcomeSeen.OnFinish)` (F8.72) |
 | un tasto che ha bisogno di un permesso | `val mic = rememberFluidPermission(FluidPermission.Microphone, reason = "…", onGranted = { … })`, `FluidButton(…, onClick = { mic.request() }, modifier = Modifier.fluidPermissionSource(mic))` |
 | le foto «solo alcune» di Android 14 | `FluidPermission.Photos`: lo stato `Partial` fa partire l'azione; `requestMore()` riapre la scelta |
 | uno sfondo animato dietro un onboarding, un traguardo, l'assistente vuoto | `FluidScreen(ambient = FluidAmbient(tono, live = FluidLiveBackground.Aurora))`, o `FluidLiveBackgroundCanvas` in un `Box` |
@@ -51,6 +52,15 @@ d'avvio di Android non si tocca.
   Una sfumatura del colore del fondo dice che il corpo continua sotto il tasto.
 - **I passi** scorrono col dito (nitidi: è il dito che li muove), i pallini (`FluidPagerDots`, «Passo 2 di 3» per
   TalkBack) stanno sopra il tasto, il tasto porta al passo dopo e l'ultimo chiama `onFinish`.
+- **I passi da fare** (4.0, F8.72, K-09.1 della Fluid Keyboard). `FluidWelcomePage(canContinue = { … })` dice se dal
+  passo si può andare avanti; la lambda si legge nella composizione, quindi uno stato letto lì dentro (la tastiera attiva,
+  riletta al ritorno dalle impostazioni) riaccende il tasto da solo, anche con le pagine in un `remember`. Finché il passo
+  non è fatto, come un passo obbligatorio di iOS: il tasto è **spento**, sopra c'è **il perché** (`blockedReason`, nelle
+  parole dell'app; senza, «Completa questo passo per continuare.» / «Complete this step to continue.», nella lingua del
+  telefono), il dito **sfoglia fino a quel passo e non oltre** (indietro sempre), e il foglio è **tenuto**: il dito non lo
+  tira giù e il back non lo chiude (come `interactiveDismissDisabled` di SwiftUI, o un dialogo di Android che non si
+  annulla). I pallini contano sempre tutti i passi. Se un passo già fatto torna da fare mentre si è oltre (la tastiera
+  spenta di nuovo), il foglio torna a quel passo. Senza `canContinue` tutto è come prima.
 - **Il passo resta dopo una ricreazione** (4.0, F8.29): una rotazione, il tema scuro o la finestra divisa a foglio aperto
   lo lasciano al passo a cui era, come su iOS. Il passo sta nel pager dentro il foglio (`rememberPagerState`), e l'host
   dei modali tiene lo stato salvato del contenuto (vedi [menu-modali.md](menu-modali.md), «Lo stato dentro un modale
@@ -64,6 +74,11 @@ d'avvio di Android non si tocca.
   **mai** con `suppressed` (link, notifica, condivisione), **mai** con `busy` o con un altro modale aperto nell'host, e la
   versione si segna come vista **appena prima che compaia** (il foglio aspetta la scrittura: chi chiude l'app nei primi
   istanti non lo rivede). `forget()` lo fa rivedere (per le prove, o per una voce «Novità»).
+- **Segnato alla fine** (F8.72). Con `markSeen = FluidWelcomeSeen.OnFinish` la versione si segna quando il foglio si
+  chiude (`dismiss`: l'ultimo tasto, o il foglio tirato giù quando non c'è un passo da fare), non quando compare: chi lascia
+  l'app a metà, o la cui app muore a metà (Android la chiude mentre l'utente è nelle impostazioni), ritrova il benvenuto
+  all'avvio dopo. È per un benvenuto con dei passi da fare; di serie (`OnShow`) resta com'era. La scrittura alla
+  chiusura arriva anche se chi tiene lo stato esce di scena subito dopo.
 - **La ricreazione a foglio aperto** (una rotazione, il tema scuro, la finestra divisa) non lo fa sparire (R4): lo stato
   ricorda nel `Bundle` che il foglio era in scena, e lo rimette in scena. Prima la decisione nuova trovava la versione
   già vista e il foglio non tornava più. Chiuso, resta chiuso anche dopo una ricreazione. Con più passi resta anche al
@@ -182,6 +197,9 @@ d'avvio di Android non si tocca.
   `suppressed = initialAddress != null`.
 - `Modifier.fluidPermissionSource` va **in testa** ai modificatori del tasto (prima di fondo e contenuto): mentre la
   spiegazione è in scena il tasto non si disegna.
+- Un passo da fare (`canContinue`) tiene il foglio: se può essere **impossibile** (un telefono aziendale che non lascia
+  attivare tastiere di altri), la pagina deve dare lei un'uscita, o il passo non va messo come obbligatorio. Il back non
+  chiude il foglio, e l'utente esce solo lasciando l'app.
 - Le prove con uno sfondo vivo usano `mainClock.autoAdvance = false`: il tempo non finisce mai.
 
 ## Dove guardare

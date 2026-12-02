@@ -51,10 +51,24 @@
       (firmata con pampa.jks) la raggiunga: la protegge il cancello della firma dell'engine (stessa firma, o l'elenco di
       sviluppo `AiAssistPolicy.devSigners`, che vale solo qui). Nessun'altra app passa.
     -->
+    <!--
+      F8.65 (K-06 della Fluid Keyboard) · Parla anche il 5 (le chat di testo, `history`) con la dettatura, e accetta
+      dev.pampa.keyboard.debug firmata con pampa.jks (lo stesso cancello). Una PampAI vera non e' toccata: questo e' un
+      altro pacchetto (dev.antigravity.fluidglass.debug), coi suoi dati.
+    -->
     <provider android:name="dev.antigravity.fluidengine.sample.novita.F9p1FakePampaiHost"
         android:authorities="${applicationId}.ai.assist" android:exported="true" android:process=":pampai">
-      <meta-data android:name="dev.antigravity.fluidengine.ai.ASSIST_HOST" android:value="4" />
+      <meta-data android:name="dev.antigravity.fluidengine.ai.ASSIST_HOST" android:value="5" />
     </provider>
+    <!--
+      F8.65 · I comandi di scena del PampAI finto per le prove della tastiera (un PampAI vecchio, il sì negato, la morte a
+      meta', le risposte lente, l'attesa dell'annullamento, il riavvio, lo stato). Nel processo del PampAI finto. DUMP lo ha
+      la shell di adb, non le altre app.
+    -->
+    <receiver android:name="dev.antigravity.fluidengine.sample.novita.F8p65PampaiControl"
+        android:exported="true" android:process=":pampai" android:permission="android.permission.DUMP">
+      <intent-filter><action android:name="dev.antigravity.fluidengine.sample.PAMPAI_FINTO" /></intent-filter>
+    </receiver>
     <!-- F9.13 · La galleria manda anche file ad Aria (fa la parte di Pampa Archive): il provider degli indirizzi usa e getta. -->
     <provider android:name="dev.antigravity.fluidengine.ai.bridge.assist.AiAssistAttachmentProvider"
         android:authorities="${applicationId}.ai.attach" android:exported="false" android:grantUriPermissions="true" />

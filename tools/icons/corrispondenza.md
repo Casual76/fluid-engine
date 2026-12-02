@@ -3,8 +3,8 @@
 Generato da `tools/icons/gen_fluid_icons.py`: non modificare a mano. Stesse righe, in forma da script, in
 `corrispondenza.csv` (`origine;nome;symbols;fluid;nota`).
 
-Il set ha **179 icone** al tratto e **31** varianti piene. Delle icone Material del
-censimento (`censimento-app.txt`) **187 su 361** hanno un equivalente nel set (1705 usi su 2117); **174** restano fuori (412 usi). Per ognuna
+Il set ha **184 icone** al tratto e **36** varianti piene. Delle icone Material del
+censimento (`censimento-app.txt`) **189 su 361** hanno un equivalente nel set (1707 usi su 2117); **172** restano fuori (410 usi). Per ognuna
 c'e' il nome di Material Symbols: per portarla nel set basta la riga nell'elenco.
 
 **Come si migra.** `Icons.Rounded.X` (o `Icons.AutoMirrored.Rounded.X`, `Icons.Outlined.X`) diventa
@@ -183,6 +183,7 @@ piena.
 | `WbCloudy` | 2 | `FluidIcons.Cloud` |  |
 | `ArrowDownward` | 1 | `FluidIcons.ArrowDownward` |  |
 | `Backpack` | 1 | `FluidIcons.Backpack` | piena (tab bar): FluidIcons.Filled.Backpack |
+| `Backspace` | 1 | `FluidIcons.Backspace` | piena (tab bar): FluidIcons.Filled.Backspace; si gira da sola da destra a sinistra |
 | `CheckBox` | 1 | `FluidIcons.CheckBox` |  |
 | `CheckBoxOutlineBlank` | 1 | `FluidIcons.CheckBoxOutlineBlank` |  |
 | `CloudQueue` | 1 | `FluidIcons.Cloud` |  |
@@ -197,6 +198,7 @@ piena.
 | `FormatListBulleted` | 1 | `FluidIcons.FormatListBulleted` | si gira da sola da destra a sinistra |
 | `FormatListNumbered` | 1 | `FluidIcons.FormatListNumbered` |  |
 | `FormatQuote` | 1 | `FluidIcons.FormatQuote` |  |
+| `Keyboard` | 1 | `FluidIcons.Keyboard` | piena (tab bar): FluidIcons.Filled.Keyboard |
 | `Label` | 1 | `FluidIcons.Label` | si gira da sola da destra a sinistra |
 | `Leaderboard` | 1 | `FluidIcons.Leaderboard` | piena (tab bar): FluidIcons.Filled.Leaderboard |
 | `NavigateBefore` | 1 | `FluidIcons.ChevronLeft` | si gira da sola da destra a sinistra |
@@ -309,7 +311,6 @@ due app o almeno dieci volte, e quelle delle tab bar. Qui sotto il resto, con il
 | `Article` | 1 | universal_converter | `article` |
 | `AspectRatio` | 1 | Pampa widgets | `aspect_ratio` |
 | `AutoFixHigh` | 1 | classeviva-expressive | `auto_fix_high` |
-| `Backspace` | 1 | Codex | `backspace` |
 | `Badge` | 1 | MyCloud-Gallery-2 | `badge` |
 | `Battery5Bar` | 1 | MyCloud-Gallery-2 | `battery_5_bar` |
 | `Biotech` | 1 | Pampa notes | `biotech` |
@@ -344,7 +345,6 @@ due app o almeno dieci volte, e quelle delle tab bar. Qui sotto il resto, con il
 | `HideImage` | 1 | universal_converter | `hide_image` |
 | `HighQuality` | 1 | MyCloud-Gallery-2 | `high_quality` |
 | `HistoryToggleOff` | 1 | MyCloud-Gallery-2 | `history_toggle_off` |
-| `Keyboard` | 1 | MyCloud-Gallery-2 | `keyboard` |
 | `Landscape` | 1 | Fluid-transit | `landscape` |
 | `ListAlt` | 1 | Pampa notes | `list_alt` |
 | `LocationCity` | 1 | Fluid-transit | `location_city` |

@@ -14,6 +14,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.rememberAndroidFluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import androidx.compose.runtime.CompositionLocalProvider
@@ -216,6 +217,21 @@ fun FluidTheme(
    * scala del sistema da sole, quindi si ferma solo la parte che l'engine misura col suo orologio.
    */
   followSystemAnimationScale: Boolean = true,
+  /**
+   * L'aptica già creata da chi ospita il tema (F8.69, K-07.9). Di serie `null`: il tema crea il suo motore, uno per tema,
+   * dietro `settings.hapticsEnabled` e `settings.hapticsStrength`, **come sempre**.
+   *
+   * Un servizio o una tastiera (`InputMethodService`) crea il suo motore una volta, con `fluidHapticsFor(context, …)`,
+   * per suonare i tasti. Se il tema ne creasse un altro, nella stessa finestra ce ne sarebbero due, e le reti dell'engine
+   * (i 70 ms che fanno di due eventi di un controllo uno solo, i 40 ms dei tick, il passo di 50 ms del Cancella tenuto,
+   * il tetto della grana) non si parlerebbero: lo stesso istante, detto dal tasto e da un controllo, suonerebbe due
+   * volte. Passato qui, il motore **è** quello che i componenti leggono da [LocalFluidHaptics]: le reti sono le stesse.
+   *
+   * Il motore passato porta con sé l'interruttore e la forza (i due lambda di `fluidHapticsFor`, letti a ogni evento):
+   * `settings.hapticsEnabled` e `settings.hapticsStrength` **non** si applicano a lui. Si passa lo stesso motore a ogni
+   * tema della finestra; un tema che non lo riceve ne crea uno suo, come prima.
+   */
+  haptics: FluidHaptics? = null,
   content: @Composable () -> Unit,
 ) {
   ObserveGlassWindow(activityToo = true)
@@ -261,14 +277,15 @@ fun FluidTheme(
   val statusBar = if (systemBars) remember { FluidStatusBarSide() } else LocalFluidStatusBarSide.current
   if (systemBars && statusBar != null) SystemBarsAppearance(isDark, statusBar, colors.background)
 
-  // L'aptica del design system (1.19.0): un solo motore per tema, dietro l'interruttore condiviso.
-  val haptics = rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled, strength = settings.hapticsStrength)
+  // L'aptica del design system (1.19.0): un solo motore per tema, dietro l'interruttore condiviso. Se chi ospita il tema ne
+  // ha già uno (F8.69, una tastiera), è quello: nella finestra c'è un motore solo, con le sue reti.
+  val themeHaptics = haptics ?: rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled, strength = settings.hapticsStrength)
   val motionPolicy = LocalFluidMotionPolicy.current
   val systemMotion = rememberFluidMotionPolicy()
   val systemContrast = rememberFluidSystemContrast()
   CompositionLocalProvider(
     LocalGlassHostView provides LocalView.current,
-    LocalFluidHaptics provides haptics,
+    LocalFluidHaptics provides themeHaptics,
     // Il lato lo sa il tema, quindi il vetro non deve indovinarlo dalla luminanza di `surface`.
     // Vedi LocalFluidSurfaceSide: un'app che mette una pellicola traslucida in `surface` non e'
     // leggibile in quel modo, e questa e' la strada per cui non deve accorgersene.

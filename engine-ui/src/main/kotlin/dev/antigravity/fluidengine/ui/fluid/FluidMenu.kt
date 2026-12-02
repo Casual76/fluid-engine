@@ -923,7 +923,86 @@ internal data class FluidMenuStructureMetrics(
   val tileHeightPx: Float,
   val paddingPx: Float,
   val sectionGapPx: Float,
+  /**
+   * F8.71 (M-80): quanto si alza una riga per ogni riga di testo in piu' dell'etichetta e del sottotitolo, quando vanno
+   * a capo ([FluidMenuTextLines]). Zero: le celle di prima, che non vanno a capo.
+   */
+  val labelLinePx: Float = 0f,
+  val subtitleLinePx: Float = 0f,
 )
+
+/**
+ * F8.71 (M-80): quante righe di testo prende ogni cella alla larghezza del suo pannello, l'etichetta e il sottotitolo
+ * (1 se ci stanno su una riga; per una tessera, un'intestazione senza sottotitolo o una voce senza sottotitolo il
+ * secondo vale 1). Le misura [FluidMenuTextWrap]; [fluidMenuStructure] alza la riga di quel tanto e la riga le disegna
+ * con lo stesso massimo, cosi' il testo non esce mai dalla cella.
+ */
+internal class FluidMenuTextLines(val label: IntArray, val subtitle: IntArray) {
+  /** Tutte le celle su una riga: le celle di sempre. */
+  val single: Boolean get() = label.all { it <= 1 } && subtitle.all { it <= 1 }
+}
+
+/**
+ * F8.71 (M-80): fin quante righe vanno l'etichetta e il sottotitolo di una voce di menu. Come iOS: al testo di serie
+ * l'etichetta resta su una riga (una voce e' una riga, e il pannello si allarga fino al suo tetto prima di tagliare) e il
+ * sottotitolo, che e' una frase, va a capo una volta; col testo grande ([FluidMenuLargeTextScale] e oltre) vanno a capo
+ * tutti e due, fino a tre righe. Oltre, i puntini (TalkBack legge comunque il testo intero).
+ */
+@Immutable
+internal data class FluidMenuWrapLimits(val label: Int, val subtitle: Int)
+
+/** Le righe di [FluidMenuWrapLimits] alla scala del testo [fontScale] del telefono. Pura. */
+internal fun fluidMenuWrapLimits(fontScale: Float): FluidMenuWrapLimits =
+  if (fontScale >= FluidMenuLargeTextScale) FluidMenuWrapLimits(label = 3, subtitle = 3) else FluidMenuWrapLimits(label = 1, subtitle = 2)
+
+/** Da questa scala del testo in su le voci del menu vanno a capo anche nell'etichetta (F8.71, M-80): 130%. */
+internal const val FluidMenuLargeTextScale = 1.3f
+
+/**
+ * F8.71 (M-80): quanto resta al testo di una riga larga [rowWidthPx] (la riga e' larga quanto il pannello): i 16 dp per
+ * lato e, per ogni segno che la riga disegna (il segno a inizio riga se il livello ne ha la colonna, l'icona, la spunta,
+ * il gallone), i suoi 22 dp e i 12 dp di distanza. Le stesse colonne, nello stesso ordine, di `FluidGlassMenuRow`. Pura.
+ */
+internal fun fluidMenuTextWidthPx(entry: FluidMenuEntry, leadingColumn: Boolean, rowWidthPx: Int, sidePx: Int, columnPx: Int): Int {
+  val header = entry.kind == FluidMenuCellKind.Header
+  var columns = 0
+  if (leadingColumn) columns++
+  if (entry.action.icon != null) columns++
+  if (entry.action.selected && !header) columns++
+  if (entry.opensSubmenu || header) columns++
+  return (rowWidthPx - sidePx * 2 - columns * columnPx).coerceAtLeast(1)
+}
+
+/**
+ * F8.71 (M-80): le righe del testo di ogni cella di un livello alla larghezza del suo pannello ([lines]), con [measure]
+ * (testo, intestazione in grassetto, sottotitolo, larghezza in px, righe al massimo → righe usate). Lo fa una volta per
+ * livello, quando il pannello sa la sua larghezza: l'altezza delle righe segue, e la riga disegna lo stesso massimo.
+ */
+internal class FluidMenuTextWrap(
+  val limits: FluidMenuWrapLimits,
+  private val sidePx: Int,
+  private val columnPx: Int,
+  private val measure: (text: String, header: Boolean, subtitle: Boolean, widthPx: Int, maxLines: Int) -> Int,
+) {
+  fun lines(entries: List<FluidMenuEntry>, panelWidthPx: Float): FluidMenuTextLines {
+    val leading = fluidMenuHasLeadingColumn(entries)
+    val rowWidth = panelWidthPx.toInt()
+    val label = IntArray(entries.size) { 1 }
+    val subtitle = IntArray(entries.size) { 1 }
+    for (i in entries.indices) {
+      val e = entries[i]
+      if (e.kind == FluidMenuCellKind.Tile) continue
+      val header = e.kind == FluidMenuCellKind.Header
+      val width = fluidMenuTextWidthPx(e, leading, rowWidth, sidePx, columnPx)
+      if (limits.label > 1) label[i] = measure(e.action.label, header, false, width, limits.label).coerceIn(1, limits.label)
+      val sub = e.action.subtitle
+      if (!header && sub != null && limits.subtitle > 1) {
+        subtitle[i] = measure(sub, false, true, width, limits.subtitle).coerceIn(1, limits.subtitle)
+      }
+    }
+    return FluidMenuTextLines(label, subtitle)
+  }
+}
 
 /**
  * Dove stanno le celle dentro il pannello (coordinate del pannello): per ogni cella il bordo alto, l'altezza, la
@@ -943,6 +1022,10 @@ internal class FluidMenuStructure(
   val height: Float,
   val sectionBands: FloatArray,
   val sectionGapPx: Float,
+  /** F8.71 (M-80): le righe di testo dell'etichetta di ogni cella (1 di serie: le celle che non vanno a capo). */
+  val labelLines: IntArray = IntArray(entries.size) { 1 },
+  /** F8.71 (M-80): le righe di testo del sottotitolo di ogni cella. */
+  val subtitleLines: IntArray = IntArray(entries.size) { 1 },
 ) {
   val size: Int get() = entries.size
 
@@ -974,9 +1057,22 @@ internal class FluidMenuStructure(
   )
 }
 
-/** [FluidMenuStructure] per [entries] con le misure di [m]. */
-internal fun fluidMenuStructure(entries: List<FluidMenuEntry>, m: FluidMenuStructureMetrics): FluidMenuStructure {
+/**
+ * [FluidMenuStructure] per [entries] con le misure di [m]. F8.71 (M-80): con [lines] una riga il cui testo va a capo si
+ * alza di [FluidMenuStructureMetrics.labelLinePx] per ogni riga in piu' dell'etichetta e di
+ * [FluidMenuStructureMetrics.subtitleLinePx] per ogni riga in piu' del sottotitolo; una riga che sta su una riga ha
+ * l'altezza di sempre, al bit. Le tessere non vanno a capo.
+ */
+internal fun fluidMenuStructure(
+  entries: List<FluidMenuEntry>,
+  m: FluidMenuStructureMetrics,
+  lines: FluidMenuTextLines? = null,
+): FluidMenuStructure {
   val n = entries.size
+  val labelLines = IntArray(n) { i -> if (entries[i].kind == FluidMenuCellKind.Tile) 1 else (lines?.label?.getOrNull(i) ?: 1).coerceAtLeast(1) }
+  val subtitleLines = IntArray(n) { i ->
+    if (entries[i].kind == FluidMenuCellKind.Row && entries[i].action.subtitle != null) (lines?.subtitle?.getOrNull(i) ?: 1).coerceAtLeast(1) else 1
+  }
   val tops = FloatArray(n)
   val heights = FloatArray(n)
   val columns = IntArray(n)
@@ -1002,7 +1098,10 @@ internal fun fluidMenuStructure(entries: List<FluidMenuEntry>, m: FluidMenuStruc
       y += m.tileHeightPx
       i = j
     } else {
-      val h = if (e.kind == FluidMenuCellKind.Row && e.action.subtitle != null) m.subtitleRowHeightPx else m.rowHeightPx
+      val base = if (e.kind == FluidMenuCellKind.Row && e.action.subtitle != null) m.subtitleRowHeightPx else m.rowHeightPx
+      // F8.71 (M-80): le righe in piu' del testo che va a capo; senza, `base` com'era.
+      val more = (labelLines[i] - 1) * m.labelLinePx + (subtitleLines[i] - 1) * m.subtitleLinePx
+      val h = if (more > 0f) base + more else base
       tops[i] = y
       heights[i] = h
       counts[i] = 1
@@ -1010,7 +1109,9 @@ internal fun fluidMenuStructure(entries: List<FluidMenuEntry>, m: FluidMenuStruc
       i++
     }
   }
-  return FluidMenuStructure(entries, tops, heights, columns, counts, y + m.paddingPx, bands.toFloatArray(), m.sectionGapPx)
+  return FluidMenuStructure(
+    entries, tops, heights, columns, counts, y + m.paddingPx, bands.toFloatArray(), m.sectionGapPx, labelLines, subtitleLines,
+  )
 }
 
 /**

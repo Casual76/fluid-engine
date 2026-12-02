@@ -28,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
@@ -633,6 +634,9 @@ private fun FluidMenuCells(
         interactive = interactive,
         hidden = hidden,
         leadingColumn = leadingColumn,
+        // F8.71 (M-80): le righe misurate per la cella, le stesse da cui viene la sua altezza.
+        labelLines = cells.labelLines.getOrElse(index) { 1 },
+        subtitleLines = cells.subtitleLines.getOrElse(index) { 1 },
       )
     }
   }
@@ -812,6 +816,12 @@ private fun FluidGlassMenuRow(
   hidden: Boolean = false,
   /** F8.40 (M-06): la colonna del segno a inizio riga, anche vuota se una sorella ce l'ha. */
   leadingColumn: Boolean = false,
+  /**
+   * F8.71 (M-80): fin quante righe vanno etichetta e sottotitolo, quelle che la struttura ha misurato alla larghezza del
+   * pannello (e da cui viene l'altezza della cella). 1: la riga di sempre, coi puntini.
+   */
+  labelLines: Int = 1,
+  subtitleLines: Int = 1,
 ) {
   val base = if (action.destructive && !header) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
   // F7.30: parcheggiato, il testo resta misurato ma senza semantica (vedi `FluidMenuCells`).
@@ -867,6 +877,14 @@ private fun FluidGlassMenuRow(
               .size(FluidMenuLeadingDot)
               .background(lead.color.copy(alpha = lead.color.alpha * dim), CircleShape),
           )
+          // F8.71 (M-81): l'avatar alla misura della colonna, muto (lo nomina l'etichetta); spento, si attenua con la voce.
+          is FluidContextLeading.Avatar -> FluidAvatar(
+            name = lead.name,
+            key = lead.key,
+            color = lead.color,
+            size = FluidMenuRowGlyph,
+            modifier = if (dim < 1f) Modifier.alpha(dim) else Modifier,
+          )
           null -> Unit
         }
       }
@@ -876,19 +894,26 @@ private fun FluidGlassMenuRow(
         text = action.label,
         style = labelStyle,
         color = tone,
-        maxLines = 1,
+        maxLines = labelLines.coerceAtLeast(1),
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f).then(mute),
       )
     } else {
       // Il sottotitolo e' un'informazione in piu', non una seconda voce: piu' piccolo e meno contrastato.
       Column(modifier = Modifier.weight(1f)) {
-        Text(text = action.label, style = labelStyle, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = mute)
+        Text(
+          text = action.label,
+          style = labelStyle,
+          color = tone,
+          maxLines = labelLines.coerceAtLeast(1),
+          overflow = TextOverflow.Ellipsis,
+          modifier = mute,
+        )
         Text(
           text = subtitle,
           style = MaterialTheme.typography.bodyMedium,
           color = tone.copy(alpha = tone.alpha * FluidMenuSubtitleAlpha),
-          maxLines = 1,
+          maxLines = subtitleLines.coerceAtLeast(1),
           overflow = TextOverflow.Ellipsis,
           modifier = mute,
         )

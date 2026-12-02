@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Un'app senza schermate: basta per fondere i manifest dei moduli dell'engine e guardare cosa resta. -->
+  <application android:label="Prova app leggera" android:allowBackup="false" />
+</manifest>

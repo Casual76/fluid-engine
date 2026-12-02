@@ -1514,10 +1514,13 @@ private fun SharedTransitionScope.InlineBar(
             )
     ) {
         if (inlineTab != null) {
+            val shown = tabs.firstOrNull { it.key == preview } ?: inlineTab
             WithTabBarPlane(LocalTabBarField.current?.group) {
                 InlineTab(
-                    inlineTab = tabs.firstOrNull { it.key == preview } ?: inlineTab,
+                    inlineTab = shown,
                     selected = (preview ?: inlineTab.key) == selectedTabKey,
+                    // F8.73 (M-86): il pallino di un segno che chiede di vedersi anche ripiegato.
+                    foldedBadge = fluidFoldedTabBadge(shown.key, tabs.map { it.key to it.badge }),
                     onInlineTabClick = onInlineTabClick,
                     shapes = shapes,
                     sizes = sizes,
@@ -2186,6 +2189,7 @@ private fun Modifier.accessoryBand(
 private fun SharedTransitionScope.InlineTab(
     inlineTab: FluidFloatingTabBarTab,
     selected: Boolean,
+    foldedBadge: Pair<Any, FluidTabBadge>?,
     onInlineTabClick: () -> Unit,
     shapes: FluidFloatingTabBarShapes,
     sizes: FluidFloatingTabBarSizes,
@@ -2204,6 +2208,9 @@ private fun SharedTransitionScope.InlineTab(
     val glow = remember(glowScope, onDark, onGlass) {
         GlassTouchHighlight(animationScope = glowScope, onDarkSurface = onDark, onGlass = onGlass)
     }
+    // F8.73 (M-86): la frase del segno che la scheda ripiegata porta (vedi `FluidTabBadge.showsWhenFolded`).
+    val labels = LocalFluidLabels.current
+    val badgePhrase = foldedBadge?.let { (owner, badge) -> fluidFoldedTabBadgePhrase(inlineTab.key, owner, badge, labels) }
 
     Box(
         // Centred, and it only started to matter when the folded pill grew. While this box was
@@ -2228,7 +2235,10 @@ private fun SharedTransitionScope.InlineTab(
                 }
             )
             // F8.48 (M-61, Pampa Mail): la scheda ripiegata dice se e' quella scelta, come le schede della pillola aperta.
-            .semantics { this.selected = selected }
+            .semantics {
+                this.selected = selected
+                if (badgePhrase != null) stateDescription = badgePhrase
+            }
             .padding(sizes.tabInlineContentPadding)
     ) {
         // F8.48 (M-61): ripiegata la scheda mostra solo l'icona, e l'icona di una scheda e' muta (il nome e' il titolo):
@@ -2239,17 +2249,22 @@ private fun SharedTransitionScope.InlineTab(
         }
         Tab(
             icon = {
-                Box(
-                    Modifier.sharedElement(
-                        sharedContentState = rememberSharedContentState("tab#${inlineTab.key}-icon"),
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        zIndexInOverlay = 1f
-                    )
-                ) {
-                    val field = LocalTabBarField.current
-                    if (field != null && selected) CompositionLocalProvider(LocalContentColor provides field.accent) { inlineTab.icon() }
-                    else inlineTab.icon()
+                val glyph: @Composable () -> Unit = {
+                    Box(
+                        Modifier.sharedElement(
+                            sharedContentState = rememberSharedContentState("tab#${inlineTab.key}-icon"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            zIndexInOverlay = 1f
+                        )
+                    ) {
+                        val field = LocalTabBarField.current
+                        if (field != null && selected) CompositionLocalProvider(LocalContentColor provides field.accent) { inlineTab.icon() }
+                        else inlineTab.icon()
+                    }
                 }
+                // F8.73 (M-86): il pallino sull'icona della scheda ripiegata, nello stesso angolo del segno a barra
+                // aperta (`FluidTabBadgeAnchor`). La pillola ripiegata e' tonda e larga 48 dp: il pallino ci sta dentro.
+                if (foldedBadge == null) glyph() else FluidTabBadgeAnchor(fluidFoldedTabDot(foldedBadge.second), content = glyph)
             },
             title = { inlineTab.title() },
             isInline = true
@@ -2624,6 +2639,7 @@ private fun SharedTransitionScope.SearchExpandedBar(
                     InlineTab(
                         inlineTab = inlineTab,
                         selected = inlineTab.key == selectedTabKey,
+                        foldedBadge = null,
                         // Already expanded — a tap here should just navigate
                         // (inlineTab.onClick, fired inside InlineTab itself), not
                         // trigger the inline scroll-connection's expand().
@@ -3289,6 +3305,14 @@ private fun SharedTransitionScope.ExpandedTabs(
                             // condiviso o stessa entrata), ma non si attenua con lei. Al 60% non
                             // reggerebbe piu' il suo contrasto, e su una zona che non e' quella in cui
                             // si e' — il caso per cui esiste — sarebbe il segno meno leggibile.
+                            // F8.73 (M-85, Pampa Mail): l'entrata della scheda non scelta e' uno strato (alfa e
+                            // sfocatura, anche a riposo) e ritagliava ai suoi limiti: posato attorno all'ancora,
+                            // grande quanto l'icona, del pallino che sporge restava un quarto. Lo stesso strato va
+                            // ora sull'icona e sul segno, ognuno nei suoi limiti; la scheda scelta resta com'era.
+                            val enter = if (tab.key == selectedTabKey) Modifier else Modifier.animateEnterExitTab(
+                                sharedTransitionScope = this@ExpandedTabs,
+                                animatedVisibilityScope = animatedVisibilityScope
+                            )
                             Box(
                                 modifier = if (tab.key == selectedTabKey) {
                                     Modifier.sharedElement(
@@ -3297,15 +3321,12 @@ private fun SharedTransitionScope.ExpandedTabs(
                                         zIndexInOverlay = 1f
                                     )
                                 } else {
-                                    Modifier.animateEnterExitTab(
-                                        sharedTransitionScope = this@ExpandedTabs,
-                                        animatedVisibilityScope = animatedVisibilityScope
-                                    )
+                                    Modifier
                                 }
                             ) {
-                                FluidTabBadgeAnchor(badge) {
+                                FluidTabBadgeAnchor(badge, markModifier = enter) {
                                     Box(
-                                        Modifier.recordTabCenter(field, tab.key).graphicsLayer {
+                                        enter.recordTabCenter(field, tab.key).graphicsLayer {
                                             alpha = if (tab.key == selectedTabKey) 1f else FluidTabUnselectedIconAlpha
                                         }
                                     ) {

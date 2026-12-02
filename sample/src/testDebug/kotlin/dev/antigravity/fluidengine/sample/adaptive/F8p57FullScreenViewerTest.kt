@@ -83,9 +83,10 @@ import org.robolectric.annotation.GraphicsMode
  * miniatura, la colonna si chiude a visore fermo, e tutto torna al primo fotogramma dell'uscita. TalkBack non la trova
  * mentre è nascosta.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1280dp-h768dp-mdpi")
+@Config(sdk = [35], qualifiers = "it-w1280dp-h768dp-mdpi")
 class F8p57FullScreenViewerTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 

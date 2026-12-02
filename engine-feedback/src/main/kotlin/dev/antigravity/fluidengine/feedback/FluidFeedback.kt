@@ -4,9 +4,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.runtime.Immutable
-import dev.antigravity.fluidengine.diagnostics.FluidDiagnostics
-import dev.antigravity.fluidengine.diagnostics.FluidDiagnosticsKind
-import dev.antigravity.fluidengine.diagnostics.FluidLog
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
@@ -122,14 +119,17 @@ class FluidFeedbackInfo(
   companion object {
     /**
      * Raccoglie le informazioni adesso. Legge la coda della diagnostica (se c'è): da un filo in sottofondo. Il registro
-     * esce già coi dati personali tolti ([FluidLog.export]); i crash portano solo il tipo e il primo passaggio del
+     * esce già coi dati personali tolti (`FluidLog.export`); i crash portano solo il tipo e il primo passaggio del
      * codice dell'app.
+     *
+     * F8.69 · Senza `engine-diagnostics` nel build dell'app ([FluidFeedbackModules.hasDiagnostics] falso) non ci sono né la
+     * coda né il registro: `crashes` e `log` restano vuoti, e [diagnostics] può essere solo `null`.
      */
     fun collect(
       context: Context,
       config: FluidFeedbackConfig,
       lab: FluidLab? = null,
-      diagnostics: FluidDiagnostics? = FluidDiagnostics.get(),
+      diagnostics: FluidFeedbackDiagnostics? = feedbackDefaultDiagnostics(),
       now: Long = System.currentTimeMillis(),
       locale: Locale = Locale.getDefault(),
     ): FluidFeedbackInfo {
@@ -143,16 +143,7 @@ class FluidFeedbackInfo(
       // F8.53: il valore della riga «Aspetto» nella lingua delle parole di serie (quella delle risorse dell'app).
       val words = FluidLanguage.of(app)
       val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-      val crashes = diagnostics?.queue?.records().orEmpty()
-        .filter { it.kind == FluidDiagnosticsKind.Crash || it.kind == FluidDiagnosticsKind.Exit }
-        .takeLast(config.crashes.coerceAtLeast(0))
-        .map { record ->
-          val what = record.crash?.let { crash ->
-            val where = crash.frames.firstOrNull { f -> !f.startsWith("java.") && !f.startsWith("android.") && !f.startsWith("kotlin.") }
-            crash.type.substringAfterLast('.') + (where?.let { " · $it" } ?: "")
-          } ?: record.exit?.let { exit -> exit.reason + (exit.frames.firstOrNull()?.let { " · $it" } ?: "") } ?: record.kind.wire
-          "${format.format(Date(record.hourMillis))} · $what"
-        }
+      val crashes = feedbackCrashLines(diagnostics, config.crashes.coerceAtLeast(0), format)
       return FluidFeedbackInfo(
         appName = config.appName,
         appId = app.packageName,
@@ -169,7 +160,7 @@ class FluidFeedbackInfo(
           words.pick(" · testo ", " · text ") + "${Math.round(configuration.fontScale * 100)}%",
         experiments = lab?.enabledExperiments()?.map { it.title }.orEmpty(),
         crashes = crashes.map(FluidPrivacyScrubber::scrub),
-        log = FluidLog.export(config.logLines),
+        log = feedbackLogLines(config.logLines),
         createdAtMillis = now,
       )
     }

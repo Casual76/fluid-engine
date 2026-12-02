@@ -11,7 +11,9 @@
 
   <application>
     <!-- L'avviso dello Store quando cambia qualcosa (b\api.md par. 5.4). Esportato senza permesso: l'app non si fida
-         del contenuto e rilegge dal provider dello Store. -->
+         del contenuto e rilegge dal provider dello Store. F8.72 (K-09.4): un permesso zittirebbe lo Store installato,
+         che manda l'avviso senza; quindi al piu' una rilettura al secondo, qualunque sia il numero di avvisi, e da
+         Android 14 un mittente che dice di essere un altro e' ignorato (PampaAccountChangedReceiver). -->
     <receiver
       android:name="dev.antigravity.fluidengine.account.PampaAccountChangedReceiver"
       android:exported="true">

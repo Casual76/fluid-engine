@@ -532,6 +532,19 @@ Quando esce la 4.0.0, `engine-update.ps1 -AppRoot . -Version 4.0.0` aggancia l'a
 ramo (`4.0.0-dev` viene dopo ogni 3.x); uno che chiede la 4.0.0 sì, ed è giusto: un'anteprima viene prima della
 versione che prepara.
 
+**Un'app che non ha schermate sue o non vuole tutto (una tastiera, un servizio) — F8.69.** Cosa si chiede all'installazione e
+cosa si toglie, con le tre richieste della Fluid Keyboard (K-07.9, K-07.10, K-07.11):
+
+- `engine-install.ps1 -AppRoot . -Modules engine-foundation,engine-ui,engine-storage,engine-feedback`: l'elenco con le virgole
+  vale anche con `-File` (prima solo con `-Command`). `engine-feedback` **non porta più** `engine-diagnostics` (può mandare dati
+  in rete) né `engine-ink` (libreria nativa): si chiedono per nome se servono, e se non ci sono la segnalazione funziona lo
+  stesso (scheda `moduli/feedback.md`). Un'app che li ha già nel suo `settings.gradle` li ha ancora.
+- Nel manifest dell'app: due righe tolgono le `<queries>` di condivisione e di apertura file e il provider delle uscite di
+  `engine-ui`, che una tastiera non usa (scheda `componenti/condivisione.md`, «Un'app che non condivide»). Le app di oggi non
+  scrivono niente e restano com'erano.
+- Il motore dell'aptica è uno solo: `FluidTheme(settings, haptics = haptics)` prende il `fluidHapticsFor` dei tasti
+  (scheda `componenti/aptica.md`).
+
 ---
 
 ## Regole che valgono per ogni fase

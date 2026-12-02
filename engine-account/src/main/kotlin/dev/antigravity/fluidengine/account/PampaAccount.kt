@@ -164,26 +164,59 @@ object PampaAccount {
    */
   fun onWiped(context: Context, handler: suspend () -> Unit) = client(context).onWiped(handler)
 
-  internal fun onChanged(context: Context, what: List<String>, done: () -> Unit) {
-    val c = client(context)
+  /** F8.72 (K-09.4) · Gli avvisi del ricevitore verso lo Store: al più uno al secondo, nessuno perso. */
+  internal val notices = AccountNoticeGate()
+
+  /**
+   * Un avviso `CHANGED` arrivato al ricevitore. [senderPackage] è chi l'ha mandato, quando Android lo dice (14 e oltre, se
+   * il mittente lo condivide); `null` quando non si sa.
+   */
+  internal fun onChanged(context: Context, what: List<String>, senderPackage: String? = null, done: () -> Unit) {
+    val app = context.applicationContext
     scope.launch {
       try {
-        c.onChanged(what)
-        // F10.8 · L'icona subito, prima di chiudere l'avviso: un processo svegliato dall'avviso può morire appena dopo.
-        if (c.state.value !is AccountState.NoStore) {
-          val icons = PampaAppIcons.of(context.applicationContext)
-          if (icons.hasAliases) icons.request(PampaAppearance.layerOf(c.appearance.value).iconSet)
+        // F8.72 · Il controllo del mittente dove Android lo permette: chi dice di essere un altro, non lo Store, non conta.
+        if (senderPackage != null && !isStorePackage(app, senderPackage)) return@launch
+        // F8.72 · Il cliente si crea qui, fuori dal filo principale, e non più nel `onReceive`.
+        val c = client(app)
+        notices.deliver(what) { batch ->
+          c.onChanged(batch)
+          // F10.8 · L'icona subito, prima di chiudere l'avviso: un processo svegliato dall'avviso può morire appena dopo.
+          if (c.state.value !is AccountState.NoStore) {
+            val icons = PampaAppIcons.of(app)
+            if (icons.hasAliases) icons.request(PampaAppearance.layerOf(c.appearance.value).iconSet)
+          }
         }
       } finally {
         done()
       }
     }
   }
+
+  /**
+   * F8.72 · Un mittente di cui fidarsi: uno dei pacchetti dello Store da provare (M9) con la firma di quest'app (M1), o
+   * quest'app stessa (Android dice il mittente anche a chi si manda un avviso da sé).
+   */
+  internal fun isStorePackage(context: Context, packageName: String): Boolean {
+    if (packageName == context.packageName) return true
+    val cfg = config
+    val probe = StoreLocator.systemProbe(context)
+    val locator = StoreLocator(cfg, cfg.devBuild ?: StoreLocator.isDebuggable(context), probe)
+    return packageName in locator.candidates() && probe.sameSignature(packageName)
+  }
 }
 
 /**
  * L'avviso `dev.pampa.account.CHANGED` dello Store (`b\api.md` § 5.4). Esportato senza permesso di proposito: chiunque
- * può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider. Un avviso falso costa una lettura in più.
+ * può mandarlo, ma l'app non si fida del contenuto e rilegge dal provider.
+ *
+ * **F8.72 (K-09.4).** Un permesso sul ricevitore zittirebbe lo Store installato, che manda l'avviso senza permessi.
+ * Quindi l'avviso resta un suggerimento, e costa poco:
+ * - al più **una rilettura al secondo** dallo Store, qualunque sia il numero di avvisi ([AccountNoticeGate]); una raffica
+ *   diventa una rilettura subito e una alla fine del secondo, coi `what` di tutti;
+ * - da Android 14, se il mittente dice chi è (`BroadcastOptions.setShareIdentityEnabled`), un mittente che non è lo
+ *   Store (pacchetto e firma) è ignorato prima di toccare lo Store;
+ * - il cliente si crea fuori dal filo principale.
  */
 class PampaAccountChangedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -191,8 +224,10 @@ class PampaAccountChangedReceiver : BroadcastReceiver() {
     val what = intent.getStringArrayListExtra(AccountProtocol.EXTRA_WHAT)?.toList()
       ?: intent.getStringExtra(AccountProtocol.EXTRA_WHAT)?.split(',')
       ?: emptyList()
-    val pending = goAsync()
-    PampaAccount.onChanged(context, what) { pending.finish() }
+    val sender = if (Build.VERSION.SDK_INT >= 34) runCatching { sentFromPackage }.getOrNull() else null
+    // Null fuori da una consegna del sistema (una prova che chiama `onReceive` a mano).
+    val pending: PendingResult? = goAsync()
+    PampaAccount.onChanged(context, what, sender) { pending?.finish() }
   }
 }
 

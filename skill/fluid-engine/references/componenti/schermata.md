@@ -25,6 +25,7 @@ Ogni errore di layout di questa famiglia e' un'attribuzione sbagliata fra app, s
 | spazio | lo mette | come arriva ai contenuti |
 |---|---|---|
 | sopra: barra di stato + riga dei controlli (46 dp) | `FluidScreen` | `contentPadding(top = topBarHeight)`; `FluidScreenDefaults.topBarHeight()` se serve saperlo |
+| sopra: il velo sotto la riga (per un overlay in alto) | `FluidScreen` | `FluidScreenDefaults.topOverlayInset()` (F8.62): dove il velo finisce; un overlay in alto sta da lì in giù |
 | sotto: barra di sistema | `FluidScreen` | `WindowInsets.navigationBars` dentro `bottomContentPadding` |
 | sotto: la tab bar flottante | la **shell**, una volta | `ProvideFluidChrome(bottomInset = FluidFloatingTabBarDefaults.ContentInset)` → `LocalFluidBottomInset`, letto da ogni `FluidScreen` |
 | sotto: una banda sopra la barra, o una capsula | la shell | `FluidFloatingTabBarDefaults.contentInsetWithAccessory(h)` / `FluidFloatingCapsuleDefaults.contentInset(placement, h)` come `bottomInset` (sono insiemi **comprensivi della barra**, non da sommare a `ContentInset`) |
@@ -249,6 +250,11 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
 - *`overlay`*: chrome flottante che deve campionare la pagina **senza farne parte** (indici, scorrimento rapido,
   capsule, controlli contestuali). Riceve il backdrop del corpo. Il contenuto normale va in `content` e resta
   solido; un indice dentro `content` campionerebbe se stesso. Dentro l'overlay `LocalFluidPageBar` e' nullo.
+  **L'overlay sta sotto la barra e sotto il suo velo** (il bordo dello scorrimento che scende 61,6 dp sotto i tasti):
+  nell'host delle pagine (`FluidNavHost`, `FluidPageHost`) la barra si disegna sopra le pagine. Un pezzo in alto (la
+  `FluidJumpPill` «N nuove ↑») va da `FluidScreenDefaults.topOverlayInset()` in giù (F8.62, M-78 di Pampa Mail): dove
+  finisce il velo, con la barra di stato, la fascia della tab bar in alto, la riga dei tasti (anche con la ricerca nella
+  barra, col rail) e la coda del velo di quel materiale. Sopra quel bordo un overlay non si vede ma si tocca.
 - *Colore del contenuto*: la schermata provvede `LocalContentColor = onBackground`, barra compresa. Senza, fuori da una
   `Surface` il testo e' nero e su AMOLED il titolo grande e' nero su nero.
 - *Qualita' del vetro*: provvede `LocalFluidGlassQuality`; il vetro si assottiglia mentre la pagina corre e torna intero

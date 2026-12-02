@@ -311,6 +311,14 @@ Che cosa dichiara, e che cosa si vede:
 - **Il conteggio** («3 selezionati», da `FluidSelectionLabels`, con `english()` per l’inglese) sta al centro, senza vetro, al posto del titolo agganciato:
   quando cambia, la scritta si scambia sfocandosi; il titolo agganciato esce sfocato e torna alla fine. Per TalkBack è
   un'area viva della schermata, annunciata una volta per cambio.
+- **Il titolo grande resta** (F8.73, M-87 di Pampa Mail): il conteggio prende il posto del solo titolo agganciato, come un
+  elemento al centro della barra (`principal`, `titleView`) in iOS; il titolo grande sta sotto la barra, scorre con la
+  lista e svanisce passando sotto la barra senza trasformarsi in quello agganciato. Fino alla F8.73, sul telefono, il
+  titolo grande (che a riposo è la copia della barra trasformata sulla sua ancora) usciva col titolo agganciato e lasciava
+  vuota la sua fascia sopra la lista; ora lo disegna la sua copia nella lista dal fotogramma in cui il centro si occupa,
+  e al ritorno la copia della barra si rimette nello stesso fotogramma: le due stanno sullo stesso punto, niente si
+  muove. Agganciato, il titolo esce e torna sfocandosi come prima. Vale per ogni `Principal`, non solo per la
+  selezione. Sul tablet restava già, e con la ricerca nella barra in alto anche sul telefono.
 - **«Seleziona tutto»** a sinistra, al posto dell'indietro, se c'è `onSelectAll`: un tondo col simbolo dell'elenco spuntato
   che, con tutto scelto, si accende e dice «Deseleziona». È un tondo e non una scritta perché la barra ha tre gruppi e
   centra il conteggio (R5 B11): per esteso spingerebbe il conteggio in «Altro» su un telefono.

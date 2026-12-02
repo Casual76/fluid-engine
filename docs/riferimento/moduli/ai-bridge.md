@@ -42,6 +42,7 @@ Modello mentale: **il cliente decide e conferma, l'ospite esegue e si difende**.
 | essere PampAI col protocollo 5 | `AiAssistHost(…, texts = AiAssistTextChats(registro))`, e un esecutore che rispetta `AiAssistCall.history` e usa `AiAssistCall.prompt` |
 | **dettare** con Aria dalla tastiera (l'audio a registrazione finita, o il testo del riconoscitore), senza che resti niente in PampAI | `AiAssistClient.dictate(AiAssistDictationRequest(…))`, `observeDictation(opId)`, `dictationStatus(opId)`, `cancelDictation(opId)` (sezione «La dettatura») |
 | essere PampAI per la dettatura | `AiAssistHost(…, texts = …, dictation = AiAssistDictationHost(transcriber, reader, temps, receipts))` |
+| provare la tastiera (o un'app del 5) con un PampAI **fra due processi** prima di PampAI 4.0 | il PampAI finto della galleria di debug: `AiAssistClientConfig.galleryHost()` (sezione «Provare con il PampAI finto») |
 | un permesso `AI_TOOLS` | non esiste piu' (dalla 3.0.0): vedi sicurezza |
 
 ## Sicurezza e fiducia (la regola trasversale)
@@ -289,7 +290,7 @@ class PampaiAssistHost : AiAssistHostProvider() { override fun host() = graph().
 `AiAssistStatusLine(line, app, kind, icon, thought, title)`: `kind` è `AiStatusPhrases.KindThinking` o `KindTool` (null da un PampAI di prima), `thinking` lo dice in breve, `step()` lo dà come passo. Nell'app li disegna **`FluidAssistantReasoning`** di `engine-ai-ui` ([ai-ui-chat.md](ai-ui-chat.md)): la riga chiusa col passo in corso, al tocco la sequenza, a lavoro finito «Ci ho lavorato 8 s». Le ricevute (`receipt`) restano righe dell'esecutore, ripulite dalle chiavi. I riassunti veri dai servizi (Groq, Gemini) sono un pacchetto dopo la R4: il formato è già pronto a riceverli.
 
 **F9.1b: la prima volta, il tasto spento, «Dalle app»** (le scelte di Alessio del 26/11/2026).
-- **La prima volta che un'app usa PampAI, PampAI chiede.** Il registro ha due scelte per app (`AiAssistConsentState`: `NotAsked`, `Allowed`, `Denied`): `appConsent` e `pageConsent`. Con `appConsent` da chiedere la domanda riceve `consent_required` con `needs = [app]` (con la pagina `[app, page]`) e all'esecutore non arriva niente; `AiAssistStatus.appConsent` lo dice prima, e il tasto resta acceso. L'app apre `consentIntent(page = conPagina)`: **un foglio solo** (`AiAssistConsent.begin(caller, withPage)` → `Step.Ask(askApp, askPage)` con `question` e `choices`: «Consenti», «Senza la pagina», «Non consentire»; `answer(ask, choice)` → `Step.Decided(app, page)`; `resultIntent(decided)`; l'app legge `AiAssistConsent.resultOf` → `AiAssistConsentAnswer(app, page)`). **Il «no» si ricorda**: `not_authorized`, nessun foglio di nuovo (`begin` → `Decided` col no), si cambia da «App che usano PampAI» con `host.setAppConsent` (`setBlocked` resta come scorciatoia). A un'app rifiutata `assist_scope` risponde solo `{error}`.
+- **La prima volta che un'app usa PampAI, PampAI chiede.** Il registro ha due scelte per app (`AiAssistConsentState`: `NotAsked`, `Allowed`, `Denied`): `appConsent` e `pageConsent`. Con `appConsent` da chiedere la domanda riceve `consent_required` con `needs = [app]` (con la pagina `[app, page]`) e all'esecutore non arriva niente; `AiAssistStatus.appConsent` lo dice prima, e il tasto resta acceso. L'app apre `consentIntent(page = conPagina)`: **un foglio solo** (`AiAssistConsent.begin(caller, withPage)` → `Step.Ask(askApp, askPage)` con `question` e `choices`: «Consenti», «Senza la pagina», «Non consentire»; F8.70: nella lingua del processo, come le altre parole dell'engine, cioè «Allow», «Without the Page», «Don't Allow» su un telefono non italiano, e `question(lingua)` / `choices(lingua)` per una lingua data; `answer(ask, choice)` → `Step.Decided(app, page)`; `resultIntent(decided)`; l'app legge `AiAssistConsent.resultOf` → `AiAssistConsentAnswer(app, page)`). **Il «no» si ricorda**: `not_authorized`, nessun foglio di nuovo (`begin` → `Decided` col no), si cambia da «App che usano PampAI» con `host.setAppConsent` (`setBlocked` resta come scorciatoia). A un'app rifiutata `assist_scope` risponde solo `{error}`.
 - **Il tasto «Chiedi ad Aria» si vede spento, non sparisce**: `AiAssistEntry.of(status)` → `enabled`, `note`, `action`, `actionLabel`. `not_installed` → «Installa PampAI», `needs_update` → «Aggiorna PampAI», `not_ready` → «Apri PampAI» (`openIntent()`), `not_authorized` → **nessuna azione** (non si rivela niente di PampAI). `installIntent()` apre Pampa Store (`com.pampa.store`, in sviluppo prima `.debug`, con la firma dell'app) con `dev.pampa.account.OPEN`, sezione `app`, extra `app = dev.pampa.pampai` (lo Store lo impara col passaggio al 4.0; uno Store vecchio si apre sulla prima pagina); null senza lo Store, e l'app mostra `AiAssistTexts.installHint()`. Il modulo dichiara i `<queries>` dei due Store.
 - **La chat «Dalle app»** (F9.1c: le scelte 8 B e 9 B di Alessio): `AiAssistHost(history = …)` riceve un `AiAssistHistoryEntry` per ogni domanda finita (anche fermata o fallita; mai una rifiutata prima di partire): app, nome, ora (`wallClock`), compito e stile, **la domanda intera** (per riscrivere e riassumere **il testo di partenza intero**, e la sua lunghezza), **della pagina solo il titolo**, **la risposta intera**, le ricevute, l'esito. Niente righe o selezione della pagina, niente righe di stato, niente fornitore o modello; tutto passa dalla pulizia delle chiavi, anche il titolo della pagina (R3). **Le voci restano finche' l'utente non le toglie**, una per una o tutte (`InMemoryAiAssistHistory.remove`, `forget`): l'engine non ne cancella nessuna da solo. Il database e la pagina sono di PampAI.
 
@@ -659,6 +660,61 @@ TranscribeOptions(sttModel, call.language, prompt = call.hint))` di `engine-ai`)
 registri col testo; `countTokens` puo' contare coi gettoni veri. L'esecutore riceve la pulizia come una domanda
 `history = none` e da' al modello `AiAssistCall.prompt` cosi' com'e'.
 
+## Provare con il PampAI finto (F8.65, K-06)
+
+PampAI vera passera' all'engine 4.0 piu' avanti. Per provare la tastiera (o un'altra app che parla il 5) **fra due
+processi** c'e' gia' adesso il **PampAI finto della galleria di debug**: l'ospite vero (`AiAssistHost`) con un modello
+finto che risponde sempre le stesse cose, nel processo `:pampai` di `dev.antigravity.fluidglass.debug`. E' un altro
+pacchetto da PampAI (`dev.pampa.pampai`, `.debug`): si installa accanto senza toccarla e non ha dati in comune.
+
+**Cosa sa fare.** Il protocollo 5 con la dettatura (`ASSIST_HOST = 5`, `assist_history`, `assist_dictate`), la tabella
+con Fluid Keyboard (la `.debug` firmata con pampa.jks passa: e' un ospite di sviluppo, `AiAssistPolicy(devBuild = true)`),
+le chat di testo e `history none/full`, e risposte prevedibili (`F8p65Answers`):
+
+| richiesta | risposta |
+|---|---|
+| `proofread` (Correggi) | solo alcuni errori a parola intera («perche» → «perché», «un pò» → «un po'», «sopratutto»…); un testo giusto torna uguale |
+| `clarify` (Rendi più chiaro) | Correggi, poi via «cioè», «praticamente», «diciamo», «insomma», «tipo» e gli spazi doppi |
+| `custom` (Riscrivi) | «maiuscolo» e «minuscolo» si fanno; ogni altra istruzione finisce in fondo fra quadre |
+| `translate` (Traduci) | `[en-GB] ` davanti al testo; la lingua di partenza, se manca, «it» o «en» (`textLang`) |
+| `answer` con `none` | «Aria finta: hai chiesto «…».» |
+| `answer` con `full` | «Aria finta, risposta N in questa chat: …», con la domanda di prima; il testo del campo solo contato, mai salvato |
+| `dictate` (audio WAV) | il grezzo «ehm allora questa è una dettatura di prova di N secondi» (+ «con» le prime due parole del vocabolario), poi il ripulito per stile (`clean`, `chat`, `email`, `notes`, `custom`) |
+| `dictate` (solo testo) | il testo mandato come grezzo, ripulito allo stesso modo |
+
+**Le simulazioni.** Dal suo pannello (impostazioni del PampAI finto › «Prove della Fluid Keyboard») o coi comandi di
+scena (`F8p65PampaiControl`, esportato **solo con `android.permission.DUMP`**: la shell di adb lo ha, le altre app no):
+
+```
+adb shell am broadcast -a dev.antigravity.fluidengine.sample.PAMPAI_FINTO \
+  -n dev.antigravity.fluidglass.debug/dev.antigravity.fluidengine.sample.novita.F8p65PampaiControl --es cmd <comando> …
+```
+
+| `cmd` | parametri | cosa fa |
+|---|---|---|
+| `old` | `--ez on true/false` | PampAI vecchio (protocollo 4): la tastiera riceve `needs_update` («Aggiorna PampAI») e non manda niente |
+| `consent` | `--es state yes/no/ask` (`--es app`, di serie la `.debug`) | il sì della tastiera dato, negato, da chiedere |
+| `refuse` | `--ez on` | il foglio del sì risponde da solo «Non consentire» |
+| `slow` | `--ei ms 20000` | ogni passo aspetta prima di rispondere (70 000: oltre il minuto della trascrizione) |
+| `hold` | `--ez on` | ogni passo aspetta l'annullamento |
+| `die` | `--es at ask/transcribe/clean/off` | il processo muore la prossima volta in quel passo (una volta sola) |
+| `restart` | — | il processo muore adesso; riparte alla prossima chiamata, le ricevute delle dettature restano |
+| `voice` | `--ez on false` | il servizio della voce spento: l'audio riceve `not_ready`, il solo testo va |
+| `state` | — | la riga con le simulazioni e cosa ha salvato; il JSON intero in `files/f8p65/stato.json` |
+| `clear`, `reset` | — | svuota «Dalle app», le chat, le ricevute della tastiera e il diario; spegne le simulazioni |
+
+**Cosa ha salvato.** Il pannello e `state` mostrano le voci in «Dalle app», le chat di «Chiedi ad Aria» con le domande e
+le risposte salvate, le ricevute delle dettature (senza testo) e le copie dell'audio rimaste: con `none` (strumenti,
+dettature) dev'essere `dalle-app=0 chat=0 turni=0 audio=0`. Le chat e «Dalle app» stanno in memoria: un riavvio le
+svuota (PampAI vera le tiene nel suo database); le ricevute stanno in un file e restano.
+
+**Dalla tastiera.** La build di prova usa `AiAssistClient(context, AiAssistClientConfig.galleryHost().copy(requireHistory
+= true))` e dichiara nei `<queries>` il pacchetto `dev.antigravity.fluidglass.debug`. Il resto e' come con PampAI vera.
+
+**Le prove.** `F8p65KeyboardPampaiTest` (Robolectric) e `F8p65PampaiTwoProcessTest` (strumentale, fra il processo della
+galleria e `:pampai`, con la morte vera): la galleria prende la voce della tastiera con `--es cmd as-keyboard --ez on true`
+(solo per le prove).
+
 ## Token, costanti, Defaults
 
 | nome | valore |
@@ -686,6 +742,7 @@ registri col testo; `countTokens` puo' contare coi gettoni veri. L'esecutore ric
 - **Il file aperto e una chat (F9.13).** `F9p13FormatTest` (13): ogni messaggio della 4 va e torna, campi ed eventi sconosciuti ignorati, una domanda della 3 letta com'era, `[4,3]` con un ospite 3 da' 3 e `[3]` con un ospite 4 da' 3, le parole coi numeri delle capacita' in italiano e in inglese, le regole di F9.11. `F9p13ClientTest` (9): un ospite 3 da' `needs_update` con **zero indirizzi**; la risposta di `assist_ask` persa recuperata con lo stesso `sendId` (una domanda sola); la X non manda `assist_cancel`, Ferma si'; `observe` si riattacca col poll e poi con `assist_chat`; `plan` riga per riga. `F9p13AttachmentTest` (8): un altro uid, una seconda apertura, dopo 60 s, dopo la ricevuta: rifiutati; la sorgente ferma 15 s chiusa con l'errore che arriva a chi legge; `abort`; mai un byte oltre il peso; un PDF dentro uno ZIP col peso `null`; la cartella sicura; nessun gettone dopo la morte dell'app. `F9p13HostTest` (17): ogni punto dell'ordine dei controlli rifiuta senza aprire l'indirizzo; il cancello; la chat pronta solo col file; la fila; l'app che muore; i 30 giorni; i tre rimandi; il modello che cambia (anche in fila); `tools = none`; la revoca del sì; niente nomi nei log. `F10p13DevSignatureTest` (5): la firma di sviluppo nei due versi. Il rosso: con le guardie tolte una per una (i «mutanti», rapporto di F9.13) le prove cadono.
 - **La tastiera (F8.63, protocollo 5).** `K05HistoryProtocolTest` (13): la negoziazione col PampAI nuovo e con quelli di prima; un PampAI di prima che non riceve testo («Aggiorna PampAI», nessun `assist_ask`); la seconda cintura (`task.input`); `none` senza tracce a domanda finita, in errore, scaduta, fermata e con l'app morta; `none` con una chat rifiutato; `full` che crea e allunga una chat senza file, la riapre e non la da' ad altri; le regole di `full`; la chat fermata prima del modello che non resta e la risposta che continua senza l'app; il campo solo col sì e mai salvato; il tetto dei 24.000; la tastiera mai dalla 3 o dalla 4; lo stesso invio; il cliente da capo a fondo. `K02WritingToolsTest` (7): Correggi e Rendi più chiaro, la guardia col sigillo, l'istruzione (500, pulita), Traduci con le lingue, la 3 che non conosce gli strumenti nuovi, i casi scritti della conservazione e `lost` all'app. `K03KeyboardPolicyTest` (4): la voce della tastiera, la `.debug` solo di sviluppo, `assist_scope` e `dictate`, il foglio del sì.
 - **La dettatura (F8.64, K-01).** `K01DictationTest` (14): la negoziazione (`assist_dictate` solo col 5 e le parti della dettatura; con un PampAI di F8.63 «Aggiorna PampAI», **zero indirizzi** e nessun `dictate`); l'indirizzo dell'audio concesso solo a PampAI, letto una volta, tolto alla ricevuta, al rifiuto e alla scadenza di 60 s, e solo dal provider dell'app che chiama; il WAV canonico fino a 9.600.044 byte, il tetto prima di aprire, le intestazioni sbagliate, il peso che non torna, i compressi solo se dichiarati, il silenzio senza il servizio; i limiti per passo (130 s di dettatura con ogni passo nel suo limite, il trasferimento fermo a 60 s, la trascrizione a 60 s, la pulizia a 30 s col grezzo); il grezzo prima del ripulito; ogni esito; l'annullamento prima (niente letto) e dopo (il servizio fermato, la copia tolta); PampAI che muore (niente riparte da solo) e la risposta persa (una trascrizione); `dictate_status` da un'altra tastiera e la ricevuta senza testo; i doppioni anche dopo un riavvio; niente in «Dalle app»; il solo testo con gli stili, il vocabolario e il testo prima del cursore; la guardia e il taglio del vocabolario; le parole. Cambiate: `K03KeyboardPolicyTest` (`dictate` ha il suo ambito e il foglio del sì dice dell'audio) e `AiAssistFirstUseTest` (i cinque codici della dettatura nell'elenco di «Riprova»: si riprova solo `audio_unreadable`).
+- **Il PampAI finto per la tastiera (F8.65, K-06).** Nel sample `F8p65KeyboardPampaiTest` (Robolectric): la `.debug` della tastiera con l'impronta di pampa.jks passa il cancello e negozia il 5 con la dettatura (un'altra impronta no); il manifest (`ASSIST_HOST = 5`, il ricevitore con DUMP nel processo `:pampai`); le risposte prevedibili degli strumenti, della domanda, della chat e della dettatura (audio, solo testo, gli stili, il testo prima del cursore); con `none` niente in «Dalle app», nessuna chat, nessuna copia dell'audio; con `full` la chat con domande e risposte e mai il testo del campo; ogni simulazione (PampAI vecchio, il sì negato dal foglio e dal comando, le risposte lente e il tempo scaduto, l'annullamento durante la trascrizione e prima di mandare, la morte durante la trascrizione e a meta' di una risposta, il riavvio con le ricevute, la voce spenta); i comandi di scena. `F8p65PampaiTwoProcessTest` (strumentale, due processi): il 5 e la dettatura, la chat, il PampAI vecchio e il sì negato, lentezza e annullamento, la morte vera e il riavvio coi doppioni.
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo.
 
 ## Dove guardare
@@ -701,6 +758,7 @@ registri col testo; `countTokens` puo' contare coi gettoni veri. L'esecutore ric
 - `.../assist/AiAssistWriting.kt` — F8.63: il turno montato (`AiAssistPrompt`), la guardia, le lingue BCP-47, il controllo di cosa resta intatto.
 - `.../assist/AiAssistDictation.kt`, `AiAssistDictationWire.kt` — F8.64: la dettatura (gli stili, i passi, gli esiti, il WAV canonico e il cancello dell'audio, le regole della pulizia, il vocabolario, le parti di PampAI, le ricevute; il filo e l'assemblatore). La strada nell'ospite sta in `AiAssistHost.kt` («la dettatura»), il cliente in `AiAssistClient.kt`.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
+- `sample/src/main/kotlin/.../novita/F8p65KeyboardPampai.kt` — F8.65: il PampAI finto per la tastiera (le simulazioni, le risposte prevedibili, il servizio di trascrizione finto, le ricevute nel file, cosa ha salvato, i comandi di scena, il pannello); l'ospite si costruisce in `F9p1Scenes.kt` (`F9p1FakePampai`), il ricevitore sta in `sample/src/debug/AndroidManifest.xml`.
 - `sample/src/testDebug/.../AiToolHostProviderGuardTest.kt` — l'unico esempio eseguibile di una sottoclasse (il sample non espone tool veri).
 
 ## Dipendenze e configurazione minima

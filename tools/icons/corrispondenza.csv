@@ -260,7 +260,7 @@ material;Article;article;;fuori dal set: per averla, la riga `article` in fluid-
 material;AspectRatio;aspect_ratio;;fuori dal set: per averla, la riga `aspect_ratio` in fluid-icons.txt
 material;AutoFixHigh;auto_fix_high;;fuori dal set: per averla, la riga `auto_fix_high` in fluid-icons.txt
 material;Backpack;backpack;FluidIcons.Backpack;piena (tab bar): FluidIcons.Filled.Backpack
-material;Backspace;backspace;;fuori dal set: per averla, la riga `backspace` in fluid-icons.txt
+material;Backspace;backspace;FluidIcons.Backspace;"piena (tab bar): FluidIcons.Filled.Backspace; si gira da sola da destra a sinistra"
 material;Badge;badge;;fuori dal set: per averla, la riga `badge` in fluid-icons.txt
 material;Battery5Bar;battery_5_bar;;fuori dal set: per averla, la riga `battery_5_bar` in fluid-icons.txt
 material;Biotech;biotech;;fuori dal set: per averla, la riga `biotech` in fluid-icons.txt
@@ -309,7 +309,7 @@ material;HelpOutline;help;;fuori dal set: per averla, la riga `help` in fluid-ic
 material;HideImage;hide_image;;fuori dal set: per averla, la riga `hide_image` in fluid-icons.txt
 material;HighQuality;high_quality;;fuori dal set: per averla, la riga `high_quality` in fluid-icons.txt
 material;HistoryToggleOff;history_toggle_off;;fuori dal set: per averla, la riga `history_toggle_off` in fluid-icons.txt
-material;Keyboard;keyboard;;fuori dal set: per averla, la riga `keyboard` in fluid-icons.txt
+material;Keyboard;keyboard;FluidIcons.Keyboard;piena (tab bar): FluidIcons.Filled.Keyboard
 material;Label;label;FluidIcons.Label;si gira da sola da destra a sinistra
 material;Landscape;landscape;;fuori dal set: per averla, la riga `landscape` in fluid-icons.txt
 material;Leaderboard;leaderboard;FluidIcons.Leaderboard;piena (tab bar): FluidIcons.Filled.Leaderboard

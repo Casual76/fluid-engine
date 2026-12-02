@@ -18,6 +18,7 @@ Catalogo completo delle firme: [`../api/storage.md`](../api/storage.md).
 | tema, accento, aptica salvati per una **app nuova** | `EngineSettingsStore` |
 | tema, accento, aptica in un'app che **ha gia'** le sue impostazioni | niente: `map { }` del tuo flow su `EngineSettings` |
 | leggere le impostazioni una volta, fuori da una schermata | `EngineSettingsStore.current()` |
+| il primo fotogramma giusto dopo la morte del processo (una tastiera, una finestra che compare da sola) | `store.lastKnown() ?: EngineSettings()` come valore iniziale, poi `store.settings` (F8.72) |
 | cambiare un solo campo | un setter (`setThemeMode`, `setCustomAccent`, …) o `update { it.copy(...) }` |
 | la copia del manifest per la config remota | `EngineConfigCache` (la crea chi costruisce `EngineRemoteConfig`, non la leggi tu) |
 | salvare **altre** preferenze dell'app | il tuo DataStore, con un **nome diverso** da `fluid_engine` |
@@ -56,9 +57,11 @@ di tema funzionante senza scrivere prima la persistenza.
 **Firma essenziale.**
 
 ```kotlin
-class EngineSettingsStore(private val context: Context) {
+class EngineSettingsStore(context: Context) {           // F8.72: la sorgente comune si cerca quando serve
+  constructor(context: Context, shared: EngineSharedAppearance?)   // la sorgente data a mano; null: nessuna
   val settings: Flow<EngineSettings>
   suspend fun current(): EngineSettings
+  fun lastKnown(): EngineSettings?                     // F8.72: l'ultimo valore buono, letto subito
   suspend fun update(transform: (EngineSettings) -> EngineSettings)
   suspend fun setThemeMode(mode: ThemeMode)
   suspend fun setAccentMode(mode: AccentMode)
@@ -91,6 +94,26 @@ scope.launch { store.setThemeMode(ThemeMode.DARK) }
   `dynamic_color_enabled`, `amoled_enabled`, `haptics_enabled` (enum salvati per **nome**, non per ordinale: riordinare l'enum non rompe i dati).
 - `settings` emette il valore corrente appena il file e' letto e poi a ogni scrittura; **non** ha `distinctUntilChanged`: DataStore emette a ogni
   modifica del file (anche di un'altra chiave), quindi chi non vuole ricomporre per niente lo aggiunge.
+- **Costruirlo non costa niente** (4.0, F8.72, K-09.3 della Fluid Keyboard). Con `engine-account` fra le dipendenze `settings` mette sopra
+  l'aspetto comune di Pampa Store (F10.8), e la sorgente si trova con `ServiceLoader`. Fino alla F8.72 la si cercava **nel costruttore**, e la
+  si avviava subito: il cliente dello Store partiva a ogni avvio a freddo (cerca lo Store, ne controlla la firma, `negotiate`, `state`,
+  `appearance`, la copia locale), e la ricerca dei servizi girava sul filo di chi costruiva, il principale in un `onCreate` (sulla tastiera
+  41–53 ms dei 234–288 prima del primo fotogramma, sul Tab S9). Ora il costruttore non tocca niente: la sorgente si cerca e si avvia **la
+  prima volta che si raccolgono** `settings` o `sharedAppearance`, una volta sola per oggetto, su `Dispatchers.IO`. Il tema comune arriva
+  come prima (il primo valore di `settings` aspetta lo Store come prima). `EngineSettingsStore(context, shared)` usa la sorgente data a mano.
+- **L'ultimo valore buono** (F8.72, n1 di Opus). Ogni valore di `settings` si scrive, fuori dal filo principale, in un file di preferenze di
+  poche centinaia di byte (`fluid_engine_settings_hint`), con l'aspetto comune già sopra: quello che il tema ha dipinto. `lastKnown()` lo
+  legge **subito**, in modo sincrono (la prima volta nel processo è la lettura di quel file), o `null` al primo avvio. Serve a chi disegna
+  prima che `settings` risponda: dopo la morte del processo i valori di serie farebbero comparire per qualche fotogramma il tema, l'accento
+  o la vibrazione sbagliati. È un'ipotesi (lo Store cambiato a processo morto la rende vecchia), mai una scrittura: `settings` la corregge
+  appena arriva. Un file che non si legge dà `null`; un valore che non si capisce vale quello di serie.
+
+```kotlin
+// Una tastiera: il primo fotogramma con l'ultimo tema buono, poi quello vero.
+val store = EngineSettingsStore(applicationContext)
+var settings by mutableStateOf(store.lastKnown() ?: EngineSettings())
+lifecycleScope.launch { store.settings.collect { settings = it } }
+```
 
 **Trappole.**
 - **Un secondo DataStore con lo stesso nome nel tuo codice fa crollare l'app.** Se l'app dichiara a sua volta un `preferencesDataStore(name = "fluid_engine")`
@@ -104,7 +127,8 @@ scope.launch { store.setThemeMode(ThemeMode.DARK) }
 **Non usarlo quando.** L'app ha gia' un modello di impostazioni (le si mappa, non si duplicano); oppure serve salvare qualcosa che non e' d'aspetto.
 
 **Versione.** Dalla 1.0; `hapticsEnabled`/`setHapticsEnabled` dalla 1.19.0; `hapticsStrength`/`setHapticsStrength` dalla F8.66 (K-04: la forza
-dell'aptica, chiave `haptics_strength`, **scritta solo se diversa da 1** e riportata nei limiti di `EngineHapticsStrength` anche in lettura).
+dell'aptica, chiave `haptics_strength`, **scritta solo se diversa da 1** e riportata nei limiti di `EngineHapticsStrength` anche in lettura);
+il costruttore che non cerca la sorgente e `lastKnown()` dalla F8.72.
 
 ## `EngineConfigCache` e `CachedManifest`
 
@@ -140,7 +164,10 @@ Nessun oggetto `Defaults`. Il nome del file DataStore e' `fluid_engine` (privato
 
 ## Cosa e' verificato dai test
 
-Un solo test, `EngineFirstUseStoreTest` (F8.11): la memoria della prima volta resta su disco. Per il resto le garanzie sopra vengono dal codice e dal KDoc, non da una prova: in
+`EngineFirstUseStoreTest` (F8.11): la memoria della prima volta resta su disco. F8.72, in `engine-account` (dove `ServiceLoader` trova
+la sorgente vera): `F8p72SettingsStartupTest` (il costruttore non cerca e non avvia la sorgente, la sorgente parte fuori dal filo di chi
+raccoglie e una volta sola, il tema dello Store arriva come prima), `F8p72SettingsHintTest` (l'ultimo valore buono, anche col comune sopra,
+e i file rovinati) e `F8p72AvvioMisuraTest` (i numeri prima e dopo). Per il resto le garanzie sopra vengono dal codice e dal KDoc, non da una prova: in
 particolare la tolleranza ai nomi di enum sconosciuti e l'atomicita' di `update` non sono coperte. Le rappresentazioni che il resto dell'engine usa
 (`EngineSettings`, il parse del manifest) sono invece provate in `engine-foundation` ([foundation](foundation.md)).
 

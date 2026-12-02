@@ -13,6 +13,11 @@ raggiunta, un esito, un'allerta) e per il codice a `View` (`fluidHapticsFor`).
 all'interruttore c'è la **forza**, `EngineSettings.hapticsStrength` (da metà al doppio, di serie 1), con un ripiego a forza
 fissa sui telefoni che non sanno regolarla: vedi «La forza e i tasti della digitazione».
 
+**Un motore solo nella finestra (F8.69, K-07.9).** Una tastiera crea il suo motore (`fluidHapticsFor`) per i tasti, e
+`FluidTheme` ne creava un altro per i componenti: due motori nella stessa finestra, con le reti (i 70 ms, i 40 ms, il passo
+di 50 ms del Cancella) che non si parlano. Adesso `FluidTheme(settings, haptics = haptics)` prende il motore già creato:
+`LocalFluidHaptics` è proprio lui, e la rete è una. Di serie `haptics = null` e il tema fa come sempre.
+
 Il modello mentale, in due frasi. **Una vibrazione per momento**: due eventi di controllo a meno di 70 ms l'uno dall'altro
 sono lo stesso momento detto da due componenti, e il secondo non suona (con **un'eccezione voluta**: i tre colpi di un
 tasto che cresce). **Il vocabolario è chiuso e il motore decide il come**: il call-site dice *cosa è successo*
@@ -36,9 +41,10 @@ l'eccezione dei tasti)» in [../regole.md](../regole.md). La pressione che fa pa
 | l'esito di un'azione | `Success`, `Warning`, `Error`: **non si scartano mai** |
 | un'allerta che deve farsi sentire | `AlertWatch`, `AlertAlarm`, `AlertClear`: suonano con l'uso «notifica», non «tocco» |
 | un assistente vocale | `ListenStart`, `SpeechDetected`, `ListenEnd`, `ReplyReady`, `WaitTick`, `Stop`, `ActionConfirmed`, `ProviderSwitched` |
-| vibrare da una tastiera, un `View`, un servizio | `fluidHapticsFor(context, enabled = { … }, strength = { … })`, **creato una volta** |
+| vibrare da una tastiera, un `View`, un servizio | `fluidHapticsFor(context) { prefs.hapticsEnabled }`, o con la forza `fluidHapticsFor(context, enabled = { … }, strength = { … })` (tutti e due: R19), **creato una volta** |
 | **un tasto** di una tastiera (uno per tasto, anche a scrittura velocissima) | `KeyTap`: mai `Tap`, che si fonde entro 70 ms e a 40 ms fra un tasto e l'altro ne perde metà |
 | il **Cancella tenuto premuto** (la ripetizione) | `KeyRepeat` a ogni passo: il motore ne lascia passare **uno ogni 50 ms**; il primo colpo del tasto è un `KeyTap` |
+| una tastiera (o un servizio) che usa anche `FluidTheme` | **un motore solo**: `FluidTheme(settings, haptics = haptics)`, con lo stesso `fluidHapticsFor` dei tasti; l'interruttore e la forza sono quelli del motore |
 | la **forza** dell'aptica scelta dalla persona | `EngineSettings.hapticsStrength` (col tema) o `strength = { … }` di `fluidHapticsFor`; `haptics.strengthControl` dice se il telefono la regola |
 | leggere l'aptica del tema in un composable | `rememberFluidHaptics()` (o `LocalFluidHaptics.current`) |
 | sapere cosa ha davvero suonato (e se un colpo è stato fuso) | `FluidHapticTrace` + `ProvideFluidHapticTrace` |
@@ -157,6 +163,11 @@ FluidButton(text = "Salva", onClick = {
 - `grain` ha un corpo vuoto di default: un'implementazione scritta prima della 3.0 compila com'è.
 - Un `FluidTheme` **annidato** crea un motore nuovo **con le sue reti**: due componenti che dicono lo stesso istante da
   due temi diversi non si fondono. Lo stesso per un `fluidHapticsFor` che affianca il tema.
+- **`FluidTheme(haptics = …)` (F8.69, K-07.9)** è la strada per avere **un motore solo**: se passi un `FluidHaptics` già creato
+  (il `fluidHapticsFor` di una tastiera) il tema non ne crea un altro e lo mette in `LocalFluidHaptics`. Si passa lo stesso
+  motore a **ogni** tema della finestra (anche a uno annidato, se c'è). Il motore passato porta con sé l'interruttore e la forza
+  (i due lambda di `fluidHapticsFor`, letti a ogni evento): `settings.hapticsEnabled` e `settings.hapticsStrength` **non** si
+  applicano a lui. `KeyTap` e `KeyRepeat` funzionano come prima, con il loro passo, sullo stesso motore.
 
 **Trappole.** *Sintomo:* l'app «non vibra mai», su nessun device (1.21.0). *Causa:* mancava `VIBRATE` nel manifest;
 adesso lo dichiara `engine-ui` e arriva col modulo. *Sintomo:* l'aptica «non si sente» ma l'app è a posto. *Causa:* l'interruttore
@@ -287,7 +298,9 @@ class MyKeyboardService : InputMethodService() {
 
 Il cursore della forza è un `FluidSlider(valueRange = EngineHapticsStrength.Range)`; la persona lo salva dove salva le sue
 impostazioni (con `EngineSettingsStore`, `setHapticsStrength`, se la tastiera usa quello). Con Compose basta
-`FluidTheme(settings = EngineSettings(hapticsStrength = …))`: il tema passa la forza al suo motore. La galleria lo fa provare in
+`FluidTheme(settings = EngineSettings(hapticsStrength = …))`: il tema passa la forza al suo motore. **Se la finestra ha già il
+motore della tastiera** (come nell'esempio sopra) non si fanno due motori: `FluidTheme(settings = settings, haptics = haptics)`
+(F8.69, K-07.9) lo dà ai componenti così com'è, e le reti sono quelle del `KeyTap`. La galleria lo fa provare in
 Controlli › «Aptica senza Compose»: un tasto, dieci tasti a 40 ms, il Cancella tenuto e il cursore.
 
 **Trappole.** *Sintomo:* la tastiera vibra meno di prima su un telefono vecchio. *Causa:* con la forza di serie un telefono senza
@@ -295,6 +308,11 @@ primitive suona la costante di sistema per il tasto (`KeyboardTap`, o l'effetto 
 disegnato; è la scelta di non cambiare ciò che un telefono già faceva. *Sintomo:* il cursore non cambia niente. *Causa:* il
 telefono è `Fixed` (né primitive né ampiezza): non si regola, e la pagina di impostazioni dovrebbe dirlo. *Sintomo:* tenendo
 premuto il Cancella la vibrazione si sente più rada di come la tastiera chiama `KeyRepeat`. *Causa:* è il passo di 50 ms.
+*Sintomo:* in una finestra con tasti e componenti lo stesso istante suona due volte, o il Cancella tenuto vibra più spesso di ogni
+50 ms. *Causa:* due motori (il `fluidHapticsFor` della tastiera e quello che il tema crea da sé): passa il primo al tema,
+`FluidTheme(haptics = haptics)`. *Sintomo:* con `haptics = …` passato, spegnere l'aptica nelle impostazioni dell'engine non
+zittisce niente. *Causa:* l'interruttore è quello del motore passato (il lambda `enabled` di `fluidHapticsFor`), non
+`settings.hapticsEnabled`.
 
 ## Il porto: `HapticPort`, `AndroidHapticPort`
 

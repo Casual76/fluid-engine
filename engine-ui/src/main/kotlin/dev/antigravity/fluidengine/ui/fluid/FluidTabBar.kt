@@ -115,10 +115,17 @@ internal val FluidTabItem.barIcon: ImageVector get() = filledIcon ?: icon
  * e TalkBack non lo leggeva (una proprieta' su un discendente non sale al nodo della scheda). Qui il segno
  * lo disegna la barra con [FluidBadge], in tutte le copie, e la frase la mette lei sul nodo della zona.
  *
- * **Solo a barra aperta (scelta voluta).** Ripiegata, la pillola mostra la sola zona in cui si e', e su
+ * **Di serie solo a barra aperta (scelta voluta).** Ripiegata, la pillola mostra la sola zona in cui si e', e su
  * quella il segno non compare: un segno discreto deve potersi ignorare per sempre, e una pillola ripiegata
  * che si accende per una zona che non si vede direbbe una cosa che non si puo' leggere. Si riapre la barra
  * (scorrendo verso l'alto, o toccandola) e il segno e' li'. Anche TalkBack lo dice solo a barra aperta.
+ *
+ * **Anche ripiegata, quando l'app lo chiede** (F8.73, M-86 di Pampa Mail: «scrive una persona»): con
+ * [showsWhenFolded] la pillola ripiegata porta **il pallino sull'icona della scheda ripiegata**, nello stesso angolo
+ * in cui il segno sta a barra aperta, qualunque sia la scheda del segno. Ripiegata si vede sempre il pallino, anche
+ * per un numero: sull'unica icona rimasta dice «c'e' qualcosa», il numero si legge riaprendo. TalkBack lo dice sulla
+ * scheda ripiegata: la frase del segno se e' suo, altrimenti [contentDescription] o «Novita' in un'altra scheda»
+ * ([FluidLabels.tabBadgeElsewhere]).
  *
  * **Non e' un bersaglio.** Il segno e' muto e non si tocca: il tocco e' della zona, e la zona si annuncia
  * con il suo nome e lo stato del segno («Chat, novita'»), una volta sola.
@@ -129,18 +136,45 @@ internal val FluidTabItem.barIcon: ImageVector get() = filledIcon ?: icon
  *   dell'engine ([FluidLabels.tabBadgeNew], [FluidLabels.tabBadgeCount]). Per un numero, la quantita' vera
  *   anche quando il disegno dice «99+».
  * @param color il colore del segno; di serie l'accento, reso leggibile sul vetro dalla regola di [FluidBadge].
+ * @param showsWhenFolded vero: il segno si vede anche a pillola ripiegata, come pallino sull'icona della scheda
+ *   ripiegata (vedi sopra). Falso (di serie): solo a barra aperta, come fino alla 4.0. In coda e con default: un segno
+ *   costruito per posizione compila e si comporta come prima.
  */
 @Immutable
 data class FluidTabBadge(
   val count: Int? = null,
   val contentDescription: String? = null,
   val color: Color = Color.Unspecified,
+  val showsWhenFolded: Boolean = false,
 ) {
   companion object {
     /** Il pallino senza numero: «ci sono novita'». */
     val Dot: FluidTabBadge = FluidTabBadge()
   }
 }
+
+/**
+ * F8.73 (M-86) · Il segno che la scheda ripiegata [folded] porta, con la chiave della scheda di cui è: il primo segno
+ * visibile ([FluidTabBadge.count] null o positivo) che chiede di vedersi anche ripiegato, prima quello della scheda
+ * stessa; null se non ce n'è. Si disegna sempre come pallino, col colore del segno ([fluidFoldedTabDot]).
+ */
+internal fun fluidFoldedTabBadge(folded: Any?, badges: List<Pair<Any, FluidTabBadge?>>): Pair<Any, FluidTabBadge>? {
+  val shown = badges.mapNotNull { (key, badge) ->
+    badge?.takeIf { it.showsWhenFolded && (it.count == null || it.count > 0) }?.let { key to it }
+  }
+  return shown.firstOrNull { it.first == folded } ?: shown.firstOrNull()
+}
+
+/** Il pallino che la scheda ripiegata disegna per [badge]: senza numero, col suo colore. */
+internal fun fluidFoldedTabDot(badge: FluidTabBadge): FluidTabBadge = FluidTabBadge(color = badge.color)
+
+/**
+ * La frase che la scheda ripiegata [folded] aggiunge al suo nome per il segno [badge] della scheda [owner] (F8.73):
+ * quella del segno se è suo, altrimenti la frase dell'app ([FluidTabBadge.contentDescription]) o
+ * [FluidLabels.tabBadgeElsewhere].
+ */
+internal fun fluidFoldedTabBadgePhrase(folded: Any?, owner: Any, badge: FluidTabBadge, labels: FluidLabels): String? =
+  if (owner == folded) fluidTabBadgePhrase(badge, labels) else badge.contentDescription ?: labels.tabBadgeElsewhere
 
 /**
  * La frase che una zona col segno aggiunge al suo nome per TalkBack, o null se non c'e' niente da dire
@@ -163,16 +197,26 @@ internal fun fluidTabBadgePhrase(badge: FluidTabBadge?, labels: FluidLabels): St
  * nascosta e l'icona ridisegnata sopra la pillola restano allineate al pixel con o senza segno, e un numero
  * che col testo al 200% si allarga non sposta niente. Il lato e' quello di fine (a sinistra in RTL:
  * `placeRelative`). Muto: la frase la dice il nodo della zona.
+ *
+ * F8.73 (M-85): il segno sporge dall'icona, quindi uno strato posato **attorno** all'ancora (grande quanto l'icona) lo
+ * taglia ai bordi dell'icona: con l'entrata della scheda (`animateEnterExitTab`, alfa e sfocatura, uno strato anche a
+ * riposo) del pallino restava un quarto. Chi deve animare l'icona e il segno insieme passa lo stesso strato all'icona
+ * (dentro [content]) e al segno (l'altra forma, con `markModifier`).
  */
 @Composable
-internal fun FluidTabBadgeAnchor(badge: FluidTabBadge, content: @Composable () -> Unit) {
+internal fun FluidTabBadgeAnchor(badge: FluidTabBadge, content: @Composable () -> Unit) =
+  FluidTabBadgeAnchor(badge, Modifier, content)
+
+/** [FluidTabBadgeAnchor] con [markModifier] sul segno (F8.73, M-85). */
+@Composable
+internal fun FluidTabBadgeAnchor(badge: FluidTabBadge, markModifier: Modifier, content: @Composable () -> Unit) {
   val density = LocalDensity.current
   val dotInsetPx = with(density) { TabBadgeDotInset.roundToPx() }
   val overlapPx = with(density) { TabBadgeOverlap.roundToPx() }
   Layout(
     content = {
       Box { content() }
-      FluidBadge(count = badge.count, color = badge.color)
+      FluidBadge(count = badge.count, color = badge.color, modifier = markModifier)
     },
   ) { measurables, constraints ->
     val icon = measurables[0].measure(constraints)

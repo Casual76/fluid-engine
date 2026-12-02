@@ -43,6 +43,11 @@ data class FluidFirstUseLabels(
   val permissionOffHint: String = "Puoi consentirlo nelle Impostazioni dell'app.",
   /** Il titolo della spiegazione di serie: «Consentire l'accesso al microfono?». */
   val permissionTitle: (FluidPermission) -> String = { "Consentire l'accesso ${it.name}?" },
+  /**
+   * F8.72 · Sopra il tasto spento di un passo da fare ([FluidWelcomePage.canContinue]), quando la pagina non dice il suo
+   * perché ([FluidWelcomePage.blockedReason]).
+   */
+  val stepRequired: String = "Completa questo passo per continuare.",
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidFirstUseLabels() }, { english() })
@@ -64,6 +69,7 @@ data class FluidFirstUseLabels(
       permissionOffTitle = { "Access to ${englishName(it)} is off" },
       permissionOffHint = "You can turn it on in the app's Settings.",
       permissionTitle = { "Allow access to ${englishName(it)}?" },
+      stepRequired = "Complete this step to continue.",
     )
   }
 }

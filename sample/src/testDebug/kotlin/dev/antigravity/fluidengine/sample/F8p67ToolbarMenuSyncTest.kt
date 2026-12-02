@@ -84,9 +84,10 @@ import org.robolectric.annotation.GraphicsMode
  *   dalle parole dell'engine; il doppio tocco di TalkBack apre il dettaglio e «Riprova adesso» chiama `onRetry`. Anche dal
  *   menu «Altro». Tolto mentre il dettaglio è aperto, il dettaglio si chiude.
  */
+// F8.70: la prova legge le parole italiane di serie dell'engine; Robolectric di serie è in en-US, dove ora sono inglesi.
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h900dp-xhdpi")
+@Config(sdk = [35], qualifiers = "it-w412dp-h900dp-xhdpi")
 class F8p67ToolbarMenuSyncTest {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -107,8 +108,17 @@ class F8p67ToolbarMenuSyncTest {
     FluidGlassContainerDiagnostics.resetForTesting()
   }
 
+  /**
+   * [ms] millisecondi di fotogrammi. Ogni fotogramma consegna prima a Compose le scritture di stato della prova
+   * (`Snapshot.sendApplyNotifications()`), come `frame()` in `F8p50TabPagesBarTest` e in `F8p58PillTest`. Senza, la
+   * consegna la fa da solo `GlobalSnapshotManager` col looper (`AndroidUiDispatcher.Main`), che è uno per tutta la JVM di
+   * Robolectric: una prova che si chiude con una scrittura ancora da consegnare (Robolectric svuota il looper fra una prova
+   * e l'altra) lo lascia fermo per tutte quelle dopo, e un cambio senza animazioni non arriva più alla barra (F8.67c: le
+   * due rosse della R18).
+   */
   private fun advance(ms: Int) {
     repeat((ms + 15) / 16) {
+      Snapshot.sendApplyNotifications()
       compose.mainClock.advanceTimeByFrame()
       shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
     }
@@ -168,14 +178,12 @@ class F8p67ToolbarMenuSyncTest {
   private fun tap(node: SemanticsNode) {
     val action = node.config[SemanticsActions.OnClick].action
     compose.runOnUiThread { action?.invoke() }
-    Snapshot.sendApplyNotifications()
     advance(900)
   }
 
   private fun longPress(node: SemanticsNode) {
     val action = node.config[SemanticsActions.OnLongClick].action
     compose.runOnUiThread { check(action?.invoke() == true) }
-    Snapshot.sendApplyNotifications()
     advance(900)
   }
 

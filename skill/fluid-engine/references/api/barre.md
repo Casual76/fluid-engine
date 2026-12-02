@@ -225,7 +225,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidTabBar.kt`
 
 - `data class FluidTabItem(val route: String, val label: String, val icon: ImageVector, val badge: FluidTabBadge? = null, val filledIcon: ImageVector? = null, val role: FluidTabRole = FluidTabRole.Standard)` — Una destinazione della navigazione: la barra a elenco ([FluidFloatingTabBar]) e il rail ([FluidTabRail]).
-- `data class FluidTabBadge(val count: Int? = null, val contentDescription: String? = null, val color: Color = Color.Unspecified)` — Il segno su una zona della barra o del rail: un pallino («ci sono novita'») o un numero.
+- `data class FluidTabBadge(val count: Int? = null, val contentDescription: String? = null, val color: Color = Color.Unspecified, val showsWhenFolded: Boolean = false)` — Il segno su una zona della barra o del rail: un pallino («ci sono novita'») o un numero.
   - `companion object`
     - `val Dot: FluidTabBadge` — Il pallino senza numero: «ci sono novita'».
 - `object FluidTabBarDefaults` — Le misure della barra di prima e del rail.

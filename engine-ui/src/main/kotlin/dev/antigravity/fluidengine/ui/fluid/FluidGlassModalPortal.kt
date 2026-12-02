@@ -186,6 +186,14 @@ sealed interface FluidContextLeading {
    * dell'engine. Non dice niente a TalkBack: il nome lo dice gia' l'etichetta, e il colore da solo non basta mai.
    */
   data class Dot(val color: Color) : FluidContextLeading
+
+  /**
+   * Un avatar piccolo (4.0, F8.71, richiesta M-81 di Pampa Mail): il [FluidAvatar] dell'engine alla misura della
+   * colonna (22 dp), con le iniziali di [name] sul colore che viene da [key] ([fluidIdentityColor]), lo stesso
+   * dell'avatar della persona in ogni altro posto; [color] e' un colore deciso dall'app. Un [name] vuoto o di soli
+   * simboli mostra il glifo di una persona. Come per [Dot], non dice niente a TalkBack: il nome lo dice l'etichetta.
+   */
+  data class Avatar(val name: String, val key: String = name, val color: Color = Color.Unspecified) : FluidContextLeading
 }
 
 /**

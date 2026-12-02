@@ -46,9 +46,8 @@ class FluidLogAndScrubberTest {
       "Timeout dopo 15 s, 2 tentativi",
     )
     for (text in keep) assertEquals(text, FluidPrivacyScrubber.scrub(text))
-    // Un numero lungo che non è una carta (Luhn sbagliato) resta un numero di telefono, non una carta.
-    assertFalse(FluidPrivacyScrubber.luhn("4111111111111112"))
-    assertTrue(FluidPrivacyScrubber.luhn("4111111111111111"))
+    // Il controllo di Luhn (un numero lungo che non è una carta non si toglie come carta) si prova accanto al filtro, in
+    // engine-foundation: dalla 4.0 (F8.69) il filtro sta là, e `luhn` è interna a quel modulo.
   }
 
   @Test

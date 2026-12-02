@@ -117,8 +117,6 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun snapshot(): List<FluidLogEvent>` — Gli eventi, dal più vecchio, **così come sono stati scritti**: solo per l'app, mai per uscire dal telefono.
   - `fun export(limit: Int = Capacity, zone: ZoneId = ZoneId.systemDefault()): List<String>` — Le ultime [limit] righe pronte per uscire: l'ora, il livello, il pezzo e la frase **coi dati personali tolti** ([FluidPrivacyScrubber.scrub]). È quello che una segnalazione mostra e allega.
   - `fun clear()` — Svuota il registro.
-- `object FluidPrivacyScrubber` — Il filtro dei dati personali (F8.24): toglie da un testo quello che non deve uscire dal telefono, e lascia il resto leggibile. Mette al posto di ogni dato un segno fra «»: «[email]», «[telefono]», «[chiave]»…
-  - `fun scrub(text: String): String` — [text] coi dati personali tolti.
 
 ## `engine-diagnostics/diagnostics/FluidTrace.kt`
 
@@ -150,3 +148,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun frame(diagnostics: FluidDiagnostics, page: String, durationMillis: Long, overrunMillis: Long, isJank: Boolean)` — Conta un fotogramma della pagina [page], come JankStats.
   - `fun flushFrames(diagnostics: FluidDiagnostics)` — Passa i fotogrammi contati alla coda, come quando l'app esce dallo schermo.
   - `fun reset()` — Dimentica la diagnostica installata nel processo: la prova dopo parte come un processo nuovo.
+
+## `engine-foundation/diagnostics/FluidPrivacyScrubber.kt`
+
+- `object FluidPrivacyScrubber` — Il filtro dei dati personali (F8.24): toglie da un testo quello che non deve uscire dal telefono, e lascia il resto leggibile. Mette al posto di ogni dato un segno fra «»: «[email]», «[telefono]», «[chiave]»…
+  - `fun scrub(text: String): String` — [text] coi dati personali tolti.

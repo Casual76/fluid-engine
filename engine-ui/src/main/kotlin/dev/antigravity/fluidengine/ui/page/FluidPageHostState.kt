@@ -204,6 +204,9 @@ class FluidPageHostState internal constructor() {
    */
   internal var hostCoordinates: LayoutCoordinates? = null
 
+  /** La pagina di un altro host che contiene questo, o null (F8.57, la navigazione adattiva che si copre). */
+  internal var enclosingPage: SharedPageSpace? = null
+
   // --- Lo zoom dalla sorgente (4.0, F5B.3) ------------------------------------------------------------------------
 
   /**
@@ -438,7 +441,23 @@ class FluidPageHostState internal constructor() {
     else 0f
 
   /** Il riquadro di riposo di una pagina con la sua forma da carta: la sagoma d'arrivo di uno zoom. */
-  internal fun fullZoomShape(): FluidZoomShape = FluidZoomShape(Rect(0f, 0f, width, height), cardRadii)
+  internal fun fullZoomShape(): FluidZoomShape = FluidZoomShape(pageRect(upper), cardRadii)
+
+  /**
+   * F8.57: il riquadro di [page] nelle coordinate dell'host. È l'host intero, tranne per la pagina che copre la
+   * `FluidAdaptiveNavigation` larga (un visore dei file): lei ha il riquadro della navigazione, anche oltre il bordo
+   * dell'host (sopra la colonna della barra laterale), e lo zoom arriva lì. Lo dà la navigazione ([coverRect]).
+   */
+  internal fun pageRect(page: Any?): Rect = page?.let(coverRect) ?: Rect(0f, 0f, width, height)
+
+  /** Vedi [pageRect]. Letto in layout e in disegno. */
+  internal var coverRect: (Any) -> Rect? = { null }
+
+  /** La sagoma dello zoom nelle coordinate del layer di [page] (che sta a `pageRect(page).topLeft` nell'host). */
+  internal fun zoomShapeIn(page: Any): FluidZoomShape? = zoomShape()?.let { shape ->
+    val origin = pageRect(page).topLeft
+    if (origin == Offset.Zero) shape else shape.translate(-origin)
+  }
 
   /**
    * La sagoma della pagina sopra in questo fotogramma, o null senza zoom. Mentre il dito la tiene la segue
@@ -467,7 +486,7 @@ class FluidPageHostState internal constructor() {
   }
 
   /** Dove sta la pagina sopra dentro la sua sagoma: vedi [FluidZoom.content]. */
-  internal fun zoomContent(): FluidZoomContent? = zoomShape()?.let { FluidZoom.content(it, Rect(0f, 0f, width, height)) }
+  internal fun zoomContent(): FluidZoomContent? = zoomShape()?.let { FluidZoom.content(it, pageRect(upper)) }
 
   /**
    * La dissolvenza di Apple, **di serie** (scelta di Alessio del 19 novembre 2026, sui video a tempo vero di corr-zoom):

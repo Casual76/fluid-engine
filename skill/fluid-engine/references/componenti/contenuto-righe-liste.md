@@ -469,6 +469,36 @@ Accanto a `fluidReorderable` e su `FluidSelectionState`: lo scorrimento automati
 - Il gesto preso dalla selezione si consuma prima di tutti: la lista non scorre sotto il dito e la cella non riceve il
   tocco al rilascio.
 
+#### Griglia a file di tessere (F8.46)
+
+In una `FluidScreen` ogni fila è un elemento della lista. Per selezionare una tessera, registra la sua posizione con
+`fluidDragSelectionCell` e passa lo stesso registro alla pagina. Funziona anche su una `LazyColumn` con file di tessere.
+
+```kotlin
+val list = rememberLazyListState()
+val selection = rememberFluidSelectionState<String>()
+val cells = rememberFluidDragSelectionCells()
+val rows = remember(foto, colonne) { foto.chunked(colonne) }
+FluidScreen(
+  title = "Foto",
+  listState = list,
+  modifier = Modifier.fluidDragSelection(selection, list, cells, foto.size, keyAt = { foto.getOrNull(it)?.id }),
+) {
+  items(rows.size) { row ->
+    Row {
+      rows[row].forEachIndexed { column, file ->
+        Miniatura(file, Modifier.weight(1f).fluidDragSelectionCell(cells, row * colonne + column))
+      }
+    }
+  }
+}
+```
+
+L’indice della tessera è quello nei dati, con una chiave stabile anche per le tessere fuori schermo. Lascia senza
+modificatore gli spazi e le intestazioni. La pressione lunga della selezione prende il posto di quella delle singole
+tessere. Il modificatore può stare insieme a `fluidPinchColumns`. Se arrivano due dita prima che la selezione prenda
+il gesto, può partire il pizzico.
+
 ### Il pizzico su una pagina: `fluidPinchColumns` e `fluidPinchRows` (F8.43)
 
 La richiesta E-22 di Pampa Archive: la griglia col pizzico **dentro una `FluidScreen`**, con la barra, la ricerca e il titolo selettore della pagina, invece della `FluidPreviewGrid` che è una lista a sé. Il contenuto di una `FluidScreen` è già una lista pigra (il titolo grande, la barra che si ritira, il vetro della barra la leggono): una griglia pigra dentro non scorrerebbe insieme. Così le file restano item della lista della pagina, e il pizzico si aggiunge alla pagina con un modificatore.
@@ -486,6 +516,18 @@ FluidScreen(title = "Foto", listState = list, itemSpacing = 2.dp,
 - **L'elemento sotto le dita resta sotto le dita** al cambio di densità, alla stessa altezza dentro la sua fila: le file dicono dove sono, il modificatore trova quella sotto le dita e sposta la lista della pagina. L'altezza della fila nuova è quella misurata l'ultima volta a quel numero di colonne (la prima volta, stimata in proporzione).
 - **Si ingrandiscono solo le file**, attorno al punto fra le dita e solo nel disegno: il titolo, la barra e gli altri item della pagina restano fermi.
 - `itemSpacing` della pagina uguale a `spacing` delle file, per lo stesso spazio di lato e fra le file. Gli altri item (un'intestazione, «Caricamento») stanno prima o dopo le file, come sempre.
+- **Quale fila è** (F8.56, richiesta E-39 di Pampa Archive): `fluidPinchRowOf(item.key)` dice di un item della lista se è una fila di `fluidPinchRows` e quale: `FluidPinchRow(columns, row)`, con `firstIndex` il posto del suo primo elemento; null per il titolo e gli altri item. Serve per tenere il punto della lista e per la bolla dello scorrimento rapido. La chiave in sé è un dettaglio dell'engine: non leggerne il testo.
+
+```kotlin
+// l'elemento in cima alla pagina
+val inCima = list.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { fluidPinchRowOf(it.key) }
+val primo = inCima?.let { foto.getOrNull(it.firstIndex) }
+// la bolla dello scorrimento rapido
+FluidFastScroller(list, label = { index ->
+  val key = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
+  fluidPinchRowOf(key)?.let { foto.getOrNull(it.firstIndex) }?.mese
+}, backdrop = backdrop, contentDescription = "Scorri le foto")
+```
 
 ### `FluidPreviewGrid`, `FluidPreviewGridState`, `FluidPreviewGridSection`
 

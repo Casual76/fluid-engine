@@ -100,6 +100,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidListDetail.kt`
 
 - `data class FluidListDetailSizes(val listMin: Dp = 360.dp, val listMax: Dp = 500.dp, val listFraction: Float = 0.4f, val detailMin: Dp = 480.dp)` — Le misure di una pagina elenco+dettaglio.
+- `fun FluidListDetailSizes.withWindowBreakpoint(twoPaneFrom: Dp, reservedWidth: Dp): FluidListDetailSizes` — Ricava il minimo del dettaglio a partire dalla larghezza della finestra [twoPaneFrom]. [reservedWidth] è la larghezza già occupata accanto ai pannelli a quella soglia, per esempio [FluidPaneSizes.rail]. Il resto, tolto [FluidListDetailSizes.listMin], è lo spazio per il dettaglio.
 - `data class FluidListDetailLayout(val twoPane: Boolean, val listWidth: Dp, val detailWidth: Dp)` — Cosa sta in scena in una pagina elenco+dettaglio: uno o due pannelli, e quanto larghi.
 - `fun fluidListDetailLayout(available: Dp, sizes: FluidListDetailSizes = FluidListDetailSizes()): FluidListDetailLayout` — Quanto e' largo l'elenco in [available] dp, e se accanto c'e' posto per il dettaglio.
 - `@Composable fun FluidListDetailScaffold(ambient: FluidAmbient?, modifier: Modifier = Modifier, sizes: FluidListDetailSizes = FluidListDetailSizes(), list: @Composable (twoPane: Boolean) -> Unit, detail: @Composable () -> Unit)` — Una pagina che elenca cose e ne mostra una: su un telefono l'elenco e basta, su uno schermo largo l'elenco a sinistra e la cosa scelta accanto.

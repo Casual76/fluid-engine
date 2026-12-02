@@ -52,6 +52,9 @@ import kotlinx.serialization.json.JsonObject
  * @param devHostSigners F10.13: **solo in una build di sviluppo dell'app**, gli ospiti di cui fidarsi anche con un'altra
  *   firma, con le impronte SHA-256 del loro certificato (la PampAI di prova della galleria: [galleryHost]). Una build
  *   vera lo ignora: li' PampAI dev'essere firmata come l'app.
+ * @param requireHistory F8.63 (K-05): l'app parla con PampAI **solo** col protocollo 5 (la tastiera). `check` risponde
+ *   `needs_update` con `needs = [history]` a un PampAI di prima («Aggiorna PampAI»), e una domanda senza `history`
+ *   non parte.
  */
 data class AiAssistClientConfig(
   val hostPackage: String = PampaiPackage,
@@ -63,6 +66,7 @@ data class AiAssistClientConfig(
   val devStorePackage: String? = StoreDevPackage,
   val limits: AiAssistLimits = AiAssistLimits(),
   val devHostSigners: Map<String, Set<String>> = emptyMap(),
+  val requireHistory: Boolean = false,
 ) {
   companion object {
     const val PampaiPackage = "dev.pampa.pampai"
@@ -149,6 +153,17 @@ internal const val ReattachPollMillis = 250L
  *
  * Il ponte **non manda mai file a un ospite che non parla la 4**: senza `protocol = 4`, `assist_files` e una
  * `files.version` conosciuta, [start] non crea l'indirizzo e risponde subito `needs_update`.
+ *
+ * **F8.63 · il protocollo 5** (K-05). Una domanda con `history` ([AiAssistRequest.history]) parte **solo** verso un
+ * PampAI che ha concordato il 5 con `assist_history`; a uno di prima non arriva niente, e l'app riceve `needs_update`
+ * con `needs = [history]` («Aggiorna PampAI»). Con `none` passa da [ask] (fermarla e' smettere di raccogliere); con
+ * `full` da [start], anche con una chat nuova senza file, e la chat si apre in PampAI con [openChatIntent]:
+ *
+ * ```kotlin
+ * pampai.ask(AiAssistRequest(AiAssistTask.proofread(testo, "it"), history = AiAssistRequest.HistoryNone, language = "it"))
+ * pampai.start(AiAssistRequest(AiAssistTask.answer(domanda), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull,
+ *   field = AiAssistField.ofThisQuestion(campo, yesForThisQuestion = chipAcceso)))
+ * ```
  */
 class AiAssistClient internal constructor(
   val config: AiAssistClientConfig,
@@ -192,8 +207,11 @@ class AiAssistClient internal constructor(
         is Negotiated.Agreed -> n.agreement
         is Negotiated.Refused -> return@withContext AiAssistStatus(false, error = n.error, hostPackage = host.packageName)
       }
-      val protocol = if (agreement.files) AiAssistProtocol.PROTOCOL_FILES else AiAssistProtocol.PROTOCOL
-      when (val reply = connection.call(AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.scopeRequest(protocol))) {
+      // F8.63: un'app che parla solo il 5 (la tastiera) con un PampAI di prima: «Aggiorna PampAI», e non gli chiede altro.
+      if (config.requireHistory && !agreement.history) {
+        return@withContext AiAssistStatus(false, error = needsHistory(), hostPackage = host.packageName, protocol = agreement.protocol)
+      }
+      when (val reply = connection.call(AiAssistProtocol.METHOD_SCOPE, AiAssistProtocol.scopeRequest(agreement.usable))) {
         is AiAssistReply.Ok -> AiAssistProtocol.statusOf(reply.json, host.packageName, agreement)
         else -> AiAssistStatus(false, error = reply.error(), hostPackage = host.packageName, protocol = agreement.protocol)
       }
@@ -209,6 +227,8 @@ class AiAssistClient internal constructor(
    */
   fun ask(request: AiAssistRequest): Flow<AiAssistProgress> {
     require(request.chat == null && request.file == null) { "una domanda con una chat o un file passa da start() (F9.13)" }
+    checkV5(request)
+    require(request.history != AiAssistRequest.HistoryFull) { "history = full vuole una chat: passa da start() (F8.63)" }
     return channelFlow {
       val assembler = AiAssistAssembler()
       suspend fun fail(code: String) { assembler.fail(AiAssistError(code)); send(assembler.progress) }
@@ -222,7 +242,12 @@ class AiAssistClient internal constructor(
       // Vero se la fine l'ha decisa l'app (tempo scaduto, PampAI muta o morta) e non PampAI: allora va annullata li'.
       var endedHere = false
       try {
-        (negotiateAgreement(connection) as? Negotiated.Refused)?.let { assembler.fail(it.error); send(assembler.progress); return@channelFlow }
+        val agreement = when (val n = negotiateAgreement(connection)) {
+          is Negotiated.Agreed -> n.agreement
+          is Negotiated.Refused -> { assembler.fail(n.error); send(assembler.progress); return@channelFlow }
+        }
+        // F8.63: una domanda con `history` non parte verso un PampAI che non parla il 5 (salverebbe tutto).
+        if (request.v5 && !agreement.history) { assembler.fail(needsHistory()); send(assembler.progress); return@channelFlow }
         val inbox = Channel<String>(Channel.UNLIMITED)
         val hostDied = CompletableDeferred<Unit>()
         val polled = config.pollIntervalMillis > 0
@@ -331,7 +356,14 @@ class AiAssistClient internal constructor(
   suspend fun start(request: AiAssistRequest): AiAssistStart = withContext(io) {
     val chat = request.chat
     require(chat != null) { "start() vuole una chat: AiAssistChat.New col file, o AiAssistChat.Existing" }
-    require(chat !is AiAssistChat.New || request.file != null) { "una chat nuova nasce col file (versione 1)" }
+    checkV5(request)
+    if (request.v5) {
+      // F8.63: nel 5 le chat sono di testo, e solo `full` ne ha una.
+      require(request.history == AiAssistRequest.HistoryFull) { "con history = none niente chat: passa da ask() (F8.63)" }
+      require(request.file == null) { "nel protocollo 5 le chat sono di testo, senza file (F8.63)" }
+    } else {
+      require(chat !is AiAssistChat.New || request.file != null) { "una chat nuova nasce col file (versione 1), o senza file col protocollo 5" }
+    }
     val file = request.file
     fun refused(error: AiAssistError): AiAssistStart { file?.source?.let { runCatching { it.close() } }; return AiAssistStart.Refused(error) }
     // La cartella sicura non esce in nessuna forma, nemmeno verso una PampAI che c'e'.
@@ -345,7 +377,12 @@ class AiAssistClient internal constructor(
       is Negotiated.Agreed -> n.agreement
       is Negotiated.Refused -> { connection.close(); return@withContext refused(n.error) }
     }
-    if (!agreement.files) {
+    if (request.v5 && !agreement.history) {
+      // F8.63: il rifiuto verso un ospite senza il 5: niente assist_ask, niente testo.
+      connection.close()
+      return@withContext refused(needsHistory())
+    }
+    if (!request.v5 && !agreement.files) {
       // Il rifiuto verso un ospite 3: niente indirizzo, niente assist_ask (§ 3). È una regola dell'engine, provata.
       connection.close()
       return@withContext refused(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
@@ -488,7 +525,11 @@ class AiAssistClient internal constructor(
         is Negotiated.Agreed -> n.agreement
         is Negotiated.Refused -> return@withContext AiAssistChatInfo(false, error = n.error)
       }
-      if (!agreement.files) return@withContext AiAssistChatInfo(false, error = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsFile)))
+      // F8.63: anche le chat di testo, con un PampAI che parla il 5.
+      if (!agreement.files && !agreement.history) {
+        val needs = if (config.requireHistory) AiAssistError.NeedsHistory else AiAssistError.NeedsFile
+        return@withContext AiAssistChatInfo(false, error = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(needs)))
+      }
       chatInfoOn(connection, chatId)
     } finally {
       connection.close()
@@ -550,6 +591,23 @@ class AiAssistClient internal constructor(
     val parsed = AiAssistProtocol.batchOf(batch) ?: return false
     return assembler.add(parsed.events)
   }
+
+  /**
+   * F8.63: le regole del 5 dalla parte dell'app, prima di parlare con PampAI. Una domanda con un compito, uno stile o un
+   * campo del 5 deve dire `history`; un'app che parla solo il 5 ([AiAssistClientConfig.requireHistory]) non manda
+   * niente senza; la pagina non va nel 5; l'istruzione sta nei suoi 500 caratteri.
+   */
+  private fun checkV5(request: AiAssistRequest) {
+    require(request.v5 || !request.needsV5) { "questa domanda usa il protocollo 5: dille history (none o full) (F8.63)" }
+    require(request.v5 || !config.requireHistory) { "quest'app parla solo col protocollo 5: ogni domanda dice history (F8.63)" }
+    if (!request.v5) return
+    require(request.history in AiAssistRequest.Histories) { "history: none o full (F8.63)" }
+    require(request.page == null) { "nel protocollo 5 la pagina non c'e' (F8.63)" }
+    request.task.instruction?.let { require(AiAssistWriting.cleanInstruction(it).length <= AiAssistTask.MaxInstructionChars) { "l'istruzione sta in 500 caratteri" } }
+  }
+
+  /** F8.63: «PampAI va aggiornata» per il 5. */
+  private fun needsHistory() = AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsHistory))
 
   private sealed interface Negotiated {
     class Agreed(val agreement: AiAssistProtocol.Agreement) : Negotiated

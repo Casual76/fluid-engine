@@ -43,14 +43,15 @@ internal object ViewerPrintProfile {
  * Apre il dialogo di stampa di sistema per [source]. [context] deve essere un'attività (lo chiede [PrintManager]):
  * altrimenti l'eccezione arriva al menu, che dice «Impossibile completare l'azione».
  */
-internal fun viewerPrintPages(context: Context, name: String, source: FluidPageSource, scope: CoroutineScope) {
+internal fun viewerPrintPages(context: Context, name: String, source: FluidPageSource, scope: CoroutineScope,
+  fallbackName: String = "documento") {
   val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
-  manager.print(name, ViewerPagesPrintAdapter(context, name, source, scope), null)
+  manager.print(name, ViewerPagesPrintAdapter(context, name, source, scope, fallbackName), null)
 }
 
-/** Il nome del documento per la coda di stampa: quello del file, che finisca con `.pdf`. Pura. */
-internal fun viewerPrintFileName(title: String): String =
-  title.ifBlank { "documento" }.let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
+/** Il nome del documento per la coda di stampa: quello del file (o [fallback]), che finisca con `.pdf`. Pura. */
+internal fun viewerPrintFileName(title: String, fallback: String = "documento"): String =
+  title.ifBlank { fallback }.let { if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf" }
 
 /** Le pagine (da zero) di [ranges] fra le [count] del documento. Pura. */
 internal fun viewerPrintPagesIn(ranges: Array<PageRange>, count: Int): List<Int> =
@@ -75,6 +76,7 @@ private class ViewerPagesPrintAdapter(
   private val name: String,
   private val source: FluidPageSource,
   private val scope: CoroutineScope,
+  private val fallbackName: String,
 ) : PrintDocumentAdapter() {
   private var attributes: PrintAttributes? = null
 
@@ -95,7 +97,7 @@ private class ViewerPagesPrintAdapter(
       callback.onLayoutFailed(null)
       return
     }
-    val info = PrintDocumentInfo.Builder(viewerPrintFileName(name))
+    val info = PrintDocumentInfo.Builder(viewerPrintFileName(name, fallbackName))
       .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
       .setPageCount(count)
       .build()

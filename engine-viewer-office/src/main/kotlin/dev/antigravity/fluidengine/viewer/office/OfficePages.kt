@@ -237,7 +237,7 @@ internal class OfficePages(private val worker: CoroutineScope) :
       }
     job.invokeOnCompletion { e ->
       if (!first.isCompleted)
-        first.completeExceptionally(e ?: IllegalStateException("Nessuna pagina"))
+        first.completeExceptionally(e ?: IllegalStateException(officeErrors.noPages))
     }
     try {
       first.await()
@@ -250,7 +250,7 @@ internal class OfficePages(private val worker: CoroutineScope) :
   suspend fun append(page: OfficePage) {
     currentCoroutineContext().ensureActive()
     synchronized(pages) {
-      if (pages.size >= 3000) tooLarge("Oltre 3000 pagine")
+      if (pages.size >= 3000) tooLarge(officeErrors.tooManyPages)
       pages += page
       count = pages.size
     }
@@ -273,7 +273,7 @@ internal class OfficePages(private val worker: CoroutineScope) :
       val page = at(index)
       dev.antigravity.fluidengine.viewer.FluidViewerRaster.render(null, target, bytesPerPixel = 16) {
         drawOfficePage(page, it).asImageBitmap()
-      } ?: tooLarge("Memoria insufficiente per la pagina Office")
+      } ?: tooLarge(officeErrors.pageMemory)
     }
 
   suspend fun search(query: String): List<dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageMatch> {

@@ -198,9 +198,12 @@ object AiAssistFileForm {
   val All: Set<String> = setOf(Original, Text)
 }
 
-/** La chat di una domanda (protocollo 4): una nuova, che nasce col file, o una che c'e' gia', dal suo nome segreto. */
+/**
+ * La chat di una domanda (protocollo 4): una nuova, che nasce col file, o una che c'e' gia', dal suo nome segreto.
+ * F8.63 (K-05, protocollo 5): con `history = full` anche una chat di **testo**, che nasce senza file.
+ */
 sealed interface AiAssistChat {
-  /** Una chat nuova: nasce col file della domanda. */
+  /** Una chat nuova: nasce col file della domanda, o (protocollo 5, `history = full`) senza file. */
   data object New : AiAssistChat
 
   /** Una chat che c'e' gia': [chatId] e' il nome segreto che PampAI ha dato all'app. */
@@ -265,6 +268,8 @@ data class AiAssistFileUse(
  */
 data class AiAssistChatInfo(
   val exists: Boolean,
+  /** F8.63 (K-05): una chat di testo (protocollo 5), senza file. */
+  val text: Boolean = false,
   val filePresent: Boolean = false,
   val fileUntilMillis: Long? = null,
   val questions: Int = 0,

@@ -77,6 +77,12 @@ class AppPolicy(val apps: Map<String, AppEntry> = DEFAULT, val devBuild: Boolean
     /** Pampa Archive (F10.14): lo stesso pacchetto di `AiAssistPolicy` (F10.13), firmato con la chiave dello Store. */
     const val ARCHIVE = "dev.pampa.archive"
 
+    /**
+     * F8.63 (K-03 della tastiera) · Fluid Keyboard: lo stesso pacchetto di `AiAssistPolicy.KeyboardPackage`, firmato con la
+     * chiave dello Store (anche la `.debug`, che vale solo con lo Store di sviluppo).
+     */
+    const val KEYBOARD = "dev.pampa.keyboard"
+
     private fun sync(vararg scopes: String) = mapOf("sync" to scopes.toSet())
 
     /** La tabella di partenza, uguale a `apps.json` del contratto v1 (una prova le confronta). */
@@ -100,6 +106,12 @@ class AppPolicy(val apps: Map<String, AppEntry> = DEFAULT, val devBuild: Boolean
       // server, mai le password) e i suoi backup (`sync.backup`). Niente luoghi né persone; la `.debug` solo con lo
       // Store di sviluppo, come le altre. `apps.json` del server dalla F10.14.
       AppEntry(ARCHIVE, "Pampa Archive", sync("sync.data", "sync.backup")),
+      // F8.63 (K-03 della tastiera) · le sue parole e le sue scorciatoie (`sync.data`: le raccolte `keyboard.words` e
+      // `keyboard.shortcuts`, gli spazi di `engine-sync`) e il backup delle impostazioni (`sync.backup`). Il server non
+      // dichiara le raccolte una per una: con `sync.data` un'app ha le sue (tranne `places`, dello Store), ognuna solo
+      // sua, dentro i 20 MB dell'app. L'aspetto comune lo legge come ogni app firmata dallo Store, anche fuori dalla
+      // tabella. Niente luoghi, persone, Notes, Google. `apps.json` del server va aggiornato con la stessa riga.
+      AppEntry(KEYBOARD, "Fluid Keyboard", sync("sync.data", "sync.backup")),
     ).associateBy { it.packageName }
   }
 }

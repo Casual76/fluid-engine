@@ -1,0 +1,193 @@
+package dev.antigravity.fluidengine.viewer.data
+
+import androidx.compose.runtime.Immutable
+
+/**
+ * F8.52 · Le frasi degli errori della famiglia «data» ([FluidDataStrings.errors]): il motivo di un file non valido
+ * (nell'avviso dell'albero e nel pannello info), gli avvisi dei libri protetti da DRM e ciò che finisce nel messaggio di
+ * una `FluidViewerException`.
+ */
+@Immutable
+data class FluidDataErrorStrings(
+  // JSON.
+  val endOfFile: String = "la fine del file",
+  val newline: String = "un a capo",
+  val controlCharacter: String = "un carattere di controllo",
+  /** Un carattere trovato: «x». */
+  val character: (char: Char) -> String = { "«$it»" },
+  val unclosedComment: String = "commento non chiuso",
+  val loneSlash: String = "«/» da solo: un commento comincia con «//» o «/*»",
+  /** Anche per XML. */
+  val tooDeep: (levels: Int) -> String = { "annidato troppo in profondità (oltre $it livelli)" },
+  val endsBeforeValue: String = "il file finisce dove serve un valore",
+  val doubleQuotedValues: String = "le stringhe JSON vogliono le virgolette doppie",
+  val unexpectedValue: (found: String) -> String = { "valore inatteso: $it" },
+  val doubleQuotedKeys: String = "le chiavi JSON vogliono le virgolette doppie",
+  val expectedKey: (found: String) -> String = { "attesa una chiave fra virgolette, trovato $it" },
+  val expectedColon: (key: String, found: String) -> String = { key, found -> "atteso «:» dopo la chiave «$key», trovato $found" },
+  val expectedComma: (close: Char, found: String) -> String = { close, found -> "atteso «,» o «$close», trovato $found" },
+  val unclosedString: String = "stringa non chiusa",
+  val unicodeEscape: String = "«\\u» vuole quattro cifre esadecimali",
+  val badEscape: (escape: String) -> String = { "sequenza di escape non valida: «\\$it»" },
+  val unclosedBeforeNewline: String = "stringa non chiusa prima dell'a capo",
+  val controlInString: String = "carattere di controllo dentro una stringa",
+  val leadingZero: String = "un numero JSON non comincia con 0 seguito da cifre",
+  val badNumber: (number: String) -> String = { "numero non valido: «$it»" },
+  val digitsAfterPoint: String = "dopo il punto decimale servono cifre",
+  val exponentDigits: String = "l'esponente vuole almeno una cifra",
+  val badNumberEnd: (found: String, number: String) -> String = { found, number -> "numero non valido: $found dopo «$number»" },
+  val expectedWord: (word: String) -> String = { "valore inatteso: atteso «$it»" },
+  val unexpectedAfterWord: (word: String) -> String = { "valore inatteso dopo «$it»" },
+  val emptyLine: String = "riga vuota",
+  val emptyJson: String = "il file è vuoto",
+  val moreAfterValue: (found: String) -> String = { "dopo il valore c'è dell'altro ($it): un file con un valore per riga è NDJSON" },
+  val invalidLine: (message: String) -> String = { "riga non valida: $it" },
+  // XML.
+  val readStopped: (reason: String) -> String = { "il file non si legge fino in fondo ($it)" },
+  val noElement: String = "il file non ha un elemento",
+  val misplacedTag: (raw: String) -> String = { "tag chiuso nel posto sbagliato: $it" },
+  val unclosedElements: String = "il file finisce prima di chiudere tutti gli elementi",
+  val unknownEntity: (raw: String) -> String = { "entità sconosciuta: $it" },
+  val badAttribute: (raw: String) -> String = { "attributo non valido: $it" },
+  val invalidXml: String = "XML non valido",
+  val invalidXmlBecause: (raw: String) -> String = { "XML non valido: $it" },
+  /** Il messaggio di un albero che non si apre: [format] è «XML» o «Property list». */
+  val notThatFormat: (format: String, reason: String) -> String = { format, reason -> "Il file non è $format: $reason" },
+  // Property list.
+  val xmlPlist: String = "Property list XML",
+  val binaryPlist: String = "Property list binaria",
+  val invalidData: String = "dati non validi",
+  val notBinaryPlist: String = "non è un plist binario",
+  val badPlistTrailer: String = "la coda del plist binario non è valida",
+  val referenceOutOfTable: String = "riferimento fuori dalla tabella",
+  val objectOutOfFile: String = "oggetto fuori dal file",
+  val circularReference: String = "riferimento circolare",
+  val unknownPlistType: (marker: String) -> String = { "tipo sconosciuto $it" },
+  val brokenPlist: (reason: String) -> String = { "plist binario rotto: $it" },
+  val readOutOfFile: String = "lettura fuori dal file",
+  // CSV.
+  val csvTooLarge: (limit: Long) -> String = { "CSV oltre $it byte da trascrivere" },
+  // ZIP (dentro un EPUB).
+  val truncatedZip: String = "ZIP troncato",
+  val notZip: String = "non è uno ZIP",
+  val zipWithoutIndex: String = "ZIP senza indice",
+  val badZipIndex: String = "indice dello ZIP non valido",
+  val entryEncrypted: (name: String) -> String = { "la voce $it è cifrata" },
+  val entryTooLarge: (name: String) -> String = { "la voce $it è troppo grande" },
+  val entrySuspicious: (name: String) -> String = { "la voce $it è compressa in modo sospetto" },
+  val entryInvalid: (name: String) -> String = { "voce $it non valida" },
+  /** Una voce compressa oltre quanto si può leggere in memoria. */
+  val entryTooBig: (name: String) -> String = { "voce $it troppo grande" },
+  val unsupportedCompression: (method: Int) -> String = { "metodo di compressione $it non supportato" },
+  val entryIncomplete: (name: String) -> String = { "la voce $it è incompleta" },
+  val entryDamaged: (name: String) -> String = { "la voce $it è danneggiata" },
+  // EPUB.
+  val epubNotZip: String = "L'EPUB non è uno ZIP leggibile",
+  val noContainer: String = "L'EPUB non ha META-INF/container.xml",
+  val noRootfile: String = "L'EPUB non dice dov'è il pacchetto (OPF)",
+  val missingPackage: (path: String) -> String = { "Manca il pacchetto dell'EPUB: $it" },
+  val noChapters: String = "L'EPUB non ha capitoli da leggere",
+  val missingChapter: (path: String) -> String = { "Manca il capitolo $it" },
+  // I libri protetti.
+  val adeptProtected: String = "Il libro è cifrato con Adobe ADEPT: si legge solo con l'account e l'app che l'hanno comprato.",
+  val fairPlayProtected: String = "Il libro è cifrato con Apple FairPlay: si legge solo in Libri, con l'ID Apple che l'ha comprato.",
+  val lcpProtected: String = "Il libro è cifrato con Readium LCP: si legge in un'app che conosce la sua licenza e la sua frase segreta.",
+  /** Il «sistema» di un libro cifrato senza un DRM che si riconosce. */
+  val fileEncryption: String = "cifratura del file",
+  val encryptedText: (resources: Int, algorithms: String) -> String = { resources, algorithms ->
+    "Il testo del libro è cifrato (${if (resources == 1) "1 risorsa" else "$resources risorse"}, $algorithms): " +
+      "serve l'app con la sua chiave."
+  },
+  val unknownAlgorithm: String = "algoritmo non dichiarato",
+  // Mail, calendari e contatti.
+  val notMail: String = "Non è un messaggio di posta",
+  val notCalendar: String = "Non è un calendario iCalendar",
+  val noContacts: String = "Non ci sono contatti nel file",
+) {
+  companion object {
+    /** Le stesse frasi in inglese. */
+    fun english(): FluidDataErrorStrings = FluidDataErrorStrings(
+      endOfFile = "the end of the file",
+      newline = "a line break",
+      controlCharacter = "a control character",
+      character = { "“$it”" },
+      unclosedComment = "unclosed comment",
+      loneSlash = "a single “/”: a comment starts with “//” or “/*”",
+      tooDeep = { "nested too deeply (more than $it levels)" },
+      endsBeforeValue = "the file ends where a value is expected",
+      doubleQuotedValues = "JSON strings need double quotes",
+      unexpectedValue = { "unexpected value: $it" },
+      doubleQuotedKeys = "JSON keys need double quotes",
+      expectedKey = { "expected a quoted key, found $it" },
+      expectedColon = { key, found -> "expected “:” after the key “$key”, found $found" },
+      expectedComma = { close, found -> "expected “,” or “$close”, found $found" },
+      unclosedString = "unclosed string",
+      unicodeEscape = "“\\u” needs four hexadecimal digits",
+      badEscape = { "invalid escape sequence: “\\$it”" },
+      unclosedBeforeNewline = "string not closed before the line break",
+      controlInString = "control character inside a string",
+      leadingZero = "a JSON number can’t start with 0 followed by digits",
+      badNumber = { "invalid number: “$it”" },
+      digitsAfterPoint = "digits are needed after the decimal point",
+      exponentDigits = "the exponent needs at least one digit",
+      badNumberEnd = { found, number -> "invalid number: $found after “$number”" },
+      expectedWord = { "unexpected value: expected “$it”" },
+      unexpectedAfterWord = { "unexpected value after “$it”" },
+      emptyLine = "empty line",
+      emptyJson = "the file is empty",
+      moreAfterValue = { "there is more after the value ($it): a file with one value per line is NDJSON" },
+      invalidLine = { "invalid line: $it" },
+      readStopped = { "the file can’t be read to the end ($it)" },
+      noElement = "the file has no element",
+      misplacedTag = { "tag closed in the wrong place: $it" },
+      unclosedElements = "the file ends before all elements are closed",
+      unknownEntity = { "unknown entity: $it" },
+      badAttribute = { "invalid attribute: $it" },
+      invalidXml = "invalid XML",
+      invalidXmlBecause = { "invalid XML: $it" },
+      notThatFormat = { format, reason -> "The file isn’t $format: $reason" },
+      xmlPlist = "XML property list",
+      binaryPlist = "Binary property list",
+      invalidData = "invalid data",
+      notBinaryPlist = "not a binary plist",
+      badPlistTrailer = "the binary plist trailer isn’t valid",
+      referenceOutOfTable = "reference outside the table",
+      objectOutOfFile = "object outside the file",
+      circularReference = "circular reference",
+      unknownPlistType = { "unknown type $it" },
+      brokenPlist = { "broken binary plist: $it" },
+      readOutOfFile = "read outside the file",
+      csvTooLarge = { "CSV over $it bytes to transcode" },
+      truncatedZip = "truncated ZIP",
+      notZip = "not a ZIP",
+      zipWithoutIndex = "ZIP without a directory",
+      badZipIndex = "invalid ZIP directory",
+      entryEncrypted = { "the entry $it is encrypted" },
+      entryTooLarge = { "the entry $it is too large" },
+      entrySuspicious = { "the entry $it is suspiciously compressed" },
+      entryInvalid = { "invalid entry $it" },
+      entryTooBig = { "entry $it too large" },
+      unsupportedCompression = { "unsupported compression method $it" },
+      entryIncomplete = { "the entry $it is incomplete" },
+      entryDamaged = { "the entry $it is damaged" },
+      epubNotZip = "The EPUB isn’t a readable ZIP",
+      noContainer = "The EPUB has no META-INF/container.xml",
+      noRootfile = "The EPUB doesn’t say where its package (OPF) is",
+      missingPackage = { "The EPUB package is missing: $it" },
+      noChapters = "The EPUB has no chapters to read",
+      missingChapter = { "Missing chapter $it" },
+      adeptProtected = "This book is encrypted with Adobe ADEPT: it can only be read with the account and app that bought it.",
+      fairPlayProtected = "This book is encrypted with Apple FairPlay: it can only be read in Apple Books, with the Apple ID that bought it.",
+      lcpProtected = "This book is encrypted with Readium LCP: it can be read in an app that knows its license and passphrase.",
+      fileEncryption = "file encryption",
+      encryptedText = { resources, algorithms ->
+        "The text of the book is encrypted (${if (resources == 1) "1 resource" else "$resources resources"}, $algorithms): " +
+          "the app with its key is needed."
+      },
+      unknownAlgorithm = "algorithm not declared",
+      notMail = "Not an email message",
+      notCalendar = "Not an iCalendar file",
+      noContacts = "There are no contacts in the file",
+    )
+  }
+}

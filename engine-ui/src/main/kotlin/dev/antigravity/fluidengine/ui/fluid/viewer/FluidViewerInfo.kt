@@ -132,7 +132,7 @@ fun FluidViewerInfoProvider(info: @Composable (Int) -> FluidViewerInfo?, content
 fun FluidFileInfoSheet(
   info: FluidViewerInfo?,
   onDismissRequest: () -> Unit,
-  strings: FluidViewerStrings = FluidViewerStrings(),
+  strings: FluidViewerStrings = LocalFluidLabels.current.viewer.frame,
   extra: @Composable () -> Unit = {},
 ) {
   // Mentre il foglio scende, le ultime informazioni restano: il contenuto non sparisce a metà discesa.
@@ -518,7 +518,7 @@ private fun ViewerInfoContents(info: FluidViewerInfo, backdrop: GlassBackdropSta
     val surface = colors.primary.copy(alpha = .16f).compositeOver(colors.surfaceContainerHigh)
     viewerInfoText(surface, legibleFill(colors.primary, listOf(surface), minContrast = 4.55f))
   }
-  val fileStrings = FluidUnknownPresetStrings()
+  val fileStrings = LocalFluidLabels.current.viewer.unknown
   val kind = when {
     viewerIsApk(info.file) -> fileStrings.androidPackage
     info.file.kind == FluidFileKind.Executable -> fileStrings.executableType

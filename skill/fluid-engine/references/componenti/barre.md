@@ -42,6 +42,7 @@ proprio margine.
 | un'azione primaria («Scrivi») sempre visibile, o in testa al rail | `standaloneTab(…)` senza ruolo; sul rail `FluidTabRail(header = { … })` |
 | che quell'azione resti **ferma** al bordo, stessa taglia a barra aperta e ripiegata (Mail di iOS 26) | `standaloneTab(key, icon, anchor = FluidStandaloneAnchor.PinnedEnd, onClick)` (F8.39) |
 | la stessa navigazione su telefono e tablet | `FluidAdaptiveNavigation(items, route, onSelect) { insets -> … }` |
+| che lì la pillola **non** si rimpicciolisca scorrendo (di serie sì, F8.45) | `FluidAdaptiveNavigation(…, tabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.Never)` |
 | la stessa, col tondo della ricerca sul telefono e il campo in cima alla pagina sul tablet | `FluidTabItem(…, role = FluidTabRole.Search)` e `FluidAdaptiveNavigation(…, searchActivation = FluidTabSearchActivation.SearchTabSelection, searchBarContent = { field -> … }) { insets -> … }` (sezione «La ricerca nella navigazione adattiva») |
 | che in selezione la tab bar **diventi** le azioni e poi torni com'era | niente sulla tab bar: la pagina dichiara `selection(…)` nella sua barra; la tab bar sta dentro `ProvideFluidChrome` o è quella di `FluidAdaptiveNavigation` (sezione «La tab bar che diventa le azioni») |
 | una barra laterale chiamata a mano (anche su telefono) | `FluidSidebar` |
@@ -197,7 +198,8 @@ toolbar = {
 **I preset d'uso** (F6B.6) sono costruttori di `FluidSearchSpec`: `search`, `message`, `note`, `assistant` e `findInPage`
 («trova nella pagina», con `rememberFluidFindState(testo)` per le occorrenze in una `String` o in un `AnnotatedString`). Ognuno
 sceglie icona, segnaposto, tasto a destra, invio che chiude o resta aperto (`onSubmit`) e righe (`maxLines`). La tabella e le
-scene sono in [elementi-dinamici.md](elementi-dinamici.md), «Il campo: i preset d'uso» e «Trova nella pagina».
+scene sono in [elementi-dinamici.md](elementi-dinamici.md), «Il campo: i preset d'uso» e «Trova nella pagina». Un preset senza
+`prompt` parla la lingua di `FluidLabels.search` (F8.52).
 
 Sopra un fondo carico il campo aperto si vela secondo l'inchiostro che il piano gli dà (nero al 40% sotto un inchiostro
 chiaro, bianco al 16% sotto uno scuro), in proporzione all'apertura: sul ritaglio carico di prova del banco il testo
@@ -647,6 +649,22 @@ le azioni nel pannello a 800 e 1400 dp); le tracce `selezione-entra`, `selezione
 **in alto**, flottante e centrata, col tasto che la **apre in una barra laterale**. La rotta e le azioni sono dell'app;
 la scelta del pannello si salva con l'Activity e ritorna quando la finestra si riallarga.
 
+**Sotto i 600 dp la pillola si rimpicciolisce scorrendo** (F8.45, richiesta E-27 di Pampa Archive), come la barra a DSL
+con `rememberFluidFloatingTabBarScrollConnection()` e come la tab bar di iOS 26 col «minimize on scroll». Lo scorrimento
+della pagina attiva arriva da sé alla pillola: le pagine di `FluidScreen` (e ogni lista dentro `content`) non collegano
+niente. Stesse regole e stessi tempi della barra a DSL (sezione «Quando si ripiega»): si rimpicciolisce dopo **50 dp**
+scorsi in giù, torna grande dopo **8 dp** in su o tirando in cima, un cambio di scheda la riapre, e col campo della
+ricerca aperto nel tondo resta aperta. `tabBarInlineBehavior` (in tutte le firme) lo sceglie: di serie
+`FluidFloatingTabBarInlineBehavior.OnScrollDown`, `Never` la tiene sempre grande, com'era prima della F8.45. Sopra i
+600 dp (rail, tab bar in alto, barra laterale) lo scorrimento non tocca la navigazione; tornando sotto i 600 dp la
+pillola riparte grande. Prima la connessione c'era ma nessuna pagina la portava, e la pillola restava sempre grande.
+
+```kotlin
+// La pillola che resta grande, come prima della F8.45.
+FluidAdaptiveNavigation(destinations, route, { route = it.route },
+  tabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.Never) { insets -> Pages(route, insets) }
+```
+
 ```kotlin
 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()) {
   FluidAdaptiveNavigation(destinations, route, { route = it.route }) { insets ->
@@ -657,6 +675,80 @@ Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDra
   }
 }
 ```
+
+### Azione primaria e rail sugli schermi larghi (F8.51)
+
+`FluidAdaptiveNavigationOptions` permette di dare un posto a «Scrivi» in ogni forma. La pillola usa il
+tondo di `standaloneTab` con `FluidStandaloneAnchor.PinnedEnd`: il tasto resta al bordo finale, alla stessa
+altezza e con la stessa misura mentre le schede si ripiegano. Nel rail è l'intestazione sopra le schede.
+Se si usa la forma larga di serie, il tasto sta in testa alla barra in alto e alla barra laterale.
+
+```kotlin
+FluidAdaptiveNavigation(
+  items = destinations,
+  selectedRoute = route,
+  onSelect = { route = it.route },
+  options = FluidAdaptiveNavigationOptions(
+    keepRailOnWideScreens = true,
+    primaryAction = FluidNavigationPrimaryAction("Scrivi", FluidIcons.Edit, onClick = openComposer),
+  ),
+) { insets -> Pages(route, insets) }
+```
+
+Con `keepRailOnWideScreens = true` il rail compare a 600 dp e resta anche oltre i 1000 dp, con lo
+stesso sfondo e gli stessi spazi della navigazione adattiva. Le firme senza opzioni continuano a usare
+le forme di serie. Se si passa un'azione primaria insieme a una voce di ricerca o prominente, sul
+telefono quelle destinazioni stanno fra le schede e il tondo spetta all'azione. Con
+`SearchTabSelection` il campo compare in cima alla pagina anche lì.
+
+In galleria, «Elementi nuovi» → «Navigazione della posta» → «Posta con Scrivi». Scorri l'elenco sul
+telefono e prova «Cartelle archiviate» col testo di sistema al 200% su uno schermo largo.
+
+### Il visore a tutto schermo sul tablet (F8.57)
+
+Da 600 dp in su **un visore dei file davanti copre tutta la navigazione** (la richiesta E-33 di Pampa Archive): il rail,
+la tab bar in alto, la barra laterale (con l'azione primaria di F8.51 e il campo della ricerca in cima alla pagina) restano
+dove sono, ferme e della loro misura, e `FluidFileViewer` (anche quello che apre `FluidFileBrowser`) ci passa sopra. È
+Quick Look su iPad: il file aperto da File cresce dalla miniatura fino a riempire lo schermo e copre la barra laterale,
+che non scivola via; chiudendolo il file torna nella miniatura e la barra si scopre, ferma dov'era. **Sotto i 600 dp non
+cambia niente**: la capsula del visore prende il posto della pillola, come prima.
+
+Fase per fase, in una rotta di `FluidNavHost` (`fluidFileViewerRoute`):
+
+1. **Entrata.** Il file cresce dalla miniatura, con lo zoom di sempre, **fino al bordo vero dello schermo**: la sua pagina è
+   grande quanto la navigazione, oltre il bordo dell'host, e si disegna in uno strato sopra la navigazione. La sagoma
+   copre la barra laterale (o il rail, o la capsula in alto) man mano che si allarga. Niente sotto cambia posto né misura:
+   la griglia e la miniatura restano ferme.
+2. **A visore fermo** la navigazione è coperta del tutto e non si compone: TalkBack non la trova e il dito arriva al
+   visore, anche sopra la colonna (il tasto Indietro del visore sta lì). Le barre del visore stanno nel visore, dalla cima
+   della finestra.
+3. **Uscita** (la X, Indietro, il dito in giù, l'indietro predittivo). Il file rientra nella sua miniatura, che non si è
+   mai mossa, e la navigazione c'è di nuovo sotto di lui, intera, e si scopre man mano: nessun salto di larghezza, né al
+   primo fotogramma né all'ultimo. Un gesto annullato la ricopre.
+
+```kotlin
+// Di serie non serve niente. Per lasciare la navigazione accanto ai visori, come prima della F8.57:
+FluidAdaptiveNavigation(items, route, { route = it.route },
+  options = FluidAdaptiveNavigationOptions(fullScreenFileViewers = false)) { insets -> Pages(route, insets) }
+
+// Una pagina dell'app che vuole tutto lo schermo (un lettore, una mappa), anche con i visori spenti:
+composable("lettore") {
+  FluidAdaptiveNavigationFullScreen { Reader() }
+}
+```
+
+- **Rotazione e ricreazione**: la pagina ritrova subito la navigazione intera; passando sotto i 600 dp vale la forma del
+  telefono, tornando larghi il visore copre di nuovo.
+- **Indietro**: l'ordine non cambia. Con un visore aperto dalla pagina della ricerca, Indietro chiude prima il visore e
+  poi la ricerca (prima della F8.57 il campo passava davanti al visore).
+- **Dove non vale**: nel foglio del visore (F8.27, sta già davanti a tutto), nei due pannelli di `FluidListDetailScaffold`
+  (un pannello non è lo schermo), in una scheda nascosta di `FluidTabPages`, in un host di pagine dentro la pagina di un
+  altro host. Con `FluidNavHost(pageColor = …)` diverso dallo sfondo del tema, durante lo zoom la colonna sotto la barra
+  resta del colore del tema (la pagina che copre ha il suo fondo).
+- **Come è fatto**: la pagina che copre ha il riquadro della navigazione (`FluidPageHostState.pageRect`), lo zoom
+  dell'host arriva a quel riquadro, e la pagina (con l'immagine che viaggia dalla miniatura) si registra in uno strato che
+  `FluidAdaptiveNavigation` disegna dopo le sue barre. I tocchi e TalkBack la trovano al suo posto nel contenuto: mentre
+  copre, l'host non ritaglia ai suoi bordi.
 
 ### La ricerca nella navigazione adattiva (F8.37)
 
@@ -698,7 +790,8 @@ sta in fondo alla tab bar e fra le schede nella barra laterale, e il campo è qu
 colonna non avrebbe posto nel rail (84 dp) né nella capsula in alto, e cambierebbe posto a ogni forma. La scena è in
 «Elementi nuovi» → «Ricerca nella navigazione adattiva» (`--es gallery.page NewElements --es novita.scene
 ricerca-adattiva`); le prove `F8p37AdaptiveSearchTest` e `F8p37ScenesTest` (sample) e `F8p37TabRoleCompatTest`
-(engine-ui).
+(engine-ui). Dalla F8.45 «Recenti» ha abbastanza documenti da scorrere anche su un telefono alto: scorrendo si vede la
+pillola rimpicciolirsi e tornare grande (prova `F8p45AdaptiveMinimizeTest`, sample).
 
 **La barra di stato** (F6B.12, scelta di Alessio del 22 novembre 2026). Il rail, la tab bar in alto e la barra laterale
 stanno sotto la barra di stato, come la barra in alto di `FluidScreen`; la pagina resta a finestra intera e la conta da sé,
@@ -761,11 +854,15 @@ si raccordano durante il viaggio. Copre lo sfondo di serie della colonna. Il mar
 posato dall'app. Rispetta il verso di lettura. Sotto Android 12 resta il riflesso senza sfocatura. Il testo va su un altro
 nodo, e resta nitido.
 
-**`FluidTabRail`** è la forma delle larghezze di mezzo: 84 dp di larghezza, una scheda ogni 64 dp con l'icona da 28 a
+**`FluidTabRail`** è la forma delle larghezze di mezzo: 84 dp di larghezza, schede di almeno 64 dp con l'icona da 28 a
 inchiostro pieno, una goccia di vetro come indicatore che preme, corre e rilascia; senza una scheda corrispondente alla
 rotta la goccia non si mostra. Ogni scheda ha `Role.Tab`, `selected` e il tag `top_level_<rotta>`. Non si ripiega. Con
 `header = { … }` un'azione sta in testa, fuori dal vetro, 8 dp sopra la capsula. Fuori da `FluidAdaptiveNavigation` si usa
 dentro `FluidPaneScaffold` (`rail = { FluidTabRail(…) }`, larghezza di layout 112 dp, [schermata.md](schermata.md)).
+
+Le etichette vanno a capo quando serve. La scheda più alta determina l'altezza comune, così la goccia
+segue la selezione senza coprire le icone o le scritte. Se le schede superano l'altezza disponibile,
+si può scorrerle sotto l'intestazione.
 
 ## Le barre deprecate
 
@@ -835,6 +932,16 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   il campo anche col testo al 200%, TalkBack sul tondo; le voci senza ruolo come prima. `FluidTabBarExtensionsTest` (sample): segni, pulsante, movimento ridotto, rail con l'azione in testa, riga e
   colonna alle ordinate giuste, la rotta ripristinata attraverso il rail e la ricreazione, i pixel dell'estensione nei due versi di lettura e
   il raccordo nitido-sfocato.
+- `F8p57FullScreenViewerTest` (sample, F8.57): un visore in rotta dentro la navigazione adattiva a 1280 dp con la barra
+  laterale, a 1280 dp con la tab bar in alto e a 800 dp col rail e il campo della ricerca: a visore fermo la barra non c'è
+  nell'albero di TalkBack (né unito né no) e il file parte dal bordo dello schermo largo quanto lui; chiuso, la barra torna
+  e la miniatura è al suo posto al pixel. Fotogramma per fotogramma, all'apertura e alla chiusura, la miniatura e la barra
+  laterale non si muovono e non cambiano misura; sopra la colonna c'è il file nel fotogramma prima della chiusura e nel
+  primo della chiusura; il tasto Indietro del visore, sopra la colonna, risponde al dito. L'indietro predittivo riporta la
+  barra col dito giù (la miniatura ferma), l'annullo la ricopre; Indietro chiude prima il visore e poi la ricerca; la
+  larghezza che cambia (1280 → 800 → 400 → 1280) tiene il visore a tutto schermo; `fullScreenFileViewers = false` lascia
+  la barra; una pagina con `FluidAdaptiveNavigationFullScreen { }` copre anche con i visori spenti. Con `F8P57_TAVOLE`
+  salva la tavola dei fotogrammi dell'entrata e dell'uscita.
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.
 - M5 (sample): `M5PillFramesTest`, col vetro vero, fotogramma per fotogramma: il tocco cambia la pagina nel fotogramma
   del tocco (prima 160 ms dopo), la bolla premuta e trascinata col vetro nuovo e con quello di prima (le frange della

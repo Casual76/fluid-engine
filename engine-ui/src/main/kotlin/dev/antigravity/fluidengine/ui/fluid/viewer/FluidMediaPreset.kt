@@ -46,6 +46,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Replay
 import dev.antigravity.fluidengine.ui.fluid.icons.FormatListBulleted
 import dev.antigravity.fluidengine.ui.fluid.icons.GraphicEq
 import dev.antigravity.fluidengine.ui.fluidphysics.SizedMorphMenuButton
+import dev.antigravity.fluidengine.ui.glass.field.rememberGlassProbeState
 import dev.antigravity.fluidengine.ui.fluidphysics.FluidMorphMenuHost
 import dev.antigravity.fluidengine.ui.fluidphysics.LocalFluidMorphMenuState
 import dev.antigravity.fluidengine.ui.fluidphysics.rememberFluidMorphMenuState
@@ -75,7 +76,29 @@ data class FluidMediaPresetStrings(
   val sleepOff: String = "Spento",
   val sleepMinutes: (minutes: Int) -> String = { if (it == 60) "1 ora" else "$it minuti" },
   val sleepEndOfTrack: String = "Fine del brano",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidMediaPresetStrings = FluidMediaPresetStrings(
+      play = "Play",
+      pause = "Pause",
+      position = "Playback position",
+      skipBack = "Back 15 seconds",
+      skipForward = "Forward 15 seconds",
+      unknownDuration = "Unknown duration",
+      time = { elapsed, total -> "$elapsed of $total" },
+      chapters = "Chapters",
+      currentChapter = { index, count -> "Chapter $index of $count" },
+      speed = "Speed",
+      output = "Audio output",
+      more = "More",
+      sleepTimer = "Sleep timer",
+      sleepOff = "Off",
+      sleepMinutes = { if (it == 60) "1 hour" else if (it == 1) "1 minute" else "$it minutes" },
+      sleepEndOfTrack = "End of track",
+    )
+  }
+}
 
 /**
  * F6C.19 · Le scelte del «•••» dell'audio. Le velocità sono quelle del tasto «1×» del lettore, in ordine. Il timer è
@@ -116,7 +139,7 @@ fun FluidMediaPreset(
   chromeVisible: Boolean,
   modifier: Modifier = Modifier,
   sampleVideo: Boolean = content.sampleVideo,
-  strings: FluidMediaPresetStrings = FluidMediaPresetStrings(),
+  strings: FluidMediaPresetStrings = LocalFluidLabels.current.viewer.media,
 ) {
   key(content.session) {
     val session = content.session
@@ -328,7 +351,8 @@ private fun AudioPanel(content: FluidViewerContent.Media, duration: Long?, canSe
                 enabled = true, lens = 34.dp, horizontalPadding = 7.dp)
             }
           }
-          if (actionFailed) Text(FluidViewerStrings().actionFailed, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+          if (actionFailed) Text(LocalFluidLabels.current.viewer.frame.actionFailed,
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyMedium, color = colors.error)
         }
         // Keep the cover in place when a tap hides the controls.
@@ -405,8 +429,17 @@ private fun PlaybackButton(
   val icon = if (playing) FluidIcons.Filled.Pause else FluidIcons.Filled.PlayArrow
   val click = { if (session.playing) session.pause() else session.play() }
   if (appearanceNamespace == null) {
-    FluidGlassIconButton(click, backdrop = backdrop, enabled = enabled, size = audioSize) {
-      FluidIcon(icon, label, size = 30.dp)
+    // F8.60 (E-42 di Pampa Archive): sul Tab S9 il tasto della scheda audio era un cerchio di vetro senza glifo. Il tasto
+    // sta sul pannello pieno del lettore (`PlayerLight`/`PlayerDark`), di un colore che si sa: il glifo non deve
+    // dipendere da cosa la sonda adattiva del vetro legge sotto la lente. Il pannello fa da ospite fermo, sul lato del
+    // tema, come un vetro annidato in un pannello (niente sonda, niente giro dell'inchiostro e niente dissolvenza del
+    // contenuto), e il glifo ha l'inchiostro del pannello, scritto.
+    val dark = GlassDefaults.isDarkSurface()
+    val panel = rememberPlayerPanelHost(dark)
+    CompositionLocalProvider(LocalGlassAdaptiveHost provides panel) {
+      FluidGlassIconButton(click, backdrop = backdrop, enabled = enabled, size = audioSize) {
+        FluidIcon(icon, label, tint = if (dark) FluidGlassInkOnDark else FluidGlassInkOnLight, size = 30.dp)
+      }
     }
     return
   }
@@ -421,6 +454,20 @@ private fun PlaybackButton(
     FluidIcon(icon, label, tint = tint)
   }
 }
+
+/**
+ * F8.60 (E-42) · Il pannello del lettore audio come ospite adattivo dei vetri che porta: sempre sul lato del tema
+ * ([dark]), perché è pieno e del colore del tema. Non ha sonda: non misura e non gira mai.
+ */
+@Composable
+private fun rememberPlayerPanelHost(dark: Boolean): GlassAdaptiveState = rememberGlassAdaptiveState(
+  probe = rememberGlassProbeState(initialDark = dark),
+  role = GlassRole.Interactive,
+  darkSide = dark,
+  inkFollows = true,
+  flipAllowed = true,
+  large = false,
+)
 
 @Composable
 private fun SkipButton(label: String, seconds: Int, click: () -> Unit) {

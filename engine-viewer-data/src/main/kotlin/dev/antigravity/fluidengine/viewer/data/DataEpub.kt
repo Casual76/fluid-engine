@@ -61,24 +61,27 @@ internal class DataEpubBook(
  * L'offuscamento dei caratteri di IDPF e di Adobe non è un DRM: il libro si apre, e il pannello lo dice.
  */
 internal object DataEpub {
+  /** Il valore di [DataEpubBook.tocSource] di un libro senza indice; il pannello info lo dice nelle sue parole. */
+  const val NoToc = "nessuno"
+
   private val FontObfuscation = setOf("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC")
 
   /** Il libro, se si può leggere: con un DRM è un'eccezione «protetto» (per chi vuole solo leggerlo, come la miniatura). */
-  fun read(zip: DataZip): DataEpubBook {
-    val protection = protection(zip)
+  fun read(zip: DataZip, errors: FluidDataErrorStrings = DataWords.Italian.strings.errors): DataEpubBook {
+    val protection = protection(zip, errors)
     protection.drm?.let { throw FluidViewerException(FluidViewerFailure.Protected, it.reason) }
-    return metadata(zip, protection.obfuscatedFonts)
+    return metadata(zip, protection.obfuscatedFonts, errors)
   }
 
   /**
    * I metadati e la spina, anche di un libro protetto: l'OPF e l'indice non si cifrano mai (lo vieta OCF), quindi titolo,
    * autore e copertina si leggono lo stesso. I capitoli no.
    */
-  fun metadata(zip: DataZip, obfuscated: Int = 0): DataEpubBook {
-    val container = zip.read("META-INF/container.xml") ?: throw FluidViewerException(FluidViewerFailure.Corrupt, "L'EPUB non ha META-INF/container.xml")
-    val opfPath = rootfile(container) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, "L'EPUB non dice dov'è il pacchetto (OPF)")
-    val opf = zip.read(opfPath) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, "Manca il pacchetto dell'EPUB: $opfPath")
-    return pack(zip, opfPath, opf, obfuscated)
+  fun metadata(zip: DataZip, obfuscated: Int = 0, errors: FluidDataErrorStrings = DataWords.Italian.strings.errors): DataEpubBook {
+    val container = zip.read("META-INF/container.xml") ?: throw FluidViewerException(FluidViewerFailure.Corrupt, errors.noContainer)
+    val opfPath = rootfile(container) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, errors.noRootfile)
+    val opf = zip.read(opfPath) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, errors.missingPackage(opfPath))
+    return pack(zip, opfPath, opf, obfuscated, errors)
   }
 
   /** Il percorso dell'OPF da `container.xml`. */
@@ -100,18 +103,14 @@ internal object DataEpub {
    * Readium LCP; un `encryption.xml` che cifra il testo è un DRM anche senza nome. L'offuscamento dei caratteri di IDPF
    * e di Adobe non lo è: si conta e basta.
    */
-  fun protection(zip: DataZip): DataEpubProtection {
+  fun protection(zip: DataZip, errors: FluidDataErrorStrings = DataWords.Italian.strings.errors): DataEpubProtection {
     val (obfuscated, encrypted, algorithms) = encryption(zip)
     val drm = when {
-      zip.entry("META-INF/rights.xml") != null -> DataEpubDrm("Adobe ADEPT", encrypted,
-        "Il libro è cifrato con Adobe ADEPT: si legge solo con l'account e l'app che l'hanno comprato.")
-      zip.entry("META-INF/sinf.xml") != null -> DataEpubDrm("Apple FairPlay", encrypted,
-        "Il libro è cifrato con Apple FairPlay: si legge solo in Libri, con l'ID Apple che l'ha comprato.")
-      zip.entry("META-INF/license.lcpl") != null -> DataEpubDrm("Readium LCP", encrypted,
-        "Il libro è cifrato con Readium LCP: si legge in un'app che conosce la sua licenza e la sua frase segreta.")
-      encrypted > 0 -> DataEpubDrm("cifratura del file", encrypted,
-        "Il testo del libro è cifrato (${if (encrypted == 1) "1 risorsa" else "$encrypted risorse"}, ${algorithms.joinToString(", ") { it.substringAfterLast('#') }.ifEmpty { "algoritmo non dichiarato" }}): " +
-          "serve l'app con la sua chiave.")
+      zip.entry("META-INF/rights.xml") != null -> DataEpubDrm("Adobe ADEPT", encrypted, errors.adeptProtected)
+      zip.entry("META-INF/sinf.xml") != null -> DataEpubDrm("Apple FairPlay", encrypted, errors.fairPlayProtected)
+      zip.entry("META-INF/license.lcpl") != null -> DataEpubDrm("Readium LCP", encrypted, errors.lcpProtected)
+      encrypted > 0 -> DataEpubDrm(errors.fileEncryption, encrypted, errors.encryptedText(encrypted,
+        algorithms.joinToString(", ") { it.substringAfterLast('#') }.ifEmpty { errors.unknownAlgorithm }))
       else -> null
     }
     return DataEpubProtection(drm, obfuscated)
@@ -142,7 +141,7 @@ internal object DataEpub {
 
   private class Item(val id: String, val href: String, val mediaType: String, val properties: String)
 
-  private fun pack(zip: DataZip, opfPath: String, opf: ByteArray, obfuscated: Int): DataEpubBook {
+  private fun pack(zip: DataZip, opfPath: String, opf: ByteArray, obfuscated: Int, errors: FluidDataErrorStrings): DataEpubBook {
     val folder = DataWeb.folderOf(opfPath)
     val parser = DataXml.parser(relaxed = true)
     parser.setInput(ByteArrayInputStream(opf), null)
@@ -212,12 +211,12 @@ internal object DataEpub {
       val entry = zip.entry(item.href) ?: return@mapNotNull null
       Triple(item.href, linear, entry.size)
     }
-    if (documents.isEmpty()) throw FluidViewerException(FluidViewerFailure.Corrupt, "L'EPUB non ha capitoli da leggere")
+    if (documents.isEmpty()) throw FluidViewerException(FluidViewerFailure.Corrupt, errors.noChapters)
     // L'indice: nav.xhtml di EPUB 3, altrimenti toc.ncx.
     val navItem = items.values.firstOrNull { "nav" in it.properties.split(' ') }
     val ncxItem = ncxId?.let { items[it] } ?: items.values.firstOrNull { it.mediaType == "application/x-dtbncx+xml" }
     val paths = documents.map { it.first }
-    var tocSource = "nessuno"
+    var tocSource = NoToc
     val raw: List<Triple<String, String?, Int>> = try {
       when {
         navItem != null -> nav(zip.read(navItem.href), DataWeb.folderOf(navItem.href)).also { if (it.isNotEmpty()) tocSource = "nav.xhtml (EPUB 3)" }
@@ -339,9 +338,10 @@ internal object DataEpub {
    * fogli di stile dentro il documento, gli indirizzi relativi assoluti dalla radice dello ZIP, e il foglio del lettore
    * ([css]) in testa.
    */
-  fun chapterHtml(zip: DataZip, book: DataEpubBook, index: Int, css: String, colorScheme: String): String {
+  fun chapterHtml(zip: DataZip, book: DataEpubBook, index: Int, css: String, colorScheme: String,
+    errors: FluidDataErrorStrings = DataWords.Italian.strings.errors): String {
     val chapter = book.chapters[index]
-    val bytes = zip.read(chapter.path) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, "Manca il capitolo ${chapter.path}")
+    val bytes = zip.read(chapter.path) ?: throw FluidViewerException(FluidViewerFailure.Corrupt, errors.missingChapter(chapter.path))
     val data = DataBytes(bytes, bytes.size, false)
     val text = DataText.decode(data, DataText.xmlCharset(bytes, bytes.size) ?: DataText.htmlCharset(bytes, bytes.size)).text
     val folder = DataWeb.folderOf(chapter.path)

@@ -556,7 +556,7 @@ riempimento, `pulse()` per la molla): tutti i pezzi che respirano battono insiem
 | `FluidToneTile(tone, …) { }` o `FluidToneTile(color, modifier, size, veil) { }` · `FluidListRow(leadingTile = false)` | la piastrella dell'icona, pubblica: un tono dell'engine o un colore qualunque; il colore sta sulla piastrella e mai sulla riga |
 | `FluidEmptyState(…, illustration)` | un disegno sopra il titolo; con l'illustrazione la colonna si centra |
 | `fluidGlassGroups(items, key, maxRows, row)` · `fluidGlassGroupsIndexed(items, key, maxRows) { index, item -> }` · `FluidGlassGroup(items)` | una lista lunga in pannelli di vetro da otto righe dal taglio invisibile (`FluidGlassGroupMaxRows`); il prezzo è `animateItem()`. La forma con l'indice (3.0.1) da' la posizione nella lista data, non nel pannello. `FluidGlassGroup` è un pannello solo per una sezione breve |
-| `fluidHapticsFor(context, enabled)` | l'aptica dell'engine per il codice a `View` (tastiera, servizio): ripiego sugli effetti di fabbrica del vibratore; da creare una volta |
+| `fluidHapticsFor(context, enabled, strength)` | l'aptica dell'engine per il codice a `View` (tastiera, servizio): ripiego sugli effetti di fabbrica del vibratore; da creare una volta; `strength` e' la forza (F8.66) |
 
 ## Tutto in vetro (3.0, fase 9)
 
@@ -773,8 +773,15 @@ di un menu. Esiti e allerte non si scartano mai, i tick continui hanno il loro c
 un colpo solo (un click pieno, non una rampa più un tick). L'eccezione sono i tasti: `PressDown`,
 `PressRelease` e `PressClick` sono solo di piattaforma, non fondibili, e non armano la rete. Una riga che
 è l'interruttore (`FluidToggleRow`) suona solo `ToggleOn`/`ToggleOff`. Per il codice che non è Compose
-(una tastiera, un `View`, un servizio) `fluidHapticsFor(context, enabled)` dà lo stesso motore. Il perché
+(una tastiera, un `View`, un servizio) `fluidHapticsFor(context, enabled, strength)` dà lo stesso motore. Il perché
 è in `regole.md`.
+
+**La tastiera (F8.66, K-04).** Un tasto di una tastiera suona `KeyTap`, non `Tap`: un colpo per tasto, leggero e breve, che non si
+fonde con niente (a scrittura veloce `Tap` ne perde metà) e che resta anche in risparmio energetico; il Cancella tenuto premuto
+suona `KeyRepeat` a ogni passo, e il motore ne lascia passare **uno ogni 50 ms**. Accanto all'interruttore c'è la **forza**,
+`EngineSettings.hapticsStrength` (da metà al doppio, di serie 1): moltiplica la forza di ogni colpo composto, e sui telefoni che non
+sanno regolarla il colpo resta a forza fissa (`FluidHaptics.strengthControl` lo dice). «Riduci movimento» non spegne nessuna aptica,
+e il feedback tattile di sistema lo filtra il sistema, come per ogni altro evento. Scheda `componenti/aptica.md`.
 
 **Il registro (3.0).** `FluidHapticTrace` risponde a una domanda che a dito non ha risposta — «una
 vibrazione per momento» è vero? — perché un tocco può far parlare tre componenti nello stesso istante
@@ -800,7 +807,7 @@ Regole: non chiamare mai `LocalHapticFeedback` direttamente in un'app (il vocabo
 spariscono in risparmio energetico e si diradano a 40 ms da soli. `DragTick` (2.11.0) e' il dito
 che scorre su un controllo premuto o la maniglia di uno slider che passa un passo: il piu' leggero
 dei tick, perche' arriva a raffica. L'interruttore e' `EngineSettings.hapticsEnabled`,
-da esporre in Aspetto accanto al vetro.
+da esporre in Aspetto accanto al vetro, e la forza `EngineSettings.hapticsStrength` (F8.66) accanto a lui.
 
 ## Suggerimenti al primo uso (1.20.0)
 

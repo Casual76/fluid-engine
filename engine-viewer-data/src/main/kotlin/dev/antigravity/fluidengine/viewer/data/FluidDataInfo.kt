@@ -8,6 +8,8 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoRow
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoSection
 import dev.antigravity.fluidengine.viewer.FluidViewerDetail
 import dev.antigravity.fluidengine.viewer.FluidViewerDocument
+import dev.antigravity.fluidengine.viewer.FluidViewerRegistry
+import java.util.Locale
 
 /**
  * F6C.13 · Il pannello info (D · Mix, `visori-2.md` §5.2) di un documento aperto dal registro: i [FluidViewerDetail]
@@ -24,14 +26,18 @@ import dev.antigravity.fluidengine.viewer.FluidViewerDocument
  * ```
  *
  * Non sa niente dei tipi della famiglia «data»: vale per i dettagli di ogni famiglia che segue la stessa regola.
+ *
+ * Il peso sotto il nome si scrive con le parole e la Locale di [settings] (F8.52); `null`: quelle della famiglia «data»
+ * installata nel registro, altrimenti quelle di serie.
  */
 fun fluidDataViewerInfo(
   document: FluidViewerDocument,
   actions: List<FluidViewerInfoAction> = emptyList(),
   thumbnail: ImageBitmap? = null,
+  settings: FluidDataSettings? = null,
 ): FluidViewerInfo {
   val file = FluidFileInfo(document.file.name, document.file.mimeType, document.file.sizeBytes, document.type.kind)
-  return fluidDataViewerInfo(file, document.details.consistentCopy(), document.type.label, actions, thumbnail)
+  return fluidDataViewerInfo(file, document.details.consistentCopy(), document.type.label, actions, thumbnail, settings)
 }
 
 /** Lo stesso, da un [FluidFileInfo] e da una lista di dettagli (per un'app che li tiene da sé). */
@@ -41,6 +47,7 @@ fun fluidDataViewerInfo(
   label: String? = null,
   actions: List<FluidViewerInfoAction> = emptyList(),
   thumbnail: ImageBitmap? = null,
+  settings: FluidDataSettings? = null,
 ): FluidViewerInfo {
   val facts = details.filter { it.section == null }.map { it.value }
   val sections = LinkedHashMap<String, MutableList<FluidViewerInfoRow>>()
@@ -48,7 +55,7 @@ fun fluidDataViewerInfo(
     val section = d.section ?: continue
     sections.getOrPut(section) { ArrayList() } += FluidViewerInfoRow(d.label, d.value)
   }
-  val size = file.sizeBytes?.let { DataText.size(it) }
+  val size = file.sizeBytes?.let { DataWords.of(settings ?: installedDataSettings(), Locale.getDefault()).size(it) }
   return FluidViewerInfo(
     file = file,
     subtitle = listOfNotNull(label, size).joinToString(" · ").takeIf { it.isNotEmpty() },
@@ -58,3 +65,7 @@ fun fluidDataViewerInfo(
     actions = actions,
   )
 }
+
+/** Le impostazioni della famiglia «data» del registro (quella installata dall'app vince su quella trovata). */
+private fun installedDataSettings(): FluidDataSettings =
+  (FluidViewerRegistry.families.firstOrNull { it.id == FluidDataFamily.Id } as? FluidDataFamily)?.settings ?: FluidDataSettings()

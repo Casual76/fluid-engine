@@ -175,8 +175,8 @@ internal class WordReader(private val pkg: OfficePackage, private val info: Offi
             val extent = n.first("extent")
             chunks += Picture(bytes, emu(extent?.get("cx"), 120f), emu(extent?.get("cy"), 90f))
           } else {
-            info.omitted += "Disegno o grafico Word"
-            runs += Run("[Disegno]", style)
+            info.omitted += info.strings.wordDrawing
+            runs += Run(info.strings.drawing, style)
           }
         }
         "r" -> {
@@ -271,7 +271,7 @@ internal class WordReader(private val pkg: OfficePackage, private val info: Offi
 
   fun read(): List<Section> {
     val doc = pkg.required(path)
-    val body = doc.child("body") ?: damaged("Corpo Word mancante")
+    val body = doc.child("body") ?: damaged(officeErrors.missingWordBody)
     val sections = mutableListOf<Section>()
     val blocks = mutableListOf<Block>()
     var prev = Paper()
@@ -294,7 +294,7 @@ internal class WordReader(private val pkg: OfficePackage, private val info: Offi
           )
           .checked()
       if ((pr?.child("cols")?.get("num")?.toIntOrNull() ?: 1) > 1)
-        info.omitted += "Colonne impaginate in una colonna"
+        info.omitted += info.strings.columnsMerged
       sections += Section(paper, blocks.toList())
       blocks.clear()
       prev = paper
@@ -309,12 +309,12 @@ internal class WordReader(private val pkg: OfficePackage, private val info: Offi
         blocks += end.values.map { simpleParagraph(it, Ink(pt = 9f)) }
         close(node)
       }
-      else -> info.omitted += "Blocco Word: ${node.name}"
+      else -> info.omitted += info.strings.wordBlock(node.name)
     }
     if (blocks.isNotEmpty() || sections.isEmpty()) close(null)
-    if (doc.first("commentRangeStart") != null) info.omitted += "Commenti"
+    if (doc.first("commentRangeStart") != null) info.omitted += info.strings.comments
     if (doc.first("ins") != null || doc.first("del") != null)
-      info.omitted += "Revisioni: mostrato il testo finale"
+      info.omitted += info.strings.revisions
     return sections
   }
 }

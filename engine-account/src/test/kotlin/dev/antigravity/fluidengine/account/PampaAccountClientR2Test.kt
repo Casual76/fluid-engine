@@ -62,11 +62,11 @@ class PampaAccountClientR2Test {
   fun `un lavoro di wiped che cade - l'uscita non risulta gestita, e al riavvio si rifa'`() = runBlocking {
     val cache = MemoryCache()
     val first = client({ exited }, cache)
-    first.refresh()
     var tries = 0
     first.onWiped { tries++; throw IOException("il disco è pieno, o il processo muore a metà") }
     first.onChanged(listOf("state", "wiped"))
     assertEquals(1, tries)
+    assertEquals(null, cache.map["wipedHandledAt"])
     // L'app riparte (un processo nuovo con la stessa copia locale): alla prima lettura dallo Store si cancella.
     val second = client({ exited }, cache)
     var wiped = 0
@@ -77,6 +77,38 @@ class PampaAccountClientR2Test {
     second.onChanged(listOf("wiped"))
     second.refresh()
     assertEquals(1, wiped)
+  }
+
+  @Test
+  fun deliversAnExitReadBeforeTheFirstHandlerAndIncludesConcurrentRegistrations() = runBlocking {
+    // The Store already reported a remote exit before this process created its client.
+    val account = client({ exited }, MemoryCache())
+    assertEquals(AccountState.SignedOut, account.refresh())
+
+    val firstEntered = CompletableDeferred<Unit>()
+    val releaseFirst = CompletableDeferred<Unit>()
+    val calls = java.util.concurrent.ConcurrentLinkedQueue<Int>()
+    account.onWiped {
+      calls += 1
+      firstEntered.complete(Unit)
+      releaseFirst.await()
+    }
+    try {
+      withTimeout(5_000) { firstEntered.await() }
+      val added = CompletableDeferred<Unit>()
+      val registrations = (2..5).map { id ->
+        async(kotlinx.coroutines.Dispatchers.Default) { account.onWiped { calls += id; Unit } }
+      }
+      registrations.forEach { it.await() }
+      account.onWiped { added.complete(Unit); Unit }
+      val refreshes = List(3) { async { account.refresh() } }
+      releaseFirst.complete(Unit)
+      withTimeout(5_000) { added.await() }
+      refreshes.forEach { it.await() }
+      assertEquals((1..5).toList(), calls.sorted())
+    } finally {
+      releaseFirst.complete(Unit)
+    }
   }
 
   @Test

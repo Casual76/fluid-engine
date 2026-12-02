@@ -66,6 +66,21 @@ Da F10.14 nella tabella c'e' anche **Pampa Archive** (`AppPolicy.ARCHIVE`, `dev.
 `sync.data` (preferiti, etichette, elenco dei server) e `sync.backup`, niente luoghi ne' persone; e' la stessa riga di
 `apps.json` del server dalla F10.14. La parte di Aria dell'archivio e' un'altra tabella (`AiAssistPolicy`, F10.13).
 
+**Fluid Keyboard (F8.63, K-03 della tastiera).** `AppPolicy.KEYBOARD` (`dev.pampa.keyboard`): pubblico `sync` con
+`sync.data` per i suoi due spazi di `engine-sync` (le raccolte `keyboard.words`, il dizionario personale con le parole
+promosse e bloccate, e `keyboard.shortcuts`, le scorciatoie) e `sync.backup` per le impostazioni; niente luoghi,
+persone, Notes, Google o Chat; la `.debug` solo con lo Store di sviluppo. **Gli spazi non si dichiarano uno per uno**: il
+server da' a `sync.data` ogni raccolta (minuscole, cifre, `_ . -`, al piu' 64 caratteri) tranne `places`, che e' dello
+Store, e le righe sono separate per account, pacchetto e raccolta. **Quanto possono essere grandi** (i tetti del server,
+`src/config.ts`): 20 MB sigillati per app **in tutto** (tutte le sue raccolte insieme), 50 MB per account sommando le app;
+una riga fino a 64 KB (oltre, solo una raccolta che usa le righe grandi, fino a 10 MB); il backup a parte, 5 MB per app e
+gli ultimi 3. **Le modifiche a gruppi si**: `POST /v1/sync/{raccolta}` prende da 1 a **40 righe** per invio (1 MB al
+piu', 60 invii al minuto per dispositivo) con la chiave d'idempotenza, in un'operazione sola sul database; una riga in
+conflitto torna da sola e le altre passano; se il gruppo sfora il tetto dei 20 MB non passa nessuna. `engine-sync` manda
+di serie 100 righe: chi parla col server mette `SyncConfig(pushBatchSize = 40)`, come i luoghi dello Store. L'aspetto
+comune le arriva come a ogni app firmata dallo Store (`appearance`, anche fuori dalla tabella). La riga va aggiunta anche
+nell'`apps.json` del server (lavoro per Pampa-account). La parte di Aria della tastiera e' in `AiAssistPolicy` ([ai-bridge](ai-bridge.md)).
+
 **Le capacita' della Chat (F10.17, M-18 e S7).** In `AppPolicy.AppEntry` c'e' `capabilities`: le sei `chat*` di
 [account](account.md) le ha **solo Pampa Mail** (`dev.pampa.mail`; le `.debug` e `.dev` solo nello Store di sviluppo).
 Il campo sta **solo nella tabella del telefono**, come i luoghi: riguarda il canale fra due app, e in `apps.json` non
@@ -250,7 +265,9 @@ madre. Prima del primo sblocco e durante l'attesa della migrazione il gestore tr
   non dice come si bussa.
 - `AppPolicyTest`: la tabella e' quella di `contract/v1/apps.json`. `F10p14ArchivePolicyTest` (F10.14): la riga di Pampa
   Archive, i due ambiti accettati, gli altri ambiti e pubblici rifiutati, `.debug`/`.dev` solo nello Store di sviluppo,
-  le due chiavi di lavoro solo se l'archivio e' installato.
+  le due chiavi di lavoro solo se l'archivio e' installato. `K03KeyboardAccountTest` (F8.63): la riga di Fluid Keyboard,
+  i token per gli spazi e il backup e nient'altro, i nomi degli spazi validi per il server, le due chiavi di lavoro, la
+  `.debug` solo nello Store di sviluppo, l'aspetto comune e la sua eccezione.
 - `StoreBackupTest`: il backup una volta, solo se cambiato, in tasca con la A, chiuso con la C, WorkManager.
   L'impronta vale per un conto e un'epoca (R2, `StoreBackupR2Test`): un altro account sullo stesso telefono e una
   rotazione rifanno il backup.

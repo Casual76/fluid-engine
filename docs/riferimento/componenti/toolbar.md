@@ -309,7 +309,7 @@ FluidScreen(title = "Note", toolbar = {
 Che cosa dichiara, e che cosa si vede:
 - **«Seleziona» e «Fine» sono lo stesso tasto**: hanno di serie lo stesso `id` (`FluidSelectionToolbarIds.Toggle`), quindi
   è lo stesso vetro che si stringe e cambia scritta sfocandola.
-- **Il conteggio** («3 selezionati», da `FluidSelectionLabels`) sta al centro, senza vetro, al posto del titolo agganciato:
+- **Il conteggio** («3 selezionati», da `FluidSelectionLabels`, con `english()` per l’inglese) sta al centro, senza vetro, al posto del titolo agganciato:
   quando cambia, la scritta si scambia sfocandosi; il titolo agganciato esce sfocato e torna alla fine. Per TalkBack è
   un'area viva della schermata, annunciata una volta per cambio.
 - **«Seleziona tutto»** a sinistra, al posto dell'indietro, se c'è `onSelectAll`: un tondo col simbolo dell'elenco spuntato

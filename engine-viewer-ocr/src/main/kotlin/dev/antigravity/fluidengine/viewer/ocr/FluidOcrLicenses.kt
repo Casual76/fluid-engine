@@ -27,3 +27,18 @@ val FluidOcrLicenses: List<FluidLicense> = listOf(
   FluidLicense("JavaCPP e JavaCPP Presets", "Samuel Audet (bytedeco)", "Apache-2.0",
     "https://github.com/bytedeco/javacpp-presets", "Il collegamento fra Kotlin e Tesseract"),
 )
+
+/** F8.52 · Le stesse licenze di [FluidOcrLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidOcrLicensesEnglish: List<FluidLicense> = FluidOcrLicenses.map { licence ->
+  when (licence.name) {
+    "Tesseract OCR" -> licence.copy(author = "Google and the Tesseract contributors",
+      role = "Text recognition for “Read Text”, on the phone")
+    "tessdata_fast (ita)" -> licence.copy(author = "Google and the Tesseract contributors", role = "The Italian model")
+    "Leptonica" -> licence.copy(role = "Images for Tesseract")
+    "libpng, libjpeg-turbo, libtiff, libwebp, OpenJPEG, giflib, zlib" ->
+      licence.copy(author = "their respective authors", role = "Leptonica’s image formats")
+    "JavaCPP e JavaCPP Presets" ->
+      licence.copy(name = "JavaCPP and JavaCPP Presets", role = "The bridge between Kotlin and Tesseract")
+    else -> licence
+  }
+}

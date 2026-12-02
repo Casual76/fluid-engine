@@ -76,6 +76,10 @@ L'engine è un livello visivo e tattile; i suoi difetti veri non stanno nel comp
   luminanza, `qa_bounds` per trovare le coordinate di un nodo, `qa_shot`, `qa_dump`) e `baseline.sh` (la baseline delle
   animazioni su emulatore). Li usano `source tools/qa/qa-common.sh` e `ANDROID_SERIAL` (di serie `emulator-5554`:
   non tocca i dispositivi fisici). `adb` e `ffmpeg` non sono nel PATH: i percorsi sono nel file.
+- **Menu di vetro su emulatore Windows (M-54).** Avvia l’AVD di prova con `emulator -avd NOME -gpu host`.
+  Su questo PC `-gpu auto` ha scelto Vulkan software (`lavapipe`). Pampa Mail ha visto chiudersi
+  l’intero emulatore al primo tocco sull’avatar, anche con `-gpu swiftshader_indirect`. Con `-gpu host`
+  ha completato il copione e le catture. Usa la GPU del PC anche per le prove e le catture di F3.
 - **Screenshot da dispositivo fisico:** `screencap` + `pull`; il formato telefono su un tablet si ottiene con
   `wm size` (e si ripristina con `wm size reset`).
 - Per la **prestazione** (RenderThread, cache GPU) le sorgenti di vetro a schermo intero sempre registrate sono il

@@ -60,8 +60,18 @@ fun fluidPromptNotBlank(text: String): FluidPromptValidation =
 internal fun fluidPromptText(raw: String, trim: Boolean): String = if (trim) raw.trim() else raw
 
 /** La selezione con cui si apre il campo: tutto il testo (si riscrive) o il cursore in fondo (si prosegue). */
-internal fun fluidPromptInitialSelection(text: String, selectAll: Boolean): TextRange =
-  if (selectAll) TextRange(0, text.length) else TextRange(text.length)
+internal fun fluidPromptInitialSelection(
+  text: String,
+  selectAll: Boolean,
+  initialSelection: TextRange? = null,
+): TextRange = when {
+  initialSelection != null -> TextRange(
+    initialSelection.start.coerceIn(0, text.length),
+    initialSelection.end.coerceIn(0, text.length),
+  )
+  selectAll -> TextRange(0, text.length)
+  else -> TextRange(text.length)
+}
 
 /**
  * Un avviso che chiede una riga di testo: rinominare qualcosa, scrivere un valore di taratura.
@@ -79,9 +89,9 @@ internal fun fluidPromptInitialSelection(text: String, selectAll: Boolean): Text
  * [keyboardOptions] — fa quello che il tasto di conferma fa, e solo se la validazione lo permette. Un
  * avviso in cui ci si ferma a cercare il tasto sopra la tastiera e' un avviso che costa un tocco in piu'.
  *
- * **Si apre pronto a scrivere.** Il campo prende il fuoco da solo e, con [selectAll], con il testo
- * iniziale tutto selezionato: rinominare e' sostituire, e chi vuole solo ritoccare tocca e sposta il
- * cursore. Senza [initialValue] non c'e' niente da selezionare.
+ * **Si apre pronto a scrivere.** Il campo prende il fuoco da solo. Si apre con [initialSelection]
+ * se indicata, altrimenti con il testo iniziale tutto selezionato se [selectAll] è vero. Si può
+ * sostituire subito ciò che è selezionato, o toccare per spostare il cursore.
  *
  * **Sta nell'host, come ogni [FluidAlert] dalla 3.0.** Con un `FluidGlassModalHost` alla radice e' vetro
  * vero dentro la composizione dell'app — rifrange la pagina dietro lo scrim, i pulsanti hanno la goccia e
@@ -95,7 +105,10 @@ internal fun fluidPromptInitialSelection(text: String, selectAll: Boolean): Text
  *   chi lo mostra, come per ogni portale.
  * @param validate vedi [FluidPromptValidation]; di serie [fluidPromptNotBlank].
  * @param trim toglie gli spazi ai bordi prima di validare e di confermare.
- * @param selectAll apre con [initialValue] selezionato.
+ * @param selectAll apre con [initialValue] selezionato se [initialSelection] è null.
+ * @param initialSelection estremi della selezione in [initialValue], per esempio il nome di un file fino al punto
+ *   che precede l’estensione. Gli estremi si fermano ai limiti del testo. Un intervallo vuoto posiziona il cursore.
+ *   Si applica all’apertura e quando cambia [initialValue]. Il testo e la selezione già salvati si ripristinano insieme.
  */
 @Composable
 fun FluidPromptAlert(
@@ -116,6 +129,7 @@ fun FluidPromptAlert(
   trim: Boolean = true,
   selectAll: Boolean = true,
   singleLine: Boolean = true,
+  initialSelection: TextRange? = null,
 ) {
   // F8.29b · Il testo scritto si salva dove l'avviso e' dichiarato: dopo una ricreazione (una rotazione senza
   // `configChanges`, il ritorno con «Non conservare attivita'») l'avviso che l'app riapre ha ancora il testo di prima.
@@ -124,7 +138,7 @@ fun FluidPromptAlert(
     mutableStateOf(
       TextFieldValue(
         text = initialValue,
-        selection = fluidPromptInitialSelection(initialValue, selectAll),
+        selection = fluidPromptInitialSelection(initialValue, selectAll, initialSelection),
       ),
     )
   }

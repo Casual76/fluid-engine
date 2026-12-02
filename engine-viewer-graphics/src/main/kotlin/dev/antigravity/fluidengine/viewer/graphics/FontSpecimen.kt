@@ -102,19 +102,22 @@ internal class FontSpecimenState {
   var editing by mutableStateOf(false)
 
   /** Le azioni del tipo, come il testo e la misura dell'anteprima di Libro Font: lette quando «•••» si apre. */
-  fun actions(): List<FluidContextAction> = listOfNotNull(
-    FluidContextAction("Testo di prova…") { editing = true },
-    if (sample == null) null else FluidContextAction("Testo di serie") { sample = null },
-    FluidContextAction(
-      "Dimensione", subtitle = size?.let { "$it sp" } ?: "Tre misure",
-      children = listOf(
-        FluidContextAction("Tre misure", subtitle = SpecimenLayout.Sizes.joinToString(", ", postfix = " sp"),
-          selected = size == null) { size = null },
-      ) + SpecimenActions.Sizes.map { value ->
-        FluidContextAction("$value sp", selected = size == value) { size = value }
-      },
-    ) {},
-  )
+  fun actions(): List<FluidContextAction> {
+    val words = FluidGraphicsStrings.current.fonts
+    return listOfNotNull(
+      FluidContextAction(words.sampleAction) { editing = true },
+      if (sample == null) null else FluidContextAction(words.defaultSample) { sample = null },
+      FluidContextAction(
+        words.size, subtitle = size?.let { "$it sp" } ?: words.threeSizes,
+        children = listOf(
+          FluidContextAction(words.threeSizes, subtitle = SpecimenLayout.Sizes.joinToString(", ", postfix = " sp"),
+            selected = size == null) { size = null },
+        ) + SpecimenActions.Sizes.map { value ->
+          FluidContextAction("$value sp", selected = size == value) { size = value }
+        },
+      ) {},
+    )
+  }
 }
 
 @Composable
@@ -154,7 +157,7 @@ internal fun FontSpecimen(
           ) {
             SpecimenHero(face, custom, index, faces.size) { index = (index + 1) % faces.size }
             SpecimenFacts(face, format)
-            if (face.axes.isNotEmpty()) SpecimenSection("Assi variabili") {
+            if (face.axes.isNotEmpty()) SpecimenSection(FluidGraphicsStrings.current.fonts.variableAxes) {
               Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = spacing, vertical = spacing / 2)) {
                   face.axes.forEachIndexed { i, axis ->
@@ -166,7 +169,7 @@ internal fun FontSpecimen(
             }
             val sentence = state.sample ?: face.preview.sentence
             if (sentence.isNotEmpty()) SpecimenSentences(sentence, custom, state.size?.let(::listOf) ?: SpecimenLayout.Sizes)
-            if (face.preview.groups.isNotEmpty()) SpecimenSection("Glifi") {
+            if (face.preview.groups.isNotEmpty()) SpecimenSection(FluidGraphicsStrings.current.fonts.glyphsSection) {
               Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
                 face.preview.groups.forEach { SpecimenGlyphs(it, custom) }
               }
@@ -188,19 +191,20 @@ private fun SpecimenSampleAlert(state: FontSpecimenState, placeholder: String) {
     state.sample = text.trim().ifEmpty { null }
     close()
   }
+  val words = FluidGraphicsStrings.current.fonts
   FluidAlert(
-    if (state.editing) "Testo di prova" else null, onDismissRequest = close, title = { it },
-    message = { "Appare nella frase di prova, al posto di quella di serie." },
+    if (state.editing) words.sampleTitle else null, onDismissRequest = close, title = { it },
+    message = { words.sampleMessage },
     actions = { _ ->
       listOf(
-        FluidAlertAction("Annulla", close),
-        FluidAlertAction("Usa", use, FluidAlertAction.Emphasis.Preferred, enabled = text.isNotBlank()),
+        FluidAlertAction(words.cancel, close),
+        FluidAlertAction(words.use, use, FluidAlertAction.Emphasis.Preferred, enabled = text.isNotBlank()),
       )
     },
   ) { _ ->
     FluidTextField(
       text, { text = it.take(SpecimenActions.MaxSampleChars) }, Modifier.fillMaxWidth(),
-      placeholder = placeholder.ifEmpty { null }, label = "Testo",
+      placeholder = placeholder.ifEmpty { null }, label = words.sampleField,
       keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
       keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) use() }),
     )
@@ -238,7 +242,7 @@ private fun SpecimenHero(face: FontFace, custom: FontFamily, index: Int, count: 
       )
       Text(face.style, style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-      if (count > 1) FluidButton("Carattere ${index + 1} di $count", next, style = FluidButtonStyle.Tinted)
+      if (count > 1) FluidButton(FluidGraphicsStrings.current.fonts.fontOfCount(index + 1, count), next, style = FluidButtonStyle.Tinted)
     }
   }
 }
@@ -278,7 +282,7 @@ private fun AxisControl(axis: FontAxis, value: Float, onChange: (Float) -> Unit)
         valueRange = axis.min..axis.max, snapValues = listOf(axis.normal),
         contentDescription = axis.name, stateDescription = formatted)
     } else {
-      Text("Valore fisso · $formatted", Modifier.padding(bottom = gap),
+      Text(FluidGraphicsStrings.current.fonts.fixedValue(formatted), Modifier.padding(bottom = gap),
         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
   }
@@ -295,7 +299,7 @@ private fun SpecimenSection(title: String, body: @Composable () -> Unit) {
 @Composable
 private fun SpecimenSentences(sentence: String, custom: FontFamily, sizes: List<Int>) {
   val gap = FluidScreenDefaults.ItemSpacing
-  SpecimenSection("Frase di prova") {
+  SpecimenSection(FluidGraphicsStrings.current.fonts.sentenceSection) {
     Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
       Column(Modifier.fillMaxWidth().padding(horizontal = FluidScreenDefaults.HorizontalPadding)) {
         sizes.forEachIndexed { i, size ->

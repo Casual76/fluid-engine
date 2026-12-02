@@ -177,5 +177,15 @@ class PlacesConsentTest {
     assertEquals(listOf("app.uno", "app.due"), sent.map { it.`package` })
     assertEquals(arrayListOf("appearance"), sent.first().getStringArrayListExtra(AccountProtocol.EXTRA_WHAT))
     assertNull(sent.firstOrNull { it.`package` == "altra.firma" })
+    assertTrue(sent.all { it.flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES == 0 })
+
+    assertEquals(2, broadcaster.send(listOf("state", "wiped")))
+    val remote = shadowOf(app).broadcastIntents.filter { it.action == AccountProtocol.ACTION_CHANGED }.takeLast(2)
+    assertEquals(listOf("app.uno", "app.due"), remote.map { it.`package` })
+    assertTrue(remote.all { it.flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES != 0 })
+
+    broadcaster.send(listOf("state"))
+    val ordinary = shadowOf(app).broadcastIntents.filter { it.action == AccountProtocol.ACTION_CHANGED }.takeLast(2)
+    assertTrue(ordinary.all { it.flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES == 0 })
   }
 }

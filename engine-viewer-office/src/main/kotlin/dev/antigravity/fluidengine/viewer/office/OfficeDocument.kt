@@ -36,6 +36,22 @@ val FluidOfficeLicenses: List<FluidLicense> =
     ),
   )
 
+/** F8.52 · Le stesse licenze di [FluidOfficeLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidOfficeLicensesEnglish: List<FluidLicense> =
+  FluidOfficeLicenses.map { licence ->
+    when (licence.name) {
+      "Carlito" -> licence.copy(role = "Calibri metrics in documents.")
+      "Caladea" -> licence.copy(role = "Cambria metrics in documents.")
+      "Liberation Sans, Serif e Mono" ->
+        licence.copy(
+          name = "Liberation Sans, Serif and Mono",
+          author = "Google and Red Hat",
+          role = "Arial, Times New Roman and Courier New metrics.",
+        )
+      else -> licence
+    }
+  }
+
 internal val metricFamilies =
   listOf("Carlito", "Caladea", "Liberation Sans", "Liberation Serif", "Liberation Mono")
 
@@ -153,7 +169,7 @@ internal data class Paper(
         width - left - right < 12 ||
         height - top - bottom < 14
     )
-      damaged("Dimensioni o margini del foglio non validi")
+      damaged(officeErrors.badPageSize)
     return this
   }
 
@@ -163,10 +179,14 @@ internal data class Paper(
 
 internal data class Section(val paper: Paper, val blocks: List<Block>)
 
-/** La sezione del pannello info con le note del relatore di una presentazione («Slide 3»: il testo). */
-internal const val SpeakerNotesSection = "Note del relatore"
+/** F8.52 · Le frasi degli errori in uso. */
+internal val officeErrors: FluidOfficeErrorStrings
+  get() = FluidOfficeStrings.current.errors
 
-internal class OfficeInfo {
+/** F8.52 · Le parole in uso quando il file si apre: tutte le righe di un documento sono nella stessa lingua. */
+internal class OfficeInfo(val strings: FluidOfficeStrings = FluidOfficeStrings.current) {
+  /** Le note del relatore di una presentazione, per slide (da zero). */
+  val speakerNotes = linkedMapOf<Int, String>()
   val details = mutableListOf<FluidViewerDetail>()
   val fonts = linkedSetOf<String>()
   val omitted = linkedSetOf<String>()
@@ -190,24 +210,30 @@ internal class OfficeInfo {
       details += FluidViewerDetail(label, value.toString(), section)
   }
 
+  /** Le note del relatore della slide [number] (da uno): una riga nella sezione delle note, se c'è del testo. */
+  fun notes(number: Int, text: String?) {
+    if (!text.isNullOrBlank()) speakerNotes[number - 1] = text
+    add(strings.slide(number), text, strings.sectionNotes)
+  }
+
   fun finish(): List<FluidViewerDetail> = buildList {
     addAll(details)
-    if (words > 0 && details.none { it.label == "Parole" })
-      add(FluidViewerDetail("Parole", words.toString(), "Contenuto"))
+    if (words > 0 && details.none { it.label == strings.wordsLabel })
+      add(FluidViewerDetail(strings.wordsLabel, words.toString(), strings.sectionContent))
     for (font in fonts) {
       val target = replacement(font)
       add(
         FluidViewerDetail(
           font,
-          if (target in metricFamilies) "$target · stesse misure"
-          else "$target · misure approssimate",
-          "Caratteri",
+          if (target in metricFamilies) strings.sameMetrics(target)
+          else strings.approximateMetrics(target),
+          strings.sectionFonts,
         )
       )
     }
     if (nonLatin)
-      add(FluidViewerDetail("A capo", "Approssimati per i caratteri non latini", "Impaginazione"))
-    for (part in omitted) add(FluidViewerDetail("Resa parziale", part, "Lettura"))
+      add(FluidViewerDetail(strings.lineBreaks, strings.nonLatinLineBreaks, strings.sectionLayout))
+    for (part in omitted) add(FluidViewerDetail(strings.partialRendering, part, strings.sectionReading))
   }
 }
 

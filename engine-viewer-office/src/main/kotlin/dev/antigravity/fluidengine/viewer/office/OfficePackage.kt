@@ -13,7 +13,7 @@ internal fun damaged(reason: String): Nothing =
   throw FluidViewerException(FluidViewerFailure.Corrupt, reason)
 
 internal fun protectedFile(): Nothing =
-  throw FluidViewerException(FluidViewerFailure.Protected, "Documento protetto da password")
+  throw FluidViewerException(FluidViewerFailure.Protected, officeErrors.protectedDocument)
 
 internal fun tooLarge(reason: String): Nothing =
   throw FluidViewerException(FluidViewerFailure.TooLarge, reason)
@@ -58,7 +58,7 @@ internal class Node(val name: String, val attrs: Map<String, String>, val conten
 internal class XmlBudget(var nodes: Int = 0, var chars: Int = 0)
 
 internal fun XmlPullParser.node(budget: XmlBudget = XmlBudget()): Node {
-  if (++budget.nodes > 180_000 || depth > 96) tooLarge("Struttura XML oltre il limite")
+  if (++budget.nodes > 180_000 || depth > 96) tooLarge(officeErrors.xmlStructureLimit)
   val tag = name
   val attrs = buildMap {
     for (i in 0 until attributeCount) {
@@ -74,14 +74,14 @@ internal fun XmlPullParser.node(budget: XmlBudget = XmlBudget()): Node {
     XmlPullParser.TEXT,
     XmlPullParser.CDSECT,
     XmlPullParser.ENTITY_REF -> {
-      val value = text ?: damaged("Entità XML sconosciuta")
+      val value = text ?: damaged(officeErrors.unknownXmlEntity)
       budget.chars += value.length
-      if (budget.chars > 8_000_000) tooLarge("Testo XML oltre il limite")
+      if (budget.chars > 8_000_000) tooLarge(officeErrors.xmlTextLimit)
       values += value
     }
     XmlPullParser.END_TAG -> return Node(tag, attrs, values)
     XmlPullParser.DOCDECL,
-    XmlPullParser.END_DOCUMENT -> damaged("XML non valido")
+    XmlPullParser.END_DOCUMENT -> damaged(officeErrors.invalidXml)
   }
 }
 
@@ -90,12 +90,12 @@ internal fun readRoot(input: InputStream): Node {
   while (p.eventType != XmlPullParser.START_TAG) {
     when (p.nextToken()) {
       XmlPullParser.DOCDECL,
-      XmlPullParser.END_DOCUMENT -> damaged("Documento XML non valido")
+      XmlPullParser.END_DOCUMENT -> damaged(officeErrors.invalidXmlDocument)
     }
   }
   val root = p.node()
   while (p.nextToken() != XmlPullParser.END_DOCUMENT) if (p.eventType == XmlPullParser.START_TAG)
-    damaged("XML con più radici")
+    damaged(officeErrors.multipleXmlRoots)
   return root
 }
 
@@ -107,9 +107,9 @@ internal class OfficePackage(val zip: ZipFile) {
 
   fun stream(path: String): InputStream? {
     val entry = zip.getEntry(path) ?: return null
-    if (entry.size !in 0..32_000_000L) tooLarge("Parte del documento oltre 32 MB")
+    if (entry.size !in 0..32_000_000L) tooLarge(officeErrors.partTooLarge)
     expanded += entry.size
-    if (expanded > 128_000_000L) tooLarge("Contenuto espanso oltre 128 MB")
+    if (expanded > 128_000_000L) tooLarge(officeErrors.expandedTooLarge)
     val crc = CRC32()
     return object : FilterInputStream(zip.getInputStream(entry)) {
       private var consumed = 0L
@@ -117,10 +117,10 @@ internal class OfficePackage(val zip: ZipFile) {
       private fun account(length: Int) {
         if (length < 0) {
           if (consumed != entry.size || crc.value != entry.crc)
-            damaged("Parte ZIP incompleta o danneggiata")
+            damaged(officeErrors.damagedZipPart)
         } else {
           consumed += length
-          if (consumed > entry.size) tooLarge("La parte ZIP supera la dimensione dichiarata")
+          if (consumed > entry.size) tooLarge(officeErrors.zipPartOverDeclared)
         }
       }
 
@@ -142,7 +142,7 @@ internal class OfficePackage(val zip: ZipFile) {
 
   fun xml(path: String) = stream(path)?.use(::readRoot)
 
-  fun required(path: String) = xml(path) ?: damaged("Manca la parte $path")
+  fun required(path: String) = xml(path) ?: damaged(officeErrors.missingPart(path))
 
   fun bytes(path: String) = stream(path)?.use { it.readBytes() }
 
@@ -189,7 +189,7 @@ internal suspend fun copyOfficeInput(request: FluidViewerRequest, target: File) 
         val n = input.read(buffer)
         if (n < 0) break
         total += n
-        if (total > limit) tooLarge("File oltre il limite di $limit byte")
+        if (total > limit) tooLarge(officeErrors.fileTooLarge(limit))
         out.write(buffer, 0, n)
       }
     }

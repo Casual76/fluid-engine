@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.ui.fluid
 
 import dev.antigravity.fluidengine.ui.glass.field.trace.TodaySpring
 import dev.antigravity.fluidengine.ui.glass.field.trace.glassTraceTimeNanos
+import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropFaces
+import dev.antigravity.fluidengine.ui.glass.interaction.glassDropFaceAlpha
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -58,6 +60,23 @@ class FluidSegmentedLabelTest {
       // Prima l'aspetto seguiva la scelta (`currentIndex`), che diventa [to] al tocco: l'etichetta d'arrivo cambiava
       // al fotogramma zero, con la goccia ancora sull'altra.
       assertTrue("$from → $to: al tocco la goccia non c'è ancora", drop.first() != to)
+    }
+  }
+
+  @Test
+  fun `inside the drop the row of labels fades as the face does, and the lens gives back the rest`() {
+    // F8.59: dentro la goccia la fila che si vede vale quanto la faccia (1 − p); quello che manca lo mostra la lente,
+    // che sotto la faccia legge la copia d'accento nello stesso punto. Le due parti fanno sempre una voce intera.
+    for (dark in listOf(false, true)) {
+      val face = GlassDropFaces.forSurface(dark)
+      assertEquals(1f, segmentedLabelsInsideDrop(face, 0f), 0f)
+      assertEquals(0f, segmentedLabelsInsideDrop(face, 1f), 0f)
+      for (f in tap(0, 2)) {
+        val row = segmentedLabelsInsideDrop(face, f.pressure)
+        val lens = 1f - glassDropFaceAlpha(face, f.pressure) / face.alpha
+        assertEquals("dark=$dark pressione ${f.pressure}", 1f, row + lens, 0.0001f)
+        assertTrue(row in 0f..1f)
+      }
     }
   }
 

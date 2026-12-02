@@ -54,6 +54,12 @@ Catalogo completo delle firme: [`../api/account.md`](../api/account.md).
 Il manifest del modulo porta i `<queries>` dei due Store (da Android 11 un'app non vede le altre se non lo dice) e il
 ricevitore dell'avviso.
 
+**Lo Store cambia con l'app aperta (M-67).** `PampaAccount.client()` ascolta installazione, aggiornamento e
+rimozione dei soli pacchetti che cerca `StoreLocator.candidates()` e rilegge dal provider. L'aggiornamento si
+rilegge a sostituzione finita. Il ricevitore è registrato a runtime, non esportato, e si toglie quando
+`PampaAccount.configure()` sostituisce il cliente. La rilettura al ritorno in primo piano recupera anche cambi
+avvenuti mentre l'app era chiusa.
+
 **Il protocollo** (`AccountProtocol`, `b/api.md` § 5). `ContentResolver.call(metodo, null, extras)` con un JSON in
 `extras["json"]`, come il ponte dei tool. `negotiate` dice le capacita': uno Store senza `state` e' `StoreTooOld`. Lo
 Store tiene il protocollo `1` per sempre; le novita' arrivano come capacita' (`people.*` e `share.*` con F10.6).
@@ -67,6 +73,15 @@ che tutti i lavori sono finiti senza errori (R2): se l'app muore a metà o un la
 Store di forma inattesa dà l'esito «non disponibile» (`AppKeyResult.NoStore`, `TokenResult.Unavailable`,
 `PlacesResult.NoStore`), mai un crash.
 
+**Uscita letta all'avvio (M-68).** Se lo Store ha già segnalato un'uscita e i lavori di pulizia devono ancora
+essere registrati, il primo `onWiped` fa partire la conferma in sottofondo. I lavori registrati durante la pulizia
+si aggiungono a quelli già in corso. Una pulizia riuscita si segna una volta sola. L'app può registrare i lavori
+all'avvio senza chiamare di nuovo `refresh` dopo la registrazione.
+
+**Pacchetti fermi (M-28).** Lo Store chiede ad Android di includere anche le app ferme solo nell'avviso di
+sicurezza che contiene `wiped` (`FLAG_INCLUDE_STOPPED_PACKAGES`). La rilettura all'avvio recupera un avviso
+perso, anche dopo il primo sblocco del telefono. Il ricevitore opera dopo lo sblocco.
+
 **Uscita da remoto e nuovo accesso (R4).** Dopo aver letto il segno locale, il client riconferma lo stesso Store e
 la stessa uscita. Se il nuovo accesso è già visibile la pulizia viene scartata. Una pulizia già ammessa finisce prima
 di pubblicare il nuovo accesso o consegnarne gettoni e chiavi. Un lavoro `onWiped` che rilegge lo stato nello stesso
@@ -75,6 +90,11 @@ del lavoro. Il callback deve quindi usare il suo contesto quando chiama il clien
 
 All'avvio, la prima risposta valida dello Store vale per il dato che contiene. La copia locale colma separatamente
 lo stato o l'aspetto quando la rispettiva lettura è ancora indisponibile.
+
+**Provare con lo Store finto (M-65 e M-66).** In `engine-account-testing`, `scene.appearance(global, override, follow)`
+imposta tema, accento, chiarezza del vetro, famiglia d'icone ed eccezione dell'app, con le stesse chiavi e la stessa
+risposta a `appearance` e `setAppearance` dello Store. Una scena può fare entrare e uscire un account e consegnare
+gli avvisi `state`. L'uscita da remoto manda anche `wiped` e lo stato conserva `remoteExitAt` dopo un riavvio del finto.
 
 **Il tema comune (F10.8).** `engine-storage` cerca con `ServiceLoader` una `EngineSharedAppearance`, e questo modulo
 la dichiara (`PampaSharedAppearance`, in `META-INF/services`): un'app con `engine-account` che usa `EngineSettingsStore`
@@ -247,13 +267,23 @@ val keys = PampaAccount.appKey(context, KeyPurpose.APP) as? AppKeyResult.Ok
   (`PampaAppearance.exceptionValues`).
 - **Le persone** (`people.row`, `share.*`, «Da X») sono di F10.6, in `engine-people` e nei componenti di
   [account-ui](account-ui.md).
-- **Bouncy Castle** entra nell'app con le regole di R8 di Codex (`consumer-rules.pro`: tutto `org.bouncycastle`).
+- **Bouncy Castle** (F8.55, M-69 di Pampa Mail): `consumer-rules.pro` non la tiene piu'. L'engine usa solo l'API
+  leggera (`org.bouncycastle.crypto.*`) con chiamate dirette, che R8 segue da solo; le classi che si caricano per nome
+  stanno nel provider JCA, che l'engine non registra mai. In release un'app che non usa la crittografia dell'account
+  (busta, backup, chiavi della Chat) non porta niente di Bouncy Castle, e una che la usa porta solo le classi che chiama.
+  Fino alla F8.55 la regola teneva tutto `org.bouncycastle` (circa 5.800 classi): 3,6 MB in piu' nella release di
+  Mail, e R8 che non stava piu' in 2 GiB. **Un'app che registra per conto suo il provider JCA di Bouncy Castle**
+  (`Security.addProvider(BouncyCastleProvider())`) scrive lei le regole per il provider.
 - **La facciata `AccountManager`** (l'account in Impostazioni → Account) non c'e': arriva dopo l'uscita (critica V2).
 
 ## Le prove
 
 - `PampaCryptoTest`: HKDF coi casi 1–3 di RFC 5869, AES-256-GCM col caso 16 della specifica GCM, la busta, le versioni
   vecchie (M12), le etichette confrontate col contratto `e2e.json`.
+- `BouncyCastleR8Test` (F8.55): le chiamate a Bouncy Castle di `PampaCrypto`, `PampaHpke` e `PeopleKeys`
+  (`BouncyCastleR8Probe`, coi vettori degli RFC) passano da R8 col jar intero e con le regole del modulo, in modalita'
+  piena e offuscate, e girano in un class loader che vede solo l'uscita. Cade se una regola torna a tenere tutta la
+  libreria (piu' di 500 classi) o se R8 toglie qualcosa che serve.
 - `PampaBackupFormatTest`: CBOR deterministico, il backup legato al suo posto, il tetto di 5 MB.
 - `StoreLocatorTest` (Robolectric): la precedenza M9, la firma M1, lo Store vecchio, nessuno Store.
 - `PampaAppearanceTest` (F10.8): le chiavi del contratto, la regola di chi vince, i valori che non si capiscono.

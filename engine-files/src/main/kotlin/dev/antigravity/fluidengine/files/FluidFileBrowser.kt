@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -76,6 +77,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSelectionState
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonLeading
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonList
 import dev.antigravity.fluidengine.ui.fluid.FluidSkeletonTile
+import dev.antigravity.fluidengine.ui.fluid.fluidFileGlyph
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.share.FluidOpenResult
@@ -257,7 +259,25 @@ class FluidFileBrowserState internal constructor(
     return state
   }
 
-  /** La cartella già aperta, se c'è. */
+  /**
+   * F8.49 (E-36 di Pampa Archive) · La cartella [folder] (null: la radice) della sorgente [sourceId] **se è già aperta**,
+   * altrimenti null: non la crea e non cambia niente (l'ordine, la ricerca, quali cartelle restano tenute). Serve a
+   * «Mostra nella cartella»: l'app guarda se la cartella c'è, con le righe già lette ([FluidFileFolderState.items]) e il
+   * punto della lista ([FluidFileFolderState.listState]), prima di andarci. Null per una cartella mai aperta, o uscita fra
+   * le [MaxFolders] tenute. Per aprirla c'è [folder].
+   *
+   * ```kotlin
+   * val open = state.openedFolder(source.id, "/Download")
+   * ```
+   */
+  // Si scorre invece di chiedere per chiave: la mappa tiene le cartelle in ordine d'uso, e una lettura per chiave la
+  // sposterebbe in fondo.
+  fun openedFolder(sourceId: String, folder: String?): FluidFileFolderState? {
+    val key = "$sourceId/${folder.orEmpty()}"
+    return folders.entries.firstOrNull { it.key == key }?.value
+  }
+
+  /** La cartella già aperta, per la rotta che la mostra: a differenza di [openedFolder] conta come uso. */
   internal fun opened(sourceId: String, folder: String?): FluidFileFolderState? = folders["$sourceId/${folder.orEmpty()}"]
 
   companion object {
@@ -307,6 +327,8 @@ object FluidFileBrowserTags {
   fun item(id: String) = "fluid-files:elemento:$id"
   /** F8.43 (E-24): la riga dell'elenco incompleto ([FluidFileUnreadNote]). */
   const val Unread = "fluid-files:non-letti"
+  /** F8.56 (E-38): l'icona del tipo che sta al posto della miniatura che non c'è, in una tessera o in una riga. */
+  fun typeIcon(id: String) = "fluid-files:icona:$id"
 }
 
 /**
@@ -745,15 +767,25 @@ private fun describe(item: FluidFileItem, strings: FluidFileBrowserStrings, loca
 private fun thumbnailKey(folder: FluidFileFolderState, item: FluidFileItem): String =
   "fluid-files:${folder.source.id}/${folder.folder.orEmpty()}/${item.id}"
 
-/** La miniatura di un elemento: il contenuto vero del file, o la cartella. Riempie la sua scatola. */
+/**
+ * La miniatura di un elemento: il contenuto vero del file, o la cartella. Riempie la sua scatola. Finché la miniatura di
+ * un file non c'è, e quando non ci sarà (un file senza indirizzo, una lettura che non va), l'icona del tipo (F8.56, E-38:
+ * prima restava un quadrato vuoto), della misura che le dà [icon] (di serie quella delle icone, 24 dp).
+ */
 @Composable
-private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier) {
+private fun ItemThumbnail(item: FluidFileItem, sizePx: Int, modifier: Modifier, icon: Modifier = Modifier) {
   if (item.isFolder) {
     Box(modifier, contentAlignment = Alignment.Center) { FluidFileFolderGlyph(Modifier.fillMaxSize(0.82f)) }
   } else {
     val thumbnail = rememberFluidFileThumbnail(item.viewerFile(), sizePx)
     Box(modifier, contentAlignment = Alignment.Center) {
-      if (thumbnail != null) FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize())
+      if (thumbnail != null) {
+        FluidFileThumbnailImage(thumbnail, Modifier.fillMaxSize())
+      } else {
+        // Muta per TalkBack: il tipo lo dice già la tessera o la riga intorno.
+        FluidIcon(fluidFileGlyph(item.kind), null, icon.testTag(FluidFileBrowserTags.typeIcon(item.id)),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant)
+      }
     }
   }
 }
@@ -813,16 +845,33 @@ fun FluidFileFolderGlyph(modifier: Modifier = Modifier) {
 /**
  * **La tessera di un file o di una cartella** nella griglia «Icone» dello sfoglia-file (F8.43, E-23: prima privata): la
  * miniatura vera del file (o [FluidFileFolderGlyph]), il nome su due righe col taglio in mezzo, la data e la dimensione
- * (per una cartella quanti elementi ha). TalkBack legge nome, tipo, data e dimensione in una frase sola; in selezione la
- * tessera porta il segno e dice se è scelta. Il tag delle prove è [FluidFileBrowserTags.item].
+ * (per una cartella quanti elementi ha). Dove la miniatura non c'è (ancora, o mai: un file senza indirizzo, una lettura
+ * che non va) c'è l'icona del tipo (F8.56, E-38; [FluidFileBrowserTags.typeIcon]). TalkBack legge nome, tipo, data e
+ * dimensione in una frase sola; in selezione la tessera porta il segno e dice se è scelta. Il tag delle prove è
+ * [FluidFileBrowserTags.item].
  *
  * Larga quanto le dà chi la mette (di solito `Modifier.weight(1f)` in una fila di [FluidFileBrowserDefaults.gridColumns]
  * colonne, con [FluidFileBrowserDefaults.GridSpacing] fra l'una e l'altra), alta quanto serve.
+ *
+ * ```
+ * FluidFileTile(item, Modifier.fillMaxWidth(), selecting = scegliendo, selected = item.id in scelti,
+ *   selectable = true,                       // anche le cartelle
+ *   onLongClick = { scegli(item) },
+ *   menuButton = { TastoMenu("Azioni per ${item.name}") { menu.open() } }) { apri(item) }
+ * ```
  *
  * @param thumbnail la chiave del viaggio d'oro verso il visore (`FluidViewerThumbnail`); null: niente viaggio.
  * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura (la larghezza della colonna); 0, di serie: quello
  *   di [FluidFileBrowserDefaults.GridCellWidth].
  * @param onLongClick la pressione lunga (il menu dell'app); null: nessuna.
+ * @param selectable se in selezione ([selecting]) l'elemento si può scegliere: porta il segno e dice «selezionato»
+ *   secondo [selected]. Di serie i file sì e le cartelle no, come lo sfoglia-file; vero anche per una cartella, per
+ *   un'app che sceglie pure le cartelle (F8.56, E-38). Il tocco resta [onClick]: lo decide l'app cosa fa in selezione.
+ * @param menuButton **il posto del tasto del menu dell'elemento** (F8.56, E-38), nell'angolo in alto a destra della
+ *   miniatura: un quadrato di 48 dp che il contenuto riempie (il tasto è grande almeno quanto il bersaglio di un dito;
+ *   la grafica, più piccola, va centrata dentro). Il suo tocco è suo, non apre l'elemento e non fa la pressione lunga.
+ *   Il tasto dà il proprio nome per TalkBack (`contentDescription`), che lo trova come un elemento a parte. In selezione
+ *   non c'è. null, di serie: niente.
  */
 @Composable
 fun FluidFileTile(
@@ -834,6 +883,8 @@ fun FluidFileTile(
   thumbnailSizePx: Int = 0,
   strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
   onLongClick: (() -> Unit)? = null,
+  selectable: Boolean = !item.isFolder,
+  menuButton: (@Composable () -> Unit)? = null,
   onClick: () -> Unit,
 ) {
   val locale = LocalConfiguration.current.locales[0]
@@ -846,7 +897,7 @@ fun FluidFileTile(
       .fluidPressable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
       .semantics(mergeDescendants = true) {
         contentDescription = description
-        if (selecting && !item.isFolder) this.selected = selected
+        if (selecting && selectable) this.selected = selected
       },
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
@@ -855,9 +906,14 @@ fun FluidFileTile(
         else Modifier.fillMaxSize(0.92f)
           .then(if (thumbnail != null) Modifier.fluidViewerThumbnail(thumbnail, shape) else Modifier)
           .shadow(1.dp, shape).clip(shape).background(MaterialTheme.colorScheme.surfaceContainerHigh)
-      ItemThumbnail(item, sizePx, thumb)
-      if (selecting && !item.isFolder) FluidSelectionMark(selected, Modifier.align(Alignment.BottomEnd).padding(4.dp),
+      // L'icona del tipo cresce con la tessera (le densità del pizzico), come le icone dei file di File di iOS.
+      ItemThumbnail(item, sizePx, thumb, icon = Modifier.fillMaxSize(TileTypeIconFraction))
+      if (selecting && selectable) FluidSelectionMark(selected, Modifier.align(Alignment.BottomEnd).padding(4.dp),
         contentDescription = null)
+      // Il tasto è un figlio con il suo tocco: la tessera non lo fonde per TalkBack e non riceve il suo gesto.
+      if (menuButton != null && !selecting) {
+        Box(Modifier.align(Alignment.TopEnd).size(MenuButtonTarget), propagateMinConstraints = true) { menuButton() }
+      }
     }
     Spacer(Modifier.height(6.dp))
     Text(item.name, Modifier.clearAndSetSemantics {}, maxLines = 2, overflow = TextOverflow.MiddleEllipsis,
@@ -876,12 +932,27 @@ fun FluidFileTile(
 /**
  * **La riga di un file o di una cartella** nella vista «Elenco» dello sfoglia-file (F8.43, E-23: prima privata): una
  * `FluidListRow` con la miniatura da 44 dp (o [FluidFileFolderGlyph]), il nome su due righe, «data · dimensione» sotto,
- * la freccia per una cartella. Va dentro un `FluidListGroup`, come ogni riga. TalkBack e il tag delle prove come
- * [FluidFileTile].
+ * la freccia per una cartella; dove la miniatura non c'è, l'icona del tipo (F8.56). Va dentro un `FluidListGroup`, come
+ * ogni riga. TalkBack e il tag delle prove come [FluidFileTile].
+ *
+ * ```
+ * FluidFileRow(item, selecting = scegliendo, selected = item.id in scelti,
+ *   selectable = true,                       // anche le cartelle
+ *   onLongClick = { scegli(item) },
+ *   customActions = listOf(CustomAccessibilityAction("Seleziona") { scegli(item); true })) { apri(item) }
+ * ```
  *
  * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura; 0, di serie: il doppio di
  *   [FluidFileBrowserDefaults.RowThumbnail], per lo schermo fitto.
  * @param contextActions il menu della pressione lunga (quello di `FluidListRow`); null: nessuno.
+ * @param onLongClick la pressione lunga (F8.56, E-37), come in `FluidListRow`: con [contextActions] la pressione lunga
+ *   apre il menu, e [onLongClick] vale se il menu non si apre. null, di serie: nessuna. TalkBack ha la sua azione
+ *   («tocca due volte e tieni premuto»); per darle un nome si aggiunge in [customActions].
+ * @param selectable se in selezione ([selecting]) l'elemento si può scegliere: porta il segno e dice «selezionato»
+ *   secondo [selected]; se no, al posto del segno resta lo spazio. Di serie i file sì e le cartelle no, come lo
+ *   sfoglia-file; vero anche per una cartella (F8.56, E-37).
+ * @param customActions le azioni di TalkBack **sulla riga** (F8.56, E-37), ognuna col suo nome («Seleziona», «Altre
+ *   azioni»): quelle di `FluidListRow`.
  */
 @Composable
 fun FluidFileRow(
@@ -893,6 +964,9 @@ fun FluidFileRow(
   thumbnailSizePx: Int = 0,
   strings: FluidFileBrowserStrings = FluidFileBrowserStrings(),
   contextActions: (() -> List<FluidContextAction>)? = null,
+  onLongClick: (() -> Unit)? = null,
+  selectable: Boolean = !item.isFolder,
+  customActions: List<CustomAccessibilityAction> = emptyList(),
   onClick: () -> Unit,
 ) {
   val locale = LocalConfiguration.current.locales[0]
@@ -907,14 +981,14 @@ fun FluidFileRow(
     subtitle = listOfNotNull(date, size).joinToString(" · "),
     modifier = modifier.testTag(FluidFileBrowserTags.item(item.id)).semantics {
       contentDescription = description
-      if (selecting && !item.isFolder) this.selected = selected
+      if (selecting && selectable) this.selected = selected
     },
     titleMaxLines = 2,
     leadingTile = false,
     leading = {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if (selecting) {
-          if (!item.isFolder) FluidSelectionMark(selected, contentDescription = null) else Spacer(Modifier.size(24.dp))
+          if (selectable) FluidSelectionMark(selected, contentDescription = null) else Spacer(Modifier.size(24.dp))
           Spacer(Modifier.size(12.dp))
         }
         val thumb = if (item.isFolder) Modifier.size(RowThumbnail)
@@ -927,6 +1001,8 @@ fun FluidFileRow(
     disclosure = item.isFolder && !selecting,
     contextActions = contextActions,
     onClick = onClick,
+    onLongClick = onLongClick,
+    customActions = customActions,
   )
 }
 
@@ -1119,6 +1195,10 @@ private fun viewerRoute(source: String, folder: String?, index: Int) =
 
 private val GridSpacing: Dp = FluidFileBrowserDefaults.GridSpacing
 private val RowThumbnail: Dp = FluidFileBrowserDefaults.RowThumbnail
+/** F8.56: il posto del tasto del menu su una tessera, il bersaglio minimo di un dito (48 dp). */
+private val MenuButtonTarget: Dp = 48.dp
+/** F8.56: quanto della miniatura occupa l'icona del tipo quando la miniatura non c'è: a occhio (1 dicembre 2026). */
+private const val TileTypeIconFraction = 0.42f
 /** Da quanti elementi compare lo scorrimento rapido. */
 private const val FastScrollFrom = 60
 

@@ -115,7 +115,13 @@ class F8p42SegmentedPressFramesTest : R4EgPhoneBase() {
           record(shot(frameBounds), frame, released = true)
         }
         if (!stretched) differences += "$case: nessun fotogramma mostra il vetro crescere"
-        if (distance(pressColors.last(), accent) > ColorTolerance) differences += "$case: manca l'accento sotto il dito"
+        // F8.59: l'accento sotto il dito è quello che la lente vede nella copia d'accento delle voci, cioè attraverso il
+        // vetro della goccia (il suo tono e la sua luce), non più un colore dato alla voce: vicino all'accento, e molto
+        // più vicino all'accento che all'inchiostro di riposo.
+        val pressed = pressColors.last()
+        if (distance(pressed, accent) > LensAccentTolerance || distance(pressed, accent) * 3 > distance(pressed, restInk)) {
+          differences += "$case: manca l'accento sotto il dito (${distance(pressed, accent).roundToInt()} dall'accento)"
+        }
         if (distance(releaseColors.last(), restInk) > ColorTolerance) differences += "$case: manca il ritorno al colore di riposo"
         for ((phase, colors) in listOf("pressione" to pressColors, "rilascio" to releaseColors)) {
           if (colors.none { distance(it, restInk) > ColorTolerance && distance(it, accent) > ColorTolerance }) {
@@ -177,5 +183,7 @@ class F8p42SegmentedPressFramesTest : R4EgPhoneBase() {
     const val Fringe = 0.40
     const val InkTolerance = 24
     const val ColorTolerance = 8.0
+    /** L'accento visto nella lente: il vetro della goccia lo scurisce e lo schiarisce di qualche decina di livelli. */
+    const val LensAccentTolerance = 48.0
   }
 }

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextRange
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sample.catalog.RowsAndSheetsDemo
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
@@ -118,6 +119,26 @@ class F8p29bPromptRecreateTest {
 
     compose.waitUntil(5_000) { fieldText() != null }
     assertEquals("il testo scritto resta", "Soggiorno", fieldText())
+  }
+
+  @Test fun `scrivere in Rinomina sostituisce solo il nome del file`() {
+    compose.setContent {
+      Hosted {
+        FluidPromptAlert(
+          title = "Rinomina",
+          initialValue = "Vacanze.zip",
+          initialSelection = TextRange(0, 7),
+          onDismissRequest = {},
+          onConfirm = {},
+        )
+      }
+    }
+    compose.waitUntil(5_000) { fieldText() != null }
+    val field = compose.onNode(hasSetTextAction())
+    assertEquals(TextRange(0, 7), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+    field.performTextInput("Mare")
+    settle()
+    assertEquals("Mare.zip", fieldText())
   }
 
   @Test fun `righe e fogli - Rinomina resta aperto col testo scritto`() {

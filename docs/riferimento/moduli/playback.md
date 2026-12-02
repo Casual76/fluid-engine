@@ -28,6 +28,9 @@ Catalogo delle firme: [`../api/playback.md`](../api/playback.md).
 | suonare una lezione, o una coda | `player.setItems(listOf(FluidPlaybackItem(id, uri, title, subtitle)), play = true)` |
 | aprirla al punto giusto senza suonare | `player.setItems(items, startPositionMillis = …, play = false)` |
 | play, pausa, salto, meno e più 15 s | `player.play()`, `pause()`, `seekTo(ms)`, `skipBy(-15_000L)` |
+| chiudere l'ascolto (via la notifica, l'app si può chiudere) | `player.stop()` (F8.60); la coda e il punto restano, `play()` riprende |
+| sapere se un elemento è quello che suona, in composizione | `player.isCurrent(id)` o `player.currentId` (stati di Compose dalla F8.60) |
+| il controllo vero nelle prove dell'app, sopra un `Player` suo | `FluidPlaybackController.forTesting(player)` (F8.60, `@VisibleForTesting`; già attaccato, da chiudere con `close()`) |
 | la velocità | `player.changePlaybackSpeed(1.5f)`; si legge da `player.playbackSpeed` |
 | salta i silenzi | `player.changeSkipSilence(true)`; si legge da `player.skipSilence` |
 | il timer | `player.setSleepTimer(15)`, `player.sleepAtEndOfItem()`, `player.cancelSleepTimer()`; `player.sleepAtMillis` |
@@ -42,6 +45,30 @@ Catalogo delle firme: [`../api/playback.md`](../api/playback.md).
 ricevitore dei tasti delle cuffie (`MediaButtonReceiver` di Media3) anche. L'app non dichiara niente. Lo avvia il controllo
 collegandosi (`FluidPlaybackController.connect`), e da lì Media3 lo porta in primo piano mentre suona, con la notifica
 (canale «In riproduzione»).
+
+**Quando esce dal primo piano** (F8.60, la richiesta E-41 di Pampa Archive). Un servizio in primo piano tiene vivo il
+processo: finché c'è, il sistema non chiude l'app (nemmeno `am kill`) e la notifica non si toglie col dito.
+
+| quando | cosa fa il servizio |
+|---|---|
+| suona, o carica | in primo piano con la notifica (decide Media3) |
+| **in pausa** | come decide Media3: dalla 1.6 resta in primo piano fino a 10 minuti (`DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS`), perché Play nella notifica o sulle cuffie riprenda anche con l'app in secondo piano (da Android 12 un servizio fuori dal primo piano non ci torna da solo); con la 1.5.1 esce subito e la notifica resta, da togliere col dito |
+| **coda finita** (l'ultimo elemento in fondo) | esce **subito** dal primo piano, toglie la notifica e si ferma (`stopSelf`) |
+| **Stop** (`player.stop()`, il tasto Stop delle cuffie o dell'auto) | lo stesso: subito fuori, senza notifica, fermo |
+| un errore del lettore | come decide Media3: la notifica col messaggio |
+
+Prima, a coda finita e dopo Stop, restava in primo piano per i 10 minuti di serie di Media3. La coda e il punto restano
+ricordati in tutti i casi: Play nell'app (o dalle cuffie, con la ripresa di sistema) riparte da lì, e Media3 rimette il
+servizio in primo piano.
+
+Come lo fa: con l'ascolto chiuso, al **controllo della notifica** di Media3 (quello con cui Media3 legge il lettore per la
+notifica e per il primo piano, `MediaSession.mediaNotificationControllerInfo`) il servizio toglie `COMMAND_GET_TIMELINE` e
+`COMMAND_GET_CURRENT_MEDIA_ITEM` (`setAvailableCommands`). Media3 vede la coda vuota, toglie la notifica ed esce dal primo
+piano da sé: è la strada della sua guida («per togliere subito la notifica, svuotare la coda»), senza svuotarla davvero.
+L'interfaccia, il sistema e la coda ricordata vedono tutto come prima. Quando il lettore torna a caricare o a suonare la
+coda torna visibile. Le API sono le stesse dalla 1.5.1 alla 1.11.1. Due strade che non bastano: sovrascrivere
+`onUpdateNotification` (dalla 1.6 Media3 ricorda per sempre che il metodo di serie è stato chiamato, e pubblica comunque) e
+`setForegroundServiceTimeoutMs` (non ferma un'attesa già partita con una pausa, e varrebbe anche per la pausa).
 
 **La sessione.** L'ExoPlayer ha gli attributi audio del parlato (o della musica) e **gestisce il fuoco audio**: una chiamata
 o un'altra app che suona lo mettono in pausa; il parlato si ferma invece di abbassarsi. Con `setHandleAudioBecomingNoisy` la
@@ -88,7 +115,10 @@ niente.
 
 **Lo stato per Compose.** `FluidPlaybackController` legge il `MediaController` in stati di Compose: `playing` (l'intenzione,
 come il tasto di Media3), `buffering`, `positionMillis` (a ogni fotogramma mentre suona, fermo non costa), `durationMillis`,
-`item`, `index`, `queueSize`, e gli extra. È una `FluidMediaSession` con `FluidAudioSpeed`.
+`item`, `currentId`, `index`, `queueSize`, e gli extra. È una `FluidMediaSession` con `FluidAudioSpeed`. **`isCurrent(id)`
+legge `currentId`** (F8.60, E-42 di Pampa Archive): chiamato in composizione, ridisegna quando la coda passa a un altro
+elemento. Prima leggeva il lettore di Media3, che Compose non osserva: una scheda che mostrava la posizione solo per
+l'elemento corrente restava ferma a 0:00 mentre il brano suonava.
 
 **Prima che il lettore sia preparato** (la coda ricordata, riaperta ferma) Media3 non offre il salto nell'elemento: il
 controllo salta con l'indice (`seekTo(index, ms)`), così il tocco sull'ora di un paragrafo funziona anche lì, **anche
@@ -107,7 +137,10 @@ finito si ricorda dall'inizio, e Play da in fondo riparte da capo (trovati sul T
 - **Il controllo si chiude da solo** con la composizione (`rememberFluidPlaybackController`); la riproduzione no, continua
   nel servizio. Fuori da Compose, `connect` e `close` a mano.
 - **Un altro `MediaSessionService` nell'app** (Fluidify ne ha uno suo) convive male con questo: si sceglie uno dei due.
-- In Robolectric il controllo non si collega al servizio: le prove dell'interfaccia usano una `FluidMediaSession` finta.
+- In Robolectric il controllo non si collega al servizio: le prove dell'interfaccia usano una `FluidMediaSession` finta, o
+  il controllo vero sopra un lettore loro con `FluidPlaybackController.forTesting(player)` (F8.60, E-50 di Pampa Archive:
+  un `SimpleBasePlayer` finto o un `ExoPlayer`). I comandi dell'engine (timer, salto dei silenzi) lì non passano: vogliono
+  un `MediaController`.
 - **Un controllo di un'altra app dell'ecosistema** (un widget di Pampa Notes in un'altra app, per esempio) non si collega:
   il servizio è dell'app che lo porta. Per comandarlo da fuori passa dall'app (un `PendingIntent`, un ponte).
 
@@ -121,7 +154,11 @@ dopo il suo minuto, e quello a fine elemento; gli elementi che arrivano da un co
 che fa il giro in `MediaItem` resta uguale; la coda ricordata torna ferma e la ripresa la propone; la coda cambiata da ferma
 si ricorda, quella svuotata si dimentica, e un elemento senza indirizzo non sposta il punto di ripresa (R1); la
 configurazione dell'app (niente ripresa, salti da 30 s); lo stato del controllo sul lettore; la coda ricordata senza
-durate che si salta lo stesso, senza suonare né prepararsi (R3). `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
+durate che si salta lo stesso, senza suonare né prepararsi (R3). `F8p60PlaybackTest` (F8.60, con la notifica vera di
+Media3): dopo Stop e a coda finita il servizio esce subito dal primo piano, toglie la notifica e si ferma; in pausa resta in
+primo piano; `isCurrent` si legge come stato di Compose e avvisa chi lo legge quando la coda cambia; `stop()`, `currentId` e il tempo
+che scorre fotogramma per fotogramma. `F8p60PlaybackForTestingTest` (sample, fuori dal modulo): `forTesting` sopra un
+lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
 JSON una volta sola e fuori dal filo principale anche con salti e cambi di elemento, una coda nuova prende il posto della
 vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
 

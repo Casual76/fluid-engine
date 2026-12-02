@@ -25,7 +25,9 @@ internal object DataXml {
     }
   }
 
-  fun parse(input: InputStream, maxNodes: Int = DataProfile.MaxTreeNodes, plistByName: Boolean = false): DataTree {
+  fun parse(input: InputStream, maxNodes: Int = DataProfile.MaxTreeNodes, plistByName: Boolean = false,
+    words: DataWords = DataWords.Italian): DataTree {
+    val errors = words.strings.errors
     val parser = parser()
     val builder = DataTreeBuilder(maxNodes)
     val prolog = LinkedHashMap<String, String>()
@@ -60,7 +62,7 @@ internal object DataXml {
             // qui, non uno stack esaurito più avanti: il plist, «Testo» e le righe dell'albero ricorrono sui nodi.
             if (depth > DataProfile.MaxTreeDepth) {
               error = DataTreeError(parser.lineNumber.coerceAtLeast(1), parser.columnNumber.coerceAtLeast(1),
-                "annidato troppo in profondità (oltre ${DataProfile.MaxTreeDepth} livelli)")
+                errors.tooDeep(DataProfile.MaxTreeDepth))
               break
             }
             val node = builder.node(DataKind.Element, parser.name, null, parser.lineNumber, depth) ?: break
@@ -119,28 +121,28 @@ internal object DataXml {
         event = parser.nextToken()
       }
     } catch (e: XmlPullParserException) {
-      error = DataTreeError(e.lineNumber.coerceAtLeast(1), e.columnNumber.coerceAtLeast(1), xmlMessage(e))
+      error = DataTreeError(e.lineNumber.coerceAtLeast(1), e.columnNumber.coerceAtLeast(1), xmlMessage(e, errors))
     } catch (e: java.io.IOException) {
-      error = DataTreeError(parser.lineNumber.coerceAtLeast(1), parser.columnNumber.coerceAtLeast(1), "il file non si legge fino in fondo (${e.message})")
+      error = DataTreeError(parser.lineNumber.coerceAtLeast(1), parser.columnNumber.coerceAtLeast(1), errors.readStopped("${e.message}"))
     }
     stack.forEach { it.complete = false }
     if (namespaces > 0) prolog["namespaces"] = namespaces.toString()
-    if (root == null && error == null) error = DataTreeError(1, 1, "il file non ha un elemento")
+    if (root == null && error == null) error = DataTreeError(1, 1, errors.noElement)
     val tree = DataTree(root, error, builder.full, builder.stats, "XML", prolog)
-    return if (root?.name == "plist" && error == null) DataPlist.fromXml(tree, maxNodes) else tree
+    return if (root?.name == "plist" && error == null) DataPlist.fromXml(tree, maxNodes, words) else tree
   }
 
-  /** I messaggi di KXml sono in inglese e ripetono la posizione: si tiene il motivo, in italiano dove si riconosce. */
-  internal fun xmlMessage(e: XmlPullParserException): String {
+  /** I messaggi di KXml sono in inglese e ripetono la posizione: si tiene il motivo, nelle parole dove si riconosce. */
+  internal fun xmlMessage(e: XmlPullParserException, errors: FluidDataErrorStrings = DataWords.Italian.strings.errors): String {
     val raw = e.message.orEmpty().substringBefore(" (position:").substringBefore("@").trim()
     val lower = raw.lowercase()
     return when {
-      "expected:" in lower && "end_tag" in lower -> "tag chiuso nel posto sbagliato: $raw"
-      "unexpected eof" in lower || "unexpected end" in lower -> "il file finisce prima di chiudere tutti gli elementi"
-      "unresolved" in lower || "entity" in lower -> "entità sconosciuta: $raw"
-      "attr" in lower -> "attributo non valido: $raw"
-      raw.isEmpty() -> "XML non valido"
-      else -> "XML non valido: $raw"
+      "expected:" in lower && "end_tag" in lower -> errors.misplacedTag(raw)
+      "unexpected eof" in lower || "unexpected end" in lower -> errors.unclosedElements
+      "unresolved" in lower || "entity" in lower -> errors.unknownEntity(raw)
+      "attr" in lower -> errors.badAttribute(raw)
+      raw.isEmpty() -> errors.invalidXml
+      else -> errors.invalidXmlBecause(raw)
     }
   }
 }
@@ -149,16 +151,16 @@ internal object DataXml {
 internal object DataPlist {
 
   /** Dall'albero XML di un `<plist>` all'albero dei tipi: `dict` → oggetto, `array` → elenco, `integer` → numero… */
-  fun fromXml(xml: DataTree, maxNodes: Int): DataTree {
+  fun fromXml(xml: DataTree, maxNodes: Int, words: DataWords = DataWords.Italian): DataTree {
     val builder = DataTreeBuilder(maxNodes)
     val plist = xml.root ?: return xml
     val value = plist.children?.firstOrNull { it.kind == DataKind.Element }
-    val root = value?.let { convert(it, null, 0, builder) }
+    val root = value?.let { convert(it, null, 0, builder, words) }
     val prolog = xml.prolog + ("version" to (plist.children?.firstOrNull { it.kind == DataKind.Attribute && it.name == "version" }?.value ?: "1.0"))
-    return DataTree(root, null, builder.full || xml.truncated, builder.stats, "Property list XML", prolog)
+    return DataTree(root, null, builder.full || xml.truncated, builder.stats, words.strings.errors.xmlPlist, prolog)
   }
 
-  private fun convert(element: DataNode, name: String?, depth: Int, builder: DataTreeBuilder): DataNode? {
+  private fun convert(element: DataNode, name: String?, depth: Int, builder: DataTreeBuilder, words: DataWords): DataNode? {
     val text = element.value.orEmpty()
     return when (element.name) {
       "dict" -> {
@@ -168,7 +170,7 @@ internal object DataPlist {
         while (i < items.size) {
           val key = items[i]
           if (key.name == "key" && i + 1 < items.size) {
-            convert(items[i + 1], key.value.orEmpty(), depth + 1, builder)?.let { node.children!!.add(it) } ?: break
+            convert(items[i + 1], key.value.orEmpty(), depth + 1, builder, words)?.let { node.children!!.add(it) } ?: break
             i += 2
           } else {
             i++
@@ -179,7 +181,7 @@ internal object DataPlist {
       "array" -> {
         val node = builder.node(DataKind.Array, name, null, element.line, depth) ?: return null
         element.children.orEmpty().filter { it.kind == DataKind.Element }.forEachIndexed { index, child ->
-          convert(child, index.toString(), depth + 1, builder)?.let { node.children!!.add(it) } ?: return node
+          convert(child, index.toString(), depth + 1, builder, words)?.let { node.children!!.add(it) } ?: return node
         }
         node
       }
@@ -187,23 +189,24 @@ internal object DataPlist {
       "integer", "real" -> builder.node(DataKind.Number, name, text, element.line, depth)
       "true", "false" -> builder.node(DataKind.Bool, name, element.name, element.line, depth)
       "date" -> builder.node(DataKind.Date, name, text, element.line, depth)
-      "data" -> builder.node(DataKind.Data, name, dataLabel(text.filterNot { it.isWhitespace() }), element.line, depth)
+      "data" -> builder.node(DataKind.Data, name, dataLabel(text.filterNot { it.isWhitespace() }, words), element.line, depth)
       else -> builder.node(DataKind.String, name, text, element.line, depth)
     }
   }
 
-  private fun dataLabel(base64: String): String {
+  private fun dataLabel(base64: String, words: DataWords): String {
     val bytes = try {
       Base64.decode(base64, Base64.DEFAULT)
     } catch (_: Exception) {
       null
     }
-    return if (bytes == null) "dati non validi" else dataLabel(bytes)
+    return if (bytes == null) words.strings.errors.invalidData else dataLabel(bytes, words)
   }
 
-  private fun dataLabel(bytes: ByteArray): String {
+  private fun dataLabel(bytes: ByteArray, words: DataWords): String {
     val head = bytes.take(8).joinToString(" ") { "%02X".format(it.toInt() and 0xFF) }
-    return "${DataText.count(bytes.size)} byte" + if (head.isNotEmpty()) " · $head${if (bytes.size > 8) " …" else ""}" else ""
+    val size = words.strings.page.bytes(bytes.size.toLong(), words.count(bytes.size))
+    return size + if (head.isNotEmpty()) " · $head${if (bytes.size > 8) " …" else ""}" else ""
   }
 
   /** Vero se i byte sono un plist binario. */
@@ -215,10 +218,13 @@ internal object DataPlist {
    * oggetto comincia con un byte di tipo. Gli oggetti già visti non si visitano due volte (un plist costruito apposta può
    * avere cicli).
    */
-  fun parseBinary(bytes: ByteArray, length: Int, maxNodes: Int = DataProfile.MaxTreeNodes): DataTree {
+  fun parseBinary(bytes: ByteArray, length: Int, maxNodes: Int = DataProfile.MaxTreeNodes,
+    words: DataWords = DataWords.Italian): DataTree {
+    val errors = words.strings.errors
     val builder = DataTreeBuilder(maxNodes)
-    fun bad(message: String) = DataTree(null, DataTreeError(1, 1, message), false, builder.stats, "Property list binaria")
-    if (!isBinary(bytes, length) || length < 40) return bad("non è un plist binario")
+    fun bad(message: String) = DataTree(null, DataTreeError(1, 1, message), false, builder.stats, errors.binaryPlist)
+    fun readLong(bytes: ByteArray, at: Int, size: Int): Long = bigEndian(bytes, at, size, errors)
+    if (!isBinary(bytes, length) || length < 40) return bad(errors.notBinaryPlist)
     val trailer = length - 32
     val offsetSize = bytes[trailer + 6].toInt() and 0xFF
     val refSize = bytes[trailer + 7].toInt() and 0xFF
@@ -227,11 +233,11 @@ internal object DataPlist {
     val tableStart = readLong(bytes, trailer + 24, 8)
     if (offsetSize !in 1..8 || refSize !in 1..8 || count <= 0 || count > Int.MAX_VALUE / 8 || top >= count ||
       tableStart < 8 || tableStart + count * offsetSize > trailer
-    ) return bad("la coda del plist binario non è valida")
+    ) return bad(errors.badPlistTrailer)
     fun offsetOf(ref: Long): Int {
-      if (ref < 0 || ref >= count) throw IllegalStateException("riferimento fuori dalla tabella")
+      if (ref < 0 || ref >= count) throw IllegalStateException(errors.referenceOutOfTable)
       val at = readLong(bytes, (tableStart + ref * offsetSize).toInt(), offsetSize)
-      if (at < 8 || at >= trailer) throw IllegalStateException("oggetto fuori dal file")
+      if (at < 8 || at >= trailer) throw IllegalStateException(errors.objectOutOfFile)
       return at.toInt()
     }
     val visiting = HashSet<Long>()
@@ -244,7 +250,7 @@ internal object DataPlist {
     }
     fun obj(ref: Long, name: String?, depth: Int): DataNode? {
       if (depth > DataProfile.MaxTreeDepth || !visiting.add(ref)) {
-        return builder.node(DataKind.Null, name, "riferimento circolare", 1, depth)
+        return builder.node(DataKind.Null, name, errors.circularReference, 1, depth)
       }
       try {
         val at = offsetOf(ref)
@@ -274,7 +280,7 @@ internal object DataPlist {
           }
           0x4 -> {
             val (n, start) = lengthAt(marker, at)
-            builder.node(DataKind.Data, name, dataLabel(bytes.copyOfRange(start, minOf(start + n, trailer))), 1, depth)
+            builder.node(DataKind.Data, name, dataLabel(bytes.copyOfRange(start, minOf(start + n, trailer)), words), 1, depth)
           }
           0x5 -> {
             val (n, start) = lengthAt(marker, at)
@@ -309,7 +315,7 @@ internal object DataPlist {
             }
             node
           }
-          else -> builder.node(DataKind.Null, name, "tipo sconosciuto 0x%02X".format(marker), 1, depth)
+          else -> builder.node(DataKind.Null, name, errors.unknownPlistType("0x%02X".format(marker)), 1, depth)
         }
       } finally {
         visiting.remove(ref)
@@ -317,14 +323,14 @@ internal object DataPlist {
     }
     return try {
       val root = obj(top, null, 0)
-      DataTree(root, null, builder.full, builder.stats, "Property list binaria")
+      DataTree(root, null, builder.full, builder.stats, errors.binaryPlist)
     } catch (e: Exception) {
-      bad("plist binario rotto: ${e.message ?: e.javaClass.simpleName}")
+      bad(errors.brokenPlist(e.message ?: e.javaClass.simpleName))
     }
   }
 
-  private fun readLong(bytes: ByteArray, at: Int, size: Int): Long {
-    if (at < 0 || at + size > bytes.size) throw IllegalStateException("lettura fuori dal file")
+  private fun bigEndian(bytes: ByteArray, at: Int, size: Int, errors: FluidDataErrorStrings): Long {
+    if (at < 0 || at + size > bytes.size) throw IllegalStateException(errors.readOutOfFile)
     var v = 0L
     for (i in 0 until size) v = (v shl 8) or (bytes[at + i].toLong() and 0xFF)
     return v

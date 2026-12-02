@@ -658,10 +658,10 @@ lato. La sfocatura dell'arrivo vuole Android 12; prima è la sola dissolvenza.
 ```kotlin
 FluidImageViewer(visible: Boolean, onDismissRequest: () -> Unit, pageCount: Int = 1, initialPage: Int = 0,
   onPageChange: (Int) -> Unit = {}, title: (page, pageCount) -> String? = /* "2 di 5" se più di una */, maxScale: Float = FluidZoom.DefaultMaxScale,
-  contentAspectRatio: (page: Int) -> Float? = { null }, strings = FluidImageViewerStrings(), background: Color? = null,
+  contentAspectRatio: (page: Int) -> Float? = { null }, strings = LocalFluidLabels.current.viewer.imageViewer, background: Color? = null,
   page: @Composable (page: Int) -> Unit)
 
-Modifier.fluidZoomable(state: FluidZoomState, contentAspectRatio: Float? = null, enabled = true, onTap: (() -> Unit)? = null, strings = FluidImageViewerStrings())
+Modifier.fluidZoomable(state: FluidZoomState, contentAspectRatio: Float? = null, enabled = true, onTap: (() -> Unit)? = null, strings = LocalFluidLabels.current.viewer.imageViewer)
 rememberFluidZoomState(maxScale = FluidZoom.DefaultMaxScale)
 ```
 

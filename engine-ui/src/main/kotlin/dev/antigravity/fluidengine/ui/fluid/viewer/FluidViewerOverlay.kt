@@ -34,8 +34,9 @@ import dev.antigravity.fluidengine.ui.fluid.LocalGlassBackdrop
 //   quel tratto dagli inset. Chi si appoggia in fondo con `navigationBarsPadding()` e `imePadding()` (la superficie di
 //   Aria) sta così subito sopra la capsula, e sopra la tastiera quando c'è, senza contare niente due volte. Il posto resta
 //   quello anche quando le barre si nascondono al tocco: niente salta;
-// - **il dito che torna al file** ([FluidViewerFileTouch]): chi si è aperto sopra il file si richiude, e quel tocco non
-//   nasconde anche le barre;
+// - **il tocco sul file** ([FluidViewerFileTouch]): chi si è aperto sopra il file si richiude, e quel tocco non nasconde
+//   anche le barre. Scorrere il file no (F9.16d, seguito): una regola sola in tutto l'engine, Aria si chiude toccando
+//   fuori o con l'indietro, mai scorrendo;
 // - **l'indietro**: un `BackHandler` composto dentro lo slot viene prima dello strumento attivo e del visore.
 
 /**
@@ -48,8 +49,9 @@ internal class ViewerOverlayHost {
   private val holds = mutableStateListOf<Hold>()
 
   /**
-   * Il gesto in corso sul file è cominciato mentre qualcuno, sopra, lo teneva (una superficie aperta): quel gesto l'ha
-   * fatto rientrare, e non nasconde anche le barre né chiude il visore. Vale fino al prossimo contatto.
+   * Il gesto in corso sul file è cominciato mentre qualcuno, sopra, lo teneva (una superficie aperta): quel gesto non
+   * nasconde le barre e non chiude il visore o il foglio; se è un tocco, lo fa rientrare ([tapped]). Uno scorrimento lo
+   * lascia aperto. Vale fino al prossimo contatto.
    */
   var claimed: Boolean by mutableStateOf(false)
     private set
@@ -75,9 +77,17 @@ internal class ViewerOverlayHost {
     return held
   }
 
-  /** Il primo contatto di un gesto sul file. */
+  /**
+   * Il primo contatto di un gesto sul file: chi lo tiene **non** si richiude ancora. Fino a F9.16d si richiudeva qui, e
+   * così anche all'inizio di uno scorrimento o di uno sfoglio.
+   */
   fun down() {
-    claimed = release()
+    claimed = holding
+  }
+
+  /** Il gesto è finito senza spostarsi: un tocco sul file. Chi lo teneva lo lascia, e il tocco resta suo. */
+  fun tapped() {
+    if (claimed) release()
   }
 }
 
@@ -87,9 +97,13 @@ internal val LocalViewerOverlay = staticCompositionLocalOf<ViewerOverlayHost?> {
  * F9.17 · Per chi sta nello slot `overlay` di [FluidFileViewer] e **si apre sopra il file** (una superficie come «Chiedi ad
  * Aria»). Mentre [enabled] è vero:
  *
- * - il dito che tocca il file, o che comincia a scorrerlo o a sfogliarlo, chiama [onTouch] (di solito: richiuditi);
- * - quel tocco **non nasconde le barre** del visore e non lo chiude: il tocco dopo, a superficie richiusa, torna a fare
- *   quello che fa sempre;
+ * - il dito che **tocca** il file chiama [onTouch] (di solito: richiuditi): un tocco è il dito che si alza senza essersi
+ *   spostato oltre la soglia del tocco, anche dopo una pressione lunga;
+ * - **scorrerlo** (le pagine di un PDF, una foto ingrandita) **o sfogliarlo** verso un altro file **no** (F9.16d, seguito,
+ *   scelta di Alessio del 1° dicembre 2026): la regola è una sola in tutto l'engine, Aria si chiude toccando fuori o con
+ *   l'indietro, mai scorrendo. Fino ad allora qui bastava il primo contatto;
+ * - mentre chi sta sopra è aperto un gesto sul file **non nasconde le barre** del visore e non chiude il visore o il
+ *   foglio: il tocco dopo, a superficie richiusa, torna a fare quello che fa sempre;
  * - aprire uno strumento del visore chiama [onTouch] allo stesso modo;
  * - l'accessorio della pagina ([FluidViewerPageAccessory], il tasto di «Leggi testo») si ritira, per non stare sotto la
  *   superficie.
@@ -108,11 +122,26 @@ fun FluidViewerFileTouch(enabled: Boolean, onTouch: () -> Unit) {
   }
 }
 
-/** Sul file del visore: il primo contatto di ogni gesto avvisa chi sta sopra ([ViewerOverlayHost.down]). Non consuma niente. */
+/**
+ * Sul file del visore: il primo contatto di ogni gesto avvisa chi sta sopra ([ViewerOverlayHost.down]); se il dito si
+ * alza senza essersi spostato oltre la soglia del tocco è un tocco, e chi sta sopra si richiude ([ViewerOverlayHost.tapped]).
+ * Se si sposta è uno scorrimento (le pagine, lo sfoglio), e chi sta sopra resta. Si guarda nel passaggio iniziale: il
+ * tocco arriva a chi sta sopra prima che il visore decida se nascondere le barre. Non consuma niente.
+ */
 internal fun Modifier.viewerOverlayTouch(host: ViewerOverlayHost): Modifier = pointerInput(host) {
   awaitEachGesture {
-    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     host.down()
+    val slop = viewConfiguration.touchSlop
+    while (true) {
+      val event = awaitPointerEvent(PointerEventPass.Initial)
+      val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+      if (!change.pressed) {
+        host.tapped()
+        return@awaitEachGesture
+      }
+      if ((change.position - down.position).getDistance() > slop) return@awaitEachGesture
+    }
   }
 }
 

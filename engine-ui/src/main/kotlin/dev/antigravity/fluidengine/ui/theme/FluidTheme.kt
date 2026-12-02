@@ -232,7 +232,7 @@ fun FluidTheme(
   if (systemBars && statusBar != null) SystemBarsAppearance(isDark, statusBar, colors.background)
 
   // L'aptica del design system (1.19.0): un solo motore per tema, dietro l'interruttore condiviso.
-  val haptics = rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled)
+  val haptics = rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled, strength = settings.hapticsStrength)
   val motionPolicy = LocalFluidMotionPolicy.current
   val systemMotion = rememberFluidMotionPolicy()
   val systemContrast = rememberFluidSystemContrast()

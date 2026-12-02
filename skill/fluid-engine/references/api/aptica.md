@@ -11,16 +11,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun platform(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType)`
   - `val systemHapticsEnabled: Boolean`
   - `val powerSave: Boolean`
-- `class FluidHapticsImpl(private val port: HapticPort, private val enabled: () -> Boolean, private val clock: () -> Long = System::currentTimeMillis) : FluidHaptics` — L'aptica di un tema: composizioni di primitive dove il device le ha (l'S25 si'), le costanti di piattaforma altrove; sempre dietro all'interruttore dell'app, all'impostazione tattile di sistema e, per i tick continui, al risparmio energetico. Un tick continuo non si ripete piu' spesso di ogni 40 ms: sotto, il motore lo perde comunque e la batteria no.
+  - `val hasAmplitudeControl: Boolean get()` — Il vibratore regola l'ampiezza di un colpo a durata fissa (`Vibrator.hasAmplitudeControl()`, API 26+): la strada della forza regolabile per un telefono che non ha le primitive (F8.66). Falso di serie: una porta scritta prima compila com'e', e per il motore e' un telefono a forza fissa.
+  - `fun vibrateOneShot(durationMillis: Int, amplitude: Int, attention: Boolean): Boolean` — Un colpo solo di [durationMillis] a [amplitude] (1-255): `VibrationEffect.createOneShot`. Vero se e' partito; falso (di serie) lascia la parola alla costante di piattaforma. Con l'uso «tocco», o «notifica» se [attention].
+- `class FluidHapticsImpl(private val port: HapticPort, private val enabled: () -> Boolean, private val clock: () -> Long = System::currentTimeMillis, private val strength: () -> Float = { EngineHapticsStrength.Default }) : FluidHaptics` — L'aptica di un tema: composizioni di primitive dove il device le ha (l'S25 si'), le costanti di piattaforma altrove; sempre dietro all'interruttore dell'app, all'impostazione tattile di sistema e, per i tick continui, al risparmio energetico. Un tick continuo non si ripete piu' spesso di ogni 40 ms: sotto, il motore lo perde comunque e la batteria no.
   - `fun usesComposition(event: FluidHapticEvent): Boolean` — Vero se questo evento andra' a composizione (le sue primitive ci sono tutte).
+  - `fun strengthControlFor(event: FluidHapticEvent): FluidHapticStrengthControl` — Come si regola la forza di [event] su questo telefono (vedi [FluidHapticStrengthControl]).
   - `fun info(): FluidHapticsInfo` — Cosa sa fare questo device, per una pagina di prova: motore, primitive, cancelli di sistema.
   - `companion object`
     - `const val CONTINUOUS_MIN_GAP_MILLIS`
+    - `const val KEY_REPEAT_MIN_GAP_MILLIS` — Il passo della ripetizione del Cancella (F8.66, K-04): al piu' un colpo di `KeyRepeat` ogni 50 ms.
+    - `const val KEY_ONE_SHOT_MILLIS` — La durata del colpo breve d'ampiezza regolata dei tasti, dove non ci sono primitive (F8.66): un tic di un `TICK` e mezzo, abbastanza perche' anche un motore a massa eccentrica parta. Da tarare in mano.
     - `const val GRAIN_MIN_GAP_MILLIS` — Il tetto della grana: un granello ogni 8 ms al massimo (sotto, il motore non li separa).
-- `data class FluidHapticsInfo(val engine: FluidHapticEngine, val hasVibrator: Boolean, val supportedPrimitives: Set<Int>, val systemHapticsEnabled: Boolean, val powerSave: Boolean)` — La fotografia del vibratore per una pagina "Prova i feedback".
+- `data class FluidHapticsInfo(val engine: FluidHapticEngine, val hasVibrator: Boolean, val supportedPrimitives: Set<Int>, val systemHapticsEnabled: Boolean, val powerSave: Boolean, val hasAmplitudeControl: Boolean = false, val strengthControl: FluidHapticStrengthControl = FluidHapticStrengthControl.Fixed)` — La fotografia del vibratore per una pagina "Prova i feedback".
 - `class AndroidHapticPort(private val context: Context, private val platformHaptics: HapticFeedback? = null) : HapticPort` — Il vibratore vero, e le costanti di Compose per il ripiego.
-- `fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }): FluidHaptics` — L'aptica dell'engine per il codice che non e' Compose: una tastiera (`InputMethodService`), un `View`, un servizio, un'attivita' a viste.
-- `@Composable fun rememberAndroidFluidHaptics(enabled: Boolean): FluidHaptics` — L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento.
+- `fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }, strength: () -> Float = { EngineHapticsStrength.Default }): FluidHaptics` — L'aptica dell'engine per il codice che non e' Compose: una tastiera (`InputMethodService`), un `View`, un servizio, un'attivita' a viste.
+- `@Composable fun rememberAndroidFluidHaptics(enabled: Boolean, strength: Float = EngineHapticsStrength.Default): FluidHaptics` — L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento.
 
 ## `engine-ui/ui/haptics/FluidHapticGrain.kt`
 
@@ -63,6 +68,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val engine: FluidHapticEngine`
   - `fun play(event: FluidHapticEvent)`
   - `fun grain(intensity: Float, style: FluidHapticGrainStyle = FluidHapticGrainStyle.Fluid)` — Un granello della grana di un trascinamento veloce (3.0). Non e' un evento del vocabolario perche' non ha un pattern fisso: dipende dallo [style] e, per [FluidHapticGrainStyle.Fluid], da quanto corre il dito ([intensity], 0..1, che per [FluidHapticGrainStyle.LibrePods] non conta: il tick e' sempre la costante di sistema). Lo suona [FluidHapticGrain] attraverso i tasti che si trascinano;
+  - `val strengthControl: FluidHapticStrengthControl get()` — Come si regola la forza dei tasti della digitazione ([FluidHapticEvent.KeyTap]) su questo telefono (F8.66, K-04): una pagina di impostazioni mostra il cursore solo se non e' [FluidHapticStrengthControl.Fixed]. Di serie `Fixed`, cosi' un'implementazione scritta prima compila com'e'.
+- `enum class FluidHapticStrengthControl` — Come si regola la forza dell'aptica su questo telefono (F8.66, K-04): dice a una pagina di impostazioni se ha senso mostrare il cursore ([FluidHaptics.strengthControl]).
 - `object NoOpFluidHaptics : FluidHaptics` — Fuori da un [dev.antigravity.fluidengine.ui.theme.FluidTheme] (anteprime, test) non si vibra.
 - `val LocalFluidHaptics: ProvidableCompositionLocal<FluidHaptics>`
 - `@Composable fun rememberFluidHaptics(): FluidHaptics` — L'aptica del tema corrente. Statico: cambia solo con le impostazioni, non ricompone i figli.
@@ -85,6 +92,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val platformOnly: Set<FluidHapticEvent>` — Gli eventi che suonano **solo** la costante di piattaforma di [fallback], mai una composizione (3.0): i tre colpi di un tasto che cresce. Il motore li manda dritti a `performHapticFeedback`, dopo l'interruttore dell'app e il controllo del vibratore ma prima di qualunque rete: non contano per [coalescible] e non la armano, perche' rilascio e click cadono nello stesso istante e suonare entrambi e' il carattere di Libre…
   - `fun durationMillis(event: FluidHapticEvent): Int` — Quanto dura un pattern, secondo le durate nominali: il test tiene i controlli sotto i 120 ms.
   - `val controlEvents: Set<FluidHapticEvent>` — Gli eventi dei controlli: quelli che devono restare secchi.
+  - `val keyEvents: Set<FluidHapticEvent>` — Gli eventi della digitazione (F8.66, K-04): [FluidHapticEvent.KeyTap] e [FluidHapticEvent.KeyRepeat]. Sono i soli che, su un telefono senza primitive ma con il controllo dell'ampiezza, il motore suona come un colpo breve d'ampiezza regolata ([keyAmplitude]) invece che con la costante di piattaforma, quando la forza non e' quella di serie.
+  - `fun keyAmplitude(event: FluidHapticEvent, strength: Float): Int` — L'ampiezza (1-255) del colpo breve che il motore suona per un evento di [keyEvents] dove il telefono regola l'ampiezza ma non ha le primitive: la forza del colpo disegnato ([composition]) per la [strength] data, riportata nei limiti di [EngineHapticsStrength]. Mai zero (un'ampiezza zero non vibra): il minimo e' 1.
   - `val coalescible: Set<FluidHapticEvent>` — Gli eventi di un gesto su un controllo che non devono mai sovrapporsi (3.0): se ne arriva uno entro [CoalesceWindowMillis] dal precedente, il secondo non suona. Due eventi a pochi millisecondi l'uno dall'altro non sono due momenti, sono lo stesso momento detto da due componenti (il tasto e il pannello che apre), e il vibratore tronca il primo per suonare il secondo.
   - `const val CoalesceWindowMillis` — La finestra entro cui due eventi di [coalescible] sono lo stesso momento.
   - `val primitivesUsed: IntArray` — Tutte le primitive che i pattern usano: il motore le chiede al device una volta sola.

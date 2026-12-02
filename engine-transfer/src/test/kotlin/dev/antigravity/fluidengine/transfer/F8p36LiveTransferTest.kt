@@ -28,6 +28,8 @@ import org.robolectric.annotation.Config
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
+// Usa gli import storici per verificare che rimangano disponibili.
+@Suppress("DEPRECATION")
 class F8p36LiveTransferTest {
   private lateinit var locale: Locale
 

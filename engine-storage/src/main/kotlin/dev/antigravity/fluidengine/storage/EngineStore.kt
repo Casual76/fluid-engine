@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.antigravity.fluidengine.foundation.AccentMode
+import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -83,6 +84,10 @@ class EngineSettingsStore @JvmOverloads constructor(
       if (next.textScale == 1f) preferences.remove(Keys.TextScale) else preferences[Keys.TextScale] = next.textScale
       if (!next.highContrast) preferences.remove(Keys.HighContrast) else preferences[Keys.HighContrast] = true
       if (!next.reducedMotion) preferences.remove(Keys.ReducedMotion) else preferences[Keys.ReducedMotion] = true
+      // F8.66: la forza dell'aptica si scrive solo se non e' quella di serie, e sempre nei suoi limiti.
+      EngineHapticsStrength.coerce(next.hapticsStrength).let {
+        if (it == EngineHapticsStrength.Default) preferences.remove(Keys.HapticsStrength) else preferences[Keys.HapticsStrength] = it
+      }
     }
   }
 
@@ -99,6 +104,9 @@ class EngineSettingsStore @JvmOverloads constructor(
   suspend fun setAmoledEnabled(enabled: Boolean) = update { it.copy(amoledEnabled = enabled) }
 
   suspend fun setHapticsEnabled(enabled: Boolean) = update { it.copy(hapticsEnabled = enabled) }
+
+  /** F8.66 · La forza dell'aptica ([EngineSettings.hapticsStrength]), riportata nei limiti di [EngineHapticsStrength]. */
+  suspend fun setHapticsStrength(strength: Float) = update { it.copy(hapticsStrength = EngineHapticsStrength.coerce(strength)) }
 
   private fun Preferences.toSettings(): EngineSettings {
     val defaults = EngineSettings()
@@ -119,6 +127,7 @@ class EngineSettingsStore @JvmOverloads constructor(
       textScale = this[Keys.TextScale]?.takeIf { it.isFinite() && it > 0f } ?: defaults.textScale,
       highContrast = this[Keys.HighContrast] ?: defaults.highContrast,
       reducedMotion = this[Keys.ReducedMotion] ?: defaults.reducedMotion,
+      hapticsStrength = this[Keys.HapticsStrength]?.let { EngineHapticsStrength.coerce(it) } ?: defaults.hapticsStrength,
     )
   }
 
@@ -133,6 +142,7 @@ class EngineSettingsStore @JvmOverloads constructor(
     val TextScale = floatPreferencesKey("text_scale")
     val HighContrast = booleanPreferencesKey("high_contrast")
     val ReducedMotion = booleanPreferencesKey("reduced_motion")
+    val HapticsStrength = floatPreferencesKey("haptics_strength")
   }
 }
 

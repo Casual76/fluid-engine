@@ -13,31 +13,34 @@ import kotlinx.coroutines.*
  */
 class FluidOfficeFamily : FluidViewerFamily {
   override val id = "office"
-  override val types =
-    listOf(
-      type(
-        "docx",
-        "Documento Word",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "word/document.xml",
-      ),
-      type("odt", "Documento OpenDocument", "application/vnd.oasis.opendocument.text"),
-      type("rtf", "Documento RTF", "application/rtf"),
-      type(
-        "xlsx",
-        "Cartella Excel",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "xl/workbook.xml",
-      ),
-      type("ods", "Foglio OpenDocument", "application/vnd.oasis.opendocument.spreadsheet"),
-      type(
-        "pptx",
-        "Presentazione PowerPoint",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-        "ppt/presentation.xml",
-      ),
-      type("odp", "Presentazione OpenDocument", "application/vnd.oasis.opendocument.presentation"),
-    )
+  // F8.52: letti ogni volta, così i nomi seguono le parole in uso ([FluidOfficeStrings.current]).
+  override val types
+    get() = FluidOfficeStrings.current.let { words ->
+      listOf(
+        type(
+          "docx",
+          words.word,
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "word/document.xml",
+        ),
+        type("odt", words.openDocumentText, "application/vnd.oasis.opendocument.text"),
+        type("rtf", words.rtf, "application/rtf"),
+        type(
+          "xlsx",
+          words.excel,
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "xl/workbook.xml",
+        ),
+        type("ods", words.openDocumentSheet, "application/vnd.oasis.opendocument.spreadsheet"),
+        type(
+          "pptx",
+          words.powerPoint,
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "ppt/presentation.xml",
+        ),
+        type("odp", words.openDocumentPresentation, "application/vnd.oasis.opendocument.presentation"),
+      )
+    }
 
   private fun type(ext: String, title: String, mime: String, part: String? = null) =
     FluidViewerFamilyType(
@@ -63,13 +66,14 @@ class FluidOfficeFamily : FluidViewerFamily {
       try {
         copyOfficeInput(request, file)
         val info = OfficeInfo()
+        val words = info.strings
         val fonts = OfficeFonts(request.context)
         var sections: List<Section>? = null
         var slides: List<OfficePage>? = null
         var grid: OfficeGrid? = null
         val ext = request.type.id
         if (ext == "rtf") {
-          if (file.length() > 8_000_000) tooLarge("RTF oltre 8 MB")
+          if (file.length() > 8_000_000) tooLarge(words.errors.rtfTooLarge)
           sections = readRtf(file.readBytes(), info)
         } else {
           val magic = file.inputStream().use { input -> ByteArray(8).also { input.read(it) } }
@@ -100,10 +104,10 @@ class FluidOfficeFamily : FluidViewerFamily {
                 }
                 matched == marker.size
               }
-            if (encrypted) protectedFile() else damaged("Formato Office binario inatteso")
+            if (encrypted) protectedFile() else damaged(words.errors.unexpectedBinary)
           }
           ZipFile(file).use { zip ->
-            if (zip.size() > 8192) tooLarge("Oltre 8192 parti nel documento")
+            if (zip.size() > 8192) tooLarge(words.errors.tooManyParts)
             val pkg = OfficePackage(zip)
             if (
               ext.startsWith("od") &&
@@ -120,7 +124,7 @@ class FluidOfficeFamily : FluidViewerFamily {
               "odt" -> sections = OdfReader(pkg, info).document()
               "ods" -> grid = OdfReader(pkg, info).grid()
               "odp" -> slides = OdfReader(pkg, info).slides(fonts)
-              else -> damaged("Tipo Office sconosciuto")
+              else -> damaged(words.errors.unknownType)
             }
           }
         }
@@ -131,17 +135,15 @@ class FluidOfficeFamily : FluidViewerFamily {
         val pages = OfficePages(worker)
         val laidOut = sections
         val fixed = slides
-        if (fixed != null) info.add("Slide", fixed.size, "Contenuto")
+        if (fixed != null) info.add(words.slidesLabel, fixed.size, words.sectionContent)
         // F6C.19: le note del relatore lette con le slide («Slide 3» nella sezione delle note) vanno anche alla sorgente.
-        if (fixed != null) pages.speakerNotes = info.details.filter { it.section == SpeakerNotesSection }
-          .mapNotNull { detail -> detail.label.removePrefix("Slide ").trim().toIntOrNull()?.let { it - 1 to detail.value } }
-          .toMap()
+        if (fixed != null) pages.speakerNotes = info.speakerNotes.toMap()
         val paper =
-          laidOut?.firstOrNull()?.paper ?: fixed?.firstOrNull()?.paper ?: damaged("Nessuna pagina")
+          laidOut?.firstOrNull()?.paper ?: fixed?.firstOrNull()?.paper ?: damaged(words.errors.noPages)
         info.add(
-          "Foglio",
+          words.paperSize,
           "%.1f × %.1f pt".format(java.util.Locale.ROOT, paper.width, paper.height),
-          "Impaginazione",
+          words.sectionLayout,
         )
         // Le righe che arrivano dall'impaginazione, in sottofondo: ogni aggiunta è una lista intera al posto dell'altra
         // (F7.20), così il pannello che la legge non la trova mai a metà.
@@ -150,16 +152,16 @@ class FluidOfficeFamily : FluidViewerFamily {
           onPartial = { error ->
             details.add(
               FluidViewerDetail(
-                "Impaginazione interrotta",
-                error.message ?: "Errore di lettura",
-                "Lettura",
+                words.paginationStopped,
+                error.message ?: words.readError,
+                words.sectionReading,
               )
             )
           }
         ) {
           if (laidOut != null) paginate(laidOut, it, fonts)
           else fixed.orEmpty().forEach { page -> it.append(page) }
-          details.add(FluidViewerDetail("Pagine", it.count.toString(), "Contenuto"))
+          details.add(FluidViewerDetail(words.pagesLabel, it.count.toString(), words.sectionContent))
         }
         FluidViewerOpened(FluidViewerContent.Pages(pages), details, pages::close)
       } catch (t: Throwable) {
@@ -181,23 +183,24 @@ class FluidOfficeFamily : FluidViewerFamily {
 private fun readMetadata(pkg: OfficePackage, info: OfficeInfo) {
   val core = pkg.xml("docProps/core.xml") ?: pkg.xml("meta.xml")
   val app = pkg.xml("docProps/app.xml")
+  val strings = info.strings
   for ((key, label) in
     listOf(
-      "title" to "Titolo",
-      "creator" to "Autore",
-      "initial-creator" to "Primo autore",
-      "created" to "Creato",
-      "creation-date" to "Creato",
-      "modified" to "Modificato",
-      "date" to "Modificato",
-      "revision" to "Revisione",
-      "generator" to "Applicazione",
+      "title" to strings.title,
+      "creator" to strings.author,
+      "initial-creator" to strings.firstAuthor,
+      "created" to strings.created,
+      "creation-date" to strings.created,
+      "modified" to strings.modified,
+      "date" to strings.modified,
+      "revision" to strings.revision,
+      "generator" to strings.application,
     )) {
-    info.add(label, core?.first(key)?.text(), "Documento")
+    info.add(label, core?.first(key)?.text(), strings.sectionDocument)
   }
-  info.add("Applicazione", app?.child("Application")?.text(), "Documento")
+  info.add(strings.application, app?.child("Application")?.text(), strings.sectionDocument)
   val words =
     app?.child("Words")?.text()?.toIntOrNull()
       ?: core?.first("document-statistic")?.get("word-count")?.toIntOrNull()
-  if (words != null && words > 0) info.add("Parole", words, "Contenuto")
+  if (words != null && words > 0) info.add(strings.wordsLabel, words, strings.sectionContent)
 }

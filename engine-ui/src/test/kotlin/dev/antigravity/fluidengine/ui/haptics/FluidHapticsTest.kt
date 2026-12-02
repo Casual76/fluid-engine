@@ -257,9 +257,12 @@ class FluidHapticsTest {
 
   @Test
   fun `i tre colpi del tasto sono in coda al vocabolario, gli ordinali di prima non si spostano`() {
-    assertEquals(pressEvents, FluidHapticEvent.entries.takeLast(3))
+    // Dalla F8.66 (K-04) dopo i tre colpi ci sono i due eventi del tasto di tastiera, `KeyTap` e `KeyRepeat`
+    // (vedi `FluidKeyHapticsTest`): l'allarme di questa asserzione si aggiorna di proposito, e gli ordinali
+    // di prima non si spostano.
+    assertEquals(pressEvents, FluidHapticEvent.entries.dropLast(2).takeLast(3))
     // Il precedente ultimo evento e' rimasto dov'era: chi salva un ordinale non si ritrova un altro.
-    assertEquals(FluidHapticEvent.entries.size - 4, FluidHapticEvent.DragTick.ordinal)
+    assertEquals(FluidHapticEvent.entries.size - 6, FluidHapticEvent.DragTick.ordinal)
     assertEquals(0, FluidHapticEvent.Tap.ordinal)
   }
 

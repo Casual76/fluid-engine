@@ -35,6 +35,20 @@ import org.junit.Test
  * banco; questo file prova le regole.
  */
 class FluidSelectionToolbarTest {
+  @Test fun `le parole inglesi coprono anche i conteggi e le selezioni senza totale`() {
+    val labels = FluidSelectionLabels.english()
+    assertEquals("Select", labels.select)
+    assertEquals("Done", labels.done)
+    assertEquals("Select all", labels.selectAll)
+    assertEquals("Deselect all", labels.deselectAll)
+    assertEquals("0 selected", labels.none)
+    assertEquals("1 selected", labels.count(1))
+    assertEquals("3 selected", labels.count(3))
+    assertEquals("All selected", labels.all)
+    assertEquals("All except 2", labels.allBut(2))
+    assertEquals("Seleziona", FluidSelectionLabels().select)
+  }
+
 
   private val metrics = fluidToolbarMetrics()
   private val bottomMetrics = fluidBottomBarMetrics()

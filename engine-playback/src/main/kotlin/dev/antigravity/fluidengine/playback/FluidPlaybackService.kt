@@ -12,6 +12,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -60,6 +61,17 @@ import org.json.JSONObject
  *    velocità), ma non cambia la coda e non manda i comandi dell'engine;
  *  - **le altre app** non si collegano: niente titoli dei memo, niente comandi.
  *
+ * **Quando esce dal primo piano** (F8.60, la richiesta E-41 di Pampa Archive). Mentre suona il servizio sta in primo
+ * piano con la notifica, come vuole Android per la musica in sottofondo. Poi:
+ *  - **a coda finita** (l'ultimo elemento arrivato in fondo) **e dopo Stop** ([FluidPlaybackController.stop], il tasto
+ *    Stop delle cuffie o dell'auto) esce **subito** dal primo piano, toglie la notifica e si ferma: il sistema può
+ *    chiudere l'app quando vuole. La coda e il punto restano ricordati, e Play (nell'app, o dalle cuffie con la ripresa
+ *    di sistema) riparte da lì. Prima restava in primo piano per i 10 minuti di serie di Media3 dalla 1.6
+ *    (`MediaSessionService.DEFAULT_FOREGROUND_SERVICE_TIMEOUT_MS`), e intanto `am kill` non chiudeva l'app;
+ *  - **in pausa** fa quello che decide Media3: dalla 1.6 resta in primo piano fino a 10 minuti, così Play nella notifica
+ *    o sulle cuffie riprende anche con l'app in secondo piano (da Android 12 un servizio fuori dal primo piano non ci
+ *    può tornare da solo); con la 1.5.1 esce subito dal primo piano e la notifica resta, da togliere col dito.
+ *
  * Media3 1.5.1 crede al nome del pacchetto che un controllo dice di avere (e da quel nome decide «fidato»): qui il nome
  * deve essere di chi chiama.
  *
@@ -88,6 +100,12 @@ open class FluidPlaybackService : MediaSessionService() {
   private var savedQueue: List<MediaItem>? = null
   private val main = Handler(Looper.getMainLooper())
   private var sleepAt: Long? = null
+
+  /**
+   * F8.60 · Il lettore ha suonato (o caricato) da quando è nato: uno `STATE_IDLE` dopo vuol dire Stop. La coda ricordata,
+   * riaperta ferma e mai preparata, è `STATE_IDLE` senza essere stata fermata.
+   */
+  private var started = false
   private var sleepAtEndOfItem = false
   private val sleep = Runnable { fireSleep() }
   private val saver = object : Runnable {
@@ -138,8 +156,12 @@ open class FluidPlaybackService : MediaSessionService() {
       }
 
       override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_READY) started = true
         if (playbackState == Player.STATE_ENDED && sleepAtEndOfItem) fireSleep()
+        followClosed()
       }
+
+      override fun onPlayerErrorChanged(error: PlaybackException?) = followClosed()
     })
     val created = MediaSession.Builder(this, exo)
       .setId(SessionId)
@@ -166,6 +188,47 @@ open class FluidPlaybackService : MediaSessionService() {
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+  /**
+   * F8.60 (E-41) · Vero quando l'ascolto è **chiuso**: la coda è finita, o qualcuno ha premuto Stop (`STATE_IDLE` dopo
+   * aver suonato, senza errore). Allora il servizio non ha motivo di restare in primo piano. Vedi «Quando esce dal primo
+   * piano» in testa alla classe.
+   */
+  internal val closed: Boolean
+    get() {
+      val exo = player ?: return false
+      return playbackClosed(exo.playbackState, started, exo.playerError != null)
+    }
+
+  /**
+   * F8.60 (E-41) · Vero mentre il controllo della notifica di Media3 non vede la coda ([followClosed]).
+   */
+  private var notificationClosed = false
+
+  /**
+   * F8.60 (E-41) · Con l'ascolto chiuso ([closed]) il **controllo della notifica** di Media3 (quello con cui Media3 legge
+   * il lettore per la notifica e per il primo piano) **non vede più la coda**: gli si tolgono `COMMAND_GET_TIMELINE` e
+   * `COMMAND_GET_CURRENT_MEDIA_ITEM`. Con la coda vuota Media3 toglie da sé la notifica ed esce dal primo piano
+   * (`stopForeground` con la notifica rimossa): è la strada che dice la sua guida («per togliere subito la notifica,
+   * svuotare la coda»), ma senza svuotarla davvero. L'interfaccia, il sistema e la coda ricordata vedono tutto come prima.
+   * Poi il servizio si ferma (`stopSelf`): resta vivo finché l'interfaccia è collegata, e il sistema può chiudere l'app.
+   * Appena il lettore torna a caricare o a suonare la coda torna visibile, e Media3 rimette notifica e primo piano.
+   *
+   * Perché non sovrascrivere `onUpdateNotification`: dalla 1.6 Media3 ricorda per sempre che il metodo di serie è stato
+   * chiamato una volta, e da lì pubblica la notifica comunque. Né basta il tempo di Media3
+   * (`setForegroundServiceTimeoutMs`, dalla 1.6): non ferma un'attesa già partita con una pausa, e varrebbe anche per
+   * la pausa, che invece resta com'è.
+   */
+  private fun followClosed() {
+    val current = session ?: return
+    val hide = closed
+    if (hide == notificationClosed) return
+    notificationClosed = hide
+    current.mediaNotificationControllerInfo?.let { notification ->
+      current.setAvailableCommands(notification, AppSessionCommands, notificationPlayerCommands(hide))
+    }
+    if (hide) stopSelf()
+  }
 
   override fun onDestroy() {
     saveNow()
@@ -293,6 +356,12 @@ open class FluidPlaybackService : MediaSessionService() {
       when (accessOf(session, controller)) {
         FluidPlaybackAccess.App -> MediaSession.ConnectionResult.AcceptedResultBuilder(session)
           .setAvailableSessionCommands(AppSessionCommands)
+          .apply {
+            // F8.60: il controllo della notifica che si collega con l'ascolto già chiuso non vede la coda.
+            if (session.isMediaNotificationController(controller)) {
+              setAvailablePlayerCommands(notificationPlayerCommands(notificationClosed))
+            }
+          }
           .setMediaButtonPreferences(skipButtons(FluidPlayback.config))
           .build()
         FluidPlaybackAccess.System -> MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -334,6 +403,14 @@ open class FluidPlaybackService : MediaSessionService() {
 
   internal companion object {
     const val SessionId = "fluid-playback"
+
+    /**
+     * F8.60 (E-41) · L'ascolto è chiuso: la coda è finita ([Player.STATE_ENDED]), o il lettore è tornato fermo
+     * ([Player.STATE_IDLE]) dopo aver suonato ([started]) e non per un errore ([failed]): è Stop. Un errore lascia la
+     * notifica come la vuole Media3, col messaggio.
+     */
+    fun playbackClosed(state: Int, started: Boolean, failed: Boolean): Boolean =
+      state == Player.STATE_ENDED || (state == Player.STATE_IDLE && started && !failed)
     const val SaveEveryMillis = 5_000L
 
     /** I comandi della sessione per l'app stessa: quelli di Media3 e i due dell'engine. */
@@ -341,6 +418,19 @@ open class FluidPlaybackService : MediaSessionService() {
       .add(SessionCommand(FluidPlayback.CommandSleepTimer, Bundle.EMPTY))
       .add(SessionCommand(FluidPlayback.CommandSkipSilence, Bundle.EMPTY))
       .build()
+
+    /**
+     * F8.60 (E-41) · I comandi del lettore per il controllo della notifica di Media3: tutti, o con l'ascolto chiuso
+     * ([closed]) senza la coda e l'elemento, così che Media3 la veda vuota e tolga notifica e primo piano.
+     */
+    fun notificationPlayerCommands(closed: Boolean): Player.Commands =
+      if (!closed) {
+        MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+      } else {
+        MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
+          .removeAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+          .build()
+      }
 
     /** I comandi del lettore per il sistema: l'ascolto e il titolo sì, la coda no (la decide l'app). */
     val SystemPlayerCommands: Player.Commands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()

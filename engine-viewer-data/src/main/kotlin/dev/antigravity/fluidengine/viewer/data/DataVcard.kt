@@ -55,7 +55,7 @@ internal object DataVcard {
     return out
   }
 
-  fun parse(text: String): List<DataContact> {
+  fun parse(text: String, words: DataWords = DataWords.Italian): List<DataContact> {
     val contacts = ArrayList<DataContact>()
     var current: ArrayList<IcsProperty>? = null
     // Le etichette di Apple: «item1.X-ABLabel:Ufficio» vale per «item1.TEL».
@@ -70,7 +70,7 @@ internal object DataVcard {
           groups = HashMap()
         }
         p.name == "END" && p.value.trim().equals("VCARD", ignoreCase = true) -> {
-          current?.let { contacts += contact(it, groups, groupOf) }
+          current?.let { contacts += contact(it, groups, groupOf, words) }
           current = null
         }
         current != null -> {
@@ -97,21 +97,35 @@ internal object DataVcard {
     return DataIcs.unescape(raw).trim()
   }
 
-  private val TypeNames = mapOf(
-    "CELL" to "cellulare", "MOBILE" to "cellulare", "HOME" to "casa", "WORK" to "lavoro", "FAX" to "fax", "PAGER" to "cercapersone",
-    "MAIN" to "principale", "OTHER" to "altro", "IPHONE" to "iPhone", "INTERNET" to "", "VOICE" to "", "PREF" to "", "TEXT" to "",
-    "X-MOBILE" to "cellulare", "CAR" to "auto", "VIDEO" to "video", "MSG" to "messaggi", "PARCEL" to "", "POSTAL" to "", "DOM" to "",
-    "INTL" to "", "X400" to "",
-  )
-
-  private fun label(p: IcsProperty, groups: Map<String, String>, groupOf: Map<IcsProperty, String>, fallback: String): String {
-    groupOf[p]?.let { g -> groups[g]?.let { return it.lowercase(Locale.ITALIAN) } }
-    val types = p.param("TYPE")?.split(',')?.map { it.trim().uppercase(Locale.ROOT) }.orEmpty()
-    val words = types.mapNotNull { t -> TypeNames[t] ?: t.lowercase(Locale.ITALIAN).takeIf { !it.startsWith("x-") } }.filter { it.isNotEmpty() }.distinct()
-    return words.joinToString(" · ").ifEmpty { fallback }
+  /** Il nome di un tipo noto di vCard; vuoto per i tipi che non dicono niente a chi legge, `null` per uno sconosciuto. */
+  private fun typeName(type: String, names: FluidDataContactStrings): String? = when (type) {
+    "CELL", "MOBILE", "X-MOBILE" -> names.mobile
+    "HOME" -> names.home
+    "WORK" -> names.work
+    "FAX" -> names.fax
+    "PAGER" -> names.pager
+    "MAIN" -> names.main
+    "OTHER" -> names.otherType
+    "IPHONE" -> names.iphone
+    "CAR" -> names.car
+    "VIDEO" -> names.video
+    "MSG" -> names.messaging
+    "INTERNET", "VOICE", "PREF", "TEXT", "PARCEL", "POSTAL", "DOM", "INTL", "X400" -> ""
+    else -> null
   }
 
-  private fun contact(props: List<IcsProperty>, groups: Map<String, String>, groupOf: Map<IcsProperty, String>): DataContact {
+  private fun label(p: IcsProperty, groups: Map<String, String>, groupOf: Map<IcsProperty, String>, fallback: String,
+    words: DataWords): String {
+    groupOf[p]?.let { g -> groups[g]?.let { return words.lower(it) } }
+    val types = p.param("TYPE")?.split(',')?.map { it.trim().uppercase(Locale.ROOT) }.orEmpty()
+    val names = types.mapNotNull { t -> typeName(t, words.strings.contacts) ?: words.lower(t).takeIf { !it.startsWith("x-") } }
+      .filter { it.isNotEmpty() }.distinct()
+    return names.joinToString(" · ").ifEmpty { fallback }
+  }
+
+  private fun contact(props: List<IcsProperty>, groups: Map<String, String>, groupOf: Map<IcsProperty, String>,
+    words: DataWords): DataContact {
+    val names = words.strings.contacts
     fun first(name: String) = props.firstOrNull { it.name == name }
     val n = first("N")?.let { text(it) }?.split(';')
     val structured = n?.let { parts ->
@@ -121,7 +135,7 @@ internal object DataVcard {
     val org = first("ORG")?.let { text(it) }?.split(';')?.filter { it.isNotBlank() }?.joinToString(" · ")?.takeIf { it.isNotEmpty() }
     val fn = first("FN")?.let { text(it) }?.takeIf { it.isNotEmpty() }
     val emailFirst = props.firstOrNull { it.name == "EMAIL" }?.let { text(it) }
-    val name = fn ?: structured ?: org ?: emailFirst ?: "Senza nome"
+    val name = fn ?: structured ?: org ?: emailFirst ?: names.noName
     val photoProperty = first("PHOTO")
     var photoRemote = false
     val photo = photoProperty?.let { p ->
@@ -143,21 +157,21 @@ internal object DataVcard {
       val city = listOfNotNull(parts.getOrNull(5), parts.getOrNull(3), parts.getOrNull(4)?.let { if (it.isNotEmpty()) "($it)" else it })
         .filter { it.isNotEmpty() }.joinToString(" ")
       val lines = listOf(street, city, parts.getOrNull(6).orEmpty()).filter { it.isNotEmpty() }.joinToString("\n")
-      DataLabeled(label(p, groups, groupOf, "indirizzo"), lines)
+      DataLabeled(label(p, groups, groupOf, names.address, words), lines)
     }.filter { it.value.isNotEmpty() }
     val known = setOf("BEGIN", "END", "VERSION", "N", "FN", "ORG", "TITLE", "TEL", "EMAIL", "ADR", "URL", "BDAY", "ANNIVERSARY",
       "NOTE", "PHOTO", "CATEGORIES", "NICKNAME", "PRODID", "REV", "UID", "LABEL", "KIND", "SOURCE", "SORT-STRING", "X-ABUID")
     val others = props.filter { it.name !in known && !it.name.startsWith("X-AB") && !it.name.startsWith("X-ANDROID") }.mapNotNull { p ->
       val value = text(p).takeIf { it.isNotEmpty() && it.length < 300 } ?: return@mapNotNull null
       val title = when (p.name) {
-        "IMPP" -> "messaggi"
-        "ROLE" -> "ruolo"
-        "GEO" -> "posizione"
-        "TZ" -> "fuso orario"
-        "GENDER" -> "genere"
-        "LANG" -> "lingua"
-        "X-SOCIALPROFILE" -> "profilo"
-        else -> p.name.lowercase(Locale.ITALIAN).removePrefix("x-")
+        "IMPP" -> names.messaging
+        "ROLE" -> names.role
+        "GEO" -> names.location
+        "TZ" -> names.timeZone
+        "GENDER" -> names.gender
+        "LANG" -> names.language
+        "X-SOCIALPROFILE" -> names.profile
+        else -> p.name.lowercase(Locale.ROOT).removePrefix("x-")
       }
       DataLabeled(title, value)
     }
@@ -168,12 +182,12 @@ internal object DataVcard {
       nickname = first("NICKNAME")?.let { text(it) }?.takeIf { it.isNotEmpty() },
       organization = org,
       title = first("TITLE")?.let { text(it) }?.takeIf { it.isNotEmpty() },
-      phones = props.filter { it.name == "TEL" }.map { DataLabeled(label(it, groups, groupOf, "telefono"), text(it).removePrefix("tel:")) }.filter { it.value.isNotEmpty() },
-      emails = props.filter { it.name == "EMAIL" }.map { DataLabeled(label(it, groups, groupOf, "e-mail"), text(it)) }.filter { it.value.isNotEmpty() },
+      phones = props.filter { it.name == "TEL" }.map { DataLabeled(label(it, groups, groupOf, names.phone, words), text(it).removePrefix("tel:")) }.filter { it.value.isNotEmpty() },
+      emails = props.filter { it.name == "EMAIL" }.map { DataLabeled(label(it, groups, groupOf, names.email, words), text(it)) }.filter { it.value.isNotEmpty() },
       addresses = address,
-      urls = props.filter { it.name == "URL" }.map { DataLabeled(label(it, groups, groupOf, "sito"), text(it)) }.filter { it.value.isNotEmpty() },
-      birthday = first("BDAY")?.let { date(text(it)) },
-      anniversary = first("ANNIVERSARY")?.let { date(text(it)) },
+      urls = props.filter { it.name == "URL" }.map { DataLabeled(label(it, groups, groupOf, names.website, words), text(it)) }.filter { it.value.isNotEmpty() },
+      birthday = first("BDAY")?.let { date(text(it), words) },
+      anniversary = first("ANNIVERSARY")?.let { date(text(it), words) },
       note = first("NOTE")?.let { text(it) }?.takeIf { it.isNotEmpty() },
       photo = photo,
       photoRemote = photoRemote,
@@ -182,17 +196,16 @@ internal object DataVcard {
     )
   }
 
-  /** «19900315», «1990-03-15», «--0315», «--03-15» → «15 marzo 1990», «15 marzo». */
-  fun date(value: String): String {
+  /** «19900315», «1990-03-15», «--0315», «--03-15» → «15 marzo 1990», «15 marzo»; nella Locale delle parole. */
+  fun date(value: String, words: DataWords = DataWords.Italian): String {
     val v = value.trim().substringBefore('T')
-    val italian = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)
     return try {
       when {
-        Regex("""^\d{8}$""").matches(v) -> LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE).format(italian)
-        Regex("""^\d{4}-\d{2}-\d{2}$""").matches(v) -> LocalDate.parse(v).format(italian)
+        Regex("""^\d{8}$""").matches(v) -> words.longDate(LocalDate.parse(v, DateTimeFormatter.BASIC_ISO_DATE))
+        Regex("""^\d{4}-\d{2}-\d{2}$""").matches(v) -> words.longDate(LocalDate.parse(v))
         Regex("""^--\d{2}-?\d{2}$""").matches(v) -> {
           val digits = v.filter { it.isDigit() }
-          MonthDay.of(digits.take(2).toInt(), digits.drop(2).toInt()).format(DateTimeFormatter.ofPattern("d MMMM", Locale.ITALIAN))
+          words.dayMonth(MonthDay.of(digits.take(2).toInt(), digits.drop(2).toInt()))
         }
         else -> value.trim()
       }

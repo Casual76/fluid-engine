@@ -17,6 +17,14 @@ sta in `engine-ui`: foundation e' la lingua comune, quindi l'unica cosa che ogni
 Schede dei moduli che lo usano: [storage](storage.md), [net](net.md), [config](config.md), [update](update.md),
 [widget](widget.md). Catalogo completo delle firme: [`../api/foundation.md`](../api/foundation.md).
 
+## Trasferimenti e attività vive (F8.46)
+
+Nel pacchetto `dev.antigravity.fluidengine.foundation.transfer.live`, `FluidTransferOverview.toLiveUpdate` prepara titolo,
+testo, avanzamento e comandi di una notifica viva. `fluidTransferOutcome` prepara l’esito a partire dai lavori finiti
+nel giro. I due modelli appartengono già a foundation e la conversione non avvia il lavoro. Con una propria coda si
+passano i propri `FluidTransferControls` e, per l’inglese, `TransferNotificationPhrases.english()`. La pubblicazione
+rimane al servizio dell’app, per esempio con [engine-notify](notify.md).
+
 ## Scegliere in fretta
 
 Per gli indirizzi delle pagine, `FluidAddressPage` associa a un tipo Kotlin il nome, i parametri,
@@ -293,6 +301,9 @@ enum class AccentMode { BRAND, DYNAMIC, CUSTOM_PRESET }
 - `customAccentName` vale solo con `CUSTOM_PRESET`; un nome sconosciuto ricade sul primo preset.
 - `hapticsEnabled` (dalla 1.19.0), di serie **acceso**: le app vibravano sulle pressioni lunghe prima che questo interruttore esistesse, e
   un'impostazione che compare non deve cambiare cio' che il telefono faceva gia'.
+- `hapticsStrength` (F8.66, K-04), di serie **1**: la forza dell'aptica accanto all'interruttore, da `EngineHapticsStrength.Min` (0,5) a
+  `Max` (2); `EngineHapticsStrength.coerce` riporta un valore nei limiti (un valore che non e' un numero vale 1). A 1 un telefono vibra come
+  prima, al bit. Come la usa il motore: [aptica](../componenti/aptica.md), «La forza e i tasti della digitazione».
 - La traduzione fra un modello d'app e questo (e il pezzo di schermata «Aspetto») sta in `engine-ui` (`FluidAppearance`,
   `fluidAppearanceSection`); la persistenza in `EngineSettingsStore` ([storage](storage.md)). Lo stesso `EngineSettings` va **anche** al
   widget: [widget](widget.md).
@@ -413,7 +424,7 @@ alta sui significati; la tabella dei lavori è nostra).
 
 ## I trasferimenti, il modello (F8.20, 4.0): `FluidTransferItem` e compagni
 
-Pacchetto `dev.antigravity.fluidengine.foundation.transfer`. Il modello che la coda (`engine-transfer`) produce e che la
+Pacchetto `dev.antigravity.fluidengine.foundation.transfer.live`. Il modello che la coda (`engine-transfer`) produce e che la
 pagina «Trasferimenti» e la pillola di `engine-ui` disegnano: sta qui come `SyncStatus`, perché l'interfaccia non deve
 tirarsi dentro il modulo che parla di rete e di WorkManager, e un'app con una coda sua può usare la stessa pagina.
 

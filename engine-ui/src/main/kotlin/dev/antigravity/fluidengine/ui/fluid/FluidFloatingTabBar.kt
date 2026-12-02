@@ -1123,6 +1123,28 @@ fun FluidFloatingTabBar(
     foldAlignment: Alignment.Horizontal = Alignment.Start,
     searchBarContent: (@Composable (Modifier) -> Unit)? = null,
     searchActivation: FluidTabSearchActivation,
+) = FluidFloatingTabBarFromItems(
+    items, selectedRoute, onSelect, scrollConnection, backdrop, modifier, onReselect, glass, accentColor,
+    foldAlignment, searchBarContent, searchActivation,
+)
+
+private object AdaptivePrimaryActionKey
+
+@Composable
+internal fun FluidFloatingTabBarFromItems(
+    items: List<FluidTabItem>,
+    selectedRoute: String?,
+    onSelect: (FluidTabItem) -> Unit,
+    scrollConnection: FluidFloatingTabBarScrollConnection,
+    backdrop: GlassBackdropState?,
+    modifier: Modifier,
+    onReselect: (FluidTabItem) -> Unit,
+    glass: FluidFloatingTabBarGlass = FluidFloatingTabBarGlass(),
+    accentColor: Color? = null,
+    foldAlignment: Alignment.Horizontal = Alignment.Start,
+    searchBarContent: (@Composable (Modifier) -> Unit)?,
+    searchActivation: FluidTabSearchActivation,
+    primaryAction: FluidNavigationPrimaryAction? = null,
 ) {
     if (items.isEmpty()) return
     FluidFloatingTabBar(
@@ -1133,7 +1155,7 @@ fun FluidFloatingTabBar(
         glass = glass,
         accentColor = accentColor,
         foldAlignment = foldAlignment,
-        searchBarContent = searchBarContent,
+        searchBarContent = if (primaryAction == null) searchBarContent else null,
         searchActivation = searchActivation,
     ) {
         // F8.37: chi sta nel tondo. La prominente sempre; la ricerca se non c'e' una prominente (allora rientra fra le
@@ -1141,7 +1163,7 @@ fun FluidFloatingTabBar(
         val prominent = items.any { it.role == FluidTabRole.Prominent }
         items.forEach { item ->
             val onClick = { if (item.route == selectedRoute) onReselect(item) else onSelect(item) }
-            if (item.role != FluidTabRole.Standard) {
+            if (primaryAction == null && item.role != FluidTabRole.Standard) {
                 val inCircle = item.role == FluidTabRole.Prominent || !prominent
                 standaloneTab(
                     key = item.route,
@@ -1180,6 +1202,14 @@ fun FluidFloatingTabBar(
                 onClick = onClick,
                 // pm-f1/ge (E01): il segno della voce, se c'e'. Null e' la scheda di sempre.
                 badge = item.badge,
+            )
+        }
+        if (primaryAction != null) {
+            standaloneTab(
+                key = AdaptivePrimaryActionKey,
+                icon = { FluidIcon(primaryAction.icon, primaryAction.label) },
+                anchor = FluidStandaloneAnchor.PinnedEnd,
+                onClick = primaryAction.onClick,
             )
         }
     }

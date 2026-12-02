@@ -192,6 +192,11 @@ meta' riparte dal pezzo dopo (`FluidSearchIndexingTest`).
 
 ## L'aggancio al campo di ricerca
 
+**In inglese** (F8.52) le parole delle pagine del modulo si passano: `state.spec(prompt, kinds, labels =
+FluidSearchLabels.english())`, `fluidSearchResults(…, labels = FluidSearchLabels.english())` e, per «Cerca in Pampa»,
+`FluidPampaSearchLabels.english()` (`spec` e `fluidPampaResults`). Le parole del campo (la X, le frecce, il contatore)
+sono di engine-ui e arrivano da `FluidLabels.english()`.
+
 [`rememberFluidSearchState`](../api/search.md) da' lo stato di una ricerca: il testo, i gettoni, i risultati (un valore
 intero, scritto dal filo principale: regola F7.21), le recenti e le parole che completano. `state.spec(prompt, kinds)` e'
 il campo di serie (`FluidSearchSpec.search`) gia' agganciato:

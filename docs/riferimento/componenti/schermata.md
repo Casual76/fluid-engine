@@ -802,7 +802,22 @@ FluidListDetailScaffold(
 - `FluidDetailPlaceholder`: non e' un errore e non deve sembrarlo — icona velata (55%), due righe, **niente titolo grande e niente barra**
   (una pagina vuota con la chrome completa sembra non aver finito di caricare). Largo al massimo 360 dp.
 
-**Non usarlo quando.** Servono la barra laterale e/o il rail: `FluidPaneScaffold`.
+**Quando il rail fa parte della soglia della finestra (F8.51).** Passa le misure ottenute con
+`withWindowBreakpoint` al normale `FluidListDetailScaffold` dentro la navigazione adattiva. Dalla
+soglia di finestra si tolgono la colonna del rail e il minimo dell'elenco. Il risultato è il minimo
+del dettaglio.
+
+```kotlin
+val sizes = FluidListDetailSizes(listMin = 320.dp)
+  .withWindowBreakpoint(twoPaneFrom = 840.dp, reservedWidth = FluidPaneSizes().rail)
+
+FluidListDetailScaffold(ambient = ambiente, sizes = sizes, list = { twoPane -> Elenco(twoPane) },
+  detail = { Dettaglio() })
+```
+
+Il rail occupa 112 dp. Allo scatto restano 728 dp per l'elenco (320 dp) e il dettaglio (408 dp).
+Se usi `fluidListDetailLayout` direttamente, passagli la larghezza già disponibile nel pannello.
+Per disporre direttamente i pannelli e la loro navigazione si può usare `FluidPaneScaffold`.
 
 ### Pannelli, rail e barra laterale: fluidPaneLayout, FluidPaneScaffold, FluidSidebar
 

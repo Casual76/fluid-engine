@@ -39,6 +39,14 @@ val FluidArViewerLicenses: List<FluidLicense> = listOf(
     "https://developers.google.com/ar/develop/terms", "Posa dei modelli nello spazio"),
 )
 
+/** F8.52 · Le stesse licenze di [FluidArViewerLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidArViewerLicensesEnglish: List<FluidLicense> = FluidArViewerLicenses.map { licence ->
+  when (licence.name) {
+    "ARCore SDK for Android" -> licence.copy(role = "Placing models in the room")
+    else -> licence
+  }
+}
+
 /** Provider scoperto dal visore 3D quando l'app include questo modulo. */
 class FluidArSceneExtension : FluidSceneViewerExtension {
   override fun create(model: FluidSceneModel): FluidSceneViewerControls =

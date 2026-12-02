@@ -29,6 +29,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferControls
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferOverview
+import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
@@ -173,6 +174,34 @@ class F8p36TransfersPageUiTest {
     }
     assertEquals(listOf("conflitto", "controlla", "conflitto"), opened)
     assertTrue("nessun comando della coda", controls.calls.isEmpty())
+  }
+
+  @Test fun `non riuscito apre il dettaglio se richiesto e riprova dal suo tasto`() {
+    val item = all.first().copy(state = FluidTransferState.Failed)
+    val controls = Controls()
+    val opened = ArrayList<String>()
+    var openFailed by mutableStateOf(false)
+    host {
+      if (openFailed) {
+        FluidTransfersPage(listOf(item), controls, openFailed = true) { opened += it.id }
+      } else {
+        FluidTransfersPage(listOf(item), controls) { opened += it.id }
+      }
+    }
+    advance(800)
+    val row = FluidTransferTags.row(item.id)
+    assertEquals(listOf("Riprova"), talkBack(item.id))
+    tap(row)
+    assertTrue(opened.isEmpty())
+
+    openFailed = true
+    advance(800)
+    assertEquals(listOf("Riprova", "Apri"), talkBack(item.id))
+    tap(row)
+    assertEquals(listOf(item.id), opened)
+    tap(FluidTransferTags.action(item.id))
+    assertEquals(listOf("retry:${item.id}"), controls.calls)
+    assertEquals(listOf(item.id), opened)
   }
 
   @Test fun `la pillola e la notifica che la specchia dicono l'operazione e l'attesa`() {

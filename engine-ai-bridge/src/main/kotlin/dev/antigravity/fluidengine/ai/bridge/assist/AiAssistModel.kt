@@ -14,8 +14,32 @@ import dev.antigravity.fluidengine.ai.tools.AiStatusStep
  *
  * Gli stili sono quelli di Writing Tools di Apple Intelligence (iOS 18.1+, presenti in iOS 26: Correggi, Riscrivi,
  * Cordiale, Professionale, Breve; Riassunto, Punti chiave, Elenco, Tabella). Fiducia alta sull'elenco.
+ *
+ * **F8.63 · gli strumenti di scrittura della tastiera (K-02, protocollo 5).** Solo in una richiesta con `history`
+ * (`AiAssistRequest.history`): lo stile [StyleClarify] («Rendi più chiaro»), [StyleCustom] con l'[instruction] libera
+ * («Riscrivi con un'istruzione»), il compito [KindTranslate] con la lingua di arrivo ([targetLanguage]) e quella di
+ * partenza ([textLanguage], o rilevata). La lingua del testo è separata da quella dell'interfaccia
+ * (`AiAssistRequest.language`, le frasi e gli errori).
+ *
+ * @param instruction K-02: l'istruzione di [StyleCustom], al più [MaxInstructionChars] caratteri, scritta dall'utente.
+ *   Il testo da riscrivere resta un dato: le istruzioni nascoste dentro non valgono (`AiAssistWriting`).
+ * @param textLanguage K-02: la lingua del testo in BCP-47 («it», «en-GB»), se l'app la sa (la tastiera attiva); per
+ *   [KindTranslate] la lingua di partenza. Null: la rileva PampAI, e torna in `AiAssistProgress.textLanguage`.
+ * @param targetLanguage K-02: per [KindTranslate], la lingua di arrivo in BCP-47.
  */
-data class AiAssistTask(val kind: String, val text: String, val style: String? = null) {
+data class AiAssistTask(
+  val kind: String,
+  val text: String,
+  val style: String? = null,
+  val instruction: String? = null,
+  val textLanguage: String? = null,
+  val targetLanguage: String? = null,
+) {
+  /** Serve il protocollo 5 (K-02): un compito, uno stile o un campo che il 3 e il 4 non conoscono. */
+  internal val needsV5: Boolean
+    get() = kind !in Kinds || (kind == KindRewrite && style != null && style !in RewriteStyles) ||
+      instruction != null || textLanguage != null || targetLanguage != null
+
   companion object {
     /** Una domanda libera. Ambito [AiAssistPolicy.ScopeAnswer]. */
     const val KindAnswer = "answer"
@@ -53,11 +77,32 @@ data class AiAssistTask(val kind: String, val text: String, val style: String? =
     /** Una tabella. */
     const val FormTable = "table"
 
-    /** I compiti che questa versione conosce. */
+    /**
+     * K-02 · Tradurre un testo dell'utente nella lingua [targetLanguage] (BCP-47). Solo nel protocollo 5, ambito
+     * [AiAssistPolicy.ScopeTranslate].
+     */
+    const val KindTranslate = "translate"
+
+    /** K-02 · Rendi più chiaro: più chiaro e riordinato, **nessun contenuto tolto**. Solo nel protocollo 5. */
+    const val StyleClarify = "clarify"
+
+    /** K-02 · Riscrivi con l'[instruction] dell'utente. Solo nel protocollo 5. */
+    const val StyleCustom = "custom"
+
+    /** K-02 · Il tetto dell'istruzione di [StyleCustom]. */
+    const val MaxInstructionChars = 500
+
+    /** I compiti che conoscono il protocollo 3 e il 4. */
     val Kinds: Set<String> = setOf(KindAnswer, KindRewrite, KindSummarize)
+
+    /** K-02 · I compiti del protocollo 5: quelli di prima e [KindTranslate]. `dictate` arriverà con K-01. */
+    val KindsV5: Set<String> = Kinds + KindTranslate
 
     /** Gli stili di [KindRewrite], nell'ordine di Writing Tools. */
     val RewriteStyles: List<String> = listOf(StyleProofread, StyleRewrite, StyleFriendly, StyleProfessional, StyleConcise)
+
+    /** K-02 · Gli stili di [KindRewrite] nel protocollo 5: quelli di Writing Tools, [StyleClarify] e [StyleCustom]. */
+    val WritingStyles: List<String> = RewriteStyles + StyleClarify + StyleCustom
 
     /** Le forme di [KindSummarize], nell'ordine di Writing Tools. */
     val SummaryForms: List<String> = listOf(FormSummary, FormKeyPoints, FormList, FormTable)
@@ -67,6 +112,53 @@ data class AiAssistTask(val kind: String, val text: String, val style: String? =
     fun rewrite(text: String, style: String = StyleRewrite): AiAssistTask = AiAssistTask(KindRewrite, text, style)
 
     fun summarize(text: String, form: String = FormSummary): AiAssistTask = AiAssistTask(KindSummarize, text, form)
+
+    /** K-02 · Correggi: solo ortografia, grammatica e punteggiatura (D-04), nella lingua [textLanguage] se si sa. */
+    fun proofread(text: String, textLanguage: String? = null): AiAssistTask = AiAssistTask(KindRewrite, text, StyleProofread, textLanguage = textLanguage)
+
+    /** K-02 · Rendi più chiaro. */
+    fun clarify(text: String, textLanguage: String? = null): AiAssistTask = AiAssistTask(KindRewrite, text, StyleClarify, textLanguage = textLanguage)
+
+    /** K-02 · Riscrivi con un'istruzione libera ([MaxInstructionChars] al più). */
+    fun rewriteWith(text: String, instruction: String, textLanguage: String? = null): AiAssistTask =
+      AiAssistTask(KindRewrite, text, StyleCustom, instruction = instruction, textLanguage = textLanguage)
+
+    /** K-02 · Traduci in [to] (BCP-47), dalla lingua [from] se si sa (altrimenti la rileva PampAI). */
+    fun translate(text: String, to: String, from: String? = null): AiAssistTask =
+      AiAssistTask(KindTranslate, text, textLanguage = from, targetLanguage = to)
+  }
+}
+
+/**
+ * K-05 · Il testo del campo in cui l'utente scrive, da aggiungere a una domanda (Chiedi ad Aria della tastiera). **Solo
+ * col sì di quella domanda**: [ofThisQuestion] da' null se l'utente non ha acceso «Testo del campo» per questa domanda,
+ * e l'app non ha altro modo di farlo. Il sì non passa da una domanda all'altra.
+ *
+ * Arriva al modello solo come **dato**, dentro la domanda montata dall'ospite (`AiAssistPrompt`), e **non si salva**:
+ * nemmeno in una chat con `history = full` (PampAI tiene la domanda e la risposta, non il campo). Una domanda dopo,
+ * senza il sì, non lo vede. Il turno intero, domanda e campo, sta sotto i 24.000 caratteri (`AiAssistLimits.maxInputChars`).
+ */
+class AiAssistField internal constructor(val text: String) {
+  override fun equals(other: Any?): Boolean = other is AiAssistField && other.text == text
+  override fun hashCode(): Int = text.hashCode()
+
+  /** Il testo del campo non va nei log. */
+  override fun toString(): String = "AiAssistField(chars=${text.length})"
+
+  companion object {
+    /**
+     * Il campo per **questa** domanda: [yesForThisQuestion] e' il sì dato per questa domanda (il chip «Testo del campo»
+     * acceso); falso, o un campo vuoto, danno null. I caratteri di controllo si tolgono, gli a capo restano.
+     */
+    fun ofThisQuestion(text: String?, yesForThisQuestion: Boolean): AiAssistField? {
+      if (!yesForThisQuestion || text == null) return null
+      val clean = clean(text)
+      return if (clean.isBlank()) null else AiAssistField(clean)
+    }
+
+    private val Control = Regex("[\\p{Cc}&&[^\\n\\t]]")
+
+    internal fun clean(text: String): String = text.replace("\r\n", "\n").replace('\r', '\n').replace(Control, "")
   }
 }
 
@@ -177,6 +269,15 @@ class AiAssistPage(
  *   le domande di testo della 3. Nella versione 1 solo [AiAssistTask.KindAnswer], senza pagina, e gli strumenti li
  *   decide PampAI: dall'app **nessuno**.
  * @param file F9.13: il file della domanda, con una chat nuova o per un **rimando** nella stessa chat (§ 8.4).
+ * @param language la lingua **dell'interfaccia**: delle frasi fisse di stato e degli errori. La lingua del testo e' un'altra
+ *   cosa (`AiAssistTask.textLanguage`, K-02).
+ * @param history F8.63 (K-05, protocollo 5): cosa resta in PampAI di questa domanda. [HistoryNone]: **niente** (nessun turno
+ *   durevole, nessuna voce in «Dalle app», nemmeno se la domanda va in errore; niente chat). [HistoryFull]: la domanda
+ *   crea ([AiAssistChat.New], anche senza file) o allunga ([AiAssistChat.Existing]) una chat di testo dell'app, che si
+ *   riprende in PampAI (`AiAssistClient.openChatIntent`); solo per [AiAssistTask.KindAnswer] e solo da `start`. Null: la
+ *   domanda della 3 o della 4, come prima. Con `history` la domanda parte **solo** verso un PampAI che parla il 5:
+ *   uno di prima riceve niente, e l'app mostra «Aggiorna PampAI».
+ * @param field K-05: il testo del campo, solo col sì di questa domanda ([AiAssistField.ofThisQuestion]); serve `history`.
  */
 data class AiAssistRequest(
   val task: AiAssistTask,
@@ -186,7 +287,15 @@ data class AiAssistRequest(
   val timeoutMillis: Long = DefaultTimeoutMillis,
   val chat: AiAssistChat? = null,
   val file: AiAssistFile? = null,
+  val history: String? = null,
+  val field: AiAssistField? = null,
 ) {
+  /** La domanda del protocollo 5 (K-05): porta `history`. */
+  internal val v5: Boolean get() = history != null
+
+  /** La domanda usa qualcosa che esiste solo nel 5 (K-02, K-05). */
+  internal val needsV5: Boolean get() = task.needsV5 || this.field != null
+
   companion object {
     const val ToolsCaller = "caller"
     const val ToolsCallerOnly = "caller_only"
@@ -194,6 +303,15 @@ data class AiAssistRequest(
 
     /** 60 s: a occhio (26/11/2026), una risposta con due giri di tool. Il tetto dell'ospite e' 120 s. */
     const val DefaultTimeoutMillis = 60_000L
+
+    /** K-05 · Non resta niente: dettatura, strumenti di scrittura, incognito, campi privati (D-16). */
+    const val HistoryNone = "none"
+
+    /** K-05 · La domanda crea o allunga una chat di testo dell'app in PampAI (Chiedi ad Aria, D-16). */
+    const val HistoryFull = "full"
+
+    /** I valori di `history` che questa versione conosce. */
+    val Histories: Set<String> = setOf(HistoryNone, HistoryFull)
   }
 }
 
@@ -282,6 +400,9 @@ data class AiAssistError(
       else -> true
     }
 
+  /** F8.63 (K-05): PampAI va aggiornata al protocollo 5 per questa app o questa domanda ([NeedsHistory]). */
+  val needsHistory: Boolean get() = code == NeedsUpdate && NeedsHistory in needs
+
   companion object {
     const val NotInstalled = "not_installed"
     const val NeedsUpdate = "needs_update"
@@ -348,6 +469,12 @@ data class AiAssistError(
 
     /** Manca il sì per i file (F9.13); con [NeedsUpdate], manca la 4. */
     const val NeedsFile = "file"
+
+    /**
+     * F8.63 (K-05): con [NeedsUpdate], PampAI non parla il protocollo 5 (`history`, le chat di testo, gli strumenti
+     * della tastiera). L'app non le manda niente e mostra «Aggiorna PampAI».
+     */
+    const val NeedsHistory = "history"
   }
 }
 
@@ -375,6 +502,17 @@ data class AiAssistProgress(
   val fileReceivedBytes: Long? = null,
   /** F9.13: cosa Aria ha avuto del file in questa domanda (`attachment used`): la riga piccola della card. */
   val fileUse: AiAssistFileUse? = null,
+  /**
+   * F8.63 (K-02): a domanda finita, la lingua del testo in BCP-47: quella data dall'app o quella rilevata da PampAI
+   * (per Traduci, la lingua di partenza). Null se non si sa.
+   */
+  val textLanguage: String? = null,
+  /**
+   * F8.63 (K-02): a domanda finita, per gli strumenti di scrittura, cosa **non** e' arrivato intatto nel risultato
+   * (`AiAssistWriting.Lost*`: a capo, emoji, menzioni, indirizzi e-mail, indirizzi web). Vuoto: tutto conservato. L'app
+   * lo dice prima di sostituire («Aria ha cambiato una menzione: controlla»).
+   */
+  val lost: Set<String> = emptySet(),
 ) {
   val finished: Boolean get() = done || error != null
 
@@ -419,6 +557,13 @@ data class AiAssistStatus(
   val files: AiAssistFileCapabilities? = null,
   /** F9.13: PampAI parla la 4 ma con un blocco `files` di una versione che questo engine non conosce. */
   val filesVersionUnknown: Boolean = false,
+  /**
+   * F8.63 (K-05): PampAI parla il protocollo 5 (`assist_history`): sa non tenere niente di una domanda (`history =
+   * none`) e tenere le chat di testo. Falso: nessun testo con `history` parte.
+   */
+  val history: Boolean = false,
+  /** F8.63 (K-05): l'app puo' aprire chat di testo senza file (l'ambito `chat`), con un PampAI che parla il 5. */
+  val chats: Boolean = false,
 )
 
 /**
@@ -474,9 +619,24 @@ class AiAssistCall(
   val timeoutMillis: Long,
   /**
    * F9.13: la chat dei file di questa domanda (protocollo 4), null per una domanda della 3. Dall'app gli strumenti sono
-   * **sempre** [AiAssistRequest.ToolsNone]: lo decide l'ospite, qualunque cosa chieda l'app.
+   * **sempre** [AiAssistRequest.ToolsNone]: lo decide l'ospite, qualunque cosa chieda l'app. F8.63: anche una chat di
+   * testo (protocollo 5, `history = full`), con `file` null.
    */
   val chat: AiAssistChatTurn? = null,
+  /**
+   * F8.63 (K-05): cosa PampAI puo' tenere di questa domanda. [AiAssistRequest.HistoryNone]: **niente** di durevole
+   * (niente conversazione, niente ricordi, niente registro col testo): il contesto svanisce a domanda finita.
+   * [AiAssistRequest.HistoryFull]: la domanda e la risposta nella chat di testo [chat] (mai il testo del campo, che sta solo
+   * in [prompt]). Null: una domanda della 3 o della 4, come prima.
+   */
+  val history: String? = null,
+  /**
+   * F8.63 (K-02, K-05): nel protocollo 5, il turno **montato dall'ospite**, da dare al modello cosi' com'e': per gli
+   * strumenti di scrittura le regole (`system`) e il testo dell'utente chiuso come dato (`user`), con la guardia contro
+   * le istruzioni nascoste; per una domanda col testo del campo, la domanda e il campo chiuso come dato. Null per la 3 e
+   * la 4.
+   */
+  val prompt: AiAssistPrompt? = null,
 )
 
 /**
@@ -520,6 +680,13 @@ interface AiAssistSink {
 
   /** La ricevuta di un'azione. */
   fun receipt(receipt: AiAssistReceipt)
+
+  /**
+   * F8.63 (K-02): la lingua del testo che PampAI ha rilevato, in BCP-47 («it», «en-GB»): per Traduci, la lingua di
+   * partenza quando l'app non l'ha data. Torna all'app a domanda finita (`AiAssistProgress.textLanguage`). Un valore che
+   * non e' un BCP-47 si scarta. Di serie non fa niente.
+   */
+  fun textLanguage(tag: String) {}
 }
 
 /**
@@ -574,6 +741,9 @@ data class AiAssistHistoryEntry(
  * Dove l'ospite consegna le domande finite per la chat «Dalle app». PampAI la scrive nel suo database; l'ospite la
  * chiama una volta per domanda, a domanda finita (anche fermata o fallita), mai per una domanda rifiutata prima di
  * partire. Non deve bloccare: si chiama dal filo che chiude la domanda.
+ *
+ * F8.63 (K-05): **mai** per una domanda del protocollo 5. Con `history = none` non resta niente, nemmeno in errore; con
+ * `history = full` la domanda sta nella sua chat di testo, non come voce singola.
  */
 fun interface AiAssistHistory {
   fun record(entry: AiAssistHistoryEntry)

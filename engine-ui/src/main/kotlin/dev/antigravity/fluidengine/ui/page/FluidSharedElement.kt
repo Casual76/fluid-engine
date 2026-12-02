@@ -218,7 +218,8 @@ internal fun SharedPageOverlay(state: FluidPageHostState, modifier: Modifier) {
       val p = state.fractionToward { it == state.upper }
       state.sharedPair?.let { (origin, target) ->
         val layer = target.layer ?: origin.ink.layer ?: return@let
-        val box = state.sharedImageBounds(origin.bounds, target.bounds!!, p, zoom)
+        // F8.57: l'immagine della pagina sopra sta nelle coordinate della sua pagina, che può uscire dall'host.
+        val box = state.sharedImageBounds(origin.bounds, target.bounds!!.translate(state.pageRect(state.upper).topLeft), p, zoom)
         if (drawPageInk(layer, box)) state.upper?.let(state::zoomFrontDrawn)
       }
       if (state.growing != null) {
@@ -228,7 +229,7 @@ internal fun SharedPageOverlay(state: FluidPageHostState, modifier: Modifier) {
         for (ink in placedInk) {
           if (ink.key != null || ink.space?.host !== state || ink.space.page != state.upper) continue
           val layer = ink.layer ?: continue
-          val box = ink.bounds ?: continue
+          val box = ink.bounds?.translate(state.pageRect(state.upper).topLeft) ?: continue
           val at = full.center + (box.topLeft - full.center) * content.scale + content.translation
           val rect = Rect(at + Offset(0f, frame.riseDp * density), box.size * content.scale)
           layer.alpha = frame.pageAlpha

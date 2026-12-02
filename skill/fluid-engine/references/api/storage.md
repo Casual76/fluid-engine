@@ -45,6 +45,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `suspend fun setDynamicColorEnabled(enabled: Boolean)`
   - `suspend fun setAmoledEnabled(enabled: Boolean)`
   - `suspend fun setHapticsEnabled(enabled: Boolean)`
+  - `suspend fun setHapticsStrength(strength: Float)` — F8.66 · La forza dell'aptica ([EngineSettings.hapticsStrength]), riportata nei limiti di [EngineHapticsStrength].
 - `data class CachedManifest(val raw: String, val fetchedAtEpochMillis: Long)` — The last manifest that was read, kept so the app has an answer before the network has one.
 - `class EngineConfigCache(private val context: Context)` — Holds the raw manifest text rather than a parsed object.
   - `val cached: Flow<CachedManifest?>`

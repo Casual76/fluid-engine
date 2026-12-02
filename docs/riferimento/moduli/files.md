@@ -23,9 +23,13 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 | griglia o elenco, l'ordine di partenza | `rememberFluidFileBrowserState(layout = FluidFileLayout.List, sort = FluidFileSort.of(FluidFileSortKey.Date))` |
 | comporre le mie pagine di file (dentro una `FluidScreen` mia) con la tessera, la riga e la cartella dello sfoglia-file | `FluidFileTile`, `FluidFileRow`, `FluidFileFolderGlyph`, `FluidFileBrowserDefaults` (F8.43, [sotto](#i-pezzi-per-le-pagine-dellapp-f843)) |
 | la griglia col pizzico di `FluidPreviewGrid` dentro la mia `FluidScreen` | `Modifier.fluidPinchColumns(pinch, listState)` sulla pagina e `fluidPinchRows(pinch, items) { … }` nel contenuto ([`../componenti/contenuto-righe-liste.md`](../componenti/contenuto-righe-liste.md), «Il pizzico su una pagina») |
+| sapere quale fila del pizzico è in cima (il punto della lista, la bolla dello scorrimento) | `fluidPinchRowOf(item.key)` (F8.56, [`../componenti/contenuto-righe-liste.md`](../componenti/contenuto-righe-liste.md), «Il pizzico su una pagina») |
+| scegliere anche le cartelle, la pressione lunga, il tasto del menu sulle mie righe e tessere | `selectable = true`, `onLongClick`, `customActions` (riga), `menuButton` (tessera) (F8.56, [sotto](#scelta-pressione-lunga-e-menu-f856)) |
 | dire che una cartella non si è letta tutta | `FluidFilePage(items, next, unread = FluidFileUnread(3, "Accesso negato"))`: la riga discreta in fondo è di serie |
+| dire che la mia sorgente è ripartita dalla prima pagina a metà lettura | `FluidFilePage(items, next, unread, restarted = true)`: i non letti si contano da capo (F8.56) |
 | una sorgente che sa dare solo alcuni ordini | `override val sortKeys = setOf(FluidFileSortKey.Name, FluidFileSortKey.Date)` |
 | il pannello «Informazioni» di un file fuori dal visore (Sfoglia, Recenti) | `FluidFileInfoSheet(fluidFileItemInfo(item, where = "…"), onDismissRequest = { … })` |
+| sapere se una cartella è già aperta, senza crearla («Mostra nella cartella») | `state.openedFolder(sorgente.id, cartella)` → la cartella, o null (F8.49, [sotto](#lo-stato-di-una-cartella)) |
 
 ## La pagina
 
@@ -35,7 +39,7 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 - **Recenti** è una cartella come le altre (Icone o Elenco, la ricerca, «Seleziona»), con i file aperti dal più recente.
 - **Sfoglia** sono le **posizioni**: le sorgenti dell'app (`sources`), le cartelle concesse (`locations`) e «Aggiungi una posizione…». Una cartella concessa si toglie tenendola premuta («Togli dalle posizioni»): il permesso torna al sistema se l'aveva preso lo sfoglia-file, i file restano dove sono.
 - **Una cartella** ha il nome in alto (il titolo grande che si ritira), il campo «Cerca» sotto (R4: come File di iOS; prima «Cerca in …», che davanti a «In Fluid Glass» o «Su iPhone» ripeteva la preposizione; `FluidFileBrowserStrings.searchIn` lo cambia), il menu «•••» con «Seleziona», **Icone** e **Elenco**, e l'ordine: **Nome, Tipo, Data, Dimensione**, come il menu di File; il secondo tocco sulla voce scelta inverte il verso, la data e la dimensione partono dal più recente e dal più grande. Le cartelle stanno prima dei file.
-  - **Icone**: la griglia con le **miniature vere** di `engine-viewer` (`rememberFluidFileThumbnail`), il nome su due righe, la data e il peso (o quanti elementi ha una cartella). Tre colonne sul telefono (la tessera è di almeno 112 dp), fino a otto sul tablet.
+  - **Icone**: la griglia con le **miniature vere** di `engine-viewer` (`rememberFluidFileThumbnail`), il nome su due righe, la data e il peso (o quanti elementi ha una cartella). Tre colonne sul telefono (la tessera è di almeno 112 dp), fino a otto sul tablet. Dove la miniatura non c'è (ancora, o mai: un file senza indirizzo, una lettura che non va) c'è **l'icona del tipo** (`fluidFileGlyph`, F8.56: prima un quadrato vuoto), anche nell'Elenco.
   - **Elenco**: righe raggruppate (`FluidListRow` nei gruppi a segmenti) con la miniatura da 44 dp, «data · peso» sotto il nome, la freccia sulle cartelle.
   - **Migliaia di file**: arrivano a pagine da 200 ([`FluidFileFolderState`](#lo-stato-di-una-cartella)); la pagina dopo si chiede quando la lista ci arriva vicino, a ogni pagina che arriva, anche a una fatta solo di elementi già visti (F8.43, E-21: prima la cartella si fermava a metà).
   - **Un elenco incompleto** (F8.43, E-24): se la sorgente dice che non è riuscita a leggere qualcosa (`FluidFilePage.unread`), in fondo alla cartella c'è una riga piccola e grigia, «3 elementi non letti · Accesso negato» (`FluidFileUnreadNote`, tag `FluidFileBrowserTags.Unread`). Da 60 elementi c'è lo **scorrimento rapido** (`FluidFastScroller`) con l'iniziale, il mese, il peso o l'estensione secondo l'ordine. Mentre aspetta, le tessere vuote (`FluidSkeletonTile`); se la posizione non risponde, «Non riesco a leggere la cartella» con «Riprova», e le righe già arrivate restano.
@@ -43,6 +47,11 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 - **Aprire un file**: si apre nei visori dell'engine **dalla sua miniatura e ci torna** (lo sfoglia-file è una griglia: tiene
   lo zoom della rotta anche dopo F8.27, che fa del foglio il modo di serie per aprire un file altrove, [`../componenti/visori.md`](../componenti/visori.md), «Il foglio») (il viaggio d'oro di F6C.10, anche chiudendo col dito), sfogliando gli altri file della cartella così come si vedono (anche filtrati dalla ricerca), col pannello info (tipo, dimensione, data, posizione e i dettagli del visore o della famiglia), «Condividi», «Apri con…», «Copia», e **riparte dal punto in cui era stato lasciato** ([`viewer.md`](viewer.md), «Riprendi dallo stesso punto»). Il file aperto entra nei recenti.
 - **TalkBack**: ogni tessera e ogni riga dicono nome, tipo, data e peso («alfa.txt, Testo, 23 nov 2026, 10 B»), una cartella «Cartella, 2 elementi»; in selezione lo stato «selezionato». Lo scorrimento rapido è un cursore che salta.
+- **Sul tablet il visore è a tutto schermo** (F8.57, E-33 di Pampa Archive): dentro una `FluidAdaptiveNavigation` da
+  600 dp in su il file aperto copre la barra laterale (o il rail, o la tab bar in alto), come Quick Look su iPad, e la
+  scopre quando lo si chiude; niente sotto si sposta, e l'app non scrive niente
+  ([`../componenti/barre.md`](../componenti/barre.md), «Il visore a tutto schermo sul tablet»).
+  `FluidAdaptiveNavigationOptions(fullScreenFileViewers = false)` lo spegne.
 - **Riduci movimento**: le pagine e il visore seguono la politica del movimento; nessuna animazione è dello sfoglia-file.
 
 Le parole sono in `FluidFileBrowserStrings`, in italiano di serie.
@@ -61,9 +70,18 @@ interface FluidFileSource {
 }
 ```
 
-- **A pagine**: `FluidFileQuery(folder, sort, cursor, limit, search)` → `FluidFilePage(items, next, unread)`. `next` null è l'ultima. Un `id` che una pagina dopo ripete (un segno a spostamento, una cartella che cambia mentre si scorre) entra una volta sola: la seconda si scarta (R3: prima due chiavi uguali facevano cadere l'elenco).
+- **A pagine**: `FluidFileQuery(folder, sort, cursor, limit, search)` → `FluidFilePage(items, next, unread, restarted)`. `next` null è l'ultima. Un `id` che una pagina dopo ripete (un segno a spostamento, una cartella che cambia mentre si scorre) entra una volta sola: la seconda si scarta (R3: prima due chiavi uguali facevano cadere l'elenco). Un segno ripetuto ferma la lettura con un errore.
+- **Ripartita da capo** (F8.56, E-40 di Pampa Archive): quando la sorgente non può continuare dal segno chiesto (l'inventario di prima non c'è più) e rende di nuovo **la prima pagina** di una lettura nuova, mette `restarted = true`. Il browser azzera il conto dei non letti (prima sommava anche quelli della lettura di prima), dimentica i segni già usati (nella lettura nuova possono tornare, anche quello appena chiesto) e tiene le righe arrivate, senza doppioni. Per ogni altra pagina resta falso. Più di 8 pagine ripartite di fila (`FluidFileFolderState.MaxRestarts`), senza mai una in avanti, sono un errore con «Riprova».
+
+```kotlin
+val page = try {
+  inventario.pagina(segno)
+} catch (sparito: InventarioCambiato) {
+  inventario.primaPagina().copy(restarted = true)
+}
+```
 - **Lenta e fallibile**: `list` si chiama dal thread principale e sposta da sé il lavoro (`withContext(Dispatchers.IO)`); un'eccezione diventa «Riprova».
-- **Incompleta** (F8.43, E-24 di Pampa Archive): `FluidFilePage.unread = FluidFileUnread(count, reason)` dice quanti elementi la sorgente ha visto ma non è riuscita a leggere (un errore del disco, un accesso negato) e perché, nelle parole dell'app. Lo stato della cartella somma i conti delle pagine e tiene il primo motivo (`FluidFileFolderState.unread`); rileggendo da capo si azzera.
+- **Incompleta** (F8.43, E-24 di Pampa Archive): `FluidFilePage.unread = FluidFileUnread(count, reason)` dice quanti elementi la sorgente ha visto ma non è riuscita a leggere (un errore del disco, un accesso negato) e perché, nelle parole dell'app. Lo stato della cartella somma i conti delle pagine e tiene il primo motivo (`FluidFileFolderState.unread`); rileggendo da capo, o con una pagina ripartita da capo (`restarted`, sotto), si azzera.
 - **Solo alcuni ordini** (F8.43, E-25): `sortKeys` è l'insieme delle chiavi che la sorgente sa dare (una share che ordina per nome e per data ma non per tipo). Per una chiave che c'è il browser si fida delle pagine e, cambiando ordine, rilegge da capo; per una che non c'è ordina in memoria ciò che è arrivato. Anche lasciare una chiave sua per una che non sa rilegge da capo (le pagine dopo arriverebbero in un altro ordine); fra due che non sa, niente da rileggere. Di serie `sortKeys` segue `sorts`: chi oggi dice vero o falso non cambia niente, e `sorts` resta il modo corto per «tutti».
 - **Gli elementi**: `FluidFileItem(id, name, isFolder, mimeType, sizeBytes, modifiedAtMillis, uri, childCount)`. L'`id` è stabile nella sorgente (entra nelle chiavi, nei recenti e nel viaggio d'oro); `uri` è l'indirizzo da cui il visore legge (`viewerFile()`).
 - **Le due di serie** leggono la cartella intera una volta (la prima pagina, o una rilettura) e consegnano le pagine dopo dalla stessa lettura, nell'ordine chiesto (`sorts` vero): un file arrivato mentre si scorre non sposta le pagine e non fa doppioni, e si vede alla rilettura.
@@ -84,14 +102,16 @@ interface FluidFileSource {
 
 `FluidFileFolderState` è una cartella aperta: `items` (ciò che si vede, ordinato e filtrato), `files` (solo i file, per il visore), `loading`, `failure`, `complete`, `unread` (F8.43), `pagesRead` (F8.43), e `start`, `loadMore`, `retry`, `refresh`, `sortBy`, `search`. Chi chiede la pagina dopo da un effetto lo lega a **`pagesRead`**, che cresce a ogni pagina arrivata, e non a `loadedCount`, che una pagina di soli elementi già visti non cambia (E-21); lo fa da sé `FluidFileLoadMoreRow`. Lo tiene `FluidFileBrowserState` (al più 12 cartelle aperte), così tornando indietro la cartella è ancora lì, allo stesso punto. `layout` e `sort` sono uguali per tutte le cartelle, come in File, e sopravvivono alla ricreazione. Anche la ricerca di ogni cartella aperta (R4): dopo una rotazione la cartella si rilegge già filtrata e il campo mostra la domanda di prima.
 
+**Cercare una cartella aperta** (F8.49, E-36 di Pampa Archive): `folder(sorgente, cartella, nome)` crea la cartella se non c'è; `openedFolder(idSorgente, cartella)` (la radice: `null`) la rende **solo se è già fra quelle tenute**, altrimenti `null`. Non la crea, non parte nessuna lettura e non cambia niente: l'ordine, la ricerca, quali cartelle restano tenute. Per «Mostra nella cartella»: se c'è, l'app ha le righe già lette e il punto della lista (`items`, `listState`) prima di andarci.
+
 ## I pezzi per le pagine dell'app (F8.43)
 
 Le **richieste E-21…E-26 di Pampa Archive**, che scrive le sue pagine «Sfoglia» dentro una `FluidScreen` sua invece di usare `FluidFileBrowser` intero. Sono gli stessi pezzi che lo sfoglia-file usa per sé (prima `private`), quindi la stessa faccia e lo stesso TalkBack.
 
 | pezzo | cosa |
 |---|---|
-| `FluidFileTile(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, onLongClick) { onClick }` | la tessera della griglia «Icone»: la miniatura vera (o la cartella disegnata), il nome su due righe, data e peso; in selezione il segno. Larga quanto le si dà |
-| `FluidFileRow(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions) { onClick }` | la riga dell'elenco, dentro un `FluidListGroup`; `contextActions` è il menu di `FluidListRow` |
+| `FluidFileTile(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, onLongClick, selectable, menuButton) { onClick }` | la tessera della griglia «Icone»: la miniatura vera (o la cartella disegnata, o l'icona del tipo), il nome su due righe, data e peso; in selezione il segno; il posto del tasto del menu. Larga quanto le si dà |
+| `FluidFileRow(item, modifier, selecting, selected, thumbnail, thumbnailSizePx, strings, contextActions, onLongClick, selectable, customActions) { onClick }` | la riga dell'elenco, dentro un `FluidListGroup`; `contextActions` è il menu di `FluidListRow`, `onLongClick` e `customActions` la pressione lunga e le azioni di TalkBack |
 | `FluidFileFolderGlyph(modifier)` | la cartella piena nel colore dell'accento (prima copiata dall'archivio) |
 | `FluidFileBrowserDefaults` | `GridCellWidth` (112 dp), `GridSpacing` (12 dp), `RowThumbnail` (44 dp), `gridColumns(larghezzaSenzaMargini)` (da 3 a 8) |
 | `FluidFileLoadMoreRow(folder, strings)` | la riga «Caricamento» in fondo, che chiede le pagine dopo (legata a `pagesRead`) e diventa «Riprova» |
@@ -117,6 +137,38 @@ FluidScreen(title = cartella.nome, listState = list, itemSpacing = FluidFileBrow
 FluidFileInfoSheet(info, onDismissRequest = { info = null })
 ```
 
+### Scelta, pressione lunga e menu (F8.56)
+
+Le richieste **E-37 e E-38 di Pampa Archive**: quello che l'archivio doveva aggiungere sopra la tessera, e per cui teneva una riga sua. Tutto in coda, con valori di serie che non cambiano niente: lo sfoglia-file intero si comporta come prima.
+
+- **Scegliere anche le cartelle** (`selectable`, di serie `!item.isFolder`): in selezione (`selecting`) l'elemento porta il segno e dice «selezionato» secondo `selected`; se no, la riga tiene lo spazio del segno vuoto. Cosa fa il tocco in selezione lo decide l'app (`onClick`).
+- **Pressione lunga**: `onLongClick` sulla tessera (c'era) e ora sulla riga. Sulla riga, con `contextActions` la pressione lunga apre il menu e `onLongClick` vale se il menu non si apre (la regola di `FluidListRow`).
+- **TalkBack sulla riga**: `customActions` mette le azioni sul nodo della riga, ognuna col suo nome («Seleziona», «Altre azioni»). TalkBack ha anche la sua azione di pressione lunga, senza nome: il nome lo dà un'azione personalizzata. Sulla tessera le stesse azioni si aggiungono col modificatore: `Modifier.fluidAccessibilityActions(azioni)`.
+- **Il tasto del menu sulla tessera** (`menuButton`): un posto di **48 × 48 dp** nell'angolo in alto a destra della miniatura. Il contenuto lo **riempie** (il bersaglio non è mai più piccolo di un dito): la grafica, più piccola, va centrata dentro. Il suo tocco non apre l'elemento né fa la pressione lunga; per TalkBack è un elemento a parte, col **nome** che gli dà l'app (`contentDescription`). In selezione sparisce.
+- **Il tasto del menu sulla riga** non ha un posto suo: l'app lo mette accanto, in una `Row` con la riga a `Modifier.weight(1f)`. Sulle cartelle la riga tiene la sua freccia.
+
+```kotlin
+val menu = rememberFluidContextMenu(actions = { azioni(item) })
+FluidFileTile(item,
+  Modifier.fillMaxWidth().fluidContextMenuAnchor(menu),
+  selecting = scegliendo, selected = item.id in scelti, selectable = true,
+  onLongClick = { scegli(item) },
+  menuButton = {
+    Box(Modifier.fluidPressable(onClick = { menu.open() }, role = Role.Button, haptic = FluidHapticEvent.Open)
+      .semantics { contentDescription = "Azioni per ${item.name}" }, contentAlignment = Alignment.Center) {
+      FluidIcon(FluidIcons.MoreHoriz, null)
+    }
+  }) { if (scegliendo) scegli(item) else apri(item) }
+
+FluidListGroup {
+  FluidFileRow(item, selecting = scegliendo, selected = item.id in scelti, selectable = true,
+    onLongClick = { scegli(item) },
+    customActions = listOf(CustomAccessibilityAction("Seleziona") { scegli(item); true })) {
+    if (scegliendo) scegli(item) else apri(item)
+  }
+}
+```
+
 ## Trappole
 
 - **Un file dell'app non si condivide da sé.** Di serie «Condividi» passa al sistema solo gli indirizzi `content://`; un `file://` ha bisogno del `FileProvider` dell'app: passare `share = { scelti -> … }`.
@@ -124,14 +176,18 @@ FluidFileInfoSheet(info, onDismissRequest = { info = null })
 - **Il permesso di una cartella concessa** è dell'app: chi prende una cartella col suo selettore e non chiama `takePersistableUriPermission` la perde al riavvio. Con `FluidFileLocations.add` lo fa l'engine.
 - **Una sorgente che non ordina** (`sorts` falso) riordina in memoria le pagine arrivate: una pagina nuova può inserire file sopra quelli che si vedono. Se la sorgente sa ordinare, che lo dica; se ne sa solo alcuni, con `sortKeys`.
 - **La pagina dopo da un effetto mio** (una pagina composta dall'app): legarlo a `pagesRead`, non a `loadedCount` né a `items.size`. Un inventario riletto da capo, o un segno a spostamento, manda pagine di soli elementi già visti: il conto non cambia e l'effetto non riparte (E-21). `FluidFileLoadMoreRow` lo fa già.
+- **Una sorgente che riparte da capo e non lo dice** fa sommare due volte i non letti della parte già letta, e, se i segni sono posizioni, ferma la lettura per un segno ripetuto: va detto con `restarted = true` (F8.56).
 - **Le chiavi**: l'`id` di una sorgente non deve contenere «/»; l'`id` di un elemento dev'essere stabile fra due letture, o il viaggio d'oro e i recenti non lo ritrovano.
 
 ## Cosa è verificato dai test
 
 - `FluidFileSourcesTest` (Robolectric): l'ordine di File (cartelle prima, la lingua, i versi di serie), la ricerca senza accenti, la cartella dell'app a pagine e dentro la sua radice, un albero letto da un provider finto con gli indirizzi di Android (una richiesta sola per cartella, i documenti sull'albero, il permesso tolto), le posizioni col permesso persistente preso e restituito; R1: la cartella dell'export (lettura e scrittura) e quella che l'app teneva già, nascoste senza togliere il permesso; R2: le pagine della cartella dell'app da una lettura sola.
 - `FluidFileFolderStateTest`: le pagine che arrivano, l'errore con «Riprova» dal punto giusto, la ricerca su tutta la cartella (e, R2, il ritorno alle pagine dopo la ricerca), l'ordine in memoria e quello chiesto alla sorgente, R3: le pagine sovrapposte con gli stessi id (ogni elemento una volta); i recenti in ordine, una volta sola, salvati, ripuliti dai file spariti; `FluidFileRecentsRetryTest` (R2): una scrittura fallita si riprova da sé.
+- `F8p49OpenedFolderTest` (F8.49): una cartella mai aperta non c'è e cercarla non la crea né legge la sorgente; una aperta si ritrova, la stessa, con le righe lette; cercarla non la salva dall'uscita quando ne arriva una tredicesima.
 - `F8p43FolderStateTest` (F8.43): una pagina di elementi già visti conta in `pagesRead` (E-21), gli elementi non letti si sommano e si azzerano rileggendo (E-24), `sortKeys` di serie da `sorts` e una sorgente che sa solo nome e data (E-25), le informazioni di un file e di una cartella fuori dal visore (E-26).
 - Nella galleria, `F8p43FilesUiTest` col dito vero: E-21 (rossa sulla base `9a8c4eb`: la cartella si fermava dopo la pagina ripetuta), la riga dell'elenco incompleto in fondo (E-24), tessera, riga e cartella disegnata da sole (E-23), il pizzico in una `FluidScreen` che passa a 3 colonne tenendo la cella sotto le dita e lo scorrimento a un dito che resta della pagina (E-22), il pannello «Informazioni» aperto da una riga e chiuso con la ✕ (E-26).
+- `F8p56RestartTest` (F8.56, E-40, rossa sulla base `1fc4ca7`): una pagina ripartita da capo non somma di nuovo i non letti, azzera il conto se la lettura nuova non ne ha, i segni di prima tornano validi, e chi riparte sempre si ferma con «Riprova».
+- Nella galleria, `F8p56FilesUiTest` col dito vero (F8.56): la riga con la pressione lunga e l'azione di TalkBack col nome, le cartelle scelte sulla riga e sulla tessera (e di serie no), il posto del tasto del menu da 48 dp che non apre l'elemento e sparisce in selezione, l'icona del tipo dove la miniatura non c'è, e le file del pizzico riconosciute dalla chiave (E-39, con `F8p56PinchRowTest` in `engine-ui`).
 - Nella galleria, `F8p18FilesUiTest` col dito vero: le schede Recenti e Sfoglia (si apre su Recenti quando ce n'è uno, la scheda resta tornando indietro, un file si riapre dai Recenti), la cartella in griglia e in elenco, l'ordine, la ricerca, i nomi per TalkBack, la cartella lunga a pagine con lo scorrimento rapido, il file aperto nel visore e nei recenti, la cartella concessa col selettore di sistema simulato, «Riduci movimento». `R3m3FilesSearchTest` (R3): una sorgente con le pagine sovrapposte, in elenco, ogni file una volta e senza cadere.
 
 ## Dove guardare

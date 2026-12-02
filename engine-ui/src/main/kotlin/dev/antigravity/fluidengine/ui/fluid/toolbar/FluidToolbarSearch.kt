@@ -118,6 +118,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchBehavior
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchExpansion
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchLabels
+import dev.antigravity.fluidengine.ui.fluid.fluidSearchPresetPrompt
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchFieldDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchPurpose
@@ -310,7 +311,9 @@ internal fun rememberToolbarSearchInk(active: Boolean): State<Float> {
 }
 
 internal val LocalPrincipalSearchActive = compositionLocalOf { false }
-private val SearchLabels = FluidSearchLabels()
+/** F8.52 · Le parole della ricerca della barra: quelle di `FluidLabels.search` (di serie italiane). */
+private val SearchLabels: FluidSearchLabels
+  @Composable @ReadOnlyComposable get() = LocalFluidLabels.current.search
 private val SearchOnly = buildFluidToolbar(null) {}
 
 /** Il proprietario vive nella pagina anche quando l'editor viene disegnato dalla barra dell'host. */
@@ -1459,7 +1462,7 @@ private fun ToolbarSearchField(
   val active = spec.active
   val purposeSearch = spec.purpose == FluidSearchPurpose.Search
   val closeLabel = if (purposeSearch) SearchLabels.close else LocalFluidLabels.current.close
-  val prompt = spec.prompt ?: if (purposeSearch) SearchLabels.search else LocalFluidLabels.current.message
+  val prompt = fluidSearchPresetPrompt(spec, SearchLabels) ?: if (purposeSearch) SearchLabels.search else LocalFluidLabels.current.message
   val toggle = requireNotNull(spec.onActiveChange)
   val focus = remember { FocusRequester() }
   val manager = LocalFocusManager.current
@@ -2038,7 +2041,7 @@ private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidG
   val ink = LocalContentColor.current
   val blurAvailable = Build.VERSION.SDK_INT >= 31
   val purposeSearch = spec.purpose == FluidSearchPurpose.Search
-  val prompt = spec.prompt ?: if (purposeSearch) SearchLabels.search else LocalFluidLabels.current.message
+  val prompt = fluidSearchPresetPrompt(spec, SearchLabels) ?: if (purposeSearch) SearchLabels.search else LocalFluidLabels.current.message
   val lens = FluidMetrics.GlassButtonLens
   val actionSize = FluidSearchFieldDefaults.ActionSize
   Box(Modifier.offset(x = pose.left.dp).width(pose.width.dp)
@@ -2151,7 +2154,7 @@ private fun FluidToolbarPrincipalSearch(
   val open = !collapsible || active
   val request = remember { FocusRequester() }
   val searching = spec.purpose == FluidSearchPurpose.Search
-  val prompt = spec.prompt ?: if (searching) SearchLabels.search else LocalFluidLabels.current.message
+  val prompt = fluidSearchPresetPrompt(spec, SearchLabels) ?: if (searching) SearchLabels.search else LocalFluidLabels.current.message
   val focus = LocalFocusManager.current
   val keyboard = LocalSoftwareKeyboardController.current
   var wasActive by remember { mutableStateOf(active) }

@@ -1,7 +1,12 @@
-# engine-account (F10.4) · Bouncy Castle, come in Codex (app/proguard-rules.pro), dove gira gia' sui telefoni veri.
-# L'engine usa solo l'API leggera, ma alcune classi si caricano per nome (i motori nativi, il registro dei servizi):
-# tenerle intere costa qualche centinaio di KB e toglie il rischio di una cifratura che si rompe solo in release.
--keep class org.bouncycastle.** { *; }
+# engine-account (F10.4, F8.55) · Bouncy Castle: nessuna regola che la tenga.
+# L'engine usa solo l'API leggera (org.bouncycastle.crypto.*: SHA-256, HMAC, HKDF, AES-GCM, X25519, Ed25519, HPKE), con
+# chiamate dirette che R8 segue da solo: in quella parte del jar nessuna classe si carica per nome (niente Class.forName,
+# ServiceLoader o motori nativi). Le classi caricate per nome stanno solo nel provider JCA (jcajce, jce, pqc, x509), che
+# l'engine non registra mai (niente Security.addProvider, niente getInstance(..., "BC")). Cosi' un'app che non usa la
+# crittografia dell'account non porta Bouncy Castle, e una che la usa porta solo le classi che chiama. Fino alla F8.55
+# qui c'era `-keep class org.bouncycastle.** { *; }`: 3,6 MB in piu' nella release di Pampa Mail (M-69).
+# La prova e' BouncyCastleR8Test: passa da R8 le stesse chiamate, col jar intero e queste regole, e le esegue.
+# Un'app che registra il provider JCA di Bouncy Castle per conto suo si scrive le sue regole.
 -dontwarn org.bouncycastle.**
 -dontwarn javax.naming.**
 

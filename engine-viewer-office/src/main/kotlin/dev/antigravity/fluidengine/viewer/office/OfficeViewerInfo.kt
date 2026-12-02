@@ -16,8 +16,11 @@ import java.util.Locale
 /**
  * Metadata for FluidViewerInfoProvider. Read it inside composition to follow progressive
  * pagination.
+ *
+ * F8.52 · [strings] sono le parole del pannello: di serie quelle in uso ([FluidOfficeStrings.current]), le stesse con
+ * cui il file è stato aperto.
  */
-fun FluidViewerDocument.officeInfo(): FluidViewerInfo {
+fun FluidViewerDocument.officeInfo(strings: FluidOfficeStrings = FluidOfficeStrings.current): FluidViewerInfo {
   // La lista cresce da un filo in sottofondo (l'impaginazione): si legge una copia ferma, una volta sola.
   val details = details.consistentCopy()
   val presentation = file.name.substringAfterLast('.').lowercase(Locale.ROOT) in setOf("pptx", "odp")
@@ -27,20 +30,20 @@ fun FluidViewerDocument.officeInfo(): FluidViewerInfo {
     when (val form = content) {
       is FluidViewerContent.Pages ->
         // F8.35c: col singolare per 1 («1 pagina», «1 foglio», «1 parola»).
-        add((if (form.source.count == 1) "1 pagina" else "${form.source.count} pagine") + if (form.source.countFinal) "" else "…")
-      is FluidViewerContent.Grid -> add(if (form.source.sheets.size == 1) "1 foglio" else "${form.source.sheets.size} fogli")
+        add(strings.pageCount(form.source.count) + if (form.source.countFinal) "" else "…")
+      is FluidViewerContent.Grid -> add(strings.sheetCount(form.source.sheets.size))
       else -> Unit
     }
-    details.firstOrNull { it.label == "Parole" }?.let { add(if (it.value == "1") "1 parola" else "${it.value} parole") }
+    details.firstOrNull { it.label == strings.wordsLabel }?.let { add(strings.wordCount(it.value)) }
   }
-  val locale = Locale.getDefault(Locale.Category.FORMAT)
+  val locale = strings.formatLocale(Locale.getDefault(Locale.Category.FORMAT))
   val zone = ZoneId.systemDefault()
   val rows =
     details
-      .groupBy { it.section ?: "Documento" }
+      .groupBy { it.section ?: strings.sectionDocument }
       .map { (title, values) ->
         FluidViewerInfoSection(title, values.map { detail ->
-          val value = if (title == "Documento" && detail.label in setOf("Creato", "Modificato"))
+          val value = if (title == strings.sectionDocument && detail.label in setOf(strings.created, strings.modified))
             officeDisplayDate(detail.value, locale, zone) else detail.value
           FluidViewerInfoRow(detail.label, value, copyValue = detail.value)
         })
@@ -49,7 +52,7 @@ fun FluidViewerDocument.officeInfo(): FluidViewerInfo {
     file.info,
     subtitle = when (content) {
       is FluidViewerContent.Grid -> type.label
-      is FluidViewerContent.Pages -> if (presentation) "${type.label} · ${officePages?.count ?: 0} slide" else type.label
+      is FluidViewerContent.Pages -> if (presentation) "${type.label} · ${strings.slideCount(officePages?.count ?: 0)}" else type.label
       else -> null
     },
     facts = facts,
@@ -57,8 +60,8 @@ fun FluidViewerDocument.officeInfo(): FluidViewerInfo {
     reading =
       failure?.let {
         FluidViewerInfoSection(
-          "Lettura",
-          listOf(FluidViewerInfoRow("Motivo", it.message.orEmpty())),
+          strings.sectionReading,
+          listOf(FluidViewerInfoRow(strings.reason, it.message.orEmpty())),
         )
       },
     searchPages = officePages?.takeUnless { presentation }?.let { it::search },

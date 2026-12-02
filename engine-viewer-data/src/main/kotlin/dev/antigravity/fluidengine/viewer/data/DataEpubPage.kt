@@ -85,6 +85,7 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
   val count = book.chapters.size
   val index = chapter.coerceIn(0, count - 1)
   val open = rememberDataLinkOpener(settings)
+  val words = rememberDataWords(settings)
   DataInner(
     scope,
     actions = {
@@ -113,13 +114,13 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
     val css = remember(scheme, dark, margin, fontSize) {
       DataWeb.readerCss(scheme.surface, scheme.onSurface, scheme.outlineVariant, scheme.primary, dark, margin, fontSize)
     }
-    val html by produceState<String?>(null, index, css) {
+    val html by produceState<String?>(null, index, css, words) {
       value = null
       value = withContext(Dispatchers.IO) {
         try {
-          DataEpub.chapterHtml(model.zip, book, index, css, if (dark) "dark" else "light")
+          DataEpub.chapterHtml(model.zip, book, index, css, if (dark) "dark" else "light", words.strings.errors)
         } catch (e: Exception) {
-          "<!DOCTYPE html><html><body><p>${e.message ?: "Il capitolo non si legge"}</p></body></html>"
+          "<!DOCTYPE html><html><body><p>${e.message ?: words.strings.page.chapterUnreadable}</p></body></html>"
         }
       }
     }
@@ -182,7 +183,7 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
       )
       val entries = book.toc.ifEmpty {
-        book.chapters.mapIndexed { i, c -> DataEpubTocEntry(c.title ?: "Capitolo ${i + 1}", c.path, i, 0) }
+        book.chapters.mapIndexed { i, c -> DataEpubTocEntry(c.title ?: words.strings.page.chapterTitle(i + 1), c.path, i, 0) }
       }
       Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FluidScreenDefaults.HorizontalPadding)) {
         run {
@@ -190,7 +191,7 @@ internal fun DataEpubPage(scope: FluidViewerCustomScope, model: DataEpubModel, s
             entries.forEachIndexed { i, entry ->
               FluidListRow(
                 title = entry.title,
-                subtitle = if (entry.chapter >= 0) "Capitolo ${entry.chapter + 1} · ${book.percentAt(entry.chapter)}%" else "",
+                subtitle = if (entry.chapter >= 0) words.strings.page.chapterEntry(entry.chapter + 1, book.percentAt(entry.chapter)) else "",
                 modifier = Modifier.padding(start = (entry.depth * 16).dp),
                 selected = entry.chapter == index,
                 disclosure = false,

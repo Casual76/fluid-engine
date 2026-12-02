@@ -8,6 +8,11 @@ ripetono, il risparmio energetico), e con una rete che impedisce a due component
 vibrano da soli: un'app non chiama quasi mai `play` per i controlli, lo chiama per **i suoi momenti** (una soglia
 raggiunta, un esito, un'allerta) e per il codice a `View` (`fluidHapticsFor`).
 
+**La tastiera (F8.66, K-04 della Fluid Keyboard).** Due eventi sono suoi: `KeyTap` (un colpo per tasto, leggero e breve, che
+**non si fonde** con niente) e `KeyRepeat` (il passo del Cancella tenuto premuto, **al più uno ogni 50 ms**). Accanto
+all'interruttore c'è la **forza**, `EngineSettings.hapticsStrength` (da metà al doppio, di serie 1), con un ripiego a forza
+fissa sui telefoni che non sanno regolarla: vedi «La forza e i tasti della digitazione».
+
 Il modello mentale, in due frasi. **Una vibrazione per momento**: due eventi di controllo a meno di 70 ms l'uno dall'altro
 sono lo stesso momento detto da due componenti, e il secondo non suona (con **un'eccezione voluta**: i tre colpi di un
 tasto che cresce). **Il vocabolario è chiuso e il motore decide il come**: il call-site dice *cosa è successo*
@@ -31,7 +36,10 @@ l'eccezione dei tasti)» in [../regole.md](../regole.md). La pressione che fa pa
 | l'esito di un'azione | `Success`, `Warning`, `Error`: **non si scartano mai** |
 | un'allerta che deve farsi sentire | `AlertWatch`, `AlertAlarm`, `AlertClear`: suonano con l'uso «notifica», non «tocco» |
 | un assistente vocale | `ListenStart`, `SpeechDetected`, `ListenEnd`, `ReplyReady`, `WaitTick`, `Stop`, `ActionConfirmed`, `ProviderSwitched` |
-| vibrare da una tastiera, un `View`, un servizio | `fluidHapticsFor(context, enabled = { … })`, **creato una volta** |
+| vibrare da una tastiera, un `View`, un servizio | `fluidHapticsFor(context, enabled = { … }, strength = { … })`, **creato una volta** |
+| **un tasto** di una tastiera (uno per tasto, anche a scrittura velocissima) | `KeyTap`: mai `Tap`, che si fonde entro 70 ms e a 40 ms fra un tasto e l'altro ne perde metà |
+| il **Cancella tenuto premuto** (la ripetizione) | `KeyRepeat` a ogni passo: il motore ne lascia passare **uno ogni 50 ms**; il primo colpo del tasto è un `KeyTap` |
+| la **forza** dell'aptica scelta dalla persona | `EngineSettings.hapticsStrength` (col tema) o `strength = { … }` di `fluidHapticsFor`; `haptics.strengthControl` dice se il telefono la regola |
 | leggere l'aptica del tema in un composable | `rememberFluidHaptics()` (o `LocalFluidHaptics.current`) |
 | sapere cosa ha davvero suonato (e se un colpo è stato fuso) | `FluidHapticTrace` + `ProvideFluidHapticTrace` |
 | tarare la grana di un trascinamento | **non da un'app**: `LocalFluidHapticGrainConfig` è il gancio della pagina di taratura della galleria |
@@ -50,6 +58,8 @@ call-site: nessun componente deve sapere cosa suona il suo vicino.
 |---|---|---|
 | **fondibili** (`coalescible`) | `Tap`, `Confirm`, `Reject`, `ToggleOn`, `ToggleOff`, `Threshold`, `Open`, `Close`, `GestureStart`, `GestureEnd` | il primo suona; un secondo a meno di 70 ms è **fuso** (non suona e **non rinnova** la finestra: conta il momento di quello che è suonato). A 70 ms esatti suona |
 | **continui** (`continuous`) | `Tick`, `FrequentTick`, `WaitTick`, `DragTick` | cancello loro: mai più di uno ogni 40 ms (`CONTINUOUS_MIN_GAP_MILLIS`); **spariscono in risparmio energetico**; **non armano** la rete dei 70 ms |
+| **il passo del Cancella** (continuo, passo suo) | `KeyRepeat` | **al più uno ogni 50 ms** (`KEY_REPEAT_MIN_GAP_MILLIS`), contati a parte dai 40 ms degli altri continui; sparisce in risparmio energetico; non arma la rete |
+| **il tasto** (né fondibile né continuo) | `KeyTap` | **suona sempre**: nessun pavimento, nessuna fusione, non arma la rete dei 70 ms, **resta in risparmio energetico** (è ciò che la persona sta facendo) |
 | **esiti, allerte, assistente** | `Success`, `Warning`, `Error`, `Alert*`, `Listen*`, `SpeechDetected`, `ReplyReady`, `Stop`, `ActionConfirmed`, `ProviderSwitched` | **non si scartano mai** e non armano la rete: un `Tap` seguito da `Success` suona due volte, ed è giusto |
 | **solo di piattaforma** (`platformOnly`) | `PressDown`, `PressRelease`, `PressClick` | vanno **dritti** a `performHapticFeedback`, dopo l'interruttore e il vibratore ma **prima** di qualunque rete |
 
@@ -75,8 +85,8 @@ suona a ogni rilascio. Un tap su un tasto dà dunque contatto → rilascio → c
 ## `FluidHapticEvent`: il vocabolario
 
 `enum class FluidHapticEvent(val continuous: Boolean = false)` (1.19.0). **Gli ordinali non cambiano**: i nuovi eventi
-si appendono in coda, e `FluidHapticsTest` lo fissa (`Tap` è 0, `DragTick` è il quartultimo, gli ultimi tre sono i
-colpi del tasto). Pattern in `HapticPrimitive@scala (+ ritardo in ms)`; durate nominali delle primitive: `TICK` 10 ms,
+si appendono in coda, e `FluidHapticsTest` lo fissa (`Tap` è 0, `DragTick` è il sestultimo, i tre colpi del tasto che
+cresce vengono dopo, e gli ultimi due sono `KeyTap` e `KeyRepeat`, F8.66). Pattern in `HapticPrimitive@scala (+ ritardo in ms)`; durate nominali delle primitive: `TICK` 10 ms,
 `CLICK` 20, `LOW_TICK` 20, `THUD` 40, `QUICK_RISE`/`QUICK_FALL` 50, `SLOW_RISE` 100, `SPIN` 90.
 
 | evento | pattern | ripiego (`HapticFeedbackType`) | note |
@@ -108,6 +118,8 @@ colpi del tasto). Pattern in `HapticPrimitive@scala (+ ritardo in ms)`; durate n
 | `AlertAlarm` | `THUD@1` + `TICK@0,8 (+90)` | `LongPress` | uso «notifica» |
 | `AlertClear` | `QUICK_FALL@0,5` | `GestureEnd` | uso «notifica» |
 | `PressDown`, `PressRelease`, `PressClick` | **nessuna** (lista vuota, di proposito) | `SegmentFrequentTick`, `Reject`, `ContextClick` | solo di piattaforma; dalla 3.0 |
+| `KeyTap` | `TICK@0,4` | `KeyboardTap` | F8.66 (K-04): un colpo per tasto, 10 ms; sotto il `Tap` (0,5), sopra l'ultimo dei tick (0,3). **Da tarare in mano** |
+| `KeyRepeat` | `TICK@0,3` | `SegmentFrequentTick` | F8.66: continuo, al più uno ogni 50 ms; più leggero del tasto perché arriva a 20 al secondo |
 
 I pattern sono **secchi e brevi, stile iOS**: tick e click per i controlli, rampe solo per l'assistente e i gesti, il
 tonfo solo per errori e allerta; **nessun pattern oltre i 400 ms, nessun evento di controllo oltre i 120 ms** (i test lo
@@ -121,6 +133,7 @@ interface FluidHaptics {
   val engine: FluidHapticEngine                 // Composition | Platform | Off
   fun play(event: FluidHapticEvent)
   fun grain(intensity: Float, style: FluidHapticGrainStyle = FluidHapticGrainStyle.Fluid) = Unit   // di serie niente
+  val strengthControl: FluidHapticStrengthControl get() = FluidHapticStrengthControl.Fixed         // F8.66: come si regola la forza
 }
 val LocalFluidHaptics: ProvidableCompositionLocal<FluidHaptics>   // statico; di serie NoOpFluidHaptics
 @Composable fun rememberFluidHaptics(): FluidHaptics              // = LocalFluidHaptics.current
@@ -138,7 +151,7 @@ FluidButton(text = "Salva", onClick = {
 
 **Comportamento.**
 
-- `FluidTheme` installa **un motore per tema** (`rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled)`).
+- `FluidTheme` installa **un motore per tema** (`rememberAndroidFluidHaptics(enabled = settings.hapticsEnabled, strength = settings.hapticsStrength)`).
   `LocalFluidHaptics` è **statico**: cambia solo con le impostazioni e non ricompone i figli.
 - Fuori da un `FluidTheme` (anteprime, test) è `NoOpFluidHaptics`: `engine = Off`, niente vibra.
 - `grain` ha un corpo vuoto di default: un'implementazione scritta prima della 3.0 compila com'è.
@@ -156,6 +169,7 @@ class FluidHapticsImpl(
   private val port: HapticPort,
   private val enabled: () -> Boolean,                       // letto a OGNI evento
   private val clock: () -> Long = System::currentTimeMillis,
+  private val strength: () -> Float = { EngineHapticsStrength.Default },   // letto a OGNI evento (F8.66)
 ) : FluidHaptics
 ```
 
@@ -165,15 +179,21 @@ class FluidHapticsImpl(
 2. `!port.hasVibrator` → niente (`engine = Off`).
 3. `event in platformOnly` → `port.platform(fallback(event))` e basta: **senza rete, senza orologio, senza risparmio
    energetico** (il risparmio toglie solo ciò che si ripete).
-4. evento **continuo** → se `port.powerSave` niente; se `now − ultimoContinuo < 40 ms` niente.
+4. evento **continuo** → se `port.powerSave` niente; se `now − ultimoContinuo < 40 ms` niente. **`KeyRepeat`** ha il passo suo:
+   `now − ultimaRipetizione < 50 ms` niente, e non sposta i 40 ms degli altri (né loro i suoi).
 5. evento **fondibile** → se `now − ultimoDiscreto < 70 ms` niente (fuso); altrimenti arma la finestra.
 6. `attention = AlertAlarm | AlertWatch | AlertClear`: la vibrazione parte con l'uso «notifica» invece di «tocco».
-7. Se le primitive di quell'evento ci sono **tutte** nel device (`usesComposition`) e `port.vibrate(...)` riesce → composizione.
-   **Altrimenti `port.platform(fallback(event))`**: meglio un feedback diverso da quello disegnato che nessuno.
+7. **La forza** (F8.66): `strength()` riportata in `EngineHapticsStrength.Min…Max` (un valore che non è un numero vale 1); le allerte
+   (`attention`) restano a 1: **non si attenuano**.
+8. Se le primitive di quell'evento ci sono **tutte** nel device (`usesComposition`) e `port.vibrate(...)` riesce → composizione, con
+   ogni `scale` moltiplicata per la forza e tenuta in 0–1 (ritardi e primitive restano; a forza 1 è la stessa lista).
+9. Un **tasto** (`KeyTap`/`KeyRepeat`, `FluidHapticPatterns.keyEvents`) su un telefono senza primitive, con la forza **diversa da 1** e
+   `port.hasAmplitudeControl`: un colpo solo d'ampiezza regolata (`port.vibrateOneShot`, 12 ms, ampiezza `keyAmplitude`).
+10. **Altrimenti `port.platform(fallback(event))`**: meglio un feedback diverso da quello disegnato che nessuno.
 
 `grain(intensity, style)`: niente se interruttore spento, senza vibratore o in risparmio energetico; poi la grana di
-LibrePods (`port.platform(SegmentFrequentTick)`, **senza tetto**) o quella dell'engine (pavimento di 8 ms
-`GRAIN_MIN_GAP_MILLIS`, un `TICK` con la forza data, ripiego `SegmentFrequentTick`).
+LibrePods (`port.platform(SegmentFrequentTick)`, **senza tetto**, e senza forza: è una costante) o quella dell'engine (pavimento
+di 8 ms `GRAIN_MIN_GAP_MILLIS`, un `TICK` con la forza data **per la forza dell'impostazione**, ripiego `SegmentFrequentTick`).
 
 **Cosa NON è un cancello (di proposito).** L'impostazione tattile di sistema (`Settings.System.HAPTIC_FEEDBACK_ENABLED`):
 su One UI resta a zero mentre il telefono vibra benissimo (Samsung tiene la sua impostazione altrove), e leggerlo per
@@ -195,11 +215,93 @@ tutte le primitive tranne `THUD`, `Error` ripiega e `Tap` resta in composizione.
 - *Sintomo:* in risparmio energetico la grana e i `Tick` spariscono ma il tasto vibra ancora. *Causa:* è la regola: restano
   i controlli (`Tap`, `PressDown`…), spariscono quelli che si ripetono.
 
+## La forza e i tasti della digitazione (F8.66, K-04)
+
+**Cos'è.** Il pezzo che la Fluid Keyboard ha chiesto (K-04): un colpo per tasto che non si perde a scrittura veloce, un passo
+per il Cancella tenuto, e la forza regolabile accanto all'interruttore. Tutto passa dal vocabolario e dal motore di sempre:
+la tastiera dice `KeyTap` e `KeyRepeat`, e il resto è dell'engine.
+
+**I due eventi.**
+
+| | `KeyTap` | `KeyRepeat` |
+|---|---|---|
+| quando | a ogni tasto premuto (anche il primo colpo del Cancella) | a ogni passo della ripetizione del Cancella tenuto |
+| colpo | `TICK@0,4`, 10 ms (ripiego `KeyboardTap`) | `TICK@0,3`, 10 ms (ripiego `SegmentFrequentTick`) |
+| pavimento | **nessuno**: ogni tasto suona, anche a 15 ms l'uno dall'altro | **50 ms** (`KEY_REPEAT_MIN_GAP_MILLIS`), passo suo |
+| fusione con gli altri | **mai**: non è fondibile e non arma la rete dei 70 ms (un `Tap` accanto suona) | mai: non arma la rete |
+| risparmio energetico | **resta** | sparisce, come ogni tick che si ripete |
+| interruttore, vibratore | zittiscono, come per ogni evento | zittiscono |
+
+Perché non bastava `Tap`: è fra i fondibili, e a 40 ms fra un tasto e l'altro suona alle 0, 80, 160 ms… cioè **la metà** (la
+prova lo fissa). Se il vibratore del telefono non riesce a separare due colpi molto vicini, il più recente tronca il precedente: è
+cosa sua, e il motore non lo previene (un pavimento qui toglierebbe un tasto dal dito di chi scrive in fretta).
+
+**La forza.** `EngineSettings.hapticsStrength` (di serie `1`, da `EngineHapticsStrength.Min` = 0,5 a `Max` = 2) moltiplica la forza di
+ogni colpo **composto**; il motore la legge a **ogni** evento (un cursore nelle impostazioni vale subito) e la riporta nei limiti
+(`EngineHapticsStrength.coerce`: zero e negativi valgono il minimo, l'infinito il massimo, un valore che non è un numero vale 1).
+Con la forza di serie **non cambia niente, al bit**: nessun telefono vibra diversamente da prima. Tre strade, e `haptics.strengthControl`
+(`FluidHapticStrengthControl`) dice quale ha questo telefono, così le impostazioni mostrano il cursore solo dove serve:
+
+| `strengthControl` | quando | cosa fa la forza |
+|---|---|---|
+| `Composition` | il telefono ha le primitive del colpo (un S25 sì) | ogni `scale` della composizione moltiplicata e tenuta in 0–1; ritardi e primitive restano. Vale per **tutti** gli eventi composti, la grana `Fluid` compresa |
+| `Amplitude` | niente primitive, ma `Vibrator.hasAmplitudeControl()` | **solo per i tasti**: un colpo d'ampiezza regolata (`VibrationEffect.createOneShot`, 12 ms, ampiezza = forza disegnata × forza, 1–255). **A forza 1 resta la costante di sistema** per il tasto (`KeyboardTap`): chi non tocca il cursore non sente niente di diverso |
+| `Fixed` | né primitive né ampiezza, o niente vibratore | **forza fissa**: la costante di piattaforma, sempre, qualunque sia il cursore. Il cursore non ha senso: la pagina di impostazioni lo toglie o lo spiega |
+
+**Cosa la forza non tocca.** Le **allerte** (`AlertWatch`, `AlertAlarm`, `AlertClear`): devono farsi sentire, non si attenuano.
+I **tre colpi del tasto che cresce** (`PressDown`, `PressRelease`, `PressClick`) e la grana di LibrePods: sono costanti del produttore,
+non si dosano. Gli altri eventi, **senza primitive**, restano la costante (la forza fissa non diventa un'ampiezza inventata per
+eventi il cui carattere è tarato dal telefono).
+
+**«Riduci movimento» e le impostazioni di sistema, come per gli altri eventi.** Nessuno dei due eventi li legge, né il motore:
+- **«Riduci movimento»** (`EngineSettings.reducedMotion`, o l'animazione spenta del sistema) riguarda il movimento che si vede e
+  non spegne **nessuna** aptica dell'engine; non spegne nemmeno questi due.
+- **Il «Feedback tattile» di sistema** (e la vibrazione dei tasti) lo filtra il sistema: il colpo parte con l'uso «tocco»
+  (`VibrationAttributes.USAGE_TOUCH`; fra Android 11 e 12 un `AudioAttributes` `ASSISTANCE_SONIFICATION`), mai «notifica»; il
+  ripiego a costante di Compose segue la sua impostazione. L'engine **non** legge `HAPTIC_FEEDBACK_ENABLED` (su One UI mente).
+- L'**interruttore dell'app** (`hapticsEnabled`) e il **vibratore** zittiscono i due eventi come tutti gli altri.
+
+**Esempio per una tastiera** (`InputMethodService`, senza Compose):
+
+```kotlin
+class MyKeyboardService : InputMethodService() {
+  // Un campo, creato una volta: tiene le reti e chiede al telefono le primitive una volta sola.
+  private val haptics = fluidHapticsFor(
+    context = this,
+    enabled = { prefs.hapticsEnabled },     // l'interruttore: letto a ogni evento
+    strength = { prefs.hapticsStrength },   // 0,5 … 2, di serie 1: letto a ogni evento
+  )
+
+  fun onKeyDown(key: Key) {
+    haptics.play(FluidHapticEvent.KeyTap)        // un colpo per tasto, anche a 40 ms l'uno dall'altro
+  }
+
+  fun onDeleteRepeatStep() {
+    haptics.play(FluidHapticEvent.KeyRepeat)     // ad ogni passo: il motore ne lascia passare uno ogni 50 ms
+  }
+
+  // Nelle impostazioni: il cursore compare solo se il telefono sa regolare la forza.
+  val strengthAdjustable get() = haptics.strengthControl != FluidHapticStrengthControl.Fixed
+}
+```
+
+Il cursore della forza è un `FluidSlider(valueRange = EngineHapticsStrength.Range)`; la persona lo salva dove salva le sue
+impostazioni (con `EngineSettingsStore`, `setHapticsStrength`, se la tastiera usa quello). Con Compose basta
+`FluidTheme(settings = EngineSettings(hapticsStrength = …))`: il tema passa la forza al suo motore. La galleria lo fa provare in
+Controlli › «Aptica senza Compose»: un tasto, dieci tasti a 40 ms, il Cancella tenuto e il cursore.
+
+**Trappole.** *Sintomo:* la tastiera vibra meno di prima su un telefono vecchio. *Causa:* con la forza di serie un telefono senza
+primitive suona la costante di sistema per il tasto (`KeyboardTap`, o l'effetto «tick» di fabbrica senza `View`), non il colpo
+disegnato; è la scelta di non cambiare ciò che un telefono già faceva. *Sintomo:* il cursore non cambia niente. *Causa:* il
+telefono è `Fixed` (né primitive né ampiezza): non si regola, e la pagina di impostazioni dovrebbe dirlo. *Sintomo:* tenendo
+premuto il Cancella la vibrazione si sente più rada di come la tastiera chiama `KeyRepeat`. *Causa:* è il passo di 50 ms.
+
 ## Il porto: `HapticPort`, `AndroidHapticPort`
 
 **Cos'è.** `HapticPort` è «il dito del device» astratto, perché i cancelli si provano **sul computer** con un vibratore
 finto: `hasVibrator`, `supportedPrimitives(ids)`, `vibrate(steps, attention)`, `platform(type)`, `systemHapticsEnabled`,
-`powerSave`. `AndroidHapticPort(context, platformHaptics = null)` è quello vero.
+`powerSave`, e dalla F8.66 `hasAmplitudeControl` e `vibrateOneShot(durationMillis, amplitude, attention)` (due membri con un
+valore di serie — falso —, così una porta scritta prima compila com'è). `AndroidHapticPort(context, platformHaptics = null)` è quello vero.
 
 **Comportamento.**
 
@@ -210,6 +312,8 @@ finto: `hasVibrator`, `supportedPrimitives(ids)`, `vibrate(steps, attention)`, `
   `[attesa, acceso…]` (`Tick` 10 ms, `Click` 20, `DoubleClick` 15+15 a 70, `HeavyClick` 40).
 - La mappa costante → effetto (`predefinedHapticFor`, interna) tiene la **forza relativa** del vocabolario: un `Tap` (tick) più leggero
   di un `Open` (click), un `Reject` e un `Error` a due colpi, un'allerta pesante; un tipo che non conosce suona un click.
+- `hasAmplitudeControl` è `Vibrator.hasAmplitudeControl()`; `vibrateOneShot` è `VibrationEffect.createOneShot(durata, ampiezza)`
+  (ampiezza 1–255) suonato con lo stesso uso «tocco» o «notifica» delle composizioni.
 - Ogni chiamata al vibratore è in `runCatching`: un vibratore che rifiuta non fa mai cadere l'app.
 
 ## Come si compone un evento nuovo
@@ -217,9 +321,10 @@ finto: `hasVibrator`, `supportedPrimitives(ids)`, `vibrate(steps, attention)`, `
 Il vocabolario è un `enum`: un evento nuovo si **aggiunge all'engine**, non all'app. I passi, e cosa ti ferma se ne salti uno:
 
 1. **`FluidHapticEvent`**: aggiungi la voce **in coda** (gli ordinali di chi c'era già non si spostano). `continuous = true`
-   se è un tick che si ripete. *Attenzione:* `FluidHapticsTest` fissa che gli **ultimi tre** siano `PressDown`,
-   `PressRelease`, `PressClick` e che `DragTick` sia il quartultimo: aggiungere in coda **rompe quelle due asserzioni**, e
-   vanno aggiornate di proposito (sono lì come allarme).
+   se è un tick che si ripete. *Attenzione:* `FluidHapticsTest` fissa che i tre colpi del tasto che cresce (`PressDown`,
+   `PressRelease`, `PressClick`) stiano subito prima degli **ultimi due** (`KeyTap`, `KeyRepeat`, F8.66) e che `DragTick` sia
+   il sestultimo, e `FluidKeyHapticsTest` fissa gli ultimi due: aggiungere in coda **rompe quelle asserzioni**, e vanno aggiornate
+   di proposito (sono lì come allarme).
 2. **`FluidHapticPatterns.composition`**: il `when` è esaustivo, quindi il compilatore non ti lascia dimenticarlo. Primitive
    solo da `HapticPrimitive` (1…8), scale in 0..1, ritardi in ms. **Budget:** pattern ≤ 400 ms; se è un controllo ≤ 120 ms
    (`durationMillis` somma ritardi e durate nominali). Per il «tonfo» (`THUD`) solo se è un errore o un'allerta.
@@ -291,11 +396,16 @@ servizio, un'attività a viste. Una tastiera che chiamava `View.performHapticFee
 non aveva nessuna delle reti; adesso dice un evento del vocabolario e il resto è dell'engine.
 
 ```kotlin
-fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }): FluidHaptics
+fun fluidHapticsFor(
+  context: Context,
+  enabled: () -> Boolean = { true },
+  strength: () -> Float = { EngineHapticsStrength.Default },   // F8.66: la forza, letta a ogni evento
+): FluidHaptics
 
 // Un campo del servizio o della vista, MAI uno per evento:
-private val haptics = fluidHapticsFor(context) { prefs.hapticsEnabled }
+private val haptics = fluidHapticsFor(context, enabled = { prefs.hapticsEnabled }, strength = { prefs.hapticsStrength })
 button.setOnClickListener { haptics.play(FluidHapticEvent.Tap) }
+keyView.setOnTouchListener { _, e -> if (e.actionMasked == ACTION_DOWN) haptics.play(FluidHapticEvent.KeyTap); false }
 ```
 
 **Comportamento.** **Creala una volta**: tiene lo stato delle reti (i 70 ms, i 40 ms, il tetto della grana) e chiede al
@@ -316,7 +426,9 @@ resta, i dettagli no).
 |---|---|---|
 | nessun vibratore (`hasVibrator` falso) | `Off` | **niente**, mai: né eventi né grana (`FluidHapticsTest`: «senza vibratore il motore è spento») |
 | interruttore dell'app spento (`hapticsEnabled = false`) | quello del device | niente, **compresi i tre colpi** del tasto |
-| risparmio energetico | quello del device | spariscono i **continui** e la **grana**; i controlli e i tre colpi restano |
+| risparmio energetico | quello del device | spariscono i **continui** (`KeyRepeat` compreso) e la **grana**; i controlli, i tre colpi e **`KeyTap`** restano |
+| telefono senza primitive, con `hasAmplitudeControl` (F8.66) | `Platform` | la costante per tutto; i **tasti**, con la forza diversa da 1, un colpo breve d'ampiezza regolata (`strengthControl = Amplitude`) |
+| telefono senza primitive né ampiezza (F8.66) | `Platform` | la costante, a forza fissa: la forza non cambia niente (`strengthControl = Fixed`) |
 | device con primitive complete | `Composition` | composizioni; solo i tre colpi del tasto vanno alla costante |
 | device con alcune primitive | `Platform` | per evento: composizione se le ha tutte, costante di piattaforma altrimenti |
 | Android < 11 | `Platform` | costanti di Compose (degradano da sole) o, con `fluidHapticsFor`, effetti di fabbrica |
@@ -445,11 +557,15 @@ proprio) e in `FluidPressTest`; un trascinamento «piano non vibra, veloce sì»
 | `FluidHapticPatterns.CoalesceWindowMillis` | 70 ms | la finestra della rete dei controlli |
 | `FluidHapticsImpl.CONTINUOUS_MIN_GAP_MILLIS` | 40 ms | pavimento dei tick continui |
 | `FluidHapticsImpl.GRAIN_MIN_GAP_MILLIS` | 8 ms | tetto della grana `Fluid` |
+| `FluidHapticsImpl.KEY_REPEAT_MIN_GAP_MILLIS` | 50 ms | il passo della ripetizione del Cancella (`KeyRepeat`), F8.66 |
+| `FluidHapticsImpl.KEY_ONE_SHOT_MILLIS` | 12 ms | la durata del colpo d'ampiezza regolata dei tasti, dove non ci sono primitive (da tarare in mano) |
+| `EngineHapticsStrength.Min` / `Default` / `Max` | 0,5 / 1 / 2 | i limiti della forza (`EngineSettings.hapticsStrength`), F8.66; `coerce` li impone |
 | `FluidHapticDetents.DETENT_MIN_GAP_MILLIS` | 55 ms | pavimento fra due tacche di un gesto (interna) |
 | `FluidHapticGrainConfig.Default` | vedi la tabella della grana | di serie `style = LibrePods`, 350 px² |
 | `FluidHapticTrace.DefaultCapacity` / `DefaultRows` | 240 / 20 | |
 | `FluidHapticTraceGrainRunGapMillis` | 150 ms | due granelli più lontani non sono la stessa fila |
 | `FluidHapticPatterns.controlEvents`, `coalescible`, `platformOnly`, `primitivesUsed` | insiemi | appartenenze |
+| `FluidHapticPatterns.keyEvents`, `keyAmplitude(event, strength)` | `{KeyTap, KeyRepeat}`, 1–255 | i due eventi della digitazione e l'ampiezza del loro colpo d'ampiezza regolata (F8.66) |
 | `HapticPrimitive.CLICK … LOW_TICK` | 1…8 | gli stessi valori di Android (API 30+), tenuti come costanti proprie perché i pattern si provano sul computer, dove `VibrationEffect` non esiste |
 
 ## Cosa è verificato dai test
@@ -475,6 +591,14 @@ proprio) e in `FluidPressTest`; un trascinamento «piano non vibra, veloce sì»
 - `FluidButtonDragTest` / `FluidButtonGripTest` (sample): un tap suona esattamente `PressDown`, `PressRelease`, `PressClick`;
   `haptic = null` non suona niente; un altro evento sostituisce il click e tiene contatto e rilascio; trascinato piano non
   vibra, veloce sì.
+- `FluidKeyHapticsTest` (JVM, F8.66, 28): dieci tasti a 40 ms suonano dieci volte (e dieci `Tap` solo cinque); nessun pavimento a 15 ms;
+  il tasto non si fonde e non arma la rete; la ripetizione al più ogni 50 ms (49 no, 50 sì), col passo suo; il risparmio energetico toglie
+  la ripetizione e non il tasto; interruttore, vibratore e uso «tocco» come per gli altri; la forza di serie non cambia nessuna
+  composizione; la forza arriva a ogni colpo (ritardi intatti, sempre in 0–1) e si rilegge a ogni evento; le allerte non si attenuano;
+  un valore matto si riporta nei limiti; la grana `Fluid` la segue e quella di LibrePods no; i tre colpi del tasto che cresce restano
+  costanti; senza primitive né ampiezza la forza è fissa; con l'ampiezza i tasti suonano un colpo regolato (e a forza 1 la costante);
+  se il colpo regolato non parte resta la costante; i due eventi in coda al vocabolario; il registro stima il tasto sempre suonato e
+  la ripetizione col suo passo.
 - **Non verificato da nessun test:** quanto *sembrano* i pattern in mano (si tarano sul telefono con «Prova i feedback»),
   e il comportamento di un vibratore reale che tronca un'altra vibrazione.
 
@@ -488,6 +612,9 @@ proprio) e in `FluidPressTest`; un trascinamento «piano non vibra, veloce sì»
 | `FluidHapticGrain.kt` | `FluidHapticGrainStyle`, `FluidHapticGrainConfig`, `LocalFluidHapticGrainConfig`, l'algoritmo (interno) |
 | `FluidHapticDetents.kt` | le tacche dei gesti continui, 55 ms (interno; le usano `FluidSlider` e `FluidScrubber`) |
 | `FluidHapticTrace.kt` | `FluidHapticTrace`, `TracingFluidHaptics`, `ProvideFluidHapticTrace`, `fluidHapticTraceRows` |
+
+`EngineSettings.hapticsStrength` e `EngineHapticsStrength` stanno in `engine-foundation` (`EngineSettings.kt`); la persistenza
+(`setHapticsStrength`, chiave `haptics_strength`, scritta solo se diversa da 1) in `engine-storage`.
 
 Chi guida la grana e i tre colpi è `fluid/FluidPress.kt` + `fluid/FluidButtonGesture.kt` (vedi [movimento.md](movimento.md));
 la galleria per giudicarli è `sample/.../HapticLab.kt` e la sezione «Da provare».

@@ -150,7 +150,63 @@ data class FluidPagesPresetStrings(
   },
   /** R6 · «Condividi» del menu della selezione (quello di «Leggi testo»): il testo scelto alle altre app. */
   val share: String = "Condividi",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidPagesPresetStrings = FluidPagesPresetStrings(
+      counter = { current, count -> "$current of $count" },
+      page = { current, count -> "Page $current of $count" },
+      thumbnails = "Page thumbnails",
+      empty = "No pages",
+      loading = "Loading page",
+      error = "Couldn’t show the page",
+      retry = "Retry",
+      zoomIn = "Zoom in",
+      zoomOut = "Zoom out",
+      zoom = { "Zoom $it%" },
+      find = "Find",
+      searchError = "Couldn’t search the document",
+      present = "Present",
+      endPresentation = "End presentation",
+      more = "More",
+      goToPage = "Go to page…",
+      goToSlide = "Go to slide…",
+      pageNumber = "Page number",
+      slideNumber = "Slide number",
+      range = { "From 1 to $it" },
+      go = "Go",
+      cancel = "Cancel",
+      pageThumbnails = "Thumbnails",
+      speakerNotes = "Speaker notes",
+      slideNotes = { current, count -> "Slide $current of $count" },
+      noNotes = "No notes for this slide",
+      fitWidth = "Fit to width",
+      scrubber = "Scroll the document",
+      resume = FluidViewerResumeStrings.english(),
+      passwordTitle = "Protected document",
+      passwordMessage = "This document is protected by a password.",
+      passwordMessageFor = { "“$it” is protected by a password." },
+      password = "Password",
+      unlock = "Open",
+      passwordWrong = "Wrong password. Try again.",
+      passwordFailed = "Couldn’t open it.",
+      outline = "Contents",
+      outlineEntry = { title, page -> "$title, page $page" },
+      outlineUntitled = "Untitled",
+      linkToPage = { "Go to page $it" },
+      linkExternal = { "Link: $it" },
+      copy = "Copy",
+      selectAll = "Select all",
+      selectionStart = "Start of selection",
+      selectionEnd = "End of selection",
+      copyPageText = "Copy page text",
+      copyText = "Copy text",
+      copyTextNone = "This document has no text to copy.",
+      copyTextTruncated = { page, count -> "The text is too long: copied up to page $page of $count." },
+      share = "Share",
+    )
+  }
+}
 
 /**
  * A continuous vertical reader for the [FluidFileViewer] renderer slot. A pinch changes the width of the
@@ -163,7 +219,7 @@ fun FluidPagesPreset(
   content: FluidViewerContent.Pages,
   chromeVisible: Boolean,
   modifier: Modifier = Modifier,
-  strings: FluidPagesPresetStrings = FluidPagesPresetStrings(),
+  strings: FluidPagesPresetStrings = LocalFluidLabels.current.viewer.pages,
 ) {
   val source = content.source
   val entrance = awaitViewerEntrance()

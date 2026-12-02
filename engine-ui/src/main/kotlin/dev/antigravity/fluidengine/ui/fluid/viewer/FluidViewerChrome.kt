@@ -29,6 +29,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareActions
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.fluid.share.rememberFluidNoOtherAppNotice
 import androidx.compose.ui.platform.LocalView
@@ -104,7 +105,54 @@ data class FluidViewerStrings(
   val openInDefaultApp: String = "Apri nell'app predefinita",
   /** F8.30 · L'avviso di [openInDefaultApp] quando nessun'altra app apre il file (questa app non si riapre mai). */
   val noOtherApp: String = "Nessun'altra app apre questo file",
-)
+  /**
+   * F8.49 (E-34) · La voce con cui un'app porta alla cartella del file (la mette in `FluidViewerFileCommands.more`): la
+   * parola c'è qui perché l'app non la riscriva, l'engine non la disegna da sé.
+   */
+  val showInFolder: String = "Mostra nella cartella",
+  /** F8.52 · Il nome nella coda di stampa di un documento senza titolo («documento.pdf»). */
+  val printFallbackName: String = "documento",
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidViewerStrings = FluidViewerStrings(
+      counter = { current, count -> "$current of $count" },
+      info = "Info",
+      done = "Done",
+      empty = "No files",
+      showControls = "Show controls",
+      hideControls = "Hide controls",
+      close = "Close",
+      copy = "Copy value",
+      file = "File",
+      name = "Name",
+      type = "Kind",
+      size = "Size",
+      openWith = "Open with…",
+      share = "Share",
+      actionFailed = "Couldn’t complete the action",
+      pages = { if (it == 1) "1 page" else "$it pages" },
+      lines = { if (it == 1) "1 line" else "$it lines" },
+      location = "Location",
+      coordinates = "Coordinates",
+      openMap = "Open in Maps",
+      chapters = "Chapters",
+      more = "More",
+      sheets = { if (it == 1) "1 sheet" else "$it sheets" },
+      copyFile = "Copy",
+      print = "Print",
+      rename = "Rename",
+      move = "Move",
+      duplicate = "Duplicate",
+      delete = "Delete",
+      fileMenu = "Show file actions",
+      openInDefaultApp = "Open in Default App",
+      noOtherApp = "No other app opens this file",
+      showInFolder = "Show in Folder",
+      printFallbackName = "document",
+    )
+  }
+}
 
 internal class ViewerTool(
   val id: String, val icon: ImageVector, val label: String,
@@ -235,6 +283,11 @@ internal fun BoxScope.ViewerChrome(
   // rotazione, il tema). Si salva solo l'«aperto»: l'oggetto da condividere torna da sé dalle azioni del file.
   var sharing by rememberSaveable(index) { mutableStateOf(false) }
   val engineShare = fileActions?.shareItem.takeIf { sheet != null && count > 0 }
+  // F8.49 (E-35): lo stesso tasto quando l'indirizzo si dà solo al tocco (`shareItemAtTap`). L'oggetto si chiede una volta,
+  // al tocco, e si salva finché il foglio è aperto: dopo una ricreazione torna da qui, senza chiederlo (e concedere) di
+  // nuovo.
+  val askShare = fileActions?.shareItemAtTap.takeIf { sheet != null && count > 0 && engineShare == null }
+  var asked by rememberSaveable(index, stateSaver = FluidShareItem.Saver) { mutableStateOf<FluidShareItem?>(null) }
   val declarationBase = buildFluidToolbar(onBack) {
     var menu: List<ViewerFileEntry>? = null
     // L'azione del tasto in alto a destra nel foglio: il «Condividi» della barra dell'app se c'è (R5), poi il foglio di
@@ -370,6 +423,8 @@ internal fun BoxScope.ViewerChrome(
       val shareClick: (() -> Unit)? = when {
         appShare != null -> appShare
         engineShare != null -> ({ sharing = true })
+        // Un file che non esce lancia, e la barra lo dice (`runFileAction`).
+        askShare != null -> ({ asked = checkNotNull(askShare()) { "Il file non si può condividere" } })
         fileActions?.share != null -> fileActions.share
         else -> info?.actions?.firstOrNull { it.label == strings.share }?.onClick
       }
@@ -433,7 +488,7 @@ internal fun BoxScope.ViewerChrome(
     }
     // F8.27: il foglio di condivisione del tasto in alto a destra, con «Apri nell'app predefinita». M1 (28/11): sale dal
     // basso come ogni foglio; il tasto resta al suo posto.
-    if (engineShare != null) {
+    if (engineShare != null || askShare != null) {
       val context = LocalContext.current
       // F8.30b: senza un'altra app l'avviso è la notifica di vetro dell'engine (il Toast solo senza la sua notifica).
       val notice = rememberFluidNoOtherAppNotice(strings.noOtherApp)
@@ -442,9 +497,14 @@ internal fun BoxScope.ViewerChrome(
           onNoOtherApp = { item -> notice(item.fileName ?: item.title) })
       }
       FluidShareSheet(
-        item = engineShare.takeIf { sharing },
-        onDismissRequest = { sharing = false },
+        item = if (engineShare != null) engineShare.takeIf { sharing } else asked,
+        onDismissRequest = {
+          sharing = false
+          asked = null
+        },
         actions = listOf(openDefault),
+        // F8.49: il foglio parla la lingua del visore.
+        labels = LocalFluidLabels.current.viewer.share,
       )
     }
     if (actionFailed && visible) Text(strings.actionFailed,

@@ -42,7 +42,25 @@ android {
     unitTests {
       // Il provider, il PackageManager con le firme finte e la cache locale si provano in Robolectric.
       includeAndroidResources = true
+      // F8.55 · BouncyCastleR8Test passa la crittografia da R8 con le regole del modulo: R8 e' quello del plugin
+      // Android di questo build (dentro il jar `builder`), le regole quelle che arrivano alle app.
+      all { test ->
+        test.systemProperty 'fluid.r8.jar', r8JarOfThisBuild()
+        test.systemProperty 'fluid.account.rules', file('consumer-rules.pro').path
+        test.inputs.file('consumer-rules.pro')
+      }
     }
+  }
+}
+
+// F8.55 · Il jar che contiene R8 nel plugin Android di questo build; vuoto se non si trova (un'app ospite non esegue
+// le prove dell'engine, e la sua configurazione non deve cadere per questo).
+def r8JarOfThisBuild() {
+  try {
+    def r8 = Class.forName('com.android.tools.r8.R8', false, buildscript.classLoader)
+    return new File(r8.protectionDomain.codeSource.location.toURI()).path
+  } catch (Throwable ignored) {
+    return ''
   }
 }
 

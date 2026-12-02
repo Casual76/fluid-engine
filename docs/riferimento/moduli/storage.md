@@ -106,7 +106,8 @@ scope.launch { store.setThemeMode(ThemeMode.DARK) }
 
 **Non usarlo quando.** L'app ha gia' un modello di impostazioni (le si mappa, non si duplicano); oppure serve salvare qualcosa che non e' d'aspetto.
 
-**Versione.** Dalla 1.0; `hapticsEnabled`/`setHapticsEnabled` dalla 1.19.0.
+**Versione.** Dalla 1.0; `hapticsEnabled`/`setHapticsEnabled` dalla 1.19.0; `hapticsStrength`/`setHapticsStrength` dalla F8.66 (K-04: la forza
+dell'aptica, chiave `haptics_strength`, **scritta solo se diversa da 1** e riportata nei limiti di `EngineHapticsStrength` anche in lettura).
 
 ## `EngineConfigCache` e `CachedManifest`
 

@@ -5,17 +5,7 @@ import java.io.StringReader
 import java.util.Locale
 
 /** Come è scritto un CSV: il separatore e le virgolette (RFC 4180: le doppie, raddoppiate dentro un campo). */
-internal data class CsvDialect(val delimiter: Char, val quote: Char = '"') {
-  /** Per le persone: «; (punto e virgola)». */
-  val label: String
-    get() = when (delimiter) {
-      ',' -> ", (virgola)"
-      ';' -> "; (punto e virgola)"
-      '\t' -> "tabulazione"
-      '|' -> "| (barra verticale)"
-      else -> "«$delimiter»"
-    }
-}
+internal data class CsvDialect(val delimiter: Char, val quote: Char = '"')
 
 /**
  * F6C.13 · Il lettore CSV e TSV, RFC 4180, in Kotlin puro: riconosce il separatore (`,` `;` tab `|`), le virgolette

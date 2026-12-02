@@ -40,6 +40,8 @@ android {
 
   testOptions {
     unitTests {
+      // F8.49: il menu del file si prova anche toccandolo, col visore vero (Robolectric e ui-test).
+      includeAndroidResources = true
       // Come engine-ui: i test sono logica pura, ma i tipi della piattaforma (Uri, Looper) compaiono nelle firme.
       returnDefaultValues = true
       // Il test dell'adattatore controlla di girare sulla versione di Media3 dichiarata qui.
@@ -68,6 +70,11 @@ dependencies {
   testImplementation "androidx.media3:media3-common:${media3Test}"
   // F6C.17: le miniature si disegnano con android.graphics, che sulla JVM c'e' solo con Robolectric (grafica nativa).
   testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  // F8.49: le prove col visore vero (il menu del file, il foglio di condivisione), come in engine-viewer-data.
+  testImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  testImplementation 'androidx.compose.ui:ui-test-junit4'
+  debugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
+  debugImplementation 'androidx.compose.ui:ui-test-manifest'
 
   // Solo per :engine-viewer:connectedDebugAndroidTest, mai in un'app: il player vero alla versione dei test.
   androidTestImplementation 'androidx.test:runner:1.7.0'

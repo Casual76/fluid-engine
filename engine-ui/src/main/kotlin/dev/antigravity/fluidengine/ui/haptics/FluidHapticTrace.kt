@@ -251,11 +251,18 @@ internal class FluidHapticTraceGate {
   private var lastDiscreteAt = Long.MIN_VALUE / 2
   private var lastContinuousAt = Long.MIN_VALUE / 2
   private var lastGrainAt = Long.MIN_VALUE / 2
+  private var lastKeyRepeatAt = Long.MIN_VALUE / 2
 
   fun event(event: FluidHapticEvent, now: Long): FluidHapticTraceOutcome {
     // I tre colpi di un tasto che cresce vanno dritti alla costante di sistema, senza rete.
     if (event in FluidHapticPatterns.platformOnly) return FluidHapticTraceOutcome.Played
     if (event.continuous) {
+      // Il passo della ripetizione del Cancella (F8.66) e' suo: 50 ms, e non sposta quello dei tick.
+      if (event == FluidHapticEvent.KeyRepeat) {
+        if (now - lastKeyRepeatAt < FluidHapticsImpl.KEY_REPEAT_MIN_GAP_MILLIS) return FluidHapticTraceOutcome.Dropped
+        lastKeyRepeatAt = now
+        return FluidHapticTraceOutcome.Played
+      }
       if (now - lastContinuousAt < FluidHapticsImpl.CONTINUOUS_MIN_GAP_MILLIS) return FluidHapticTraceOutcome.Dropped
       lastContinuousAt = now
       return FluidHapticTraceOutcome.Played
@@ -288,6 +295,8 @@ class TracingFluidHaptics internal constructor(
 ) : FluidHaptics {
 
   override val engine: FluidHapticEngine get() = delegate.engine
+
+  override val strengthControl: FluidHapticStrengthControl get() = delegate.strengthControl
 
   override fun play(event: FluidHapticEvent) {
     trace.recordEvent(event)

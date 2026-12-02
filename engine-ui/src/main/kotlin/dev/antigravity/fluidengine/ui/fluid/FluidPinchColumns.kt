@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,6 +138,30 @@ private fun Float.pinchPow(e: Float): Float = Math.pow(this.toDouble(), e.toDoub
 internal class PinchRowPlace(val top: Float, val left: Float, val width: Float, val height: Float)
 
 /**
+ * **Una fila di una griglia col pizzico** ([fluidPinchRows]), riconosciuta dalla chiave di un item della lista della
+ * pagina con [fluidPinchRowOf] (F8.56, richiesta E-39 di Pampa Archive): quante colonne ha e che fila è, da 0.
+ */
+@Immutable
+data class FluidPinchRow(val columns: Int, val row: Int) {
+  /** Il posto, nella lista data a [fluidPinchRows], del primo elemento della fila. */
+  val firstIndex: Int get() = row * columns
+}
+
+/**
+ * La fila di [fluidPinchRows] che ha la chiave [key] di un item della lista (`LazyListItemInfo.key`); null per gli altri
+ * item della pagina (il titolo, il campo, «Caricamento», le righe dell'app). La chiave in sé è un dettaglio dell'engine e
+ * può cambiare: si legge solo di qui (F8.56, E-39). Per tenere il punto della lista, per la bolla dello scorrimento
+ * rapido e per ogni cosa che dalla lista vuole risalire agli elementi:
+ *
+ * ```
+ * val inCima = listState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { fluidPinchRowOf(it.key) }
+ * val primo = inCima?.let { foto.getOrNull(it.firstIndex) }
+ * ```
+ */
+fun fluidPinchRowOf(key: Any?): FluidPinchRow? =
+  FluidPinchColumnsState.parseRowKey(key)?.let { (columns, row) -> FluidPinchRow(columns, row) }
+
+/**
  * Lo stato del pizzico di una pagina ([fluidPinchColumns], F8.43, richiesta E-22 di Pampa Archive): la densità di adesso
  * ([density], un indice nelle colonne) e la scala sotto le dita ([pinchScale]). Salvabile: dopo una rotazione la pagina
  * torna alla stessa densità (il punto della lista lo salva la sua `LazyListState`).
@@ -174,8 +199,8 @@ class FluidPinchColumnsState(initialDensity: Int = FluidPreviewGridDefaults.Init
       if (!text.startsWith(RowKeyPrefix)) return null
       val parts = text.removePrefix(RowKeyPrefix).split(':')
       if (parts.size != 2) return null
-      val columns = parts[0].toIntOrNull() ?: return null
-      val row = parts[1].toIntOrNull() ?: return null
+      val columns = parts[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
+      val row = parts[1].toIntOrNull()?.takeIf { it >= 0 } ?: return null
       return columns to row
     }
 
@@ -303,7 +328,8 @@ fun Modifier.fluidPinchColumns(
 /**
  * **Le file di una griglia col pizzico** dentro una `FluidScreen` (F8.43, E-22), con [fluidPinchColumns] sulla pagina:
  * gli [items] a `columns[state.density]` per fila, uno spazio di [spacing] fra le celle, ogni fila un item della lista
- * della pagina (pigra come le altre). Per lo stesso spazio fra le file, la pagina usa `itemSpacing = spacing`.
+ * della pagina (pigra come le altre). Per lo stesso spazio fra le file, la pagina usa `itemSpacing = spacing`. Un item
+ * della lista si riconosce come fila di qui con [fluidPinchRowOf] (F8.56).
  *
  * Ogni cella è una scatola larga una colonna, alta quanto il suo contenuto ([cell]): per una miniatura quadrata,
  * `Modifier.fillMaxWidth().aspectRatio(1f)`; per una tessera dei file, `FluidFileTile(item, Modifier.fillMaxWidth())`.

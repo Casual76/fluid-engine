@@ -1083,6 +1083,7 @@ fun FluidPromptAlert(
   trim: Boolean = true,
   selectAll: Boolean = true,
   singleLine: Boolean = true,
+  initialSelection: TextRange? = null,
 )
 ```
 
@@ -1112,7 +1113,10 @@ if (overlay == DemoOverlay.Calibrate) {
   conferma quello ritagliato, «  » sarebbe valido e confermerebbe una stringa vuota.
 - **L'invio conferma**, solo se la validazione lo permette (`ImeAction.Done`; `Go` o `Send` se lo dai a `keyboardOptions`).
 - **Si apre pronto a scrivere**: il campo prende il fuoco da solo (con `runCatching`: una finestra non pronta non fa cadere
-  l'app) e con `selectAll` il testo iniziale è tutto selezionato (rinominare è sostituire).
+  l'app) e con `selectAll` il testo iniziale è tutto selezionato.
+- **Rinomina senza l’estensione** (F8.46): per `"Vacanze.zip"` passa `initialSelection = TextRange(0, 7)` e
+  scrivere «Mare» dà `"Mare.zip"`. La selezione esplicita prevale su `selectAll`. Un intervallo vuoto posiziona il
+  cursore e quello già salvato si ripristina insieme al testo.
 - `onConfirm` riceve il testo già ritagliato e **non chiude** l'avviso.
 - Sta nell'host come ogni `FluidAlert`, e sale sopra la tastiera.
 

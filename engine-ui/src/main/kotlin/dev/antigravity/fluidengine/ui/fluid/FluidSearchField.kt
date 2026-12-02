@@ -118,7 +118,9 @@ object FluidSearchFieldDefaults {
 
 /**
  * Le parole del campo, tutte insieme: un'app in un'altra lingua ne passa una e non cinque parametri.
- * Il default e' l'italiano dell'engine ("Chiudi", "Indietro", ...).
+ * Il default e' l'italiano dell'engine ("Chiudi", "Indietro", ...). F8.52: di serie i campi e le barre le leggono da
+ * `FluidLabels.search` (`LocalFluidLabels`), quindi con `FluidLabels.english()` alla radice sono in inglese senza
+ * scrivere niente; chi passa le sue `labels` vince.
  *
  * @property counterSpoken cosa legge TalkBack al posto di «3/12»: «3 di 12». Riceve il numero della
  *   corrente da 1 e il totale.
@@ -152,7 +154,30 @@ data class FluidSearchLabels(
   val tokenRemove: String = "Togli",
   val tokenSelected: String = "scelto: cancella di nuovo per toglierlo",
   val tokensGathered: (count: Int) -> String = { "altri $it" },
-)
+) {
+  companion object {
+    /** F8.52 · Le stesse parole in inglese: le porta `FluidLabels.english().search`. */
+    fun english(): FluidSearchLabels = FluidSearchLabels(
+      search = "Search",
+      clear = "Clear",
+      close = "Close search",
+      previous = "Previous result",
+      next = "Next result",
+      noResults = "No results",
+      counterSpoken = { current, total -> "$current of $total" },
+      send = "Send",
+      message = "Message",
+      note = "Note",
+      assistant = "Ask the assistant",
+      findInPage = "Find on Page",
+      dictate = "Dictation",
+      stop = "Stop",
+      tokenRemove = "Remove",
+      tokenSelected = "selected: delete again to remove it",
+      tokensGathered = { "$it more" },
+    )
+  }
+}
 
 /**
  * La navigazione fra i risultati di una ricerca dentro la pagina: «3/12» e i due tasti che vanno
@@ -251,7 +276,7 @@ fun FluidSearchField(
   modifier: Modifier = Modifier,
   backdrop: GlassBackdropState = currentCanvasBackdrop() ?: currentGlassBackdrop(),
   placeholder: String? = null,
-  labels: FluidSearchLabels = FluidSearchLabels(),
+  labels: FluidSearchLabels = LocalFluidLabels.current.search,
   onSearch: (() -> Unit)? = null,
   expanded: Boolean = true,
   onExpandedChange: ((Boolean) -> Unit)? = null,

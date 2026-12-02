@@ -42,7 +42,33 @@ data class FluidLiveTextStrings(
   val lines: (Int) -> String = { n -> if (n == 1) "1 riga" else "$n righe" },
   val copyLine: String = "Copia la riga",
   val selection: (String) -> String = { text -> "Selezionato: $text" },
-)
+) {
+  companion object {
+    /**
+     * F8.49 (E-34) · Le stesse parole in inglese, da dare all'avvio:
+     * `FluidLiveText.strings = FluidLiveTextStrings.english()`. Il modello che legge resta quello italiano
+     * (`tessdata_fast ita`): cambiare le parole non cambia la lingua che si riconosce.
+     */
+    fun english(): FluidLiveTextStrings = FluidLiveTextStrings(
+      liveText = "Live Text",
+      on = "on",
+      off = "off",
+      copy = "Copy",
+      copyAll = "Copy All",
+      selectAll = "Select All",
+      share = "Share",
+      showText = "Text",
+      sheetTitle = "Text Found",
+      search = "Search in text",
+      noMatches = "No results",
+      copied = "Copied",
+      analyzing = "Reading text…",
+      lines = { n -> if (n == 1) "1 line" else "$n lines" },
+      copyLine = "Copy line",
+      selection = { text -> "Selected: $text" },
+    )
+  }
+}
 
 /**
  * «Leggi testo» nei visori: la configurazione del modulo. Con `engine-viewer-ocr` fra le dipendenze le foto, le

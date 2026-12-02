@@ -290,14 +290,16 @@ class F9p17AriaViewerUiTest {
     assertTrue("e quello dopo ancora le rimostra", bars())
   }
 
-  @Test fun `sfogliando verso un altro file Aria si rimpicciolisce`() {
+  @Test fun `sfogliando verso un altro file Aria resta aperta`() {
+    // F9.16d, seguito (scelta di Alessio del 1° dicembre): scorrere il file, e sfogliarlo verso un altro, non chiude
+    // Aria. Si chiude toccando fuori o con l'indietro. In F9.17 lo sfoglio la rimpiccioliva.
     mount(sheet = false)
     call()
     compose.onNodeWithTag("schermo").performTouchInput {
       swipe(Offset(width * 0.8f, height * 0.36f), Offset(width * 0.2f, height * 0.36f), durationMillis = 200)
     }
     advance(1200)
-    assertFalse(aria.isOpen)
+    assertTrue("sfogliando Aria resta aperta", aria.isOpen)
     assertTrue("le barre restano", bars())
   }
 

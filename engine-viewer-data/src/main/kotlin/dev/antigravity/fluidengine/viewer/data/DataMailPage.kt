@@ -74,8 +74,6 @@ import kotlinx.coroutines.withContext
 import java.io.Closeable
 import java.io.File
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import java.util.UUID
 
 /**
@@ -99,13 +97,14 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
 
   /** Apre l'allegato [part] col risolutore: il suo preset, o lo sconosciuto con «Apri con…» se l'app lo dà. */
   suspend fun open(part: MimePart, index: Int): FluidViewerDocument = withContext(Dispatchers.IO) {
-    val name = attachmentName(part, index)
+    val words = DataWords.of(settings, request.context.resources.configuration.locales[0])
+    val name = attachmentName(part, index, words)
     val dir = File(request.context.cacheDir, "fluid-viewer-data").apply { mkdirs() }
     // R5 (`review/R5/w2/sol.md` W2-S2): il file porta il nome dell'allegato, in una cartella sua. È lui che parte con
     // «Condividi» (il foglio di condivisione lo copia nella sua cartella quando si apre, e la copia resta anche dopo che
     // l'anteprima si chiude): prima il nome era quello della copia in cache, «allegato-123-riepilogo_spese__.csv».
     val folder = File(dir, "allegato-" + UUID.randomUUID().toString().take(12)).apply { mkdirs() }
-    val file = File(folder, dataPreviewFileName(name))
+    val file = File(folder, dataPreviewFileName(name, words.strings.page.fallbackFileName))
     file.writeBytes(part.body)
     val openFile = settings.openFile
     val openWith: (() -> Unit)? = if (openFile == null) null else ({
@@ -149,11 +148,11 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
   }
 
   companion object {
-    fun attachmentName(part: MimePart, index: Int): String = part.filename ?: when {
-      part.type == "message/rfc822" -> "messaggio-${index + 1}.eml"
-      part.type == "text/calendar" -> "invito-${index + 1}.ics"
-      part.type == "text/vcard" || part.type == "text/x-vcard" -> "contatto-${index + 1}.vcf"
-      else -> "allegato-${index + 1}"
+    fun attachmentName(part: MimePart, index: Int, words: DataWords = DataWords.Italian): String = part.filename ?: when {
+      part.type == "message/rfc822" -> words.strings.page.messageName(index + 1)
+      part.type == "text/calendar" -> words.strings.page.inviteName(index + 1)
+      part.type == "text/vcard" || part.type == "text/x-vcard" -> words.strings.page.contactName(index + 1)
+      else -> words.strings.page.attachmentName(index + 1)
     }
   }
 }
@@ -167,6 +166,7 @@ internal class DataMailModel(val name: String, val mail: DataMail, private val r
 @Composable
 internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, settings: FluidDataSettings) {
   val strings = settings.strings
+  val words = rememberDataWords(settings)
   val mail = model.mail
   var nested by remember { mutableStateOf<FluidViewerDocument?>(null) }
   // R5 (`review/R5/w2/sol.md` W2-S3, `opus.md` 5): quale allegato è aperto, salvato. Il documento non sopravvive alla
@@ -264,14 +264,14 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
               }
             }
             mail.date?.withZoneSameInstant(zone)?.let {
-              Text(it.format(DateTimeFormatter.ofPattern("d MMM yyyy\nHH:mm", Locale.ITALIAN)), style = MaterialTheme.typography.labelMedium,
+              Text("${words.mediumDate(it)}\n${words.time(it)}", style = MaterialTheme.typography.labelMedium,
                 color = scheme.onSurfaceVariant)
             }
           }
           if (mail.to.isNotEmpty()) MailLine(strings.to, mail.to.joinToString(", ") { it.display })
           if (mail.cc.isNotEmpty()) MailLine(strings.cc, mail.cc.joinToString(", ") { it.display })
           mail.date?.withZoneSameInstant(zone)?.let {
-            MailLine(strings.date, it.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ITALIAN)))
+            MailLine(strings.date, words.fullDateTime(it))
           }
           if (allHeaders) MailHeaders(mail.headers)
           if (model.remote > 0 && !remoteAllowed) {
@@ -305,8 +305,8 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
       }
       if (mail.attachments.isNotEmpty()) item(key = "attachments") {
         Column(Modifier.fillMaxWidth().padding(horizontal = FluidScreenDefaults.HorizontalPadding, vertical = 12.dp)) {
-          DataSectionTitle(strings.attachments)
-          MailAttachments(mail, openAttachment)
+          DataSectionTitle(strings.attachments, locale = words.locale)
+          MailAttachments(mail, words, openAttachment)
         }
       }
     }
@@ -323,7 +323,7 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
       )
       Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = FluidScreenDefaults.HorizontalPadding)) {
-        MailAttachments(mail) { part, i ->
+        MailAttachments(mail, words) { part, i ->
           attachmentsOpen = false
           openAttachment(part, i)
         }
@@ -334,13 +334,13 @@ internal fun DataMailPage(scope: FluidViewerCustomScope, model: DataMailModel, s
 
 /** Gli allegati come righe di un gruppo: il nome, la misura e il tipo, l'icona del tipo; un tocco apre l'allegato. */
 @Composable
-private fun MailAttachments(mail: DataMail, onOpen: (MimePart, Int) -> Unit) {
+private fun MailAttachments(mail: DataMail, words: DataWords, onOpen: (MimePart, Int) -> Unit) {
   FluidListGroup {
     mail.attachments.forEachIndexed { i, part ->
-      val name = DataMailModel.attachmentName(part, i)
+      val name = DataMailModel.attachmentName(part, i, words)
       FluidListRow(
         title = name,
-        subtitle = "${DataText.size(part.body.size.toLong())} · ${part.type}",
+        subtitle = "${words.size(part.body.size.toLong())} · ${part.type}",
         leading = { FluidIcon(iconFor(name, part.type), contentDescription = null) },
         onClick = { onOpen(part, i) },
       )
@@ -404,13 +404,13 @@ private fun iconFor(name: String, type: String) = when (FluidFileKind.from(type,
  * R5 · Il nome del file d'anteprima di un allegato: quello dell'allegato, con «_» al posto dei soli caratteri che un file
  * non ammette (come la cartella delle uscite di `FluidShareFiles`). È il nome che vede chi riceve il file. Pura.
  */
-internal fun dataPreviewFileName(name: String): String {
+internal fun dataPreviewFileName(name: String, fallback: String = "allegato"): String {
   val cleaned = name.trim().map { c -> if (c in DataForbiddenNameChars || c.code < 32) '_' else c }.joinToString("").trim('.', ' ')
   val bounded = if (cleaned.length <= 120) cleaned else {
     val dot = cleaned.lastIndexOf('.')
     if (dot > 0 && cleaned.length - dot <= 10) cleaned.take(120 - (cleaned.length - dot)) + cleaned.substring(dot) else cleaned.take(120)
   }
-  return bounded.ifEmpty { "allegato" }
+  return bounded.ifEmpty { fallback }
 }
 
 private const val DataForbiddenNameChars = "\\/:*?\"<>|"

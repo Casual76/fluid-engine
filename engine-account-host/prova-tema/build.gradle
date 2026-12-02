@@ -62,6 +62,16 @@ android {
     }
   }
 
+  // F8.55 · La release passa da R8 come quella di un'app vera: "uno" porta engine-account senza la crittografia,
+  // ed e' la misura di quanto Bouncy Castle resta nell'APK (M-69 di Pampa Mail).
+  buildTypes {
+    release {
+      minifyEnabled true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+      signingConfig signingConfigs.debug
+    }
+  }
+
   lint {
     checkReleaseBuilds = false
     abortOnError = false

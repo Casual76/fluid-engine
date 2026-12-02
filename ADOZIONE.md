@@ -22,7 +22,8 @@ Questo documento è il piano per arrivare ai **componenti**, e lo stato di ogni 
 | universal_converter | ✅ | ✅ | `FluidScreen` su principale, impostazioni e log |
 | Pampa widgets | ✅ | ✅ | `FluidScreen` + la barra flottante in vetro (`FluidTabBar`, deprecata dalla 2.12.0: delega a `FluidFloatingTabBar`) |
 | Pampa Store | ✅ | ✅ | Android Compose nativo: `FluidScreen`, tab bar/rail, componenti e vetro condivisi |
-| KeyVoice | — | — | la dashboard è in Compose dalla 2.7.1; l'IME resta a View (aptica con `fluidHapticsFor`) |
+| KeyVoice | — | — | **in pensione** (1/12/2026, D-17 della Fluid Keyboard): non si sviluppa più e non entra nella grande uscita; la sostituisce Fluid Keyboard |
+| Fluid Keyboard | in corso | in corso | la tastiera nuova con la voce di KeyVoice che passa da PampAI; piano in `Fluid-keyboard/PIANO.md`, richieste all'engine K-xx |
 
 ---
 
@@ -84,7 +85,11 @@ scelta, non per migrazione incompleta.
 
 ---
 
-## Fase 3 — KeyVoice ⏸ ferma, in attesa di una decisione
+## Fase 3 — KeyVoice ⏹ in pensione
+
+**Decisione di Alessio del 1/12/2026 (D-17 del piano della Fluid Keyboard):** KeyVoice non si sviluppa più e non entra
+nella grande uscita dell'engine 4.0. Il suo concetto (la voce con l'AI) vive nella **Fluid Keyboard**, una tastiera vera
+sull'engine 4.0 la cui trascrizione passa da PampAI. Quanto segue resta come storia della fase.
 
 **Non e' una migrazione, e' una riscrittura**, e per questo si e' fermata qui invece di procedere.
 KeyVoice e' tutta View e XML: prendere i componenti dell'engine significa riscrivere l'interfaccia

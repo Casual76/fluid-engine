@@ -456,6 +456,9 @@ dentro i componenti: un'app inglese li leggeva in italiano con TalkBack.
 | `clear` | il tasto che svuota un campo di testo su una riga | «Cancella» |
 | `message` | il segnaposto di un campo di messaggio della barra che non ne dà uno (dalla R4 non è più il titolo di un `FluidInlineMessage`: senza titolo si vede solo la frase) | «Messaggio» |
 | `sync` (`FluidSyncStrings`) | `FluidSyncIndicator`, `FluidSyncNotice`, `FluidSyncAction`, `lastSyncLabel` (3.0.4) | italiano |
+| `viewer` (`FluidViewerWords`) | i visori di `engine-ui` ([visori.md](visori.md), F8.49) | italiano |
+| `search` (`FluidSearchLabels`) | i campi della ricerca (barra, `FluidSearchField`, «Trova») e i segnaposto dei preset (F8.52) | italiano |
+| `filters` (`FluidFilterLabels`) | le pillole dei filtri, se l'app non dà `LocalFluidFilterLabels` (F8.52) | italiano |
 
 **Uso.** Una volta alla radice, **sopra gli host** (che le leggono dove sono composti: menu e pop-up compresi), e **tutte**:
 

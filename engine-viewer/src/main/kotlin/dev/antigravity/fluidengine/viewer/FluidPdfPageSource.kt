@@ -97,7 +97,7 @@ class FluidPdfPageSource private constructor(
         try {
           ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         } catch (e: FileNotFoundException) {
-          throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: ${file.name}", e)
+          throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(file.name), e)
         }
       }
       return open(checkNotNull(descriptor), temporary = null)
@@ -115,11 +115,11 @@ class FluidPdfPageSource private constructor(
         try {
           resolver.openFileDescriptor(uri, "r")
         } catch (e: FileNotFoundException) {
-          throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: $uri", e)
+          throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(uri.toString()), e)
         } catch (e: SecurityException) {
-          throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato: $uri", e)
+          throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDeniedFor(uri.toString()), e)
         }
-      } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: $uri")
+      } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(uri.toString()))
       if (descriptor.seekable()) return open(descriptor, temporary = null)
       descriptor.closeQuietly()
       val copy = copyToCache(context, uri, maxCopyBytes)
@@ -127,7 +127,7 @@ class FluidPdfPageSource private constructor(
         ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
       } catch (e: FileNotFoundException) {
         copy.delete()
-        throw FluidViewerException(FluidViewerFailure.Unreadable, "Copia del PDF non leggibile", e)
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfCopyUnreadable, e)
       }
       return open(copied, temporary = copy)
     }
@@ -159,9 +159,9 @@ class FluidPdfPageSource private constructor(
         queue.close()
         throw when (t) {
           is CancellationException, is FluidViewerException -> t
-          is SecurityException -> FluidViewerException(FluidViewerFailure.Protected, "PDF protetto da password", t)
-          is IOException -> FluidViewerException(FluidViewerFailure.Corrupt, "PDF rotto o non valido", t)
-          is IllegalArgumentException -> FluidViewerException(FluidViewerFailure.Unreadable, "Descrittore non valido", t)
+          is SecurityException -> FluidViewerException(FluidViewerFailure.Protected, FluidViewerErrorStrings.current.pdfProtected, t)
+          is IOException -> FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.pdfBroken, t)
+          is IllegalArgumentException -> FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.badDescriptor, t)
           else -> t
         }
       }
@@ -203,9 +203,9 @@ class FluidPdfPageSource private constructor(
             val dir = File(context.cacheDir, "fluid-viewer").apply { mkdirs() }
             val file = File.createTempFile("pdf-", ".pdf", dir).also { copy = it }
             val input = try { context.contentResolver.openInputStream(uri) }
-            catch (error: SecurityException) { throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato: $uri", error) }
-            catch (error: FileNotFoundException) { throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: $uri", error) }
-            if (input == null) throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: $uri")
+            catch (error: SecurityException) { throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDeniedFor(uri.toString()), error) }
+            catch (error: FileNotFoundException) { throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(uri.toString()), error) }
+            if (input == null) throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(uri.toString()))
             input.use { source ->
               file.outputStream().use { sink ->
                 val buffer = ByteArray(65536)
@@ -215,7 +215,7 @@ class FluidPdfPageSource private constructor(
                   val read = source.read(buffer)
                   if (read < 0) break
                   total += read
-                  if (total > maxBytes) throw FluidViewerException(FluidViewerFailure.TooLarge, "PDF oltre $maxBytes byte da un flusso")
+                  if (total > maxBytes) throw FluidViewerException(FluidViewerFailure.TooLarge, FluidViewerErrorStrings.current.pdfStreamTooLarge(maxBytes))
                   sink.write(buffer, 0, read)
                 }
               }

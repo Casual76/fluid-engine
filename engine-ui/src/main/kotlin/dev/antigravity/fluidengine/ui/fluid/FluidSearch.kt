@@ -391,10 +391,17 @@ data class FluidSearchSpec(
 
   /**
    * I preset d'uso del campo (F6B.6, piano F6B §5 e §6). Le parole di serie sono quelle italiane di
-   * [FluidSearchLabels]: un'app in un'altra lingua passa `prompt`.
+   * [FluidSearchLabels]. F8.52: un preset senza `prompt` mostra la parola di `FluidLabels.search` di chi lo disegna
+   * (con `FluidLabels.english()` «Find on Page», «Message»…); un `prompt` dell'app vince.
    */
   companion object {
-    private val Words = FluidSearchLabels()
+    // F8.52: il segnaposto di serie di ogni preset è una stringa **sua** (stesso testo, oggetto diverso da ogni altro),
+    // così chi disegna il campo sa che l'app non ha dato il suo e ci mette la parola della lingua di FluidLabels
+    // ([fluidSearchPresetPrompt]). `prompt` resta la stessa parola italiana di prima per chi lo legge.
+    internal val DefaultMessagePrompt: String = fluidSearchDefaultPrompt(FluidSearchLabels().message)
+    internal val DefaultNotePrompt: String = fluidSearchDefaultPrompt(FluidSearchLabels().note)
+    internal val DefaultAssistantPrompt: String = fluidSearchDefaultPrompt(FluidSearchLabels().assistant)
+    internal val DefaultFindInPagePrompt: String = fluidSearchDefaultPrompt(FluidSearchLabels().findInPage)
 
     /**
      * La ricerca di sempre: la lente, «Cerca», il cerchio che svuota; l'invio chiama [onSearch] e **chiude**,
@@ -440,7 +447,7 @@ data class FluidSearchSpec(
       text: String,
       onTextChange: (String) -> Unit,
       onSend: () -> Unit,
-      prompt: String = Words.message,
+      prompt: String = DefaultMessagePrompt,
       placement: FluidSearchPlacement = FluidSearchPlacement.BottomBar,
       behavior: FluidSearchBehavior = FluidSearchBehavior.AlwaysVisible,
       expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
@@ -463,7 +470,7 @@ data class FluidSearchSpec(
       text: String,
       onTextChange: (String) -> Unit,
       onDone: (() -> Unit)? = null,
-      prompt: String = Words.note,
+      prompt: String = DefaultNotePrompt,
       placement: FluidSearchPlacement = FluidSearchPlacement.Automatic,
       behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
       expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
@@ -487,7 +494,7 @@ data class FluidSearchSpec(
       question: String,
       onQuestionChange: (String) -> Unit,
       onAsk: () -> Unit,
-      prompt: String = Words.assistant,
+      prompt: String = DefaultAssistantPrompt,
       placement: FluidSearchPlacement = FluidSearchPlacement.BottomBar,
       behavior: FluidSearchBehavior = FluidSearchBehavior.Automatic,
       expansion: FluidSearchExpansion = FluidSearchExpansion.AboveKeyboard,
@@ -516,7 +523,7 @@ data class FluidSearchSpec(
       navigation: FluidSearchNavigation,
       active: Boolean,
       onActiveChange: (Boolean) -> Unit,
-      prompt: String = Words.findInPage,
+      prompt: String = DefaultFindInPagePrompt,
     ): FluidSearchSpec = FluidSearchSpec(
       query = query, onQueryChange = onQueryChange, placement = FluidSearchPlacement.BottomBar,
       behavior = FluidSearchBehavior.AlwaysVisible, prompt = prompt, onSearch = navigation.onNext,
@@ -524,6 +531,24 @@ data class FluidSearchSpec(
       onActiveChange = onActiveChange, navigation = navigation, onSubmit = FluidSearchSubmit.StayOpen, maxLines = 1,
       icon = FluidIcons.Search, trailing = FluidSearchTrailing.Clear, showsAtRest = false,
     )
+  }
+}
+
+/** Una copia di [word] che è un oggetto a sé: [fluidSearchPresetPrompt] la riconosce (F8.52). */
+private fun fluidSearchDefaultPrompt(word: String): String = String(word.toCharArray())
+
+/**
+ * Il segnaposto di [spec] nella lingua di [words] (F8.52). Per un preset a cui l'app non ha dato il suo `prompt`, la
+ * parola di [words]; altrimenti il `prompt` dell'app, o null se non c'è (chi disegna il campo mette la sua parola).
+ */
+internal fun fluidSearchPresetPrompt(spec: FluidSearchSpec, words: FluidSearchLabels): String? {
+  val prompt = spec.prompt ?: return null
+  return when {
+    prompt === FluidSearchSpec.DefaultMessagePrompt -> words.message
+    prompt === FluidSearchSpec.DefaultNotePrompt -> words.note
+    prompt === FluidSearchSpec.DefaultAssistantPrompt -> words.assistant
+    prompt === FluidSearchSpec.DefaultFindInPagePrompt -> words.findInPage
+    else -> prompt
   }
 }
 

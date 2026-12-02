@@ -127,7 +127,7 @@ internal class FluidSeekableCopy(
 
   /** Il file copiato, già pronto o fatto adesso. */
   suspend fun file(): File = lock.withLock {
-    if (closed) throw FluidViewerException(FluidViewerFailure.Unreadable, "Sorgente chiusa: $label")
+    if (closed) throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.sourceClosed(label))
     copy?.let { return@withLock it }
     var created: File? = null
     val made = try {
@@ -138,14 +138,14 @@ internal class FluidSeekableCopy(
     }
     if (closed) {
       made.delete()
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "Sorgente chiusa: $label")
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.sourceClosed(label))
     }
     copy = made
     // [close] può arrivare fra il controllo qui sopra e l'assegnazione: uno dei due vede l'altro e cancella.
     if (closed) {
       made.delete()
       copy = null
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "Sorgente chiusa: $label")
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.sourceClosed(label))
     }
     made
   }
@@ -160,11 +160,11 @@ internal class FluidSeekableCopy(
           var total = 0L
           while (true) {
             currentCoroutineContext().ensureActive()
-            if (closed) throw FluidViewerException(FluidViewerFailure.Unreadable, "Sorgente chiusa: $label")
+            if (closed) throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.sourceClosed(label))
             val n = source.read(buffer)
             if (n < 0) break
             total += n
-            if (total > maxBytes) throw FluidViewerException(FluidViewerFailure.TooLarge, "Oltre $maxBytes byte da un flusso: $label")
+            if (total > maxBytes) throw FluidViewerException(FluidViewerFailure.TooLarge, FluidViewerErrorStrings.current.streamTooLarge(maxBytes, label))
             sink.write(buffer, 0, n)
           }
         }
@@ -215,10 +215,10 @@ internal class FluidViewerUriSource(
     try {
       context.contentResolver.openInputStream(uri)
     } catch (e: FileNotFoundException) {
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name", e)
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name), e)
     } catch (e: SecurityException) {
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato: $name", e)
-    } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name")
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDeniedFor(name), e)
+    } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name))
   }
 
   override suspend fun open(): InputStream = copy.current?.let { withContext(Dispatchers.IO) { FileInputStream(it) } } ?: openStream()
@@ -245,9 +245,9 @@ internal class FluidViewerUriSource(
       try {
         context.contentResolver.openFileDescriptor(uri, "r")
       } catch (e: FileNotFoundException) {
-        throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name", e)
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name), e)
       } catch (e: SecurityException) {
-        throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato: $name", e)
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDeniedFor(name), e)
       }
     }
     if (direct != null && direct.seekable()) return direct
@@ -279,7 +279,7 @@ internal class FluidViewerFileSource(
     try {
       FileInputStream(file)
     } catch (e: FileNotFoundException) {
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name", e)
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name), e)
     }
   }
 
@@ -287,7 +287,7 @@ internal class FluidViewerFileSource(
     try {
       ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     } catch (e: FileNotFoundException) {
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name", e)
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name), e)
     }
   }
 
@@ -295,7 +295,7 @@ internal class FluidViewerFileSource(
     try {
       RandomAccessFile(file, "r").channel
     } catch (e: FileNotFoundException) {
-      throw FluidViewerException(FluidViewerFailure.Unreadable, "File non leggibile: $name", e)
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(name), e)
     }
   }
 

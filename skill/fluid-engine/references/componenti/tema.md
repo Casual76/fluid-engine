@@ -474,6 +474,7 @@ Verifica sempre nell'ordine: `engine-doctor.ps1`, poi `:app:assembleDebug :app:t
 | `textScale: Float` | `1` | F10.8: la grandezza del testo comune, **moltiplicata** per quella del sistema (`LocalDensity.fontScale`) |
 | `highContrast: Boolean` | `false` | F10.8: vale come il contrasto alto di Android (`LocalFluidSystemContrast`, vince il piu' alto) |
 | `reducedMotion: Boolean` | `false` | F10.8: vale come l'animazione spenta del sistema (`LocalFluidMotionPolicy`) |
+| `hapticsStrength: Float` | `1` | F8.66 (K-04): la forza dell'aptica, accanto a `hapticsEnabled`: un moltiplicatore della forza di ogni colpo composto, da `EngineHapticsStrength.Min` (0,5) a `Max` (2), riportato nei limiti. 1 non cambia niente; dove il telefono non sa regolarla il colpo resta a forza fissa (scheda [aptica](aptica.md)). Non fa parte dell'aspetto comune di Pampa Store |
 
 `ThemeMode.AMOLED` e `amoledEnabled` producono la **stessa** tavolozza: il secondo esiste per offrire il nero come interruttore
 sotto «Scuro» invece che come quarto pulsante. `EngineSettingsStore` (`engine-storage`) salva e rilegge i sei campi con DataStore

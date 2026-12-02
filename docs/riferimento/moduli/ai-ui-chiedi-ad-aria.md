@@ -170,6 +170,13 @@ fun AiAssistProgress.askAriaTurn(request: FluidAskAriaRequest) = FluidAskAriaTur
 )
 ```
 
+**Cosa resta in PampAI (F8.63, protocollo 5).** Un'app che lo decide domanda per domanda (la tastiera, D-16) passa
+`history` ([ai-bridge.md](ai-bridge.md), «`history` e le chat di testo»): `AiAssistRequest.HistoryFull` per Chiedi ad
+Aria, con `AiAssistClient.start` e `observe`, e la capsula «PampAI ↗» (`onContinue`) apre la chat con `openChatIntent`;
+`AiAssistRequest.HistoryNone` in incognito e nei campi privati, e allora **niente capsula**: in PampAI non c'è niente da
+continuare. Il testo del campo entra solo col sì di quella domanda (`AiAssistField.ofThisQuestion`), e non si salva.
+Un PampAI di prima non riceve niente: `AiAssistEntry.of(status)` dà «Aggiorna PampAI».
+
 ### La ricreazione
 
 La superficie salva lo stadio, la bozza e l'invio che aspetta (della bozza i primi 8.000 caratteri: lo stato salvato di
@@ -220,8 +227,9 @@ FluidFileViewer(
 )
 ```
 
-- **Non serve `fluidAskAriaPage`**: nello slot la superficie sente da sé il dito che torna al file (un tocco, uno
-  scorrimento, lo sfoglio verso un altro file) e si rimpicciolisce. Quel tocco non nasconde le barre del visore.
+- **Non serve `fluidAskAriaPage`**: nello slot la superficie sente da sé il tocco sul file e si rimpicciolisce. Quel
+  tocco non nasconde le barre del visore. **Scorrere il file no** (F9.16d, seguito): le pagine di un PDF, una foto
+  ingrandita, lo sfoglio verso un altro file lasciano Aria aperta, come sulla pagina.
 - **L'indietro**: prima Aria (si rimpicciolisce), poi lo strumento attivo, poi il visore. Non c'è niente da scrivere.
 - **Uno strumento del visore** che si apre fa rientrare Aria nella goccia.
 - Il resto è come in una pagina: la domanda fuori dal visore (un ViewModel, una sessione per file), `recovering` mentre
@@ -297,8 +305,10 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   un **tocco**: il dito che si alza senza essersi spostato oltre la soglia del tocco (anche dopo una pressione lunga).
   Uno scorrimento lascia la chat aperta in basso, anche in due righe. Per chiudere tutto restano il tocco sulla pagina,
   il gesto «trascina giù» e l'indietro (che chiude tutto, anche dalle due righe). Fino a F9.16c bastava il primo contatto,
-  e la ricetta diceva di chiamare `onPageInteraction()` allo scorrere: un'app che lo fa va corretta. **Nel visore**, per
-  ora, il dito che torna al file la rimpicciolisce anche scorrendo il file (F9.17, `FluidViewerFileTouch`).
+  e la ricetta diceva di chiamare `onPageInteraction()` allo scorrere: un'app che lo fa va corretta. **Lo stesso nei
+  visori** (seguito del 1° dicembre 2026, scelta di Alessio): scorrere il file, le pagine di un PDF o lo sfoglio verso un
+  altro file, lascia Aria aperta; il tocco sul file la chiude (`FluidViewerFileTouch`). La regola è una sola in tutto
+  l'engine: **Aria si chiude toccando fuori o con l'indietro, mai scorrendo**.
 - **Il logo è una chat nuova** (F9.16d). La Perla nella goccia sopra il campo (col campo; non mentre Aria lavora) e in
   testa alla risposta o ai passaggi è un tasto (`FluidAskAriaTags.Logo`, bersaglio di 48 dp): un tocco azzera la conversazione in corso e lascia il campo pronto, con
   la tastiera e i suggerimenti. La superficie lo fa da sé, subito (`state.newChat()`): la domanda di prima non si mostra

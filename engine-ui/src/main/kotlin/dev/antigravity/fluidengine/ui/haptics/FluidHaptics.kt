@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
+import kotlin.math.roundToInt
 
 /**
  * Il vocabolario aptico del design system (1.19.0): ogni evento e' una cosa che l'utente sente
@@ -102,6 +104,26 @@ enum class FluidHapticEvent(val continuous: Boolean = false) {
    * al posto di questo.
    */
   PressClick,
+
+  // I due eventi della digitazione (F8.66, K-04 della Fluid Keyboard). In coda, come sempre, dopo i tre colpi del
+  // tasto che cresce: gli ordinali di chi c'era gia' non si spostano.
+
+  /**
+   * Un tasto di una tastiera premuto: **un colpo per tasto**, breve e leggero come quello delle tastiere vere (un
+   * `TICK`, il piu' corto che il motore sappia fare). A differenza di [Tap] non e' fra i
+   * [FluidHapticPatterns.coalescible]: a scrittura veloce (un tasto ogni 40 ms, due pollici) ogni tasto suona il suo
+   * colpo, e non si fonde ne' con un tocco vicino ne' con un altro tasto, e non arma la rete dei 70 ms. E' una
+   * vibrazione che la persona ha chiesto toccando: resta anche in risparmio energetico. La forza la regola
+   * [EngineHapticsStrength].
+   */
+  KeyTap,
+
+  /**
+   * Il passo della ripetizione del Cancella tenuto premuto: piu' leggero di [KeyTap] e **al piu' uno ogni 50 ms**
+   * ([FluidHapticsImpl.KEY_REPEAT_MIN_GAP_MILLIS]), con un passo suo che il tasto normale non sposta. Un continuo,
+   * come i tick dei gesti che si ripetono: sparisce in risparmio energetico (il primo tasto, [KeyTap], no).
+   */
+  KeyRepeat(continuous = true),
 }
 
 /** Con cosa si vibra: le composizioni di primitive (ricche), le costanti di piattaforma, o niente. */
@@ -120,6 +142,28 @@ interface FluidHaptics {
    * trascinano; di serie non fa niente, cosi' un'implementazione scritta prima della 3.0 compila com'e'.
    */
   fun grain(intensity: Float, style: FluidHapticGrainStyle = FluidHapticGrainStyle.Fluid) = Unit
+
+  /**
+   * Come si regola la forza dei tasti della digitazione ([FluidHapticEvent.KeyTap]) su questo telefono (F8.66, K-04): una
+   * pagina di impostazioni mostra il cursore solo se non e' [FluidHapticStrengthControl.Fixed]. Di serie `Fixed`, cosi'
+   * un'implementazione scritta prima compila com'e'.
+   */
+  val strengthControl: FluidHapticStrengthControl get() = FluidHapticStrengthControl.Fixed
+}
+
+/**
+ * Come si regola la forza dell'aptica su questo telefono (F8.66, K-04): dice a una pagina di impostazioni se ha senso
+ * mostrare il cursore ([FluidHaptics.strengthControl]).
+ */
+enum class FluidHapticStrengthControl {
+  /** Il telefono compone le primitive: ogni colpo si scala con precisione. */
+  Composition,
+
+  /** Niente primitive, ma l'ampiezza si regola: i tasti della digitazione suonano un colpo breve d'ampiezza regolata. */
+  Amplitude,
+
+  /** Ne' primitive ne' ampiezza (o niente vibratore): il colpo e' la costante del telefono, a forza fissa. */
+  Fixed,
 }
 
 /** Fuori da un [dev.antigravity.fluidengine.ui.theme.FluidTheme] (anteprime, test) non si vibra. */
@@ -227,6 +271,12 @@ object FluidHapticPatterns {
     // Niente composizione, di proposito: vedi [platformOnly]. Una lista vuota e non un finto tick,
     // che farebbe credere a un lettore (e a `primitivesUsed`) che questi tre abbiano un pattern.
     FluidHapticEvent.PressDown, FluidHapticEvent.PressRelease, FluidHapticEvent.PressClick -> emptyList()
+    // La digitazione (F8.66): un TICK, il colpo piu' corto (10 ms), e non un click. Il tasto a 0,4: sotto il Tap (0,5),
+    // che e' un rilascio su una superficie, e sopra l'ultimo dei tick (0,3), che a meno di 0,3 su molti motori non
+    // parte nemmeno. La ripetizione del Cancella a 0,3, come l'ultimo dei tick: arriva a 20 al secondo, e a 0,4 sarebbe
+    // un ronzio. Numeri da tarare in mano con la prova della galleria («Aptica senza Compose»).
+    FluidHapticEvent.KeyTap -> listOf(HapticPrimitiveStep(HapticPrimitive.TICK, 0.4f))
+    FluidHapticEvent.KeyRepeat -> listOf(HapticPrimitiveStep(HapticPrimitive.TICK, 0.3f))
   }
 
   /** Le costanti di Compose per i device senza primitive; sotto API 30 Compose degrada da solo. */
@@ -246,6 +296,9 @@ object FluidHapticPatterns {
     FluidHapticEvent.PressDown -> HapticFeedbackType.SegmentFrequentTick
     FluidHapticEvent.PressRelease -> HapticFeedbackType.Reject
     FluidHapticEvent.PressClick -> HapticFeedbackType.ContextClick
+    // La costante che il sistema da' al tasto di una tastiera (il «tic» di Gboard), e per la ripetizione l'ultimo dei tick.
+    FluidHapticEvent.KeyTap -> HapticFeedbackType.KeyboardTap
+    FluidHapticEvent.KeyRepeat -> HapticFeedbackType.SegmentFrequentTick
   }
 
   /**
@@ -267,8 +320,29 @@ object FluidHapticPatterns {
   val controlEvents: Set<FluidHapticEvent> = setOf(
     FluidHapticEvent.Tap, FluidHapticEvent.Confirm, FluidHapticEvent.Reject, FluidHapticEvent.ToggleOn, FluidHapticEvent.ToggleOff,
     FluidHapticEvent.Threshold, FluidHapticEvent.Tick, FluidHapticEvent.FrequentTick, FluidHapticEvent.Open, FluidHapticEvent.Close,
-    FluidHapticEvent.DragTick,
+    FluidHapticEvent.DragTick, FluidHapticEvent.KeyTap, FluidHapticEvent.KeyRepeat,
   )
+
+  /**
+   * Gli eventi della digitazione (F8.66, K-04): [FluidHapticEvent.KeyTap] e [FluidHapticEvent.KeyRepeat]. Sono i soli che,
+   * su un telefono senza primitive ma con il controllo dell'ampiezza, il motore suona come un colpo breve d'ampiezza
+   * regolata ([keyAmplitude]) invece che con la costante di piattaforma, quando la forza non e' quella di serie.
+   */
+  val keyEvents: Set<FluidHapticEvent> = setOf(FluidHapticEvent.KeyTap, FluidHapticEvent.KeyRepeat)
+
+  /**
+   * L'ampiezza (1-255) del colpo breve che il motore suona per un evento di [keyEvents] dove il telefono regola
+   * l'ampiezza ma non ha le primitive: la forza del colpo disegnato ([composition]) per la [strength] data, riportata
+   * nei limiti di [EngineHapticsStrength]. Mai zero (un'ampiezza zero non vibra): il minimo e' 1.
+   */
+  fun keyAmplitude(event: FluidHapticEvent, strength: Float): Int {
+    val designed = composition(event).maxOfOrNull { it.scale } ?: 0f
+    val level = (designed * EngineHapticsStrength.coerce(strength)).coerceIn(0f, 1f)
+    return (level * MaxAmplitude).roundToInt().coerceIn(1, MaxAmplitude)
+  }
+
+  /** L'ampiezza piena di `VibrationEffect.createOneShot`: 255. */
+  private const val MaxAmplitude = 255
 
   /**
    * Gli eventi di un gesto su un controllo che non devono mai sovrapporsi (3.0): se ne arriva uno

@@ -101,7 +101,29 @@ data class FluidTextPresetStrings(
   val copyText: String = "Copia il testo",
   /** F8.18 · La capsula che riprende da una riga salvata quando il file era diverso. */
   val resume: FluidViewerResumeStrings = FluidViewerResumeStrings(),
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidTextPresetStrings = FluidTextPresetStrings(
+      find = "Find",
+      wrap = "Wrap lines",
+      loading = "Loading",
+      failed = "Couldn’t read the file",
+      retry = "Retry",
+      empty = "The file is empty",
+      textSize = "Text size",
+      more = "More",
+      goToLine = "Go to line…",
+      lineNumber = "Line number",
+      lineRange = { count -> if (count == null) "The line number" else "From 1 to $count" },
+      go = "Go",
+      cancel = "Cancel",
+      lineNumbers = "Line numbers",
+      copyText = "Copy text",
+      resume = FluidViewerResumeStrings.english(),
+    )
+  }
+}
 
 /** I numeri del preset testo. Sono quantità di lettura, non di movimento. */
 object FluidTextPresetDefaults {
@@ -432,7 +454,7 @@ internal enum class TextPresetButton { Find, Wrap, Font, Display }
 fun FluidTextPreset(
   file: FluidViewerContent.Text,
   modifier: Modifier = Modifier,
-  strings: FluidTextPresetStrings = FluidTextPresetStrings(),
+  strings: FluidTextPresetStrings = LocalFluidLabels.current.viewer.text,
   initialWrap: Boolean = file.source.language == null,
 ) {
   val source = file.source

@@ -22,7 +22,7 @@ internal class TiffPages(bytes: ByteArray, private val maxPixels: Long) : FluidP
     val size = IntSize(target.width.coerceIn(1, page.width), target.height.coerceIn(1, page.height))
     dev.antigravity.fluidengine.viewer.FluidViewerRaster.render(null, size, bytesPerPixel = 16, scratch = page.scratchBytes) {
       page.render(it).asImageBitmap()
-    } ?: tooLarge("Memoria insufficiente per la pagina TIFF")
+    } ?: tooLarge(graphicsErrors.tiffMemory)
   }
 
   private inner class Page(ifd: TiffDirectory.Directory) {
@@ -52,15 +52,15 @@ internal class TiffPages(bytes: ByteArray, private val maxPixels: Long) : FluidP
       if (photo !in 0..3 || bits !in listOf(8, 16) || ifd.values(258, 8).any { it.toInt() != bits } ||
         samples !in (if (photo == 2) 3..4 else 1..2) || sampleFormat.any { it != 1L } ||
         planar !in 1..2 || prediction !in 1..2 || compression !in listOf(1, 5, 8, 32946, 32773)
-      ) unsupported("Variante TIFF non supportata")
-      if (photo == 3 && palette.size != 3 * (1 shl bits)) corrupt("Tavolozza TIFF incompleta")
+      ) unsupported(graphicsErrors.unsupportedTiff)
+      if (photo == 3 && palette.size != 3 * (1 shl bits)) corrupt(graphicsErrors.incompleteTiffPalette)
       checkPixels(blockWidth, blockHeight, maxPixels)
       across = (width - 1) / blockWidth + 1
       down = (height - 1) / blockHeight + 1
       planeCount = if (planar == 2) samples else 1
       storedSamples = if (planar == 2) 1 else samples
       if (across.toLong() * down * planeCount != offsets.size.toLong() || offsets.size != lengths.size)
-        corrupt("Indice delle strisce o dei tasselli TIFF incompleto")
+        corrupt(graphicsErrors.incompleteTiffStrips)
       offsets.indices.forEach { file.data.offset(offsets[it], lengths[it]) }
     }
 
@@ -106,7 +106,7 @@ internal class TiffPages(bytes: ByteArray, private val maxPixels: Long) : FluidP
       val offset = file.data.offset(offsets[index], lengths[index])
       val input = file.data.part(offset, lengths[index].toInt())
       val decoded = when (compression) {
-        1 -> input.also { if (it.size < size) corrupt("Striscia TIFF incompleta") }
+        1 -> input.also { if (it.size < size) corrupt(graphicsErrors.incompleteTiffStrip) }
         5 -> tiffLzw(input, size)
         32773 -> unpackBits(input, size)
         else -> inflateExactly(input, size)
@@ -180,7 +180,7 @@ private fun tiffLzw(input: ByteArray, count: Int): ByteArray {
       continue
     }
     if (code == 257) break
-    if (code > next || (code == next && last < 0)) corrupt("Codice LZW non valido")
+    if (code > next || (code == next && last < 0)) corrupt(graphicsErrors.badLzwCode)
     var pointer = code
     var length = 0
     if (code == next) {
@@ -193,7 +193,7 @@ private fun tiffLzw(input: ByteArray, count: Int): ByteArray {
     }
     first = pointer
     chain[length++] = first.toByte()
-    if (length > count - output) corrupt("Striscia LZW più lunga della misura dichiarata")
+    if (length > count - output) corrupt(graphicsErrors.lzwStripTooLong)
     for (i in length - 1 downTo 0) result[output++] = chain[i]
     if (last != -1 && next < 4096) {
       prefix[next] = last
@@ -202,6 +202,6 @@ private fun tiffLzw(input: ByteArray, count: Int): ByteArray {
     }
     last = code
   }
-  if (output != count) corrupt("Striscia LZW incompleta")
+  if (output != count) corrupt(graphicsErrors.incompleteLzwStrip)
   return result
 }

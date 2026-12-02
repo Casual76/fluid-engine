@@ -24,14 +24,13 @@ import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.io.RandomAccessFile
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Il formato di un albero di dati. */
 internal enum class DataTreeFormat { Json, Ndjson, Xml, Plist }
 
-/** I dati del pannello info, nell'ordine: i fatti in capsule (sezione `null`), poi le sezioni. */
-internal class DataDetails {
+/** I dati del pannello info, nell'ordine: i fatti in capsule (sezione `null`), poi le sezioni, nelle [words]. */
+internal class DataDetails(private val pageWords: DataWords) {
   val list = ArrayList<FluidViewerDetail>()
 
   fun fact(label: String, value: String?) {
@@ -44,18 +43,16 @@ internal class DataDetails {
 
   /** La sezione «Lettura» di ogni tipo: il charset riconosciuto, gli a capo, i byte letti e se il file è stato tagliato. */
   fun reading(decoded: DataDecoded?, size: Long?, truncated: Boolean, extra: List<Pair<String, String>> = emptyList()) {
+    val info = pageWords.strings.info
+    val section = info.sectionReading
     if (decoded != null) {
-      row(Reading, "Codifica", DataText.charsetLabel(decoded.charset))
-      row(Reading, "Fine riga", decoded.newline)
+      row(section, info.encoding, DataText.charsetLabel(decoded.charset, info))
+      row(section, info.lineEndings, pageWords.newline(decoded.newline))
     }
-    size?.let { row(Reading, "Dimensione", DataText.size(it)) }
-    extra.forEach { (l, v) -> row(Reading, l, v) }
-    row(Reading, "Letto per intero", if (truncated) "no, il file è oltre il tetto" else "sì")
-    row(Reading, "Lettore", "engine-viewer-data, senza rete")
-  }
-
-  companion object {
-    const val Reading = "Lettura"
+    size?.let { row(section, info.size, pageWords.size(it)) }
+    extra.forEach { (l, v) -> row(section, l, v) }
+    row(section, info.readFully, if (truncated) info.overLimit else info.yes)
+    row(section, info.reader, info.readerValue)
   }
 }
 
@@ -69,6 +66,11 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   private val name = source.name
   private val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
   private val strings = settings.strings
+  private val words = DataWords.of(settings, request.context.resources.configuration.locales[0])
+  private val info = strings.info
+  private val errors = strings.errors
+
+  private fun newDetails() = DataDetails(words)
 
   private suspend fun readAll(limit: Int = DataProfile.MaxTextBytes): DataBytes = source.open().use {
     DataText.read(it, limit, source.sizeBytes)
@@ -87,19 +89,20 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     val text = decoded.text
     val model = DataMarkdownModel(name, text, DataMarkdown.chunks(text), sourceDocument(bytes))
     val stats = DataMarkdown.stats(text)
-    val details = DataDetails().apply {
-      fact("Formato", "Markdown")
-      fact("Righe", DataText.counted(decoded.lineCount, "riga", "righe"))
-      if (stats.headings > 0) fact("Titoli", if (stats.headings == 1) "1 titolo" else "${stats.headings} titoli")
-      fact("Parole", DataText.counted(stats.words, "parola", "parole"))
-      row("Documento", "Titolo", stats.title)
-      row("Documento", "Titoli", stats.headings.toString())
-      row("Documento", "Parole", DataText.count(stats.words))
-      row("Documento", "Collegamenti", stats.links.toString())
-      row("Documento", "Immagini", if (stats.images == 0) "0" else "${stats.images} (mostrate come testo alternativo)")
-      row("Documento", "Tabelle", stats.tables.toString())
-      row("Documento", "Blocchi di codice", stats.codeBlocks.toString())
-      row("Documento", "Cose da fare", if (stats.tasks == 0) null else "${stats.tasksDone} fatte di ${stats.tasks}")
+    val details = newDetails().apply {
+      val document = info.sectionDocument
+      fact(info.format, "Markdown")
+      fact(info.lines, words.counted(decoded.lineCount, info.lineCount))
+      if (stats.headings > 0) fact(info.headings, info.headingCount(stats.headings, stats.headings.toString()))
+      fact(info.words, words.counted(stats.words, info.wordCount))
+      row(document, info.title, stats.title)
+      row(document, info.headings, stats.headings.toString())
+      row(document, info.words, words.count(stats.words))
+      row(document, info.links, stats.links.toString())
+      row(document, info.images, if (stats.images == 0) "0" else info.imagesAsText(stats.images))
+      row(document, info.tables, stats.tables.toString())
+      row(document, info.codeBlocks, stats.codeBlocks.toString())
+      row(document, info.tasks, if (stats.tasks == 0) null else info.tasksDone(stats.tasksDone, stats.tasks))
       reading(decoded, source.sizeBytes, bytes.truncated)
     }
     return FluidViewerOpened(FluidViewerContent.Custom(draw = { DataMarkdownPage(this, model, settings) }), details.list)
@@ -119,20 +122,25 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     val policy = DataWeb.Policy(local, remote = null)
     val remote = DataWeb.remoteReferences(html)
     val model = DataHtmlModel(name, html, policy, remote, settings.remoteImages, sourceDocument(bytes))
-    val details = DataDetails().apply {
-      fact("Formato", "HTML")
-      DataWeb.title(html)?.let { fact("Titolo", it.take(40)) }
-      fact("Rete", "nessuna rete")
-      row("Documento", "Titolo", DataWeb.title(html))
-      row("Documento", "Lingua", Regex("""<html[^>]*\blang\s*=\s*["']?([A-Za-z-]+)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1))
-      row("Documento", "Immagini", Regex("<img\\b", RegexOption.IGNORE_CASE).findAll(html).count().toString())
-      row("Documento", "Collegamenti", Regex("<a\\b[^>]*href", RegexOption.IGNORE_CASE).findAll(html).count().toString())
-      row("Documento", "Script", Regex("<script\\b", RegexOption.IGNORE_CASE).findAll(html).count().let { if (it == 0) "nessuno" else "$it, spenti" })
-      row("Documento", "Colori", colorsLabel(DataWeb.colors(html)))
-      row("Risorse", "Relative", if (resources == null) "bloccate: l'app non ha dato la cartella" else "dalla cartella del file")
-      row("Risorse", "Remote", if (remote == 0) "nessuna" else "$remote, bloccate" + if (settings.remoteImages != null) " («Carica immagini»)" else "")
-      row("Risorse", "Rete", "nessuna richiesta parte dalla pagina")
-      reading(decoded, source.sizeBytes, bytes.truncated, listOfNotNull(declared?.let { "Charset dichiarato" to it }))
+    val details = newDetails().apply {
+      val document = info.sectionDocument
+      val section = info.sectionResources
+      fact(info.format, "HTML")
+      DataWeb.title(html)?.let { fact(info.title, it.take(40)) }
+      fact(info.network, info.noNetwork)
+      row(document, info.title, DataWeb.title(html))
+      row(document, info.language, Regex("""<html[^>]*\blang\s*=\s*["']?([A-Za-z-]+)""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1))
+      row(document, info.images, Regex("<img\\b", RegexOption.IGNORE_CASE).findAll(html).count().toString())
+      row(document, info.links, Regex("<a\\b[^>]*href", RegexOption.IGNORE_CASE).findAll(html).count().toString())
+      row(document, info.scripts, Regex("<script\\b", RegexOption.IGNORE_CASE).findAll(html).count().let {
+        if (it == 0) info.noScripts else info.scriptsOff(it)
+      })
+      row(document, info.colors, colorsLabel(DataWeb.colors(html), info))
+      row(section, info.relativeResources, if (resources == null) info.resourcesBlocked else info.resourcesFromFolder)
+      row(section, info.remoteResources, if (remote == 0) info.noRemoteResources
+        else info.remoteResourcesBlocked(remote, if (settings.remoteImages != null) strings.loadImages else null))
+      row(section, info.network, info.noRequests)
+      reading(decoded, source.sizeBytes, bytes.truncated, listOfNotNull(declared?.let { info.declaredCharset to it }))
     }
     return FluidViewerOpened(FluidViewerContent.Custom(draw = { DataHtmlPage(this, model, settings) }), details.list)
   }
@@ -181,7 +189,7 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
               val n = reader.read(chars)
               if (n < 0) break
               writer.write(chars, 0, n)
-              if (sink.written > limit) throw FluidViewerException(FluidViewerFailure.TooLarge, "CSV oltre $limit byte da trascrivere")
+              if (sink.written > limit) throw FluidViewerException(FluidViewerFailure.TooLarge, errors.csvTooLarge(limit))
             }
           }
         }
@@ -199,25 +207,27 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   }
 
   private fun csvDetails(grid: DataCsvGrid, charset: dev.antigravity.fluidengine.viewer.FluidTextCharset): DataDetails =
-    DataDetails().apply {
+    newDetails().apply {
+      val table = info.sectionTable
       val done = grid.finished
       val rows = grid.rowCount
       val dataRows = if (grid.header) (rows - 1).coerceAtLeast(0) else rows
-      fact("Formato", if (grid.dialect.delimiter == '\t') "TSV" else "CSV")
-      fact("Righe", if (done) DataText.counted(dataRows, "riga", "righe") else "righe in conteggio")
-      fact("Colonne", DataText.counted(grid.columnCount, "colonna", "colonne"))
-      fact("Separatore", grid.dialect.label)
-      row("Tabella", "Righe di dati", if (done) DataText.count(dataRows) else "si contano mentre si legge")
-      row("Tabella", "Colonne", grid.columnCount.toString())
-      row("Tabella", "Intestazione", if (grid.header) "sì, la prima riga resta in alto" else "no")
-      row("Tabella", "Separatore", grid.dialect.label)
-      row("Tabella", "Virgolette", "doppie, RFC 4180")
-      if (grid.truncated) row("Tabella", "Tetto", "mostrate le prime ${DataText.count(DataProfile.MaxCsvRows)} righe")
-      grid.failure?.let { row("Tabella", "Lettura interrotta", it) }
-      row(DataDetails.Reading, "Codifica", DataText.charsetLabel(charset))
-      source.sizeBytes?.let { row(DataDetails.Reading, "Dimensione", DataText.size(it)) }
-      row(DataDetails.Reading, "Lettura", "a flusso: in memoria solo l'inizio di ogni riga")
-      row(DataDetails.Reading, "Lettore", "engine-viewer-data, senza rete")
+      val separator = words.separator(grid.dialect.delimiter)
+      fact(info.format, if (grid.dialect.delimiter == '\t') "TSV" else "CSV")
+      fact(info.lines, if (done) words.counted(dataRows, info.lineCount) else info.countingRows)
+      fact(info.columns, words.counted(grid.columnCount, info.columnCount))
+      fact(info.separator, separator)
+      row(table, info.dataRows, if (done) words.count(dataRows) else info.countingData)
+      row(table, info.columns, grid.columnCount.toString())
+      row(table, info.header, if (grid.header) info.headerPinned else info.no)
+      row(table, info.separator, separator)
+      row(table, info.quotes, info.quotesValue)
+      if (grid.truncated) row(table, info.cap, info.firstRows(words.count(DataProfile.MaxCsvRows)))
+      grid.failure?.let { row(table, info.readingStopped, it) }
+      row(info.sectionReading, info.encoding, DataText.charsetLabel(charset, info))
+      source.sizeBytes?.let { row(info.sectionReading, info.size, words.size(it)) }
+      row(info.sectionReading, info.readingLabel, info.streamed)
+      row(info.sectionReading, info.reader, info.readerValue)
     }
 
   // --- Alberi: JSON, NDJSON, XML, plist ---------------------------------------------------------------------------
@@ -233,19 +243,19 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
         val n = input.read(head).coerceAtLeast(0)
         input.reset()
         val charset = FluidTextDecoder.detect(head, n, declared = source.mimeType, complete = false)
-        textCharset = DataText.charsetLabel(charset)
+        textCharset = DataText.charsetLabel(charset, info)
         input.skip(charset.bomLength.toLong())
         val reader = InputStreamReader(input, charset.charset)
-        if (format == DataTreeFormat.Json) DataJsonParser.parse(reader) else DataJsonParser.parseLines(reader)
+        if (format == DataTreeFormat.Json) DataJsonParser.parse(reader, words = words) else DataJsonParser.parseLines(reader, words = words)
       }
-      DataTreeFormat.Xml -> source.open().use { DataXml.parse(BufferedInputStream(it)) }
+      DataTreeFormat.Xml -> source.open().use { DataXml.parse(BufferedInputStream(it), words = words) }
       DataTreeFormat.Plist -> {
         val bytes = readAll()
         if (DataPlist.isBinary(bytes.bytes, bytes.length)) {
           binary = bytes
-          DataPlist.parseBinary(bytes.bytes, bytes.length)
+          DataPlist.parseBinary(bytes.bytes, bytes.length, words = words)
         } else {
-          DataXml.parse(ByteArrayInputStream(bytes.bytes, 0, bytes.length))
+          DataXml.parse(ByteArrayInputStream(bytes.bytes, 0, bytes.length), words = words)
         }
       }
     }
@@ -253,10 +263,10 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     if (tree.root == null && tree.error != null && binary == null && tree.error.line <= 1 && tree.error.column <= 1 &&
       format != DataTreeFormat.Json && format != DataTreeFormat.Ndjson
     ) {
-      throw FluidViewerException(FluidViewerFailure.Corrupt, "Il file non è ${tree.format}: ${tree.error.message}")
+      throw FluidViewerException(FluidViewerFailure.Corrupt, errors.notThatFormat(tree.format, tree.error.message))
     }
     val textLoader: suspend () -> FluidTextDocument? = if (binary != null) {
-      { DataTreeText.document(tree, name) }
+      { DataTreeText.document(tree, name, words) }
     } else {
       {
         source.open().use { FluidTextDecoder.read(it, fileName = name, mimeType = source.mimeType, totalBytes = source.sizeBytes, limitBytes = DataProfile.MaxSourceBytes) }
@@ -264,51 +274,57 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     }
     val model = DataTreeModel(name, tree, format, textLoader)
     val stats = tree.stats
-    val details = DataDetails().apply {
-      fact("Formato", tree.format)
-      fact("Nodi", DataText.counted(stats.nodes, "nodo", "nodi"))
-      fact("Profondità", "profondità ${stats.maxDepth}")
-      fact("Validità", if (tree.error == null) "valido" else "non valido")
+    val details = newDetails().apply {
+      val structure = info.sectionStructure
+      val declaration = info.sectionDeclaration
+      val validity = info.sectionValidity
+      fact(info.format, tree.format)
+      fact(info.nodes, words.counted(stats.nodes, info.nodeCount))
+      fact(info.depth, info.depthValue(stats.maxDepth))
+      fact(info.validity, if (tree.error == null) info.valid else info.invalid)
       val root = tree.root
-      row("Struttura", "Radice", when {
-        root == null -> "nessuna"
-        format == DataTreeFormat.Ndjson -> DataText.counted(root.childCount, "riga", "righe")
-        root.kind == DataKind.Element -> "<${root.name}> · ${root.summary()}"
-        root.kind.container -> (if (root.kind == DataKind.Object) "oggetto con " else "elenco di ") + root.summary()
+      row(structure, info.root, when {
+        root == null -> info.noRoot
+        format == DataTreeFormat.Ndjson -> words.counted(root.childCount, info.lineCount)
+        root.kind == DataKind.Element -> "<${root.name}> · ${root.summary(words)}"
+        root.kind == DataKind.Object -> info.rootObject(root.summary(words))
+        root.kind.container -> info.rootArray(root.summary(words))
         else -> root.value
       })
-      row("Struttura", "Nodi", DataText.count(stats.nodes))
-      row("Struttura", "Profondità massima", stats.maxDepth.toString())
+      row(structure, info.nodes, words.count(stats.nodes))
+      row(structure, info.maxDepth, stats.maxDepth.toString())
+      fun count(kind: DataKind) = words.count(stats.count(kind))
+      fun countIfAny(kind: DataKind) = stats.count(kind).takeIf { it > 0 }?.let { words.count(it) }
       when (format) {
         DataTreeFormat.Xml -> {
-          row("Struttura", "Elementi", DataText.count(stats.count(DataKind.Element)))
-          row("Struttura", "Attributi", DataText.count(stats.count(DataKind.Attribute)))
-          row("Struttura", "Testi", DataText.count(stats.count(DataKind.Text)))
-          row("Struttura", "Commenti", stats.comments.takeIf { it > 0 }?.toString())
-          tree.prolog["version"]?.let { row("Dichiarazione", "Versione XML", it) }
-          tree.prolog["encoding"]?.let { row("Dichiarazione", "Codifica", it) }
-          tree.prolog["doctype"]?.let { row("Dichiarazione", "DOCTYPE", it.take(120)) }
-          tree.prolog["namespaces"]?.let { row("Dichiarazione", "Namespace dichiarati", it) }
+          row(structure, info.elements, count(DataKind.Element))
+          row(structure, info.attributes, count(DataKind.Attribute))
+          row(structure, info.texts, count(DataKind.Text))
+          row(structure, info.comments, stats.comments.takeIf { it > 0 }?.toString())
+          tree.prolog["version"]?.let { row(declaration, info.xmlVersion, it) }
+          tree.prolog["encoding"]?.let { row(declaration, info.encoding, it) }
+          tree.prolog["doctype"]?.let { row(declaration, "DOCTYPE", it.take(120)) }
+          tree.prolog["namespaces"]?.let { row(declaration, info.namespaces, it) }
         }
         else -> {
-          row("Struttura", "Oggetti", DataText.count(stats.count(DataKind.Object)))
-          row("Struttura", "Elenchi", DataText.count(stats.count(DataKind.Array)))
-          row("Struttura", "Stringhe", DataText.count(stats.count(DataKind.String)))
-          row("Struttura", "Numeri", DataText.count(stats.count(DataKind.Number)))
-          row("Struttura", "Vero o falso", DataText.count(stats.count(DataKind.Bool)))
-          row("Struttura", "Null", stats.count(DataKind.Null).takeIf { it > 0 }?.let(DataText::count))
-          row("Struttura", "Date", stats.count(DataKind.Date).takeIf { it > 0 }?.let(DataText::count))
-          row("Struttura", "Dati binari", stats.count(DataKind.Data).takeIf { it > 0 }?.let(DataText::count))
+          row(structure, info.objects, count(DataKind.Object))
+          row(structure, info.arrays, count(DataKind.Array))
+          row(structure, info.stringValues, count(DataKind.String))
+          row(structure, info.numbers, count(DataKind.Number))
+          row(structure, info.booleans, count(DataKind.Bool))
+          row(structure, info.nulls, countIfAny(DataKind.Null))
+          row(structure, info.dates, countIfAny(DataKind.Date))
+          row(structure, info.binaryData, countIfAny(DataKind.Data))
           if (stats.comments > 0 || stats.trailingCommas > 0) {
-            row("Struttura", "JSONC", DataText.counted(stats.comments, "commento", "commenti") + ", " +
-              DataText.counted(stats.trailingCommas, "virgola finale", "virgole finali"))
+            row(structure, "JSONC", words.counted(stats.comments, info.commentCount) + ", " +
+              words.counted(stats.trailingCommas, info.trailingCommaCount))
           }
-          tree.prolog["invalidLines"]?.takeIf { it != "0" }?.let { row("Validità", "Righe non valide", it) }
+          tree.prolog["invalidLines"]?.takeIf { it != "0" }?.let { row(validity, info.invalidLines, it) }
         }
       }
-      row("Validità", "Esito", tree.error?.let { "errore alla $it" } ?: "valido")
-      if (tree.truncated) row("Validità", "Tetto", strings.truncated(DataProfile.MaxTreeNodes))
-      reading(null, source.sizeBytes, tree.truncated, listOfNotNull((textCharset ?: tree.prolog["encoding"])?.let { "Codifica" to it }))
+      row(validity, info.outcome, tree.error?.let { info.errorAt(info.errorPosition(it.line, it.column, it.message)) } ?: info.valid)
+      if (tree.truncated) row(validity, info.cap, words.truncated(DataProfile.MaxTreeNodes))
+      reading(null, source.sizeBytes, tree.truncated, listOfNotNull((textCharset ?: tree.prolog["encoding"])?.let { info.encoding to it }))
     }
     return FluidViewerOpened(FluidViewerContent.Custom(draw = { DataTreePage(this, model, settings) }), details.list)
   }
@@ -319,50 +335,54 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   suspend fun zip(): DataZip {
     val pfd = source.seekable()
     return try {
-      DataZip(FileInputStream(pfd.fileDescriptor).channel) { pfd.close() }
+      DataZip(FileInputStream(pfd.fileDescriptor).channel, errors) { pfd.close() }
     } catch (e: Exception) {
       pfd.close()
-      throw FluidViewerException(FluidViewerFailure.Corrupt, "L'EPUB non è uno ZIP leggibile", e)
+      throw FluidViewerException(FluidViewerFailure.Corrupt, errors.epubNotZip, e)
     }
   }
 
   suspend fun epub(): FluidViewerOpened {
     val zip = zip()
     val book = try {
-      val protection = DataEpub.protection(zip)
+      val protection = DataEpub.protection(zip, errors)
       val drm = protection.drm
       if (drm != null) return protectedEpub(zip, drm)
-      DataEpub.metadata(zip, protection.obfuscatedFonts)
+      DataEpub.metadata(zip, protection.obfuscatedFonts, errors)
     } catch (e: Exception) {
       zip.close()
       throw e
     }
     val model = DataEpubModel(name, zip, book)
-    val details = DataDetails().apply {
-      fact("Formato", "EPUB ${book.version.substringBefore('.')}")
-      fact("Capitoli", DataText.counted(book.chapters.size, "capitolo", "capitoli"))
-      book.language?.let { fact("Lingua", it) }
-      if (book.images > 0) fact("Immagini", DataText.counted(book.images, "immagine", "immagini"))
-      row("Libro", "Titolo", book.title)
-      row("Libro", if (book.creators.size > 1) "Autori" else "Autore", book.creators.joinToString(", "))
-      row("Libro", "Editore", book.publisher)
-      row("Libro", "Data", book.date)
-      row("Libro", "Lingua", book.language)
-      row("Libro", "Identificativo", book.identifier)
-      row("Libro", "Argomenti", book.subjects.joinToString(", "))
-      row("Libro", "Diritti", book.rights)
-      row("Libro", "Descrizione", book.description?.take(400))
-      row("Contenuto", "Capitoli", book.chapters.size.toString())
-      row("Contenuto", "Voci dell'indice", "${book.toc.size} (${book.tocSource})")
-      row("Contenuto", "Immagini", book.images.toString())
-      row("Contenuto", "Fogli di stile", book.stylesheets.toString())
-      row("Contenuto", "Caratteri incorporati", book.fonts.toString())
-      row("Contenuto", "Impaginazione", if (book.fixedLayout) "fissa: qui si legge a scorrimento" else "a scorrimento")
-      row("Protezione", "DRM", "nessuno")
-      row("Protezione", "Caratteri offuscati", if (book.obfuscatedFonts > 0) "${book.obfuscatedFonts} (offuscamento IDPF, non è un DRM)" else null)
-      row("Protezione", "Rete", "nessuna: le risorse remote restano bloccate")
-      row("Pacchetto", "OPF", book.opfPath)
-      row("Pacchetto", "Versione EPUB", book.version)
+    val details = newDetails().apply {
+      val library = info.sectionBook
+      val content = info.sectionContent
+      val protection = info.sectionProtection
+      val pack = info.sectionPackage
+      fact(info.format, "EPUB ${book.version.substringBefore('.')}")
+      fact(info.chapters, words.counted(book.chapters.size, info.chapterCount))
+      book.language?.let { fact(info.language, it) }
+      if (book.images > 0) fact(info.images, words.counted(book.images, info.imageCount))
+      row(library, info.title, book.title)
+      row(library, if (book.creators.size > 1) info.authors else info.author, book.creators.joinToString(", "))
+      row(library, info.publisher, book.publisher)
+      row(library, info.date, book.date)
+      row(library, info.language, book.language)
+      row(library, info.identifier, book.identifier)
+      row(library, info.subjects, book.subjects.joinToString(", "))
+      row(library, info.rights, book.rights)
+      row(library, info.description, book.description?.take(400))
+      row(content, info.chapters, book.chapters.size.toString())
+      row(content, info.tocEntries, "${book.toc.size} (${if (book.tocSource == DataEpub.NoToc) info.noToc else book.tocSource})")
+      row(content, info.images, book.images.toString())
+      row(content, info.stylesheets, book.stylesheets.toString())
+      row(content, info.embeddedFonts, book.fonts.toString())
+      row(content, info.layout, if (book.fixedLayout) info.fixedLayout else info.scrollingLayout)
+      row(protection, "DRM", info.noDrm)
+      row(protection, info.obfuscatedFonts, if (book.obfuscatedFonts > 0) info.obfuscatedValue(book.obfuscatedFonts) else null)
+      row(protection, info.network, info.remoteBlockedBook)
+      row(pack, "OPF", book.opfPath)
+      row(pack, info.epubVersion, book.version)
       reading(null, source.sizeBytes, false)
     }
     return FluidViewerOpened(FluidViewerContent.Custom(draw = { DataEpubPage(this, model, settings) }), details.list, onClose = { zip.close() })
@@ -375,7 +395,7 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
    */
   private suspend fun protectedEpub(zip: DataZip, drm: DataEpubDrm): FluidViewerOpened {
     val book = try {
-      DataEpub.metadata(zip)
+      DataEpub.metadata(zip, errors = errors)
     } catch (_: Exception) {
       null
     }
@@ -389,28 +409,30 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
     zip.close()
     val model = DataProtectedModel(
       title = book?.title ?: name.substringBeforeLast('.'),
-      subtitle = listOfNotNull(book?.creators?.joinToString(", ")?.takeIf { it.isNotEmpty() }, "Libro EPUB",
-        source.sizeBytes?.let { DataText.size(it) }).joinToString(" · "),
+      subtitle = listOfNotNull(book?.creators?.joinToString(", ")?.takeIf { it.isNotEmpty() }, strings.typeNames.epub,
+        source.sizeBytes?.let { words.size(it) }).joinToString(" · "),
       reason = drm.reason,
       cover = cover,
       openWith = request.openWith,
       share = request.share,
     )
-    val details = DataDetails().apply {
-      fact("Formato", "EPUB")
-      fact("Protezione", strings.protectedTitle)
-      fact("Sistema", drm.system)
-      row("Protezione", "DRM", drm.system)
-      row("Protezione", "Risorse cifrate", drm.encrypted.takeIf { it > 0 }?.toString())
-      row("Protezione", "Motivo", drm.reason)
-      row("Protezione", "Cosa fare", "Apri il libro con l'app che l'ha comprato («Apri con…»)")
+    val details = newDetails().apply {
+      val protection = info.sectionProtection
+      val library = info.sectionBook
+      fact(info.format, "EPUB")
+      fact(info.protection, strings.protectedTitle)
+      fact(info.system, drm.system)
+      row(protection, "DRM", drm.system)
+      row(protection, info.encryptedResources, drm.encrypted.takeIf { it > 0 }?.toString())
+      row(protection, info.reason, drm.reason)
+      row(protection, info.whatToDo, info.openWithOwner(strings.openWith))
       book?.let { b ->
-        row("Libro", "Titolo", b.title)
-        row("Libro", if (b.creators.size > 1) "Autori" else "Autore", b.creators.joinToString(", "))
-        row("Libro", "Editore", b.publisher)
-        row("Libro", "Lingua", b.language)
-        row("Libro", "Identificativo", b.identifier)
-        row("Libro", "Capitoli", b.chapters.size.toString())
+        row(library, info.title, b.title)
+        row(library, if (b.creators.size > 1) info.authors else info.author, b.creators.joinToString(", "))
+        row(library, info.publisher, b.publisher)
+        row(library, info.language, b.language)
+        row(library, info.identifier, b.identifier)
+        row(library, info.chapters, b.chapters.size.toString())
       }
       reading(null, source.sizeBytes, false)
     }
@@ -422,31 +444,33 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   suspend fun mail(): FluidViewerOpened {
     val bytes = readAll(DataProfile.MaxEntryBytes.toInt())
     val mail = DataMime.parse(bytes.bytes, bytes.length)
-    if (mail.headers.list.isEmpty() && mail.html == null) throw FluidViewerException(FluidViewerFailure.Corrupt, "Non è un messaggio di posta")
+    if (mail.headers.list.isEmpty() && mail.html == null) throw FluidViewerException(FluidViewerFailure.Corrupt, errors.notMail)
     val model = DataMailModel(name, mail, request, settings)
     val zone = ZoneId.systemDefault()
-    val details = DataDetails().apply {
-      fact("Formato", "E-mail")
-      fact("Corpo", if (mail.html != null) "HTML" else if (mail.text != null) "testo" else "senza corpo")
-      fact("Allegati", if (mail.attachments.isEmpty()) "nessun allegato" else if (mail.attachments.size == 1) "1 allegato" else "${mail.attachments.size} allegati")
+    val details = newDetails().apply {
+      val message = info.sectionMessage
+      val structure = info.sectionStructure
+      fact(info.format, "E-mail")
+      fact(info.body, if (mail.html != null) "HTML" else if (mail.text != null) info.plainText else info.noBody)
+      fact(strings.attachments, info.attachmentCount(mail.attachments.size))
       mail.charsets.firstOrNull()?.let { fact("Charset", it.uppercase(Locale.ROOT)) }
-      row("Messaggio", "Oggetto", mail.subject ?: strings.noSubject)
-      row("Messaggio", strings.from, mail.from.joinToString(", "))
-      row("Messaggio", strings.to, mail.to.joinToString(", "))
-      row("Messaggio", strings.cc, mail.cc.joinToString(", "))
-      row("Messaggio", "Rispondi a", mail.replyTo.joinToString(", "))
-      row("Messaggio", strings.date, mail.date?.withZoneSameInstant(zone)?.format(DateTimeFormatter.ofPattern("EEEE d MMMM yyyy, HH:mm", Locale.ITALIAN)) ?: mail.dateRaw)
-      row("Messaggio", "Message-ID", mail.headers["Message-ID"])
-      row("Messaggio", "Programma", mail.headers["X-Mailer"] ?: mail.headers["User-Agent"])
+      row(message, info.subject, mail.subject ?: strings.noSubject)
+      row(message, strings.from, mail.from.joinToString(", "))
+      row(message, strings.to, mail.to.joinToString(", "))
+      row(message, strings.cc, mail.cc.joinToString(", "))
+      row(message, info.replyTo, mail.replyTo.joinToString(", "))
+      row(message, strings.date, mail.date?.withZoneSameInstant(zone)?.let { words.fullDateTime(it) } ?: mail.dateRaw)
+      row(message, "Message-ID", mail.headers["Message-ID"])
+      row(message, info.program, mail.headers["X-Mailer"] ?: mail.headers["User-Agent"])
       mail.attachments.forEachIndexed { i, a ->
-        row(strings.attachments, a.filename ?: "allegato ${i + 1}", "${DataText.size(a.body.size.toLong())} · ${a.type}")
+        row(strings.attachments, a.filename ?: info.unnamedAttachment(i + 1), "${words.size(a.body.size.toLong())} · ${a.type}")
       }
-      row("Struttura", "Parti MIME", mail.parts.toString())
-      row("Struttura", "Immagini in linea", mail.inline.size.toString())
-      mail.html?.let { row("Struttura", "Colori del corpo", colorsLabel(DataWeb.colors(it))) }
-      row("Struttura", "Charset", mail.charsets.joinToString(", ").ifEmpty { null })
-      row("Struttura", "Codifiche", mail.encodings.joinToString(", ").ifEmpty { null })
-      row("Struttura", "Rete", "nessuna: le immagini remote restano bloccate")
+      row(structure, info.mimeParts, mail.parts.toString())
+      row(structure, info.inlineImages, mail.inline.size.toString())
+      mail.html?.let { row(structure, info.bodyColors, colorsLabel(DataWeb.colors(it), info)) }
+      row(structure, "Charset", mail.charsets.joinToString(", ").ifEmpty { null })
+      row(structure, info.encodings, mail.encodings.joinToString(", ").ifEmpty { null })
+      row(structure, info.network, info.remoteBlockedMail)
       reading(null, source.sizeBytes, bytes.truncated)
     }
     return FluidViewerOpened(FluidViewerContent.Custom(draw = { DataMailPage(this, model, settings) }), details.list, onClose = { model.close() })
@@ -457,29 +481,33 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   suspend fun calendar(): FluidViewerOpened {
     val bytes = readAll()
     val decoded = DataText.decode(bytes)
-    val calendar = DataIcs.parse(decoded.text)
+    val calendar = DataIcs.parse(decoded.text, words)
     if (calendar.events.isEmpty() && calendar.version == null && calendar.product == null) {
-      throw FluidViewerException(FluidViewerFailure.Corrupt, "Non è un calendario iCalendar")
+      throw FluidViewerException(FluidViewerFailure.Corrupt, errors.notCalendar)
     }
     val events = calendar.events.count { !it.todo }
     val todos = calendar.events.count { it.todo }
-    val details = DataDetails().apply {
-      fact("Formato", "iCalendar")
-      fact("Eventi", if (events == 1) "1 evento" else "$events eventi")
-      if (todos > 0) fact("Attività", if (todos == 1) "1 attività" else "$todos attività")
-      calendar.events.firstNotNullOfOrNull { it.start?.zoneName }?.let { fact("Fuso", it) }
-      row("Calendario", "Nome", calendar.name)
-      row("Calendario", "Prodotto", calendar.product)
-      row("Calendario", "Versione", calendar.version)
-      row("Calendario", "Metodo", calendar.method)
-      row("Calendario", "Eventi", events.toString())
-      row("Calendario", "Attività", todos.toString())
-      row("Calendario", "Diario", calendar.journals.takeIf { it > 0 }?.toString())
-      row("Calendario", "Ripetuti", calendar.events.count { it.repeat != null }.toString())
-      row("Calendario", "Giornata intera", calendar.events.count { it.start?.allDay == true }.toString())
-      row("Fusi orari", "Dichiarati", calendar.zones.joinToString(", ").ifEmpty { "nessuno" })
-      row("Fusi orari", "Del dispositivo", ZoneId.systemDefault().id)
-      if (calendar.unknownZones.isNotEmpty()) row("Fusi orari", "Non riconosciuti", calendar.unknownZones.joinToString(", ") + " (ora mostrata com'è)")
+    val details = newDetails().apply {
+      val section = info.sectionCalendar
+      val zones = info.sectionTimeZones
+      fact(info.format, "iCalendar")
+      fact(info.events, info.eventCount(events))
+      if (todos > 0) fact(info.todos, info.todoCount(todos))
+      calendar.events.firstNotNullOfOrNull { it.start?.zoneName }?.let { fact(info.timeZone, it) }
+      row(section, info.name, calendar.name)
+      row(section, info.product, calendar.product)
+      row(section, info.version, calendar.version)
+      row(section, info.method, calendar.method)
+      row(section, info.events, events.toString())
+      row(section, info.todos, todos.toString())
+      row(section, info.journals, calendar.journals.takeIf { it > 0 }?.toString())
+      row(section, info.repeating, calendar.events.count { it.repeat != null }.toString())
+      row(section, info.allDayEvents, calendar.events.count { it.start?.allDay == true }.toString())
+      row(zones, info.declaredZones, calendar.zones.joinToString(", ").ifEmpty { info.noZones })
+      row(zones, info.deviceZone, ZoneId.systemDefault().id)
+      if (calendar.unknownZones.isNotEmpty()) {
+        row(zones, info.unknownZones, info.unknownZonesValue(calendar.unknownZones.joinToString(", ")))
+      }
       reading(decoded, source.sizeBytes, bytes.truncated)
     }
     val model = DataCalendarModel(name, calendar, request.openWith)
@@ -491,19 +519,21 @@ internal class DataOpen(private val request: FluidViewerRequest, private val set
   suspend fun contacts(): FluidViewerOpened {
     val bytes = readAll()
     val decoded = DataText.decode(bytes)
-    val contacts = DataVcard.parse(decoded.text)
-    if (contacts.isEmpty()) throw FluidViewerException(FluidViewerFailure.Corrupt, "Non ci sono contatti nel file")
+    val contacts = DataVcard.parse(decoded.text, words)
+    if (contacts.isEmpty()) throw FluidViewerException(FluidViewerFailure.Corrupt, errors.noContacts)
     val versions = contacts.mapNotNull { it.version }.distinct()
-    val details = DataDetails().apply {
-      fact("Formato", "vCard ${versions.joinToString(", ").ifEmpty { "" }}".trim())
-      fact("Contatti", if (contacts.size == 1) "1 contatto" else "${contacts.size} contatti")
+    val details = newDetails().apply {
+      val section = info.sectionContacts
+      val format = info.sectionFormat
+      fact(info.format, "vCard ${versions.joinToString(", ").ifEmpty { "" }}".trim())
+      fact(info.contacts, info.contactCount(contacts.size))
       val photos = contacts.count { it.photo != null }
-      if (photos > 0) fact("Foto", if (photos == 1) "1 foto" else "$photos foto")
-      contacts.take(50).forEach { c -> row("Contatti", c.name, listOfNotNull(c.organization, c.phones.firstOrNull()?.value, c.emails.firstOrNull()?.value).joinToString(" · ").ifEmpty { "—" }) }
-      if (contacts.size > 50) row("Contatti", "…", "altri ${contacts.size - 50}")
-      row("Formato", "Versioni vCard", versions.joinToString(", ").ifEmpty { "non dichiarata" })
-      row("Formato", "Con foto", photos.toString())
-      row("Formato", "Foto remote non scaricate", contacts.count { it.photoRemote }.takeIf { it > 0 }?.toString())
+      if (photos > 0) fact(info.photos, info.photoCount(photos))
+      contacts.take(50).forEach { c -> row(section, c.name, listOfNotNull(c.organization, c.phones.firstOrNull()?.value, c.emails.firstOrNull()?.value).joinToString(" · ").ifEmpty { "—" }) }
+      if (contacts.size > 50) row(section, "…", info.moreContacts(contacts.size - 50))
+      row(format, info.vcardVersions, versions.joinToString(", ").ifEmpty { info.notDeclared })
+      row(format, info.withPhoto, photos.toString())
+      row(format, info.remotePhotosSkipped, contacts.count { it.photoRemote }.takeIf { it > 0 }?.toString())
       reading(decoded, source.sizeBytes, bytes.truncated)
     }
     val model = DataContactsModel(name, contacts, request.openWith)
@@ -520,10 +550,10 @@ internal fun List<FluidViewerDetail>.consistentCopy(): List<FluidViewerDetail> =
   (this as? FluidViewerLiveDetails)?.current ?: toList()
 
 /** Come si vede una pagina web nel tema scuro, per il pannello info. */
-internal fun colorsLabel(colors: DataWebColors): String = when (colors) {
-  DataWebColors.None -> "nessun colore suo: nel tema scuro prende quelli del tema"
-  DataWebColors.Scheme -> "dichiara il suo schema chiaro e scuro"
-  DataWebColors.Own -> "colori suoi, rispettati anche nel tema scuro"
+internal fun colorsLabel(colors: DataWebColors, info: FluidDataInfoStrings): String = when (colors) {
+  DataWebColors.None -> info.noOwnColors
+  DataWebColors.Scheme -> info.ownColorScheme
+  DataWebColors.Own -> info.ownColors
 }
 
 /** Un flusso che conta i byte scritti: il tetto della trascrizione di un CSV in UTF-16 (R2). */

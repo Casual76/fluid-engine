@@ -63,6 +63,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val STORE` — I pacchetti dello Store: il vero e quello di sviluppo (critica M9).
     - `const val STORE_DEBUG`
     - `const val ARCHIVE` — Pampa Archive (F10.14): lo stesso pacchetto di `AiAssistPolicy` (F10.13), firmato con la chiave dello Store.
+    - `const val KEYBOARD` — F8.63 (K-03 della tastiera) · Fluid Keyboard: lo stesso pacchetto di `AiAssistPolicy.KeyboardPackage`, firmato con la chiave dello Store (anche la `.debug`, che vale solo con lo Store di sviluppo).
     - `val DEFAULT: Map<String, AppEntry>` — La tabella di partenza, uguale a `apps.json` del contratto v1 (una prova le confronta).
 
 ## `engine-account-host/account/host/AppearanceStore.kt`

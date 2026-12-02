@@ -5,6 +5,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,8 +46,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.layerBackdrop
@@ -203,7 +207,7 @@ private val TabBadgeOverlap = 10.dp
 /**
  * Le misure della barra di prima e del rail.
  *
- * [Height] e [RailWidth] sono ancora quelle di [FluidTabRail]: 64 dp per scheda, 84 dp di larghezza.
+ * Il [FluidTabRail] è largo [RailWidth] (84 dp) e ogni scheda è alta almeno [Height] (64 dp).
  * Per la barra in basso i numeri giusti sono quelli di [FluidFloatingTabBarDefaults], e
  * [ContentInset] di qui ne riserva 2 dp in più di quanti la barra nuova ne occupi (4 fino alla 3.x, con la barra a 60).
  */
@@ -353,6 +357,8 @@ internal fun tabIndicatorTranslation(
 private fun FluidTabItemContent(
   item: FluidTabItem,
   selected: Boolean,
+  labelStyle: TextStyle,
+  grip: FluidPressGrip,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -367,10 +373,10 @@ private fun FluidTabItemContent(
         this.selected = selected
         if (badgePhrase != null) stateDescription = badgePhrase
       }
-      .fluidPressable(onClick = onClick, pressedScale = 0.96f),
+      .fluidPressable(onClick = onClick, pressedScale = 0.96f, grip = grip),
     contentAlignment = Alignment.Center,
   ) {
-    FluidTabItemFace(item = item, selected = selected)
+    FluidTabItemFace(item = item, selected = selected, labelStyle = labelStyle)
   }
 }
 
@@ -386,6 +392,7 @@ private fun FluidTabItemContent(
 private fun FluidTabItemFace(
   item: FluidTabItem,
   selected: Boolean,
+  labelStyle: TextStyle,
 ) {
   val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
   // 4.0 (piano «iOS in Android», F1A.11): l'inchiostro del testo per tutte le schede, scelta o no, come la tab bar in
@@ -403,8 +410,9 @@ private fun FluidTabItemFace(
   )
 
   Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = RailLabelSidePadding),
     horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.spacedBy(2.dp),
+    verticalArrangement = Arrangement.spacedBy(RailIconLabelSpacing),
   ) {
     val glyph: @Composable () -> Unit = {
       // La gemella piena su ogni zona, come nella barra in basso (4.0: in Apple sono piene anche le non scelte), e la sua
@@ -430,11 +438,8 @@ private fun FluidTabItemFace(
     if (badge == null) glyph() else FluidTabBadgeAnchor(badge, glyph)
     Text(
       text = item.label,
-      style = MaterialTheme.typography.labelSmall,
-      fontWeight = FontWeight.Medium,
+      style = labelStyle,
       color = contentColor,
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -453,6 +458,9 @@ private fun FluidTabItemFace(
  * **Segni sulle zone** (pm-f1/ge): [FluidTabItem.badge] si disegna sull'icona della scheda, nella scheda e
  * nelle sue due copie, e la frase va sul nodo della scheda (vedi [FluidTabBadge]). Il rail non si ripiega,
  * quindi il segno si vede sempre.
+ *
+ * Le etichette possono andare a capo. Le schede hanno una quota comune che cresce con il testo
+ * più alto, così la goccia resta allineata. Quando la colonna è corta, le schede scorrono.
  *
  * Per un'azione **in testa** al rail c'e' l'overload con `header` (3.1.0). Questa firma e' quella della
  * 3.0 e resta identica: [onReselect] e' l'ultimo parametro, quindi una lambda finale
@@ -519,7 +527,7 @@ fun FluidTabRail(
   }
 }
 
-/** Il rail vero e proprio: la capsula di vetro, la goccia, le copie. Invariato dalla 3.0. */
+/** Il rail vero e proprio: la capsula di vetro, la goccia, le copie. */
 @Composable
 private fun FluidTabRailBody(
   items: List<FluidTabItem>,
@@ -550,10 +558,6 @@ private fun FluidTabRailBody(
   val railGlass = rememberGlassBackdrop()
   val tabsGlass = rememberGlassBackdrop()
   val indicatorBackdrop = rememberCombinedGlassBackdrop(railGlass, tabsGlass)
-
-  val itemHeight = FluidTabBarDefaults.Height
-  val itemHeightPx = with(density) { itemHeight.toPx() }
-  val liveItemHeightPx by rememberUpdatedState(itemHeightPx)
 
   // La molla della goccia: il valore e' la scheda (0..n-1), la pressione e' quella che la fa lente.
   // Con una scheda sola l'intervallo e' vuoto, e un intervallo vuoto fa dividere per zero la molla.
@@ -592,103 +596,123 @@ private fun FluidTabRailBody(
     derivedStateOf { drop.value.roundToInt().coerceIn(0, items.size - 1) }
   }
 
-  val tabs: @Composable () -> Unit = {
-    items.forEach { item ->
-      Box(modifier = Modifier.fillMaxWidth().height(itemHeight)) {
+  val labelStyle = MaterialTheme.typography.labelSmall.copy(
+    fontWeight = FontWeight.Medium,
+    textAlign = TextAlign.Center,
+  )
+  val measurer = rememberTextMeasurer(cacheSize = items.size)
+  BoxWithConstraints(modifier = modifier.width(FluidTabBarDefaults.RailWidth)) {
+    val itemHeight = with(density) {
+      val labelWidth = (maxWidth.roundToPx() - 2 * RailLabelSidePadding.roundToPx()).coerceAtLeast(0)
+      val labelMaxHeight = items.maxOf { item ->
+        measurer.measure(item.label, labelStyle, constraints = Constraints(maxWidth = labelWidth)).size.height
+      }
+      val faceHeight = labelMaxHeight + FluidTabBarDefaults.RailIconSize.roundToPx() + RailIconLabelSpacing.roundToPx()
+      maxOf(FluidTabBarDefaults.Height.roundToPx(), faceHeight + 2 * RailIndicatorInset.roundToPx()).toDp()
+    }
+    val itemHeightPx = with(density) { itemHeight.roundToPx().toFloat() }
+    val scrolls = itemHeight * items.size > maxHeight
+    val grip = if (scrolls) FluidPressGrip.YieldsToScroll else FluidPressGrip.HoldsFinger
+    val tabs: @Composable () -> Unit = {
+      items.forEach { item ->
         FluidTabItemContent(
           item = item,
           selected = item.route == selectedRoute,
-          modifier = Modifier.fillMaxSize(),
+          labelStyle = labelStyle,
+          grip = grip,
+          modifier = Modifier.fillMaxWidth().height(itemHeight),
           onClick = {
             if (item.route == selectedRoute) onReselect(item) else onSelect(item)
           },
         )
       }
     }
-  }
 
-  // L'indicatore sta in una fascia alta quanto la scheda meno un respiro sopra e sotto: il vetro e'
-  // centrato sulla scheda, come l'icona che ci sta dentro.
-  val indicatorHeight = itemHeight - RailIndicatorInset * 2
-
-  Box(modifier = modifier.width(FluidTabBarDefaults.RailWidth)) {
-    Column(
-      modifier = Modifier
-        .fillMaxSize()
-        .glassSurface(
-          state = backdrop,
-          tint = tint,
-          shape = ContinuousCornerShape(28.dp),
-          role = GlassRole.Floating,
-          exports = railGlass,
-        ),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      content = { tabs() },
-    )
-
-    Column(
-      modifier = Modifier
-        .clearAndSetSemantics {}
-        .alpha(0f)
-        .layerBackdrop(tabsGlass.layerBackdrop!!)
-        .fillMaxSize()
-        .graphicsLayer(colorFilter = ColorFilter.tint(accent)),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      content = { tabs() },
-    )
-
-    // La goccia. La corsa sta in un layer *prima* del vetro (la scala e lo squash, invece, nel suo
-    // `layerBlock`): il renderer inverte quella trasformazione quando campiona, quindi in ogni punto
-    // la lente ha in mano la scheda che c'e' davvero dietro. L'alfa e' solo la sparizione della goccia
-    // quando nessuna scheda e' scelta, e non scala niente.
+    // Il vetro del rail resta fermo. Le schede, le loro copie e la goccia scorrono insieme.
     Box(
-      modifier = Modifier
-        .graphicsLayer {
-          translationY = drop.value * liveItemHeightPx
-          alpha = lensAlpha
-        }
-        .padding(horizontal = RailIndicatorInset + 2.dp, vertical = RailIndicatorInset)
-        .then(
-          if (lensAvailable) {
-            Modifier.glassDrop(
-              backdrop = indicatorBackdrop.backdrop,
-              drag = drop,
-              lensSize = GlassDropLens.Slider,
-              face = dropFace,
-              reducedMotion = { reducedMotion },
-              shape = ContinuousCornerShape(22.dp),
-            )
-          } else {
-            // Sotto API 31 non c'e' lente: la scheda scelta resta segnata da una pastiglia piena.
-            Modifier
-              .clip(ContinuousCornerShape(22.dp))
-              .background(dropFace)
-          },
-        )
-        .fillMaxWidth()
-        .height(indicatorHeight),
+      Modifier.matchParentSize().glassSurface(
+        state = backdrop,
+        tint = tint,
+        shape = ContinuousCornerShape(28.dp),
+        role = GlassRole.Floating,
+        exports = railGlass,
+      ),
     )
+    Box(Modifier.fillMaxSize().then(if (scrolls) Modifier.verticalScroll(rememberScrollState()) else Modifier)) {
+      Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = { tabs() },
+      )
 
-    // La scheda scelta, di nuovo, sopra la goccia a riposo. Decorativa e senza tocco: la scheda vera
-    // sta sotto e ha l'una e l'altra cosa. Segue la goccia (corsa e crescita) e sfuma tre volte piu'
-    // in fretta della sua pressione, come l'icona che la pillola della tab bar ridisegna sopra di se'.
-    Box(
-      modifier = Modifier
-        .clearAndSetSemantics {}
-        .graphicsLayer {
-          translationY = drop.value * liveItemHeightPx
-          scaleX = drop.scaleX
-          scaleY = drop.scaleY
-          alpha = lensAlpha * (1f - drop.pressProgress * 3f).coerceIn(0f, 1f)
-        }
-        .fillMaxWidth()
-        .height(itemHeight),
-      contentAlignment = Alignment.Center,
-    ) {
-      FluidTabItemFace(item = items[dropIndex], selected = true)
+      val indicatorHeight = itemHeight - RailIndicatorInset * 2
+      Column(
+        modifier = Modifier
+          .clearAndSetSemantics {}
+          .alpha(0f)
+          .layerBackdrop(tabsGlass.layerBackdrop!!)
+          .fillMaxSize()
+          .graphicsLayer(colorFilter = ColorFilter.tint(accent)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        content = { tabs() },
+      )
+
+      // La goccia. La corsa sta in un layer *prima* del vetro (la scala e lo squash, invece, nel suo
+      // `layerBlock`): il renderer inverte quella trasformazione quando campiona, quindi in ogni punto
+      // la lente ha in mano la scheda che c'e' davvero dietro. L'alfa e' solo la sparizione della goccia
+      // quando nessuna scheda e' scelta, e non scala niente.
+      Box(
+        modifier = Modifier
+          .graphicsLayer {
+            translationY = drop.value * itemHeightPx
+            alpha = lensAlpha
+          }
+          .padding(horizontal = RailIndicatorInset + 2.dp, vertical = RailIndicatorInset)
+          .then(
+            if (lensAvailable) {
+              Modifier.glassDrop(
+                backdrop = indicatorBackdrop.backdrop,
+                drag = drop,
+                lensSize = GlassDropLens.Slider,
+                face = dropFace,
+                reducedMotion = { reducedMotion },
+                shape = ContinuousCornerShape(22.dp),
+              )
+            } else {
+              // Sotto API 31 non c'e' lente: la scheda scelta resta segnata da una pastiglia piena.
+              Modifier
+                .clip(ContinuousCornerShape(22.dp))
+                .background(dropFace)
+            },
+          )
+          .fillMaxWidth()
+          .height(indicatorHeight),
+      )
+
+      // La scheda scelta, di nuovo, sopra la goccia a riposo. Decorativa e senza tocco: la scheda vera
+      // sta sotto e ha l'una e l'altra cosa. Segue la goccia (corsa e crescita) e sfuma tre volte piu'
+      // in fretta della sua pressione, come l'icona che la pillola della tab bar ridisegna sopra di se'.
+      Box(
+        modifier = Modifier
+          .clearAndSetSemantics {}
+          .graphicsLayer {
+            translationY = drop.value * itemHeightPx
+            scaleX = drop.scaleX
+            scaleY = drop.scaleY
+            alpha = lensAlpha * (1f - drop.pressProgress * 3f).coerceIn(0f, 1f)
+          }
+          .fillMaxWidth()
+          .height(itemHeight),
+        contentAlignment = Alignment.Center,
+      ) {
+        FluidTabItemFace(item = items[dropIndex], selected = true, labelStyle = labelStyle)
+      }
     }
   }
 }
+
+private val RailIconLabelSpacing = 2.dp
+private val RailLabelSidePadding = 4.dp
 
 /** Il respiro fra il bordo della scheda e la goccia: sopra e sotto. Ai lati sono due dp in piu'. */
 private val RailIndicatorInset = 6.dp

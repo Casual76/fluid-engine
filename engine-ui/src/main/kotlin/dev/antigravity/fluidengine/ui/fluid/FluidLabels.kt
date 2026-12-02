@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerWords
 
 /**
  * Le parole che l'engine dice da se', quelle che nessun parametro passava (3.0.1): i nomi per TalkBack di
@@ -224,6 +225,25 @@ data class FluidLabels(
   val contentStatesEmptyDetail: String = FluidContentStateStrings().emptyDetail,
   val contentStatesLoading: String = FluidContentStateStrings().loading,
   // --- fine F8.1 ---
+  // --- F8.49 ---
+  /**
+   * Le parole dei visori (F8.49, E-34 di Pampa Archive): il telaio, i preset, il visualizzatore di immagini e il foglio di
+   * condivisione del visore. I visori le leggono da qui quando l'app non dà le loro `strings`.
+   */
+  val viewer: FluidViewerWords = FluidViewerWords(),
+  // --- fine F8.49 ---
+  // --- F8.52 ---
+  /**
+   * Le parole della ricerca (F8.52): il campo, la ricerca della barra, «Trova nella pagina», il contatore e i gettoni.
+   * I campi le leggono da qui quando l'app non dà le loro `labels`.
+   */
+  val search: FluidSearchLabels = FluidSearchLabels(),
+  /**
+   * Le parole delle file di pillole e dei suggerimenti della ricerca (F8.52). Un [LocalFluidFilterLabels] dell'app
+   * vince.
+   */
+  val filters: FluidFilterLabels = FluidFilterLabels(),
+  // --- fine F8.52 ---
 ) {
   // --- F8.1 ---
   /** Le parole del testo che si muove, raggruppate: `FluidExpandableText`, `FluidTimerText`, `FluidAsyncImage`. */
@@ -408,6 +428,13 @@ data class FluidLabels(
       contentStatesEmptyDetail = FluidContentStateStrings.english().emptyDetail,
       contentStatesLoading = FluidContentStateStrings.english().loading,
       // --- fine F8.1 ---
+      // --- F8.49 ---
+      viewer = FluidViewerWords.english(),
+      // --- fine F8.49 ---
+      // --- F8.52 ---
+      search = FluidSearchLabels.english(),
+      filters = FluidFilterLabels.english(),
+      // --- fine F8.52 ---
     )
   }
 }

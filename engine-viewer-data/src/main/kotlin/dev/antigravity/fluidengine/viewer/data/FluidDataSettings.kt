@@ -6,6 +6,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidWebResponse
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
 import java.io.File
 import java.io.InputStream
+import java.util.Locale
 
 /**
  * F6C.13 · Ciò che un'app può dare alla famiglia «data». Di serie niente: la famiglia trovata con `ServiceLoader` apre
@@ -27,6 +28,8 @@ import java.io.InputStream
  * @param openFile «Apri con…» per un file dentro il file (l'allegato di una mail): l'app riceve una copia in cache.
  *   `null`: l'allegato si apre solo dentro il visore.
  * @param strings le parole delle pagine.
+ * @param locale la Locale di date e numeri (F8.52). `null`: quella che le parole scelgono dalla configurazione del
+ *   telefono ([FluidDataStrings.formatLocale]): di serie l'italiano, in inglese quella del telefono se è inglese.
  */
 @Immutable
 data class FluidDataSettings(
@@ -35,6 +38,7 @@ data class FluidDataSettings(
   val openLink: ((String) -> Unit)? = null,
   val openFile: ((name: String, mimeType: String?, file: File) -> Unit)? = null,
   val strings: FluidDataStrings = FluidDataStrings(),
+  val locale: Locale? = null,
 )
 
 /** Le parole delle pagine della famiglia «data». Come le altre `Fluid*Strings`: un'app tradotta le passa tutte. */
@@ -90,4 +94,91 @@ data class FluidDataStrings(
   val fewerHeaders: String = "Mostra meno intestazioni",
   val copyEvents: String = "Copia gli eventi",
   val copyContacts: String = "Copia i contatti",
-)
+  // --- F8.52 ---
+  /**
+   * La Locale di date e numeri: riceve quella della configurazione del telefono. Di serie l'italiano, come prima; in
+   * inglese quella del telefono se è inglese, altrimenti l'inglese americano. [FluidDataSettings.locale] vince.
+   */
+  val formatLocale: (configuration: Locale) -> Locale = { Locale.ITALY },
+  /** I nomi dei tipi. */
+  val typeNames: FluidDataTypeStrings = FluidDataTypeStrings(),
+  /** L'albero, il testo sorgente, i capitoli, gli allegati e le miniature. */
+  val page: FluidDataPageStrings = FluidDataPageStrings(),
+  /** Il pannello info. */
+  val info: FluidDataInfoStrings = FluidDataInfoStrings(),
+  /** I calendari. */
+  val calendar: FluidDataCalendarStrings = FluidDataCalendarStrings(),
+  /** I contatti. */
+  val contacts: FluidDataContactStrings = FluidDataContactStrings(),
+  /** Le frasi degli errori e dei libri protetti. */
+  val errors: FluidDataErrorStrings = FluidDataErrorStrings(),
+  // --- fine F8.52 ---
+) {
+  companion object {
+    /**
+     * F8.49 (E-34) · Le stesse parole in inglese, tutte (F8.52: anche il pannello info, calendario, contatti, mail,
+     * libri ed errori). Si danno alla famiglia all'avvio:
+     * `FluidViewerRegistry.install(FluidDataFamily(FluidDataSettings(strings = FluidDataStrings.english())))`.
+     * Date e numeri seguono la Locale del telefono se è inglese, altrimenti l'inglese americano; per un'altra Locale,
+     * `FluidDataSettings(locale = …)`.
+     */
+    fun english(): FluidDataStrings = FluidDataStrings(
+      rendered = "Rendered",
+      source = "Source",
+      tree = "Tree",
+      text = "Text",
+      find = "Find",
+      showMore = { shown, total ->
+        "Show ${minOf(DataProfile.TreePage, total - shown)} more · ${englishCount(shown)} of ${englishCount(total)}"
+      },
+      truncated = { "The file goes on: the first ${englishCount(it)} values are shown" },
+      invalid = "The file isn’t valid",
+      showInText = "Show in text",
+      loadImages = "Load images",
+      remoteBlocked = { if (it == 1) "1 remote image blocked" else "$it remote images blocked" },
+      contents = "Contents",
+      previousChapter = "Previous chapter",
+      nextChapter = "Next chapter",
+      chapter = { current, count, percent -> "Chapter $current of $count · $percent%" },
+      attachments = "Attachments",
+      backToMessage = "Back to message",
+      from = "From",
+      to = "To",
+      cc = "Cc",
+      date = "Date",
+      noSubject = "(no subject)",
+      addToCalendar = "Add to calendar",
+      addToContacts = "Add to contacts",
+      allDay = "All day",
+      copied = "Copied",
+      empty = "The file is empty",
+      webFailed = "The page can’t be shown here",
+      loading = "Loading",
+      protectedTitle = "DRM protected",
+      openWith = "Open with…",
+      share = "Share",
+      more = "More",
+      expandAll = "Expand all",
+      collapseAll = "Collapse all",
+      copyText = "Copy text",
+      textSize = "Text size",
+      textSizeStep = { "$it%" },
+      reload = "Reload",
+      backToStart = "Back to top",
+      allHeaders = "Show all headers",
+      fewerHeaders = "Show fewer headers",
+      copyEvents = "Copy events",
+      copyContacts = "Copy contacts",
+      formatLocale = { if (it.language == "en") it else Locale.US },
+      typeNames = FluidDataTypeStrings.english(),
+      page = FluidDataPageStrings.english(),
+      info = FluidDataInfoStrings.english(),
+      calendar = FluidDataCalendarStrings.english(),
+      contacts = FluidDataContactStrings.english(),
+      errors = FluidDataErrorStrings.english(),
+    )
+  }
+}
+
+/** Un numero nella Locale della pagina che scrive, o all'americana: «100,000». */
+private fun englishCount(n: Int): String = String.format(DataLocaleScope.or(Locale.US), "%,d", n)

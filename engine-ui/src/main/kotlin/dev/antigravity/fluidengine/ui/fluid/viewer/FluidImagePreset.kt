@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import dev.antigravity.fluidengine.ui.fluid.FluidZoom
 import dev.antigravity.fluidengine.ui.fluid.FluidZoomState
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidZoomState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
@@ -142,7 +143,12 @@ fun FluidImagePreset(file: FluidViewerContent.Image) {
 data class FluidImagePresetStrings(
   val play: String = "Riproduci animazione",
   val pause: String = "Metti in pausa l'animazione",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidImagePresetStrings = FluidImagePresetStrings(play = "Play animation", pause = "Pause animation")
+  }
+}
 
 /**
  * Un'immagine animata (GIF, WebP animata, l'animazione dell'app) come contenuto del visore. `engine-ui` non decodifica:
@@ -161,9 +167,11 @@ fun fluidAnimatedImage(
   description: String? = null,
   still: Painter? = null,
   aspectRatio: Float? = drawableAspectRatio(drawable) ?: still?.intrinsicSize?.let(::sizeAspectRatio),
-  strings: FluidImagePresetStrings = FluidImagePresetStrings(),
+  strings: FluidImagePresetStrings? = null,
 ): FluidViewerContent.Image = FluidViewerContent.Image(aspectRatio) {
-  FluidAnimatedImage(drawable, description = description, still = still, strings = strings)
+  // F8.49: senza parole sue, quelle del visore dove la pagina si disegna (`LocalFluidLabels`).
+  FluidAnimatedImage(drawable, description = description, still = still,
+    strings = strings ?: LocalFluidLabels.current.viewer.image)
 }
 
 private fun drawableAspectRatio(drawable: Drawable): Float? {
@@ -193,7 +201,7 @@ fun FluidAnimatedImage(
   modifier: Modifier = Modifier,
   description: String? = null,
   still: Painter? = null,
-  strings: FluidImagePresetStrings = FluidImagePresetStrings(),
+  strings: FluidImagePresetStrings = LocalFluidLabels.current.viewer.image,
 ) {
   val active = currentFluidViewerPageActive()
   val reduced = LocalFluidMotionPolicy.current.reducedMotion

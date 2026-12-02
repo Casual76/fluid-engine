@@ -110,4 +110,14 @@ data class FluidViewerResumeStrings(
   val line: (line: Int) -> String = { "Riprendi dalla riga $it" },
   val changed: String = "Il file è cambiato dall'ultima lettura",
   val dismiss: String = "Ignora",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidViewerResumeStrings = FluidViewerResumeStrings(
+      page = { "Resume from page $it" },
+      line = { "Resume from line $it" },
+      changed = "The file has changed since you last read it",
+      dismiss = "Dismiss",
+    )
+  }
+}

@@ -241,12 +241,12 @@ class FluidDecodedImage private constructor(
       } catch (e: FluidViewerException) {
         throw e
       } catch (e: FileNotFoundException) {
-        throw FluidViewerException(FluidViewerFailure.Unreadable, "Immagine non leggibile", e)
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.imageUnreadable, e)
       } catch (e: SecurityException) {
-        throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato", e)
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDenied, e)
       } catch (e: IOException) {
         // `ImageDecoder.DecodeException` è un IOException: byte rotti o un formato che la piattaforma non conosce.
-        throw FluidViewerException(FluidViewerFailure.Corrupt, "Immagine non decodificabile", e)
+        throw FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.imageUndecodable, e)
       }
     }
 
@@ -288,7 +288,7 @@ class FluidDecodedImage private constructor(
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       stream().use { BitmapFactory.decodeStream(it, null, bounds) }
       if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-        throw FluidViewerException(FluidViewerFailure.Unsupported, "Formato d'immagine non decodificabile qui")
+        throw FluidViewerException(FluidViewerFailure.Unsupported, FluidViewerErrorStrings.current.imageFormatUnsupported)
       }
       var sample = 1
       while ((bounds.outWidth + sample.toLong() - 1) / sample *
@@ -298,7 +298,7 @@ class FluidDecodedImage private constructor(
       }
       val options = BitmapFactory.Options().apply { inSampleSize = sample }
       val bitmap = stream().use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw FluidViewerException(FluidViewerFailure.Corrupt, "Immagine non decodificabile")
+        ?: throw FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.imageUndecodable)
       return FluidDecodedImage(bitmap.width, bitmap.height, bounds.outWidth, bounds.outHeight, bitmap.asImageBitmap(), null)
     }
   }

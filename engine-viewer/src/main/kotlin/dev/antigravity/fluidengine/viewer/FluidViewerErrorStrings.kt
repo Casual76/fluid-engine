@@ -1,0 +1,70 @@
+package dev.antigravity.fluidengine.viewer
+
+import androidx.compose.runtime.Immutable
+
+/**
+ * F8.52 · Le frasi dei file che non si aprono nel registro e nei preset di serie di engine-viewer: finiscono nel
+ * messaggio di [FluidViewerException] (e quindi in [FluidViewerDocument.failure]), che un'app può mostrare. Di serie in
+ * italiano; un'app tradotta le cambia una volta all'avvio:
+ *
+ * ```kotlin
+ * FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()
+ * ```
+ *
+ * Si leggono quando l'errore succede. I messaggi per chi programma (un tetto negativo, un documento chiuso, un'attesa
+ * superata) restano come sono. Le frasi sotto la scheda del file, sullo schermo, sono altre: `FluidViewerException.notice`
+ * (il PDF di `engine-viewer-pdf`, `FluidPdfStrings`) e le parole del visore.
+ */
+@Immutable
+data class FluidViewerErrorStrings(
+  val imageUnreadable: String = "Immagine non leggibile",
+  val permissionDenied: String = "Permesso negato",
+  val imageUndecodable: String = "Immagine non decodificabile",
+  val imageFormatUnsupported: String = "Formato d'immagine non decodificabile qui",
+  /** [what]: il nome del file o il suo indirizzo. */
+  val pdfUnreadable: (what: String) -> String = { "PDF non leggibile: $it" },
+  val pdfCopyUnreadable: String = "Copia del PDF non leggibile",
+  val pdfProtected: String = "PDF protetto da password",
+  val pdfBroken: String = "PDF rotto o non valido",
+  val badDescriptor: String = "Descrittore non valido",
+  val permissionDeniedFor: (what: String) -> String = { "Permesso negato: $it" },
+  val pdfStreamTooLarge: (maxBytes: Long) -> String = { "PDF oltre $it byte da un flusso" },
+  val textUnreadable: (name: String) -> String = { "Testo non leggibile: $it" },
+  val notOpened: (name: String) -> String = { "Il file non si apre: $it" },
+  val tooLargeToOpen: (name: String) -> String = { "Il file è troppo grande da aprire: $it" },
+  val deviceCannotOpen: (name: String) -> String = { "Questo dispositivo non apre il file: $it" },
+  val noMemory: String = "Memoria disponibile insufficiente per questa anteprima",
+  val sourceClosed: (name: String) -> String = { "Sorgente chiusa: $it" },
+  val streamTooLarge: (maxBytes: Long, name: String) -> String = { maxBytes, name -> "Oltre $maxBytes byte da un flusso: $name" },
+  val fileUnreadable: (name: String) -> String = { "File non leggibile: $it" },
+) {
+  companion object {
+    /** Le frasi in uso. Un'app che traduce le cambia all'avvio. */
+    @Volatile
+    @JvmStatic
+    var current: FluidViewerErrorStrings = FluidViewerErrorStrings()
+
+    /** Le stesse frasi in inglese: `FluidViewerErrorStrings.current = FluidViewerErrorStrings.english()` all'avvio. */
+    fun english(): FluidViewerErrorStrings = FluidViewerErrorStrings(
+      imageUnreadable = "The image can’t be read",
+      permissionDenied = "Permission denied",
+      imageUndecodable = "The image can’t be decoded",
+      imageFormatUnsupported = "This image format can’t be decoded here",
+      pdfUnreadable = { "The PDF can’t be read: $it" },
+      pdfCopyUnreadable = "The PDF copy can’t be read",
+      pdfProtected = "Password-protected PDF",
+      pdfBroken = "The PDF is damaged or invalid",
+      badDescriptor = "Invalid file descriptor",
+      permissionDeniedFor = { "Permission denied: $it" },
+      pdfStreamTooLarge = { "The PDF stream is larger than $it bytes" },
+      textUnreadable = { "The text can’t be read: $it" },
+      notOpened = { "The file can’t be opened: $it" },
+      tooLargeToOpen = { "The file is too large to open: $it" },
+      deviceCannotOpen = { "This device can’t open the file: $it" },
+      noMemory = "Not enough memory available for this preview",
+      sourceClosed = { "Source closed: $it" },
+      streamTooLarge = { maxBytes, name -> "The stream is larger than $maxBytes bytes: $name" },
+      fileUnreadable = { "The file can’t be read: $it" },
+    )
+  }
+}

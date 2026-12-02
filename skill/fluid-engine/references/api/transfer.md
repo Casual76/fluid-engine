@@ -40,14 +40,6 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `const val ChannelId: String` — Il canale delle notifiche dei trasferimenti.
     - `const val NotificationId: Int` — L'id della notifica del servizio in primo piano.
-- `data class TransferNotificationPhrases(val title: String = "Trasferimenti", val channel: String = "Trasferimenti", val channelDescription: String = "Gli scaricamenti e i caricamenti in corso", val of: String = "di", val remaining: (String) -> String = { "ancora $it" }, val andOthers: (Int) -> String = { n -> if (n == 1) "e un altro" else "e altri $…, val conditions: FluidConditionPhrases = FluidConditionPhrases(), val pause: String = "Pausa", val cancel: String = "Annulla", val doneOne: (title: String, upload: Boolean) -> String = { title, upload -> if (upload) "$title caricato…, val doneMany: (Int) -> String = { "$it trasferimenti completati" }, val failedOne: (String) -> String = { "$it non riuscito" }, val operation: (FluidTransferDirection) -> FluidTransferOperationLabels? = { FluidTransferOperationLabels.italian(it) }, val files: (done: String, total: String, count: Int) -> String = { done, total, _ -> "$done di $total file" }, val operationOutcome: (title: String, phrase: String) -> String = { title, phrase -> "$phrase: $title" }, val conflict: String = "Serve una scelta", val review: String = "Da controllare")` — Le parole della notifica semplice e della notifica viva, di serie italiane.
-  - `fun line(done: Long, total: Long, remainingMillis: Long?): String` — «12,4 MB di 48 MB · ancora 17 s».
-  - `fun operationOf(item: FluidTransferItem): FluidTransferOperationLabels?` — F8.36 · Le parole dell'operazione di [item], al singolare o al plurale secondo i suoi file; null per la rete.
-  - `fun text(item: FluidTransferItem): String?` — F8.36 · Il testo della notifica per [item]: in attesa la frase dell'app o quella del motivo («Non sei a casa», «Aspetto il Wi-Fi»); un conflitto o un esito da controllare con l'operazione («Copia · Serve una scelta»); se no i numeri, col nome dell'operazione e i file davanti («Estrazione · 3 di 12 file · 50,4 MB di 120 MB · ancora 17 s»). Per scaricare e caricare è [line], come prima.
-  - `fun done(item: FluidTransferItem): String` — F8.36 · L'esito riuscito di [item]: «Pampa Notes 2.4 scaricato», «Estrazione completata: Vacanze.zip».
-  - `fun failed(item: FluidTransferItem): String` — F8.36 · L'esito non riuscito di [item]: «Pampa Notes 2.4 non riuscito», «Estrazione non riuscita: Vacanze.zip».
-  - `companion object`
-    - `fun english(): TransferNotificationPhrases`
 
 ## `engine-transfer/transfer/FluidTransfers.kt`
 
@@ -89,5 +81,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `const val UpdateId: String` — L'id dell'attività viva dei trasferimenti: lo stesso della pillola (`FluidTransferActivityId` di engine-ui).
     - `const val NotificationId: Int` — L'id della notifica del servizio in primo piano, lo stesso della notifica semplice.
-- `fun FluidTransferOverview.toLiveUpdate(controls: FluidTransferControls, phrases: TransferNotificationPhrases = TransferNotificationPhrases(), open: String? = null): FluidLiveUpdate` — La coda come attività viva: il trasferimento in corso (o «Pampa Notes 2.4 e altri 2»), «12,4 MB di 48 MB · ancora 17 s» o il perche' dell'attesa, l'avanzamento di tutto quello che e' in giro, «Pausa» e «Annulla» su quello in corso. Pura.
-- `fun fluidTransferOutcome(overview: FluidTransferOverview, sinceMillis: Long, phrases: TransferNotificationPhrases = TransferNotificationPhrases()): FluidLiveOutcome` — L'esito di un giro della coda per l'attività viva: non riuscito se uno finito da [sinceMillis] non e' riuscito (col suo nome e il motivo), riuscito se almeno uno e' arrivato, in silenzio se non e' finito niente (aspetta o e' in pausa: lo dice la pagina). Pura.
+- `fun FluidTransferOverview.toLiveUpdate(controls: FluidTransferControls, phrases: TransferNotificationPhrases = TransferNotificationPhrases(), open: String? = null): FluidLiveUpdate` — **DEPRECATO: Usa toLiveUpdate di engine-foundation.** — Converte la coda in un’attività viva. Rimanda a [foundationToLiveUpdate] in engine-foundation.
+- `fun fluidTransferOutcome(overview: FluidTransferOverview, sinceMillis: Long, phrases: TransferNotificationPhrases = TransferNotificationPhrases()): FluidLiveOutcome` — **DEPRECATO: Usa fluidTransferOutcome di engine-foundation.** — Converte l’esito di un giro della coda. Rimanda a [foundationFluidTransferOutcome] in engine-foundation.
+
+## `engine-transfer/transfer/TransferNotificationPhrases.kt`
+
+- `typealias TransferNotificationPhrases` — **DEPRECATO: Usa TransferNotificationPhrases di engine-foundation.** — Le parole dei trasferimenti. Questo nome resta disponibile per gli import delle app esistenti.

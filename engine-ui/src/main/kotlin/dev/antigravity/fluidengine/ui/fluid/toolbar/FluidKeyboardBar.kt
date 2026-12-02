@@ -392,7 +392,11 @@ fun FluidToolbarScope.history(
   button(KeyboardPresetId.Redo, FluidIcons.Redo, redoLabel, onRedo, enabled = canRedo)
 }
 
-/** «Trova» accanto alle frecce, con lo stesso contatore e le parole di F6B.6. */
+/**
+ * «Trova» accanto alle frecce, con lo stesso contatore e le parole di F6B.6. Il blocco della barra non è componibile e
+ * non legge `LocalFluidLabels` da sé: un'app tradotta passa `labels` (per esempio `LocalFluidLabels.current.search`,
+ * letto nella schermata, fuori dal blocco; F8.52).
+ */
 fun FluidToolbarScope.findInText(
   query: String,
   navigation: FluidSearchNavigation,

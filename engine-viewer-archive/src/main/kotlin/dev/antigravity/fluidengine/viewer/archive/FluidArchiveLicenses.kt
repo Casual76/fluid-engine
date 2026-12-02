@@ -27,3 +27,23 @@ val FluidArchiveLicenses: List<FluidLicense> = buildList {
       "https://tukaani.org/xz/java.html", "Decodifica LZMA nei 7z cifrati."))
   }
 }
+
+/** F8.52 · Le stesse licenze di [FluidArchiveLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidArchiveLicensesEnglish: List<FluidLicense> = FluidArchiveLicenses.map { licence ->
+  when (licence.name) {
+    "libarchive-android" -> licence.copy(author = "Google LLC and Zhang Hai", role = "Android bindings for libarchive.")
+    "libarchive" -> licence.copy(author = "Tim Kientzle and contributors", role = "Reading ZIP, 7z, RAR and TAR.")
+    // Uguale, campo per campo, alla riga di engine-viewer-pdf: nei crediti resta una.
+    "zlib" -> licence.copy(author = "Jean-loup Gailly and Mark Adler", role = "DEFLATE and gzip decoding.")
+    "bzip2" -> licence.copy(author = "Julian Seward and contributors", role = "bzip2 decoding.")
+    "XZ Utils (liblzma)" -> licence.copy(author = "Lasse Collin and contributors", licence = "0BSD and public domain",
+      role = "XZ and LZMA decoding.")
+    "LZ4" -> licence.copy(author = "Yann Collet and contributors", role = "Codec included in libarchive.")
+    "Zstandard" -> licence.copy(author = "Meta Platforms and contributors", role = "Zstandard decoding.")
+    "Mbed TLS" -> licence.copy(author = "Arm and contributors", role = "Cryptography support for libarchive.")
+    "Apache Commons Compress, IO, Codec e Lang" -> licence.copy(name = "Apache Commons Compress, IO, Codec and Lang",
+      role = "Fallback for encrypted 7z, with its dependencies.")
+    "XZ for Java" -> licence.copy(role = "LZMA decoding in encrypted 7z.")
+    else -> licence
+  }
+}

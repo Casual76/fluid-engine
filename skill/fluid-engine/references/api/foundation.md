@@ -47,7 +47,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `enum class ThemeMode` — How the app decides between its light and dark palettes.
 - `enum class AccentMode` — Where the accent colour comes from.
-- `data class EngineSettings(val themeMode: ThemeMode = ThemeMode.SYSTEM, val accentMode: AccentMode = AccentMode.BRAND, val customAccentName: String = "fluid", val dynamicColorEnabled: Boolean = true, val amoledEnabled: Boolean = false, val hapticsEnabled: Boolean = true, val glassPreference: Float? = null, val textScale: Float = 1f, val highContrast: Boolean = false, val reducedMotion: Boolean = false)` — Everything the engine needs to know to paint an app.
+- `data class EngineSettings(val themeMode: ThemeMode = ThemeMode.SYSTEM, val accentMode: AccentMode = AccentMode.BRAND, val customAccentName: String = "fluid", val dynamicColorEnabled: Boolean = true, val amoledEnabled: Boolean = false, val hapticsEnabled: Boolean = true, val glassPreference: Float? = null, val textScale: Float = 1f, val highContrast: Boolean = false, val reducedMotion: Boolean = false, val hapticsStrength: Float = EngineHapticsStrength.Default)` — Everything the engine needs to know to paint an app.
+- `object EngineHapticsStrength` — F8.66 (K-04) · I limiti di [EngineSettings.hapticsStrength]: da metà al doppio della forza disegnata. Fuori da qui un valore si riporta dentro ([coerce]); un valore che non è un numero vale il valore di serie.
+  - `const val Min` — La metà della forza disegnata: più piano di così a molti motori non arriva nemmeno il colpo.
+  - `const val Default` — La forza com'è disegnata, quella di serie.
+  - `const val Max` — Il doppio: i colpi che arrivano già al massimo della scala non salgono oltre, gli altri sì.
+  - `val Range: ClosedFloatingPointRange<Float>`
+  - `fun coerce(value: Float): Float`
 
 ## `engine-foundation/foundation/EngineVersion.kt`
 
@@ -676,3 +682,20 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun italian(direction: FluidTransferDirection): FluidTransferOperationLabels?` — Le parole di serie, in italiano, di un'operazione dell'engine; null per scaricare, caricare e le operazioni dell'app.
     - `fun english(direction: FluidTransferDirection): FluidTransferOperationLabels?` — Le parole di serie, in inglese; null come per [italian].
+
+## `engine-foundation/foundation/transfer/live/FluidTransferLiveUpdate.kt`
+
+- `const val FluidTransferLiveUpdateId: String` — L’identificatore di serie dell’attività viva dei trasferimenti, usato anche dalla pillola.
+- `fun FluidTransferOverview.toLiveUpdate(controls: FluidTransferControls, phrases: TransferNotificationPhrases = TransferNotificationPhrases(), open: String? = null): FluidLiveUpdate` — La coda come attività viva: il trasferimento in corso (o «Pampa Notes 2.4 e altri 2»), «12,4 MB di 48 MB · ancora 17 s» o il perche' dell'attesa, l'avanzamento di tutto quello che e' in giro, «Pausa» e «Annulla» su quello in corso. Pura.
+- `fun fluidTransferOutcome(overview: FluidTransferOverview, sinceMillis: Long, phrases: TransferNotificationPhrases = TransferNotificationPhrases()): FluidLiveOutcome` — L'esito di un giro della coda per l'attività viva: non riuscito se uno finito da [sinceMillis] non e' riuscito (col suo nome e il motivo), riuscito se almeno uno e' arrivato, in silenzio se non e' finito niente (aspetta o e' in pausa: lo dice la pagina). Pura.
+
+## `engine-foundation/foundation/transfer/live/TransferNotificationPhrases.kt`
+
+- `data class TransferNotificationPhrases(val title: String = "Trasferimenti", val channel: String = "Trasferimenti", val channelDescription: String = "Gli scaricamenti e i caricamenti in corso", val of: String = "di", val remaining: (String) -> String = { "ancora $it" }, val andOthers: (Int) -> String = { n -> if (n == 1) "e un altro" else "e altri $…, val conditions: FluidConditionPhrases = FluidConditionPhrases(), val pause: String = "Pausa", val cancel: String = "Annulla", val doneOne: (title: String, upload: Boolean) -> String = { title, upload -> if (upload) "$title caricato…, val doneMany: (Int) -> String = { "$it trasferimenti completati" }, val failedOne: (String) -> String = { "$it non riuscito" }, val operation: (FluidTransferDirection) -> FluidTransferOperationLabels? = { FluidTransferOperationLabels.italian(it) }, val files: (done: String, total: String, count: Int) -> String = { done, total, _ -> "$done di $total file" }, val operationOutcome: (title: String, phrase: String) -> String = { title, phrase -> "$phrase: $title" }, val conflict: String = "Serve una scelta", val review: String = "Da controllare")` — Le parole della notifica semplice e della notifica viva, di serie italiane.
+  - `fun line(done: Long, total: Long, remainingMillis: Long?): String` — «12,4 MB di 48 MB · ancora 17 s».
+  - `fun operationOf(item: FluidTransferItem): FluidTransferOperationLabels?` — F8.36 · Le parole dell'operazione di [item], al singolare o al plurale secondo i suoi file; null per la rete.
+  - `fun text(item: FluidTransferItem): String?` — F8.36 · Il testo della notifica per [item]: in attesa la frase dell'app o quella del motivo («Non sei a casa», «Aspetto il Wi-Fi»); un conflitto o un esito da controllare con l'operazione («Copia · Serve una scelta»); se no i numeri, col nome dell'operazione e i file davanti («Estrazione · 3 di 12 file · 50,4 MB di 120 MB · ancora 17 s»). Per scaricare e caricare è [line], come prima.
+  - `fun done(item: FluidTransferItem): String` — F8.36 · L'esito riuscito di [item]: «Pampa Notes 2.4 scaricato», «Estrazione completata: Vacanze.zip».
+  - `fun failed(item: FluidTransferItem): String` — F8.36 · L'esito non riuscito di [item]: «Pampa Notes 2.4 non riuscito», «Estrazione non riuscita: Vacanze.zip».
+  - `companion object`
+    - `fun english(): TransferNotificationPhrases` — Le parole inglesi per i trasferimenti e le operazioni sui file.

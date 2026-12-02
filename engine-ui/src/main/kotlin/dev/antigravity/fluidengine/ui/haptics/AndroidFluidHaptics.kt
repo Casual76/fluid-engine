@@ -10,6 +10,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.Settings
+import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.foundation.FluidDeviceConditions
 import dev.antigravity.fluidengine.foundation.FluidWork
 import androidx.compose.runtime.Composable
@@ -36,6 +37,19 @@ interface HapticPort {
 
   val systemHapticsEnabled: Boolean
   val powerSave: Boolean
+
+  /**
+   * Il vibratore regola l'ampiezza di un colpo a durata fissa (`Vibrator.hasAmplitudeControl()`, API 26+): la strada
+   * della forza regolabile per un telefono che non ha le primitive (F8.66). Falso di serie: una porta scritta prima
+   * compila com'e', e per il motore e' un telefono a forza fissa.
+   */
+  val hasAmplitudeControl: Boolean get() = false
+
+  /**
+   * Un colpo solo di [durationMillis] a [amplitude] (1-255): `VibrationEffect.createOneShot`. Vero se e' partito; falso
+   * (di serie) lascia la parola alla costante di piattaforma. Con l'uso «tocco», o «notifica» se [attention].
+   */
+  fun vibrateOneShot(durationMillis: Int, amplitude: Int, attention: Boolean): Boolean = false
 }
 
 /**
@@ -43,11 +57,21 @@ interface HapticPort {
  * piattaforma altrove; sempre dietro all'interruttore dell'app, all'impostazione tattile di
  * sistema e, per i tick continui, al risparmio energetico. Un tick continuo non si ripete piu'
  * spesso di ogni 40 ms: sotto, il motore lo perde comunque e la batteria no.
+ *
+ * **La forza (F8.66, K-04).** [strength] e' un moltiplicatore della forza di ogni colpo composto (da
+ * [EngineHapticsStrength.Min] a [EngineHapticsStrength.Max], 1 = come disegnato), letto a **ogni** evento come
+ * [enabled]. Tre strade, dalla piu' fine: le **primitive** (ogni colpo composto, scalato e tenuto in 0-1); l'**ampiezza**
+ * (solo i due eventi della digitazione, `KeyTap` e `KeyRepeat`, su un telefono senza primitive ma con il controllo
+ * dell'ampiezza: un colpo breve d'ampiezza regolata); e la **forza fissa** (la costante di piattaforma, che non si
+ * regola). A forza 1 i telefoni senza primitive suonano la costante di sempre: chi non tocca il cursore non sente niente
+ * di diverso. Le allerte non si attenuano, e i tre colpi del tasto che cresce sono costanti del produttore: la forza non
+ * li tocca. [strengthControl] (e [info]) dice quale strada ha questo telefono.
  */
 class FluidHapticsImpl(
   private val port: HapticPort,
   private val enabled: () -> Boolean,
   private val clock: () -> Long = System::currentTimeMillis,
+  private val strength: () -> Float = { EngineHapticsStrength.Default },
 ) : FluidHaptics {
 
   private val supported: Set<Int> by lazy { port.supportedPrimitives(FluidHapticPatterns.primitivesUsed) }
@@ -55,6 +79,8 @@ class FluidHapticsImpl(
   private var lastContinuousAt = Long.MIN_VALUE / 2
   private var lastDiscreteAt = Long.MIN_VALUE / 2
   private var lastGrainAt = Long.MIN_VALUE / 2
+  // Il passo della ripetizione del Cancella e' suo: un tick di un gesto non lo sposta, ne' lui sposta quello dei tick.
+  private var lastKeyRepeatAt = Long.MIN_VALUE / 2
 
   override val engine: FluidHapticEngine
     get() = when {
@@ -87,8 +113,15 @@ class FluidHapticsImpl(
     if (event.continuous) {
       if (port.powerSave) return
       val now = clock()
-      if (now - lastContinuousAt < CONTINUOUS_MIN_GAP_MILLIS) return
-      lastContinuousAt = now
+      if (event == FluidHapticEvent.KeyRepeat) {
+        // Al piu' uno ogni 50 ms (F8.66): il Cancella tenuto accelera, e oltre quel passo il vibratore non separa i
+        // colpi e la batteria li paga lo stesso. Il passo e' suo, non quello dei 40 ms degli altri tick.
+        if (now - lastKeyRepeatAt < KEY_REPEAT_MIN_GAP_MILLIS) return
+        lastKeyRepeatAt = now
+      } else {
+        if (now - lastContinuousAt < CONTINUOUS_MIN_GAP_MILLIS) return
+        lastContinuousAt = now
+      }
     } else if (event in FluidHapticPatterns.coalescible) {
       // Una vibrazione per momento (3.0): il secondo evento di controllo nello stesso istante e'
       // lo stesso momento detto da un altro componente, e suonarlo troncherebbe il primo.
@@ -97,11 +130,30 @@ class FluidHapticsImpl(
       lastDiscreteAt = now
     }
     val attention = event == FluidHapticEvent.AlertAlarm || event == FluidHapticEvent.AlertWatch || event == FluidHapticEvent.AlertClear
+    // Le allerte devono farsi sentire: la forza regolata dall'utente non le attenua (e non le rinforza).
+    val factor = if (attention) EngineHapticsStrength.Default else EngineHapticsStrength.coerce(strength())
     // Se la composizione non parte (permesso mancante, device che la rifiuta) resta la costante
     // di piattaforma: meglio un feedback diverso da quello disegnato che nessun feedback.
-    if (!usesComposition(event) || !port.vibrate(FluidHapticPatterns.composition(event), attention)) {
-      port.platform(FluidHapticPatterns.fallback(event))
+    if (usesComposition(event) && port.vibrate(scaled(FluidHapticPatterns.composition(event), factor), attention)) return
+    // La forza regolabile dove non ci sono primitive (F8.66): i tasti della digitazione, se il telefono regola l'ampiezza
+    // e la forza non e' quella di serie. A forza 1 la costante di sistema per il tasto e' gia' quella giusta.
+    if (event in FluidHapticPatterns.keyEvents && factor != EngineHapticsStrength.Default && port.hasAmplitudeControl &&
+      port.vibrateOneShot(KEY_ONE_SHOT_MILLIS, FluidHapticPatterns.keyAmplitude(event, factor), attention)
+    ) {
+      return
     }
+    port.platform(FluidHapticPatterns.fallback(event))
+  }
+
+  /** I tasti della digitazione: la forza si regola come dice [strengthControlFor] per `KeyTap`. */
+  override val strengthControl: FluidHapticStrengthControl get() = strengthControlFor(FluidHapticEvent.KeyTap)
+
+  /** Come si regola la forza di [event] su questo telefono (vedi [FluidHapticStrengthControl]). */
+  fun strengthControlFor(event: FluidHapticEvent): FluidHapticStrengthControl = when {
+    !port.hasVibrator -> FluidHapticStrengthControl.Fixed
+    usesComposition(event) -> FluidHapticStrengthControl.Composition
+    event in FluidHapticPatterns.keyEvents && port.hasAmplitudeControl -> FluidHapticStrengthControl.Amplitude
+    else -> FluidHapticStrengthControl.Fixed
   }
 
   override fun grain(intensity: Float, style: FluidHapticGrainStyle) {
@@ -119,7 +171,8 @@ class FluidHapticsImpl(
     val now = clock()
     if (now - lastGrainAt < GRAIN_MIN_GAP_MILLIS) return
     lastGrainAt = now
-    val step = HapticPrimitiveStep(HapticPrimitive.TICK, intensity.coerceIn(0f, 1f))
+    // La forza regolata vale anche per la grana dell'engine (quella di LibrePods e' la costante di sistema, sopra).
+    val step = HapticPrimitiveStep(HapticPrimitive.TICK, (intensity * EngineHapticsStrength.coerce(strength())).coerceIn(0f, 1f))
     if (HapticPrimitive.TICK !in supported || !port.vibrate(listOf(step), attention = false)) {
       // Il tick di sistema che usa LibrePods per la stessa cosa: senza primitive non si dosa la forza,
       // ma il treno resta un treno.
@@ -134,15 +187,30 @@ class FluidHapticsImpl(
     supportedPrimitives = supported,
     systemHapticsEnabled = port.systemHapticsEnabled,
     powerSave = port.powerSave,
+    hasAmplitudeControl = port.hasAmplitudeControl,
+    strengthControl = strengthControl,
   )
 
   companion object {
     const val CONTINUOUS_MIN_GAP_MILLIS = 40L
 
+    /** Il passo della ripetizione del Cancella (F8.66, K-04): al piu' un colpo di `KeyRepeat` ogni 50 ms. */
+    const val KEY_REPEAT_MIN_GAP_MILLIS = 50L
+
+    /**
+     * La durata del colpo breve d'ampiezza regolata dei tasti, dove non ci sono primitive (F8.66): un tic di un
+     * `TICK` e mezzo, abbastanza perche' anche un motore a massa eccentrica parta. Da tarare in mano.
+     */
+    const val KEY_ONE_SHOT_MILLIS = 12
+
     /** Il tetto della grana: un granello ogni 8 ms al massimo (sotto, il motore non li separa). */
     const val GRAIN_MIN_GAP_MILLIS = 8L
   }
 }
+
+/** Ogni colpo di [steps] con la forza moltiplicata per [factor] e tenuta in 0-1; ritardi e primitive restano. A 1, la stessa lista. */
+private fun scaled(steps: List<HapticPrimitiveStep>, factor: Float): List<HapticPrimitiveStep> =
+  if (factor == EngineHapticsStrength.Default) steps else steps.map { it.copy(scale = (it.scale * factor).coerceIn(0f, 1f)) }
 
 /** La fotografia del vibratore per una pagina "Prova i feedback". */
 data class FluidHapticsInfo(
@@ -151,6 +219,10 @@ data class FluidHapticsInfo(
   val supportedPrimitives: Set<Int>,
   val systemHapticsEnabled: Boolean,
   val powerSave: Boolean,
+  /** Il vibratore regola l'ampiezza (`hasAmplitudeControl`). Di serie falso, per chi la costruisce da se'. */
+  val hasAmplitudeControl: Boolean = false,
+  /** Come si regola la forza dei tasti della digitazione su questo telefono (vedi [FluidHapticStrengthControl]). */
+  val strengthControl: FluidHapticStrengthControl = FluidHapticStrengthControl.Fixed,
 )
 
 /**
@@ -222,6 +294,14 @@ class AndroidHapticPort(
     }.isSuccess
   }
 
+  // Dall'API 26 (il minSdk dell'engine): `hasAmplitudeControl` e `createOneShot` ci sono sempre.
+  override val hasAmplitudeControl: Boolean get() = runCatching { vibrator?.hasAmplitudeControl() == true }.getOrDefault(false)
+
+  override fun vibrateOneShot(durationMillis: Int, amplitude: Int, attention: Boolean): Boolean =
+    runCatching {
+      play(VibrationEffect.createOneShot(durationMillis.coerceAtLeast(1).toLong(), amplitude.coerceIn(1, 255)), attention)
+    }.getOrDefault(false)
+
   override fun platform(type: androidx.compose.ui.hapticfeedback.HapticFeedbackType) {
     val compose = platformHaptics
     if (compose != null) {
@@ -280,17 +360,29 @@ private const val NO_REPEAT = -1
  *
  * @param enabled letto a **ogni** evento: e' l'interruttore dell'app (`EngineSettings.hapticsEnabled`),
  *   e cambiarlo dalle impostazioni vale subito, senza ricreare niente.
+ * @param strength la forza (`EngineSettings.hapticsStrength`, da [EngineHapticsStrength.Min] a
+ *   [EngineHapticsStrength.Max], 1 di serie), letta a **ogni** evento come [enabled]. Dove il telefono non sa regolarla
+ *   il colpo resta a forza fissa: `FluidHaptics.strengthControl` lo dice.
  */
-fun fluidHapticsFor(context: Context, enabled: () -> Boolean = { true }): FluidHaptics =
-  FluidHapticsImpl(AndroidHapticPort(context.applicationContext ?: context), enabled = enabled)
+fun fluidHapticsFor(
+  context: Context,
+  enabled: () -> Boolean = { true },
+  strength: () -> Float = { EngineHapticsStrength.Default },
+): FluidHaptics =
+  FluidHapticsImpl(AndroidHapticPort(context.applicationContext ?: context), enabled = enabled, strength = strength)
 
 /** L'istanza per un tema: una per composizione del tema, che legge l'interruttore a ogni evento. */
 @Composable
-fun rememberAndroidFluidHaptics(enabled: Boolean): FluidHaptics {
+fun rememberAndroidFluidHaptics(enabled: Boolean, strength: Float = EngineHapticsStrength.Default): FluidHaptics {
   val context = LocalContext.current
   val platform = LocalHapticFeedback.current
   val enabledState = rememberUpdatedState(enabled)
+  val strengthState = rememberUpdatedState(strength)
   return remember(context, platform) {
-    FluidHapticsImpl(AndroidHapticPort(context.applicationContext, platform), enabled = { enabledState.value })
+    FluidHapticsImpl(
+      AndroidHapticPort(context.applicationContext, platform),
+      enabled = { enabledState.value },
+      strength = { strengthState.value },
+    )
   }
 }

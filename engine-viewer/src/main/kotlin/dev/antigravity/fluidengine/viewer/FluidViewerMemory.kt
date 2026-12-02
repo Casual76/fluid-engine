@@ -288,7 +288,7 @@ internal fun pixelPeak(size: IntSize, bytesPerPixel: Int, scratch: Long = 64L * 
 }
 
 internal fun noViewerMemory(): Nothing =
-  throw FluidViewerException(FluidViewerFailure.TooLarge, "Memoria disponibile insufficiente per questa anteprima")
+  throw FluidViewerException(FluidViewerFailure.TooLarge, FluidViewerErrorStrings.current.noMemory)
 
 /** Adattatore dei moduli di famiglia per una superficie a misura riducibile e il suo scratch simultaneo. */
 @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)

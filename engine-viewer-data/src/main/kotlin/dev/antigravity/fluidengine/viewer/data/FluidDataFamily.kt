@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
  * | JSON, JSONC, NDJSON, XML, plist | un albero con i punti colorati per tipo, «Albero \| Testo», «Mostra altri», riga e colonna degli errori |
  * | EPUB 2 e 3 | a capitoli, come un libro (corpo 19, colonna di 552 dp, titoli grandi), con l'indice e le immagini; con un DRM la pagina «Protetto da DRM» col sistema, il motivo e «Apri con…» |
  * | EML | intestazioni, corpo HTML (immagini `cid:`) o di testo, allegati che si aprono col risolutore |
- * | ICS | gli eventi come schede: fusi, giornate intere, ripetizioni in italiano |
+ * | ICS | gli eventi come schede: fusi, giornate intere, ripetizioni a parole |
  * | VCF | i contatti come schede, con la foto |
  *
  * Ogni tipo dà al pannello info i suoi dati (`FluidViewerOpened.details`): i fatti in capsule hanno la sezione `null`,
@@ -35,6 +35,9 @@ import kotlinx.coroutines.withContext
  * La famiglia trovata da `ServiceLoader` usa [FluidDataSettings] di serie; un'app che vuole dare la cartella di un HTML,
  * il permesso per le immagini remote o «Apri con…» per gli allegati installa la sua:
  * `FluidViewerRegistry.install(FluidDataFamily(FluidDataSettings(…)))`.
+ *
+ * Le parole sono in italiano; per l'inglese, tutte, `FluidDataSettings(strings = FluidDataStrings.english())`: i nomi
+ * dei tipi, le pagine, il pannello info, gli errori e le date e i numeri nella Locale giusta (F8.52).
  *
  * **Nessuna rete, mai**: il modulo non ha il permesso INTERNET e non apre connessioni; ogni risorsa di una pagina web
  * passa da `onRequest`, che serve solo i byte del file e blocca il resto ([DataWeb.Policy]).
@@ -45,43 +48,43 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
 
   override val types: List<FluidViewerFamilyType> = listOf(
     FluidViewerFamilyType(
-      Markdown, "Documento Markdown", extensions = setOf("md", "markdown", "mdown", "mkd", "mkdn"),
+      Markdown, settings.strings.typeNames.markdown, extensions = setOf("md", "markdown", "mdown", "mkd", "mkdn"),
       mimeTypes = setOf("text/markdown", "text/x-markdown"), kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Html, "Pagina web", extensions = setOf("html", "htm", "xhtml"), mimeTypes = setOf("text/html", "application/xhtml+xml"),
+      Html, settings.strings.typeNames.html, extensions = setOf("html", "htm", "xhtml"), mimeTypes = setOf("text/html", "application/xhtml+xml"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Csv, "Tabella CSV", extensions = setOf("csv"), mimeTypes = setOf("text/csv", "application/csv", "text/comma-separated-values"),
+      Csv, settings.strings.typeNames.csv, extensions = setOf("csv"), mimeTypes = setOf("text/csv", "application/csv", "text/comma-separated-values"),
       kind = FluidFileKind.Spreadsheet, priority = Priority, preset = FluidViewerPreset.Grid,
     ),
     FluidViewerFamilyType(
-      Tsv, "Tabella TSV", extensions = setOf("tsv", "tab"), mimeTypes = setOf("text/tab-separated-values"),
+      Tsv, settings.strings.typeNames.tsv, extensions = setOf("tsv", "tab"), mimeTypes = setOf("text/tab-separated-values"),
       kind = FluidFileKind.Spreadsheet, priority = Priority, preset = FluidViewerPreset.Grid,
     ),
     FluidViewerFamilyType(
-      Json, "Dati JSON", extensions = setOf("json", "jsonc", "json5", "geojson", "webmanifest", "har", "jsonld", "topojson"),
+      Json, settings.strings.typeNames.json, extensions = setOf("json", "jsonc", "json5", "geojson", "webmanifest", "har", "jsonld", "topojson"),
       mimeTypes = setOf("application/json", "application/geo+json", "application/ld+json", "application/manifest+json", "text/json"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Ndjson, "Dati NDJSON", extensions = setOf("ndjson", "jsonl", "ldjson"),
+      Ndjson, settings.strings.typeNames.ndjson, extensions = setOf("ndjson", "jsonl", "ldjson"),
       mimeTypes = setOf("application/x-ndjson", "application/jsonl", "application/x-jsonlines"), kind = FluidFileKind.Text,
       priority = Priority,
     ),
     FluidViewerFamilyType(
-      Xml, "Documento XML", extensions = setOf("xml", "xsd", "xsl", "xslt", "kml", "gpx", "rss", "atom", "opf", "ncx", "xliff", "resx"),
+      Xml, settings.strings.typeNames.xml, extensions = setOf("xml", "xsd", "xsl", "xslt", "kml", "gpx", "rss", "atom", "opf", "ncx", "xliff", "resx"),
       mimeTypes = setOf("application/xml", "text/xml", "application/rss+xml", "application/atom+xml", "application/gpx+xml",
         "application/vnd.google-earth.kml+xml"),
       kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Plist, "Property list", extensions = setOf("plist"), mimeTypes = setOf("application/x-plist", "application/x-bplist"),
+      Plist, settings.strings.typeNames.plist, extensions = setOf("plist"), mimeTypes = setOf("application/x-plist", "application/x-bplist"),
       signature = FluidViewerSignature.ascii("bplist00"), kind = FluidFileKind.Text, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Epub, "Libro EPUB", extensions = setOf("epub"), mimeTypes = setOf("application/epub+zip"),
+      Epub, settings.strings.typeNames.epub, extensions = setOf("epub"), mimeTypes = setOf("application/epub+zip"),
       // L'EPUB vuole «mimetype» come prima voce, non compressa: il suo testo sta a 38 byte dall'inizio.
       signature = FluidViewerSignature.anyOf(
         FluidViewerSignature.ascii("mimetypeapplication/epub+zip", offset = 30),
@@ -90,15 +93,15 @@ class FluidDataFamily(val settings: FluidDataSettings = FluidDataSettings()) : F
       kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Eml, "Messaggio di posta", extensions = setOf("eml", "mht", "mhtml"), mimeTypes = setOf("message/rfc822"),
+      Eml, settings.strings.typeNames.eml, extensions = setOf("eml", "mht", "mhtml"), mimeTypes = setOf("message/rfc822"),
       kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Ics, "Calendario", extensions = setOf("ics", "ical", "ifb", "vcs"), mimeTypes = setOf("text/calendar"),
+      Ics, settings.strings.typeNames.ics, extensions = setOf("ics", "ical", "ifb", "vcs"), mimeTypes = setOf("text/calendar"),
       signature = FluidViewerSignature.ascii("BEGIN:VCALENDAR"), kind = FluidFileKind.Document, priority = Priority,
     ),
     FluidViewerFamilyType(
-      Vcf, "Contatti", extensions = setOf("vcf", "vcard"), mimeTypes = setOf("text/vcard", "text/x-vcard", "text/directory"),
+      Vcf, settings.strings.typeNames.vcf, extensions = setOf("vcf", "vcard"), mimeTypes = setOf("text/vcard", "text/x-vcard", "text/directory"),
       signature = FluidViewerSignature.ascii("BEGIN:VCARD"), kind = FluidFileKind.Document, priority = Priority,
     ),
   )

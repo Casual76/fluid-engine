@@ -124,9 +124,17 @@ class AiAssistConsent(private val host: AiAssistHost) {
       val askPage: Boolean,
       val askFile: Boolean = false,
       val keepDays: Int = AiAssistFileCapabilities.DefaultKeepDays,
+      /**
+       * F8.63 (K-02, K-05): l'app manda solo domande con `history` (la tastiera): la prima domanda dice anche che il
+       * testo va al servizio scelto in PampAI, con le sue regole, e cosa resta in PampAI.
+       */
+      val history: Boolean = false,
     ) : Step {
       val question: String
         get() = when {
+          askApp && history -> "$appName vuole usare Aria. Il testo che le mandi va al servizio di IA scelto in PampAI, " +
+            "con la tua chiave, e quel servizio può avere regole sue di conservazione. In PampAI restano solo le chat di " +
+            "«Chiedi ad Aria», per continuarle lì; correzioni, traduzioni e il resto non restano. Consenti?"
           askFile -> {
             val head = if (askApp) "$appName vuole usare Aria e mandarle il file che hai aperto quando le chiedi qualcosa."
             else "$appName vuole mandare ad Aria il file che hai aperto quando le chiedi qualcosa."
@@ -172,7 +180,7 @@ class AiAssistConsent(private val host: AiAssistHost) {
     val askFile = withFile && file == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopeFile in entry.scopes
     val askPage = !askFile && withPage && page == AiAssistConsentState.NotAsked && AiAssistPolicy.ScopePage in entry.scopes
     return if (askApp || askPage || askFile) {
-      Step.Ask(callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays)
+      Step.Ask(callingPackage, entry.name, askApp, askPage, askFile, host.fileKeepDays, history = entry.requiresHistory)
     } else {
       Step.Decided(app, page, file)
     }

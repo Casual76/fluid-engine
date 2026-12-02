@@ -12,8 +12,8 @@ import dev.antigravity.fluidengine.account.AccountProtocol
  * hanno il ricevitore di `engine-account` **e la firma dello Store**. Un'app con un'altra firma non sa nemmeno che
  * qualcosa è cambiato.
  *
- * L'app non si fida del contenuto e rilegge dal provider; un'app ferma dall'utente («Forza arresto») o mai aperta non lo
- * riceve (Android non sveglia i pacchetti fermi), e si rimette in pari alla prossima apertura.
+ * L'app rilegge dal provider. Solo l'uscita da remoto (`wiped`) include i pacchetti fermi: è un avviso di sicurezza.
+ * La rilettura all'avvio recupera un avviso perso, anche dopo il primo sblocco del telefono.
  *
  * Il manifest di `engine-account-host` dichiara la `<queries>` per vedere i ricevitori.
  */
@@ -38,11 +38,11 @@ class AccountChangedBroadcaster(private val context: Context) {
   fun send(what: List<String>): Int {
     val targets = receivers()
     for (pkg in targets) {
-      context.sendBroadcast(
-        Intent(AccountProtocol.ACTION_CHANGED)
-          .setPackage(pkg)
-          .putStringArrayListExtra(AccountProtocol.EXTRA_WHAT, ArrayList(what)),
-      )
+      val intent = Intent(AccountProtocol.ACTION_CHANGED)
+        .setPackage(pkg)
+        .putStringArrayListExtra(AccountProtocol.EXTRA_WHAT, ArrayList(what))
+      if (AccountProtocol.What.WIPED in what) intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+      context.sendBroadcast(intent)
     }
     return targets.size
   }

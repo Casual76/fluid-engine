@@ -100,4 +100,46 @@ class FluidSegmentedRtlTest {
     assertTrue(!segmentedTouchOnDrop(fingerValue = 1.6f, dropValue = 1f))
     assertTrue(!segmentedTouchOnDrop(fingerValue = 0f, dropValue = 1f))
   }
+
+  // --- La sagoma della goccia per la fila delle voci (F8.59) -------------------------------------------------------
+
+  @Test
+  fun `the drop frame the labels fade inside is where the drop is drawn, from left to right`() {
+    // Pista di 3 segmenti da 100 con 4 px di margine: larga 308, alta 64.
+    val first = segmentedDropFrame(0f, 308f, 64f, 4f, segment, rtl = false)
+    assertEquals(4f, first.left, 0f)
+    assertEquals(104f, first.right, 0f)
+    assertEquals(4f, first.top, 0f)
+    assertEquals(60f, first.bottom, 0f)
+    val third = segmentedDropFrame(2f, 308f, 64f, 4f, segment, rtl = false)
+    assertEquals(204f, third.left, 0f)
+    assertEquals(304f, third.right, 0f)
+  }
+
+  @Test
+  fun `from right to left the drop frame starts on the right, where the first segment is`() {
+    val first = segmentedDropFrame(0f, 308f, 64f, 4f, segment, rtl = true)
+    assertEquals(204f, first.left, 0f)
+    assertEquals(304f, first.right, 0f)
+    val third = segmentedDropFrame(2f, 308f, 64f, 4f, segment, rtl = true)
+    assertEquals(4f, third.left, 0f)
+    assertEquals(104f, third.right, 0f)
+  }
+
+  @Test
+  fun `the drop frame is centred on the label of the segment it stands on, in both directions`() {
+    // Il centro del segmento [i] nella fila delle voci: margine + (i + 1/2) segmenti dal bordo d'inizio.
+    for (rtl in listOf(false, true)) {
+      for (step in 0..20) {
+        val value = step / 10f
+        val frame = segmentedDropFrame(value, 308f, 64f, 4f, segment, rtl)
+        val fromStart = 4f + (value + 0.5f) * segment
+        val expected = if (rtl) 308f - fromStart else fromStart
+        assertEquals("rtl=$rtl valore $value", expected, frame.center.x, 0.001f)
+        // E le due direzioni sono specchi esatti.
+        val mirror = segmentedDropFrame(value, 308f, 64f, 4f, segment, !rtl)
+        assertEquals("rtl=$rtl valore $value", 308f - frame.right, mirror.left, 0.001f)
+      }
+    }
+  }
 }

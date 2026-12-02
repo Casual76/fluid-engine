@@ -46,6 +46,15 @@ val FluidSceneViewerLicenses: List<FluidLicense> = listOf(
     "https://github.com/google/filament/blob/v1.71.5/LICENSE", "Modelli 3D, materiali e luce"),
 )
 
+/** F8.52 · Le stesse licenze di [FluidSceneViewerLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidSceneViewerLicensesEnglish: List<FluidLicense> = FluidSceneViewerLicenses.map { licence ->
+  when (licence.name) {
+    "Filament, gltfio e Filament Utils" ->
+      licence.copy(name = "Filament, gltfio and Filament Utils", role = "3D models, materials and light")
+    else -> licence
+  }
+}
+
 /** Famiglia opt-in dei modelli 3D, scoperta dal registro dei visori. */
 class FluidSceneFamily : FluidViewerFamily {
   override val id = "3d"
@@ -63,14 +72,15 @@ class FluidSceneFamily : FluidViewerFamily {
     val stats = model.stats
     val numbers = NumberFormat.getNumberInstance()
     val measures = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 6 }
+    val words = FluidSceneStrings.current
     return FluidViewerOpened(content, listOf(
-      FluidViewerDetail("Formato", request.type.label),
-      FluidViewerDetail("Triangoli", numbers.format(stats.triangles)),
-      FluidViewerDetail("Vertici", numbers.format(stats.vertices)),
-      FluidViewerDetail("Materiali", numbers.format(stats.materials)),
-      FluidViewerDetail("Texture", numbers.format(stats.textures), "Modello"),
-      FluidViewerDetail("Animazioni", numbers.format(stats.animations), "Modello"),
-      FluidViewerDetail("Dimensioni", listOf(stats.width, stats.height, stats.depth).joinToString(" × ", transform = measures::format), "Modello"),
+      FluidViewerDetail(words.format, request.type.label),
+      FluidViewerDetail(words.triangles, numbers.format(stats.triangles)),
+      FluidViewerDetail(words.vertices, numbers.format(stats.vertices)),
+      FluidViewerDetail(words.materials, numbers.format(stats.materials)),
+      FluidViewerDetail(words.textures, numbers.format(stats.textures), words.sectionModel),
+      FluidViewerDetail(words.animations, numbers.format(stats.animations), words.sectionModel),
+      FluidViewerDetail(words.dimensions, listOf(stats.width, stats.height, stats.depth).joinToString(" × ", transform = measures::format), words.sectionModel),
     ))
   }
 
@@ -103,11 +113,13 @@ internal class ScenePage(
   private var autoRotate by mutableStateOf(false)
   private var frameReady by mutableStateOf(false)
 
+  // F8.52: le parole di quando la pagina nasce ([FluidSceneStrings.current]).
+  private val words = FluidSceneStrings.current
   private val animated get() = model.stats.animations > 0
-  private val playLabel get() = if (playing) "Pausa" else "Riproduci"
+  private val playLabel get() = if (playing) words.pause else words.play
 
   /** Il nome di un'animazione per il menu: quello del file, o «Animazione N». */
-  private fun animationName(index: Int): String = model.animationNames.getOrNull(index) ?: "Animazione ${index + 1}"
+  private fun animationName(index: Int): String = model.animationNames.getOrNull(index) ?: words.animation(index + 1)
 
   /**
    * Le azioni del tipo in «•••», lette quando il menu si apre: la clip e la rotazione di quel momento, e i comandi che
@@ -115,9 +127,9 @@ internal class ScenePage(
    */
   private fun typeActions(extensionBar: Boolean): List<FluidContextAction> = listOfNotNull(
     if (extensionBar && animated) FluidContextAction(playLabel) { playing = !playing } else null,
-    if (extensionBar || animated) FluidContextAction("Inquadra") { reset++ } else null,
+    if (extensionBar || animated) FluidContextAction(words.frame) { reset++ } else null,
     if (model.stats.animations < 2) null else FluidContextAction(
-      "Animazioni", subtitle = animationName(animation),
+      words.animations, subtitle = animationName(animation),
       children = List(model.stats.animations) { index ->
         // Scegliere un'animazione la fa vedere: da ferma la posa non cambierebbe.
         FluidContextAction(animationName(index), selected = index == animation) {
@@ -126,7 +138,7 @@ internal class ScenePage(
         }
       },
     ) {},
-    FluidContextAction("Rotazione automatica", selected = autoRotate) { autoRotate = !autoRotate },
+    FluidContextAction(words.autoRotate, selected = autoRotate) { autoRotate = !autoRotate },
   )
 
   val content = FluidViewerContent.Custom(
@@ -136,9 +148,9 @@ internal class ScenePage(
         if (!extensionBar) {
           if (animated) button("3d.play", if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, playLabel,
             { playing = !playing }, FluidToolbarPlacement.BottomBar)
-          else button("3d.frame", Icons.Default.CenterFocusStrong, "Inquadra", { reset++ }, FluidToolbarPlacement.BottomBar)
+          else button("3d.frame", Icons.Default.CenterFocusStrong, words.frame, { reset++ }, FluidToolbarPlacement.BottomBar)
         }
-        viewerTypeActions { typeActions(extensionBar) }
+        viewerTypeActions(words.more) { typeActions(extensionBar) }
         extension?.actions(this)
       }
     },
@@ -148,8 +160,8 @@ internal class ScenePage(
       Box(Modifier.fillMaxSize().padding(contentPadding), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.spacedBy(FluidScreenDefaults.HorizontalPadding)) {
-          Text("Il modello non si apre su questo dispositivo", style = MaterialTheme.typography.bodyLarge)
-          if (openWith != null) FluidButton("Apri con…", openWith)
+          Text(words.cannotOpen, style = MaterialTheme.typography.bodyLarge)
+          if (openWith != null) FluidButton(words.openWith, openWith)
         }
       }
     } else {
@@ -162,7 +174,7 @@ internal class ScenePage(
             failure = true
           }
         },
-        modifier = Modifier.fillMaxSize().semantics { contentDescription = "Modello 3D, $name" },
+        modifier = Modifier.fillMaxSize().semantics { contentDescription = words.description(name) },
         onReset = null,
         onRelease = { (it as SceneSurface).dispose() },
         update = { (it as SceneSurface).update(active && extension?.overlayVisible != true &&

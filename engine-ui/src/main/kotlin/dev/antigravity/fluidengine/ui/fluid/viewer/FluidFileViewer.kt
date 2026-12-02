@@ -101,8 +101,8 @@ fun NavGraphBuilder.fluidFileViewerRoute(
  * `FluidScreen`: una scatola grande quanto il visore, sopra il file e il telaio e sotto il pannello informazioni, che
  * riceve il fondale del visore per il suo vetro. La scatola finisce sulla cima della capsula in basso (e toglie quel
  * tratto dagli inset), anche quando le barre sono nascoste: chi si appoggia in fondo non copre la capsula e non salta.
- * Un `BackHandler` composto lì dentro viene prima dello strumento attivo e del visore; il dito che torna al file si
- * sente con [FluidViewerFileTouch].
+ * Un `BackHandler` composto lì dentro viene prima dello strumento attivo e del visore; il tocco sul file si sente con
+ * [FluidViewerFileTouch] (scorrerlo no: F9.16d, seguito).
  */
 @Composable
 fun FluidFileViewer(
@@ -115,7 +115,7 @@ fun FluidFileViewer(
   onBack: () -> Unit = viewerBackAction(),
   modifier: Modifier = Modifier,
   onPageChange: (Int) -> Unit = {},
-  strings: FluidViewerStrings = FluidViewerStrings(),
+  strings: FluidViewerStrings = LocalFluidLabels.current.viewer.frame,
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
   overlay: @Composable BoxScope.(GlassBackdropState) -> Unit = {},
@@ -166,6 +166,9 @@ fun FluidFileViewer(
     }
   }
   val front by LocalFluidRouteFront.current
+  // F8.57 (E-33 di Pampa Archive): dentro una FluidAdaptiveNavigation larga il visore copre la navigazione, come Quick Look
+  // su iPad. Nel foglio no: il foglio sta già davanti a tutto, la navigazione resta sotto la pagina scurita.
+  val coversNavigation = AdaptiveFullScreenRequest(enabled = sheet == null, fileViewer = true)
   val pageSpace = LocalSharedPage.current
   val density = LocalDensity.current.density
   val dismissState = rememberUpdatedState(infoOpen || tool != null)
@@ -238,7 +241,7 @@ fun FluidFileViewer(
     val source = (files[page] as? FluidViewerContent.Pages)?.source
     val name = pageDetails[page]?.file?.name
     if (source == null || name == null || source.count <= 0) null
-    else ({ viewerPrintPages(printContext, fluidViewerTitleName(name), source, printScope) })
+    else ({ viewerPrintPages(printContext, fluidViewerTitleName(name), source, printScope, strings.printFallbackName) })
   }
   val photo = file?.blackBackground == true
   val pageColor = if (photo) Color.Black else MaterialTheme.colorScheme.surface
@@ -284,8 +287,12 @@ fun FluidFileViewer(
       }
     }
   }
+  // F8.57: coprendo la navigazione il telaio si disegna nel visore (che sta sopra la navigazione), non nella barra
+  // dell'host, e comincia dalla cima della finestra, non sotto la capsula in alto.
   CompositionLocalProvider(LocalFluidGlassModalHostState provides modal, LocalViewerDocumentRoute provides documentRoute,
-    LocalViewerAccessories provides accessories) {
+    LocalViewerAccessories provides accessories,
+    LocalFluidPageBar provides (if (coversNavigation) null else LocalFluidPageBar.current),
+    LocalFluidTopChromeBand provides (if (coversNavigation) 0.dp else LocalFluidTopChromeBand.current)) {
     val fade = if (documentRoute && pageSpace != null) Modifier.graphicsLayer {
       val host = pageSpace.host
       if (sourceFree.value && !host.crossfading) alpha = viewerUnanchoredOpacity(host.upperExitFraction())
@@ -482,7 +489,7 @@ fun FluidFileViewer(
   onBack: () -> Unit = viewerBackAction(),
   modifier: Modifier = Modifier,
   onPageChange: (Int) -> Unit = {},
-  strings: FluidViewerStrings = FluidViewerStrings(),
+  strings: FluidViewerStrings = LocalFluidLabels.current.viewer.frame,
   fileActions: @Composable (index: Int) -> FluidViewerFileActions? = { null },
   renderContent: @Composable (FluidViewerContent, chromeVisible: Boolean) -> Unit = { file, visible -> ViewerBody(file, visible) },
   onDismissRequest: (() -> Unit)?,

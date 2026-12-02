@@ -22,7 +22,6 @@ import dev.antigravity.fluidengine.viewer.FluidSyntax
 import dev.antigravity.fluidengine.viewer.FluidThumbnailPainter
 import dev.antigravity.fluidengine.viewer.FluidViewerRequest
 import java.io.StringReader
-import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -56,6 +55,7 @@ internal object DataThumbnail {
 
   suspend fun of(request: FluidViewerRequest, settings: FluidDataSettings, sizePx: Int): ImageBitmap? {
     val source = request.source
+    val words = DataWords.of(settings, request.context.resources.configuration.locales[0])
     val reserve = dev.antigravity.fluidengine.viewer.FluidViewerRaster.thumbnailScratch(0)
     suspend fun bytes(limit: Int = TextBytes): DataBytes = source.open().use { input ->
       DataText.read(input, limit, source.sizeBytes) { capacity ->
@@ -65,7 +65,7 @@ internal object DataThumbnail {
     }
     suspend fun text(declared: (DataBytes) -> String? = { null }): String = bytes().let { DataText.decode(it, declared(it)).text }
     return when (request.type.id) {
-      FluidDataFamily.Markdown -> markdown(text(), sizePx)
+      FluidDataFamily.Markdown -> markdown(text(), sizePx, words)
       FluidDataFamily.Html -> {
         val raw = bytes(HtmlThumbnail.MaxHtmlBytes)
         HtmlThumbnail.render(DataText.decode(raw, DataText.htmlCharset(raw.bytes, raw.length)).text, sizePx,
@@ -74,18 +74,20 @@ internal object DataThumbnail {
         }
       }
       FluidDataFamily.Csv, FluidDataFamily.Tsv -> table(text(), source.name, sizePx)
-      FluidDataFamily.Json -> tree(DataJsonParser.parse(StringReader(text()), TreeNodes), sizePx)
+      FluidDataFamily.Json -> tree(DataJsonParser.parse(StringReader(text()), TreeNodes, words), sizePx, words)
       FluidDataFamily.Ndjson -> code(text(), FluidSyntax.Json, sizePx)
       FluidDataFamily.Xml -> code(text { DataText.xmlCharset(it.bytes, it.length) }, FluidSyntax.Xml, sizePx)
       FluidDataFamily.Plist -> {
         val raw = bytes()
-        if (DataPlist.isBinary(raw.bytes, raw.length)) tree(DataPlist.parseBinary(raw.bytes, raw.length, TreeNodes), sizePx)
+        if (DataPlist.isBinary(raw.bytes, raw.length)) {
+          tree(DataPlist.parseBinary(raw.bytes, raw.length, TreeNodes, words), sizePx, words)
+        }
         else code(DataText.decode(raw, DataText.xmlCharset(raw.bytes, raw.length)).text, FluidSyntax.Xml, sizePx)
       }
       FluidDataFamily.Epub -> epub(request, settings, sizePx)
-      FluidDataFamily.Eml -> mail(DataMime.parse(bytes(DataProfile.MaxEntryBytes.toInt()).let { it.bytes.copyOf(it.length) }), sizePx)
-      FluidDataFamily.Ics -> calendar(DataIcs.parse(text()), sizePx)
-      FluidDataFamily.Vcf -> contact(DataVcard.parse(text()), sizePx)
+      FluidDataFamily.Eml -> mail(DataMime.parse(bytes(DataProfile.MaxEntryBytes.toInt()).let { it.bytes.copyOf(it.length) }), sizePx, words)
+      FluidDataFamily.Ics -> calendar(DataIcs.parse(text(), words), sizePx, words)
+      FluidDataFamily.Vcf -> contact(DataVcard.parse(text(), words), sizePx, words)
       else -> null
     }
   }
@@ -99,7 +101,8 @@ internal object DataThumbnail {
   private val Inline = Regex("!\\[([^]]*)]\\([^)]*\\)|\\[([^]]+)]\\(([^)]*)\\)|\\*\\*(.+?)\\*\\*|__(.+?)__|`([^`]+)`|\\*([^*]+)\\*|_([^_]+)_")
 
   /** Il Markdown reso sul foglio: abbastanza per riconoscere titoli, elenchi, tabelle e codice. */
-  fun markdown(source: String, sizePx: Int): ImageBitmap {
+  fun markdown(source: String, sizePx: Int, words: DataWords = DataWords.Italian): ImageBitmap {
+    val image = words.strings.page.imagePlaceholder
     val out = SpannableStringBuilder()
     var fence = false
     var paragraph = false
@@ -143,7 +146,7 @@ internal object DataThumbnail {
       if (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length > 1) {
         val cells = trimmed.trim('|').split('|').map { it.trim() }
         if (cells.all { it.matches(Regex(":?-{2,}:?")) }) continue
-        table += cells.map(::plain)
+        table += cells.map { plain(it, image) }
         continue
       }
       flushTable()
@@ -160,7 +163,7 @@ internal object DataThumbnail {
           val level = match.groupValues[1].length
           line()
           val start = out.length
-          inline(out, match.groupValues[2])
+          inline(out, match.groupValues[2], image)
           out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(RelativeSizeSpan(when (level) { 1 -> 1.55f; 2 -> 1.25f; 3 -> 1.1f; else -> 1f }), start, out.length,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -179,7 +182,7 @@ internal object DataThumbnail {
           } else {
             out.append(if (marker.first().isDigit()) "$marker " else "•  ")
           }
-          inline(out, body)
+          inline(out, body, image)
         }
         trimmed.startsWith(">") -> {
           line()
@@ -187,14 +190,14 @@ internal object DataThumbnail {
           out.append("▍ ")
           out.setSpan(ForegroundColorSpan(FluidThumbnailPainter.Rule), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           val body = out.length
-          inline(out, trimmed.trimStart('>').trim())
+          inline(out, trimmed.trimStart('>').trim(), image)
           out.setSpan(ForegroundColorSpan(FluidThumbnailPainter.InkSecondary), body, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(StyleSpan(Typeface.ITALIC), body, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         else -> {
           // Un paragrafo continua sulla riga dopo, come in Markdown.
           if (continues) out.append(' ') else line()
-          inline(out, trimmed)
+          inline(out, trimmed, image)
           paragraph = true
         }
       }
@@ -205,7 +208,7 @@ internal object DataThumbnail {
   }
 
   /** Il testo di una riga di Markdown con i suoi segni resi: grassetto, corsivo, codice, collegamenti, immagini. */
-  private fun inline(out: SpannableStringBuilder, text: String) {
+  private fun inline(out: SpannableStringBuilder, text: String, image: String) {
     var at = 0
     for (match in Inline.findAll(text)) {
       out.append(text, at, match.range.first)
@@ -213,7 +216,7 @@ internal object DataThumbnail {
       val g = match.groupValues
       when {
         match.value.startsWith("![") -> {
-          out.append(g[1].ifEmpty { "immagine" })
+          out.append(g[1].ifEmpty { image })
           out.setSpan(StyleSpan(Typeface.ITALIC), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
           out.setSpan(ForegroundColorSpan(FluidThumbnailPainter.InkSecondary), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -241,9 +244,9 @@ internal object DataThumbnail {
     out.append(text, at, text.length)
   }
 
-  private fun plain(text: String): String {
+  private fun plain(text: String, image: String): String {
     val out = SpannableStringBuilder()
-    inline(out, text)
+    inline(out, text, image)
     return out.toString().trim()
   }
 
@@ -302,7 +305,7 @@ internal object DataThumbnail {
   // --- Alberi -----------------------------------------------------------------------------------------------------
 
   /** Un pezzo dell'albero come la pagina: i contenitori aperti fino al secondo livello, i punti colorati dei tipi. */
-  fun tree(tree: DataTree, sizePx: Int): ImageBitmap? {
+  fun tree(tree: DataTree, sizePx: Int, words: DataWords = DataWords.Italian): ImageBitmap? {
     val root = tree.root ?: return null
     val colors = DataTypeColors.Light
     val out = SpannableStringBuilder()
@@ -350,13 +353,13 @@ internal object DataThumbnail {
           out.append(if (node.kind == DataKind.Object) "{ }" else "[ ]")
           span(ForegroundColorSpan(colors.container.toArgb()), mark)
           val summary = out.length
-          out.append("  ").append(node.summary())
+          out.append("  ").append(node.summary(words))
           if (!open) node.preview()?.let { out.append(" · ").append(it) }
           span(ForegroundColorSpan(FluidThumbnailPainter.InkSecondary), summary)
         }
         DataKind.Element -> {
           val start = out.length
-          out.append(if (node.value != null) "\"${node.value}\"" else node.summary())
+          out.append(if (node.value != null) "\"${node.value}\"" else node.summary(words))
           span(ForegroundColorSpan(if (node.value != null) colors.string.toArgb() else FluidThumbnailPainter.InkSecondary), start)
         }
         DataKind.String, DataKind.Text, DataKind.Attribute -> {
@@ -388,7 +391,7 @@ internal object DataThumbnail {
   /** La copertina; senza, una copertina disegnata col titolo e l'autore. */
   private suspend fun epub(request: FluidViewerRequest, settings: FluidDataSettings, sizePx: Int): ImageBitmap? =
     DataOpen(request, settings).zip().use { zip ->
-      val book = DataEpub.read(zip)
+      val book = DataEpub.read(zip, settings.strings.errors)
       book.coverPath?.let { zip.read(it) }?.let { FluidDataFamily.decodePicture(it, sizePx) }
         ?: cover(book.title ?: request.source.name.substringBeforeLast('.'), book.creators.firstOrNull(), sizePx)
     }
@@ -413,13 +416,13 @@ internal object DataThumbnail {
   // --- EML --------------------------------------------------------------------------------------------------------
 
   /** La mail come in Mail: il mittente in grassetto con la data, l'oggetto, e l'inizio del corpo. */
-  fun mail(mail: DataMail, sizePx: Int): ImageBitmap? {
+  fun mail(mail: DataMail, sizePx: Int, words: DataWords = DataWords.Italian): ImageBitmap? {
     if (mail.headers.list.isEmpty() && mail.html == null && mail.text == null) return null
-    val sender = mail.from.firstOrNull()?.display?.ifBlank { null } ?: "Senza mittente"
-    val subject = mail.subject?.ifBlank { null } ?: "(nessun oggetto)"
+    val sender = mail.from.firstOrNull()?.display?.ifBlank { null } ?: words.strings.page.noSender
+    val subject = mail.subject?.ifBlank { null } ?: words.strings.page.noSubjectThumbnail
     val body = mail.text?.takeIf { it.isNotBlank() }
       ?: mail.html?.let { Html.fromHtml(Hidden.replace(it, ""), Html.FROM_HTML_MODE_COMPACT, null, null).toString() }.orEmpty()
-    val date = mail.date?.let { "${it.dayOfMonth} ${it.month.getDisplayName(TextStyle.SHORT, Locale.ITALIAN)}" }
+    val date = mail.date?.let { words.dayShortMonth(it) }
     return FluidThumbnailPainter.page(sizePx) { canvas, content, unit ->
       val width = content.width().toInt()
       val avatar = unit * 1.5f
@@ -429,7 +432,7 @@ internal object DataThumbnail {
       canvas.drawCircle(content.left + avatar / 2f, content.top + avatar / 2f, avatar / 2f, circle)
       val initials = FluidThumbnailPainter.paint(avatar * 0.42f, 0xFFFFFFFF.toInt(), bold = true).apply { textAlign = Paint.Align.CENTER }
       val m = initials.fontMetrics
-      canvas.drawText(initialsOf(sender), content.left + avatar / 2f, content.top + avatar / 2f - (m.ascent + m.descent) / 2f, initials)
+      canvas.drawText(initialsOf(sender, words.locale), content.left + avatar / 2f, content.top + avatar / 2f - (m.ascent + m.descent) / 2f, initials)
       val textLeft = content.left + avatar + unit * 0.4f
       val name = FluidThumbnailPainter.paint(unit * 0.8f, bold = true)
       val small = FluidThumbnailPainter.paint(unit * 0.62f, FluidThumbnailPainter.InkSecondary)
@@ -454,11 +457,11 @@ internal object DataThumbnail {
   // --- ICS --------------------------------------------------------------------------------------------------------
 
   /** La tessera della data del primo evento, come l'icona di Calendario: il giorno della settimana in rosso, il numero grande. */
-  fun calendar(calendar: DataCalendar, sizePx: Int): ImageBitmap? {
+  fun calendar(calendar: DataCalendar, sizePx: Int, words: DataWords = DataWords.Italian): ImageBitmap? {
     val event = calendar.events.firstOrNull { it.start != null } ?: return null
     val date = requireNotNull(event.start).date
-    val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ITALIAN)
-    val month = date.month.getDisplayName(TextStyle.FULL, Locale.ITALIAN)
+    val weekday = words.weekdayName(date.dayOfWeek)
+    val month = words.monthName(date.month)
     return FluidThumbnailPainter.symbol(sizePx) { canvas, size ->
       val tile = size * 0.64f
       val rect = RectF((size - tile) / 2f, (size - tile) / 2f, (size + tile) / 2f, (size + tile) / 2f)
@@ -486,7 +489,7 @@ internal object DataThumbnail {
   // --- VCF --------------------------------------------------------------------------------------------------------
 
   /** La foto del primo contatto in un cerchio, o le sue iniziali sul grigio di Contatti; «+N» se ce ne sono altri. */
-  fun contact(contacts: List<DataContact>, sizePx: Int): ImageBitmap? {
+  fun contact(contacts: List<DataContact>, sizePx: Int, words: DataWords = DataWords.Italian): ImageBitmap? {
     val first = contacts.firstOrNull() ?: return null
     val photo = first.photo?.let { bytes ->
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -512,7 +515,7 @@ internal object DataThumbnail {
         })
         val paint = FluidThumbnailPainter.paint(d * 0.38f, 0xFFFFFFFF.toInt(), bold = true).apply { textAlign = Paint.Align.CENTER }
         val m = paint.fontMetrics
-        canvas.drawText(initialsOf(first.name), rect.centerX(), rect.centerY() - (m.ascent + m.descent) / 2f, paint)
+        canvas.drawText(initialsOf(first.name, words.locale), rect.centerX(), rect.centerY() - (m.ascent + m.descent) / 2f, paint)
       }
       if (contacts.size > 1) {
         val label = "+${contacts.size - 1}"
@@ -528,9 +531,9 @@ internal object DataThumbnail {
   }
 
   /** Le iniziali di un nome: le prime lettere delle prime due parole, in maiuscolo. */
-  internal fun initialsOf(name: String): String {
-    val words = name.split(Regex("[\\s,.<>\"@]+")).filter { w -> w.isNotEmpty() && w.first().isLetter() }
-    return words.take(2).joinToString("") { it.first().uppercase(Locale.ITALIAN) }.ifEmpty { "?" }
+  internal fun initialsOf(name: String, locale: Locale = Locale.ITALIAN): String {
+    val parts = name.split(Regex("[\\s,.<>\"@]+")).filter { w -> w.isNotEmpty() && w.first().isLetter() }
+    return parts.take(2).joinToString("") { it.first().toString().uppercase(locale) }.ifEmpty { "?" }
   }
 
 }

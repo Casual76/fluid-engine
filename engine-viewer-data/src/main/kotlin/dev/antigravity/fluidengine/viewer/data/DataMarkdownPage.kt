@@ -202,7 +202,8 @@ internal fun DataMarkdownPage(scope: FluidViewerCustomScope, model: DataMarkdown
   val strings = settings.strings
   var source by rememberSaveable { mutableStateOf(false) }
   var contents by rememberSaveable { mutableStateOf(false) }
-  val find = remember { DataTextFind() }
+  val words = rememberDataWords(settings)
+  val find = remember { DataTextFind(strings.find) }
   val open = rememberDataLinkOpener(settings)
   // F6C.20: la lista del reso sta qui, così «Indice» di «•••» la porta al titolo scelto anche dalla sorgente.
   val list = rememberLazyListState()
@@ -225,7 +226,7 @@ internal fun DataMarkdownPage(scope: FluidViewerCustomScope, model: DataMarkdown
   ) {
     val document = model.source
     if (source && document != null) {
-      DataSourceView(document, contentPadding, find)
+      DataSourceView(document, contentPadding, find, words)
     } else if (model.chunks.isEmpty()) {
       Text(strings.empty, Modifier.fillMaxWidth().padding(contentPadding).padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
@@ -315,7 +316,8 @@ internal fun DataHtmlPage(scope: FluidViewerCustomScope, model: DataHtmlModel, s
   var remoteAllowed by rememberSaveable { mutableStateOf(false) }
   // F6C.20: il passo di «Dimensione del testo», che arriva alla WebView come zoom del testo (sopra la scala di sistema).
   var zoom by rememberSaveable { mutableIntStateOf(DataProfile.TextZoomDefault) }
-  val find = remember { DataTextFind() }
+  val words = rememberDataWords(settings)
+  val find = remember { DataTextFind(strings.find) }
   val state = rememberFluidWebContentState()
   val open = rememberDataLinkOpener(settings)
   val dark = dataDark()
@@ -347,7 +349,7 @@ internal fun DataHtmlPage(scope: FluidViewerCustomScope, model: DataHtmlModel, s
   ) {
     val document = model.source
     if (source && document != null) {
-      DataSourceView(document, contentPadding, find)
+      DataSourceView(document, contentPadding, find, words)
       return@DataInner
     }
     // Nel tema scuro una pagina senza colori suoi prende quelli del tema; una con i suoi colori resta com'è (DataWeb.colors).

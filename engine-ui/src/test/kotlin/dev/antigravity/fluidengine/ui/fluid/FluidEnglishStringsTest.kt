@@ -36,6 +36,11 @@ class FluidEnglishStringsTest {
       when {
         value is String -> put("$prefix$name", value)
         value is FluidSyncStrings -> putAll(flatten("$prefix$name.", value, syncSamplers))
+        // F8.49: le parole dei visori hanno la loro prova, campo per campo (`F8p49ViewerWordsTest`).
+        value is dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerWords -> Unit
+        // F8.52: la ricerca e i filtri dentro FluidLabels.
+        value is FluidSearchLabels -> putAll(flatten("$prefix$name.", value, searchSamplers))
+        value is FluidFilterLabels -> putAll(flatten("$prefix$name.", value, emptyMap()))
         value is Function<*> -> {
           val sampler = samplers[name] ?: error("$prefix$name e' una funzione senza campionatore nel test")
           put("$prefix$name", (sampler as (Any) -> String)(value))
@@ -60,6 +65,11 @@ class FluidEnglishStringsTest {
     "minutesAgo" to { f -> (f as (Int) -> String)(5) },
     "hoursAgo" to { f -> (f as (Int) -> String)(3) },
     "updatedOn" to { f -> (f as (String) -> String)("03/11 10:00") },
+  )
+
+  private val searchSamplers: Map<String, (Any) -> String> = mapOf(
+    "counterSpoken" to { f -> (f as (Int, Int) -> String)(3, 12) },
+    "tokensGathered" to { f -> (f as (Int) -> String)(4) },
   )
 
   private val labelSamplers: Map<String, (Any) -> String> = mapOf(
@@ -98,7 +108,8 @@ class FluidEnglishStringsTest {
       "FluidLabels",
       flatten("", FluidLabels(), labelSamplers),
       flatten("", FluidLabels.english(), labelSamplers),
-      neutral = emptySet(),
+      // «Filtri · 2»: il formato è lo stesso nelle due lingue.
+      neutral = setOf("filters.activeCount"),
     )
   }
 

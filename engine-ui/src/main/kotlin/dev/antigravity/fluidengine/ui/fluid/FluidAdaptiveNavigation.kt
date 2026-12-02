@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
@@ -55,8 +56,21 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -73,15 +87,23 @@ import androidx.compose.ui.util.lerp
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.GridView
 import dev.antigravity.fluidengine.ui.fluid.icons.Menu
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import dev.antigravity.fluidengine.ui.page.FluidPageHostState
+import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
+import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
+import dev.antigravity.fluidengine.ui.page.LocalSharedPage
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class AdaptiveForm { Bottom, Rail, Top, Sidebar }
 
-internal fun adaptiveForm(width: Dp, sidebar: Boolean) = when {
+internal fun adaptiveForm(width: Dp, sidebar: Boolean, keepRailOnWideScreens: Boolean = false) = when {
   width < FluidPaneDefaults.MediumBreakpoint -> AdaptiveForm.Bottom
-  width < FluidPaneDefaults.ExpandedBreakpoint -> AdaptiveForm.Rail
+  keepRailOnWideScreens || width < FluidPaneDefaults.ExpandedBreakpoint -> AdaptiveForm.Rail
   sidebar -> AdaptiveForm.Sidebar
   else -> AdaptiveForm.Top
 }
@@ -100,9 +122,10 @@ internal val adaptiveTabWidth = FluidFloatingTabBarDefaults.TabWidth.value
 private val SideWidth = FluidPaneSizes().side.value
 
 /** Le tre pose, in dp dal lato di lettura. Il piano riceve solo le destinazioni. */
-internal class AdaptivePoses(val width: Float, height: Float, count: Int) {
+internal class AdaptivePoses(val width: Float, height: Float, count: Int, hasAction: Boolean = false) {
+  private val leadingWidth = if (hasAction) 2 * row else row
   private val barHeight = (row + 2 * pad).coerceAtMost((height - 2 * edge).coerceAtLeast(1f))
-  private val barWidth = (2 * pad + row + adaptiveTabWidth * count).coerceAtMost(width - 2 * edge)
+  private val barWidth = (2 * pad + leadingWidth + adaptiveTabWidth * count).coerceAtMost(width - 2 * edge)
   val top = Rect((width - barWidth) / 2, edge, (width + barWidth) / 2, edge + barHeight)
   val bridge = Rect(edge, edge, edge + SideWidth, edge + barHeight)
   val side = bridge.copy(bottom = (height - edge).coerceAtLeast(bridge.bottom))
@@ -116,15 +139,16 @@ internal class AdaptivePoses(val width: Float, height: Float, count: Int) {
   fun ink(r: Rect) = (1f - slide(r) + unfold(r)).coerceIn(0f, 1f)
 }
 
-internal class AdaptiveCells(r: Rect, val unfold: Float) {
-  val x = lerp(row + pad, pad, unfold)
+internal class AdaptiveCells(r: Rect, val unfold: Float, hasAction: Boolean = false) {
+  private val actionWidth = if (hasAction) row else 0f
+  val x = lerp(row + actionWidth + pad, pad, unfold)
   val y = pad + row * unfold
   val viewportWidth = (r.width - x - pad).coerceAtLeast(1f)
   val viewportHeight = (r.height - y - pad).coerceAtLeast(1f)
   val width = lerp(adaptiveTabWidth, viewportWidth, unfold)
   val stepX = adaptiveTabWidth * (1f - unfold)
   val stepY = row * unfold
-  val toggleX = lerp(pad, r.width - row - pad, unfold)
+  val toggleX = lerp(pad + actionWidth, r.width - row - pad, unfold)
 }
 
 /**
@@ -183,6 +207,270 @@ private class AdaptiveStage(
 }
 
 /**
+ * Un'azione della navigazione, per esempio «Scrivi» o «Nuova nota».
+ * [label] dà il nome del tasto ai servizi di accessibilità, [icon] lo rappresenta e [onClick] lo esegue.
+ * La destinazione attiva resta quella scelta dall'app.
+ */
+@Immutable
+data class FluidNavigationPrimaryAction(
+  val label: String,
+  val icon: ImageVector,
+  val onClick: () -> Unit,
+)
+
+/**
+ * Opzioni per la navigazione adattiva.
+ *
+ * @param keepRailOnWideScreens mantiene il rail da 600 dp in su, anche oltre i 1000 dp.
+ *   Di serie, da 1000 dp la barra in alto può aprirsi nella barra laterale.
+ * @param primaryAction aggiunge un tasto fisso al bordo finale della pillola, sopra le schede del rail
+ *   e in testa alla barra in alto o laterale.
+ * @param fullScreenFileViewers da 600 dp in su un visore dei file davanti (`FluidFileViewer`, anche quello di
+ *   `FluidFileBrowser`) prende tutto lo schermo: rail, tab bar in alto e barra laterale se ne vanno e tornano quando si
+ *   chiude, come Quick Look su iPad (F8.57, E-33 di Pampa Archive). `false` lascia la navigazione accanto ai visori, come
+ *   prima. Non tocca le pagine che chiamano [FluidAdaptiveNavigationFullScreen].
+ */
+@Immutable
+data class FluidAdaptiveNavigationOptions(
+  val keepRailOnWideScreens: Boolean = false,
+  val primaryAction: FluidNavigationPrimaryAction? = null,
+  val fullScreenFileViewers: Boolean = true,
+)
+
+/**
+ * Chi chiede tutto lo schermo alla navigazione adattiva larga (F8.57, richiesta E-33 di Pampa Archive): i visori dei file
+ * di serie, le pagine che chiamano [FluidAdaptiveNavigationFullScreen]. Ogni richiesta porta l'host delle pagine e la pagina
+ * da cui viene.
+ *
+ * Come Quick Look su iPad la pagina **copre** la navigazione, che non si sposta e non cambia misura, e niente sotto di lei
+ * cambia posto (la griglia e la miniatura da cui il visore parte restano ferme):
+ * - la pagina che copre ha il riquadro della navigazione intera ([coverRect], `FluidPageHostState.pageRect`): lo zoom
+ *   dell'host cresce dalla miniatura fino al bordo vero dello schermo, anche oltre il bordo dell'host;
+ * - quando è la pagina sopra del suo host si disegna, con l'immagine che viaggia dalla miniatura, in uno strato sopra la
+ *   navigazione ([portals], [drawPortal]): la sagoma copre la barra laterale, il rail o la capsula in alto, e all'uscita li
+ *   scopre;
+ * - arrivata e ferma ([settled]) il contenuto diventa largo quanto la navigazione, e con lui gli host: la pagina che copre
+ *   sta allora dentro genitori grandi quanto lo schermo, e i tocchi e TalkBack la trovano anche sopra la colonna. Le altre
+ *   pagine e la barra dell'host spostano il loro contenuto della colonna ([insetFor], [barInset]) e restano dov'erano. Così
+ *   l'host non cambia misura mentre una pagina si muove: lo zoom non viene mai rimappato a metà;
+ * - coperta del tutto ([cover] = 1) la navigazione non si compone: TalkBack non la trova e il dito arriva alla pagina.
+ */
+@Stable
+internal class AdaptiveFullScreen {
+  internal class Request(val host: FluidPageHostState?, val page: Any?, val fileViewer: Boolean)
+
+  val requests = mutableStateListOf<Request>()
+  var fileViewers by mutableStateOf(true)
+
+  /** La forma si copre (rail, tab bar in alto, barra laterale). Sotto i 600 dp no: la pillola resta com'è. */
+  var wide by mutableStateOf(false)
+
+  /** La pagina che copre è arrivata ferma almeno una volta (finché qualcuno copre): il contenuto si allarga. */
+  var settled by mutableStateOf(false)
+
+  /** La larghezza della colonna in px, letta in layout (il rail, la barra laterale; zero con la tab bar in alto). */
+  var column: () -> Int = { 0 }
+
+  /** Lo strato della pagina che copre e quello dell'immagine in viaggio, che la navigazione disegna sopra di sé. */
+  var layer: GraphicsLayer? = null
+  var overlayLayer: GraphicsLayer? = null
+
+  /**
+   * Dove stanno nella radice la pagina che copre, l'immagine in viaggio e chi le disegna: stati, perché il disegno della
+   * navigazione le segua quando si spostano (l'host che si allarga, la pagina che esce dal suo host).
+   */
+  var portalAt by mutableStateOf(Offset.Unspecified)
+  var overlayAt by mutableStateOf(Offset.Unspecified)
+  var drawerAt by mutableStateOf(Offset.Unspecified)
+
+  /** Il contenuto della navigazione a finestra intera: il riquadro di chi copre. */
+  internal var contentCoordinates: LayoutCoordinates? = null
+
+  // Un host dentro la pagina di un altro host non sta al bordo della navigazione: la sua richiesta non vale.
+  private fun counts(request: Request) =
+    wide && (fileViewers || !request.fileViewer) && request.host?.enclosingPage == null
+
+  /** Se qualcuno copre adesso. In composizione cambia solo quando una richiesta arriva o se ne va, o con la forma. */
+  fun asked(): Boolean = requests.any(::counts)
+
+  /** Una pagina senza host copre (un visore mostrato al posto della pagina): il contenuto prende subito la navigazione. */
+  private fun hostless(): Boolean = requests.any { counts(it) && it.host == null }
+
+  /** Il contenuto è largo quanto la navigazione (vedi [settled]). Letto in layout. */
+  fun widened(): Boolean = asked() && (settled || hostless())
+
+  /** Chi copre sta fermo davanti nel suo host. */
+  fun atRest(): Boolean = requests.any { request ->
+    counts(request) && (request.host == null ||
+      (!request.host.isMoving && request.host.upper == request.page))
+  }
+
+  /**
+   * Quanto la pagina che copre è davanti: 0 la navigazione scoperta, 1 coperta. Segue l'host delle pagine
+   * ([FluidPageHostState.fractionToward]): sale con lo zoom del visore, scende col dito di un indietro, torna se lo si annulla.
+   * Senza host la richiesta vale subito 1. Si legge in disegno o in layout.
+   */
+  fun cover(): Float {
+    var most = 0f
+    for (request in requests) if (counts(request)) {
+      most = maxOf(most, request.host?.fractionToward { it == request.page } ?: 1f)
+    }
+    return most
+  }
+
+  private fun takes(host: FluidPageHostState, page: Any?): Boolean =
+    page != null && requests.any { counts(it) && it.host === host && it.page == page }
+
+  /** [page] di [host] copre (in qualunque ruolo). */
+  fun covering(host: FluidPageHostState, page: Any): Boolean = takes(host, page)
+
+  /** Una pagina di [host] copre: l'host non ritaglia, perché lei può uscire dai suoi bordi. Letto in disegno. */
+  fun covers(host: FluidPageHostState): Boolean = requests.any { counts(it) && it.host === host }
+
+  /**
+   * Il riquadro di [page] di [host] nelle coordinate dell'host, se copre: la navigazione intera (il contenuto a finestra
+   * intera, anche sotto la barra di stato). Null per le altre pagine, che restano grandi quanto l'host. Letto in layout.
+   */
+  fun coverRect(host: FluidPageHostState, page: Any): Rect? {
+    // Allargato il contenuto, l'host è la navigazione intera: la pagina che copre è l'host. Calcolarlo qui leggerebbe la
+    // posizione dell'host di prima del suo spostamento (la misura viene prima del posizionamento).
+    if (!takes(host, page) || widened()) return null
+    val content = contentCoordinates ?: return null
+    val at = host.hostCoordinates ?: return null
+    if (!content.isAttached || !at.isAttached) return null
+    val origin = content.localPositionOf(at, Offset.Zero)
+    return Rect(-origin.x, -origin.y, content.size.width - origin.x, content.size.height - origin.y)
+  }
+
+  /**
+   * Di quanto [page] di [host] sposta il suo contenuto: la colonna, mentre il contenuto è largo quanto la navigazione
+   * ([widened]) e un'altra pagina copre; così la pagina resta dov'era. Solo negli host al bordo della navigazione: uno
+   * dentro la pagina di un altro host sta già nel contenuto spostato. Letto in layout.
+   */
+  fun insetFor(host: FluidPageHostState, page: Any): Int =
+    if (host.enclosingPage == null && widened() && !takes(host, page)) column() else 0
+
+  /** Lo stesso per la barra dell'host, che disegna le barre delle pagine che non coprono (chi copre ha la sua). */
+  fun barInset(host: FluidPageHostState): Int = if (host.enclosingPage == null && widened()) column() else 0
+
+  /** [page] di [host] si disegna sopra la navigazione: copre ed è la pagina sopra (anche mentre esce). */
+  fun portals(host: FluidPageHostState, page: Any?): Boolean =
+    takes(host, page) && host.roleOf(page!!) == FluidPageHostState.PageRole.Upper
+
+  /** Disegna sopra la navigazione la pagina che copre e l'immagine che viaggia dal suo host, se ce n'è una. */
+  fun DrawScope.drawPortal() {
+    val request = requests.firstOrNull { request ->
+      counts(request) && request.host != null && request.page != null &&
+        request.host.roleOf(request.page) == FluidPageHostState.PageRole.Upper
+    } ?: return
+    val host = request.host ?: return
+    if (!drawerAt.isSpecified) return
+    if (portalAt.isSpecified) layer?.let { (portalAt - drawerAt).let { at -> translate(at.x, at.y) { drawLayer(it) } } }
+    // L'immagine in viaggio c'è solo durante lo zoom (fuori lo strato terrebbe l'ultimo fotogramma).
+    if (host.zoom != null && overlayAt.isSpecified) {
+      overlayLayer?.let { (overlayAt - drawerAt).let { at -> translate(at.x, at.y) { drawLayer(it) } } }
+    }
+  }
+}
+
+internal val LocalFluidAdaptiveFullScreen = staticCompositionLocalOf<AdaptiveFullScreen?> { null }
+
+/**
+ * La pagina di un host dentro la navigazione adattiva (F8.57): se copre, ha il riquadro della navigazione
+ * ([AdaptiveFullScreen.coverRect], anche oltre i bordi dell'host) e, quando è la pagina sopra, si registra nello strato che la
+ * navigazione disegna sopra di sé invece di disegnarsi qui. Le altre pagine si disegnano come sempre. Senza navigazione
+ * adattiva attorno non fa niente.
+ */
+internal fun Modifier.adaptiveFullScreenPage(
+  holder: AdaptiveFullScreen?, host: FluidPageHostState, page: Any,
+): Modifier = if (holder == null) this else this
+  .layout { measurable, constraints ->
+    val rect = holder.coverRect(host, page)
+    if (rect == null) {
+      val content = measurable.measure(constraints)
+      return@layout layout(content.width, content.height) { content.place(0, 0) }
+    }
+    val content = measurable.measure(Constraints.fixed(rect.width.roundToInt().coerceAtLeast(0),
+      rect.height.roundToInt().coerceAtLeast(0)))
+    layout(constraints.maxWidth, constraints.maxHeight) { content.place(rect.left.roundToInt(), rect.top.roundToInt()) }
+  }
+  .onGloballyPositioned {
+    if (holder.covering(host, page)) it.positionInRoot().let { at -> if (holder.portalAt != at) holder.portalAt = at }
+  }
+  .drawWithContent {
+    val layer = holder.layer
+    if (layer != null && holder.portals(host, page)) layer.record { this@drawWithContent.drawContent() } else drawContent()
+  }
+
+/** Il contenuto di [page], spostato della colonna mentre un'altra pagina copre ([AdaptiveFullScreen.insetFor]). */
+internal fun Modifier.adaptiveFullScreenInset(
+  holder: AdaptiveFullScreen?, host: FluidPageHostState, page: Any,
+): Modifier = if (holder == null) this else adaptiveInset { holder.insetFor(host, page) }
+
+/** La barra dell'host, spostata della colonna mentre una pagina copre ([AdaptiveFullScreen.barInset]). */
+internal fun Modifier.adaptiveFullScreenBar(holder: AdaptiveFullScreen, host: FluidPageHostState): Modifier =
+  adaptiveInset { holder.barInset(host) }
+
+private fun Modifier.adaptiveInset(inset: () -> Int): Modifier = layout { measurable, constraints ->
+  val dx = inset().coerceIn(0, constraints.maxWidth)
+  if (dx == 0) {
+    val content = measurable.measure(constraints)
+    return@layout layout(content.width, content.height) { content.place(0, 0) }
+  }
+  val content = measurable.measure(constraints.offset(horizontal = -dx))
+  layout(constraints.maxWidth, content.height) { content.placeRelative(dx, 0) }
+}
+
+/** L'immagine che viaggia dalla miniatura (lo strato dello zoom dell'host): sopra la navigazione con la pagina che copre. */
+internal fun Modifier.adaptiveFullScreenOverlay(holder: AdaptiveFullScreen?, host: FluidPageHostState): Modifier =
+  if (holder == null) this else this
+    .onGloballyPositioned {
+      if (holder.covers(host)) it.positionInRoot().let { at -> if (holder.overlayAt != at) holder.overlayAt = at }
+    }
+    .drawWithContent {
+      val layer = holder.overlayLayer
+      if (layer != null && holder.portals(host, host.upper)) layer.record { this@drawWithContent.drawContent() }
+      else drawContent()
+    }
+
+/**
+ * Chiede alla [FluidAdaptiveNavigation] che contiene la pagina **tutto lo schermo**, come fa di serie un `FluidFileViewer`
+ * (F8.57): da 600 dp in su la pagina copre il rail, la tab bar in alto o la barra laterale mentre è davanti, come Quick
+ * Look su iPad, e li scopre quando la si chiude; la navigazione non si sposta e non cambia misura. Sotto i 600 dp non cambia
+ * niente (la pillola resta com'è). Fuori da una navigazione adattiva, in una pagina nascosta (una scheda non scelta), in
+ * un host dentro la pagina di un altro host o con [enabled] falso non fa niente.
+ *
+ * Va attorno al contenuto della rotta: `composable("lettore") { FluidAdaptiveNavigationFullScreen { Reader() } }`. Il
+ * [content] riceve la pagina dal bordo dello schermo; le barre di `FluidScreen` non contano la fascia della capsula in alto
+ * e si disegnano nella pagina (non nella barra dell'host), così coprono anche loro. Gli elementi dell'app fuori dagli host
+ * delle pagine (una testata sopra un `FluidNavHost`), a pagina ferma, sono larghi quanto la navigazione.
+ */
+@Composable
+fun FluidAdaptiveNavigationFullScreen(enabled: Boolean = true, content: @Composable () -> Unit) {
+  val covers = AdaptiveFullScreenRequest(enabled, fileViewer = false)
+  if (covers) AdaptiveFullScreenLocals(content) else content()
+}
+
+/** Le barre della pagina che copre: dalla cima della finestra e nella pagina, che sta sopra la navigazione. */
+@Composable
+internal fun AdaptiveFullScreenLocals(content: @Composable () -> Unit) =
+  CompositionLocalProvider(LocalFluidTopChromeBand provides 0.dp, LocalFluidPageBar provides null, content = content)
+
+/** La richiesta, e se adesso la pagina copre. */
+@Composable
+internal fun AdaptiveFullScreenRequest(enabled: Boolean, fileViewer: Boolean): Boolean {
+  val holder = LocalFluidAdaptiveFullScreen.current ?: return false
+  if (!enabled || LocalFluidPagePreparing.current) return false
+  val space = LocalSharedPage.current
+  DisposableEffect(holder, space, fileViewer) {
+    val request = AdaptiveFullScreen.Request(space?.host, space?.page, fileViewer)
+    holder.requests += request
+    onDispose { holder.requests -= request }
+  }
+  return holder.wide && (holder.fileViewers || !fileViewer) && space?.host?.enclosingPage == null
+}
+
+/**
  * Mantiene una sola dichiarazione delle destinazioni quando la finestra cambia misura. La pagina resta composta,
  * la rotta appartiene all'app e la preferenza per il pannello sopravvive alla ricreazione dell'Activity.
  * Il contenuto riceve gli spazi liberi sopra e sotto e viene disposto accanto alla colonna. Su immagini e fondali
@@ -199,6 +487,12 @@ private class AdaptiveStage(
  * novembre 2026: «le sovrapposizioni di elementi UI sono da evitare quanto più possibile»): [FluidScreen] e la barra
  * dell'host delle pagine contano la sua fascia come la barra di stato ([LocalFluidTopChromeBand]), e il contenuto ci
  * scorre sotto. Un contenuto che non è una [FluidScreen] usa `insets.top`, come prima.
+ *
+ * **Sotto i 600 dp la pillola si rimpicciolisce scorrendo** (F8.45, richiesta E-27 di Pampa Archive), come la barra a DSL
+ * con [rememberFluidFloatingTabBarScrollConnection] e come la tab bar di iOS 26 col «minimize on scroll»: lo scorrimento
+ * della pagina attiva arriva da sé alla pillola, senza niente da collegare. Si rimpicciolisce dopo 50 dp scorsi in giù,
+ * torna grande dopo 8 dp in su o tirando in cima; un cambio di scheda la riapre. [tabBarInlineBehavior] `Never` la tiene
+ * sempre grande, come prima della 4.0 (F8.45). Sopra i 600 dp (rail, tab bar in alto, barra laterale) non cambia niente.
  */
 @Composable
 fun FluidAdaptiveNavigation(
@@ -207,9 +501,10 @@ fun FluidAdaptiveNavigation(
   onSelect: (FluidTabItem) -> Unit,
   modifier: Modifier = Modifier,
   onReselect: (FluidTabItem) -> Unit = {},
+  tabBarInlineBehavior: FluidFloatingTabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.OnScrollDown,
   content: @Composable (PaddingValues) -> Unit,
 ) = FluidAdaptiveNavigation(items, selectedRoute, onSelect, modifier, onReselect, searchBarContent = null,
-  searchActivation = FluidTabSearchActivation.Automatic, content = content)
+  searchActivation = FluidTabSearchActivation.Automatic, tabBarInlineBehavior = tabBarInlineBehavior, content = content)
 
 /**
  * La navigazione adattiva **con la ricerca** (F8.37, domanda 1 di Pampa Archive): la stessa dichiarazione di sempre, più
@@ -230,6 +525,9 @@ fun FluidAdaptiveNavigation(
  * barra. Con `Automatic` (o senza [searchBarContent]) la voce resta il tondo e una destinazione, e il campo è della pagina.
  * Un overload e non due parametri in coda: [searchActivation] non ha valore di serie, quindi nessuna chiamata di prima
  * arriva qui, e l'altra firma è questa con `Automatic` e nessun campo.
+ *
+ * [tabBarInlineBehavior] come nell'altra firma (F8.45): sotto i 600 dp la pillola si rimpicciolisce scorrendo in giù, e
+ * `Never` la tiene grande. Col campo della ricerca aperto nel tondo la barra resta aperta, come la barra a DSL.
  */
 @Composable
 fun FluidAdaptiveNavigation(
@@ -240,8 +538,35 @@ fun FluidAdaptiveNavigation(
   onReselect: (FluidTabItem) -> Unit = {},
   searchBarContent: (@Composable (Modifier) -> Unit)? = null,
   searchActivation: FluidTabSearchActivation,
+  tabBarInlineBehavior: FluidFloatingTabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.OnScrollDown,
+  content: @Composable (PaddingValues) -> Unit,
+) = FluidAdaptiveNavigation(
+  items, selectedRoute, onSelect, FluidAdaptiveNavigationOptions(), modifier, onReselect,
+  searchBarContent, searchActivation, tabBarInlineBehavior, content,
+)
+
+/**
+ * La navigazione adattiva con [options] per aggiungere un'azione primaria e tenere il rail sugli schermi larghi.
+ * Nella pillola l'azione usa [FluidStandaloneAnchor.PinnedEnd]: resta al bordo finale, anche quando si ripiega.
+ * Se c'è un'azione, ricerca e destinazione prominente stanno fra le schede del telefono. Con
+ * [searchActivation] `SearchTabSelection`, il [searchBarContent] si apre in cima alla pagina anche sul telefono.
+ * Con una lista [items] vuota viene mostrata la sola pagina.
+ */
+@Composable
+fun FluidAdaptiveNavigation(
+  items: List<FluidTabItem>,
+  selectedRoute: String?,
+  onSelect: (FluidTabItem) -> Unit,
+  options: FluidAdaptiveNavigationOptions,
+  modifier: Modifier = Modifier,
+  onReselect: (FluidTabItem) -> Unit = {},
+  searchBarContent: (@Composable (Modifier) -> Unit)? = null,
+  searchActivation: FluidTabSearchActivation = FluidTabSearchActivation.Automatic,
+  tabBarInlineBehavior: FluidFloatingTabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.OnScrollDown,
   content: @Composable (PaddingValues) -> Unit,
 ) {
+  val primaryAction = options.primaryAction
+  val hasAction = primaryAction != null
   var sidebar by rememberSaveable { mutableStateOf(false) }
   val backdrop = rememberGlassBackdrop()
   val namespace = rememberFluidGlassNamespace()
@@ -256,20 +581,36 @@ fun FluidAdaptiveNavigation(
   var lastRoute by rememberSaveable { mutableStateOf<String?>(null) }
   if (!searching && items.any { it.route == selectedRoute }) SideEffect { lastRoute = selectedRoute }
   var fieldHeight by remember { mutableStateOf(FluidSearchFieldDefaults.Height) }
+  // F8.45 (E-27 di Pampa Archive): la connessione della pillola, la stessa della barra a DSL (50 dp per rimpicciolirsi,
+  // 8 dp per tornare). Sta qui fuori perché la pagina la porta nel suo `nestedScroll` e la barra la legge.
+  val tabScroll = rememberFluidFloatingTabBarScrollConnection(inlineBehavior = tabBarInlineBehavior)
+  // F8.57 (E-33 di Pampa Archive): le pagine che chiedono tutto lo schermo. Una navigazione senza voci è la sola pagina:
+  // lascia passare le richieste a quella di fuori.
+  val outerFullScreen = LocalFluidAdaptiveFullScreen.current
+  val fullScreen = if (items.isEmpty() && outerFullScreen != null) outerFullScreen else remember { AdaptiveFullScreen() }
+  if (items.isNotEmpty()) fullScreen.fileViewers = options.fullScreenFileViewers
   BoxWithConstraints(modifier.fillMaxSize()) {
    val window = maxHeight
    // La barra di stato (scelta di Alessio del 22 novembre 2026, sulle riprese di F6B.12: il rail saliva sotto l'ora).
    // Il riquadro interno è più basso della finestra di quanto resta della barra dopo ciò che gli antenati hanno già
    // consumato: la chrome vive lì dentro, la pagina torna a finestra intera. Si legge in misura, giusto dal primo
    // fotogramma; senza barra di stato (o già consumata) tutto è com'era.
-   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))) {
+   // F8.57: dopo tutto il resto la pagina che copre la navigazione (vedi AdaptiveFullScreen.drawPortal). Si registra nel suo
+   // host e si disegna qui, dove l'host l'ha posata; i tocchi e TalkBack la trovano al suo posto nel contenuto.
+   BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars.only(WindowInsetsSides.Top))
+     .then(if (items.isEmpty()) Modifier else Modifier.onGloballyPositioned {
+       it.positionInRoot().let { at -> if (fullScreen.drawerAt != at) fullScreen.drawerAt = at }
+     }.drawWithContent {
+       drawContent()
+       with(fullScreen) { drawPortal() }
+     })) {
     val statusTop = (window - maxHeight).value.coerceAtLeast(0f).dp
-    val form = adaptiveForm(maxWidth, sidebar)
+    val form = adaptiveForm(maxWidth, sidebar, options.keepRailOnWideScreens)
     val wide = form == AdaptiveForm.Top || form == AdaptiveForm.Sidebar
     val density = LocalDensity.current.density
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val stage = if (!wide || items.isEmpty()) null else remember(maxWidth, maxHeight, density, rtl, items.size) {
-      AdaptiveStage(AdaptivePoses(maxWidth.value, maxHeight.value, items.size), density, rtl, namespace, sidebar)
+    val stage = if (!wide || items.isEmpty()) null else remember(maxWidth, maxHeight, density, rtl, items.size, hasAction) {
+      AdaptiveStage(AdaptivePoses(maxWidth.value, maxHeight.value, items.size, hasAction), density, rtl, namespace, sidebar)
     }
     val start = remember(form == AdaptiveForm.Rail, items.isEmpty(), stage) {
       {
@@ -281,27 +622,64 @@ fun FluidAdaptiveNavigation(
         }
       }
     }
+    // F8.57 (E-33 di Pampa Archive): da 600 dp in su una pagina può coprire la navigazione, come Quick Look su iPad (vedi
+    // AdaptiveFullScreen). Sotto, la pillola resta com'è. La colonna non si apre e non si chiude mai: copre la pagina.
+    val reduced = LocalFluidMotionPolicy.current.reducedMotion
+    val portal = rememberGraphicsLayer()
+    val pxDensity = LocalDensity.current
+    val flight = rememberGraphicsLayer()
+    if (items.isNotEmpty()) {
+      val yields = form != AdaptiveForm.Bottom
+      if (fullScreen.wide != yields) fullScreen.wide = yields
+      fullScreen.layer = portal
+      fullScreen.overlayLayer = flight
+      fullScreen.column = { with(pxDensity) { start().roundToPx() } }
+    }
+    val asked = items.isNotEmpty() && fullScreen.asked()
     val ground = MaterialTheme.colorScheme.background
     // La fascia in alto della capsula (F6B.12): si stringe mentre la capsula va di lato verso la barra laterale. Derivata,
     // così la pagina si ricompone solo quando la fascia cambia, non a ogni passo del piano di vetro.
     val band by remember(stage) {
       derivedStateOf { if (stage == null) 0.dp else ((stage.poses.top.bottom + edge) * (1f - stage.poses.slide(stage.current()))).dp }
     }
-    // F8.37: il campo della ricerca in cima alla pagina, sopra i 600 dp. Sta sotto la fascia della capsula (o a un margine
-    // dal bordo alto, senza capsula) e la pagina lo conta come quella fascia: niente le finisce sotto.
-    val pageField = fieldWanted && form != AdaptiveForm.Bottom && items.isNotEmpty()
+    // Il campo sta in cima alla pagina quando la ricerca non occupa il tondo della pillola.
+    val pageField = fieldWanted && (form != AdaptiveForm.Bottom || hasAction)
+    // F8.45: solo la pillola ascolta lo scorrimento. Nelle altre forme la pagina non la porta; tornando sotto i 600 dp la
+    // pillola riparte grande e senza il fermo del vetro di uno scorrimento rimasto a metà.
+    val pill = form == AdaptiveForm.Bottom && items.isNotEmpty()
+    LaunchedEffect(tabScroll, pill) {
+      if (!pill) {
+        tabScroll.settle()
+        tabScroll.expand()
+      }
+    }
     val fieldTop by remember(stage) { derivedStateOf { maxOf(band, edge.dp) } }
     val pageBand by remember(stage, pageField) {
       derivedStateOf { if (pageField) fieldTop + fieldHeight + edge.dp else band }
     }
-    Box(Modifier.adaptiveWindowPage(statusTop).glassBackdropSource(backdrop).adaptiveColumnGround(start, ground)) {
+    // F8.57: coperta del tutto, la navigazione non si compone: TalkBack non la trova e il dito arriva alla pagina che copre.
+    // Mentre la pagina arriva o se ne va la navigazione c'è, intera e ferma, sotto di lei.
+    val covered by remember(fullScreen) { derivedStateOf { fullScreen.wide && fullScreen.cover() >= 1f } }
+    // F8.57: chi copre, arrivato fermo, allarga il contenuto (vedi AdaptiveFullScreen.settled); si torna stretti quando
+    // nessuno copre più, a pagina già uscita.
+    if (items.isNotEmpty()) LaunchedEffect(fullScreen) {
+      snapshotFlow { fullScreen.asked() to fullScreen.atRest() }.collect { (wanted, rest) ->
+        if (!wanted) fullScreen.settled = false else if (rest) fullScreen.settled = true
+      }
+    }
+    Box(Modifier.adaptiveWindowPage(statusTop)
+      .then(if (items.isEmpty()) Modifier else Modifier.onPlaced { fullScreen.contentCoordinates = it })
+      .glassBackdropSource(backdrop).adaptiveColumnGround(start, ground)) {
       CompositionLocalProvider(
         LocalBackgroundExtensionStart provides start,
         LocalFluidChromeController provides chrome,
         LocalFluidTopChromeBand provides pageBand,
+        LocalFluidAdaptiveFullScreen provides fullScreen,
       ) {
-        Box(Modifier.fillMaxSize().layout { measurable, constraints ->
-          val dx = start().roundToPx().coerceIn(0, constraints.maxWidth)
+        Box(Modifier.fillMaxSize().then(if (pill) Modifier.nestedScroll(tabScroll) else Modifier).layout { measurable, constraints ->
+          // F8.57: con una pagina che copre, ferma, il contenuto è largo quanto la navigazione; le altre pagine e le barre
+          // degli host spostano il loro contenuto della colonna da sole (AdaptiveFullScreen.insetFor), e restano dov'erano.
+          val dx = if (items.isNotEmpty() && fullScreen.widened()) 0 else start().roundToPx().coerceIn(0, constraints.maxWidth)
           val page = measurable.measure(constraints.offset(horizontal = -dx))
           layout(constraints.maxWidth, page.height) { page.placeRelative(dx, 0) }
         }) {
@@ -314,18 +692,27 @@ fun FluidAdaptiveNavigation(
       }
     }
     if (items.isEmpty()) return@BoxWithConstraints
-    when (form) {
+    if (!covered) when (form) {
       AdaptiveForm.Bottom -> CompositionLocalProvider(LocalFluidChromeController provides chrome) {
-        FluidFloatingTabBar(items, selectedRoute, onSelect, rememberFluidFloatingTabBarScrollConnection(), backdrop,
+        FluidFloatingTabBarFromItems(items, selectedRoute, onSelect, tabScroll, backdrop,
           Modifier.align(Alignment.BottomCenter).padding(horizontal = FluidTabBarDefaults.HorizontalMargin)
             .padding(bottom = FluidTabBarDefaults.BottomMargin), onReselect,
-          searchBarContent = searchBarContent, searchActivation = searchActivation)
+          searchBarContent = searchBarContent, searchActivation = searchActivation, primaryAction = primaryAction)
       }
-      AdaptiveForm.Rail -> FluidTabRail(items, selectedRoute, onSelect, backdrop,
-        Modifier.padding(FluidSidebarDefaults.Margin), onReselect)
+      AdaptiveForm.Rail -> FluidTabRail(
+        items, selectedRoute, onSelect, backdrop,
+        header = if (primaryAction != null) {
+          {
+            FluidGlassIconButton(onClick = primaryAction.onClick, backdrop = backdrop) {
+              FluidIcon(primaryAction.icon, primaryAction.label)
+            }
+          }
+        } else null,
+        modifier = Modifier.padding(FluidSidebarDefaults.Margin),
+        onReselect = onReselect,
+      )
       else -> if (stage != null) {
         val tint = GlassDefaults.floatingTint()
-        val reduced = LocalFluidMotionPolicy.current.reducedMotion
         FluidGlassContainer(Modifier.fillMaxSize(), animation = FluidGlassAnimation.Custom(stage.spec)) {
           val plane = LocalFluidGlassContainer.current
           SideEffect { stage.plane = plane }
@@ -342,7 +729,7 @@ fun FluidAdaptiveNavigation(
             layout(constraints.maxWidth, constraints.maxHeight) { tabs.placeRelative(r.left.dp.roundToPx(), r.top.dp.roundToPx()) }
           }) {
             AdaptiveSidebarLight(stage)
-            AdaptiveTabs(stage, items, selectedRoute, sidebar, { sidebar = !sidebar }) {
+            AdaptiveTabs(stage, items, selectedRoute, sidebar, primaryAction, { sidebar = !sidebar }) {
               if (it.route == selectedRoute) onReselect(it) else onSelect(it)
             }
           }
@@ -350,12 +737,13 @@ fun FluidAdaptiveNavigation(
       }
     }
     if (pageField && searchBarContent != null) {
-      AdaptivePageSearchField(backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent)
+      if (!covered) AdaptivePageSearchField(backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent)
       // Composto dopo la pagina: con la pagina della ricerca che nasce nello stesso passo, Indietro tocca prima a lui.
       val keyboard = LocalSoftwareKeyboardController.current
       val back = items.firstOrNull { it.route == lastRoute && it.role != FluidTabRole.Search }
         ?: items.firstOrNull { it.role != FluidTabRole.Search }
-      if (back != null) BackHandler {
+      // F8.57: con una pagina a tutto schermo davanti (un visore aperto dai risultati) Indietro chiude prima lei.
+      if (back != null) BackHandler(enabled = !asked) {
         keyboard?.hide()
         onSelect(back)
       }
@@ -477,6 +865,7 @@ private fun AdaptiveSidebarLight(stage: AdaptiveStage) {
 @Composable
 private fun AdaptiveTabs(
   stage: AdaptiveStage, items: List<FluidTabItem>, selected: String?, sidebar: Boolean,
+  primaryAction: FluidNavigationPrimaryAction?,
   toggle: () -> Unit, select: (FluidTabItem) -> Unit,
 ) {
   val r = stage.current()
@@ -484,13 +873,22 @@ private fun AdaptiveTabs(
   val clarity = stage.poses.ink(r)
   val labels = LocalFluidLabels.current
   val ink = adaptiveTabsInk()
-  val slots = AdaptiveCells(r, u)
+  val slots = AdaptiveCells(r, u, primaryAction != null)
   // F8.37: la ricerca sta in fondo alla capsula (la ricerca «fissata» di iPadOS, come il tondo del telefono) e al suo posto
   // nella colonna; nel viaggio va dall'una all'altra insieme alle altre voci.
   val across = adaptiveAcrossOrder(items)
   // Le icone e le scritte prendono l'inchiostro da qui (FluidIcon e Text leggono LocalContentColor).
   CompositionLocalProvider(LocalContentColor provides ink) {
   Box(Modifier.fillMaxSize().fluidClip(if (u == 0f) FluidCapsuleShape else ContinuousCornerShape(FluidRadius.Group))) {
+    if (primaryAction != null) {
+      Box(
+        Modifier.offset(pad.dp, pad.dp).size(row.dp)
+          .fluidPressable(onClick = primaryAction.onClick, role = Role.Button),
+        contentAlignment = Alignment.Center,
+      ) {
+        FluidIcon(primaryAction.icon, primaryAction.label, modifier = Modifier.adaptiveInk(clarity))
+      }
+    }
     Box(Modifier.offset(slots.toggleX.dp, pad.dp).size(row.dp)
       .fluidPressable(onClick = toggle, role = Role.Button), contentAlignment = Alignment.Center) {
       FluidIcon(if (u > 0f) FluidIcons.GridView else FluidIcons.Menu, if (sidebar) labels.closeDrawer else labels.drawer,

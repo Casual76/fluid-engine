@@ -21,6 +21,7 @@ import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageTextSearch
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerPageMatch
 import dev.antigravity.fluidengine.viewer.FluidPageRenderer
 import dev.antigravity.fluidengine.viewer.FluidViewerDetail
+import dev.antigravity.fluidengine.viewer.FluidViewerErrorStrings
 import dev.antigravity.fluidengine.viewer.FluidViewerException
 import dev.antigravity.fluidengine.viewer.FluidViewerFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerSource
@@ -240,7 +241,7 @@ class FluidPdfDocument private constructor(
     suspend fun open(context: Context, file: File, password: String? = null): FluidPdfDocument {
       val descriptor = withContext(Dispatchers.IO) {
         try { ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY) }
-        catch (e: java.io.FileNotFoundException) { throw FluidViewerException(FluidViewerFailure.Unreadable, "PDF non leggibile: ${file.name}", e) }
+        catch (e: java.io.FileNotFoundException) { throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.pdfUnreadable(file.name), e) }
       }
       return open(context, descriptor, password, owned = null)
     }

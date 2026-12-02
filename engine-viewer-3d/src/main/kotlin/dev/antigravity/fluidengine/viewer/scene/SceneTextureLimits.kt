@@ -61,14 +61,14 @@ internal fun checkSceneTextures(json: JSONObject, model: ByteArray, binary: Bool
       uri.isNotEmpty() -> resources[uri]?.let { TextureBytes(it, 0, it.size) }
       else -> view(image.optInt("bufferView", -1))
     } ?: continue
-    val size = textureSize(bytes) ?: sceneUnsupported("Una texture del modello non è PNG, JPEG, KTX2 o WebP")
+    val size = textureSize(bytes) ?: sceneUnsupported(sceneErrors.unsupportedTexture)
     if (size.width > MaxTextureSide || size.height > MaxTextureSide || size.depth > MaxTextureSide)
-      sceneLimit("Una texture del modello supera $MaxTextureSide pixel per lato")
+      sceneLimit(sceneErrors.textureSideTooLarge(MaxTextureSide))
     if (size.width <= 0 || size.height <= 0 || size.depth <= 0)
-      sceneCorrupt("Una texture del modello non ha misure valide")
+      sceneCorrupt(sceneErrors.badTextureSize)
     val pixels = size.width * size.height * size.depth
     if (size.count > (MaxTexturePixels - total) / pixels)
-      sceneLimit("Le texture del modello superano il limite di memoria")
+      sceneLimit(sceneErrors.textureMemory)
     total += pixels * size.count
   }
 }
@@ -95,7 +95,7 @@ internal fun textureSize(bytes: TextureBytes): TextureSize? = when {
   bytes.length >= 44 && bytes.u8(0) == 0xAB && bytes.ascii(1, "KTX 20") && bytes.u8(7) == 0xBB -> {
     val layers = bytes.le32(32).coerceAtLeast(1)
     val faces = bytes.le32(36).coerceAtLeast(1)
-    if (layers > MaxTexturePixels / faces) sceneLimit("Le texture del modello superano il limite di memoria")
+    if (layers > MaxTexturePixels / faces) sceneLimit(sceneErrors.textureMemory)
     TextureSize(bytes.le32(20), bytes.le32(24).coerceAtLeast(1), bytes.le32(28).coerceAtLeast(1), layers * faces)
   }
   bytes.length >= 30 && bytes.ascii(0, "RIFF") && bytes.ascii(8, "WEBP") -> when {

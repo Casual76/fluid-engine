@@ -28,7 +28,8 @@ import dev.antigravity.fluidengine.ui.theme.FluidListRow
 // F8.37 · Il tondo della ricerca nella navigazione adattiva (domanda 1 di Pampa Archive). Un archivio con tre voci,
 // «Recenti», «Sfoglia» e «Cerca», dichiarate una volta sola con `FluidAdaptiveNavigation`: sul telefono la ricerca è il
 // tondo a destra della pillola e si allunga nel campo; sul tablet è una riga del rail e della barra laterale, la lente in
-// fondo alla tab bar in alto, e il campo sta in cima alla pagina.
+// fondo alla tab bar in alto, e il campo sta in cima alla pagina. F8.45 (E-27): sul telefono, scorrendo «Recenti» in giù
+// la pillola si rimpicciolisce da sé, come la barra a DSL; l'app non collega niente.
 
 internal val F8p37Section = NewElementSection(
   pack = "F8.37",
@@ -37,7 +38,8 @@ internal val F8p37Section = NewElementSection(
     NewElementScene(
       "ricerca-adattiva", "Archivio con la ricerca",
       "Pampa Archive · Sul telefono il tondo della ricerca accanto alla pillola, che si allunga nel campo; sul tablet la " +
-        "lente in fondo alla tab bar in alto, una riga del rail e della barra laterale, e il campo in cima alla pagina",
+        "lente in fondo alla tab bar in alto, una riga del rail e della barra laterale, e il campo in cima alla pagina. " +
+        "Scorrendo in giù la pillola si rimpicciolisce, e torna grande in su o in cima",
     ) { onBack -> F8p37AdaptiveSearchScene(onBack) },
   ),
   detail = "Il tondo della ricerca anche con la navigazione che si adatta a telefono e tablet",
@@ -69,6 +71,18 @@ private val ArchiveFiles = listOf(
   ArchiveFile("Bolletta gas ottobre.pdf", "Casa", "3 nov"),
   ArchiveFile("Garanzia lavatrice.pdf", "Casa", "27 ott"),
   ArchiveFile("Busta paga ottobre.pdf", "Lavoro", "25 ott"),
+  // F8.45 (E-27 di Pampa Archive): abbastanza documenti perché «Recenti» scorra anche su un telefono alto, e si veda la
+  // pillola che si rimpicciolisce scorrendo in giù e torna grande in su.
+  ArchiveFile("Libretto dell'auto.pdf", "Documenti", "20 ott"),
+  ArchiveFile("Polizza casa 2026.pdf", "Casa", "16 ott"),
+  ArchiveFile("Certificato vaccinale.pdf", "Salute", "11 ott"),
+  ArchiveFile("Busta paga settembre.pdf", "Lavoro", "25 set"),
+  ArchiveFile("Scontrino occhiali.jpg", "Salute", "18 set"),
+  ArchiveFile("Bolletta acqua estate.pdf", "Casa", "12 set"),
+  ArchiveFile("Carta d'identità.jpg", "Documenti", "2 set"),
+  ArchiveFile("Iscrizione palestra.pdf", "Salute", "28 ago"),
+  ArchiveFile("Modello 730.pdf", "Lavoro", "30 lug"),
+  ArchiveFile("Ricevuta condominio.pdf", "Casa", "15 lug"),
 )
 
 @Composable
@@ -101,8 +115,9 @@ private fun ArchiveRecent(onBack: () -> Unit) {
     item(key = "file") { ArchiveGroup(ArchiveFiles) }
     item(key = "nota") {
       FluidSectionFootnote(
-        text = "Tocca la lente: sul telefono il tondo si allunga nel campo e Indietro torna qui. Sul tablet la lente sta in " +
-          "fondo alla tab bar in alto e il campo compare in cima alla pagina; aprendo la barra laterale la ricerca è una riga.",
+        text = "Tocca la lente: sul telefono il tondo si allunga nel campo e Indietro torna qui. Scorrendo in giù la pillola " +
+          "si rimpicciolisce, e torna grande in su o in cima. Sul tablet la lente sta in fondo alla tab bar in alto e il " +
+          "campo compare in cima alla pagina; aprendo la barra laterale la ricerca è una riga.",
       )
     }
   }

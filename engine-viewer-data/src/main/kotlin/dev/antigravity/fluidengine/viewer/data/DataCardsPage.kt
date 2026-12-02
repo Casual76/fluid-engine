@@ -62,9 +62,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
-import java.util.Locale
 
 /** Un calendario aperto, con «Apri con…» dell'app per «Aggiungi al calendario». */
 internal class DataCalendarModel(val name: String, val calendar: DataCalendar, val openWith: (() -> Unit)?)
@@ -72,49 +69,44 @@ internal class DataCalendarModel(val name: String, val calendar: DataCalendar, v
 /** Dei contatti aperti, con «Apri con…» dell'app per «Aggiungi ai contatti». */
 internal class DataContactsModel(val name: String, val contacts: List<DataContact>, val openWith: (() -> Unit)?)
 
-private val Italian = Locale.ITALIAN
-
-/** L'ora di un evento per le persone: «10:00 – 11:30», «Tutto il giorno», «dal 3 al 5 novembre». */
+/** L'ora di un evento per le persone: «10:00 – 11:30», «Tutto il giorno», «dal 3 al 5 novembre»; nelle [DataWords] date. */
 internal object DataWhen {
-  private val Time = DateTimeFormatter.ofPattern("HH:mm", Italian)
-  private val Day = DateTimeFormatter.ofPattern("EEEE d MMMM yyyy", Italian)
-  private val ShortDay = DateTimeFormatter.ofPattern("d MMMM", Italian)
-
-  fun day(e: DataCalendarEvent, device: ZoneId): String? {
+  fun day(e: DataCalendarEvent, device: ZoneId, words: DataWords = DataWords.Italian): String? {
     val start = e.start ?: return null
     val date = if (start.allDay) start.date else start.zoned(device).withZoneSameInstant(device).toLocalDate()
-    return date.format(Day).replaceFirstChar { it.uppercase(Italian) }
+    return words.fullDate(date).replaceFirstChar { words.upper(it.toString()) }
   }
 
-  fun time(e: DataCalendarEvent, device: ZoneId, allDay: String): String? {
+  fun time(e: DataCalendarEvent, device: ZoneId, allDay: String, words: DataWords = DataWords.Italian): String? {
     val start = e.start ?: return null
     val end = e.end
     if (start.allDay) {
       // La fine di una giornata intera è esclusa: un evento del 3 novembre finisce il 4.
       val last = end?.date?.minusDays(1)
-      return if (last == null || !last.isAfter(start.date)) allDay else "$allDay · dal ${start.date.format(ShortDay)} al ${last.format(ShortDay)}"
+      return if (last == null || !last.isAfter(start.date)) allDay
+      else words.strings.calendar.allDayRange(allDay, words.dayMonth(start.date), words.dayMonth(last))
     }
     val s = start.zoned(device).withZoneSameInstant(device)
     val f = end?.zoned(device)?.withZoneSameInstant(device)
     return when {
-      f == null -> s.format(Time)
-      f.toLocalDate() != s.toLocalDate() -> "${s.format(Time)} – ${f.format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Italian))}"
-      else -> "${s.format(Time)} – ${f.format(Time)}"
+      f == null -> words.time(s)
+      f.toLocalDate() != s.toLocalDate() -> "${words.time(s)} – ${words.dayShortMonth(f)}, ${words.time(f)}"
+      else -> "${words.time(s)} – ${words.time(f)}"
     }
   }
 
   /** Se l'evento ha un fuso diverso da quello del dispositivo: l'ora là, come la scrive il file. */
-  fun zone(e: DataCalendarEvent, device: ZoneId): String? {
+  fun zone(e: DataCalendarEvent, device: ZoneId, words: DataWords = DataWords.Italian): String? {
     val start = e.start ?: return null
     if (start.allDay) return null
-    val zone = start.zone ?: return if (start.zoneName == null) "ora locale, senza fuso" else null
+    val zone = start.zone ?: return if (start.zoneName == null) words.strings.calendar.floatingTime else null
     val there: ZonedDateTime = start.zoned(device)
     val here = there.withZoneSameInstant(device)
     if (there.offset == here.offset) return null
     val name = start.zoneName ?: zone.id
-    if (name == "Z" || name == "UTC" || name == "GMT") return "${there.format(Time)} UTC"
+    if (name == "Z" || name == "UTC" || name == "GMT") return "${words.time(there)} UTC"
     val label = name.substringAfterLast('/').replace('_', ' ')
-    return "${there.format(Time)} ora di $label"
+    return words.strings.calendar.timeThere(words.time(there), label)
   }
 
   /**
@@ -122,11 +114,12 @@ internal object DataWhen {
    * nel fuso del dispositivo, e l'ora del file se è un altro fuso; la ripetizione; il luogo), con una riga vuota fra
    * l'uno e l'altro. Pura.
    */
-  fun plainText(events: List<DataCalendarEvent>, device: ZoneId, allDay: String): String = events.joinToString("\n\n") { e ->
+  fun plainText(events: List<DataCalendarEvent>, device: ZoneId, allDay: String, words: DataWords = DataWords.Italian): String =
+    events.joinToString("\n\n") { e ->
     listOfNotNull(
-      e.summary ?: "(senza titolo)",
-      listOfNotNull(day(e, device), time(e, device, allDay)).joinToString(" · ").ifEmpty { null },
-      zone(e, device),
+      e.summary ?: words.strings.calendar.untitled,
+      listOfNotNull(day(e, device, words), time(e, device, allDay, words)).joinToString(" · ").ifEmpty { null },
+      zone(e, device, words),
       e.repeat,
       e.location,
     ).joinToString("\n")
@@ -138,19 +131,20 @@ internal object DataWhen {
  * telefoni, le e-mail, gli indirizzi e i siti con le etichette di Contatti; compleanno e note), con una riga vuota fra
  * l'uno e l'altro. Pura.
  */
-internal fun dataContactsPlainText(contacts: List<DataContact>): String = contacts.joinToString("\n\n") { c ->
+internal fun dataContactsPlainText(contacts: List<DataContact>, words: DataWords = DataWords.Italian): String =
+  contacts.joinToString("\n\n") { c ->
   buildList {
     add(c.name)
     listOfNotNull(c.title, c.organization).joinToString(" · ").takeIf { it.isNotEmpty() }?.let(::add)
     (c.phones + c.emails + c.addresses + c.urls).forEach { add("${it.label}: ${it.value}") }
-    c.birthday?.let { add("compleanno: $it") }
-    c.note?.let { add("note: $it") }
+    c.birthday?.let { add("${words.strings.contacts.birthday}: $it") }
+    c.note?.let { add("${words.strings.contacts.notes}: $it") }
   }.joinToString("\n")
 }
 
 /** La tessera della data, come Calendario: il mese in rosso piccolo sopra, il giorno grande sotto. */
 @Composable
-private fun DateTile(e: DataCalendarEvent, device: ZoneId) {
+private fun DateTile(e: DataCalendarEvent, device: ZoneId, words: DataWords) {
   val start = e.start
   val date = when {
     start == null -> null
@@ -165,7 +159,7 @@ private fun DateTile(e: DataCalendarEvent, device: ZoneId) {
     if (date == null) {
       FluidIcon(FluidIcons.CalendarMonth, contentDescription = null)
     } else {
-      Text(date.month.getDisplayName(TextStyle.SHORT, Italian).uppercase(Italian), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+      Text(words.upper(words.shortMonthName(date.month)), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
         color = dataTypeColors().error)
       Text(date.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge)
     }
@@ -182,13 +176,14 @@ private fun EventLine(icon: androidx.compose.ui.graphics.vector.ImageVector, tex
 
 /**
  * F6C.13 · Un calendario come schede (§5.6): per ogni evento la tessera della data, il titolo, l'ora nel fuso del
- * dispositivo (e l'ora del fuso del file se è un altro), la ripetizione in italiano, il luogo, gli avvisi, le note e chi
+ * dispositivo (e l'ora del fuso del file se è un altro), la ripetizione a parole, il luogo, gli avvisi, le note e chi
  * partecipa. Il fondo ha la tinta leggera di D. In basso «Aggiungi al calendario», che passa il file all'app di
  * calendario con «Apri con…» dell'app (è un intento dell'app, §1.3).
  */
 @Composable
 internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendarModel, settings: FluidDataSettings) {
   val strings = settings.strings
+  val words = rememberDataWords(settings)
   val calendar = model.calendar
   val device = remember { ZoneId.systemDefault() }
   val clipboard = LocalClipboardManager.current
@@ -199,7 +194,7 @@ internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendar
       // L'azione del tipo (F6C.20): gli eventi in testo negli appunti. «Aggiungi al calendario» resta in barra.
       if (calendar.events.isNotEmpty()) viewerTypeActions(strings.more) {
         listOf(FluidContextAction(strings.copyEvents) {
-          clipboard.setText(AnnotatedString(DataWhen.plainText(calendar.events, device, strings.allDay)))
+          clipboard.setText(AnnotatedString(DataWhen.plainText(calendar.events, device, strings.allDay, words)))
         })
       }
     },
@@ -213,31 +208,32 @@ internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendar
       ),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      calendar.name?.let { item(key = "name") { DataSectionTitle(it) } }
+      calendar.name?.let { item(key = "name") { DataSectionTitle(it, locale = words.locale) } }
       if (calendar.events.isEmpty()) item(key = "empty") {
-        Text("Nessun evento", Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = scheme.onSurfaceVariant)
+        Text(strings.calendar.noEvents, Modifier.fillMaxWidth().padding(24.dp), textAlign = TextAlign.Center, color = scheme.onSurfaceVariant)
       }
       itemsIndexed(calendar.events, key = { i, _ -> i }) { _, e ->
-        val day = DataWhen.day(e, device)
-        val time = DataWhen.time(e, device, strings.allDay)
+        val day = DataWhen.day(e, device, words)
+        val time = DataWhen.time(e, device, strings.allDay, words)
         Row(Modifier.fillMaxWidth().dataCard().padding(16.dp).semantics(mergeDescendants = true) {},
           horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-          DateTile(e, device)
+          DateTile(e, device, words)
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              if (e.todo) FluidIcon(if (e.status == "Completata" || e.percent == 100) FluidIcons.CheckBox else FluidIcons.CheckBoxOutlineBlank,
-                contentDescription = if (e.todo) "Attività" else null, modifier = Modifier.size(18.dp))
-              Text(e.summary ?: "(senza titolo)", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+              if (e.todo) FluidIcon(if (e.completed || e.percent == 100) FluidIcons.CheckBox else FluidIcons.CheckBoxOutlineBlank,
+                contentDescription = if (e.todo) strings.calendar.todo else null, modifier = Modifier.size(18.dp))
+              Text(e.summary ?: strings.calendar.untitled, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.semantics { heading() })
             }
             listOfNotNull(day, time).joinToString(" · ").takeIf { it.isNotEmpty() }?.let { EventLine(FluidIcons.Schedule, it) }
-            DataWhen.zone(e, device)?.let { EventLine(FluidIcons.Schedule, it, scheme.onSurfaceVariant) }
+            DataWhen.zone(e, device, words)?.let { EventLine(FluidIcons.Schedule, it, scheme.onSurfaceVariant) }
             e.repeat?.let {
-              EventLine(FluidIcons.Replay, it + if (e.exceptions > 0) " (${DataText.counted(e.exceptions, "eccezione", "eccezioni")})" else "")
+              EventLine(FluidIcons.Replay, it + if (e.exceptions > 0) " (${words.counted(e.exceptions, strings.calendar.exceptions)})" else "")
             }
             e.location?.let { EventLine(FluidIcons.LocationOn, it) }
             e.alarms.firstOrNull()?.let { EventLine(FluidIcons.Notifications, e.alarms.joinToString(" · ")) }
-            val people = listOfNotNull(e.organizer?.let { "Organizza $it" }) + if (e.attendees.isNotEmpty()) listOf(DataText.counted(e.attendees.size, "invitato", "invitati")) else emptyList()
+            val people = listOfNotNull(e.organizer?.let(strings.calendar.organizer)) +
+              if (e.attendees.isNotEmpty()) listOf(words.counted(e.attendees.size, strings.calendar.invitees)) else emptyList()
             if (people.isNotEmpty()) EventLine(FluidIcons.Group, people.joinToString(" · "))
             e.status?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant) }
             e.description?.let {
@@ -260,6 +256,7 @@ internal fun DataCalendarPage(scope: FluidViewerCustomScope, model: DataCalendar
 @Composable
 internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContactsModel, settings: FluidDataSettings) {
   val strings = settings.strings
+  val words = rememberDataWords(settings)
   val clipboard = LocalClipboardManager.current
   DataInner(
     scope,
@@ -267,7 +264,9 @@ internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContacts
       model.openWith?.let { text("data.vcf.add", strings.addToContacts, it, placement = FluidToolbarPlacement.BottomBar) }
       // L'azione del tipo (F6C.20): i contatti in testo negli appunti. «Aggiungi ai contatti» resta in barra.
       viewerTypeActions(strings.more) {
-        listOf(FluidContextAction(strings.copyContacts) { clipboard.setText(AnnotatedString(dataContactsPlainText(model.contacts))) })
+        listOf(FluidContextAction(strings.copyContacts) {
+          clipboard.setText(AnnotatedString(dataContactsPlainText(model.contacts, words)))
+        })
       }
     },
   ) {
@@ -290,7 +289,7 @@ internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContacts
           FluidAvatar(
             c.name, size = 96.dp,
             image = if (picture != null) ({ Image(picture, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }) else null,
-            contentDescription = if (picture != null) "Foto di ${c.name}" else null,
+            contentDescription = if (picture != null) strings.contacts.photoOf(c.name) else null,
           )
           Text(c.name, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() })
@@ -303,12 +302,12 @@ internal fun DataContactsPage(scope: FluidViewerCustomScope, model: DataContacts
             c.emails.forEach { add(it.label to it.value) }
             c.addresses.forEach { add(it.label to it.value) }
             c.urls.forEach { add(it.label to it.value) }
-            c.birthday?.let { add("compleanno" to it) }
-            c.anniversary?.let { add("anniversario" to it) }
+            c.birthday?.let { add(strings.contacts.birthday to it) }
+            c.anniversary?.let { add(strings.contacts.anniversary to it) }
             c.others.forEach { add(it.label to it.value) }
-            if (c.categories.isNotEmpty()) add("gruppi" to c.categories.joinToString(", "))
-            c.note?.let { add("note" to it) }
-            if (c.photoRemote) add("foto" to "un indirizzo web: non scaricata")
+            if (c.categories.isNotEmpty()) add(strings.contacts.groups to c.categories.joinToString(", "))
+            c.note?.let { add(strings.contacts.notes to it) }
+            if (c.photoRemote) add(strings.contacts.photo to strings.contacts.remotePhoto)
           }
           if (fields.isNotEmpty()) Column(Modifier.fillMaxWidth().dataCard().clip(ContinuousCornerShape(FluidRadius.Group))) {
             fields.forEachIndexed { i, (label, value) ->

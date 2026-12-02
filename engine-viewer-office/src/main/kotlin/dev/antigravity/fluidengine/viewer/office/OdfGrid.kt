@@ -4,7 +4,7 @@ import androidx.compose.ui.graphics.Color
 import dev.antigravity.fluidengine.ui.fluid.viewer.*
 
 internal fun OdfReader.grid(): OfficeGrid {
-  val body = content.child("body")?.child("spreadsheet") ?: damaged("Corpo ODS mancante")
+  val body = content.child("body")?.child("spreadsheet") ?: damaged(officeErrors.missingOdsBody)
   val settings =
     pkg
       .xml("settings.xml")
@@ -18,7 +18,7 @@ internal fun OdfReader.grid(): OfficeGrid {
     body.kids
       .filter { it.name == "table" }
       .map { table ->
-        val name = table["name"] ?: "Foglio"
+        val name = table["name"] ?: info.strings.unnamedSheet
         val result = SheetCells(name)
         val merges = mutableListOf<FluidGridRange>()
         val heights = mutableMapOf<Int, Float>()
@@ -57,7 +57,7 @@ internal fun OdfReader.grid(): OfficeGrid {
             if (displayed.isNotEmpty() || raw != null || cell["formula"] != null) {
               val expanded = copies.toLong() * repeat
               cellCount += expanded
-              if (cellCount > 250000) tooLarge("Oltre 250.000 celle")
+              if (cellCount > 250000) tooLarge(officeErrors.tooManyCells)
               if (cell["formula"] != null) result.formulas += expanded.toInt()
               val style = cell["style-name"]
               val ink = ink(style, Ink())

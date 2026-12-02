@@ -32,6 +32,14 @@ class FluidPromptAlertTest {
   }
 
   @Test
+  fun `un intervallo di apertura prevale su selectAll e resta nei limiti del testo`() {
+    assertEquals(TextRange(0, 4), fluidPromptInitialSelection("Foto.jpg", true, TextRange(0, 4)))
+    assertEquals(TextRange(4), fluidPromptInitialSelection("Foto.jpg", true, TextRange(4)))
+    assertEquals(TextRange(8, 2), fluidPromptInitialSelection("Foto.jpg", false, TextRange(20, 2)))
+    assertEquals(TextRange.Zero, fluidPromptInitialSelection("", true, TextRange(2, 4)))
+  }
+
+  @Test
   fun `un valore fuori misura porta la sua frase`() {
     val validate: (String) -> FluidPromptValidation = { text ->
       val value = text.replace(',', '.').toDoubleOrNull()

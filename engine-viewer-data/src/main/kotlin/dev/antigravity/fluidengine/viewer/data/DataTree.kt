@@ -29,7 +29,7 @@ internal class DataNode(
   val childCount: Int get() = children?.size ?: 0
 }
 
-/** Dove un file non è valido: riga e colonna da 1, e il motivo in italiano. */
+/** Dove un file non è valido: riga e colonna da 1, e il motivo nelle parole di chi lo ha letto. */
 internal class DataTreeError(val line: Int, val column: Int, val message: String) {
   override fun toString(): String = "riga $line, colonna $column: $message"
 }
@@ -81,18 +81,19 @@ internal class DataTreeBuilder(private val maxNodes: Int) {
 }
 
 /** Il testo breve di un contenitore chiuso, come nella tavola D: «7 chiavi», «6 elementi», «3 attributi · 2 figli». */
-internal fun DataNode.summary(): String {
+internal fun DataNode.summary(words: DataWords = DataWords.Italian): String {
   val n = childCount
+  val page = words.strings.page
   return when (kind) {
-    DataKind.Object -> if (n == 1) "1 chiave" else "${DataText.count(n)} chiavi"
-    DataKind.Array -> if (n == 1) "1 elemento" else "${DataText.count(n)} elementi"
+    DataKind.Object -> page.keys(n, words.count(n))
+    DataKind.Array -> page.items(n, words.count(n))
     DataKind.Element -> {
       val attributes = children?.count { it.kind == DataKind.Attribute } ?: 0
       val others = n - attributes
       buildList {
-        if (attributes > 0) add(if (attributes == 1) "1 attributo" else "$attributes attributi")
-        if (others > 0) add(if (others == 1) "1 figlio" else "${DataText.count(others)} figli")
-      }.joinToString(" · ").ifEmpty { "vuoto" }
+        if (attributes > 0) add(page.attributeCount(attributes))
+        if (others > 0) add(page.childCount(others, words.count(others)))
+      }.joinToString(" · ").ifEmpty { page.emptyContainer }
     }
     else -> ""
   }

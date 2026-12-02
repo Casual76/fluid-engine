@@ -42,6 +42,15 @@ val FluidGraphicsViewerLicenses: List<FluidLicense> = listOf(
     "https://developer.android.com/jetpack/androidx/releases/exifinterface", "Dati della fotocamera nelle foto RAW"),
 )
 
+/** F8.52 · Le stesse licenze di [FluidGraphicsViewerLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidGraphicsViewerLicensesEnglish: List<FluidLicense> = FluidGraphicsViewerLicenses.map { licence ->
+  when (licence.name) {
+    "AndroidSVG" -> licence.copy(role = "SVG and SVGZ vector previews")
+    "AndroidX ExifInterface" -> licence.copy(role = "Camera data in RAW photos")
+    else -> licence
+  }
+}
+
 /** Famiglia opt-in delle immagini speciali e dei caratteri, scoperta dal registro dei visori. */
 class FluidGraphicsFamily : FluidViewerFamily {
   override val id = "graphics"
@@ -66,7 +75,7 @@ class FluidGraphicsFamily : FluidViewerFamily {
       imageType("svg", "SVG", setOf("svg", "svgz"), setOf("image/svg+xml", "image/svg+xml-compressed")),
       fontType("ttf", "TrueType", setOf("font/ttf", "application/x-font-ttf")),
       fontType("otf", "OpenType", setOf("font/otf", "application/x-font-opentype"), "OTTO"),
-      fontType("ttc", "Collezione di caratteri", setOf("font/collection"), "ttcf", setOf("ttc", "otc")),
+      fontType("ttc", FluidGraphicsStrings.current.fontCollection, setOf("font/collection"), "ttcf", setOf("ttc", "otc")),
       fontType("woff", "WOFF", setOf("font/woff", "application/font-woff"), "wOFF"),
       fontType("woff2", "WOFF2", setOf("font/woff2", "application/font-woff2"), "wOF2"),
     )
@@ -78,25 +87,27 @@ class FluidGraphicsFamily : FluidViewerFamily {
       val info = FluidFileInfo(source.name, source.mimeType, source.sizeBytes, request.type.kind)
       return@withContext FluidViewerOpened(
         FluidViewerContent.Unknown(info, request.openWith, request.share),
-        listOf(FluidViewerDetail("Anteprima", reason)),
+        listOf(FluidViewerDetail(FluidGraphicsStrings.current.preview, reason)),
       )
     }
     when (format) {
       "ttf", "otf", "ttc", "woff" -> openFont(request)
       "svg" -> {
         val painter = readSvg(request)
+        val words = FluidGraphicsStrings.current
         FluidViewerOpened(FluidViewerContent.Image(painter, request.source.name), listOf(
-          FluidViewerDetail("Formato", if (painter.compressed) "SVGZ" else "SVG"),
-          FluidViewerDetail("Dimensioni", "${painter.width} × ${painter.height}"),
-          FluidViewerDetail("Resa", "Disegno vettoriale", "Lettura"),
+          FluidViewerDetail(words.format, if (painter.compressed) "SVGZ" else "SVG"),
+          FluidViewerDetail(words.dimensions, "${painter.width} × ${painter.height}"),
+          FluidViewerDetail(words.rendering, words.vectorDrawing, words.sectionReading),
         ))
       }
       "tiff" -> {
         val pages = TiffPages(request.source.open().use { it.readGraphic() }, pixelLimit(request))
         val first = pages.size(0)
+        val words = FluidGraphicsStrings.current
         FluidViewerOpened(FluidViewerContent.Pages(pages), listOf(
-          FluidViewerDetail("Formato", "TIFF"), FluidViewerDetail("Pagine", pages.count.toString()),
-          FluidViewerDetail("Prima pagina", "${first.width} × ${first.height} px", "Immagine"),
+          FluidViewerDetail(words.format, "TIFF"), FluidViewerDetail(words.pages, pages.count.toString()),
+          FluidViewerDetail(words.firstPage, "${first.width} × ${first.height} px", words.sectionImage),
         ))
       }
       "psd" -> {
@@ -107,12 +118,12 @@ class FluidGraphicsFamily : FluidViewerFamily {
           val result = image.image(pixelLimit(request), maxOf(admitted.width, admitted.height))
           preview = result.second
           result.first.asImageBitmap()
-        } ?: tooLarge("Memoria insufficiente per la pagina Photoshop")
+        } ?: tooLarge(graphicsErrors.photoshopMemory)
         bitmapViewer(bitmap.asAndroidBitmap(), request.source.name, image.details(preview))
       }
       "heif", "avif" -> {
         val image = decodePlatform(request, pixelLimit(request))
-        FluidViewerOpened(image.content(request.source.name), listOf(FluidViewerDetail("Formato", request.type.label)))
+        FluidViewerOpened(image.content(request.source.name), listOf(FluidViewerDetail(FluidGraphicsStrings.current.format, request.type.label)))
       }
       else -> {
         val raw = CameraRaw(request.source.open().use { it.readGraphic() }, format)
@@ -120,7 +131,7 @@ class FluidGraphicsFamily : FluidViewerFamily {
         if (platform != null) FluidViewerOpened(platform.content(request.source.name), raw.details(platform = true))
         else {
           val bitmap = raw.preview(pixelLimit(request), null)
-            ?: unsupported("Il file RAW non contiene un'anteprima JPEG leggibile")
+            ?: unsupported(graphicsErrors.noRawPreview)
           bitmapViewer(bitmap, request.source.name, raw.details(platform = false))
         }
       }
@@ -172,18 +183,21 @@ class FluidGraphicsFamily : FluidViewerFamily {
     try {
       file.writeBytes(font.bytes)
       val initial = faces.mapIndexed { index, _ ->
-        Typeface.Builder(file).setTtcIndex(index).build() ?: corrupt("Il carattere non è leggibile da Android")
+        Typeface.Builder(file).setTtcIndex(index).build() ?: corrupt(graphicsErrors.fontUnreadable)
       }
       val details = buildList {
         addAll(faces.first().facts(format))
         addAll(faces.first().details())
         if (faces.size > 1) faces.forEachIndexed { index, face ->
-          add(FluidViewerDetail("Carattere ${index + 1}", "${face.family} · ${face.style}", "Collezione"))
+          val words = FluidGraphicsStrings.current.fonts
+          add(FluidViewerDetail(words.collectionFont(index + 1), "${face.family} · ${face.style}", words.sectionCollection))
         }
       }
       // F6C.20: lo stato del provino sta col documento, così «•••» (il testo di prova, la misura) lo cambia dalla barra.
       val specimen = FontSpecimenState()
-      return FluidViewerOpened(FluidViewerContent.Custom(actions = { viewerTypeActions { specimen.actions() } }, draw = {
+      return FluidViewerOpened(FluidViewerContent.Custom(actions = {
+        viewerTypeActions(FluidGraphicsStrings.current.fonts.more) { specimen.actions() }
+      }, draw = {
         FontSpecimen(file, faces, initial, format, contentPadding, specimen)
       }), details, onClose = { file.delete() })
     } catch (t: Throwable) {
@@ -219,7 +233,7 @@ class FluidGraphicsFamily : FluidViewerFamily {
     // Il visore disegna solo il documento. Non passa a parser o resolver dichiarazioni DTD o entità.
     val header = String(xml, Charsets.ISO_8859_1).replace("\u0000", "")
     if (header.contains("<!DOCTYPE", ignoreCase = true) || header.contains("<!ENTITY", ignoreCase = true))
-      unsupported("Il documento SVG contiene dichiarazioni XML non supportate")
+      unsupported(graphicsErrors.svgDeclarations)
     val svg = SVG.getFromInputStream(xml.inputStream())
     val viewBox = svg.documentViewBox
     val width = svg.documentWidth.takeIf { it.isFinite() && it > 0f }
@@ -248,15 +262,15 @@ class FluidGraphicsFamily : FluidViewerFamily {
 }
 
 private fun platformLimitation(format: String): String? = when {
-  format == "heif" && Build.VERSION.SDK_INT < 28 -> "Per HEIC e HEIF serve Android 9 o successivo"
-  format == "avif" && Build.VERSION.SDK_INT < 31 -> "Per AVIF serve Android 12 o successivo"
-  format == "woff2" -> "La compressione dei caratteri WOFF2 non è supportata"
+  format == "heif" && Build.VERSION.SDK_INT < 28 -> graphicsErrors.heifNeedsAndroid
+  format == "avif" && Build.VERSION.SDK_INT < 31 -> graphicsErrors.avifNeedsAndroid
+  format == "woff2" -> graphicsErrors.woff2Unsupported
   else -> null
 }
 
 private fun bitmapViewer(bitmap: Bitmap, name: String, details: List<FluidViewerDetail>) =
   FluidViewerOpened(FluidViewerContent.Image(BitmapPainter(bitmap.asImageBitmap()), name),
-    details + FluidViewerDetail("Anteprima in pixel", "${bitmap.width} × ${bitmap.height}", "Immagine"))
+    details + FluidViewerDetail(FluidGraphicsStrings.current.pixelPreview, "${bitmap.width} × ${bitmap.height}", FluidGraphicsStrings.current.sectionImage))
 
 private class SvgPainter(svg: SVG, val width: Float, val height: Float, val compressed: Boolean) : Painter() {
   override val intrinsicSize = Size(width, height)

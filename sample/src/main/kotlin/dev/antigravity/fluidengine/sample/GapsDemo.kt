@@ -10,9 +10,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +31,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidIndeterminateBar
 import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
+import dev.antigravity.fluidengine.ui.fluid.FluidSlider
 import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassGroupsIndexed
 import dev.antigravity.fluidengine.ui.fluid.icons.Add
@@ -38,7 +41,9 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Folder
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
 import dev.antigravity.fluidengine.ui.fluid.icons.PhotoLibrary
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
+import dev.antigravity.fluidengine.foundation.EngineHapticsStrength
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
+import dev.antigravity.fluidengine.ui.haptics.FluidHapticStrengthControl
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.NoOpFluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.fluidHapticsFor
@@ -48,6 +53,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidInlineMessage
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidToneTile
 import dev.antigravity.fluidengine.ui.theme.FluidTone
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * I buchi che le app dichiaravano (fase 12a): cose che l'engine non aveva e che ogni app si e'
@@ -240,7 +248,12 @@ internal fun LazyListScope.gapsDemoItems() {
   item(key = "gaps-haptics-header") { FluidSectionHeader(title = "Aptica senza Compose") }
   item(key = "gaps-haptics") {
     val context = LocalContext.current
-    val haptics = remember(context) { fluidHapticsFor(context) }
+    // La forza (F8.66, K-04): letta dal motore a ogni evento, come farebbe una tastiera con la sua impostazione.
+    val strength = remember { mutableFloatStateOf(EngineHapticsStrength.Default) }
+    val haptics = remember(context) { fluidHapticsFor(context, strength = { strength.floatValue }) }
+    val scope = rememberCoroutineScope()
+    // Una volta sola: chiede al vibratore (un passaggio dal servizio), e il cursore ricompone a ogni passo.
+    val control = remember(haptics) { haptics.strengthControl }
     FluidCard(glass = true) {
       // Il tema sotto i tre tasti e' zittito: si deve sentire solo quello che suona `haptics`, cioe'
       // l'aptica dell'engine presa da un Context, non i tre colpi del tasto che cresce.
@@ -267,6 +280,80 @@ internal fun LazyListScope.gapsDemoItems() {
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      // La digitazione (F8.66, K-04): un colpo per tasto, il passo del Cancella tenuto, la forza regolabile.
+      CompositionLocalProvider(LocalFluidHaptics provides NoOpFluidHaptics) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          FluidButton(
+            text = "Tasto",
+            onClick = { haptics.play(FluidHapticEvent.KeyTap) },
+            style = FluidButtonStyle.Tinted,
+            size = FluidButtonSize.Small,
+            modifier = Modifier.weight(1f),
+          )
+          FluidButton(
+            text = "10 tasti a 40 ms",
+            onClick = {
+              scope.launch {
+                repeat(10) {
+                  haptics.play(FluidHapticEvent.KeyTap)
+                  delay(40)
+                }
+              }
+            },
+            style = FluidButtonStyle.Tinted,
+            size = FluidButtonSize.Small,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          FluidButton(
+            text = "10 Tap a 40 ms (prima)",
+            onClick = {
+              scope.launch {
+                // Il confronto: un Tap si fonde con quello prima entro 70 ms, e a questo passo ne suonano cinque su dieci.
+                repeat(10) {
+                  haptics.play(FluidHapticEvent.Tap)
+                  delay(40)
+                }
+              }
+            },
+            style = FluidButtonStyle.Tinted,
+            size = FluidButtonSize.Small,
+            modifier = Modifier.weight(1f),
+          )
+          FluidButton(
+            text = "Cancella tenuto",
+            onClick = {
+              scope.launch {
+                // Un secondo di Cancella che accelera fino a un passo ogni 20 ms: il motore ne lascia passare uno ogni 50.
+                repeat(50) {
+                  haptics.play(FluidHapticEvent.KeyRepeat)
+                  delay(20)
+                }
+              }
+            },
+            style = FluidButtonStyle.Tinted,
+            size = FluidButtonSize.Small,
+            modifier = Modifier.weight(1f),
+          )
+        }
+        val label = "Forza ×${(strength.floatValue * 100f).roundToInt() / 100f}"
+        FluidSlider(
+          value = strength.floatValue,
+          onValueChange = { strength.floatValue = EngineHapticsStrength.coerce(it) },
+          valueRange = EngineHapticsStrength.Range,
+          contentDescription = label,
+        )
+        Text(
+          text = "$label · su questo telefono " + when (control) {
+            FluidHapticStrengthControl.Composition -> "la forza si regola colpo per colpo (primitive)."
+            FluidHapticStrengthControl.Amplitude -> "i tasti si regolano con l'ampiezza; il resto resta a forza fissa."
+            else -> "la forza non si regola: i tasti suonano a forza fissa."
+          },
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
   }
 }

@@ -162,7 +162,21 @@ data class FluidSelectionLabels(
   val count: (Int) -> String = { if (it == 1) "1 selezionato" else "$it selezionati" },
   val all: String = "Tutti selezionati",
   val allBut: (Int) -> String = { "Tutti tranne $it" },
-)
+) {
+  companion object {
+    /** Le parole inglesi della barra, comprese le selezioni di cui non si conosce il totale. */
+    fun english(): FluidSelectionLabels = FluidSelectionLabels(
+      select = "Select",
+      done = "Done",
+      selectAll = "Select all",
+      deselectAll = "Deselect all",
+      none = "0 selected",
+      count = { "$it selected" },
+      all = "All selected",
+      allBut = { "All except $it" },
+    )
+  }
+}
 
 /**
  * Il tasto che apre la selezione: una scritta, di serie «Seleziona». Ha di serie lo stesso id di «Fine»

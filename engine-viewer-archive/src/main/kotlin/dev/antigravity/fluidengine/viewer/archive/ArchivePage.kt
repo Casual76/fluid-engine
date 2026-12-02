@@ -155,6 +155,7 @@ private fun FluidArchiveStrings.filterName(filter: ArchiveFilter) = when (filter
 }
 
 internal class ArchiveFind(private val session: ArchiveSession) : FluidViewerFind {
+  override val label: String get() = session.strings.find
   override var query by mutableStateOf("")
     private set
   var current by mutableStateOf(0)

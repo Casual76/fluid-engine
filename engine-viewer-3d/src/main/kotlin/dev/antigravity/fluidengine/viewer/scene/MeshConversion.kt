@@ -62,10 +62,10 @@ private class MeshBuilder {
     private set
 
   fun add(key: String, a: Corner, b: Corner, c: Corner) {
-    if (triangles >= MaxConvertedTriangles) sceneLimit("STL e OBJ supportano fino a $MaxConvertedTriangles triangoli")
+    if (triangles >= MaxConvertedTriangles) sceneLimit(sceneErrors.convertedTooLarge(MaxConvertedTriangles))
     triangles++
     val surface = groups[key] ?: run {
-      if (groups.size >= 512) sceneLimit("Il modello usa troppi materiali")
+      if (groups.size >= 512) sceneLimit(sceneErrors.tooManyMaterials)
       Surface().also { groups[key] = it }
     }
     surface.triangle(a, b, c)
@@ -77,7 +77,7 @@ internal suspend fun convertStl(input: ByteArray): ByteArray {
   val buffer = input.le()
   val count = if (input.size >= 84) buffer.getInt(80).toLong() and 0xffffffffL else 0
   if (input.size.toLong() == 84L + count * 50L) {
-    if (count > MaxConvertedTriangles) sceneLimit("STL supporta fino a $MaxConvertedTriangles triangoli")
+    if (count > MaxConvertedTriangles) sceneLimit(sceneErrors.stlTooLarge(MaxConvertedTriangles))
     buffer.position(84)
     repeat(count.toInt()) { index ->
       if (index and 1023 == 0) currentCoroutineContext().ensureActive()
@@ -96,22 +96,22 @@ internal suspend fun convertStl(input: ByteArray): ByteArray {
         val (key, value) = parts(line)
         when (key) {
           "facet" -> {
-            if (corners.isNotEmpty()) sceneCorrupt("Faccia STL incompleta")
+            if (corners.isNotEmpty()) sceneCorrupt(sceneErrors.incompleteStlFace)
             normal = vector(tokens(value.removePrefix("normal"))).takeUnless { it == Vector3(0f, 0f, 0f) }
           }
           "vertex" -> {
-            if (corners.size >= 3) sceneCorrupt("Troppi vertici in una faccia STL")
+            if (corners.size >= 3) sceneCorrupt(sceneErrors.tooManyStlVertices)
             corners += Corner(vector(tokens(value)), normal)
           }
           "endfacet" -> {
-            if (corners.size != 3) sceneCorrupt("Faccia STL incompleta")
+            if (corners.size != 3) sceneCorrupt(sceneErrors.incompleteStlFace)
             mesh.add("", corners[0], corners[1], corners[2])
             corners.clear()
           }
         }
       }
     }
-    if (corners.isNotEmpty()) sceneCorrupt("Faccia STL incompleta")
+    if (corners.isNotEmpty()) sceneCorrupt(sceneErrors.incompleteStlFace)
   }
   return makeGlb(mesh, emptyMap())
 }
@@ -129,7 +129,7 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
       val line = reader.readLine() ?: break
       val (key, value) = parts(line)
       if (positions.size >= 1_000_000 || normals.size >= 1_000_000 || uv.size >= 1_000_000)
-        sceneLimit("L'indice OBJ supera un milione di voci per attributo")
+        sceneLimit(sceneErrors.objIndexTooLarge)
       when (key) {
         "v" -> positions += vector(tokens(value))
         "vn" -> normals += vector(tokens(value))
@@ -148,7 +148,7 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
             } else for (name in tokens(value)) {
               val path = localResource(name)
               if (libraries.add(path)) {
-                val data = read(path) ?: sceneUnsupported("Manca il materiale OBJ $path")
+                val data = read(path) ?: sceneUnsupported(sceneErrors.missingMaterial(path))
                 mesh.materials.putAll(loadMtl(data, path))
               }
             }
@@ -156,7 +156,7 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
         }
         "f" -> {
           val refs = tokens(value)
-          if (refs.size !in 3..4096) sceneUnsupported("La faccia OBJ ha un numero di vertici non supportato")
+          if (refs.size !in 3..4096) sceneUnsupported(sceneErrors.unsupportedObjFace)
           val corners = refs.map { token ->
             val fields = token.split('/', limit = 3)
             Corner(positions[objIndex(fields.first(), positions.size)],
@@ -172,7 +172,7 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
   for (key in mesh.groups.keys) {
     val texture = mesh.materials[key]?.texture ?: continue
     if (texture !in textures) {
-      val bytes = read(texture) ?: sceneUnsupported("Manca la texture OBJ $texture")
+      val bytes = read(texture) ?: sceneUnsupported(sceneErrors.missingTexture(texture))
       imageMime(bytes)
       textures[texture] = bytes
     }
@@ -181,9 +181,9 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
 }
 
 private fun objIndex(source: String, size: Int): Int {
-  val index = source.toIntOrNull() ?: sceneCorrupt("Indice OBJ non valido")
+  val index = source.toIntOrNull() ?: sceneCorrupt(sceneErrors.badObjIndex)
   val resolved = if (index < 0) size + index else index - 1
-  if (resolved !in 0 until size) sceneCorrupt("Indice OBJ fuori dalla tabella")
+  if (resolved !in 0 until size) sceneCorrupt(sceneErrors.objIndexOutOfRange)
   return resolved
 }
 
@@ -224,7 +224,7 @@ private fun triangulate(vertices: List<Corner>): List<Triple<Corner, Corner, Cor
         val c = remaining[(i + 1) % remaining.size]
         side(a, b, c) > 0 && remaining.none { it != a && it != b && it != c &&
           side(a, b, it) >= 0 && side(b, c, it) >= 0 && side(c, a, it) >= 0 }
-      } ?: sceneUnsupported("La faccia OBJ è degenere o si interseca")
+      } ?: sceneUnsupported(sceneErrors.degenerateObjFace)
       add(Triple(vertices[remaining[(i + remaining.lastIndex) % remaining.size]], vertices[remaining[i]],
         vertices[remaining[(i + 1) % remaining.size]]))
       remaining.removeAt(i)
@@ -246,7 +246,7 @@ private fun loadMtl(bytes: ByteArray, path: String): Map<String, ObjMaterial> {
         when (key) {
           "newmtl" -> {
             name?.let { put(it, ObjMaterial(color + alpha, texture, roughness)) }
-            if (size >= 512) sceneLimit("La libreria OBJ usa troppi materiali")
+            if (size >= 512) sceneLimit(sceneErrors.objLibraryTooLarge)
             name = value
             color = listOf(0.7f, 0.73f, 0.76f)
             alpha = 1f
@@ -254,7 +254,7 @@ private fun loadMtl(bytes: ByteArray, path: String): Map<String, ObjMaterial> {
             roughness = 0.55f
           }
           "Kd" -> color = tokens(value).take(3).map { number(it).coerceIn(0f, 1f) }.also {
-            if (it.size != 3) sceneCorrupt("Colore MTL incompleto")
+            if (it.size != 3) sceneCorrupt(sceneErrors.incompleteMtlColor)
           }
           "d" -> alpha = number(value.removePrefix("-halo ").trim()).coerceIn(0f, 1f)
           "Tr" -> alpha = 1f - number(value).coerceIn(0f, 1f)
@@ -279,7 +279,7 @@ private fun texturePath(value: String): String {
       }
       "-mm" -> start += 2
       "-blendu", "-blendv", "-cc", "-clamp", "-imfchan", "-texres", "-bm", "-type", "-boost" -> start++
-      else -> sceneUnsupported("Opzione della texture MTL non supportata")
+      else -> sceneUnsupported(sceneErrors.unsupportedMtlOption)
     }
   }
   return parts.drop(start).joinToString(" ")
@@ -288,7 +288,7 @@ private fun texturePath(value: String): String {
 private fun imageMime(data: ByteArray): String = when {
   data.size >= 8 && data.copyOfRange(0, 8).contentEquals(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)) -> "image/png"
   data.size >= 3 && data[0].toInt() == -1 && data[1].toInt() == -40 && data[2].toInt() == -1 -> "image/jpeg"
-  else -> sceneUnsupported("La texture MTL deve essere PNG o JPEG")
+  else -> sceneUnsupported(sceneErrors.unsupportedMtlTexture)
 }
 
 private val whitespace = Regex("\\s+")
@@ -299,15 +299,15 @@ private fun parts(line: String): Pair<String, String> {
   return if (split < 0) clean to "" else clean.substring(0, split) to clean.substring(split).trim()
 }
 private fun finite(value: Float): Float = value.takeIf { it.isFinite() && kotlin.math.abs(it) <= 1e15f }
-  ?: sceneCorrupt("Il modello contiene coordinate non valide")
-private fun number(value: String?) = finite(value?.toFloatOrNull() ?: sceneCorrupt("Coordinata incompleta"))
+  ?: sceneCorrupt(sceneErrors.badCoordinates)
+private fun number(value: String?) = finite(value?.toFloatOrNull() ?: sceneCorrupt(sceneErrors.incompleteCoordinate))
 private fun vector(values: List<String>) = Vector3(number(values.getOrNull(0)), number(values.getOrNull(1)), number(values.getOrNull(2)))
 
 private fun align4(n: Int) = (n + 3) and -4
 private fun jsonNumbers(numbers: List<Number>) = JSONArray().apply { numbers.forEach { put(it) } }
 
 private fun makeGlb(mesh: MeshBuilder, images: Map<String, ByteArray>): ByteArray {
-  if (mesh.triangles == 0) sceneCorrupt("Il modello non contiene triangoli")
+  if (mesh.triangles == 0) sceneCorrupt(sceneErrors.noTriangles)
   val views = JSONArray()
   val accessors = JSONArray()
   val primitives = JSONArray()
@@ -364,7 +364,7 @@ private fun makeGlb(mesh: MeshBuilder, images: Map<String, ByteArray>): ByteArra
   val utf8 = json.toString().toByteArray()
   val jsonSize = align4(utf8.size)
   val total = 28 + jsonSize + cursor
-  if (total > MaxModelBytes) sceneLimit("Il modello convertito è troppo grande")
+  if (total > MaxModelBytes) sceneLimit(sceneErrors.convertedModelTooLarge)
   val out = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN)
   out.putInt(GlbMagic).putInt(2).putInt(total).putInt(jsonSize).putInt(JsonChunk).put(utf8)
   repeat(jsonSize - utf8.size) { out.put(32.toByte()) }

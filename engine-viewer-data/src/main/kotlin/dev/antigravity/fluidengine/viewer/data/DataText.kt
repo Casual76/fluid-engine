@@ -21,6 +21,9 @@ internal class DataDecoded(val text: String, val charset: FluidTextCharset, val 
 
 /** La lettura dei testi della famiglia, in Kotlin puro: il charset lo decide FluidTextDecoder, come per il preset testo. */
 internal object DataText {
+  /** I valori di [newline] che non sono sigle; [DataWords.newline] li dice nella lingua della pagina. */
+  const val NoNewline = "nessuno"
+  const val MixedNewlines = "misti"
 
   /** Legge [input] fino a [limit] byte; il buffer cresce col file, non parte dal tetto. */
   fun read(input: InputStream, limit: Int, sizeHint: Long? = null,
@@ -92,8 +95,8 @@ internal object DataText {
     }
     val kinds = listOf(lf, crlf, cr).count { it > 0 }
     return when {
-      kinds == 0 -> "nessuno"
-      kinds > 1 -> "misti"
+      kinds == 0 -> NoNewline
+      kinds > 1 -> MixedNewlines
       crlf > 0 -> "CRLF"
       cr > 0 -> "CR"
       else -> "LF"
@@ -117,8 +120,11 @@ internal object DataText {
   }
 
   /** La dimensione decimale per le persone: «2,3 KB», «12,4 MB» (come `FluidFileInfo`). */
-  fun size(bytes: Long): String {
-    if (bytes < 1000) return "$bytes byte"
+  fun size(bytes: Long): String = size(bytes, Locale.ITALY) { _, f -> "$f byte" }
+
+  /** La dimensione nella [locale]; sotto i 1000 byte la scrive [small]. */
+  fun size(bytes: Long, locale: Locale, small: (Long, String) -> String): String {
+    if (bytes < 1000) return small(bytes, String.format(locale, "%d", bytes))
     val units = listOf("KB", "MB", "GB", "TB")
     var value = bytes / 1000.0
     var unit = 0
@@ -126,25 +132,25 @@ internal object DataText {
       value /= 1000
       unit++
     }
-    val text = if (value >= 100) "%.0f".format(Locale.ITALY, value) else "%.1f".format(Locale.ITALY, value).removeSuffix(",0")
+    val zero = java.text.DecimalFormatSymbols.getInstance(locale).let { "${it.decimalSeparator}${it.zeroDigit}" }
+    val text = if (value >= 100) "%.0f".format(locale, value) else "%.1f".format(locale, value).removeSuffix(zero)
     return "$text ${units[unit]}"
   }
 
-  /** Un numero intero con il punto delle migliaia: «100.000». */
-  fun count(n: Int): String = "%,d".format(Locale.ITALY, n)
-  fun count(n: Long): String = "%,d".format(Locale.ITALY, n)
-
-  /** «1 riga», «1.204 righe»: il numero col nome al singolare per 1, al plurale per gli altri (F8.35c: prima «1 righe»). */
-  fun counted(n: Int, one: String, many: String): String = if (n == 1) "1 $one" else "${count(n)} $many"
-  fun counted(n: Long, one: String, many: String): String = if (n == 1L) "1 $one" else "${count(n)} $many"
+  /**
+   * Un numero intero col separatore delle migliaia: di serie «100.000»; mentre una pagina compone una frase di
+   * [FluidDataStrings] che scrive da sé il numero ([DataLocaleScope]), quello della sua Locale.
+   */
+  fun count(n: Int): String = String.format(DataLocaleScope.or(Locale.ITALY), "%,d", n)
+  fun count(n: Long): String = String.format(DataLocaleScope.or(Locale.ITALY), "%,d", n)
 
   /** Il nome del charset per le persone: «UTF-8», «UTF-8 con BOM», «windows-1252 (stimato)». */
-  fun charsetLabel(charset: FluidTextCharset): String {
+  fun charsetLabel(charset: FluidTextCharset, words: FluidDataInfoStrings = DataWords.Italian.strings.info): String {
     val name = charset.charset.name()
     return when {
-      charset.bomLength > 0 -> "$name con BOM"
+      charset.bomLength > 0 -> words.withBom(name)
       charset.certain -> name
-      else -> "$name (riconosciuto)"
+      else -> words.detected(name)
     }
   }
 }

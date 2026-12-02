@@ -27,6 +27,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var buffering: Boolean by mutableStateOf(false)` — Vero mentre carica.
   - `var ended: Boolean by mutableStateOf(false)` — Vero quando l'elemento è finito: [play] riparte da capo.
   - `var item: FluidPlaybackItem? by mutableStateOf(null)` — L'elemento che si ascolta, o null con la coda vuota.
+  - `var currentId: String? by mutableStateOf(null)` — F8.60 (E-42 di Pampa Archive) · L'id (`mediaId`) dell'elemento che si ascolta, o null con la coda vuota. È uno stato di Compose, come [item]: c'è anche per un elemento messo da fuori con la sola `mediaId`, che [item] non descrive.
   - `var index: Int by mutableIntStateOf(0)` — La posizione nella coda e quanto è lunga.
   - `var queueSize: Int by mutableIntStateOf(0)`
   - `var sleepAtMillis: Long? by mutableStateOf(null)` — Quando scatta il timer, in millisecondi di `System.currentTimeMillis`, o null.
@@ -34,7 +35,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var skipSilence: Boolean by mutableStateOf(false)` — Vero se il salto dei silenzi è acceso.
   - `fun attach()` — Comincia ad ascoltare il lettore. [close] smette e scollega.
   - `fun setItems(items: List<FluidPlaybackItem>, startIndex: Int = 0, startPositionMillis: Long = 0L, play: Boolean = true)` — Mette in coda [items] e comincia da [startIndex] a [startPositionMillis]. Con [play] falso prepara e basta: la lezione si apre al punto giusto senza suonare.
-  - `fun isCurrent(id: String): Boolean` — Vero se si sta già ascoltando l'elemento con [id].
+  - `fun isCurrent(id: String): Boolean` — Vero se si sta già ascoltando l'elemento con [id]. F8.60 (E-42): legge [currentId], uno stato di Compose, così chi lo chiama in composizione si ridisegna quando la coda passa a un altro elemento. Prima leggeva il lettore di Media3, che Compose non osserva: la scheda di Pampa Archive restava ferma a 0:00 anche mentre il brano suonava.
+  - `fun stop()` — F8.60 (E-41) · **Stop**: il lettore si ferma e lascia le risorse, il servizio esce subito dal primo piano e la notifica sparisce ([FluidPlaybackService]). La coda e il punto restano: [play] riprende da lì. Per una pausa breve, da cui riprendere dalla notifica o dalle cuffie, [pause].
   - `fun skipBy(deltaMillis: Long)` — Indietro o avanti di [deltaMillis], dentro l'elemento.
   - `fun setSleepTimer(minutes: Int)` — Il timer: fra [minutes] minuti; 0 lo spegne.
   - `fun sleepAtEndOfItem()` — Il timer a fine elemento.
@@ -43,6 +45,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun refresh()` — Rilegge tutto dal lettore. La chiamano gli eventi.
   - `suspend fun followPosition()` — La posizione a ogni fotogramma mentre suona; ferma quando non suona. Non torna: si annulla.
   - `companion object`
+    - `fun forTesting(player: Player): FluidPlaybackController` — F8.60 (E-50 di Pampa Archive) · Il controllo sopra un [player] qualunque, già attaccato, **per le prove dell'app**: un `SimpleBasePlayer` finto, un `ExoPlayer` di Robolectric. Così una prova legge lo stato vero del controllo ([currentId], [isCurrent], [positionMillis]…) senza collegarsi al servizio, che in Robolectric non si collega.
     - `suspend fun connect(context: Context): FluidPlaybackController` — Si collega al servizio di riproduzione (che parte, se non c'è) e torna il controllo, già attaccato. Sul thread principale. Da chiudere con [close].
 - `@Composable fun rememberFluidPlaybackController(): FluidPlaybackController?` — Il controllo della riproduzione per questa composizione: null finché si collega (un attimo), poi il controllo, che segue la posizione a ogni fotogramma mentre suona e si scollega quando la composizione se ne va. La riproduzione no: continua nel servizio, con la notifica.
 

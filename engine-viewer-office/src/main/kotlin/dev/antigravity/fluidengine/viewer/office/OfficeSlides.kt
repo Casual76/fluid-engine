@@ -99,7 +99,7 @@ private fun placeholder(
   fonts: OfficeFonts,
   info: OfficeInfo,
 ): List<Mark> {
-  info.omitted += "$label: segnaposto"
+  info.omitted += info.strings.placeholder(label)
   return listOf(
     boxMark(rect.x, rect.y, rect.w, rect.h, 0xffedf0f2.toInt(), 0xff84888e.toInt()),
     paragraphMarks(listOf(simpleParagraph(label, Ink(pt = 13f))), rect, fonts),
@@ -182,7 +182,7 @@ internal class PowerPointReader(
       ?.kids
       .orEmpty()
       .mapIndexed { index, item ->
-        val file = pkg.rels(owner)[item["r:id"]]?.path ?: damaged("Slide senza relazione")
+        val file = pkg.rels(owner)[item["r:id"]]?.path ?: damaged(officeErrors.slideWithoutRelation)
         val slide = node(file)
         val layoutPath = pkg.target(file, "slideLayout")
         val layout = layoutPath?.let(::node)
@@ -254,8 +254,8 @@ internal class PowerPointReader(
                 "straightConnector1",
               )
           )
-            info.omitted += "Geometria $geometry mostrata nel suo riquadro"
-          if (p?.child("gradFill") != null) info.omitted += "Sfumatura della forma semplificata"
+            info.omitted += info.strings.geometry(geometry)
+          if (p?.child("gradFill") != null) info.omitted += info.strings.simplifiedGradient
           if (fill != null || line != null)
             target += slideShape(rect, geometry, fill, line, emu(p?.child("ln")?.get("w"), .75f))
           val image =
@@ -293,8 +293,8 @@ internal class PowerPointReader(
               val label =
                 when {
                   data["uri"]?.contains("diagram") == true -> "SmartArt"
-                  chart != null -> if (title.isNullOrBlank()) "Grafico" else "Grafico · $title"
-                  else -> "Oggetto incorporato"
+                  chart != null -> if (title.isNullOrBlank()) info.strings.chart else info.strings.chartTitled(title)
+                  else -> info.strings.embeddedObject
                 }
               target += placeholder(label, rect, fonts, info)
             }
@@ -406,18 +406,18 @@ internal class PowerPointReader(
             shapes(notes)
               .filter { it.first("ph")?.get("type") in setOf(null, "body") }
               .flatMap { it.all("t").map(Node::text).toList() }
-          info.add("Slide ${index+1}", lines.joinToString("\n"), SpeakerNotesSection)
+          info.notes(index + 1, lines.joinToString("\n"))
         }
         OfficePage(paper, marks)
       }
-      .also { if (it.isEmpty()) damaged("Presentazione senza slide") }
+      .also { if (it.isEmpty()) damaged(officeErrors.noSlides) }
   }
 }
 
 internal fun OdfReader.slides(fonts: OfficeFonts): List<OfficePage> {
   val slides =
     content.child("body")?.child("presentation")?.kids.orEmpty().filter { it.name == "page" }
-  if (slides.isEmpty()) damaged("Presentazione ODP senza slide")
+  if (slides.isEmpty()) damaged(officeErrors.noOdpSlides)
   return slides.mapIndexed { i, page ->
     val master = masters[page["master-page-name"]]
     val paper = paper(master).copy(left = 0f, top = 0f, right = 0f, bottom = 0f)
@@ -448,7 +448,7 @@ internal fun OdfReader.slides(fonts: OfficeFonts): List<OfficePage> {
       val pic = picture(n)
       if (pic != null) marks += imageMark(pic, rect.x, rect.y, rect.w, rect.h)
       if (n.first("object") != null && pic == null)
-        marks += placeholder("Oggetto incorporato", rect, fonts, info)
+        marks += placeholder(info.strings.embeddedObject, rect, fonts, info)
       val paragraphs = n.all("p").map { para(it) }.toList()
       if (paragraphs.isNotEmpty()) marks += paragraphMarks(paragraphs, rect, fonts)
     }
@@ -458,15 +458,14 @@ internal fun OdfReader.slides(fonts: OfficeFonts): List<OfficePage> {
       .filter { it["placeholder"] != "true" && it["class"] == null && it.name != "notes" }
       .forEach(::draw)
     page.kids.filter { it.name != "notes" }.forEach(::draw)
-    info.add(
-      "Slide ${i+1}",
+    info.notes(
+      i + 1,
       page
         .child("notes")
         ?.kids
         ?.filter { it["class"] == "notes" || it.name == "p" }
         ?.flatMap { if (it.name == "p") listOf(it) else it.all("p").toList() }
         ?.joinToString("\n", transform = ::odfText),
-      SpeakerNotesSection,
     )
     OfficePage(paper, marks)
   }

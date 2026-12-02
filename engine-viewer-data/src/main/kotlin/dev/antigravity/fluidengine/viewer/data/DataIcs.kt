@@ -10,7 +10,6 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 /** Una proprietà di iCalendar o vCard: `DTSTART;TZID=Europe/Rome:20261124T100000`. */
@@ -51,12 +50,15 @@ internal class DataCalendarEvent(
   val exceptions: Int,
   val organizer: String?,
   val attendees: List<String>,
+  /** Lo stato già nelle parole del calendario («Confermato», «Da fare»), o com'è nel file se non è uno noto. */
   val status: String?,
   val url: String?,
   val alarms: List<String>,
   val categories: List<String>,
   val percent: Int?,
   val color: String?,
+  /** Vero se lo STATUS del file è COMPLETED, in qualunque lingua lo si scriva. */
+  val completed: Boolean = false,
 )
 
 /** Un calendario letto. */
@@ -75,7 +77,7 @@ internal class DataCalendar(
  * F6C.13 · Il lettore iCalendar (RFC 5545), in Kotlin puro (§1.3): le righe piegate, i parametri fra virgolette, i
  * testi con gli escape, VEVENT e VTODO, i fusi con `java.time` (gli ID IANA, i nomi di Windows più comuni, e se no lo
  * scostamento del VTIMEZONE del file), le giornate intere (`VALUE=DATE`, la fine esclusa), e la regola di ripetizione
- * detta in italiano per i casi comuni. La stessa piegatura serve a vCard ([DataVcard]).
+ * detta a parole per i casi comuni ([FluidDataCalendarStrings]). La stessa piegatura serve a vCard ([DataVcard]).
  */
 internal object DataIcs {
 
@@ -252,7 +254,7 @@ internal object DataIcs {
     }
   }
 
-  fun parse(text: String): DataCalendar {
+  fun parse(text: String, words: DataWords = DataWords.Italian): DataCalendar {
     val roots = components(text)
     val calendar = roots.firstOrNull { it.name == "VCALENDAR" } ?: IcsComponent("VCALENDAR").also { c -> roots.forEach { c.children += it } }
     // Il VTIMEZONE del file: lo scostamento di STANDARD, per i TZID che java.time non conosce.
@@ -281,7 +283,8 @@ internal object DataIcs {
           end = if (start.allDay) IcsTime(z.toLocalDate(), null, null, null) else IcsTime(z.toLocalDate(), z.toLocalTime(), start.zone, start.zoneName)
         }
       }
-      val alarms = c.children.filter { it.name == "VALARM" }.mapNotNull { alarm(it) }
+      val alarms = c.children.filter { it.name == "VALARM" }.mapNotNull { alarm(it, words.strings.calendar) }
+      val status = c.first("STATUS")?.value?.trim()
       events += DataCalendarEvent(
         todo = c.name == "VTODO",
         summary = c.first("SUMMARY")?.value?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() },
@@ -289,16 +292,17 @@ internal object DataIcs {
         location = c.first("LOCATION")?.value?.let(::unescape)?.trim()?.takeIf { it.isNotEmpty() },
         start = start,
         end = end,
-        repeat = c.first("RRULE")?.value?.let { describeRule(it, start) },
+        repeat = c.first("RRULE")?.value?.let { describeRule(it, start, words) },
         exceptions = c.all("EXDATE").sumOf { it.value.split(',').size },
         organizer = c.first("ORGANIZER")?.let { person(it) },
         attendees = c.all("ATTENDEE").map { person(it) },
-        status = c.first("STATUS")?.value?.trim()?.let(::status),
+        status = status?.let { status(it, words.strings.calendar) },
         url = c.first("URL")?.value?.trim(),
         alarms = alarms,
         categories = c.all("CATEGORIES").flatMap { unescape(it.value).split(',') }.map { it.trim() }.filter { it.isNotEmpty() },
         percent = c.first("PERCENT-COMPLETE")?.value?.trim()?.toIntOrNull(),
         color = c.first("COLOR")?.value?.trim(),
+        completed = status?.uppercase(Locale.ROOT) == "COMPLETED",
       )
     }
     val device = ZoneId.systemDefault()
@@ -321,120 +325,96 @@ internal object DataIcs {
     return if (name.isNullOrBlank()) address else "$name <$address>"
   }
 
-  private fun status(value: String): String = when (value.uppercase(Locale.ROOT)) {
-    "CONFIRMED" -> "Confermato"
-    "TENTATIVE" -> "Provvisorio"
-    "CANCELLED" -> "Annullato"
-    "COMPLETED" -> "Completata"
-    "NEEDS-ACTION" -> "Da fare"
-    "IN-PROCESS" -> "In corso"
+  private fun status(value: String, words: FluidDataCalendarStrings): String = when (value.uppercase(Locale.ROOT)) {
+    "CONFIRMED" -> words.confirmed
+    "TENTATIVE" -> words.tentative
+    "CANCELLED" -> words.cancelled
+    "COMPLETED" -> words.completed
+    "NEEDS-ACTION" -> words.needsAction
+    "IN-PROCESS" -> words.inProcess
     else -> value
   }
 
-  private fun alarm(c: IcsComponent): String? {
+  private fun alarm(c: IcsComponent, words: FluidDataCalendarStrings): String? {
     val trigger = c.first("TRIGGER") ?: return null
-    if (trigger.param("VALUE") == "DATE-TIME") return "Avviso il ${trigger.value}"
+    if (trigger.param("VALUE") == "DATE-TIME") return words.alarmAt(trigger.value)
     val d = duration(trigger.value) ?: return null
     val minutes = -d.toMinutes()
     val after = minutes < 0
     val m = kotlin.math.abs(minutes)
     val text = when {
-      m == 0L -> return "Avviso all'inizio"
-      m % (60 * 24 * 7) == 0L -> plural(m / (60 * 24 * 7), "settimana", "settimane")
-      m % (60 * 24) == 0L -> plural(m / (60 * 24), "giorno", "giorni")
-      m % 60 == 0L -> plural(m / 60, "ora", "ore")
-      else -> plural(m, "minuto", "minuti")
+      m == 0L -> return words.alarmAtStart
+      m % (60 * 24 * 7) == 0L -> words.weeks(m / (60 * 24 * 7))
+      m % (60 * 24) == 0L -> words.days(m / (60 * 24))
+      m % 60 == 0L -> words.hours(m / 60)
+      else -> words.minutes(m)
     }
-    return "Avviso $text ${if (after) "dopo" else "prima"}"
+    return if (after) words.alarmAfter(text) else words.alarmBefore(text)
   }
-
-  private fun plural(n: Long, one: String, many: String) = if (n == 1L) "1 $one" else "$n $many"
 
   private val Days = mapOf(
     "MO" to DayOfWeek.MONDAY, "TU" to DayOfWeek.TUESDAY, "WE" to DayOfWeek.WEDNESDAY, "TH" to DayOfWeek.THURSDAY,
     "FR" to DayOfWeek.FRIDAY, "SA" to DayOfWeek.SATURDAY, "SU" to DayOfWeek.SUNDAY,
   )
-  private val Italian = Locale.ITALIAN
-
-  private fun dayName(d: DayOfWeek) = d.getDisplayName(TextStyle.FULL, Italian)
-  private fun monthName(m: Int) = java.time.Month.of(m).getDisplayName(TextStyle.FULL, Italian)
-  private fun ordinal(n: Int): String = when (n) {
-    1 -> "primo"; 2 -> "secondo"; 3 -> "terzo"; 4 -> "quarto"; 5 -> "quinto"; -1 -> "ultimo"; -2 -> "penultimo"
-    else -> "$n°"
-  }
-  private fun joinItalian(items: List<String>): String = when (items.size) {
-    0 -> ""
-    1 -> items[0]
-    else -> items.dropLast(1).joinToString(", ") + " e " + items.last()
-  }
-
-  /** Il giorno della settimana con l'articolo giusto: «il lunedì», «la domenica». */
-  private fun withArticle(d: DayOfWeek) = (if (d == DayOfWeek.SUNDAY) "la " else "il ") + dayName(d)
-
   /**
-   * La regola di ripetizione in italiano, per i casi comuni: «Ogni settimana il lunedì e il mercoledì, fino al 30 giugno
-   * 2027», «Ogni mese l'ultimo venerdì, per 10 volte», «Ogni anno il 3 marzo». Una parte che non sa dire si aggiunge com'è.
+   * La regola di ripetizione a parole, per i casi comuni: di serie «Ogni settimana il lunedì e il mercoledì, fino al 30
+   * giugno 2027», «Ogni mese l'ultimo venerdì, per 10 volte», «Ogni anno il 3 marzo»; in inglese «Every week on Monday and
+   * Wednesday, until June 30, 2027». Una regola che le parole non sanno dire si aggiunge com'è.
    */
-  fun describeRule(rule: String, start: IcsTime?): String {
+  fun describeRule(rule: String, start: IcsTime?, words: DataWords = DataWords.Italian): String {
+    val calendar = words.strings.calendar
     val parts = rule.split(';').mapNotNull { p -> p.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0].uppercase(Locale.ROOT) to it[1] } }.toMap()
     val interval = parts["INTERVAL"]?.toIntOrNull()?.coerceAtLeast(1) ?: 1
     val byDay = parts["BYDAY"]?.split(',')?.map { it.trim().uppercase(Locale.ROOT) }.orEmpty()
     val setPos = parts["BYSETPOS"]?.toIntOrNull()
     val byMonthDay = parts["BYMONTHDAY"]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
     val byMonth = parts["BYMONTH"]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }.orEmpty()
-    fun every(one: String, many: String) = if (interval == 1) "Ogni $one" else "Ogni $interval $many"
-    fun dayPhrase(code: String): String? {
+    fun dayRule(code: String): FluidDataWeekdayRule? {
       val m = Regex("""^([+-]?\d+)?([A-Z]{2})$""").find(code) ?: return null
       val day = Days[m.groupValues[2]] ?: return null
-      val n = m.groupValues[1].toIntOrNull() ?: setPos ?: return withArticle(day)
-      val feminine = day == DayOfWeek.SUNDAY
-      val word = ordinal(n).let { if (feminine && it.endsWith("o")) it.dropLast(1) + "a" else it }
-      val article = when {
-        word.startsWith("ultim") -> "l'"
-        feminine -> "la "
-        else -> "il "
-      }
-      return "$article$word ${dayName(day)}"
+      return FluidDataWeekdayRule(m.groupValues[1].toIntOrNull() ?: setPos, day)
     }
     val text = StringBuilder()
     when (parts["FREQ"]?.uppercase(Locale.ROOT)) {
-      "DAILY" -> text.append(every("giorno", "giorni"))
+      "DAILY" -> text.append(calendar.everyDay(interval))
       "WEEKLY" -> {
         val days = byDay.mapNotNull { Days[it.takeLast(2)] }.ifEmpty { listOfNotNull(start?.date?.dayOfWeek) }.distinct().sorted()
         val weekdays = days == listOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY)
-        if (weekdays && interval == 1) text.append("Ogni giorno feriale")
+        if (weekdays && interval == 1) text.append(calendar.everyWeekday)
         else {
-          text.append(every("settimana", "settimane"))
-          if (days.isNotEmpty()) text.append(" ").append(joinItalian(days.map(::withArticle)))
+          text.append(calendar.everyWeek(interval))
+          if (days.isNotEmpty()) text.append(" ").append(calendar.onWeekdays(days, words.locale))
         }
       }
       "MONTHLY" -> {
-        text.append(every("mese", "mesi"))
+        text.append(calendar.everyMonth(interval))
         when {
-          byDay.isNotEmpty() -> joinItalian(byDay.mapNotNull(::dayPhrase)).takeIf { it.isNotEmpty() }?.let { text.append(" ").append(it) }
-          byMonthDay.isNotEmpty() -> text.append(if (byMonthDay == listOf(-1)) " l'ultimo giorno" else " il giorno " + joinItalian(byMonthDay.map { it.toString() }))
-          start != null -> text.append(" il giorno ").append(start.date.dayOfMonth)
+          byDay.isNotEmpty() -> byDay.mapNotNull(::dayRule).takeIf { it.isNotEmpty() }
+            ?.let { text.append(" ").append(calendar.onWeekdaysOfMonth(it, words.locale)) }
+          byMonthDay.isNotEmpty() -> text.append(" ").append(calendar.onMonthDays(byMonthDay))
+          start != null -> text.append(" ").append(calendar.onMonthDays(listOf(start.date.dayOfMonth)))
         }
       }
       "YEARLY" -> {
-        text.append(every("anno", "anni"))
+        text.append(calendar.everyYear(interval))
         val month = byMonth.firstOrNull() ?: start?.date?.monthValue
         val day = byMonthDay.firstOrNull() ?: start?.date?.dayOfMonth
-        if (byDay.isNotEmpty() && month != null) text.append(" ").append(joinItalian(byDay.mapNotNull(::dayPhrase))).append(" di ").append(monthName(month))
-        else if (month != null && day != null) text.append(" il $day ${monthName(month)}")
+        if (byDay.isNotEmpty() && month != null) {
+          text.append(" ").append(calendar.onWeekdaysOfNamedMonth(byDay.mapNotNull(::dayRule), words.monthName(month), words.locale))
+        } else if (month != null && day != null) text.append(" ").append(calendar.onDate(words.dayMonthOf(month, day)))
       }
-      "HOURLY" -> text.append(every("ora", "ore"))
-      "MINUTELY" -> text.append(every("minuto", "minuti"))
-      else -> return "Si ripete ($rule)"
+      "HOURLY" -> text.append(calendar.everyHour(interval))
+      "MINUTELY" -> text.append(calendar.everyMinute(interval))
+      else -> return calendar.repeats(rule)
     }
-    parts["COUNT"]?.toIntOrNull()?.let { text.append(if (it == 1) ", una volta" else ", per $it volte") }
+    parts["COUNT"]?.toIntOrNull()?.let { text.append(calendar.times(it)) }
     parts["UNTIL"]?.let { until ->
       val date = try {
         LocalDate.parse(until.take(8), DateTimeFormatter.BASIC_ISO_DATE)
       } catch (_: Exception) {
         null
       }
-      if (date != null) text.append(", fino al ").append(date.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Italian)))
+      if (date != null) text.append(calendar.until(words.longDate(date)))
     }
     return text.toString()
   }

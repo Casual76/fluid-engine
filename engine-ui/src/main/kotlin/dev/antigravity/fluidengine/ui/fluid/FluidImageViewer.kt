@@ -285,7 +285,7 @@ fun Modifier.fluidZoomable(
   contentAspectRatio: Float? = null,
   enabled: Boolean = true,
   onTap: (() -> Unit)? = null,
-  strings: FluidImageViewerStrings = FluidImageViewerStrings(),
+  strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
 ): Modifier {
   return fluidZoomInput(state, contentAspectRatio, enabled, onTap, strings).fluidZoomLayer(state)
 }
@@ -294,7 +294,7 @@ fun Modifier.fluidZoomable(
 @Composable
 internal fun Modifier.fluidZoomInput(
   state: FluidZoomState, contentAspectRatio: Float?, enabled: Boolean = true,
-  onTap: (() -> Unit)? = null, strings: FluidImageViewerStrings = FluidImageViewerStrings(),
+  onTap: (() -> Unit)? = null, strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
   immediateTap: Boolean = false,
 ): Modifier {
   state.contentAspectRatio = contentAspectRatio
@@ -375,13 +375,27 @@ private suspend fun PointerInputScope.zoomGesture(state: FluidZoomState) {
   }
 }
 
+/** Il titolo di serie: il contatore del visore («2 di 5», `FluidLabels.viewer.frame.counter`), solo con più immagini. */
+@Composable
+private fun rememberImageViewerTitle(): (page: Int, pageCount: Int) -> String? {
+  val counter = LocalFluidLabels.current.viewer.frame.counter
+  return remember(counter) { { page: Int, count: Int -> if (count > 1) counter(page + 1, count) else null } }
+}
+
 /** Le parole del visualizzatore, in italiano di serie. */
 @Immutable
 data class FluidImageViewerStrings(
   val zoomIn: String = "Ingrandisci",
   val zoomOut: String = "Riduci",
   val zoomState: (percent: Int) -> String = { "Zoom $it%" },
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidImageViewerStrings = FluidImageViewerStrings(
+      zoomIn = "Zoom in", zoomOut = "Zoom out", zoomState = { "Zoom $it%" },
+    )
+  }
+}
 
 /**
  * Il visualizzatore di immagini a tutto schermo, **dentro l'host dei modali** dell'engine: una o piu'
@@ -437,10 +451,10 @@ fun FluidImageViewer(
   pageCount: Int = 1,
   initialPage: Int = 0,
   onPageChange: (page: Int) -> Unit = {},
-  title: (page: Int, pageCount: Int) -> String? = { page, count -> if (count > 1) "${page + 1} di $count" else null },
+  title: (page: Int, pageCount: Int) -> String? = rememberImageViewerTitle(),
   maxScale: Float = FluidZoom.DefaultMaxScale,
   contentAspectRatio: (page: Int) -> Float? = { null },
-  strings: FluidImageViewerStrings = FluidImageViewerStrings(),
+  strings: FluidImageViewerStrings = LocalFluidLabels.current.viewer.imageViewer,
   background: Color? = null,
   page: @Composable (page: Int) -> Unit,
 ) {

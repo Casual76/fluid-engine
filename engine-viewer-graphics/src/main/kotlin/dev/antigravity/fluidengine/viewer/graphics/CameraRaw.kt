@@ -209,18 +209,19 @@ internal class CameraRaw(private val bytes: ByteArray, private val format: Strin
   }
 
   fun details(platform: Boolean): List<FluidViewerDetail> = buildList {
-    add(FluidViewerDetail("Formato", format.uppercase(java.util.Locale.ROOT)))
-    add(FluidViewerDetail("Anteprima", if (platform) "Decodifica DNG di Android" else "Sviluppo della fotocamera", "Lettura"))
-    if (platform) add(FluidViewerDetail("Alternativa", "Anteprima incorporata (sviluppo della fotocamera)", "Lettura"))
+    val words = FluidGraphicsStrings.current
+    add(FluidViewerDetail(words.format, format.uppercase(java.util.Locale.ROOT)))
+    add(FluidViewerDetail(words.preview, if (platform) words.androidDng else words.cameraRendering, words.sectionReading))
+    if (platform) add(FluidViewerDetail(words.alternative, words.embeddedPreview, words.sectionReading))
     for ((label, tag) in listOf(
-      "Marca" to ExifInterface.TAG_MAKE, "Modello" to ExifInterface.TAG_MODEL,
-      "Obiettivo" to ExifInterface.TAG_LENS_MODEL, "Data" to ExifInterface.TAG_DATETIME_ORIGINAL,
-      "ISO" to ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, "Tempo" to ExifInterface.TAG_EXPOSURE_TIME,
-      "Diaframma" to ExifInterface.TAG_F_NUMBER, "Focale" to ExifInterface.TAG_FOCAL_LENGTH,
-      "Compensazione" to ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
+      words.make to ExifInterface.TAG_MAKE, words.model to ExifInterface.TAG_MODEL,
+      words.lens to ExifInterface.TAG_LENS_MODEL, words.date to ExifInterface.TAG_DATETIME_ORIGINAL,
+      words.iso to ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, words.exposureTime to ExifInterface.TAG_EXPOSURE_TIME,
+      words.aperture to ExifInterface.TAG_F_NUMBER, words.focalLength to ExifInterface.TAG_FOCAL_LENGTH,
+      words.exposureBias to ExifInterface.TAG_EXPOSURE_BIAS_VALUE,
     )) exifs.firstNotNullOfOrNull { it.getAttribute(tag)?.trim()?.takeIf(String::isNotEmpty) }?.let {
-      add(FluidViewerDetail(label, it, "Fotocamera ed esposizione"))
+      add(FluidViewerDetail(label, it, words.sectionCamera))
     }
-    exifs.firstNotNullOfOrNull { it.latLong }?.let { add(FluidViewerDetail("Coordinate", it.joinToString(", "), "Posizione")) }
+    exifs.firstNotNullOfOrNull { it.latLong }?.let { add(FluidViewerDetail(words.coordinates, it.joinToString(", "), words.sectionLocation)) }
   }
 }

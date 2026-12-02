@@ -130,7 +130,7 @@ internal class OdfReader(val pkg: OfficePackage, val info: OfficeInfo) {
   }
 
   fun document(): List<Section> {
-    val body = content.child("body")?.child("text") ?: damaged("Corpo ODT mancante")
+    val body = content.child("body")?.child("text") ?: damaged(officeErrors.missingOdtBody)
     var sheet = paper(masters.values.firstOrNull())
     val sections = mutableListOf<Section>()
     val blocks = mutableListOf<Block>()

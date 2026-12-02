@@ -33,6 +33,8 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | portare le posizioni su un altro dispositivo | `FluidViewerResumeStore.get(context)`: `observe`, `export`, `import` |
 | sfogliare cartelle e aprire i file da lì | [`files.md`](files.md) (`engine-files`) |
 | il pannello «Informazioni» di un file **fuori dal visore** (una pagina di file, i recenti) | `FluidFileInfoSheet(info, onDismissRequest)` di engine-ui (F8.43, E-26); le informazioni di un elemento di `engine-files` con `fluidFileItemInfo(item, where)` |
+| le voci Condividi, Apri con… e Copia del menu del file, con l'indirizzo (e il permesso) **solo al tocco** | `files.fileActions(i, FluidViewerFileCommands(outgoing = { file, gesto -> FluidViewerOutgoing(uri) }))` (F8.49, E-35; [`../componenti/visori.md`](../componenti/visori.md), «L'indirizzo solo al tocco») |
+| i visori in inglese | `FluidLabels.english()` alla radice; le famiglie col loro `english()` e le frasi dei file che non si aprono con `FluidViewerErrorStrings.current` (F8.49, F8.52; «Le parole dei visori» nella scheda dei visori) |
 
 ## Il risolutore
 

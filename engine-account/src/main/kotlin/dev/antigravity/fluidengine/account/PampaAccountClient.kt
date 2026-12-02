@@ -9,6 +9,7 @@ import kotlin.coroutines.CoroutineContext
 import dev.antigravity.fluidengine.account.crypto.PampaBase64
 import java.util.TreeMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -110,7 +112,9 @@ class PampaAccountClient(
   private val _ready = MutableStateFlow(false)
   /** F10.8 · Cresce a ogni avviso che può cambiare i luoghi (`places`, `state`, `wiped`): [placesFlow] rilegge. */
   private val placesVersion = MutableStateFlow(0L)
-  private val wipeHandlers = CopyOnWriteArrayList<suspend () -> Unit>()
+  // La prima lettura e la prima registrazione si passano l'uscita sotto la stessa serratura.
+  private val wipeHandlers = mutableListOf<suspend () -> Unit>()
+  private var wipePending = false
   /** F10.6 · Chi ascolta gli avvisi `CHANGED` oltre allo stato (le persone: `share`, `people`). */
   private val changeListeners = CopyOnWriteArrayList<suspend (List<String>) -> Unit>()
 
@@ -167,7 +171,7 @@ class PampaAccountClient(
 
   /**
    * Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount]
-   * all'avvio, quando l'app torna in primo piano, e a ogni avviso `CHANGED`.
+   * all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
    */
   suspend fun refresh(): AccountState = withContext(Dispatchers.IO) {
     if (inWipeHandler()) return@withContext _state.value
@@ -215,7 +219,15 @@ class PampaAccountClient(
     }
     cache?.write(CACHE_STATE, s.toString())
     publish(stateFrom(s))
-    return if (wipeHandlers.isEmpty()) null else remoteExitAt(s)?.let { RemoteExit(found, it, signInGeneration) }
+    val exit = remoteExitAt(s)?.let { RemoteExit(found, it, signInGeneration) }
+    return synchronized(wipeHandlers) {
+      if (wipeHandlers.isEmpty()) {
+        wipePending = exit != null
+        null
+      } else {
+        exit
+      }
+    }
   }
 
   private fun publish(state: AccountState, definitive: Boolean = true) {
@@ -298,14 +310,21 @@ class PampaAccountClient(
 
   private suspend fun wipeLocked(at: Long) {
     var failed = false
-    for (h in wipeHandlers) {
-      try {
-        h()
-      } catch (e: kotlinx.coroutines.CancellationException) {
-        throw e
-      } catch (_: Exception) {
-        failed = true
+    var completed = 0
+    while (true) {
+      // Accoglie anche chi si registra durante la pulizia. Dopo l'ultimo gruppo valgono le uscite future.
+      val batch = synchronized(wipeHandlers) { wipeHandlers.drop(completed) }
+      if (batch.isEmpty()) break
+      for (handler in batch) {
+        try {
+          handler()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          failed = true
+        }
       }
+      completed += batch.size
     }
     if (failed) return
     cache?.write(CACHE_WIPED, at.toString())
@@ -331,10 +350,15 @@ class PampaAccountClient(
   /**
    * Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`.
    * Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo
-   * client partita da uno scope indipendente bloccherebbe la pulizia.
+   * client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita,
+   * la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.
    */
   fun onWiped(handler: suspend () -> Unit) {
-    wipeHandlers += handler
+    val reread = synchronized(wipeHandlers) {
+      wipeHandlers += handler
+      wipePending.also { wipePending = false }
+    }
+    if (reread) CoroutineScope(Dispatchers.IO).launch { refresh() }
   }
 
   /** Un token per il servizio di quest'app (`audience`) con gli ambiti dati. Sta solo in memoria. */

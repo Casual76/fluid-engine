@@ -48,7 +48,7 @@ class FluidPdfFamily : FluidViewerFamily {
   override val types: List<FluidViewerFamilyType> = listOf(
     FluidViewerFamilyType(
       id = "pdf",
-      label = "Documento PDF",
+      label = FluidPdfStrings.current.documentType,
       extensions = setOf("pdf"),
       mimeTypes = setOf("application/pdf", "application/x-pdf"),
       signature = FluidViewerSignature.ascii("%PDF-"),
@@ -136,6 +136,35 @@ val FluidPdfLicenses: List<FluidLicense> = listOf(
   FluidLicense("fast_float", "The fast_float authors", "Apache-2.0, BSL-1.0 o MIT",
     "https://github.com/fastfloat/fast_float", "Legge i numeri decimali dei PDF, dentro PDFium."),
 )
+
+/** F8.52 · Le stesse licenze di [FluidPdfLicenses] in inglese, per i crediti di un'app in inglese. */
+val FluidPdfLicensesEnglish: List<FluidLicense> = FluidPdfLicenses.map { licence ->
+  when (licence.name) {
+    "PDFium" -> licence.copy(author = "The PDFium Authors (Google and Foxit)", licence = "BSD-3-Clause and Apache-2.0",
+      role = "Reads and draws PDFs, in an isolated process.")
+    "PdfiumAndroidKt" -> licence.copy(role = "The JNI bindings for PDFium.")
+    "FreeType" -> licence.copy(role = "PDF fonts, inside PDFium.")
+    "OpenJPEG" -> licence.copy(author = "Université catholique de Louvain (UCL), CNES, CS Systèmes d'Information and others",
+      role = "JPEG 2000 images in PDFs, inside PDFium.")
+    "libjpeg-turbo" -> licence.copy(licence = "IJG, BSD-3-Clause and Zlib", role = "JPEG images in PDFs, inside PDFium.")
+    "Little CMS" -> licence.copy(role = "ICC color profiles in PDFs, inside PDFium.")
+    // Uguale, campo per campo, alla riga di engine-viewer-archive: nei crediti resta una.
+    "zlib" -> licence.copy(author = "Jean-loup Gailly and Mark Adler", role = "DEFLATE and gzip decoding.")
+    "ICU" -> licence.copy(author = "Unicode, Inc. and IBM", licence = "Unicode-3.0 and ICU",
+      role = "Unicode character properties (such as upper and lower case), inside PDFium.")
+    "Abseil" -> licence.copy(role = "PDFium’s C++ foundations.")
+    "cpu_features" -> licence.copy(role = "Detects the ARM processor for zlib, inside PDFium.")
+    "Anti-Grain Geometry" -> licence.copy(licence = "AGG 2.3, permissive", role = "Drawing page paths, inside PDFium.")
+    "LLVM libc++, libc++abi e libunwind" -> licence.copy(name = "LLVM libc++, libc++abi and libunwind",
+      role = "The C++ library of PDFium (with the parts of llvm-libc it uses) and of the JNI bindings.")
+    "Brotli" -> licence.copy(role = "The BrotliDecode filter of PDF 2.0 (built in, off by default), inside PDFium.")
+    "Highway" -> licence.copy(licence = "Apache-2.0 or BSD-3-Clause", role = "SIMD instructions for image compositing, inside PDFium.")
+    "libyuv" -> licence.copy(role = "Converts and rotates image pixels, inside PDFium.")
+    "Dragonbox" -> licence.copy(licence = "Apache-2.0 WITH LLVM-exception or BSL-1.0", role = "Writes decimal numbers, inside PDFium.")
+    "fast_float" -> licence.copy(licence = "Apache-2.0, BSL-1.0 or MIT", role = "Reads decimal numbers in PDFs, inside PDFium.")
+    else -> licence
+  }
+}
 
 /** Il processo isolato delle miniature: uno, legato finché servono miniature e sciolto dopo [IdleMillis] di riposo. */
 internal object FluidPdfThumbnails {

@@ -79,7 +79,32 @@ data class FluidGridPresetStrings(
   val go: String = "Vai",
   val cancel: String = "Annulla",
   val actualSize: String = "Dimensioni reali",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidGridPresetStrings = FluidGridPresetStrings(
+      empty = "Empty sheet",
+      noSheets = "No sheets",
+      error = "Couldn’t read the cells",
+      retry = "Retry",
+      sheets = "Sheets",
+      sheet = { name, current, count -> if (count <= 1) name else "$name, sheet $current of $count" },
+      row = { "Row $it" },
+      scrollEnd = "Next columns",
+      scrollStart = "Previous columns",
+      zoomIn = "Zoom in",
+      zoomOut = "Zoom out",
+      zoom = { "Zoom $it%" },
+      more = "More",
+      goToCell = "Go to cell…",
+      cell = "Cell",
+      cellHint = "For example B12",
+      go = "Go",
+      cancel = "Cancel",
+      actualSize = "Actual size",
+    )
+  }
+}
 
 /**
  * A spreadsheet or a table ([FluidViewerContent.Grid]) inside the [FluidFileViewer] renderer slot: rows scroll
@@ -94,7 +119,7 @@ fun FluidGridPreset(
   content: FluidViewerContent.Grid,
   chromeVisible: Boolean,
   modifier: Modifier = Modifier,
-  strings: FluidGridPresetStrings = FluidGridPresetStrings(),
+  strings: FluidGridPresetStrings = LocalFluidLabels.current.viewer.grid,
 ) {
   val source = content.source
   val entrance = awaitViewerEntrance()

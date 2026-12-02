@@ -56,6 +56,25 @@ data class FluidListDetailSizes(
   val detailMin: Dp = 480.dp,
 )
 
+/**
+ * Ricava il minimo del dettaglio a partire dalla larghezza della finestra [twoPaneFrom].
+ * [reservedWidth] è la larghezza già occupata accanto ai pannelli a quella soglia, per esempio
+ * [FluidPaneSizes.rail]. Il resto, tolto [FluidListDetailSizes.listMin], è lo spazio per il dettaglio.
+ *
+ * Usare le misure ottenute con [FluidListDetailScaffold] nel pannello già ristretto dalla navigazione,
+ * oppure con [fluidListDetailLayout] passando la larghezza effettiva del pannello.
+ *
+ * @throws IllegalArgumentException se la larghezza riservata non è finita o è negativa, oppure
+ *   se alla soglia non resta uno spazio finito e positivo per il dettaglio.
+ */
+fun FluidListDetailSizes.withWindowBreakpoint(twoPaneFrom: Dp, reservedWidth: Dp): FluidListDetailSizes {
+  val detailWidth = twoPaneFrom - reservedWidth - listMin
+  require(reservedWidth.value.isFinite() && reservedWidth >= 0.dp && detailWidth.value.isFinite() && detailWidth > 0.dp) {
+    "The window breakpoint must leave room for both panes after reserving the navigation width."
+  }
+  return copy(detailMin = detailWidth)
+}
+
 /** Cosa sta in scena in una pagina elenco+dettaglio: uno o due pannelli, e quanto larghi. */
 @Immutable
 data class FluidListDetailLayout(
@@ -139,6 +158,8 @@ fun FluidListDetailScaffold(
           CompositionLocalProvider(
             LocalFluidPaneRole provides FluidPaneRole.List,
             LocalFluidPageBar provides null,
+            // F8.57: un pannello non è lo schermo; un visore qui dentro lascia la navigazione dov'è.
+            LocalFluidAdaptiveFullScreen provides null,
           ) { movableList(true) }
         }
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -146,6 +167,7 @@ fun FluidListDetailScaffold(
             LocalFluidPaneRole provides FluidPaneRole.Detail,
             LocalFluidChromeController provides null,
             LocalFluidPageBar provides null,
+            LocalFluidAdaptiveFullScreen provides null,
           ) { detail() }
         }
       }

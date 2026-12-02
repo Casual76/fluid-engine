@@ -211,7 +211,21 @@ data class FluidPampaSearchLabels(
   /** Nessun risultato in nessuna app. */
   val none: String = "Nessun risultato per «%s» nelle app Pampa",
   val byMeaning: String = "per significato",
-)
+) {
+  companion object {
+    /** F8.52 · Le stesse parole in inglese: `fluidPampaResults(…, labels = FluidPampaSearchLabels.english())`. */
+    fun english(): FluidPampaSearchLabels = FluidPampaSearchLabels(
+      prompt = "Search Pampa",
+      searchedIn = "Searched on this phone (apps: %d)",
+      searching = "Searching (apps: %d)…",
+      locked = "%s is locked",
+      unlock = "Open it to see the results",
+      noAnswer = "No answer from: %s",
+      none = "No results for “%s” in Pampa apps",
+      byMeaning = "by meaning",
+    )
+  }
+}
 
 /** Lo stato di «Cerca in Pampa» in una pagina: il testo, il campo aperto e i risultati per app. */
 @Stable

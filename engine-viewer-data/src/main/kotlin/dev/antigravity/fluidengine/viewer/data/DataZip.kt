@@ -34,7 +34,11 @@ internal class DataZipEntry(
  * - una voce tronca o rovinata (misura o CRC-32 diversi da quelli dell'indice) è un errore, non un capitolo a metà (R2).
  * Non è un archivio: gli archivi sono di `engine-viewer-archive` (libarchive).
  */
-internal class DataZip(private val channel: FileChannel, private val onClose: () -> Unit = {}) : Closeable {
+internal class DataZip(
+  private val channel: FileChannel,
+  private val errors: FluidDataErrorStrings = DataWords.Italian.strings.errors,
+  private val onClose: () -> Unit = {},
+) : Closeable {
   val entries: Map<String, DataZipEntry>
 
   init {
@@ -46,7 +50,7 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
     var at = position
     while (buffer.hasRemaining()) {
       val n = channel.read(buffer, at)
-      if (n <= 0) throw IOException("ZIP troncato")
+      if (n <= 0) throw IOException(errors.truncatedZip)
       at += n
     }
     buffer.flip()
@@ -55,7 +59,7 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
 
   private fun readDirectory(): Map<String, DataZipEntry> {
     val size = channel.size()
-    if (size < 22) throw IOException("non è uno ZIP")
+    if (size < 22) throw IOException(errors.notZip)
     val tail = minOf(size, 22L + 65_535L).toInt()
     val end = readFully(size - tail, tail)
     var eocd = -1
@@ -65,7 +69,7 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
         break
       }
     }
-    if (eocd < 0) throw IOException("ZIP senza indice")
+    if (eocd < 0) throw IOException(errors.zipWithoutIndex)
     var count = end.getShort(eocd + 10).toInt() and 0xFFFF
     var dirSize = end.getInt(eocd + 12).toLong() and 0xFFFFFFFFL
     var dirOffset = end.getInt(eocd + 16).toLong() and 0xFFFFFFFFL
@@ -79,7 +83,7 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
         dirOffset = rec.getLong(48)
       }
     }
-    if (dirOffset + dirSize > size || dirSize > 64L * 1024 * 1024 || count > 200_000) throw IOException("indice dello ZIP non valido")
+    if (dirOffset + dirSize > size || dirSize > 64L * 1024 * 1024 || count > 200_000) throw IOException(errors.badZipIndex)
     val dir = readFully(dirOffset, dirSize.toInt())
     val out = LinkedHashMap<String, DataZipEntry>()
     var p = 0
@@ -137,17 +141,17 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
   fun read(name: String, limit: Long = DataProfile.MaxEntryBytes): ByteArray? {
     val entry = entry(name) ?: return null
     if (entry.directory) return null
-    if (entry.encrypted) throw IOException("la voce $name è cifrata")
-    if (entry.size > limit) throw IOException("la voce $name è troppo grande")
+    if (entry.encrypted) throw IOException(errors.entryEncrypted(name))
+    if (entry.size > limit) throw IOException(errors.entryTooLarge(name))
     if (entry.compressedSize > 0 && entry.size / entry.compressedSize > DataProfile.MaxCompressionRatio && entry.size > 1_000_000) {
-      throw IOException("la voce $name è compressa in modo sospetto")
+      throw IOException(errors.entrySuspicious(name))
     }
     val header = readFully(entry.localHeader, 30)
-    if (header.getInt(0) != 0x04034b50) throw IOException("voce $name non valida")
+    if (header.getInt(0) != 0x04034b50) throw IOException(errors.entryInvalid(name))
     val nameLength = header.getShort(26).toInt() and 0xFFFF
     val extraLength = header.getShort(28).toInt() and 0xFFFF
     val dataStart = entry.localHeader + 30 + nameLength + extraLength
-    if (entry.compressedSize > Int.MAX_VALUE) throw IOException("voce $name troppo grande")
+    if (entry.compressedSize > Int.MAX_VALUE) throw IOException(errors.entryTooBig(name))
     val raw = readFully(dataStart, entry.compressedSize.toInt())
     val bytes = when (entry.method) {
       0 -> ByteArray(raw.remaining()).also { raw.get(it) }
@@ -162,19 +166,19 @@ internal class DataZip(private val channel: FileChannel, private val onClose: ()
             val n = inflater.inflate(chunk)
             if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) break
             out.write(chunk, 0, n)
-            if (out.size() > limit) throw IOException("la voce $name è troppo grande")
+            if (out.size() > limit) throw IOException(errors.entryTooLarge(name))
           }
           out.toByteArray()
         } finally {
           inflater.end()
         }
       }
-      else -> throw IOException("metodo di compressione ${entry.method} non supportato")
+      else -> throw IOException(errors.unsupportedCompression(entry.method))
     }
     // R2: la misura e il CRC-32 dell'indice, come fa la famiglia Office: una voce tronca o rovinata è un errore come le
     // altre voci illeggibili, non un capitolo a metà o un'immagine sbagliata.
-    if (bytes.size.toLong() != entry.size) throw IOException("la voce $name è incompleta")
-    if (entry.crc >= 0 && CRC32().apply { update(bytes) }.value != entry.crc) throw IOException("la voce $name è danneggiata")
+    if (bytes.size.toLong() != entry.size) throw IOException(errors.entryIncomplete(name))
+    if (entry.crc >= 0 && CRC32().apply { update(bytes) }.value != entry.crc) throw IOException(errors.entryDamaged(name))
     return bytes
   }
 

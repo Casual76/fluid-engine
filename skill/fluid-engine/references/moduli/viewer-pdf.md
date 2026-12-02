@@ -23,9 +23,9 @@ come prima, col `PdfRenderer` dentro il processo dell'app e solo le pagine.
 | tutto il testo di un PDF per l'app o per Aria | `FluidPdfDocument.readText(context, uri)` → `FluidPdfText` (testo, pagine lette, troncato) |
 | le proprietà (titolo, autore, date, pagine, versione, cifratura) | `document.properties` → `FluidPdfProperties`; le righe: `document.details()` |
 | l'`Application` dell'app che legge file o rete all'avvio | `if (FluidPdfIsolation.isIsolatedProcess()) return` in testa a `onCreate` (sotto, «L'Application») |
-| tradurre le parole del pannello e di «Non riesco ad aprirlo» | `FluidPdfStrings.current = FluidPdfStrings(…)` all'avvio; quelle del preset in `FluidPagesPresetStrings` |
+| tradurre le parole del pannello e di «Non riesco ad aprirlo» | `FluidPdfStrings.current = FluidPdfStrings(…)` all'avvio, in inglese `FluidPdfStrings.english()` (F8.49; anche `documentType`, il nome del tipo, letto quando la famiglia si registra); quelle del preset in `FluidPagesPresetStrings`, da `FluidLabels.viewer.pages` |
 | spegnere il motore isolato senza una build (tornare al `PdfRenderer`) | `FluidPdfIsolation.enabled = false` |
-| le licenze nella pagina «Informazioni» | `FluidPdfLicenses` in `fluidLicensesSection(licences = …)` |
+| le licenze nella pagina «Informazioni» | `FluidPdfLicenses` in `fluidLicensesSection(licences = …)`; in inglese `FluidPdfLicensesEnglish` (F8.52) |
 
 ## Cosa si vede nel visore
 

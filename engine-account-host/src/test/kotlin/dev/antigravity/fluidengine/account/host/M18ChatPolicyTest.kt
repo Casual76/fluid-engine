@@ -112,7 +112,8 @@ class M18ChatPolicyTest {
       "dev.pampa.fluidify" to Row("Fluidify", sync("sync.backup"), never),
       "dev.pampa.archive" to Row("Pampa Archive", sync("sync.data", "sync.backup"), never),
     )
-    val now = (AppPolicy.DEFAULT - MAIL).mapValues { (_, e) -> Row(e.name, e.audiences, e.places, e.googleServices) }
+    // F8.63: Fluid Keyboard e' arrivata dopo M-18 (la sua riga la prova K03KeyboardAccountTest).
+    val now = (AppPolicy.DEFAULT - MAIL - "dev.pampa.keyboard").mapValues { (_, e) -> Row(e.name, e.audiences, e.places, e.googleServices) }
     assertEquals(before, now)
     for (e in (AppPolicy.DEFAULT - MAIL).values) assertEquals(e.packageName, emptySet<String>(), e.capabilities)
   }

@@ -9,8 +9,8 @@ internal class Photoshop(bytes: ByteArray) {
   private val data = GraphicBytes(bytes)
   private val version = data.u16(4)
   private val channels = data.u16(12)
-  val height = data.u32(14).takeIf { it <= Int.MAX_VALUE }?.toInt() ?: corrupt("Altezza Photoshop non valida")
-  val width = data.u32(18).takeIf { it <= Int.MAX_VALUE }?.toInt() ?: corrupt("Larghezza Photoshop non valida")
+  val height = data.u32(14).takeIf { it <= Int.MAX_VALUE }?.toInt() ?: corrupt(graphicsErrors.badPhotoshopHeight)
+  val width = data.u32(18).takeIf { it <= Int.MAX_VALUE }?.toInt() ?: corrupt(graphicsErrors.badPhotoshopWidth)
   private val bits = data.u16(22)
   private val mode = data.u16(24)
   private val colorSize = data.u32(26)
@@ -27,7 +27,7 @@ internal class Photoshop(bytes: ByteArray) {
 
   init {
     if (data.text(0, 4) != "8BPS" || version !in 1..2 || width <= 0 || height <= 0 || channels !in 1..56)
-      corrupt("Intestazione Photoshop non valida")
+      corrupt(graphicsErrors.badPhotoshopHeader)
   }
 
   private fun lengthAt(offset: Int): Long = if (large) data.i64(offset) else data.u32(offset)
@@ -43,17 +43,20 @@ internal class Photoshop(bytes: ByteArray) {
     }
   }
 
-  fun details(preview: Boolean): List<FluidViewerDetail> = listOf(
-    FluidViewerDetail("Formato", if (large) "PSB" else "PSD"),
-    FluidViewerDetail("Dimensioni", "${width} × ${height} px"),
-    FluidViewerDetail("Livelli", kotlin.math.abs(layerCount).toString(), "Immagine"),
-    FluidViewerDetail("Colore", when (mode) {
-      0 -> "Bitmap"; 1 -> "Scala di grigi"; 2 -> "Indicizzato"; 3 -> "RGB"; 4 -> "CMYK"; 9 -> "Lab"
-      else -> "Modo $mode"
-    }, "Immagine"),
-    FluidViewerDetail("Profondità", "$bits bit per canale", "Immagine"),
-    FluidViewerDetail("Anteprima", if (preview) "Miniatura salvata in Photoshop" else "Immagine composita", "Lettura"),
-  )
+  fun details(preview: Boolean): List<FluidViewerDetail> {
+    val words = FluidGraphicsStrings.current
+    return listOf(
+      FluidViewerDetail(words.format, if (large) "PSB" else "PSD"),
+      FluidViewerDetail(words.dimensions, "${width} × ${height} px"),
+      FluidViewerDetail(words.layers, kotlin.math.abs(layerCount).toString(), words.sectionImage),
+      FluidViewerDetail(words.color, when (mode) {
+        0 -> words.colorBitmap; 1 -> words.colorGrayscale; 2 -> words.colorIndexed; 3 -> "RGB"; 4 -> "CMYK"; 9 -> "Lab"
+        else -> words.colorMode(mode)
+      }, words.sectionImage),
+      FluidViewerDetail(words.depth, words.bitsPerChannel(bits), words.sectionImage),
+      FluidViewerDetail(words.preview, if (preview) words.savedThumbnail else words.compositeImage, words.sectionReading),
+    )
+  }
 
   private fun thumbnail(maxPixels: Long, edge: Int?): Bitmap? {
     var offset = resourcesAt + 4
@@ -73,12 +76,12 @@ internal class Photoshop(bytes: ByteArray) {
   }
 
   private fun renderComposite(maxPixels: Long, edge: Int?): Bitmap {
-    if (composite + 2 > data.size) unsupported("Il file Photoshop non contiene l'immagine composita")
+    if (composite + 2 > data.size) unsupported(graphicsErrors.noPhotoshopComposite)
     checkPixels(width, height, maxPixels)
     val compression = data.u16(composite)
-    val planes = when (mode) { 1, 2 -> 1; 3 -> 3; 4 -> 4; else -> unsupported("Modo colore Photoshop non supportato") }
+    val planes = when (mode) { 1, 2 -> 1; 3 -> 3; 4 -> 4; else -> unsupported(graphicsErrors.unsupportedPhotoshopMode) }
     if (bits !in listOf(8, 16) || mode == 2 && (colorSize < 768 || bits != 8) || channels < planes ||
-      compression !in 0..1) unsupported("Immagine composita Photoshop non supportata")
+      compression !in 0..1) unsupported(graphicsErrors.unsupportedPhotoshopComposite)
     val hasAlpha = layerCount < 0 && channels > planes
     val components = planes + if (hasAlpha) 1 else 0
     val stride = width * (bits / 8)

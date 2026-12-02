@@ -59,16 +59,16 @@ class FluidSceneModel internal constructor(
     try {
       val assetLoader = AssetLoader(engine, materials, EntityManager.get())
       loader = assetLoader
-      val model = assetLoader.createAsset(ByteBuffer.wrap(bytes)) ?: sceneCorrupt("Filament non legge il modello")
+      val model = assetLoader.createAsset(ByteBuffer.wrap(bytes)) ?: sceneCorrupt(sceneErrors.filamentCannotRead)
       asset = model
       val resourceLoader = ResourceLoader(engine, true)
       resources = resourceLoader
       for (uri in model.resourceUris) {
         if (uri.startsWith("data:")) continue // gltfio decodes embedded resources itself.
-        val data = sidecars[uri] ?: sceneUnsupported("Manca una risorsa del modello")
+        val data = sidecars[uri] ?: sceneUnsupported(sceneErrors.missingResource)
         resourceLoader.addResourceData(uri, ByteBuffer.wrap(data))
       }
-      if (!resourceLoader.asyncBeginLoad(model)) sceneCorrupt("Filament non riesce a caricare le risorse")
+      if (!resourceLoader.asyncBeginLoad(model)) sceneCorrupt(sceneErrors.filamentCannotLoad)
       model.releaseSourceData()
       return FluidLoadedScene(model, assetLoader, resourceLoader, materials)
     } catch (t: Throwable) {
@@ -159,7 +159,7 @@ internal suspend fun readModel(source: FluidViewerSource, suggestedFormat: Strin
     "stl" -> convertStl(input)
     "obj" -> convertObj(input, ::read)
     "glb", "gltf" -> input
-    else -> sceneUnsupported("Formato 3D non supportato")
+    else -> sceneUnsupported(sceneErrors.unsupportedFormat)
   }
   val json = readGltf(bytes, format != "gltf")
   val document = GltfInfo(json)
@@ -167,8 +167,8 @@ internal suspend fun readModel(source: FluidViewerSource, suggestedFormat: Strin
   val resources = LinkedHashMap<String, ByteArray>()
   for ((uri, requiredBytes) in document.externalResources()) {
     val path = localResource(uri, encoded = true)
-    val data = read(path) ?: sceneUnsupported("Manca il file $path nella cartella del modello")
-    if (data.size < requiredBytes) sceneCorrupt("Il file $path è incompleto")
+    val data = read(path) ?: sceneUnsupported(sceneErrors.missingFile(path))
+    if (data.size < requiredBytes) sceneCorrupt(sceneErrors.incompleteFile(path))
     resources[uri] = data
   }
   // R2: le texture si misurano prima di Filament, che le decodifica in nativo fuori dai bilanci di memoria dell'engine.
@@ -178,23 +178,23 @@ internal suspend fun readModel(source: FluidViewerSource, suggestedFormat: Strin
 
 private fun readGltf(bytes: ByteArray, binary: Boolean): JSONObject {
   val json = if (!binary) {
-    if (bytes.size > MaxGltfJson) sceneLimit("Il documento glTF supera il limite di lettura")
+    if (bytes.size > MaxGltfJson) sceneLimit(sceneErrors.gltfTooLarge)
     bytes.decodeToString().removePrefix("\uFEFF")
   } else {
     val buffer = bytes.le()
     if (bytes.size < 20 || buffer.int != GlbMagic || buffer.int != 2 || buffer.int != bytes.size)
-      sceneCorrupt("Intestazione GLB non valida")
+      sceneCorrupt(sceneErrors.badGlbHeader)
     val size = buffer.int
     val type = buffer.int
-    if (type != JsonChunk || size <= 0 || size % 4 != 0 || size > buffer.remaining()) sceneCorrupt("Indice GLB non valido")
-    if (size > MaxGltfJson) sceneLimit("L'indice GLB supera il limite di lettura")
+    if (type != JsonChunk || size <= 0 || size % 4 != 0 || size > buffer.remaining()) sceneCorrupt(sceneErrors.badGlbIndex)
+    if (size > MaxGltfJson) sceneLimit(sceneErrors.glbIndexTooLarge)
     val text = String(bytes, 20, size, Charsets.UTF_8).trimEnd(' ', '\u0000')
     buffer.position(20 + size)
     while (buffer.hasRemaining()) {
-      if (buffer.remaining() < 8) sceneCorrupt("Sezione GLB incompleta")
+      if (buffer.remaining() < 8) sceneCorrupt(sceneErrors.incompleteGlbSection)
       val length = buffer.int
       buffer.int
-      if (length < 0 || length % 4 != 0 || length > buffer.remaining()) sceneCorrupt("Sezione GLB incompleta")
+      if (length < 0 || length % 4 != 0 || length > buffer.remaining()) sceneCorrupt(sceneErrors.incompleteGlbSection)
       buffer.position(buffer.position() + length)
     }
     text
@@ -202,7 +202,7 @@ private fun readGltf(bytes: ByteArray, binary: Boolean): JSONObject {
   return try {
     JSONObject(json)
   } catch (e: org.json.JSONException) {
-    sceneCorrupt("Il documento glTF non contiene un oggetto JSON valido")
+    sceneCorrupt(sceneErrors.notJson)
   }
 }
 
@@ -226,13 +226,13 @@ private class GltfInfo(private val json: JSONObject) {
 
   init {
     if (json.optJSONObject("asset")?.optString("version") != "2.0")
-      sceneUnsupported("Serve un modello glTF 2.0")
+      sceneUnsupported(sceneErrors.needsGltf2)
     if (listOf(nodes, meshes, accessors).any { it.length() > 100_000 } ||
-      listOf(materials, textures, animations).any { it.length() > 4096 }) sceneLimit("Il modello contiene troppi elementi")
+      listOf(materials, textures, animations).any { it.length() > 4096 }) sceneLimit(sceneErrors.tooManyElements)
     val required = json.array("extensionsRequired")
     for (i in 0 until required.length()) {
       val name = required.getString(i)
-      if (name !in supportedExtensions) sceneUnsupported("Estensione glTF richiesta non supportata: $name")
+      if (name !in supportedExtensions) sceneUnsupported(sceneErrors.unsupportedExtension(name))
     }
   }
 
@@ -247,9 +247,9 @@ private class GltfInfo(private val json: JSONObject) {
         val entry = value.getJSONObject(i)
         val uri = entry.optString("uri").takeIf { it.isNotEmpty() } ?: continue
         val size = if (buffer) entry.optLong("byteLength", -1) else 0L
-        if (size !in 0..MaxModelBytes.toLong()) sceneLimit("Una risorsa del modello supera il limite di lettura")
+        if (size !in 0..MaxModelBytes.toLong()) sceneLimit(sceneErrors.resourceTooLarge)
         if (uri.startsWith("data:")) continue
-        if (this.size >= 4096 && !containsKey(uri)) sceneLimit("Il modello ha troppe risorse esterne")
+        if (this.size >= 4096 && !containsKey(uri)) sceneLimit(sceneErrors.tooManyResources)
         put(uri, maxOf(get(uri) ?: 0, size.toInt()))
       }
     }
@@ -260,7 +260,7 @@ private class GltfInfo(private val json: JSONObject) {
   fun stats(): FluidSceneStats {
     if (scenes.length() > 0) {
       val index = json.optInt("scene", 0)
-      val contents = scenes.optJSONObject(index)?.array("nodes") ?: sceneCorrupt("La scena glTF non esiste")
+      val contents = scenes.optJSONObject(index)?.array("nodes") ?: sceneCorrupt(sceneErrors.missingScene)
       for (i in 0 until contents.length()) roots += contents.getInt(i)
     } else {
       val children = HashSet<Int>()
@@ -271,7 +271,7 @@ private class GltfInfo(private val json: JSONObject) {
       for (i in 0 until nodes.length()) if (i !in children) roots += i
     }
     roots.forEach { node(it, identity(), 0) }
-    if (vertices == 0L) sceneCorrupt("La scena non contiene geometria")
+    if (vertices == 0L) sceneCorrupt(sceneErrors.noGeometry)
     val extents = DoubleArray(3) { i ->
       if (boundsMax[i].isFinite() && boundsMin[i].isFinite()) boundsMax[i] - boundsMin[i] else 0.0
     }
@@ -295,12 +295,12 @@ private class GltfInfo(private val json: JSONObject) {
     if (!changed) return original
     json.put("scene", 0).put("scenes", JSONArray().put(JSONObject().put("nodes", JSONArray(roots))))
     val text = json.toString().toByteArray()
-    if (text.size > MaxGltfJson) sceneLimit("L'indice glTF supera il limite di lettura")
+    if (text.size > MaxGltfJson) sceneLimit(sceneErrors.gltfIndexTooLarge)
     if (!binary) return text
     val tail = 20 + original.le().getInt(12)
     val padding = (-text.size) and 3
     val length = 20 + text.size + padding + original.size - tail
-    if (length > MaxModelBytes) sceneLimit("Il modello GLB supera il limite di lettura")
+    if (length > MaxModelBytes) sceneLimit(sceneErrors.glbTooLarge)
     return ByteBuffer.allocate(length).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply {
       putInt(GlbMagic).putInt(2).putInt(length).putInt(text.size + padding).putInt(JsonChunk).put(text)
       repeat(padding) { put(32.toByte()) }
@@ -309,13 +309,13 @@ private class GltfInfo(private val json: JSONObject) {
   }
 
   private fun node(index: Int, parent: DoubleArray, depth: Int) {
-    if (depth >= 128) sceneLimit("La scena contiene troppi livelli")
-    if (!seen.add(index)) sceneCorrupt("Indice dei nodi glTF ripetuto o circolare")
-    val node = nodes.optJSONObject(index) ?: sceneCorrupt("Nodo glTF fuori indice")
+    if (depth >= 128) sceneLimit(sceneErrors.tooManyLevels)
+    if (!seen.add(index)) sceneCorrupt(sceneErrors.circularNodes)
+    val node = nodes.optJSONObject(index) ?: sceneCorrupt(sceneErrors.nodeOutOfRange)
     val matrix = multiply(parent, transform(node))
     val meshIndex = node.optInt("mesh", -1)
     if (meshIndex >= 0) {
-      val mesh = meshes.optJSONObject(meshIndex) ?: sceneCorrupt("Mesh glTF fuori indice")
+      val mesh = meshes.optJSONObject(meshIndex) ?: sceneCorrupt(sceneErrors.meshOutOfRange)
       val primitives = mesh.array("primitives")
       for (i in 0 until primitives.length()) primitive(primitives.getJSONObject(i), matrix)
     }
@@ -324,22 +324,22 @@ private class GltfInfo(private val json: JSONObject) {
   }
 
   private fun primitive(primitive: JSONObject, matrix: DoubleArray) {
-    if (++primitiveInstances > 16_384) sceneLimit("La scena contiene troppe parti")
+    if (++primitiveInstances > 16_384) sceneLimit(sceneErrors.tooManyParts)
     val positionIndex = primitive.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
-    val position = accessors.optJSONObject(positionIndex) ?: sceneCorrupt("Geometria glTF senza posizioni")
+    val position = accessors.optJSONObject(positionIndex) ?: sceneCorrupt(sceneErrors.noPositions)
     val count = position.optLong("count", -1)
     val indices = primitive.optInt("indices", -1)
     val elements = if (indices < 0) count else accessors.optJSONObject(indices)?.optLong("count", -1) ?: -1
-    if (count !in 1..3_000_000L || elements !in 1..3_000_000L) sceneLimit("La geometria supera il limite di vertici o indici")
+    if (count !in 1..3_000_000L || elements !in 1..3_000_000L) sceneLimit(sceneErrors.tooManyVertices)
     vertices += count
     triangles += when (primitive.optInt("mode", 4)) {
       4 -> elements / 3
       5, 6 -> (elements - 2).coerceAtLeast(0)
       in 0..3 -> 0
-      else -> sceneUnsupported("Primitiva glTF non supportata")
+      else -> sceneUnsupported(sceneErrors.unsupportedPrimitive)
     }
     if (triangles > FluidSceneModel.MaxTriangles || vertices > 3_000_000)
-      sceneLimit("La scena supera un milione di triangoli o tre milioni di vertici")
+      sceneLimit(sceneErrors.sceneTooLarge)
     val min = position.optJSONArray("min") ?: return
     val max = position.optJSONArray("max") ?: return
     for (p in 0..7) {
@@ -347,7 +347,7 @@ private class GltfInfo(private val json: JSONObject) {
       for (axis in 0..2) {
         val value = matrix[axis] * coords[0] + matrix[4 + axis] * coords[1] +
           matrix[8 + axis] * coords[2] + matrix[12 + axis]
-        if (!value.isFinite() || abs(value) > 1e15) sceneCorrupt("Le misure del modello non sono valide")
+        if (!value.isFinite() || abs(value) > 1e15) sceneCorrupt(sceneErrors.badMeasures)
         boundsMin[axis] = minOf(boundsMin[axis], value)
         boundsMax[axis] = maxOf(boundsMax[axis], value)
       }

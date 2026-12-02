@@ -23,7 +23,7 @@ import kotlinx.serialization.json.JsonObject
 /**
  * L'ospite dell'assistenza, per PampAI: un `ContentProvider` «solo `call`» con autorita' `<applicationId>.ai.assist`,
  * `exported="true"` **senza `android:permission`** e il meta-data `dev.antigravity.fluidengine.ai.ASSIST_HOST` con
- * valore `4` (F9.13; `3` per un ospite senza i file). La sottoclasse da' l'[AiAssistHost] del processo (con l'esecutore, il
+ * valore `4` (F9.13; `3` per un ospite senza i file; F8.63: `5` con le chat di testo). La sottoclasse da' l'[AiAssistHost] del processo (con l'esecutore, il
  * registro del consenso, la tabella e, per i file, [AiAssistFileHost]) e, se vuole, la memoria per i ricordi delle altre
  * app (`memory`, R3-S1b); il resto sta qui. F9.13: anche `assist_chat`, dopo lo stesso cancello.
  *

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +119,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidAdaptiveFullScreen
+import dev.antigravity.fluidengine.ui.fluid.adaptiveFullScreenBar
+import dev.antigravity.fluidengine.ui.fluid.adaptiveFullScreenInset
+import dev.antigravity.fluidengine.ui.fluid.adaptiveFullScreenOverlay
+import dev.antigravity.fluidengine.ui.fluid.adaptiveFullScreenPage
 import dev.antigravity.fluidengine.ui.fluid.FluidRouteSignal
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
 import dev.antigravity.fluidengine.ui.fluid.fluidGlassTraced
@@ -146,6 +152,9 @@ val LocalFluidPageTransition: ProvidableCompositionLocal<FluidPageHostState?> =
 
 /** Una schermata misurata fuori dalla pila non può ancora offrire il proprio fondale alla shell. */
 internal val LocalFluidPagePreparing = compositionLocalOf { false }
+
+/** F8.57: un host fuori da una `FluidAdaptiveNavigation`: nessuna pagina la copre. */
+private val NoCover: (Any) -> Rect? = { null }
 
 /** Vive attraverso la configurazione, come la pila. Una nuova istanza di processo parte a riposo. */
 private class RotationMemory(var trip: VerticalPageRotation? = null)
@@ -357,6 +366,12 @@ internal fun <K : Any> FluidPageHostImpl(
   val barRegistry: FluidPageBarRegistry = remember { mutableStateMapOf() }
   // Le sorgenti dei preset di «un elemento che diventa pagina» (F6B.5c).
   val zoomSources = remember { FluidZoomSources() }
+  // F8.57: dentro una FluidAdaptiveNavigation larga una pagina può coprire la navigazione (vedi AdaptiveFullScreen). Un
+  // host dentro la pagina di un altro host non sta al bordo della navigazione: le sue pagine non la coprono.
+  state.enclosingPage = LocalSharedPage.current
+  val coverHolder = LocalFluidAdaptiveFullScreen.current
+  state.coverRect = if (coverHolder == null) NoCover
+    else remember(coverHolder, state) { { page: Any -> coverHolder.coverRect(state, page) } }
 
   // Il back di sistema: registrato qui, prima che le pagine compongano i loro BackHandler, cosi'
   // quelli (e un modale aperto dopo) passano davanti.
@@ -470,7 +485,8 @@ internal fun <K : Any> FluidPageHostImpl(
         state.resumeRotation { page -> pageKey(page as K) }
         state.refreshPlacedSource()
       }
-      .clipToBounds()
+      // F8.57: la pagina che copre la navigazione adattiva esce dall'host durante lo zoom: mentre c'è non si ritaglia.
+      .then(if (coverHolder == null) Modifier.clipToBounds() else Modifier.graphicsLayer { clip = !coverHolder.covers(state) })
       .nestedScroll(remember(state) { FluidPageNestedScroll(state) })
       .fluidPageBackSwipe(state)
       .verticalPageInput(state),
@@ -516,14 +532,19 @@ internal fun <K : Any> FluidPageHostImpl(
         )
       }
     }
-    if (state.zoom != null) SharedPageOverlay(state, Modifier.matchParentSize())
+    if (state.zoom != null) SharedPageOverlay(state, Modifier.matchParentSize().adaptiveFullScreenOverlay(coverHolder, state))
     } // M3b: fine delle pagine registrate in `stack`.
     // Sopra le pagine, sotto la chrome dell'app: una barra per host, ferma mentre le pagine passano.
     BlackMediaAppearance(upper?.let { state.ownPageBackground[it] } == Color.Black) {
-      FluidAnchoredBar(state = state, registry = barRegistry,
-        lowerKey = if (entering == null) lower else state.lower,
-        upperKey = if (entering == null) upper else state.upper,
-        stack = remember(stack, state) { GlassBackdropState(FluidPageStackBackdrop(stack.backdrop, state), null, stack.blurRadius) })
+      val bar: @Composable BoxScope.() -> Unit = {
+        FluidAnchoredBar(state = state, registry = barRegistry,
+          lowerKey = if (entering == null) lower else state.lower,
+          upperKey = if (entering == null) upper else state.upper,
+          stack = remember(stack, state) { GlassBackdropState(FluidPageStackBackdrop(stack.backdrop, state), null, stack.blurRadius) })
+      }
+      // F8.57: mentre una pagina copre la navigazione l'host è largo quanto lei; la barra delle pagine che non coprono resta
+      // dov'era, spostata della colonna. Fuori da una navigazione adattiva la barra sta nell'host come sempre.
+      if (coverHolder == null) bar() else Box(Modifier.matchParentSize().adaptiveFullScreenBar(coverHolder, state), content = bar)
     }
   }
 }
@@ -574,10 +595,14 @@ private fun <K : Any> PageLayer(
   }
   // F7.29c: se [zoomCrossfade] disegna le facce di questa pagina (le sue stesse condizioni, lette in composizione).
   val crossfades = state.zoomCrossfade && state.upper == page && (state.zoom != null || page in state.zoomFaceOverrides)
+  // F8.57: dentro una FluidAdaptiveNavigation larga la pagina che copre ha il riquadro della navigazione e si disegna sopra
+  // di lei; le altre spostano il contenuto della colonna quando l'host si allarga (a pagina ferma), e restano dov'erano.
+  val fullScreen = LocalFluidAdaptiveFullScreen.current
 
   Box(
     modifier = Modifier
       .fillMaxSize()
+      .adaptiveFullScreenPage(fullScreen, state, page)
       .then(if (preparedOnly) Modifier.layout { measurable, constraints ->
         val placeable = measurable.measure(constraints)
         layout(placeable.width, placeable.height) { /* Prima del push la pagina ha solo una misura. */ }
@@ -615,7 +640,8 @@ private fun <K : Any> PageLayer(
         covered -> Modifier.clearAndSetSemantics { }
         hiddenFromAccessibility -> Modifier.clearAndSetSemantics { hideFromAccessibility() }
         else -> Modifier
-      }),
+      })
+      .adaptiveFullScreenInset(fullScreen, state, page),
   ) {
     CompositionLocalProvider(
       LocalCoveredGlassView provides (if (covered) LocalView.current else LocalCoveredGlassView.current),
@@ -713,7 +739,7 @@ private fun Modifier.zoomCrossfade(state: FluidPageHostState, page: Any, pageCol
   val face = rememberGraphicsLayer()
   val sourceFace = rememberGraphicsLayer()
   return drawWithContent {
-    val zoom = state.zoomShape()
+    val zoom = state.zoomShapeIn(page)
     val faceOverride = state.zoomFaceOverrides[page]
     if (faceOverride != null && state.upper == page && !state.reducedMotion && state.sharedPair == null &&
       state.growing == null && (zoom != null || !state.isMoving)) {
@@ -791,7 +817,7 @@ private fun Modifier.zoomCrossfade(state: FluidPageHostState, page: Any, pageCol
  * del disegno; quando qui non si può ancora (la fotografia della sorgente non c'è), lo decide il disegno come prima.
  */
 private fun FluidPageHostState.zoomFrontWillDraw(page: Any, size: Size): Boolean {
-  val zoom = zoomShape()
+  val zoom = zoomShapeIn(page)
   val target = Rect(Offset.Zero, size)
   val faceOverride = zoomFaceOverrides[page]
   if (faceOverride != null && upper == page && !reducedMotion && sharedPair == null && growing == null &&
@@ -881,7 +907,7 @@ private fun Modifier.pageLayer(
       }
     }
     role == PageRole.Upper && state.zoomShape() != null -> {
-      val zoomed = state.zoomShape()!!
+      val zoomed = state.zoomShapeIn(page)!!
       val target = Rect(0f, 0f, size.width, size.height)
       val clipped = FluidZoom.contentClip(zoomed, target, FluidZoom.content(zoomed, target))
       shape = FluidZoomClipShape(clipped.toRoundRect())

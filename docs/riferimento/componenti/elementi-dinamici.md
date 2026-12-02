@@ -109,7 +109,7 @@ FluidScreen(title = "Posta in arrivo", onBack = back, toolbar = {
   azioni, priorità e trabocco; un'azione con la callback null non c'è; si spengono da sole a zero elementi.
 - **Su misura**: le azioni sono la DSL della barra. Un'azione si spegne a zero con `enabled = selectionHasItems`;
   un'azione distruttiva in una selezione in basso passa `placement = FluidToolbarPlacement.BottomBar`.
-- **Le parole**: `FluidSelectionLabels` (il conteggio, «Seleziona tutto», «Fine») e `FluidSelectionActionLabels`.
+- **Le parole**. `FluidSelectionLabels` ha il conteggio, «Seleziona tutto» e «Fine». Passa `FluidSelectionLabels.english()` per l’inglese (F8.46). `FluidSelectionActionLabels` ha le parole delle azioni.
 - **Le identità**: `FluidSelectionToolbarIds` (`Toggle`, `SelectAll`, `Count`, `Actions`).
 
 **Le scelte di Alessio.**
@@ -352,6 +352,12 @@ I campi in coda a `FluidSearchSpec` (F6B.6), tutti con un valore di serie che ri
 `onSubmit` (`FluidSearchSubmit.Close` o `StayOpen`; `null` è la regola di prima), `maxLines`, `icon`, `trailing`
 (`FluidSearchTrailing`), `showsAtRest`.
 
+**Le parole** (F8.52). Il segnaposto di un preset senza `prompt` e i nomi per TalkBack vengono da
+`FluidLabels.search` (`FluidSearchLabels`): con `FluidLabels.english()` sono in inglese («Search», «Message», «Note»,
+«Ask the assistant», «Find on Page»); un `prompt` dell'app vince. `spec.prompt` di un preset resta la parola italiana per
+chi lo legge: la traduce chi disegna il campo. Fuori da una composizione (`findInText`) le parole si passano:
+`labels = LocalFluidLabels.current.search`.
+
 **Le scelte di Alessio.** Dove sta il campo lo decide **l'app, pagina per pagina** (`expansion = StayAtTop` o
 `AboveKeyboard`); i tasti inglobati si sfocano, rientrano nel campo e tornano alla chiusura (11 novembre). **«Tasti più
 grandi»** (23 novembre, F6B.8b): i comandi dentro il campo (le frecce, la X, il «+», la dettatura, «Invia», lo stop) sono da
@@ -498,7 +504,8 @@ FluidScreen(title = "Fermate", search = FluidSearchSpec.search(query, { query = 
 ```
 
 I preset (`FluidFilterPresets`): `scopes` (ambiti, esclusivi), `choices` (scelta multipla), `range` e `lastDays`
-(intervalli), `recent`, `nearby`, `popular`, `nearbyAndPopular`. Le parole: `FluidFilterLabels`, `LocalFluidFilterLabels`.
+(intervalli), `recent`, `nearby`, `popular`, `nearbyAndPopular`. Le parole: `FluidFilterLabels`, che di serie vengono da
+`FluidLabels.filters` (in inglese con `FluidLabels.english()`, F8.52); un `LocalFluidFilterLabels` dato dall'app vince.
 Le etichette di `lastDays` sono `FluidFilterPresets.daysLabel` («1 giorno», «7 giorni»); in inglese
 `dayLabel = FluidFilterPresets::englishDaysLabel` («1 day», «7 days»). Prima di F8.35c con 1 diceva «1 giorni».
 
@@ -801,6 +808,9 @@ FluidTransfersPage(items, controls = transfers, onBack = { … }, onOpen = { ite
 FluidTransferActivity(attivita, transfers.overview.collectAsState().value, transfers, onOpen = { vaiAiTrasferimenti() })
 ```
 
+- Con `openFailed = true` (F8.46), toccare una riga «Non riuscito» chiama `onOpen(item)` e TalkBack offre «Apri».
+  Il tasto «Riprova» continua a riprovare il lavoro. Il dettaglio e i suoi comandi, per esempio «Salta questo file»,
+  sono dell’app.
 - **Il modello è di foundation** (`FluidTransferItem`, `FluidTransferControls`): la pagina non conosce `engine-transfer`, e
   un'app con una coda sua la usa uguale.
 - **I numeri cambiano da soli**, quindi scorrono sfocati (`FluidNumericText`) e **al più una volta al secondo**, come in

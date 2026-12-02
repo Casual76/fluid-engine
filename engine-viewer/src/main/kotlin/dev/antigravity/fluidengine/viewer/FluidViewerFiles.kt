@@ -106,10 +106,10 @@ suspend fun fluidReadTextFile(
   val input = try {
     context.applicationContext.contentResolver.openInputStream(uri)
   } catch (e: FileNotFoundException) {
-    throw FluidViewerException(FluidViewerFailure.Unreadable, "Testo non leggibile: $fileName", e)
+    throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.textUnreadable(fileName), e)
   } catch (e: SecurityException) {
-    throw FluidViewerException(FluidViewerFailure.Unreadable, "Permesso negato: $fileName", e)
-  } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, "Testo non leggibile: $fileName")
+    throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.permissionDeniedFor(fileName), e)
+  } ?: throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.textUnreadable(fileName))
   input.use { FluidTextDecoder.read(it, fileName, mimeType, sizeBytes, limitBytes, maxLineChars) }
 }
 
@@ -207,7 +207,7 @@ internal suspend fun fluidOpenBuiltin(
     } catch (e: RuntimeException) {
       // Un decodificatore della piattaforma che cede in un modo non documentato (un PDF strano, un'immagine
       // patologica): è un file che non si apre, non un'app che cade.
-      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, "Il file non si apre: $name", e))
+      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.notOpened(name), e))
       null
     }
   }
@@ -292,7 +292,7 @@ private suspend fun FluidViewerSource.readText(options: FluidViewerOptions): Flu
   } catch (e: FluidViewerException) {
     throw e
   } catch (e: IOException) {
-    throw FluidViewerException(FluidViewerFailure.Unreadable, "Testo non leggibile: $name", e)
+    throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.textUnreadable(name), e)
   }
 }
 

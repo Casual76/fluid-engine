@@ -54,12 +54,31 @@ data class AiAssistChatRecord(
   /** Il nome e il tipo del file della chat, che restano anche dopo la scadenza (per controllare un rimando). */
   val fileName: String? = null,
   val fileType: String? = null,
+  /**
+   * F8.63 (K-05): una chat di **testo** (protocollo 5, `history = full`), nata senza file: le domande dopo non chiedono
+   * un file, e un file non ci entra. E' pronta quando PampAI ha dato la prima domanda al modello.
+   */
+  val text: Boolean = false,
 ) {
   /** La copia c'era ed e' stata tolta (i 30 giorni dall'ultima domanda). */
   val fileExpired: Boolean get() = ready && file == null && fileRemovedAtMillis != null
 
-  override fun toString(): String = "AiAssistChatRecord(ready=$ready, file=$file, questions=$questions)"
+  override fun toString(): String = "AiAssistChatRecord(ready=$ready, text=$text, file=$file, questions=$questions)"
 }
+
+/**
+ * F8.63 (K-05) · Cio' che PampAI da' all'ospite per il **protocollo 5**: il registro delle chat di testo ([chats], puo'
+ * essere lo stesso dei file). Senza, l'ospite non parla il 5 e un'app che lo chiede (la tastiera) non gli manda niente.
+ *
+ * Darlo e' una **promessa** di PampAI, che l'engine da solo non puo' controllare: il suo esecutore rispetta
+ * `AiAssistCall.history`.
+ * - `none`: niente di durevole. Niente conversazione nel database, niente ricordi (`engine-ai-memory`), niente registri
+ *   col testo; i consumi solo come numeri. Il contesto svanisce a domanda finita, anche in errore.
+ * - `full`: la domanda (`AiAssistCall.task.text`) e la risposta nella chat `AiAssistCall.chat.chatId`, da riprendere in
+ *   PampAI. **Mai il testo del campo**, che sta solo in `AiAssistCall.prompt`.
+ * - In tutti e due i casi, al modello va `AiAssistCall.prompt` cosi' com'e' (per una chat, dopo i turni di prima).
+ */
+class AiAssistTextChats(val chats: AiAssistChatStore)
 
 /**
  * Il registro delle chat dei file, in PampAI. [put] **sostituisce** la voce intera in una volta (una transazione): cosi'
@@ -187,6 +206,9 @@ class AiAssistFileHost(
  * nel suo database (dal [chatId]), e da' al modello **a ogni domanda** il file della chat ([file], nella forma della chat
  * e con le sue pagine), introdotto come dato ([intro]). [textChars] sono i caratteri del testo che Aria legge con questo
  * modello. [origin] dice da dove viene la domanda: dall'app ([OriginApp]) niente strumenti, niente ricordi.
+ *
+ * F8.63 (K-05): in una chat di **testo** (protocollo 5) [file], [textChars] e [intro] sono null: c'e' solo la storia
+ * della chat e il turno di `AiAssistCall.prompt`.
  */
 class AiAssistChatTurn(
   val chatId: String,

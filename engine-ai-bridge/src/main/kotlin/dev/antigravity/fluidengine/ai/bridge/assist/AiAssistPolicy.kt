@@ -8,6 +8,11 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  *
  * La tabella di serie ([DEFAULT]) e' una scelta di prodotto (domanda 2 di F9.1): le app con testo dell'utente
  * (ClasseViva, Pampa Notes, Pampa Mail) hanno tutti gli ambiti, le altre rispondono e usano i loro tool.
+ *
+ * F8.63 (K-03): **Fluid Keyboard** ([KeyboardPackage]) con gli ambiti della tastiera: domande, strumenti di scrittura,
+ * traduzione, dettatura (per K-01) e chat di testo; niente strumenti delle app, niente pagina, niente file. E' la prima
+ * app con [Entry.requiresHistory]: ogni sua domanda passa dal protocollo 5, con `history`, e niente finisce in «Dalle
+ * app». La `.debug` (firmata anche lei con `pampa.jks`) vale solo con un PampAI di sviluppo.
  */
 class AiAssistPolicy(
   val apps: Map<String, Entry> = DEFAULT,
@@ -21,8 +26,14 @@ class AiAssistPolicy(
   val devSigners: Map<String, Set<String>> = DEV_SIGNERS,
 ) {
 
-  /** Un'app della tabella: il pacchetto, il nome per le domande all'utente, gli ambiti `Scope*`. */
-  data class Entry(val packageName: String, val name: String, val scopes: Set<String>)
+  /**
+   * Un'app della tabella: il pacchetto, il nome per le domande all'utente, gli ambiti `Scope*`.
+   *
+   * @param requiresHistory F8.63 (K-05): l'app manda **solo** domande del protocollo 5, con `history`. Una sua domanda
+   *   della 3 o della 4 si rifiuta (`failed`) prima di partire, e niente finisce nella chat «Dalle app» (D-16 della
+   *   tastiera). Il foglio del sì dice che il testo va al servizio scelto in PampAI e cosa resta.
+   */
+  data class Entry(val packageName: String, val name: String, val scopes: Set<String>, val requiresHistory: Boolean = false)
 
   /** La voce di [packageName], con le varianti di sviluppo solo se [devBuild]. */
   fun entryFor(packageName: String): Entry? {
@@ -56,8 +67,20 @@ class AiAssistPolicy(
     /** F10.13: la build di sviluppo di Pampa Archive, firmata con `pampa.jks`. */
     const val ArchiveDevPackage = "dev.pampa.archive.debug"
 
-    /** F10.13: l'elenco dell'ospite di sviluppo (la PampAI di prova della galleria). */
-    val DEV_SIGNERS: Map<String, Set<String>> = mapOf(ArchiveDevPackage to setOf(PampaCertSha256))
+    /** F8.63 (K-03): Fluid Keyboard. */
+    const val KeyboardPackage = "dev.pampa.keyboard"
+
+    /** F8.63 (K-03): la build di prova della tastiera, firmata con `pampa.jks`: solo con un PampAI di sviluppo. */
+    const val KeyboardDevPackage = "dev.pampa.keyboard.debug"
+
+    /**
+     * F10.13: l'elenco dell'ospite di sviluppo (la PampAI di prova della galleria). F8.63: anche la build di prova della
+     * tastiera, con la stessa impronta.
+     */
+    val DEV_SIGNERS: Map<String, Set<String>> = mapOf(
+      ArchiveDevPackage to setOf(PampaCertSha256),
+      KeyboardDevPackage to setOf(PampaCertSha256),
+    )
 
     /** Una domanda libera. */
     const val ScopeAnswer = "answer"
@@ -74,6 +97,18 @@ class AiAssistPolicy(
     /** L'app puo' mandare la pagina (serve anche il sì dell'utente). */
     const val ScopePage = "page"
 
+    /** F8.63 (K-02): tradurre un testo (`translate`, protocollo 5). */
+    const val ScopeTranslate = "translate"
+
+    /**
+     * F8.63 (K-03): la dettatura (`dictate`). **Riservato a K-01**: oggi il compito non esiste, e un PampAI che non lo
+     * conosce risponde `needs_update`. Sta gia' nella voce della tastiera, cosi' K-01 non cambia la tabella.
+     */
+    const val ScopeDictate = "dictate"
+
+    /** F8.63 (K-05): aprire chat di **testo** senza file (protocollo 5, `history = full`). */
+    const val ScopeChat = "chat"
+
     /**
      * Gli ambiti delle domande di testo (F9.1). F9.13: [ScopeFile] **non** ci sta di serie, si concede app per app
      * (oggi solo Pampa Archive).
@@ -85,6 +120,7 @@ class AiAssistPolicy(
       AiAssistTask.KindAnswer -> ScopeAnswer
       AiAssistTask.KindRewrite -> ScopeRewrite
       AiAssistTask.KindSummarize -> ScopeSummarize
+      AiAssistTask.KindTranslate -> ScopeTranslate
       else -> null
     }
 
@@ -104,6 +140,8 @@ class AiAssistPolicy(
       // F10.13 (E-01 del piano dell'archivio): risponde e manda il file aperto, senza strumenti ne' pagina. La `.debug`
       // vale solo con un ospite di sviluppo, come le altre.
       Entry("dev.pampa.archive", "Pampa Archive", setOf(ScopeAnswer, ScopeFile)),
+      // F8.63 (K-03 della tastiera): domande, scrittura, traduzione, dettatura (K-01) e chat di testo, sempre col 5.
+      Entry(KeyboardPackage, "Fluid Keyboard", setOf(ScopeAnswer, ScopeRewrite, ScopeTranslate, ScopeDictate, ScopeChat), requiresHistory = true),
     ).associateBy { it.packageName }
   }
 }

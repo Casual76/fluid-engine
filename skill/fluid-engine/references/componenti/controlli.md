@@ -729,7 +729,8 @@ metterlo in un `LazyColumn` dentro la barra.
 
 ## FluidSegmentedControl
 
-**Cos'è.** Il segmentato: una pista da 32 dp, una **goccia** di vetro che indica la scelta e un'etichetta nitida per voce.
+**Cos'è.** Il segmentato: una pista da 32 dp, le voci stampate sopra e una **goccia** di vetro che indica la scelta. Mentre
+la si tiene, la goccia è una lente: la voce che le sta sotto si vede *attraverso il vetro*, in accento.
 
 **Firma essenziale.**
 
@@ -758,10 +759,23 @@ FluidSegmentedControl(
 
 **Comportamento.**
 
-- **Le etichette stanno sopra il vetro** (F8.42). La goccia è piena a riposo (bianca sul chiaro, grigia sullo scuro).
-  Sotto il dito cresce e rifrange il pozzetto. Il testo sopra la goccia prende la tinta d'accento mentre si apre la lente,
-  poi torna all'inchiostro di riposo al rilascio. Ogni voce si disegna una volta, nella fila che riceve il tocco,
-  il fuoco della tastiera e la lettura di TalkBack. Col tasto Tab ci si ferma una volta per voce (`R6c4SegmentedFocusTest`).
+- **Le voci e la lente** (4.0, F8.59: il comportamento della R14, con la voce sola di F8.42). La goccia è piena a riposo
+  (bianca sul chiaro, grigia sullo scuro) e porta la voce scelta. Sotto il dito diventa lente e rifrange due copie
+  invisibili: il pozzetto e le voci tinte d'accento. Ogni voce che la goccia attraversa si vede quindi nella lente, in
+  accento e piegata al bordo, e torna com'era quando la lente se ne va: la voce accesa è sempre quella sotto il vetro, non
+  quella che il dito ha toccato. Le voci che si vedono sono **una fila sola**, sopra la goccia, con il tocco, il fuoco della
+  tastiera e la lettura di TalkBack: dentro la sagoma della goccia sfumano quanto la faccia e lasciano il posto alla copia
+  che la lente vede, nello stesso punto e della stessa misura, quindi una voce non si vede mai doppia
+  (`F8p59SegmentedLensFramesTest`, `F8p42SegmentedPressFramesTest`). Col tasto Tab ci si ferma una volta per voce
+  (`R6c4SegmentedFocusTest`).
+  - F8.42 (R15) aveva tolto le voci dalla lente: la lente leggeva solo il pozzetto, e la tinta d'accento andava alla voce
+    scelta, cioè a quella toccata dal dito. Sulla R16 Alessio: «i tasti sotto non reagiscono più al vetro, e il cambio non
+    è più in base a dove si trova il vetro ma soltanto al dito».
+  - Fino alla R14 la voce scelta era ridisegnata sopra la faccia, cresceva con la goccia e sfumava mentre la lente mostrava
+    l'altra: appena toccata, la voce si sdoppiava per qualche fotogramma (R13). Ora la voce sopra la goccia non cresce, e
+    dentro la goccia è la stessa fila delle altre voci.
+  - L'accento nella lente è quello visto attraverso il vetro della goccia, che lo scurisce appena: in Robolectric, a
+    pressione piena, 8–9 livelli RGB dal colore del tema in chiaro e 26 in scuro.
 - **La pista**: una lastra statica (`GlassRole.Content`, il materiale di un gruppo di lista) dove c'è qualcosa da
   attraversare, altrimenti un pozzetto piatto; il velo `onSurface` al 7% sta sempre, perché la goccia bianca su una lastra
   chiara ha bisogno di una pista più scura per staccarsi. Altezza 32 dp, margine interno 2 dp.
@@ -775,7 +789,9 @@ FluidSegmentedControl(
 - **Gesti**: un tocco su un segmento lo sceglie (`focusShape` capsula). Un dito sulla goccia la trascina; un
   dito che scende su un segmento **non scelto** e scivola di lato (superato lo slop orizzontale) si prende la goccia, che gli
   viene sotto, lo segue e **al rilascio sceglie dove si trova** («come iOS»); fermo è il tocco; in verticale è della pagina.
-  Dal momento in cui la goccia prende il dito il segmento sotto non si preme più e non clicca.
+  Dal momento in cui la goccia prende il dito il segmento sotto non si preme più e non clicca. Al rilascio vince sempre il
+  segmento su cui sta la goccia, quello che in quell'istante si vede acceso nella lente, come la pillola della tab bar e
+  il segmentato di vetro di iOS 26.
 - **Un dito che scende sul segmentato è del segmentato** (3.0.1): il contatto è sempre consumato, anche sulla goccia, e sulla
   goccia i cambi appena va di lato (mezzo slop). Serviva perché il back «ovunque» della pagina decide dopo i figli,
   guardando se uno ha consumato, e un trascinamento orizzontale partito sul segmento scelto portava via la pagina.
@@ -798,7 +814,8 @@ FluidSegmentedControl(
   - **Sopra un palco acceso, in scuro, il solo inchiostro non basta**: sul gradiente di «Tutto in vetro» il bianco sulla
     lastra arancio fa 2,6–3,3:1 (in chiaro 7,5–8,7:1). Per salire servirebbe una pista più scura sopra i
     fondi accesi: è una domanda aperta (rapporto di R5 · C6).
-  - La posizione della voce resta ferma anche mentre la goccia cresce. Il peso segue il segmento più vicino alla goccia.
+  - La posizione della voce resta ferma anche mentre la goccia cresce. Il peso segue il segmento più vicino alla goccia,
+    nella fila che si vede e nella copia che legge la lente.
 - **Le voci lunghe** (4.0, R5; w4 opus 1). La voce sta su una riga e non va mai a capo: prima si rimpicciolisce un poco,
   a mezzi punti fino a 11 sp (`SegmentLabelMinFontSize`, come l'etichetta sotto l'icona di `FluidButton`), poi finisce coi
   puntini. Fino alla 4.0 andava a capo dentro una pista alta 32 dp e la riga in più spariva con la parola, senza puntini:
@@ -806,14 +823,19 @@ FluidSegmentedControl(
 
 **Trappole.**
 
-- Con `content`, la voce mostra il disegno fornito dall'app e `label` dà il nome a TalkBack.
+- **`content` è composto due volte** (la fila che si vede e la copia d'accento che la lente legge): deve essere
+  un'immagine di un segmento e non il posto dove far partire un lavoro. Con `content` la `label` diventa il
+  `contentDescription`: serve ancora.
 - **Poche voci corte** (la regola in [regole.md](../regole.md), «Un segmentato tiene poche voci corte»). I segmenti sono
   pesi uguali (`weight(1f)`), l'etichetta è una riga `bodySmall` (13 sp) con 6 dp di padding. A 360 dp, sulla pagina, la
   parola ha 146 dp con due voci, 93 con tre, 67 con quattro, 51 con cinque (in una card 16 dp in meno per lato): con
   quattro voci circa otto lettere, perché devono stare intere anche col testo al 130%. Al più quattro voci, cinque solo
   per sigle o numeri. Una voce che non entra scende fino a 11 sp e poi prende i puntini: è una rete, non un modo di
   scrivere le voci.
-- La goccia registra una copia del pozzetto senza etichette (`rememberGlassBackdrop(blurRadius = 0.dp)`).
+- Costa: per un controllo di 32 dp due registrazioni (`rememberGlassBackdrop(blurRadius = 0.dp)` × 2, il pozzetto e le
+  voci d'accento) più la lastra, e una fila di voci composta in più. Mentre la goccia è premuta la fila delle voci si
+  ridisegna a ogni fotogramma (due passate, quella dentro la goccia in un layer); a riposo niente. È il prezzo scelto per
+  la lente; vale per un segmentato per schermata, non per uno per riga di lista.
 - `options.indexOf(selected)`: due opzioni uguali per `equals` sono lo stesso segmento.
 - Fu un difetto (corretto in 3.0): da destra a sinistra la goccia si traslava nel verso sbagliato
   e il trascinamento andava al contrario. Oggi lo dicono `segmentedDropTranslation` e `segmentedDragDelta`.
@@ -821,7 +843,7 @@ FluidSegmentedControl(
   un segmentato in una `FluidCard` opaca più in basso nella pagina, come i due del Touch Lab, mostrava solo la goccia con
   la voce scelta: pista e voci non scelte non si disegnavano (1,00:1, anche sulla strada di Android 12). La goccia leggeva
   la pista vera, che così diventava un layer a parte disegnato in due posti (sulla pagina e nella cattura della goccia).
-  Ora la goccia legge una copia invisibile del pozzetto.
+  Ora la goccia legge copie invisibili (il pozzetto e le voci d'accento), e la pista è un nodo qualunque.
 
 **Non usarlo quando.** Le voci non stanno intere a 360 dp col testo al 130%, o sono più di quattro: una scelta che
 cambia la vista della pagina va nel menu di un tasto della barra (`FluidBarAction` con `actions`), una preferenza in
@@ -830,7 +852,9 @@ righe con la spunta (`FluidChoiceRow`), contenuti da sfogliare in `FluidSegmente
 
 **Versione.** Goccia e pista di vetro: 3.0 (fase 9); dito scivolato da un altro segmento: 3.0; contatto sempre consumato: 3.0.1;
 da destra a sinistra corretto: 3.0; voci non scelte leggibili sopra uno sfondo vivo: 4.0 (F8.28); voci non scelte
-nell'inchiostro pieno ovunque, voci lunghe rimpicciolite e coi puntini invece che tagliate: 4.0 (R5 · C6).
+nell'inchiostro pieno ovunque, voci lunghe rimpicciolite e coi puntini invece che tagliate: 4.0 (R5 · C6); una voce sola
+mentre la goccia si apre: 4.0 (F8.42); la lente che torna a leggere le voci, e al rilascio la voce sotto la lente: 4.0
+(F8.59).
 
 ---
 

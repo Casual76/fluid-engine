@@ -51,12 +51,51 @@ data class FluidPdfStrings(
   val date: (Long) -> String = { millis ->
     DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, Locale.getDefault()).format(Date(millis))
   },
+  /**
+   * F8.49 (E-34) · Il nome del tipo, sotto il nome del file nel pannello info. La famiglia lo legge quando si registra:
+   * si cambia [current] all'avvio, prima di aprire il primo file.
+   */
+  val documentType: String = "Documento PDF",
 ) {
   companion object {
     /** Le parole in uso. Un'app che traduce le cambia all'avvio. */
     @Volatile
     @JvmStatic
     var current: FluidPdfStrings = FluidPdfStrings()
+
+    /** F8.49 (E-34) · Le stesse parole in inglese: `FluidPdfStrings.current = FluidPdfStrings.english()` all'avvio. */
+    fun english(): FluidPdfStrings = FluidPdfStrings(
+      cannotOpen = "Couldn’t open it.",
+      cannotRead = "Couldn’t read the file.",
+      needsCopy = "On this phone the PDF can only be opened from a copy, and copies are turned off for this file.",
+      tooLargeToCopy = "The PDF is too large to open from a copy.",
+      notResponding = "The file isn’t responding. Try again shortly.",
+      tooSlow = "The file is arriving too slowly. Try again shortly.",
+      pages = "Pages",
+      version = "Version",
+      versionValue = { "PDF $it" },
+      sectionDocument = "Document",
+      title = "Title",
+      author = "Author",
+      subject = "Subject",
+      keywords = "Keywords",
+      creator = "Created with",
+      producer = "Produced by",
+      created = "Created",
+      modified = "Modified",
+      sectionSecurity = "Security",
+      encryption = "Encryption",
+      encryptedWithPassword = "Yes, with a password",
+      encryptedOpen = "Yes, opens without a password",
+      notEncrypted = "No",
+      locked = "Password protected",
+      // La data nella lingua del telefono se è inglese (con il suo ordine, per esempio en-GB), altrimenti in inglese.
+      date = { millis ->
+        val locale = Locale.getDefault().takeIf { it.language == "en" } ?: Locale.ENGLISH
+        DateFormat.getDateTimeInstance(DateFormat.LONG, DateFormat.SHORT, locale).format(Date(millis))
+      },
+      documentType = "PDF Document",
+    )
   }
 }
 

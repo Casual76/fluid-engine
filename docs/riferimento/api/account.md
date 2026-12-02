@@ -223,6 +223,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class FallbackShown(val at: Long, val seqs: List<Long>, val sound: Boolean)` — Una notifica della riserva dello Store (§ 5.2): sempre e solo «Nuovo messaggio», col suono o in silenzio.
 - `interface ChatScene` — **I comandi di scena** (M-47, punto 6): come si provoca ogni caso del piano di prova (§ 8.2) e come si guarda cosa ha fatto lo Store. Il corredo del contratto parla solo con la facciata e con questa scena: il motore finto la fa tutta dal passo 1; il gestore vero (M-20) la fa sopra lo Store di prova, capacità per capacità.
   - `fun signIn(account: String = "acc-ada", name: String = "Ada")` — Entra un account nello Store, con la sua persona.
+  - `fun appearance(global: Map<String, String>, override: Map<String, String>? = null, follow: Boolean = true)` — Imposta l'aspetto comune e l'eccezione dell'app con le chiavi del contratto dell'account.
   - `fun grant()` — L'utente dice sì alla Chat (la pagina `chat.request`): `g` nuovo.
   - `fun deny()` — L'utente dice no.
   - `fun revoke()` — Il sì viene tolto dalla pagina dell'account nello Store.
@@ -514,7 +515,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `object PampaAccount` — L'Account Pampa visto da un'app (`b\architettura.md` § 9.4). Tutto passa da Pampa Store sul telefono: **mai la rete** (R9). Senza Store, o con uno Store firmato da altri, lo stato è [AccountState.NoStore] e l'app va avanti come oggi (R1); la riga «Account Pampa» di `engine-account-ui` lo dice da sé.
   - `fun configure(config: AccountClientConfig)` — La configurazione, prima del primo uso: i pacchetti dello Store (R8: chi ricompila mette i suoi).
   - `fun client(context: Context): PampaAccountClient` — Il cliente di questo processo; alla prima chiamata rimette la copia locale e rilegge dallo Store.
-  - `fun state(context: Context): StateFlow<AccountState>` — Lo stato dell'account; si aggiorna da sé agli avvisi dello Store. Chiama [refresh] quando l'app torna in primo piano.
+  - `fun state(context: Context): StateFlow<AccountState>` — Lo stato dell'account segue gli avvisi e i cambi d'installazione dello Store. Chiama [refresh] quando l'app torna in primo piano.
   - `suspend fun refresh(context: Context): AccountState` — Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store).
   - `suspend fun token(context: Context, audience: String, scopes: Set<String>): TokenResult`
   - `suspend fun google(context: Context, service: String): GoogleTokenResult`
@@ -563,10 +564,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val placesFlow: Flow<PlacesResult>` — F10.8 · I luoghi, riletti a ogni avviso dello Store che li può cambiare (un permesso dato o tolto, un luogo nuovo).
   - `val store: StoreHost? get()` — Lo Store trovato all'ultima lettura, per aprirlo ([storeIntent]).
   - `suspend fun restoreCache()` — Rimette la copia locale (all'avvio, prima che lo Store risponda).
-  - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, quando l'app torna in primo piano, e a ogni avviso `CHANGED`.
+  - `suspend fun refresh(): AccountState` — Rilegge tutto dallo Store: lo trova, controlla la firma, negozia, legge stato e aspetto. Lo chiama [PampaAccount] all'avvio, ai cambi del pacchetto dello Store, al ritorno in primo piano e a ogni avviso `CHANGED`.
   - `suspend fun onChanged(what: List<String>)` — Un avviso `CHANGED` dello Store: non ci si fida del contenuto, si rilegge. `wiped` si conferma con lo Store: è la rilettura ([refresh]) a guardare se lo Store dice «uscita da remoto, nessuno dentro» (R2).
   - `val storeCapabilities: Set<String> get()` — Le capacità che lo Store ha annunciato all'ultima lettura.
-  - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia.
+  - `fun onWiped(handler: suspend () -> Unit)` — Un lavoro da fare quando lo Store conferma l'uscita da remoto, come cancellare le copie di `engine-sync`. Durante il lavoro, usa questo client dallo stesso contesto di coroutine. L'attesa di una chiamata a questo client partita da uno scope indipendente bloccherebbe la pulizia. Se la prima lettura ha già trovato un'uscita, la prima registrazione fa partire una rilettura in sottofondo per confermarla e gestirla.
   - `suspend fun token(audience: String, scopes: Set<String>): TokenResult` — Un token per il servizio di quest'app (`audience`) con gli ambiti dati. Sta solo in memoria.
   - `suspend fun appKey(purpose: KeyPurpose): AppKeyResult` — Le chiavi di quest'app per [purpose], una per epoca (per `engine-sync` e per il backup). Mai di un'altra app.
   - `suspend fun places(): PlacesResult` — I luoghi comuni, se l'utente ha dato il permesso a quest'app. Funziona anche senza account.

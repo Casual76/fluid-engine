@@ -209,9 +209,12 @@ internal fun DataLoading(label: String, padding: PaddingValues) {
 /** Un'occorrenza di «Trova» nel testo sorgente. */
 internal class DataMatch(val line: Int, val start: Int, val end: Int)
 
-/** «Trova» per [DataSourceView]: la parola, le occorrenze, la corrente. Le occorrenze le calcola la vista. */
+/**
+ * «Trova» per [DataSourceView]: la parola, le occorrenze, la corrente. Le occorrenze le calcola la vista. [label] è la
+ * parola del tasto (F8.49, `FluidDataStrings.find`: prima restava quella di serie del telaio).
+ */
 @Stable
-internal class DataTextFind : FluidViewerFind {
+internal class DataTextFind(override val label: String = "Trova") : FluidViewerFind {
   private var queryState by mutableStateOf("")
   var matches by mutableStateOf<List<DataMatch>>(emptyList())
   var current by mutableIntStateOf(0)
@@ -260,6 +263,7 @@ internal fun DataSourceView(
   document: FluidTextDocument,
   padding: PaddingValues,
   find: DataTextFind?,
+  words: DataWords,
   mark: Int? = null,
   jump: Int? = null,
 ) {
@@ -325,7 +329,7 @@ internal fun DataSourceView(
     }
     if (document.truncated) item(key = "truncated") {
       Text(
-        "Il file continua oltre ${DataText.size(document.bytesRead)}: mostrato l'inizio",
+        words.strings.page.truncatedSource(words.size(document.bytesRead)),
         Modifier.fillMaxWidth().padding(vertical = 12.dp), style = MaterialTheme.typography.bodySmall,
         color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
       )
@@ -400,9 +404,9 @@ internal fun DataField(label: String, value: String, modifier: Modifier = Modifi
 
 /** Il titolo di una sezione di una pagina a schede. */
 @Composable
-internal fun DataSectionTitle(text: String, modifier: Modifier = Modifier) {
+internal fun DataSectionTitle(text: String, modifier: Modifier = Modifier, locale: Locale = Locale.ITALIAN) {
   Text(
-    text.uppercase(Locale.ITALIAN), modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp).semantics { heading() },
+    text.uppercase(locale), modifier.padding(start = 16.dp, top = 8.dp, bottom = 6.dp).semantics { heading() },
     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurfaceVariant,
   )
 }

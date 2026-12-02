@@ -104,9 +104,10 @@ capacità per capacità.
 
 | comando | cosa provoca | capacità |
 |---|---|---|
+| `appearance(global, override, follow)` | aspetto comune ed eccezione dell'app, con le chiavi del contratto dell'account | `appearance` |
 | `signIn(account, name)`, `signOut()`, `switchAccount(account, name)` | un account dentro, l'uscita volontaria, un altro account | `chat` |
 | `grant()`, `deny()`, `revoke()` | il sì, il no, il sì tolto dalla pagina dell'account (ogni cambio: `g` nuovo) | `chat` |
-| `remoteWipe()` | l'uscita da remoto: un ordine di cancellazione durevole, poi fuori | `chat` |
+| `remoteWipe()` | l'uscita da remoto: un ordine di cancellazione durevole per la Chat e l'ora di uscita nello stato dell'account | `chat` |
 | `newPersona()`, `reinstallMail()` | «Ricomincia» (id nuovi), Mail reinstallata (il sì va ridato) | `chat` |
 | `locked(on)`, `notAllowed(on)` | telefono mai sbloccato (`locked`), pacchetto senza capacità (`not_allowed`) | `chat` |
 | `addContact(name)`, `cidOf(pid)`, `addGroup(name, members, holderIsMe)` | la rubrica; un gruppo (provvisorio) | `chat` |

@@ -50,6 +50,9 @@ value class FluidFileLayout private constructor(private val id: Int) {
  *   restano), e [retry] riprova dal punto in cui si era fermata.
  * - **Incompleta** ([unread], F8.43, E-24): quanti elementi la sorgente non è riuscita a leggere, sommati su tutte le
  *   pagine arrivate, e il perché.
+ * - **Ripartita da capo** (F8.56, E-40): una pagina con [FluidFilePage.restarted] apre una lettura nuova della sorgente:
+ *   il conto dei non letti riparte da zero e i segni già usati tornano validi; le righe arrivate restano. Più di
+ *   [MaxRestarts] pagine ripartite di fila sono un errore ([failure]), con «Riprova».
  * - **La pagina dopo** (F8.43, E-21): chi la chiede da un effetto lo lega a [pagesRead], che cresce a ogni pagina
  *   arrivata, anche a una fatta solo di elementi già visti; [loadedCount] in quel caso non cambia. Lo fa da sé
  *   [FluidFileLoadMoreRow].
@@ -78,7 +81,8 @@ class FluidFileFolderState internal constructor(
 
   /**
    * Gli elementi che la sorgente non è riuscita a leggere in questa lettura della cartella, sommati pagina per pagina
-   * ([FluidFilePage.unread]); null se non ne manca nessuno. Si azzera rileggendo da capo ([refresh]).
+   * ([FluidFilePage.unread]); null se non ne manca nessuno. Si azzera rileggendo da capo ([refresh]) e quando è la
+   * sorgente a ripartire da capo ([FluidFilePage.restarted], F8.56).
    */
   var unread: FluidFileUnread? by mutableStateOf(null)
     private set
@@ -102,6 +106,8 @@ class FluidFileFolderState internal constructor(
   private var job: Job? = null
   private var generation = 0
   private var wantsAll = needsAll()
+  /** Le pagine ripartite da capo ([FluidFilePage.restarted]) arrivate di fila. */
+  private var restartsInRow = 0
 
   /** Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. */
   val items: List<FluidFileItem> by derivedStateOf {
@@ -131,16 +137,27 @@ class FluidFileFolderState internal constructor(
         val page = source.list(FluidFileQuery(folder, sort, next, FluidFileQuery.DefaultLimit,
           query.takeIf { source.searches && it.isNotBlank() }))
         if (token != generation) return@launch
+        // E-40: pagine ripartite da capo una dopo l'altra, senza mai una pagina in avanti: la sorgente non finirebbe. Si
+        // ferma come per un segno ripetuto, con «Riprova».
+        restartsInRow = if (page.restarted) restartsInRow + 1 else 0
+        if (restartsInRow > MaxRestarts) throw IOException("La sorgente riparte da capo senza andare avanti")
         val following = page.next
-        if (following != null && (following == next || following in consumedCursors))
-          throw IOException("La sorgente ha ripetuto il cursore della cartella")
-        next?.let { consumedCursors.add(it) }
+        if (page.restarted) {
+          // E-40: una lettura nuova ha i suoi segni: quelli di prima, anche quello appena chiesto, possono tornare.
+          consumedCursors.clear()
+        } else {
+          if (following != null && (following == next || following in consumedCursors))
+            throw IOException("La sorgente ha ripetuto il cursore della cartella")
+          next?.let { consumedCursors.add(it) }
+        }
         // R3: un id gia' arrivato in questa lettura non entra due volte (una sorgente col segno a spostamento, o che
         // cambia mentre si scorre). Due chiavi uguali farebbero cadere la lista pigra; come il feed di engine-media.
         loaded = loaded + page.items.filter { seen.add(it.id) }
         next = page.next
         complete = page.next == null
-        // E-24: i conti si sommano, il motivo resta quello della prima pagina che ne ha uno.
+        // E-24: i conti si sommano, il motivo resta quello della prima pagina che ne ha uno. E-40: una lettura ripartita
+        // conta da capo, i non letti di prima li ritrova lei.
+        if (page.restarted) unread = null
         page.unread?.let { unread = unread?.plus(it) ?: it }
         pagesRead++
       } catch (cancelled: CancellationException) {
@@ -157,6 +174,7 @@ class FluidFileFolderState internal constructor(
   /** Riprova dopo un errore, dal punto in cui ci si era fermati. */
   fun retry() {
     failure = null
+    restartsInRow = 0
     loadMore()
   }
 
@@ -172,6 +190,7 @@ class FluidFileFolderState internal constructor(
     loaded = emptyList()
     seen.clear()
     consumedCursors.clear()
+    restartsInRow = 0
     // R2: tutta la cartella solo se c'è una ricerca da fare in memoria; dopo una ricerca si torna alle pagine.
     wantsAll = needsAll()
     loadMore()
@@ -212,8 +231,14 @@ class FluidFileFolderState internal constructor(
     if (index >= items.size - PrefetchDistance) loadMore()
   }
 
-  private companion object {
+  companion object {
     /** A quanti elementi dalla fine si chiede la pagina dopo: 40, a occhio (25 novembre 2026). */
-    const val PrefetchDistance = 40
+    private const val PrefetchDistance = 40
+
+    /**
+     * Quante pagine ripartite da capo ([FluidFilePage.restarted]) si accettano di fila, senza una pagina in avanti, prima
+     * di fermarsi con «Riprova»: 8, a occhio (1 dicembre 2026).
+     */
+    const val MaxRestarts: Int = 8
   }
 }

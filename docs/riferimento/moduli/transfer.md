@@ -133,7 +133,10 @@ class App : Application(), FluidTransferHost {
 - Alla fine del giro l'esito resta (`fluidTransferOutcome`): «Pampa Notes 2.4 scaricato», «3 trasferimenti completati», o
   «… non riuscito»; in silenzio se non è finito niente (chi aspetta o è in pausa lo dice la pagina). Conta solo chi è finito
   in quel giro.
-- **Anche per la coda di un'app** (F8.36, E-14 di Pampa Archive): `toLiveUpdate` e `fluidTransferOutcome` sono pure e
+- **Anche per la coda di un’app**. Da F8.46, `toLiveUpdate`, `fluidTransferOutcome` e `TransferNotificationPhrases`
+  si importano da `dev.antigravity.fluidengine.foundation.transfer.live`. Lì ci sono già il modello dei trasferimenti e quello
+  delle attività vive. Le funzioni preparano i dati e l’app decide quando pubblicarli. I nomi di `engine-transfer` restano
+  disponibili come alias deprecati. Dalla F8.36, le funzioni
   parlano anche delle operazioni sui file. Il nome dell'operazione va davanti ai numeri («Estrazione · 3 di 12 file · 50,4
   MB di 120 MB · ancora 17 s»), l'esito la nomina («Estrazione completata: Vacanze.zip», non più «Vacanze.zip
   scaricato»), un'attesa dice la frase dell'app (`waitingPhrase`, «Non sei a casa»), un conflitto si mostra anche da solo

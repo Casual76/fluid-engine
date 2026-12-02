@@ -9,21 +9,20 @@ import dev.antigravity.fluidengine.viewer.FluidTextDocument
  */
 internal object DataTreeText {
   private const val MaxChars = 4 * 1024 * 1024
-  private const val Cut = "… (testo tagliato)"
-  private const val JsonCut = "\"$Cut\""
-  private const val XmlCut = "<!-- $Cut -->"
 
-  fun render(node: DataNode): String = Preview().render(node)
+  fun render(node: DataNode, words: DataWords = DataWords.Italian): String = Preview(words.strings.page).render(node)
 
-  fun document(tree: DataTree, name: String): FluidTextDocument? {
+  fun document(tree: DataTree, name: String, words: DataWords = DataWords.Italian): FluidTextDocument? {
     val root = tree.root ?: return null
-    val bytes = render(root).toByteArray(Charsets.UTF_8)
+    val bytes = render(root, words).toByteArray(Charsets.UTF_8)
     return FluidTextDecoder.decode(bytes, fileName = "$name.json", mimeType = "application/json")
   }
 
   private class TextLimit : RuntimeException(null, null, false, false)
 
-  private class Preview {
+  private class Preview(private val words: FluidDataPageStrings) {
+    private val jsonCut = "\"${words.cutText}\""
+    private val xmlCut = "<!-- ${words.cutText} -->"
     private val out = StringBuilder()
     private var limit = MaxChars
     private var truncated = false
@@ -33,7 +32,7 @@ internal object DataTreeText {
         write(node, 0, key = false)
       } catch (_: TextLimit) {
         // Il nodo di radice da solo non entra, per esempio un valore scalare o un tag con attributi enormi.
-        return if (node.kind == DataKind.Element) "<anteprima>$XmlCut</anteprima>" else JsonCut
+        return if (node.kind == DataKind.Element) "<${words.previewElement}>$xmlCut</${words.previewElement}>" else jsonCut
       }
       return out.toString()
     }
@@ -85,7 +84,7 @@ internal object DataTreeText {
           append(if (objectKeys) '{' else '[')
           val children = node.children.orEmpty()
           if (children.isEmpty()) append(close)
-          else writeChildren(children, depth, objectKeys, ",", "\n$pad$close", if (objectKeys) "$JsonCut: true" else JsonCut)
+          else writeChildren(children, depth, objectKeys, ",", "\n$pad$close", if (objectKeys) "$jsonCut: true" else jsonCut)
         }
         DataKind.Element -> {
           val name = node.name.orEmpty()
@@ -114,7 +113,7 @@ internal object DataTreeText {
             firstChild == children.size -> append("/>")
             else -> {
               append('>')
-              writeChildren(children.subList(firstChild, children.size), depth, false, "", "\n$pad</$name>", XmlCut)
+              writeChildren(children.subList(firstChild, children.size), depth, false, "", "\n$pad</$name>", xmlCut)
             }
           }
         }

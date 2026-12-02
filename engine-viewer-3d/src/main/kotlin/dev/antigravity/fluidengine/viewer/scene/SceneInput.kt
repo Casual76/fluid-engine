@@ -21,6 +21,10 @@ internal fun sceneCorrupt(message: String): Nothing = throw FluidViewerException
 internal fun sceneUnsupported(message: String): Nothing = throw FluidViewerException(FluidViewerFailure.Unsupported, message)
 internal fun sceneLimit(message: String): Nothing = throw FluidViewerException(FluidViewerFailure.TooLarge, message)
 
+/** F8.52 · Le frasi degli errori in uso. */
+internal val sceneErrors: FluidSceneErrorStrings
+  get() = FluidSceneStrings.current.errors
+
 internal suspend fun InputStream.readSceneBytes(limit: Int): ByteArray {
   val buffer = ByteArray(32 * 1024)
   val out = ByteArrayOutputStream()
@@ -28,7 +32,7 @@ internal suspend fun InputStream.readSceneBytes(limit: Int): ByteArray {
     currentCoroutineContext().ensureActive()
     val n = read(buffer)
     if (n < 0) return out.toByteArray()
-    if (n > limit - out.size()) sceneLimit("Il modello e le sue risorse superano il limite di lettura")
+    if (n > limit - out.size()) sceneLimit(sceneErrors.modelTooLarge)
     out.write(buffer, 0, n)
   }
 }
@@ -38,15 +42,15 @@ internal fun String.extension(): String = substringAfterLast('.', "").lowercase(
 
 internal fun localResource(path: String, base: String = "", encoded: Boolean = false): String {
   val decoded = if (encoded) {
-    val uri = try { URI(path) } catch (_: java.net.URISyntaxException) { sceneUnsupported("Percorso della risorsa non valido") }
+    val uri = try { URI(path) } catch (_: java.net.URISyntaxException) { sceneUnsupported(sceneErrors.badResourcePath) }
     if (uri.isAbsolute || uri.rawAuthority != null || uri.rawQuery != null || uri.rawFragment != null)
-      sceneUnsupported("Il modello richiede una risorsa fuori dalla cartella")
-    uri.path ?: sceneUnsupported("Percorso della risorsa non valido")
+      sceneUnsupported(sceneErrors.resourceOutsideFolder)
+    uri.path ?: sceneUnsupported(sceneErrors.badResourcePath)
   } else path
   if (decoded.isBlank() || decoded.startsWith('/') || decoded.contains('\\') ||
     decoded.any { it <= '\u001f' || it == ':' } || decoded.split('/').any { it == ".." })
-    sceneUnsupported("Il modello richiede una risorsa fuori dalla cartella")
+    sceneUnsupported(sceneErrors.resourceOutsideFolder)
   val relative = decoded.split('/').filter { it.isNotBlank() && it != "." }.joinToString("/")
-  if (relative.isEmpty()) sceneUnsupported("Percorso della risorsa non valido")
+  if (relative.isEmpty()) sceneUnsupported(sceneErrors.badResourcePath)
   return if (base.isEmpty()) relative else "$base/$relative"
 }

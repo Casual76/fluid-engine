@@ -3,6 +3,9 @@ package dev.antigravity.fluidengine.account
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.PatternMatcher
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -12,6 +15,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -37,9 +41,12 @@ object PampaAccount {
   @Volatile private var config = AccountClientConfig()
   @Volatile private var client: PampaAccountClient? = null
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private var stopWatchingStore: (() -> Unit)? = null
 
   /** La configurazione, prima del primo uso: i pacchetti dello Store (R8: chi ricompila mette i suoi). */
-  fun configure(config: AccountClientConfig) {
+  fun configure(config: AccountClientConfig) = synchronized(this) {
+    stopWatchingStore?.invoke()
+    stopWatchingStore = null
     this.config = config
     client = null
   }
@@ -54,13 +61,19 @@ object PampaAccount {
       val dev = cfg.devBuild ?: StoreLocator.isDebuggable(app)
       val locator = StoreLocator(cfg, dev, StoreLocator.systemProbe(app))
       val created = PampaAccountClient(locator::locate, AccountTransport.system(app), DataStoreAccountCache.of(app))
+      val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+      val receiver = watchStore(app, locator.candidates(), clientScope, created)
+      stopWatchingStore = {
+        app.unregisterReceiver(receiver)
+        clientScope.cancel()
+      }
       client = created
-      scope.launch {
+      clientScope.launch {
         created.restoreCache()
         created.refresh()
       }
       // F10.8 · L'icona segue la famiglia d'icone comune, se l'app ha gli alias (critica C6). Senza Store resta com'è.
-      scope.launch {
+      clientScope.launch {
         val icons = PampaAppIcons.of(app)
         if (!icons.hasAliases) return@launch
         created.sharedLayer.collect { layer -> if (layer != null) icons.request(layer.iconSet) }
@@ -69,7 +82,40 @@ object PampaAccount {
     }
   }
 
-  /** Lo stato dell'account; si aggiorna da sé agli avvisi dello Store. Chiama [refresh] quando l'app torna in primo piano. */
+  private fun watchStore(
+    app: Context,
+    candidates: List<String>,
+    clientScope: CoroutineScope,
+    client: PampaAccountClient,
+  ): BroadcastReceiver {
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_PACKAGE_ADDED)
+      addAction(Intent.ACTION_PACKAGE_REMOVED)
+      addAction(Intent.ACTION_PACKAGE_REPLACED)
+      addDataScheme("package")
+      for (pkg in candidates) addDataSchemeSpecificPart(pkg, PatternMatcher.PATTERN_LITERAL)
+    }
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        // Durante un aggiornamento arrivano anche REMOVED e ADDED. Si aspetta REPLACED.
+        if (intent.action != Intent.ACTION_PACKAGE_REPLACED && intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)) return
+        val delivery = goAsync()
+        clientScope.launch { client.refresh() }.invokeOnCompletion { delivery?.finish() }
+      }
+    }
+    if (Build.VERSION.SDK_INT >= 33) {
+      app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+      // Prima di Android 13 queste tre azioni sono comunque riservate al sistema.
+      app.registerReceiver(receiver, filter)
+    }
+    return receiver
+  }
+
+  /**
+   * Lo stato dell'account segue gli avvisi e i cambi d'installazione dello Store.
+   * Chiama [refresh] quando l'app torna in primo piano.
+   */
   fun state(context: Context): StateFlow<AccountState> = client(context).state
 
   /** Rilegge dallo Store (una chiamata locale, meno di un millisecondo di lavoro nello Store). */

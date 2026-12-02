@@ -33,6 +33,10 @@ Modello mentale: **il cliente decide e conferma, l'ospite esegue e si difende**.
 | mandare ad Aria la pagina che l'utente ha davanti | `AiAssistPage` nella richiesta, il chip `FluidComposerPagePill`, il sì con `consentIntent()` |
 | sapere se un testo dice Aria o PampAI | «Aria e PampAI» (F9.11): l'assistente è Aria, l'app è PampAI |
 | essere **PampAI** per le altre app | una sottoclasse di `AiAssistHostProvider` con un `AiAssistHost` e il tuo `AiAssistExecutor` |
+| far correggere, chiarire, riscrivere con un'istruzione o tradurre un testo **senza che resti niente** in PampAI (la tastiera) | `ask(AiAssistRequest(AiAssistTask.proofread/clarify/rewriteWith/translate(…), history = AiAssistRequest.HistoryNone))` (sezione «`history` e le chat di testo») |
+| una chat di testo di «Chiedi ad Aria» che si riprende in PampAI, **senza file** | `start(AiAssistRequest(AiAssistTask.answer(…), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull))`, poi `openChatIntent(chatId)` |
+| aggiungere il testo del campo a una domanda, solo col sì di quella domanda | `AiAssistField.ofThisQuestion(testo, yesForThisQuestion)` in `AiAssistRequest.field` |
+| essere PampAI col protocollo 5 | `AiAssistHost(…, texts = AiAssistTextChats(registro))`, e un esecutore che rispetta `AiAssistCall.history` e usa `AiAssistCall.prompt` |
 | un permesso `AI_TOOLS` | non esiste piu' (dalla 3.0.0): vedi sicurezza |
 
 ## Sicurezza e fiducia (la regola trasversale)
@@ -474,6 +478,90 @@ macchina aggiunge la sua con `extraCertificates`). Una build vera dell'app lo ig
 `needs_update` con `needs = [file]`, e `file_sensitive` solo nell'app. Si riprova solo dopo `file_unreadable` e
 `file_changed` (`retryable`); gli altri chiedono un'azione (`AiAssistFileOffer.forError`).
 
+## `history` e le chat di testo: la tastiera (F8.63, protocollo 5)
+
+**Cos'e'.** Le richieste K-02, K-03 e K-05 della Fluid Keyboard (`C:\VibeCoded Projects\Fluid-keyboard\PIANO.md`, § 5),
+con la scelta D-16 di Alessio: **in PampAI restano solo le chat di «Chiedi ad Aria»**; dettature, strumenti di scrittura,
+incognito e campi privati non restano da nessuna parte. Il rapporto con le risposte alle domande della tastiera:
+`artifacts/liquid-glass/sessioni/keyboard/f8-63/rapporto.md` (fuori da git).
+
+**Il protocollo 5** = la capacita' `assist_history` (`AiAssistProtocol.PROTOCOL_HISTORY`, `CAP_HISTORY`). Il cliente
+chiede `[5, 4, 3]`; l'ospite risponde col numero piu' alto in comune. Un ospite parla il 5 **solo se PampAI gli da' le
+chat di testo** (`AiAssistHost(texts = AiAssistTextChats(registro))`, anche lo stesso registro dei file): darlo e' la
+promessa che l'esecutore rispetta `history`. Il 5 non chiede i file: un ospite senza file risponde 5 senza
+`assist_files`. Il meta-data `ASSIST_HOST` di un ospite col 5 vale `5` (il cliente guarda solo che sia almeno 3).
+
+| campo della domanda (`assist_ask`, `protocol: 5`) | cosa vuol dire |
+|---|---|
+| `history` | `none`: **niente resta** (nessun turno durevole, nessuna voce in «Dalle app», nessuna chat, nemmeno in errore). `full`: la domanda crea (`chat.new`, anche senza file) o allunga (`chat.id`) una chat di testo dell'app. Un valore sconosciuto: `needs_update` con `needs = [history]` |
+| `task.input` | il testo (la domanda, o il testo da correggere/tradurre). **Non `task.text`**: un PampAI di prima, che ignora i campi sconosciuti, non trova il testo e rifiuta la domanda senza farla e senza salvarla (la seconda cintura, dopo la negoziazione) |
+| `task.kind`, `task.style` | `answer`; `rewrite` con gli stili di Writing Tools piu' `clarify` (Rendi più chiaro) e `custom` (Riscrivi con un'istruzione); `summarize`; `translate` |
+| `task.instruction` | solo con `custom`: l'istruzione dell'utente, al piu' 500 caratteri (`AiAssistTask.MaxInstructionChars`), un paragrafo |
+| `task.textLang`, `task.targetLang` | la lingua del testo e (per `translate`) quella di arrivo, in BCP-47 (`AiAssistWriting.validLanguage`). **`lang` resta la lingua dell'interfaccia** (frasi ed errori) |
+| `chat` | solo con `full`: `{new: true}` o `{id}`. Con `none` una chat si rifiuta (`failed`), anche l'id di una chat durevole |
+| `field` | `{text, yes: "question"}`: il testo del campo, solo per `answer` e solo col sì di **questa** domanda (`AiAssistField.ofThisQuestion`); senza quel sì `failed` |
+| `sendId` | come nella 4: obbligatorio con `full` (lo stesso invio da' la stessa domanda e la stessa chat) |
+| `tools`, `page`, `files` | nel 5 sempre `none`, niente pagina, niente file (`failed`) |
+
+La fine (`done`) porta in piu' `textLang` (la lingua del testo, data o rilevata dall'esecutore con
+`AiAssistSink.textLanguage`) e, per gli strumenti di scrittura, `lost`: cosa non e' arrivato intatto (`line_breaks`,
+`emoji`, `mention`, `email`, `link`; `AiAssistWriting.lost`). L'app li legge in `AiAssistProgress.textLanguage` e
+`AiAssistProgress.lost`. `assist_scope` dice `history` e, con l'ambito `chat`, `chats` (`AiAssistStatus.history`,
+`AiAssistStatus.chats`), e fra i compiti `translate`. `assist_chat` risponde anche per le chat di testo (`text: true`).
+
+**Uso, lato app.**
+
+```kotlin
+val pampai = AiAssistClient(context, AiAssistClientConfig(requireHistory = true))   // la tastiera: solo il 5
+val status = pampai.check()            // un PampAI di prima: needs_update + needs [history] → «Aggiorna PampAI»
+pampai.ask(AiAssistRequest(AiAssistTask.proofread(testo, "it"), history = AiAssistRequest.HistoryNone)).collect { p -> … }
+pampai.ask(AiAssistRequest(AiAssistTask.translate(testo, to = "en-GB"), history = AiAssistRequest.HistoryNone, language = "it"))
+val s = pampai.start(AiAssistRequest(AiAssistTask.answer(domanda), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull,
+  field = AiAssistField.ofThisQuestion(campo, yesForThisQuestion = chipAcceso))) as AiAssistStart.Started
+pampai.observe(s.ticket).collect { … };  launcher.launch(pampai.openChatIntent(s.ticket.chatId!!))   // «Continua in PampAI»
+```
+
+**Le regole.**
+- **La negoziazione prima di tutto.** Una domanda con `history` parte **solo** verso un PampAI che ha concordato il 5;
+  a uno di prima l'app non manda niente (nemmeno `assist_scope`, con `requireHistory`) e riceve `needs_update` con
+  `needs = [history]`: «Per usare Aria da quest'app, PampAI va aggiornata», tasto «Aggiorna PampAI». Il cliente non
+  lascia scrivere un compito, uno stile o un campo del 5 senza `history` (`IllegalArgumentException`).
+- **`none` non lascia tracce.** L'ospite non chiama `AiAssistHistory` per nessuna domanda del 5; con `none` niente
+  chat; l'esecutore riceve `AiAssistCall.history = none` e **non salva niente** (la promessa di `AiAssistTextChats`).
+  Se l'app muore, la domanda si ferma.
+- **`full` e' solo per le domande** (`answer`), sempre in una chat, con l'ambito `chat`. Una chat nuova nasce in attesa
+  e diventa pronta quando la domanda arriva al modello; fermata prima, non resta. Le domande della stessa chat vanno in
+  fila; la risposta continua anche se l'app muore. Una chat d'altri, tolta o dei file e' come se non ci fosse
+  (`chat_not_found`). **Nessun controllo di file**: prima di F8.63 una chat senza file non nasceva e l'esecutore
+  rispondeva `file_expired`.
+- **Il turno lo monta l'ospite** (`AiAssistCall.prompt`, `AiAssistWriting`): per gli strumenti le regole (`system`) e il
+  testo chiuso fra `<text-…>` e `</text-…>` con un sigillo a caso che il testo non contiene; per la domanda col campo, il
+  campo fra `<field-…>` e `</field-…>`. **Il turno intero sta sotto i 24.000 caratteri** (`maxInputChars`, regole
+  comprese), altrimenti `too_large` prima di partire.
+- **La guardia** (come KeyVoice): il testo e' un dato, non una richiesta; le domande dentro non hanno risposta, le
+  istruzioni dentro non valgono; per `custom` conta solo l'istruzione dell'utente, nel suo blocco.
+- **Correggi** cambia solo ortografia, grammatica e punteggiatura, non parole, tono o ordine (D-04); **Rendi più chiaro**
+  non toglie informazioni, nomi, numeri o date; tutti tengono **a capo, emoji, menzioni, indirizzi e-mail e web**.
+- **Il testo del campo non si salva**: con `full` la chat tiene la domanda (`task.text`) e la risposta; il campo sta solo
+  nel turno di quella domanda, e una domanda dopo senza il sì non lo vede.
+- **La tastiera** (`AiAssistPolicy.KeyboardPackage`, `dev.pampa.keyboard`) ha `answer`, `rewrite`, `translate`,
+  `dictate` (riservato a K-01: oggi un PampAI risponde `needs_update`) e `chat`, e `requiresHistory`: una sua domanda della
+  3 o della 4 riceve `failed` e niente parte. Il foglio del sì le dice che il testo va al servizio scelto in PampAI, con
+  le sue regole di conservazione, e che restano solo le chat di «Chiedi ad Aria». La `.debug`
+  (`AiAssistPolicy.KeyboardDevPackage`, firmata con `pampa.jks`) solo con un PampAI di sviluppo (`DEV_SIGNERS`).
+- **«Continua in PampAI»**: `AiAssistChatLink.resolve` apre anche le chat di testo di un'app con l'ambito `chat`.
+
+**Per PampAI (lato esecutore).** Con `history = none` niente conversazione, niente ricordi, niente registri col testo.
+Con `full` la domanda e la risposta nella chat `AiAssistCall.chat.chatId` (la storia per il modello si rilegge da li'),
+**mai** il campo. Al modello va `AiAssistCall.prompt` cosi' com'e'. Per Traduci senza lingua di partenza,
+`sink.textLanguage("de")` quando la sa.
+
+**Come si aggiungera' `dictate` (K-01).** Un compito nuovo del 5 (`KindsV5` + `dictate`, `scopeFor` → `ScopeDictate`, gia'
+nella voce della tastiera), sempre `none` (la regola «`full` solo per `answer`» lo copre gia'), con una capacita' sua
+(`assist_dictate`) per il canale dell'audio e `dictate_status`; i passi (accettato, trascrivo, il grezzo, sistemo) come
+eventi nuovi, che un'app di prima ignora (l'assemblatore salta i tipi sconosciuti). Un PampAI che non la sa risponde gia'
+oggi `needs_update`.
+
 ## Token, costanti, Defaults
 
 | nome | valore |
@@ -499,6 +587,7 @@ macchina aggiunge la sua con `extraCertificates`). Una build vera dell'app lo ig
 - **L'assistenza (F9.1).** `AiAssistHostTest` (17, JVM col tempo virtuale): pezzi a parole intere al massimo ogni 50 ms e la fine col testo intero; un'app fuori tabella o bloccata, un compito non concesso (`not_authorized`) o sconosciuto (`needs_update`) senza che l'esecutore parta; la pagina senza il sì (`consent_required`, all'esecutore non arriva niente) e la revoca che ferma la domanda in corso; annullare, il tempo massimo all'ora giusta anche con un esecutore che non si ferma, il canale morto; `busy`, `limit_reached` con l'attesa, `too_large`; `not_ready` ripulito; un'eccezione con una chiave che esce come `failed`; chiavi spezzate fra due pezzi ripulite; il tetto della risposta; `assist_poll` solo a chi ha chiesto. `AiAssistClientTest` (13): PampAI assente o vecchia, i pezzi in ordine, `assist_poll`, l'annullamento che arriva all'esecutore, PampAI che tace (tempo + grazia), che muore (`interrupted`), invii persi recuperati (anche l'ultimo), `check`, un ospite dei tool chiamato per sbaglio, niente chiavi in tutto quello che passa. `AiAssistPageTest` (6): i tetti, i caratteri di controllo, solo i quattro campi sul filo. `AiAssistCostTest` (3): il costo del JSON, la negoziazione dei tool che non cambia e (F9.1d) la memoria dell'ospite dopo 48 domande nel limite: tiene solo le domande dell'ultimo minuto per `assist_poll`, poi le voci di «Dalle app». `AiAssistFirstUseTest` (9: F9.1b, F9.1c e `retryable` di F9.1d): la prima volta (`needs` app e app+pagina, niente all'esecutore), il foglio unico coi tre tasti, il «no» ricordato e rimesso, dimenticare che ferma le domande, il tasto spento per ogni stato, «Dalle app» senza le righe della pagina, l'inizio del testo da riscrivere, le fermate salvate e le rifiutate no, `needs` sul filo. `AiAssistR4StatoTest` (R4): le cinque righe della review (nessun «[modello]», nessun nome di persona, modello o fornitore come parola isolata), le frasi fisse degli strumenti con l'icona della loro app, «Uso <app>» col nome controllato, l'inglese, il ragionamento (una frase sola per ragionamento, il riassunto col titolo, la sequenza e la durata), duecento aggiornamenti del riassunto che non riempiono la coda e restano un passo solo, un passo nuovo che non si perde prima dell'invio, la privacy con espressioni isolate (persone, modelli, un tratto di 8 caratteri di una chiave), il motivo con un fornitore tolto intero, un PampAI di prima. `AiStatusPhrasesTest` (`engine-ai`): i nomi veri degli strumenti di PampAI, dell'engine, delle app e dei connettori hanno tutti la loro frase, le frasi giuste per quelli tipici, «Uso <app>», le righe scritte a mano, le 40 frasi del ragionamento (mai una che sembri un errore), la lunghezza (una riga di telefono), il riassunto (inizio, titolo e paragrafi, tetto), la sequenza dei passi. `AiAssistR3Test` (R3): il gettone spezzato in ogni punto di taglio, in due e tre pezzi e un carattere alla volta, anche in una parola oltre il tetto; Bearer e valore in due invii; la chiave tagliata dalla fine; modello e fornitore nelle righe; il titolo della pagina nella cronologia; la revoca mentre la domanda passa da `ready`; PampAI che muore subito dopo l'ultimo invio (l'ultimo stato è la risposta intera); niente «Riprova» dopo una scrittura. Nel sample, con Robolectric: `F9p1AssistBridgeTest` (14: il cancello per firma, uid condiviso e tabella; il ponte vero con la galleria e il suo PampAI finto: pezzi, pagina e sì, blocco, assenza, annullamento, tempi, l'Activity del consenso) e `F9p1AssistUiTest` (3: il chip per TalkBack, la risposta che arriva sfocata, «Riduci movimento»). F9.1b aggiunge il primo uso col foglio vero del PampAI finto, il «no» ricordato, il tasto spento senza PampAI e con l'app bloccata, «Dalle app» (`F9p1AssistBridgeTest`), il tocco che apre il foglio con la pagina e la scena «Senza PampAI» per TalkBack (`F9p1AssistUiTest`). F9.1d aggiunge la misura che aspetta il limite (`F9p1AssistBridgeTest`), lo spazio in fondo che segue la risposta aperta, «non autorizzata» senza «Riprova» e i suggerimenti di vetro, con le catture in `sample/build/f9p1d-pixels/` (`F9p1AssistUiTest`).
 - **Aria e PampAI (F9.11, F9.11b).** `AiAssistAriaTextsTest` (8): in italiano e in inglese i testi dove l'assistente risponde, aspetta, si ferma o dà il permesso dicono Aria e mai PampAI («Aria non è autorizzata per quest'app», «Per mandare la pagina ad Aria serve il tuo sì», col tasto spento senza azioni); quelli sull'app (non c'è, va aggiornata, i tre tasti) dicono PampAI e mai Aria; «Aria non è pronta: apri PampAI…» col tasto «Apri PampAI»; la spiegazione senza lo Store con tutti e due; le tre domande del foglio del sì; nessun «a PampAI» e nessun «a Aria». Nel sample `F9p11AriaTest` (3, Robolectric): le scene della galleria («Chiedi ad Aria…», «Cosa vede Aria», il tasto spento, il foglio del sì, «Può chiedere ad Aria», «Aria si è fermata», «La risposta di Aria», le sezioni dell'indice) senza un testo che mandi qualcosa «a PampAI» o gli dia il permesso; F9.11b: il tasto spento di un'app rifiutata («Aria non è autorizzata per quest'app») e le due righe del permesso in «Gli errori»; le catture in chiaro e in scuro in `sample/build/f9p11-pixels/`.
 - **Il file aperto e una chat (F9.13).** `F9p13FormatTest` (13): ogni messaggio della 4 va e torna, campi ed eventi sconosciuti ignorati, una domanda della 3 letta com'era, `[4,3]` con un ospite 3 da' 3 e `[3]` con un ospite 4 da' 3, le parole coi numeri delle capacita' in italiano e in inglese, le regole di F9.11. `F9p13ClientTest` (9): un ospite 3 da' `needs_update` con **zero indirizzi**; la risposta di `assist_ask` persa recuperata con lo stesso `sendId` (una domanda sola); la X non manda `assist_cancel`, Ferma si'; `observe` si riattacca col poll e poi con `assist_chat`; `plan` riga per riga. `F9p13AttachmentTest` (8): un altro uid, una seconda apertura, dopo 60 s, dopo la ricevuta: rifiutati; la sorgente ferma 15 s chiusa con l'errore che arriva a chi legge; `abort`; mai un byte oltre il peso; un PDF dentro uno ZIP col peso `null`; la cartella sicura; nessun gettone dopo la morte dell'app. `F9p13HostTest` (17): ogni punto dell'ordine dei controlli rifiuta senza aprire l'indirizzo; il cancello; la chat pronta solo col file; la fila; l'app che muore; i 30 giorni; i tre rimandi; il modello che cambia (anche in fila); `tools = none`; la revoca del sì; niente nomi nei log. `F10p13DevSignatureTest` (5): la firma di sviluppo nei due versi. Il rosso: con le guardie tolte una per una (i «mutanti», rapporto di F9.13) le prove cadono.
+- **La tastiera (F8.63, protocollo 5).** `K05HistoryProtocolTest` (13): la negoziazione col PampAI nuovo e con quelli di prima; un PampAI di prima che non riceve testo («Aggiorna PampAI», nessun `assist_ask`); la seconda cintura (`task.input`); `none` senza tracce a domanda finita, in errore, scaduta, fermata e con l'app morta; `none` con una chat rifiutato; `full` che crea e allunga una chat senza file, la riapre e non la da' ad altri; le regole di `full`; la chat fermata prima del modello che non resta e la risposta che continua senza l'app; il campo solo col sì e mai salvato; il tetto dei 24.000; la tastiera mai dalla 3 o dalla 4; lo stesso invio; il cliente da capo a fondo. `K02WritingToolsTest` (7): Correggi e Rendi più chiaro, la guardia col sigillo, l'istruzione (500, pulita), Traduci con le lingue, la 3 che non conosce gli strumenti nuovi, i casi scritti della conservazione e `lost` all'app. `K03KeyboardPolicyTest` (4): la voce della tastiera, la `.debug` solo di sviluppo, `assist_scope` e `dictate`, il foglio del sì.
 - **Non verificato:** `AiToolClient` (Binder, `discover`, `availability`), `BridgeJobs`, l'esportazione delle parti, i timeout, `describe` e `ready` dell'ospite. Servono due app sullo stesso dispositivo.
 
 ## Dove guardare
@@ -511,6 +600,7 @@ macchina aggiunge la sua con `extraCertificates`). Una build vera dell'app lo ig
 - `.../assist/AiAssistAttachment.kt` — F9.13: la sorgente, il provider dei file dell'app, il registro dei gettoni.
 - `.../assist/AiAssistChats.kt`, `AiAssistChatLink.kt` — F9.13: il registro delle chat, lo spazio delle copie, il cancello del file, la fila, l'Activity di passaggio.
 - `.../assist/AiAssistSigners.kt` — F10.13: le impronte dei certificati.
+- `.../assist/AiAssistWriting.kt` — F8.63: il turno montato (`AiAssistPrompt`), la guardia, le lingue BCP-47, il controllo di cosa resta intatto.
 - `engine-ai-bridge/src/main/AndroidManifest.xml` — vuoto di proposito, con il perche'.
 - `sample/src/testDebug/.../AiToolHostProviderGuardTest.kt` — l'unico esempio eseguibile di una sottoclasse (il sample non espone tool veri).
 

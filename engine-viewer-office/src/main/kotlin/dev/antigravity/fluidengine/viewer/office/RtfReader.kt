@@ -26,14 +26,14 @@ private data class Group(val items: MutableList<Any> = mutableListOf()) {
 }
 
 private fun parseRtf(data: String): Group {
-  if (!data.startsWith("{\\rtf")) damaged("Intestazione RTF mancante")
+  if (!data.startsWith("{\\rtf")) damaged(officeErrors.missingRtfHeader)
   val stack = ArrayDeque<Group>()
   val root = Group()
   stack.add(root)
   var i = 0
   var tokens = 0
   while (i < data.length) {
-    if (++tokens > 500000 || stack.size > 96) tooLarge("Struttura RTF oltre il limite")
+    if (++tokens > 500000 || stack.size > 96) tooLarge(officeErrors.rtfStructureLimit)
     val group = stack.last()
     when (val c = data[i++]) {
       '{' -> {
@@ -42,19 +42,19 @@ private fun parseRtf(data: String): Group {
         stack.add(child)
       }
       '}' -> {
-        if (stack.size <= 1) damaged("Gruppi RTF non bilanciati")
+        if (stack.size <= 1) damaged(officeErrors.unbalancedRtfGroups)
         stack.removeLast()
       }
       '\r',
       '\n' -> Unit
       '\\' -> {
-        if (i >= data.length) damaged("Comando RTF troncato")
+        if (i >= data.length) damaged(officeErrors.truncatedRtfCommand)
         val ch = data[i++]
         when {
           ch == '\'' -> {
             val code =
               data.substring(i, minOf(data.length, i + 2)).toIntOrNull(16)
-                ?: damaged("Byte RTF non valido")
+                ?: damaged(officeErrors.invalidRtfByte)
             group.items += Control("byte", code)
             i += 2
           }
@@ -72,8 +72,8 @@ private fun parseRtf(data: String): Group {
             if (i < data.length && data[i] == ' ') i++
             group.items += Control(word, arg)
             if (word == "bin") {
-              val length = arg ?: damaged("Lunghezza RTF assente")
-              if (length !in 0..(data.length - i)) damaged("Blocco RTF troncato")
+              val length = arg ?: damaged(officeErrors.missingRtfLength)
+              if (length !in 0..(data.length - i)) damaged(officeErrors.truncatedRtfBlock)
               group.items += data.substring(i, i + length).toByteArray(Charsets.ISO_8859_1)
               i += length
             }
@@ -87,7 +87,7 @@ private fun parseRtf(data: String): Group {
       }
     }
   }
-  if (stack.size != 1 || root.items.filterIsInstance<Group>().size != 1) damaged("RTF incompleto")
+  if (stack.size != 1 || root.items.filterIsInstance<Group>().size != 1) damaged(officeErrors.incompleteRtf)
   return root.items.filterIsInstance<Group>().single()
 }
 
@@ -238,7 +238,7 @@ internal fun readRtf(bytes: ByteArray, info: OfficeInfo): List<Section> {
           ?: run {
             val hex =
               g.items.filterIsInstance<String>().joinToString("").filterNot(Char::isWhitespace)
-            if (hex.length > 8_000_000 || hex.length % 2 != 0) damaged("Immagine RTF non valida")
+            if (hex.length > 8_000_000 || hex.length % 2 != 0) damaged(officeErrors.invalidRtfImage)
             ByteArray(hex.length / 2) { i -> hex.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
           }
       if (runs.isNotEmpty()) flush()
@@ -389,23 +389,23 @@ internal fun readRtf(bytes: ByteArray, info: OfficeInfo): List<Section> {
   val meta = root.groups("info").firstOrNull()
   for ((key, label) in
     listOf(
-      "author" to "Autore",
-      "title" to "Titolo",
-      "creatim" to "Creato",
-      "revtim" to "Modificato",
+      "author" to info.strings.author,
+      "title" to info.strings.title,
+      "creatim" to info.strings.created,
+      "revtim" to info.strings.modified,
     )) {
     val field = meta?.groups(key)?.firstOrNull() ?: continue
     info.add(
       label,
       if (key.endsWith("tim")) rtfTimestamp(field)
       else field.plain(),
-      "Documento",
+      info.strings.sectionDocument,
     )
   }
   info.add(
-    "Applicazione",
+    info.strings.application,
     root.groups("generator").firstOrNull()?.plain()?.trimEnd(';'),
-    "Documento",
+    info.strings.sectionDocument,
   )
   visit(root, defaultInk, 1)
   if (runs.isNotEmpty() || blocks.isNotEmpty() || sections.isEmpty()) endSection()

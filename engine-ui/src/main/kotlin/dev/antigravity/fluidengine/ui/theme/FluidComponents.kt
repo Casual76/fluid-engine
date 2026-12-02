@@ -313,6 +313,10 @@ fun FluidPillTabs(
   onSelect: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  // Lo stesso controllo segmentato del resto del design system, non un secondo disegno: la goccia sotto il dito è una
+  // lente che legge una copia delle voci tinta d'accento, quindi la voce scelta non viene colorata, viene **vista
+  // attraverso il vetro**, ed è trascinabile fra i segmenti come la pastiglia della tab bar (F8.59, come fino alla R14).
+  //
   // Il nome resta perché è quello che chiamano le app.
   FluidSegmentedControl(
     options = options,

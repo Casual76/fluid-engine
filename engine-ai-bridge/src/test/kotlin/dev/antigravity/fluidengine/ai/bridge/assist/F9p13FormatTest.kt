@@ -143,7 +143,9 @@ class F9p13FormatTest {
     // Un ospite che dice 4 senza assist_files: niente file.
     val without = AiAssistProtocol.agreement(parse("""{"protocol":4,"capabilities":["assist"]}"""))!!
     assertFalse(without.files)
-    assertNull(AiAssistProtocol.agreement(parse("""{"protocol":5,"capabilities":["assist"]}""")))
+    // F8.63: il 5 ora esiste (K-05), ma senza assist_history non porta history; un numero che non si conosce resta fuori.
+    assertFalse(AiAssistProtocol.agreement(parse("""{"protocol":5,"capabilities":["assist"]}"""))!!.history)
+    assertNull(AiAssistProtocol.agreement(parse("""{"protocol":6,"capabilities":["assist"]}""")))
   }
 
   @Test fun `le parole prendono i numeri dalle capacita', in italiano e in inglese`() {

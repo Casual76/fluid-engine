@@ -183,8 +183,9 @@ data class FluidFilterSet(
 )
 
 /**
- * Le parole che la fila e i suggerimenti dicono da se'. **In italiano di serie**, come [FluidLabels]: un'app tradotta le
- * passa una volta alla radice con [LocalFluidFilterLabels].
+ * Le parole che la fila e i suggerimenti dicono da se'. **In italiano di serie**, come [FluidLabels]. F8.52: di serie si
+ * leggono da `FluidLabels.filters`, quindi con `FluidLabels.english()` alla radice sono in inglese senza scrivere niente;
+ * un'app che vuole parole sue le passa una volta alla radice con [LocalFluidFilterLabels], e vince.
  */
 @Immutable
 data class FluidFilterLabels(
@@ -202,10 +203,33 @@ data class FluidFilterLabels(
   val removeRecent: String = "Rimuovi dai recenti",
   /** Lo stato vuoto, solo dopo il primo carattere. */
   val noResults: String = "Nessun risultato",
-)
+) {
+  companion object {
+    /** F8.52 · Le stesse parole in inglese: le porta `FluidLabels.english().filters`. */
+    fun english(): FluidFilterLabels = FluidFilterLabels(
+      filters = "Filters",
+      more = "More",
+      activeCount = "%1\$s · %2\$d",
+      activeSpoken = "active: %1\$d",
+      anyValue = "Any",
+      removeRecent = "Remove from recents",
+      noResults = "No results",
+    )
+  }
+}
+
+/** Il valore di [LocalFluidFilterLabels] quando l'app non lo dà: allora valgono le parole di [FluidLabels.filters]. */
+private val UnsetFilterLabels = FluidFilterLabels()
 
 /** Le parole della fila e dei suggerimenti per tutto l'albero. */
-val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels> = staticCompositionLocalOf { FluidFilterLabels() }
+val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels> = staticCompositionLocalOf { UnsetFilterLabels }
+
+/** Le parole in uso: quelle di [LocalFluidFilterLabels] se l'app le dà, altrimenti quelle di [FluidLabels] (F8.52). */
+@Composable
+internal fun fluidFilterLabels(): FluidFilterLabels {
+  val own = LocalFluidFilterLabels.current
+  return if (own !== UnsetFilterLabels) own else LocalFluidLabels.current.filters
+}
 
 /** Le misure della fila. */
 object FluidFilterChipsDefaults {
@@ -588,7 +612,7 @@ fun FluidFilterChips(
   mode: FluidFilterMode = FluidFilterMode.Multiple,
   modifier: Modifier = Modifier,
   label: String? = null,
-  labels: FluidFilterLabels = LocalFluidFilterLabels.current,
+  labels: FluidFilterLabels = fluidFilterLabels(),
 ) {
   require(filters.map { it.id }.toSet().size == filters.size) { "FluidFilterChips: gli id delle pillole devono essere unici" }
   val host = fluidChipMenuHost()
@@ -655,7 +679,7 @@ fun FluidFilterChips(
   selection: FluidFilterSelection,
   onChange: (FluidFilterSelection) -> Unit,
   modifier: Modifier = Modifier,
-  labels: FluidFilterLabels = LocalFluidFilterLabels.current,
+  labels: FluidFilterLabels = fluidFilterLabels(),
 ) {
   FluidFilterChips(set.filters, selection, onChange, set.mode, modifier, set.label, labels)
 }
@@ -844,7 +868,7 @@ fun FluidSearchSuggestions(
   modifier: Modifier = Modifier,
   onRemoveRecent: ((FluidSearchSuggestion) -> Unit)? = null,
   loading: Boolean = false,
-  labels: FluidFilterLabels = LocalFluidFilterLabels.current,
+  labels: FluidFilterLabels = fluidFilterLabels(),
 ) {
   val ordered = remember(suggestions) { fluidSuggestionsOrdered(suggestions) }
   when (fluidSuggestionsShow(query, ordered.size, loading)) {

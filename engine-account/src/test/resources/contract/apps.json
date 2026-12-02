@@ -104,6 +104,16 @@
         ]
       },
       "googleServices": []
+    },
+    "dev.pampa.keyboard": {
+      "name": "Fluid Keyboard",
+      "audiences": {
+        "sync": [
+          "sync.data",
+          "sync.backup"
+        ]
+      },
+      "googleServices": []
     }
   },
   "storePackages": [

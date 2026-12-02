@@ -49,6 +49,14 @@ data class FluidViewerFileActions(
    * Un «Condividi» che l'app mette nella barra del visore vince su di lui (R5).
    */
   val shareItem: FluidShareItem? = null,
+  /**
+   * F8.49 (E-35) · Come [shareItem], ma **chiesto solo al tocco** del tasto in alto a destra del foglio del visore: per chi
+   * dà l'indirizzo (e il permesso) solo quando la persona condivide. Si chiama una volta per tocco; l'oggetto resta finché
+   * il foglio di condivisione è aperto, anche se l'attività si ricrea, senza chiederlo di nuovo. Null o un'eccezione: il
+   * visore dice che l'azione non è riuscita. Vale quando [shareItem] è null. Con `engine-viewer` lo dà
+   * `FluidViewerFiles.fileActions(index)` con `FluidViewerFileCommands.outgoing`.
+   */
+  val shareItemAtTap: (() -> FluidShareItem?)? = null,
 )
 
 /** Che cosa fa una voce del menu del file: l'ordine dei gruppi e le prove lo leggono da qui. */

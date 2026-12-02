@@ -19,6 +19,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `fun open(context: Context, hit: FluidPampaHit): Boolean` — Apre il risultato nella sua app (il suo indirizzo, solo in quell'app). Falso se l'app non sa aprirlo.
     - `fun launch(context: Context, app: FluidPampaApp): Boolean` — Apre l'app (per sbloccarla, o quando un risultato non ha indirizzo).
 - `data class FluidPampaSearchLabels(val prompt: String = "Cerca in Pampa", val searchedIn: String = "Cercato sul telefono, in %d app", val searching: String = "Cerco in %d app…", val locked: String = "%s è bloccata", val unlock: String = "Aprila per vedere i risultati", val noAnswer: String = "Non hanno risposto: %s", val none: String = "Nessun risultato per «%s» nelle app Pampa", val byMeaning: String = "per significato")` — Le parole di «Cerca in Pampa». **In italiano di serie.**
+  - `companion object`
+    - `fun english(): FluidPampaSearchLabels` — F8.52 · Le stesse parole in inglese: `fluidPampaResults(…, labels = FluidPampaSearchLabels.english())`.
 - `class FluidPampaSearchState internal constructor(query: String = "", active: Boolean = false)` — Lo stato di «Cerca in Pampa» in una pagina: il testo, il campo aperto e i risultati per app.
   - `var query: String by mutableStateOf(query)` — Il testo del campo. Sopravvive alla ricreazione dell'attivita' (R4), come [active].
   - `var active: Boolean by mutableStateOf(active)`
@@ -170,7 +172,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-search/search/FluidSearchUi.kt`
 
 - `class FluidSearchKindStyle(val label: String, val icon: ImageVector? = null, val tone: FluidTone = FluidTone.Neutral)` — Il nome e il simbolo di un tipo di documento, per il suo gruppo e per il suo gettone.
-- `data class FluidSearchLabels(val results: String = "%d risultati", val oneResult: String = "1 risultato", val noResults: String = "Nessun risultato per «%s»", val corrected: String = "Risultati per %1\$s · cercato anche «%2\$s»", val byMeaning: String = "per significato", val kinds: String = "Tipo", val searching: String = "Cerco…", val failed: String = "Impossibile cercare adesso")` — Le parole della ricerca. **In italiano di serie**: un'app tradotta le passa a [fluidSearchResults].
+- `data class FluidSearchLabels(val results: String = "%d risultati", val oneResult: String = "1 risultato", val noResults: String = "Nessun risultato per «%s»", val corrected: String = "Risultati per %1\$s · cercato anche «%2\$s»", val byMeaning: String = "per significato", val kinds: String = "Tipo", val searching: String = "Cerco…", val failed: String = "Impossibile cercare adesso")` — Le parole della ricerca. **In italiano di serie**: un'app tradotta le passa a [fluidSearchResults] (in inglese: `FluidSearchLabels.english()`, F8.52). Non sono le parole del campo (`FluidLabels.search` di engine-ui).
+  - `companion object`
+    - `fun english(): FluidSearchLabels` — F8.52 · Le stesse parole in inglese: `fluidSearchResults(…, labels = FluidSearchLabels.english())`.
 - `object FluidSearchSemantics` — Le proprieta' di semantica della ricerca, per le prove e le tracce (TalkBack non le legge).
   - `val Arriving: SemanticsPropertyKey<Boolean>` — Vero sulla riga (o sul gruppo) che arriva sfocato perche' l'app l'ha aggiunto da sola; con «Riduci movimento» no.
 - `object FluidSearchDefaults` — I numeri della ricerca nel campo.

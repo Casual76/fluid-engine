@@ -79,7 +79,10 @@ class FluidSearchKindStyle(
   val tone: FluidTone = FluidTone.Neutral,
 )
 
-/** Le parole della ricerca. **In italiano di serie**: un'app tradotta le passa a [fluidSearchResults]. */
+/**
+ * Le parole della ricerca. **In italiano di serie**: un'app tradotta le passa a [fluidSearchResults] (in inglese:
+ * `FluidSearchLabels.english()`, F8.52). Non sono le parole del campo (`FluidLabels.search` di engine-ui).
+ */
 @Immutable
 data class FluidSearchLabels(
   /** Quanti risultati, per TalkBack: «%d risultati». */
@@ -98,7 +101,21 @@ data class FluidSearchLabels(
   val searching: String = "Cerco…",
   /** L'indice non ha risposto ([FluidSearchState.failure]): al posto di «Nessun risultato», che non sarebbe vero (R3). */
   val failed: String = "Impossibile cercare adesso",
-)
+) {
+  companion object {
+    /** F8.52 · Le stesse parole in inglese: `fluidSearchResults(…, labels = FluidSearchLabels.english())`. */
+    fun english(): FluidSearchLabels = FluidSearchLabels(
+      results = "%d results",
+      oneResult = "1 result",
+      noResults = "No results for “%s”",
+      corrected = "Results for %1\$s · also searched “%2\$s”",
+      byMeaning = "by meaning",
+      kinds = "Type",
+      searching = "Searching…",
+      failed = "Can’t search right now",
+    )
+  }
+}
 
 /**
  * Le proprieta' di semantica della ricerca, per le prove e le tracce (TalkBack non le legge).

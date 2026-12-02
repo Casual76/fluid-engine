@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,12 +45,13 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  * - [playing] segue l'**intenzione** (Play premuto e non finito né sospeso), come il tasto di Media3; [buffering] dice
  *   che carica.
  * - [positionMillis] si aggiorna a ogni fotogramma mentre suona ([followPosition]) e a ogni evento; fermo non costa.
- * - [item] è l'elemento che si ascolta, [index] e [queueSize] la coda.
+ * - [item] è l'elemento che si ascolta, [index] e [queueSize] la coda. [currentId] e [isCurrent] dicono quale elemento
+ *   è quello corrente, e si leggono come stato (F8.60): chi li legge in composizione si ridisegna quando la coda cambia.
  * - Il timer ([sleepAtMillis], [sleepAtEndOfItem]) e il salto dei silenzi ([skipSilence]) arrivano dagli extra della
  *   sessione: li vede anche un secondo controllo (l'orologio) e restano veri dopo che l'app si è chiusa e riaperta.
  *
  * Tutto si chiama sul thread principale. Si crea con [rememberFluidPlaybackController]; fuori da Compose, [connect] e
- * [close].
+ * [close]; nelle prove dell'app, sopra un `Player` qualunque, [forTesting] (F8.60).
  */
 @Stable
 class FluidPlaybackController internal constructor(
@@ -82,6 +84,13 @@ class FluidPlaybackController internal constructor(
 
   /** L'elemento che si ascolta, o null con la coda vuota. */
   var item: FluidPlaybackItem? by mutableStateOf(null)
+    private set
+
+  /**
+   * F8.60 (E-42 di Pampa Archive) · L'id (`mediaId`) dell'elemento che si ascolta, o null con la coda vuota. È uno stato
+   * di Compose, come [item]: c'è anche per un elemento messo da fuori con la sola `mediaId`, che [item] non descrive.
+   */
+  var currentId: String? by mutableStateOf(null)
     private set
 
   /** La posizione nella coda e quanto è lunga. */
@@ -147,8 +156,12 @@ class FluidPlaybackController internal constructor(
     refresh()
   }
 
-  /** Vero se si sta già ascoltando l'elemento con [id]. */
-  fun isCurrent(id: String): Boolean = player.currentMediaItem?.mediaId == id
+  /**
+   * Vero se si sta già ascoltando l'elemento con [id]. F8.60 (E-42): legge [currentId], uno stato di Compose, così chi lo
+   * chiama in composizione si ridisegna quando la coda passa a un altro elemento. Prima leggeva il lettore di Media3, che
+   * Compose non osserva: la scheda di Pampa Archive restava ferma a 0:00 anche mentre il brano suonava.
+   */
+  fun isCurrent(id: String): Boolean = currentId == id
 
   override fun requestDuration() {
     if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) player.prepare()
@@ -168,6 +181,16 @@ class FluidPlaybackController internal constructor(
 
   override fun pause() {
     player.pause()
+    refresh()
+  }
+
+  /**
+   * F8.60 (E-41) · **Stop**: il lettore si ferma e lascia le risorse, il servizio esce subito dal primo piano e la
+   * notifica sparisce ([FluidPlaybackService]). La coda e il punto restano: [play] riprende da lì. Per una pausa breve,
+   * da cui riprendere dalla notifica o dalle cuffie, [pause].
+   */
+  fun stop() {
+    player.stop()
     refresh()
   }
 
@@ -238,6 +261,7 @@ class FluidPlaybackController internal constructor(
     ended = state == Player.STATE_ENDED
     val current: MediaItem? = if (readable) player.currentMediaItem else null
     item = current?.toFluidPlaybackItem()
+    currentId = current?.mediaId
     index = if (readable) player.currentMediaItemIndex else 0
     queueSize = player.mediaItemCount
     val duration = if (readable) player.duration else C.TIME_UNSET
@@ -269,6 +293,17 @@ class FluidPlaybackController internal constructor(
   companion object {
     /** Sotto quanto dalla fine un elemento conta come finito, per [play]. */
     private const val EndSlackMillis = 500L
+
+    /**
+     * F8.60 (E-50 di Pampa Archive) · Il controllo sopra un [player] qualunque, già attaccato, **per le prove dell'app**:
+     * un `SimpleBasePlayer` finto, un `ExoPlayer` di Robolectric. Così una prova legge lo stato vero del controllo
+     * ([currentId], [isCurrent], [positionMillis]…) senza collegarsi al servizio, che in Robolectric non si collega. Non è
+     * per l'app: lì il controllo arriva da [rememberFluidPlaybackController] o da [connect]. I comandi dell'engine (il
+     * timer, il salto dei silenzi) passano solo con un `MediaController`; con un altro lettore non fanno niente. Sul
+     * thread del [player]; da chiudere con [close].
+     */
+    @VisibleForTesting
+    fun forTesting(player: Player): FluidPlaybackController = FluidPlaybackController(player).also { it.attach() }
 
     /**
      * Si collega al servizio di riproduzione (che parte, se non c'è) e torna il controllo, già attaccato. Sul thread

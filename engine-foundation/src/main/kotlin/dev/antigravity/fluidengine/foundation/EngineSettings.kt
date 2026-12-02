@@ -68,4 +68,31 @@ data class EngineSettings(
   val highContrast: Boolean = false,
   /** F10.8 · «Riduci movimento» scelto nell'aspetto comune: vale come l'animazione spenta del sistema. */
   val reducedMotion: Boolean = false,
+  /**
+   * F8.66 (K-04) · La forza dell'aptica, accanto a [hapticsEnabled]: un moltiplicatore della forza di ogni colpo che
+   * il motore compone, da [EngineHapticsStrength.Min] (metà) a [EngineHapticsStrength.Max] (il doppio). 1 (di serie) è
+   * il vocabolario com'è disegnato: un telefono che non l'ha mai toccata vibra come prima, al bit. Dove il telefono non
+   * sa regolare la forza (né primitive né ampiezza) il colpo resta a forza fissa. È un'impostazione dell'app: non fa
+   * parte dell'aspetto comune di Pampa Store.
+   */
+  val hapticsStrength: Float = EngineHapticsStrength.Default,
 )
+
+/**
+ * F8.66 (K-04) · I limiti di [EngineSettings.hapticsStrength]: da metà al doppio della forza disegnata. Fuori da qui un
+ * valore si riporta dentro ([coerce]); un valore che non è un numero vale il valore di serie.
+ */
+object EngineHapticsStrength {
+  /** La metà della forza disegnata: più piano di così a molti motori non arriva nemmeno il colpo. */
+  const val Min = 0.5f
+
+  /** La forza com'è disegnata, quella di serie. */
+  const val Default = 1f
+
+  /** Il doppio: i colpi che arrivano già al massimo della scala non salgono oltre, gli altri sì. */
+  const val Max = 2f
+
+  val Range: ClosedFloatingPointRange<Float> = Min..Max
+
+  fun coerce(value: Float): Float = if (value.isNaN()) Default else value.coerceIn(Min, Max)
+}

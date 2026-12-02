@@ -59,7 +59,27 @@ data class FluidUnknownPresetStrings(
   val androidPackage: String = "Pacchetto Android",
   val executableType: String = "File eseguibile",
   val apkWarning: String = "È un'app da installare. Aprila solo se ti fidi di chi te l'ha mandata: può leggere i tuoi dati.",
-)
+) {
+  companion object {
+    /** F8.49 (E-34) · Le stesse parole in inglese. */
+    fun english(): FluidUnknownPresetStrings = FluidUnknownPresetStrings(
+      openWith = "Open with…",
+      share = "Share",
+      unknownSize = "Unknown size",
+      emptyFile = "Empty file",
+      noPreview = "No preview for this kind of file",
+      executableWarning = "This is an app or a program: open it only if you trust whoever sent it.",
+      openFailed = "No app can open this file",
+      shareFailed = "This file can’t be shared",
+      showBytes = "Show the first bytes",
+      hideBytes = "Hide the bytes",
+      bytesFailed = "The bytes can’t be read",
+      androidPackage = "Android package",
+      executableType = "Executable file",
+      apkWarning = "This is an app to install. Open it only if you trust whoever sent it: it can read your data.",
+    )
+  }
+}
 
 /** I numeri del preset sconosciuto. */
 object FluidUnknownPresetDefaults {
@@ -166,7 +186,7 @@ internal inline fun fluidRunFileAction(action: () -> Unit, failed: () -> Unit) {
 fun FluidUnknownPreset(
   file: FluidViewerContent.Unknown,
   modifier: Modifier = Modifier,
-  strings: FluidUnknownPresetStrings = FluidUnknownPresetStrings(),
+  strings: FluidUnknownPresetStrings = LocalFluidLabels.current.viewer.unknown,
   firstBytes: (suspend () -> ByteArray)? = null,
 ) {
   val info = file.info

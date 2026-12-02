@@ -143,12 +143,33 @@ data class FluidFileUnread(val count: Int, val reason: String? = null) {
  * Una pagina di una cartella: gli elementi, il segno per la prossima ([next]; null se è l'ultima) e, se la sorgente non è
  * riuscita a leggere qualcosa, quanti elementi mancano e perché ([unread], F8.43, E-24). Il browser somma gli [unread]
  * di tutte le pagine della cartella ([FluidFileFolderState.unread]).
+ *
+ * **Ripartita da capo** ([restarted], F8.56, richiesta E-40 di Pampa Archive). Quando la sorgente non può continuare dal
+ * segno chiesto (l'inventario di prima non c'è più, il server ha azzerato la lettura) e rende di nuovo **la prima pagina**
+ * di una lettura nuova, lo dice qui. Il browser allora:
+ *
+ * - **azzera il conto dei non letti**: valgono quelli di questa pagina e delle prossime (senza il segnale quelli della
+ *   lettura di prima si sommavano un'altra volta);
+ * - **dimentica i segni già usati**, che nella lettura nuova possono tornare (anche quello appena chiesto);
+ * - tiene le righe già arrivate, e quelle che la lettura nuova ripete non entrano due volte.
+ *
+ * Per ogni altra pagina, anche la prima di una cartella, resta falso (di serie). Una sorgente che riparte da capo
+ * [FluidFileFolderState.MaxRestarts] volte di fila senza andare avanti si ferma con «Riprova».
+ *
+ * ```
+ * val page = try {
+ *   inventario.pagina(segno)
+ * } catch (sparito: InventarioCambiato) {
+ *   inventario.primaPagina().copy(restarted = true)
+ * }
+ * ```
  */
 @Immutable
 data class FluidFilePage(
   val items: List<FluidFileItem>,
   val next: String? = null,
   val unread: FluidFileUnread? = null,
+  val restarted: Boolean = false,
 )
 
 /**
@@ -161,7 +182,8 @@ data class FluidFilePage(
  *   Si chiama dal thread principale, e la sorgente sposta da sé il lavoro (`withContext(Dispatchers.IO)`), come i
  *   sorgenti dei visori.
  * - **Le pagine**: al più [FluidFileQuery.limit] elementi e il segno per la prossima. Il browser chiede la prossima
- *   quando la lista si avvicina alla fine.
+ *   quando la lista si avvicina alla fine. Una sorgente che a metà deve ricominciare dalla prima pagina lo dice con
+ *   [FluidFilePage.restarted] (F8.56).
  * - [sorts]: vero se la sorgente rende già gli elementi nell'ordine chiesto, **qualunque** sia (le due di serie: leggono
  *   la cartella intera e la tagliano a pezzi). Falso: il browser ordina in memoria ciò che ha, e le pagine nuove si
  *   inseriscono al loro posto.

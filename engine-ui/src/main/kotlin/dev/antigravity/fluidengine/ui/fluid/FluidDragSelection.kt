@@ -14,6 +14,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.node.GlobalPositionAwareModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -163,6 +168,7 @@ internal class FluidDragSelectRange<K : Any>(
 /** Cio' che la selezione trascinando chiede alla lista: dov'e' ogni elemento, quanto e' grande, come scorre. */
 private interface DragSelectLayout {
   val vertical: Boolean
+  val yieldsToPinch: Boolean get() = false
 
   /** L'indice dell'elemento sotto [point] (coordinate del contenitore della lista), o -1 fra due elementi. */
   fun indexAt(point: Offset): Int
@@ -221,6 +227,117 @@ private class ListDragSelectLayout(private val state: LazyListState) : DragSelec
   }
 
   override suspend fun scrollBy(px: Float): Float = state.scrollBy(px)
+}
+
+/** Le posizioni delle tessere visibili di una griglia a file. Si crea con [rememberFluidDragSelectionCells]. */
+class FluidDragSelectionCells internal constructor() {
+  internal val visible = LinkedHashMap<DragSelectionCellNode, LayoutCoordinates>()
+}
+
+/** Tiene lo stesso registro delle tessere mentre la griglia si ricompone o cambia il numero di colonne. */
+@Composable
+fun rememberFluidDragSelectionCells(): FluidDragSelectionCells = remember { FluidDragSelectionCells() }
+
+/**
+ * Indica dove si trova una tessera in una griglia a file con [fluidDragSelection].
+ * [index] è il posto della tessera nell’elenco dei dati, a partire da zero e in ordine di lettura.
+ * Usa lo stesso [cells] della pagina. Applica il modificatore alle tessere vere, lasciando fuori le celle vuote.
+ */
+fun Modifier.fluidDragSelectionCell(cells: FluidDragSelectionCells, index: Int): Modifier =
+  then(DragSelectionCellElement(cells, index))
+
+private data class DragSelectionCellElement(val cells: FluidDragSelectionCells, val index: Int) :
+  ModifierNodeElement<DragSelectionCellNode>() {
+  override fun create() = DragSelectionCellNode(cells, index)
+
+  override fun update(node: DragSelectionCellNode) = node.update(cells, index)
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidDragSelectionCell"
+    properties["index"] = index
+  }
+}
+
+internal class DragSelectionCellNode(
+  private var cells: FluidDragSelectionCells,
+  var index: Int,
+) : Modifier.Node(), GlobalPositionAwareModifierNode {
+  fun update(cells: FluidDragSelectionCells, index: Int) {
+    if (this.cells !== cells) {
+      this.cells.visible.remove(this)?.let { cells.visible[this] = it }
+      this.cells = cells
+    }
+    this.index = index
+  }
+
+  override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+    cells.visible[this] = coordinates
+  }
+
+  override fun onDetach() {
+    cells.visible.remove(this)
+  }
+
+  override fun onReset() {
+    cells.visible.remove(this)
+  }
+}
+
+private class CellDragSelectLayout(
+  state: LazyListState,
+  private val cells: FluidDragSelectionCells,
+  private val cellCount: () -> Int,
+) : DragSelectLayout by ListDragSelectLayout(state) {
+  override val itemCount: Int get() = cellCount()
+  override val yieldsToPinch: Boolean get() = true
+  var viewport: LayoutCoordinates? = null
+
+  override fun indexAt(point: Offset): Int {
+    val host = viewport?.takeIf { it.isAttached } ?: return -1
+    val count = itemCount
+    for ((cell, coordinates) in cells.visible) {
+      if (cell.index !in 0 until count || !coordinates.isAttached) continue
+      if (host.localBoundingBoxOf(coordinates).contains(point)) return cell.index
+    }
+    return -1
+  }
+}
+
+/**
+ * Selezione trascinando su una griglia fatta di file di tessere dentro una [FluidScreen] o una `LazyColumn`.
+ * Applica questo modificatore alla pagina e [fluidDragSelectionCell] a ogni tessera con lo stesso [cells].
+ * [cellCount] è il numero di tessere nei dati. [keyAt] restituisce la chiave stabile della singola tessera
+ * nell’ordine dei dati (o null se non si può scegliere), anche quando la tessera è fuori schermo.
+ *
+ * In [inSelectionMode] un dito che parte di lato seleziona. Con [startWithLongPress] la pressione lunga entra
+ * nella selezione e lo stesso dito continua in ogni direzione. Affida la pressione lunga delle tessere a questo
+ * gesto quando è attivo. Due dita scese prima dell’inizio della selezione restano libere per il pizzico.
+ * Tra le tessere e sulle intestazioni il dito non cambia la scelta. Ai bordi la lista scorre da sola.
+ */
+@Composable
+fun <K : Any> Modifier.fluidDragSelection(
+  selection: FluidSelectionState<K>,
+  listState: LazyListState,
+  cells: FluidDragSelectionCells,
+  cellCount: Int,
+  keyAt: (index: Int) -> K?,
+  enabled: Boolean = true,
+  startWithLongPress: Boolean = true,
+  inSelectionMode: Boolean = selection.isActive,
+): Modifier {
+  if (!enabled) return this
+  val count by rememberUpdatedState(cellCount)
+  val layout = remember(listState, cells) { CellDragSelectLayout(listState, cells) { count } }
+  return onPlaced { layout.viewport = it }.dragSelectionChain(
+    selection = selection,
+    layout = layout,
+    keyAt = { index -> if (index in 0 until count) keyAt(index) else null },
+    enabled = true,
+    startWithLongPress = startWithLongPress,
+    inSelectionMode = inSelectionMode,
+    sideways = true,
+    twoFingers = false,
+  )
 }
 
 /**
@@ -374,12 +491,15 @@ private fun <K : Any> Modifier.dragSelectionChain(
         ensureAutoScroll()
         // Da qui il gesto e' della selezione: i cambi si consumano prima di tutti (Initial), cosi' la lista non
         // scorre sotto il dito e l'elemento sotto non riceve il tocco al rilascio.
-        trackSelection(pointer, twoFingers) { position ->
-          at = position
-          evaluate()
-          ensureAutoScroll()
+        try {
+          trackSelection(pointer, twoFingers) { position ->
+            at = position
+            evaluate()
+            ensureAutoScroll()
+          }
+        } finally {
+          autoScroll?.cancel()
         }
-        autoScroll?.cancel()
         currentHaptics.play(FluidHapticEvent.GestureEnd)
       }
     }
@@ -407,7 +527,7 @@ private suspend fun AwaitPointerEventScope.decideStart(
   while (true) {
     val event = awaitPointerEvent(PointerEventPass.Main)
     val pressed = event.changes.filter { it.pressed }
-    if (pressed.isEmpty()) return false
+    if (pressed.isEmpty() || (layout.yieldsToPinch && pressed.size > 1)) return false
     if (twoFingers && pressed.size >= 2) {
       val a = pressed[0]
       val b = pressed[1]

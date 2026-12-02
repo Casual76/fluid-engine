@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,11 +53,18 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,6 +74,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
@@ -88,7 +97,10 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDragAnimation
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropFaces
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropLens
+import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropRecipe
 import dev.antigravity.fluidengine.ui.glass.interaction.glassDrop
+import dev.antigravity.fluidengine.ui.glass.interaction.glassDropFaceAlpha
+import dev.antigravity.fluidengine.ui.glass.interaction.glassDropSquash
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import kotlin.math.abs
@@ -449,9 +461,13 @@ fun FluidButton(
  * A segmented control.
  *
  * A recessed track holds a glass drop ([glassDrop], from the same Kyant control family as the
- * slider and switch). The drop samples the track's material. The labels sit above both, so they
- * stay sharp and in place as the drop grows, becomes clear, or slides to another segment. The
- * label over the lens takes on the accent colour as the drop clears.
+ * slider and switch). At rest the drop is *full* — white on a light surface, iOS's grey on a dark
+ * one — and the selected label sits on it. Under a finger the face fades and the drop becomes a
+ * lens: it refracts an invisible copy of the well and an invisible copy of the labels tinted with
+ * the accent, so whatever label it crosses is *seen through the glass*, in the accent colour and
+ * bent at the rim (as up to R14, F8.59). The labels that are seen sit above the drop, one row of
+ * them: inside the drop's outline they fade exactly as the face does and give way to the copy the
+ * lens shows, at the same place and size, so a label is never drawn twice (F8.42).
  *
  * The drop can also be dragged between segments, with a tick for each segment it crosses; letting go
  * settles it on whichever it is nearest. A finger that lands on another segment and slides sideways
@@ -483,7 +499,8 @@ fun <T> FluidSegmentedControl(
    *
    * [label] stays required even here, and is not optional politeness: with a glyph in the segment it
    * is the only thing a screen reader has to go on, so it becomes the description instead of the
-   * text. The same content is drawn above the drop and the track.
+   * text. It is composed **twice** — once in the row that is seen, and once in the invisible accent
+   * copy the lens reads — so it has to be a picture of a segment and not a place to start work.
    */
   content: (@Composable (option: T, selected: Boolean) -> Unit)? = null,
   label: (T) -> String,
@@ -499,7 +516,17 @@ fun <T> FluidSegmentedControl(
   val haptics = LocalFluidHaptics.current
   val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
   val dropFace = GlassDropFaces.forSurface(GlassDefaults.isDarkSurface())
-  val trackSource = if (isRenderEffectSupported()) rememberGlassBackdrop(blurRadius = 0.dp) else null
+  val accent = scheme.primary
+  // F8.59: la lente legge due copie invisibili, il pozzetto e le voci tinte d'accento (come fino alla R14, prima di
+  // F8.42). Così le voci che la goccia attraversa si vedono nella lente, piegate al bordo e in accento.
+  val lensAvailable = isRenderEffectSupported()
+  val wellSource = if (lensAvailable) rememberGlassBackdrop(blurRadius = 0.dp) else null
+  val labelsSource = if (lensAvailable) rememberGlassBackdrop(blurRadius = 0.dp) else null
+  val lensBackdrop = if (wellSource != null && labelsSource != null) {
+    rememberCombinedGlassBackdrop(wellSource, labelsSource)
+  } else {
+    null
+  }
 
   val shape = SegmentTrackShape
   val pillShape = SegmentDropShape
@@ -662,28 +689,25 @@ fun <T> FluidSegmentedControl(
     val restingInk = segmentedRestingInk(scheme.onSurface)
     val labelStyle = MaterialTheme.typography.bodySmall
 
+    // Un segmento com'è: l'etichetta, o la figura che l'app ha dato. La chiamano la fila che si vede e la copia d'accento
+    // che legge la lente, e deve disegnare sempre la stessa cosa nello stesso posto.
     val face: @Composable (T, Boolean) -> Unit = { option, isSelected ->
       if (content != null) {
         content(option, isSelected)
       } else {
         BasicText(
           text = label(option),
+          // Piatta, in tutte e due le file: la copia d'accento la tinge un filtro di colore, e la tinta della voce sotto
+          // la lente viene da lì (F8.59), non da un colore che cambia qui.
           style = labelStyle.copy(
+            color = restingInk,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
           ),
-          // Solo il disegno legge la pressione. La stessa etichetta cambia tinta mentre la faccia
-          // lascia vedere la lente e torna all'inchiostro di riposo mentre la faccia si richiude.
-          color = {
-            if (isSelected && enabled && trackSource != null) {
-              lerp(restingInk, scheme.primary, pill.pressProgress.coerceIn(0f, 1f))
-            } else {
-              restingInk
-            }
-          },
           // R5 (w4 opus 1): su una riga, mai a capo. A capo la riga in piu' spariva e la parola con lei, senza puntini
           // («Wi-Fi senza internet» si leggeva «Wi-Fi senza»). Una voce che non entra prima si rimpicciolisce un poco
-          // (fino a 11 sp, come l'etichetta sotto l'icona di `FluidButton`), poi finisce coi puntini.
+          // (fino a 11 sp, come l'etichetta sotto l'icona di `FluidButton`), poi finisce coi puntini. La misura e' la
+          // stessa nelle due file, quindi restano una sopra l'altra.
           maxLines = 1,
           softWrap = false,
           overflow = TextOverflow.Ellipsis,
@@ -704,24 +728,79 @@ fun <T> FluidSegmentedControl(
       .padding(inset)
       .graphicsLayer { translationX = segmentedDropTranslation(pill.value, segmentWidth, rtl) }
     val dropWidth = with(density) { segmentWidth.toDp() }
+    val lensMask = remember { SegmentedLensMask() }
+
+    // Una fila di voci, sempre uguale: quella che si vede (con il tocco, il fuoco e TalkBack) e la copia d'accento che
+    // legge la lente (solo disegno). Il peso segue la goccia in tutte e due, quindi le sagome coincidono.
+    val labels: @Composable RowScope.(interactive: Boolean) -> Unit = { interactive ->
+      options.forEachIndexed { index, option ->
+        // Per TalkBack vale la selezione già fatta. Il peso cambia quando passa la goccia.
+        val isSelected = index == currentIndex
+        val looksSelected = segmentedLabelLooksSelected(index, dropIndex)
+        Box(
+          modifier = Modifier
+            .weight(1f)
+            .height(SegmentHeight)
+            .then(
+              if (interactive) {
+                Modifier
+                  .semantics {
+                    this.role = Role.Tab
+                    this.selected = isSelected
+                    if (content != null) this.contentDescription = label(option)
+                  }
+                  .fluidPressable(
+                    onClick = {
+                      if (isSelected) return@fluidPressable
+                      currentIndex = index
+                      if (reducedMotion) pill.snapToValue(index.toFloat())
+                      else pill.animateToValue(index.toFloat())
+                      onSelect(option)
+                    },
+                    enabled = enabled,
+                    pressedScale = 1f,
+                    focusShape = FluidCapsuleShape,
+                  )
+              } else {
+                Modifier
+              },
+            ),
+          contentAlignment = Alignment.Center,
+        ) {
+          face(option, looksSelected)
+        }
+      }
+    }
 
     Box(modifier = Modifier.fillMaxSize().then(trackGlass).then(slideFromSegment).then(well)) {
-      if (trackSource != null) {
-        // Si registra solo il pozzetto. La pista visibile resta un nodo con un solo genitore
-        // anche nel ripiego senza shader (R5, w4 opus S1).
-        Box(Modifier.alpha(0f).glassBackdropSource(trackSource).fillMaxSize().then(well))
+      if (wellSource != null && labelsSource != null) {
+        // Le due copie che la lente legge, invisibili (R5, w4 opus S1: la pista visibile resta un nodo con un solo
+        // genitore anche nel ripiego senza shader). Il pozzetto, e sopra le voci tinte d'accento (F8.59, come la R14):
+        // dove passa la lente le voci si vedono attraverso il vetro, in accento.
+        Box(Modifier.alpha(0f).glassBackdropSource(wellSource).fillMaxSize().then(well))
+        Row(
+          modifier = Modifier
+            .clearAndSetSemantics {}
+            .alpha(0f)
+            .glassBackdropSource(labelsSource)
+            .fillMaxSize()
+            .padding(horizontal = inset)
+            .graphicsLayer(colorFilter = ColorFilter.tint(accent)),
+          verticalAlignment = Alignment.CenterVertically,
+        ) { labels(false) }
       }
 
       Box(
         modifier = dropPlacement
           .then(
-            if (trackSource != null) {
+            if (lensBackdrop != null) {
               // La goccia (`glassDrop`): bianca a riposo (grigia sullo scuro), lente sotto il dito; col
               // vetro nuovo il materiale della goccia, altrimenti quella di Kyant coi numeri dello slider.
               // La scala e lo squash stanno nel suo `layerBlock`, mai in un layer sopra: il
-              // renderer inverte quella trasformazione quando campiona il pozzetto.
+              // renderer inverte quella trasformazione quando campiona, e la lente ha in mano le voci
+              // che ci sono davvero dietro.
               Modifier.glassDrop(
-                backdrop = trackSource.backdrop,
+                backdrop = lensBackdrop.backdrop,
                 drag = pill,
                 lensSize = GlassDropLens.Slider,
                 face = dropFace,
@@ -744,42 +823,59 @@ fun <T> FluidSegmentedControl(
           .width(dropWidth),
       )
 
-      // Parole e figure stanno sopra il vetro in ogni fotogramma, senza la sua trasformazione.
+      // La fila che si vede sta sopra il vetro (F8.42: una scritta sola). Dentro la sagoma della goccia sfuma quanto la
+      // faccia: a riposo è la voce stampata sulla faccia piena, sotto il dito lascia il posto a quella che la lente
+      // vede, in accento, nello stesso punto (F8.59). Fuori dalla goccia resta com'è.
       Row(
-        modifier = Modifier.fillMaxSize().padding(horizontal = inset).selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        options.forEachIndexed { index, option ->
-          // Per TalkBack vale la selezione già fatta. Il peso cambia quando passa la goccia.
-          val isSelected = index == currentIndex
-          val looksSelected = segmentedLabelLooksSelected(index, dropIndex)
-          Box(
-            modifier = Modifier
-              .weight(1f)
-              .height(SegmentHeight)
-              .semantics {
-                this.role = Role.Tab
-                this.selected = isSelected
-                if (content != null) this.contentDescription = label(option)
+        modifier = Modifier
+          .fillMaxSize()
+          .then(
+            if (lensBackdrop != null) {
+              Modifier.drawWithContent {
+                val inside = segmentedLabelsInsideDrop(dropFace, pill.pressProgress)
+                if (inside >= 1f - SegmentedLensMaskEpsilon) {
+                  drawContent()
+                } else {
+                  val frame = segmentedDropFrame(
+                    value = pill.value,
+                    trackWidth = size.width,
+                    trackHeight = size.height,
+                    inset = inset.toPx(),
+                    segmentWidth = segmentWidth,
+                    rtl = rtl,
+                  )
+                  val squash = glassDropSquash(
+                    pill.velocity,
+                    GlassDropRecipe.SquashDivisor,
+                    signed = false,
+                    reducedMotion = reducedMotion,
+                  )
+                  val path = lensMask.outline(
+                    frame = frame,
+                    scaleX = pill.scaleX / squash.xDivisor,
+                    scaleY = pill.scaleY * squash.yFactor,
+                    shape = pillShape,
+                    layoutDirection = layoutDirection,
+                    density = this,
+                  )
+                  clipPath(path, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                  if (inside > SegmentedLensMaskEpsilon) {
+                    clipPath(path) {
+                      drawContext.canvas.saveLayer(Rect(Offset.Zero, size), lensMask.paint(inside))
+                      this@drawWithContent.drawContent()
+                      drawContext.canvas.restore()
+                    }
+                  }
+                }
               }
-              .fluidPressable(
-                onClick = {
-                  if (isSelected) return@fluidPressable
-                  currentIndex = index
-                  if (reducedMotion) pill.snapToValue(index.toFloat())
-                  else pill.animateToValue(index.toFloat())
-                  onSelect(option)
-                },
-                enabled = enabled,
-                pressedScale = 1f,
-                focusShape = FluidCapsuleShape,
-              ),
-            contentAlignment = Alignment.Center,
-          ) {
-            face(option, looksSelected)
-          }
-        }
-      }
+            } else {
+              Modifier
+            },
+          )
+          .padding(horizontal = inset)
+          .selectableGroup(),
+        verticalAlignment = Alignment.CenterVertically,
+      ) { labels(true) }
 
       // Il bersaglio del trascinamento vince sulle voci solo dove c'è la goccia. Segue la sua
       // posizione come prima, senza ereditare la scala del disegno sotto il dito.
@@ -830,6 +926,65 @@ internal fun segmentedDropTranslation(value: Float, segmentWidth: Float, rtl: Bo
 /** Il segmento su cui sta la goccia: il piu' vicino al suo valore, dentro la pista. */
 internal fun segmentedDropIndex(value: Float, count: Int): Int =
   if (count <= 0 || !value.isFinite()) 0 else value.roundToInt().coerceIn(0, count - 1)
+
+/**
+ * Il nodo della goccia nella pista, prima della crescita e dello squash (F8.59): dove lo mette il layout (a [inset] dal
+ * bordo d'inizio: a sinistra, o a destra da destra a sinistra) più la sua traslazione, alto quanto la pista meno [inset]
+ * sopra e sotto. In pixel della pista.
+ */
+internal fun segmentedDropFrame(
+  value: Float,
+  trackWidth: Float,
+  trackHeight: Float,
+  inset: Float,
+  segmentWidth: Float,
+  rtl: Boolean,
+): Rect {
+  val start = if (rtl) trackWidth - inset - segmentWidth else inset
+  val left = start + segmentedDropTranslation(value, segmentWidth, rtl)
+  return Rect(left, inset, left + segmentWidth, trackHeight - inset)
+}
+
+/**
+ * Quanto si vede la fila delle voci dentro la goccia a una pressione (F8.59): quanto la faccia piena, cioè `1 − p`. La
+ * parte che manca la dà la lente, che sotto la faccia mostra la copia d'accento nello stesso punto: le due insieme fanno
+ * sempre una voce intera, mai doppia e mai sbiadita.
+ */
+internal fun segmentedLabelsInsideDrop(face: Color, pressure: Float): Float =
+  if (face.alpha <= 0f) 0f else glassDropFaceAlpha(face, pressure) / face.alpha
+
+/** Sotto questa frazione la faccia o la lente non contano: la fila si disegna com'è, o dentro la goccia non si disegna. */
+private const val SegmentedLensMaskEpsilon = 0.002f
+
+/**
+ * La sagoma della goccia per la fila delle voci (F8.59): il contorno di [SegmentDropShape] grande quanto il nodo della
+ * goccia ([segmentedDropFrame]), cresciuto attorno al suo centro come lo disegna `glassDrop` (la scala e lo squash nel
+ * `layerBlock`, col perno al centro del nodo). Dentro questa sagoma la fila che si vede sfuma con la faccia, e resta la
+ * copia d'accento vista nella lente. Un path, una matrice e un pennello tenuti da un fotogramma all'altro.
+ */
+internal class SegmentedLensMask {
+  private val path = Path()
+  private val matrix = android.graphics.Matrix()
+  private val layerPaint = Paint()
+
+  fun outline(
+    frame: Rect,
+    scaleX: Float,
+    scaleY: Float,
+    shape: Shape,
+    layoutDirection: LayoutDirection,
+    density: Density,
+  ): Path {
+    path.reset()
+    path.addOutline(shape.createOutline(frame.size, layoutDirection, density))
+    matrix.setScale(scaleX, scaleY, frame.width / 2f, frame.height / 2f)
+    matrix.postTranslate(frame.left, frame.top)
+    path.asAndroidPath().transform(matrix)
+    return path
+  }
+
+  fun paint(alpha: Float): Paint = layerPaint.apply { this.alpha = alpha.coerceIn(0f, 1f) }
+}
 
 /**
  * Il peso dell'etichetta segue il segmento più vicino alla goccia, mentre la selezione può essere

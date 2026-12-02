@@ -43,7 +43,7 @@ private fun colOf(ref: String): Int {
   var n = 0
   for (c in ref.takeWhile(Char::isLetter)) {
     n = n * 26 + (c.uppercaseChar() - 'A' + 1)
-    if (n > 16384) tooLarge("Oltre 16.384 colonne")
+    if (n > 16384) tooLarge(officeErrors.tooManyColumns)
   }
   return (n - 1).coerceAtLeast(0)
 }
@@ -249,7 +249,7 @@ internal class ExcelReader(
     val widths = mutableMapOf<Int, Float>()
     val merges = mutableListOf<FluidGridRange>()
     var line = mutableListOf<FluidGridCell>()
-    val data = pkg.bytes(file) ?: damaged("Foglio mancante: $name")
+    val data = pkg.bytes(file) ?: damaged(officeErrors.missingSheet(name))
     val large = data.size > 512_000
     var dimensionRows = 0
     var dimensionCols = 0
@@ -277,7 +277,7 @@ internal class ExcelReader(
           val p = parseXml(data.inputStream())
           var event = p.eventType
           while (event != XmlPullParser.END_DOCUMENT) {
-            if (event == XmlPullParser.DOCDECL || p.depth > 96) damaged("XML del foglio non valido")
+            if (event == XmlPullParser.DOCDECL || p.depth > 96) damaged(officeErrors.invalidSheetXml)
             if (event == XmlPullParser.START_TAG)
               when (p.name) {
                 "sheetFormatPr" -> {
@@ -311,7 +311,7 @@ internal class ExcelReader(
                   else p.attr("ht")?.toFloatOrNull()?.let { h -> heights[row] = h * 4 / 3 }
                 }
                 "c" -> {
-                  if (count.incrementAndGet() > 250000) tooLarge("Oltre 250.000 celle")
+                  if (count.incrementAndGet() > 250000) tooLarge(officeErrors.tooManyCells)
                   p.attr("r")?.let { ref -> col = colOf(ref) }
                   val type = p.attr("t")
                   val style = p.attr("s")?.toIntOrNull() ?: 0
@@ -325,7 +325,7 @@ internal class ExcelReader(
                           "t" -> raw += p.nextText()
                           "f" -> formula = true
                         }
-                      XmlPullParser.END_DOCUMENT -> damaged("Cella troncata")
+                      XmlPullParser.END_DOCUMENT -> damaged(officeErrors.truncatedCell)
                     }
                   }
                   if (formula) table.formulas++
@@ -334,7 +334,7 @@ internal class ExcelReader(
                     when (type) {
                       "s" ->
                         strings.getOrNull(raw.toIntOrNull() ?: -1)
-                          ?: damaged("Indice testo non valido")
+                          ?: damaged(officeErrors.invalidTextIndex)
                       "b" -> if (raw == "1") "TRUE" else "FALSE"
                       "inlineStr",
                       "str",
@@ -364,7 +364,7 @@ internal class ExcelReader(
                         colOf(endpoints[1]),
                       )
                 }
-                "drawing" -> info.omitted += "Disegni e grafici ancorati al foglio"
+                "drawing" -> info.omitted += info.strings.anchoredDrawings
               }
             else if (event == XmlPullParser.END_TAG && p.name == "row") {
               table.rows[row] = line
@@ -395,20 +395,21 @@ internal class ExcelReader(
   fun read(): OfficeGrid =
     finishGrid(
       book.child("sheets")?.kids.orEmpty().map { s ->
-        val file = pkg.rels(path)[s["r:id"]]?.path ?: damaged("Riferimento al foglio mancante")
-        sheet(s["name"] ?: damaged("Nome del foglio mancante"), file)
+        val file = pkg.rels(path)[s["r:id"]]?.path ?: damaged(officeErrors.missingSheetReference)
+        sheet(s["name"] ?: damaged(officeErrors.missingSheetName), file)
       },
       info,
     )
 }
 
 internal fun finishGrid(sheets: List<SheetCells>, info: OfficeInfo): OfficeGrid {
-  if (sheets.isEmpty()) damaged("Nessun foglio nel documento")
-  info.add("Fogli", sheets.size, "Contenuto")
-  for (s in sheets) info.add(s.spec.name, "${s.spec.rowCount} × ${s.spec.columnCount}", "Fogli")
+  val words = info.strings
+  if (sheets.isEmpty()) damaged(officeErrors.noSheets)
+  info.add(words.sheetsLabel, sheets.size, words.sectionContent)
+  for (s in sheets) info.add(s.spec.name, "${s.spec.rowCount} × ${s.spec.columnCount}", words.sectionSheets)
   if (sheets.all { it.spec.countFinal })
-    info.add("Formule", sheets.sumOf { it.formulas }, "Calcolo")
-  else info.add("Formule", "Conteggio parziale durante la lettura", "Calcolo")
-  info.add("Valori", "Risultati salvati nel file", "Calcolo")
+    info.add(words.formulas, sheets.sumOf { it.formulas }, words.sectionCalculation)
+  else info.add(words.formulas, words.formulasPartial, words.sectionCalculation)
+  info.add(words.values, words.savedResults, words.sectionCalculation)
   return OfficeGrid(sheets)
 }

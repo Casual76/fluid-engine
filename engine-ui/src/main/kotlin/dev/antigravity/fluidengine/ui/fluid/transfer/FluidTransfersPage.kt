@@ -48,6 +48,7 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferControls
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferDirection
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferFailure
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem
+import dev.antigravity.fluidengine.foundation.transfer.live.FluidTransferLiveUpdateId
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferOverview
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
@@ -530,6 +531,27 @@ fun FluidTransfersPage(
   onBack: (() -> Unit)? = null,
   title: String? = null,
   onOpen: ((FluidTransferItem) -> Unit)? = null,
+) = FluidTransfersPage(
+  items, controls, openFailed = false, modifier = modifier, onBack = onBack, title = title, onOpen = onOpen,
+)
+
+/**
+ * La pagina «Trasferimenti» con la possibilità di aprire anche le righe «Non riuscito».
+ *
+ * @param openFailed se vero, il tocco su una riga non riuscita chiama [onOpen] e TalkBack offre «Apri».
+ *   Il tasto «Riprova» continua a chiamare [FluidTransferControls.retry].
+ * @param onOpen apre il dettaglio del lavoro selezionato, per esempio il foglio dove scegliere come proseguire.
+ *   Se è null, le righe non offrono «Apri».
+ */
+@Composable
+fun FluidTransfersPage(
+  items: List<FluidTransferItem>,
+  controls: FluidTransferControls,
+  openFailed: Boolean,
+  modifier: Modifier = Modifier,
+  onBack: (() -> Unit)? = null,
+  title: String? = null,
+  onOpen: ((FluidTransferItem) -> Unit)? = null,
 ) {
   val labels = LocalFluidTransferLabels.current
   val running = items.filter {
@@ -556,7 +578,7 @@ fun FluidTransfersPage(
     }
     if (failed.isNotEmpty()) {
       item(key = "non-riusciti") {
-        FluidTransferSection(labels.failedSection, failed, controls, onOpen)
+        FluidTransferSection(labels.failedSection, failed, controls, onOpen.takeIf { openFailed })
       }
     }
     if (finished.isNotEmpty()) {
@@ -589,7 +611,9 @@ private fun FluidTransferSection(
       items.forEachIndexed { index, item ->
         if (index > 0) FluidListDivider()
         androidx.compose.runtime.key(item.id) {
-          val open = onOpen?.takeIf { item.state == FluidTransferState.Completed || item.state.attention }
+          val open = onOpen?.takeIf {
+            item.state == FluidTransferState.Completed || item.state.attention || item.state == FluidTransferState.Failed
+          }
           FluidTransferRow(item, controls, onOpen = open?.let { { it(item) } })
         }
       }
@@ -964,7 +988,7 @@ private data class FluidTransferFace(
 )
 
 /** L'id di serie dell'attivita' dei trasferimenti nella pillola. */
-const val FluidTransferActivityId: String = "transfers"
+const val FluidTransferActivityId: String = FluidTransferLiveUpdateId
 
 /** I numeri della riga cambiano al piu' una volta al secondo, come nell'elenco dei download di Safari (a occhio). */
 private const val TextIntervalMillis = 1_000L

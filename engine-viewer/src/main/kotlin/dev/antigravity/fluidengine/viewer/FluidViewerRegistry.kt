@@ -306,18 +306,18 @@ internal suspend fun fluidOpenCandidates(
       if (e.notice != null) return FluidViewerOutcome(candidate.type, null, e)
       null
     } catch (e: Exception) {
-      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, "Il file non si apre: $name", e))
+      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.notOpened(name), e))
       null
     } catch (e: OutOfMemoryError) {
-      failures.record(FluidViewerException(FluidViewerFailure.TooLarge, "Il file è troppo grande da aprire: $name", e))
+      failures.record(FluidViewerException(FluidViewerFailure.TooLarge, FluidViewerErrorStrings.current.tooLargeToOpen(name), e))
       null
     } catch (e: StackOverflowError) {
-      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, "Il file non si apre: $name", e))
+      failures.record(FluidViewerException(FluidViewerFailure.Corrupt, FluidViewerErrorStrings.current.notOpened(name), e))
       null
     } catch (e: LinkageError) {
       // La libreria nativa della famiglia (libarchive, Filament) non si carica su questo dispositivo: non è il file,
       // è il dispositivo. Si passa al candidato dopo e, in fondo, allo sconosciuto con «Apri con…».
-      failures.record(FluidViewerException(FluidViewerFailure.Unsupported, "Questo dispositivo non apre il file: $name", e))
+      failures.record(FluidViewerException(FluidViewerFailure.Unsupported, FluidViewerErrorStrings.current.deviceCannotOpen(name), e))
       null
     }
     if (opened != null) {

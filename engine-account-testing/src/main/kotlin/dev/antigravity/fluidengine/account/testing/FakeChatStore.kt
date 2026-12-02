@@ -4,6 +4,8 @@ import dev.antigravity.fluidengine.account.AccountProtocol
 import dev.antigravity.fluidengine.account.AccountTransport
 import dev.antigravity.fluidengine.account.CallResult
 import dev.antigravity.fluidengine.account.PampaAccountClient
+import dev.antigravity.fluidengine.account.PampaAppearance.Keys
+import dev.antigravity.fluidengine.account.SharedAppearance
 import dev.antigravity.fluidengine.account.AccountChatCapabilities
 import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
 import dev.antigravity.fluidengine.account.chat.ChatFileState
@@ -16,6 +18,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -121,7 +124,9 @@ class FakeChatStore(
       mem.deriving = true
     }
     try {
-      return transport(method, request)
+      val result = transport(method, request)
+      if (method == AccountProtocol.METHOD_SET_APPEARANCE) deliverNotices()
+      return result
     } finally {
       if (derivation) synchronized(this) { mem.deriving = false }
     }
@@ -194,6 +199,19 @@ class FakeChatStore(
       when (method) {
         AccountProtocol.METHOD_NEGOTIATE -> decorate(buildJsonObject { put("store", "9.0.0-finto") })
         AccountProtocol.METHOD_STATE -> decorate(accountState())
+        AccountProtocol.METHOD_APPEARANCE, AccountProtocol.METHOD_SET_APPEARANCE -> {
+          if (AccountProtocol.What.APPEARANCE !in caps) unknownMethod(method)
+          else {
+            if (method == AccountProtocol.METHOD_SET_APPEARANCE) {
+              val follow = (request["followGlobal"] as? JsonPrimitive)?.booleanOrNull ?: true
+              val override = (request["override"] as? JsonObject)?.mapNotNull { (key, value) ->
+                (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { key to it }
+              }?.toMap()
+              writeAppearance(disk.appearance.global, override, follow)
+            }
+            decorate(appearanceReply())
+          }
+        }
         else -> chat(method, request)
       }
     } catch (_: LoseSignal) {
@@ -207,7 +225,10 @@ class FakeChatStore(
   }
 
   private fun accountState(): JsonObject = when (val s = disk.session) {
-    null -> buildJsonObject { put("signedIn", false) }
+    null -> buildJsonObject {
+      put("signedIn", false)
+      if (disk.remoteExitAt > 0) put("remoteExitAt", disk.remoteExitAt)
+    }
     else -> buildJsonObject {
       put("signedIn", true)
       put("accountId", s.account)
@@ -215,6 +236,24 @@ class FakeChatStore(
       put("initials", PampaAccountClient.initialsOf(s.name))
       put("sessionKind", "normal")
     }
+  }
+
+  private fun appearanceReply(): JsonObject {
+    val appearance = disk.appearance
+    return buildJsonObject {
+      put("version", appearance.version)
+      putJsonObject("global") { appearance.global.forEach { (key, value) -> put(key, value) } }
+      appearance.override?.let { overrides ->
+        putJsonObject("override") { overrides.forEach { (key, value) -> put(key, value) } }
+      }
+      put("followGlobal", appearance.followGlobal)
+    }
+  }
+
+  private fun writeAppearance(global: Map<String, String>, override: Map<String, String>?, follow: Boolean) {
+    val personal = override?.filterKeys { it in APP_APPEARANCE_KEYS }?.takeIf { it.isNotEmpty() }
+    disk.appearance = SharedAppearance(disk.appearance.version + 1, global.toMap(), personal, follow)
+    notice(AccountProtocol.What.APPEARANCE)
   }
 
   /** Il contesto di una chiamata che ha passato i controlli: il `g` e l'account dell'ingresso. */
@@ -1030,6 +1069,11 @@ class FakeChatStore(
     disk.session = FakeSession(account, name, persona)
     newStateFor()
     rotateG()
+    notice(AccountProtocol.What.STATE)
+  }
+
+  override fun appearance(global: Map<String, String>, override: Map<String, String>?, follow: Boolean) = scene {
+    writeAppearance(global, override, follow)
   }
 
   private fun newStateFor() {
@@ -1075,6 +1119,8 @@ class FakeChatStore(
   override fun remoteWipe() = scene {
     val s = disk.session ?: return@scene
     disk.wipes += FakeWipe(ids.id16(), s.account, clock.now)
+    // L'orologio finto può restare fermo fra due uscite. Ogni uscita deve avere un segno nuovo.
+    disk.remoteExitAt = maxOf(clock.now, disk.remoteExitAt + 1)
     endSession()
     rotateG()
     notice(AccountProtocol.What.STATE)
@@ -1374,6 +1420,8 @@ class FakeChatStore(
     endSession()
     disk.grants.clear()
     disk.wipes.clear()
+    disk.remoteExitAt = 0
+    disk.appearance = SharedAppearance.EMPTY
     disk.g = null
   }
 
@@ -1496,6 +1544,8 @@ class FakeChatStore(
     const val RING_WAIT = 8_000L
 
     const val MAX_GAPS = 100
+
+    private val APP_APPEARANCE_KEYS = setOf(Keys.MODE, Keys.ACCENT, Keys.GLASS, Keys.ICON_SET)
 
     /** Tutte le capacità del protocollo dell'account, delle persone e della Chat: lo Store della grande uscita. */
     val ALL_CAPABILITIES: Set<String> =

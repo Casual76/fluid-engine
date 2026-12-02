@@ -200,7 +200,11 @@ internal fun FileIcon(kind: FluidFileKind, size: Int) {
   }
 }
 
-internal fun fluidFileGlyph(kind: FluidFileKind): ImageVector = when (kind) {
+/**
+ * L'icona di un tipo di file, la stessa in tutto l'engine: [FluidFileTile], il visore di un file che nessuno legge e lo
+ * sfoglia-file di engine-files quando la miniatura non c'è (pubblica dalla F8.56).
+ */
+fun fluidFileGlyph(kind: FluidFileKind): ImageVector = when (kind) {
     FluidFileKind.Image -> FluidIcons.Image
     FluidFileKind.Pdf -> FluidIcons.PictureAsPdf
     FluidFileKind.Document -> FluidIcons.Description

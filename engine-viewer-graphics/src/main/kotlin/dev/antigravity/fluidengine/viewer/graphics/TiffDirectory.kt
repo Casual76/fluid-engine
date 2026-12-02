@@ -9,7 +9,7 @@ internal class TiffDirectory(bytes: ByteArray) {
   val first: Long
 
   init {
-    if (data.text(0, 2) !in setOf("II", "MM") || data.u16(2) != 42) corrupt("Intestazione TIFF non valida")
+    if (data.text(0, 2) !in setOf("II", "MM") || data.u16(2) != 42) corrupt(graphicsErrors.badTiffHeader)
     first = data.u32(4)
   }
 
@@ -34,7 +34,7 @@ internal class TiffDirectory(bytes: ByteArray) {
         else -> return LongArray(0)
       }
       val n = data.u32(entry + 4)
-      if (n > max) tooLarge("Tabella TIFF troppo grande")
+      if (n > max) tooLarge(graphicsErrors.tiffTableTooLarge)
       val length = n * width
       val origin = if (length <= 4) entry + 8 else data.offset(data.u32(entry + 8), length)
       return LongArray(n.toInt()) { index ->
@@ -48,7 +48,7 @@ internal class TiffDirectory(bytes: ByteArray) {
     }
 
     fun number(tag: Int, default: Int = 0): Int = values(tag, 16).firstOrNull()?.let {
-      if (it > Int.MAX_VALUE) tooLarge("Dimensione TIFF troppo grande")
+      if (it > Int.MAX_VALUE) tooLarge(graphicsErrors.tiffDimensionTooLarge)
       it.toInt()
     } ?: default
   }
@@ -60,13 +60,13 @@ internal class TiffDirectory(bytes: ByteArray) {
     return buildList {
       var offset = first
       while (offset != 0L) {
-        if (!seen.add(offset)) corrupt("Indice TIFF circolare")
-        if (size == 512) tooLarge("Il TIFF supera 512 pagine")
+        if (!seen.add(offset)) corrupt(graphicsErrors.circularTiff)
+        if (size == 512) tooLarge(graphicsErrors.tooManyTiffPages)
         val page = at(offset)
         add(page)
         offset = page.next
       }
-      if (isEmpty()) corrupt("Il TIFF non contiene pagine")
+      if (isEmpty()) corrupt(graphicsErrors.emptyTiff)
     }
   }
 }

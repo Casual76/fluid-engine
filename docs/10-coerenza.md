@@ -136,7 +136,9 @@ sui tasti trascinati veloci; i tick per le tacche vere; la coreografia dei tasti
 per i pulsanti di un `FluidAlert` nell'host. `FluidHapticTrace` (3.0) è lo strumento per verificarlo: un
 decoratore che scrive cosa è stato chiesto al vibratore, con l'esito stimato delle due reti. Nessun
 `LocalHapticFeedback`/`Vibrator` fuori da `haptics/`; per il codice che non è Compose c'è
-`fluidHapticsFor(context)`.
+`fluidHapticsFor(context)`. **La digitazione** (F8.66, K-04): un tasto di una tastiera suona `KeyTap`, che **non** si fonde con
+niente (l'altra eccezione, con i tre colpi del tasto che cresce, a «una vibrazione per momento»); il passo del Cancella tenuto è
+`KeyRepeat`, al più uno ogni 50 ms. La forza è `EngineSettings.hapticsStrength`, accanto all'interruttore.
 
 ## La matrice
 

@@ -123,6 +123,8 @@ interface ChatScene {
   // ── L'account e il permesso ─────────────────────────────────────────────────────────────────────────────────────
   /** Entra un account nello Store, con la sua persona. */
   fun signIn(account: String = "acc-ada", name: String = "Ada")
+  /** Imposta l'aspetto comune e l'eccezione dell'app con le chiavi del contratto dell'account. */
+  fun appearance(global: Map<String, String>, override: Map<String, String>? = null, follow: Boolean = true)
   /** L'utente dice sì alla Chat (la pagina `chat.request`): `g` nuovo. */
   fun grant()
   /** L'utente dice no. */

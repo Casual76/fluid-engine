@@ -142,7 +142,8 @@ internal fun DataTreePage(scope: FluidViewerCustomScope, model: DataTreeModel, s
   val strings = settings.strings
   var text by rememberSaveable { mutableStateOf(false) }
   var jump by remember { mutableStateOf<Int?>(null) }
-  val find = remember { DataTextFind() }
+  val words = rememberDataWords(settings)
+  val find = remember { DataTextFind(strings.find) }
   // F6C.19: i nodi aperti stanno qui, così «Espandi tutto» e «Comprimi tutto» di «•••» li cambiano anche dal testo.
   val expanded = remember(model) { mutableStateMapOf<Int, Boolean>().apply { model.initiallyExpanded().forEach { put(it, true) } } }
   DataInner(
@@ -178,9 +179,9 @@ internal fun DataTreePage(scope: FluidViewerCustomScope, model: DataTreeModel, s
       val document by produceState<FluidTextDocument?>(null, model) { value = model.text() }
       val doc = document
       if (doc == null) DataLoading(strings.loading, contentPadding)
-      else DataSourceView(doc, contentPadding, find, mark = model.tree.error?.line?.minus(1), jump = jump)
+      else DataSourceView(doc, contentPadding, find, words, mark = model.tree.error?.line?.minus(1), jump = jump)
     } else {
-      DataTreeView(model, expanded, contentPadding, strings) { line ->
+      DataTreeView(model, expanded, contentPadding, words) { line ->
         jump = line
         text = true
       }
@@ -191,7 +192,9 @@ internal fun DataTreePage(scope: FluidViewerCustomScope, model: DataTreeModel, s
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, Boolean>, padding: PaddingValues,
-  strings: FluidDataStrings, showLine: (Int) -> Unit) {
+  words: DataWords, showLine: (Int) -> Unit) {
+  val strings = words.strings
+  val page = strings.page
   val tree = model.tree
   val shown = remember(model) { mutableStateMapOf<Int, Int>() }
   val rows = remember(model, expanded.toMap(), shown.toMap()) { dataTreeRows(tree.root, expanded.keys, shown) }
@@ -205,7 +208,7 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
     tree.error?.let { error ->
       item(key = "error") {
         DataNotice(
-          strings.invalid, "Riga ${error.line}, colonna ${error.column}: ${error.message}",
+          strings.invalid, page.errorAt(error.line, error.column, error.message),
           Modifier.padding(horizontal = FluidScreenDefaults.HorizontalPadding, vertical = 8.dp), error = true,
           action = strings.showInText, onAction = { showLine(error.line - 1) },
         )
@@ -220,8 +223,10 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
           val node = row.node
           val container = node.kind.container && (node.children?.isNotEmpty() == true || !node.complete)
           val open = expanded[node.id] == true
-          val line = remember(node, colors, ndjson && row.depth == 0) { treeLine(node, colors, scheme.onSurfaceVariant, ndjson && row.depth == 0) }
-          val description = remember(node) { describe(node) }
+          val line = remember(node, colors, ndjson && row.depth == 0, words) {
+            treeLine(node, colors, scheme.onSurfaceVariant, ndjson && row.depth == 0, words)
+          }
+          val description = remember(node, words) { describe(node, words) }
           Row(
             Modifier.fillMaxWidth().heightIn(min = DataProfile.TreeRowHeight).drawBehind {
               val stroke = .7.dp.toPx()
@@ -231,14 +236,14 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
               .combinedClickable(
                 enabled = true,
                 role = if (container) Role.Button else null,
-                onClickLabel = if (container) (if (open) "Chiudi" else "Apri") else null,
-                onLongClickLabel = "Copia valore",
-                onLongClick = { clipboard.setText(AnnotatedString(copyText(node))) },
+                onClickLabel = if (container) (if (open) page.close else page.open) else null,
+                onLongClickLabel = page.copyValue,
+                onLongClick = { clipboard.setText(AnnotatedString(copyText(node, words))) },
                 onClick = { if (container) { if (open) expanded.remove(node.id) else expanded[node.id] = true } },
               )
               .semantics {
                 contentDescription = description
-                if (container) stateDescription = if (open) "aperto" else "chiuso"
+                if (container) stateDescription = if (open) page.expanded else page.collapsed
               }
               .padding(start = 14.dp + DataProfile.TreeIndent * row.depth, end = FluidScreenDefaults.HorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
@@ -257,7 +262,7 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
         is DataTreeRow.More -> {
           val total = row.parent.childCount
           Text(
-            strings.showMore(row.shown, total),
+            words.showMore(row.shown, total),
             Modifier.fillMaxWidth().heightIn(min = DataProfile.TreeRowHeight)
               .combinedClickable(role = Role.Button, onClick = { shown[row.parent.id] = row.shown + DataProfile.TreePage })
               .padding(start = 12.dp + DataProfile.TreeIndent * row.depth + 28.dp, top = 10.dp, bottom = 10.dp),
@@ -265,7 +270,7 @@ private fun DataTreeView(model: DataTreeModel, expanded: SnapshotStateMap<Int, B
           )
         }
         is DataTreeRow.Partial -> Text(
-          if (tree.truncated) strings.truncated(DataProfile.MaxTreeNodes) else "… il resto non si legge",
+          if (tree.truncated) words.truncated(DataProfile.MaxTreeNodes) else page.unreadableRest,
           Modifier.fillMaxWidth().padding(start = 12.dp + DataProfile.TreeIndent * row.depth + 28.dp, top = 10.dp, bottom = 10.dp),
           style = small, color = scheme.onSurfaceVariant,
         )
@@ -288,7 +293,8 @@ private fun dotColor(node: DataNode, c: DataTypeColors) = when (node.kind) {
 }
 
 /** La riga di un nodo: `chiave : valore` nei colori del tipo, `chiave : { } 7 chiavi  anteprima` per un contenitore. */
-private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.ui.graphics.Color, ndjsonRoot: Boolean): AnnotatedString = buildAnnotatedString {
+private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.ui.graphics.Color, ndjsonRoot: Boolean,
+  words: DataWords): AnnotatedString = buildAnnotatedString {
   val key = when (node.kind) {
     DataKind.Element -> node.name
     DataKind.Attribute -> "@${node.name}"
@@ -306,7 +312,7 @@ private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.
       withStyle(SpanStyle(color = muted)) { append(if (node.kind == DataKind.Object) "{ }" else "[ ]") }
       withStyle(SpanStyle(color = muted, fontSize = 12.sp)) {
         append("  ")
-        append(if (ndjsonRoot) DataText.counted(node.childCount, "riga", "righe") else node.summary())
+        append(if (ndjsonRoot) words.counted(node.childCount, words.strings.page.rows) else node.summary(words))
         node.preview()?.let { append("  ·  $it") }
       }
     }
@@ -314,7 +320,7 @@ private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.
       val value = node.value
       if (value != null) withStyle(SpanStyle(color = c.string)) { append("\"${value.replace('\n', ' ')}\"") }
       else withStyle(SpanStyle(color = muted)) {
-        append("< >  ${node.summary()}")
+        append("< >  ${node.summary(words)}")
         node.preview()?.let { append("  ·  $it") }
       }
     }
@@ -332,24 +338,26 @@ private fun treeLine(node: DataNode, c: DataTypeColors, muted: androidx.compose.
 }
 
 /** Cosa legge TalkBack: «nome, stringa, Fluid Glass»; «moduli, elenco di 6 elementi». */
-private fun describe(node: DataNode): String {
+private fun describe(node: DataNode, words: DataWords): String {
+  val page = words.strings.page
   val type = when (node.kind) {
-    DataKind.Object -> "oggetto, " + node.summary()
-    DataKind.Array -> "elenco, " + node.summary()
-    DataKind.String -> "stringa"
-    DataKind.Number -> "numero"
-    DataKind.Bool -> "vero o falso"
-    DataKind.Null -> "null"
-    DataKind.Date -> "data"
-    DataKind.Data -> "dati"
-    DataKind.Element -> "elemento, " + if (node.value != null) "testo" else node.summary()
-    DataKind.Attribute -> "attributo"
-    DataKind.Text -> "testo"
-    DataKind.Comment -> "commento"
-    DataKind.Instruction -> "istruzione"
+    DataKind.Object -> page.spokenObject + ", " + node.summary(words)
+    DataKind.Array -> page.spokenArray + ", " + node.summary(words)
+    DataKind.String -> page.spokenString
+    DataKind.Number -> page.spokenNumber
+    DataKind.Bool -> page.spokenBoolean
+    DataKind.Null -> page.spokenNull
+    DataKind.Date -> page.spokenDate
+    DataKind.Data -> page.spokenData
+    DataKind.Element -> page.spokenElement + ", " + if (node.value != null) page.spokenText else node.summary(words)
+    DataKind.Attribute -> page.spokenAttribute
+    DataKind.Text -> page.spokenText
+    DataKind.Comment -> page.spokenComment
+    DataKind.Instruction -> page.spokenInstruction
   }
   return listOfNotNull(node.name, type, node.value?.take(200)).joinToString(", ")
 }
 
 /** Il valore da copiare con la pressione lunga: il testo del valore, o il sottoalbero in JSON. */
-private fun copyText(node: DataNode): String = if (node.kind.container && node.value == null) DataTreeText.render(node) else node.value.orEmpty()
+private fun copyText(node: DataNode, words: DataWords): String =
+  if (node.kind.container && node.value == null) DataTreeText.render(node, words) else node.value.orEmpty()

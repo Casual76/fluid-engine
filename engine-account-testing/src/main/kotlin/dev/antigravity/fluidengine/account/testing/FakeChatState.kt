@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account.testing
 
+import dev.antigravity.fluidengine.account.SharedAppearance
 import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
 import dev.antigravity.fluidengine.account.chat.ChatFileState
 import java.security.MessageDigest
@@ -21,6 +22,8 @@ import kotlinx.serialization.json.longOrNull
  */
 class FakeChatDisk {
   internal var session: FakeSession? = null
+  internal var remoteExitAt = 0L
+  internal var appearance = SharedAppearance.EMPTY
   /** Il sì per account (§ 1.2): fuori dallo stato delle persone, legato all'installazione di Mail. */
   internal val grants = HashMap<String, FakeGrant>()
   /** Il numero del permesso di adesso; `null` senza sì. */

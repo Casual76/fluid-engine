@@ -41,7 +41,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -273,7 +272,7 @@ private fun RulerDialBody(
 
   Column(
     modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       // TalkBack legge il valore scritto, la posizione nell'intervallo, «imposta», «aumenta» e «diminuisci». La semantica
       // si legge qui (non ricompone) e, mentre il dito muove il righello, aspetta la fine del gesto (F7.24).

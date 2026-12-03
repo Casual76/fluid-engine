@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -98,7 +99,8 @@ internal object AiAssistDictationProtocol {
       protocol = json["protocol"].long()?.toInt() ?: AiAssistProtocol.PROTOCOL,
       opId = json["opId"].str()?.take(AiAssistProtocol.MaxIdChars + 1),
       history = json["history"].str()?.take(32),
-      language = json["lang"].str()?.take(16) ?: "it",
+      // F8.86: ogni app dell'engine scrive `lang`; senza, la lingua del telefono (quella di PampAI), non l'italiano fisso.
+      language = json["lang"].str()?.take(16) ?: FluidLanguage.current.tag,
       spokenLanguage = d["language"].str()?.take(40),
       style = d["style"].str()?.take(40),
       instruction = d["instruction"].str(),

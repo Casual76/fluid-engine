@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -437,7 +436,7 @@ fun FluidCapsuleAction(
     modifier = modifier
       .fluidTargetOutset(outset)
       .size(width + (outset?.let { it.start + it.end } ?: 0.dp), size + (outset?.let { it.top + it.bottom } ?: 0.dp))
-      .alpha(if (enabled) 1f else CapsuleActionDisabledAlpha)
+      .fluidDimmed(enabled, CapsuleActionDisabledAlpha)
       // Prima di tutto il resto: la crescita si applica solo a cio' che sta dopo (regola della pressione).
       .fluidPressable(
         // Anche il doppio tocco di TalkBack: un tasto con esito che lavora non riparte.

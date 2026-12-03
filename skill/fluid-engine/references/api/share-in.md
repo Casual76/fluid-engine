@@ -4,7 +4,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-share-in/sharein/FluidIncoming.kt`
 
-- `class FluidIncomingFile(val uri: Uri, val mimeType: String?, val name: String?, val sizeBytes: Long?)` — Un file arrivato, prima della copia: l'Uri dell'altra app, il tipo, il nome e il peso se l'app li dice.
+- `class FluidIncomingFile internal constructor(val uri: Uri, val mimeType: String?, val name: String?, val sizeBytes: Long?, val notGranted: Boolean)` — Un file arrivato, prima della copia: l'Uri dell'altra app, il tipo, il nome e il peso se l'app li dice.
 - `enum class FluidShareInProblem` — Perche' qualcosa non e' arrivato o non si tiene.
 - `sealed class FluidIncoming` — Cio' che e' arrivato, in una delle quattro forme in cui Android consegna (`SEND`, `SEND_MULTIPLE`, `PROCESS_TEXT`, `VIEW`): un testo, un link, dei file, o niente che si possa tenere. Lo legge [FluidShareIn.read].
   - `class Text(val text: String, val subject: String?, val selection: Boolean = false, val readOnly: Boolean = true) : FluidIncoming()` — Un testo; [selection] vero se viene dal menu del testo selezionato (`PROCESS_TEXT`), [readOnly] se non si puo' sostituire.
@@ -13,7 +13,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `class Unsupported(val problem: FluidShareInProblem, val detail: String = "") : FluidIncoming()` — Niente da tenere, e perche'.
 - `object FluidShareIn` — Lettura e copia degli arrivi da altre app (4.0, F8.10). Il flusso di un'attivita' che riceve:
   - `val Actions: Set<String>` — Le azioni che l'engine sa leggere.
-  - `suspend fun read(context: Context, intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy()): FluidIncoming` — Legge [intent]. Chiede al `ContentResolver` dell'altra app il tipo, il nome e il peso di ogni file: va su `Dispatchers.IO`. Dalla [policy] prende solo le autorita' fidate dell'app stessa; i limiti li applica [copy].
+  - `const val UnknownCaller: Int` — F8.88 (E-57) · «Non si sa chi ha mandato l'intent»: `Process.INVALID_UID`.
+  - `suspend fun read(context: Context, intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy(), callerUid: Int = fluidLaunchedFromUid(context)): FluidIncoming` — Legge [intent]. Chiede al `ContentResolver` dell'altra app il tipo, il nome e il peso di ogni file: va su `Dispatchers.IO`. Dalla [policy] prende solo le autorita' fidate dell'app stessa; i limiti li applica [copy].
+- `fun fluidLaunchedFromUid(context: Context): Int` — F8.88 (E-57) · L'UID dell'app che ha lanciato l'attività che riceve: `Activity.getLaunchedFromUid()` da Android 14 (API 34), quando [context] è (o avvolge) quell'attività. [FluidShareIn.UnknownCaller] prima di Android 14, fuori da un'attività, o quando Android non lo dice (l'altra app non ha condiviso la sua identità con `ActivityOptions.setShareIdentityEnabled`).
 
 ## `engine-share-in/sharein/FluidShareInCopy.kt`
 
@@ -23,12 +25,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val fraction: Float? get()` — La frazione fatta, se il totale e' noto.
 - `class FluidCopiedFile(val source: FluidIncomingFile, val file: File?, val problem: FluidShareInProblem?)` — Un file dopo la copia: la copia locale, o il motivo per cui non c'e'.
   - `val ok: Boolean get()`
-- `object FluidShareInFiles` — Le copie degli arrivi stanno qui: `cacheDir/fluid-share-in/<una cartella per arrivo>`.
+- `object FluidShareInFiles` — Le copie degli arrivi stanno qui: di serie `cacheDir/fluid-share-in/<una cartella per arrivo>`.
   - `const val Folder: String`
   - `fun root(context: Context): File`
   - `fun newSession(context: Context): File`
+  - `fun newSession(root: File): File` — F8.88 (E-55) · Una cartella d'arrivo nuova dentro [root], la cartella delle copie scelta dall'app.
   - `fun clean(context: Context, olderThanMillis: Long = 24L * 60 * 60 * 1000, now: Long = System.currentTimeMillis())` — Toglie gli arrivi piu' vecchi di [olderThanMillis] che l'app non ha spostato. Fuori dal thread principale.
+  - `fun clean(root: File, olderThanMillis: Long, now: Long = System.currentTimeMillis())` — F8.88 (E-55) · Lo stesso in una cartella delle copie dell'app ([root]): toglie le cartelle d'arrivo più vecchie di [olderThanMillis]. L'engine non la chiama mai da solo: un'app che tiene i file arrivati e non salvati per 30 giorni la chiama coi suoi 30 giorni, quando vuole (all'avvio, in un lavoro periodico). Fuori dal thread principale.
+- `enum class FluidShareInRetryOutcome` — F8.88 (E-56) · Com'è andato «Riprova» per un file scartato con «non si legge».
+- `class FluidShareInRetried(val copy: FluidCopiedFile, val outcome: FluidShareInRetryOutcome)` — F8.88 (E-56) · Un file ricopiato: la copia nuova (o il motivo, come in [FluidCopiedFile]) e com'è andata.
+- `class FluidShareInRetry(val copies: List<FluidCopiedFile>, val retried: List<FluidShareInRetried>)` — F8.88 (E-56) · L'esito di «Riprova»: [copies] è la lista intera dopo il tentativo (nello stesso ordine, coi file arrivati al posto di quelli scartati), [retried] i soli file riprovati. Vuota se non c'era niente da riprovare.
+  - `val recovered: List<FluidCopiedFile> get()` — I file arrivati adesso.
+  - `val permissionGone: List<FluidIncomingFile> get()` — I file il cui permesso non c'è più: vanno condivisi di nuovo dall'altra app.
+  - `val nothingToRetry: Boolean get()` — Vero se non c'era niente da riprovare (o se l'arrivo era occupato: una copia o un salvataggio in corso).
 - `suspend fun FluidShareIn.copy(context: Context, files: List<FluidIncomingFile>, policy: FluidShareInPolicy, into: File = FluidShareInFiles.newSession(context), onProgress: (FluidShareInProgress) -> Unit = {}): List<FluidCopiedFile>` — Copia [files] in [into], uno alla volta, su `Dispatchers.IO` (mai sul thread principale).
+- `suspend fun FluidShareIn.retry(context: Context, copies: List<FluidCopiedFile>, policy: FluidShareInPolicy, into: File, onProgress: (FluidShareInProgress) -> Unit = {}): FluidShareInRetry` — F8.88 (E-56) · Ricopia i file di [copies] scartati con «non si legge» ([FluidShareInProblem.Unreadable]), nella cartella dell'arrivo [into], finché il permesso dell'altra app vale ancora (di solito: finché l'attività che ha ricevuto è aperta). Gli altri motivi (tipo, peso dichiarato, numero, Uri insicuro, spazio) non cambiano riprovando e restano.
 
 ## `engine-share-in/sharein/FluidShareInSheet.kt`
 
@@ -42,9 +53,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var phase: FluidShareInPhase by mutableStateOf(FluidShareInPhase.Reading)`
   - `val content: FluidShareInContent?` — Il contenuto da salvare, quando c'e' qualcosa da salvare.
   - `val rejected: List<FluidCopiedFile> get()` — I file scartati, col motivo.
-  - `suspend fun receive(context: Context, intent: Intent?)` — Legge e copia. Chiamato una volta da [rememberFluidShareInState].
-- `@Composable fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy()): FluidShareInState` — Lo stato dell'arrivo di [intent], che comincia subito a leggere e a copiare. La cartella delle copie si salva: dopo una rotazione l'arrivo si ricopia **nella stessa cartella** (gli stessi nomi), senza lasciare copie orfane (R2).
-- `data class FluidShareInLabels(val cancel: String = "Annulla", val save: String = "Salva", val destination: String = "Dove", val reading: String = "Leggo cosa è arrivato…", val copying: String = "Copio %1\$d di %2\$d…", val saving: String = "Salvo…", val saved: String = "Salvato", val nothing: String = "Niente da salvare qui.", val textSelection: String = "Testo selezionato", val rejected: String = "Non arrivati: %s", val tooLarge: String = "troppo grande", val tooMany: String = "troppi file", val typeNotAccepted: String = "tipo non accettato", val unreadable: String = "non si legge", val unsafe: String = "non sicuro", val notAShare: String = "non è una condivisione", val empty: String = "vuoto", val failed: String = "Non si è salvato")` — Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese ([of]). `FluidShareInLabels()` resta l'italiano, [english] l'inglese.
+  - `var folder: File? by mutableStateOf(null)` — F8.88 (E-55) · La cartella di questo arrivo, dove stanno le copie private: dentro `cacheDir/fluid-share-in` di serie, dentro il `copiesIn` dell'app se lo ha dato. Null finché non arrivano dei file.
+  - `val retryable: List<FluidCopiedFile>` — F8.88 (E-56) · I file che «Riprova» può ancora ricopiare: quelli scartati con «non si legge» il cui permesso non è risultato scaduto.
+  - `suspend fun receive(context: Context, intent: Intent?)` — Legge e copia. Chiamato una volta da [rememberFluidShareInState]. F8.88 (E-57): chi ha condiviso si cerca in [context], se è l'attività che riceve ([fluidLaunchedFromUid]).
+  - `suspend fun retry(context: Context): FluidShareInRetry` — F8.88 (E-56) · «Riprova»: ricopia nella cartella dell'arrivo i file scartati con «non si legge» ([retryable]), finché il permesso dell'altra app vale (di solito: finché l'attività che ha ricevuto è aperta). Durante il tentativo la fase è [FluidShareInPhase.Copying], con l'avanzamento; dopo, i file arrivati sono in [copies] e in [content].
+- `@Composable fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy(), copiesIn: File? = null): FluidShareInState` — Lo stato dell'arrivo di [intent], che comincia subito a leggere e a copiare. La cartella delle copie si salva: dopo una rotazione l'arrivo si ricopia **nella stessa cartella** (gli stessi nomi), senza lasciare copie orfane (R2).
+- `data class FluidShareInLabels(val cancel: String = "Annulla", val save: String = "Salva", val destination: String = "Dove", val reading: String = "Leggo cosa è arrivato…", val copying: String = "Copio %1\$d di %2\$d…", val saving: String = "Salvo…", val saved: String = "Salvato", val nothing: String = "Niente da salvare qui.", val textSelection: String = "Testo selezionato", val rejected: String = "Non arrivati: %s", val tooLarge: String = "troppo grande", val tooMany: String = "troppi file", val typeNotAccepted: String = "tipo non accettato", val unreadable: String = "non si legge", val unsafe: String = "non sicuro", val notAShare: String = "non è una condivisione", val empty: String = "vuoto", val failed: String = "Non si è salvato", val name: String = "Nome", val choose: String = "Scegli…", val retry: String = "Riprova", val permissionGone: String = "permesso scaduto, condividilo di nuovo", val noSpace: String = "spazio finito")` — Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese ([of]). `FluidShareInLabels()` resta l'italiano, [english] l'inglese.
   - `companion object`
     - `fun of(language: FluidLanguage): FluidShareInLabels` — F8.53 · Le parole di una lingua: `FluidShareInLabels()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono.
     - `fun english(): FluidShareInLabels` — F8.53 · Le stesse parole in inglese.
@@ -55,8 +69,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val Cancel`
   - `const val Preview`
   - `const val Status`
+  - `const val Name` — F8.88 · Il campo del nome di un file solo.
+  - `const val Choose` — F8.88 · La riga «Scegli…».
+  - `const val Retry` — F8.88 · Il tasto «Riprova».
   - `fun destination(id: String): String`
-- `@Composable fun FluidShareInSheet(state: FluidShareInState, destinations: List<FluidShareInDestination>, onSave: suspend (FluidShareInDestination, FluidShareInContent) -> Unit, onClose: () -> Unit, title: String, initialDestination: String? = null, labels: FluidShareInLabels = FluidShareInLabels.of(fluidLanguage()))` — Il foglio degli arrivi (4.0, F8.10, `arrivi-da-altre-app`): la Share Extension di iOS, sopra l'app di partenza. «Annulla», il titolo e «Salva» in cima; l'anteprima di cio' che arriva (il testo, il link, i file con il loro stato); l'avanzamento della copia; le destinazioni ([destinations], la scelta di partenza da una scorciatoia di condivisione).
+- `@Composable fun FluidShareInSheet(state: FluidShareInState, destinations: List<FluidShareInDestination>, onSave: suspend (FluidShareInDestination, FluidShareInContent) -> Unit, onClose: () -> Unit, title: String, initialDestination: String? = null, labels: FluidShareInLabels = FluidShareInLabels.of(fluidLanguage()), editableName: Boolean = false, onChooseDestination: (suspend () -> FluidShareInDestination?)? = null, showRetry: Boolean = false)` — Il foglio degli arrivi (4.0, F8.10, `arrivi-da-altre-app`): la Share Extension di iOS, sopra l'app di partenza. «Annulla», il titolo e «Salva» in cima; l'anteprima di cio' che arriva (il testo, il link, i file con il loro stato); l'avanzamento della copia; le destinazioni ([destinations], la scelta di partenza da una scorciatoia di condivisione).
 - `object FluidShareInWindow` — La finestra dell'attivita' che riceve (4.0, F8.10): trasparente sopra l'app di partenza, da bordo a bordo, con la sfocatura di sistema dietro (Android 12 e oltre, `FLAG_BLUR_BEHIND`) quando il dispositivo la permette. Da chiamare in `onCreate`, prima di `setContent`, in un'attivita' col tema `Theme.FluidShareIn`.
   - `const val BlurDp: Float` — Il raggio della sfocatura dietro, a occhio (24 novembre 2026): quanto basta perche' il testo dietro non si legga.
   - `fun install(activity: Activity)`

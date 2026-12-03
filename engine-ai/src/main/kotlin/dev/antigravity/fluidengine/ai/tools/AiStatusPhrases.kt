@@ -1,6 +1,8 @@
 package dev.antigravity.fluidengine.ai.tools
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Le **frasi fisse** di cosa fa l'assistente, per le righe di stato che PampAI manda alle altre app (R4, scelta di
@@ -19,10 +21,12 @@ import java.text.Normalizer
  *   riprodurre, aprire) e restituisce la frase fissa con la chiave dell'icona ([AiStatusPhrase.icon]). Uno strumento
  *   fuori catalogo dice «Uso Fluid Weather»: «Uso» col nome dell'app che lo fornisce (scelta di Alessio).
  *
- * Le frasi sono in italiano e in inglese (una lingua che comincia per `en`; ogni altra cade sull'italiano, come
- * `AiAssistTexts`). Le parole sono «a occhio» (27/11/2026): prima persona al presente, come «Leggo il meteo»; quelle
- * del ragionamento sono **giocose** alla maniera di Claude Code (scelta di Alessio: vivaci ma brevi, mai battute che
- * sembrino un errore o una presa in giro), coi puntini; quelle degli strumenti sono sobrie e senza.
+ * Le frasi sono in italiano e in inglese: **l'italiano solo per l'italiano, l'inglese per ogni altra lingua** (F8.86, la
+ * regola dell'engine di F8.53, come `AiAssistTexts`; prima ogni lingua che non cominciava per `en` cadeva sull'italiano), e
+ * di serie nella lingua del processo ([FluidLanguage.current]). Le parole sono «a occhio» (27/11/2026): prima persona al
+ * presente, come «Leggo il meteo»; quelle del ragionamento sono **giocose** alla maniera di Claude Code (scelta di
+ * Alessio: vivaci ma brevi, mai battute che sembrino un errore o una presa in giro), coi puntini; quelle degli strumenti
+ * sono sobrie e senza.
  */
 object AiStatusPhrases {
 
@@ -98,7 +102,7 @@ object AiStatusPhrases {
   private const val ThinkingStride = 7
 
   /** La frase del ragionamento numero [index] (qualunque intero: si prende il resto). */
-  fun thinking(index: Int, language: String = "it"): String =
+  fun thinking(index: Int, language: String = FluidLanguage.current.tag): String =
     (if (en(language)) ThinkingEn else ThinkingIt)[Math.floorMod(index, ThinkingCount)]
 
   /** La prima frase per una domanda: [seed] e' qualcosa della domanda (il suo id), cosi' ogni domanda parte altrove. */
@@ -121,7 +125,7 @@ object AiStatusPhrases {
    * Weather»), «Uso un'app» se c'e' l'app ([hasApp]) ma non il suo nome, «Uso uno strumento» senza app. [appName] e' il
    * nome dell'app (la sua etichetta), mai testo della persona: chi la passa la controlla.
    */
-  fun tool(name: String, language: String = "it", hasApp: Boolean = false, appName: String? = null): AiStatusPhrase {
+  fun tool(name: String, language: String = FluidLanguage.current.tag, hasApp: Boolean = false, appName: String? = null): AiStatusPhrase {
     val english = en(language)
     Steps[name.trim().lowercase()]?.let { return it.phrase(Action.Read, english) }
     val tokens = tokens(name)
@@ -136,7 +140,7 @@ object AiStatusPhrases {
    * di tool. **La riga non esce mai**: esce solo una frase fissa. Senza un ambito riconosciuto: con un'app «Uso
    * [appName]», senza una frase del ragionamento (chi scrive «Chiedo a un modello» sta pensando).
    */
-  fun fromLine(line: String, language: String = "it", hasApp: Boolean = false, seed: Int = 0, appName: String? = null): AiStatusPhrase {
+  fun fromLine(line: String, language: String = FluidLanguage.current.tag, hasApp: Boolean = false, seed: Int = 0, appName: String? = null): AiStatusPhrase {
     val clean = line.trim()
     val english = en(language)
     thinkingIndexOf(clean)?.let { return AiStatusPhrase(thinking(it, language), IconThinking, KindThinking, known = true) }
@@ -152,7 +156,7 @@ object AiStatusPhrases {
   fun isPhrase(line: String): Boolean = thinkingIndexOf(line) != null || line in Known || line in GenericLines
 
   /** Tutte le frasi degli strumenti nella lingua [language], senza doppioni: per le prove e per chi le vuole mostrare. */
-  fun toolLines(language: String = "it"): List<String> {
+  fun toolLines(language: String = FluidLanguage.current.tag): List<String> {
     val english = en(language)
     val out = LinkedHashSet<String>()
     (Steps.values + Domains).forEach { d -> Action.entries.forEach { a -> out += d.phrase(a, english).line } }
@@ -228,7 +232,9 @@ object AiStatusPhrases {
 
   // ── dentro ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  private fun en(language: String) = language.lowercase().startsWith("en")
+  /** F8.86: `it` (anche `it-CH`) è l'italiano, ogni altra lingua l'inglese (F8.53). */
+  private fun en(language: String) =
+    FluidLanguage.of(language.trim().replace('_', '-').takeIf { it.isNotEmpty() }?.let { Locale.forLanguageTag(it) }) == FluidLanguage.English
 
   internal enum class Action { Read, Write, Edit, Delete, Send, Play, Stop, Open }
 

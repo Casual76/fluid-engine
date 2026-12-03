@@ -396,7 +396,7 @@ fun FluidButton(
   Box(
     modifier = modifier
       .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-      .alpha(if (enabled) 1f else 0.4f)
+      .fluidDimmed(enabled, 0.4f)
       .fluidPressable(
         onClick = onClick,
         enabled = enabled && !loading,
@@ -1220,7 +1220,7 @@ internal fun FluidChipCore(
     Box(
       modifier = modifier
         .then(menuGate)
-        .alpha(if (enabled) 1f else 0.4f)
+        .fluidDimmed(enabled, 0.4f)
         .defaultMinSize(minHeight = FluidChipMinTarget)
         .semantics { this.selected = selected }
         .glassControlSurfaceInked(
@@ -1287,7 +1287,7 @@ internal fun FluidChipCore(
   Box(
     modifier = modifier
       .then(menuGate)
-      .alpha(if (enabled) 1f else 0.4f)
+      .fluidDimmed(enabled, 0.4f)
       .defaultMinSize(minHeight = FluidChipMinTarget)
       .semantics { this.selected = selected }
       // Outside the clip and the fill, so the pill is what grows (2.11.0): inside them only the

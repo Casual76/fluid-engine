@@ -1,8 +1,28 @@
 package dev.antigravity.fluidengine.ui.page
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.observeReads
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.runtime.CompositionLocalContext
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.RememberObserver
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -15,7 +35,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.text.TextStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidBarShadeSink
 import dev.antigravity.fluidengine.ui.fluid.FluidTitleMorphState
@@ -26,7 +57,9 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarMinimizeProgress
 import dev.antigravity.fluidengine.ui.fluid.toolbar.ToolbarSearch
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarTitleMode
 import dev.antigravity.fluidengine.ui.fluid.toolbar.buildFluidToolbar
+import dev.antigravity.fluidengine.ui.glass.backdrop.backdrops.LayerBackdrop
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState.PageRole
+import kotlin.math.roundToInt
 
 /**
  * Quello che una pagina dice della sua barra (3.0, fase 8): titolo, tasto indietro, azioni e i
@@ -278,6 +311,13 @@ internal class FluidPageBarSlot private constructor(
   internal var settled: Boolean by mutableStateOf(false)
     private set
 
+  /**
+   * F8.87 (M-100 di Pampa Mail) · La navigazione adattiva **dentro** questa pagina, se ce n'è una ([FluidPageBarNavigation]):
+   * la scrive la navigazione, la legge la barra dell'host, che così comincia dopo la sua colonna e non passa sotto la
+   * barra laterale aperta a mano. Null per le pagine senza (quasi tutte).
+   */
+  internal var navigation: FluidPageBarNavigation? by mutableStateOf(null)
+
   internal fun add(source: FluidPageBarSource) {
     registrations += source
   }
@@ -371,6 +411,28 @@ internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageB
   /** Il posto della scheda [page], da dare alla sua pagina come `LocalFluidPageBar`. */
   fun slotFor(page: Any): FluidPageBarSlot = slot.tabSlot(page, slots)
 
+  /**
+   * F8.84 · Nel fotogramma della consegna la barra dell'host mostra ancora la scheda di prima; dal fotogramma dopo il suo
+   * vetro (la striscia in cima, i tasti) rifrange il fondale di [page]. Quel fondale si registra solo se qualcuno lo
+   * guarda (`LayerBackdrop.onDemand`): se il primo a guardarlo è la barra, nel fotogramma in cui la pagina compare la
+   * registrazione nasce vuota, e la barra (che Compose registra prima della pagina, se la pagina non ha altro da rifare)
+   * la trova vuota e resta senza striscia per un fotogramma. Qui lo si guarda già durante la consegna, come la chrome
+   * guarda la pagina nuova da M5b: la pagina, posata e trasparente, lo registra, e la barra lo trova pronto.
+   *
+   * Solo per una scheda già composta che ha detto la sua barra (una scheda viva); alla prima visita la pagina si
+   * registra nella misura di questo stesso fotogramma, e la barra resta quella di sempre.
+   */
+  @Composable
+  fun ReadAhead(page: Any) {
+    val backdrop = slots[page]?.takeIf { it.described || it.settled }?.spec?.backdrop ?: return
+    DisposableEffect(backdrop) {
+      val sources = ArrayList<LayerBackdrop>(1)
+      backdrop.backdrop.forEachPart { part -> if (part is LayerBackdrop && part.onDemand && part !in sources) sources += part }
+      sources.forEach { it.addReader() }
+      onDispose { sources.forEach { it.removeReader() } }
+    }
+  }
+
   init {
     // Nella composizione, come una registrazione: la barra dell'host la trova già nel primo fotogramma.
     slot.add(this)
@@ -457,3 +519,201 @@ internal val LocalFluidBarPieceSink = staticCompositionLocalOf<FluidBarPieceSink
 
 /** Il registro dei posti di un host, dalla chiave della pagina. */
 internal typealias FluidPageBarRegistry = SnapshotStateMap<Any, FluidPageBarSlot>
+
+/**
+ * F8.87 (M-100 di Pampa Mail) · Quanto occupa, dal bordo d'inizio della pagina, la `FluidAdaptiveNavigation` che sta
+ * **dentro** una pagina di un host: il guscio di Mail ha un host solo, e la navigazione sta nella sua pagina delle zone. Lì
+ * la barra in alto di una pagina a una colonna (una zona, la lista senza dettaglio accanto) la disegna l'host, sopra la
+ * pagina intera e quindi sopra la navigazione: la fascia «Torna all'inizio» copriva la metà alta del ☰ della barra laterale
+ * e il vetro della fascia ci passava sopra.
+ *
+ * [column] è la colonna che la navigazione toglie alla pagina (il rail, la barra laterale ripiegata o aperta accanto, anche
+ * mentre si apre); [cover] quanto copre sopra la pagina, cioè la colonna o, aperta a mano, la barra laterale più larga.
+ * In px, letti a ogni fotogramma (in layout e in disegno). Le scrive la navigazione ([FluidPageBarSlot.navigation]).
+ */
+@Stable
+internal class FluidPageBarNavigation {
+  var column: () -> Float by mutableStateOf({ 0f })
+  var cover: () -> Float by mutableStateOf({ 0f })
+
+  /**
+   * F8.87b · Il velo della barra laterale aperta a mano, col suo alfa già in proporzione alla corsa (trasparente da chiusa):
+   * la barra dell'host lo stende sopra di sé, come la navigazione sopra la pagina. Letto in disegno.
+   */
+  var veil: () -> Color by mutableStateOf({ Color.Transparent })
+
+  /** F8.87b · La barra laterale è aperta a mano: la barra dell'host sta sotto il velo, non risponde e TalkBack non la legge. */
+  var modal: Boolean by mutableStateOf(false)
+
+  /** F8.87b · Richiude la barra laterale aperta a mano: un tocco sul velo sopra la barra dell'host. */
+  var dismiss: () -> Unit = {}
+}
+
+/** F8.87b · La navigazione della pagina in cima della barra dell'host: quella che può essere aperta a mano. */
+private fun FluidPageBarRegistry.upperNavigation(pages: () -> Pair<Any?, Any?>): FluidPageBarNavigation? =
+  pages().first?.let { this[it]?.navigation }
+
+/**
+ * F8.87 · Quanto della barra dell'host lascia libero, dal bordo d'inizio, la navigazione delle pagine che la barra mostra
+ * ([upper] in cima, [lower] sotto), in px: a riposo quello della pagina in cima; mentre due pagine si muovono ognuna pesa
+ * come lo sfondo della barra ([anchoredBarPageWeight]). Così una pagina che copre la navigazione (la mail come pagina sul
+ * tablet in verticale) porta la barra a finestra intera mentre arriva, e uscendo la riporta dopo la colonna. Pura.
+ */
+internal fun fluidPageBarNavigationInset(moving: Boolean, frontFraction: Float, upper: Float, lower: Float): Float =
+  if (!moving) {
+    upper.coerceAtLeast(0f)
+  } else {
+    (anchoredBarPageWeight(PageRole.Upper, frontFraction) * upper.coerceAtLeast(0f) +
+      anchoredBarPageWeight(PageRole.Lower, frontFraction) * lower.coerceAtLeast(0f)).coerceAtLeast(0f)
+  }
+
+/** [fluidPageBarNavigationInset] per l'host [state] adesso, con [of] che sceglie la colonna o quanto copre. Letto in layout e in disegno. */
+internal fun fluidPageBarNavigationPx(
+  state: FluidPageHostState,
+  registry: FluidPageBarRegistry,
+  upper: Any?,
+  lower: Any?,
+  of: (FluidPageBarNavigation) -> Float,
+): Float {
+  fun px(page: Any?): Float = page?.let { registry[it]?.navigation }?.let(of) ?: 0f
+  val moving = state.isMoving
+  return fluidPageBarNavigationInset(moving, if (moving) state.frontFraction() else 0f, px(upper), if (moving) px(lower) else 0f)
+}
+
+/**
+ * F8.87 (M-100 di Pampa Mail) · La barra dell'host di [state] accanto alla navigazione adattiva che sta dentro le sue pagine
+ * ([FluidPageBarNavigation]), con [pages] la pagina in cima e quella sotto:
+ *
+ * - **misurata e posata dopo la colonna**: il vetro della fascia, «Torna all'inizio», i tasti, il titolo agganciato (al
+ *   centro della pagina, non della finestra), la barra in basso e il campo della ricerca. Il titolo grande resta dov'è: le
+ *   sue ancore stanno nelle coordinate della pagina. I ritagli fra due pagine che si muovono lo sanno ([FluidPageHostState.barCoverage]);
+ * - con la barra laterale **aperta a mano sopra la pagina**, più larga della colonna, **tagliata dove lei copre**: nel
+ *   disegno e nei tocchi (il taglio è il ritaglio di un layer, che vale anche per chi si chiede chi sta sotto il dito);
+ * - F8.87b · e **il resto sotto il velo** della barra laterale aperta a mano, come su iPadOS: il velo steso sopra quello
+ *   che la barra disegna (solo sui suoi pixel: dove è trasparente si vede la pagina, già velata dalla navigazione, e il
+ *   velo non si somma), e per TalkBack la barra sparisce coi suoi discendenti finché è aperta. I tocchi li prende
+ *   [FluidPageBarModalCatcher]. Il velo si disegna nel layer della barra, dopo di lei: nessuna sorgente di vetro cambia.
+ *
+ * [navigated] falso (nessuna navigazione nelle pagine dell'host: quasi sempre) non aggiunge niente, nemmeno il layer.
+ */
+internal fun Modifier.fluidPageBarBesideNavigation(
+  state: FluidPageHostState,
+  registry: FluidPageBarRegistry,
+  navigated: Boolean,
+  pages: () -> Pair<Any?, Any?>,
+): Modifier = if (!navigated) {
+  this
+} else {
+  this
+    .layout { measurable, constraints ->
+      val (upper, lower) = pages()
+      val dx = fluidPageBarNavigationPx(state, registry, upper, lower) { it.column() }.roundToInt().coerceIn(0, constraints.maxWidth)
+      // Da destra a sinistra la barra si accorcia dal lato destro e il suo bordo sinistro resta quello dell'host.
+      val start = if (layoutDirection == LayoutDirection.Ltr) dx.toFloat() else 0f
+      if (state.barStartPx != start) state.barStartPx = start
+      if (dx == 0) {
+        val bar = measurable.measure(constraints)
+        return@layout layout(bar.width, bar.height) { bar.place(0, 0) }
+      }
+      val bar = measurable.measure(constraints.offset(horizontal = -dx))
+      layout(constraints.maxWidth, bar.height) { bar.placeRelative(dx, 0) }
+    }
+    .graphicsLayer {
+      val (upper, lower) = pages()
+      val column = fluidPageBarNavigationPx(state, registry, upper, lower) { it.column() }.roundToInt()
+      val cut = fluidPageBarNavigationPx(state, registry, upper, lower) { it.cover() } - column
+      clip = cut > .5f
+      shape = if (clip) FluidPageBarCut(cut) else RectangleShape
+      // F8.87b: il velo sta solo sui pixel della barra (SrcAtop), quindi la barra si compone a parte finché c'è.
+      val veiled = (upper?.let { registry[it]?.navigation }?.veil?.invoke()?.alpha ?: 0f) > 0f
+      compositingStrategy = if (veiled) CompositingStrategy.Offscreen else CompositingStrategy.Auto
+    }
+    .then(FluidPageBarVeilElement(registry, pages))
+}
+
+/**
+ * F8.87b · Il velo e il silenzio della barra dell'host sotto la barra laterale aperta a mano ([fluidPageBarBesideNavigation]).
+ * Il velo si legge in disegno, fotogramma per fotogramma; lo stato aperto si osserva dal nodo, come
+ * `fluidGlassModalObscuredQuietly`: aprire la barra rifà la semantica e non ricompone la barra.
+ */
+private data class FluidPageBarVeilElement(
+  val registry: FluidPageBarRegistry,
+  val pages: () -> Pair<Any?, Any?>,
+) : ModifierNodeElement<FluidPageBarVeilNode>() {
+  override fun create() = FluidPageBarVeilNode(registry, pages)
+
+  override fun update(node: FluidPageBarVeilNode) {
+    node.registry = registry
+    node.pages = pages
+    node.observe()
+  }
+
+  override fun InspectorInfo.inspectableProperties() {
+    name = "fluidPageBarVeil"
+  }
+}
+
+private class FluidPageBarVeilNode(var registry: FluidPageBarRegistry, var pages: () -> Pair<Any?, Any?>) :
+  Modifier.Node(), DrawModifierNode, SemanticsModifierNode, ObserverModifierNode {
+  private var modal = false
+
+  // In Compose 1.10 `hideFromAccessibility()` nasconde solo il nodo che lo porta: i discendenti si tolgono qui.
+  override val shouldClearDescendantSemantics: Boolean get() = modal
+
+  override fun onAttach() = observe()
+
+  override fun onObservedReadsChanged() = observe()
+
+  fun observe() {
+    var now = false
+    observeReads { now = registry.upperNavigation(pages)?.modal == true }
+    if (now != modal) {
+      modal = now
+      invalidateSemantics()
+    }
+  }
+
+  override fun SemanticsPropertyReceiver.applySemantics() {
+    if (modal) hideFromAccessibility()
+  }
+
+  override fun ContentDrawScope.draw() {
+    drawContent()
+    val veil = registry.upperNavigation(pages)?.veil?.invoke() ?: return
+    if (veil.alpha > 0f) drawRect(veil, blendMode = BlendMode.SrcAtop)
+  }
+}
+
+/**
+ * F8.87b · Con la barra laterale aperta a mano, sopra la barra dell'host: prende ogni tocco fuori dalla barra laterale
+ * (dove lei copre la barra dell'host è già tagliata via) e la richiude, e il tocco non arriva al controllo sotto (il campo
+ * della ricerca, l'avatar), come il velo della navigazione sopra la pagina. Si compone solo mentre è aperta.
+ */
+@Composable
+internal fun BoxScope.FluidPageBarModalCatcher(registry: FluidPageBarRegistry, pages: () -> Pair<Any?, Any?>) {
+  val current by rememberUpdatedState(pages)
+  val navigation by remember(registry) { derivedStateOf { registry.upperNavigation { current() }?.takeIf { it.modal } } }
+  val open = navigation ?: return
+  Box(Modifier.matchParentSize().pointerInput(open) { detectTapGestures { open.dismiss() } })
+}
+
+/**
+ * Il riquadro della barra dell'host meno i primi [startPx] dal bordo d'inizio, dove la barra laterale aperta a mano copre la
+ * pagina: il ritaglio del layer della barra. Largo sopra, sotto e dopo la barra, che non si taglia altrove.
+ */
+private class FluidPageBarCut(private val startPx: Float) : Shape {
+  override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    val reach = size.width + size.height
+    return Outline.Rectangle(
+      if (layoutDirection == LayoutDirection.Ltr) {
+        Rect(startPx, -reach, size.width + reach, size.height + reach)
+      } else {
+        Rect(-reach, -reach, size.width - startPx, size.height + reach)
+      },
+    )
+  }
+
+  override fun equals(other: Any?): Boolean = other is FluidPageBarCut && other.startPx == startPx
+
+  override fun hashCode(): Int = startPx.hashCode()
+}

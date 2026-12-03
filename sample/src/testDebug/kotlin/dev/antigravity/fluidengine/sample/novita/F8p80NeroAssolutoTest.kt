@@ -116,9 +116,10 @@ class F8p80NeroAssolutoTest {
   /**
    * Compone [content], lascia riposare la pagina, cambia con [change] e conta l'inchiostro di [label] in 40 fotogrammi;
    * poi la lascia riposare e conta l'ultima volta. **Una riga vuota ha meno del 15 % dell'inchiostro di quella a riposo**
-   * (sulla base: 1-12 %); la soglia è la metà, perché nel gruppo senza vetro il pomello di vetro dell'interruttore
-   * arriva senza il suo bordo nel primo fotogramma (lo disegna il fotogramma dopo) e toglie un quinto dell'inchiostro
-   * (79 %) senza vuotare la riga: si vede nella cattura `sezione-piatta-primo-fotogramma.png`.
+   * (sulla base: 1-12 %); la soglia è la metà, perché fino alla F8.84 nel gruppo senza vetro il pomello di vetro
+   * dell'interruttore arrivava senza il suo bordo nel primo fotogramma (lo disegnava il fotogramma dopo) e toglieva un quinto
+   * dell'inchiostro (79 %) senza vuotare la riga: si vede nella cattura `sezione-piatta-primo-fotogramma.png` di F8.80.
+   * Dalla F8.84 il primo fotogramma è uguale al riposo (`F8p84KnobShadowTest`, che lo chiede al pixel).
    * Le catture del primo fotogramma e della riga a riposo vanno in `build/f8-80-nero/`.
    */
   private fun steady(name: String, label: String, change: () -> Unit, content: @Composable () -> Unit) {

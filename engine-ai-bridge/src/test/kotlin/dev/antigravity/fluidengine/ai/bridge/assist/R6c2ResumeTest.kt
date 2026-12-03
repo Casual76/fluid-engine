@@ -62,7 +62,7 @@ class R6c2ResumeTest {
     val c = client(DirectConnector(host, Archive.caller), app.attacher)
 
     // La prima domanda sul PDF riesce.
-    val first = (c.start(AiAssistRequest(AiAssistTask.answer("prima"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Started).ticket
+    val first = (c.start(AiAssistRequest(AiAssistTask.answer("prima"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Started).ticket
     advanceUntilIdle()
     assertTrue(c.observe(first).toList().last().done)
 
@@ -70,7 +70,7 @@ class R6c2ResumeTest {
     // detto non torna coi byte. Cade nel trasferimento, prima del modello.
     val bytes = fakePdf(3)
     val again = pdfFile(bytes, size = bytes.size + 500L, pages = AiAssistPageRange(2, 3, 3))
-    val started = c.start(AiAssistRequest(AiAssistTask.answer("seconda"), chat = AiAssistChat.Existing(first.chatId!!), file = again))
+    val started = c.start(AiAssistRequest(AiAssistTask.answer("seconda"), chat = AiAssistChat.Existing(first.chatId!!), file = again, language = "it"))
     assertTrue("la seconda parte: ${(started as? AiAssistStart.Refused)?.error?.code}", started is AiAssistStart.Started)
     val second = (started as AiAssistStart.Started).ticket
     advanceUntilIdle()

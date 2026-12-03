@@ -431,15 +431,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val DefaultTimeoutMillis: Long` — Il tempo massimo di serie: 2,5 s. Office si dà 2 s per disegnare una pagina (F6C.15b) e un file grande deve ancora copiarsi; oltre, l'icona è meglio di una tessera vuota. A occhio, 23 novembre 2026.
   - `const val RetryAfterTimeoutMillis: Long` — Dopo quanto si riprova un file che aveva superato il tempo: 30 s, a occhio, 23 novembre 2026.
   - `const val Parallelism: Int` — Quanti file si leggono insieme: 3, come i nuclei grandi di un telefono di fascia media. A occhio, 23 novembre 2026.
+  - `var appCache: FluidThumbnailCache?` — F8.89 (E-60) · La cache su disco dell'app per le miniature ([FluidThumbnailCache]): si legge prima della sorgente e del file, e riceve le miniature che fa l'engine. Di serie null: solo la memoria, come prima. Si aggancia una volta all'avvio; vale per tutte le tessere del processo.
   - `var memoryLimitBytes: Long` — Il tetto della cache in byte. Di serie un ottavo della memoria dell'app, al più 48 MB: una griglia di sessanta tessere da 450 px sta intera. Abbassarlo toglie subito le miniature in più.
   - `val cachedCount: Int get()` — Quante miniature e quanti byte tiene la cache adesso: per i test e per chi misura.
   - `val cachedBytes: Long get()`
   - `fun cached(file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light): FluidFileThumbnail?` — La miniatura già pronta, senza leggere niente: per la prima composizione di una tessera. `null` se non c'è.
-  - `suspend fun load(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light, timeoutMillis: Long = DefaultTimeoutMillis, options: FluidViewerOptions = FluidViewerOptions()): FluidFileThumbnail` — La miniatura di [file], larga al più [sizePx] sul lato lungo (fra 32 e 1024), con i colori [look]. Dalla cache se c'è; altrimenti letta e disegnata fuori dal filo principale, entro [timeoutMillis]. Un file rotto, che manca o che supera il tempo dà l'icona del documento. Con quota già nulla alla prima chiamata, anche il simbolo minimo può essere rifiutato ([FluidViewerFailure.TooLarge]).
-  - `suspend fun prefetch(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light)` — Prepara una tessera fuori schermo solo finché il processo permette il prefetch.
+  - `suspend fun load(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light, timeoutMillis: Long = DefaultTimeoutMillis, options: FluidViewerOptions = FluidViewerOptions(), source: FluidThumbnailSource? = null): FluidFileThumbnail` — La miniatura di [file], larga al più [sizePx] sul lato lungo (fra 32 e 1024), con i colori [look]. Dalla cache se c'è; altrimenti letta e disegnata fuori dal filo principale, entro [timeoutMillis]. Un file rotto, che manca o che supera il tempo dà l'icona del documento. Con quota già nulla alla prima chiamata, anche il simbolo minimo può essere rifiutato ([FluidViewerFailure.TooLarge]).
+  - `suspend fun prefetch(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light, source: FluidThumbnailSource? = null)` — Prepara una tessera fuori schermo solo finché il processo permette il prefetch. F8.89: [source] come in [load].
   - `fun evict(file: FluidViewerFile)` — Toglie dalla cache le miniature di [file], a ogni misura e con ogni colore.
   - `fun clear()` — Svuota la cache.
-- `@Composable fun rememberFluidFileThumbnail(file: FluidViewerFile?, sizePx: Int, look: FluidThumbnailLook = rememberFluidThumbnailLook(), timeoutMillis: Long = FluidFileThumbnails.DefaultTimeoutMillis): FluidFileThumbnail?` — La miniatura di [file] in Compose: la cache alla prima composizione (la tessera che torna dal visore è già piena, e l'apertura dalla miniatura parte dalla stessa immagine), poi [FluidFileThumbnails.load]. `null` finché non c'è.
+- `@Composable fun rememberFluidFileThumbnail(file: FluidViewerFile?, sizePx: Int, look: FluidThumbnailLook = rememberFluidThumbnailLook(), timeoutMillis: Long = FluidFileThumbnails.DefaultTimeoutMillis, source: FluidThumbnailSource? = LocalFluidThumbnailSource.current): FluidFileThumbnail?` — La miniatura di [file] in Compose: la cache alla prima composizione (la tessera che torna dal visore è già piena, e l'apertura dalla miniatura parte dalla stessa immagine), poi [FluidFileThumbnails.load]. `null` finché non c'è.
 - `@Composable fun FluidFileThumbnailImage(thumbnail: FluidFileThumbnail, modifier: Modifier = Modifier.fillMaxSize(), contentDescription: String? = null)` — [thumbnail] nella sua tessera: ritagliata se è una figura, intera se è un foglio o un simbolo.
 
 ## `engine-viewer/viewer/FluidImageHeader.kt`
@@ -557,6 +558,22 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val DefaultLimitBytes: Int` — Il tetto di serie: 4 MiB. Un sorgente o un registro normale ci sta intero; uno di centinaia di MB si apre subito e dice di essere troncato. In memoria sono al più circa 8 MB di caratteri. A occhio, 22 novembre 2026 (Universal Converter usava 256 KiB, che tagliava già un registro di un giorno).
     - `const val DefaultMaxLineChars: Int` — La riga più lunga che il preset riceve intera: oltre si spezza. A occhio, 22 novembre 2026.
 
+## `engine-viewer/viewer/FluidThumbnailCache.kt`
+
+- `class FluidThumbnailData(val bytes: ByteArray, val fillsFrame: Boolean? = null)` — F8.89 (E-60 di Pampa Archive) · **Una miniatura già fatta**, come la dà una sorgente o la cache dell'app: i byte di un'immagine (JPEG, PNG, WebP) e, se si sa, se riempie la tessera ([fillsFrame]: vero per una foto, un fotogramma, una copertina; falso per un foglio o un simbolo). Null: lo decide il tipo del file (le immagini e i video riempiono, il resto sta intero).
+  - `companion object`
+    - `const val MaxBytes: Int` — Il peso massimo di una miniatura già fatta: 4 MB, a occhio (3 dicembre 2026). Una tessera ne pesa decine di KB.
+- `fun interface FluidThumbnailSource` — F8.89 (E-60) · **Chi dà la miniatura di un file prima che la faccia l'engine**: il provider dell'app, la sorgente dei file, un server che le tiene già pronte. La tessera la chiede per prima; se dà null (o lancia), l'engine la fa da sé leggendo il file, come prima.
+  - `suspend fun thumbnail(context: Context, file: FluidViewerFile, sizePx: Int): FluidThumbnailData?` — La miniatura di [file], col lato lungo di circa [sizePx] pixel (può essere più piccola), o null se non c'è.
+  - `companion object`
+    - `val Provider: FluidThumbnailSource` — **Il provider dell'indirizzo**: `ContentResolver.openTypedAssetFileDescriptor(uri, "image/…", misura)`, la stessa strada di `ContentResolver.loadThumbnail`. Vale per un `content://` il cui provider dà le miniature: un `DocumentsProvider` con `FLAG_SUPPORTS_THUMBNAIL`, o il provider dell'app che le serve dalla sua cache. Per gli altri indirizzi dà null.
+- `val LocalFluidThumbnailSource: ProvidableCompositionLocal<FluidThumbnailSource?>` — F8.89 (E-60) · La sorgente delle miniature per le tessere sotto: [rememberFluidFileThumbnail] la usa di serie, e quindi anche `FluidFileTile`, `FluidFileRow` e lo sfoglia-file di engine-files (che ci mette quella della sua sorgente, `FluidFileSource.thumbnails`, quando ne ha una). Di serie null: le miniature le fa l'engine, come prima.
+- `class FluidThumbnailKey internal constructor(val uri: String, val revision: String, val sizePx: Int, private val variant: String)` — F8.89 (E-60) · La chiave di una miniatura nella cache dell'app: il file ([uri]) alla sua [revision], la misura ([sizePx], il lato lungo arrotondato a 32 px) e il resto che cambia il disegno (i colori, i moduli presenti). [id] è un nome stabile per un file su disco (64 cifre esadecimali), uguale fra un avvio e l'altro.
+  - `val id: String by lazy` — Il nome per il disco: SHA-256 di tutte le parti, in esadecimale.
+- `interface FluidThumbnailCache` — F8.89 (E-60) · **La cache su disco dell'app** per le miniature dei file, che l'engine legge prima di tutto e riempie con quelle che fa lui. Si aggancia una volta all'avvio, per tutte le tessere:
+  - `suspend fun read(key: FluidThumbnailKey): FluidThumbnailData?`
+  - `suspend fun write(key: FluidThumbnailKey, data: FluidThumbnailData)`
+
 ## `engine-viewer/viewer/FluidThumbnailPainter.kt`
 
 - `object FluidThumbnailPainter` — F6C.17 · Gli attrezzi con cui engine-viewer e i moduli di famiglia disegnano le miniature, nella grammatica di File e Quick Look di iOS 26 (`docs/liquid-glass/ricerca/visori-2.md` §2 e §3): - **il foglio** ([page]): la miniatura di un documento è la sua prima pagina, su carta bianca in chiaro e in scuro, come Quick Look. Testo, codice, Markdown, tabelle, alberi e mail si disegnano qui sopra;
@@ -590,6 +607,35 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun kindSymbol(glyph: ImageVector, label: String?, sizePx: Int, look: FluidThumbnailLook = FluidThumbnailLook.Light, placeholder: Boolean = false): ImageBitmap` — Il simbolo di un tipo nello stile della pagina «D · Mix»: una tessera arrotondata con la tinta leggera del file (la stessa sfumatura della pagina dell'archivio, più piena perché la tessera è piccola: [FluidThumbnailLook.accent] al 30% in alto, al 10% al centro, [FluidThumbnailLook.accentSecondary] al 30% in basso, sulla superficie; a occhio, 23 novembre 2026), il glifo nell'accento e, sotto, [label] in una capsula.
   - `fun drawGlyph(canvas: Canvas, vector: ImageVector, bounds: RectF, color: Int)` — Disegna l'icona [vector] (un `ImageVector` di `FluidIcons`) dentro [bounds], nel colore [color].
   - `fun blend(a: Int, b: Int, t: Float): Int` — [a] verso [b] di [t] (0–1), alfa compresa.
+
+## `engine-viewer/viewer/FluidViewerCopy.kt`
+
+- `value class FluidViewerCopyPhase private constructor(private val id: Int)` — F8.89 (E-61) · A che punto è la copia privata di un file lento ([FluidViewerCopy.phase]). Non è un `enum` di proposito (regola 3.11): una fase nuova sarà una costante in più.
+  - `companion object`
+    - `val Waiting: FluidViewerCopyPhase` — Non è ancora partita: la pagina non è quella ferma (una pagina accanto non scarica niente).
+    - `val Copying: FluidViewerCopyPhase` — Scarica: [FluidViewerCopy.copiedBytes] cresce.
+    - `val Canceled: FluidViewerCopyPhase` — Annullata dalla persona: la copia a metà è già cancellata, «Scarica di nuovo» riparte da capo.
+    - `val Done: FluidViewerCopyPhase` — Finita (o fermata da un errore): il visore apre il file, o mostra perché non si apre.
+- `class FluidViewerCopy internal constructor(val file: FluidViewerFile, val maxBytes: Long)` — F8.89 (E-61 di Pampa Archive) · **La copia privata di un file lento prima di aprirlo**, con il peso, l'avanzamento e l'annullamento. Il visore la fa per un file le cui opzioni dicono [FluidViewerOptions.copyBeforeOpen] (un file del NAS che la sua famiglia legge da una copia): la pagina dice prima quanto pesa («Scarico 84 MB per aprirlo»), poi la barra e «12,4 MB di 84 MB · ancora 17 s», con «Annulla».
+  - `var totalBytes: Long? by mutableStateOf(file.sizeBytes)` — Quanto pesa il file: dall'app ([FluidViewerFile.sizeBytes]) o, se non lo sa, dal provider. Null: non si sa.
+  - `var copiedBytes: Long by mutableLongStateOf(0L)` — I byte già copiati.
+  - `var remainingMillis: Long? by mutableStateOf(null)` — Quanto manca, stimato dalla velocità di adesso; null nel primo secondo o se il peso non si sa.
+  - `var phase: FluidViewerCopyPhase by mutableStateOf(FluidViewerCopyPhase.Waiting)`
+  - `val fraction: Float?` — La parte copiata, fra 0 e 1; null se il peso non si sa.
+  - `fun start()` — Fa partire la copia: la prima volta, o di nuovo dopo [cancel] («Scarica di nuovo»). Durante la copia non fa niente.
+  - `fun cancel()` — Ferma la copia in corso e cancella il pezzo già scaricato. La pagina resta, con «Scarica di nuovo».
+- `data class FluidViewerCopyStrings(val downloading: (size: String) -> String = { "Scarico $it per aprirlo" }, val downloadingUnknownSize: String = "Scarico il file per aprirlo", val cancel: String = "Annulla", val canceled: String = "Scaricamento annullato", val downloadAgain: String = "Scarica di nuovo", val tooLarge: (size: String, max: String) -> String = { size, max -> "Il file pesa $size: si scarica…, val progress: (done: Long, total: Long?, remainingMillis: Long?) -> String = { done, total, remaining -> TransferNotificatio…)` — F8.89 (E-61) · Le frasi della copia privata di un file lento. Di serie (F8.53) nella lingua del telefono: italiano su un telefono in italiano, inglese su tutti gli altri ([english]). L'avanzamento («12,4 MB di 84 MB · ancora 17 s») usa le parole dei trasferimenti dell'engine (`TransferNotificationPhrases`), le stesse della notifica viva.
+  - `companion object`
+    - `var current: FluidViewerCopyStrings` — Le frasi in uso: di serie quelle della lingua del processo; un'app che le cambia all'avvio vince.
+    - `fun of(language: FluidLanguage): FluidViewerCopyStrings` — Le frasi di una lingua: `FluidViewerCopyStrings()` in italiano, [english] in inglese.
+    - `fun english(): FluidViewerCopyStrings`
+- `object FluidViewerCopyTags` — F8.89 · I tag di prova della pagina della copia.
+  - `const val Page: String`
+  - `const val Headline: String`
+  - `const val Progress: String`
+  - `const val Amount: String`
+  - `const val Cancel: String`
+  - `const val DownloadAgain: String`
 
 ## `engine-viewer/viewer/FluidViewerErrorStrings.kt`
 
@@ -657,18 +703,20 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-viewer/viewer/FluidViewerFiles.kt`
 
-- `data class FluidViewerFile(val uri: Uri, val name: String, val mimeType: String? = null, val sizeBytes: Long? = null, val modifiedAtMillis: Long? = null)` — Un file da mostrare: dove sta e cosa ne sa l'app. [sizeBytes] `null` è ignoto, zero è vuoto.
+- `data class FluidViewerFile(val uri: Uri, val name: String, val mimeType: String? = null, val sizeBytes: Long? = null, val modifiedAtMillis: Long? = null, val revision: String? = null)` — Un file da mostrare: dove sta e cosa ne sa l'app. [sizeBytes] `null` è ignoto, zero è vuoto.
   - `val info: FluidFileInfo get()` — Le informazioni per lo sconosciuto e per il pannello: nome, MIME, dimensione e il tipo di `FluidFileKind`.
   - `val type: FluidViewerType get()` — Il tipo per il visore, da MIME e nome (senza leggere il file).
-- `data class FluidViewerOptions(val textLimitBytes: Int = FluidTextDocument.DefaultLimitBytes, val textMaxLineChars: Int = FluidTextDocument.DefaultMaxLineChars, val imageMaxPixels: Long = FluidDecodedImage.DefaultMaxPixels, val animateImages: Boolean = true, val pdfMaxCopyBytes: Long = FluidPdfPageSource.DefaultMaxCopyBytes, val sourceMaxCopyBytes: Long = FluidViewerSource.DefaultMaxCopyBytes)` — I tetti con cui il modulo apre un file. I valori di serie sono quelli dei singoli decodificatori.
+- `data class FluidViewerOptions(val textLimitBytes: Int = FluidTextDocument.DefaultLimitBytes, val textMaxLineChars: Int = FluidTextDocument.DefaultMaxLineChars, val imageMaxPixels: Long = FluidDecodedImage.DefaultMaxPixels, val animateImages: Boolean = true, val pdfMaxCopyBytes: Long = FluidPdfPageSource.DefaultMaxCopyBytes, val sourceMaxCopyBytes: Long = FluidViewerSource.DefaultMaxCopyBytes, val copyBeforeOpen: Boolean = false, val readOnly: Boolean = false)` — I tetti con cui il modulo apre un file. I valori di serie sono quelli dei singoli decodificatori.
 - `class FluidViewerDocument internal constructor(val file: FluidViewerFile, val type: FluidViewerType, val content: FluidViewerContent, val failure: FluidViewerException?, private val resource: Closeable?, val details: List<FluidViewerDetail> = emptyList()) : Closeable` — Un file aperto dal modulo: il contenuto per il visore, il tipo, e se qualcosa è andato storto il motivo. Va chiuso quando la pagina esce ([close]): libera il PDF e le sue copie. Il ripiego è sempre lo sconosciuto con «Apri con…» e «Condividi» dell'app, mai un vicolo cieco.
 - `suspend fun fluidReadTextFile(context: Context, uri: Uri, fileName: String, mimeType: String? = null, sizeBytes: Long? = null, limitBytes: Int = FluidTextDocument.DefaultLimitBytes, maxLineChars: Int = FluidTextDocument.DefaultMaxLineChars): FluidTextDocument?` — Legge un file di testo da un `Uri`, con [FluidTextDecoder.read]; `null` se i byte non sono testo.
 - `suspend fun FluidViewerFile.open(context: Context, options: FluidViewerOptions = FluidViewerOptions(), openWith: (() -> Unit)? = null, share: (() -> Unit)? = null, media: ((FluidViewerType) -> FluidViewerContent?)? = null): FluidViewerDocument` — Apre [FluidViewerFile] col decodificatore del suo tipo: l'immagine (anche animata), il PDF, il testo. Un video o un audio ha bisogno del player dell'app: [media] lo trasforma in contenuto (per esempio con [fluidMedia3Content]), e senza [media] il file va allo sconosciuto.
 - `class FluidViewerFiles internal constructor(private val context: Context, private val scope: CoroutineScope)` — I file di un visore, aperti col modulo attorno alla pagina corrente: [content] dà il contenuto della pagina, e la prima volta comincia ad aprirla. Tiene aperti i file entro [window] pagine dall'ultima chiesta e chiude gli altri (un PDF lontano non tiene il suo renderer). Si crea con [rememberFluidViewerFiles]:
   - `val count: Int get()` — Quanti file.
+  - `fun optionsOf(file: FluidViewerFile): FluidViewerOptions` — F8.89 (E-61): le opzioni con cui si apre [file]: quelle sue (`optionsFor`), o quelle di tutto il visore.
+  - `fun copy(index: Int): FluidViewerCopy?` — F8.89 (E-61): la copia privata della pagina [index] mentre si scarica (o è stata annullata), per un file aperto con [FluidViewerOptions.copyBeforeOpen]; null per gli altri e quando la pagina non c'è.
   - `fun document(index: Int): FluidViewerDocument?` — Il file aperto alla pagina [index], `null` finché si apre.
   - `fun content(index: Int): FluidViewerContent` — Il contenuto della pagina [index]. La prima volta comincia ad aprire il file e chiude quelli lontani.
-- `@Composable fun rememberFluidViewerFiles(files: List<FluidViewerFile>, options: FluidViewerOptions = FluidViewerOptions(), window: Int = 1, openWith: ((FluidViewerFile) -> Unit)? = null, share: ((FluidViewerFile) -> Unit)? = null, media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null): FluidViewerFiles` — I file di [files] per il visore, aperti col modulo attorno alla pagina corrente e chiusi quando la composizione esce. [media] dà il contenuto di un video o di un audio col player dell'app (per esempio `{ _, type -> fluidMedia3Content(session, video = type.preset == FluidViewerPreset.Video) }`); senza, i video vanno allo sconosciuto. [openWith] e [share] diventano «Apri con…» e «Condividi» dello sconosciuto.
+- `@Composable fun rememberFluidViewerFiles(files: List<FluidViewerFile>, options: FluidViewerOptions = FluidViewerOptions(), window: Int = 1, openWith: ((FluidViewerFile) -> Unit)? = null, share: ((FluidViewerFile) -> Unit)? = null, media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null, optionsFor: ((FluidViewerFile) -> FluidViewerOptions?)? = null): FluidViewerFiles` — I file di [files] per il visore, aperti col modulo attorno alla pagina corrente e chiusi quando la composizione esce. [media] dà il contenuto di un video o di un audio col player dell'app (per esempio `{ _, type -> fluidMedia3Content(session, video = type.preset == FluidViewerPreset.Video) }`); senza, i video vanno allo sconosciuto. [openWith] e [share] diventano «Apri con…» e «Condividi» dello sconosciuto.
 
 ## `engine-viewer/viewer/FluidViewerLiveDetails.kt`
 

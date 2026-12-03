@@ -147,9 +147,9 @@ class K02WritingToolsTest {
     assertEquals(AiAssistError.NeedsUpdate, host.ask(Apps.school, legacy(AiAssistTask.KindRewrite, AiAssistTask.StyleCustom), null).response.errorCode())
     assertEquals(AiAssistError.NeedsUpdate, host.ask(Apps.school, legacy(AiAssistTask.KindTranslate), null).response.errorCode())
     // Il cliente: un compito del 5 vuole history.
-    assertTrue(AiAssistRequest(AiAssistTask.clarify("t")).needsV5)
-    assertTrue(AiAssistRequest(AiAssistTask.translate("t", "en")).needsV5)
-    assertFalse(AiAssistRequest(AiAssistTask.rewrite("t", AiAssistTask.StyleFriendly)).needsV5)
+    assertTrue(AiAssistRequest(AiAssistTask.clarify("t"), language = "it").needsV5)
+    assertTrue(AiAssistRequest(AiAssistTask.translate("t", "en"), language = "it").needsV5)
+    assertFalse(AiAssistRequest(AiAssistTask.rewrite("t", AiAssistTask.StyleFriendly), language = "it").needsV5)
     advanceUntilIdle()
     assertTrue(executor.calls.isEmpty())
     // La lingua del testo sta nel compito, e sul filo nel 5: textLang e targetLang, mai in `lang`.

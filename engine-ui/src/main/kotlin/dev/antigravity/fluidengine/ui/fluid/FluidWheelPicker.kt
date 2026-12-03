@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
@@ -342,7 +341,7 @@ fun FluidWheelPicker(
 
   BoxWithConstraints(
     modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       .height(FluidWheelDefaults.Height),
   ) {

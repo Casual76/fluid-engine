@@ -93,7 +93,7 @@ UI_FLUID_FILES = {
     # tasti, interruttori, cursori, campi
     "controlli": [
         "FluidControls", "FluidCapsuleLabel", "FluidSlider", "FluidSwitch", "FluidScrubber", "FluidGlassControls", "FluidGlassButtonStyle",
-        "FluidTextField", "FluidTextEdit", "FluidTokenField", "FluidStepper",
+        "FluidTextField", "FluidTextEdit", "FluidTokenField", "FluidStepper", "FluidDimmed",
         # F6B.8: la fila di filtri a pillole, i suggerimenti e i loro preset
         "FluidFilterChips",
         # F8.2: la ruota, le ruote pronte, la ghiera a righello, il cursore a intervallo e la loro inerzia a scatti

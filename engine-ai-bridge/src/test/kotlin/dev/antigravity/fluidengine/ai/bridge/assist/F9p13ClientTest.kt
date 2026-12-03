@@ -78,26 +78,26 @@ class F9p13ClientTest {
     // L'ospite della 3: non sa niente dei file.
     val oldHost = host(words(3), Archive.consents(), policy = Archive.policy)
     val connector = DirectConnector(oldHost, Archive.caller)
-    val result = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile()))
+    val result = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it"))
     val error = (result as AiAssistStart.Refused).error
     assertEquals(AiAssistError.NeedsUpdate, error.code)
     assertEquals(setOf(AiAssistError.NeedsFile), error.needs)
-    assertEquals("Per leggere i file con Aria, PampAI va aggiornata", error.message())
+    assertEquals("Per leggere i file con Aria, PampAI va aggiornata", error.message("it"))
     assertEquals("nessun indirizzo creato", 0, app.offered)
     assertEquals(0, app.registry.live())
     assertFalse("nessun assist_ask", AiAssistProtocol.METHOD_ASK in connector.methods)
     // Anche una domanda dopo (senza file) non parte verso un ospite 3.
-    val follow = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.Existing("chatDiProva0000000001")))
+    val follow = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.Existing("chatDiProva0000000001"), language = "it"))
     assertEquals(AiAssistError.NeedsUpdate, (follow as AiAssistStart.Refused).error.code)
     // Un ospite che dice 4 ma con un blocco di versione sconosciuta: lo stesso.
     val future = DirectConnector(null, Archive.caller) {
       AiAssistProtocol.parse("""{"protocol":4,"capabilities":["assist","assist_stream","assist_files"],"files":{"version":9}}""")!!
     }
-    assertEquals(AiAssistError.NeedsUpdate, (client(future, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Refused).error.code)
+    assertEquals(AiAssistError.NeedsUpdate, (client(future, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Refused).error.code)
     assertEquals(0, app.offered)
     // ask() resta chiuso ai file e alle chat.
     try {
-      client(connector, app.attacher).ask(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile()))
+      client(connector, app.attacher).ask(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it"))
       fail("ask con un file")
     } catch (e: IllegalArgumentException) { }
   }
@@ -107,9 +107,9 @@ class F9p13ClientTest {
     val host = filesHost(words(1), kit)
     val connector = DirectConnector(host, Archive.caller)
     val sensitive = AiAssistFile("Passaporto.pdf", AiAssistFileTypes.Pdf, AiAssistFileForm.Text, AiAssistFileSource.text("segreto", sensitive = true))
-    val r = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = sensitive))
+    val r = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = sensitive, language = "it"))
     assertEquals(AiAssistError.FileSensitive, (r as AiAssistStart.Refused).error.code)
-    assertEquals("Aria non legge i file della cartella sicura", r.error.message())
+    assertEquals("Aria non legge i file della cartella sicura", r.error.message("it"))
     assertEquals(0, app.offered)
     assertEquals(0, connector.opened)
   }
@@ -120,7 +120,7 @@ class F9p13ClientTest {
     val host = AiAssistHost(executor, Archive.consents(), Archive.policy, AiAssistLimits(), scope = this, clock = { testScheduler.currentTime },
       wallClock = { 1_764_000_000_000L + testScheduler.currentTime }, files = hostWith(kit, app.reader), io = StandardTestDispatcher(testScheduler))
     val connector = DirectConnector(host, Archive.caller).apply { loseAskReplies = 1 }
-    val started = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("Quando scade?"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Started
+    val started = client(connector, app.attacher).start(AiAssistRequest(AiAssistTask.answer("Quando scade?"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Started
     val asks = connector.wire.filter { it.contains("\"sendId\"") }
     assertEquals("due assist_ask, lo stesso invio", 2, asks.size)
     assertEquals(AiAssistProtocol.askOf(AiAssistProtocol.parse(asks[0]))!!.sendId, AiAssistProtocol.askOf(AiAssistProtocol.parse(asks[1]))!!.sendId)
@@ -139,7 +139,7 @@ class F9p13ClientTest {
       wallClock = { 1_764_000_000_000L + testScheduler.currentTime }, files = hostWith(kit, app.reader), io = StandardTestDispatcher(testScheduler))
     val connector = DirectConnector(host, Archive.caller)
     val c = client(connector, app.attacher)
-    val ticket = (c.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Started).ticket
+    val ticket = (c.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Started).ticket
     // La X: chi osserva smette.
     val watcher = launch { c.observe(ticket).collect { } }
     advanceTimeBy(500)
@@ -156,7 +156,7 @@ class F9p13ClientTest {
     assertEquals(AiAssistFileForm.Original, last.fileUse?.form)
 
     // Ferma: assist_cancel, la domanda si ferma in PampAI.
-    val second = (c.start(AiAssistRequest(AiAssistTask.answer("ancora"), chat = AiAssistChat.Existing(ticket.chatId!!))) as AiAssistStart.Started).ticket
+    val second = (c.start(AiAssistRequest(AiAssistTask.answer("ancora"), chat = AiAssistChat.Existing(ticket.chatId!!), language = "it")) as AiAssistStart.Started).ticket
     advanceTimeBy(300)
     assertTrue(c.cancel(second))
     advanceUntilIdle()
@@ -171,7 +171,7 @@ class F9p13ClientTest {
       wallClock = { 1_764_000_000_000L + testScheduler.currentTime }, files = hostWith(kit, app.reader), io = StandardTestDispatcher(testScheduler))
     val connector = DirectConnector(host, Archive.caller)
     val c = client(connector, app.attacher)
-    val ticket = (c.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Started).ticket
+    val ticket = (c.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Started).ticket
     c.observe(ticket).first { it.fileReceivedBytes != null }
     assertEquals("nessun gettone vivo dopo la ricevuta", 0, app.registry.live())
     val uri = connector.wire.mapNotNull { AiAssistProtocol.askOf(AiAssistProtocol.parse(it)) }.first().files.single().forms.single().uri!!
@@ -187,7 +187,7 @@ class F9p13ClientTest {
     val (kit, app) = kitWithApp()
     val host = AiAssistHost(words(30), Archive.consents(), Archive.policy, AiAssistLimits(), scope = this, clock = { testScheduler.currentTime },
       wallClock = { 1_764_000_000_000L + testScheduler.currentTime }, files = hostWith(kit, app.reader), io = StandardTestDispatcher(testScheduler))
-    val ticket = (client(DirectConnector(host, Archive.caller), app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile())) as AiAssistStart.Started).ticket
+    val ticket = (client(DirectConnector(host, Archive.caller), app.attacher).start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.New, file = pdfFile(), language = "it")) as AiAssistStart.Started).ticket
     advanceTimeBy(200)
     // Un cliente nuovo (l'app riaperta): non ha il biglietto in memoria, si riattacca col poll.
     val fresh = DirectConnector(host, Archive.caller)
@@ -213,9 +213,9 @@ class F9p13ClientTest {
   @Test fun `la guardia dei tempi somma apertura, trasferimento, risposta e grazia`() = runTest {
     val (_, app) = kitWithApp()
     val c = client(DirectConnector(null, Archive.caller), app.attacher)
-    assertEquals(60_000L + 120_000L + 30_000L + 5_000L, c.guardMillis(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 30_000, chat = AiAssistChat.New, file = pdfFile())))
+    assertEquals(60_000L + 120_000L + 30_000L + 5_000L, c.guardMillis(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 30_000, chat = AiAssistChat.New, file = pdfFile(), language = "it")))
     // Una domanda dopo puo' aspettare in fila quella di prima.
-    assertEquals(60_000L + 120_000L + 120_000L + 120_000L + 5_000L, c.guardMillis(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 120_000, chat = AiAssistChat.Existing("chatDiProva0000000001"))))
+    assertEquals(60_000L + 120_000L + 120_000L + 120_000L + 5_000L, c.guardMillis(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 120_000, chat = AiAssistChat.Existing("chatDiProva0000000001"), language = "it")))
   }
 
   @Test fun `plan - originale, testo, niente, pagine attorno alla pagina, peso sconosciuto`() {
@@ -269,15 +269,15 @@ class F9p13ClientTest {
 
   @Test fun `il tasto del visore - PampAI senza la 4, il no ai file, la cartella sicura, tutto a posto`() {
     val ready = AiAssistStatus(ready = true, tasks = setOf("answer"), protocol = 4, files = Caps.readsPdf.copy(consent = AiAssistConsentState.Allowed))
-    assertTrue(AiAssistFileEntry.of(ready, ready.files!!.plan(AiAssistFileInfo("a.pdf", AiAssistFileTypes.Pdf, 1_000))).enabled)
-    val old = AiAssistFileEntry.of(AiAssistStatus(ready = true, tasks = setOf("answer"), protocol = 3), null)
+    assertTrue(AiAssistFileEntry.of(ready, ready.files!!.plan(AiAssistFileInfo("a.pdf", AiAssistFileTypes.Pdf, 1_000)), "it").enabled)
+    val old = AiAssistFileEntry.of(AiAssistStatus(ready = true, tasks = setOf("answer"), protocol = 3), null, "it")
     assertEquals(AiAssistEntry(false, "Per leggere i file con Aria, PampAI va aggiornata", AiAssistEntry.ActionUpdate, "Aggiorna PampAI"), old)
-    val denied = AiAssistFileEntry.of(ready.copy(files = Caps.readsPdf.copy(consent = AiAssistConsentState.Denied)), null)
+    val denied = AiAssistFileEntry.of(ready.copy(files = Caps.readsPdf.copy(consent = AiAssistConsentState.Denied)), null, "it")
     assertEquals("Hai scelto di non mandare file ad Aria da quest'app", denied.note)
     assertEquals("Apri PampAI", denied.actionLabel)
-    val secure = AiAssistFileEntry.of(ready, ready.files!!.plan(AiAssistFileInfo("a.pdf", AiAssistFileTypes.Pdf, 1_000, sensitive = true)))
+    val secure = AiAssistFileEntry.of(ready, ready.files!!.plan(AiAssistFileInfo("a.pdf", AiAssistFileTypes.Pdf, 1_000, sensitive = true)), "it")
     assertEquals(AiAssistEntry(false, "Aria non legge i file della cartella sicura"), secure)
-    val future = AiAssistFileEntry.of(AiAssistStatus(ready = true, protocol = 4, filesVersionUnknown = true), null, appName = "Pampa Archive")
+    val future = AiAssistFileEntry.of(AiAssistStatus(ready = true, protocol = 4, filesVersionUnknown = true), null, appName = "Pampa Archive", language = "it")
     assertEquals("Aggiorna Pampa Archive", future.actionLabel)
     // Le proposte della card: dal visore niente nomi di modelli, «Apri PampAI».
     assertEquals(listOf(AiAssistFileOffer.SendAsText, AiAssistFileOffer.OpenPampai), AiAssistFileOffer.forError(AiAssistError(AiAssistError.FileNeedsText)))

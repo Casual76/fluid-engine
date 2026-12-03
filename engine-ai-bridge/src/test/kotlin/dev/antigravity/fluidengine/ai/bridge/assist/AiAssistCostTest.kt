@@ -34,6 +34,7 @@ class AiAssistCostTest {
     val ask = AiAssistProtocol.askRequest(AiAssistRequest(
       AiAssistTask.answer("Perché questo voto abbassa la media?"),
       page = AiAssistPage("T".repeat(120), (1..8).map { "r".repeat(160) }, "s".repeat(2_000)),
+      language = "it",
     )).toString()
     println("MISURA invio di 5 pezzi: ${String.format(java.util.Locale.ITALY, "%.2f", micros)} µs scrivere+rileggere, ${text.length} caratteri, $bytes byte nel Parcel; domanda con la pagina piena ${ask.length} caratteri, ${ask.toByteArray(Charsets.UTF_16LE).size} byte")
     assertTrue("$micros µs", micros < 2_000)
@@ -52,7 +53,7 @@ class AiAssistCostTest {
     val host = host(ScriptedExecutor { _, sink -> sink.status("Controllo i voti", Apps.School); sink.text(answer) }, history = history)
     var refused = 0
     repeat(48) { i ->
-      val response = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché questo voto abbassa la media? $i"))), null).response
+      val response = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché questo voto abbassa la media? $i"), language = "it")), null).response
       if (response.errorCode() != null) refused++
       advanceTimeBy(2_100)
     }
@@ -61,7 +62,7 @@ class AiAssistCostTest {
     val lastMinute = host.retained()
     assertTrue("tenute solo quelle dell'ultimo minuto, per assist_poll: $lastMinute", lastMinute <= 29)
     advanceTimeBy(61_000)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("e adesso?"))), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("e adesso?"), language = "it")), null)
     advanceUntilIdle()
     assertEquals("dopo un minuto di quiete l'ospite tiene solo la domanda nuova", 1, host.retained())
     assertEquals(49, history.entries().size)

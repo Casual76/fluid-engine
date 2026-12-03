@@ -57,7 +57,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -400,7 +399,7 @@ fun FluidSlider(
 
   BoxWithConstraints(
     modifier = modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       // Alto quanto un dito: la pista e' di 6 dp, ma il bersaglio no.
       .height(SliderHeight)
@@ -427,7 +426,7 @@ fun FluidSlider(
       // I gesti prima del margine, cosi' anche lui e' della riga.
       .then(gestures)
       // La maniglia sporgeva di un quarto oltre le estremita' della pista, nella sorgente. Qui lo
-      // spazio glielo si lascia dentro, e `alpha` (che ritaglia ai bordi) non la mozza a fine corsa.
+      // spazio glielo si lascia dentro, e la sfumatura da spento (che ritaglia ai bordi) non la mozza a fine corsa.
       .padding(horizontal = SliderEdge),
     contentAlignment = Alignment.CenterStart,
   ) {

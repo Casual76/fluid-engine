@@ -48,10 +48,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -388,6 +391,23 @@ private fun ArchiveRestoresPreview(session: ArchiveSession) {
   }
 }
 
+/**
+ * F8.85 · La riga di una voce che in selezione non si sceglie: sbiadita **senza un livello di disegno suo**, come i
+ * controlli disattivati dell'engine (`fluidDimmed`). Con `Modifier.alpha`, entrando in selezione, la riga spariva per un
+ * fotogramma.
+ */
+private fun Modifier.archiveDimmed(dimmed: Boolean): Modifier = if (!dimmed) this else drawWithCache {
+  val bounds = size.toRect()
+  val paint = Paint().apply { alpha = .45f }
+  onDrawWithContent {
+    drawIntoCanvas { canvas ->
+      canvas.saveLayer(bounds, paint)
+      drawContent()
+      canvas.restore()
+    }
+  }
+}
+
 @Composable
 private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: Locale, today: LocalDate,
   active: Boolean, path: String?, selected: Boolean, open: (() -> Unit)?) {
@@ -412,7 +432,7 @@ private fun ArchiveFileRow(session: ArchiveSession, item: ArchiveItem, locale: L
   }.semantics(mergeDescendants = true) {
     if (selected) this.selected = true
     if (choosing && session.canChoose(item)) this.selected = chosen
-  }.alpha(if (choosing && !session.canChoose(item)) .45f else 1f)
+  }.archiveDimmed(choosing && !session.canChoose(item))
     .padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically) {
     if (choosing) FluidSelectionMark(chosen, contentDescription = null)

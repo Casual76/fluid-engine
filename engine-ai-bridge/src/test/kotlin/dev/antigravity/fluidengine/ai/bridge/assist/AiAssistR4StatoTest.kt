@@ -50,7 +50,7 @@ class AiAssistR4StatoTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val lines = statusLines(listener)
     lines.forEach { println("riga di stato sul filo: «$it»") }
@@ -83,7 +83,7 @@ class AiAssistR4StatoTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val status = statusEvents(listener).map { AiAssistStatusLine(it.line!!, it.app, it.kind, it.icon, it.thought) }
     assertEquals(
@@ -114,7 +114,7 @@ class AiAssistR4StatoTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     assertEquals(
       listOf("Uso Fluid Weather", "Uso un'app", "Uso un'app", "Uso un'app", "Uso uno strumento", "Uso Fluid Weather"),
@@ -153,7 +153,7 @@ class AiAssistR4StatoTest {
       sink.text("Ecco. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val events = statusEvents(listener)
     assertEquals(5, events.size)
@@ -199,7 +199,7 @@ class AiAssistR4StatoTest {
       sink.text("Fine. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val n = statusEvents(listener).size
     assertTrue("righe di stato mandate: $n su 200 aggiornamenti in 400 ms", n in 2..12)
@@ -219,7 +219,7 @@ class AiAssistR4StatoTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     assertEquals(listOf("Primo", null, "Secondo"), listener.progress().steps.map { it.title })
     assertEquals("Leggo il meteo", listener.progress().steps[1].line)
@@ -252,7 +252,7 @@ class AiAssistR4StatoTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val events = statusEvents(listener)
     assertEquals(8, events.size)
@@ -271,13 +271,13 @@ class AiAssistR4StatoTest {
       throw AiAssistException(AiAssistError(AiAssistError.LimitReached, retryAfterMillis = 1_000, reason = "Gemma Rossi ha finito i crediti di OpenRouter"))
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val error = listener.progress().error!!
     assertEquals(AiAssistError.LimitReached, error.code)
     assertNull("il motivo con un fornitore non esce: ${error.reason}", error.reason)
     val ok = host(ScriptedExecutor { _, _ -> }, ready = { ReadyState(false, "aggiungi una chiave") })
-    assertEquals("aggiungi una chiave", AiAssistProtocol.errorOf(ok.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response)!!.reason)
+    assertEquals("aggiungi una chiave", AiAssistProtocol.errorOf(ok.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response)!!.reason)
   }
 
   @Test fun `un'app di prima - riga e app ci sono, i campi nuovi si ignorano`() {

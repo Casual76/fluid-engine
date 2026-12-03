@@ -91,7 +91,8 @@ data class FluidViewerFileCommands(
  * - **il foglio di condivisione** del foglio del visore (`shareItem`, con «Apri nell'app predefinita»): solo se l'app non
  *   dà il suo `share`, che altrimenti è quello del tasto in alto a destra (R5);
  * - **Stampa** la fa il visore per un documento a pagine; **Informazioni** la aggiunge il visore;
- * - le voci dell'app ([commands]): Duplica, Sposta, Rinomina, le sue in più, Elimina.
+ * - le voci dell'app ([commands]): Duplica, Sposta, Rinomina, le sue in più, Elimina. F8.89: per un file con
+ *   `FluidViewerOptions.readOnly` (anche solo il suo, con `optionsFor`) niente Rinomina, Sposta ed Elimina.
  *
  * L'indirizzo che esce viene da [FluidViewerFileCommands.outgoing] al tocco (F8.49), o, senza, da
  * [FluidViewerFileCommands.shareableUri] o dall'indirizzo del file, preparato mentre la pagina si disegna, come prima.
@@ -110,6 +111,7 @@ fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands =
   // Il modo di prima: l'indirizzo preparato adesso. Con `outgoing` qui non si chiede niente.
   val prepared = if (onTap) null else commands.shareableUri?.invoke(file) ?: file.uri.takeIf { fluidViewerUriLeavesApp(it) }
   val exit = fluidViewerFileExit(file, commands, prepared)
+  val readOnly = optionsOf(file).readOnly
   val appShare = share
   val appOpenWith = openWith
   return FluidViewerFileActions(
@@ -119,10 +121,11 @@ fun FluidViewerFiles.fileActions(index: Int, commands: FluidViewerFileCommands =
       fluidOpenViewerFileWith(context, file, ask(FluidViewerExit.OpenWith).uri, onNoOtherApp = { notice(file.name) })
     } },
     copy = exit?.let { ask -> { fluidCopyViewerFile(context, file, ask(FluidViewerExit.Copy)) } },
-    rename = commands.rename?.let { { it(file) } },
-    move = commands.move?.let { { it(file) } },
+    // F8.89 (E-61): un file «solo lettura» (FluidViewerOptions.readOnly) non si rinomina, non si sposta, non si elimina.
+    rename = commands.rename?.takeUnless { readOnly }?.let { { it(file) } },
+    move = commands.move?.takeUnless { readOnly }?.let { { it(file) } },
     duplicate = commands.duplicate?.let { { it(file) } },
-    delete = commands.delete?.let { { it(file) } },
+    delete = commands.delete?.takeUnless { readOnly }?.let { { it(file) } },
     more = commands.more?.invoke(file).orEmpty(),
     // R5 (`review/R5/w2/sol.md` W2-S1): il «Condividi» dell'app vince. Con l'oggetto di serie il tasto in alto a destra
     // del foglio apriva il foglio di condivisione dell'engine col file di partenza, e il comando dell'app (una copia

@@ -147,8 +147,25 @@ class F8p10ShareInTest {
 
   @After fun stop() = FluidGlassDiagnostics.resetForTesting()
 
-  private fun send(name: String) = Intent(Intent.ACTION_SEND).setType(F8p10OtherApp.files[name]!!.third)
-    .putExtra(Intent.EXTRA_STREAM, F8p10OtherApp.uri(name))
+  private fun send(name: String) = granted(Intent(Intent.ACTION_SEND).setType(F8p10OtherApp.files[name]!!.third)
+    .putExtra(Intent.EXTRA_STREAM, F8p10OtherApp.uri(name)))
+
+  /**
+   * F8.88 (E-57) · Quello che `startActivity` fa a ogni condivisione vera: gli Uri di `EXTRA_STREAM` nel `ClipData`, con
+   * `FLAG_GRANT_READ_URI_PERMISSION` (e Android controlla che l'app che condivide li possa dare). Un intent costruito a
+   * mano senza questa concessione non si legge più.
+   */
+  private fun granted(intent: Intent): Intent {
+    val uris = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+      @Suppress("DEPRECATION") intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM).orEmpty().filterIsInstance<Uri>()
+    } else {
+      listOfNotNull(@Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+    }
+    if (uris.isNotEmpty()) {
+      intent.clipData = android.content.ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(android.content.ClipData.Item(it)) } }
+    }
+    return intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }
 
   private fun read(intent: Intent?, with: FluidShareInPolicy = policy): FluidIncoming = runBlocking { FluidShareIn.read(context, intent, with) }
 
@@ -173,7 +190,7 @@ class F8p10ShareInTest {
 
   @Test fun manyFilesGoOnEvenIfOneIsDenied() {
     val uris = arrayListOf(F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("negato.jpg"), F8p10OtherApp.uri("nota.txt"))
-    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+    val intent = granted(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
     val copies = copy(read(intent))
     assertEquals(listOf(true, false, true), copies.map { it.ok })
     assertEquals(FluidShareInProblem.Unreadable, copies[1].problem)
@@ -195,7 +212,7 @@ class F8p10ShareInTest {
     val text = read(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Portare il libro")) as FluidIncoming.Text
     assertFalse(text.selection)
 
-    val viewed = read(Intent(Intent.ACTION_VIEW).setDataAndType(F8p10OtherApp.uri("nota.txt"), "text/plain")) as FluidIncoming.Files
+    val viewed = read(granted(Intent(Intent.ACTION_VIEW).setDataAndType(F8p10OtherApp.uri("nota.txt"), "text/plain"))) as FluidIncoming.Files
     assertTrue(viewed.viewed)
     assertEquals("nota.txt", viewed.files.single().name)
     assertTrue(read(Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org"))) is FluidIncoming.Link)
@@ -209,7 +226,7 @@ class F8p10ShareInTest {
     val file = read(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, Uri.parse("file:///sdcard/x.jpg")))
     assertEquals(FluidShareInProblem.UnsafeUri, (file as FluidIncoming.Unsupported).problem)
     val own = Uri.parse("content://${FluidShareFiles.authority(context)}/fluid_share/x/y.png")
-    val ownIntent = Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, own)
+    val ownIntent = granted(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, own))
     assertEquals(FluidShareInProblem.UnsafeUri, (read(ownIntent) as FluidIncoming.Unsupported).problem)
     assertTrue("se l'app la dichiara fidata, si'", read(ownIntent, policy.copy(trustedAuthorities = setOf(FluidShareFiles.authority(context)))) is FluidIncoming.Files)
   }
@@ -228,14 +245,14 @@ class F8p10ShareInTest {
   @Test fun typesAndCountFollowThePolicy() {
     val photos = policy.copy(acceptedTypes = listOf("image/*"))
     val uris = arrayListOf(F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("nota.txt"), F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("nota.txt"))
-    val intent = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+    val intent = granted(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris))
     val incoming = read(intent) as FluidIncoming.Files
     // Lo stesso Uri due volte e' un file solo.
     assertEquals(2, incoming.files.size)
     val copies = copy(incoming, photos)
     assertEquals(listOf(null, FluidShareInProblem.TypeNotAccepted), copies.map { it.problem })
     val many = arrayListOf(F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("nota.txt"), F8p10OtherApp.uri("enorme.mp4"), F8p10OtherApp.uri("bugiardo.bin"))
-    val four = copy(read(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many)))
+    val four = copy(read(granted(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, many))))
     assertEquals(FluidShareInProblem.TooMany, four.last().problem)
   }
 
@@ -280,7 +297,7 @@ class F8p10ShareInTest {
   @Test fun copiedFilesReachTheSaveAndTheStatusSpeaksUp() {
     var saved: FluidShareInContent? = null
     val uris = arrayListOf(F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("bugiardo.bin"))
-    sheet(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris),
+    sheet(granted(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)),
       onSave = { _, c -> saved = c }, onClose = {})
     compose.waitUntil(8_000) { runCatching { compose.onNodeWithText("Non arrivati", substring = true).assertExists() }.isSuccess }
     val status = compose.onNodeWithTag(FluidShareInTags.Status).fetchSemanticsNode()
@@ -355,8 +372,8 @@ class F8p10ShareInTest {
 
   // --- R2 · Provider guasti, Uri insicuri fra tanti, tipi sbagliati, salvataggio e rotazione ---------------------
 
-  private fun many(vararg uris: Uri) = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
-    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(*uris))
+  private fun many(vararg uris: Uri) = granted(Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf(*uris)))
 
   @Test fun aStrangeErrorOfTheOtherAppLosesOnlyThatFile() {
     val copies = copy(read(many(F8p10OtherApp.uri("foto.jpg"), F8p10OtherApp.uri("strano.jpg"), F8p10OtherApp.uri("nota.txt"))))
@@ -376,6 +393,9 @@ class F8p10ShareInTest {
     // Un intent malevolo: nella lista di EXTRA_STREAM un oggetto che non e' un Uri.
     val bad = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
       .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf<Parcelable>(Intent("non.un.uri"), F8p10OtherApp.uri("foto.jpg")))
+      // E-57: la foto concessa come in una condivisione vera.
+      .also { it.clipData = android.content.ClipData.newRawUri("", F8p10OtherApp.uri("foto.jpg")) }
+      .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     val incoming = runCatching { read(bad) }
     assertTrue("niente eccezione: ${incoming.exceptionOrNull()}", incoming.isSuccess)
     assertEquals(listOf("foto.jpg"), (incoming.getOrThrow() as FluidIncoming.Files).files.map { it.name })

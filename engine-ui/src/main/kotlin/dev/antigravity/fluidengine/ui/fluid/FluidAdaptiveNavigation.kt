@@ -74,6 +74,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -91,6 +92,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
+import dev.antigravity.fluidengine.ui.page.FluidPageBarNavigation
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
 import dev.antigravity.fluidengine.ui.page.LocalFluidPageBar
@@ -736,6 +739,45 @@ fun FluidAdaptiveNavigation(
       fullScreen.overlayLayer = flight
       fullScreen.column = { with(pxDensity) { start().roundToPx() } }
     }
+    // F8.57: coperta del tutto, la navigazione non si compone: TalkBack non la trova e il dito arriva alla pagina che copre.
+    // Mentre la pagina arriva o se ne va la navigazione c'è, intera e ferma, sotto di lei.
+    val covered by remember(fullScreen) { derivedStateOf { fullScreen.wide && fullScreen.cover() >= 1f } }
+    // F8.87 (M-100 di Pampa Mail): dentro la pagina di un host (il guscio di Mail ha un host solo, e la navigazione sta nella
+    // sua pagina delle zone) la barra in alto di una pagina a una colonna la disegna l'host, sopra la pagina intera e quindi
+    // sopra questa navigazione: la sua fascia «Torna all'inizio» prendeva il tocco della metà alta del ☰. Le si dice dove
+    // finisce la colonna e quanto copre la barra laterale aperta a mano, perché non ci passi sopra né col vetro né coi tocchi
+    // (vedi FluidPageBarNavigation). Sotto i 600 dp (la pillola) niente.
+    val pageBar = LocalFluidPageBar.current?.host
+    if (pageBar != null && items.isNotEmpty() && form != AdaptiveForm.Bottom) {
+      val toBar = remember(pageBar) { FluidPageBarNavigation() }
+      toBar.column = remember(start, pxDensity) { { with(pxDensity) { start().toPx() } } }
+      toBar.cover = remember(start, pxDensity, sideMotion, sectionsForm) {
+        {
+          val open = sideMotion.overlay.value
+          val over = if (sectionsForm && open > 0f) FluidNavigationSidebarDefaults.Margin * 2 + fluidSidebarWidth(open) else 0.dp
+          with(pxDensity) { maxOf(start(), over).toPx() }
+        }
+      }
+      // F8.87b: aperta a mano, la barra laterale vela anche la barra dell'host, che non risponde e TalkBack non legge (come
+      // su iPadOS, e come un modale dell'engine). Lo stesso velo della pagina, nella stessa proporzione della corsa.
+      val veil = GlassPaintedScrim.color(GlassDefaults.isDarkSurface())
+      toBar.veil = remember(sideMotion, sectionsForm, veil) {
+        if (!sectionsForm) {
+          { Color.Transparent }
+        } else {
+          { veil.copy(alpha = veil.alpha * sideMotion.overlay.value.coerceIn(0f, 1f)) }
+        }
+      }
+      val modal = sectionsForm && overlayOpen && !covered
+      SideEffect {
+        toBar.modal = modal
+        toBar.dismiss = { overlayOpen = false }
+      }
+      DisposableEffect(pageBar, toBar) {
+        pageBar.navigation = toBar
+        onDispose { if (pageBar.navigation === toBar) pageBar.navigation = null }
+      }
+    }
     val asked = items.isNotEmpty() && fullScreen.asked()
     val ground = MaterialTheme.colorScheme.background
     // La fascia in alto della capsula (F6B.12): si stringe mentre la capsula va di lato verso la barra laterale. Derivata,
@@ -767,9 +809,6 @@ fun FluidAdaptiveNavigation(
     val pageBand by remember(stage, pageField) {
       derivedStateOf { if (pageField) fieldTop + fieldHeight + edge.dp else band }
     }
-    // F8.57: coperta del tutto, la navigazione non si compone: TalkBack non la trova e il dito arriva alla pagina che copre.
-    // Mentre la pagina arriva o se ne va la navigazione c'è, intera e ferma, sotto di lei.
-    val covered by remember(fullScreen) { derivedStateOf { fullScreen.wide && fullScreen.cover() >= 1f } }
     // F8.57: chi copre, arrivato fermo, allarga il contenuto (vedi AdaptiveFullScreen.settled); si torna stretti quando
     // nessuno copre più, a pagina già uscita.
     if (items.isNotEmpty()) LaunchedEffect(fullScreen) {
@@ -783,7 +822,9 @@ fun FluidAdaptiveNavigation(
     Box(Modifier.adaptiveWindowPage(statusTop)
       .then(if (items.isEmpty()) Modifier else Modifier.onPlaced { fullScreen.contentCoordinates = it })
       // F8.81: con la barra aperta a mano sopra la pagina TalkBack non cammina nella pagina velata, come col pannello ☰.
-      .then(if (sectionsForm && overlayOpen) Modifier.semantics { hideFromAccessibility() } else Modifier)
+      // F8.87b: coi discendenti. In Compose 1.10 `hideFromAccessibility()` nasconde solo il nodo che lo porta, e le righe
+      // della pagina restavano raggiungibili: si tolgono, come fa `fluidGlassModalObscured` sotto un modale.
+      .then(if (sectionsForm && overlayOpen) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier)
       .glassBackdropSource(backdrop).adaptiveColumnGround(start, ground)) {
       if (windowAmbient != null && windowCanvas != null) FluidAmbientSource(windowAmbient, windowCanvas)
       CompositionLocalProvider(
@@ -812,6 +853,14 @@ fun FluidAdaptiveNavigation(
       }
     }
     if (items.isEmpty()) return@BoxWithConstraints
+    // Il campo della ricerca in cima alla pagina (F8.37). F8.87b: composto prima della barra laterale, quindi sotto il suo
+    // velo quando è aperta a mano: velato, i tocchi li prende il velo, e TalkBack non lo trova.
+    if (pageField && searchBarContent != null && !covered) {
+      AdaptivePageSearchField(
+        backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent,
+        hidden = sectionsForm && overlayOpen,
+      )
+    }
     if (!covered) when (form) {
       // F8.77 (M-89 di Pampa Mail): la pillola e il rail stanno sopra la barra di navigazione del sistema, come
       // `FluidBottomBar`; la pagina resta a finestra intera e ci scorre sotto. La parte già consumata da un antenato (l'app
@@ -896,10 +945,13 @@ fun FluidAdaptiveNavigation(
         }
       }
     }
-    // F8.81: Indietro richiude prima la barra aperta a mano sopra la pagina. Composto dopo la pagina: tocca prima a lui.
-    if (sectionsForm) FluidBackHandler(enabled = overlayOpen && !covered) { overlayOpen = false }
+    // F8.81: Indietro richiude prima la barra aperta a mano sopra la pagina.
+    // F8.87 (M-101 di Pampa Mail): composto **solo mentre è aperta a mano** (la regola dei gestori della 3.0.6, come
+    // `FluidDrawer` e i modali): entra nel dispatcher quando si apre, dopo i gestori che l'app ha già composto (il «chiudi la
+    // mail accanto» di Mail), e vince su di loro. Sempre composto e spento, stava sotto di loro: Indietro chiudeva la mail, e
+    // con lei la barra, invece della sola barra. Un gestore che l'app compone dopo l'apertura vince ancora, come ogni ultimo.
+    if (sectionsForm && overlayOpen && !covered) FluidBackHandler { overlayOpen = false }
     if (pageField && searchBarContent != null) {
-      if (!covered) AdaptivePageSearchField(backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent)
       // Composto dopo la pagina: con la pagina della ricerca che nasce nello stesso passo, Indietro tocca prima a lui.
       val keyboard = LocalSoftwareKeyboardController.current
       val back = items.firstOrNull { it.route == lastRoute && it.role != FluidTabRole.Search }
@@ -925,12 +977,14 @@ fun FluidAdaptiveNavigation(
 private fun AdaptivePageSearchField(
   backdrop: GlassBackdropState, start: () -> Dp, top: () -> Dp, onHeight: (Dp) -> Unit,
   content: @Composable (Modifier) -> Unit,
+  hidden: Boolean = false,
 ) {
   val focus = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
   val ink = rememberGlassInk()
   Layout(
-    modifier = Modifier.fillMaxSize(),
+    // F8.87b: [hidden] sotto il velo della barra laterale aperta a mano: TalkBack non lo trova, coi discendenti.
+    modifier = Modifier.fillMaxSize().then(if (hidden) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier),
     content = {
       GlassInkContent(ink, fluidChromeInk()) {
         // Il vetro lo porta il modificatore, come nel tondo della tab bar: il campo dell'engine non se ne fa un altro.

@@ -9,6 +9,7 @@ import android.view.ViewTreeObserver
 import android.view.WindowManager
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -599,6 +600,8 @@ internal fun FluidToolbarSearchOverlay(
       val pose = remember(model, maxWidth, search.bar, search.hasDeclaration, active, search.spec.behavior, search.spec.showsAtRest) {
         search.layout(model, maxWidth.value, metrics)
       }
+      // F8.87: la larghezza della riga, per il campo che la segue senza viaggio (letta qui, nello scope che la conosce).
+      val barWidthDp = maxWidth.value
       // La crescita (F6B.7): il bersaglio è il contenuto naturale del campo meno la sua riga. Una riga in più mentre si
       // scrive è un cambio del contenitore che il piano segue senza viaggio; aprire e chiudere viaggiano come sempre.
       val grows = fluidSearchGrows(search.spec)
@@ -631,7 +634,7 @@ internal fun FluidToolbarSearchOverlay(
           FluidToolbarGroups(page, pose.neighbours, reduced, interactive = true, searchActive = active) { namespace ->
             frame.bind(LocalFluidGlassContainer.current, namespace)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-              if (!pose.hidden) ToolbarSearchField(search, pose, namespace, Modifier, growth, frame, tokens)
+              if (!pose.hidden) ToolbarSearchField(search, pose, namespace, Modifier, growth, frame, tokens, barWidthDp)
               leaving.ghost?.let { ghost -> key(ghost.serial) { ToolbarSearchGhost(ghost, namespace, search.occupiesBottom) { leaving.finish(ghost) } } }
             }
           }
@@ -1481,6 +1484,8 @@ internal fun toolbarSearchTokenRoomDp(spec: FluidSearchSpec, pose: ToolbarSearch
 private fun ToolbarSearchField(
   search: ToolbarSearch, pose: ToolbarSearchPose, namespace: FluidGlassNamespace, modifier: Modifier,
   growth: ToolbarSearchGrowth, frame: ToolbarSearchFieldFrame, tokens: ToolbarSearchTokenStage,
+  /** F8.87 · La larghezza della riga della barra, in dp: quando cambia, il campo segue senza viaggio. */
+  barWidthDp: Float,
 ) {
   val spec = search.spec
   val active = spec.active
@@ -1536,8 +1541,15 @@ private fun ToolbarSearchField(
   val motion = LocalFluidMotionPolicy.current
   val fallback = if (motion.reducedMotion) snap<Float>() else ToolbarSearchTiming
   val height = if (nativePlane) targetHeight else animateFloatAsState(targetHeight.value, fallback, label = "search height").value.dp
-  val x = if (nativePlane) pose.left else animateFloatAsState(pose.left, fallback, label = "search start").value
-  val width = if (nativePlane) pose.width else animateFloatAsState(pose.width, fallback, label = "search width").value
+  // F8.87 (M-102 di Pampa Mail): col vetro di prima il viaggio del campo lo fa il campo (il piano non disegna). Una barra che
+  // cambia larghezza (la lista che si stringe mentre la barra laterale si ripiega, una rotazione) lo porta **subito** al suo
+  // posto, come il piano fa coi suoi vetri (D R5); viaggia solo un cambio della barra (il campo che si apre, un vicino che
+  // arriva). Prima il viaggio da 334 ms ripartiva a ogni fotogramma del passaggio: il campo restava indietro di centinaia
+  // di dp, usciva dal pannello della lista, la freccia della mail accanto ci passava sopra («Cer‹ la posta»), e arrivava
+  // dopo il passaggio.
+  val resized = rememberToolbarSearchResized(barWidthDp)
+  val x = if (nativePlane) pose.left else toolbarSearchFollow(pose.left, fallback, resized)
+  val width = if (nativePlane) pose.width else toolbarSearchFollow(pose.width, fallback, resized)
   val reading = animateFloatAsState(if (pose.compact) 0f else 1f, fallback, label = "search reading veil")
   // Il campo che nasce senza un tasto da cui allungarsi («trova», F6B.6) entra col contenuto sfocato e scalato, da 0,75
   // (R7 A6, chi nasce senza predecessore), mentre il piano fa nascere il suo vetro per lente.
@@ -2327,5 +2339,70 @@ internal fun LazyListScope.fluidToolbarSearchItem(spec: FluidSearchSpec?) {
   if (spec == null || !fluidToolbarSearchSits(spec, FluidToolbarSearchSite.UnderTitle)) return
   item(key = FluidToolbarSearchItemKey, contentType = FluidToolbarSearchItemKey) {
     FluidToolbarSearchSlot(spec, FluidToolbarSearchSite.UnderTitle)
+  }
+}
+
+/**
+ * F8.87 (M-102 di Pampa Mail) · Se la riga della barra è cambiata di larghezza dall'ultima composizione ([barWidthDp], in dp):
+ * il campo allora segue il riquadro senza viaggio, come i vetri del piano quando il contenitore riceve vincoli nuovi (D R5).
+ */
+@Composable
+private fun rememberToolbarSearchResized(barWidthDp: Float): Boolean {
+  val last = remember { floatArrayOf(barWidthDp) }
+  val resized = last[0] != barWidthDp
+  SideEffect { last[0] = barWidthDp }
+  return resized
+}
+
+/**
+ * F8.87 (M-102 di Pampa Mail) · Un numero del campo col vetro di prima (dove sta, quanto è largo): [target] subito quando la
+ * barra cambia solo larghezza ([resized]), un viaggio con [spec] quando cambia la barra. Il viaggio è uno **scarto che torna
+ * a zero attorno al posto d'arrivo**: se la barra cambia larghezza a metà viaggio, il campo la segue e il viaggio continua.
+ * Fino alla F8.87 era un `animateFloatAsState` sul numero intero, che ripartiva da capo a ogni fotogramma di una barra che si
+ * stringe e restava indietro di tutta la corsa.
+ */
+@Composable
+private fun toolbarSearchFollow(target: Float, spec: AnimationSpec<Float>, resized: Boolean): Float {
+  val follow = remember { ToolbarSearchFollow(target) }
+  follow.update(target, resized)
+  LaunchedEffect(follow, follow.trip) {
+    if (follow.trip == 0) return@LaunchedEffect
+    follow.gap.snapTo(follow.start)
+    follow.started()
+    follow.gap.animateTo(0f, spec)
+  }
+  return follow.target + follow.shownGap()
+}
+
+/** Lo stato di [toolbarSearchFollow]: il posto d'arrivo, lo scarto in viaggio e il viaggio di adesso. Non è uno stato. */
+private class ToolbarSearchFollow(var target: Float) {
+  val gap = Animatable(0f)
+
+  /** Il viaggio di adesso: cambia quando ne parte uno, ed è la chiave dell'effetto che lo fa. */
+  var trip = 0
+    private set
+
+  /** Lo scarto da cui parte il viaggio di adesso. */
+  var start = 0f
+    private set
+
+  /** Lo scarto da mostrare dal cambio al primo passo dell'effetto, nella stessa composizione: il campo non salta. */
+  private var held: Float? = null
+
+  fun shownGap(): Float = held ?: gap.value
+
+  fun update(to: Float, resized: Boolean) {
+    if (to == target) return
+    if (!resized) {
+      // Un cambio della barra: si parte da dove il campo si vede adesso.
+      start = target + shownGap() - to
+      held = start
+      trip++
+    }
+    target = to
+  }
+
+  fun started() {
+    held = null
   }
 }

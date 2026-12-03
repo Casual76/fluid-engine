@@ -315,6 +315,22 @@ cancello), il prompt e l'identità del modello (sono di PampAI). Le parole gener
 («Assistente», «l'assistente») restano generiche: PampAI le passa col nome. Un'app che scrive il suo tasto scrive
 «Chiedi ad Aria» («Ask Aria»). Verificato da `AiAssistAriaTextsTest` e, nella galleria, da `F9p11AriaTest`.
 
+**La lingua delle frasi di Aria** (F8.86, la regola dell'engine di F8.53: l'inglese è la lingua di ripiego). Le parole di
+`AiAssistTexts`, di `AiAssistEntry.of` / `forDictation`, di `AiAssistFileEntry.of`, di `AiAssistError.message` e le righe
+di stato di `AiStatusPhrases` sono **in italiano solo per l'italiano** (`it`, `it-IT`, `it-CH`…) **e in inglese per ogni
+altra lingua** (`AiAssistTexts.languageOf(sigla)`); prima ogni lingua che non cominciava per `en` cadeva sull'italiano, e
+su un telefono in tedesco o in francese Aria parlava italiano mentre il resto dell'engine parlava inglese. **Di serie** la
+lingua è quella del telefono (`FluidLanguage.current.tag`, `it` o `en`), non più `it` fisso: vale per le funzioni delle
+parole, per `AiAssistRequest.language` e per `AiAssistDictationRequest.uiLanguage`. La lingua **di chi parla**
+(`AiAssistDictationRequest.language`) resta `it` di serie: è quella che il servizio ascolta, e la tastiera la passa sempre.
+**Il protocollo non cambia**: ogni app dell'engine scrive `lang` in ogni domanda e in ogni dettatura dalla prima versione,
+con gli stessi nomi e nello stesso ordine; di serie un'app nuova manda `it` o `en`, le due sigle che anche una PampAI di
+prima capisce, e una PampAI nuova dice per `it` e per `en` le stesse frasi di prima, anche a un'app di prima (che manda
+`it`, il suo valore di serie). Solo un messaggio **senza** `lang` (nessuna app dell'engine lo manda) ora prende la lingua
+del telefono dell'ospite invece dell'italiano. Una prova che legge le frasi italiane passa `"it"` (o gira con
+`qualifiers = "it…"` in Robolectric). Verificato da `F8p86AriaLanguageTest` (`engine-ai-bridge`) e
+`F8p86StatusLanguageTest` (`engine-ai`).
+
 **I metodi** (`Bundle("json" → testo)`, piu' `callback` e `token` come `IBinder`):
 
 | metodo | richiesta | risposta |
@@ -580,7 +596,7 @@ Aria, PampAI va aggiornata», `AiAssistError.needsDictate`), o `[history]` per u
 |---|---|
 | `protocol`, `history` | `5` e sempre `none` (altrimenti `failed`) |
 | `opId` | l'identificativo **scelto dall'app** prima di mandare (`AiAssistDictation.newOpId()`, 128 bit): i doppioni si scartano per chiamante + `opId` |
-| `lang` | la lingua dell'interfaccia (frasi ed errori) |
+| `lang` | la lingua dell'interfaccia (frasi ed errori); di serie (F8.86) quella del telefono, `it` o `en` (`AiAssistDictationRequest.uiLanguage`) |
 | `dictate.language` | la lingua di chi parla, BCP-47 («it», «en»), o `auto` solo se il servizio lo dichiara |
 | `dictate.style` | `clean` (Pulito), `chat`, `email`, `notes`, `custom` (`AiAssistDictation.Styles`); uno sconosciuto: `needs_update` |
 | `dictate.instruction` | solo con `custom`: al piu' 500 caratteri, un paragrafo, nel suo blocco |

@@ -106,7 +106,7 @@ class AiAssistR3Test {
       sink.text("$token e basta. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val wire = listener.batches.joinToString { AiAssistProtocol.batch(it.second.requestId, it.second.events) }
     leak(wire, token)?.let { throw AssertionError("«$it» e' arrivato all'app: $wire") }
@@ -117,7 +117,7 @@ class AiAssistR3Test {
     val key = "gsk_${""}Q7mZ2xW9kR4t"
     val cancelled = host(ScriptedExecutor { _, sink -> sink.text("La chiave è $key"); awaitCancellation() })
     val first = RecordingListener({ testScheduler.currentTime })
-    val outcome = cancelled.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), first)
+    val outcome = cancelled.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), first)
     runCurrent()
     cancelled.cancel(Apps.school, AiAssistProtocol.cancelRequest(outcome.requestId!!))
     advanceUntilIdle()
@@ -127,7 +127,7 @@ class AiAssistR3Test {
     val capped = host(ScriptedExecutor { _, sink -> sink.text("Ecco " + "parola ".repeat(20) + "gsk_${""}R7tY2uI9oP4aS1dF6gH3jK8lZ5xC0vB2nM fine. ") },
       limits = AiAssistLimits(maxOutputChars = 160))
     val second = RecordingListener({ testScheduler.currentTime })
-    capped.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), second)
+    capped.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), second)
     advanceUntilIdle()
     assertTrue(second.progress().done)
     val cut = second.batches.joinToString { AiAssistProtocol.batch(it.second.requestId, it.second.events) }
@@ -143,14 +143,14 @@ class AiAssistR3Test {
       throw AiAssistException(AiAssistError(AiAssistError.LimitReached, retryAfterMillis = 1_000, reason = "OpenRouter: crediti finiti"))
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val wire = listener.batches.joinToString { AiAssistProtocol.batch(it.second.requestId, it.second.events) }
     assertFalse("il modello e' arrivato all'app: $wire", model.containsMatchIn(wire))
     assertFalse("il fornitore e' arrivato all'app: $wire", provider.containsMatchIn(wire))
     // Lo stato di PampAI non pronta, con il fornitore nel motivo.
     val notReady = host(streamingNothing(), ready = { ReadyState(false, "Groq non risponde") })
-    val error = AiAssistProtocol.errorOf(notReady.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response)!!
+    val error = AiAssistProtocol.errorOf(notReady.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response)!!
     assertFalse("il fornitore e' nel motivo: ${error.reason}", provider.containsMatchIn(error.reason.orEmpty()))
   }
 
@@ -159,7 +159,7 @@ class AiAssistR3Test {
     val consents = allowedConsents().apply { setPageConsent(Apps.School, AiAssistConsentState.Allowed) }
     val host = host(ScriptedExecutor { _, sink -> sink.text("Fatto. ") }, consents = consents, history = history)
     val page = AiAssistPage("Impostazioni · api_key=Wd4Kq9Zx2Mv7Lp3T", listOf("riga"))
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Cosa vuol dire?"), page = page)), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Cosa vuol dire?"), page = page, language = "it")), null)
     advanceUntilIdle()
     val title = history.entries().single().pageTitle.orEmpty()
     leak(title, "Wd4Kq9Zx2Mv7Lp3T")?.let { throw AssertionError("«$it» e' nella cronologia: $title") }
@@ -176,14 +176,14 @@ class AiAssistR3Test {
     val host = host(executor, consents, ready = { during?.invoke(); during = null; ReadyState(true) })
     during = { host.setPageConsent(Apps.School, AiAssistConsentState.Denied) }
     val page = AiAssistPage("Matematica · verifica", listOf("Voto 5½ di Mario Rossi"))
-    val withPage = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = page)), null)
+    val withPage = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = page, language = "it")), null)
     advanceUntilIdle()
     assertTrue("la pagina e' arrivata all'esecutore dopo la revoca: ${executor.calls.map { it.page?.title }}", executor.calls.none { it.page != null })
     assertEquals(AiAssistError.ConsentRequired, withPage.response.errorCode())
 
     // Lo stesso con l'app bloccata a meta'.
     during = { host.setBlocked(Apps.School, true) }
-    val blocked = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"))), null)
+    val blocked = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), language = "it")), null)
     advanceUntilIdle()
     assertTrue("la domanda dell'app bloccata e' partita", executor.calls.isEmpty())
     assertEquals(AiAssistError.NotAuthorized, blocked.response.errorCode())
@@ -196,7 +196,7 @@ class AiAssistR3Test {
     val connector = DirectConnector(host, Apps.school).apply { dieWithDone = true }
     val info = AiAssistHostInfo("dev.pampa.pampai", "dev.pampa.pampai.ai.assist", 10_123)
     val client = AiAssistClient(AiAssistClientConfig(), { AiAssistClient.Located.Found(info) }, connector, StandardTestDispatcher(testScheduler))
-    val states = client.ask(AiAssistRequest(AiAssistTask.answer("q"))).toList()
+    val states = client.ask(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).toList()
     val last = states.last()
     assertTrue("l'ultimo stato non e' finito: $last", last.finished)
     assertTrue(last.done)
@@ -211,7 +211,7 @@ class AiAssistR3Test {
         throw AiAssistException(AiAssistError(AiAssistError.Interrupted))
       })
       val listener = RecordingListener({ testScheduler.currentTime })
-      host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Aggiungi la verifica"))), listener)
+      host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Aggiungi la verifica"), language = "it")), listener)
       advanceUntilIdle()
       return listener.progress()
     }

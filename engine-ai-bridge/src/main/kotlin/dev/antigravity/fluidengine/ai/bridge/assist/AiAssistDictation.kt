@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -361,7 +362,9 @@ class AiAssistDictationContext internal constructor(val text: String) {
  * @param vocabulary le parole dell'utente (nomi, termini) **in ordine d'importanza**: PampAI le taglia al limite del
  *   servizio (Whisper: circa 224 gettoni). Mai parole imparate in campi senza apprendimento.
  * @param context il testo prima del cursore, solo col sì di questa dettatura ([AiAssistDictationContext.ofThisDictation]).
- * @param uiLanguage la lingua dell'interfaccia (frasi ed errori).
+ * @param uiLanguage la lingua dell'interfaccia (frasi ed errori). F8.86: di serie quella del telefono
+ *   ([FluidLanguage.current]: `it` o `en`). La lingua di chi parla ([language]) resta `it` di serie: è la lingua che il
+ *   servizio ascolta, non quella delle frasi, e la tastiera la passa sempre.
  * @param opId l'identificativo della dettatura, scelto dall'app **prima** di mandarla (per riagganciarsi dopo una caduta
  *   con `dictationStatus`): due invii con lo stesso [opId] sono la stessa dettatura, e non ripartono mai.
  */
@@ -373,7 +376,7 @@ class AiAssistDictationRequest(
   val instruction: String? = null,
   val vocabulary: List<String> = emptyList(),
   val context: AiAssistDictationContext? = null,
-  val uiLanguage: String = "it",
+  val uiLanguage: String = FluidLanguage.current.tag,
   val opId: String = AiAssistDictation.newOpId(),
 ) {
   /** Il testo e le parole non vanno nei log. */

@@ -574,7 +574,8 @@ FluidCard(highlighted = true, onClick = { /* apri */ }) {
 - `highlighted` su vetro **sopravvive come velo** (`surfaceContainerHigh` al 28%), non come riempimento: una card in evidenza che
   diventasse opaca sarebbe l'unica della pagina fatta di un altro materiale e si leggerebbe come un errore.
 - `enabled = false` (3.0.1): la card non risponde e il **contenuto** sfuma a metà (alfa 0,5), non la card: un alfa sul vetro farebbe
-  sfumare anche cio' che il vetro rifrange. Per TalkBack e' «disattivato».
+  sfumare anche cio' che il vetro rifrange. Per TalkBack e' «disattivato». Si spegne senza un fotogramma vuoto (F8.85,
+  [`controlli.md`](controlli.md), «Stato disattivato»).
 - `sampleOnce` / `resampleIntervalMillis` (3.0.4) sono i controlli del vetro di livello piu' basso: campiona il fondale **una
   volta** e tiene la cattura finche' la card si muove (di serie, perche' il fondale di una pagina e' una lavata ferma); `false` per una card sopra un fondale
   che cambia da solo (canvas animato, immagine che scorre), altrimenti porta in giro una cattura vecchia.

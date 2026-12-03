@@ -173,6 +173,9 @@ fun <K : Any> FluidTabPages(
   // Fino alla F8.82 la barra cambiava un fotogramma prima della pagina: tornando a una zona con la lista scorsa, sopra la
   // pagina di prima (col suo titolo grande) c'era già il titolo agganciato della zona nuova (riprese di Pampa Mail del 2/12).
   bar?.show(selected, pages.handover)
+  // F8.84 · Durante la consegna la barra dell'host guarda già il fondale della pagina nuova, che così è registrato quando
+  // la pagina compare: la striscia in cima arriva con lei, non un fotogramma dopo (vedi [FluidTabPagesBar.ReadAhead]).
+  if (pages.handover != null) bar?.ReadAhead(selected)
   if (keepAlive(selected) && selected !in pages.visited) pages.visited += selected
   val leaving = pages.leaving
   val handover = pages.handover

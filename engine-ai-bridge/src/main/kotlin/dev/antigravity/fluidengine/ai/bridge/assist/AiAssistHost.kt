@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 import dev.antigravity.fluidengine.ai.bridge.ReadyState
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.util.ArrayDeque
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -1956,8 +1957,8 @@ class AiAssistHost(
     /** Il gettone che il provider da' all'app (un `Binder`): vive quanto la domanda. */
     @Volatile var token: Any? = null
 
-    /** R4: la lingua delle frasi fisse, quella della domanda. */
-    var language: String = "it"
+    /** R4: la lingua delle frasi fisse, quella della domanda (F8.86: prima di leggerla, quella del telefono). */
+    var language: String = FluidLanguage.current.tag
 
     /** R4: la frase del ragionamento in corso (-1: nessuna ancora) e il tipo dell'ultima riga di stato. Sotto il lucchetto. */
     var thinkingIndex: Int = -1

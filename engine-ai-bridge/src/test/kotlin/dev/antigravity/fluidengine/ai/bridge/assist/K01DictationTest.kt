@@ -76,7 +76,7 @@ class K01DictationTest {
     val keyboard = keyboardClient(connector, side)
     val refused = keyboard.dictate(AiAssistDictationRequest(audio = audioOf(wav()))) as AiAssistDictationStart.Refused
     assertTrue(refused.error.needsDictate)
-    assertEquals("Per dettare con Aria, PampAI va aggiornata", refused.error.message())
+    assertEquals("Per dettare con Aria, PampAI va aggiornata", refused.error.message("it"))
     assertEquals("To dictate with Aria, PampAI needs an update", refused.error.message("en"))
     assertFalse(refused.error.retryable)
     assertEquals(0, side.offered)
@@ -86,7 +86,7 @@ class K01DictationTest {
     assertTrue(status.ready)
     assertNull(status.dictation)
     assertFalse(AiAssistTask.KindDictate in status.tasks)
-    val entry = AiAssistEntry.forDictation(status)
+    val entry = AiAssistEntry.forDictation(status, "it")
     assertFalse(entry.enabled)
     assertEquals("Per dettare con Aria, PampAI va aggiornata", entry.note)
     assertEquals(AiAssistEntry.ActionUpdate, entry.action)
@@ -109,7 +109,7 @@ class K01DictationTest {
     assertEquals(224, caps.vocabularyTokens)
     assertEquals(listOf(60_000L, 60_000L, 30_000L), listOf(caps.transferMillis, caps.transcribeMillis, caps.cleanMillis))
     assertTrue(AiAssistTask.KindDictate in good.tasks)
-    assertTrue(AiAssistEntry.forDictation(good).enabled)
+    assertTrue(AiAssistEntry.forDictation(good, "it").enabled)
     // Un'app senza l'ambito della dettatura: not_authorized, e nessun blocco.
     assertEquals(AiAssistError.NotAuthorized, host.dictate(Kbd.other, dictJson(AiAssistDictationRequest(text = "ciao")), null).response.errorCode())
     assertNull(AiAssistProtocol.statusOf(host.scope(Kbd.other, AiAssistProtocol.scopeRequest(5)), "p", agreed).dictation)
@@ -186,7 +186,7 @@ class K01DictationTest {
     var opened = kit.files.opened.size
     assertEquals(AiAssistError.AudioTooLong, go(host, kit.audioJson(one, size = 9_600_046L).second).first.errorCode())
     assertEquals(opened, kit.files.opened.size)
-    assertEquals("La dettatura è troppo lunga per Aria (massimo 5 minuti)", AiAssistError(AiAssistError.AudioTooLong).message())
+    assertEquals("La dettatura è troppo lunga per Aria (massimo 5 minuti)", AiAssistError(AiAssistError.AudioTooLong).message("it"))
 
     // Un'intestazione che non e' quella canonica: letta, mai trascritta, niente speso, la copia tolta.
     val calls = kit.transcriber.calls.size
@@ -327,7 +327,7 @@ class K01DictationTest {
     assertTrue("$firstRaw < $firstText", firstRaw in 0 until firstText)
     assertTrue(states[firstRaw].text.isEmpty())
     assertEquals(Dict.Raw, states.last().raw)
-    assertEquals(listOf("Mando l'audio ad Aria", "Aria trascrive…", "Aria sistema il testo…"), listOf(PhaseReceiving, PhaseTranscribing, PhaseCleaning).map { AiAssistTexts.dictationPhase(it) })
+    assertEquals(listOf("Mando l'audio ad Aria", "Aria trascrive…", "Aria sistema il testo…"), listOf(PhaseReceiving, PhaseTranscribing, PhaseCleaning).map { AiAssistTexts.dictationPhase(it, "it") })
     assertEquals("Aria is transcribing…", AiAssistTexts.dictationPhase(PhaseTranscribing, "en"))
   }
 
@@ -348,7 +348,7 @@ class K01DictationTest {
     assertEquals(AiAssistDictation.OutcomeClean, ok.outcome)
     assertEquals(Dict.Clean, ok.text)
     assertNull(ok.cleanError)
-    assertNull(AiAssistTexts.dictationNote(ok))
+    assertNull(AiAssistTexts.dictationNote(ok, "it"))
     // La pulizia fallita: il grezzo, col motivo.
     for ((m, code) in listOf("limite" to AiAssistError.LimitReached, "rotto" to AiAssistError.Failed, "vuoto" to AiAssistError.Failed)) {
       mode = m
@@ -359,7 +359,7 @@ class K01DictationTest {
       assertEquals(m, Dict.Raw, p.text)
       assertEquals(m, code, p.cleanError?.code)
       assertFalse(m, p.toString().contains("gsk_"))
-      assertEquals("Aria non è riuscita a sistemare il testo: questa è la trascrizione", AiAssistTexts.dictationNote(p))
+      assertEquals("Aria non è riuscita a sistemare il testo: questa è la trascrizione", AiAssistTexts.dictationNote(p, "it"))
     }
     mode = "ok"
     // Nessuna voce: il servizio non trascrive niente.
@@ -369,7 +369,7 @@ class K01DictationTest {
     assertEquals(PhaseTranscribing, none.failedPhase)
     assertTrue(none.spent)
     assertFalse(none.retryable)
-    assertEquals("Aria non ha sentito nessuna voce", none.error!!.message())
+    assertEquals("Aria non ha sentito nessuna voce", none.error!!.message("it"))
     assertEquals("Aria didn't hear any voice", none.error!!.message("en"))
     // Lingua non sostenuta, prima di aprire: una lingua che il servizio non dichiara, o `auto` senza `auto`.
     kit.transcriber.script = { delay(100); AiAssistTranscript(Dict.Raw, "it") }
@@ -392,7 +392,7 @@ class K01DictationTest {
     assertEquals(AiAssistDictation.OutcomeLanguageUnsupported, after.outcome)
     assertEquals(PhaseTranscribing, after.failedPhase)
     assertTrue(after.spent)
-    assertEquals("Aria non sa trascrivere questa lingua con il servizio scelto in PampAI", after.error!!.message())
+    assertEquals("Aria non sa trascrivere questa lingua con il servizio scelto in PampAI", after.error!!.message("it"))
     advanceUntilIdle()
     assertTrue(kit.temps().isEmpty())
   }
@@ -467,7 +467,7 @@ class K01DictationTest {
     assertTrue(last.accepted)
     assertTrue("trascriveva: l'esito puo' essere costato", last.spent)
     assertFalse("un esito pagato incerto non riparte da solo", last.retryable)
-    assertEquals("Aria si è fermata", last.error!!.message())
+    assertEquals("Aria si è fermata", last.error!!.message("it"))
     advanceUntilIdle()
     assertEquals("una dettatura sola", 1, connector.methods.count { it == AiAssistProtocol.METHOD_DICTATE })
     assertEquals(1, kit.transcriber.calls.size)
@@ -512,7 +512,7 @@ class K01DictationTest {
     assertTrue(later.done && later.cleaned && later.textGone)
     assertEquals("", later.text)
     assertNull(later.raw)
-    assertEquals("La dettatura è finita, ma il testo non è più in PampAI", AiAssistTexts.dictationNote(later))
+    assertEquals("La dettatura è finita, ma il testo non è più in PampAI", AiAssistTexts.dictationNote(later, "it"))
     assertTrue(reborn.observeDictation(s.opId).toList().last().textGone)
     // Un identificativo che PampAI non conosce: mai presa, niente speso.
     val unknown = reborn.dictationStatus(AiAssistDictation.newOpId())
@@ -616,7 +616,7 @@ class K01DictationTest {
     assertEquals("nessuna voce in «Dalle app», nessuna chat", 0, traces(recorded, texts))
     assertTrue("nessuna copia dell'audio", kit.temps().isEmpty())
     // Per confronto: la domanda della 3 della scuola finisce in «Dalle app» come sempre.
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Che compiti ho?"))), listener())
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Che compiti ho?"), language = "it")), listener())
     advanceUntilIdle()
     assertEquals(1, recorded.entries().size)
   }
@@ -632,8 +632,8 @@ class K01DictationTest {
     val caps = status.dictation!!
     assertFalse(caps.audio)
     assertTrue(caps.text)
-    assertFalse("la tastiera che registra: il microfono spento", AiAssistEntry.forDictation(status).enabled)
-    assertTrue("il riconoscitore del telefono: si puo'", AiAssistEntry.forDictation(status, needsAudio = false).enabled)
+    assertFalse("la tastiera che registra: il microfono spento", AiAssistEntry.forDictation(status, "it").enabled)
+    assertTrue("il riconoscitore del telefono: si puo'", AiAssistEntry.forDictation(status, needsAudio = false, language = "it").enabled)
     assertEquals(AiAssistError.NotReady, (keyboard.dictate(AiAssistDictationRequest(audio = audioOf(wav()))) as AiAssistDictationStart.Refused).error.code)
     assertEquals(0, side.registry.live())
     val offered = side.offered
@@ -763,9 +763,9 @@ class K01DictationTest {
       AiAssistError.AudioUnreadable to "Aria non è riuscita a ricevere l'audio",
     )
     for ((code, text) in italian) {
-      assertEquals(text, AiAssistError(code).message())
+      assertEquals(text, AiAssistError(code).message("it"))
       assertTrue(code, AiAssistError(code).message("en").contains("Aria"))
-      assertFalse(Regex("\\b(a|ad|to) PampAI\\b").containsMatchIn(AiAssistError(code).message()))
+      assertFalse(Regex("\\b(a|ad|to) PampAI\\b").containsMatchIn(AiAssistError(code).message("it")))
       assertTrue(code in AiAssistError.Codes)
       // Un codice della dettatura sul filo si legge per quello che e'.
       assertEquals(code, AiAssistProtocol.errorOf(AiAssistProtocol.errorResponse(AiAssistError(code)))!!.code)
@@ -778,8 +778,8 @@ class K01DictationTest {
     assertEquals(setOf(AiAssistError.NeedsDictate), AiAssistProtocol.errorOf(AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.NeedsUpdate, needs = setOf(AiAssistError.NeedsDictate))))!!.needs)
     // I passi e gli esiti per la tastiera.
     assertEquals(listOf(PhaseAccepted, PhaseReceiving, PhaseTranscribing, PhaseCleaning), AiAssistDictation.Phases)
-    assertEquals("Dettatura mandata ad Aria", AiAssistTexts.dictationPhase(PhaseAccepted))
-    assertNull(AiAssistTexts.dictationPhase("boh"))
+    assertEquals("Dettatura mandata ad Aria", AiAssistTexts.dictationPhase(PhaseAccepted, "it"))
+    assertNull(AiAssistTexts.dictationPhase("boh", "it"))
     assertEquals(AiAssistDictation.OutcomeCancelledBefore, AiAssistDictationProgress("x", error = AiAssistError(AiAssistError.Cancelled)).outcome)
     assertEquals(AiAssistDictation.OutcomeCancelledAfter, AiAssistDictationProgress("x", accepted = true, error = AiAssistError(AiAssistError.Cancelled)).outcome)
     assertNull(AiAssistDictationProgress("x", phase = PhaseCleaning).outcome)

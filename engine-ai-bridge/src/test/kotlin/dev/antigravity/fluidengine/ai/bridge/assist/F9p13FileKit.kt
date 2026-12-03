@@ -168,7 +168,7 @@ internal fun askFile(
     override fun open(): InputStream = ByteArrayInputStream(bytes ?: ByteArray(0))
   }
   val file = if (uri != null) AiAssistFile(name, type, form, source, pages) else null
-  val request = AiAssistRequest(AiAssistTask.answer(question), chat = chat, file = file, tools = tools)
+  val request = AiAssistRequest(AiAssistTask.answer(question), chat = chat, file = file, tools = tools, language = "it")
   val json = AiAssistProtocol.askRequest(request, sendId, uri)
   // askRequest scrive sempre `none`: per la prova che l'ospite lo impone, si riscrive quello che chiede l'app.
   return if (tools == AiAssistRequest.ToolsNone) json else kotlinx.serialization.json.JsonObject(json + ("tools" to kotlinx.serialization.json.JsonPrimitive(tools)))

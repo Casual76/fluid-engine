@@ -29,6 +29,10 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | riaprire un documento o un testo dove l'utente era (pagina, zoom, riga) | `FluidViewerResumeProvider(rememberFluidViewerResume(files)) { FluidFileViewer(…) }` (sotto, «Riprendi dallo stesso punto») |
 | portare le posizioni su un altro dispositivo | `FluidViewerResumeStore.get(context)`: `observe`, `export`, `import` |
 | sfogliare cartelle e aprire i file da lì | [`files.md`](files.md) (`engine-files`) |
+| le miniature dal provider o da una mia sorgente, prima che le faccia l'engine | `CompositionLocalProvider(LocalFluidThumbnailSource provides FluidThumbnailSource.Provider) { … }` (F8.89, E-60; [sotto](#le-miniature-già-fatte-e-la-cache-dellapp-f889)) |
+| le miniature dei file tenute su disco fra un avvio e l'altro | `FluidFileThumbnails.appCache = object : FluidThumbnailCache { … }`, con la revisione del file in `FluidViewerFile.revision` (F8.89, E-60) |
+| opzioni del visore per un file solo (il tetto della copia, «solo lettura») | `rememberFluidViewerFiles(list, optionsFor = { file -> … })` (F8.89, E-61; [sotto](#le-opzioni-di-un-file-e-i-file-lenti-f889)) |
+| scaricare prima un file lento (il NAS) col peso, l'avanzamento e «Annulla» | `FluidViewerOptions(copyBeforeOpen = true, sourceMaxCopyBytes = …)` per quel file (F8.89, E-61) |
 | il pannello «Informazioni» di un file **fuori dal visore** (una pagina di file, i recenti) | `FluidFileInfoSheet(info, onDismissRequest)` di engine-ui (F8.43, E-26); le informazioni di un elemento di `engine-files` con `fluidFileItemInfo(item, where)` |
 | le voci Condividi, Apri con… e Copia del menu del file, con l'indirizzo (e il permesso) **solo al tocco** | `files.fileActions(i, FluidViewerFileCommands(outgoing = { file, gesto -> FluidViewerOutgoing(uri) }))` (F8.49, E-35; [`../componenti/visori.md`](../componenti/visori.md), «L'indirizzo solo al tocco») |
 | i visori in inglese | niente dalla F8.53: le parole seguono la lingua del telefono, famiglie comprese; `FluidLabels.english()` alla radice, le righe all'avvio delle famiglie e `FluidViewerErrorStrings.current` (F8.49, F8.52) restano valide per parole proprie («Le parole dei visori» nella scheda dei visori) |
@@ -154,6 +158,34 @@ FluidFileViewer(count = files.count, content = files::content, info = { i -> Inf
 - **I ripieghi**, in `open`: un eseguibile va subito allo sconosciuto (mai letto); un file senza tipo dal nome o dal MIME si riconosce dai primi 64 byte; un file che il suo decodificatore rifiuta prova il tipo della sua firma e poi il testo (un `.png` che in realtà è un registro si legge); se niente lo apre, lo sconosciuto, con il motivo in `FluidViewerDocument.failure`. **Mai un vicolo cieco.**
 - **Video e audio** hanno bisogno del player dell'app: senza `media` vanno allo sconosciuto con «Apri con…».
 - I tetti stanno in `FluidViewerOptions` (testo 4 MiB, immagini 12 MP, copia di un PDF da un flusso 512 MB, animazioni sì o no).
+
+### Le opzioni di un file e i file lenti (F8.89)
+
+Richiesta E-61 di Pampa Archive. Prima le opzioni valevano per tutto il visore, e l'archivio metteva un tetto solo di 200 MB appena nel visore c'era un file del NAS. Adesso:
+
+- **`optionsFor`** dà le opzioni **di un file**; null per un file vale `options`, quelle di tutto il visore. `files.optionsOf(file)` dice quali valgono. Di serie `optionsFor` non c'è e tutto è come prima.
+- **`FluidViewerOptions.copyBeforeOpen`** (di serie falso): il file sta su una sorgente lenta e la sua famiglia lo legge da una copia privata (Office, per esempio). Il visore lo **scarica prima**, nella pagina del file: l'icona del tipo, il nome, «Scarico 84 MB per aprirlo», la barra dei trasferimenti, «12,4 MB di 84 MB · ancora 17 s» (le parole della notifica viva, `TransferNotificationPhrases`) e «Annulla». Poi la famiglia legge il file in locale: nessuna seconda copia.
+  - Parte **solo sulla pagina ferma**: le pagine accanto non scaricano niente. La copia resta finché la pagina è nella finestra del visore (anche dopo un trim della memoria, l'app in secondo piano: tornando non si riscarica) e si cancella quando esce.
+  - **Il tetto** è `sourceMaxCopyBytes` del file: oltre, non si scarica niente se il peso si sa già (dall'app o dal provider, `OpenableColumns.SIZE`), e la pagina dice «Il file pesa 300 MB: si scarica per aprirlo solo fino a 200 MB.» con «Apri con…»; se il peso si scopre durante la copia, si ferma lì.
+  - **«Annulla»** ferma la copia (chiude anche una lettura ferma sulla rete) e cancella il pezzo; la pagina dice «Scaricamento annullato» con «Scarica di nuovo».
+  - TalkBack legge la frase (si annuncia quando cambia) e la barra come avanzamento; con il testo grande le righe vanno a capo e la pagina scorre; con «Riduci movimento» la barra senza peso resta ferma e crescono solo i numeri.
+  - Lo stato è di Compose, in `files.copy(i)` (`FluidViewerCopy`: `totalBytes`, `copiedBytes`, `remainingMillis`, `phase`, `start()`, `cancel()`), per un'app che lo vuole mostrare altrove. Le frasi: `FluidViewerCopyStrings` (italiano e inglese, F8.53).
+  - Per un video, un audio o un PDF che si leggono a pezzi **non serve**: il player e il PDF leggono dal loro indirizzo. Un file dell'app (`file://`) non si copia mai.
+- **`FluidViewerOptions.readOnly`** (di serie falso): il menu del file non ha «Rinomina», «Sposta» ed «Elimina», anche se l'app li dà. Condividi, Apri con…, Copia e Duplica restano.
+
+L'esempio di Pampa Archive (la tabella VIS-05 dice quali famiglie leggono da una copia):
+
+```kotlin
+val opened = rememberFluidViewerFiles(list, optionsFor = { file ->
+  when {
+    !archivio.èDelNas(file.uri) -> null                                   // il telefono: le opzioni di tutto il visore
+    archivio.leggeDaUnaCopia(file) -> FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true)
+    else -> FluidViewerOptions(readOnly = archivio.soloLettura(file.uri))  // PDF, video: a pezzi dal provider
+  }
+})
+```
+
+Con `engine-files` le stesse opzioni le dà la sorgente: `FluidFileSource.viewerOptions(item)` ([`files.md`](files.md)).
 
 ## PDF: `FluidPdfPageSource`
 
@@ -298,6 +330,8 @@ Test JVM del modulo (`engine-viewer/src/test/`), senza Robolectric: un'app ospit
 
 Il registro (F6C.8): `FluidViewerRegistryTest` (il modulo di prova trovato con `META-INF/services`, firma > estensione > MIME > priorità, lo ZIP che è un Word, l'HEIC a −10, il ripiego al candidato dopo, l'eseguibile che non arriva mai a una famiglia, i campi in coda), `FluidViewerSourceTest` (la copia una volta, annullata, oltre il tetto, l'indice ZIP), `FluidViewerFormsTest`, `FluidViewerFamiliesBuildTest` (i sette grafi finti di `checkViewerFamilies`); `checkViewerFamilyApks` sugli APK R8 dell'app di prova.
 
+F8.89 (E-60, E-61), Robolectric: `F8p89ThumbnailSourceTest` (una sorgente finta che dà le miniature e una che non le ha, una che lancia o dà byte rotti; la cache dell'app agganciata, il riavvio simulato con la memoria vuota e il file sparito, la revisione nella chiave, la cache prima della sorgente, il provider con `openTypedAssetFile` e la misura, la chiave stabile) e `F8p89SlowFileTest` (le opzioni per file, la copia lenta con il peso prima, l'avanzamento e la stima, il trim che non riscarica, «Annulla» che cancella il pezzo e «Scarica di nuovo», il tetto, `open` con la copia, le frasi in italiano e in inglese, la pagina con la barra per TalkBack, «solo lettura» nel menu del file).
+
 Le righe vive del pannello (F7.20): `FluidViewerLiveDetailsTest` (ogni cambio è una lista intera, la copia data prima non cambia, 2000 aggiunte da quattro fili senza perderne una, l'osservatore di Compose avvisato da un filo in sottofondo); la corsa vera sta in `DataDetailsReplaceTest` di `engine-viewer-data` (due fili che sostituiscono, sei che leggono per tre secondi come il pannello, come la composizione e come un'app).
 
 Nella galleria, `VisoriGalleryTest` (sample, Robolectric) apre col modulo i file veri del testo, del codice, dello sconosciuto e dell'eseguibile, **ogni file di ogni famiglia** col suo modulo, la scena «Senza moduli», la pagina «Pesi» e i tipi di Universal Converter; il PDF e le immagini li passa già pronti, perché sulla JVM `PdfRenderer` e `ImageDecoder` non decodificano, e al posto di libarchive (nativa) mette una famiglia finta con i tipi veri.
@@ -312,6 +346,8 @@ Sul dispositivo, `FluidViewerDeviceTest` (`src/androidTest`, `:engine-viewer:con
 | il registro, le famiglie, la sorgente | `FluidViewerRegistry.kt`, `FluidViewerFamily.kt`, `FluidViewerSource.kt`, `FluidZipDirectory.kt` |
 | la lista ammessa e il suo controllo | `engine-viewer/families.json`, `engine-viewer/viewer-families.gradle` |
 | aprire i file, la finestra, i ripieghi | `FluidViewerFiles.kt` |
+| la copia di un file lento, la sua pagina e le frasi (F8.89) | `FluidViewerCopy.kt` |
+| le miniature: la cache in memoria, la sorgente e la cache dell'app (F8.89) | `FluidFileThumbnails.kt`, `FluidThumbnailCache.kt` |
 | il PDF: il sorgente e la coda a un thread | `FluidPdfPageSource.kt`, `FluidPageRenderQueue.kt` |
 | il testo e il charset | `FluidTextDecoder.kt` |
 | i colori di sintassi | `FluidSyntax.kt`, `FluidSyntaxAnnotations.kt` |
@@ -338,6 +374,38 @@ implementation "androidx.media3:media3-exoplayer:1.11.1"
 ```
 
 Porta `engine-ui` (e con lui `engine-foundation`). Nessun permesso: i file arrivano dall'app. `minSdk` 26; le animazioni da 28.
+
+## Le miniature già fatte e la cache dell'app (F8.89)
+
+Richiesta E-60 di Pampa Archive. Le tessere tenevano le miniature solo in memoria: dopo un riavvio quelle del NAS si rifacevano leggendo dal NAS, anche se l'archivio le aveva già nella sua cache su disco. Adesso `FluidFileThumbnails.load` (e quindi `rememberFluidFileThumbnail`, `FluidFileTile`, `FluidFileRow`, lo sfoglia-file) cerca, nell'ordine:
+
+1. la **memoria**, come prima;
+2. la **cache dell'app** (`FluidFileThumbnails.appCache`, una `FluidThumbnailCache` con `read` e `write`): la chiave (`FluidThumbnailKey`) ha l'indirizzo, la **revisione** del file (`FluidViewerFile.revision`, o dimensione e data), il lato arrotondato a 32 px e i colori; `key.id` è un nome stabile per il disco;
+3. la **sorgente della tessera** (`FluidThumbnailSource`, di serie quella di `LocalFluidThumbnailSource`): `FluidThumbnailSource.Provider` chiede al provider con `openTypedAssetFileDescriptor(uri, "image/*", misura)` (la strada di `ContentResolver.loadThumbnail`), o una dell'app;
+4. **l'engine**, che legge il file come prima; quello che fa (non le icone di ripiego, non quelle della sorgente) va nella cache dell'app in sottofondo.
+
+Senza cache e senza sorgente (di serie) si passa subito al punto 4: niente cambia. Le miniature già fatte arrivano come byte (`FluidThumbnailData`, al più 4 MB, con `fillsFrame` se si sa) e l'engine le decodifica **fuori dal filo principale**, ridotte al lato della tessera, con gli stessi posti (al più tre) e la stessa quota `THUMBNAILS` di quelle che fa lui. Un'eccezione della cache o della sorgente vale «non c'è».
+
+L'esempio di Pampa Archive, all'avvio:
+
+```kotlin
+FluidFileThumbnails.appCache = object : FluidThumbnailCache {
+  override suspend fun read(key: FluidThumbnailKey) =
+    cacheMiniature.leggi(key.id)?.let { FluidThumbnailData(it.dati, fillsFrame = it.riempie) }
+  override suspend fun write(key: FluidThumbnailKey, data: FluidThumbnailData) =
+    cacheMiniature.scrivi(key.id, key.uri, key.revision, data.bytes, data.fillsFrame)
+}
+```
+
+e intorno alle sue pagine di file, perché il suo provider serve la cache con `openTypedAssetFile`:
+
+```kotlin
+CompositionLocalProvider(LocalFluidThumbnailSource provides FluidThumbnailSource.Provider) {
+  FluidFileBrowser(sources = listOf(nas, telefono))
+}
+```
+
+`FluidThumbnailSource.Provider` non è di serie: un provider che non sa fare le miniature può rispondere col file intero (è il comportamento di Android per un'immagine), e oltre 4 MB la lettura si ferma e vale «non c'è». La revisione nella chiave fa sì che un file cambiato non riprenda la miniatura vecchia, nemmeno dalla memoria.
 
 ## Memoria di miniature e pagine
 

@@ -457,7 +457,7 @@ internal fun BoxScope.FluidAnchoredBar(
         val ownLower = lowerSpec?.minimize != null
         if (!ownUpper && !ownLower) drawContent()
         else if (state.isMoving && ownUpper != ownLower) {
-          val (left, right) = state.upperCoverage()
+          val (left, right) = state.barCoverage()
           clipRect(left = left, right = right, clipOp = if (ownUpper) ClipOp.Difference else ClipOp.Intersect) {
             this@drawWithContent.drawContent()
           }
@@ -663,8 +663,8 @@ internal fun fluidPageBackUnconfirmed(state: FluidPageHostState): Boolean {
 
 /**
  * Il taglio della striscia della barra fra due pagine che si muovono (dal seguito di F2.5): la pagina sopra copre da
- * [FluidPageHostState.upperCoverage], e lì vale la sua intensità; fuori quella della pagina sotto. Null se non c'è niente
- * da tagliare. Scrive in [into] (riusato a ogni fotogramma), o in uno nuovo.
+ * [FluidPageHostState.upperCoverage] (nelle coordinate della barra, [FluidPageHostState.barCoverage]: F8.87), e lì vale la
+ * sua intensità; fuori quella della pagina sotto. Null se non c'è niente da tagliare. Scrive in [into] (riusato a ogni fotogramma), o in uno nuovo.
  */
 internal fun anchoredBarSplit(
   state: FluidPageHostState,
@@ -688,7 +688,7 @@ internal fun anchoredBarSplit(
     }
   }
   if (!any) return null
-  val (from, to) = state.upperCoverage()
+  val (from, to) = state.barCoverage()
   return anchoredBarSplitOf(from, to, upper, lower, into)
 }
 
@@ -860,7 +860,7 @@ private fun BoxScope.BarTitle(
             ) {
               // La barra sta sopra tutte e due, quindi il taglio lo fa qui.
               val zoom = state.zoomShape()
-              val (left, right) = state.upperCoverage()
+              val (left, right) = state.barCoverage()
               val far = size.width * 4f + size.height * 4f
               if (zoom != null) {
                 // Nello zoom la pagina sopra copre un riquadro, non una striscia (F5B.3).

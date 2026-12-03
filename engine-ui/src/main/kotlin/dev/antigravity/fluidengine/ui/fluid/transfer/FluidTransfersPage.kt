@@ -27,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,6 +63,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
 import dev.antigravity.fluidengine.ui.fluid.FluidTextStyles
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidLanguage
+import dev.antigravity.fluidengine.ui.fluid.fluidDimmed
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivity
 import dev.antigravity.fluidengine.ui.fluid.activity.FluidActivityHostState
@@ -715,7 +715,7 @@ fun FluidTransferRow(
           progress = { fraction ?: 0f },
           modifier = Modifier
             .padding(vertical = 2.dp)
-            .alpha(if (item.state == FluidTransferState.Running) 1f else DimmedAlpha),
+            .fluidDimmed(item.state == FluidTransferState.Running, DimmedAlpha),
         )
       }
       if (item.state == FluidTransferState.Running) {

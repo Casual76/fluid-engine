@@ -54,7 +54,7 @@ internal fun none(task: AiAssistTask, field: AiAssistField? = null, language: St
   AiAssistRequest(task, history = AiAssistRequest.HistoryNone, field = field, language = language)
 
 internal fun full(question: String, chat: AiAssistChat = AiAssistChat.New, field: AiAssistField? = null) =
-  AiAssistRequest(AiAssistTask.answer(question), chat = chat, history = AiAssistRequest.HistoryFull, field = field)
+  AiAssistRequest(AiAssistTask.answer(question), chat = chat, history = AiAssistRequest.HistoryFull, field = field, language = "it")
 
 /** Il JSON con un campo cambiato (per le richieste che il cliente non scriverebbe mai). */
 internal fun JsonObject.with(key: String, value: kotlinx.serialization.json.JsonElement): JsonObject = JsonObject(this + (key to value))

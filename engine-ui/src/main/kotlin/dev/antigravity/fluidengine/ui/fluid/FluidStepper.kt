@@ -19,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -180,7 +179,7 @@ fun FluidStepper(
     Box(modifier = modifier.then(semantics), contentAlignment = Alignment.Center) {
       Box(
         modifier = Modifier
-          .alpha(if (enabled) 1f else FluidStepperDisabledAlpha)
+          .fluidDimmed(enabled, FluidStepperDisabledAlpha)
           .size(FluidStepperWidth, FluidStepperHeight)
           .then(sideTracking)
           .glassControlSurfaceInked(
@@ -215,7 +214,7 @@ fun FluidStepper(
   Box(modifier = modifier.then(semantics), contentAlignment = Alignment.Center) {
     Box(
       modifier = Modifier
-        .alpha(if (enabled) 1f else FluidStepperDisabledAlpha)
+        .fluidDimmed(enabled, FluidStepperDisabledAlpha)
         .size(FluidStepperWidth, FluidStepperHeight)
         .then(sideTracking)
         // Fuori dal ritaglio e dal fondo, cosi' e' la pastiglia a crescere (come il chip opaco).

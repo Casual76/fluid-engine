@@ -121,7 +121,7 @@ class F9p13HostTest {
     val big = fakePdf(2, filler = 20_000)
     val tooBig = outcome(askFile("q", AiAssistChat.New, bytes = big, size = null, uri = kit.archive.serve(big))).error
     assertEquals(AiAssistError(AiAssistError.FileTooLarge, maxBytes = 10_000), tooBig)
-    assertEquals("Il file è troppo grande per Aria (massimo 9,8 KB)", tooBig!!.message())
+    assertEquals("Il file è troppo grande per Aria (massimo 9,8 KB)", tooBig!!.message("it"))
     // Un «PDF» che non lo e' (i primi byte di uno ZIP).
     val zipBytes = byteArrayOf(0x50, 0x4B, 0x03, 0x04) + ByteArray(100)
     assertEquals(AiAssistError.FileUnsupported, outcome(askFile("q", AiAssistChat.New, bytes = zipBytes, uri = kit.archive.serve(zipBytes))).error?.code)
@@ -340,7 +340,7 @@ class F9p13HostTest {
     kit.models.caps = Caps.forty
     val pages = AiAssistProtocol.errorOf(host.ask(Archive.caller, askFile("q", AiAssistChat.Existing(pdfChat)), null).response)!!
     assertEquals(AiAssistError(AiAssistError.FilePages, pages = 40), pages)
-    assertEquals("Aria può leggere al più 40 pagine con il modello scelto", pages.message())
+    assertEquals("Aria può leggere al più 40 pagine con il modello scelto", pages.message("it"))
     // Un modello che legge i PDF ma non guarda le foto.
     kit.models.caps = Caps.pdfNoPhotos
     assertEquals(AiAssistError.FileNoReader, host.ask(Archive.caller, askFile("q", AiAssistChat.Existing(photoChat)), null).response.errorCode())

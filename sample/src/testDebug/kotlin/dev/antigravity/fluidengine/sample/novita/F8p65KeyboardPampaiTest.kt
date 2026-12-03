@@ -324,7 +324,7 @@ class F8p65KeyboardPampaiTest {
     assertFalse(status.ready)
     assertEquals(AiAssistError.NeedsUpdate, status.error?.code)
     assertEquals(setOf(AiAssistError.NeedsHistory), status.error?.needs)
-    assertEquals("Aggiorna PampAI", AiAssistEntry.of(status).actionLabel)
+    assertEquals("Aggiorna PampAI", AiAssistEntry.of(status, "it").actionLabel)
     assertEquals(AiAssistError.NeedsUpdate, run(none(AiAssistTask.proofread("perche"))).error?.code)
     val r = AiAssistDictationRequest(text = "ciao")
     val refused = dictate(r) as AiAssistDictationStart.Refused
@@ -457,8 +457,8 @@ class F8p65KeyboardPampaiTest {
     F8p65Lab.update(context) { it.copy(voice = false) }
     val status = runBlocking { client.check() }
     assertFalse(status.dictation!!.audio)
-    assertFalse(AiAssistEntry.forDictation(status).enabled)
-    assertTrue(AiAssistEntry.forDictation(status, needsAudio = false).enabled)
+    assertFalse(AiAssistEntry.forDictation(status, "it").enabled)
+    assertTrue(AiAssistEntry.forDictation(status, needsAudio = false, language = "it").enabled)
     val audio = AiAssistDictationRequest(audio = AiAssistDictationAudio.wav(wav(1)))
     assertEquals(AiAssistError.NotReady, (dictate(audio) as AiAssistDictationStart.Refused).error.code)
     val text = AiAssistDictationRequest(text = "ciao")

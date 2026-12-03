@@ -132,7 +132,7 @@ fluidAppearanceSection(
   oppure traduce nel suo modello) e non viene chiamata se `next == settings`.
 - **Gruppo tema.** Tre righe di scelta (`FluidChoiceRow`, spunta a destra) nell'ordine di `FluidAppearance.ThemeChoices` (Sistema, Chiaro,
   Scuro); solo «Sistema» ha un sottotitolo («Segue le impostazioni del telefono»). Sotto, «Nero assoluto» e' un `FluidToggleRow`: **sempre
-  presente ma spento (`enabled = false`) col tema Chiaro**, dove il nero non ha dove andare; l'interruttore c'e', non risponde. Il passaggio da Scuro a Chiaro la spegne **senza un fotogramma vuoto** (F8.80: prima, dentro una `FluidScreen`, la riga non si disegnava per un fotogramma; vedi «La sfumatura non cambia modo di disegno» in [`contenuto-righe-liste.md`](contenuto-righe-liste.md)).
+  presente ma spento (`enabled = false`) col tema Chiaro**, dove il nero non ha dove andare; l'interruttore c'e', non risponde. Il passaggio da Scuro a Chiaro la spegne **senza un fotogramma vuoto** (F8.80: prima, dentro una `FluidScreen`, la riga non si disegnava per un fotogramma; vedi «La sfumatura non cambia modo di disegno» in [`contenuto-righe-liste.md`](contenuto-righe-liste.md)). Anche il pomello di vetro ha la sua ombra dal primo fotogramma (F8.84: gli interruttori della sezione, uguali, condividono la maschera dell'ombra, e al cambio di tema arrivavano senza per un fotogramma; vedi [`vetro.md`](vetro.md)).
 - **Gruppo accento.** Una riga col nome della scelta (marchio, «Colori di sistema» o l'etichetta del preset) e sotto il
   `FluidAccentPicker`, con margini calcolati perche' il primo disco sia allineato al testo della riga (inset 7 dp: 16 dp di margine meno i 9 dp d'aria
   di un disco dentro il suo bersaglio da 48 dp).

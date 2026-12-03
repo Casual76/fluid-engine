@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -324,7 +323,7 @@ fun FluidRangeSlider(
 
   BoxWithConstraints(
     modifier = modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       .height(FluidSliderMetrics.Height)
       .then(gestures)

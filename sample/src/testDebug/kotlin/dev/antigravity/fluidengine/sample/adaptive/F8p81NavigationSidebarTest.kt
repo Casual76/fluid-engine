@@ -19,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -152,7 +154,10 @@ class F8p81NavigationSidebarTest {
                 showDetail = open != null,
                 sizes = sizes,
                 list = { twoPane ->
-                  FluidScreen(title = if (twoPane) "Posta in arrivo" else "Posta stretta", modifier = Modifier.testTag("lista")) {
+                  FluidScreen(
+                    title = if (twoPane) "Posta in arrivo" else "Posta stretta",
+                    modifier = Modifier.testTag("lista").onGloballyPositioned { listPlace = it.boundsInRoot() },
+                  ) {
                     items(40) { Text("Riga $it", Modifier.height(56.dp).testTag("riga-$it")) }
                   }
                 },
@@ -184,16 +189,21 @@ class F8p81NavigationSidebarTest {
     compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot
 
   private fun panel() = box("fluid-sidebar")!!
-  private fun list() = box("lista")!!
+  // F8.87b: sotto la barra aperta a mano la pagina non è più nell'albero di TalkBack: il posto si legge dal layout.
+  private var listPlace: Rect? = null
+  private fun list() = box("lista") ?: listPlace!!
   private fun toggle() = compose.onNodeWithTag("fluid-sidebar-toggle")
   private fun has(tag: String) = box(tag) != null
 
   private fun nodes(matcher: SemanticsMatcher): List<SemanticsNode> =
     compose.onAllNodes(matcher, useUnmergedTree = true).fetchSemanticsNodes()
 
-  /** La lista è nascosta a TalkBack: lei o un suo antenato hanno `hideFromAccessibility`. */
+  /**
+   * La lista è nascosta a TalkBack: lei o un suo antenato hanno `hideFromAccessibility`, o (F8.87b) non c'è più nell'albero
+   * perché la pagina velata toglie i discendenti.
+   */
   private fun listHidden(): Boolean {
-    var node: SemanticsNode? = nodes(hasTestTag("lista")).first()
+    var node: SemanticsNode? = nodes(hasTestTag("lista")).firstOrNull() ?: return true
     while (node != null) {
       if (node.config.contains(SemanticsProperties.HideFromAccessibility)) return true
       node = node.parent

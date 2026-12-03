@@ -23,6 +23,14 @@ android {
     compose = true
   }
 
+  testOptions {
+    unitTests {
+      // F8.88 · La copia, «Riprova» e la cartella delle copie si provano in Robolectric, con un provider finto «altra app»;
+      // il foglio col dito vero sta nelle prove della galleria.
+      includeAndroidResources = true
+    }
+  }
+
   compileOptions {
     sourceCompatibility engine.javaVersion
     targetCompatibility engine.javaVersion
@@ -39,4 +47,6 @@ dependencies {
   api project(':engine-ui')
 
   testImplementation "junit:junit:${engine.junit}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
 }

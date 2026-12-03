@@ -24,7 +24,7 @@ class AiAssistC3Test {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     assertEquals(listOf("Leggo il meteo", "Leggo il meteo"), listener.progress().steps.map { it.line })
   }
@@ -37,7 +37,7 @@ class AiAssistC3Test {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     assertEquals(2, listener.progress().steps.count { it.line == "Leggo il meteo" })
   }
@@ -52,7 +52,7 @@ class AiAssistC3Test {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     assertEquals(listOf("Leggo il meteo"), listener.progress().steps.map { it.line })
   }

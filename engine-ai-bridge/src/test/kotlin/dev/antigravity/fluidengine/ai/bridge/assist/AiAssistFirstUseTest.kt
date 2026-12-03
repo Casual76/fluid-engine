@@ -29,11 +29,11 @@ class AiAssistFirstUseTest {
   @Test fun `la prima volta la domanda chiede il sì per l'app, e con la pagina tutti e due insieme`() = runTest {
     val executor = answering()
     val host = host(executor, consents = InMemoryAiAssistConsentStore())
-    val plain = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"))), null).response)!!
+    val plain = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), language = "it")), null).response)!!
     assertEquals(AiAssistError.ConsentRequired, plain.code)
     assertEquals(setOf(AiAssistError.NeedsApp), plain.needs)
-    assertEquals("Per usare Aria da quest'app serve il tuo sì", plain.message())
-    val withPage = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = AiAssistPage("Voti"))), null).response)!!
+    assertEquals("Per usare Aria da quest'app serve il tuo sì", plain.message("it"))
+    val withPage = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = AiAssistPage("Voti"), language = "it")), null).response)!!
     assertEquals(setOf(AiAssistError.NeedsApp, AiAssistError.NeedsPage), withPage.needs)
     advanceUntilIdle()
     assertTrue("prima del sì all'esecutore non arriva niente", executor.calls.isEmpty())
@@ -41,7 +41,7 @@ class AiAssistFirstUseTest {
     val status = AiAssistProtocol.statusOf(host.scope(Apps.school), Apps.School)
     assertEquals(AiAssistConsentState.NotAsked, status.appConsent)
     assertTrue(status.ready)
-    assertTrue(AiAssistEntry.of(status).enabled)
+    assertTrue(AiAssistEntry.of(status, "it").enabled)
   }
 
   @Test fun `un foglio solo - Consenti, Senza la pagina, Non consentire`() = runTest {
@@ -75,19 +75,19 @@ class AiAssistFirstUseTest {
     assertEquals(AiAssistConsentState.Denied, decided.app)
     assertEquals("la pagina resta da chiedere: non serve piu'", AiAssistConsentState.NotAsked, decided.page)
     assertEquals(AiAssistConsent.Step.Decided(AiAssistConsentState.Denied, AiAssistConsentState.NotAsked), consent.begin(Apps.School, withPage = true))
-    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response.errorCode())
+    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response.errorCode())
     // A un'app rifiutata non si dice niente di PampAI: solo l'errore.
     assertEquals(setOf("error"), host.scope(Apps.school).keys)
     // «App che usano PampAI»: l'utente cambia idea.
     host.setAppConsent(Apps.School, AiAssistConsentState.Allowed)
-    assertNull(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response.errorCode())
+    assertNull(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response.errorCode())
     advanceUntilIdle()
     assertEquals(1, executor.calls.size)
     // Dimenticare torna alla prima volta, e ferma le domande in corso.
     val slow = ScriptedExecutor { _, _ -> awaitCancellation() }
     val other = host(slow)
     val listener = RecordingListener({ testScheduler.currentTime })
-    other.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    other.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceTimeBy(100)
     other.forget(Apps.School)
     advanceTimeBy(100)
@@ -96,19 +96,19 @@ class AiAssistFirstUseTest {
   }
 
   @Test fun `il tasto - spento con Installa senza PampAI, con Aggiorna se vecchia, muto se non autorizzata`() {
-    assertEquals(AiAssistEntry(enabled = false), AiAssistEntry.of(null))
-    assertEquals(AiAssistEntry(enabled = true), AiAssistEntry.of(AiAssistStatus(ready = true)))
-    val absent = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotInstalled)))
+    assertEquals(AiAssistEntry(enabled = false), AiAssistEntry.of(null, "it"))
+    assertEquals(AiAssistEntry(enabled = true), AiAssistEntry.of(AiAssistStatus(ready = true), "it"))
+    val absent = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotInstalled)), "it")
     assertEquals(AiAssistEntry(false, "PampAI non c'è", AiAssistEntry.ActionInstall, "Installa PampAI"), absent)
-    val old = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NeedsUpdate)))
+    val old = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NeedsUpdate)), "it")
     assertEquals(AiAssistEntry.ActionUpdate, old.action)
     assertEquals("Aggiorna PampAI", old.actionLabel)
-    val blocked = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotAuthorized)))
+    val blocked = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotAuthorized)), "it")
     assertEquals("non autorizzata: niente «Installa», niente altro", AiAssistEntry(false, "Aria non è autorizzata per quest'app"), blocked)
-    val notReady = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotReady)))
+    val notReady = AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotReady)), "it")
     assertEquals(AiAssistEntry.ActionOpen, notReady.action)
     assertEquals("Install PampAI", AiAssistEntry.of(AiAssistStatus(false, error = AiAssistError(AiAssistError.NotInstalled)), "en").actionLabel)
-    assertTrue(AiAssistTexts.installHint().contains("Pampa Store"))
+    assertTrue(AiAssistTexts.installHint("it").contains("Pampa Store"))
   }
 
   @Test fun `Riprova - solo dove la stessa domanda puo' andare, mai per non autorizzata`() {
@@ -141,7 +141,7 @@ class AiAssistFirstUseTest {
     val consents = allowedConsents().apply { setPageConsent(Apps.School, AiAssistConsentState.Allowed) }
     val host = host(answering(), consents = consents, history = history)
     val page = AiAssistPage("Matematica · verifica", listOf("Voto 5½ di Mario Rossi", "Media 6,8"), selection = "testo selezionato riservato")
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché questo voto abbassa la media?"), page = page)), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché questo voto abbassa la media?"), page = page, language = "it")), null)
     advanceUntilIdle()
     val e = history.entries().single()
     assertEquals(Apps.School, e.app)
@@ -165,13 +165,13 @@ class AiAssistFirstUseTest {
       sink.text(long)
     }, history = history)
     val draft = "ciao prof domani non ci sono perche' ho la visita, la chiave e' gsk_" + "A".repeat(30) + " e poi\n" + "x".repeat(400)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite(draft, AiAssistTask.StyleProfessional))), null)
-    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lunga domanda"))), null).requestId!!
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite(draft, AiAssistTask.StyleProfessional), language = "it")), null)
+    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lunga domanda"), language = "it")), null).requestId!!
     advanceTimeBy(200)
     host.cancel(Apps.school, AiAssistProtocol.cancelRequest(id))
     // Rifiutate prima di partire: non si salvano.
-    host.ask(Apps.stranger, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Voti"))), null)
+    host.ask(Apps.stranger, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Voti"), language = "it")), null)
     advanceUntilIdle()
     val entries = history.entries()
     assertEquals(2, entries.size)
@@ -191,8 +191,8 @@ class AiAssistFirstUseTest {
   @Test fun `Dalle app - resta finche' non la togli, una per una o tutte`() = runTest {
     val history = InMemoryAiAssistHistory()
     val host = host(answering(), history = history)
-    repeat(3) { host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("domanda $it"))), null); advanceUntilIdle() }
-    host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("meteo"))), null)
+    repeat(3) { host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("domanda $it"), language = "it")), null); advanceUntilIdle() }
+    host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("meteo"), language = "it")), null)
     // Un anno dopo le domande ci sono ancora: niente si cancella da solo.
     advanceTimeBy(365L * 24 * 3_600_000)
     advanceUntilIdle()

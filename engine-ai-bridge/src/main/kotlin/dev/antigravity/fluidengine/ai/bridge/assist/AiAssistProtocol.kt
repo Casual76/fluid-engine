@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -525,7 +526,8 @@ internal object AiAssistProtocol {
       page = pageOf(pageJson),
       pageSent = pageJson != null,
       tools = json["tools"].str() ?: AiAssistRequest.ToolsCaller,
-      language = json["lang"].str()?.take(16) ?: "it",
+      // F8.86: ogni app dell'engine scrive `lang` dalla prima versione; senza, la lingua del telefono (quella di PampAI).
+      language = json["lang"].str()?.take(16) ?: FluidLanguage.current.tag,
       timeoutMillis = json["timeoutMillis"].long() ?: AiAssistRequest.DefaultTimeoutMillis,
       protocol = protocol,
       sendId = json["sendId"].str()?.take(MaxIdChars),

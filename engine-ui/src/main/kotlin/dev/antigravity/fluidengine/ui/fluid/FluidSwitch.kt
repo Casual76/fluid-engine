@@ -44,7 +44,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -482,7 +481,7 @@ internal fun FluidSwitchControl(
 
   Box(
     modifier = modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .size(TrackWidth, TrackHeight)
       // Il gesto prima del `toggleable`, cioe' fuori: nell'Initial lo legge per primo e ne consuma
       // il down. Vedi sopra.

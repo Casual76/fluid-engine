@@ -83,6 +83,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.FluidSheet
 import dev.antigravity.fluidengine.ui.fluid.contextMenuAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidListContextPress
+import dev.antigravity.fluidengine.ui.fluid.fluidDimmed
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.icons.ArrowBack
 import dev.antigravity.fluidengine.ui.fluid.icons.ChevronRight
@@ -138,7 +139,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
@@ -633,7 +633,7 @@ fun FluidCard(
     Column(
       modifier = Modifier
         .fillMaxWidth()
-        .then(if (enabled) Modifier else Modifier.alpha(FluidCardDisabledAlpha))
+        .fluidDimmed(enabled, FluidCardDisabledAlpha)
         .padding(16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
       content = content,

@@ -175,7 +175,9 @@ class FluidFileRecents @VisibleForTesting internal constructor(
 
   private fun encode(entry: Entry): String = with(entry.item) {
     listOf(entry.sourceId, id, name, mimeType.orEmpty(), sizeBytes?.toString().orEmpty(),
-      modifiedAtMillis?.toString().orEmpty(), uri?.toString().orEmpty(), entry.openedAtMillis.toString())
+      modifiedAtMillis?.toString().orEmpty(), uri?.toString().orEmpty(), entry.openedAtMillis.toString(),
+      // F8.89: la revisione in nona colonna; un file scritto prima non l'ha, uno letto da un engine di prima la ignora.
+      revision.orEmpty())
       .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
   }
 
@@ -183,7 +185,7 @@ class FluidFileRecents @VisibleForTesting internal constructor(
     val p = line.split('\t')
     if (p.size < 8 || p[6].isEmpty()) return null
     val item = FluidFileItem(id = p[1], name = p[2], mimeType = p[3].ifEmpty { null }, sizeBytes = p[4].toLongOrNull(),
-      modifiedAtMillis = p[5].toLongOrNull(), uri = Uri.parse(p[6]))
+      modifiedAtMillis = p[5].toLongOrNull(), uri = Uri.parse(p[6]), revision = p.getOrNull(8)?.ifEmpty { null })
     return Entry(p[0], item, p[7].toLongOrNull() ?: 0L)
   }
 

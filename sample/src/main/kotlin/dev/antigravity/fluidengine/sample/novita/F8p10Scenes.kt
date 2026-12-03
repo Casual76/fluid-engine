@@ -63,6 +63,7 @@ import dev.antigravity.fluidengine.sample.TryItem
 import dev.antigravity.fluidengine.sample.TryTarget
 import dev.antigravity.fluidengine.sharein.FluidShareInContent
 import dev.antigravity.fluidengine.sharein.FluidShareInDestination
+import dev.antigravity.fluidengine.sharein.FluidShareInFiles
 import dev.antigravity.fluidengine.sharein.FluidShareInPolicy
 import dev.antigravity.fluidengine.sharein.FluidShareInSheet
 import dev.antigravity.fluidengine.sharein.FluidShareInShortcuts
@@ -71,6 +72,8 @@ import dev.antigravity.fluidengine.sharein.rememberFluidShareInState
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
+import dev.antigravity.fluidengine.ui.fluid.FluidConfirmationDialog
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
@@ -109,6 +112,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -759,6 +763,22 @@ internal object ArrivalsStore {
       .sortedByDescending { it.second.lastModified() }
 }
 
+/**
+ * F8.88 (E-55) · Le copie private degli arrivi della demo stanno nei file privati, non nella cache: Android non le svuota
+ * prima di «Salva». La pulizia la decide l'app: qui, all'apertura dell'attività, quelle più vecchie di 30 giorni.
+ */
+internal fun arrivalCopies(context: Context): File = File(context.filesDir, "arrivi-in-attesa")
+
+/** I 30 giorni delle copie dei file arrivati e non salvati (come la D-60 di Pampa Archive). */
+internal const val ArrivalCopiesDays: Long = 30
+
+/** F8.88 (E-54) · Le cartelle in più che «Scegli…» offre nella demo, oltre alle destinazioni della lista. */
+internal val ArrivalMoreFolders: List<FluidShareInDestination> = listOf(
+  FluidShareInDestination("ricette", "Ricette", "Cartella scelta con «Scegli…»"),
+  FluidShareInDestination("bollette", "Bollette", "Cartella scelta con «Scegli…»"),
+  FluidShareInDestination("musica", "Musica", "Cartella scelta con «Scegli…»"),
+)
+
 /** I file finti della demo, esposti dal FileProvider dell'engine (autorita' fidata nella politica della demo). */
 private fun demoFile(context: Context, name: String, write: (File) -> Unit): Uri {
   val dir = File(FluidShareFiles.root(context), "demo-arrivi").apply { mkdirs() }
@@ -804,7 +824,14 @@ internal fun demoArrival(context: Context, kind: String): Intent {
     "apri" -> Intent(Intent.ACTION_VIEW).setDataAndType(demoFile(context, "Circolare.txt") { it.writeText("Circolare n. 381: uscita didattica di venerdì.") }, "text/plain")
     else -> Intent(Intent.ACTION_SEND).setType("image/jpeg")
       .putExtra(Intent.EXTRA_STREAM, Uri.parse("content://${FluidShareFiles.authority(context)}/fluid_share/manca/nessuno.jpg"))
-  }.setComponent(target).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+  }.setComponent(target).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).also { intent ->
+    // F8.88 (E-57): la concessione esplicita nel ClipData, come la mette `startActivity` a ogni condivisione vera; cosi'
+    // l'arrivo si legge anche quando l'intent parte da una prova, senza `startActivity`.
+    if (intent.clipData == null && intent.action == Intent.ACTION_SEND) {
+      @Suppress("DEPRECATION")
+      intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.let { intent.clipData = android.content.ClipData.newRawUri("", it) }
+    }
+  }
 }
 
 @Composable
@@ -858,6 +885,9 @@ private fun ArrivalsScene(onBack: () -> Unit) {
 /**
  * L'attivita' che riceve le condivisioni (F8.10): trasparente sopra l'app di partenza, col foglio degli arrivi
  * dell'engine. Salva in [ArrivalsStore] e pubblica la destinazione come scorciatoia di condivisione.
+ *
+ * F8.88 · Come la userà Pampa Archive: le copie private nei file privati (E-55), il nome di un file solo modificabile e
+ * «Scegli…» che apre la scelta della cartella prima di «Salva» (E-54), «Riprova» per i file che non si leggevano (E-56).
  */
 class ShareInDemoActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -867,7 +897,21 @@ class ShareInDemoActivity : ComponentActivity() {
     setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
         val policy = remember { arrivalPolicy(this) }
-        val state = rememberFluidShareInState(intent, policy)
+        val copies = remember { arrivalCopies(applicationContext) }
+        LaunchedEffect(copies) {
+          withContext(Dispatchers.IO) { FluidShareInFiles.clean(copies, olderThanMillis = ArrivalCopiesDays * 24 * 60 * 60 * 1000) }
+        }
+        val state = rememberFluidShareInState(intent, policy, copiesIn = copies)
+        // «Scegli…»: il foglio aspetta la scelta; qui la scelta è un foglio di conferma con le cartelle in più.
+        var picking by remember { mutableStateOf<CompletableDeferred<FluidShareInDestination?>?>(null) }
+        FluidConfirmationDialog(
+          visible = picking != null,
+          onDismissRequest = { picking?.complete(null); picking = null },
+          title = "Salva in…",
+          actions = ArrivalMoreFolders.map { folder ->
+            FluidAlertAction(folder.title, { picking?.complete(folder); picking = null })
+          },
+        )
         FluidShareInSheet(
           state = state,
           destinations = ArrivalDestinations,
@@ -881,6 +925,9 @@ class ShareInDemoActivity : ComponentActivity() {
           onClose = { finish() },
           title = "Fluid Glass",
           initialDestination = shortcut,
+          editableName = true,
+          onChooseDestination = { CompletableDeferred<FluidShareInDestination?>().also { picking = it }.await() },
+          showRetry = true,
         )
       }
     }

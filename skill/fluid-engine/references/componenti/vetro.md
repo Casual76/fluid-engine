@@ -1830,7 +1830,10 @@ dell'apertura. Il conteggio di un upload HWUI e quello di una registrazione Comp
 Una lastra ferma in disegno hardware riusa la display list della luce finché geometria, colore, forze e direzione
 coincidono. I due disegni conservano l'ordine additivo e poi SrcOver. Una pressione con flessione disegna direttamente.
 Nella stessa finestra le lastre con identiche geometria, densità, tinta e ricetta dell'ombra condividono un layer per
-le due maschere. Una lastra che cambia se ne separa. All'ultimo rilascio Compose recupera il layer. Il censimento
+le due maschere. Una lastra che cambia se ne separa. Se cambiano tutte nello stesso fotogramma (un cambio di tema), il
+layer si aggiorna sul posto e nessuna se ne separa (F8.84): un layer nato a metà fotogramma in quel fotogramma non si
+vedeva, e i pomelli di due interruttori arrivavano senza ombra subito dopo il cambio (prova `F8p84KnobShadowTest`).
+All'ultimo rilascio Compose recupera il layer. Il censimento
 conta una cattura e una posa per lastra e un layer per ombra distinta disegnata. La display list nativa della luce e
 il campione temporaneo di viaggio sono risorse aggiuntive rispetto al censimento dei layer Compose di F1A.
 

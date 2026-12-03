@@ -173,7 +173,7 @@ class F8p65PampaiTwoProcessTest {
     lab("old", "--ez on true")
     val old = runBlocking { client.check() }
     assertEquals(AiAssistError.NeedsUpdate, old.error?.code)
-    assertEquals("Aggiorna PampAI", AiAssistEntry.of(old).actionLabel)
+    assertEquals("Aggiorna PampAI", AiAssistEntry.of(old, "it").actionLabel)
     assertEquals(AiAssistError.NeedsUpdate, run(AiAssistTask.proofread("perche")).error?.code)
     lab("old", "--ez on false")
     assertTrue(runBlocking { client.check() }.ready)

@@ -30,6 +30,9 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 | una sorgente che sa dare solo alcuni ordini | `override val sortKeys = setOf(FluidFileSortKey.Name, FluidFileSortKey.Date)` |
 | il pannello «Informazioni» di un file fuori dal visore (Sfoglia, Recenti) | `FluidFileInfoSheet(fluidFileItemInfo(item, where = "…"), onDismissRequest = { … })` |
 | sapere se una cartella è già aperta, senza crearla («Mostra nella cartella») | `state.openedFolder(sorgente.id, cartella)` → la cartella, o null (F8.49, [sotto](#lo-stato-di-una-cartella)) |
+| le miniature già fatte dalla mia sorgente (il provider, la sua cache) prima che le faccia l'engine | `override val thumbnails = FluidThumbnailSource.Provider` nella sorgente (F8.89, E-60, [sotto](#miniature-e-visore-per-la-sorgente-f889)) |
+| le opzioni del visore per un file della mia sorgente (scaricare prima un file del NAS, «solo lettura») | `override fun viewerOptions(item) = FluidViewerOptions(copyBeforeOpen = true, sourceMaxCopyBytes = …)` (F8.89, E-61) |
+| la revisione di un file (l'ETag del server) nelle miniature e nella cache su disco | `FluidFileItem(…, revision = etag)` (F8.89) |
 
 ## La pagina
 
@@ -67,6 +70,8 @@ interface FluidFileSource {
   val searches: Boolean get() = false     // cerca da sé (FluidFileQuery.search)
   suspend fun list(query: FluidFileQuery): FluidFilePage   // al più query.limit, e il segno della prossima
   fun changes(folder: String?): Flow<Unit> = emptyFlow()   // la cartella è cambiata: si rilegge
+  val thumbnails: FluidThumbnailSource? get() = null       // F8.89: le miniature già fatte (E-60)
+  fun viewerOptions(item: FluidFileItem): FluidViewerOptions? = null   // F8.89: le opzioni del visore per un file (E-61)
 }
 ```
 
@@ -83,10 +88,32 @@ val page = try {
 - **Lenta e fallibile**: `list` si chiama dal thread principale e sposta da sé il lavoro (`withContext(Dispatchers.IO)`); un'eccezione diventa «Riprova».
 - **Incompleta** (F8.43, E-24 di Pampa Archive): `FluidFilePage.unread = FluidFileUnread(count, reason)` dice quanti elementi la sorgente ha visto ma non è riuscita a leggere (un errore del disco, un accesso negato) e perché, nelle parole dell'app. Lo stato della cartella somma i conti delle pagine e tiene il primo motivo (`FluidFileFolderState.unread`); rileggendo da capo, o con una pagina ripartita da capo (`restarted`, sotto), si azzera.
 - **Solo alcuni ordini** (F8.43, E-25): `sortKeys` è l'insieme delle chiavi che la sorgente sa dare (una share che ordina per nome e per data ma non per tipo). Per una chiave che c'è il browser si fida delle pagine e, cambiando ordine, rilegge da capo; per una che non c'è ordina in memoria ciò che è arrivato. Anche lasciare una chiave sua per una che non sa rilegge da capo (le pagine dopo arriverebbero in un altro ordine); fra due che non sa, niente da rileggere. Di serie `sortKeys` segue `sorts`: chi oggi dice vero o falso non cambia niente, e `sorts` resta il modo corto per «tutti».
-- **Gli elementi**: `FluidFileItem(id, name, isFolder, mimeType, sizeBytes, modifiedAtMillis, uri, childCount)`. L'`id` è stabile nella sorgente (entra nelle chiavi, nei recenti e nel viaggio d'oro); `uri` è l'indirizzo da cui il visore legge (`viewerFile()`).
+- **Gli elementi**: `FluidFileItem(id, name, isFolder, mimeType, sizeBytes, modifiedAtMillis, uri, childCount, revision)`. L'`id` è stabile nella sorgente (entra nelle chiavi, nei recenti e nel viaggio d'oro); `uri` è l'indirizzo da cui il visore legge (`viewerFile()`); `revision` (F8.89, di serie null) è la revisione del file per la sorgente e arriva al visore e alla chiave delle miniature, anche nei recenti.
 - **Le due di serie** leggono la cartella intera una volta (la prima pagina, o una rilettura) e consegnano le pagine dopo dalla stessa lettura, nell'ordine chiesto (`sorts` vero): un file arrivato mentre si scorre non sposta le pagine e non fa doppioni, e si vede alla rilettura.
   - `FluidFileSources.appFolder(root, …)`: il disco dell'app, senza permessi; i file col punto davanti non si mostrano; una cartella fuori dalla radice non si legge. Da R2 tiene anche lei l'ultima lettura (prima ogni pagina rileggeva e riordinava tutta la cartella).
   - `FluidFileSources.documentTree(context, treeUri, …)`: un albero dello Storage Access Framework, con una richiesta sola per cartella (`buildChildDocumentsUriUsingTree`) e gli indirizzi dei documenti costruiti sull'albero. Un provider che carica ancora (un cloud) avvisa con `changes`. Un permesso tolto è un errore che si legge.
+
+### Miniature e visore per la sorgente (F8.89)
+
+Richieste E-60 ed E-61 di Pampa Archive, per il NAS. Due membri nuovi della sorgente, tutti e due null di serie (una sorgente di oggi non cambia):
+
+- **`thumbnails`**: chi dà le miniature già fatte dei suoi file. Lo sfoglia-file la mette intorno alle tessere della cartella (`LocalFluidThumbnailSource` di engine-viewer), e le tessere la chiedono **prima** di leggere il file; se non c'è, la fa l'engine come prima. Nei Recenti ogni file la chiede alla sua sorgente. Senza, vale quella che l'app mette intorno allo sfoglia-file, se ce n'è una. Si legge fuori dal filo principale, con gli stessi posti e lo stesso tetto di memoria delle altre miniature. La cache su disco dell'app si aggancia a parte, una volta per tutto il processo: `FluidFileThumbnails.appCache` ([`viewer.md`](viewer.md#le-miniature-già-fatte-e-la-cache-dellapp-f889)).
+- **`viewerOptions(item)`**: le opzioni del visore per un suo file. Lo sfoglia-file le passa a `rememberFluidViewerFiles(optionsFor = …)`; nei Recenti decide la sorgente da cui il file è stato aperto. Null: le opzioni di serie.
+
+L'esempio di Pampa Archive:
+
+```kotlin
+class NasSource(…) : FluidFileSource {
+  // Il provider dell'archivio serve le miniature dalla sua cache, legata alla revisione, con openTypedAssetFile.
+  override val thumbnails = FluidThumbnailSource.Provider
+
+  // Office e gli altri che leggono da una copia: prima si scarica, col peso e «Annulla», fino a 200 MB.
+  override fun viewerOptions(item: FluidFileItem) =
+    if (leggeDaUnaCopia(item)) FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true) else null
+
+  override suspend fun list(query: FluidFileQuery) = … FluidFileItem(id, nome, …, uri = indirizzo, revision = etag) …
+}
+```
 
 ## Le posizioni concesse
 
@@ -200,6 +227,7 @@ FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).j
 - `FluidFileSourcesTest` (Robolectric): l'ordine di File (cartelle prima, la lingua, i versi di serie), la ricerca senza accenti, la cartella dell'app a pagine e dentro la sua radice, un albero letto da un provider finto con gli indirizzi di Android (una richiesta sola per cartella, i documenti sull'albero, il permesso tolto), le posizioni col permesso persistente preso e restituito; R1: la cartella dell'export (lettura e scrittura) e quella che l'app teneva già, nascoste senza togliere il permesso; R2: le pagine della cartella dell'app da una lettura sola.
 - `FluidFileFolderStateTest`: le pagine che arrivano, l'errore con «Riprova» dal punto giusto, la ricerca su tutta la cartella (e, R2, il ritorno alle pagine dopo la ricerca), l'ordine in memoria e quello chiesto alla sorgente, R3: le pagine sovrapposte con gli stessi id (ogni elemento una volta); i recenti in ordine, una volta sola, salvati, ripuliti dai file spariti; `FluidFileRecentsRetryTest` (R2): una scrittura fallita si riprova da sé.
 - `F8p80FileSelectionTest` (F8.80, `sample`, Robolectric, sui pixel; rossa sulla base `2b68319` per la riga e per la tessera): la riga scelta ha lo stesso velo di una `FluidListRow` scelta (a un soffio) e dice «selezionato»; una cartella, o una riga fuori dalla selezione, non è velata; tolta la scelta il velo se ne va; la tessera scelta è velata dietro tutta sé stessa e una cartella no.
+- `F8p89SourceHooksTest` (F8.89, E-60, E-61): la revisione dell'elemento che arriva al file del visore; una sorgente di oggi senza miniature né opzioni; la sorgente del NAS con le sue miniature e le opzioni per file; i recenti che tengono la revisione e leggono le righe di un engine di prima. Le miniature e la copia lenta sono provate in `engine-viewer` (`F8p89ThumbnailSourceTest`, `F8p89SlowFileTest`).
 - `F8p49OpenedFolderTest` (F8.49): una cartella mai aperta non c'è e cercarla non la crea né legge la sorgente; una aperta si ritrova, la stessa, con le righe lette; cercarla non la salva dall'uscita quando ne arriva una tredicesima.
 - `F8p43FolderStateTest` (F8.43): una pagina di elementi già visti conta in `pagesRead` (E-21), gli elementi non letti si sommano e si azzerano rileggendo (E-24), `sortKeys` di serie da `sorts` e una sorgente che sa solo nome e data (E-25), le informazioni di un file e di una cartella fuori dal visore (E-26).
 - Nella galleria, `F8p43FilesUiTest` col dito vero: E-21 (rossa sulla base `9a8c4eb`: la cartella si fermava dopo la pagina ripetuta), la riga dell'elenco incompleto in fondo (E-24), tessera, riga e cartella disegnata da sole (E-23), il pizzico in una `FluidScreen` che passa a 3 colonne tenendo la cella sotto le dita e lo scorrimento a un dito che resta della pagina (E-22), il pannello «Informazioni» aperto da una riga e chiuso con la ✕ (E-26).

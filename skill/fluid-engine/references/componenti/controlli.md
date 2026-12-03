@@ -185,6 +185,19 @@ Material cancellerebbe il rapporto di colore su cui è costruita la schermata.
 | `FluidGlassButton`, `FluidGlassIconButton` | 0,38 (e `interactive = false`: tiene il materiale, perde ogni gesto) |
 | `FluidSwitch`, `FluidSlider`, `FluidScrubber`, `FluidSegmentedControl` | 0,5 |
 
+**Si spegne senza un fotogramma vuoto (F8.85).** Questi controlli, e con loro `FluidRangeSlider`, `FluidRulerDial`,
+`FluidWheelPicker`, `FluidStepper`, `FluidCapsuleAction`, il contenuto di una `FluidCard` spenta, la barra di un
+trasferimento fermo, `FluidSmallAction`, `FluidPillAction`, `FluidAskAriaHomeMark` e le voci dell'archivio che non si
+scelgono, **non** sbiadiscono con `Modifier.alpha`: da spenti il loro disegno sta fra un `saveLayer` con l'opacità e il
+suo `restore` (`fluidDimmed`, interna), senza un livello di disegno suo; da accesi non c'è niente. Con `Modifier.alpha`,
+dentro una `FluidScreen`, il controllo che si spegneva spariva per un fotogramma, e diversi controlli già spenti
+sparivano o perdevano un pezzo al cambio di tema. Da spenti si vedono come prima.
+
+- **`FluidSegmentedControl` non è stato cambiato** e ha ancora il fotogramma vuoto quando si spegne.
+- Per un controllo dell'app dentro una `FluidScreen` vale lo stesso: non spegnerlo con `Modifier.alpha`; disegnalo fra
+  `saveLayer` e `restore` in un `drawWithContent`.
+- Prove: `F8p85DisabledControlsTest` (`sample`), `F8p85ArchiveRowTest` (`engine-viewer-archive`).
+
 ### Ripieghi del materiale
 
 | situazione | cosa disegna il controllo |

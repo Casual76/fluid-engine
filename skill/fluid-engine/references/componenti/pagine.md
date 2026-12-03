@@ -731,7 +731,10 @@ FluidTabPages(selected = route) { key ->
   tasti. Ogni pagina delle schede ha il suo posto della barra, e solo quella in vista lo passa all'host, come solo lei
   gli offre il fondale. La barra è quella della **pagina che si vede**: nel fotogramma della consegna, quando la
   pagina di prima è ancora sopra, è ancora la sua; nel fotogramma in cui compare la pagina nuova, titolo grande, titolo
-  agganciato e tasti sono della pagina nuova, insieme a lei (F8.82). Vale anche per una scheda che si compone nel cambio
+  agganciato e tasti sono della pagina nuova, insieme a lei (F8.82); dalla F8.84 anche il vetro della barra (la striscia
+  in cima), perché durante la consegna l'host guarda già il fondale della pagina nuova, che così è registrato quando lei
+  compare (prima nasceva vuoto in quel fotogramma, e la striscia arrivava un fotogramma dopo; prova
+  `F8p84ZoneSwitchBarGlassTest`). Vale anche per una scheda che si compone nel cambio
   (la prima visita, o ogni visita di una scheda che non resta viva): mai una barra vuota. Fino alla F8.82 la barra
   cambiava già nel fotogramma della consegna, un fotogramma prima della pagina: tornando alla Posta di Pampa Mail con la
   lista scorsa, sopra la pagina della Chat c'era il titolo agganciato «Posta» (riprese del 2/12 sul Tab S9; prova

@@ -108,7 +108,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-files/files/FluidFileSource.kt`
 
-- `data class FluidFileItem(val id: String, val name: String, val isFolder: Boolean = false, val mimeType: String? = null, val sizeBytes: Long? = null, val modifiedAtMillis: Long? = null, val uri: Uri? = null, val childCount: Int? = null)` — Un file o una cartella di una [FluidFileSource]. [id] è stabile dentro la sorgente (l'id del documento, il percorso relativo): con l'id della sorgente identifica l'elemento nei recenti, nelle chiavi delle liste e nel viaggio d'oro. [uri] è l'indirizzo da cui il visore legge il file (null per una cartella di una sorgente virtuale); una cartella dice, se lo sa, quanti elementi contiene ([childCount]).
+- `data class FluidFileItem(val id: String, val name: String, val isFolder: Boolean = false, val mimeType: String? = null, val sizeBytes: Long? = null, val modifiedAtMillis: Long? = null, val uri: Uri? = null, val childCount: Int? = null, val revision: String? = null)` — Un file o una cartella di una [FluidFileSource]. [id] è stabile dentro la sorgente (l'id del documento, il percorso relativo): con l'id della sorgente identifica l'elemento nei recenti, nelle chiavi delle liste e nel viaggio d'oro. [uri] è l'indirizzo da cui il visore legge il file (null per una cartella di una sorgente virtuale); una cartella dice, se lo sa, quanti elementi contiene ([childCount]).
   - `val kind: FluidFileKind get()` — La famiglia del file, per l'icona e per TalkBack.
   - `fun viewerFile(): FluidViewerFile?` — Il file per i visori dell'engine; null per una cartella o un file senza indirizzo.
 - `value class FluidFileSortKey private constructor(private val id: Int)` — Per che cosa si ordina una cartella. Non è un `enum` di proposito (regola 3.11): un ordine nuovo sarà una costante in più. Le quattro sono quelle del menu di File di iOS 26 («Nome», «Tipo», «Data», «Dimensione»; «Tag» non c'è).
@@ -139,6 +139,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val searches: Boolean get()`
   - `suspend fun list(query: FluidFileQuery): FluidFilePage`
   - `fun changes(folder: String?): Flow<Unit>`
+  - `val thumbnails: FluidThumbnailSource? get()` — F8.89 (E-60) · Le miniature già fatte dei file di questa sorgente, chieste dalle tessere **prima** di farle leggendo il file (dopo la cache dell'app, `FluidFileThumbnails.appCache`). Si chiama fuori dal filo principale; null o una miniatura che non c'è: la fa l'engine, come prima. Di serie null.
+  - `fun viewerOptions(item: FluidFileItem): FluidViewerOptions?` — F8.89 (E-61) · Le opzioni del visore per [item], un file di questa sorgente: per esempio `FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true)` per un documento del NAS che la sua famiglia legge da una copia. Null (di serie): quelle di tutto il visore.
 
 ## `engine-files/files/FluidFileSources.kt`
 

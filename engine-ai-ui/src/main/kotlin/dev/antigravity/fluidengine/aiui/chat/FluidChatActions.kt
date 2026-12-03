@@ -21,10 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import dev.antigravity.fluidengine.aiui.fluidAiDimmed
 import dev.antigravity.fluidengine.aiui.markdown.FluidAssistantMarkdownOptions
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
@@ -57,7 +57,7 @@ fun FluidSmallAction(
       imageVector = icon,
       contentDescription = description,
       tint = MaterialTheme.colorScheme.onSurfaceVariant,
-      modifier = Modifier.size(18.dp).alpha(if (enabled) 1f else DisabledAlpha),
+      modifier = Modifier.size(18.dp).fluidAiDimmed(enabled, DisabledAlpha),
     )
   }
 }
@@ -84,7 +84,7 @@ fun FluidPillAction(
     Row(
       Modifier
         .height(32.dp)
-        .alpha(if (enabled) 1f else DisabledAlpha)
+        .fluidAiDimmed(enabled, DisabledAlpha)
         .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), FluidCapsuleShape)
         .padding(start = 10.dp, end = 12.dp),
       verticalAlignment = Alignment.CenterVertically,

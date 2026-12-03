@@ -33,7 +33,7 @@ class AiAssistHostTest {
     val executor = streaming()
     val host = host(executor)
     val listener = RecordingListener({ testScheduler.currentTime })
-    val outcome = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché scende?"))), listener)
+    val outcome = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Perché scende?"), language = "it")), listener)
     assertNotNull(outcome.requestId)
     advanceUntilIdle()
 
@@ -62,7 +62,7 @@ class AiAssistHostTest {
       sink.text("Fatto. ")
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ok"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ok"), language = "it")), listener)
     runCurrent()
     // R4: la riga scritta a mano non esce com'e': esce la frase fissa del meteo, con l'app per l'icona.
     assertEquals(
@@ -79,25 +79,25 @@ class AiAssistHostTest {
     val executor = streaming()
     val consents = allowedConsents()
     val host = host(executor, consents)
-    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.stranger, askJson(AiAssistRequest(AiAssistTask.answer("ciao"))), null).response.errorCode())
+    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.stranger, askJson(AiAssistRequest(AiAssistTask.answer("ciao"), language = "it")), null).response.errorCode())
     assertEquals(AiAssistError.NotAuthorized, host.scope(Apps.stranger).errorCode())
     host.setBlocked(Apps.School, true)
-    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ciao"))), null).response.errorCode())
+    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ciao"), language = "it")), null).response.errorCode())
     advanceUntilIdle()
     assertTrue(executor.calls.isEmpty())
     host.setBlocked(Apps.School, false)
-    assertNull(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ciao"))), null).response.errorCode())
+    assertNull(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("ciao"), language = "it")), null).response.errorCode())
   }
 
   @Test fun `l'ambito - un compito non concesso e' not_authorized, uno sconosciuto needs_update`() = runTest {
     val executor = streaming()
     val host = host(executor)
-    val weather = { task: AiAssistTask -> host.ask(Apps.weather, askJson(AiAssistRequest(task)), null).response.errorCode() }
+    val weather = { task: AiAssistTask -> host.ask(Apps.weather, askJson(AiAssistRequest(task, language = "it")), null).response.errorCode() }
     assertEquals(AiAssistError.NotAuthorized, weather(AiAssistTask.rewrite("testo", AiAssistTask.StyleFriendly)))
     assertEquals(AiAssistError.NotAuthorized, weather(AiAssistTask.summarize("testo")))
     assertEquals(AiAssistError.NeedsUpdate, weather(AiAssistTask("traduci", "testo")))
-    assertEquals(AiAssistError.NeedsUpdate, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite("t", "poetico"))), null).response.errorCode())
-    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Roma"))), null).response.errorCode())
+    assertEquals(AiAssistError.NeedsUpdate, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite("t", "poetico"), language = "it")), null).response.errorCode())
+    assertEquals(AiAssistError.NotAuthorized, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Roma"), language = "it")), null).response.errorCode())
     advanceUntilIdle()
     assertTrue(executor.calls.isEmpty())
     val scope = AiAssistProtocol.statusOf(host.scope(Apps.weather), Apps.Weather)
@@ -109,8 +109,8 @@ class AiAssistHostTest {
   @Test fun `riscrivere e riassumere non usano mai tool, senza l'ambito tools neanche rispondere`() = runTest {
     val executor = ScriptedExecutor { _, sink -> sink.text("ok ") }
     val host = host(executor)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite("ciao prof", AiAssistTask.StyleProfessional))), null)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("voti?"))), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.rewrite("ciao prof", AiAssistTask.StyleProfessional), language = "it")), null)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("voti?"), language = "it")), null)
     advanceUntilIdle()
     assertEquals(listOf(AiAssistRequest.ToolsNone, AiAssistRequest.ToolsCaller), executor.calls.map { it.tools })
     assertEquals("la scuola espone i suoi tool: l'esecutore li riceve dal sistema", "${Apps.School}.ai.tools", executor.calls[1].caller.toolsAuthority)
@@ -121,7 +121,7 @@ class AiAssistHostTest {
     val consents = allowedConsents()
     val host = host(executor, consents)
     val page = AiAssistPage("Matematica · verifica", listOf("Voto 5½"))
-    val ask = askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = page))
+    val ask = askJson(AiAssistRequest(AiAssistTask.answer("Perché?"), page = page, language = "it"))
     assertEquals(AiAssistError.ConsentRequired, host.ask(Apps.school, ask, null).response.errorCode())
     consents.setPageConsent(Apps.School, AiAssistConsentState.Denied)
     assertEquals(AiAssistError.ConsentRequired, host.ask(Apps.school, ask, null).response.errorCode())
@@ -140,15 +140,15 @@ class AiAssistHostTest {
     val host = host(executor, consents)
     val withPage = RecordingListener({ testScheduler.currentTime })
     val withoutPage = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"), page = AiAssistPage("Voti"))), withPage)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"))), withoutPage)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"), page = AiAssistPage("Voti"), language = "it")), withPage)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"), language = "it")), withoutPage)
     advanceTimeBy(200)
     host.setPageConsent(Apps.School, AiAssistConsentState.Denied)
     advanceTimeBy(200)
     assertEquals(AiAssistError.ConsentRequired, withPage.progress().error?.code)
     assertFalse("la domanda senza pagina continua", withoutPage.progress().finished)
     assertEquals(1, executor.cancelled)
-    assertEquals(AiAssistError.ConsentRequired, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("c"), page = AiAssistPage("Voti"))), null).response.errorCode())
+    assertEquals(AiAssistError.ConsentRequired, host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("c"), page = AiAssistPage("Voti"), language = "it")), null).response.errorCode())
     // Bloccare l'app ferma anche l'altra.
     host.setBlocked(Apps.School, true)
     advanceTimeBy(200)
@@ -160,7 +160,7 @@ class AiAssistHostTest {
     val executor = ScriptedExecutor { _, sink -> repeat(1000) { delay(10); sink.text("parola ") } }
     val host = host(executor)
     val listener = RecordingListener({ testScheduler.currentTime })
-    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lunga"))), listener).requestId!!
+    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lunga"), language = "it")), listener).requestId!!
     advanceTimeBy(300)
     assertFalse(AiAssistProtocol.cancelRequest(id).let { host.cancel(Apps.weather, it) }["cancelled"].toString().toBoolean())
     assertTrue(host.cancel(Apps.school, AiAssistProtocol.cancelRequest(id))["cancelled"].toString().toBoolean())
@@ -176,7 +176,7 @@ class AiAssistHostTest {
     val executor = ScriptedExecutor { _, _ -> withContext(NonCancellable) { delay(600_000) } }
     val host = host(executor)
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lenta"), timeoutMillis = 3_000)), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("lenta"), timeoutMillis = 3_000, language = "it")), listener)
     advanceTimeBy(2_999)
     assertFalse(listener.progress().finished)
     advanceTimeBy(2)
@@ -191,8 +191,8 @@ class AiAssistHostTest {
     val host = host(executor)
     val long = RecordingListener({ testScheduler.currentTime })
     val short = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"), timeoutMillis = 3_600_000)), long)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"), timeoutMillis = 1)), short)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"), timeoutMillis = 3_600_000, language = "it")), long)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"), timeoutMillis = 1, language = "it")), short)
     advanceUntilIdle()
     assertEquals(1_000L, short.batches.last().first)
     assertEquals(120_000L, long.batches.last().first)
@@ -203,7 +203,7 @@ class AiAssistHostTest {
     val executor = ScriptedExecutor { _, sink -> repeat(1000) { delay(10); sink.text("parola ") } }
     val host = host(executor)
     val listener = RecordingListener({ testScheduler.currentTime })
-    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"))), listener).requestId!!
+    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("a"), language = "it")), listener).requestId!!
     advanceTimeBy(200)
     listener.alive = false
     advanceTimeBy(200)
@@ -211,7 +211,7 @@ class AiAssistHostTest {
     assertEquals(0, host.inFlight(Apps.School))
     // E la morte annunciata dal sistema (linkToDeath) fa lo stesso.
     val other = RecordingListener({ testScheduler.currentTime })
-    val second = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"))), other).requestId!!
+    val second = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("b"), language = "it")), other).requestId!!
     advanceTimeBy(100)
     host.callerGone(second)
     advanceTimeBy(100)
@@ -222,7 +222,7 @@ class AiAssistHostTest {
   @Test fun `le misure - troppe insieme busy, troppe al minuto limit_reached, testo troppo lungo too_large`() = runTest {
     val executor = ScriptedExecutor { _, _ -> delay(1_000) }
     val host = host(executor, limits = AiAssistLimits(maxPerApp = 2, maxTotal = 3, startsPerMinute = 4))
-    val ask = { caller: AiAssistCaller -> host.ask(caller, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response }
+    val ask = { caller: AiAssistCaller -> host.ask(caller, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response }
     assertNull(ask(Apps.school).errorCode())
     assertNull(ask(Apps.school).errorCode())
     assertEquals(AiAssistError.Busy, ask(Apps.school).errorCode())
@@ -239,14 +239,14 @@ class AiAssistHostTest {
     assertNull(ask(Apps.school).errorCode())
     advanceUntilIdle()
     val big = "a".repeat(24_001)
-    assertEquals(AiAssistError.TooLarge, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer(big))), null).response.errorCode())
-    assertEquals(AiAssistError.Failed, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("   "))), null).response.errorCode())
+    assertEquals(AiAssistError.TooLarge, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer(big), language = "it")), null).response.errorCode())
+    assertEquals(AiAssistError.Failed, host.ask(Apps.weather, askJson(AiAssistRequest(AiAssistTask.answer("   "), language = "it")), null).response.errorCode())
   }
 
   @Test fun `PampAI non pronta - not_ready con la sua riga, ripulita`() = runTest {
     val executor = streaming()
     val host = host(executor, ready = { ReadyState(false, "aggiungi una chiave (gsk_${""}abcdefghijklmnopqrstuvwx non vale)") })
-    val error = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).response)!!
+    val error = AiAssistProtocol.errorOf(host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).response)!!
     assertEquals(AiAssistError.NotReady, error.code)
     assertFalse(error.reason!!.contains("gsk_"))
     val status = AiAssistProtocol.statusOf(host.scope(Apps.school), Apps.School)
@@ -261,8 +261,8 @@ class AiAssistHostTest {
     })
     val limit = RecordingListener({ testScheduler.currentTime })
     val crash = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("limite"))), limit)
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("altro"))), crash)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("limite"), language = "it")), limit)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("altro"), language = "it")), crash)
     advanceUntilIdle()
     assertEquals(AiAssistError(AiAssistError.LimitReached, 90_000), limit.progress().error)
     assertEquals(AiAssistError(AiAssistError.Failed), crash.progress().error)
@@ -280,7 +280,7 @@ class AiAssistHostTest {
       sink.receipt(AiAssistReceipt("Salvata sk-or-v1-${""}0123456789abcdef0123456789abcdef"))
     })
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val wire = listener.batches.joinToString { AiAssistProtocol.batch(it.second.requestId, it.second.events) }
     listOf("gsk_", "AIza", "sk-or-", "QQQQ").forEach { assertFalse("«$it» e' arrivato all'app: $wire", wire.contains(it)) }
@@ -294,7 +294,7 @@ class AiAssistHostTest {
     val executor = ScriptedExecutor { _, sink -> repeat(10_000) { delay(1); sink.text("abcdefghi ") } }
     val host = host(executor, limits = AiAssistLimits(maxOutputChars = 1_000))
     val listener = RecordingListener({ testScheduler.currentTime })
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), listener)
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), listener)
     advanceUntilIdle()
     val p = listener.progress()
     assertTrue(p.done)
@@ -304,7 +304,7 @@ class AiAssistHostTest {
 
   @Test fun `assist_poll - gli eventi dopo after, e solo all'app che ha chiesto`() = runTest {
     val host = host(streaming())
-    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"))), null).requestId!!
+    val id = host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("q"), language = "it")), null).requestId!!
     advanceUntilIdle()
     val all = host.poll(Apps.school, AiAssistProtocol.pollRequest(id, 0))
     val events = AiAssistProtocol.eventsOf(all["events"] as kotlinx.serialization.json.JsonArray)

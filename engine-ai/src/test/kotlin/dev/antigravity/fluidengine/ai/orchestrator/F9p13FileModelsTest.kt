@@ -301,10 +301,10 @@ class F9p13FileModelsTest {
   }
 
   @Test fun `le frasi nuove in italiano e in inglese`() {
-    assertEquals("Leggo il file", AiStatusPhrases.tool(AiStatusPhrases.StepFile).line)
-    assertEquals("Guardo la foto", AiStatusPhrases.tool(AiStatusPhrases.StepFilePhoto).line)
-    assertEquals("Leggo il testo del documento", AiStatusPhrases.tool(AiStatusPhrases.StepFileText).line)
-    assertEquals("Aspetto la domanda di prima", AiStatusPhrases.tool(AiStatusPhrases.StepQueued).line)
+    assertEquals("Leggo il file", AiStatusPhrases.tool(AiStatusPhrases.StepFile, "it").line)
+    assertEquals("Guardo la foto", AiStatusPhrases.tool(AiStatusPhrases.StepFilePhoto, "it").line)
+    assertEquals("Leggo il testo del documento", AiStatusPhrases.tool(AiStatusPhrases.StepFileText, "it").line)
+    assertEquals("Aspetto la domanda di prima", AiStatusPhrases.tool(AiStatusPhrases.StepQueued, "it").line)
     assertEquals("Reading the file", AiStatusPhrases.tool(AiStatusPhrases.StepFile, "en").line)
     assertEquals("Waiting for the previous question", AiStatusPhrases.tool(AiStatusPhrases.StepQueued, "en").line)
     assertEquals(AiStatusPhrases.KindTool, AiStatusPhrases.tool(AiStatusPhrases.StepQueued).kind)

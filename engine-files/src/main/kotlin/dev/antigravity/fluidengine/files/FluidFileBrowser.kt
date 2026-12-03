@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -129,6 +130,9 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidEmptyState
 import dev.antigravity.fluidengine.viewer.FluidFileThumbnailImage
+import dev.antigravity.fluidengine.viewer.FluidThumbnailSource
+import dev.antigravity.fluidengine.viewer.LocalFluidThumbnailSource
+import dev.antigravity.fluidengine.viewer.FluidViewerOptions
 import dev.antigravity.fluidengine.viewer.FluidViewerDocument
 import dev.antigravity.fluidengine.viewer.FluidViewerFailure
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
@@ -504,6 +508,23 @@ fun FluidFileBrowser(
     currentSources.firstOrNull { it.id == id } ?: currentLocations?.sources?.firstOrNull { it.id == id }
       ?: currentRecents?.source?.takeIf { it.id == id } ?: state.known[id]
 
+  // F8.89 (E-60, E-61): la sorgente vera di un elemento; per un recente quella da cui è stato aperto.
+  fun originOf(folder: FluidFileFolderState, item: FluidFileItem): FluidFileSource? =
+    if (folder.source.id == FluidFileRecents.SourceId) currentRecents?.sourceOf(item)?.let(::sourceById) else folder.source
+
+  // F8.89 (E-60): le miniature già fatte della sorgente della cartella, o quelle date dall'app intorno allo sfoglia-file.
+  // Nei recenti si chiedono alla sorgente di ogni file.
+  val outerThumbnails = LocalFluidThumbnailSource.current
+  val currentOuterThumbnails by rememberUpdatedState(outerThumbnails)
+  val recentThumbnails = remember {
+    FluidThumbnailSource { context, file, sizePx ->
+      val origin = currentRecents?.entries?.firstOrNull { it.item.uri == file.uri }?.sourceId?.let(::sourceById)
+      (origin?.thumbnails ?: currentOuterThumbnails)?.thumbnail(context, file, sizePx)
+    }
+  }
+  fun thumbnailsOf(folder: FluidFileFolderState): FluidThumbnailSource? =
+    if (folder.source.id == FluidFileRecents.SourceId) recentThumbnails else folder.source.thumbnails ?: outerThumbnails
+
   fun folderOf(entry: NavBackStackEntry): FluidFileFolderState? {
     val sourceId = entry.arguments?.getString(ArgSource)?.let(Uri::decode) ?: return null
     val folder = entry.arguments?.getString(ArgFolder)?.let(Uri::decode)?.takeUnless { it == RootFolder }
@@ -542,11 +563,13 @@ fun FluidFileBrowser(
       })
       if (recents != null && tab == TabRecents) {
         val folder = remember(recents, state) { state.folder(recents.source, null, currentStrings.recents) }
-        FolderPage(folder, state, namespace, currentStrings, onBack = currentBack, header = tabs,
-          modifier = Modifier.testTag(FluidFileBrowserTags.Recents),
-          onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
-          share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
-          canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+        WithThumbnails(thumbnailsOf(folder)) {
+          FolderPage(folder, state, namespace, currentStrings, onBack = currentBack, header = tabs,
+            modifier = Modifier.testTag(FluidFileBrowserTags.Recents),
+            onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
+            share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
+            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+        }
       } else {
         BrowsePage(
           sources = currentSources,
@@ -570,10 +593,12 @@ fun FluidFileBrowser(
           item { FluidEmptyState(currentStrings.failedTitle, currentStrings.failedDetail) }
         }
       } else {
-        FolderPage(folder, state, namespace, currentStrings, onBack = { nav.popBackStack() },
-          onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
-          share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
-          canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+        WithThumbnails(thumbnailsOf(folder)) {
+          FolderPage(folder, state, namespace, currentStrings, onBack = { nav.popBackStack() },
+            onOpen = { open(folder, it) }, onPick = currentPick, selectionActions = currentActions,
+            share = { items -> currentShare?.invoke(items) ?: shareWithSystem(items) },
+            canShare = { items -> currentShare != null || items.all { it.uri?.scheme == "content" } })
+        }
       }
     }
     fluidFileViewerRoute(ViewerRoutePattern, arguments = listOf(
@@ -594,10 +619,17 @@ fun FluidFileBrowser(
               else folder.source.id
             currentRecents?.record(origin, item)
           },
-          onUnreadable = { uri -> currentRecents?.forget(uri) })
+          onUnreadable = { uri -> currentRecents?.forget(uri) },
+          viewerOptions = { item -> originOf(folder, item)?.viewerOptions(item) })
       }
     }
   }
+}
+
+/** F8.89 (E-60): le tessere sotto chiedono le miniature a [source] (null: come sopra). */
+@Composable
+private fun WithThumbnails(source: FluidThumbnailSource?, content: @Composable () -> Unit) {
+  CompositionLocalProvider(LocalFluidThumbnailSource provides source, content = content)
 }
 
 /** Il segmentato «Recenti | Sfoglia» della prima pagina (F8.18b), sotto il titolo grande. */
@@ -1240,11 +1272,15 @@ private fun FileViewerPage(
   share: ((FluidViewerFile) -> Unit)?,
   onShown: (FluidFileItem) -> Unit,
   onUnreadable: (Uri) -> Unit,
+  viewerOptions: (FluidFileItem) -> FluidViewerOptions?,
 ) {
   LaunchedEffect(folder) { folder.start() }
   val items = folder.files
   val files = remember(items) { items.mapNotNull { it.viewerFile() } }
-  val opened = rememberFluidViewerFiles(files, openWith = openWith, share = share, media = media)
+  // F8.89 (E-61): le opzioni del visore per ogni file, dalla sua sorgente (FluidFileSource.viewerOptions).
+  val byUri = remember(items) { items.filter { it.uri != null }.associateBy { it.uri } }
+  val opened = rememberFluidViewerFiles(files, openWith = openWith, share = share, media = media,
+    optionsFor = { file -> byUri[file.uri]?.let(viewerOptions) })
   val resume = rememberFluidViewerResume(opened)
   val locale = fluidFormatLocale()
   // Un file che il visore non riesce più a leggere esce dai recenti (la ripresa toglie da sé la sua posizione).

@@ -6,6 +6,7 @@ package dev.antigravity.fluidengine.ai.bridge.assist
 
 import dev.antigravity.fluidengine.ai.tools.AiStatusPhrases
 import dev.antigravity.fluidengine.ai.tools.AiStatusStep
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 /**
  * Cosa l'app chiede a PampAI: il tipo ([kind]), il testo (la domanda, o il testo da riscrivere o riassumere) e, per
@@ -281,7 +282,9 @@ class AiAssistPage(
  *   decide PampAI: dall'app **nessuno**.
  * @param file F9.13: il file della domanda, con una chat nuova o per un **rimando** nella stessa chat (§ 8.4).
  * @param language la lingua **dell'interfaccia**: delle frasi fisse di stato e degli errori. La lingua del testo e' un'altra
- *   cosa (`AiAssistTask.textLanguage`, K-02).
+ *   cosa (`AiAssistTask.textLanguage`, K-02). F8.86: di serie la lingua del telefono ([FluidLanguage.current]: `it` su un
+ *   telefono in italiano, `en` su tutti gli altri), non piu' `it` fisso; va sempre nel campo `lang` del messaggio, come
+ *   prima, e una PampAI di prima capisce sia `it` sia `en`.
  * @param history F8.63 (K-05, protocollo 5): cosa resta in PampAI di questa domanda. [HistoryNone]: **niente** (nessun turno
  *   durevole, nessuna voce in «Dalle app», nemmeno se la domanda va in errore; niente chat). [HistoryFull]: la domanda
  *   crea ([AiAssistChat.New], anche senza file) o allunga ([AiAssistChat.Existing]) una chat di testo dell'app, che si
@@ -294,7 +297,7 @@ data class AiAssistRequest(
   val task: AiAssistTask,
   val page: AiAssistPage? = null,
   val tools: String = ToolsCaller,
-  val language: String = "it",
+  val language: String = FluidLanguage.current.tag,
   val timeoutMillis: Long = DefaultTimeoutMillis,
   val chat: AiAssistChat? = null,
   val file: AiAssistFile? = null,
@@ -392,8 +395,8 @@ data class AiAssistError(
   val maxBytes: Long? = null,
   val pages: Int? = null,
 ) {
-  /** Le parole per l'utente, in italiano o in inglese. */
-  fun message(language: String = "it"): String = AiAssistTexts.message(this, language)
+  /** Le parole per l'utente, in italiano o in inglese (di serie nella lingua del telefono, F8.86). */
+  fun message(language: String = FluidLanguage.current.tag): String = AiAssistTexts.message(this, language)
 
   /**
    * Se ha senso offrire «Riprova» con la stessa domanda (F9.1d). Sì quando la stessa domanda puo' andare dopo: [Timeout],
@@ -629,8 +632,11 @@ data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val act
     const val ActionUpdate = "update"
     const val ActionOpen = "open"
 
-    /** Il tasto per [status] nella lingua [language]; null (non ancora controllato) e' spento, senza parole. */
-    fun of(status: AiAssistStatus?, language: String = "it"): AiAssistEntry {
+    /**
+     * Il tasto per [status] nella lingua [language] (di serie quella del telefono, F8.86); null (non ancora controllato) e'
+     * spento, senza parole.
+     */
+    fun of(status: AiAssistStatus?, language: String = FluidLanguage.current.tag): AiAssistEntry {
       status ?: return AiAssistEntry(enabled = false)
       val error = status.error ?: return if (status.ready) AiAssistEntry(enabled = true) else AiAssistEntry(false, AiAssistTexts.message(AiAssistError(AiAssistError.NotReady), language))
       val note = error.message(language)
@@ -648,7 +654,7 @@ data class AiAssistEntry(val enabled: Boolean, val note: String? = null, val act
      * [needsAudio] (la tastiera registra lei) serve anche il servizio di trascrizione pronto; senza (la strada di solo
      * testo) basta Aria.
      */
-    fun forDictation(status: AiAssistStatus?, language: String = "it", needsAudio: Boolean = true): AiAssistEntry {
+    fun forDictation(status: AiAssistStatus?, language: String = FluidLanguage.current.tag, needsAudio: Boolean = true): AiAssistEntry {
       val base = of(status, language)
       if (!base.enabled) return base
       val caps = status?.dictation

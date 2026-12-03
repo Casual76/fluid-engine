@@ -35,13 +35,13 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 133 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 63 | 460 |
+| [engine-viewer](viewer.md) | 65 | 493 |
 | [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
-| [engine-share-in](share-in.md) | 3 | 52 |
+| [engine-share-in](share-in.md) | 3 | 69 |
 | [engine-media](media.md) | 13 | 181 |
 | [engine-ink](ink.md) | 12 | 180 |
 | [engine-editor](editor.md) | 14 | 146 |
@@ -52,7 +52,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-people](people.md) | 22 | 439 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
-| [engine-files](files.md) | 6 | 106 |
+| [engine-files](files.md) | 6 | 108 |
 | [engine-audio](audio.md) | 4 | 43 |
 | [engine-playback](playback.md) | 3 | 44 |
 | [engine-transcript](transcript.md) | 2 | 28 |
@@ -66,7 +66,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 182 |
-| [engine-ai-bridge](ai-bridge.md) | 22 | 476 |
+| [engine-ai-bridge](ai-bridge.md) | 22 | 477 |
 | [engine-ai-mcp](ai-mcp.md) | 10 | 159 |
 | [engine-ai-memory e i ricordi di engine-ai](ai-memory.md) | 11 | 139 |
 | [engine-ai-ui](ai-ui.md) | 46 | 455 |

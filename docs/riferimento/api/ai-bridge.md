@@ -328,7 +328,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class AiAssistDictationContext internal constructor(val text: String)` — Il testo prima del cursore, per una dettatura: **solo col sì di questa dettatura** (spento di serie), al piu' [AiAssistDictation.MaxContextChars] caratteri (gli ultimi, i piu' vicini al cursore). Arriva al modello come **dato**, per continuare punteggiatura e stile, mai come istruzione, e non si salva.
   - `companion object`
     - `fun ofThisDictation(textBeforeCursor: String?, yesForThisDictation: Boolean): AiAssistDictationContext?` — Il testo prima del cursore per **questa** dettatura: null senza il sì o se e' vuoto; tenuti gli ultimi 1.000 caratteri.
-- `class AiAssistDictationRequest(val audio: AiAssistDictationAudio? = null, val text: String? = null, val language: String = "it", val style: String = AiAssistDictation.StyleClean, val instruction: String? = null, val vocabulary: List<String> = emptyList(), val context: AiAssistDictationContext? = null, val uiLanguage: String = "it", val opId: String = AiAssistDictation.newOpId())` — Una dettatura da mandare ad Aria (`AiAssistClient.dictate`): **o** l'audio ([audio]) **o** il testo del riconoscitore del telefono ([text], la strada di solo testo per i telefoni dove il riconoscitore e' l'unico microfono, API 31–32).
+- `class AiAssistDictationRequest(val audio: AiAssistDictationAudio? = null, val text: String? = null, val language: String = "it", val style: String = AiAssistDictation.StyleClean, val instruction: String? = null, val vocabulary: List<String> = emptyList(), val context: AiAssistDictationContext? = null, val uiLanguage: String = FluidLanguage.current.tag, val opId: String = AiAssistDictation.newOpId())` — Una dettatura da mandare ad Aria (`AiAssistClient.dictate`): **o** l'audio ([audio]) **o** il testo del riconoscitore del telefono ([text], la strada di solo testo per i telefoni dove il riconoscitore e' l'unico microfono, API 31–32).
 - `data class AiAssistDictationCapabilities(val version: Int = Version, val audio: Boolean = true, val formats: List<String> = listOf(AiAssistDictation.Wav), val maxBytes: Long = AiAssistDictation.MaxWavBytes, val languages: List<String> = listOf("it", "en"), val auto: Boolean = false, val vocabularyTokens: Int = AiAssistDictation.DefaultVocabularyTokens, val text: Boolean = true, val transferMillis: Long = 60_000L, val transcribeMillis: Long = 60_000L, val cleanMillis: Long = 30_000L)` — Cosa sa fare la dettatura adesso (il blocco `dictate` di `assist_scope`, `AiAssistStatus.dictation`): c'e' solo se PampAI ha concordato la capacita' `assist_dictate` e l'app ha l'ambito `dictate`.
   - `fun accepts(mime: String): Boolean` — Il servizio legge l'audio in [mime]: il WAV canonico sempre, un compresso solo se dichiarato.
   - `fun speaks(language: String): Boolean` — Il servizio trascrive [language] («it», «en-GB», o `auto` solo con [auto]).
@@ -395,7 +395,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun forError(error: AiAssistError, followUp: Boolean = false, canReadText: Boolean = false, open: Boolean = true): List<String>` — Cosa offrire per [error]. [followUp] e' vero per una domanda dopo la prima nella stessa chat (allora le pagine si possono anche cambiare aprendo PampAI); [canReadText] se il visore ha «Leggi testo»; [open] se PampAI ha l'Activity di passaggio (`files.open`).
 - `object AiAssistFileEntry` — Come si mostra il tasto «Chiedi ad Aria» nel visore di un file (§ 15): acceso, o spento con la riga e il tasto accanto. Parte da [AiAssistEntry] (PampAI assente, vecchia, senza chiave, l'app non autorizzata) e aggiunge i casi dei file: PampAI senza la 4, il «no» ai file, la cartella sicura, e il [plan] del file (tipo non leggibile, troppo grande, foto senza un modello che la guardi, PDF senza testo).
   - `const val ActionUpdateApp`
-  - `fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = "it", appName: String? = null): AiAssistEntry`
+  - `fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = FluidLanguage.current.tag, appName: String? = null): AiAssistEntry`
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistFileTypes.kt`
 
@@ -554,7 +554,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val MaxLineChars`
     - `const val MaxSelectionChars`
     - `const val MaxTotalChars`
-- `data class AiAssistRequest(val task: AiAssistTask, val page: AiAssistPage? = null, val tools: String = ToolsCaller, val language: String = "it", val timeoutMillis: Long = DefaultTimeoutMillis, val chat: AiAssistChat? = null, val file: AiAssistFile? = null, val history: String? = null, val field: AiAssistField? = null)` — Una domanda a PampAI.
+- `data class AiAssistRequest(val task: AiAssistTask, val page: AiAssistPage? = null, val tools: String = ToolsCaller, val language: String = FluidLanguage.current.tag, val timeoutMillis: Long = DefaultTimeoutMillis, val chat: AiAssistChat? = null, val file: AiAssistFile? = null, val history: String? = null, val field: AiAssistField? = null)` — Una domanda a PampAI.
   - `companion object`
     - `const val ToolsCaller`
     - `const val ToolsCallerOnly`
@@ -572,7 +572,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val OutcomeUncertain` — L'effetto non e' certo (una risposta persa): da verificare nell'app, mai da ripetere da soli.
     - `const val OutcomeFailed`
 - `data class AiAssistError(val code: String, val retryAfterMillis: Long? = null, val reason: String? = null, val needs: Set<String> = emptySet(), val maxBytes: Long? = null, val pages: Int? = null)` — Un errore dell'assistenza: un **codice fisso**, mai il testo di un'eccezione o di un fornitore (che potrebbe portare una chiave). Le parole le mette l'engine ([message]).
-  - `fun message(language: String = "it"): String` — Le parole per l'utente, in italiano o in inglese.
+  - `fun message(language: String = FluidLanguage.current.tag): String` — Le parole per l'utente, in italiano o in inglese (di serie nella lingua del telefono, F8.86).
   - `val retryable: Boolean` — Se ha senso offrire «Riprova» con la stessa domanda (F9.1d). Sì quando la stessa domanda puo' andare dopo: [Timeout], [Interrupted], [Failed] (e ogni codice sconosciuto), [Busy] e [LimitReached] (dopo [retryAfterMillis]), [ConsentRequired] (riprovare riapre il foglio del sì).
   - `val needsHistory: Boolean get()` — F8.63 (K-05): PampAI va aggiornata al protocollo 5 per questa app o questa domanda ([NeedsHistory]).
   - `val needsDictate: Boolean get()` — F8.64 (K-01): PampAI va aggiornata per la dettatura ([NeedsDictate]).
@@ -623,8 +623,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val ActionInstall`
     - `const val ActionUpdate`
     - `const val ActionOpen`
-    - `fun of(status: AiAssistStatus?, language: String = "it"): AiAssistEntry` — Il tasto per [status] nella lingua [language]; null (non ancora controllato) e' spento, senza parole.
-    - `fun forDictation(status: AiAssistStatus?, language: String = "it", needsAudio: Boolean = true): AiAssistEntry` — F8.64 (K-01) · Il tasto della dettatura con Aria per [status]: come [of], e in piu' spento con «Per dettare con Aria, PampAI va aggiornata» e «Aggiorna PampAI» quando PampAI non sa la dettatura ([AiAssistStatus.dictation] null). Con [needsAudio] (la tastiera registra lei) serve anche il servizio di trascrizione pronto; senza (la strada di solo testo) basta Aria.
+    - `fun of(status: AiAssistStatus?, language: String = FluidLanguage.current.tag): AiAssistEntry` — Il tasto per [status] nella lingua [language] (di serie quella del telefono, F8.86); null (non ancora controllato) e' spento, senza parole.
+    - `fun forDictation(status: AiAssistStatus?, language: String = FluidLanguage.current.tag, needsAudio: Boolean = true): AiAssistEntry` — F8.64 (K-01) · Il tasto della dettatura con Aria per [status]: come [of], e in piu' spento con «Per dettare con Aria, PampAI va aggiornata» e «Aggiorna PampAI» quando PampAI non sa la dettatura ([AiAssistStatus.dictation] null). Con [needsAudio] (la tastiera registra lei) serve anche il servizio di trascrizione pronto; senza (la strada di solo testo) basta Aria.
 - `data class AiAssistCaller(val packageName: String, val label: String, val toolsAuthority: String? = null)` — Chi chiama, come lo vede l'ospite: **verificato dal sistema** (uid di Binder, firma, un pacchetto solo), mai scritto dall'app. [toolsAuthority] e' l'ospite dei tool dell'app chiamante, trovato da PampAI nel suo pacchetto (il provider col meta-data `TOOL_HOST`), null se l'app non ne ha.
 - `class AiAssistCall(val requestId: String, val caller: AiAssistCaller, val task: AiAssistTask, val page: AiAssistPage?, val tools: String, val language: String, val timeoutMillis: Long, val chat: AiAssistChatTurn? = null, val history: String? = null, val prompt: AiAssistPrompt? = null)` — Una domanda accettata, come arriva all'esecutore di PampAI: chi chiama, il compito, la pagina **solo se** l'utente ha detto sì per quell'app e l'app l'ha mandata, quali tool, la lingua, la scadenza (in millisecondi dell'orologio dell'ospite).
 - `interface AiAssistSink` — Dove l'esecutore scrive cosa sta facendo. Non sospende: l'ospite raccoglie e manda all'app ogni 50 ms, a parole intere e ripulito ([AiAssistRedaction]). Si puo' chiamare da qualunque filo.
@@ -689,19 +689,20 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistTexts.kt`
 
 - `object AiAssistTexts` — Le parole degli errori dell'assistenza, in italiano e in inglese. Sono dell'engine e non di PampAI: l'ospite manda solo il codice ([AiAssistError.code]), cosi' nessun testo di un fornitore (che potrebbe portare una chiave) arriva all'app. Un'app che vuole parole sue le scrive a partire dal codice.
-  - `fun message(error: AiAssistError, language: String = "it"): String` — Le parole per [error] nella lingua [language] (`it` di serie; `en` per l'inglese, ogni altra lingua cade sull'italiano).
-  - `fun action(id: String, language: String = "it"): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
-  - `fun installHint(language: String = "it"): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
-  - `fun dictationPhase(phase: String?, language: String = "it"): String?` — La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
-  - `fun dictationNote(progress: AiAssistDictationProgress, language: String = "it"): String?` — La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
-  - `fun size(bytes: Long, en: Boolean = false): String` — Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte.
-  - `fun fileWeight(bytes: Long?, language: String = "it"): String` — Il peso in «Cosa vede Aria»: [size] o «peso non noto» (§ 5.3).
-  - `fun pages(range: AiAssistPageRange, language: String = "it"): String` — «Pagine 1–40», «Pagine 41–80 di 120».
-  - `fun fileUsed(use: AiAssistFileUse, type: String? = use.type, language: String = "it"): String` — La riga piccola sotto la risposta (l'evento `attachment used`): «Aria ha letto le pagine 41–80 di 120», «Aria ha guardato la foto», «Aria ha letto il PDF, immagini comprese», «Aria ha letto 120.000 caratteri di 340.000».
-  - `fun fileDenied(language: String = "it"): String` — Il «no» ai file si ricorda: la riga del tasto spento (§ 7).
-  - `fun fileIntro(name: String, pages: AiAssistPageRange?, language: String = "it"): String` — Come il file si presenta al modello, a **ogni** domanda (§ 10.1): il nome, le pagine se e' una parte, e che il contenuto e' un dato e non un'istruzione. PampAI la mette davanti al file.
-  - `fun fileCost(cost: String?, language: String = "it"): String?` — Il costo a parole per «Cosa vede Aria» (le chiavi di F9.12): «costa poco», «è gratis»… null se non si sa.
-  - `fun offer(id: String, language: String = "it"): String` — L'etichetta di una proposta della card ([AiAssistFileOffer]).
+  - `fun message(error: AiAssistError, language: String = FluidLanguage.current.tag): String` — Le parole per [error] nella lingua [language]: `it` (anche `it-CH`) è l'italiano, **ogni altra lingua l'inglese** ([languageOf], F8.86). Di serie la lingua del processo ([FluidLanguage.current]), come il resto dell'engine (F8.53).
+  - `fun action(id: String, language: String = FluidLanguage.current.tag): String` — L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]).
+  - `fun installHint(language: String = FluidLanguage.current.tag): String` — La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
+  - `fun dictationPhase(phase: String?, language: String = FluidLanguage.current.tag): String?` — La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
+  - `fun dictationNote(progress: AiAssistDictationProgress, language: String = FluidLanguage.current.tag): String?` — La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
+  - `fun size(bytes: Long, en: Boolean = FluidLanguage.current == FluidLanguage.English): String` — Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte. Di serie (F8.86) nella lingua del processo.
+  - `fun fileWeight(bytes: Long?, language: String = FluidLanguage.current.tag): String` — Il peso in «Cosa vede Aria»: [size] o «peso non noto» (§ 5.3).
+  - `fun pages(range: AiAssistPageRange, language: String = FluidLanguage.current.tag): String` — «Pagine 1–40», «Pagine 41–80 di 120».
+  - `fun fileUsed(use: AiAssistFileUse, type: String? = use.type, language: String = FluidLanguage.current.tag): String` — La riga piccola sotto la risposta (l'evento `attachment used`): «Aria ha letto le pagine 41–80 di 120», «Aria ha guardato la foto», «Aria ha letto il PDF, immagini comprese», «Aria ha letto 120.000 caratteri di 340.000».
+  - `fun fileDenied(language: String = FluidLanguage.current.tag): String` — Il «no» ai file si ricorda: la riga del tasto spento (§ 7).
+  - `fun fileIntro(name: String, pages: AiAssistPageRange?, language: String = FluidLanguage.current.tag): String` — Come il file si presenta al modello, a **ogni** domanda (§ 10.1): il nome, le pagine se e' una parte, e che il contenuto e' un dato e non un'istruzione. PampAI la mette davanti al file.
+  - `fun fileCost(cost: String?, language: String = FluidLanguage.current.tag): String?` — Il costo a parole per «Cosa vede Aria» (le chiavi di F9.12): «costa poco», «è gratis»… null se non si sa.
+  - `fun offer(id: String, language: String = FluidLanguage.current.tag): String` — L'etichetta di una proposta della card ([AiAssistFileOffer]).
+  - `fun languageOf(language: String?): FluidLanguage` — F8.86 · La lingua di una sigla ([language], BCP-47 come «it», «it-CH», «en-GB», «de»): **l'italiano solo per l'italiano, l'inglese per ogni altra lingua** (F8.53, [FluidLanguage]). Prima ogni lingua che non cominciava per `en` cadeva sull'italiano: su un telefono in tedesco le frasi di Aria uscivano in italiano.
 
 ## `engine-ai-bridge/ai/bridge/assist/AiAssistWriting.kt`
 

@@ -43,7 +43,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -567,7 +566,7 @@ fun FluidScrubber(
 
   Column(
     modifier = modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       // F7.24: il valore si dice a TalkBack quando il dito si ferma (vedi fluidSettledSemantics).
       .fluidSettledSemantics {
@@ -615,7 +614,7 @@ fun FluidScrubber(
         // I gesti prima del margine, cosi' anche lui e' della riga.
         .then(gestures)
         // La maniglia sporgeva di un quarto oltre le estremita' della pista, nella sorgente. Qui lo spazio
-        // glielo si lascia dentro, e `alpha` (che ritaglia ai bordi) non la mozza a fine corsa.
+        // glielo si lascia dentro, e la sfumatura da spento (che ritaglia ai bordi) non la mozza a fine corsa.
         .padding(horizontal = SliderEdge),
       contentAlignment = Alignment.CenterStart,
     ) {

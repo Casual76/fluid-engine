@@ -30,6 +30,7 @@ import dev.antigravity.fluidengine.foundation.memory.FluidMemoryCategory
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageRead
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -123,6 +124,9 @@ fun rememberFluidThumbnailLook(): FluidThumbnailLook {
  * ```
  *
  * **Che cosa dà**, nell'ordine:
+ * 0. F8.89 (E-60): la miniatura **già fatta**, se l'app ne ha una: prima dalla sua cache su disco ([appCache], con la
+ *    revisione del file nella chiave), poi dalla sorgente della tessera ([FluidThumbnailSource]: il provider, la
+ *    sorgente dei file). Senza nessuna delle due (di serie) si passa subito al punto 1, come prima;
  * 1. la miniatura del modulo di famiglia che apre il file (Office, dati, grafica, 3D, archivi: `FluidViewerFamily.thumbnail`);
  * 2. quelle di engine-viewer di serie: le prime righe del testo e del codice coi colori, l'icona di un APK, il primo
  *    fotogramma di un'immagine, la prima pagina di un PDF, un fotogramma di un video, la copertina di un audio;
@@ -138,7 +142,11 @@ fun rememberFluidThumbnailLook(): FluidThumbnailLook {
  * - **La cache in memoria**, con un tetto in byte ([memoryLimitBytes]): le meno usate escono per prime. La chiave è il
  *   file (`Uri`, nome, MIME, dimensione), il lato lungo arrotondato a 32 px, i colori ([FluidThumbnailLook]) e i
  *   moduli presenti (la scena «senza moduli» ha le sue). Due richieste uguali insieme fanno un lavoro solo.
- * - Un file che cambia tenendo lo stesso `Uri` e la stessa dimensione va tolto con [evict].
+ * - Un file che cambia tenendo lo stesso `Uri` e la stessa dimensione va tolto con [evict]; con una revisione
+ *   (`FluidViewerFile.revision`, F8.89) basta che cambi quella.
+ * - F8.89 (E-60) · **La cache dell'app** ([appCache]) tiene le miniature fra un avvio e l'altro: dopo un riavvio la
+ *   memoria è vuota, e la tessera prende la miniatura dalla cache senza rileggere il file (per un NAS, senza la rete).
+ *   Quelle fatte dall'engine ci si scrivono in sottofondo dopo che la tessera le mostra.
  */
 object FluidFileThumbnails {
   /**
@@ -184,6 +192,14 @@ object FluidFileThumbnails {
   const val Parallelism: Int = 3
 
   /**
+   * F8.89 (E-60) · La cache su disco dell'app per le miniature ([FluidThumbnailCache]): si legge prima della sorgente e del
+   * file, e riceve le miniature che fa l'engine. Di serie null: solo la memoria, come prima. Si aggancia una volta
+   * all'avvio; vale per tutte le tessere del processo.
+   */
+  @Volatile
+  var appCache: FluidThumbnailCache? = null
+
+  /**
    * Il tetto della cache in byte. Di serie un ottavo della memoria dell'app, al più 48 MB: una griglia di sessanta
    * tessere da 450 px sta intera. Abbassarlo toglie subito le miniature in più.
    */
@@ -200,11 +216,12 @@ object FluidFileThumbnails {
     val mime: String?,
     val size: Long?,
     val modified: Long?,
+    val revision: String?,
     val bucket: Int,
     val look: FluidThumbnailLook,
     val families: String,
   ) {
-    fun supersedes(old: Key) = uri == old.uri && (size != old.size || modified != old.modified)
+    fun supersedes(old: Key) = uri == old.uri && (size != old.size || modified != old.modified || revision != old.revision)
   }
 
   private class Entry(val pixels: ViewerPixels<FluidFileThumbnail>, val expiresAt: Long)
@@ -260,6 +277,9 @@ object FluidFileThumbnails {
    * c'è; altrimenti letta e disegnata fuori dal filo principale, entro [timeoutMillis]. Un file rotto, che
    * manca o che supera il tempo dà l'icona del documento. Con quota già nulla alla prima chiamata,
    * anche il simbolo minimo può essere rifiutato ([FluidViewerFailure.TooLarge]).
+   *
+   * F8.89 (E-60) · Con [source] la miniatura si chiede prima a lei (dopo la cache dell'app, [appCache]); se non ce
+   * l'ha, la fa l'engine. Di serie null: come prima.
    */
   suspend fun load(
     context: Context,
@@ -268,17 +288,18 @@ object FluidFileThumbnails {
     look: FluidThumbnailLook = FluidThumbnailLook.Light,
     timeoutMillis: Long = DefaultTimeoutMillis,
     options: FluidViewerOptions = FluidViewerOptions(),
-  ): FluidFileThumbnail = fetch(context, file, sizePx, look, timeoutMillis, options, optional = false) ?: noViewerMemory()
+    source: FluidThumbnailSource? = null,
+  ): FluidFileThumbnail = fetch(context, file, sizePx, look, timeoutMillis, options, optional = false, source) ?: noViewerMemory()
 
-  /** Prepara una tessera fuori schermo solo finché il processo permette il prefetch. */
+  /** Prepara una tessera fuori schermo solo finché il processo permette il prefetch. F8.89: [source] come in [load]. */
   suspend fun prefetch(context: Context, file: FluidViewerFile, sizePx: Int,
-    look: FluidThumbnailLook = FluidThumbnailLook.Light) {
-    try { fetch(context, file, sizePx, look, DefaultTimeoutMillis, FluidViewerOptions(), optional = true) }
+    look: FluidThumbnailLook = FluidThumbnailLook.Light, source: FluidThumbnailSource? = null) {
+    try { fetch(context, file, sizePx, look, DefaultTimeoutMillis, FluidViewerOptions(), optional = true, source) }
     catch (_: CancellationException) { currentCoroutineContext().ensureActive() }
   }
 
   private suspend fun fetch(context: Context, file: FluidViewerFile, sizePx: Int, look: FluidThumbnailLook,
-    timeoutMillis: Long, options: FluidViewerOptions, optional: Boolean): FluidFileThumbnail? {
+    timeoutMillis: Long, options: FluidViewerOptions, optional: Boolean, source: FluidThumbnailSource?): FluidFileThumbnail? {
     require(timeoutMillis > 0) { "Il tempo massimo deve essere positivo" }
     val app = context.applicationContext ?: context
     val memory = memory(app)
@@ -292,7 +313,7 @@ object FluidFileThumbnails {
       if (!optional && inflight[key]?.optional == true) cancelFlights { it == key }
       inflight.getOrPut(key) {
         Flight(memory.resources.trimGeneration, optional).apply {
-          job = scope.async(start = CoroutineStart.LAZY) { produce(memory, app, file, key, this@apply, timeoutMillis, options) }
+          job = scope.async(start = CoroutineStart.LAZY) { produce(memory, app, file, key, this@apply, timeoutMillis, options, source) }
         }
       }.also { it.waiters++ }
     }
@@ -358,8 +379,8 @@ object FluidFileThumbnails {
     val size = FluidThumbnailPainter.clampSize(sizePx)
     val bucket = (size + 31) / 32 * 32
     val families = FluidViewerRegistry.families.joinToString(",") { it.id }
-    return Key(file.uri.toString(), file.name, file.mimeType, file.sizeBytes, file.modifiedAtMillis, bucket.coerceAtMost(FluidThumbnailPainter.MaxSizePx),
-      look, families)
+    return Key(file.uri.toString(), file.name, file.mimeType, file.sizeBytes, file.modifiedAtMillis, file.revision,
+      bucket.coerceAtMost(FluidThumbnailPainter.MaxSizePx), look, families)
   }
 
   private fun live(key: Key): ViewerPixels<FluidFileThumbnail>? {
@@ -387,7 +408,11 @@ object FluidFileThumbnails {
   }
 
   private suspend fun produce(memory: ViewerMemory, context: Context, file: FluidViewerFile, key: Key,
-    flight: Flight, timeoutMillis: Long, options: FluidViewerOptions) {
+    flight: Flight, timeoutMillis: Long, options: FluidViewerOptions, source: FluidThumbnailSource?) {
+    // F8.89 (E-60): la cache dell'app e la sua chiave, lette una volta per lavoro.
+    val cache = appCache
+    val stored = if (cache == null) null else FluidThumbnailKey.of(file, key.bucket, key.look, key.families)
+    var toStore: FluidThumbnailData? = null
     fun install(pixels: ViewerPixels<FluidFileThumbnail>, fallback: Boolean) = synchronized(lock) {
       if (inflight[key] !== flight || flight.timedOut && !fallback ||
         flight.optional && !memory.resources.prefetchAllowed.value ||
@@ -406,11 +431,24 @@ object FluidFileThumbnails {
           var attempted = false
           val published = decode(memory, key.bucket, flight.optional, { edge ->
             attempted = true
-            FluidViewerSource.of(context, file.uri, file.name, file.mimeType, file.sizeBytes, options.sourceMaxCopyBytes).use { source ->
-              withContext(key.look) { fluidThumbnailOf(context, source, edge, options, everything = true) }
+            toStore = null
+            ready(context, file, key, edge, cache, stored, source) ?: FluidViewerSource.of(context, file.uri, file.name,
+              file.mimeType, file.sizeBytes, options.sourceMaxCopyBytes).use { viewerSource ->
+              withContext(key.look) { fluidThumbnailOf(context, viewerSource, edge, options, everything = true) }
+            }?.also { made ->
+              // Si scrive solo la miniatura vera, alla misura chiesta (non una ridotta per la memoria stretta).
+              if (stored != null && !made.isPlaceholder && edge == key.bucket) toStore = encodeThumbnail(made)
             }
           }) { install(it, false) }
           if (!attempted) synchronized(lock) { flight.retry = true }
+          if (published == true && cache != null && stored != null) toStore?.let { data ->
+            toStore = null
+            scope.launch {
+              try { cache.write(stored, data) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                // La cache dell'app che non scrive: la tessera ha già la sua miniatura, al prossimo avvio si rifà.
+              }
+            }
+          }
           published
         }
       }
@@ -447,6 +485,31 @@ object FluidFileThumbnails {
         throw FluidViewerException(FluidViewerFailure.TooLarge,
           "Miniature: ${usage.usedBytes}/${usage.limitBytes} byte, ${usage.inFlightBytes} in decodifica")
       }
+  }
+
+  /**
+   * F8.89 (E-60): la miniatura già fatta, dalla cache dell'app e poi dalla sorgente, decodificata a [edge]. Null se
+   * nessuna delle due ce l'ha (o lancia, o dà byte che non sono un'immagine): allora la fa l'engine.
+   */
+  private suspend fun ready(context: Context, file: FluidViewerFile, key: Key, edge: Int, cache: FluidThumbnailCache?,
+    stored: FluidThumbnailKey?, source: FluidThumbnailSource?): FluidFileThumbnail? {
+    val fills = fillsByKind(file)
+    if (cache != null && stored != null) {
+      outside { cache.read(stored) }?.let { data -> decodeThumbnailData(data, edge, fills)?.let { return it } }
+    }
+    if (source != null) {
+      outside { withContext(key.look) { source.thumbnail(context, file, key.bucket) } }
+        ?.let { data -> decodeThumbnailData(data, edge, fills)?.let { return it } }
+    }
+    return null
+  }
+
+  private suspend fun outside(read: suspend () -> FluidThumbnailData?): FluidThumbnailData? = try {
+    read()
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    null
   }
 
   // Conserva un solo simbolo piccolo prima di avviare il nativo. Un calo di quota durante quel lavoro
@@ -494,6 +557,9 @@ object FluidFileThumbnails {
 /**
  * La miniatura di [file] in Compose: la cache alla prima composizione (la tessera che torna dal visore è già piena,
  * e l'apertura dalla miniatura parte dalla stessa immagine), poi [FluidFileThumbnails.load]. `null` finché non c'è.
+ *
+ * F8.89 (E-60): [source] è la sorgente che dà le miniature già fatte, di serie quella della composizione
+ * ([LocalFluidThumbnailSource]; senza, null: le fa l'engine come prima).
  */
 @Composable
 fun rememberFluidFileThumbnail(
@@ -501,6 +567,7 @@ fun rememberFluidFileThumbnail(
   sizePx: Int,
   look: FluidThumbnailLook = rememberFluidThumbnailLook(),
   timeoutMillis: Long = FluidFileThumbnails.DefaultTimeoutMillis,
+  source: FluidThumbnailSource? = LocalFluidThumbnailSource.current,
 ): FluidFileThumbnail? {
   val context = LocalContext.current
   val memory = remember(context) { ViewerMemory.get(context) }
@@ -510,7 +577,7 @@ fun rememberFluidFileThumbnail(
   LaunchedEffect(reader) {
     if (visible && file != null && state.value == null)
       state.value = try {
-        withContext(reader) { FluidFileThumbnails.load(context, file, sizePx, look, timeoutMillis) }
+        withContext(reader) { FluidFileThumbnails.load(context, file, sizePx, look, timeoutMillis, source = source) }
       } catch (_: FluidViewerException) { null }
   }
   return state.value

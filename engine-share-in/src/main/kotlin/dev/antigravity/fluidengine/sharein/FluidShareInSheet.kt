@@ -24,10 +24,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -64,7 +66,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +99,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
+import dev.antigravity.fluidengine.ui.fluid.FluidTextField
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
 import dev.antigravity.fluidengine.ui.fluid.GlassRole
@@ -97,15 +109,20 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlassPanel
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
+import dev.antigravity.fluidengine.ui.fluid.icons.Folder
 import dev.antigravity.fluidengine.ui.fluid.icons.Link
+import dev.antigravity.fluidengine.ui.fluid.icons.Refresh
 import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
+import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 
@@ -177,20 +194,64 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
   /** I file scartati, col motivo. */
   val rejected: List<FluidCopiedFile> get() = copies.filter { !it.ok }
 
-  /** Legge e copia. Chiamato una volta da [rememberFluidShareInState]. */
-  suspend fun receive(context: Context, intent: Intent?) = receive(context, intent, into = null)
+  /**
+   * F8.88 (E-55) · La cartella di questo arrivo, dove stanno le copie private: dentro `cacheDir/fluid-share-in` di serie,
+   * dentro il `copiesIn` dell'app se lo ha dato. Null finché non arrivano dei file.
+   */
+  var folder: File? by mutableStateOf(null)
+    internal set
 
-  /** [receive] nella cartella [into] (quella dell'arrivo prima della rotazione), o in una nuova. */
-  internal suspend fun receive(context: Context, intent: Intent?, into: File?) {
+  /** F8.88 (E-56) · Gli Uri il cui permesso non c'è più (visto da «Riprova»): non si riprovano, e il foglio lo dice. */
+  internal var gone: Set<android.net.Uri> by mutableStateOf(emptySet())
+
+  /**
+   * F8.88 (E-56) · I file che «Riprova» può ancora ricopiare: quelli scartati con «non si legge» il cui permesso non è
+   * risultato scaduto.
+   */
+  val retryable: List<FluidCopiedFile>
+    get() = copies.filter { it.problem == FluidShareInProblem.Unreadable && it.source.uri !in gone }
+
+  /** F8.88 (E-54) · La destinazione data dall'app con «Scegli…», se non è fra quelle della lista. */
+  internal var picked: FluidShareInDestination? by mutableStateOf(null)
+
+  /** F8.88 (E-54) · Il nome scritto nel campo (senza l'estensione); null finché non lo si tocca. */
+  internal var nameStem: String? by mutableStateOf(null)
+
+  /** F8.88 (E-54) · La copia del file solo arrivato, se ne è arrivato uno solo e bene: il suo nome si può cambiare. */
+  internal val single: FluidCopiedFile?
+    get() = (incoming as? FluidIncoming.Files)?.files?.takeIf { it.size == 1 }?.let { copies.singleOrNull()?.takeIf { it.ok } }
+
+  /** F8.88 (E-54) · Il nome che avrà il file solo: quello scritto (ripulito) con l'estensione di prima; null se è vuoto. */
+  internal fun singleName(): String? {
+    val copy = single ?: return null
+    val (stem, extension) = fluidSplitName(copy.file!!.name)
+    val written = nameStem?.let(::fluidCleanStem) ?: stem
+    // E-58 · Nei 255 byte di Android, con l'estensione intera.
+    return if (written.isEmpty()) null else fluidFitName(written + extension)
+  }
+
+  /**
+   * Legge e copia. Chiamato una volta da [rememberFluidShareInState]. F8.88 (E-57): chi ha condiviso si cerca in
+   * [context], se è l'attività che riceve ([fluidLaunchedFromUid]).
+   */
+  suspend fun receive(context: Context, intent: Intent?) = receive(context, intent, into = null, callerUid = fluidLaunchedFromUid(context))
+
+  /**
+   * [receive] nella cartella [into] (quella dell'arrivo prima della rotazione), o in una nuova. [callerUid] è l'UID di
+   * chi ha condiviso, letto dall'attività prima di passare al `Context` dell'applicazione (E-57).
+   */
+  internal suspend fun receive(context: Context, intent: Intent?, into: File?, callerUid: Int = FluidShareIn.UnknownCaller) {
     phase = FluidShareInPhase.Reading
-    val read = FluidShareIn.read(context, intent, policy)
+    val read = FluidShareIn.read(context, intent, policy, callerUid)
     incoming = read
     if (read is FluidIncoming.Files) {
       phase = FluidShareInPhase.Copying
       // R2 · Una copia che lancia lo stesso (un errore che la copia non conosce) non lascia il foglio fermo su «Copio…»:
       // gli arrivi diventano «non si legge» e il foglio lo dice.
       copies = try {
-        FluidShareIn.copy(context, read.files, policy, into = into ?: FluidShareInFiles.newSession(context)) { progress = it }
+        val session = into ?: FluidShareInFiles.newSession(context)
+        folder = session
+        FluidShareIn.copy(context, read.files, policy, into = session) { progress = it }
       } catch (c: CancellationException) {
         throw c
       } catch (_: Exception) {
@@ -199,6 +260,45 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
       progress = null
     }
     phase = if (content != null) FluidShareInPhase.Ready else FluidShareInPhase.Nothing
+  }
+
+  /**
+   * F8.88 (E-56) · «Riprova»: ricopia nella cartella dell'arrivo i file scartati con «non si legge» ([retryable]), finché
+   * il permesso dell'altra app vale (di solito: finché l'attività che ha ricevuto è aperta). Durante il tentativo la fase
+   * è [FluidShareInPhase.Copying], con l'avanzamento; dopo, i file arrivati sono in [copies] e in [content].
+   *
+   * Non lancia per un file che non si legge: l'esito lo dice per ciascuno ([FluidShareInRetryOutcome]). Un permesso che
+   * non c'è più ([FluidShareInRetryOutcome.PermissionGone]) toglie il file da [retryable] e il foglio scrive «permesso
+   * scaduto». Fuori dalle fasi `Ready` e `Nothing` (mentre legge, copia o salva) non fa niente e dà un esito vuoto.
+   */
+  suspend fun retry(context: Context): FluidShareInRetry {
+    val idle = FluidShareInRetry(copies, emptyList())
+    if (phase != FluidShareInPhase.Ready && phase != FluidShareInPhase.Nothing) return idle
+    val into = folder ?: return idle
+    if (retryable.isEmpty()) return idle
+    val before = copies
+    failed = false
+    phase = FluidShareInPhase.Copying
+    val skip = gone
+    val result = try {
+      // Il permesso già scaduto non si richiede: quei file restano come erano, fuori dai riprovati.
+      withContext(Dispatchers.IO) {
+        fluidRetryIncoming(FluidCopyIo.of(context, into), before, policy, into, { progress = it }, fluidUnsafeUri(context, policy),
+          skip = { it.uri in skip })
+      }
+    } catch (c: CancellationException) {
+      progress = null
+      phase = if (content != null) FluidShareInPhase.Ready else FluidShareInPhase.Nothing
+      throw c
+    } catch (_: Exception) {
+      FluidShareInRetry(before, before.filter { it.problem == FluidShareInProblem.Unreadable && it.source.uri !in gone }
+        .map { FluidShareInRetried(it, FluidShareInRetryOutcome.StillUnreadable) })
+    }
+    copies = result.copies
+    gone = gone + result.permissionGone.map { it.uri }
+    progress = null
+    phase = if (content != null) FluidShareInPhase.Ready else FluidShareInPhase.Nothing
+    return result
   }
 }
 
@@ -211,17 +311,35 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * durante «Salvo…» non li interrompono più. La copia non riparte, e il salvataggio dell'app (`onSave` del foglio) arriva
  * in fondo una volta sola; il foglio rifatto mostra «Salvo…», poi la spunta, e si chiude. Senza un `ViewModelStoreOwner`
  * (una prova, un'anteprima) il lavoro sta nella composizione, come prima.
+ *
+ * F8.88 (E-55) · [copiesIn] è la cartella dove nascono le cartelle d'arrivo con le copie private. Di serie (null) è
+ * `cacheDir/fluid-share-in`, come prima: Android la può svuotare quando la memoria è quasi piena, anche prima di
+ * «Salva». Un'app che vuole tenerle al sicuro (o tenerle per un tempo suo, come i 30 giorni dei file non salvati di
+ * Pampa Archive) passa una cartella sua, per esempio `File(filesDir, "arrivi")`. **Chi pulisce quella cartella lo decide
+ * l'app**: l'engine non la svuota mai da solo ([FluidShareInFiles.clean] con la cartella, quando l'app vuole).
  */
 @Composable
-fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy()): FluidShareInState {
+fun rememberFluidShareInState(
+  intent: Intent?,
+  policy: FluidShareInPolicy = FluidShareInPolicy(),
+  copiesIn: File? = null,
+): FluidShareInState {
   val context = LocalContext.current
-  val session = rememberSaveable(intent) { FluidShareInFiles.sessionPath(context.applicationContext) }
+  val session = rememberSaveable(intent, copiesIn?.path) {
+    if (copiesIn != null) FluidShareInFiles.sessionPath(copiesIn) else FluidShareInFiles.sessionPath(context.applicationContext)
+  }
   val owner = LocalViewModelStoreOwner.current
   val holder = if (owner != null) {
     viewModel(viewModelStoreOwner = owner, key = "fluid-share-in:$session") { FluidShareInSession() }
   } else {
     null
   }
+  // E-59 · La cartella dell'arrivo nella cache si toglie quando l'attività si chiude davvero senza salvare; quella
+  // scelta dall'app (E-55) no: la pulizia è sua.
+  holder?.folder = File(session)
+  holder?.cleanOnClose = copiesIn == null
+  // E-57 · Chi ha condiviso si legge qui, dall'attività: la lettura poi lavora col `Context` dell'applicazione.
+  val caller = remember(context) { fluidLaunchedFromUid(context) }
   val state = remember(holder, intent, policy) {
     holder?.state?.takeIf { it.policy == policy } ?: FluidShareInState(policy).also { fresh ->
       if (holder != null) {
@@ -235,9 +353,9 @@ fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = Flui
     state.started = true
     val work = state.work
     if (work == null) {
-      state.receive(context.applicationContext, intent, File(session))
+      state.receive(context.applicationContext, intent, File(session), caller)
     } else {
-      work.launch { state.receive(context.applicationContext, intent, File(session)) }
+      work.launch { state.receive(context.applicationContext, intent, File(session), caller) }
     }
   }
   return state
@@ -251,6 +369,30 @@ fun rememberFluidShareInState(intent: Intent?, policy: FluidShareInPolicy = Flui
  */
 internal class FluidShareInSession : ViewModel() {
   var state: FluidShareInState? = null
+
+  /** F8.88 (E-59) · La cartella dell'arrivo, e se toglierla quando la sessione finisce senza salvare (solo nella cache). */
+  var folder: File? = null
+  var cleanOnClose: Boolean = false
+
+  /**
+   * F8.88 (E-59) · Android cancella la sessione solo quando l'attività si chiude davvero (`isFinishing`), mai per una
+   * rotazione o un cambio di tema: allora, se l'arrivo non è stato salvato, le copie nella cache non servono più. Si
+   * tolgono fuori dal thread principale, dopo che la copia cancellata si è fermata. Prima restavano fino a 24 ore.
+   */
+  override fun onCleared() {
+    val folder = folder ?: return
+    if (!cleanOnClose || state?.phase == FluidShareInPhase.Saved) return
+    val work = state?.work?.coroutineContext?.get(kotlinx.coroutines.Job)
+    fluidForgetSession(folder, work)
+  }
+}
+
+/** F8.88 (E-59) · Toglie la cartella d'arrivo [folder], fuori dal thread principale, quando [work] (la copia cancellata) è finito. */
+internal fun fluidForgetSession(folder: File, work: kotlinx.coroutines.Job?) {
+  CoroutineScope(Dispatchers.IO + kotlinx.coroutines.NonCancellable).launch {
+    work?.join()
+    folder.deleteRecursively()
+  }
 }
 
 /**
@@ -277,6 +419,16 @@ data class FluidShareInLabels(
   val notAShare: String = "non è una condivisione",
   val empty: String = "vuoto",
   val failed: String = "Non si è salvato",
+  /** F8.88 (E-54) · Il titolo del campo del nome, per un file solo. */
+  val name: String = "Nome",
+  /** F8.88 (E-54) · La riga che apre la scelta della cartella dell'app. */
+  val choose: String = "Scegli…",
+  /** F8.88 (E-56) · Il tasto che ricopia i file che non si leggevano. */
+  val retry: String = "Riprova",
+  /** F8.88 (E-56) · Il motivo di un file il cui permesso non c'è più (visto da «Riprova»). */
+  val permissionGone: String = "permesso scaduto, condividilo di nuovo",
+  /** F8.88 (E-59) · Il motivo di un file fermato perché lo spazio del telefono era finito. */
+  val noSpace: String = "spazio finito",
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidShareInLabels() }, { english() })
@@ -305,6 +457,11 @@ data class FluidShareInLabels(
       notAShare = "not a share",
       empty = "empty",
       failed = "Couldn't save",
+      name = "Name",
+      choose = "Choose…",
+      retry = "Try again",
+      permissionGone = "permission expired, share it again",
+      noSpace = "out of space",
     )
   }
 }
@@ -317,6 +474,15 @@ object FluidShareInTags {
   const val Cancel = "fluid-share-in:annulla"
   const val Preview = "fluid-share-in:anteprima"
   const val Status = "fluid-share-in:stato"
+
+  /** F8.88 · Il campo del nome di un file solo. */
+  const val Name = "fluid-share-in:nome"
+
+  /** F8.88 · La riga «Scegli…». */
+  const val Choose = "fluid-share-in:scegli"
+
+  /** F8.88 · Il tasto «Riprova». */
+  const val Retry = "fluid-share-in:riprova"
   fun destination(id: String): String = "fluid-share-in:dove:$id"
 }
 
@@ -335,6 +501,16 @@ object FluidShareInTags {
  * sopravvive a una ricreazione dell'attività: puo' finire dopo che l'attività che l'ha chiamato è stata rifatta, quindi
  * [onSave] lavora coi dati e col `Context` dell'applicazione, non con le viste dell'attività; la spunta e [onClose] li fa
  * il foglio nuovo.
+ *
+ * F8.88 (Pampa Archive E-54, E-56). Tre aggiunte, spente di serie (il foglio di prima, nodo per nodo):
+ * - [editableName] · quando arriva **un file solo**, sotto l'anteprima c'è il campo «Nome» con l'estensione protetta
+ *   (si vede in grigio dopo il nome e il cursore non ci entra). «Salva» rinomina la copia privata prima di [onSave]:
+ *   l'app riceve in `content.files` il file col nome nuovo. Un nome vuoto spegne «Salva».
+ * - [onChooseDestination] · in fondo alle destinazioni la riga «Scegli…»: il foglio chiama la scelta della cartella
+ *   dell'app **prima** di «Salva», e la cartella che l'app restituisce compare fra le destinazioni, scelta. Null vuol
+ *   dire «annullato» e non cambia niente. Con [destinations] vuota «Salva» resta spento finché non si sceglie.
+ * - [showRetry] · sotto la riga di stato il tasto «Riprova» quando ci sono file scartati con «non si legge»
+ *   ([FluidShareInState.retry]); un permesso scaduto lo dice la riga di stato.
  */
 @Composable
 fun FluidShareInSheet(
@@ -345,6 +521,9 @@ fun FluidShareInSheet(
   title: String,
   initialDestination: String? = null,
   labels: FluidShareInLabels = FluidShareInLabels.of(fluidLanguage()),
+  editableName: Boolean = false,
+  onChooseDestination: (suspend () -> FluidShareInDestination?)? = null,
+  showRetry: Boolean = false,
 ) {
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
   val haptics = rememberFluidHaptics()
@@ -359,7 +538,14 @@ fun FluidShareInSheet(
   var chosenId by rememberSaveable(destinations.map { it.id }, initialDestination) {
     mutableStateOf((destinations.firstOrNull { it.id == initialDestination } ?: destinations.firstOrNull())?.id)
   }
-  val chosen = destinations.firstOrNull { it.id == chosenId } ?: destinations.firstOrNull()
+  // F8.88 (E-54) · La cartella data da «Scegli…» sta nello stato dell'arrivo (resta dopo una ricreazione, come la copia)
+  // e si mette in fondo alla lista, se l'app non l'ha già fra le sue.
+  val picked = state.picked?.takeIf { p -> onChooseDestination != null && destinations.none { it.id == p.id } }
+  val shown = if (picked != null) destinations + picked else destinations
+  val chosen = shown.firstOrNull { it.id == chosenId } ?: shown.firstOrNull()
+  val renaming = editableName && state.single != null
+  val nameOk = !renaming || state.singleName() != null
+  var choosing by remember { mutableStateOf(false) }
   val blur = remember(context) { FluidShareInWindow.blurAvailable(context) }
 
   LaunchedEffect(Unit) { if (!reduced) appear.animateTo(1f, FluidMotion.PopoverOpenY) }
@@ -384,7 +570,9 @@ fun FluidShareInSheet(
   fun save() {
     val target = chosen ?: return
     val content = state.content ?: return
-    if (state.phase != FluidShareInPhase.Ready) return
+    if (state.phase != FluidShareInPhase.Ready || !nameOk) return
+    // F8.88 (E-54) · Il nome nuovo del file solo, se è cambiato: la copia si rinomina prima del salvataggio dell'app.
+    val rename = if (renaming) state.single?.let { copy -> state.singleName()?.takeIf { it != copy.file!!.name }?.let { copy to it } } else null
     state.phase = FluidShareInPhase.Saving
     state.failed = false
     // R5 (Sol W4 3): il salvataggio dell'app sta nella sessione dell'arrivo, non nello scope della composizione: una
@@ -392,7 +580,14 @@ fun FluidShareInSheet(
     // seconda volta. La spunta, l'aptica e la chiusura le fa la composizione che c'è quando finisce (qui sotto).
     (state.work ?: scope).launch {
       try {
-        onSave(target, content)
+        val saving = if (rename == null) content else {
+          val (copy, name) = rename
+          val moved = withContext(Dispatchers.IO) { fluidRenameCopy(copy.file!!, name) }
+          state.copies = state.copies.map { if (it === copy) FluidCopiedFile(it.source, moved, null) else it }
+          state.nameStem = null
+          state.content ?: content
+        }
+        onSave(target, saving)
         state.phase = FluidShareInPhase.Saved
       } catch (c: CancellationException) {
         throw c
@@ -402,6 +597,33 @@ fun FluidShareInSheet(
         state.failures++
       }
     }
+  }
+
+  // F8.88 (E-54) · «Scegli…»: la scelta della cartella dell'app, prima di «Salva». Una sola alla volta; mentre l'app
+  // salva, o dopo, niente. Un errore della scelta dell'app vale «annullato».
+  fun choose() {
+    val pick = onChooseDestination ?: return
+    if (choosing || state.phase == FluidShareInPhase.Saving || state.phase == FluidShareInPhase.Saved) return
+    choosing = true
+    scope.launch {
+      try {
+        pick()?.let { destination ->
+          state.picked = destination
+          chosenId = destination.id
+        }
+      } catch (c: CancellationException) {
+        throw c
+      } catch (_: Exception) {
+      } finally {
+        choosing = false
+      }
+    }
+  }
+
+  // F8.88 (E-56) · «Riprova» lavora dove lavorano la copia e il salvataggio: una ricreazione non lo interrompe.
+  fun retry() {
+    val app = context.applicationContext
+    (state.work ?: scope).launch { state.retry(app) }
   }
 
   val saved = state.phase == FluidShareInPhase.Saved
@@ -462,7 +684,8 @@ fun FluidShareInSheet(
             if (far || fling) dismiss() else drag.animateTo(0f, FluidMotion.SheetSettle)
           },
         )
-        .windowInsetsPadding(WindowInsets.navigationBars)
+        // F8.88 · Con la tastiera aperta (il campo del nome) il contenuto sale sopra di lei; senza, i margini di prima.
+        .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         .padding(bottom = FluidShareInOverhang),
     ) {
       // La maniglia: 36 × 5 dp, come i fogli dell'engine.
@@ -487,7 +710,7 @@ fun FluidShareInSheet(
           { save() },
           style = FluidButtonStyle.Filled,
           size = FluidButtonSize.Small,
-          enabled = state.phase == FluidShareInPhase.Ready && chosen != null,
+          enabled = state.phase == FluidShareInPhase.Ready && chosen != null && nameOk,
           loading = state.phase == FluidShareInPhase.Saving,
           modifier = Modifier.testTag(FluidShareInTags.Save),
         )
@@ -498,6 +721,10 @@ fun FluidShareInSheet(
       ) {
         Spacer(Modifier.height(4.dp))
         IncomingPreview(state, labels)
+        if (renaming) {
+          val copy = state.single
+          if (copy != null) SingleNameField(state, copy, labels)
+        }
         // Lo stato lo cambia l'app (la copia che avanza, il salvataggio): entra sfocato e lo legge TalkBack.
         FluidGlassContentTransition(
           targetState = statusText(state, labels, state.failed),
@@ -511,10 +738,15 @@ fun FluidShareInSheet(
         if (state.phase == FluidShareInPhase.Copying) {
           FluidProgressBar(progress = { progress?.fraction ?: 0f }, modifier = Modifier.fillMaxWidth())
         }
-        if (destinations.isNotEmpty() && state.phase != FluidShareInPhase.Nothing) {
+        val idle = state.phase == FluidShareInPhase.Ready || state.phase == FluidShareInPhase.Nothing
+        if (showRetry && idle && state.retryable.isNotEmpty()) {
+          FluidButton(labels.retry, { retry() }, style = FluidButtonStyle.Tinted, size = FluidButtonSize.Small,
+            leading = { FluidIcon(FluidIcons.Refresh, contentDescription = null) }, modifier = Modifier.testTag(FluidShareInTags.Retry))
+        }
+        if ((shown.isNotEmpty() || onChooseDestination != null) && state.phase != FluidShareInPhase.Nothing) {
           Text(labels.destination, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
           FluidListGroup {
-            destinations.forEachIndexed { index, destination ->
+            shown.forEachIndexed { index, destination ->
               if (index > 0) FluidListDivider()
               FluidChoiceRow(
                 title = destination.title,
@@ -523,6 +755,16 @@ fun FluidShareInSheet(
                 onSelect = { chosenId = destination.id },
                 modifier = Modifier.testTag(FluidShareInTags.destination(destination.id)),
                 leading = destination.icon?.let { icon -> @Composable { FluidIcon(icon, contentDescription = null) } },
+              )
+            }
+            if (onChooseDestination != null) {
+              if (shown.isNotEmpty()) FluidListDivider()
+              FluidListRow(
+                title = labels.choose,
+                subtitle = "",
+                leading = { FluidIcon(FluidIcons.Folder, contentDescription = null) },
+                onClick = { choose() },
+                modifier = Modifier.testTag(FluidShareInTags.Choose),
               )
             }
           }
@@ -537,7 +779,7 @@ fun FluidShareInSheet(
 internal fun statusText(state: FluidShareInState, labels: FluidShareInLabels, failed: Boolean): String {
   if (failed) return labels.failed
   val rejected = state.rejected.takeIf { it.isNotEmpty() }?.joinToString(", ") { copy ->
-    "${copy.source.name ?: "?"} (${problemText(copy.problem, labels)})"
+    "${copy.source.name ?: "?"} (${copyProblemText(state, copy, labels)})"
   }
   val base = when (state.phase) {
     FluidShareInPhase.Reading -> labels.reading
@@ -550,6 +792,10 @@ internal fun statusText(state: FluidShareInState, labels: FluidShareInLabels, fa
   return listOfNotNull(base.takeIf { it.isNotEmpty() }, rejected?.let { labels.rejected.format(it) }).joinToString("\n")
 }
 
+/** F8.88 (E-56) · Il motivo di una copia: «permesso scaduto» se «Riprova» ha visto che il permesso non c'è più. */
+internal fun copyProblemText(state: FluidShareInState, copy: FluidCopiedFile, labels: FluidShareInLabels): String =
+  if (copy.source.uri in state.gone) labels.permissionGone else problemText(copy.problem, labels)
+
 internal fun problemText(problem: FluidShareInProblem?, labels: FluidShareInLabels): String = when (problem) {
   FluidShareInProblem.TooLarge -> labels.tooLarge
   FluidShareInProblem.TooMany -> labels.tooMany
@@ -558,6 +804,7 @@ internal fun problemText(problem: FluidShareInProblem?, labels: FluidShareInLabe
   FluidShareInProblem.UnsafeUri -> labels.unsafe
   FluidShareInProblem.NotAShare -> labels.notAShare
   FluidShareInProblem.Empty -> labels.empty
+  FluidShareInProblem.NoSpace -> labels.noSpace
   null -> ""
 }
 
@@ -603,7 +850,7 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
           )
           if (copy?.ok == false) {
             Text(
-              problemText(copy.problem, labels),
+              copyProblemText(state, copy, labels),
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.error,
               modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
@@ -614,6 +861,48 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
     }
     else -> Unit
   }
+}
+
+/**
+ * F8.88 (E-54) · Il nome del file solo, con l'estensione protetta: si scrive il nome, l'estensione si vede dopo in grigio
+ * e il cursore non ci entra. Il testo sta nello stato dell'arrivo (resta dopo una ricreazione, come la copia).
+ */
+@Composable
+private fun SingleNameField(state: FluidShareInState, copy: FluidCopiedFile, labels: FluidShareInLabels) {
+  val (stem, extension) = remember(copy.file) { fluidSplitName(copy.file!!.name) }
+  val tint = MaterialTheme.colorScheme.onSurfaceVariant
+  val suffix = remember(extension, tint) { FluidShareInExtensionSuffix(extension, tint) }
+  Text(labels.name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+  FluidTextField(
+    value = state.nameStem ?: stem,
+    onValueChange = { state.nameStem = it },
+    modifier = Modifier.testTag(FluidShareInTags.Name),
+    enabled = state.phase == FluidShareInPhase.Ready,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+    visualTransformation = suffix,
+  )
+}
+
+/**
+ * F8.88 (E-54) · L'estensione dopo il nome, in grigio, fuori dal testo che si scrive: le posizioni del nome restano
+ * quelle, e una posizione nell'estensione torna in fondo al nome.
+ */
+internal class FluidShareInExtensionSuffix(private val extension: String, private val color: Color) : VisualTransformation {
+  override fun filter(text: AnnotatedString): TransformedText {
+    if (extension.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+    val length = text.length
+    val out = buildAnnotatedString {
+      append(text)
+      withStyle(SpanStyle(color = color)) { append(extension) }
+    }
+    return TransformedText(out, object : OffsetMapping {
+      override fun originalToTransformed(offset: Int): Int = offset
+      override fun transformedToOriginal(offset: Int): Int = offset.coerceIn(0, length)
+    })
+  }
+
+  override fun equals(other: Any?): Boolean = other is FluidShareInExtensionSuffix && other.extension == extension && other.color == color
+  override fun hashCode(): Int = extension.hashCode() * 31 + color.hashCode()
 }
 
 private fun hostOf(url: String): String = runCatching { android.net.Uri.parse(url).host }.getOrNull()?.removePrefix("www.") ?: url

@@ -37,7 +37,13 @@ import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
-/** Un file da mostrare: dove sta e cosa ne sa l'app. [sizeBytes] `null` è ignoto, zero è vuoto. */
+/**
+ * Un file da mostrare: dove sta e cosa ne sa l'app. [sizeBytes] `null` è ignoto, zero è vuoto.
+ *
+ * F8.89 (E-60) · [revision] è la revisione del file per l'app (un'impronta, l'ETag del server, un numero che cresce a ogni
+ * modifica): entra nella chiave delle miniature, anche nella cache su disco dell'app ([FluidThumbnailKey]). Null: valgono
+ * la dimensione e la data di modifica, come prima.
+ */
 @Immutable
 data class FluidViewerFile(
   val uri: Uri,
@@ -45,6 +51,7 @@ data class FluidViewerFile(
   val mimeType: String? = null,
   val sizeBytes: Long? = null,
   val modifiedAtMillis: Long? = null,
+  val revision: String? = null,
 ) {
   /** Le informazioni per lo sconosciuto e per il pannello: nome, MIME, dimensione e il tipo di `FluidFileKind`. */
   val info: FluidFileInfo get() = FluidFileInfo(name, mimeType, sizeBytes, modifiedAtMillis = modifiedAtMillis)
@@ -67,6 +74,19 @@ data class FluidViewerOptions(
    * famiglia o un preset chiede `FluidViewerSource.seekable`.
    */
   val sourceMaxCopyBytes: Long = FluidViewerSource.DefaultMaxCopyBytes,
+  /**
+   * F8.89 (E-61 di Pampa Archive) · Il file sta su una sorgente lenta (il NAS) e la sua famiglia lo legge da una copia
+   * privata: il visore lo **scarica prima**, mostrando quanto pesa, l'avanzamento e «Annulla» ([FluidViewerCopy]), con
+   * [sourceMaxCopyBytes] come tetto; poi la famiglia lo legge in locale. Vale per un `content://` (un file dell'app è già
+   * qui). Di serie falso: il visore apre il file com'è, come prima. Ha senso per file per file, con
+   * `rememberFluidViewerFiles(optionsFor = …)`: per un video, un audio o un PDF che si leggono a pezzi no.
+   */
+  val copyBeforeOpen: Boolean = false,
+  /**
+   * F8.89 (E-61) · Il file si guarda e basta: il menu del file del visore non ha «Rinomina», «Sposta» ed «Elimina»
+   * (anche se l'app li dà in `FluidViewerFileCommands`). Condividi, Apri con…, Copia e Duplica restano. Di serie falso.
+   */
+  val readOnly: Boolean = false,
 )
 
 /**
@@ -134,6 +154,11 @@ suspend fun FluidViewerFile.open(
   media: ((FluidViewerType) -> FluidViewerContent?)? = null,
 ): FluidViewerDocument {
   val app = context.applicationContext
+  // F8.89 (E-61): con FluidViewerOptions.copyBeforeOpen prima la copia privata (qui senza pagina: la mostra il visore).
+  if (fluidCopiesBeforeOpen(this, options)) {
+    val copy = FluidViewerCopy(this, options.sourceMaxCopyBytes).apply { start() }
+    return fluidOpenAfterCopy(app, this, copy, options, openWith, share, media, documentOwnsCopy = true)
+  }
   ViewerMemory.get(app)
   val families = FluidViewerRegistry.families
   if (families.isNotEmpty() || type.executable) {
@@ -334,6 +359,8 @@ class FluidViewerFiles internal constructor(
   internal var files: List<FluidViewerFile> by mutableStateOf(emptyList())
   internal var shown by mutableStateOf(true)
   internal var options: FluidViewerOptions = FluidViewerOptions()
+  /** F8.89 (E-61): le opzioni di un file, se l'app le dà; null vale [options]. */
+  internal var optionsFor: ((FluidViewerFile) -> FluidViewerOptions?)? = null
   internal var window: Int = 1
   internal var openWith: ((FluidViewerFile) -> Unit)? = null
   internal var share: ((FluidViewerFile) -> Unit)? = null
@@ -356,9 +383,23 @@ class FluidViewerFiles internal constructor(
   // ricomporrebbe chi legge. Chi legge si iscrive a [version], che cresce quando un file finisce di aprirsi.
   private val entries = HashMap<Int, Entry>()
   private var version by mutableIntStateOf(0)
+  /** F8.89 (E-61): le copie private dei file lenti, finché la loro pagina è nella finestra (anche dopo un trim). */
+  private val copies = HashMap<FluidViewerFile, FluidViewerCopy>()
 
   /** Quanti file. */
   val count: Int get() = files.size
+
+  /** F8.89 (E-61): le opzioni con cui si apre [file]: quelle sue (`optionsFor`), o quelle di tutto il visore. */
+  fun optionsOf(file: FluidViewerFile): FluidViewerOptions = optionsFor?.invoke(file) ?: options
+
+  /**
+   * F8.89 (E-61): la copia privata della pagina [index] mentre si scarica (o è stata annullata), per un file aperto con
+   * [FluidViewerOptions.copyBeforeOpen]; null per gli altri e quando la pagina non c'è.
+   */
+  fun copy(index: Int): FluidViewerCopy? {
+    version
+    return (entries[index]?.takeIf { it.file == files.getOrNull(index) }?.pending as? PendingCopy)?.copy
+  }
 
   /** Il file aperto alla pagina [index], `null` finché si apre. */
   fun document(index: Int): FluidViewerDocument? {
@@ -374,7 +415,9 @@ class FluidViewerFiles internal constructor(
     if (!shown) return entry?.document?.content ?: entry?.waiting ?: pendingContent(file).content
     if (entry != null && entry.file == file) return entry.document?.content ?: entry.waiting
     entry?.let { release(index, it) }
-    val created = Entry(file, pendingContent(file))
+    val options = optionsOf(file)
+    val created = Entry(file, if (fluidCopiesBeforeOpen(file, options))
+      PendingCopy(copies.getOrPut(file) { FluidViewerCopy(file, options.sourceMaxCopyBytes) }) else pendingContent(file))
     // Le pagine e il testo restano lo stesso oggetto quando arrivano: le estensioni li decorano subito, una volta.
     if (created.pending.keepsContent) created.waiting = decorated(file, created.pending.content)
     entries[index] = created
@@ -382,13 +425,13 @@ class FluidViewerFiles internal constructor(
     val share = share
     val media = media
     created.job = scope.launch {
-      val document = file.open(
-        context,
-        options,
-        openWith = openWith?.let { callback -> { callback(file) } },
-        share = share?.let { callback -> { callback(file) } },
-        media = media?.let { callback -> { type: FluidViewerType -> callback(file, type) } },
-      )
+      val fileOpenWith = openWith?.let { callback -> { callback(file) } }
+      val fileShare = share?.let { callback -> { callback(file) } }
+      val fileMedia = media?.let { callback -> { type: FluidViewerType -> callback(file, type) } }
+      val pending = created.pending
+      val document = if (pending is PendingCopy) {
+        fluidOpenAfterCopy(context, file, pending.copy, options, fileOpenWith, fileShare, fileMedia, documentOwnsCopy = false)
+      } else file.open(context, options, openWith = fileOpenWith, share = fileShare, media = fileMedia)
       if (entries[index] !== created || files.getOrNull(index) != file || !shown) {
         document.close()
         return@launch
@@ -413,12 +456,18 @@ class FluidViewerFiles internal constructor(
     for (key in entries.keys.toList()) {
       if (key < around - window || key > around + window || key >= files.size) entries[key]?.let { release(key, it) }
     }
+    if (copies.isNotEmpty()) {
+      val near = (around - window..around + window).mapNotNull { files.getOrNull(it) }.toSet()
+      for (file in copies.keys.toList()) if (file !in near) copies.remove(file)?.dispose()
+    }
   }
 
-  private fun release(index: Int, entry: Entry) {
+  private fun release(index: Int, entry: Entry, keepCopy: Boolean = false) {
     entry.job?.cancel()
     entry.document?.close()
     if (entries[index] === entry) entries.remove(index)
+    // F8.89: la copia del file lento si cancella quando la pagina esce; dopo un trim resta, per non riscaricarla.
+    if (!keepCopy && entry.pending is PendingCopy && entries.values.none { it.file == entry.file }) copies.remove(entry.file)?.dispose()
   }
 
   internal fun trim() {
@@ -427,13 +476,15 @@ class FluidViewerFiles internal constructor(
       // «pdf» (engine-viewer-pdf), che usa la stessa coda e chiude il documento nel processo isolato da sé: chiuderlo qui
       // farebbe ripartire il processo a ogni ritorno e chiederebbe di nuovo la password di un PDF cifrato.
       val keeps = entry.pending is PendingPages && entry.pending.keeps() || entry.document?.type?.family == "pdf"
-      if (!(entry.document != null && keeps)) release(key, entry)
+      if (!(entry.document != null && keeps)) release(key, entry, keepCopy = true)
     }
     version++
   }
 
   internal fun closeAll() {
     for ((key, entry) in entries.toList()) release(key, entry)
+    copies.values.forEach { it.dispose() }
+    copies.clear()
   }
 
   private fun pendingContent(file: FluidViewerFile): Pending {
@@ -462,6 +513,11 @@ class FluidViewerFiles internal constructor(
 
   private object PendingFamily : Pending {
     override val content: FluidViewerContent = FluidViewerContent.Custom {}
+  }
+
+  /** F8.89 (E-61): il file che si scarica prima di aprirlo: la pagina col peso, la barra e «Annulla». */
+  private class PendingCopy(val copy: FluidViewerCopy) : Pending {
+    override val content: FluidViewerContent = fluidCopyContent(copy)
   }
 
   /** Il testo che arriva: [FluidTextSource.readLines] aspetta il documento, [lineCount] è noto quando arriva. */
@@ -512,6 +568,16 @@ class FluidViewerFiles internal constructor(
  * esce. [media] dà il contenuto di un video o di un audio col player dell'app (per esempio
  * `{ _, type -> fluidMedia3Content(session, video = type.preset == FluidViewerPreset.Video) }`); senza, i video vanno
  * allo sconosciuto. [openWith] e [share] diventano «Apri con…» e «Condividi» dello sconosciuto.
+ *
+ * F8.89 (E-61) · [optionsFor] dà le opzioni **di un file** (il tetto della copia privata, la copia prima di aprire per un
+ * file del NAS, «solo lettura»); null per un file vale [options], quelle di tutto il visore. Di serie null: come prima.
+ *
+ * ```kotlin
+ * val opened = rememberFluidViewerFiles(list, optionsFor = { file ->
+ *   if (archivio.èDelNas(file.uri) && archivio.leggeDaUnaCopia(file)) FluidViewerOptions(sourceMaxCopyBytes = 200_000_000,
+ *     copyBeforeOpen = true) else null
+ * })
+ * ```
  */
 @Composable
 fun rememberFluidViewerFiles(
@@ -521,6 +587,7 @@ fun rememberFluidViewerFiles(
   openWith: ((FluidViewerFile) -> Unit)? = null,
   share: ((FluidViewerFile) -> Unit)? = null,
   media: ((FluidViewerFile, FluidViewerType) -> FluidViewerContent?)? = null,
+  optionsFor: ((FluidViewerFile) -> FluidViewerOptions?)? = null,
 ): FluidViewerFiles {
   val context = LocalContext.current.applicationContext
   val scope = rememberCoroutineScope()
@@ -528,8 +595,10 @@ fun rememberFluidViewerFiles(
   val currentOpenWith by rememberUpdatedState(openWith)
   val currentShare by rememberUpdatedState(share)
   val currentMedia by rememberUpdatedState(media)
+  val currentOptionsFor by rememberUpdatedState(optionsFor)
   state.files = files
   state.options = options
+  state.optionsFor = optionsFor?.let { { file: FluidViewerFile -> currentOptionsFor?.invoke(file) } }
   state.window = window.coerceAtLeast(0)
   state.openWith = openWith?.let { { file: FluidViewerFile -> currentOpenWith?.invoke(file) } }
   state.share = share?.let { { file: FluidViewerFile -> currentShare?.invoke(file) } }

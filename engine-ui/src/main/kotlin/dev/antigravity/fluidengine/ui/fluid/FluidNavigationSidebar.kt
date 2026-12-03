@@ -3,6 +3,8 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -363,6 +365,10 @@ internal fun AdaptiveSectionsSidebar(
         .glassSurfaceInked(ink = ink, state = backdrop, tint = GlassDefaults.floatingTint(), shape = shape, role = GlassRole.Floating)
         // Il ritaglio sulla GPU: taglia anche i tocchi, così una riga misurata larga non si tocca fuori dal vetro.
         .fluidClip(shape)
+        // F8.87b: il vetro trattiene i suoi tocchi. Sul vetro vuoto (accanto al ☰, fra «Scrivi» e le zone, sotto il bordo)
+        // il tocco non trovava nessuno e arrivava al velo sotto, che richiudeva la barra aperta a mano. Le righe e lo
+        // scorrimento li ricevono come prima: qui non si consuma niente.
+        .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false) } }
         .sidebarContentLight({ ink.state }) { motion.reveal() },
     ) {
       Box(Modifier.size(1.dp).focusRequester(focusTarget).focusable())

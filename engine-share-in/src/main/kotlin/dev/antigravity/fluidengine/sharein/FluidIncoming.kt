@@ -7,6 +7,7 @@ package dev.antigravity.fluidengine.sharein
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -15,10 +16,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-/** Un file arrivato, prima della copia: l'Uri dell'altra app, il tipo, il nome e il peso se l'app li dice. */
+/**
+ * Un file arrivato, prima della copia: l'Uri dell'altra app, il tipo, il nome e il peso se l'app li dice.
+ *
+ * F8.88 (E-57) · [notGranted] vero se chi ha condiviso non ha dato il permesso di leggerlo (o non si è potuto
+ * verificare): l'Uri resta nella lista per dire che non è arrivato, ma non si interroga e non si apre mai.
+ */
 @Immutable
-class FluidIncomingFile(val uri: Uri, val mimeType: String?, val name: String?, val sizeBytes: Long?) {
-  override fun toString(): String = "FluidIncomingFile($name, $mimeType, $sizeBytes B)"
+class FluidIncomingFile internal constructor(
+  val uri: Uri,
+  val mimeType: String?,
+  val name: String?,
+  val sizeBytes: Long?,
+  val notGranted: Boolean,
+) {
+  constructor(uri: Uri, mimeType: String?, name: String?, sizeBytes: Long?) : this(uri, mimeType, name, sizeBytes, notGranted = false)
+
+  override fun toString(): String = "FluidIncomingFile($name, $mimeType, $sizeBytes B${if (notGranted) ", senza permesso" else ""})"
 }
 
 /** Perche' qualcosa non e' arrivato o non si tiene. */
@@ -41,8 +55,14 @@ enum class FluidShareInProblem {
   /** Il file non si legge: il permesso manca o e' scaduto, o l'altra app non risponde. */
   Unreadable,
 
-  /** Un `file://` o un Uri dell'app stessa: mai letti, sono la strada per farle leggere i suoi file. */
+  /**
+   * Un `file://`, un Uri dell'app stessa, o (F8.88, E-57) un Uri che chi ha condiviso non poteva farci leggere: mai letti,
+   * sono la strada per far leggere all'app file che non deve dare.
+   */
   UnsafeUri,
+
+  /** F8.88 (E-59) · Lo spazio libero del telefono è finito (o stava per finire) durante la copia: il file a metà si toglie. */
+  NoSpace,
 }
 
 /**
@@ -76,17 +96,42 @@ object FluidShareIn {
   /** Le azioni che l'engine sa leggere. */
   val Actions: Set<String> = setOf(Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_PROCESS_TEXT, Intent.ACTION_VIEW)
 
+  /** F8.88 (E-57) · «Non si sa chi ha mandato l'intent»: `Process.INVALID_UID`. */
+  const val UnknownCaller: Int = -1
+
   /**
    * Legge [intent]. Chiede al `ContentResolver` dell'altra app il tipo, il nome e il peso di ogni file: va su
    * `Dispatchers.IO`. Dalla [policy] prende solo le autorita' fidate dell'app stessa; i limiti li applica [copy].
+   *
+   * F8.88 (E-57) · **Il deputato confuso.** Un'app che non può leggere un file non deve poterlo far leggere a questa app
+   * (che magari può leggere tutto) passandole l'Uri. Prima di chiedere o aprire un Uri si verifica che **chi ha
+   * condiviso** lo possa leggere:
+   * - se si sa chi è ([callerUid], di serie `Activity.getLaunchedFromUid()` quando [context] è l'attività che riceve, da
+   *   Android 14, e solo se l'altra app condivide la sua identità), con `checkUriPermission` sul suo UID;
+   * - altrimenti (prima di Android 14, o un UID non condiviso) si legge solo una **concessione esplicita**: l'Uri sta nel
+   *   `ClipData` (o è il dato di un «apri con») e l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Android controlla
+   *   allora, quando l'altra app lancia l'intent, che lei possa davvero dare quel permesso. È la forma di ogni
+   *   condivisione vera: `startActivity` mette da solo `EXTRA_STREAM` nel `ClipData` con la concessione.
+   *
+   * Un Uri che non passa resta nella lista con [FluidIncomingFile.notGranted] e la copia lo scarta come
+   * [FluidShareInProblem.UnsafeUri]; se nessuno passa, [FluidIncoming.Unsupported] con `UnsafeUri`.
    */
-  suspend fun read(context: Context, intent: Intent?, policy: FluidShareInPolicy = FluidShareInPolicy()): FluidIncoming = withContext(Dispatchers.IO) {
+  suspend fun read(
+    context: Context,
+    intent: Intent?,
+    policy: FluidShareInPolicy = FluidShareInPolicy(),
+    callerUid: Int = fluidLaunchedFromUid(context),
+  ): FluidIncoming = withContext(Dispatchers.IO) {
     val unsafe = fluidUnsafeUri(context, policy)
-    val shape = fluidIncomingShape(intent, context.packageName, policy.trustedAuthorities, unsafe)
+    val granted = fluidCallerGrant(intent, callerUid) { uri, uid ->
+      context.checkUriPermission(uri, -1, uid, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val shape = fluidIncomingShape(intent, context.packageName, policy.trustedAuthorities, unsafe, granted)
     if (shape !is FluidIncoming.Files) return@withContext shape
     val resolver = context.contentResolver
-    // Un Uri insicuro fra quelli buoni resta nella lista per dire che non e' arrivato, ma non si chiede niente a nessuno.
-    FluidIncoming.Files(shape.files.map { if (unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
+    // Un Uri insicuro o senza permesso fra quelli buoni resta nella lista per dire che non e' arrivato, ma non si chiede
+    // niente a nessuno.
+    FluidIncoming.Files(shape.files.map { if (it.notGranted || unsafe(it.uri)) it else describe(resolver, it, intent?.type) }, shape.text, shape.viewed)
   }
 
   /** Il tipo, il nome e il peso di [file] chiesti all'app che lo offre; quello che non dice resta nullo. */
@@ -117,6 +162,7 @@ internal fun fluidIncomingShape(
   ownPackage: String,
   trusted: Set<String> = emptySet(),
   unsafe: (Uri) -> Boolean = { it.scheme?.lowercase(Locale.ROOT) != "content" || fluidIsOwnUri(it, ownPackage, trusted) },
+  granted: (Uri) -> Boolean = { true },
 ): FluidIncoming {
   if (intent == null || intent.action !in FluidShareIn.Actions) {
     return FluidIncoming.Unsupported(FluidShareInProblem.NotAShare, intent?.action.orEmpty())
@@ -133,7 +179,7 @@ internal fun fluidIncomingShape(
       val data = intent.data ?: return FluidIncoming.Unsupported(FluidShareInProblem.Empty)
       when (data.scheme?.lowercase(Locale.ROOT)) {
         "http", "https" -> FluidIncoming.Link(data.toString(), null)
-        "content" -> if (unsafe(data)) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri)
+        "content" -> if (unsafe(data) || !granted(data)) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri)
         else FluidIncoming.Files(listOf(FluidIncomingFile(data, type, null, null)), viewed = true)
         else -> FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, data.scheme.orEmpty())
       }
@@ -145,12 +191,17 @@ internal fun fluidIncomingShape(
       when {
         uris.isNotEmpty() -> {
           val refused = uris.filter(unsafe)
+          // F8.88 (E-57) · Gli Uri che chi ha condiviso non poteva farci leggere.
+          val denied = uris.filter { it !in refused && !granted(it) }
           // R2 · Tutti insicuri: niente da tenere. Alcuni: restano nella lista, e la copia li rifiuta col motivo
           // (`UnsafeUri`), cosi' la persona legge quali non sono arrivati invece di vederli sparire.
-          if (refused.size == uris.size) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, refused.first().scheme.orEmpty())
+          if (refused.size + denied.size == uris.size) FluidIncoming.Unsupported(FluidShareInProblem.UnsafeUri, uris.first().scheme.orEmpty())
           else FluidIncoming.Files(uris.map { uri ->
-            if (uri in refused) FluidIncomingFile(uri, null, uri.lastPathSegment, null)
-            else FluidIncomingFile(uri, type?.takeIf { t -> '*' !in t }, null, null)
+            when (uri) {
+              in refused -> FluidIncomingFile(uri, null, uri.lastPathSegment, null)
+              in denied -> FluidIncomingFile(uri, null, uri.lastPathSegment, null, notGranted = true)
+              else -> FluidIncomingFile(uri, type?.takeIf { t -> '*' !in t }, null, null)
+            }
           }, text)
         }
         text != null -> fluidLinkOf(text)?.let { FluidIncoming.Link(it, subject) } ?: FluidIncoming.Text(text, subject)
@@ -196,37 +247,91 @@ internal fun fluidLinkOf(text: String): String? {
 }
 
 /**
+ * F8.88 (E-57) · L'autorità di [uri] come la legge Android: senza l'utente davanti (`10@media` è `media` dell'utente
+ * 10, `ContentProvider.getAuthorityWithoutUserId`), in minuscolo. Null se non c'è.
+ */
+internal fun fluidAuthority(uri: Uri): String? =
+  uri.encodedAuthority?.let { Uri.decode(it) }?.substringAfterLast('@')?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
+
+/**
  * Vero se [uri] e' servito da questa app e non da un'autorita' dichiarata fidata ([trusted]): un'altra app non deve
- * poterle far copiare i suoi stessi file privati.
+ * poterle far copiare i suoi stessi file privati. Solo dal nome: il ripiego di [fluidUnsafeUri] quando il
+ * `PackageManager` non dice di chi è il provider. F8.88 (E-57): l'autorità senza l'utente davanti.
  */
 internal fun fluidIsOwnUri(uri: Uri, ownPackage: String, trusted: Set<String> = emptySet()): Boolean {
-  val authority = uri.authority?.lowercase(Locale.ROOT) ?: return false
+  val authority = fluidAuthority(uri) ?: return false
   if (trusted.any { it.lowercase(Locale.ROOT) == authority }) return false
   val own = ownPackage.lowercase(Locale.ROOT)
   return authority == own || authority.startsWith("$own.")
 }
 
 /**
- * Gli Uri che non si leggono mai, per questa app: non `content://`, o serviti da lei e non dichiarati fidati. «Serviti da
- * lei» lo dice il `PackageManager` (R2: un provider dell'app con un'autorita' che non comincia col nome del pacchetto non
- * era riconosciuto), col prefisso del pacchetto come ripiego.
+ * Gli Uri che non si leggono mai, per questa app: non `content://`, o serviti da lei e non dichiarati fidati.
+ *
+ * F8.88 (E-57) · «Serviti da lei» lo dice il **proprietario vero** del provider, chiesto al `PackageManager` con
+ * l'autorità normalizzata come la legge Android (senza `userId@`, [fluidAuthority]): un provider di un'altra app con un
+ * nome che comincia come il nostro pacchetto è suo, uno nostro con un nome qualsiasi è nostro. Il prefisso del pacchetto
+ * resta solo quando il `PackageManager` non risponde (un provider che non vede), e allora rifiuta di più, mai di meno.
  */
 internal fun fluidUnsafeUri(context: Context, policy: FluidShareInPolicy): (Uri) -> Boolean {
   val own = context.packageName
   val trusted = policy.trustedAuthorities.map { it.lowercase(Locale.ROOT) }.toSet()
   val pm = context.packageManager
   return { uri ->
-    val authority = uri.authority?.lowercase(Locale.ROOT)
+    val authority = fluidAuthority(uri)
     when {
       uri.scheme?.lowercase(Locale.ROOT) != "content" -> true
       authority == null -> true
       authority in trusted -> false
-      fluidIsOwnUri(uri, own, policy.trustedAuthorities) -> true
-      else -> runCatching {
-        // Un'autorita' puo' portare piu' nomi separati da «;»: il PackageManager la cerca per nome.
-        @Suppress("DEPRECATION")
-        pm.resolveContentProvider(uri.authority!!, 0)?.packageName == own
-      }.getOrDefault(false)
+      else -> {
+        val owner = runCatching {
+          @Suppress("DEPRECATION")
+          pm.resolveContentProvider(authority, 0)?.packageName
+        }.getOrNull()
+        if (owner != null) owner == own else fluidIsOwnUri(uri, own, policy.trustedAuthorities)
+      }
     }
   }
+}
+
+/**
+ * F8.88 (E-57) · L'UID dell'app che ha lanciato l'attività che riceve: `Activity.getLaunchedFromUid()` da Android 14
+ * (API 34), quando [context] è (o avvolge) quell'attività. [FluidShareIn.UnknownCaller] prima di Android 14, fuori da
+ * un'attività, o quando Android non lo dice (l'altra app non ha condiviso la sua identità con
+ * `ActivityOptions.setShareIdentityEnabled`).
+ */
+fun fluidLaunchedFromUid(context: Context): Int {
+  if (Build.VERSION.SDK_INT < 34) return FluidShareIn.UnknownCaller
+  var current: Context? = context
+  while (current != null && current !is android.app.Activity) current = (current as? android.content.ContextWrapper)?.baseContext
+  val activity = current as? android.app.Activity ?: return FluidShareIn.UnknownCaller
+  return runCatching { activity.launchedFromUid }.getOrDefault(FluidShareIn.UnknownCaller).takeIf { it >= 0 } ?: FluidShareIn.UnknownCaller
+}
+
+/**
+ * F8.88 (E-57) · Gli Uri di [intent] che chi l'ha mandato poteva farci leggere. Con [callerUid] noto decide [check]
+ * (`Context.checkUriPermission` sul suo UID); senza, solo le concessioni esplicite ([fluidExplicitGrants]). Pura, a
+ * parte [check].
+ */
+internal fun fluidCallerGrant(intent: Intent?, callerUid: Int, check: (Uri, Int) -> Int): (Uri) -> Boolean {
+  if (intent == null) return { false }
+  if (callerUid >= 0) {
+    return { uri -> runCatching { check(uri, callerUid) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false) }
+  }
+  val explicit = fluidExplicitGrants(intent)
+  return { uri -> uri in explicit }
+}
+
+/**
+ * F8.88 (E-57) · Le concessioni esplicite di lettura di [intent]: gli Uri del `ClipData` e il dato di un «apri con», se
+ * l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Su queste Android ha già controllato, quando l'altra app ha lanciato
+ * l'intent, che lei potesse dare il permesso (se no `startActivity` le lancia una `SecurityException`). Un Uri solo in
+ * `EXTRA_STREAM`, fuori dal `ClipData`, non è una concessione: nessuno lo ha controllato.
+ */
+internal fun fluidExplicitGrants(intent: Intent): Set<Uri> {
+  if (intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) return emptySet()
+  val out = LinkedHashSet<Uri>()
+  runCatching { intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let(out::add) } }
+  if (intent.action == Intent.ACTION_VIEW) intent.data?.let(out::add)
+  return out
 }

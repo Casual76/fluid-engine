@@ -26,6 +26,10 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | le ultime destinazioni in alto nel foglio di Android | `FluidShareInShortcuts.publish(context, destinazione, MiaAttività::class.java, categoria)` dopo il salvataggio, e lo `<share-target>` nel manifest |
 | sapere da quale scorciatoia si è arrivati | `FluidShareInShortcuts.destinationOf(intent)` → `initialDestination` |
 | entrare nel menu del testo selezionato («Aggiungi a Notes») | un filtro `PROCESS_TEXT` sull'attività: arriva come `FluidIncoming.Text(selection = true)` |
+| le copie private fuori dalla cache (F8.88, E-55) | `rememberFluidShareInState(intent, policy, copiesIn = File(filesDir, "arrivi"))`, e la pulizia con `FluidShareInFiles.clean(cartella, giorni)` quando vuole l'app |
+| il nome modificabile di un file solo (F8.88, E-54) | `FluidShareInSheet(…, editableName = true)`: l'estensione resta, l'app riceve la copia col nome nuovo |
+| la scelta della cartella dell'app prima di «Salva» (F8.88, E-54) | `FluidShareInSheet(…, onChooseDestination = { laMiaScelta() })`: una funzione sospesa che dà una `FluidShareInDestination` o null |
+| «Riprova» per i file che non si leggevano (F8.88, E-56) | `FluidShareInSheet(…, showRetry = true)`, o `state.retry(context)` dall'app, o `FluidShareIn.retry(context, copie, policy, cartella)` |
 
 ## Le forme di Android
 
@@ -45,6 +49,47 @@ dichiara in `trustedAuthorities`. «Servito dall'app stessa» lo dice il `Packag
 quindi vale anche per un provider dell'app con un'autorità che non comincia col nome del pacchetto; il prefisso del
 pacchetto resta come ripiego (R2).
 
+## Chi ha condiviso: il deputato confuso (F8.88, E-57)
+
+Un'app che **non può** leggere un file non deve poterlo far leggere a un'app Pampa che invece può (Pampa Archive ha
+«Accesso a tutti i file»), passandole solo l'Uri: per esempio un `content://media/…` di MediaStore o un documento di
+un'altra app. Prima di chiedere il nome e il peso di un Uri (`query`) e prima di aprirlo, `FluidShareIn.read` verifica
+che **chi ha condiviso** lo possa leggere:
+
+- **Se si sa chi è** (`callerUid`, di serie `Activity.getLaunchedFromUid()` dell'attività che riceve), decide
+  `checkUriPermission(uri, -1, callerUid, FLAG_GRANT_READ_URI_PERMISSION)` sul **suo** UID, non sul nostro.
+- **Se non si sa**, si legge solo una **concessione esplicita**: l'Uri sta nel `ClipData` (o è il dato di un «apri con»
+  `VIEW`) e l'intent porta `FLAG_GRANT_READ_URI_PERMISSION`. Su questi Uri Android ha già controllato, quando l'altra app
+  ha chiamato `startActivity`, che lei potesse dare il permesso: se no la sua `startActivity` lancia una
+  `SecurityException` e noi non riceviamo niente. È la forma di ogni condivisione vera: per `SEND` e `SEND_MULTIPLE`
+  `startActivity` copia da solo `EXTRA_STREAM` nel `ClipData` e aggiunge il flag; il foglio di Android e le scorciatoie
+  li portano fino a noi. **Non basta** il flag con l'Uri solo in `EXTRA_STREAM` (un `ClipData` messo a mano che non lo
+  contiene: nessuno ha controllato quell'Uri), e non basta l'Uri nel `ClipData` senza il flag.
+
+| Android | `getLaunchedFromUid` | cosa succede |
+|---|---|---|
+| 8.0–13 (API 26–33, il minimo dell'engine è 26) | non c'è | solo concessioni esplicite |
+| 14 e oltre (API 34+) | c'è, ma dà l'UID solo se l'altra app ha condiviso la sua identità (`ActivityOptions.setShareIdentityEnabled(true)`) o è la stessa app | con l'UID decide `checkUriPermission` sul chiamante; senza (il caso di quasi tutte le condivisioni) le concessioni esplicite, come prima di Android 14 |
+
+Un Uri che non passa **non si interroga e non si apre mai**: resta nella lista con `FluidIncomingFile.notGranted` e la
+copia lo scarta come `UnsafeUri` («non sicuro»), così la persona legge quale non è arrivato; se non passa nessuno,
+`Unsupported(UnsafeUri)`. Un'app che conosce l'UID in un altro modo lo passa: `FluidShareIn.read(context, intent,
+policy, callerUid = …)`; fuori da un'attività (un `Context` dell'applicazione) l'UID non si sa.
+
+**Il provider nostro** si riconosce col **proprietario vero** (`PackageManager.resolveContentProvider`) e con l'autorità
+**normalizzata come Android**: senza l'utente davanti (`content://10@…` è l'autorità `…` dell'utente 10) e in minuscolo.
+Un provider di un'altra app con un nome che comincia come il nostro pacchetto è suo; uno nostro con un nome qualsiasi, o
+chiesto con `0@`/`10@` davanti, è nostro e non si legge. Solo quando il `PackageManager` non sa di chi è (un provider che
+non vede) resta il prefisso del pacchetto, che rifiuta di più, mai di meno.
+
+**Limite noto**: `checkUriPermission` guarda i permessi del provider dichiarati nel manifest e le concessioni; un
+provider esportato che controlla i permessi solo nel suo codice (MediaStore lo fa) può dire «concesso» a chiunque. Per
+questo, senza un UID verificato, contano solo le concessioni esplicite, che Android controlla davvero al lancio.
+
+**Nelle prove** un intent costruito a mano non passa da `startActivity`: per leggerlo come una condivisione vera mettete
+gli Uri nel `ClipData` e il flag (`intent.clipData = ClipData.newRawUri("", uri)`,
+`addFlags(FLAG_GRANT_READ_URI_PERMISSION)`), come fa `granted()` in `F8p10ShareInTest`.
+
 **Fra tanti.** In un `SEND_MULTIPLE` con file buoni e Uri insicuri, i buoni arrivano e gli insicuri **restano nella
 lista**, mai aperti né chiesti al loro provider: la copia li rifiuta con `UnsafeUri` e la riga di stato li nomina («Non
 arrivati: segreto.jpg (non sicuro)»), invece di farli sparire (R2). Tutti insicuri: `Unsupported(UnsafeUri)` come prima.
@@ -58,7 +103,7 @@ una classe che l'app non conosce in un **altro** extra puo' far lanciare la lett
 ## La copia
 
 `FluidShareIn.copy` lavora su `Dispatchers.IO` (mai sul thread principale), un file alla volta, nella cartella
-`cacheDir/fluid-share-in/<arrivo>/`:
+`cacheDir/fluid-share-in/<arrivo>/` (o in quella dell'app, F8.88: «La cartella delle copie» qui sotto):
 - **prima** scarta ciò che la politica non accetta: il tipo, il numero (`TooMany`), il peso dichiarato oltre il tetto
   (`TooLarge`, senza nemmeno aprire il file);
 - **durante** conta i byte: un file che dice di pesare poco, o non lo dice, e supera il tetto si ferma lì e la copia a
@@ -67,15 +112,51 @@ una classe che l'app non conosce in un **altro** extra puo' far lanciare la lett
   un'eccezione qualsiasi: `IllegalStateException`, `NullPointerException`, …) diventa `Unreadable`, e gli altri
   continuano (R2: prima un'eccezione «strana» faceva cadere tutta la ricezione);
 - un Uri insicuro non si apre mai, anche se arriva da `copy` chiamata a mano: `UnsafeUri`;
+- F8.88 (E-57) · un Uri che chi ha condiviso non poteva farci leggere (`notGranted`) non si apre: `UnsafeUri`;
+- F8.88 (E-58) · un flusso che finisce **prima del peso dichiarato** (la colonna `SIZE` dell'altra app, o la lunghezza
+  del descrittore), senza eccezioni (3 MB su 20), è `Unreadable`: un file a metà non si tiene. Il file si apre col
+  descrittore (`openAssetFileDescriptor`, quello che `openInputStream` fa dentro) e alla fine si chiama
+  `ParcelFileDescriptor.checkError()`: l'errore che l'altra app segnala chiudendo il descrittore (una pipe chiusa con
+  `closeWithError`, il suo processo morto) diventa `Unreadable` invece di un file corto preso per buono;
+- F8.88 (E-58) · i nomi delle copie stanno nei **255 byte** UTF-8 di Android (non 120 caratteri, che in giapponese o con
+  le emoji erano fino a 480 byte): si accorcia la parte prima dell'estensione, senza spezzare un carattere, e si tengono
+  8 byte per « (2)»…; anche un nome col suffisso resta nei 255;
+- F8.88 (E-59) · **lo spazio libero** si guarda prima di ogni file (il peso dichiarato più un margine di 64 MB) e durante,
+  ogni 8 MB scritti, con `StorageManager.getAllocatableBytes` (che conta anche la cache che Android può liberare; se non
+  risponde, lo spazio usabile del disco). Quando finisce, o un errore di scrittura dice `ENOSPC`, il file a metà si toglie
+  e il motivo è `NoSpace` («spazio finito»): un `content://` con un flusso senza fine non riempie più il telefono fino ai
+  tetti della politica;
 - l'avanzamento arriva al più ogni 256 KB e alla fine di ogni file.
 
 Il permesso di lettura vale finché l'attività che ha ricevuto vive: per questo la copia parte appena lo stato si compone
 (`rememberFluidShareInState`), non al «Salva». La cartella dell'arrivo si salva con lo stato: dopo una rotazione l'arrivo
 si ricopia **nella stessa cartella**, con gli stessi nomi, e non restano copie orfane (R2).
 
-**La pulizia è dell'app.** L'engine non cancella mai da solo gli arrivi: `FluidShareInFiles.clean(context)` (fuori dal
-thread principale, di serie quelli più vecchi di un giorno) va chiamata dall'app, per esempio all'avvio con
-`FluidShareFiles.clean`. Senza, le copie restano nella cache finché Android non la svuota.
+**La pulizia.** Nella cache, una sessione che **non è stata salvata** si toglie quando l'attività si chiude davvero
+(F8.88, E-59): `rememberFluidShareInState` la toglie quando Android chiude la sessione dell'arrivo (il `ViewModel`
+dell'attività, cancellato solo con `isFinishing`, mai per una rotazione o un cambio di tema), fuori dal thread principale
+e dopo che la copia cancellata si è fermata. Prima restava fino a 24 ore. Una sessione salvata resta: le copie le ha
+prese l'app. Per il resto `FluidShareInFiles.clean(context)` (fuori dal thread principale, di serie quelli più vecchi di
+un giorno) va chiamata dall'app, per esempio all'avvio con `FluidShareFiles.clean`: senza, le copie restano nella cache
+finché Android non la svuota. Senza un `ViewModelStoreOwner` (una prova) e con `receive` chiamata a mano non si toglie
+niente da sé.
+
+### La cartella delle copie (F8.88, E-55)
+
+Di serie le copie private stanno in `cacheDir/fluid-share-in/<arrivo>/`, come prima: Android può svuotare la cache
+quando la memoria è quasi piena, **anche prima di «Salva»**. Un'app che le vuole al sicuro passa una cartella sua:
+
+```kotlin
+val copie = File(applicationContext.filesDir, "arrivi")          // nei file privati: Android non la svuota
+val state = rememberFluidShareInState(intent, policy, copiesIn = copie)
+```
+
+Ogni arrivo ha la sua cartella dentro `copie` (`state.folder`), con le stesse regole della cache (dopo una rotazione la
+stessa cartella). **Chi pulisce quella cartella lo decide l'app**: l'engine non la svuota mai da sé, nemmeno quando
+l'attività si chiude senza salvare (E-59 vale solo per la cache). La pulizia con la cartella:
+`FluidShareInFiles.clean(copie, olderThanMillis = 30 * GIORNO)`, fuori dal thread principale, quando l'app vuole
+(all'avvio, in un lavoro periodico). `FluidShareInFiles.newSession(copie)` crea una cartella d'arrivo a mano, per chi usa
+`FluidShareIn.copy` senza lo stato.
 
 ## Il foglio: `FluidShareInSheet`
 
@@ -121,6 +202,42 @@ ricreazione lo cancellava, il foglio ripartiva da «Leggo…» e lasciava salvar
 - Lo stato e le anteprime li cambia l'app (la copia che avanza, il salvataggio): entrano sfocati. Le destinazioni le
   sceglie il dito.
 
+### Il nome, «Scegli…» e «Riprova» (F8.88, E-54, E-56)
+
+Tre aggiunte di Pampa Archive, **spente di serie**: senza i parametri nuovi il foglio è quello di prima, nodo per nodo.
+
+- **`editableName = true`** · quando arriva **un file solo** (e la sua copia c'è), sotto l'anteprima compare il campo
+  «Nome» (`FluidTextField`, tag `FluidShareInTags.Name`). L'**estensione è protetta**: si scrive solo il nome,
+  l'estensione si vede dopo, in grigio, e il cursore non ci entra (una `VisualTransformation`; l'estensione è quella vera,
+  la regola del titolo dei visori: niente punto in testa, al più dieci caratteri, niente spazi). Il nome scritto si
+  ripulisce come quello delle copie (`/ \ : * ? " < > |` diventano `_`, niente punti o spazi ai bordi) e sta nei 255 byte.
+  Vuoto, «Salva» è spento. Al tocco di «Salva» la copia privata si rinomina **prima** di `onSave`: l'app riceve in
+  `content.files` il file col nome nuovo, senza cambiare niente nel suo salvataggio. Il testo scritto sta nello stato
+  dell'arrivo (resta dopo una ricreazione). Con la tastiera aperta il foglio sale sopra di lei (`WindowInsets.ime`).
+- **`onChooseDestination = { … }`** · in fondo alle destinazioni la riga «Scegli…» (icona cartella, tag
+  `FluidShareInTags.Choose`). Al tocco il foglio chiama la funzione **sospesa** dell'app, che apre la sua scelta della
+  cartella (il foglio delle cartelle di Archive) e **restituisce** la cartella scelta come `FluidShareInDestination`, o
+  `null` per «annullato». La cartella scelta compare fra le destinazioni, scelta (se l'app non l'ha già nella lista); il
+  dito può ancora tornare su un'altra. **«Salva» parte solo dopo**: con `destinations` vuota resta spento finché non si
+  sceglie. Una scelta alla volta; mentre salva, niente. Un errore della scelta vale «annullato». La scelta sta nello stato
+  dell'arrivo (resta dopo una ricreazione); se l'attività si ricrea mentre la scelta dell'app è aperta, la funzione si
+  cancella e si tocca di nuovo «Scegli…».
+- **`showRetry = true`** · sotto la riga di stato il tasto «Riprova» quando ci sono file scartati con «non si legge»
+  (`state.retryable`). Ricopia nella cartella dell'arrivo, con l'avanzamento («Copio 1 di 1…»), finché il permesso
+  dell'altra app vale (di solito: finché l'attività che ha ricevuto è aperta), e lavora nella sessione dell'arrivo come la
+  copia e il salvataggio. Un file che arriva entra in `content`; uno che ancora non risponde resta da riprovare; uno il
+  cui **permesso non c'è più** non si riprova più e la riga di stato lo dice: «Non arrivati: foto.jpg (permesso scaduto,
+  condividilo di nuovo)».
+
+**«Riprova» senza il foglio** (E-56). `state.retry(context)` (sospesa) dà un `FluidShareInRetry`: `copies` la lista
+intera dopo il tentativo, `retried` i file riprovati, ciascuno con un `FluidShareInRetryOutcome`: `Copied`,
+`PermissionGone` (una `SecurityException`: l'altra app ha tolto il permesso o l'attività che lo aveva si è chiusa; solo
+una condivisione nuova lo riporta), `StillUnreadable` (l'altra app non risponde: si può riprovare), `NotAccepted` (letto,
+ma la politica lo ferma: il peso vero oltre il tetto, o lo spazio). **Non lancia** per un file che non si legge. Fuori
+dalle fasi `Ready` e `Nothing` (mentre legge, copia o salva) non fa niente e dà un esito vuoto (`nothingToRetry`). Senza
+lo stato: `FluidShareIn.retry(context, copie, policy, cartella)` con le copie di `FluidShareIn.copy`. Gli altri motivi
+(tipo, numero, peso dichiarato, Uri insicuro o senza permesso) non cambiano riprovando e restano.
+
 ## Nel manifest dell'app
 
 ```xml
@@ -144,6 +261,49 @@ e, per le scorciatoie, `res/xml/shortcuts.xml` con `<share-target android:target
 tipi, la `category` passata a `FluidShareInShortcuts.publish`) e il meta-data `android.app.shortcuts` sull'attività di
 lancio. L'ordine dei suggerimenti lo decide Android, non l'app.
 
+## Per Pampa Archive (F8.88)
+
+```kotlin
+class SalvaNellArchivio : ComponentActivity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    FluidShareInWindow.install(this)
+    setContent {
+      ArchiveTheme {
+        // E-55 · Le copie private nei file privati, tenute 30 giorni se non si salvano (D-60): la pulizia è dell'app.
+        val copie = remember { File(applicationContext.filesDir, "arrivi") }
+        LaunchedEffect(copie) { withContext(Dispatchers.IO) { FluidShareInFiles.clean(copie, olderThanMillis = 30L * 24 * 60 * 60 * 1000) } }
+        val state = rememberFluidShareInState(intent, archivePolicy, copiesIn = copie)
+
+        // E-54 · «Scegli…»: il foglio delle cartelle dell'archivio, prima di «Salva».
+        var scelta by remember { mutableStateOf<CompletableDeferred<FluidShareInDestination?>?>(null) }
+        scelta?.let { attesa ->
+          ArchiveFolderPicker(
+            onPick = { cartella -> attesa.complete(FluidShareInDestination(cartella.id, cartella.name, cartella.path)); scelta = null },
+            onDismiss = { attesa.complete(null); scelta = null },
+          )
+        }
+
+        FluidShareInSheet(
+          state = state,
+          destinations = ultimeEPreferite,                 // l'ultima usata in cima, i preferiti, i server di casa
+          onSave = { dove, contenuto -> archivio.salva(applicationContext, dove, contenuto) },   // D-59: chiede se il nome c'è già
+          onClose = { finish() },
+          title = "Pampa Archive",
+          editableName = true,                             // E-54 · il nome per un file solo, l'estensione resta
+          onChooseDestination = { CompletableDeferred<FluidShareInDestination?>().also { scelta = it }.await() },
+          showRetry = true,                                // E-56 · «Riprova» per i file non arrivati
+        )
+      }
+    }
+  }
+}
+```
+
+Chi non cambia niente ha il foglio di prima: le copie nella cache, niente campo del nome, niente «Scegli…», niente
+«Riprova». Cambiano per tutti solo le regole di sicurezza e di copia (E-57, E-58, E-59, qui sopra) e la sessione nella
+cache tolta quando l'attività si chiude senza salvare.
+
 ## Verifica
 
 `sample/src/testDebug/…/novita/F8p10ShareInTest.kt`, Robolectric con un `ContentProvider` finto «altra app»: un file
@@ -161,3 +321,16 @@ salvataggio finisce e il foglio si chiude da sé), poi a salvataggio finito (arr
 `sample/…/r5/R5c2RecreateTest` ricrea l'attività durante «Salvo…» (il salvataggio non si cancella, il foglio nuovo dice
 «Salvo…», finisce una volta sola e si chiude).
 Le regole pure (tipi, link, nomi) sulla JVM in `engine-share-in/src/test`.
+F8.88 (Pampa Archive E-54…E-59): `engine-share-in/src/test/…/F8p88ShareInModelTest` (Robolectric, un provider finto
+che non risponde o ha perso il permesso: la cartella delle copie di serie e dell'app, la pulizia che decide l'app,
+«Riprova» che riporta un file, il permesso scaduto come esito senza eccezioni, i tetti che contano i file già arrivati,
+«Riprova» fermo mentre salva; il nome diviso prima dell'estensione, ripulito, la copia rinominata anche nelle sole
+maiuscole, l'estensione mostrata fuori dal testo) e `F8p88ShareInSafetyTest` (l'Uri senza concessione mai interrogato né
+aperto, la concessione nel `ClipData` e nel «apri con», fra tanti solo i concessi, l'UID noto controllato su di lui,
+l'autorità con `10@` e il proprietario vero; il flusso più corto del dichiarato, l'errore del descrittore, i nomi nei
+255 byte; lo spazio che manca prima e durante, `ENOSPC`, la sessione nella cache tolta alla chiusura senza salvare e non
+quella salvata né quella dell'app). Nella galleria `sample/…/novita/F8p88ShareInSheetTest` col dito vero: di serie
+niente di nuovo, il nome cambiato con l'estensione e «Salva» spento a nome vuoto, «Scegli…» prima di «Salva» (annullato
+e scelto) e la cartella che entra nella lista, `copiesIn` nei file privati, «Riprova» che riporta un file e il permesso
+scaduto detto dalla riga di stato. `F8p10ShareInTest` ora costruisce le condivisioni con la concessione esplicita, come
+`startActivity`.

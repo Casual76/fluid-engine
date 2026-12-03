@@ -100,19 +100,19 @@ class AiAssistClientTest {
   @Test fun `PampAI che non c'e', o da aggiornare, lo dice subito e non apre niente`() = runTest {
     val connector = DirectConnector(null, Apps.school)
     val absent = client(connector, AiAssistClient.Located.Missing(AiAssistError(AiAssistError.NotInstalled)))
-    assertEquals(listOf(AiAssistProgress(error = AiAssistError(AiAssistError.NotInstalled))), absent.ask(AiAssistRequest(AiAssistTask.answer("q"))).toList())
+    assertEquals(listOf(AiAssistProgress(error = AiAssistError(AiAssistError.NotInstalled))), absent.ask(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).toList())
     assertEquals(AiAssistError.NotInstalled, absent.check().error?.code)
     assertEquals(0, connector.opened)
     val old = client(connector, AiAssistClient.Located.Missing(AiAssistError(AiAssistError.NeedsUpdate)))
-    assertEquals(AiAssistError.NeedsUpdate, old.run(AiAssistRequest(AiAssistTask.answer("q"))).error?.code)
-    assertEquals("PampAI non c'è", AiAssistError(AiAssistError.NotInstalled).message())
+    assertEquals(AiAssistError.NeedsUpdate, old.run(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).error?.code)
+    assertEquals("PampAI non c'è", AiAssistError(AiAssistError.NotInstalled).message("it"))
     assertEquals("PampAI isn't installed", AiAssistError(AiAssistError.NotInstalled).message("en"))
   }
 
   @Test fun `i pezzi arrivano in ordine e l'ultimo stato e' la risposta intera`() = runTest {
     val host = host(words(30))
     val connector = DirectConnector(host, Apps.school)
-    val states = client(connector).ask(AiAssistRequest(AiAssistTask.answer("q"))).toList()
+    val states = client(connector).ask(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).toList()
     val last = states.last()
     assertTrue(last.done)
     assertEquals((0 until 30).joinToString("") { "parola$it " }, last.text)
@@ -128,7 +128,7 @@ class AiAssistClientTest {
   @Test fun `anche con le domande ripetute (assist_poll) si arriva alla stessa risposta`() = runTest {
     val host = host(words(10))
     val connector = DirectConnector(host, Apps.school)
-    val last = client(connector, config = AiAssistClientConfig(pollIntervalMillis = 50)).run(AiAssistRequest(AiAssistTask.answer("q")))
+    val last = client(connector, config = AiAssistClientConfig(pollIntervalMillis = 50)).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     assertTrue(last.done)
     assertEquals((0 until 10).joinToString("") { "parola$it " }, last.text)
     assertTrue(connector.methods.count { it == AiAssistProtocol.METHOD_POLL } >= 4)
@@ -139,7 +139,7 @@ class AiAssistClientTest {
     val host = host(executor)
     val connector = DirectConnector(host, Apps.school)
     val seen = ArrayList<AiAssistProgress>()
-    val job = launch { client(connector).ask(AiAssistRequest(AiAssistTask.answer("q"))).collect { seen += it } }
+    val job = launch { client(connector).ask(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).collect { seen += it } }
     advanceTimeBy(500)
     job.cancel()
     advanceUntilIdle()
@@ -153,7 +153,7 @@ class AiAssistClientTest {
   @Test fun `PampAI che tace - l'app chiude da sola col tempo della domanda piu' la grazia, e annulla`() = runTest {
     val connector = DirectConnector(null, Apps.school)
     val started = testScheduler.currentTime
-    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 3_000))
+    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 3_000, language = "it"))
     assertEquals(AiAssistError.Timeout, last.error?.code)
     assertEquals(3_000L + 5_000L, testScheduler.currentTime - started)
     assertTrue(AiAssistProtocol.METHOD_CANCEL in connector.methods)
@@ -161,30 +161,30 @@ class AiAssistClientTest {
 
   @Test fun `il tempo massimo dell'ospite arriva come timeout`() = runTest {
     val host = host(ScriptedExecutor { _, _ -> awaitCancellation() })
-    val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 2_000))
+    val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), timeoutMillis = 2_000, language = "it"))
     assertEquals(AiAssistError.Timeout, last.error?.code)
-    assertEquals("Aria non ha risposto in tempo", last.error?.message())
+    assertEquals("Aria non ha risposto in tempo", last.error?.message("it"))
   }
 
   @Test fun `PampAI che muore a meta' - interrupted, col testo arrivato fin li'`() = runTest {
     val host = host(words(100))
     val connector = DirectConnector(host, Apps.school).apply { dieAfterBatches = 3 }
-    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q")))
+    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     assertEquals(AiAssistError.Interrupted, last.error?.code)
     assertTrue(last.text.startsWith("parola0 "))
-    assertEquals("Aria si è fermata", last.error?.message())
+    assertEquals("Aria si è fermata", last.error?.message("it"))
   }
 
   @Test fun `un invio perso si recupera con assist_poll, anche l'ultimo`() = runTest {
     val host = host(words(20))
     val connector = DirectConnector(host, Apps.school).apply { dropBatches = setOf(2) }
-    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q")))
+    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     assertTrue(last.done)
     assertEquals((0 until 20).joinToString("") { "parola$it " }, last.text)
     assertTrue(AiAssistProtocol.METHOD_POLL in connector.methods)
 
     val lostEnd = DirectConnector(host(words(3)), Apps.school).apply { dropBatches = (1..50).toSet() }
-    val end = client(lostEnd).run(AiAssistRequest(AiAssistTask.answer("q")))
+    val end = client(lostEnd).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     assertTrue("la fine persa arriva con la domanda di controllo", end.done)
   }
 
@@ -203,19 +203,19 @@ class AiAssistClientTest {
 
   @Test fun `un rifiuto arriva come errore, col suo codice`() = runTest {
     val host = host(words(1))
-    val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Voti")))
+    val last = client(DirectConnector(host, Apps.school)).run(AiAssistRequest(AiAssistTask.answer("q"), page = AiAssistPage("Voti"), language = "it"))
     assertEquals(AiAssistError.ConsentRequired, last.error?.code)
-    assertEquals("Per mandare la pagina ad Aria serve il tuo sì", last.error?.message())
+    assertEquals("Per mandare la pagina ad Aria serve il tuo sì", last.error?.message("it"))
   }
 
   @Test fun `un ospite dei tool (v1 e v2) chiamato per sbaglio - needs_update`() = runTest {
     // Il negotiate di un ospite dei tool non conosce la 3.
     val toolHost = DirectConnector(null, Apps.school) { BridgeProtocol.negotiate(it) }
-    assertEquals(AiAssistError.NeedsUpdate, client(toolHost).run(AiAssistRequest(AiAssistTask.answer("q"))).error?.code)
+    assertEquals(AiAssistError.NeedsUpdate, client(toolHost).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).error?.code)
     assertEquals(AiAssistError.NeedsUpdate, client(toolHost).check().error?.code)
     // Un ospite vecchio che non ha nemmeno negotiate.
     val ancient = DirectConnector(null, Apps.school) { BridgeProtocol.errorResponse("metodo sconosciuto: negotiate") }
-    assertEquals(AiAssistError.NeedsUpdate, client(ancient).run(AiAssistRequest(AiAssistTask.answer("q"))).error?.code)
+    assertEquals(AiAssistError.NeedsUpdate, client(ancient).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it")).error?.code)
   }
 
   @Test fun `niente chiavi ne' modelli in tutto quello che passa verso l'app`() = runTest {
@@ -225,7 +225,7 @@ class AiAssistClientTest {
       throw IllegalStateException("OpenRouter 402: sk-or-v1-" + "a".repeat(40))
     })
     val connector = DirectConnector(host, Apps.school)
-    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q")))
+    val last = client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     assertEquals(AiAssistError.Failed, last.error?.code)
     assertNull(last.error?.reason)
     val toApp = connector.wire.joinToString("\n")
@@ -237,7 +237,7 @@ class AiAssistClientTest {
 
   @Test fun `la richiesta dell'app non porta altro che domanda, pagina, tool, lingua e tempo`() = runTest {
     val connector = DirectConnector(host(words(1)), Apps.school)
-    client(connector).run(AiAssistRequest(AiAssistTask.answer("q")))
+    client(connector).run(AiAssistRequest(AiAssistTask.answer("q"), language = "it"))
     val ask = AiAssistProtocol.parse(connector.wire.first { it.contains("\"task\"") })!!
     assertEquals(setOf("protocol", "task", "tools", "lang", "timeoutMillis"), ask.keys)
     assertEquals(buildJsonObject { put("kind", "answer"); put("text", "q") }, ask["task"])

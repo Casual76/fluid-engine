@@ -111,6 +111,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified as isSpSpecified
 import dev.antigravity.fluidengine.aiui.chat.FluidAssistantReasoning
 import dev.antigravity.fluidengine.aiui.chat.FluidFollowAnswer
+import dev.antigravity.fluidengine.aiui.fluidAiDimmed
 import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantPanelContent
 import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantSmallGlass
 import dev.antigravity.fluidengine.aiui.overlay.FluidAssistantSurface
@@ -174,7 +175,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import dev.antigravity.fluidengine.ui.fluid.FluidSendKey
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerFileTouch
-import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -522,7 +522,7 @@ private fun AskAriaHomeMark(
   }
   val place = Modifier.size(size).onGloballyPositioned { state.homeCenter = it.boundsInRoot().center }
     // Spenta, non nascosta: la Perla resta dov'è, attenuata. Senza una scritta accanto, la ragione la dice lei.
-    .then(if (unavailable == null) Modifier else Modifier.alpha(UnavailableAlpha))
+    .fluidAiDimmed(enabled = unavailable == null, UnavailableAlpha)
     .then(if (unavailable == null || !announce) Modifier else Modifier.semantics { stateDescription = unavailable.note })
   Box(place, contentAlignment = Alignment.Center) {
     if (state.markPlace == AskAriaMarkPlace.Home && !state.flying) state.Mark(size, announce = announce, level = level)

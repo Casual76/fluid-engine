@@ -544,7 +544,24 @@ internal fun <K : Any> FluidPageHostImpl(
       }
       // F8.57: mentre una pagina copre la navigazione l'host è largo quanto lei; la barra delle pagine che non coprono resta
       // dov'era, spostata della colonna. Fuori da una navigazione adattiva la barra sta nell'host come sempre.
-      if (coverHolder == null) bar() else Box(Modifier.matchParentSize().adaptiveFullScreenBar(coverHolder, state), content = bar)
+      // F8.87 (M-100 di Pampa Mail): una pagina che ha **dentro** la navigazione adattiva (il guscio con un host solo) ha la
+      // barra dopo la colonna, e niente della barra sotto la barra laterale aperta a mano (fluidPageBarBesideNavigation). Il
+      // riquadro c'è sempre, anche senza navigazione: quando una arriva o se ne va la barra non si ricompone da capo.
+      val navigated by remember(barRegistry) { derivedStateOf { barRegistry.values.any { it.navigation != null } } }
+      // Senza navigazione la barra non si sposta: i ritagli fra due pagine tornano quelli dell'host.
+      SideEffect { if (!navigated) state.barStartPx = 0f }
+      val firstUpper = upper
+      val firstLower = lower
+      val pages = { if (state.initialized) state.upper to state.lower else firstUpper to firstLower }
+      Box(
+        Modifier.matchParentSize()
+          .then(if (coverHolder == null) Modifier else Modifier.adaptiveFullScreenBar(coverHolder, state))
+          .fluidPageBarBesideNavigation(state, barRegistry, navigated, pages),
+      ) {
+        bar()
+        // F8.87b: con la barra laterale aperta a mano un tocco sulla barra dell'host la richiude e non arriva ai suoi tasti.
+        if (navigated) FluidPageBarModalCatcher(barRegistry, pages)
+      }
     }
   }
 }

@@ -73,14 +73,14 @@ class K05HistoryProtocolTest {
     val error = keyboard.ask(none(AiAssistTask.proofread("ciao a tutti", "it"))).toList().single().error!!
     assertEquals(AiAssistError.NeedsUpdate, error.code)
     assertTrue(error.needsHistory)
-    assertEquals("Per usare Aria da quest'app, PampAI va aggiornata", error.message())
+    assertEquals("Per usare Aria da quest'app, PampAI va aggiornata", error.message("it"))
     assertFalse(error.retryable)
     val started = keyboard.start(full("Che ore sono a Tokyo?")) as AiAssistStart.Refused
     assertTrue(started.error.needsHistory)
 
     val status = keyboard.check()
     assertTrue(status.error!!.needsHistory)
-    val entry = AiAssistEntry.of(status)
+    val entry = AiAssistEntry.of(status, "it")
     assertFalse(entry.enabled)
     assertEquals(AiAssistEntry.ActionUpdate, entry.action)
     assertEquals("Aggiorna PampAI", entry.actionLabel)
@@ -170,7 +170,7 @@ class K05HistoryProtocolTest {
 
     // Per confronto: la stessa cronologia riceve la domanda di un'app della 3 (la scuola), come sempre.
     mode = "ok"
-    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Che compiti ho?"))), listener())
+    host.ask(Apps.school, askJson(AiAssistRequest(AiAssistTask.answer("Che compiti ho?"), language = "it")), listener())
     advanceUntilIdle()
     assertEquals(1, recorded.entries().size)
     assertEquals(AiAssistHistoryEntry.OutcomeDone, recorded.entries().single().outcome)
@@ -184,9 +184,9 @@ class K05HistoryProtocolTest {
     val made = host.ask(Kbd.caller, v5Json(full("Prima domanda")), listener())
     advanceUntilIdle()
     val chatId = AiAssistProtocol.chatIdOf(made.response)!!
-    val withId = AiAssistProtocol.askRequestV5(AiAssistRequest(AiAssistTask.answer("e questa?"), chat = AiAssistChat.Existing(chatId), history = AiAssistRequest.HistoryNone), AiAssistChatIds.next())
+    val withId = AiAssistProtocol.askRequestV5(AiAssistRequest(AiAssistTask.answer("e questa?"), chat = AiAssistChat.Existing(chatId), history = AiAssistRequest.HistoryNone, language = "it"), AiAssistChatIds.next())
     assertEquals(AiAssistError.Failed, host.ask(Kbd.caller, withId, listener()).response.errorCode())
-    val withNew = AiAssistProtocol.askRequestV5(AiAssistRequest(AiAssistTask.answer("e questa?"), chat = AiAssistChat.New, history = AiAssistRequest.HistoryNone), AiAssistChatIds.next())
+    val withNew = AiAssistProtocol.askRequestV5(AiAssistRequest(AiAssistTask.answer("e questa?"), chat = AiAssistChat.New, history = AiAssistRequest.HistoryNone, language = "it"), AiAssistChatIds.next())
     assertEquals(AiAssistError.Failed, host.ask(Kbd.caller, withNew, listener()).response.errorCode())
     advanceUntilIdle()
     assertEquals("solo la prima domanda", 1, executor.calls.size)
@@ -194,9 +194,9 @@ class K05HistoryProtocolTest {
     assertEquals(0, recorded.entries().size)
     // Il cliente non la lascia nemmeno scrivere.
     val keyboard = client(DirectConnector(host, Kbd.caller))
-    val r = runCatching { keyboard.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.Existing(chatId), history = AiAssistRequest.HistoryNone)) }
+    val r = runCatching { keyboard.start(AiAssistRequest(AiAssistTask.answer("q"), chat = AiAssistChat.Existing(chatId), history = AiAssistRequest.HistoryNone, language = "it")) }
     assertTrue(r.exceptionOrNull() is IllegalArgumentException)
-    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"), history = AiAssistRequest.HistoryFull)) }.exceptionOrNull() is IllegalArgumentException)
+    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"), history = AiAssistRequest.HistoryFull, language = "it")) }.exceptionOrNull() is IllegalArgumentException)
   }
 
   @Test fun `history full - una chat nuova senza file nasce, si allunga e si riapre in PampAI`() = runTest {
@@ -248,9 +248,9 @@ class K05HistoryProtocolTest {
     val texts = AiAssistTextChats(InMemoryAiAssistChatStore())
     val executor = echo()
     val host = v5Host(executor, texts = texts, files = FilesKit().host)
-    val rewrite = v5Json(AiAssistRequest(AiAssistTask.proofread("testo"), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull))
+    val rewrite = v5Json(AiAssistRequest(AiAssistTask.proofread("testo"), chat = AiAssistChat.New, history = AiAssistRequest.HistoryFull, language = "it"))
     assertEquals("uno strumento di scrittura non resta mai", AiAssistError.Failed, host.ask(Kbd.caller, rewrite, null).response.errorCode())
-    val noChat = v5Json(AiAssistRequest(AiAssistTask.answer("q"), history = AiAssistRequest.HistoryFull))
+    val noChat = v5Json(AiAssistRequest(AiAssistTask.answer("q"), history = AiAssistRequest.HistoryFull, language = "it"))
     assertEquals(AiAssistError.Failed, host.ask(Kbd.caller, noChat, null).response.errorCode())
     assertEquals("senza sendId", AiAssistError.Failed, host.ask(Kbd.caller, v5Json(full("q"), sendId = null), null).response.errorCode())
     assertEquals("l'archivio ha i file, non le chat di testo", AiAssistError.NotAuthorized, host.ask(Archive.caller, v5Json(full("q")), null).response.errorCode())
@@ -321,7 +321,7 @@ class K05HistoryProtocolTest {
     assertEquals(0, recorded.entries().size)
     // Il cliente: un campo vuol dire il 5.
     val keyboard = client(DirectConnector(host, Kbd.caller))
-    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"), field = field)) }.exceptionOrNull() is IllegalArgumentException)
+    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"), field = field, language = "it")) }.exceptionOrNull() is IllegalArgumentException)
   }
 
   @Test fun `il turno intero sta sotto i 24000 caratteri, campo e regole compresi`() = runTest {
@@ -349,7 +349,7 @@ class K05HistoryProtocolTest {
     val kit = FilesKit()
     val executor = echo()
     val host = v5Host(executor, history = recorded, files = kit.host)
-    val legacy = askJson(AiAssistRequest(AiAssistTask.answer("ciao"), tools = AiAssistRequest.ToolsNone))
+    val legacy = askJson(AiAssistRequest(AiAssistTask.answer("ciao"), tools = AiAssistRequest.ToolsNone, language = "it"))
     assertEquals(AiAssistError.Failed, host.ask(Kbd.caller, legacy, listener()).response.errorCode())
     val v4 = askFile("q", AiAssistChat.New, bytes = fakePdf(2), uri = kit.archive.serve(fakePdf(2)))
     assertEquals(AiAssistError.Failed, host.ask(Kbd.caller, v4, listener()).response.errorCode())
@@ -358,7 +358,7 @@ class K05HistoryProtocolTest {
     assertEquals(0, recorded.entries().size)
     assertTrue(kit.archive.opened.isEmpty())
     val keyboard = client(DirectConnector(host, Kbd.caller), AiAssistClientConfig(requireHistory = true))
-    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"))) }.exceptionOrNull() is IllegalArgumentException)
+    assertTrue(runCatching { keyboard.ask(AiAssistRequest(AiAssistTask.answer("q"), language = "it")) }.exceptionOrNull() is IllegalArgumentException)
   }
 
   @Test fun `lo stesso invio due volte - la stessa domanda e la stessa chat`() = runTest {
@@ -389,7 +389,7 @@ class K05HistoryProtocolTest {
     assertEquals(5, status.protocol)
     assertEquals(setOf(AiAssistTask.KindAnswer, AiAssistTask.KindRewrite, AiAssistTask.KindTranslate), status.tasks)
     assertFalse(status.tools || status.page)
-    assertTrue(AiAssistEntry.of(status).enabled)
+    assertTrue(AiAssistEntry.of(status, "it").enabled)
 
     val fixed = keyboard.run(none(AiAssistTask.proofread("ciao a tutti @mario", "it")))
     assertTrue(fixed.done)

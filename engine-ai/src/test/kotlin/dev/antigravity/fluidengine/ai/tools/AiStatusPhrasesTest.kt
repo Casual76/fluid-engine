@@ -57,7 +57,7 @@ class AiStatusPhrasesTest {
   }
 
   @Test fun `le frasi giuste per gli strumenti tipici, in italiano e in inglese`() {
-    fun it(name: String) = AiStatusPhrases.tool(name).line
+    fun it(name: String) = AiStatusPhrases.tool(name, "it").line
     fun en(name: String) = AiStatusPhrases.tool(name, "en").line
     assertEquals("Leggo il meteo", it("meteo_previsioni"))
     assertEquals("Reading the weather", en("meteo_previsioni"))
@@ -94,28 +94,28 @@ class AiStatusPhrasesTest {
   }
 
   @Test fun `uno strumento fuori catalogo dice Uso col nome dell'app`() {
-    val named = AiStatusPhrases.tool("motore_stato", hasApp = true, appName = "Universal Converter")
+    val named = AiStatusPhrases.tool("motore_stato", "it", hasApp = true, appName = "Universal Converter")
     assertEquals("Uso Universal Converter", named.line)
     assertFalse(named.known)
     assertEquals(AiStatusPhrases.IconTool, named.icon)
     assertEquals("Using Fluid Weather", AiStatusPhrases.tool("zzz", "en", hasApp = true, appName = "Fluid Weather").line)
-    assertEquals("Uso un'app", AiStatusPhrases.tool("crea_qualcosa", hasApp = true).line)
-    assertEquals("Uso uno strumento", AiStatusPhrases.tool("motore_stato").line)
+    assertEquals("Uso un'app", AiStatusPhrases.tool("crea_qualcosa", "it", hasApp = true).line)
+    assertEquals("Uso uno strumento", AiStatusPhrases.tool("motore_stato", "it").line)
     assertEquals("Using a tool", AiStatusPhrases.tool("zzz", "en").line)
     // Uno strumento del catalogo resta la sua frase anche col nome dell'app.
-    assertEquals("Leggo il meteo", AiStatusPhrases.tool("meteo_previsioni", hasApp = true, appName = "Fluid Weather").line)
+    assertEquals("Leggo il meteo", AiStatusPhrases.tool("meteo_previsioni", "it", hasApp = true, appName = "Fluid Weather").line)
   }
 
   @Test fun `una riga scritta a mano diventa una frase fissa, e il suo testo non esce`() {
-    assertEquals("Controllo i voti", AiStatusPhrases.fromLine("Controllo i voti").line)
-    assertEquals("Leggo il meteo", AiStatusPhrases.fromLine("Controllo il meteo").line)
-    assertEquals("Leggo la posta", AiStatusPhrases.fromLine("Leggo la mail di Claude Martin", hasApp = true).line)
-    assertEquals("Guardo il calendario", AiStatusPhrases.fromLine("Apro il calendario di Kimi").line)
-    assertEquals("Uso un'app", AiStatusPhrases.fromLine("Scrivo a Gemma Rossi", hasApp = true).line)
-    assertEquals("Uso Pampa Mail", AiStatusPhrases.fromLine("Scrivo a Gemma Rossi", hasApp = true, appName = "Pampa Mail").line)
-    val model = AiStatusPhrases.fromLine("Chiedo a llama-3.1-8b-instant su Groq", seed = 5)
+    assertEquals("Controllo i voti", AiStatusPhrases.fromLine("Controllo i voti", "it").line)
+    assertEquals("Leggo il meteo", AiStatusPhrases.fromLine("Controllo il meteo", "it").line)
+    assertEquals("Leggo la posta", AiStatusPhrases.fromLine("Leggo la mail di Claude Martin", "it", hasApp = true).line)
+    assertEquals("Guardo il calendario", AiStatusPhrases.fromLine("Apro il calendario di Kimi", "it").line)
+    assertEquals("Uso un'app", AiStatusPhrases.fromLine("Scrivo a Gemma Rossi", "it", hasApp = true).line)
+    assertEquals("Uso Pampa Mail", AiStatusPhrases.fromLine("Scrivo a Gemma Rossi", "it", hasApp = true, appName = "Pampa Mail").line)
+    val model = AiStatusPhrases.fromLine("Chiedo a llama-3.1-8b-instant su Groq", "it", seed = 5)
     assertEquals(AiStatusPhrases.KindThinking, model.kind)
-    assertEquals(AiStatusPhrases.thinking(AiStatusPhrases.firstThinking(5)), model.line)
+    assertEquals(AiStatusPhrases.thinking(AiStatusPhrases.firstThinking(5), "it"), model.line)
     assertTrue(AiStatusPhrases.isPhrase("Leggo il meteo"))
     assertTrue(AiStatusPhrases.isPhrase("Reading the weather"))
     assertFalse(AiStatusPhrases.isPhrase("Scrivo a Gemma Rossi"))

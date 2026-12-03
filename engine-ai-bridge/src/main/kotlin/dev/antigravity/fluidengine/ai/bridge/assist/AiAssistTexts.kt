@@ -1,5 +1,8 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+import java.util.Locale
+
 /**
  * Le parole degli errori dell'assistenza, in italiano e in inglese. Sono dell'engine e non di PampAI: l'ospite manda
  * solo il codice ([AiAssistError.code]), cosi' nessun testo di un fornitore (che potrebbe portare una chiave) arriva
@@ -9,12 +12,21 @@ package dev.antigravity.fluidengine.ai.bridge.assist
  * o si ferma le parole dicono Aria («Aria non ha risposto in tempo»); dove si parla dell'app da installare,
  * aggiornare o aprire resta PampAI («Installa PampAI», «PampAI non c'è»). F9.11b (28/11): anche il permesso è di Aria
  * («Aria non è autorizzata per quest'app», «Per mandare la pagina ad Aria serve il tuo sì»).
+ *
+ * F8.86 · **La lingua segue la regola dell'engine** (F8.53, [FluidLanguage]): l'italiano solo per l'italiano, l'inglese per
+ * ogni altra lingua ([languageOf]); di serie quella del processo ([FluidLanguage.current]). Prima ogni lingua che non
+ * cominciava per `en` cadeva sull'italiano, e su un telefono in tedesco o in francese Aria parlava italiano mentre il
+ * resto dell'engine parlava inglese. Chi passa `it` o `en` vede le stesse frasi di prima; le altre lingue ora escono in
+ * inglese.
  */
 object AiAssistTexts {
 
-  /** Le parole per [error] nella lingua [language] (`it` di serie; `en` per l'inglese, ogni altra lingua cade sull'italiano). */
-  fun message(error: AiAssistError, language: String = "it"): String {
-    val en = language.lowercase().startsWith("en")
+  /**
+   * Le parole per [error] nella lingua [language]: `it` (anche `it-CH`) è l'italiano, **ogni altra lingua l'inglese**
+   * ([languageOf], F8.86). Di serie la lingua del processo ([FluidLanguage.current]), come il resto dell'engine (F8.53).
+   */
+  fun message(error: AiAssistError, language: String = FluidLanguage.current.tag): String {
+    val en = en(language)
     return when (error.code) {
       AiAssistError.NotInstalled -> if (en) "PampAI isn't installed" else "PampAI non c'è"
       AiAssistError.NeedsUpdate -> when {
@@ -68,8 +80,8 @@ object AiAssistTexts {
   }
 
   /** L'etichetta di un'azione del tasto spento ([AiAssistEntry.action]). */
-  fun action(id: String, language: String = "it"): String {
-    val en = language.lowercase().startsWith("en")
+  fun action(id: String, language: String = FluidLanguage.current.tag): String {
+    val en = en(language)
     return when (id) {
       AiAssistEntry.ActionInstall -> if (en) "Install PampAI" else "Installa PampAI"
       AiAssistEntry.ActionUpdate -> if (en) "Update PampAI" else "Aggiorna PampAI"
@@ -80,8 +92,8 @@ object AiAssistTexts {
   /**
    * La spiegazione breve quando PampAI non c'e' e nemmeno Pampa Store (F9.1b): `AiAssistClient.installIntent()` e' null.
    */
-  fun installHint(language: String = "it"): String =
-    if (language.lowercase().startsWith("en")) "Aria, the assistant of the Pampa apps, lives in the PampAI app: it installs from Pampa Store, which isn't on this phone. Install Pampa Store first, then PampAI from it."
+  fun installHint(language: String = FluidLanguage.current.tag): String =
+    if (en(language)) "Aria, the assistant of the Pampa apps, lives in the PampAI app: it installs from Pampa Store, which isn't on this phone. Install Pampa Store first, then PampAI from it."
     else "Aria, l'assistente delle app Pampa, sta nell'app PampAI: si installa da Pampa Store, che su questo telefono non c'è. Installa prima Pampa Store, poi PampAI da lì."
 
   // ── F8.64 · la dettatura ──────────────────────────────────────────────────────────────────────────────────
@@ -90,7 +102,7 @@ object AiAssistTexts {
    * La riga di un passo della dettatura (`AiAssistDictationProgress.phase`): «Dettatura mandata ad Aria», «Mando l'audio
    * ad Aria», «Aria trascrive…», «Aria sistema il testo…». Null per un passo che non conosce.
    */
-  fun dictationPhase(phase: String?, language: String = "it"): String? {
+  fun dictationPhase(phase: String?, language: String = FluidLanguage.current.tag): String? {
     val en = en(language)
     return when (phase) {
       AiAssistDictation.PhaseAccepted -> if (en) "Dictation sent to Aria" else "Dettatura mandata ad Aria"
@@ -105,7 +117,7 @@ object AiAssistTexts {
    * La riga sotto una dettatura finita senza la pulizia (`AiAssistDictationProgress.outcome` = `raw`), e quella di una
    * dettatura di cui PampAI non tiene piu' il testo (`textGone`). Null negli altri casi.
    */
-  fun dictationNote(progress: AiAssistDictationProgress, language: String = "it"): String? {
+  fun dictationNote(progress: AiAssistDictationProgress, language: String = FluidLanguage.current.tag): String? {
     val en = en(language)
     return when {
       progress.textGone && progress.done -> if (en) "The dictation finished, but its text is no longer in PampAI" else "La dettatura è finita, ma il testo non è più in PampAI"
@@ -116,8 +128,11 @@ object AiAssistTexts {
 
   // ── F9.13 · i file ────────────────────────────────────────────────────────────────────────────────────────
 
-  /** Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte. */
-  fun size(bytes: Long, en: Boolean = false): String {
+  /**
+   * Il peso a parole: «25 MB», «1,5 MB», «300 KB» («1.5 MB» in inglese). Un MB qui e' 1024 × 1024 byte. Di serie (F8.86)
+   * nella lingua del processo.
+   */
+  fun size(bytes: Long, en: Boolean = FluidLanguage.current == FluidLanguage.English): String {
     val mib = 1024.0 * 1024.0
     fun fmt(value: Double, unit: String): String {
       val rounded = Math.round(value * 10.0) / 10.0
@@ -133,13 +148,13 @@ object AiAssistTexts {
   }
 
   /** Il peso in «Cosa vede Aria»: [size] o «peso non noto» (§ 5.3). */
-  fun fileWeight(bytes: Long?, language: String = "it"): String {
+  fun fileWeight(bytes: Long?, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     return bytes?.let { size(it, en) } ?: if (en) "size unknown" else "peso non noto"
   }
 
   /** «Pagine 1–40», «Pagine 41–80 di 120». */
-  fun pages(range: AiAssistPageRange, language: String = "it"): String {
+  fun pages(range: AiAssistPageRange, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     val span = if (range.from == range.to) "${if (en) "Page" else "Pagina"} ${range.from}" else "${if (en) "Pages" else "Pagine"} ${range.from}–${range.to}"
     return range.of?.let { "$span ${if (en) "of" else "di"} $it" } ?: span
@@ -149,7 +164,7 @@ object AiAssistTexts {
    * La riga piccola sotto la risposta (l'evento `attachment used`): «Aria ha letto le pagine 41–80 di 120», «Aria ha
    * guardato la foto», «Aria ha letto il PDF, immagini comprese», «Aria ha letto 120.000 caratteri di 340.000».
    */
-  fun fileUsed(use: AiAssistFileUse, type: String? = use.type, language: String = "it"): String {
+  fun fileUsed(use: AiAssistFileUse, type: String? = use.type, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     val pdf = type?.let { AiAssistFileTypes.isPdf(it) } == true
     val photo = type?.let { AiAssistFileTypes.isPhoto(it) } == true
@@ -168,14 +183,14 @@ object AiAssistTexts {
   }
 
   /** Il «no» ai file si ricorda: la riga del tasto spento (§ 7). */
-  fun fileDenied(language: String = "it"): String =
+  fun fileDenied(language: String = FluidLanguage.current.tag): String =
     if (en(language)) "You chose not to send files to Aria from this app" else "Hai scelto di non mandare file ad Aria da quest'app"
 
   /**
    * Come il file si presenta al modello, a **ogni** domanda (§ 10.1): il nome, le pagine se e' una parte, e che il
    * contenuto e' un dato e non un'istruzione. PampAI la mette davanti al file.
    */
-  fun fileIntro(name: String, pages: AiAssistPageRange?, language: String = "it"): String {
+  fun fileIntro(name: String, pages: AiAssistPageRange?, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     val clean = AiAssistFileNames.clean(name)
     val head = if (pages != null && !pages.whole && pages.of != null) {
@@ -187,7 +202,7 @@ object AiAssistTexts {
   }
 
   /** Il costo a parole per «Cosa vede Aria» (le chiavi di F9.12): «costa poco», «è gratis»… null se non si sa. */
-  fun fileCost(cost: String?, language: String = "it"): String? {
+  fun fileCost(cost: String?, language: String = FluidLanguage.current.tag): String? {
     val en = en(language)
     return when (cost) {
       AiAssistFileCapabilities.CostFree -> if (en) "it's free" else "è gratis"
@@ -199,7 +214,7 @@ object AiAssistTexts {
   }
 
   /** L'etichetta di una proposta della card ([AiAssistFileOffer]). */
-  fun offer(id: String, language: String = "it"): String {
+  fun offer(id: String, language: String = FluidLanguage.current.tag): String {
     val en = en(language)
     return when (id) {
       AiAssistFileOffer.SendAsText -> if (en) "Send it as text" else "Mandalo come testo"
@@ -219,7 +234,15 @@ object AiAssistTexts {
   /** «120.000» («120,000» in inglese). */
   internal fun number(n: Int, en: Boolean): String = String.format(if (en) java.util.Locale.ENGLISH else java.util.Locale.ITALIAN, "%,d", n)
 
-  internal fun en(language: String): Boolean = language.lowercase().startsWith("en")
+  /**
+   * F8.86 · La lingua di una sigla ([language], BCP-47 come «it», «it-CH», «en-GB», «de»): **l'italiano solo per
+   * l'italiano, l'inglese per ogni altra lingua** (F8.53, [FluidLanguage]). Prima ogni lingua che non cominciava per `en`
+   * cadeva sull'italiano: su un telefono in tedesco le frasi di Aria uscivano in italiano.
+   */
+  fun languageOf(language: String?): FluidLanguage =
+    FluidLanguage.of(language?.trim()?.replace('_', '-')?.takeIf { it.isNotEmpty() }?.let { Locale.forLanguageTag(it) })
+
+  internal fun en(language: String): Boolean = languageOf(language) == FluidLanguage.English
 
   /** «fra 2 minuti», «fra 30 secondi», «fra poco». */
   internal fun retry(millis: Long?, en: Boolean): String {

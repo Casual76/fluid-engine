@@ -22,7 +22,6 @@ import dev.antigravity.fluidengine.ui.page.LocalFluidBarPieceSink
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -996,7 +995,7 @@ internal fun FluidGlassIconButtonCore(
           Modifier
         },
       )
-      .alpha(if (enabled) 1f else 0.38f)
+      .fluidDimmed(enabled, 0.38f)
       .size(lensWidth.coerceAtLeast(FluidGlassIconTouchTargetSize),
         lens.coerceAtLeast(FluidGlassIconTouchTargetSize))
       .fluidPressable(
@@ -1289,7 +1288,7 @@ fun FluidGlassButton(
   val pressed = modifier
     // Flessibile: tutta la larghezza data, con l'etichetta al centro (`buttonSizing(.flexible)`).
     .then(if (sizing == FluidButtonSizing.Flexible) Modifier.fillMaxWidth() else Modifier)
-    .alpha(if (enabled) 1f else 0.38f)
+    .fluidDimmed(enabled, 0.38f)
     // Il bersaglio del gesto resta nelle coordinate di riposo anche mentre il contenuto cresce.
     .fluidPressable(
       onClick = onClick,

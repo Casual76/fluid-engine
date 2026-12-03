@@ -533,7 +533,12 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   la radice di un `FluidNavHost` la barra in alto la disegna l'host, ed è quella della scheda scelta: titolo grande,
   titolo agganciato e tasti, anche con tutte le schede vive, dal fotogramma in cui la pagina della scheda compare;
   nel fotogramma della consegna, con ancora sopra la pagina di prima, resta la sua (F8.82: fino ad allora la barra
-  cambiava un fotogramma prima della pagina); le schede nascoste non la toccano. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
+  cambiava un fotogramma prima della pagina); le schede nascoste non la toccano. Dalla F8.84 anche **il vetro della
+  barra** (la striscia sfumata in cima, i tasti) è quello della pagina nuova già nel fotogramma in cui compare: durante la
+  consegna l'host guarda già il fondale della scheda che arriva (`FluidTabPagesBar.ReadAhead`), e la pagina, posata e
+  trasparente, lo registra. Fino alla F8.84 il fondale (che si registra solo se qualcuno lo guarda) nasceva vuoto proprio
+  in quel fotogramma, e tornando alla Posta scorsa la striscia mancava per un fotogramma: le righe nitide fino al bordo,
+  poi la striscia. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
@@ -867,13 +872,50 @@ FluidAdaptiveNavigation(
   e il riquadro non esce dal vetro). Le sezioni sono **elementi di un elenco** (quante sono e la posizione di ognuna,
   scelta o no), le intestazioni sono **titoli**. Il ☰ si chiama «Barra laterale» e dice lo stato, **«Aperta»** o
   **«Ripiegata»**, con le azioni «espandi» e «comprimi». Aperta a mano, la barra annuncia il suo titolo, ha l'azione
-  «chiudi», e la pagina velata sparisce per TalkBack.
+  «chiudi», e tutto il resto sparisce per TalkBack, discendenti compresi (F8.87b: prima spariva solo il riquadro della
+  pagina, e le sue righe restavano raggiungibili).
 - **Tastiera e mouse.** Il modello che l'engine ha già: le righe si raggiungono col Tab e hanno l'anello del fuoco, col
   mouse si accendono a metà (`fluidRowPressable`, il velo delle zone), Esc richiude la barra aperta a mano. L'engine non
   ha un modello delle scorciatoie (⌃⌘S di iPadOS): non c'è.
 - **Riduci movimento**: i due stati cambiano in un fotogramma, la lista e il messaggio con loro.
 - **Il rail resta** per le app che non dichiarano `sidebar`: nessuna rottura. `options.railInset(maxWidth)` con la barra
   dà la colonna ripiegata (112 dp); con la barra le cartelle non hanno più bisogno del pannello.
+- **Dentro un host delle pagine** (F8.87, M-100 di Pampa Mail). Se la navigazione sta nella pagina di un `FluidNavHost`
+  (il guscio di Mail: un host solo, con la pagina delle zone e sopra di lei la mail aperta come pagina in verticale), la
+  barra in alto di una pagina a **una colonna** (una zona, la lista senza dettaglio accanto) la disegna l'host, sopra la
+  pagina intera. Dalla F8.87 **la barra dell'host comincia dopo la colonna** (ripiegata, aperta accanto alla pagina, e
+  durante il movimento fotogramma per fotogramma): il vetro della fascia, «Torna all'inizio», i tasti, la barra in basso
+  e il campo della ricerca stanno sopra la pagina, il titolo agganciato si centra sulla pagina, il titolo grande resta
+  dov'è. Con la barra **aperta a mano** sopra la pagina, la barra dell'host è **tagliata dove la barra laterale copre**,
+  nel disegno e nei tocchi. Prima della F8.87 la fascia «Torna all'inizio» passava sopra la metà alta del ☰ e ne prendeva il
+  tocco. Una pagina che copre la navigazione (la mail come pagina) ha la barra a finestra intera; mentre arriva, il bordo
+  della barra passa dall'una all'altra col peso dello sfondo della barra. L'app non scrive niente. Sotto i 600 dp (la
+  pillola) niente cambia.
+- **Indietro con la barra aperta a mano** (F8.87, M-101). Il gestore della barra aperta a mano **c'è solo mentre è
+  aperta** (la regola dei gestori della 3.0.6, come `FluidDrawer` e i modali): si apre dopo i gestori che l'app ha già
+  composti (il «chiudi la mail accanto» di Mail) e Indietro richiude **prima la sola barra**, poi la mail. Un gestore che
+  l'app compone dopo l'apertura (una ricerca che si apre) è l'ultimo, e vince lui, come sempre.
+- **I controlli della barra della lista restano nella lista** (F8.87, M-102). Mentre la lista si stringe, i controlli
+  della sua barra (il campo della ricerca, l'avatar, i tasti) stanno nel pannello della lista in ogni fotogramma, e la
+  freccia della mail non ci passa sopra. Col vetro nuovo il piano li porta col riquadro senza viaggio (D R5); col vetro di
+  prima (un driver che rifiuta gli shader, il ripiego) il campo della ricerca faceva il viaggio da sé, e il viaggio da
+  334 ms ripartiva a ogni fotogramma: restava indietro di centinaia di dp, usciva dalla lista («Cer‹ la posta») e arrivava
+  dopo il passaggio. Ora segue subito la barra che cambia larghezza e viaggia solo quando cambia la barra (un tasto che
+  arriva, il campo che si apre), anche a metà passaggio.
+- **Aperta a mano, tutto il resto è sotto il velo** (F8.87b, come su iPadOS). Mentre la barra è aperta a mano sopra la
+  pagina, quello che non è la barra laterale è un modale sotto il velo, **compresa la barra dell'host** (il campo della
+  ricerca e l'avatar di Mail, che stavano sopra il velo) e il campo della ricerca in cima alla pagina (F8.37):
+  - **si vede velato**: lo stesso velo della pagina (`GlassPaintedScrim`, 12% chiaro, 20% scuro), nella stessa proporzione
+    della corsa, quindi in un passo con «Riduci movimento». Sulla barra dell'host il velo sta **solo sui pixel che lei
+    disegna**: dove è trasparente si vede la pagina, già velata, e il velo non si somma. Si disegna nel layer della barra,
+    dopo di lei: nessuna sorgente di vetro cambia, e niente vetro sopra vetro;
+  - **un tocco ovunque fuori dalla barra laterale la richiude** e non arriva al controllo sotto (il campo non si apre,
+    l'avatar non risponde);
+  - **TalkBack legge solo la barra laterale**, come sotto un modale dell'engine: la pagina, la barra dell'host e il campo
+    spariscono coi discendenti finché è aperta, e tornano quando si richiude.
+  **Un tocco dentro la barra laterale non la chiude mai**: il vetro trattiene i suoi tocchi. Prima un tocco sul vetro vuoto
+  (accanto al ☰, fra «Scrivi» e le zone, sul bordo in basso) non trovava nessuno e arrivava al velo, che la richiudeva;
+  sotto le righe no (lo prendeva già lo scorrimento). L'app non scrive niente. Sotto i 600 dp niente cambia.
 
 In galleria, «Elementi nuovi» → «Posta su tablet» (`--es novita.scene posta-su-tablet`): sul tablet in orizzontale apri
 un messaggio, chiudilo con Indietro, prova il ☰ da ripiegata; sul telefono resta la pillola.
@@ -1182,6 +1224,24 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   della galleria (chiaro, scuro, 200%, telefono) in `build/reports/f8-81/catture/`. Il bilancio: `f8p81.bilancio` (il
   formato telefono, dove la scena è la pillola) e `F8p81TabletBalanceTest` (la stessa scena sul Tab S9 col copione dei
   bilanci: solo misura, con le invarianti; la barra aperta costa un vetro e nessuna cattura mentre la lista scorre).
+- F8.87 (M-100, M-101, M-102 di Pampa Mail): `F8p87HostBarInsetTest` (engine-ui: quanto la barra dell'host lascia alla
+  navigazione, a riposo e fra due pagine che si muovono). `F8p87SidebarDefectsTest` (sample; sulla base cadono 9 casi su
+  11, tutti tranne i due col vetro sano, dove il difetto non c'era): `F8p87MenuButtonUnderHostBarTest` (un host delle
+  pagine con la navigazione nella sua pagina: un tocco vero nella metà alta del ☰ apre la barra ripiegata a 800 dp e
+  ripiega quella aperta a 1000 dp, e la lista resta dov'era; «Torna all'inizio» comincia a 112 dp ripiegata e a 304 aperta,
+  e fa ancora il suo lavoro sopra la lista; aperta a mano, la barra dell'host non prende i tocchi sopra il suo vetro; da
+  destra a sinistra; il telefono a tutta larghezza), `F8p87BackOverMailTest` (Indietro con
+  la barra aperta a mano sopra una mail chiude la sola barra, poi la mail; un gestore dell'app nato dopo l'apertura vince
+  lui) e `F8p87SplitBarControlsTest` (il passaggio aperta → ripiegata col fondale unico di Mail, fotogramma per fotogramma,
+  col vetro di prima e con quello sano, anche con un tasto che compare a metà: il campo e l'avatar sempre nella lista, la
+  freccia della mail mai sopra il campo, a riposo il campo prima dell'avatar; i fotogrammi in `build/f8-87/`).
+- F8.87b (barra laterale aperta a mano come un modale): `F8p87bSidebarModalTest` (sample, Robolectric col dito vero,
+  l'albero di TalkBack letto dal fornitore di Compose e i pixel della finestra; sulla base cadono 7 casi su 7):
+  `F8p87bHostBarUnderVeilTest` (un host delle pagine con la barra della lista di Mail, a 800 dp: un tocco sul campo della
+  ricerca e sull'avatar velati richiude la barra laterale e non arriva al controllo; TalkBack non trova niente fuori
+  dalla barra laterale e ritrova tutto a barra chiusa; quattro tocchi sul vetro vuoto non la chiudono; l'avatar velato
+  come la pagina e la pagina trasparente senza velo doppio, anche con «Riduci movimento»; le copie in `build/f8-87b/`) e
+  `F8p87bPageSearchFieldUnderVeilTest` (il campo della ricerca della pagina, F8.37, sotto il velo).
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.
 - F8.58 (sample): `F8p58PillTest`, col vetro vero, fotogramma per fotogramma nella shell di un'app: al tocco l'app riceve
   la scelta 160 ms dopo e la pagina cambia in un fotogramma col vetro che la segue; trascinata, la pagina cambia solo al
@@ -1219,6 +1279,9 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
 - `F8p82ZoneSwitchTitleTest` (sample, F8.82): lo stesso guscio coi pixel della finestra, la Posta scorsa e la Chat in
   cima, il ritorno alla Posta fotogramma per fotogramma: in ogni fotogramma la pagina, il titolo grande, il titolo
   agganciato e la barra sono della stessa zona (sulla base la pagina della Chat restava sotto il titolo «Posta»).
+- `F8p84ZoneSwitchBarGlassTest` (sample, F8.84): lo stesso guscio, nei due versi (Chat → Posta e Posta → Chat), con le
+  zone vive e col ripiego di Mail: in ogni fotogramma la fascia in cima è quella a riposo della zona che si vede (sulla
+  R22 il primo fotogramma della Posta non aveva la striscia).
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

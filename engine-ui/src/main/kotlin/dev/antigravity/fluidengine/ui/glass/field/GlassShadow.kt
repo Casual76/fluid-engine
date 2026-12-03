@@ -1490,6 +1490,7 @@ internal class GlassShadowElement(
   override fun update(node: GlassShadowNode) {
     node.outline = outline
     node.shadow = shadow
+    node.noteChanged()
     node.invalidateDraw()
   }
 
@@ -1525,6 +1526,13 @@ private class SharedGlassShadow(val context: GraphicsContext) {
   /** F8.58 · Questa maschera è nata da due lastre che hanno cambiato forma insieme (vedi [GlassShadowPool.acquire]). */
   var coMoved = false
 
+  /**
+   * F8.84 · Quanti dei suoi utenti hanno un'ombra nuova (il loro elemento è cambiato: al cambio di tema la superficie si
+   * ricrea) e non l'hanno ancora disegnata. Quando sono tutti, l'ombra cambia per tutti nello stesso fotogramma: vedi
+   * `together` in [GlassShadowPool.acquire].
+   */
+  var changing = 0
+
   init {
     if (counted) FluidGlassDiagnostics.countLayer(FluidGlassLayerKind.Shadow, 1)
   }
@@ -1543,6 +1551,13 @@ private object GlassShadowPool {
     pieces: GlassShadowPieces,
     spec: GlassShadowSpec,
     density: Float,
+    /**
+     * F8.84 · Tutti gli utenti di [old] hanno un'ombra nuova da disegnare in questo fotogramma (un cambio di tema). Allora
+     * la maschera comune si aggiorna sul posto, e chi disegna dopo la trova già uguale alla sua. Fino alla F8.84 il primo
+     * ne faceva una nuova e gli altri la raggiungevano: un layer nato a metà fotogramma, che in quel fotogramma non si
+     * vedeva (il pomello degli interruttori senza ombra subito dopo il cambio di tema, nelle sezioni con più di uno).
+     */
+    together: Boolean = false,
   ): SharedGlassShadow {
     if (old != null && old.matches(pieces, spec, density)) return old
     val same = if (GlassCostLevers.shadows) {
@@ -1563,7 +1578,7 @@ private object GlassShadowPool {
       release(old)
       return same
     }
-    val entry = if (old?.users == 1) old else {
+    val entry = if (old != null && (old.users == 1 || together)) old else {
       release(old)
       SharedGlassShadow(context).also {
         it.users = 1
@@ -1609,16 +1624,33 @@ internal class GlassShadowNode(
   private val pieces = GlassShadowPieces()
   private val census = GlassNodeCensus(FluidGlassNodeKind.Shadow)
 
+  /** F8.84 · La maschera su cui questo nodo è contato fra quelli che cambiano ([SharedGlassShadow.changing]), o null. */
+  private var countedOn: SharedGlassShadow? = null
+
+  /** F8.84 · L'elemento è cambiato: l'ombra nuova arriva col prossimo disegno. */
+  fun noteChanged() {
+    if (countedOn == null) countedOn = shared?.also { it.changing++ }
+  }
+
+  private fun drewChange() {
+    countedOn?.let { it.changing-- }
+    countedOn = null
+  }
+
   override fun ContentDrawScope.draw() {
     pieces.clear()
     with(outline) { resolve(pieces) }
     val paint = shadow()
     glassShadowDrawProbe?.invoke(this, paint)
+    val old = shared
+    // F8.84: contato prima di disegnare, compreso questo nodo.
+    val together = old != null && old.users > 1 && old.changing >= old.users
+    drewChange()
     if (paint == null || pieces.isEmpty()) {
-      GlassShadowPool.release(shared)
+      GlassShadowPool.release(old)
       shared = null
     } else {
-      val entry = GlassShadowPool.acquire(shared, requireGraphicsContext(), pieces, paint, density)
+      val entry = GlassShadowPool.acquire(old, requireGraphicsContext(), pieces, paint, density, together)
       shared = entry
       entry.painter.draw(this, pieces, paint)
     }
@@ -1628,6 +1660,7 @@ internal class GlassShadowNode(
   override fun onAttach() = census.attached()
 
   override fun onDetach() {
+    drewChange()
     GlassShadowPool.release(shared)
     shared = null
     census.detached()

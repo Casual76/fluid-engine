@@ -551,6 +551,20 @@ class FluidPageHostState internal constructor() {
     return (x + inset) to (x + width - inset)
   }
 
+  /**
+   * F8.87 (M-100 di Pampa Mail) · Di quanti px la barra dell'host comincia dopo il bordo sinistro dell'host: la colonna della
+   * navigazione adattiva che sta dentro la pagina (vedi [FluidPageBarNavigation]). Zero di serie, e da destra a sinistra
+   * (lì la barra si accorcia dal lato destro). Scritto dalla barra quando si posa, letto nel suo disegno.
+   */
+  internal var barStartPx by mutableFloatStateOf(0f)
+
+  /** [upperCoverage] nelle coordinate della barra dell'host, che una navigazione nella pagina sposta ([barStartPx]). */
+  internal fun barCoverage(): Pair<Float, Float> {
+    val (left, right) = upperCoverage()
+    val dx = barStartPx
+    return if (dx == 0f) left to right else (left - dx) to (right - dx)
+  }
+
   /** La pila che l'host ha appena ricevuto. Chiamata dopo ogni composizione dell'host. */
   internal fun onStack(stack: List<Any>) {
     if (stack == processed) return

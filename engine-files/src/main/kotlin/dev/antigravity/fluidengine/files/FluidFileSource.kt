@@ -4,7 +4,9 @@ import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
+import dev.antigravity.fluidengine.viewer.FluidThumbnailSource
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
+import dev.antigravity.fluidengine.viewer.FluidViewerOptions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.text.Collator
@@ -16,6 +18,9 @@ import java.util.Locale
  * relativo): con l'id della sorgente identifica l'elemento nei recenti, nelle chiavi delle liste e nel viaggio d'oro.
  * [uri] è l'indirizzo da cui il visore legge il file (null per una cartella di una sorgente virtuale); una cartella
  * dice, se lo sa, quanti elementi contiene ([childCount]).
+ *
+ * F8.89 (E-60) · [revision] è la revisione del file per la sorgente (l'ETag del server, un'impronta, un numero): arriva
+ * al visore e alla chiave delle miniature, anche nella cache su disco dell'app. Null: valgono dimensione e data.
  */
 @Immutable
 data class FluidFileItem(
@@ -27,13 +32,14 @@ data class FluidFileItem(
   val modifiedAtMillis: Long? = null,
   val uri: Uri? = null,
   val childCount: Int? = null,
+  val revision: String? = null,
 ) {
   /** La famiglia del file, per l'icona e per TalkBack. */
   val kind: FluidFileKind get() = FluidFileKind.from(mimeType, name)
 
   /** Il file per i visori dell'engine; null per una cartella o un file senza indirizzo. */
   fun viewerFile(): FluidViewerFile? =
-    uri?.takeIf { !isFolder }?.let { FluidViewerFile(it, name, mimeType, sizeBytes, modifiedAtMillis) }
+    uri?.takeIf { !isFolder }?.let { FluidViewerFile(it, name, mimeType, sizeBytes, modifiedAtMillis, revision) }
 }
 
 /**
@@ -193,6 +199,18 @@ data class FluidFilePage(
  * - [searches]: vero se la sorgente cerca da sé ([FluidFileQuery.search]); falso: il browser legge tutta la cartella e
  *   filtra i nomi in memoria (senza badare a maiuscole e accenti).
  * - [changes] avvisa quando la cartella cambia (un provider che finisce di caricare, un file nuovo): il browser rilegge.
+ * - F8.89 (E-60) [thumbnails]: chi dà le miniature già fatte dei file della sorgente (il provider dell'app, la sua cache);
+ *   le tessere le chiedono prima a lui, e solo se non le ha le fa l'engine. Di serie null.
+ * - F8.89 (E-61) [viewerOptions]: le opzioni del visore per un file della sorgente (la copia prima di aprire con il suo
+ *   tetto per un NAS, «solo lettura»). Di serie null: quelle di serie del visore.
+ *
+ * ```kotlin
+ * class NasSource(…) : FluidFileSource {
+ *   override val thumbnails = FluidThumbnailSource.Provider        // il provider dell'app serve la sua cache
+ *   override fun viewerOptions(item: FluidFileItem) =
+ *     if (leggeDaUnaCopia(item)) FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true) else null
+ * }
+ * ```
  */
 interface FluidFileSource {
   /** L'id stabile della sorgente: entra nei recenti, nelle rotte e nelle chiavi. Senza «/». */
@@ -220,6 +238,20 @@ interface FluidFileSource {
   suspend fun list(query: FluidFileQuery): FluidFilePage
 
   fun changes(folder: String?): Flow<Unit> = emptyFlow()
+
+  /**
+   * F8.89 (E-60) · Le miniature già fatte dei file di questa sorgente, chieste dalle tessere **prima** di farle leggendo il
+   * file (dopo la cache dell'app, `FluidFileThumbnails.appCache`). Si chiama fuori dal filo principale; null o una
+   * miniatura che non c'è: la fa l'engine, come prima. Di serie null.
+   */
+  val thumbnails: FluidThumbnailSource? get() = null
+
+  /**
+   * F8.89 (E-61) · Le opzioni del visore per [item], un file di questa sorgente: per esempio
+   * `FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true)` per un documento del NAS che la sua
+   * famiglia legge da una copia. Null (di serie): quelle di tutto il visore.
+   */
+  fun viewerOptions(item: FluidFileItem): FluidViewerOptions? = null
 }
 
 /** Il nome per la ricerca: minuscolo, senza accenti («Città» trova «citta»). */

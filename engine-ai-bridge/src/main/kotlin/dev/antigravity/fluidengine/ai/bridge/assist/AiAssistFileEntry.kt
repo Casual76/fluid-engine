@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ai.bridge.assist
 
+import dev.antigravity.fluidengine.foundation.FluidLanguage
+
 /** Il nome di un file come puo' passare (§ 5.1): senza cartelle, senza caratteri di controllo, al piu' 120 caratteri. */
 object AiAssistFileNames {
   const val MaxChars = 120
@@ -79,11 +81,13 @@ object AiAssistFileOffer {
  * foto senza un modello che la guardi, PDF senza testo).
  *
  * @param appName il nome dell'app per «Aggiorna <app>», quando PampAI parla un blocco `files` che l'app non conosce.
+ *
+ * Le parole sono nella lingua [language] di [of]: di serie quella del telefono (F8.86, [FluidLanguage.current]).
  */
 object AiAssistFileEntry {
   const val ActionUpdateApp = "update_app"
 
-  fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = "it", appName: String? = null): AiAssistEntry {
+  fun of(status: AiAssistStatus?, plan: AiAssistFilePlan?, language: String = FluidLanguage.current.tag, appName: String? = null): AiAssistEntry {
     status ?: return AiAssistEntry(enabled = false)
     val en = AiAssistTexts.en(language)
     // Prima quello che vale per ogni domanda: PampAI assente, vecchia, senza chiave, non autorizzata.

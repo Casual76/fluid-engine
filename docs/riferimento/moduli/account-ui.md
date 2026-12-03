@@ -60,10 +60,11 @@ l'azione dello stato. Il segno a inizio riga e' l'avatar piccolo dell'account (`
 quando si e' entrati, il glifo di una persona nell'inchiostro del menu negli altri stati: discreta, nessun colore e
 nessun avviso. Nessuna icona a destra, per lasciare il posto al testo; col testo grande va a capo (M-80).
 
-`rememberPampaAccountMenuAction(labels, startsSection, onAction)` e' la voce gia' collegata: legge `PampaAccount.state`
-dal vivo, lo rilegge quando compare, e di serie al tocco fa `openPampaAccountAction`. Restituisce la voce di adesso
-(`() -> FluidContextAction`): letta dentro `FluidMenuActions { … }`, lo Store che arriva, se ne va o cambia stato col
-menu aperto cambia la voce sotto gli occhi. Nella barra dichiarata (F8.67) sta in cima al menu dell'avatar:
+`rememberPampaAccountMenuAction(labels, startsSection, onAction, state, storeIntent)` e' la voce gia' collegata: legge
+`PampaAccount.state` dal vivo, lo rilegge quando compare, e di serie al tocco fa `openPampaAccountAction`. Restituisce la
+voce di adesso (`() -> FluidContextAction`): letta dentro `FluidMenuActions { … }`, lo Store che arriva, se ne va o
+cambia stato col menu aperto cambia la voce sotto gli occhi. Nella barra dichiarata (F8.67) sta in cima al menu
+dell'avatar:
 
 ```kotlin
 val account = rememberPampaAccountMenuAction()
@@ -72,6 +73,17 @@ val state by PampaAccount.state(context).collectAsState()
 item("avatar", label = "Account", opensOn = FluidMenuOpensOn.Tap, menu = {
   FluidMenuActions { listOf(account(), FluidContextAction("Impostazioni", startsSection = true) { … }) }
 }) { PampaAccountAvatar(state) }
+```
+
+**Sopra un altro stato** (F8.71b, richiesta M-99 di Pampa Mail): `state` (un `StateFlow<AccountState>`) e `storeIntent`
+sono di serie quelli di `PampaAccount` (`null`). Un'app col suo collegamento, o una prova sopra lo Store finto di
+`engine-account-testing`, passa i suoi; con uno `state` dato la voce non rilegge `PampaAccount` (lo fa chi possiede lo
+stato):
+
+```kotlin
+val store = FakeChatStore()
+val client = PampaAccountClient({ store.host }, store, elapsed = { store.clock.now })
+val account = rememberPampaAccountMenuAction(state = client.state, storeIntent = client::storeIntent)
 ```
 
 ## Le persone (F10.6)
@@ -98,7 +110,8 @@ quattro voci, il testo delle parole cambiate. `PampaAccountRowModelTest`: i quat
 sessione di recupero, le parole in un'altra lingua. `F8p71AccountMenuActionTest`: la voce del menu nei quattro stati, in
 italiano e in inglese, col segno giusto e il tocco che chiama `onAction`. Nella galleria `F8p71AccountMenuTest`: la voce
 nel menu vero (entrati l'avatar col colore dell'account, senza Store il tocco apre `PampaStoreLinks.DOWNLOAD_PAGE`);
-`F8p71MenuWrapUiTest`: il menu dell'avatar al 200% in inglese e al 100%, coi testi interi.
+`F8p71MenuWrapUiTest`: il menu dell'avatar al 200% in inglese e al 100%, coi testi interi. `F8p71bAccountStateTest`
+(F8.71b): la voce collegata sopra lo Store finto, che cambia col menu aperto e apre lo Store finto sulla pagina giusta.
 
 ### L'avatar senza Store è neutro (F8.79, M-95)
 

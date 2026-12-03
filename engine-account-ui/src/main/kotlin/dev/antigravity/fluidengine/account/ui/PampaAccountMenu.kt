@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.account.ui
 
+import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -11,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import dev.antigravity.fluidengine.account.AccountState
 import dev.antigravity.fluidengine.account.PampaAccount
 import dev.antigravity.fluidengine.foundation.FluidLanguage
+import kotlinx.coroutines.flow.StateFlow
 import dev.antigravity.fluidengine.ui.fluid.FluidContextAction
 import dev.antigravity.fluidengine.ui.fluid.FluidContextLeading
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
@@ -74,22 +76,41 @@ internal fun pampaAccountMenuLeading(state: AccountState, model: PampaAccountRow
  *   FluidMenuActions { listOf(account(), FluidContextAction("Impostazioni", startsSection = true) { … }) }
  * }) { FluidAvatar(name, key = id) }
  * ```
+ *
+ * **Sopra un altro stato** (F8.71b, richiesta M-99 di Pampa Mail): [state] e [storeIntent] sono di serie quelli di
+ * [PampaAccount]; un'app che ha il suo collegamento, o che prova la voce sopra lo Store finto di `engine-account-testing`
+ * (un `PampaAccountClient` col trasporto finto), passa i suoi: `state = client.state`, `storeIntent = client::storeIntent`.
+ * Con uno [state] dato la voce non rilegge [PampaAccount] quando compare: rileggere è compito di chi possiede lo stato.
+ *
+ * @param state lo stato da mostrare; `null` (di serie) è `PampaAccount.state(context)`, riletto quando la voce compare.
+ * @param storeIntent l'intent dello Store per una pagina, per il tocco di serie; `null` (di serie) è
+ *   `PampaAccount.storeIntent(context, pagina)`. Con [onAction] non serve.
  */
 @Composable
 fun rememberPampaAccountMenuAction(
   labels: PampaAccountLabels = PampaAccountLabels.of(fluidLanguage()),
   startsSection: Boolean = false,
   onAction: ((PampaAccountAction) -> Unit)? = null,
+  state: StateFlow<AccountState>? = null,
+  storeIntent: ((String) -> Intent?)? = null,
 ): () -> FluidContextAction {
   val context = LocalContext.current
-  val state by PampaAccount.state(context).collectAsState()
-  LaunchedEffect(Unit) { PampaAccount.refresh(context) }
+  val source = state ?: PampaAccount.state(context)
+  val current by source.collectAsState()
+  // Solo lo stato dell'engine si rilegge da qui: uno stato dato lo tiene aggiornato chi lo possiede.
+  if (state == null) LaunchedEffect(Unit) { PampaAccount.refresh(context) }
   val open = rememberUpdatedState(onAction)
+  val intents = rememberUpdatedState(storeIntent)
   val entry = pampaAccountMenuAction(
-    state = state,
+    state = current,
     onAction = { action ->
       val custom = open.value
-      if (custom != null) custom(action) else openPampaAccountAction(context, action)
+      if (custom != null) {
+        custom(action)
+      } else {
+        val given = intents.value
+        openPampaAccountAction(context, action, storeIntent = given ?: { PampaAccount.storeIntent(context, it) })
+      }
     },
     labels = labels,
     startsSection = startsSection,

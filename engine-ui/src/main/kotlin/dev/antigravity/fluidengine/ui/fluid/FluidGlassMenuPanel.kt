@@ -23,9 +23,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,12 +63,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,10 +93,12 @@ import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropMotion
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropRecipe
 import dev.antigravity.fluidengine.ui.glass.interaction.glassDrop
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -301,6 +308,11 @@ internal fun FluidGlassMenuPanel(
   outgoing: FluidMenuOutgoingLevel? = null,
   interactive: Boolean = true,
   parked: Boolean = false,
+  /**
+   * F8.71b (M-98): se le celle non ci stanno nel pannello, lo scorrimento parte dalla fine invece che dall'inizio (il menu
+   * capovolto, che ha la prima voce in fondo, accanto al dito).
+   */
+  scrollFromEnd: Boolean = false,
 ) {
   val density = LocalDensity.current
   val coordinates = remember { FluidMenuCoordinates() }
@@ -311,6 +323,43 @@ internal fun FluidGlassMenuPanel(
   val enabled = remember(cells) { cells.entries.map { it.enabled } }
   val drop = rememberFluidMenuDropState(selection, cells.size)
   val uniform = remember(cells) { fluidMenuCellsUniform(cells) }
+  // F8.71b (M-98): il pannello che scorre quando le celle sono piu' alte di lui (testo molto grande, tante voci). Prima
+  // usciva dallo schermo. Il pannello e lo scorrimento con cui e' stata scritta la geometria del dito, per riscriverla.
+  val scroll = remember { FluidMenuScroll() }
+  val scrolledPanel = remember { mutableStateOf<Rect?>(null) }
+  val republish: () -> Unit = {
+    scrolledPanel.value?.let { panel ->
+      selection.geometry = cells.geometry(panel, scroll.offsetPx.toFloat())
+      // Le celle sono passate sotto un dito fermo: la voce accesa e' quella che ci sta sotto adesso.
+      selection.refresh()
+    }
+  }
+  val scrollEdgePx = with(density) { FluidMenuScrollEdge.toPx() }
+  val scrollSpeedPx = with(density) { FluidMenuScrollMaxSpeed.toPx() }
+  // Il dito che sceglie, tenuto vicino al bordo di un pannello che scorre, lo fa scorrere (come i menu di iOS): un
+  // fotogramma alla volta, e solo finche' il dito sta nella banda e da quella parte c'e' da scorrere. Fermo, niente
+  // fotogrammi (prima il ciclo girava finche' un dito teneva il menu, anche senza niente da scorrere).
+  if (interactive && !parked) {
+    val velocityNow: () -> Float = {
+      val panel = scrolledPanel.value
+      val finger = selection.finger
+      if (panel == null || finger == null) 0f else fluidMenuEdgeScrollVelocity(finger.y, panel.top, panel.bottom, scrollEdgePx, scrollSpeedPx)
+    }
+    LaunchedEffect(selection, scroll, cells) {
+      snapshotFlow { fluidMenuEdgeScrollWanted(selection.held, velocityNow(), scroll.value, scroll.max) }.collectLatest { active ->
+        if (!active) return@collectLatest
+        var last = -1L
+        while (true) {
+          withFrameNanos { now ->
+            val dt = if (last < 0L) 0f else (now - last) / 1_000_000_000f
+            last = now
+            val velocity = velocityNow()
+            if (velocity != 0f && dt > 0f && scroll.scrollBy(velocity * dt) != 0f) republish()
+          }
+        }
+      }
+    }
+  }
   val separator = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
   val band = MaterialTheme.colorScheme.onSurface.copy(alpha = if (GlassDefaults.isDarkSurface()) 0.08f else 0.05f)
   val insetPx = with(density) { FluidMenuSeparatorInset.toPx() }
@@ -337,9 +386,16 @@ internal fun FluidGlassMenuPanel(
         coordinates.value = c
         val topLeft = c.localToRoot(Offset.Zero)
         val panel = Rect(topLeft, Size(c.size.width.toFloat(), c.size.height.toFloat()))
+        // F8.71b: quanto puo' scorrere, dalle celle e dal pannello di adesso (zero per un menu che ci sta).
+        scroll.measure(cells.height, panel.height, scrollFromEnd)
+        if (scrolledPanel.value != panel) scrolledPanel.value = panel
+        val offset = scroll.offsetPx.toFloat()
         val current = selection.geometry
-        if (current == null || current.panel != panel || current.enabled != enabled || current.cells.size != cells.size) {
-          selection.geometry = cells.geometry(panel)
+        val wanted = if (fluidMenuScrolls(cells.height, panel.height)) offset else 0f
+        if (current == null || current.panel != panel || current.enabled != enabled || current.cells.size != cells.size ||
+          current.scrollPx != wanted
+        ) {
+          selection.geometry = cells.geometry(panel, offset)
         }
       }
       // In chiusura il dito passa sotto, alla pagina e al tasto che l'ha aperto (S4i).
@@ -347,6 +403,15 @@ internal fun FluidGlassMenuPanel(
       .semantics {
         paneTitle?.let { this.paneTitle = it }
         isTraversalGroup = true
+        // F8.71b: un pannello che scorre si scorre anche con TalkBack (lo scorrimento a due dita, «scorri avanti»).
+        if (scroll.max > 0f) {
+          verticalScrollAxisRange = ScrollAxisRange(value = { scroll.value }, maxValue = { scroll.max })
+          scrollBy { _, y ->
+            val moved = scroll.scrollBy(y)
+            if (moved != 0f) republish()
+            moved != 0f
+          }
+        }
       }
       // Col vetro dell'ancora la sagoma ritaglia ogni figlio per conto suo, e le voci nello shader della lente (S4g, NO 1).
       .then(if (anchored || travelClip == null) Modifier else Modifier.fluidMenuTravelClip(travelClip)),
@@ -484,13 +549,20 @@ internal fun FluidGlassMenuPanel(
       Box(
         Modifier
           .matchParentSize()
-          .graphicsLayer { }
-          .drawBehind {
-            drawMenuSeparators(cells, { drop.weight(it) }, separator, band, insetPx, tileInsetPx, hairlinePx)
-          },
+          // F8.71b: un pannello che scorre ritaglia le sue celle sul bordo, dentro lo strato delle voci (la lente le riceve
+          // gia' ritagliate). Un menu che ci sta non ritaglia niente, come prima.
+          .graphicsLayer { clip = scroll.max > 0f },
       ) {
-        FluidMenuCells(cells, plain = plain, tileLabels = tileLabels, weight = { drop.weight(it) }, onPick = onPick, interactive = interactive,
-          hidden = parked)
+        Box(
+          Modifier
+            .fluidMenuScrolledCells(cells.height, scroll, scrollFromEnd)
+            .drawBehind {
+              drawMenuSeparators(cells, { drop.weight(it) }, separator, band, insetPx, tileInsetPx, hairlinePx)
+            },
+        ) {
+          FluidMenuCells(cells, plain = plain, tileLabels = tileLabels, weight = { drop.weight(it) }, onPick = onPick, interactive = interactive,
+            hidden = parked)
+        }
       }
     }
   }
@@ -589,6 +661,25 @@ private fun ContentDrawScope.drawInMenuSilhouette(lens: FluidMenuLens, travelCli
     }
   }
 }
+
+/**
+ * F8.71b (M-98): le celle alte [contentHeight] dentro un pannello che puo' essere piu' basso: misurate alla loro altezza e
+ * posate su di [scroll] (letto in piazzamento: scorrere non ricompone). Un menu che ci sta e' misurato e posato come prima.
+ */
+private fun Modifier.fluidMenuScrolledCells(contentHeight: Float, scroll: FluidMenuScroll, fromEnd: Boolean): Modifier =
+  this.layout { measurable, constraints ->
+    // Qui, prima di posare: un menu capovolto che scorre e' gia' in fondo al primo fotogramma, senza un salto dopo.
+    scroll.measure(contentHeight, constraints.maxHeight.toFloat(), fromEnd)
+    val height = if (fluidMenuScrolls(contentHeight, constraints.maxHeight.toFloat())) {
+      ceil(contentHeight).toInt()
+    } else {
+      constraints.maxHeight
+    }
+    val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+      placeable.place(0, -scroll.offsetPx)
+    }
+  }
 
 /** Le celle di un livello: le righe alle loro quote, le tessere nella loro parte di fila. */
 @Composable

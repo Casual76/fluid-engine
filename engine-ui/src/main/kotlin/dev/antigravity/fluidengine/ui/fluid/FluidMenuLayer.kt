@@ -593,7 +593,8 @@ private fun FluidMenuLayerContent(
         anchor = anchorRect,
         host = host,
         width = panelWidth,
-        height = written.height,
+        // F8.71b (M-98): mai piu' alto della finestra fra i margini; oltre, il pannello scorre.
+        height = fluidMenuViewportHeight(written.height, host.height, metrics.marginPx),
         gapPx = metrics.gapPx,
         marginPx = metrics.marginPx,
         placement = if (anchor != null) FluidMenuPlacement.OverAnchor else FluidMenuPlacement.BesideAnchor,
@@ -616,7 +617,8 @@ private fun FluidMenuLayerContent(
         val entries = fluidMenuSubmenuEntries(parent, reversed)
         val width = fluidMenuLevelWidth(entries, metrics, labelWidth, subtitleWidth, densityValue, host.width)
         val cells = fluidMenuStructure(entries, structureMetrics, textWrap.lines(entries, width))
-        return cells to fluidMenuSubmenuPanel(rootPanel, width, cells.height, host, metrics.marginPx, upward)
+        val height = fluidMenuViewportHeight(cells.height, host.height, metrics.marginPx)
+        return cells to fluidMenuSubmenuPanel(rootPanel, width, height, host, metrics.marginPx, upward)
       }
       // Il pannello disegna il livello verso cui si va da subito; finche' il contenuto cambia, anche quello che se ne va.
       val target = submenuLevel(levels.openParent) ?: (root to rootPanel)
@@ -691,7 +693,8 @@ private fun FluidMenuLayerContent(
         val enabled = shownStructure.entries.map { it.enabled }
         if (g == null || g.panel != panel || g.enabled != enabled || g.cells.size != shownStructure.size) {
           // Subito, prima del layout del pannello: il dito passato si muove gia' adesso.
-          selection.geometry = shownStructure.geometry(panel)
+          // F8.71b: un pannello che scorre tiene lo scorrimento di adesso (lo corregge il pannello alla misura).
+          selection.geometry = shownStructure.geometry(panel, g?.scrollPx ?: 0f)
         }
       } else if (levels.driving) {
         // Congedo a meta' di un cambio di livello: il ritorno lo fa il viaggio, dalla sagoma del livello di arrivo.
@@ -948,6 +951,8 @@ private fun FluidMenuLayerContent(
         // In chiusura il pannello non prende il dito: un tocco sul tasto lo riapre (S4i).
         interactive = visible,
         parked = bodyParked,
+        // F8.71b: un menu capovolto che scorre parte dalla fine, dove sta la sua prima voce.
+        scrollFromEnd = reversed,
       )
       }
     }
@@ -1228,6 +1233,9 @@ internal fun rememberFluidMenuStructureMetrics(
         // F8.71 (M-80): una riga di testo in piu' quando la voce va a capo.
         labelLinePx = line(body).toPx(),
         subtitleLinePx = line(subtitle).toPx(),
+        // F8.71b (M-98): il respiro di una riga che va a capo, attorno al testo misurato.
+        labelPaddingPx = 24.dp.toPx(),
+        subtitlePaddingPx = FluidMenuSubtitleRowPadding.toPx(),
       )
     }
   }
@@ -1251,16 +1259,17 @@ internal fun rememberFluidMenuTextWrap(): FluidMenuTextWrap {
         limits = fluidMenuWrapLimits(fontScale),
         sidePx = FluidMenuRowSidePadding.roundToPx(),
         columnPx = FluidMenuRowGlyph.roundToPx() + FluidMenuRowGap.roundToPx(),
-        measure = { text, isHeader, isSubtitle, widthPx, maxLines ->
-          measurer.measure(
-            text,
-            style = if (isSubtitle) subtitle else if (isHeader) header else body,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            maxLines = maxLines,
-            constraints = androidx.compose.ui.unit.Constraints(maxWidth = widthPx),
-          ).lineCount
-        },
-      )
+      ) { text, isHeader, isSubtitle, widthPx, maxLines ->
+        val result = measurer.measure(
+          text,
+          style = if (isSubtitle) subtitle else if (isHeader) header else body,
+          overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+          maxLines = maxLines,
+          constraints = androidx.compose.ui.unit.Constraints(maxWidth = widthPx),
+        )
+        // F8.71b: le righe e l'altezza vera, quella che la riga disegnera'.
+        FluidMenuMeasuredText(result.lineCount, result.size.height.toFloat())
+      }
     }
   }
 }

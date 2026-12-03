@@ -287,6 +287,8 @@ dependencies {
   testDebugImplementation project(':engine-account-host')
   // R4: le righe di engine-account-ui («Condivisi con te», «Da X») si provano qui, dove c'è Robolectric col tema vero.
   testDebugImplementation project(':engine-account-ui')
+  // F8.71b (M-99): la voce dell'account sopra lo Store finto, come la prova un'app. Solo nei test.
+  testDebugImplementation project(':engine-account-testing')
   testDebugImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")
   testDebugImplementation 'androidx.compose.ui:ui-test-junit4'
   androidTestImplementation platform("androidx.compose:compose-bom:${engine.composeBom}")

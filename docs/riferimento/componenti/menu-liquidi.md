@@ -134,14 +134,35 @@ private fun demoActions(pick: (String) -> Unit): List<FluidContextAction> = list
   - al testo di serie l'etichetta resta su **una** riga (una voce è una riga) e il sottotitolo, che è una frase, va a
     capo fino a **due** righe (al 100% in inglese «Theme, glass and icon with Pampa Store» si tagliava già);
   - col testo grande (`fontScale` da 1,3 in su, `FluidMenuLargeTextScale`) vanno a capo tutti e due, fino a **tre**
-    righe; oltre, i puntini (TalkBack legge comunque il testo intero).
+    righe; oltre, i puntini (TalkBack legge comunque il testo intero);
+  - col testo **molto** grande (`fontScale` da 1,5 in su, `FluidMenuHugeTextScale`; F8.71b, richiesta M-98 di Pampa Mail)
+    nessun tetto: la voce va a capo quanto serve, come le voci dei menu di iOS col testo d'accessibilità. Prima al 200%
+    la frase di Mail senza Store finiva con «Tocca per i…».
 
   Le righe si misurano una volta per livello, quando il pannello sa la sua larghezza, con lo stesso tipo che le disegna
-  (`FluidMenuTextWrap`); la riga si alza di una riga di testo per ogni riga in più (23 sp per l'etichetta, 21 per il
-  sottotitolo, scalati col font) e disegna lo stesso massimo, quindi il testo non esce mai dalla sua cella e il dito
-  sceglie la riga che vede. Una voce che sta su una riga ha l'altezza di prima **al bit**: i menu di sempre, le loro
+  (`FluidMenuTextWrap`); una riga che va a capo è alta quanto il testo misurato più il suo respiro (12 + 12 dp, 8 + 8 con
+  il sottotitolo; F8.71b: prima si contava «una riga di `lineHeight` per ogni riga in più», che col testo grande sbagliava
+  perché Android scala le lettere in modo non lineare) e disegna lo stesso massimo, quindi il testo non esce mai dalla sua
+  cella e il dito sceglie la riga che vede. Una voce che sta su una riga ha l'altezza di prima **al bit**: i menu di sempre, le loro
   prove e i bilanci non cambiano. Il menu che cambia testo col pannello aperto (`FluidMenuActions`) si rimisura come
   prima; le tessere della fila non vanno a capo.
+
+- **Il pannello che scorre** (F8.71b, M-98). Un menu più alto della finestra (testo molto grande, tante voci) non esce
+  più dallo schermo: il pannello è alto al più la finestra meno i margini (`fluidMenuViewportHeight`) e le voci scorrono
+  dentro di lui, ritagliate sul suo bordo. Si scorre in due modi: il **dito che sceglie**, tenuto nei 56 dp vicino al
+  bordo alto o basso, fa scorrere il menu (più veloce più è vicino, fino a ~900 dp al secondo; la goccia e il tick
+  seguono la voce che passa sotto il dito fermo, e al rilascio si sceglie quella), e **TalkBack** (il pannello ha
+  l'azione di scorrimento e la sua misura). Un menu capovolto (aperto verso l'alto, la prima voce accanto al dito) parte
+  dalla fine. Il dito sceglie solo le voci che si vedono. Un menu che ci sta resta com'era, al bit: stesso pannello,
+  stesse celle, nessun ritaglio. Non c'è (ancora) lo scorrimento a trascinamento libero, perché sul pannello il
+  trascinamento è la scelta con la goccia.
+
+  **Provarlo in Robolectric**: il testo che va a capo ha bisogno della grafica vera, `@GraphicsMode(GraphicsMode.Mode.NATIVE)`
+  sulla classe di prova; senza, il testo non ha misure vere e una frase lunga «sta» su una riga. Il testo grande si dà
+  con `CompositionLocalProvider(LocalDensity provides Density(densità, fontScale = 2f))` attorno al tema. Per dire se
+  una voce è intera non usare `TextLayoutResult.hasVisualOverflow` (vale `true` anche per una riga coi puntini che ci
+  sta): contano `multiParagraph.didExceedMaxLines`, `didOverflowHeight` e `isLineEllipsized(ultima)`. Esempi:
+  `F8p71MenuWrapUiTest` e `F8p71bMenuScrollUiTest` della galleria.
 
 **La firma e la compatibilità.** Tutti i campi con un valore di serie stanno **prima** di `onClick`, perché la lambda in coda resti
 l'azione. La chiamata della 3.x a sette argomenti per posizione (`FluidContextAction("X", null, false, true, false, false, {})`)

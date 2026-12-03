@@ -34,7 +34,8 @@ class F8p71MenuWrapTest {
     assertEquals(FluidMenuWrapLimits(label = 1, subtitle = 2), fluidMenuWrapLimits(1f))
     assertEquals(FluidMenuWrapLimits(label = 1, subtitle = 2), fluidMenuWrapLimits(1.15f))
     assertEquals(FluidMenuWrapLimits(label = 3, subtitle = 3), fluidMenuWrapLimits(FluidMenuLargeTextScale))
-    assertEquals(FluidMenuWrapLimits(label = 3, subtitle = 3), fluidMenuWrapLimits(2f))
+    // F8.71b (M-98): dal 150% nessun tetto (vedi F8p71bMenuScrollTest).
+    assertEquals(FluidMenuWrapLimits(label = FluidMenuNoLineLimit, subtitle = FluidMenuNoLineLimit), fluidMenuWrapLimits(2f))
   }
 
   @Test
@@ -67,21 +68,22 @@ class F8p71MenuWrapTest {
   }
 
   @Test
-  fun `M-80 - al testo di serie si misurano solo i sottotitoli, col testo grande anche le etichette`() {
+  fun `M-80 - al testo di serie si misurano i sottotitoli (e l'etichetta solo se il sottotitolo va a capo), col testo grande anche le etichette`() {
     val list = entries(
       FluidContextAction("Account Pampa del telefono di Alessio", subtitle = "Tema, vetro e icona con Pampa Store, in ogni app") {},
       FluidContextAction("Impostazioni", icon = FluidIcons.Settings, startsSection = true) {},
     )
     val normal = FakeMeasure()
-    val wrapNormal = FluidMenuTextWrap(fluidMenuWrapLimits(1f), sidePx = 16, columnPx = 34, measure = normal::measure)
+    val wrapNormal = FluidMenuTextWrap.counting(fluidMenuWrapLimits(1f), sidePx = 16, columnPx = 34, measure = normal::measure)
     // 332 px di riga: 300 di testo, 30 caratteri per riga.
     val lines = wrapNormal.lines(list, panelWidthPx = 332f)
-    assertEquals(listOf("s:Tema, vetro e icona con Pampa Store, in ogni app"), normal.asked)
+    // F8.71b: il sottotitolo va a capo, quindi si misura anche l'etichetta (su una riga), per l'altezza della riga.
+    assertEquals(listOf("s:Tema, vetro e icona con Pampa Store, in ogni app", "l:Account Pampa del telefono di Alessio"), normal.asked)
     assertArrayEquals(intArrayOf(1, 1), lines.label)
     assertArrayEquals(intArrayOf(2, 1), lines.subtitle)
 
     val large = FakeMeasure()
-    val wrapLarge = FluidMenuTextWrap(fluidMenuWrapLimits(2f), sidePx = 16, columnPx = 34, measure = large::measure)
+    val wrapLarge = FluidMenuTextWrap.counting(fluidMenuWrapLimits(2f), sidePx = 16, columnPx = 34, measure = large::measure)
     val big = wrapLarge.lines(list, panelWidthPx = 332f)
     assertArrayEquals(intArrayOf(2, 1), big.label)
     assertArrayEquals(intArrayOf(2, 1), big.subtitle)

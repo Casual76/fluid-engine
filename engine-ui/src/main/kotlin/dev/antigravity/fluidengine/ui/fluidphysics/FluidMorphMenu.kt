@@ -105,6 +105,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidMenuSnapshot
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuStructure
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuSubmenuEntries
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuSubmenuPanel
+import dev.antigravity.fluidengine.ui.fluid.fluidMenuViewportHeight
 import dev.antigravity.fluidengine.ui.fluid.fluidMenuPointerRelay
 import dev.antigravity.fluidengine.ui.fluid.fluidPressable
 import dev.antigravity.fluidengine.ui.fluid.fluidPressedBounds
@@ -304,7 +305,9 @@ class FluidMorphMenuState internal constructor() {
       fluidMenuStructure(entries, sm, textWrap?.lines(entries, width(entries)))
     val written = cells(fluidMenuEntries(list, elementSize, reversed = false))
     val rootFrame = solveFluidMenuPanel(
-      source, host, width(written.entries), written.height, m.gapPx, m.marginPx, FluidMenuPlacement.AboveOrBelow,
+      // F8.71b (M-98): mai piu' alto della finestra fra i margini; oltre, il pannello scorre.
+      source, host, width(written.entries), fluidMenuViewportHeight(written.height, host.height, m.marginPx), m.gapPx, m.marginPx,
+      FluidMenuPlacement.AboveOrBelow,
     )
     val up = fluidMenuOpensUpward(source, rootFrame)
     val reverse = fluidMenuReverses(fluidMenuOrderOf(items), up, fromButton = true)
@@ -312,9 +315,10 @@ class FluidMorphMenuState internal constructor() {
     fun level(index: Int): MorphMenuLevel {
       val action = list.getOrNull(index)?.takeIf { it.children.isNotEmpty() } ?: return MorphMenuLevel(root, rootFrame)
       val sub = cells(fluidMenuSubmenuEntries(action, reverse))
-      return MorphMenuLevel(sub, fluidMenuSubmenuPanel(rootFrame, width(sub.entries), sub.height, host, m.marginPx, up))
+      val height = fluidMenuViewportHeight(sub.height, host.height, m.marginPx)
+      return MorphMenuLevel(sub, fluidMenuSubmenuPanel(rootFrame, width(sub.entries), height, host, m.marginPx, up))
     }
-    return MorphMenuPlacement(level(parent), if (swapping) level(previous) else null, elementSize)
+    return MorphMenuPlacement(level(parent), if (swapping) level(previous) else null, elementSize, reversed = reverse)
   }
 
   internal fun applyPlacement(placed: MorphMenuPlacement, fresh: Boolean = false) {
@@ -343,7 +347,8 @@ class FluidMorphMenuState internal constructor() {
       journey.install(physics)
       levels.driving = false
     }
-    selection.geometry = cells.geometry(panel.translate(origin.x, origin.y))
+    // F8.71b: un pannello che scorre tiene lo scorrimento di adesso (lo corregge il pannello alla misura).
+    selection.geometry = cells.geometry(panel.translate(origin.x, origin.y), selection.geometry?.scrollPx ?: 0f)
   }
 
   /** Le voci madri e l'intestazione cambiano livello nello stesso vetro. */
@@ -380,6 +385,8 @@ internal data class MorphMenuPlacement(
   val current: MorphMenuLevel,
   val previous: MorphMenuLevel?,
   val elementSize: FluidMenuElementSize,
+  /** F8.71b: i livelli sono capovolti; se il pannello scorre, parte dalla fine, dove sta la prima voce. */
+  val reversed: Boolean = false,
 )
 
 @Composable
@@ -795,6 +802,7 @@ fun FluidMorphMenuHost(
             tileLabels = tileLabels,
             levelBlurDp = { if (levels.swapping) fluidMenuLevelEnterBlur(levels.swap.value) * FluidMenuLevelPeakBlurDp else 0f },
             outgoing = outgoing,
+            scrollFromEnd = placed.reversed,
           )
         }
       }

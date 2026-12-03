@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastFirstOrNull
 import androidx.compose.ui.util.fastForEach
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /*
  * Il modello puro dei menu liquidi (3.0): cosa sta sotto il dito, chi tiene il dito, cosa succede al
@@ -59,6 +61,8 @@ internal data class FluidMenuGeometry(
   val cells: List<Rect>,
   val enabled: List<Boolean>,
   val panel: Rect,
+  /** F8.71b (M-98): di quanto e' scorso il pannello quando le celle sono state scritte (0 per un menu che ci sta). */
+  val scrollPx: Float = 0f,
 ) {
   init {
     require(cells.size == enabled.size) {
@@ -339,7 +343,27 @@ internal class FluidMenuSelection(
 
   // --- Interno -----------------------------------------------------------------------
 
+  /**
+   * Dove sta il dito che sceglie (pixel della radice), da quando sceglie davvero (oltre lo slop per il dito dell'ancora);
+   * `null` senza un dito. Lo legge lo scorrimento dal bordo di un pannello che scorre (F8.71b): e' uno stato, cosi' lo
+   * scorrimento parte solo quando il dito entra nella banda del bordo.
+   */
+  var finger: Offset? by mutableStateOf(null)
+    private set
+
+  /**
+   * Le celle si sono spostate sotto un dito fermo (il pannello e' scorso, F8.71b): si riguarda la voce sotto il dito, col
+   * tick se cambia, come se il dito si fosse mosso.
+   */
+  fun refresh() {
+    val g = geometry ?: return
+    val at = finger ?: return
+    if (ownerState == FluidMenuOwner.None || !armed) return
+    applyHover(g, at, onDown = false)
+  }
+
   private fun move(root: Offset, onDown: Boolean) {
+    finger = root
     val g = geometry
     if (g == null) {
       pending = PendingMove(root, onDown)
@@ -386,6 +410,7 @@ internal class FluidMenuSelection(
   }
 
   private fun clear() {
+    finger = null
     ownerState = FluidMenuOwner.None
     armed = false
     pending = null
@@ -929,6 +954,12 @@ internal data class FluidMenuStructureMetrics(
    */
   val labelLinePx: Float = 0f,
   val subtitleLinePx: Float = 0f,
+  /**
+   * F8.71b (M-98): il respiro sopra e sotto il testo di una riga che va a capo, quando la sua altezza viene dal testo
+   * misurato ([FluidMenuTextLines.labelHeightPx]): 12 + 12 dp per una riga sola etichetta, 8 + 8 per una col sottotitolo.
+   */
+  val labelPaddingPx: Float = 0f,
+  val subtitlePaddingPx: Float = 0f,
 )
 
 /**
@@ -936,8 +967,17 @@ internal data class FluidMenuStructureMetrics(
  * (1 se ci stanno su una riga; per una tessera, un'intestazione senza sottotitolo o una voce senza sottotitolo il
  * secondo vale 1). Le misura [FluidMenuTextWrap]; [fluidMenuStructure] alza la riga di quel tanto e la riga le disegna
  * con lo stesso massimo, cosi' il testo non esce mai dalla cella.
+ *
+ * F8.71b (M-98): [labelHeightPx] e [subtitleHeightPx] sono le altezze vere del testo misurato (0 se non misurato). Una
+ * riga che va a capo prende l'altezza da li': col testo grande Android scala le lettere in modo non lineare, e «righe per
+ * `lineHeight`» sbagliava di molto (sei righe di sottotitolo al 200% non entravano nella loro riga).
  */
-internal class FluidMenuTextLines(val label: IntArray, val subtitle: IntArray) {
+internal class FluidMenuTextLines(
+  val label: IntArray,
+  val subtitle: IntArray,
+  val labelHeightPx: FloatArray? = null,
+  val subtitleHeightPx: FloatArray? = null,
+) {
   /** Tutte le celle su una riga: le celle di sempre. */
   val single: Boolean get() = label.all { it <= 1 } && subtitle.all { it <= 1 }
 }
@@ -947,16 +987,29 @@ internal class FluidMenuTextLines(val label: IntArray, val subtitle: IntArray) {
  * l'etichetta resta su una riga (una voce e' una riga, e il pannello si allarga fino al suo tetto prima di tagliare) e il
  * sottotitolo, che e' una frase, va a capo una volta; col testo grande ([FluidMenuLargeTextScale] e oltre) vanno a capo
  * tutti e due, fino a tre righe. Oltre, i puntini (TalkBack legge comunque il testo intero).
+ *
+ * F8.71b (M-98): col testo **molto** grande ([FluidMenuHugeTextScale], dal 150%) nessun tetto, come le voci dei menu di
+ * iOS col testo d'accessibilita': la voce va a capo quanto serve, e se il menu diventa piu' alto dello schermo il
+ * pannello scorre ([FluidMenuScroll]). Fino al 130% niente cambia.
  */
 @Immutable
 internal data class FluidMenuWrapLimits(val label: Int, val subtitle: Int)
 
 /** Le righe di [FluidMenuWrapLimits] alla scala del testo [fontScale] del telefono. Pura. */
-internal fun fluidMenuWrapLimits(fontScale: Float): FluidMenuWrapLimits =
-  if (fontScale >= FluidMenuLargeTextScale) FluidMenuWrapLimits(label = 3, subtitle = 3) else FluidMenuWrapLimits(label = 1, subtitle = 2)
+internal fun fluidMenuWrapLimits(fontScale: Float): FluidMenuWrapLimits = when {
+  fontScale >= FluidMenuHugeTextScale -> FluidMenuWrapLimits(label = FluidMenuNoLineLimit, subtitle = FluidMenuNoLineLimit)
+  fontScale >= FluidMenuLargeTextScale -> FluidMenuWrapLimits(label = 3, subtitle = 3)
+  else -> FluidMenuWrapLimits(label = 1, subtitle = 2)
+}
 
 /** Da questa scala del testo in su le voci del menu vanno a capo anche nell'etichetta (F8.71, M-80): 130%. */
 internal const val FluidMenuLargeTextScale = 1.3f
+
+/** Da questa scala del testo in su le voci del menu non hanno un tetto di righe (F8.71b, M-98): 150%. */
+internal const val FluidMenuHugeTextScale = 1.5f
+
+/** Nessun tetto di righe: la voce va a capo quanto serve. */
+internal const val FluidMenuNoLineLimit = Int.MAX_VALUE
 
 /**
  * F8.71 (M-80): quanto resta al testo di una riga larga [rowWidthPx] (la riga e' larga quanto il pannello): i 16 dp per
@@ -982,27 +1035,54 @@ internal class FluidMenuTextWrap(
   val limits: FluidMenuWrapLimits,
   private val sidePx: Int,
   private val columnPx: Int,
-  private val measure: (text: String, header: Boolean, subtitle: Boolean, widthPx: Int, maxLines: Int) -> Int,
+  private val measureText: (text: String, header: Boolean, subtitle: Boolean, widthPx: Int, maxLines: Int) -> FluidMenuMeasuredText,
 ) {
+  companion object {
+    /** Una misura che conta solo le righe (le prove pure): l'altezza della riga viene allora da `lineHeight`. */
+    fun counting(
+      limits: FluidMenuWrapLimits,
+      sidePx: Int,
+      columnPx: Int,
+      measure: (text: String, header: Boolean, subtitle: Boolean, widthPx: Int, maxLines: Int) -> Int,
+    ): FluidMenuTextWrap = FluidMenuTextWrap(limits, sidePx, columnPx) { t, h, s, w, m -> FluidMenuMeasuredText(measure(t, h, s, w, m), Float.NaN) }
+  }
+
   fun lines(entries: List<FluidMenuEntry>, panelWidthPx: Float): FluidMenuTextLines {
     val leading = fluidMenuHasLeadingColumn(entries)
-    val rowWidth = panelWidthPx.toInt()
+    // La riga disegnata e' larga quanto il pannello arrotondato al pixel (`size` in dp, poi `roundToPx`): troncato, un
+    // pixel in meno bastava a misurare una riga in piu' di quelle che si disegnano (F8.71b).
+    val rowWidth = panelWidthPx.roundToInt()
     val label = IntArray(entries.size) { 1 }
     val subtitle = IntArray(entries.size) { 1 }
+    val labelHeight = FloatArray(entries.size)
+    val subtitleHeight = FloatArray(entries.size)
+    var heights = true
     for (i in entries.indices) {
       val e = entries[i]
       if (e.kind == FluidMenuCellKind.Tile) continue
       val header = e.kind == FluidMenuCellKind.Header
       val width = fluidMenuTextWidthPx(e, leading, rowWidth, sidePx, columnPx)
-      if (limits.label > 1) label[i] = measure(e.action.label, header, false, width, limits.label).coerceIn(1, limits.label)
       val sub = e.action.subtitle
       if (!header && sub != null && limits.subtitle > 1) {
-        subtitle[i] = measure(sub, false, true, width, limits.subtitle).coerceIn(1, limits.subtitle)
+        val m = measureText(sub, false, true, width, limits.subtitle)
+        subtitle[i] = m.lines.coerceIn(1, limits.subtitle)
+        subtitleHeight[i] = m.heightPx
+        if (m.heightPx.isNaN()) heights = false
+      }
+      // L'etichetta si misura se puo' andare a capo, o se va a capo il sottotitolo (serve la sua altezza per la riga).
+      if (limits.label > 1 || subtitle[i] > 1) {
+        val m = measureText(e.action.label, header, false, width, limits.label)
+        label[i] = m.lines.coerceIn(1, limits.label)
+        labelHeight[i] = m.heightPx
+        if (m.heightPx.isNaN()) heights = false
       }
     }
-    return FluidMenuTextLines(label, subtitle)
+    return if (heights) FluidMenuTextLines(label, subtitle, labelHeight, subtitleHeight) else FluidMenuTextLines(label, subtitle)
   }
 }
+
+/** F8.71b: un testo misurato, le sue righe e la sua altezza in px (`NaN` se la misura conta solo le righe). */
+internal class FluidMenuMeasuredText(val lines: Int, val heightPx: Float)
 
 /**
  * Dove stanno le celle dentro il pannello (coordinate del pannello): per ogni cella il bordo alto, l'altezza, la
@@ -1041,20 +1121,123 @@ internal class FluidMenuStructure(
   /** Le celle [a] e [b] sono tessere affiancate sulla stessa fila. */
   fun sameLine(a: Int, b: Int): Boolean = columnCounts[a] > 1 && columnCounts[b] > 1 && tops[a] == tops[b]
 
-  /** La geometria del hit-test per un pannello che sta a [panel] (pixel della radice). */
-  fun geometry(panel: Rect): FluidMenuGeometry = FluidMenuGeometry(
-    cells = List(size) { i ->
-      // Una riga con la stessa aritmetica di `fluidMenuGeometryOf`, perche' una lista di sempre dia le stesse celle.
-      if (columnCounts[i] <= 1) {
-        Rect(panel.left, panel.top + tops[i], panel.right, panel.top + tops[i] + heights[i])
-      } else {
-        val c = cell(i, panel.width)
-        Rect(panel.left + c.left, panel.top + c.top, panel.left + c.right, panel.top + c.bottom)
-      }
-    },
-    enabled = entries.map { it.enabled },
-    panel = panel,
-  )
+  /**
+   * La geometria del hit-test per un pannello che sta a [panel] (pixel della radice).
+   *
+   * F8.71b (M-98): se le celle sono piu' alte del pannello ([fluidMenuScrolls]) il pannello scorre di [scrollPx]: le
+   * celle salgono di tanto e si ritagliano sul pannello, e una cella che non si vede non e' sotto il dito (il suo
+   * rettangolo e' vuoto). Un menu che ci sta ha le celle di sempre, al bit.
+   */
+  fun geometry(panel: Rect, scrollPx: Float = 0f): FluidMenuGeometry {
+    val scrolls = fluidMenuScrolls(height, panel.height)
+    return FluidMenuGeometry(
+      cells = List(size) { i ->
+        // Una riga con la stessa aritmetica di `fluidMenuGeometryOf`, perche' una lista di sempre dia le stesse celle.
+        val cell = if (columnCounts[i] <= 1) {
+          Rect(panel.left, panel.top + tops[i], panel.right, panel.top + tops[i] + heights[i])
+        } else {
+          val c = cell(i, panel.width)
+          Rect(panel.left + c.left, panel.top + c.top, panel.left + c.right, panel.top + c.bottom)
+        }
+        if (!scrolls) cell else fluidMenuVisibleCell(cell.translate(0f, -scrollPx), panel)
+      },
+      enabled = entries.map { it.enabled },
+      panel = panel,
+      scrollPx = if (scrolls) scrollPx else 0f,
+    )
+  }
+}
+
+// --- Il pannello che scorre (F8.71b, M-98) ----------------------------------------
+
+/**
+ * Le celle sono piu' alte del pannello che le mostra: il pannello scorre. Mezzo pixel di tolleranza, perche' l'altezza
+ * del pannello passa da un `Dp` e torna (un menu che ci sta non deve diventare un menu che scorre di un decimale).
+ */
+internal fun fluidMenuScrolls(contentHeight: Float, panelHeight: Float): Boolean = contentHeight > panelHeight + 0.5f
+
+/** La parte di [cell] che si vede nel pannello [panel]; vuota (`Rect.Zero`, che non contiene niente) se non si vede. */
+internal fun fluidMenuVisibleCell(cell: Rect, panel: Rect): Rect {
+  val visible = cell.intersect(panel)
+  return if (visible.width <= 0f || visible.height <= 0f) Rect.Zero else visible
+}
+
+/**
+ * Quanto e' alto il pannello di un menu le cui celle sono alte [contentHeight] in una finestra alta [hostHeight]: tutto,
+ * se ci sta fra i due margini; altrimenti la finestra meno i margini, e il pannello scorre (F8.71b, M-98). Prima il
+ * pannello usciva dallo schermo e le ultime voci non si potevano scegliere. Pura.
+ */
+internal fun fluidMenuViewportHeight(contentHeight: Float, hostHeight: Float, marginPx: Float): Float {
+  val room = hostHeight - marginPx * 2f
+  return if (room <= 0f || contentHeight <= room) contentHeight else room
+}
+
+/**
+ * La velocita' dello scorrimento quando il dito che sceglie sta vicino al bordo di un pannello che scorre (come i menu di
+ * iOS): zero fuori dalle due bande alte [edgePx] dentro il pannello (fra [top] e [bottom]), e da li' cresce fino a
+ * [maxSpeedPx] (px al secondo) al bordo e oltre. Negativa verso l'alto. Pura.
+ */
+internal fun fluidMenuEdgeScrollVelocity(fingerY: Float, top: Float, bottom: Float, edgePx: Float, maxSpeedPx: Float): Float {
+  if (edgePx <= 0f || bottom - top <= edgePx * 2f) return 0f
+  return when {
+    fingerY < top + edgePx -> -maxSpeedPx * ((top + edgePx - fingerY) / edgePx).coerceIn(0f, 1f)
+    fingerY > bottom - edgePx -> maxSpeedPx * ((fingerY - (bottom - edgePx)) / edgePx).coerceIn(0f, 1f)
+    else -> 0f
+  }
+}
+
+/**
+ * Il pannello deve scorrere adesso, per il dito che sceglie? Un dito tiene il menu, sta nella banda di un bordo
+ * ([fluidMenuEdgeScrollVelocity] diversa da zero) e da quella parte c'e' ancora da scorrere. Lo scorrimento dal bordo gira
+ * un fotogramma alla volta solo finche' questo e' vero: un menu fermo non chiede fotogrammi. Pura.
+ */
+internal fun fluidMenuEdgeScrollWanted(held: Boolean, velocity: Float, value: Float, max: Float): Boolean =
+  held && max > 0f && ((velocity < 0f && value > 0f) || (velocity > 0f && value < max))
+
+/** Le bande vicino ai bordi in cui il dito fa scorrere il pannello. */
+internal val FluidMenuScrollEdge = 56.dp
+
+/** La velocita' massima dello scorrimento dal bordo: circa un pannello di telefono al secondo. */
+internal val FluidMenuScrollMaxSpeed = 900.dp
+
+/**
+ * Di quanto e' scorso il pannello di un menu (F8.71b, M-98): fra 0 e [max] (le celle meno il pannello), in pixel. Lo legge
+ * il posto delle celle (in piazzamento, niente ricomposizione) e la geometria del dito; lo muovono il dito vicino al bordo
+ * e TalkBack.
+ */
+@Stable
+internal class FluidMenuScroll {
+  var value: Float by mutableFloatStateOf(0f)
+    private set
+  var max: Float by mutableFloatStateOf(0f)
+    private set
+  private var started = false
+
+  /** Lo scorrimento in pixel interi: quello delle celle disegnate e quello della geometria, lo stesso numero. */
+  val offsetPx: Int get() = value.roundToInt()
+
+  /**
+   * Le misure di adesso: [contentHeight] le celle, [panelHeight] il pannello. La prima volta che il pannello scorre parte
+   * dall'inizio, o dalla fine con [fromEnd] (un menu capovolto ha la prima voce in fondo, accanto al dito).
+   */
+  fun measure(contentHeight: Float, panelHeight: Float, fromEnd: Boolean) {
+    val m = if (fluidMenuScrolls(contentHeight, panelHeight)) contentHeight - panelHeight else 0f
+    if (m != max) max = m
+    if (!started && m > 0f) {
+      started = true
+      value = if (fromEnd) m else 0f
+    } else if (value > m) {
+      value = m
+    }
+  }
+
+  /** Scorre di [delta] pixel dentro i limiti; restituisce di quanto e' scorso davvero. */
+  fun scrollBy(delta: Float): Float {
+    val next = (value + delta).coerceIn(0f, max)
+    val moved = next - value
+    if (moved != 0f) value = next
+    return moved
+  }
 }
 
 /**
@@ -1098,10 +1281,21 @@ internal fun fluidMenuStructure(
       y += m.tileHeightPx
       i = j
     } else {
-      val base = if (e.kind == FluidMenuCellKind.Row && e.action.subtitle != null) m.subtitleRowHeightPx else m.rowHeightPx
-      // F8.71 (M-80): le righe in piu' del testo che va a capo; senza, `base` com'era.
-      val more = (labelLines[i] - 1) * m.labelLinePx + (subtitleLines[i] - 1) * m.subtitleLinePx
-      val h = if (more > 0f) base + more else base
+      val withSubtitle = e.kind == FluidMenuCellKind.Row && e.action.subtitle != null
+      val base = if (withSubtitle) m.subtitleRowHeightPx else m.rowHeightPx
+      val wraps = labelLines[i] > 1 || subtitleLines[i] > 1
+      val labelH = lines?.labelHeightPx?.getOrNull(i) ?: 0f
+      val h = when {
+        // Una riga che sta su una riga: `base` com'era, al bit.
+        !wraps -> base
+        // F8.71b (M-98): l'altezza del testo vero piu' il respiro della riga, mai meno della riga di sempre.
+        labelH > 0f -> {
+          val text = labelH + (if (withSubtitle) lines?.subtitleHeightPx?.getOrNull(i) ?: 0f else 0f)
+          maxOf(base, text + if (withSubtitle) m.subtitlePaddingPx else m.labelPaddingPx)
+        }
+        // F8.71 (M-80): senza altezze misurate, una riga di testo in piu' per ogni riga in piu'.
+        else -> base + (labelLines[i] - 1) * m.labelLinePx + (subtitleLines[i] - 1) * m.subtitleLinePx
+      }
       tops[i] = y
       heights[i] = h
       counts[i] = 1

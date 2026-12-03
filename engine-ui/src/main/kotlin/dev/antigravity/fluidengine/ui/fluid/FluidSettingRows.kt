@@ -22,7 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -106,7 +106,7 @@ fun FluidToggleRow(
     subtitle = subtitle,
     modifier = modifier
       // Fuori da tutto, cosi' sfuma anche la tinta della pressione e il fuoco da tastiera.
-      .alpha(if (enabled) 1f else FluidSettingRowDisabledAlpha)
+      .fluidDimmedRow(enabled)
       .fluidRowPressable(
         onClick = {
           val next = !checked
@@ -188,7 +188,7 @@ fun FluidChoiceRow(
     title = title,
     subtitle = subtitle,
     modifier = modifier
-      .alpha(if (enabled) 1f else FluidSettingRowDisabledAlpha)
+      .fluidDimmedRow(enabled)
       .fluidRowPressable(
         onClick = {
           if (fluidChoicePlaysHaptic(selected)) haptics.play(FluidHapticEvent.Tick)
@@ -259,6 +259,26 @@ internal fun fluidChoicePlaysHaptic(alreadySelected: Boolean): Boolean = !alread
 /** Quanto sfuma una riga disattivata: come l'interruttore, che e' il controllo che ne ha deciso la misura. */
 internal const val FluidSettingRowDisabledAlpha = 0.5f
 
+/**
+ * La sfumatura di una riga disattivata, **senza un livello fuori schermo** (F8.80).
+ *
+ * `Modifier.alpha(0.5f)` mette un livello in modo `Auto`: con l'opacità sotto 1 il sistema lo disegna fuori schermo e
+ * lo ricompone. Una riga che si disattiva passava dunque da «disegnata direttamente» a «disegnata fuori schermo» a metà
+ * disegno, e dentro una `FluidScreen` — il cui corpo è registrato per il vetro delle barre — il livello che cambia modo
+ * non si disegna nel primo fotogramma: la riga «Nero assoluto» spariva per un fotogramma al passaggio da scuro a chiaro
+ * (la riga si disattiva) e poi tornava. Misurato: un livello in `Auto` che passa da 1 a 0,5 (anche se c'era già) è
+ * vuoto nel primo fotogramma, e anche animato lo è nel primo fotogramma sotto 1; un livello che **non cambia modo** non lo è.
+ *
+ * Qui il modo è sempre [CompositingStrategy.ModulateAlpha]: l'opacità si applica a ogni disegno della riga, senza livello
+ * fuori schermo, e cambia solo il valore (1 da attiva, [FluidSettingRowDisabledAlpha] da disattivata). Costa meno di
+ * prima (da attiva niente, da disattivata niente livello) e la riga si vede come prima; cambia, appena, il pomello
+ * dell'interruttore, che da disattivato lascia intravedere la pista sotto di sé.
+ */
+internal fun Modifier.fluidDimmedRow(enabled: Boolean): Modifier = graphicsLayer {
+  alpha = if (enabled) 1f else FluidSettingRowDisabledAlpha
+  compositingStrategy = CompositingStrategy.ModulateAlpha
+}
+
 /** Lo spazio riservato alla spunta, e il segno dentro: il bersaglio di un'icona piccola, non di piu'. */
 private val FluidChoiceMarkSize = 24.dp
 private val FluidChoiceMarkGlyph = 22.dp
@@ -312,7 +332,7 @@ fun <K> FluidPickerRow(
     title = title,
     subtitle = subtitle,
     modifier = modifier
-      .alpha(if (enabled) 1f else FluidSettingRowDisabledAlpha)
+      .fluidDimmedRow(enabled)
       // La riga e' l'origine del pop-up, e mentre e' aperto non si disegna: e' lei che e' diventata il pannello.
       .fluidExpandOrigin(onMeasured = { anchor = it })
       .fluidRowPressable(
@@ -409,7 +429,7 @@ fun FluidSliderRow(
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .alpha(if (enabled) 1f else FluidSettingRowDisabledAlpha)
+        .fluidDimmedRow(enabled)
         .clearAndSetSemantics { },
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),

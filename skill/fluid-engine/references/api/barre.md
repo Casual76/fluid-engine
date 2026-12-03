@@ -5,7 +5,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidAdaptiveNavigation.kt`
 
 - `data class FluidNavigationPrimaryAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)` — Un'azione della navigazione, per esempio «Scrivi» o «Nuova nota». [label] dà il nome del tasto ai servizi di accessibilità, [icon] lo rappresenta e [onClick] lo esegue. La destinazione attiva resta quella scelta dall'app.
-- `data class FluidAdaptiveNavigationOptions(val keepRailOnWideScreens: Boolean = false, val primaryAction: FluidNavigationPrimaryAction? = null, val fullScreenFileViewers: Boolean = true)` — Opzioni per la navigazione adattiva.
+- `data class FluidAdaptiveNavigationOptions(val keepRailOnWideScreens: Boolean = false, val primaryAction: FluidNavigationPrimaryAction? = null, val fullScreenFileViewers: Boolean = true, val sidebar: FluidNavigationSidebar? = null)` — Opzioni per la navigazione adattiva.
 - `fun FluidAdaptiveNavigationOptions.railInset(windowWidth: Dp): Dp` — F8.79 (M-93, Pampa Mail) · Quanto spazio occupa il rail dal bordo d'inizio della finestra, con queste opzioni, in una finestra larga [windowWidth]: la larghezza del rail con i suoi margini ([FluidPaneSizes.rail], 112 dp) dove la navigazione adattiva e' un rail (da 600 dp;
 - `@Composable fun FluidAdaptiveNavigationFullScreen(enabled: Boolean = true, content: @Composable () -> Unit)` — Chiede alla [FluidAdaptiveNavigation] che contiene la pagina **tutto lo schermo**, come fa di serie un `FluidFileViewer` (F8.57): da 600 dp in su la pagina copre il rail, la tab bar in alto o la barra laterale mentre è davanti, come Quick Look su iPad, e li scopre quando la si chiude; la navigazione non si sposta e non cambia misura. Sotto i 600 dp non cambia niente (la pillola resta com'è).
 - `@Composable fun FluidAdaptiveNavigation(items: List<FluidTabItem>, selectedRoute: String?, onSelect: (FluidTabItem) -> Unit, modifier: Modifier = Modifier, onReselect: (FluidTabItem) -> Unit = {}, tabBarInlineBehavior: FluidFloatingTabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.OnScrollDown, content: @Composable (PaddingValues) -> Unit)` — Mantiene una sola dichiarazione delle destinazioni quando la finestra cambia misura. La pagina resta composta, la rotta appartiene all'app e la preferenza per il pannello sopravvive alla ricreazione dell'Activity. Il contenuto riceve gli spazi liberi sopra e sotto e viene disposto accanto alla colonna. Su immagini e fondali a tutta larghezza [fluidBackgroundExtension] continua la pagina sotto il vetro.
@@ -156,6 +156,21 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun unfold()`
   - `fun foldNow()`
 - `@Composable fun rememberFluidBarFold(): FluidBarFold`
+
+## `engine-ui/ui/fluid/FluidNavigationSidebar.kt`
+
+- `data class FluidSidebarItem(val key: String, val label: String, val icon: ImageVector, val tint: Color? = null, val detail: String? = null, val level: Int = 0)` — F8.81 (M-97, D-84 di Pampa Mail) · Una sezione dell'app nella barra laterale della navigazione adattiva: una cartella, una casella, «Tutte le caselle». Diversa da una zona ([FluidTabItem]): la zona cambia la pagina dell'app, la sezione cambia cosa la pagina mostra.
+- `data class FluidSidebarGroup(val title: String?, val items: List<FluidSidebarItem>, val color: Color? = null, val uppercase: Boolean = true)` — F8.81 · Un gruppo di sezioni della barra laterale, con la sua intestazione: «Tutte le caselle», o le cartelle di una casella.
+- `data class FluidNavigationSidebar(val groups: List<FluidSidebarGroup> = emptyList(), val selectedKey: String? = null, val onSelect: (FluidSidebarItem) -> Unit = {}, val collapsed: Boolean = false, val title: String? = null, val ambient: FluidAmbient? = null)` — F8.81 (M-97, D-84 di Pampa Mail) · **La barra laterale che unisce la navigazione e le sezioni dell'app**, come Gmail sul tablet, al posto del rail più un pannello ☰ (`FluidDrawer`) o una seconda colonna (`FluidSidebar`). Si dà a [FluidAdaptiveNavigationOptions.sidebar]; sul telefono non cambia niente (resta la pillola).
+- `object FluidNavigationSidebarDefaults` — F8.81 · Le misure e le soglie della barra laterale della navigazione adattiva ([FluidNavigationSidebar]).
+  - `val From: Dp` — Da questa larghezza di finestra la barra prende il posto della pillola: 600 dp, dove compare il rail.
+  - `val DockedFrom: Dp` — Da questa larghezza la barra può stare **aperta accanto alla pagina**: 840 dp, la classe «expanded» di Material e la soglia dei due pannelli di Pampa Mail. Sotto, una barra aperta da 304 dp lascerebbe alla lista meno di un telefono: resta ripiegata, e si apre a mano sopra la pagina.
+  - `val ExpandedWidth: Dp` — La larghezza del vetro della barra aperta: 280 dp, la colonna della barra laterale ([FluidPaneSizes.side]).
+  - `val CollapsedWidth: Dp` — La larghezza del vetro della barra ripiegata: quella del rail (84 dp).
+  - `val Margin: Dp` — L'aria fra la barra e i bordi della finestra, come il rail e la barra laterale.
+  - `val CollapsedColumn: Dp` — Lo spazio che la barra ripiegata toglie alla pagina: quello del rail (112 dp), così niente si sposta passando al rail.
+  - `val ExpandedColumn: Dp` — Lo spazio che la barra aperta toglie alla pagina: il vetro e i due margini (304 dp).
+  - `val RowHeight: Dp` — L'altezza di una riga: un bersaglio da 48 dp. Col testo grande la riga cresce.
 
 ## `engine-ui/ui/fluid/FluidSearch.kt`
 

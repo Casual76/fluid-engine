@@ -67,6 +67,7 @@ pagina che *deve* tenere una griglia propria si usa il titolo che si ritira senz
 | card dello stesso genere in righe da N, restando pigre | `fluidGridItems(items, columns = metrics.columns(...), key)` |
 | quante colonne per una `LazyVerticalGrid` di tessere | `fluidGridColumns(available, minItem)` |
 | elenco a sinistra e cosa scelta a destra (tablet) | `FluidListDetailScaffold` (+ `FluidDetailContent`, `FluidDetailPlaceholder`) |
+| l'elenco largo finché niente è aperto, poi elenco + dettaglio che entra da destra (con la barra laterale che si ripiega) | `FluidListDetailScaffold(ambient, showDetail = aperto, …)` (F8.81) |
 | barra laterale + un pannello, rail sul tablet verticale, un pannello sul telefono | `fluidPaneLayout` + `FluidPaneScaffold` + `FluidSidebar` |
 | un fondale per tutta la finestra a piu' pannelli | `FluidAmbientSurface(ambient)` (lo fa gia' `FluidListDetailScaffold`) |
 | un fondale per una schermata | `FluidScreen(ambient = FluidAmbient(tone, motif))` |
@@ -822,6 +823,36 @@ Il rail occupa 112 dp. Allo scatto restano 728 dp per l'elenco (320 dp) e il det
 Se usi `fluidListDetailLayout` direttamente, passagli la larghezza già disponibile nel pannello.
 Per disporre direttamente i pannelli e la loro navigazione si può usare `FluidPaneScaffold`.
 
+**Il dettaglio solo quando c'è qualcosa di aperto (F8.81, M-97 di Pampa Mail).** `FluidListDetailScaffold(ambient,
+showDetail, …)`, l'overload con `showDetail` al secondo posto (obbligatorio: nessuna chiamata di prima ci arriva). Su
+uno schermo largo, con `showDetail = false` l'elenco prende **tutta la larghezza** («la posta in largo»); con `true` si
+stringe alla sua misura e il dettaglio entra da destra accanto a lui. È la metà della ricetta «Posta su tablet» di
+[barre.md](barre.md) («La barra laterale con le sezioni»): l'app passa `showDetail` e `FluidNavigationSidebar.collapsed`
+insieme, e il bordo della barra, quello dell'elenco e quello del dettaglio si muovono con la stessa molla
+(`FluidMotion.DrawerTravel`).
+
+- **Nessun salto.** L'elenco è sempre lo stesso (`movableContentOf`: si sposta, non si rifà, lo scorrimento resta). La
+  sua larghezza va dalla pagina intera alla misura accanto al dettaglio calcolata sulla larghezza di adesso, quindi resta
+  continua anche mentre la barra laterale cambia la pagina. Il dettaglio comincia dove l'elenco finisce, in ogni
+  fotogramma, ed entra (o esce) della sua misura d'arrivo, senza andare a capo a ogni passo; se la pagina è più larga di
+  quanto sarà, si allarga fino al bordo (mai un vuoto a destra). Uno o due pannelli si decidono sulla **larghezza
+  d'arrivo** (dentro la navigazione con la barra laterale, quella dopo la corsa): a metà strada la scelta non cambia.
+- `list` riceve `true` su uno schermo largo **anche col dettaglio chiuso**: la finestra può tenerlo accanto, quindi una
+  riga toccata seleziona (l'app passa `showDetail = true`) e non apre una pagina. Su un pannello solo è l'altra firma:
+  `false`, e `detail` non si compone.
+- Il dettaglio resta composto mentre esce: l'app gli lascia l'ultima cosa aperta (la scena tiene `ultimaAperta`).
+- Col movimento ridotto il cambio è in un fotogramma. Il bordo destro dei due pannelli si ritaglia (senza uno strato):
+  un `fluidBackgroundExtension` dell'elenco sotto la barra resta intero.
+- **Il fondale.** Dentro la navigazione con la barra laterale e il fondale della finestra
+  (`FluidNavigationSidebar.ambient`), `FluidAmbientSurface` (e quindi `FluidListDetailScaffold(ambient = …)`) non ne
+  dipinge un secondo: vale quello della finestra, che continua sotto la barra (un fondale solo, M-96).
+
+```kotlin
+FluidListDetailScaffold(ambient = null, showDetail = aperta != null, sizes = sizes,
+  list = { dueColonne -> Posta(apreComePagina = !dueColonne) },
+  detail = { Mail(ultimaAperta) })
+```
+
 ### Pannelli, rail e barra laterale: fluidPaneLayout, FluidPaneScaffold, FluidSidebar
 
 **Cos'e'.** Il livello adattivo dell'app: `fluidPaneLayout(available, sizes, hasSide, hasRail, showDetail)` e' una funzione **pura** che dice
@@ -992,7 +1023,7 @@ piu' grande non oltre il primo item visibile.
 - `FluidChromeMotionTest` (11): intensita' del vetro (zona morta e rampa), offset e assestamento della barra storica, **elezione del fondale davanti** (davanti non e' il nuovo; passa di mano a conferma; resta a gesto annullato; ripiego).
   `FluidChromeTransitionTest` (3): durante il movimento la chrome rifrange le due pagine.
 - `FluidColumnsTest` (6), `FluidGridColumnsTest` (3), `FluidReadingWidthTest` (5), `FluidListDetailLayoutTest` (5), `FluidPaneLayoutTest` (7): tutti **numeri puri** — colonne per larghezza e per scala del testo, muratura, margine di lettura, soglie dei pannelli, barra laterale che si sfila.
-  Nessun test compone `FluidListDetailScaffold`, `FluidPaneScaffold`, `FluidSidebar` o `FluidMasonry`.
+  Nessun test compone `FluidPaneScaffold`, `FluidSidebar` o `FluidMasonry`. `FluidListDetailScaffold` lo compongono `F8p51NavigationTest` e, dalla F8.81, `F8p81NavigationSidebarTest` (sample): elenco largo e dettaglio accanto, il passaggio fotogramma per fotogramma con la barra laterale (il bordo del dettaglio su quello dell'elenco, la prima riga ferma, il dettaglio della sua misura d'arrivo), il movimento ridotto.
 - `FluidAmbientTest` (6): intensita' 0 = fondo piatto, sette toni sette colori, `urgent`, polarita' del fondo rispettata, lavata in scala, il motivo deprecato non cambia nessun colore (R5 C9). I pixel del fondale senza disegni, della card e della fascia senza figura e dei tasti a capsula li prova `C9FormeEFondaliTest` (galleria, Robolectric). `FluidFastScrollTest` (18, puri) e `MoreComponentsTest` (lista corta senza maniglia, target proprio, `minItems`).
   `FluidSectionIndexTest` (6) e, in Robolectric, `FluidMatrixTest`/`AllGlassTest`: tenere premuto apre il nastro, `GestureStart` senza `Tick`, il tick per tacca, la bolla.
 - `FluidHeadingSemanticsTest`: il titolo grande e' `heading()`.

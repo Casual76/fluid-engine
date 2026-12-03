@@ -77,9 +77,10 @@ import kotlin.math.sign
  * che si salvano in un `Bundle`) sopravvive anche alla ricreazione dell'attività.
  *
  * **Dentro una pagina di un host** (`FluidNavHost`, [FluidPageHost]), dove la barra in alto la disegna l'host, la barra
- * (titolo grande, titolo agganciato, tasti) è sempre **quella della pagina in vista**, dal fotogramma del cambio (F8.50,
- * richiesta M-58 di Pampa Mail): ogni pagina ha il suo posto della barra, e una nascosta non lo passa all'host, come non
- * gli offre il fondale. Le pagine che l'host apre sopra (lo stack di `FluidNavHost`) hanno la loro barra come sempre, e
+ * (titolo grande, titolo agganciato, tasti) è sempre **quella della pagina che si vede** (F8.50, richiesta M-58 di Pampa
+ * Mail): ogni pagina ha il suo posto della barra, e una nascosta non lo passa all'host, come non gli offre il fondale.
+ * Nel fotogramma della consegna, quando a vista c'è ancora la pagina di prima, la barra è ancora la sua; nel fotogramma
+ * in cui compare la pagina nuova, è la sua (F8.82: fino ad allora la barra cambiava un fotogramma prima della pagina). Le pagine che l'host apre sopra (lo stack di `FluidNavHost`) hanno la loro barra come sempre, e
  * vince la loro finché sono in cima. Fino alla F8.50 vinceva l'ultima pagina registrata, e con più pagine vive la barra
  * poteva restare quella di un'altra scheda.
  *
@@ -167,8 +168,11 @@ fun <K : Any> FluidTabPages(
   }
   pages.current = selected
   // F8.50 · La barra della scheda in vista, e di nessun'altra, va all'host (vedi [FluidTabPagesBar]): scritta qui, prima
-  // delle pagine e della barra dell'host, vale dal fotogramma del cambio.
-  bar?.show(selected)
+  // delle pagine e della barra dell'host. F8.82: nel fotogramma della consegna a vista c'è ancora la pagina di prima, e la
+  // barra resta la sua; dal fotogramma in cui si vede la pagina nuova, titolo grande, titolo agganciato e tasti sono suoi.
+  // Fino alla F8.82 la barra cambiava un fotogramma prima della pagina: tornando a una zona con la lista scorsa, sopra la
+  // pagina di prima (col suo titolo grande) c'era già il titolo agganciato della zona nuova (riprese di Pampa Mail del 2/12).
+  bar?.show(selected, pages.handover)
   if (keepAlive(selected) && selected !in pages.visited) pages.visited += selected
   val leaving = pages.leaving
   val handover = pages.handover
@@ -212,6 +216,8 @@ fun <K : Any> FluidTabPages(
     withFrameNanos { }
     if (pages.handover === handover) {
       pages.handover = null
+      // F8.82: la barra dell'host passa alla pagina nuova in questo stesso fotogramma, insieme a lei.
+      pages.current?.let { bar?.show(it, null) }
       pages.handoverDrawn++
       pages.ended++
     }

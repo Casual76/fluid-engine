@@ -126,7 +126,10 @@ class App : Application(), FluidTransferHost {
   Android 16 diventa un **Live Update** (il gettone nella barra di stato, la barra, la schermata di blocco); prima una
   notifica con l'avanzamento. La traduzione è pura: `FluidTransferOverview.toLiveUpdate(controls)` (il trasferimento in corso
   o «Pampa Notes 2.4 e altri 2», «12,4 MB di 48 MB · ancora 17 s» o il perché dell'attesa, l'avanzamento di tutto, «Pausa» e
-  «Annulla» come tasti della notifica).
+  «Annulla» come tasti della notifica, **ma solo se il lavoro li ammette** (F8.80, E-52 di Pampa Archive: `FluidTransferItem.canPause` e
+  `canCancel`, come la pagina e la pillola; uno spostamento che non si ferma a metà ha solo «Annulla», uno che va finito non ha tasti).
+  Le chiavi dei due tasti (`FluidLiveAction.key`) sono le costanti `FluidTransferPauseKey` (`"pause"`) e `FluidTransferCancelKey`
+  (`"cancel"`), pubbliche: chi vuole togliere un tasto o riconoscerlo le confronta, senza scrivere la stringa. Il ripiego deprecato `toLiveUpdate` di `engine-transfer` passa di lì e ha lo stesso comportamento. Prove: `F8p80TransferLiveActionsTest` (`engine-foundation`) e `F8p80LiveActionsAliasTest` (`engine-transfer`)).
 - Alla fine del giro l'esito resta (`fluidTransferOutcome`): «Pampa Notes 2.4 scaricato», «3 trasferimenti completati», o
   «… non riuscito»; in silenzio se non è finito niente (chi aspetta o è in pausa lo dice la pagina). Conta solo chi è finito
   in quel giro.

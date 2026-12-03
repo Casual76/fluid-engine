@@ -1195,7 +1195,10 @@ tasto nel primo fotogramma di ogni nascita.
 Da Android 13, col materiale nuovo, la pillola della scheda scelta di `FluidFloatingTabBar` (e quindi di
 `FluidTabBar` e `FluidFoldingTabBar`) è **vetro**: il vetro della barra un po' più scuro, sui due temi, con il filo
 sottile e l'ombra ridotta di un vetro dentro un vetro (`GlassPuckProfile`). Non è più una macchia d'accento:
-**l'accento passa all'icona e all'etichetta** della scheda scelta, portato fino a 3:1 contro il fondo che ha dietro.
+**l'accento dell'app passa all'icona e all'etichetta** della scheda scelta, a riposo e premuta, portato verso il nero o
+il bianco solo quanto serve per 3:1 sulla pillola sopra il grigio dei riquadri di una pagina (`systemGray5`; `puckRestInk`, F8.83): il Blu e l'Indaco
+restano quelli, l'Arancio e il Verde sul chiaro si scuriscono di un quinto. Fino alla F8.83 il riferimento era la pagina
+peggiore (nera sotto la barra chiara, grigio chiaro sotto quella scura), e sullo scuro l'accento finiva quasi bianco.
 `FluidFloatingTabBarGlass.puckColor`, se l'app lo scrive, diventa una **pellicola** di quel colore sulla pillola, non
 un riempimento pieno. Sopra il contrasto di sistema standard la pillola segue la pellicola densa della barra
 (`glassPuckFilm`), come il resto della barra, e l'etichetta scelta, che è testo, tiene almeno 4,5:1 e mai meno

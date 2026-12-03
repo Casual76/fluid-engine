@@ -716,6 +716,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-foundation/foundation/transfer/live/FluidTransferLiveUpdate.kt`
 
 - `const val FluidTransferLiveUpdateId: String` — L’identificatore di serie dell’attività viva dei trasferimenti, usato anche dalla pillola.
+- `const val FluidTransferPauseKey: String` — La chiave del tasto «Pausa» della notifica viva dei trasferimenti (F8.80, E-52): [FluidLiveAction.key] di quel comando. Chi vuole togliere o riconoscere il tasto la confronta con questa, senza scrivere la stringa a mano.
+- `const val FluidTransferCancelKey: String` — La chiave del tasto «Annulla» della notifica viva dei trasferimenti (F8.80, E-52): vedi [FluidTransferPauseKey].
 - `fun FluidTransferOverview.toLiveUpdate(controls: FluidTransferControls, phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.cu…, open: String? = null): FluidLiveUpdate` — La coda come attività viva: il trasferimento in corso (o «Pampa Notes 2.4 e altri 2»), «12,4 MB di 48 MB · ancora 17 s» o il perche' dell'attesa, l'avanzamento di tutto quello che e' in giro, «Pausa» e «Annulla» su quello in corso. Pura.
 - `fun fluidTransferOutcome(overview: FluidTransferOverview, sinceMillis: Long, phrases: TransferNotificationPhrases = TransferNotificationPhrases.of(FluidLanguage.cu…): FluidLiveOutcome` — L'esito di un giro della coda per l'attività viva: non riuscito se uno finito da [sinceMillis] non e' riuscito (col suo nome e il motivo), riuscito se almeno uno e' arrivato, in silenzio se non e' finito niente (aspetta o e' in pausa: lo dice la pagina). Pura.
 

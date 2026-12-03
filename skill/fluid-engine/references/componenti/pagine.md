@@ -729,11 +729,13 @@ FluidTabPages(selected = route) { key ->
   arrivano da destra sopra di loro, come il guscio di Pampa Mail) la barra in alto la disegna l'host, una per host. Dalla
   F8.50 (richiesta M-58 di Pampa Mail) è **sempre quella della pagina in vista**: titolo grande, titolo agganciato e
   tasti. Ogni pagina delle schede ha il suo posto della barra, e solo quella in vista lo passa all'host, come solo lei
-  gli offre il fondale. Tornando a una scheda viva la sua barra vale **dal fotogramma del cambio**, quando la pagina di
-  prima è ancora sopra (la consegna). Una scheda che si compone nel cambio (la prima visita, o ogni
-  visita di una scheda che non resta viva) dice la sua barra solo nella misura di quel fotogramma (`FluidScreen` sta
-  dentro un `BoxWithConstraints`): per quel fotogramma l'host tiene la barra della pagina di prima, che è ancora quella
-  sopra, mai una barra vuota, e dal fotogramma dopo c'è la sua. Una pagina di dettaglio sopra le schede ha la sua barra
+  gli offre il fondale. La barra è quella della **pagina che si vede**: nel fotogramma della consegna, quando la
+  pagina di prima è ancora sopra, è ancora la sua; nel fotogramma in cui compare la pagina nuova, titolo grande, titolo
+  agganciato e tasti sono della pagina nuova, insieme a lei (F8.82). Vale anche per una scheda che si compone nel cambio
+  (la prima visita, o ogni visita di una scheda che non resta viva): mai una barra vuota. Fino alla F8.82 la barra
+  cambiava già nel fotogramma della consegna, un fotogramma prima della pagina: tornando alla Posta di Pampa Mail con la
+  lista scorsa, sopra la pagina della Chat c'era il titolo agganciato «Posta» (riprese del 2/12 sul Tab S9; prova
+  `F8p82ZoneSwitchTitleTest`, coi pixel di ogni fotogramma). Una pagina di dettaglio sopra le schede ha la sua barra
   come sempre, e vince finché è in cima; tornando indietro c'è la barra della scheda in vista in quel momento, anche se
   è cambiata sotto il dettaglio. Niente da passare: è il comportamento di serie. Fino alla F8.50 le pagine registravano tutte nel posto
   della pagina dell'host e vinceva l'ultima registrata: con le schede vive, tornando a una scheda già vista restavano il

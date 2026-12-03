@@ -3168,9 +3168,6 @@ private fun SharedTransitionScope.ExpandedTabs(
     // LOCAL CHANGE (F1B.5, giro di correzione): la tinta letta una volta, per la pellicola e per la pillola nuova.
     val paneTint = GlassDefaults.floatingTint()
     val paneFilm = paneTint.overlay
-    val puckInk = remember(accentColor, paneFilm, onDarkBar) {
-        legibleInk(accentColor, paneFilm, onDarkBar)
-    }
     // LOCAL CHANGE (F1B, giro di correzione): la pellicola della barra quando e' dipinta com'e' (`Fixed`, cioe' sopra
     // il contrasto di sistema standard), per la pillola nuova; e l'inchiostro dell'etichetta, che e' testo (4,5:1) e
     // non si schiarisce quando il contrasto sale (vedi [puckLabelInk]). Un pannello dell'app: la pellicola non si sa.
@@ -3184,6 +3181,9 @@ private fun SharedTransitionScope.ExpandedTabs(
             onDarkSide = onDarkBar,
         )
     }
+    // F8.83: la riga nascosta (quella che la lente premuta mostra) porta lo stesso inchiostro della scheda scelta a
+    // riposo: premendo, la scheda non cambia colore. Era [legibleInk] contro la pagina peggiore, un secondo colore.
+    val puckInk = puckTextInk
     // Whether the accent-tinted copy of the tabs is worth keeping alive; see
     // where it is composed below.
     // Whenever the puck is pressed, by a finger or by a tap on a tab — because that copy of the
@@ -3662,6 +3662,9 @@ private fun SharedTransitionScope.ExpandedTabs(
                     // vivido (a conti fatti 2.2:1 sul verde della galleria; senza pellicola, misurato, 1.1:1).
                     // LOCAL CHANGE (F1B, giro di correzione): col materiale nuovo la riga porta l'etichetta che si legge
                     // sotto la pillola premuta: l'inchiostro del testo (a contrasto standard e' lo stesso).
+                    // F8.83: a contrasto standard e' l'accento letto sulla bolla ([puckRestInk]), non contro la pagina
+                    // peggiore: quella lo portava quasi al bianco sullo scuro. Sopra un riquadro vivido della stessa
+                    // famiglia dell'accento la scheda premuta si legge meno, come in iOS; sopra uno scuro la barra gira.
                     .graphicsLayer(colorFilter = ColorFilter.tint(puckInk)),
                 horizontalArrangement = Arrangement.spacedBy(sizes.tabSpacing)
             ) {
@@ -4424,6 +4427,9 @@ internal const val PuckInkMinContrast = 3f
  * Pura e fuori dalla composizione perche' e' aritmetica di colori da verificare su tutti gli
  * accenti della palette, non su un telefono.
  *
+ * **Dalla F8.83 vale solo sopra il contrasto di sistema standard** (in [puckLabelInk]): a contrasto standard la scheda
+ * scelta, a riposo e premuta, prende [puckRestInk], che legge l'accento sulla bolla e non contro la pagina peggiore.
+ *
  * @param film la pellicola del pannello, con la sua trasparenza.
  * @param onDarkSide la barra e' su una superficie scura.
  */
@@ -4432,16 +4438,21 @@ internal fun legibleInk(
     film: Color,
     onDarkSide: Boolean,
     minContrast: Float = PuckInkMinContrast,
-): Color {
-    val worstBackground = film.compositeOver(puckInkWorstPage(onDarkSide))
-    if (inkContrast(accent, worstBackground) >= minContrast) return accent
+): Color = inkOver(accent, film.compositeOver(puckInkWorstPage(onDarkSide)), onDarkSide, minContrast)
+
+/**
+ * [accent] portato verso il nero sul chiaro e verso il bianco sullo scuro del minimo che serve per [minContrast] su
+ * [background] (opaco); [accent] com'è se ci arriva già.
+ */
+private fun inkOver(accent: Color, background: Color, onDarkSide: Boolean, minContrast: Float): Color {
+    if (inkContrast(accent, background) >= minContrast) return accent
     val toward = if (onDarkSide) Color.White else Color.Black
     // Il contrasto cresce monotono verso l'estremo: una ricerca binaria trova il minimo spostamento.
     var low = 0f
     var high = 1f
     repeat(14) {
         val mid = (low + high) / 2f
-        if (inkContrast(androidx.compose.ui.graphics.lerp(accent, toward, mid), worstBackground) >= minContrast) {
+        if (inkContrast(androidx.compose.ui.graphics.lerp(accent, toward, mid), background) >= minContrast) {
             high = mid
         } else {
             low = mid
@@ -4452,6 +4463,35 @@ internal fun legibleInk(
 
 /** La pagina peggiore per l'inchiostro di [legibleInk]: nera sul chiaro, grigio chiaro sullo scuro. */
 internal fun puckInkWorstPage(onDarkSide: Boolean): Color = if (onDarkSide) Color(0xFFCCCCCC) else Color.Black
+
+/**
+ * F8.83: la pagina su cui si legge la scheda scelta a contrasto standard: il grigio dei riquadri di una pagina del lato,
+ * `systemGray5` di Apple (#E5E5EA sul chiaro, #2C2C2E sullo scuro), un passo oltre le superfici del tema verso
+ * l'inchiostro (le più scure delle chiare sono #EBEBF0, le più chiare delle scure #2C2C2F). Con #EBEBF0 la bolla vera
+ * misurata al PC (#DBDCE1) dava 2,9:1 sul chiaro; con #E5E5EA 3,05:1.
+ */
+internal fun puckRestPage(onDarkSide: Boolean): Color = if (onDarkSide) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+
+/**
+ * F8.83 · L'inchiostro della scheda scelta a contrasto standard: **l'accento dell'app**, portato verso il nero o il bianco
+ * solo quanto serve per [PuckInkMinContrast] sulla bolla (la pellicola [film] con sopra la selezione della pillola,
+ * `glassPuckFilm`) posata su [puckRestPage].
+ *
+ * Fino alla F8.83 era [legibleInk], contro la pagina *peggiore* (nera sotto la barra chiara, grigio chiaro sotto quella
+ * scura): un fondo di mezzo tono contro cui nessun accento fa 3:1. Sullo scuro l'accento finiva all'85–92% verso il
+ * bianco (il Blu #0A84FF diventava #EDF5FF, un bianco appena azzurrato), sul chiaro l'Arancio e il Verde a metà strada
+ * verso il nero (#572F00, #0B4319). Alessio sul Tab S9 (2/12): «la pillola non prendeva il colore dell'accento
+ * dell'app». Qui il Blu e l'Indaco restano quelli sui due lati (il Blu sul chiaro si sposta di 5 livelli su 255,
+ * #0077FA); l'Arancio e il Verde sul chiaro si scuriscono di un quinto (#B76900, #228E3E), come le tinte di sistema di
+ * Apple sulle barre chiare. Sopra una pagina scura la barra gira
+ * sul lato scuro, e l'inchiostro con lei: il fondo peggiore di un lato non si incontra.
+ *
+ * @param film la pellicola della barra a contrasto standard, con la sua trasparenza.
+ */
+internal fun puckRestInk(accent: Color, film: Color, onDarkSide: Boolean): Color {
+    val bubble = glassPuckFilm(film, onDarkSide).takeIf { it.isSpecified } ?: film
+    return inkOver(accent, bubble.compositeOver(puckRestPage(onDarkSide)), onDarkSide, PuckInkMinContrast)
+}
 
 /**
  * LOCAL CHANGE (F1B, giro di correzione): il contrasto minimo dell'**etichetta** della scheda scelta col materiale
@@ -4476,7 +4516,8 @@ internal fun filmBeforeContrast(film: Color, contrast: Float): Color {
  * la pagina peggiore). A contrasto di sistema alto la pellicola della barra si fa densa, quel fondo si schiarisce, e
  * l'accento passava il 3:1 **senza scurirsi**: sul tablet l'etichetta scendeva da 10,9:1 a 3,5:1 (S2; 2,9:1 misurando il
  * fondo locale). Qui:
- *  - a contrasto standard ([barFilm] non specificata: la barra ha il velo del profilo) e' l'inchiostro del glifo, com'era;
+ *  - a contrasto standard ([barFilm] non specificata: la barra ha il velo del profilo) e' l'inchiostro del glifo; dalla
+ *    F8.83 e' [puckRestInk], l'accento dell'app letto sulla bolla, e non piu' [legibleInk] contro la pagina peggiore;
  *  - sopra lo standard il fondo e' quello che c'e' davvero sotto l'etichetta, la pellicola della barra con la selezione
  *    della pillola (`glassPuckFilm`) sopra la pagina peggiore; fra l'inchiostro del glifo **a contrasto standard**,
  *    quello del glifo adesso e quello che su quel fondo fa 4,5:1, si prende quello che contrasta di piu'. Quindi
@@ -4491,8 +4532,8 @@ internal fun puckLabelInk(
     standardFilm: Color,
     onDarkSide: Boolean,
 ): Color {
+    if (!barFilm.isSpecified) return puckRestInk(accent, standardFilm, onDarkSide)
     val glyphStandard = legibleInk(accent, standardFilm, onDarkSide)
-    if (!barFilm.isSpecified) return glyphStandard
     val under = glassPuckFilm(barFilm, onDarkSide)
     val reference = under.compositeOver(puckInkWorstPage(onDarkSide))
     val candidates = listOf(

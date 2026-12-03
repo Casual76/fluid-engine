@@ -339,26 +339,25 @@ internal fun fluidThemeMotionPolicy(
 
 /**
  * F10.8 · Il cursore del vetro e la grandezza del testo dell'aspetto comune. Con i valori di serie (`glassPreference`
- * nullo, `textScale` 1) non fornisce niente: il tema resta quello di prima, al bit, e un `LocalFluidGlassPreference`
- * fornito dall'app attorno al tema continua a valere.
+ * nullo, `textScale` 1) ridà i valori di fuori: il tema resta quello di prima, e un `LocalFluidGlassPreference` fornito
+ * dall'app attorno al tema continua a valere.
+ *
+ * F8.82 · **Un punto solo da cui si compone il contenuto**, qualunque cosa cambi. Fino alla F8.82 c'erano quattro rami
+ * (niente, solo il vetro, solo il testo, tutti e due), e il contenuto si componeva da quello dei valori di adesso:
+ * quando il vetro o il testo passavano da «di serie» a «scelto» o indietro, Compose buttava tutta l'app sotto il tema e
+ * la ricomponeva da capo, come un'app nuova. Sul Tab S9 (riprese di Pampa Mail del 2/12), disinstallando Pampa Store col
+ * menu dell'avatar aperto, Mail tornava al tema del sistema e **senza il vetro dello Store**: il menu (e ogni stato tenuto
+ * con `remember` sotto il tema: le liste, i fogli, le pagine aperte) spariva. Ora cambiano solo i valori forniti, e un
+ * menu aperto resta aperto e cambia colori sul posto, come in iOS quando cambia l'aspetto.
  */
 @Composable
 private fun FluidSharedAppearanceLocals(settings: EngineSettings, content: @Composable () -> Unit) {
-  val glass = settings.glassPreference
+  val glass = settings.glassPreference ?: LocalFluidGlassPreference.current
   val scale = settings.textScale.takeIf { it.isFinite() && it > 0f }?.coerceIn(MinTextScale, MaxTextScale) ?: 1f
-  when {
-    glass == null && scale == 1f -> content()
-    scale == 1f -> CompositionLocalProvider(LocalFluidGlassPreference provides glass!!, content = content)
-    else -> {
-      val density = LocalDensity.current
-      val scaled = Density(density.density, density.fontScale * scale)
-      if (glass == null) {
-        CompositionLocalProvider(LocalDensity provides scaled, content = content)
-      } else {
-        CompositionLocalProvider(LocalFluidGlassPreference provides glass, LocalDensity provides scaled, content = content)
-      }
-    }
-  }
+  val outer = LocalDensity.current
+  // La stessa densità di fuori (lo stesso oggetto) quando il testo è di serie: niente da cambiare sotto.
+  val density = if (scale == 1f) outer else remember(outer, scale) { Density(outer.density, outer.fontScale * scale) }
+  CompositionLocalProvider(LocalFluidGlassPreference provides glass, LocalDensity provides density, content = content)
 }
 
 /** Il campo di `textScale` che il tema rispetta: quello del contratto dell'account (0,8–1,6), con un po' di margine. */

@@ -25,6 +25,8 @@ nel giro. I due modelli appartengono già a foundation e la conversione non avvi
 passano i propri `FluidTransferControls` e, per l’inglese, `TransferNotificationPhrases.english()`. La pubblicazione
 rimane al servizio dell’app, per esempio con [engine-notify](notify.md).
 
+**I tasti della notifica (F8.80, E-52).** «Pausa» e «Annulla» ci sono solo se il lavoro in corso li ammette (`FluidTransferItem.canPause`, `canCancel`), come nella pagina dei trasferimenti e nella pillola; le loro chiavi sono le costanti `FluidTransferPauseKey` e `FluidTransferCancelKey` del pacchetto `…foundation.transfer.live`. Prova: `F8p80TransferLiveActionsTest`.
+
 ## Scegliere in fretta
 
 Per gli indirizzi delle pagine, `FluidAddressPage` associa a un tipo Kotlin il nome, i parametri,

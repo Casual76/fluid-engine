@@ -76,6 +76,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -101,10 +102,20 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-internal enum class AdaptiveForm { Bottom, Rail, Top, Sidebar }
+/**
+ * Le forme della navigazione adattiva: la pillola, il rail, la tab bar in alto, la barra laterale in cui si apre, e dalla
+ * F8.81 la barra laterale con le sezioni dell'app ([FluidNavigationSidebar], `Sections`).
+ */
+internal enum class AdaptiveForm { Bottom, Rail, Top, Sidebar, Sections }
 
-internal fun adaptiveForm(width: Dp, sidebar: Boolean, keepRailOnWideScreens: Boolean = false) = when {
+/**
+ * La forma per una finestra larga [width]. Sotto i 600 dp sempre la pillola; da 600 dp, con [sections] (l'app ha dichiarato
+ * una [FluidNavigationSidebar]), la barra laterale con le sezioni, a ogni larghezza (F8.81); se no il rail, e da 1000 dp la
+ * tab bar in alto o la barra laterale in cui si apre.
+ */
+internal fun adaptiveForm(width: Dp, sidebar: Boolean, keepRailOnWideScreens: Boolean = false, sections: Boolean = false) = when {
   width < FluidPaneDefaults.MediumBreakpoint -> AdaptiveForm.Bottom
+  sections -> AdaptiveForm.Sections
   keepRailOnWideScreens || width < FluidPaneDefaults.ExpandedBreakpoint -> AdaptiveForm.Rail
   sidebar -> AdaptiveForm.Sidebar
   else -> AdaptiveForm.Top
@@ -231,12 +242,17 @@ data class FluidNavigationPrimaryAction(
  *   `FluidFileBrowser`) prende tutto lo schermo: rail, tab bar in alto e barra laterale se ne vanno e tornano quando si
  *   chiude, come Quick Look su iPad (F8.57, E-33 di Pampa Archive). `false` lascia la navigazione accanto ai visori, come
  *   prima. Non tocca le pagine che chiamano [FluidAdaptiveNavigationFullScreen].
+ * @param sidebar F8.81 (M-97, D-84 di Pampa Mail): da 600 dp, al posto del rail e della tab bar in alto, **la barra
+ *   laterale che unisce le zone e le sezioni dell'app** (le cartelle, le caselle), aperta accanto alla pagina o ripiegata
+ *   in icone come dice l'app ([FluidNavigationSidebar.collapsed]). Vince su [keepRailOnWideScreens]. Sotto i 600 dp non
+ *   cambia niente: resta la pillola. Null (di serie): le forme di prima.
  */
 @Immutable
 data class FluidAdaptiveNavigationOptions(
   val keepRailOnWideScreens: Boolean = false,
   val primaryAction: FluidNavigationPrimaryAction? = null,
   val fullScreenFileViewers: Boolean = true,
+  val sidebar: FluidNavigationSidebar? = null,
 )
 
 /**
@@ -248,12 +264,14 @@ data class FluidAdaptiveNavigationOptions(
  * E' il numero da passare a `FluidDrawer(startInset = …)` quando il pannello e' composto alla radice, fuori dalla
  * navigazione, che non lo puo' leggere da sola: l'app ha gia' la larghezza (`BoxWithConstraints`) e le opzioni.
  * Segue le stesse soglie che la navigazione usa per scegliere la forma: un solo posto, niente numeri copiati.
+ *
+ * F8.81: con la barra laterale delle sezioni ([FluidAdaptiveNavigationOptions.sidebar]) da 600 dp vale lo spazio della
+ * barra **ripiegata**, quello del rail. Le cartelle stanno già nella barra: il pannello non serve più.
  */
 fun FluidAdaptiveNavigationOptions.railInset(windowWidth: Dp): Dp =
-  if (adaptiveForm(windowWidth, sidebar = false, keepRailOnWideScreens = keepRailOnWideScreens) == AdaptiveForm.Rail) {
-    FluidPaneSizes().rail
-  } else {
-    0.dp
+  when (adaptiveForm(windowWidth, sidebar = false, keepRailOnWideScreens = keepRailOnWideScreens, sections = sidebar != null)) {
+    AdaptiveForm.Rail, AdaptiveForm.Sections -> FluidPaneSizes().rail
+    else -> 0.dp
   }
 
 /**
@@ -600,6 +618,17 @@ fun FluidAdaptiveNavigation(
   val primaryAction = options.primaryAction
   val hasAction = primaryAction != null
   var sidebar by rememberSaveable { mutableStateOf(false) }
+  // F8.81 (M-97): la barra laterale con le sezioni. La ripiega a mano ([userCollapsed]) e l'apertura sopra la pagina
+  // ([overlayOpen]) sopravvivono alla rotazione; un cambio di `collapsed` dall'app le rimette come vuole lei.
+  val sections = options.sidebar?.takeIf { items.isNotEmpty() }
+  var userCollapsed by rememberSaveable { mutableStateOf(false) }
+  var overlayOpen by rememberSaveable { mutableStateOf(false) }
+  var appCollapsed by rememberSaveable { mutableStateOf(sections?.collapsed ?: false) }
+  if (sections != null && sections.collapsed != appCollapsed) {
+    appCollapsed = sections.collapsed
+    userCollapsed = false
+    overlayOpen = false
+  }
   val backdrop = rememberGlassBackdrop()
   val namespace = rememberFluidGlassNamespace()
   // La navigazione adattiva è una shell: il pannello pubblica qui la sostituzione.
@@ -655,17 +684,40 @@ fun FluidAdaptiveNavigation(
        with(fullScreen) { drawPortal() }
      })) {
     val statusTop = (window - maxHeight).value.coerceAtLeast(0f).dp
-    val form = adaptiveForm(maxWidth, sidebar, options.keepRailOnWideScreens)
+    val form = adaptiveForm(maxWidth, sidebar, options.keepRailOnWideScreens, sections = sections != null)
     val wide = form == AdaptiveForm.Top || form == AdaptiveForm.Sidebar
+    val reduced = LocalFluidMotionPolicy.current.reducedMotion
+    // F8.81: aperta accanto alla pagina se l'app la vuole aperta, se non l'hanno ripiegata a mano e se la finestra ha posto
+    // (840 dp); se no ripiegata in icone. Il movimento sta qui, fuori dalla barra: una pagina che copre (F8.57) non lo azzera.
+    val sectionsForm = form == AdaptiveForm.Sections && sections != null
+    val docked = sectionsForm && fluidSidebarDocked(maxWidth, sections!!.collapsed || userCollapsed)
+    if (overlayOpen && (!sectionsForm || docked)) overlayOpen = false
+    val sideMotion = remember { AdaptiveSidebarMotion(docked) }
+    if (sideMotion.docked != docked) sideMotion.docked = docked
+    LaunchedEffect(sideMotion, docked, reduced) {
+      val to = if (docked) 1f else 0f
+      if (reduced) sideMotion.dock.snapTo(to) else sideMotion.dock.animateTo(to, FluidSidebarTravel)
+    }
+    LaunchedEffect(sideMotion, overlayOpen, reduced) {
+      val to = if (overlayOpen) 1f else 0f
+      if (reduced) sideMotion.overlay.snapTo(to) else sideMotion.overlay.animateTo(to, FluidSidebarTravel)
+    }
+    // La finestra che cambia misura (una rotazione, la finestra divisa) porta la barra dove deve stare, senza corsa: come
+    // le colonne di iPadOS, che girano con lo schermo. Composto dopo, vince sulla corsa partita nello stesso passo.
+    LaunchedEffect(sideMotion, maxWidth, sectionsForm) {
+      sideMotion.dock.snapTo(if (docked) 1f else 0f)
+    }
     val density = LocalDensity.current.density
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val stage = if (!wide || items.isEmpty()) null else remember(maxWidth, maxHeight, density, rtl, items.size, hasAction) {
       AdaptiveStage(AdaptivePoses(maxWidth.value, maxHeight.value, items.size, hasAction), density, rtl, namespace, sidebar)
     }
-    val start = remember(form == AdaptiveForm.Rail, items.isEmpty(), stage) {
+    val start = remember(form == AdaptiveForm.Rail, sectionsForm, items.isEmpty(), stage, sideMotion) {
       {
         when {
           items.isEmpty() -> 0.dp
+          // F8.81: la colonna della barra laterale, letta in layout a ogni fotogramma della corsa.
+          sectionsForm -> sideMotion.column()
           stage != null -> stage.poses.inset(stage.current()).dp
           form == AdaptiveForm.Rail -> FluidPaneSizes().rail
           else -> 0.dp
@@ -674,7 +726,6 @@ fun FluidAdaptiveNavigation(
     }
     // F8.57 (E-33 di Pampa Archive): da 600 dp in su una pagina può coprire la navigazione, come Quick Look su iPad (vedi
     // AdaptiveFullScreen). Sotto, la pillola resta com'è. La colonna non si apre e non si chiude mai: copre la pagina.
-    val reduced = LocalFluidMotionPolicy.current.reducedMotion
     val portal = rememberGraphicsLayer()
     val pxDensity = LocalDensity.current
     val flight = rememberGraphicsLayer()
@@ -726,14 +777,24 @@ fun FluidAdaptiveNavigation(
         if (!wanted) fullScreen.settled = false else if (rest) fullScreen.settled = true
       }
     }
+    // F8.81: il fondale della finestra, sotto la barra e sotto le pagine (un fondale solo, M-96), se l'app ne dà uno.
+    val windowAmbient = if (sectionsForm) sections?.ambient else null
+    val windowCanvas = if (windowAmbient != null) rememberGlassBackdrop() else null
     Box(Modifier.adaptiveWindowPage(statusTop)
       .then(if (items.isEmpty()) Modifier else Modifier.onPlaced { fullScreen.contentCoordinates = it })
+      // F8.81: con la barra aperta a mano sopra la pagina TalkBack non cammina nella pagina velata, come col pannello ☰.
+      .then(if (sectionsForm && overlayOpen) Modifier.semantics { hideFromAccessibility() } else Modifier)
       .glassBackdropSource(backdrop).adaptiveColumnGround(start, ground)) {
+      if (windowAmbient != null && windowCanvas != null) FluidAmbientSource(windowAmbient, windowCanvas)
       CompositionLocalProvider(
         LocalBackgroundExtensionStart provides start,
         LocalFluidChromeController provides chrome,
         LocalFluidTopChromeBand provides pageBand,
         LocalFluidAdaptiveFullScreen provides fullScreen,
+        LocalFluidAdaptiveColumnDrift provides if (sectionsForm) { { sideMotion.column() - sideMotion.restColumn() } } else null,
+        LocalFluidWindowAmbient provides (windowCanvas != null),
+        LocalFluidCanvasBackdrop provides (windowCanvas ?: LocalFluidCanvasBackdrop.current),
+        LocalFluidVividCanvas provides (windowAmbient?.live != null || LocalFluidVividCanvas.current),
       ) {
         Box(Modifier.fillMaxSize().then(if (pill) Modifier.nestedScroll(tabScroll) else Modifier).layout { measurable, constraints ->
           // F8.57: con una pagina che copre, ferma, il contenuto è largo quanto la navigazione; le altre pagine e le barre
@@ -776,6 +837,40 @@ fun FluidAdaptiveNavigation(
           .padding(FluidSidebarDefaults.Margin),
         onReselect = onReselect,
       )
+      // F8.81 (M-97): la barra laterale con le zone e le sezioni, aperta o ripiegata in icone.
+      AdaptiveForm.Sections -> if (sections != null) AdaptiveSectionsSidebar(
+        motion = sideMotion,
+        items = items,
+        selectedRoute = selectedRoute,
+        sidebar = sections,
+        primaryAction = primaryAction,
+        backdrop = backdrop,
+        expanded = docked || overlayOpen,
+        overlay = overlayOpen,
+        statusTop = statusTop,
+        onToggle = {
+          when {
+            docked -> userCollapsed = true
+            overlayOpen -> overlayOpen = false
+            // Ripiegata a mano in una finestra che la vuole aperta: torna accanto alla pagina.
+            userCollapsed && !sections.collapsed && fluidSidebarDocked(maxWidth, collapsed = false) -> userCollapsed = false
+            else -> overlayOpen = true
+          }
+        },
+        onDismiss = { overlayOpen = false },
+        onSelectZone = {
+          overlayOpen = false
+          if (it.route == selectedRoute) onReselect(it) else onSelect(it)
+        },
+        onSelectSection = {
+          overlayOpen = false
+          sections.onSelect(it)
+        },
+        onPrimary = {
+          overlayOpen = false
+          primaryAction?.onClick?.invoke()
+        },
+      )
       else -> if (stage != null) {
         val tint = GlassDefaults.floatingTint()
         FluidGlassContainer(Modifier.fillMaxSize(), animation = FluidGlassAnimation.Custom(stage.spec)) {
@@ -801,6 +896,8 @@ fun FluidAdaptiveNavigation(
         }
       }
     }
+    // F8.81: Indietro richiude prima la barra aperta a mano sopra la pagina. Composto dopo la pagina: tocca prima a lui.
+    if (sectionsForm) FluidBackHandler(enabled = overlayOpen && !covered) { overlayOpen = false }
     if (pageField && searchBarContent != null) {
       if (!covered) AdaptivePageSearchField(backdrop, start, { fieldTop }, { if (it != fieldHeight) fieldHeight = it }, searchBarContent)
       // Composto dopo la pagina: con la pagina della ricerca che nasce nello stesso passo, Indietro tocca prima a lui.
@@ -912,7 +1009,7 @@ private fun Modifier.adaptiveColumnGround(start: () -> Dp, color: Color) = drawB
  */
 @Composable
 @ReadOnlyComposable
-private fun adaptiveTabsInk(): Color = LocalContentColor.current.takeIf { it != Color.Black } ?: fluidChromeInk()
+internal fun adaptiveTabsInk(): Color = LocalContentColor.current.takeIf { it != Color.Black } ?: fluidChromeInk()
 
 private fun Modifier.adaptiveInk(clarity: Float) = graphicsLayer {
   alpha = clarity

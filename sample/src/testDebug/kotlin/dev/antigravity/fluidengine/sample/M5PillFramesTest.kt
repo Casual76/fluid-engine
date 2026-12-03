@@ -154,7 +154,7 @@ class M5PillFramesTest {
 
   private fun flatColor(dark: Boolean) = if (dark) Color(0xFF202024) else Color(0xFFDDDDDD)
 
-  private fun scene(dark: Boolean, liquid: Boolean, flat: Boolean) {
+  private fun scene(dark: Boolean, liquid: Boolean, flat: Boolean, accent: Color? = null) {
     compose.setContent {
       view = LocalView.current
       FluidTheme(settings = remember { EngineSettings(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
@@ -181,7 +181,7 @@ class M5PillFramesTest {
                 vertical = FluidFloatingTabBarDefaults.BottomMargin,
               ),
             ) {
-              FluidFloatingTabBar(selectedTabKey = selected, scrollConnection = scroll, backdrop = page) {
+              FluidFloatingTabBar(selectedTabKey = selected, scrollConnection = scroll, backdrop = page, accentColor = accent) {
                 tabs.forEach { item ->
                   tab(
                     key = item.key,
@@ -324,7 +324,11 @@ class M5PillFramesTest {
 
   /** La bolla tenuta premuta (la lente piena), ferma sulla sua scheda e poi trascinata a metà fra due. */
   private fun hold(case: String, dark: Boolean, liquid: Boolean) {
-    scene(dark, liquid, flat = false)
+    // F8.83: un accento grigio. Le frange si contano come i pixel più colorati del fotogramma a riposo, e dalla F8.83 a
+    // riposo la scheda scelta è l'accento pieno (il verde di serie, croma 130–170): nessuna frangia lo supera. Fino alla
+    // F8.83 era l'accento portato quasi al bianco o al nero, e la soglia la faceva la pagina. Col grigio il glifo resta
+    // senza colore, a riposo e premuto, e il colore nella lente è solo quello della dispersione.
+    scene(dark, liquid, flat = false, accent = NeutralAccent)
     val density = view.resources.displayMetrics.density
     val puck = tabCenter("Materiale")
     finger.down(puck)
@@ -368,6 +372,9 @@ class M5PillFramesTest {
       maxOf(r, g, b) - minOf(r, g, b)
     }
   }
+
+  /** L'accento delle scene della bolla premuta: un grigio, senza croma (vedi [hold]). */
+  private val NeutralAccent = Color(0xFF8A8A8E)
 
   @Test fun `bolla premuta, vetro nuovo, chiaro`() = hold("premuta-liquid-chiaro", dark = false, liquid = true)
   @Test fun `bolla premuta, vetro nuovo, scuro`() = hold("premuta-liquid-scuro", dark = true, liquid = true)

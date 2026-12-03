@@ -78,7 +78,7 @@ FluidListRow(
 - **Altezze**: una riga è alta quanto un `ListItem` di Material: 56 dp con un solo testo, 72 con due, 88 con tre; gli scheletri (`FluidSkeletonRow`) copiano queste misure.
 - **Freccia e ruolo**: con `onClick` e `disclosure = true` c'è una chevron da 18 dp e il nodo è `Role.Button`. Senza `onClick` la riga è un'etichetta: niente freccia, niente ruolo,
   niente pressione. `disclosure = false` serve dove la riga *sceglie* invece di *aprire* (elenco+dettaglio) e dove il `badge` è già un controllo.
-- **`selected`** è la riga «mostrata accanto» in un elenco+dettaglio (velo dell'accento al 12%, e `selected` per TalkBack). **Non** è il segno della selezione multipla: quello è `FluidSelectionMark`.
+- **`selected`** è la riga «mostrata accanto» in un elenco+dettaglio (velo dell'accento al 12%, e `selected` per TalkBack). **Non** è il segno della selezione multipla: quello è `FluidSelectionMark`. Il 12% è `FluidSelectionWashAlpha` (pubblica, F8.80): `FluidFileRow` e `FluidFileTile` (`engine-files`) la usano per il velo di un file scelto in selezione, così una lista di file e una lista qualunque si vedono uguali; un'app con una riga o una tessera sua scelta disegna `MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha)`.
 - **`labels` o `badge`.** Il `badge` sta nello slot a destra, che `ListItem` misura *per primo*: due pillole e la freccia lasciavano al titolo una colonna di sillabe. Le `labels` si misurano
   insieme al titolo: stanno accanto (allineate alla linea di base della prima riga) se il titolo ci sta su una riga o se le pillole occupano al più un quarto della larghezza
   (`FluidRowLabelsMaxShare`, interna), altrimenti vanno sotto.
@@ -602,6 +602,8 @@ griglia di anteprime… configurabile all'applicazione dell'app»).
 Quattro righe che esistevano in ogni app in forme diverse e sbagliavano in modo diverso la stessa cosa. Tutte: stanno dentro un `FluidListGroup`, cedono (tinta, mai scala), sfumano al 50% se `enabled = false`
 (`FluidSettingRowDisabledAlpha`, interna, la stessa dell'interruttore; sfumano anche la tinta di pressione e il fuoco, perché l'alpha è fuori da tutto) e non rispondono da spente, hanno `tone`, `leading`, `leadingTile` come `FluidListRow`.
 
+**La sfumatura non cambia modo di disegno (F8.80).** La riga sfuma con `fluidDimmedRow` (interna): un livello in modo `ModulateAlpha`, l'opacità applicata a ogni disegno della riga **senza livello fuori schermo**, che da attiva vale 1 e da disattivata `FluidSettingRowDisabledAlpha`. Prima era `Modifier.alpha(…)`, un livello in modo `Auto` che sotto 1 va fuori schermo: la riga che si disattiva passava a metà disegno da «disegnata direttamente» a «disegnata fuori schermo», e dentro una `FluidScreen` (il cui corpo è registrato per il vetro delle barre) un livello che cambia modo **non si disegna nel primo fotogramma**. Si vedeva nella sezione Aspetto: al passaggio da Scuro a Chiaro la riga «Nero assoluto» si disattiva e spariva per un fotogramma. Misurato: `Auto` da 1 a 0,5 vuoto nel primo fotogramma (anche con un livello già presente, e anche animato, nel primo fotogramma sotto 1); `Offscreen` sempre e `ModulateAlpha` sempre mai. `ModulateAlpha` costa meno di `Offscreen` (niente texture per riga) e la riga si vede come prima: cambia, appena, il pomello, che da disattivato lascia intravedere la pista. Vale per tutte e quattro le righe; lo stesso `Modifier.alpha(if (enabled) …)` c'è in altri controlli, dove vale lo stesso dentro una `FluidScreen`.
+
 | riga | cosa fa | ruolo TalkBack | aptica |
 |---|---|---|---|
 | `FluidToggleRow` | la riga **è** l'interruttore | `Role.Switch` + `ToggleableState` | `ToggleOn`/`ToggleOff`, mai `Tap` sopra |
@@ -639,7 +641,7 @@ FluidListGroup(glass = glassOn) {
   scorre e il back dal bordo non c'entra. Un tocco sul pomello e un tocco altrove commutano ciascuno **una** volta.
 - Una vibrazione per cambio: la suona chi commuta (l'interruttore per il suo gesto, la riga per il suo tocco); i due gesti non si sovrappongono. La vibrazione generica della riga è spenta (`fluidRowPressable(haptic = null)`): l'aptica
   fonde due eventi a meno di 70 ms ma fondere sceglie il **primo**, cioè quello sbagliato.
-- Disattivata sfuma e non risponde; per TalkBack è «disattivato», non solo grigia, e non si trascina.
+- Disattivata sfuma e non risponde; per TalkBack è «disattivato», non solo grigia, e non si trascina. Si disattiva (e si riattiva) senza un fotogramma vuoto, anche dentro una `FluidScreen` (F8.80).
 
 **Trappole.** Quello che sta nella riga oltre titolo e sottotitolo non è letto (vedi la regola 3 in [`contenuto.md`](contenuto.md)). Il `tone` colora la piastrella di `leading`, non la riga.
 

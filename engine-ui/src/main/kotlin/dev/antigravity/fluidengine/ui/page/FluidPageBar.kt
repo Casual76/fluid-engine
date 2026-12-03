@@ -318,7 +318,9 @@ internal class FluidPageBarSlot private constructor(
  * composizione, e la barra la disegnava ancora per un fotogramma sopra la pagina nuova.
  *
  * La scheda in vista cambia nella composizione di [FluidTabPages], prima delle pagine e della barra dell'host (che si
- * compone dopo le pagine), quindi la barra di una scheda già composta vale dal fotogramma del cambio. Un'eccezione sola:
+ * compone dopo le pagine). F8.82: nel fotogramma del cambio a vista c'è ancora la pagina di prima (la consegna, M5b), e
+ * la barra resta la sua ([show] con `handover`); la barra di una scheda già composta vale dal fotogramma in cui la sua
+ * pagina compare, insieme a lei. Un'eccezione sola:
  * una scheda alla sua prima composizione (la prima visita, o ogni visita di una che non resta viva) non ha ancora detto
  * niente, perché la sua `FluidScreen` si registra nella misura dello stesso fotogramma (vedi [FluidPageBarSlot.settled]);
  * per quel fotogramma resta la barra della scheda di prima, che è ancora a vista (la consegna, o la dissolvenza), e dal
@@ -334,16 +336,32 @@ internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageB
   /** La scheda in vista prima dell'ultimo cambio (vedi sopra); non uno stato, la si legge solo dopo [shown]. */
   private var previous: Any? = null
 
+  /**
+   * F8.82 · La scheda di prima mentre dura la consegna di [FluidTabPages] (il fotogramma del cambio, in cui a vista c'è
+   * ancora lei), o null.
+   */
+  private var handingOver: Any? by mutableStateOf(null)
+
   override val spec: FluidPageBarSpec?
     get() {
       val page = shown ?: return null
+      // F8.82: nel fotogramma della consegna si vede ancora la pagina di prima, e la barra è la sua (titolo grande
+      // compreso, che la barra disegna sopra la pagina). Dal fotogramma in cui si vede la pagina nuova, la sua.
+      handingOver?.let { held ->
+        val slot = slots[held]
+        if (slot != null && (slot.described || slot.settled)) return slot.spec
+      }
       val current = slots[page]
       if (current != null && (current.described || current.settled)) return current.spec
       return previous?.let { slots[it] }?.spec
     }
 
-  /** La scheda [page] è quella in vista. */
-  fun show(page: Any) {
+  /**
+   * La scheda [page] è quella in vista; [handover] è quella di prima finché la consegna di [FluidTabPages] la tiene a
+   * vista (un fotogramma), poi null.
+   */
+  fun show(page: Any, handover: Any? = null) {
+    if (Snapshot.withoutReadObservation { handingOver } != handover) handingOver = handover
     val before = Snapshot.withoutReadObservation { shown }
     if (before == page) return
     previous = before

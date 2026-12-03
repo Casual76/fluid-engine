@@ -62,11 +62,12 @@ import org.robolectric.annotation.GraphicsMode
  * titolo grande in vista è anche quello che si trasforma nel titolo grande sopra la pagina). I tasti sono le azioni di
  * sempre (`actions`), come nella Posta di Mail, ognuno col nome della sua zona.
  *
- * **La prima composizione di una zona.** `FluidScreen` sta dentro un `BoxWithConstraints`, e registra la sua barra nella
- * misura, dopo la composizione della barra dell'host: nel fotogramma in cui una zona si compone per la prima volta (la
- * prima visita, o ogni visita di una zona che non resta viva) la sua barra non c'è ancora. Lì l'host tiene quella della
- * zona di prima, che in quel fotogramma è ancora sopra (la consegna di `FluidTabPages`), e mai una barra vuota; dal fotogramma
- * dopo la sua. Il ritorno a una zona viva, il difetto di M-58, ha la barra giusta già nel fotogramma del cambio.
+ * **Il fotogramma della consegna** (F8.82). Nel fotogramma del cambio `FluidTabPages` lascia a vista la zona di prima (la
+ * consegna di M5b), e la barra dell'host è ancora la sua: la barra è sempre quella della pagina che si vede. Dal fotogramma
+ * dopo, quello in cui compare la zona nuova, la barra è della zona nuova, anche alla prima composizione di una zona (la sua
+ * `FluidScreen` registra la barra nella misura del fotogramma della consegna). Fino alla F8.82 la barra cambiava già nel
+ * fotogramma della consegna, un fotogramma prima della pagina (vedi `F8p82ZoneSwitchTitleTest`); per la prima composizione
+ * di una zona teneva quella di prima, e mai una barra vuota.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -177,20 +178,27 @@ class F8p50TabPagesBarTest {
 
   private fun barOf(key: String) = zones.getValue(key).let { Bar(listOf(it), listOf("Tasto $it")) }
 
+  /** F8.82 · Quanti fotogrammi al più dura la consegna di `FluidTabPages` qui (orologio fermo, un fotogramma alla volta). */
+  private val HandoverFrames = 2
+
   /**
-   * Cambia zona e guarda la barra in ognuno dei [frames] fotogrammi da lì (il primo è quello del cambio): deve essere
-   * quella della zona nuova, titolo e tasto, e niente di un'altra zona. Una zona che si compone adesso per la prima
-   * volta ha nel primo fotogramma la barra della zona di prima (vedi sopra): mai vuota, mai di una terza zona.
+   * Cambia zona e guarda la barra in ognuno dei [frames] fotogrammi da lì (il primo è quello del cambio). Finché dura la
+   * consegna, con a vista ancora la zona di prima, la barra è la sua (F8.82; qui la consegna dura due fotogrammi, vedi
+   * `F8p82ZoneSwitchTitleTest`, che lo guarda coi pixel); dal primo fotogramma con la barra della zona nuova, sempre
+   * quella, titolo e tasto, e niente di un'altra zona. Mai vuota, mai di una terza zona, anche quando la zona si compone
+   * adesso per la prima volta.
    */
   private fun switchTo(key: String, wrong: MutableList<Wrong>, frames: Int = 30) {
     val from = zone
     val expected = barOf(key)
     val firstComposition = key !in composed
     compose.runOnUiThread { zone = key }
+    var arrived = false
     for (i in 0 until frames) {
       frame()
       val seen = bar()
-      val ok = seen == expected || (i == 0 && firstComposition && seen == barOf(from))
+      if (seen == expected) arrived = true
+      val ok = if (arrived) seen == expected else seen == barOf(from) && i < HandoverFrames
       if (!ok) wrong += Wrong("$from → $key${if (firstComposition) " (prima composizione)" else ""}", i, seen)
     }
     val title = zones.getValue(key)
@@ -207,13 +215,14 @@ class F8p50TabPagesBarTest {
     assertTrue("in ${wrong.size} fotogrammi la barra non era quella della zona in vista:\n${wrong.joinToString("\n")}", wrong.isEmpty())
   }
 
-  @Test fun `col ripiego di Mail (solo la Posta viva) nel primo fotogramma del ritorno non c'e' il titolo della zona lasciata`() {
+  @Test fun `col ripiego di Mail (solo la Posta viva) quando la Posta torna a vista non c'e' il titolo della zona lasciata`() {
     scene(keepAlive = { it == "posta" })
     val wrong = ArrayList<Wrong>()
     for (key in listOf("chat", "posta", "cerca", "posta", "chat", "posta")) switchTo(key, wrong)
-    val firstFrames = wrong.filter { it.frame == 0 && it.step.endsWith("→ posta") }
-    assertTrue("nel primo fotogramma del ritorno alla Posta c'era la barra della zona lasciata:\n${firstFrames.joinToString("\n")}",
-      firstFrames.isEmpty())
+    // F8.82: la Posta si vede finita la consegna; da lì la barra della zona lasciata non c'è più (`switchTo`).
+    val returns = wrong.filter { it.step.endsWith("→ posta") }
+    assertTrue("con la Posta tornata a vista c'era la barra della zona lasciata:\n${returns.joinToString("\n")}",
+      returns.isEmpty())
     assertTrue("in ${wrong.size} fotogrammi la barra non era quella della zona in vista:\n${wrong.joinToString("\n")}", wrong.isEmpty())
   }
 

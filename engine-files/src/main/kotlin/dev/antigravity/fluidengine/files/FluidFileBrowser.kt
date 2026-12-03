@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +38,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -67,6 +73,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidFastScroller
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileInfo
 import dev.antigravity.fluidengine.ui.fluid.FluidFileKind
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
+import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
@@ -99,6 +106,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
 import dev.antigravity.fluidengine.ui.fluid.icons.Share
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidSelectionState
+import dev.antigravity.fluidengine.ui.theme.FluidSelectionWashAlpha
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarPlacement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarScope
 import dev.antigravity.fluidengine.ui.fluid.toolbar.selection
@@ -947,6 +955,9 @@ fun FluidFileFolderGlyph(modifier: Modifier = Modifier) {
  *   menuButton = { TastoMenu("Azioni per ${item.name}") { menu.open() } }) { apri(item) }
  * ```
  *
+ * @param selected la tessera è scelta: se in selezione ([selecting]) e l'elemento si può scegliere ([selectable]) porta il
+ *   segno pieno, dice «selezionato» a TalkBack e ha **il velo dell'accento** di una `FluidListRow` scelta
+ *   ([FluidSelectionWashAlpha]) dietro tutta la tessera (F8.80, E-53). Fuori dalla selezione non conta.
  * @param thumbnail la chiave del viaggio d'oro verso il visore (`FluidViewerThumbnail`); null: niente viaggio.
  * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura (la larghezza della colonna); 0, di serie: quello
  *   di [FluidFileBrowserDefaults.GridCellWidth].
@@ -979,9 +990,33 @@ fun FluidFileTile(
     else with(LocalDensity.current) { FluidFileBrowserDefaults.GridCellWidth.roundToPx() }
   val shape = ContinuousCornerShape(FluidRadius.Small)
   val description = describe(item, strings, locale)
+  // F8.80 (E-53): il velo dell'accento di una riga scelta (`FluidListRow`), dietro tutta la tessera; stesso colore, stessa
+  // dissolvenza. Solo se in selezione e l'elemento si può scegliere, come il segno e il «selezionato».
+  val wash by animateColorAsState(
+    targetValue = if (selecting && selectable && selected) {
+      MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha)
+    } else {
+      Color.Transparent
+    },
+    animationSpec = FluidMotion.crossFade(),
+    label = "fluidFileTileSelection",
+  )
   Column(
     modifier.testTag(FluidFileBrowserTags.item(item.id))
       .fluidPressable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
+      .drawBehind {
+        if (wash.alpha > 0f) {
+          // Sporge di 4 dp dai lati e sopra e sotto: il nome sta largo quanto la tessera e senza un po' d'aria toccherebbe
+          // il bordo del velo. Fra due tessere ci sono 12 dp (`GridSpacing`), quindi i veli non si toccano.
+          val out = TileWashOutset.toPx()
+          drawRoundRect(
+            color = wash,
+            topLeft = Offset(-out, -out),
+            size = Size(size.width + 2 * out, size.height + 2 * out),
+            cornerRadius = CornerRadius((FluidRadius.Small + TileWashOutset).toPx()),
+          )
+        }
+      }
       .semantics(mergeDescendants = true) {
         contentDescription = description
         if (selecting && selectable) this.selected = selected
@@ -1030,6 +1065,9 @@ fun FluidFileTile(
  *   customActions = listOf(CustomAccessibilityAction("Seleziona") { scegli(item); true })) { apri(item) }
  * ```
  *
+ * @param selected la riga è scelta: se in selezione ([selecting]) e l'elemento si può scegliere ([selectable]) porta il
+ *   segno pieno, dice «selezionato» a TalkBack e ha **il velo dell'accento di `FluidListRow(selected = true)`** (F8.80,
+ *   E-53: prima il velo lo rifaceva l'app). Fuori dalla selezione, o per una cartella che non si sceglie, non conta.
  * @param thumbnailSizePx il lato in pixel a cui caricare la miniatura; 0, di serie: il doppio di
  *   [FluidFileBrowserDefaults.RowThumbnail], per lo schermo fitto.
  * @param contextActions il menu della pressione lunga (quello di `FluidListRow`); null: nessuno.
@@ -1125,6 +1163,9 @@ private fun FileRowContent(
       contentDescription = description
       if (selecting && selectable) this.selected = selected
     },
+    // F8.80 (E-53): il velo dell'accento e il «selezionato» di una FluidListRow scelta, di serie. Solo una riga che si può
+    // scegliere ed è in selezione è «scelta»: fuori dalla selezione, o per una cartella che non si sceglie, niente velo.
+    selected = selecting && selectable && selected,
     titleMaxLines = 2,
     leadingTile = false,
     leading = {
@@ -1346,6 +1387,8 @@ private val RowThumbnail: Dp = FluidFileBrowserDefaults.RowThumbnail
 private val MenuButtonTarget: Dp = 48.dp
 /** F8.56: quanto della miniatura occupa l'icona del tipo quando la miniatura non c'è: a occhio (1 dicembre 2026). */
 private const val TileTypeIconFraction = 0.42f
+/** F8.80 (E-53): di quanto il velo di una tessera scelta sporge dai suoi lati (ci sono 12 dp fra una tessera e l'altra). */
+private val TileWashOutset: Dp = 4.dp
 /** Da quanti elementi compare lo scorrimento rapido. */
 private const val FastScrollFrom = 60
 

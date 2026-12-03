@@ -201,6 +201,15 @@ Con le animazioni di sistema a zero (`LocalFluidMotionPolicy.current.reducedMoti
 viaggiare: le molle diventano `snapTo`, il foglio non scorre (resta solo il trascinamento col dito), il menu e
 l'avviso sono presenti o assenti.
 
+### Un cambio di tema non chiude niente (4.0, F8.82)
+
+Un menu, un pop-up, un foglio o un avviso aperto mentre cambia il tema (chiaro e scuro, accento, vetro, grandezza del
+testo, contrasto: l'utente, il sistema o Pampa Store) **resta aperto, allo stesso posto**, e cambia colori sul posto, come
+i menu di iOS quando cambia l'aspetto. Niente da fare nell'app: l'host dei modali può stare anche dentro `FluidTheme`. Fino
+alla F8.82 un cambio del vetro o del testo fra «di serie» e «scelto» ricomponeva l'app da capo, e il modale aperto
+spariva (o, se lo teneva aperto lo stato dell'app, ripartiva dalla sua sorgente). Prova: `F8p82ThemeChangeModalsTest`
+(il menu dell'avatar fatto con `item(…, menu)`, il menu «Altro», `FluidGlassMenuButton`, `FluidAlert`, `FluidGlassSheet`).
+
 ### Lo stato dentro un modale sopravvive alla ricreazione (4.0, F8.29)
 
 Un `rememberSaveable` scritto **dentro** il contenuto di un modale dell'host (un foglio, un pop-up, un avviso, una pagina

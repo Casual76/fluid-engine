@@ -498,6 +498,13 @@ sotto «Scuro» invece che come quarto pulsante. `EngineSettingsStore` (`engine-
 e un valore salvato che non nomina piu' niente (una voce di enum tolta da un aggiornamento) torna al default invece di lanciare.
 Con i valori di serie dei quattro campi di F10.8 il tema e' quello di prima, al bit.
 
+**Cambiare il tema non ricompone l'app (F8.82).** Qualunque campo cambi (chiaro e scuro, accento, vetro, grandezza del
+testo, contrasto), `FluidTheme` cambia solo i colori e i valori che fornisce: il contenuto resta lo stesso, con tutto il suo
+stato, e un menu, un foglio o un avviso aperto **resta aperto** e cambia colori sul posto, come in iOS quando cambia
+l'aspetto. Fino alla F8.82, quando il vetro o il testo passavano da «di serie» a «scelto» o indietro (Pampa Store che arriva
+o se ne va), il tema ricomponeva da capo tutta l'app: sul Tab S9 il menu dell'avatar di Pampa Mail si chiudeva da solo
+disinstallando lo Store. Prova: `F8p82ThemeChangeModalsTest` (galleria).
+
 **L'aspetto comune di Pampa Store (F10.8).** Con `engine-account` fra le dipendenze, `EngineSettingsStore.settings` mette
 sopra le impostazioni dell'app quelle comuni dello Store (`EngineSharedAppearance`, trovata con `ServiceLoader`): per ogni
 campo **l'eccezione dell'app, poi il tema comune, poi il valore dell'app** (`EngineAppearanceLayer.applyTo`). Le

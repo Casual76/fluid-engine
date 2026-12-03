@@ -132,7 +132,7 @@ fluidAppearanceSection(
   oppure traduce nel suo modello) e non viene chiamata se `next == settings`.
 - **Gruppo tema.** Tre righe di scelta (`FluidChoiceRow`, spunta a destra) nell'ordine di `FluidAppearance.ThemeChoices` (Sistema, Chiaro,
   Scuro); solo «Sistema» ha un sottotitolo («Segue le impostazioni del telefono»). Sotto, «Nero assoluto» e' un `FluidToggleRow`: **sempre
-  presente ma spento (`enabled = false`) col tema Chiaro**, dove il nero non ha dove andare; l'interruttore c'e', non risponde.
+  presente ma spento (`enabled = false`) col tema Chiaro**, dove il nero non ha dove andare; l'interruttore c'e', non risponde. Il passaggio da Scuro a Chiaro la spegne **senza un fotogramma vuoto** (F8.80: prima, dentro una `FluidScreen`, la riga non si disegnava per un fotogramma; vedi «La sfumatura non cambia modo di disegno» in [`contenuto-righe-liste.md`](contenuto-righe-liste.md)).
 - **Gruppo accento.** Una riga col nome della scelta (marchio, «Colori di sistema» o l'etichetta del preset) e sotto il
   `FluidAccentPicker`, con margini calcolati perche' il primo disco sia allineato al testo della riga (inset 7 dp: 16 dp di margine meno i 9 dp d'aria
   di un disco dentro il suo bersaglio da 48 dp).
@@ -706,6 +706,7 @@ di serie, ma la riga la conta ancora finché l'app non riparte.
 - `FluidAppearanceTest` (`engine-ui`, 19 casi): le voci di tema sono tre e `AMOLED` non e' una di loro; il nero vale per il tema `AMOLED` come per l'interruttore; scegliere un tema
   non perde il nero; `DYNAMIC` senza supporto, o spento, e' il marchio; un preset con nome sparito accende il primo; `Dynamic` riaccende il colore dinamico; la scelta e la sua
   traduzione si rincorrono; la prova dell'aptica parte solo da spento ad acceso; il gruppo degli interruttori ha solo le righe che l'app vuole.
+- F8.80: `F8p80NeroAssolutoTest` (`sample`, Robolectric, con `PixelCopy`): dopo il passaggio da Scuro a Chiaro (e per una riga con interruttore e una di scelta che si disattivano dentro una `FluidScreen`) la riga ha il suo inchiostro **in ognuno dei 40 fotogrammi** che seguono (nessuno sotto la metà della riga a riposo), con e senza vetro; da Chiaro a Scuro lo stesso. Rossa sulla base `2b68319`: il primo fotogramma ha da 110 a 300 pixel contro 2.435–10.614 a riposo (una riga vuota).
 - `FluidAppearanceSectionTest` (`sample`, Robolectric, 9): la sezione parte dal valore delle impostazioni, scegliere «Scuro» cambia solo il tema, toccare la voce gia' scelta non
   scrive, il nero non risponde nel chiaro e risponde nello scuro, un `AMOLED` salvato si legge «Scuro» + nero, un preset scrive l'accento, la riga del vetro compare solo se l'app la porta,
   l'aptica accesa fa sentire un colpo e spenta no.

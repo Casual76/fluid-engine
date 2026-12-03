@@ -13,8 +13,23 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 const val FluidTransferLiveUpdateId: String = "transfers"
 
 /**
+ * La chiave del tasto «Pausa» della notifica viva dei trasferimenti (F8.80, E-52): [FluidLiveAction.key] di quel comando.
+ * Chi vuole togliere o riconoscere il tasto la confronta con questa, senza scrivere la stringa a mano.
+ */
+const val FluidTransferPauseKey: String = "pause"
+
+/** La chiave del tasto «Annulla» della notifica viva dei trasferimenti (F8.80, E-52): vedi [FluidTransferPauseKey]. */
+const val FluidTransferCancelKey: String = "cancel"
+
+/**
  * La coda come attività viva: il trasferimento in corso (o «Pampa Notes 2.4 e altri 2»), «12,4 MB di 48 MB · ancora 17 s»
  * o il perche' dell'attesa, l'avanzamento di tutto quello che e' in giro, «Pausa» e «Annulla» su quello in corso. Pura.
+ *
+ * F8.80 (E-52): i due tasti ci sono **solo se il lavoro li ammette**, come nella pagina dei trasferimenti e nella pillola:
+ * «Pausa» se [dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem.canPause], «Annulla» se
+ * [dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem.canCancel]. Uno spostamento che non si ferma a metà
+ * non ha «Pausa»; un'operazione che, cominciata, va finita non ha «Annulla»; se non ammette né l'una né l'altro la
+ * notifica non ha tasti. Le chiavi sono [FluidTransferPauseKey] e [FluidTransferCancelKey].
  *
  * F8.36: anche la coda di un'app con le operazioni sui file («Estrazione · 3 di 12 file · …»), la frase d'attesa dell'app
  * («Non sei a casa») e, quando non c'e' altro in giro, quella che aspetta la persona («Copia · Serve una scelta»). Le
@@ -39,9 +54,13 @@ fun FluidTransferOverview.toLiveUpdate(
   }
   val text = item?.let(phrases::text)
   val actions = if (item != null && item.state == FluidTransferState.Running) {
-    listOf(
-      FluidLiveAction(phrases.pause, { controls.pause(item.id) }, key = "pause"),
-      FluidLiveAction(phrases.cancel, { controls.cancel(item.id) }, destructive = true, key = "cancel"),
+    listOfNotNull(
+      if (item.canPause) FluidLiveAction(phrases.pause, { controls.pause(item.id) }, key = FluidTransferPauseKey) else null,
+      if (item.canCancel) {
+        FluidLiveAction(phrases.cancel, { controls.cancel(item.id) }, destructive = true, key = FluidTransferCancelKey)
+      } else {
+        null
+      },
     )
   } else {
     emptyList()

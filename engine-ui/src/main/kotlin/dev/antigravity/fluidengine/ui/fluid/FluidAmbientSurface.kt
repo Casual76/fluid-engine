@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
  * materiale ha sempre avuto.
  *
  * Passare `ambient = null` tiene il comportamento di prima: ogni schermata si dipinge il suo.
+ *
+ * F8.81: dentro una `FluidAdaptiveNavigation` con la barra laterale e il fondale della finestra
+ * ([FluidNavigationSidebar.ambient]) non ne dipinge un secondo: vale quello della finestra, che continua sotto la barra.
  */
 @Composable
 fun FluidAmbientSurface(
@@ -29,7 +32,10 @@ fun FluidAmbientSurface(
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
-  if (ambient == null) {
+  // F8.81: dentro la barra laterale della navigazione adattiva col fondale della finestra (FluidNavigationSidebar.ambient)
+  // il fondale c'è già, sotto la barra e sotto le pagine: un secondo, grande quanto i pannelli, farebbe la cucitura al bordo
+  // della colonna. Il contenuto trova quello della finestra in LocalFluidCanvasBackdrop.
+  if (ambient == null || LocalFluidWindowAmbient.current) {
     Box(modifier = modifier.fillMaxSize()) { content() }
     return
   }

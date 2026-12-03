@@ -1698,7 +1698,7 @@ fun FluidListRow(
     DisposableEffect(textInsets, insetKey) { onDispose { textInsets.remove(insetKey) } }
   }
   val selectionWash by animateColorAsState(
-    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+    targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha) else Color.Transparent,
     animationSpec = FluidMotion.crossFade(),
     label = "fluidListRowSelection",
   )
@@ -1837,6 +1837,14 @@ fun FluidListRow(
     },
   )
 }
+
+/**
+ * Quanto dell'accento sta nel **velo di un elemento scelto**: il dodici per cento. Lo disegnano uguale `FluidListRow`
+ * (`selected`), `FluidFileRow` e `FluidFileTile` (F8.80, E-53 di Pampa Archive), così una lista di file e una lista qualunque
+ * si vedono uguali; un'app che disegna un elemento suo scelto lo usa per essere uguale anche lei:
+ * `MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha)`.
+ */
+const val FluidSelectionWashAlpha: Float = 0.12f
 
 /** Il lato della piastrella di un'icona ([FluidToneTile]): il contenuto sta in 19 dp al centro. */
 val FluidToneTileSize: Dp = 32.dp

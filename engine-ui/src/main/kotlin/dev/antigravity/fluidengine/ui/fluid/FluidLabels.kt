@@ -315,6 +315,19 @@ data class FluidLabels(
    */
   val tabBadgeElsewhere: String = "Novità in un'altra scheda",
   // --- fine F8.73 ---
+  // --- F8.81 ---
+  /**
+   * La barra laterale della navigazione adattiva con le sezioni (F8.81, `FluidNavigationSidebar`): il nome del suo tasto ☰
+   * per TalkBack, e il titolo della barra aperta a mano sopra la pagina se l'app non ne dà uno.
+   */
+  val sidebar: String = "Barra laterale",
+  /** Lo stato della barra laterale aperta, coi nomi accanto alle icone: «Barra laterale, aperta». */
+  val sidebarExpanded: String = "Aperta",
+  /** Lo stato della barra laterale ripiegata in icone: «Barra laterale, ripiegata». */
+  val sidebarCollapsed: String = "Ripiegata",
+  /** L'azione di TalkBack che richiude la barra laterale aperta a mano sopra la pagina (come il tocco fuori e Indietro). */
+  val closeSidebar: String = "Chiudi la barra laterale",
+  // --- fine F8.81 ---
 ) {
   // --- F8.1 ---
   /** Le parole del testo che si muove, raggruppate: `FluidExpandableText`, `FluidTimerText`, `FluidAsyncImage`. */
@@ -549,6 +562,12 @@ data class FluidLabels(
       redo = "Redo",
       // --- fine F8.53 ---
       tabBadgeElsewhere = "New in another tab",
+      // --- F8.81 ---
+      sidebar = "Sidebar",
+      sidebarExpanded = "Expanded",
+      sidebarCollapsed = "Collapsed",
+      closeSidebar = "Close sidebar",
+      // --- fine F8.81 ---
     )
   }
 }

@@ -9,8 +9,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 
 | famiglia | file | dichiarazioni |
 |---|---|---|
-| [Schermata e scheletro](schermata.md) | 17 | 184 |
-| [Barre di navigazione e di azione](barre.md) | 22 | 316 |
+| [Schermata e scheletro](schermata.md) | 17 | 185 |
+| [Barre di navigazione e di azione](barre.md) | 23 | 328 |
 | [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 62 | 569 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
@@ -21,13 +21,13 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Pressione, gesto e movimento](movimento.md) | 8 | 219 |
 | [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 114 |
-| [Tema, forma, tipo](tema.md) | 11 | 153 |
+| [Tema, forma, tipo](tema.md) | 11 | 154 |
 | [Icone (FluidIcons)](icone.md) | 5 | 231 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 34 | 449 |
+| [engine-foundation](foundation.md) | 34 | 451 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 32 |
 | [engine-config](config.md) | 1 | 10 |

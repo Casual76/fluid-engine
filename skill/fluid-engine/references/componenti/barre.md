@@ -10,7 +10,8 @@ altrove o fa qualcosa:
   scheda prominente;
 - la **navigazione adattiva** (`FluidAdaptiveNavigation`): la stessa lista di schede che diventa tab bar, rail
   (`FluidTabRail`) o tab bar in alto che si apre in barra laterale; `fluidBackgroundExtension` continua la pagina sotto
-  la colonna;
+  la colonna; dalla F8.81 anche **la barra laterale che unisce zone e sezioni dell'app** (`FluidNavigationSidebar`, come
+  Gmail sul tablet), aperta o ripiegata in icone;
 - due barre storiche deprecate, oggi involucri della tab bar (`FluidTabBar`, `FluidFoldingTabBar`).
 
 La barra *superiore* (titolo, indietro, azioni) è di `FluidScreen`, in [schermata.md](schermata.md); i suoi tasti, e quelli
@@ -45,6 +46,7 @@ proprio margine.
 | che lì la pillola **non** si rimpicciolisca scorrendo (di serie sì, F8.45) | `FluidAdaptiveNavigation(…, tabBarInlineBehavior = FluidFloatingTabBarInlineBehavior.Never)` |
 | la stessa, col tondo della ricerca sul telefono e il campo in cima alla pagina sul tablet | `FluidTabItem(…, role = FluidTabRole.Search)` e `FluidAdaptiveNavigation(…, searchActivation = FluidTabSearchActivation.SearchTabSelection, searchBarContent = { field -> … }) { insets -> … }` (sezione «La ricerca nella navigazione adattiva») |
 | che in selezione la tab bar **diventi** le azioni e poi torni com'era | niente sulla tab bar: la pagina dichiara `selection(…)` nella sua barra; la tab bar sta dentro `ProvideFluidChrome` o è quella di `FluidAdaptiveNavigation` (sezione «La tab bar che diventa le azioni») |
+| sul tablet **una barra sola** con le zone e le sezioni dell'app (le cartelle di Mail), aperta accanto alla lista larga e ripiegata in icone con un messaggio aperto | `FluidAdaptiveNavigationOptions(sidebar = FluidNavigationSidebar(groups, selectedKey, onSelect, collapsed = aperto))` + `FluidListDetailScaffold(ambient, showDetail = aperto, …)` (sezione «La barra laterale con le sezioni», F8.81) |
 | una barra laterale chiamata a mano (anche su telefono) | `FluidSidebar` |
 | «Non così»: la barra dentro `Scaffold(bottomBar = …)` | lo `Scaffold` toglie spazio alla pagina; la barra deve galleggiare **sopra**, perché il contenuto le scorra sotto sfocato |
 | «Non così»: `FluidTabBar`, `FluidFoldingTabBar` + `FluidBarFold` | deprecate: sono `FluidFloatingTabBar` sotto un altro nome |
@@ -529,9 +531,9 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   non lo disegna (`LayerBackdrop.sourceFor`).
 - **La barra in alto al cambio di scheda** (F8.50, richiesta M-58 di Pampa Mail): con le schede in `FluidTabPages` dentro
   la radice di un `FluidNavHost` la barra in alto la disegna l'host, ed è quella della scheda scelta: titolo grande,
-  titolo agganciato e tasti, anche con tutte le schede vive, dal fotogramma del tocco per una scheda già composta e dal
-  fotogramma dopo per una che si compone lì (nel primo resta quella della pagina di prima, che è ancora sopra); le
-  schede nascoste e quella che si dissolve non la toccano. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
+  titolo agganciato e tasti, anche con tutte le schede vive, dal fotogramma in cui la pagina della scheda compare;
+  nel fotogramma della consegna, con ancora sopra la pagina di prima, resta la sua (F8.82: fino ad allora la barra
+  cambiava un fotogramma prima della pagina); le schede nascoste non la toccano. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
@@ -710,7 +712,9 @@ e in scuro, nella tab bar diretta e in quella adattiva, ripiegata, col vetro di 
 
 `FluidAdaptiveNavigation` dispone le stesse `FluidTabItem` secondo la larghezza che riceve (le soglie di
 `FluidPaneDefaults`): **sotto 600 dp** la tab bar flottante, **da 600 a 999 dp** il rail, **da 1000 dp** la tab bar
-**in alto**, flottante e centrata, col tasto che la **apre in una barra laterale**. La rotta e le azioni sono dell'app;
+**in alto**, flottante e centrata, col tasto che la **apre in una barra laterale**. Con `FluidAdaptiveNavigationOptions(sidebar = …)` (F8.81) da 600 dp c'è
+invece **la barra laterale con le sezioni dell'app**, aperta o ripiegata in icone (sezione «La barra laterale con le
+sezioni»). La rotta e le azioni sono dell'app;
 la scelta del pannello si salva con l'Activity e ritorna quando la finestra si riallarga.
 
 **Sotto i 600 dp la pillola si rimpicciolisce scorrendo** (F8.45, richiesta E-27 di Pampa Archive), come la barra a DSL
@@ -768,6 +772,111 @@ telefono quelle destinazioni stanno fra le schede e il tondo spetta all'azione. 
 
 In galleria, «Elementi nuovi» → «Navigazione della posta» → «Posta con Scrivi». Scorri l'elenco sul
 telefono e prova «Cartelle archiviate» col testo di sistema al 200% su uno schermo largo.
+
+### La barra laterale con le sezioni: «Posta su tablet» (F8.81)
+
+La richiesta M-97 di Pampa Mail, con la scelta D-84 di Alessio sulle riprese di Mail F3.5 (le cartelle come pannello ☰
+accanto al rail, o come colonna fissa: scartate tutte e due, «così sono troppe sidebar»). Sul tablet **una barra sola**,
+come Gmail: dentro, in alto, l'azione primaria («Scrivi») e le zone dell'app (Posta · Raccolte · Chat, coi pallini);
+sotto, le sezioni che l'app dichiara (le cartelle, «Tutte le caselle», le caselle coi loro colori), in gruppi con
+l'intestazione. Prende il posto del rail **e** del pannello ☰ (`FluidDrawer`) o della colonna (`FluidSidebar`).
+
+**Due stati, e decide l'app.** Senza niente di aperto la barra è **aperta**, con icone e nomi, accanto alla lista larga.
+Quando si apre una mail la barra **si ripiega in icone**, come un rail, e la lista e la mail stanno affiancate. Il
+passaggio è un movimento solo: il vetro, il bordo della lista e quello della mail si muovono insieme, con la stessa molla.
+Ripiegata, il ☰ in cima la **apre a mano sopra la pagina** (velata, la pagina non si sposta): si richiude da sola dopo
+una scelta (una cartella, una zona, «Scrivi»), toccando fuori, con Indietro, con Esc o con l'azione «chiudi» di TalkBack.
+Aperta accanto alla pagina, il ☰ la ripiega a mano; torna come la vuole l'app al prossimo cambio.
+
+```kotlin
+// La ricetta «Posta su tablet» (la scena della galleria, F8p81Scenes.kt; per Pampa Mail, F3.5b).
+var zona by rememberSaveable { mutableStateOf("posta") }
+var cartella by rememberSaveable { mutableStateOf("tutte") }
+var aperta by rememberSaveable { mutableStateOf<String?>(null) }  // la mail aperta accanto alla lista
+
+FluidAdaptiveNavigation(
+  items = listOf(
+    FluidTabItem("posta", "Posta", FluidIcons.Inbox),
+    FluidTabItem("raccolte", "Raccolte", FluidIcons.Layers),
+    FluidTabItem("chat", "Chat", FluidIcons.Forum, badge = FluidTabBadge.Dot),
+  ),
+  selectedRoute = zona,
+  onSelect = { zona = it.route; aperta = null },
+  options = FluidAdaptiveNavigationOptions(
+    primaryAction = FluidNavigationPrimaryAction("Scrivi", FluidIcons.Edit) { scrivi() },
+    sidebar = FluidNavigationSidebar(
+      groups = listOf(
+        FluidSidebarGroup("Tutte le caselle", listOf(FluidSidebarItem("tutte", "Posta in arrivo", FluidIcons.Inbox, detail = "12"))),
+        FluidSidebarGroup("Lavoro", color = arancio, items = listOf(
+          FluidSidebarItem("lavoro", "Posta in arrivo", FluidIcons.Inbox, tint = arancio, detail = "8"),
+          FluidSidebarItem("lavoro-inviata", "Inviata", FluidIcons.Send, tint = arancio),
+        )),
+      ),
+      selectedKey = cartella,
+      onSelect = { cartella = it.key; aperta = null },
+      collapsed = aperta != null,          // la scelta di Alessio: una mail aperta ripiega la barra
+      title = "Cartelle",                  // il nome per TalkBack della barra aperta a mano
+      ambient = FluidAmbient(FluidHeroTone.Primary),  // facoltativo: un fondale solo, sotto la barra e le pagine
+    ),
+  ),
+) { _ ->
+  FluidListDetailScaffold(
+    ambient = null,                        // il fondale è già quello della finestra
+    showDetail = aperta != null,           // lista larga senza mail, lista + mail con la mail
+    sizes = FluidListDetailSizes(listMin = 320.dp)
+      .withWindowBreakpoint(twoPaneFrom = 840.dp, reservedWidth = FluidPaneSizes().rail),
+    list = { dueColonne -> Posta(cartella, toccata = { aperta = it }, apreComePagina = !dueColonne) },
+    detail = { Mail(ultimaAperta, chiudi = { aperta = null }) },  // resta composta mentre esce
+  )
+}
+```
+
+- **Le soglie** (`FluidNavigationSidebarDefaults`). Sotto i **600 dp** non cambia niente: la pillola della 3.x, col suo
+  tocco, il trascinamento e la piega. Da **600 dp** la barra prende il posto del rail e della tab bar in alto, a ogni
+  larghezza (vince su `keepRailOnWideScreens`). Da **840 dp** (la classe «expanded» di Material e la soglia dei due
+  pannelli di Pampa Mail) può stare aperta accanto alla pagina; sotto è sempre ripiegata, e si apre a mano sopra la
+  pagina: una barra aperta da 304 dp lascerebbe alla lista meno di un telefono. Sul Tab S9 in orizzontale (1205 dp) è
+  aperta di serie; in verticale (753 dp) è ripiegata di serie.
+- **Le misure.** Ripiegata è il rail: 84 dp di vetro e 112 di colonna, così un'app che passa dal rail alla barra non vede
+  muoversi niente. Aperta è la barra laterale: 280 dp di vetro, 304 di colonna. Le righe sono bersagli da 48 dp.
+- **Il movimento.** La molla è quella del pannello e delle pagine (`FluidMotion.DrawerTravel`: criticamente smorzata,
+  risposta 0,34 s, nessun rimbalzo). La larghezza del vetro si legge in layout a ogni fotogramma (niente ricomposizioni):
+  **il vetro segue la forma in ogni fotogramma** per costruzione. Il contenuto è misurato sempre alla larghezza della barra
+  aperta, così i nomi non vanno a capo di nuovo durante la corsa: le icone stanno ferme al centro del vetro ripiegato e i
+  nomi entrano scoperti dal vetro, dal 40% della corsa (nessun nome si legge tagliato a metà), come il rail largo di
+  Material 3 Expressive. Il velo della zona scelta va dalla pastiglia attorno all'icona a tutta la riga.
+- **La lista non salta.** `FluidListDetailScaffold(ambient, showDetail, …)` (F8.81) va dalla lista larga alla lista
+  accanto al messaggio con la stessa molla, partita nello stesso fotogramma (l'app cambia `collapsed` e `showDetail`
+  insieme): il bordo della lista è sempre quello della colonna, il messaggio comincia dove la lista finisce in ogni
+  fotogramma ed entra della sua misura d'arrivo (non va a capo a ogni passo), e uno o due pannelli si decidono sulla
+  larghezza d'arrivo, quindi a metà corsa la lista non passa mai dalla pagina del telefono. La lista è sempre la stessa
+  (si sposta, non si rifà): lo scorrimento resta.
+- **Un fondale solo** (M-96 cade). Col fondale della finestra (`FluidNavigationSidebar.ambient`) la barra sta dentro lo
+  stesso fondale della pagina: il vetro rifrange il fondale che continua sotto di lui, e dentro `FluidAmbientSurface` e
+  `FluidListDetailScaffold` non ne dipingono un secondo (le `FluidScreen` lo lasciano vedere). Senza (`null`), sotto la
+  barra c'è lo sfondo del tema, come sotto il rail.
+- **Il vetro.** Un vetro solo, `Floating` con la pellicola `GlassDefaults.floatingTint()`, come il rail e la barra
+  laterale; grande (scurisce in continuo, `rememberGlassInk(large = true)`). **Niente vetro sopra vetro**: «Scrivi» è una
+  capsula tinta (`primaryContainer`), la scelta un velo dell'inchiostro (zone) o dell'accento (sezioni). La sorgente del
+  fondale è quella che la navigazione ha già: nessuna sorgente in più. Aperta a mano rifrange la pagina cruda, non il
+  velo, come il pannello ☰.
+- **Testo grande.** Dal 130% i nomi vanno **a capo a parola intera**, fino a tre righe (le intestazioni senza limite),
+  come le voci di `FluidSidebarRow` (F8.79); se la parola più lunga non sta, il testo si rimpicciolisce quanto basta, mai
+  sotto il 100%. Le righe crescono e la barra scorre (il ☰ e «Scrivi» restano fermi in cima).
+- **TalkBack.** Le zone sono **schede** (ruolo `Tab`, scelta, il segno detto come nel rail), anche ripiegate (il nome c'è,
+  e il riquadro non esce dal vetro). Le sezioni sono **elementi di un elenco** (quante sono e la posizione di ognuna,
+  scelta o no), le intestazioni sono **titoli**. Il ☰ si chiama «Barra laterale» e dice lo stato, **«Aperta»** o
+  **«Ripiegata»**, con le azioni «espandi» e «comprimi». Aperta a mano, la barra annuncia il suo titolo, ha l'azione
+  «chiudi», e la pagina velata sparisce per TalkBack.
+- **Tastiera e mouse.** Il modello che l'engine ha già: le righe si raggiungono col Tab e hanno l'anello del fuoco, col
+  mouse si accendono a metà (`fluidRowPressable`, il velo delle zone), Esc richiude la barra aperta a mano. L'engine non
+  ha un modello delle scorciatoie (⌃⌘S di iPadOS): non c'è.
+- **Riduci movimento**: i due stati cambiano in un fotogramma, la lista e il messaggio con loro.
+- **Il rail resta** per le app che non dichiarano `sidebar`: nessuna rottura. `options.railInset(maxWidth)` con la barra
+  dà la colonna ripiegata (112 dp); con la barra le cartelle non hanno più bisogno del pannello.
+
+In galleria, «Elementi nuovi» → «Posta su tablet» (`--es novita.scene posta-su-tablet`): sul tablet in orizzontale apri
+un messaggio, chiudilo con Indietro, prova il ☰ da ripiegata; sul telefono resta la pillola.
 
 ### La barra di sistema, la pillola in cima e il registro della radice (F8.77)
 
@@ -1003,6 +1112,7 @@ Codice nuovo usa `FluidFloatingTabBar` con la sua connessione.
 | ricerca dichiarata | lente 46, campo 40 (riga del tocco 48), velo 40% nero o 16% bianco secondo l'inchiostro |
 | `FluidSearchFieldDefaults` | `Height` 52, `IconSize` 22, `ActionSize` 44 (F6B.8b; prima 40), `ExpandedFallbackWidth` 320 |
 | navigazione adattiva | soglie 600 e 1000; tratte 400 + 500 ms all'apertura, 430 + 400 al ritorno; margine della colonna 12; riflesso 12; velo della colonna 12% |
+| `FluidNavigationSidebarDefaults` (F8.81) | `From` 600 (al posto della pillola), `DockedFrom` 840 (aperta accanto alla pagina), `ExpandedWidth` 280 e `ExpandedColumn` 304, `CollapsedWidth` 84 e `CollapsedColumn` 112 (quelle del rail), `Margin` 12, `RowHeight` 48; la molla `FluidMotion.DrawerTravel` (risposta 0,34 s, senza rimbalzo); i nomi dal 40% della corsa; il velo della barra aperta a mano 12% (chiaro) e 20% (scuro) |
 | `FluidTabBarDefaults` (rail e barra storica) | `Height` 64, `RailWidth` 84, `RailIconSize` 28, `RailHeaderSpacing` 8, `ContentInset` 80 |
 
 ## Quanto siamo vicini ad Apple
@@ -1058,6 +1168,20 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   larghezza che cambia (1280 → 800 → 400 → 1280) tiene il visore a tutto schermo; `fullScreenFileViewers = false` lascia
   la barra; una pagina con `FluidAdaptiveNavigationFullScreen { }` copre anche con i visori spenti. Con `F8P57_TAVOLE`
   salva la tavola dei fotogrammi dell'entrata e dell'uscita.
+- F8.81 (M-97, D-84 di Pampa Mail): `F8p81SidebarRulesTest` (engine-ui): le soglie (pillola sotto i 600 dp, la barra da
+  600 a ogni larghezza anche con `keepRailOnWideScreens`, aperta accanto alla pagina da 840), le misure del vetro e della
+  colonna, i nomi che arrivano dal 40% della corsa, `railInset`, la molla. `F8p81NavigationSidebarTest` (sample, 1280 ×
+  800 dp): i due stati (vetro, lista larga, lista + messaggio, le cartelle solo aperta), il passaggio **fotogramma per
+  fotogramma** nei due versi (la lista sempre dopo il vetro, il bordo del messaggio su quello della lista, la prima riga
+  ferma, nessun passo oltre il 20% della corsa, il vetro che non torna indietro, il messaggio della sua misura d'arrivo),
+  l'apertura a mano sopra la pagina e i modi di richiuderla (una cartella, fuori, Indietro, «chiudi» di TalkBack, Esc, il
+  ☰, Scrivi), la ripiega a mano, le soglie con la finestra che cambia (senza corsa), il testo al 200% (a capo a parola
+  intera, le righe da 48 dp, la barra che scorre), TalkBack (zone come schede, cartelle come elementi di lista con le
+  intestazioni come titoli, il ☰ con lo stato e «espandi»/«comprimi», le zone ripiegate dentro il vetro), il movimento
+  ridotto, e il telefono con e senza la barra dichiarata, uguale. `F8p81TabletMailCapturesTest`: le catture della scena
+  della galleria (chiaro, scuro, 200%, telefono) in `build/reports/f8-81/catture/`. Il bilancio: `f8p81.bilancio` (il
+  formato telefono, dove la scena è la pillola) e `F8p81TabletBalanceTest` (la stessa scena sul Tab S9 col copione dei
+  bilanci: solo misura, con le invarianti; la barra aperta costa un vetro e nessuna cattura mentre la lista scorre).
 - `FluidBottomGalleryTest` (sample): le sedi della ricerca della galleria e i suoi quattro capitoli.
 - F8.58 (sample): `F8p58PillTest`, col vetro vero, fotogramma per fotogramma nella shell di un'app: al tocco l'app riceve
   la scelta 160 ms dopo e la pagina cambia in un fotogramma col vetro che la segue; trascinata, la pagina cambia solo al
@@ -1089,9 +1213,12 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   nascoste e fuori dall'albero, il passo laterale.
 - `F8p50TabPagesBarTest` (sample, F8.50): le schede in `FluidTabPages` nella radice di un `FluidNavHost`, fotogramma per
   fotogramma: con tutte le schede vive, avanti e indietro fra tre, il titolo e i tasti della barra in alto sono sempre
-  quelli della scheda in vista, dal fotogramma del cambio; lo stesso con una scheda sola viva (il ripiego di Pampa Mail);
+  quelli della scheda in vista, dal fotogramma in cui compare (F8.82); lo stesso con una scheda sola viva (il ripiego di Pampa Mail);
   un dettaglio sopra una scheda ha la sua barra finché è in cima, e indietro torna quella della scheda; una scheda che si
   registra nella misura non lascia mai la barra vuota alla prima visita.
+- `F8p82ZoneSwitchTitleTest` (sample, F8.82): lo stesso guscio coi pixel della finestra, la Posta scorsa e la Chat in
+  cima, il ritorno alla Posta fotogramma per fotogramma: in ogni fotogramma la pagina, il titolo grande, il titolo
+  agganciato e la barra sono della stessa zona (sulla base la pagina della Chat restava sotto il titolo «Posta»).
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 
@@ -1106,10 +1233,12 @@ Sotto `engine-ui/src/main/kotlin/dev/antigravity/fluidengine/ui/fluid/`:
 - `FluidSearch.kt`: `FluidSearchSpec` e le sue enumerazioni. `toolbar/FluidToolbarSearch.kt`: le sedi, il viaggio, la
   tastiera. `FluidSearchField.kt`: il campo.
 - `FluidAdaptiveNavigation.kt`, `FluidSidebar.kt`, `FluidTabBar.kt` (`FluidTabItem`, rail, barra storica),
-  `FluidBackgroundExtension.kt`, `FluidFoldingTabBar.kt`.
+  `FluidBackgroundExtension.kt`, `FluidFoldingTabBar.kt`. `FluidNavigationSidebar.kt` (F8.81): la barra con le sezioni,
+  le sue misure e il suo movimento; `FluidListDetail.kt`: `FluidListDetailScaffold(showDetail = …)`.
 
 La galleria: **Chrome → «Barra in basso»** (`--es gallery.page BottomBar`, `sample/…/bottom/`) in quattro capitoli, la
 barra in basso e la capsula, la ricerca nelle sue sedi, la tab bar sul palco, il passaggio alla **navigazione adattiva**
 (`--es gallery.page TabletNavigation`, «Atlante cromatico»). Le stesse schede della tab bar stanno anche nella sezione
 «Scheda prominente» di «Pannello laterale e schede», e la ricerca fissata sotto il titolo nella pagina «Ricerca» di
-«Barre fra pagine».
+«Barre fra pagine». «Elementi nuovi» → «Posta su tablet» (`--es novita.scene posta-su-tablet`) è la barra laterale con le sezioni
+(F8.81).

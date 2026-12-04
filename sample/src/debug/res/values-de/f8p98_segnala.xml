@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="f8p98f_title">Problem melden</string>
+  <string name="f8p98f_rowSubtitle">Ein Screenshot und zwei Zeilen, direkt an den Entwickler</string>
+  <string name="f8p98f_close">Schließen</string>
+  <string name="f8p98f_whatsWrong">Was ist los?</string>
+  <string name="f8p98f_whatsWrongPlaceholder">Was du gemacht hast, was du erwartet hast, was passiert ist</string>
+  <string name="f8p98f_noDescription">(keine Beschreibung)</string>
+  <string name="f8p98f_untitled">Meldung</string>
+  <string name="f8p98f_screenshot">Bildschirmfoto</string>
+  <string name="f8p98f_capturePage">Aufnehmen</string>
+  <string name="f8p98f_pickPhoto">Aus Fotos</string>
+  <string name="f8p98f_markAgain">Markieren</string>
+  <string name="f8p98f_removeScreenshot">Entfernen</string>
+  <string name="f8p98f_screenshotDescription">Das Bildschirmfoto der Meldung</string>
+  <string name="f8p98f_screenshotWarning">Das Bildschirmfoto kann persönliche Daten zeigen: Übermale sie vor dem Senden.</string>
+  <string name="f8p98f_captureHint">Geh zur Seite mit dem Problem und tippe dann hier</string>
+  <string name="f8p98f_captureAction">Aufnehmen</string>
+  <string name="f8p98f_captureCancel">Abbrechen</string>
+  <string name="f8p98f_markTitle">Markiere das Problem</string>
+  <string name="f8p98f_sends">Das wird gesendet</string>
+  <string name="f8p98f_sendsScreenshot">Das Bildschirmfoto</string>
+  <string name="f8p98f_sendsDevice">App und Handy</string>
+  <plurals name="f8p98f_sendsExperiments">
+    <item quantity="one">%1$d Funktion im Test</item>
+    <item quantity="other">%1$d Funktionen im Test</item>
+  </plurals>
+  <plurals name="f8p98f_sendsCrashes">
+    <item quantity="one">Der letzte Absturz</item>
+    <item quantity="other">Die letzten %1$d Abstürze</item>
+  </plurals>
+  <plurals name="f8p98f_sendsLog">
+    <item quantity="one">%1$d Ereignis, ohne persönliche Daten</item>
+    <item quantity="other">%1$d Ereignisse, ohne persönliche Daten</item>
+  </plurals>
+  <string name="f8p98f_showWhatSends">Alles anzeigen, was gesendet wird</string>
+  <string name="f8p98f_hideWhatSends">Ausblenden</string>
+  <string name="f8p98f_credit">Dein Name für den Dank</string>
+  <string name="f8p98f_creditPlaceholder">Freiwillig: ein Name oder GitHub-Name</string>
+  <string name="f8p98f_sendFile">Datei senden</string>
+  <string name="f8p98f_sendFileDetail">Eine ZIP-Datei mit allem</string>
+  <string name="f8p98f_openIssue">Auf GitHub melden</string>
+  <string name="f8p98f_openIssueDetail">Öffentlich, mit deinem Namen</string>
+  <string name="f8p98f_issueFootnote">Auf GitHub ist die Meldung öffentlich. Die Seite ist schon ausgefüllt: Du schickst sie selbst ab.</string>
+  <string name="f8p98f_issueScreenshotSaved">Das Bildschirmfoto liegt in Downloads (%1$s).</string>
+  <string name="f8p98f_preparing">Datei wird vorbereitet…</string>
+  <string name="f8p98f_failed">Die Datei konnte nicht vorbereitet werden</string>
+  <string name="f8p98f_thanks">Danke für die Meldung!</string>
+  <string name="f8p98f_where">Umgebung</string>
+  <string name="f8p98f_experiments">Funktionen im Test</string>
+  <string name="f8p98f_crashes">Letzte Abstürze</string>
+  <string name="f8p98f_log">Letzte Ereignisse</string>
+  <plurals name="f8p98f_logSummary">
+    <item quantity="one">Letzte Ereignisse (%1$d)</item>
+    <item quantity="other">Letzte Ereignisse (%1$d)</item>
+  </plurals>
+  <string name="f8p98f_issueScreenshotHint">Hänge es unten an: Es liegt in Downloads (`%1$s`).</string>
+  <string name="f8p98f_issueCredit">Gemeldet von %1$s über %2$s. Danke!</string>
+  <string name="f8p98f_issueCreditAnonymous">Gemeldet über %1$s. Danke!</string>
+  <string name="f8p98f_fileTitle">Problemmeldung</string>
+  <string name="f8p98f_fileCredit">Gemeldet von %1$s</string>
+  <string name="f8p98f_rowApp">Anwendung</string>
+  <string name="f8p98f_rowEngine">Engine</string>
+  <string name="f8p98f_rowDevice">Gerät</string>
+  <string name="f8p98f_rowAndroid">Android-Version</string>
+  <string name="f8p98f_rowLanguage">Sprache</string>
+  <string name="f8p98f_rowScreen">Anzeige</string>
+  <string name="f8p98f_rowAppearance">Darstellung</string>
+  <string name="f8p98f_whatsapp">Per WhatsApp</string>
+  <string name="f8p98f_readmeContents">In dieser Datei</string>
+  <string name="f8p98f_readmeJson">- %1$s: dieselben Daten, für Programme</string>
+  <string name="f8p98f_readmeScreenshot">- %1$s: das markierte Bildschirmfoto</string>
+  <plurals name="f8p98f_readmeLog">
+    <item quantity="one">- %1$s: %2$d Ereignis der App</item>
+    <item quantity="other">- %1$s: %2$d Ereignisse der App</item>
+  </plurals>
+  <string name="f8p98f_readmePrivacy">Persönliche Daten wurden auf dem Handy entfernt.</string>
+  <string name="f8p98f_appSectionDetail">Der Text wird beim Senden geholt, ohne persönliche Daten</string>
+  <string name="f8p98f_appSectionPending">(Der Text wird beim Senden geholt: höchstens %1$d Zeichen.)</string>
+  <string name="f8p98f_appSectionEmpty">(Die App hat keinen Text geliefert.)</string>
+  <string name="f8p98f_appSectionTimedOut">(Nicht erfasst: keine Antwort in %1$d s.)</string>
+  <string name="f8p98f_appSectionFailed">(Nicht erfasst: Fehler %1$s.)</string>
+  <string name="f8p98f_appSectionCut">… gekürzt: %1$d Zeichen, hier %2$d …</string>
+  <string name="f8p98f_appSectionEndOnly">(Hier steht nur das Ende.)</string>
+  <string name="f8p98f_appSectionNotInIssue">(Der Text passt nicht in die GitHub-Adresse.)</string>
+  <string name="f8p98f_readmeAppSection">- %1$s: %2$s</string>
+  <string name="f8p98f_appearanceLight">hell · Text %1$d %%</string>
+  <string name="f8p98f_appearanceDark">dunkel · Text %1$d %%</string>
+  <string name="f8p98f_section_title">Soloist-Protokoll</string>
+  <string name="f8p98f_share_close">Schließen</string>
+  <string name="f8p98f_share_saveToFiles">In Dateien sichern</string>
+  <string name="f8p98f_share_moreApps">Weitere Apps…</string>
+  <string name="f8p98f_share_copy">Kopieren</string>
+  <string name="f8p98f_share_file">Datei</string>
+</resources>

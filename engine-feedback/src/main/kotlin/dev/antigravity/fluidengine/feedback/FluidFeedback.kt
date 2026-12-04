@@ -117,7 +117,23 @@ class FluidFeedbackInfo(
   val log: List<String>,
   val createdAtMillis: Long,
   val appSections: List<FluidReportSectionResult> = emptyList(),
+  /**
+   * F8.98 · Le chiavi delle funzioni di [experiments], nello stesso ordine. [experiments] sono i nomi nella lingua
+   * dell'utente (che il foglio mostra); nel file e nella issue ogni nome porta la sua chiave, che non cambia con la lingua.
+   */
+  val experimentKeys: List<String> = emptyList(),
+  /**
+   * F8.98 · Il tema e la misura del testo di chi segnala, per scrivere la riga «Aspetto» con le parole di chi la legge
+   * ([FluidFeedbackLabels.appearanceValue]). Nullo: vale [appearance] com'è. Nel JSON resta sempre [appearance].
+   */
+  val appearanceDark: Boolean? = null,
+  val appearanceTextPercent: Int = 100,
 ) {
+  /** F8.98 · Le righe delle funzioni accese per chi legge il rapporto: il nome e, se c'è, la chiave ([mark] la incornicia). */
+  internal fun experimentLines(mark: String = ""): List<String> =
+    if (experimentKeys.size != experiments.size) experiments
+    else experiments.mapIndexed { index, title -> "$title ($mark${experimentKeys[index]}$mark)" }
+
   /**
    * F8.94 · Le stesse informazioni col testo delle sezioni dell'app che [draft] manda: le funzioni registrate si chiamano
    * **adesso**, quindi si chiama solo quando l'utente manda. [FluidFeedbackFile.writeToFile] lo fa da sé; per la issue lo
@@ -142,7 +158,7 @@ class FluidFeedbackInfo(
 
   private fun copyWith(sections: List<FluidReportSectionResult>) = FluidFeedbackInfo(
     appName, appId, appVersion, versionCode, buildType, engineVersion, device, android, language, screen, appearance,
-    experiments, crashes, log, createdAtMillis, sections,
+    experiments, crashes, log, createdAtMillis, sections, experimentKeys, appearanceDark, appearanceTextPercent,
   )
 
   /** Le righe «etichetta — valore» dell'app e del telefono, nell'ordine in cui si leggono. */
@@ -153,7 +169,7 @@ class FluidFeedbackInfo(
     labels.rowAndroid to android,
     labels.rowLanguage to language,
     labels.rowScreen to screen,
-    labels.rowAppearance to appearance,
+    labels.rowAppearance to (appearanceDark?.let { labels.appearanceValue(it, appearanceTextPercent) } ?: appearance),
   )
 
   companion object {
@@ -180,10 +196,12 @@ class FluidFeedbackInfo(
       val configuration = app.resources.configuration
       val metrics = app.resources.displayMetrics
       val dark = (configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+      val textPercent = Math.round(configuration.fontScale * 100)
       // F8.53: il valore della riga «Aspetto» nella lingua delle parole di serie (quella delle risorse dell'app).
       val words = FluidLanguage.of(app)
       val format = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
       val crashes = feedbackCrashLines(diagnostics, config.crashes.coerceAtLeast(0), format)
+      val enabled = lab?.enabledExperiments().orEmpty()
       return FluidFeedbackInfo(
         appName = config.appName,
         appId = app.packageName,
@@ -197,16 +215,21 @@ class FluidFeedbackInfo(
         language = locale.toLanguageTag(),
         screen = "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi",
         appearance = (if (dark) words.pick("scuro", "dark") else words.pick("chiaro", "light")) +
-          words.pick(" · testo ", " · text ") + "${Math.round(configuration.fontScale * 100)}%",
-        // F8.92: il nome nella lingua delle parole (l'inglese di serie, l'italiano su un telefono italiano).
-        experiments = lab?.enabledExperiments()?.map { it.title(words) }.orEmpty(),
+          words.pick(" · testo ", " · text ") + "$textPercent%",
+        // F8.92: il nome nella lingua delle parole (l'inglese di serie, l'italiano su un telefono italiano). F8.98: quello
+        // delle risorse dell'app, se la funzione le ha, nella lingua di chi segnala; la chiave va a parte.
+        experiments = enabled.map { it.title(context, words) },
+        experimentKeys = enabled.map { it.key },
         crashes = crashes.map(FluidPrivacyScrubber::scrub),
         log = feedbackLogLines(config.logLines),
         createdAtMillis = now,
         // F8.94: solo i nomi. Le funzioni si chiamano all'invio, non qui.
+        // F8.98: il nome nelle risorse dell'app (`titleRes`), se la sezione lo ha.
         appSections = FluidReportSections.sections().map {
-          FluidReportSectionResult(it.key, it.title(words), FluidReportSectionStatus.Pending)
+          FluidReportSectionResult(it.key, it.title(context, words), FluidReportSectionStatus.Pending)
         },
+        appearanceDark = dark,
+        appearanceTextPercent = textPercent,
       )
     }
   }
@@ -265,7 +288,7 @@ object FluidFeedbackText {
     if (draft.includeExperiments && info.experiments.isNotEmpty()) {
       appendLine()
       appendLine("### ${labels.experiments}")
-      info.experiments.forEach { appendLine("- $it") }
+      info.experimentLines(mark = "`").forEach { appendLine("- $it") }
     }
     if (draft.includeCrashes && info.crashes.isNotEmpty() && crashLimit > 0) {
       appendLine()
@@ -371,6 +394,21 @@ object FluidFeedbackText {
     val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date(info.createdAtMillis))
     return "Segnalazione-$slug-$stamp.$extension"
   }
+}
+
+/**
+ * F8.98 · Il titolo di una parte, in maiuscolo. Le parole di serie dell'engine salgono come sempre; quelle dell'app con la
+ * loro [locale], perché in turco «i» diventa «İ».
+ */
+internal fun feedbackCaps(text: String, locale: Locale): String =
+  text.uppercase(if (text in EngineHeadings) Locale.ROOT else locale)
+
+/** Le parole di serie (italiane e inglesi) che si scrivono in maiuscolo. */
+private val EngineHeadings: Set<String> by lazy {
+  FluidLanguage.entries.flatMap { language ->
+    val words = FluidFeedbackLabels.of(language)
+    listOf(words.screenshot, words.sends, words.whatsWrong, words.where, words.experiments, words.crashes, words.readmeContents)
+  }.toSet()
 }
 
 /** F8.94 · Vero se la sezione ha un testo da mandare. */

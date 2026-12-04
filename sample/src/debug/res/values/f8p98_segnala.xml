@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- F8.98: le frasi di prova di «Segnala un problema». `values/` è l'inglese dell'app, diverso apposta da quello dell'engine. -->
+  <string name="f8p98f_title">Report an issue</string>
+  <string name="f8p98f_rowSubtitle">A picture and a few words for the developer</string>
+  <string name="f8p98f_close">Dismiss</string>
+  <string name="f8p98f_whatsWrong">What happened?</string>
+  <string name="f8p98f_whatsWrongPlaceholder">Your steps, what you expected, what you got</string>
+  <string name="f8p98f_noDescription">(nothing written)</string>
+  <string name="f8p98f_untitled">Issue</string>
+  <string name="f8p98f_screenshot">Picture</string>
+  <string name="f8p98f_capturePage">Grab</string>
+  <string name="f8p98f_pickPhoto">Gallery</string>
+  <string name="f8p98f_markAgain">Draw</string>
+  <string name="f8p98f_removeScreenshot">Discard</string>
+  <string name="f8p98f_screenshotDescription">The attached picture</string>
+  <string name="f8p98f_screenshotWarning">The picture may show personal data: paint over it before you send it.</string>
+  <string name="f8p98f_captureHint">Open the page that misbehaves, then tap here</string>
+  <string name="f8p98f_captureAction">Grab</string>
+  <string name="f8p98f_captureCancel">Stop</string>
+  <string name="f8p98f_markTitle">Circle the problem</string>
+  <string name="f8p98f_sends">Included in the report</string>
+  <string name="f8p98f_sendsScreenshot">The picture</string>
+  <string name="f8p98f_sendsDevice">App and device</string>
+  <plurals name="f8p98f_sendsExperiments">
+    <item quantity="one">%1$d experiment on</item>
+    <item quantity="other">%1$d experiments on</item>
+  </plurals>
+  <plurals name="f8p98f_sendsCrashes">
+    <item quantity="one">The latest crash</item>
+    <item quantity="other">The latest %1$d crashes</item>
+  </plurals>
+  <plurals name="f8p98f_sendsLog">
+    <item quantity="one">%1$d recent event, no personal data</item>
+    <item quantity="other">%1$d recent events, no personal data</item>
+  </plurals>
+  <string name="f8p98f_showWhatSends">See the whole report</string>
+  <string name="f8p98f_hideWhatSends">Collapse</string>
+  <string name="f8p98f_credit">Name to thank</string>
+  <string name="f8p98f_creditPlaceholder">If you like: a name or GitHub handle</string>
+  <string name="f8p98f_sendFile">Share a file</string>
+  <string name="f8p98f_sendFileDetail">One ZIP file with all of it</string>
+  <string name="f8p98f_openIssue">File it on GitHub</string>
+  <string name="f8p98f_openIssueDetail">Public, under your username</string>
+  <string name="f8p98f_issueFootnote">GitHub reports are public. The page comes prefilled and you submit it.</string>
+  <string name="f8p98f_issueScreenshotSaved">The picture is in Downloads (%1$s).</string>
+  <string name="f8p98f_preparing">Packing the file…</string>
+  <string name="f8p98f_failed">The file could not be packed</string>
+  <string name="f8p98f_thanks">Thank you!</string>
+  <string name="f8p98f_where">Setup</string>
+  <string name="f8p98f_experiments">Experiments on</string>
+  <string name="f8p98f_crashes">Latest crashes</string>
+  <string name="f8p98f_log">Latest events</string>
+  <plurals name="f8p98f_logSummary">
+    <item quantity="one">Latest events (%1$d)</item>
+    <item quantity="other">Latest events (%1$d)</item>
+  </plurals>
+  <string name="f8p98f_issueScreenshotHint">Attach it here: you find it in Downloads (`%1$s`).</string>
+  <string name="f8p98f_issueCredit">Sent in by %1$s from %2$s. Thanks!</string>
+  <string name="f8p98f_issueCreditAnonymous">Sent in from %1$s. Thanks!</string>
+  <string name="f8p98f_fileTitle">Issue report</string>
+  <string name="f8p98f_fileCredit">Sent in by %1$s</string>
+  <string name="f8p98f_rowApp">Application</string>
+  <string name="f8p98f_rowEngine">Engine</string>
+  <string name="f8p98f_rowDevice">Device</string>
+  <string name="f8p98f_rowAndroid">Android version</string>
+  <string name="f8p98f_rowLanguage">Locale</string>
+  <string name="f8p98f_rowScreen">Display</string>
+  <string name="f8p98f_rowAppearance">Look</string>
+  <string name="f8p98f_whatsapp">Send on WhatsApp</string>
+  <string name="f8p98f_readmeContents">Inside this file</string>
+  <string name="f8p98f_readmeJson">- %1$s: the same facts, for software</string>
+  <string name="f8p98f_readmeScreenshot">- %1$s: the picture</string>
+  <plurals name="f8p98f_readmeLog">
+    <item quantity="one">- %1$s: %2$d app event</item>
+    <item quantity="other">- %1$s: %2$d app events</item>
+  </plurals>
+  <string name="f8p98f_readmePrivacy">Personal data was stripped on the device before sending.</string>
+  <string name="f8p98f_appSectionDetail">Read only when you send, without personal data</string>
+  <string name="f8p98f_appSectionPending">(Read when you send: up to %1$d characters.)</string>
+  <string name="f8p98f_appSectionEmpty">(No text from the app.)</string>
+  <string name="f8p98f_appSectionTimedOut">(Skipped: no answer within %1$d s.)</string>
+  <string name="f8p98f_appSectionFailed">(Skipped: the app failed with %1$s.)</string>
+  <string name="f8p98f_appSectionCut">… shortened: %1$d characters given, %2$d kept …</string>
+  <string name="f8p98f_appSectionEndOnly">(Only the last part is here.)</string>
+  <string name="f8p98f_appSectionNotInIssue">(Too long for the GitHub address.)</string>
+  <string name="f8p98f_readmeAppSection">- %1$s: %2$s</string>
+  <string name="f8p98f_appearanceLight">light, text %1$d%%</string>
+  <string name="f8p98f_appearanceDark">dark, text %1$d%%</string>
+  <string name="f8p98f_section_title">Soloist log</string>
+  <string name="f8p98f_share_close">Dismiss</string>
+  <string name="f8p98f_share_saveToFiles">Keep in Files</string>
+  <string name="f8p98f_share_moreApps">Other apps…</string>
+  <string name="f8p98f_share_copy">Duplicate</string>
+  <string name="f8p98f_share_file">Document</string>
+</resources>

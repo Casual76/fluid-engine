@@ -321,6 +321,8 @@ internal fun FluidGlassModalPortalEntry(
   mode: FluidPresentationMode?,
   /** F8.27b · Un foglio pagina ([FluidGlassPageSheet]): l'host lo sa prima di comporlo (vedi `FluidGlassModalEntry.pageSheet`). */
   pageSheet: Boolean = false,
+  /** F8.99 · Una pagina intera senza la sua pagina (le storie): vedi `FluidGlassModalEntry.immersive`. */
+  immersive: Boolean = false,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val host = LocalFluidGlassModalHostState.current ?: return
@@ -341,6 +343,7 @@ internal fun FluidGlassModalPortalEntry(
     entry.footer = footer
     entry.content = content
     entry.pageSheet = pageSheet
+    entry.immersive = immersive
     // Il popover sceglie l'adattamento all'apertura. Un cambio di larghezza durante la corsa
     // non sposta il contenuto in un altro layer e non restituisce il tasto in anticipo.
     if (mode == null || opening || (!visible && !entry.lifted)) {

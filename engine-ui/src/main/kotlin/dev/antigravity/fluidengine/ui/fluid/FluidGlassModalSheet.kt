@@ -154,6 +154,8 @@ internal fun FluidGlassModalSheet(
   reducedMotion: Boolean,
   /** [FluidGlassModalPresentation.FullScreen]: tutta l'altezza, la barra in cima, lo scorrimento. */
   fullScreen: Boolean,
+  /** F8.99 · Con [fullScreen]: la pagina intera senza la sua pagina (le storie), [FluidImmersivePane]. */
+  immersive: Boolean = false,
   onDismiss: () -> Unit,
   footer: (@Composable ColumnScope.() -> Unit)?,
   content: @Composable ColumnScope.() -> Unit,
@@ -161,7 +163,15 @@ internal fun FluidGlassModalSheet(
   /** F8.27b · Un foglio pagina, detto dal portale: ha la sua forma dal primo fotogramma. */
   page: Boolean = false,
 ) {
-  if (fullScreen) {
+  if (fullScreen && immersive) {
+    FluidImmersivePane(
+      paneTitle = paneTitle,
+      slide = slide,
+      backProgress = backProgress,
+      reducedMotion = reducedMotion,
+      content = content,
+    )
+  } else if (fullScreen) {
     FluidFullScreenPane(
       paneTitle = paneTitle,
       paneTint = paneTint,
@@ -403,6 +413,46 @@ private fun FluidFullScreenPane(
       }
     }
   }
+}
+
+/**
+ * F8.99 · La pagina intera **senza la sua pagina**: le storie (`FluidStories`). Riempie la finestra fino ai bordi, senza
+ * maniglia, barra, scorrimento, margini né inset: il contenuto è opaco e pensa da sé alle barre di sistema. Del modale
+ * resta il viaggio: sale dal basso e scende sulla molla dell'host (col movimento ridotto c'è o non c'è), e arretra col
+ * back predittivo come la pagina intera; mentre si muove è una carta con gli angoli del foglio, ferma tocca i bordi.
+ * Su uno schermo largo non si stacca: il fondo di una storia è lo schermo, e le storie stringono da sé le loro parole.
+ */
+@Composable
+private fun FluidImmersivePane(
+  paneTitle: String?,
+  slide: () -> Float,
+  backProgress: () -> Float,
+  reducedMotion: Boolean,
+  content: @Composable ColumnScope.() -> Unit,
+) {
+  val shape = ContinuousCornerShape(FluidRadius.Sheet).fluidClipShape
+  Column(
+    modifier = Modifier
+      .fillMaxSize()
+      .graphicsLayer {
+        val travelled = slide().coerceIn(0f, 1f)
+        val back = backProgress()
+        translationY = if (reducedMotion) 0f else size.height * (1f - travelled)
+        // Come la pagina intera: l'alfa copre solo l'ultimo tratto dell'uscita, il viaggio è l'animazione.
+        alpha = (travelled * 4f).coerceIn(0f, 1f)
+        val retreat = 1f - back * 0.06f
+        scaleX = retreat
+        scaleY = retreat
+        transformOrigin = TransformOrigin(0.5f, 1f)
+        this.shape = shape
+        clip = travelled < 1f || back > 0f
+      }
+      .semantics {
+        paneTitle?.let { this.paneTitle = it }
+        isTraversalGroup = true
+      },
+    content = content,
+  )
 }
 
 // --- Il foglio (F5B.2) ----------------------------------------------------------------------------------------------

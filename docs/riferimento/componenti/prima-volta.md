@@ -170,6 +170,29 @@ d'avvio di Android non si tocca.
   politica del vetro ([vetro.md](vetro.md), «Uno sfondo vivo da solo non è moto»): prima, a pagina ferma, i passi del vetro
   in ritardo la facevano scendere da Pieno a Protetto in un minuto.
 
+### Colori dati (F8.99, FY-11 di Fluidify)
+
+`FluidLiveBackgroundCanvas(background, ground = …, accent = …)`: lo stesso sfondo vivo coi colori **dati** invece del tono
+del tema, un fondo e un accento. Per le storie (che hanno colori loro e diversi a ogni storia: i colori di Spotify nel Wrapped
+di Fluidify, [storie.md](storie.md)), per una copertina, per un traguardo col suo colore. Prima un'app metteva un
+`MaterialTheme` finto attorno all'aurora con `background` e `primary` della storia.
+
+- **Il cambio di colori è morbido**: quando `ground` o `accent` cambiano lo sfondo passa ai nuovi in 240 ms
+  (`FluidLiveBackgroundDefaults.ColorChangeMillis`, la curva dei colori di `FluidMotion.color`): il fondo, i tre aloni e il
+  peso dello scuro insieme, senza salti; un cambio a metà riparte da dov'è. Il passaggio si legge nel disegno e non ricompone.
+- Le tinte nascono dall'accento come nel tono del tema (l'accento e due sue rotazioni); il fondo è `ground` reso opaco; il
+  lato chiaro o scuro lo dice la luminosità di `ground`. Il tono del tema ora fa lo stesso conto passando di qui: per chi
+  usa l'altra forma non cambia niente (`F8p99ManifestoAndLiveColorsTest` lo confronta).
+- Tutto il resto è come sopra: si ferma da solo, costa poco, è decorativo. Con le animazioni di sistema a zero Compose fa il
+  passaggio in un fotogramma, come ogni cambio di colore.
+
+```kotlin
+FluidLiveBackgroundCanvas(FluidLiveBackground.Aurora, ground = story.ground, accent = story.accent, Modifier.fillMaxSize(), intensity = 0.55f)
+```
+
+Provato da `F8p99TextAuroraLabUiTest.lAuroraCambiaColoreSenzaSalti` (dai pixel della finestra: subito dopo il cambio è
+ancora il vecchio, a metà né il vecchio né il nuovo, alla fine il nuovo).
+
 ## Il primo fotogramma pronto: `Theme.Fluid`, `fluidFirstFrame()`
 
 - **Non si tocca l'avvio.** Niente schermata d'avvio dell'engine, niente uscita animata: quella di Android resta com'è (e

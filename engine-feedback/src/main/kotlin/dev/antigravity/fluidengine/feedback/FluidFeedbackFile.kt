@@ -80,7 +80,7 @@ object FluidFeedbackFile {
     info: FluidFeedbackInfo,
     screenshot: ByteArray?,
     labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
-    locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
+    locale: Locale = labels.locale ?: FluidLanguage.current.formatLocale(Locale.getDefault()),
   ): List<Pair<String, ByteArray>> {
     val withShot = screenshot != null && draft.includeScreenshot
     val withLog = draft.includeLog && info.log.isNotEmpty()
@@ -105,13 +105,14 @@ object FluidFeedbackFile {
 
   /**
    * Il testo di `LEGGIMI.txt`, coi fine riga di Windows (si apre bene anche nel Blocco note). F8.53: di serie le parole
-   * e la Locale della data sono quelle della lingua del processo (su un telefono francese parole e mesi inglesi).
+   * e la Locale della data sono quelle della lingua del processo (su un telefono francese parole e mesi inglesi). F8.98: con
+   * le parole dell'app la Locale è la loro ([FluidFeedbackLabels.locale]).
    */
   fun readme(
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
     labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
-    locale: Locale = FluidLanguage.current.formatLocale(Locale.getDefault()),
+    locale: Locale = labels.locale ?: FluidLanguage.current.formatLocale(Locale.getDefault()),
     withScreenshot: Boolean = draft.attachedScreenshot != null,
     withLog: Boolean = draft.includeLog && info.log.isNotEmpty(),
   ): String {
@@ -121,21 +122,21 @@ object FluidFeedbackFile {
     lines += "${labels.fileTitle} · ${info.appName}" + if (draft.includeDevice) " ${info.appVersion}" else ""
     lines += created
     lines += ""
-    lines += labels.whatsWrong.uppercase(locale)
+    lines += feedbackCaps(labels.whatsWrong, locale)
     lines += FluidPrivacyScrubber.scrub(draft.description.trim()).ifBlank { labels.noDescription }
     if (draft.includeDevice) {
       lines += ""
-      lines += labels.where.uppercase(locale)
+      lines += feedbackCaps(labels.where, locale)
       info.deviceRows(labels).forEach { (label, value) -> lines += "$label: $value" }
     }
     if (draft.includeExperiments && info.experiments.isNotEmpty()) {
       lines += ""
-      lines += labels.experiments.uppercase(locale)
-      info.experiments.forEach { lines += "- $it" }
+      lines += feedbackCaps(labels.experiments, locale)
+      info.experimentLines().forEach { lines += "- $it" }
     }
     if (draft.includeCrashes && info.crashes.isNotEmpty()) {
       lines += ""
-      lines += labels.crashes.uppercase(locale)
+      lines += feedbackCaps(labels.crashes, locale)
       info.crashes.forEach { lines += "- $it" }
     }
     val credit = FluidPrivacyScrubber.scrub(draft.credit.trim())
@@ -144,7 +145,7 @@ object FluidFeedbackFile {
       lines += labels.fileCredit(credit)
     }
     lines += ""
-    lines += labels.readmeContents.uppercase(locale)
+    lines += feedbackCaps(labels.readmeContents, locale)
     lines += labels.readmeJson(Names.Json)
     if (withScreenshot) lines += labels.readmeScreenshot(Names.Screenshot)
     if (withLog) lines += labels.readmeLog(Names.Log, info.log.size)
@@ -182,6 +183,10 @@ object FluidFeedbackFile {
       }
     }
     if (draft.includeExperiments) put("experiments", JsonArray(info.experiments.map { JsonPrimitive(it) }))
+    // F8.98 · Le chiavi stabili, accanto ai nomi: i nomi cambiano con la lingua di chi segnala.
+    if (draft.includeExperiments && info.experimentKeys.isNotEmpty()) {
+      put("experimentKeys", JsonArray(info.experimentKeys.map { JsonPrimitive(it) }))
+    }
     if (draft.includeCrashes) put("crashes", JsonArray(info.crashes.map { JsonPrimitive(it) }))
     if (draft.includeLog) put("log", JsonArray(info.log.map { JsonPrimitive(it) }))
     val appSections = sections(draft, info)
@@ -231,7 +236,7 @@ object FluidFeedbackFile {
     draft: FluidFeedbackDraft,
     info: FluidFeedbackInfo,
     labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.of(context)),
-    locale: Locale = FluidLanguage.of(context).formatLocale(Locale.getDefault()),
+    locale: Locale = labels.locale ?: FluidLanguage.of(context).formatLocale(Locale.getDefault()),
   ): File = withContext(Dispatchers.IO) {
     val ready = info.collectAppSections(draft, labels)
     val shot = draft.attachedScreenshot?.readBytes()

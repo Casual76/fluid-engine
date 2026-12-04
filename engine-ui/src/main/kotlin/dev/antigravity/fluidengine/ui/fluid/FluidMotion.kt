@@ -686,6 +686,21 @@ object FluidMotion {
   /** Il foglio trascinato che torna al suo posto: (0,9, rigidezza 500) dalla velocita' del dito, mezzo pixel. */
   val SheetSettle: SpringSpec<Float> = spring(0.9f, 500f, PixelThreshold)
 
+  // Le storie (F8.99, `FluidStories`).
+
+  /**
+   * F8.99 · Il passo da una storia all'altra: le due storie scorrono accanto, opache, su una molla critica di 0,38 s (la
+   * risposta di [standard], senza il suo assestamento: una storia a tutto schermo che rimbalza si legge come la pagina che
+   * rimbalza). Tocchi veloci uno dopo l'altro ripartono da dove sono, con la velocità che hanno.
+   */
+  fun storyTravel(): SpringSpec<Float> = spring(DampingChrome, ResponseStandard)
+
+  /**
+   * F8.99 · Col movimento ridotto le storie non scorrono: la nuova prende il posto della vecchia con una dissolvenza breve,
+   * 150 ms (come l'uscita del passo fra due schede). Anche le barre che si nascondono sotto il dito tenuto fermo.
+   */
+  const val StoryFadeMillis: Int = 150
+
   /** L'opacita' del pop-up in entrata: arriva ben prima della geometria, cosi' il contenuto e' gia' leggibile. */
   const val PopoverFadeInMillis: Int = 110
 

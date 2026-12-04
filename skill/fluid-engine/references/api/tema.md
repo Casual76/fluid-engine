@@ -11,6 +11,13 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun rememberFluidConcentricRadii(minimum: Dp = 0.dp): FluidConcentricRadiiState` — Lo stato dei raggi concentrici per un nodo che disegna da sé; lo si lega al nodo con [fluidConcentricRadii].
 - `fun Modifier.fluidConcentricRadii(state: FluidConcentricRadiiState): Modifier` — Lega [state] a questo nodo: al layout ci scrive i raggi concentrici del riquadro di questo punto della catena.
 
+## `engine-ui/ui/fluid/FluidManifestoText.kt`
+
+- `object FluidManifestoDefaults` — I numeri di [FluidManifestoText].
+  - `const val MinScale: Float` — Fin dove si rimpicciolisce una scritta che non entra: **metà** della sua misura (un 72 sp scende fino a 36, un 40 fino a 20). Sotto la metà non è più un manifesto; se non entra nemmeno lì, l'ultima riga finisce coi puntini.
+  - `val Step: TextUnit` — Il passo con cui si cerca la misura che entra: un sp.
+- `@Composable fun FluidManifestoText(text: String, modifier: Modifier = Modifier, style: TextStyle = FluidTextStyles.manifesto, color: Color = Color.Unspecified, textAlign: TextAlign? = null, maxLines: Int = Int.MAX_VALUE, minScale: Float = FluidManifestoDefaults.MinScale, onTextLayout: ((TextLayoutResult) -> Unit)? = null)` — F8.99 (FY-12) · Una scritta «manifesto» che **non esce mai dallo schermo**: la misura dello stile ([style], di serie [FluidTextStyles.manifesto]) se entra, altrimenti la più grande che entra, fino a metà ([minScale]), **a parole intere**.
+
 ## `engine-ui/ui/fluid/FluidMetrics.kt`
 
 - `object FluidMetrics` — Le misure dei tasti, delle barre e delle icone, in un posto solo (4.0, piano «iOS in Android», F1A.11).
@@ -61,6 +68,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val uppercaseCaption: TextStyle`
   - `val numeric: TextStyle`
   - `val largeNumeric: TextStyle`
+  - `val manifestoSmall: TextStyle` — F8.99 (FY-12) · Il «manifesto», il più piccolo della piccola scala dei titoli più grandi di `displayLarge` (34 sp): 40 sp. Per le parole di una storia, di un traguardo, di una pagina di benvenuto; non per le pagine di tutti i giorni. La scala: [manifestoSmall] 40, [manifesto] 52, [manifestoLarge] 64, [manifestoNumeric] 72 con le cifre tabulari.
+  - `val manifesto: TextStyle` — F8.99 (FY-12) · Il «manifesto» di mezzo: 52 sp. Vedi [manifestoSmall].
+  - `val manifestoLarge: TextStyle` — F8.99 (FY-12) · Il «manifesto» grande: 64 sp. Vedi [manifestoSmall].
+  - `val manifestoNumeric: TextStyle` — F8.99 (FY-12) · Il numero enorme di una storia («12.345 minuti»): 72 sp con le cifre tabulari, che non ballano mentre il numero conta. Vedi [manifestoSmall]; di solito su una riga sola (`FluidManifestoText(…, maxLines = 1)`).
 
 ## `engine-ui/ui/theme/FluidComponents.kt`
 

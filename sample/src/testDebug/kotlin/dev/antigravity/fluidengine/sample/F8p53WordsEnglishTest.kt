@@ -91,6 +91,8 @@ class F8p53WordsEnglishTest(private val name: String) {
       "ui.fluid.action.FluidActionLabels",
       "ui.fluid.activity.FluidActivityLabels",
       "ui.fluid.lab.FluidLabLabels",
+      // F8.99 · Le parole del visore di storie.
+      "ui.fluid.FluidStoriesLabels",
       "ui.fluid.share.FluidPrepareCopyLabels",
       "ui.fluid.share.FluidShareLabels",
       "ui.fluid.toolbar.FluidSelectionActionLabels",

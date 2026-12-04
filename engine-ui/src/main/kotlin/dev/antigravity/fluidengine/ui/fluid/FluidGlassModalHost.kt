@@ -313,6 +313,13 @@ internal class FluidGlassModalEntry(
    * buttava via il contenuto e lo ricomponeva da capo (sul Tab S9 il visore: 3,5 ms di composizione e 9–10 ms di misura).
    */
   var pageSheet by mutableStateOf(false)
+
+  /**
+   * F8.99 · Una pagina intera **senza la sua pagina** (le storie, `FluidStories`): niente maniglia, barra, scorrimento,
+   * margini o angoli; il contenuto riempie la finestra fino ai bordi e pensa da sé agli inset. L'host le dà il resto della
+   * pagina intera: sale dal basso e scende, Indietro, il fuoco, la pagina sotto nascosta.
+   */
+  var immersive by mutableStateOf(false)
   val sheetBackground = FluidSheetBackground()
   val outsideTapArea = FluidModalHitArea()
   val blocksPage: Boolean get() =
@@ -923,6 +930,7 @@ private fun FluidGlassModalPaneLayer(
         backProgress = { backProgress },
         reducedMotion = reducedMotion,
         fullScreen = entry.presentation == FluidGlassModalPresentation.FullScreen,
+        immersive = entry.immersive,
         onDismiss = entry.onDismissRequest,
         footer = lastFooter,
         content = lastContent,

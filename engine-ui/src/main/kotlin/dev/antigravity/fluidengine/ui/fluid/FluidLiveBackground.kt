@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +101,13 @@ object FluidLiveBackgroundDefaults {
    * `FluidLiveRates` e deve restare un multiplo di 0,01 rad/s (`F8p11LiveBackgroundWrapTest`).
    */
   const val WrapSeconds: Float = 628.31854f
+
+  /**
+   * F8.99 (FY-11) · Quanto dura il passaggio fra due insiemi di colori dati (lo sfondo di una storia che cambia): **240 ms**,
+   * la durata dei colori di `FluidMotion.color`. Abbastanza da non essere un salto, abbastanza poco da arrivare mentre la
+   * storia nuova entra.
+   */
+  const val ColorChangeMillis: Int = 240
 }
 
 /**
@@ -225,7 +233,87 @@ fun FluidLiveBackgroundCanvas(
   val scheme = MaterialTheme.colorScheme
   val colors = remember(scheme, tone, intensity) { liveColors(scheme, tone, intensity) }
   LiveClock(state, frameRateHz, glassEvery = 0, glassHeld = NeverHeld)
+  LiveCanvas(background, modifier, { colors }, state, glass = false)
+}
+
+/**
+ * F8.99 (FY-11 di Fluidify) · Lo stesso sfondo vivo con **colori dati** invece del tono del tema: un fondo ([ground]) e un
+ * accento ([accent]). Per le storie, che hanno i colori loro e diversi a ogni storia (il Wrapped di Fluidify: i colori di
+ * Spotify), per una copertina, per un traguardo col suo colore. Il tema non c'entra: niente `MaterialTheme` finto attorno.
+ *
+ * - **Un cambio di colori è morbido**: quando [ground] o [accent] cambiano, lo sfondo passa dai colori di prima ai nuovi in
+ *   [FluidLiveBackgroundDefaults.ColorChangeMillis] (240 ms, la curva dei colori di `FluidMotion.color`), aloni, fondo e
+ *   peso dello scuro insieme, senza salti; un cambio a metà riparte da dov'è. Con le animazioni di sistema a zero Compose
+ *   lo fa in un fotogramma, come ogni cambio di colore.
+ * - Le tinte degli aloni nascono dall'accento come nel tono del tema (l'accento e due sue rotazioni), il fondo è [ground]
+ *   reso opaco, e il lato chiaro o scuro lo dice la luminosità di [ground].
+ * - Tutto il resto è quello dell'altra forma: si ferma da solo (movimento ridotto, risparmio, batteria scarica, pagina
+ *   nascosta), costa poco, è decorativo.
+ *
+ * ```kotlin
+ * FluidLiveBackgroundCanvas(FluidLiveBackground.Aurora, ground = story.ground, accent = story.accent, Modifier.fillMaxSize())
+ * ```
+ *
+ * @param intensity quanto colore: 1 pieno, 0 il fondo piatto.
+ */
+@Composable
+fun FluidLiveBackgroundCanvas(
+  background: FluidLiveBackground,
+  ground: Color,
+  accent: Color,
+  modifier: Modifier = Modifier,
+  intensity: Float = 1f,
+  state: FluidLiveBackgroundState = rememberFluidLiveBackgroundState(),
+  frameRateHz: Int = FluidLiveBackgroundDefaults.FrameRateHz,
+) {
+  val target = remember(ground, accent, intensity) { liveColors(ground, accent, intensity) }
+  val colors = rememberLiveColorsTransition(target)
+  LiveClock(state, frameRateHz, glassEvery = 0, glassHeld = NeverHeld)
   LiveCanvas(background, modifier, colors, state, glass = false)
+}
+
+/**
+ * F8.99 (FY-11) · I colori dello sfondo che passano da quelli di prima a [target] in
+ * [FluidLiveBackgroundDefaults.ColorChangeMillis]. Il valore si legge nel disegno (la lambda): il passaggio non ricompone.
+ */
+@Composable
+private fun rememberLiveColorsTransition(target: LiveColors): () -> LiveColors {
+  val transition = remember { LiveColorsTransition(target) }
+  LaunchedEffect(target) { transition.goTo(target) }
+  return transition::current
+}
+
+/** F8.99 (FY-11) · Il passaggio fra due insiemi di colori dello sfondo: da [from] a [to], a [progress]. */
+@Stable
+internal class LiveColorsTransition(initial: LiveColors) {
+  private var from by mutableStateOf(initial)
+  private var to by mutableStateOf(initial)
+  private val progress = Animatable(1f)
+
+  /** I colori di adesso. */
+  fun current(): LiveColors = lerpLiveColors(from, to, progress.value)
+
+  /** Parte verso [target] da dov'è (anche a metà di un altro passaggio). */
+  suspend fun goTo(target: LiveColors) {
+    if (target == to) return
+    from = current()
+    to = target
+    progress.snapTo(0f)
+    progress.animateTo(1f, FluidMotion.color(FluidLiveBackgroundDefaults.ColorChangeMillis))
+  }
+}
+
+/** F8.99 (FY-11) · I colori a metà strada fra [a] e [b] ([t] da 0 a 1): i quattro colori e il peso dello scuro. */
+internal fun lerpLiveColors(a: LiveColors, b: LiveColors, t: Float): LiveColors {
+  if (t <= 0f) return a
+  if (t >= 1f) return b
+  return LiveColors(
+    base = lerp(a.base, b.base, t),
+    a = lerp(a.a, b.a, t),
+    b = lerp(a.b, b.b, t),
+    c = lerp(a.c, b.c, t),
+    dark = a.dark + (b.dark - a.dark) * t,
+  )
 }
 
 /**
@@ -255,9 +343,9 @@ internal fun FluidLiveAmbientLayers(
   // Quello che il vetro campiona: lo stesso disegno all'istante del vetro. Alfa zero: la finestra non lo compone (Android
   // salta un nodo trasparente), la registrazione della sorgente lo tiene lo stesso, e la tiene opaca.
   Box(Modifier.fillMaxSize().graphicsLayer { alpha = 0f }.glassBackdropSource(source)) {
-    LiveCanvas(background, Modifier.fillMaxSize(), colors, state, glass = true)
+    LiveCanvas(background, Modifier.fillMaxSize(), { colors }, state, glass = true)
   }
-  LiveCanvas(background, Modifier.fillMaxSize().graphicsLayer(), colors, state, glass = false)
+  LiveCanvas(background, Modifier.fillMaxSize().graphicsLayer(), { colors }, state, glass = false)
 }
 
 /**
@@ -374,13 +462,14 @@ internal val LocalFluidAuroraGlowOpacity = staticCompositionLocalOf<Float?> { nu
 private fun LiveCanvas(
   background: FluidLiveBackground,
   modifier: Modifier,
-  colors: LiveColors,
+  // F8.99 · Una lambda letta nella cache del disegno: i colori che passano (FY-11) rifanno i pennelli senza ricomporre.
+  colors: () -> LiveColors,
   state: FluidLiveBackgroundState,
   glass: Boolean,
 ) {
   val auroraGlowOpacity = LocalFluidAuroraGlowOpacity.current
   val draw = Modifier.drawWithCache {
-    val painter = CanvasLive(background, size.width, size.height, colors, auroraGlowOpacity)
+    val painter = CanvasLive(background, size.width, size.height, colors(), auroraGlowOpacity)
     onDrawBehind { painter.draw(this, if (glass) state.glassSeconds else state.seconds) }
   }
   Box(modifier.then(draw).semantics { hideFromAccessibility() })
@@ -391,18 +480,26 @@ private fun LiveCanvas(
 internal data class LiveColors(val base: Color, val a: Color, val b: Color, val c: Color, val dark: Float)
 
 internal fun liveColors(scheme: androidx.compose.material3.ColorScheme, tone: FluidHeroTone, intensity: Float): LiveColors {
-  val amount = if (intensity.isFinite()) intensity.coerceIn(0f, 1f) else 1f
   val hero = fluidHeroColors(scheme, tone, urgent = false)
-  val base = scheme.background
+  return liveColors(scheme.background, hero.accent, intensity)
+}
+
+/**
+ * F8.99 (FY-11) · I colori dello sfondo da un fondo ([ground], reso opaco) e un accento dati: lo stesso conto del tono del
+ * tema, che ora passa di qui con il fondo del tema e l'accento del tono.
+ */
+internal fun liveColors(ground: Color, accent: Color, intensity: Float): LiveColors {
+  val amount = if (intensity.isFinite()) intensity.coerceIn(0f, 1f) else 1f
+  val base = if (ground.alpha < 1f) ground.copy(alpha = 1f) else ground
   val dark = if (base.luminance() < 0.5f) 1f else 0f
   // Tre tinte vicine e non uguali: l'accento del tono e due rotazioni della sua tinta (+40° e −50°, a occhio il 24
   // novembre 2026). I ruoli del tema (secondario, terziario) nascono dall'accento e restano quasi dello stesso colore: tre
   // veli tutti verdi si fondevano in una macchia sola.
   return LiveColors(
     base = base,
-    a = lerp(base, hero.accent, amount),
-    b = lerp(base, hero.accent.rotateHue(40f), amount),
-    c = lerp(base, hero.accent.rotateHue(-50f), amount),
+    a = lerp(base, accent, amount),
+    b = lerp(base, accent.rotateHue(40f), amount),
+    c = lerp(base, accent.rotateHue(-50f), amount),
     dark = dark,
   )
 }

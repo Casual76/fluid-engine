@@ -369,6 +369,43 @@ Due cose rendono il testo «SF» e non «un bel grottesco»:
 ascendenti e discendenti e vogliono molto piu' tracking di quello della curva), `numeric` (17/22 SemiBold con `tnum`) e
 `largeNumeric` (34/38 Bold con `tnum`): le cifre tabulari tengono in colonna voti, date, conteggi senza «tremare» mentre cambiano.
 
+### Il manifesto (F8.99, FY-12 di Fluidify)
+
+I numeri e i titoli delle storie («48.213 minuti», «Il tuo 2026 in musica») sono più grandi di qualunque stile delle pagine
+(34 sp al massimo). **Una piccola scala, non uno stile solo**, perché una storia ha un numero enorme, un titolo grande e un
+titolo più lungo, e con uno stile solo l'app tornerebbe a fare copie di `displayLarge` con la sua misura (come il ripiego
+del Wrapped, a 56, 46 e 38 sp):
+
+| stile | sp | per cosa |
+|---|---|---|
+| `FluidTextStyles.manifestoSmall` | 40 (interlinea 1,10) | un titolo lungo di una storia |
+| `FluidTextStyles.manifesto` | 52 (1,08) | il titolo di una storia |
+| `FluidTextStyles.manifestoLarge` | 64 (1,06) | un titolo di poche parole |
+| `FluidTextStyles.manifestoNumeric` | 72 (1,05), cifre tabulari | il numero enorme |
+
+- **La stessa curva di tracking.** Taglio Display e Bold come i titoli; il tracking è quello della curva dell'engine, che
+  oltre i 34 sp prima si fermava a −0,70 sp e ora continua tenendo circa il **−2,1% della misura** (40 → −0,85; 48 → −1,05;
+  56 → −1,25; 64 → −1,40; 72 → −1,55), la stessa proporzione dei 34 sp, come il taglio Display di Apple nei corpi grandi.
+  Sotto i 34 sp la curva non cambia, e nessuno stile di prima cambia.
+- **Tracking e interlinea in `em`**, unica differenza dagli altri stili: sono proporzionali alla misura, così restano giusti
+  quando la misura cambia (il testo grande di sistema, e la scritta che si rimpicciolisce per entrare).
+- **Col testo grande di sistema non esce dallo schermo**, se lo si scrive con `FluidManifestoText(testo, style = …)`:
+  - la scritta cresce come vuole Android: da Android 14 i corpi grandi crescono poco (un 72 sp al 200% è circa 75 dp, un
+    40 sp circa 47), prima di Android 14 del doppio;
+  - se non entra nella larghezza o nell'altezza che ha, si rimpicciolisce a passi di 1 sp fino a **metà** della sua misura
+    (`FluidManifestoDefaults.MinScale`), e **a parole intere**: una parola non va mai a capo a metà (un numero come
+    «1.234.567» è una parola sola e resta su una riga; si va a capo fra le parole, o dopo un trattino o una barra).
+    `TextAutoSize.StepBased` di Compose guarda solo i limiti e lascia spezzare le parole: per questo l'engine ha la sua
+    misura (`FluidManifestoAutoSize`);
+  - se nemmeno a metà entra, resta a metà: un testo troppo lungo per le righe che ha finisce coi puntini (succede a un
+    paragrafo, che non è un manifesto), e una parola sola più larga dello schermo anche a metà misura va a capo dentro di
+    sé (una parola di venti lettere in 300 dp col testo al 200%).
+- **Un numero su una riga**: `FluidManifestoText("48.213", style = FluidTextStyles.manifestoNumeric, maxLines = 1)`.
+
+Provato da `F8p99ManifestoAndLiveColorsTest` (la scala, la curva, gli `em`, la regola delle parole) e
+`F8p99TextAuroraLabUiTest` (al 200% in 300 dp: un `Text` con lo stesso stile esce dallo schermo e spezza «straordinarie», il
+manifesto no; al 100% un numero che entra resta a 72 sp).
+
 **Trappola.** I font sono risorse di `engine-ui` (`R.font.inter_*`): un'app che cambia `FluidFontFamily` sostituendolo altrove
 perde l'ottica a 20 sp. Se ti serve un `TextStyle` a mano, parti da uno slot, non da `TextStyle()`: altrimenti perdi tracking,
 interlinea centrata e carattere.

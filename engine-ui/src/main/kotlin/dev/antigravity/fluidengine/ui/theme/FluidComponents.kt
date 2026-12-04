@@ -1682,6 +1682,58 @@ fun FluidListRow(
    * nodo.
    */
   customActions: List<CustomAccessibilityAction> = emptyList(),
+) = FluidListRowLayout(
+  title = title,
+  subtitle = subtitle,
+  modifier = modifier,
+  eyebrow = eyebrow,
+  meta = meta,
+  tone = tone,
+  badge = badge,
+  labels = labels,
+  titleMaxLines = titleMaxLines,
+  leading = leading,
+  onClick = onClick,
+  onLongClick = onLongClick,
+  contextActions = contextActions,
+  animatePress = animatePress,
+  animateContent = animateContent,
+  selected = selected,
+  disclosure = disclosure,
+  leadingTile = leadingTile,
+  subtitleMaxLines = subtitleMaxLines,
+  customActions = customActions,
+)
+
+/**
+ * La riga di [FluidListRow], con in più [below]: F8.99 (FY-30) · qualcosa **sotto il sottotitolo, dentro la riga** (il
+ * collegamento «Impostazioni di Soloist ›» di una funzione sperimentale accesa), allineato al testo. Interno: per l'app la
+ * riga resta quella pubblica, senza parametri nuovi.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun FluidListRowLayout(
+  title: AnnotatedString,
+  subtitle: AnnotatedString,
+  modifier: Modifier = Modifier,
+  eyebrow: String? = null,
+  meta: String? = null,
+  tone: FluidTone = FluidTone.Neutral,
+  badge: (@Composable () -> Unit)? = null,
+  labels: (@Composable () -> Unit)? = null,
+  titleMaxLines: Int = Int.MAX_VALUE,
+  leading: (@Composable () -> Unit)? = null,
+  onClick: (() -> Unit)? = null,
+  onLongClick: (() -> Unit)? = null,
+  contextActions: (() -> List<FluidContextAction>)? = null,
+  animatePress: Boolean = true,
+  animateContent: Boolean = false,
+  selected: Boolean = false,
+  disclosure: Boolean = true,
+  leadingTile: Boolean = true,
+  subtitleMaxLines: Int = Int.MAX_VALUE,
+  customActions: List<CustomAccessibilityAction> = emptyList(),
+  below: (@Composable () -> Unit)? = null,
 ) {
   val colors = toneColors(tone)
   // Dove comincia il testo, per il separatore del gruppo (F6.6). Con la piastrella si sa gia'; un `leading` dell'app si
@@ -1779,9 +1831,9 @@ fun FluidListRow(
     },
     // Un sottotitolo vuoto non e' una riga vuota: occupava comunque l'altezza di una riga di
     // testo, e una voce con solo il titolo sembrava avere un buco sotto.
-    supportingContent = if (subtitle.isBlank() && meta.isNullOrBlank()) null else {
+    supportingContent = if (subtitle.isBlank() && meta.isNullOrBlank() && below == null) null else {
       {
-      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Column(verticalArrangement = Arrangement.spacedBy(FluidListRowSupportingGap)) {
         if (subtitle.isNotBlank()) {
           Text(
             text = subtitle,
@@ -1798,6 +1850,7 @@ fun FluidListRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
+        below?.invoke()
       }
       }
     },
@@ -1845,6 +1898,12 @@ fun FluidListRow(
  * `MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha)`.
  */
 const val FluidSelectionWashAlpha: Float = 0.12f
+
+/**
+ * Lo spazio fra il sottotitolo, la riga `meta` e quello che sta sotto (F8.99b: il collegamento di una funzione sperimentale
+ * se lo prende come parte del suo bersaglio, perché è vuoto).
+ */
+internal val FluidListRowSupportingGap: Dp = 4.dp
 
 /** Il lato della piastrella di un'icona ([FluidToneTile]): il contenuto sta in 19 dp al centro. */
 val FluidToneTileSize: Dp = 32.dp

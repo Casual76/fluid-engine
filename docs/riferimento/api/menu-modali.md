@@ -185,6 +185,63 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun FluidSheetScaffold(title: String, modifier: Modifier = Modifier, message: String? = null, icon: (@Composable () -> Unit)? = null, tone: FluidTone = FluidTone.Primary, maxWidth: Dp = FluidSheetScaffoldDefaults.MaxWidth, contentPadding: PaddingValues = FluidSheetScaffoldDefaults.ContentPadding, scrollable: Boolean = true, insetBottom: Boolean = true, actions: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit = {})` — Il contenuto di un foglio o di un pop-up di vetro: una testata (con la piastrella dell'icona, se c'e'), un corpo che scorre e dei tasti che **non** scorrono.
 - `@Composable fun FluidConfirmSheet(visible: Boolean, onDismissRequest: () -> Unit, title: String, onConfirm: () -> Unit, modifier: Modifier = Modifier, message: String? = null, icon: (@Composable () -> Unit)? = null, tone: FluidTone? = null, confirmLabel: String = LocalFluidLabels.current.confirm, cancelLabel: String = LocalFluidLabels.current.cancel, destructive: Boolean = false, confirmEnabled: Boolean = true, presentation: FluidGlassModalPresentation = FluidGlassModalPresentation.Sheet, origin: () -> Rect? = { null }, content: @Composable ColumnScope.() -> Unit = {})` — Un foglio di conferma: un titolo, una frase, e due tasti — **conferma** e **annulla** —, in un pop-up di vetro che sale dal basso.
 
+## `engine-ui/ui/fluid/FluidStories.kt`
+
+- `class FluidStory(val key: Any, val description: String, val durationMillis: Long = FluidStoriesDefaults.DurationMillis, val ground: Color? = null, val accent: Color? = null, val ink: Color? = null, val background: (@Composable FluidStoryScope.() -> Unit)? = null, val footer: (@Composable FluidStoryScope.() -> Unit)? = null, val content: @Composable FluidStoryScope.() -> Unit)` — F8.99 · Una storia di [FluidStories].
+- `interface FluidStoryScope` — F8.99 · Quello che una storia sa di sé mentre si disegna: dove sta, i suoi colori, se è quella che si legge.
+  - `val index: Int` — La posizione della storia, da 0.
+  - `val ground: Color` — Il fondo della storia (dato, o quello del tema).
+  - `val accent: Color` — L'accento della storia (dato, o il primario del tema).
+  - `val ink: Color` — Il colore del testo sulla storia (dato, o quello che si legge sul fondo). È anche `LocalContentColor`.
+  - `val isCurrent: Boolean` — Vero per la storia che si legge; falso per quella che entra o esce mentre scorrono.
+  - `val reducedMotion: Boolean` — Il movimento ridotto: un'animazione dell'app nella storia (un numero che conta) qui va al valore finale.
+- `class FluidStoriesState internal constructor(val initialIndex: Int, index: Int, paused: Boolean)` — F8.99 · Lo stato di [FluidStories]: la storia che si legge ([index]), quanto ne è passato ([progress]), la pausa del tasto ([paused]) e il dito tenuto fermo ([held]). L'app lo legge per quello che fa accanto alle storie (la musica di una storia, che si ferma con la pausa e continua sotto il dito), e lo muove con [next], [previous], [goTo], [pause], [resume]. La storia e la pausa si salvano a una rotazione;
+  - `var index: Int by mutableIntStateOf(index.coerceAtLeast(0))` — La storia che si legge, da 0.
+  - `var paused: Boolean by mutableStateOf(paused)` — In pausa col tasto (o da [pause]): una scelta, che vale anche per la musica di una storia.
+  - `var held: Boolean by mutableStateOf(false)` — Un dito tenuto fermo sulla storia: uno sguardo, la storia aspetta.
+  - `var barsHidden: Boolean by mutableStateOf(false)` — Le barre in alto nascoste, perché il dito tiene ferma la storia da più di una pressione lunga.
+  - `val progress: Float get()` — Quanto è passato della storia che si legge, da 0 a 1. Cambia a ogni fotogramma: leggerlo nel disegno.
+  - `fun next()` — La storia dopo; dopo l'ultima le storie si chiudono.
+  - `fun previous()` — La storia prima; sulla prima, la stessa da capo.
+  - `fun goTo(target: Int)` — La storia [target] (da 0), da capo.
+  - `fun pause()` — Ferma la storia (come il tasto pausa).
+  - `fun resume()` — Riprende la storia.
+  - `companion object`
+    - `val Saver: Saver<FluidStoriesState, Any>` — Salva la storia e la pausa (una rotazione, il tema, la lingua).
+- `@Composable fun rememberFluidStoriesState(initialIndex: Int = 0): FluidStoriesState` — F8.99 · Lo stato di [FluidStories], salvato a una rotazione; a ogni apertura si riparte da [initialIndex].
+- `data class FluidStoriesLabels(val next: String = "Successiva", val previous: String = "Precedente", val pause: String = "Pausa", val resume: String = "Riprendi", val close: String = "Chiudi", val paused: String = "In pausa", val position: (index: Int, count: Int) -> String = { n, total -> "Storia $n di $total" })` — F8.99 · Le parole che il visore dice da sé: le azioni di TalkBack e i nomi dei tasti. Di serie (F8.53) quelle della lingua del telefono, italiano se è italiano e inglese negli altri casi; `FluidStoriesLabels()` è l'italiano, [english] l'inglese. Un'app in più lingue le dà dalle sue risorse.
+  - `companion object`
+    - `fun of(language: FluidLanguage): FluidStoriesLabels` — Le parole di una lingua: `FluidStoriesLabels()` in italiano, [english] in inglese.
+    - `fun english(): FluidStoriesLabels` — Le stesse parole in inglese.
+- `object FluidStoriesDefaults` — F8.99 · I numeri di [FluidStories].
+  - `const val DurationMillis: Long` — Quanto resta una storia di serie: 7 s, come le storie del Wrapped di Fluidify.
+  - `const val BackTapFraction: Float` — La parte dello schermo, dal lato d'inizio, dove un tocco torna indietro: un terzo. Il resto va avanti.
+  - `val DismissDistance: Dp` — Il trascinamento giù che chiude: 110 dp, o una spinta da 900 dp/s, come il foglio. Meno, e la storia torna su con la molla del foglio, dalla velocità del dito.
+  - `val DismissVelocity: Dp` — La spinta verso il basso che chiude anche prima di [DismissDistance].
+  - `val RubberBand: Dp` — Trascinata in su, la storia cede al più di tanto (un elastico), e torna: in su non si chiude niente.
+  - `val ContentMaxWidth: Dp` — La larghezza massima di barre e contenuto su uno schermo largo: il fondo resta a tutto schermo.
+  - `val BarHeight: Dp` — Le barre di avanzamento: alte 3 dp, 3 dp fra l'una e l'altra, 12 dp dai lati e 8 dall'alto.
+  - `val BarGap: Dp`
+  - `val BarEdge: Dp`
+  - `val BarTop: Dp`
+  - `val ButtonSize: Dp` — I tasti tondi: 48 dp da toccare (la misura minima di Android), il tondo da 38, il simbolo da 20.
+  - `val ButtonFace: Dp`
+  - `val ButtonGlyph: Dp`
+  - `val ChromeHeight: Dp` — Quanto è alto in tutto quello che sta sopra il contenuto: barre e riga dei tasti.
+  - `const val ButtonFaceAlpha: Float` — La tinta del tondo dei tasti e il fondo delle barre, sopra l'inchiostro della storia.
+  - `const val BarTrackAlpha: Float`
+- `object FluidStoriesTags` — F8.99 · I tag dei test di [FluidStories].
+  - `const val Root`
+  - `const val Story`
+  - `const val Progress`
+  - `const val Chrome`
+  - `const val Pause`
+  - `const val Close`
+  - `const val Previous`
+  - `const val Next`
+  - `fun page(index: Int): String` — La pagina della storia [index] (quella che scorre).
+- `@Composable fun FluidStories(visible: Boolean, stories: List<FluidStory>, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, state: FluidStoriesState = rememberFluidStoriesState(), title: String? = null, paneTitle: String? = title, hapticOnChange: Boolean = false, labels: FluidStoriesLabels = FluidStoriesLabels.of(fluidLanguage()), actions: (@Composable RowScope.(story: FluidStoryScope) -> Unit)? = null)` — F8.99 (FY-10) · Il visore di storie: [stories] una dopo l'altra, a tutto schermo **sopra tutto** (la tab bar e il mini player compresi), senza barra in alto. Sta nell'host dei modali (`FluidGlassModalHost`): senza host non si apre, come ogni portale. Va tenuto in composizione e aperto e chiuso con [visible] (con un `if` attorno l'uscita sarebbe un taglio).
+
 ## `engine-ui/ui/fluid/FluidTransitionSource.kt`
 
 - `class FluidTransitionSource internal constructor(private val key: FluidTransitionSourceKey)` — L'identità da passare a una presentazione perché possa ritrovare la vista che l'ha aperta. Si può conservare mentre cambia la composizione, per esempio per cercare l'origine al ritorno.

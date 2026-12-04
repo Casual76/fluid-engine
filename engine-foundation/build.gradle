@@ -28,6 +28,8 @@ dependencies {
   // Parsed through the JsonElement API rather than @Serializable classes: that keeps the
   // serialization compiler plugin out of the engine, and out of every app that hosts it.
   api "org.jetbrains.kotlinx:kotlinx-serialization-json:${engine.serialization}"
+  // F8.98: `@StringRes` sulle parole delle funzioni sperimentali. Serve solo a compilare e al lint.
+  compileOnly "androidx.annotation:annotation:${engine.annotation}"
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"

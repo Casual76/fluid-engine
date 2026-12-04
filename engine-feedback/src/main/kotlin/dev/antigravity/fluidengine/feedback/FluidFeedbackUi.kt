@@ -16,7 +16,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +28,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -49,15 +53,23 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonDefaults
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonLabelPlacement
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
@@ -88,12 +100,14 @@ import dev.antigravity.fluidengine.ui.fluid.rememberGlassBackdrop
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareAction
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareIntents
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareItem
+import dev.antigravity.fluidengine.ui.fluid.share.FluidShareLabels
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareSheet
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.FluidTone
 import java.io.File
+import java.util.Locale
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -168,6 +182,9 @@ class FluidFeedbackState internal constructor(
   /** Le informazioni raccolte all'apertura del foglio, o nulla finché non sono pronte. */
   var info by mutableStateOf<FluidFeedbackInfo?>(null)
     internal set
+
+  // F8.98 · Le lingue con cui [info] è stata raccolta: i nomi delle funzioni e delle sezioni sono in quelle.
+  internal var infoLanguage: String? = null
 
   internal var shareItem by mutableStateOf<FluidShareItem?>(null)
   internal var busy by mutableStateOf(false)
@@ -307,12 +324,17 @@ fun rememberFluidFeedbackState(
  * L'ospite di «Segnala un problema» (F8.24): si mette **una volta**, attorno al contenuto dell'app (dentro `FluidTheme`,
  * attorno al `FluidNavHost`), perché la capsula della cattura deve restare sopra mentre l'utente cambia pagina. Porta
  * il foglio, la capsula, la segnatura dello screenshot e il foglio Condividi; fornisce [LocalFluidFeedback].
+ *
+ * @param labels le parole del foglio; in più lingue, dalle risorse dell'app con [fluidFeedbackLabels] (F8.98).
+ * @param shareLabels le parole del foglio Condividi che si apre dopo «Manda un file» (F8.98): un'app in più lingue le dà
+ *   con `FluidShareLabels.of(fluidLanguage()).copy(…)`.
  */
 @Composable
 fun FluidFeedbackHost(
   state: FluidFeedbackState,
   modifier: Modifier = Modifier,
   labels: FluidFeedbackLabels = FluidFeedbackLabels.of(fluidLanguage()),
+  shareLabels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
   content: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -324,11 +346,26 @@ fun FluidFeedbackHost(
     Box(modifier.fillMaxSize()) {
       // La sorgente del vetro della capsula si registra solo mentre la capsula c'è.
       Box(Modifier.fillMaxSize().then(if (capturing) Modifier.glassBackdropSource(backdrop) else Modifier)) { content() }
+      // F8.98: col testo grande il suggerimento e «Cattura» scritto non stanno in una riga: il tasto diventa la sua icona
+      // (TalkBack legge sempre la parola) e il suggerimento si legge intero.
+      val written = captureStaysWritten(labels)
+      val shoot: () -> Unit = shoot@{
+        if (state.phase != FeedbackPhase.Capturing) return@shoot
+        state.phase = FeedbackPhase.Shooting
+        scope.launch {
+          // Due fotogrammi: il primo disegna la pagina senza la capsula, il secondo è già sullo schermo.
+          withFrameNanos { }
+          withFrameNanos { }
+          val activity = context.findActivity()
+          val shot = runCatching { activity?.let { FluidFeedbackCapture.window(it) } }.getOrNull()
+          if (shot != null) state.mark(shot.asImageBitmap()) else state.open()
+        }
+      }
       FluidFloatingCapsule(
         modifier = Modifier
           .align(Alignment.BottomCenter)
           .navigationBarsPadding()
-          .padding(bottom = 16.dp)
+          .padding(start = 8.dp, end = 8.dp, bottom = 16.dp)
           // Nel fotogramma della copia la capsula non si disegna: lo screenshot è la pagina sola.
           .graphicsLayer { alpha = if (state.phase == FeedbackPhase.Shooting) 0f else 1f }
           .testTag(FluidFeedbackTags.Pill),
@@ -344,30 +381,30 @@ fun FluidFeedbackHost(
           )
         },
         trailing = {
-          FluidGlassButton(
-            text = labels.captureAction,
-            onClick = {
-              if (state.phase != FeedbackPhase.Capturing) return@FluidGlassButton
-              state.phase = FeedbackPhase.Shooting
-              scope.launch {
-                // Due fotogrammi: il primo disegna la pagina senza la capsula, il secondo è già sullo schermo.
-                withFrameNanos { }
-                withFrameNanos { }
-                val activity = context.findActivity()
-                val shot = runCatching { activity?.let { FluidFeedbackCapture.window(it) } }.getOrNull()
-                if (shot != null) state.mark(shot.asImageBitmap()) else state.open()
-              }
-            },
-            backdrop = backdrop,
-            modifier = Modifier.testTag(FluidFeedbackTags.PillCapture),
-          )
+          if (written) {
+            FluidGlassButton(
+              text = labels.captureAction,
+              onClick = shoot,
+              backdrop = backdrop,
+              modifier = Modifier.testTag(FluidFeedbackTags.PillCapture),
+            )
+          } else {
+            FluidCapsuleAction(
+              icon = FluidIcons.Screenshot,
+              contentDescription = labels.captureAction,
+              onClick = shoot,
+              modifier = Modifier.testTag(FluidFeedbackTags.PillCapture),
+              tint = MaterialTheme.colorScheme.primary,
+            )
+          }
         },
       ) {
         Text(
           text = labels.captureHint,
           style = MaterialTheme.typography.bodyMedium,
-          modifier = Modifier.padding(horizontal = 8.dp).width(180.dp),
-          maxLines = 2,
+          modifier = Modifier.weight(1f, fill = false).padding(horizontal = 8.dp)
+            .then(if (written) Modifier.width(180.dp) else Modifier.widthIn(max = 280.dp)),
+          maxLines = if (written) 3 else Int.MAX_VALUE,
         )
       }
       if (phase is FeedbackPhase.Marking) {
@@ -383,6 +420,7 @@ fun FluidFeedbackHost(
         if (state.phase == FeedbackPhase.Closed && state.draft.canSend) state.open()
       },
       actions = remember(context, labels) { whatsappActions(context, labels) },
+      labels = shareLabels,
       onShared = {
         // Partito: la bozza si dimentica e il foglio non torna.
         state.discard()
@@ -396,17 +434,45 @@ fun FluidFeedbackHost(
 // al ✓ il PNG segnato prende il posto della bozza) o in `src/noInk` (senza engine-ink lo screenshot entra com'è). Come la
 // diagnostica, la cartella la sceglie `build.gradle` secondo i moduli che il build dell'app include.
 
+/** Quanto della larghezza della capsula non è del suggerimento né della parola «Cattura»: margini, ✕ e spazi. */
+private val CaptureCapsuleChrome = 152.dp
+
+/**
+ * F8.98 · Vero se nella capsula «Cattura» può restare scritto: accanto, al suggerimento resta posto per le sue parole
+ * intere, in tre righe al massimo.
+ */
+@Composable
+private fun captureStaysWritten(labels: FluidFeedbackLabels): Boolean {
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  val screen = LocalConfiguration.current.screenWidthDp.dp
+  val action = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+  val hint = MaterialTheme.typography.bodyMedium
+  return remember(measurer, labels, screen, density, action, hint) {
+    fun width(text: String, style: TextStyle) = measurer.measure(text, style, softWrap = false, maxLines = 1).size.width
+    val room = with(density) { screen.roundToPx() - CaptureCapsuleChrome.roundToPx() } - width(labels.captureAction, action)
+    room > 0 && labels.captureHint.split(' ').all { width(it, hint) <= room } &&
+      measurer.measure(labels.captureHint, hint, constraints = Constraints(maxWidth = room)).lineCount <= 3
+  }
+}
+
 /** Il foglio della segnalazione. */
 @Composable
 private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
-  // F8.53: la data di LEGGIMI.txt nella Locale delle parole della pagina.
-  val locale = fluidFormatLocale()
+  // F8.53: la data di LEGGIMI.txt nella Locale delle parole della pagina (F8.98: quella delle parole dell'app, se le dà).
+  val locale = labels.locale ?: fluidFormatLocale()
+  // F8.98: le maiuscole delle testate nella lingua delle parole dell'app (in turco «İ»). Letta qui: il contenuto del foglio
+  // lo compone l'host dei modali, che non vede una lingua scelta più in basso.
+  val configuration = LocalConfiguration.current
+  val language = configuration.locales.toLanguageTags()
+  val headings = labels.locale ?: if (configuration.locales.isEmpty) Locale.getDefault() else configuration.locales.get(0)
   val visible = state.phase == FeedbackPhase.Composing && state.shareItem == null
-  // Le informazioni si raccolgono all'apertura (la coda si legge in sottofondo) e restano per la bozza.
-  if (visible && state.info == null) {
-    androidx.compose.runtime.LaunchedEffect(state) {
+  // Le informazioni si raccolgono all'apertura (la coda si legge in sottofondo) e restano per la bozza. F8.98: se la lingua
+  // cambia senza ricreare l'attività si raccolgono di nuovo, coi nomi nella lingua nuova.
+  if (visible && (state.info == null || state.infoLanguage.let { it != null && it != language })) {
+    androidx.compose.runtime.LaunchedEffect(state, language) {
       // R5 · Lo screenshot della bozza resta: dopo un processo ripreso la bozza torna dal `Bundle` col suo PNG, che è più
       // vecchio del processo come gli orfani qui sotto.
       val keep = state.draft.screenshot
@@ -415,6 +481,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
         FluidFeedbackFile.deleteOrphanWorkFiles(context, keep = keep)
         FluidFeedbackInfo.collect(context, state.config, state.lab, state.diagnostics)
       }
+      state.infoLanguage = language
     }
   }
   val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -520,10 +587,10 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
           minLines = 3,
           maxLines = 8,
         )
-        FeedbackScreenshot(state, labels, onPick = {
+        FeedbackScreenshot(state, labels, headings, onPick = {
           picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         })
-        FeedbackParts(state, labels)
+        FeedbackParts(state, labels, headings)
         FluidTextField(
           value = draft.credit,
           onValueChange = { text -> state.update { it.copy(credit = text.take(60)) } },
@@ -537,29 +604,56 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
 }
 
 /** Lo screenshot: i due tasti per averlo, o la miniatura con «Segna» e «Togli» e l'avviso sui dati. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackLabels, onPick: () -> Unit) {
+private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackLabels, headings: Locale, onPick: () -> Unit) {
   val file = state.draft.screenshot
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    FluidSectionHeader(labels.screenshot)
+    FluidSectionHeader(feedbackCaps(labels.screenshot, headings))
     if (file == null) {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FluidButton(
-          text = labels.capturePage,
-          onClick = { state.startCapture() },
-          modifier = Modifier.weight(1f).testTag(FluidFeedbackTags.Capture),
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-          leading = { FluidIcon(FluidIcons.Screenshot, contentDescription = null) },
-        )
-        FluidButton(
-          text = labels.pickPhoto,
-          onClick = onPick,
-          modifier = Modifier.weight(1f).testTag(FluidFeedbackTags.Pick),
-          style = FluidButtonStyle.Tinted,
-          fillWidth = true,
-          leading = { FluidIcon(FluidIcons.PhotoLibrary, contentDescription = null) },
-        )
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // F8.98: col testo grande o con parole lunghe una parola si spezzava a metà. Finché ogni parola sta nel suo
+        // tasto è la riga di sempre; se no decide la regola dell'engine (l'etichetta sotto l'icona, o i tasti impilati).
+        val each = (maxWidth - 8.dp) / 2
+        val words = FluidButtonDefaults.labelPlacement("${labels.capturePage} ${labels.pickPhoto}".split(' '), each)
+        val placement = if (words == FluidButtonLabelPlacement.Beside) {
+          words
+        } else {
+          FluidButtonDefaults.labelPlacement(listOf(labels.capturePage, labels.pickPhoto), each)
+        }
+        val capture: @Composable (Modifier) -> Unit = { modifier ->
+          FluidButton(
+            text = labels.capturePage,
+            onClick = { state.startCapture() },
+            modifier = modifier.testTag(FluidFeedbackTags.Capture),
+            style = FluidButtonStyle.Tinted,
+            fillWidth = true,
+            labelPlacement = placement,
+            leading = { FluidIcon(FluidIcons.Screenshot, contentDescription = null) },
+          )
+        }
+        val pick: @Composable (Modifier) -> Unit = { modifier ->
+          FluidButton(
+            text = labels.pickPhoto,
+            onClick = onPick,
+            modifier = modifier.testTag(FluidFeedbackTags.Pick),
+            style = FluidButtonStyle.Tinted,
+            fillWidth = true,
+            labelPlacement = placement,
+            leading = { FluidIcon(FluidIcons.PhotoLibrary, contentDescription = null) },
+          )
+        }
+        if (placement == FluidButtonLabelPlacement.Stacked) {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            capture(Modifier)
+            pick(Modifier)
+          }
+        } else {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            capture(Modifier.weight(1f))
+            pick(Modifier.weight(1f))
+          }
+        }
       }
     } else {
       val image by produceState<ImageBitmap?>(null, file) {
@@ -583,7 +677,8 @@ private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackL
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
           Text(labels.screenshotWarning, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          // F8.98: se i due tasti non stanno accanto, il secondo va sotto (prima si schiacciava, una lettera per riga).
+          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // Senza engine-ink non c'è niente da segnare: il tasto non compare (F8.69).
             if (FeedbackHasInk) {
               FluidButton(
@@ -612,12 +707,12 @@ private fun FeedbackScreenshot(state: FluidFeedbackState, labels: FluidFeedbackL
 
 /** «Cosa parte»: un interruttore per parte, e tutto il testo in vista con «Mostra tutto quello che parte». */
 @Composable
-private fun FeedbackParts(state: FluidFeedbackState, labels: FluidFeedbackLabels) {
+private fun FeedbackParts(state: FluidFeedbackState, labels: FluidFeedbackLabels, headings: Locale) {
   val draft = state.draft
   val info = state.info
   var preview by rememberSaveable { mutableStateOf(false) }
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    FluidSectionHeader(labels.sends)
+    FluidSectionHeader(feedbackCaps(labels.sends, headings))
     val parts = buildList {
       if (draft.screenshot != null) {
         add(FeedbackPart("screenshot", labels.sendsScreenshot, "", draft.includeScreenshot) { on -> state.update { it.copy(includeScreenshot = on) } })

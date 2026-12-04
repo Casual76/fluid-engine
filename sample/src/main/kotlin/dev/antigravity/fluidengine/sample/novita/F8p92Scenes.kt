@@ -14,6 +14,8 @@ import dev.antigravity.fluidengine.foundation.lab.FluidExperiment
 import dev.antigravity.fluidengine.foundation.lab.FluidExperimentRequirement
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import dev.antigravity.fluidengine.foundation.lab.FluidLabStore
+import dev.antigravity.fluidengine.ui.fluid.FluidAlert
+import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
@@ -66,6 +68,8 @@ internal object F8p92Experiments {
     warningItalian = "Può non funzionare su ogni telefono, e usa il tuo account Spotify.",
     requirements = listOf(requirement),
     confirmBeforeEnabling = true,
+    // F8.99 (FY-30) · Soloist ha una pagina sua: accesa, la riga mostra «Impostazioni di Soloist ›».
+    hasSettings = true,
   )
 
   val Lyrics = FluidExperiment(
@@ -109,6 +113,8 @@ internal fun F8p92ExperimentsScene(
 ) {
   var killSoloist by rememberSaveable { mutableStateOf(false) }
   var hideLyrics by rememberSaveable { mutableStateOf(false) }
+  // F8.99 (FY-30) · Il collegamento alla pagina di una funzione: nella scena un avviso dice dove porterebbe.
+  var settingsOf by rememberSaveable { mutableStateOf<String?>(null) }
   // Il file remoto della scena: lo stesso `applyRemote` che chiama `followRemoteConfig` a ogni manifest.
   remember(lab, killSoloist, hideLyrics) { lab.applyRemote(f8p92Remote(killSoloist, hideLyrics)) }
   FluidScreen(title = "Impostazioni", onBack = onBack, modifier = Modifier.testTag(F8p92Tags.Screen)) {
@@ -118,7 +124,7 @@ internal fun F8p92ExperimentsScene(
           "ogni app Pampa.",
       )
     }
-    fluidExperimentsSection(lab)
+    fluidExperimentsSection(lab, onOpenSettings = { experiment -> settingsOf = experiment.key })
     item(key = "remoto") {
       Column {
         FluidSectionHeader("Dal file remoto")
@@ -149,5 +155,13 @@ internal fun F8p92ExperimentsScene(
         )
       }
     }
+  }
+  if (settingsOf != null) {
+    FluidAlert(
+      onDismissRequest = { settingsOf = null },
+      title = "Impostazioni di Soloist",
+      message = "Qui Fluidify apre la pagina di Soloist: account, build, qualità, registro.",
+      actions = listOf(FluidAlertAction("OK", { settingsOf = null })),
+    )
   }
 }

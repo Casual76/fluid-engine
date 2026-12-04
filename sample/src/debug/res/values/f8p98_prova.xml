@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  F8.98 · Le parole di una Fluidify finta in più lingue, per le prove delle funzioni sperimentali dalle risorse
+  dell'app (F8p98ExperimentLanguagesUiTest). Solo nella build di debug: la galleria pubblicata non le porta.
+  values/ è l'inglese dell'app (il ripiego), diverso apposta da quello di serie dell'engine.
+-->
+<resources>
+  <string name="f8p98_soloist_title">Soloist player</string>
+  <string name="f8p98_soloist_summary">Plays Spotify with Soloist, Spotify\'s own player.</string>
+  <string name="f8p98_soloist_warning">May not work on every phone, and uses your Spotify account.</string>
+  <string name="f8p98_needs_arm64">Needs a 64-bit ARM phone</string>
+  <string name="f8p98_group">Listening</string>
+  <string name="f8p98_section_title">Experiments</string>
+  <string name="f8p98_section_footnote">Unfinished features: turn them off whenever you like.</string>
+  <string name="f8p98_experimental">Beta</string>
+  <string name="f8p98_turned_off">Switched off by the app for now</string>
+  <string name="f8p98_unavailable">Not on this phone</string>
+  <string name="f8p98_next_launch">After a restart</string>
+  <string name="f8p98_confirm_title">Switch on %1$s?</string>
+  <string name="f8p98_confirm_default">An experiment: it may change.</string>
+  <string name="f8p98_turn_on">Switch on</string>
+  <string name="f8p98_cancel">Not now</string>
+  <string name="f8p98_row_title">Experiments</string>
+  <string name="f8p98_row_none">Try new things</string>
+  <plurals name="f8p98_row_some">
+    <item quantity="one">%d experiment on</item>
+    <item quantity="other">%d experiments on</item>
+  </plurals>
+</resources>

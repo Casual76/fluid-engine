@@ -13,18 +13,18 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
 | [Controlli](controlli.md) | 29 | 372 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 19 | 134 |
-| [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 71 |
-| [Pressione, gesto e movimento](movimento.md) | 8 | 219 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 20 | 185 |
+| [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
+| [Pressione, gesto e movimento](movimento.md) | 8 | 221 |
 | [Vetro](vetro.md) | 35 | 286 |
-| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 121 |
-| [Tema, forma, tipo](tema.md) | 11 | 154 |
+| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 124 |
+| [Tema, forma, tipo](tema.md) | 12 | 162 |
 | [Icone (FluidIcons)](icone.md) | 5 | 231 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 34 | 470 |
+| [engine-foundation](foundation.md) | 34 | 477 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 32 |
 | [engine-config](config.md) | 2 | 11 |
@@ -61,8 +61,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-scan e engine-scan-core](scan.md) | 11 | 130 |
 | [engine-map](map.md) | 13 | 186 |
 | [engine-health](health.md) | 8 | 148 |
-| [engine-diagnostics](diagnostics.md) | 11 | 122 |
-| [engine-feedback](feedback.md) | 5 | 68 |
+| [engine-diagnostics](diagnostics.md) | 11 | 124 |
+| [engine-feedback](feedback.md) | 6 | 70 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 182 |

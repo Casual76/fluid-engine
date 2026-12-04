@@ -63,6 +63,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | i crediti nella pagina «Informazioni» | `fluidLicensesSection()` (obbligatorio dalla 3.0) |
 | le funzioni sperimentali da accendere nelle impostazioni (il Laboratorio, come «Feature Flags» di Safari) | `FluidLab.create(context, esperimenti)` una volta, `FluidLabRow(lab, onClick)` nelle impostazioni e `FluidLabPage(lab, onBack, onReportProblem)` |
 | F8.92 · la sezione «Funzioni sperimentali» dentro le impostazioni dell'app, con l'etichetta «Sperimentale», l'avviso, la conferma e lo spegnimento da remoto | `fluidExperimentsSection(lab)` in una `FluidScreen` (o `FluidExperimentsGroup(lab)`), e `lab.followRemoteConfig(remoteConfig, scope)` di `engine-config` |
+| F8.98 · le funzioni sperimentali **in tutte le lingue dell'app** (oltre a inglese e italiano) | `FluidExperiment(key, titleRes = …, summaryRes = …, warningRes = …)` e, per le parole della sezione, `fluidLabLabels(FluidLabLabelResources(…))` come `labels` |
 | «Segnala un problema» nella pagina «Informazioni» | `FluidFeedbackRow()` di `engine-feedback` ([../moduli/feedback.md](../moduli/feedback.md)) |
 | «Condividi con lo sviluppatore» e «Dati di diagnostica» nella pagina «Privacy» | `FluidDiagnosticsSettingsGroup` di `engine-diagnostics` ([../moduli/diagnostics.md](../moduli/diagnostics.md)) |
 | i crediti in una pagina fatta di `Column` | `FluidLicenseGroup()` o `FluidLicenseDetails()` |
@@ -717,6 +718,7 @@ facoltativi e stanno in fondo: una dichiarazione di F8.24 resta valida e si vede
 | campo | cosa fa |
 |---|---|
 | `title`, `summary` | le parole **di serie**: l'inglese, per una funzione nuova (F8.53) |
+| `titleRes`, `summaryRes`, `warningRes`, `groupRes` | F8.98 · le stesse come risorse dell'app, per più lingue: [sotto](#le-funzioni-sperimentali-in-più-lingue-f898) |
 | `titleItalian`, `summaryItalian` | le stesse in italiano, su un telefono (o un'app) in italiano |
 | `warning`, `warningItalian` | un avviso («può non funzionare», «usa il tuo account»): sta nella riga e nella conferma |
 | `requirements` | `FluidExperimentRequirement.Arm64`, o uno dell'app: `FluidExperimentRequirement("account", "Needs an account", "Serve un account") { haAccount() }` |
@@ -776,8 +778,9 @@ Le parole sono in `FluidLabLabels` (`sectionTitle`, `sectionFootnote`, `experime
 `unavailable`, `confirmTitle`, `confirmDefault`, `confirmTurnOn`, con `english()`); i tag in `FluidLabTags` (`Section`,
 `Badge`, `Confirm`, `experiment(key)`).
 
-**I report dei problemi.** «Segnala un problema» (`engine-feedback`) dice già le funzioni accese, ora col nome nella lingua
-dell'app. La diagnostica (`engine-diagnostics`) le mette nei rapporti con `diagnostics.includeExperiments(lab)`: solo le
+**I report dei problemi.** «Segnala un problema» (`engine-feedback`) dice già le funzioni accese, col nome nella lingua
+dell'app e, dalla F8.98, **la chiave accanto** (`- Soloist (soloist)` nel file, `experimentKeys` in `segnalazione.json`):
+il nome cambia con la lingua di chi segnala, la chiave no. La diagnostica (`engine-diagnostics`) le mette nei rapporti con `diagnostics.includeExperiments(lab)`: solo le
 chiavi (`soloist`), al momento del crash e nei fotogrammi del giorno. Sul telefono ci sono sempre; verso il server partono
 con `FluidDiagnosticsConfig(sendExperiments = true)`, da accendere **dopo** aver pubblicato il Worker di F8.92 (quello di
 prima rifiuta il campo e la coda non partirebbe più). Dettagli: [diagnostics](../moduli/diagnostics.md).
@@ -818,6 +821,134 @@ Fluidify, con un commit. Chi l'aveva acceso lo vede spento con «Spenta per ora 
 falso, lo ritrova acceso. Su un telefono senza arm64 la riga c'è, spenta, con «Solo sui telefoni ARM a 64 bit». La scena
 «Funzioni sperimentali» della galleria (Elementi nuovi › F8.92) è questa ricetta, con due interruttori che fanno da manifest.
 
+### Le funzioni sperimentali in più lingue (F8.98)
+
+(FY-05 di Fluidify: otto lingue, e l'avviso di Soloist va capito prima di accendere.)
+
+**La strada: le risorse Android.** L'app dà gli **id** delle sue stringhe e Android sceglie la lingua coi ripieghi di
+sempre (lingua dell'app delle impostazioni, elenco delle lingue del telefono, `values/` per chi non ha la traduzione). Non
+c'è una funzione `(Locale) -> String`: rifarebbe in Kotlin, peggio, quello che `strings.xml` fa già, e le app Pampa le
+traduzioni le hanno lì. **Perché non basta `context.getString(…)` nella dichiarazione:** il Laboratorio è uno per processo e
+un cambio di lingua non lo fa rinascere, quindi le parole resterebbero quelle del primo avvio. Con gli id si leggono ogni
+volta che si mostrano.
+
+**La funzione.** Il costruttore con `titleRes` e `summaryRes` (più `warningRes` e `groupRes`, facoltativi) non chiede
+nessuna stringa nel codice. L'inglese va in `values/`, l'italiano in `values-it/`, e così le altre. Il motivo di un
+requisito è `FluidExperimentRequirement.arm64(R.string.…)`, o `FluidExperimentRequirement("account", R.string.…) { … }` per
+uno dell'app.
+
+**Le parole della sezione.** `FluidLabLabelResources` ha un id per ogni voce di `FluidLabLabels`; si dà quello che serve,
+il resto resta quello dell'engine (italiano su un telefono italiano, inglese in tutti gli altri). In una composizione
+`fluidLabLabels(ids)` fa il `FluidLabLabels` da passare come `labels` (alla sezione, a `FluidExperimentsGroup`, a
+`FluidLabPage`, a `FluidLabRow`); fuori c'è `FluidLabLabels.fromResources(context, ids)`.
+
+Ricetta per Fluidify (le chiavi, il flag remoto e la scelta salvata non cambiano):
+
+```kotlin
+// Experiments.kt (le funzioni di Fluidify)
+fun soloist(runtimePresent: () -> Boolean) = FluidExperiment(
+  key = "soloist",
+  titleRes = R.string.soloist_title,
+  summaryRes = R.string.soloist_summary,
+  warningRes = R.string.soloist_warning,
+  requirements = listOf(
+    FluidExperimentRequirement.arm64(R.string.soloist_needs_arm64),
+    FluidExperimentRequirement("soloist-runtime", R.string.soloist_not_included, runtimePresent),
+  ),
+  confirmBeforeEnabling = true,
+)
+
+val LabWords = FluidLabLabelResources(
+  sectionTitle = R.string.lab_section_title,            // «Funzioni sperimentali»
+  sectionFootnote = R.string.lab_section_footnote,
+  experimentalBadge = R.string.lab_experimental,        // «Sperimentale»
+  turnedOffRemotely = R.string.lab_turned_off,          // «Spenta per ora dallo sviluppatore»
+  unavailable = R.string.lab_unavailable,
+  nextLaunch = R.string.lab_next_launch,
+  confirmTitle = R.string.lab_confirm_title,            // «Accendere «%1$s»?»
+  confirmDefault = R.string.lab_confirm_default,
+  confirmTurnOn = R.string.lab_turn_on,
+  cancel = R.string.lab_cancel,
+)
+
+// SettingsScreen.kt, nella composizione, sopra la FluidScreen
+val labWords = fluidLabLabels(LabWords)
+FluidScreen(…) {
+  fluidExperimentsSection(app.experimentLab, labels = labWords)
+}
+```
+
+```xml
+<!-- values-de/strings.xml, e lo stesso in values/, values-it, -es, -fr, -hi, -pt, -tr -->
+<string name="soloist_warning">Soloist ist Spotifys Player für Linux … </string>
+<string name="lab_confirm_title">„%1$s“ einschalten?</string>
+```
+
+Cose da sapere:
+
+- **Una voce data vale in tutte le lingue**: va in `values/` e in ogni `values-…`, **italiano compreso**. Un'app che dà
+  `sectionTitle` e non lo traduce in italiano mostra l'inglese dell'app a un telefono italiano, non più l'italiano
+  dell'engine.
+- Se si danno le risorse alla funzione ma non alla sezione, in tedesco esce la funzione in tedesco ed «Experimental» in
+  inglese. Vanno date tutte e due.
+- Con le risorse, `experiment.title`, `.summary` e `.warning` (le proprietà) **non hanno parole**: sono la chiave, il vuoto e
+  nullo. Un'app che mostra l'avviso per conto suo lo legge con `experiment.warning(context)` (e `title(context)`).
+- Una funzione può avere tutte e due le cose (stringhe **e** risorse): vincono le risorse; le stringhe restano per chi legge
+  senza `Context`.
+- **Il turco.** Il titolo della sezione e quello dei gruppi si scrivono in maiuscolo: il titolo dato dall'app e i gruppi
+  presi dalle risorse (`groupRes`) lo fanno nella lingua in uso («Deneysel özellikler» → «DENEYSEL ÖZELLİKLER», con la i
+  puntata), le parole di serie dell'engine e i gruppi scritti nel codice restano com'erano. Come `textAllCaps` di Android:
+  se l'app dà un titolo ma non lo traduce in turco, l'inglese prende la «İ». Le altre testate dell'engine
+  (`FluidSectionHeader` usata a mano) fanno ancora il maiuscolo senza guardare la lingua.
+- **TalkBack** riceve le stesse parole che si vedono, nella lingua dell'app; la voce che le legge la sceglie TalkBack, come
+  per il resto dell'app (provato in Robolectric sulle descrizioni, non a voce su un telefono).
+- Le righe «Segnala un problema» e la diagnostica riconoscono la funzione dalla chiave (vedi sopra). Anche il foglio di
+  segnalazione si traduce allo stesso modo: [`../moduli/feedback.md`](../moduli/feedback.md), «In più lingue».
+
+### Una funzione con una pagina sua (F8.99, FY-30 di Fluidify)
+
+Soloist ha una pagina sua (account, build, giorni, registro, qualità). Prima la riga del Laboratorio aveva solo
+l'interruttore, e per arrivare alla pagina Fluidify metteva una seconda riga sotto la sezione, che sembrava un'altra cosa.
+Ora la funzione **dice di avere impostazioni** e la sua riga, **quando è accesa**, mostra sotto il riassunto un collegamento
+«Impostazioni di Soloist ›», **dentro la stessa riga**:
+
+- **la funzione** (`engine-foundation`): `FluidExperiment(…, hasSettings = true)`, o un nome suo per il collegamento
+  (`settingsLabel`, `settingsLabelItalian`, o `settingsLabelRes` per un'app in più lingue; darne uno vale `hasSettings`). Di
+  serie il nome è quello del Laboratorio col nome della funzione: «Impostazioni di Soloist», «Soloist settings»
+  (`FluidLabLabels.openSettings`; dalle risorse dell'app `FluidLabLabelResources(openSettings = R.string.…)`, con `%1$s` al
+  posto del nome). Con le risorse: `FluidExperiment(key, titleRes = …, summaryRes = …, hasSettings = true)`;
+- **dove porta lo dice la sezione**, non la funzione: `fluidExperimentsSection(lab, onOpenSettings = { experiment -> … })`
+  (anche `FluidExperimentsGroup`, `FluidLabPage`, e `FluidExperimentRow(onOpenSettings = …)` per la riga da sola). La
+  funzione nasce una volta per processo, quando l'app parte, e non conosce le pagine dell'app; la sezione sta dove l'app
+  naviga. Senza `onOpenSettings` il collegamento non c'è, come prima;
+- **il tocco** sul collegamento apre la pagina e non tocca l'interruttore; il resto della riga accende e spegne come sempre.
+  **Il bersaglio è alto almeno 48 dp** (F8.99b), come ogni tocco dell'engine, senza cambiare come appare: si prende lo spazio
+  vuoto sopra il collegamento (4 dp) e una parte del margine basso della riga (8 dp), così la riga cresce solo di quello che
+  manca (3 dp col testo di serie). Resta dentro la riga, lontano dall'interruttore, e non arriva alla riga sotto;
+- **TalkBack**: la riga resta un interruttore solo (la regola della riga), e il collegamento è un'**azione della riga** con
+  lo stesso nome («Impostazioni di Soloist»): un controllo dentro un nodo solo non si raggiunge;
+- **spenta, non disponibile o spenta da remoto**: niente collegamento. Una funzione dichiarata prima non ne ha.
+
+Ricetta per Fluidify (al posto di `SoloistLabRow` sotto la sezione):
+
+```kotlin
+// la funzione: FluidExperiment(…, hasSettings = true)   // o settingsLabelRes = R.string.soloist_settings
+fluidExperimentsSection(app.experimentLab, labels = fluidLabLabels(LabWords), onOpenSettings = { experiment ->
+  if (experiment.key == "soloist") openPage(SettingsPage.Soloist)
+})
+```
+
+Con le parole della sezione nelle 8 lingue, la voce `openSettings` va aggiunta a `FluidLabLabelResources` dell'app
+(«Impostazioni di %1$s» in `values-it`, «%1$s settings» in `values/`, …). La pagina di Soloist resta anche nell'elenco
+principale delle impostazioni, se Fluidify la vuole lì.
+
+Provato da `F8p99ExperimentSettingsTest` (engine-ui: chi ha il collegamento e il suo nome nelle due lingue) e
+`F8p99TextAuroraLabUiTest` (sample: la riga spenta senza collegamento, accesa col collegamento dentro la riga e l'azione di
+TalkBack, il tocco che apre la pagina senza spegnere, di nuovo spenta; senza `onOpenSettings` o senza impostazioni la riga di
+prima; F8.99b, `ilCollegamentoHaUnBersaglioDa48dp`: il bersaglio da 48 dp dentro la riga e lontano dall'interruttore, i tocchi
+a metà fra il testo e il bordo che aprono la pagina, il tocco appena sotto che va alla riga dopo; sulla patch di F8.99 cadeva,
+col bersaglio a 33 dp).
+
 ## Cosa e' verificato dai test
 
 - `FluidAppearanceTest` (`engine-ui`, 19 casi): le voci di tema sono tre e `AMOLED` non e' una di loro; il nero vale per il tema `AMOLED` come per l'interruttore; scegliere un tema
@@ -855,6 +986,12 @@ falso, lo ritrova acceso. Su un telefono senza arm64 la riga c'è, spenta, con �
   vari stati e nelle due lingue. `F8p92ExperimentsUiTest` (`sample`, Robolectric, con le catture): TalkBack, la conferma
   («Annulla» e «Accendi»), il kill switch dalla scena, la funzione nascosta e quella senza requisito, la sezione che sparisce,
   il testo al 200%, «Riduci movimento», l'inglese.
+- F8.98: `F8p98ExperimentLanguagesUiTest` (`sample`, Robolectric, risorse di prova in `sample/src/debug/res`, con le
+  catture): la funzione e la sezione in tedesco e turco (testi, TalkBack, conferma), il requisito mancante e lo spegnimento
+  da remoto, una lingua senza risorse (l'inglese dell'app), la sezione senza le parole dell'app, italiano e inglese di
+  serie invariati, la lingua cambiata ad app aperta, il maiuscolo turco, la segnalazione con nome e chiave.
+  `F8p98ExperimentTextsTest` (`engine-foundation`, JVM), `F8p98FeedbackKeysTest` (`engine-feedback`),
+  `F8p98ExperimentKeysDiagnosticsTest` (`engine-diagnostics`).
 - **Non coperti**: i crediti (nessun test su `fluidLicensesSection`, ne' sul fatto che la lista sia allineata a `LICENSES/`); il disegno della sezione di aggiornamento su un
   telefono; il vetro dei gruppi.
 

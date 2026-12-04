@@ -392,6 +392,7 @@ Questi tempi sono **del componente che li usa**: un'app non li sceglie, li legge
 | goccia di Kyant / bagliore | `dropValue`, `dropVelocity`, `DropPress`, `DropScaleX/Y`, `GlowPosition`, `GlowPress` | `GlowPress` è la stessa molla `(0,5; 300)` dei tasti di LibrePods |
 | respiro e giri | `pulse(...)`, `PulseMillis` 900, `PulseLowAlpha` 0,35, `PulseFillLowAlpha` 0,55, `loop(...)`, `SpinnerMillis` 900, `IndeterminateMillis` 1100 | vedi sotto |
 | attese | `FastScrollerHideMillis` 1200, `ScrubberHoldMillis` 3000 | attese, non movimento |
+| storie (F8.99) | `storyTravel()` (critica, 0,38 s), `StoryFadeMillis` 150 | il passo da una storia all'altra (scorrono accanto, opache); col movimento ridotto la dissolvenza breve al loro posto, e le barre che si nascondono sotto il dito ([storie.md](storie.md)) |
 
 **Il respiro** (`pulse`): un'andata e ritorno di `periodMillis` per fase (`RepeatMode.Reverse`), che parte da
 `startOffsetMillis` *dentro il ciclo* (`StartOffsetType.FastForward`). Passando come offset il resto dell'orologio sul

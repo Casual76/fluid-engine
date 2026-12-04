@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.diagnostics
 
+import android.content.Context
+import androidx.annotation.StringRes
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import java.util.concurrent.ConcurrentHashMap
@@ -29,15 +31,26 @@ class FluidReportSection internal constructor(
   private val defaultTitle: String,
   private val italianTitle: String?,
   internal val provider: suspend () -> String,
+  /** F8.98 · L'id del nome nelle risorse dell'app, per averlo in tutte le sue lingue; 0 se il nome è una stringa. */
+  @param:StringRes val titleRes: Int = 0,
 ) {
   /**
    * Il nome da mostrare nella lingua delle parole: quello italiano se c'è e la lingua è l'italiano, se no quello di serie.
-   * Su una riga, al massimo 80 caratteri, coi dati personali tolti.
+   * Su una riga, al massimo 80 caratteri, coi dati personali tolti. Un nome dato con [titleRes] qui è la chiave: senza
+   * `Context` le risorse non si leggono.
    */
-  fun title(language: FluidLanguage = FluidLanguage.current): String {
-    val chosen = if (language == FluidLanguage.Italian) italianTitle ?: defaultTitle else defaultTitle
-    return FluidPrivacyScrubber.scrub(chosen).replace('\r', ' ').replace('\n', ' ').trim().take(MaxTitleLength).ifEmpty { key }
-  }
+  fun title(language: FluidLanguage = FluidLanguage.current): String =
+    line(if (language == FluidLanguage.Italian) italianTitle ?: defaultTitle else defaultTitle)
+
+  /**
+   * F8.98 · Il nome per chi guarda [context]: quello di [titleRes] nella lingua dell'app, se c'è (e [language] non conta);
+   * se no quello di [title].
+   */
+  fun title(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String =
+    if (titleRes != 0) line(context.getString(titleRes)) else title(language)
+
+  private fun line(chosen: String): String =
+    FluidPrivacyScrubber.scrub(chosen).replace('\r', ' ').replace('\n', ' ').trim().take(MaxTitleLength).ifEmpty { key }
 
   private companion object {
     const val MaxTitleLength = 80
@@ -94,6 +107,12 @@ class FluidReportSectionResult(
  * FluidReportSections.add("soloist", title = "Soloist log", titleItalian = "Registro di Soloist") { soloist.dump() }
  * ```
  *
+ * Col nome nelle risorse dell'app, in tutte le sue lingue (F8.98):
+ *
+ * ```kotlin
+ * FluidReportSections.add("soloist", titleRes = R.string.soloist_log) { soloist.dump() }
+ * ```
+ *
  * (con engine-diagnostics è la stessa cosa `FluidDiagnostics.addSection`). La funzione si chiama **solo quando l'utente
  * manda il rapporto**, in sottofondo ([Dispatchers.IO]), mai sul filo principale. Il testo passa dal
  * [FluidPrivacyScrubber]: si scrive **una riga per evento**, e quello che il filtro non può riconoscere (un nome, un nome
@@ -137,8 +156,25 @@ object FluidReportSections {
    * @param text chi dà il testo, chiamata solo all'invio.
    */
   fun add(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String) {
-    require(FluidLab.isValidKey(key)) { "Nome di sezione non valido: «$key» (a-z, 0-9, -, _, ., da 1 a 48)" }
-    synchronized(lock) { registry[key] = FluidReportSection(key, title, titleItalian, text) }
+    register(FluidReportSection(key, title, titleItalian, text))
+  }
+
+  /**
+   * F8.98 · Come [add], col nome nelle risorse dell'app: `values/` è l'inglese, `values-…` le altre lingue. Si legge ogni
+   * volta che si mostra, quindi segue anche un cambio di lingua. «Segnala un problema» lo fa da sé; chi usa
+   * [FluidReportSections] per conto suo lo legge con [FluidReportSection.title] e un `Context` ([collect], che non ne ha,
+   * dà la chiave come nome).
+   *
+   * @param titleRes l'id della stringa del nome (non 0).
+   */
+  fun add(key: String, @StringRes titleRes: Int, text: suspend () -> String) {
+    require(titleRes != 0) { "La sezione «$key» ha bisogno dell'id del nome" }
+    register(FluidReportSection(key, key, null, text, titleRes))
+  }
+
+  private fun register(section: FluidReportSection) {
+    require(FluidLab.isValidKey(section.key)) { "Nome di sezione non valido: «${section.key}» (a-z, 0-9, -, _, ., da 1 a 48)" }
+    synchronized(lock) { registry[section.key] = section }
   }
 
   /** Toglie la sezione [key], se c'è. */

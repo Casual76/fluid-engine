@@ -124,6 +124,8 @@ UI_FLUID_FILES = {
         "FluidDateTimeMath",
         # le pagine dentro un foglio (F8.10)
         "FluidSheetPages", "FluidSheetPageBar", "FluidSheetPagesTags",
+        # F8.99: il visore di storie (una voce dell'host, la pagina intera senza la sua pagina)
+        "FluidStories",
     ],
     # F8.11: la prima volta (benvenuto e novità, permessi, sfondi vivi, primo fotogramma pronto)
     "prima-volta": ["FluidWelcome", "FluidPermission", "FluidLiveBackground", "FluidFirstFrame", "FluidFirstUseLabels"],
@@ -160,7 +162,8 @@ UI_FLUID_FILES = {
         "FluidNotifyPages",
     ],
     # forma e tipo stanno col tema; le misure di tasti, barre e icone (FluidMetrics, 4.0) pure, e le forme concentriche (F3.5)
-    "tema": ["FluidShape", "FluidConcentricShape", "FluidType", "FluidMetrics"],
+    # F8.99: il testo «manifesto» (FY-12) sta col tipo
+    "tema": ["FluidShape", "FluidConcentricShape", "FluidType", "FluidMetrics", "FluidManifestoText"],
     # l'icona che prende taglia e inchiostro dal posto in cui sta (4.0); il set e' la cartella ui/fluid/icons
     "icone": [
         "FluidIcon",

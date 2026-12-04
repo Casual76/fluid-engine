@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="f8p98f_title">Sorun bildir</string>
+  <string name="f8p98f_rowSubtitle">Bir ekran görüntüsü ve iki satır, doğrudan geliştiriciye</string>
+  <string name="f8p98f_close">Kapat</string>
+  <string name="f8p98f_whatsWrong">Sorun ne?</string>
+  <string name="f8p98f_whatsWrongPlaceholder">Ne yapıyordun, ne bekliyordun, ne oldu</string>
+  <string name="f8p98f_noDescription">(açıklama yok)</string>
+  <string name="f8p98f_untitled">Bildirim</string>
+  <string name="f8p98f_screenshot">Ekran görüntüsü</string>
+  <string name="f8p98f_capturePage">Yakala</string>
+  <string name="f8p98f_pickPhoto">Fotoğraflardan</string>
+  <string name="f8p98f_markAgain">İşaretle</string>
+  <string name="f8p98f_removeScreenshot">Kaldır</string>
+  <string name="f8p98f_screenshotDescription">Bildirimin ekran görüntüsü</string>
+  <string name="f8p98f_screenshotWarning">Ekran görüntüsünde kişisel veriler görünebilir: göndermeden önce üstlerini kapat.</string>
+  <string name="f8p98f_captureHint">Sorunlu sayfaya git, sonra buraya dokun</string>
+  <string name="f8p98f_captureAction">Yakala</string>
+  <string name="f8p98f_captureCancel">İptal</string>
+  <string name="f8p98f_markTitle">Sorunu işaretle</string>
+  <string name="f8p98f_sends">Gönderilecekler</string>
+  <string name="f8p98f_sendsScreenshot">Görüntü dosyası</string>
+  <string name="f8p98f_sendsDevice">Uygulama ve telefon</string>
+  <plurals name="f8p98f_sendsExperiments">
+    <item quantity="one">%1$d deneme özelliği açık</item>
+    <item quantity="other">%1$d deneme özelliği açık</item>
+  </plurals>
+  <plurals name="f8p98f_sendsCrashes">
+    <item quantity="one">Son çökme</item>
+    <item quantity="other">Son %1$d çökme</item>
+  </plurals>
+  <plurals name="f8p98f_sendsLog">
+    <item quantity="one">%1$d olay, kişisel veri olmadan</item>
+    <item quantity="other">%1$d olay, kişisel veri olmadan</item>
+  </plurals>
+  <string name="f8p98f_showWhatSends">Gönderilecek her şeyi göster</string>
+  <string name="f8p98f_hideWhatSends">Gizle</string>
+  <string name="f8p98f_credit">Teşekkür için adın</string>
+  <string name="f8p98f_creditPlaceholder">İsteğe bağlı: bir ad veya GitHub adı</string>
+  <string name="f8p98f_sendFile">Dosya gönder</string>
+  <string name="f8p98f_sendFileDetail">Her şeyi içeren bir ZIP dosyası</string>
+  <string name="f8p98f_openIssue">GitHub\'da bildir</string>
+  <string name="f8p98f_openIssueDetail">Herkese açık, kullanıcı adınla</string>
+  <string name="f8p98f_issueFootnote">GitHub\'da bildirim herkese açıktır. Sayfa hazır açılır: onu sen gönderirsin.</string>
+  <string name="f8p98f_issueScreenshotSaved">Ekran görüntüsü İndirilenler\'de (%1$s).</string>
+  <string name="f8p98f_preparing">Dosya hazırlanıyor…</string>
+  <string name="f8p98f_failed">Dosya hazırlanamadı</string>
+  <string name="f8p98f_thanks">Bildirim için teşekkürler!</string>
+  <string name="f8p98f_where">Nerede</string>
+  <string name="f8p98f_experiments">Deneme özellikleri</string>
+  <string name="f8p98f_crashes">Son çökmeler</string>
+  <string name="f8p98f_log">Son olaylar</string>
+  <plurals name="f8p98f_logSummary">
+    <item quantity="one">Son olaylar (%1$d)</item>
+    <item quantity="other">Son olaylar (%1$d)</item>
+  </plurals>
+  <string name="f8p98f_issueScreenshotHint">Aşağıya ekle: İndirilenler klasöründe (`%1$s`).</string>
+  <string name="f8p98f_issueCredit">%1$s, %2$s uygulamasından bildirdi. Teşekkürler!</string>
+  <string name="f8p98f_issueCreditAnonymous">%1$s uygulamasından bildirildi. Teşekkürler!</string>
+  <string name="f8p98f_fileTitle">Sorun bildirimi</string>
+  <string name="f8p98f_fileCredit">Bildiren: %1$s</string>
+  <string name="f8p98f_rowApp">Uygulama</string>
+  <string name="f8p98f_rowEngine">Motor</string>
+  <string name="f8p98f_rowDevice">Cihaz</string>
+  <string name="f8p98f_rowAndroid">Android sürümü</string>
+  <string name="f8p98f_rowLanguage">Dil</string>
+  <string name="f8p98f_rowScreen">Ekran</string>
+  <string name="f8p98f_rowAppearance">Görünüm</string>
+  <string name="f8p98f_whatsapp">WhatsApp ile</string>
+  <string name="f8p98f_readmeContents">Dosyanın içindekiler</string>
+  <string name="f8p98f_readmeJson">- %1$s: aynı veriler, programlar için</string>
+  <string name="f8p98f_readmeScreenshot">- %1$s: işaretlenmiş görüntü</string>
+  <plurals name="f8p98f_readmeLog">
+    <item quantity="one">- %1$s: uygulamanın %2$d olayı</item>
+    <item quantity="other">- %1$s: uygulamanın %2$d olayı</item>
+  </plurals>
+  <string name="f8p98f_readmePrivacy">Kişisel veriler telefonda silindi.</string>
+  <string name="f8p98f_appSectionDetail">Metin gönderirken alınır, kişisel veri olmadan</string>
+  <string name="f8p98f_appSectionPending">(Metin gönderirken alınır: en çok %1$d karakter.)</string>
+  <string name="f8p98f_appSectionEmpty">(Uygulama metin vermedi.)</string>
+  <string name="f8p98f_appSectionTimedOut">(Alınamadı: %1$d sn içinde yanıt yok.)</string>
+  <string name="f8p98f_appSectionFailed">(Alınamadı: hata %1$s.)</string>
+  <string name="f8p98f_appSectionCut">… kısaltıldı: %1$d karakter, burada %2$d …</string>
+  <string name="f8p98f_appSectionEndOnly">(Burada yalnızca son kısım var.)</string>
+  <string name="f8p98f_appSectionNotInIssue">(Metin GitHub adresine sığmıyor.)</string>
+  <string name="f8p98f_readmeAppSection">- %1$s: %2$s</string>
+  <string name="f8p98f_appearanceLight">açık · yazı %%%1$d</string>
+  <string name="f8p98f_appearanceDark">koyu · yazı %%%1$d</string>
+  <string name="f8p98f_section_title">Soloist günlüğü</string>
+  <string name="f8p98f_share_close">Kapat</string>
+  <string name="f8p98f_share_saveToFiles">Dosyalara kaydet</string>
+  <string name="f8p98f_share_moreApps">Diğer uygulamalar…</string>
+  <string name="f8p98f_share_copy">Kopyala</string>
+  <string name="f8p98f_share_file">Dosya</string>
+</resources>

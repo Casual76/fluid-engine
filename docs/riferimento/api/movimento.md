@@ -132,6 +132,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun tabEnterAlpha(entering: Boolean): FiniteAnimationSpec<Float>` — L'alfa di una scheda della barra: sale fra [TabEnterStartFraction] e [TabEnterEndFraction] se entra, lineare se esce.
   - `fun tabEnterBlur(entering: Boolean, blurPx: Float): FiniteAnimationSpec<Float>` — La sfocatura di una scheda che entra: [blurPx] fino a [TabEnterStartFraction], zero a [TabEnterEndFraction].
   - `val SheetSettle: SpringSpec<Float>` — Il foglio trascinato che torna al suo posto: (0,9, rigidezza 500) dalla velocita' del dito, mezzo pixel.
+  - `fun storyTravel(): SpringSpec<Float>` — F8.99 · Il passo da una storia all'altra: le due storie scorrono accanto, opache, su una molla critica di 0,38 s (la risposta di [standard], senza il suo assestamento: una storia a tutto schermo che rimbalza si legge come la pagina che rimbalza). Tocchi veloci uno dopo l'altro ripartono da dove sono, con la velocità che hanno.
+  - `const val StoryFadeMillis: Int` — F8.99 · Col movimento ridotto le storie non scorrono: la nuova prende il posto della vecchia con una dissolvenza breve, 150 ms (come l'uscita del passo fra due schede). Anche le barre che si nascondono sotto il dito tenuto fermo.
   - `const val PopoverFadeInMillis: Int` — L'opacita' del pop-up in entrata: arriva ben prima della geometria, cosi' il contenuto e' gia' leggibile.
   - `const val PopoverFadeOutMillis: Int` — In uscita dura di piu' che in entrata: l'occhio segue il pannello che torna nella riga, e uno scrim orfano non resta.
   - `const val PopoverWindowFadeOutMillis: Int` — La dissolvenza di chiusura della finestra di Fluid-physics: la sagoma deve atterrare sulla riga prima che finisca.

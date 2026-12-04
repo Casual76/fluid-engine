@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.foundation.lab
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.Build
+import androidx.annotation.StringRes
 import dev.antigravity.fluidengine.foundation.EngineConfig
 import dev.antigravity.fluidengine.foundation.EngineFlag
 import dev.antigravity.fluidengine.foundation.FluidLanguage
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.map
 
 /**
  * Una funzione sperimentale: una cosa nuova dell'app che l'utente può provare prima che sia finita (F8.24).
+ * Le parole si danno scritte (`title`, `summary`) o, per un'app in più lingue, come risorse:
+ * `FluidExperiment(key, titleRes = R.string.…, summaryRes = R.string.…)` (F8.98).
  *
  * @param key il nome stabile della funzione, quello che resta nella memoria: lettere minuscole, cifre, `-`, `_` e `.`, da
  *   1 a 48 caratteri. Cambiarlo spegne la funzione a chi l'aveva accesa.
@@ -59,6 +62,31 @@ import kotlinx.coroutines.flow.map
  * @param confirmBeforeEnabling vero: accenderla chiede prima una conferma (con [warning], se c'è). Spegnerla non chiede mai.
  * @param hiddenUntilRemote vero: la funzione esce nascosta, e la mostra il manifest (`"experiment.<key>.hidden": false`).
  *   Senza rete resta nascosta, come il giorno in cui è uscita.
+ *
+ * F8.98 · **Un'app in più lingue** (FY-05) dà le parole come risorse Android, col costruttore che prende [titleRes] e
+ * [summaryRes]: le sceglie Android nella lingua dell'app, coi ripieghi di sempre (una lingua senza traduzione legge
+ * `values/`). Si risolvono quando si mostrano, con [title], [summary], [warning] e [group] che prendono un `Context`,
+ * perciò seguono un cambio di lingua anche se il Laboratorio vive quanto il processo. Una risorsa vince sulla stringa.
+ * Per riconoscere una funzione (memoria, flag remoti, rapporti) conta sempre e solo [key].
+ *
+ * @param titleRes la risorsa del nome; 0: [title].
+ * @param summaryRes la risorsa del riassunto; 0: [summary].
+ * @param warningRes la risorsa dell'avviso; 0: [warning].
+ * @param groupRes la risorsa del titolo del gruppo; 0: [group].
+ *
+ * F8.99 · **Una funzione con una pagina sua** (FY-30 di Fluidify: Soloist ha account, build, registro, qualità). La
+ * funzione dice di avere impostazioni ([hasSettings]); quando è accesa, la sua riga nella sezione «Funzioni sperimentali»
+ * mostra sotto il riassunto un collegamento («Impostazioni di Soloist ›»), dentro la stessa riga, e per TalkBack è
+ * un'azione della riga. **Dove porta lo dice la sezione**, non la funzione: `fluidExperimentsSection(lab, onOpenSettings =
+ * { experiment -> … })`. La funzione vive quanto il processo e non conosce le pagine dell'app; la sezione sta dove l'app
+ * naviga. Una funzione dichiarata prima non ha impostazioni e la sua riga resta com'era.
+ *
+ * @param settingsLabel il nome del collegamento, se non va bene quello di serie del Laboratorio («Impostazioni di
+ *   Soloist», «Soloist settings»). Darlo vale [hasSettings].
+ * @param settingsLabelItalian il nome del collegamento in italiano.
+ * @param settingsLabelRes la risorsa del nome del collegamento, per un'app in più lingue (vince sulle stringhe).
+ * @param hasSettings la funzione ha una pagina di impostazioni sua: di serie vero se c'è un nome ([settingsLabel] o
+ *   [settingsLabelRes]); `hasSettings = true` da solo usa il nome di serie.
  */
 class FluidExperiment(
   val key: String,
@@ -75,7 +103,68 @@ class FluidExperiment(
   val requirements: List<FluidExperimentRequirement> = emptyList(),
   val confirmBeforeEnabling: Boolean = false,
   val hiddenUntilRemote: Boolean = false,
+  @param:StringRes val titleRes: Int = 0,
+  @param:StringRes val summaryRes: Int = 0,
+  @param:StringRes val warningRes: Int = 0,
+  @param:StringRes val groupRes: Int = 0,
+  val settingsLabel: String? = null,
+  val settingsLabelItalian: String? = null,
+  @param:StringRes val settingsLabelRes: Int = 0,
+  val hasSettings: Boolean = settingsLabel != null || settingsLabelRes != 0,
 ) {
+  /**
+   * F8.98 · Una funzione con le parole **solo nelle risorse dell'app**, senza ripeterle nel codice. L'inglese (o la lingua
+   * di serie dell'app) sta in `values/`, le altre lingue in `values-it`, `values-de`, …
+   *
+   * Le parole si leggono con un `Context` ([title], [summary], [warning]): lo fanno la sezione, la pagina del Laboratorio e
+   * «Segnala un problema». Le proprietà di testo di una funzione così non hanno parole da dare: [title] è la chiave,
+   * [summary] è vuoto e [warning] è nullo. Un'app che mostra l'avviso per conto suo lo legge con `warning(context)`.
+   *
+   * ```kotlin
+   * val Soloist = FluidExperiment(
+   *   key = "soloist",
+   *   titleRes = R.string.soloist_title,
+   *   summaryRes = R.string.soloist_summary,
+   *   warningRes = R.string.soloist_warning,
+   *   requirements = listOf(FluidExperimentRequirement.arm64(R.string.soloist_needs_arm64)),
+   *   confirmBeforeEnabling = true,
+   * )
+   * ```
+   */
+  constructor(
+    key: String,
+    @StringRes titleRes: Int,
+    @StringRes summaryRes: Int,
+    @StringRes warningRes: Int = 0,
+    @StringRes groupRes: Int = 0,
+    defaultEnabled: Boolean = false,
+    applies: FluidExperimentApplies = FluidExperimentApplies.Immediately,
+    expires: LocalDate? = null,
+    requirements: List<FluidExperimentRequirement> = emptyList(),
+    confirmBeforeEnabling: Boolean = false,
+    hiddenUntilRemote: Boolean = false,
+    @StringRes settingsLabelRes: Int = 0,
+    hasSettings: Boolean = settingsLabelRes != 0,
+  ) : this(
+    key = key,
+    title = key,
+    summary = "",
+    defaultEnabled = defaultEnabled,
+    applies = applies,
+    expires = expires,
+    requirements = requirements,
+    confirmBeforeEnabling = confirmBeforeEnabling,
+    hiddenUntilRemote = hiddenUntilRemote,
+    titleRes = titleRes,
+    summaryRes = summaryRes,
+    warningRes = warningRes,
+    groupRes = groupRes,
+    settingsLabelRes = settingsLabelRes,
+    hasSettings = hasSettings,
+  ) {
+    require(titleRes != 0 && summaryRes != 0) { "La funzione «$key» ha bisogno delle risorse di titolo e riassunto" }
+  }
+
   init {
     require(FluidLab.isValidKey(key)) { "Nome di funzione non valido: «$key» (a-z, 0-9, -, _, ., da 1 a 48)" }
   }
@@ -91,6 +180,43 @@ class FluidExperiment(
 
   /** F8.92 · L'avviso nella lingua [language], o nulla senza avviso. */
   fun warning(language: FluidLanguage): String? = if (language == FluidLanguage.Italian) warningItalian ?: warning else warning
+
+  /**
+   * F8.98 · Il nome da mostrare: la risorsa [titleRes] nella lingua di [context] se c'è, altrimenti le stringhe nella
+   * lingua [language] (di serie quella delle risorse di [context]). Lo stesso per [summary] e [warning].
+   */
+  fun title(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String =
+    if (titleRes != 0) context.getString(titleRes) else title(language)
+
+  /** F8.98 · Il riassunto da mostrare ([summaryRes], altrimenti le stringhe). */
+  fun summary(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String =
+    if (summaryRes != 0) context.getString(summaryRes) else summary(language)
+
+  /** F8.98 · L'avviso da mostrare ([warningRes], altrimenti le stringhe), o nulla senza avviso. */
+  fun warning(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String? =
+    if (warningRes != 0) context.getString(warningRes) else warning(language)
+
+  /** F8.98 · Il titolo del gruppo da mostrare ([groupRes], altrimenti [group]), o nulla senza gruppo. */
+  fun group(context: Context): String? = if (groupRes != 0) context.getString(groupRes) else group
+
+  /**
+   * F8.99 (FY-30) · Il nome del collegamento alla pagina delle impostazioni della funzione nella lingua [language]:
+   * [settingsLabelItalian] per l'italiano se c'è, altrimenti [settingsLabel]. Nullo anche quando la funzione ha le
+   * impostazioni ([hasSettings]) ma non dà un nome suo: allora la riga usa quello di serie del Laboratorio
+   * («Impostazioni di Soloist», «Soloist settings»).
+   */
+  fun settingsLabel(language: FluidLanguage): String? = when {
+    !hasSettings -> null
+    language == FluidLanguage.Italian -> settingsLabelItalian ?: settingsLabel
+    else -> settingsLabel
+  }
+
+  /** F8.99 (FY-30) · Il nome del collegamento da mostrare: [settingsLabelRes] se c'è, altrimenti le stringhe; vedi sopra. */
+  fun settingsLabel(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String? = when {
+    !hasSettings -> null
+    settingsLabelRes != 0 -> context.getString(settingsLabelRes)
+    else -> settingsLabel(language)
+  }
 
   /**
    * F8.92 · Il flag remoto che **spegne** la funzione (kill switch per funzione): `experiment.<key>.off` nei `flags` del
@@ -129,23 +255,45 @@ enum class FluidExperimentApplies {
  * F8.92 · Un requisito di una [FluidExperiment]: una cosa che il telefono o l'app deve avere perché la funzione possa
  * girare. Il controllo si fa quando il Laboratorio nasce, a ogni cambio e a [FluidLab.refreshRequirements]: dev'essere
  * veloce e senza disco (una proprietà del telefono, un valore già in memoria). Un controllo che lancia vale «manca».
+ * Si crea col motivo scritto, `FluidExperimentRequirement(key, "Needs an account") { … }`, o col motivo nelle risorse,
+ * `FluidExperimentRequirement(key, R.string.needs_account) { … }` (F8.98).
  *
  * @param key un nome breve per i rapporti («arm64», «account»).
  * @param reason cosa manca, nelle parole dell'utente e **di serie in inglese** («Only on 64-bit ARM phones»): la riga lo dice
  *   sotto il riassunto quando manca.
  * @param reasonItalian la stessa frase in italiano.
+ *
+ * F8.98 · Un'app in più lingue dà il motivo come risorsa ([reasonRes], il costruttore con un numero al posto della
+ * frase): si legge con [reason] che prende un `Context`, e allora [reason] e [reasonItalian] sono vuoti.
+ *
+ * @param reasonRes la risorsa del motivo; 0: le stringhe.
  */
-class FluidExperimentRequirement(
+class FluidExperimentRequirement private constructor(
   val key: String,
   val reason: String,
-  val reasonItalian: String? = null,
+  val reasonItalian: String?,
+  @param:StringRes val reasonRes: Int,
   private val check: () -> Boolean,
 ) {
+  /** Il motivo scritto nel codice, in inglese e, se si vuole, in italiano. */
+  constructor(key: String, reason: String, reasonItalian: String? = null, check: () -> Boolean) :
+    this(key, reason, reasonItalian, 0, check)
+
+  /** F8.98 · Il motivo nelle risorse dell'app: Android sceglie la lingua. */
+  constructor(key: String, @StringRes reasonRes: Int, check: () -> Boolean) : this(key, "", null, reasonRes, check)
+
   /** Vero se il requisito c'è adesso. */
   fun isMet(): Boolean = runCatching(check).getOrDefault(false)
 
   /** [reason] nella lingua [language]. */
   fun reason(language: FluidLanguage): String = if (language == FluidLanguage.Italian) reasonItalian ?: reason else reason
+
+  /**
+   * F8.98 · Il motivo da mostrare: la risorsa [reasonRes] nella lingua di [context] se c'è, altrimenti le stringhe nella
+   * lingua [language].
+   */
+  fun reason(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String =
+    if (reasonRes != 0) context.getString(reasonRes) else reason(language)
 
   override fun toString(): String = "FluidExperimentRequirement($key)"
 
@@ -159,6 +307,13 @@ class FluidExperimentRequirement(
       reason = "Only on 64-bit ARM phones",
       reasonItalian = "Solo sui telefoni ARM a 64 bit",
     ) { "arm64-v8a" in supportedAbis() }
+
+    /**
+     * F8.98 · [Arm64] col motivo nelle risorse dell'app, per un'app in più lingue (di serie la frase c'è solo in inglese e
+     * italiano): `FluidExperimentRequirement.arm64(R.string.soloist_needs_arm64)`.
+     */
+    fun arm64(@StringRes reasonRes: Int, supportedAbis: () -> List<String> = ::phoneAbis): FluidExperimentRequirement =
+      FluidExperimentRequirement("arm64", reasonRes) { "arm64-v8a" in supportedAbis() }
 
     private fun phoneAbis(): List<String> = Build.SUPPORTED_ABIS?.toList().orEmpty()
   }

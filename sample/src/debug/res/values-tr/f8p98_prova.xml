@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="f8p98_soloist_title">Soloist oynatıcı</string>
+  <string name="f8p98_soloist_summary">Spotify\'ı, Spotify\'ın kendi oynatıcısı Soloist ile çalar.</string>
+  <string name="f8p98_soloist_warning">Her telefonda çalışmayabilir ve Spotify hesabınızı kullanır.</string>
+  <string name="f8p98_needs_arm64">Yalnızca 64 bit ARM telefonlarda</string>
+  <string name="f8p98_group">Dinleme</string>
+  <string name="f8p98_section_title">Deneysel özellikler</string>
+  <string name="f8p98_section_footnote">Henüz tamamlanmamış özellikler: istediğiniz zaman kapatabilirsiniz.</string>
+  <string name="f8p98_experimental">Deneysel</string>
+  <string name="f8p98_turned_off">Geliştirici tarafından şimdilik kapatıldı</string>
+  <string name="f8p98_unavailable">Bu telefonda kullanılamıyor</string>
+  <string name="f8p98_next_launch">Sonraki açılışta</string>
+  <string name="f8p98_confirm_title">“%1$s” açılsın mı?</string>
+  <string name="f8p98_confirm_default">Deneysel bir özellik: değişebilir.</string>
+  <string name="f8p98_turn_on">Aç</string>
+  <string name="f8p98_cancel">İptal</string>
+  <string name="f8p98_row_title">Laboratuvar</string>
+  <string name="f8p98_row_none">Yeni özellikleri deneyin</string>
+  <plurals name="f8p98_row_some">
+    <item quantity="one">%d özellik açık</item>
+    <item quantity="other">%d özellik açık</item>
+  </plurals>
+</resources>

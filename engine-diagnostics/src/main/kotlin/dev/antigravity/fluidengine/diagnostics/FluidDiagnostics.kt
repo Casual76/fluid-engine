@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
+import androidx.annotation.StringRes
 import dev.antigravity.fluidengine.foundation.EngineBuild
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import java.io.File
@@ -403,6 +404,14 @@ class FluidDiagnostics internal constructor(
      */
     fun addSection(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String) {
       FluidReportSections.add(key, title, titleItalian, text)
+    }
+
+    /**
+     * F8.98 · Come [addSection], col nome nelle risorse dell'app, in tutte le sue lingue:
+     * `FluidDiagnostics.addSection("soloist", titleRes = R.string.soloist_log) { soloist.dump() }`.
+     */
+    fun addSection(key: String, @StringRes titleRes: Int, text: suspend () -> String) {
+      FluidReportSections.add(key, titleRes, text)
     }
 
     /** F8.94 · Toglie la sezione [key] di [addSection] (per esempio quando la funzione si spegne). */

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="f8p98_soloist_title">Soloist-Player</string>
+  <string name="f8p98_soloist_summary">Spielt Spotify mit Soloist, dem eigenen Player von Spotify.</string>
+  <string name="f8p98_soloist_warning">Funktioniert vielleicht nicht auf jedem Handy und nutzt dein Spotify-Konto.</string>
+  <string name="f8p98_needs_arm64">Nur auf 64-Bit-ARM-Handys</string>
+  <string name="f8p98_group">Wiedergabe</string>
+  <string name="f8p98_section_title">Experimentelle Funktionen</string>
+  <string name="f8p98_section_footnote">Noch nicht fertige Funktionen: Du kannst sie jederzeit ausschalten.</string>
+  <string name="f8p98_experimental">Experimentell</string>
+  <string name="f8p98_turned_off">Vom Entwickler vorerst ausgeschaltet</string>
+  <string name="f8p98_unavailable">Auf diesem Handy nicht verfügbar</string>
+  <string name="f8p98_next_launch">Beim nächsten Start</string>
+  <string name="f8p98_confirm_title">„%1$s“ einschalten?</string>
+  <string name="f8p98_confirm_default">Eine experimentelle Funktion: Sie kann sich ändern.</string>
+  <string name="f8p98_turn_on">Einschalten</string>
+  <string name="f8p98_cancel">Abbrechen</string>
+  <string name="f8p98_row_title">Labor</string>
+  <string name="f8p98_row_none">Neue Funktionen testen</string>
+  <plurals name="f8p98_row_some">
+    <item quantity="one">%d Funktion an</item>
+    <item quantity="other">%d Funktionen an</item>
+  </plurals>
+</resources>

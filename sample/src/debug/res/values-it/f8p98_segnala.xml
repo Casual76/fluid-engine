@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="f8p98f_title">Segnala un problema</string>
+  <string name="f8p98f_rowSubtitle">Uno screenshot e due righe: arrivano allo sviluppatore</string>
+  <string name="f8p98f_close">Chiudi</string>
+  <string name="f8p98f_whatsWrong">Cosa non va?</string>
+  <string name="f8p98f_whatsWrongPlaceholder">Cosa stavi facendo, cosa ti aspettavi, cosa è successo</string>
+  <string name="f8p98f_noDescription">(nessuna descrizione)</string>
+  <string name="f8p98f_untitled">Segnalazione</string>
+  <string name="f8p98f_screenshot">Screenshot</string>
+  <string name="f8p98f_capturePage">Cattura</string>
+  <string name="f8p98f_pickPhoto">Dalle foto</string>
+  <string name="f8p98f_markAgain">Segna</string>
+  <string name="f8p98f_removeScreenshot">Togli</string>
+  <string name="f8p98f_screenshotDescription">Lo screenshot della segnalazione</string>
+  <string name="f8p98f_screenshotWarning">Lo screenshot può mostrare dati tuoi: coprili col pennarello prima di mandarlo.</string>
+  <string name="f8p98f_captureHint">Vai alla pagina col problema, poi tocca qui</string>
+  <string name="f8p98f_captureAction">Cattura</string>
+  <string name="f8p98f_captureCancel">Annulla</string>
+  <string name="f8p98f_markTitle">Segna il problema</string>
+  <string name="f8p98f_sends">Cosa parte</string>
+  <string name="f8p98f_sendsScreenshot">Lo screenshot</string>
+  <string name="f8p98f_sendsDevice">L\'app e il telefono</string>
+  <plurals name="f8p98f_sendsExperiments">
+    <item quantity="one">%1$d funzione in prova accesa</item>
+    <item quantity="other">%1$d funzioni in prova accese</item>
+  </plurals>
+  <plurals name="f8p98f_sendsCrashes">
+    <item quantity="one">L\'ultimo arresto dell\'app</item>
+    <item quantity="other">Gli ultimi %1$d arresti dell\'app</item>
+  </plurals>
+  <plurals name="f8p98f_sendsLog">
+    <item quantity="one">%1$d evento, senza dati personali</item>
+    <item quantity="other">%1$d eventi, senza dati personali</item>
+  </plurals>
+  <string name="f8p98f_showWhatSends">Mostra tutto quello che parte</string>
+  <string name="f8p98f_hideWhatSends">Nascondi</string>
+  <string name="f8p98f_credit">Il tuo nome per i ringraziamenti</string>
+  <string name="f8p98f_creditPlaceholder">Facoltativo: un nome o @utente di GitHub</string>
+  <string name="f8p98f_sendFile">Manda un file</string>
+  <string name="f8p98f_sendFileDetail">Un file ZIP con tutto</string>
+  <string name="f8p98f_openIssue">Apri una issue su GitHub</string>
+  <string name="f8p98f_openIssueDetail">Pubblica, col tuo nome utente</string>
+  <string name="f8p98f_issueFootnote">Su GitHub la segnalazione è pubblica. Si apre la pagina già scritta: la mandi tu.</string>
+  <string name="f8p98f_issueScreenshotSaved">Lo screenshot è in Download (%1$s).</string>
+  <string name="f8p98f_preparing">Preparo il file…</string>
+  <string name="f8p98f_failed">Non sono riuscito a preparare il file</string>
+  <string name="f8p98f_thanks">Grazie della segnalazione!</string>
+  <string name="f8p98f_where">Dove</string>
+  <string name="f8p98f_experiments">Funzioni in prova accese</string>
+  <string name="f8p98f_crashes">Ultimi arresti</string>
+  <string name="f8p98f_log">Ultimi eventi</string>
+  <plurals name="f8p98f_logSummary">
+    <item quantity="one">Ultimi eventi (%1$d)</item>
+    <item quantity="other">Ultimi eventi (%1$d)</item>
+  </plurals>
+  <string name="f8p98f_issueScreenshotHint">Allegalo qui sotto: è nella cartella Download (`%1$s`).</string>
+  <string name="f8p98f_issueCredit">Segnalato da %1$s con %2$s. Grazie!</string>
+  <string name="f8p98f_issueCreditAnonymous">Segnalato con %1$s. Grazie!</string>
+  <string name="f8p98f_fileTitle">Segnalazione</string>
+  <string name="f8p98f_fileCredit">Segnalato da %1$s</string>
+  <string name="f8p98f_rowApp">App</string>
+  <string name="f8p98f_rowEngine">Fluid Engine</string>
+  <string name="f8p98f_rowDevice">Telefono</string>
+  <string name="f8p98f_rowAndroid">Android</string>
+  <string name="f8p98f_rowLanguage">Lingua</string>
+  <string name="f8p98f_rowScreen">Schermo</string>
+  <string name="f8p98f_rowAppearance">Aspetto</string>
+  <string name="f8p98f_whatsapp">WhatsApp</string>
+  <string name="f8p98f_readmeContents">In questo file</string>
+  <string name="f8p98f_readmeJson">- %1$s: gli stessi dati, per i programmi</string>
+  <string name="f8p98f_readmeScreenshot">- %1$s: lo screenshot segnato</string>
+  <plurals name="f8p98f_readmeLog">
+    <item quantity="one">- %1$s: %2$d evento dell\'app</item>
+    <item quantity="other">- %1$s: %2$d eventi dell\'app</item>
+  </plurals>
+  <string name="f8p98f_readmePrivacy">I dati personali sono stati tolti sul telefono.</string>
+  <string name="f8p98f_appSectionDetail">Il testo si prende quando mandi, senza dati personali</string>
+  <string name="f8p98f_appSectionPending">(Il testo si prende quando mandi: al massimo %1$d caratteri.)</string>
+  <string name="f8p98f_appSectionEmpty">(L\'app non ha dato testo.)</string>
+  <string name="f8p98f_appSectionTimedOut">(Non raccolta: nessuna risposta in %1$d s.)</string>
+  <string name="f8p98f_appSectionFailed">(Non raccolta: errore %1$s.)</string>
+  <string name="f8p98f_appSectionCut">… tagliato: %1$d caratteri, qui %2$d …</string>
+  <string name="f8p98f_appSectionEndOnly">(Qui c\'è solo la fine.)</string>
+  <string name="f8p98f_appSectionNotInIssue">(Il testo non sta nell\'indirizzo di GitHub.)</string>
+  <string name="f8p98f_readmeAppSection">- %1$s: %2$s</string>
+  <string name="f8p98f_appearanceLight">chiaro · testo %1$d%%</string>
+  <string name="f8p98f_appearanceDark">scuro · testo %1$d%%</string>
+  <string name="f8p98f_section_title">Registro di Soloist</string>
+  <string name="f8p98f_share_close">Chiudi</string>
+  <string name="f8p98f_share_saveToFiles">Salva in File</string>
+  <string name="f8p98f_share_moreApps">Altre app…</string>
+  <string name="f8p98f_share_copy">Copia</string>
+  <string name="f8p98f_share_file">File</string>
+</resources>

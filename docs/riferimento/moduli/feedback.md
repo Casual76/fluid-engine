@@ -38,6 +38,8 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 | il testo o l'indirizzo della issue lontano dal foglio | `FluidFeedbackText.issueBody(draft, info)`, `FluidFeedbackText.issueUrl(draft, info, github)` |
 | lo ZIP lontano dal foglio | `FluidFeedbackFile.writeToFile(context, draft, info)`; i file senza scrivere niente: `FluidFeedbackFile.entries(draft, info, screenshot)` |
 | le parole in inglese | `FluidFeedbackLabels.english()` |
+| le parole del foglio in tutte le lingue dell'app (F8.98) | `fluidFeedbackLabels(FluidFeedbackLabelResources(title = R.string.…, …))`, da passare a `FluidFeedbackHost(labels = …)` **e** a `FluidFeedbackRow(labels = …)` (sotto, «In più lingue») |
+| il nome di una sezione dell'app in tutte le lingue (F8.98) | `FluidReportSections.add("soloist", titleRes = R.string.soloist_log) { … }`, o `FluidDiagnostics.addSection` con gli stessi parametri |
 | **non così**: un `registerScreenCaptureCallback` che chiede «qualcosa non va?» | è la cosa che Alessio non vuole: un'app che si rompe a ogni screenshot |
 
 ## Il giro
@@ -83,6 +85,108 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
    torna, F8.29b). La bozza chiusa resta per la prossima volta anche dopo. **La segnatura aperta no**: l'immagine che si
    segna sta solo in memoria, e torna il foglio con la bozza di prima. Le informazioni del telefono si raccolgono di
    nuovo all'apertura. Lo screenshot della bozza ripristinata non è un orfano: la pulizia di R3 lo lascia.
+
+## In più lingue (F8.98)
+
+(FY-06 di Fluidify: otto lingue.) La stessa strada delle funzioni sperimentali: l'app dà gli **id** delle sue stringhe e
+Android sceglie la lingua; chi usa una lingua che l'app non ha legge `values/`, l'inglese dell'app. Senza id, le parole
+restano quelle dell'engine (italiano su un telefono italiano, inglese in tutti gli altri), come prima.
+
+```kotlin
+// Le parole del foglio: si dà quello che serve
+val FeedbackWords = FluidFeedbackLabelResources(
+  title = R.string.feedback_title,                 // «Segnala un problema»
+  rowSubtitle = R.string.feedback_local_subtitle,
+  whatsWrong = R.string.feedback_whats_wrong,      // «Cosa non va?»
+  screenshot = R.string.feedback_screenshot,
+  screenshotWarning = R.string.feedback_screenshot_warning,
+  sends = R.string.feedback_sends,                 // «Cosa parte»
+  sendsExperiments = R.plurals.feedback_sends_experiments,
+  sendFile = R.string.feedback_prepare_zip,
+  // … le altre dell'elenco qui sotto
+)
+
+@Composable
+fun ProblemReportHost(lab: FluidLab, content: @Composable () -> Unit) {
+  val words = fluidFeedbackLabels(FeedbackWords)
+  // Il foglio Condividi che si apre dopo «Manda un file» ha parole sue
+  val share = FluidShareLabels.of(fluidLanguage()).copy(
+    close = stringResource(R.string.close),
+    copy = stringResource(R.string.share_copy),
+    copied = stringResource(R.string.share_copied),
+    saveToFiles = stringResource(R.string.share_save_to_files),
+    saved = stringResource(R.string.share_saved),
+    saveFailed = stringResource(R.string.share_save_failed),
+    saving = stringResource(R.string.share_saving),
+    moreApps = stringResource(R.string.share_more_apps),
+    file = stringResource(R.string.share_file),        // «File ZIP» sotto il nome
+    preparingFile = stringResource(R.string.share_preparing),
+    // e, se succede qualcosa: fileMissing, fileUnreadable, fileTooLarge, fileNoSpace
+  )
+  FluidFeedbackHost(rememberFluidFeedbackState(config, lab = lab), labels = words, shareLabels = share, content = content)
+}
+
+// La riga delle impostazioni vuole le stesse parole
+FluidFeedbackRow(labels = fluidFeedbackLabels(FeedbackWords))
+
+// La sezione dell'app, nell'Application
+FluidDiagnostics.addSection("soloist", titleRes = R.string.soloist_log) { soloistDiagnostics.dump() }
+```
+
+Fuori da una composizione: `FluidFeedbackLabels.fromResources(context, FeedbackWords)`, per esempio per
+`FluidFeedbackFile.writeToFile(context, draft, info, labels = …)`.
+
+**Le voci che si vedono sullo schermo** (da tradurre per prime): `title`, `rowSubtitle`, `whatsWrong`,
+`whatsWrongPlaceholder`, `screenshot`, `capturePage`, `pickPhoto`, `markAgain`, `removeScreenshot`,
+`screenshotDescription` (la dice TalkBack), `screenshotWarning`, `captureHint`, `captureAction`, `captureCancel`,
+`markTitle`, `sends`, `sendsScreenshot`, `sendsDevice`, `sendsExperiments`, `sendsCrashes`, `sendsLog`,
+`appSectionDetail`, `showWhatSends`, `hideWhatSends`, `credit`, `creditPlaceholder`, `sendFile`, `failed`, `whatsapp`, e
+con GitHub `openIssue` e `issueFootnote`.
+
+**Le voci del rapporto** (`LEGGIMI.txt` e la issue; le seconde si vedono anche in «Mostra tutto quello che parte»):
+`noDescription`, `untitled`, `fileTitle`, `where`, le righe `row…`, `appearanceLight`, `appearanceDark`, `experiments`,
+`crashes`, `log`, `logSummary`, `issueScreenshotHint`, `issueCredit`, `issueCreditAnonymous`, `fileCredit`,
+`readme…`, `appSection…`. Un'app può **non darle** se preferisce leggere i rapporti in inglese; allora anche l'anteprima
+nel foglio è in inglese.
+
+`close`, `sendFileDetail`, `openIssueDetail`, `preparing`, `thanks` e `issueScreenshotSaved` oggi il foglio non le mostra.
+
+**I pezzi variabili** (numerati, così ogni lingua li mette dove vuole):
+
+| voce | com'è la risorsa |
+|---|---|
+| `sendsExperiments`, `sendsCrashes`, `sendsLog`, `logSummary` | `<plurals>`, `%1$d` il numero |
+| `readmeLog` | `<plurals>` sulle righe, `%1$s` il file e `%2$d` le righe |
+| `issueScreenshotSaved`, `issueScreenshotHint`, `readmeJson`, `readmeScreenshot` | `%1$s` il nome del file |
+| `issueCredit` / `issueCreditAnonymous` | `%1$s` il nome e `%2$s` l'app / `%1$s` l'app |
+| `fileCredit` | `%1$s` il nome |
+| `appSectionPending`, `appSectionTimedOut` | `%1$d` i caratteri / i secondi |
+| `appSectionFailed` | `%1$s` il tipo di errore |
+| `appSectionCut` | `%1$d` i caratteri dati, `%2$d` quelli tenuti |
+| `readmeAppSection` | `%1$s` il file, `%2$s` il nome della sezione |
+| `appearanceLight`, `appearanceDark` | `%1$d` la misura del testo; il segno di percento si scrive `%%` («hell · Text %1$d %%», in turco «%%%1$d») |
+
+Cose da sapere:
+
+- **Una voce data vale in tutte le lingue**: va in `values/` e in ogni `values-…`, italiano compreso.
+- **`.copy(…)` funziona ancora** (`FluidFeedbackLabels.of(fluidLanguage()).copy(title = stringResource(…))`), ma solo con le
+  risorse la data di `LEGGIMI.txt` e le maiuscole del file seguono la lingua delle parole (`FluidFeedbackLabels.locale`).
+- **Le maiuscole in turco** («Gönderilecekler» → «GÖNDERİLECEKLER»): le testate scritte dall'app salgono con la lingua del
+  telefono (o scelta per l'app) nel foglio e, con le risorse, anche nel file; quelle di serie dell'engine come prima.
+- **La lingua cambiata a foglio aperto** rifà la raccolta: i nomi delle funzioni e delle sezioni passano alla lingua nuova,
+  la bozza resta.
+- **Nel file per i programmi** (`segnalazione.json`) la riga `appearance` resta nelle parole dell'engine; i nomi dei file
+  nello ZIP (`LEGGIMI.txt`, `registro.txt`, `Segnalazione-<app>-….zip`) non si traducono.
+- Il nome di una sezione data con `titleRes` si legge con un `Context`: «Segnala un problema» lo fa da sé;
+  `FluidReportSections.collect` chiamato dall'app, che non ne ha, mette la chiave al posto del nome.
+- **Il disegno sullo screenshot** (`engine-ink`) ha parole sue, oggi solo italiane e inglesi: di qui l'app può dargli solo il
+  titolo (`markTitle`).
+- Le parole comuni dell'engine (per esempio il tasto che svuota un campo) si danno come sempre con `LocalFluidLabels`.
+- **Le lunghezze.** Il foglio si adatta: se una parola non sta in «Cattura»/«Dalle foto» l'etichetta va sotto l'icona (o i
+  tasti si impilano), «Togli» va sotto «Segna», e nella capsula, quando `captureAction` scritto non ci sta, resta la sua
+  icona (TalkBack legge la parola) col `captureHint` per intero. Conviene comunque un `captureHint` corto. Col testo al
+  doppio una parola composta lunga nel nome di una riga (una sezione «Soloist-Protokoll») va a capo dentro la parola: le
+  righe non sillabano.
 
 ## Le sezioni dell'app (F8.94)
 
@@ -193,6 +297,11 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   `engine-feedback/src/test/.../F8p94FeedbackSectionsTest.kt` (lo ZIP, il JSON, la issue e il suo tetto, le parole),
   `sample/src/testDebug/.../novita/F8p94AppSectionUiTest.kt` (il foglio: l'interruttore, la chiamata solo all'invio,
   l'attesa, il foglio chiuso a metà; catture in `sample/build/f8-94-catture/`) e `LeggeraTest` (senza diagnostica).
+- F8.98, le lingue dell'app: `engine-feedback/src/test/.../F8p98FeedbackWordsTest.kt` (le parole dalle risorse, il nome
+  di una sezione con `titleRes`, la riga «Aspetto», le maiuscole), `engine-diagnostics/src/test/.../F8p98AddSectionResTest.kt`
+  e `sample/src/testDebug/.../novita/F8p98FeedbackLanguagesUiTest.kt` (il foglio intero in tedesco e turco, quello che sente
+  TalkBack, il file, la lingua che l'app non ha, il cambio di lingua a foglio aperto, il testo al doppio; catture
+  `segnala-*.png` in `sample/build/f8-98-catture/`).
 - Sul tablet (F8.24): la segnalazione con lo screenshot segnato e il foglio Condividi verso WhatsApp senza inviare.
 
 ## Senza diagnostica e senza disegno (F8.69, K-07.11)
@@ -227,8 +336,9 @@ l'installazione chiedendo il solo `engine-feedback`, e `engine-ink` non è più 
 
 `engine-feedback/src/main/kotlin/dev/antigravity/fluidengine/feedback/`: `FluidFeedback.kt` (la configurazione, la bozza,
 cosa si raccoglie, il testo e l'indirizzo della issue), `FluidFeedbackFile.kt` (lo ZIP, Download, la cattura con
-`PixelCopy`), `FluidFeedbackUi.kt` (lo stato, l'ospite, la capsula, il foglio, la riga), `FluidFeedbackLabels.kt`,
-`FluidFeedbackModules.kt` (cosa c'è in questo build). Le due cartelle scelte da `build.gradle` secondo i moduli presenti:
+`PixelCopy`), `FluidFeedbackUi.kt` (lo stato, l'ospite, la capsula, il foglio, la riga), `FluidFeedbackLabels.kt` (le
+parole) e `FluidFeedbackLabelResources.kt` (gli id delle parole dell'app), `FluidFeedbackModules.kt` (cosa c'è in questo
+build). Le due cartelle scelte da `build.gradle` secondo i moduli presenti:
 `src/diagnostics` o `src/noDiagnostics` (`FeedbackDiagnostics.kt`: la coda degli arresti, il registro) e `src/ink` o `src/noInk`
 (`FeedbackMarkup.kt`: la segnatura dello screenshot).
 

@@ -158,6 +158,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | un calendario nella pagina coi segni sotto i giorni, giorni sparsi o un intervallo, la striscia della settimana; la data o la durata in una riga che apre un popover; il pannello «Ripeti» e la regola di una ricorrenza | `componenti/date.md` |
 | i coriandoli di un successo; un'icona che rimbalza, dondola, gira, respira o pulsa, le tacche del Wi-Fi in fila, play che diventa pausa, la spunta che si disegna (gli effetti di SF Symbols) | `componenti/festa-e-simboli.md` |
 | pop-up, foglio, avviso, conferma, portale, pannello laterale (`FluidDrawer`), scelta di data e ora | `componenti/menu-modali.md` |
+| delle storie a tutto schermo sopra la tab bar (il Wrapped, le novità, il riepilogo del mese): barre, tocchi, il dito che ferma, trascinare giù per chiudere, TalkBack, «Tempo per agire»; un numero enorme o un titolo da storia che non esce dallo schermo; lo sfondo vivo coi colori di ogni storia | `componenti/storie.md` (F8.99) |
 | menu che si trasforma, azioni della barra, menu contestuale | `componenti/menu-liquidi.md` |
 | notifiche contestuali (la card che si tocca; azioni in linea, sostituzione per gruppo, esito) | `componenti/notifiche.md` |
 | pressione, gesto, molle, movimento ridotto | `componenti/movimento.md` |
@@ -173,8 +174,11 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | sezione aspetto, aggiornamento in-app, parole traducibili, licenze | `componenti/impostazioni.md` |
 | le funzioni sperimentali che l'utente accende nelle impostazioni (il Laboratorio, come «Feature Flags» di Safari) | `componenti/impostazioni.md`, «Il Laboratorio» |
 | una funzione sperimentale con avviso, requisiti (arm64), conferma, la sezione «Funzioni sperimentali» e lo spegnimento da remoto (F8.92, Soloist di Fluidify) | `componenti/impostazioni.md`, «Le funzioni sperimentali «native»» |
+| le funzioni sperimentali e le parole della loro sezione nelle lingue dell'app, da `strings.xml` (F8.98, le 8 lingue di Fluidify) | `componenti/impostazioni.md`, «Le funzioni sperimentali in più lingue» |
+| una funzione sperimentale con una pagina sua: «Impostazioni di Soloist ›» nella sua riga quando è accesa (F8.99, FY-30) | `componenti/impostazioni.md`, «Una funzione con una pagina sua» |
 | sapere quali crash, blocchi e scatti hanno i telefoni veri (col consenso), «Condividi con lo sviluppatore», quanto dura un passaggio in Perfetto (solo debug) | `moduli/diagnostics.md` (opt-in) |
 | «Segnala un problema» da «Informazioni»: lo screenshot segnato, un file per WhatsApp, una issue su GitHub | `moduli/feedback.md` (opt-in) |
+| «Segnala un problema» e le sue sezioni nelle lingue dell'app, da `strings.xml` (F8.98) | `moduli/feedback.md`, «In più lingue» |
 | suggerimenti al primo uso | `componenti/tutorial.md` |
 | il foglio «Benvenuto in…» e «Novità di…» una volta per versione, un permesso chiesto dal tasto che ne ha bisogno (anche le foto «solo alcune»), uno sfondo vivo per un onboarding o un traguardo, la finestra del colore giusto al primo fotogramma | `componenti/prima-volta.md` |
 | entrare con una passkey, salvare un codice nel gestore delle password, «Continua con Google» | `moduli/auth.md` (opt-in) |

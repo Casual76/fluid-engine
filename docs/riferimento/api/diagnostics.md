@@ -34,6 +34,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val PreferencesName: String` — Il file delle `SharedPreferences` della diagnostica.
     - `fun get(): FluidDiagnostics?` — La diagnostica installata in questo processo, o nulla.
     - `fun addSection(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String)` — F8.94 · Aggiunge a «Segnala un problema» una sezione di testo diagnostico dell'app ([FluidReportSections.add]):
+    - `fun addSection(key: String, @StringRes titleRes: Int, text: suspend () -> String)` — F8.98 · Come [addSection], col nome nelle risorse dell'app, in tutte le sue lingue: `FluidDiagnostics.addSection("soloist", titleRes = R.string.soloist_log) { soloist.dump() }`.
     - `fun removeSection(key: String)` — F8.94 · Toglie la sezione [key] di [addSection] (per esempio quando la funzione si spegne).
     - `fun install(application: Application, config: FluidDiagnosticsConfig): FluidDiagnostics` — Accende la diagnostica nel processo, una volta: il gestore dei crash, i fotogrammi delle attività e, cinque secondi dopo, la lettura delle chiusure di sistema e l'invio (solo col sì). Una seconda chiamata torna la prima.
 
@@ -164,8 +165,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-foundation/diagnostics/FluidReportSections.kt`
 
-- `class FluidReportSection internal constructor(val key: String, private val defaultTitle: String, private val italianTitle: String?, internal val provider: suspend () -> String)` — Una sezione registrata con [FluidReportSections.add]: la chiave, il nome da mostrare e chi dà il testo quando serve.
-  - `fun title(language: FluidLanguage = FluidLanguage.current): String` — Il nome da mostrare nella lingua delle parole: quello italiano se c'è e la lingua è l'italiano, se no quello di serie. Su una riga, al massimo 80 caratteri, coi dati personali tolti.
+- `class FluidReportSection internal constructor(val key: String, private val defaultTitle: String, private val italianTitle: String?, internal val provider: suspend () -> String, @param:StringRes val titleRes: Int = 0)` — Una sezione registrata con [FluidReportSections.add]: la chiave, il nome da mostrare e chi dà il testo quando serve.
+  - `fun title(language: FluidLanguage = FluidLanguage.current): String` — Il nome da mostrare nella lingua delle parole: quello italiano se c'è e la lingua è l'italiano, se no quello di serie. Su una riga, al massimo 80 caratteri, coi dati personali tolti. Un nome dato con [titleRes] qui è la chiave: senza `Context` le risorse non si leggono.
+  - `fun title(context: Context, language: FluidLanguage = FluidLanguage.of(context)): String` — F8.98 · Il nome per chi guarda [context]: quello di [titleRes] nella lingua dell'app, se c'è (e [language] non conta); se no quello di [title].
 - `enum class FluidReportSectionStatus(val wire: String)` — Com'è andata la raccolta di una sezione.
 - `class FluidReportSectionResult(val key: String, val title: String, val status: FluidReportSectionStatus, val text: String = "", val originalLength: Int = 0, val error: String? = null)` — Una sezione com'è per un rapporto.
 - `object FluidReportSections` — Le sezioni di testo diagnostico dell'app per «Segnala un problema» (F8.94), una per processo. Si registrano una volta, nell'`Application`:
@@ -173,6 +175,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val MaxTotalChars: Int` — Quanti caratteri al massimo per tutte le sezioni insieme.
   - `const val TimeoutMillis: Long` — Quanto si aspetta la funzione di una sezione, in millisecondi. Le sezioni si chiedono insieme, non una dopo l'altra.
   - `fun add(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String)` — Aggiunge (o sostituisce, al suo posto) la sezione [key].
+  - `fun add(key: String, @StringRes titleRes: Int, text: suspend () -> String)` — F8.98 · Come [add], col nome nelle risorse dell'app: `values/` è l'inglese, `values-…` le altre lingue. Si legge ogni volta che si mostra, quindi segue anche un cambio di lingua. «Segnala un problema» lo fa da sé; chi usa [FluidReportSections] per conto suo lo legge con [FluidReportSection.title] e un `Context` ([collect], che non ne ha, dà la chiave come nome).
   - `fun remove(key: String)` — Toglie la sezione [key], se c'è.
   - `fun sections(): List<FluidReportSection>` — Le sezioni registrate, nell'ordine in cui sono arrivate. Leggerle non chiama nessuna funzione.
   - `fun clear()` — Toglie tutte le sezioni (le prove).

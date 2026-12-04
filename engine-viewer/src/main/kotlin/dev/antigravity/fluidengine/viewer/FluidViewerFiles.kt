@@ -37,6 +37,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * Un file da mostrare: dove sta e cosa ne sa l'app. [sizeBytes] `null` è ignoto, zero è vuoto.
@@ -88,7 +89,25 @@ data class FluidViewerOptions(
    * (anche se l'app li dà in `FluidViewerFileCommands`). Condividi, Apri con…, Copia e Duplica restano. Di serie falso.
    */
   val readOnly: Boolean = false,
+  /**
+   * F8.102 (E-77 di Pampa Archive) · **I file accanto.** Un file può nominarne altri nella sua cartella: un OBJ il suo
+   * materiale (`mtllib cubo.mtl`) e le texture, un glTF i suoi `.bin` e le sue immagini. Da un `content://` il visore non
+   * sa trovarli: li chiede qui, con il [FluidViewerFile] aperto e il percorso **già ripulito** dall'engine (relativo alla
+   * cartella del file, con `/`, mai con `..`, assoluto o con uno schema: [FluidViewerRelativePath]). L'app dà un flusso
+   * nuovo (lo chiude chi legge) o `null` per «non c'è»; un suo errore vale `null`. La famiglia legge col suo tetto e fa
+   * senza ciò che manca: un OBJ resta grigio, una texture assente lascia il colore del materiale. Di serie `null`: come
+   * prima. Vale per tutte le famiglie (oggi la usa il 3D), per l'apertura, la copia privata e le miniature.
+   *
+   * ```kotlin
+   * FluidViewerOptions(relative = { file, path -> archivio.vicino(file.uri, path)?.let(contentResolver::openInputStream) })
+   * ```
+   */
+  val relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)? = null,
 )
+
+/** F8.102 · L'aggancio dei file accanto di [options] per [file], come lo vuole una sorgente. */
+internal fun fluidRelativeOf(options: FluidViewerOptions, file: FluidViewerFile): (suspend (String) -> InputStream?)? =
+  options.relative?.let { open -> { path: String -> open(file, path) } }
 
 /**
  * Un file aperto dal modulo: il contenuto per il visore, il tipo, e se qualcosa è andato storto il motivo. Va chiuso
@@ -204,7 +223,8 @@ private suspend fun FluidViewerFile.openDocument(
   ViewerMemory.get(app)
   val families = FluidViewerRegistry.families
   if (families.isNotEmpty() || type.executable) {
-    val source = FluidViewerSource.of(app, uri, name, mimeType, sizeBytes, options.sourceMaxCopyBytes)
+    val source = FluidViewerSource.of(app, uri, name, mimeType, sizeBytes, options.sourceMaxCopyBytes,
+      relative = fluidRelativeOf(options, this))
     return fluidOpenSource(app, this, source, families, options, openWith, share, media)
   }
   val unknown = FluidViewerContent.Unknown(info, openWith, share)

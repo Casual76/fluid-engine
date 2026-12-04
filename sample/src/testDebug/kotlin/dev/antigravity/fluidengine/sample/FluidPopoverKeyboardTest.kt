@@ -92,8 +92,11 @@ class FluidPopoverKeyboardTest {
     val action = compose.onNodeWithText("Elimina").getUnclippedBoundsInRoot()
     assertTrue("conferma sopra la sorgente: $action / $origin", action.bottom < origin.top)
     compose.onNodeWithText("Annulla").assertDoesNotExist()
+    // F8.101: il primo tocco fuori chiude la conferma e basta; la pagina resta attiva e risponde al tocco dopo.
     compose.onNodeWithTag("background").performTouchInput { click() }
     compose.onNodeWithText("Elimina").assertDoesNotExist()
+    compose.runOnIdle { assertEquals(0, backgroundClicks) }
+    compose.onNodeWithTag("background").performTouchInput { click() }
     compose.runOnIdle {
       assertEquals(1, backgroundClicks)
       anchored.value = false

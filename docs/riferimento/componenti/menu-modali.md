@@ -320,7 +320,7 @@ sorgente si legge all'apertura e vale per il ritorno, anche se il chiamante smet
 | testo leggibile, nitido | 167–183 ms, 267 ms | ≈383 ms, 400 ms | ≈383 ms, 400 ms |
 | rientro nella sorgente | 250 ms | 250 ms | 250 ms |
 | la pagina | attiva, nessun velo | attiva, nessun velo | velata, bloccata |
-| si chiude | toccando fuori (il tocco arriva anche alla pagina), back | toccando fuori, back; niente Annulla | coi pulsanti, toccando il velo, back |
+| si chiude | toccando fuori (di serie il tocco chiude e basta, F8.101), back | toccando fuori (il tocco chiude e basta), back; niente Annulla | coi pulsanti, toccando il velo, back |
 
 Contro Apple (WWDC25 284: il popover di formattazione sull'iPad e la conferma UIKit «Discard Changes»; WWDC25 323: la
 conferma SwiftUI «Delete»): il popover di Apple si posa a ≈267 ms, la conferma UIKit a ≈267 e quella SwiftUI a ≈400; tutti
@@ -338,15 +338,30 @@ Un compito che **interrompe** (rispondere a un avviso, scegliere in un foglio a 
 blocca; un compito che **accompagna** la pagina (cambiare un ordine, una mappa sotto un foglio basso) la lascia attiva e
 chiara. Sono `FluidPresentationMode.Modal` e `Parallel`. Di serie:
 
-- il **popover** con una sorgente è parallelo: nessun velo, la pagina risponde, un tocco fuori lo chiude e passa anche alla
-  pagina (si può scorrere mentre esce). Su una finestra sotto 600 dp di larghezza diventa un foglio dal basso, modale, come
-  in iOS; `compactAdaptation = FluidCompactAdaptation.Popover` lo tiene popover. `mode = …` dichiara il compito a mano;
+- il **popover** con una sorgente è parallelo: nessun velo, la pagina resta chiara, viva e raggiungibile da TalkBack e
+  dalla tastiera; un tocco fuori lo chiude (F8.101: di serie **e basta**, vedi sotto). Su una finestra sotto 600 dp di
+  larghezza diventa un foglio dal basso, modale, come in iOS; `compactAdaptation = FluidCompactAdaptation.Popover` lo tiene
+  popover. `mode = …` dichiara il compito a mano;
+- **il primo gesto fuori chiude il compito parallelo e basta** (F8.101, E-76 di Pampa Archive; `outsideTouch`,
+  [`FluidOutsideTouch`](../api/menu-modali.md)). Di serie (`FluidOutsideTouch.Dismiss`) un gesto che comincia fuori dal
+  pannello lo chiude quando il dito si solleva, e **niente** del gesto arriva alla pagina: né il clic, né la pressione, né
+  lo scorrimento (una lista sotto non scorre: il gesto dopo sì). È il popover di iOS, che finché è aperto tiene per sé i
+  tocchi fuori: le altre viste rispondono solo se dichiarate in `UIPopoverPresentationController.passthroughViews`, vuoto di
+  serie; e il popover «nonmodal» delle linee guida si chiude toccando fuori. Il perché, oltre ad Apple: il tocco che chiude
+  è un tocco per chiudere, e sotto può esserci un tasto distruttivo (in Archive, con una selezione attiva, «Elimina» nella
+  barra sotto la card della pillola mandava la selezione nel cestino). Il resto del compito parallelo non cambia: niente
+  velo, la pagina si legge e si aggiorna, TalkBack e la tastiera ci arrivano (le loro azioni non passano dal dito),
+  Indietro chiude. `outsideTouch = FluidOutsideTouch.PassThrough` rimette il comportamento prima di F8.101 (il gesto chiude
+  **e** arriva anche alla pagina; uno scorrimento la scorre e il compito resta aperto): come `passthroughViews`, ma per tutta
+  la pagina. Per la card della pillola è `FluidActivityHost(cardOutsideTouch = …)`; la conferma sopra il comando segue la
+  serie;
 - **un tocco sul pannello di un compito parallelo è solo del pannello** (F8.95, E-64 di Pampa Archive): non arriva alla riga
   sotto, anche dove il pannello non ha tasti. Il tocco fuori lo osserva un nodo dell'host grande quanto la finestra che sta
-  **sotto** il pannello e lo divide coi fratelli (`sharePointerInputWithSiblings`): accanto alla pagina, o nell'host subito
-  sotto il pannello quando sotto c'è un altro modale aperto (un popover nato da un foglio: il tocco sul foglio chiude il
-  popover e arriva al foglio, non alla pagina). Fino alla R24 il nodo stava sulla radice dell'host e divideva anche i tocchi
-  sul pannello: la riga sotto un tasto della card della pillola prendeva il dito prima del tasto, che non agiva;
+  **sotto** il pannello: accanto alla pagina, o nell'host subito sotto il pannello quando sotto c'è un altro modale aperto
+  (un popover nato da un foglio: il tocco sul foglio chiude il popover; con `PassThrough` arriva anche al foglio, mai alla
+  pagina). Con `PassThrough` divide il tocco coi fratelli (`sharePointerInputWithSiblings`), di serie lo tiene. Fino alla
+  R24 il nodo stava sulla radice dell'host e divideva anche i tocchi sul pannello: la riga sotto un tasto della card della
+  pillola prendeva il dito prima del tasto, che non agiva;
 - la **conferma** sopra il comando è parallela; quella al centro è modale e ha Annulla;
 - l'**avviso** è modale;
 - il **foglio di vetro** (`FluidGlassSheet`) è modale. Con `undimmedUpTo = FluidSheetDetent.Medium` resta parallelo fino a
@@ -441,15 +456,16 @@ fun FluidGlassModalPortal(
   source: FluidTransitionSource? = null,   // la vista da cui nasce e in cui rientra
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,   // sotto 600 dp: Sheet o Popover
   mode: FluidPresentationMode? = null,     // Modal o Parallel; di serie dal tipo (popover parallelo, foglio modale)
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,   // F8.101: il gesto fuori da un compito parallelo
   content: @Composable ColumnScope.() -> Unit,
 )
 
 @Composable
 fun <T : Any> FluidGlassModalPortal(item: T?, onDismissRequest: () -> Unit, /* …stessi, con (T) nelle lambda */)
-// e la forma a `item` con source, compactAdaptation e mode
+// e la forma a `item` con source, compactAdaptation, mode e outsideTouch
 ```
 
-Il secondo sovraccarico si sceglie nominando uno dei suoi tre parametri: chi chiama il portale come prima ha il portale di
+Il secondo sovraccarico si sceglie nominando uno dei suoi quattro parametri: chi chiama il portale come prima ha il portale di
 prima. Tutti i parametri: [api/menu-modali.md](../api/menu-modali.md).
 
 **Uso**, dalla sorgente (da `presentations/PresentationsChapter.kt` del sample, il popover dal tasto ··· della barra):
@@ -577,7 +593,7 @@ tasti del `footer`, o la coda del contenuto).
 
 - *Il pop-up non si apre e nessuno lo dice*: manca `LocalFluidGlassModalHostState` (o l'host non è composto).
 - *Il pop-up si chiude a scatto, col testo già andato*: è la trappola delle lambda sopra → overload a `item`.
-- *`source = null` non è «come prima»*: nominare `source`, `compactAdaptation` o `mode` sceglie il sovraccarico nuovo,
+- *`source = null` non è «come prima»*: nominare `source`, `compactAdaptation`, `mode` o `outsideTouch` sceglie il sovraccarico nuovo,
   con il popover parallelo e, sotto 600 dp, il foglio. Per il portale di sempre non si nominano.
 - *La sorgente di un tasto della barra* si crea con `rememberFluidToolbarTransitionSource(id)` **nel contesto della pagina
   che dichiara la barra**, con lo stesso `id` del tasto: altrove non trova niente e il popover si apre dal ripiego.
@@ -1079,7 +1095,8 @@ FluidConfirmationDialog(
 
 - **Con una sorgente posata** la conferma si posa **sopra** il comando, centrata su di lui (12 dp sopra, 24 dp dai bordi,
   280 dp di larghezza), ed è un compito parallelo: nessun velo, la pagina resta attiva, **nessun Annulla** (si annulla
-  toccando fuori, e quel tocco arriva anche alla pagina). La goccia resta ferma sul comando per 133 ms prima di crescere.
+  toccando fuori; F8.101: quel tocco chiude e basta, la pagina risponde dal tocco dopo). La goccia resta ferma sul comando
+  per 133 ms prima di crescere.
 - **Senza sorgente** (o con una che all'apertura non si trova) è al centro, modale, con Annulla (`cancelLabel`) in fondo.
 - **La scelta chiude e poi agisce**: ogni azione abilitata chiama `onDismissRequest` e poi il suo `onClick`. Le azioni
   distruttive vanno in cima.
@@ -1344,7 +1361,13 @@ I numeri del foglio di vetro (`FluidSheetDetentSpring` 0,8 / 290, `FluidSheetDet
   40 su 255 dove la pagina nuda ne ha più di 150, le cifre del calendario restano a 4,5:1 e i lati del pannello a riposo
   sono diritti al pixel; lo stesso per un popover qualunque nato da una sorgente.
 - `FluidPopoverKeyboardTest` (sample, Robolectric): il pop-up si posa sopra la tastiera; la conferma con la sorgente sta
-  sopra il comando, un tocco fuori la chiude e arriva alla pagina, senza sorgente è al centro con Annulla.
+  sopra il comando, il primo tocco fuori la chiude e basta (F8.101), il tocco dopo arriva alla pagina; senza sorgente è al
+  centro con Annulla.
+- `F8p101OutsideTouchTest` e `F8p101OutsideTouchOptionTest` (sample, Robolectric, tablet e telefono): di serie il tocco
+  fuori dalla card della pillola o da un popover parallelo li chiude e il tasto sotto («Elimina») non riceve il clic, uno
+  scorrimento che parte fuori chiude la card e non scorre la lista, sopra un altro modale il tocco fuori chiude il popover e
+  basta; con `PassThrough` il comportamento di prima; i tasti della card agiscono, Indietro chiude, TalkBack raggiunge la
+  card e la pagina.
 - `F5b1ModalTraceTest` (engine-ui): il popover si adatta a foglio solo se richiesto; la conferma sta sopra la sorgente e al
   centro senza; il velo segue la posizione del foglio nei due versi del trascinamento; faccia e inchiostro non sono mai
   visibili insieme e la forma torna allo stesso contorno; la goccia della conferma resta ferma fino a 133 ms e la lente

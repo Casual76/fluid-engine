@@ -137,7 +137,9 @@ fluidAppearanceSection(
   presente ma spento (`enabled = false`) col tema Chiaro**, dove il nero non ha dove andare; l'interruttore c'e', non risponde. Il passaggio da Scuro a Chiaro la spegne **senza un fotogramma vuoto** (F8.80: prima, dentro una `FluidScreen`, la riga non si disegnava per un fotogramma; vedi «La sfumatura non cambia modo di disegno» in [`contenuto-righe-liste.md`](contenuto-righe-liste.md)). Anche il pomello di vetro ha la sua ombra dal primo fotogramma (F8.84: gli interruttori della sezione, uguali, condividono la maschera dell'ombra, e al cambio di tema arrivavano senza per un fotogramma; vedi [`vetro.md`](vetro.md)).
 - **Gruppo accento.** Una riga col nome della scelta (marchio, «Colori di sistema» o l'etichetta del preset) e sotto il
   `FluidAccentPicker`, con margini calcolati perche' il primo disco sia allineato al testo della riga (inset 7 dp: 16 dp di margine meno i 9 dp d'aria
-  di un disco dentro il suo bersaglio da 48 dp).
+  di un disco dentro il suo bersaglio da 48 dp). Il colore comune dello Store può accendere il pallino del marchio
+  (F8.91c). Passa lo stesso `brand` e la stessa lista di `presets` al tema e alla sezione. Toccare il marchio in Aspetto
+  fa la stessa scelta locale degli altri pallini.
 - **Gruppo interruttori.** `FluidAppearance.switchRows(glassRow, haptics)` ordina vetro e aptica. «Luce in movimento» compare in coda
   se l'app passa sia `glassMotionLight` sia `onGlassMotionLightChange`. Se il gruppo resta vuoto, scompare.
   Accendere l'aptica fa partire subito un colpo `ToggleOn`: l'interruttore ha gia' «vibrato» nel momento del tocco ma con l'aptica ancora

@@ -214,7 +214,8 @@ class F8p88ShareInModelTest {
     val retried = result.retried.single()
     assertEquals(FluidShareInRetryOutcome.NotAccepted, retried.outcome)
     assertEquals(FluidShareInProblem.TooLarge, retried.copy.problem)
-    assertEquals("la copia a metà si cancella", listOf("a.jpg"), state.folder!!.listFiles()!!.map { it.name })
+    // F8.100 (E-74) · Accanto alle copie c'è l'indice dell'engine, che comincia col punto e non è una copia.
+    assertEquals("la copia a metà si cancella", listOf("a.jpg"), state.folder!!.listFiles()!!.map { it.name }.filter { !it.startsWith(".") })
   }
 
   @Test fun aRetryWhileBusyDoesNothing() {

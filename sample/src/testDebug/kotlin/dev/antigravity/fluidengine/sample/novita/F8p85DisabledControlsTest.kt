@@ -53,6 +53,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidRangeSlider
 import dev.antigravity.fluidengine.ui.fluid.FluidRulerDial
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidScrubber
+import dev.antigravity.fluidengine.ui.fluid.FluidSegmentedControl
 import dev.antigravity.fluidengine.ui.fluid.FluidSlider
 import dev.antigravity.fluidengine.ui.fluid.FluidStepper
 import dev.antigravity.fluidengine.ui.fluid.FluidSwitch
@@ -91,8 +92,7 @@ import org.robolectric.annotation.GraphicsMode
  * salvo il tasto di un avviso, che non ne soffriva.
  *
  * Le pagine sono piatte (senza fondale), perché il difetto c'è lo stesso e sotto Robolectric il vetro costa cento volte
- * tanto; il chip e lo stepper di vetro, che hanno un disegno a parte, stanno su una pagina di vetro. Il segmentato non è
- * qui: non è stato cambiato. Ogni corsa scrive i numeri in `build/f8-85/misura.txt` e le immagini del primo fotogramma e
+ * tanto; il chip e lo stepper di vetro, che hanno un disegno a parte, e il segmentato stanno su una pagina di vetro. Ogni corsa scrive i numeri in `build/f8-85/misura.txt` e le immagini del primo fotogramma e
  * del riposo in `build/f8-85/fotogrammi/`.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -296,6 +296,10 @@ class F8p85DisabledControlsTest {
 
   @Test fun `pulsante semplice`() = control("pulsante-semplice") {
     FluidButton("Salva le modifiche", {}, enabled = it, style = FluidButtonStyle.Plain, fillWidth = true)
+  }
+
+  @Test fun `segmentato`() = control("segmentato", glass = true) {
+    FluidSegmentedControl(listOf("Giorno", "Mese", "Anno"), "Mese", {}, enabled = it) { o -> o }
   }
 
   @Test fun `chip di vetro`() = control("chip-vetro", glass = true) { FluidChip("Recenti e preferiti", true, {}, enabled = it) }

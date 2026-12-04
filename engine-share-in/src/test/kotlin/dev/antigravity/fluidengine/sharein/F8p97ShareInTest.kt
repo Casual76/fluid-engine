@@ -25,6 +25,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -111,10 +112,15 @@ class F8p97ShareInTest {
     assertEquals(100 * mb, fluidRealFreeBytes(allocatable = 10_000 * mb, usable = 100 * mb))
     assertEquals(80 * mb, fluidRealFreeBytes(allocatable = 80 * mb, usable = 100 * mb))
     assertEquals("lo StorageManager che non risponde non conta", 100 * mb, fluidRealFreeBytes(allocatable = null, usable = 100 * mb))
-    assertEquals(100 * mb, fluidRealFreeBytes(allocatable = 0, usable = 100 * mb))
+    // F8.100 (E-75) · Zero è una misura vera: il disco pieno.
+    assertEquals(0L, fluidRealFreeBytes(allocatable = 0, usable = 100 * mb))
     // Quello vero del disco dove girano le prove: mai più dello spazio usabile della cartella.
     val dir = FluidShareInFiles.newSession(context)
-    assertTrue(fluidFreeBytes(context, dir) <= dir.usableSpace)
+    // F8.100 · Lo spazio del disco cambia fra una lettura e l'altra (altre build scrivono): si confronta col più alto fra
+    // quello letto prima e quello letto dopo.
+    val before = dir.usableSpace
+    val free = fluidFreeBytes(context, dir)
+    assertTrue(free <= maxOf(before, dir.usableSpace))
   }
 
   @Test fun theMarginIsThePolicys() {
@@ -124,7 +130,8 @@ class F8p97ShareInTest {
     val io = FluidCopyIo({ opened++; stream(1024) }, { 300 * mb })
     assertTrue("300 MB liberi bastano col margine di serie", copyOne(into, io).ok)
     val archive = FluidShareInPolicy(minFreeBytes = 512 * mb)
-    assertEquals("col margine di Archive no", FluidShareInProblem.NoSpace, copyOne(into, io, archive).problem)
+    // F8.100 (E-74) · In una cartella nuova: nella stessa, la copia completa di prima si riprenderebbe com'è.
+    assertEquals("col margine di Archive no", FluidShareInProblem.NoSpace, copyOne(FluidShareInFiles.newSession(context), io, archive).problem)
     assertEquals("e il file non si apre nemmeno", 1, opened)
     assertTrue(runCatching { FluidShareInPolicy(minFreeBytes = -1) }.isFailure)
   }
@@ -190,7 +197,9 @@ class F8p97ShareInTest {
       folderThereWhenTold = f.exists()
     }
     // Una copia che, fermata, scrive ancora per un attimo il suo ultimo pezzo (e lo toglie), come la copia vera.
-    vm.state!!.work!!.launch {
+    // F8.100 · La copia finta entra nel suo `try` prima della chiusura (`UNDISPATCHED`): sul PC carico la chiusura poteva
+    // arrivare prima che partisse, e allora il suo `finally` non girava mai.
+    vm.state!!.work!!.launch(start = CoroutineStart.UNDISPATCHED) {
       try {
         awaitCancellation()
       } finally {

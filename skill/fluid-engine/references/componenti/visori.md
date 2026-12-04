@@ -22,6 +22,7 @@ Il visore a tutto schermo di un file, **che si adatta a ciò che mostra**: foto 
 | fermare il mio video quando lo si sfoglia via | `currentFluidViewerPageActive()` dentro la superficie o il `renderContent` |
 | un visore a tasselli (foto da 200 MP) dentro i gesti del telaio | il mio composable come `FluidViewerContent.Image`, e `currentFluidViewerZoom()` per scala e spostamento |
 | le informazioni del file nel pannello di «D · Mix» | `FluidViewerInfoProvider(info = { i -> FluidViewerInfo(…) })` attorno al visore; per un file di famiglia `officeInfo()`, `fluidArchiveViewerInfo()`, `fluidDataViewerInfo(…)` |
+| i file accanto a quello aperto (il `mtllib` di un OBJ, le texture, i `.bin` di un glTF) da un `content://` | `FluidViewerOptions(relative = { file, path -> … })`: `path` arriva già ripulito, l'app dà un flusso o `null` (F8.102, E-77; [`../moduli/viewer.md`](../moduli/viewer.md#i-file-accanto-f8102)) |
 | la durata dell'audio prima di Play | una sessione che implementa `FluidMediaDurationLoader` (lo fa `FluidMedia3Session`); se la sessione non la sa, `FluidViewerContent.Media.fileDuration`, che `engine-viewer` mette da sé ai file che apre (F8.96) |
 | un mio strumento (ritaglio, testo nella foto) | `tools = { tool(id, icona, etichetta, actions = { … }, onDone = { i -> salva(i) }) { i -> Editor(i) } }`: la barra in basso diventa la sua; `onDone` arriva da «Fine», non da indietro (F8.15) |
 | «Modifica» per le foto (ritaglia e regola, come Foto) | `fluidImageEditTool(edit, source = { i -> … }) { i, ricetta -> … }` di `engine-editor` ([`../moduli/editor.md`](../moduli/editor.md)) |
@@ -847,6 +848,17 @@ FluidNavHost(nav, "album") {
     }
   }
 }
+```
+
+**I file accanto** (F8.102, la richiesta E-77 di Pampa Archive): il materiale e le texture di un OBJ aperto da un `content://`, dalla cartella del file. Senza, il modello si apre grigio.
+
+```kotlin
+// Pampa Archive: i file accanto (il cubo.mtl di un cubo.obj, le texture) dalla stessa cartella del file aperto.
+val opened = rememberFluidViewerFiles(list, options = FluidViewerOptions(relative = { file, path ->
+  // `path` è già ripulito: relativo alla cartella del file, con «/», mai «..», assoluto o con uno schema.
+  // null se non c'è: il modello fa senza. Il flusso lo chiude chi legge.
+  archivio.vicino(file.uri, path)?.let { vicino -> context.contentResolver.openInputStream(vicino) }
+}))
 ```
 
 **Con le famiglie**: niente codice in più per aprire, una riga per il pannello.

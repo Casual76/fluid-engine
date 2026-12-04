@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.scene
 
+import dev.antigravity.fluidengine.viewer.FluidViewerException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
@@ -116,7 +117,16 @@ internal suspend fun convertStl(input: ByteArray): ByteArray {
   return makeGlb(mesh, emptyMap())
 }
 
-internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> ByteArray?): ByteArray {
+internal suspend fun convertObj(input: ByteArray, sidecar: suspend (String) -> ByteArray?): ByteArray {
+  // F8.102 (E-77): l'MTL e le texture sono facoltativi. Uno che non c'è, non si legge o supera il tetto del modello
+  // lascia il colore di serie (o del materiale): non ferma l'OBJ.
+  suspend fun read(path: String): ByteArray? = try {
+    sidecar(path)
+  } catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+  } catch (_: FluidViewerException) {
+    null
+  }
   val mesh = MeshBuilder()
   val positions = ArrayList<Vector3>()
   val normals = ArrayList<Vector3>()
@@ -139,14 +149,16 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
         }
         "usemtl" -> group = value
         "mtllib" -> {
-          val full = localResource(value)
-          if (full !in libraries) {
-            val whole = read(full)
-            if (whole != null) {
+          // F8.102 (E-77): un percorso che esce dalla cartella (`../`, assoluto, uno schema) non si chiede a nessuno e
+          // vale come un MTL che manca.
+          val full = objResource(value)
+          if (full == null || full !in libraries) {
+            val whole = full?.let { read(it) }
+            if (full != null && whole != null) {
               libraries += full
               mesh.materials.putAll(loadMtl(whole, full))
             } else for (name in tokens(value)) {
-              val path = localResource(name)
+              val path = objResource(name) ?: continue
               if (libraries.add(path)) {
                 // F8.96 (E-68 di Pampa Archive): un MTL che non si legge (un `content://` non sa dare il file accanto)
                 // non ferma il modello: le sue parti prendono il materiale grigio di serie, come in Quick Look.
@@ -186,6 +198,13 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
     textures[texture] = bytes
   }
   return makeGlb(mesh, textures)
+}
+
+/** F8.102 (E-77) · Il percorso di un file accanto a un OBJ, ripulito; `null` se esce dalla cartella o non è valido. */
+private fun objResource(path: String, base: String = ""): String? = try {
+  localResource(path, base)
+} catch (_: FluidViewerException) {
+  null
 }
 
 private fun objIndex(source: String, size: Int): Int {
@@ -267,7 +286,7 @@ private fun loadMtl(bytes: ByteArray, path: String): Map<String, ObjMaterial> {
           "d" -> alpha = number(value.removePrefix("-halo ").trim()).coerceIn(0f, 1f)
           "Tr" -> alpha = 1f - number(value).coerceIn(0f, 1f)
           "Ns" -> roughness = sqrt(2f / (number(value).coerceAtLeast(0f) + 2f))
-          "map_Kd" -> texture = localResource(texturePath(value), path.substringBeforeLast('/', ""))
+          "map_Kd" -> texture = objResource(texturePath(value), path.substringBeforeLast('/', ""))
         }
       }
     }

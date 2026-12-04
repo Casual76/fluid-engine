@@ -54,6 +54,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
+import dev.antigravity.fluidengine.ui.fluid.FluidOutsideTouch
 import dev.antigravity.fluidengine.ui.fluid.FluidPresentationMode
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidTabItem
@@ -94,6 +95,9 @@ import org.robolectric.annotation.GraphicsMode
  * divideva coi fratelli ogni tocco della finestra, e la riga sotto un tasto della card prendeva il dito prima del tasto
  * (nel passaggio principale di Compose la pagina, aggiunta in coda al percorso, riceve il tocco per prima): il tasto non
  * agiva e la riga apriva le Informazioni.
+ *
+ * F8.101 (E-76): di serie il tocco fuori chiude e basta (`FluidOutsideTouch.Dismiss`); le prove del tocco che passa
+ * alla pagina o al modale sotto dichiarano `PassThrough`, la conferma segue la serie.
  *
  * Il dito è vero (`performTouchInput { click() }`), come nella prova di Archive. Il tablet in verticale (800 × 1280 dp) e il
  * telefono; le parole sono quelle italiane dell'engine (Robolectric di serie è in en-US). I numeri della pillola chiusa
@@ -161,7 +165,7 @@ class F8p95ParallelModalTouchTest {
       FluidTheme(settings = remember { EngineSettings() }) {
         val modals = rememberFluidGlassModalHostState()
         CompositionLocalProvider(LocalFluidGlassModalHostState provides modals) {
-          FluidActivityHost(activities) {
+          FluidActivityHost(activities, cardOutsideTouch = cardTouch) {
             Box(Modifier.fillMaxSize()) {
               val page: @androidx.compose.runtime.Composable () -> Unit = {
                 FluidScreen(
@@ -267,7 +271,11 @@ class F8p95ParallelModalTouchTest {
     assertFalse("«Apri» chiude la card", activities.expanded)
   }
 
+  /** F8.101: il gesto fuori dalla card; di serie la chiude e basta, qui `PassThrough` dove la prova vuole il tocco che passa. */
+  private var cardTouch = FluidOutsideTouch.Dismiss
+
   private fun outsideTapClosesAndReachesThePage() {
+    cardTouch = FluidOutsideTouch.PassThrough
     val activities = FluidActivityHostState()
     folderPage(activities)
     publish(activities)
@@ -285,7 +293,8 @@ class F8p95ParallelModalTouchTest {
 
   @Test fun `tablet - i tasti della card prendono il dito e la riga sotto no`() = cardButtonsTakeTheFinger()
 
-  @Test fun `tablet - un tocco fuori dalla card la chiude e arriva alla pagina`() = outsideTapClosesAndReachesThePage()
+  @Test fun `tablet - con PassThrough un tocco fuori dalla card la chiude e arriva alla pagina`() =
+    outsideTapClosesAndReachesThePage()
 
   @Test
   @Config(qualifiers = "it-w411dp-h900dp-xhdpi")
@@ -293,7 +302,8 @@ class F8p95ParallelModalTouchTest {
 
   @Test
   @Config(qualifiers = "it-w411dp-h900dp-xhdpi")
-  fun `telefono - un tocco fuori dalla card la chiude e arriva alla pagina`() = outsideTapClosesAndReachesThePage()
+  fun `telefono - con PassThrough un tocco fuori dalla card la chiude e arriva alla pagina`() =
+    outsideTapClosesAndReachesThePage()
 
   // ---------------------------------------------------------------------------------------------------------------
   // Un popover parallelo sopra un altro modale, e la conferma sopra la sua sorgente
@@ -308,7 +318,7 @@ class F8p95ParallelModalTouchTest {
    * `mode = Parallel` è dichiarato: la forma breve di [FluidGlassModalPortal] (senza sorgente, adattamento né modo) fa un
    * popover **modale**, col suo velo.
    */
-  @Test fun `tablet - un popover sopra un altro modale prende il dito, e il tocco fuori va al modale e non alla pagina`() {
+  @Test fun `tablet - un popover sopra un altro modale prende il dito, e con PassThrough il tocco fuori va al modale e non alla pagina`() {
     var pageTaps = 0
     var baseTaps = 0
     var picked = 0
@@ -353,6 +363,8 @@ class F8p95ParallelModalTouchTest {
                 origin = { anchor },
                 presentation = FluidGlassModalPresentation.Popover,
                 mode = FluidPresentationMode.Parallel,
+                // F8.101: il tocco fuori che passa al modale sotto è l'opzione; di serie lo tiene il popover.
+                outsideTouch = FluidOutsideTouch.PassThrough,
               ) {
                 // La spia anche qui: il controllo che il registro sente i tocchi.
                 FluidButton("Uno", onClick = { picked++ }, modifier = Modifier.padding(16.dp).spy("uno"))
@@ -410,7 +422,7 @@ class F8p95ParallelModalTouchTest {
   /** La conferma sopra la sua sorgente ([FluidConfirmationDialog] con `source`) è parallela anche lei: stessa regola. */
   @Test
   @Config(qualifiers = "it-w411dp-h900dp-xhdpi")
-  fun `telefono - la conferma sopra la sorgente prende il dito, e il tocco fuori arriva alla pagina`() {
+  fun `telefono - la conferma sopra la sorgente prende il dito, e il primo tocco fuori la chiude e basta`() {
     var pageTaps = 0
     var deleted = 0
     val visible = mutableStateOf(false)
@@ -452,7 +464,11 @@ class F8p95ParallelModalTouchTest {
     compose.onRoot().performTouchInput { click(Offset(centerX, 80f * view.resources.displayMetrics.density)) }
     settle()
     assertFalse("il tocco fuori chiude la conferma", visible.value)
-    assertEquals("e arriva alla pagina", 1, pageTaps)
+    // F8.101: di serie il tocco che chiude non arriva alla pagina; il tocco dopo sì.
+    assertEquals("e non arriva alla pagina", 0, pageTaps)
+    compose.onRoot().performTouchInput { click(Offset(centerX, 80f * view.resources.displayMetrics.density)) }
+    settle()
+    assertEquals("a conferma chiusa la pagina risponde", 1, pageTaps)
   }
 
   // ---------------------------------------------------------------------------------------------------------------

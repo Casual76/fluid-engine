@@ -317,6 +317,13 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * Lo stato dell'arrivo di [intent], che comincia subito a leggere e a copiare. La cartella delle copie si salva: dopo una
  * rotazione l'arrivo si ricopia **nella stessa cartella** (gli stessi nomi), senza lasciare copie orfane (R2).
  *
+ * F8.100 (E-74) · **Dopo una morte del processo** Android rifà l'attività con la stessa cartella, e lo stato nuovo
+ * **riprende** le copie complete dall'indice della cartella (scritto a ogni copia finita, in modo atomico): non le ricopia
+ * e non riapre l'altra app per loro. Copia solo quelle che mancano (non arrivate, o tolte dall'app), ognuna in un pezzo
+ * nascosto che prende il nome solo dopo la verifica. Così un flusso che ora si interrompe, un'apertura rifiutata (il
+ * permesso scaduto), «Annulla» o la chiusura durante la ricopia non toccano mai una copia completa di prima. Lo stesso
+ * vale per una ricomposizione senza `ViewModelStoreOwner` e per [FluidShareInState.retry].
+ *
  * R5 (Sol W4 3) · Dentro un'attività lo stato e il lavoro stanno in una sessione che sopravvive alla ricreazione (un
  * `ViewModel` con la chiave della cartella dell'arrivo): una rotazione, un cambio di tema o di lingua durante la copia o
  * durante «Salvo…» non li interrompono più. La copia non riparte, e il salvataggio dell'app (`onSave` del foglio) arriva
@@ -334,7 +341,8 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * aspetta che sia ferma e poi lo chiama, fuori dal thread principale, con la cartella e se l'arrivo è stato salvato.
  * Anche con [copiesIn]: lì l'engine non tocca la cartella, e l'app può toglierla sapendo che nessun pezzo si scrive più.
  * Nella cache, una sessione non salvata è già tolta quando arriva. Lavora col `Context` dell'applicazione: l'attività
- * non c'è più. Senza un `ViewModelStoreOwner` (una prova, un'anteprima) non arriva.
+ * non c'è più. Senza un `ViewModelStoreOwner` (una prova, un'anteprima) non arriva. F8.100 (E-74): quando arriva, nella
+ * cartella non resta nessun pezzo a metà; c'è l'indice dell'engine (`.fluid-share-in-index`), che non è una copia.
  */
 @Composable
 fun rememberFluidShareInState(

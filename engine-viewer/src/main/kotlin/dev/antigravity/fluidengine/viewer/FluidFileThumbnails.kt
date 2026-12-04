@@ -440,7 +440,7 @@ object FluidFileThumbnails {
             attempted = true
             toStore = null
             ready(context, file, key, edge, cache, stored, source) ?: FluidViewerSource.of(context, file.uri, file.name,
-              file.mimeType, file.sizeBytes, options.sourceMaxCopyBytes).use { viewerSource ->
+              file.mimeType, file.sizeBytes, options.sourceMaxCopyBytes, fluidRelativeOf(options, file)).use { viewerSource ->
               withContext(key.look) { fluidThumbnailOf(context, viewerSource, edge, options, everything = true) }
             }?.also { made ->
               // Si scrive solo la miniatura vera, alla misura chiesta (non una ridotta per la memoria stretta).

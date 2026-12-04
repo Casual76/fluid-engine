@@ -36,6 +36,7 @@ Modello mentale: **il telaio mostra, il modulo apre, l'app possiede.** Il file, 
 | le miniature dei file tenute su disco fra un avvio e l'altro | `FluidFileThumbnails.appCache = object : FluidThumbnailCache { … }`, con la revisione del file in `FluidViewerFile.revision` (F8.89, E-60) |
 | opzioni del visore per un file solo (il tetto della copia, «solo lettura») | `rememberFluidViewerFiles(list, optionsFor = { file -> … })` (F8.89, E-61; [sotto](#le-opzioni-di-un-file-e-i-file-lenti-f889)) |
 | scaricare prima un file lento (il NAS) col peso, l'avanzamento e «Annulla» | `FluidViewerOptions(copyBeforeOpen = true, sourceMaxCopyBytes = …)` per quel file (F8.89, E-61) |
+| dare al visore i file accanto (il `mtllib` di un OBJ, le texture, i `.bin` di un glTF) | `FluidViewerOptions(relative = { file, path -> … })` (F8.102, E-77; [sotto](#i-file-accanto-f8102)) |
 | il pannello «Informazioni» di un file **fuori dal visore** (una pagina di file, i recenti) | `FluidFileInfoSheet(info, onDismissRequest)` di engine-ui (F8.43, E-26); le informazioni di un elemento di `engine-files` con `fluidFileItemInfo(item, where)` |
 | le voci Condividi, Apri con… e Copia del menu del file, con l'indirizzo (e il permesso) **solo al tocco** | `files.fileActions(i, FluidViewerFileCommands(outgoing = { file, gesto -> FluidViewerOutgoing(uri) }))` (F8.49, E-35; [`../componenti/visori.md`](../componenti/visori.md), «L'indirizzo solo al tocco») |
 | i visori in inglese | niente dalla F8.53: le parole seguono la lingua del telefono, famiglie comprese; `FluidLabels.english()` alla radice, le righe all'avvio delle famiglie e `FluidViewerErrorStrings.current` (F8.49, F8.52) restano valide per parole proprie («Le parole dei visori» nella scheda dei visori) |
@@ -191,6 +192,24 @@ val opened = rememberFluidViewerFiles(list, optionsFor = { file ->
 ```
 
 Con `engine-files` le stesse opzioni le dà la sorgente: `FluidFileSource.viewerOptions(item)` ([`files.md`](files.md)).
+
+### I file accanto (F8.102)
+
+Richiesta E-77 di Pampa Archive, il seguito di E-68. Un file può nominarne altri nella sua cartella: un OBJ il suo materiale (`mtllib cubo.mtl`) e le texture dell'MTL, un glTF i suoi `.bin` e le sue immagini. Da un `content://` il visore non sa dove stanno (l'id del documento è dell'app): senza aiuto un OBJ si apre grigio (F8.96) e un glTF con file esterni non si apre.
+
+- **L'aggancio dell'app**: `FluidViewerOptions.relative: (suspend (file: FluidViewerFile, path: String) -> InputStream?)?`, di serie `null` (tutto come prima). Sta nelle opzioni perché le opzioni sono già **per file** (`optionsFor`, F8.89) e arrivano a ogni strada: l'apertura, la copia privata di un file lento (il percorso si chiede lo stesso all'app, con il file di origine) e le miniature. L'app riceve il `FluidViewerFile` aperto e il percorso; dà un flusso nuovo, che chiude chi legge, o `null` per «non c'è». Un suo errore (un `IOException`, un permesso) vale `null`: il visore non cade.
+- **Per tutte le famiglie**: ogni `FluidViewerSource` ha `openRelative(path)` (di serie `null`), e le sorgenti di serie (`FluidViewerSource.of(…, relative = …)`) lo girano all'aggancio. Una famiglia legge i vicini con `request.source.openRelative(path)`; oggi lo fa il 3D (`mtllib`, texture, `.bin` e immagini del glTF), anche per la miniatura. `FluidSceneSource` del 3D resta, ed è ora un caso di questo metodo.
+- **La regola dei percorsi** (`FluidViewerRelativePath.clean`): il percorso viene dal file, cioè da chi l'ha scritto, quindi l'engine lo **ripulisce prima** e all'app arriva solo un percorso dentro la cartella del file. Le barre inverse diventano `/`, i pezzi vuoti e `.` si tolgono (`./tex//legno.png` → `tex/legno.png`); **non arrivano** un pezzo `..` (anche `tex/../a.png`: non serve, e così non c'è niente da risolvere), un percorso assoluto, uno con `:` (`content:`, `file:`, `C:`), un carattere di controllo, uno vuoto o più lungo di 1024 caratteri. Scelto di non passarli invece di passarli e avvisare: l'app non deve ripetere un controllo che è facile sbagliare, e nessun formato che il visore apre ne ha bisogno. L'app cerca il vicino nella cartella del file con il percorso così com'è, senza leggerlo come un indirizzo.
+- **I tetti** sono quelli della famiglia: il 3D legge i vicini dentro i 96 MiB del modello. Per un OBJ l'MTL e le texture sono facoltativi: uno che manca, non si legge, supera il tetto o esce dalla cartella lascia il grigio di serie o il colore del materiale, e il modello si apre. Per un glTF i `.bin` servono: senza, la pagina lo dice come prima.
+
+```kotlin
+// Pampa Archive: i file accanto (il cubo.mtl di un cubo.obj, le texture) dalla stessa cartella del file aperto.
+val opened = rememberFluidViewerFiles(list, options = FluidViewerOptions(relative = { file, path ->
+  // `path` è già ripulito: relativo alla cartella del file, con «/», mai «..», assoluto o con uno schema.
+  // null se non c'è: il modello fa senza. Il flusso lo chiude chi legge.
+  archivio.vicino(file.uri, path)?.let { vicino -> context.contentResolver.openInputStream(vicino) }
+}))
+```
 
 ## PDF: `FluidPdfPageSource`
 

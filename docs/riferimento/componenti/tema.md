@@ -238,9 +238,9 @@ Il secondario mescola l'indaco al 55% con `#8242D4` / `#B18AF0`. Il terziario lo
 i colori iOS per le preferenze esistenti, e il Verde `jade` resta nel selettore. Con il marchio Pampa in scuro gli
 aloni dell'aurora sono più tenui per conservare il contrasto del testo.
 
-Un'app con un'identità passa il suo preset a `FluidTheme(brand = …)`; un'app che vuole altri preset nel
-selettore passa `presets = …` **sia a `FluidTheme` sia a `fluidAppearanceSection`/`FluidAccentPicker`**, altrimenti selettore e
-tema parlano di liste diverse.
+Un'app con un'identità passa lo stesso `brand` a `FluidTheme` e a `fluidAppearanceSection`/`FluidAccentPicker`.
+Se offre anche una sua lista di preset, la passa con `presets` al tema e alla sezione o al selettore. Così il
+tema mostra la stessa scelta che si vede nei pallini.
 
 **Trappole.**
 
@@ -559,9 +559,11 @@ scrive. La regola completa, voce per voce: **eccezione locale, poi eccezione del
 dell'app** (`EngineLocalAppearance.shown`). `settings` e `lastKnown()` hanno già le eccezioni: dal primo fotogramma il tema è
 quello giusto, senza lavoro in più all'avvio. `appearanceOrigin` dice alla sezione chi decide ogni voce. Come cablarla:
 [impostazioni.md](impostazioni.md), «Con Pampa Store». `setSharedException` (l'eccezione tenuta nello Store, F10.8) resta per
-chi la scrive apposta. L'accento comune arriva come colore: `customAccentName = "#ff9500"` vale il
-preset con quel colore (in chiaro o in scuro), o il piu' vicino fra i preset dell'app (`FluidAppearance.presetName`
-dice quale). Dettagli: [`../moduli/account.md`](../moduli/account.md).
+chi la scrive apposta. L'accento comune arriva come colore `#rrggbb`. Dalla F8.91c il tema confronta quel colore
+con i preset e con il marchio effettivo dell'app. Cerca prima un colore esatto, in chiaro o in scuro. Poi cerca il più
+vicino in RGB fra i colori in chiaro. A parità vince il preset. Un nome salvato continua a cercare solo fra i nomi dei preset.
+Con il marchio di serie, `#504CC7` o `#8A89E2` accendono «Pampa» in Aspetto. `#5856D6` accende «Indaco».
+Un'app con un proprio marchio, come Iris, usa quello nella stessa ricerca. Dettagli: [Account Pampa](../moduli/account.md).
 Per un'app con un suo store basta mappare. La traduzione fra quello che mostra una pagina «Aspetto» e questi campi (`AMOLED`
 = «Scuro» + nero, `DYNAMIC` senza supporto = marchio) e' **in** `FluidAppearance`, descritta in
 [impostazioni.md](impostazioni.md): non riscriverla.

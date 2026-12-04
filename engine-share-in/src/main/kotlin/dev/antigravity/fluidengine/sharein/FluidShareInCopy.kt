@@ -5,7 +5,9 @@ import android.content.Context
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -103,6 +105,18 @@ object FluidShareInFiles {
   fun clean(root: File, olderThanMillis: Long, now: Long = System.currentTimeMillis()) {
     root.listFiles()?.forEach { if (now - it.lastModified() > olderThanMillis) it.deleteRecursively() }
   }
+
+  /**
+   * F8.100 (E-74) · Le copie **complete** della cartella d'arrivo [folder], nell'ordine della lista arrivata: quelle che
+   * l'indice dell'engine registra e che ci sono ancora, col peso di quando sono state verificate. Sono le stesse che lo
+   * stato riprende dopo una morte del processo. Una copia che l'app ha spostato o rinominato non c'è più. Non scrive
+   * niente; fuori dal thread principale.
+   *
+   * Nella cartella ci sono anche i file dell'engine, che cominciano col punto: l'indice (`.fluid-share-in-index`) e i pezzi
+   * di una copia in corso (`.fluid-share-in-part-…`). Non sono copie; un file visibile scritto dall'engine è sempre una
+   * copia completa.
+   */
+  fun completeCopies(folder: File): List<File> = fluidIndexedCopies(folder)
 }
 
 /** F8.88 (E-56) · Com'è andato «Riprova» per un file scartato con «non si legge». */
@@ -160,7 +174,14 @@ class FluidShareInRetry(val copies: List<FluidCopiedFile>, val retried: List<Flu
  *   (`ParcelFileDescriptor.checkError`) pure. I nomi stanno nei 255 byte di Android (UTF-8), estensione e «(2)» compresi.
  * - F8.88 (E-59) · Lo spazio libero si guarda prima di ogni file e durante, ogni 8 MB
  *   (`StorageManager.getAllocatableBytes`, con 64 MB di margine): quando finisce il file a metà si toglie e diventa
- *   [FluidShareInProblem.NoSpace]. Un flusso senza fine non riempie più il telefono fino ai tetti.
+ *   [FluidShareInProblem.NoSpace]. Un flusso senza fine non riempie più il telefono fino ai tetti. F8.100 (E-75): e a
+ *   fine copia, anche per un file piccolo di peso ignoto; zero da `getAllocatableBytes` vuol dire «disco pieno».
+ * - F8.100 (E-74) · **Una copia completa non si perde.** Ogni copia nasce in un pezzo nascosto della cartella e prende il
+ *   suo nome solo dopo la verifica (il flusso finito senza errori, il peso dichiarato, lo spazio, i byte sul disco), con
+ *   una rinomina atomica registrata nell'indice della cartella. Un tentativo che non va a buon fine toglie solo il suo
+ *   pezzo. Un file già completo in [into] (lo stesso Uri, allo stesso posto della lista: un tentativo di prima, anche
+ *   prima di una morte del processo) si riprende com'è, senza riaprire l'altra app. Una copia nuova non prende mai il nome
+ *   di un file che c'è già. [FluidShareInFiles.completeCopies] dice quali sono complete.
  * - [onProgress] arriva dal thread della copia, al piu' ogni 256 KB e alla fine di ogni file.
  */
 suspend fun FluidShareIn.copy(
@@ -182,7 +203,7 @@ suspend fun FluidShareIn.copy(
  * Non lancia per un file che non si legge: un permesso che non c'è più (`SecurityException`) diventa
  * [FluidShareInRetryOutcome.PermissionGone], un altro errore [FluidShareInRetryOutcome.StillUnreadable]. I tetti della
  * [policy] e lo spazio libero contano anche i file già arrivati. Su `Dispatchers.IO`; [onProgress] come in [copy], coi
- * soli file riprovati.
+ * soli file riprovati. F8.100 (E-74): come [copy], la copia nuova nasce in un pezzo e non tocca mai le copie complete.
  */
 suspend fun FluidShareIn.retry(
   context: Context,
@@ -219,7 +240,8 @@ internal class FluidIncomingStream(val input: java.io.InputStream, val declaredL
 
 /**
  * F8.88 (E-58, E-59) · Dove la copia apre gli arrivi, quanto spazio vede e (F8.97, E-69) come crea il file della copia: il
- * `ContentResolver`, lo `StorageManager` e il disco, o dei finti nelle prove.
+ * `ContentResolver`, lo `StorageManager` e il disco, o dei finti nelle prove. F8.100 (E-74): [create] crea ogni file che la
+ * copia scrive, i pezzi e il temporaneo dell'indice.
  */
 internal class FluidCopyIo(
   val open: (android.net.Uri) -> FluidIncomingStream,
@@ -253,7 +275,7 @@ internal fun fluidOpenIncoming(resolver: ContentResolver, uri: android.net.Uri):
 
 /**
  * F8.97 (E-69) · Lo spazio **vero** dove sta [dir]: il minimo fra `StorageManager.getAllocatableBytes` e lo spazio usabile
- * della cartella ([fluidRealFreeBytes]).
+ * della cartella ([fluidRealFreeBytes]). F8.100 (E-75): uno zero di `getAllocatableBytes` conta (il disco pieno).
  *
  * Perché il minimo e non `StorageManager.allocateBytes(fd, n)`. `getAllocatableBytes` conta anche la cache delle altre
  * app, che Android libera solo quando qualcuno la chiede con `allocateBytes`: con molta cache la copia credeva di avere
@@ -274,7 +296,9 @@ internal fun fluidFreeBytes(context: Context, dir: File): Long {
 
 /** F8.97 (E-69) · Il minimo fra [allocatable] (se lo `StorageManager` ha risposto con un numero vero) e [usable]. Pura. */
 internal fun fluidRealFreeBytes(allocatable: Long?, usable: Long): Long =
-  if (allocatable == null || allocatable <= 0) usable else minOf(allocatable, usable)
+  // F8.100 (E-75) · Zero è una misura vera (il disco pieno, sotto la soglia di Android): conta. Solo un numero negativo o
+  // nessuna risposta lasciano lo spazio usabile.
+  if (allocatable == null || allocatable < 0) usable else minOf(allocatable, usable)
 
 internal suspend fun fluidCopyIncoming(
   io: FluidCopyIo,
@@ -285,14 +309,31 @@ internal suspend fun fluidCopyIncoming(
   unsafe: (android.net.Uri) -> Boolean = { false },
 ): List<FluidCopiedFile> {
   into.mkdirs()
+  // F8.100 (E-74) · Una pubblicazione interrotta da una morte si finisce, i pezzi a metà si tolgono.
+  fluidOpenSessionSafely(io, into)
   val declaredTotal = files.take(policy.maxFiles).mapNotNull { it.sizeBytes }.takeIf { it.size == minOf(files.size, policy.maxFiles) }?.sum()
   var copied = 0L
-  val used = HashSet<String>()
   return files.mapIndexed { index, file ->
     coroutineContext.ensureActive()
-    val attempt = fluidCopyOne(io, file, index, index, files.size, policy, into, used, copied, declaredTotal, onProgress, unsafe)
+    val attempt = fluidCopyOne(io, file, index, index, files.size, policy, into, copied, declaredTotal, onProgress, unsafe)
     copied += attempt.written
     attempt.copy
+  }
+}
+
+/**
+ * F8.100 (E-74) · [fluidOpenSession] sotto il lucchetto di [into], senza cancellazione. Un errore del disco qui non ferma la
+ * copia: si va avanti senza riprendere (e senza togliere niente).
+ */
+private suspend fun fluidOpenSessionSafely(io: FluidCopyIo, into: File) {
+  withContext(NonCancellable) {
+    fluidSessionLock(into).withLock {
+      try {
+        fluidOpenSession(into, io.create)
+      } catch (_: IOException) {
+      } catch (_: RuntimeException) {
+      }
+    }
   }
 }
 
@@ -314,7 +355,6 @@ private suspend fun fluidCopyOne(
   count: Int,
   policy: FluidShareInPolicy,
   into: File,
-  used: MutableSet<String>,
   copied: Long,
   declaredTotal: Long?,
   onProgress: (FluidShareInProgress) -> Unit,
@@ -326,12 +366,30 @@ private suspend fun fluidCopyOne(
     !policy.accepts(file.mimeType) -> FluidShareInProblem.TypeNotAccepted
     (file.sizeBytes ?: 0) > policy.maxFileBytes -> FluidShareInProblem.TooLarge
     copied + (file.sizeBytes ?: 0) > policy.maxTotalBytes -> FluidShareInProblem.TooLarge
-    // E-59 · Il peso dichiarato non ci sta, col margine: non si apre nemmeno.
-    fluidSpaceLeft(io) - (file.sizeBytes ?: 0) < policy.minFreeBytes -> FluidShareInProblem.NoSpace
     else -> null
   }
   if (problem != null) return FluidCopyAttempt(FluidCopiedFile(file, null, problem), 0L, denied = false)
-  val target = File(into, fluidUniqueName(fluidIncomingName(file, index), used))
+  val uri = file.uri.toString()
+  val lock = fluidSessionLock(into)
+  // F8.100 (E-74) · Già completo in questa cartella (un tentativo di prima, anche prima di una morte del processo): si
+  // riprende com'è, senza riaprire l'altra app. I tetti contano anche lui; un tetto che ora lo ferma non lo toglie.
+  val kept = withContext(NonCancellable) { lock.withLock { runCatching { fluidCompleteCopy(into, index, uri) }.getOrNull() } }
+  if (kept != null) {
+    val bytes = kept.length()
+    if (bytes > policy.maxFileBytes || copied + bytes > policy.maxTotalBytes) {
+      return FluidCopyAttempt(FluidCopiedFile(file, null, FluidShareInProblem.TooLarge), 0L, denied = false)
+    }
+    onProgress(FluidShareInProgress(copied + bytes, declaredTotal, step, count))
+    return FluidCopyAttempt(FluidCopiedFile(file, kept, null), bytes, denied = false)
+  }
+  // E-59 · Il peso dichiarato non ci sta, col margine: non si apre nemmeno.
+  if (fluidSpaceLeft(io) - (file.sizeBytes ?: 0) < policy.minFreeBytes) {
+    return FluidCopyAttempt(FluidCopiedFile(file, null, FluidShareInProblem.NoSpace), 0L, denied = false)
+  }
+  // F8.100 (E-74) · La copia nasce in un pezzo nascosto, mai sul nome finale: un tentativo che non va a buon fine toglie
+  // solo il suo pezzo, e una copia completa di prima resta intatta.
+  val part = fluidNewPart(into)
+  var target: File? = null
   var written = 0L
   var lastReport = 0L
   var lastSpaceCheck = 0L
@@ -341,7 +399,7 @@ private suspend fun fluidCopyOne(
     opened.input.use { stream ->
       // E-69 · Anche la creazione del file (e l'apertura dell'uscita) può dire «disco pieno».
       val output = try {
-        io.create(target)
+        io.create(part)
       } catch (e: IOException) {
         if (fluidIsNoSpace(e)) throw FluidNoSpace() else throw e
       }
@@ -370,6 +428,8 @@ private suspend fun fluidCopyOne(
         }
         try {
           out.flush()
+          // F8.100 (E-74) · I byte sul disco prima della pubblicazione: dopo una morte, una copia pubblicata è intera.
+          (out as? java.io.FileOutputStream)?.fd?.sync()
         } catch (e: IOException) {
           if (fluidIsNoSpace(e)) throw FluidNoSpace() else throw e
         }
@@ -378,6 +438,16 @@ private suspend fun fluidCopyOne(
       opened.checkError()
       // E-58 · Finito prima del peso dichiarato: un file a metà, non arrivato.
       if (listOfNotNull(file.sizeBytes, opened.declaredLength).any { written < it }) throw IOException("Flusso troncato: $written byte")
+      // F8.100 (E-74) · Il pezzo sul disco ha tutti i byte letti.
+      if (part.length() != written) throw IOException("Pezzo di ${part.length()} byte su $written")
+      // F8.100 (E-75) · Il margine si ricontrolla a fine copia: anche un flusso di peso ignoto sotto gli 8 MiB (dove il
+      // controllo a blocchi non arriva), e lo spazio sceso dopo l'ultimo controllo.
+      if (fluidSpaceLeft(io) < policy.minFreeBytes) throw FluidNoSpace()
+    }
+    // F8.100 (E-74) · Verificato: si pubblica (la voce nell'indice, la rinomina atomica, la voce completa), senza
+    // cancellazione, sotto il lucchetto della cartella.
+    target = withContext(NonCancellable) {
+      lock.withLock { fluidPublish(into, part, index, uri, fluidIncomingName(file, index), written, io.create) }
     }
     null
   } catch (_: FluidTooLarge) {
@@ -393,24 +463,27 @@ private suspend fun fluidCopyOne(
   } catch (_: IllegalArgumentException) {
     FluidShareInProblem.Unreadable
   } catch (c: CancellationException) {
-    target.delete()
+    part.delete()
+    fluidReleasePart(part)
     throw c
   } catch (_: RuntimeException) {
     // R2 · Un provider di un'altra app puo' lanciare qualsiasi eccezione che passa il Binder (IllegalStateException,
     // NullPointerException, UnsupportedOperationException…): un arrivo rotto non butta gli altri.
     FluidShareInProblem.Unreadable
   } catch (t: Throwable) {
-    target.delete()
+    part.delete()
+    fluidReleasePart(part)
     throw t
   }
-  return if (result != null) {
-    target.delete()
-    // Il nome torna libero: un altro arrivo (o «Riprova») lo può prendere.
-    used.remove(target.name.lowercase(Locale.ROOT))
-    FluidCopyAttempt(FluidCopiedFile(file, null, result), 0L, denied)
+  // F8.100 (E-74) · Si toglie solo il pezzo (dopo la pubblicazione non c'è più): mai il nome finale.
+  part.delete()
+  fluidReleasePart(part)
+  val published = target
+  return if (result != null || published == null) {
+    FluidCopyAttempt(FluidCopiedFile(file, null, result ?: FluidShareInProblem.Unreadable), 0L, denied)
   } else {
     onProgress(FluidShareInProgress(copied + written, declaredTotal, step, count))
-    FluidCopyAttempt(FluidCopiedFile(file, target, null), written, denied = false)
+    FluidCopyAttempt(FluidCopiedFile(file, published, null), published.length(), denied = false)
   }
 }
 
@@ -451,15 +524,16 @@ internal suspend fun fluidRetryIncoming(
   val targets = copies.withIndex().filter { (_, c) -> c.problem == FluidShareInProblem.Unreadable && !skip(c.source) }
   if (targets.isEmpty()) return FluidShareInRetry(copies, emptyList())
   into.mkdirs()
-  // I nomi delle copie che ci sono gia': la copia nuova non ne prende uno.
-  val used = copies.mapNotNullTo(HashSet()) { c -> c.file?.takeIf { c.ok }?.name?.lowercase(Locale.ROOT) }
+  // F8.100 (E-74) · Come la copia: la cartella si riprende, e la copia nuova nasce in un pezzo e non prende mai il nome
+  // di un file che c'è già.
+  fluidOpenSessionSafely(io, into)
   var copied = copies.sumOf { c -> if (c.ok) c.file!!.length() else 0L }
   val declared = targets.mapNotNull { it.value.source.sizeBytes }.takeIf { it.size == targets.size }?.sum()?.let { copied + it }
   val out = copies.toMutableList()
   val retried = ArrayList<FluidShareInRetried>(targets.size)
   targets.forEachIndexed { step, (index, old) ->
     coroutineContext.ensureActive()
-    val attempt = fluidCopyOne(io, old.source, index, step, targets.size, policy, into, used, copied, declared, onProgress, unsafe)
+    val attempt = fluidCopyOne(io, old.source, index, step, targets.size, policy, into, copied, declared, onProgress, unsafe)
     copied += attempt.written
     out[index] = attempt.copy
     val outcome = when {

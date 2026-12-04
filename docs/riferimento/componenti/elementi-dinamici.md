@@ -686,6 +686,26 @@ prende la pillola è l'attività della card aperta, poi un esito in vista, poi l
 arrivata; le altre sono il contatore («+2»). Con due barre in vista (lista e dettaglio) la pillola è **una sola**, di serie
 in quella del dettaglio (`pane`).
 
+**Il tocco fuori dalla card** (F8.101, E-76 di Pampa Archive). La card è un popover parallelo: niente velo, la pagina si
+legge e si aggiorna sotto, TalkBack ci arriva. I suoi tasti prendono il dito (F8.95). Di serie il primo gesto fuori dalla
+card la chiude **e basta** (`cardOutsideTouch = FluidOutsideTouch.Dismiss`): niente del gesto arriva alla pagina, né il
+clic né lo scorrimento, come un popover di iOS; la pagina risponde dal tocco dopo. Indietro la chiude come prima.
+`FluidOutsideTouch.PassThrough` rimette il comportamento prima di F8.101: il tocco fuori chiude la card e arriva anche alla
+pagina. Le regole stanno in [menu-modali](menu-modali.md), «Modalità e velo».
+
+```kotlin
+// Pampa Archive (E-76): con una selezione attiva, il tocco che chiude la card non deve arrivare a «Elimina» nella barra
+// sotto. È la serie: basta l'host, e lo schermo che il guscio rimetteva sotto l'host dei modali si toglie.
+FluidActivityHost(activities) {
+  ArchiveShell()
+}
+
+// Un'app che vuole il tocco che passa (una mappa che deve continuare a scorrere sotto la card), come prima di F8.101:
+FluidActivityHost(activities, cardOutsideTouch = FluidOutsideTouch.PassThrough) {
+  App()
+}
+```
+
 **Le scelte di Alessio.** Una per l'app, pubblicata alla radice e mostrata da ogni barra; una pagina può nasconderla (21
 novembre); **al posto del titolo**, «in quanto già il titolo è dinamico in base alla pagina» (21 novembre); a barra
 ritirata «resta come anellino» (22 novembre); con due barre in vista una pillola sola (22 novembre). Dopo i video del

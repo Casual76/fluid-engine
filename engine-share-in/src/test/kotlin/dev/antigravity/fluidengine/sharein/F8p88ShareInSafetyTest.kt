@@ -203,7 +203,8 @@ class F8p88ShareInSafetyTest {
     // Intero: arriva.
     val whole = copy(listOf(file("intero.bin", 3L * 1024)), into, FluidCopyIo({ stream(3 * 1024, declared = 3L * 1024) }, { Long.MAX_VALUE })).single()
     assertTrue(whole.ok)
-    assertEquals("i file a metà si tolgono", listOf("intero.bin"), into.listFiles()!!.map { it.name })
+    // F8.100 (E-74) · Accanto alle copie c'è l'indice dell'engine, che comincia col punto e non è una copia.
+    assertEquals("i file a metà si tolgono", listOf("intero.bin"), into.listFiles()!!.map { it.name }.filter { !it.startsWith(".") })
   }
 
   @Test fun anErrorOfTheDescriptorIsNotAFile() {

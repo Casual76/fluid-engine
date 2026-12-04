@@ -44,7 +44,7 @@ internal suspend fun sceneThumbnail(request: FluidViewerRequest, sizePx: Int): I
     val sidecars = mutableMapOf<String, ByteArray?>()
     suspend fun local(path: String): ByteArray? {
       if (path !in sidecars) {
-        val data = (source as? FluidSceneSource)?.openRelative(path)?.use { FluidViewerRaster.readBytes(it, remaining) }
+        val data = source.sceneSidecar(path)?.use { FluidViewerRaster.readBytes(it, remaining) }
         sidecars[path] = data
         remaining -= data?.size ?: 0
       }

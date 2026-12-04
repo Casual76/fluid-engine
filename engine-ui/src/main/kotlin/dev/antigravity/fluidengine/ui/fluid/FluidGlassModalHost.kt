@@ -320,6 +320,12 @@ internal class FluidGlassModalEntry(
    * pagina intera: sale dal basso e scende, Indietro, il fuoco, la pagina sotto nascosta.
    */
   var immersive by mutableStateOf(false)
+
+  /**
+   * F8.101 · Il gesto fuori dal pannello, se la voce è un compito parallelo: lo scrive il portale. Le voci che il portale
+   * non scrive (la conferma sopra il comando) restano di serie, [FluidOutsideTouch.Dismiss].
+   */
+  var outsideTouch by mutableStateOf(FluidOutsideTouch.Dismiss)
   val sheetBackground = FluidSheetBackground()
   val outsideTapArea = FluidModalHitArea()
   val blocksPage: Boolean get() =
@@ -494,18 +500,23 @@ fun FluidGlassModalHost(
     // stava sulla radice dell'host, grande quanto la finestra: Compose divideva coi fratelli ANCHE i tocchi sul pannello, e
     // nel passaggio principale la pagina (in coda al percorso del tocco) li riceveva prima del pannello. La riga sotto un
     // tasto della card prendeva il dito, e il tasto non agiva. Ora l'osservatore è un nodo suo, SOTTO l'host: un tocco sul
-    // pannello lo prende l'host, che non divide niente; un tocco fuori non tocca niente dell'host e scende all'osservatore,
-    // che lo divide con la pagina come prima.
+    // pannello lo prende l'host, che non divide niente; un tocco fuori non tocca niente dell'host e scende all'osservatore.
+    // F8.101 (E-76 di Pampa Archive): di serie l'osservatore NON divide più il tocco fuori ([FluidOutsideTouch.Dismiss]):
+    // il gesto chiude il compito e la pagina non ne riceve niente, come un popover di iOS. Con
+    // [FluidOutsideTouch.PassThrough] lo divide con la pagina, come prima di F8.101.
     val parallel = state.topEntry()?.takeIf { !it.blocksPage && !fluidModalSlidesUp(it.presentation) }
     val space = remember { FluidModalHostSpace() }
     val outsideTap = if (parallel != null) {
       val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
-      FluidParallelModalTapElement(parallel.outsideTapArea, slop, parallel.onDismissRequest, space)
+      FluidParallelModalTapElement(
+        parallel.outsideTapArea, slop, parallel.onDismissRequest, space,
+        passThrough = parallel.outsideTouch == FluidOutsideTouch.PassThrough,
+      )
     } else null
     // Sopra un altro modale aperto (un popover nato da un foglio o da un altro popover) l'osservatore sta nell'host, subito
-    // sotto il pannello parallelo, e divide il tocco coi modali sotto: un tocco su di loro chiude il popover e arriva a
-    // loro, come prima. Lì l'host prende ogni tocco fuori dal pannello, quindi la pagina non lo riceve: se il modale sotto
-    // la copre è giusto; se è anche lui parallelo, il primo tocco sulla pagina chiude solo il popover di sopra.
+    // sotto il pannello parallelo: con PassThrough divide il tocco coi modali sotto (un tocco su di loro chiude il popover e
+    // arriva a loro); di serie lo tiene. Lì l'host prende ogni tocco fuori dal pannello, quindi la pagina non lo riceve: se
+    // il modale sotto la copre è giusto; se è anche lui parallelo, il primo tocco sulla pagina chiude solo il popover di sopra.
     val overModal = parallel != null && state.entries.any { it !== parallel && it.visible }
     if (outsideTap != null && !overModal) FluidParallelOutsideTaps(outsideTap)
     Box(modifier = modifier.fillMaxSize().onPlaced { space.coordinates = it }) {
@@ -1051,6 +1062,8 @@ private object FluidParallelOutsideTapsKey {
  * ciò su cui il tocco deve continuare (la pagina, o il modale sotto il pannello parallelo) e sotto il pannello. Compose
  * divide il tocco coi fratelli solo nel livello del nodo che lo chiede: per questo sta accanto alla pagina, non dentro
  * l'host. Il pannello è sopra di lei (è dell'host, o sta più in alto nell'host): un tocco sul pannello non arriva qui.
+ *
+ * F8.101 · Di serie non divide niente: la scatola è colpita in ogni punto fuori dal pannello, e Compose si ferma lì.
  */
 @Composable
 private fun FluidParallelOutsideTaps(element: FluidParallelModalTapElement) {
@@ -1062,13 +1075,19 @@ private data class FluidParallelModalTapElement(
   val slop: Float,
   val onDismiss: () -> Unit,
   val space: FluidModalHostSpace,
+  /** F8.101 · [FluidOutsideTouch.PassThrough]: il tocco fuori arriva anche a ciò che sta sotto. */
+  val passThrough: Boolean,
 ) : ModifierNodeElement<FluidParallelModalTapNode>() {
-  override fun create() = FluidParallelModalTapNode(area, slop, onDismiss, space)
+  override fun create() = FluidParallelModalTapNode(area, slop, onDismiss, space, passThrough)
   override fun update(node: FluidParallelModalTapNode) {
     node.area = area
     node.slop = slop
     node.onDismiss = onDismiss
     node.space = space
+    if (node.passThrough != passThrough) {
+      node.passThrough = passThrough
+      node.onCancelPointerInput()
+    }
   }
   override fun InspectorInfo.inspectableProperties() { name = "fluidParallelModalOutsideTap" }
 }
@@ -1078,11 +1097,15 @@ private class FluidParallelModalTapNode(
   var slop: Float,
   var onDismiss: () -> Unit,
   var space: FluidModalHostSpace,
+  var passThrough: Boolean,
 ) : Modifier.Node(), PointerInputModifierNode {
   private var pointer: PointerId? = null
   private var origin = Offset.Zero
 
-  override fun sharePointerInputWithSiblings(): Boolean = true
+  /** F8.101 · Un gesto cominciato fuori che questo nodo tiene per sé ([FluidOutsideTouch.Dismiss]). */
+  private var held = false
+
+  override fun sharePointerInputWithSiblings(): Boolean = passThrough
 
   /** [position] (nelle coordinate di questo nodo) in quelle della radice dell'host, dove stanno i limiti del pannello. */
   private fun inHost(position: Offset): Offset {
@@ -1093,6 +1116,10 @@ private class FluidParallelModalTapNode(
 
   override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
     if (pass != PointerEventPass.Initial) return
+    if (!passThrough) {
+      holdOutsideGesture(pointerEvent)
+      return
+    }
     val change = pointerEvent.changes.singleOrNull() ?: run { onCancelPointerInput(); return }
     val position = inHost(change.position)
     if (!change.previousPressed && change.pressed) {
@@ -1107,5 +1134,31 @@ private class FluidParallelModalTapNode(
     }
   }
 
-  override fun onCancelPointerInput() { pointer = null }
+  /**
+   * F8.101 · [FluidOutsideTouch.Dismiss]: il gesto che comincia fuori dal pannello è di questo nodo dal primo dito
+   * all'ultimo, e chiude il compito quando tutte le dita si sollevano (un tocco, una pressione lunga, uno scorrimento).
+   * Sotto non c'è nessuno a riceverlo (il nodo non divide); ogni cambio si consuma anche per chi sta sopra nell'albero
+   * (un antenato che scorre o che chiude la tastiera al tocco), che lo legge dopo, nel passaggio principale.
+   * Un punto dentro i limiti del pannello che il pannello non prende (un angolo fuori dalla sagoma tonda) non chiude.
+   */
+  private fun holdOutsideGesture(pointerEvent: PointerEvent) {
+    val changes = pointerEvent.changes
+    if (changes.isEmpty()) return
+    if (!held) {
+      val down = changes.firstOrNull { !it.previousPressed && it.pressed } ?: return
+      held = true
+      pointer = down.id.takeIf { !area.bounds.contains(inHost(down.position)) }
+    }
+    changes.forEach { it.consume() }
+    if (changes.none { it.pressed }) {
+      val dismiss = pointer != null
+      onCancelPointerInput()
+      if (dismiss) onDismiss()
+    }
+  }
+
+  override fun onCancelPointerInput() {
+    pointer = null
+    held = false
+  }
 }

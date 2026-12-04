@@ -27,6 +27,26 @@ enum class FluidCompactAdaptation { Sheet, Popover }
 /** Un compito modale oscura e blocca la pagina. Un compito parallelo lascia la pagina attiva. */
 enum class FluidPresentationMode { Modal, Parallel }
 
+/**
+ * F8.101 · Che cosa fa un gesto che comincia **fuori** dal pannello di un compito parallelo
+ * ([FluidPresentationMode.Parallel]: un popover con una sorgente, la card della pillola, la conferma sopra il comando).
+ */
+enum class FluidOutsideTouch {
+  /**
+   * Di serie. Il gesto chiude il compito quando il dito si solleva, e **niente** del gesto arriva alla pagina: né il
+   * tocco, né la pressione, né lo scorrimento. Come un popover di iOS, che finché è aperto tiene per sé i tocchi fuori
+   * (`UIPopoverPresentationController.passthroughViews` vuoto). La pagina resta per il resto parallela: senza velo,
+   * raggiungibile da TalkBack e dalla tastiera; dal tocco dopo risponde come sempre.
+   */
+  Dismiss,
+
+  /**
+   * Il gesto chiude il compito **e** arriva anche alla pagina: un tocco ci clicca, uno scorrimento la scorre (allora il
+   * compito resta aperto). È il comportamento prima di F8.101; come `passthroughViews`, ma per tutta la pagina.
+   */
+  PassThrough,
+}
+
 // Il lato di chi dichiara un modale: le presentazioni, `FluidContextAction`, il portale (due overload) e
 // `fluidExpandOrigin`. Non disegna niente: scrive nella voce dell'host (`FluidGlassModalHost.kt`).
 // Spezzato da `FluidGlassModal.kt` in F5A.0, senza cambiare un comportamento.
@@ -270,6 +290,8 @@ fun FluidGlassModalPortal(
  * la corsa, ritorno compreso. In larghezza compatta si presenta come foglio di contenuto.
  * Il popover è parallelo di serie; il foglio adattato è modale. [mode] permette di dichiarare
  * come il compito si integra con la pagina. Un [origin] geometrico può fare da ripiego.
+ * [outsideTouch] (F8.101) dice se un gesto fuori dal pannello di un compito parallelo lo chiude e basta (di serie) o
+ * arriva anche alla pagina.
  */
 @Composable
 fun FluidGlassModalPortal(
@@ -284,6 +306,7 @@ fun FluidGlassModalPortal(
   source: FluidTransitionSource? = null,
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
   mode: FluidPresentationMode? = null,
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val compact = LocalConfiguration.current.screenWidthDp in 1 until FluidModalCompactWidth
@@ -298,6 +321,7 @@ fun FluidGlassModalPortal(
     } else {
       FluidPresentationMode.Modal
     },
+    outsideTouch = outsideTouch,
     content = content,
   )
 }
@@ -323,6 +347,8 @@ internal fun FluidGlassModalPortalEntry(
   pageSheet: Boolean = false,
   /** F8.99 · Una pagina intera senza la sua pagina (le storie): vedi `FluidGlassModalEntry.immersive`. */
   immersive: Boolean = false,
+  /** F8.101 · Il gesto fuori da un compito parallelo: vedi [FluidOutsideTouch]. */
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
   content: @Composable ColumnScope.() -> Unit,
 ) {
   val host = LocalFluidGlassModalHostState.current ?: return
@@ -344,6 +370,7 @@ internal fun FluidGlassModalPortalEntry(
     entry.content = content
     entry.pageSheet = pageSheet
     entry.immersive = immersive
+    entry.outsideTouch = outsideTouch
     // Il popover sceglie l'adattamento all'apertura. Un cambio di larghezza durante la corsa
     // non sposta il contenuto in un altro layer e non restituisce il tasto in anticipo.
     if (mode == null || opening || (!visible && !entry.lifted)) {
@@ -373,6 +400,7 @@ fun <T : Any> FluidGlassModalPortal(
   source: FluidTransitionSource? = null,
   compactAdaptation: FluidCompactAdaptation = FluidCompactAdaptation.Sheet,
   mode: FluidPresentationMode? = null,
+  outsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
   content: @Composable ColumnScope.(T) -> Unit,
 ) {
   var lastItem by remember { mutableStateOf(item) }
@@ -389,6 +417,7 @@ fun <T : Any> FluidGlassModalPortal(
     source = source,
     compactAdaptation = compactAdaptation,
     mode = mode,
+    outsideTouch = outsideTouch,
   ) { lastItem?.let { content(it) } }
 }
 

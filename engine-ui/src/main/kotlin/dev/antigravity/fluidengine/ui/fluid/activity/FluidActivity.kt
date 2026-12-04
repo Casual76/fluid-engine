@@ -94,6 +94,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidCompactAdaptation
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
+import dev.antigravity.fluidengine.ui.fluid.FluidOutsideTouch
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
 import dev.antigravity.fluidengine.ui.fluid.FluidPaneRole
@@ -1047,9 +1048,17 @@ val LocalFluidActivityHostState: CompositionLocal<FluidActivityHostState?> get()
  * l'esito e ospita la card estesa (un popover dalla pillola: va dentro l'host dei modali, `LocalFluidGlassModalHostState`).
  * Ogni barra in alto dichiarata (`FluidScreen(toolbar = …)`, `FluidPageChrome`, la barra dell'host delle pagine in ogni
  * pagina) mostra la pillola da sola; una pagina che non la vuole scrive `activity(hidden = true)` nella sua barra.
+ *
+ * [cardOutsideTouch] (F8.101): un gesto fuori dalla card aperta la chiude e basta ([FluidOutsideTouch.Dismiss], di
+ * serie: la pagina sotto non ne riceve niente, come un popover di iOS), o la chiude e arriva anche alla pagina
+ * ([FluidOutsideTouch.PassThrough], il comportamento prima di F8.101).
  */
 @Composable
-fun FluidActivityHost(state: FluidActivityHostState, content: @Composable () -> Unit) {
+fun FluidActivityHost(
+  state: FluidActivityHostState,
+  cardOutsideTouch: FluidOutsideTouch = FluidOutsideTouch.Dismiss,
+  content: @Composable () -> Unit,
+) {
   LaunchedEffect(state) {
     // Il tempo degli esiti. Un cambio della coda riparte da capo con la scadenza nuova.
     snapshotFlow { state.queue.nextDeadline() }.collectLatest { deadline ->
@@ -1071,7 +1080,7 @@ fun FluidActivityHost(state: FluidActivityHostState, content: @Composable () -> 
   }
   CompositionLocalProvider(LocalFluidActivityHost provides state) {
     content()
-    FluidActivityCard(state)
+    FluidActivityCard(state, cardOutsideTouch)
   }
 }
 
@@ -2087,7 +2096,7 @@ internal fun fluidActivityCardCommands(display: FluidActivityDisplay, labels: Fl
  * (F6B.0 §9, WWDC26 223: ≈367 ms dalla prima deviazione alla posa, col contenuto sfocato fino alla posa).
  */
 @Composable
-private fun FluidActivityCard(state: FluidActivityHostState) {
+private fun FluidActivityCard(state: FluidActivityHostState, outsideTouch: FluidOutsideTouch) {
   val display = state.queue.display?.takeIf { state.expanded }
   val labels = LocalFluidActivityLabels.current
   FluidGlassModalPortal(
@@ -2096,6 +2105,7 @@ private fun FluidActivityCard(state: FluidActivityHostState) {
     paneTitle = display?.activity?.title,
     source = state.expandedSource,
     compactAdaptation = FluidCompactAdaptation.Popover,
+    outsideTouch = outsideTouch,
   ) { shown ->
     // Un comando non chiude la card da sé: la chiude l'app che toglie l'attività, o «Apri», che porta altrove. Pausa e
     // Riprendi la lasciano aperta, e la card mostra il nuovo stato; un'attività che finisce ci mostra l'esito.

@@ -18,9 +18,26 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import kotlin.math.abs
 
-/** Sorgente di un modello con file a fianco. L'app apre solo percorsi relativi nella cartella concessa. */
+/**
+ * Sorgente di un modello con file a fianco. L'app apre solo percorsi relativi nella cartella concessa.
+ *
+ * Dalla F8.102 [openRelative] è di ogni `FluidViewerSource` (di serie `null`), e il visore la riempie con
+ * `FluidViewerOptions.relative`: questa interfaccia resta per chi la implementa già, e obbliga a scriverlo.
+ */
 interface FluidSceneSource : FluidViewerSource {
-  suspend fun openRelative(path: String): InputStream?
+  override suspend fun openRelative(path: String): InputStream?
+}
+
+/**
+ * F8.102 (E-77) · Un file accanto dalla sorgente: [path] è già ripulito dalla famiglia (`localResource`). Un errore di chi
+ * lo dà (l'app, un provider) vale «non c'è».
+ */
+internal suspend fun FluidViewerSource.sceneSidecar(path: String): InputStream? = try {
+  openRelative(path)
+} catch (e: kotlinx.coroutines.CancellationException) {
+  throw e
+} catch (_: Exception) {
+  null
 }
 
 /** Contatori e misure del glTF preparato, nelle unità originali del modello. */
@@ -148,7 +165,7 @@ internal suspend fun readModel(source: FluidViewerSource, suggestedFormat: Strin
   val sidecars = HashMap<String, ByteArray?>()
   suspend fun read(path: String): ByteArray? {
     if (sidecars.containsKey(path)) return sidecars[path]
-    val data = (source as? FluidSceneSource)?.openRelative(path)?.use { it.readSceneBytes(remaining) }
+    val data = source.sceneSidecar(path)?.use { it.readSceneBytes(remaining) }
     sidecars[path] = data
     if (data != null) remaining -= data.size
     return data

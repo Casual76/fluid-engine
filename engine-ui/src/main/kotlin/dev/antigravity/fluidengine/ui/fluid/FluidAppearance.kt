@@ -202,8 +202,8 @@ object FluidAppearance {
   )
 
   /**
-   * Il nome del preset: stesso nome, o colore `#rrggbb` uguale o più vicino (aspetto comune di Pampa Store).
-   * Senza una scelta valida restituisce il nome del marchio di serie. Per sapere quale pallino accendere,
+   * Il nome della scelta: stesso nome, o colore `#rrggbb` uguale o più vicino (aspetto comune di Pampa Store).
+   * Restituisce il nome del marchio di serie se vince per colore o manca una scelta valida. Per sapere quale pallino accendere,
    * usa [accentChoice]: il marchio di serie e il Blu storico condividono il nome `fluid`.
    */
   fun presetName(name: String, presets: List<AccentPreset> = fluidAccentPresets): String =
@@ -220,11 +220,18 @@ object FluidAppearance {
     settings: EngineSettings,
     presets: List<AccentPreset> = fluidAccentPresets,
     dynamicSupported: Boolean,
+  ): FluidAccentChoice = accentChoice(settings, presets, dynamicSupported, FluidDefaultBrand)
+
+  internal fun accentChoice(
+    settings: EngineSettings,
+    presets: List<AccentPreset>,
+    dynamicSupported: Boolean,
+    brand: AccentPreset,
   ): FluidAccentChoice = when (settings.accentMode) {
     AccentMode.BRAND -> FluidAccentChoice.Brand
     AccentMode.DYNAMIC ->
       if (dynamicSupported && settings.dynamicColorEnabled) FluidAccentChoice.Dynamic else FluidAccentChoice.Brand
-    AccentMode.CUSTOM_PRESET -> findFluidAccentPreset(settings.customAccentName, presets)
+    AccentMode.CUSTOM_PRESET -> findFluidAccentPreset(settings.customAccentName, presets, brand)
       ?.let { FluidAccentChoice.Preset(it.name) } ?: FluidAccentChoice.Brand
   }
 
@@ -411,7 +418,7 @@ fun FluidAccentPicker(
   dynamicLabel: String = FluidAppearanceStrings.of(fluidLanguage()).accentDynamic,
 ) {
   FluidAccentPicker(
-    selected = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null),
+    selected = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null, brand = brand),
     onSelect = { choice ->
       val next = FluidAppearance.withAccent(settings, choice)
       if (next != settings) onSettingsChange(next)
@@ -545,7 +552,7 @@ fun LazyListScope.fluidAppearanceSection(
   }
   if (accent) item(key = "$keyPrefix-accent") {
     val dynamicColor = if (dynamicAccent) fluidDynamicAccentColor(GlassDefaults.isDarkSurface()) else null
-    val chosen = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null)
+    val chosen = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null, brand = brand)
     FluidListGroup(glass = glass) {
       FluidListRow(
         title = strings.accent,

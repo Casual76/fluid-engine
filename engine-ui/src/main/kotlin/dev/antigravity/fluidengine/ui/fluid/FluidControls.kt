@@ -552,7 +552,7 @@ fun <T> FluidSegmentedControl(
 
   BoxWithConstraints(
     modifier = modifier
-      .alpha(if (enabled) 1f else 0.5f)
+      .fluidDimmed(enabled, 0.5f)
       .fillMaxWidth()
       .height(SegmentHeight),
   ) {

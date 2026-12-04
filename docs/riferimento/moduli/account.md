@@ -128,8 +128,8 @@ ha il tema di Pampa Store **senza scrivere niente**. La regola di chi vince, cam
 (se l'utente gliel'ha data e l'app non segue il comune), **poi il tema comune**, **poi i valori dell'app**. I primi due
 gradini sono `PampaAppearance.layerOf`, il terzo `EngineAppearanceLayer.applyTo`. Le chiavi sono quelle del contratto
 (`prefs.json`): `appearance.mode` (chiaro, scuro, automatico; il nero vero resta dell'app), `appearance.accent` (un
-colore `#rrggbb`, che il tema porta sul preset con quel colore o sul più vicino, oppure `app` = il marchio di ogni app e
-`system` = i colori del sistema), `appearance.glass` (F10.8b: **la chiarezza del vetro**, un numero da 0
+colore `#rrggbb`, che il tema cerca fra i preset e il marchio dell'app. Vale il colore esatto in chiaro o in scuro,
+poi il più vicino fra i colori in chiaro. `app` sceglie direttamente il marchio di ogni app e `system` i colori del sistema), `appearance.glass` (F10.8b: **la chiarezza del vetro**, un numero da 0
 «perfettamente trasparente» a 1 «più sfocato, come ora», di serie 1; sul cursore `LocalFluidGlassPreference` è la metà
 trasparente, `PampaAppearance.glassPreferenceOf` = chiarezza × 0,5, e a 1 il vetro è quello di serie al bit),
 `appearance.textScale`

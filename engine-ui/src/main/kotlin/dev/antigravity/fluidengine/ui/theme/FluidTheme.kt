@@ -173,20 +173,29 @@ internal fun fluidAccentPresetFor(
   name: String,
   presets: List<AccentPreset>,
   brand: AccentPreset = FluidDefaultBrand,
-): AccentPreset = findFluidAccentPreset(name, presets) ?: brand
+): AccentPreset = findFluidAccentPreset(name, presets, brand) ?: brand
 
 /**
- * Il preset che vale per [name]: quello con lo stesso nome, a meno delle maiuscole; altrimenti, se [name] è un colore
- * `#rrggbb` (l'accento dell'aspetto comune di Pampa Store, F10.8, che fra le app viaggia come colore), il preset con
- * quel colore in chiaro o in scuro, e se nessuno lo ha **il più vicino** in RGB fra i colori in chiaro. Senza una
- * scelta valida torna null: il tema usa il marchio e il selettore accende il pallino del marchio.
+ * Cerca prima [name] tra i nomi dei preset, senza distinguere maiuscole e minuscole. Per un colore
+ * `#rrggbb` dello Store cerca una corrispondenza esatta in chiaro o in scuro, poi il colore in chiaro
+ * più vicino in RGB. Il [brand] dell'app partecipa alla ricerca per colore (F8.91c). A parità vince il
+ * preset già offerto nel selettore. Torna `null` quando vince il marchio o quando la scelta non è valida:
+ * tema e selettore usano il marchio, anche se il suo nome coincide con quello di un preset.
  */
-internal fun findFluidAccentPreset(name: String, presets: List<AccentPreset>): AccentPreset? {
+internal fun findFluidAccentPreset(name: String, presets: List<AccentPreset>, brand: AccentPreset): AccentPreset? {
   val pool = presets.ifEmpty { fluidAccentPresets }
   pool.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
   val argb = parseAccentHex(name) ?: return null
-  pool.firstOrNull { (it.light.toArgb() and 0xFFFFFF) == argb || (it.dark.toArgb() and 0xFFFFFF) == argb }?.let { return it }
-  return pool.minBy { rgbDistance(it.light.toArgb() and 0xFFFFFF, argb) }
+
+  fun matches(preset: AccentPreset): Boolean =
+    (preset.light.toArgb() and 0xFFFFFF) == argb || (preset.dark.toArgb() and 0xFFFFFF) == argb
+
+  pool.firstOrNull(::matches)?.let { return it }
+  if (matches(brand)) return null
+
+  fun distance(preset: AccentPreset): Int = rgbDistance(preset.light.toArgb() and 0xFFFFFF, argb)
+  val nearest = pool.minBy(::distance)
+  return nearest.takeIf { distance(it) <= distance(brand) }
 }
 
 /** `#rrggbb` → i 24 bit del colore, o `null` se [text] non è un colore. */
@@ -303,7 +312,7 @@ fun FluidTheme(
   val systemContrast = rememberFluidSystemContrast()
   // I tre aloni sovrapposti dell'aurora in scuro schiarivano troppo il fondo dato dalla nuova palette.
   val pampaDark = isDark && brand === FluidDefaultBrand && dynamicScheme == null &&
-    (settings.accentMode != AccentMode.CUSTOM_PRESET || findFluidAccentPreset(settings.customAccentName, presets) == null)
+    (settings.accentMode != AccentMode.CUSTOM_PRESET || findFluidAccentPreset(settings.customAccentName, presets, brand) == null)
   CompositionLocalProvider(
     LocalGlassHostView provides LocalView.current,
     LocalFluidHaptics provides themeHaptics,

@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.sample.account
 
 import android.content.Context
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -13,7 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.account.AccountTransport
 import dev.antigravity.fluidengine.account.CallResult
@@ -34,16 +40,23 @@ import dev.antigravity.fluidengine.account.host.server.TokenCache
 import dev.antigravity.fluidengine.account.host.testing.MemoryCustodyVault
 import dev.antigravity.fluidengine.account.host.testing.SoftwareDeviceKey
 import dev.antigravity.fluidengine.foundation.AccentMode
+import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
 import dev.antigravity.fluidengine.foundation.EngineSettings
+import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.storage.EngineAppearanceLayer
+import dev.antigravity.fluidengine.storage.EngineLocalAppearance
 import dev.antigravity.fluidengine.storage.EngineSettingsStore
 import dev.antigravity.fluidengine.storage.EngineSharedAppearance
+import dev.antigravity.fluidengine.ui.fluid.FluidAppearanceStrings
 import dev.antigravity.fluidengine.ui.fluid.FluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassPreference
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
+import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
+import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -234,6 +247,79 @@ class F10p8SharedThemeTest {
     assertEquals(1.25f, fontScale)
     assertEquals(FluidSystemContrast.High, contrast)
     assertEquals(true, reduced)
+  }
+
+  @Test
+  @Config(qualifiers = "it-w411dp-h1250dp-xhdpi")
+  fun `lo Store ritrova il pallino Pampa quando l'app torna a seguirlo`() {
+    val phone = Phone()
+    val client = phone.app("dev.pampa.fluidweather")
+    val accentKey = PampaAppearance.Keys.ACCENT
+    phone.appearance.setGlobal(mapOf(accentKey to "#5856D6"))
+    runBlocking { client.refresh() }
+
+    val strings = FluidAppearanceStrings.of(FluidLanguage.Italian)
+    val presets = fluidAccentPresetsOf(FluidLanguage.Italian)
+    var app by mutableStateOf(EngineLocalAppearance(EngineSettings(themeMode = ThemeMode.LIGHT)))
+    var primary = Color.Unspecified
+    compose.setContent {
+      val layer by client.sharedLayer.collectAsState(initial = null)
+      val settings = app.shown(layer)
+      FluidTheme(settings, presets = presets, systemBars = false) {
+        primary = MaterialTheme.colorScheme.primary
+        LazyColumn {
+          fluidAppearanceSection(
+            settings = settings,
+            onSettingsChange = { app = app.change(layer, settings, it) },
+            presets = presets,
+            strings = strings,
+            dynamicAccent = false,
+            glass = false,
+            haptics = false,
+            shared = app.origin(layer),
+            onFollowShared = { app = app.followShared() },
+          )
+        }
+      }
+    }
+
+    val pampa = compose.onNodeWithContentDescription("Pampa")
+    val indaco = compose.onNodeWithContentDescription("Indaco")
+    indaco.assertIsSelected()
+    assertEquals(Color(0xFF5856D6), primary)
+    val initialStore = phone.appearance.snapshot()
+
+    pampa.performClick().assertIsSelected()
+    assertEquals(AccentMode.BRAND, app.own.accentMode)
+    assertEquals(setOf(EngineAppearanceItem.Accent), app.local)
+    assertEquals(initialStore, phone.appearance.snapshot())
+    assertEquals(FluidDefaultBrand.light, primary)
+
+    // Lo Store invia il colore esplicito, poi si toglie l'eccezione locale con la riga della sezione.
+    phone.appearance.setGlobal(mapOf(accentKey to "#504CC7"))
+    phone.deliver(client)
+    assertEquals("#504cc7", client.appearance.value.effective(accentKey)?.lowercase())
+    compose.onNodeWithText(strings.followShared).performClick()
+    assertTrue(app.local.isEmpty())
+    pampa.assertIsSelected()
+    indaco.assertIsNotSelected()
+    assertEquals(FluidDefaultBrand.light, primary)
+
+    phone.appearance.setGlobal(mapOf(accentKey to "#8A89E2", PampaAppearance.Keys.MODE to "dark"))
+    phone.deliver(client)
+    pampa.assertIsSelected()
+    indaco.assertIsNotSelected()
+    assertEquals(FluidDefaultBrand.dark, primary)
+
+    // Solo una chiamata esplicita scrive nello Store il significato «il colore dell'app».
+    val exception = EngineAppearanceLayer(accent = EngineAppearanceLayer.ACCENT_APP)
+    val wire = PampaAppearance.exceptionValues(exception)
+    assertEquals(mapOf(accentKey to "app"), wire)
+    runBlocking { client.setAppearanceException(followGlobal = false, override = wire) }
+    phone.deliver(client)
+    assertEquals("app", client.appearance.value.effective(accentKey))
+    pampa.assertIsSelected()
+    assertEquals(FluidDefaultBrand.dark, primary)
   }
 
   @Test

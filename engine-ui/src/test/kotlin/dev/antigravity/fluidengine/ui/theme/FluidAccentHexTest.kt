@@ -11,6 +11,8 @@ class FluidAccentHexTest {
   @Test
   fun `il nome resta il primo modo, maiuscole comprese`() {
     assertEquals("ember", fluidAccentPresetFor("Ember", fluidAccentPresets).name)
+    assertEquals("ocean", fluidAccentPresetFor("OCEAN", fluidAccentPresets).name)
+    assertEquals(Color(0xFF007AFF), fluidAccentPresetFor("fluid", fluidAccentPresets).light)
     assertEquals(FluidDefaultBrand, fluidAccentPresetFor("sconosciuto", fluidAccentPresets))
   }
 
@@ -19,7 +21,28 @@ class FluidAccentHexTest {
     assertEquals("ember", fluidAccentPresetFor("#FF9500", fluidAccentPresets).name)
     assertEquals("ember", fluidAccentPresetFor("#ff9f0a", fluidAccentPresets).name)
     assertEquals("ocean", fluidAccentPresetFor("#5856d6", fluidAccentPresets).name)
+    assertEquals("ocean", fluidAccentPresetFor("#7D7AFF", fluidAccentPresets).name)
     assertEquals("jade", FluidAppearance.presetName("#34C759"))
+  }
+
+  @Test
+  fun `entrambi gli indaco Pampa dello Store scelgono il marchio`() {
+    val matches = listOf("#504CC7", "#8a89e2").map { fluidAccentPresetFor(it, fluidAccentPresets) }
+    assertEquals(listOf(FluidDefaultBrand, FluidDefaultBrand), matches)
+  }
+
+  @Test
+  fun `il marchio Pampa partecipa anche alla ricerca del colore piu vicino`() {
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor("#514DC8", fluidAccentPresets))
+  }
+
+  @Test
+  fun `un'app col suo marchio cerca il proprio colore insieme ai preset`() {
+    val brand = AccentPreset("iris", "Iris", Color(0xFF5A4FCF), Color(0xFF9C98EB))
+    val matches = listOf("#5A4FCF", "#9C98EB", "#5B50D0").map { fluidAccentPresetFor(it, fluidAccentPresets, brand) }
+    assertEquals(listOf(brand, brand, brand), matches)
+    assertEquals("ocean", fluidAccentPresetFor("#5856D6", fluidAccentPresets, brand).name)
+    assertEquals("ocean", fluidAccentPresetFor("ocean", fluidAccentPresets, brand).name)
   }
 
   @Test

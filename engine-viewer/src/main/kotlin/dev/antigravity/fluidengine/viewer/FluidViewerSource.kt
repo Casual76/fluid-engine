@@ -55,6 +55,18 @@ interface FluidViewerSource : Closeable {
 
   suspend fun seekable(): ParcelFileDescriptor
 
+  /**
+   * F8.102 (E-77 di Pampa Archive) · **Un file accanto a questo**, nominato dentro il file stesso: il materiale di un OBJ
+   * (`mtllib cubo.mtl`), le texture, i `.bin` di un glTF. [path] è relativo alla cartella del file, con `/`. Torna un
+   * flusso nuovo, che chi chiama chiude, o `null` se non c'è o non si sa dare: la famiglia allora fa senza (un OBJ
+   * grigio) o lo dice. Di serie `null`: una sorgente non sa dove stanno i suoi vicini.
+   *
+   * Le sorgenti di serie ([of]) lo chiedono all'app solo se gliel'ha dato (`relative`, che il visore prende da
+   * `FluidViewerOptions.relative`), e solo con un percorso ripulito da [FluidViewerRelativePath.clean]: uno che sale di
+   * cartella, assoluto o con uno schema non arriva all'app. Un errore dell'app vale `null`.
+   */
+  suspend fun openRelative(path: String): InputStream? = null
+
   override fun close() {}
 
   companion object {
@@ -75,7 +87,9 @@ interface FluidViewerSource : Closeable {
       mimeType: String? = null,
       sizeBytes: Long? = null,
       maxCopyBytes: Long = DefaultMaxCopyBytes,
-    ): FluidViewerSource = FluidViewerUriSource(context.applicationContext, uri, name, mimeType, sizeBytes, maxCopyBytes)
+      /** F8.102 · I file accanto ([openRelative]): l'app riceve solo percorsi ripuliti. Di serie nessuno. */
+      relative: (suspend (path: String) -> InputStream?)? = null,
+    ): FluidViewerSource = FluidViewerUriSource(context.applicationContext, uri, name, mimeType, sizeBytes, maxCopyBytes, relative)
 
     /** Un file dell'app. Con [deleteOnClose] il file si cancella alla chiusura (una voce estratta in cache). */
     fun of(
@@ -83,7 +97,9 @@ interface FluidViewerSource : Closeable {
       name: String = file.name,
       mimeType: String? = null,
       deleteOnClose: Boolean = false,
-    ): FluidViewerSource = FluidViewerFileSource(file, name, mimeType, deleteOnClose)
+      /** F8.102 · I file accanto ([openRelative]): l'app riceve solo percorsi ripuliti. Di serie nessuno. */
+      relative: (suspend (path: String) -> InputStream?)? = null,
+    ): FluidViewerSource = FluidViewerFileSource(file, name, mimeType, deleteOnClose, relative)
 
     /**
      * Un flusso che si può solo leggere dall'inizio (una voce di un archivio, un allegato decodificato): [open] lo
@@ -95,8 +111,54 @@ interface FluidViewerSource : Closeable {
       mimeType: String? = null,
       sizeBytes: Long? = null,
       maxCopyBytes: Long = DefaultMaxCopyBytes,
+      /** F8.102 · I file accanto ([openRelative]): l'app riceve solo percorsi ripuliti. Di serie nessuno. */
+      relative: (suspend (path: String) -> InputStream?)? = null,
       read: suspend () -> InputStream,
-    ): FluidViewerSource = FluidViewerStreamSource(name, mimeType, sizeBytes, FluidSeekableCopy(cacheDir, maxCopyBytes, name, read), read)
+    ): FluidViewerSource =
+      FluidViewerStreamSource(name, mimeType, sizeBytes, FluidSeekableCopy(cacheDir, maxCopyBytes, name, read), read, relative)
+  }
+}
+
+/**
+ * F8.102 (E-77) · **La regola dei percorsi dei file accanto.** Il percorso viene dal file (`mtllib ../../qualcosa`), cioè
+ * da chi l'ha scritto: l'engine lo ripulisce prima di passarlo all'app, e l'app riceve solo percorsi dentro la cartella
+ * del file (o sotto di lei).
+ *
+ * - le barre inverse diventano `/`; i pezzi vuoti e `.` si tolgono (`./tex//a.png` → `tex/a.png`);
+ * - **non passano**: un pezzo `..` (anche `tex/../a.png`: non serve, e così non c'è niente da risolvere), un percorso
+ *   assoluto (`/…`), uno con `:` (uno schema come `content:` o `file:`, un disco come `C:`), un carattere di controllo,
+ *   uno vuoto, uno più lungo di [MaxLength].
+ *
+ * È la stessa regola che la famiglia 3D usa già per i suoi percorsi (F6C.8). Un'app che apre il vicino lo cerca nella
+ * cartella del file con il percorso così com'è: non deve ripulirlo di nuovo, ma non deve nemmeno interpretarlo come un
+ * indirizzo.
+ */
+object FluidViewerRelativePath {
+  /** Il percorso più lungo che passa, in caratteri. */
+  const val MaxLength: Int = 1024
+
+  /** [path] ripulito, o `null` se non passa. Pura. */
+  @JvmStatic
+  fun clean(path: String): String? {
+    if (path.isEmpty() || path.length > MaxLength) return null
+    val slashed = path.replace('\\', '/')
+    if (slashed.startsWith('/') || slashed.any { it <= '\u001f' || it == '\u007f' || it == ':' }) return null
+    val parts = slashed.split('/').filter { it.isNotEmpty() && it != "." }
+    if (parts.isEmpty() || parts.any { it == ".." }) return null
+    return parts.joinToString("/")
+  }
+}
+
+/** I file accanto di una sorgente di serie: il percorso ripulito, poi l'app; un suo errore vale «non c'è». */
+internal suspend fun fluidOpenRelative(relative: (suspend (String) -> InputStream?)?, path: String): InputStream? {
+  val open = relative ?: return null
+  val clean = FluidViewerRelativePath.clean(path) ?: return null
+  return try {
+    open(clean)
+  } catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    null
   }
 }
 
@@ -208,8 +270,11 @@ internal class FluidViewerUriSource(
   override val mimeType: String?,
   override val sizeBytes: Long?,
   maxCopyBytes: Long,
+  private val relative: (suspend (String) -> InputStream?)? = null,
 ) : FluidViewerSource, FluidViewerChannelSource {
   private val copy = FluidSeekableCopy(File(context.cacheDir, "fluid-viewer"), maxCopyBytes, name) { openStream() }
+
+  override suspend fun openRelative(path: String): InputStream? = fluidOpenRelative(relative, path)
 
   private suspend fun openStream(): InputStream = withContext(Dispatchers.IO) {
     try {
@@ -270,8 +335,11 @@ internal class FluidViewerFileSource(
   override val name: String,
   override val mimeType: String?,
   private val deleteOnClose: Boolean,
+  private val relative: (suspend (String) -> InputStream?)? = null,
 ) : FluidViewerSource, FluidViewerChannelSource {
   override val sizeBytes: Long? get() = if (file.isFile) file.length() else null
+
+  override suspend fun openRelative(path: String): InputStream? = fluidOpenRelative(relative, path)
 
   override suspend fun modifiedAtMillis(): Long? = withContext(Dispatchers.IO) { file.lastModified().takeIf { it > 0L } }
 
@@ -311,7 +379,10 @@ internal class FluidViewerStreamSource(
   override val sizeBytes: Long?,
   internal val copy: FluidSeekableCopy,
   private val read: suspend () -> InputStream,
+  private val relative: (suspend (String) -> InputStream?)? = null,
 ) : FluidViewerSource, FluidViewerChannelSource {
+  override suspend fun openRelative(path: String): InputStream? = fluidOpenRelative(relative, path)
+
   override suspend fun open(): InputStream = copy.current?.let { withContext(Dispatchers.IO) { FileInputStream(it) } } ?: read()
 
   override suspend fun seekable(): ParcelFileDescriptor {

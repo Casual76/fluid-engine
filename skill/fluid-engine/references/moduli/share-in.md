@@ -33,6 +33,7 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | sapere quando la sessione finisce davvero, a copia ferma (F8.97, E-70) | `rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`; `state.folder` c'è da subito |
 | il nome finale di un file (F8.97, E-71) | `contenuto.nameOf(file)` (o `contenuto.names`): la copia resta col suo nome |
 | «Riprova» per i file che non si leggevano (F8.88, E-56) | `FluidShareInSheet(…, showRetry = true)`, o `state.retry(context)` dall'app, o `FluidShareIn.retry(context, copie, policy, cartella)` |
+| non perdere mai una copia completa, anche dopo una morte del processo (F8.100, E-74) | niente: è di serie. Le copie complete di una cartella d'arrivo: `FluidShareInFiles.completeCopies(cartella)` |
 
 ## Le forme di Android
 
@@ -138,11 +139,19 @@ una classe che l'app non conosce in un **altro** extra puo' far lanciare la lett
   aver svuotato le cache, e lo dice.) Quando lo spazio finisce, o un errore dice `ENOSPC`/`EDQUOT` **dovunque** (alla
   creazione del file, all'apertura dell'uscita, scrivendo, chiudendo), il pezzo a metà si toglie e il motivo è `NoSpace`
   («spazio finito»): un `content://` con un flusso senza fine non riempie più il telefono;
+- F8.100 (E-75) · **zero** da `getAllocatableBytes` è una misura vera (il disco pieno, sotto la soglia di Android) e
+  conta: prima valeva come «nessuna risposta» e si passava allo spazio usabile. Solo un errore dello `StorageManager` (o un
+  numero negativo) lascia lo spazio usabile. E il margine si **ricontrolla a fine copia**, prima di pubblicarla: anche un
+  file di peso ignoto sotto gli 8 MiB (che il controllo a blocchi non raggiunge mai) e lo spazio sceso dopo l'ultimo
+  controllo (un'altra app che scrive intanto) danno `NoSpace`, e la copia non si tiene;
+- F8.100 (E-74) · ogni copia nasce in un **pezzo nascosto** della cartella e prende il suo nome solo dopo la verifica
+  (qui sotto, «La ripresa dopo una morte del processo»): un file a metà non ha mai il nome di una copia;
 - l'avanzamento arriva al più ogni 256 KB e alla fine di ogni file.
 
 Il permesso di lettura vale finché l'attività che ha ricevuto vive: per questo la copia parte appena lo stato si compone
 (`rememberFluidShareInState`), non al «Salva». La cartella dell'arrivo si salva con lo stato: dopo una rotazione l'arrivo
-si ricopia **nella stessa cartella**, con gli stessi nomi, e non restano copie orfane (R2).
+torna **nella stessa cartella**, con gli stessi nomi, e non restano copie orfane (R2). F8.100 (E-74): quello che lì è già
+completo si riprende com'è, non si ricopia.
 
 **La pulizia.** Nella cache, una sessione che **non è stata salvata** si toglie quando l'attività si chiude davvero
 (F8.88, E-59): `rememberFluidShareInState` la toglie quando Android chiude la sessione dell'arrivo (il `ViewModel`
@@ -152,6 +161,62 @@ prese l'app. Per il resto `FluidShareInFiles.clean(context)` (fuori dal thread p
 un giorno) va chiamata dall'app, per esempio all'avvio con `FluidShareFiles.clean`: senza, le copie restano nella cache
 finché Android non la svuota. Senza un `ViewModelStoreOwner` (una prova) e con `receive` chiamata a mano non si toglie
 niente da sé.
+
+### La ripresa dopo una morte del processo (F8.100, E-74)
+
+**Il problema.** La cartella dell'arrivo si salva con lo stato dell'attività. Dopo una morte del processo Android rifà
+l'attività con quella cartella, e l'engine ricopiava ogni file **nella stessa cartella, sullo stesso nome**: aprendo
+l'uscita la copia di prima si troncava, e se ora il flusso si interrompeva, l'altra app rifiutava l'apertura (il
+permesso scade spesso con la morte) o la persona chiudeva il foglio, la copia si cancellava. Una copia **già completa**,
+che l'app magari aspettava, andava persa.
+
+**Cosa garantisce l'engine adesso.**
+- **Una copia completa non si tocca.** Nessun tentativo dopo (lo stato rifatto, «Riprova», `FluidShareIn.copy` nella
+  stessa cartella), né un flusso troncato, né un'apertura rifiutata, né «Annulla», né la chiusura definitiva durante una
+  ricopia la troncano o la cancellano. La tolgono solo le pulizie di sempre: la sessione della cache non salvata alla
+  chiusura vera (E-59) e `FluidShareInFiles.clean`.
+- **Si riprende, non si rifà.** Un file che nella cartella ha già una copia completa (lo stesso Uri allo stesso posto
+  della lista) torna nello stato com'è: l'altra app non viene interrogata di nuovo per lui, anche col permesso scaduto. Si
+  copiano solo i file che mancano. I tetti della politica contano anche le copie riprese (una che ora li supera è
+  `TooLarge`, e resta sul disco).
+- **Ogni copia nasce in un pezzo nascosto** (`.fluid-share-in-part-…`) e prende il suo nome solo dopo la **verifica**: il
+  flusso finito senza errori (`checkError`), il peso dichiarato raggiunto, i byte scritti tutti sul disco (`fsync`), lo
+  spazio ancora sopra il margine (E-75). Un tentativo che non va a buon fine (troncato, rifiutato, annullato, spazio
+  finito) toglie **solo il suo pezzo**.
+- **La pubblicazione**, in tre passi durevoli: (1) l'indice scrive la voce «in pubblicazione» col nome del pezzo; (2) il
+  pezzo prende il nome finale con una rinomina atomica; (3) l'indice scrive la voce completa. **L'indice**
+  (`.fluid-share-in-index`, un file di testo nella cartella dell'arrivo) si riscrive ogni volta per intero in un
+  temporaneo, con `fsync`, e prende il posto di quello di prima con una rinomina atomica: dopo una morte c'è quello di prima
+  o quello nuovo, mai uno a metà.
+- **Dopo una morte in qualunque punto**, il tentativo che riparte nella cartella sistema prima di tutto: una voce «in
+  pubblicazione» col pezzo verificato prende il suo nome (la morte fra 1 e 2), una con la rinomina già fatta si registra
+  (fra 2 e 3), i pezzi a metà e il temporaneo dell'indice si tolgono. Poi le copie complete si riprendono.
+- **Una copia nuova non prende mai il nome di un file che c'è già** nella cartella: un file che l'engine non riconosce
+  come suo (scritto dall'app, o da una versione dell'engine di prima di F8.100, senza indice) resta com'è, e la copia
+  nuova prende «nome (2)». Un indice che non si legge non si cancella: va da parte (`.fluid-share-in-index.bad`), nessun
+  pezzo si toglie, e le copie nuove prendono nomi liberi.
+- **Due tentativi dello stesso file.** In fila, il secondo riprende la copia del primo. Insieme (due stati sulla stessa
+  cartella), il primo che pubblica vince: l'altro, se finisce bene, tiene quella copia e toglie il suo pezzo; se finisce
+  male, toglie il suo pezzo e basta. Un lucchetto per cartella, nel processo, mette in fila l'indice e le pubblicazioni.
+- **`onSessionClosed`** (E-70) arriva a copia ferma: nella cartella non resta nessun pezzo a metà, le copie complete ci
+  sono, e c'è l'indice.
+
+**Le copie complete, per l'app.** `FluidShareInFiles.completeCopies(cartella)` dà le copie complete di una cartella
+d'arrivo nell'ordine della lista arrivata, secondo l'indice: quelle che ci sono ancora, col peso di quando sono state
+verificate. Non scrive niente; fuori dal thread principale. Nella cartella **i file che cominciano col punto sono
+dell'engine** (l'indice, i pezzi in corso): un file visibile scritto dall'engine è sempre una copia completa.
+
+**Cosa resta all'app.**
+- **Il nome finale e lo spostamento** (E-71). Quando l'app sposta o rinomina una copia, per l'engine quella copia non c'è
+  più (e la sua copia spostata non la tocca mai). Se dopo una morte l'intent torna all'engine, quel file si copia di nuovo
+  nella cartella dell'arrivo, col suo nome, se l'altra app lo dà ancora. Se l'app non vuole un secondo arrivo di un file
+  che ha già preso, non ridà l'intent: lo sa la sua scheda.
+- **La scelta della persona.** Dopo una morte durante «Salvo…», lo stato rifatto è di nuovo «pronto», con le copie riprese:
+  che «Salva» era stato toccato lo sa solo il diario dell'app.
+- **La pulizia della cartella dell'app** (`copiesIn`), come prima: l'indice e i pezzi stanno dentro la cartella
+  dell'arrivo e se ne vanno con lei.
+- **Le sessioni di prima** (senza indice): i file non si riprendono e non si riscrivono; quelli che mancano arrivano con
+  «nome (2)» accanto.
 
 ### La fine della sessione (F8.97, E-70)
 
@@ -291,7 +356,7 @@ e, per le scorciatoie, `res/xml/shortcuts.xml` con `<share-target android:target
 tipi, la `category` passata a `FluidShareInShortcuts.publish`) e il meta-data `android.app.shortcuts` sull'attività di
 lancio. L'ordine dei suggerimenti lo decide Android, non l'app.
 
-## Per Pampa Archive (F8.88, F8.97)
+## Per Pampa Archive (F8.88, F8.97, F8.100)
 
 ```kotlin
 class SalvaNellArchivio : ComponentActivity() {
@@ -305,8 +370,9 @@ class SalvaNellArchivio : ComponentActivity() {
         LaunchedEffect(copie) { withContext(Dispatchers.IO) { FluidShareInFiles.clean(copie, olderThanMillis = 30L * 24 * 60 * 60 * 1000) } }
         // E-69 · 512 MB sempre liberi. E-70 · La fine vera della sessione, a copia ferma: il diario decide se tenerla.
         val app = applicationContext
+        // E-74 · Le copie complete della sessione le dice l'engine (niente pezzi a metà, l'indice coi pesi verificati).
         val state = rememberFluidShareInState(intent, archivePolicy.copy(minFreeBytes = 512L * 1024 * 1024), copiesIn = copie,
-          onSessionClosed = { cartella, salvato -> diario.sessioneChiusa(app, cartella, salvato) })
+          onSessionClosed = { cartella, salvato -> diario.sessioneChiusa(app, cartella, salvato, FluidShareInFiles.completeCopies(cartella)) })
         // E-70 · Il percorso c'è già alla prima composizione: il diario lo annota prima della copia.
         LaunchedEffect(state) { state.folder?.let { diario.annota(app, it) } }
 
@@ -339,6 +405,28 @@ class SalvaNellArchivio : ComponentActivity() {
 Chi non cambia niente ha il foglio di prima: le copie nella cache, niente campo del nome, niente «Scegli…», niente
 «Riprova». Cambiano per tutti solo le regole di sicurezza e di copia (E-57, E-58, E-59, qui sopra) e la sessione nella
 cache tolta quando l'attività si chiude senza salvare.
+
+**Cosa può togliere Archive con E-74** (le protezioni di F3.4b; la scelta e la revisione sono di Archive). Le quattro
+nascono da una causa sola: l'engine che, dopo una morte, ricopiava nella stessa cartella troncando o cancellando le copie
+che l'arrivo aspettava. Questa causa non c'è più.
+- **Y1 (a), il rinomina della sessione in `.pa-<tentativo>`**: serviva a mettere le copie fuori dalla portata della
+  ricopia. Ora la ricopia non le tocca: possono restare nella cartella dell'arrivo fino allo spostamento con la scheda.
+- **X3, `riparato=1`**: serviva perché, dopo il rinomina, il vecchio percorso poteva ripopolarsi con una ricopia che uno
+  scarto ripreso cancellava. Senza rinomina non c'è un vecchio percorso, e una ricopia non riscrive mai una copia completa.
+  (Uno scarto che toglie la cartella dell'arrivo mentre lì gira una ricopia dell'engine resta un caso di Archive: la
+  ricopia gira solo se l'intent torna all'engine.)
+- **X6, l'identità del foglio nella prima scheda**: chiudeva la finestra fra la scheda e il rinomina, in cui un foglio
+  rifatto da uno stato salvato prima di «Salva» ricopiava nella stessa cartella. Ora quel foglio riprende le copie
+  complete dall'indice, senza interrogare l'altra app; senza rinomina, la finestra non c'è.
+- **W1, il «non so» di una scheda illeggibile**: tratteneva l'intent per non dare all'engine una cartella con delle copie
+  attese. Ridarlo non le tocca più.
+- **Y1 (b), l'intent trattenuto**: non serve più a non perdere file. Resta una scelta di come si vede l'arrivo: ridato
+  l'intent, il foglio rifatto è di nuovo «pronto» con le copie riprese, e ricopia (se l'altra app li dà ancora) i file che
+  Archive ha già spostato con la scheda. Se Archive preferisce mostrare «Salvataggio non finito», lo tiene.
+- **Il record prima di «Salva»** (il controllo di Sol sull'adozione della R25): per le copie dell'engine non serve più,
+  perché una morte prima della scheda le lascia intere e l'attività rifatta le riprende. Per la scelta della persona (aveva
+  toccato «Salva») resta del diario.
+- Per sapere, senza leggere le impronte, quali copie dell'engine sono complete: `FluidShareInFiles.completeCopies(cartella)`.
 
 ## Verifica
 
@@ -376,3 +464,13 @@ della sessione c'è alla prima composizione; con `editableName` la copia arriva 
 arrivati» e il nome della copia senza caratteri di controllo o di direzione) e `F8p97ShareInTest` (lo spazio vero come
 minimo, il margine della politica, `ENOSPC` alla creazione e `EDQUOT` alla chiusura senza resti; `onSessionClosed` dopo
 la copia ferma, con la cartella dell'app e nella cache, e quando l'attività si chiude davvero; il nome finale in `names`).
+F8.100 (Pampa Archive E-74, E-75), in `engine-share-in/src/test`, Robolectric con un'«altra app» finta che dopo il primo
+tentativo dà flussi troncati, rifiuta l'apertura o non risponde: `F8p100ShareInDefectsTest` (cade sulla base
+`base-r26j`: partendo da una cartella con le copie complete, un flusso troncato, un'apertura rifiutata, una morte in ogni
+punto della pubblicazione con il disco rimesso com'era e lo stato rifatto, due tentativi in fila con «Annulla» nel
+mezzo, un tentativo insieme a un altro che finisce troncato, i pezzi a metà lasciati da una morte, l'indice «in
+pubblicazione» col pezzo o con la rinomina fatta, un pezzo non intero, un file che l'engine non ha scritto, un indice che
+non si legge, la chiusura definitiva durante una ricopia, la copia spostata dall'app, lo stato ripristinato con
+`StateRestorationTester` in un processo nuovo; zero da `getAllocatableBytes`, il margine a fine copia per un file piccolo
+di peso ignoto e dopo l'ultimo controllo) e `F8p100ShareInTest` (`completeCopies`, due tentativi che finiscono tutti e due
+con una copia sola, il formato dell'indice).

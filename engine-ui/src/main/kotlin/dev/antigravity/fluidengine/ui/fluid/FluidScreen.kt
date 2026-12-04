@@ -111,8 +111,10 @@ import dev.antigravity.fluidengine.ui.fluid.activity.fluidToolbarWithActivity
 import dev.antigravity.fluidengine.ui.fluid.toolbar.LocalFluidToolbarRetraction
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSelectorState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSpot
+import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberFluidTitleEllipsisWidth
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorDisc
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorReserve
+import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorReadable
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorTarget
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberFluidTitleSelector
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarBar
@@ -3024,6 +3026,13 @@ internal fun FluidTopBarTitle(
   val selectorReserve = if (selector != null) fluidTitleSelectorReserve(compactStyle) else 0.dp
   val compactLayout = remember { arrayOfNulls<TextLayoutResult>(1) }
   val compactFontPx = with(LocalDensity.current) { if (compactStyle.fontSize.isSpecified) compactStyle.fontSize.toPx() else 0f }
+  // F8.103 (M-105 di Pampa Mail): il titolo-selettore agganciato si vede solo se mostra almeno una lettera («P…⌄»); più
+  // stretto (solo «…», o niente) non si vedono né la scritta né il disco. Scritto dall'impaginazione, letto dal layer. Vale
+  // solo col selettore: la barra dell'host tiene lo stesso titolo fra le pagine, e una pagina senza selettore (la Chat dopo
+  // la Posta stretta) non eredita un «illeggibile» che non la riguarda.
+  val ellipsisPx = if (selector != null) rememberFluidTitleEllipsisWidth(compactStyle) else 0f
+  val readable = remember { mutableStateOf(true) }
+  val hidden = selector != null && !readable.value
   Box(
     modifier = Modifier
       .fillMaxSize()
@@ -3051,13 +3060,19 @@ internal fun FluidTopBarTitle(
     Text(
       text = title,
       modifier = Modifier
-        .fluidTitleSelectorTarget(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx, selectorEnabled)
+        .fluidTitleSelectorTarget(selector, FluidTitleSpot.Docked, { compactLayout[0] }, compactFontPx,
+          selectorEnabled && !hidden)
         // F6B.11: il bersaglio comprende il disco, che sta dopo la scritta; lo spazio è sui due lati, così la scritta resta
         // centrata e la trasformazione del titolo grande in quello agganciato non si sposta. La misura minima va prima
         // dello spazio: un `padding` fra lei e il bersaglio rileggerebbe l'altezza già stretta dalla riga della barra (46 dp)
         // e il bersaglio non arriverebbe a 48.
         .then(if (selector != null) Modifier.minimumInteractiveComponentSize().padding(horizontal = selectorReserve) else Modifier)
         .graphicsLayer {
+        // F8.103: niente lettera, niente titolo (il disco sta in questo layer, e sparisce con lui).
+        if (selector != null && !readable.value) {
+          alpha = 0f
+          return@graphicsLayer
+        }
         val progress = collapseProgress.value.coerceIn(0f, 1f)
         val morphing = morphState != null && shouldMorphTitle(
           fontScale = fontScale,
@@ -3133,6 +3148,8 @@ internal fun FluidTopBarTitle(
       onTextLayout = { result ->
         morphState?.onCompactTextLayout(result)
         compactLayout[0] = result
+        val now = selector == null || fluidTitleSelectorReadable(result, ellipsisPx, compactFontPx)
+        if (readable.value != now) readable.value = now
       },
     )
     Box(

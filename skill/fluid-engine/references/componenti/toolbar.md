@@ -512,6 +512,11 @@ comprende il disco. Per TalkBack è un «elenco a discesa» (`Role.DropdownList`
 
 - **Il menu** nasce dal disco (un quadrato di almeno 44 dp attorno a lui, `fluidTitleSelectorAnchor`) e ci rientra; il disco
   non si disegna finché è il menu.
+- **Il titolo e il disco vanno insieme** (F8.103, M-105 di Pampa Mail): quello agganciato, quando il suo posto si stringe,
+  finisce coi puntini («Po…⌄», «P…⌄»); quando non mostra più nemmeno una lettera (dei puntini resta solo «…», o niente)
+  non si vedono né la scritta né il disco, e il tocco non apre. Fino alla F8.103 il disco restava, da solo, dopo la fine
+  di una riga vuota: con la lista scorsa, aprendo una mail accanto (la colonna che si stringe) o chiudendola, il «⌄»
+  girava per qualche fotogramma nella barra, anche sopra l'avatar. Un titolo senza selettore non cambia.
 - **Il pannello** (`FluidTitlePanelScope`: una colonna, con `dismiss()`) è un popover dal titolo; **sotto i 600 dp** lo
   decide l'app con `panelCompactAdaptation` (M1, scelta di Alessio del 28/11: «dipenderà dall'app, un foglio dal basso di
   default»): di serie (`FluidCompactAdaptation.Sheet`) un foglio che **sale dal basso**, a mezza altezza e a tutta

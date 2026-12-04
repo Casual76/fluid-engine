@@ -55,7 +55,8 @@ class AppThemeColorSchemeTest {
     val colors = listOf(
       Triple("fluid", Color(0xFF007AFF), Color(0xFF0A84FF)),
       Triple("jade", Color(0xFF34C759), Color(0xFF30D158)),
-      Triple("ocean", Color(0xFF5856D6), Color(0xFF7D7AFF)),
+      Triple("ocean", Color(0xFF504CC7), Color(0xFF8A89E2)),
+      Triple("#5856D6", Color(0xFF504CC7), Color(0xFF8A89E2)),
       Triple("#ff9f0a", Color(0xFFFF9500), Color(0xFFFF9F0A)),
       Triple("#00ff00", Color(0xFF34C759), Color(0xFF30D158)),
     )
@@ -68,6 +69,22 @@ class AppThemeColorSchemeTest {
     assertEquals(own.dark, fluidColorScheme(saved.copy(customAccentName = "missing"), isDark = true, brand = own).primary)
   }
 
+
+  @Test
+  fun mailKeepsSavedIrisWhenItAdoptsTheFamilyBrand() {
+    val oldBrand = AccentPreset("iris", "Iris", Color(0xFF5A4FCF), Color(0xFF9C98EB))
+    val savedChoices = listOf(
+      EngineSettings(accentMode = AccentMode.BRAND),
+      EngineSettings(accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "iris"),
+    )
+    for (saved in savedChoices) {
+      for (dark in listOf(false, true)) {
+        assertEquals(oldBrand.resolve(dark), fluidColorScheme(saved, isDark = dark, brand = oldBrand).primary)
+        val family = if (dark) Color(0xFF8A89E2) else Color(0xFF504CC7)
+        assertEquals("scelta salvata $saved, scuro=$dark", family, fluidColorScheme(saved, isDark = dark).primary)
+      }
+    }
+  }
 
   @Test
   fun dynamicMode_preservesEverySystemAccentPair() {

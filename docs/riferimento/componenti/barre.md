@@ -541,7 +541,11 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   consegna l'host guarda già il fondale della scheda che arriva (`FluidTabPagesBar.ReadAhead`), e la pagina, posata e
   trasparente, lo registra. Fino alla F8.84 il fondale (che si registra solo se qualcuno lo guarda) nasceva vuoto proprio
   in quel fotogramma, e tornando alla Posta scorsa la striscia mancava per un fotogramma: le righe nitide fino al bordo,
-  poi la striscia. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
+  poi la striscia. Dalla F8.103 la consegna finisce **dentro** il fotogramma (come il valore di un'animazione) e la barra
+  dell'host si compone nello stesso fotogramma in cui la pagina nuova compare, anche dentro la navigazione adattiva: fino
+  ad allora la fine della consegna si scriveva dopo la composizione del fotogramma, e sul Tab S9 (Pampa Mail, 4/12)
+  tornando dalla Chat alla Posta scorsa il titolo grande «Chat» restava un fotogramma sopra la Posta e, in verticale, la
+  Posta compariva con le righe nitide fino in cima, senza la fascia, il campo e l'avatar. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
@@ -1295,6 +1299,15 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
 - `F8p84ZoneSwitchBarGlassTest` (sample, F8.84): lo stesso guscio, nei due versi (Chat → Posta e Posta → Chat), con le
   zone vive e col ripiego di Mail: in ogni fotogramma la fascia in cima è quella a riposo della zona che si vede (sulla
   R22 il primo fotogramma della Posta non aveva la striscia).
+- `F8p103MailShellTest.kt` (sample, F8.103, le riprese di Pampa Mail del 4/12): il guscio di Mail coi soli pezzi
+  dell'engine (un `FluidNavHost`, la navigazione adattiva con la barra laterale, `FluidTabPages` con Posta e Chat,
+  `FluidListDetailScaffold` con le misure di Mail e la barra della lista di Mail). `F8p103BarGlassFollowsTest`: col vetro
+  sano, aprendo e chiudendo una mail, il vetro del campo e dell'avatar sta col suo contenuto in ogni fotogramma (sulla
+  base un fotogramma indietro, fino a 84 px). `F8p103DockedTitleDiscTest`: con la lista scorsa il disco del titolo
+  agganciato mai senza una lettera. `F8p103ZoneSwitchTopTest`: in verticale e in orizzontale, tornando alla Posta, la
+  fascia e niente titolo «Chat» in ogni fotogramma (e nell'altro verso dal fotogramma in cui la Chat compare).
+  `F8p103SidebarOverPageTest`: in verticale con la barra di stato, sopra il vetro della barra laterale aperta a mano
+  c'è la fascia (M-104). La diagnosi a strisce `F8p103MailShellDiagTest` gira solo con `F8P103_DIAGNOSI`.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

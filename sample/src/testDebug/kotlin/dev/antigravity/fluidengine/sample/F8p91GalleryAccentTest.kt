@@ -115,7 +115,7 @@ class F8p91GalleryAccentTest {
       }
       Scene.Appearance -> {
         scroll("fluid-appearance-accent")
-        compose.onNodeWithContentDescription("Pampa").assertIsSelected()
+        compose.onNodeWithContentDescription("Iris").assertIsSelected()
         capture("$prefix-$side-aspetto.png")
       }
     }

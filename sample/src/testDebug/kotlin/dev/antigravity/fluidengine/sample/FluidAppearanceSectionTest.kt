@@ -102,7 +102,7 @@ class FluidAppearanceSectionTest {
     compose.onNodeWithText("Sistema").assertIsSelected()
     compose.onNodeWithText("Nero assoluto").assertIsDisplayed()
     // Il marchio e' l'accento di serie: il suo pallino e' acceso e il suo nome sta sotto "Accento".
-    compose.onNodeWithContentDescription("Pampa").assertIsSelected()
+    compose.onNodeWithContentDescription("Iris").assertIsSelected()
     compose.onNodeWithText("Accento").assertIsDisplayed()
     compose.onNodeWithText("Aptica").assertIsDisplayed()
   }

@@ -216,13 +216,20 @@ fun <K : Any> FluidTabPages(
   // M5b toglie a parte in `FluidFloatingTabBar`). Se l'elezione non cambia (una pagina che non registra un fondale), la
   // consegna finisce comunque al fotogramma dopo.
   if (handover != null) LaunchedEffect(pages.handoverToken) {
-    withFrameNanos { }
-    if (pages.handover === handover) {
-      pages.handover = null
-      // F8.82: la barra dell'host passa alla pagina nuova in questo stesso fotogramma, insieme a lei.
-      pages.current?.let { bar?.show(it, null) }
-      pages.handoverDrawn++
-      pages.ended++
+    // F8.103 · La fine della consegna si scrive **dentro** il fotogramma (come il valore di un'animazione), non dopo:
+    // così la composizione di questo stesso fotogramma la vede, e la barra dell'host cambia insieme alla pagina. Scritta
+    // dopo `withFrameNanos` (fino alla F8.103) arrivava a quando la composizione del fotogramma era già fatta: il disegno
+    // mostrava la pagina nuova (lo legge il layer) ma la barra dell'host restava quella di prima per un fotogramma (riprese
+    // di Pampa Mail del 4/12: tornando dalla Chat alla Posta scorsa, il titolo «Chat» sopra la Posta e, in verticale, le
+    // righe nitide fino in cima senza la fascia).
+    withFrameNanos {
+      if (pages.handover === handover) {
+        pages.handover = null
+        // F8.82: la barra dell'host passa alla pagina nuova in questo stesso fotogramma, insieme a lei.
+        pages.current?.let { bar?.show(it, null) }
+        pages.handoverDrawn++
+        pages.ended++
+      }
     }
   }
 

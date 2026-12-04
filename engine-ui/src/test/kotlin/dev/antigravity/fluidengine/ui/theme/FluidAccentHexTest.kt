@@ -11,7 +11,7 @@ class FluidAccentHexTest {
   @Test
   fun `il nome resta il primo modo, maiuscole comprese`() {
     assertEquals("ember", fluidAccentPresetFor("Ember", fluidAccentPresets).name)
-    assertEquals("ocean", fluidAccentPresetFor("OCEAN", fluidAccentPresets).name)
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor("OCEAN", fluidAccentPresets))
     assertEquals(Color(0xFF007AFF), fluidAccentPresetFor("fluid", fluidAccentPresets).light)
     assertEquals(FluidDefaultBrand, fluidAccentPresetFor("sconosciuto", fluidAccentPresets))
   }
@@ -20,9 +20,10 @@ class FluidAccentHexTest {
   fun `un colore di un preset, in chiaro o in scuro, da' quel preset`() {
     assertEquals("ember", fluidAccentPresetFor("#FF9500", fluidAccentPresets).name)
     assertEquals("ember", fluidAccentPresetFor("#ff9f0a", fluidAccentPresets).name)
-    assertEquals("ocean", fluidAccentPresetFor("#5856d6", fluidAccentPresets).name)
-    assertEquals("ocean", fluidAccentPresetFor("#7D7AFF", fluidAccentPresets).name)
     assertEquals("jade", FluidAppearance.presetName("#34C759"))
+    val irisName = FluidAppearance.presetName("ocean")
+    assertEquals("iris", irisName)
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor(irisName, fluidAccentPresets))
   }
 
   @Test
@@ -41,8 +42,9 @@ class FluidAccentHexTest {
     val brand = AccentPreset("iris", "Iris", Color(0xFF5A4FCF), Color(0xFF9C98EB))
     val matches = listOf("#5A4FCF", "#9C98EB", "#5B50D0").map { fluidAccentPresetFor(it, fluidAccentPresets, brand) }
     assertEquals(listOf(brand, brand, brand), matches)
-    assertEquals("ocean", fluidAccentPresetFor("#5856D6", fluidAccentPresets, brand).name)
-    assertEquals("ocean", fluidAccentPresetFor("ocean", fluidAccentPresets, brand).name)
+    for (name in listOf("#5856D6", "#7D7AFF", "#504CC7", "#8A89E2", "ocean")) {
+      assertEquals(name, brand, fluidAccentPresetFor(name, fluidAccentPresets, brand))
+    }
   }
 
   @Test
@@ -53,5 +55,14 @@ class FluidAccentHexTest {
     assertEquals("rosso", fluidAccentPresetFor("#ff9500", own).name)
     assertEquals(FluidDefaultBrand, fluidAccentPresetFor("#zzzzzz", own))
     assertEquals(FluidDefaultBrand, fluidAccentPresetFor("#+00000", own))
+  }
+
+  @Test
+  fun indacoSalvatoEdEsadecimaliDelloStoreDiventanoIris() {
+    val expected = listOf("ocean", "indigo", "Indaco", "#5856D6", "#7d7aff", "#504CC7", "#8A89E2", "#336BEF")
+    assertEquals(
+      expected.associateWith { FluidDefaultBrand },
+      expected.associateWith { fluidAccentPresetFor(it, fluidAccentPresets) },
+    )
   }
 }

@@ -1,6 +1,12 @@
 package dev.antigravity.fluidengine.sample.account
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
@@ -10,13 +16,17 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isUnspecified
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,7 +64,6 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassPreference
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
 import dev.antigravity.fluidengine.ui.fluid.fluidAppearanceSection
-import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
 import java.io.File
@@ -66,6 +75,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -78,7 +88,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w420dp-h640dp-xhdpi")
 class F10p8SharedThemeTest {
-  @get:Rule val compose = createComposeRule()
+  @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
   @get:Rule val tmp = TemporaryFolder()
 
   private val context: Context get() = ApplicationProvider.getApplicationContext()
@@ -103,8 +113,8 @@ class F10p8SharedThemeTest {
       PlacesStore(MemoryCustodyVault(), File(dir, "luoghi"), AppPolicy()), appearance, { emptyList() }, "1.10.0",
     )
 
-    fun app(pkg: String) = PampaAccountClient(
-      { StoreHost("com.pampa.store", "com.pampa.store.account", "1.10.0") },
+    fun app(pkg: String, storeInstalled: () -> Boolean = { true }) = PampaAccountClient(
+      { if (storeInstalled()) StoreHost("com.pampa.store", "com.pampa.store.account", "1.10.0") else null },
       AccountTransport { _, method, request -> CallResult.Ok(runBlocking { handler.handle(pkg, method, request) }) },
     )
 
@@ -250,12 +260,15 @@ class F10p8SharedThemeTest {
   }
 
   @Test
-  @Config(qualifiers = "it-w411dp-h1250dp-xhdpi")
-  fun `lo Store ritrova il pallino Pampa quando l'app torna a seguirlo`() {
+  @Config(sdk = [35], qualifiers = "it-w411dp-h1250dp-xhdpi")
+  fun `Mail usa l'Iris di famiglia senza Store e quando torna a seguirlo`() {
     val phone = Phone()
-    val client = phone.app("dev.pampa.fluidweather")
+    var storeInstalled = false
+    val client = phone.app("dev.pampa.mail") { storeInstalled }
     val accentKey = PampaAppearance.Keys.ACCENT
-    phone.appearance.setGlobal(mapOf(accentKey to "#5856D6"))
+    val modeKey = PampaAppearance.Keys.MODE
+    val lightIris = Color(0xFF504CC7)
+    val darkIris = Color(0xFF8A89E2)
     runBlocking { client.refresh() }
 
     val strings = FluidAppearanceStrings.of(FluidLanguage.Italian)
@@ -283,17 +296,63 @@ class F10p8SharedThemeTest {
       }
     }
 
-    val pampa = compose.onNodeWithContentDescription("Pampa")
-    val indaco = compose.onNodeWithContentDescription("Indaco")
-    indaco.assertIsSelected()
-    assertEquals(Color(0xFF5856D6), primary)
+    val iris = compose.onNodeWithContentDescription("Iris")
+    fun assertFamilyIris(expected: Color) {
+      compose.waitUntil(5_000) { primary == expected }
+      val dot = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton) and
+        !SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+      val dots = compose.onAllNodes(dot)
+        .fetchSemanticsNodes()
+        .flatMap { it.config[SemanticsProperties.ContentDescription] }
+      assertEquals(listOf("Iris", "Blu", "Arancio", "Verde"), dots)
+      iris.assertIsSelected()
+      assertEquals(expected, primary)
+
+      val center = iris.fetchSemanticsNode().boundsInWindow.center
+      val x = center.x.toInt()
+      val y = center.y.toInt()
+      val window = compose.activity.window
+      val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      try {
+        var result = -1
+        compose.runOnUiThread {
+          PixelCopy.request(window, Rect(x, y, x + 1, y + 1), pixel,
+            { result = it }, Handler(Looper.getMainLooper()))
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("PixelCopy", PixelCopy.SUCCESS, result)
+        assertEquals("tinta del primo pallino", expected.toArgb(), pixel.getPixel(0, 0))
+      } finally {
+        pixel.recycle()
+      }
+    }
+
+    assertFamilyIris(lightIris)
+    compose.onNodeWithText(strings.themeLabel(ThemeMode.DARK)).performClick()
+    Snapshot.sendApplyNotifications()
+    assertEquals(ThemeMode.DARK, app.own.themeMode)
+    assertFamilyIris(darkIris)
+
+    // D-78 chiede il marchio di Mail attraverso lo Store.
+    phone.appearance.setGlobal(mapOf(accentKey to EngineAppearanceLayer.ACCENT_APP, modeKey to "light"))
+    storeInstalled = true
+    runBlocking { client.refresh() }
+    assertEquals("app", client.appearance.value.effective(accentKey))
+    assertFamilyIris(lightIris)
+    phone.appearance.setGlobal(mapOf(modeKey to "dark"))
+    phone.deliver(client)
+    assertFamilyIris(darkIris)
+
+    phone.appearance.setGlobal(mapOf(accentKey to "#5856D6", modeKey to "light"))
+    phone.deliver(client)
+    assertFamilyIris(lightIris)
     val initialStore = phone.appearance.snapshot()
 
-    pampa.performClick().assertIsSelected()
+    iris.performClick().assertIsSelected()
     assertEquals(AccentMode.BRAND, app.own.accentMode)
     assertEquals(setOf(EngineAppearanceItem.Accent), app.local)
     assertEquals(initialStore, phone.appearance.snapshot())
-    assertEquals(FluidDefaultBrand.light, primary)
+    assertFamilyIris(lightIris)
 
     // Lo Store invia il colore esplicito, poi si toglie l'eccezione locale con la riga della sezione.
     phone.appearance.setGlobal(mapOf(accentKey to "#504CC7"))
@@ -301,15 +360,11 @@ class F10p8SharedThemeTest {
     assertEquals("#504cc7", client.appearance.value.effective(accentKey)?.lowercase())
     compose.onNodeWithText(strings.followShared).performClick()
     assertTrue(app.local.isEmpty())
-    pampa.assertIsSelected()
-    indaco.assertIsNotSelected()
-    assertEquals(FluidDefaultBrand.light, primary)
+    assertFamilyIris(lightIris)
 
-    phone.appearance.setGlobal(mapOf(accentKey to "#8A89E2", PampaAppearance.Keys.MODE to "dark"))
+    phone.appearance.setGlobal(mapOf(accentKey to "#8A89E2", modeKey to "dark"))
     phone.deliver(client)
-    pampa.assertIsSelected()
-    indaco.assertIsNotSelected()
-    assertEquals(FluidDefaultBrand.dark, primary)
+    assertFamilyIris(darkIris)
 
     // Solo una chiamata esplicita scrive nello Store il significato «il colore dell'app».
     val exception = EngineAppearanceLayer(accent = EngineAppearanceLayer.ACCENT_APP)
@@ -318,8 +373,7 @@ class F10p8SharedThemeTest {
     runBlocking { client.setAppearanceException(followGlobal = false, override = wire) }
     phone.deliver(client)
     assertEquals("app", client.appearance.value.effective(accentKey))
-    pampa.assertIsSelected()
-    assertEquals(FluidDefaultBrand.dark, primary)
+    assertFamilyIris(darkIris)
   }
 
   @Test

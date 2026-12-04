@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
@@ -355,6 +356,39 @@ internal fun Modifier.fluidTitleSelectorDisc(
       val disc = fluidTitleSelectorDiscSpot(text, fontSizePx, rtl) ?: return@drawWithContent
       drawFluidTitleDisc(disc.center, disc.diameter, ink)
     }
+}
+
+/**
+ * F8.103 (M-105 di Pampa Mail) · La larghezza, in px, dei soli puntini («…») nello stile [style]: una riga del titolo
+ * agganciato che non mostra più di questo non mostra nessuna lettera (vedi [fluidTitleSelectorReadable]).
+ */
+@Composable
+internal fun rememberFluidTitleEllipsisWidth(style: TextStyle): Float {
+  val measurer = rememberTextMeasurer(cacheSize = 1)
+  return remember(style, measurer) {
+    val dots = measurer.measure(FluidTitleEllipsis, style, maxLines = 1, softWrap = false)
+    if (dots.lineCount == 0) 0f else dots.getLineRight(0) - dots.getLineLeft(0)
+  }
+}
+
+private const val FluidTitleEllipsis = "…"
+
+/** Quanto deve passare i puntini la riga mostrata per avere una lettera: 0,15 della taglia (una «i» è di più). */
+internal const val FluidTitleLetterMinimum: Float = 0.15f
+
+/**
+ * F8.103 (M-105 di Pampa Mail) · Vero se l'impaginazione [text] del titolo agganciato mostra almeno una lettera: il testo
+ * intero, o una riga coi puntini più larga dei soli puntini ([ellipsisPx]) di almeno [FluidTitleLetterMinimum] della
+ * taglia del carattere ([fontSizePx]). Falso quando dei puntini resta solo «…», o niente.
+ *
+ * Il titolo-selettore e il suo disco sono una cosa sola: falso, non si disegna nessuno dei due e il tocco non apre. Prima il
+ * disco restava, dopo la fine di una riga vuota: mentre la lista si stringeva aprendo una mail (o si allargava chiudendola)
+ * il «⌄» girava da solo nella barra per qualche fotogramma, anche sopra l'avatar. Pura.
+ */
+internal fun fluidTitleSelectorReadable(text: TextLayoutResult, ellipsisPx: Float, fontSizePx: Float): Boolean {
+  if (text.lineCount == 0 || !text.isLineEllipsized(0)) return true
+  val shown = text.getLineRight(0) - text.getLineLeft(0)
+  return shown > ellipsisPx + fontSizePx * FluidTitleLetterMinimum
 }
 
 /** Dove sta il disco nelle coordinate del titolo: il centro e il diametro. */

@@ -116,35 +116,33 @@ data class AccentPoles(
  * Names are kept from the previous palette so a stored preference still resolves; the colours are
  * the iOS system set, which is tuned for exactly this job.
  *
- * F8.53 · K-09.2: le etichette ([AccentPreset.label], quelle scritte sotto il selettore e lette da TalkBack sui
- * pallini) seguono la lingua del processo ([FluidLanguage.current]: «Blu», «Arancio», «Indaco», «Verde» in italiano,
- * «Blue», «Orange», «Indigo», «Green» in ogni altra lingua). I nomi ([AccentPreset.name]: `fluid`, `ember`, `ocean`,
- * `jade`), quelli che le impostazioni salvano e confrontano, **non cambiano mai**. In una composizione
- * `fluidAccentPresetsOf(fluidLanguage())`, che è il valore di serie di `FluidAccentPicker`.
+ * F8.53 · K-09.2: le etichette dei pallini seguono la lingua del processo ([FluidLanguage.current]).
+ * I tre preset sono «Blu», «Arancio», «Verde» in italiano e «Blue», «Orange», «Green» altrimenti.
+ * Le preferenze usano i nomi stabili `fluid`, `ember` e `jade`. Dalla F8.91d il selettore offre Iris una
+ * volta sola, con il marchio o come scelta di famiglia. In composizione usa `fluidAccentPresetsOf(fluidLanguage())`.
  */
 val fluidAccentPresets: List<AccentPreset>
   get() = fluidAccentPresetsOf(FluidLanguage.current)
 
 /**
- * I quattro preset di serie con le etichette di [language] (F8.53 · K-09.2): stessi nomi e stessi colori in ogni
+ * I tre preset di serie con le etichette di [language] (F8.53 · K-09.2): stessi nomi e stessi colori in ogni
  * lingua, sempre la stessa lista per la stessa lingua.
  */
 fun fluidAccentPresetsOf(language: FluidLanguage): List<AccentPreset> = AccentPresetWords.of(language)
 
 private val AccentPresetWords = FluidLanguageWords(
-  italian = { accentPresets(blue = "Blu", orange = "Arancio", indigo = "Indaco", green = "Verde") },
-  english = { accentPresets(blue = "Blue", orange = "Orange", indigo = "Indigo", green = "Green") },
+  italian = { accentPresets(blue = "Blu", orange = "Arancio", green = "Verde") },
+  english = { accentPresets(blue = "Blue", orange = "Orange", green = "Green") },
 )
 
-private fun accentPresets(blue: String, orange: String, indigo: String, green: String): List<AccentPreset> = listOf(
+private fun accentPresets(blue: String, orange: String, green: String): List<AccentPreset> = listOf(
   AccentPreset("fluid", blue, Color(0xFF007AFF), Color(0xFF0A84FF)),
   AccentPreset("ember", orange, Color(0xFFFF9500), Color(0xFFFF9F0A)),
-  AccentPreset("ocean", indigo, Color(0xFF5856D6), Color(0xFF7D7AFF)),
   AccentPreset("jade", green, Color(0xFF34C759), Color(0xFF30D158)),
 )
 
 /**
- * Pampa indigo (F8.91, A), the accent an app falls back to before it has one of its own.
+ * Iris (F8.91 and F8.91d), the family accent and the default for an app without its own brand.
  *
  * [AccentMode.BRAND] means "the app's colour" rather than "a colour from the picker", so an app
  * with an identity passes its own preset to [FluidTheme] and every surface follows. Nothing else
@@ -152,7 +150,7 @@ private fun accentPresets(blue: String, orange: String, indigo: String, green: S
  */
 val FluidDefaultBrand: AccentPreset = AccentPreset(
   name = "fluid",
-  label = "Pampa",
+  label = "Iris",
   light = Color(0xFF504CC7),
   dark = Color(0xFF8A89E2),
   // A, scelto da Alessio il 3/12: Iris di Mail piu' blu, con ametista e rosa di Notes piu' profondi.
@@ -166,6 +164,34 @@ val FluidDefaultBrand: AccentPreset = AccentPreset(
   ),
 )
 
+internal val FluidIrisPreset = FluidDefaultBrand.copy(name = "iris")
+private const val LegacyIrisLightRgb = 0x5856D6
+private const val LegacyIrisDarkRgb = 0x7D7AFF
+
+internal fun isIrisAccentName(name: String): Boolean = when (name.lowercase()) {
+  "iris", "ocean", "indigo", "indaco" -> true
+  else -> false
+}
+
+private fun Color.accentRgb(): Int = toArgb() and 0xFFFFFF
+
+/** Per il marchio conta il nome Iris esplicito o una differenza di al massimo 22 unità RGB in chiaro. */
+internal fun AccentPreset.usesIrisBrand(): Boolean =
+  name.equals(FluidIrisPreset.name, ignoreCase = true) ||
+    rgbDistance(light.accentRgb(), FluidDefaultBrand.light.accentRgb()) <= 22 * 22
+
+private fun List<AccentPreset>.withoutIrisDuplicates(irisBrand: Boolean): List<AccentPreset> = filterNot {
+  isIrisAccentName(it.name) || it.light.accentRgb() == LegacyIrisLightRgb ||
+    it.light.accentRgb() == FluidDefaultBrand.light.accentRgb() || (irisBrand && it.usesIrisBrand())
+}
+
+/** Un solo Iris. Il marchio della stessa famiglia occupa già il primo pallino. */
+internal fun fluidAccentPickerPresets(presets: List<AccentPreset>, brand: AccentPreset): List<AccentPreset> {
+  val irisBrand = brand.usesIrisBrand()
+  val options = presets.withoutIrisDuplicates(irisBrand)
+  return if (irisBrand) options else options + FluidIrisPreset
+}
+
 fun fluidBrandAccent(isDark: Boolean, brand: AccentPreset = FluidDefaultBrand): Color =
   brand.resolve(isDark)
 
@@ -173,29 +199,45 @@ internal fun fluidAccentPresetFor(
   name: String,
   presets: List<AccentPreset>,
   brand: AccentPreset = FluidDefaultBrand,
-): AccentPreset = findFluidAccentPreset(name, presets, brand) ?: brand
+): AccentPreset {
+  val preset = findFluidAccentPreset(name, presets, brand)
+  return if (preset == null || (preset === FluidIrisPreset && brand.usesIrisBrand())) brand else preset
+}
 
 /**
- * Cerca prima [name] tra i nomi dei preset, senza distinguere maiuscole e minuscole. Per un colore
- * `#rrggbb` dello Store cerca una corrispondenza esatta in chiaro o in scuro, poi il colore in chiaro
- * più vicino in RGB. Il [brand] dell'app partecipa alla ricerca per colore (F8.91c). A parità vince il
- * preset già offerto nel selettore. Torna `null` quando vince il marchio o quando la scelta non è valida:
- * tema e selettore usano il marchio, anche se il suo nome coincide con quello di un preset.
+ * Risolve i nomi salvati e i colori `#rrggbb` dello Store. I vecchi nomi e colori di Indaco portano a Iris
+ * (F8.91d). Un colore esatto in chiaro o scuro vince sulla distanza fra i colori in chiaro.
+ * Torna `null` quando vale [brand] o quando la scelta non è valida.
  */
 internal fun findFluidAccentPreset(name: String, presets: List<AccentPreset>, brand: AccentPreset): AccentPreset? {
   val pool = presets.ifEmpty { fluidAccentPresets }
-  pool.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
+  val irisBrand = brand.usesIrisBrand()
+  if (isIrisAccentName(name)) return FluidIrisPreset
+
+  val options = pool.withoutIrisDuplicates(irisBrand)
+  options.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
+  if (pool.any { it.name.equals(name, ignoreCase = true) }) return FluidIrisPreset
   val argb = parseAccentHex(name) ?: return null
 
   fun matches(preset: AccentPreset): Boolean =
-    (preset.light.toArgb() and 0xFFFFFF) == argb || (preset.dark.toArgb() and 0xFFFFFF) == argb
+    preset.light.accentRgb() == argb || preset.dark.accentRgb() == argb
 
-  pool.firstOrNull(::matches)?.let { return it }
+  if (argb == LegacyIrisLightRgb || argb == LegacyIrisDarkRgb || matches(FluidDefaultBrand)) return FluidIrisPreset
+  options.firstOrNull(::matches)?.let { return it }
+  if (pool.any(::matches)) return FluidIrisPreset
   if (matches(brand)) return null
 
-  fun distance(preset: AccentPreset): Int = rgbDistance(preset.light.toArgb() and 0xFFFFFF, argb)
-  val nearest = pool.minBy(::distance)
-  return nearest.takeIf { distance(it) <= distance(brand) }
+  fun distance(preset: AccentPreset): Int = rgbDistance(preset.light.accentRgb(), argb)
+  val nearest = options.minByOrNull(::distance)
+  val nearestDistance = nearest?.let(::distance) ?: Int.MAX_VALUE
+  val brandDistance = distance(brand)
+  // Conserva anche il bacino dei colori che lo Store prima portava su Indaco.
+  val irisDistance = minOf(distance(FluidDefaultBrand), rgbDistance(LegacyIrisLightRgb, argb))
+  return when {
+    nearestDistance <= irisDistance && nearestDistance <= brandDistance -> nearest
+    brandDistance < irisDistance -> null
+    else -> FluidIrisPreset
+  }
 }
 
 /** `#rrggbb` → i 24 bit del colore, o `null` se [text] non è un colore. */
@@ -311,8 +353,13 @@ fun FluidTheme(
   val systemMotion = rememberFluidMotionPolicy()
   val systemContrast = rememberFluidSystemContrast()
   // I tre aloni sovrapposti dell'aurora in scuro schiarivano troppo il fondo dato dalla nuova palette.
-  val pampaDark = isDark && brand === FluidDefaultBrand && dynamicScheme == null &&
-    (settings.accentMode != AccentMode.CUSTOM_PRESET || findFluidAccentPreset(settings.customAccentName, presets, brand) == null)
+  val irisDark = isDark && dynamicScheme == null && when (settings.accentMode) {
+    AccentMode.CUSTOM_PRESET -> {
+      val accent = fluidAccentPresetFor(settings.customAccentName, presets, brand)
+      accent === FluidDefaultBrand || accent === FluidIrisPreset
+    }
+    else -> brand === FluidDefaultBrand
+  }
   CompositionLocalProvider(
     LocalGlassHostView provides LocalView.current,
     LocalFluidHaptics provides themeHaptics,
@@ -320,7 +367,7 @@ fun FluidTheme(
     // Vedi LocalFluidSurfaceSide: un'app che mette una pellicola traslucida in `surface` non e'
     // leggibile in quel modo, e questa e' la strada per cui non deve accorgersene.
     LocalFluidSurfaceSide provides isDark,
-    LocalFluidAuroraGlowOpacity provides if (pampaDark) 0.34f else null,
+    LocalFluidAuroraGlowOpacity provides if (irisDark) 0.34f else null,
     LocalFluidThemeSides provides sides,
     LocalFluidStatusBarSide provides statusBar,
     // Il contrasto del sistema (Android 14+): il vetro si fa piu' denso e il suo bordo piu' netto. Il contrasto alto

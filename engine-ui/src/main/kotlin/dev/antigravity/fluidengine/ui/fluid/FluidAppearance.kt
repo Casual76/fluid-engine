@@ -37,8 +37,11 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresets
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
+import dev.antigravity.fluidengine.ui.theme.FluidIrisPreset
 import dev.antigravity.fluidengine.ui.theme.findFluidAccentPreset
-import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetFor
+import dev.antigravity.fluidengine.ui.theme.fluidAccentPickerPresets
+import dev.antigravity.fluidengine.ui.theme.isIrisAccentName
+import dev.antigravity.fluidengine.ui.theme.usesIrisBrand
 
 /**
  * Quale accento e' scelto, nei termini in cui lo offre un selettore: **tre strade**, non il prodotto
@@ -203,11 +206,11 @@ object FluidAppearance {
 
   /**
    * Il nome della scelta: stesso nome, o colore `#rrggbb` uguale o più vicino (aspetto comune di Pampa Store).
-   * Restituisce il nome del marchio di serie se vince per colore o manca una scelta valida. Per sapere quale pallino accendere,
-   * usa [accentChoice]: il marchio di serie e il Blu storico condividono il nome `fluid`.
+   * Iris ha il nome salvabile `iris`, anche quando si presenta come marchio. Senza una scelta valida
+   * resta il nome storico del marchio. Per sapere quale pallino accendere, usa [accentChoice].
    */
   fun presetName(name: String, presets: List<AccentPreset> = fluidAccentPresets): String =
-    fluidAccentPresetFor(name, presets).name
+    findFluidAccentPreset(name, presets, FluidDefaultBrand)?.name ?: FluidDefaultBrand.name
 
   /**
    * Quale pallino e' acceso.
@@ -231,9 +234,14 @@ object FluidAppearance {
     AccentMode.BRAND -> FluidAccentChoice.Brand
     AccentMode.DYNAMIC ->
       if (dynamicSupported && settings.dynamicColorEnabled) FluidAccentChoice.Dynamic else FluidAccentChoice.Brand
-    AccentMode.CUSTOM_PRESET -> findFluidAccentPreset(settings.customAccentName, presets, brand)
-      ?.let { FluidAccentChoice.Preset(it.name) } ?: FluidAccentChoice.Brand
+    AccentMode.CUSTOM_PRESET -> presetChoice(settings.customAccentName, presets, brand) ?: FluidAccentChoice.Brand
   }
+
+  internal fun presetChoice(name: String, presets: List<AccentPreset>, brand: AccentPreset): FluidAccentChoice? =
+    findFluidAccentPreset(name, presets, brand)?.let { preset ->
+      if (preset === FluidIrisPreset && brand.usesIrisBrand()) FluidAccentChoice.Brand
+      else FluidAccentChoice.Preset(preset.name)
+    }
 
   /**
    * L'accento scelto, nei campi di [EngineSettings].
@@ -260,8 +268,11 @@ object FluidAppearance {
   ): String = when (choice) {
     FluidAccentChoice.Brand -> brandLabel
     FluidAccentChoice.Dynamic -> dynamicLabel
-    is FluidAccentChoice.Preset ->
+    is FluidAccentChoice.Preset -> if (isIrisAccentName(choice.name)) {
+      FluidDefaultBrand.label
+    } else {
       presets.firstOrNull { it.name.equals(choice.name, ignoreCase = true) }?.label ?: choice.name
+    }
   }
 
   /**
@@ -351,8 +362,8 @@ internal fun fluidDynamicAccentColor(isDark: Boolean): Color? {
  * schermo, perche' un colore da solo non e' un'etichetta. Il gruppo e' un `selectableGroup`, e a
  * capo va da se' se non ci stanno tutti.
  *
- * @param presets i preset; di serie i quattro dell'engine con le etichette nella lingua del telefono (F8.53 · K-09.2:
- *   «Verde» in italiano, «Green» altrimenti). Il pallino scelto si riconosce dal nome, che non cambia con la lingua.
+ * @param presets i tre preset di serie con le etichette nella lingua del telefono (F8.53 · K-09.2:
+ *   «Verde» in italiano, «Green» altrimenti). Iris compare una sola volta, come marchio o come scelta di famiglia.
  * @param dynamicColor il colore di sistema; `null` nasconde il pallino (di serie: lo chiede al
  *   telefono, e sotto Android 12 non c'e').
  * @param brandLabel il nome del marchio: lo e' per chi legge lo schermo, e per la sezione che lo scrive.
@@ -372,6 +383,12 @@ fun FluidAccentPicker(
   // Lo dice il tema, non la luminanza del fondo: con il fondo trasparente (un'immagine dietro la
   // pagina) la luminanza e' zero, e ogni pallino sarebbe quello scuro.
   val isDark = GlassDefaults.isDarkSurface()
+  val options = fluidAccentPickerPresets(presets, brand)
+  val choice = if (selected is FluidAccentChoice.Preset) {
+    FluidAppearance.presetChoice(selected.name, presets, brand) ?: selected
+  } else {
+    selected
+  }
   FlowRow(
     modifier = modifier.selectableGroup(),
     horizontalArrangement = Arrangement.spacedBy(AccentDotGap),
@@ -379,22 +396,22 @@ fun FluidAccentPicker(
   ) {
     FluidColorDot(
       color = brand.resolve(isDark),
-      selected = selected == FluidAccentChoice.Brand,
+      selected = choice == FluidAccentChoice.Brand,
       onClick = { onSelect(FluidAccentChoice.Brand) },
       label = brandLabel,
     )
     if (dynamicColor != null) {
       FluidColorDot(
         color = dynamicColor,
-        selected = selected == FluidAccentChoice.Dynamic,
+        selected = choice == FluidAccentChoice.Dynamic,
         onClick = { onSelect(FluidAccentChoice.Dynamic) },
         label = dynamicLabel,
       )
     }
-    presets.forEach { preset ->
+    options.forEach { preset ->
       FluidColorDot(
         color = preset.resolve(isDark),
-        selected = selected is FluidAccentChoice.Preset && selected.name.equals(preset.name, ignoreCase = true),
+        selected = choice is FluidAccentChoice.Preset && choice.name == preset.name,
         onClick = { onSelect(FluidAccentChoice.Preset(preset.name)) },
         label = preset.label,
       )

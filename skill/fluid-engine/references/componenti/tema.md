@@ -212,14 +212,12 @@ chiesti non deve cambiare colore all'aggiornamento).
 `0xFF1B1B1E`, `0xFF222225`) e l'outline si scurisce (`0xFF343438`). Il vetro non usa `surface` come film proprio (una barra del
 colore dello sfondo su AMOLED sparirebbe): vedi `GlassDefaults.glassFilm()` in `../regole.md`.
 
-**I preset di serie.** `fluidAccentPresets` = quattro preset con **nomi conservati dalla palette precedente** (cosi' una
-preferenza salvata si risolve ancora) e colori del set di sistema iOS:
+**I preset di serie.** `fluidAccentPresets` offre tre preset del sistema iOS con i nomi già usati nelle preferenze.
 
 | `name` | `label` (italiano / altre lingue) | chiaro | scuro |
 |---|---|---|---|
 | `fluid` | Blu / Blue | `0xFF007AFF` | `0xFF0A84FF` |
 | `ember` | Arancio / Orange | `0xFFFF9500` | `0xFFFF9F0A` |
-| `ocean` | Indaco / Indigo | `0xFF5856D6` | `0xFF7D7AFF` |
 | `jade` | Verde / Green | `0xFF34C759` | `0xFF30D158` |
 
 **Le etichette seguono la lingua, i nomi no** (F8.53 · K-09.2). `label` e' quello che si legge sotto il selettore e che TalkBack
@@ -229,23 +227,32 @@ una scelta fatta in una lingua si ritrova nell'altra. `fluidAccentPresets` da' l
 `fluidAccentPresetsOf(lingua)` quella di una lingua (in una composizione `fluidAccentPresetsOf(fluidLanguage())`, il valore di
 serie di `FluidAccentPicker`). Un'app con preset suoi scrive le sue etichette: vincono, come tutte le parole date dall'app.
 
-`FluidDefaultBrand` è il marchio di serie Pampa (F8.91). Alessio ha scelto la variante A il 3/12, un passo verso il blu rispetto all'Iris di Pampa Mail.
-L'indaco vale `#504CC7` in chiaro e `#8A89E2` in scuro. I poli riprendono ametista e rosa di Pampa Notes in tinte piu' profonde.
-Il secondario mescola l'indaco al 55% con `#8242D4` / `#B18AF0`. Il terziario lo mescola al 50% con `#BE237C` / `#EF66BE`. Il preset `ocean` conserva
-i colori iOS per le preferenze esistenti, e il Verde `jade` resta nel selettore. Con il marchio Pampa in scuro gli
-aloni dell'aurora sono più tenui per conservare il contrasto del testo.
+`FluidDefaultBrand` è il marchio di serie, «Iris» in italiano e in inglese (F8.91d, M-106). Il suo nome interno
+resta `fluid`. La modalità `BRAND` indica il marchio, mentre un preset salvato come `fluid` indica il Blu storico.
+Iris vale `#504CC7` in chiaro e `#8A89E2` in scuro. Il secondario lo mescola al 55% con `#8242D4` / `#B18AF0`.
+Il terziario lo mescola al 50% con `#BE237C` / `#EF66BE`. Gli aloni dell'aurora in scuro restano più tenui con Iris di serie.
+
+Le scelte salvate come `ocean`, `indigo` o `indaco`, e i colori iOS `#5856D6` / `#7D7AFF` ricevuti dallo Store,
+ora scelgono Iris. Un marchio chiamato internamente `iris` o entro 22 unità RGB dal colore Iris in chiaro rappresenta
+la stessa famiglia. Compare solo il marchio, nel primo pallino. Per gli altri marchi c'è un pallino Iris con il nome
+salvato `iris` e i colori di serie.
 
 Un'app con un'identità passa lo stesso `brand` a `FluidTheme` e a `fluidAppearanceSection`/`FluidAccentPicker`.
 Se offre anche una sua lista di preset, la passa con `presets` al tema e alla sezione o al selettore. Così il
 tema mostra la stessa scelta che si vede nei pallini.
+
+**Per Pampa Mail.** Ometti `brand` in `FluidTheme` e in `fluidAppearanceSection`. Entrambi usano così
+`FluidDefaultBrand` e Mail adotta l'Iris di famiglia, `#504CC7` in chiaro e `#8A89E2` in scuro. Iris è il primo
+pallino e compare una volta sola. Le scelte salvate `BRAND` e `iris` continuano a scegliere Iris. Vale senza Store,
+con «Il colore di ogni app» (D-78) e quando Mail torna a seguire lo Store che invia Iris.
 
 **Trappole.**
 
 - **Il marchio si prende dall'app, non si inventa.** Sono il `primary` del suo vecchio `lightColorScheme` e `darkColorScheme`.
 - **Preset con nomi che cambiano** = preferenze orfane: il tema usa il **primo** preset, e un selettore costruito con
   `FluidAppearance.presetName` lo sa dire (vedi [impostazioni.md](impostazioni.md)).
-- **Con `presets = emptyList()`** il tema ricade su `fluidAccentPresets`, ma `FluidAccentPicker` non disegna nessun pallino
-  preset: l'inconsistenza e' nel codice (segnalata nel messaggio di consegna), non passare liste vuote.
+- **Con `presets = emptyList()`** il tema usa i preset di serie come ripiego. Il selettore lascia fuori Blu, Arancio e Verde.
+  Passa la stessa lista non vuota al tema e al selettore se vuoi mostrare tutti i preset disponibili.
 - **Success e Warning di `FluidTone` non seguono il marchio** (vedi «Il tono»): sono colori fissi.
 
 **Versione.** `AccentPoles` e la lista `presets` dalla 1.10 (anche `fluidColorScheme` le accetta); `fluidColorScheme` e' la stessa
@@ -558,9 +565,9 @@ quello giusto, senza lavoro in più all'avvio. `appearanceOrigin` dice alla sezi
 [impostazioni.md](impostazioni.md), «Con Pampa Store». `setSharedException` (l'eccezione tenuta nello Store, F10.8) resta per
 chi la scrive apposta. L'accento comune arriva come colore `#rrggbb`. Dalla F8.91c il tema confronta quel colore
 con i preset e con il marchio effettivo dell'app. Cerca prima un colore esatto, in chiaro o in scuro. Poi cerca il più
-vicino in RGB fra i colori in chiaro. A parità vince il preset. Un nome salvato continua a cercare solo fra i nomi dei preset.
-Con il marchio di serie, `#504CC7` o `#8A89E2` accendono «Pampa» in Aspetto. `#5856D6` accende «Indaco».
-Un'app con un proprio marchio, come Iris, usa quello nella stessa ricerca. Dettagli: [Account Pampa](../moduli/account.md).
+vicino in RGB fra i colori in chiaro. A parità vince il preset. Da F8.91d i colori dell'Iris di serie e quelli del vecchio
+Indaco selezionano tutti Iris. I colori dello Store che prima erano più vicini al preset Indaco confluiscono nello stesso
+pallino. Se il marchio dell'app è già Iris, come in Mail, vale la sua palette. Vedi [Account Pampa](../moduli/account.md).
 Per un'app con un suo store basta mappare. La traduzione fra quello che mostra una pagina «Aspetto» e questi campi (`AMOLED`
 = «Scuro» + nero, `DYNAMIC` senza supporto = marchio) e' **in** `FluidAppearance`, descritta in
 [impostazioni.md](impostazioni.md): non riscriverla.

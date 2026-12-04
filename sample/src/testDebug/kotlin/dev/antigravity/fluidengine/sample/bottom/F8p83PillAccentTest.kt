@@ -34,6 +34,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.Home
 import dev.antigravity.fluidengine.ui.fluid.icons.Settings
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
+import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import java.io.File
@@ -160,14 +161,15 @@ class F8p83PillAccentTest {
       "${"%.2f".format(contrast(ink.color, ink.background))}:1"
   }
 
-  private val accents = listOf("fluid", "ember", "ocean", "jade")
+  private val accents = listOf("fluid", "ember", "iris", "jade")
 
   private fun settingsFor(mode: ThemeMode, accent: String) = EngineSettings(
     themeMode = mode, dynamicColorEnabled = false, accentMode = AccentMode.CUSTOM_PRESET, customAccentName = accent,
   )
 
   private fun presetColor(name: String, dark: Boolean): Color =
-    fluidAccentPresetsOf(FluidLanguage.Italian).first { it.name == name }.let { if (dark) it.dark else it.light }
+    if (name == "iris") FluidDefaultBrand.resolve(dark)
+    else fluidAccentPresetsOf(FluidLanguage.Italian).first { it.name == name }.resolve(dark)
 
   /** L'app minima: il tema con l'accento e la navigazione adattiva, su una pagina del colore di fondo del tema. */
   private fun appRows(mode: ThemeMode): List<Row> {

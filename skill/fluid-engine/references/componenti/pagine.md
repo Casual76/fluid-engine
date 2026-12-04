@@ -691,7 +691,10 @@ FluidTabPages(selected = route) { key ->
   senza tocchi né TalkBack). La consegna finisce nella composizione in cui la chrome ha eletto il fondale della pagina
   nuova (`activeBackdrop`), cioè quella in cui la shell lo passa alla barra: da lì si vedono insieme la pagina nuova e il
   vetro della barra che la rifrange. Se l'elezione non cambia (una pagina senza `FluidScreen`), finisce comunque al
-  fotogramma dopo. Il cambio a vista arriva un fotogramma dopo la scelta (8 ms a 120 Hz).
+  fotogramma dopo. Il cambio a vista arriva un fotogramma dopo la scelta (8 ms a 120 Hz). Dalla F8.103 quella fine si
+  scrive **dentro** il fotogramma (come il valore di un'animazione), così la composizione dello stesso fotogramma la vede
+  e la barra dell'host cambia insieme alla pagina; scritta dopo, la pagina nuova si vedeva un fotogramma sotto la barra
+  di quella di prima (Pampa Mail sul Tab S9, dentro la navigazione adattiva).
 - **Il cambio costa poco** (M5b): lo stato «davanti» di ogni pagina (`LocalFluidRouteFront`, un locale statico) è lo
   stesso oggetto per tutta la sua vita, e cambia solo il valore; la `FluidScreen` preparata dà alle sue figlie la chrome
   della finestra come quella in vista (`LocalFluidScreenChrome`, statico anche lui). Fino a M5b ogni cambio di scheda

@@ -289,10 +289,23 @@ FluidAccentPicker(
   fondo: con un fondo trasparente ogni pallino sarebbe quello scuro).
 - `dynamicColor`: `null` nasconde il pallino. Di serie lo chiede al telefono (`fluidDynamicAccentColor`): `null` sotto Android 12.
 - La forma a `EngineSettings` non chiama la callback se la scelta non cambia niente.
-- **I nomi dei preset di serie seguono la lingua** (F8.53 · K-09.2): `presets` di serie e' `fluidAccentPresetsOf(fluidLanguage())`,
-  quindi i pallini si chiamano «Blu», «Arancio», «Indaco», «Verde» su un telefono italiano e «Blue», «Orange», «Indigo», «Green»
-  altrimenti, per chi legge e per TalkBack. Il pallino acceso si riconosce dal **nome** salvato (`fluid`, `ember`, `ocean`, `jade`),
-  che non cambia con la lingua. Vedi [tema.md](tema.md), «I preset di serie».
+- **I nomi dei preset di serie seguono la lingua** (F8.53). Blu, Arancio e Verde diventano Blue, Orange e Green in inglese,
+  anche per TalkBack. Le preferenze usano `fluid`, `ember` e `jade`.
+- **Un solo Iris** (F8.91d). Se il marchio è già Iris o ha un colore molto simile, il suo pallino è il primo. Se il
+  marchio è distinto, tra le scelte compare l'Iris di serie. I nomi salvati del vecchio Indaco e i suoi colori dello
+  Store fanno selezionare Iris. Vedi [tema.md](tema.md), «I preset di serie».
+
+**Per Pampa Mail.** Ometti `brand` nel tema e nella sezione. Il valore di serie mette l'Iris di famiglia al
+primo posto, una volta sola, con `#504CC7` in chiaro e `#8A89E2` in scuro. Le scelte salvate `BRAND` e `iris`
+continuano a scegliere Iris. Ecco come usare la stessa palette nel tema e in Aspetto.
+
+```kotlin
+FluidTheme(settings) {
+  FluidScreen(title = title) {
+    fluidAppearanceSection(settings, onSettingsChange)
+  }
+}
+```
 
 ## fluidUpdateSection
 

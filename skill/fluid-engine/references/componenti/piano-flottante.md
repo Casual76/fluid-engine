@@ -60,7 +60,13 @@ lista che scorre **sotto** di lui, come nella scena `lista` della galleria.) Un 
 cambia niente: le coordinate dei pezzi sono le sue. **Un contenitore che cambia misura** (giro di correzione di F3: una
 rotazione senza ricreazione, lo schermo diviso, la tastiera, una riga che si allarga attorno a lui, una densità nuova)
 non viaggia: se il genitore gli dà vincoli nuovi e i pezzi sono gli stessi, i vetri seguono il riquadro **senza viaggio e
-senza luce** nel fotogramma dopo, col loro contenuto; un vetro in viaggio arriva lì. Un pezzo che entra o esce nello stesso
+senza luce**, col loro contenuto, **nello stesso fotogramma** del layout che li sposta (F8.103: il layout del contenitore,
+posato il contenuto, rimisura i pezzi e sposta i vetri a riposo; un vetro che cambia anche misura resta al passo
+dell'orologio, al fotogramma dopo). Fino alla F8.103 seguivano al fotogramma dopo e il contenuto aspettava il suo vetro:
+tutta la barra stava un fotogramma indietro rispetto alla colonna che la porta, e sul Tab S9, coi fotogrammi lunghi
+dell'apertura di una mail accanto alla lista, erano centinaia di px (il campo e l'avatar sopra la mail, la scritta fuori
+dalla capsula: M-103 di Pampa Mail). Il vetro di riserva, che ogni pezzo disegna da sé, non ritardava. Un vetro in
+viaggio arriva lì. Un pezzo che entra o esce nello stesso
 fotogramma viaggia come sempre. **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
 accoglie arrivano fino al bordo della **finestra**, non del contenitore, quindi un contenitore che fascia la sua riga (il
 caso tipo, e le barre) ha la coreografia intera senza un riquadro inventato; un genitore che ritaglia (`clip`, una lista
@@ -409,7 +415,7 @@ consegne, niente ricetta del viaggio, e due tasti fermi a 8 dp restano due tasti
 
 ## Il contenuto dei pezzi durante un viaggio
 
-**Il contenuto di un pezzo si vede solo dentro il suo vetro** (F3.8a), anche in un pannello che cambia misura (il dock dell'«Assistente», `fluidGlassPanel` con `FluidGlassAnimation.None`): dal giro di correzione di F3 il contenuto di un pezzo che si è spostato aspetta il suo vetro un fotogramma, così contenuto e geometria nuova cambiano nello stesso fotogramma (prima la riga «Chiedi qualcosa…» stava per ~41 ms fuori dal suo vetro). L'app non fa niente: mette e toglie i pezzi come
+**Il contenuto di un pezzo si vede solo dentro il suo vetro** (F3.8a), anche in un pannello che cambia misura (il dock dell'«Assistente», `fluidGlassPanel` con `FluidGlassAnimation.None`): dal giro di correzione di F3 il contenuto di un pezzo che si è spostato aspetta il suo vetro un fotogramma, così contenuto e geometria nuova cambiano nello stesso fotogramma (prima la riga «Chiedi qualcosa…» stava per ~41 ms fuori dal suo vetro). Dalla F8.103, quando a spostarlo è il contenitore che cambia misura, il vetro arriva nello stesso fotogramma e il contenuto non aspetta. L'app non fa niente: mette e toglie i pezzi come
 sempre, e il contenitore porta il contenuto di ognuno lungo la **fase** del volo del suo vetro (0 alla partenza, 1 al
 riposo a vista), ritagliato a ogni fotogramma sulla sagoma in volo. È la sequenza del render di Apple «Select → Done»
 (R4 B2 (d), R7 A): il vecchio è già sfocato all'8% ed è sparito nel vetro al 16% (Apple: 14–17%); il nuovo arriva

@@ -7,6 +7,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,12 @@ value class FluidFileLayout private constructor(private val id: Int) {
  * - **La pagina dopo** (F8.43, E-21): chi la chiede da un effetto lo lega a [pagesRead], che cresce a ogni pagina
  *   arrivata, anche a una fatta solo di elementi già visti; [loadedCount] in quel caso non cambia. Lo fa da sé
  *   [FluidFileLoadMoreRow].
+ * - **Cartelle enormi** (F8.90, E-62): [items] e [files] sono liste immutabili a pezzi, e una pagina costa quanto la
+ *   pagina, non quanto ciò che è già arrivato (anche con l'ordine o la ricerca fatti qui). Solo un cambio d'ordine o di
+ *   ricerca le rifà da capo.
+ * - **Una voce che cambia** ([updateItem], F8.90, E-62): per esempio un indirizzo scaduto e riemesso, senza rileggere.
+ *
+ * Lo stato si usa dal filo principale, come lo sfoglia-file.
  */
 @Stable
 class FluidFileFolderState internal constructor(
@@ -98,9 +105,13 @@ class FluidFileFolderState internal constructor(
   /** Il punto della lista, che resta quando si torna alla cartella. */
   val listState: LazyListState = LazyListState()
 
-  private var loaded by mutableStateOf<List<FluidFileItem>>(emptyList())
-  /** Gli id di [loaded], per scartare quelli che una pagina dopo ripete. Si scrive solo sul principale. */
-  private val seen = HashSet<String>()
+  /**
+   * Il posto d'arrivo di ogni id: serve a scartare quelli che una pagina dopo ripete e a trovare una voce da cambiare.
+   * Si legge e si scrive solo sul principale.
+   */
+  private val positions = HashMap<String, Int>()
+  /** Le righe, arrivate e in vista: un valore immutabile solo, cambiato in un colpo ([FluidFolderRows]). */
+  private var rows by mutableStateOf(FluidFolderRows.empty(view()), referentialEqualityPolicy())
   private val consumedCursors = HashSet<String>()
   private var next: String? = null
   private var job: Job? = null
@@ -109,22 +120,30 @@ class FluidFileFolderState internal constructor(
   /** Le pagine ripartite da capo ([FluidFilePage.restarted]) arrivate di fila. */
   private var restartsInRow = 0
 
-  /** Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. */
-  val items: List<FluidFileItem> by derivedStateOf {
-    val ordered = if (sort.key in source.sortKeys) loaded else loaded.sortedWith(sort.comparator(locale))
-    val words = fluidFileSearchWords(query, locale)
-    if (words.isEmpty() || source.searches) ordered else ordered.filter { fluidFileMatches(it, words, locale) }
-  }
+  /**
+   * Le righe come si vedono adesso: [rows], o rifatte se è cambiato ciò che il browser fa da sé (l'ordine in memoria, le
+   * parole cercate). Si rifanno solo se qualcuno le legge, come prima: cambiare ordine a tutte le cartelle aperte non
+   * riordina quelle che non si vedono. La pagina o il cambio dopo partono da qui.
+   */
+  private val shown by derivedStateOf { rows.viewedAs(view(), locale) }
+  private val shownItems: List<FluidFileItem> by derivedStateOf { shown.items }
+  private val shownFiles: List<FluidFileItem> by derivedStateOf { shown.files }
 
-  /** Solo i file di [items], nello stesso ordine: le pagine del visore. */
-  val files: List<FluidFileItem> by derivedStateOf { items.filter { !it.isFolder && it.uri != null } }
+  /**
+   * Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. La lista è
+   * immutabile: quando qualcosa cambia ne arriva un'altra, e quella di prima resta com'era.
+   */
+  val items: List<FluidFileItem> get() = shownItems
+
+  /** Solo i file di [items], nello stesso ordine: le pagine del visore. Immutabile come [items]. */
+  val files: List<FluidFileItem> get() = shownFiles
 
   /** Quanti elementi sono arrivati dalla sorgente (prima della ricerca). */
-  val loadedCount: Int get() = loaded.size
+  val loadedCount: Int get() = rows.loaded.size
 
   /** Apre la cartella: la prima pagina, se non c'è ancora niente. */
   fun start() {
-    if (loaded.isEmpty() && !loading && !complete && failure == null) loadMore()
+    if (rows.loaded.isEmpty() && !loading && !complete && failure == null) loadMore()
   }
 
   /** La pagina dopo, se c'è e se non se ne sta già leggendo una. Dopo un errore serve [retry]. */
@@ -152,7 +171,7 @@ class FluidFileFolderState internal constructor(
         }
         // R3: un id gia' arrivato in questa lettura non entra due volte (una sorgente col segno a spostamento, o che
         // cambia mentre si scorre). Due chiavi uguali farebbero cadere la lista pigra; come il feed di engine-media.
-        loaded = loaded + page.items.filter { seen.add(it.id) }
+        append(page.items)
         next = page.next
         complete = page.next == null
         // E-24: i conti si sommano, il motivo resta quello della prima pagina che ne ha uno. E-40: una lettura ripartita
@@ -187,8 +206,8 @@ class FluidFileFolderState internal constructor(
     complete = false
     unread = null
     next = null
-    loaded = emptyList()
-    seen.clear()
+    positions.clear()
+    rows = FluidFolderRows.empty(view())
     consumedCursors.clear()
     restartsInRow = 0
     // R2: tutta la cartella solo se c'è una ricerca da fare in memoria; dopo una ricerca si torna alle pagine.
@@ -222,6 +241,80 @@ class FluidFileFolderState internal constructor(
       loadMore()
     }
   }
+
+  /**
+   * F8.90 (E-62 di Pampa Archive) · **Cambia una voce già arrivata** con [item], che ha lo stesso [FluidFileItem.id]:
+   * per esempio un indirizzo scaduto e riemesso. La cartella non si rilegge, niente si chiede alla sorgente.
+   *
+   * La voce resta al suo posto e, avendo lo stesso id, resta anche scelta e la lista non salta. Solo se l'ordine o la
+   * ricerca li fa il browser (la sorgente non li sa) e [item] cambia ciò che decidono (il nome, per esempio), la voce va
+   * al suo posto nuovo, o esce dai risultati.
+   *
+   * Vale per le righe di questa lettura: dopo [refresh] la sorgente rende di nuovo i dati suoi. Una pagina dopo che
+   * ripete lo stesso id non rimette i dati vecchi. Si chiama dal filo principale, come il resto.
+   *
+   * ```
+   * // Un indirizzo riemesso, senza rileggere la cartella.
+   * folder.loadedItem(id)?.let { folder.updateItem(it.copy(uri = nuovoIndirizzo)) }
+   * ```
+   *
+   * @return vero se la voce era fra quelle arrivate; falso, e non cambia niente, se no.
+   */
+  fun updateItem(item: FluidFileItem): Boolean = updateItems(listOf(item)) == 1
+
+  /**
+   * F8.90 (E-62) · Come [updateItem] per tante voci insieme, in un cambio solo: la pagina si ridisegna una volta. Le voci
+   * non arrivate si saltano; di due con lo stesso id vale l'ultima.
+   *
+   * ```
+   * folder.updateItems(scaduti.mapNotNull { id -> folder.loadedItem(id)?.copy(uri = indirizzo(id)) })
+   * ```
+   *
+   * @return quante delle voci date erano fra quelle arrivate.
+   */
+  fun updateItems(items: Collection<FluidFileItem>): Int {
+    val fresh = LinkedHashMap<String, FluidFileItem>()
+    for (item in items) fresh[item.id] = item
+    val loaded = rows.loaded
+    var found = 0
+    val changes = ArrayList<Pair<FluidFileItem, FluidFileItem>>()
+    for ((id, item) in fresh) {
+      val at = positions[id] ?: continue
+      val old = loaded[at]
+      found++
+      if (old != item) changes.add(old to item)
+    }
+    if (changes.isNotEmpty()) rows = shown.updated(changes, positions, locale)
+    return found
+  }
+
+  /**
+   * F8.90 (E-62) · La voce con questo id fra quelle arrivate, com'è adesso (anche se la ricerca non la mostra); null se
+   * non è arrivata. Per cambiarne una parte e ridarla a [updateItem].
+   */
+  fun loadedItem(id: String): FluidFileItem? {
+    // Le righe si leggono per prime: chi chiama da un composable si ridisegna anche quando la voce arriva dopo.
+    val loaded = rows.loaded
+    return positions[id]?.let { loaded.getOrNull(it) }
+  }
+
+  /** Una pagina arrivata: gli id nuovi entrano in fondo (o al loro posto, se l'ordine lo fa il browser). */
+  private fun append(page: List<FluidFileItem>) {
+    val current = shown
+    val added = ArrayList<FluidFileItem>(page.size)
+    for (item in page) {
+      if (item.id !in positions) {
+        positions[item.id] = positions.size
+        added.add(item)
+      }
+    }
+    rows = current.appended(added, positions, locale)
+  }
+
+  private fun view(): FluidFolderView = FluidFolderView(
+    sort = sort.takeIf { it.key !in source.sortKeys },
+    words = if (source.searches) emptyList() else fluidFileSearchWords(query, locale),
+  )
 
   /** Per cercare in memoria serve tutta la cartella: solo con una ricerca, e solo se la sorgente non cerca da sé. */
   private fun needsAll(): Boolean = query.isNotBlank() && !source.searches

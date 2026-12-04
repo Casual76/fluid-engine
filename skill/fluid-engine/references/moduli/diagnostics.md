@@ -31,6 +31,7 @@ scattano, e dove.
 | segnare quanto dura un passaggio (solo debug e dev) | `FluidTrace.section(FluidTraceNames.Decode) { … }`, `FluidTrace.async(FluidTraceNames.OpenItem) { … }` |
 | un intervallo che comincia qui e finisce altrove | `val i = FluidTrace.begin(nome)` e `i.end()` |
 | i crediti | `fluidLicensesSection(licences = FluidEngineLicenses + FluidDiagnosticsLicenses)` |
+| dire nei rapporti quali funzioni sperimentali erano accese (F8.92) | `diagnostics.includeExperiments(lab)`; verso il server anche `FluidDiagnosticsConfig(sendExperiments = true)`, dopo il Worker nuovo |
 | le prove di un'app | `FluidDiagnosticsTesting.create(context, config, transport, clock)` (mai in un'app) |
 | **non così**: un `Thread.setDefaultUncaughtExceptionHandler` che non richiama quello di prima | l'app resta viva in uno stato rotto, o il crash sparisce: il gestore dell'engine passa sempre |
 | **non così**: il messaggio di un'eccezione nel rapporto | può contenere quello che l'utente ha scritto: l'engine tiene solo i tipi e le righe del codice |
@@ -56,6 +57,12 @@ Le regole stanno nel tipo dei rapporti (`FluidDiagnosticsRecord`), non nella buo
   modello, la versione di Android, la frequenza dello schermo (`FluidDiagnosticsSource`). **Nessun identificativo** del
   telefono o dell'installazione: ogni rapporto ha un id a caso, solo per non contarlo due volte; l'ora è arrotondata
   all'ora intera, i fotogrammi sommati per giorno.
+- **Le funzioni sperimentali accese** (F8.92, `FluidDiagnosticsRecord.experiments`, con `includeExperiments(lab)`): solo le
+  chiavi del Laboratorio (`soloist`; un nome che non è un nome in codice non entra), al massimo 16, in ordine. Un crash
+  porta quelle del momento in cui è caduto, i fotogrammi del giorno tutte quelle viste nel giorno; le chiusure decise dal
+  sistema no (si leggono all'avvio dopo, e sarebbero quelle di un altro avvio). Sul telefono stanno nel JSON della pagina
+  dei dati; **verso il server solo con `sendExperiments = true`**, perché il Worker di prima di F8.92 rifiuta ogni campo
+  che non conosce e la coda resterebbe ferma.
 - **Il nome di una pagina** è un nome del codice: con spazi o lettere accentate diventa «pagina» (un titolo di nota
   passato per sbaglio non esce mai).
 
@@ -127,7 +134,8 @@ dell'Account Pampa. **Si usa solo in locale**: niente `wrangler login`, niente d
 
 - `POST /v1/reports` prende `{"schema":1,"reports":[…]}` (al massimo 100 rapporti e 128 KiB). **Valida ogni campo**: un
   campo sconosciuto, un testo troppo lungo, una riga del codice che non sembra una riga del codice, un'ora non intera
-  rifiutano l'invio intero. Lo stesso rapporto due volte conta una volta (`INSERT OR IGNORE` sull'id).
+  rifiutano l'invio intero. Lo stesso rapporto due volte conta una volta (`INSERT OR IGNORE` sull'id). Dalla F8.92 accetta
+  il campo facoltativo `experiments` (da 1 a 16 nomi in codice, senza doppioni).
 - `GET /v1/summary?app=…` è il cruscotto (col segreto `DASHBOARD_TOKEN`): i crash per firma, le chiusure per motivo, i
   fotogrammi per modello e pagina col rapporto dei ritardi di Apple, solo le build di release. `GET /cruscotto` è la
   pagina che lo legge.

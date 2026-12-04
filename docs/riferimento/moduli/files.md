@@ -33,6 +33,7 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 | le miniature già fatte dalla mia sorgente (il provider, la sua cache) prima che le faccia l'engine | `override val thumbnails = FluidThumbnailSource.Provider` nella sorgente (F8.89, E-60, [sotto](#miniature-e-visore-per-la-sorgente-f889)) |
 | le opzioni del visore per un file della mia sorgente (scaricare prima un file del NAS, «solo lettura») | `override fun viewerOptions(item) = FluidViewerOptions(copyBeforeOpen = true, sourceMaxCopyBytes = …)` (F8.89, E-61) |
 | la revisione di un file (l'ETag del server) nelle miniature e nella cache su disco | `FluidFileItem(…, revision = etag)` (F8.89) |
+| cambiare una riga già arrivata (un indirizzo riemesso) senza rileggere la cartella | `folder.updateItem(item)`, `folder.updateItems(…)`, `folder.loadedItem(id)` (F8.90, [sotto](#cambiare-una-riga-arrivata-f890)) |
 
 ## La pagina
 
@@ -44,7 +45,7 @@ Modello mentale: **le sorgenti danno i file, il browser li sfoglia, i visori li 
 - **Una cartella** ha il nome in alto (il titolo grande che si ritira), il campo «Cerca» sotto (R4: come File di iOS; prima «Cerca in …», che davanti a «In Fluid Glass» o «Su iPhone» ripeteva la preposizione; `FluidFileBrowserStrings.searchIn` lo cambia), il menu «•••» con «Seleziona», **Icone** e **Elenco**, e l'ordine: **Nome, Tipo, Data, Dimensione**, come il menu di File; il secondo tocco sulla voce scelta inverte il verso, la data e la dimensione partono dal più recente e dal più grande. Le cartelle stanno prima dei file.
   - **Icone**: la griglia con le **miniature vere** di `engine-viewer` (`rememberFluidFileThumbnail`), il nome su due righe, la data e il peso (o quanti elementi ha una cartella). Tre colonne sul telefono (la tessera è di almeno 112 dp), fino a otto sul tablet. Dove la miniatura non c'è (ancora, o mai: un file senza indirizzo, una lettura che non va) c'è **l'icona del tipo** (`fluidFileGlyph`, F8.56: prima un quadrato vuoto), anche nell'Elenco.
   - **Elenco**: righe raggruppate (`FluidListRow` nei gruppi a segmenti) con la miniatura da 44 dp, «data · peso» sotto il nome, la freccia sulle cartelle.
-  - **Migliaia di file**: arrivano a pagine da 200 ([`FluidFileFolderState`](#lo-stato-di-una-cartella)); la pagina dopo si chiede quando la lista ci arriva vicino, a ogni pagina che arriva, anche a una fatta solo di elementi già visti (F8.43, E-21: prima la cartella si fermava a metà).
+  - **Migliaia di file**: arrivano a pagine da 200 ([`FluidFileFolderState`](#lo-stato-di-una-cartella)); la pagina dopo si chiede quando la lista ci arriva vicino, a ogni pagina che arriva, anche a una fatta solo di elementi già visti (F8.43, E-21: prima la cartella si fermava a metà). Una pagina costa quanto la pagina, anche con 200.000 voci già arrivate (F8.90, [sotto](#cartelle-enormi-f890)).
   - **Un elenco incompleto** (F8.43, E-24): se la sorgente dice che non è riuscita a leggere qualcosa (`FluidFilePage.unread`), in fondo alla cartella c'è una riga piccola e grigia, «3 elementi non letti · Accesso negato» (`FluidFileUnreadNote`, tag `FluidFileBrowserTags.Unread`). Da 60 elementi c'è lo **scorrimento rapido** (`FluidFastScroller`) con l'iniziale, il mese, il peso o l'estensione secondo l'ordine. Mentre aspetta, le tessere vuote (`FluidSkeletonTile`); se la posizione non risponde, «Non riesco a leggere la cartella» con «Riprova», e le righe già arrivate restano.
   - **La ricerca** non bada a maiuscole e accenti («citta» trova «Città»). Una sorgente che non cerca da sé si legge tutta e si filtra in memoria. Se ripete un cursore, la lettura si ferma e «Riprova» riparte da quella pagina. A ricerca vuota la cartella torna a leggersi a pagine.
 - **Aprire un file**: si apre nei visori dell'engine **dalla sua miniatura e ci torna** (lo sfoglia-file è una griglia: tiene
@@ -128,6 +129,42 @@ class NasSource(…) : FluidFileSource {
 ## Lo stato di una cartella
 
 `FluidFileFolderState` è una cartella aperta: `items` (ciò che si vede, ordinato e filtrato), `files` (solo i file, per il visore), `loading`, `failure`, `complete`, `unread` (F8.43), `pagesRead` (F8.43), e `start`, `loadMore`, `retry`, `refresh`, `sortBy`, `search`. Chi chiede la pagina dopo da un effetto lo lega a **`pagesRead`**, che cresce a ogni pagina arrivata, e non a `loadedCount`, che una pagina di soli elementi già visti non cambia (E-21); lo fa da sé `FluidFileLoadMoreRow`. Lo tiene `FluidFileBrowserState` (al più 12 cartelle aperte), così tornando indietro la cartella è ancora lì, allo stesso punto. `layout` e `sort` sono uguali per tutte le cartelle, come in File, e sopravvivono alla ricreazione. Anche la ricerca di ogni cartella aperta (R4): dopo una rotazione la cartella si rilegge già filtrata e il campo mostra la domanda di prima.
+
+### Cartelle enormi (F8.90)
+
+Richiesta **E-62 di Pampa Archive**, per le cartelle del NAS. Prima ogni pagina ricopiava tutte le righe arrivate sul filo principale, e con l'ordine o la ricerca fatti dal browser le riordinava o rifiltrava tutte: il costo cresceva col quadrato. Ora `items` e `files` sono **liste immutabili a pezzi** di circa 256 voci:
+
+- una pagina che arriva aggiunge in fondo (o, se l'ordine lo fa il browser, infila al suo posto) e riusa tutti i pezzi non toccati; la ricerca guarda solo i nomi nuovi. Il tempo per pagina non cresce con le voci già arrivate;
+- solo un cambio d'ordine o di ricerca rifà le liste da capo, una volta;
+- la lista che si è letta **non cambia mai**: a ogni cambio ne arriva un'altra. Ciò che si vede (ordine, voci doppie scartate per id, selezione, punto della lista) è quello di prima.
+
+Il tempo di una pagina da 200 con 200.000 voci arrivate (mediana, Robolectric sul PC di prova, 3 dicembre 2026; il telefono è più lento, il rapporto resta):
+
+| chi fa l'ordine e la ricerca | prima, 2.000–7.000 voci | prima, 200.000 | dopo, 2.000–7.000 | dopo, 200.000 |
+|---|---|---|---|---|
+| la sorgente ordina (il NAS) | 0,20 ms | 7,9 ms | 0,15 ms | 0,08 ms |
+| l'ordine lo fa il browser | 49 ms | 3.100 ms | 5,6 ms | 10 ms |
+| la ricerca la fa il browser | 1,1 ms | 51 ms | 0,17 ms | 0,13 ms |
+
+Il tempo conta la lettura della pagina e ciò che poi si legge (`items` e `files`). Cambiare una voce con 200.000 arrivate costa meno di un millisecondo.
+
+**Ciò che l'app fa a ogni pagina conta quanto quello dell'engine.** In una pagina dell'app, un `items.associateBy { it.id }`, un `filter` o un `map` rifatto a ogni lista nuova rimette il costo che cresce: per trovare una voce arrivata c'è `loadedItem(id)`.
+
+### Cambiare una riga arrivata (F8.90)
+
+`updateItem(item)` mette `item` al posto della voce arrivata con lo stesso `id`: per Pampa Archive, un indirizzo scaduto e riemesso. La cartella non si rilegge e la sorgente non viene chiamata. `updateItems(lista)` ne cambia tante in un colpo (la pagina si ridisegna una volta); `loadedItem(id)` dà la voce com'è adesso.
+
+```kotlin
+// Gli indirizzi scaduti delle righe già arrivate, riemessi.
+val folder = state.openedFolder(nas.id, percorso) ?: return
+folder.updateItems(scaduti.mapNotNull { id -> folder.loadedItem(id)?.let { it.copy(uri = indirizzi.riemetti(id)) } })
+```
+
+- La riga **resta al suo posto**, resta scelta e la lista non salta (l'`id` è lo stesso). Solo se l'ordine o la ricerca li fa il browser e cambia ciò che decidono (il nome, il peso), la voce va al suo posto nuovo o esce dai risultati.
+- Vero (o il numero di voci trovate) se la voce era arrivata; una voce non arrivata non si aggiunge. Una voce uguale a prima non cambia niente.
+- Un indirizzo nuovo fa richiedere la miniatura di quella riga (per un attimo può mostrare l'icona del tipo) e riaprire il file se è quello che il visore sta mostrando.
+- Una pagina dopo che ripete lo stesso `id` non rimette i dati vecchi; `refresh()` rilegge dalla sorgente, e valgono i suoi.
+- Dal filo principale, come tutto lo stato.
 
 **Cercare una cartella aperta** (F8.49, E-36 di Pampa Archive): `folder(sorgente, cartella, nome)` crea la cartella se non c'è; `openedFolder(idSorgente, cartella)` (la radice: `null`) la rende **solo se è già fra quelle tenute**, altrimenti `null`. Non la crea, non parte nessuna lettura e non cambia niente: l'ordine, la ricerca, quali cartelle restano tenute. Per «Mostra nella cartella»: se c'è, l'app ha le righe già lette e il punto della lista (`items`, `listState`) prima di andarci.
 
@@ -217,6 +254,7 @@ FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).j
 - **Un file dell'app non si condivide da sé.** Di serie «Condividi» passa al sistema solo gli indirizzi `content://`; un `file://` ha bisogno del `FileProvider` dell'app: passare `share = { scelti -> … }`.
 - **«Condividi» di serie non mostra l'app stessa** (F8.30b): il foglio di Android toglie le sue attività che ricevono una condivisione (la regola di `FluidOpenWith`, come «Apri con…» del visore), anche per più file scelti; se nessun'altra app riceve i file non si apre un foglio vuoto e la notifica dell'engine dice «Nessun'altra app riceve questi file» (`FluidFileBrowserStrings.noOtherAppToShare`; senza `FluidNotificationHost`, un `Toast`). Un file solo va col suo nome e il suo tipo, più file con «3 elementi» (`items`).
 - **Il permesso di una cartella concessa** è dell'app: chi prende una cartella col suo selettore e non chiama `takePersistableUriPermission` la perde al riavvio. Con `FluidFileLocations.add` lo fa l'engine.
+- **`items` e `files` sono istantanee** (F8.90): chi tiene la lista (un `remember`, una variabile) continua a vederla com'era. Dopo `updateItem` o una pagina nuova si rilegge `folder.items`.
 - **Una sorgente che non ordina** (`sorts` falso) riordina in memoria le pagine arrivate: una pagina nuova può inserire file sopra quelli che si vedono. Se la sorgente sa ordinare, che lo dica; se ne sa solo alcuni, con `sortKeys`.
 - **La pagina dopo da un effetto mio** (una pagina composta dall'app): legarlo a `pagesRead`, non a `loadedCount` né a `items.size`. Un inventario riletto da capo, o un segno a spostamento, manda pagine di soli elementi già visti: il conto non cambia e l'effetto non riparte (E-21). `FluidFileLoadMoreRow` lo fa già.
 - **Una sorgente che riparte da capo e non lo dice** fa sommare due volte i non letti della parte già letta, e, se i segni sono posizioni, ferma la lettura per un segno ripetuto: va detto con `restarted = true` (F8.56).
@@ -227,6 +265,8 @@ FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).j
 - `FluidFileSourcesTest` (Robolectric): l'ordine di File (cartelle prima, la lingua, i versi di serie), la ricerca senza accenti, la cartella dell'app a pagine e dentro la sua radice, un albero letto da un provider finto con gli indirizzi di Android (una richiesta sola per cartella, i documenti sull'albero, il permesso tolto), le posizioni col permesso persistente preso e restituito; R1: la cartella dell'export (lettura e scrittura) e quella che l'app teneva già, nascoste senza togliere il permesso; R2: le pagine della cartella dell'app da una lettura sola.
 - `FluidFileFolderStateTest`: le pagine che arrivano, l'errore con «Riprova» dal punto giusto, la ricerca su tutta la cartella (e, R2, il ritorno alle pagine dopo la ricerca), l'ordine in memoria e quello chiesto alla sorgente, R3: le pagine sovrapposte con gli stessi id (ogni elemento una volta); i recenti in ordine, una volta sola, salvati, ripuliti dai file spariti; `FluidFileRecentsRetryTest` (R2): una scrittura fallita si riprova da sé.
 - `F8p80FileSelectionTest` (F8.80, `sample`, Robolectric, sui pixel; rossa sulla base `2b68319` per la riga e per la tessera): la riga scelta ha lo stesso velo di una `FluidListRow` scelta (a un soffio) e dice «selezionato»; una cartella, o una riga fuori dalla selezione, non è velata; tolta la scelta il velo se ne va; la tessera scelta è velata dietro tutta sé stessa e una cartella no.
+- `F8p90RowsTest` (F8.90, E-62): una pagina riusa i pezzi pieni di prima (anche con l'ordine fatto dal browser) e la lista di prima resta uguale, anche letta da un'istantanea di Compose; una pagina di soli id già visti non dà una lista nuova; la riga cambiata resta al suo posto e scelta senza rileggere; con l'ordine o la ricerca del browser si sposta solo se serve; dopo pagine con doppioni, cambi d'ordine, ricerche e modifiche a caso si vede quello che si vedrebbe ordinando e filtrando tutto. `F8p90FolderCostTest`: il tempo per pagina da 2.000 a 200.000 voci (rossa sulla base `54232a4`).
+- Nella galleria, `F8p90FolderRowsUiTest` (F8.90): nello sfoglia-file vero, elenco e griglia, a metà cartella e con due elementi scelti, cambiare delle voci non muove niente e la selezione resta.
 - `F8p89SourceHooksTest` (F8.89, E-60, E-61): la revisione dell'elemento che arriva al file del visore; una sorgente di oggi senza miniature né opzioni; la sorgente del NAS con le sue miniature e le opzioni per file; i recenti che tengono la revisione e leggono le righe di un engine di prima. Le miniature e la copia lenta sono provate in `engine-viewer` (`F8p89ThumbnailSourceTest`, `F8p89SlowFileTest`).
 - `F8p49OpenedFolderTest` (F8.49): una cartella mai aperta non c'è e cercarla non la crea né legge la sorgente; una aperta si ritrova, la stessa, con le righe lette; cercarla non la salva dall'uscita quando ne arriva una tredicesima.
 - `F8p43FolderStateTest` (F8.43): una pagina di elementi già visti conta in `pagesRead` (E-21), gli elementi non letti si sommano e si azzerano rileggendo (E-24), `sortKeys` di serie da `sorts` e una sorgente che sa solo nome e data (E-25), le informazioni di un file e di una cartella fuori dal visore (E-26).
@@ -244,7 +284,7 @@ FluidFileRow(item, subtitle = listOfNotNull(aperto.posto, data(aperto.quando)).j
 | le due sorgenti di serie | `FluidFileSources.kt` |
 | le posizioni concesse e il selettore | `FluidFileLocations.kt` |
 | i recenti | `FluidFileRecents.kt` |
-| una cartella aperta | `FluidFileFolderState.kt` |
+| una cartella aperta | `FluidFileFolderState.kt`; le righe a pezzi, `FluidFileFolderRows.kt` |
 | la pagina, le rotte, la griglia, l'elenco, il visore | `FluidFileBrowser.kt` |
 | il modulo usato da un'app | `sample/.../novita/F8p18Scenes.kt` (la scena «Sfoglia i file») |
 

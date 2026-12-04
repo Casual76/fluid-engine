@@ -463,12 +463,27 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-foundation/foundation/lab/FluidLab.kt`
 
-- `class FluidExperiment(val key: String, val title: String, val summary: String, val group: String? = null, val defaultEnabled: Boolean = false, val applies: FluidExperimentApplies = FluidExperimentApplies.Immediately, val expires: LocalDate? = null)` — Una funzione sperimentale: una cosa nuova dell'app che l'utente può provare prima che sia finita (F8.24).
+- `class FluidExperiment(val key: String, val title: String, val summary: String, val group: String? = null, val defaultEnabled: Boolean = false, val applies: FluidExperimentApplies = FluidExperimentApplies.Immediately, val expires: LocalDate? = null, val titleItalian: String? = null, val summaryItalian: String? = null, val warning: String? = null, val warningItalian: String? = null, val requirements: List<FluidExperimentRequirement> = emptyList(), val confirmBeforeEnabling: Boolean = false, val hiddenUntilRemote: Boolean = false)` — Una funzione sperimentale: una cosa nuova dell'app che l'utente può provare prima che sia finita (F8.24).
   - `fun isExpired(today: LocalDate): Boolean` — Vero se la prova è finita il giorno [today] (il giorno di [expires] vale ancora).
+  - `fun title(language: FluidLanguage): String` — F8.92 · Il nome nella lingua [language]: [titleItalian] per l'italiano se c'è, altrimenti [title].
+  - `fun summary(language: FluidLanguage): String` — F8.92 · Il riassunto nella lingua [language].
+  - `fun warning(language: FluidLanguage): String?` — F8.92 · L'avviso nella lingua [language], o nulla senza avviso.
+  - `val offFlag: EngineFlag get()` — F8.92 · Il flag remoto che **spegne** la funzione (kill switch per funzione): `experiment.<key>.off` nei `flags` del manifest di `engine-config`. Di serie falso. Acceso, la funzione non vale più e la riga lo dice; la scelta dell'utente resta salvata e torna quando il flag si rispegne.
+  - `val hiddenFlag: EngineFlag get()` — F8.92 · Il flag remoto che **nasconde** la funzione: `experiment.<key>.hidden`. Di serie [hiddenUntilRemote]. Nascosta, non c'è nella pagina e non vale; la scelta resta salvata.
+  - `fun unmetRequirement(): FluidExperimentRequirement?` — F8.92 · Il primo requisito che manca adesso, o nulla se ci sono tutti.
 - `enum class FluidExperimentApplies` — Quando vale la scelta di una [FluidExperiment].
-- `class FluidLabState internal constructor(val chosen: Map<String, Boolean>, val pendingRestart: Set<String>)` — Lo stato del Laboratorio in un colpo solo, immutabile: la scelta di ogni funzione e quelle che aspettano il prossimo avvio. Si sostituisce intero a ogni cambio (la regola di F7.21: uno stato letto da più fili è un valore intero).
+- `class FluidExperimentRequirement(val key: String, val reason: String, val reasonItalian: String? = null, private val check: () -> Boolean)` — F8.92 · Un requisito di una [FluidExperiment]: una cosa che il telefono o l'app deve avere perché la funzione possa girare. Il controllo si fa quando il Laboratorio nasce, a ogni cambio e a [FluidLab.refreshRequirements]: dev'essere veloce e senza disco (una proprietà del telefono, un valore già in memoria). Un controllo che lancia vale «manca».
+  - `fun isMet(): Boolean` — Vero se il requisito c'è adesso.
+  - `fun reason(language: FluidLanguage): String` — [reason] nella lingua [language].
+  - `companion object`
+    - `val Arm64: FluidExperimentRequirement` — Solo sui telefoni ARM a 64 bit (`arm64-v8a` fra le ABI del telefono): una libreria nativa che c'è solo così.
+    - `fun arm64(supportedAbis: () -> List<String> = ::phoneAbis): FluidExperimentRequirement` — [Arm64] con le ABI lette da [supportedAbis] (le prove ne passano una lista finta).
+- `enum class FluidExperimentStatus` — F8.92 · Perché una funzione vale o non vale, a parte la scelta dell'utente. In ordine di forza: una funzione nascosta non si vede, una senza requisiti non si può accendere su questo telefono, una spenta da remoto aspetta il manifest. In nessuno di questi casi la scelta salvata cambia.
+- `class FluidLabState internal constructor(val chosen: Map<String, Boolean>, val pendingRestart: Set<String>, val statuses: Map<String, FluidExperimentStatus> = emptyMap(), val unmet: Map<String, FluidExperimentRequirement> = emptyMap(), val active: Set<String> = emptySet())` — Lo stato del Laboratorio in un colpo solo, immutabile: la scelta di ogni funzione e quelle che aspettano il prossimo avvio. Si sostituisce intero a ogni cambio (la regola di F7.21: uno stato letto da più fili è un valore intero).
   - `fun isChosen(key: String): Boolean` — Il valore scelto della funzione [key] (falso per una chiave che non c'è).
-  - `val enabledCount: Int get()` — Quante funzioni sono accese, contando la scelta e non il valore in uso.
+  - `fun status(key: String): FluidExperimentStatus` — F8.92 · Lo stato della funzione [key]: [FluidExperimentStatus.Available] per una chiave che non c'è.
+  - `fun isActive(key: String): Boolean` — F8.92 · Vero se la funzione [key] vale adesso (vedi [active]).
+  - `val enabledCount: Int get()` — Quante funzioni sono accese, contando la scelta e non il valore in uso. F8.92: solo quelle disponibili (una funzione spenta da remoto, nascosta o senza requisiti non si conta, anche se la scelta resta).
 - `interface FluidLabStore` — Dove si ricorda la scelta dell'utente. Di serie le `SharedPreferences` dell'app in un file suo ([FluidLab.create]); [inMemory] per le prove. La lettura è sincrona di proposito: una funzione può decidere il primo fotogramma.
   - `fun readAll(): Map<String, Boolean>` — Le scelte salvate: chiave → acceso. Una chiave assente vuol dire «nessuna scelta».
   - `fun write(key: String, enabled: Boolean?)` — Salva la scelta di [key]; nulla la cancella (torna al valore di serie).
@@ -482,11 +497,18 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun experiment(key: String): FluidExperiment?` — La funzione [key], o nulla se non c'è (o è scaduta).
   - `fun isEnabled(experiment: FluidExperiment): Boolean` — Vero se la funzione è accesa **ora**. Per una funzione [FluidExperimentApplies.NextLaunch] è il valore di quando il processo è partito. Una funzione che il Laboratorio non conosce (o scaduta) dà il suo valore di serie.
   - `fun isEnabled(key: String): Boolean` — [isEnabled] per nome: falso per un nome che non c'è.
+  - `fun enabled(experiment: FluidExperiment): Flow<Boolean>` — F8.92 · [isEnabled] come flusso: il valore subito (è uno `StateFlow` sotto) e poi solo quando cambia, per la scelta dell'utente, per il manifest o per un requisito. Per un ViewModel o una schermata che reagisce; per il primo fotogramma basta [isEnabled], che non aspetta niente.
+  - `fun status(experiment: FluidExperiment): FluidExperimentStatus` — F8.92 · Lo stato di [experiment] adesso ([FluidExperimentStatus.Available] per una funzione che non c'è).
+  - `fun visibleExperiments(): List<FluidExperiment>` — F8.92 · Le funzioni della pagina che si vedono adesso: [experiments] senza quelle nascoste dal manifest.
   - `fun setEnabled(experiment: FluidExperiment, enabled: Boolean)` — Accende o spegne la funzione [experiment]. Una scelta uguale al valore di serie non resta scritta.
   - `fun resetAll()` — Riporta tutte le funzioni al valore di serie, come «Ripristina tutto» di Safari.
+  - `fun applyRemote(config: EngineConfig)` — F8.92 · Il manifest di `engine-config` per questa app: i flag `experiment.<key>.off` e `experiment.<key>.hidden` spengono o nascondono le funzioni, gli altri non contano. **Non tocca le scelte salvate**: quando il flag torna come prima, la funzione torna com'era. Di solito non si chiama a mano: `lab.followRemoteConfig(remoteConfig, scope)` di `engine-config` lo chiama a ogni manifest, a partire da quello in cache.
+  - `fun refreshRequirements()` — F8.92 · Rilegge i requisiti ([FluidExperiment.requirements]) e aggiorna lo stato: per un requisito che cambia mentre l'app è aperta («solo con un account»: l'utente entra o esce). Quelli fissi del telefono (arm64) non lo chiedono.
   - `fun enabledExperiments(): List<FluidExperiment>` — Le funzioni accese ora (per una segnalazione: «Funzioni in prova accese: …»).
+  - `fun enabledKeys(): List<String>` — F8.92 · Le chiavi delle funzioni accese ora, per un rapporto della diagnostica o una segnalazione: sono stabili e non cambiano con la lingua. Vuoto se non c'è niente acceso.
   - `companion object`
     - `const val DefaultFileName: String` — Il file delle `SharedPreferences` di [create], a parte da quelli dell'app.
+    - `const val RemoteFlagPrefix: String` — F8.92 · Il prefisso dei flag remoti delle funzioni: `experiment.<key>.off` e `experiment.<key>.hidden` nei `flags` del manifest (anche negli `overrides` di un'app).
     - `fun isValidKey(key: String): Boolean` — Vero se [key] è un nome di funzione valido.
     - `fun create(context: Context, experiments: List<FluidExperiment>, fileName: String = DefaultFileName): FluidLab` — Il Laboratorio con la memoria nelle `SharedPreferences` dell'app (il file [fileName], escluso dal backup solo se l'app lo esclude). La lettura del file avviene qui, una volta: crealo nell'`Application` o al primo uso.
 

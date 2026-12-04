@@ -92,6 +92,12 @@ assert.equal(res.status, 200);
 assert.deepEqual(await res.json(), { accepted: 5, duplicates: 0 });
 assert.equal(count(), 5);
 
+// F8.92 · Le funzioni sperimentali accese, facoltative: nomi in codice.
+res = await post({ schema: 1, reports: [crash({ experiments: ["soloist", "nuovo-editor"] })] });
+assert.equal(res.status, 200);
+assert.deepEqual(await res.json(), { accepted: 1, duplicates: 0 });
+env.DB.sqlite.prepare("DELETE FROM rapporti WHERE body LIKE '%soloist%'").run();
+
 // Lo stesso invio ripetuto (il telefono non ha visto la risposta) non conta due volte.
 res = await post({ schema: 1, reports: first });
 assert.deepEqual(await res.json(), { accepted: 0, duplicates: 5 });
@@ -110,6 +116,11 @@ const bad = {
   "conti impossibili": (() => { const f = frames("note", "SM-X710"); f.frames.slow = 5000; return f; })(),
   "tipo e contenuto diversi": { ...exit(), kind: "crash" },
   "motivo sconosciuto": (() => { const e = exit(); e.exit.reason = "boh"; return e; })(),
+  "funzione sperimentale con un testo": crash({ experiments: ["Diario di Marta"] }),
+  "funzioni sperimentali non una lista": crash({ experiments: "soloist" }),
+  "funzioni sperimentali vuote": crash({ experiments: [] }),
+  "funzioni sperimentali doppie": crash({ experiments: ["soloist", "soloist"] }),
+  "troppe funzioni sperimentali": crash({ experiments: Array.from({ length: 17 }, (_, i) => `f${i}`) }),
 };
 for (const [what, report] of Object.entries(bad)) {
   res = await post({ schema: 1, reports: [frames("note", "SM-X710"), report] });

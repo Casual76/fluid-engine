@@ -166,6 +166,7 @@ Richiesta E-61 di Pampa Archive. Prima le opzioni valevano per tutto il visore, 
 - **`optionsFor`** dà le opzioni **di un file**; null per un file vale `options`, quelle di tutto il visore. `files.optionsOf(file)` dice quali valgono. Di serie `optionsFor` non c'è e tutto è come prima.
 - **`FluidViewerOptions.copyBeforeOpen`** (di serie falso): il file sta su una sorgente lenta e la sua famiglia lo legge da una copia privata (Office, per esempio). Il visore lo **scarica prima**, nella pagina del file: l'icona del tipo, il nome, «Scarico 84 MB per aprirlo», la barra dei trasferimenti, «12,4 MB di 84 MB · ancora 17 s» (le parole della notifica viva, `TransferNotificationPhrases`) e «Annulla». Poi la famiglia legge il file in locale: nessuna seconda copia.
   - Parte **solo sulla pagina ferma**: le pagine accanto non scaricano niente. La copia resta finché la pagina è nella finestra del visore (anche dopo un trim della memoria, l'app in secondo piano: tornando non si riscarica) e si cancella quando esce.
+  - **Un documento Office** si ferma comunque a `FluidOfficeFamily.MaxDocumentBytes` (128.000.000 byte, F8.90): dare quello come tetto del file, se no tra i 128 MB e il tetto dell'app si scarica e poi non si apre.
   - **Il tetto** è `sourceMaxCopyBytes` del file: oltre, non si scarica niente se il peso si sa già (dall'app o dal provider, `OpenableColumns.SIZE`), e la pagina dice «Il file pesa 300 MB: si scarica per aprirlo solo fino a 200 MB.» con «Apri con…»; se il peso si scopre durante la copia, si ferma lì.
   - **«Annulla»** ferma la copia (chiude anche una lettura ferma sulla rete) e cancella il pezzo; la pagina dice «Scaricamento annullato» con «Scarica di nuovo».
   - TalkBack legge la frase (si annuncia quando cambia) e la barra come avanzamento; con il testo grande le righe vanno a capo e la pagina scorre; con «Riduci movimento» la barra senza peso resta ferma e crescono solo i numeri.
@@ -179,6 +180,7 @@ L'esempio di Pampa Archive (la tabella VIS-05 dice quali famiglie leggono da una
 val opened = rememberFluidViewerFiles(list, optionsFor = { file ->
   when {
     !archivio.èDelNas(file.uri) -> null                                   // il telefono: le opzioni di tutto il visore
+    archivio.èOffice(file) -> FluidViewerOptions(sourceMaxCopyBytes = FluidOfficeFamily.MaxDocumentBytes, copyBeforeOpen = true)
     archivio.leggeDaUnaCopia(file) -> FluidViewerOptions(sourceMaxCopyBytes = 200_000_000, copyBeforeOpen = true)
     else -> FluidViewerOptions(readOnly = archivio.soloLettura(file.uri))  // PDF, video: a pezzi dal provider
   }

@@ -61,8 +61,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `var unread: FluidFileUnread? by mutableStateOf(null)` — Gli elementi che la sorgente non è riuscita a leggere in questa lettura della cartella, sommati pagina per pagina ([FluidFilePage.unread]); null se non ne manca nessuno. Si azzera rileggendo da capo ([refresh]) e quando è la sorgente a ripartire da capo ([FluidFilePage.restarted], F8.56).
   - `var pagesRead: Int by mutableIntStateOf(0)` — Quante pagine sono arrivate dalla sorgente da quando la cartella è aperta, **comprese** quelle senza elementi nuovi (F8.43, E-21). Non torna mai indietro, nemmeno rileggendo da capo: un effetto che chiede la pagina dopo si lega a questo numero, e riparte a ogni pagina che arriva.
   - `val listState: LazyListState` — Il punto della lista, che resta quando si torna alla cartella.
-  - `val items: List<FluidFileItem> by derivedStateOf` — Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono.
-  - `val files: List<FluidFileItem> by derivedStateOf` — Solo i file di [items], nello stesso ordine: le pagine del visore.
+  - `val items: List<FluidFileItem> get()` — Gli elementi che si vedono: nell'ordine scelto e, se c'è una ricerca, solo quelli che rispondono. La lista è immutabile: quando qualcosa cambia ne arriva un'altra, e quella di prima resta com'era.
+  - `val files: List<FluidFileItem> get()` — Solo i file di [items], nello stesso ordine: le pagine del visore. Immutabile come [items].
   - `val loadedCount: Int get()` — Quanti elementi sono arrivati dalla sorgente (prima della ricerca).
   - `fun start()` — Apre la cartella: la prima pagina, se non c'è ancora niente.
   - `fun loadMore()` — La pagina dopo, se c'è e se non se ne sta già leggendo una. Dopo un errore serve [retry].
@@ -70,6 +70,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun refresh()` — Rilegge la cartella dall'inizio (la sorgente ha avvisato che è cambiata, o è cambiato l'ordine).
   - `fun sortBy(sort: FluidFileSort)` — Cambia l'ordine. Lo stesso ordine non fa niente. Si rilegge da capo se l'ordine della sorgente cambia: verso una chiave che sa dare, o lasciandone una che sapeva dare (le pagine dopo arriverebbero in un altro ordine).
   - `fun search(query: String)` — Cerca [query] nella cartella. Una sorgente che cerca da sé si rilegge con le parole; per le altre si legge il resto della cartella (per trovare anche ciò che non è ancora arrivato) e si filtra in memoria.
+  - `fun updateItem(item: FluidFileItem): Boolean` — F8.90 (E-62 di Pampa Archive) · **Cambia una voce già arrivata** con [item], che ha lo stesso [FluidFileItem.id]: per esempio un indirizzo scaduto e riemesso. La cartella non si rilegge, niente si chiede alla sorgente.
+  - `fun updateItems(items: Collection<FluidFileItem>): Int` — F8.90 (E-62) · Come [updateItem] per tante voci insieme, in un cambio solo: la pagina si ridisegna una volta. Le voci non arrivate si saltano; di due con lo stesso id vale l'ultima.
+  - `fun loadedItem(id: String): FluidFileItem?` — F8.90 (E-62) · La voce con questo id fra quelle arrivate, com'è adesso (anche se la ricerca non la mostra); null se non è arrivata. Per cambiarne una parte e ridarla a [updateItem].
   - `fun nearEnd(index: Int)` — La lista è a [index] di [items]: se manca poco alla fine, chiede la pagina dopo.
   - `companion object`
     - `const val MaxRestarts: Int` — Quante pagine ripartite da capo ([FluidFilePage.restarted]) si accettano di fila, senza una pagina in avanti, prima di fermarsi con «Riprova»: 8, a occhio (1 dicembre 2026).

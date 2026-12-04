@@ -31,6 +31,9 @@ const MODEL = /^[\w .()+\-]{1,60}$/;
 const REASONS = new Set(["anr", "crash_native", "low_memory", "excessive_resource", "initialization_failure", "dependency_died", "signaled", "freezer"]);
 const IMPORTANCE = new Set(["foreground", "background"]);
 const BUCKETS = 11;
+// F8.92 · Le chiavi delle funzioni sperimentali accese (il Laboratorio dell'engine): solo nomi in codice, mai testo libero.
+const EXPERIMENT = /^[a-z0-9][a-z0-9._-]{0,47}$/;
+const MAX_EXPERIMENTS = 16;
 
 class Invalid extends Error {}
 
@@ -66,7 +69,13 @@ function validateFrames(list, max, what) {
 
 /** Valida un rapporto; lancia Invalid col motivo. */
 export function validateReport(r) {
-  onlyKeys(r, ["id", "kind", "hour", "source", "crash", "exit", "frames"], "rapporto");
+  onlyKeys(r, ["id", "kind", "hour", "source", "crash", "exit", "frames", "experiments"], "rapporto");
+  // F8.92 · Facoltativo: le funzioni sperimentali accese, una lista corta di nomi in codice senza doppioni.
+  if (r.experiments !== undefined) {
+    const list = r.experiments;
+    check(Array.isArray(list) && list.length >= 1 && list.length <= MAX_EXPERIMENTS, "experiments");
+    check(list.every((k) => str(k, EXPERIMENT)) && new Set(list).size === list.length, "experiments: i nomi");
+  }
   check(str(r.id, ID), "id");
   check(int(r.hour, 0, 8.64e15) && r.hour % 3_600_000 === 0, "hour: l'ora intera");
   validateSource(r.source);

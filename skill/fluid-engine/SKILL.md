@@ -173,6 +173,7 @@ La tabella «Scegliere in fretta» sta in testa a ogni scheda; questo è l'indir
 | colori, tipografia, angoli, tema, accento, la palette d'identità | `componenti/tema.md` |
 | sezione aspetto, aggiornamento in-app, parole traducibili, licenze | `componenti/impostazioni.md` |
 | le funzioni sperimentali che l'utente accende nelle impostazioni (il Laboratorio, come «Feature Flags» di Safari) | `componenti/impostazioni.md`, «Il Laboratorio» |
+| una funzione sperimentale con avviso, requisiti (arm64), conferma, la sezione «Funzioni sperimentali» e lo spegnimento da remoto (F8.92, Soloist di Fluidify) | `componenti/impostazioni.md`, «Le funzioni sperimentali «native»» |
 | sapere quali crash, blocchi e scatti hanno i telefoni veri (col consenso), «Condividi con lo sviluppatore», quanto dura un passaggio in Perfetto (solo debug) | `moduli/diagnostics.md` (opt-in) |
 | «Segnala un problema» da «Informazioni»: lo screenshot segnato, un file per WhatsApp, una issue su GitHub | `moduli/feedback.md` (opt-in) |
 | suggerimenti al primo uso | `componenti/tutorial.md` |

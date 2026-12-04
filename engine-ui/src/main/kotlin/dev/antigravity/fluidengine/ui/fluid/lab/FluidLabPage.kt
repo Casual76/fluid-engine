@@ -14,7 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.lab.FluidExperiment
-import dev.antigravity.fluidengine.foundation.lab.FluidExperimentApplies
+import dev.antigravity.fluidengine.foundation.lab.FluidExperimentStatus
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import dev.antigravity.fluidengine.foundation.lab.FluidLabState
 import dev.antigravity.fluidengine.ui.fluid.FluidAlertAction
@@ -23,7 +23,6 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionFootnote
 import dev.antigravity.fluidengine.ui.fluid.FluidSectionHeader
-import dev.antigravity.fluidengine.ui.fluid.FluidToggleRow
 import dev.antigravity.fluidengine.ui.fluid.fluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.Forum
@@ -66,6 +65,16 @@ data class FluidLabLabels(
   val rowTitle: String = "Laboratorio",
   val rowNone: String = "Prova le funzioni nuove",
   val rowSome: (Int) -> String = { n -> if (n == 1) "1 funzione accesa" else "$n funzioni accese" },
+  // F8.92 · Le funzioni sperimentali «native»: la sezione delle impostazioni, l'etichetta, gli stati e la conferma.
+  val sectionTitle: String = "Funzioni sperimentali",
+  val sectionFootnote: String = "Funzioni non ancora finite: possono cambiare, funzionare a metà o sparire. Le spegni " +
+    "quando vuoi. Se segnali un problema, la segnalazione dice quali sono accese.",
+  val experimentalBadge: String = "Sperimentale",
+  val turnedOffRemotely: String = "Spenta per ora dallo sviluppatore",
+  val unavailable: String = "Non disponibile su questo telefono",
+  val confirmTitle: (String) -> String = { name -> "Accendere «$name»?" },
+  val confirmDefault: String = "È una funzione sperimentale: può cambiare o non funzionare bene. La spegni quando vuoi.",
+  val confirmTurnOn: String = "Accendi",
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidLabLabels() }, { english() })
@@ -93,6 +102,15 @@ data class FluidLabLabels(
       rowTitle = "Lab",
       rowNone = "Try new features",
       rowSome = { n -> if (n == 1) "1 feature on" else "$n features on" },
+      sectionTitle = "Experimental features",
+      sectionFootnote = "Features that aren't finished yet: they may change, half-work or go away. Turn them off whenever " +
+        "you like. If you report a problem, the report says which ones are on.",
+      experimentalBadge = "Experimental",
+      turnedOffRemotely = "Turned off by the developer for now",
+      unavailable = "Not available on this phone",
+      confirmTitle = { name -> "Turn on “$name”?" },
+      confirmDefault = "This is an experimental feature: it may change or not work well. Turn it off whenever you like.",
+      confirmTurnOn = "Turn on",
     )
   }
 }
@@ -104,6 +122,15 @@ object FluidLabTags {
   const val Reset = "fluid-lab:ripristina"
   const val Report = "fluid-lab:segnala"
   const val Empty = "fluid-lab:vuoto"
+
+  /** F8.92 · Il gruppo delle funzioni sperimentali ([FluidExperimentsGroup], la sezione delle impostazioni). */
+  const val Section = "fluid-lab:sezione"
+
+  /** F8.92 · L'etichetta «Sperimentale» di una riga. */
+  const val Badge = "fluid-lab:etichetta"
+
+  /** F8.92 · La conferma prima di accendere una funzione. */
+  const val Confirm = "fluid-lab:conferma"
 
   /** La riga della funzione [key]. */
   fun experiment(key: String): String = "fluid-lab:funzione:$key"
@@ -129,7 +156,11 @@ fun FluidLabPage(
   // R5 (C2, trovato da C3): la conferma di «Ripristina tutto» si salva, come gli altri avvisi dell'engine: con un `remember`
   // una ricreazione (rotazione, tema, processo ripreso) la chiudeva.
   var confirmReset by rememberSaveable { mutableStateOf(false) }
-  val groups = remember(lab) { fluidLabGroups(lab.experiments) }
+  // F8.92 · La conferma prima di accendere una funzione che la chiede, salvata allo stesso modo.
+  var confirming by rememberSaveable(lab) { mutableStateOf<String?>(null) }
+  // F8.92 · Le funzioni nascoste dal manifest non ci sono; i gruppi si rifanno quando il manifest cambia cosa si vede.
+  val hidden = lab.experiments.filter { state.status(it.key) == FluidExperimentStatus.Hidden }.map { it.key }.toSet()
+  val groups = remember(lab, hidden) { fluidLabGroups(lab.experiments.filter { it.key !in hidden }) }
   FluidScreen(title = labels.title, onBack = onBack, modifier = modifier.testTag(FluidLabTags.Page)) {
     item(key = "intro") { FluidSectionFootnote(labels.intro) }
     if (groups.isEmpty()) {
@@ -146,12 +177,17 @@ fun FluidLabPage(
           FluidListGroup {
             group.experiments.forEachIndexed { index, experiment ->
               if (index > 0) FluidListDivider()
-              FluidToggleRow(
-                title = experiment.title,
-                subtitle = fluidLabSubtitle(experiment, state, labels),
-                checked = state.isChosen(experiment.key),
-                onCheckedChange = { lab.setEnabled(experiment, it) },
+              // F8.92 · La riga delle funzioni sperimentali, senza l'etichetta (qui è tutto in prova): per una funzione
+              // dichiarata come prima è la `FluidToggleRow` di prima, con in più la conferma, l'avviso e gli stati.
+              FluidExperimentRow(
+                experiment = experiment,
+                state = state,
+                onCheckedChange = { on ->
+                  if (fluidExperimentNeedsConfirmation(experiment, on)) confirming = experiment.key else lab.setEnabled(experiment, on)
+                },
                 modifier = Modifier.testTag(FluidLabTags.experiment(experiment.key)),
+                showBadge = false,
+                labels = labels,
               )
             }
           }
@@ -193,6 +229,7 @@ fun FluidLabPage(
     actions = listOf(FluidAlertAction(labels.resetConfirm, { lab.resetAll() }, FluidAlertAction.Emphasis.Destructive)),
     cancelLabel = labels.cancel,
   )
+  FluidExperimentConfirmation(lab, confirming, { confirming = null }, labels)
 }
 
 /**
@@ -209,6 +246,8 @@ fun FluidLabRow(
 ) {
   if (hideWhenEmpty && lab.experiments.isEmpty()) return
   val state by lab.state.collectAsStateWithLifecycle()
+  // F8.92 · Anche quando il manifest le nasconde tutte.
+  if (hideWhenEmpty && lab.experiments.all { state.status(it.key) == FluidExperimentStatus.Hidden }) return
   val count = state.enabledCount
   FluidListRow(
     title = labels.rowTitle,
@@ -231,10 +270,9 @@ internal fun fluidLabGroups(experiments: List<FluidExperiment>): List<FluidLabGr
   return byGroup.map { (title, list) -> FluidLabGroup(title, list) }
 }
 
-/** La riga sotto il nome: il riassunto, e «Al prossimo avvio» quando la scelta aspetta un riavvio. */
+/**
+ * La riga sotto il nome: il riassunto, e «Al prossimo avvio» quando la scelta aspetta un riavvio. F8.92: è
+ * [fluidExperimentSubtitle] nella lingua del processo (con l'avviso e gli stati delle funzioni sperimentali).
+ */
 internal fun fluidLabSubtitle(experiment: FluidExperiment, state: FluidLabState, labels: FluidLabLabels): String =
-  if (experiment.applies == FluidExperimentApplies.NextLaunch && experiment.key in state.pendingRestart) {
-    experiment.summary + "\n" + labels.nextLaunch
-  } else {
-    experiment.summary
-  }
+  fluidExperimentSubtitle(experiment, state, labels, FluidLanguage.current)

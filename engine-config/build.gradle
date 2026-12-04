@@ -21,6 +21,13 @@ android {
   kotlinOptions {
     jvmTarget = engine.jvmTarget
   }
+
+  testOptions {
+    unitTests {
+      // F8.92 · La prova del legame col Laboratorio gira in Robolectric: la cache vera (DataStore) vuole un Context.
+      includeAndroidResources = true
+    }
+  }
 }
 
 dependencies {
@@ -30,4 +37,6 @@ dependencies {
 
   testImplementation "junit:junit:${engine.junit}"
   testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:${engine.coroutinesTest}"
+  testImplementation "org.robolectric:robolectric:${engine.robolectric}"
+  testImplementation "androidx.test:core:1.7.0"
 }

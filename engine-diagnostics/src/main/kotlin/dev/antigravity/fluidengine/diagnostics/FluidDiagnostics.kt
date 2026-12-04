@@ -9,6 +9,7 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
 import dev.antigravity.fluidengine.foundation.EngineBuild
+import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -51,6 +52,9 @@ enum class FluidDiagnosticsConsent {
  * @param frames i fotogrammi lenti per pagina, con JankStats.
  * @param sendIntervalMillis ogni quanto partono, al massimo: di serie un giorno, come MetricKit, che consegna i rapporti
  *   una volta al giorno (developer.apple.com, MXMetricManager; fiducia alta).
+ * @param sendExperiments F8.92 · vero: le funzioni sperimentali accese ([FluidDiagnostics.includeExperiments]) partono
+ *   anche verso il server, nel campo `experiments`. Di serie falso, perché un Worker di prima di F8.92 rifiuta il campo
+ *   (e la coda non partirebbe più): si accende dopo aver pubblicato il Worker nuovo. Sul telefono ci sono sempre.
  */
 class FluidDiagnosticsConfig(
   val appName: String,
@@ -61,6 +65,7 @@ class FluidDiagnosticsConfig(
   val maxRecords: Int = FluidDiagnosticsQueue.DefaultMaxRecords,
   val maxBytes: Long = FluidDiagnosticsQueue.DefaultMaxBytes,
   val sendIntervalMillis: Long = 24L * 60 * 60 * 1000,
+  val sendExperiments: Boolean = false,
 ) {
   init {
     require(endpoint == null || endpoint.startsWith("https://") || endpoint.startsWith("http://127.0.0.1") ||
@@ -152,6 +157,22 @@ class FluidDiagnostics internal constructor(
   internal val frameAggregator = FluidFrameAggregator()
   internal var frameTracker: FluidFrameTracker? = null
 
+  // F8.92 · Chi dice quali funzioni sperimentali sono accese: di serie nessuno.
+  @Volatile
+  private var experiments: () -> List<String> = { emptyList() }
+
+  /**
+   * F8.92 · I rapporti dicono quali funzioni sperimentali di [lab] erano accese: un crash quelle del momento in cui
+   * l'app è caduta, i fotogrammi lenti quelle viste nel giorno. Solo le chiavi ([FluidLab.enabledKeys]). Si chiama una
+   * volta, dopo [install] e la nascita del Laboratorio.
+   */
+  fun includeExperiments(lab: FluidLab) {
+    experiments = { lab.enabledKeys() }
+  }
+
+  /** F8.92 · Le chiavi accese adesso; vuoto se chi le dice lancia (siamo spesso nel filo che muore). */
+  internal fun currentExperiments(): List<String> = runCatching { experiments() }.getOrDefault(emptyList())
+
   private val mutableConsent = MutableStateFlow(readConsent())
 
   /** La scelta dell'utente. */
@@ -228,7 +249,7 @@ class FluidDiagnostics internal constructor(
     for (batch in batches(records)) {
       val body = buildJsonObject {
         put("schema", SchemaVersion)
-        put("reports", JsonArray(batch.map { it.toJson() }))
+        put("reports", JsonArray(batch.map { it.toJson(withExperiments = config.sendExperiments) }))
       }.toString().toByteArray(Charsets.UTF_8)
       // Un «no» o «Cancella i dati» ferma i gruppi ancora in attesa. Il POST già in volo termina per conto suo.
       if (mutableConsent.value != FluidDiagnosticsConsent.Granted || version != queue.clearVersion) break
@@ -269,7 +290,11 @@ class FluidDiagnostics internal constructor(
   internal fun recordCrash(error: Throwable, mainThread: Boolean) {
     val version = queue.clearVersion
     if (!isCollecting) return
-    queue.append(FluidDiagnosticsRecord.crash(source, clock(), FluidCrash.describe(error, mainThread)), durable = true, version = version)
+    queue.append(
+      FluidDiagnosticsRecord.crash(source, clock(), FluidCrash.describe(error, mainThread), currentExperiments()),
+      durable = true,
+      version = version,
+    )
   }
 
   /** Legge le chiusure decise dal sistema dopo l'ultimo avvio (Android 11+) e le mette in coda. */
@@ -294,7 +319,7 @@ class FluidDiagnostics internal constructor(
     val version = queue.clearVersion
     val frames = frameAggregator.snapshot(FluidDiagnosticsRecord.dayOf(clock()), reset = true)
     if (!isCollecting) return
-    queue.mergeFrames(source, clock(), frames, version)
+    queue.mergeFrames(source, clock(), frames, version, currentExperiments())
   }
 
   internal fun launchBackground(block: suspend () -> Unit) {

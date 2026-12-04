@@ -109,7 +109,7 @@ internal class OfficePackage(val zip: ZipFile) {
     val entry = zip.getEntry(path) ?: return null
     if (entry.size !in 0..32_000_000L) tooLarge(officeErrors.partTooLarge)
     expanded += entry.size
-    if (expanded > 128_000_000L) tooLarge(officeErrors.expandedTooLarge)
+    if (expanded > FluidOfficeFamily.MaxDocumentBytes) tooLarge(officeErrors.expandedTooLarge)
     val crc = CRC32()
     return object : FilterInputStream(zip.getInputStream(entry)) {
       private var consumed = 0L
@@ -179,7 +179,7 @@ internal class OfficePackage(val zip: ZipFile) {
 }
 
 internal suspend fun copyOfficeInput(request: FluidViewerRequest, target: File) {
-  val limit = minOf(128_000_000L, request.options.sourceMaxCopyBytes)
+  val limit = minOf(FluidOfficeFamily.MaxDocumentBytes, request.options.sourceMaxCopyBytes)
   request.source.open().use { input ->
     target.outputStream().use { out ->
       val buffer = ByteArray(32 * 1024)

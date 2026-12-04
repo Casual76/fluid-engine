@@ -20,17 +20,17 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 71 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 219 |
 | [Vetro](vetro.md) | 35 | 286 |
-| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 8 | 114 |
+| [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 121 |
 | [Tema, forma, tipo](tema.md) | 11 | 154 |
 | [Icone (FluidIcons)](icone.md) | 5 | 231 |
 | [Fluid-physics](fluid-physics.md) | 9 | 48 |
 | [Pagine e navigazione](pagine.md) | 15 | 164 |
 | [Aptica](aptica.md) | 4 | 78 |
 | [Suggerimenti e tutorial](tutorial.md) | 3 | 31 |
-| [engine-foundation](foundation.md) | 34 | 451 |
+| [engine-foundation](foundation.md) | 34 | 470 |
 | [engine-storage](storage.md) | 4 | 47 |
 | [engine-net](net.md) | 4 | 32 |
-| [engine-config](config.md) | 1 | 10 |
+| [engine-config](config.md) | 2 | 11 |
 | [engine-update](update.md) | 2 | 14 |
 | [engine-widget](widget.md) | 8 | 107 |
 | [engine-wear](wear.md) | 21 | 115 |
@@ -38,7 +38,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-richtext](richtext.md) | 9 | 104 |
 | [engine-vault](vault.md) | 11 | 133 |
 | [engine-security](security.md) | 7 | 80 |
-| [engine-viewer](viewer.md) | 65 | 493 |
+| [engine-viewer](viewer.md) | 65 | 494 |
 | [engine-sync](sync.md) | 13 | 164 |
 | [engine-revisions](revisions.md) | 2 | 18 |
 | [engine-auth](auth.md) | 9 | 52 |
@@ -55,7 +55,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-people](people.md) | 22 | 439 |
 | [engine-push-fcm](push-fcm.md) | 1 | 11 |
 | [engine-transfer](transfer.md) | 6 | 57 |
-| [engine-files](files.md) | 6 | 108 |
+| [engine-files](files.md) | 6 | 111 |
 | [engine-audio](audio.md) | 4 | 43 |
 | [engine-playback](playback.md) | 3 | 44 |
 | [engine-transcript](transcript.md) | 2 | 28 |
@@ -64,7 +64,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-scan e engine-scan-core](scan.md) | 11 | 130 |
 | [engine-map](map.md) | 13 | 186 |
 | [engine-health](health.md) | 8 | 148 |
-| [engine-diagnostics](diagnostics.md) | 10 | 107 |
+| [engine-diagnostics](diagnostics.md) | 10 | 109 |
 | [engine-feedback](feedback.md) | 5 | 66 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |

@@ -8,7 +8,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-diagnostics/diagnostics/FluidDiagnostics.kt`
 
 - `enum class FluidDiagnosticsConsent` — La scelta dell'utente sulla diagnostica: chiesta una volta, cambiabile nelle impostazioni.
-- `class FluidDiagnosticsConfig(val appName: String, val endpoint: String? = null, val crashes: Boolean = true, val systemExits: Boolean = true, val frames: Boolean = true, val maxRecords: Int = FluidDiagnosticsQueue.DefaultMaxRecords, val maxBytes: Long = FluidDiagnosticsQueue.DefaultMaxBytes, val sendIntervalMillis: Long = 24L * 60 * 60 * 1000)` — Come si comporta la diagnostica di un'app (F8.24).
+- `class FluidDiagnosticsConfig(val appName: String, val endpoint: String? = null, val crashes: Boolean = true, val systemExits: Boolean = true, val frames: Boolean = true, val maxRecords: Int = FluidDiagnosticsQueue.DefaultMaxRecords, val maxBytes: Long = FluidDiagnosticsQueue.DefaultMaxBytes, val sendIntervalMillis: Long = 24L * 60 * 60 * 1000, val sendExperiments: Boolean = false)` — Come si comporta la diagnostica di un'app (F8.24).
 - `sealed class FluidDiagnosticsSendResult` — Com'è andato un invio.
   - `class Sent(val count: Int) : FluidDiagnosticsSendResult()` — Partiti [count] rapporti, tolti dalla coda.
   - `data object NothingToSend : FluidDiagnosticsSendResult()` — La coda era vuota.
@@ -19,6 +19,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `val Http: FluidDiagnosticsTransport` — Il trasporto di serie.
 - `class FluidDiagnostics internal constructor(private val context: Context, val config: FluidDiagnosticsConfig, private val preferences: SharedPreferences, val queue: FluidDiagnosticsQueue, internal val source: FluidDiagnosticsSource, private val transport: FluidDiagnosticsTransport, private val clock: () -> Long, private val io: CoroutineDispatcher)` — La diagnostica dal campo di un'app (F8.24), come MetricKit: crash, blocchi, chiusure decise dal sistema e fotogrammi lenti per pagina, col consenso chiesto una volta ([FluidDiagnosticsConsentPrompt]), senza contenuti né identità, in coda sul telefono ([queue]) finché l'utente non dice di sì.
+  - `fun includeExperiments(lab: FluidLab)` — F8.92 · I rapporti dicono quali funzioni sperimentali di [lab] erano accese: un crash quelle del momento in cui l'app è caduta, i fotogrammi lenti quelle viste nel giorno. Solo le chiavi ([FluidLab.enabledKeys]). Si chiama una volta, dopo [install] e la nascita del Laboratorio.
   - `val consent: StateFlow<FluidDiagnosticsConsent>` — La scelta dell'utente.
   - `val isCollecting: Boolean get()` — Vero se i rapporti si raccolgono (prima della scelta e col sì; col no mai).
   - `fun setConsent(granted: Boolean)` — La scelta dell'utente: [granted] vero per il sì, falso per il no. Col no la coda si svuota subito e non si raccoglie più niente; col sì parte un invio (se c'è un indirizzo e qualcosa in coda).
@@ -66,12 +67,14 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val UpperMillis: List<Double>` — Il limite alto di ogni secchio (escluso). 8,3 e 16,7 ms sono un fotogramma a 120 e a 60 Hz.
   - `val Count: Int` — Quanti secchi.
   - `fun indexOf(nanos: Long): Int` — Il secchio di un fotogramma di [nanos] nanosecondi.
-- `class FluidDiagnosticsRecord internal constructor(val id: String, val kind: FluidDiagnosticsKind, val hourMillis: Long, val source: FluidDiagnosticsSource, val crash: FluidCrashInfo? = null, val exit: FluidExitInfo? = null, val frames: FluidPageFrames? = null)` — Un rapporto della diagnostica: uno di [crash], [exit] o [frames], secondo [kind]. [id] è casuale e serve solo al server per non contare due volte lo stesso invio; [hourMillis] è l'ora arrotondata in giù all'ora intera.
-  - `fun toJson(): JsonObject` — Il rapporto in JSON, come parte verso il server e come si vede nella pagina «Dati di diagnostica».
+- `class FluidDiagnosticsRecord internal constructor(val id: String, val kind: FluidDiagnosticsKind, val hourMillis: Long, val source: FluidDiagnosticsSource, val crash: FluidCrashInfo? = null, val exit: FluidExitInfo? = null, val frames: FluidPageFrames? = null, val experiments: List<String> = emptyList())` — Un rapporto della diagnostica: uno di [crash], [exit] o [frames], secondo [kind]. [id] è casuale e serve solo al server per non contare due volte lo stesso invio; [hourMillis] è l'ora arrotondata in giù all'ora intera.
+  - `fun toJson(): JsonObject` — Il rapporto in JSON, come si vede nella pagina «Dati di diagnostica» (con le funzioni sperimentali, F8.92).
+  - `fun toJson(withExperiments: Boolean): JsonObject` — Il rapporto in JSON; [withExperiments] falso lo scrive come prima di F8.92, senza il campo `experiments` (l'invio a un Worker che non lo conosce).
   - `fun toJsonString(): String` — Lo stesso rapporto come testo JSON su una riga.
   - `companion object`
     - `fun hourOf(millis: Long): Long` — L'ora intera che contiene [millis].
     - `fun dayOf(millis: Long): String` — Il giorno `AAAA-MM-GG` in UTC che contiene [millis].
+    - `const val MaxExperiments: Int` — F8.92 · Quante funzioni sperimentali al massimo in un rapporto (il Worker ne accetta altrettante).
     - `fun fromJsonString(line: String): FluidDiagnosticsRecord?` — Un rapporto da una riga JSON di [toJsonString], o nulla se la riga è rotta.
 - `object FluidCrash` — Le righe del codice di un'eccezione, senza i messaggi: la parte pura del gestore dei crash.
   - `const val MaxFrames: Int` — Quante righe del codice si tengono dell'eccezione in cima.

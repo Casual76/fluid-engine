@@ -158,7 +158,8 @@ class FluidFeedbackInfo(
         screen = "${metrics.widthPixels} × ${metrics.heightPixels} px · ${metrics.densityDpi} dpi",
         appearance = (if (dark) words.pick("scuro", "dark") else words.pick("chiaro", "light")) +
           words.pick(" · testo ", " · text ") + "${Math.round(configuration.fontScale * 100)}%",
-        experiments = lab?.enabledExperiments()?.map { it.title }.orEmpty(),
+        // F8.92: il nome nella lingua delle parole (l'inglese di serie, l'italiano su un telefono italiano).
+        experiments = lab?.enabledExperiments()?.map { it.title(words) }.orEmpty(),
         crashes = crashes.map(FluidPrivacyScrubber::scrub),
         log = feedbackLogLines(config.logLines),
         createdAtMillis = now,

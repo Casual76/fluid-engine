@@ -81,16 +81,22 @@ class FluidDiagnosticsQueue internal constructor(
   fun mergeFrames(source: FluidDiagnosticsSource, now: Long, frames: List<FluidPageFrames>) =
     mergeFrames(source, now, frames, clearVersion)
 
-  internal fun mergeFrames(source: FluidDiagnosticsSource, now: Long, frames: List<FluidPageFrames>, version: Long) {
+  internal fun mergeFrames(
+    source: FluidDiagnosticsSource,
+    now: Long,
+    frames: List<FluidPageFrames>,
+    version: Long,
+    experiments: List<String> = emptyList(),
+  ) {
     if (frames.isEmpty()) return
     synchronized(lock) {
       if (!applyClearUnlocked() || version != clearVersion) return
       val records = readUnlocked().toMutableList()
       for (more in frames) {
         if (more.frames <= 0) continue
-        val fresh = FluidDiagnosticsRecord.frames(source, now, more)
+        val fresh = FluidDiagnosticsRecord.frames(source, now, more, experiments)
         val at = records.indexOfFirst { it.kind == FluidDiagnosticsKind.Frames && it.framesKey == fresh.framesKey }
-        if (at >= 0) records[at] = records[at].withFrames(more) else records += fresh
+        if (at >= 0) records[at] = records[at].withFrames(more, experiments) else records += fresh
       }
       enforceCapUnlocked(records, force = true)
     }

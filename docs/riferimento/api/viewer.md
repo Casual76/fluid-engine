@@ -332,6 +332,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-viewer-office/viewer/office/FluidOfficeFamily.kt`
 
 - `class FluidOfficeFamily : FluidViewerFamily` — Optional offline Office readers. ServiceLoader discovers this class when the application includes the module.
+  - `companion object`
+    - `const val MaxDocumentBytes: Long` — F8.90 (E-63 di Pampa Archive) · **Il documento Office più grande che il visore apre**: 128.000.000 byte (128 MB).
 
 ## `engine-viewer-office/viewer/office/FluidOfficeStrings.kt`
 

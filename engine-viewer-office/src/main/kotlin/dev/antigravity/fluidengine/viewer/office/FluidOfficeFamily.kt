@@ -12,6 +12,27 @@ import kotlinx.coroutines.*
  * the module.
  */
 class FluidOfficeFamily : FluidViewerFamily {
+  companion object {
+    /**
+     * F8.90 (E-63 di Pampa Archive) · **Il documento Office più grande che il visore apre**: 128.000.000 byte (128 MB).
+     *
+     * Lo stesso tetto vale due volte:
+     * - **per il file**: il visore ne fa una copia privata, e un file più grande non si apre
+     *   (`FluidViewerFailure.TooLarge`), nemmeno per la miniatura. `FluidViewerOptions.sourceMaxCopyBytes` può solo
+     *   abbassarlo: vale il minore dei due;
+     * - **per il contenuto scompattato**: le parti lette dallo zip (docx, xlsx, pptx, odt…), sommate.
+     *
+     * Un file entro il tetto può comunque dire `TooLarge` per gli altri limiti del modulo (una parte oltre 32 MB, un RTF
+     * oltre 8 MB, troppe celle o pagine). Un'app che deve decidere **prima** di aprire (o di scaricare dal NAS) usa questa
+     * costante invece di una copia del numero. Non è un'opzione: è il limite di memoria dei lettori.
+     *
+     * ```
+     * val apribile = (file.sizeBytes ?: 0) <= FluidOfficeFamily.MaxDocumentBytes
+     * ```
+     */
+    const val MaxDocumentBytes: Long = 128_000_000L
+  }
+
   override val id = "office"
   // F8.52: letti ogni volta, così i nomi seguono le parole in uso ([FluidOfficeStrings.current]).
   override val types

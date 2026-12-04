@@ -27,6 +27,11 @@ import kotlinx.serialization.json.put
 //   volte, e due rapporti dello stesso telefono non si possono legare fra loro;
 // - l'ora arrotondata all'ora intera, e i fotogrammi sommati per giorno.
 // Il server (engine-diagnostics/worker) rifiuta ogni campo che non conosce.
+//
+// F8.92 · Le funzioni sperimentali accese ([FluidDiagnosticsRecord.experiments]): solo le chiavi stabili delle funzioni
+// (`soloist`), mai un titolo o una scelta dell'utente fuori dal Laboratorio. Stanno nel rapporto sul telefono (la pagina
+// «Dati di diagnostica», una segnalazione); verso il server partono solo con `FluidDiagnosticsConfig.sendExperiments`,
+// perché un Worker di prima di F8.92 rifiuta il campo e terrebbe ferma la coda.
 
 /** Il tipo di un [FluidDiagnosticsRecord]. */
 enum class FluidDiagnosticsKind(val wire: String) {
@@ -217,9 +222,21 @@ class FluidDiagnosticsRecord internal constructor(
   val crash: FluidCrashInfo? = null,
   val exit: FluidExitInfo? = null,
   val frames: FluidPageFrames? = null,
+  /**
+   * F8.92 · Le chiavi delle funzioni sperimentali accese ([FluidDiagnostics.includeExperiments]): al momento del crash,
+   * o quando i fotogrammi passano alla coda (per i fotogrammi sommati di un giorno, tutte quelle viste nel giorno). Le
+   * chiusure decise dal sistema si leggono al giorno dopo e non le portano: sarebbero quelle di un altro avvio.
+   */
+  val experiments: List<String> = emptyList(),
 ) {
-  /** Il rapporto in JSON, come parte verso il server e come si vede nella pagina «Dati di diagnostica». */
-  fun toJson(): JsonObject = buildJsonObject {
+  /** Il rapporto in JSON, come si vede nella pagina «Dati di diagnostica» (con le funzioni sperimentali, F8.92). */
+  fun toJson(): JsonObject = toJson(withExperiments = true)
+
+  /**
+   * Il rapporto in JSON; [withExperiments] falso lo scrive come prima di F8.92, senza il campo `experiments` (l'invio a un
+   * Worker che non lo conosce).
+   */
+  fun toJson(withExperiments: Boolean): JsonObject = buildJsonObject {
     put("id", id)
     put("kind", kind.wire)
     put("hour", hourMillis)
@@ -227,14 +244,17 @@ class FluidDiagnosticsRecord internal constructor(
     crash?.let { put("crash", it.toJson()) }
     exit?.let { put("exit", it.toJson()) }
     frames?.let { put("frames", it.toJson()) }
+    if (withExperiments && experiments.isNotEmpty()) put("experiments", JsonArray(experiments.map { JsonPrimitive(it) }))
   }
 
   /** Lo stesso rapporto come testo JSON su una riga. */
   fun toJsonString(): String = toJson().toString()
 
   /** Lo stesso rapporto con i fotogrammi sommati a [more] (per la coda, che tiene un rapporto per pagina e giorno). */
-  internal fun withFrames(more: FluidPageFrames): FluidDiagnosticsRecord =
-    FluidDiagnosticsRecord(id, kind, hourMillis, source, crash, exit, frames?.plus(more) ?: more)
+  internal fun withFrames(more: FluidPageFrames, moreExperiments: List<String> = emptyList()): FluidDiagnosticsRecord =
+    FluidDiagnosticsRecord(
+      id, kind, hourMillis, source, crash, exit, frames?.plus(more) ?: more, experimentKeys(experiments + moreExperiments),
+    )
 
   /** La chiave di raggruppamento dei fotogrammi: stessa pagina, stesso giorno, stessa versione. */
   internal val framesKey: String?
@@ -250,14 +270,26 @@ class FluidDiagnosticsRecord internal constructor(
     /** Il giorno `AAAA-MM-GG` in UTC che contiene [millis]. */
     fun dayOf(millis: Long): String = Instant.ofEpochMilli(millis).atOffset(ZoneOffset.UTC).toLocalDate().toString()
 
-    internal fun crash(source: FluidDiagnosticsSource, now: Long, info: FluidCrashInfo) =
-      FluidDiagnosticsRecord(newId(), FluidDiagnosticsKind.Crash, hourOf(now), source, crash = info)
+    internal fun crash(source: FluidDiagnosticsSource, now: Long, info: FluidCrashInfo, experiments: List<String> = emptyList()) =
+      FluidDiagnosticsRecord(newId(), FluidDiagnosticsKind.Crash, hourOf(now), source, crash = info, experiments = experimentKeys(experiments))
 
     internal fun exit(source: FluidDiagnosticsSource, at: Long, info: FluidExitInfo) =
       FluidDiagnosticsRecord(newId(), FluidDiagnosticsKind.Exit, hourOf(at), source, exit = info)
 
-    internal fun frames(source: FluidDiagnosticsSource, now: Long, info: FluidPageFrames) =
-      FluidDiagnosticsRecord(newId(), FluidDiagnosticsKind.Frames, hourOf(now), source, frames = info)
+    internal fun frames(source: FluidDiagnosticsSource, now: Long, info: FluidPageFrames, experiments: List<String> = emptyList()) =
+      FluidDiagnosticsRecord(newId(), FluidDiagnosticsKind.Frames, hourOf(now), source, frames = info, experiments = experimentKeys(experiments))
+
+    /** F8.92 · Quante funzioni sperimentali al massimo in un rapporto (il Worker ne accetta altrettante). */
+    const val MaxExperiments: Int = 16
+
+    private val ExperimentKey = Regex("^[a-z0-9][a-z0-9._-]{0,47}$")
+
+    /**
+     * F8.92 · Le chiavi da scrivere: solo nomi validi del Laboratorio (minuscole, cifre, `.`, `_`, `-`, fino a 48), senza
+     * doppioni, in ordine, al massimo [MaxExperiments]. Un nome che non lo è non entra: il rapporto resta senza testo libero.
+     */
+    internal fun experimentKeys(keys: List<String>): List<String> =
+      keys.filter { ExperimentKey.matches(it) }.distinct().sorted().take(MaxExperiments)
 
     /** Un rapporto da una riga JSON di [toJsonString], o nulla se la riga è rotta. */
     fun fromJsonString(line: String): FluidDiagnosticsRecord? = runCatching {
@@ -271,6 +303,8 @@ class FluidDiagnosticsRecord internal constructor(
         crash = o["crash"]?.jsonObject?.let(FluidCrashInfo::fromJson),
         exit = o["exit"]?.jsonObject?.let(FluidExitInfo::fromJson),
         frames = o["frames"]?.jsonObject?.let(FluidPageFrames::fromJson),
+        experiments = runCatching { o["experiments"]?.jsonArray?.map { it.jsonPrimitive.content } }.getOrNull()
+          ?.let(::experimentKeys).orEmpty(),
       )
     }.getOrNull()
   }

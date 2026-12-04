@@ -30,7 +30,7 @@ Poi un telefono collegato manda i rapporti al PC con `adb reverse tcp:8787 tcp:8
 
 | strada | cosa fa |
 |---|---|
-| `POST /v1/reports` | `{"schema":1,"reports":[…]}`, al massimo 100 rapporti e 128 KiB; ogni campo validato, un campo sconosciuto rifiuta tutto; lo stesso id conta una volta |
+| `POST /v1/reports` | `{"schema":1,"reports":[…]}`, al massimo 100 rapporti e 128 KiB; ogni campo validato, un campo sconosciuto rifiuta tutto; lo stesso id conta una volta; dalla F8.92 il campo facoltativo `experiments` (da 1 a 16 nomi in codice delle funzioni sperimentali accese) |
 | `GET /v1/summary?app=…` | col segreto (`Authorization: Bearer …`): i crash per firma, le chiusure per motivo, i fotogrammi per modello e pagina col ritardo per secondo di Apple; solo le build di release, ultimi 30 giorni |
 | `GET /cruscotto` | la pagina che chiede app e segreto e legge `/v1/summary` |
 | il cron delle 03:30 UTC | cancella i rapporti di più di 90 giorni |

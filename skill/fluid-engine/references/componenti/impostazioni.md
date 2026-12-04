@@ -62,6 +62,7 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 | la qualità di registrazione scelta dall'utente (voce per l'IA, standard, alta, senza perdita, con lo spazio di un'ora) | `FluidRecordingQualityRow(selected, onSelected)` in un `FluidListGroup(glass = true)` ([controlli-gesto](controlli-gesto.md), «L'audio») |
 | i crediti nella pagina «Informazioni» | `fluidLicensesSection()` (obbligatorio dalla 3.0) |
 | le funzioni sperimentali da accendere nelle impostazioni (il Laboratorio, come «Feature Flags» di Safari) | `FluidLab.create(context, esperimenti)` una volta, `FluidLabRow(lab, onClick)` nelle impostazioni e `FluidLabPage(lab, onBack, onReportProblem)` |
+| F8.92 · la sezione «Funzioni sperimentali» dentro le impostazioni dell'app, con l'etichetta «Sperimentale», l'avviso, la conferma e lo spegnimento da remoto | `fluidExperimentsSection(lab)` in una `FluidScreen` (o `FluidExperimentsGroup(lab)`), e `lab.followRemoteConfig(remoteConfig, scope)` di `engine-config` |
 | «Segnala un problema» nella pagina «Informazioni» | `FluidFeedbackRow()` di `engine-feedback` ([../moduli/feedback.md](../moduli/feedback.md)) |
 | «Condividi con lo sviluppatore» e «Dati di diagnostica» nella pagina «Privacy» | `FluidDiagnosticsSettingsGroup` di `engine-diagnostics` ([../moduli/diagnostics.md](../moduli/diagnostics.md)) |
 | i crediti in una pagina fatta di `Column` | `FluidLicenseGroup()` o `FluidLicenseDetails()` |
@@ -701,6 +702,122 @@ parole: `FluidLabLabels` (`english()`); i tag: `FluidLabTags`. **Limite noto:** 
 guarda le scelte, non la scadenza: una funzione accesa che scade mentre l'app resta aperta sparisce dalla pagina e torna
 di serie, ma la riga la conta ancora finché l'app non riparte.
 
+## Le funzioni sperimentali «native» (F8.92)
+
+**Cos'e'.** Il modo unico, uguale in ogni app Pampa, di offrire una funzione non ancora finita che l'utente accende da sé
+(FY-01 di Fluidify: il primo uso è **Soloist**, il player ufficiale di Spotify). È **lo stesso Laboratorio** di F8.24, con
+quello che mancava a una funzione che esce davvero: i testi nelle due lingue, un avviso, i requisiti del telefono, la
+conferma prima di accendere, la sezione da mettere dentro le impostazioni e il legame coi flag remoti di `engine-config`.
+Nota: F8.24 aveva lasciato fuori il remoto («il flag remoto non mi interessa»); F8.92 lo aggiunge **facoltativo**: senza
+`followRemoteConfig` il Laboratorio è quello di prima.
+
+**Dichiarare una funzione** (`engine-foundation`, `foundation.lab`). I campi nuovi di `FluidExperiment` sono tutti
+facoltativi e stanno in fondo: una dichiarazione di F8.24 resta valida e si vede com'era.
+
+| campo | cosa fa |
+|---|---|
+| `title`, `summary` | le parole **di serie**: l'inglese, per una funzione nuova (F8.53) |
+| `titleItalian`, `summaryItalian` | le stesse in italiano, su un telefono (o un'app) in italiano |
+| `warning`, `warningItalian` | un avviso («può non funzionare», «usa il tuo account»): sta nella riga e nella conferma |
+| `requirements` | `FluidExperimentRequirement.Arm64`, o uno dell'app: `FluidExperimentRequirement("account", "Needs an account", "Serve un account") { haAccount() }` |
+| `confirmBeforeEnabling` | accenderla chiede prima «Accendere «Soloist»?» con l'avviso; spegnerla mai |
+| `hiddenUntilRemote` | esce nascosta: la mostra il manifest (`"experiment.<key>.hidden": false`); senza rete resta nascosta |
+| `defaultEnabled` | resta falso: una funzione sperimentale si accende per scelta |
+
+**Leggerla.** `lab.isEnabled(Soloist)` è il valore subito, dal primo fotogramma (le `SharedPreferences` del Laboratorio si
+leggono alla nascita, in modo sincrono: per questo la scelta non sta nel DataStore di `engine-storage`, che arriva dopo).
+`lab.enabled(Soloist)` è lo stesso valore come `Flow<Boolean>`, che emette solo i cambi (scelta, manifest, requisiti).
+`lab.status(Soloist)` dice perché non vale: `FluidExperimentStatus.Available`, `TurnedOffRemotely`, `Unavailable`
+(manca un requisito: `lab.state.value.unmet[key]`) o `Hidden`. Un requisito che cambia ad app aperta (l'utente entra con
+l'account) vuole `lab.refreshRequirements()`; quelli del telefono (arm64) no.
+
+**Spegnere da remoto.** Ogni funzione ha due flag suoi nel manifest di `engine-config`, che l'app non dichiara:
+`experiment.<key>.off` (il kill switch della funzione) e `experiment.<key>.hidden` (la nasconde). Anche negli `overrides`
+di una sola app. **Nessuno dei due tocca la scelta salvata**: quando il flag torna spento, la funzione torna com'era. Il
+kill switch vale subito, anche per una funzione «al prossimo avvio». Una funzione non disponibile non si accende
+(`setEnabled(…, true)` non fa niente), spegnerla si può sempre.
+
+```json
+"engine": { "flags": { "experiment.soloist.off": true },
+            "overrides": { "dev.antigravity.fluidify": { "flags": { "experiment.soloist.off": false } } } }
+```
+
+```kotlin
+// Nell'Application, una volta: la copia in cache subito, poi ogni refresh riuscito.
+lab.followRemoteConfig(remoteConfig, applicationScope)
+applicationScope.launch { remoteConfig.refreshIfStale() }
+```
+
+Senza rete vale l'ultimo manifest valido; senza un manifest mai scaricato valgono i default dei flag (le funzioni valgono,
+quelle `hiddenUntilRemote` restano nascoste): l'app si comporta come il giorno in cui è uscita. **Trappola:** la copia in
+cache arriva da DataStore qualche millisecondo dopo la nascita del Laboratorio; una funzione che decide il primo
+fotogramma e deve rispettare il kill switch anche lì aspetta `remoteConfig.current()` prima di leggerla.
+
+**La sezione** (`engine-ui`, `ui.fluid.lab`). `fluidExperimentsSection(lab)` dentro la `FluidScreen` delle impostazioni,
+accanto a `fluidAppearanceSection`: il titolo «Funzioni sperimentali» («Experimental features»), un gruppo di righe e la
+nota sotto. Senza funzioni visibili non c'è, nemmeno il titolo. `FluidExperimentsGroup(lab)` è lo stesso gruppo fuori da
+una lista pigra; `FluidExperimentRow` è la riga sola (la conferma, lì, è dell'app: `fluidExperimentNeedsConfirmation`).
+
+- **La riga**: il nome, l'etichetta «Sperimentale» (una capsula accanto al titolo, o sotto se il titolo è lungo; cresce col
+  testo), il riassunto, l'avviso, e lo stato quando non vale: «Spenta per ora dallo sviluppatore», «Non disponibile su
+  questo telefono · Solo sui telefoni ARM a 64 bit», «Al prossimo avvio». L'interruttore è quello di `FluidToggleRow`.
+- **Una riga che non vale** ha l'interruttore spento e sfumato e non risponde; il testo resta al contrasto pieno, perché
+  dice il motivo (diverso dalla riga disattivata di `FluidToggleRow`, che sfuma tutta).
+- **TalkBack**: un interruttore solo per riga, col nome come testo e «nome, Sperimentale, riassunto, avviso, stato» come
+  descrizione; «disattivato» quando non vale.
+- **Testo grande**: la riga cresce (a 200% passa da una a più righe di testo) e resta dentro lo schermo; nessun testo è
+  tagliato coi puntini. **Riduci movimento**: niente si muove da solo; l'interruttore segue la regola dell'engine.
+- **La conferma** è un `FluidAlert` nell'host dei vetri («Annulla», «Accendi»), salvata come gli altri avvisi (una rotazione
+  non la chiude). Il testo è l'avviso della funzione, o `confirmDefault`.
+- **La pagina «Laboratorio»** usa la stessa riga senza l'etichetta (lì è tutto in prova): una funzione dichiarata come in
+  F8.24 si vede come prima; le nascoste spariscono, e `FluidLabRow` sparisce se sono tutte nascoste.
+
+Le parole sono in `FluidLabLabels` (`sectionTitle`, `sectionFootnote`, `experimentalBadge`, `turnedOffRemotely`,
+`unavailable`, `confirmTitle`, `confirmDefault`, `confirmTurnOn`, con `english()`); i tag in `FluidLabTags` (`Section`,
+`Badge`, `Confirm`, `experiment(key)`).
+
+**I report dei problemi.** «Segnala un problema» (`engine-feedback`) dice già le funzioni accese, ora col nome nella lingua
+dell'app. La diagnostica (`engine-diagnostics`) le mette nei rapporti con `diagnostics.includeExperiments(lab)`: solo le
+chiavi (`soloist`), al momento del crash e nei fotogrammi del giorno. Sul telefono ci sono sempre; verso il server partono
+con `FluidDiagnosticsConfig(sendExperiments = true)`, da accendere **dopo** aver pubblicato il Worker di F8.92 (quello di
+prima rifiuta il campo e la coda non partirebbe più). Dettagli: [diagnostics](../moduli/diagnostics.md).
+
+### Ricetta: Soloist in Fluidify (FY-01)
+
+```kotlin
+// 1. La dichiarazione, in un posto solo dell'app (per esempio Experiments.kt).
+object Experiments {
+  val Soloist = FluidExperiment(
+    key = "soloist",
+    title = "Soloist",
+    summary = "Spotify's official player inside Fluidify, instead of the built-in one.",
+    summaryItalian = "Il player ufficiale di Spotify dentro Fluidify, al posto di quello di serie.",
+    warning = "May not work on every phone, and uses your Spotify account.",
+    warningItalian = "Può non funzionare su ogni telefono, e usa il tuo account Spotify.",
+    requirements = listOf(FluidExperimentRequirement.Arm64),   // la libreria di Spotify c'è solo per arm64
+    confirmBeforeEnabling = true,
+  )
+  val all = listOf(Soloist)
+}
+
+// 2. Nell'Application: uno per processo, legato al manifest e alla diagnostica.
+val lab = FluidLab.create(this, Experiments.all)
+lab.followRemoteConfig(remoteConfig, applicationScope)
+FluidDiagnostics.get()?.includeExperiments(lab)
+
+// 3. Nelle impostazioni (FluidScreen), dopo le sezioni dell'app.
+fluidExperimentsSection(lab)
+
+// 4. Dove si sceglie il player: il valore subito, e i cambi.
+val player = if (lab.isEnabled(Experiments.Soloist)) playerSoloist() else playerDiSerie()
+viewModelScope.launch { lab.enabled(Experiments.Soloist).collect { usaSoloist -> cambiaPlayer(usaSoloist) } }
+```
+
+Per spegnerlo a tutti (un problema col player di Spotify): `"experiment.soloist.off": true` nei `flags` del manifest di
+Fluidify, con un commit. Chi l'aveva acceso lo vede spento con «Spenta per ora dallo sviluppatore»; quando il flag torna
+falso, lo ritrova acceso. Su un telefono senza arm64 la riga c'è, spenta, con «Solo sui telefoni ARM a 64 bit». La scena
+«Funzioni sperimentali» della galleria (Elementi nuovi › F8.92) è questa ricetta, con due interruttori che fanno da manifest.
+
 ## Cosa e' verificato dai test
 
 - `FluidAppearanceTest` (`engine-ui`, 19 casi): le voci di tema sono tre e `AMOLED` non e' una di loro; il nero vale per il tema `AMOLED` come per l'interruttore; scegliere un tema
@@ -728,6 +845,16 @@ di serie, ma la riga la conta ancora finché l'app non riparte.
   ci sono più, i nomi validi. `F8p24DiagnosticsUiTest` (`sample`, Robolectric): l'interruttore col dito e TalkBack
   (ruolo e stato), «Al prossimo avvio», il riavvio con un `FluidLab` nuovo sullo stesso file, «Ripristina tutto» solo
   dopo la conferma, la riga che non c'è senza funzioni, «Riduci movimento».
+- F8.92: `F8p92ExperimentsTest` (`engine-foundation`, JVM, 10 casi): di serie spenta, la scelta salvata e riletta al
+  riavvio; il kill switch remoto che spegne senza toccare la memoria e il manifest che la riporta com'era; senza rete come il
+  giorno dell'uscita; nascosta (anche solo per un'app) e mostrata da remoto; i requisiti (arm64 finto, un account che
+  arriva ad app aperta, un controllo che lancia); il kill switch anche «al prossimo avvio»; il flusso (il valore subito e
+  solo i cambi); le due lingue; i nomi dei flag. `F8p92LabRemoteTest` (`engine-config`, Robolectric): il Laboratorio che
+  segue la cache vera di `EngineRemoteConfig` (refresh riuscito, fallito, il manifest che la riaccende, un avvio nuovo che
+  legge la cache). `F8p92ExperimentRowTest` (`engine-ui`, JVM): la conferma solo per accendere, la riga sotto il nome nei
+  vari stati e nelle due lingue. `F8p92ExperimentsUiTest` (`sample`, Robolectric, con le catture): TalkBack, la conferma
+  («Annulla» e «Accendi»), il kill switch dalla scena, la funzione nascosta e quella senza requisito, la sezione che sparisce,
+  il testo al 200%, «Riduci movimento», l'inglese.
 - **Non coperti**: i crediti (nessun test su `fluidLicensesSection`, ne' sul fatto che la lista sia allineata a `LICENSES/`); il disegno della sezione di aggiornamento su un
   telefono; il vetro dei gruppi.
 

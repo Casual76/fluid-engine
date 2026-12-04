@@ -25,6 +25,7 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 | il flusso nell'app | `val feedback = rememberFluidFeedbackState(FluidFeedbackConfig("Pampa Notes", github = FluidFeedbackGitHub("Casual76", "pampa-notes")), lab = lab)` e `FluidFeedbackHost(feedback) { App() }` **una volta**, attorno al `FluidNavHost` |
 | la riga in «Informazioni» | `FluidFeedbackRow()` in un `FluidListGroup` (legge `LocalFluidFeedback`) |
 | aprirlo dal Laboratorio | `FluidLabPage(lab, onBack, onReportProblem = { feedback.open() })` |
+| dire quali funzioni sperimentali sono accese (F8.92) | `FluidFeedbackInfo.collect(…, lab = lab)` le elenca col nome nella lingua dell'app; quelle spente da remoto o senza requisito non ci sono |
 | aprirlo da un tasto mio | `LocalFluidFeedback.current?.open()` |
 | solo il file per WhatsApp | non offrire `github` (`FluidFeedbackConfig(appName)`) |
 | le funzioni in prova nella segnalazione | passare `lab` a `rememberFluidFeedbackState` |

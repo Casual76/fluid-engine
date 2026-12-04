@@ -30,6 +30,7 @@ Catalogo: [`../api/config.md`](../api/config.md).
 | un valore **senza** default sicuro (chiave, endpoint) | non e' un flag: va nella build |
 | un flag **diverso per un'app** su un file condiviso | `overrides` nel manifest, chiave = `applicationId` (si fonde sui flag) |
 | una configurazione che cambia ogni minuto / per utente | non e' un feed: questo e' un file di controllo, che cambia poche volte l'anno |
+| spegnere o nascondere da remoto una funzione sperimentale dell'utente (F8.92) | `"experiment.<key>.off"` / `"experiment.<key>.hidden"` nei `flags`, e `lab.followRemoteConfig(remoteConfig, scope)` nell'app: [impostazioni](../componenti/impostazioni.md) |
 | le novita' di questa versione per il foglio «Novita' di…» (F8.11) | `remoteConfig.releaseNotes(versionName)`: le `highlights` della release o il suo `changelog`, dalla copia in cache, senza rete |
 
 ## `EngineRemoteConfig`
@@ -157,13 +158,16 @@ di Fluid Glass sono in [foundation](foundation.md). Dopo aver pubblicato una rel
 
 ## Cosa e' verificato dai test
 
-**Nessun test in `engine-config`** (la cartella `src/test` non esiste): `EngineRemoteConfig` non e' provato direttamente. Quello che e' provato, in `engine-foundation`
+**Un solo test in `engine-config`** (F8.92, `F8p92LabRemoteTest`, Robolectric): il Laboratorio che segue la cache vera di
+`EngineRemoteConfig` con la rete finta (un refresh riuscito arriva a `config` e spegne la funzione, uno fallito non cambia
+niente, un avvio nuovo legge la copia in cache). Il resto di `EngineRemoteConfig` non e' provato direttamente. Quello che e' provato, in `engine-foundation`
 (`EngineConfigTest`), e' la **logica che usa**: il parse del manifest, la fusione degli override, il ritorno al default per un flag ignoto, il manifest senza sezione `engine`, i campi sconosciuti,
 la soglia di versione. Non e' provato: la cache, il refresh, la finestra delle sei ore, l'emissione di `config` dopo un refresh. `now` e' un parametro e `EngineHttp` e' `open` proprio per scrivere quei test.
 
 ## Dove guardare
 
 - `engine-config/src/main/kotlin/dev/antigravity/fluidengine/config/EngineRemoteConfig.kt` — `EngineConfigSource`, `EngineRemoteConfig` (tutto il comportamento descritto sopra).
+- `engine-config/src/main/kotlin/dev/antigravity/fluidengine/config/FluidLabRemote.kt` — `FluidLab.followRemoteConfig` (F8.92): i flag `experiment.<key>.off` e `.hidden` delle funzioni sperimentali.
 - `engine-foundation/.../EngineConfig.kt`, `EngineManifest.kt` — `EngineFlag`, `EngineConfig`, `resolveEngineConfig`, il parser: [foundation](foundation.md).
 - `templates/EngineBootstrap.kt.txt` — il collegamento nella `Application` (refresh, compatibilita', kill switch, widget); `templates/EngineModule.kt.txt` — il costruttore.
 

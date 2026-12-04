@@ -12,6 +12,7 @@ import dev.antigravity.fluidengine.ui.glass.field.trace.GlassTraceFrame
 import dev.antigravity.fluidengine.ui.glass.field.trace.GlassTraceOutput
 import dev.antigravity.fluidengine.ui.glass.field.trace.TodaySpring
 import dev.antigravity.fluidengine.ui.glass.field.trace.glassColor
+import dev.antigravity.fluidengine.ui.theme.fluidBrandAccent
 import dev.antigravity.fluidengine.ui.glass.field.trace.glassDp
 import dev.antigravity.fluidengine.ui.glass.field.trace.glassTraceTimeMs
 import dev.antigravity.fluidengine.ui.glass.field.trace.glassTraceTimeNanos
@@ -377,7 +378,7 @@ internal object DropScenes {
   const val Variable = "GLASS_DROP_SCENE_DIR"
 
   /** L'accento di serie del banco per lato (come le scene della pillola della tab bar). */
-  fun accent(dark: Boolean): String = if (dark) "#2ED8A0" else "#1F9E6E"
+  fun accent(dark: Boolean): String = glassColor(fluidBrandAccent(dark)).take(7)
 
   private const val KnobW = 40f
   private const val KnobH = 24f

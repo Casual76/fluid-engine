@@ -18,7 +18,7 @@
       "w": 64,
       "h": 28,
       "radius": 14,
-      "color": "#2ED8A0"
+      "color": "#8A89E2"
     },
     {
       "kind": "rect",
@@ -36,7 +36,7 @@
       "w": 58,
       "h": 6,
       "radius": 3,
-      "color": "#2ED8A0"
+      "color": "#8A89E2"
     }
   ],
   "elements": [

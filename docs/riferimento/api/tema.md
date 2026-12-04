@@ -160,7 +160,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `data class AccentPoles(val secondaryLight: Color, val secondaryDark: Color, val tertiaryLight: Color, val tertiaryDark: Color, val secondaryBlend: Float = 0.26f, val tertiaryBlend: Float = 0.22f)` — Where an accent's secondary and tertiary families are pulled towards.
 - `val fluidAccentPresets: List<AccentPreset>` — Names are kept from the previous palette so a stored preference still resolves; the colours are the iOS system set, which is tuned for exactly this job.
 - `fun fluidAccentPresetsOf(language: FluidLanguage): List<AccentPreset>` — I quattro preset di serie con le etichette di [language] (F8.53 · K-09.2): stessi nomi e stessi colori in ogni lingua, sempre la stessa lista per la stessa lingua.
-- `val FluidDefaultBrand: AccentPreset` — The accent an app falls back to before it has one of its own.
+- `val FluidDefaultBrand: AccentPreset` — Pampa indigo (F8.91, A), the accent an app falls back to before it has one of its own.
 - `fun fluidBrandAccent(isDark: Boolean, brand: AccentPreset = FluidDefaultBrand): Color`
 - `@Composable fun FluidTheme(settings: EngineSettings, brand: AccentPreset = FluidDefaultBrand, presets: List<AccentPreset> = fluidAccentPresets, systemBars: Boolean = true, followSystemAnimationScale: Boolean = true, haptics: FluidHaptics? = null, content: @Composable () -> Unit)`
 - `fun fluidColorScheme(settings: EngineSettings, isDark: Boolean, brand: AccentPreset = FluidDefaultBrand, presets: List<AccentPreset> = fluidAccentPresets, dynamicScheme: ColorScheme? = null): ColorScheme` — The app palette, resolved outside a composition.

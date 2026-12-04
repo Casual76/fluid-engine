@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -365,6 +366,9 @@ internal suspend fun runLiveClock(
   }
 }
 
+// L'aurora può ricevere dal tema un'opacità adatta alla sua palette.
+internal val LocalFluidAuroraGlowOpacity = staticCompositionLocalOf<Float?> { null }
+
 /** Il disegno dello sfondo, all'istante che si vede o a quello del vetro ([glass]). */
 @Composable
 private fun LiveCanvas(
@@ -374,8 +378,9 @@ private fun LiveCanvas(
   state: FluidLiveBackgroundState,
   glass: Boolean,
 ) {
+  val auroraGlowOpacity = LocalFluidAuroraGlowOpacity.current
   val draw = Modifier.drawWithCache {
-    val painter = CanvasLive(background, size.width, size.height, colors)
+    val painter = CanvasLive(background, size.width, size.height, colors, auroraGlowOpacity)
     onDrawBehind { painter.draw(this, if (glass) state.glassSeconds else state.seconds) }
   }
   Box(modifier.then(draw).semantics { hideFromAccessibility() })
@@ -475,10 +480,12 @@ private class CanvasLive(
   private val width: Float,
   private val height: Float,
   private val colors: LiveColors,
+  auroraGlowOpacity: Float?,
 ) {
   private val glowRadius = maxOf(width, height) * 0.42f
   private val glows = listOf(colors.a, colors.b, colors.c).map { color ->
-    Brush.radialGradient(listOf(color.copy(alpha = 0.40f + 0.22f * colors.dark), color.copy(alpha = 0f)), Offset.Zero, glowRadius)
+    val alpha = auroraGlowOpacity ?: (0.40f + 0.22f * colors.dark)
+    Brush.radialGradient(listOf(color.copy(alpha = alpha), color.copy(alpha = 0f)), Offset.Zero, glowRadius)
   }
   private val keep = Brush.verticalGradient(
     0.38f to colors.base.copy(alpha = 0f),

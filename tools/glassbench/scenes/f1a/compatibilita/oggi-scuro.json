@@ -250,7 +250,7 @@
         "backdropResolution": 1,
         "sizeResponse": 1
       },
-      "tint": "#2ED8A05C",
+      "tint": "#8A89E25C",
       "_caso": "Engine: un tasto di vetro scelto (accento al 36%). Da: engine-ui, fluid/FluidGlassControls.kt:243 (selectionTint di glassControlSurface)"
     },
     {
@@ -283,7 +283,7 @@
         "backdropResolution": 1,
         "sizeResponse": 1
       },
-      "tint": "#0009056B",
+      "tint": "#03030A6B",
       "_caso": "Orologio: il disco del trasporto (fumo nero 42%) - l'orologio resta Classic. Da: engine-wear, glass/FluidWearGlass.kt:37 e :68, glass/FluidGlassDisc.kt:101"
     },
     {
@@ -316,7 +316,7 @@
         "backdropResolution": 1,
         "sizeResponse": 1
       },
-      "tint": "#4E5F5B5C",
+      "tint": "#5354645C",
       "_caso": "Orologio: la pillola di una riga su una lista nera (grigio 36%) - resta Classic. Da: engine-wear, glass/FluidWearGlass.kt:84 (pageTint), components/FluidWearRows.kt:159"
     },
     {
@@ -349,7 +349,7 @@
         "backdropResolution": 1,
         "sizeResponse": 1
       },
-      "tint": "#1F2F29E0",
+      "tint": "#242532E0",
       "_caso": "Orologio: un avviso (quasi opaco, 88%) - resta Classic. Da: engine-wear, glass/FluidWearGlass.kt:97 (noticeTint), components/FluidWearToast.kt:66"
     }
   ],

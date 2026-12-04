@@ -21,6 +21,8 @@ import kotlin.coroutines.coroutineContext
  * @param acceptText vero se l'app tiene anche un testo o un link senza file.
  * @param trustedAuthorities le autorita' dell'app stessa da cui si puo' ricevere (di serie nessuna: un Uri dell'app
  *   che arriva da fuori e' la strada per farle copiare i suoi file privati).
+ * @param minFreeBytes F8.97 (E-69) · lo spazio che la copia lascia sempre libero sul telefono: sotto, si ferma con
+ *   [FluidShareInProblem.NoSpace]. Di serie 64 MiB, come prima; Pampa Archive ne vuole 512 MB.
  */
 @Immutable
 data class FluidShareInPolicy(
@@ -30,9 +32,11 @@ data class FluidShareInPolicy(
   val maxFiles: Int = 20,
   val acceptText: Boolean = true,
   val trustedAuthorities: Set<String> = emptySet(),
+  val minFreeBytes: Long = FluidShareInFreeMarginBytes,
 ) {
   init {
     require(maxFileBytes > 0 && maxTotalBytes > 0 && maxFiles > 0)
+    require(minFreeBytes >= 0)
   }
 
   /** Vero se il tipo [mimeType] e' fra quelli accettati; un tipo ignoto passa solo con «* / *». */
@@ -192,8 +196,11 @@ suspend fun FluidShareIn.retry(
 
 internal const val FluidShareInProgressStep: Long = 256L * 1024
 
-/** F8.88 (E-59) · Lo spazio che resta sempre libero sul telefono: sotto, la copia si ferma. A giudizio, 3 dicembre 2026. */
-internal const val FluidShareInFreeMarginBytes: Long = 64L * 1024 * 1024
+/**
+ * F8.88 (E-59) · Lo spazio che resta sempre libero sul telefono, di serie: sotto, la copia si ferma. A giudizio, 3 dicembre
+ * 2026. F8.97 (E-69): l'app lo cambia con [FluidShareInPolicy.minFreeBytes].
+ */
+const val FluidShareInFreeMarginBytes: Long = 64L * 1024 * 1024
 
 /** F8.88 (E-59) · Ogni quanti byte scritti si riguarda lo spazio libero. */
 internal const val FluidShareInSpaceCheckStep: Long = 8L * 1024 * 1024
@@ -210,11 +217,18 @@ internal const val FluidShareInSuffixReserveBytes: Int = 8
  */
 internal class FluidIncomingStream(val input: java.io.InputStream, val declaredLength: Long?, val checkError: () -> Unit)
 
-/** F8.88 (E-58, E-59) · Dove la copia apre gli arrivi e quanto spazio vede: il `ContentResolver` e lo `StorageManager`, o dei finti nelle prove. */
-internal class FluidCopyIo(val open: (android.net.Uri) -> FluidIncomingStream, val space: () -> Long) {
+/**
+ * F8.88 (E-58, E-59) · Dove la copia apre gli arrivi, quanto spazio vede e (F8.97, E-69) come crea il file della copia: il
+ * `ContentResolver`, lo `StorageManager` e il disco, o dei finti nelle prove.
+ */
+internal class FluidCopyIo(
+  val open: (android.net.Uri) -> FluidIncomingStream,
+  val space: () -> Long,
+  val create: (File) -> java.io.OutputStream = { java.io.FileOutputStream(it) },
+) {
   companion object {
     fun of(context: Context, into: File): FluidCopyIo =
-      FluidCopyIo({ fluidOpenIncoming(context.contentResolver, it) }, { fluidAllocatableBytes(context, into) })
+      FluidCopyIo({ fluidOpenIncoming(context.contentResolver, it) }, { fluidFreeBytes(context, into) })
 
     /** Solo il `ContentResolver`, con lo spazio che non finisce mai: per le prove della copia. */
     fun of(resolver: ContentResolver): FluidCopyIo = FluidCopyIo({ fluidOpenIncoming(resolver, it) }, { Long.MAX_VALUE })
@@ -238,16 +252,29 @@ internal fun fluidOpenIncoming(resolver: ContentResolver, uri: android.net.Uri):
 }
 
 /**
- * F8.88 (E-59) · I byte che l'app può ancora scrivere dove sta [dir]: `StorageManager.getAllocatableBytes` (comprende la
- * cache che Android può liberare), o lo spazio usabile del disco se non risponde.
+ * F8.97 (E-69) · Lo spazio **vero** dove sta [dir]: il minimo fra `StorageManager.getAllocatableBytes` e lo spazio usabile
+ * della cartella ([fluidRealFreeBytes]).
+ *
+ * Perché il minimo e non `StorageManager.allocateBytes(fd, n)`. `getAllocatableBytes` conta anche la cache delle altre
+ * app, che Android libera solo quando qualcuno la chiede con `allocateBytes`: con molta cache la copia credeva di avere
+ * spazio e scriveva fino al disco pieno. `allocateBytes(fd, n)` la libererebbe davvero, ma dà al file la lunghezza `n`
+ * (`posix_fallocate`): a blocchi, una copia che si ferma o un flusso più corto del previsto lascerebbero in fondo al file
+ * byte vuoti da tagliare, e sui dischi che non lo sanno fare (FAT di una SD, FUSE) lancia. Il minimo non tocca il file e
+ * non può sbagliare per eccesso: al più rifiuta una copia che ci starebbe dopo che Android ha svuotato le cache, e lo dice
+ * con «spazio finito».
  */
-internal fun fluidAllocatableBytes(context: Context, dir: File): Long {
+internal fun fluidFreeBytes(context: Context, dir: File): Long {
+  dir.mkdirs()
   val allocatable = runCatching {
     val storage = context.getSystemService(android.os.storage.StorageManager::class.java)
-    storage.getAllocatableBytes(storage.getUuidForPath(dir.apply { mkdirs() }))
+    storage.getAllocatableBytes(storage.getUuidForPath(dir))
   }.getOrNull()
-  return allocatable?.takeIf { it > 0 } ?: dir.usableSpace
+  return fluidRealFreeBytes(allocatable, dir.usableSpace)
 }
+
+/** F8.97 (E-69) · Il minimo fra [allocatable] (se lo `StorageManager` ha risposto con un numero vero) e [usable]. Pura. */
+internal fun fluidRealFreeBytes(allocatable: Long?, usable: Long): Long =
+  if (allocatable == null || allocatable <= 0) usable else minOf(allocatable, usable)
 
 internal suspend fun fluidCopyIncoming(
   io: FluidCopyIo,
@@ -300,7 +327,7 @@ private suspend fun fluidCopyOne(
     (file.sizeBytes ?: 0) > policy.maxFileBytes -> FluidShareInProblem.TooLarge
     copied + (file.sizeBytes ?: 0) > policy.maxTotalBytes -> FluidShareInProblem.TooLarge
     // E-59 · Il peso dichiarato non ci sta, col margine: non si apre nemmeno.
-    fluidSpaceLeft(io) - (file.sizeBytes ?: 0) < FluidShareInFreeMarginBytes -> FluidShareInProblem.NoSpace
+    fluidSpaceLeft(io) - (file.sizeBytes ?: 0) < policy.minFreeBytes -> FluidShareInProblem.NoSpace
     else -> null
   }
   if (problem != null) return FluidCopyAttempt(FluidCopiedFile(file, null, problem), 0L, denied = false)
@@ -312,7 +339,13 @@ private suspend fun fluidCopyOne(
   val result = try {
     val opened = io.open(file.uri)
     opened.input.use { stream ->
-      target.outputStream().use { out ->
+      // E-69 · Anche la creazione del file (e l'apertura dell'uscita) può dire «disco pieno».
+      val output = try {
+        io.create(target)
+      } catch (e: IOException) {
+        if (fluidIsNoSpace(e)) throw FluidNoSpace() else throw e
+      }
+      output.use { out ->
         val buffer = ByteArray(64 * 1024)
         while (true) {
           coroutineContext.ensureActive()
@@ -323,7 +356,7 @@ private suspend fun fluidCopyOne(
           // E-59 · A blocchi, lo spazio: sotto il margine ci si ferma prima di scrivere.
           if (written - lastSpaceCheck >= FluidShareInSpaceCheckStep) {
             lastSpaceCheck = written
-            if (fluidSpaceLeft(io) - n < FluidShareInFreeMarginBytes) throw FluidNoSpace()
+            if (fluidSpaceLeft(io) - n < policy.minFreeBytes) throw FluidNoSpace()
           }
           try {
             out.write(buffer, 0, n)
@@ -354,8 +387,9 @@ private suspend fun fluidCopyOne(
   } catch (_: SecurityException) {
     denied = true
     FluidShareInProblem.Unreadable
-  } catch (_: IOException) {
-    FluidShareInProblem.Unreadable
+  } catch (e: IOException) {
+    // E-69 · `ENOSPC` dovunque arrivi (la chiusura dell'uscita, un errore incartato) è «spazio finito», non «non si legge».
+    if (fluidIsNoSpace(e)) FluidShareInProblem.NoSpace else FluidShareInProblem.Unreadable
   } catch (_: IllegalArgumentException) {
     FluidShareInProblem.Unreadable
   } catch (c: CancellationException) {
@@ -391,7 +425,8 @@ internal fun fluidIsNoSpace(error: Throwable): Boolean {
     if (current is android.system.ErrnoException &&
       (current.errno == android.system.OsConstants.ENOSPC || current.errno == android.system.OsConstants.EDQUOT)) return true
     val message = current.message.orEmpty()
-    if ("ENOSPC" in message || "No space left" in message) return true
+    // L'ultima è la frase di Windows, dove girano le prove sulla JVM.
+    if ("ENOSPC" in message || "EDQUOT" in message || "No space left" in message || "not enough space on the disk" in message) return true
     current = current.cause
     depth++
   }
@@ -455,32 +490,32 @@ internal fun fluidSplitName(name: String): Pair<String, String> {
 
 /** F8.88 (E-54) · Il nome scritto a mano ripulito come quello delle copie: niente `/ \ : * ? " < > |`, niente punti o spazi ai bordi. */
 internal fun fluidCleanStem(stem: String): String =
-  stem.map { c -> if (c in "\\/:*?\"<>|" || c.code < 32) '_' else c }.joinToString("").trim().trim('.', ' ')
+  fluidCleanControls(stem).map { c -> if (c in "\\/:*?\"<>|") '_' else c }.joinToString("").trim().trim('.', ' ')
 
 /**
- * F8.88 (E-54) · Rinomina la copia [file] in [name] nella sua cartella e dà il file nuovo. Un cambio di sole maiuscole
- * passa da un nome di mezzo (sui dischi che non le distinguono). Se Android non sposta, copia e cancella.
+ * F8.97 (E-72) · Vero per un carattere che in un nome non si deve vedere né scrivere: i caratteri di controllo (C0, DEL, C1)
+ * e quelli che cambiano la direzione del testo (U+061C, U+200E, U+200F, U+202A…U+202E, U+2066…U+2069) o vanno a capo
+ * (U+2028, U+2029). Con uno di questi «fattura‮fdp.exe» si legge «fatturaexe.pdf». Restano i caratteri invisibili che
+ * servono alle emoji (U+200D) e alle lingue.
  */
-internal fun fluidRenameCopy(file: File, name: String): File {
-  val target = File(file.parentFile, name)
-  if (target.path == file.path) return file
-  val from = if (target.path.equals(file.path, ignoreCase = true)) {
-    File(file.parentFile, ".rinomina-" + UUID.randomUUID().toString().take(8)).also { step ->
-      if (!file.renameTo(step)) throw IOException("Non si rinomina: ${file.name}")
-    }
-  } else {
-    file
-  }
-  if (from.renameTo(target)) return target
-  from.copyTo(target, overwrite = true)
-  from.delete()
-  return target
+internal fun fluidIsHiddenNameChar(c: Char): Boolean {
+  val code = c.code
+  return code < 32 || code in 0x7F..0x9F || code == 0x061C || code == 0x200E || code == 0x200F ||
+    code in 0x202A..0x202E || code in 0x2066..0x2069 || code == 0x2028 || code == 0x2029
 }
+
+/** F8.97 (E-72) · [text] con i caratteri di [fluidIsHiddenNameChar] al posto di `_`: la ripulitura dei nomi delle copie e di quelli mostrati. */
+internal fun fluidCleanControls(text: String): String =
+  if (text.none(::fluidIsHiddenNameChar)) text else text.map { c -> if (fluidIsHiddenNameChar(c)) '_' else c }.joinToString("")
+
+/** F8.97 (E-72) · Il nome di un arrivo come si mostra (nella riga «Non arrivati», sulla tessera, a TalkBack): ripulito come le copie. */
+internal fun fluidDisplayName(name: String?): String = name?.let(::fluidCleanControls)?.takeIf { it.isNotBlank() } ?: "?"
 
 /** Il nome della copia: quello dell'altra app ripulito, o «arrivo-N» con l'estensione del tipo. */
 internal fun fluidIncomingName(file: FluidIncomingFile, index: Int): String {
   val raw = file.name?.substringAfterLast('/')?.substringAfterLast('\\')?.trim().orEmpty()
-  val clean = raw.map { c -> if (c in "\\/:*?\"<>|" || c.code < 32) '_' else c }.joinToString("").trim('.', ' ')
+  // F8.97 (E-72) · Anche i caratteri di direzione del testo e i controlli C1, non solo quelli sotto lo spazio.
+  val clean = fluidCleanControls(raw).map { c -> if (c in "\\/:*?\"<>|") '_' else c }.joinToString("").trim('.', ' ')
   // E-58 · Nei 255 byte di Android, col posto per « (2)».
   if (clean.isNotEmpty()) return fluidFitName(clean, FluidShareInNameMaxBytes - FluidShareInSuffixReserveBytes)
   val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(file.mimeType ?: "")?.let { ".$it" }.orEmpty()

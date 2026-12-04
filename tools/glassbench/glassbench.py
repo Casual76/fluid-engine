@@ -1208,8 +1208,11 @@ def cmd_selftest(args) -> int:
     # Fedelta' del ridisegno (F0.3c): le correzioni nate dal confronto con lo scatto del Tab S9 ---
     # (scenes/s1, artifacts/liquid-glass/bench/f0-3c/fedelta-ridisegno.md). Ognuna e' una regola
     # del disegno vero che il banco prima non seguiva: qui si prova la regola, non lo scatto.
-    film_dark = r.mix(r.parse_color("#4A4A4E"), r.parse_color(r.ENGINE_PALETTE["dark"]["surfaceContainerHigh"]), 0.34)
-    control = [c * 255 for c in r.mix(film_dark, r.parse_color("#2ED8A0"), 0.20)[:3]]
+    # Campione fisso della misura F0.3c, indipendente dal marchio corrente.
+    accent = r.parse_color("#2ED8A0")
+    high = r.mix(r.parse_color("#252528"), accent, 0.055)
+    film_dark = r.mix(r.parse_color("#4A4A4E"), high, 0.34)
+    control = [c * 255 for c in r.mix(film_dark, accent, 0.20)[:3]]
     test("mescola: `mix` e' il lerp di Compose in Oklab (pellicola di un tasto scuro, col suo quinto di accento)",
          max(abs(a - b) for a, b in zip(control, (68.72, 92.29, 84.53))) < 0.3,
          "({:.1f}, {:.1f}, {:.1f}); la media sRGB darebbe (58.5, 95.0, 85.9)".format(*control))

@@ -44,7 +44,7 @@ from pathlib import Path
 import numpy as np
 import skia
 
-from kotlin_sources import MaterialNumbers, Optics, all_engine_shaders, field_constants, read_material
+from kotlin_sources import MaterialNumbers, Optics, all_engine_shaders, field_constants, read_default_brand, read_material
 
 LINEAR = skia.SamplingOptions(skia.FilterMode.kLinear)
 
@@ -111,7 +111,7 @@ DEFAULT_PALETTE = {
 #
 # Fino a F0.3c qui stavano i neutri senza accento: nel tema scuro la pellicola usciva piu' grigia
 # del vero di (0,6; 1,5; 1,0) livelli sullo schermo, misurato su uno scatto del Tab S9.
-ENGINE_ACCENT = {"dark": "#2ED8A0", "light": "#1F9E6E"}
+ENGINE_ACCENT = read_default_brand()
 ENGINE_NEUTRALS = {
     "dark": {"surfaceContainerHigh": "#252528", "surfaceContainerLow": "#1D1D20", "onSurface": "#F2F2F5"},
     "light": {"surfaceContainerLowest": "#FFFFFF", "surfaceContainerLow": "#FCFCFE", "onSurface": "#121214"},

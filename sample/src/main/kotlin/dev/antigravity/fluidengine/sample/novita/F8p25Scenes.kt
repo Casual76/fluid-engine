@@ -402,7 +402,7 @@ private fun AppSettingsScene(onBack: () -> Unit) {
         FluidListGroup {
           FluidListRow(title = "Tema", subtitle = "Automatico")
           FluidListDivider()
-          FluidListRow(title = "Accento", subtitle = "Verde Fluid")
+          FluidListRow(title = "Accento", subtitle = "Indaco Pampa")
         }
       }
     }

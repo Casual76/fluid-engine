@@ -120,6 +120,14 @@ legge `currentId`** (F8.60, E-42 di Pampa Archive): chiamato in composizione, ri
 elemento. Prima leggeva il lettore di Media3, che Compose non osserva: una scheda che mostrava la posizione solo per
 l'elemento corrente restava ferma a 0:00 mentre il brano suonava.
 
+**`error` è una frase per una persona** (F8.96, richiesta E-73 di Pampa Archive, il seguito di E-65 del visore): la sceglie
+`FluidMediaErrorStrings.describe(errorCode, message)` di engine-ui dal codice di `PlaybackException` («Il file non si
+trova: …», «Non c'è il permesso…», «Il file non arriva: controlla la connessione…», …), nella lingua del telefono. Sono
+le stesse frasi di `FluidMedia3Session` (engine-viewer): stanno in engine-ui perché i due moduli vedono lui e non si
+vedono fra loro. Il messaggio di Media3 («Source error») e il codice vanno solo nel registro (tag `FluidPlayback`, una
+riga per errore). Prima `error` era il messaggio di Media3, o il nome del codice. La notifica di sistema resta come la fa
+Media3.
+
 **Prima che il lettore sia preparato** (la coda ricordata, riaperta ferma) Media3 non offre il salto nell'elemento: il
 controllo salta con l'indice (`seekTo(index, ms)`), così il tocco sull'ora di un paragrafo funziona anche lì, **anche
 quando la durata non si sa** (R3: gli elementi della coda senza `durationMillis`): il salto non si tiene dentro una durata
@@ -158,7 +166,8 @@ durate che si salta lo stesso, senza suonare né prepararsi (R3). `F8p60Playback
 Media3): dopo Stop e a coda finita il servizio esce subito dal primo piano, toglie la notifica e si ferma; in pausa resta in
 primo piano; `isCurrent` si legge come stato di Compose e avvisa chi lo legge quando la coda cambia; `stop()`, `currentId` e il tempo
 che scorre fotogramma per fotogramma. `F8p60PlaybackForTestingTest` (sample, fuori dal modulo): `forTesting` sopra un
-lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
+lettore finto, e la composizione che si ridisegna quando la coda passa a un altro elemento. `F8p96PlaybackErrorTest` (F8.96, E-73): l'errore del lettore è la frase per una persona per ogni famiglia di codici, in
+italiano e in inglese, e un codice dell'app tiene il suo messaggio. `FluidPlaybackQueueR4Test` (3, R4): la coda passa nel
 JSON una volta sola e fuori dal filo principale anche con salti e cambi di elemento, una coda nuova prende il posto della
 vecchia nell'ordine giusto, una coda salvata prima di R4 si riprende. Sul tablet: la notifica, la schermata di blocco, i salti, il timer.
 

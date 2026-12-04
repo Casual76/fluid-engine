@@ -38,6 +38,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidRadius
 import dev.antigravity.fluidengine.ui.fluid.fluidTypography
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSurfaceSide
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidSystemContrast
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidAuroraGlowOpacity
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassMultiWindow
 import dev.antigravity.fluidengine.ui.fluid.LocalGlassSystemReduceTransparency
@@ -143,37 +144,54 @@ private fun accentPresets(blue: String, orange: String, indigo: String, green: S
 )
 
 /**
- * The accent an app falls back to before it has one of its own.
+ * Pampa indigo (F8.91, A), the accent an app falls back to before it has one of its own.
  *
  * [AccentMode.BRAND] means "the app's colour" rather than "a colour from the picker", so an app
  * with an identity passes its own preset to [FluidTheme] and every surface follows. Nothing else
  * has to be re-themed: the whole palette is derived from this one pair.
  */
-val FluidDefaultBrand: AccentPreset =
-  AccentPreset("fluid", "Fluid", Color(0xFF1F9E6E), Color(0xFF2ED8A0))
+val FluidDefaultBrand: AccentPreset = AccentPreset(
+  name = "fluid",
+  label = "Pampa",
+  light = Color(0xFF504CC7),
+  dark = Color(0xFF8A89E2),
+  // A, scelto da Alessio il 3/12: Iris di Mail piu' blu, con ametista e rosa di Notes piu' profondi.
+  poles = AccentPoles(
+    secondaryLight = Color(0xFF8242D4),
+    secondaryDark = Color(0xFFB18AF0),
+    tertiaryLight = Color(0xFFBE237C),
+    tertiaryDark = Color(0xFFEF66BE),
+    secondaryBlend = 0.55f,
+    tertiaryBlend = 0.50f,
+  ),
+)
 
 fun fluidBrandAccent(isDark: Boolean, brand: AccentPreset = FluidDefaultBrand): Color =
   brand.resolve(isDark)
 
-private fun presetFor(name: String, presets: List<AccentPreset>): AccentPreset = fluidAccentPresetFor(name, presets)
+internal fun fluidAccentPresetFor(
+  name: String,
+  presets: List<AccentPreset>,
+  brand: AccentPreset = FluidDefaultBrand,
+): AccentPreset = findFluidAccentPreset(name, presets) ?: brand
 
 /**
  * Il preset che vale per [name]: quello con lo stesso nome, a meno delle maiuscole; altrimenti, se [name] è un colore
  * `#rrggbb` (l'accento dell'aspetto comune di Pampa Store, F10.8, che fra le app viaggia come colore), il preset con
- * quel colore in chiaro o in scuro, e se nessuno lo ha **il più vicino** in RGB fra i colori in chiaro; altrimenti il
- * primo. Un'app coi suoi preset riceve il suo più vicino: l'accento comune non porta colori che l'app non conosce.
+ * quel colore in chiaro o in scuro, e se nessuno lo ha **il più vicino** in RGB fra i colori in chiaro. Senza una
+ * scelta valida torna null: il tema usa il marchio e il selettore accende il pallino del marchio.
  */
-internal fun fluidAccentPresetFor(name: String, presets: List<AccentPreset>): AccentPreset {
+internal fun findFluidAccentPreset(name: String, presets: List<AccentPreset>): AccentPreset? {
   val pool = presets.ifEmpty { fluidAccentPresets }
   pool.firstOrNull { it.name.equals(name, ignoreCase = true) }?.let { return it }
-  val argb = parseAccentHex(name) ?: return pool.first()
+  val argb = parseAccentHex(name) ?: return null
   pool.firstOrNull { (it.light.toArgb() and 0xFFFFFF) == argb || (it.dark.toArgb() and 0xFFFFFF) == argb }?.let { return it }
   return pool.minBy { rgbDistance(it.light.toArgb() and 0xFFFFFF, argb) }
 }
 
 /** `#rrggbb` → i 24 bit del colore, o `null` se [text] non è un colore. */
 private fun parseAccentHex(text: String): Int? {
-  if (text.length != 7 || text[0] != '#') return null
+  if (text.length != 7 || text[0] != '#' || text[1] == '+' || text[1] == '-') return null
   return text.substring(1).toIntOrNull(16)
 }
 
@@ -283,6 +301,9 @@ fun FluidTheme(
   val motionPolicy = LocalFluidMotionPolicy.current
   val systemMotion = rememberFluidMotionPolicy()
   val systemContrast = rememberFluidSystemContrast()
+  // I tre aloni sovrapposti dell'aurora in scuro schiarivano troppo il fondo dato dalla nuova palette.
+  val pampaDark = isDark && brand === FluidDefaultBrand && dynamicScheme == null &&
+    (settings.accentMode != AccentMode.CUSTOM_PRESET || findFluidAccentPreset(settings.customAccentName, presets) == null)
   CompositionLocalProvider(
     LocalGlassHostView provides LocalView.current,
     LocalFluidHaptics provides themeHaptics,
@@ -290,6 +311,7 @@ fun FluidTheme(
     // Vedi LocalFluidSurfaceSide: un'app che mette una pellicola traslucida in `surface` non e'
     // leggibile in quel modo, e questa e' la strada per cui non deve accorgersene.
     LocalFluidSurfaceSide provides isDark,
+    LocalFluidAuroraGlowOpacity provides if (pampaDark) 0.34f else null,
     LocalFluidThemeSides provides sides,
     LocalFluidStatusBarSide provides statusBar,
     // Il contrasto del sistema (Android 14+): il vetro si fa piu' denso e il suo bordo piu' netto. Il contrasto alto
@@ -638,7 +660,7 @@ internal fun resolveFluidColorScheme(
     AccentMode.BRAND,
     AccentMode.DYNAMIC,
     -> brand
-    AccentMode.CUSTOM_PRESET -> presetFor(settings.customAccentName, presets)
+    AccentMode.CUSTOM_PRESET -> fluidAccentPresetFor(settings.customAccentName, presets, brand)
   }
   val accent = dynamic?.primary ?: preset.resolve(isDark)
   val surfaces = surfacePalette(accent = accent, isDark = isDark, amoled = amoled)

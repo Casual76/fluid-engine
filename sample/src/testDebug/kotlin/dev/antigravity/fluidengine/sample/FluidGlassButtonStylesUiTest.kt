@@ -36,6 +36,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidButtonSizing
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButton
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassButtonStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassIconButton
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPortal
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalPresentation
@@ -45,6 +46,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidButtonSizing
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModel
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassSize
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -271,9 +273,12 @@ class FluidGlassButtonStylesUiTest {
         accent = MaterialTheme.colorScheme.primary
         // L'inchiostro che il tasto trova intorno: fuori da un vetro che gira, il tasto di serie lo tiene.
         themeInk = LocalContentColor.current
-        Column {
-          FluidGlassIconButton(onClick = {}, style = FluidGlassButtonStyle.Prominent) { prominentInk = LocalContentColor.current }
-          FluidGlassIconButton(onClick = {}) { glassInk = LocalContentColor.current }
+        // Il rapporto sotto è sulla tinta piena del Classic. Liquid usa il fondale e ha prove dedicate.
+        CompositionLocalProvider(LocalFluidGlassModel provides FluidGlassModel.Classic) {
+          Column {
+            FluidGlassIconButton(onClick = {}, style = FluidGlassButtonStyle.Prominent) { prominentInk = LocalContentColor.current }
+            FluidGlassIconButton(onClick = {}) { glassInk = LocalContentColor.current }
+          }
         }
       }
     }

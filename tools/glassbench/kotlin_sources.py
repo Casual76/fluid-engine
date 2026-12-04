@@ -1,12 +1,13 @@
 """Legge dai sorgenti Kotlin dell'engine cio' che il banco deve riprodurre.
 
-Due cose, e nessuna delle due va ricopiata a mano nel banco:
+Questi valori vengono direttamente dal codice Kotlin:
 
 * le **stringhe AGSL** (`const val Nome = \"\"\"...\"\"\"`), con le interpolazioni `$Nome` e
   `${Nome}` di Kotlin risolte come le risolve il compilatore (altre stringhe o costanti numeriche
   dello stesso file);
 * i **numeri dei ruoli** (`private val FloatingOptics = GlassOptics(...)` e i `.copy(...)`) e le
-  costanti della regola della taglia in `fluid/GlassMaterial.kt`.
+  costanti della regola della taglia in `fluid/GlassMaterial.kt`;
+* il **marchio di serie** (`FluidDefaultBrand` in `theme/FluidTheme.kt`).
 
 Niente di tutto questo e' un parser di Kotlin: sono espressioni regolari su una forma di codice che
 l'engine tiene stabile. Se la forma cambia, `glassbench.py check` lo dice invece di rendere numeri
@@ -33,6 +34,19 @@ SHADER_FILES = (
 # c'e' il banco legge solo i due file qui sopra, senza lamentarsi.
 FIELD_DIR = UI_ROOT / "glass/field"
 MATERIAL_FILE = UI_ROOT / "fluid/GlassMaterial.kt"
+THEME_FILE = UI_ROOT / "theme/FluidTheme.kt"
+
+
+def read_default_brand() -> dict[str, str]:
+    """Legge i due RGB del marchio di serie, separati dai poli e dai preset salvati."""
+    source = THEME_FILE.read_text(encoding="utf-8")
+    brand = re.search(r"^val FluidDefaultBrand: AccentPreset = AccentPreset\(\n(.*?)^\)", source, re.M | re.S)
+    if brand is None:
+        raise ValueError(f"{THEME_FILE}: FluidDefaultBrand non trovato")
+    colors = dict(re.findall(r"^  (light|dark) = Color\(0xFF([0-9A-Fa-f]{6})\),$", brand[1], re.M))
+    if colors.keys() != {"light", "dark"}:
+        raise ValueError(f"{THEME_FILE}: colori chiaro/scuro di FluidDefaultBrand non trovati")
+    return {side: "#" + rgb.upper() for side, rgb in colors.items()}
 
 
 def field_shader_files() -> tuple[Path, ...]:

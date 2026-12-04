@@ -71,7 +71,14 @@ data class FluidViewerInfoRow(val label: String, val value: String,
   /** Original value copied on long press when the displayed value is localized. */
   val copyValue: String = value)
 data class FluidViewerInfoSection(val title: String, val rows: List<FluidViewerInfoRow>,
-  val content: (@Composable () -> Unit)? = null)
+  val content: (@Composable () -> Unit)? = null,
+  /**
+   * F8.96 (E-66 di Pampa Archive) · Vero per la sezione dell'app che descrive già il file (tipo, dimensione, data…),
+   * come quella di `fluidFileItemInfo` di engine-files: il pannello ci aggiunge in cima il nome, e il tipo MIME e la
+   * dimensione solo se lei non ha già una riga «Tipo» o «Dimensione», invece di mettere in fondo la sua sezione «File».
+   * Di serie falso: la sezione «File» del pannello resta a parte, come prima.
+   */
+  val describesFile: Boolean = false)
 data class FluidAudioChapter(val title: String, val startMillis: Long)
 data class FluidViewerInfoAction(val label: String, val onClick: () -> Unit)
 
@@ -198,6 +205,8 @@ internal fun defaultViewerInfo(file: FluidViewerContent, strings: FluidViewerStr
 internal object ViewerMixProfile {
   val ColumnWidth = 552.dp
   val Cover = 280.dp
+  /** F8.96 (E-67) · Il lato più piccolo della copertina audio quando la finestra è bassa (in orizzontale, testo grande). */
+  val CoverMin = 120.dp
   val CoverRadius = 22.dp
   val FileIcon = 136.dp
   val FileIconRadius = 32.dp
@@ -532,14 +541,19 @@ private fun ViewerInfoContents(info: FluidViewerInfo, backdrop: GlassBackdropSta
     info.file.mimeType?.let { add(FluidViewerInfoRow(strings.type, it)) }
     info.file.sizeBytes?.takeIf { it >= 0 }?.let { add(FluidViewerInfoRow(strings.size, fluidFormatFileSize(it, locale))) }
   }
+  // F8.96 (E-66): se l'app ha già la sezione del file, le righe del pannello vanno lì e la sua «File» non si ripete.
+  val own = info.sections.indexOfFirst { it.describesFile }
   val location = info.location
   val sections = buildList {
-    addAll(info.sections)
+    if (own < 0) addAll(info.sections)
+    else info.sections.forEachIndexed { index, section ->
+      add(if (index == own) viewerMergedFileSection(section, rows) else section)
+    }
     if (info.chapters.isNotEmpty()) add(FluidViewerInfoSection(strings.chapters,
       info.chapters.map { FluidViewerInfoRow(it.title, FluidScrubbing.clock(it.startMillis)) }))
     if (location != null) add(FluidViewerInfoSection(strings.location,
       listOf(FluidViewerInfoRow(strings.coordinates, location.coordinates)), location.map))
-    add(FluidViewerInfoSection(strings.file, rows))
+    if (own < 0) add(FluidViewerInfoSection(strings.file, rows))
     info.reading?.let(::add)
   }
   val actions = listOfNotNull(location?.openMap?.let { FluidViewerInfoAction(strings.openMap, it) }) + info.actions
@@ -597,6 +611,18 @@ private fun ViewerInfoContents(info: FluidViewerInfo, backdrop: GlassBackdropSta
       }
     }
   }
+}
+
+/**
+ * F8.96 (E-66) · La sezione del file dell'app ([section], `describesFile`) con le righe del pannello ([panel]: il nome,
+ * il tipo MIME, la dimensione): il nome in cima se non c'è già, le altre solo se l'app non ha già una riga con la stessa
+ * etichetta («Tipo» col nome del tipo vince sul MIME, la sua «Dimensione» sulla nostra). Pura.
+ */
+internal fun viewerMergedFileSection(section: FluidViewerInfoSection, panel: List<FluidViewerInfoRow>): FluidViewerInfoSection {
+  val labels = section.rows.mapTo(HashSet()) { it.label.lowercase() }
+  val name = panel.firstOrNull()?.takeIf { it.label.lowercase() !in labels }
+  val others = panel.drop(1).filter { it.label.lowercase() !in labels }
+  return section.copy(rows = listOfNotNull(name) + section.rows + others)
 }
 
 @Suppress("DEPRECATION")

@@ -27,6 +27,7 @@ scattano, e dove.
 | mandare adesso (col sì) | `diagnostics.send()` (sospesa); di serie parte da sola al massimo una volta al giorno |
 | tenere tutto sul telefono, senza servizio | `endpoint = null`: la rete non si apre mai |
 | scrivere un evento per «Segnala un problema» | `FluidLog.event("sync", "Sincronizzate 3 note")`, `.warn`, `.error` |
+| un testo intero dell'app in «Segnala un problema», chiesto solo all'invio (F8.94) | `FluidDiagnostics.addSection("soloist", title = "Soloist log", titleItalian = "Registro di Soloist") { soloist.dump() }` e `removeSection("soloist")`; non serve `install` e **non entra nei rapporti automatici**. Limiti e filtro in [feedback.md](feedback.md), «Le sezioni dell'app» |
 | togliere i dati personali da un testo | `FluidPrivacyScrubber.scrub(testo)` (dalla F8.69 sta in [`engine-foundation`](foundation.md), con lo stesso nome: anche senza questo modulo) |
 | segnare quanto dura un passaggio (solo debug e dev) | `FluidTrace.section(FluidTraceNames.Decode) { … }`, `FluidTrace.async(FluidTraceNames.OpenItem) { … }` |
 | un intervallo che comincia qui e finisce altrove | `val i = FluidTrace.begin(nome)` e `i.end()` |
@@ -165,6 +166,9 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
   si ritrova per id quando la coda è letta di nuovo). «Invia ora» continua dopo una rotazione e l'esito compare nella
   pagina nuova; se la pagina si chiude davvero l'invio si annulla, come prima. Col processo ucciso l'esito non si sa:
   la coda riletta dice cosa è rimasto.
+- **Le date non sono telefoni** (F8.94). Prima il filtro toglieva `2026-12-03 12:00` come numero di telefono (e con una
+  data subito prima di un numero ne lasciava le ultime cifre). Ora le date scritte, con o senza l'ora, restano; un numero
+  accanto a una data si toglie per intero.
 - **`FluidLog` è in memoria**: un crash lo perde, ed è voluto (niente dati personali sul disco). Si scrive cosa è
   successo, non i dati: un voto, un nome o il testo di una nota il filtro non li riconosce.
 - **Le credenziali nei testi** (R4). Il filtro copre anche i valori dei campi JSON come `"password"` e

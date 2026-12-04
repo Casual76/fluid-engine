@@ -82,6 +82,20 @@ data class FluidFeedbackLabels(
   },
   val readmePrivacy: String = "I dati personali (mail, telefoni, chiavi, indirizzi, codici) sono stati tolti sul telefono, " +
     "prima che il file partisse.",
+  /** F8.94: le sezioni di testo dell'app. Il nome della sezione lo dà l'app. */
+  val appSectionDetail: String = "Il testo si prende quando mandi, senza dati personali",
+  val appSectionPending: (Int) -> String = { max ->
+    "(Il testo si prende quando mandi: al massimo $max caratteri, senza dati personali.)"
+  },
+  val appSectionEmpty: String = "(L'app non ha dato testo.)",
+  val appSectionTimedOut: (Int) -> String = { seconds -> "(Non raccolta: l'app non ha risposto in $seconds s.)" },
+  val appSectionFailed: (String) -> String = { type -> "(Non raccolta: l'app ha dato un errore, $type.)" },
+  val appSectionCut: (length: Int, max: Int) -> String = { length, max ->
+    "«… tagliato: l'app ha dato $length caratteri, qui al massimo $max (l'inizio e la fine) …»"
+  },
+  val appSectionEndOnly: String = "(Qui c'è solo la fine: il testo intero non sta nell'indirizzo di GitHub.)",
+  val appSectionNotInIssue: String = "(Il testo non sta nell'indirizzo di GitHub.)",
+  val readmeAppSection: (name: String, title: String) -> String = { name, title -> "- $name: $title" },
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidFeedbackLabels() }, { english() })
@@ -155,6 +169,17 @@ data class FluidFeedbackLabels(
       readmeScreenshot = { name -> "- $name: the marked-up screenshot" },
       readmeLog = { name, lines -> if (lines == 1) "- $name: the app's last event" else "- $name: the app's last $lines events" },
       readmePrivacy = "Personal data (emails, phone numbers, keys, addresses, codes) was removed on the phone, before the file left.",
+      appSectionDetail = "The text is taken when you send, without personal data",
+      appSectionPending = { max -> "(The text is taken when you send: at most $max characters, without personal data.)" },
+      appSectionEmpty = "(The app gave no text.)",
+      appSectionTimedOut = { seconds -> "(Not collected: the app didn't answer in $seconds s.)" },
+      appSectionFailed = { type -> "(Not collected: the app raised an error, $type.)" },
+      appSectionCut = { length, max ->
+        "«… cut: the app gave $length characters, at most $max are here (the beginning and the end) …»"
+      },
+      appSectionEndOnly = "(Only the end is here: the whole text doesn't fit in the GitHub address.)",
+      appSectionNotInIssue = "(The text doesn't fit in the GitHub address.)",
+      readmeAppSection = { name, title -> "- $name: $title" },
     )
   }
 }

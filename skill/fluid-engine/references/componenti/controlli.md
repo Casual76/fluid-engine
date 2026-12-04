@@ -909,7 +909,7 @@ LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
   sopra un fondo acceso al buio (o scuro in chiaro), e l'etichetta prende l'inchiostro dell'altro lato (il quasi nero sul
   vetro chiaro, il quasi bianco sul vetro scuro). Fino alla R10 il volto del chip rimetteva sopra il colore del tema: al
   buio «Recenti» sul palco arancio di «Tutto in vetro» restava bianca sul vetro diventato pesca, quasi illeggibile
-  (`R10aRitocchiTest`). Il chip scelto di vetro tinto tiene il suo inchiostro adattivo.
+  (`R10aRitocchiTest`). Con F8.91b il chip scelto riceve l'inchiostro insieme alla tinta. Sul nero e sul bianco vale 4,5:1.
 - **Opaco** (senza fondale o sotto API 31): scelto = `primary` con testo `onPrimary`; non scelto = velo `onSurface` al 6%,
   testo `onSurface`; i colori passano con `FluidMotion.color(200)`.
 - **Cede il dito alla fila** (`YieldsToScroll`): in una `LazyRow` che scorre il chip si scioglie e non clicca; un tocco

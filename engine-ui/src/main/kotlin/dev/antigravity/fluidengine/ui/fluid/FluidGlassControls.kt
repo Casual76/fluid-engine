@@ -282,6 +282,7 @@ internal fun Modifier.glassControlSurfaceInked(
   forwardedAttributes: FluidGlassAttributes? = null,
   labelAnchor: FluidGlassLabelAnchor? = null,
   blurIcon: Boolean = false,
+  selectionContrast: Float = FluidProminentLabelContrast,
 ): Modifier {
   val accent = MaterialTheme.colorScheme.primary
   val scope = rememberCoroutineScope()
@@ -340,11 +341,17 @@ internal fun Modifier.glassControlSurfaceInked(
   // F6B.16: col materiale nuovo il controllo scelto è vetro tinto (la tinta di Apple, schiarita e mescolata al vetro);
   // col vetro di prima resta la pellicola d'accento qui sotto.
   val tinted = selected && rememberFluidTintedGlassActive()
-  val selectionTint = remember(tint, selected, accent, systemContrast, tinted) {
+  val selectedLook = if (tinted && ink != null) {
+    remember(accent, tint, onDark, selectionContrast) {
+      fluidTintedGlassSelection(accent, tint, onDark, selectionContrast)
+    }
+  } else null
+  ink?.selectedTintInk = if (materialSuppressed) Color.Unspecified else selectedLook?.ink ?: Color.Unspecified
+  val selectionTint = remember(tint, selected, accent, systemContrast, tinted, selectedLook) {
     if (!selected) {
       tint
     } else if (tinted) {
-      fluidTintedGlassTint(accent, tint).forContrast(systemContrast)
+      (selectedLook?.tint ?: fluidTintedGlassTint(accent, tint)).forContrast(systemContrast)
     } else {
       // Selection is carried by the accent joining the material, not by an opaque fill replacing it.
       //
@@ -980,6 +987,7 @@ internal fun FluidGlassIconButtonCore(
   val ink = rememberGlassInk()
   val ambientInk = LocalContentColor.current
   val look = rememberFluidGlassButtonLook(style)
+  if (look.glassless) ink.selectedTintInk = Color.Unspecified
   // Il `modifier` dell'app sta sul riquadro del tocco, fuori dal vetro: gli attributi del piano scritti lì (`fluidGlassId`,
   // …) sono del vetro qui dentro (F3.2).
   val planeAttributes = fluidGlassAttributesOf(modifier)
@@ -1033,6 +1041,7 @@ internal fun FluidGlassIconButtonCore(
             forwardedAttributes = planeAttributes,
             labelAnchor = null,
             blurIcon = FluidGel.BlurIcon,
+            selectionContrast = 3f,
           )
         }
           // F8.10, diagnostica: il contenuto (il glifo) davvero disegnato, dentro la dissolvenza e lo strato del vetro.
@@ -1170,6 +1179,7 @@ private fun Modifier.glassButtonSurface(
   forwardedAttributes: FluidGlassAttributes?,
   labelAnchor: FluidGlassLabelAnchor?,
   blurIcon: Boolean,
+  selectionContrast: Float = FluidProminentLabelContrast,
 ): Modifier {
   // F6B.16: il tasto in evidenza col materiale nuovo si registra come vetro tinto.
   val head = if (look.tintedAccent.isSpecified) {
@@ -1194,6 +1204,7 @@ private fun Modifier.glassButtonSurface(
       forwardedAttributes = forwardedAttributes,
       labelAnchor = labelAnchor,
       blurIcon = blurIcon,
+      selectionContrast = selectionContrast,
     )
   }
   if (look.variant == GlassLiquidVariant.Regular) return surface()
@@ -1267,17 +1278,13 @@ fun FluidGlassButton(
   sizing: FluidButtonSizing = LocalFluidButtonSizing.current,
 ) {
   val look = rememberFluidGlassButtonLook(style)
-  // F6B.16: scelto col materiale nuovo, il tasto è vetro tinto e l'etichetta prende il suo inchiostro.
-  val tintedInk = if (selected && rememberFluidTintedGlassActive()) rememberFluidTintedGlassInk() else Color.Unspecified
-  val contentColor = if (selected) {
-    if (tintedInk.isSpecified) tintedInk else MaterialTheme.colorScheme.onPrimaryContainer
-  } else {
-    MaterialTheme.colorScheme.onSurface
-  }
+  // Il vetro tinto fornisce il proprio inchiostro a GlassInkContent.
+  val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
   val press = rememberFluidPressState(FluidPressFeedback.Expand)
   // F2.3: l'etichetta segue l'inchiostro del lato del vetro (sul lato del tema e' quella di sempre). Selezionato, il
   // vetro e' una pellicola d'accento che non gira, e l'etichetta resta `onPrimaryContainer`.
   val ink = rememberGlassInk()
+  if (look.glassless) ink.selectedTintInk = Color.Unspecified
   val labelStyle = if (size == FluidGlassSize.Compact) {
     MaterialTheme.typography.bodyMedium
   } else {

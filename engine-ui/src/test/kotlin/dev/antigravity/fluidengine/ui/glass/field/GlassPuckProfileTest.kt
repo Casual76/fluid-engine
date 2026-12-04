@@ -13,6 +13,7 @@ import dev.antigravity.fluidengine.ui.fluid.sanitized
 import dev.antigravity.fluidengine.ui.glass.field.trace.GlassScene
 import dev.antigravity.fluidengine.ui.glass.field.trace.GlassSceneOutput
 import dev.antigravity.fluidengine.ui.glass.field.trace.liquidElement
+import dev.antigravity.fluidengine.ui.theme.fluidBrandAccent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -280,7 +281,7 @@ internal object PuckScenes {
    * (`GlassDefaults.floatingTint`, il grigio di `glassFilm` senza la quota di palette), come lo calcola la barra.
    */
   private fun selectedInk(dark: Boolean): String {
-    val accent = if (dark) Color(0xFF2ED8A0) else Color(0xFF1F9E6E)
+    val accent = fluidBrandAccent(dark)
     val film = if (dark) Color(0xFF4A4A4E).copy(alpha = 0.48f) else Color(0xFFFAFAFA).copy(alpha = 0.52f)
     val ink = legibleInk(accent, film, dark)
     fun c(v: Float) = (v * 255f + 0.5f).toInt().coerceIn(0, 255)

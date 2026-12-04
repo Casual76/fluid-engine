@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -31,6 +32,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidAudioSpeed
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaDurationLoader
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaSession
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.first
@@ -112,6 +114,7 @@ class FluidPlaybackController internal constructor(
     private set
 
   private var attached = false
+  private var logged: PlaybackException? = null
 
   private val listener = object : Player.Listener {
     override fun onEvents(player: Player, events: Player.Events) = refresh()
@@ -275,7 +278,14 @@ class FluidPlaybackController internal constructor(
       player.isCommandAvailable(Player.COMMAND_SEEK_TO_MEDIA_ITEM))
     canChangePlaybackSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
     playbackSpeed = player.playbackParameters.speed
-    error = player.playerError?.let { it.message ?: it.errorCodeName }
+    // F8.96 (E-73 di Pampa Archive, il seguito di E-65): sullo schermo la frase per una persona, nella lingua del telefono,
+    // la stessa del visore (FluidMediaErrorStrings di engine-ui); il messaggio di Media3 e il codice solo nel registro.
+    val failure = player.playerError
+    if (failure != null && failure !== logged) {
+      logged = failure
+      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}): ${failure.message}", failure)
+    }
+    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
   }
 
   /** La posizione a ogni fotogramma mentre suona; ferma quando non suona. Non torna: si annulla. */
@@ -291,6 +301,8 @@ class FluidPlaybackController internal constructor(
   }
 
   companion object {
+    private const val LogTag = "FluidPlayback"
+
     /** Sotto quanto dalla fine un elemento conta come finito, per [play]. */
     private const val EndSlackMillis = 500L
 

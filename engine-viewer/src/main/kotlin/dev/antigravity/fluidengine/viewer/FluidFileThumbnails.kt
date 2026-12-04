@@ -26,8 +26,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.unit.IntSize
+import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryCategory
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidPageRead
+import dev.antigravity.fluidengine.ui.theme.fluidColorScheme
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -86,7 +88,7 @@ data class FluidThumbnailLook(
   val dark: Boolean,
 ) : AbstractCoroutineContextElement(FluidThumbnailLook) {
   companion object Key : CoroutineContext.Key<FluidThumbnailLook> {
-    /** Il chiaro di serie: systemBlue e systemIndigo di Apple sul grigio di sistema. */
+    /** Il chiaro di serie, dalla palette dell'engine. */
     val Light: FluidThumbnailLook get() = DefaultLight
 
     /** Lo scuro di serie. */
@@ -97,8 +99,13 @@ data class FluidThumbnailLook(
   }
 }
 
-private val DefaultLight = FluidThumbnailLook(Color(0xFF007AFF), Color(0xFF5856D6), Color(0xFFF2F2F7), dark = false)
-private val DefaultDark = FluidThumbnailLook(Color(0xFF0A84FF), Color(0xFF5E5CE6), Color(0xFF1C1C1E), dark = true)
+private val DefaultLight = defaultThumbnailLook(dark = false)
+private val DefaultDark = defaultThumbnailLook(dark = true)
+
+private fun defaultThumbnailLook(dark: Boolean): FluidThumbnailLook {
+  val scheme = fluidColorScheme(EngineSettings(), isDark = dark)
+  return FluidThumbnailLook(scheme.primary, scheme.tertiary, scheme.surface, dark)
+}
 
 /** I colori del tema Material corrente per le miniature: l'accento, il terziario, la superficie e il tema. */
 @Composable

@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.viewer
 import androidx.compose.runtime.collectAsState
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -152,6 +153,47 @@ suspend fun FluidViewerFile.open(
   openWith: (() -> Unit)? = null,
   share: (() -> Unit)? = null,
   media: ((FluidViewerType) -> FluidViewerContent?)? = null,
+): FluidViewerDocument = openDocument(context, options, openWith, share, media).withFileDuration(context, this)
+
+/**
+ * F8.96 (E-67 di Pampa Archive) · Un audio aperto col player dell'app ([FluidViewerContent.Media] senza superficie video)
+ * riceve la durata letta dal file ([FluidViewerContent.Media.fileDuration]), se non ne ha già una: la scheda la mostra
+ * prima di Play anche quando la sessione dell'app non la sa. Si legge solo quando la scheda la chiede.
+ */
+internal fun FluidViewerDocument.withFileDuration(context: Context, file: FluidViewerFile): FluidViewerDocument {
+  val media = content as? FluidViewerContent.Media ?: return this
+  if (media.videoSurface == null && media.fileDuration == null) {
+    val app = context.applicationContext ?: context
+    media.fileDuration = { fluidMediaDurationMillis(app, file.uri) }
+  }
+  return this
+}
+
+/** F8.96 (E-67) · La durata in millisecondi dai metadati del file (`MediaMetadataRetriever`), senza un player. */
+internal suspend fun fluidMediaDurationMillis(context: Context, uri: Uri): Long? = withContext(Dispatchers.IO) {
+  val retriever = MediaMetadataRetriever()
+  try {
+    retriever.setDataSource(context, uri)
+    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.trim()?.toLongOrNull()?.takeIf { it > 0L }
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    // Un provider che non dà un descrittore, un formato che la piattaforma non legge: la durata resta da sapere.
+    null
+  } finally {
+    try {
+      retriever.release()
+    } catch (_: Exception) {
+    }
+  }
+}
+
+private suspend fun FluidViewerFile.openDocument(
+  context: Context,
+  options: FluidViewerOptions,
+  openWith: (() -> Unit)?,
+  share: (() -> Unit)?,
+  media: ((FluidViewerType) -> FluidViewerContent?)?,
 ): FluidViewerDocument {
   val app = context.applicationContext
   // F8.89 (E-61): con FluidViewerOptions.copyBeforeOpen prima la copia privata (qui senza pagina: la mostra il visore).
@@ -431,6 +473,7 @@ class FluidViewerFiles internal constructor(
       val pending = created.pending
       val document = if (pending is PendingCopy) {
         fluidOpenAfterCopy(context, file, pending.copy, options, fileOpenWith, fileShare, fileMedia, documentOwnsCopy = false)
+          .withFileDuration(context, file)
       } else file.open(context, options, openWith = fileOpenWith, share = fileShare, media = fileMedia)
       if (entries[index] !== created || files.getOrNull(index) != file || !shown) {
         document.close()

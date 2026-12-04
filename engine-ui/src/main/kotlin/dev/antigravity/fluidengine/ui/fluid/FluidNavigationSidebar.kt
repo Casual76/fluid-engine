@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -315,7 +316,7 @@ internal fun AdaptiveSectionsSidebar(
         }
         .then(if (overlay) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier),
     )
-    val shape = ContinuousCornerShape(FluidRadius.Group)
+    val shape = FluidNavigationSidebarGlassShape
     val ink = rememberGlassInk(large = true)
     val title = sidebar.title ?: labels.sidebar
     // Aperta a mano, il fuoco entra nella barra (un bersaglio invisibile, come nel pannello ☰ e nei modali): il primo Tab
@@ -380,6 +381,12 @@ internal fun AdaptiveSectionsSidebar(
     }
   }
 }
+
+/**
+ * La forma del vetro della barra laterale. F8.93 (M-104): la stessa forma taglia la barra dell'host quando la barra laterale
+ * è aperta a mano sopra la pagina (`fluidPageBarBesideNavigation`).
+ */
+internal val FluidNavigationSidebarGlassShape: Shape = ContinuousCornerShape(FluidRadius.Group)
 
 /** I tag di test della barra laterale. */
 internal object FluidNavigationSidebarTags {

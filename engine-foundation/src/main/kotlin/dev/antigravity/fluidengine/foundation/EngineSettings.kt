@@ -36,7 +36,7 @@ enum class AccentMode {
 data class EngineSettings(
   val themeMode: ThemeMode = ThemeMode.SYSTEM,
   val accentMode: AccentMode = AccentMode.BRAND,
-  /** The preset name for [AccentMode.CUSTOM_PRESET]; unknown names fall back to the first preset. */
+  /** The preset name for [AccentMode.CUSTOM_PRESET]; unknown names fall back to the app brand. */
   val customAccentName: String = "fluid",
   val dynamicColorEnabled: Boolean = true,
   /**

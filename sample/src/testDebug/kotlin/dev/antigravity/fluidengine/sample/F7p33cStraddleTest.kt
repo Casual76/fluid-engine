@@ -75,8 +75,8 @@ import org.robolectric.annotation.GraphicsMode
  * - In tema scuro tutta la riga resta scura: sopra il bianco l'azione rapida è una pillola scura con la scritta chiara
  *   (il soffitto del velo dei grandi). In tema chiaro, specularmente, resta chiara, e sopra il nero il vetro chiaro ha il
  *   suo pavimento. Ogni comando a 4,5:1 (le scritte) o 3:1 (il tasto) contro il fondo vero, nei pixel. Il tasto di Testo
- *   attivo è acceso: ha il suo riempimento (il verde dell'accento) e il simbolo scuro nei due temi, e di lui conta solo il
- *   contrasto. In F7.33b decideva l'azione rapida, la più grande: in tema chiaro «Testo» stava a 3,8:1 e il tasto a 3,0:1
+ *   attivo ha una tinta propria. Il simbolo segue il contrasto su quella tinta, anche quando il tasto è sul fondo opposto
+ *   al lato della riga. In F7.33b decideva l'azione rapida, la più grande: in tema chiaro «Testo» stava a 3,8:1 e il tasto a 3,0:1
  *   sul tavolo, e in tema scuro la riga girava al chiaro.
  * - Un confine che passa piano sotto un gruppo fa girare il gruppo **una volta sola**: mentre il gruppo sta a cavallo vince
  *   il tema, e gira quando tutti i grappoli sono passati dall'altra parte (le stesse soglie e gli stessi tempi del filtro:
@@ -183,17 +183,19 @@ class F7p33cStraddleTest {
   }
 
   /** La riga sopra la carta e il tavolo nel tema [dark]: il lato e il contrasto di ogni comando. */
-  private fun mixedRow(dark: Boolean): Map<String, Pair<Boolean, Float>> {
+  private fun mixedRow(dark: Boolean, toggleOnWhite: Boolean = false): Map<String, Pair<Boolean, Float>> {
     val state = letter()
     val width = compose.activity.resources.displayMetrics.widthPixels.toFloat()
-    FluidGlassProbeDiagnostics.readerInWindowForTesting = { r -> if (r.center.x < width * split) Color.White else Color.Black }
+    val left = if (toggleOnWhite) Color.Black else Color.White
+    val right = if (toggleOnWhite) Color.White else Color.Black
+    FluidGlassProbeDiagnostics.readerInWindowForTesting = { r -> if (r.center.x < width * split) left else right }
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColorEnabled = false) }) {
         val backdrop = rememberGlassBackdrop()
         Box(Modifier.fillMaxSize()) {
           Box(Modifier.fillMaxSize().glassBackdropSource(backdrop).drawBehind {
-            drawRect(Color.White, size = Size(size.width * split, size.height))
-            drawRect(Color.Black, topLeft = Offset(size.width * split, 0f), size = Size(size.width * (1 - split), size.height))
+            drawRect(left, size = Size(size.width * split, size.height))
+            drawRect(right, topLeft = Offset(size.width * split, 0f), size = Size(size.width * (1 - split), size.height))
           })
           CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
             FluidLiveTextControls(state, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp))
@@ -202,7 +204,7 @@ class F7p33cStraddleTest {
       }
     }
     advance(2_500)
-    val name = "riga-mista-${if (dark) "scuro" else "chiaro"}"
+    val name = "riga-mista-${if (dark) "scuro" else "chiaro"}${if (toggleOnWhite) "-tasto-su-bianco" else ""}"
     val shot = capture(name)
     val sides = linkedMapOf<String, Pair<Boolean, Float>>()
     for (tag in listOf(FluidLiveTextTags.QuickAction, FluidLiveTextTags.ShowText, FluidLiveTextTags.CopyAll, FluidLiveTextTags.Button)) {
@@ -213,8 +215,9 @@ class F7p33cStraddleTest {
     File(out, "$name.txt").writeText(sides.entries.joinToString("\n") { (k, v) -> "$k chiaro=${v.first} ${"%.2f".format(v.second)}:1" })
     val quick = compose.onAllNodesWithTag(FluidLiveTextTags.QuickAction, useUnmergedTree = true).fetchSemanticsNodes().first()
     val toggle = compose.onAllNodesWithTag(FluidLiveTextTags.Button, useUnmergedTree = true).fetchSemanticsNodes().first()
-    assertTrue("l'azione rapida sta sulla carta", quick.boundsInWindow.center.x < width * split)
-    assertTrue("il tasto sta sul tavolo", toggle.boundsInWindow.center.x > width * split)
+    assertTrue("l'azione rapida sta sul primo fondo", quick.boundsInWindow.center.x < width * split)
+    assertTrue("il tasto sta sul secondo fondo", toggle.boundsInWindow.center.x > width * split)
+    println("$name: $sides; bounds tasto = ${toggle.boundsInWindow}")
     return sides
   }
 
@@ -239,6 +242,16 @@ class F7p33cStraddleTest {
     val sides = mixedRow(dark = false)
     assertTrue("tutta la riga col vetro chiaro e l'inchiostro scuro: $sides", glassSides(sides).none { it })
     assertReadable(sides)
+  }
+
+  @Test fun ilTastoSceltoSuBiancoRestaLeggibileInTemaChiaro() {
+    val sides = mixedRow(dark = false, toggleOnWhite = true)
+    assertTrue("il tasto si legge sul bianco: $sides", sides.getValue(FluidLiveTextTags.Button).second >= 3f)
+  }
+
+  @Test fun ilTastoSceltoSuBiancoRestaLeggibileInTemaScuro() {
+    val sides = mixedRow(dark = true, toggleOnWhite = true)
+    assertTrue("il tasto si legge sul bianco: $sides", sides.getValue(FluidLiveTextTags.Button).second >= 3f)
   }
 
   /** Dove sta il confine (pixel della finestra) mentre la prova lo muove. Campo semplice: lo legge [Mark]. */

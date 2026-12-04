@@ -427,7 +427,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `val contentScale: ContentScale get()` — [ContentScale.Crop] per una figura, [ContentScale.Fit] per un foglio o un simbolo.
 - `data class FluidThumbnailLook(val accent: Color, val accentSecondary: Color, val surface: Color, val dark: Boolean) : AbstractCoroutineContextElement(FluidThumbnailLook)` — I colori dell'app per le miniature che ne hanno (la tinta leggera dell'archivio, dei simboli): l'accento, il secondo accento, la superficie e il tema. La carta dei documenti resta bianca in tutti e due i temi.
   - `companion object Key : CoroutineContext.Key<FluidThumbnailLook>`
-    - `val Light: FluidThumbnailLook get()` — Il chiaro di serie: systemBlue e systemIndigo di Apple sul grigio di sistema.
+    - `val Light: FluidThumbnailLook get()` — Il chiaro di serie, dalla palette dell'engine.
     - `val Dark: FluidThumbnailLook get()` — Lo scuro di serie.
     - `suspend fun current(): FluidThumbnailLook` — I colori del contesto, o [Light].
 - `@Composable fun rememberFluidThumbnailLook(): FluidThumbnailLook` — I colori del tema Material corrente per le miniature: l'accento, il terziario, la superficie e il tema.

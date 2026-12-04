@@ -148,8 +148,9 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
             } else for (name in tokens(value)) {
               val path = localResource(name)
               if (libraries.add(path)) {
-                val data = read(path) ?: sceneUnsupported(sceneErrors.missingMaterial(path))
-                mesh.materials.putAll(loadMtl(data, path))
+                // F8.96 (E-68 di Pampa Archive): un MTL che non si legge (un `content://` non sa dare il file accanto)
+                // non ferma il modello: le sue parti prendono il materiale grigio di serie, come in Quick Look.
+                read(path)?.let { data -> mesh.materials.putAll(loadMtl(data, path)) }
               }
             }
           }
@@ -169,13 +170,20 @@ internal suspend fun convertObj(input: ByteArray, read: suspend (String) -> Byte
     }
   }
   val textures = LinkedHashMap<String, ByteArray>()
+  val missing = HashSet<String>()
   for (key in mesh.groups.keys) {
-    val texture = mesh.materials[key]?.texture ?: continue
-    if (texture !in textures) {
-      val bytes = read(texture) ?: sceneUnsupported(sceneErrors.missingTexture(texture))
-      imageMime(bytes)
-      textures[texture] = bytes
+    val material = mesh.materials[key] ?: continue
+    val texture = material.texture ?: continue
+    if (texture in textures) continue
+    // F8.96 (E-68): come per l'MTL, una texture che non si legge lascia il colore del materiale.
+    val bytes = if (texture in missing) null else read(texture)
+    if (bytes == null) {
+      missing += texture
+      mesh.materials[key] = material.copy(texture = null)
+      continue
     }
+    imageMime(bytes)
+    textures[texture] = bytes
   }
   return makeGlb(mesh, textures)
 }

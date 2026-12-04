@@ -209,6 +209,8 @@ data class FluidFileBrowserStrings(
   val noOtherAppToShare: String = "Nessun'altra app riceve questi file",
   val scrubber: String = "Scorri la cartella",
   val infoFile: String = "File",
+  /** F8.96 (E-66) · Il titolo della sezione di una cartella nel pannello «Informazioni» (per un file è [infoFile]). */
+  val infoFolder: String = "Cartella",
   val infoKind: String = "Tipo",
   val infoSize: String = "Dimensione",
   val infoModified: String = "Modificato",
@@ -284,6 +286,7 @@ data class FluidFileBrowserStrings(
       noOtherAppToShare = "No other app can receive these files",
       scrubber = "Scroll the folder",
       infoFile = "File",
+      infoFolder = "Folder",
       infoKind = "Kind",
       infoSize = "Size",
       infoModified = "Modified",
@@ -1333,12 +1336,14 @@ fun fluidFileItemInfo(
   val kind = if (item.isFolder) strings.folder else strings.kindName(item.kind)
   val size = if (item.isFolder) item.childCount?.let(strings.items) else item.sizeBytes?.let { fluidFormatFileSize(it, locale) }
   val date = item.modifiedAtMillis?.let { FluidFormat.date(Instant.ofEpochMilli(it), locale = locale) }
-  val file = FluidViewerInfoSection(strings.infoFile, listOfNotNull(
+  // F8.96 (E-66): la sezione del file per il pannello (describesFile), che ci aggiunge il nome e non ripete tipo e
+  // dimensione in una seconda «File»; per una cartella si chiama «Cartella».
+  val file = FluidViewerInfoSection(if (item.isFolder) strings.infoFolder else strings.infoFile, listOfNotNull(
     FluidViewerInfoRow(strings.infoKind, kind),
     size?.let { FluidViewerInfoRow(strings.infoSize, it, if (item.isFolder) it else item.sizeBytes.toString()) },
     date?.let { FluidViewerInfoRow(strings.infoModified, it) },
     where?.let { FluidViewerInfoRow(strings.infoWhere, it) },
-  ))
+  ), describesFile = true)
   val details = document?.details.orEmpty().groupBy { it.section ?: strings.infoDetails }.map { (title, rows) ->
     FluidViewerInfoSection(title, rows.map { FluidViewerInfoRow(it.label, it.value) })
   }

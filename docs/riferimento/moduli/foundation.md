@@ -301,7 +301,7 @@ enum class AccentMode { BRAND, DYNAMIC, CUSTOM_PRESET }
   di superfici per restare leggibile), non come viene scelta. `amoledEnabled` e' lo stesso risultato per un'app che lo offre come
   interruttore sotto «Scuro» invece che come quarto radio: le due strade producono la stessa palette. Il nero vale **solo in un tema scuro**.
 - `AccentMode.DYNAMIC` e' il colore dello sfondo da Android 12; **sotto ricade su `BRAND`**. Serve `dynamicColorEnabled = true` *e* `DYNAMIC`.
-- `customAccentName` vale solo con `CUSTOM_PRESET`; un nome sconosciuto ricade sul primo preset.
+- `customAccentName` vale solo con `CUSTOM_PRESET`; un nome sconosciuto ricade sul marchio dell'app.
 - `hapticsEnabled` (dalla 1.19.0), di serie **acceso**: le app vibravano sulle pressioni lunghe prima che questo interruttore esistesse, e
   un'impostazione che compare non deve cambiare cio' che il telefono faceva gia'.
 - `hapticsStrength` (F8.66, K-04), di serie **1**: la forza dell'aptica accanto all'interruttore, da `EngineHapticsStrength.Min` (0,5) a
@@ -604,6 +604,7 @@ La parte visibile e' in [../componenti/prima-volta.md](../componenti/prima-volta
 - `.../FluidConditions.kt` — le condizioni, i lavori, la regola, i motivi e le loro parole, il posto solo (F8.20).
 - `.../diagnostics/FluidPrivacyScrubber.kt` — il filtro dei dati personali (F8.69, K-07.11): sta qui ma nel pacchetto
   `dev.antigravity.fluidengine.diagnostics`, col nome di sempre; vedi «Il filtro dei dati personali» sotto.
+- `.../diagnostics/FluidReportSections.kt` — le sezioni di testo diagnostico dell'app per «Segnala un problema» (F8.94).
 - `.../transfer/FluidTransfer.kt` — il modello dei trasferimenti (F8.20).
 - `.../FluidRecurrence.kt`, `.../FluidRecurrenceText.kt`, `.../FluidDates.kt` — la ricorrenza, la sua frase, gli intervalli di giorni (F8.8).
 - `templates/engine-manifest.json`, `manifest.json` (radice) — il modello e il manifest vero di Fluid Glass.
@@ -662,7 +663,13 @@ decine di megabyte (R2), da poter dare o da tagliare prima.
 `FluidPrivacyScrubber.scrub(testo)` toglie da un testo quello che non deve uscire dal telefono (mail, telefoni, IBAN, carte col
 controllo di Luhn, codici fiscali, indirizzi IP, chiavi e token, identificativi, percorsi e file) e mette al posto di ogni dato un
 segno fra «»: «[email]», «[telefono]», «[chiave]». Non può trovare un nome o il testo di una nota: quelli non si scrivono nel
-registro.
+registro. Dalla F8.94 le **date** scritte, con o senza l'ora (`2026-12-03 12:00:01.123`, `3/12/2026, 18:05`), restano:
+prima sparivano come numeri di telefono.
+
+**Le sezioni dell'app per «Segnala un problema» (F8.94).** Accanto al filtro, nello stesso pacchetto, sta
+`FluidReportSections`: `add(chiave, title, titleItalian) { testo }` registra un testo diagnostico dell'app, chiesto solo
+all'invio, con un tempo e una misura massimi e passato dal filtro. Sta qui perché «Segnala un problema» lo usa anche senza
+`engine-diagnostics`; si usa come in [feedback.md](feedback.md), «Le sezioni dell'app».
 
 **Perché sta in `engine-foundation` (F8.69, K-07.11).** Prima stava in `engine-diagnostics`, che può mandare dati in rete; ma
 «Segnala un problema» (`engine-feedback`) ne ha bisogno **sempre**, per la frase che l'utente scrive, anche in un'app che non

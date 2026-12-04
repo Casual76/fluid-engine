@@ -39,6 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -547,7 +551,22 @@ internal class FluidPageBarNavigation {
 
   /** F8.87b · Richiude la barra laterale aperta a mano: un tocco sul velo sopra la barra dell'host. */
   var dismiss: () -> Unit = {}
+
+  /**
+   * F8.93 (M-104 di Pampa Mail) · Il vetro della barra laterale aperta a mano, o null se non è aperta a mano. La barra
+   * dell'host si taglia **con la forma di questo vetro** e non più con una striscia alta quanto lei fino a [cover]: sopra il
+   * vetro (la barra di stato e il margine) e nel margine alla sua destra la barra c'è, con la sua fascia, come sul resto
+   * della pagina. Letto in disegno, a ogni fotogramma della corsa.
+   */
+  var glass: () -> FluidPageBarGlass? by mutableStateOf({ null })
 }
+
+/**
+ * F8.93 (M-104) · Dove sta il vetro della barra laterale aperta a mano, in px nelle coordinate della navigazione: [start] e
+ * [end] dal bordo d'inizio, [top] dall'alto (la barra di stato più il margine). Il fondo è sempre molto sotto la barra
+ * dell'host, e non serve. [shape] è la forma del vetro.
+ */
+internal data class FluidPageBarGlass(val start: Float, val top: Float, val end: Float, val shape: Shape)
 
 /** F8.87b · La navigazione della pagina in cima della barra dell'host: quella che può essere aperta a mano. */
 private fun FluidPageBarRegistry.upperNavigation(pages: () -> Pair<Any?, Any?>): FluidPageBarNavigation? =
@@ -623,7 +642,13 @@ internal fun Modifier.fluidPageBarBesideNavigation(
       val column = fluidPageBarNavigationPx(state, registry, upper, lower) { it.column() }.roundToInt()
       val cut = fluidPageBarNavigationPx(state, registry, upper, lower) { it.cover() } - column
       clip = cut > .5f
-      shape = if (clip) FluidPageBarCut(cut) else RectangleShape
+      // F8.93 (M-104): a pagina ferma, con la barra laterale aperta a mano, il taglio è la forma del suo vetro.
+      val glass = if (clip && !state.isMoving) upper?.let { registry[it]?.navigation }?.glass?.invoke() else null
+      shape = when {
+        !clip -> RectangleShape
+        glass != null -> FluidPageBarGlassCut(glass, column.toFloat())
+        else -> FluidPageBarCut(cut)
+      }
       // F8.87b: il velo sta solo sui pixel della barra (SrcAtop), quindi la barra si compone a parte finché c'è.
       val veiled = (upper?.let { registry[it]?.navigation }?.veil?.invoke()?.alpha ?: 0f) > 0f
       compositingStrategy = if (veiled) CompositingStrategy.Offscreen else CompositingStrategy.Auto
@@ -716,4 +741,31 @@ private class FluidPageBarCut(private val startPx: Float) : Shape {
   override fun equals(other: Any?): Boolean = other is FluidPageBarCut && other.startPx == startPx
 
   override fun hashCode(): Int = startPx.hashCode()
+}
+
+/**
+ * F8.93 (M-104 di Pampa Mail) · La barra dell'host **meno il vetro** della barra laterale aperta a mano ([glass], nelle
+ * coordinate della navigazione; la barra comincia [column] px dopo il suo bordo d'inizio). Prima il taglio era una striscia
+ * alta quanto la barra fino al bordo destro della colonna più il margine ([FluidPageBarCut]): sopra il vetro, che comincia
+ * sotto la barra di stato e il margine, e nei 12 dp alla sua destra la barra mancava, e una riga della lista si vedeva
+ * nitida, senza fascia. Il taglio è anche quello dei tocchi: un tocco sul vetro va alla barra laterale, fuori al velo.
+ */
+private class FluidPageBarGlassCut(private val glass: FluidPageBarGlass, private val column: Float) : Shape {
+  override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+    val reach = size.width + size.height
+    val width = (glass.end - glass.start).coerceAtLeast(0f)
+    // Il fondo del vetro è molto sotto la barra: i suoi angoli bassi restano fuori da tutto quello che la barra disegna.
+    val height = size.height + reach * 2
+    val left = if (layoutDirection == LayoutDirection.Ltr) glass.start - column else size.width + column - glass.end
+    val pane = Path().apply {
+      addOutline(glass.shape.createOutline(Size(width, height), layoutDirection, density))
+      translate(Offset(left, glass.top))
+    }
+    val bar = Path().apply { addRect(Rect(-reach, -reach, size.width + reach, size.height + reach)) }
+    return Outline.Generic(Path.combine(PathOperation.Difference, bar, pane))
+  }
+
+  override fun equals(other: Any?): Boolean = other is FluidPageBarGlassCut && other.glass == glass && other.column == column
+
+  override fun hashCode(): Int = 31 * glass.hashCode() + column.hashCode()
 }

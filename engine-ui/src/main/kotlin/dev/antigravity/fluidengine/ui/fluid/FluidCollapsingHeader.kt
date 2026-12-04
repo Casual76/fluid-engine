@@ -83,6 +83,10 @@ class FluidTitleCollapse internal constructor(
  * ones the caller's own list actually uses — the resting anchor is *computed* from them rather than
  * measured, deliberately, because measuring it would read a position that already includes the
  * elastic edge's transform and the title would then travel at twice the speed of its own content.
+ *
+ * Dalla F8.93 [horizontalPadding] può cambiare a ogni fotogramma (un margine che segue la larghezza, come
+ * [fluidScreenPadding]): si aggiorna al suo posto e le ancore misurate restano, così il titolo non sparisce mentre la
+ * pagina cambia larghezza.
  */
 @Composable
 fun rememberFluidTitleCollapse(
@@ -115,9 +119,14 @@ fun rememberFluidTitleCollapse(
   val density = LocalDensity.current
   val titleLeftPx = with(density) { horizontalPadding.toPx() }
   val titleTopPx = with(density) { (topBarHeight + FluidScreenDefaults.TitleTopSpacing).toPx() }
-  val morph = remember(title, density.fontScale, titleLeftPx, titleTopPx) {
+  val morph = remember(title, density.fontScale, titleTopPx) {
     FluidTitleMorphState(expandedLeftInScreen = titleLeftPx, expandedTopInScreen = titleTopPx)
   }
+  // F8.93: come in FluidScreen, il margine dell'app si aggiorna senza rifare lo stato delle ancore. Un margine che cambia con
+  // la larghezza (una colonna di lettura centrata, la lista accanto alla barra laterale del tablet che si ripiega) lo rifaceva
+  // a ogni fotogramma, e il titolo spariva: la copia della barra con le ancore nuove non misurate, quella della lista ancora
+  // con le vecchie.
+  morph.expandedLeftInScreen = titleLeftPx
   // Dentro un host di pagine (3.0) le ancore si misurano solo a pagina ferma e davanti: la barra
   // sta nell'host e la pagina si muove sotto. Vedi FluidTitleMorphState.frozen.
   morph.FollowPageHost()

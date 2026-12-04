@@ -12,6 +12,62 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppThemeColorSchemeTest {
+  @Test
+  fun pampaDefaultAndFallbackUseIndigoWithReadableAmethystAndPink() {
+    val missing = EngineSettings(accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "missing")
+    for (dark in listOf(false, true)) {
+      val scheme = fluidColorScheme(EngineSettings(), isDark = dark)
+      val fallback = fluidColorScheme(missing, isDark = dark)
+      val indigo = if (dark) Color(0xFF8A89E2) else Color(0xFF504CC7)
+      val amethyst = if (dark) Color(0xFFB18AF0) else Color(0xFF8242D4)
+      val pink = if (dark) Color(0xFFEF66BE) else Color(0xFFBE237C)
+      assertEquals(indigo, scheme.primary)
+      assertEquals(androidx.compose.ui.graphics.lerp(indigo, amethyst, 0.55f), scheme.secondary)
+      assertEquals(androidx.compose.ui.graphics.lerp(indigo, pink, 0.50f), scheme.tertiary)
+      assertEquals(scheme.primary, fallback.primary)
+      assertEquals(scheme.secondary, fallback.secondary)
+      assertEquals(scheme.tertiary, fallback.tertiary)
+      assertTrue(channelDistance(scheme.primary, scheme.secondary) >= 0.12f)
+      assertTrue(channelDistance(scheme.secondary, scheme.tertiary) >= 0.20f)
+      val ratios = listOf(
+        contrastRatio(scheme.onPrimary, scheme.primary),
+        contrastRatio(scheme.primary, scheme.background),
+        contrastRatio(scheme.primary, scheme.surface),
+        contrastRatio(scheme.onSecondary, scheme.secondary),
+        contrastRatio(scheme.secondary, scheme.background),
+        contrastRatio(scheme.secondary, scheme.surface),
+        contrastRatio(scheme.onTertiary, scheme.tertiary),
+        contrastRatio(scheme.tertiary, scheme.background),
+        contrastRatio(scheme.tertiary, scheme.surface),
+        contrastRatio(scheme.onPrimaryContainer, scheme.primaryContainer),
+        contrastRatio(scheme.onSecondaryContainer, scheme.secondaryContainer),
+        contrastRatio(scheme.onTertiaryContainer, scheme.tertiaryContainer),
+      )
+      assertTrue("Dark=$dark: $ratios", ratios.all { it >= 4.5f })
+      println("F8.91 dark=$dark contrast=$ratios")
+    }
+  }
+
+  @Test
+  fun savedPresetsAndSharedHexKeepTheirColorsAndAnAppKeepsItsBrand() {
+    val saved = EngineSettings(accentMode = AccentMode.CUSTOM_PRESET)
+    val own = AccentPreset("own", "Own", Color(0xFF8E44AD), Color(0xFFA569BD))
+    val colors = listOf(
+      Triple("fluid", Color(0xFF007AFF), Color(0xFF0A84FF)),
+      Triple("jade", Color(0xFF34C759), Color(0xFF30D158)),
+      Triple("ocean", Color(0xFF5856D6), Color(0xFF7D7AFF)),
+      Triple("#ff9f0a", Color(0xFFFF9500), Color(0xFFFF9F0A)),
+      Triple("#00ff00", Color(0xFF34C759), Color(0xFF30D158)),
+    )
+    for ((name, light, dark) in colors) {
+      val settings = saved.copy(customAccentName = name)
+      assertEquals(name, light, fluidColorScheme(settings, isDark = false, brand = own).primary)
+      assertEquals(name, dark, fluidColorScheme(settings, isDark = true, brand = own).primary)
+    }
+    assertEquals(own.light, fluidColorScheme(EngineSettings(), isDark = false, brand = own).primary)
+    assertEquals(own.dark, fluidColorScheme(saved.copy(customAccentName = "missing"), isDark = true, brand = own).primary)
+  }
+
 
   @Test
   fun dynamicMode_preservesEverySystemAccentPair() {

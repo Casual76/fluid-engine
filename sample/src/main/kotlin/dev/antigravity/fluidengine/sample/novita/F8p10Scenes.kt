@@ -750,7 +750,8 @@ internal object ArrivalsStore {
     content.text?.let { File(dir, "$stamp${if (content.selection) " selezione" else ""}.txt").writeText(it) }
     content.link?.let { File(dir, "$stamp.url").writeText(listOfNotNull(content.subject, it).joinToString("\n")) }
     content.files.forEach { file ->
-      val target = File(dir, file.name)
+      // F8.97 (E-71): il nome finale (quello scritto nel foglio per un file solo), non quello della copia.
+      val target = File(dir, content.nameOf(file))
       if (!file.renameTo(target)) {
         file.copyTo(target, overwrite = true)
         file.delete()

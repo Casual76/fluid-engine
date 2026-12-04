@@ -293,9 +293,22 @@ interface FluidViewerContent {
     val sampleVideo: Boolean,
     val videoSurface: (@Composable () -> Unit)? = null,
     val artwork: (@Composable () -> Unit)? = null,
+    fileDuration: (suspend () -> Long?)? = null,
   ) : FluidViewerContent {
     constructor(session: FluidMediaSession, videoSurface: (@Composable () -> Unit)? = null,
       artwork: (@Composable () -> Unit)? = null) : this(session, false, videoSurface, artwork)
+
+    /**
+     * F8.96 (E-67 di Pampa Archive) · La durata letta **dal file**, in millisecondi, per la scheda audio prima di Play:
+     * la scheda la chiede una volta, quando la pagina è ferma davanti e la sessione non sa ancora la durata
+     * ([FluidMediaSession.durationMillis] null), e la mostra («−0:03») finché la sessione non dà la sua. Non fa partire
+     * niente e non abilita il salto. `null` o un errore: la durata resta «—».
+     *
+     * Il visore dei file di engine-viewer (`FluidViewerFile.open`, `rememberFluidViewerFiles`) la mette da sé per un
+     * audio aperto da un `Uri` (i metadati del file); un'app che costruisce il contenuto da sola può darla qui.
+     */
+    @Volatile
+    var fileDuration: (suspend () -> Long?)? = fileDuration
   }
 
   class Pages(val source: FluidPageSource) : FluidViewerContent

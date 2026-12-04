@@ -196,14 +196,15 @@ sdk.dir=C:/Android/Sdk
 
 ## Il tema
 
-`FluidTheme` prende un `EngineSettings` e il colore del marchio dell'app:
+Senza un marchio dell'app, `FluidTheme` usa l'indaco Pampa di serie. Puoi passare i colori del tuo marchio a
+`FluidTheme` insieme a `EngineSettings`.
 
 ```kotlin
 val brand = AccentPreset(
   name = "laMiaApp",
   label = "La mia app",
-  light = Color(0xFF1F9E6E),
-  dark = Color(0xFF2ED8A0),
+  light = Color(0xFF504CC7),
+  dark = Color(0xFF8A89E2),
 )
 
 @Composable

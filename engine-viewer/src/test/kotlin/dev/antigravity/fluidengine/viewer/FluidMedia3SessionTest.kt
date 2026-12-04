@@ -6,12 +6,14 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
+import java.util.Locale
 
 /**
  * L'adattatore Media3 con un player finto: un `Player` vero di `media3-common` (l'interfaccia della versione dei
@@ -239,17 +241,59 @@ class FluidMedia3SessionTest {
 
   @Test
   fun `the player error becomes the session error`() {
+    // F8.96 (E-65): la frase per una persona del codice, non più il messaggio di Media3 (prima «Formato non supportato»
+    // qui, e il nome del codice quando il messaggio mancava).
+    val words = FluidMediaErrorStrings.current
     val player = FakePlayer()
     val session = session(player)
     player.playerErrorValue = PlaybackException("Formato non supportato", null, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED)
     player.listeners.forEach { it.onPlayerErrorChanged(player.playerErrorValue) }
-    assertEquals("Formato non supportato", session.error)
+    assertEquals(words.unsupported, session.error)
     player.playerErrorValue = PlaybackException(null, null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
     session.refresh()
-    assertEquals("ERROR_CODE_IO_NETWORK_CONNECTION_FAILED", session.error)
+    assertEquals(words.network, session.error)
     player.playerErrorValue = null
     session.refresh()
     assertNull(session.error)
+  }
+
+  /**
+   * F8.96 · La richiesta E-65 di Pampa Archive (D11 del 3/12): un video aperto da un indirizzo che il provider rifiuta
+   * mostrava «Source error», il messaggio di `PlaybackException`. Ora la frase per una persona, in italiano su un telefono
+   * italiano e in inglese sugli altri; il messaggio di Media3 non arriva sullo schermo.
+   */
+  @Test
+  fun `F8_96 a Media3 error is a sentence for a person in the phone language`() {
+    val before = Locale.getDefault()
+    try {
+      Locale.setDefault(Locale.ITALY)
+      val player = FakePlayer()
+      val session = session(player)
+      fun fail(code: Int, message: String? = "Source error"): String? {
+        player.playerErrorValue = PlaybackException(message, null, code)
+        player.listeners.toList().forEach { it.onPlayerErrorChanged(player.playerErrorValue) }
+        return session.error
+      }
+      assertEquals("Il file non si trova: forse è stato spostato o eliminato", fail(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND))
+      assertEquals("Non c'è il permesso di leggere questo file", fail(PlaybackException.ERROR_CODE_IO_NO_PERMISSION))
+      assertEquals("Il file non arriva: controlla la connessione e riprova",
+        fail(PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT))
+      assertEquals("Il file non si legge", fail(PlaybackException.ERROR_CODE_IO_UNSPECIFIED))
+      assertEquals("Il file sembra rovinato", fail(PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED))
+      assertEquals("Questo formato non si riproduce qui", fail(PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED))
+      assertEquals("Questo dispositivo non riesce a riprodurre il file", fail(PlaybackException.ERROR_CODE_DECODER_INIT_FAILED))
+      assertEquals("L'audio del dispositivo non risponde: riprova tra poco",
+        fail(PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED))
+      assertEquals("Il file è protetto e qui non si riproduce", fail(PlaybackException.ERROR_CODE_DRM_UNSPECIFIED))
+      assertEquals("Il file non si riproduce", fail(PlaybackException.ERROR_CODE_UNSPECIFIED))
+      // Un codice dell'app tiene il suo messaggio: l'ha scritto lei.
+      assertEquals("Brano non ancora scaricato", fail(PlaybackException.CUSTOM_ERROR_CODE_BASE + 7, "Brano non ancora scaricato"))
+      Locale.setDefault(Locale.US)
+      assertEquals("The file can’t be found: it may have been moved or deleted", fail(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND))
+      assertEquals("The file can’t be played", fail(PlaybackException.ERROR_CODE_REMOTE_ERROR, null))
+    } finally {
+      Locale.setDefault(before)
+    }
   }
 
   @Test

@@ -224,7 +224,11 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   L'ancora grande e' *calcolata* (padding + prima linea di base), non misurata: misurarla leggerebbe anche la
   traslazione dell'elastico e il titolo viaggerebbe al doppio della velocita' del suo contenuto. Solo l'ancora
   compatta e' misurata, da uno slot non trasformato, e convertita nelle coordinate **della schermata** (un rail a
-  sinistra non la sposta piu').
+  sinistra non la sposta piu'). **Le ancore restano mentre la schermata cambia larghezza a ogni fotogramma** (F8.93: la
+  lista accanto alla barra laterale del tablet che si ripiega): il margine del titolo grande, che oltre la misura di
+  lettura cresce con la larghezza, si aggiorna al suo posto e lo stato delle ancore non si rifà. Prima si rifaceva a ogni
+  fotogramma, e il titolo spariva: la copia della barra (ancore nuove, non ancora misurate) e quella della lista
+  (ricomposta un fotogramma dopo) erano spente tutte e due.
 - *Il morph e' saldato allo scroll* (progresso = scostamento/corsa, nessuna molla in mezzo) e **un fling finisce sempre in una delle
   due case**: `FluidTitleSnapFlingBehavior` continua dentro il fling, scatta al piu' vicino (soglia: meta' corsa)
   con la molla critica del chrome; un nuovo tocco la interrompe. Con animazioni ridotte scatta senza molla.
@@ -579,7 +583,10 @@ lista ne ha uno: il titolo agganciato e' saldato anche al suo rimbalzo.
 
 - `FluidCollapsingTitle` **primo e senza niente sopra**: il progresso e' derivato dalla posizione misurata di quell'item.
 - `horizontalPadding` e `topBarHeight` di `rememberFluidTitleCollapse` devono essere **quelli che la tua lista usa davvero**:
-  l'ancora a riposo e' calcolata da essi, non misurata.
+  l'ancora a riposo e' calcolata da essi, non misurata. Dalla F8.93 `horizontalPadding` puo' cambiare con la larghezza
+  (per esempio `fluidScreenPadding(maxWidth, …)` dentro un `BoxWithConstraints`, la colonna di lettura): si aggiorna al suo
+  posto e il titolo non sparisce mentre la pagina cambia larghezza. Prima lo stato delle ancore si rifaceva a ogni cambio
+  del margine, e mentre la pagina si allargava o si stringeva oltre gli 800 dp il titolo spariva.
 - Il backdrop **non deve contenere la barra** (la barra che sfoca la foto di se stessa) e deve essere opaco dove lo e' la pagina
   (sfocare trasparenza lascia un alone che l'originale nitido attraversa).
 - Senza `rememberFluidTitleSnapFling` il titolo puo' fermarsi a meta' sopra la barra: lo stato piu' evidentemente non finito.

@@ -1,8 +1,10 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.isSpecified
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidVariant
+import dev.antigravity.fluidengine.ui.glass.field.glassPaintedBody
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
 import dev.antigravity.fluidengine.ui.theme.FluidDefaultBrand
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresets
@@ -121,6 +123,44 @@ class FluidTintedGlassTest {
     assertTrue(classic.prominent)
     // Gli altri stili non cambiano.
     assertSame(base, resolveFluidGlassButtonLook(FluidGlassButtonStyle.Glass, base, accent, tinted = true).tint)
+  }
+
+  @Test
+  fun unControlloSceltoLeggeSulBiancoESulNeroAncheDalLatoOpposto() {
+    // Oltre ai preset dell'engine, il marchio verde precedente e i semi chiari e scuri di Pampa Store.
+    val extra = listOf(
+      Color(0xFF1F9E6E), Color(0xFF2ED8A0),
+      Color(0xFF5B3FF0), Color(0xFFA98CFF), Color(0xFF0A6BFF), Color(0xFF5FB0FF),
+      Color(0xFF00A383), Color(0xFF3BEFC0), Color(0xFFE07800), Color(0xFFFFC44D),
+      Color(0xFFE83F5E), Color(0xFFFF7A93), Color(0xFFD10F86), Color(0xFFFF6ED0),
+      Color(0xFF0093B8), Color(0xFF3FDCF5),
+    )
+    val grounds = listOf(Color.Black, Color.White)
+    for (accent in accents.map { it.first } + extra) {
+      for (dark in listOf(false, true)) {
+        for (minimum in listOf(3f, FluidProminentLabelContrast)) {
+          val look = fluidTintedGlassSelection(accent, base, dark, minimum)
+          val colored = look.tint.mode == GlassTintMode.Colored
+          val recipe = glassRecipe(
+            GlassRole.Interactive, 96f, 40f, dark, optics = GlassDefaults.buttonOptics(),
+            film = if (colored) Color.Unspecified else look.tint.overlay,
+            tint = if (colored) look.tint.overlay else Color.Unspecified,
+          )
+          for (ground in grounds) {
+            val body = fluidContrastRatio(look.ink, glassPaintedBody(recipe, ground))
+            val fallback = fluidContrastRatio(look.ink, look.tint.fallback.compositeOver(ground))
+            assertTrue("$accent, scuro=$dark, $ground: corpo $body, ripiego $fallback, soglia $minimum",
+              body >= minimum && fallback >= minimum)
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  fun ilControlloSceltoTieneLaTintaColoredQuandoLInchiostroRegge() {
+    val safe = fluidTintedGlassSelection(Color(0xFF011020), base, darkSide = false, minimumContrast = 3f)
+    assertEquals(GlassTintMode.Colored, safe.tint.mode)
   }
 
   private fun Color.luminanceOf(): Float = fluidContrastRatio(this, Color.Black).let { (it * 0.05f) - 0.05f }

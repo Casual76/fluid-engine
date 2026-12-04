@@ -76,12 +76,12 @@ class FluidAppearanceTest {
   }
 
   @Test
-  fun `il preset e' quello che il tema usera' davvero, a meno delle maiuscole, e se manca il primo`() {
+  fun `il nome del preset ignora le maiuscole, con il marchio come ripiego`() {
     assertEquals("jade", FluidAppearance.presetName("JADE"))
     assertEquals("fluid", FluidAppearance.presetName("non-esiste"))
     assertEquals("fluid", FluidAppearance.presetName(""))
     val own = listOf(AccentPreset("rosa", "Rosa", Color.Red, Color.Red))
-    assertEquals("rosa", FluidAppearance.presetName("jade", own))
+    assertEquals("fluid", FluidAppearance.presetName("jade", own))
   }
 
   @Test
@@ -107,9 +107,11 @@ class FluidAppearanceTest {
   }
 
   @Test
-  fun `un preset salvato con un nome che non c'e' piu' accende il primo, quello che il tema usa`() {
+  fun `un preset salvato con un nome che non c'e' piu' accende il marchio`() {
     val custom = base.copy(accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "sparito")
-    assertEquals(FluidAccentChoice.Preset("fluid"), FluidAppearance.accentChoice(custom, dynamicSupported = true))
+    assertEquals(FluidAccentChoice.Brand, FluidAppearance.accentChoice(custom, dynamicSupported = true))
+    val blue = custom.copy(customAccentName = "fluid")
+    assertEquals(FluidAccentChoice.Preset("fluid"), FluidAppearance.accentChoice(blue, dynamicSupported = true))
     val ember = custom.copy(customAccentName = "EMBER")
     assertEquals(FluidAccentChoice.Preset("ember"), FluidAppearance.accentChoice(ember, dynamicSupported = true))
   }

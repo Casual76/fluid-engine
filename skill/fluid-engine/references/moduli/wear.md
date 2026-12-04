@@ -171,7 +171,7 @@ schermo fermo, e `FluidGlassDiagnostics.totalCaptures` non deve muoversi.
 ## Tema
 
 ```kotlin
-FluidWearTheme(brand = AccentPreset("mio", "Mio", Color(0xFF1F9E6E), Color(0xFF2ED8A0))) {
+FluidWearTheme(brand = AccentPreset("mio", "Mio", Color(0xFF504CC7), Color(0xFF8A89E2))) {
   // schermate dell'orologio: androidx.wear.compose.material3.MaterialTheme
 }
 ```

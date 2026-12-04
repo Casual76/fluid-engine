@@ -95,6 +95,7 @@ import dev.antigravity.fluidengine.ui.fluid.glassBackdropSource
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.FluidHaptics
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
+import dev.antigravity.fluidengine.ui.theme.fluidBrandAccent
 import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -320,7 +321,7 @@ internal class InkCanvasController(val state: FluidInkState, val sheet: FluidInk
   var haptics: FluidHaptics? = null
   var reducedMotion = false
   var scope: CoroutineScope? = null
-  var accent: Color = Color(0xFF007AFF)
+  var accent: Color = fluidBrandAccent(isDark = false)
   var ink: Color = Color.Black
   var padding: Rect = Rect.Zero
   var size by mutableStateOf(IntSize.Zero)

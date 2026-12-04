@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.semantics.semantics
 import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidProfile
+import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidTintFollow
 import dev.antigravity.fluidengine.ui.glass.field.LocalGlassPaintedPanel
 import dev.antigravity.fluidengine.ui.glass.field.glassPainted
 import dev.antigravity.fluidengine.ui.glass.field.glassPaintedBody
@@ -198,6 +199,38 @@ internal fun fluidTintedGlassInk(accent: Color, darkSide: Boolean): Color {
     ?: scored.maxBy { it.second }.first
   synchronized(inkCache) { inkCache[key] = ink }
   return ink
+}
+
+internal data class FluidTintedGlassSelection(val tint: GlassTint, val ink: Color)
+
+/**
+ * Un controllo scelto può seguire il lato del gruppo anche quando ha sotto il fondo opposto (D7).
+ * Nero e bianco delimitano il corpo della tinta Colored: sul nero la tinta segue la luminosità minima,
+ * sul bianco resta piena. Si controlla anche il ripiego su entrambi i fondi.
+ *
+ * Se nessun inchiostro regge sull'intervallo, la stessa tinta diventa una pellicola a copertura sufficiente.
+ * Si riusa la regola del tasto in evidenza, che prova la pellicola sul nero e sul bianco.
+ */
+internal fun fluidTintedGlassSelection(
+  accent: Color,
+  base: GlassTint,
+  darkSide: Boolean,
+  minimumContrast: Float,
+): FluidTintedGlassSelection {
+  val tint = fluidTintedGlassTint(accent, base)
+  val film = tint.overlay
+  val follow = 1f - GlassLiquidTintFollow
+  val darkest = Color(film.red * follow, film.green * follow, film.blue * follow, film.alpha).compositeOver(Color.Black)
+  val lightest = film.compositeOver(Color.White)
+  val bodies = listOf(darkest, lightest, tint.fallback.compositeOver(Color.Black), tint.fallback.compositeOver(Color.White))
+  val target = minimumContrast * FluidProminentContrastMargin
+  val ink = fluidTintedGlassInkCandidates(darkSide).firstOrNull { candidate ->
+    bodies.all { body -> fluidContrastRatio(candidate, body) >= target }
+  }
+  if (ink != null) return FluidTintedGlassSelection(tint, ink)
+
+  val opaqueTint = film.copy(alpha = 1f)
+  return FluidTintedGlassSelection(fluidProminentTint(opaqueTint, base), fluidProminentInk(opaqueTint))
 }
 
 // ------------------------------------------------------------------------------------------------------------

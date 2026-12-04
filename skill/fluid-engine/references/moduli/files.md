@@ -177,7 +177,7 @@ Le **richieste E-21…E-26 di Pampa Archive**, che scrive le sue pagine «Sfogli
 | `FluidFileBrowserDefaults` | `GridCellWidth` (112 dp), `GridSpacing` (12 dp), `RowThumbnail` (44 dp), `gridColumns(larghezzaSenzaMargini)` (da 3 a 8) |
 | `FluidFileLoadMoreRow(folder, strings)` | la riga «Caricamento» in fondo, che chiede le pagine dopo (legata a `pagesRead`) e diventa «Riprova» |
 | `FluidFileUnreadNote(unread, strings)` | la riga discreta dell'elenco incompleto |
-| `fluidFileItemInfo(item, where, strings, locale, document)` | le informazioni di un file o di una cartella per il pannello «Informazioni»; con `FluidFileInfoSheet` di engine-ui si apre **fuori dal visore** ([`../componenti/visori.md`](../componenti/visori.md), «Il pannello info») |
+| `fluidFileItemInfo(item, where, strings, locale, document)` | le informazioni di un file o di una cartella per il pannello «Informazioni»; con `FluidFileInfoSheet` di engine-ui si apre **fuori dal visore** ([`../componenti/visori.md`](../componenti/visori.md), «Il pannello info»). La sua sezione è segnata `describesFile` (F8.96, E-66): il pannello ci aggiunge il nome e non ripete tipo e dimensione in una seconda «File»; per una cartella si chiama «Cartella» (`FluidFileBrowserStrings.infoFolder`) |
 
 `thumbnail` è la chiave del viaggio d'oro verso il visore (`FluidViewerThumbnail(id, namespace)`); null, niente viaggio. Per l'archivio, una griglia di file in una pagina sua:
 

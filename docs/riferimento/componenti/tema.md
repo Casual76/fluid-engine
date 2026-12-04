@@ -147,9 +147,8 @@ setContent {
 - **Il tema chiaro con `amoledEnabled = true` non cambia niente**: il nero esiste solo nel ramo scuro.
 - **I due colori del marchio non sono intercambiabili.** `light` e `dark` sono scelti perche' lo stesso RGB raramente tiene
   carattere e contrasto su entrambi gli sfondi: non passare lo stesso colore a tutti e due a meno che sia davvero giusto.
-- **Il preset `fluid` (blu) non e' il marchio `fluid` (verde).** `fluidAccentPresets` ha un preset di nome `fluid` (blu iOS) e
-  `FluidDefaultBrand` ha lo stesso nome ma e' verde: non confliggono (il brand non passa dalla ricerca per nome), ma un
-  `customAccentName = "fluid"` salvato sceglie il **blu**.
+- Il nome `fluid` identifica il **Blu iOS** in una scelta salvata (`CUSTOM_PRESET`) e il marchio **Pampa** in modalità
+  `BRAND`. Se la scelta salvata non è valida, il tema usa il marchio e il selettore accende il suo pallino.
 
 **Non usarlo quando.** Per un widget di Glance (non c'e' un `MaterialTheme` da leggere): `fluidColorScheme` o `EngineWidgetPalette`
 (famiglia widget).
@@ -176,7 +175,7 @@ la stessa cosa per chi ha solo il `Color`.
 **Come si deriva (numeri veri da `FluidTheme.kt`).**
 
 - **Accento effettivo** = `primary` del colore dinamico, se attivo; altrimenti `brand` (modi `BRAND` e `DYNAMIC` senza supporto) o
-  il preset scelto (`CUSTOM_PRESET`).
+  il preset scelto (`CUSTOM_PRESET`). Senza un preset valido vale il marchio.
 - **Secondario e terziario** fondono l'accento verso due «poli»: indaco iOS (`0xFF5856D6` chiaro, `0xFF5E5CE6` scuro) al **26%** e
   arancio iOS (`0xFFFF9500` chiaro, `0xFFFF9F0A` scuro) al **22%**. Per un accento blu-verde danno tre famiglie distinte
   gratis.
@@ -233,8 +232,13 @@ una scelta fatta in una lingua si ritrova nell'altra. `fluidAccentPresets` da' l
 `fluidAccentPresetsOf(lingua)` quella di una lingua (in una composizione `fluidAccentPresetsOf(fluidLanguage())`, il valore di
 serie di `FluidAccentPicker`). Un'app con preset suoi scrive le sue etichette: vincono, come tutte le parole date dall'app.
 
-`FluidDefaultBrand` (nome `fluid`, etichetta «Fluid», `0xFF1F9E6E` / `0xFF2ED8A0`, verde) e' il marchio di ripiego prima che
-l'app ne abbia uno. Un'app con un'identita' passa il **suo** preset a `FluidTheme(brand = …)`; un'app che vuole altri preset nel
+`FluidDefaultBrand` è il marchio di serie Pampa (F8.91). Alessio ha scelto la variante A il 3/12, un passo verso il blu rispetto all'Iris di Pampa Mail.
+L'indaco vale `#504CC7` in chiaro e `#8A89E2` in scuro. I poli riprendono ametista e rosa di Pampa Notes in tinte piu' profonde.
+Il secondario mescola l'indaco al 55% con `#8242D4` / `#B18AF0`. Il terziario lo mescola al 50% con `#BE237C` / `#EF66BE`. Il preset `ocean` conserva
+i colori iOS per le preferenze esistenti, e il Verde `jade` resta nel selettore. Con il marchio Pampa in scuro gli
+aloni dell'aurora sono più tenui per conservare il contrasto del testo.
+
+Un'app con un'identità passa il suo preset a `FluidTheme(brand = …)`; un'app che vuole altri preset nel
 selettore passa `presets = …` **sia a `FluidTheme` sia a `fluidAppearanceSection`/`FluidAccentPicker`**, altrimenti selettore e
 tema parlano di liste diverse.
 
@@ -483,7 +487,7 @@ Verifica sempre nell'ordine: `engine-doctor.ps1`, poi `:app:assembleDebug :app:t
 |---|---|---|
 | `themeMode: ThemeMode` | `SYSTEM` | `SYSTEM` segue il telefono; `LIGHT`; `DARK`; `AMOLED` = scuro + nero |
 | `accentMode: AccentMode` | `BRAND` | `BRAND` = marchio dell'app; `DYNAMIC` = colori di sistema (Android 12+, altrimenti `BRAND`); `CUSTOM_PRESET` = un preset per nome |
-| `customAccentName: String` | `"fluid"` | il preset per `CUSTOM_PRESET`; nome ignoto → primo preset |
+| `customAccentName: String` | `"fluid"` | il preset per `CUSTOM_PRESET`; nome ignoto → marchio |
 | `dynamicColorEnabled: Boolean` | `true` | serve **insieme** ad `accentMode = DYNAMIC` |
 | `amoledEnabled: Boolean` | `false` | nero assoluto sotto il tema scuro (stessa tavolozza del modo `AMOLED`) |
 | `hapticsEnabled: Boolean` | `true` | accende il motore aptico di `LocalFluidHaptics` (default acceso: un'impostazione che compare non deve cambiare quello che un telefono faceva) |

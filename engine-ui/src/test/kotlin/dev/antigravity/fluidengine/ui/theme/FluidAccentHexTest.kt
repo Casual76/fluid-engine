@@ -11,7 +11,7 @@ class FluidAccentHexTest {
   @Test
   fun `il nome resta il primo modo, maiuscole comprese`() {
     assertEquals("ember", fluidAccentPresetFor("Ember", fluidAccentPresets).name)
-    assertEquals("fluid", fluidAccentPresetFor("sconosciuto", fluidAccentPresets).name)
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor("sconosciuto", fluidAccentPresets))
   }
 
   @Test
@@ -28,7 +28,7 @@ class FluidAccentHexTest {
     assertEquals("ember", fluidAccentPresetFor("#ff8000", fluidAccentPresets).name)
     val own = listOf(AccentPreset("viola", "Viola", Color(0xFF8E44AD), Color(0xFFA569BD)), AccentPreset("rosso", "Rosso", Color(0xFFE74C3C), Color(0xFFEC7063)))
     assertEquals("rosso", fluidAccentPresetFor("#ff9500", own).name)
-    // Un testo che sembra un colore ma non lo è: il primo, come per un nome sconosciuto.
-    assertEquals("viola", fluidAccentPresetFor("#zzzzzz", own).name)
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor("#zzzzzz", own))
+    assertEquals(FluidDefaultBrand, fluidAccentPresetFor("#+00000", own))
   }
 }

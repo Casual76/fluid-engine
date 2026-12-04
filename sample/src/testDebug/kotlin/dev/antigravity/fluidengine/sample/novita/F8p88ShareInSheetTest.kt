@@ -196,8 +196,10 @@ class F8p88ShareInSheetTest {
     compose.onNodeWithTag(FluidShareInTags.Save).performTouchInput { click() }
     settle { saved != null }
     val file = saved!!.files.single()
-    assertEquals("l'estensione resta", "Pagella primo quadrimestre.pdf", file.name)
-    assertEquals("la copia è la stessa, rinominata", 4096L, file.length())
+    // F8.97 (E-71): la copia non si rinomina; il nome scritto arriva come nome finale.
+    assertEquals("l'estensione resta", "Pagella primo quadrimestre.pdf", saved!!.nameOf(file))
+    assertEquals("la copia resta col suo nome", "Pagella.pdf", file.name)
+    assertEquals(4096L, file.length())
   }
 
   @Test fun twoFilesHaveNoNameField() {

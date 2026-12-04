@@ -15,6 +15,8 @@ import android.view.PixelCopy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
+import dev.antigravity.fluidengine.diagnostics.FluidReportSectionResult
+import dev.antigravity.fluidengine.diagnostics.FluidReportSectionStatus
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.fluid.share.FluidShareFiles
 import java.io.File
@@ -44,7 +46,8 @@ import kotlinx.serialization.json.putJsonObject
  *   arresti, i ringraziamenti, e cosa c'è negli altri file;
  * - `segnalazione.json`, gli stessi dati per i programmi (lo schema [JsonSchema]);
  * - `screenshot.png`, lo screenshot segnato, se c'è e se è acceso;
- * - `registro.txt`, gli ultimi eventi dell'app, se acceso.
+ * - `registro.txt`, gli ultimi eventi dell'app, se acceso;
+ * - `sezione-<chiave>.txt` (F8.94), un file per ogni sezione di testo dell'app accesa.
  *
  * I dati personali sono tolti **prima di entrare nello ZIP**: il registro e gli arresti escono già puliti da
  * [FluidFeedbackInfo.collect], e la frase e il nome passano qui da [FluidPrivacyScrubber]. Le parti spente non ci sono, in
@@ -63,6 +66,9 @@ object FluidFeedbackFile {
     const val Json: String = "segnalazione.json"
     const val Screenshot: String = "screenshot.png"
     const val Log: String = "registro.txt"
+
+    /** F8.94 · Il file della sezione dell'app [key]. */
+    fun appSection(key: String): String = "sezione-$key.txt"
   }
 
   /**
@@ -83,8 +89,19 @@ object FluidFeedbackFile {
     out += Names.Json to json(draft, info, withShot).toByteArray(Charsets.UTF_8)
     if (withShot) out += Names.Screenshot to screenshot!!
     if (withLog) out += Names.Log to (info.log.joinToString("\r\n") + "\r\n").toByteArray(Charsets.UTF_8)
+    for (section in sections(draft, info)) {
+      val text = section.note(labels).replace("\n", "\r\n") + "\r\n"
+      out += Names.appSection(section.key) to text.toByteArray(Charsets.UTF_8)
+    }
     return out
   }
+
+  /**
+   * F8.94 · Le sezioni dell'app che entrano nello ZIP: quelle accese e già chieste. [entries] non chiama nessuna funzione:
+   * lo fa prima [FluidFeedbackInfo.collectAppSections] ([writeToFile] da sé).
+   */
+  private fun sections(draft: FluidFeedbackDraft, info: FluidFeedbackInfo): List<FluidReportSectionResult> =
+    info.appSections.filter { draft.includesSection(it.key) && it.status != FluidReportSectionStatus.Pending }
 
   /**
    * Il testo di `LEGGIMI.txt`, coi fine riga di Windows (si apre bene anche nel Blocco note). F8.53: di serie le parole
@@ -131,6 +148,7 @@ object FluidFeedbackFile {
     lines += labels.readmeJson(Names.Json)
     if (withScreenshot) lines += labels.readmeScreenshot(Names.Screenshot)
     if (withLog) lines += labels.readmeLog(Names.Log, info.log.size)
+    sections(draft, info).forEach { lines += labels.readmeAppSection(Names.appSection(it.key), it.title) }
     lines += ""
     lines += labels.readmePrivacy
     return lines.joinToString("\r\n") + "\r\n"
@@ -166,6 +184,23 @@ object FluidFeedbackFile {
     if (draft.includeExperiments) put("experiments", JsonArray(info.experiments.map { JsonPrimitive(it) }))
     if (draft.includeCrashes) put("crashes", JsonArray(info.crashes.map { JsonPrimitive(it) }))
     if (draft.includeLog) put("log", JsonArray(info.log.map { JsonPrimitive(it) }))
+    val appSections = sections(draft, info)
+    if (appSections.isNotEmpty()) {
+      put(
+        "appSections",
+        JsonArray(
+          appSections.map { section ->
+            buildJsonObject {
+              put("key", section.key)
+              put("title", section.title)
+              put("status", section.status.wire)
+              if (section.hasText) put("text", section.text)
+              section.error?.let { put("error", it) }
+            }
+          },
+        ),
+      )
+    }
     put("screenshot", if (withScreenshot) JsonPrimitive(Names.Screenshot) else JsonNull)
     FluidPrivacyScrubber.scrub(draft.credit.trim()).takeIf { it.isNotBlank() }?.let { put("credit", it) }
   }.toString()
@@ -189,6 +224,7 @@ object FluidFeedbackFile {
   /**
    * Lo ZIP della segnalazione in un file nuovo della cartella delle uscite di engine-ui (quella del foglio Condividi), col
    * nome chiaro `Segnalazione-<app>-<AAAAMMGG-hhmm>.zip`. Legge lo screenshot segnato dal suo file. Su `Dispatchers.IO`.
+   * F8.94 · È un invio: le sezioni dell'app non ancora chieste si chiedono qui ([FluidFeedbackInfo.collectAppSections]).
    */
   suspend fun writeToFile(
     context: Context,
@@ -197,9 +233,10 @@ object FluidFeedbackFile {
     labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.of(context)),
     locale: Locale = FluidLanguage.of(context).formatLocale(Locale.getDefault()),
   ): File = withContext(Dispatchers.IO) {
+    val ready = info.collectAppSections(draft, labels)
     val shot = draft.attachedScreenshot?.readBytes()
-    val file = FluidShareFiles.newFile(context, FluidFeedbackText.fileName(info, "zip"))
-    file.outputStream().buffered().use { writeZip(it, entries(draft, info, shot, labels, locale), info.createdAtMillis) }
+    val file = FluidShareFiles.newFile(context, FluidFeedbackText.fileName(ready, "zip"))
+    file.outputStream().buffered().use { writeZip(it, entries(draft, ready, shot, labels, locale), ready.createdAtMillis) }
     file
   }
 

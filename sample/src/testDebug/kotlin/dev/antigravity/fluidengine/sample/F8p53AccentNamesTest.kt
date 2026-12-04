@@ -62,6 +62,18 @@ class F8p53AccentNamesTest {
   }
 
   @Test
+  @Config(qualifiers = "it-rIT-w400dp-h900dp-xhdpi")
+  fun `un nome scaduto accende Pampa e il Blu rimane selezionabile`() {
+    settings = EngineSettings(accentMode = AccentMode.CUSTOM_PRESET, customAccentName = "sparito")
+    compose.setContent { Picker() }
+    compose.onNodeWithContentDescription("Pampa").assertIsSelected()
+    assertEquals("sparito", settings.customAccentName)
+    compose.onNodeWithContentDescription("Blu").performClick()
+    compose.onNodeWithContentDescription("Blu").assertIsSelected()
+    assertEquals("fluid", settings.customAccentName)
+  }
+
+  @Test
   @Config(qualifiers = "fr-rFR-w400dp-h900dp-xhdpi")
   fun `telefono in francese - pallini in inglese, il nome salvato non cambia`() {
     compose.setContent { Picker() }

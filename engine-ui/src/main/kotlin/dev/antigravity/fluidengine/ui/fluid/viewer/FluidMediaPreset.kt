@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isFinite
 import dev.antigravity.fluidengine.ui.fluid.*
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.MoreHoriz
@@ -198,7 +199,21 @@ fun FluidMediaPreset(
         LaunchedEffect(session, active) {
           if (active && session.durationMillis == null) (session as? FluidMediaDurationLoader)?.requestDuration()
         }
-        AudioPanel(content, duration, canSeek, chromeVisible, backdrop, capsuleTop, strings)
+        // F8.96 (E-67): prima di Play la sessione di un'app può non sapere la durata (Pampa Archive mostrava «—»): la
+        // scheda la legge dal file, una volta, quando la pagina è davanti. Quella della sessione, appena c'è, vince.
+        var fileDuration by remember(content) { mutableStateOf<Long?>(null) }
+        LaunchedEffect(content, active) {
+          if (!active || fileDuration != null || session.durationMillis != null) return@LaunchedEffect
+          val read = content.fileDuration ?: return@LaunchedEffect
+          fileDuration = try {
+            read()?.takeIf { it > 0L }
+          } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+          } catch (_: Exception) {
+            null
+          }
+        }
+        AudioPanel(content, duration, duration ?: fileDuration, canSeek, chromeVisible, backdrop, capsuleTop, strings)
       }
       if (error != null) {
         val colors = MaterialTheme.colorScheme
@@ -211,8 +226,8 @@ fun FluidMediaPreset(
 }
 
 @Composable
-private fun AudioPanel(content: FluidViewerContent.Media, duration: Long?, canSeek: Boolean, chromeVisible: Boolean,
-  backdrop: GlassBackdropState, bottom: androidx.compose.ui.unit.Dp, strings: FluidMediaPresetStrings) {
+private fun AudioPanel(content: FluidViewerContent.Media, duration: Long?, total: Long?, canSeek: Boolean,
+  chromeVisible: Boolean, backdrop: GlassBackdropState, bottom: androidx.compose.ui.unit.Dp, strings: FluidMediaPresetStrings) {
   val session = content.session
   val info = LocalViewerInfo.current
   val colors = MaterialTheme.colorScheme
@@ -306,105 +321,117 @@ private fun AudioPanel(content: FluidViewerContent.Media, duration: Long?, canSe
     val top = FluidScreenDefaults.topBarHeight()
     ViewerMixColumn(Modifier.fillMaxSize().padding(top = top, bottom = bottom)) {
       val coverTop = viewerBoardTop(110.dp)
-      Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-        .padding(start = 16.dp, end = 16.dp, top = coverTop - top, bottom = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(ViewerMixProfile.Cover).viewerHalo(accent, ViewerMixProfile.CoverRadius)
-          .clip(shape), contentAlignment = Alignment.Center) {
-          val artwork = content.artwork
-          val thumb = info?.thumbnail
-          when {
-            artwork != null -> artwork()
-            thumb != null -> Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            else -> {
-              Canvas(Modifier.fillMaxSize()) {
-                drawRect(Brush.linearGradient(listOf(accent, colors.tertiaryContainer)))
-                val ink = colors.onPrimary
-                for (n in 0 until 27) {
-                  val x = size.width * (.12f + n * .76f / 26)
-                  val wave = kotlin.math.abs(kotlin.math.sin(n * .6f) * kotlin.math.cos(n * .14f))
-                  val half = size.height * (.025f + wave * .17f)
-                  drawLine(ink, Offset(x, center.y - half), Offset(x, center.y + half), size.width / 65,
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round)
+      // F8.96 (E-67 di Pampa Archive): sul Tab S9 in orizzontale il lettore era tagliato in basso. La copertina prende
+      // l'altezza che avanza dopo il titolo e il lettore (fra 120 e 280 dp): in orizzontale e col testo grande si
+      // stringe e il lettore resta nella finestra; se neanche così ci sta, la colonna scorre come prima.
+      BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = if (maxHeight.isFinite) maxHeight - (coverTop - top) - 12.dp else Dp.Infinity
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+          .padding(start = 16.dp, end = 16.dp, top = coverTop - top, bottom = 12.dp),
+          horizontalAlignment = Alignment.CenterHorizontally) {
+          AudioCoverFit(room) {
+            Box(Modifier.viewerHalo(accent, ViewerMixProfile.CoverRadius)
+              .clip(shape), contentAlignment = Alignment.Center) {
+              val artwork = content.artwork
+              val thumb = info?.thumbnail
+              when {
+                artwork != null -> artwork()
+                thumb != null -> Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else -> {
+                  Canvas(Modifier.fillMaxSize()) {
+                    drawRect(Brush.linearGradient(listOf(accent, colors.tertiaryContainer)))
+                    val ink = colors.onPrimary
+                    for (n in 0 until 27) {
+                      val x = size.width * (.12f + n * .76f / 26)
+                      val wave = kotlin.math.abs(kotlin.math.sin(n * .6f) * kotlin.math.cos(n * .14f))
+                      val half = size.height * (.025f + wave * .17f)
+                      drawLine(ink, Offset(x, center.y - half), Offset(x, center.y + half), size.width / 65,
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    }
+                  }
                 }
               }
             }
-          }
-        }
-        info?.let { metadata ->
-          Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp),
-            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-              Text(metadata.title, style = MaterialTheme.typography.headlineSmall.viewerSize(22f, FontWeight.Bold))
-              val subtitle = metadata.subtitle ?: metadata.facts.take(2).joinToString(" · ")
-              if (subtitle.isNotBlank()) Text(subtitle, Modifier.padding(top = 3.dp), color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyLarge.viewerSize(16f))
-            }
-            if (trackActions.isNotEmpty()) {
-              SizedMorphMenuButton(state = menu, actions = {
-                trackActions.map { action -> FluidContextAction(label = action.label) {
-                  actionFailed = false
-                  fluidRunFileAction(action.onClick) { actionFailed = true }
-                } }
-              }, onClick = {}, opensOnTap = true, icon = FluidIcons.MoreHoriz, backdrop = backdrop,
-                modifier = Modifier.size(34.dp).semantics { contentDescription = more }, text = null,
-                enabled = true, lens = 34.dp, horizontalPadding = 7.dp)
-            }
-          }
-          if (actionFailed) Text(LocalFluidLabels.current.viewer.frame.actionFailed,
-            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium, color = colors.error)
-        }
-        // Keep the cover in place when a tap hides the controls.
-        Box(Modifier.fillMaxWidth().padding(top = if (info == null) 24.dp else 22.dp).layout { measurable, constraints ->
-          val controls = measurable.measure(constraints)
-          layout(controls.width, controls.height) { if (chromeVisible) controls.placeRelative(0, 0) }
-        }.shadow(6.dp, playerShape, clip = false).clip(playerShape)) {
-          // The play lens reads the solid panel without capturing its own foreground.
-          Box(Modifier.matchParentSize().glassBackdropSource(playerBackdrop).background(playerSurface))
-          Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally) {
-            AudioWave(session, duration, canSeek, info?.audioWaveform, strings)
-            val timeStyle = MaterialTheme.typography.labelMedium.viewerSize(12f, FontWeight.SemiBold)
-              .copy(fontFeatureSettings = "tnum")
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-              Text(FluidScrubbing.clock(session.positionMillis.inMediaBounds(duration)), style = timeStyle)
-              Text(info?.audioFormat.orEmpty(), Modifier.weight(1f).padding(horizontal = 6.dp),
-                style = timeStyle.copy(fontWeight = FontWeight.Medium), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-              Text(duration?.let { "−" + FluidScrubbing.clock(it - session.positionMillis.inMediaBounds(it)) } ?: "—",
-                style = timeStyle)
-            }
-            Row(Modifier.padding(top = 6.dp, bottom = 8.dp),
-              horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-              if (canSeek) SkipButton(strings.skipBack, -strings.skipSeconds) { session.skipBy(-step) }
-              PlaybackButton(session, chromeVisible && session.error == null, playerBackdrop, strings, audioSize = 68.dp)
-              if (canSeek) SkipButton(strings.skipForward, strings.skipSeconds) { session.skipBy(step) }
-            }
-            val speed = session as? FluidAudioSpeed
-            val chapterIndex = chapters.indexOfLast { it.startMillis <= session.positionMillis }.coerceAtLeast(0)
-            if (speed != null || chapters.isNotEmpty() || info?.audioOutput != null) {
-              Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                  if (speed != null) {
-                    val value = speed.playbackSpeed
-                    val rates = listOf(1f, 1.25f, 1.5f, 2f, .75f)
-                    val shown = java.text.NumberFormat.getNumberInstance().format(value) + "×"
-                    Text(shown, Modifier.fluidPressable(role = Role.Button, enabled = speed.canChangePlaybackSpeed,
-                      onClick = { speed.changePlaybackSpeed(rates[(rates.indexOf(value) + 1) % rates.size]) })
-                      .semantics { contentDescription = "${strings.speed}, $shown" }.padding(4.dp), style = timeStyle)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+              info?.let { metadata ->
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 20.dp),
+                  verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                  Column(Modifier.weight(1f)) {
+                    Text(metadata.title, style = MaterialTheme.typography.headlineSmall.viewerSize(22f, FontWeight.Bold))
+                    val subtitle = metadata.subtitle ?: metadata.facts.take(2).joinToString(" · ")
+                    if (subtitle.isNotBlank()) Text(subtitle, Modifier.padding(top = 3.dp), color = colors.onSurfaceVariant,
+                      style = MaterialTheme.typography.bodyLarge.viewerSize(16f))
+                  }
+                  if (trackActions.isNotEmpty()) {
+                    SizedMorphMenuButton(state = menu, actions = {
+                      trackActions.map { action -> FluidContextAction(label = action.label) {
+                        actionFailed = false
+                        fluidRunFileAction(action.onClick) { actionFailed = true }
+                      } }
+                    }, onClick = {}, opensOnTap = true, icon = FluidIcons.MoreHoriz, backdrop = backdrop,
+                      modifier = Modifier.size(34.dp).semantics { contentDescription = more }, text = null,
+                      enabled = true, lens = 34.dp, horizontalPadding = 7.dp)
                   }
                 }
-                if (chapters.isNotEmpty()) Row(Modifier.fluidPressable(onClick = { showingChapters = true }, role = Role.Button),
-                  verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  FluidIcon(FluidIcons.FormatListBulleted, null, size = 15.dp)
-                  Text(strings.currentChapter(chapterIndex + 1, chapters.size), style = timeStyle)
-                }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                  info?.audioOutput?.let { output ->
-                    Box(Modifier.size(48.dp, 32.dp).fluidPressable(onClick = output, role = Role.Button),
-                      contentAlignment = Alignment.CenterEnd) {
-                      FluidIcon(FluidIcons.GraphicEq, strings.output, size = 21.dp)
+                if (actionFailed) Text(LocalFluidLabels.current.viewer.frame.actionFailed,
+                  Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                  style = MaterialTheme.typography.bodyMedium, color = colors.error)
+              }
+              // Keep the cover in place when a tap hides the controls.
+              Box(Modifier.fillMaxWidth().padding(top = if (info == null) 24.dp else 22.dp).layout { measurable, constraints ->
+                val controls = measurable.measure(constraints)
+                layout(controls.width, controls.height) { if (chromeVisible) controls.placeRelative(0, 0) }
+              }.shadow(6.dp, playerShape, clip = false).clip(playerShape)) {
+                // The play lens reads the solid panel without capturing its own foreground.
+                Box(Modifier.matchParentSize().glassBackdropSource(playerBackdrop).background(playerSurface))
+                Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 12.dp),
+                  horizontalAlignment = Alignment.CenterHorizontally) {
+                  AudioWave(session, duration, total, canSeek, info?.audioWaveform, strings)
+                  val timeStyle = MaterialTheme.typography.labelMedium.viewerSize(12f, FontWeight.SemiBold)
+                    .copy(fontFeatureSettings = "tnum")
+                  Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(FluidScrubbing.clock(session.positionMillis.inMediaBounds(duration)), style = timeStyle)
+                    Text(info?.audioFormat.orEmpty(), Modifier.weight(1f).padding(horizontal = 6.dp),
+                      style = timeStyle.copy(fontWeight = FontWeight.Medium),
+                      textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                      maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(total?.let { "−" + FluidScrubbing.clock(it - session.positionMillis.inMediaBounds(it)) } ?: "—",
+                      style = timeStyle)
+                  }
+                  Row(Modifier.padding(top = 6.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (canSeek) SkipButton(strings.skipBack, -strings.skipSeconds) { session.skipBy(-step) }
+                    PlaybackButton(session, chromeVisible && session.error == null, playerBackdrop, strings, audioSize = 68.dp)
+                    if (canSeek) SkipButton(strings.skipForward, strings.skipSeconds) { session.skipBy(step) }
+                  }
+                  val speed = session as? FluidAudioSpeed
+                  val chapterIndex = chapters.indexOfLast { it.startMillis <= session.positionMillis }.coerceAtLeast(0)
+                  if (speed != null || chapters.isNotEmpty() || info?.audioOutput != null) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                      Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (speed != null) {
+                          val value = speed.playbackSpeed
+                          val rates = listOf(1f, 1.25f, 1.5f, 2f, .75f)
+                          val shown = java.text.NumberFormat.getNumberInstance().format(value) + "×"
+                          Text(shown, Modifier.fluidPressable(role = Role.Button, enabled = speed.canChangePlaybackSpeed,
+                            onClick = { speed.changePlaybackSpeed(rates[(rates.indexOf(value) + 1) % rates.size]) })
+                            .semantics { contentDescription = "${strings.speed}, $shown" }.padding(4.dp), style = timeStyle)
+                        }
+                      }
+                      if (chapters.isNotEmpty()) Row(
+                        Modifier.fluidPressable(onClick = { showingChapters = true }, role = Role.Button),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FluidIcon(FluidIcons.FormatListBulleted, null, size = 15.dp)
+                        Text(strings.currentChapter(chapterIndex + 1, chapters.size), style = timeStyle)
+                      }
+                      Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        info?.audioOutput?.let { output ->
+                          Box(Modifier.size(48.dp, 32.dp).fluidPressable(onClick = output, role = Role.Button),
+                            contentAlignment = Alignment.CenterEnd) {
+                            FluidIcon(FluidIcons.GraphicEq, strings.output, size = 21.dp)
+                          }
+                        }
+                      }
                     }
                   }
                 }
@@ -415,6 +442,28 @@ private fun AudioPanel(content: FluidViewerContent.Media, duration: Long?, canSe
       }
     }
     if (parentMenu == null && trackActions.isNotEmpty()) FluidMorphMenuHost(menu, backdrop)
+  }
+}
+
+/**
+ * F8.96 (E-67) · La copertina della scheda audio (il primo figlio di [content]) e sotto di lei il resto (il secondo: il
+ * titolo e il lettore). Il resto si misura per primo; la copertina, quadrata, prende il lato che avanza in [room], fra
+ * [ViewerMixProfile.CoverMin] e [ViewerMixProfile.Cover] (e non oltre la larghezza). Con più posto di prima è uguale.
+ */
+@Composable
+private fun AudioCoverFit(room: Dp, content: @Composable () -> Unit) {
+  androidx.compose.ui.layout.Layout(content) { measurables, constraints ->
+    val width = constraints.maxWidth
+    val rest = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = width))
+    val largest = ViewerMixProfile.Cover.roundToPx().coerceAtMost(width)
+    val smallest = ViewerMixProfile.CoverMin.roundToPx().coerceAtMost(largest)
+    val free = if (room.isFinite) room.roundToPx() - rest.height else largest
+    val side = free.coerceIn(smallest, largest)
+    val cover = measurables[0].measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+    layout(width, side + rest.height) {
+      cover.placeRelative((width - side) / 2, 0)
+      rest.placeRelative((width - rest.width) / 2, side)
+    }
   }
 }
 
@@ -480,7 +529,7 @@ private fun SkipButton(label: String, seconds: Int, click: () -> Unit) {
 }
 
 @Composable
-private fun AudioWave(session: FluidMediaSession, duration: Long?, enabled: Boolean,
+private fun AudioWave(session: FluidMediaSession, duration: Long?, total: Long?, enabled: Boolean,
   waveform: (@Composable () -> Unit)?, strings: FluidMediaPresetStrings) {
   val limit = duration ?: 0L
   val keyStep = strings.skipSeconds.coerceAtLeast(1) * 1000L
@@ -523,7 +572,7 @@ private fun AudioWave(session: FluidMediaSession, duration: Long?, enabled: Bool
   Box(Modifier.widthIn(max = 302.dp).fillMaxWidth().height(44.dp).then(input)
     .semantics {
       contentDescription = strings.position
-      stateDescription = strings.time(FluidScrubbing.clock(shown), duration?.let(FluidScrubbing::clock) ?: strings.unknownDuration)
+      stateDescription = strings.time(FluidScrubbing.clock(shown), total?.let(FluidScrubbing::clock) ?: strings.unknownDuration)
       progressBarRangeInfo = ProgressBarRangeInfo(fraction * limit, 0f..limit.coerceAtLeast(1L).toFloat())
       if (enabled) {
         setProgress { time -> time.isFinite().also { valid -> if (valid) seek(time / limit) } }

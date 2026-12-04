@@ -63,10 +63,36 @@ object FluidPrivacyScrubber {
     Regex("""(?i)\b[0-9a-f]{24,}\b""") to { _ -> "«[chiave]»" },
   )
 
+  // F8.94 · Una data (con l'ora) non è un numero di telefono: «2026-12-03 12:00:01», in cima a ogni riga di un registro,
+  // usciva «[telefono]:00:01». Le date (2026-12-03, 3/12/2026, con o senza ora) si mettono da parte prima delle regole e si
+  // rimettono dopo. Una regola che inghiotte il pezzo dove sta una data (un indirizzo web, il valore di una credenziale) la
+  // toglie con lui; una data attaccata a una parola, o che potrebbe essere l'inizio di una mail, resta alle regole.
+  private val dates = Regex(
+    """(?<![\w.-])(?:(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])""" +
+      """|(?:0?[1-9]|[12]\d|3[01])([/.-])(?:0?[1-9]|1[0-2])\1(?:19|20)\d\d)""" +
+      """(?:(?:,? |T)(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:[.,]\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?)?""" +
+      """(?![\w@%+-])""",
+  )
+
+  // Il segnaposto di una data: due caratteri dell'area privata attorno a un terzo che dice quale.
+  private const val DateMark = '\uE000'
+  private const val FirstDate = 0xE100
+  private const val MaxDates = 0xF8FF - FirstDate
+  private val datePlace = Regex("$DateMark(.)$DateMark")
+
   /** [text] coi dati personali tolti. */
   fun scrub(text: String): String {
     var out = FluidCredentialFields.scrub(text, "«[nascosto]»", keepLabels = true, authReplacement = "«[chiave]»")
+    val kept = ArrayList<String>()
+    if (DateMark !in out) {
+      out = dates.replace(out) { m ->
+        if (kept.size >= MaxDates) return@replace m.value
+        kept += m.value
+        "$DateMark${(FirstDate + kept.size - 1).toChar()}$DateMark"
+      }
+    }
     for ((regex, replace) in rules) out = regex.replace(out, replace)
+    if (kept.isNotEmpty()) out = datePlace.replace(out) { m -> kept.getOrNull(m.groupValues[1][0].code - FirstDate) ?: m.value }
     return out
   }
 

@@ -1139,7 +1139,7 @@ internal fun FluidChipCore(
   // F6B.16: scelto, il chip è vetro tinto (vero dove c'è un vetro da attraversare, dipinto altrove), con l'inchiostro
   // adattivo del vetro tinto. Col vetro di prima resta com'era.
   val tinted = selected && rememberFluidTintedGlassActive()
-  val tintedInk = if (tinted) rememberFluidTintedGlassInk() else Color.Unspecified
+  val tintedInk = if (tinted && glass == null) rememberFluidTintedGlassInk() else Color.Unspecified
 
   val container by animateColorAsState(
     targetValue = if (selected) scheme.primary else scheme.onSurface.copy(alpha = 0.06f),
@@ -1148,10 +1148,9 @@ internal fun FluidChipCore(
   )
   val content by animateColorAsState(
     targetValue = when {
-      tinted -> tintedInk
-      // Come il tasto di vetro scelto: l'accento e' nel materiale, e l'etichetta sta sul suo
-      // contenitore, non su un riempimento pieno.
+      // Sul vetro vero GlassInkContent riceve l'inchiostro scelto insieme alla tinta.
       glass != null -> if (selected) scheme.onPrimaryContainer else scheme.onSurface
+      tinted -> tintedInk
       selected -> scheme.onPrimary
       else -> scheme.onSurface
     },
@@ -1267,12 +1266,8 @@ internal fun FluidChipCore(
           drawContent()
         },
       contentAlignment = Alignment.Center,
-      // R10-A: il colore del chip e' l'inchiostro del lato del tema; quando il vetro gira (sopra un fondo acceso al buio,
-      // sopra un fondo scuro in chiaro) l'etichetta prende quello dell'altro lato, come nei tasti di vetro. Fino alla R10
-      // il volto rimetteva sopra il colore del tema: «Recenti» sul palco arancio di «Tutto in vetro», al buio, restava
-      // bianca sul vetro diventato chiaro (luce 187-242, quasi illeggibile). Il chip scelto di vetro tinto tiene il suo
-      // inchiostro adattivo (quello del vetro tinto), come prima.
-    ) { GlassInkContent(chipInk, content) { if (tinted) face() else faceContent() } }
+      // Come nei tasti, il chip segue il lato del vetro e prende l'inchiostro della tinta quando è scelto.
+    ) { GlassInkContent(chipInk, content, faceContent) }
     return
   }
 

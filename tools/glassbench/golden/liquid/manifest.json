@@ -290,7 +290,7 @@
       "scene": "scenes/f1b/puck-piatto-chiaro.json",
       "png": "f1b-puck-piatto-chiaro.png",
       "density": 3.0,
-      "sha256": "a1ea8dcd954a001154445130c59777bf49c43c17e8443b3d801433643b6ce7d6",
+      "sha256": "1fd4634c352409fed7aaa5d1fac20780a4634367b739807284c263fc7a05bbd1",
       "size": [
         1200,
         330
@@ -301,7 +301,7 @@
       "scene": "scenes/f1b/puck-piatto-scuro.json",
       "png": "f1b-puck-piatto-scuro.png",
       "density": 3.0,
-      "sha256": "4b842d13010baaf6e96fb4b3367803582abaad0ffbb00f523e45bbbfb43b7b1d",
+      "sha256": "f902f24935091d057e353d025f07b450f668022deefafa57e3981afec7166e88",
       "size": [
         1200,
         330
@@ -312,7 +312,7 @@
       "scene": "scenes/f1b/puck-testo-chiaro.json",
       "png": "f1b-puck-testo-chiaro.png",
       "density": 3.0,
-      "sha256": "d32d30eb7330d701baf6c4273526b9964a1807cf5b1f4db8708c4a5b72c030b9",
+      "sha256": "a39679a95e90e064b85a2c59f22c909933ad49293ea8089ec84fb225e40332f1",
       "size": [
         1200,
         330
@@ -323,7 +323,7 @@
       "scene": "scenes/f1b/puck-foto-scuro.json",
       "png": "f1b-puck-foto-scuro.png",
       "density": 3.0,
-      "sha256": "a243cf5d9ba4f673d01c38f2f811df5f1cdc48b4e25b88169b56935b13a70aab",
+      "sha256": "bd1740e5f1ae45fbd8e70ea911ae8cc5468159484698b55316f939431a55ae44",
       "size": [
         1200,
         330
@@ -334,7 +334,7 @@
       "scene": "scenes/f1b/pomello-piatta-chiaro.json",
       "png": "f1b-pomello-piatta-chiaro.png",
       "density": 3.0,
-      "sha256": "60d961bad5a3955f5d6f235c949c1ac51ec4000dc481f08b6c5dbcc1d632e586",
+      "sha256": "b24a9ebfaeb49d01cfd3cb78adecc93ef36fd05b07e7a7a1fe4e4b345d6018bd",
       "size": [
         1290,
         330
@@ -345,7 +345,7 @@
       "scene": "scenes/f1b/pomello-piatta-scuro.json",
       "png": "f1b-pomello-piatta-scuro.png",
       "density": 3.0,
-      "sha256": "abad473c31f593892c2f7f63feaab1b910ae3bf9f0bb67ce42c7cbe4053d0c40",
+      "sha256": "7f4689232a693f4cb91c55dc92b866fbbed99ba00dc2c602cc2a6a6f56715377",
       "size": [
         1290,
         330
@@ -356,7 +356,7 @@
       "scene": "scenes/f1b/goccia-a-meta-testo-chiaro.json",
       "png": "f1b-goccia-a-meta-testo-chiaro.png",
       "density": 3.0,
-      "sha256": "221f152d74ce584d909212c2aa9fc7ee799d714be80dd6f16cec222062b54b4d",
+      "sha256": "b39d1057d5c7ffe127cf9a13499c555643d5d954a748620c88b3b182d2e7fffe",
       "size": [
         1290,
         330
@@ -367,7 +367,7 @@
       "scene": "scenes/f1b/goccia-lente-piatta-chiaro.json",
       "png": "f1b-goccia-lente-piatta-chiaro.png",
       "density": 3.0,
-      "sha256": "ddd214ddf21b3dac02f2dee11d6a2abd5423f2edad6e9b7803fd0e56313d6e6e",
+      "sha256": "38f98923db1a007ec8f6ff1d641a6c1287d806fed53a9eff7ab22d201ff3b038",
       "size": [
         1290,
         330
@@ -378,7 +378,7 @@
       "scene": "scenes/f1b/goccia-lente-testo-scuro.json",
       "png": "f1b-goccia-lente-testo-scuro.png",
       "density": 3.0,
-      "sha256": "8903a93765629c7243e3656397fa752891d62d079c9cec57c5a579995b2412b0",
+      "sha256": "921b650d08b886aca67b02dc935291f94620dd550b0ff25de95141474c9194e6",
       "size": [
         1290,
         330
@@ -389,7 +389,7 @@
       "scene": "scenes/f1b/goccia-lente-foto-chiaro.json",
       "png": "f1b-goccia-lente-foto-chiaro.png",
       "density": 3.0,
-      "sha256": "1b72c124d6639a8d4bd20e71601646b7baa87363b694881a60e48e6beaff1a59",
+      "sha256": "1c47e3f96dac037b30a879bdf04b4cccd18f1ea5cec76732ab695b438ae43276",
       "size": [
         1290,
         330

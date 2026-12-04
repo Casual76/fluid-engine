@@ -29,6 +29,7 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
 | aprirlo da un tasto mio | `LocalFluidFeedback.current?.open()` |
 | solo il file per WhatsApp | non offrire `github` (`FluidFeedbackConfig(appName)`) |
 | le funzioni in prova nella segnalazione | passare `lab` a `rememberFluidFeedbackState` |
+| un testo diagnostico dell'app nella segnalazione (il registro di Soloist, F8.94) | `FluidReportSections.add("soloist", title = "Soloist log", titleItalian = "Registro di Soloist") { soloist.dump() }`, o `FluidDiagnostics.addSection` che è lo stesso (sotto, «Le sezioni dell'app») |
 | gli ultimi arresti nella segnalazione | la diagnostica installata nel processo (di serie `FluidDiagnostics.get()`); serve `engine-diagnostics` nel build |
 | una segnalazione **senza** diagnostica e senza disegno (una tastiera) | non includere `engine-diagnostics` ed `engine-ink` nel `settings.gradle`: funziona, lo screenshot entra com'è; `FluidFeedbackModules` dice cosa c'è |
 | il testo o l'indirizzo della issue lontano dal foglio | `FluidFeedbackText.issueBody(draft, info)`, `FluidFeedbackText.issueUrl(draft, info, github)` |
@@ -52,8 +53,8 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
    effettiva (`cacheDir/fluid-feedback`, R4). La miniatura legge il PNG con un flusso
    suo, chiuso appena letto (R7): il file non resta aperto, e la copia sostituita si cancella subito anche su Windows.
 4. **«Cosa parte»**: un interruttore per lo screenshot, l'app e il telefono, le funzioni in prova accese, gli ultimi
-   arresti e gli ultimi eventi del registro **coi dati personali tolti**; «Mostra tutto quello che parte» mostra il
-   testo esatto. Spento vuol dire che non c'è, né nel file né nella issue. Con «L'app e il telefono» spento resta solo
+   arresti, gli ultimi eventi del registro **coi dati personali tolti** e uno per ogni sezione dell'app (F8.94);
+   «Mostra tutto quello che parte» mostra il testo esatto (di una sezione dell'app solo il nome: il testo non c'è ancora). Spento vuol dire che non c'è, né nel file né nella issue. Con «L'app e il telefono» spento resta solo
    il nome dell'app, che dice di che app è la segnalazione (è anche nel nome dello ZIP): via la versione, il pacchetto,
    il codice, il tipo di build e la versione dell'engine, in `LEGGIMI.txt`, in `segnalazione.json` (`app` ha solo
    `name`) e nel titolo della issue (R3).
@@ -80,6 +81,58 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
    segna sta solo in memoria, e torna il foglio con la bozza di prima. Le informazioni del telefono si raccolgono di
    nuovo all'apertura. Lo screenshot della bozza ripristinata non è un orfano: la pulizia di R3 lo lascia.
 
+## Le sezioni dell'app (F8.94)
+
+Un'app può aggiungere a «Segnala un problema» un testo suo: il registro di un motore (il primo uso è Soloist in
+Fluidify), lo stato di una sincronizzazione, le ultime risposte di un servizio. Si registra **una volta, nell'`Application`**:
+
+```kotlin
+// Fluidify: il registro di Soloist. La funzione si chiama solo quando l'utente manda la segnalazione.
+FluidReportSections.add("soloist", title = "Soloist log", titleItalian = "Registro di Soloist") {
+  soloistDiagnostics.dump() // una riga per evento, già senza chiavi e senza il nome dell'account
+}
+// Quando Soloist si spegne e il suo registro non serve più:
+FluidReportSections.remove("soloist")
+```
+
+`FluidDiagnostics.addSection` e `removeSection` sono la stessa cosa, per chi ha `engine-diagnostics`. Il registro delle
+sezioni (`FluidReportSections`, pacchetto `dev.antigravity.fluidengine.diagnostics`) sta in `engine-foundation`, quindi c'è
+anche senza la diagnostica. Un'app che non aggiunge niente non vede nessun cambiamento.
+
+- **Quando si chiede il testo.** Solo quando l'utente tocca «Manda un file» o «Apri una issue su GitHub» (e quando
+  l'app chiama `FluidFeedbackFile.writeToFile`). Aprire il foglio, o «Mostra tutto quello che parte», non chiama niente.
+  La funzione gira in sottofondo (`Dispatchers.IO`), mai sul filo principale.
+- **Nel foglio** c'è un interruttore per sezione, acceso, col nome scelto dall'app e la frase che dice che il testo si
+  prende quando si manda. Spento, la funzione non si chiama e la sezione non entra da nessuna parte. La scelta resta
+  dopo una rotazione.
+- **I limiti.** `MaxSectionChars` 24 000 caratteri per sezione, `MaxTotalChars` 64 000 per tutte insieme (le corte
+  restano intere, le lunghe si dividono il resto), `TimeoutMillis` 2 secondi per la funzione (le sezioni si chiedono
+  insieme). Il taglio tiene un quarto dall'inizio e il resto dalla fine, **ed è scritto nel testo** e nel foglio del file.
+- **Se qualcosa va storto** la segnalazione parte lo stesso: la sezione dice che non ha risposto in tempo, che era
+  vuota o che ha dato un errore (solo il tipo dell'errore, mai il messaggio). Una funzione bloccata non si rilancia
+  finché la prima chiamata gira ancora.
+- **Dove va il testo.** Nello ZIP un file per sezione, `sezione-<chiave>.txt`, nominato in `LEGGIMI.txt`, e in
+  `segnalazione.json` il campo `appSections` (`key`, `title`, `status`, `text`, `error`). Nella issue un blocco
+  richiudibile per sezione; se l'indirizzo è troppo lungo si toglie prima il registro, poi si accorciano le sezioni
+  **tenendo la fine**, poi vengono gli arresti e la frase.
+- **Non va nei rapporti automatici** della diagnostica, né sul server: quelli sono senza contenuti, e un testo libero
+  può portare cose che nessun filtro riconosce.
+
+### Cosa deve fare chi scrive il testo
+
+Il testo passa da `FluidPrivacyScrubber` (mail, telefoni, IBAN, carte, codici fiscali, IP, chiavi, token, id, percorsi,
+file), **prima** del taglio. Il filtro riconosce le forme, non il senso:
+
+- **Un nome, un nome utente, il titolo di un brano non li riconosce**: li toglie l'app. Una riga come «logged in as
+  marta» va riscritta («logged in») prima di darla.
+- **Un hash o un id lungo diventa «[...]»** (da 24 caratteri esadecimali in su, un SHA-256 intero per esempio): se serve
+  riconoscerlo, scriverne un pezzo (i primi 12).
+- **Un numero lungo sembra un telefono**: un orario in millisecondi dall'epoca sparisce. Le date e le ore scritte
+  (`2026-12-03 12:00:01.123`, `3/12/2026, 18:05`) restano.
+- **Una riga per evento.** Un pezzo senza spazi di più di 1 000 caratteri (un blocco in base64, un JSON compatto) si
+  toglie per intero; un testo enorme si riduce a righe intere prima del filtro.
+- La funzione deve essere svelta e non toccare l'interfaccia: legge quello che ha già in memoria o in un file suo.
+
 ## I dati personali
 
 - Il registro (`FluidLog`) esce solo filtrato (`FluidPrivacyScrubber`: mail, telefoni, IBAN, carte, codici fiscali, IP,
@@ -98,6 +151,12 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
 
 ## Trappole
 
+- **Una sezione dell'app e il testo fuori dal foglio** (F8.94): `FluidFeedbackInfo.collect` elenca le sezioni senza
+  chiederne il testo, e `FluidFeedbackText.issueBody`/`issueUrl` e `FluidFeedbackFile.entries` lo lasciano fuori finché
+  non c'è. Chi scrive la propria interfaccia chiama prima `info.collectAppSections(draft)` (sospesa), e usa quello che
+  torna; `writeToFile` lo fa da sé.
+- **Una sezione registrata in una pagina**, invece che nell'`Application`, manca se l'utente segnala prima di averla
+  aperta, e resta dopo che la pagina è chiusa (col suo ViewModel dentro la funzione).
 - **`FluidFeedbackHost` una volta sola, alla radice** (dentro `FluidTheme`, attorno al `FluidNavHost`): la capsula deve
   restare sopra mentre l'utente cambia pagina. Il foglio e il foglio Condividi sono portali: serve il
   `FluidGlassModalHost`.
@@ -125,6 +184,12 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   senza frase, l'anteprima di quello che parte coi dati tolti, l'interruttore che toglie gli eventi, la issue aperta nel
   browser già scritta, lo ZIP che arriva al foglio Condividi coi dati tolti (R7: la prova aspetta il foglio pronto, non solo il
   file, che c'è già mentre si scrive), la capsula della cattura e «Annulla».
+- F8.94, le sezioni dell'app: `engine-foundation/src/test/.../F8p94ReportSectionsTest.kt` (JVM: la funzione si chiama
+  solo alla raccolta, i limiti di misura e di tempo, l'errore, più sezioni insieme, i dati personali e le date),
+  `engine-diagnostics/src/test/.../F8p94AddSectionTest.kt` (i rapporti automatici non la chiamano),
+  `engine-feedback/src/test/.../F8p94FeedbackSectionsTest.kt` (lo ZIP, il JSON, la issue e il suo tetto, le parole),
+  `sample/src/testDebug/.../novita/F8p94AppSectionUiTest.kt` (il foglio: l'interruttore, la chiamata solo all'invio,
+  l'attesa, il foglio chiuso a metà; catture in `sample/build/f8-94-catture/`) e `LeggeraTest` (senza diagnostica).
 - Sul tablet (F8.24): la segnalazione con lo screenshot segnato e il foglio Condividi verso WhatsApp senza inviare.
 
 ## Senza diagnostica e senza disegno (F8.69, K-07.11)
@@ -135,7 +200,7 @@ scrive `engine-install.ps1`), come prima; **se non c'è**, `engine-feedback` si 
 
 | modulo assente | cosa cambia nella segnalazione | cosa resta uguale |
 |---|---|---|
-| `engine-diagnostics` | niente ultimi arresti e niente registro nello ZIP e nella issue (senza il modulo nessuno li scrive); `FluidFeedbackInfo.collect` li lascia vuoti | il testo, lo ZIP (`LEGGIMI.txt`, il JSON, lo screenshot), la issue, il **filtro dei dati personali** (sta in `engine-foundation`) |
+| `engine-diagnostics` | niente ultimi arresti e niente registro nello ZIP e nella issue (senza il modulo nessuno li scrive); `FluidFeedbackInfo.collect` li lascia vuoti | il testo, lo ZIP (`LEGGIMI.txt`, il JSON, lo screenshot), la issue, le sezioni dell'app (`FluidReportSections`), il **filtro dei dati personali** (sta in `engine-foundation`) |
 | `engine-ink` | lo screenshot entra **com'è**, senza la segnatura col dito; il tasto «Segna di nuovo» non c'è | la cattura, «Dalle foto», la miniatura, l'anteprima |
 
 - **Le firme sono quelle di prima.** Il tipo `FluidFeedbackDiagnostics` (nelle firme di `rememberFluidFeedbackState` e di

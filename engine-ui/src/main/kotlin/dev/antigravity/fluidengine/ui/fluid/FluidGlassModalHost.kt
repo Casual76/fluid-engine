@@ -54,6 +54,9 @@ import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -478,17 +481,35 @@ fun FluidGlassModalHost(
     LocalGlassFrontLayer provides true,
     *fluidGlassButtonDefaults(),
   ) {
+    // F8.95 (E-64 di Pampa Archive) · Un modale parallelo (un popover con una sorgente o con `mode = Parallel`, la card della
+    // pillola, la conferma sopra la sua sorgente) lascia viva la pagina: un tocco FUORI dal pannello lo chiude e arriva anche a ciò che sta
+    // sotto. Lo osserva un nodo che divide il tocco coi fratelli (`sharePointerInputWithSiblings`). Fino alla R24 quel nodo
+    // stava sulla radice dell'host, grande quanto la finestra: Compose divideva coi fratelli ANCHE i tocchi sul pannello, e
+    // nel passaggio principale la pagina (in coda al percorso del tocco) li riceveva prima del pannello. La riga sotto un
+    // tasto della card prendeva il dito, e il tasto non agiva. Ora l'osservatore è un nodo suo, SOTTO l'host: un tocco sul
+    // pannello lo prende l'host, che non divide niente; un tocco fuori non tocca niente dell'host e scende all'osservatore,
+    // che lo divide con la pagina come prima.
     val parallel = state.topEntry()?.takeIf { !it.blocksPage && !fluidModalSlidesUp(it.presentation) }
-    val sharedTap = if (parallel != null) {
+    val space = remember { FluidModalHostSpace() }
+    val outsideTap = if (parallel != null) {
       val slop = androidx.compose.ui.platform.LocalViewConfiguration.current.touchSlop
-      FluidParallelModalTapElement(parallel.outsideTapArea, slop, parallel.onDismissRequest)
-    } else Modifier
-    Box(modifier = modifier.fillMaxSize().then(sharedTap)) {
+      FluidParallelModalTapElement(parallel.outsideTapArea, slop, parallel.onDismissRequest, space)
+    } else null
+    // Sopra un altro modale aperto (un popover nato da un foglio o da un altro popover) l'osservatore sta nell'host, subito
+    // sotto il pannello parallelo, e divide il tocco coi modali sotto: un tocco su di loro chiude il popover e arriva a
+    // loro, come prima. Lì l'host prende ogni tocco fuori dal pannello, quindi la pagina non lo riceve: se il modale sotto
+    // la copre è giusto; se è anche lui parallelo, il primo tocco sulla pagina chiude solo il popover di sopra.
+    val overModal = parallel != null && state.entries.any { it !== parallel && it.visible }
+    if (outsideTap != null && !overModal) FluidParallelOutsideTaps(outsideTap)
+    Box(modifier = modifier.fillMaxSize().onPlaced { space.coordinates = it }) {
       // Every registered entry, in the order they were opened, so a menu raised from inside a modal
       // sits over it instead of replacing it. An entry that is closed and finished animating draws
       // nothing at all and costs one float animation.
       FluidLayerModalBackScope(state) {
         state.entries.sortedBy { it.openedAt }.forEach { entry ->
+          if (outsideTap != null && overModal && entry === parallel) {
+            key(FluidParallelOutsideTapsKey) { FluidParallelOutsideTaps(outsideTap) }
+          }
           key(entry.saved ?: entry) {
             FluidModalSavedState(saved, entry) { FluidGlassModalLayer(entry = entry, backdrop = backdrop, host = state) }
           }
@@ -1001,21 +1022,45 @@ internal class FluidModalHitArea {
   var bounds: Rect = Rect.Zero
 }
 
-/** Riserva i tap sulla superficie al pannello anche nei punti privi di azioni. */
+/**
+ * Riserva i tap sulla superficie al pannello anche nei punti privi di azioni. F8.95: è anche ciò che fa del pannello un
+ * punto dell'host che il tocco colpisce, quindi un tocco sul pannello non scende all'osservatore e alla pagina sotto.
+ */
 internal fun Modifier.fluidParallelModalPanel(): Modifier =
   pointerInput(Unit) { detectTapGestures { } }
 
-/** Va sulla radice dell'host perché Compose cerca la condivisione sul fratello diretto della pagina. */
+/** F8.95 · Dove sta la radice dell'host: i limiti del pannello parallelo ([FluidModalHitArea]) sono nelle sue coordinate. */
+internal class FluidModalHostSpace {
+  var coordinates: LayoutCoordinates? = null
+}
+
+private object FluidParallelOutsideTapsKey {
+  override fun toString(): String = "fluid:parallel-outside-taps"
+}
+
+/**
+ * F8.95 · L'osservatore del tocco fuori da un modale parallelo: una scatola vuota grande quanto la finestra, **sorella** di
+ * ciò su cui il tocco deve continuare (la pagina, o il modale sotto il pannello parallelo) e sotto il pannello. Compose
+ * divide il tocco coi fratelli solo nel livello del nodo che lo chiede: per questo sta accanto alla pagina, non dentro
+ * l'host. Il pannello è sopra di lei (è dell'host, o sta più in alto nell'host): un tocco sul pannello non arriva qui.
+ */
+@Composable
+private fun FluidParallelOutsideTaps(element: FluidParallelModalTapElement) {
+  Box(Modifier.fillMaxSize().then(element))
+}
+
 private data class FluidParallelModalTapElement(
   val area: FluidModalHitArea,
   val slop: Float,
   val onDismiss: () -> Unit,
+  val space: FluidModalHostSpace,
 ) : ModifierNodeElement<FluidParallelModalTapNode>() {
-  override fun create() = FluidParallelModalTapNode(area, slop, onDismiss)
+  override fun create() = FluidParallelModalTapNode(area, slop, onDismiss, space)
   override fun update(node: FluidParallelModalTapNode) {
     node.area = area
     node.slop = slop
     node.onDismiss = onDismiss
+    node.space = space
   }
   override fun InspectorInfo.inspectableProperties() { name = "fluidParallelModalOutsideTap" }
 }
@@ -1024,16 +1069,24 @@ private class FluidParallelModalTapNode(
   var area: FluidModalHitArea,
   var slop: Float,
   var onDismiss: () -> Unit,
+  var space: FluidModalHostSpace,
 ) : Modifier.Node(), PointerInputModifierNode {
   private var pointer: PointerId? = null
   private var origin = Offset.Zero
 
   override fun sharePointerInputWithSiblings(): Boolean = true
 
+  /** [position] (nelle coordinate di questo nodo) in quelle della radice dell'host, dove stanno i limiti del pannello. */
+  private fun inHost(position: Offset): Offset {
+    val host = space.coordinates?.takeIf { it.isAttached } ?: return position
+    val own = requireLayoutCoordinates()
+    return if (own.isAttached) host.localPositionOf(own, position) else position
+  }
+
   override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
     if (pass != PointerEventPass.Initial) return
     val change = pointerEvent.changes.singleOrNull() ?: run { onCancelPointerInput(); return }
-    val position = change.position
+    val position = inHost(change.position)
     if (!change.previousPressed && change.pressed) {
       pointer = change.id.takeIf { !area.bounds.contains(position) }
       origin = position

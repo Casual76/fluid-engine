@@ -130,7 +130,14 @@ import dev.antigravity.fluidengine.ui.fluid.FluidBackHandler
 @Immutable
 class FluidShareInDestination(val id: String, val title: String, val subtitle: String = "", val icon: ImageVector? = null)
 
-/** Cio' che l'app salva: il testo o il link, e le copie locali dei file che sono arrivati bene. */
+/**
+ * Cio' che l'app salva: il testo o il link, e le copie locali dei file che sono arrivati bene.
+ *
+ * F8.97 (E-71) · [names] è il **nome finale** di ogni copia, quello che il file deve avere nella cartella scelta: di
+ * serie il nome della copia; con `editableName` del foglio, per il file solo, il nome scritto (con l'estensione di prima).
+ * L'engine non rinomina più la copia: il file in [files] resta col suo nome nella cartella dell'arrivo, e l'app usa
+ * [nameOf] quando lo mette al suo posto (e rinomina, se vuole, dopo aver scritto la sua scheda).
+ */
 @Immutable
 class FluidShareInContent(
   val text: String?,
@@ -139,7 +146,11 @@ class FluidShareInContent(
   val files: List<File>,
   /** Vero per il testo selezionato in un'altra app (`PROCESS_TEXT`). */
   val selection: Boolean,
-)
+  val names: Map<File, String> = files.associateWith { it.name },
+) {
+  /** F8.97 (E-71) · Il nome finale di [file]: quello di [names], o il nome della copia. */
+  fun nameOf(file: File): String = names[file] ?: file.name
+}
 
 /** A che punto e' l'arrivo. */
 enum class FluidShareInPhase { Reading, Copying, Ready, Saving, Saved, Nothing }
@@ -317,12 +328,20 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * «Salva». Un'app che vuole tenerle al sicuro (o tenerle per un tempo suo, come i 30 giorni dei file non salvati di
  * Pampa Archive) passa una cartella sua, per esempio `File(filesDir, "arrivi")`. **Chi pulisce quella cartella lo decide
  * l'app**: l'engine non la svuota mai da solo ([FluidShareInFiles.clean] con la cartella, quando l'app vuole).
+ *
+ * F8.97 (E-70) · [FluidShareInState.folder] è noto **subito**, prima che parta la lettura (la cartella la crea la copia).
+ * [onSessionClosed] arriva quando l'attività si chiude davvero (non per una rotazione): la copia si ferma, l'engine
+ * aspetta che sia ferma e poi lo chiama, fuori dal thread principale, con la cartella e se l'arrivo è stato salvato.
+ * Anche con [copiesIn]: lì l'engine non tocca la cartella, e l'app può toglierla sapendo che nessun pezzo si scrive più.
+ * Nella cache, una sessione non salvata è già tolta quando arriva. Lavora col `Context` dell'applicazione: l'attività
+ * non c'è più. Senza un `ViewModelStoreOwner` (una prova, un'anteprima) non arriva.
  */
 @Composable
 fun rememberFluidShareInState(
   intent: Intent?,
   policy: FluidShareInPolicy = FluidShareInPolicy(),
   copiesIn: File? = null,
+  onSessionClosed: ((folder: File, saved: Boolean) -> Unit)? = null,
 ): FluidShareInState {
   val context = LocalContext.current
   val session = rememberSaveable(intent, copiesIn?.path) {
@@ -338,10 +357,14 @@ fun rememberFluidShareInState(
   // scelta dall'app (E-55) no: la pulizia è sua.
   holder?.folder = File(session)
   holder?.cleanOnClose = copiesIn == null
+  // E-70 · La chiusura definitiva la dice all'app la funzione dell'ultima composizione.
+  holder?.onSessionClosed = onSessionClosed
   // E-57 · Chi ha condiviso si legge qui, dall'attività: la lettura poi lavora col `Context` dell'applicazione.
   val caller = remember(context) { fluidLaunchedFromUid(context) }
   val state = remember(holder, intent, policy) {
     holder?.state?.takeIf { it.policy == policy } ?: FluidShareInState(policy).also { fresh ->
+      // E-70 · Il percorso della sessione è noto subito, prima della lettura e della copia (la cartella la crea la copia).
+      fresh.folder = File(session)
       if (holder != null) {
         fresh.work = holder.viewModelScope
         holder.state = fresh
@@ -374,26 +397,42 @@ internal class FluidShareInSession : ViewModel() {
   var folder: File? = null
   var cleanOnClose: Boolean = false
 
+  /** F8.97 (E-70) · Chi aspetta la chiusura definitiva: il `onSessionClosed` di [rememberFluidShareInState]. */
+  var onSessionClosed: ((File, Boolean) -> Unit)? = null
+
+  /** F8.97 (E-70) · Il lavoro della chiusura definitiva, partito da [onCleared] (le prove lo aspettano). */
+  @Volatile var closing: kotlinx.coroutines.Job? = null
+
   /**
-   * F8.88 (E-59) · Android cancella la sessione solo quando l'attività si chiude davvero (`isFinishing`), mai per una
-   * rotazione o un cambio di tema: allora, se l'arrivo non è stato salvato, le copie nella cache non servono più. Si
-   * tolgono fuori dal thread principale, dopo che la copia cancellata si è fermata. Prima restavano fino a 24 ore.
+   * F8.88 (E-59), F8.97 (E-70) · Android cancella la sessione solo quando l'attività si chiude davvero (`isFinishing`), mai
+   * per una rotazione o un cambio di tema. Allora la copia (e «Riprova», e un salvataggio a metà) si ferma, si **aspetta**
+   * che sia ferma, fuori dal thread principale, e poi: nella cache, se l'arrivo non è stato salvato, la cartella si toglie;
+   * in ogni caso, anche con la cartella dell'app (`copiesIn`), si chiama `onSessionClosed(cartella, salvato)`. Quando
+   * arriva, nessun pezzo della copia si scrive più: l'app può togliere o tenere la cartella sapendo che è ferma.
    */
   override fun onCleared() {
     val folder = folder ?: return
-    if (!cleanOnClose || state?.phase == FluidShareInPhase.Saved) return
+    val saved = state?.phase == FluidShareInPhase.Saved
+    val clean = cleanOnClose && !saved
+    val tell = onSessionClosed
+    onSessionClosed = null
+    if (!clean && tell == null) return
     val work = state?.work?.coroutineContext?.get(kotlinx.coroutines.Job)
-    fluidForgetSession(folder, work)
+    closing = fluidCloseSession(folder, work, clean) { tell?.invoke(folder, saved) }
   }
 }
 
-/** F8.88 (E-59) · Toglie la cartella d'arrivo [folder], fuori dal thread principale, quando [work] (la copia cancellata) è finito. */
-internal fun fluidForgetSession(folder: File, work: kotlinx.coroutines.Job?) {
+/**
+ * F8.97 (E-70) · La chiusura definitiva di una sessione, fuori dal thread principale: ferma [work] (la copia, «Riprova», il
+ * salvataggio), **aspetta** che sia fermo, toglie [folder] se [clean], poi chiama [then]. Un errore di [then] non esce.
+ */
+internal fun fluidCloseSession(folder: File, work: kotlinx.coroutines.Job?, clean: Boolean, then: () -> Unit): kotlinx.coroutines.Job =
   CoroutineScope(Dispatchers.IO + kotlinx.coroutines.NonCancellable).launch {
+    work?.cancel()
     work?.join()
-    folder.deleteRecursively()
+    if (clean) folder.deleteRecursively()
+    runCatching { then() }
   }
-}
 
 /**
  * Le parole del foglio. Di serie (F8.53) seguono la lingua del telefono: italiano se è italiano, altrimenti inglese
@@ -504,8 +543,9 @@ object FluidShareInTags {
  *
  * F8.88 (Pampa Archive E-54, E-56). Tre aggiunte, spente di serie (il foglio di prima, nodo per nodo):
  * - [editableName] · quando arriva **un file solo**, sotto l'anteprima c'è il campo «Nome» con l'estensione protetta
- *   (si vede in grigio dopo il nome e il cursore non ci entra). «Salva» rinomina la copia privata prima di [onSave]:
- *   l'app riceve in `content.files` il file col nome nuovo. Un nome vuoto spegne «Salva».
+ *   (si vede in grigio dopo il nome e il cursore non ci entra). Un nome vuoto spegne «Salva». F8.97 (E-71): la copia
+ *   privata **non si rinomina più**; l'app riceve il nome scritto come nome finale, `content.nameOf(file)`
+ *   ([FluidShareInContent.names]), e mette il file al suo posto con quel nome.
  * - [onChooseDestination] · in fondo alle destinazioni la riga «Scegli…»: il foglio chiama la scelta della cartella
  *   dell'app **prima** di «Salva», e la cartella che l'app restituisce compare fra le destinazioni, scelta. Null vuol
  *   dire «annullato» e non cambia niente. Con [destinations] vuota «Salva» resta spento finché non si sceglie.
@@ -550,9 +590,8 @@ fun FluidShareInSheet(
 
   LaunchedEffect(Unit) { if (!reduced) appear.animateTo(1f, FluidMotion.PopoverOpenY) }
 
-  // R4 · Anche il tasto Indietro (Muse W3 2): fuori dal salvataggio lo prende Android e l'attivita' si chiude come
-  // sempre; mentre l'app salva lo prende il foglio, e non fa niente.
-  FluidBackHandler(enabled = state.phase == FluidShareInPhase.Saving) {}
+  // F8.97 (E-70) · Il foglio si sta chiudendo (Annulla, il velo, il dito, Indietro): un secondo Indietro va ad Android.
+  var closing by remember { mutableStateOf(false) }
 
   fun dismiss() {
     // R2 · Mentre l'app salva, niente chiude il foglio (Annulla, il velo, il dito, Indietro): l'attivita' che si chiude
@@ -561,18 +600,35 @@ fun FluidShareInSheet(
       scope.launch { drag.animateTo(0f, FluidMotion.SheetSettle) }
       return
     }
+    closing = true
     scope.launch {
       if (!reduced) appear.animateTo(0f, spring(1f, FluidShareInExitStiffness))
       close()
     }
   }
 
+  // R4 · Anche il tasto Indietro (Muse W3 2): mentre l'app salva lo prende il foglio, e non fa niente. F8.97 (E-70): prima
+  // e dopo il salvataggio (in lettura, in copia, «pronto», «niente») lo prende il foglio e si chiude come con «Annulla»,
+  // passando da [onClose]: prima lo prendeva Android e l'attività si chiudeva senza che l'app lo sapesse. Salvato, o mentre
+  // il foglio si chiude già, Indietro torna ad Android come sempre.
+  FluidBackHandler(enabled = state.phase != FluidShareInPhase.Saved && !closing) { dismiss() }
+
   fun save() {
     val target = chosen ?: return
     val content = state.content ?: return
     if (state.phase != FluidShareInPhase.Ready || !nameOk) return
-    // F8.88 (E-54) · Il nome nuovo del file solo, se è cambiato: la copia si rinomina prima del salvataggio dell'app.
-    val rename = if (renaming) state.single?.let { copy -> state.singleName()?.takeIf { it != copy.file!!.name }?.let { copy to it } } else null
+    // F8.88 (E-54), F8.97 (E-71) · Il nome nuovo del file solo arriva all'app come nome finale: la copia resta com'è.
+    val saving = if (renaming) {
+      val file = state.single?.file
+      val name = state.singleName()
+      if (file != null && name != null) {
+        FluidShareInContent(content.text, content.link, content.subject, content.files, content.selection, content.names + (file to name))
+      } else {
+        content
+      }
+    } else {
+      content
+    }
     state.phase = FluidShareInPhase.Saving
     state.failed = false
     // R5 (Sol W4 3): il salvataggio dell'app sta nella sessione dell'arrivo, non nello scope della composizione: una
@@ -580,13 +636,6 @@ fun FluidShareInSheet(
     // seconda volta. La spunta, l'aptica e la chiusura le fa la composizione che c'è quando finisce (qui sotto).
     (state.work ?: scope).launch {
       try {
-        val saving = if (rename == null) content else {
-          val (copy, name) = rename
-          val moved = withContext(Dispatchers.IO) { fluidRenameCopy(copy.file!!, name) }
-          state.copies = state.copies.map { if (it === copy) FluidCopiedFile(it.source, moved, null) else it }
-          state.nameStem = null
-          state.content ?: content
-        }
         onSave(target, saving)
         state.phase = FluidShareInPhase.Saved
       } catch (c: CancellationException) {
@@ -779,7 +828,8 @@ fun FluidShareInSheet(
 internal fun statusText(state: FluidShareInState, labels: FluidShareInLabels, failed: Boolean): String {
   if (failed) return labels.failed
   val rejected = state.rejected.takeIf { it.isNotEmpty() }?.joinToString(", ") { copy ->
-    "${copy.source.name ?: "?"} (${copyProblemText(state, copy, labels)})"
+    // F8.97 (E-72) · Il nome dell'altra app ripulito come quello delle copie: niente controlli, niente cambi di direzione.
+    "${fluidDisplayName(copy.source.name)} (${copyProblemText(state, copy, labels)})"
   }
   val base = when (state.phase) {
     FluidShareInPhase.Reading -> labels.reading
@@ -840,9 +890,9 @@ private fun IncomingPreview(state: FluidShareInState, labels: FluidShareInLabels
     ) {
       now.files.forEach { file ->
         val copy = state.copies.firstOrNull { it.source.uri == file.uri }
-        Box(Modifier.width(220.dp).semantics(mergeDescendants = true) { contentDescription = file.name ?: "" }) {
+        Box(Modifier.width(220.dp).semantics(mergeDescendants = true) { contentDescription = fluidDisplayName(file.name) }) {
           FluidFileTile(
-            name = file.name ?: "?",
+            name = fluidDisplayName(file.name),
             onClick = {},
             mimeType = file.mimeType,
             sizeBytes = file.sizeBytes,

@@ -890,7 +890,9 @@ FluidAdaptiveNavigation(
   durante il movimento fotogramma per fotogramma): il vetro della fascia, «Torna all'inizio», i tasti, la barra in basso
   e il campo della ricerca stanno sopra la pagina, il titolo agganciato si centra sulla pagina, il titolo grande resta
   dov'è. Con la barra **aperta a mano** sopra la pagina, la barra dell'host è **tagliata dove la barra laterale copre**,
-  nel disegno e nei tocchi. Prima della F8.87 la fascia «Torna all'inizio» passava sopra la metà alta del ☰ e ne prendeva il
+  nel disegno e nei tocchi: dalla F8.93 (M-104) con **la forma del suo vetro**, quindi sopra il vetro (barra di stato e
+  margine) e nei 12 dp alla sua destra la barra c'è, con la sua fascia; prima il taglio era una striscia alta quanto la
+  barra fino a 304 dp, e lì una riga della lista scorsa si vedeva nitida. Prima della F8.87 la fascia «Torna all'inizio» passava sopra la metà alta del ☰ e ne prendeva il
   tocco. Una pagina che copre la navigazione (la mail come pagina) ha la barra a finestra intera; mentre arriva, il bordo
   della barra passa dall'una all'altra col peso dello sfondo della barra. L'app non scrive niente. Sotto i 600 dp (la
   pillola) niente cambia.
@@ -905,6 +907,14 @@ FluidAdaptiveNavigation(
   334 ms ripartiva a ogni fotogramma: restava indietro di centinaia di dp, usciva dalla lista («Cer‹ la posta») e arrivava
   dopo il passaggio. Ora segue subito la barra che cambia larghezza e viaggia solo quando cambia la barra (un tasto che
   arriva, il campo che si apre), anche a metà passaggio.
+- **Il titolo grande c'è in ogni fotogramma** (F8.93). Mentre la lista cambia larghezza il titolo («Posta in arrivo») si
+  muove con lei, fermo sul suo margine, col vetro nuovo e con quello di prima. Prima, finché la lista era più larga della
+  misura di lettura (oltre 800 dp il margine cresce con lei), il titolo **spariva** per qualche fotogramma e alla fine
+  lampeggiava: a riposo il titolo grande lo disegna la copia della barra ([schermata.md](schermata.md), «Il titolo»), e lo
+  stato delle sue ancore si rifaceva a ogni cambio del margine, cioè a ogni fotogramma; la copia della barra (stato nuovo,
+  non misurato) e quella della lista (stato vecchio) restavano spente tutte e due. Ora il margine si aggiorna senza rifare
+  lo stato. È in `FluidScreen`, quindi vale per ogni schermata che cambia larghezza; l'app non scrive niente e il
+  movimento è quello di F8.81.
 - **Aperta a mano, tutto il resto è sotto il velo** (F8.87b, come su iPadOS). Mentre la barra è aperta a mano sopra la
   pagina, quello che non è la barra laterale è un modale sotto il velo, **compresa la barra dell'host** (il campo della
   ricerca e l'avatar di Mail, che stavano sopra il velo) e il campo della ricerca in cima alla pagina (F8.37):

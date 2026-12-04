@@ -11,6 +11,7 @@ import dev.antigravity.fluidengine.ui.fluid.GlassTintMode
 import dev.antigravity.fluidengine.ui.fluid.glassTintLiquidMode
 import dev.antigravity.fluidengine.ui.fluid.sanitized
 import dev.antigravity.fluidengine.ui.glass.field.glassRecipe
+import dev.antigravity.fluidengine.ui.theme.fluidBrandAccent
 import java.io.File
 import kotlin.math.max
 
@@ -78,8 +79,7 @@ internal object GlassCompatScenes {
   private val InkDark = "#F2F2F5"
 
   /** L'accento di serie dell'engine (`FluidDefaultBrand`), come lo legge il banco. */
-  private val AccentLight = Color(0xFF1F9E6E)
-  private val AccentDark = Color(0xFF2ED8A0)
+  private val AccentDark = fluidBrandAccent(isDark = true)
 
   private fun hex(color: Color): String = glassColor(color)
 
@@ -314,7 +314,7 @@ internal object GlassCompatScenes {
     }
     for (dark in listOf(false, true)) {
       val ink = if (dark) InkDark else InkLight
-      val accent = if (dark) AccentDark else AccentLight
+      val accent = fluidBrandAccent(dark)
       val control = defaultTint("button", dark, Color.White.copy(alpha = 0.90f), Color.Transparent)
       val selected = control.copy(
         overlay = accent.copy(alpha = 0.36f),

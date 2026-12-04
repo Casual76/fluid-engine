@@ -818,9 +818,19 @@ private val RefreshIndicatorSize: Dp = 24.dp
  */
 @Stable
 internal class FluidTitleMorphState(
-  val expandedLeftInScreen: Float,
+  expandedLeftInScreen: Float,
   private val expandedTopInScreen: Float,
 ) {
+  /**
+   * F8.93 · Il margine sinistro del titolo grande. Cambia con la larghezza della schermata (oltre la misura di lettura il
+   * margine cresce, [fluidScreenPadding]), quindi si **aggiorna al suo posto**, scritto in composizione: lo stato non si
+   * rifà. Quando era una chiave dello stato, una pagina che cambia larghezza a ogni fotogramma (la lista accanto alla barra
+   * laterale del tablet) rifaceva lo stato a ogni fotogramma: la copia della barra, legata allo stato nuovo e non ancora
+   * misurato, si spegneva, e quella della lista, ricomposta solo al fotogramma dopo e ancora legata allo stato vecchio già
+   * misurato, restava spenta. Il titolo spariva, e a fine corsa lampeggiava.
+   */
+  var expandedLeftInScreen by mutableFloatStateOf(expandedLeftInScreen)
+
   var restingBaselineInScreen by mutableFloatStateOf(Float.NaN)
     private set
   var compactLeftInScreen by mutableFloatStateOf(Float.NaN)
@@ -1198,9 +1208,13 @@ private fun FluidScreenLayout(
   val bottomPadding = FluidScreenDefaults.bottomContentPadding(extraBottomPadding) + bottomExtra
   val titleLeftPx = with(density) { horizontalPadding.toPx() }
   val titleTopPx = with(density) { (topBarHeight + FluidScreenDefaults.TitleTopSpacing).toPx() }
-  val titleMorphState = remember(title, density.fontScale, titleLeftPx, titleTopPx) {
+  val titleMorphState = remember(title, density.fontScale, titleTopPx) {
     FluidTitleMorphState(expandedLeftInScreen = titleLeftPx, expandedTopInScreen = titleTopPx)
   }
+  // F8.93: il margine segue la larghezza (la misura di lettura) senza rifare lo stato, e le ancore misurate restano. Scritto
+  // in composizione: i layer del titolo lo rileggono quando la composizione si applica, prima del disegno dello stesso
+  // fotogramma.
+  titleMorphState.expandedLeftInScreen = titleLeftPx
 
   titleMorphState.FollowPageHost()
 

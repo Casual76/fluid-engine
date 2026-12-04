@@ -821,7 +821,7 @@ falso, lo ritrova acceso. Su un telefono senza arm64 la riga c'è, spenta, con �
 ## Cosa e' verificato dai test
 
 - `FluidAppearanceTest` (`engine-ui`, 19 casi): le voci di tema sono tre e `AMOLED` non e' una di loro; il nero vale per il tema `AMOLED` come per l'interruttore; scegliere un tema
-  non perde il nero; `DYNAMIC` senza supporto, o spento, e' il marchio; un preset con nome sparito accende il primo; `Dynamic` riaccende il colore dinamico; la scelta e la sua
+  non perde il nero; `DYNAMIC` senza supporto, o spento, e' il marchio; un preset con nome sparito accende il marchio; `Dynamic` riaccende il colore dinamico; la scelta e la sua
   traduzione si rincorrono; la prova dell'aptica parte solo da spento ad acceso; il gruppo degli interruttori ha solo le righe che l'app vuole.
 - F8.80: `F8p80NeroAssolutoTest` (`sample`, Robolectric, con `PixelCopy`): dopo il passaggio da Scuro a Chiaro (e per una riga con interruttore e una di scelta che si disattivano dentro una `FluidScreen`) la riga ha il suo inchiostro **in ognuno dei 40 fotogrammi** che seguono (nessuno sotto la metà della riga a riposo), con e senza vetro; da Chiaro a Scuro lo stesso. Rossa sulla base `2b68319`: il primo fotogramma ha da 110 a 300 pixel contro 2.435–10.614 a riposo (una riga vuota).
 - `FluidAppearanceSectionTest` (`sample`, Robolectric, 9): la sezione parte dal valore delle impostazioni, scegliere «Scuro» cambia solo il tema, toccare la voce gia' scelta non

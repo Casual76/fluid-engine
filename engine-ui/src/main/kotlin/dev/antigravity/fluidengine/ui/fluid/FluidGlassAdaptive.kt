@@ -47,6 +47,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import dev.antigravity.fluidengine.ui.glass.backdrop.GlassFrameDiagnostics
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveMaterial
 import dev.antigravity.fluidengine.ui.glass.field.GlassAdaptiveTuning
@@ -1395,6 +1396,9 @@ internal class GlassInk(
   var state: GlassAdaptiveState? by mutableStateOf(null)
     private set
 
+  /** L'inchiostro scelto insieme alla tinta del controllo, indipendente dal lato del gruppo. */
+  var selectedTintInk: Color by mutableStateOf(Color.Unspecified)
+
   /** Il lato del tema della superficie. */
   var darkSide: Boolean by mutableStateOf(false)
     private set
@@ -1475,6 +1479,7 @@ internal fun GlassInkContent(ink: GlassInk, themeInk: Color, content: @Composabl
   val onDark = state?.inkOnDark ?: darkSide
   val flipped = state != null && onDark != darkSide
   val color = when {
+    ink.selectedTintInk.isSpecified -> ink.selectedTintInk
     !flipped -> themeInk
     onDark -> FluidGlassInkOnDark
     else -> FluidGlassInkOnLight

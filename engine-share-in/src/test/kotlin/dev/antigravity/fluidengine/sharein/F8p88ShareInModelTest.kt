@@ -274,20 +274,6 @@ class F8p88ShareInModelTest {
     assertNull("con due file il nome non si cambia", received(many("a.jpg", "b.jpg")).single)
   }
 
-  @Test fun theCopyIsRenamedInItsFolder() {
-    val dir = FluidShareInFiles.newSession(context)
-    val file = File(dir, "foto.jpg").apply { writeText("ciao") }
-    val renamed = fluidRenameCopy(file, "Al mare.jpg")
-    assertEquals(File(dir, "Al mare.jpg"), renamed)
-    assertEquals("ciao", renamed.readText())
-    assertFalse(file.exists())
-    // Solo le maiuscole: passa da un nome di mezzo, e il contenuto resta.
-    val upper = fluidRenameCopy(renamed, "AL MARE.jpg")
-    assertEquals("AL MARE.jpg", upper.name)
-    assertEquals("ciao", upper.readText())
-    assertEquals(listOf("AL MARE.jpg"), dir.listFiles()!!.map { it.name })
-  }
-
   @Test fun theExtensionIsShownButTheCursorStaysInTheName() {
     val suffix = FluidShareInExtensionSuffix(".pdf", Color.Gray)
     val shown = suffix.filter(AnnotatedString("Pagella"))

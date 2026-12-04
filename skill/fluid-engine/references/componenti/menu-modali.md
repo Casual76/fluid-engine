@@ -337,6 +337,12 @@ chiara. Sono `FluidPresentationMode.Modal` e `Parallel`. Di serie:
 - il **popover** con una sorgente è parallelo: nessun velo, la pagina risponde, un tocco fuori lo chiude e passa anche alla
   pagina (si può scorrere mentre esce). Su una finestra sotto 600 dp di larghezza diventa un foglio dal basso, modale, come
   in iOS; `compactAdaptation = FluidCompactAdaptation.Popover` lo tiene popover. `mode = …` dichiara il compito a mano;
+- **un tocco sul pannello di un compito parallelo è solo del pannello** (F8.95, E-64 di Pampa Archive): non arriva alla riga
+  sotto, anche dove il pannello non ha tasti. Il tocco fuori lo osserva un nodo dell'host grande quanto la finestra che sta
+  **sotto** il pannello e lo divide coi fratelli (`sharePointerInputWithSiblings`): accanto alla pagina, o nell'host subito
+  sotto il pannello quando sotto c'è un altro modale aperto (un popover nato da un foglio: il tocco sul foglio chiude il
+  popover e arriva al foglio, non alla pagina). Fino alla R24 il nodo stava sulla radice dell'host e divideva anche i tocchi
+  sul pannello: la riga sotto un tasto della card della pillola prendeva il dito prima del tasto, che non agiva;
 - la **conferma** sopra il comando è parallela; quella al centro è modale e ha Annulla;
 - l'**avviso** è modale;
 - il **foglio di vetro** (`FluidGlassSheet`) è modale. Con `undimmedUpTo = FluidSheetDetent.Medium` resta parallelo fino a

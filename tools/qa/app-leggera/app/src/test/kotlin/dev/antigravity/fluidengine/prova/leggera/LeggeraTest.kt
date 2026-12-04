@@ -2,12 +2,14 @@ package dev.antigravity.fluidengine.prova.leggera
 
 import androidx.test.core.app.ApplicationProvider
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
+import dev.antigravity.fluidengine.diagnostics.FluidReportSections
 import dev.antigravity.fluidengine.feedback.FluidFeedbackConfig
 import dev.antigravity.fluidengine.feedback.FluidFeedbackDraft
 import dev.antigravity.fluidengine.feedback.FluidFeedbackFile
 import dev.antigravity.fluidengine.feedback.FluidFeedbackInfo
 import dev.antigravity.fluidengine.feedback.FluidFeedbackModules
 import dev.antigravity.fluidengine.feedback.FluidFeedbackText
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -69,6 +71,22 @@ class LeggeraTest {
     assertFalse("la mail non deve uscire", body.contains("example.com"))
     assertTrue(body.contains("«[email]»"))
     assertTrue(FluidFeedbackText.title(draft, info).startsWith("[Prova leggera"))
+  }
+
+  @Test
+  fun `la sezione di testo dell'app entra nella segnalazione anche senza diagnostica`() = runBlocking<Unit> {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    // F8.94 · Il registro delle sezioni sta in engine-foundation, accanto al filtro.
+    FluidReportSections.add("tastiera") { "layout it, scrivimi a mario.rossi@example.com" }
+    try {
+      val draft = FluidFeedbackDraft(description = "La tastiera non si apre")
+      val info = Leggera.raccogli(context).collectAppSections(draft)
+      val entries = FluidFeedbackFile.entries(draft, info, screenshot = null)
+      val text = String(entries.single { it.first == FluidFeedbackFile.Names.appSection("tastiera") }.second, Charsets.UTF_8)
+      assertEquals("layout it, scrivimi a «[email]»\r\n", text)
+    } finally {
+      FluidReportSections.clear()
+    }
   }
 
   @Test

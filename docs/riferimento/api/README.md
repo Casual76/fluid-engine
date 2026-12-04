@@ -11,7 +11,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 185 |
 | [Barre di navigazione e di azione](barre.md) | 23 | 328 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 62 | 569 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 572 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
@@ -44,7 +44,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
-| [engine-share-in](share-in.md) | 3 | 69 |
+| [engine-share-in](share-in.md) | 3 | 71 |
 | [engine-media](media.md) | 13 | 181 |
 | [engine-ink](ink.md) | 12 | 180 |
 | [engine-editor](editor.md) | 14 | 146 |
@@ -64,8 +64,8 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-scan e engine-scan-core](scan.md) | 11 | 130 |
 | [engine-map](map.md) | 13 | 186 |
 | [engine-health](health.md) | 8 | 148 |
-| [engine-diagnostics](diagnostics.md) | 10 | 109 |
-| [engine-feedback](feedback.md) | 5 | 66 |
+| [engine-diagnostics](diagnostics.md) | 11 | 122 |
+| [engine-feedback](feedback.md) | 5 | 68 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |
 | [engine-ai: chiavi, rete, voce](ai-chiavi-rete-voce.md) | 16 | 182 |

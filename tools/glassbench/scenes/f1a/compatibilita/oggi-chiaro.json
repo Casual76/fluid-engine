@@ -316,7 +316,7 @@
         "backdropResolution": 1,
         "sizeResponse": 1
       },
-      "tint": "#1F9E6E5C",
+      "tint": "#504CC75C",
       "_caso": "Engine: un tasto di vetro scelto (accento al 36%). Da: engine-ui, fluid/FluidGlassControls.kt:243 (selectionTint di glassControlSurface)"
     },
     {

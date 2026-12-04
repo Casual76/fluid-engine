@@ -119,8 +119,9 @@ class FluidGlassButtonStyleTest {
     assertTrue("un centesimo in meno non regge", fluidProminentWorstContrast(accent, coverage - 0.01f) < target)
     // Gli accenti del tema sono opachi: l'alfa non e' un pavimento, o ogni tasto in evidenza sarebbe pieno.
     assertEquals(coverage, fluidProminentCoverage(accent.copy(alpha = 0.3f)), 1e-6f)
-    assertEquals(0.919f, coverage, 0.005f)
-    assertEquals(0.670f, fluidProminentCoverage(FluidDefaultBrand.resolve(true)), 0.005f)
+    // Due riferimenti numerici fissi per la copertura; la palette di serie è provata per contrasto sopra.
+    assertEquals(0.919f, fluidProminentCoverage(Color(0xFF1F9E6E)), 0.005f)
+    assertEquals(0.670f, fluidProminentCoverage(Color(0xFF2ED8A0)), 0.005f)
   }
 
   @Test

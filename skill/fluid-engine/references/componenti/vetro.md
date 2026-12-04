@@ -617,6 +617,10 @@ di serie nessuno lo legge.
   scena `vetro-tinto` degli «Elementi dinamici» mostra gli elementi tinti su tre fondi. Col vetro di prima (`Classic`, sotto Android 13) restano l'accento pieno, la pellicola
   d'accento della selezione e il tasto in evidenza di prima. Restano pieni, come in iOS, i segni che non sono vetro: i
   badge, i pallini, la spunta della selezione, la piastrella dell'icona di una notifica.
+  **F8.91b.** Il tasto o il chip scelto con vetro vero riceve l'inchiostro insieme alla sua tinta.
+  I due estremi del corpo e del ripiego sono nero e bianco. Un gruppo a cavallo di un confine tiene il proprio lato
+  (D7) e i suoi controlli scelti restano leggibili. La soglia è 3:1 per un simbolo e 4,5:1 per un'etichetta.
+  Quando lo stesso inchiostro richiede più contrasto, la tinta usa la pellicola a copertura calcolata del tasto in evidenza.
 - **Il cursore dell'utente** (sotto).
 
 **Il giro dei piccoli.** Quando lo sfondo sotto un vetro piccolo passa da chiaro a scuro (o il contrario) il vetro **gira**: il

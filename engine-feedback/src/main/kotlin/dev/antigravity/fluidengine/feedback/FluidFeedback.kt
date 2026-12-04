@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.runtime.Immutable
 import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
+import dev.antigravity.fluidengine.diagnostics.FluidReportSectionResult
+import dev.antigravity.fluidengine.diagnostics.FluidReportSectionStatus
+import dev.antigravity.fluidengine.diagnostics.FluidReportSections
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.lab.FluidLab
 import java.io.File
@@ -64,6 +67,8 @@ class FluidFeedbackConfig(
  * il foglio lo sostituisce a ogni cambio, sul thread principale.
  *
  * @param credit come vuole essere ringraziato (un nome o `@utente` di GitHub); vuoto per nessuno.
+ * @param excludedSections F8.94 · le chiavi delle sezioni dell'app che l'utente ha spento in «Cosa parte»: la loro funzione
+ *   non si chiama e il testo non parte.
  */
 @Immutable
 data class FluidFeedbackDraft(
@@ -75,7 +80,11 @@ data class FluidFeedbackDraft(
   val includeCrashes: Boolean = true,
   val includeLog: Boolean = true,
   val credit: String = "",
+  val excludedSections: Set<String> = emptySet(),
 ) {
+  /** F8.94 · Vero se la sezione [key] dell'app parte (di serie tutte). */
+  fun includesSection(key: String): Boolean = key !in excludedSections
+
   /** Vero se c'è qualcosa da mandare: una frase o uno screenshot. */
   val canSend: Boolean get() = description.isNotBlank() || (screenshot != null && includeScreenshot)
 
@@ -86,6 +95,9 @@ data class FluidFeedbackDraft(
 /**
  * Le informazioni che una segnalazione può allegare, raccolte quando il foglio si apre ([collect]). Niente di nascosto:
  * il foglio le mostra tutte, e parte solo ciò che l'utente lascia acceso.
+ *
+ * F8.94 · Le sezioni dell'app ([appSections]) sono l'eccezione: all'apertura c'è solo il nome, e il testo si chiede quando
+ * l'utente manda ([collectAppSections]), già filtrato e tagliato.
  */
 @Immutable
 class FluidFeedbackInfo(
@@ -104,7 +116,35 @@ class FluidFeedbackInfo(
   val crashes: List<String>,
   val log: List<String>,
   val createdAtMillis: Long,
+  val appSections: List<FluidReportSectionResult> = emptyList(),
 ) {
+  /**
+   * F8.94 · Le stesse informazioni col testo delle sezioni dell'app che [draft] manda: le funzioni registrate si chiamano
+   * **adesso**, quindi si chiama solo quando l'utente manda. [FluidFeedbackFile.writeToFile] lo fa da sé; per la issue lo
+   * si chiama prima di [FluidFeedbackText.issueUrl]. Senza sezioni da chiedere torna questa stessa, senza aspettare.
+   * Una sezione tolta dal registro nel frattempo non c'è più; una già chiesta non si richiede.
+   */
+  suspend fun collectAppSections(
+    draft: FluidFeedbackDraft,
+    labels: FluidFeedbackLabels = FluidFeedbackLabels.of(FluidLanguage.current),
+  ): FluidFeedbackInfo {
+    val wanted = appSections.filter { it.status == FluidReportSectionStatus.Pending && draft.includesSection(it.key) }
+    if (wanted.isEmpty()) return this
+    val collected = FluidReportSections.collect(wanted.map { it.key }, cutNote = labels.appSectionCut).associateBy { it.key }
+    return copyWith(
+      appSections.mapNotNull { section ->
+        if (section !in wanted) return@mapNotNull section
+        // Il nome resta quello che il foglio ha mostrato.
+        collected[section.key]?.let { FluidReportSectionResult(it.key, section.title, it.status, it.text, it.originalLength, it.error) }
+      },
+    )
+  }
+
+  private fun copyWith(sections: List<FluidReportSectionResult>) = FluidFeedbackInfo(
+    appName, appId, appVersion, versionCode, buildType, engineVersion, device, android, language, screen, appearance,
+    experiments, crashes, log, createdAtMillis, sections,
+  )
+
   /** Le righe «etichetta — valore» dell'app e del telefono, nell'ordine in cui si leggono. */
   fun deviceRows(labels: FluidFeedbackLabels): List<Pair<String, String>> = listOf(
     labels.rowApp to "$appName $appVersion ($versionCode)" + if (buildType != "release") " · $buildType" else "",
@@ -163,6 +203,10 @@ class FluidFeedbackInfo(
         crashes = crashes.map(FluidPrivacyScrubber::scrub),
         log = feedbackLogLines(config.logLines),
         createdAtMillis = now,
+        // F8.94: solo i nomi. Le funzioni si chiamano all'invio, non qui.
+        appSections = FluidReportSections.sections().map {
+          FluidReportSectionResult(it.key, it.title(words), FluidReportSectionStatus.Pending)
+        },
       )
     }
   }
@@ -195,6 +239,10 @@ object FluidFeedbackText {
    * Il corpo della issue in Markdown: «Cosa non va», l'app e il telefono in una tabella, le funzioni in prova, gli
    * ultimi crash, gli ultimi [logLimit] eventi in un blocco richiudibile, dove allegare lo screenshot ([screenshotName])
    * e i ringraziamenti. La frase dell'utente passa dal filtro dei dati personali: la issue è pubblica.
+   *
+   * F8.94 · Dopo gli eventi, un blocco richiudibile per ogni sezione dell'app che la bozza manda: il testo (al massimo
+   * gli ultimi [sectionLimit] caratteri di ognuna), o la frase che dice perché non c'è. Una sezione non ancora chiesta
+   * (l'anteprima del foglio) dice che il testo si prende all'invio.
    */
   fun issueBody(
     draft: FluidFeedbackDraft,
@@ -203,6 +251,7 @@ object FluidFeedbackText {
     screenshotName: String? = null,
     logLimit: Int = info.log.size,
     crashLimit: Int = info.crashes.size,
+    sectionLimit: Int = Int.MAX_VALUE,
   ): String = buildString {
     appendLine("### ${labels.whatsWrong}")
     appendLine(FluidPrivacyScrubber.scrub(draft.description.trim()).ifBlank { labels.noDescription })
@@ -238,15 +287,44 @@ object FluidFeedbackText {
       appendLine("```")
       appendLine("</details>")
     }
+    for (section in info.appSections) {
+      if (!draft.includesSection(section.key)) continue
+      appendLine()
+      appendLine("<details><summary>${section.title.replace('<', '‹').replace('>', '›')}</summary>")
+      appendLine()
+      if (section.hasText) {
+        val text = ending(section.text, sectionLimit)
+        if (text.isNotEmpty()) {
+          appendLine("```")
+          appendLine(text.replace("```", "'''"))
+          appendLine("```")
+        }
+        if (text.length < section.text.length) appendLine(if (text.isEmpty()) labels.appSectionNotInIssue else labels.appSectionEndOnly)
+      } else {
+        appendLine(section.note(labels))
+      }
+      appendLine("</details>")
+    }
     appendLine()
     appendLine("---")
     append(labels.issueCredit(FluidPrivacyScrubber.scrub(draft.credit.trim()), info.appName))
   }
 
+  /** Gli ultimi [max] caratteri di [text], da inizio riga. */
+  private fun ending(text: String, max: Int): String {
+    if (text.length <= max) return text
+    if (max <= 0) return ""
+    val start = text.length - max
+    val newline = text.indexOf('\n', start - 1)
+    if (newline >= 0 && newline < text.lastIndex) return text.substring(newline + 1)
+    return text.substring(if (text[start].isLowSurrogate()) start + 1 else start)
+  }
+
   /**
    * L'indirizzo della pagina «nuova issue» di [github] con titolo e corpo già scritti. Se è troppo lungo per GitHub si
-   * accorcia togliendo prima gli eventi più vecchi, poi i crash, poi la coda della frase: non si taglia mai a metà di
-   * un carattere codificato.
+   * accorcia togliendo prima gli eventi più vecchi, poi (F8.94) l'inizio delle sezioni dell'app, poi i crash, poi la coda
+   * della frase: non si taglia mai a metà di un carattere codificato. Le sezioni vanno prima chieste con
+   * [FluidFeedbackInfo.collectAppSections].
    */
   fun issueUrl(
     draft: FluidFeedbackDraft,
@@ -259,16 +337,18 @@ object FluidFeedbackText {
     val title = title(draft, info, labels)
     var logs = info.log.size
     var crashes = info.crashes.size
+    var sections = info.appSections.maxOfOrNull { it.text.length } ?: 0
     var description = draft.description
     while (true) {
-      val body = issueBody(draft.copy(description = description), info, labels, screenshotName, logs, crashes)
+      val body = issueBody(draft.copy(description = description), info, labels, screenshotName, logs, crashes, sections)
       val url = buildIssueUrl(github, title, body)
       if (url.length <= maxLength) return url
       when {
         logs > 0 -> logs = (logs - maxOf(1, logs / 4)).coerceAtLeast(0)
+        sections > 0 -> sections = if (sections > 400) sections * 3 / 4 else 0
         crashes > 0 -> crashes--
         description.length > 200 -> description = description.take(description.length * 3 / 4).trimEnd() + "…"
-        else -> return buildIssueUrl(github, title, issueBody(draft.copy(description = description.take(200)), info, labels, null, 0, 0))
+        else -> return buildIssueUrl(github, title, issueBody(draft.copy(description = description.take(200)), info, labels, null, 0, 0, 0))
       }
     }
   }
@@ -291,4 +371,17 @@ object FluidFeedbackText {
     val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.ROOT).format(Date(info.createdAtMillis))
     return "Segnalazione-$slug-$stamp.$extension"
   }
+}
+
+/** F8.94 · Vero se la sezione ha un testo da mandare. */
+internal val FluidReportSectionResult.hasText: Boolean
+  get() = status == FluidReportSectionStatus.Collected || status == FluidReportSectionStatus.Cut
+
+/** F8.94 · Il testo della sezione, o la frase che dice perché non c'è (o che arriva all'invio). */
+internal fun FluidReportSectionResult.note(labels: FluidFeedbackLabels): String = when (status) {
+  FluidReportSectionStatus.Pending -> labels.appSectionPending(FluidReportSections.MaxSectionChars)
+  FluidReportSectionStatus.Collected, FluidReportSectionStatus.Cut -> text
+  FluidReportSectionStatus.Empty -> labels.appSectionEmpty
+  FluidReportSectionStatus.TimedOut -> labels.appSectionTimedOut((FluidReportSections.TimeoutMillis / 1_000).toInt())
+  FluidReportSectionStatus.Failed -> labels.appSectionFailed(error.orEmpty())
 }

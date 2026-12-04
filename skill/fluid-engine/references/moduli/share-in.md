@@ -29,6 +29,9 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | le copie private fuori dalla cache (F8.88, E-55) | `rememberFluidShareInState(intent, policy, copiesIn = File(filesDir, "arrivi"))`, e la pulizia con `FluidShareInFiles.clean(cartella, giorni)` quando vuole l'app |
 | il nome modificabile di un file solo (F8.88, E-54) | `FluidShareInSheet(…, editableName = true)`: l'estensione resta, l'app riceve la copia col nome nuovo |
 | la scelta della cartella dell'app prima di «Salva» (F8.88, E-54) | `FluidShareInSheet(…, onChooseDestination = { laMiaScelta() })`: una funzione sospesa che dà una `FluidShareInDestination` o null |
+| lasciare libero più spazio sul telefono (F8.97, E-69) | `FluidShareInPolicy(minFreeBytes = 512L * 1024 * 1024)` (di serie 64 MiB) |
+| sapere quando la sessione finisce davvero, a copia ferma (F8.97, E-70) | `rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`; `state.folder` c'è da subito |
+| il nome finale di un file (F8.97, E-71) | `contenuto.nameOf(file)` (o `contenuto.names`): la copia resta col suo nome |
 | «Riprova» per i file che non si leggevano (F8.88, E-56) | `FluidShareInSheet(…, showRetry = true)`, o `state.retry(context)` dall'app, o `FluidShareIn.retry(context, copie, policy, cartella)` |
 
 ## Le forme di Android
@@ -121,11 +124,20 @@ una classe che l'app non conosce in un **altro** extra puo' far lanciare la lett
 - F8.88 (E-58) · i nomi delle copie stanno nei **255 byte** UTF-8 di Android (non 120 caratteri, che in giapponese o con
   le emoji erano fino a 480 byte): si accorcia la parte prima dell'estensione, senza spezzare un carattere, e si tengono
   8 byte per « (2)»…; anche un nome col suffisso resta nei 255;
-- F8.88 (E-59) · **lo spazio libero** si guarda prima di ogni file (il peso dichiarato più un margine di 64 MB) e durante,
-  ogni 8 MB scritti, con `StorageManager.getAllocatableBytes` (che conta anche la cache che Android può liberare; se non
-  risponde, lo spazio usabile del disco). Quando finisce, o un errore di scrittura dice `ENOSPC`, il file a metà si toglie
-  e il motivo è `NoSpace` («spazio finito»): un `content://` con un flusso senza fine non riempie più il telefono fino ai
-  tetti della politica;
+- F8.97 (E-72) · nei nomi delle copie, e nei nomi **mostrati** (la riga «Non arrivati: …», la tessera dell'anteprima,
+  TalkBack), i caratteri di controllo (C0, DEL, C1) e quelli che cambiano la direzione del testo (U+061C, U+200E,
+  U+200F, U+202A…U+202E, U+2066…U+2069) o vanno a capo (U+2028, U+2029) diventano `_`: «fattura‮fdp.exe», che si
+  leggeva «fatturaexe.pdf», si legge «fattura_fdp.exe». Restano gli invisibili che servono alle emoji (U+200D);
+- F8.88 (E-59), F8.97 (E-69) · **lo spazio libero** si guarda prima di ogni file (il peso dichiarato più il margine
+  `FluidShareInPolicy.minFreeBytes`, di serie 64 MiB) e durante, ogni 8 MB scritti. Lo spazio è quello **vero**: il
+  minimo fra `StorageManager.getAllocatableBytes` e lo spazio usabile della cartella della sessione. Prima contava solo
+  `getAllocatableBytes`, che comprende la cache delle altre app: Android la libera solo quando qualcuno la chiede, e con
+  molta cache la copia scriveva fino al disco pieno. (Perché non `StorageManager.allocateBytes(fd, n)` a blocchi: libera
+  sì la cache, ma allunga il file a `n` byte, e una copia che si ferma o un flusso corto lascerebbero in fondo byte vuoti da
+  tagliare; su una SD in FAT o su FUSE lancia. Il minimo non tocca il file: al più rifiuta una copia che ci starebbe dopo
+  aver svuotato le cache, e lo dice.) Quando lo spazio finisce, o un errore dice `ENOSPC`/`EDQUOT` **dovunque** (alla
+  creazione del file, all'apertura dell'uscita, scrivendo, chiudendo), il pezzo a metà si toglie e il motivo è `NoSpace`
+  («spazio finito»): un `content://` con un flusso senza fine non riempie più il telefono;
 - l'avanzamento arriva al più ogni 256 KB e alla fine di ogni file.
 
 Il permesso di lettura vale finché l'attività che ha ricevuto vive: per questo la copia parte appena lo stato si compone
@@ -140,6 +152,19 @@ prese l'app. Per il resto `FluidShareInFiles.clean(context)` (fuori dal thread p
 un giorno) va chiamata dall'app, per esempio all'avvio con `FluidShareFiles.clean`: senza, le copie restano nella cache
 finché Android non la svuota. Senza un `ViewModelStoreOwner` (una prova) e con `receive` chiamata a mano non si toglie
 niente da sé.
+
+### La fine della sessione (F8.97, E-70)
+
+`state.folder` è il percorso della cartella dell'arrivo **da subito**, alla prima composizione, prima della lettura e
+della copia (la cartella la crea la copia): l'app lo può scrivere nel suo diario prima che arrivi il primo byte.
+
+Quando l'attività si chiude **davvero** (Android cancella la sessione dell'arrivo solo con `isFinishing`, mai per una
+rotazione o un cambio di tema) l'engine ferma la copia, «Riprova» o un salvataggio a metà, **aspetta che siano fermi**
+(la copia cancellata toglie il suo pezzo a metà) e poi, fuori dal thread principale, chiama
+`rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`. Vale anche con `copiesIn`: lì l'engine non
+tocca la cartella, e l'app la può togliere (o tenere) sapendo che nessun pezzo si scrive più. Nella cache una sessione non
+salvata è già tolta quando arriva (E-59). La funzione lavora col `Context` dell'applicazione (l'attività non c'è più);
+senza un `ViewModelStoreOwner` (una prova) non arriva.
 
 ### La cartella delle copie (F8.88, E-55)
 
@@ -166,8 +191,10 @@ la barra dell'avanzamento, e le destinazioni (la prima, o quella della scorciato
 salvataggio dell'app, sospeso): «Salvo…», la spunta, poi `onClose`. Un errore lascia il foglio aperto con «Non si è
 salvato». **Mentre salva, niente chiude il foglio**: «Annulla» è spento, il velo e il dito non lo chiudono (il foglio
 torna su), perché l'attività che si chiude cancellerebbe il salvataggio a metà senza dirlo (R2). Anche **Indietro**:
-mentre salva lo prende il foglio e non fa niente; fuori dal salvataggio Android chiude l'attività come sempre (R4). La
-destinazione scelta si salva per chiave e resta dopo una rotazione.
+mentre salva lo prende il foglio e non fa niente (R4); prima e fuori dal salvataggio (in lettura, in copia, «pronto»,
+«niente») lo prende il foglio e si chiude come con «Annulla», **passando da `onClose`** (F8.97, E-70: prima lo prendeva
+Android e l'attività si chiudeva senza che l'app lo sapesse). A salvataggio finito, o mentre il foglio si sta già
+chiudendo, Indietro torna ad Android come sempre. La destinazione scelta si salva per chiave e resta dopo una rotazione.
 
 **Una ricreazione non interrompe il lavoro** (R5, Sol W4 3). Dentro un'attività `rememberFluidShareInState` tiene lo
 stato, la copia e il salvataggio in una sessione dell'arrivo che sopravvive alla ricreazione (un `ViewModel` con la
@@ -211,8 +238,11 @@ Tre aggiunte di Pampa Archive, **spente di serie**: senza i parametri nuovi il f
   l'estensione si vede dopo, in grigio, e il cursore non ci entra (una `VisualTransformation`; l'estensione è quella vera,
   la regola del titolo dei visori: niente punto in testa, al più dieci caratteri, niente spazi). Il nome scritto si
   ripulisce come quello delle copie (`/ \ : * ? " < > |` diventano `_`, niente punti o spazi ai bordi) e sta nei 255 byte.
-  Vuoto, «Salva» è spento. Al tocco di «Salva» la copia privata si rinomina **prima** di `onSave`: l'app riceve in
-  `content.files` il file col nome nuovo, senza cambiare niente nel suo salvataggio. Il testo scritto sta nello stato
+  Vuoto, «Salva» è spento. **F8.97 (E-71): la copia privata non si rinomina più.** L'app riceve il nome scritto come
+  **nome finale**, `content.nameOf(file)` (la mappa `content.names`), e mette il file al suo posto con quel nome; una
+  rinomina, se le serve, la fa lei dopo aver scritto la sua scheda. Prima l'engine rinominava la copia prima di `onSave`:
+  un processo morto in mezzo lasciava una copia col nome nuovo che l'app non conosceva. **Cambia per chi usa già
+  `editableName`**: `content.files[0].name` è ora il nome della copia, non quello scritto; si usa `nameOf`. Il testo scritto sta nello stato
   dell'arrivo (resta dopo una ricreazione). Con la tastiera aperta il foglio sale sopra di lei (`WindowInsets.ime`).
 - **`onChooseDestination = { … }`** · in fondo alle destinazioni la riga «Scegli…» (icona cartella, tag
   `FluidShareInTags.Choose`). Al tocco il foglio chiama la funzione **sospesa** dell'app, che apre la sua scelta della
@@ -261,7 +291,7 @@ e, per le scorciatoie, `res/xml/shortcuts.xml` con `<share-target android:target
 tipi, la `category` passata a `FluidShareInShortcuts.publish`) e il meta-data `android.app.shortcuts` sull'attività di
 lancio. L'ordine dei suggerimenti lo decide Android, non l'app.
 
-## Per Pampa Archive (F8.88)
+## Per Pampa Archive (F8.88, F8.97)
 
 ```kotlin
 class SalvaNellArchivio : ComponentActivity() {
@@ -273,7 +303,12 @@ class SalvaNellArchivio : ComponentActivity() {
         // E-55 · Le copie private nei file privati, tenute 30 giorni se non si salvano (D-60): la pulizia è dell'app.
         val copie = remember { File(applicationContext.filesDir, "arrivi") }
         LaunchedEffect(copie) { withContext(Dispatchers.IO) { FluidShareInFiles.clean(copie, olderThanMillis = 30L * 24 * 60 * 60 * 1000) } }
-        val state = rememberFluidShareInState(intent, archivePolicy, copiesIn = copie)
+        // E-69 · 512 MB sempre liberi. E-70 · La fine vera della sessione, a copia ferma: il diario decide se tenerla.
+        val app = applicationContext
+        val state = rememberFluidShareInState(intent, archivePolicy.copy(minFreeBytes = 512L * 1024 * 1024), copiesIn = copie,
+          onSessionClosed = { cartella, salvato -> diario.sessioneChiusa(app, cartella, salvato) })
+        // E-70 · Il percorso c'è già alla prima composizione: il diario lo annota prima della copia.
+        LaunchedEffect(state) { state.folder?.let { diario.annota(app, it) } }
 
         // E-54 · «Scegli…»: il foglio delle cartelle dell'archivio, prima di «Salva».
         var scelta by remember { mutableStateOf<CompletableDeferred<FluidShareInDestination?>?>(null) }
@@ -287,6 +322,7 @@ class SalvaNellArchivio : ComponentActivity() {
         FluidShareInSheet(
           state = state,
           destinations = ultimeEPreferite,                 // l'ultima usata in cima, i preferiti, i server di casa
+          // E-71 · Il nome finale è contenuto.nameOf(file): la copia resta col suo nome finché l'archivio non ha la scheda.
           onSave = { dove, contenuto -> archivio.salva(applicationContext, dove, contenuto) },   // D-59: chiede se il nome c'è già
           onClose = { finish() },
           title = "Pampa Archive",
@@ -334,3 +370,9 @@ niente di nuovo, il nome cambiato con l'estensione e «Salva» spento a nome vuo
 e scelto) e la cartella che entra nella lista, `copiesIn` nei file privati, «Riprova» che riporta un file e il permesso
 scaduto detto dalla riga di stato. `F8p10ShareInTest` ora costruisce le condivisioni con la concessione esplicita, come
 `startActivity`.
+F8.97 (Pampa Archive E-69…E-72), in `engine-share-in/src/test`, Robolectric col foglio vero: `F8p97ShareInDefectsTest`
+(cade sulla base `base-r24i`: Indietro in «pronto» passa da `onClose` e un secondo Indietro torna ad Android; il percorso
+della sessione c'è alla prima composizione; con `editableName` la copia arriva a `onSave` col suo nome; la riga «Non
+arrivati» e il nome della copia senza caratteri di controllo o di direzione) e `F8p97ShareInTest` (lo spazio vero come
+minimo, il margine della politica, `ENOSPC` alla creazione e `EDQUOT` alla chiusura senza resti; `onSessionClosed` dopo
+la copia ferma, con la cartella dell'app e nella cache, e quando l'attività si chiude davvero; il nome finale in `names`).

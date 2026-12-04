@@ -219,7 +219,9 @@ class F7p33bGroupCoherenceTest {
     val toggle = compose.onAllNodesWithTag(FluidLiveTextTags.Button, useUnmergedTree = true).fetchSemanticsNodes().first()
     assertTrue("l'azione rapida sta sulla carta", quick.boundsInWindow.center.x < width * split)
     assertTrue("il tasto sta sul tavolo", toggle.boundsInWindow.center.x > width * split)
-    assertEquals("un lato solo per tutta la riga: $sides", 1, sides.values.map { it.first }.distinct().size)
+    val untinted = sides.filterKeys { it != FluidLiveTextTags.Button }
+    assertEquals("un lato solo per i comandi che seguono il gruppo: $sides", 1, untinted.values.map { it.first }.distinct().size)
+    assertTrue("il simbolo del tasto tinto si legge sul suo corpo: $sides", sides.getValue(FluidLiveTextTags.Button).second >= 3f)
     // In F7.33b decideva il grappolo più grande dei piccoli (qui l'azione rapida, sulla carta), e i comandi sopra il tavolo
     // stavano a 3,8:1 («Testo») e 3,0:1 (il tasto): il caso dubbio del rapporto. Dalla F7.33c (D7) la riga è a cavallo e
     // vince il tema (qui chiaro): il contrasto di ogni comando lo misura F7p33cStraddleTest; qui si controlla che restino

@@ -128,8 +128,10 @@ data class FluidSceneErrorStrings(
   val incompleteStlFace: String = "Faccia STL incompleta",
   val tooManyStlVertices: String = "Troppi vertici in una faccia STL",
   val objIndexTooLarge: String = "L'indice OBJ supera un milione di voci per attributo",
+  /** Dalla F8.96 (E-68) non si usa più: un MTL che manca lascia il modello grigio. Resta per le app che la scrivono. */
   val missingMaterial: (path: String) -> String = { "Manca il materiale OBJ $it" },
   val unsupportedObjFace: String = "La faccia OBJ ha un numero di vertici non supportato",
+  /** Dalla F8.96 (E-68) non si usa più: una texture che manca lascia il colore del materiale. Resta per le app. */
   val missingTexture: (path: String) -> String = { "Manca la texture OBJ $it" },
   val badObjIndex: String = "Indice OBJ non valido",
   val objIndexOutOfRange: String = "Indice OBJ fuori dalla tabella",

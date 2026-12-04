@@ -132,7 +132,7 @@ object FluidFeedbackTags {
   const val PreviewToggle = "fluid-feedback:mostra"
   const val Credit = "fluid-feedback:crediti"
 
-  /** L'interruttore di una parte («screenshot», «telefono», «prove», «arresti», «eventi»). */
+  /** L'interruttore di una parte («screenshot», «telefono», «prove», «arresti», «eventi», o `sezione:<chiave>`). */
   fun include(part: String): String = "fluid-feedback:parte:$part"
 }
 
@@ -171,6 +171,8 @@ class FluidFeedbackState internal constructor(
 
   internal var shareItem by mutableStateOf<FluidShareItem?>(null)
   internal var busy by mutableStateOf(false)
+  // F8.94 · La issue aspetta il testo delle sezioni dell'app.
+  internal var opening by mutableStateOf(false)
   internal var message by mutableStateOf<String?>(null)
   private var serial = 0
 
@@ -246,6 +248,7 @@ class FluidFeedbackState internal constructor(
             draft.credit,
             state.message.orEmpty(),
             share ?: "",
+            ArrayList(draft.excludedSections),
           )
         },
         restore = { saved ->
@@ -260,6 +263,7 @@ class FluidFeedbackState internal constructor(
               includeCrashes = saved.getOrNull(6) as? Boolean ?: true,
               includeLog = saved.getOrNull(7) as? Boolean ?: true,
               credit = saved.getOrNull(8) as? String ?: "",
+              excludedSections = (saved.getOrNull(11) as? List<*>)?.filterIsInstance<String>()?.toSet().orEmpty(),
             )
             message = (saved.getOrNull(9) as? String)?.takeIf { it.isNotEmpty() }
             shareItem = saved.getOrNull(10)?.takeIf { it != "" }?.let { FluidShareItem.Saver.restore(it) }
@@ -440,6 +444,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
             val ready = info ?: return@FluidButton
             state.busy = true
             state.message = null
+            val collects = ready.appSections.any { draft.includesSection(it.key) }
             scope.launch {
               val result = runCatching {
                 // Lo ZIP (F8.24b): LEGGIMI.txt, il JSON, lo screenshot segnato e il registro pulito, nella cartella del
@@ -448,12 +453,14 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
                 FluidShareItem.file(context, file, FluidFeedbackFile.MimeType)
               }
               state.busy = false
-              result.onSuccess { state.shareItem = it }.onFailure { state.message = labels.failed }
+              // F8.94: se mentre si chiedevano le sezioni il foglio è stato chiuso, il foglio Condividi non salta fuori da solo.
+              result.onSuccess { if (!collects || state.phase == FeedbackPhase.Composing) state.shareItem = it }
+                .onFailure { state.message = labels.failed }
             }
           },
           modifier = Modifier.testTag(FluidFeedbackTags.SendFile),
           size = FluidButtonSize.Large,
-          enabled = draft.canSend && info != null && !state.busy,
+          enabled = draft.canSend && info != null && !state.busy && !state.opening,
           loading = state.busy,
           fillWidth = true,
           leading = { FluidIcon(FluidIcons.FolderZip, contentDescription = null) },
@@ -464,25 +471,36 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
             text = labels.openIssue,
             onClick = {
               val ready = info ?: return@FluidButton
+              // F8.94: con le sezioni dell'app si aspetta il loro testo, e il tasto lo dice.
+              val collects = ready.appSections.any { draft.includesSection(it.key) }
+              if (collects) state.opening = true
               scope.launch {
-                val name = FluidFeedbackText.fileName(ready, "png")
-                val saved = draft.attachedScreenshot?.let { FluidFeedbackFile.saveToDownloads(context, it, name) }
-                val url = FluidFeedbackText.issueUrl(draft, ready, github, labels, screenshotName = if (saved != null) name else null)
-                val opened = runCatching {
-                  context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }.isSuccess
-                if (opened) {
-                  state.discard()
-                  state.close()
-                } else {
-                  state.message = labels.failed
+                try {
+                  val full = ready.collectAppSections(draft, labels)
+                  // Chiuso il foglio mentre si aspettava: il browser non si apre da solo.
+                  if (collects && state.phase != FeedbackPhase.Composing) return@launch
+                  val name = FluidFeedbackText.fileName(full, "png")
+                  val saved = draft.attachedScreenshot?.let { FluidFeedbackFile.saveToDownloads(context, it, name) }
+                  val url = FluidFeedbackText.issueUrl(draft, full, github, labels, screenshotName = if (saved != null) name else null)
+                  val opened = runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                  }.isSuccess
+                  if (opened) {
+                    state.discard()
+                    state.close()
+                  } else {
+                    state.message = labels.failed
+                  }
+                } finally {
+                  state.opening = false
                 }
               }
             },
             modifier = Modifier.testTag(FluidFeedbackTags.OpenIssue),
             style = FluidButtonStyle.Tinted,
             size = FluidButtonSize.Large,
-            enabled = draft.canSend && info != null && !state.busy,
+            enabled = draft.canSend && info != null && !state.busy && !state.opening,
+            loading = state.opening,
             fillWidth = true,
             leading = { FluidIcon(FluidIcons.Public, contentDescription = null) },
           )
@@ -622,6 +640,16 @@ private fun FeedbackParts(state: FluidFeedbackState, labels: FluidFeedbackLabels
       }
       if (info != null && info.log.isNotEmpty()) {
         add(FeedbackPart("eventi", labels.sendsLog(info.log.size), "", draft.includeLog) { on -> state.update { it.copy(includeLog = on) } })
+      }
+      // F8.94: un interruttore per ogni sezione dell'app. Qui c'è solo il nome: il testo si chiede all'invio.
+      info?.appSections?.forEach { section ->
+        add(
+          FeedbackPart("sezione:${section.key}", section.title, labels.appSectionDetail, draft.includesSection(section.key)) { on ->
+            state.update {
+              it.copy(excludedSections = if (on) it.excludedSections - section.key else it.excludedSections + section.key)
+            }
+          },
+        )
       }
     }
     FluidListGroup {

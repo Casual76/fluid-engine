@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer
 
+import android.util.Log
 import android.view.SurfaceView
 import android.view.TextureView
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaDurationLoader
+import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidAudioSpeed
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaSession
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidVideoGeometry
@@ -47,6 +49,8 @@ import kotlinx.coroutines.flow.first
  * - [positionMillis] si aggiorna **a ogni fotogramma** mentre suona (lo scrubber scorre senza scatti) e a ogni
  *   evento del player; a riposo non costa niente.
  * - [durationMillis] è `null` finché la durata non è nota (una diretta, un flusso che carica); allora [canSeek] è falso.
+ * - [error] è la frase per una persona di `PlaybackException` (F8.96, [FluidMediaErrorStrings.describe]); il messaggio
+ *   di Media3 e il codice finiscono nel registro (tag `FluidMedia3`).
  * - [play] prepara un player fermo e riparte da capo se il file era finito; [seekTo] si limita alla durata.
  * - Tutto va chiamato sul thread del player (di solito il principale, quello di Compose).
  *
@@ -83,6 +87,7 @@ class FluidMedia3Session(val player: Player) : FluidMediaSession, FluidMediaDura
     private set
 
   private var attached = false
+  private var logged: PlaybackException? = null
 
   private val listener = object : Player.Listener {
     override fun onIsPlayingChanged(isPlaying: Boolean) = refresh()
@@ -170,7 +175,14 @@ class FluidMedia3Session(val player: Player) : FluidMediaSession, FluidMediaDura
       player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) && player.isCurrentMediaItemSeekable
     canChangePlaybackSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
     if (canChangePlaybackSpeed) playbackSpeed = player.playbackParameters.speed
-    error = player.playerError?.let { it.message ?: it.errorCodeName }
+    // F8.96 (E-65 di Pampa Archive): sullo schermo la frase per una persona, nella lingua del telefono; il messaggio di
+    // Media3 («Source error») e il codice tecnico solo nel registro, una volta per errore.
+    val failure = player.playerError
+    if (failure != null && failure !== logged) {
+      logged = failure
+      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}): ${failure.message}", failure)
+    }
+    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
     val size = player.videoSize
     videoAspectRatio = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null
   }
@@ -187,6 +199,8 @@ class FluidMedia3Session(val player: Player) : FluidMediaSession, FluidMediaDura
     }
   }
 }
+
+private const val LogTag = "FluidMedia3"
 
 /**
  * La sessione di [player] per questa composizione: ascolta il player finché resta, e tiene la posizione al passo

@@ -390,6 +390,27 @@ class FluidDiagnostics internal constructor(
     fun get(): FluidDiagnostics? = installed
 
     /**
+     * F8.94 · Aggiunge a «Segnala un problema» una sezione di testo diagnostico dell'app ([FluidReportSections.add]):
+     *
+     * ```kotlin
+     * FluidDiagnostics.addSection("soloist", title = "Soloist log", titleItalian = "Registro di Soloist") { soloist.dump() }
+     * ```
+     *
+     * [text] si chiama **solo quando l'utente manda il rapporto**, in sottofondo, con un tempo massimo
+     * ([FluidReportSections.TimeoutMillis]); il testo passa dal filtro dei dati personali e ha un tetto
+     * ([FluidReportSections.MaxSectionChars]). Non serve [install]. Nei rapporti automatici della diagnostica (la coda e
+     * il server) la sezione **non** entra: restano senza testo libero.
+     */
+    fun addSection(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String) {
+      FluidReportSections.add(key, title, titleItalian, text)
+    }
+
+    /** F8.94 · Toglie la sezione [key] di [addSection] (per esempio quando la funzione si spegne). */
+    fun removeSection(key: String) {
+      FluidReportSections.remove(key)
+    }
+
+    /**
      * Accende la diagnostica nel processo, una volta: il gestore dei crash, i fotogrammi delle attività e, cinque
      * secondi dopo, la lettura delle chiusure di sistema e l'invio (solo col sì). Una seconda chiamata torna la prima.
      */

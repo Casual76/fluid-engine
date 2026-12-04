@@ -93,6 +93,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import dev.antigravity.fluidengine.ui.glass.field.GlassPaintedScrim
+import dev.antigravity.fluidengine.ui.page.FluidPageBarGlass
 import dev.antigravity.fluidengine.ui.page.FluidPageBarNavigation
 import dev.antigravity.fluidengine.ui.page.FluidPageHostState
 import dev.antigravity.fluidengine.ui.page.LocalFluidPagePreparing
@@ -756,6 +757,27 @@ fun FluidAdaptiveNavigation(
           val open = sideMotion.overlay.value
           val over = if (sectionsForm && open > 0f) FluidNavigationSidebarDefaults.Margin * 2 + fluidSidebarWidth(open) else 0.dp
           with(pxDensity) { maxOf(start(), over).toPx() }
+        }
+      }
+      // F8.93 (M-104 di Pampa Mail): dove sta il vetro della barra aperta a mano (AdaptiveSectionsSidebar: sotto la barra di
+      // stato, dentro il margine, largo quanto la corsa), così la barra dell'host si taglia con la sua forma e non con una
+      // striscia alta quanto lei: sopra il vetro e nel margine alla sua destra la fascia della barra resta.
+      toBar.glass = remember(pxDensity, sideMotion, sectionsForm, statusTop) {
+        {
+          val open = sideMotion.overlay.value
+          if (!sectionsForm || open <= 0f) {
+            null
+          } else {
+            with(pxDensity) {
+              val margin = FluidNavigationSidebarDefaults.Margin.toPx()
+              FluidPageBarGlass(
+                start = margin,
+                top = (statusTop + FluidNavigationSidebarDefaults.Margin).toPx(),
+                end = margin + fluidSidebarWidth(sideMotion.reveal()).toPx(),
+                shape = FluidNavigationSidebarGlassShape,
+              )
+            }
+          }
         }
       }
       // F8.87b: aperta a mano, la barra laterale vela anche la barra dell'host, che non risponde e TalkBack non legge (come

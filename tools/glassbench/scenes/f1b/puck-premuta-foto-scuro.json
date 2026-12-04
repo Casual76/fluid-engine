@@ -320,7 +320,7 @@
               "x": 44,
               "y": 20,
               "sizeDp": 28,
-              "color": "#E6FAF0"
+              "color": "#F4F5FD"
             },
             {
               "kind": "text",
@@ -330,7 +330,7 @@
               "sizeDp": 11,
               "weight": 500,
               "align": "center",
-              "color": "#E6FAF0"
+              "color": "#F4F5FD"
             }
           ]
         }

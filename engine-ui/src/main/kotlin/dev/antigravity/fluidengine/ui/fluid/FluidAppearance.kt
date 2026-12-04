@@ -37,6 +37,7 @@ import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresets
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetsOf
+import dev.antigravity.fluidengine.ui.theme.findFluidAccentPreset
 import dev.antigravity.fluidengine.ui.theme.fluidAccentPresetFor
 
 /**
@@ -201,10 +202,9 @@ object FluidAppearance {
   )
 
   /**
-   * Il nome del preset che il tema usera' davvero per [name]: lo stesso, a meno delle maiuscole, e se
-   * non esiste il primo (la regola di `FluidTheme`). Un selettore che accende "niente" perche' il nome
-   * salvato non c'e' piu' fra i preset dice una cosa falsa: il tema sta usando il primo. Un colore `#rrggbb`
-   * (l'accento dell'aspetto comune di Pampa Store, F10.8) da' il preset con quel colore, o il piu' vicino.
+   * Il nome del preset: stesso nome, o colore `#rrggbb` uguale o più vicino (aspetto comune di Pampa Store).
+   * Senza una scelta valida restituisce il nome del marchio di serie. Per sapere quale pallino accendere,
+   * usa [accentChoice]: il marchio di serie e il Blu storico condividono il nome `fluid`.
    */
   fun presetName(name: String, presets: List<AccentPreset> = fluidAccentPresets): String =
     fluidAccentPresetFor(name, presets).name
@@ -224,7 +224,8 @@ object FluidAppearance {
     AccentMode.BRAND -> FluidAccentChoice.Brand
     AccentMode.DYNAMIC ->
       if (dynamicSupported && settings.dynamicColorEnabled) FluidAccentChoice.Dynamic else FluidAccentChoice.Brand
-    AccentMode.CUSTOM_PRESET -> FluidAccentChoice.Preset(presetName(settings.customAccentName, presets))
+    AccentMode.CUSTOM_PRESET -> findFluidAccentPreset(settings.customAccentName, presets)
+      ?.let { FluidAccentChoice.Preset(it.name) } ?: FluidAccentChoice.Brand
   }
 
   /**

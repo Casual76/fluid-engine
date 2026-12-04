@@ -30,6 +30,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
     - `const val BatchBytes: Int` — Quanti byte al massimo in un invio (il server ne accetta 128 KiB).
     - `const val PreferencesName: String` — Il file delle `SharedPreferences` della diagnostica.
     - `fun get(): FluidDiagnostics?` — La diagnostica installata in questo processo, o nulla.
+    - `fun addSection(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String)` — F8.94 · Aggiunge a «Segnala un problema» una sezione di testo diagnostico dell'app ([FluidReportSections.add]):
+    - `fun removeSection(key: String)` — F8.94 · Toglie la sezione [key] di [addSection] (per esempio quando la funzione si spegne).
     - `fun install(application: Application, config: FluidDiagnosticsConfig): FluidDiagnostics` — Accende la diagnostica nel processo, una volta: il gestore dei crash, i fotogrammi delle attività e, cinque secondi dopo, la lettura delle chiusure di sistema e l'invio (solo col sì). Una seconda chiamata torna la prima.
 
 ## `engine-diagnostics/diagnostics/FluidDiagnosticsLicenses.kt`
@@ -156,3 +158,19 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 - `object FluidPrivacyScrubber` — Il filtro dei dati personali (F8.24): toglie da un testo quello che non deve uscire dal telefono, e lascia il resto leggibile. Mette al posto di ogni dato un segno fra «»: «[email]», «[telefono]», «[chiave]»…
   - `fun scrub(text: String): String` — [text] coi dati personali tolti.
+
+## `engine-foundation/diagnostics/FluidReportSections.kt`
+
+- `class FluidReportSection internal constructor(val key: String, private val defaultTitle: String, private val italianTitle: String?, internal val provider: suspend () -> String)` — Una sezione registrata con [FluidReportSections.add]: la chiave, il nome da mostrare e chi dà il testo quando serve.
+  - `fun title(language: FluidLanguage = FluidLanguage.current): String` — Il nome da mostrare nella lingua delle parole: quello italiano se c'è e la lingua è l'italiano, se no quello di serie. Su una riga, al massimo 80 caratteri, coi dati personali tolti.
+- `enum class FluidReportSectionStatus(val wire: String)` — Com'è andata la raccolta di una sezione.
+- `class FluidReportSectionResult(val key: String, val title: String, val status: FluidReportSectionStatus, val text: String = "", val originalLength: Int = 0, val error: String? = null)` — Una sezione com'è per un rapporto.
+- `object FluidReportSections` — Le sezioni di testo diagnostico dell'app per «Segnala un problema» (F8.94), una per processo. Si registrano una volta, nell'`Application`:
+  - `const val MaxSectionChars: Int` — Quanti caratteri al massimo per sezione (a occhio, 3/12/2026: circa 250 righe di registro).
+  - `const val MaxTotalChars: Int` — Quanti caratteri al massimo per tutte le sezioni insieme.
+  - `const val TimeoutMillis: Long` — Quanto si aspetta la funzione di una sezione, in millisecondi. Le sezioni si chiedono insieme, non una dopo l'altra.
+  - `fun add(key: String, title: String = key, titleItalian: String? = null, text: suspend () -> String)` — Aggiunge (o sostituisce, al suo posto) la sezione [key].
+  - `fun remove(key: String)` — Toglie la sezione [key], se c'è.
+  - `fun sections(): List<FluidReportSection>` — Le sezioni registrate, nell'ordine in cui sono arrivate. Leggerle non chiama nessuna funzione.
+  - `fun clear()` — Toglie tutte le sezioni (le prove).
+  - `suspend fun collect(keys: Collection<String>? = null, language: FluidLanguage = FluidLanguage.current, cutNote: (length: Int, max: Int) -> String = { length, max -> defaultCutNote(language, lengt…): List<FluidReportSectionResult>` — Chiede adesso il testo delle sezioni [keys] (di serie tutte), lo filtra e lo taglia. **Si chiama solo quando l'utente manda un rapporto**: «Segnala un problema» lo fa da sé. Una sezione che non c'è più non torna. Non lancia per colpa di una sezione: com'è andata sta in [FluidReportSectionResult.status].

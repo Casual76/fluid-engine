@@ -275,6 +275,13 @@ internal class FluidPageBarTargetMemory {
 internal interface FluidPageBarSource {
   /** La barra che dice adesso, o null. */
   val spec: FluidPageBarSpec?
+
+  /**
+   * F8.103b · Una barra col campo della ricerca che non è quella in vista ma la cui pagina è ancora composta (una scheda
+   * tenuta viva da [FluidTabPages]), o null: la barra dell'host tiene il suo campo composto e nascosto, e tornando alla
+   * scheda il campo c'è dal primo fotogramma.
+   */
+  val kept: FluidPageBarSpec? get() = null
 }
 
 /**
@@ -303,6 +310,9 @@ internal class FluidPageBarSlot private constructor(
 
   /** La barra che la pagina chiede adesso, o null se la pagina non ne ha una. */
   val spec: FluidPageBarSpec? get() = registrations.lastOrNull()?.spec
+
+  /** F8.103b · La barra col campo di una scheda viva e non in vista ([FluidPageBarSource.kept]), o null. */
+  val kept: FluidPageBarSpec? get() = registrations.lastOrNull()?.kept
 
   /** Se qualcuno ha già detto qualcosa a questo posto (anche una barra che non c'è ancora). */
   internal val described: Boolean get() = registrations.isNotEmpty()
@@ -370,6 +380,9 @@ internal class FluidPageBarSlot private constructor(
  * per quel fotogramma resta la barra della scheda di prima, che è ancora a vista (la consegna, o la dissolvenza), e dal
  * fotogramma dopo c'è la sua. Senza, la barra dell'host spariva per un fotogramma a ogni prima visita.
  */
+/** F8.103b · Quante schede [FluidTabPagesBar] ricorda per [FluidTabPagesBar.kept]. */
+private const val RecentTabs = 8
+
 internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageBarSource, RememberObserver {
   /** I posti delle schede composte, dalla loro chiave. */
   private val slots: FluidPageBarRegistry = mutableStateMapOf()
@@ -400,6 +413,30 @@ internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageB
       return previous?.let { slots[it] }?.spec
     }
 
+  /** F8.103b · Le schede state in vista, dalla più recente (al più [RecentTabs]): per [kept]. */
+  private val recent = ArrayList<Any>(RecentTabs)
+
+  /**
+   * F8.103b · La barra col campo della ricerca della scheda vista più di recente fra quelle ancora composte e non in vista
+   * (la Posta mentre si vede la Chat). La barra dell'host tiene composto e nascosto il suo campo, che ha un contenitore del
+   * vetro suo: un contenitore che nasce posa vetro e contenuto al suo primo passo d'orologio, cioè dal fotogramma dopo, e
+   * tornando dalla Chat alla Posta il campo e l'avatar arrivavano un fotogramma dopo la pagina. Null se la scheda in vista
+   * ha il suo campo, se nessuna scheda viva ne ha uno, o se la ricerca di quella più recente è aperta: nascosto, il campo
+   * terrebbe il fuoco e la tastiera sopra una pagina senza campo, e torna a nascere come prima.
+   */
+  override val kept: FluidPageBarSpec?
+    get() {
+      val now = shown ?: return null
+      for (tab in recent) {
+        if (tab == now) continue
+        val slot = slots[tab]?.takeIf { it.described } ?: continue
+        val spec = slot.spec ?: continue
+        val search = spec.search ?: continue
+        return if (search.spec.active) null else spec
+      }
+      return null
+    }
+
   /**
    * La scheda [page] è quella in vista; [handover] è quella di prima finché la consegna di [FluidTabPages] la tiene a
    * vista (un fotogramma), poi null.
@@ -410,6 +447,9 @@ internal class FluidTabPagesBar(private val slot: FluidPageBarSlot) : FluidPageB
     if (before == page) return
     previous = before
     shown = page
+    recent.remove(page)
+    recent.add(0, page)
+    if (recent.size > RecentTabs) recent.removeAt(recent.lastIndex)
   }
 
   /** Il posto della scheda [page], da dare alla sua pagina come `LocalFluidPageBar`. */

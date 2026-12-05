@@ -37,6 +37,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -197,7 +198,7 @@ class FluidMapLibreEngine(
     val background = if (request.dark) request.style.darkSwatch else request.style.swatch
     val reserved = if (reserveWorks) take(request, reserve = true) else null
     if (reserved != null && !fluidPostcardLooksEmpty(reserved, background)) {
-      Log.i(FluidMapLog, "cartolina ${request.camera.center}: fatta, col posto del segnaposto")
+      Log.i(FluidMapLog, "cartolina: fatta, col posto del segnaposto")
       return@withContext reserved
     }
     val plain = take(request, reserve = false)
@@ -206,7 +207,7 @@ class FluidMapLibreEngine(
       Log.w(FluidMapLog, "cartolina: col posto del segnaposto ${if (reserved == null) "nessuna fotografia" else "solo il fondo"}, " +
         "senza la mappa c'e': il posto del segnaposto resta spento in questo processo")
     }
-    if (plain != null) Log.i(FluidMapLog, "cartolina ${request.camera.center}: fatta, senza il posto del segnaposto")
+    if (plain != null) Log.i(FluidMapLog, "cartolina: fatta, senza il posto del segnaposto")
     plain ?: reserved
   }
 
@@ -275,7 +276,7 @@ class FluidMapLibreEngine(
         }
       } catch (e: RuntimeException) {
         // Una libreria che manca e' un Error, non passa di qui: lo prende FluidMapSnapshots e non riprova.
-        Log.w(FluidMapLog, "cartolina$label: MapSnapshotter lancia", e)
+        Log.w(FluidMapLog, "cartolina$label: MapSnapshotter lancia; ${FluidLogFailure.describe(e)}")
         continuation.resume(null)
         return@suspendCancellableCoroutine
       }
@@ -288,7 +289,7 @@ class FluidMapLibreEngine(
       snapshotter.start(
         { snapshot -> if (continuation.isActive) continuation.resume(snapshot.bitmap.asImageBitmap()) },
         { error ->
-          Log.w(FluidMapLog, "cartolina$label: MapSnapshotter dice «$error»")
+          Log.w(FluidMapLog, "cartolina$label: MapSnapshotter dice «${fluidMapLogReason(error)}»")
           if (continuation.isActive) continuation.resume(null)
         },
       )

@@ -93,8 +93,15 @@ non si apre, come ogni portale.
   «Successiva» (i tocchi sui lati non si trovano). La storia è un nodo solo, stabile, con la `description` della storia
   (riletta quando la storia cambia: regione viva cortese), lo stato («Storia 2 di 5», o «In pausa») e le azioni
   «Successiva», «Precedente», «Pausa» o «Riprendi», «Chiudi». Le parole e il fondo disegnati sono muti; il `footer` no.
-- **Le barre di sistema** (l'ora e la maniglia dei gesti) prendono il colore che si legge sul fondo della storia, e tornano
-  com'erano alla chiusura (la copertura del tema, come il visore di file).
+- **Le barre di sistema** (l'ora e la maniglia dei gesti) seguono **l'inchiostro** della storia (R7-C4): chiare con un
+  inchiostro chiaro, scure con uno scuro, anche quando l'inchiostro lo dà l'app (`ink`). Le scrive **solo il tema** che
+  governa la finestra (la copertura, come il visore di file), e alla chiusura tornano quelle della pagina sotto, anche dopo
+  una rotazione a storie aperte. Un'app non le scrive da sé sopra le storie: due scrittori si rincorrono. Fino alla R7
+  l'ora seguiva una soglia sul fondo (sul verde con l'inchiostro scuro restava bianca) e la maniglia non cambiava mai,
+  o dopo una rotazione restava quella delle storie anche a storie chiuse.
+- **L'inchiostro di serie** (senza `ink`, con un `ground`) è il bianco o il nero all'87%, **quello col contrasto più alto**
+  sul fondo (R7-C4, FY-51 di Fluidify). Fino alla R7 una soglia di luminanza a 0,5 sceglieva il bianco sui fondi
+  intermedi: 3,54:1 su `#888888` (il nero 5,92:1), 1,92:1 sul verde `#1ED760`. Sui fondi chiari e scuri non cambia niente.
 - **L'aptica.** Di serie niente al cambio di storia (il tocco ha già il suo momento); con `hapticOnChange = true` un `Tick`
   leggero a ogni cambio, anche quello che arriva da solo.
 - **Schermi larghi.** Il fondo resta a tutto schermo; barre e parole stanno in una colonna di al più 560 dp
@@ -171,6 +178,10 @@ fun WrappedStories(offer: WrappedOffer, open: Boolean, onPlaySong: (WrappedFeed.
   lo stato, lo scorrere di serie e la dissolvenza col movimento ridotto, Indietro, l'aptica solo se chiesta, a tutto
   schermo sopra la tab bar e la ripartenza alla riapertura.
 - `F8BalanceTest.f8p99`: il bilancio del vetro della scena «storie» (`f8p99.bilancio`).
+- R7-C4: `R7c4StoriesInkTest` (engine-ui: l'inchiostro col contrasto più alto su `#888888`, `#1ED760`, `#A0A0A0` e una scala
+  di grigi; le icone di sistema che seguono l'inchiostro) e `R7c4StoriesBarsUiTest` (sample, col tema che governa la
+  finestra: icone e maniglia sul grigio, sul verde con l'inchiostro dell'app, sul blu; la rotazione a storie aperte e il
+  ritorno al tema alla chiusura).
 - Quello che nessun test dice: com'è in mano sul telefono (la molla del passo, il trascinamento, le barre di sistema su One
   UI), e TalkBack ascoltato davvero.
 

@@ -186,7 +186,18 @@ Material cancellerebbe il rapporto di colore su cui è costruita la schermata.
 |---|---|
 | `FluidButton`, `FluidChip` | 0,4 |
 | `FluidGlassButton`, `FluidGlassIconButton` | 0,38 (e `interactive = false`: tiene il materiale, perde ogni gesto) |
-| `FluidSwitch`, `FluidSlider`, `FluidScrubber`, `FluidSegmentedControl` | 0,5 |
+| `FluidStepper` (i due tasti), `FluidCapsuleAction`, i tasti di `FluidToolbar` e del disco di vetro di Wear (`FluidGlassDisc`), le azioni di una risposta di chat (`FluidChatActions`), le voci spente di un menu liquido (`FluidGlassMenuPanel`), le frecce dell'ordine dei provider (`FluidProviderOrderList`) | 0,38 |
+| `FluidSwitch`, `FluidSlider`, `FluidRangeSlider`, `FluidScrubber`, `FluidRulerDial`, `FluidSegmentedControl`, `FluidWheelPicker` intera, le righe d'impostazione (`FluidToggleRow` e le altre) e il contenuto di una `FluidCard` | 0,5 |
+| i tasti di un avviso (`FluidAlert`), le azioni di un foglio (`FluidSheet`), una voce di `FluidWheelPicker` che non si può scegliere (il suo inchiostro) | 0,35 |
+| la barra di un trasferimento fermo (`FluidTransfersPage`), le voci dell'archivio che non si scelgono (`ArchivePage`) | 0,45 |
+| la Perla di Aria al suo posto quando Aria non si può chiamare (`FluidAskAriaHomeMark`): spenta, non nascosta | 0,42 |
+| il segno di un `FluidStepper` che è a fondo corsa (la metà che non può andare oltre) | 0,3 |
+
+Sono sette valori, non tre: quelli in più sono scelte vecchie di un solo posto (la Perla, la barra di un trasferimento)
+o di una famiglia che si legge in un altro modo (i tasti di un avviso e le voci di una ruota, dove lo spento sta sopra un
+inchiostro che ha già la sua opacità). **Un valore da spento nuovo, o uno cambiato, entra in questa tabella:**
+`R7c5DisabledOpacityTableTest` (`engine-ui`) legge i sorgenti di tutti i moduli `engine-*` e cade se ne trova uno che qui
+non c'è (R7-C5).
 
 **Si spegne senza un fotogramma vuoto (F8.85).** Questi controlli, e con loro `FluidRangeSlider`, `FluidRulerDial`,
 `FluidWheelPicker`, `FluidStepper`, `FluidSegmentedControl`, `FluidCapsuleAction`, il contenuto di una `FluidCard` spenta, la barra di un

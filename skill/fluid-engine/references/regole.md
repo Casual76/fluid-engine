@@ -63,6 +63,21 @@ contrasto di sistema** (Android 14+): pellicola e ripiego più densi, bordo più
 di `GlassDefaults` (una tinta scritta a mano non lo segue); si forza con `LocalFluidSystemContrast` dentro il
 tema.
 
+**Il testo in accento si legge sulla sua superficie** (4.0, R7-C3, M-107 di Pampa Mail). `primary` è il colore
+scelto e resta quello (Iris `#504CC7` / `#8A89E2`, gli altri preset come sono), ma come inchiostro di testo non regge
+ogni superficie: in scuro Iris su `surfaceContainerHighest` fa 4,04:1 e il Blu su `surfaceContainerHigh` 3,9:1; in
+chiaro il Blu sta fra 3,1 e 3,4:1, l'Arancio e il Verde sotto 2:1. I testi in accento dell'engine sopra una superficie piena (l'etichetta
+di `FluidStatChip`, `FluidAccentLabel` e l'occhiello di `FluidSectionTitle` dentro una `FluidEditorialCard`, il
+«Riprova» del visore di pagine) scrivono in un tono dell'accento portato verso il bianco o il nero del minimo che
+serve per 4,5:1 su quella superficie, come la scritta della scheda scelta e il nome della cartella scelta; dove
+l'accento ci arriva già resta quello. Un tono e non un grigio: l'etichetta in accento dice qualcosa, e in grigio si
+confonderebbe col testo accanto. Fuori da una superficie, sulla pagina, il testo in accento resta `primary`.
+
+**Come si verifica.** `R7c3AccentOnSurfaceTest` misura sui pixel la card su `surfaceContainerHighest`, l'occhiello
+su `surfaceContainerHigh` e il chip, coi quattro accenti di serie in chiaro e in scuro. **Se la violi** (un testo in
+`primary` su un contenitore alto): con certi accenti si legge a 3,5:1 o meno, e l'app non lo vede finché non cambia
+accento. Un'app che scrive di suo testo in accento su un contenitore alto fa lo stesso conto, o usa `onSurface`.
+
 ## Liste raggruppate
 
 Righe dentro un unico contenitore arrotondato, separate da hairline da 0.5dp rientrate dove comincia
@@ -486,12 +501,22 @@ quello del vetro. Il primo a usarla è il respiro a riposo della Perla di Aria, 
 **Dalla fase 10 vale per tutto, anche le molle.** Ogni numero di movimento ha un nome in `FluidMotion` — le molle della
 goccia di Kyant (`dropValue`, `DropPress`, `DropScaleX`/`Y`), i tempi del pop-up (`Popover*`), il ritorno del puck
 (`TabTugReturn`), il respiro (`pulse`, `PulseMillis`), la molla di serie che `animate*AsState` usava senza dirlo (`flick`),
-le molle che muovono pixel (`pixels`, soglia mezzo pixel) — **con gli stessi valori di prima**: lo prova
+le molle che muovono pixel (`pixels`, soglia mezzo pixel), il volo della Perla di Aria (`FlightTravel`), la sua dissolvenza
+con «Riduci movimento» (`reducedFade`), il contenuto che arriva dopo la forma (`shapeFirstFadeIn`/`shapeFirstFadeOut`) e il
+cenno di un tasto rimpicciolito (`nudge`) — **con gli stessi valori di prima**: lo prova
 `FluidMotionTokensTest`, che rifà l'espressione come stava scritta nel componente e confronta la traiettoria a ogni passo di
 25 ms, perché per la pillola, lo slider e l'interruttore un numero spostato è un metro cambiato (R1). Un grep di
 `spring(`, `tween(` e `keyframes` fuori da `FluidMotion.kt`, dal renderer (`glass/backdrop/**`), da Fluid-physics, dalle
 molle dei tasti (`FluidPressSprings`, costanti di LibrePods) e dalle pagine non trova niente, e deve continuare a non
 trovare niente: un movimento nuovo si aggiunge a `FluidMotion`, non al file del componente.
+
+**In `engine-ai-ui` la regola è una prova (R7-C5).** `FluidAskAria` aveva cinque numeri suoi (il volo, la coppia 220/90, la
+dissolvenza ridotta scritta in sette posti, il cenno). `R7c5MotionVocabularySourceTest` legge i sorgenti del modulo e cade
+su ogni `tween(`, `spring(`, `keyframes` o `infiniteRepeatable(` che non porti soltanto token di `FluidMotion` o di
+`FluidTextMotion`, easing di Compose e `RepeatMode`: un numero, o una costante del file, la fa cadere. **Gli altri moduli
+`engine-*` non hanno ancora una prova così**, e hanno movimenti con costanti proprie (`…Defaults`, `…Motion`, qualche
+`spring(1f, 160f)` dell'editor): la prova non li guarda e non sono stati toccati. Un movimento nuovo, in qualunque modulo,
+si aggiunge a `FluidMotion`.
 
 ## Le pagine non sfumano e seguono il dito (3.0)
 
@@ -1193,12 +1218,14 @@ Da Android 13, col materiale nuovo, la pillola della scheda scelta di `FluidFloa
 `FluidTabBar` e `FluidFoldingTabBar`) è **vetro**: il vetro della barra un po' più scuro, sui due temi, con il filo
 sottile e l'ombra ridotta di un vetro dentro un vetro (`GlassPuckProfile`). Non è più una macchia d'accento:
 **l'accento dell'app passa all'icona e all'etichetta** della scheda scelta, a riposo e premuta, portato verso il nero o
-il bianco solo quanto serve per 3:1 sulla pillola sopra il grigio dei riquadri di una pagina (`systemGray5`; `puckRestInk`, F8.83): il Blu e l'Indaco
-restano quelli, l'Arancio e il Verde sul chiaro si scuriscono di un quinto. Fino alla F8.83 il riferimento era la pagina
+il bianco solo quanto serve sulla pillola sopra il grigio dei riquadri di una pagina (`systemGray5`): l'icona, un glifo, a 3:1 (`puckRestInk`, F8.83), il Blu e l'Indaco
+restano quelli, l'Arancio e il Verde sul chiaro si scuriscono di un quinto; l'etichetta, che è testo, a 4,5:1 (`puckRestLabelInk`, R7-C3: 4,6:1 sulla pillola calcolata, un decimo di margine per quella vera), un passo
+più scura sul chiaro e più chiara sullo scuro dove serve (Iris sul chiaro, l'Arancio e il Verde sullo scuro ci arrivano già). Fino alla R7 l'etichetta
+prendeva l'inchiostro dell'icona e stava vicina a 3:1. Fino alla F8.83 il riferimento era la pagina
 peggiore (nera sotto la barra chiara, grigio chiaro sotto quella scura), e sullo scuro l'accento finiva quasi bianco.
 `FluidFloatingTabBarGlass.puckColor`, se l'app lo scrive, diventa una **pellicola** di quel colore sulla pillola, non
 un riempimento pieno. Sopra il contrasto di sistema standard la pillola segue la pellicola densa della barra
-(`glassPuckFilm`), come il resto della barra, e l'etichetta scelta, che è testo, tiene almeno 4,5:1 e mai meno
+(`glassPuckFilm`), come il resto della barra, e l'etichetta scelta tiene almeno 4,5:1 anche lì e mai meno
 contrasto dell'inchiostro di prima. Sotto Android 13 e con `FluidGlassModel.Classic` la pillola è quella di prima.
 
 **Come si verifica.** Nel codice: `grep -n "puckColor"`: se c'è, è una scelta (una pellicola tinta), non il modo di

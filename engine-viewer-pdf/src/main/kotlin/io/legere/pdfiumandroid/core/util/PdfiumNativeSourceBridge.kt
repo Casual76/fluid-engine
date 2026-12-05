@@ -20,9 +20,11 @@
 // Fluid Engine, F8.31: copiato senza cambiare le dichiarazioni native da PdfiumAndroidKt 2.0.3
 // (io.legere:pdfiumandroid-core e -api, Apache-2.0). La libreria nativa libpdfiumandroid.so le registra per nome e
 // firma in JNI_OnLoad: una dichiarazione cambiata o mancante e la libreria non si carica. Vedi LICENSES/PDFium.md.
+// R7-C2: cambiata solo la riga del registro in `read` (niente messaggio né eccezione: il percorso o l'Uri del file).
 package io.legere.pdfiumandroid.core.util
 
 import android.util.Log
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import io.legere.pdfiumandroid.api.PdfiumSource
 
 /**
@@ -67,7 +69,8 @@ class PdfiumNativeSourceBridge(
             if (bytesRead <= 0) 0 else bytesRead
         } catch (t: Throwable) {
             // This is to prevent the exception to go to the native code level
-            Log.e("PdfiumNativeSourceBridge", "read failed", t)
+            // Fluid Engine, R7-C2: senza l'eccezione col suo messaggio (il percorso o l'Uri del file): solo classi e punto.
+            Log.e("PdfiumNativeSourceBridge", "read failed; ${FluidLogFailure.describe(t)}")
             0
         }
 }

@@ -170,7 +170,7 @@ abstract class FluidMediaSourceProvider : ContentProvider() {
       null
     } ?: throw FileNotFoundException("Nessuna miniatura.")
     val pipe = ParcelFileDescriptor.createPipe()
-    Thread({
+    startThumbnailWriter {
       try {
         FileOutputStream(pipe[1].fileDescriptor).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, ThumbnailQuality, out) }
       } catch (_: Exception) {
@@ -181,8 +181,19 @@ abstract class FluidMediaSourceProvider : ContentProvider() {
         } catch (_: Exception) {
         }
       }
-    }, "fluid-media-thumbnail").start()
+    }
     return AssetFileDescriptor(pipe[0], 0, AssetFileDescriptor.UNKNOWN_LENGTH)
+  }
+
+  /**
+   * Fa partire il lavoro che scrive la miniatura nel tubo (R7-C5). Di serie e' un filo suo: su Android un tubo vero fa
+   * aspettare chi legge finche' ci sono byte o chi scrive chiude, e un tubo si riempie a 64 kB, quindi chi scrive non puo'
+   * stare nel filo della chiamata. Le prove lo sostituiscono: il tubo di Robolectric e' un file comune, che non fa
+   * aspettare nessuno, e se il filo parte in ritardo (il PC carico) chi legge arriva in fondo prima dei byte e il decoder
+   * dice «incomplete input». Non e' parte dell'API: un'app non lo vede.
+   */
+  internal open fun startThumbnailWriter(job: Runnable) {
+    Thread(job, "fluid-media-thumbnail").start()
   }
 
   override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? =

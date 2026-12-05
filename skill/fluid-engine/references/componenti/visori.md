@@ -320,8 +320,11 @@ Che cosa fa il visore per chi sta nello slot:
   foglio o la rotta): la goccia torna al suo tasto, che resta in vista. Il tocco dopo nasconde le barre, come sempre.
   **Scorrere il file non lo richiude** (F9.16d, seguito, scelta di Alessio del 1° dicembre 2026): le pagine di un PDF, una
   foto ingrandita, lo sfoglio verso un altro file. La regola è una sola in tutto l'engine: Aria si chiude toccando fuori
-  o con l'indietro, mai scorrendo. Mentre chi sta sopra è aperto, il dito sul file non chiude nemmeno il foglio o la
-  rotta trascinando in giù. `FluidAskAria` la chiama da sé: in un visore non serve `fluidAskAriaPage`.
+  o con l'indietro, mai scorrendo. **Nemmeno il pizzico** (R7-C4): un gesto con più dita (ingrandire una foto) è un uso
+  del file, e le barre restano; un tocco è solo il gesto rimasto a un dito. Prima si guardava solo il primo dito: fermo
+  mentre il secondo allargava, alla sua uscita era un «tocco» e Aria tornava alla goccia. Mentre chi sta sopra è aperto,
+  il dito sul file non chiude nemmeno il foglio o la rotta trascinando in giù. `FluidAskAria` la chiama da sé: in un
+  visore non serve `fluidAskAriaPage`.
 - **Uno strumento prende il file.** Aprire uno strumento del visore fa rientrare chi stava sopra, allo stesso modo.
 - **L'indietro.** Un `BackHandler` composto dentro lo slot viene **prima** dello strumento attivo e del visore: con Aria
   aperta il primo indietro la rimpicciolisce, il secondo chiude lo strumento, il terzo il visore (o il foglio). Il
@@ -974,7 +977,9 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   (una `Box` attorno), sono **rosse** sul codice di prima. `F9p17AriaViewerBoardsTest` fa le catture (una foto vera,
   un PDF finto, il ripiego a confronto); `F9p17SceneUiTest` prova la scena della galleria coi file veri.
   `F9p16d2ViewerScrollTest` (sample, F9.16d, seguito): con Aria aperta le pagine di un PDF finto si scorrono e Aria resta,
-  a tutto schermo e nel foglio; il foglio non si chiude; il tocco e l'indietro la chiudono.
+  a tutto schermo e nel foglio; il foglio non si chiude; il tocco e l'indietro la chiudono. `R7c4ViewerPinchTest`
+  (sample, R7-C4): il pizzico sulla foto (un dito fermo, l'altro che allarga, alzando prima l'uno o l'altro) lascia Aria
+  aperta e le barre in vista, a tutto schermo e nel foglio; il tocco di un dito la chiude.
 - `F8p27ViewerSheetTest` (sample, Robolectric col vetro vero e il dito vero, F8.27): il foglio di serie con la X in alto a
   sinistra, condividi a destra e «i» in basso, niente indietro, a tutta larghezza fin sotto la barra di stato; la X
   chiude e l'app lo sa a uscita finita; il dito in giù chiude una foto a 1×, non una foto ingrandita né col pannello info

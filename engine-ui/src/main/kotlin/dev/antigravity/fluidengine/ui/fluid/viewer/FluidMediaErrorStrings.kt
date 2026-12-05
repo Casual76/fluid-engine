@@ -7,8 +7,10 @@ import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 /**
  * F8.96 (E-65 ed E-73 di Pampa Archive) · Le frasi per una persona di un video o di un audio che non si riproduce: il
  * testo di [FluidMediaSession.error]. Le usano i due lettori Media3 dell'engine, `FluidMedia3Session` (engine-viewer) e
- * `FluidPlaybackController` (engine-playback), al posto del messaggio di `PlaybackException` («Source error»), che va solo
- * nel registro. Stanno qui, accanto al contratto della sessione, perché i due moduli vedono engine-ui e non si vedono fra
+ * `FluidPlaybackController` (engine-playback), al posto del messaggio di `PlaybackException` («Source error»). Nel registro
+ * di Android vanno il codice tecnico e i nomi delle classi della catena di cause, mai il messaggio né l'eccezione con quelli
+ * delle cause (per un file spostato è il percorso: R7-C2). Stanno qui, accanto al contratto della sessione, perché i due
+ * moduli vedono engine-ui e non si vedono fra
  * loro: un'app che le cambia lo fa una volta per tutti e due.
  *
  * Di serie quelle della lingua del processo, italiano o inglese; un'app con parole sue le cambia una volta all'avvio:

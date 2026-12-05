@@ -130,6 +130,9 @@ class F8p24DiagnosticsUiTest {
     }
   }
 
+  /** Un testo c'e' sullo schermo adesso (senza far cadere la prova se non c'e' ancora). */
+  private fun shown(text: String) = runCatching { compose.onNodeWithText(text).assertExists() }.isSuccess
+
   private fun themed(reduced: Boolean = false, content: @Composable () -> Unit) {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
@@ -276,6 +279,10 @@ class F8p24DiagnosticsUiTest {
     FluidDiagnosticsTesting.frame(diagnostics, "note", 300, 290, isJank = true)
     FluidDiagnosticsTesting.flushFrames(diagnostics)
     themed { FluidDiagnosticsDataPage(diagnostics, onBack = {}) }
+    // R7-C5: la pagina legge la coda su Dispatchers.IO, in tempo vero, fuori dall'orologio della prova: 600 ms di orologio
+    // finto sono pochi istanti veri, e col PC carico (il lotto intero) la lettura non era ancora tornata. Si aspetta che la
+    // lettura torni (le due righe compaiono), non un tempo; le prove qui sotto sono le stesse di prima.
+    awaitReal(60_000) { shown("L'app si è chiusa") && shown("Fotogrammi di «note»") }
     advance(600)
     compose.onNodeWithText("L'app si è chiusa").assertExists()
     compose.onNodeWithText("Fotogrammi di «note»").assertExists()
@@ -293,6 +300,9 @@ class F8p24DiagnosticsUiTest {
     compose.onNodeWithText("Cancella").performClick()
     advance(800)
     assertEquals(0, diagnostics.queue.records().size)
+    // Dopo la cancellazione la pagina rilegge la coda (di nuovo su IO) e solo quando sa che e' vuota lo dice: si aspetta la
+    // lettura, non un tempo.
+    awaitReal(60_000) { compose.onAllNodesWithTag(FluidDiagnosticsTags.Empty).fetchSemanticsNodes().isNotEmpty() }
     compose.onNodeWithTag(FluidDiagnosticsTags.Empty).assertExists()
   }
 

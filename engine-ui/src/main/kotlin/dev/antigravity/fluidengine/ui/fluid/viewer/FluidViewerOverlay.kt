@@ -125,7 +125,8 @@ fun FluidViewerFileTouch(enabled: Boolean, onTouch: () -> Unit) {
 /**
  * Sul file del visore: il primo contatto di ogni gesto avvisa chi sta sopra ([ViewerOverlayHost.down]); se il dito si
  * alza senza essersi spostato oltre la soglia del tocco è un tocco, e chi sta sopra si richiude ([ViewerOverlayHost.tapped]).
- * Se si sposta è uno scorrimento (le pagine, lo sfoglio), e chi sta sopra resta. Si guarda nel passaggio iniziale: il
+ * Se si sposta è uno scorrimento (le pagine, lo sfoglio), e chi sta sopra resta; così anche se un secondo dito tocca il
+ * file (il pizzico, R7-C4): un tocco è solo il gesto rimasto a un dito. Si guarda nel passaggio iniziale: il
  * tocco arriva a chi sta sopra prima che il visore decida se nascondere le barre. Non consuma niente.
  */
 internal fun Modifier.viewerOverlayTouch(host: ViewerOverlayHost): Modifier = pointerInput(host) {
@@ -135,6 +136,10 @@ internal fun Modifier.viewerOverlayTouch(host: ViewerOverlayHost): Modifier = po
     val slop = viewConfiguration.touchSlop
     while (true) {
       val event = awaitPointerEvent(PointerEventPass.Initial)
+      // R7-C4 (W4 5): un secondo dito è un uso del file (il pizzico che ingrandisce una foto), come lo scorrimento: chi
+      // sta sopra resta. Prima si guardava solo il primo dito: fermo mentre il secondo allargava, alla sua uscita era un
+      // «tocco» e Aria tornava alla goccia. Le barre restano anche loro: il gesto resta di chi stava sopra ([claimed]).
+      if (event.changes.any { it.id != down.id && it.pressed }) return@awaitEachGesture
       val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
       if (!change.pressed) {
         host.tapped()

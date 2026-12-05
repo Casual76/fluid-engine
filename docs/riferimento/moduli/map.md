@@ -214,7 +214,10 @@ sul thread principale: una fotografia fermata dal tempo massimo (20 s, che scade
 
 Sul telefono il registro dice cosa succede: `adb logcat -s FluidMap` («fatta, col posto del segnaposto» quando il motore la
 fa; «MapSnapshotter lancia» o «MapSnapshotter dice …», «fotografia senza tessere», «il posto del segnaposto resta spento»
-quando no; dalla cache nessuna riga). Al PC MapLibre non gira: le prove (`R6c4bPostcardRetryTest`) usano un motore finto
+quando no; dalla cache nessuna riga). **Il registro non dice dove** (R7-C2): le frasi non portano né il centro della camera
+né le coordinate (`FluidGeoPoint` le stampa in chiaro, e un log esce con un bug report), le eccezioni si scrivono come tipo
+e punto (`FluidLogFailure.describe`) e il motivo di MapLibre passa dal filtro dei dati personali (`fluidMapLogReason`: toglie
+indirizzi, coordinate e tessere `z/x/y`). Per capire una cartolina bastano l'esito e il motivo. Al PC MapLibre non gira: le prove (`R6c4bPostcardRetryTest`) usano un motore finto
 che la prima volta fa come la fotografia del tablet; la fotografia vera si prova sull'emulatore con
 `R6c4cPostcardDeviceTest` (`:engine-map:connectedDebugAndroidTest`, senza rete: la fotografia deve arrivare, con la mappa
 e col posto del segnaposto). Sull'emulatore x86_64 (SwiftShader) le fotografie di MapLibre non hanno né scritte né icone,

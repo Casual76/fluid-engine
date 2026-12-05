@@ -811,6 +811,60 @@ object FluidMotion {
       repeatMode = RepeatMode.Restart,
     )
 
+  // --- Il movimento di Aria che stava scritto nel suo file (4.0, R7-C5) ------------------------------
+  //
+  // `FluidAskAria` (engine-ai-ui) aveva cinque numeri di movimento in chiaro: la molla del volo, la
+  // coppia 220/90 del contenuto che segue la forma, la dissolvenza breve del movimento ridotto (scritta
+  // in sette posti) e il giro del cenno. Qui hanno un nome e gli STESSI valori di prima: nessun movimento
+  // e' cambiato (lo prova `FluidMotionTokensTest`, che rifa' le espressioni com'erano). In engine-ai-ui
+  // un `tween(`, un `spring(` o un `keyframes` con un numero suo, o con una costante del file, non entra
+  // piu': lo ferma `R7c5MotionVocabularySourceTest`.
+
+  /**
+   * Il volo di una goccia da un posto all'altro (la Perla di Aria dalla pagina alla pillola e ritorno): smorzamento 1
+   * (nessun rimbalzo: parte e arriva ferma, la goccia non supera la meta e non ci sbatte), rigidezza 380, soglia
+   * 0,0002 della corsa. La soglia è fine apposta: con quella di serie (un centesimo della corsa) la molla si direbbe
+   * arrivata a 7 dp dalla meta, su un volo di 700, e l'ultimo tratto sarebbe uno scatto. Il volo lo chiude comunque chi
+   * lo guida, a meno di un pixel.
+   */
+  val FlightTravel: SpringSpec<Float> = spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.0002f)
+
+  /**
+   * La dissolvenza breve che prende il posto di un movimento con «Riduci movimento»: 120 ms, con la curva di serie di
+   * `tween` (`FastOutSlowIn`). Quella di Aria; le notifiche (100 ms) e lo stato vuoto (150 ms) hanno la loro.
+   */
+  const val ReducedFadeMillis: Int = 120
+
+  /** [ReducedFadeMillis] come specifica di animazione, per qualunque valore che sfuma. */
+  fun <T> reducedFade(): TweenSpec<T> = tween(ReducedFadeMillis)
+
+  /** Il contenuto che arriva dopo la forma: dopo quanti millisecondi comincia a comparire, mentre il vetro cresce. */
+  const val ShapeFirstDelayMillis: Int = 90
+
+  /** Il contenuto che arriva dopo la forma: quanto dura a comparire, dopo [ShapeFirstDelayMillis]. */
+  const val ShapeFirstFadeInMillis: Int = 220
+
+  /** Il contenuto che lascia il posto alla forma: quanto dura a sparire (più breve di quando arriva). */
+  const val ShapeFirstFadeOutMillis: Int = 90
+
+  /**
+   * La comparsa del contenuto **dopo la forma** (prima cresce il vetro, poi compaiono le parole): [ShapeFirstFadeInMillis]
+   * con un ritardo di [ShapeFirstDelayMillis], con la curva di serie di `tween`.
+   */
+  fun <T> shapeFirstFadeIn(): TweenSpec<T> = tween(ShapeFirstFadeInMillis, delayMillis = ShapeFirstDelayMillis)
+
+  /** La scomparsa del contenuto che lascia il posto alla forma: [ShapeFirstFadeOutMillis], con la curva di serie di `tween`. */
+  fun <T> shapeFirstFadeOut(): TweenSpec<T> = tween(ShapeFirstFadeOutMillis)
+
+  /**
+   * Il cenno di un tasto rimpicciolito (un cerchio che si allarga attorno al suo posto, una volta): 900 ms, la durata di
+   * un respiro ([PulseMillis]). Con `FluidMotionPolicy` ridotta non parte.
+   */
+  const val NudgeMillis: Int = 900
+
+  /** [NudgeMillis] come specifica di animazione, con la curva di serie di `tween`. */
+  fun nudge(): TweenSpec<Float> = tween(NudgeMillis)
+
   // --- Scorrimento rapido e scrubber (3.0, fase 12c) -------------------------------------------------
   //
   // Due durate di *attesa*, non di movimento: quanto un controllo aspetta prima di cambiare idea. Stanno

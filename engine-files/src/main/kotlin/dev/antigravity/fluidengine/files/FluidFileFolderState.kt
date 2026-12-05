@@ -40,7 +40,8 @@ value class FluidFileLayout private constructor(private val id: Int) {
  * stesso punto ([listState]).
  *
  * - **A pagine**: la prima pagina all'apertura ([start]), le altre quando la lista si avvicina alla fine ([loadMore]).
- *   [complete] è vero quando la sorgente non ne ha altre. Un id già arrivato che una pagina dopo ripete (un segno a
+ *   [complete] è vero quando la sorgente non ne ha altre. Finché non è arrivato nessun elemento (pagine vuote con un
+ *   seguito) lo stato chiede da sé la pagina dopo, fino al primo elemento, alla fine o a un errore (R7-C1). Un id già arrivato che una pagina dopo ripete (un segno a
  *   spostamento, una cartella che cambia mentre si scorre) non entra una seconda volta (R3).
  * - **L'ordine** ([sortBy]): una sorgente che sa dare quell'ordine ([FluidFileSource.sortKeys]) si rilegge
  *   dall'inizio; per le altre si riordina in memoria.
@@ -186,7 +187,10 @@ class FluidFileFolderState internal constructor(
       } finally {
         if (token == generation) loading = false
       }
-      if (token == generation && wantsAll && !complete && failure == null) loadMore()
+      // R7-C1 (W1 5): finché non è arrivato niente (una prima pagina vuota con un seguito: un inventario che comincia con
+      // elementi non leggibili) non c'è una riga verso cui scorrere, e nessuno chiederebbe la pagina dopo: la chiede lo
+      // stato, fino al primo elemento, alla fine o a un errore. Una sorgente che ripete il segno si ferma con «Riprova».
+      if (token == generation && (wantsAll || rows.loaded.isEmpty()) && !complete && failure == null) loadMore()
     }
   }
 

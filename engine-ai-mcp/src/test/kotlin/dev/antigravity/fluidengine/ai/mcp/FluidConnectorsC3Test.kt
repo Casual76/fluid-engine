@@ -28,6 +28,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
@@ -36,13 +37,17 @@ import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -78,6 +83,22 @@ import org.robolectric.annotation.GraphicsMode
 class FluidConnectorsC3Test {
   @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+  /**
+   * Le preferenze in memoria (R7-C5): come un DataStore vero ogni aggiornamento passa uno alla volta e parte dal valore
+   * lasciato dal precedente (nessuna scrittura persa), ma senza un file. Le prove di questa pagina usavano un DataStore su
+   * un file temporaneo, e Windows lo puo' tenere bloccato per un attimo quando il PC e' carico: la R5 ha gia' visto una
+   * prova di questa pagina cadere con «Il file e' utilizzato da un altro processo». Quello che la pagina deve fare con le
+   * scritture locali non dipende dal disco; il DataStore vero lo provano le prove degli archivi (`McpConnectorsTest`,
+   * `McpR3Test`, `FluidConnectorsR4Test`).
+   */
+  private class MemoryPrefs : DataStore<Preferences> {
+    private val state = MutableStateFlow<Preferences>(emptyPreferences())
+    private val turn = Mutex()
+    override val data: Flow<Preferences> = state
+    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+      turn.withLock { transform(state.value).also { state.value = it } }
+  }
+
   /** Le preferenze dei connettori, con un cancello sulla lettura: chiuso, la lista non arriva (il DataStore lento). */
   private class GatedPrefs(private val inner: DataStore<Preferences>) : DataStore<Preferences> {
     @Volatile var gate: CompletableDeferred<Unit>? = null
@@ -108,15 +129,23 @@ class FluidConnectorsC3Test {
     name = "servizio", title = "Servizio",
   )
 
+  /**
+   * L'orologio dei connettori (R7-C5): avanza di mille a ogni lettura e non dipende dall'ora vera. L'ora dell'ultima
+   * lettura (`refreshedAtMillis`) cambia solo quando un «Aggiorna» scrive nel connettore: le prove la usano per sapere che
+   * ha scritto, senza aspettare un testo o un tempo.
+   */
+  private val ticks = AtomicLong(1_000_000L)
+
   private val calendar = calendarServer()
   private val gate = Gate(calendar)
-  private val prefs = GatedPrefs(tempPrefs("c3-c"))
-  private val tokens = McpTokenStore(tempPrefs("c3-t"), ReversingCipher())
+  private val prefs = GatedPrefs(MemoryPrefs())
+  private val tokens = McpTokenStore(MemoryPrefs(), ReversingCipher())
   private val connectors = McpConnectors(
     McpConnectorStore(prefs),
     tokens,
     McpOAuth(FakeAuthHttp(), "dev.pampa.prova:/mcp", "Prova"),
     transport = { url -> if ("servizio" in url) varied else gate },
+    clock = { ticks.addAndGet(1_000L) },
   )
 
   private var dark by mutableStateOf(false)
@@ -147,8 +176,22 @@ class FluidConnectorsC3Test {
   private fun count(text: String, substring: Boolean = false) =
     compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true).fetchSemanticsNodes().size
 
+  /**
+   * Il limite delle attese su una condizione (R7-C5): le prove aspettano che qualcosa accada e vanno avanti appena accade,
+   * quindi il limite non fa durare di piu' una prova che va bene; serve solo a non restare appesi se qualcosa si rompe, e
+   * sta largo perche' un PC carico (il lotto intero) non lo faccia scattare prima del tempo.
+   */
+  private val conditionTimeoutMillis = 60_000L
+
   private fun waitText(text: String, substring: Boolean = false) =
-    compose.waitUntil(10_000) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+    compose.waitUntil(conditionTimeoutMillis) { compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().isNotEmpty() }
+
+  /** L'ora dell'ultima lettura del calendario: cambia solo quando un «Aggiorna» ha scritto. */
+  private fun refreshedAt(): Long? = runBlocking { connectors.views.first() }.single().connector.refreshedAtMillis
+
+  /** «In corso…» sparito: la pagina ha finito di aspettare l'«Aggiorna» lento. */
+  private fun waitIdleWorking() =
+    compose.waitUntil(conditionTimeoutMillis) { compose.onAllNodesWithText("In corso…").fetchSemanticsNodes().isEmpty() }
 
   private fun openDetail(status: String = "Collegato · 3 strumenti") {
     waitText(status)
@@ -196,15 +239,21 @@ class FluidConnectorsC3Test {
     addCalendar()
     compose.setContent { Page() }
     openDetail()
+    val before = refreshedAt()
     gate.hold = CompletableDeferred()
     compose.onAllNodes(hasText("Aggiorna") and hasClickAction())[0].performClick()
     waitText("In corso…")
     compose.onNode(hasContentDescription("Prima di usarlo: Crea evento"), useUnmergedTree = true).performClick()
     compose.waitForIdle()
     compose.onAllNodesWithText("Spento")[0].performClick()
-    compose.waitUntil(5_000) { policyOf("evento_crea") == McpToolPolicy.OFF }
+    compose.waitUntil(conditionTimeoutMillis) { policyOf("evento_crea") == McpToolPolicy.OFF }
+    // «Aggiorna» e' ancora fermo sul server: la regola e' stata salvata mentre lavorava, non dopo.
+    assertEquals("«Aggiorna» non ha ancora scritto niente", before, refreshedAt())
     gate.hold?.complete(Unit)
-    compose.waitUntil(10_000) { compose.onAllNodesWithText("In corso…").fetchSemanticsNodes().isEmpty() }
+    // «Aggiorna» ha scritto quando l'ora di lettura cambia: la regola si controlla da qui, non prima (il testo «In corso…»
+    // puo' sparire prima della scrittura, e allora la prova controllerebbe un connettore che l'aggiornamento non ha ancora toccato).
+    compose.waitUntil(conditionTimeoutMillis) { refreshedAt() != before }
+    waitIdleWorking()
     assertEquals("l'aggiornamento finito non rimette la regola di prima", McpToolPolicy.OFF, policyOf("evento_crea"))
   }
 
@@ -216,13 +265,16 @@ class FluidConnectorsC3Test {
     runBlocking { connectors.refresh(id) }
     compose.setContent { Page() }
     openDetail("Collegato · 4 strumenti")
+    val before = refreshedAt()
     gate.hold = CompletableDeferred()
     compose.onAllNodes(hasText("Aggiorna") and hasClickAction())[0].performClick()
     waitText("In corso…")
     compose.onAllNodes(hasText("Approva") and hasClickAction())[0].performClick()
-    compose.waitUntil(5_000) { runBlocking { connectors.views.first() }.single().connector.approvals.containsKey("evento_sposta") }
+    compose.waitUntil(conditionTimeoutMillis) { runBlocking { connectors.views.first() }.single().connector.approvals.containsKey("evento_sposta") }
+    assertEquals("«Aggiorna» non ha ancora scritto niente", before, refreshedAt())
     gate.hold?.complete(Unit)
-    compose.waitUntil(10_000) { compose.onAllNodesWithText("In corso…").fetchSemanticsNodes().isEmpty() }
+    compose.waitUntil(conditionTimeoutMillis) { refreshedAt() != before }
+    waitIdleWorking()
     assertTrue(runBlocking { connectors.views.first() }.single().connector.approvals.containsKey("evento_sposta"))
   }
 

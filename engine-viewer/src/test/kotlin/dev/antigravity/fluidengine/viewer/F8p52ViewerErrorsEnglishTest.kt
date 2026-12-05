@@ -57,6 +57,9 @@ class F8p52ViewerErrorsEnglishTest {
     "sourceClosed" to { f -> call(f, "x") },
     "streamTooLarge" to { f -> call(f, 1L, "x") + "|" + call(f, 3L, "x") },
     "fileUnreadable" to { f -> call(f, "x") },
+    // R7-C1: la copia privata che non si scrive.
+    "copyNotSaved" to { f -> call(f, "x") },
+    "noSpaceFor" to { f -> call(f, "x") },
   )
 
   @Test fun `le frasi degli errori in inglese campo per campo`() {

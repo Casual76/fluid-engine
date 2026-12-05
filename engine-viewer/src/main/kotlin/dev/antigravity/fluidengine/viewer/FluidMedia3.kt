@@ -28,6 +28,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaDurationLoader
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidAudioSpeed
@@ -175,12 +176,14 @@ class FluidMedia3Session(val player: Player) : FluidMediaSession, FluidMediaDura
       player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM) && player.isCurrentMediaItemSeekable
     canChangePlaybackSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
     if (canChangePlaybackSpeed) playbackSpeed = player.playbackParameters.speed
-    // F8.96 (E-65 di Pampa Archive): sullo schermo la frase per una persona, nella lingua del telefono; il messaggio di
-    // Media3 («Source error») e il codice tecnico solo nel registro, una volta per errore.
+    // F8.96 (E-65 di Pampa Archive): sullo schermo la frase per una persona, nella lingua del telefono; nel registro solo il
+    // codice tecnico e i nomi delle classi della catena di cause, una volta per errore. Mai il messaggio di Media3 né
+    // l'eccezione col suo messaggio e quelli delle cause: per un file spostato è il percorso («/storage/…/Mario Rossi.mp4»),
+    // e il registro esce con un bug report (R7-C2, W1 Sol 3).
     val failure = player.playerError
     if (failure != null && failure !== logged) {
       logged = failure
-      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}): ${failure.message}", failure)
+      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}); ${FluidLogFailure.describe(failure)}")
     }
     error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
     val size = player.videoSize

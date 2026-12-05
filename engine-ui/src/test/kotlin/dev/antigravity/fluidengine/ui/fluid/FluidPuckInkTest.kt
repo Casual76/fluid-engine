@@ -105,11 +105,16 @@ class FluidPuckInkTest {
       val standardFilm = if (dark) darkFilm else lightFilm
       val tint = GlassTint(overlay = standardFilm, fallback = Color.Gray, hairline = Color.Transparent, mode = GlassTintMode.Neutral)
       accents(isDark = dark).forEach { accent ->
-        // A contrasto standard la barra ha il velo del profilo: l'etichetta è l'inchiostro del glifo, l'accento letto
-        // sulla bolla (F8.83).
+        // A contrasto standard la barra ha il velo del profilo: l'accento letto sulla bolla (F8.83). Dalla R7-C3 l'etichetta
+        // è lo stesso accento portato a 4,5:1 ([puckRestLabelInk]) e il glifo resta a 3:1 ([puckRestInk]); fino alla R7
+        // erano lo stesso inchiostro, quello del glifo.
+        assertEquals(
+          puckRestLabelInk(accent, standardFilm, dark),
+          puckLabelInk(accent, Color.Unspecified, standardFilm, dark),
+        )
         assertEquals(
           puckRestInk(accent, standardFilm, dark),
-          puckLabelInk(accent, Color.Unspecified, standardFilm, dark),
+          puckGlyphInk(accent, Color.Unspecified, standardFilm, dark),
         )
         var lastContrast = 0f
         for (level in listOf(FluidSystemContrast.Medium, 0.75f, FluidSystemContrast.High)) {

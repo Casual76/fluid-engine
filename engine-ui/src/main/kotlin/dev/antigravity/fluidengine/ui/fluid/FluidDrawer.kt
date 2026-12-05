@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -294,8 +295,10 @@ internal fun fluidDrawerReleaseCloses(closedPx: Float, velocityPx: Float, travel
  * @param header in testa, ferma: l'account, un titolo.
  * @param footer in fondo, ferma, sotto una riga sottile: «Impostazioni».
  * @param startInset quanto spazio lascia libero dal bordo d'inizio della finestra (da sinistra; da destra in RTL): la
- *   larghezza del rail della navigazione adattiva con i suoi margini, **misurata dal bordo della finestra** (i margini di
- *   sistema compresi: il pannello non ne conta di suoi sul lato d'inizio). Di serie 0: tutta la finestra, come prima.
+ *   larghezza del rail della navigazione adattiva con i suoi margini. Dalla R7-C3 il rail sta dopo i tasti di sistema
+ *   sul fianco d'inizio (tre tasti col telefono in orizzontale), e con un [startInset] il pannello li conta da sé, la
+ *   parte che un antenato non ha già consumato: [startInset] è il solo rail. Fino alla R7 rail e pannello partivano dal
+ *   bordo della finestra, sotto i tasti. Di serie 0: tutta la finestra, come prima (il contenuto conta i suoi margini).
  *   Per un'app con [FluidAdaptiveNavigation] e il pannello alla radice: `startInset = options.railInset(maxWidth)`.
  * @param content le righe: [FluidSidebarSection], [FluidSidebarRow] (anche annidate, con `level`).
  */
@@ -400,7 +403,16 @@ fun FluidDrawer(
         .fillMaxSize()
         // F8.79 (M-93): accanto al rail il pannello e il velo cominciano dopo di lui, ritagliati sul suo bordo (padding
         // d'inizio: segue la direzione del testo). Il resto del pannello e' lo stesso, nel riquadro che resta.
-        .then(if (startInset > 0.dp) Modifier.padding(start = startInset).clipToBounds() else Modifier)
+        // R7-C3 (review R7, W2 difetto 2): il rail sta dopo i tasti di sistema sul fianco d'inizio (la parte non ancora
+        // consumata), e il pannello con lui: [startInset] e' il rail, i tasti li conta il pannello.
+        .then(
+          if (startInset > 0.dp) {
+            Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Start))
+              .padding(start = startInset).clipToBounds()
+          } else {
+            Modifier
+          },
+        )
         .semantics { isTraversalGroup = true }
         .focusGroup()
         .onPreviewKeyEvent { event ->
@@ -458,7 +470,7 @@ fun FluidDrawer(
               }
             }
             .windowInsetsPadding(
-              // Dopo il rail il bordo d'inizio non e' piu' quello della finestra: i margini di sistema stanno dentro [startInset].
+              // Dopo il rail il bordo d'inizio non e' piu' quello della finestra: i margini di sistema stanno prima del rail.
               WindowInsets.systemBars.union(WindowInsets.displayCutout)
                 .only(if (startInset > 0.dp) WindowInsetsSides.Vertical else WindowInsetsSides.Start + WindowInsetsSides.Vertical),
             )

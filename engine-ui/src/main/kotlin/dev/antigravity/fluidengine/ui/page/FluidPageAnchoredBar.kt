@@ -643,9 +643,20 @@ internal fun BoxScope.FluidAnchoredBar(
       }
     }
   }
-  barSpec?.search?.let { search ->
+  // F8.103b · Il campo nella barra in alto ha un contenitore del vetro suo, che posa vetro e contenuto al suo primo passo
+  // d'orologio, cioè dal fotogramma dopo quello in cui nasce. Tornando da una scheda senza campo a una col campo (la Posta
+  // dalla Chat di Pampa Mail, in verticale) nasceva nel fotogramma in cui la pagina compare, e campo e avatar arrivavano
+  // un fotogramma dopo la pagina e la sua striscia. Comporlo in anticipo non si può: la consegna di [FluidTabPages] si
+  // decide nella misura, a barra già composta. Così, mentre si vede una scheda senza campo, resta composto e nascosto
+  // (misurato e non posato, come le schede nascoste) quello dell'ultima scheda viva che ne ha uno, nello stesso posto della
+  // composizione: tornando a lei il suo contenitore ha già vetro e contenuto, e arrivano con la pagina.
+  val keptSpec = if (barSpec?.search == null) barSlot?.kept else null
+  val searchSpec = keptSpec ?: barSpec
+  searchSpec?.search?.let { search ->
     key(barPage) {
-      CompositionLocalProvider(barSpec.context) { FluidToolbarSearchOverlay(search, barSpec.toolbar, controlBackdrop, hostMinimize) }
+      CompositionLocalProvider(searchSpec.context) {
+        FluidToolbarSearchOverlay(search, searchSpec.toolbar, controlBackdrop, hostMinimize, hidden = keptSpec != null)
+      }
     }
   }
 }

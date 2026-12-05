@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.onConsumedWindowInsetsChanged
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -263,7 +265,10 @@ data class FluidAdaptiveNavigationOptions(
  * F8.79 (M-93, Pampa Mail) · Quanto spazio occupa il rail dal bordo d'inizio della finestra, con queste opzioni, in una
  * finestra larga [windowWidth]: la larghezza del rail con i suoi margini ([FluidPaneSizes.rail], 112 dp) dove la
  * navigazione adattiva e' un rail (da 600 dp; oltre i 1000 solo con [FluidAdaptiveNavigationOptions.keepRailOnWideScreens]),
- * zero altrove (la pillola del telefono, la tab bar in alto e la barra laterale non tolgono spazio al pannello).
+ * zero altrove (la pillola del telefono, la tab bar in alto e la barra laterale di prima, quella che la capsula diventa
+ * andando di lato da 1000 dp, non tolgono spazio al pannello). Per la barra laterale con le sezioni vedi sotto: 112 dp.
+ * I tasti di sistema sul fianco d'inizio non ci sono: dalla R7-C3 il rail sta dopo di loro, e `FluidDrawer` con uno
+ * `startInset` li conta da sé.
  *
  * E' il numero da passare a `FluidDrawer(startInset = …)` quando il pannello e' composto alla radice, fuori dalla
  * navigazione, che non lo puo' leggere da sola: l'app ha gia' la larghezza (`BoxWithConstraints`) e le opzioni.
@@ -523,8 +528,13 @@ internal fun AdaptiveFullScreenRequest(enabled: Boolean, fileViewer: Boolean): B
  * sopra di lei, come `FluidBottomBar`, e la pagina resta a finestra intera e ci scorre sotto, contandola da sé come la barra
  * di stato (`FluidScreen` lo fa: l'ultima riga resta sopra la pillola). Lo spazio in fondo che il contenuto riceve è quello
  * della pillola sopra la barra di sistema, la barra esclusa, come [LocalFluidBottomInset]. Un'app che la toglie ancora al
- * contenitore (`navigationBarsPadding`) ha la pillola allo stesso posto: la parte consumata non si conta due volte. I
- * ritagli e la barra di sistema ai lati (tre tasti in orizzontale) li applica l'app al contenitore.
+ * contenitore (`navigationBarsPadding`) ha la pillola allo stesso posto: la parte consumata non si conta due volte.
+ * **La barra di sistema ai lati** (tre tasti col telefono in orizzontale): la pillola la conta ai due fianchi (F8.77); dalla
+ * R7-C3 il rail e la barra laterale con le sezioni stanno dopo quella sul fianco d'inizio (a destra in una lingua da destra
+ * a sinistra), e la pagina comincia dopo di loro e dei tasti; anche qui la parte che un antenato ha già consumato non si
+ * conta due volte. Fino alla R7 il rail e il ☰ finivano sotto i tasti. I tasti sul fianco opposto (sopra la pagina) e i
+ * ritagli dello schermo restano com'erano: li applica l'app al contenitore. La tab bar in alto e la barra laterale di
+ * prima (da 1000 dp) non cambiano.
  *
  * **Il registro della chrome** (F8.77, M-91 di Pampa Mail): le pagine dentro la navigazione si registrano in un registro
  * suo, in cui la pillola trova la capsula della selezione. La navigazione stessa si registra in quello di fuori
@@ -672,7 +682,23 @@ fun FluidAdaptiveNavigation(
   val outerFullScreen = LocalFluidAdaptiveFullScreen.current
   val fullScreen = if (items.isEmpty() && outerFullScreen != null) outerFullScreen else remember { AdaptiveFullScreen() }
   if (items.isNotEmpty()) fullScreen.fileViewers = options.fullScreenFileViewers
-  BoxWithConstraints(modifier.fillMaxSize()) {
+  // R7-C3 (review R7, W2 difetto 2): la barra di sistema sul fianco d'inizio (tre tasti con il telefono in orizzontale),
+  // la parte che gli antenati non hanno già tolto. Il rail e la barra laterale con le sezioni stanno dopo di lei, e la
+  // pagina dopo di loro. Quello che gli antenati hanno consumato lo dice `onConsumedWindowInsetsChanged`; si legge in
+  // misura e in disegno, mai in composizione: un cambio sposta la colonna senza ricomporre niente.
+  val consumedOutside = remember { mutableStateOf(WindowInsets(0, 0, 0, 0)) }
+  val navigationKeys = WindowInsets.navigationBars
+  val keysDirection = LocalLayoutDirection.current
+  val keysDensity = LocalDensity.current
+  val sideKeys: () -> Dp = remember(navigationKeys, consumedOutside, keysDensity, keysDirection) {
+    {
+      val free = navigationKeys.only(WindowInsetsSides.Start).exclude(consumedOutside.value)
+      with(keysDensity) { (free.getLeft(this, keysDirection) + free.getRight(this, keysDirection)).toDp() }
+    }
+  }
+  BoxWithConstraints(modifier.fillMaxSize().onConsumedWindowInsetsChanged {
+    if (consumedOutside.value != it) consumedOutside.value = it
+  }) {
    val window = maxHeight
    // La barra di stato (scelta di Alessio del 22 novembre 2026, sulle riprese di F6B.12: il rail saliva sotto l'ora).
    // Il riquadro interno è più basso della finestra di quanto resta della barra dopo ciò che gli antenati hanno già
@@ -716,14 +742,15 @@ fun FluidAdaptiveNavigation(
     val stage = if (!wide || items.isEmpty()) null else remember(maxWidth, maxHeight, density, rtl, items.size, hasAction) {
       AdaptiveStage(AdaptivePoses(maxWidth.value, maxHeight.value, items.size, hasAction), density, rtl, namespace, sidebar)
     }
-    val start = remember(form == AdaptiveForm.Rail, sectionsForm, items.isEmpty(), stage, sideMotion) {
+    val start = remember(form == AdaptiveForm.Rail, sectionsForm, items.isEmpty(), stage, sideMotion, sideKeys) {
       {
         when {
           items.isEmpty() -> 0.dp
           // F8.81: la colonna della barra laterale, letta in layout a ogni fotogramma della corsa.
-          sectionsForm -> sideMotion.column()
+          // R7-C3: dopo i tasti di sistema sul fianco d'inizio, come il rail.
+          sectionsForm -> sideKeys() + sideMotion.column()
           stage != null -> stage.poses.inset(stage.current()).dp
-          form == AdaptiveForm.Rail -> FluidPaneSizes().rail
+          form == AdaptiveForm.Rail -> sideKeys() + FluidPaneSizes().rail
           else -> 0.dp
         }
       }
@@ -752,24 +779,29 @@ fun FluidAdaptiveNavigation(
     if (pageBar != null && items.isNotEmpty() && form != AdaptiveForm.Bottom) {
       val toBar = remember(pageBar) { FluidPageBarNavigation() }
       toBar.column = remember(start, pxDensity) { { with(pxDensity) { start().toPx() } } }
-      toBar.cover = remember(start, pxDensity, sideMotion, sectionsForm) {
+      toBar.cover = remember(start, pxDensity, sideMotion, sectionsForm, sideKeys) {
         {
           val open = sideMotion.overlay.value
-          val over = if (sectionsForm && open > 0f) FluidNavigationSidebarDefaults.Margin * 2 + fluidSidebarWidth(open) else 0.dp
+          val over = if (sectionsForm && open > 0f) {
+            sideKeys() + FluidNavigationSidebarDefaults.Margin * 2 + fluidSidebarWidth(open)
+          } else {
+            0.dp
+          }
           with(pxDensity) { maxOf(start(), over).toPx() }
         }
       }
       // F8.93 (M-104 di Pampa Mail): dove sta il vetro della barra aperta a mano (AdaptiveSectionsSidebar: sotto la barra di
       // stato, dentro il margine, largo quanto la corsa), così la barra dell'host si taglia con la sua forma e non con una
       // striscia alta quanto lei: sopra il vetro e nel margine alla sua destra la fascia della barra resta.
-      toBar.glass = remember(pxDensity, sideMotion, sectionsForm, statusTop) {
+      toBar.glass = remember(pxDensity, sideMotion, sectionsForm, statusTop, sideKeys) {
         {
           val open = sideMotion.overlay.value
           if (!sectionsForm || open <= 0f) {
             null
           } else {
             with(pxDensity) {
-              val margin = FluidNavigationSidebarDefaults.Margin.toPx()
+              // R7-C3: il vetro sta dopo i tasti di sistema sul fianco d'inizio (AdaptiveSectionsSidebar).
+              val margin = (sideKeys() + FluidNavigationSidebarDefaults.Margin).toPx()
               FluidPageBarGlass(
                 start = margin,
                 top = (statusTop + FluidNavigationSidebarDefaults.Margin).toPx(),
@@ -904,7 +936,8 @@ fun FluidAdaptiveNavigation(
             }
           }
         } else null,
-        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+        // R7-C3 (review R7, W2 difetto 2): anche i tasti di sistema sul fianco d'inizio, come la pillola conta i suoi.
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
           .padding(FluidSidebarDefaults.Margin),
         onReselect = onReselect,
       )

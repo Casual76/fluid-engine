@@ -193,12 +193,33 @@ class FluidFeedbackState internal constructor(
   internal var message by mutableStateOf<String?>(null)
   private var serial = 0
 
+  /**
+   * R7-C4 (W4 2 e 4) · Il numero dell'apertura del foglio: cresce a ogni [open] da chiuso (non al ritorno dalla cattura,
+   * dalla segnatura o da Condividi, che sono la stessa apertura). Un invio guarda se è ancora la sua apertura prima di
+   * aprire Condividi o il browser, salvare in Download o toccare la bozza.
+   */
+  internal var round = 0
+    private set
+
   /** Vero se il foglio, la capsula o la segnatura sono aperti. */
   val isOpen: Boolean get() = phase != FeedbackPhase.Closed || shareItem != null
 
-  /** Apre il foglio (dalla riga di «Informazioni», dal Laboratorio, da un tasto dell'app). */
+  /**
+   * Apre il foglio (dalla riga di «Informazioni», dal Laboratorio, da un tasto dell'app).
+   *
+   * R7-C4 (W4 2) · Da chiuso è un'apertura nuova: le informazioni (le funzioni sperimentali accese, le sezioni dell'app,
+   * gli arresti) si raccolgono di nuovo, mentre bozza, screenshot e scelte delle sezioni restano. Prima si riusavano
+   * quelle della prima apertura: accesa o spenta una funzione fra due aperture, la segnalazione diceva com'era prima.
+   */
   fun open() {
     message = null
+    if (phase == FeedbackPhase.Closed) {
+      round++
+      info = null
+      // Un invio dell'apertura di prima ancora in corso non tiene spenti i tasti di questa.
+      busy = false
+      opening = false
+    }
     phase = FeedbackPhase.Composing
   }
 
@@ -512,6 +533,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
             state.busy = true
             state.message = null
             val collects = ready.appSections.any { draft.includesSection(it.key) }
+            val round = state.round
             scope.launch {
               val result = runCatching {
                 // Lo ZIP (F8.24b): LEGGIMI.txt, il JSON, lo screenshot segnato e il registro pulito, nella cartella del
@@ -519,6 +541,8 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
                 val file = FluidFeedbackFile.writeToFile(context, draft, ready, labels, locale)
                 FluidShareItem.file(context, file, FluidFeedbackFile.MimeType)
               }
+              // R7-C4 (W4 4): lo ZIP di un'apertura di prima non salta fuori su quella nuova, né il suo errore, né i suoi tasti.
+              if (state.round != round) return@launch
               state.busy = false
               // F8.94: se mentre si chiedevano le sezioni il foglio è stato chiuso, il foglio Condividi non salta fuori da solo.
               result.onSuccess { if (!collects || state.phase == FeedbackPhase.Composing) state.shareItem = it }
@@ -541,11 +565,13 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
               // F8.94: con le sezioni dell'app si aspetta il loro testo, e il tasto lo dice.
               val collects = ready.appSections.any { draft.includesSection(it.key) }
               if (collects) state.opening = true
+              val round = state.round
               scope.launch {
                 try {
                   val full = ready.collectAppSections(draft, labels)
-                  // Chiuso il foglio mentre si aspettava: il browser non si apre da solo.
-                  if (collects && state.phase != FeedbackPhase.Composing) return@launch
+                  // Chiuso il foglio mentre si aspettava: il browser non si apre da solo. R7-C4 (W4 4): nemmeno se nel
+                  // frattempo il foglio è stato riaperto: quella è un'altra apertura, con la sua bozza, che resta.
+                  if (state.round != round || (collects && state.phase != FeedbackPhase.Composing)) return@launch
                   val name = FluidFeedbackText.fileName(full, "png")
                   val saved = draft.attachedScreenshot?.let { FluidFeedbackFile.saveToDownloads(context, it, name) }
                   val url = FluidFeedbackText.issueUrl(draft, full, github, labels, screenshotName = if (saved != null) name else null)
@@ -559,7 +585,7 @@ private fun FeedbackSheet(state: FluidFeedbackState, labels: FluidFeedbackLabels
                     state.message = labels.failed
                   }
                 } finally {
-                  state.opening = false
+                  if (state.round == round) state.opening = false
                 }
               }
             },

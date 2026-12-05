@@ -788,7 +788,7 @@ della stessa pagina senza guardarla: sono due pannelli di vetro uno sull'altro.
 
 Gli altri riquadri di `theme/`: `FluidMetricTile(label, value, detail, tone, onClick, glass)` è una tessera di dato (etichetta maiuscola, valore `headlineSmall` grassetto nel colore del tono, dettaglio); con `glass = true` tiene il colore del
 tono al 34% sul vetro, così una tessera `Warning` resta riconoscibile. `FluidEditorialCard(color, contentColor)` è un riempimento da 20 dp senza vetro né pressione (nessuna ombra: un gruppo si stacca dallo sfondo per colore, l'ombra è per le cose che
-galleggiano davvero). Le due non hanno `enabled` né `sampleOnce`.
+galleggiano davvero); i testi in accento dell'engine dentro di lei si leggono a 4,5:1 sul suo `color` (R7-C3). Le due non hanno `enabled` né `sampleOnce`.
 
 ## Aperture di sezione: Hero, fascia, card vivida
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.test.performTouchInput
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sharein.FluidShareInContent
 import dev.antigravity.fluidengine.sharein.FluidShareInDestination
+import dev.antigravity.fluidengine.sharein.FluidShareInPhase
 import dev.antigravity.fluidengine.sharein.FluidShareInPolicy
 import dev.antigravity.fluidengine.sharein.FluidShareInSheet
 import dev.antigravity.fluidengine.sharein.FluidShareInState
@@ -40,6 +41,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -54,6 +56,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 
 /**
  * Un'altra app che condivide e a volte non risponde: un file in [broken] lancia `IOException` (l'app occupata), uno in
@@ -64,6 +67,12 @@ class F8p88FlakyApp : ContentProvider() {
     const val Authority = "dev.antigravity.altraapp.ballerina"
     val broken: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
     val denied: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+
+    /**
+     * R7-C5: se c'e', l'app non apre nessun file finche' la prova non lo lascia andare (`countDown`): la copia del foglio
+     * resta ferma dove la prova la vuole, senza un tempo di attesa. Si toglie in [F8p88ShareInSheetTest.stop].
+     */
+    @Volatile var hold: CountDownLatch? = null
     fun uri(name: String): Uri = Uri.parse("content://$Authority/$name")
   }
 
@@ -74,6 +83,7 @@ class F8p88FlakyApp : ContentProvider() {
     MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply { addRow(arrayOf<Any?>(uri.lastPathSegment, 4096L)) }
 
   override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+    hold?.await()
     val name = uri.lastPathSegment ?: throw FileNotFoundException()
     if (name in denied) throw SecurityException("Permesso scaduto")
     if (name in broken) throw IOException("L'altra app non risponde")
@@ -109,11 +119,17 @@ class F8p88ShareInSheetTest {
     Robolectric.setupContentProvider(F8p88FlakyApp::class.java, F8p88FlakyApp.Authority)
     F8p88FlakyApp.broken.clear()
     F8p88FlakyApp.denied.clear()
+    F8p88FlakyApp.hold = null
     FluidGlassDiagnostics.resetForTesting()
     FluidGlassDiagnostics.forceShaderVerdictsForTesting(accept = true)
   }
 
-  @After fun stop() = FluidGlassDiagnostics.resetForTesting()
+  @After fun stop() {
+    // Una copia ancora ferma non resta appesa dopo la prova.
+    F8p88FlakyApp.hold?.countDown()
+    F8p88FlakyApp.hold = null
+    FluidGlassDiagnostics.resetForTesting()
+  }
 
   /** Una condivisione vera: gli Uri nel `ClipData` con la concessione di lettura, come fa `startActivity` (E-57). */
   private fun share(vararg names: String): Intent {
@@ -146,7 +162,9 @@ class F8p88ShareInSheetTest {
 
   /** Il lavoro della sessione (`Dispatchers.Main` del ViewModel) gira fuori dall'orologio di Compose: si fa girare a mano. */
   private fun settle(until: () -> Boolean) {
-    compose.waitUntil(8_000) {
+    // Il limite serve solo a non restare appesi se qualcosa si rompe (R7-C5): la prova va avanti appena la condizione e'
+    // vera, e con il PC carico (il lotto intero) un limite stretto scattava prima del tempo.
+    compose.waitUntil(60_000) {
       shadowOf(Looper.getMainLooper()).idle()
       Snapshot.sendApplyNotifications()
       until()
@@ -214,24 +232,31 @@ class F8p88ShareInSheetTest {
     var asked = 0
     var answer = CompletableDeferred<FluidShareInDestination?>()
     var saved: FluidShareInDestination? = null
-    sheet(share("a.jpg"), destinations = emptyList(), onChoose = { asked++; answer.await() }, onSave = { d, _ -> saved = d })
-    settle { exists(FluidShareInTags.Choose) }
+    var state: FluidShareInState? = null
+    sheet(share("a.jpg"), destinations = emptyList(), onChoose = { asked++; answer.await() }, onState = { state = it }, onSave = { d, _ -> saved = d })
+    // R7-C5: «Salva» si accende con la copia finita e una cartella scelta. La prova aspetta la copia (la fase «Pronto»), non
+    // un tempo: con il PC carico la copia non era finita quando si controllava «Salva» (caduta nel lotto della R28), e prima
+    // della copia «Salva» e' spento anche con una cartella scelta, quindi il controllo qui sotto sarebbe stato vero lo stesso.
+    settle { exists(FluidShareInTags.Choose) && state?.phase == FluidShareInPhase.Ready }
     // Nessuna destinazione ancora: «Salva» resta spento, il foglio delle cartelle non si apre al tocco di «Salva».
     compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
     compose.onNodeWithTag(FluidShareInTags.Choose).performTouchInput { click() }
-    compose.waitForIdle()
+    settle { asked == 1 }
     assertEquals(1, asked)
     // Annullato: niente cambia.
     answer.complete(null)
+    settle { true }
     compose.waitForIdle()
     compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
     // Di nuovo, e questa volta l'app sceglie.
     answer = CompletableDeferred()
     compose.onNodeWithTag(FluidShareInTags.Choose).performTouchInput { click() }
-    compose.waitForIdle()
+    settle { asked == 2 }
     assertEquals(2, asked)
     answer.complete(FluidShareInDestination("ricette", "Ricette", "Archivio › Casa"))
-    compose.waitForIdle()
+    // La cartella scelta compare fra le destinazioni, scelta, e «Salva» si accende: si aspetta che accada (la scelta passa dal
+    // filo della sessione, fuori dall'orologio di Compose), poi si controlla com'e' fatta.
+    settle { exists(FluidShareInTags.destination("ricette")) && ready() }
     val row = compose.onNodeWithTag(FluidShareInTags.destination("ricette")).fetchSemanticsNode()
     assertEquals("la cartella scelta compare, scelta", true, row.config.getOrNull(SemanticsProperties.Selected))
     compose.onNodeWithTag(FluidShareInTags.Save).assertIsEnabled()
@@ -239,6 +264,26 @@ class F8p88ShareInSheetTest {
     compose.onNodeWithTag(FluidShareInTags.Save).performTouchInput { click() }
     settle { saved != null }
     assertEquals("ricette", saved!!.id)
+  }
+
+  @Test fun saveStaysOffWhileTheCopyIsHeldEvenWithAFolderChosen() {
+    // R7-C5: la caduta della R28, resa ferma. Con la copia trattenuta una cartella scelta non accende «Salva»: si accende
+    // quando la copia finisce, e solo allora. Una prova che controllava «Salva» subito dopo la scelta, senza aspettare la
+    // copia, cadeva proprio qui.
+    val hold = CountDownLatch(1)
+    F8p88FlakyApp.hold = hold
+    var state: FluidShareInState? = null
+    sheet(share("a.jpg"), destinations = emptyList(), onChoose = { FluidShareInDestination("ricette", "Ricette") }, onState = { state = it }, onSave = { _, _ -> })
+    settle { exists(FluidShareInTags.Choose) }
+    compose.onNodeWithTag(FluidShareInTags.Choose).performTouchInput { click() }
+    settle { exists(FluidShareInTags.destination("ricette")) }
+    assertNotEquals("la copia e' trattenuta", FluidShareInPhase.Ready, state!!.phase)
+    compose.onNodeWithTag(FluidShareInTags.Save).assertIsNotEnabled()
+    hold.countDown()
+    settle { ready() }
+    assertEquals(FluidShareInPhase.Ready, state!!.phase)
+    val row = compose.onNodeWithTag(FluidShareInTags.destination("ricette")).fetchSemanticsNode()
+    assertEquals("la cartella scelta e' ancora scelta", true, row.config.getOrNull(SemanticsProperties.Selected))
   }
 
   @Test fun theChosenFolderJoinsTheListAndTheListStillWorks() {

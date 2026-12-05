@@ -64,13 +64,21 @@ cambia niente: le coordinate dei pezzi sono le sue. **Un contenitore che cambia 
 rotazione senza ricreazione, lo schermo diviso, la tastiera, una riga che si allarga attorno a lui, una densità nuova)
 non viaggia: se il genitore gli dà vincoli nuovi e i pezzi sono gli stessi, i vetri seguono il riquadro **senza viaggio e
 senza luce**, col loro contenuto, **nello stesso fotogramma** del layout che li sposta (F8.103: il layout del contenitore,
-posato il contenuto, rimisura i pezzi e sposta i vetri a riposo; un vetro che cambia anche misura resta al passo
-dell'orologio, al fotogramma dopo). Fino alla F8.103 seguivano al fotogramma dopo e il contenuto aspettava il suo vetro:
-tutta la barra stava un fotogramma indietro rispetto alla colonna che la porta, e sul Tab S9, coi fotogrammi lunghi
-dell'apertura di una mail accanto alla lista, erano centinaia di px (il campo e l'avatar sopra la mail, la scritta fuori
-dalla capsula: M-103 di Pampa Mail). Il vetro di riserva, che ogni pezzo disegna da sé, non ritardava. Un vetro in
-viaggio arriva lì. Un pezzo che entra o esce nello stesso
-fotogramma viaggia come sempre. **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
+posato il contenuto, rimisura i pezzi e sposta i vetri a riposo. **Anche un vetro che cambia misura**, come il campo che
+si allarga o si stringe con la colonna: le superfici si misurano nel posizionamento, dopo il seguito, col nodo nuovo, e il
+grappolo di più pezzi disegna già le lastre seguite (`FluidGlassRestField.followedPlane`) finché il campo nuovo non è
+composto, F8.103b; nella F8.103 un vetro che cambiava misura restava all'orologio, al fotogramma dopo). Fino alla F8.103 seguivano al fotogramma dopo e il contenuto
+aspettava il suo vetro: tutta la barra stava un fotogramma indietro rispetto alla colonna che la porta, e sul Tab S9, coi
+fotogrammi lunghi dell'apertura di una mail accanto alla lista, erano centinaia di px (il campo e l'avatar sopra la mail,
+la scritta fuori dalla capsula: M-103 di Pampa Mail). Il vetro di riserva, che ogni pezzo disegna da sé, non ritardava.
+Un vetro in viaggio arriva lì. Un pezzo che entra o esce nello stesso fotogramma viaggia come sempre, **da dove gli altri
+pezzi stanno adesso** (F8.103b): quelli che restano seguono il layout in quel fotogramma, e viaggia solo il cambio; un
+pezzo appena composto, che non ha ancora il suo posto, non ferma gli altri. **Anche durante un viaggio** il palco, i
+grappoli fermi e i contenuti in volo si spostano di quanto il layout ha spostato i loro pezzi, nello stesso fotogramma,
+e il passo dopo chiude il viaggio come sempre. Fino alla F8.103b, coi vetri che viaggiavano (nel guscio vero di Pampa
+Mail aprire una mail la segna come letta, e il segno del sync compare nella barra mentre la colonna si stringe) la barra
+restava ancora indietro di uno spostamento: in Robolectric fino a 158 px, sull'emulatore di Mail per 3–5 fotogrammi la
+scritta del campo fuori dalla capsula e l'avatar staccato dal suo disco. **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
 accoglie arrivano fino al bordo della **finestra**, non del contenitore, quindi un contenitore che fascia la sua riga (il
 caso tipo, e le barre) ha la coreografia intera senza un riquadro inventato; un genitore che ritaglia (`clip`, una lista
 che ritaglia il suo riquadro) la taglia col resto. Un vetro che sta **dentro** un pannello dello stesso contenitore

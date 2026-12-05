@@ -605,6 +605,7 @@ La parte visibile e' in [../componenti/prima-volta.md](../componenti/prima-volta
 - `.../diagnostics/FluidPrivacyScrubber.kt` — il filtro dei dati personali (F8.69, K-07.11): sta qui ma nel pacchetto
   `dev.antigravity.fluidengine.diagnostics`, col nome di sempre; vedi «Il filtro dei dati personali» sotto.
 - `.../diagnostics/FluidReportSections.kt` — le sezioni di testo diagnostico dell'app per «Segnala un problema» (F8.94).
+- `.../diagnostics/FluidLogFailure.kt` — un'eccezione per il registro di Android senza nessun messaggio (R7-C2); vedi «Il registro di Android» sotto.
 - `.../transfer/FluidTransfer.kt` — il modello dei trasferimenti (F8.20).
 - `.../FluidRecurrence.kt`, `.../FluidRecurrenceText.kt`, `.../FluidDates.kt` — la ricorrenza, la sua frase, gli intervalli di giorni (F8.8).
 - `templates/engine-manifest.json`, `manifest.json` (radice) — il modello e il manifest vero di Fluid Glass.
@@ -676,3 +677,35 @@ all'invio, con un tempo e una misura massimi e passato dal filtro. Sta qui perch
 porta la diagnostica (una tastiera). Il pacchetto e il nome per intero sono rimasti
 `dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber`: chi lo importava compila e gira com'era, e `engine-diagnostics`
 lo ha ancora (ci arriva da `engine-foundation`). Il registro circolare `FluidLog` resta in [`engine-diagnostics`](diagnostics.md).
+
+## Il registro di Android: niente dati, il codice sì: `FluidLogFailure` (R7-C2)
+
+Una regola dell'engine: **nel registro di Android (`Log.i`, `Log.w`, `Log.e`) non entrano dati di chi usa l'app**: né il nome o
+il percorso di un file, né un indirizzo, né un posto (latitudine e longitudine), né il testo di una nota. Il codice tecnico sì:
+il nome del codice d'errore, il tipo dell'eccezione, il punto dove è nata. Il registro esce con un bug report e con
+`adb logcat`, e lo legge chi riceve la segnalazione. È la regola di `FluidLog` («si scrive cosa è successo, non i dati»)
+portata sul registro di sistema.
+
+La trappola è `Log.w(TAG, frase, eccezione)`: scrive anche la **traccia**, che porta il messaggio di **ogni causa**, e il
+messaggio di un errore di file è il percorso (`/storage/emulated/0/Download/Mario Rossi - contratto.mp4: open failed`). Lo
+stesso per `${error.message}` e per un `FluidGeoPoint` nella frase (il suo `toString` stampa le coordinate). Al loro posto:
+
+```kotlin
+Log.w(TAG, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}); ${FluidLogFailure.describe(failure)}")
+// … ERROR_CODE_IO_FILE_NOT_FOUND (2005); PlaybackException ← FileNotFoundException (in IoBridge.open)
+```
+
+`FluidLogFailure.describe(errore)` dà i **nomi delle classi** dalla prima all'ultima causa (al più `MaxCauses`, sei, poi «←…»;
+una catena che gira si ferma alla prima ripetizione) e il punto del codice dove è nata l'ultima. Mai un messaggio. Per un
+testo che viene da una libreria e non si può non scrivere, `FluidPrivacyScrubber.scrub` toglie ciò che sa riconoscere (non un
+nome: per quello non si scrive il testo). Chi scrive il registro circolare dell'app usa `FluidLog`, che non prende
+eccezioni.
+
+La guardia è `R7c2LogPrivacySourceTest` (engine-foundation): legge ogni chiamata a `Log.*` dei moduli che toccano file,
+riproduzione, posti e disegni (`engine-map`, `engine-viewer`, `engine-playback`, `engine-viewer-pdf`, `engine-viewer-3d`,
+`engine-ink`) e fa cadere la prova se una passa un'eccezione al logger (un terzo argomento), scrive `.message`, il centro
+della camera o le coordinate, o mette un'eccezione dentro la frase. Un modulo nuovo che tocca file o posti si aggiunge
+all'elenco della guardia. Fuori dalla guardia (R7-C2, controllati a mano): i registri di `engine-ui` (la diagnostica del vetro
+e della navigazione: tempi, numeri, nomi di classi e di rotte come sono scritte nel grafo), `engine-viewer-ar` (errori di
+ARCore, nessun file dell'utente), `engine-transfer` (errori di SQLite; l'`id` di un trasferimento è un UUID se l'app non ne
+sceglie uno suo: **un'app non metta un nome di file nell'`id`**).

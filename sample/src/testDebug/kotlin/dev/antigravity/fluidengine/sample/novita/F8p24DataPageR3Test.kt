@@ -66,6 +66,20 @@ class F8p24DataPageR3Test {
     }
   }
 
+  /**
+   * R7-C5: la pagina legge la coda su Dispatchers.IO, in tempo vero, fuori dall'orologio della prova: 600 ms di orologio
+   * finto sono pochi istanti veri, e col PC carico la lettura non era ancora tornata. Si aspetta che torni (ci sono righe, o
+   * la pagina dice che e' vuota), non un tempo; poi si controlla com'e' fatta, come prima.
+   */
+  private fun awaitRead() {
+    val end = System.nanoTime() + 60_000L * 1_000_000
+    while (!(composedRows() > 0 || emptyShown())) {
+      assertTrue("la lettura della coda non e' tornata in 60 s veri", System.nanoTime() < end)
+      advance(16)
+      Thread.sleep(5)
+    }
+  }
+
   private fun page(diagnostics: FluidDiagnostics) {
     compose.setContent {
       FluidTheme(settings = remember { EngineSettings() }) {
@@ -100,6 +114,7 @@ class F8p24DataPageR3Test {
     page(diagnosticsWith(3))
     // Il primo fotogramma, prima che la lettura su IO torni: prima diceva «Niente da mandare».
     assertTrue("al primo fotogramma la pagina non deve dirsi vuota", !emptyShown())
+    awaitRead()
     advance(600)
     assertTrue(!emptyShown())
     assertEquals(3, composedRows())
@@ -108,6 +123,7 @@ class F8p24DataPageR3Test {
   @Test
   fun `una coda vuota dice che e' vuota, quando lo sa`() {
     page(FluidDiagnosticsTesting.create(app, FluidDiagnosticsConfig("Fluid Glass")))
+    awaitRead()
     advance(600)
     assertTrue(emptyShown())
   }
@@ -115,6 +131,7 @@ class F8p24DataPageR3Test {
   @Test
   fun `i rapporti si compongono quando si vedono, non tutti in un colpo`() {
     page(diagnosticsWith(60))
+    awaitRead()
     advance(800)
     val rows = composedRows()
     // Su uno schermo da 900 dp ci stanno una decina di righe: prima c'erano tutte e 60 in un elemento solo.

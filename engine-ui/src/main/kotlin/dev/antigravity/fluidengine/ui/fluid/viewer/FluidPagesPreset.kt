@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onPlaced
 import dev.antigravity.fluidengine.ui.page.LocalSharedPage
+import dev.antigravity.fluidengine.ui.theme.fluidAccentTextOn
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import dev.antigravity.fluidengine.ui.fluid.icons.Search
@@ -767,9 +768,11 @@ private fun ViewerPage(
       // entra e esce a ogni pagina (e niente testo da comporre e misurare per ognuna). A lista ferma torna «Caricamento».
       Column(Modifier.padding(FluidScreenDefaults.HorizontalPadding), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (failed) strings.error else strings.loading, style = MaterialTheme.typography.bodyMedium)
+        // R7-C3 (M-107 di Pampa Mail): «Riprova» nell'accento letto sulla carta (`surfaceContainerHigh`): in scuro il
+        // Blu di serie ci faceva 3,9:1.
         if (failed) Text(strings.retry, Modifier.heightIn(min = FluidGlassSize.Regular.touchTarget)
           .fluidPressable(onClick = { attempt++ }, role = Role.Button).wrapContentHeight(),
-          color = MaterialTheme.colorScheme.primary)
+          color = fluidAccentTextOn(MaterialTheme.colorScheme.primary, paper))
       }
     }
   }

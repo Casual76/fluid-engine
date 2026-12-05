@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.viewer
 
 import android.content.Context
 import android.util.Log
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerContent
 import java.util.ServiceConfigurationError
 import java.util.ServiceLoader
@@ -80,7 +81,8 @@ object FluidViewerExtensions {
         e.decorate(context.applicationContext ?: context, file, result)
       } catch (failure: RuntimeException) {
         // Un'estensione che cade non toglie il file: resta il contenuto di serie.
-        Log.w(Tag, "Estensione del visore saltata: ${e.id}", failure)
+        // R7-C2: l'estensione ha ricevuto il file, e la sua eccezione ne può portare il nome: classi e punto, non messaggi.
+        Log.w(Tag, "Estensione del visore saltata: ${e.id}; ${FluidLogFailure.describe(failure)}")
         result
       }
     }

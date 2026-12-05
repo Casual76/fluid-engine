@@ -121,8 +121,9 @@ l'elemento corrente restava ferma a 0:00 mentre il brano suonava.
 `FluidMediaErrorStrings.describe(errorCode, message)` di engine-ui dal codice di `PlaybackException` («Il file non si
 trova: …», «Non c'è il permesso…», «Il file non arriva: controlla la connessione…», …), nella lingua del telefono. Sono
 le stesse frasi di `FluidMedia3Session` (engine-viewer): stanno in engine-ui perché i due moduli vedono lui e non si
-vedono fra loro. Il messaggio di Media3 («Source error») e il codice vanno solo nel registro (tag `FluidPlayback`, una
-riga per errore). Prima `error` era il messaggio di Media3, o il nome del codice. La notifica di sistema resta come la fa
+vedono fra loro. Nel registro (tag `FluidPlayback`, una riga per errore) vanno il nome del codice, il numero e i **nomi delle
+classi** della catena di cause col punto dove è nata l'ultima (`FluidLogFailure.describe`): mai il messaggio di Media3 né
+l'eccezione col suo messaggio e quelli delle cause, che per un file spostato è il percorso (R7-C2). Prima `error` era il messaggio di Media3, o il nome del codice. La notifica di sistema resta come la fa
 Media3.
 
 **Prima che il lettore sia preparato** (la coda ricordata, riaperta ferma) Media3 non offre il salto nell'elemento: il

@@ -16,6 +16,7 @@ value class FluidViewerFailure private constructor(private val id: Int) {
     ProtectedId -> "Protected"
     TooLargeId -> "TooLarge"
     UnsupportedId -> "Unsupported"
+    NoSpaceId -> "NoSpace"
     else -> "Unreadable"
   }
 
@@ -25,6 +26,7 @@ value class FluidViewerFailure private constructor(private val id: Int) {
     private const val ProtectedId = 2
     private const val TooLargeId = 3
     private const val UnsupportedId = 4
+    private const val NoSpaceId = 5
 
     /** Il file non si legge: sparito, permesso tolto, un `Uri` che non apre niente. */
     val Unreadable: FluidViewerFailure = FluidViewerFailure(UnreadableId)
@@ -36,6 +38,11 @@ value class FluidViewerFailure private constructor(private val id: Int) {
     val TooLarge: FluidViewerFailure = FluidViewerFailure(TooLargeId)
     /** La piattaforma non sa decodificare questo tipo (un HEIF sotto Android 9, un formato sconosciuto). */
     val Unsupported: FluidViewerFailure = FluidViewerFailure(UnsupportedId)
+    /**
+     * R7-C1 · Il telefono non ha più spazio libero per la copia privata del file (`ENOSPC`): il file in sé andrebbe. Oggi
+     * lo dà la copia di [FluidViewerOptions.copyBeforeOpen], con la frase `FluidViewerCopyStrings.noSpace`.
+     */
+    val NoSpace: FluidViewerFailure = FluidViewerFailure(NoSpaceId)
   }
 }
 

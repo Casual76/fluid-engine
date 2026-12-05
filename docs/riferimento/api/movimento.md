@@ -159,6 +159,16 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `const val SpinnerMillis: Int` — Il giro dello spinner a raggi: un'intera corona in 900 ms, lineare.
   - `const val IndeterminateMillis: Int` — Il segmento della barra indeterminata: 1100 ms da un bordo all'altro.
   - `fun loop(durationMillis: Int, easing: Easing = LinearEasing, restMillis: Int = 0): InfiniteRepeatableSpec<Float>` — Un giro che si ripete da capo ([RepeatMode.Restart]): [durationMillis] di moto, poi [restMillis] di pausa (il ritardo di `tween`), poi ancora. Lineare di serie: un giro che si ripete non ha un'accelerazione da raccontare, salvo dove la chiede lui (la barra, il riflesso).
+  - `val FlightTravel: SpringSpec<Float>` — Il volo di una goccia da un posto all'altro (la Perla di Aria dalla pagina alla pillola e ritorno): smorzamento 1 (nessun rimbalzo: parte e arriva ferma, la goccia non supera la meta e non ci sbatte), rigidezza 380, soglia 0,0002 della corsa.
+  - `const val ReducedFadeMillis: Int` — La dissolvenza breve che prende il posto di un movimento con «Riduci movimento»: 120 ms, con la curva di serie di `tween` (`FastOutSlowIn`). Quella di Aria; le notifiche (100 ms) e lo stato vuoto (150 ms) hanno la loro.
+  - `fun <T> reducedFade(): TweenSpec<T>` — [ReducedFadeMillis] come specifica di animazione, per qualunque valore che sfuma.
+  - `const val ShapeFirstDelayMillis: Int` — Il contenuto che arriva dopo la forma: dopo quanti millisecondi comincia a comparire, mentre il vetro cresce.
+  - `const val ShapeFirstFadeInMillis: Int` — Il contenuto che arriva dopo la forma: quanto dura a comparire, dopo [ShapeFirstDelayMillis].
+  - `const val ShapeFirstFadeOutMillis: Int` — Il contenuto che lascia il posto alla forma: quanto dura a sparire (più breve di quando arriva).
+  - `fun <T> shapeFirstFadeIn(): TweenSpec<T>` — La comparsa del contenuto **dopo la forma** (prima cresce il vetro, poi compaiono le parole): [ShapeFirstFadeInMillis] con un ritardo di [ShapeFirstDelayMillis], con la curva di serie di `tween`.
+  - `fun <T> shapeFirstFadeOut(): TweenSpec<T>` — La scomparsa del contenuto che lascia il posto alla forma: [ShapeFirstFadeOutMillis], con la curva di serie di `tween`.
+  - `const val NudgeMillis: Int` — Il cenno di un tasto rimpicciolito (un cerchio che si allarga attorno al suo posto, una volta): 900 ms, la durata di un respiro ([PulseMillis]). Con `FluidMotionPolicy` ridotta non parte.
+  - `fun nudge(): TweenSpec<Float>` — [NudgeMillis] come specifica di animazione, con la curva di serie di `tween`.
   - `const val FastScrollerHideMillis: Long` — Quanto la maniglia dello scorrimento rapido resta in vista dopo l'ultimo movimento della lista, in millisecondi. Il valore che le due app di partenza avevano scelto (1,4 s in MyCloud, mezzo secondo di dissolvenza in Fluidify), un filo sotto; prima era una costante privata di `FluidFastScroller`.
   - `const val ScrubberHoldMillis: Long` — Quanto un `FluidScrubber` tiene la maniglia dove e' stata lasciata, aspettando che la posizione che arriva da fuori la raggiunga, in millisecondi.
   - `fun groupedItemPlacement(): SpringSpec<IntOffset>` — Una riga di una lista che si sposta perche' un'altra e' entrata o uscita: critica (una lista non rimbalza: e' un contenitore) e col passo delle liste (`ResponseStandard`).

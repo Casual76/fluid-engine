@@ -141,6 +141,15 @@ import androidx.compose.ui.geometry.lerp as lerpRect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.runtime.mutableFloatStateOf
+import dev.antigravity.fluidengine.ui.glass.backdrop.isRenderEffectSupported
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -219,6 +228,8 @@ import dev.antigravity.fluidengine.ui.glass.field.glassPuckProfile
 import dev.antigravity.fluidengine.ui.glass.field.glassShadow as glassFieldShadow
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.runtime.Stable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -2932,6 +2943,12 @@ private fun SharedTransitionScope.ExpandedTabs(
     // gia' consegnato all'app (vedi `puckReselect`): il rilascio della presa qui sotto non lo ripete. Un campo semplice,
     // come `tapTarget`: lo scrive il tocco e lo legge il rilascio dello stesso gesto, mai il disegno.
     val reselectTapped = remember(animationScope, tabsCount, isLtr) { booleanArrayOf(false) }
+    // R7-C3 (review R7, W3 difetto 1): la scelta toccata che aspetta i `FluidMotion.TabPuckLeadMillis` della bolla prima di
+    // arrivare all'app. Una sola: il tocco dopo la sostituisce, un trascinamento della bolla la annulla. Prima di dichiarare
+    // la presa qui sotto, che la legge.
+    val pendingTap = remember(animationScope) { PendingTabTap() }
+    // La scelta dell'app adesso, per la consegna rimandata (una scelta arrivata da fuori nel frattempo vince sul tocco).
+    val latestSelectedKey = rememberUpdatedState(selectedTabKey)
     // Read out here: what is below is a remembered object, not composition, and
     // a local cannot be asked for from inside one.
     val crossingHaptics = LocalFluidHaptics.current
@@ -2978,7 +2995,11 @@ private fun SharedTransitionScope.ExpandedTabs(
                 }
             },
             onDrag = { _, dragAmount ->
-                if (dragAmount != Offset.Zero) hasDraggedPuck = true
+                if (dragAmount != Offset.Zero) {
+                    hasDraggedPuck = true
+                    // R7-C3: la bolla presa e trascinata decide lei, al rilascio; il tocco rimasto in attesa non vale più.
+                    pendingTap.cancel()
+                }
                 val before = targetValue.fastRoundToInt()
                 updateValue(
                     (targetValue + dragAmount.x / liveTabWidthPx * if (isLtr) 1f else -1f)
@@ -3103,6 +3124,12 @@ private fun SharedTransitionScope.ExpandedTabs(
     // prima, e la presa che si muove resta un trascinamento. Sta dopo la presa nella catena, quindi vede il rilascio
     // prima di lei (passaggio `Main`, dall'interno all'esterno) e la avvisa con `reselectTapped`. Solo la tab bar: la
     // pillola guidata da un pager (`puckDriver`) e il piano (`field`) non cambiano.
+    //
+    // R7-C3 (review R7, W3 difetto 1): e il tocco su una scheda che la bolla, appena partita verso un'altra, copre ancora.
+    // Toccata la seconda scheda e, entro i 160 ms dell'attesa, di nuovo quella aperta, il dito cade sulla bolla che sta
+    // lasciando la scheda aperta: la presa lo prendeva, si posava sulla seconda e il rinvio consegnava la seconda (al PC,
+    // due tocchi a 80 ms). Con un tocco in attesa ([PendingTabTap]) un tocco qui vale per la scheda sotto il dito: quella
+    // aperta annulla l'attesa e riporta la bolla, un'altra prende il posto della scelta in attesa.
     val reselectHaptics by rememberUpdatedState(crossingHaptics)
     val reselectKey by rememberUpdatedState(selectedTabKey)
     val puckReselect = if (field != null || puckDriver != null) Modifier else Modifier.pointerInput(dampedDragAnimation, isLtr) {
@@ -3113,7 +3140,9 @@ private fun SharedTransitionScope.ExpandedTabs(
             val offset = (down.position.x / size.width.coerceAtLeast(1) - 0.5f) * if (isLtr) 1f else -1f
             val under = (dampedDragAnimation.value + offset).roundToInt()
             val tab = currentTabs.value.getOrNull(under)
-            if (standaloneSelected || under != currentIndex || tab == null || tab.key != reselectKey) return@awaitEachGesture
+            if (standaloneSelected || tab == null) return@awaitEachGesture
+            val passing = pendingTap.key != null && under != currentIndex
+            if (!passing && (under != currentIndex || tab.key != reselectKey)) return@awaitEachGesture
             while (true) {
                 val touch = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
                 if ((touch.position - down.position).getDistance() > viewConfiguration.touchSlop) return@awaitEachGesture
@@ -3121,7 +3150,14 @@ private fun SharedTransitionScope.ExpandedTabs(
                 if (!touch.isConsumed && touch.uptimeMillis - down.uptimeMillis < viewConfiguration.longPressTimeoutMillis) {
                     reselectTapped[0] = true
                     reselectHaptics.play(FluidHapticEvent.Tap)
-                    tab.onClick()
+                    if (passing) {
+                        // La bolla torna (o va) sulla scheda toccata: il rilascio della presa, subito dopo, si posa li'.
+                        currentIndex = under
+                        dampedDragAnimation.updateValue(under.toFloat())
+                        pendingTap.schedule(animationScope, tab.key, latestSelectedKey, currentTabs)
+                    } else {
+                        tab.onClick()
+                    }
                 }
                 return@awaitEachGesture
             }
@@ -3184,6 +3220,23 @@ private fun SharedTransitionScope.ExpandedTabs(
     // F8.83: la riga nascosta (quella che la lente premuta mostra) porta lo stesso inchiostro della scheda scelta a
     // riposo: premendo, la scheda non cambia colore. Era [legibleInk] contro la pagina peggiore, un secondo colore.
     val puckInk = puckTextInk
+    // R7-C3 (review R7, W3 difetto 2): due inchiostri nella scheda scelta, l'icona a 3:1 ([puckGlyphInk]) e la scritta
+    // a 4,5:1 ([puckTextInk]). Fino alla R7, a contrasto standard, una tinta sola per tutte e due: quella del glifo, e la
+    // scritta stava vicina a 3:1. Le due fasce le separa [markPuckInkBands] all'altezza in cui cominciano le scritte,
+    // che la riga visibile misura ([TabLabelBand]); il filtro le tinge ([puckInkSelector]). Nessuno strato in piu'.
+    val glyphInk = remember(accentColor, paneFilm, barFilm, onDarkBar, systemContrast) {
+        puckGlyphInk(
+            accent = accentColor,
+            barFilm = barFilm,
+            standardFilm = filmBeforeContrast(paneFilm, systemContrast),
+            onDarkSide = onDarkBar,
+        )
+    }
+    val puckInkSelection = remember(glyphInk, puckInk) { puckInkSelector(glyphInk, puckInk) }
+    val labelBand = remember(tabsCount) { TabLabelBand(tabsCount) }
+    val labelSplitPx = with(density) {
+        (sizes.tabExpandedContentPadding.calculateTopPadding() + PuckInkSplitBelowLabelTop).toPx()
+    }
     // Whether the accent-tinted copy of the tabs is worth keeping alive; see
     // where it is composed below.
     // Whenever the puck is pressed, by a finger or by a tap on a tab — because that copy of the
@@ -3285,7 +3338,11 @@ private fun SharedTransitionScope.ExpandedTabs(
                     var dragging = !onPuck
                     var position = if (onPuck) dampedDragAnimation.value else slot(start.position.x)
                     var previous = position.roundToInt()
-                    if (dragging) dampedDragAnimation.updateValue(position)
+                    if (dragging) {
+                        // R7-C3: un trascinamento decide al rilascio; il tocco rimasto in attesa non vale più.
+                        pendingTap.cancel()
+                        dampedDragAnimation.updateValue(position)
+                    }
                     try {
                         do {
                             val touch = awaitPointerEvent(if (dragging) PointerEventPass.Initial else PointerEventPass.Main).changes.firstOrNull { it.id == start.id } ?: break
@@ -3301,7 +3358,10 @@ private fun SharedTransitionScope.ExpandedTabs(
                                 }
                                 break
                             }
-                            if (!dragging && abs(touch.position.x - down.position.x) > viewConfiguration.touchSlop) dragging = true
+                            if (!dragging && abs(touch.position.x - down.position.x) > viewConfiguration.touchSlop) {
+                                dragging = true
+                                pendingTap.cancel()
+                            }
                             if (dragging) {
                                 position = (first + (touch.position.x - down.position.x) / width * if (isLtr) 1 else -1)
                                     .coerceIn(0f, (tabsCount - 1).toFloat())
@@ -3418,6 +3478,8 @@ private fun SharedTransitionScope.ExpandedTabs(
                     } else {
                         null
                     },
+                    // R7-C3: dove comincia la fascia delle scritte, per i due inchiostri della scheda scelta.
+                    onLabelTop = { y -> labelBand.place(index, y + labelSplitPx) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
@@ -3456,6 +3518,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     // pagina parte subito.
                                     currentIndex = index
                                     dampedDragAnimation.snapToValue(index.toFloat())
+                                    pendingTap.cancel()
                                     tab.onClick()
                                 } else if (index != currentIndex && puckDriver == null) {
                                     currentIndex = index
@@ -3471,11 +3534,19 @@ private fun SharedTransitionScope.ExpandedTabs(
                                     // la pagina cambiava nel fotogramma del tocco (e dalla M5c si dissolveva con la
                                     // lente piena fino a 180 ms): sul tablet il fotogramma caro cadeva sulla
                                     // partenza della bolla e la fine perdeva fotogrammi («il lag finale»).
-                                    animationScope.launch {
-                                        delay(FluidMotion.TabPuckLeadMillis)
-                                        tab.onClick()
-                                    }
+                                    //
+                                    // R7-C3 (review R7, W3 difetto 1): la scelta in attesa e' una sola. Fino alla R7 ogni
+                                    // tocco lanciava un suo rinvio con la scheda di quel momento: toccata la seconda e,
+                                    // prima dei 160 ms, la terza, la bolla andava alla terza e l'app riceveva la seconda e
+                                    // poi la terza (con le pagine vive la seconda compariva per un attimo, e in Mail e
+                                    // Archive passava al loro navigatore). Ora il tocco dopo sostituisce quello prima; la
+                                    // scheda che l'app mostra gia' annulla l'attesa senza consegnare niente (ne' una
+                                    // scelta ne' un «torna in cima»); una scelta arrivata da fuori nel frattempo vince; e
+                                    // la scheda si rilegge dalla lista di adesso. Il ritorno sulla scheda aperta mentre la
+                                    // bolla e' ancora sopra di lei lo vede `puckReselect`.
+                                    pendingTap.schedule(animationScope, tab.key, latestSelectedKey, currentTabs)
                                 } else if (index != currentIndex) {
+                                    pendingTap.cancel()
                                     currentIndex = index
                                     // F8.58: da qui in giù solo la pillola guidata da un pager (`FluidSegmentedPager`),
                                     // che resta com'era.
@@ -3523,11 +3594,14 @@ private fun SharedTransitionScope.ExpandedTabs(
                                             dampedDragAnimation.animateToValue(index.toFloat())
                                         }
                                     }
-                                } else {
+                                } else if (pendingTap.key != tab.key) {
                                     // Re-selecting the tab you are on is "take me to the top",
                                     // and nothing moves, so there is nothing to wait for.
                                     tab.onClick()
                                 }
+                                // R7-C3: altrimenti la bolla sta gia' andando su questa scheda e la sua scelta aspetta i
+                                // 160 ms: un secondo tocco non la consegna una seconda volta (fino alla R7 la consegnava
+                                // subito, e poi di nuovo il rinvio).
                             },
                         )
                         .padding(sizes.tabExpandedContentPadding)
@@ -3665,7 +3739,13 @@ private fun SharedTransitionScope.ExpandedTabs(
                     // F8.83: a contrasto standard e' l'accento letto sulla bolla ([puckRestInk]), non contro la pagina
                     // peggiore: quella lo portava quasi al bianco sullo scuro. Sopra un riquadro vivido della stessa
                     // famiglia dell'accento la scheda premuta si legge meno, come in iOS; sopra uno scuro la barra gira.
-                    .graphicsLayer(colorFilter = ColorFilter.tint(puckInk)),
+                    // R7-C3: due inchiostri, l'icona e la scritta (vedi `puckInkSelection`): i segni dentro lo strato,
+                    // perche' il filtro li legga e li tolga.
+                    .graphicsLayer(colorFilter = puckInkSelection)
+                    .drawWithContent {
+                        drawContent()
+                        markPuckInkBands(labelBand.top.floatValue)
+                    },
                 horizontalArrangement = Arrangement.spacedBy(sizes.tabSpacing)
             ) {
                 allTabs.forEachIndexed { index, tab ->
@@ -3994,7 +4074,16 @@ private fun SharedTransitionScope.ExpandedTabs(
                 // I glifi riletti dalla lente: tinti **prima** della lente, così la dispersione li frangia nei tre colori
                 // (tinta dopo, come fino a M5, la frangia diventava dell'inchiostro e spariva). Premuta, i glifi li porta
                 // la lente limpida (dalla riga nascosta): questi lasciano il posto mentre lei arriva.
-                val pigment = ColorFilter.tint(puckTextInk)
+                // R7-C3: due inchiostri, l'icona a 3:1 e la scritta a 4,5:1 (vedi `puckInkSelection`). I segni si
+                // disegnano sopra i glifi campionati, nello strato dell'effetto, e il filtro li legge e li tinge; senza
+                // gli effetti (sotto Android 12) il filtro non c'e' e i segni nemmeno.
+                val pigment = puckInkSelection
+                val markBands: DrawScope.(DrawScope.() -> Unit) -> Unit = remember(labelBand) {
+                    { drawGlyphs ->
+                        drawGlyphs()
+                        if (isRenderEffectSupported()) markPuckInkBands(labelBand.top.floatValue)
+                    }
+                }
                 val glyphBlock: GraphicsLayerScope.() -> Unit = {
                     stretch()
                     alpha = 1f - tabLensClarity(lensPressure())
@@ -4008,6 +4097,7 @@ private fun SharedTransitionScope.ExpandedTabs(
                         lens(10.dp.toPx() * press, 12.dp.toPx() * press, chromaticAberration = press > 0.01f)
                     },
                     layerBlock = glyphBlock, highlight = null, shadow = null, nestInContainer = false,
+                    onDrawBackdrop = markBands,
                 ))
             }
         }
@@ -4091,6 +4181,46 @@ private fun SharedTransitionScope.ExpandedTabs(
             }
         }
         }
+        }
+    }
+}
+
+/**
+ * R7-C3 (review R7, W3 difetto 1) · La scheda toccata che aspetta di arrivare all'app, `FluidMotion.TabPuckLeadMillis`
+ * dopo il tocco, mentre la bolla si posa: una sola. La scrivono e la leggono il tocco, la sua consegna e la presa della
+ * bolla, tutti sul thread principale; il disegno mai, quindi non e' uno stato.
+ */
+private class PendingTabTap {
+    /** La chiave della scheda in attesa, o null. */
+    var key: Any? = null
+
+    /** Il rinvio che la consegnera'. */
+    var job: Job? = null
+
+    /** Il tocco non vale piu': sostituito, superato da un trascinamento o da una scelta. */
+    fun cancel() {
+        job?.cancel()
+        job = null
+        key = null
+    }
+
+    /**
+     * Il tocco su [key] prende il posto di quello in attesa. Se [key] e' la scheda che l'app mostra adesso ([selected])
+     * non resta niente da consegnare; se no la scelta arriva dopo `FluidMotion.TabPuckLeadMillis`, purche' l'app sia
+     * ancora sulla scheda di quando il dito l'ha toccata (una scelta arrivata da fuori nel frattempo vince), letta dalla
+     * lista di [tabs] di quel momento.
+     */
+    fun schedule(scope: CoroutineScope, key: Any, selected: State<Any?>, tabs: State<List<FluidFloatingTabBarTab>>) {
+        cancel()
+        val from = selected.value
+        if (key == from) return
+        this.key = key
+        job = scope.launch {
+            delay(FluidMotion.TabPuckLeadMillis)
+            this@PendingTabTap.key = null
+            job = null
+            if (selected.value != from) return@launch
+            tabs.value.firstOrNull { it.key == key }?.onClick?.invoke()
         }
     }
 }
@@ -4272,7 +4402,10 @@ private fun Tab(
     // and that made the press ramp recompose every tab in the bar on every frame. Read inside the
     // layer block it is a draw-phase read: the animation invalidates a draw and nothing else.
     // Null for a tab that never zooms, so only the selected one carries a layer.
-    contentScale: (() -> Float)? = null
+    contentScale: (() -> Float)? = null,
+    // R7-C3: dove la scritta e' posata, in px dal bordo alto del contenuto (dopo il padding della scheda), senza lo
+    // zoom della pressione. Solo la riga visibile della pillola lo chiede (vedi [TabLabelBand]).
+    onLabelTop: ((Float) -> Unit)? = null,
 ) {
     val showTitle = !isStandalone && !isInline
     Column(
@@ -4304,7 +4437,9 @@ private fun Tab(
             CompositionLocalProvider(
                 LocalTextStyle provides FluidFloatingTabBarDefaults.labelStyle()
             ) {
-                FloatingTabLabel { FluidGlassNested { title() } }
+                FloatingTabLabel(
+                    if (onLabelTop == null) Modifier else Modifier.onPlaced { onLabelTop(it.positionInParent().y) }
+                ) { FluidGlassNested { title() } }
             }
         }
     }
@@ -4494,10 +4629,121 @@ internal fun puckRestInk(accent: Color, film: Color, onDarkSide: Boolean): Color
 }
 
 /**
+ * R7-C3 (review R7, W3 difetto 2) · L'inchiostro della **scritta** della scheda scelta a contrasto standard: lo stesso
+ * accento di [puckRestInk], sulla stessa bolla, portato verso il nero o il bianco quanto serve per
+ * [PuckLabelMinContrast] (4,5:1) invece dei 3:1 di un glifo, con il margine di [PuckRestLabelContrast]. Dalla F8.83
+ * alla R7 la scritta prendeva l'inchiostro dell'icona: con il Verde, l'Arancio e il Blu in chiaro stava a 3,0:1
+ * (misurata da W3 sulle catture di F8.83), con il Blu in scuro a 4,0:1. L'icona resta [puckRestInk]; Iris in chiaro,
+ * l'Arancio e il Verde in scuro ci arrivano gia' e non cambiano. Con la pellicola di serie, sul chiaro il Verde diventa
+ * circa `#186E2E`, l'Arancio `#8E5000`, il Blu `#005CC3`; sullo scuro il Blu `#3390FF` (bolla calcolata come in
+ * [puckRestInk]).
+ *
+ * @param film la pellicola della barra a contrasto standard, con la sua trasparenza.
+ */
+internal fun puckRestLabelInk(accent: Color, film: Color, onDarkSide: Boolean): Color {
+    val bubble = glassPuckFilm(film, onDarkSide).takeIf { it.isSpecified } ?: film
+    return inkOver(accent, bubble.compositeOver(puckRestPage(onDarkSide)), onDarkSide, PuckRestLabelContrast)
+}
+
+/**
+ * R7-C3 · Il contrasto a cui [puckRestLabelInk] porta la scritta sulla bolla **calcolata**: i 4,5:1 del testo
+ * ([PuckLabelMinContrast]) e un decimo di margine. La bolla calcolata (la pellicola con la selezione sopra il grigio di
+ * una pagina del lato) e la bolla vera, col velo e la pagina sfocata, non coincidono al livello: sullo scuro, col Blu, al
+ * PC la calcolata era `#28282B` e la vera `#29292D`, e la scritta portata a 4,50:1 sulla prima ne faceva 4,45 sulla
+ * seconda. Col decimo la scritta resta sopra 4,5:1 sulla bolla vera (4,55 in quel caso). La barra laterale non ne ha
+ * bisogno: il suo fondo calcolato e' gia' piu' severo di quello vero, sui due lati ([sidebarSelectedInk]).
+ */
+internal const val PuckRestLabelContrast = 4.6f
+
+/**
+ * R7-C3 · [accent] portato a [PuckLabelMinContrast] (4,5:1, testo) su [background] (opaco), del minimo che serve: la
+ * regola dell'etichetta della pillola, per il testo nell'accento fuori dalla pillola (il nome della sezione scelta della
+ * barra laterale, [sidebarSelectedInk]).
+ */
+internal fun accentTextInk(accent: Color, background: Color, onDarkSide: Boolean): Color =
+    inkOver(accent, background, onDarkSide, PuckLabelMinContrast)
+
+/**
+ * R7-C3 · L'inchiostro dell'**icona** della scheda scelta: a contrasto standard [puckRestInk] (l'accento a 3:1 sulla
+ * bolla, come dalla F8.83); sopra lo standard quello dell'etichetta ([puckLabelInk]), come prima della R7.
+ */
+internal fun puckGlyphInk(
+    accent: Color,
+    barFilm: Color,
+    standardFilm: Color,
+    onDarkSide: Boolean,
+): Color =
+    if (!barFilm.isSpecified) puckRestInk(accent, standardFilm, onDarkSide)
+    else puckLabelInk(accent, barFilm, standardFilm, onDarkSide)
+
+/**
+ * R7-C3 · Il filtro che tinge la scheda scelta con **due** inchiostri senza un secondo strato: i pixel segnati in nero
+ * ([markPuckInkBands], l'icona) prendono [glyph], quelli segnati in bianco (la scritta) prendono [label], e l'alfa resta
+ * quella dei pixel. Lavora sui colori non premoltiplicati, quindi anche i bordi sfumati di una lettera sono esattamente
+ * [label]. Con due inchiostri uguali e' la tinta di sempre (`ColorFilter.tint`).
+ */
+internal fun puckInkSelector(glyph: Color, label: Color): ColorFilter {
+    val g = glyph.convert(ColorSpaces.Srgb)
+    val l = label.convert(ColorSpaces.Srgb)
+    return ColorFilter.colorMatrix(
+        ColorMatrix(
+            floatArrayOf(
+                l.red - g.red, 0f, 0f, 0f, g.red * 255f,
+                l.green - g.green, 0f, 0f, 0f, g.green * 255f,
+                l.blue - g.blue, 0f, 0f, 0f, g.blue * 255f,
+                0f, 0f, 0f, 1f, 0f,
+            )
+        )
+    )
+}
+
+/**
+ * R7-C3 · Segna i pixel gia' disegnati (le icone e le scritte della riga, in un livello isolato: lo strato dell'effetto
+ * della lente, o quello della riga nascosta) per [puckInkSelector]: tutti neri, poi bianchi da [labelTop] in giu' (la
+ * fascia delle scritte, in px dal bordo alto della scheda). `SrcIn` cambia solo il colore, l'alfa resta. Senza la misura
+ * ([labelTop] NaN) tutto e' icona: un inchiostro solo, come fino alla R7.
+ */
+internal fun DrawScope.markPuckInkBands(labelTop: Float) {
+    val left = -size.width
+    val wide = size.width * 3f
+    drawRect(Color.Black, topLeft = Offset(left, -size.height), size = Size(wide, size.height * 3f), blendMode = BlendMode.SrcIn)
+    if (!labelTop.isNaN()) {
+        drawRect(Color.White, topLeft = Offset(left, labelTop), size = Size(wide, size.height * 3f), blendMode = BlendMode.SrcIn)
+    }
+}
+
+/**
+ * R7-C3 · Dove comincia la scritta delle schede, in px dal bordo alto della scheda: la piu' alta fra le schede della riga
+ * (cosi' ogni scritta sta tutta nella sua fascia). La scrive il posizionamento delle scritte della riga visibile e la
+ * legge il disegno: uno stato.
+ */
+@Stable
+private class TabLabelBand(count: Int) {
+    private val tops = FloatArray(count) { Float.NaN }
+    val top = mutableFloatStateOf(Float.NaN)
+
+    fun place(index: Int, y: Float) {
+        if (index !in tops.indices || y.isNaN()) return
+        tops[index] = y
+        var highest = Float.NaN
+        for (t in tops) if (!t.isNaN() && (highest.isNaN() || t < highest)) highest = t
+        if (!highest.isNaN() && highest != top.floatValue) top.floatValue = highest
+    }
+}
+
+/**
  * LOCAL CHANGE (F1B, giro di correzione): il contrasto minimo dell'**etichetta** della scheda scelta col materiale
  * nuovo. E' testo (11 sp), non un glifo: 4,5:1, non i 3:1 di [PuckInkMinContrast].
  */
 internal const val PuckLabelMinContrast = 4.5f
+
+/**
+ * R7-C3 · Dove passa il confine fra l'icona e la scritta della scheda scelta, sotto il bordo alto della scritta. La
+ * scritta sale di 2 dp sull'icona (`spacedBy(-2.dp)` in [Tab]): un'icona del set disegnata a 2 unita' dal bordo della
+ * sua griglia da 24 finisce 0,33 dp sopra la scritta (una a 1 unita' 0,83 dp sotto), e le lettere piu' alte di una
+ * scritta da 11 sp cominciano 2,7 dp sotto. A 1,5 dp il confine regge anche lo zoom della pressione (fino a 1,12).
+ */
+internal val PuckInkSplitBelowLabelTop = 1.5.dp
 
 /**
  * LOCAL CHANGE (F1B, giro di correzione): la pellicola [film] com'era **prima** del contrasto di sistema [contrast]
@@ -4516,8 +4762,9 @@ internal fun filmBeforeContrast(film: Color, contrast: Float): Color {
  * la pagina peggiore). A contrasto di sistema alto la pellicola della barra si fa densa, quel fondo si schiarisce, e
  * l'accento passava il 3:1 **senza scurirsi**: sul tablet l'etichetta scendeva da 10,9:1 a 3,5:1 (S2; 2,9:1 misurando il
  * fondo locale). Qui:
- *  - a contrasto standard ([barFilm] non specificata: la barra ha il velo del profilo) e' l'inchiostro del glifo; dalla
- *    F8.83 e' [puckRestInk], l'accento dell'app letto sulla bolla, e non piu' [legibleInk] contro la pagina peggiore;
+ *  - a contrasto standard ([barFilm] non specificata: la barra ha il velo del profilo) e' l'accento dell'app letto sulla
+ *    bolla: dalla F8.83 alla R7 lo stesso inchiostro del glifo ([puckRestInk], 3:1), dalla R7-C3 [puckRestLabelInk],
+ *    lo stesso accento portato a 4,5:1, perche' la scritta e' testo anche a contrasto standard;
  *  - sopra lo standard il fondo e' quello che c'e' davvero sotto l'etichetta, la pellicola della barra con la selezione
  *    della pillola (`glassPuckFilm`) sopra la pagina peggiore; fra l'inchiostro del glifo **a contrasto standard**,
  *    quello del glifo adesso e quello che su quel fondo fa 4,5:1, si prende quello che contrasta di piu'. Quindi
@@ -4532,7 +4779,7 @@ internal fun puckLabelInk(
     standardFilm: Color,
     onDarkSide: Boolean,
 ): Color {
-    if (!barFilm.isSpecified) return puckRestInk(accent, standardFilm, onDarkSide)
+    if (!barFilm.isSpecified) return puckRestLabelInk(accent, standardFilm, onDarkSide)
     val glyphStandard = legibleInk(accent, standardFilm, onDarkSide)
     val under = glassPuckFilm(barFilm, onDarkSide)
     val reference = under.compositeOver(puckInkWorstPage(onDarkSide))

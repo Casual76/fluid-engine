@@ -123,6 +123,8 @@ class F8p53WordsEnglishTest(private val name: String) {
       "viewer.office.FluidOfficeStrings",
       "viewer.graphics.FluidGraphicsStrings",
       "viewer.scene.FluidSceneStrings",
+      // R7-C1: le frasi della copia privata dei file lenti (F8.89), con le tre nuove degli errori della copia.
+      "viewer.FluidViewerCopyStrings",
     )
 
     /** Le liste annidate che si raggiungono dalla lista che le contiene: hanno `english()`, il loro `of` non serve. */

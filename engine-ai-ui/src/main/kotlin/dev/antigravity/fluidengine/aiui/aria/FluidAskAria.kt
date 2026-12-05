@@ -6,11 +6,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -342,7 +339,7 @@ fun BoxScope.FluidAskAria(
   // Aria, come [fluidAskAriaPage] su una pagina, e quel tocco non nasconde le barre. Fuori da un visore non fa niente.
   FluidViewerFileTouch(enabled = open || state.showsWhy) { state.onPageInteraction() }
   // Con «Riduci movimento» il campo sfuma, senza spostarsi.
-  val presence by animateFloatAsState(if (open) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria presence")
+  val presence by animateFloatAsState(if (open) 1f else 0f, if (reduced) FluidMotion.reducedFade() else FluidMotion.standard(), label = "ask aria presence")
   val haptics = rememberFluidHaptics()
   // Il cenno che c'era quando la superficie è entrata in scena non vibra di nuovo (F8.68: uno stato tenuto fuori dalla
   // composizione torna con i suoi cenni già dati, a ogni rotazione).
@@ -387,9 +384,6 @@ fun BoxScope.FluidAskAria(
 
 /** Quanti caratteri della risposta dice TalkBack quando è pronta: come il pannello ancorato. */
 private const val AnnouncedChars = 600
-
-/** La dissolvenza breve che prende il posto dei movimenti con «Riduci movimento». */
-private const val ReducedFadeMillis = 120
 
 /**
  * Per quanto il vetro della superficie viaggia dopo che la goccia è entrata nel campo o ne è uscita: la confluenza del
@@ -446,7 +440,7 @@ fun FluidAskAriaHome(
   // Aria scesa: il tasto sfuma mentre la Perla parte e torna mentre rientra. Il posto resta, e TalkBack non lo trova.
   val away = state.isOpen
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
-  val shown by animateFloatAsState(if (away) 0f else 1f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria home")
+  val shown by animateFloatAsState(if (away) 0f else 1f, if (reduced) FluidMotion.reducedFade() else FluidMotion.standard(), label = "ask aria home")
   FluidAssistantSmallGlass(modifier.graphicsLayer { alpha = shown }) { outer ->
     Box(
       outer
@@ -545,7 +539,7 @@ private fun BoxScope.AskAriaWhy(
 ) {
   val reason = state.unavailable
   val shown = state.showsWhy && reason != null
-  val presence by animateFloatAsState(if (shown) 1f else 0f, if (reduced) tween(ReducedFadeMillis) else FluidMotion.standard(), label = "ask aria why")
+  val presence by animateFloatAsState(if (shown) 1f else 0f, if (reduced) FluidMotion.reducedFade() else FluidMotion.standard(), label = "ask aria why")
   // Mentre esce resta l'ultima ragione: le parole non spariscono prima del vetro.
   val last = remember { arrayOfNulls<FluidAskAriaUnavailable>(1) }
   if (reason != null) last[0] = reason
@@ -611,7 +605,7 @@ private fun BoxScope.AskAriaNudge(state: FluidAskAriaState) {
     seen[0] = state.nudges
     if (!reduced) {
       pulse.snapTo(0f)
-      pulse.animateTo(1f, tween(NudgeMillis))
+      pulse.animateTo(1f, FluidMotion.nudge())
     }
   }
   val colour = if (state.nudgeFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
@@ -620,8 +614,6 @@ private fun BoxScope.AskAriaNudge(state: FluidAskAriaState) {
     if (p < 1f) drawCircle(colour.copy(alpha = (1f - p) * 0.6f), radius = size.minDimension / 2f * (0.7f + 0.9f * p), style = Stroke(2.dp.toPx()))
   }
 }
-
-private const val NudgeMillis = 900
 
 /**
  * Uno dei posti della Perla sopra o dentro il campo: **dice dov'è**, e basta. La Perla non sta dentro i vetri della
@@ -637,13 +629,6 @@ private fun AskAriaMarkSlot(state: FluidAskAriaState, place: AskAriaMarkPlace, m
     },
   )
 }
-
-/**
- * La molla del volo: senza rimbalzo, parte e arriva ferma (la goccia non supera la meta e non ci sbatte). La soglia è
- * fine apposta: con quella di serie (un centesimo della corsa) la molla si direbbe arrivata a 7 dp dalla meta, su un
- * volo di 700, e l'ultimo tratto sarebbe uno scatto. Il volo lo chiude comunque chi lo guida, a meno di un pixel.
- */
-private val FlightSpring: FiniteAnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.0002f)
 
 /**
  * La Perla in viaggio fra due posti (dal posto della pagina alla pillola, dalla pillola alla testa della risposta, e
@@ -691,7 +676,7 @@ private fun BoxScope.AskAriaFlight(state: FluidAskAriaState, origin: () -> Offse
       val distance = (end - start).getDistance()
       val close = with(density) { 0.5.dp.toPx() }
       coroutineScope {
-        val run = launch { fly.animateTo(1f, FlightSpring) }
+        val run = launch { fly.animateTo(1f, FluidMotion.FlightTravel) }
         // Il volo si chiude quando la goccia è arrivata a vista, non quando la molla ha finito la sua coda.
         snapshotFlow { fly.value }.first { (1f - it) * distance <= close }
         run.cancel()
@@ -821,8 +806,8 @@ private fun BoxScope.AskAriaDock(
           AnimatedVisibility(
             visible = pillShown,
             modifier = Modifier.layoutId(AskAriaSlot.Pill),
-            enter = fadeIn(tween(ReducedFadeMillis)),
-            exit = fadeOut(tween(ReducedFadeMillis)),
+            enter = fadeIn(FluidMotion.reducedFade()),
+            exit = fadeOut(FluidMotion.reducedFade()),
           ) {
             FluidGlassNested {
               FluidGlassContainer(modifier = Modifier.askAriaPullDrag(pull), animation = FluidGlassAnimation.None) {
@@ -839,8 +824,8 @@ private fun BoxScope.AskAriaDock(
           AnimatedVisibility(
             visible = suggestionsShown,
             modifier = Modifier.layoutId(AskAriaSlot.Suggestions),
-            enter = fadeIn(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeIn()),
-            exit = fadeOut(if (reduced) tween(ReducedFadeMillis) else FluidMotion.fadeOut()),
+            enter = fadeIn(if (reduced) FluidMotion.reducedFade() else FluidMotion.fadeIn()),
+            exit = fadeOut(if (reduced) FluidMotion.reducedFade() else FluidMotion.fadeOut()),
           ) {
             val chips = rememberScrollState()
             Row(
@@ -1277,7 +1262,7 @@ private fun AskAriaPill(
           AnimatedContent(
             targetState = text,
             transitionSpec = {
-              if (reduced) fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))
+              if (reduced) fadeIn(FluidMotion.reducedFade()) togetherWith fadeOut(FluidMotion.reducedFade())
               else (slideInVertically(FluidMotion.standard()) { it / 2 } + fadeIn(FluidMotion.fadeIn())) togetherWith
                 (slideOutVertically(FluidMotion.standard()) { -it / 2 } + fadeOut(FluidMotion.fadeOut()))
             },
@@ -1340,11 +1325,11 @@ private fun AskAriaField(
             modifier = Modifier.weight(1f, fill = false).then(if (openMax.isSpSpecified) Modifier.heightIn(max = openMax) else Modifier),
             transitionSpec = {
               if (reduced) {
-                (fadeIn(tween(ReducedFadeMillis)) togetherWith fadeOut(tween(ReducedFadeMillis))) using SizeTransform(clip = false) { _, _ -> snap() }
+                (fadeIn(FluidMotion.reducedFade()) togetherWith fadeOut(FluidMotion.reducedFade())) using SizeTransform(clip = false) { _, _ -> snap() }
               } else {
                 // Il contenuto arriva dopo la forma: prima cresce il vetro, poi compaiono le parole. Mentre la goccia entra
                 // nel campo o ne esce la misura cambia subito e la forma la porta il vetro, in un viaggio solo col suo.
-                (fadeIn(tween(220, delayMillis = 90)) togetherWith fadeOut(tween(90))) using
+                (fadeIn(FluidMotion.shapeFirstFadeIn()) togetherWith fadeOut(FluidMotion.shapeFirstFadeOut())) using
                   SizeTransform(clip = false) { _, _ -> if (state.fusing) snap() else FluidMotion.standard() }
               }
             },

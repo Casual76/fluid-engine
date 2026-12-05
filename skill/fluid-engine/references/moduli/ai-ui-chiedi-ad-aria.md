@@ -397,7 +397,8 @@ Gli stadi (`state.stage`) e chi li muove. Le regole sono funzioni pure in `Fluid
   e la ricetta diceva di chiamare `onPageInteraction()` allo scorrere: un'app che lo fa va corretta. **Lo stesso nei
   visori** (seguito del 1° dicembre 2026, scelta di Alessio): scorrere il file, le pagine di un PDF o lo sfoglio verso un
   altro file, lascia Aria aperta; il tocco sul file la chiude (`FluidViewerFileTouch`). La regola è una sola in tutto
-  l'engine: **Aria si chiude toccando fuori o con l'indietro, mai scorrendo**.
+  l'engine: **Aria si chiude toccando fuori o con l'indietro, mai scorrendo**. Nemmeno col pizzico che ingrandisce una
+  foto (R7-C4): un gesto con più dita non è un tocco.
 - **Il logo è una chat nuova** (F9.16d). La Perla nella goccia sopra il campo (col campo; non mentre Aria lavora) e in
   testa alla risposta o ai passaggi è un tasto (`FluidAskAriaTags.Logo`, bersaglio di 48 dp): un tocco azzera la conversazione in corso e lascia il campo pronto, con
   la tastiera e i suggerimenti. La superficie lo fa da sé, subito (`state.newChat()`): la domanda di prima non si mostra

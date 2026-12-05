@@ -506,6 +506,15 @@ private fun SystemBarsAppearance(isDark: Boolean, statusBar: FluidStatusBarSide,
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = lightIcons
       }
     }
+    // R7-C4 · Lo stesso per la maniglia dei gesti: chi copre la pagina fino in fondo (le storie, il visore sopra una foto)
+    // la chiede e la lascia, il tema la scrive. Prima la leggeva solo a un cambio di configurazione: la copertura delle
+    // storie non arrivava alla finestra, e dopo una rotazione restava anche a storie chiuse.
+    LaunchedEffect(view, statusBar, lightBars) {
+      snapshotFlow { statusBar.lightNavigationBars(lightBars) }.collect { light ->
+        val window = (view.context as? Activity)?.window ?: return@collect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = light
+      }
+    }
   }
 }
 
@@ -560,7 +569,7 @@ internal class FluidStatusBarSide {
    * cambio di configurazione (F6B.12), rimette quella dell'ultima copertura e non la sua: prima, dopo una rotazione, la
    * maniglia tornava scura sul nero.
    */
-  private val navigationCovers = mutableListOf<Pair<Any, Boolean>>()
+  private val navigationCovers = mutableStateListOf<Pair<Any, Boolean>>()
 
   /** La maniglia scura (`isAppearanceLightNavigationBars`): quella dell'ultima copertura, se c'è, altrimenti del tema. */
   fun lightNavigationBars(themeLightBars: Boolean): Boolean = navigationCovers.lastOrNull()?.second ?: themeLightBars
@@ -568,7 +577,11 @@ internal class FluidStatusBarSide {
   /** R5 · [owner] copre la pagina fino in fondo e vuole la maniglia scura ([light]) o chiara. Resta al suo posto nella pila. */
   fun coverNavigation(owner: Any, light: Boolean) {
     val index = navigationCovers.indexOfFirst { it.first === owner }
-    if (index < 0) navigationCovers += owner to light else navigationCovers[index] = owner to light
+    // R7-C4: uno stato osservato (come [covers]), così il tema la scrive appena cambia; uguale, non si riscrive.
+    when {
+      index < 0 -> navigationCovers += owner to light
+      navigationCovers[index].second != light -> navigationCovers[index] = owner to light
+    }
   }
 
   /** R5 · [owner] non copre più la barra di navigazione. */

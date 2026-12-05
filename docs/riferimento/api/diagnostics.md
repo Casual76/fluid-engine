@@ -158,6 +158,12 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `fun flushFrames(diagnostics: FluidDiagnostics)` — Passa i fotogrammi contati alla coda, come quando l'app esce dallo schermo.
   - `fun reset()` — Dimentica la diagnostica installata nel processo: la prova dopo parte come un processo nuovo.
 
+## `engine-foundation/diagnostics/FluidLogFailure.kt`
+
+- `object FluidLogFailure` — Un'eccezione per il registro di Android, **senza nessun messaggio**: i nomi (corti) delle classi, dalla prima all'ultima causa, e il punto del codice dove è nata l'ultima.
+  - `const val MaxCauses: Int` — Quante cause si seguono al più: oltre, la catena finisce con «←…».
+  - `fun describe(error: Throwable): String` — [error] come una riga per il registro: `Classe ← CausaPrima ← CausaUltima (in Classe.metodo)`. Solo nomi di classi e di metodi, mai un messaggio. Una catena che gira su se stessa si ferma alla prima ripetizione.
+
 ## `engine-foundation/diagnostics/FluidPrivacyScrubber.kt`
 
 - `object FluidPrivacyScrubber` — Il filtro dei dati personali (F8.24): toglie da un testo quello che non deve uscire dal telefono, e lascia il resto leggibile. Mette al posto di ogni dato un segno fra «»: «[email]», «[telefono]», «[chiave]»…

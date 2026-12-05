@@ -1,9 +1,12 @@
 package dev.antigravity.fluidengine.media
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ProviderInfo
 import android.graphics.BitmapFactory
+import android.graphics.Point
 import android.net.Uri
+import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -29,6 +32,14 @@ class TestGalleryProvider : FluidMediaSourceProvider() {
 
     /** R3: la sorgente dietro il provider lancia per pagine e album (il NAS spento a meta'). */
     @Volatile var failing: Boolean = false
+
+    /**
+     * R7-C5: chi scrive la miniatura nel tubo. Di serie (`null`) il lavoro gira subito, nel filo di chi chiama, e finito
+     * quel punto il tubo ha tutti i byte. Il tubo di Robolectric e' un file comune: se il filo del provider parte in
+     * ritardo (il PC carico) chi legge arriva in fondo prima dei byte e il decoder dice «incomplete input». Su Android un
+     * tubo vero fa aspettare chi legge, e li' il provider usa un filo suo ([FluidMediaSourceProvider.startThumbnailWriter]).
+     */
+    @Volatile var thumbnailWriter: ((Runnable) -> Unit)? = null
   }
 
   /** [shared] com'e' adesso, che lancia quando [failing]. */
@@ -53,6 +64,11 @@ class TestGalleryProvider : FluidMediaSourceProvider() {
   }
 
   override fun isCallerAllowed(callingPackage: String?): Boolean = allowCaller && super.isCallerAllowed(callingPackage)
+
+  override fun startThumbnailWriter(job: Runnable) {
+    val writer = thumbnailWriter
+    if (writer != null) writer(job) else job.run()
+  }
 }
 
 /**
@@ -73,6 +89,7 @@ class FluidMediaSourceContractTest {
     TestGalleryProvider.shared = FluidFakeMediaSource.sample(count = 50)
     TestGalleryProvider.allowCaller = true
     TestGalleryProvider.failing = false
+    TestGalleryProvider.thumbnailWriter = null
     val info = ProviderInfo().apply {
       this.authority = this@FluidMediaSourceContractTest.authority
       packageName = context.packageName
@@ -85,6 +102,7 @@ class FluidMediaSourceContractTest {
   fun clean() {
     TestGalleryProvider.allowCaller = true
     TestGalleryProvider.failing = false
+    TestGalleryProvider.thumbnailWriter = null
   }
 
   private fun connect(): FluidRemoteMediaSource = runBlocking { FluidMediaSources.connect(context, authority) }
@@ -154,6 +172,25 @@ class FluidMediaSourceContractTest {
     val uri = FluidMediaSourceContract.thumbnailUri(authority, item)
     assertEquals("thumbnail", uri.pathSegments.first())
     assertEquals(item.id, uri.getQueryParameter("id"))
+  }
+
+  @Test fun laMiniaturaLaScriveUnLavoroAvviatoDalProviderNelTuboChePassa() {
+    // R7-C5: il provider non scrive nel filo di chi chiama (un tubo vero si riempie a 64 kB e lo bloccherebbe): affida il
+    // lavoro a startThumbnailWriter e torna col tubo. Qui il lavoro si prende e si fa partire a mano, senza fili e senza
+    // attese: a lavoro fatto il tubo ha la miniatura intera, della misura chiesta.
+    val jobs = java.util.concurrent.CopyOnWriteArrayList<Runnable>()
+    TestGalleryProvider.thumbnailWriter = { jobs += it }
+    val item = TestGalleryProvider.shared.entries.first().item
+    val options = Bundle().apply { putParcelable(ContentResolver.EXTRA_SIZE, Point(96, 96)) }
+    val asset = context.contentResolver.openTypedAssetFileDescriptor(FluidMediaSourceContract.thumbnailUri(authority, item), "image/*", options, null)
+    assertNotNull("il provider da' il tubo", asset)
+    asset!!.use {
+      assertEquals("il lavoro e' affidato a startThumbnailWriter, non fatto nel filo della chiamata", 1, jobs.size)
+      jobs.single().run()
+      val bitmap = asset.createInputStream().use { BitmapFactory.decodeStream(it) }
+      assertNotNull("a lavoro fatto il tubo ha una miniatura intera", bitmap)
+      assertEquals(96, bitmap!!.width)
+    }
   }
 
   @Test fun laConsegnaTieneLOrdineDellaScelta() = runBlocking {

@@ -131,6 +131,13 @@ fun FluidProviderOrderList(
 /** L'altezza di una riga, per sapere quando il dito ne ha attraversata una intera. */
 private val RowHeight = 64.dp
 
+/**
+ * Una freccia che non si può premere (la prima non sale, l'ultima non scende): l'opacità dei tasti spenti di vetro, 0,38
+ * (R7-C5, Muse 5). Prima era 0,25, il solo spento dell'engine che non somigliava a nessun altro, accanto alle righe
+ * spente a 0,5 nella stessa pagina.
+ */
+private const val ArrowDisabledAlpha = 0.38f
+
 @Composable
 private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
   Box(
@@ -142,7 +149,7 @@ private fun ArrowButton(icon: ImageVector, description: String, enabled: Boolean
     Icon(
       imageVector = icon,
       contentDescription = description,
-      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.8f else 0.25f),
+      tint = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.8f else ArrowDisabledAlpha),
       modifier = Modifier.size(20.dp),
     )
   }

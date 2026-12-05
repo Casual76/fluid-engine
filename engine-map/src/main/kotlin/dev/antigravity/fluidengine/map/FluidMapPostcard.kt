@@ -56,6 +56,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
+import dev.antigravity.fluidengine.diagnostics.FluidPrivacyScrubber
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidAsyncImage
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
@@ -335,8 +337,28 @@ fun fluidViewerLocation(
 internal fun postcardPinReserve(): DpSize =
   DpSize(FluidMapPinDefaults.Balloon + 8.dp, FluidMapPinDefaults.Balloon + FluidMapPinDefaults.Tail + 4.dp)
 
-/** Il tag del registro della mappa: `adb logcat -s FluidMap`. */
+/**
+ * Il tag del registro della mappa: `adb logcat -s FluidMap`. **Niente posto nel registro** (R7-C2): le frasi della cartolina
+ * dicono l'esito e il motivo, mai il centro della camera (`FluidGeoPoint` stampa latitudine e longitudine in chiaro) né il
+ * messaggio di un'eccezione (`FluidLogFailure.describe` al suo posto). Un log esce con un bug report.
+ */
 internal const val FluidMapLog = "FluidMap"
+
+/**
+ * R7-C2 · Il motivo che MapLibre dà per una fotografia fallita, pronto per il registro. È un testo della libreria, e
+ * dentro può esserci un indirizzo (di una tessera: lo zoom e la riga e la colonna dicono dove) o un numero con i decimali
+ * (una coordinata): il filtro dei dati personali toglie il percorso e i parametri degli indirizzi, il resto toglie le
+ * coordinate e le tessere scritte come `14/8700/5800`. Al più 160 caratteri, su una riga.
+ */
+internal fun fluidMapLogReason(reason: String?): String {
+  if (reason.isNullOrBlank()) return "senza motivo"
+  return FluidPrivacyScrubber.scrub(reason)
+    .replace(Regex("""-?\d{1,3}\.\d{3,}"""), "«[n]»")
+    .replace(Regex("""\b\d{1,2}/\d{1,7}/\d{1,7}\b"""), "«[tessera]»")
+    .replace(Regex("""\s+"""), " ")
+    .trim()
+    .take(160)
+}
 
 /**
  * R6 C4b · Se una fotografia della mappa è **senza tessere**: tutta di un colore, ed è il colore di fondo dello stile
@@ -432,16 +454,16 @@ object FluidMapSnapshots {
     val attempt = runCatching { withTimeoutOrNull(FluidMapPostcardDefaults.SnapshotTimeoutMillis) { engine.snapshot(request) } }
     attempt.exceptionOrNull()?.let { error ->
       if (error is kotlinx.coroutines.CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
-      Log.w(FluidMapLog, "cartolina ${request.camera.center}: il motore non fa fotografie", error)
+      Log.w(FluidMapLog, "cartolina: il motore non fa fotografie; ${FluidLogFailure.describe(error)}")
       return FluidMapSnapshotFetch.Broken
     }
     val made = attempt.getOrNull()
     if (made == null) {
-      Log.w(FluidMapLog, "cartolina ${request.camera.center}: nessuna fotografia (stile, rete o tempo scaduto)")
+      Log.w(FluidMapLog, "cartolina: nessuna fotografia (stile, rete o tempo scaduto)")
       return FluidMapSnapshotFetch.Missing
     }
     if (fluidPostcardLooksEmpty(made, if (request.dark) request.style.darkSwatch else request.style.swatch)) {
-      Log.w(FluidMapLog, "cartolina ${request.camera.center}: fotografia senza tessere, solo il fondo dello stile; non si tiene")
+      Log.w(FluidMapLog, "cartolina: fotografia senza tessere, solo il fondo dello stile; non si tiene")
       return FluidMapSnapshotFetch.Missing
     }
     memory.put(key, made)

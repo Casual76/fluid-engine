@@ -306,7 +306,8 @@ fun FluidAccentLabel(
     modifier = modifier,
     style = MaterialTheme.typography.labelLarge,
     fontWeight = FontWeight.Bold,
-    color = MaterialTheme.colorScheme.primary,
+    // R7-C3 (M-107): dentro una FluidEditorialCard l'accento letto sul suo fondo; sulla pagina `primary` com'era.
+    color = fluidAccentTextHere(),
   )
 }
 
@@ -342,7 +343,15 @@ fun FluidEditorialCard(
   // tints the surface by depth, so a screen of cards reads as a stack of floating slabs. iOS
   // separates a group from its background with colour alone, and keeps shadows for things that
   // genuinely float above the page — a switch thumb, a sheet.
-  CompositionLocalProvider(LocalContentColor provides contentColor) {
+  //
+  // R7-C3 (M-107 di Pampa Mail): il fondo, a chi dentro scrive nell'accento (FluidAccentLabel, l'occhiello di
+  // FluidSectionTitle). Sul fondo di serie (`surfaceContainerHigh`) il Blu in scuro faceva 3,9:1, e con
+  // `surfaceContainerHighest` anche Iris restava a 4,04:1: ora l'accento si legge sul fondo della card (vedi
+  // [fluidAccentTextOn]).
+  CompositionLocalProvider(
+    LocalContentColor provides contentColor,
+    LocalFluidAccentSurface provides fluidOpaqueSurface(color),
+  ) {
     Column(
       modifier = modifier
         .fillMaxWidth()
@@ -2105,7 +2114,8 @@ fun FluidSectionTitle(
     Text(
       text = eyebrow.uppercase(),
       style = MaterialTheme.typography.labelLarge,
-      color = MaterialTheme.colorScheme.primary,
+      // R7-C3 (M-107): come FluidAccentLabel, dentro una card l'accento letto sul suo fondo.
+      color = fluidAccentTextHere(),
       fontWeight = FontWeight.Bold,
     )
     Text(
@@ -2123,19 +2133,24 @@ fun FluidStatChip(
   value: String,
   modifier: Modifier = Modifier,
 ) {
+  val fill = MaterialTheme.colorScheme.surfaceContainerHigh
   Box(
     modifier = modifier
-      .background(MaterialTheme.colorScheme.surfaceContainerHigh, ContinuousCornerShape(FluidRadius.Card))
+      .background(fill, ContinuousCornerShape(FluidRadius.Card))
       .fluidClip(ContinuousCornerShape(FluidRadius.Card)),
   ) {
     Column(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+      // R7-C3 (M-107 di Pampa Mail): l'etichetta nell'accento letto sul fondo del chip. In scuro il Blu di serie faceva
+      // 3,9:1 su `surfaceContainerHigh`, in chiaro l'Arancio e il Verde 1,9:1.
+      val primary = MaterialTheme.colorScheme.primary
+      val labelInk = remember(primary, fill) { fluidAccentTextOn(primary, fill) }
       Text(
         text = label.uppercase(),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = labelInk,
       )
       Text(
         text = value,

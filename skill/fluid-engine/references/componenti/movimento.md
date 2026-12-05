@@ -329,7 +329,8 @@ traiettoria ogni 25 ms); (3) un `spring` su `Dp`/`IntOffset`/`IntSize` con la so
 oltre l'ultimo pixel visibile e, con più animazioni sovrapposte, dà quel tremolio che si legge come «glitch». Un grep di
 `spring(`, `tween(` e `keyframes` fuori da `FluidMotion.kt`, dal renderer, da Fluid-physics, dalle molle dei tasti
 (`FluidPressSprings`) e dalle pagine non deve trovare niente: **un movimento nuovo si aggiunge a `FluidMotion`**, non al
-file del componente.
+file del componente. In `engine-ai-ui` lo ferma una prova, `R7c5MotionVocabularySourceTest` (R7-C5, vedi `regole.md`): gli
+altri moduli `engine-*` hanno ancora movimenti con costanti proprie, che quella prova non guarda.
 
 ### Quale token per cosa
 
@@ -393,6 +394,7 @@ Questi tempi sono **del componente che li usa**: un'app non li sceglie, li legge
 | respiro e giri | `pulse(...)`, `PulseMillis` 900, `PulseLowAlpha` 0,35, `PulseFillLowAlpha` 0,55, `loop(...)`, `SpinnerMillis` 900, `IndeterminateMillis` 1100 | vedi sotto |
 | attese | `FastScrollerHideMillis` 1200, `ScrubberHoldMillis` 3000 | attese, non movimento |
 | storie (F8.99) | `storyTravel()` (critica, 0,38 s), `StoryFadeMillis` 150 | il passo da una storia all'altra (scorrono accanto, opache); col movimento ridotto la dissolvenza breve al loro posto, e le barre che si nascondono sotto il dito ([storie.md](storie.md)) |
+| Aria (R7-C5) | `FlightTravel` (critica, rigidezza 380, soglia 0,0002), `reducedFade()` con `ReducedFadeMillis` 120, `shapeFirstFadeIn()` (220 dopo 90 ms) e `shapeFirstFadeOut()` (90), `nudge()` con `NudgeMillis` 900 | il volo della Perla da un posto all'altro, la dissolvenza di Aria con «Riduci movimento», il contenuto che arriva dopo la forma, il cenno di un tasto rimpicciolito; stavano scritti in `FluidAskAria` e hanno gli stessi valori di prima (`FluidMotionTokensTest`) |
 
 **Il respiro** (`pulse`): un'andata e ritorno di `periodMillis` per fase (`RepeatMode.Reverse`), che parte da
 `startOffsetMillis` *dentro il ciclo* (`StartOffsetType.FastForward`). Passando come offset il resto dell'orologio sul

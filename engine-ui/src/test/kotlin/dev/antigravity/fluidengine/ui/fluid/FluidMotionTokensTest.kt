@@ -339,4 +339,35 @@ class FluidMotionTokensTest {
       FluidMotion.loop(2600, FluidMotion.EaseInOut, restMillis = 1900),
     )
   }
+
+  // --- Il movimento di Aria che stava scritto nel suo file (R7-C5) ---------------------------------
+
+  @Test
+  fun `the Aria flight is the spring FluidAskAria wrote, with the fine threshold`() {
+    // `spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.0002f)`: il volo e' un avanzamento da 0 a 1.
+    assertSameMotion(
+      "volo di Aria",
+      spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.0002f),
+      FluidMotion.FlightTravel,
+    )
+    // La soglia fine e' il punto: con quella di serie (un centesimo della corsa, 7 dp su un volo di 700) la molla si
+    // direbbe ferma prima, e l'ultimo tratto sarebbe uno scatto.
+    assertTrue(
+      durationNanos(spring(1f, 380f), 0f, 1f) < durationNanos(FluidMotion.FlightTravel, 0f, 1f),
+    )
+  }
+
+  @Test
+  fun `the reduced fade, the content that follows the shape and the nudge are the tweens they were`() {
+    assertEquals(120, FluidMotion.ReducedFadeMillis)
+    assertSameMotion("dissolvenza ridotta", tween(120), FluidMotion.reducedFade())
+    assertEquals(90, FluidMotion.ShapeFirstDelayMillis)
+    assertEquals(220, FluidMotion.ShapeFirstFadeInMillis)
+    assertEquals(90, FluidMotion.ShapeFirstFadeOutMillis)
+    assertSameMotion("il contenuto arriva dopo la forma", tween(220, delayMillis = 90), FluidMotion.shapeFirstFadeIn())
+    assertSameMotion("il contenuto lascia il posto alla forma", tween(90), FluidMotion.shapeFirstFadeOut())
+    assertEquals(900, FluidMotion.NudgeMillis)
+    assertEquals(FluidMotion.PulseMillis, FluidMotion.NudgeMillis)
+    assertSameMotion("cenno", tween(900), FluidMotion.nudge())
+  }
 }

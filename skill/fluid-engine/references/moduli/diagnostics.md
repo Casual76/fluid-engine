@@ -170,7 +170,9 @@ codice di versione come chiave, in un bucket R2 privato del Worker; il cruscotto
   data subito prima di un numero ne lasciava le ultime cifre). Ora le date scritte, con o senza l'ora, restano; un numero
   accanto a una data si toglie per intero.
 - **`FluidLog` è in memoria**: un crash lo perde, ed è voluto (niente dati personali sul disco). Si scrive cosa è
-  successo, non i dati: un voto, un nome o il testo di una nota il filtro non li riconosce.
+  successo, non i dati: un voto, un nome o il testo di una nota il filtro non li riconosce. La stessa regola vale per il
+  registro di Android (`Log.w`, `Log.e`): mai un'eccezione col suo messaggio né un posto o il nome di un file, solo il codice
+  e il tipo (`FluidLogFailure`, R7-C2: [foundation.md](foundation.md), «Il registro di Android»).
 - **Le credenziali nei testi** (R4). Il filtro copre anche i valori dei campi JSON come `"password"` e
   `"access_token"`, gli IBAN in minuscolo e i codici di recupero Pampa a gruppi di cinque. La stessa pulizia si
   applica al registro esportato e al testo delle segnalazioni.

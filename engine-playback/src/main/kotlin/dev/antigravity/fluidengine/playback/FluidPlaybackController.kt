@@ -30,6 +30,7 @@ import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidAudioSpeed
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaDurationLoader
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidMediaErrorStrings
@@ -279,11 +280,12 @@ class FluidPlaybackController internal constructor(
     canChangePlaybackSpeed = player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)
     playbackSpeed = player.playbackParameters.speed
     // F8.96 (E-73 di Pampa Archive, il seguito di E-65): sullo schermo la frase per una persona, nella lingua del telefono,
-    // la stessa del visore (FluidMediaErrorStrings di engine-ui); il messaggio di Media3 e il codice solo nel registro.
+    // la stessa del visore (FluidMediaErrorStrings di engine-ui); nel registro solo il codice tecnico e i nomi delle classi
+    // della catena di cause, mai il messaggio né l'eccezione con quelli delle cause: un file spostato è un percorso (R7-C2).
     val failure = player.playerError
     if (failure != null && failure !== logged) {
       logged = failure
-      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}): ${failure.message}", failure)
+      Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}); ${FluidLogFailure.describe(failure)}")
     }
     error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
   }

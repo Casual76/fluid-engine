@@ -19,6 +19,7 @@ import androidx.ink.brush.StockBrushes
 import androidx.ink.rendering.android.canvas.CanvasStrokeRenderer
 import androidx.ink.strokes.MutableStrokeInputBatch
 import androidx.ink.strokes.Stroke
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import java.util.IdentityHashMap
 import kotlin.math.max
 
@@ -186,7 +187,8 @@ internal class InkNativeRenderer : InkRenderer {
       InkBrushes.stroke(stroke, epsilon).also { cache[stroke] = it }
     } catch (e: RuntimeException) {
       // Un ingresso che androidx.ink rifiuta (un salvataggio strano): il tratto si vede col ripiego, non sparisce.
-      Log.w("FluidInk", "Tratto ${stroke.id} disegnato col ripiego: ${e.message}")
+      // R7-C2: il tipo e il punto, non il messaggio (come ogni registro dell'engine che tocca i dati di chi disegna).
+      Log.w("FluidInk", "Tratto ${stroke.id} disegnato col ripiego: ${FluidLogFailure.describe(e)}")
       null
     }
     if (native == null) fallback.draw(canvas, stroke, toCanvas) else drawInStrokeSpace(canvas, toCanvas) { renderer.draw(it, native, toCanvas) }

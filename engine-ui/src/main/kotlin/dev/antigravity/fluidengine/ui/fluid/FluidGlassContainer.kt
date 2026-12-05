@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -487,19 +488,14 @@ fun FluidGlassContainer(
       // Vincoli nuovi dal genitore: il contenitore cambia misura (D R5), e i pezzi che il layout sposta lo seguono.
       val resized = state.noteConstraints(constraints)
       val loose = fluidGlassContentConstraints(constraints, propagateMinConstraints)
-      val fields = ArrayList<Pair<FluidGlassFieldSlot, androidx.compose.ui.layout.Placeable>>()
+      // Le superfici si misurano nel posizionamento, dopo il contenuto (F8.103b): non contano per la misura del contenitore.
+      val fields = ArrayList<Pair<FluidGlassFieldSlot, androidx.compose.ui.layout.Measurable>>()
       val contents = ArrayList<androidx.compose.ui.layout.Placeable>()
       val overlay = measurables.firstOrNull { it.layoutId === FingerLightSlot }
       for (measurable in measurables) {
         if (measurable === overlay) continue
         val slot = measurable.layoutId as? FluidGlassFieldSlot
-        if (slot != null) {
-          val w = max(1, kotlin.math.round(slot.bounds.width).toInt())
-          val h = max(1, kotlin.math.round(slot.bounds.height).toInt())
-          fields += slot to measurable.measure(Constraints.fixed(w, h))
-        } else {
-          contents += measurable.measure(loose)
-        }
+        if (slot != null) fields += slot to measurable else contents += measurable.measure(loose)
       }
       val width = constraints.constrainWidth(contents.maxOfOrNull { it.width } ?: 0)
       val contentHeight = contents.maxOfOrNull { it.height } ?: 0
@@ -511,17 +507,25 @@ fun FluidGlassContainer(
       val height = constraints.constrainHeight(max(contentHeight, visibleBottom))
       val light = overlay?.measure(Constraints.fixed(width, height))
       layout(width, height) {
-        // F8.103 (M-103): prima il contenuto, che posa i pezzi; poi, se il contenitore ha cambiato misura, i vetri a riposo
+        // F8.103 (M-103): prima il contenuto, che posa i pezzi; poi, se il contenitore ha cambiato misura, i vetri
         // seguono i pezzi in questo stesso passo ([FluidGlassContainerState.followLayout]) e le superfici vanno al posto
-        // nuovo del loro grappolo. Sotto il contenuto come prima: lo dice lo zIndex, non più l'ordine.
+        // nuovo del loro grappolo, o del loro campo del palco se un viaggio è in corso (F8.103b). Sotto il contenuto come
+        // prima: lo dice lo zIndex, non più l'ordine.
         for (placeable in contents) placeable.place(0, 0)
         val followed = if (resized) state.followLayout() else null
-        for ((slot, placeable) in fields) {
-          // Il nodo nuovo, se il grappolo ha solo traslato (la misura della superficie è quella composta); altrimenti il suo
-          // posto di prima, e il passo dell'orologio rifà la superficie al fotogramma dopo, come sempre.
-          val node = slot.restKey?.let { followed?.get(it) }
-            ?.takeIf { abs(it.width - placeable.width) <= 1f && abs(it.height - placeable.height) <= 1f } ?: slot.bounds
+        state.placedSurfaces.clear()
+        for ((slot, measurable) in fields) {
+          // Il nodo nuovo del grappolo (o del campo del palco) se il layout l'ha spostato, quello composto altrimenti. La
+          // superficie si misura qui col nodo nuovo: un grappolo che ha anche cambiato misura (il campo che si allarga o si
+          // stringe con la colonna) ha già in questo fotogramma la superficie della misura giusta, e disegna la forma seguita
+          // ([FluidGlassRestField.followedPlane]). F8.103b: misurata prima del seguito, con la misura composta, una superficie
+          // che cambiava misura restava al posto di prima fino al passo dell'orologio, un fotogramma indietro.
+          val node = slot.restKey?.let { followed?.get(it) } ?: slot.bounds
+          val w = max(1, kotlin.math.round(node.width).toInt())
+          val h = max(1, kotlin.math.round(node.height).toInt())
+          val placeable = measurable.measure(Constraints.fixed(w, h))
           placeable.place(kotlin.math.round(node.left).toInt(), kotlin.math.round(node.top).toInt(), zIndex = -1f)
+          slot.restKey?.let { state.placedSurfaces[it] = node }
         }
         light?.place(0, 0)
       }
@@ -1298,8 +1302,11 @@ internal class FluidGlassPlaneDriver(
         rest = measured
         return Change.Rest
       }
+      // F8.103b: col contenitore che cambia misura nello stesso passo i pezzi che restano partono da dove il layout li ha
+      // messi adesso (D R5), non dal posto del fotogramma prima: viaggia solo il cambio.
+      val base = if (resized) fluidGlassFollowedPlane(current, measured) ?: current else current
       // M3: chi se ne va dopo essere stato toccato esce per lente, come il «play».
-      val from = fluidGlassWithPlayExits(current, measured, pressed)
+      val from = fluidGlassWithPlayExits(base, measured, pressed)
       origin = from
       rest = measured
       val started = GlassFrameDiagnostics.span("journey", this) { GlassPlaneJourney(from, measured, motion!!) }
@@ -1329,6 +1336,13 @@ internal class FluidGlassPlaneDriver(
       finish()
       rest = measured
       return Change.Finished
+    }
+    if (resized && current != null && !planesAlike(current, measured)) {
+      // F8.103b: i pezzi cambiano mentre il contenitore cambia misura. Il viaggio in corso finisce qui, come con gli stessi
+      // pezzi (D R5): il passo di layout l'ha già portato dove stanno i pezzi (`FluidGlassContainerState.followLayout`), e il
+      // cambio parte da lì, come un viaggio nuovo. Ripartire dal volo (`retarget`) lo riportava al posto di prima.
+      finish()
+      return step(nanos, measured, motion, durationScale, resized, pressed)
     }
     advance(nanos)
     val elapsed = clockNanos / 1_000_000.0 / durationScale.toDouble()
@@ -1539,6 +1553,28 @@ internal fun samePieces(a: GlassPlaneState, b: GlassPlaneState): Boolean {
     if (x.id != y.id || x.unionId != y.unionId || x.transition != y.transition || x.variant != y.variant) return false
   }
   return true
+}
+
+/**
+ * F8.103b · [rest] coi suoi pezzi dove il layout li ha messi adesso ([measured]), senza cambiarli: chi c'è ancora prende il
+ * riquadro e i raggi misurati e tiene la sua identità; chi non c'è più (se ne va in questo passo) si sposta quanto il pezzo
+ * più vicino che c'è ancora. È il riposo da cui parte il viaggio di un cambio dei pezzi mentre il contenitore cambia misura
+ * (D R5): i pezzi che restano seguono il layout, e viaggia solo il cambio. Null se nessun pezzo c'è ancora. Pura.
+ */
+internal fun fluidGlassFollowedPlane(rest: GlassPlaneState, measured: GlassPlaneState): GlassPlaneState? {
+  val now = measured.pieces.associateBy { it.key }
+  val kept = rest.pieces.filter { it.key in now }
+  if (kept.isEmpty()) return null
+  val pieces = rest.pieces.map { piece ->
+    val m = now[piece.key]
+    if (m != null) {
+      piece.copy(bounds = m.bounds, radii = m.radii)
+    } else {
+      val near = kept.minBy { (it.bounds.center - piece.bounds.center).getDistanceSquared() }
+      piece.copy(bounds = piece.bounds.translate(now.getValue(near.key).bounds.center - near.bounds.center))
+    }
+  }
+  return GlassPlaneState(pieces, measured.spacing, measured.bounds, rest.preferredPieces, measured.room)
 }
 
 /**
@@ -2494,6 +2530,9 @@ internal class FluidGlassPieceContent {
  */
 @Immutable
 internal data class FluidGlassFieldSlot(val bounds: Rect, val restKey: Any? = null)
+
+/** F8.103b · La chiave del posto di un campo del palco, per [FluidGlassContainerState.followLayout]. */
+internal data class FluidGlassStageSlotKey(val index: Int)
 private object FingerLightSlot
 
 /** Un grappolo a riposo e come si disegna. */
@@ -2525,6 +2564,13 @@ internal class FluidGlassRestField(
 ) {
   // La luce rilegge la geometria già risolta dal corpo, compresi i ponti delle unioni.
   var physics: FluidPhysicsState? = null
+
+  /**
+   * F8.103b · La forma del grappolo seguita nel layout di questo fotogramma ([FluidGlassContainerState.followLayout])
+   * mentre la superficie composta è ancora quella di questo campo: la superficie la disegna al posto di [plane] (nelle
+   * coordinate del nodo nuovo, con cui è misurata e posata) finché il campo nuovo non è composto. Null di solito.
+   */
+  var followedPlane: PhysicsPlaneShape? by mutableStateOf(null)
 }
 
 /**
@@ -2737,6 +2783,18 @@ internal class FluidGlassContainerState {
    * vetro. Letto in disegno.
    */
   private var departed by mutableStateOf<List<FluidGlassPiece>>(emptyList())
+
+  /**
+   * F8.103b · Dove l'ultimo layout ha posato ogni superficie, per la chiave del suo posto (il grappolo a riposo, o
+   * [FluidGlassStageSlotKey] per un campo del palco), nel contenitore: per le prove, che non vedono il vetro disegnato.
+   */
+  internal val placedSurfaces = HashMap<Any, Rect>()
+
+  /**
+   * F8.103b · Il campo a riposo che ogni superficie composta disegna, per chiave: dopo un seguito ([followLayout]) i campi
+   * sono nuovi e le superfici li vedono solo dalla composizione dopo.
+   */
+  internal val composedRest = HashMap<Any, FluidGlassRestField>()
   private val departedPath = Path()
 
   /** Gli aspetti dei pezzi per chiave del registro, compresi quelli che se ne sono andati e viaggiano ancora. */
@@ -2887,8 +2945,8 @@ internal class FluidGlassContainerState {
   }
 
   /**
-   * F8.103 (M-103 di Pampa Mail) · I vetri a riposo seguono i pezzi che il layout ha spostato **in questo stesso passo**:
-   * lo chiama il layout del contenitore, coi vincoli appena cambiati e il contenuto già posato.
+   * F8.103 (M-103 di Pampa Mail) · I vetri seguono i pezzi che il layout ha spostato **in questo stesso passo**: lo chiama
+   * il layout del contenitore, coi vincoli appena cambiati e il contenuto già posato.
    *
    * L'orologio ([onFrame]) gira nella fase delle animazioni, prima del layout del fotogramma: misura i pezzi dove li aveva
    * messi il layout di **prima**. Quando il contenitore cambia misura a ogni fotogramma (la lista che si stringe mentre la
@@ -2897,27 +2955,134 @@ internal class FluidGlassContainerState {
    * centinaia (il campo vuoto con la scritta fuori, «Cerca n‹osta», l'avatar staccato dal suo disco). Il vetro di riserva,
    * che ogni pezzo disegna da sé, non aveva il ritardo.
    *
-   * Solo a riposo e solo se i pezzi sono gli stessi (come `resized` per il conducente, D R5): un cambio dei pezzi resta al
-   * passo dell'orologio, che fa partire il viaggio. Restituisce i nodi nuovi dei grappoli a riposo, per chiave, o null se il
-   * riposo non è cambiato così.
+   * A riposo, coi pezzi di prima, il riposo diventa la misura di adesso (come `resized` per il conducente, D R5).
+   *
+   * F8.103b (M-103 sull'emulatore, coi vetri che viaggiano) · Anche quando i pezzi cambiano nello stesso passo (il segno del
+   * sync che compare mentre la colonna si stringe, perché aprire una mail la segna come letta) e mentre un viaggio è in
+   * corso. Con un pezzo nuovo o uno che se ne va, quelli che c'erano seguono adesso ([fluidGlassFollowedPlane]) e il viaggio
+   * del cambio parte al passo dell'orologio da dove stanno; prima restavano al posto del fotogramma prima, e il viaggio
+   * partiva da lì. In viaggio, palco, grappoli fermi e contenuti si spostano insieme di quanto il layout ha spostato i loro
+   * pezzi ([followJourney]), e il passo dopo chiude il viaggio come sempre col contenitore che cambia misura (D R5).
+   *
+   * Restituisce i nodi nuovi delle superfici (dei grappoli a riposo per chiave, dei campi del palco per
+   * [FluidGlassStageSlotKey]), o null se niente si è spostato così.
    */
   fun followLayout(): Map<Any, Rect>? = Snapshot.withoutReadObservation {
-    if (!renders || driver.journey != null) return@withoutReadObservation null
+    if (!renders) return@withoutReadObservation null
     val rest = driver.rest ?: return@withoutReadObservation null
-    // Solo coi pezzi tutti posati e misurabili: la misura toglie dal registro chi non lo è (e lo rimette in fondo quando
-    // torna), e quella è una scelta dell'orologio, non di questo passo.
     val box = coordinates?.takeIf { it.isAttached } ?: return@withoutReadObservation null
-    if (!pieces.all { piece -> piece.look != null && piece.coordinates?.takeIf { it.isAttached }
-        ?.let { node -> box.localBoundingBoxOf(node, clipBounds = false) }
-        ?.let { it.width > 0f && it.height > 0f && it.isFinite } == true }
-    ) return@withoutReadObservation null
-    val measured = measure() ?: return@withoutReadObservation null
-    if (!samePieces(rest, measured) || planesAlike(rest, measured)) return@withoutReadObservation null
-    // Senza viaggio l'istante non conta: i pezzi sono gli stessi, il conducente cambia solo il riposo.
-    val change = driver.step(0L, measured, motion, resized = true)
+    // I pezzi posati e misurabili adesso. Uno appena composto non lo è ancora: il suo posto arriva col posizionamento
+    // globale, dopo questo passo (F8.103b: il segno del sync che compare mentre la colonna si stringe).
+    val nodes = HashMap<FluidGlassPiece, Rect>()
+    for (piece in pieces) {
+      val node = piece.coordinates?.takeIf { piece.look != null && it.isAttached }
+        ?.let { box.localBoundingBoxOf(it, clipBounds = false) } ?: continue
+      if (node.width > 0f && node.height > 0f && node.isFinite) nodes[piece] = node
+    }
+    if (nodes.isEmpty()) return@withoutReadObservation null
+    if (driver.journey != null) return@withoutReadObservation followJourney(box)
+    val all = nodes.size == pieces.size
+    val target = if (all) {
+      // Coi pezzi tutti posati e misurabili si misura come l'orologio. Con uno che non lo è no: la misura toglie dal registro
+      // chi non lo è (e lo rimette in fondo quando torna), e quella è una scelta dell'orologio, non di questo passo.
+      val measured = measure() ?: return@withoutReadObservation null
+      if (planesAlike(rest, measured)) return@withoutReadObservation null
+      if (samePieces(rest, measured)) measured else fluidGlassFollowedPlane(rest, measured)
+    } else {
+      // F8.103b: i pezzi del riposo che sono posati seguono il layout lo stesso; quello nuovo entra col viaggio che parte al
+      // passo dell'orologio, da dove stanno gli altri. Prima un pezzo appena composto fermava il seguito di tutti: per quel
+      // fotogramma vetri e contenuti restavano al posto di prima (69 px sull'emulatore di Mail, a 60 Hz).
+      val now = rest.pieces.mapNotNull { planePiece ->
+        val piece = planePiece.key as? FluidGlassPiece ?: return@mapNotNull null
+        val node = nodes[piece] ?: return@mapNotNull null
+        planePiece.copy(bounds = node, radii = radiiOf(piece, piece.look ?: return@mapNotNull null, node))
+      }
+      val bounds = Rect(0f, 0f, box.size.width.toFloat(), box.size.height.toFloat())
+      fluidGlassFollowedPlane(rest, GlassPlaneState(now, spacingPx, bounds, rest.preferredPieces, stageRoom(box, bounds)))
+    }
+    if (target == null || planesAlike(rest, target)) return@withoutReadObservation null
+    // Senza viaggio l'istante non conta: i pezzi sono quelli del riposo, il conducente cambia solo dove stanno.
+    val change = driver.step(0L, target, motion, resized = true)
+    GlassFrameDiagnostics.event("follow", this) { "change=$change tutti=$all" }
     if (change != FluidGlassPlaneDriver.Change.Rest) return@withoutReadObservation null
-    settle(measured)
+    if (!all) {
+      // Il contenuto dei pezzi che seguono si disegna al loro nodo, col vetro: non aspetta più la misura dell'orologio.
+      for (planePiece in target.pieces) {
+        val piece = planePiece.key as? FluidGlassPiece ?: continue
+        if (piece !in nodes) continue
+        piece.content.place = planePiece.bounds
+        piece.content.placeRadii = planePiece.radii
+      }
+    }
+    // Chi se n'è andato in questo passo lascia il contenuto dove il riposo porta il suo vetro.
+    for (piece in departed) target.pieces.firstOrNull { it.key === piece }?.let { piece.content.place = it.bounds }
+    settle(target)
+    // La superficie composta di un grappolo disegna le sue lastre fino alla composizione dopo: in questo fotogramma disegna
+    // quelle seguite, ed è misurata e posata col nodo nuovo. La luce e le prove leggono il corpo dal campo nuovo.
+    for (field in restFields) {
+      val composed = composedRest[field.key] ?: continue
+      field.physics = composed.physics
+      if (composed.shape == null && field.shape == null) composed.followedPlane = field.plane
+    }
     restFields.associate { it.key to it.node }
+  }
+
+  /**
+   * F8.103b · Il passo di layout durante un viaggio, col contenitore che ha appena cambiato misura: ogni pezzo s'è spostato
+   * di quanto dice il suo nodo rispetto all'ultima misura ([FluidGlassPieceContent.place]). Il contenuto in volo è già
+   * disegnato al nodo di adesso con lo spostamento del volo, quindi il vetro deve spostarsi di altrettanto: le superfici del
+   * palco e dei grappoli vanno al loro nodo spostato della media dei loro pezzi, e il posto di ogni contenuto si sposta con
+   * loro (quello di chi non vola diventa il nodo di adesso, e non aspetta più un vetro che lo segue già). Il viaggio non
+   * cambia: il passo dell'orologio dopo lo chiude, col contenitore che ha cambiato misura (D R5).
+   */
+  private fun followJourney(box: LayoutCoordinates): Map<Any, Rect>? {
+    val shifts = HashMap<Any, Offset>()
+    val nows = HashMap<Any, Rect>()
+    for (piece in pieces) {
+      val node = piece.coordinates?.takeIf { it.isAttached } ?: continue
+      val place = piece.content.place
+      if (!(place.width > 0f) || !place.isFinite) continue
+      val now = box.localBoundingBoxOf(node, clipBounds = false)
+      if (!now.isFinite) continue
+      shifts[piece] = now.center - place.center
+      nows[piece] = now
+    }
+    if (shifts.values.all { abs(it.x) <= FluidGlassPlaneTolerancePx && abs(it.y) <= FluidGlassPlaneTolerancePx }) return null
+    GlassFrameDiagnostics.event("follow.journey", this) {
+      shifts.entries.joinToString(",") { "${it.key}+${it.value.x.toInt()},${it.value.y.toInt()}" }
+    }
+    val placed = shifts.keys.mapNotNull { key -> (key as FluidGlassPiece).content.place.takeIf { it.width > 0f }?.let { key to it } }
+    // Lo spostamento di un gruppo di pezzi: la media di quelli che hanno un nodo; per chi non ne ha più (chi se ne va),
+    // quello del pezzo più vicino.
+    fun shiftOf(keys: Collection<Any?>, near: Rect): Offset {
+      val own = keys.mapNotNull { key -> key?.let(shifts::get) }
+      if (own.isNotEmpty()) return own.fold(Offset.Zero) { sum, d -> sum + d } / own.size.toFloat()
+      val nearest = placed.minByOrNull { (_, rect) -> (rect.center - near.center).getDistanceSquared() } ?: return Offset.Zero
+      return shifts[nearest.first] ?: Offset.Zero
+    }
+    val out = HashMap<Any, Rect>()
+    stage?.fields?.forEach { field ->
+      val keys = field.flights.flatMap { listOf(it.targetKey, it.sourceKey) }
+      out[FluidGlassStageSlotKey(field.index)] = field.node.translate(shiftOf(keys, field.node))
+    }
+    val clusters = HashMap<Any, List<Any>>()
+    for (plane in listOfNotNull(driver.origin, driver.rest)) {
+      for (cluster in plane.clusters) clusters[fluidGlassRestKey(cluster)] = cluster.pieces.map { it.key }
+    }
+    for (field in restFields) {
+      out[field.key] = field.node.translate(shiftOf(clusters[field.key] ?: listOf(field.key), field.node))
+    }
+    for (piece in pieces) {
+      val content = piece.content
+      val now = nows[piece] ?: continue
+      // Chi non vola si disegna al suo nodo, e il suo vetro ci va adesso: niente più da aspettare ([heldOffset]).
+      content.place = if (content.flight.value == null) now else content.place.translate(shifts.getValue(piece))
+    }
+    for (piece in departed) {
+      val place = piece.content.place
+      piece.content.place = place.translate(shiftOf(emptyList(), place))
+    }
+    return out
   }
 
   fun attach(piece: FluidGlassPiece) {
@@ -3121,6 +3286,10 @@ internal class FluidGlassContainerState {
     resized = false
     val change = fluidGlassTraced("FluidGlass.step") {
       GlassFrameDiagnostics.span("step", this) { driver.step(nanos, measured, motion, durationScale, resizedNow, pressedNow) }
+    }
+    GlassFrameDiagnostics.event("change", this) {
+      "change=$change resized=$resizedNow barRow=$barRow pieces=" +
+        measured.pieces.joinToString(",") { "${it.key}@${it.bounds.left.toInt()}..${it.bounds.right.toInt()}" }
     }
     when (change) {
       FluidGlassPlaneDriver.Change.Nothing -> refreshLooks(measured)
@@ -3788,6 +3957,12 @@ private fun FluidGlassFields(state: FluidGlassContainerState, backdrop: GlassBac
   val stage = state.stage
   for (field in state.restFields) {
     key(field.key) {
+      // F8.103b: il campo che questa superficie disegna, per il seguito del layout ([FluidGlassRestField.followedPlane]).
+      SideEffect { state.composedRest[field.key] = field }
+      DisposableEffect(Unit) {
+        val restKey = field.key
+        onDispose { state.composedRest.remove(restKey) }
+      }
       FluidGlassRestSurface(field, carries = stage == null || field.key in stage.resting,
         backdrop = if (field.followsContainer) backdrop else field.look.backdrop)
     }
@@ -3890,8 +4065,13 @@ private fun FluidGlassRestPlane(
   field.physics = fieldPhysics
   val look = field.look
   val latest by rememberUpdatedState(current)
+  val composedField by rememberUpdatedState(field)
+  val pressedNow by rememberUpdatedState(fieldPressed)
   val physics = remember(fieldPhysics) {
-    fieldPhysics.apply { driveByFrame({ latest.value }, AtRest) }
+    fieldPhysics.apply {
+      // F8.103b: seguito nel layout di questo fotogramma, la forma nuova; premuto, quella della pressione.
+      driveByFrame({ composedField.followedPlane?.takeIf { !pressedNow() } ?: latest.value }, AtRest)
+    }
   }
   val ink = remember { GlassInk() }
   Box(
@@ -3929,7 +4109,7 @@ private fun FluidGlassStageSurface(state: FluidGlassContainerState, field: Fluid
   val ink = remember { GlassInk() }
   Box(
     Modifier
-      .layoutId(FluidGlassFieldSlot(field.node))
+      .layoutId(FluidGlassFieldSlot(field.node, FluidGlassStageSlotKey(field.index)))
       // Giro di correzione di F3 (A 8, C R5): finché il palco c'è, chiede al sistema la frequenza alta. A schermo fermo il
       // pannello del tablet gira a 30 Hz e un cambio senza tocco non lo sveglia: i primi fotogrammi del viaggio arrivavano
       // a 30 Hz. Dall'API 35 (frequenza adattiva); prima non fa niente. Il palco esce col viaggio, e il voto con lui.

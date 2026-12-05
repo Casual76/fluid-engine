@@ -558,15 +558,21 @@ internal fun toolbarSearchTopInset(declaration: FluidToolbarDeclaration?): Dp {
   return maxOf(fluidTopChromeInset(), viewerMinimum)
 }
 
-/** La finestra IME guida solo la quota. Il piano conserva la propria cattura e l'editor il proprio focus. */
+/**
+ * La finestra IME guida solo la quota. Il piano conserva la propria cattura e l'editor il proprio focus.
+ *
+ * Con [hidden] (F8.103b) il campo resta composto per la sua scheda, che non è in vista: misurato e non posato, quindi non
+ * si disegna e non prende tocchi, e fuori da TalkBack ([toolbarSearchHidden]); non tiene la finestra.
+ */
 @Composable
 internal fun FluidToolbarSearchOverlay(
   search: ToolbarSearch, declaration: FluidToolbarDeclaration?, backdrop: GlassBackdropState,
-  minimize: FluidToolbarMinimizeProgress?,
+  minimize: FluidToolbarMinimizeProgress?, hidden: Boolean = false,
 ) {
   val active = search.spec.active
-  // F6B.15: con un campo nella barra la finestra non si sposta mai sopra la barra in alto (niente `adjustPan`).
-  FluidFieldKeepsWindow()
+  // F6B.15: con un campo nella barra la finestra non si sposta mai sopra la barra in alto (niente `adjustPan`). Un campo
+  // nascosto non la tiene: la pagina in vista non ha un campo nella barra.
+  if (!hidden) FluidFieldKeepsWindow()
   val bottom = search.occupiesBottom
   val keyboardDock = LocalFluidKeyboardDock.current?.takeIf { it.visible && bottom }
   val reduced = LocalFluidMotionPolicy.current.reducedMotion
@@ -592,7 +598,8 @@ internal fun FluidToolbarSearchOverlay(
       else Modifier.windowInsetsPadding(keyboardDock.insets).padding(bottom = FluidKeyboardSearchClearance)
     // F8.62 (E-47 di Pampa Archive): la riga del campo comincia dove comincia la riga dei tasti della barra, non dove
     // finisce la barra di stato ancora da consumare. Vedi [toolbarSearchTopInset].
-    BoxWithConstraints(Modifier.fillMaxSize().padding(top = toolbarSearchTopInset(declaration)).navigationBarsPadding().then(viewport)
+    BoxWithConstraints(Modifier.toolbarSearchHidden(hidden).fillMaxSize().padding(top = toolbarSearchTopInset(declaration))
+      .navigationBarsPadding().then(viewport)
       .onPlaced { tokens.root = it }) {
       val available = constraints.maxHeight
       val page = declaration ?: SearchOnly
@@ -682,6 +689,17 @@ internal fun FluidToolbarSearchOverlay(
     }
   }
 }
+
+/**
+ * F8.103b · Il campo tenuto per la sua scheda che non è in vista ([FluidToolbarSearchOverlay] con `hidden`): misurato e
+ * non posato, come una scheda nascosta di `FluidTabPages`. Non si disegna, non prende tocchi e TalkBack non lo legge; il
+ * suo contenitore tiene il vetro di riposo, e quando la scheda torna in vista si posa di nuovo con vetro e contenuto.
+ */
+private fun Modifier.toolbarSearchHidden(hidden: Boolean): Modifier =
+  then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier).layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { if (!hidden) placeable.place(0, 0) }
+  }
 
 /**
  * La fila delle pillole che entra ed esce col campo (F6B.15): l'aspetto di chi nasce senza predecessore (R7 A6:

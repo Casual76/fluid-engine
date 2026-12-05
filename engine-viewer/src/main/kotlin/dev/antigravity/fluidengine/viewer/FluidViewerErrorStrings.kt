@@ -38,6 +38,10 @@ data class FluidViewerErrorStrings(
   val sourceClosed: (name: String) -> String = { "Sorgente chiusa: $it" },
   val streamTooLarge: (maxBytes: Long, name: String) -> String = { maxBytes, name -> "Oltre $maxBytes byte da un flusso: $name" },
   val fileUnreadable: (name: String) -> String = { "File non leggibile: $it" },
+  /** R7-C1 · La copia privata di un file lento ([FluidViewerCopy]) che il telefono non ha potuto scrivere. */
+  val copyNotSaved: (name: String) -> String = { "Copia non salvata: $it" },
+  /** R7-C1 · La copia privata che non si scrive perché il telefono è pieno ([FluidViewerFailure.NoSpace]). */
+  val noSpaceFor: (name: String) -> String = { "Spazio libero insufficiente per la copia: $it" },
 ) {
   companion object {
     /**
@@ -82,6 +86,8 @@ data class FluidViewerErrorStrings(
       sourceClosed = { "Source closed: $it" },
       streamTooLarge = { maxBytes, name -> "The stream is larger than $maxBytes bytes: $name" },
       fileUnreadable = { "The file can’t be read: $it" },
+      copyNotSaved = { "The copy couldn’t be saved: $it" },
+      noSpaceFor = { "Not enough free space for the copy: $it" },
     )
   }
 }

@@ -1191,10 +1191,12 @@ FluidDrawer(state = drawer, backdrop = backdrop /* null: lastra opaca */, paneTi
 Altri parametri: `modifier`, `width` (di serie `FluidDrawerDefaults.Width`, 320 dp), `listState`, `returnFocusTo`, `startInset` (F8.79, qui sotto). `backdrop` non ha un default: o il fondale della chrome, o `null`.
 
 **Accanto al rail** (F8.79, M-93 di Pampa Mail). Su un tablet la navigazione adattiva ha il rail alla sinistra (da 600 dp), e il pannello, composto in radice per coprire anche la pillola del telefono, lo copriva: il rail
-restava sotto il velo e si intravedeva nel vetro. `startInset` è lo spazio che il pannello lascia libero dal bordo d'inizio della finestra (da destra in RTL), **misurato dal bordo della finestra**: il pannello e il velo
-cominciano **dopo**. Il pannello esce dal bordo del rail e lo stesso bordo lo ritaglia (un pannello da 320 dp che scorre fuori non si disegna sopra il rail); il rail resta scoperto, nitido, e **si tocca** (cambiando zona dal
+restava sotto il velo e si intravedeva nel vetro. `startInset` è lo spazio che il pannello lascia libero dal bordo d'inizio della finestra (da destra in RTL), lo spazio del rail: il pannello e il velo
+cominciano **dopo**. I tasti di sistema sul fianco d'inizio (tre tasti col telefono in orizzontale) li conta il pannello da sé, la parte che un antenato non ha già consumato, perché dalla R7-C3 il rail sta
+dopo di loro: `startInset` è il solo rail. Fino alla R7 rail e pannello partivano tutti e due dal bordo della finestra, sotto i tasti. Il pannello esce dal bordo del rail e lo stesso bordo lo ritaglia (un pannello da 320 dp che scorre fuori non si disegna sopra il rail); il rail resta scoperto, nitido, e **si tocca** (cambiando zona dal
 rail l'app chiude il pannello; `fluidDrawerObscured` lo nasconde a TalkBack solo se l'app lo mette sul contenitore che lo contiene: è una scelta dell'app, il pannello non ne sa niente). Il tetto dell'85% vale sulla finestra che resta dopo il rail.
-Il numero lo dà `FluidAdaptiveNavigationOptions.railInset(windowWidth)` (112 dp dove la navigazione è un rail, 0 altrove: pillola, tab bar in alto, barra laterale), con le stesse soglie della navigazione:
+Il numero lo dà `FluidAdaptiveNavigationOptions.railInset(windowWidth)`, con le stesse soglie della navigazione: 112 dp dove la navigazione è un rail, e 112 dp anche con la barra laterale con le sezioni (F8.81, `options.sidebar`): lo spazio della barra **ripiegata**, anche quando è aperta accanto alla pagina (304 dp), perché le cartelle stanno già nella barra e il pannello non serve più; 0 altrove: la pillola
+del telefono, la tab bar in alto e la barra laterale di prima, quella in cui la capsula si trasforma da 1000 dp. Fino alla R7 questa scheda metteva anche la barra laterale con le sezioni fra i casi a 0 dp (R7-C3).
 ```kotlin
 BoxWithConstraints(Modifier.fillMaxSize()) {
   val options = FluidAdaptiveNavigationOptions(primaryAction = compose)

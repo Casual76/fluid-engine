@@ -58,8 +58,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 
 /**
  * F8.89 (E-61) · A che punto è la copia privata di un file lento ([FluidViewerCopy.phase]). Non è un `enum` di proposito
@@ -102,6 +104,12 @@ value class FluidViewerCopyPhase private constructor(private val id: Int) {
  * Parte **solo quando la pagina è quella ferma** (le pagine accanto non scaricano niente) e si ferma se la pagina esce.
  * Un file più grande del tetto (`FluidViewerOptions.sourceMaxCopyBytes`) non si scarica: se il peso si sa già, la pagina
  * lo dice subito; se si scopre durante la copia, la copia si ferma lì.
+ *
+ * R7-C1 · **Quando la copia non riesce** la pagina diventa lo sconosciuto con il motivo, mai un errore che chiude l'app: il
+ * telefono pieno ([FluidViewerFailure.NoSpace], «Non c'è abbastanza spazio libero per scaricare il file»), una copia che il
+ * telefono non riesce a scrivere ([FluidViewerCopyStrings.notSaved]), un flusso finito prima del peso promesso
+ * ([FluidViewerCopyStrings.incomplete]: se il peso era quello dell'app e il provider dice che il file adesso è più corto,
+ * la copia vale). La copia a metà si cancella sempre. «Annulla» chiude anche un flusso che il provider dà dopo il tocco.
  *
  * Lo stato è di Compose: un'app che lo vuole mostrare altrove lo legge da `FluidViewerFiles.copy(index)`.
  */
@@ -202,61 +210,131 @@ class FluidViewerCopy internal constructor(
       phase = FluidViewerCopyPhase.Done
       throw tooLarge(total)
     }
-    val directory = File(context.cacheDir, "fluid-viewer").apply { mkdirs() }
-    val target = File.createTempFile("copy-", ".bin", directory)
+    var target: File? = null
     try {
+      // R7-C1 (W1 1): la copia che non si crea, non si scrive o non si chiude (il telefono pieno, la cartella della cache
+      // che non c'è) è un file che non si apre, con il motivo: mai un'eccezione che esce dal lavoro del visore.
+      val created = try {
+        File.createTempFile("copy-", ".bin", File(context.cacheDir, "fluid-viewer").apply { mkdirs() })
+      } catch (e: IOException) {
+        throw notSaved(e)
+      }
+      target = created
       val stream = openInput(context)
-      input = stream
-      if (canceled >= attempt) throw CopyCanceled()
-      stream.use { source ->
-        target.outputStream().use { sink ->
-          val buffer = ByteArray(Chunk)
-          // System.nanoTime: monotono come elapsedRealtime, e cammina anche sulla JVM delle prove.
-          val started = System.nanoTime() / 1_000_000
-          var shown = started
-          var done = 0L
-          while (true) {
-            currentCoroutineContext().ensureActive()
-            if (canceled >= attempt) throw CopyCanceled()
-            val n = try {
-              source.read(buffer)
-            } catch (e: IOException) {
-              if (canceled >= attempt) throw CopyCanceled()
-              throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(file.name), e)
-            }
-            if (n < 0) break
-            done += n
-            if (done > maxBytes) {
-              phase = FluidViewerCopyPhase.Done
-              throw tooLarge(maxOf(done, total ?: 0L))
-            }
-            sink.write(buffer, 0, n)
-            val now = System.nanoTime() / 1_000_000
-            if (now - shown >= ProgressEveryMillis) {
-              shown = now
-              copiedBytes = done
-              val elapsed = now - started
-              remainingMillis = if (total != null && elapsed >= 1_000L && done > 0L)
-                ((total - done).coerceAtLeast(0L) * elapsed / done) else null
-            }
-          }
-          copiedBytes = done
-          remainingMillis = null
-        }
+      // R7-C1 (W1 2): il flusso è nostro appena il provider lo dà, anche se intanto è arrivato «Annulla». Un NAS lento può
+      // rispondere dopo il tocco: in quel momento `cancel()` non aveva niente da chiudere, e lo chiude questo blocco.
+      val done = try {
+        input = stream
+        if (canceled >= attempt) throw CopyCanceled()
+        writeCopy(stream, created, attempt, total)
+      } catch (t: Throwable) {
+        try { stream.close() } catch (_: IOException) { }
+        throw t
+      }
+      // Chiuso dopo l'ultimo byte: un provider che ha smesso di scrivere per un errore (una pipe chiusa con
+      // `closeWithError`) lo dice qui, dopo una fine del flusso che sembrava normale.
+      try {
+        stream.close()
+      } catch (e: IOException) {
+        if (canceled >= attempt) throw CopyCanceled()
+        throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(file.name), e)
       }
       if (canceled >= attempt) throw CopyCanceled()
       if (disposed) throw CancellationException("Copia chiusa")
-      local = target
+      // R7-C1 (W1 4): un flusso che finisce prima del peso promesso è una copia a metà, anche senza un errore. Se il peso
+      // era quello dell'app, il provider può dire che il file è cambiato (più corto, ma intero): allora vale la copia.
+      if (total != null && done < total) {
+        if (fluidProviderSize(context, file) != done) {
+          throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(file.name),
+            notice = FluidViewerCopyStrings.current.incomplete)
+        }
+        totalBytes = done
+      }
+      local = created
       phase = FluidViewerCopyPhase.Done
-      target
+      created
     } catch (t: Throwable) {
-      target.delete()
+      target?.delete()
       if (t is CancellationException || t is CopyCanceled) throw t
       phase = FluidViewerCopyPhase.Done
-      throw t
+      // Un errore che non è del visore (un provider che lancia altro) resta un file che non si legge.
+      if (t is FluidViewerException || t !is Exception) throw t
+      throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(file.name), t)
     } finally {
       input = null
     }
+  }
+
+  /** Copia [source] in [target] e rende quanti byte; scrivere e chiudere la copia sono errori del telefono ([notSaved]). */
+  private suspend fun writeCopy(source: InputStream, target: File, attempt: Int, total: Long?): Long {
+    val sink = try {
+      outputForTest?.invoke(target) ?: FileOutputStream(target)
+    } catch (e: IOException) {
+      throw notSaved(e)
+    }
+    var done = 0L
+    try {
+      val buffer = ByteArray(Chunk)
+      // System.nanoTime: monotono come elapsedRealtime, e cammina anche sulla JVM delle prove.
+      val started = System.nanoTime() / 1_000_000
+      var shown = started
+      while (true) {
+        currentCoroutineContext().ensureActive()
+        if (canceled >= attempt) throw CopyCanceled()
+        if (disposed) throw CancellationException("Copia chiusa")
+        val n = try {
+          source.read(buffer)
+        } catch (e: IOException) {
+          if (canceled >= attempt) throw CopyCanceled()
+          throw FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.fileUnreadable(file.name), e)
+        }
+        if (n < 0) break
+        done += n
+        if (done > maxBytes) {
+          phase = FluidViewerCopyPhase.Done
+          throw tooLarge(maxOf(done, total ?: 0L))
+        }
+        try {
+          sink.write(buffer, 0, n)
+        } catch (e: IOException) {
+          if (canceled >= attempt) throw CopyCanceled()
+          throw notSaved(e)
+        }
+        val now = System.nanoTime() / 1_000_000
+        if (now - shown >= ProgressEveryMillis) {
+          shown = now
+          copiedBytes = done
+          val elapsed = now - started
+          remainingMillis = if (total != null && elapsed >= 1_000L && done > 0L)
+            ((total - done).coerceAtLeast(0L) * elapsed / done) else null
+        }
+      }
+    } catch (t: Throwable) {
+      try { sink.close() } catch (_: IOException) { }
+      throw t
+    }
+    // La chiusura scrive gli ultimi byte: con il telefono pieno può essere lei a fallire.
+    try {
+      sink.close()
+    } catch (e: IOException) {
+      throw notSaved(e)
+    }
+    copiedBytes = done
+    remainingMillis = null
+    return done
+  }
+
+  /**
+   * R7-C1 (W1 1) · La copia che il telefono non ha potuto creare, scrivere o chiudere. Lo spazio finito ha il suo motivo
+   * ([FluidViewerFailure.NoSpace]) e la sua frase; gli altri errori (una cartella che non si crea, un permesso) dicono che
+   * il file non si è potuto salvare.
+   */
+  private fun notSaved(error: IOException): FluidViewerException = if (fluidViewerNoSpace(error)) {
+    FluidViewerException(FluidViewerFailure.NoSpace, FluidViewerErrorStrings.current.noSpaceFor(file.name), error,
+      notice = FluidViewerCopyStrings.current.noSpace)
+  } else {
+    FluidViewerException(FluidViewerFailure.Unreadable, FluidViewerErrorStrings.current.copyNotSaved(file.name), error,
+      notice = FluidViewerCopyStrings.current.notSaved)
   }
 
   private fun openInput(context: Context): InputStream = try {
@@ -284,7 +362,31 @@ class FluidViewerCopy internal constructor(
     @Volatile
     @androidx.annotation.VisibleForTesting
     var openForTest: ((FluidViewerFile) -> InputStream?)? = null
+
+    /** R7-C1 · Solo per le prove: dove si scrive la copia al posto del file (un telefono pieno, una scrittura che fallisce). */
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    var outputForTest: ((File) -> OutputStream?)? = null
   }
+}
+
+/**
+ * R7-C1 (W1 1) · Vero per un errore di scrittura «disco pieno» (`ENOSPC`, o `EDQUOT` della quota), anche dentro le cause.
+ * Come `fluidIsNoSpace` di engine-share-in (F8.88), che è interno al suo modulo.
+ */
+internal fun fluidViewerNoSpace(error: Throwable): Boolean {
+  var current: Throwable? = error
+  var depth = 0
+  while (current != null && depth < 8) {
+    if (current is android.system.ErrnoException &&
+      (current.errno == android.system.OsConstants.ENOSPC || current.errno == android.system.OsConstants.EDQUOT)) return true
+    val message = current.message.orEmpty()
+    // L'ultima è la frase di Windows, dove girano le prove sulla JVM.
+    if ("ENOSPC" in message || "EDQUOT" in message || "No space left" in message || "not enough space on the disk" in message) return true
+    current = current.cause
+    depth++
+  }
+  return false
 }
 
 /** Vero se [file] va copiato prima di aprirlo: le opzioni lo chiedono e non è già un file dell'app. */
@@ -295,8 +397,8 @@ internal fun fluidCopiesBeforeOpen(file: FluidViewerFile, options: FluidViewerOp
 /**
  * Apre [file] da una copia privata fatta con [copy]: la famiglia (o il preset di serie) legge il file in locale. Con
  * [documentOwnsCopy] la copia è del documento, che la cancella quando si chiude; altrimenti di chi tiene [copy] (il
- * visore, finché la pagina è vicina). Un errore della copia (un file sparito, oltre il tetto) dà lo sconosciuto col
- * motivo, come l'apertura di sempre.
+ * visore, finché la pagina è vicina). Un errore della copia (un file sparito, oltre il tetto, il telefono pieno, una copia
+ * rimasta a metà: R7-C1) dà lo sconosciuto col motivo, come l'apertura di sempre.
  */
 internal suspend fun fluidOpenAfterCopy(
   context: Context,
@@ -355,6 +457,12 @@ data class FluidViewerCopyStrings(
   val progress: (done: Long, total: Long?, remainingMillis: Long?) -> String = { done, total, remaining ->
     TransferNotificationPhrases.of(FluidLanguage.Italian).line(done, total ?: 0L, remaining)
   },
+  /** R7-C1 · La copia non si è scritta perché il telefono non ha più spazio libero. */
+  val noSpace: String = "Non c'è abbastanza spazio libero per scaricare il file.",
+  /** R7-C1 · La copia non si è scritta per un altro motivo del telefono (la cartella della copia che non si crea). */
+  val notSaved: String = "Il file non si è potuto salvare sul telefono per aprirlo.",
+  /** R7-C1 · Il flusso è finito prima del peso promesso: è arrivata solo una parte del file. */
+  val incomplete: String = "Lo scaricamento si è interrotto: è arrivata solo una parte del file.",
 ) {
   companion object {
     /** Le frasi in uso: di serie quelle della lingua del processo; un'app che le cambia all'avvio vince. */
@@ -383,6 +491,9 @@ data class FluidViewerCopyStrings(
       downloadAgain = "Download again",
       tooLarge = { size, max -> "This file is $size: only files up to $max are downloaded to open them." },
       progress = { done, total, remaining -> TransferNotificationPhrases.english().line(done, total ?: 0L, remaining) },
+      noSpace = "There isn't enough free space to download the file.",
+      notSaved = "The file couldn't be saved on this device to open it.",
+      incomplete = "The download stopped: only part of the file arrived.",
     )
   }
 }

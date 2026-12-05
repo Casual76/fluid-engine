@@ -72,6 +72,12 @@ Catalogo completo delle firme: [`../api/feedback.md`](../api/feedback.md).
      va nella cartella Download (MediaStore, Android 10+, senza permessi) e il corpo dice di allegarlo. Il browser lo
      apre Android; la issue la manda l'utente.
 6. Partita, la bozza si dimentica. Chiuso il foglio senza mandare, la bozza resta per la prossima volta.
+   **Ogni apertura raccoglie le informazioni di adesso** (R7-C4): le funzioni in prova accese, le sezioni dell'app
+   registrate, gli arresti. Restano la bozza, lo screenshot e le scelte degli interruttori. Fino alla R7 restava la
+   copia della prima apertura: accesa o spenta una funzione fra due aperture, la segnalazione la diceva com'era prima.
+   **Un invio lasciato a metà non tocca un'apertura nuova** (R7-C4): toccato «Apri una issue su GitHub» o «Manda un
+   file» con una sezione lenta, chiuso e riaperto il foglio prima che la sezione risponda, il vecchio invio si scarta:
+   niente browser con la bozza di prima, niente ZIP di prima, niente Download, e la bozza nuova resta.
    Dimenticare la bozza (`discard`) cancella anche lo screenshot di lavoro (in `cacheDir/fluid-feedback`; un file dell'app
    messo nella bozza da lei resta), e alla riapertura del foglio si cancellano quelli rimasti da un processo ucciso
    prima che la bozza partisse (R3). Lo ZIP e la copia in Download sono già fatti, altrove.
@@ -294,6 +300,9 @@ a tutti. **La repo dev'essere pubblica**, o chi segnala vede un 404.
   `engine-feedback/src/test/.../F8p94FeedbackSectionsTest.kt` (lo ZIP, il JSON, la issue e il suo tetto, le parole),
   `sample/src/testDebug/.../novita/F8p94AppSectionUiTest.kt` (il foglio: l'interruttore, la chiamata solo all'invio,
   l'attesa, il foglio chiuso a metà; catture in `sample/build/f8-94-catture/`) e `LeggeraTest` (senza diagnostica).
+- R7-C4: `sample/src/testDebug/.../novita/R7c4FeedbackUiTest.kt` (il foglio riaperto: la funzione accesa o spenta e la
+  sezione registrata fra due aperture si vedono alla seconda; la issue e lo ZIP di un invio lasciato a metà non saltano
+  fuori sull'apertura nuova e la sua bozza resta).
 - F8.98, le lingue dell'app: `engine-feedback/src/test/.../F8p98FeedbackWordsTest.kt` (le parole dalle risorse, il nome
   di una sezione con `titleRes`, la riga «Aspetto», le maiuscole), `engine-diagnostics/src/test/.../F8p98AddSectionResTest.kt`
   e `sample/src/testDebug/.../novita/F8p98FeedbackLanguagesUiTest.kt` (il foglio intero in tedesco e turco, quello che sente

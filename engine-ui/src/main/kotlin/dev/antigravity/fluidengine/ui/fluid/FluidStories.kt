@@ -53,8 +53,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerInputChange
@@ -535,7 +535,9 @@ private fun FluidStoriesBody(
     }
   }
 
-  StoriesSystemBars(darkGround = currentScope.ground.luminance() < 0.5f, active = state.shown && !closing)
+  // R7-C4 (W4 6, FY-51 di Fluidify): le icone di sistema seguono l'inchiostro della storia (anche quello dato dall'app),
+  // non una soglia sul fondo: con l'inchiostro scuro sul verde, prima l'ora restava bianca.
+  StoriesSystemBars(darkGround = fluidStoryInkIsLight(currentScope.ink), active = state.shown && !closing)
 
   val pauseLabel = if (state.paused) labels.resume else labels.pause
   val storyActions = listOf(
@@ -866,6 +868,11 @@ private fun StoryRoundButton(icon: ImageVector, label: String, ink: Color, tag: 
 /**
  * Le icone della barra di stato e la maniglia dei gesti del colore che si legge sul fondo della storia, finché le storie
  * sono in scena; poi tornano quelle di prima (la copertura del tema, come il visore di file).
+ *
+ * R7-C4 · Le scrive **solo il tema** che governa la finestra ([LocalFluidStatusBarSide]): le storie chiedono una copertura
+ * e la tolgono, niente di più. Fino alla R7 la copertura della maniglia non arrivava alla finestra (il tema la leggeva solo
+ * a un cambio di configurazione): la maniglia restava quella di prima sopra le storie e, dopo una rotazione a storie aperte,
+ * restava quella delle storie anche dopo averle chiuse. Un'app non deve scriverle da sé sopra le storie.
  */
 @Composable
 private fun StoriesSystemBars(darkGround: Boolean, active: Boolean) {
@@ -910,11 +917,27 @@ private fun recommendedTimeout(manager: AccessibilityManager, millis: Int): Int 
   }
 
 /**
- * F8.99 · Il colore del testo su un fondo dato: il bianco, o il nero all'87% sui fondi chiari (la regola della pagina
- * intera con un fondo dell'app).
+ * F8.99 · Il colore del testo su un fondo dato: il bianco, o il nero all'87%.
+ *
+ * R7-C4 (W4 6, FY-51 di Fluidify) · Si sceglie quello col **contrasto più alto** sul fondo (il nero all'87% come si vede
+ * davvero, fuso col fondo), come `highestContrastContent` del tema. Fino alla R7 decideva una soglia di luminanza a 0,5:
+ * sui fondi intermedi vinceva il bianco anche dove si legge male, per esempio 3,54:1 su `#888888` (il nero 5,92:1), 1,92:1
+ * sul verde `#1ED760` (il nero 10,94:1), 2,62:1 su `#A0A0A0`. Sui fondi chiari e su quelli scuri non cambia niente.
  */
-internal fun fluidStoryInkOn(ground: Color): Color =
-  if (ground.luminance() > 0.5f) Color.Black.copy(alpha = 0.87f) else Color.White
+internal fun fluidStoryInkOn(ground: Color): Color {
+  val opaque = ground.copy(alpha = 1f)
+  val dark = Color.Black.copy(alpha = 0.87f)
+  return if (fluidContrastRatio(dark.compositeOver(opaque), opaque) >= fluidContrastRatio(Color.White, opaque)) dark else Color.White
+}
+
+/**
+ * R7-C4 · Vero se l'inchiostro [ink] è chiaro, cioè se sotto c'è un fondo scuro e le icone di sistema vanno chiare: il lato
+ * da cui sta più lontano, il bianco o il nero (per il contrasto WCAG il punto di mezzo è la luminanza 0,18, non 0,5).
+ */
+internal fun fluidStoryInkIsLight(ink: Color): Boolean {
+  val opaque = ink.copy(alpha = 1f)
+  return fluidContrastRatio(opaque, Color.Black) > fluidContrastRatio(opaque, Color.White)
+}
 
 /**
  * F8.99 · Quanto dura una storia di [base] ms: il «Tempo per agire» di Android ([recommended], nullo senza il servizio)

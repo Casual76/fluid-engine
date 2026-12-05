@@ -650,8 +650,8 @@ doveva aiutare. Il patto lo danno i componenti dell'engine che possiedono il pro
   galleria): segue la striscia come quello di una `FluidScreen` e quello dell'host, e i tasti sulla striscia prendono il
   lato da lei. Sul Tab S9, in tema scuro sopra la carta bianca, il menu stava a 1,7:1 e il titolo a 2,4:1. La pillola della
   tab bar è vetro annidato e prende il lato della barra. L'accento della scheda scelta resta accento sui due lati: dentro il
-  vetro girato il contenuto ha lo schema del lato con lo stesso accento, e la scheda scelta lo porta a 3:1 sulla pillola
-  (`puckRestInk`).
+  vetro girato il contenuto ha lo schema del lato con lo stesso accento, e la scheda scelta lo porta sulla pillola a 3:1
+  nell'icona (`puckRestInk`) e a 4,5:1 nell'etichetta (`puckRestLabelInk`, R7-C3).
 - **Scuriscono in continuo**, e il contenuto li segue (ruoli `Modal` e `Content`, più la barra laterale che lo dice da sé):
   i menu (`FluidMenuLayer`, il pannello di `FluidMorphMenuButton`), il pop-up e il foglio di `FluidGlassModalPortal`, gli
   avvisi, `FluidDrawer`, `FluidSidebar`, `FluidNotification`, `FluidCoachMark`, e (dalla F3.2e, da sole sulla pagina) la
@@ -1617,8 +1617,11 @@ rendono la pellicola più densa; le tinte di `GlassDefaults` lo fanno da sole, u
 spiegano un comportamento: il riempimento di una barra di avanzamento (`FluidProgressBar`) si porta, **del minimo
 che serve**, verso il nero o il bianco per fare almeno **3:1** (WCAG 1.4.11) con la pista su pagina, card, card più alta
 e sul film del vetro (`FluidFillContrast.kt`); l'icona e l'etichetta della scheda scelta nella barra flottante fanno lo
-stesso sulla pillola sopra il grigio dei riquadri di una pagina (`puckRestInk`, 3:1; fino alla F8.83 contro la pagina peggiore, che sullo
-scuro portava l'accento quasi al bianco). Misurato: alcuni accenti facevano 1,7:1 con la pista, e una barra al 60% non si
+stesso sulla pillola sopra il grigio dei riquadri di una pagina (l'icona `puckRestInk`, 3:1; fino alla F8.83 contro la pagina peggiore, che sullo
+scuro portava l'accento quasi al bianco; l'etichetta, testo, `puckRestLabelInk`, 4,5:1 dalla R7-C3). I due inchiostri stanno nello stesso
+strato: la fascia delle scritte, misurata dalla riga visibile, è segnata dentro la registrazione e un filtro di colore la tinge con il suo
+(`puckInkSelector`), senza uno strato in più. Il nome della sezione scelta della barra laterale fa lo stesso sul velo dell'accento
+(`sidebarSelectedInk`, 4,5:1). Misurato: alcuni accenti facevano 1,7:1 con la pista, e una barra al 60% non si
 distingueva da una al 100%. L'accento resta quello se già basta; altrimenti resta riconoscibile come lo stesso colore.
 
 ## Qualità adattiva: `FluidGlassQuality`

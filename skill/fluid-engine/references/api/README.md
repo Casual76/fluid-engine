@@ -15,7 +15,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Controlli](controlli.md) | 29 | 372 |
 | [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 20 | 186 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
-| [Pressione, gesto e movimento](movimento.md) | 8 | 221 |
+| [Pressione, gesto e movimento](movimento.md) | 8 | 231 |
 | [Vetro](vetro.md) | 35 | 286 |
 | [Aspetto, aggiornamento in-app, parole, licenze](impostazioni.md) | 9 | 124 |
 | [Tema, forma, tipo](tema.md) | 12 | 162 |
@@ -61,7 +61,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-scan e engine-scan-core](scan.md) | 11 | 130 |
 | [engine-map](map.md) | 13 | 186 |
 | [engine-health](health.md) | 8 | 148 |
-| [engine-diagnostics](diagnostics.md) | 11 | 124 |
+| [engine-diagnostics](diagnostics.md) | 12 | 127 |
 | [engine-feedback](feedback.md) | 6 | 70 |
 | [engine-ai: provider e modelli](ai-provider.md) | 16 | 184 |
 | [engine-ai: orchestratore, router, tool](ai-orchestrator.md) | 14 | 270 |

@@ -514,10 +514,17 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   si muove resta un trascinamento (sopra), e la presa lunga lasciata lì non fa niente, come prima. Fino alla R19 la bolla,
   che sta sopra la scheda scelta, prendeva il tocco e il `clickable` della scheda sotto non lo vedeva: `onReselect`
   arrivava solo con TalkBack (l'azione della scheda, che resta com'era), o per caso se il dito tremava di un pixel. La
-  pillola guidata da un pager (`FluidSegmentedPager`) non cambia.
+  pillola guidata da un pager (`FluidSegmentedPager`) non cambia. Dalla R7-C3 vale anche per una scheda che la bolla,
+  appena partita verso un'altra, copre ancora: con un tocco in attesa (sotto), un tocco breve sulla bolla vale per la
+  scheda sotto il dito. Quella aperta annulla l'attesa e riporta la bolla, senza consegnare niente; un'altra prende il
+  posto della scelta in attesa.
 - **Al tocco di una scheda** (3.x): la bolla fa il viaggio premuto (`animateToValue`: si preme, attraversa, si posa, come
   se un dito l'avesse trascinata) e **la pagina la aspetta**: l'app riceve la scelta `FluidMotion.TabPuckLeadMillis` (160 ms)
   dopo il tocco, mentre la bolla si posa. Il viaggio va su fotogrammi leggeri e la pagina si costruisce mentre arriva.
+  **La scelta in attesa è una** (R7-C3): un tocco nuovo, un trascinamento della bolla o il movimento ridotto la
+  sostituiscono; tornare alla scheda aperta non consegna niente; una scelta che l'app fa da sé nel frattempo (un
+  collegamento, Indietro) vince, e un secondo tocco sulla scheda già in attesa non la consegna due volte. Fino alla R7
+  ogni tocco consegnava la sua: toccata la seconda e subito la terza, l'app riceveva la seconda e poi la terza.
   Le pagine delle schede vanno tenute vive (`FluidTabPages`, [pagine.md](pagine.md); [../regole.md](../regole.md)).
   **Dalla M5 alla R16** l'app riceveva la scelta nel fotogramma del tocco e la bolla partiva dopo `TabPuckPageFrames`
   fotogrammi; dalla M5c (Apple Music su iOS 26) la lente restava piena fino a 180 ms (`TabSwitchHoldMillis`) e la pagina
@@ -545,7 +552,17 @@ fermo (`FluidStandaloneAnchor.PinnedEnd`, sotto) la scheda ripiegata va verso `f
   dell'host si compone nello stesso fotogramma in cui la pagina nuova compare, anche dentro la navigazione adattiva: fino
   ad allora la fine della consegna si scriveva dopo la composizione del fotogramma, e sul Tab S9 (Pampa Mail, 4/12)
   tornando dalla Chat alla Posta scorsa il titolo grande «Chat» restava un fotogramma sopra la Posta e, in verticale, la
-  Posta compariva con le righe nitide fino in cima, senza la fascia, il campo e l'avatar. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
+  Posta compariva con le righe nitide fino in cima, senza la fascia, il campo e l'avatar. Dalla F8.103b anche **il campo
+  della barra in alto** (coi suoi vicini, l'avatar di Mail) arriva con la pagina: il campo ha un contenitore del vetro suo,
+  che posa vetro e contenuto al suo primo passo d'orologio, cioè dal fotogramma dopo quello in cui nasce; tornando da una
+  scheda senza campo (la Chat di Mail, in verticale) nasceva proprio nel fotogramma in cui la pagina compare, e campo e
+  avatar arrivavano un fotogramma dopo la pagina e la sua fascia (sull'emulatore di Mail, 2 ritorni su 3 nelle catture).
+  Comporlo in anticipo, durante la consegna, non si può: la consegna si decide nella misura, a barra già composta. Così,
+  mentre si vede una scheda senza campo, la barra dell'host tiene composto e nascosto il campo dell'ultima scheda viva
+  che ne ha uno (`FluidPageBarSource.kept`), se la sua ricerca non è aperta (aperta terrebbe il fuoco e la tastiera, e
+  torna a nascere come prima): misurato e non posato, come le schede nascoste, quindi non si disegna, non prende tocchi,
+  TalkBack non lo legge e non tiene la finestra; nello stesso posto della composizione, così tornando
+  alla scheda il suo contenitore ha già vetro e contenuto e arrivano con la pagina. Una pagina di dettaglio sopra le schede ha la sua finché è in cima. Fino alla F8.50 vinceva
   l'ultima scheda registrata: tornando a una scheda già vista restavano il titolo e i tasti di un'altra (Pampa Mail
   teneva viva solo la Posta per questo, e anche così vedeva un fotogramma col titolo della zona lasciata). Vedi
   [pagine.md](pagine.md), «Le pagine delle schede tenute vive».
@@ -869,7 +886,11 @@ FluidAdaptiveNavigation(
   barra c'è lo sfondo del tema, come sotto il rail.
 - **Il vetro.** Un vetro solo, `Floating` con la pellicola `GlassDefaults.floatingTint()`, come il rail e la barra
   laterale; grande (scurisce in continuo, `rememberGlassInk(large = true)`). **Niente vetro sopra vetro**: «Scrivi» è una
-  capsula tinta (`primaryContainer`), la scelta un velo dell'inchiostro (zone) o dell'accento (sezioni). La sorgente del
+  capsula tinta (`primaryContainer`), la scelta un velo dell'inchiostro (zone) o dell'accento (sezioni). Il nome della
+  sezione scelta è l'accento **letto sulla riga** (R7-C3): portato verso il nero sul chiaro e verso il bianco sullo scuro
+  quanto serve per 4,5:1 sul velo al 14% sopra la pellicola della barra e il grigio dei riquadri di una pagina, come
+  l'etichetta della pillola. Fino alla R7 era l'accento tal quale: il Verde e l'Arancio di serie in chiaro stavano a
+  1,8:1 sulla riga (W2 l'ha misurato a 2,64:1 col verde di allora). Iris in chiaro non cambia. La sorgente del
   fondale è quella che la navigazione ha già: nessuna sorgente in più. Aperta a mano rifrange la pagina cruda, non il
   velo, come il pannello ☰.
 - **Testo grande.** Dal 130% i nomi vanno **a capo a parola intera**, fino a tre righe (le intestazioni senza limite),
@@ -948,9 +969,14 @@ Tre richieste di Pampa Mail (M-89, M-90, M-91, dal suo F3.2), per una navigazion
   barra di sistema, la barra esclusa: lo stesso numero di prima, quello che va in `ProvideFluidChrome(bottomInset = …)`.
   Un contenuto che non è una `FluidScreen` aggiunge la barra da sé (`navigationBarsPadding()`). Un'app che toglie ancora
   la barra al contenitore (`Modifier.navigationBarsPadding()`, la regola di prima) ha la pillola **allo stesso posto**: la
-  parte già consumata da un antenato non si conta due volte; solo il contenuto, lì, si ferma sopra la barra. I ritagli e
-  la barra di sistema ai lati (tre tasti in orizzontale) restano dell'app, sul contenitore. La barra laterale degli
-  schermi da 1000 dp non è cambiata.
+  parte già consumata da un antenato non si conta due volte; solo il contenuto, lì, si ferma sopra la barra. **La barra
+  di sistema ai lati** (tre tasti col telefono in orizzontale): la pillola la conta ai due fianchi; dalla R7-C3 il rail e
+  la barra laterale con le sezioni stanno **dopo** quella sul fianco d'inizio (a destra in una lingua da destra a
+  sinistra), la pagina comincia dopo di loro e dei tasti, la barra dell'host si ritaglia dallo stesso bordo, e
+  `FluidDrawer` con uno `startInset` parte dopo il rail spostato. Anche qui la parte già consumata da un antenato non si
+  conta due volte. Fino alla R7 il rail e il ☰ finivano sotto i tasti (36 dp del vetro e 18 dp del ☰ con 48 dp di
+  tasti). I tasti sul fianco opposto e i ritagli dello schermo restano dell'app, sul contenitore. La tab bar in alto e
+  la barra laterale degli schermi da 1000 dp non sono cambiate.
 - **In cima la pillola è aperta** (M-90). Quando la lista della `FluidScreen` davanti torna in cima, **comunque ci
   arrivi**, la pillola ripiegata si riapre, come la tab bar di iOS col «minimize on scroll». Prima la riapriva solo lo
   scorrimento annidato (il dito che risale o tira giù in cima): un salto programmato (`scrollToItem(0)`, il secondo tocco
@@ -1308,6 +1334,25 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   fascia e niente titolo «Chat» in ogni fotogramma (e nell'altro verso dal fotogramma in cui la Chat compare).
   `F8p103SidebarOverPageTest`: in verticale con la barra di stato, sopra il vetro della barra laterale aperta a mano
   c'è la fascia (M-104). La diagnosi a strisce `F8p103MailShellDiagTest` gira solo con `F8P103_DIAGNOSI`.
+- `F8p103bMailJourneyTest.kt` (sample, F8.103b, le catture di Pampa Mail sull'emulatore con la R28): lo stesso guscio coi
+  vetri della barra che **viaggiano** (il segno del sync dell'engine che compare o se ne va mentre la colonna si muove, la
+  mail che passa da «caricamento» a «caricata»), misurato sui posti (il vetro a riposo, il fotogramma del viaggio, il
+  contenuto in volo o trattenuto). `F8p103bJourneyFollowsTest`: in ogni fotogramma il contenuto di ogni pezzo sta nel suo
+  vetro e il vetro di chi non viaggia sta sul suo pezzo, aprendo e chiudendo, sull'emulatore e sul Tab S9, e con la lista
+  scorsa nessun vetro sopra il titolo agganciato. `F8p103bZoneSwitchTest`: in verticale, tornando dalla Chat, dal
+  fotogramma in cui si vede la Posta il campo e l'avatar hanno vetro e contenuto, e con la ricerca aperta la Chat non
+  tiene il campo della Posta. Le diagnosi `F8p103bJourneyDiagTest` e
+  `F8p103bBlurDiagTest` girano solo con `F8P103B_DIAGNOSI`.
+- R7-C3 (review R7). `R7c3PillTapTest` (sample): due tocchi ravvicinati su due schede consegnano solo l'ultima, 160 ms
+  dopo di lei; tornare alla scheda aperta prima della consegna non consegna niente, e nemmeno una scelta dell'app nel
+  frattempo; due tocchi sulla stessa scheda la consegnano una volta. `R7c3PillLabelInkTest` (sample, sui pixel): la
+  scritta della scheda scelta fa 4,5:1 sulla bolla coi quattro accenti di serie, in chiaro, in scuro e premuta, e
+  l'icona resta l'accento. `R7c3SidebarSelectedInkTest` (sample, sui pixel): il nome della sezione scelta fa 4,5:1 coi
+  quattro accenti in chiaro e in scuro e resta della tinta dell'accento. `R7c3SideSystemBarTest` (sample): 48 dp di tasti
+  di sistema sul fianco d'inizio spostano di 48 dp il rail, la barra laterale con le sezioni, la pagina e il pannello
+  accanto al rail, anche da destra a sinistra; i tasti sul fianco opposto non spostano niente, e quelli già tolti
+  dall'app non si contano due volte. `R7c3InkAndDocsTest` (engine-ui): l'inchiostro della scritta a 4,5:1 sulla bolla, e
+  le schede del ripiego dell'accento e di `railInset` che dicono quello che fa il codice.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

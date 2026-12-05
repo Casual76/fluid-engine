@@ -890,12 +890,14 @@ class AiAssistHost(
     val full = ask.history == AiAssistRequest.HistoryFull
     val id = UUID.randomUUID().toString()
     val chatId = if (full) plan.chatId ?: AiAssistChatIds.next() else null
+    var startedAt = 0L
     val session = synchronized(lock) {
       // I si' e il conto si rileggono sotto il lucchetto delle revoche (come per la 3 e la 4).
       consentRefusal(pkg, pageSent = false)?.let { return refuse(it) }
       admission(pkg)?.let { return refuse(it) }
       if (sendKey != null && sent[sendKey] != null) return@synchronized null
-      starts.getOrPut(pkg) { ArrayDeque() }.addLast(clock())
+      startedAt = clock()
+      starts.getOrPut(pkg) { ArrayDeque() }.addLast(startedAt)
       Session(id, caller, false, listener).also {
         it.task = plan.task
         it.language = ask.language
@@ -910,7 +912,25 @@ class AiAssistHost(
     } ?: return resend(sendKey!!, listener) ?: refuse(AiAssistError(AiAssistError.Failed))
     if (session.newChat) {
       // La chat di testo nasce **in attesa**: non si vede e non si riprende finche' la domanda non arriva al modello.
-      texts!!.chats.put(AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true))
+      // R7-C4 (W4 1): se il registro non la scrive, la domanda non e' mai partita: si toglie sotto lo stesso lucchetto
+      // che l'ha ammessa (il posto fra le due della tastiera, l'invio, la partenza del minuto) e la risposta e' un
+      // `failed` di questa domanda sola. Prima la sessione restava aperta senza un lavoro ne' un tempo che la chiudesse:
+      // due errori del registro occupavano i due posti, e dopo anche una domanda nuova riceveva `busy`.
+      val written = runCatching {
+        texts!!.chats.put(AiAssistChatRecord(chatId!!, pkg, ready = false, createdAtMillis = wallClock(), text = true))
+      }.isSuccess
+      if (!written) {
+        synchronized(lock) {
+          sessions.remove(id)
+          if (sendKey != null && sent[sendKey]?.requestId == id) sent.remove(sendKey)
+          starts[pkg]?.removeLastOccurrence(startedAt)
+          session.finished = true
+          session.finishedAt = clock()
+        }
+        // Una chat scritta a meta' (un registro che lancia dopo aver scritto) non resta in attesa per sempre.
+        runCatching { val store = texts!!.chats; if (store.get(chatId!!)?.ready == false) store.remove(chatId) }
+        return refuse(AiAssistError(AiAssistError.Failed))
+      }
     }
     val timeout = ask.timeoutMillis.coerceIn(limits.minTimeoutMillis, limits.maxTimeoutMillis)
     val call = AiAssistCall(
@@ -1172,13 +1192,15 @@ class AiAssistHost(
       is DictationCheck.Ok -> checked.plan
     }
     val id = UUID.randomUUID().toString()
+    var startedAt = 0L
     val session = synchronized(lock) {
       // Annullata mentre passava dai controlli: niente letto, niente speso.
       if (cancelledOps.containsKey(key)) return refuse(AiAssistError(AiAssistError.Cancelled))
       consentRefusal(pkg, pageSent = false)?.let { return refuse(it) }
       admission(pkg)?.let { return refuse(it) }
       if (dictations[key] != null) return@synchronized null
-      starts.getOrPut(pkg) { ArrayDeque() }.addLast(clock())
+      startedAt = clock()
+      starts.getOrPut(pkg) { ArrayDeque() }.addLast(startedAt)
       Session(id, caller, false, listener).also {
         it.v5 = true
         it.language = d.language
@@ -1191,7 +1213,25 @@ class AiAssistHost(
       }
     } ?: return duplicateDictation(dh, key, receiptKey, opId, listener) ?: refuse(AiAssistError(AiAssistError.Failed))
     // La ricevuta senza contenuto, prima di fare qualunque cosa: un doppione dopo un riavvio la trova.
-    runCatching { dh.receipts.put(AiAssistDictationReceipt(receiptKey, wallClock(), accepted = true, finished = false)) }
+    // R7-C4 (W4 3): **solo** con la ricevuta scritta la dettatura parte. Prima partiva lo stesso: se poi falliva anche la
+    // ricevuta finale, un PampAI riavviato non trovava niente e lo stesso `opId` rifaceva la pulizia (a pagamento). Senza
+    // ricevuta la dettatura si toglie sotto lo stesso lucchetto che l'ha ammessa, e la risposta e' un `failed` di questa
+    // sola: niente e' stato letto ne' speso.
+    val admitted = runCatching {
+      dh.receipts.put(AiAssistDictationReceipt(receiptKey, wallClock(), accepted = true, finished = false))
+    }.isSuccess
+    if (!admitted) {
+      synchronized(lock) {
+        sessions.remove(id)
+        if (dictations[key] == id) dictations.remove(key)
+        starts[pkg]?.removeLastOccurrence(startedAt)
+        session.finished = true
+        session.finishedAt = clock()
+        session.dictation?.let { purgeLocked(it) }
+      }
+      note("dictate: la ricevuta non si scrive, non parte")
+      return refuse(AiAssistError(AiAssistError.Failed))
+    }
     // La rete di sicurezza: i tre passi hanno i loro limiti, questo li somma.
     val total = limits.dictateTransferMillis + limits.dictateTranscribeMillis + limits.dictateCleanMillis + DictationSlackMillis
     session.watchdog = scope.launch {
@@ -1227,7 +1267,14 @@ class AiAssistHost(
       return AskOutcome(AiAssistDictationProtocol.dictateResponse(live.id, opId, duplicate = true), live)
     }
     if (synchronized(lock) { cancelledOps.containsKey(key) }) return AskOutcome(AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Cancelled)), null)
-    val receipt = runCatching { dh.receipts.get(receiptKey) }.getOrNull() ?: return null
+    // R7-C4 (W4 3): una lettura delle ricevute **fallita** non e' una ricevuta assente. Non si sa se questa operazione e'
+    // gia' passata (e costata): si risponde `failed` senza far partire niente, invece di trattarla da nuova.
+    val read = runCatching { dh.receipts.get(receiptKey) }
+    if (read.isFailure) {
+      note("dictate: le ricevute non si leggono, non parte")
+      return AskOutcome(AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Failed)), null)
+    }
+    val receipt = read.getOrNull() ?: return null
     note("dictate: un doppione, dalla ricevuta")
     if (!receipt.accepted) return AskOutcome(AiAssistProtocol.errorResponse(AiAssistError(AiAssistError.Cancelled)), null)
     return AskOutcome(AiAssistDictationProtocol.duplicateResponse(opId, receipt), null)

@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -327,7 +328,9 @@ internal fun AdaptiveSectionsSidebar(
     }
     Box(
       Modifier
-        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+        // R7-C3 (review R7, W2 difetto 2): anche i tasti di sistema sul fianco d'inizio. La pagina comincia dopo di loro
+        // (lo `start` di FluidAdaptiveNavigation); fino alla R7 il ☰ e il vetro finivano sotto i tasti.
+        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Start))
         .padding(FluidNavigationSidebarDefaults.Margin)
         .fillMaxHeight()
         // La larghezza del vetro, letta in layout: un fotogramma di movimento non ricompone niente.
@@ -659,6 +662,25 @@ private fun SidebarGroupTitle(group: FluidSidebarGroup) {
   }
 }
 
+/** Il velo dell'accento sotto la sezione scelta. */
+private const val SelectedSectionWash = .14f
+
+/**
+ * R7-C3 (review R7, W2 difetto 1) · L'inchiostro del nome della sezione scelta: l'accento dell'app ([accent]), portato
+ * verso il nero sul chiaro e verso il bianco sullo scuro del minimo che serve per 4,5:1 ([accentTextInk]) sulla riga: il
+ * velo dell'accento al 14% sopra la pellicola della barra ([film]) posata sulla pagina di riferimento del lato
+ * ([puckRestPage], la stessa della scheda scelta della pillola). Fino alla R7 era l'accento tal quale: in chiaro il
+ * Verde `#34C759` e l'Arancio `#FF9500` di serie stavano a 1,8:1 sulla riga (W2 l'ha misurata a 2,64:1 col verde di
+ * allora), in scuro il Blu e Iris sotto 4,5:1. Iris in chiaro ci arriva gia' e non cambia; con la pellicola di serie il
+ * Verde diventa circa `#1B7632`, l'Arancio `#985700`, il Blu `#005EC8`; sullo scuro il Blu `#68ACFF`, Iris `#A7A9EB`.
+ * La riga calcolata e' piu' severa di quella vera sui due lati (al PC il nome fa da 4,6 a 5,6:1 sulla riga vera), quindi
+ * qui niente margine, a differenza della scritta della pillola ([PuckRestLabelContrast]).
+ */
+internal fun sidebarSelectedInk(accent: Color, film: Color, onDarkSide: Boolean): Color {
+  val row = accent.copy(alpha = SelectedSectionWash).compositeOver(film.compositeOver(puckRestPage(onDarkSide)))
+  return accentTextInk(accent, row, onDarkSide)
+}
+
 /** Una sezione: un elemento dell'elenco per TalkBack, scelto o no, con la piastrella del suo colore. */
 @Composable
 private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: Int, onClick: () -> Unit) {
@@ -666,12 +688,17 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
   val accent = item.tint ?: scheme.primary
   val wrap = fluidSidebarWrapLines(LocalDensity.current.fontScale)
   val shape = ContinuousCornerShape(FluidRadius.Control)
+  // R7-C3: il nome scelto nell'accento letto sulla riga, non nell'accento tal quale (vedi [sidebarSelectedInk]). Il lato
+  // e la pellicola sono quelli del vetro della barra: dentro il suo contenuto `isDarkSurface` dice il lato del vetro.
+  val dark = GlassDefaults.isDarkSurface()
+  val film = GlassDefaults.floatingTint().overlay
+  val selectedInk = remember(scheme.primary, film, dark) { sidebarSelectedInk(scheme.primary, film, dark) }
   Row(
     Modifier
       .testTag(FluidNavigationSidebarTags.section(item.key))
       .padding(horizontal = 8.dp)
       .fillMaxWidth()
-      .background(if (selected) scheme.primary.copy(alpha = .14f) else Color.Transparent, shape)
+      .background(if (selected) scheme.primary.copy(alpha = SelectedSectionWash) else Color.Transparent, shape)
       // Il dito, il puntatore (mezzo velo) e il fuoco da tastiera come le righe delle liste; un Tap al tocco.
       .fluidRowPressable(onClick = onClick, shape = shape)
       .semantics {
@@ -687,7 +714,7 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
         FluidIcon(item.icon, null, tint = accent, size = 16.dp)
       }
     }
-    CompositionLocalProvider(LocalContentColor provides if (selected) scheme.primary else LocalContentColor.current) {
+    CompositionLocalProvider(LocalContentColor provides if (selected) selectedInk else LocalContentColor.current) {
       SidebarLabel(item.label, Modifier.weight(1f).padding(start = 4.dp, top = 6.dp, bottom = 6.dp), selected)
     }
     val detail = item.detail

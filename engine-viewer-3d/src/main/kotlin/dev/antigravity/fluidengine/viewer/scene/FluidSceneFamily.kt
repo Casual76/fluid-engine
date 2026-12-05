@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.viewer.scene
 
+import dev.antigravity.fluidengine.diagnostics.FluidLogFailure
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
@@ -171,7 +172,8 @@ internal class ScenePage(
         factory = { context ->
           frameReady = false
           surface.create(context, model, { frameReady = true }) { error ->
-            Log.w("FluidSceneViewer", "Filament non può aprire la scena", error)
+            // R7-C2: i nomi dei file accanto al modello stanno nei messaggi di gltfio: classi e punto, non messaggi.
+            Log.w("FluidSceneViewer", "Filament non può aprire la scena; ${FluidLogFailure.describe(error)}")
             failure = true
           }
         },

@@ -92,7 +92,7 @@ object FluidShareInFiles {
 
   internal fun sessionPath(root: File): String = File(root, UUID.randomUUID().toString().take(12)).path
 
-  /** Toglie gli arrivi piu' vecchi di [olderThanMillis] che l'app non ha spostato. Fuori dal thread principale. */
+  /** Toglie gli arrivi più vecchi di [olderThanMillis], lasciando nella sessione le [copiesToReview]. Fuori dal thread principale. */
   fun clean(context: Context, olderThanMillis: Long = 24L * 60 * 60 * 1000, now: Long = System.currentTimeMillis()) {
     clean(root(context), olderThanMillis, now)
   }
@@ -100,10 +100,11 @@ object FluidShareInFiles {
   /**
    * F8.88 (E-55) · Lo stesso in una cartella delle copie dell'app ([root]): toglie le cartelle d'arrivo più vecchie di
    * [olderThanMillis]. L'engine non la chiama mai da solo: un'app che tiene i file arrivati e non salvati per 30 giorni
-   * la chiama coi suoi 30 giorni, quando vuole (all'avvio, in un lavoro periodico). Fuori dal thread principale.
+   * la chiama coi suoi 30 giorni, quando vuole (all'avvio, in un lavoro periodico). F8.118 (E-87): lascia i pezzi da
+   * verificare nelle loro sessioni, e salta le sessioni con copie in corso. Fuori dal thread principale.
    */
   fun clean(root: File, olderThanMillis: Long, now: Long = System.currentTimeMillis()) {
-    root.listFiles()?.forEach { if (now - it.lastModified() > olderThanMillis) it.deleteRecursively() }
+    root.listFiles()?.forEach { folder -> fluidDropSession(folder) { now - folder.lastModified() > olderThanMillis } }
   }
 
   /**
@@ -116,7 +117,7 @@ object FluidShareInFiles {
    * di una copia in corso (`.fluid-share-in-part-…`). Non sono copie; un file visibile scritto dall'engine è sempre una
    * copia completa. F8.108 (E-80): dopo una morte del processo può restare un pezzo dall'esito incerto (scritto per
    * intero, ma la verifica non era ancora nell'indice): l'engine lo tiene, perché può essere l'unica copia del file, e non lo
-   * dà mai come copia; se ne va quando arriva una copia verificata dello stesso file, o con la cartella.
+   * dà mai come copia. F8.118 (E-87): [copiesToReview] elenca questi pezzi anche dopo la chiusura o la scadenza.
    *
    * F8.108 (E-79) · Una copia data all'app con [release] non è più fra queste.
    */
@@ -156,6 +157,43 @@ object FluidShareInFiles {
 
   /** F8.108 (E-79) · [release] di una copia sola. */
   suspend fun release(folder: File, file: File): Boolean = release(folder, listOf(file))
+
+  /**
+   * F8.118 (E-87) · Pulizia immediata di una cartella d'arrivo [folder]. Togliere una sessione senza salvarla lascia
+   * i suoi pezzi da verificare in sede (con i nomi nascosti e l'identità nell'indice, quando nota). Usare questa funzione
+   * anche per le cartelle private passate a `copiesIn`, dopo le verifiche di proprietà dell'app e a copia ferma.
+   * Vero se la pulizia è riuscita o la cartella era già assente, falso se è occupata o se il disco non l'ha permessa.
+   * Fuori dal thread principale.
+   */
+  fun dropNow(folder: File): Boolean = fluidDropSession(folder)
+
+  /**
+   * F8.118 (E-87) · I pezzi da verificare di una sessione [folder], su `Dispatchers.IO`. Possono essere l'unica copia
+   * rimasta. Si trovano anche nelle sessioni chiuse o scadute e non fanno parte di [completeCopies]. L'app legge i
+   * file per verificarli e usa i loro byte nel conto dello spazio. I file possono sparire dopo la lettura della lista
+   * se un'altra operazione li sostituisce o li scarta. Per ritrovarli riaprendo l'app, leggere le sessioni sotto `copiesIn`.
+   */
+  suspend fun copiesToReview(folder: File): List<FluidShareInReviewCopy> = withContext(Dispatchers.IO) {
+    fluidSessionLock(folder).withLock { fluidReviewCopies(folder) }
+  }
+
+  /**
+   * F8.118 (E-87) · Scarta il singolo [file] di [copiesToReview] dopo la scelta della persona, o dopo che l'app ha
+   * salvato e verificato altrove gli stessi byte. Vero se il pezzo è stato tolto o era già assente, falso se appartiene a
+   * un'altra cartella, è una copia attiva o verificata, o la rimozione non è riuscita. Lascia intatti gli altri file.
+   * Su `Dispatchers.IO`, senza cancellazione durante lo scarto.
+   */
+  suspend fun discardCopyToReview(folder: File, file: File): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+    fluidSessionLock(folder).withLock {
+      try {
+        fluidDiscardReviewCopy(folder, file)
+      } catch (_: IOException) {
+        false
+      } catch (_: SecurityException) {
+        false
+      }
+    }
+  }
 }
 
 /** F8.88 (E-56) · Com'è andato «Riprova» per un file scartato con «non si legge». */
@@ -350,13 +388,13 @@ internal suspend fun fluidCopyIncoming(
   into: File,
   onProgress: (FluidShareInProgress) -> Unit,
   unsafe: (android.net.Uri) -> Boolean = { false },
-): List<FluidCopiedFile> {
+): List<FluidCopiedFile> = fluidWhileCopying(into) {
   into.mkdirs()
   // F8.100 (E-74) · Una pubblicazione interrotta da una morte si finisce, i pezzi a metà si tolgono.
   fluidOpenSessionSafely(io, into)
   val declaredTotal = files.take(policy.maxFiles).mapNotNull { it.sizeBytes }.takeIf { it.size == minOf(files.size, policy.maxFiles) }?.sum()
   var copied = 0L
-  return files.mapIndexed { index, file ->
+  files.mapIndexed { index, file ->
     coroutineContext.ensureActive()
     val attempt = fluidCopyOne(io, file, index, index, files.size, policy, into, copied, declaredTotal, onProgress, unsafe)
     copied += attempt.written
@@ -593,9 +631,9 @@ internal suspend fun fluidRetryIncoming(
   onProgress: (FluidShareInProgress) -> Unit,
   unsafe: (android.net.Uri) -> Boolean = { false },
   skip: (FluidIncomingFile) -> Boolean = { false },
-): FluidShareInRetry {
+): FluidShareInRetry = fluidWhileCopying(into) {
   val targets = copies.withIndex().filter { (_, c) -> c.problem == FluidShareInProblem.Unreadable && !skip(c.source) }
-  if (targets.isEmpty()) return FluidShareInRetry(copies, emptyList())
+  if (targets.isEmpty()) return@fluidWhileCopying FluidShareInRetry(copies, emptyList())
   into.mkdirs()
   // F8.100 (E-74) · Come la copia: la cartella si riprende, e la copia nuova nasce in un pezzo e non prende mai il nome
   // di un file che c'è già.
@@ -617,7 +655,7 @@ internal suspend fun fluidRetryIncoming(
     }
     retried += FluidShareInRetried(attempt.copy, outcome)
   }
-  return FluidShareInRetry(out, retried)
+  FluidShareInRetry(out, retried)
 }
 
 private class FluidTooLarge : RuntimeException()
@@ -715,3 +753,16 @@ internal fun fluidFitName(name: String, maxBytes: Int = FluidShareInNameMaxBytes
   val cut = fluidCutUtf8(stem, maxBytes - fluidUtf8Bytes(extension)).trimEnd('.', ' ')
   return if (cut.isEmpty()) fluidCutUtf8(name, maxBytes) else cut + extension
 }
+
+/**
+ * F8.118 (E-87) · Dati di un pezzo da verificare. [file] ha un nome interno nascosto: usarlo per leggere i byte,
+ * non come nome da mostrare o con cui salvare. [bytes] è lo spazio occupato dal contenuto. [expectedBytes] è il peso
+ * atteso, se noto, e [position] parte da zero nella condivisione originale, se l'indice conosce il pezzo.
+ */
+@Immutable
+class FluidShareInReviewCopy internal constructor(
+  val file: File,
+  val bytes: Long,
+  val expectedBytes: Long?,
+  val position: Int?,
+)

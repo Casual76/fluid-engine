@@ -590,8 +590,8 @@ suggerimenti, `FluidPageChrome`, le pagine dell'host) fornisce `LocalContentColo
 fa lo stesso (`FluidHostContentColorTest`). Un testo senza colore esplicito non esce mai nero sul nero.
 
 **Le parole dell'engine seguono la lingua, e quelle dell'app vincono (3.0.1, F8.53).** Le etichette che l'engine dice da sé
-(occhio del campo segreto, chiudi, indietro, «Torna all'inizio»…) vengono da `LocalFluidLabels`: di serie quelle della lingua
-del telefono, italiano se è italiano e inglese in tutti gli altri casi (la regola sotto, «La lingua di ripiego è l'inglese»).
+(occhio del campo segreto, chiudi, indietro, «Torna all'inizio»…) vengono da `LocalFluidLabels`, che legge di serie
+le [risorse Android dell'app](componenti/parole.md) (F8.119).
 Un'app con parole sue le fornisce in radice e vincono. Un componente nuovo non scrive stringhe fisse: aggiunge una voce in
 una lista di parole, con l'italiano, la traduzione in `english()` e l'`of(lingua)` della lista (le prove lo verificano).
 
@@ -745,8 +745,8 @@ italiano); dalla F8.53 lo sono anche le parole scritte in Kotlin, le liste `*Lab
   Kotlin non discordano mai dalle risorse dell'engine e dell'app, qualunque lista di lingue abbia il telefono. Conta la
   lingua scelta per l'app (`setApplicationLocales`, «Lingua dell'app»), contano le lingue che l'app tiene
   (`resourceConfigurations`), e dopo un cambio di lingua la ricreazione basta.
-- **Nei componenti** la lingua è `LocalFluidLanguage` (di serie dal `LocalContext`); `LocalFluidLabels` e le altre liste
-  locali hanno di serie `X.of(lingua)`, i parametri `labels`/`strings` dei componenti `X.of(fluidLanguage())`. Le date e i
+- **Nei componenti** `LocalFluidLabels` legge le [risorse del contesto](componenti/parole.md) (F8.119).
+  Le liste ancora in Kotlin usano `LocalFluidLanguage` (di serie dal `LocalContext`) e `X.of(lingua)`. Le date e i
   numeri nelle frasi dell'engine usano `fluidFormatLocale()`: la Locale del telefono se è della stessa lingua delle parole
   (it-CH, en-GB restano tali), altrimenti la lingua da sola (su un telefono francese «Nov 24», mai «24 nov.» in una pagina
   inglese).
@@ -756,8 +756,8 @@ italiano); dalla F8.53 lo sono anche le parole scritte in Kotlin, le liste `*Lab
   `FluidLanguage.of(context)`.
 - **L'app vince sempre.** Parole passate a un componente, date in radice (`LocalFluidLabels provides …`) o all'avvio
   (`FluidPdfStrings.current = …`) restano le sue. I costruttori non cambiano: `X()` è l'italiano, `X.english()` l'inglese,
-  `X.of(lingua)` quelle di una lingua. Un'app con una regola sua per la lingua dà `LocalFluidLanguage` una volta alla
-  radice, e parole e date dell'engine la seguono.
+  `X.of(lingua)` quelle di una lingua. `LocalFluidLanguage` guida le liste Kotlin e i formati. Per fissare anche tutte
+  le parole di `LocalFluidLabels` a una lingua puoi passare `FluidLabels.of(lingua)`.
 - **Una lista nuova** ha il suo `english()` completo (ogni campo, anche le lambda e le liste annidate), il suo `of(lingua)` e
   la voce in `F8p53WordsEnglishTest` (galleria); i suoi valori di serie seguono la lingua come sopra. Mai
   `if (locale.language == "it") italiano else inglese` dentro un componente: le parole vengono dalla lista.
@@ -765,11 +765,9 @@ italiano); dalla F8.53 lo sono anche le parole scritte in Kotlin, le liste `*Lab
   `fluid`/`ember`/`ocean`/`jade`; un id) non si traduce mai; si traduce solo l'etichetta che si legge e che TalkBack dice
   («Verde» / «Green», K-09.2: `fluidAccentPresets`, `fluidAccentPresetsOf(lingua)`). Una scelta fatta in una lingua si
   ritrova nell'altra.
-- **I plurali.** L'engine non ha `plurals` nelle risorse: le scelte singolare/plurale sono nelle lambda delle liste, scritte
-  per la lingua della frase (1 → singolare in tutte e due; lo 0 è plurale). Così non vale il difetto dei plurali di Android,
-  che sceglie la forma con le regole della prima lingua del telefono anche quando la frase è inglese («0 text» con il
-  telefono in francese). Un `plurals` nuovo nelle risorse dell'engine va letto con le risorse di un Context configurato sulla
-  lingua delle parole (`createConfigurationContext` con `FluidLanguage.locale`), mai con quelle del telefono.
+- **I plurali.** Le risorse `plurals` dell'app seguono le regole di Android. Se Android ripiega su un plurale di serie
+  di `FluidLabels`, vale la grammatica del testo trovato. Per esempio, un contesto francese con la voce inglese legge
+  «0 lines». Le liste in Kotlin e i campi distinti per singolare e plurale continuano a usare la loro regola.
 - **Le prove** che leggono parole italiane lo dicono: `@Config(qualifiers = "it")` (Robolectric è in en-US di serie), o le
   parole passate esplicitamente; una prova JVM pura fissa `Locale.setDefault`.
 

@@ -835,6 +835,29 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
 - Con `openFailed = true` (F8.46), toccare una riga «Non riuscito» chiama `onOpen(item)` e TalkBack offre «Apri».
   Il tasto «Riprova» continua a riprovare il lavoro. Il dettaglio e i suoi comandi, per esempio «Salta questo file»,
   sono dell’app.
+- Con `failureAction` (F8.121, E-84 di Pampa Archive), l'app può aggiungere un tasto sulla singola riga «Non riuscito».
+  Per una pulizia ferma perché manca l'accesso a una cartella, Archive può mostrare «Dai l’accesso» e aprire il proprio
+  percorso per scegliere la cartella e concedere il permesso. L'app decide in base al lavoro e alla causa che conosce,
+  e fornisce l'etichetta tradotta. Se restituisce `null`, la riga ha «Riprova» come prima. Quando lo spazio si stringe,
+  i due tasti vanno su righe diverse. TalkBack li offre con le stesse etichette. `openFailed` può restare attivo per il
+  tocco sulla riga.
+
+  ```kotlin
+  FluidTransfersPage(
+    items = items,
+    controls = ops.transfers.controls,
+    failureAction = { item ->
+      if (item.id in pulizieSenzaAccesso) {
+        FluidTransferFailureAction(testoDaiAccesso) { apriAccessoAllaCartella(item.id) }
+      } else {
+        null
+      }
+    },
+    openFailed = true,
+    onOpen = { item -> apriFoglioDelLavoro(item.id) },
+  )
+  ```
+
 - **Il modello è di foundation** (`FluidTransferItem`, `FluidTransferControls`): la pagina non conosce `engine-transfer`, e
   un'app con una coda sua la usa uguale.
 - **I numeri cambiano da soli**, quindi scorrono sfocati (`FluidNumericText`) e **al più una volta al secondo**, come in

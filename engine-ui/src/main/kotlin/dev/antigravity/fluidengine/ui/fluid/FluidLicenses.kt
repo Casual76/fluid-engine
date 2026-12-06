@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.EngineBuild
-import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.ui.theme.FluidListDivider
 import dev.antigravity.fluidengine.ui.theme.FluidListGroup
 import dev.antigravity.fluidengine.ui.theme.FluidListRow
@@ -121,39 +120,34 @@ val FluidEngineLicenses: List<FluidLicense> = listOf(
  * page with its own header, its own version row and its own order, and a second screen would be one
  * more place to navigate to and forget about.
  *
- * F8.53: the default [title] and [footnote] **follow the phone's language** — Italian on an Italian
- * phone (or app), English everywhere else — from `FluidLabels.licensesTitle` and
- * `FluidLabels.licensesFootnote` (`%1$s` is the engine version). The section is not composable, so
- * the defaults are resolved inside the items, from the words in scope ([LocalFluidLabels]): labels
- * given at the root, or a language chosen with [LocalFluidLanguage], apply here too. A text equal
- * to the default counts as the default; any other text the app passes wins, and `null` still means
- * no footnote.
+ * F8.119: omitted [title] and [footnote] use the words in scope ([LocalFluidLabels]) when each
+ * item is composed. A title or footnote passed explicitly takes precedence, and a `null` footnote
+ * omits its row. In `FluidLabels.licensesFootnote`, `%1$s` is the engine version.
  *
  * @param glass il gruppo di vetro, su una pagina con un canvas ambientale, come `FluidListGroup(glass)`
  *   (3.0.1): era l'unico gruppo opaco di una pagina «informazioni» tutta di vetro.
  */
 fun LazyListScope.fluidLicensesSection(
-  title: String = FluidLabels.of(FluidLanguage.current).licensesTitle,
-  footnote: String? = fluidLicensesFootnote(FluidLabels.of(FluidLanguage.current)),
+  title: String = LicenseTextFromResources,
+  footnote: String? = LicenseTextFromResources,
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
 ) {
-  // Le parole di serie sono quelle della lingua del processo; dentro gli item si rileggono da quelle in scope.
-  val defaults = FluidLabels.of(FluidLanguage.current)
-  val defaultTitle = title == defaults.licensesTitle
-  val defaultFootnote = footnote != null && footnote == fluidLicensesFootnote(defaults)
   item(key = "fluid-licences-header") {
-    FluidSectionHeader(title = if (defaultTitle) LocalFluidLabels.current.licensesTitle else title)
+    FluidSectionHeader(title = if (title === LicenseTextFromResources) LocalFluidLabels.current.licensesTitle else title)
   }
   item(key = "fluid-licences-body") {
     FluidLicenseGroup(licences = licences, glass = glass)
   }
   if (footnote != null) {
     item(key = "fluid-licences-footnote") {
-      FluidSectionFootnote(text = if (defaultFootnote) fluidLicensesFootnote(LocalFluidLabels.current) else footnote)
+      FluidSectionFootnote(text = if (footnote === LicenseTextFromResources) fluidLicensesFootnote(LocalFluidLabels.current) else footnote)
     }
   }
 }
+
+// Distingue un argomento omesso anche da un testo esplicito identico a quello di serie.
+private val LicenseTextFromResources = String(charArrayOf())
 
 /** F8.53 · La nota sotto le licenze nelle parole [labels], con la versione dell'engine. */
 private fun fluidLicensesFootnote(labels: FluidLabels): String =

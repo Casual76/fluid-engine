@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.content.res.Resources
 import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,7 +20,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.foundation.AccentMode
 import dev.antigravity.fluidengine.foundation.EngineAppearanceItem
@@ -28,6 +32,7 @@ import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
 import dev.antigravity.fluidengine.foundation.ThemeMode
+import dev.antigravity.fluidengine.ui.R
 import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.haptics.rememberFluidHaptics
 import dev.antigravity.fluidengine.ui.theme.AccentPreset
@@ -70,11 +75,10 @@ sealed interface FluidAccentChoice {
 /**
  * Le parole della sezione "Aspetto".
  *
- * **F8.53 · Di serie seguono la lingua del telefono**: italiano su un telefono (o un'app) in italiano, inglese in tutti
- * gli altri casi. `FluidAppearanceStrings()` resta l'italiano, [english] l'inglese, [of] quelle di una lingua. Un'app
- * con parole sue (un'altra lingua, una frase diversa) le passa tutte e vincono. La sezione e' una funzione di
- * `LazyListScope`, quindi non legge la composizione: di serie prende la lingua del processo ([FluidLanguage.current]);
- * un'app che sceglie la lingua da se' le passa con `FluidAppearanceStrings.of(lingua)`.
+ * La sezione legge le risorse Android quando mostra le righe (F8.117). Un'app può tradurre le risorse
+ * con i nomi «fluid_appearance_…» oppure passare un proprio insieme di parole, che ha la precedenza.
+ * Il costruttore resta in italiano, [english] in inglese e [of] sceglie fra le due lingue senza risorse.
+ * [fromResources] usa le parole della configurazione Android dell'app anche fuori dalla sezione.
  */
 @Immutable
 data class FluidAppearanceStrings(
@@ -120,9 +124,38 @@ data class FluidAppearanceStrings(
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidAppearanceStrings() }, { english() })
 
-    /** F8.53 · Le parole di una lingua: `FluidAppearanceStrings()` in italiano, [english] in inglese. Di serie i componenti usano quelle della lingua del telefono. */
+    /** F8.53 · Le parole senza risorse Android: `FluidAppearanceStrings()` in italiano, [english] altrimenti. */
     @JvmStatic
     fun of(language: FluidLanguage): FluidAppearanceStrings = ByLanguage.of(language)
+
+    /** F8.117 · Le parole nelle risorse Android dell'app, con l'inglese di ripiego per le traduzioni mancanti. */
+    @JvmStatic
+    fun fromResources(resources: Resources): FluidAppearanceStrings = FluidAppearanceStrings(
+      title = resources.getString(R.string.fluid_appearance_title),
+      themeSystem = resources.getString(R.string.fluid_appearance_theme_system),
+      themeSystemDetail = resources.getString(R.string.fluid_appearance_theme_system_detail),
+      themeLight = resources.getString(R.string.fluid_appearance_theme_light),
+      themeDark = resources.getString(R.string.fluid_appearance_theme_dark),
+      pureBlack = resources.getString(R.string.fluid_appearance_pure_black),
+      pureBlackDetail = resources.getString(R.string.fluid_appearance_pure_black_detail),
+      accent = resources.getString(R.string.fluid_appearance_accent),
+      accentDynamic = resources.getString(R.string.fluid_appearance_accent_dynamic),
+      glass = resources.getString(R.string.fluid_appearance_glass),
+      glassDetail = resources.getString(R.string.fluid_appearance_glass_detail),
+      haptics = resources.getString(R.string.fluid_appearance_haptics),
+      hapticsDetail = resources.getString(R.string.fluid_appearance_haptics_detail),
+      glassPreference = resources.getString(R.string.fluid_appearance_glass_preference),
+      glassPreferenceDetail = resources.getString(R.string.fluid_appearance_glass_preference_detail),
+      glassPreferenceTransparent = resources.getString(R.string.fluid_appearance_glass_preference_transparent),
+      glassPreferenceDefault = resources.getString(R.string.fluid_appearance_glass_preference_default),
+      glassPreferenceColored = resources.getString(R.string.fluid_appearance_glass_preference_colored),
+      glassMotionLight = resources.getString(R.string.fluid_appearance_glass_motion_light),
+      glassMotionLightDetail = resources.getString(R.string.fluid_appearance_glass_motion_light_detail),
+      fromShared = resources.getString(R.string.fluid_appearance_from_shared),
+      localChoice = resources.getString(R.string.fluid_appearance_local_choice),
+      followShared = resources.getString(R.string.fluid_appearance_follow_shared),
+      followSharedDetail = resources.getString(R.string.fluid_appearance_follow_shared_detail),
+    )
 
     /** F8.53 · Le stesse parole in inglese. */
     fun english(): FluidAppearanceStrings = FluidAppearanceStrings(
@@ -378,7 +411,7 @@ fun FluidAccentPicker(
   presets: List<AccentPreset> = fluidAccentPresetsOf(fluidLanguage()),
   dynamicColor: Color? = fluidDynamicAccentColor(GlassDefaults.isDarkSurface()),
   brandLabel: String = brand.label,
-  dynamicLabel: String = FluidAppearanceStrings.of(fluidLanguage()).accentDynamic,
+  dynamicLabel: String = stringResource(R.string.fluid_appearance_accent_dynamic),
 ) {
   // Lo dice il tema, non la luminanza del fondo: con il fondo trasparente (un'immagine dietro la
   // pagina) la luminanza e' zero, e ogni pallino sarebbe quello scuro.
@@ -432,7 +465,7 @@ fun FluidAccentPicker(
   presets: List<AccentPreset> = fluidAccentPresetsOf(fluidLanguage()),
   dynamicColor: Color? = fluidDynamicAccentColor(GlassDefaults.isDarkSurface()),
   brandLabel: String = brand.label,
-  dynamicLabel: String = FluidAppearanceStrings.of(fluidLanguage()).accentDynamic,
+  dynamicLabel: String = stringResource(R.string.fluid_appearance_accent_dynamic),
 ) {
   FluidAccentPicker(
     selected = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null, brand = brand),
@@ -447,6 +480,18 @@ fun FluidAccentPicker(
     brandLabel = brandLabel,
     dynamicLabel = dynamicLabel,
   )
+}
+
+// La lista si dichiara fuori dalla composizione. Il valore di serie distingue i parametri
+// omessi da quelli espliciti, compreso un titolo vuoto o null, fino a quando si compone ogni item.
+private val AppearanceStringsFromResources = FluidAppearanceStrings(title = String(charArrayOf()))
+
+@Composable
+private fun appearanceStrings(strings: FluidAppearanceStrings): FluidAppearanceStrings {
+  if (strings !== AppearanceStringsFromResources) return strings
+  val resources = LocalResources.current
+  val configuration = LocalConfiguration.current
+  return remember(resources, configuration) { FluidAppearanceStrings.fromResources(resources) }
 }
 
 /**
@@ -475,15 +520,15 @@ fun FluidAccentPicker(
  *
  * [onSettingsChange] riceve l'[EngineSettings] **intero e nuovo**, e non viene chiamato se la scelta
  * non cambia niente: l'app lo scrive nel suo store (`EngineSettingsStore.update { next }`) e il tema,
- * che gia' lo osserva, fa il resto. Le parole stanno in [strings] e di serie seguono la lingua del telefono
- * (F8.53, [FluidLanguage.current]: italiano se e' italiano, altrimenti inglese).
+ * che gia' lo osserva, fa il resto. Di serie le righe leggono le parole nelle risorse Android
+ * dell'app (F8.117). Un valore esplicito di [strings] ha la precedenza.
  *
  * @param glass le tre liste in vetro, se la schermata ha un canvas ambientale (come `FluidListGroup`).
  * @param dynamicAccent offrire il pallino dei colori di sistema (dove il telefono li ha).
  * @param footnote una nota sotto la sezione, per la spiegazione che un sottotitolo farebbe troppo lunga.
  * @param keyPrefix il prefisso delle chiavi degli item, se la pagina ha due sezioni di questo tipo.
- * @param title la testata della sezione; di serie `strings.title`. Null (3.0.1): niente testata, per una
- *   pagina che si chiama gia' «Aspetto», dove la testata ripeteva il titolo della pagina.
+ * @param title la testata della sezione. Di serie usa la stessa fonte delle altre parole: le risorse
+ *   dell'app o `strings.title` se [strings] è esplicito. `null` toglie la testata.
  * @param pureBlack la riga «Nero assoluto» sotto il tema (3.0.4); falso per un'app che non lo offre.
  * @param accent il gruppo dell'accento, con il suo selettore (3.0.4); falso per un'app con un colore solo.
  * @param haptics la riga dell'aptica (3.0.4); falso per un'app che l'ha gia' altrove. Se non resta nessuna riga
@@ -512,7 +557,7 @@ fun LazyListScope.fluidAppearanceSection(
   presets: List<AccentPreset> = fluidAccentPresets,
   glassEnabled: Boolean? = null,
   onGlassEnabledChange: ((Boolean) -> Unit)? = null,
-  strings: FluidAppearanceStrings = FluidAppearanceStrings.of(FluidLanguage.current),
+  strings: FluidAppearanceStrings = AppearanceStringsFromResources,
   glass: Boolean = false,
   dynamicAccent: Boolean = true,
   footnote: String? = null,
@@ -534,20 +579,26 @@ fun LazyListScope.fluidAppearanceSection(
 
   if (title != null) {
     item(key = "$keyPrefix-header") {
-      FluidSectionHeader(title = title)
+      val heading = if (title === AppearanceStringsFromResources.title) {
+        stringResource(R.string.fluid_appearance_title)
+      } else {
+        title
+      }
+      FluidSectionHeader(title = heading)
     }
   }
   item(key = "$keyPrefix-theme") {
+    val words = appearanceStrings(strings)
     val choice = FluidAppearance.themeChoice(settings)
     // F8.78: con lo Store, sotto la voce scelta chi l'ha decisa.
-    val themeOrigin = FluidAppearance.originLabel(EngineAppearanceItem.Theme, shared, strings)
+    val themeOrigin = FluidAppearance.originLabel(EngineAppearanceItem.Theme, shared, words)
     FluidListGroup(modifier = Modifier.selectableGroup(), glass = glass) {
       FluidAppearance.ThemeChoices.forEachIndexed { index, mode ->
         if (index > 0) FluidListDivider()
         FluidChoiceRow(
-          title = strings.themeLabel(mode),
+          title = words.themeLabel(mode),
           subtitle = FluidAppearance.withOrigin(
-            if (mode == ThemeMode.SYSTEM) strings.themeSystemDetail else "",
+            if (mode == ThemeMode.SYSTEM) words.themeSystemDetail else "",
             themeOrigin.takeIf { mode == choice },
           ),
           selected = mode == choice,
@@ -557,8 +608,8 @@ fun LazyListScope.fluidAppearanceSection(
       if (pureBlack) {
         FluidListDivider()
         FluidToggleRow(
-          title = strings.pureBlack,
-          subtitle = strings.pureBlackDetail,
+          title = words.pureBlack,
+          subtitle = words.pureBlackDetail,
           checked = FluidAppearance.isPureBlack(settings),
           onCheckedChange = { emit(FluidAppearance.withPureBlack(settings, it)) },
           // Nel tema chiaro il nero non ha dove andare: l'interruttore c'e', ma non risponde.
@@ -568,14 +619,15 @@ fun LazyListScope.fluidAppearanceSection(
     }
   }
   if (accent) item(key = "$keyPrefix-accent") {
+    val words = appearanceStrings(strings)
     val dynamicColor = if (dynamicAccent) fluidDynamicAccentColor(GlassDefaults.isDarkSurface()) else null
     val chosen = FluidAppearance.accentChoice(settings, presets, dynamicSupported = dynamicColor != null, brand = brand)
     FluidListGroup(glass = glass) {
       FluidListRow(
-        title = strings.accent,
+        title = words.accent,
         subtitle = FluidAppearance.withOrigin(
-          FluidAppearance.accentLabel(chosen, brand.label, strings.accentDynamic, presets),
-          FluidAppearance.originLabel(EngineAppearanceItem.Accent, shared, strings),
+          FluidAppearance.accentLabel(chosen, brand.label, words.accentDynamic, presets),
+          FluidAppearance.originLabel(EngineAppearanceItem.Accent, shared, words),
         ),
       )
       Box(modifier = Modifier.padding(start = AccentPickerInset, end = 16.dp, bottom = 8.dp)) {
@@ -585,7 +637,7 @@ fun LazyListScope.fluidAppearanceSection(
           brand = brand,
           presets = presets,
           dynamicColor = dynamicColor,
-          dynamicLabel = strings.accentDynamic,
+          dynamicLabel = words.accentDynamic,
         )
       }
     }
@@ -596,22 +648,23 @@ fun LazyListScope.fluidAppearanceSection(
   )
   val showMotionLight = glassMotionLight != null && onGlassMotionLightChange != null
   if (switchRows.isNotEmpty() || showMotionLight) item(key = "$keyPrefix-switches") {
+    val words = appearanceStrings(strings)
     FluidListGroup(glass = glass) {
       switchRows.forEachIndexed { index, row ->
         if (index > 0) FluidListDivider()
         when (row) {
           FluidAppearanceSwitch.Glass -> if (glassEnabled != null && onGlassEnabledChange != null) {
             FluidToggleRow(
-              title = strings.glass,
-              subtitle = strings.glassDetail,
+              title = words.glass,
+              subtitle = words.glassDetail,
               checked = glassEnabled,
               onCheckedChange = onGlassEnabledChange,
             )
           }
           FluidAppearanceSwitch.Haptics -> {
             FluidToggleRow(
-              title = strings.haptics,
-              subtitle = strings.hapticsDetail,
+              title = words.haptics,
+              subtitle = words.hapticsDetail,
               checked = settings.hapticsEnabled,
               onCheckedChange = { emit(settings.copy(hapticsEnabled = it)) },
             )
@@ -622,8 +675,8 @@ fun LazyListScope.fluidAppearanceSection(
       if (glassMotionLight != null && onGlassMotionLightChange != null) {
         if (switchRows.isNotEmpty()) FluidListDivider()
         FluidToggleRow(
-          title = strings.glassMotionLight,
-          subtitle = strings.glassMotionLightDetail,
+          title = words.glassMotionLight,
+          subtitle = words.glassMotionLightDetail,
           checked = glassMotionLight,
           onCheckedChange = onGlassMotionLightChange,
         )
@@ -633,16 +686,17 @@ fun LazyListScope.fluidAppearanceSection(
   // Il cursore del vetro: un gruppo suo sotto gli interruttori, perche' e' un valore e non un si' o un no (e il gruppo
   // degli interruttori ha un tipo pubblico per le sue righe, che un valore in piu' romperebbe nelle app).
   if (glassPreference != null && onGlassPreferenceChange != null) item(key = "$keyPrefix-glass-preference") {
+    val words = appearanceStrings(strings)
     FluidListGroup(glass = glass) {
       FluidSliderRow(
-        title = strings.glassPreference,
+        title = words.glassPreference,
         subtitle = FluidAppearance.withOrigin(
-          strings.glassPreferenceDetail,
-          FluidAppearance.originLabel(EngineAppearanceItem.Glass, shared, strings),
+          words.glassPreferenceDetail,
+          FluidAppearance.originLabel(EngineAppearanceItem.Glass, shared, words),
         ),
         value = FluidGlassPreference.effective(glassPreference),
         onValueChange = onGlassPreferenceChange,
-        valueLabel = FluidAppearance.glassPreferenceLabel(glassPreference, strings),
+        valueLabel = FluidAppearance.glassPreferenceLabel(glassPreference, words),
         valueRange = FluidGlassPreference.Transparent..FluidGlassPreference.Default,
         snapValues = listOf(FluidGlassPreference.Default),
       )
@@ -651,10 +705,11 @@ fun LazyListScope.fluidAppearanceSection(
   // F8.78: in fondo, perché comparire quando si tocca una voce non sposti le voci sopra sotto il dito.
   if (onFollowShared != null && FluidAppearance.showsFollowShared(shared, hasCallback = true)) {
     item(key = "$keyPrefix-follow-shared") {
+      val words = appearanceStrings(strings)
       FluidListGroup(glass = glass) {
         FluidListRow(
-          title = strings.followShared,
-          subtitle = strings.followSharedDetail,
+          title = words.followShared,
+          subtitle = words.followSharedDetail,
           onClick = onFollowShared,
           disclosure = false,
         )

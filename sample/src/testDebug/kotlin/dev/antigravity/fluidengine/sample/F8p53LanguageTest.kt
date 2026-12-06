@@ -48,7 +48,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -174,7 +173,7 @@ class F8p53LanguageTest {
     compose.setContent { Screen() }
     compose.waitForIdle()
     val labels = seen!!
-    assertEquals(FluidLabels(), labels)
+    assertVocabularyEquals(FluidLabels(), labels)
     compose.onNodeWithText("Conferma", useUnmergedTree = true).assertExists()
     compose.onNodeWithText("Annulla", useUnmergedTree = true).assertExists()
     compose.onNodeWithContentDescription("Mese precedente", useUnmergedTree = true).assertExists()
@@ -261,6 +260,6 @@ class F8p53LanguageTest {
     }
     compose.waitForIdle()
     assertEquals("Indietro", seen!!.back)
-    assertTrue(seen == FluidLabels())
+    assertVocabularyEquals(FluidLabels(), seen!!)
   }
 }

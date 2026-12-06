@@ -565,7 +565,8 @@ private fun SearchTextField(
     cursorBrush = SolidColor(scheme.primary),
     keyboardOptions = keyboardOptions,
     keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-    modifier = modifier.focusRequester(focus),
+    // F8.120 · Con il fuoco, l'avviso in basso non lo copre (fluidNotificationFocusedField).
+    modifier = modifier.focusRequester(focus).fluidNotificationFocusedField(),
     decorationBox = { inner ->
       Box(contentAlignment = Alignment.CenterStart) {
         if (query.isEmpty() && placeholder.isNotEmpty()) {

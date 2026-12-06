@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fluid_appearance_title">Aspetto</string>
+  <string name="fluid_appearance_theme_system">Sistema</string>
+  <string name="fluid_appearance_theme_system_detail">Segue le impostazioni del telefono.</string>
+  <string name="fluid_appearance_theme_light">Chiaro</string>
+  <string name="fluid_appearance_theme_dark">Scuro</string>
+  <string name="fluid_appearance_pure_black">Nero assoluto</string>
+  <string name="fluid_appearance_pure_black_detail">Sfondi neri nel tema scuro, per gli schermi OLED.</string>
+  <string name="fluid_appearance_accent">Accento</string>
+  <string name="fluid_appearance_accent_dynamic">Colori di sistema</string>
+  <string name="fluid_appearance_glass">Vetro</string>
+  <string name="fluid_appearance_glass_detail">Superfici di vetro dove la schermata le prevede.</string>
+  <string name="fluid_appearance_haptics">Aptica</string>
+  <string name="fluid_appearance_haptics_detail">Le vibrazioni che accompagnano i tocchi.</string>
+  <string name="fluid_appearance_glass_preference">Aspetto del vetro</string>
+  <string name="fluid_appearance_glass_preference_detail">Da trasparente, che lascia vedere ciò che c\'è dietro, al vetro di serie, più sfocato.</string>
+  <string name="fluid_appearance_glass_preference_transparent">Trasparente</string>
+  <string name="fluid_appearance_glass_preference_default">Di serie</string>
+  <string name="fluid_appearance_glass_preference_colored">Colorato</string>
+  <string name="fluid_appearance_glass_motion_light">Luce in movimento</string>
+  <string name="fluid_appearance_glass_motion_light_detail">I riflessi del vetro seguono l\'inclinazione del dispositivo.</string>
+  <string name="fluid_appearance_from_shared">Da Pampa Store</string>
+  <string name="fluid_appearance_local_choice">Solo in quest\'app</string>
+  <string name="fluid_appearance_follow_shared">Torna a seguire Pampa Store</string>
+  <string name="fluid_appearance_follow_shared_detail">Le scelte fatte in quest\'app tornano quelle di Pampa Store.</string>
+</resources>

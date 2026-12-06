@@ -35,6 +35,7 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | «Riprova» per i file che non si leggevano (F8.88, E-56) | `FluidShareInSheet(…, showRetry = true)`, o `state.retry(context)` dall'app, o `FluidShareIn.retry(context, copie, policy, cartella)` |
 | non perdere mai una copia completa, anche dopo una morte del processo (F8.100, E-74; F8.108, E-80: anche quella verificata e non ancora pubblicata) | niente: è di serie. Le copie complete di una cartella d'arrivo: `FluidShareInFiles.completeCopies(cartella)` |
 | dire all'engine che delle copie passano all'app, prima di spostarle (F8.108, E-79) | `FluidShareInFiles.release(cartella, copie)` (sospesa): l'engine non le riprende più come sue |
+| trovare le copie da verificare dopo una chiusura o una scadenza (F8.118, E-87) | `FluidShareInFiles.copiesToReview(cartella)`. `dropNow(cartella)` pulisce l'arrivo e `discardCopyToReview(cartella, file)` scarta il singolo pezzo scelto |
 
 ## Le forme di Android
 
@@ -156,11 +157,11 @@ Il permesso di lettura vale finché l'attività che ha ricevuto vive: per questo
 torna **nella stessa cartella**, con gli stessi nomi, e non restano copie orfane (R2). F8.100 (E-74): quello che lì è già
 completo si riprende com'è, non si ricopia.
 
-**La pulizia.** Nella cache, una sessione che **non è stata salvata** si toglie quando l'attività si chiude davvero
+**La pulizia.** Nella cache, una sessione che **non è stata salvata** si pulisce quando l'attività si chiude davvero
 (F8.88, E-59): `rememberFluidShareInState` la toglie quando Android chiude la sessione dell'arrivo (il `ViewModel`
 dell'attività, cancellato solo con `isFinishing`, mai per una rotazione o un cambio di tema), fuori dal thread principale
-e dopo che la copia cancellata si è fermata. Prima restava fino a 24 ore. Una sessione salvata resta: le copie le ha
-prese l'app. Per il resto `FluidShareInFiles.clean(context)` (fuori dal thread principale, di serie quelli più vecchi di
+e dopo che la copia cancellata si è fermata. I pezzi da verificare restano nella sessione (E-87). Una sessione salvata
+resta a disposizione dell'app. Per il resto `FluidShareInFiles.clean(context)` (fuori dal thread principale, di serie quelli più vecchi di
 un giorno) va chiamata dall'app, per esempio all'avvio con `FluidShareFiles.clean`: senza, le copie restano nella cache
 finché Android non la svuota. Senza un `ViewModelStoreOwner` (una prova) e con `receive` chiamata a mano non si toglie
 niente da sé.
@@ -217,7 +218,7 @@ e al riavvio è di uno di tre tipi:
 |---|---|---|
 | **verificato** | la voce «verificata», e il pezzo ha ancora il peso e l'impronta scritti lì (si rilegge il pezzo) | prende il nome (o, se la rinomina era fatta, la voce diventa completa) e **si riprende senza riaprire l'altra app** |
 | **a metà** | più corto del peso atteso (voce «si scrive») o di quello verificato | si toglie, con la sua voce: non è mai stato una copia |
-| **dall'esito incerto** | scritto, ma la verifica non è nell'indice (la morte fra la fine della scrittura e la voce «verificata», o un peso atteso che non si sapeva); un pezzo verificato che non combacia più; un pezzo che l'indice non nomina (di una versione di prima, che lo registrava solo dopo la verifica) | **resta**, nascosto: può essere l'unica copia del file. Non diventa mai una copia (il foglio dice «non arrivato» se l'altra app non lo dà più). Quando arriva una copia verificata dello stesso file, il pezzo incerto che l'indice nomina se ne va; quello che l'indice non nomina se ne va con la cartella |
+| **dall'esito incerto** | scritto, ma la verifica non è nell'indice (la morte fra la fine della scrittura e la voce «verificata», o un peso atteso che non si sapeva); un pezzo verificato che non combacia più; un pezzo che l'indice non nomina (di una versione di prima, che lo registrava solo dopo la verifica) | **resta** nascosto come «da verificare». Può essere l'unica copia del file. Il foglio continua a dire «non arrivato» se l'altra app non lo dà più. |
 
 Una voce «si scrive» senza il suo pezzo (la morte prima che nascesse) si toglie. La finestra dell'esito incerto è
 piccola: dalla chiusura del pezzo alla voce «verificata» ci sono i controlli e una scrittura dell'indice (qualche
@@ -228,6 +229,31 @@ d'arrivo nell'ordine della lista arrivata, secondo l'indice: quelle che ci sono 
 verificate. Non scrive niente; fuori dal thread principale. Nella cartella **i file che cominciano col punto sono
 dell'engine** (l'indice, i pezzi in corso o dall'esito incerto): un file visibile scritto dall'engine è sempre una copia
 completa. Un pezzo incerto non è mai fra le copie complete.
+
+### Le copie da verificare (F8.118, E-87)
+
+La chiusura del foglio, `FluidShareInFiles.dropNow(cartella)` e la scadenza di `clean` lasciano i pezzi incerti nella
+sessione, con il nome nascosto e, quando disponibile, la loro voce nell'indice. I normali file dell'arrivo e i pezzi
+sicuramente a metà seguono la pulizia di sempre. Un pezzo identificato si toglie quando l'engine pubblica una copia
+verificata nella stessa sessione, per lo stesso Uri allo stesso posto nella lista. Se manca l'identità, serve una scelta
+della persona, anche dopo aver salvato e verificato quei byte altrove.
+
+1. **Alla chiusura.** Pampa Archive conserva i suoi controlli sulle schede e sulle cartelle. In `ShareInSaves.dropNow`
+   usa `FluidShareInFiles.dropNow(cartella)` per la cartella validata, al posto della cancellazione ricorsiva. `clean`
+   conserva i pezzi anche nella pulizia dei 30 giorni. Se `dropNow` risponde `false`, la sessione è occupata o la
+   pulizia ha incontrato un errore. Si può riprovare al prossimo giro.
+2. **Alla riapertura di Archive.** Scorre le cartelle d'arrivo sotto le sue radici di copie, comprese quelle con soli
+   file nascosti. Per ogni sessione legge `FluidShareInFiles.copiesToReview(cartella)`. Ogni pezzo espone `file`,
+   `bytes`, `expectedBytes` e `position` (da zero, oppure null se ignota). L'app somma `bytes` allo spazio occupato dagli arrivi
+   senza sommarlo di nuovo se conta già tutti i file della cartella. Per la riga mostra il nome sicuro dalla scheda,
+   se lo conosce, o «Copia da verificare». Il nome interno del pezzo resta nascosto.
+3. **Alla scelta.** «Controlla e salva» verifica il contenuto col controllo dell'app. Il peso atteso, se presente,
+   aiuta il controllo. L'app salva con un nome ripulito e chiama `discardCopyToReview(cartella, file)` solo dopo aver
+   verificato il salvataggio. «Scarta» richiama la stessa funzione dopo la scelta esplicita. Un esito `false` richiede
+   di rileggere la lista. «Salva quelli arrivati» continua a usare le sole copie complete.
+
+Per conservare i pezzi anche quando Android libera spazio, l'app usa `copiesIn` nei suoi file privati. La cache di
+sistema resta soggetta alla pulizia di Android.
 
 ### La copia passata all'app (F8.108, E-79)
 
@@ -254,8 +280,8 @@ FluidShareInFiles.release(cartella, copie)   // sospesa, su Dispatchers.IO; anch
 - **L'esito.** Vero quando l'engine non tiene più nessuna di quelle copie come sua; falso se l'indice non si è potuto
   scrivere (un errore del disco): l'app può riprovare, o andare avanti come prima della F8.108. Una voce «verificata» il
   cui pezzo non ha ancora preso il nome non si tocca (l'app non può avere quel file).
-- **Nella cache** (senza `copiesIn`) una sessione chiusa senza salvare si toglie con tutto quello che c'è (E-59): l'app
-  che rilascia una copia la sposta.
+- **Nella cache** (senza `copiesIn`) la chiusura senza salvare pulisce la sessione e conserva i pezzi da verificare
+  (E-87). L'app che rilascia una copia la sposta.
 
 **Cosa resta all'app.**
 - **Il nome finale e lo spostamento** (E-71). Quando l'app sposta o rinomina una copia, per l'engine quella copia non c'è
@@ -265,8 +291,7 @@ FluidShareInFiles.release(cartella, copie)   // sospesa, su Dispatchers.IO; anch
   prima, tutte insieme (`FluidShareInFiles.release`).
 - **La scelta della persona.** Dopo una morte durante «Salvo…», lo stato rifatto è di nuovo «pronto», con le copie riprese:
   che «Salva» era stato toccato lo sa solo il diario dell'app.
-- **La pulizia della cartella dell'app** (`copiesIn`), come prima: l'indice e i pezzi (anche quelli dall'esito incerto)
-  stanno dentro la cartella dell'arrivo e se ne vanno con lei.
+- **La pulizia della cartella dell'app** (`copiesIn`) conserva i pezzi da verificare se usa `dropNow` o `clean`.
 - **Le sessioni di prima** (senza indice): i file non si riprendono e non si riscrivono; quelli che mancano arrivano con
   «nome (2)» accanto.
 
@@ -278,9 +303,9 @@ della copia (la cartella la crea la copia): l'app lo può scrivere nel suo diari
 Quando l'attività si chiude **davvero** (Android cancella la sessione dell'arrivo solo con `isFinishing`, mai per una
 rotazione o un cambio di tema) l'engine ferma la copia, «Riprova» o un salvataggio a metà, **aspetta che siano fermi**
 (la copia cancellata toglie il suo pezzo a metà) e poi, fuori dal thread principale, chiama
-`rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`. Vale anche con `copiesIn`: lì l'engine non
-tocca la cartella, e l'app la può togliere (o tenere) sapendo che nessun pezzo si scrive più. Nella cache una sessione non
-salvata è già tolta quando arriva (E-59). La funzione lavora col `Context` dell'applicazione (l'attività non c'è più);
+`rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`. Vale anche con `copiesIn`: lì l'app decide
+se chiamare `FluidShareInFiles.dropNow` a copia ferma. Nella cache una sessione non salvata è già pulita quando arriva,
+e restano i pezzi da verificare (E-87). La funzione lavora col `Context` dell'applicazione (l'attività non c'è più);
 senza un `ViewModelStoreOwner` (una prova) non arriva.
 
 ### La cartella delle copie (F8.88, E-55)
@@ -498,8 +523,8 @@ L'ordine contrario (prima il rilascio, poi la scheda) lascerebbe, a una morte ne
 non più dell'engine, non ancora nominate da una scheda.
 
 **Cosa cambia per Archive con E-79 ed E-80** (la scelta e la revisione restano di Archive):
-- **E-80** non chiede niente: il pezzo verificato si riprende da solo, quello incerto resta nascosto nella cartella
-  dell'arrivo e se ne va con la pulizia dei 30 giorni. `dropNow`, che non tocca i nomi col punto, va già bene.
+- **E-80 ed E-87**: il pezzo verificato si riprende da solo. Per quello incerto, Archive usa `FluidShareInFiles.dropNow`
+  alla chiusura e mostra le azioni «Controlla e salva» e «Scarta» come descritto in «Le copie da verificare».
 - **E-79** toglie il caso «scritto e accettato» dell'adozione della R28: una copia non ancora spostata che il foglio
   vivo **riprendeva** (la stessa copia per l'arrivo interrotto e per il foglio) non c'è più, se la copia è rilasciata
   prima. Una copia nuova del foglio vivo ha un nome suo («nome (2)») finché il file di Archive è nella cartella; dopo lo

@@ -1,5 +1,7 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import android.content.res.Configuration
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
@@ -18,16 +20,15 @@ import java.util.Locale
  * l'occhio di un campo segreto, il tasto indietro della barra, il titolo di un menu di azioni, le azioni di
  * TalkBack di una notifica e dell'indice di sezione.
  *
- * **F8.53 · Di serie seguono la lingua del telefono** ([LocalFluidLanguage]): italiano su un telefono (o un'app) in
- * italiano, inglese in tutti gli altri casi. Un'app che non passa niente non scrive niente; conta anche la lingua scelta
- * per l'app (`setApplicationLocales`). Il costruttore `FluidLabels()` resta l'italiano e [english] l'inglese;
- * [of] dà quelle di una lingua.
+ * **F8.119 · Di serie seguono le risorse Android dell'app** ([LocalFluidLabels]), con l'inglese di ripiego.
+ * Il costruttore `FluidLabels()` resta l'italiano e [english] l'inglese; [of] sceglie fra questi due.
+ * [fromResources] legge le parole anche fuori da una composizione.
  *
  * Un'app che vuole parole sue (un'altra lingua, una frase diversa) le passa una volta alla radice e **vincono**, per
  * tutto l'albero, menu e pop-up compresi (gli host le leggono dove sono composti):
  *
  * ```kotlin
- * CompositionLocalProvider(LocalFluidLabels provides FluidLabels.of(lingua).copy(
+ * CompositionLocalProvider(LocalFluidLabels provides LocalFluidLabels.current.copy(
  *   back = stringResource(R.string.back),
  *   …
  * )) { App() }
@@ -387,15 +388,13 @@ data class FluidLabels(
     private val Words = FluidLanguageWords({ FluidLabels() }, { english() })
 
     /**
-     * F8.53 · Le parole di una lingua: `FluidLabels()` per l'italiano, [english] per l'inglese. Sono quelle che i
-     * componenti usano quando l'app non dà le sue; un'app in un'altra lingua parte da qui con `copy(...)`.
+     * F8.53 · Le parole senza risorse Android: `FluidLabels()` per l'italiano, [english] per l'inglese.
      */
     @JvmStatic
     fun of(language: FluidLanguage): FluidLabels = Words.of(language)
 
     /**
-     * Le stesse parole in inglese (3.0.4). Dalla F8.53 non serve più passarle alla radice: su un telefono che non è in
-     * italiano sono già queste. Restano valide per chi le passa.
+     * Le stesse parole in inglese (3.0.4).
      */
     fun english(): FluidLabels = FluidLabels(
       close = "Close",
@@ -569,13 +568,16 @@ data class FluidLabels(
       closeSidebar = "Close sidebar",
       // --- fine F8.81 ---
     )
+
+    /** F8.119 · Le risorse Android dell'app, con l'inglese di ripiego per le traduzioni mancanti. */
+    fun fromResources(resources: Resources): FluidLabels = resources.readFluidLabels()
   }
 }
 
 /**
  * Le frasi della sincronizzazione che prima erano scritte dentro `FluidSyncIndicator`, `FluidSyncNotice`,
  * `FluidSyncAction` e `lastSyncLabel` (3.0.4). Come il resto di [FluidLabels], che le porta in `FluidLabels.sync`, di
- * serie seguono la lingua del telefono (F8.53): `FluidSyncStrings()` è l'italiano, [english] l'inglese. Le due frasi che
+ * serie seguono le risorse dell'app (F8.119): `FluidSyncStrings()` è l'italiano, [english] l'inglese. Le due frasi che
  * nominano «la scuola» sono quelle del dominio di ClasseViva: un'app con un'altra fonte le riscrive.
  */
 @Immutable
@@ -664,6 +666,9 @@ data class FluidSyncStrings(
       offlinePending = "Offline · %1\$d changes waiting",
       offlinePendingOne = "Offline · 1 change waiting",
     )
+
+    /** F8.119 · Le frasi di sincronizzazione nelle risorse Android dell'app. */
+    fun fromResources(resources: Resources): FluidSyncStrings = resources.readFluidSyncStrings()
   }
 }
 
@@ -672,8 +677,8 @@ data class FluidSyncStrings(
  * ([FluidLanguage.of]): italiano su un telefono (o un'app) in italiano, inglese in tutti gli altri casi; segue la lingua
  * scelta per l'app e la ricreazione dopo un cambio di lingua.
  *
- * Tutte le parole di serie la seguono: [LocalFluidLabels], le altre liste dei componenti (`labels`, `strings`) e la Locale
- * delle date ([fluidFormatLocale]). Un'app con una regola sua (una lingua scelta dentro l'app) la dà una volta alla radice:
+ * La seguono le liste dei componenti scritte in Kotlin (`labels`, `strings`) e la Locale delle date ([fluidFormatLocale]).
+ * Un'app con una regola sua (una lingua scelta dentro l'app) la dà una volta alla radice:
  * `CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { App() }`.
  */
 val LocalFluidLanguage: ProvidableCompositionLocal<FluidLanguage> = compositionLocalWithComputedDefaultOf {
@@ -700,11 +705,31 @@ fun fluidFormatLocale(): Locale {
 }
 
 /**
- * Le parole dell'engine in scope. Di serie (F8.53) quelle della lingua di [LocalFluidLanguage]: `FluidLabels()` in
- * italiano, `FluidLabels.english()` in tutte le altre lingue. Quelle date dall'app vincono. Vedi [FluidLabels].
+ * Le parole dell'engine in scope. Di serie (F8.119) vengono dalle risorse Android del [LocalContext].
+ * Quelle date dall'app vincono. Vedi [FluidLabels].
  */
 val LocalFluidLabels: ProvidableCompositionLocal<FluidLabels> = compositionLocalWithComputedDefaultOf {
-  FluidLabels.of(LocalFluidLanguage.currentValue)
+  LocalConfiguration.currentValue
+  val context = LocalContext.currentValue
+  val language = LocalFluidLanguage.currentValue
+  if (language != FluidLanguage.of(context)) FluidLabels.of(language)
+  else FluidLabelsCache.get(context.resources)
+}
+
+// Il valore calcolato del CompositionLocal può essere letto da molti componenti nello stesso albero.
+private object FluidLabelsCache {
+  private data class Entry(val resources: Resources, val configuration: Configuration, val labels: FluidLabels)
+
+  @Volatile private var entry: Entry? = null
+
+  fun get(resources: Resources): FluidLabels {
+    val configuration = resources.configuration
+    entry?.let { if (it.resources === resources && it.configuration == configuration) return it.labels }
+    val snapshot = Configuration(configuration)
+    val labels = FluidLabels.fromResources(resources)
+    entry = Entry(resources, snapshot, labels)
+    return labels
+  }
 }
 
 // --- pm-f1/gf2 ---
@@ -741,6 +766,9 @@ data class FluidDateTimeLabels(
       overlap = "This time occurs twice. Choose the UTC offset.",
       invalid = "Choose a future time within the allowed limits.",
     )
+
+    /** F8.119 · Le parole del foglio data e ora nelle risorse Android dell'app. */
+    fun fromResources(resources: Resources): FluidDateTimeLabels = resources.readFluidDateTimeLabels()
   }
 }
 // --- fine pm-f1/gf2 ---

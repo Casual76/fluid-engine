@@ -21,13 +21,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -231,18 +231,14 @@ data class FluidFilterLabels(
   }
 }
 
-/** Il valore di [LocalFluidFilterLabels] quando l'app non lo dà: allora valgono le parole di [FluidLabels.filters]. */
-private val UnsetFilterLabels = FluidFilterLabels()
-
-/** Le parole della fila e dei suggerimenti per tutto l'albero. */
-val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels> = staticCompositionLocalOf { UnsetFilterLabels }
+/** Le parole della fila e dei suggerimenti. Di serie segue [LocalFluidLabels]. */
+val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels> = compositionLocalWithComputedDefaultOf {
+  LocalFluidLabels.currentValue.filters
+}
 
 /** Le parole in uso: quelle di [LocalFluidFilterLabels] se l'app le dà, altrimenti quelle di [FluidLabels] (F8.52). */
 @Composable
-internal fun fluidFilterLabels(): FluidFilterLabels {
-  val own = LocalFluidFilterLabels.current
-  return if (own !== UnsetFilterLabels) own else LocalFluidLabels.current.filters
-}
+internal fun fluidFilterLabels(): FluidFilterLabels = LocalFluidFilterLabels.current
 
 /** Le misure della fila. */
 object FluidFilterChipsDefaults {

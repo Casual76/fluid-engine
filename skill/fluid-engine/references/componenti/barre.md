@@ -62,7 +62,7 @@ proprio margine.
 | **una vibrazione per momento** | un `Tap` al tocco di una scheda o del tondo; un `Tick` per scheda attraversata trascinando la bolla, niente al rilascio; `Open` quando un campo richiudibile si apre |
 | **movimento ridotto** | tutte le barre leggono `LocalFluidMotionPolicy`: la piega, la bolla, la conversione in barra laterale e il campo vanno alla posa d'arrivo in un fotogramma; la capsula entra ed esce in sola dissolvenza (160/120 ms) |
 | **sopra la tastiera** | `Modifier.fluidCapsuleInsets(placement, avoidKeyboard)` per un vetro posato a mano; la ricerca dichiarata segue da sé l'inset animato dell'IME |
-| **l'avviso in basso** (F8.106) | la tab bar (col mini player o la banda), la barra in basso, la barra sopra la tastiera, la ricerca in basso e la capsula dicono da sé all'host degli avvisi dove stanno: un avviso con «Annulla» si posa 8 dp sopra di loro. Un pezzo in basso dell'app (un tasto flottante) lo dice con `Modifier.fluidNotificationAvoidance()` → [notifiche.md](notifiche.md) |
+| **l'avviso in basso** (F8.106) | la tab bar (col mini player o la banda), la barra in basso, la barra sopra la tastiera, la ricerca in basso e la capsula dicono da sé all'host degli avvisi dove stanno: un avviso con «Annulla» si posa 8 dp sopra di loro. Un pezzo in basso dell'app (un tasto flottante) lo dice con `Modifier.fluidNotificationAvoidance()`. F8.120: con la tastiera aperta conta anche la barra agganciata sopra di lei in orizzontale, il campo con il fuoco non si copre (`fluidNotificationFocusedField`) e con poco posto l'avviso è compatto su una riga → [notifiche.md](notifiche.md) |
 
 ## Le misure della barra superiore
 

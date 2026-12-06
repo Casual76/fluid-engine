@@ -11,12 +11,12 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 |---|---|---|
 | [Schermata e scheletro](schermata.md) | 17 | 185 |
 | [Barre di navigazione e di azione](barre.md) | 24 | 342 |
-| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 572 |
+| [Contenuto: righe, card, liste, identità, testo, file](contenuto.md) | 63 | 574 |
 | [Contenuto web chiuso (FluidWebContent)](contenuto-web.md) | 1 | 23 |
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
 | [Controlli](controlli.md) | 29 | 372 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 188 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 189 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 231 |
 | [Vetro](vetro.md) | 35 | 286 |
@@ -44,7 +44,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
-| [engine-share-in](share-in.md) | 3 | 74 |
+| [engine-share-in](share-in.md) | 3 | 78 |
 | [engine-media](media.md) | 13 | 181 |
 | [engine-ink](ink.md) | 12 | 180 |
 | [engine-editor](editor.md) | 14 | 146 |

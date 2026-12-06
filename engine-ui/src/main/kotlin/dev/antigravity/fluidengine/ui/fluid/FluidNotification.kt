@@ -356,6 +356,9 @@ class FluidNotificationHostState internal constructor() {
   // fra due letture, e il minimo concesso dopo il rilascio andrebbe perso con lui.
   @Volatile private var isTouched = false
   @Volatile private var isExpanded = false
+  // F8.120 · La card in basso aspetta il suo posto (la tastiera non le lascia spazio nemmeno compatta): non si vede, e il
+  // suo tempo non scorre. Quando torna, riparte come dopo un rilascio, mai da meno del minimo.
+  @Volatile private var isWaiting = false
   @Volatile private var releases = 0
   private var retryFirst: FluidNotificationRequest? = null
   private var currentRequest: FluidNotificationRequest? = null
@@ -499,6 +502,18 @@ class FluidNotificationHostState internal constructor() {
     holdChanges.trySend(Unit)
   }
 
+  /**
+   * F8.120 · La card in basso aspetta un posto ([FluidNotificationForm.Waiting]): lo dice il layout dell'host, a ogni
+   * cambio. Finché aspetta il tempo di lettura non scorre; quando ha di nuovo un posto riparte da quello che restava, non da
+   * meno di [NotificationResumeFloorMillis]. Una card che non è più quella in scena non ascolta.
+   */
+  internal fun setWaiting(id: String, waiting: Boolean) {
+    if (currentRequest?.notification?.id != id || isWaiting == waiting) return
+    isWaiting = waiting
+    if (!waiting) releases++
+    holdChanges.trySend(Unit)
+  }
+
   internal suspend fun runQueue(
     recommendedTimeout: (FluidNotification) -> Long,
     monotonicTimeMillis: () -> Long = { System.nanoTime() / 1_000_000L },
@@ -527,9 +542,10 @@ class FluidNotificationHostState internal constructor() {
     val notification = request.notification
     try {
       currentRequest = request
-      // Il dito e l'apertura sono della card che c'era: la nuova parte da ferma.
+      // Il dito e l'apertura sono della card che c'era: la nuova parte da ferma. L'attesa di un posto la dice il layout.
       isTouched = false
       isExpanded = false
+      isWaiting = false
       // Payload and visibility change atomically, so the previous FIFO item cannot re-enter for
       // a frame while a LaunchedEffect catches up with the new notification.
       presentation = FluidNotificationPresentation(
@@ -570,6 +586,7 @@ class FluidNotificationHostState internal constructor() {
       if (currentRequest === request) currentRequest = null
       isTouched = false
       isExpanded = false
+      isWaiting = false
       if (!request.replaced.isCompleted && presentation.notification?.id == notification.id) {
         presentation = FluidNotificationPresentation(notification = notification, visible = false, atBottom = presentation.atBottom)
       }
@@ -598,14 +615,14 @@ class FluidNotificationHostState internal constructor() {
     while (true) {
       // Il tempo finito vale anche se la finestra ha perso il fuoco proprio ora: non si aspetta di
       // riaverlo per dirlo. Una card tenuta o aperta, invece, non e' mai "finita".
-      if (remainingMillis <= 0L && !isTouched && !isExpanded) return FluidNotificationResult.TimedOut
+      if (remainingMillis <= 0L && !isTouched && !isExpanded && !isWaiting) return FluidNotificationResult.TimedOut
       while (!isHostActive) {
         hostActivityChanges.receive()
       }
 
       // Il conto scorre solo a card libera e chiusa. Con un dito sopra, o aperta, si aspetta e
       // basta: un evento (rilascio, chiusura, cambio di finestra) e' l'unica cosa che sveglia.
-      val counting = !isTouched && !isExpanded
+      val counting = !isTouched && !isExpanded && !isWaiting
 
       val activeStartedAt = monotonicTimeMillis()
       val event = awaitTimerEvent(if (counting) remainingMillis else null)
@@ -776,9 +793,14 @@ fun FluidNotificationHost(
     // F8.106 (D-90): la card con un'azione in linea sta in basso, vicino al pollice, sopra quello che c'è già
     // ([fluidNotificationBottomArea]); entra ed esce dal basso. Quella senza azione resta in alto, al pixel di prima.
     val atBottom = presentation.atBottom
+    // F8.120 · La forma della card in basso (piena o compatta su una riga), decisa dal posto che resta sopra la tastiera.
+    val bottomForm = remember(state) { FluidNotificationBottomForm() }
+    // Il layout chiede la forma con un flusso (la misura non scrive stati); qui diventa lo stato che la card compone.
+    LaunchedEffect(bottomForm) { bottomForm.wanted.collect { bottomForm.compact = it } }
+    val compactWanted = atBottom && bottomForm.compact
     Box(
       modifier = if (atBottom) {
-        modifier.fluidNotificationBottomArea(state)
+        modifier.fluidNotificationBottomArea(state, bottomForm)
       } else {
         modifier
           .fillMaxWidth()
@@ -831,6 +853,8 @@ fun FluidNotificationHost(
             notification = notification,
             shapeScale = { shapeScale.value },
             atBottom = atBottom,
+            bottomForm = if (atBottom) bottomForm else null,
+            compactWanted = compactWanted,
             onDismiss = { if (state.currentNotification?.id == notification.id) state.dismissCurrent() },
             onAction = { state.performAction(notification.id, it) },
             backdrop = backdrop,
@@ -1383,6 +1407,13 @@ internal fun FluidNotificationCard(
   interactive: Boolean = true,
   /** F8.106 · La card sta in basso: il dito la apre tirandola su e la butta spingendola giu', e cresce verso l'alto. */
   atBottom: Boolean = false,
+  /**
+   * F8.120 · La forma decisa dall'host per la card in basso: compatta su una riga (testo, azioni in linea, ×) quando sopra
+   * la tastiera c'è poco posto. La card ci scrive la sua altezza naturale. Null: sempre piena, com'era.
+   */
+  bottomForm: FluidNotificationBottomForm? = null,
+  /** F8.120 · La forma compatta chiesta dall'host ([FluidNotificationBottomForm.compact]), con [bottomForm]. */
+  compactWanted: Boolean = false,
 ) {
   val iconColors = fluidNotificationIconColors(notification.tone, MaterialTheme.colorScheme)
   // Le parole per TalkBack vengono dall'app (3.0.1): erano scritte qui in italiano.
@@ -1447,6 +1478,9 @@ internal fun FluidNotificationCard(
   }
   val expanded = drag.expanded
   val showActions = expanded && notification.actions.isNotEmpty()
+  // F8.120 · Compatta su una riga solo una card in basso con un'azione in linea, chiusa: aperta a mano torna piena.
+  val compact = bottomForm != null && compactWanted && !expanded && flight == null &&
+    notification.inlineActions.isNotEmpty()
 
   val cardModifier = modifier
     .fillMaxWidth()
@@ -1514,9 +1548,22 @@ internal fun FluidNotificationCard(
               // F8.106 · In basso la card si apre verso l'alto: il contenuto resta attaccato al bordo di sotto (le azioni in
               // linea non spariscono dietro il ritaglio mentre cresce).
               alignment = if (atBottom) Alignment.BottomStart else Alignment.TopStart,
+            )
+            // F8.120 · L'altezza naturale della forma composta, dentro la molla: all'host serve per decidere la forma.
+            .then(
+              if (bottomForm != null) {
+                Modifier.layout { measurable, constraints ->
+                  val placeable = measurable.measure(constraints)
+                  bottomForm.measured(notification.id, compact, expanded, placeable.height)
+                  layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                }
+              } else {
+                Modifier
+              },
             ),
         ) {
-          Row(
+          if (compact) FluidNotificationCompactRow(notification, interactive, labels.notificationClose, onDismiss, onAction)
+          if (!compact) Row(
             modifier = Modifier.padding(
               start = 14.dp,
               top = 12.dp,
@@ -1578,7 +1625,7 @@ internal fun FluidNotificationCard(
               )
             }
           }
-          if (notification.inlineActions.isNotEmpty()) {
+          if (!compact && notification.inlineActions.isNotEmpty()) {
             Column(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1632,6 +1679,65 @@ internal fun FluidNotificationCard(
       shadowElevation = if (backdrop == null) 12.dp else 0.dp,
       content = content,
     )
+  }
+}
+
+/**
+ * F8.120 · La card in basso compatta, su una riga sola: il testo, le azioni in linea («Annulla») e la ×, come i banner di
+ * iOS sopra la tastiera. Senza la tessera dell'icona, che in una riga ruberebbe il posto al testo; il testo sta su una riga
+ * (il titolo sopra, se c'è) e il resto si legge aprendo la card, che torna piena. Alta 64 dp: le azioni da 48 col loro
+ * bersaglio, 8 sopra e sotto.
+ */
+@Composable
+private fun FluidNotificationCompactRow(
+  notification: FluidNotification,
+  interactive: Boolean,
+  closeLabel: String,
+  onDismiss: () -> Unit,
+  onAction: (FluidNotificationAction) -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+      if (notification.title.isNotEmpty()) Text(
+        text = notification.title,
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+      Text(
+        text = notification.message,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
+    notification.inlineActions.forEach { action ->
+      val countdown = action.countdown
+      if (countdown == null) {
+        FluidGlassButton(
+          text = action.label,
+          modifier = Modifier.heightIn(min = 48.dp),
+          onClick = { onAction(action) },
+          enabled = interactive,
+          sizing = FluidButtonSizing.Fitted,
+        )
+      } else {
+        FluidNotificationCountdownButton(action, countdown, interactive) { onAction(action) }
+      }
+    }
+    FluidGlassIconButton(onClick = onDismiss, enabled = interactive) {
+      FluidIcon(
+        imageVector = FluidIcons.Close,
+        contentDescription = closeLabel,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+    }
   }
 }
 

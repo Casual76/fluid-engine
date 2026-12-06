@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fluid_label_scroll_to_top">Voltar ao topo</string>
+    <string name="fluid_label_sync_updated_on">Atualizado em %1$s</string>
+    <string name="fluid_label_date_time_title">Data e hora</string>
+    <string name="fluid_label_search_search">Pesquisar</string>
+    <string name="fluid_label_calendar_next_month">Mês seguinte</string>
+</resources>

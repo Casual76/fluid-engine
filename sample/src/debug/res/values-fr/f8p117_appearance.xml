@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fluid_appearance_title">Apparence</string>
+  <string name="fluid_appearance_theme_system">Système</string>
+  <string name="fluid_appearance_theme_light">Clair</string>
+  <string name="fluid_appearance_theme_dark">Sombre</string>
+  <string name="fluid_appearance_pure_black">Noir absolu</string>
+  <string name="fluid_appearance_accent">Accentuation</string>
+  <string name="fluid_appearance_accent_dynamic">Couleurs du système</string>
+  <string name="fluid_appearance_glass">Verre</string>
+  <string name="fluid_appearance_haptics">Vibrations</string>
+  <string name="fluid_appearance_glass_preference">Aspect du verre</string>
+  <string name="fluid_appearance_glass_preference_default">Par défaut</string>
+  <string name="fluid_appearance_glass_motion_light">Lumière en mouvement</string>
+  <string name="fluid_appearance_from_shared">De Pampa Store</string>
+  <string name="fluid_appearance_local_choice">Uniquement dans cette application</string>
+  <string name="fluid_appearance_follow_shared">Suivre à nouveau Pampa Store</string>
+</resources>

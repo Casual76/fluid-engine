@@ -23,8 +23,10 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.TextLayoutResult
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferControls
 import dev.antigravity.fluidengine.foundation.transfer.FluidTransferItem
@@ -40,6 +42,7 @@ import dev.antigravity.fluidengine.ui.fluid.icons.DeleteSweep
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferActivity
+import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferFailureAction
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferLabels
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransferTags
 import dev.antigravity.fluidengine.ui.fluid.transfer.FluidTransfersPage
@@ -204,6 +207,122 @@ class F8p36TransfersPageUiTest {
     assertEquals(listOf(item.id), opened)
   }
 
+  @Test fun `il tasto dichiarato dall'app e Riprova invocano comandi distinti`() {
+    val item = all.first().copy(state = FluidTransferState.Failed)
+    val controls = Controls()
+    val access = ArrayList<String>()
+    val opened = ArrayList<String>()
+    host {
+      FluidTransfersPage(
+        listOf(item), controls,
+        failureAction = { failed -> FluidTransferFailureAction("Dai l’accesso") { access += failed.id } },
+        openFailed = true,
+        onOpen = { opened += it.id },
+      )
+    }
+    val button = compose.onAllNodes(hasText("Dai l’accesso"), useUnmergedTree = true).fetchSemanticsNodes()
+    assertEquals("il pulsante visibile nella riga non riuscita", 1, button.size)
+    tapAt(button.single().boundsInRoot)
+    assertEquals(listOf(item.id), access)
+    assertEquals(emptyList<String>(), controls.calls)
+    assertEquals(emptyList<String>(), opened)
+
+    tap(FluidTransferTags.action(item.id))
+    val row = node(FluidTransferTags.row(item.id)).boundsInRoot
+    tapAt(Rect(row.left, row.top, row.left + row.width / 5f, row.bottom))
+    assertEquals(listOf("retry:${item.id}"), controls.calls)
+    assertEquals(listOf(item.id), opened)
+    assertEquals(listOf(item.id), access)
+  }
+
+  @Test fun `TalkBack offre e attiva una sola volta l'azione dell'app`() {
+    val item = all.first().copy(state = FluidTransferState.Failed)
+    val access = ArrayList<String>()
+    host {
+      FluidTransfersPage(listOf(item), Controls(), failureAction = { failed ->
+        FluidTransferFailureAction("Dai l’accesso") { access += failed.id }
+      })
+    }
+    assertEquals(listOf("Riprova", "Dai l’accesso"), talkBack(item.id))
+    val actions = node(FluidTransferTags.row(item.id)).children
+      .flatMap { it.config.getOrNull(SemanticsActions.CustomActions).orEmpty() }
+    val action = actions.single { it.label == "Dai l’accesso" }
+    compose.runOnUiThread { assertTrue(action.action()) }
+    assertEquals(listOf(item.id), access)
+    assertTrue(compose.onAllNodes(hasText("Dai l’accesso")).fetchSemanticsNodes().isEmpty())
+  }
+
+  @Test fun `al 200 percento le azioni vanno a capo e le etichette restano intere`() {
+    val item = all.first().copy(state = FluidTransferState.Failed)
+    val label = "Dai l’accesso alla cartella di origine"
+    host {
+      FluidTransfersPage(listOf(item), Controls(), failureAction = { FluidTransferFailureAction(label) {} })
+    }
+    fun textNode(text: String): SemanticsNode {
+      val nodes = compose.onAllNodes(hasText(text), useUnmergedTree = true).fetchSemanticsNodes()
+      assertEquals("etichetta visibile: $text", 1, nodes.size)
+      val node = nodes.single()
+      val layouts = ArrayList<TextLayoutResult>()
+      compose.runOnUiThread { node.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts) }
+      val layout = layouts.single()
+      val lastLine = layout.lineCount - 1
+      assertTrue("etichetta vuota: $text", lastLine >= 0)
+      assertEquals("le righe contengono tutto il testo di «$text»", text.length, layout.getLineEnd(lastLine))
+      // I bordi delle righe misurano il testo disegnato. Il paragrafo può essere più largo per l'arrotondamento.
+      val bounds = node.boundsInRoot
+      for (line in 0..lastLine) {
+        val left = layout.getLineLeft(line)
+        val right = layout.getLineRight(line)
+        val bottom = layout.getLineBottom(line)
+        assertTrue("«$text» riga ${line + 1} ai bordi $left..$right, $bottom nel riquadro $bounds",
+          !layout.isLineEllipsized(line) && left >= -1f && right <= bounds.width + 1f && bottom <= bounds.height + 1f)
+      }
+      println("F8.121 «$text» al 200%: ${layout.lineCount} righe nel riquadro ${bounds.width} × ${bounds.height} px, " +
+        "hasVisualOverflow=${layout.hasVisualOverflow}")
+      return node
+    }
+    val grant = textNode(label).boundsInRoot
+    val retry = textNode("Riprova").boundsInRoot
+    val row = node(FluidTransferTags.row(item.id)).boundsInRoot
+    assertTrue("i due tasti sono sulla stessa linea", retry.bottom < grant.top)
+    assertTrue("l'azione esce dalla riga", grant.left >= row.left && grant.right <= row.right && grant.bottom <= row.bottom)
+  }
+
+  @Test fun `senza azione la riga resta uguale e il resolver riguarda solo i falliti`() {
+    val failed = all.first().copy(state = FluidTransferState.Failed)
+    val completed = failed.copy(id = "completato", state = FluidTransferState.Completed)
+    val controls = Controls()
+    val resolved = mutableSetOf<String>()
+    var useResolver by mutableStateOf(false)
+    val items = listOf(failed, completed)
+    host {
+      if (useResolver) {
+        FluidTransfersPage(items, controls, failureAction = {
+          resolved += it.id
+          if (it.id == completed.id) FluidTransferFailureAction("Azione fuori posto") {} else null
+        })
+      } else {
+        FluidTransfersPage(items, controls)
+      }
+    }
+    val row = FluidTransferTags.row(failed.id)
+    val retry = FluidTransferTags.action(failed.id)
+    val oldRow = node(row).boundsInRoot
+    val oldButton = node(retry).boundsInRoot
+    val oldSpeech = text(row)
+
+    useResolver = true
+    advance(600)
+    assertEquals(oldRow, node(row).boundsInRoot)
+    assertEquals(oldButton, node(retry).boundsInRoot)
+    assertEquals(oldSpeech, text(row))
+    assertEquals(listOf("Riprova"), talkBack(failed.id))
+    assertTrue(talkBack(completed.id).isEmpty())
+    assertEquals(setOf(failed.id), resolved)
+    tap(retry)
+    assertEquals(listOf("retry:${failed.id}"), controls.calls)
+  }
+
   @Test fun `la pillola e la notifica che la specchia dicono l'operazione e l'attesa`() {
     val activities = FluidActivityHostState()
     var overview by mutableStateOf(FluidTransferOverview(listOf(all.single { it.id == "cestino" })))
@@ -290,8 +409,12 @@ class F8p36TransfersPageUiTest {
   }
 
   private fun tap(tag: String) {
+    tapAt(node(tag).boundsInRoot)
+  }
+
+  private fun tapAt(bounds: Rect) {
     val finger = MaterialFinger(view)
-    val at = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center
+    val at = bounds.center
     finger.down(at)
     advance(80)
     finger.up(at)

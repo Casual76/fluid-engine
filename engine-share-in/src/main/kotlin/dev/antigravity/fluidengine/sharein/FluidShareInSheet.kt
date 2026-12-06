@@ -339,8 +339,8 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * F8.97 (E-70) · [FluidShareInState.folder] è noto **subito**, prima che parta la lettura (la cartella la crea la copia).
  * [onSessionClosed] arriva quando l'attività si chiude davvero (non per una rotazione): la copia si ferma, l'engine
  * aspetta che sia ferma e poi lo chiama, fuori dal thread principale, con la cartella e se l'arrivo è stato salvato.
- * Anche con [copiesIn]: lì l'engine non tocca la cartella, e l'app può toglierla sapendo che nessun pezzo si scrive più.
- * Nella cache, una sessione non salvata è già tolta quando arriva. Lavora col `Context` dell'applicazione: l'attività
+ * Anche con [copiesIn]: lì la pulizia è dell'app, che può chiamare [FluidShareInFiles.dropNow] a copia ferma.
+ * Nella cache, una sessione non salvata è già pulita quando arriva. Lavora col `Context` dell'applicazione: l'attività
  * non c'è più. Senza un `ViewModelStoreOwner` (una prova, un'anteprima) non arriva. F8.100 (E-74): quando arriva, nella
  * cartella non resta nessun pezzo a metà; c'è l'indice dell'engine (`.fluid-share-in-index`), che non è una copia.
  * F8.108 (E-80): può restarci, nascosto, un pezzo dall'esito incerto lasciato da una morte del processo di prima (scritto
@@ -419,9 +419,9 @@ internal class FluidShareInSession : ViewModel() {
   /**
    * F8.88 (E-59), F8.97 (E-70) · Android cancella la sessione solo quando l'attività si chiude davvero (`isFinishing`), mai
    * per una rotazione o un cambio di tema. Allora la copia (e «Riprova», e un salvataggio a metà) si ferma, si **aspetta**
-   * che sia ferma, fuori dal thread principale, e poi: nella cache, se l'arrivo non è stato salvato, la cartella si toglie;
+   * che sia ferma, fuori dal thread principale, poi pulisce la sessione non salvata nella cache e lascia i pezzi incerti.
    * in ogni caso, anche con la cartella dell'app (`copiesIn`), si chiama `onSessionClosed(cartella, salvato)`. Quando
-   * arriva, nessun pezzo della copia si scrive più: l'app può togliere o tenere la cartella sapendo che è ferma.
+   * arriva, nessun pezzo della copia si scrive più: l'app può usare [FluidShareInFiles.dropNow] sapendo che è ferma.
    */
   override fun onCleared() {
     val folder = folder ?: return
@@ -437,13 +437,13 @@ internal class FluidShareInSession : ViewModel() {
 
 /**
  * F8.97 (E-70) · La chiusura definitiva di una sessione, fuori dal thread principale: ferma [work] (la copia, «Riprova», il
- * salvataggio), **aspetta** che sia fermo, toglie [folder] se [clean], poi chiama [then]. Un errore di [then] non esce.
+ * salvataggio), **aspetta** che sia fermo, pulisce [folder] se [clean], poi chiama [then]. Un errore di [then] non esce.
  */
 internal fun fluidCloseSession(folder: File, work: kotlinx.coroutines.Job?, clean: Boolean, then: () -> Unit): kotlinx.coroutines.Job =
   CoroutineScope(Dispatchers.IO + kotlinx.coroutines.NonCancellable).launch {
     work?.cancel()
     work?.join()
-    if (clean) folder.deleteRecursively()
+    if (clean) fluidDropClosedSession(folder)
     runCatching { then() }
   }
 

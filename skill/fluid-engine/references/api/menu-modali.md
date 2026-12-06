@@ -141,6 +141,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidNotificationPlacement.kt`
 
 - `@Composable fun Modifier.fluidNotificationAvoidance(): Modifier` — F8.106 · Un pezzo che sta in basso e che l'avviso in basso non deve coprire: la card si posa sopra di lui. La tab bar, la barra in basso, la barra sopra la tastiera, il campo di ricerca in basso e la capsula flottante lo fanno da sé; serve a un pezzo dell'app, come un tasto flottante. Va sul pezzo visibile (il vetro), non su un contenitore largo quanto lo schermo: conta il suo bordo alto.
+- `@Composable fun Modifier.fluidNotificationFocusedField(): Modifier` — F8.120 · Un campo di testo che l'avviso in basso non copre **mentre ha il fuoco**, dovunque stia: la card si posa sopra o sotto di lui, si fa compatta, o aspetta (vedi [FluidNotificationPlacement]). I campi dell'engine (`FluidTextField`, il campo di ricerca, il campo del composer) lo fanno da sé; serve al `BasicTextField` di un'app.
 
 ## `engine-ui/ui/fluid/FluidNotificationSource.kt`
 

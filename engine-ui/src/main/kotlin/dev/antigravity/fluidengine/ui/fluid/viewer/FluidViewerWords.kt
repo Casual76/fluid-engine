@@ -9,8 +9,8 @@ import dev.antigravity.fluidengine.ui.fluid.share.FluidShareLabels
 /**
  * F8.49 (E-34 di Pampa Archive) · **Tutte le parole dei visori di `engine-ui`, insieme**: il telaio ([frame]), i preset,
  * il visualizzatore di immagini ([imageViewer]) e il foglio di condivisione che il visore apre ([share]). Stanno in
- * `FluidLabels.viewer`, e di serie i visori le leggono da lì (`LocalFluidLabels`): dalla F8.53 seguono la lingua del
- * telefono (italiano se è italiano, altrimenti inglese) senza scrivere niente.
+ * `FluidLabels.viewer`, e di serie i visori le leggono da lì (`LocalFluidLabels`): dalla F8.119
+ * seguono le risorse Android dell'app.
  *
  * Una parola cambiata si cambia qui (`labels.copy(viewer = FluidViewerWords.of(lingua).copy(…))`), o con il parametro
  * `strings` del componente, che vince. Le famiglie dei moduli (archivi, dati, PDF, «Leggi testo») hanno i loro elenchi di

@@ -2,6 +2,8 @@ package dev.antigravity.fluidengine.ui.fluid.transfer
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -39,6 +41,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import dev.antigravity.fluidengine.foundation.transfer.FluidTransferState
 import dev.antigravity.fluidengine.ui.fluid.FluidButton
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonSize
 import dev.antigravity.fluidengine.ui.fluid.FluidButtonStyle
+import dev.antigravity.fluidengine.ui.fluid.FluidButtonWithLabelAlignment
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidNumericText
 import dev.antigravity.fluidengine.ui.fluid.FluidProgressBar
@@ -570,6 +574,33 @@ fun FluidTransfersPage(
   onBack: (() -> Unit)? = null,
   title: String? = null,
   onOpen: ((FluidTransferItem) -> Unit)? = null,
+) = FluidTransfersPage(
+  items, controls, failureAction = { null }, openFailed = openFailed,
+  modifier = modifier, onBack = onBack, title = title, onOpen = onOpen,
+)
+
+/** Un'azione della riga «Non riuscito», con l'etichetta localizzata e il comando forniti dall'app. */
+@Immutable
+data class FluidTransferFailureAction(val label: String, val onClick: () -> Unit)
+
+/**
+ * F8.121 · La pagina «Trasferimenti» con un'azione dell'app accanto a «Riprova».
+ *
+ * @param failureAction chiamata per le righe [FluidTransferState.Failed]. Restituisce il tasto dell'app, o null per la riga
+ *   di sempre. L'etichetta è anche il nome dell'azione in TalkBack. Quando manca spazio, i tasti vanno a capo.
+ * @param openFailed se vero, il tocco su una riga non riuscita chiama [onOpen] e TalkBack offre «Apri».
+ * @param onOpen apre il dettaglio del lavoro selezionato. Il tasto dell'app e «Riprova» hanno comandi propri.
+ */
+@Composable
+fun FluidTransfersPage(
+  items: List<FluidTransferItem>,
+  controls: FluidTransferControls,
+  failureAction: (FluidTransferItem) -> FluidTransferFailureAction?,
+  openFailed: Boolean = false,
+  modifier: Modifier = Modifier,
+  onBack: (() -> Unit)? = null,
+  title: String? = null,
+  onOpen: ((FluidTransferItem) -> Unit)? = null,
 ) {
   val labels = LocalFluidTransferLabels.current
   val running = items.filter {
@@ -596,7 +627,7 @@ fun FluidTransfersPage(
     }
     if (failed.isNotEmpty()) {
       item(key = "non-riusciti") {
-        FluidTransferSection(labels.failedSection, failed, controls, onOpen.takeIf { openFailed })
+        FluidTransferSection(labels.failedSection, failed, controls, onOpen.takeIf { openFailed }, failureAction)
       }
     }
     if (finished.isNotEmpty()) {
@@ -622,6 +653,7 @@ private fun FluidTransferSection(
   items: List<FluidTransferItem>,
   controls: FluidTransferControls,
   onOpen: ((FluidTransferItem) -> Unit)?,
+  failureAction: ((FluidTransferItem) -> FluidTransferFailureAction?)? = null,
 ) {
   Column {
     FluidSectionHeader(title = title)
@@ -632,7 +664,7 @@ private fun FluidTransferSection(
           val open = onOpen?.takeIf {
             item.state == FluidTransferState.Completed || item.state.attention || item.state == FluidTransferState.Failed
           }
-          FluidTransferRow(item, controls, onOpen = open?.let { { it(item) } })
+          FluidTransferRowContent(item, controls, Modifier, open?.let { { it(item) } }, failureAction?.invoke(item))
         }
       }
     }
@@ -649,6 +681,16 @@ fun FluidTransferRow(
   controls: FluidTransferControls,
   modifier: Modifier = Modifier,
   onOpen: (() -> Unit)? = null,
+) = FluidTransferRowContent(item, controls, modifier, onOpen, failureAction = null)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FluidTransferRowContent(
+  item: FluidTransferItem,
+  controls: FluidTransferControls,
+  modifier: Modifier,
+  onOpen: (() -> Unit)?,
+  failureAction: FluidTransferFailureAction?,
 ) {
   val labels = LocalFluidTransferLabels.current
   val scheme = MaterialTheme.colorScheme
@@ -667,9 +709,16 @@ fun FluidTransferRow(
   val phrases = fluidTransferPhrases(current, labels)
   val action = fluidTransferAction(item, labels, canOpen = onOpen != null)
   val spoken = fluidTransferSpoken(current, phrases, labels)
+  val textMaxLines = if (failureAction == null) 1 else Int.MAX_VALUE
   val accessibility = buildList {
     for (each in fluidTransferAccessibilityActions(item, labels, canOpen = onOpen != null)) {
       add(CustomAccessibilityAction(each.label) { if (each.opens) onOpen?.invoke() else each.run(controls, item.id); true })
+    }
+    if (failureAction != null) {
+      add(CustomAccessibilityAction(failureAction.label) {
+        failureAction.onClick()
+        true
+      })
     }
     // «Apri» quando nessuna azione apre già (F8.36: «Scegli» e «Controlla» aprono il foglio dell'app).
     if (onOpen != null && action?.opens != true) add(CustomAccessibilityAction(labels.open) { onOpen(); true })
@@ -680,7 +729,7 @@ fun FluidTransferRow(
       .testTag(FluidTransferTags.row(item.id))
       .then(if (onOpen != null) Modifier.fluidPressable(onClick = onOpen, pressedScale = 1f) else Modifier)
       .padding(horizontal = 16.dp, vertical = 12.dp),
-    verticalAlignment = Alignment.CenterVertically,
+    verticalAlignment = if (failureAction == null) Alignment.CenterVertically else Alignment.Top,
   ) {
     FluidIcon(
       fluidTransferIcon(item.direction, labels),
@@ -702,11 +751,17 @@ fun FluidTransferRow(
       Text(
         item.title,
         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
-        maxLines = 1,
+        maxLines = textMaxLines,
         overflow = TextOverflow.Ellipsis,
       )
       item.subtitle?.let {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+          it,
+          style = MaterialTheme.typography.bodySmall,
+          color = scheme.onSurfaceVariant,
+          maxLines = textMaxLines,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
       // F8.36: un esito da controllare è finito, senza barra; un conflitto è fermo a metà, con la barra attenuata.
       if (!item.state.finished && item.state != FluidTransferState.Failed && item.state != FluidTransferState.Review) {
@@ -725,30 +780,61 @@ fun FluidTransferRow(
         FluidTransferRunningLine(pieces, percent = current.progress?.let { FluidFormat.percent(it.toDouble()) },
           color = scheme.onSurfaceVariant)
       } else {
-        // Fermo: una frase sola, che si tronca. Prima erano due testi affiancati che, stretti, si accavallavano
-        // («In attesa · Rete a consumoAspetto il Wi-Fi», Tab S9 25/11) e la pausa non diceva «In pausa».
+        // Fermo: stato e motivo in un solo testo. Con due tasti, il motivo può andare a capo nella colonna.
         Text(
           phrases.line,
           style = MaterialTheme.typography.bodySmall,
           color = if (item.state == FluidTransferState.Failed) scheme.error else scheme.onSurfaceVariant,
-          maxLines = 1,
+          maxLines = textMaxLines,
           overflow = TextOverflow.Ellipsis,
         )
       }
+      if (failureAction != null) {
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          // Il tasto centra il riquadro di testo. Le lettere partono dal bordo del riquadro anche quando FlowRow
+          // offre più spazio della larghezza del tasto.
+          if (action != null) {
+            FluidTransferRowButton(
+              action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id)), textAlign = TextAlign.Start,
+            ) {
+              action.run(controls, item.id)
+            }
+          }
+          FluidTransferRowButton(
+            failureAction.label, primary = false, textAlign = TextAlign.Start, onClick = failureAction.onClick,
+          )
+        }
+      }
     }
-    if (action != null) {
+    if (failureAction == null && action != null) {
       Spacer(Modifier.width(8.dp))
-      FluidButton(
-        text = action.label,
-        onClick = { if (action.opens) onOpen?.invoke() else action.run(controls, item.id) },
-        style = if (action.primary) FluidButtonStyle.Tinted else FluidButtonStyle.Plain,
-        size = FluidButtonSize.Small,
-        // Per TalkBack il tasto e' gia' un'azione della riga (una riga, un nodo): qui resta solo per il dito (R2: prima
-        // «Pausa» era due volte, l'azione della riga e un nodo a parte).
-        modifier = Modifier.widthIn(min = 44.dp).testTag(FluidTransferTags.action(item.id)).clearAndSetSemantics { },
-      )
+      FluidTransferRowButton(action.label, action.primary, Modifier.testTag(FluidTransferTags.action(item.id))) {
+        if (action.opens) onOpen?.invoke() else action.run(controls, item.id)
+      }
     }
   }
+}
+
+@Composable
+private fun FluidTransferRowButton(
+  label: String,
+  primary: Boolean,
+  modifier: Modifier = Modifier,
+  textAlign: TextAlign = TextAlign.Center,
+  onClick: () -> Unit,
+) {
+  FluidButtonWithLabelAlignment(
+    text = label,
+    onClick = onClick,
+    textAlign = textAlign,
+    style = if (primary) FluidButtonStyle.Tinted else FluidButtonStyle.Plain,
+    size = FluidButtonSize.Small,
+    // TalkBack offre le azioni sulla riga. I tasti visibili servono per il tocco.
+    modifier = Modifier.widthIn(min = 44.dp).then(modifier).clearAndSetSemantics { },
+  )
 }
 
 /**

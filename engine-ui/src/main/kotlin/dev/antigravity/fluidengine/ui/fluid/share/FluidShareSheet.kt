@@ -86,6 +86,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidSheetDetent
 import dev.antigravity.fluidengine.ui.fluid.FluidSheetPages
 import dev.antigravity.fluidengine.ui.fluid.FluidSpinner
 import dev.antigravity.fluidengine.ui.fluid.FluidTransitionSource
+import dev.antigravity.fluidengine.ui.fluid.LocalFluidLabels
 import dev.antigravity.fluidengine.ui.fluid.fluidFileExtension
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatFileSize
 import dev.antigravity.fluidengine.ui.fluid.fluidFormatLocale
@@ -276,7 +277,7 @@ fun FluidShareSheet(
   options: FluidShareOptions = FluidShareOptions(),
   trust: FluidShareTrust = FluidShareTrust.SameSigner,
   chooserActions: List<FluidShareChooserAction> = emptyList(),
-  labels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
+  labels: FluidShareLabels = LocalFluidLabels.current.viewer.share,
   copyOptions: FluidShareCopyOptions? = null,
   onShared: (FluidShareOutcome) -> Unit = {},
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,
@@ -323,7 +324,7 @@ fun FluidShareSheet(
   options: FluidShareOptions = FluidShareOptions(),
   trust: FluidShareTrust = FluidShareTrust.SameSigner,
   chooserActions: List<FluidShareChooserAction> = emptyList(),
-  labels: FluidShareLabels = FluidShareLabels.of(fluidLanguage()),
+  labels: FluidShareLabels = LocalFluidLabels.current.viewer.share,
   copyOptions: FluidShareCopyOptions? = null,
   onShared: (FluidShareOutcome) -> Unit = {},
   people: (@Composable (item: FluidShareItem, dismiss: () -> Unit) -> Unit)? = null,

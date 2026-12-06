@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Keep these three French resources in the APK even when testing the base without engine defaults. -->
+  <string name="fluid_appearance_title">Appearance</string>
+  <string name="fluid_appearance_theme_system">System</string>
+  <string name="fluid_appearance_accent_dynamic">System colors</string>
+</resources>

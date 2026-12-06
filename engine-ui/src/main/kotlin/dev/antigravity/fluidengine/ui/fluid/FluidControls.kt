@@ -370,6 +370,25 @@ fun FluidButton(
   grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
   labelPlacement: FluidButtonLabelPlacement = FluidButtonLabelPlacement.Beside,
   leading: (@Composable () -> Unit)? = null,
+) = FluidButtonWithLabelAlignment(
+  text, onClick, TextAlign.Center, modifier, style, size, enabled, loading, fillWidth, haptic, grip, labelPlacement, leading,
+)
+
+@Composable
+internal fun FluidButtonWithLabelAlignment(
+  text: String,
+  onClick: () -> Unit,
+  textAlign: TextAlign,
+  modifier: Modifier = Modifier,
+  style: FluidButtonStyle = FluidButtonStyle.Filled,
+  size: FluidButtonSize = FluidButtonDefaults.sizeFor(LocalFluidGlassSize.current),
+  enabled: Boolean = true,
+  loading: Boolean = false,
+  fillWidth: Boolean = false,
+  haptic: FluidHapticEvent? = FluidHapticEvent.Tap,
+  grip: FluidPressGrip = FluidPressGrip.HoldsFinger,
+  labelPlacement: FluidButtonLabelPlacement = FluidButtonLabelPlacement.Beside,
+  leading: (@Composable () -> Unit)? = null,
 ) {
   val below = labelPlacement == FluidButtonLabelPlacement.Below && leading != null && !loading
   val scheme = MaterialTheme.colorScheme
@@ -450,7 +469,7 @@ fun FluidButton(
           } else if (leading != null) {
             Box(modifier = Modifier.size(18.dp), contentAlignment = Alignment.Center) { leading() }
           }
-          Text(text = text, style = labelStyle, textAlign = TextAlign.Center)
+          Text(text = text, style = labelStyle, textAlign = textAlign)
         }
       }
     }

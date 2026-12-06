@@ -560,9 +560,8 @@ di spegnimento vive con la pagina: lasciando il visore si spegne.
 
 I visori di `engine-ui` leggono le parole da `LocalFluidLabels.current.viewer` (`FluidViewerWords`): il telaio (`frame`),
 i preset (`image`, `media`, `pages`, `text`, `unknown`, `grid`), il visualizzatore di immagini (`imageViewer`) e il foglio
-di condivisione che il visore apre (`share`). **Di serie seguono la lingua del telefono (F8.53)**: italiano se è
-italiano, inglese in tutti gli altri casi, senza scrivere niente. Il parametro `strings` di un componente, se c'è, vince;
-le `LocalFluidLabels` date dall'app pure.
+di condivisione che il visore apre (`share`). Di serie leggono le [risorse Android dell'app](parole.md) (F8.119).
+Le parole date con `LocalFluidLabels` o con il parametro `strings` del componente hanno la precedenza.
 
 Le parole dei moduli stanno nel loro modulo (`engine-ui` non li conosce), ognuna col suo `english()`, e **seguono la lingua
 da sole** (F8.53): la famiglia le sceglie quando un file si apre (dal `Context` della richiesta), le liste globali dalla

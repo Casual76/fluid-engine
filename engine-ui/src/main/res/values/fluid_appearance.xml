@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="fluid_appearance_title">Appearance</string>
+  <string name="fluid_appearance_theme_system">System</string>
+  <string name="fluid_appearance_theme_system_detail">Follows the phone\'s settings.</string>
+  <string name="fluid_appearance_theme_light">Light</string>
+  <string name="fluid_appearance_theme_dark">Dark</string>
+  <string name="fluid_appearance_pure_black">Pure black</string>
+  <string name="fluid_appearance_pure_black_detail">Black backgrounds in the dark theme, for OLED screens.</string>
+  <string name="fluid_appearance_accent">Accent</string>
+  <string name="fluid_appearance_accent_dynamic">System colors</string>
+  <string name="fluid_appearance_glass">Glass</string>
+  <string name="fluid_appearance_glass_detail">Glass surfaces where the screen has them.</string>
+  <string name="fluid_appearance_haptics">Haptics</string>
+  <string name="fluid_appearance_haptics_detail">The vibrations that go with your taps.</string>
+  <string name="fluid_appearance_glass_preference">Glass appearance</string>
+  <string name="fluid_appearance_glass_preference_detail">From clear, which shows what\'s behind it, to the default glass, which is more blurred.</string>
+  <string name="fluid_appearance_glass_preference_transparent">Clear</string>
+  <string name="fluid_appearance_glass_preference_default">Default</string>
+  <string name="fluid_appearance_glass_preference_colored">Tinted</string>
+  <string name="fluid_appearance_glass_motion_light">Light in motion</string>
+  <string name="fluid_appearance_glass_motion_light_detail">The glass reflections follow the tilt of the device.</string>
+  <string name="fluid_appearance_from_shared">From Pampa Store</string>
+  <string name="fluid_appearance_local_choice">Only in this app</string>
+  <string name="fluid_appearance_follow_shared">Follow Pampa Store again</string>
+  <string name="fluid_appearance_follow_shared_detail">Choices made in this app go back to the ones in Pampa Store.</string>
+</resources>

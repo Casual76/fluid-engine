@@ -1,6 +1,9 @@
 package dev.antigravity.fluidengine.sharein
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -9,6 +12,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
@@ -40,7 +44,8 @@ import java.util.concurrent.ConcurrentHashMap
  *   - **a metà** (più corto del peso atteso o verificato): non è mai stato una copia, si toglie;
  *   - **dall'esito incerto** (scritto, ma la verifica non è nell'indice; o un pezzo che l'indice non nomina, di una versione
  *     di prima): **resta**, nascosto, perché può essere l'unica copia del file. Non diventa mai una copia; quando una copia
- *     verificata dello stesso file arriva, il pezzo incerto che l'indice nomina se ne va.
+ *     verificata dello stesso file arriva, il pezzo incerto che l'indice nomina se ne va. F8.118 (E-87): la chiusura e la
+ *     scadenza lo lasciano nella cartella per la verifica o lo scarto da parte della persona.
  * - Un file già completo nella cartella (lo stesso Uri allo stesso posto della lista) non si copia più: si riprende
  *   com'è ([fluidCompleteCopy]) e l'altra app non viene interrogata di nuovo.
  * - Una copia nuova non prende mai il nome di un file che c'è già nella cartella: un file che l'engine non riconosce come
@@ -268,23 +273,42 @@ private fun fluidMatches(file: File, entry: FluidIndexEntry): Boolean = try {
   false
 }
 
-/** F8.100 (E-74) · Un lucchetto per cartella d'arrivo, nel processo: gli indici e le pubblicazioni non si accavallano. */
-private val fluidSessionLocks = ConcurrentHashMap<String, Mutex>()
+/** Un lucchetto per cartella nel processo. Il conteggio sotto lo stesso lucchetto include le pause fra due pezzi. */
+private class FluidSessionAccess {
+  val lock = Mutex()
+  var activeCopies = 0
+}
 
-internal fun fluidSessionLock(folder: File): Mutex = fluidSessionLocks.getOrPut(folder.absoluteFile.normalize().path) { Mutex() }
+private val fluidSessions = ConcurrentHashMap<File, FluidSessionAccess>()
+
+private fun fluidSessionAccess(folder: File): FluidSessionAccess =
+  fluidSessions.getOrPut(folder.absoluteFile.normalize()) { FluidSessionAccess() }
+
+internal fun fluidSessionLock(folder: File): Mutex = fluidSessionAccess(folder).lock
+
+internal suspend fun <T> fluidWhileCopying(folder: File, copy: suspend () -> T): T {
+  val session = fluidSessionAccess(folder)
+  session.lock.withLock { session.activeCopies++ }
+  try {
+    return copy()
+  } finally {
+    withContext(NonCancellable) { session.lock.withLock { session.activeCopies-- } }
+  }
+}
 
 /** F8.100 (E-74) · I pezzi che una copia di questo processo sta scrivendo adesso: la pulizia dei pezzi a metà non li tocca. */
-private val fluidActiveParts: MutableSet<String> = ConcurrentHashMap.newKeySet()
+private val fluidActiveParts: MutableSet<File> = ConcurrentHashMap.newKeySet()
 
 /** F8.100 (E-74) · Un pezzo nuovo in [folder], segnato come in uso finché la copia non lo rilascia ([fluidReleasePart]). */
 internal fun fluidNewPart(folder: File): File =
-  File(folder, FluidShareInPartPrefix + UUID.randomUUID().toString().replace("-", "").take(16)).also { fluidActiveParts += it.absolutePath }
+  File(folder, FluidShareInPartPrefix + UUID.randomUUID().toString().replace("-", "").take(16))
+    .also { fluidActiveParts += it.absoluteFile.normalize() }
 
 internal fun fluidReleasePart(part: File) {
-  fluidActiveParts -= part.absolutePath
+  fluidActiveParts -= part.absoluteFile.normalize()
 }
 
-private fun fluidActive(folder: File, part: String): Boolean = File(folder, part).absolutePath in fluidActiveParts
+private fun fluidActive(folder: File, part: String): Boolean = File(folder, part).absoluteFile.normalize() in fluidActiveParts
 
 /**
  * Vero se il file di [entry] c'è, col peso scritto. Vale anche per una voce «in pubblicazione»: il suo nome era libero
@@ -491,4 +515,99 @@ internal fun fluidRelease(folder: File, names: Set<String>, create: (File) -> Ou
     it.copy && it.name in names && (it.state == FluidIndexState.Complete || File(folder, it.name).isFile)
   }
   if (drop.isNotEmpty()) fluidWriteIndex(folder, read.entries - drop.toSet(), create)
+}
+
+/** F8.118 (E-87) · Riconosce un pezzo che può essere intero. Da chiamare sotto il lucchetto, senza seguire link. */
+private fun fluidReviewCopy(folder: File, piece: File, entry: FluidIndexEntry?): FluidShareInReviewCopy? {
+  if (!fluidIsPartName(piece.name) || fluidActive(folder, piece.name) || !Files.isRegularFile(piece.toPath(), NOFOLLOW_LINKS)) return null
+  val bytes = piece.length()
+  val expected = entry?.bytes?.takeIf { it >= 0 }
+  if (expected != null && bytes < expected) return null
+  if (entry?.state == FluidIndexState.Verified) {
+    val final = File(folder, entry.name)
+    if (fluidMatches(piece, entry) || (Files.isRegularFile(final.toPath(), NOFOLLOW_LINKS) && fluidMatches(final, entry))) return null
+  }
+  return FluidShareInReviewCopy(piece, bytes, expected, entry?.position)
+}
+
+private fun fluidReviewCopies(folder: File, children: Array<File>, entries: List<FluidIndexEntry>): List<FluidShareInReviewCopy> {
+  val byPiece = entries.filter { it.part != null }.associateBy { it.part }
+  return children.mapNotNull { fluidReviewCopy(folder, it, byPiece[it.name]) }.sortedWith(
+    compareBy<FluidShareInReviewCopy> { it.position ?: Int.MAX_VALUE }.thenBy { it.file.name },
+  )
+}
+
+internal fun fluidReviewCopies(folder: File): List<FluidShareInReviewCopy> {
+  if (!Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS)) return emptyList()
+  val children = folder.listFiles() ?: return emptyList()
+  return fluidReviewCopies(folder, children, fluidReadIndex(folder).entries)
+}
+
+/** F8.118 (E-87) · Toglie solo i figli che la chiusura e la scadenza potevano già togliere, senza seguire link. */
+private fun fluidDeleteTree(file: File): Boolean {
+  if (Files.isDirectory(file.toPath(), NOFOLLOW_LINKS)) {
+    val children = file.listFiles() ?: return false
+    val removed = children.map(::fluidDeleteTree)
+    if (!removed.all { it }) return false
+  }
+  return file.delete() || !Files.exists(file.toPath(), NOFOLLOW_LINKS)
+}
+
+internal fun fluidDropSession(folder: File, due: () -> Boolean = { true }): Boolean {
+  val session = fluidSessionAccess(folder)
+  if (!session.lock.tryLock()) return false
+  try {
+    return !due() || fluidDropSessionLocked(folder, session)
+  } finally {
+    session.lock.unlock()
+  }
+}
+
+internal suspend fun fluidDropClosedSession(folder: File) {
+  val session = fluidSessionAccess(folder)
+  session.lock.withLock { fluidDropSessionLocked(folder, session) }
+}
+
+private fun fluidDropSessionLocked(folder: File, session: FluidSessionAccess): Boolean {
+  if (session.activeCopies != 0) return false
+  try {
+    if (!Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS)) return fluidDeleteTree(folder)
+    val children = folder.listFiles() ?: return false
+    val read = fluidReadIndex(folder)
+    val retained = fluidReviewCopies(folder, children, read.entries).map { it.file.name }.toSet()
+    if (retained.isEmpty()) return fluidDeleteTree(folder)
+    // L'indice resta finché rimangono i pezzi: conserva la loro identità anche se la pulizia si interrompe.
+    val removed = children.filterNot { it.name in retained || it.name == FluidShareInIndexName || it.name == FluidShareInIndexBad }
+      .map(::fluidDeleteTree)
+    if (!removed.all { it }) return false
+    val entries = read.entries.filter { it.part in retained }
+    if (read.readable && entries.size != read.entries.size) fluidWriteIndex(folder, entries, ::FileOutputStream)
+    return true
+  } catch (_: IOException) {
+    return false
+  } catch (_: SecurityException) {
+    return false
+  }
+}
+
+/** F8.118 (E-87) · Lo scarto riguarda un singolo pezzo e ricontrolla il suo stato sotto il lucchetto. */
+internal fun fluidDiscardReviewCopy(folder: File, file: File): Boolean {
+  val piece = file.absoluteFile.normalize()
+  if (piece.parentFile != folder.absoluteFile.normalize() || !fluidIsPartName(piece.name)) return false
+  if (!Files.isDirectory(folder.toPath(), NOFOLLOW_LINKS)) return !Files.exists(folder.toPath(), NOFOLLOW_LINKS)
+  if (fluidActive(folder, piece.name)) return false
+  if (!Files.exists(piece.toPath(), NOFOLLOW_LINKS)) return true
+  val read = fluidReadIndex(folder)
+  val entry = read.entries.firstOrNull { it.part == piece.name }
+  if (fluidReviewCopy(folder, piece, entry) == null || !piece.delete()) return false
+  fluidSyncFolder(folder)
+  if (entry != null) {
+    // Anche se il disco rifiuta l'aggiornamento, una voce senza il pezzo non è più visibile e verrà ripulita.
+    try {
+      fluidWriteIndex(folder, read.entries.filterNot { it.part == piece.name }, ::FileOutputStream)
+    } catch (_: IOException) {
+    } catch (_: SecurityException) {
+    }
+  }
+  return true
 }

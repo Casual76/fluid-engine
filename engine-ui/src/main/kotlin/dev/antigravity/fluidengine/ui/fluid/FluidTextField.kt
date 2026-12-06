@@ -349,9 +349,10 @@ internal fun FluidTextFieldCore(
     BasicTextField(
       value = value,
       onValueChange = onValueChange,
-      modifier = if (extras == null) Modifier.fillMaxWidth() else {
+      // F8.120 · Con il fuoco, l'avviso in basso non lo copre (fluidNotificationFocusedField).
+      modifier = if (extras == null) Modifier.fillMaxWidth().fluidNotificationFocusedField() else {
         val type = extras.contentType
-        Modifier.fillMaxWidth().then(extras.fieldModifier)
+        Modifier.fillMaxWidth().fluidNotificationFocusedField().then(extras.fieldModifier)
           .then(if (type != null) Modifier.semantics { contentType = type } else Modifier)
       },
       enabled = enabled,

@@ -21,8 +21,8 @@ import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
 
 /**
- * F8.108 · Le due richieste di Pampa Archive dopo l'adozione della R28 (controllo di Sol). Questa classe usa solo firme che
- * c'erano già sulla base (`base-r29i`), così cade lì sul comportamento:
+ * F8.108 · Le due richieste di Pampa Archive dopo l'adozione della R28 (controllo di Sol). Le prove E-79 ed E-80 usano
+ * firme che c'erano già sulla base (`base-r29i`), così cadono lì sul comportamento:
  * - E-80 · Una copia già scritta per intero, morta dopo i controlli e prima che l'indice la nominasse, si cancellava al
  *   riavvio: col permesso scaduto il file non tornava più. Ora l'identità del pezzo è nell'indice prima che si scriva, e la
  *   verifica (peso e impronta) prima della pubblicazione: dopo una morte il pezzo verificato si riprende senza riaprire
@@ -30,6 +30,8 @@ import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
  *   l'unica copia si cancella.
  * - E-79 · L'app che sposta le copie nella sua cartella le dà all'app prima di spostarle (`FluidShareInFiles.release`,
  *   chiamata per riflessione: sulla base non c'è): un foglio ricreato non le riprende come sue.
+ * - F8.118 (E-87) · Dalla stessa morte, la chiusura del foglio e la scadenza conservano l'unica copia. Le due prove su
+ *   questi percorsi usano le firme della `base-r31i`; le altre controllano anche le nuove operazioni dell'app.
  *
  * Mai il foglio di condivisione di Android: gli intent e l'altra app ([F8p100OtherApp]) sono finti, la morte del processo è
  * simulata fermando il tentativo in un punto e rimettendo la cartella com'era in quel momento.
@@ -114,6 +116,133 @@ class F8p108ShareInDefectsTest {
 
   private fun io(create: (File) -> OutputStream) = FluidCopyIo({ fluidOpenIncoming(context.contentResolver, it) }, { Long.MAX_VALUE }, create = create)
 
+  private fun uncertainAfterDeath(): File {
+    val folder = newFolder().apply { mkdirs() }
+    val shot = File(context.filesDir, "snapshot-f8p118")
+    val events = ArrayList<String>()
+    val death = runCatching {
+      runBlocking {
+        fluidCopyIncoming(io(dying(11, folder, shot, events)), incoming(share("a.jpg", "b.jpg")), policy, folder, {})
+      }
+    }.exceptionOrNull()
+    assertTrue("punto 11: la morte segue la chiusura del secondo pezzo", death is Death && events.last().startsWith("chiude $FluidShareInPartPrefix"))
+    folder.deleteRecursively()
+    shot.copyRecursively(folder, overwrite = true)
+    shot.deleteRecursively()
+    F8p100OtherApp.refuseAll()
+    assertEquals(listOf("a.jpg"), FluidShareInFiles.completeCopies(folder).map { it.name })
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), pieces(folder).single().readBytes())
+    return folder
+  }
+
+  @Test fun e87ClosingTheSheetKeepsTheOnlyWholePieceEvenAfterExpiry() {
+    val folder = uncertainAfterDeath()
+    val piece = pieces(folder).single()
+    runBlocking { fluidCloseSession(folder, work = null, clean = true) {}.join() }
+    assertTrue("E-87: alla chiusura del foglio resta l'unica copia", piece.isFile)
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), piece.readBytes())
+    assertTrue("la copia verificata va via con la sessione", !File(folder, "a.jpg").exists())
+    FluidShareInFiles.clean(folder.parentFile!!, olderThanMillis = 0, now = Long.MAX_VALUE)
+    assertTrue("E-87: la stessa copia resta anche dopo la scadenza", piece.isFile)
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), piece.readBytes())
+    assertTrue(FluidShareInFiles.completeCopies(folder).isEmpty())
+  }
+
+  @Test fun e87ExpiryKeepsTheOnlyWholePieceWithoutReopeningTheSheet() {
+    val folder = uncertainAfterDeath()
+    val piece = pieces(folder).single()
+    FluidShareInFiles.clean(folder.parentFile!!, olderThanMillis = 0, now = Long.MAX_VALUE)
+    assertTrue("E-87: alla scadenza resta l'unica copia", piece.isFile)
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), piece.readBytes())
+    assertTrue("la copia verificata va via con la sessione", !File(folder, "a.jpg").exists())
+    assertTrue(FluidShareInFiles.completeCopies(folder).isEmpty())
+  }
+
+  @Test fun e87DropNowKeepsTheReviewCopyUntilTheSameFileIsVerified() {
+    val folder = uncertainAfterDeath()
+    val piece = pieces(folder).single()
+    assertTrue(FluidShareInFiles.dropNow(folder))
+    FluidShareInFiles.clean(folder.parentFile!!, olderThanMillis = 0, now = Long.MAX_VALUE)
+    val review = runBlocking { FluidShareInFiles.copiesToReview(folder) }.single()
+    assertEquals(piece, review.file)
+    assertEquals(1, review.position)
+    assertEquals(piece.length(), review.expectedBytes)
+    assertEquals(F8p100OtherApp.content("b.jpg").size.toLong(), review.bytes)
+    assertTrue(FluidShareInFiles.completeCopies(folder).isEmpty())
+
+    val intent = share("a.jpg", "b.jpg")
+    assertEquals(listOf(false, false), received(intent, folder).copies.map { it.ok })
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), piece.readBytes())
+    F8p100OtherApp.reset()
+    // Stesso posto, altro Uri: non è il file che stiamo conservando.
+    assertEquals(listOf(true, true), received(share("a.jpg", "c.jpg"), folder).copies.map { it.ok })
+    assertEquals(piece, runBlocking { FluidShareInFiles.copiesToReview(folder) }.single().file)
+    F8p100OtherApp.broken += "b.jpg"
+    assertEquals(listOf(true, false), received(intent, folder).copies.map { it.ok })
+    assertArrayEquals(F8p100OtherApp.content("b.jpg"), piece.readBytes())
+    F8p100OtherApp.reset()
+    assertEquals(listOf(true, true), received(intent, folder).copies.map { it.ok })
+    assertIntact(folder, "b.jpg", "E-87: la sostituzione è stata verificata")
+    assertTrue(!piece.exists())
+    assertTrue(runBlocking { FluidShareInFiles.copiesToReview(folder) }.isEmpty())
+  }
+
+  @Test fun e87DiscardOnlyRemovesTheSelectedPieceAndKeepsUnknownPiecesDiscoverable() = runBlocking {
+    val folder = uncertainAfterDeath()
+    val piece = pieces(folder).single()
+    val orphan = File(folder, FluidShareInPartPrefix + "legacy").apply { writeBytes(byteArrayOf(4, 5, 6)) }
+    assertEquals(listOf(piece, orphan), FluidShareInFiles.copiesToReview(folder).map { it.file })
+    assertTrue(!FluidShareInFiles.discardCopyToReview(folder, File(folder, "a.jpg")))
+    assertTrue(!FluidShareInFiles.discardCopyToReview(newFolder(), piece))
+    assertIntact(folder, "a.jpg", "E-87: lo scarto riguarda solo i pezzi da verificare")
+
+    assertTrue(FluidShareInFiles.dropNow(folder))
+    assertTrue(FluidShareInFiles.discardCopyToReview(folder, piece))
+    assertTrue(FluidShareInFiles.discardCopyToReview(folder, piece))
+    assertTrue(!piece.exists())
+    val unknown = FluidShareInFiles.copiesToReview(folder).single()
+    assertEquals(orphan, unknown.file)
+    assertEquals(3L, unknown.bytes)
+    assertEquals(null, unknown.expectedBytes)
+    assertEquals(null, unknown.position)
+    assertTrue(FluidShareInFiles.discardCopyToReview(folder, orphan))
+    FluidShareInFiles.clean(folder.parentFile!!, olderThanMillis = 0, now = Long.MAX_VALUE)
+    assertTrue(!folder.exists())
+  }
+
+  @Test fun e87ReviewLeavesKnownPartialAndVerifiedPiecesToOrdinaryCleanup() = runBlocking {
+    val folder = uncertainAfterDeath()
+    val short = pieces(folder).single().apply { writeBytes(byteArrayOf(1)) }
+    val verified = File(folder, FluidShareInPartPrefix + "verified").apply { writeBytes(byteArrayOf(1, 2)) }
+    val entry = FluidIndexEntry(2, F8p100OtherApp.uri("c.jpg").toString(), "c.jpg", verified.length(), verified.name,
+      sha256 = fluidSha256(verified))
+    fluidWriteIndex(folder, fluidReadIndex(folder).entries + entry, ::FileOutputStream)
+    assertTrue(FluidShareInFiles.copiesToReview(folder).isEmpty())
+    assertTrue(!FluidShareInFiles.discardCopyToReview(folder, short))
+    assertTrue(!FluidShareInFiles.discardCopyToReview(folder, verified))
+    assertTrue(FluidShareInFiles.dropNow(folder))
+    assertTrue(!folder.exists())
+  }
+
+  @Test fun e87ExpiryAndDropNowLeaveACopyInProgressAlone() = runBlocking {
+    val folder = newFolder()
+    val files = incoming(share("a.jpg", "b.jpg"))
+    var tested = false
+    val copies = fluidCopyIncoming(io(::FileOutputStream), files, policy, folder, { progress ->
+      if (progress.fileIndex == 0 && File(folder, "a.jpg").isFile) {
+        // Fra i due file: il primo è già pubblicato e il secondo pezzo non esiste ancora.
+        assertTrue(!FluidShareInFiles.dropNow(folder))
+        FluidShareInFiles.clean(folder.parentFile!!, olderThanMillis = 0, now = Long.MAX_VALUE)
+        assertIntact(folder, "a.jpg", "E-87: la sessione sta ancora copiando")
+        tested = true
+      }
+    })
+    assertTrue(tested)
+    assertEquals(listOf(true, true), copies.map { it.ok })
+    assertTrue(FluidShareInFiles.dropNow(folder))
+    assertTrue(!folder.exists())
+  }
+
   /**
    * La morte in ogni punto dalla fine della scrittura del primo file (la chiusura del suo pezzo) in poi, col permesso
    * scaduto: l'altra app rifiuta ogni nuova apertura. Per ogni file già scritto per intero quando il processo muore:
@@ -130,6 +259,7 @@ class F8p108ShareInDefectsTest {
     val dry = ArrayList<String>()
     val dryFolder = newFolder().apply { mkdirs() }
     runBlocking { fluidCopyIncoming(io(dying(-1, dryFolder, File(dryFolder.path + "-foto"), dry)), files, policy, dryFolder, {}) }
+    assertEquals("otto punti di morte per file", 16, dry.size)
     // La fine della scrittura di ogni file: la chiusura del suo pezzo.
     val ends = dry.indices.filter { dry[it].startsWith("chiude $FluidShareInPartPrefix") }
     assertEquals("un pezzo per file: $dry", names.size, ends.size)

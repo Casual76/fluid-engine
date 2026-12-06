@@ -15,18 +15,18 @@ Il tema che queste righe modificano e' descritto in [tema.md](tema.md); il modul
 
 ## Regole che valgono per tutte e quattro
 
-- **Le parole di serie seguono la lingua del telefono (F8.53):** italiano se è italiano, inglese in tutti gli altri casi
-  ([../regole.md](../regole.md), «La lingua di ripiego è l'inglese»). Un'app in italiano e inglese non scrive niente; un'app in
-  un'altra lingua passa **tutte** le parole di quell'insieme (parte da `X.english()` con `copy`). Le sezioni sono funzioni di
-  `LazyListScope`, fuori dalla composizione: di serie usano la lingua del processo (`FluidLanguage.current`); un'app con una
-  lingua sua (`LocalFluidLanguage`) passa `strings = X.of(lingua)`.
+- **La lingua di ripiego è l'inglese** (F8.53, [../regole.md](../regole.md)). «Aspetto» legge le risorse Android
+  della lingua dell'app quando mostra le righe (F8.117). Per le altre sezioni che prendono le parole dal codice
+  Kotlin, italiano e inglese sono già pronti. In un'altra lingua l'app passa il proprio insieme di parole,
+  per esempio partendo da `X.english()` con `copy`. Fuori dalla composizione quelle sezioni usano di serie
+  la lingua del processo (`FluidLanguage.current`). Per seguire `LocalFluidLanguage` si può passare `X.of(lingua)`.
 - **Gli insiemi di parole e la loro versione inglese:**
 
   | insieme | dove si passa | inglese pronto? |
   |---|---|---|
-  | `FluidLabels` (con `FluidLabels.sync`: `FluidSyncStrings`) | `CompositionLocalProvider(LocalFluidLabels provides …)` alla radice | si': `FluidLabels.english()`, `FluidSyncStrings.english()` |
+  | `FluidLabels` (con `sync` e `dateTime`) | [Risorse Android](parole.md) o `CompositionLocalProvider(LocalFluidLabels provides …)` | sì, anche con `english()` |
   | `FluidUpdateStrings` | `strings =` di `fluidUpdateSection`, `FluidUpdatePrompt*`, `rememberFluidUpdateController` | si': `FluidUpdateStrings.english()` |
-  | `FluidAppearanceStrings` | `strings =` di `fluidAppearanceSection` | si' (F8.53): `FluidAppearanceStrings.english()` |
+  | `FluidAppearanceStrings` | risorse Android o `strings =` di `fluidAppearanceSection` | sì, anche con `FluidAppearanceStrings.english()` |
   | titolo e nota dei crediti | `title =`, `footnote =` di `fluidLicensesSection` | si' (F8.53): `FluidLabels.licensesTitle` e `licensesFootnote` |
 
   L'inglese e' un **punto di partenza** (`.copy(...)`) per un'app in un'altra lingua, non il prodotto finito.
@@ -86,7 +86,7 @@ fun LazyListScope.fluidAppearanceSection(
   presets: List<AccentPreset> = fluidAccentPresets,
   glassEnabled: Boolean? = null,
   onGlassEnabledChange: ((Boolean) -> Unit)? = null,
-  strings: FluidAppearanceStrings = FluidAppearanceStrings(),
+  // strings = … per passare parole proprie
   glass: Boolean = false,
   dynamicAccent: Boolean = true,
   footnote: String? = null,
@@ -223,8 +223,8 @@ neutro. A posa stabile il riflesso si posa e il sensore resta pronto a rilevare 
 - **`presets` va passato anche qui se l'hai passato a `FluidTheme`**: la sezione e il tema devono parlare della stessa lista, altrimenti il
   selettore accende pallini che il tema non usa. E non passare liste vuote: il tema ricade su `fluidAccentPresets`, ma il selettore non
   disegna nessun pallino preset.
-- **La sezione non ha parole inglesi pronte** (`FluidAppearanceStrings` non ha `english()`): un'app tradotta le passa tutte, altrimenti
-  «Aspetto», «Nero assoluto»… compaiono in italiano nella pagina inglese. `title = null` e' l'unico modo di togliere la testata.
+- **La testata** usa la risorsa della lingua dell'app o `strings.title` quando passi parole proprie. Puoi cambiare
+  solo la testata con `title = …` oppure toglierla con `title = null`.
 - **Il vetro non e' un campo di `EngineSettings`**, di proposito: alcune app lo hanno a livelli, altre automatico. Se ti aspetti di trovarlo
   in `settings` non c'e'.
 - **L'aptica spenta non e' «niente»**: `hapticsEnabled = false` spegne il motore di `LocalFluidHaptics` per tutto il tema (e' un interruttore
@@ -234,7 +234,7 @@ neutro. A posa stabile il riflesso si posa e il sensore resta pronto a rilevare 
 traduzione resta quella dell'engine, non riscriverla).
 
 **Versione.** 3.0. `title` 3.0.1 (null = niente testata); `pureBlack`, `accent`, `haptics` 3.0.4 (e il gruppo che sparisce se non ha righe);
-`shared`, `onFollowShared` 4.0 (F8.78).
+`shared`, `onFollowShared` 4.0 (F8.78). Risorse per le lingue dell'app in 4.0 (F8.117).
 
 ## FluidAppearance, FluidAccentChoice, FluidAppearanceStrings
 
@@ -267,6 +267,41 @@ ha senso in una sola delle tre piu' un interruttore che ha senso in un'altra: ch
 `accent`, `accentDynamic`, `glass`, `glassDetail`, `haptics`, `hapticsDetail`), quelli del cursore del vetro e della luce in movimento
 (4.0), i quattro di Pampa Store (F8.78: `fromShared`, `localChoice`, `followShared`, `followSharedDetail`) e `themeLabel(mode)`, che dice
 «Scuro» anche per `AMOLED` (non c'e' una quarta voce). Italiano di serie, `english()` e `of(lingua)` dalla F8.53.
+
+### Aspetto in più lingue (F8.117)
+
+L'engine fornisce l'inglese in `values/` e l'italiano in `values-it/`. Per aggiungere il francese, metti
+le traduzioni in `app/src/main/res/values-fr/strings.xml`. Usa la stessa ricetta con `values-de/`,
+`values-es/`, `values-hi/`, `values-pt/` e `values-tr/`.
+
+```xml
+<resources>
+  <string name="fluid_appearance_theme_light">Clair</string>
+  <string name="fluid_appearance_haptics">Vibrations</string>
+</resources>
+```
+
+Android sceglie ogni voce dalla lingua in uso. Per quelle senza traduzione valgono i suoi ripieghi, fino
+all'inglese di `values/`. Basta chiamare `fluidAppearanceSection(settings, onSettingsChange)`. I due
+`FluidAccentPicker` usati da soli leggono la stessa risorsa per il pallino dei colori di sistema.
+
+| Dove si vede | Nomi delle risorse |
+|---|---|
+| Testata | `fluid_appearance_title` |
+| Tema | `fluid_appearance_theme_system`, `fluid_appearance_theme_system_detail`, `fluid_appearance_theme_light`, `fluid_appearance_theme_dark` |
+| Nero assoluto | `fluid_appearance_pure_black`, `fluid_appearance_pure_black_detail` |
+| Accento e colori di sistema | `fluid_appearance_accent`, `fluid_appearance_accent_dynamic` |
+| Aptica | `fluid_appearance_haptics`, `fluid_appearance_haptics_detail` |
+| Interruttore del vetro | `fluid_appearance_glass`, `fluid_appearance_glass_detail` |
+| Cursore del vetro | `fluid_appearance_glass_preference`, `fluid_appearance_glass_preference_detail`, `fluid_appearance_glass_preference_transparent`, `fluid_appearance_glass_preference_default` |
+| Luce in movimento | `fluid_appearance_glass_motion_light`, `fluid_appearance_glass_motion_light_detail` |
+| Pampa Store | `fluid_appearance_from_shared`, `fluid_appearance_local_choice`, `fluid_appearance_follow_shared`, `fluid_appearance_follow_shared_detail` |
+| Vecchia etichetta del vetro, ancora disponibile nel modello | `fluid_appearance_glass_preference_colored` |
+
+Se passi `strings`, vince l'intero insieme. Per cambiare una sola parola in codice, puoi partire da
+`FluidAppearanceStrings.fromResources(resources).copy(…)` usando le risorse della lingua in uso. Il nome
+personalizzato del pallino passa da `dynamicLabel`. Le etichette del marchio e dei preset appartengono
+a `brand` e `presets`.
 
 ## FluidAccentPicker
 
@@ -550,29 +585,24 @@ dentro i componenti: un'app inglese li leggeva in italiano con TalkBack.
 | `search` (`FluidSearchLabels`) | i campi della ricerca (barra, `FluidSearchField`, «Trova») e i segnaposto dei preset (F8.52) | italiano |
 | `filters` (`FluidFilterLabels`) | le pillole dei filtri, se l'app non dà `LocalFluidFilterLabels` (F8.52) | italiano |
 
-**Di serie seguono la lingua (F8.53).** Un'app che non passa niente ha l'italiano su un telefono (o un'app) in italiano e
-l'inglese in tutte le altre lingue: `LocalFluidLabels` ha di serie `FluidLabels.of(LocalFluidLanguage.current)`, e la lingua
-la dice Android per le risorse (`FluidLanguage.of(context)`, la voce `fluid_language`: `en` in `values/`, `it` in
-`values-it`). Conta la lingua scelta per l'app (`setApplicationLocales`), e dopo un cambio di lingua basta la ricreazione.
-Le righe `LocalFluidLabels provides FluidLabels.english()` delle app restano valide, ma non servono più.
+**Di serie seguono le risorse Android dell'app (F8.119).** L'engine fornisce l'inglese in `values/` e l'italiano
+in `values-it/`. L'app può aggiungere una voce in `values-fr/`, `values-pt/` e nelle altre lingue, usando i nomi
+della [tabella delle risorse](parole.md). Android sceglie le parole del `LocalContext`, compresa la lingua scelta per l'app.
 
 **Uso, per parole proprie.** Una volta alla radice, **sopra gli host** (che le leggono dove sono composti: menu e pop-up
 compresi); quelle dell'app vincono:
 
 ```kotlin
-// un'app in un'altra lingua parte dall'inglese:
-CompositionLocalProvider(LocalFluidLabels provides FluidLabels.english().copy(close = stringResource(R.string.close))) { App() }
-// un'app con una regola sua per la lingua (per esempio una lingua scelta dentro l'app) la dice una volta sola:
-CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { App() }
+val words = LocalFluidLabels.current.copy(close = stringResource(R.string.close))
+CompositionLocalProvider(LocalFluidLabels provides words) { App() }
 ```
 
 **Comportamento.**
 
 - **Dove un componente ha gia' un parametro per la stessa parola vince il parametro** (`FluidPromptAlert(cancelLabel)`, `FluidSlider(contentDescription)`,
   `FluidSearchLabels`, `FluidUpdateStrings`): queste sono solo le parole che prima stavano dentro il componente.
-- **La lingua viene dalle risorse, non dalla lista delle lingue del telefono** (F8.53): così le parole in Kotlin sono sempre nella stessa lingua
-  delle risorse dell'engine e dell'app (con la stessa disposizione `values/` inglese, `values-it` italiano). Un'app italiana su un telefono inglese
-  che vuole l'engine in italiano lo dice con la lingua dell'app (`setApplicationLocales`) o con `LocalFluidLanguage`.
+- **Le liste si possono leggere anche fuori da Compose.** Con le risorse del contesto, usa `fromResources(resources)`
+  su `FluidLabels`, `FluidSyncStrings` o `FluidDateTimeLabels`. `of(lingua)` continua a scegliere fra le due versioni Kotlin.
 - `LocalFluidLabels` e `LocalFluidLanguage` hanno un valore di serie calcolato (`compositionLocalWithComputedDefaultOf`): letti dove non sono dati,
   seguono il `LocalContext` e la `LocalConfiguration`. Dati dall'app, cambiare il valore ricompone tutto il sotto-albero.
 - `FluidLabels.calendar` (F8.53): le parole del calendario (`FluidCalendar`, `FluidDateCapsule`, la griglia di `FluidDateTimeSheet`, la data di fine
@@ -587,8 +617,8 @@ CompositionLocalProvider(LocalFluidLanguage provides FluidLanguage.English) { Ap
 
 - **Le due frasi `noticeGuidance` e `yearNotOpen` sono del dominio dell'app da cui l'engine e' nato** (parlano di una fonte dati che «non ha ancora aperto l'anno»): un'app con
   un'altra fonte le riscrive, anche in italiano. Il resto dell'italiano di `FluidSyncStrings` e' neutro.
-- **Una sola parola lasciata di serie in un'app tradotta e' una frase italiana in una pagina inglese.** Il test sulle versioni inglesi la intercetta per l'engine, non per le tue stringhe.
-- **Un campo nuovo di `FluidLabels` richiede due cose**: il valore italiano e quello in `FluidLabels.english()`; se e' una funzione, anche un campionatore nel test, o la build cade.
+- **Un campo nuovo di `FluidLabels`** va aggiunto alle risorse, alle versioni Kotlin e alla [tabella delle risorse](parole.md).
+  Per un campo funzione aggiorna anche gli esempi nelle prove di confronto.
 
 **Il test che fa cadere la build** (`FluidEnglishStringsTest`, in `engine-ui`): legge per **riflessione** i campi di `FluidLabels`, `FluidSyncStrings` (annidato) e `FluidUpdateStrings`
 nelle due lingue e richiede (a) **gli stessi campi**, (b) **nessun campo inglese uguale all'italiano** (unica eccezione dichiarata: `channelBeta`, «Beta» in tutte e due), (c) nessun
@@ -597,7 +627,7 @@ test cade lo stesso**, perche' altrimenti nessuno guarderebbe cosa dice. (Il CHA
 confronta l'output dei campionatori.)
 
 **Versione.** `FluidLabels`/`LocalFluidLabels` 3.0.1; `message`, `sync`, `FluidSyncStrings` e tutte le versioni `english()` 3.0.4. Di serie nella lingua
-del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei parametri: 4.0 (F8.53).
+del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei parametri: 4.0 (F8.53). Risorse per le lingue dell'app: 4.0 (F8.119).
 
 ## fluidLicensesSection, FluidLicenseGroup, FluidLicenseDetails
 
@@ -614,8 +644,8 @@ del telefono, `of(lingua)`, `LocalFluidLanguage`, `calendar` e le parole dei par
 
 ```kotlin
 fun LazyListScope.fluidLicensesSection(
-  title: String = "Licenze e crediti",
-  footnote: String? = "Il Fluid Engine ${EngineBuild.VERSION} include queste opere di terze parti, fra cui codice GPL-3.0 (LibrePods): …",
+  title: String, // facoltativo, di serie FluidLabels.licensesTitle
+  footnote: String?, // facoltativo, di serie FluidLabels.licensesFootnote
   licences: List<FluidLicense> = FluidEngineLicenses,
   glass: Boolean = false,
 )

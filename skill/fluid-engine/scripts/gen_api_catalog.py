@@ -157,7 +157,7 @@ UI_FLUID_FILES = {
     # aspetto, aggiornamento in-app, parole, licenze
     "impostazioni": [
         "FluidAppearance", "FluidUpdateController", "FluidUpdateModel", "FluidUpdateUi",
-        "FluidLabels", "FluidLicenses",
+        "FluidLabels", "FluidLabelResources", "FluidLicenses",
         # F8.19: le pagine delle notifiche (impostazioni, «Cosa succedera'», «Le notifiche non arrivano?»)
         "FluidNotifyPages",
     ],

@@ -259,7 +259,7 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun of(language: FluidLanguage): FluidFilterLabels` — F8.53 · Le parole di una lingua: `FluidFilterLabels()` in italiano, [english] in inglese. Di serie i campi usano quelle della lingua del telefono.
     - `fun english(): FluidFilterLabels` — F8.52 · Le stesse parole in inglese: le porta `FluidLabels.english().filters`.
-- `val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels>` — Le parole della fila e dei suggerimenti per tutto l'albero.
+- `val LocalFluidFilterLabels: ProvidableCompositionLocal<FluidFilterLabels>` — Le parole della fila e dei suggerimenti. Di serie segue [LocalFluidLabels].
 - `object FluidFilterChipsDefaults` — Le misure della fila.
   - `val Spacing: Dp` — Lo spazio fra due pillole: come fra due tasti di una fila di controlli.
 - `@Composable fun FluidFilterChips(filters: List<FluidFilter>, selection: FluidFilterSelection, onChange: (FluidFilterSelection) -> Unit, mode: FluidFilterMode = FluidFilterMode.Multiple, modifier: Modifier = Modifier, label: String? = null, labels: FluidFilterLabels = fluidFilterLabels())` — Una fila di filtri a pillole. Si usa sotto il campo di ricerca (lo slot `suggestions` di `FluidSearchSpec`, sopra [FluidSearchSuggestions]), nel pannello dei suggerimenti, e anche fuori dalla ricerca.

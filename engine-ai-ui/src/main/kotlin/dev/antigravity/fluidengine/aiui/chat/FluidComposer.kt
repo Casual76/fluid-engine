@@ -100,6 +100,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleShape
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidRevealingText
+import dev.antigravity.fluidengine.ui.fluid.fluidNotificationFocusedField
 import dev.antigravity.fluidengine.ui.fluid.FluidTextArrival
 import dev.antigravity.fluidengine.ui.fluid.GlassBackdropState
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -440,7 +441,8 @@ fun FluidComposerField(
     cursorBrush = SolidColor(scheme.primary),
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
     keyboardActions = KeyboardActions(onSend = { onSend() }),
-    modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+    // F8.120 · Con il fuoco, l'avviso in basso non lo copre (fluidNotificationFocusedField).
+    modifier = modifier.fluidNotificationFocusedField().padding(horizontal = 10.dp, vertical = 12.dp),
     decorationBox = { inner ->
       Box {
         if (value.isEmpty()) {

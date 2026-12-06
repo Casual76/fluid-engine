@@ -317,7 +317,7 @@ tastiera** o un bordo sicuro. Ai lati 12 dp oltre i bordi sicuri, larga al più 
 | barra in basso di una pagina (`FluidToolbarBar.Bottom`) o capsula (`FluidFloatingCapsule`, la selezione) | 8 dp sopra la barra o la capsula |
 | tastiera aperta (la barra sopra la tastiera, il campo di ricerca in basso) | 8 dp sopra la barra che sta sulla tastiera, o 8 dp sopra la tastiera se non c'è niente |
 | tasti di sistema a tre tasti, bordi sicuri | sopra di loro (16 dp sopra la barra dei tasti) |
-| telefono in orizzontale | come in verticale; se sopra quello che c'è in basso non c'è posto, scende quanto serve per restare sotto la barra di stato, ma mai sotto la tastiera |
+| telefono in orizzontale | come in verticale; con la tastiera aperta vedi «Con la tastiera» qui sotto (F8.120): mai sopra il campo, compatta su una riga, o in attesa |
 | tablet con la barra laterale (`FluidAdaptiveNavigation`) | in basso **nella colonna del contenuto**, centrata lì; una colonna più stretta di 280 dp non vale e la card usa la finestra |
 | un tasto flottante dell'app | solo se l'app mette `Modifier.fluidNotificationAvoidance()` sul tasto; e conta solo se sta sotto la card in larghezza |
 
@@ -344,7 +344,8 @@ bar che si piega o una tastiera che sale spostano la card senza ricomporre.
 **Trappole.**
 
 - *`fluidNotificationAvoidance` su un contenitore largo quanto lo schermo*: conta il bordo alto, quindi la card salirebbe troppo. Va sul vetro
-  del pezzo. Un riquadro più alto di mezza finestra o nella metà alta è ignorato (non è «in basso»).
+  del pezzo. Un riquadro più alto di mezza finestra o nella metà alta è ignorato (non è «in basso»). Con la tastiera aperta la metà
+  è quella della fascia sopra la tastiera (F8.120).
 - *La pillola nascosta del tutto* (`FluidFloatingTabBar` sostituita o minimizzata fuori schermo) può ancora contare: il suo riquadro
   resta quello in cui è posata. Limite noto.
 - *Un visore a tutto schermo sopra la tab bar*: la tab bar della pagina sotto è ancora composta e conta. La card sale un po' più del necessario,
@@ -353,6 +354,47 @@ bar che si piega o una tastiera che sale spostano la card senza ricomporre.
 
 **Versione.** 4.0.0 (F8.106). Nessuna firma cambiata: `placement` è l'ultimo parametro con default, `FluidNotificationHost` ha la firma di prima.
 **Da sapere (cambia a vista):** un avviso con un'azione in linea che prima stava in alto ora sta in basso.
+
+### Con la tastiera: il campo non si copre, la riga compatta (F8.120, di serie)
+
+**Il difetto.** W3 di Fluidify sul Tab S9 (R30): in orizzontale la persona toglie una voce dalle ricerche recenti, l'avviso con
+«Annulla» sale in basso; poi tocca il campo di ricerca, che in Fluidify sta nella tab bar in basso e sale con la tastiera
+(`imePadding()`). L'avviso, alto due righe, **copriva il campo**. La causa: un pezzo in basso contava solo se stava nella metà bassa
+della **finestra**; con PixelBoard alta quasi mezzo schermo la barra agganciata sopra la tastiera finiva nella metà alta, e la card la
+ignorava.
+
+```kotlin
+fun Modifier.fluidNotificationFocusedField(): Modifier   // un campo che la card non copre mentre ha il fuoco
+```
+
+| caso, tastiera aperta | la card |
+|---|---|
+| una barra agganciata sopra la tastiera (la tab bar in ricerca di Fluidify, `FluidToolbarBar.Keyboard`) | 8 dp sopra la barra: «in basso» vuol dire nella metà bassa della **fascia sopra la tastiera** |
+| un pezzo rimasto dietro la tastiera (una pillola che non sale) | non conta: la card sta 8 dp sopra la tastiera |
+| il campo con il fuoco (`FluidTextField`, il campo di `FluidSearchField`, `FluidComposerField`, o un campo dell'app con `fluidNotificationFocusedField()`) | non si copre mai: la card va nel tratto libero più basso fra la barra di stato e i pezzi in basso, sopra o sotto il campo, a 8 dp |
+| la card piena prende più di **un terzo** del tratto (il Tab S9 in orizzontale: 136 dp su ~300) | **compatta su una riga**: il testo (titolo sopra, se c'è; una riga ciascuno, coi puntini), l'«Annulla» da 48 dp e la ×, alta 64 dp, come i banner di iOS sopra la tastiera; senza la tessera dell'icona |
+| la card piena non ci sta, anche senza tastiera | compatta |
+| non c'è posto nemmeno per la riga compatta (telefono in orizzontale con la tastiera e la barra agganciata) | **aspetta**: non si posa (niente da vedere, da toccare né da leggere), il suo tempo di lettura si ferma, e compare appena c'è posto (la tastiera che scende, lo schermo che gira), con almeno 1,5 s davanti |
+| la tastiera scende | torna piena, 8 dp sopra la barra |
+| la card aperta a mano (tirata su) | piena; se non ci sta, sale fino alla barra di stato come in F8.106, ma mai sotto la tastiera |
+
+**Perché aspettare e non coprire.** Coprire il campo che si sta usando è escluso. La barra agganciata sopra la tastiera di solito
+contiene il campo, e da fuori non si sa quale parte: coprirla vuol dire coprire il campo. In alto la card coprirebbe la pagina ma
+starebbe lontana dal pollice e dalla tastiera, e in un telefono in orizzontale la fascia sopra la tastiera è tutta lì. Così l'«Annulla»
+non si perde: aspetta, col suo tempo fermo, e si vede appena c'è posto.
+
+**Come lo sa.** Un campo con il fuoco lo dice all'host come i pezzi in basso, ma solo **finché ha il fuoco** (`FocusEventModifierNode`).
+La forma la decide il layout dell'host (`fluidNotificationBottomSlot`, pura), con le altezze naturali delle due forme che la card scrive
+quando si misura (prima della molla di `animateContentSize`); la card la compone al fotogramma dopo, e la molla dell'altezza fa il resto.
+
+**Trappole.**
+
+- *Un editor a tutta pagina* (un campo più alto di mezza finestra) non conta: la card ne copre la parte bassa, come prima. Un
+  `BasicTextField` dell'app che sta in una barra registrata (la tab bar, la barra sopra la tastiera) non ha bisogno di niente.
+- *Un campo dell'app fuori da una barra*: senza `fluidNotificationFocusedField()` la card non lo vede.
+- *La forma compatta* c'è solo per la card in basso con un'azione in linea; una card senza azioni è già di una riga.
+
+**Versione.** 4.0.0 (F8.120). Nessuna firma cambiata; `fluidNotificationFocusedField` è nuovo.
 
 ## L'avviso che nasce dal tasto (F6B.4, non di serie)
 
@@ -457,6 +499,13 @@ sorgente. Quello che un'app può regolare è nel dato: `FluidNotification.durati
   mini player restano toccabili, «Annulla» ≥ 48 dp e area viva, il dito ferma il conto. `F8BalanceTest.f8p106`: il bilancio del
   vetro della scena (`f8p106.bilancio`, F8.106b). `F8p106NoticeSceneTest`: la scena della
   galleria «Avvisi in basso».
+- `FluidNotificationKeyboardTest` (engine-ui, F8.120): con la tastiera la barra agganciata sopra di lei conta anche nella metà alta
+  della finestra, un pezzo dietro la tastiera no; il tratto libero più basso, il campo con il fuoco saltato, la forma compatta oltre
+  un terzo del tratto (solo a tastiera aperta) o quando la piena non ci sta, l'attesa senza posto. `F8p120KeyboardNoticeTest`
+  (sample, Robolectric, la radice di Fluidify in ricerca sul Tab S9 in orizzontale): la tastiera che sale dopo l'avviso non gli fa
+  coprire la barra col campo, la card compatta su una riga con «Annulla» da 48 dp, un campo con il fuoco nella pagina non finisce
+  sotto, senza posto la card aspetta col tempo fermo e compare a tastiera chiusa; guardie: piena a tastiera chiusa, di nuovo piena
+  quando la tastiera scende, un campo in alto o senza fuoco non la sposta.
 
 **Non è provato**: l'aspetto del vetro, i fotogrammi dell'arrivo e dell'uscita, TalkBack su un dispositivo, e il comportamento reale a fotogrammi (è la ragione per cui i
 numeri del gesto sono funzioni pure: il resto si guarda in mano).
@@ -470,6 +519,7 @@ numeri del gesto sono funzioni pure: il resto si guarda in mano).
 l'anello attorno all'azione) con il viaggio comune `FluidSourceJourney`; il contatore nel tasto in `FluidUndoCountdown.kt`.
 La card in basso (F8.106) è in `FluidNotificationPlacement.kt`: le regole pure (`fluidNotificationBottomRoom`, `fluidNotificationColumnSpan`),
 `fluidNotificationAvoidance` e il layout della card in basso; `FluidNotificationPlacement` e `fluidNotificationAtBottom` stanno in
-`FluidNotification.kt`. Scena della galleria: Elementi nuovi → F8.106 «Avvisi in basso» (`sample/…/novita/F8p106Scenes.kt`).
+`FluidNotification.kt`. Con la tastiera (F8.120) nello stesso file: `fluidNotificationBottomSlot` (pura), `fluidNotificationFocusedField`
+e `FluidNotificationBottomForm`; la riga compatta (`FluidNotificationCompactRow`) e l'attesa (`setWaiting`) in `FluidNotification.kt`. Scena della galleria: Elementi nuovi → F8.106 «Avvisi in basso» (`sample/…/novita/F8p106Scenes.kt`).
 Sample che la usano: `ChromeTab.kt` («Notifica in-app», «Notifica da aprire»), `MaterialTab.kt` (una notifica con un'azione e 60 s di durata, per guardarla
 sul vetro), `GalleryActivity.kt` (l'host alla radice). Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md).

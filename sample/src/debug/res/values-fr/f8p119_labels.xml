@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fluid_label_scroll_to_top">Retour en haut</string>
+    <string name="fluid_label_section_position">%2$d sur %3$d · %1$s</string>
+    <string name="fluid_label_date_time_title">Date et heure</string>
+    <string name="fluid_label_viewer_frame_open_in_default_app">Ouvrir avec l’application par défaut</string>
+    <plurals name="fluid_label_viewer_frame_pages">
+        <item quantity="one">%1$d page consultée</item>
+        <item quantity="other">%1$d pages consultées</item>
+    </plurals>
+</resources>

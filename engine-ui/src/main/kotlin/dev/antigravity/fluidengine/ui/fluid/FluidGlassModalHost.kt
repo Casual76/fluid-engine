@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -299,8 +300,17 @@ internal class FluidGlassModalEntry(
   val rootOnScreen get() = atRoot && (visible || lifted || retiring)
   var visible by mutableStateOf(false)
   var openedAt by mutableIntStateOf(0)
-  var onDismissRequest: () -> Unit by mutableStateOf({})
-  var origin: () -> Rect? by mutableStateOf({ null })
+  /**
+   * F8.116 (FY-52 di Fluidify) · Le funzioni che il portale scrive a ogni composizione ([onDismissRequest], [origin],
+   * [content], [footer]) si tengono **per identità** (`referentialEqualityPolicy`), non per uguaglianza. Per Kotlin due
+   * riferimenti alla stessa funzione locale (`onDismissRequest = ::closeViewer`) sono uguali anche quando catturano valori
+   * diversi: con l'uguaglianza di serie lo stato scartava la scrittura nuova e teneva la funzione della **prima**
+   * composizione. Indietro e il tocco sul velo chiamavano così una chiusura vecchia: nel Wrapped di Fluidify,
+   * dentro `FluidNavHost`, la guardia dell'apertura (`if (opening !== currentOpening) return`) la trovava scaduta e il
+   * visore restava aperto. La X chiamava quella giusta, perché passa dal contenuto e non da questo stato.
+   */
+  var onDismissRequest: () -> Unit by mutableStateOf({}, referentialEqualityPolicy())
+  var origin: () -> Rect? by mutableStateOf({ null }, referentialEqualityPolicy())
   var presentation by mutableStateOf(FluidGlassModalPresentation.Popover)
   var source: FluidTransitionSource? by mutableStateOf(null)
   var mode: FluidPresentationMode? by mutableStateOf(null)
@@ -335,10 +345,10 @@ internal class FluidGlassModalEntry(
 
   /** Il fondo di una pagina intera, al posto di `surface` (3.0.1). Null: quello del tema. */
   var pageColor: Color? by mutableStateOf(null)
-  var content: (@Composable ColumnScope.() -> Unit) by mutableStateOf({})
+  var content: (@Composable ColumnScope.() -> Unit) by mutableStateOf({}, referentialEqualityPolicy())
 
   /** I tasti in fondo a una pagina intera, fermi mentre il contenuto scorre. Null: non ce ne sono. */
-  var footer: (@Composable ColumnScope.() -> Unit)? by mutableStateOf(null)
+  var footer: (@Composable ColumnScope.() -> Unit)? by mutableStateOf(null, referentialEqualityPolicy())
 
   /**
    * Whether the anchored element has been lifted into the overlay and must stop drawing itself.

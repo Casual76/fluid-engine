@@ -161,6 +161,12 @@ dichiara uno. Le prove: `PampaiPagesR4Test` (`sample`), e `PampaiPagesCostR4Test
   torna com'era. `FluidGlassModalHostState.dismissTop()` fa la stessa cosa da codice.
   Con il modale aperto, i gestori di Indietro delle pagine sottostanti di `FluidNavHost` aspettano.
   Il contenuto del modale mantiene i propri gestori, compreso il ritorno da un sottomenu.
+- **La chiusura chiamata è l'ultima passata** (F8.116, FY-52 di Fluidify). Back, velo e `dismissTop()` chiamano
+  l'`onDismissRequest` dell'ultima composizione del portale, anche quando è un riferimento a una funzione locale
+  (`onDismissRequest = ::close`): la voce tiene `onDismissRequest`, `origin`, `content` e `footer` per identità
+  (`referentialEqualityPolicy`). Fino alla R31 li teneva per uguaglianza, e per Kotlin due riferimenti alla stessa
+  funzione locale sono uguali anche se catturano valori diversi: restava la chiusura della prima composizione. Si vedeva
+  solo con una chiusura che controlla qualcosa catturato (il Wrapped di Fluidify: «è ancora l'apertura di adesso?»).
 - **Voci in pila.** «Più recente» = aperta per ultima, non dichiarata per ultima. Un menu aperto da dentro un modale
   sta **sopra** il modale, non lo sostituisce.
 - **Fuoco e TalkBack.** Ogni layer è un `isTraversalGroup` + `focusGroup` con un bersaglio da 1 dp che prende il fuoco
@@ -1276,8 +1282,7 @@ FluidDateTimeSelection(instant: Instant, zone: ZoneId)           // il risultato
 - **Precisione al minuto.** I controlli personalizzati scelgono minuti interi (le proposte rapide valgono invece **all'istante esatto** che l'app ha passato, secondi compresi); un intervallo che non contiene nessun minuto intero non ha selezione personalizzata (le proposte rapide, esatte, restano usabili).
 - **La griglia del mese è il calendario in pagina** (4.0, F8.8): `FluidCalendar` con un giorno solo, la testata col mese e le frecce, il mese che cambia anche col dito, oggi nell'accento ([date.md](date.md)). TalkBack legge il giorno intero, con l'anno.
 - **Testo grande.** La griglia del mese ha sette colonne vere: a testo grande le celle crescono e la griglia **scorre di lato** invece di stringere i bersagli sotto i 48 dp o di tagliare i numeri; il mese allora cambia con le frecce.
-- **Lingua e formato.** `locale` decide il primo giorno della settimana e i formati delle date (di serie `fluidFormatLocale()`: la Locale del telefono se è della lingua delle parole, altrimenti la lingua da sola, F8.53); il sistema decide 12/24 ore, salvo `use24Hour`. Le parole sono `FluidLabels.dateTime` (`FluidDateTimeLabels`, con la versione
-  inglese di `FluidLabels.english()`) e, per la griglia del mese, `FluidLabels.calendar` (F8.53, M-63: prima la griglia sceglieva le sue parole dalla Locale e non da quelle dell'app). Di serie seguono la lingua del telefono.
+- **Lingua e formato.** `locale` decide il primo giorno della settimana e i formati delle date (di serie `fluidFormatLocale()`, F8.53). Il sistema decide 12/24 ore, salvo `use24Hour`. Le parole sono `FluidLabels.dateTime` e, per la griglia del mese, `FluidLabels.calendar`. Di serie leggono le [risorse Android dell'app](parole.md) (F8.119).
 - **Dichiarazione e chiusura.** Resta **composto** mentre `visible` diventa falso, così l'host può invertire l'apertura. L'app lo chiude in `onDismissRequest` o `onConfirm`; **annullare non conferma mai** (il back annulla).
   La scelta in corso sopravvive al ripristino dello stato (`rememberSaveable`: l'ora locale, il mese, l'offset, tutto come stringhe), salvata dove il foglio è dichiarato: da F8.29 anche lo stato dentro il foglio tornerebbe da solo.
 

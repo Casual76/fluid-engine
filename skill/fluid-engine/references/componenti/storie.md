@@ -75,7 +75,12 @@ non si apre, come ogni portale.
   cambia storia). Trascinare giù segue il dito pari pari e chiude oltre 110 dp o con una spinta da 900 dp/s (i numeri del
   foglio); meno di così la storia torna su con la molla del foglio, dalla velocità del dito. In su cede solo un poco, come
   un elastico (al più `FluidStoriesDefaults.RubberBand`). Un tocco preso da un tasto della storia non è un tocco delle
-  storie. Indietro chiude.
+  storie. Indietro chiude, con l'anteprima predittiva che segue il dito (la storia arretra fino al 6%; annullato, torna
+  intera), anche dichiarato in una pagina di `FluidNavHost` e anche dopo un gesto annullato.
+- **La chiusura è sempre quella di adesso** (F8.116, FY-52 di Fluidify). Indietro e il velo chiamano l'ultimo
+  `onDismissRequest` passato, anche quando è un riferimento a una funzione locale (`onDismissRequest = ::closeViewer`) che
+  controlla di essere dell'apertura in corso. Fino alla R31 l'host teneva quello della prima composizione, a visore chiuso:
+  Indietro lo chiamava, la guardia dell'app lo trovava scaduto e il visore restava aperto (la X invece chiudeva).
 - **Fra una storia e l'altra** le due storie scorrono accanto, opache, senza sovrapporsi (una pagina in arrivo non sfuma),
   sulla molla `FluidMotion.storyTravel` (critica, 0,38 s); tocchi veloci ripartono da dove sono. Lo sfondo vivo resta fermo
   e cambia colore piano. **Col movimento ridotto** niente scorre: la nuova prende il posto della vecchia con una
@@ -152,6 +157,9 @@ fun WrappedStories(offer: WrappedOffer, open: Boolean, onPlaySong: (WrappedFeed.
   che si leggono), le copie degli stili.
 - Quello che resta a Fluidify: le parole e le copertine delle storie, il conteggio, la musica e il suo fuoco audio, la
   scelta «chiudere quando l'app va in sottofondo» (il visore lì si ferma e basta), la pillola della canzone e cosa fa.
+- Dopo F8.116 Fluidify può togliere il ripiego della R30 (`FluidBackHandler(enabled = visible && prepared == null, onBack
+  = ::closeViewer)` in `actions`): Indietro dell'host chiama `closeViewer` dell'apertura di adesso e torna l'anteprima che
+  segue il dito. Il foglio Condividi aperto sopra il visore ha già il suo Indietro (è un modale dell'host aperto dopo).
 - Le parole del visore nelle 8 lingue: `FluidStoriesLabels(next = stringResource(…), …)` dalle sue risorse.
 
 ## Trappole
@@ -175,6 +183,12 @@ fun WrappedStories(offer: WrappedOffer, open: Boolean, onPlaySong: (WrappedFeed.
   lo stato, lo scorrere di serie e la dissolvenza col movimento ridotto, Indietro, l'aptica solo se chiesta, a tutto
   schermo sopra la tab bar e la ripartenza alla riapertura.
 - `F8BalanceTest.f8p99`: il bilancio del vetro della scena «storie» (`f8p99.bilancio`).
+- F8.116: `F8p116StoriesBackAppTest` (sample, regola v1 come `WrappedBackTest` di Fluidify: una copia del Wrapped con la
+  guardia dell'apertura in `FluidNavHost`, un gesto annullato e poi Indietro a tasto e a gesto, in verticale, in
+  orizzontale e fuori da `FluidNavHost`, l'anteprima dopo l'annullo, la X, tre aperture di fila) e `F8p116StoriesBackTest`
+  (sample: dentro e fuori da `FluidNavHost`, la pagina sotto che non torna indietro al posto del visore, Indietro che a
+  visore chiuso torna alla pagina); `F8p116ModalEntryCallbacksTest` (engine-ui: la voce tiene l'ultima chiusura e l'ultima
+  origine anche quando Kotlin le dice uguali alle precedenti).
 - R7-C4: `R7c4StoriesInkTest` (engine-ui: l'inchiostro col contrasto più alto su `#888888`, `#1ED760`, `#A0A0A0` e una scala
   di grigi; le icone di sistema che seguono l'inchiostro) e `R7c4StoriesBarsUiTest` (sample, col tema che governa la
   finestra: icone e maniglia sul grigio, sul verde con l'inchiostro dell'app, sul blu; la rotazione a storie aperte e il

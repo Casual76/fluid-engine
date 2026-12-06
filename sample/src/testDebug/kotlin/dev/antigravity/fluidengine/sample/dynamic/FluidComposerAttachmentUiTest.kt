@@ -26,11 +26,11 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.dp
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachmentDefaults
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.memory.FluidMemoryCategory
 import dev.antigravity.fluidengine.sample.R
 import dev.antigravity.fluidengine.sample.viewer.VisoriFiles
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentDefaults
 import dev.antigravity.fluidengine.ui.glass.quality.android.FluidGlassResources
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import dev.antigravity.fluidengine.viewer.FluidFileThumbnails

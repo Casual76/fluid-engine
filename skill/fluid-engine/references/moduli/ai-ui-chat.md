@@ -42,6 +42,9 @@ dentro una capsula di vetro): c'e' `FluidComposerField`, con le parole direttame
 ```kotlin
 val keys = rememberFluidChatScrollKeys()
 val scroll = rememberFluidChatScroll(key = keys.keyFor(conversationId, liveShown = live != null))
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle
+
 val composer = rememberFluidComposerState()
 val backdrop = rememberGlassBackdrop()
 
@@ -422,54 +425,14 @@ lato fino al bordo del vetro, `fluidComposerTrayScroll`, F8.34b: mentre scorre g
 campo, da ferma la fila sta a 16 dp alle due estremità, anche con una foto per ultima, F8.34c), la riga della voce al posto del testo (`voiceLine`, finché `voiceActive`), il tasto a destra e l'alone. `sending` dà
 alla faccia «Invia» lo stato del tasto con esito (l'anello mentre lavora). `halo = false` toglie l'alone.
 
-**Gli allegati con l'anteprima** (`FluidComposerAttachment`, F6B.16; Alessio, 23 novembre 2026: «voglio anche le anteprime
-delle foto caricate»). Nel vassoio un allegato è un riquadro alto 64 dp (`FluidComposerAttachmentDefaults.Height`, a occhio:
-a 40 dp, l'altezza della pillola, una foto ritagliata non si riconosce): con `FluidComposerAttachmentStyle.Photo` la foto
-riempie il riquadro senza scritta (il nome lo legge TalkBack) e con la X in un cerchio scuro nell'angolo. **Una foto si vede
-nelle sue proporzioni** (F8.34, 29/11/2026) se l'app le passa in `aspectRatio` (larghezza su altezza): alta 64 dp, larga fra
-48 e 128 (`FluidComposerAttachmentDefaults.MinPhotoAspect` 0,75 e `MaxPhotoAspect` 2, a occhio), intera; oltre si ritaglia
-a quei limiti. Sul Tab S9 la foto del razzo (3:2) ritagliata nel quadrato «sembrava schiacciata». L'app le sa prima della
-miniatura (le misure del file, MediaStore): passarle subito evita che il riquadro nasca quadrato e si allarghi quando
-arriva l'anteprima (e che l'ultimo allegato, appena portato in vista, esca di nuovo dal vassoio); la miniatura conviene
-chiederla grande quanto il lato lungo. Senza `aspectRatio` la foto resta il quadrato ritagliato di prima. **Il raggio è
-concentrico al campo** (F8.34): nel vassoio del campo un allegato sta a 16 dp dal bordo, sopra e di lato, e il riquadro ha
-26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, prima i 12 dei controlli); l'anteprima di un file, a 6 dp dal
-bordo del riquadro, 10 − 6 = 4 dp. Con
-`File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X nell'angolo come su una foto (R6-C1, sotto). L'anteprima la dà l'app
-(`preview`): il composer non legge file; con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` con la sua cache
-(`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. **Il tocco sul
-riquadro apre l'allegato** (`onOpen`, di solito il foglio del visore: `FluidFileViewer(…, onDismissRequest)`); senza `onOpen`
-non fa niente. **Togliere è solo della X**, che ha sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima,
-senza `onOpen`, il riquadro toglieva l'allegato come la pillola, e sul Tab S9 chi toccava la foto per aprirla la perdeva).
-**Su una foto il bersaglio della X sta nell'angolo e sporge verso fuori** (F8.27c, 28/11/2026), come la X degli allegati in
-Messaggi e in Mail: il cerchio della X resta dov'era (22 dp, a 5 dp dall'angolo in alto a destra), e il suo bersaglio è
-**un cerchio da 48 dp col centro 8 dp dentro l'angolo**, sulla diagonale. Dentro la foto prende solo l'angolo attorno alla
-X; il resto sta a destra e sopra il riquadro. Il centro della foto la apre sempre: il bersaglio ne resta a 9,9 dp (la X
-disegnata arriva a 11,6; un quadrato da 48 avrebbe preso l'angolo verso il centro, a 5,7 dp). Prima il bersaglio era un
-quadrato da 48 dp tutto dentro la miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9, in «Messaggio» e
-«Aria», toccare la foto nel mezzo la toglieva. **Una foto occupa 16 dp in più a destra** (80 × 64 dp, e il `modifier`
-vale per tutti e 80): così il riquadro accanto comincia dopo il bersaglio e non lo taglia, e due X vicine non si
-toccano. Alla fine di una fila che scorre fino al bordo (`fluidComposerTrayScroll`) quello spazio entra nel margine:
-l'ultima foto si ferma a 16 dp dal vetro come la prima, non a 32 (F8.34c; la foto lo dice con
-`FluidComposerTray.SeenRight`). In un vassoio senza posto cede prima quello spazio, poi la foto: un vassoio che può
-riempirsi conviene che scorra di lato (`fluidComposerTrayScroll`), come quelli di «Aria» e, da F8.27c, di «Messaggio»
-nella galleria. Sopra, il bersaglio esce dal riquadro di 16 dp senza occupare spazio nella riga, e
-**il riquadro chiede al campo quei 16 dp di vetro sopra di sé** (`FluidComposerTray.RoomAbove`, vedi
-[../componenti/barre.md](../componenti/barre.md)): scelta di Alessio (28/11, B), con gli allegati il vassoio ha 16 dp di
-vetro sopra invece di 6 e il campo è 10 dp più alto, così il cerchio della X sta tutto nel vetro e si tocca anche sopra
-la foto (oltre il bordo del vetro il campo non lascia passare il tocco). Lo chiede anche un file, perché con gli allegati
-il vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere
-30 dp, e va bene). Da destra a sinistra tutto si specchia. **Un documento ha la stessa X di una foto** (R6-C1, scelta di
-Alessio del 30/11/2026, come Messaggi di iOS): il cerchio scuro da 22 dp con la X bianca nell'angolo in alto a destra del
-riquadro, lo stesso bersaglio da 48 dp che sporge di 16 dp a destra e sopra, e quindi anche lui 16 dp in più a destra; il
-nome si ferma prima del cerchio (prima una X nuda in fondo alla riga, col bersaglio dentro il riquadro). Prove:
-`F8p27cPhotoRemoveTargetUiTest` (sample, col dito vero, anche nelle scene «Messaggio» e «Aria») e
-`R6c1DocumentRemoveTargetUiTest` (il documento: il bersaglio, il nome, la foto accanto, da destra a sinistra, i pixel).
-Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro, più il vetro che il riquadro chiede sopra di sé. **L'allegato che compare si porta in
-vista** (`BringIntoViewRequester`): nel vassoio dell'assistente, che scorre di lato sotto il chip del modello, l'ultimo
-aggiunto si vede intero con la sua X anche a 360 dp (prima, sul telefono, il PDF usciva a destra finché non si scorreva a
-mano); un vassoio che non scorre non si muove. `FluidComposerPill` resta per ciò che non è un file (il plugin, la
-modalità, la strada per le impostazioni).
+**Gli allegati con l'anteprima** usano `FluidComposerAttachment` di `engine-ui` (F8.113, M-37 di Pampa Mail).
+Misure, anteprime e esempio per il campo dei messaggi sono in
+[../componenti/barre.md](../componenti/barre.md#gli-allegati-con-lanteprima-f8113).
+Il composer di Aria passa i suoi allegati in `pills` e decide l'anteprima, l'apertura e la rimozione.
+`FluidComposerPill` serve ancora per il plugin, la modalità o la strada per le impostazioni.
+Gli import da `dev.antigravity.fluidengine.aiui.chat` di `FluidComposerAttachment`,
+`FluidComposerAttachmentStyle` e `FluidComposerAttachmentDefaults` compilano ancora con un avviso di deprecazione.
+L'IDE propone gli import da `dev.antigravity.fluidengine.ui.fluid.composer`.
 
 **Il tasto a destra** viene da `fluidComposerAction`, come nel composer di prima, ma è **un tasto solo** sulla stessa sagoma
 (`fluidAssistantFieldTrailing`, pura):

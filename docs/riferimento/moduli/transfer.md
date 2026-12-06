@@ -143,7 +143,7 @@ class App : Application(), FluidTransferHost {
   parlano anche delle operazioni sui file. Il nome dell'operazione va davanti ai numeri («Estrazione · 3 di 12 file · 50,4
   MB di 120 MB · ancora 17 s»), l'esito la nomina («Estrazione completata: Vacanze.zip», non più «Vacanze.zip
   scaricato»), un'attesa dice la frase dell'app (`waitingPhrase`, «Non sei a casa»), un conflitto si mostra anche da solo
-  («Copia · Serve una scelta», senza tasti) e un esito da controllare finito nel giro non passa per riuscito («Da
+  («Copia · Serve una scelta», senza tasti e, dalla F8.111, senza «In pausa» davanti) e un esito da controllare finito nel giro non passa per riuscito («Da
   controllare: Foto»). Le parole vengono da `TransferNotificationPhrases`: `operation` (di serie quelle di foundation;
   un'app ci aggiunge le sue: `operation = { mie[it] ?: FluidTransferOperationLabels.italian(it) }`), `files`,
   `operationOutcome`, `conflict`, `review`; `text(item)`, `done(item)`, `failed(item)` sono le frasi pronte. Gli

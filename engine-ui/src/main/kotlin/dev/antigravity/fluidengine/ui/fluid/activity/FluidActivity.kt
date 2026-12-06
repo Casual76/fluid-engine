@@ -304,6 +304,8 @@ class FluidActivityAction(
  * @param icon un'icona al posto di quella del genere.
  * @param importance un'importanza al posto di quella del genere.
  * @param onOpen «Apri» nella card: porta dove il lavoro si vede per intero.
+ * @param attention F8.111 (E-81 di Pampa Archive) · il lavoro è fermo e aspetta la persona (una scelta, un controllo), non
+ *   è in pausa: la riga ([detail]) dice cosa aspetta, e TalkBack la dice come stato, al posto di «In pausa».
  */
 @Immutable
 data class FluidActivity(
@@ -318,6 +320,7 @@ data class FluidActivity(
   val icon: ImageVector? = null,
   val importance: Int? = null,
   val onOpen: (() -> Unit)? = null,
+  val attention: Boolean = false,
 ) {
   companion object {
     /** Una sincronizzazione: l'anello che gira, o che avanza con [progress]. */
@@ -354,7 +357,10 @@ data class FluidActivity(
       onOpen = onOpen,
     )
 
-    /** Un trasferimento con la percentuale; [upload] sceglie la freccia in su. In pausa offre «Riprendi», se no «Pausa». */
+    /**
+     * Un trasferimento con la percentuale; [upload] sceglie la freccia in su. In pausa offre «Riprendi», se no «Pausa».
+     * F8.111: [attention] per un lavoro fermo che aspetta la persona (vedi [FluidActivity.attention]): non è in pausa.
+     */
     fun transfer(
       id: String,
       progress: () -> Float,
@@ -369,6 +375,7 @@ data class FluidActivity(
       labels: FluidActivityLabels = FluidActivityLabels.of(FluidLanguage.current),
       /** F8.33 · L'icona dell'operazione (Copia, Sposta, Comprimi, Estrai); null: la nuvola del verso. */
       icon: ImageVector? = null,
+      attention: Boolean = false,
     ): FluidActivity = FluidActivity(
       id = id, kind = FluidActivityKind.Transfer, progress = progress,
       title = title ?: if (upload) labels.upload else labels.download,
@@ -377,6 +384,7 @@ data class FluidActivity(
         onCancel?.let { FluidActivityAction(labels.cancel, it, FluidIcons.Close, destructive = true) },
       ),
       detail = detail, paused = paused, icon = icon ?: if (upload) FluidIcons.CloudUpload else FluidIcons.CloudDownload, onOpen = onOpen,
+      attention = attention,
     )
 
     /**
@@ -2050,8 +2058,9 @@ internal fun fluidActivitySpokenReadout(activity: FluidActivity, percent: Int?, 
   }
 
 /**
- * Le parole della pillola per [display]: il nome è il titolo dell'attività; lo stato dice l'esito, la pausa, la parte del
- * tempo ([readout]) e le altre attività in corso. L'esito è un'area viva gentile: TalkBack lo annuncia senza spostare il
+ * Le parole della pillola per [display]: il nome è il titolo dell'attività; lo stato dice l'esito, la pausa (o, per un
+ * lavoro che aspetta la persona, F8.111, la sua riga: «Serve una scelta»), la parte del tempo ([readout]) e le altre
+ * attività in corso. L'esito è un'area viva gentile: TalkBack lo annuncia senza spostare il
  * fuoco; l'avanzamento no, perché si leggerebbe a ogni passo. Pura.
  */
 internal fun fluidActivitySpeech(display: FluidActivityDisplay, labels: FluidActivityLabels, readout: String?): FluidActivitySpeech {
@@ -2062,6 +2071,7 @@ internal fun fluidActivitySpeech(display: FluidActivityDisplay, labels: FluidAct
       outcome != null -> add(outcome.message ?: labels.succeeded)
       else -> {
         if (display.activity.paused) add(labels.paused)
+        else if (display.activity.attention) display.activity.detail?.let(::add)
         readout?.let(::add)
       }
     }

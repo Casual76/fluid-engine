@@ -11,6 +11,7 @@ import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
 import dev.antigravity.fluidengine.account.chat.ChatFileState
 import dev.antigravity.fluidengine.account.chat.ChatPushState
 import dev.antigravity.fluidengine.account.chat.ChatQuote
+import dev.antigravity.fluidengine.account.chat.ChatReceivedQuote
 import dev.antigravity.fluidengine.account.chat.ChatRef
 import dev.antigravity.fluidengine.account.chat.ChatWire
 import kotlinx.serialization.json.JsonArray
@@ -1203,7 +1204,20 @@ class FakeChatStore(
     cid
   }
 
-  override fun incoming(cid: String, from: String, text: String, at: Long?, mid: String?, re: ChatQuote?): String = scene {
+  override fun incoming(cid: String, from: String, text: String, at: Long?, mid: String?, re: ChatQuote?): String =
+    incomingText(cid, from, text, at, mid, re)
+
+  /** Un messaggio in arrivo quando lo Store non conosce l'autore citato. */
+  fun incoming(
+    cid: String,
+    from: String,
+    text: String,
+    re: ChatReceivedQuote.WithoutAuthor,
+    at: Long? = null,
+    mid: String? = null,
+  ): String = incomingText(cid, from, text, at, mid, re)
+
+  private fun incomingText(cid: String, from: String, text: String, at: Long?, mid: String?, re: ChatReceivedQuote?): String = scene {
     val m = mid ?: ids.id16()
     arrive(ChatWire.Kind.MESSAGE, cid, notify = true, at = at ?: clock.now, envelope = "$from|$cid|${ids.id16()}", fields = buildJsonObject {
       put("mid", m)
@@ -1211,7 +1225,7 @@ class FakeChatStore(
       putJsonObject("body") {
         put("t", ChatWire.Body.TEXT)
         put("text", text)
-        re?.let { q -> putJsonObject("re") { put("mid", q.mid); put("from", q.from) } }
+        putReceivedQuote(re)
       }
       put("seed", ids.long())
     })
@@ -1257,6 +1271,10 @@ class FakeChatStore(
 
   override fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, sealedWith: String?): String =
     scene { arriveFile(cid, from, name, mime, bytes, sealedWith) }
+
+  /** Un file in arrivo con una citazione, anche se manca l'autore citato. */
+  fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, re: ChatReceivedQuote): String =
+    scene { arriveFile(cid, from, name, mime, bytes, sealedWith = null, re = re) }
 
   override fun incomingSealed(cid: String, from: String, s: String, text: String): String = scene {
     val mid = ids.id16()
@@ -1581,6 +1599,14 @@ internal class FakeTicket(
 ) {
   var used = false
   var cancelled = false
+}
+
+internal fun JsonObjectBuilder.putReceivedQuote(re: ChatReceivedQuote?) {
+  if (re == null) return
+  putJsonObject("re") {
+    put("mid", re.mid)
+    re.from?.let { put("from", it) }
+  }
 }
 
 /** Le cose da fare in [JsonObjectBuilder] che i file del finto usano spesso. */

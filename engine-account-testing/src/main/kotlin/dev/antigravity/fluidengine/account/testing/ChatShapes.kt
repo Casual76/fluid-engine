@@ -26,7 +26,11 @@ object ChatSchemas {
   private data object Anything : Shape
   private class OneOf(val values: Set<String>) : Shape
   private class Arr(val of: Shape) : Shape
-  private class Obj(val required: Map<String, Shape>, val optional: Map<String, Shape> = emptyMap()) : Shape
+  private class Obj(
+    val required: Map<String, Shape>,
+    val optional: Map<String, Shape> = emptyMap(),
+    val allowOptionalNulls: Boolean = true,
+  ) : Shape
   private class ByField(val field: String, val shapes: Map<String, Shape>, val common: Map<String, Shape>, val commonOptional: Map<String, Shape>) : Shape
 
   private fun obj(vararg req: Pair<String, Shape>, opt: Map<String, Shape> = emptyMap()) = Obj(req.toMap(), opt)
@@ -34,7 +38,7 @@ object ChatSchemas {
   private fun oneOf(vararg v: String) = OneOf(v.toSet())
 
   private val ref = obj("cid" to Str, "from" to Str, "mid" to Str)
-  private val quote = obj("mid" to Str, "from" to Str)
+  private val quote = Obj(mapOf("mid" to Str), opt("from" to Str), allowOptionalNulls = false)
   private val sealChoice = obj("k" to oneOf("rune", "roccia", "quadro", "sorpresa"))
   private val range = obj("min" to Num, "max" to Num)
   private val deliveryStates = oneOf("queued", "sent", "waiting", "partial", "failed")
@@ -222,7 +226,10 @@ object ChatSchemas {
           return
         }
         for ((k, s) in shape.required) if (e[k] == null || e[k] is JsonNull) errors += "$path.$k: manca" else check(e[k], s, "$path.$k", errors, futureKinds)
-        for ((k, s) in shape.optional) e[k]?.takeIf { it !is JsonNull }?.let { check(it, s, "$path.$k", errors, futureKinds) }
+        for ((k, s) in shape.optional) {
+          val value = e[k] ?: continue
+          if (value !is JsonNull || !shape.allowOptionalNulls) check(value, s, "$path.$k", errors, futureKinds)
+        }
         for (k in e.keys) if (k !in shape.required && k !in shape.optional) errors += "$path.$k: campo non previsto"
       }
       is ByField -> {

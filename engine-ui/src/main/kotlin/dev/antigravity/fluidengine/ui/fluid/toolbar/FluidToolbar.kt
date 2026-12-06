@@ -146,6 +146,9 @@ import dev.antigravity.fluidengine.ui.fluid.fluidGlassContentKey
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
+import dev.antigravity.fluidengine.ui.fluid.FluidFloatingCapsuleDefaults
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchSpec
 import dev.antigravity.fluidengine.ui.fluid.GlassDefaults
@@ -434,6 +437,13 @@ class FluidToolbarScope internal constructor() {
     state: FluidActionState = FluidActionState.Idle,
     /** Finestra di annullamento temporanea, conservando ID, posto e azione a riposo. */
     undo: FluidUndoCountdown? = null,
+    /**
+     * F8.110 (M-119) · Una scritta breve **sotto l'icona**, quando c'è posto: in una barra in basso (la capsula delle
+     * azioni) con un'altezza di 62 dp, a tutti i tasti della barra con una [caption] insieme e con la stessa larghezza.
+     * Senza posto (testo grande, barra stretta, un tasto che dovrebbe finire in «Altro») restano le icone; il nome per
+     * TalkBack è sempre [label]. Null (di serie): solo l'icona. I preset di [FluidSelectionActions] la danno.
+     */
+    caption: String? = null,
   ) {
     val pending = undo?.takeIf { it.state.isActive }
     entries += FluidToolbarButtonEntry(
@@ -444,6 +454,7 @@ class FluidToolbarScope internal constructor() {
       enabled = enabled, badgeCount = badge.takeIf { pending == null }, badgeDot = badgeDot && pending == null,
       sharedBackground = sharedBackground, destructive = role == FluidButtonRole.Destructive, overflow = inOverflow,
       type = if (pending == null) fluidToolbarActionType(action, state) else null, undo = pending,
+      caption = caption.takeIf { pending == null && action == null },
     )
   }
 
@@ -739,6 +750,12 @@ internal class FluidToolbarButtonEntry(
   val transientUndo: Boolean = false,
   /** L'indicatore della sincronizzazione ([FluidToolbarScope.sync]): il tocco apre il suo dettaglio. */
   val sync: FluidToolbarSync? = null,
+  /** F8.110 (M-117) · La forma corta della scritta ([text]): il conteggio della selezione, solo il numero. */
+  val shortText: String? = null,
+  /** F8.110 (M-119) · La scritta sotto l'icona, quando c'è posto e il testo non è troppo grande. Solo in una barra in basso. */
+  val caption: String? = null,
+  /** F8.110 (M-120) · La scritta al posto dell'icona, quando c'è posto («Seleziona tutto»). */
+  val richText: String? = null,
 ) : FluidToolbarEntry
 
 /** Cosa sa la barra di un [FluidToolbarScope.sync]: lo stato da dire e da mostrare, e il «Riprova adesso». */
@@ -903,7 +920,16 @@ internal fun fluidToolbarModel(
   tintOf: (FluidToolbarButtonEntry) -> Color = { it.tint },
   title: String? = null,
   keyboardContext: Any? = null,
+  /**
+   * F8.110 (M-119) · La larghezza di una scritta sotto l'icona, margini compresi; null se le scritte sotto le icone non
+   * si possono dare (il testo è troppo grande per l'altezza della capsula: [fluidToolbarCaptionFits]).
+   */
+  captionWidthDp: ((String) -> Float)? = null,
 ): FluidToolbarModel {
+  // Le scritte sotto le icone hanno tutte la stessa larghezza (la più larga), come le schede di una tab bar.
+  val captionWidth = captionWidthDp?.let { measure ->
+    declaration.buttons.values.filter { it.caption != null && it.icon != null }.maxOfOrNull { measure(it.caption!!) }
+  }
   fun convert(entry: FluidToolbarEntry): FluidToolbarItem = when (entry) {
     is FluidToolbarSpacerEntry -> FluidToolbarItem(
       id = entry.id,
@@ -920,35 +946,53 @@ internal fun fluidToolbarModel(
       sharedBackground = entry.sharedBackground,
       children = entry.children.map(::convert),
     )
-    is FluidToolbarButtonEntry -> FluidToolbarItem(
-      id = entry.id,
-      role = entry.role,
-      placement = entry.placement,
-      symbol = entry.icon,
-      label = entry.text ?: entry.label,
-      priority = entry.priority,
-      overflow = entry.overflow,
-      sharedBackground = entry.sharedBackground,
-      badge = when {
-        entry.badgeCount != null && entry.badgeCount > 0 -> FluidToolbarBadge(entry.badgeCount.toString())
-        entry.badgeDot -> FluidToolbarBadge()
-        else -> null
-      },
-      tintArgb = fluidToolbarArgb(tintOf(entry)),
-      selected = entry.selected,
-      enabled = entry.enabled,
-      widthDp = entry.type?.kind?.widthDp ?: when {
-        entry.custom != null -> entry.width?.value
-        // F6B.11: il tasto diviso aggiunge alla scritta il filo e la zona della freccia ([FluidToolbarKind.trailingDp]).
-        entry.text != null -> textWidthDp(entry.text) + (entry.type?.kind?.trailingDp ?: 0f)
-        else -> null
-      },
-      // Un elemento libero cambia contenuto da sé: la sua identità è anche la chiave del contenuto.
-      contentKey = if (entry.custom != null) FluidToolbarCustomContent(entry.id) else null,
-      kind = entry.type?.kind,
-      transition = if (entry.transientUndo) FluidToolbarTransition.Materialize else FluidToolbarTransition.Automatic,
-      keyboardContext = keyboardContext,
-    )
+    is FluidToolbarButtonEntry -> {
+      val item = FluidToolbarItem(
+        id = entry.id,
+        role = entry.role,
+        placement = entry.placement,
+        symbol = entry.icon,
+        label = entry.text ?: entry.label,
+        priority = entry.priority,
+        overflow = entry.overflow,
+        sharedBackground = entry.sharedBackground,
+        badge = when {
+          entry.badgeCount != null && entry.badgeCount > 0 -> FluidToolbarBadge(entry.badgeCount.toString())
+          entry.badgeDot -> FluidToolbarBadge()
+          else -> null
+        },
+        tintArgb = fluidToolbarArgb(tintOf(entry)),
+        selected = entry.selected,
+        enabled = entry.enabled,
+        widthDp = entry.type?.kind?.widthDp ?: when {
+          entry.custom != null -> entry.width?.value
+          // F6B.11: il tasto diviso aggiunge alla scritta il filo e la zona della freccia ([FluidToolbarKind.trailingDp]).
+          entry.text != null -> textWidthDp(entry.text) + (entry.type?.kind?.trailingDp ?: 0f)
+          else -> null
+        },
+        // Un elemento libero cambia contenuto da sé: la sua identità è anche la chiave del contenuto.
+        contentKey = if (entry.custom != null) FluidToolbarCustomContent(entry.id) else null,
+        kind = entry.type?.kind,
+        transition = if (entry.transientUndo) FluidToolbarTransition.Materialize else FluidToolbarTransition.Automatic,
+        keyboardContext = keyboardContext,
+        // F8.110 (M-117): la forma corta della scritta, con la sua larghezza.
+        shortLabel = entry.shortText?.takeIf { entry.text != null },
+        shortWidthDp = entry.shortText?.takeIf { entry.text != null }?.let(textWidthDp),
+      )
+      when {
+        // F8.110 (M-120): la scritta al posto dell'icona, quando c'è posto: un tasto con la sua scritta e il suo vetro.
+        entry.richText != null && entry.icon != null -> item.copy(
+          richer = item.copy(
+            role = FluidToolbarRole.Text, symbol = null, label = entry.richText, widthDp = textWidthDp(entry.richText),
+          ),
+        )
+        // F8.110 (M-119): la scritta sotto l'icona, alla stessa larghezza di tutte le altre, e la barra più alta.
+        entry.caption != null && entry.icon != null && captionWidth != null -> item.copy(
+          richer = item.copy(caption = entry.caption, widthDp = captionWidth, heightDp = FluidToolbarDefaults.CaptionedBarHeight.value),
+        )
+        else -> item
+      }
+    }
   }
   return FluidToolbarModel(
     items = declaration.entries.map(::convert),
@@ -1412,7 +1456,46 @@ internal object FluidToolbarDefaults {
   /** La scritta dei tasti di testo: quella del corpo, un poco più piena, come i tasti della barra di Apple. */
   @Composable
   fun textStyle(): TextStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+
+  /**
+   * F8.110 (M-119) · L'altezza della capsula quando le azioni hanno la scritta sotto l'icona: quella della tab bar che la
+   * capsula sostituisce ([FluidFloatingCapsuleDefaults.Height], 62 dp). Senza scritte la capsula è alta un tasto (48 dp).
+   */
+  val CaptionedBarHeight: Dp = FluidFloatingCapsuleDefaults.Height
+
+  /** Lo spazio fra l'icona e la sua scritta. */
+  val CaptionGap: Dp = 2.dp
+
+  /** L'aria sopra l'icona e sotto la scritta: la capsula da 62 dp tiene l'icona da 28, lo spazio e una riga da 20 al più. */
+  val CaptionedVerticalPadding: Dp = 6.dp
+
+  /** Quanto una scritta può essere alta sotto l'icona: il resto della capsula ([CaptionedBarHeight] meno icona, spazio e aria). */
+  val CaptionMaxHeight: Dp = CaptionedBarHeight - FluidMetrics.BarIconSize - CaptionGap - CaptionedVerticalPadding * 2
+
+  /** L'aria ai lati di una scritta sotto l'icona dentro il suo posto. */
+  val CaptionSidePadding: Dp = 6.dp
+
+  /**
+   * La scritta sotto l'icona: la più piccola del tema (11 sp) un poco più piena, con la riga a 1,2 volte il corpo. Segue il
+   * testo grande di sistema come ogni scritta, ma sotto le icone ci sta solo fino a [CaptionMaxHeight]: oltre cede
+   * ([fluidToolbarCaptionFits]) e restano le icone.
+   */
+  @Composable
+  fun captionStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(
+    fontWeight = FontWeight.Medium,
+    lineHeight = MaterialTheme.typography.labelSmall.fontSize * 1.2f,
+  )
 }
+
+/**
+ * F8.110 (M-119) · Se le scritte sotto le icone ci stanno nella capsula: la riga della scritta, con il testo di adesso, non
+ * deve superare [FluidToolbarDefaults.CaptionMaxHeight]. Con il testo grande di sistema (oltre ~1,5) non ci sta e le scritte
+ * cedono prima delle icone. Pura.
+ */
+internal fun fluidToolbarCaptionFits(lineHeightDp: Float): Boolean =
+  lineHeightDp <= FluidToolbarDefaults.CaptionMaxHeight.value + FluidToolbarWidthEpsilonDp
+
+private const val FluidToolbarWidthEpsilonDp = 0.01f
 
 /**
  * Il ritiro della barra (F4A.4) per chi sta **fuori** dal livello che la ritira e deve saperlo lo stesso (F6B.10): la
@@ -1527,8 +1610,11 @@ internal fun FluidToolbarBar(
   )
   // F8.106 · La barra in basso (e quella sopra la tastiera) si fa conoscere dall'avviso in basso, che le si posa sopra.
   val noticeAvoids = if (bar == FluidToolbarBar.Bottom || bar == FluidToolbarBar.Keyboard) Modifier.fluidNotificationAvoidance() else Modifier
-  BoxWithConstraints(modifier.fillMaxWidth().height(metrics.buttonWidthDp.dp).then(noticeAvoids)
-    .fluidToolbarMinimizeLayer(towardsBottom = bar == FluidToolbarBar.Bottom)) {
+  // F8.110: una barra con forme più ricche (la capsula con le scritte sotto le icone) è alta quanto la forma che prende, e
+  // lo si sa solo risolta; una barra senza è alta come sempre, e niente cambia.
+  val mayGrow = remember(model) { model.hasRicherForms }
+  BoxWithConstraints((if (mayGrow) modifier.fillMaxWidth() else modifier.fillMaxWidth().height(metrics.heightDp.dp))
+    .then(noticeAvoids).fluidToolbarMinimizeLayer(towardsBottom = bar == FluidToolbarBar.Bottom)) {
     val width = if (constraints.hasBoundedWidth) maxWidth.value else FluidToolbarUnboundedWidthDp
     val search = LocalToolbarSearch.current.takeUnless { bar == FluidToolbarBar.Keyboard }
     if (search != null && search.owns(bar) && search.hasDeclaration) {
@@ -1537,6 +1623,7 @@ internal fun FluidToolbarBar(
         if (bar != FluidToolbarBar.Bottom) declaration.measured(pose.neighbours)
         onExtent?.invoke(pose.extent(density.density))
       }
+      if (mayGrow) Spacer(Modifier.fillMaxWidth().height(metrics.heightDp.dp))
       return@BoxWithConstraints
     }
     // Un campo che a riposo non c'è («trova», F6B.6) non tocca questa barra: i suoi fissati restano dove sono.
@@ -1552,22 +1639,28 @@ internal fun FluidToolbarBar(
       val extent = fluidToolbarExtent(resolved, density.density)
       SideEffect { onExtent(extent) }
     }
-    if (reducedMotion) {
-      AnimatedContent(
-        targetState = resolved,
-        transitionSpec = {
-          (fadeIn(FluidMotion.crossFade()) togetherWith fadeOut(FluidMotion.crossFade())).using(null)
-        },
-        label = "fluid toolbar crossfade",
-      ) { shown ->
-        val saved = remember(shown) { arrayOf(declaration) }
-        val interactive = shown == resolved
-        if (interactive) saved[0] = declaration
-        FluidToolbarGroups(saved[0], shown, reducedMotion = true, interactive = interactive, bar = bar)
+    val groups: @Composable () -> Unit = {
+      if (reducedMotion) {
+        AnimatedContent(
+          targetState = resolved,
+          transitionSpec = {
+            (fadeIn(FluidMotion.crossFade()) togetherWith fadeOut(FluidMotion.crossFade())).using(null)
+          },
+          label = "fluid toolbar crossfade",
+        ) { shown ->
+          val saved = remember(shown) { arrayOf(declaration) }
+          val interactive = shown == resolved
+          if (interactive) saved[0] = declaration
+          FluidToolbarGroups(saved[0], shown, reducedMotion = true, interactive = interactive, bar = bar)
+        }
+      } else {
+        FluidToolbarGroups(declaration, resolved, reducedMotion = false, interactive = true, bar = bar)
       }
-    } else {
-      FluidToolbarGroups(declaration, resolved, reducedMotion = false, interactive = true, bar = bar)
     }
+    // Sempre dentro lo stesso Box, anche quando la barra non cresce: la struttura della composizione non deve cambiare
+    // quando la barra prende o perde una forma ricca (entrando in selezione), o le sue facce perderebbero la memoria
+    // dei vetri e il viaggio da una barra all'altra non partirebbe (l'indietro che diventa «Seleziona tutto»).
+    Box(Modifier.fillMaxWidth().height(resolved.metrics.heightDp.dp)) { groups() }
   }
 }
 
@@ -1686,14 +1779,14 @@ internal fun FluidToolbarGroups(
         for (ghost in memory.ghosts) key(ghost.serial) {
           val element = ghost.element
           FluidToolbarFadingFace(element, ghost.glass, namespace, plane, entering = false,
-            clipToGlass = ghost.glassStays, effects = effects, height = resolved.metrics.buttonWidthDp.dp,
+            clipToGlass = ghost.glassStays, effects = effects, height = resolved.metrics.heightDp.dp,
             searchInk = searchInk.takeIf { ghost.searchSwap },
             modifier = Modifier.align(Alignment.CenterStart).offset(x = element.leftDp.dp)) { memory.forget(ghost) }
         }
         for (element in arrivals.values) key(element) {
           val glass = memory.glassIds.getValue(element.groupId!!)
           FluidToolbarFadingFace(element, glass, namespace, plane, entering = true,
-            clipToGlass = true, effects = effects, height = resolved.metrics.buttonWidthDp.dp,
+            clipToGlass = true, effects = effects, height = resolved.metrics.heightDp.dp,
             searchInk = searchInk.takeIf { element.item.id in memory.searchArrivals },
             modifier = Modifier.align(Alignment.CenterStart).offset(x = element.leftDp.dp),
             group = resolved.groups.first { it.id == element.groupId },
@@ -1847,7 +1940,11 @@ internal fun fluidToolbarModelOf(declaration: FluidToolbarDeclaration, title: St
   val density = LocalDensity.current
   val measurer = rememberTextMeasurer()
   val textStyle = FluidToolbarDefaults.textStyle()
+  val captionStyle = FluidToolbarDefaults.captionStyle()
   val scheme = MaterialTheme.colorScheme
+  // F8.110 (M-119): con il testo di adesso, una riga della scritta ci sta sotto l'icona? Se no, niente scritte.
+  val captionsFit = declaration.buttons.values.any { it.caption != null } &&
+    fluidToolbarCaptionFits(measurer.measure("Ag", captionStyle, maxLines = 1, softWrap = false).size.height / density.density)
   return fluidToolbarModel(
     declaration = declaration,
     textWidthDp = { text ->
@@ -1857,6 +1954,10 @@ internal fun fluidToolbarModelOf(declaration: FluidToolbarDeclaration, title: St
     tintOf = { fluidToolbarTint(it, scheme.primary, scheme.error) },
     title = title,
     keyboardContext = keyboardContext,
+    captionWidthDp = if (!captionsFit) null else { text ->
+      val px = measurer.measure(text, captionStyle, maxLines = 1, softWrap = false).size.width
+      ceil(px / density.density) + FluidToolbarDefaults.CaptionSidePadding.value * 2f
+    },
   )
 }
 
@@ -1938,7 +2039,7 @@ private fun FluidToolbarGroupPiece(
       .fluidGlassDriven(surface, FluidCapsuleShape, currentGlassBackdrop(), groupPress.press)
       .onPlaced { groupPress.glass = it }
       .then(if (keyboardVeil) Modifier.fluidKeyboardVeil(if (primary) scheme.primary else scheme.surface) else Modifier)
-      .size(group.widthDp.dp, resolved.metrics.buttonWidthDp.dp),
+      .size(group.widthDp.dp, resolved.metrics.heightDp.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     for (item in group.items) {
@@ -2164,6 +2265,8 @@ private data class FluidToolbarFace(
   val height: Dp = 0.dp,
   /** Il contenuto libero parla da sé (F8.67): un controllo dentro un elemento libero senza nome, tocco e menu. */
   val speaks: Boolean = false,
+  /** F8.110 (M-119) · La scritta sotto l'icona, o null: solo l'icona. Il nome per TalkBack non cambia (sta nel bersaglio). */
+  val caption: String? = null,
 )
 
 /** La taglia dell'icona di un tasto della barra: quella del chevron per l'indietro, quella della barra per gli altri. */
@@ -2220,18 +2323,22 @@ private fun FluidToolbarSlot(
   // F8.67 (M-72): l'indicatore della sincronizzazione apre il suo dettaglio, che la barra tiene nella sua memoria.
   val tap: (() -> Unit)? = entry?.takeIf { it.sync != null }?.let { syncing -> { memory.syncDetails = syncing.id } }
     ?: entry?.onClick
+  // F8.110 (M-120): la forma scritta di un tasto con icona (la barra l'ha scelta quando c'è posto): la scritta, senza icona.
+  val asText = entry?.richText != null && item.role == FluidToolbarRole.Text && item.symbol == null
   val face = FluidToolbarFace(
     key = item.glassContent,
-    icon = if (overflow) FluidIcons.MoreHoriz else entry?.icon,
-    text = entry?.text,
+    icon = if (overflow) FluidIcons.MoreHoriz else entry?.icon.takeIf { !asText },
+    // F8.110 (M-117): la forma corta del conteggio, se la barra l'ha presa ([FluidToolbarItem.label] è quella di adesso).
+    text = if (asText) entry?.richText else entry?.text?.let { item.label ?: it },
     color = if (onGlass) color else lerp(color, scheme.primary, selection.value),
     custom = entry?.custom,
     size = iconSize,
     typed = if (typeSlot == null) null else ({ faceColor -> typeSlot.Face(faceColor, iconSize, onGlass) }),
     countdown = countdown,
     width = widthDp.dp,
-    height = resolved.metrics.buttonWidthDp.dp,
+    height = resolved.metrics.heightDp.dp,
     speaks = ownControls,
+    caption = item.caption,
   )
   val label = when {
     overflow -> declaration.overflowLabel ?: labels.more
@@ -2319,7 +2426,7 @@ private fun FluidToolbarSlot(
   Box(
     Modifier
       .width(width)
-      .height(resolved.metrics.buttonWidthDp.dp)
+      .height(resolved.metrics.heightDp.dp)
       .then(if (interactive) Modifier.fluidToolbarTransitionSource(
         item.id, pane, modalHandoff,
       ) else Modifier)
@@ -2434,7 +2541,7 @@ private fun FluidToolbarSlot(
     // ([fluidToolbarTarget]); prima era un `clickable` (e `combinedClickable` per il menu dichiarato).
     if (targetsShown && zone == null && !ownControls) Box(
       Modifier
-        .requiredSize(max(width, FluidMetrics.TouchTarget), FluidMetrics.TouchTarget)
+        .requiredSize(max(width, FluidMetrics.TouchTarget), max(resolved.metrics.heightDp.dp, FluidMetrics.TouchTarget))
         .then(if (active != null) Modifier.clearAndSetSemantics { } else Modifier)
         .then(
           when {
@@ -2676,6 +2783,20 @@ private fun FluidToolbarFaceContent(face: FluidToolbarFace, textStyle: TextStyle
     face.custom != null -> Box(if (face.speaks) Modifier else Modifier.clearAndSetSemantics { },
       contentAlignment = Alignment.Center) { face.custom.invoke() }
     face.typed != null -> face.typed.invoke(face.color)
+    // F8.110 (M-119): l'icona e, sotto, la sua scritta breve. Una riga sola, mai a capo: se non ci sta il posto lo ha già
+    // detto la barra (le scritte cedono prima delle icone) e qui arriva solo una scritta che ci sta.
+    face.caption != null && face.icon != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+      FluidIcon(imageVector = face.icon, contentDescription = null, tint = face.color, size = face.size)
+      Spacer(Modifier.height(FluidToolbarDefaults.CaptionGap))
+      Text(
+        text = face.caption,
+        style = FluidToolbarDefaults.captionStyle(),
+        color = face.color,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
     face.text != null -> Text(
       text = face.text,
       style = textStyle,

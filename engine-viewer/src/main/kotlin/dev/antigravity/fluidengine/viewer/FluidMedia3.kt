@@ -185,9 +185,21 @@ class FluidMedia3Session(val player: Player) : FluidMediaSession, FluidMediaDura
       logged = failure
       Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}); ${FluidLogFailure.describe(failure)}")
     }
-    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
+    // F8.111 (E-83): il tipo che il file dichiara (MIME o estensione) sceglie la frase del 3003; resta fuori dal registro.
+    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message, expectedContainer(it, readable)) }
     val size = player.videoSize
     videoAspectRatio = if (size.width > 0 && size.height > 0) size.width * size.pixelWidthHeightRatio / size.height else null
+  }
+
+  /**
+   * F8.111 (E-83) · Il tipo che il file in errore dichiara, per [FluidMediaErrorStrings.describe]: il MIME del `MediaItem` o
+   * l'ultimo pezzo del suo indirizzo. Si legge solo per il contenitore che non si legge (3003): gli altri codici non ne
+   * hanno bisogno.
+   */
+  private fun expectedContainer(failure: PlaybackException, readable: Boolean): String? {
+    if (failure.errorCode != PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || !readable) return null
+    val local = player.currentMediaItem?.localConfiguration ?: return null
+    return local.mimeType ?: local.uri.lastPathSegment
   }
 
   /** Aggiorna la posizione a ogni fotogramma mentre suona, e si ferma quando smette. Non torna mai: si annulla. */

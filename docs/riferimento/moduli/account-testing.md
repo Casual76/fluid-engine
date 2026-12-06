@@ -129,6 +129,10 @@ capacità per capacità.
 | `peerProposesSeal(…)`, `peerAcceptsSeal(…)`, `bothProposeSeal(…)`, `sealActiveElsewhere(…)`, `incomingSealed(…)` | il rito della parola, dalle due parti | `chat.seal` |
 | `fault(method, point, action, times)`, `streamFault(fault)`, `notices(mode)`, `flushNotices()` | i guasti e gli avvisi | tutte |
 
+Per provare una citazione ricevuta il cui autore è sconosciuto allo Store (F8.114), usa
+`h.store.incoming(…, re = ChatReceivedQuote.WithoutAuthor(mid))` o lo stesso argomento in `h.store.incomingFile(…)`.
+Il finto manda `re` con il solo `mid` e la facciata legge il messaggio intero.
+
 Cosa si guarda: `fallbackLog` e `fallbackVisible` (la riserva dello Store), `dailyNotices` (l'avviso al giorno),
 `deliveries(mid)` (quante buste ha avuto ogni destinatario: mai più di una), `channelLog` (`ci-sei`, `ci-sono`,
 `scrive`, `fine`), `receiptsSent`, `calls` (per contare le chiamate di Mail), `wipeOrders`, `pending`, `sealLog`.
@@ -164,7 +168,7 @@ In fondo a ogni scenario nessuna risposta deve essere uscita fuori schema, con u
 | `B15` | si perde solo l'archivio della coda: coda nuova, nessun `gap` inventato | P4, P9 |
 | `B16` | si perde solo lo stato: stessa coda, nessun doppione | P4 |
 | `B17` | stesso `mid` e contenuto, contenuto diverso (`mid_reused`), campo sconosciuto (`unsupported`) | P5 |
-| `B18` | i limiti e la forma di Mail: `too_large`, `bad_request`, `from: "me"`, conversazione sconosciuta | P5 |
+| `B18` | i limiti e la forma in invio: `too_large`, `bad_request` se manca l’autore della citazione, `from: "me"`, conversazione sconosciuta | P5 |
 | `B19` | Store ucciso durante un invio (in tre punti): arriva una volta sola | P5 |
 | `B20` | risposta persa dopo l'azione: `chat.send` e `chat.ack` si ripetono senza doppioni | P5, P3 |
 | `B21` | buste perse dopo «in coda»: `failed` con `lost`, poi Riprova | P5, P6 |

@@ -915,6 +915,13 @@ internal fun fluidTransferAction(item: FluidTransferItem, labels: FluidTransferL
  * ([FluidTransferItem.waitingPhrase]) se c'è. Un conflitto o un esito da controllare tengono la pillola, ferma, finché la
  * persona non li ha visti: «Serve una scelta», «Da controllare», senza «Riprendi».
  *
+ * F8.111 (E-81 ed E-82 di Pampa Archive): la pausa è quella del lavoro mostrato ([FluidTransferState.Paused]), non «nessun
+ * lavoro attivo»: un conflitto o un esito da controllare non dicono «In pausa» né mostrano il segno della pausa, e TalkBack
+ * dice cosa aspettano ([FluidActivity.attention]). Quando la pillola si chiude, la spunta c'è solo se il trasferimento che
+ * mostrava è finito riuscito ([FluidTransferState.Completed]); se non è riuscito, il motivo; se è stato annullato, se è
+ * sparito dalla lista o se è finito in un altro modo, la pillola si chiude senza esito. L'esito di un altro trasferimento
+ * della lista non conta.
+ *
  * @param onOpen «Apri» nella card: di solito la pagina «Trasferimenti».
  */
 @Composable
@@ -942,7 +949,8 @@ fun FluidTransferActivity(
       canPause = item.canPause && !item.state.attention,
       canResume = !item.state.attention,
       canCancel = item.canCancel && item.state != FluidTransferState.Review,
-      paused = overview.active.isEmpty(),
+      paused = item.state == FluidTransferState.Paused,
+      attention = item.state.attention,
       detail = when (item.state) {
         FluidTransferState.Waiting -> item.waitingPhrase ?: labels.conditions.waitingFor(item.waitingFor)
         FluidTransferState.Paused -> labels.paused
@@ -952,15 +960,14 @@ fun FluidTransferActivity(
       },
     )
   }
-  val last = remember { mutableStateOf<FluidTransferItem?>(null) }
-  // L'ultimo trasferimento visto, per l'esito quando la pillola si chiude.
-  val seen = lead ?: overview.items.maxByOrNull { it.finishedAtMillis ?: 0L }
+  // F8.111 (E-82): il trasferimento che la pillola mostra (scritto quando si pubblica, mai letto in composizione); l'esito si
+  // decide sul suo stato in questa composizione, non sull'ultimo finito della lista.
+  val shown = remember { FluidTransferShown() }
   val currentControls by rememberUpdatedState(controls)
   val currentOpen by rememberUpdatedState(onOpen)
   LaunchedEffect(face) {
-    // L'esito si decide sull'ultimo visto: quello di questa composizione, anche se l'effetto parte prima del SideEffect.
-    if (face == null && seen != null) last.value = seen
     if (face != null) {
+      shown.id = face.leadId
       activities.publish(
         FluidActivity.transfer(
           id = id,
@@ -970,6 +977,7 @@ fun FluidTransferActivity(
           icon = face.icon,
           detail = face.detail,
           paused = face.paused,
+          attention = face.attention,
           onPause = if (face.canPause) ({ currentControls.pause(face.leadId) }) else null,
           onResume = if (face.canResume) ({ currentControls.resume(face.leadId) }) else null,
           onCancel = if (face.canCancel) ({ currentControls.cancel(face.leadId) }) else null,
@@ -978,16 +986,18 @@ fun FluidTransferActivity(
         ),
       )
     } else {
-      val ended = last.value
+      val ended = shown.id?.let { leadId -> overview.items.firstOrNull { it.id == leadId } }
+      shown.id = null
       when {
+        // Sparito senza esito: nessuna spunta.
         ended == null -> activities.remove(id)
+        ended.state == FluidTransferState.Completed -> activities.finish(id, FluidActivityOutcome.succeeded())
         ended.state == FluidTransferState.Failed -> activities.finish(id, FluidActivityOutcome.failed(labels.failure(ended.failure)))
-        ended.state == FluidTransferState.Cancelled -> activities.remove(id)
-        else -> activities.finish(id, FluidActivityOutcome.succeeded())
+        // Annullato o finito in un altro modo: nessuna spunta.
+        else -> activities.remove(id)
       }
     }
   }
-  SideEffect { if (seen != null) last.value = seen }
   DisposableEffect(activities, id) { onDispose { activities.remove(id) } }
 }
 
@@ -1002,8 +1012,14 @@ private data class FluidTransferFace(
   val canResume: Boolean,
   val canCancel: Boolean,
   val paused: Boolean,
+  val attention: Boolean,
   val detail: String?,
 )
+
+/** F8.111 (E-82) · L'id del trasferimento che la pillola mostra: un segnaposto, non uno stato di Compose. */
+private class FluidTransferShown {
+  var id: String? = null
+}
 
 /** L'id di serie dell'attivita' dei trasferimenti nella pillola. */
 const val FluidTransferActivityId: String = FluidTransferLiveUpdateId

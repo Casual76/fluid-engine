@@ -21,15 +21,18 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.notify.FluidNotifyCenter
 import java.io.File
+import java.security.MessageDigest
 import java.time.ZoneId
 import kotlin.random.Random
 
@@ -115,6 +118,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   val context: Context = context.applicationContext
 
   /** La configurazione di adesso. */
+  @Volatile
   var config: FluidNotifyConfig = config
     private set
 
@@ -222,6 +226,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
    * Crea (o aggiorna nome e descrizione di) tutti i canali e i loro gruppi. Android usa l'importanza solo alla prima
    * creazione: dopo decide l'utente, e l'engine non la cambia mai.
    */
+  @Synchronized
   fun ensureChannels() {
     val nm = notificationManager()
     val groups = channels.mapNotNull { it.group }.distinctBy { it.id }
@@ -235,6 +240,55 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
         }
       },
     )
+  }
+
+  @Synchronized
+  private fun replaceConfig(config: FluidNotifyConfig) {
+    this.config = config
+    ensureChannels()
+  }
+
+  /**
+   * Toglie il gruppo [id] di canali e le notifiche dei suoi canali, comprese quelle in attesa del riepilogo.
+   * Si può chiamare da qualsiasi filo: la rimozione avviene sul principale. L'app esclude il gruppo dalle prossime
+   * configurazioni finché l'account a cui appartiene resta fuori.
+   */
+  fun removeChannelGroup(id: String) = onMain {
+    val nm = notificationManager()
+    val onScreen = active()
+    val removedIds = synchronized(this) {
+      val previous = config
+      val declared = previous.channels.filter { it.group?.id == id }
+      val removed = (nm.notificationChannels.filter { it.group == id }.map { it.id } + declared.map { it.id }).toSet()
+      nm.deleteNotificationChannelGroup(id)
+      if (removed.isEmpty()) return@onMain
+      if (declared.isNotEmpty()) {
+        config = FluidNotifyConfig(
+          channels = previous.channels.filterNot { it.group?.id == id },
+          smallIcon = previous.smallIcon,
+          color = previous.color,
+          labels = previous.labels,
+          onEvent = previous.onEvent,
+          launchActivity = previous.launchActivity,
+        )
+      }
+      store.update { memory ->
+        memory.copy(
+          digestQueue = memory.digestQueue.filterNot { it.channel in removed },
+          digestChannels = memory.digestChannels - removed,
+        )
+      }
+      removed
+    }
+    val notifications = onScreen.filter { it.notification.channelId in removedIds }
+    notifications.forEach { poster.cancel(it.tag, it.id) }
+    digestPublished.values.removeAll { it.channel in removedIds }
+    notifications.mapNotNull { it.notification.group }.toSet()
+      .filter { it == DigestGroup || it.startsWith(ThreadGroupPrefix) }
+      .forEach(::summaryLater)
+    armDigest()
+    centerImpl.refreshAll()
+    tidyConversations()
   }
 
   /** Vero se le notifiche dell'app sono accese (da Android 13: il permesso è concesso). */
@@ -271,9 +325,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     val urgent = message.urgent ?: !channel.digestible
     if (memory.digestEnabled && !urgent && channel.digestible && channel.id in memory.digestChannels) {
       // Al più [FluidNotifyProfile.DigestQueueSize], le più recenti: Android non ne mostra di più per un'app.
-      store.update {
-        it.copy(digestQueue = (it.digestQueue.filterNot { q -> q.id == message.id } + message).takeLast(FluidNotifyProfile.DigestQueueSize))
-      }
+      if (!enqueueDigest(message, channel)) return FluidNotifyResult.ChannelOff
       armDigest()
       centerImpl.refreshSettings()
       return FluidNotifyResult.InDigest
@@ -281,6 +333,19 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     onMain { show(message, channel, digest = false) }
     return FluidNotifyResult.Posted
   }
+
+  @Synchronized
+  private fun enqueueDigest(message: FluidNotifyMessage, channel: FluidNotifyChannel): Boolean {
+    if (!channelGroupUnchanged(channel)) return false
+    store.update { memory ->
+      val queue = memory.digestQueue.filterNot { it.id == message.id } + message
+      memory.copy(digestQueue = queue.takeLast(FluidNotifyProfile.DigestQueueSize))
+    }
+    return true
+  }
+
+  private fun channelGroupUnchanged(channel: FluidNotifyChannel): Boolean =
+    channel.group == null || this.channel(channel.id)?.group?.id == channel.group.id
 
   /** Toglie la notifica [messageId] (e ricalcola il riassunto del suo filo). */
   fun cancel(messageId: String) = onMain {
@@ -325,20 +390,26 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   // che Android tiene per una conversazione (`removeDynamicShortcuts`, non `removeLongLivedShortcuts`) resta, così la scelta
   // «prioritaria» dell'utente non si perde fra un messaggio e l'altro.
 
-  /** L'id della scorciatoia (e la chiave della `Person`) della conversazione con [person]. */
-  private fun conversationId(person: String): String = ConversationShortcutPrefix + person.trim().lowercase()
+  /** L'id di Android e la chiave della Person usano lo stesso valore. Quello nuovo ha un prefisso distinto. */
+  private fun conversationId(person: String, key: String?): String {
+    if (key == null) return ConversationShortcutPrefix + person.trim().lowercase()
+    val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+    return StableConversationShortcutPrefix + Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+  }
+
+  private fun isConversationShortcut(id: String): Boolean =
+    id.startsWith(ConversationShortcutPrefix) || id.startsWith(StableConversationShortcutPrefix)
 
   /**
    * Pubblica, o rinfresca, la scorciatoia della conversazione con [person] prima della notifica, e ne dà l'id; null se non
    * c'è posto (il menu è pieno di scorciatoie dell'app) o se Android la rifiuta: allora la notifica resta un messaggio.
    */
-  private fun conversationShortcut(person: String, sender: Person): String? = runCatching {
-    val id = conversationId(person)
+  private fun conversationShortcut(id: String, person: String, sender: Person): String? = runCatching {
     val max = ShortcutManagerCompat.getMaxShortcutCountPerActivity(context)
     if (max <= 0) return null
     tidyConversations(keep = id)
     val dynamic = ShortcutManagerCompat.getDynamicShortcuts(context)
-    val ours = dynamic.filter { it.id.startsWith(ConversationShortcutPrefix) }
+    val ours = dynamic.filter { isConversationShortcut(it.id) }
     if (ours.none { it.id == id } && dynamic.size >= max) {
       // Il tetto: esce la conversazione usata meno di recente, mai una scorciatoia dell'app.
       val oldest = ours.minByOrNull { it.lastUsed() } ?: return null
@@ -349,6 +420,11 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       .setShortLabel(person)
       .setLongLived(true)
       .setPerson(sender)
+      .apply {
+        val icon = sender.icon
+        // Il collegamento nel launcher accetta solo bitmap o risorse. La Person può portare anche una URI.
+        if (icon != null && icon.type in ShortcutIconTypes) setIcon(icon)
+      }
       .setCategories(setOf(ConversationCategory))
       .setIntent(conversationIntent())
       .setExtras(PersistableBundle().apply { putLong(ExtraLastUsed, stamp) })
@@ -364,7 +440,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
   internal fun tidyConversations(keep: String? = null) {
     runCatching {
       val candidates = ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }
-        .filter { it.startsWith(ConversationShortcutPrefix) && it != keep }
+        .filter { isConversationShortcut(it) && it != keep }
       if (candidates.isEmpty()) return@runCatching
       val live = active().mapNotNull { it.notification.shortcutId }.toSet()
       val stale = candidates.filterNot { it in live }
@@ -434,6 +510,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       else -> null
     }
     gate.submit("msg/${message.id}", group = message.thread) {
+      // Fra post e il turno della notifica l'app può aver tolto il gruppo del canale.
+      if (!channelGroupUnchanged(channel)) return@submit
       // La raffica, decisa al turno della porta (quando le notifiche di prima sono già a schermo): dopo la prima del filo,
       // le altre entro la finestra arrivano in silenzio, raccolte. Se l'utente ha già scartato tutto il filo, la
       // notifica dopo suona di nuovo (R2).
@@ -471,11 +549,15 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       .setContentIntent(openIntent(message.open, "msg:${message.id}"))
       .setCategory(channel.category ?: if (message.person != null) NotificationCompat.CATEGORY_MESSAGE else null)
     config.color?.let { builder.setColor(it) }
+    if (message.person == null || sdk < 28) {
+      message.personIcon?.let { builder.setLargeIcon(it.toIcon(context)) }
+    }
     if (message.person != null) {
       val me = Person.Builder().setName(config.labels.meName).build()
-      val sender = Person.Builder().setName(message.person).setKey(conversationId(message.person)).build()
+      val id = conversationId(message.person, message.conversationKey)
+      val sender = Person.Builder().setName(message.person).setKey(id).setIcon(message.personIcon).build()
       // La conversazione vera: la scorciatoia prima della notifica, poi la notifica legata a lei (R2, domanda 2).
-      conversationShortcut(message.person, sender)?.let { builder.setShortcutId(it) }
+      conversationShortcut(id, message.person, sender)?.let { builder.setShortcutId(it) }
       // Chi la toglie avvisa l'engine: una conversazione senza più notifiche esce dal menu dell'icona.
       builder.setDeleteIntent(messagePendingIntent(FluidNotifyReceiver.ActionMessageDismissed, message.id, "", mutable = false))
       builder.setStyle(
@@ -630,12 +712,13 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     // Una nuova richiesta rimette il riassunto in fondo, dietro anche ai messaggi aggiunti alla coda.
     gate.cancel("digest")
     ready.forEach { message ->
-      val channel = channel(message.channel)!!
+      val channel = channel(message.channel) ?: return@forEach
       gate.submit("msg/${message.id}", group = message.thread) {
         // Col riepilogo acceso aspetta anche il canale «Riepilogo» (Muse A). Spento, quel canale non conta più (R5 · C5,
         // W4 Sol 2): ciò che aspettava esce sul canale del messaggio, in silenzio, invece di restare in coda per sempre.
         val digestOn = store.read().digestEnabled
-        if (!canPost(channel.id) || (digestOn && !channelAllowed(FluidNotifyChannel.DigestId))) return@submit
+        if (!channelGroupUnchanged(channel) || !canPost(channel.id)) return@submit
+        if (digestOn && !channelAllowed(FluidNotifyChannel.DigestId)) return@submit
         if (digestOn) {
           poster.notify(MessageTagPrefix + message.id, MessageNotificationId, buildMessage(message, channel, DigestGroup, alert = false))
           digestPublished[message.id] = message
@@ -914,6 +997,8 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
     internal const val ExtraThread = "fluid.thread"
     /** Il prefisso delle scorciatoie delle conversazioni dell'engine: le altre sono dell'app, e non si toccano. */
     internal const val ConversationShortcutPrefix = "fluid.person/"
+    private const val StableConversationShortcutPrefix = "fluid.conversation/"
+    private val ShortcutIconTypes = setOf(IconCompat.TYPE_BITMAP, IconCompat.TYPE_ADAPTIVE_BITMAP, IconCompat.TYPE_RESOURCE)
     /** Negli extra di una scorciatoia di conversazione: quando l'ha usata l'ultima notifica (per il tetto). */
     private const val ExtraLastUsed = "fluid.lastUsed"
     /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION`. */
@@ -940,8 +1025,7 @@ class FluidNotify private constructor(context: Context, config: FluidNotifyConfi
       // Un'Application nuova vuol dire un processo nuovo (nelle prove Robolectric, una prova nuova): si riparte da capo.
       if (current != null && current.context !== context.applicationContext) reset()
       if (current != null && instance != null) {
-        current.config = config
-        current.ensureChannels()
+        current.replaceConfig(config)
         if (byApp) current.installedNow()
         return current
       }

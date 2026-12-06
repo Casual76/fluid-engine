@@ -46,12 +46,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachment
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachmentStyle
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.foundation.ThemeMode
 import dev.antigravity.fluidengine.ui.fluid.ContinuousCornerShape
 import dev.antigravity.fluidengine.ui.fluid.FluidCapsuleAction
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerSlots
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.FluidScreen

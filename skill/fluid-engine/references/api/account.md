@@ -326,6 +326,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `class FakeChatStore(val clock: FakeChatClock = FakeChatClock(), val disk: FakeChatDisk = FakeChatDisk(), seed: Long = 47L) : AccountTransport, ChatScene` — **Il motore finto della Chat** (M-47, punto 1): uno Store che parla il contratto `chat.*` senza crittografia e senza rete. È un [AccountTransport]: si attacca al cliente dell'account come lo Store vero, e la facciata `PampaChats` non sa la differenza. Per la base (`chat`) fa tutto; per file, gruppi (provvisori), presenza, sigilli e copia della Chat fa le macchine a stati che Mail vede.
   - `val streams` — La porta dei flussi finta (biglietti in memoria, coi guasti dei flussi).
   - `val host: dev.antigravity.fluidengine.account.StoreHost?` — Lo Store visto dal cliente: `null` quando è disinstallato.
+  - `fun incoming(cid: String, from: String, text: String, re: ChatReceivedQuote.WithoutAuthor, at: Long? = null, mid: String? = null): String` — Un messaggio in arrivo quando lo Store non conosce l'autore citato.
+  - `fun incomingFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, re: ChatReceivedQuote): String` — Un file in arrivo con una citazione, anche se manca l'autore citato.
   - `val violations: List<String> get()` — Le risposte sopra il tetto che il trasporto ha rifiutato senza che un guasto lo chiedesse: devono essere zero.
   - `companion object`
     - `const val PACKAGE`
@@ -777,7 +779,11 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `companion object`
     - `fun of(wire: String?): ChatDeliveryState?`
 - `data class ChatDeliveryCount(val total: Int, val accepted: Int, val waiting: Int, val failed: Int)` — I numeri di un invio a un gruppo: «preso in carico per 27 di 30».
-- `data class ChatQuote(val mid: String, val from: String)` — Una citazione nella forma di Mail: il `mid` e l'autore (`pid` o [ChatRef.ME]). Mai un pezzetto di testo.
+- `sealed interface ChatReceivedQuote` — Il riferimento a un messaggio citato in ricezione.
+  - `val mid: String`
+  - `val from: String?`
+  - `data class WithoutAuthor(override val mid: String) : ChatReceivedQuote` — Lo Store non conosce l'autore citato per chi riceve. La citazione conserva il `mid`.
+- `data class ChatQuote(override val mid: String, override val from: String) : ChatReceivedQuote` — Una citazione con autore (`pid` o [ChatRef.ME]), richiesta in invio. Porta solo il riferimento.
 - `sealed interface ChatItem` — Una voce della coda di Mail (§ 1.6). Ogni voce si conferma, anche quelle che Mail non sa usare.
   - `val seq: Long`
   - `val cid: String?`
@@ -795,8 +801,8 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
   - `data class Unknown(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val visible: Boolean, val minStore: String?, val minMail: String?) : ChatItem` — Una cosa che lo Store non sa aprire, o che questa Mail non conosce: si mette da parte e **si conferma**.
   - `data class Unrecognized(override val seq: Long, override val cid: String?, override val at: Long, override val notify: Boolean, val kind: String, val raw: JsonObject) : ChatItem` — Una voce che **questa facciata** non sa leggere (un `kind` nuovo, o una forma storta): [raw] è il JSON intero. Come [Unknown], si mette da parte e si conferma: la coda non si ferma (§ 1.3, regola 2).
 - `sealed interface ChatMessageBody` — Il corpo di un messaggio per Mail: la copia ripulita della busta (§ 1.6), un tipo per riga della tabella.
-  - `data class Text(val text: String, val re: ChatQuote?, val seal: String?) : ChatMessageBody` — `messaggio`: testo, citazione, sigillo scelto (al passo 1 solo `k`).
-  - `data class File(val kind: ChatFileKind, val name: String, val mime: String, val size: Long, val sha: String, val exp: Long?, val width: Int?, val height: Int?, val thumb: String?, val durationMs: Long?, val wave: List<Int>?, val text: String?, val re: ChatQuote?, val seal: String?) : ChatMessageBody` — `file`: una foto, una voce o un file. Il file vero si prende con `chat.file.fetch` e `chat.file.open`.
+  - `data class Text(val text: String, val re: ChatReceivedQuote?, val seal: String?) : ChatMessageBody` — `messaggio`: testo, citazione, sigillo scelto (al passo 1 solo `k`).
+  - `data class File(val kind: ChatFileKind, val name: String, val mime: String, val size: Long, val sha: String, val exp: Long?, val width: Int?, val height: Int?, val thumb: String?, val durationMs: Long?, val wave: List<Int>?, val text: String?, val re: ChatReceivedQuote?, val seal: String?) : ChatMessageBody` — `file`: una foto, una voce o un file. Il file vero si prende con `chat.file.fetch` e `chat.file.open`.
   - `data class Sealed(val s: String, val k: String, val c: String) : ChatMessageBody` — `sigillato`: la forma chiusa [c], così com'è; si apre con `chat.seal.open` solo col sigillo aperto qui.
   - `data class Share(val reply: Boolean, val app: String, val label: String, val link: String) : ChatMessageBody` — `condivisione` e `risposta`: la card minima. Il titolo dell'app non passa; il contenuto resta all'app.
   - `data class GroupInvite(val name: String, val by: String, val invite: String) : ChatMessageBody` — `invito-gruppo`: il nome del gruppo, chi invita, e un [invite] **opaco** da ridare a `chat.group.join`.

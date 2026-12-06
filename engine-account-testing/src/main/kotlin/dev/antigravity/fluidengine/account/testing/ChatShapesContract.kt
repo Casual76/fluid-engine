@@ -65,7 +65,7 @@ abstract class ChatShapesContract : ChatContractTest() {
     assertTrue(page.items.none { it is ChatItem.Unrecognized })
     for (kind in ChatWire.Kind.ALL) for (item in ChatExamples.items(kind).items) {
       val read = ChatJson.item(item)
-      assertFalse("voce $kind non letta: $item", read is ChatItem.Unrecognized)
+      assertFalse("voce $kind non letta: seq ${read.seq}", read is ChatItem.Unrecognized)
     }
   }
 

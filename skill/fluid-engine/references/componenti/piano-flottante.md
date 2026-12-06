@@ -75,7 +75,11 @@ grappoli fermi e i contenuti in volo si spostano di quanto il layout ha spostato
 e il passo dopo chiude il viaggio come sempre. Fino alla F8.103b, coi vetri che viaggiavano (nel guscio vero di Pampa
 Mail aprire una mail la segna come letta, e il segno del sync compare nella barra mentre la colonna si stringe) la barra
 restava ancora indietro di uno spostamento: in Robolectric fino a 158 px, sull'emulatore di Mail per 3–5 fotogrammi la
-scritta del campo fuori dalla capsula e l'avatar staccato dal suo disco. **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
+scritta del campo fuori dalla capsula e l'avatar staccato dal suo disco. In viaggio si seguono i **bordi** del pezzo, non
+solo il centro (F8.107): un vetro che nello stesso passo cambia misura (il campo della barra in alto che, col titolo
+agganciato, prende lo spazio che resta e cresce con la colonna mentre il segno del sync viaggia) arriva alla misura nuova,
+e il ritaglio del suo contenuto in volo con lui; prima restava largo com'era, spostato del centro, e il contenuto ancorato
+all'inizio ne usciva da un lato (in Robolectric la lente del campo 40 px fuori dalla capsula). **Il viaggio esce dal contenitore**: il superamento di chi nasce e la spinta di chi
 accoglie arrivano fino al bordo della **finestra**, non del contenitore, quindi un contenitore che fascia la sua riga (il
 caso tipo, e le barre) ha la coreografia intera senza un riquadro inventato; un genitore che ritaglia (`clip`, una lista
 che ritaglia il suo riquadro) la taglia col resto. Un vetro che sta **dentro** un pannello dello stesso contenitore

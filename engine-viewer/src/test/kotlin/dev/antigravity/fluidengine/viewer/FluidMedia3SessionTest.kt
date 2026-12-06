@@ -1,6 +1,7 @@
 package dev.antigravity.fluidengine.viewer
 
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -45,6 +46,8 @@ class FluidMedia3SessionTest {
     override fun getCurrentPosition() = position
     override fun getDuration() = durationMs
     override fun isCurrentMediaItemSeekable() = seekable
+    // F8.111 (E-83): il 3003 legge il tipo del file in errore; questo lettore non ne ha.
+    override fun getCurrentMediaItem(): MediaItem? = null
     override fun isCommandAvailable(command: Int) = command in commands
     override fun getPlayerError() = playerErrorValue
     override fun getVideoSize() = size

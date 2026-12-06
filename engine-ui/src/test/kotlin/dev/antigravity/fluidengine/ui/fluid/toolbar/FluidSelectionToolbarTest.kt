@@ -153,7 +153,7 @@ class FluidSelectionToolbarTest {
 
   // --- «Seleziona tutto» e «Deseleziona» ---------------------------------------------------------------------------
 
-  @Test fun `Seleziona tutto passa alla forma tutto-tranne e diventa Deseleziona, anche dopo le esclusioni`() {
+  @Test fun `Seleziona tutto passa alla forma tutto-tranne e diventa Deseleziona tutto, anche dopo le esclusioni`() {
     val state = state(3, 5)
     val before = selecting(state)
     val selectAll = before.buttons.getValue(FluidSelectionToolbarIds.SelectAll)
@@ -168,7 +168,7 @@ class FluidSelectionToolbarTest {
     // Una lista paginata da 50.000 righe: il numero lo dà l'app con lo stesso testimone.
     val all = selecting(state, count = state.countIn(50_000))
     val deselect = all.buttons.getValue(FluidSelectionToolbarIds.SelectAll)
-    assertEquals("Deseleziona", deselect.label)
+    assertEquals("Deseleziona tutto", deselect.label)
     assertTrue("lo stesso tondo, acceso", deselect.selected)
     assertEquals("50000 selezionati", all.selection!!.title)
     assertTrue(all.selection!!.allSelected)
@@ -202,7 +202,9 @@ class FluidSelectionToolbarTest {
   }
 
   @Test fun `quando il posto non basta escono le azioni, poi Seleziona tutto, poi il conteggio, e Fine per ultimo`() {
-    val bar = selecting(state(1), labels = FluidSelectionLabels(count = { "$it elementi selezionati in questa cartella" }))
+    // Anche la forma corta è lunga (F8.110: senza una forma corta più stretta la barra non ha da dove accorciare).
+    val long = { count: Int -> "$count elementi selezionati in questa cartella" }
+    val bar = selecting(state(1), labels = FluidSelectionLabels(count = long, countShort = long))
     val narrow = top(bar, width = 360f)
     assertTrue("«Fine» resta", FluidSelectionToolbarIds.Toggle in narrow.visibleIds())
     val hidden = narrow.overflow.map { it.id }

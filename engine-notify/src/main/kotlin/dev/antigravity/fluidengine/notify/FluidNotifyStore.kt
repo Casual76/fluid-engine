@@ -323,6 +323,8 @@ internal object FluidNotifyCodec {
       })
     }
     m.person?.let { put("person", it) }
+    m.conversationKey?.let { put("conversationKey", it) }
+    // L'immagine resta nel processo: la coda su disco contiene solo i dati della notifica.
     put("time", m.timeMillis)
     m.urgent?.let { put("urgent", it) }
     put("sensitive", m.sensitive)
@@ -347,6 +349,7 @@ internal object FluidNotifyCodec {
     timeMillis = o.long("time") ?: 0L,
     urgent = o.bool("urgent"),
     sensitive = o.bool("sensitive") ?: false,
+    conversationKey = o.string("conversationKey")?.takeIf { it.isNotBlank() },
   )
 
   private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.contentOrNull

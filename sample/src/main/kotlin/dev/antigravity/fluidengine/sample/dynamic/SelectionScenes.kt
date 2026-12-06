@@ -195,7 +195,15 @@ internal fun SelectionMailScene(onBack: () -> Unit) {
                   onDelete = putAway,
                   onArchive = putAway,
                   onMove = putAway,
-                  onMarkRead = { read = read + chosen(); exit() },
+                  // F8.110 (M-118): con tutto già letto il tasto porta a «non letti» (busta chiusa col pallino); con una
+                  // selezione mista vince «letti».
+                  onMarkRead = {
+                    val picked = chosen()
+                    read = if (picked.isNotEmpty() && read.containsAll(picked)) read - picked else read + picked
+                    exit()
+                  },
+                  selectionAllRead = visible.any { selection.isSelected(it.id) } &&
+                    visible.filter { selection.isSelected(it.id) }.all { it.id in read },
                 ),
               )
             } else {

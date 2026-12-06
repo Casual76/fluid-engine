@@ -26,6 +26,9 @@ import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme
 import java.lang.reflect.Method
 import java.time.Duration
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,7 +54,12 @@ import org.robolectric.annotation.GraphicsMode
  * messaggio, per il rapporto (al PC, non è il telefono). La mutazione: lo stesso conto con il piano costruito di proposito
  * sul filo principale, dentro il fotogramma, deve cadere.
  *
- * Prima del cambio la prova lascia un secondo di tempo vero: quello che ha l'utente fra la pagina che compare e il tocco.
+ * Prima del cambio la prova aspetta che il filo dei piani (`SymbolMagicWork`, in sottofondo) abbia finito il lavoro che
+ * la pagina gli ha dato: quello che succede al telefono nel tempo fra la pagina che compare e il tocco. Fino alla F8.109
+ * la prova lasciava un secondo di tempo vero (e mezzo dopo il primo cambio dell'icona dell'app): col PC carico non
+ * bastava, il primo cambio trovava il lavoro a meta' e la prova cadeva senza un difetto dell'engine (F8.109). Ora
+ * aspetta il lavoro stesso: un compito vuoto messo in coda sullo stesso filo, che passa solo quando quelli prima di lui
+ * sono finiti.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -97,13 +105,21 @@ class F8p5R4MagicMainThreadTest {
     Snapshot.sendApplyNotifications()
   }
 
-  /** Fotogrammi con il tempo vero che passa: quello che ha il lavoro in sottofondo fra la pagina e il tocco. */
-  private fun realTime(millis: Long) {
-    val end = System.nanoTime() + millis * 1_000_000
-    while (System.nanoTime() < end) {
-      frame()
-      Thread.sleep(10)
+  /** Il filo dei piani della Magic Replace (privato nell'engine): `Dispatchers.Default.limitedParallelism(1)`. */
+  private val work: CoroutineDispatcher = Class.forName("dev.antigravity.fluidengine.ui.fluid.FluidSymbolEffectKt")
+    .getDeclaredField("SymbolMagicWork").apply { isAccessible = true }.get(null) as CoroutineDispatcher
+
+  /**
+   * Aspetta il lavoro in sottofondo dei simboli in pagina (F8.109): qualche fotogramma perche' gli effetti partano e
+   * mettano in coda i piani, poi un compito vuoto sullo stesso filo, che e' uno solo e li fa in ordine. Due giri: un
+   * piano finito puo' riprendere sul filo principale e chiederne un altro.
+   */
+  private fun background() {
+    repeat(2) {
+      repeat(3) { frame() }
+      runBlocking { withContext(work) { } }
     }
+    repeat(3) { frame() }
   }
 
   private class Cost(val bytes: Long, val cpuMs: Double) {
@@ -145,10 +161,19 @@ class F8p5R4MagicMainThreadTest {
       }
     }
     repeat(10) { frame() }
-    realTime(1_000)
+    background()
     // Il codice della Magic Replace caricato e compilato su un'altra coppia, che non si misura.
     toggle { warm = FluidIcons.NotificationsActive }
     toggle { warm = FluidIcons.Notifications }
+    // F8.109: anche quello della sostituzione sfocata, su due icone non parenti (la campana e il microfono di FluidIcons).
+    // Il primo cambio dell'icona dell'app e' la prima sostituzione sfocata della prova, e caricava la prima volta
+    // `FluidGlassContentTransitionKt` (da `GlassContentCurves.blur`): in Robolectric ogni classe nuova passa dallo
+    // strumentatore, che sul filo principale alloca fino a 880 KiB (JFR, F8.109). Col PC scarico la caricava prima
+    // qualcos'altro, nel secondo di tempo vero; col PC carico no, e la prova cadeva a 670 KiB senza un piano costruito.
+    toggle { warm = FluidIcons.Mic }
+    background()
+    toggle { warm = FluidIcons.Notifications }
+    background()
     // La campana: primo cambio, ritorno, terzo cambio.
     val bellFirst = toggle { bell = FluidIcons.NotificationsOff }
     toggle { bell = FluidIcons.Notifications }
@@ -159,7 +184,7 @@ class F8p5R4MagicMainThreadTest {
     val micThird = toggle { mic = FluidIcons.MicOff }
     // L'icona dell'app: il primo cambio e' la sostituzione sfocata, e il piano si fa in sottofondo per i successivi.
     val appFirst = toggle { app = appMicOff }
-    realTime(500)
+    background()
     toggle { app = appMic }
     val appThird = toggle { app = appMicOff }
     val report = "campana: primo cambio $bellFirst, terzo $bellThird; microfono: primo $micFirst, terzo $micThird; " +

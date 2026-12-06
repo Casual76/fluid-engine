@@ -287,7 +287,19 @@ class FluidPlaybackController internal constructor(
       logged = failure
       Log.w(LogTag, "Riproduzione non riuscita: ${failure.errorCodeName} (${failure.errorCode}); ${FluidLogFailure.describe(failure)}")
     }
-    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message) }
+    // F8.111 (E-83): il tipo che il file dichiara (MIME o estensione) sceglie la frase del 3003; resta fuori dal registro.
+    error = failure?.let { FluidMediaErrorStrings.current.describe(it.errorCode, it.message, expectedContainer(it, current)) }
+  }
+
+  /**
+   * F8.111 (E-83) · Il tipo che il brano in errore dichiara, per [FluidMediaErrorStrings.describe]: il MIME del `MediaItem`,
+   * o l'ultimo pezzo del suo indirizzo (quello locale o, attraverso una sessione che lo toglie, quello della richiesta).
+   * Solo per il contenitore che non si legge (3003).
+   */
+  private fun expectedContainer(failure: PlaybackException, current: MediaItem?): String? {
+    if (failure.errorCode != PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED || current == null) return null
+    val local = current.localConfiguration
+    return local?.mimeType ?: local?.uri?.lastPathSegment ?: current.requestMetadata.mediaUri?.lastPathSegment
   }
 
   /** La posizione a ogni fotogramma mentre suona; ferma quando non suona. Non torna: si annulla. */

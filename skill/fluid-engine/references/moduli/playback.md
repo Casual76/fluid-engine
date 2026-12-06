@@ -119,7 +119,10 @@ l'elemento corrente restava ferma a 0:00 mentre il brano suonava.
 
 **`error` è una frase per una persona** (F8.96, richiesta E-73 di Pampa Archive, il seguito di E-65 del visore): la sceglie
 `FluidMediaErrorStrings.describe(errorCode, message)` di engine-ui dal codice di `PlaybackException` («Il file non si
-trova: …», «Non c'è il permesso…», «Il file non arriva: controlla la connessione…», …), nella lingua del telefono. Sono
+trova: …», «Non c'è il permesso…», «Il file non arriva: controlla la connessione…», …), nella lingua del telefono. Per il
+contenitore che non si legge (3003) guarda anche il tipo del brano (F8.111, E-83: il MIME, o l'estensione dell'indirizzo
+locale o, attraverso una sessione che lo toglie, di quello della richiesta): «Il file potrebbe essere rovinato, o usa una
+variante del formato che qui non si legge» su un tipo che Media3 legge, la frase di prima sugli altri. Sono
 le stesse frasi di `FluidMedia3Session` (engine-viewer): stanno in engine-ui perché i due moduli vedono lui e non si
 vedono fra loro. Nel registro (tag `FluidPlayback`, una riga per errore) vanno il nome del codice, il numero e i **nomi delle
 classi** della catena di cause col punto dove è nata l'ultima (`FluidLogFailure.describe`): mai il messaggio di Media3 né

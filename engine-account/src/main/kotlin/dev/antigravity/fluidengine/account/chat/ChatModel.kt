@@ -286,8 +286,19 @@ enum class ChatDeliveryState(val wire: String) {
 /** I numeri di un invio a un gruppo: «preso in carico per 27 di 30». */
 data class ChatDeliveryCount(val total: Int, val accepted: Int, val waiting: Int, val failed: Int)
 
-/** Una citazione nella forma di Mail: il `mid` e l'autore (`pid` o [ChatRef.ME]). Mai un pezzetto di testo. */
-data class ChatQuote(val mid: String, val from: String)
+/** Il riferimento a un messaggio citato in ricezione. */
+sealed interface ChatReceivedQuote {
+  val mid: String
+  val from: String?
+
+  /** Lo Store non conosce l'autore citato per chi riceve. La citazione conserva il `mid`. */
+  data class WithoutAuthor(override val mid: String) : ChatReceivedQuote {
+    override val from: String? get() = null
+  }
+}
+
+/** Una citazione con autore (`pid` o [ChatRef.ME]), richiesta in invio. Porta solo il riferimento. */
+data class ChatQuote(override val mid: String, override val from: String) : ChatReceivedQuote
 
 /** Una voce della coda di Mail (§ 1.6). Ogni voce si conferma, anche quelle che Mail non sa usare. */
 sealed interface ChatItem {
@@ -421,7 +432,7 @@ sealed interface ChatItem {
 /** Il corpo di un messaggio per Mail: la copia ripulita della busta (§ 1.6), un tipo per riga della tabella. */
 sealed interface ChatMessageBody {
   /** `messaggio`: testo, citazione, sigillo scelto (al passo 1 solo `k`). */
-  data class Text(val text: String, val re: ChatQuote?, val seal: String?) : ChatMessageBody
+  data class Text(val text: String, val re: ChatReceivedQuote?, val seal: String?) : ChatMessageBody
 
   /** `file`: una foto, una voce o un file. Il file vero si prende con `chat.file.fetch` e `chat.file.open`. */
   data class File(
@@ -439,7 +450,7 @@ sealed interface ChatMessageBody {
     val durationMs: Long?,
     val wave: List<Int>?,
     val text: String?,
-    val re: ChatQuote?,
+    val re: ChatReceivedQuote?,
     val seal: String?,
   ) : ChatMessageBody
 

@@ -98,7 +98,10 @@ object ChatJson {
     put("mid", r.mid)
   }
 
-  private fun quote(o: JsonObject) = ChatQuote(o.str("mid"), o.str("from"))
+  private fun quote(o: JsonObject): ChatReceivedQuote {
+    val mid = o.str("mid")
+    return if ("from" in o) ChatQuote(mid, o.str("from")) else ChatReceivedQuote.WithoutAuthor(mid)
+  }
 
   private fun quoteJson(q: ChatQuote): JsonObject = buildJsonObject {
     put("mid", q.mid)

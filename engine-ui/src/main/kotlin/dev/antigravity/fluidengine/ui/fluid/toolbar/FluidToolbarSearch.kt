@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
@@ -111,6 +114,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentTransition
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassNamespace
 import dev.antigravity.fluidengine.ui.fluid.FluidIcon
 import dev.antigravity.fluidengine.ui.fluid.FluidMetrics
+import dev.antigravity.fluidengine.ui.fluid.FluidTopBarTitleGap
 import dev.antigravity.fluidengine.ui.fluid.FluidMotion
 import dev.antigravity.fluidengine.ui.fluid.FluidPaneDefaults
 import dev.antigravity.fluidengine.ui.fluid.FluidPressFeedback
@@ -333,7 +337,7 @@ internal fun rememberOwnedSearch(spec: FluidSearchSpec?): FluidSearchSpec? {
 
 /** Testo, selezione e composizione IME hanno lo stesso proprietario anche nella barra di un altro sottalbero. */
 @Composable
-internal fun rememberToolbarSearch(spec: FluidSearchSpec?, width: Dp, declared: Boolean): ToolbarSearch? {
+internal fun rememberToolbarSearch(spec: FluidSearchSpec?, width: Dp, declared: Boolean, titleWidthDp: Float = 0f): ToolbarSearch? {
   if (spec == null) return null
   val bar = searchBar(spec.placement, width) ?: return null
   val editor = rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -347,7 +351,7 @@ internal fun rememberToolbarSearch(spec: FluidSearchSpec?, width: Dp, declared: 
   if (editor.value.text != spec.query) SideEffect {
     editor.value = TextFieldValue(spec.query, editor.value.selection)
   }
-  return ToolbarSearch(spec, bar, declared, editor, growth)
+  return ToolbarSearch(spec, bar, declared, editor, growth, titleWidthDp)
 }
 
 internal data class ToolbarSearch(
@@ -357,6 +361,11 @@ internal data class ToolbarSearch(
   val editor: MutableState<TextFieldValue> = mutableStateOf(TextFieldValue(spec.query)),
   /** Quanto il vetro del campo supera la sua riga (F6B.7); la lista lo legge per il suo margine in fondo (F6B.13). */
   val growth: ToolbarSearchGrowth = ToolbarSearchGrowth(),
+  /**
+   * F8.107 (M-110 di Pampa Mail) · Quanto è largo, intero, il titolo agganciato della barra in alto (dp; 0 senza titolo
+   * nella barra o senza barra dichiarata). Il campo a riposo della barra in alto gli lascia il posto: vedi [layout].
+   */
+  val titleWidthDp: Float = 0f,
 ) {
   val atBottom get() = bar == FluidToolbarBar.Bottom
   val takesTop get() = !atBottom && spec.active
@@ -399,7 +408,17 @@ internal data class ToolbarSearch(
     val hasOthers = preferred.groups.isNotEmpty()
     val gap = if (hasOthers) metrics.groupSpacingDp else 0f
     val room = if (hasOthers) (preferred.requiredWidthDp - 2 * metrics.edgeMarginDp).coerceAtLeast(metrics.buttonWidthDp) else 0f
-    val ideal = if (compact) lens else (inside - room - gap).coerceAtLeast(lens)
+    // F8.107 (M-110 di Pampa Mail, scelta D-91 di Alessio): nella barra in alto il titolo agganciato ha la precedenza. Il
+    // campo a riposo prende lo spazio che il titolo intero (col suo respiro ai due lati) lascia, ma non meno di
+    // [ToolbarSearchTitledFieldMin]: sotto quella misura il campo si ferma e si tronca il titolo (il campo sempre visibile
+    // non diventa la lente, D-82 di Mail). Vale anche col titolo grande in vista: la riga non cambia mentre si scorre, e
+    // l'ancora del titolo agganciato resta ferma durante il morph.
+    val titleRoom = if (titleWidthDp > 0f && hasDeclaration && !active && !atBottom && !compact) {
+      titleWidthDp + 2 * FluidTopBarTitleGap.value
+    } else 0f
+    val free = inside - room - gap
+    val ideal = if (compact) lens else (free - titleRoom)
+      .coerceAtLeast(minOf(ToolbarSearchTitledFieldMin.value, free)).coerceAtLeast(lens)
     val cap = when {
       active || atBottom -> inside
       !hasDeclaration -> FluidSearchFieldDefaults.ExpandedFallbackWidth.value / 2
@@ -436,6 +455,12 @@ internal fun fluidToolbarSwallowed(
   val all = resolveFluidToolbar(FluidToolbarModel(model.items.map { it.copy(overflow = true) }), width, true, metrics, bar)
   return all.copy(groups = emptyList(), elements = all.elements.filter { it.inOverflow }, requiredWidthDp = 0f, fits = true)
 }
+
+/**
+ * F8.107 · La misura sotto cui il campo a riposo della barra in alto non si stringe più per lasciare il posto al titolo
+ * agganciato: la lente e «Cerca…». Sotto, è il titolo a troncarsi.
+ */
+internal val ToolbarSearchTitledFieldMin: Dp = 120.dp
 
 /** [hidden]: il campo non c'è (F6B.6, un campo che a riposo non si mostra). */
 internal data class ToolbarSearchPose(
@@ -605,7 +630,8 @@ internal fun FluidToolbarSearchOverlay(
       val available = constraints.maxHeight
       val page = declaration ?: SearchOnly
       val model = fluidToolbarModelOf(page, null)
-      val pose = remember(model, maxWidth, search.bar, search.hasDeclaration, active, search.spec.behavior, search.spec.showsAtRest) {
+      val pose = remember(model, maxWidth, search.bar, search.hasDeclaration, active, search.spec.behavior, search.spec.showsAtRest,
+        search.titleWidthDp) {
         search.layout(model, maxWidth.value, metrics)
       }
       // F8.87: la larghezza della riga, per il campo che la segue senza viaggio (letta qui, nello scope che la conosce).
@@ -1679,8 +1705,7 @@ private fun ToolbarSearchField(
             // c'è (come in iOS): il campo dice già che cosa cerca.
             if (spec.query.isEmpty() && spec.tokens.isEmpty()) FluidGlassContentTransition(if (!pose.compact) prompt else null,
               contentAlignment = Alignment.CenterStart) { hint ->
-              if (hint != null) Text(hint, color = ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+              if (hint != null) ToolbarSearchPrompt(hint, ink)
             }
             if (active) editor(Modifier, spec.maxLines <= 1)
             else if (!pose.compact && spec.query.isNotEmpty()) Text(spec.query, color = ink,
@@ -1744,8 +1769,7 @@ private fun ToolbarSearchField(
                 .toolbarSearchVoiceSwap(voice.shown), contentAlignment = Alignment.CenterStart) {
                 if (spec.query.isEmpty()) FluidGlassContentTransition(if (!pose.compact) prompt else null,
                   contentAlignment = Alignment.CenterStart) { hint ->
-                  if (hint != null) Text(hint, color = ink, style = MaterialTheme.typography.bodyLarge, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+                  if (hint != null) ToolbarSearchPrompt(hint, ink)
                 }
                 if (active) editor(Modifier, spec.maxLines <= 1)
                 else if (!pose.compact && spec.query.isNotEmpty()) Text(spec.query, color = ink,
@@ -2082,6 +2106,41 @@ internal class ToolbarSearchLeaving {
   }
 }
 
+/**
+ * F8.109 (M-113 di Pampa Mail) · Il segnaposto di un campo di ricerca della barra. Il campo e' alto quanto la barra e il
+ * segnaposto sta su una riga; col testo grande (200%) «Cerca nella posta» diventava «Cerca nel…», che non dice piu' dove
+ * si cerca. Ora la scritta **si rimpicciolisce finche' sta intera**, a mezzi punti, ma mai sotto la misura che ha col
+ * testo al 100% (`bodyLarge`, 17 sp nella tipografia Fluid); se nemmeno li' ci sta, i puntini come prima. Al 100% non
+ * cambia niente.
+ *
+ * Perche' cosi': il campo non cresce in altezza (la barra resta quella, come le barre di iOS, che col testo grande non
+ * si allargano oltre un tetto), una scritta che scorre da sola non si legge, e il segnaposto e' un suggerimento, non il
+ * testo che si scrive: quello resta alla misura scelta. Un segnaposto piu' corto lo sceglie l'app (`FluidSearchSpec`). Lo
+ * stesso fa l'engine con le voci del segmentato (R5).
+ */
+@Composable
+internal fun ToolbarSearchPrompt(text: String, color: Color) {
+  val style = MaterialTheme.typography.bodyLarge
+  val density = LocalDensity.current
+  val autoSize = remember(style.fontSize, density) { toolbarSearchPromptAutoSize(style.fontSize, density) }
+  Text(text, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, autoSize = autoSize)
+}
+
+/**
+ * Fin dove si rimpicciolisce il segnaposto: dal corpo [fontSize] alla stessa misura col testo al 100%, a mezzi punti.
+ * Nullo quando non c'e' niente da rimpicciolire (testo al 100% o meno, o un corpo senza misura).
+ */
+internal fun toolbarSearchPromptAutoSize(fontSize: TextUnit, density: Density): TextAutoSize? {
+  if (!fontSize.isSp) return null
+  // La misura del 100% in sp di adesso: 17 sp al 100% sono 17 dp, riportati alla scala del testo di adesso (anche quella
+  // non lineare di Android 14).
+  val floor = with(density) { fontSize.value.dp.toSp() }
+  if (floor.value >= fontSize.value - ToolbarSearchPromptStep.value) return null
+  return TextAutoSize.StepBased(minFontSize = floor, maxFontSize = fontSize, stepSize = ToolbarSearchPromptStep)
+}
+
+private val ToolbarSearchPromptStep = 0.5.sp
+
 @Composable
 private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidGlassNamespace, upward: Boolean, finished: () -> Unit) {
   val phase = remember { Animatable(0f) }
@@ -2143,7 +2202,9 @@ private fun ToolbarSearchGhost(ghost: ToolbarSearchGhostState, namespace: FluidG
       }
       Box(Modifier.weight(1f).then(if (grew) Modifier.padding(vertical = line.padding) else Modifier),
         contentAlignment = Alignment.CenterStart) {
-        Text(spec.query.ifEmpty { if (spec.tokens.isEmpty() || grew) prompt else "" }, color = ink, style = MaterialTheme.typography.bodyLarge,
+        val shownPrompt = spec.query.isEmpty() && (spec.tokens.isEmpty() || grew)
+        if (shownPrompt) ToolbarSearchPrompt(prompt, ink)
+        else Text(spec.query, color = ink, style = MaterialTheme.typography.bodyLarge,
           maxLines = if (grew) spec.maxLines else 1, overflow = TextOverflow.Ellipsis)
       }
       val parts = toolbarSearchFieldParts(spec, pose.width)
@@ -2316,13 +2377,7 @@ private fun FluidToolbarPrincipalSearch(
               decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                   // Con dei gettoni il segnaposto non c'è, come in iOS: il campo dice già che cosa cerca.
-                  if (spec.query.isEmpty() && spec.tokens.isEmpty()) Text(
-                    prompt,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
+                  if (spec.query.isEmpty() && spec.tokens.isEmpty()) ToolbarSearchPrompt(prompt, colors.onSurfaceVariant)
                   inner()
                 }
               },

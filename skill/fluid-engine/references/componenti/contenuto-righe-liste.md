@@ -73,6 +73,12 @@ FluidListRow(
 - **La piastrella** è 32 dp (`FluidToneTileSize`), raggio 10 dp (`FluidRadius.Small`) e contenuto da 19 dp al centro; raggio e contenuto scalano con `size`.
   Il velo è il 16% del colore del tono. Con `leadingTile = true` (di serie) `leading` entra *nella* piastrella del `tone`: passa un'`Icon`, non un'altra piastrella.
 - **Altezze**: una riga è alta quanto un `ListItem` di Material: 56 dp con un solo testo, 72 con due, 88 con tre; gli scheletri (`FluidSkeletonRow`) copiano queste misure.
+- **Icona, badge e freccia stanno a metà della riga, anche su tre righe** (F8.109, M-112 di Pampa Mail). Il `ListItem` di Material, quando la riga è «a tre righe» (sopratitolo e sottotitolo
+  insieme, o un sottotitolo che va a capo), li mette in alto, allineati alla prima riga di testo; iOS li tiene centrati sull'altezza della cella (Impostazioni, Mail: in `UIListContentConfiguration` la
+  posizione dell'immagine non si sceglie, e la freccia sta sempre a metà). Una piastrella in alto accanto a tre righe di testo, con la freccia in alto a destra, sembrava una riga rotta (la riga
+  «Aggiungi account» di Mail col testo al 200%). Il testo resta dov'era, al pixel: le altezze e i margini sono quelli di Material (56/72/88 dp, 8 e 12 dp sopra e sotto), e a una e due righe la riga
+  è identica a prima. Per farlo, sopratitolo, titolo e sottotitolo stanno tutti nel titolo del `ListItem` (`FluidListRowTextBlock`, interna), che vede una riga «a una riga» e centra il resto.
+  Lo prova `F8p109RowThreeLinesTest` (sample): cinque righe confrontate con un `ListItem` di Material, al 100% e al 200%, per altezza, posizione del testo e centro di icona, badge e freccia.
 - **Freccia e ruolo**: con `onClick` e `disclosure = true` c'è una chevron da 18 dp e il nodo è `Role.Button`. Senza `onClick` la riga è un'etichetta: niente freccia, niente ruolo,
   niente pressione. `disclosure = false` serve dove la riga *sceglie* invece di *aprire* (elenco+dettaglio) e dove il `badge` è già un controllo.
 - **`selected`** è la riga «mostrata accanto» in un elenco+dettaglio (velo dell'accento al 12%, e `selected` per TalkBack). **Non** è il segno della selezione multipla: quello è `FluidSelectionMark`. Il 12% è `FluidSelectionWashAlpha` (pubblica, F8.80): `FluidFileRow` e `FluidFileTile` (`engine-files`) la usano per il velo di un file scelto in selezione, così una lista di file e una lista qualunque si vedono uguali; un'app con una riga o una tessera sua scelta disegna `MaterialTheme.colorScheme.primary.copy(alpha = FluidSelectionWashAlpha)`.
@@ -219,7 +225,7 @@ fluidGroupedItems(count = ids.size, key = { index -> ids[index] }) { index ->   
 - **Il menu contestuale della riga** (`FluidListRow(contextActions = …)`, F8.39, richiesta M-03 di Pampa Mail): scorrendo, la riga
   tenuta premuta torna a riposo appena la lista prende il dito (luce e gonfiore spenti, come dentro `FluidListGroup`), e un'azione
   del menu che toglie la riga dalla lista (archivia, elimina) la fa uscire con l'animazione della lista mentre il menu si chiude:
-  le righe sotto salgono con la molla, la card sollevata si dissolve dov'è, il menu finisce la sua uscita. Niente da passare: basta
+  le righe sotto salgono con la molla, la card sollevata si dissolve dov'è (a menu già chiuso se ne va subito, F8.109), il menu finisce la sua uscita. Niente da passare: basta
   `animateItems` di serie e una `key` stabile (vedi [menu-liquidi.md](menu-liquidi.md), «Il menu contestuale»).
 
 **Trappole.**

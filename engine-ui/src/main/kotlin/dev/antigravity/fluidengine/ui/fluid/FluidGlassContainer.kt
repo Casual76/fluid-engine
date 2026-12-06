@@ -3034,9 +3034,15 @@ internal class FluidGlassContainerState {
    * palco e dei grappoli vanno al loro nodo spostato della media dei loro pezzi, e il posto di ogni contenuto si sposta con
    * loro (quello di chi non vola diventa il nodo di adesso, e non aspetta più un vetro che lo segue già). Il viaggio non
    * cambia: il passo dell'orologio dopo lo chiude, col contenitore che ha cambiato misura (D R5).
+   *
+   * F8.107 · Si seguono i **bordi**, non solo il centro: un pezzo che nello stesso passo cambia larghezza (il campo della
+   * barra in alto, che col titolo agganciato prende lo spazio che resta e cresce con la colonna) porta i bordi del suo vetro
+   * dove il layout ha portato i suoi. Spostato del solo centro, il vetro restava largo quanto prima e il contenuto,
+   * ancorato all'inizio, ne usciva da un lato (la lente del campo fuori dalla capsula, 40 px a 2x). Per chi cambia solo
+   * posto è lo stesso spostamento di prima. Il ritaglio del contenuto in volo si allarga o si stringe con lui.
    */
   private fun followJourney(box: LayoutCoordinates): Map<Any, Rect>? {
-    val shifts = HashMap<Any, Offset>()
+    val edges = HashMap<Any, FluidGlassEdgeShift>()
     val nows = HashMap<Any, Rect>()
     for (piece in pieces) {
       val node = piece.coordinates?.takeIf { it.isAttached } ?: continue
@@ -3044,43 +3050,51 @@ internal class FluidGlassContainerState {
       if (!(place.width > 0f) || !place.isFinite) continue
       val now = box.localBoundingBoxOf(node, clipBounds = false)
       if (!now.isFinite) continue
-      shifts[piece] = now.center - place.center
+      edges[piece] = FluidGlassEdgeShift.between(place, now)
       nows[piece] = now
     }
-    if (shifts.values.all { abs(it.x) <= FluidGlassPlaneTolerancePx && abs(it.y) <= FluidGlassPlaneTolerancePx }) return null
+    if (edges.values.all { it.isWithin(FluidGlassPlaneTolerancePx) }) return null
     GlassFrameDiagnostics.event("follow.journey", this) {
-      shifts.entries.joinToString(",") { "${it.key}+${it.value.x.toInt()},${it.value.y.toInt()}" }
+      edges.entries.joinToString(",") { "${it.key}+${it.value}" }
     }
-    val placed = shifts.keys.mapNotNull { key -> (key as FluidGlassPiece).content.place.takeIf { it.width > 0f }?.let { key to it } }
+    val placed = edges.keys.mapNotNull { key -> (key as FluidGlassPiece).content.place.takeIf { it.width > 0f }?.let { key to it } }
     // Lo spostamento di un gruppo di pezzi: la media di quelli che hanno un nodo; per chi non ne ha più (chi se ne va),
-    // quello del pezzo più vicino.
-    fun shiftOf(keys: Collection<Any?>, near: Rect): Offset {
-      val own = keys.mapNotNull { key -> key?.let(shifts::get) }
-      if (own.isNotEmpty()) return own.fold(Offset.Zero) { sum, d -> sum + d } / own.size.toFloat()
-      val nearest = placed.minByOrNull { (_, rect) -> (rect.center - near.center).getDistanceSquared() } ?: return Offset.Zero
-      return shifts[nearest.first] ?: Offset.Zero
+    // quello del pezzo più vicino, solo come spostamento (la sua misura non la sa nessuno).
+    fun edgesOf(keys: Collection<Any?>, near: Rect): FluidGlassEdgeShift {
+      val own = keys.mapNotNull { key -> key?.let(edges::get) }
+      if (own.isNotEmpty()) return FluidGlassEdgeShift.mean(own)
+      val nearest = placed.minByOrNull { (_, rect) -> (rect.center - near.center).getDistanceSquared() }
+        ?: return FluidGlassEdgeShift.None
+      return edges[nearest.first]?.asShift() ?: FluidGlassEdgeShift.None
     }
     val out = HashMap<Any, Rect>()
     stage?.fields?.forEach { field ->
       val keys = field.flights.flatMap { listOf(it.targetKey, it.sourceKey) }
-      out[FluidGlassStageSlotKey(field.index)] = field.node.translate(shiftOf(keys, field.node))
+      out[FluidGlassStageSlotKey(field.index)] = edgesOf(keys, field.node).applyTo(field.node)
     }
     val clusters = HashMap<Any, List<Any>>()
     for (plane in listOfNotNull(driver.origin, driver.rest)) {
       for (cluster in plane.clusters) clusters[fluidGlassRestKey(cluster)] = cluster.pieces.map { it.key }
     }
     for (field in restFields) {
-      out[field.key] = field.node.translate(shiftOf(clusters[field.key] ?: listOf(field.key), field.node))
+      out[field.key] = edgesOf(clusters[field.key] ?: listOf(field.key), field.node).applyTo(field.node)
     }
     for (piece in pieces) {
       val content = piece.content
       val now = nows[piece] ?: continue
+      val own = edges.getValue(piece)
+      val flight = content.flight.value
       // Chi non vola si disegna al suo nodo, e il suo vetro ci va adesso: niente più da aspettare ([heldOffset]).
-      content.place = if (content.flight.value == null) now else content.place.translate(shifts.getValue(piece))
+      content.place = if (flight == null) now else own.applyTo(content.place)
+      // Chi vola: lo spostamento del volo resta (vetro e nodo si sono mossi insieme), il ritaglio prende la misura nuova.
+      val clip = flight?.clip
+      if (clip != null && own.resizes(FluidGlassPlaneTolerancePx)) {
+        content.flight.value = FluidGlassContentFlight(flight.look, flight.offset, own.resize(clip), flight.radii)
+      }
     }
     for (piece in departed) {
       val place = piece.content.place
-      piece.content.place = place.translate(shiftOf(emptyList(), place))
+      piece.content.place = edgesOf(emptyList(), place).applyTo(place)
     }
     return out
   }
@@ -4347,6 +4361,44 @@ internal fun FluidGlassPiece.contentFlightForCurrentLayout(width: Float): FluidG
   val box = container.coordinates?.takeIf { it.isAttached } ?: return flight
   val now = box.localBoundingBoxOf(node, clipBounds = false)
   return fluidGlassPendingResize(content.place, now, content.placeRadii, flight) ?: flight
+}
+
+/**
+ * F8.107 · Di quanto il layout ha spostato i quattro bordi di un pezzo, da [FluidGlassPieceContent.place] al nodo di adesso:
+ * per [FluidGlassContainerState.followLayout] durante un viaggio. Uno spostamento puro ha i bordi opposti uguali. Pura.
+ */
+internal class FluidGlassEdgeShift(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+  fun applyTo(rect: Rect): Rect = Rect(rect.left + left, rect.top + top, rect.right + right, rect.bottom + bottom)
+
+  /** Lo stesso cambio di misura su un ritaglio espresso dall'angolo in alto a sinistra del pezzo. */
+  fun resize(clip: Rect): Rect = Rect(clip.left, clip.top, clip.right + right - left, clip.bottom + bottom - top)
+
+  /** Solo lo spostamento del centro, senza cambio di misura. */
+  fun asShift(): FluidGlassEdgeShift {
+    val dx = (left + right) / 2f
+    val dy = (top + bottom) / 2f
+    return FluidGlassEdgeShift(dx, dy, dx, dy)
+  }
+
+  fun isWithin(tolerance: Float): Boolean =
+    abs(left) <= tolerance && abs(top) <= tolerance && abs(right) <= tolerance && abs(bottom) <= tolerance
+
+  fun resizes(tolerance: Float): Boolean = abs(right - left) > tolerance || abs(bottom - top) > tolerance
+
+  override fun toString(): String = "%d,%d,%d,%d".format(left.toInt(), top.toInt(), right.toInt(), bottom.toInt())
+
+  companion object {
+    val None = FluidGlassEdgeShift(0f, 0f, 0f, 0f)
+
+    fun between(from: Rect, to: Rect) =
+      FluidGlassEdgeShift(to.left - from.left, to.top - from.top, to.right - from.right, to.bottom - from.bottom)
+
+    fun mean(all: List<FluidGlassEdgeShift>): FluidGlassEdgeShift {
+      val n = all.size.toFloat()
+      return FluidGlassEdgeShift(all.sumOf { it.left.toDouble() }.toFloat() / n, all.sumOf { it.top.toDouble() }.toFloat() / n,
+        all.sumOf { it.right.toDouble() }.toFloat() / n, all.sumOf { it.bottom.toDouble() }.toFloat() / n)
+    }
+  }
 }
 
 /**

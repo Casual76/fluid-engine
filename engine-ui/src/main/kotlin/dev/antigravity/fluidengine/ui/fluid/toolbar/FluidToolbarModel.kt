@@ -142,6 +142,25 @@ internal data class FluidToolbarItem(
   /** Il tipo registrato dell'elemento, se ne ha uno ([FluidToolbarKind], F6B.3a); null: un tasto di sempre. */
   val kind: FluidToolbarKind? = null,
   val keyboardContext: Any? = null,
+  /**
+   * F8.110 (M-117) · La forma **corta** della scritta ([label]), o null: il conteggio della selezione ha il solo numero.
+   * Quando la barra non ci sta il risolutore la prende **prima** di mandare l'elemento in «Altro» ([shortWidthDp] è la sua
+   * larghezza, già col margine): una scritta che può stringersi cede posto prima di sparire.
+   */
+  val shortLabel: String? = null,
+  val shortWidthDp: Float? = null,
+  /**
+   * F8.110 (M-119, M-120) · La forma **più ricca** dello stesso elemento, o null: la scritta sotto l'icona delle azioni
+   * della capsula, la scritta «Seleziona tutto» al posto del tondo. Ha lo stesso [id] (è lo stesso tasto che cambia faccia).
+   * [resolveFluidToolbarFitting] la prende **solo se** non costa niente agli altri tasti: se la barra deve mandare in
+   * «Altro» anche solo un tasto in più, o accorciare un conteggio, resta la forma semplice. Mai annidata: la forma ricca
+   * non ne ha una a sua volta.
+   */
+  val richer: FluidToolbarItem? = null,
+  /** La scritta sotto l'icona, quando c'è posto (la forma ricca di un'azione della capsula, M-119). */
+  val caption: String? = null,
+  /** L'altezza che la barra prende con questo elemento in forma ricca (la capsula con le scritte), o null: quella di serie. */
+  val heightDp: Float? = null,
 ) {
   init {
     require(widthDp == null || widthDp.isFinite() && widthDp >= 0f)
@@ -201,6 +220,9 @@ internal class FluidToolbarModel(
 }
 
 private fun FluidToolbarItem.snapshot(): FluidToolbarItem = copy(children = children.map { it.snapshot() })
+
+/** F8.110 · Il modello ha almeno un elemento con una forma più ricca ([FluidToolbarItem.richer]): la barra può prendere un'altra altezza. */
+internal val FluidToolbarModel.hasRicherForms: Boolean get() = items.flatMap { it.tree() }.any { it.richer != null }
 private fun FluidToolbarItem.tree(): List<FluidToolbarItem> = listOf(this) + children.flatMap { it.tree() }
 
 /**
@@ -212,11 +234,20 @@ internal data class FluidToolbarMetrics(
   val groupSpacingDp: Float,
   val edgeMarginDp: Float,
   val buttonWidthDp: Float,
+  /**
+   * F8.110 (M-119) · L'altezza della barra quando non è quella del tasto: la capsula con le scritte sotto le icone è più
+   * alta di un tondo. Null (di serie) la barra è alta quanto un tasto ([buttonWidthDp]); [heightDp] è il valore da usare.
+   */
+  val tallDp: Float? = null,
 ) {
   init {
     require(listOf(itemPitchDp, buttonWidthDp).all { it.isFinite() && it > 0f })
     require(listOf(groupSpacingDp, edgeMarginDp).all { it.isFinite() && it >= 0f })
+    require(tallDp == null || tallDp.isFinite() && tallDp > 0f)
   }
+
+  /** L'altezza della riga dei tasti: [tallDp] se la barra ha preso una forma più alta, se no quella di un tasto. */
+  val heightDp: Float get() = tallDp ?: buttonWidthDp
 }
 
 internal object FluidToolbarOverflowId
@@ -251,6 +282,8 @@ internal data class FluidToolbarResolved(
   val metrics: FluidToolbarMetrics,
   val titles: FluidToolbarTitles,
   val presentation: FluidToolbarPresentation?,
+  /** F8.110 (M-117) · Gli elementi che hanno preso la loro forma corta ([FluidToolbarItem.shortLabel]) per starci. */
+  val shortened: Set<Any> = emptySet(),
 ) {
   val overflowElement: FluidToolbarElement? get() = elements.firstOrNull { it.item.id == FluidToolbarOverflowId }
   fun element(id: Any): FluidToolbarElement? = elements.firstOrNull { it.item.id == id }
@@ -404,16 +437,31 @@ internal fun resolveFluidToolbar(
       val index = actions.indexOf(it)
       if (it.side == FluidToolbarSide.Leading) -index else index
     }))
-  var drafts = toolbarDrafts(tokens, hidden, hidden.isNotEmpty(), metrics)
+  // F8.110 (M-117): un elemento con una forma corta ([FluidToolbarItem.shortLabel]) la prende **prima che esca qualunque
+  // cosa**, non al suo turno: accorciare non toglie niente a nessuno, mentre far uscire un tasto prima porta in barra il
+  // «···» (46 dp) e, col conteggio al centro, quei 46 dp si pagano due volte (la barra centra il conteggio, R5 B11), e la
+  // forma corta non ci starebbe più. I token di [current] hanno le forme corte di chi le ha già prese; [tokens] resta
+  // com'è dichiarato (le voci di «Altro» le leggono intere).
+  val shortened = linkedSetOf<Any>()
+  var current = tokens
+  fun fits(list: List<ToolbarDraft>) = list.count { draft -> draft.countsInCap() } <= 3 && list.requiredWidth(metrics) <= widthDp
+  var drafts = toolbarDrafts(current, hidden, hidden.isNotEmpty(), metrics)
   for (candidate in candidates) {
-    if (drafts.count { draft -> draft.countsInCap() } <= 3 && drafts.requiredWidth(metrics) <= widthDp) break
-    if (hidden.add(candidate.item.id)) drafts = toolbarDrafts(tokens, hidden, true, metrics)
+    if (fits(drafts)) break
+    if (candidate.item.shortLabel != null && shortened.add(candidate.item.id)) {
+      current = tokens.map { if (it.item.id in shortened) it.copy(item = it.item.shortForm()) else it }
+      drafts = toolbarDrafts(current, hidden, hidden.isNotEmpty(), metrics)
+    }
+  }
+  for (candidate in candidates) {
+    if (fits(drafts)) break
+    if (hidden.add(candidate.item.id)) drafts = toolbarDrafts(current, hidden, true, metrics)
   }
   // «Seleziona tutto» esce solo se lo spazio non basta (F6B.12): se è uscito senza liberare posto, torna.
   for (slot in candidates.filter { it.item.holdsNavigationSlot && !it.item.overflow && it.item.id in hidden }) {
     hidden.remove(slot.item.id)
-    val back = toolbarDrafts(tokens, hidden, hidden.isNotEmpty(), metrics)
-    if (back.count { draft -> draft.countsInCap() } <= 3 && back.requiredWidth(metrics) <= widthDp) {
+    val back = toolbarDrafts(current, hidden, hidden.isNotEmpty(), metrics)
+    if (fits(back)) {
       drafts = back
     } else hidden.add(slot.item.id)
   }
@@ -437,7 +485,7 @@ internal fun resolveFluidToolbar(
   // L'uscita ha la precedenza finché c'è posto per entrambi.
   if (inner > widthDp && drafts.size > 1) {
     for (token in actions.sortedBy { it.item.isExit }) {
-      if (hidden.add(token.item.id)) drafts = toolbarDrafts(tokens, hidden, true, metrics)
+      if (hidden.add(token.item.id)) drafts = toolbarDrafts(current, hidden, true, metrics)
       if (drafts.requiredWidth(metrics) - metrics.edgeMarginDp * 2f <= widthDp) break
     }
   }
@@ -484,8 +532,12 @@ internal fun resolveFluidToolbar(
   return FluidToolbarResolved(groups, elements, overflow, widthDp, required,
     groups.count { group -> group.items.none { it.holdsNavigationSlot || it.kind?.takesTitlePlace == true } } <= 3 &&
       required <= widthDp,
-    metrics, model.titles, model.presentation)
+    metrics, model.titles, model.presentation, shortened - hidden)
 }
+
+/** F8.110 (M-117) · L'elemento nella sua forma corta ([FluidToolbarItem.shortLabel]): la scritta e la larghezza della corta. */
+private fun FluidToolbarItem.shortForm(): FluidToolbarItem =
+  copy(label = shortLabel, widthDp = shortWidthDp ?: widthDp, shortLabel = null, shortWidthDp = null)
 
 /**
  * Se il gruppo conta nel tetto dei tre (R5 B11): le uscite no (F4A.2b), «Seleziona tutto» al posto dell'indietro no
@@ -513,6 +565,51 @@ internal fun resolveFluidToolbarFitting(
   metrics: FluidToolbarMetrics,
   bar: FluidToolbarBar = FluidToolbarBar.Top,
   narrow: Boolean = false,
+): FluidToolbarResolved {
+  // F8.110 · Le forme più ricche ([FluidToolbarItem.richer]): la scritta sotto l'icona, «Seleziona tutto» scritto. Solo per
+  // quelle che stanno in questa barra; senza, è la risoluzione di sempre, al bit.
+  val here = toolbarTokens(model.items, bar).filter { it.item.richer != null }.map { it.item.id }.toSet()
+  if (here.isEmpty()) return resolveFluidToolbarNarrowing(model, widthDp, searchActive, metrics, bar, narrow)
+  val plain = resolveFluidToolbarNarrowing(model.withRicher(emptySet()), widthDp, searchActive, metrics, bar, narrow)
+  // Con le forme ricche in barra, e alta quanto la più alta di loro (la capsula con le scritte è più alta di un tondo).
+  val richModel = model.withRicher(here)
+  val tall = toolbarTokens(richModel.items, bar).filter { it.item.id in here }.mapNotNull { it.item.heightDp }.maxOrNull()
+  val richMetrics = if (tall == null || tall <= metrics.heightDp) metrics else metrics.copy(tallDp = tall)
+  val rich = resolveFluidToolbarNarrowing(richModel, widthDp, searchActive, richMetrics, bar, narrow)
+  // La forma ricca si prende **solo se non costa niente**: nessun tasto in più in «Altro», nessuna scritta accorciata in
+  // più, tutti i suoi elementi in barra e interi, e la riga ci sta se ci stava. Se no restano le icone di sempre.
+  fun evicted(resolved: FluidToolbarResolved) = resolved.overflow.count { !it.overflow }
+  val whole = here.all { id ->
+    val element = rich.element(id)
+    val wanted = richModel.items.flatMap { it.tree() }.firstOrNull { it.id == id }?.widthDp
+    element != null && !element.inOverflow && (wanted == null || element.widthDp >= wanted - FluidToolbarWidthToleranceDp)
+  }
+  return if (whole && evicted(rich) <= evicted(plain) && (rich.shortened - plain.shortened).isEmpty() &&
+    (rich.fits || !plain.fits)) rich else plain
+}
+
+/** Il modello con le forme ricche di [ids] al posto di quelle semplici; con nessun id, senza nessuna forma ricca. */
+private fun FluidToolbarModel.withRicher(ids: Set<Any>): FluidToolbarModel =
+  FluidToolbarModel(items.map { it.withRicher(ids) }, titles, presentation)
+
+private fun FluidToolbarItem.withRicher(ids: Set<Any>): FluidToolbarItem {
+  val rich = richer
+  return when {
+    role == FluidToolbarRole.Group -> copy(children = children.map { it.withRicher(ids) })
+    rich != null && id in ids -> rich.copy(richer = null)
+    rich != null -> copy(richer = null)
+    else -> this
+  }
+}
+
+/** [resolveFluidToolbarFitting] senza le forme ricche: il ripiego delle forme che sanno stringersi ([FluidToolbarKind.narrower]). */
+private fun resolveFluidToolbarNarrowing(
+  model: FluidToolbarModel,
+  widthDp: Float,
+  searchActive: Boolean,
+  metrics: FluidToolbarMetrics,
+  bar: FluidToolbarBar,
+  narrow: Boolean,
 ): FluidToolbarResolved {
   val wide = model.items.flatMap { it.tree() }.filter { it.kind?.narrower != null }
   if (wide.isEmpty()) return resolveFluidToolbar(model, widthDp, searchActive, metrics, bar)

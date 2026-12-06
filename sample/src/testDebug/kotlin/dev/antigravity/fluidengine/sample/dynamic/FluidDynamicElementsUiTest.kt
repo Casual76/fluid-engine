@@ -238,8 +238,8 @@ class FluidDynamicElementsUiTest {
     button("Seleziona tutto").performClick()
     advance(400)
     assertTrue(shows("$SelectionNotesTotal selezionati"))
-    // Tutto scelto: lo stesso tasto dice «Deseleziona», e le azioni si accendono.
-    button("Deseleziona")
+    // Tutto scelto: lo stesso tasto dice «Deseleziona tutto», e le azioni si accendono.
+    button("Deseleziona tutto")
     assertTrue(customActions(button("Altro")).containsAll(listOf("Sposta", "Elimina")))
     compose.onNodeWithTag(SelectionSceneTags.note(0)).performClick()
     advance(400)

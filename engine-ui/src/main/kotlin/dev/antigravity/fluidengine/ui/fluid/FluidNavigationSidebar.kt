@@ -1,6 +1,16 @@
 package dev.antigravity.fluidengine.ui.fluid
 
 import androidx.compose.animation.core.Animatable
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.ScrollState
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -416,6 +426,18 @@ private fun SidebarBody(
   // Le sezioni si compongono solo quando la barra è (o sta diventando) aperta: ripiegata ferma non costano niente e
   // TalkBack non le trova. Derivato: si ricompone al passaggio dello zero, non a ogni fotogramma.
   val opened by remember(motion) { derivedStateOf { motion.reveal() > 0f } }
+  // F8.109 (M-114 di Pampa Mail): la barretta che dice «sotto c'e' altro» ([sidebarScrollCue]).
+  val scroll = rememberScrollState()
+  val cue = remember { Animatable(0f) }
+  val reducedMotion = LocalFluidMotionPolicy.current.reducedMotion
+  LaunchedEffect(opened, reducedMotion) {
+    if (!opened) {
+      cue.snapTo(0f)
+      return@LaunchedEffect
+    }
+    sidebarScrollCueRun(cue, reducedMotion, overflows = { scroll.maxValue > 0 }, moving = { scroll.isScrollInProgress })
+  }
+  val cueInk = LocalContentColor.current
   Layout(
     modifier = Modifier.fillMaxSize(),
     content = {
@@ -426,7 +448,11 @@ private fun SidebarBody(
           SidebarPrimary(primaryAction, reveal, onPrimary)
         }
         Spacer(Modifier.height(12.dp))
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(
+          Modifier.weight(1f).fillMaxWidth()
+            .sidebarScrollCue(scroll, cueInk) { cue.value * fluidSidebarInk(motion.reveal()) }
+            .verticalScroll(scroll),
+        ) {
           Column(Modifier.fillMaxWidth().selectableGroup()) {
             items.forEach { item ->
               androidx.compose.runtime.key(item.route) {
@@ -449,6 +475,88 @@ private fun SidebarBody(
     layout(constraints.maxWidth, constraints.maxHeight) { placeables.forEach { it.placeRelative(0, 0) } }
   }
 }
+
+/**
+ * F8.109 (M-114 di Pampa Mail) · Il segno che la barra laterale scorre. Sul telefono in orizzontale, o col testo grande,
+ * le zone e le sezioni non ci stanno e la barra scorre; prima nessun segno lo diceva, e la casella scelta restava tagliata
+ * sul bordo in basso. Come le liste di iOS: una barretta sottile sul bordo di fine, lunga quanto la parte che si vede, che
+ * **compare quando la barra si apre** (il `flashScrollIndicators` di UIKit) e **mentre si scorre**, e se ne va da sola
+ * un secondo dopo ([SidebarScrollCueHoldMillis]). Se tutto ci sta, niente barretta.
+ *
+ * Disegnata nella cornice che scorre, sopra il contenuto, nell'inchiostro del vetro a un terzo
+ * ([SidebarScrollCueAlpha]): non sposta niente e non prende tocchi. [alpha] e' la sua presenza (la barretta per quanto la
+ * barra e' aperta).
+ */
+private fun Modifier.sidebarScrollCue(scroll: ScrollState, ink: Color, alpha: () -> Float): Modifier = drawWithContent {
+  drawContent()
+  val shown = alpha()
+  val thumb = sidebarScrollCueThumb(
+    viewport = size.height,
+    maxScroll = scroll.maxValue,
+    scroll = scroll.value,
+    inset = SidebarScrollCueInset.toPx(),
+    minLength = SidebarScrollCueMinLength.toPx(),
+  )
+  if (shown <= 0.01f || thumb == null) return@drawWithContent
+  val width = SidebarScrollCueWidth.toPx()
+  val end = SidebarScrollCueEnd.toPx()
+  val x = if (layoutDirection == LayoutDirection.Ltr) size.width - end - width else end
+  drawRoundRect(
+    color = ink.copy(alpha = ink.alpha * SidebarScrollCueAlpha * shown.coerceIn(0f, 1f)),
+    topLeft = Offset(x, thumb.first),
+    size = Size(width, thumb.second),
+    cornerRadius = CornerRadius(width / 2f),
+  )
+}
+
+/**
+ * Dove sta la barretta: l'inizio e la lunghezza, in pixel della cornice; nulla se il contenuto ci sta. Lunga quanto la
+ * parte che si vede sul totale, mai meno di [minLength], e scende con lo scorrimento.
+ */
+internal fun sidebarScrollCueThumb(viewport: Float, maxScroll: Int, scroll: Int, inset: Float, minLength: Float): Pair<Float, Float>? {
+  if (maxScroll <= 0 || maxScroll == Int.MAX_VALUE) return null
+  val track = viewport - inset * 2f
+  if (track <= 0f) return null
+  val length = (track * viewport / (viewport + maxScroll)).coerceIn(minOf(minLength, track), track)
+  val top = inset + (track - length) * (scroll.coerceIn(0, maxScroll).toFloat() / maxScroll)
+  return top to length
+}
+
+/**
+ * Quando si vede la barretta: appena la barra si apre e c'e' da scorrere (il lampo d'apertura), poi a ogni
+ * scorrimento; se ne va [SidebarScrollCueHoldMillis] dopo l'ultimo movimento. Col movimento ridotto compare e se ne va
+ * senza dissolvenza.
+ */
+internal suspend fun sidebarScrollCueRun(
+  cue: Animatable<Float, AnimationVector1D>,
+  reducedMotion: Boolean,
+  overflows: () -> Boolean,
+  moving: () -> Boolean,
+) {
+  snapshotFlow { overflows() }.first { it }
+  suspend fun show() = if (reducedMotion) cue.snapTo(1f) else cue.animateTo(1f, FluidMotion.fadeIn(SidebarScrollCueFadeInMillis))
+  suspend fun hide() = if (reducedMotion) cue.snapTo(0f) else cue.animateTo(0f, FluidMotion.fadeOut(SidebarScrollCueFadeOutMillis))
+  show()
+  snapshotFlow { moving() }.collectLatest { now ->
+    if (now) {
+      show()
+    } else {
+      delay(SidebarScrollCueHoldMillis)
+      hide()
+    }
+  }
+}
+
+/** Quanto resta la barretta dopo l'apertura o dopo l'ultimo scorrimento: un secondo, come le liste di iOS. */
+internal const val SidebarScrollCueHoldMillis = 1_000L
+internal const val SidebarScrollCueFadeInMillis = 120
+internal const val SidebarScrollCueFadeOutMillis = 300
+/** L'inchiostro del vetro a un terzo: si vede sul chiaro e sullo scuro senza diventare una riga del contenuto. */
+internal const val SidebarScrollCueAlpha = 0.35f
+internal val SidebarScrollCueWidth = 3.dp
+internal val SidebarScrollCueEnd = 3.dp
+internal val SidebarScrollCueInset = 6.dp
+internal val SidebarScrollCueMinLength = 24.dp
 
 /**
  * Il tocco e TalkBack della riga valgono quanto la parte scoperta dal vetro: la riga è misurata larga (i nomi non vanno a
@@ -680,8 +788,19 @@ private fun SidebarSectionRow(item: FluidSidebarItem, selected: Boolean, row: In
   val dark = GlassDefaults.isDarkSurface()
   val ink = LocalContentColor.current
   val selectedInk = remember(ink, scheme.primary, dark) { sidebarRowSelectedInk(ink, scheme.primary, dark) }
+  // F8.109 (M-114 di Pampa Mail): la sezione scelta si porta in vista quando la barra si apre (le sezioni nascono con
+  // lei) e quando la scelta cambia. Sul telefono in orizzontale, col testo grande, la casella scelta stava sotto il bordo
+  // e «TUTTE LE CASELLE» tagliata a meta'. Dopo un fotogramma: prima la riga non e' ancora posata, e la richiesta non sa
+  // dove portarla. Una riga gia' in vista non sposta niente.
+  val bring = remember { BringIntoViewRequester() }
+  LaunchedEffect(selected) {
+    if (!selected) return@LaunchedEffect
+    withFrameNanos { }
+    bring.bringIntoView()
+  }
   Row(
     Modifier
+      .bringIntoViewRequester(bring)
       .testTag(FluidNavigationSidebarTags.section(item.key))
       .padding(horizontal = 8.dp)
       .fillMaxWidth()

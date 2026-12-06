@@ -209,6 +209,7 @@ class F8p53WordsEnglishTest(private val name: String) {
       "FluidGraphicsFontStrings.han" to "nome di una scrittura (F8.52)",
       "FluidGraphicsFontStrings.hangul" to "nome di una scrittura (F8.52)",
       "FluidOfficeStrings.slide" to "dichiarato uguale da F8.52",
+      "FluidSelectionActionLabels.addToAlbumShort" to "«Album» è uguale nelle due lingue",
     )
 
     @JvmStatic

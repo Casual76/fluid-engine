@@ -3,6 +3,7 @@ package dev.antigravity.fluidengine.ui.fluid.viewer
 import androidx.compose.runtime.Immutable
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 import dev.antigravity.fluidengine.foundation.FluidLanguageWords
+import java.util.Locale
 
 /**
  * F8.96 (E-65 ed E-73 di Pampa Archive) · Le frasi per una persona di un video o di un audio che non si riproduce: il
@@ -33,20 +34,33 @@ data class FluidMediaErrorStrings(
   val audioOutput: String = "L'audio del dispositivo non risponde: riprova tra poco",
   val protectedFile: String = "Il file è protetto e qui non si riproduce",
   val failed: String = "Il file non si riproduce",
+  /**
+   * F8.111 (E-83 di Pampa Archive) · Il contenitore non si legge, ma il file dice di essere di un tipo che Media3 conosce
+   * (un `.mp4`, un `.mkv`, un `.mp3`…): può essere rovinato, o di una variante che qui non si legge. Il tipo dichiarato
+   * può essere sbagliato, per questo la frase ammette le due cause e non dice soltanto «rovinato».
+   */
+  val damagedOrUnsupported: String = "Il file potrebbe essere rovinato, o usa una variante del formato che qui non si legge",
 ) {
   /**
    * La frase di un errore di Media3 dal suo codice: file non trovato, permesso, rete, file che non si legge o rovinato,
    * formato non supportato, decodificatore del dispositivo, uscita audio, protezione (DRM); per gli altri [failed]. Un
    * codice dell'app (da `PlaybackException.CUSTOM_ERROR_CODE_BASE`, un milione, in su) tiene il suo [message], se c'è:
    * l'ha scritto l'app.
+   *
+   * F8.111 (E-83) · [expected] è il tipo che il file dichiara: il MIME del `MediaItem` (`video/mp4`) o, se manca, il nome o
+   * l'estensione (`mp4`). Serve solo al contenitore che non si legge (`ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, 3003): su
+   * un tipo che Media3 conosce ([fluidMediaKnownContainer]) la frase è [damagedOrUnsupported], su uno sconosciuto o senza
+   * tipo resta [unsupported]. Non finisce in nessun registro.
    */
-  fun describe(errorCode: Int, message: String? = null): String = when {
+  fun describe(errorCode: Int, message: String? = null, expected: String? = null): String = when {
     errorCode >= CustomErrorCodeBase -> message?.takeIf { it.isNotBlank() } ?: failed
     errorCode == 2005 -> notFound // ERROR_CODE_IO_FILE_NOT_FOUND
     errorCode == 2006 -> noPermission // ERROR_CODE_IO_NO_PERMISSION
     // Rete: connessione, attesa, risposta HTTP, tipo di contenuto, traffico in chiaro non permesso.
     errorCode in 2001..2004 || errorCode == 2007 -> network
     errorCode / 1000 == 2 -> unreadable // gli altri errori d'ingresso e uscita
+    // ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED su un tipo atteso: rovinato o variante (F8.111, E-83).
+    errorCode == 3003 && fluidMediaKnownContainer(expected) -> damagedOrUnsupported
     errorCode == 3003 || errorCode == 3004 -> unsupported // contenitore o manifest non supportato
     errorCode / 1000 == 3 -> damaged // contenitore o manifest rovinato
     errorCode == 4005 -> unsupported // ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
@@ -90,6 +104,35 @@ data class FluidMediaErrorStrings(
       audioOutput = "The device’s audio isn’t responding: try again shortly",
       protectedFile = "The file is protected and can’t be played here",
       failed = "The file can’t be played",
+      damagedOrUnsupported = "The file may be damaged, or it uses a variant of the format that can’t be read here",
     )
   }
 }
+
+/** I MIME dei contenitori audio e video che gli estrattori di serie di Media3 leggono. */
+private val KnownContainerTypes = setOf(
+  "video/mp4", "audio/mp4", "audio/x-m4a", "video/quicktime", "video/3gpp", "video/3gpp2", "audio/3gpp",
+  "video/x-matroska", "audio/x-matroska", "video/webm", "audio/webm",
+  "audio/mpeg", "audio/mp3", "audio/ogg", "video/ogg", "audio/opus", "audio/flac", "audio/x-flac",
+  "audio/wav", "audio/x-wav", "audio/vnd.wave", "audio/aac", "audio/aac-adts", "audio/amr", "audio/amr-wb",
+  "video/mp2t", "video/mpeg", "video/x-flv", "video/avi", "video/x-msvideo", "audio/ac3",
+)
+
+/** Le estensioni degli stessi contenitori. */
+private val KnownContainerExtensions = setOf(
+  "mp4", "m4v", "m4a", "mov", "3gp", "3gpp", "3g2", "mkv", "mka", "webm", "mp3", "ogg", "oga", "ogv", "opus", "flac",
+  "wav", "aac", "amr", "ts", "m2ts", "mts", "mpg", "mpeg", "flv", "avi", "ac3",
+)
+
+/**
+ * F8.111 (E-83) · Vero se [expected], un MIME (`video/mp4`) o un nome o un'estensione (`Vacanze.mp4`, `mp4`), dice un
+ * contenitore audio o video che Media3 legge di serie. Dice solo cosa il file **dichiara**: il tipo può essere sbagliato.
+ * Pura.
+ */
+internal fun fluidMediaKnownContainer(expected: String?): Boolean {
+  val type = expected?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return false
+  if ('/' in type && type.substringBefore('/') in MediaTypeFamilies) return type.substringBefore(';').trim() in KnownContainerTypes
+  return type.substringAfterLast('/').substringAfterLast('.') in KnownContainerExtensions
+}
+
+private val MediaTypeFamilies = setOf("video", "audio", "application")

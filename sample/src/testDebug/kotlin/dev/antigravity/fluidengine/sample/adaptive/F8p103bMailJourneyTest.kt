@@ -54,6 +54,7 @@ import dev.antigravity.fluidengine.ui.fluid.FluidDetailContent
 import dev.antigravity.fluidengine.ui.fluid.FluidDetailPlaceholder
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerDiagnostics
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContainerState
+import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentAnchor
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassContentFlight
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPiece
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassPlaneDriver
@@ -286,12 +287,37 @@ internal class F8p103bPieceLook(
   val glass: Rect?,
   val content: Rect?,
   val travelling: Boolean,
+  /** F8.107: il contenuto del pezzo è ancorato all'inizio (il campo della ricerca, `FluidGlassContentAnchor.Start`). */
+  val startAnchored: Boolean = false,
 ) {
-  /** Lo scarto orizzontale fra il centro del vetro e quello del contenuto, in px (null senza vetro o senza contenuto). */
-  val gap: Float? get() = if (glass == null || content == null) null else glass.center.x - content.center.x
+  /**
+   * Lo scarto orizzontale fra il vetro e il contenuto, in px (null senza vetro o senza contenuto): fra i centri, o fra i bordi
+   * d'inizio per un contenuto ancorato all'inizio. F8.107: il campo della barra in alto, col titolo agganciato, cambia
+   * larghezza con la colonna e col segno del sync; in viaggio il suo contenuto resta all'inizio del vetro che si allarga o si
+   * stringe (F4A.2b), e i centri non coincidono anche col contenuto al suo posto. A larghezze uguali è lo stesso numero.
+   */
+  val gap: Float? get() = when {
+    glass == null || content == null -> null
+    startAnchored -> glass.left - content.left
+    else -> glass.center.x - content.center.x
+  }
 
   /** Lo scarto orizzontale fra il centro del vetro e quello del layout (dove il pezzo sta adesso), in px. */
   val behind: Float? get() = glass?.let { it.center.x - layout.center.x }
+
+  /**
+   * F8.107 · Il pezzo aspetta il passo dell'orologio **col suo contenuto**: il layout l'ha spostato o ristretto senza che il
+   * contenitore cambiasse misura (il campo che si stringe perché accanto nasce il segno del sync), il contenuto resta dove
+   * il vetro lo mostra ([fluidGlassContentHold], la regola del giro di correzione di F3) e il viaggio parte al passo dopo.
+   * Vetro e contenuto sono insieme: non è un vetro rimasto indietro. Prima di F8.107 in questo guscio non succedeva, perché
+   * il campo aveva spazio in avanzo e non cambiava misura.
+   */
+  val heldWithGlass: Boolean get() {
+    val g = glass ?: return false
+    val c = content ?: return false
+    val gap = gap ?: return false
+    return abs(gap) <= 2f && abs(c.left - layout.left) > 2f && c.top < g.bottom && g.top < c.bottom
+  }
 
   override fun toString(): String = "%s[layout %.0f..%.0f vetro %s contenuto %s%s]".format(
     id, layout.left, layout.right, glass?.let { "%.0f..%.0f".format(it.left, it.right) } ?: "-",
@@ -460,7 +486,7 @@ abstract class F8p103bShellTest {
       val travelling = frame?.pieces?.any { it.flightId.targetKey === piece } == true
       F8p103bPieceLook(
         idOf(piece), layout.translate(origin), drawnGlass(plane, driver, piece)?.translate(origin), content?.translate(origin),
-        travelling,
+        travelling, piece.attributes.contentAnchor == FluidGlassContentAnchor.Start,
       )
     }
   }
@@ -528,7 +554,7 @@ class F8p103bJourneyFollowsTest : F8p103bShellTest() {
           wrong += "$name f%02d %s: il contenuto è staccato dal suo vetro di %.0f px (%s)".format(i, look.id, gap, look)
         }
         val behind = look.behind
-        if (!look.travelling && look.content != null && behind != null && abs(behind) > Tolerance) {
+        if (!look.travelling && look.content != null && behind != null && abs(behind) > Tolerance && !look.heldWithGlass) {
           wrong += "$name f%02d %s: il vetro fermo è lontano dal suo pezzo di %.0f px (%s)".format(i, look.id, behind, look)
         }
         val glass = look.glass

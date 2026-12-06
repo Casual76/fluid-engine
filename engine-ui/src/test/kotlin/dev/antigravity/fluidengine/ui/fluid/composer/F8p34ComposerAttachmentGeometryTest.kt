@@ -1,4 +1,4 @@
-package dev.antigravity.fluidengine.aiui.chat
+package dev.antigravity.fluidengine.ui.fluid.composer
 
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.FluidComposerTray

@@ -2,6 +2,7 @@ package dev.antigravity.fluidengine.account.testing
 
 import dev.antigravity.fluidengine.account.chat.ChatDeliveryState
 import dev.antigravity.fluidengine.account.chat.ChatFileState
+import dev.antigravity.fluidengine.account.chat.ChatReceivedQuote
 import dev.antigravity.fluidengine.account.chat.ChatRef
 import dev.antigravity.fluidengine.account.chat.ChatWire
 import java.io.IOException
@@ -107,6 +108,7 @@ internal fun FakeChatStore.filePrepare(ctx: FakeChatStore.Ctx, r: JsonObject): J
   if (size > FakeChatStore.FILE_LIMIT) throw Refusal("too_large")
   r.s("thumb")?.let { if ((unb64(it) ?: throw BadRequest("thumb")).size > ChatWire.THUMB_MAX_BYTES) throw Refusal("too_large") }
   conversation(cid)
+  r.o("re")?.sReq("from")
   val seal = p.seals[cid]
   if (seal != null && seal.state == "active" && seal.s !in p.sealKeys) throw Refusal("needs_word")
   if (p.sends[mid] != null && p.files["$cid|me|$mid"] == null) throw Refusal("mid_reused")
@@ -313,7 +315,15 @@ internal fun FakeChatStore.markFileSent(refKey: String) {
 }
 
 /** Un file in arrivo (comando di scena): la voce `message` con l'anteprima, e il file sul server da scaricare. */
-internal fun FakeChatStore.arriveFile(cid: String, from: String, name: String, mime: String, bytes: ByteArray, sealedWith: String?): String {
+internal fun FakeChatStore.arriveFile(
+  cid: String,
+  from: String,
+  name: String,
+  mime: String,
+  bytes: ByteArray,
+  sealedWith: String?,
+  re: ChatReceivedQuote? = null,
+): String {
   val p = people()
   val mid = ids.id16()
   val key = "$cid|$from|$mid"
@@ -338,6 +348,7 @@ internal fun FakeChatStore.arriveFile(cid: String, from: String, name: String, m
     put("size", bytes.size.toLong())
     put("sha", file.sha)
     put("exp", file.exp)
+    putReceivedQuote(re)
     if (kind == "foto") {
       put("w", 640)
       put("h", 480)

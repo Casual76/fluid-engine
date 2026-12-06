@@ -59,6 +59,9 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,12 +116,14 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSelectorState
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSpot
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberFluidTitleEllipsisWidth
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorDisc
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidTitleSelectorDefaults
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorReserve
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorReadable
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidTitleSelectorTarget
 import dev.antigravity.fluidengine.ui.fluid.toolbar.rememberFluidTitleSelector
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarBar
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidBottomBar
+import dev.antigravity.fluidengine.ui.fluid.toolbar.bottomBarHeight
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidBottomBarExtraInset
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarDeclaration
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarMinimizeState
@@ -1088,7 +1093,9 @@ fun FluidScreen(
       if (metrics.fontScale != fontScale) metrics.fontScale = fontScale
     }
     val spec = rememberOwnedSearch(declaration?.search ?: search)
-    val floatingSearch = rememberToolbarSearch(spec, maxWidth, declaration != null)
+    // F8.107 (M-110): il campo della barra in alto lascia il posto al titolo agganciato intero.
+    val dockedTitleWidth = if (spec == null) 0f else rememberFluidDockedTitleWidth(title, declaration)
+    val floatingSearch = rememberToolbarSearch(spec, maxWidth, declaration != null, dockedTitleWidth)
     FluidScreenLayout(
       floatingSearch = floatingSearch,
       title = title,
@@ -1119,6 +1126,29 @@ fun FluidScreen(
   }
 }
 
+/**
+ * F8.107 (M-110 di Pampa Mail) · Quanto è largo, intero e su una riga, il titolo agganciato della barra dichiarata
+ * (lo stile di [rememberCompactTitleStyle], col testo grande dell'accessibilità; col selettore il nodo comprende il posto
+ * del disco ai due lati, come in [FluidTopBarTitle]). 0 senza barra dichiarata o con una barra senza titolo, e con la
+ * finestra stretta ([fluidDockedTitleHasPrecedence]): lì il campo non gli lascia posto, come prima.
+ */
+@Composable
+private fun rememberFluidDockedTitleWidth(title: String, declaration: FluidToolbarDeclaration?): Float {
+  if (declaration == null || declaration.titleMode == FluidToolbarTitleMode.None) return 0f
+  if (!fluidDockedTitleHasPrecedence()) return 0f
+  val style = rememberCompactTitleStyle(MaterialTheme.typography.displayLarge)
+  val reserve = if (declaration.titleSelector != null) fluidTitleSelectorReserve(style) else 0.dp
+  val measurer = rememberTextMeasurer()
+  val density = LocalDensity.current
+  return remember(title, style, reserve, density, measurer) {
+    val text = measurer.measure(title, style, maxLines = 1, softWrap = false, density = density).size.width
+    with(density) {
+      val textDp = text.toDp()
+      if (reserve > 0.dp) maxOf(FluidTargetMin, textDp + reserve * 2).value else textDp.value
+    }
+  }
+}
+
 @Composable
 private fun FluidScreenLayout(
   title: String,
@@ -1144,6 +1174,10 @@ private fun FluidScreenLayout(
   // Il titolo grande c'e' di serie; la barra dichiarata puo' chiederlo solo agganciato, o nessuno (F4A.2).
   val titleMode = toolbar?.titleMode ?: FluidToolbarTitleMode.Large
   val largeTitle = titleMode == FluidToolbarTitleMode.Large
+  // F8.107 (M-111 di Pampa Mail): col telefono in orizzontale il titolo grande parte già agganciato nella barra, come in
+  // iOS con l'altezza compatta. L'elemento del titolo resta nella lista (vuoto): gli indici non cambiano, e ruotando a
+  // metà scorrimento la lista resta dov'era. Vedi [fluidLargeTitleFolded].
+  val largeTitleShown = largeTitle && !fluidLargeTitleFolded()
   // A render layer may have only one writer. Keeping this state local is what makes overlapping
   // NavHost destinations (including predictive back) safe: each screen records into its own layers.
   val bodyBackdrop = rememberGlassBackdrop()
@@ -1207,9 +1241,16 @@ private fun FluidScreenLayout(
   val reservesBottom = toolbar?.bottomReservesSpace == true && !shellDrawsBottom
 
   val topBarHeight = FluidScreenDefaults.topBarHeight()
+  // F8.110 (M-119): con le scritte sotto le icone la barra in basso è alta quanto la capsula (62 dp), non 48.
+  val bottomBarHeight = if (reservesBottom) toolbar?.bottomBarHeight ?: FluidFloatingCapsuleDefaults.ActionSize
+  else FluidFloatingCapsuleDefaults.ActionSize
   val bottomExtra = if (reservesBottom || floatingSearch?.atBottom == true) {
     // F6B.15: la barra in basso sta a `FluidBottomBarPlacement.ScreenEdgeDistance` dal bordo; la lista le resta sopra.
-    fluidBottomBarExtraInset(LocalFluidBottomInset.current, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+    fluidBottomBarExtraInset(
+      LocalFluidBottomInset.current,
+      WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+      bottomBarHeight,
+    )
   } else 0.dp
   val bottomPadding = FluidScreenDefaults.bottomContentPadding(extraBottomPadding) + bottomExtra
   val titleLeftPx = with(density) { horizontalPadding.toPx() }
@@ -1310,9 +1351,9 @@ private fun FluidScreenLayout(
   val topBarScroll = rememberTopBarScrollConnection(minimize, barMinimizeAdjustsInsets, listState, routeFront)
   val controlRowPx = with(density) { FluidScreenDefaults.ControlRowHeight.roundToPx() }
   val headerGapPx = with(density) { itemSpacing.roundToPx() }
-  var headingHeightPx by remember(minimize, largeTitle) { mutableIntStateOf(0) }
+  var headingHeightPx by remember(minimize, largeTitleShown) { mutableIntStateOf(0) }
   var searchHeightPx by remember(pinnedSearch != null, density) { mutableIntStateOf(0) }
-  val titleGapPx = if (largeTitle) headerGapPx else 0
+  val titleGapPx = if (largeTitleShown) headerGapPx else 0
   val travelPx = controlRowPx + headingHeightPx + titleGapPx
   SideEffect { minimize?.measure(travelPx.toFloat()) }
   val expandedProgress = remember { mutableFloatStateOf(0f) }
@@ -1320,7 +1361,7 @@ private fun FluidScreenLayout(
   val topPills = floatingSearch?.takeIf { !it.occupiesBottom && it.spec.filters != null }?.growth
   val listPadding = remember(
     minimize, density, horizontalPadding, topBarHeight, bottomPadding, bottomExtra, barMinimizeAdjustsInsets, titleGapPx,
-    headerGapPx, largeTitle, pinnedSearch != null, keyboardRoom, searchRoom, searchAssumed, topPills,
+    headerGapPx, largeTitleShown, pinnedSearch != null, keyboardRoom, searchRoom, searchAssumed, topPills,
   ) {
     val rest = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = topBarHeight, bottom = bottomPadding + keyboardRoom)
     val pillsTop: () -> Dp = { if (topPills == null) 0.dp else with(density) { topPills.pillsPx.toDp() } }
@@ -1392,7 +1433,7 @@ private fun FluidScreenLayout(
   // scroll itself to one end of the handoff or the other, so the movement is always completed, is
   // always animated when a gesture leaves it partway, and never rests in between.
   val collapseProgress: State<Float> = when {
-    !largeTitle -> docked
+    !largeTitleShown -> docked
     minimize != null -> expandedProgress
     else -> scrollProgress
   }
@@ -1431,7 +1472,7 @@ private fun FluidScreenLayout(
         firstVisibleItemIndex = listState.firstVisibleItemIndex,
         firstVisibleItemScrollOffset = listState.firstVisibleItemScrollOffset,
         // Senza titolo grande il bordo dello scorrimento segue solo lo scorrimento: il titolo agganciato non e' un moto.
-        collapseProgress = if (largeTitle) collapseProgress.value else 0f,
+        collapseProgress = if (largeTitleShown) collapseProgress.value else 0f,
         deadZonePx = shieldDeadZonePx,
         rampDistancePx = shieldRampDistancePx,
       ))
@@ -1553,26 +1594,32 @@ private fun FluidScreenLayout(
           })
           .graphicsLayer { translationY = contentTranslation() },
         state = listState,
-        flingBehavior = if (minimize == null) flingBehavior else platformFling,
+        flingBehavior = if (minimize == null && largeTitleShown) flingBehavior else platformFling,
         contentPadding = listPadding,
         verticalArrangement = Arrangement.spacedBy(itemSpacing),
         overscrollEffect = null,
       ) {
         if (largeTitle && minimize == null) {
           item(key = TitleItemKey, contentType = TitleItemKey) {
-            FluidLargeTitle(
-              title = title,
-              subtitle = toolbar?.subtitle ?: subtitle,
-              style = expandedTitleStyle,
-              collapseProgress = collapseProgress,
-              morphState = titleMorphState,
-              fontScale = density.fontScale,
-              reducedMotion = reducedMotion,
-              selector = titleSelector,
-              // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
-              vivid = vividCanvas,
-              standsAlone = titleCeded,
-            )
+            if (largeTitleShown) {
+              FluidLargeTitle(
+                title = title,
+                subtitle = toolbar?.subtitle ?: subtitle,
+                style = expandedTitleStyle,
+                collapseProgress = collapseProgress,
+                morphState = titleMorphState,
+                fontScale = density.fontScale,
+                reducedMotion = reducedMotion,
+                selector = titleSelector,
+                // R5 (w4 opus 2): lo stesso segnale del corpo, anche sul fondale vivo di FluidAmbientSurface.
+                vivid = vividCanvas,
+                standsAlone = titleCeded,
+              )
+            } else {
+              // F8.107 (M-111): il titolo sta nella barra; qui resta il sottotitolo di una barra non dichiarata (quella
+              // dichiarata lo mostra sotto il titolo agganciato), o niente. L'elemento c'è sempre: vedi [largeTitleShown].
+              FluidFoldedTitleItem(subtitle.takeIf { toolbar == null }, vividCanvas)
+            }
           }
         }
         // La ricerca della pagina, se c'e': dove la posa il suo punto unico (F4A.2: sotto il titolo).
@@ -1613,7 +1660,7 @@ private fun FluidScreenLayout(
     }
 
     if (bottomExtra > 0.dp) RegisterFluidScreenBottomEdge(
-      if (minimize?.hidden == true) null else FluidScreenBottomEdge(LocalFluidBottomInset.current + bottomExtra, FluidFloatingCapsuleDefaults.ActionSize),
+      if (minimize?.hidden == true) null else FluidScreenBottomEdge(LocalFluidBottomInset.current + bottomExtra, bottomBarHeight),
     )
     if (LocalFluidPageBar.current == null && floatingSearch?.occupiesBottom != true) {
       FluidBottomBar(toolbar, chromeBackdrop, minimize, Modifier.align(Alignment.BottomCenter))
@@ -1626,7 +1673,7 @@ private fun FluidScreenLayout(
         barTint = null,
         collapseProgress = collapseProgress,
         activeFacet = activeFacet,
-        morphState = titleMorphState.takeIf { minimize == null },
+        morphState = titleMorphState.takeIf { minimize == null && largeTitleShown },
         compactStyle = compactTitleStyle,
         contentTranslation = contentTranslation,
         fontScale = density.fontScale,
@@ -1676,7 +1723,7 @@ private fun FluidScreenLayout(
         }
       }
       Box(Modifier.fillMaxSize().padding(top = statusBarHeight).clipToBounds()) {
-        if (largeTitle) {
+        if (largeTitleShown) {
           val freeSpacePx = with(density) { FluidScreenDefaults.TitleBottomSpacing.toPx() } + titleGapPx
           Box(
             Modifier
@@ -2065,6 +2112,68 @@ internal object FluidTabBarFold {
   private val states = java.util.WeakHashMap<android.view.View, MutableState<Boolean>>()
 
   fun of(view: android.view.View): MutableState<Boolean> = states.getOrPut(view) { mutableStateOf(false) }
+}
+
+/**
+ * F8.107 · Sotto questa altezza della finestra, in orizzontale, il titolo grande di [FluidScreen] parte già agganciato
+ * nella barra (M-111 di Pampa Mail, scelta D-92 di Alessio del 5 dicembre 2026). È il confine dell'altezza compatta delle
+ * classi di misura di Android (480 dp): un telefono in orizzontale (360–430 dp) ci sta sotto, un tablet (il Tab S9 in
+ * orizzontale è alto 753 dp) e un pieghevole aperto no. Lo stesso fa iOS: con l'altezza compatta (l'iPhone in orizzontale)
+ * i titoli grandi non si mostrano e il titolo sta nella barra.
+ */
+internal const val FluidLargeTitleMinWindowHeightDp = 480
+
+/**
+ * F8.107 (M-111) · Se il titolo grande di [FluidScreen] parte agganciato nella barra: la finestra è più bassa di
+ * [FluidLargeTitleMinWindowHeightDp] **e** più larga che alta (il telefono in orizzontale). Il titolo grande prende
+ * circa un terzo di quell'altezza, e alla lista ne restava poco. Si legge dalla configurazione, non dallo spazio della
+ * schermata: la tastiera che accorcia la pagina in verticale non deve ripiegare il titolo. Pura.
+ */
+internal fun fluidLargeTitleFolded(widthDp: Int, heightDp: Int): Boolean =
+  heightDp in 1 until FluidLargeTitleMinWindowHeightDp && widthDp > heightDp
+
+/** [fluidLargeTitleFolded] per la finestra di adesso; cambia con la rotazione. */
+@Composable
+@ReadOnlyComposable
+internal fun fluidLargeTitleFolded(): Boolean {
+  val configuration = LocalConfiguration.current
+  return fluidLargeTitleFolded(configuration.screenWidthDp, configuration.screenHeightDp)
+}
+
+/**
+ * F8.107 (M-111) · L'elemento del titolo grande quando il titolo è agganciato nella barra (il telefono in orizzontale): il
+ * sottotitolo, se la barra non lo mostra, nello stesso stile che ha sotto il titolo grande; altrimenti niente (alto zero).
+ * L'elemento c'è sempre, così gli indici della lista non cambiano con la rotazione.
+ */
+/**
+ * Seguito di F8.107 (scelta di Alessio del 5/12) · Il titolo agganciato ha la precedenza sul campo sempre visibile della
+ * barra in alto **solo dove c'è spazio**: con la finestra larga almeno 600 dp (il tablet, anche nella colonna stretta della
+ * lista accanto a una mail; il telefono in orizzontale, dove il titolo parte agganciato). Sotto, il telefono in verticale,
+ * il campo è lungo come prima e il titolo agganciato non gli sta accanto (il titolo resta quello grande della lista). È la
+ * soglia che l'engine usa già per le forme compatte: il pannello del titolo-selettore che diventa un foglio dal basso
+ * ([FluidTitleSelectorDefaults.CompactWidthDp]) e i modali. Si misura la finestra, non la barra: la colonna della lista
+ * del tablet è stretta quanto un telefono, ed è proprio dove il titolo intero serve. Senza misura (0) vale «larga».
+ */
+internal fun fluidDockedTitleHasPrecedence(windowWidthDp: Int): Boolean =
+  windowWidthDp !in 1 until FluidTitleSelectorDefaults.CompactWidthDp
+
+@Composable
+@ReadOnlyComposable
+internal fun fluidDockedTitleHasPrecedence(): Boolean =
+  fluidDockedTitleHasPrecedence(LocalConfiguration.current.screenWidthDp)
+
+@Composable
+private fun FluidFoldedTitleItem(subtitle: String?, vivid: Boolean) {
+  val text = subtitle?.takeIf { it.isNotBlank() } ?: return
+  Text(
+    text = text,
+    modifier = Modifier.fillMaxWidth().padding(top = FluidScreenDefaults.TitleTopSpacing),
+    style = MaterialTheme.typography.bodyMedium,
+    color = if (vivid) MaterialTheme.colorScheme.onSurface.copy(alpha = FluidSecondaryInkOnBusy)
+      else MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 2,
+    overflow = TextOverflow.Ellipsis,
+  )
 }
 
 @Composable
@@ -2857,15 +2966,39 @@ internal class FluidTopBarControls {
  * tasti invece di finire con i puntini. Letto in layout: misurare i controlli non ricompone il titolo.
  */
 private fun Modifier.fluidTopBarTitleInset(controls: FluidTopBarControls?): Modifier = layout { measurable, constraints ->
+  val width = constraints.maxWidth
+  val gap = FluidTopBarTitleGap.roundToPx()
   val base = FluidScreenDefaults.CompactTitleInset.roundToPx()
-  val needed = controls?.let { maxOf(it.startPx, it.endPx) + FluidTopBarTitleGap.roundToPx() } ?: 0
-  val inset = maxOf(base, needed).coerceAtMost(constraints.maxWidth / 2)
-  val placeable = measurable.measure(constraints.offset(horizontal = -inset * 2))
-  layout(constraints.maxWidth, placeable.height) { placeable.place(inset, 0) }
+  val needed = controls?.let { maxOf(it.startPx, it.endPx) + gap } ?: 0
+  val inset = maxOf(base, needed).coerceAtMost(width / 2)
+  val natural = if (controls == null || !constraints.hasBoundedWidth) 0 else measurable.maxIntrinsicWidth(constraints.maxHeight)
+  if (controls == null || natural <= width - inset * 2) {
+    // Ci sta al centro: com'era, uguale ai due lati.
+    val placeable = measurable.measure(constraints.offset(horizontal = -inset * 2))
+    return@layout layout(width, placeable.height) { placeable.place(inset, 0) }
+  }
+  // F8.107 (M-110 di Pampa Mail): al centro non ci sta (un campo sempre visibile a fine riga, D-82 di Mail): il titolo si
+  // sposta nello spazio libero fra i controlli, il più vicino possibile al centro, come il titolo della barra di iOS.
+  // Si tronca solo se non ci sta nemmeno lì. Il posto del titolo agganciato è l'ancora del morph, che si misura da qui.
+  val edge = FluidMetrics.ScreenEdgeMargin.roundToPx()
+  val start = maxOf(controls.startPx, edge) + gap
+  val end = maxOf(controls.endPx, edge) + gap
+  val slot = natural.coerceAtMost((width - start - end).coerceAtLeast(0))
+  val left = fluidTopBarTitleLeft(width, slot, start, end)
+  val placeable = measurable.measure(constraints.copy(minWidth = slot, maxWidth = slot))
+  layout(width, placeable.height) { placeable.placeRelative(left, 0) }
 }
 
+/**
+ * F8.107 · Dove comincia (dal bordo d'inizio) un titolo agganciato largo [slot] che al centro di una riga larga [width] non
+ * ci sta: centrato se può, altrimenti spinto verso il bordo d'inizio fino a [start], senza passare [end] dal bordo di fine.
+ * Pura.
+ */
+internal fun fluidTopBarTitleLeft(width: Int, slot: Int, start: Int, end: Int): Int =
+  ((width - slot) / 2).coerceAtMost(width - end - slot).coerceAtLeast(start)
+
 /** Il respiro fra il titolo agganciato e il controllo piu' vicino. */
-private val FluidTopBarTitleGap = 8.dp
+internal val FluidTopBarTitleGap = 8.dp
 
 /**
  * Le azioni di una barra, a destra: [FluidMetrics.GlassSpacing] (8 dp) fra un vetro e l'altro, cioe' 4 dp fra i

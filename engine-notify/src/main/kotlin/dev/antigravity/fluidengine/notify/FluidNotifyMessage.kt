@@ -1,5 +1,6 @@
 package dev.antigravity.fluidengine.notify
 
+import androidx.core.graphics.drawable.IconCompat
 import dev.antigravity.fluidengine.foundation.FluidLanguage
 
 // F8.19 · `notifiche-di-sistema`: una notifica vera di Android, descritta con dati e non con un builder. Le azioni e le
@@ -57,13 +58,17 @@ class FluidNotifyReply(
  *   una scorciatoia dinamica di lunga vita per quella persona, `setShortcutId`): sta nella sezione «Conversazioni» e
  *   l'utente la può rendere prioritaria, anche per Non disturbare. La persona compare anche nel menu dell'icona dell'app,
  *   finché la conversazione ha notifiche a schermo; al più `getMaxShortcutCountPerActivity` scorciatoie in tutto (esce la
- *   conversazione usata meno di recente, mai una scorciatoia dell'app). La persona si riconosce dal nome (R2, review
- *   `muse-f8-prime`, n. 8, con la scelta di Alessio).
+ *   conversazione usata meno di recente, mai una scorciatoia dell'app).
  * @param timeMillis l'ora dell'evento (sull'orologio di parete).
  * @param urgent vero per farla arrivare subito anche col riepilogo acceso; null lo lascia al canale.
  * @param sensitive vero per nasconderne titolo e testo a telefono bloccato, quando l'utente ha scelto di nascondere i
  *   contenuti sensibili (in Android «Mostra contenuti sensibili solo da sbloccato», come «Mostra anteprime: Quando
  *   sbloccato» di iOS): si vede il nome del canale. Anche i riassunti del filo e del riepilogo non la ripetono.
+ * @param personIcon l'immagine del mittente. Un [IconCompat] da bitmap, risorsa, Icon di Android o URI locale leggibile
+ *   da Android. Senza [person] è l'icona grande della notifica. Null lascia il simbolo di serie di Android. Il riepilogo
+ *   conserva l'immagine finché vive il processo.
+ * @param conversationKey l'identificatore stabile e non vuoto della conversazione, unico nell'app. Usarlo con [person]
+ *   e riusarlo anche quando cambia il nome o riparte l'app. Null conserva l'identità di serie, ricavata dal nome.
  */
 data class FluidNotifyMessage(
   val id: String,
@@ -78,11 +83,49 @@ data class FluidNotifyMessage(
   val timeMillis: Long = System.currentTimeMillis(),
   val urgent: Boolean? = null,
   val sensitive: Boolean = false,
+  val personIcon: IconCompat? = null,
+  val conversationKey: String? = null,
 ) {
   init {
     require(id.isNotBlank()) { "una notifica ha un id" }
     require(title.isNotBlank()) { "una notifica ha un titolo" }
+    require(conversationKey == null || conversationKey.isNotBlank()) { "la chiave della conversazione non può essere vuota" }
   }
+
+  // Mantiene le firme JVM già usate dalle app compilate prima dei due campi nuovi.
+  @Deprecated("Usa il costruttore con personIcon e conversationKey.", level = DeprecationLevel.HIDDEN)
+  constructor(
+    id: String,
+    channel: String,
+    title: String,
+    text: String? = null,
+    thread: String? = null,
+    open: String? = null,
+    actions: List<FluidNotifyAction> = emptyList(),
+    reply: FluidNotifyReply? = null,
+    person: String? = null,
+    timeMillis: Long = System.currentTimeMillis(),
+    urgent: Boolean? = null,
+    sensitive: Boolean = false,
+  ) : this(id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, null, null)
+
+  @Deprecated("Usa copy con personIcon e conversationKey.", level = DeprecationLevel.HIDDEN)
+  fun copy(
+    id: String = this.id,
+    channel: String = this.channel,
+    title: String = this.title,
+    text: String? = this.text,
+    thread: String? = this.thread,
+    open: String? = this.open,
+    actions: List<FluidNotifyAction> = this.actions,
+    reply: FluidNotifyReply? = this.reply,
+    person: String? = this.person,
+    timeMillis: Long = this.timeMillis,
+    urgent: Boolean? = this.urgent,
+    sensitive: Boolean = this.sensitive,
+  ): FluidNotifyMessage = FluidNotifyMessage(
+    id, channel, title, text, thread, open, actions, reply, person, timeMillis, urgent, sensitive, personIcon, conversationKey,
+  )
 }
 
 /**

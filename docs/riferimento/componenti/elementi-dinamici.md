@@ -65,8 +65,9 @@ diviso, il titolo selettore e la regola dello stesso posto sono **provvisori**: 
 **Cosa fa.** Una pagina entra in selezione scrivendo `selection { }` nella sua barra al posto della barra di «sfoglia»,
 con un `if`. La barra fa il resto con il suo modello: «Seleziona» e «Fine» sono lo stesso tasto (lo stesso vetro che si
 stringe e cambia scritta sfocandola); il conteggio («3 selezionati») prende il posto del titolo agganciato ed è un'area
-viva per TalkBack; «Seleziona tutto» sta a sinistra al posto dell'indietro e, con tutto scelto, diventa «Deseleziona»;
-le azioni scendono in basso, con priorità e trabocco. Con una tab bar, **la pillola delle schede diventa la capsula
+viva per TalkBack (e col testo grande si accorcia al solo numero prima di uscire, F8.110); «Seleziona tutto» sta a
+sinistra al posto dell'indietro, scritto per esteso quando c'è posto, e con tutto scelto diventa «Deseleziona tutto»;
+le azioni scendono in basso, con priorità e trabocco, e nella capsula hanno la scritta sotto l'icona quando c'è posto. Con una tab bar, **la pillola delle schede diventa la capsula
 delle azioni** nello stesso contenitore (F6B.2): le schede escono sfocate, le azioni entrano sfocate, la larghezza
 scorre; «Fine» o il back rifanno il viaggio inverso e la tab bar torna com'era, con la scheda scelta, i segni e la
 posizione della lista.
@@ -106,7 +107,12 @@ FluidScreen(title = "Posta in arrivo", onBack = back, toolbar = {
   barra in basso: le azioni stanno accanto a «Fine» se c'è posto, se no in «Altro»; «Seleziona tutto» sta al posto dell'indietro e resta in barra finché c'è
   posto), `Floating` (una capsula sulla griglia, che non le lascia spazio).
 - **I preset** (`FluidSelectionActions`): `mail`, `gallery`, `files`, `deleteOnly`. Ricevono le callback e scrivono
-  azioni, priorità e trabocco; un'azione con la callback null non c'è; si spengono da sole a zero elementi.
+  azioni, priorità e trabocco; un'azione con la callback null non c'è; si spengono da sole a zero elementi. Quelle in una
+  barra in basso hanno la scritta sotto l'icona quando c'è posto (`selection(captions = false)` la toglie, F8.110).
+  **`mail` ha l'icona dello stato verso cui porta**: la busta aperta per «Segna come letti» (`Drafts`), la busta chiusa
+  col pallino per «Segna come non letti» (`MarkEmailUnread`); con una selezione mista vince «letti» (come il menu
+  «Segna» di Mail su iOS: non verificato qui). L'app dice `selectionAllRead = true` solo quando **tutte** le email scelte
+  sono già lette: lo stesso tasto (stessa identità) cambia nome, icona e scritta.
 - **Su misura**: le azioni sono la DSL della barra. Un'azione si spegne a zero con `enabled = selectionHasItems`;
   un'azione distruttiva in una selezione in basso passa `placement = FluidToolbarPlacement.BottomBar`.
 - **Le parole**. `FluidSelectionLabels` ha il conteggio, «Seleziona tutto» e «Fine». Passa `FluidSelectionLabels.english()` per l’inglese (F8.46). `FluidSelectionActionLabels` ha le parole delle azioni.
@@ -841,7 +847,9 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   volte (R2).
 - **La pillola** (`FluidTransferActivity`): pubblica `FluidActivity.transfer` col titolo del trasferimento (o «3
   trasferimenti»), l'avanzamento da uno stato (niente ripubblicazioni a ogni byte), pausa, riprendi, annulla e «Apri»; si
-  ripubblica solo quando cambia cosa dice; alla fine si chiude con la spunta o col motivo dell'errore. **Fuori dall'app**
+  ripubblica solo quando cambia cosa dice; alla fine si chiude con la spunta **solo se il trasferimento che mostrava è
+  finito riuscito** (`Completed`), col motivo se non è riuscito, senza esito se è stato annullato, è sparito dalla lista o
+  è finito in un altro modo (F8.111, E-82 di Pampa Archive: l'esito di un altro lavoro della lista non conta). **Fuori dall'app**
   il trasferimento lo mostra il lavoro di WorkManager con la notifica viva di `engine-notify`
   (`LiveTransferNotifications`, genere `Transfer`: su Android 16 un Live Update; scheda [transfer](../moduli/transfer.md)):
   la pillola dei trasferimenti **non** si specchia fuori con `mirrorOutside`, se no le notifiche sarebbero due.
@@ -889,7 +897,10 @@ FluidTransferActivity(attivita, transfers.overview.collectAsState().value, trans
   tasto è **«Scegli»** o **«Controlla»** e apre `onOpen`, il foglio dell'app (anche il tocco sulla riga e l'azione di
   TalkBack, senza un «Apri» doppione); senza `onOpen` il conflitto offre «Annulla» e l'esito niente. Non sono attivi né
   finiti (`state.attention`, `overview.attention`): «Togli i completati» non li tocca, e la pillola resta, ferma e senza
-  «Riprendi», finché ci sono.
+  «Riprendi», finché ci sono. **Non sono in pausa** (F8.111, E-81 di Pampa Archive): la card dice «Serve una scelta» o
+  «Da controllare», col segno dell'operazione e non quello della pausa, TalkBack lo dice come stato («Serve una scelta,
+  0%», `FluidActivity.attention`) e la notifica viva non scrive «In pausa» davanti. La pausa della pillola è quella del
+  lavoro che mostra (`FluidTransferState.Paused`), non più «nessun lavoro attivo».
 - **La pillola dice cosa fa** (F8.36): con un'operazione sola in corso il dettaglio è il suo «in corso» («Eliminazione in
   corso»), e un'attesa dice la frase dell'app. Per una coda dell'app (non quella di `engine-transfer`) è anche ciò che
   dice la notifica viva che la specchia (`mirrorOutside`). Le prove: `F8p36TransferOperationsTest` (engine-ui),

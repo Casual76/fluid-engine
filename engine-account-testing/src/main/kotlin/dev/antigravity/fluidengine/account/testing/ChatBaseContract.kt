@@ -328,6 +328,19 @@ abstract class ChatBaseContract : ChatContractTest() {
     val (pid, cid) = contact()
     assertEquals(ChatRefusal.TOO_LARGE, chats.send(cid, mid(), ChatBody("a".repeat(8_001))).refusal())
     assertEquals(ChatRefusal.BAD_REQUEST, chats.send(cid, mid(), ChatBody("re", ChatQuote(mid(), "un-pid-che-non-c-e"))).refusal())
+    val reply = mid()
+    val quoted = mid()
+    val withoutAuthor = chats.raw(ChatWire.SEND, buildJsonObject {
+      put("cid", cid)
+      put("mid", reply)
+      putJsonObject("body") {
+        put("text", "x")
+        putJsonObject("re") { put("mid", quoted) }
+      }
+    })
+    assertEquals(ChatRefusal.BAD_REQUEST, withoutAuthor.refusal())
+    assertTrue(scene.deliveries(reply).isEmpty())
+    chats.send(cid, reply, ChatBody("x", ChatQuote(quoted, pid))).ok()
     chats.send(cid, mid(), ChatBody("re mio", ChatQuote(mid(), ChatRef.ME))).ok()
     chats.send(cid, mid(), ChatBody("re suo", ChatQuote(mid(), pid))).ok()
     assertEquals(ChatRefusal.BAD_REQUEST, chats.send(cid, "corto", ChatBody("x")).refusal())

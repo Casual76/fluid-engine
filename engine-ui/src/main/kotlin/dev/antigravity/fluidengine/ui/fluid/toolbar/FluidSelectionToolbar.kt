@@ -46,15 +46,16 @@ import dev.antigravity.fluidengine.ui.fluid.LocalFluidMotionPolicy
 import dev.antigravity.fluidengine.ui.fluid.glassContentBlurRadiusPx
 import dev.antigravity.fluidengine.ui.fluid.glassContentSigmaPx
 import dev.antigravity.fluidengine.ui.fluid.icons.Archive
-import dev.antigravity.fluidengine.ui.fluid.icons.Checklist
+import dev.antigravity.fluidengine.ui.fluid.icons.CheckCircle
 import dev.antigravity.fluidengine.ui.fluid.icons.ContentCopy
 import dev.antigravity.fluidengine.ui.fluid.icons.Delete
+import dev.antigravity.fluidengine.ui.fluid.icons.Drafts
 import dev.antigravity.fluidengine.ui.fluid.icons.DriveFileMove
 import dev.antigravity.fluidengine.ui.fluid.icons.Favorite
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
 import dev.antigravity.fluidengine.ui.fluid.icons.FolderZip
 import dev.antigravity.fluidengine.ui.fluid.icons.IosShare
-import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailRead
+import dev.antigravity.fluidengine.ui.fluid.icons.MarkEmailUnread
 import dev.antigravity.fluidengine.ui.fluid.icons.PhotoAlbum
 import dev.antigravity.fluidengine.ui.fluid.icons.VisibilityOff
 import kotlin.math.max
@@ -135,7 +136,7 @@ object FluidSelectionToolbarIds {
   /** «Seleziona» e «Fine»: lo stesso tasto che cambia scritta. */
   val Toggle: Any = FluidToolbarRoleId("selection")
 
-  /** «Seleziona tutto» e «Deseleziona». */
+  /** «Seleziona tutto» e «Deseleziona tutto». */
   val SelectAll: Any = FluidToolbarRoleId("selection-all")
 
   /** Il conteggio al centro della barra, al posto del titolo agganciato. */
@@ -160,11 +161,21 @@ data class FluidSelectionLabels(
   val select: String = "Seleziona",
   val done: String = "Fine",
   val selectAll: String = "Seleziona tutto",
-  val deselectAll: String = "Deseleziona",
+  val deselectAll: String = "Deseleziona tutto",
   val none: String = "0 selezionati",
   val count: (Int) -> String = { if (it == 1) "1 selezionato" else "$it selezionati" },
   val all: String = "Tutti selezionati",
   val allBut: (Int) -> String = { "Tutti tranne $it" },
+  /**
+   * F8.110 (M-117) · La forma **corta** del conteggio: solo il numero. La barra la prende da sé quando la forma intera non
+   * ci sta (testo grande, telefono stretto), prima di mandare il conteggio in «Altro»; TalkBack continua a leggere quella
+   * intera ([count]). Un'app con un'altra parola per il conteggio («3 note») può dare la sua forma corta; di serie il numero.
+   */
+  val countShort: (Int) -> String = { it.toString() },
+  /** La forma corta di [all] («Tutti selezionati»), per lo stesso motivo di [countShort]. */
+  val allShort: String = "Tutti",
+  /** La forma corta di [allBut] («Tutti tranne 3»), per lo stesso motivo di [countShort]. */
+  val allButShort: (Int) -> String = { "Tutti −$it" },
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidSelectionLabels() }, { english() })
@@ -183,6 +194,8 @@ data class FluidSelectionLabels(
       count = { "$it selected" },
       all = "All selected",
       allBut = { "All except $it" },
+      allShort = "All",
+      allButShort = { "All −$it" },
     )
   }
 }
@@ -218,13 +231,17 @@ fun FluidToolbarScope.selectButton(
  *
  * Che cosa dichiara:
  * - **il conteggio** al centro della barra, al posto del titolo agganciato («3 selezionati», [FluidSelectionLabels]):
- *   quando cambia, la scritta si scambia sfocandosi. Per TalkBack è un'area viva: ogni cambio si annuncia;
- * - **«Seleziona tutto»** a sinistra, se c'è [onSelectAll]: un tondo col simbolo dell'elenco spuntato, che con tutto
- *   scelto (`AllExcept` senza esclusioni) si accende e diventa **«Deseleziona»** (svuota la selezione e la lascia
- *   aperta). Un tondo e non una scritta perché la barra ha tre gruppi e centra il conteggio: «Seleziona tutto» per
- *   esteso spingerebbe il conteggio in «Altro» su un telefono (R5 B11). Le parole sono il suo nome per TalkBack e la sua
- *   voce nel menu. Su una lista paginata «Seleziona tutto» resta la forma `AllExcept` dello stato
- *   ([FluidSelectionState.selectAll]): l'engine non conta e non carica righe;
+ *   quando cambia, la scritta si scambia sfocandosi. Per TalkBack è un'area viva: ogni cambio si annuncia. **Se la forma
+ *   intera non ci sta** (testo grande, telefono stretto) la barra la **accorcia da sé al solo numero**
+ *   ([FluidSelectionLabels.countShort]) prima di mandarlo in «Altro» (F8.110, M-117): l'app non deve più dare una forma
+ *   corta secondo la scala del testo, e TalkBack continua a leggere la frase intera;
+ * - **«Seleziona tutto»** a sinistra, se c'è [onSelectAll]: **la scritta «Seleziona tutto» quando c'è posto**, il tondo
+ *   col segno della selezione (il cerchio spuntato delle righe) quando non ce n'è (F8.110, M-120). Con tutto scelto
+ *   (`AllExcept` senza esclusioni) si accende e diventa **«Deseleziona tutto»** (svuota la selezione e la lascia aperta).
+ *   La scritta si prende solo se non costa niente: nessun tasto in più in «Altro», nessun conteggio accorciato; su un
+ *   telefono stretto o con il testo grande resta il tondo (la barra ha tre gruppi e centra il conteggio, R5 B11). Le
+ *   parole sono comunque il suo nome per TalkBack e la sua voce nel menu. Su una lista paginata «Seleziona tutto» resta
+ *   la forma `AllExcept` dello stato ([FluidSelectionState.selectAll]): l'engine non conta e non carica righe;
  * - **«Fine»** a destra, che esce dalla selezione: svuota [state] e chiama [onDone];
  * - **le azioni** ([actions]: tasti, gruppi, spaziatori, priorità e trabocco della barra; i preset in
  *   [FluidSelectionActions]) nella posizione [placement]. Le azioni dei preset si spengono da sole a zero elementi
@@ -241,7 +258,7 @@ fun FluidToolbarScope.selectButton(
  *
  * Funziona in `FluidScreen(toolbar = …)` (anche dentro un host di pagine) e in `FluidPageChrome(toolbar = …)`.
  *
- * @param state lo stato della selezione: «Fine», il back e «Deseleziona» lo svuotano.
+ * @param state lo stato della selezione: «Fine», il back e «Deseleziona tutto» lo svuotano.
  * @param count quante righe sono scelte, se l'app lo sa ([FluidSelectionState.countIn] col totale della query). Null:
  *   lo conta lo stato quando può (forma esplicita), altrimenti il titolo dice «Tutti selezionati».
  * @param onSelectAll «Seleziona tutto»; null, il tasto non c'è.
@@ -249,6 +266,9 @@ fun FluidToolbarScope.selectButton(
  * @param placement dove stanno le azioni ([FluidSelectionBarPlacement]).
  * @param labels le parole.
  * @param doneId l'identità di «Fine»: di serie quella di [selectButton].
+ * @param captions F8.110 (M-119): le azioni dei preset di [FluidSelectionActions] in una barra in basso hanno la **scritta
+ *   sotto l'icona quando c'è posto** (capsula alta 62 dp, la stessa larghezza per tutte); false le toglie e la capsula è
+ *   fatta di sole icone, alta 48 dp. Senza posto (testo grande oltre ~1,5, barra stretta) restano le icone da sole.
  */
 fun FluidToolbarScope.selection(
   state: FluidSelectionState<*>,
@@ -258,6 +278,7 @@ fun FluidToolbarScope.selection(
   placement: FluidSelectionBarPlacement = FluidSelectionBarPlacement.ReplacingTabBar,
   labels: FluidSelectionLabels = FluidSelectionDefaultLabels,
   doneId: Any = FluidSelectionToolbarIds.Toggle,
+  captions: Boolean = true,
   actions: FluidToolbarScope.() -> Unit,
 ) {
   require(entries.none { it.selectionCarrier() != null }) { "una sola selezione per barra" }
@@ -268,7 +289,7 @@ fun FluidToolbarScope.selection(
     state.clear()
     onDone()
   }
-  val declaration = FluidSelectionDeclaration(placement, title, shown, allSelected, exit)
+  val declaration = FluidSelectionDeclaration(placement, title, shown, allSelected, exit, captions)
   // Il portatore: un gruppo vuoto, inerte per il modello (niente vetri, niente spazio, niente tasti), che fa viaggiare
   // la selezione con la dichiarazione fino alla schermata, all'host delle pagine e alla shell.
   entries += FluidToolbarGroupEntry(
@@ -280,18 +301,23 @@ fun FluidToolbarScope.selection(
     children = emptyList(),
   )
   if (onSelectAll != null) {
-    // Un tondo e non una scritta: la barra ha tre gruppi e centra il conteggio (R5 B11), e «Seleziona tutto» scritto
-    // per esteso lo spingerebbe in «Altro» su ogni telefono. Con tutto scelto lo stesso tasto è acceso (la pellicola
-    // della selezione) e dice «Deseleziona». Le parole restano il suo nome e la voce del menu se ci finisce.
+    // Un tondo quando non c'è posto, la scritta quando c'è (F8.110, M-120): la barra ha tre gruppi e centra il conteggio
+    // (R5 B11), e «Seleziona tutto» scritto per esteso lo spingerebbe in «Altro» su un telefono stretto: la scritta si
+    // prende solo se non costa niente ([FluidToolbarItem.richer]). Il tondo è il segno delle righe (il cerchio spuntato),
+    // non l'elenco spuntato che nessuno riconosceva. Con tutto scelto lo stesso tasto è acceso (la pellicola della
+    // selezione) e dice «Deseleziona tutto». Le parole restano il suo nome e la voce del menu se ci finisce.
     // Sta dove stava l'indietro e conta come lui nel tetto dei tre gruppi ([holdsNavigationSlot]).
-    button(
+    val selectAllLabel = if (allSelected) labels.deselectAll else labels.selectAll
+    entries += FluidToolbarButtonEntry(
       id = FluidSelectionToolbarIds.SelectAll,
-      icon = FluidIcons.Checklist,
-      label = if (allSelected) labels.deselectAll else labels.selectAll,
-      onClick = if (allSelected) ({ state.clear() }) else onSelectAll,
+      role = FluidToolbarRole.Action,
       placement = FluidToolbarPlacement.Leading,
       priority = FluidToolbarPriority.High,
+      icon = FluidIcons.CheckCircle,
+      label = selectAllLabel,
+      onClick = if (allSelected) ({ state.clear() }) else onSelectAll,
       selected = allSelected,
+      richText = selectAllLabel,
     )
   }
   val previous = CurrentSelection.get()
@@ -319,6 +345,8 @@ fun FluidToolbarScope.selection(
     label = null,
     onClick = null,
     sharedBackground = false,
+    // F8.110 (M-117): la forma corta, il solo numero, che la barra prende prima di mandare il conteggio in «Altro».
+    shortText = fluidSelectionShortTitle(state.mode, count, labels).takeIf { it != title },
   )
   text(id = doneId, text = labels.done, onClick = exit, priority = FluidToolbarPriority.High)
 }
@@ -346,6 +374,12 @@ data class FluidSelectionActionLabels(
   val hide: String = "Nascondi",
   val duplicate: String = "Duplica",
   val compress: String = "Comprimi",
+  /** F8.110 (M-118) · Il nome dell'azione di Mail quando tutto ciò che è scelto è già letto: porta a «non letti». */
+  val markUnread: String = "Segna come non letti",
+  /** F8.110 (M-119) · Le scritte brevi sotto le icone della capsula, dove la frase intera non ci sta: una parola. */
+  val markReadShort: String = "Letti",
+  val markUnreadShort: String = "Non letti",
+  val addToAlbumShort: String = "Album",
 ) {
   companion object {
     private val ByLanguage = FluidLanguageWords({ FluidSelectionActionLabels() }, { english() })
@@ -366,6 +400,10 @@ data class FluidSelectionActionLabels(
       hide = "Hide",
       duplicate = "Duplicate",
       compress = "Compress",
+      markUnread = "Mark as unread",
+      markReadShort = "Read",
+      markUnreadShort = "Unread",
+      addToAlbumShort = "Album",
     )
   }
 }
@@ -391,27 +429,41 @@ data class FluidSelectionActionLabels(
  */
 object FluidSelectionActions {
 
-  /** Mail: «Segna come letti» a sinistra; «Sposta» e «Archivia» insieme; «Elimina» col suo vetro, a destra. */
+  /**
+   * Mail: «Segna come letti» a sinistra; «Sposta» e «Archivia» insieme; «Elimina» col suo vetro, a destra.
+   *
+   * F8.110 (M-118) · Il tasto di «letta / non letta» ha **l'icona dello stato verso cui porta**: la busta aperta per
+   * «Segna come letti», la busta chiusa col pallino per «Segna come non letti». Con una selezione mista (qualcuna letta e
+   * qualcuna no) **vince «letti»**: l'azione che serve ancora a qualcuna, come il menu «Segna» di Mail su iOS (che offre
+   * «Segna come letta» finché c'è almeno una non letta; non verificato qui, vedi `ricerca-f6b.md`). [selectionAllRead] è
+   * vero solo quando **tutte** le scelte sono già lette: allora il tasto diventa «Segna come non letti» (stessa identità
+   * `"mark"`, quindi lo stesso vetro, e la callback [onMarkRead] la stessa che l'app già dà: decide lei cosa farne).
+   *
+   * @param selectionAllRead tutte le email scelte sono già lette: il tasto porta a «non letti».
+   */
   fun mail(
     onDelete: () -> Unit,
     onArchive: (() -> Unit)? = null,
     onMove: (() -> Unit)? = null,
     onMarkRead: (() -> Unit)? = null,
     labels: FluidSelectionActionLabels = FluidSelectionActionLabels.of(FluidLanguage.current),
+    selectionAllRead: Boolean = false,
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
     val bottom = at == FluidToolbarPlacement.BottomBar
     onMarkRead?.let {
-      button("mark", FluidIcons.MarkEmailRead, labels.markRead, it, placement = at,
-        priority = FluidToolbarPriority.Low, enabled = enabled)
+      button("mark", if (selectionAllRead) FluidIcons.MarkEmailUnread else FluidIcons.Drafts,
+        if (selectionAllRead) labels.markUnread else labels.markRead, it, placement = at,
+        priority = FluidToolbarPriority.Low, enabled = enabled,
+        caption = captionOf(if (selectionAllRead) labels.markUnreadShort else labels.markReadShort))
       if (bottom) flexibleSpacer()
     }
-    onMove?.let { button("move", FluidIcons.DriveFileMove, labels.move, it, placement = at, enabled = enabled) }
-    onArchive?.let { button("archive", FluidIcons.Archive, labels.archive, it, placement = at, enabled = enabled) }
+    onMove?.let { button("move", FluidIcons.DriveFileMove, labels.move, it, placement = at, enabled = enabled, caption = captionOf(labels.move)) }
+    onArchive?.let { button("archive", FluidIcons.Archive, labels.archive, it, placement = at, enabled = enabled, caption = captionOf(labels.archive)) }
     if (bottom && (onMove != null || onArchive != null)) spacer()
     button("delete", FluidIcons.Delete, labels.delete, onDelete, placement = at, role = FluidButtonRole.Destructive,
-      enabled = enabled)
+      enabled = enabled, caption = captionOf(labels.delete))
   }
 
   /**
@@ -429,15 +481,18 @@ object FluidSelectionActions {
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
-    button("share", FluidIcons.IosShare, labels.share, onShare, placement = at, enabled = enabled)
+    button("share", FluidIcons.IosShare, labels.share, onShare, placement = at, enabled = enabled, caption = captionOf(labels.share))
     if (at == FluidToolbarPlacement.BottomBar) flexibleSpacer()
-    onFavorite?.let { button("favorite", FluidIcons.Favorite, labels.favorite, it, placement = at, enabled = enabled) }
+    onFavorite?.let {
+      button("favorite", FluidIcons.Favorite, labels.favorite, it, placement = at, enabled = enabled,
+        caption = captionOf(labels.favorite))
+    }
     onAddToAlbum?.let {
       button("album", FluidIcons.PhotoAlbum, labels.addToAlbum, it, placement = at,
-        priority = FluidToolbarPriority.Low, enabled = enabled)
+        priority = FluidToolbarPriority.Low, enabled = enabled, caption = captionOf(labels.addToAlbumShort))
     }
     button("delete", FluidIcons.Delete, labels.delete, onDelete, placement = at, role = FluidButtonRole.Destructive,
-      enabled = enabled)
+      enabled = enabled, caption = captionOf(labels.delete))
     if (onHide != null || onDuplicate != null) overflow {
       onHide?.let { button("hide", FluidIcons.VisibilityOff, labels.hide, it, placement = at, enabled = enabled) }
       onDuplicate?.let { button("duplicate", FluidIcons.ContentCopy, labels.duplicate, it, placement = at, enabled = enabled) }
@@ -455,15 +510,15 @@ object FluidSelectionActions {
   ): FluidToolbarScope.() -> Unit = {
     val enabled = selectionHasItems
     val at = selectionActionPlacement()
-    button("share", FluidIcons.IosShare, labels.share, onShare, placement = at, enabled = enabled)
+    button("share", FluidIcons.IosShare, labels.share, onShare, placement = at, enabled = enabled, caption = captionOf(labels.share))
     onDuplicate?.let {
       button("duplicate", FluidIcons.ContentCopy, labels.duplicate, it, placement = at,
-        priority = FluidToolbarPriority.Low, enabled = enabled)
+        priority = FluidToolbarPriority.Low, enabled = enabled, caption = captionOf(labels.duplicate))
     }
     if (at == FluidToolbarPlacement.BottomBar) flexibleSpacer()
-    button("move", FluidIcons.DriveFileMove, labels.move, onMove, placement = at, enabled = enabled)
+    button("move", FluidIcons.DriveFileMove, labels.move, onMove, placement = at, enabled = enabled, caption = captionOf(labels.move))
     button("delete", FluidIcons.Delete, labels.delete, onDelete, placement = at, role = FluidButtonRole.Destructive,
-      enabled = enabled)
+      enabled = enabled, caption = captionOf(labels.delete))
     onCompress?.let { compress ->
       overflow { button("compress", FluidIcons.FolderZip, labels.compress, compress, placement = at, enabled = enabled) }
     }
@@ -475,7 +530,7 @@ object FluidSelectionActions {
     label: String = FluidSelectionActionLabels.of(FluidLanguage.current).delete,
   ): FluidToolbarScope.() -> Unit = {
     button("delete", FluidIcons.Delete, label, onDelete, placement = selectionActionPlacement(),
-      role = FluidButtonRole.Destructive, enabled = selectionHasItems)
+      role = FluidButtonRole.Destructive, enabled = selectionHasItems, caption = captionOf(label))
   }
 }
 
@@ -506,6 +561,13 @@ private fun selectionActionPlacement(): FluidToolbarPlacement =
   if (CurrentSelection.get()?.placement?.atBottom == false) FluidToolbarPlacement.Automatic else FluidToolbarPlacement.BottomBar
 
 /**
+ * F8.110 (M-119) · La scritta sotto l'icona di un'azione dei preset: la [text] quando la selezione sta in basso e le
+ * scritte non sono spente ([selection] `captions = false`), altrimenti null (l'icona resta da sola, come prima).
+ */
+private fun captionOf(text: String): String? =
+  text.takeIf { CurrentSelection.get()?.let { it.captions && it.placement.atBottom } == true }
+
+/**
  * La selezione che si sta dichiarando, per i preset e per [selectionHasItems]. Le azioni girano dentro [selection], in
  * modo sincrono: un `ThreadLocal` perché due composizioni su due thread non si leggano a vicenda.
  */
@@ -525,6 +587,8 @@ internal class FluidSelectionDeclaration(
   val allSelected: Boolean,
   /** Svuota lo stato e chiama `onDone`: «Fine» e il back. */
   val exit: () -> Unit,
+  /** F8.110 (M-119): i preset danno la scritta sotto l'icona delle azioni in basso. */
+  val captions: Boolean = true,
 ) {
   /** C'è almeno un elemento scelto, o non si sa (tutto tranne qualcuno, senza il totale). */
   val hasItems: Boolean get() = count == null || count > 0
@@ -595,6 +659,20 @@ internal fun fluidSelectionTitle(mode: FluidSelectionMode<*>, count: Int?, label
       if (mode.excluded.isEmpty()) labels.all else labels.allBut(mode.excluded.size)
     shown == null || shown == 0 -> labels.none
     else -> labels.count(shown)
+  }
+}
+
+/**
+ * F8.110 (M-117) · La forma corta del titolo, per quando la barra non ha il posto della frase intera: il solo numero
+ * ([FluidSelectionLabels.countShort]), «Tutti» per la selezione senza totale, «Tutti −3» con le esclusioni. A zero «0».
+ */
+internal fun fluidSelectionShortTitle(mode: FluidSelectionMode<*>, count: Int?, labels: FluidSelectionLabels): String {
+  val shown = fluidSelectionCount(mode, count)
+  return when {
+    shown == null && mode is FluidSelectionMode.AllExcept ->
+      if (mode.excluded.isEmpty()) labels.allShort else labels.allButShort(mode.excluded.size)
+    shown == null || shown == 0 -> labels.countShort(0)
+    else -> labels.countShort(shown)
   }
 }
 

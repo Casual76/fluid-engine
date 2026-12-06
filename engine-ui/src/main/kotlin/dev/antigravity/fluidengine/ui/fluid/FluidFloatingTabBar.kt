@@ -201,7 +201,7 @@ import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarResolved
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarSelectionSlots
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidBottomBarMetrics
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidToolbarModelOf
-import dev.antigravity.fluidengine.ui.fluid.toolbar.resolveFluidToolbar
+import dev.antigravity.fluidengine.ui.fluid.toolbar.resolveFluidToolbarFitting
 import dev.antigravity.fluidengine.ui.haptics.LocalFluidHaptics
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDragAnimation
 import dev.antigravity.fluidengine.ui.glass.interaction.GlassDropRecipe
@@ -1803,7 +1803,8 @@ private fun TabBarSelectionHost(
                 val model = fluidToolbarModelOf(shown.first, null)
                 val metrics = fluidBottomBarMetrics()
                 val resolved = remember(model, available, metrics) {
-                    resolveFluidToolbar(model, available, metrics = metrics, bar = FluidToolbarBar.Bottom)
+                    // F8.110: con le forme ricche (le scritte sotto le icone) la capsula si fa alta quanto la tab bar.
+                    resolveFluidToolbarFitting(model, available, metrics = metrics, bar = FluidToolbarBar.Bottom)
                 }
                 val slots = remember(resolved, group, standalone) { TabSelectionSlots(resolved, group && standalone) }
                 val density = LocalDensity.current
@@ -1814,7 +1815,7 @@ private fun TabBarSelectionHost(
                     stage.mainWidth = slots.mainWidth * density.density
                     stage.moreWidth = (slots.more?.widthDp ?: 0f) * density.density
                     stage.gap = sizes.componentSpacing.value * density.density
-                    stage.height = metrics.buttonWidthDp * density.density
+                    stage.height = resolved.metrics.heightDp * density.density
                     stage.rtl = rtl
                 }
                 @Composable fun faces(piece: TabBarPiece, items: List<FluidToolbarElement>) {

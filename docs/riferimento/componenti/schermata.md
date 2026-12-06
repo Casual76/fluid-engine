@@ -229,6 +229,22 @@ mentre si muovono ([pagine.md](pagine.md), «Una barra per host»).
   lettura cresce con la larghezza, si aggiorna al suo posto e lo stato delle ancore non si rifà. Prima si rifaceva a ogni
   fotogramma, e il titolo spariva: la copia della barra (ancore nuove, non ancora misurate) e quella della lista
   (ricomposta un fotogramma dopo) erano spente tutte e due.
+- *Col telefono in orizzontale il titolo parte agganciato* (F8.107, M-111 di Pampa Mail, scelta D-92 di Alessio). Con la
+  finestra **più bassa di 480 dp e più larga che alta** (il confine dell'altezza compatta: un telefono in orizzontale; il
+  Tab S9 in orizzontale, alto 753 dp, e un pieghevole aperto no) il titolo grande non si mostra: il titolo sta nella barra
+  dalla prima apertura, come in iOS con l'altezza compatta, e la prima riga comincia sotto la barra (14 dp, lo spazio fra
+  due elementi). Di serie, per ogni `FluidScreen` col titolo grande, senza parametri. L'elemento del titolo **resta** nella
+  lista, vuoto (o col solo sottotitolo, se la barra non è dichiarata: quella dichiarata lo mostra sotto il titolo
+  agganciato): gli indici non cambiano, quindi ruotando a metà scorrimento la riga in vista resta dov'era, e tornando in
+  verticale il titolo grande torna com'era per la posizione della lista (in cima, grande). Si legge dalla configurazione
+  (`screenWidthDp`, `screenHeightDp`), non dallo spazio della schermata: la tastiera che accorcia una pagina in verticale
+  non ripiega il titolo. Una testata fatta dall'app (`rememberFluidTitleCollapse`, sotto) non cambia.
+- *Il titolo agganciato che al centro non ci sta* (F8.107, M-110 di Pampa Mail). Il titolo agganciato sta al centro, coi
+  margini uguali ai due lati; se così non ci sta intero (un campo sempre visibile a fine riga, tre tasti da un lato) si
+  sposta nello spazio libero fra i controlli, il più vicino possibile al centro, come il titolo della barra di iOS, e si
+  tronca solo se non ci sta nemmeno lì. L'ancora del morph si misura da quel posto, quindi il titolo grande arriva lì. Con
+  la finestra larga almeno 600 dp il campo della barra in alto gli lascia il posto: vedi [toolbar.md](toolbar.md),
+  «Ricerca»; sotto (il telefono in verticale) il campo resta lungo e il titolo agganciato non gli sta accanto.
 - *Il morph e' saldato allo scroll* (progresso = scostamento/corsa, nessuna molla in mezzo) e **un fling finisce sempre in una delle
   due case**: `FluidTitleSnapFlingBehavior` continua dentro il fling, scatta al piu' vicino (soglia: meta' corsa)
   con la molla critica del chrome; un nuovo tocco la interrompe. Con animazioni ridotte scatta senza molla.
@@ -1041,6 +1057,15 @@ piu' grande non oltre il primo item visibile.
 - `FluidAmbientTest` (6): intensita' 0 = fondo piatto, sette toni sette colori, `urgent`, polarita' del fondo rispettata, lavata in scala, il motivo deprecato non cambia nessun colore (R5 C9). I pixel del fondale senza disegni, della card e della fascia senza figura e dei tasti a capsula li prova `C9FormeEFondaliTest` (galleria, Robolectric). `FluidFastScrollTest` (18, puri) e `MoreComponentsTest` (lista corta senza maniglia, target proprio, `minItems`).
   `FluidSectionIndexTest` (6) e, in Robolectric, `FluidMatrixTest`/`AllGlassTest`: tenere premuto apre il nastro, `GestureStart` senza `Tick`, il tick per tacca, la bolla.
 - `FluidHeadingSemanticsTest`: il titolo grande e' `heading()`.
+- F8.107: `F8p107TitleRoomTest` (engine-ui, 7, numeri puri: lo spazio del campo accanto al titolo, il posto del titolo che
+  al centro non ci sta, quando il titolo parte agganciato, la soglia dei 600 dp, il vetro in viaggio che segue i bordi);
+  nella galleria `F8p107LandscapeTitleTest` (il telefono in
+  orizzontale, in chiaro, in scuro da destra a sinistra e col sottotitolo), `F8p107PortraitTitleTest` (la guardia in
+  verticale), `F8p107RotationTitleTest` (la rotazione in cima e a metà scorrimento, con una pagina che la vive senza
+  ricrearsi), `F8p107TabletBarTitleTest` e `F8p107PhoneLandscapeBarTitleTest` (la barra della Posta di Mail: il titolo
+  intero, il campo di almeno 120 dp, niente sovrapposizioni; chiaro, scuro, da destra a sinistra, testo a 1,3 e 2, titolo
+  lunghissimo), `F8p107PhoneBarTitleTest` (il telefono in verticale: il campo a 320 dp come prima, nessun titolo accanto),
+  `F8p107FingerScrollTitleTest` (lo scorrimento col dito nel guscio di Mail: il titolo agganciato si vede).
 - Il bordo dello scorrimento: `FluidScrollEdgeTest` (la disponibilita' e il ripiego, il profilo di ogni stile, `reach`), `FluidScreenScrollEdgeTest` (17: la taglia del riquadro della barra, i nomi deprecati, l'intensita' in alto e in basso, lo scorrimento che resta, chi sta in fondo e il suo registro, il lato dalla sonda), `FluidAnchoredBarEdgeTest` (3: la barra ancorata pesa la striscia fra due pagine come pesava la fascia), `GlassScrollEdgeTest`, `GlassScrollEdgeSceneTest` e `GlassScrollEdgeTuningTest` (il profilo, il velo e le manopole sul banco). **Non provato dai test**: lo scurimento sul contenuto scuro sul dispositivo (e' provato sul banco), e il costo della striscia doppia in un lancio.
 - **Non provati da test**: refresh col dito e `FluidEdgeOverscrollState` composto in una pagina vera, `FluidScreen` con `metrics`, tutti i fotogrammi del morph (da guardare sul dispositivo).
 

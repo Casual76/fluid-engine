@@ -216,20 +216,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 
 ## `engine-ai-ui/aiui/chat/FluidComposerAttachment.kt`
 
-- `enum class FluidComposerAttachmentStyle` — Come si mostra un allegato nel vassoio del composer (F6B.16).
-- `object FluidComposerAttachmentDefaults` — Le misure dell'allegato con anteprima (F6B.16). **A occhio, scelta di F6B.16 (23 novembre 2026)**: 64 dp invece dei 40 della pillola (F6B.8b), perché a 40 una foto ritagliata non si riconosce; 64 è il riquadro delle anteprime nel campo di Messaggi, e il vassoio cresce sopra il testo quanto serve.
-  - `val Height: Dp` — L'altezza del riquadro, e il lato di una foto senza le sue proporzioni ([FluidComposerAttachment] `aspectRatio`).
-  - `const val MinPhotoAspect: Float` — Le proporzioni di una foto nel vassoio (F8.34), larghezza su altezza: fra 3:4 (48 dp) e 2:1 (128 dp) la foto si vede intera; oltre si ritaglia a questi limiti. **A occhio, 29/11/2026**: sotto i 48 dp il cerchio della X (22 dp a 5 dp dal bordo) e il centro della foto non ci stanno più insieme; oltre i 128 una panoramica prenderebbe il vassoio del telefono.
-  - `const val MaxPhotoAspect: Float`
-  - `val FilePreviewWidth: Dp` — L'anteprima di un file: un foglio verticale nel riquadro.
-  - `val FilePreviewHeight: Dp`
-  - `val FileLabelMaxWidth: Dp` — Quanto si allarga al più il nome di un file, che va a capo su due righe.
-  - `val RemoveDisc: Dp` — Il cerchio della X nell'angolo di una foto o di un documento (R6-C1: prima un documento aveva una X nuda accanto al nome).
-  - `val RemoveGlyph: Dp`
-  - `val RemoveTarget: Dp` — Il bersaglio della X, sempre: un tasto suo da 48 dp. Su una foto è un cerchio da 48 dp che sta **nell'angolo e sporge verso fuori** (F8.27c): dentro la foto prende solo l'angolo attorno alla X, il resto sta a destra e sopra.
-  - `val Radius: Dp` — Il raggio del riquadro, **concentrico al campo del composer** (F8.34, scelta di Alessio del 29/11/2026): il raggio del campo ([FluidComposerTray.FieldRadius], 26 dp) meno la distanza dal suo bordo, 16 dp sopra e ai lati ([PhotoRemoveOutset], il vetro che la X chiede sopra di sé e che il vassoio tiene anche di lato): 10 dp.
-  - `val RemoveVeil: Color` — Il velo del cerchio della X: scuro su ogni foto e su ogni documento, come in iOS, con la X bianca.
-- `@Composable fun FluidComposerAttachment(label: String, onRemove: () -> Unit, modifier: Modifier = Modifier, style: FluidComposerAttachmentStyle = FluidComposerAttachmentStyle.File, removeDescription: String = fluidLanguage().pick("Togli $label", "Remove $l…, onOpen: (() -> Unit)? = null, aspectRatio: Float? = null, preview: @Composable BoxScope.() -> Unit)` — Un allegato del vassoio del composer **con la sua anteprima** (F6B.16): per una foto la foto nel riquadro (intera nelle sue proporzioni con [aspectRatio], F8.34; senza, ritagliata nel quadrato), per gli altri file la miniatura accanto al nome. L'anteprima la dà l'app in [preview]: il composer non legge file. Con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` (F6C.17), con la sua cache:
+- `typealias FluidComposerAttachmentStyle` — **DEPRECATO: Usa FluidComposerAttachmentStyle di engine-ui.** — Lo stile dell'allegato, ora in engine-ui.
+- `typealias FluidComposerAttachmentDefaults` — **DEPRECATO: Usa FluidComposerAttachmentDefaults di engine-ui.** — Le misure dell'allegato, ora in engine-ui.
+- `@Composable fun FluidComposerAttachment(label: String, onRemove: () -> Unit, modifier: Modifier = Modifier, style: UiComposerAttachmentStyle = UiComposerAttachmentStyle.File, removeDescription: String = fluidLanguage().pick("Togli $label", "Remove $l…, onOpen: (() -> Unit)? = null, aspectRatio: Float? = null, preview: @Composable BoxScope.() -> Unit)` — **DEPRECATO: Usa FluidComposerAttachment di engine-ui.** — L'allegato del composer, ora in engine-ui.
 
 ## `engine-ai-ui/aiui/chat/FluidComposerInField.kt`
 

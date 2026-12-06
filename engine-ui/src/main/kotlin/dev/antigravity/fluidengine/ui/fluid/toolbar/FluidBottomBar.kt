@@ -82,9 +82,21 @@ internal fun fluidBottomBarLift(appInset: Dp, systemInset: Dp): Dp =
 internal fun fluidBottomBarLift(): Dp =
   fluidBottomBarLift(LocalFluidBottomInset.current, WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
 
-/** Quanto la lista aggiunge in fondo per la barra in basso, oltre alla barra di sistema e allo spazio dell'app. Pura. */
-internal fun fluidBottomBarExtraInset(appInset: Dp, systemInset: Dp): Dp =
-  fluidBottomBarLift(appInset, systemInset) + FluidFloatingCapsuleDefaults.ActionSize - appInset
+/**
+ * Quanto la lista aggiunge in fondo per la barra in basso, oltre alla barra di sistema e allo spazio dell'app. Pura.
+ * [barHeight] è l'altezza della barra: 48 dp (i tondi soli) o, con le scritte sotto le icone (F8.110), quella della capsula.
+ */
+internal fun fluidBottomBarExtraInset(appInset: Dp, systemInset: Dp, barHeight: Dp = FluidFloatingCapsuleDefaults.ActionSize): Dp =
+  fluidBottomBarLift(appInset, systemInset) + barHeight - appInset
+
+/**
+ * F8.110 (M-119) · L'altezza che la barra in basso di questa dichiarazione può prendere: quella della capsula se qualche
+ * tasto ha la scritta sotto l'icona, altrimenti il tondo di sempre. Con il testo troppo grande le scritte cedono e la barra
+ * resta bassa: la lista lascia qualche dp in più, mai in meno.
+ */
+internal val FluidToolbarDeclaration.bottomBarHeight: Dp
+  get() = if (buttons.values.any { it.caption != null }) FluidToolbarDefaults.CaptionedBarHeight
+  else FluidFloatingCapsuleDefaults.ActionSize
 
 /**
  * Una sede per schermata o per host. Il modello, i viaggi e i bersagli sono quelli della barra dichiarata.

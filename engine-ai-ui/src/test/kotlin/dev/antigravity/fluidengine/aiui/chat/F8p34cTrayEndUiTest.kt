@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION") // Verifica gli import precedenti a F8.113.
+
 package dev.antigravity.fluidengine.aiui.chat
 
 import androidx.activity.ComponentActivity
@@ -94,6 +96,12 @@ class F8p34cTrayEndUiTest {
     compose.waitForIdle()
     assertTrue("la fila scorre (${scroll.maxValue} px)", scroll.maxValue > 0)
     assertEquals(if (end) scroll.maxValue else 0, scroll.value)
+  }
+
+  @Test fun theOldNamesReferToTheTypesInEngineUi() {
+    val style: dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle = FluidComposerAttachmentStyle.Photo
+    assertEquals(dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle.Photo, style)
+    assertTrue(FluidComposerAttachmentDefaults === dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentDefaults)
   }
 
   @Test fun theLastPhotoRestsSixteenDpFromTheEnd() {

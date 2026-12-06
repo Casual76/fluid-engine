@@ -179,6 +179,7 @@ UI_FLUID_DIRS = {
     "ui/fluid/icons": "icone",
     # il modello della barra (F4A.1) e, da F4A.2, la DSL e la resa
     "ui/fluid/toolbar": "barre",
+    "ui/fluid/composer": "barre",
     # i tasti con esito (F6B.3a): stato, esecutore, tasto e glifi
     "ui/fluid/action": "barre",
     "ui/fluid/activity": "barre",

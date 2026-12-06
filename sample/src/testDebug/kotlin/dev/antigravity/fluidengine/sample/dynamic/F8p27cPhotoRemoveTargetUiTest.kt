@@ -40,13 +40,13 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachment
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachmentStyle
-import dev.antigravity.fluidengine.aiui.chat.composerAttachmentAsksTrayRoom
 import dev.antigravity.fluidengine.foundation.EngineSettings
 import dev.antigravity.fluidengine.sample.material.MaterialFinger
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle
 import dev.antigravity.fluidengine.ui.fluid.FluidGlassModalHost
 import dev.antigravity.fluidengine.ui.fluid.LocalFluidGlassModalHostState
+import dev.antigravity.fluidengine.ui.fluid.composer.composerAttachmentAsksTrayRoom
 import dev.antigravity.fluidengine.ui.fluid.rememberFluidGlassModalHostState
 import dev.antigravity.fluidengine.ui.glass.backdrop.FluidGlassDiagnostics
 import dev.antigravity.fluidengine.ui.theme.FluidTheme

@@ -63,7 +63,7 @@ class FluidAdaptiveFormsTest {
   private val out = File("build/reports/f6b-12/forme")
 
   /** I tasti delle barre delle pagine, per nome. */
-  private val barButtons = listOf("Indietro", "Seleziona", "Fine", "Seleziona tutto", "Deseleziona")
+  private val barButtons = listOf("Indietro", "Seleziona", "Fine", "Seleziona tutto", "Deseleziona tutto")
 
   /** I titoli: quello grande della lista, quello del dettaglio, il conteggio della selezione. */
   private val titles = listOf("Posta in arrivo", "Nessun messaggio", "0 selezionati", "1 selezionato")

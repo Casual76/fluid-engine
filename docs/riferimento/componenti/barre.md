@@ -187,7 +187,8 @@ attraversa tutte le pose, anche quando cambia quota.
 | `Principal` | sotto il titolo | segue il ritiro della testata |
 
 `behavior = Automatic` parte dal campo con al più due vicini e dal tasto con più di due; `CollapseToButton` è la ricerca
-**minimizzata** (sempre un tasto a riposo), `AlwaysVisible` il campo fisso. `scopes` sta sulla riga dell'editor (in
+**minimizzata** (sempre un tasto a riposo), `AlwaysVisible` il campo fisso (in alto, dalla F8.107 e con la finestra larga almeno
+600 dp, più corto quanto serve perché il titolo agganciato si legga intero, non sotto 120 dp: [toolbar.md](toolbar.md)). `scopes` sta sulla riga dell'editor (in
 linea, come in iOS 27), `suggestions` accanto alla barra. La X o il ritorno chiudono conservando la query. Con
 `purpose = Input` è un campo di inserimento generico: la matita al posto della lente, «Fine» sulla tastiera, `onSearch`
 come conferma. `active` e `onActiveChange`, passati insieme, danno all'app l'apertura.
@@ -239,6 +240,13 @@ capsula di R5. Dentro, tutto è **concentrico** agli angoli (raggio interno = 26
   di un pixel appena compariva, e il vetro rifaceva il suo viaggio (lo hanno visto i bilanci `campo-composer` ed F8.14). Prima i margini erano 8 dp e «Messaggio» stava 6,5 dp più in alto delle icone (Tab
   S9, 29/11). Una riga in più aggiunge sempre una riga; con un testo grande che non ci sta con 8 dp sopra e sotto la riga
   dei tasti cresce con lui e i centri restano allineati;
+- **il segnaposto col testo grande si rimpicciolisce finché sta intero** (F8.109, M-113 di Pampa Mail): al 200%
+  «Cerca nella posta» diventava «Cerca nel…», che non dice più dove si cerca. Ora la scritta scende a mezzi punti fino a
+  starci, **mai sotto la misura che ha col testo al 100%** (`bodyLarge`, 17 sp nella tipografia Fluid); se nemmeno lì ci
+  sta, i puntini come prima. Al 100% non cambia niente. Vale per tutti i segnaposto dei campi della barra (in basso, che cresce, in alto) e per quello che esce
+  sfocato alla chiusura. Il campo non cresce in altezza per il segnaposto (la barra resta quella, come le barre di iOS che
+  col testo grande non vanno oltre un tetto), una scritta che scorre da sola non si legge, e quello che si scrive resta
+  alla misura scelta: è un suggerimento, non il testo. Un segnaposto più corto lo sceglie l'app (`FluidSearchSpec.prompt`);
 - il vassoio ha **un margine solo, sopra e ai lati** (sotto, i 4 dp prima della riga): 6 dp, dove un chip da 40 è
   concentrico (20 = 26 − 6), e 16 con gli allegati, che hanno il raggio 26 − 16 = 10 dp (`FluidComposerAttachment`).
 
@@ -329,6 +337,81 @@ FluidSearchSpec.message(text, { text = it }, onSend = invia, composer = FluidCom
 
 **Limiti.** Il tocco sulla parte del vetro che sborda dalla riga arriva perché nessun antenato ritaglia (c'è un gestore
 apposta): una barra dentro un contenitore che ritaglia lo perde.
+
+### Gli allegati con l'anteprima (F8.113)
+
+`FluidComposerAttachment`, `FluidComposerAttachmentStyle` e `FluidComposerAttachmentDefaults` si importano da
+`dev.antigravity.fluidengine.ui.fluid.composer` in `engine-ui`. Si usano in `FluidComposerSlots.attachments` con
+`FluidSearchSpec.message`. Per esempio, nella Chat di Mail si può mostrare la foto appena scelta sopra il testo:
+
+```kotlin
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle
+
+val campo = FluidSearchSpec.message(
+  text, { text = it }, onSend = invia,
+  composer = FluidComposerSlots(attachments = {
+    Row(Modifier.fluidComposerTrayScroll(rememberScrollState())) {
+      FluidComposerAttachment(
+        label = foto.nome,
+        onRemove = { togli(foto) },
+        style = FluidComposerAttachmentStyle.Photo,
+        onOpen = { apri(foto) },
+        aspectRatio = foto.proporzioni,
+      ) { AnteprimaFoto(foto) }
+    }
+  }),
+)
+```
+
+Nel vassoio un allegato è un riquadro alto 64 dp (`FluidComposerAttachmentDefaults.Height`, a occhio:
+a 40 dp, l'altezza della pillola, una foto ritagliata non si riconosce): con `FluidComposerAttachmentStyle.Photo` la foto
+riempie il riquadro senza scritta (il nome lo legge TalkBack) e con la X in un cerchio scuro nell'angolo. **Una foto si vede
+nelle sue proporzioni** (F8.34, 29/11/2026) se l'app le passa in `aspectRatio` (larghezza su altezza): alta 64 dp, larga fra
+48 e 128 (`FluidComposerAttachmentDefaults.MinPhotoAspect` 0,75 e `MaxPhotoAspect` 2, a occhio), intera; oltre si ritaglia
+a quei limiti. Sul Tab S9 la foto del razzo (3:2) ritagliata nel quadrato «sembrava schiacciata». L'app le sa prima della
+miniatura (le misure del file, MediaStore): passarle subito evita che il riquadro nasca quadrato e si allarghi quando
+arriva l'anteprima (e che l'ultimo allegato, appena portato in vista, esca di nuovo dal vassoio); la miniatura conviene
+chiederla grande quanto il lato lungo. Senza `aspectRatio` la foto resta il quadrato ritagliato di prima. **Il raggio è
+concentrico al campo** (F8.34): nel vassoio del campo un allegato sta a 16 dp dal bordo, sopra e di lato, e il riquadro ha
+26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, prima i 12 dei controlli); l'anteprima di un file, a 6 dp dal
+bordo del riquadro, 10 − 6 = 4 dp. Con
+`File` la miniatura (un foglio da 44 × 56 dp) sta accanto al nome, su due righe, e la X nell'angolo come su una foto (R6-C1, sotto). L'anteprima la dà l'app
+(`preview`): il composer non legge file; con `engine-viewer` è la miniatura vera di `FluidFileThumbnails` con la sua cache
+(`rememberFluidFileThumbnail(file, px)` e `FluidFileThumbnailImage`), che per un PDF è la prima pagina. **Il tocco sul
+riquadro apre l'allegato** (`onOpen`, di solito il foglio del visore: `FluidFileViewer(…, onDismissRequest)`); senza `onOpen`
+non fa niente. **Togliere è solo della X**, che ha sempre il suo bersaglio da 48 dp nell'angolo (F8.27b, 28/11/2026: prima,
+senza `onOpen`, il riquadro toglieva l'allegato come la pillola, e sul Tab S9 chi toccava la foto per aprirla la perdeva).
+**Su una foto il bersaglio della X sta nell'angolo e sporge verso fuori** (F8.27c, 28/11/2026), come la X degli allegati in
+Messaggi e in Mail: il cerchio della X resta dov'era (22 dp, a 5 dp dall'angolo in alto a destra), e il suo bersaglio è
+**un cerchio da 48 dp col centro 8 dp dentro l'angolo**, sulla diagonale. Dentro la foto prende solo l'angolo attorno alla
+X; il resto sta a destra e sopra il riquadro. Il centro della foto la apre sempre: il bersaglio ne resta a 9,9 dp (la X
+disegnata arriva a 11,6; un quadrato da 48 avrebbe preso l'angolo verso il centro, a 5,7 dp). Prima il bersaglio era un
+quadrato da 48 dp tutto dentro la miniatura da 64 e ne copriva il 56%, centro compreso: sul Tab S9, in «Messaggio» e
+«Aria», toccare la foto nel mezzo la toglieva. **Una foto occupa 16 dp in più a destra** (80 × 64 dp, e il `modifier`
+vale per tutti e 80): così il riquadro accanto comincia dopo il bersaglio e non lo taglia, e due X vicine non si
+toccano. Alla fine di una fila che scorre fino al bordo (`fluidComposerTrayScroll`) quello spazio entra nel margine:
+l'ultima foto si ferma a 16 dp dal vetro come la prima, non a 32 (F8.34c; la foto lo dice con
+`FluidComposerTray.SeenRight`). In un vassoio senza posto cede prima quello spazio, poi la foto: un vassoio che può
+riempirsi conviene che scorra di lato (`fluidComposerTrayScroll`), come quelli di «Aria» e, da F8.27c, di «Messaggio»
+nella galleria. Sopra, il bersaglio esce dal riquadro di 16 dp senza occupare spazio nella riga, e
+**il riquadro chiede al campo quei 16 dp di vetro sopra di sé** (`FluidComposerTray.RoomAbove`). Con gli allegati il
+vassoio ha 16 dp di
+vetro sopra invece di 6 e il campo è 10 dp più alto, così il cerchio della X sta tutto nel vetro e si tocca anche sopra
+la foto (oltre il bordo del vetro il campo non lascia passare il tocco). Lo chiede anche un file, perché con gli allegati
+il vassoio abbia sempre la stessa altezza. Il vassoio non deve ritagliare in alto (`horizontalScroll` lascia sporgere
+30 dp, e va bene). Da destra a sinistra tutto si specchia. **Un documento ha la stessa X di una foto** (R6-C1, scelta di
+Alessio del 30/11/2026, come Messaggi di iOS): il cerchio scuro da 22 dp con la X bianca nell'angolo in alto a destra del
+riquadro, lo stesso bersaglio da 48 dp che sporge di 16 dp a destra e sopra, e quindi anche lui 16 dp in più a destra; il
+nome si ferma prima del cerchio (prima una X nuda in fondo alla riga, col bersaglio dentro il riquadro). Prove:
+`F8p27cPhotoRemoveTargetUiTest` (sample, col dito vero, anche nelle scene «Messaggio» e «Aria») e
+`R6c1DocumentRemoveTargetUiTest` (il documento: il bersaglio, il nome, la foto accanto, da destra a sinistra, i pixel).
+Per TalkBack il riquadro dice il nome (e apre, con `onOpen`); la X è un tasto suo, «Togli …». Il vassoio cresce sopra il testo quanto il riquadro, più il vetro che il riquadro chiede sopra di sé. **L'allegato che compare si porta in
+vista** (`BringIntoViewRequester`). In una fila scorrevole l'ultimo aggiunto si vede intero con la sua X.
+
+In `engine-ai-ui`, gli import precedenti restano disponibili con un avviso di deprecazione e il suggerimento
+per passare a `engine-ui`. L'anteprima, il testo di TalkBack personalizzato (`removeDescription`) e le azioni
+restano a chi usa il componente.
 
 ### I comandi del campo e i bersagli (F6B.8b)
 
@@ -687,6 +770,13 @@ vetro di «Altro» se il preset ha un trabocco (Gallery), oppure confluisce nell
 torna com'era: la scheda scelta, i segni, la posizione della lista. È la scelta di Alessio del 21 novembre, «un vetro
 solo»; dopo i video gli va bene l'attimo di vetro vuoto fra le due facce.
 
+**Le scritte sotto le icone (F8.110, M-119 di Pampa Mail).** Quando c'è posto la capsula delle azioni è alta come la tab
+bar (62 dp) e ogni azione dei preset ha la sua scritta sotto l'icona; è lo stesso vetro, alla stessa altezza della pillola
+che sostituisce, quindi non sposta niente. Col testo di sistema grande, o se le scritte non ci stanno senza mandare un
+tasto in «Altro», restano le sole icone (48 dp), col nome per TalkBack: le scritte cedono prima
+delle icone. (Un fumetto col nome alla pressione lunga l'engine non ce l'ha, né prima né ora: la pressione lunga di un
+tasto apre il suo menu, se lo ha.) Dettagli in [toolbar.md](toolbar.md), «La selezione».
+
 Dalla F8.58 il piano resta solo alla pillola guidata da un pager: di serie la capsula è **il vetro della riga delle
 schede**, che cambia misura e posto, con le schede che escono dentro di lui. Fino alla F8.76 quel vetro spariva ad azioni
 arrivate (M-88 di Pampa Mail: le azioni strette al centro, icone nude sopra la lista); ora resta, in chiaro e in scuro,
@@ -904,6 +994,13 @@ FluidAdaptiveNavigation(
 - **Testo grande.** Dal 130% i nomi vanno **a capo a parola intera**, fino a tre righe (le intestazioni senza limite),
   come le voci di `FluidSidebarRow` (F8.79); se la parola più lunga non sta, il testo si rimpicciolisce quanto basta, mai
   sotto il 100%. Le righe crescono e la barra scorre (il ☰ e «Scrivi» restano fermi in cima).
+- **Quando la barra scorre** (F8.109, M-114 di Pampa Mail): sul telefono in orizzontale, o col testo grande, zone e
+  sezioni non ci stanno. Prima niente diceva che sotto c'era altro, e la cartella scelta poteva restare sotto il bordo.
+  Ora, come le liste di iOS, **una barretta sottile sul bordo di fine** (3 dp, l'inchiostro del vetro a un terzo, lunga
+  quanto la parte che si vede) **compare quando la barra si apre e mentre si scorre**, e se ne va da sola un secondo dopo
+  l'ultimo movimento (il `flashScrollIndicators` di UIKit). Se tutto ci sta non compare; col movimento ridotto compare e
+  se ne va senza dissolvenza. E **la sezione scelta si porta in vista** quando la barra si apre e quando la scelta cambia
+  (una sezione già in vista non sposta niente). L'inchiostro della riga scelta resta quello della F8.104.
 - **TalkBack.** Le zone sono **schede** (ruolo `Tab`, scelta, il segno detto come nel rail), anche ripiegate (il nome c'è,
   e il riquadro non esce dal vetro). Le sezioni sono **elementi di un elenco** (quante sono e la posizione di ognuna,
   scelta o no), le intestazioni sono **titoli**. Il ☰ si chiama «Barra laterale» e dice lo stato, **«Aperta»** o
@@ -1400,6 +1497,11 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   vetro vero, calcolata (il corpo al soffitto sopra il bianco sullo scuro, al pavimento sopra il nero sul chiaro, col velo
   dell'accento). `F8p104SidebarLightTest` (engine-ui): sul lato scuro la luce del contenuto della barra non porta il
   corpo sopra il soffitto, e sul chiaro o sopra uno sfondo scuro non cambia.
+- F8.109 (M-113 e M-114 di Pampa Mail). `F8p109SearchPromptTest` (sample): al 200% il segnaposto dei campi in basso e in
+  alto sta intero (nessuna riga coi puntini) e non scende sotto la misura del 100%; al 100% resta di 17 sp.
+  `F8p109SidebarLandscapeTest` (sample, 800 × 360 dp): aperta la barra, la sezione scelta (l'ultima) sta tutta dentro il
+  vetro; la barretta sul bordo c'è mezzo secondo dopo l'apertura e non c'è più tre secondi dopo; con tutto che ci sta
+  non compare.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

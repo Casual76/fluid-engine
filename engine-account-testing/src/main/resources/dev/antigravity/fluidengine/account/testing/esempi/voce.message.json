@@ -56,7 +56,10 @@
         "w": 2048,
         "h": 1536,
         "thumb": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4v",
-        "text": "La gita"
+        "text": "La gita",
+        "re": {
+          "mid": "4eLhE6iYzDvgxyi5y0Jprg"
+        }
       },
       "seed": 11
     },

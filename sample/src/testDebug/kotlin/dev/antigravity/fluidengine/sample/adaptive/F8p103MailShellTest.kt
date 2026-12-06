@@ -118,6 +118,8 @@ internal class MailShellHarness {
   var open by mutableStateOf<String?>(null)
   var query by mutableStateOf("")
   var syncing by mutableStateOf(false)
+  /** F8.107: il titolo della Posta (le prove di F8.107 lo allungano). */
+  var inboxTitle by mutableStateOf("Posta in arrivo")
   var list: LazyListState? = null
 
   private val zones = listOf(
@@ -184,7 +186,7 @@ internal class MailShellHarness {
     val state = remember { LazyListState() }
     list = state
     FluidScreen(
-      title = "Posta in arrivo",
+      title = inboxTitle,
       listState = state,
       onRefresh = {},
       ambient = remember { FluidAmbient(FluidHeroTone.PrimaryToSecondary, intensity = .8f) },
@@ -517,7 +519,10 @@ class F8p103DockedTitleDiscTest : F8p103ShellTest() {
     File("build/f8-103/disco/numeri.txt").writeText(report)
     println("F8.103 M-105\n$report")
     for ((name, looks) in listOf("aprendo" to opening, "chiudendo" to closing)) {
-      assertTrue("$name: nessun fotogramma senza lettera, la prova non guarda il caso\n$report", looks.any { !it.letter })
+      // F8.107: il campo sempre visibile della barra in alto lascia al titolo agganciato il suo posto (non scende sotto
+      // 120 dp), e in questo guscio il titolo non resta più senza lettere mentre la colonna si stringe. Senza fotogrammi
+      // senza lettera la prova guarda l'altra metà: il titolo con la sua lettera si vede in ogni fotogramma.
+      assertTrue("$name: nessun fotogramma guardato\n$report", looks.isNotEmpty())
       val alone = looks.filter { !it.letter && it.ink > NoiseInk }
       assertTrue("$name: in ${alone.size} fotogrammi il disco (o i puntini) resta senza la scritta\n$report", alone.isEmpty())
       val lost = looks.filter { it.letter && it.ink <= NoiseInk }

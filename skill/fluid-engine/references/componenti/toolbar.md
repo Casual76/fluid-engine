@@ -57,7 +57,7 @@ elimina nascono **in un vetro solo** (sono icone vicine), la conferma nasce tint
 | `overflow(label?) { … }` | ciò che sta **sempre** nel menu «Altro» (il tasto coi tre puntini) | — |
 | `title(mode, subtitle?, menu?, panel?, selectorHint?, panelCompactAdaptation?)`, `subtitle(text)` | il modo del titolo (`Large`, `Inline`, `None`) e il sottotitolo; con `menu` o `panel` il titolo è un **selettore** (vedi «Il titolo che diventa selettore», F6B.11); il pannello sul telefono è di serie un foglio dal basso (M1) | — |
 | `search(spec)` | la ricerca della pagina (vedi «La ricerca») | — |
-| `selection(state, count, onSelectAll, onDone, placement, labels, doneId) { … }`, `selectButton(onClick)` | la barra in selezione e il tasto «Seleziona» (vedi «La selezione», F6B.1) | il conteggio al centro, «Fine» e «Seleziona tutto» a sé; le azioni nei loro gruppi |
+| `selection(state, count, onSelectAll, onDone, placement, labels, doneId, captions) { … }`, `selectButton(onClick)` | la barra in selezione e il tasto «Seleziona» (vedi «La selezione», F6B.1; `captions` le scritte sotto le icone della capsula, F8.110) | il conteggio al centro, «Fine» e «Seleziona tutto» a sé; le azioni nei loro gruppi |
 | `undoCountdown(id, countdown, placement, priority)` | un «Annulla» temporaneo col suo vetro, che si riempie e poi esce (vedi «Il contatore Annulla», F6B.4) | a sé |
 | `split(id, text, onClick, label, menuLabel, placement, priority, enabled, menu)`, `split(id, icon, label, onClick, …)` | il **tasto diviso**: l'azione e la freccia in un vetro solo, divise da un filo (vedi «Il tasto diviso», F6B.11) | a sé |
 | `action(id, icon, label, onClick, placement, priority, enabled, menu)` | un'icona col menu nascosto: tocco = azione, pressione lunga = menu (R1 N5, F6B.11). La forma senza `onClick`, col solo menu, è quella di F5A | con le icone vicine |
@@ -211,6 +211,20 @@ La pagina passa `FluidScreen(search = FluidSearchSpec(…))` oppure `search(spec
 
 Con `behavior = Automatic` più di due comandi nella stessa barra riducono il campo a una lente. `AlwaysVisible` e `CollapseToButton` scelgono esplicitamente la posa iniziale: `CollapseToButton` è la ricerca **minimizzata**, sempre un tasto a riposo. Il campo è un vetro del piano: la lente da 46 dp si allunga nella capsula alta 40 dp (la riga del tocco è alta 48 dp) mentre i vicini le fanno posto, senza ricatture durante il viaggio; il contenuto sta al layout d’arrivo. L’attivazione dà fuoco al campo. In basso, e in alto con `expansion = AboveKeyboard`, i comandi dichiarati della riga si raccolgono in «Altro»; **in alto, il campo che resta in cima (`StayAtTop`, e `Automatic` in alto) li inghiotte** (F6B.6): le icone si sfocano subito, i loro vetri confluiscono nel vetro del campo, e alla chiusura rinascono da lui col viaggio inverso. Testo e chiusura entrano con la sfocatura del contenuto. La X o il ritorno richiudono la ricerca conservando la query. `scopes` occupa la riga dell’editor, `suggestions` lo spazio accanto alla barra. Con `purpose = Input` il tasto mostra la matita e l’IME propone Fine. Entrambi i modi chiamano `onSearch` alla conferma. Il segnaposto si personalizza con `prompt`. Sopra un fondo carico il campo aperto si vela secondo l’inchiostro del piano (nero al 40% o bianco al 16%), in proporzione all’apertura.
 
+**Il titolo agganciato ha la precedenza sul campo a riposo della barra in alto** (F8.107, M-110 di Pampa Mail, scelta D-91
+di Alessio). **Solo con la finestra larga almeno 600 dp** (il tablet, anche nella colonna stretta della lista accanto a
+una mail, e il telefono in orizzontale, dove il titolo parte agganciato; scelta di Alessio del 5/12, la soglia che l'engine
+usa già per le forme compatte, come il pannello del titolo-selettore che diventa un foglio dal basso): sotto, il telefono in
+verticale, il campo resta lungo come prima e il titolo agganciato non gli sta accanto. Si misura la finestra, non la
+barra. Con una barra dichiarata che nomina il titolo (`Large` o `Inline`) il campo a riposo in alto prende lo spazio
+che il titolo agganciato **intero** lascia (la sua scritta alla scala di testo di adesso, il disco del titolo-selettore e
+8 dp per lato), fino a 320 dp come prima. Non si stringe sotto **120 dp** (la lente e «Cerca…»): lì si ferma, e allora è il
+titolo a troncarsi, nello spazio fra i controlli e il campo; il campo sempre visibile non sparisce e non diventa la lente.
+La misura vale anche col titolo grande in vista, così la riga non cambia mentre si scorre e il titolo grande arriva su un
+posto fermo. Aperto il campo prende la riga come prima; la barra non dichiarata (`actions`) e il campo in basso non
+cambiano. Sul Tab S9, nella lista di Pampa Mail accanto a una mail aperta, «Posta in arrivo» si legge intero e il campo
+passa da 320 a circa 147 dp; sul telefono in verticale resta 320 dp.
+
 **I preset d'uso** (F6B.6): `FluidSearchSpec.search`, `.message`, `.note`, `.assistant` e `.findInPage` scelgono icona,
 segnaposto, tasto a destra, invio che chiude o resta aperto e righe; la tabella è in
 [elementi-dinamici.md](elementi-dinamici.md), «Il campo: i preset d'uso». **«Trova nella pagina» non tocca la barra in
@@ -310,7 +324,17 @@ Che cosa dichiara, e che cosa si vede:
   è lo stesso vetro che si stringe e cambia scritta sfocandola.
 - **Il conteggio** («3 selezionati», da `FluidSelectionLabels`, con `english()` per l’inglese) sta al centro, senza vetro, al posto del titolo agganciato:
   quando cambia, la scritta si scambia sfocandosi; il titolo agganciato esce sfocato e torna alla fine. Per TalkBack è
-  un'area viva della schermata, annunciata una volta per cambio.
+  un'area viva della schermata, annunciata una volta per cambio. **Se la frase intera non ci sta** (testo grande,
+  telefono stretto) la barra la **accorcia da sé al solo numero** («12») prima di mandarla in «Altro»
+  (`FluidSelectionLabels.countShort`, F8.110, M-117 di Pampa Mail): il conteggio esce solo se nemmeno il numero ci sta.
+  L'app non deve più dare una forma corta secondo la scala del testo. TalkBack continua a leggere la frase intera.
+  *Scelta, e perché.* Le strade erano due: farlo uscire per ultimo (ma davanti a lui escono «Seleziona tutto» e «Fine»,
+  cioè le uscite dalla selezione, e il conteggio finito in «Altro» è una voce che non fa niente) oppure accorciarlo.
+  Si accorcia: il numero dice ancora quante righe sono scelte, il resto sta nel nome per TalkBack. Con le azioni in
+  basso (Mail) la barra in alto ha solo «Seleziona tutto», il conteggio e «Fine»: a 412 dp al 200% la frase di 14
+  caratteri non ci sta, il numero sì. **Non verificato su iOS:** nei fermi di `ricerca-f6b.md` Mail e Foto a testo
+  grande sono «Non trovato», e non c'è un'altra fonte in questo repo; la mossa è quella che UIKit fa con un titolo
+  troppo largo (lo accorcia prima di toglierlo), ma non è una misura.
 - **Il titolo grande resta** (F8.73, M-87 di Pampa Mail): il conteggio prende il posto del solo titolo agganciato, come un
   elemento al centro della barra (`principal`, `titleView`) in iOS; il titolo grande sta sotto la barra, scorre con la
   lista e svanisce passando sotto la barra senza trasformarsi in quello agganciato. Fino alla F8.73, sul telefono, il
@@ -319,13 +343,31 @@ Che cosa dichiara, e che cosa si vede:
   e al ritorno la copia della barra si rimette nello stesso fotogramma: le due stanno sullo stesso punto, niente si
   muove. Agganciato, il titolo esce e torna sfocandosi come prima. Vale per ogni `Principal`, non solo per la
   selezione. Sul tablet restava già, e con la ricerca nella barra in alto anche sul telefono.
-- **«Seleziona tutto»** a sinistra, al posto dell'indietro, se c'è `onSelectAll`: un tondo col simbolo dell'elenco spuntato
-  che, con tutto scelto, si accende e dice «Deseleziona». È un tondo e non una scritta perché la barra ha tre gruppi e
-  centra il conteggio (R5 B11): per esteso spingerebbe il conteggio in «Altro» su un telefono.
+- **«Seleziona tutto»** a sinistra, al posto dell'indietro, se c'è `onSelectAll` (F8.110, M-120 di Pampa Mail): **la
+  scritta «Seleziona tutto» quando c'è posto, il tondo quando non ce n'è**. La scritta si prende solo se non costa niente
+  (`FluidToolbarItem.richer`): nessun tasto in più in «Altro», nessun conteggio accorciato, la riga che ci stava ci sta
+  ancora; su un telefono stretto o col testo grande resta il tondo, perché la barra ha tre gruppi e centra il conteggio
+  (R5 B11). Il tondo non è più l'elenco spuntato (nessuno lo riconosceva) ma **il cerchio spuntato delle righe**
+  (`FluidIcons.CheckCircle`), lo stesso segno che la riga prende quando è scelta. Con tutto scelto lo stesso tasto si
+  accende e dice **«Deseleziona tutto»** (prima, in italiano, «Deseleziona»; l'inglese era già «Deselect all»). Il nome
+  per TalkBack e la voce di «Altro» sono le stesse parole in tutte e due le forme.
 - **Le azioni** sono la DSL di sempre dentro il blocco, oppure un preset: `FluidSelectionActions.mail(…)`, `.gallery(…)`,
   `.files(…)`, `.deleteOnly(…)`. In basso si dividono ai due estremi, in tre gruppi al più, «Altro» compreso; quando il
-  posto non basta escono prima le azioni, poi il conteggio, «Fine» per ultimo; «Seleziona tutto», sul lato corto, esce
-  solo se nemmeno lui ci sta (prima del 22 novembre 2026 usciva prima del conteggio).
+  posto non basta escono prima le azioni, poi il conteggio (prima accorciato al numero), «Fine» per ultimo; «Seleziona
+  tutto», sul lato corto, esce solo se nemmeno lui ci sta (prima del 22 novembre 2026 usciva prima del conteggio).
+- **La scritta sotto l'icona** (F8.110, M-119 di Pampa Mail): le azioni dei preset in una barra in basso hanno **una
+  scritta sotto l'icona quando c'è posto** («Letti», «Sposta», «Archivia», «Elimina»…), tutte della stessa larghezza
+  come le schede di una tab bar. La capsula si fa alta come la tab bar (62 dp, contro i 48 del tondo): la sua altezza
+  la dà `FluidToolbarMetrics.heightDp`, la lista lascia il posto di tutta la capsula (`bottomBarHeight`) e l'avviso
+  in basso (F8.106) le sta sopra a 8 dp perché segue i bordi della barra. Le scritte cedono **prima delle icone**:
+  con il testo di sistema oltre ~1,5 (una riga di scritta non ci sta più in 20 dp) o se la capsula non le tiene
+  senza mandare un tasto in «Altro», restano le sole icone e la capsula torna a 48 dp, col nome per TalkBack (un fumetto
+  col nome alla pressione lunga l'engine non ce l'ha, né prima né ora: la pressione lunga di un tasto apre il suo menu). La scritta non si legge una seconda volta (il nome è già sul tasto) e non aggiunge vetri alla capsula
+  (stessi nodi e stessi layer nella scena «selezione» del banco). **Costa però una fascia di scorrimento in basso più alta**
+  (la capsula è più alta, 62 dp contro 48): nel banco la cattura più grande passa da 800×143 a 800×177 px e i byte del
+  vetro al picco da 1,05 a 2,1 MB a densità 1, per i fotogrammi dell'entrata. Con `captions = false` la misura è quella
+  di prima. Si spegne con `selection(captions = false)`; un'azione su misura la chiede con
+  `button(…, caption = "Sposta")`. Fuori dalla capsula (`Top`) e nelle barre in alto non ci sono scritte.
 - **Dove stanno** (`FluidSelectionBarPlacement`, non un enum: si confronta con `==`): `ReplacingTabBar` di serie, cioè
   **al posto della tab bar** (la tab bar della shell trasforma la sua pillola nella capsula delle azioni: vedi
   [barre.md](barre.md), «La tab bar che diventa le azioni»; senza tab bar la disegna la barra in basso della pagina);

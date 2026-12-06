@@ -260,6 +260,12 @@ firma, manda, ritira e apre. Sta sopra `AccountTransport`, quindi il codice di M
 - **Gli avvisi** `chat`, `people`, `chat.live`, `state`, `wiped` arrivano in `signals`: sono suggerimenti, si rilegge
   sempre.
 
+**Citazioni ricevute (F8.114, M-121).** Testi e file ricevuti espongono `re: ChatReceivedQuote?`. Se c'è la
+citazione ma lo Store omette `from`, Mail riceve `ChatReceivedQuote.WithoutAuthor` col `mid` e `from == null`.
+La risposta si mostra e la citazione è grigia, senza nome, con «Messaggio non disponibile». Quando arriva anche
+l'autore, la citazione è un `ChatQuote` e Mail può risolverla col riferimento completo nel suo archivio. Per mandare una
+citazione in un testo o in un file si costruisce ancora `ChatQuote(mid, from)` con l'autore obbligatorio.
+
 **Il tetto di una risposta** è 256 kB contati come li conta Android (`ChatWire.replyBytes`: due byte per carattere
 UTF-16, il terminatore, il `Bundle`), una voce della coda al più 136 kB. È **la** funzione che conta: la usano il finto
 e il gestore vero. Si legge in kB da mille byte, la lettura più stretta.

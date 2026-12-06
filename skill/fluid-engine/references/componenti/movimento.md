@@ -306,8 +306,22 @@ Modifier.fluidRowPressable(
 )
 ```
 
-**Comportamento.** Velo `onSurface` a 0,07 (`highlightColor`): sale con `instant`, scende con `fadeOut(260)` (così un
-tap rapido non sembra un lampo: il velo resta visibile almeno quanto la dissolvenza). Con un mouse o un trackpad la riga
+**Comportamento.** Velo `onSurface` a 0,07 (`highlightColor`). Dalla F8.109 (M-116 di Pampa Mail) si comporta come le
+celle di iOS:
+- **aspetta un attimo prima di accendersi**: 50 ms dopo la pressione (`FluidRowHighlightDelayMillis`), che in una lista
+  che scorre si sommano ai 100 ms con cui la lista dice «premuto» (il `tapTimeout` di Android): circa 150 ms, come il
+  `delaysContentTouches` di iOS. Un dito che parte a scorrere prima non la accende;
+- **si spegne subito se il dito scorre** (la pressione annullata). Prima si accendeva appena la lista diceva «premuto» e,
+  se il dito poi scorreva, sfumava in 260 ms sotto la lista che già si muoveva: un lampo grigio all'inizio di ogni
+  scorrimento (G0-33 di Mail, il residuo del suo R1, chiuso in F8.39 per la riga gonfia: «la riga non si evidenzia se
+  si scorre»);
+- **un tocco breve la accende comunque**: al rilascio la riga si accende piena e scende con `fadeOut(260)`
+  (`FluidRowHighlightFadeMillis`), anche se il dito è stato giù meno dell'attesa. Così un tap rapido non sembra un lampo:
+  il velo resta visibile almeno quanto la dissolvenza. Prima, a un tocco più corto dei 100 ms della lista, «premuto» e
+  «rilasciato» arrivavano insieme e la riga poteva non accendersi affatto;
+- un dito tenuto fermo la accende e la tiene accesa finché resta giù (il click lungo la trova accesa).
+
+Con un mouse o un trackpad la riga
 sotto il puntatore si accende a metà (0,5): dice cosa aprirebbe cliccando. Il fuoco da tastiera è un bordo di 2 dp
 dell'accento lungo la riga. `animateFeedback = false` spegne il velo (non il click). `shape` per le righe d'angolo.
 
@@ -577,6 +591,10 @@ sono lo stesso orologio: svegliarsi un istante prima rileggerebbe ancora ieri). 
   Compose vero): un pulsante in `LazyColumn`/`verticalScroll`/pager/back non fa scorrere la pagina e clicca una volta
   sola, un tap suona **esattamente** contatto, rilascio, click in quest'ordine, `YieldsToScroll` cede su `FluidButton`,
   `FluidGlassButton`, `FluidGlassIconButton`, `FluidCapsuleAction`, `haptic = null` non suona niente.
+- `F8p109RowPressTintTest` (`sample`, F8.109, M-116): la tinta di `FluidListRow` letta sui pixel in una lista che scorre.
+  Un dito che parte a scorrere dopo 160 ms la lascia accesa al più un fotogramma (sulla base per tutto lo
+  scorrimento); un dito fermo la accende e, se poi scorre, due fotogrammi dopo è spenta; un tocco breve (32 ms) la
+  accende al rilascio; un dito tenuto la tiene accesa e al rilascio sfuma.
 - `FluidMotionTokensTest`: ogni token rifatto come stava scritto nel componente e confrontato per traiettoria, un passo
   ogni 25 ms (il valore dei token non cambia di nascosto). `FluidMotionPolicyTest`: scala 0 spegne decorativo ed
   elastico, 0,5/1/2 no.

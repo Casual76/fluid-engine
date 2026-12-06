@@ -48,6 +48,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LastBaseline
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -1715,6 +1719,128 @@ fun FluidListRow(
 )
 
 /**
+ * Il testo di una [FluidListRow] (sopratitolo, titolo, sottotitolo) messo tutto nel titolo del `ListItem` di Material
+ * (F8.109, M-112). Material classifica la riga «a una, due o tre righe» guardando i suoi slot, e a tre righe mette
+ * icona, freccia e badge in alto invece che a meta': qui il `ListItem` vede solo il titolo, quindi una riga «a una
+ * riga», e centra sempre icona e freccia sull'altezza della riga, come iOS.
+ *
+ * Il resto lo rifa' questo blocco con le regole di Material 1.5 (`ListItemMeasurePolicy`), cosi' a una e due righe la
+ * riga resta identica al pixel: «tre righe» se c'e' il sopratitolo insieme al sottotitolo o se il sottotitolo va a capo
+ * (la prima e l'ultima linea di base diverse), «due» con uno dei due; l'altezza minima e' 56, 72 o 88 dp e il margine
+ * sopra e sotto 8 dp, 12 a tre righe; a una e due righe il testo sta a meta', a tre righe in alto. Il `ListItem` intorno
+ * aggiunge i suoi 8 dp sopra e sotto: il blocco chiede il resto. Nel testo fuso per TalkBack l'ordine resta quello di
+ * Material (titolo, sopratitolo, sottotitolo), perche' i figli sono composti in quest'ordine.
+ *
+ * Il sottotitolo prende lo stile e il colore che gli dava Material (`bodyMedium`, `onSurfaceVariant`), per chi mette
+ * qualcosa sotto senza dire come scriverlo.
+ */
+@Composable
+internal fun FluidListRowTextBlock(
+  headline: @Composable () -> Unit,
+  overline: (@Composable () -> Unit)?,
+  supporting: (@Composable () -> Unit)?,
+) {
+  val supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val supportingStyle = MaterialTheme.typography.bodyMedium
+  Layout(
+    contents = listOf(
+      headline,
+      overline ?: {},
+      if (supporting == null) {
+        {}
+      } else {
+        {
+          CompositionLocalProvider(
+            LocalContentColor provides supportingColor,
+            LocalTextStyle provides LocalTextStyle.current.merge(supportingStyle),
+            content = supporting,
+          )
+        }
+      },
+    ),
+  ) { (headlineMeasurables, overlineMeasurables, supportingMeasurables), constraints ->
+    val loose = constraints.copy(minWidth = 0, minHeight = 0)
+    val headlinePlaceable = headlineMeasurables.firstOrNull()?.measure(loose)
+    val overlinePlaceable = overlineMeasurables.firstOrNull()?.measure(loose)
+    val supportingPlaceable = supportingMeasurables.firstOrNull()?.measure(loose)
+    val layout = fluidListRowTextLayout(
+      headlineHeight = headlinePlaceable?.height ?: 0,
+      overlineHeight = overlinePlaceable?.height ?: 0,
+      supportingHeight = supportingPlaceable?.height ?: 0,
+      hasOverline = overlinePlaceable != null,
+      hasSupporting = supportingPlaceable != null,
+      supportingMultiline = supportingPlaceable != null &&
+        supportingPlaceable[FirstBaseline] != supportingPlaceable[LastBaseline],
+      outerPadding = (FluidListItemVerticalPadding * 2).roundToPx(),
+      threeLinePadding = (FluidListItemThreeLineVerticalPadding * 2).roundToPx(),
+      threeLineTop = FluidListItemThreeLineVerticalPadding.roundToPx(),
+      twoLineMinHeight = FluidListItemTwoLineMinHeight.roundToPx(),
+      threeLineMinHeight = FluidListItemThreeLineMinHeight.roundToPx(),
+    )
+    val width = maxOf(
+      headlinePlaceable?.width ?: 0,
+      overlinePlaceable?.width ?: 0,
+      supportingPlaceable?.width ?: 0,
+    ).coerceIn(constraints.minWidth, constraints.maxWidth)
+    val height = layout.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+    layout(width, height) {
+      var y = layout.textTop
+      overlinePlaceable?.let { it.placeRelative(0, y); y += it.height }
+      headlinePlaceable?.let { it.placeRelative(0, y); y += it.height }
+      supportingPlaceable?.placeRelative(0, y)
+    }
+  }
+}
+
+/** L'altezza del blocco di testo di una riga e dove comincia il testo dentro di lui (F8.109). */
+internal data class FluidListRowTextLayout(val height: Int, val textTop: Int)
+
+/**
+ * Le misure di Material per il testo di una riga, rifatte per un blocco che sta nel titolo di un `ListItem` «a una riga»
+ * (F8.109). [outerPadding] e' quello che il `ListItem` mette da se' sopra e sotto (2 × 8 dp, in pixel); il blocco chiede
+ * il resto, cosi' la riga ha l'altezza e il testo la posizione che Material darebbe con gli slot separati.
+ */
+internal fun fluidListRowTextLayout(
+  headlineHeight: Int,
+  overlineHeight: Int,
+  supportingHeight: Int,
+  hasOverline: Boolean,
+  hasSupporting: Boolean,
+  supportingMultiline: Boolean,
+  outerPadding: Int,
+  threeLinePadding: Int,
+  threeLineTop: Int,
+  twoLineMinHeight: Int,
+  threeLineMinHeight: Int,
+): FluidListRowTextLayout {
+  val text = headlineHeight + overlineHeight + supportingHeight
+  return when {
+    (hasOverline && hasSupporting) || supportingMultiline -> {
+      // Material: riga alta max(88 dp, testo + 2 × 12 dp), testo a 12 dp dal bordo. Il `ListItem` intorno centra il
+      // blocco, che quindi comincia a meta' dei suoi 2 × 8 dp.
+      val height = maxOf(text + threeLinePadding - outerPadding, threeLineMinHeight - outerPadding)
+      FluidListRowTextLayout(height = height, textTop = threeLineTop - Alignment.CenterVertically.align(0, outerPadding))
+    }
+    hasOverline || hasSupporting -> {
+      // Material: riga alta max(72 dp, testo + 2 × 8 dp), testo a meta' della riga.
+      val height = maxOf(text, twoLineMinHeight - outerPadding)
+      val row = height + outerPadding
+      FluidListRowTextLayout(
+        height = height,
+        textTop = Alignment.CenterVertically.align(text, row) - Alignment.CenterVertically.align(height, row),
+      )
+    }
+    else -> FluidListRowTextLayout(height = text, textTop = 0)
+  }
+}
+
+/** I margini e le altezze minime del `ListItem` di Material 1.5 (`ListItemKt`, `ListTokens`), per [FluidListRowTextBlock]. */
+internal val FluidListItemVerticalPadding: Dp = 8.dp
+internal val FluidListItemThreeLineVerticalPadding: Dp = 12.dp
+internal val FluidListItemTwoLineMinHeight: Dp = 72.dp
+internal val FluidListItemThreeLineMinHeight: Dp = 88.dp
+
+/**
  * La riga di [FluidListRow], con in più [below]: F8.99 (FY-30) · qualcosa **sotto il sottotitolo, dentro la riga** (il
  * collegamento «Impostazioni di Soloist ›» di una funzione sperimentale accesa), allineato al testo. Interno: per l'app la
  * riga resta quella pubblica, senza parametri nuovi.
@@ -1825,22 +1951,29 @@ internal fun FluidListRowLayout(
     // into a patchwork of coloured blocks; the tone now lives on the icon tile and the eyebrow,
     // where it labels the row instead of shouting over it.
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    overlineContent = eyebrow?.let {
-      {
-        Text(
-          text = it,
-          color = colors.content,
-          style = MaterialTheme.typography.labelMedium,
-          fontWeight = FontWeight.SemiBold,
-        )
-      }
-    },
+    // **Icona e freccia centrate anche su tre righe** (F8.109, M-112 di Pampa Mail). Il `ListItem` di Material, quando
+    // la riga diventa «a tre righe» (sopratitolo e sottotitolo, o un sottotitolo che va a capo), mette in alto icona,
+    // freccia e badge; iOS li tiene centrati sull'altezza della cella (Impostazioni, Mail, `UIListContentConfiguration`:
+    // la posizione dell'immagine non si sceglie, e la freccia sta sempre a meta'). Sopratitolo, titolo e sottotitolo
+    // stanno quindi tutti nel titolo di Material, che vede una riga «a una riga» e centra icona e freccia; le misure e le
+    // posizioni del testo di Material (altezze minime 72 e 88 dp, margini 8 e 12 dp) le rifa' [FluidListRowTextBlock].
+    // Con una o due righe la riga e' identica al pixel; con tre cambia solo dove stanno icona, freccia e badge.
     headlineContent = {
-      FluidRowHeadline(title = title, maxLines = titleMaxLines, labels = labels)
-    },
+      FluidListRowTextBlock(
+        headline = { FluidRowHeadline(title = title, maxLines = titleMaxLines, labels = labels) },
+        overline = eyebrow?.let {
+          {
+            Text(
+              text = it,
+              color = colors.content,
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+            )
+          }
+        },
     // Un sottotitolo vuoto non e' una riga vuota: occupava comunque l'altezza di una riga di
     // testo, e una voce con solo il titolo sembrava avere un buco sotto.
-    supportingContent = if (subtitle.isBlank() && meta.isNullOrBlank() && below == null) null else {
+    supporting = if (subtitle.isBlank() && meta.isNullOrBlank() && below == null) null else {
       {
       Column(verticalArrangement = Arrangement.spacedBy(FluidListRowSupportingGap)) {
         if (subtitle.isNotBlank()) {
@@ -1862,6 +1995,8 @@ internal fun FluidListRowLayout(
         below?.invoke()
       }
       }
+    },
+      )
     },
     leadingContent = leading?.let {
       {

@@ -35,6 +35,9 @@ const val FluidTransferCancelKey: String = "cancel"
  * («Non sei a casa») e, quando non c'e' altro in giro, quella che aspetta la persona («Copia · Serve una scelta»). Le
  * parole sono quelle di [TransferNotificationPhrases.text].
  *
+ * F8.111 (E-81 di Pampa Archive): un lavoro che aspetta la persona non è in pausa: la notifica dice «Copia · Serve una
+ * scelta», non «In pausa · Copia · Serve una scelta».
+ *
  * @param controls i comandi da chiamare quando si tocca «Pausa» o «Annulla».
  * @param phrases le parole della notifica. Di serie (F8.53) quelle della lingua del processo ([FluidLanguage.current]):
  *   italiano su un telefono in italiano, inglese altrimenti.
@@ -71,7 +74,7 @@ fun FluidTransferOverview.toLiveUpdate(
     title = title,
     text = text,
     progress = progress,
-    paused = running == null,
+    paused = running == null && item?.state?.attention != true,
     actions = actions,
     open = open,
   )

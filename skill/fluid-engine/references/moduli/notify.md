@@ -20,11 +20,12 @@ Catalogo completo delle firme: [`../api/notify.md`](../api/notify.md).
 |---|---|
 | installare il modulo (canali, gestore dei tocchi) | `FluidNotify.install(this, FluidNotifyConfig(channels = …, onEvent = …))` nell'`Application.onCreate` |
 | un canale con parole comuni | `FluidNotifyChannel("voti", "Voti nuovi", "Quando la scuola pubblica un voto", FluidNotifyImportance.Urgent, summary = { "$it nuovi voti" })` |
+| togliere il gruppo di canali di un account | `FluidNotify.get(context).removeChannelGroup(groupId)` |
 | una notifica | `FluidNotify.get(context).post(FluidNotifyMessage(id, canale, titolo, testo))`, da un filo qualsiasi |
 | una notifica che a telefono bloccato non si legge | `sensitive = true`: vale quando l'utente nasconde i contenuti sensibili, come «Mostra anteprime: Quando sbloccato» di iOS |
 | raccogliere più notifiche («3 nuovi voti» invece di tre sveglie) | lo stesso `thread`: suona la prima, le altre della raffica arrivano in silenzio sotto il riassunto |
 | la risposta rapida | `reply = FluidNotifyReply(hint = "Scrivi ad Alessio")`; il testo arriva in `FluidNotifyEvent.Reply` |
-| una notifica da una persona («Alessio ti ha condiviso una lista») | `person = "Alessio"` (una conversazione vera di Android, con la sua scorciatoia: vedi sotto) sul canale delle persone (`category = CATEGORY_MESSAGE`) |
+| una notifica da una persona («Alessio ti ha condiviso una lista») | `person = "Alessio"`, sul canale delle persone (`category = CATEGORY_MESSAGE`). Facoltativi `personIcon` e `conversationKey` |
 | il riepilogo a orari scelti | lo accende l'utente nella pagina delle impostazioni: **di serie tutto arriva subito** |
 | un'attività lunga che continua fuori dall'app (la pillola) | `activities.mirrorOutside(FluidNotify.get(this).liveUpdates.whenOutside, MainScope())` di engine-ui, una volta; poi solo la pillola |
 | il Live Update di un servizio in primo piano (Transit) | `startForeground(id, live.foreground(update, id))`, poi `live.publish(update)` e `live.finish(id, esito)` |
@@ -76,6 +77,11 @@ dichiara quelli che l'utente concede, quando li usa:
 L'engine aggiunge tre canali suoi: «Attività in corso» (`fluid.live`, in silenzio, senza pallino), «Promemoria»
 (`fluid.reminders`, urgente) e «Riepilogo» (`fluid.digest`).
 
+**Togliere un account.** `removeChannelGroup(id)` toglie il gruppo Android, i suoi canali e le notifiche a schermo
+o ancora in attesa. Vale anche per i messaggi in attesa del riepilogo. La rimozione avviene sul thread principale.
+L'app conserva la lista degli account e lascia fuori i canali rimossi quando prepara la prossima configurazione per
+`install`. Gli altri account mantengono i propri canali.
+
 **Raccolte per filo.** Le notifiche con lo stesso `thread` stanno sotto un riassunto («3 nuovi voti», la frase
 `summary` del canale) da due in su. Suona la prima; quelle che arrivano entro **2 minuti** dall'ultima che ha suonato
 tacciono (`GROUP_ALERT_SUMMARY`) e il riassunto non suona mai (`GROUP_ALERT_CHILDREN`). È l'idea del «notification
@@ -103,7 +109,17 @@ restano pulite:
   piano, per il tocco che apre la notifica e la fa sparire dalla tendina. Esce la scorciatoia dinamica
   (`removeDynamicShortcuts`): la copia che Android tiene per la conversazione resta, e con lei la scelta «prioritaria»
   dell'utente per il messaggio dopo (da vedere sul telefono);
-- la persona si riconosce dal nome (`person`, senza maiuscole e spazi ai lati).
+- `conversationKey` è l'identificatore stabile della conversazione nell'app, per esempio il `cid` di Pampa Mail.
+  Va riusato a ogni messaggio, anche se il nome cambia o il processo riparte. L'engine ne ricava sia lo
+  `shortcutId` sia la chiave della `Person`. Senza il campo vale il nome (`person`, senza maiuscole e spazi ai lati),
+  come nelle app che usano già il modulo. `thread` decide invece quali notifiche stanno sotto lo stesso riassunto.
+
+**L'immagine** (`personIcon`) è un `IconCompat`. L'app può passare una miniatura con `createWithBitmap(bitmap)`,
+un'icona Android con `createFromIcon(context, icon)` o una URI locale leggibile da Android con `createWithContentUri(uri)`.
+L'immagine arriva alla persona nel messaggio. Nelle notifiche senza `person` è l'icona grande. Con un campo vuoto
+Android usa il suo simbolo di serie, per esempio l'iniziale. La coda del riepilogo salva l'identificatore della
+conversazione e conserva l'immagine in memoria fino alla pubblicazione o alla chiusura del processo. Dopo un
+riavvio la notifica rimasta in coda usa il simbolo di serie.
 
 **A telefono bloccato.** Una notifica con `sensitive = true` è `VISIBILITY_PRIVATE` con una versione pubblica (il nome del
 canale): Android la mostra quando l'utente ha scelto di nascondere i contenuti sensibili. **I riassunti** (del filo e del
@@ -338,3 +354,5 @@ privato dell'app senza scadenza.
   del riepilogo (anche in un processo nuovo), una notifica tolta dal riepilogo consegnato senza un secondo riassunto,
   il riepilogo spento col suo canale spento (esce ciò che aspettava, aspetta solo quella col proprio canale spento), e
   gli orari del riepilogo che non si fondono e non si scavalcano.
+- **F8.112** (`FluidNotifyConversationTest`, Robolectric): due omonimi con identificatori diversi, la stessa
+  conversazione dopo la ricreazione del modulo, i canali di un gruppo rimossi e l'immagine nella `Person`.

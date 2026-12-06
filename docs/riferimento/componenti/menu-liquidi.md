@@ -706,7 +706,14 @@ Box(
   l'immagine registrata resta viva finché lei la mostra. Prima la voce si toglieva dall'host nel fotogramma in cui l'elemento
   usciva, e menu, velo e card sparivano di colpo a metà uscita. Niente da cambiare nell'app; vale anche quando l'elemento esce
   per un'altra ragione (una pagina che cambia). Se l'app toglie l'elemento più tardi, a menu chiuso, la riga è già tornata e la
-  lista la porta via con la sua animazione.- **Lo sfondo** (scelta di Alessio: «scurito con una sfocatura leggera») ha un livello suo, più scuro di quello dei menu dal tasto. Tre
+  lista la porta via con la sua animazione.
+- **Col menu già chiuso la card se ne va subito** (4.0, F8.109, M-115 di Pampa Mail). Dopo che il menu si è chiuso la card
+  sollevata resta nell'host ancora un po' (circa 320 ms) mentre torna sulla riga e si posa. Se l'app toglie la riga in
+  quel momento (Mail archivia appena il menu si chiude), la card «a casa» faceva la dissolvenza orfana di 180 ms **sopra**
+  le righe che salgono: per qualche fotogramma il testo della riga tolta stava sopra quello della riga sotto. Ora la
+  dissolvenza c'è solo col menu ancora aperto (la card è sollevata e si vede che se ne va); col menu chiuso o che si
+  chiude la card sparisce nel fotogramma in cui la riga esce, e la riga la porta via la lista, sotto le righe che salgono
+  (la lista disegna le righe che escono sotto quelle vive). Niente da cambiare nell'app.- **Lo sfondo** (scelta di Alessio: «scurito con una sfocatura leggera») ha un livello suo, più scuro di quello dei menu dal tasto. Tre
   candidati: **A** 18% / 30% di nero (chiaro / scuro), sfocatura 3,75 dp; **B** 24% / 38%, 5 dp; **C** 32% / 48%, 6,5 dp. Di serie
   **C**, scelto sulle catture S10a. Nessuno passa i 7 dp di sfocatura: oltre ~8 dp uno scrim a tutto schermo
   trasmette la media della pagina. La pellicola della finestra del menu porta lo stesso nero, perché campiona la pagina cruda: un
@@ -1047,6 +1054,9 @@ Puri, in `engine-ui` (JVM):
   `fluidGroupedItems` e dentro `FluidListGroup`; «Archivia» che toglie la riga mentre il menu si chiude (la riga sotto sale con la
   molla della lista, il menu finisce la sua uscita, nessuna voce resta nell'host), col vetro liquido e con quello di prima. Rosse
   sulla base `155c65b`.
+- `F8p109GroupedExitTest` (galleria, F8.109, M-115): una riga col segno rosso tolta da `fluidGroupedItems`, fotogramma per
+  fotogramma, contando i pixel rossi dentro la riga che sale: senza menu, con «Archivia» nel momento della scelta e con la
+  card ancora a casa a menu chiuso. Devono essere zero; sulla base, nel terzo caso, fino a 361 pixel per 8 fotogrammi.
 - Le correzioni dopo S4f: `AltroNascitaPassoLungoTest` (la nascita vera di «Altro» sui fotogrammi del Tab S9, col passo lungo
   iniziale: prima e dopo l'orologio costante), `GruppoRitornoIconeTest` (le icone del gruppo al ritorno da fermo e nell'annullo:
   mai fuori dal vetro), `IndietroPredittivoMenuTest` (il vetro che segue il gesto, il congedo dalla sagoma tirata, il gesto

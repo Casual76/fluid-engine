@@ -10,13 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachment
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachmentDefaults
-import dev.antigravity.fluidengine.aiui.chat.FluidComposerAttachmentStyle
 import dev.antigravity.fluidengine.sample.viewer.VisoreFile
 import dev.antigravity.fluidengine.sample.viewer.VisoriFiles
 import dev.antigravity.fluidengine.viewer.FluidFileThumbnailImage
 import dev.antigravity.fluidengine.viewer.FluidViewerFile
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentDefaults
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentStyle
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidFileViewer
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfo
 import dev.antigravity.fluidengine.ui.fluid.viewer.FluidViewerInfoProvider

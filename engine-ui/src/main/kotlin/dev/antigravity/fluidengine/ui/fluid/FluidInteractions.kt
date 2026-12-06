@@ -1,5 +1,11 @@
 package dev.antigravity.fluidengine.ui.fluid
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Job
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -9,7 +15,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -327,7 +332,6 @@ fun Modifier.fluidRowPressable(
   if (onClick == null && onLongClick == null) return this
 
   val interactionSource = remember { MutableInteractionSource() }
-  val pressed by interactionSource.collectIsPressedAsState()
   // Una riga non si fa avanti — romperebbe il gruppo, come la scala alla pressione — quindi il
   // fuoco da tastiera e' un bordo dell'accento lungo la riga. Solo da tastiera: al tocco una riga
   // non prende mai il fuoco.
@@ -342,18 +346,21 @@ fun Modifier.fluidRowPressable(
   // Con un mouse o un trackpad la riga sotto il puntatore si accende a meta': dice cosa si
   // aprirebbe cliccando, come nelle liste di iPadOS. Col dito non c'e' hover.
   val hovered by interactionSource.collectIsHoveredAsState()
-  val highlight by animateFloatAsState(
-    targetValue = when {
-      !animateFeedback -> 0f
-      pressed -> 1f
-      hovered -> 0.5f
-      else -> 0f
-    },
-    // Appearing instantly and fading out unhurriedly is what stops a quick tap from looking like a
-    // flicker: the highlight is always visible for at least the length of the fade.
-    animationSpec = if (pressed) FluidMotion.instant() else FluidMotion.fadeOut(260),
-    label = "fluid row highlight",
+  val hover by animateFloatAsState(
+    targetValue = if (animateFeedback && hovered) 0.5f else 0f,
+    animationSpec = if (hovered) FluidMotion.instant() else FluidMotion.fadeOut(FluidRowHighlightFadeMillis),
+    label = "fluid row hover",
   )
+  // La tinta del dito (F8.109, M-116 di Pampa Mail), dalle pressioni e non dallo stato «premuto»: vedi
+  // [fluidRowPressTint]. Letta solo nel disegno: un tocco non ricompone la riga.
+  val press = remember { Animatable(0f) }
+  LaunchedEffect(interactionSource, animateFeedback) {
+    if (!animateFeedback) {
+      press.snapTo(0f)
+      return@LaunchedEffect
+    }
+    fluidRowPressTint(interactionSource, press)
+  }
 
   return this
     .drawWithContent {
@@ -373,6 +380,7 @@ fun Modifier.fluidRowPressable(
       }
     }
     .drawBehind {
+      val highlight = maxOf(press.value, hover)
       if (highlight <= 0.001f) return@drawBehind
       val color = highlightColor.copy(alpha = highlightColor.alpha * highlight)
       if (shape == null) {
@@ -401,6 +409,71 @@ fun Modifier.fluidRowPressable(
       hapticFeedbackEnabled = false,
     )
 }
+
+/**
+ * F8.109 (M-116 di Pampa Mail) · La tinta di una riga sotto il dito, come le celle di iOS:
+ *
+ * - **aspetta un attimo prima di accendersi** ([FluidRowHighlightDelayMillis] dopo la pressione). Dentro una lista che
+ *   scorre `clickable` dice «premuto» gia' 100 ms dopo il tocco (il `tapTimeout` di Android); un dito che parte piano
+ *   per scorrere supera lo slop dopo, e la riga si accendeva per un attimo. iOS aspetta di piu' (`delaysContentTouches`,
+ *   circa 150 ms): con l'attesa in piu' la somma e' la stessa;
+ * - **si spegne subito se il dito scorre** (la pressione annullata): prima la tinta si spegneva in 260 ms anche li', e
+ *   il lampo grigio restava sotto la lista che gia' si muoveva (Mail, rilievo G0-33, il residuo del suo R1 chiuso in
+ *   F8.39: «la riga non si evidenzia se si scorre»);
+ * - **un tocco breve la accende comunque**: al rilascio la riga si accende piena e si spegne in
+ *   [FluidRowHighlightFadeMillis], anche se il dito e' stato giu' meno dell'attesa. E' la regola di sempre («il velo
+ *   resta visibile almeno quanto la dissolvenza, cosi' un tocco rapido non sembra un lampo»); prima, a un tocco piu'
+ *   corto del ritardo della lista, «premuto» e «rilasciato» arrivavano insieme e la riga poteva non accendersi affatto.
+ *
+ * Un dito tenuto fermo accende la riga e la tiene accesa finche' resta giu' (e il click lungo, se c'e', la trova accesa).
+ */
+internal suspend fun fluidRowPressTint(interactions: InteractionSource, tint: Animatable<Float, AnimationVector1D>) =
+  coroutineScope {
+    val down = ArrayList<PressInteraction.Press>()
+    var lighting: Job? = null
+    var fading: Job? = null
+    interactions.interactions.collect { interaction ->
+      when (interaction) {
+        is PressInteraction.Press -> {
+          down += interaction
+          fading?.cancel()
+          lighting?.cancel()
+          lighting = launch {
+            delay(FluidRowHighlightDelayMillis)
+            tint.snapTo(1f)
+          }
+        }
+        is PressInteraction.Release -> {
+          down -= interaction.press
+          if (down.isEmpty()) {
+            lighting?.cancel()
+            fading?.cancel()
+            fading = launch {
+              tint.snapTo(1f)
+              tint.animateTo(0f, FluidMotion.fadeOut(FluidRowHighlightFadeMillis))
+            }
+          }
+        }
+        is PressInteraction.Cancel -> {
+          down -= interaction.press
+          if (down.isEmpty()) {
+            lighting?.cancel()
+            fading?.cancel()
+            fading = launch { tint.snapTo(0f) }
+          }
+        }
+      }
+    }
+  }
+
+/**
+ * Quanto aspetta la tinta di una riga dopo la pressione (F8.109): 50 ms, che dentro una lista si sommano ai 100 del
+ * `tapTimeout` di Android, come i circa 150 ms di iOS.
+ */
+internal const val FluidRowHighlightDelayMillis = 50L
+
+/** La dissolvenza della tinta di una riga al rilascio (e del mezzo velo del puntatore): 260 ms, come sempre. */
+internal const val FluidRowHighlightFadeMillis = 260
 
 /** Quanto si fa avanti un elemento col fuoco da tastiera: abbastanza da vederlo, non da spostare i vicini. */
 private const val FocusedScale = 1.03f

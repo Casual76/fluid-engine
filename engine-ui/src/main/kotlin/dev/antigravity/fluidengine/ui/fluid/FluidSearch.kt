@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.acceptsTap
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachment
+import dev.antigravity.fluidengine.ui.fluid.composer.FluidComposerAttachmentDefaults
 import dev.antigravity.fluidengine.ui.fluid.icons.AutoAwesome
 import dev.antigravity.fluidengine.ui.fluid.icons.Edit
 import dev.antigravity.fluidengine.ui.fluid.icons.FluidIcons
@@ -199,7 +201,7 @@ object FluidComposerTray {
    * (F8.34b) tiene il margine ai lati dentro il suo scorrimento, deciso nella stessa misura; per un altro contenuto il
    * vassoio lo legge dalla misura di prima, e quando la riga compare o sparisce i lati si adeguano al fotogramma dopo.
    *
-   * La usa `FluidComposerAttachment` (engine-ai-ui): il bersaglio della X di una foto è un cerchio da 48 dp che sporge di
+   * La usa [FluidComposerAttachment]: il bersaglio della X di una foto è un cerchio da 48 dp che sporge di
    * 16 dp sopra la foto, e oltre il bordo del vetro il campo non lascia passare il tocco. Scelta di Alessio (F8.27c, 28/11):
    * con gli allegati il campo è 10 dp più alto, così il cerchio sta tutto nel vetro.
    */
@@ -208,7 +210,7 @@ object FluidComposerTray {
   /**
    * **Dove finisce, a destra, quello che di un elemento del vassoio si vede** (F8.34c, 30/11/2026). Un elemento che tiene
    * dello spazio vuoto alla sua destra mette questa riga sul bordo di quello che si vede: la foto di
-   * `FluidComposerAttachment` (engine-ai-ui), che a destra tiene 16 dp per il bersaglio della sua X. La fila di
+   * [FluidComposerAttachment], che a destra tiene 16 dp per il bersaglio della sua X. La fila di
    * [fluidComposerTrayScroll] la legge, e **alla fine della fila quel vuoto entra nel margine**: l'ultima foto si ferma a
    * 16 dp dal bordo del vetro, come la prima all'inizio. Prima i due si sommavano, e sul Tab S9 si vedevano 32 dp fra la
    * foto e il vetro. Il bersaglio della X resta nel vetro.
@@ -234,7 +236,7 @@ object FluidComposerTray {
    * Dentro il campo tutto è **concentrico** a questi angoli (raggio interno = 26 − distanza dal bordo): i tasti tondi da
    * 44 dp stanno a 4 dp dal bordo, col centro nel centro dell'angolo; il vassoio tiene lo stesso margine sopra e ai lati
    * (6 dp, la capsula da 40 di un chip; 16 con gli allegati, che lo chiedono con [RoomAbove]), e un allegato a 16 dp ha il
-   * raggio 26 − 16 = 10 dp (`FluidComposerAttachmentDefaults.Radius`, engine-ai-ui).
+   * raggio 26 − 16 = 10 dp ([FluidComposerAttachmentDefaults.Radius]).
    */
   val FieldRadius: Dp = FluidSearchFieldDefaults.BarFieldHeight / 2
 

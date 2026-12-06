@@ -144,13 +144,17 @@ internal fun FluidMenuLayer(
   val birth = remember { FluidContextBirth() }
   val bornLiquid = liquidMenu && !reducedMotion && entry.presentation == FluidGlassModalPresentation.ContextMenu
   // F8.39 (M-03 di Pampa Mail): la riga e' uscita dalla lista mentre il menu era in scena o si chiudeva (la voce e'
-  // ritirata, `retiring`). Non c'e' piu' una riga su cui la card possa posarsi e ricomparire: la card si dissolve dov'e',
-  // e l'uscita aspetta anche lei.
+  // ritirata, `retiring`). Non c'e' piu' una riga su cui la card possa posarsi e ricomparire: col menu aperto la card si
+  // dissolve dov'e', e l'uscita aspetta anche lei.
+  // F8.109 (M-115 di Pampa Mail): **col menu gia' chiuso, o che si chiude, la card se ne va subito.** La card sta sopra la
+  // pagina; al posto della riga tolta salgono le righe sotto, e la sua dissolvenza da 180 ms le copriva per qualche
+  // fotogramma: i testi di due righe uno sopra l'altro («Archivia» dal menu, col ritorno della card finito o quasi). La
+  // lista fa uscire la riga da se', sotto le righe che salgono, come una riga tolta senza menu.
   val orphanFade = remember { Animatable(1f, 0.001f) }
   LaunchedEffect(entry.retiring, reducedMotion) {
     when {
       !entry.retiring -> orphanFade.snapTo(1f)
-      reducedMotion -> orphanFade.snapTo(0f)
+      reducedMotion || !entry.visible -> orphanFade.snapTo(0f)
       else -> orphanFade.animateTo(0f, FluidMotion.fadeOut(FluidContextOrphanFadeMillis))
     }
   }

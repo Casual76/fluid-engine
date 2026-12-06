@@ -202,6 +202,7 @@ import dev.antigravity.fluidengine.ui.fluid.fluidSearchGrows
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSendsText
 import dev.antigravity.fluidengine.ui.fluid.fluidSearchSubmittable
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
+import dev.antigravity.fluidengine.ui.fluid.fluidNotificationAvoidance
 import dev.antigravity.fluidengine.ui.fluid.icons.Mic
 import dev.antigravity.fluidengine.ui.fluid.icons.Stop
 import dev.antigravity.fluidengine.ui.fluid.FluidSearchTokenCapsule
@@ -633,8 +634,11 @@ internal fun FluidToolbarSearchOverlay(
       val halo = search.spec.composer?.halo?.takeUnless { pose.hidden }
       // L'alone sa se il campo è aperto (F6B.7): si anima solo allora.
       search.spec.composer?.halo?.let { aura -> SideEffect { aura.fieldActiveChanged(active) } }
+      // F8.106 · Il campo in basso si fa conoscere dall'avviso in basso, che gli si posa sopra (anche sopra la tastiera).
+      val noticeAvoids = if (bottom && !hidden) Modifier.fluidNotificationAvoidance() else Modifier
       Box(Modifier.fillMaxWidth().offset { IntOffset(0, toolbarSearchOffset(available, rowHeight.roundToPx(), position.value)) }
-        .height(rowHeight).then(if (active) Modifier else Modifier.fluidToolbarMinimizeLayer(minimize, towardsBottom = search.atBottom))) {
+        .height(rowHeight).then(noticeAvoids)
+        .then(if (active) Modifier else Modifier.fluidToolbarMinimizeLayer(minimize, towardsBottom = search.atBottom))) {
         // L'alone del composer (F6B.7): dietro al vetro e sopra il suo bordo, fuori dal piano e fuori dalla sua cattura.
         if (halo != null) ToolbarSearchHaloLayer(halo, frame, behind = true)
         CompositionLocalProvider(LocalToolbarSearchFollows provides follows) {

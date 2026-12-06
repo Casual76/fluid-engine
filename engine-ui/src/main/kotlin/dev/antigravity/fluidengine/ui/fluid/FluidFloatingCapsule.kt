@@ -296,6 +296,8 @@ fun FluidFloatingCapsule(
               .then(if (fillWidth) Modifier.fillMaxWidth().widthIn(max = FluidFloatingCapsuleDefaults.MaxWidth) else Modifier)
               .heightIn(min = minHeight)
               .onSizeChanged { measuredHeightPx = it.height }
+              // F8.106 · La capsula si fa conoscere dall'avviso in basso, che le si posa sopra (se sta in basso).
+              .fluidNotificationAvoidance()
               // Tiene i tocchi che nessuna azione ha preso, senza toccare i trascinamenti: una pagina che
               // parte a scorrere da qui scorre lo stesso.
               .pointerInput(Unit) { detectTapGestures { } }

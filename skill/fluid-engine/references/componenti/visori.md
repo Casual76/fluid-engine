@@ -657,9 +657,16 @@ cresce dalla miniatura fino al bordo dello schermo, sopra la barra laterale, il 
 ferme e della loro misura; a visore fermo la navigazione non è nell'albero (TalkBack non la trova); chiudendo il file rientra
 nella miniatura e la navigazione si scopre, anche col dito. Le barre del visore stanno allora nel visore, dalla cima della
 finestra. Vale per `FluidFileViewer` in rotta (anche quello di `FluidFileBrowser`) e per uno mostrato al posto della pagina,
-non nel foglio (F8.27) e non nei pannelli di `FluidListDetailScaffold`. Sotto i 600 dp niente cambia. Si spegne con
+non nel foglio (F8.27) e non nei pannelli di `FluidListDetailScaffold`. Si spegne con
 `FluidAdaptiveNavigationOptions(fullScreenFileViewers = false)`; un'altra pagina lo chiede con
 `FluidAdaptiveNavigationFullScreen { … }`. Le fasi: [`barre.md`](barre.md), «Il visore a tutto schermo sul tablet».
+
+**Sotto i 600 dp il visore copre sempre la pillola** (F8.105, la richiesta E-78 di Pampa Archive), come Foto di iOS, che
+aprendo una foto toglie la barra delle schede. Con i tasti in basso la pillola diventa la capsula del visore (F6B.2); senza
+(la foto, il file sconosciuto, ogni pagina che in quel momento non ha tasti in basso) la pillola si ritira come le barre
+del visore al tocco, e il file arriva al bordo. Ritirata, TalkBack non la trova e il dito arriva al file; il tocco che
+nasconde e rimostra i comandi non la riporta; alla chiusura torna al suo posto. Fino alla F8.105 restava sopra la parte
+bassa della foto. Le fasi: [`barre.md`](barre.md), «Il visore sul telefono copre sempre la pillola».
 
 ## L'apertura dalla miniatura (F6C.10)
 
@@ -1032,6 +1039,10 @@ In Fluid Glass, «Da provare › Visori» o la scheda Chrome. Il codice: `sample
   rail), fuori dall'albero di TalkBack a visore fermo, senza che la miniatura o la barra si muovano in nessun fotogramma,
   col tasto Indietro sopra la colonna che risponde al dito, di ritorno alla chiusura e col dito dell'indietro predittivo,
   spento con l'opzione.
+- `F8p105PhoneViewerPillTest` (sample, F8.105, 411 dp): la foto e il file sconosciuto tolgono la pillola (TalkBack, il
+  dito, il pixel), che torna al suo posto alla chiusura senza sparire o ricomparire fra un fotogramma e l'altro; il tocco
+  sulle barre e il gesto indietro annullato non la riportano, la chiusura col dito sì; il visore del testo tiene la
+  capsula con «Trova»; le forme larghe come con F8.57 (`F8p105WideViewerTest`).
 - `F6cViewerTraceTest` e le tracce `tools/glassbench/traces/f6c/` (`visore-apre`, `visore-barre-tocco`, `visore-info-su`, `visore-chiude-giu`, `visore-chiude-pizzico`, `video-comandi` contro B3, `pdf-pagine`, `testo-trova`, e le aperture dalla miniatura di F6C.10), a 120 Hz: il movimento si giudica dai fotogrammi.
 
 ## Dove guardare

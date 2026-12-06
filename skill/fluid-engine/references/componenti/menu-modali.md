@@ -53,7 +53,7 @@ Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md) (e [api/fluid-
 | chiedere una riga di testo (rinomina, valore) | `FluidPromptAlert` |
 | una pagina intera per un compito con più di tre campi | `FluidGlassModalPortal(presentation = FullScreen)` |
 | delle **storie** a tutto schermo sopra la tab bar (un riepilogo, le novità, il Wrapped), senza barra, che vanno avanti da sole | `FluidStories` (F8.99) → [storie.md](storie.md): una pagina intera senza la sua pagina, nell'host |
-| un messaggio transitorio, in alto, che scade | `FluidNotificationHost` → [notifiche.md](notifiche.md) |
+| un messaggio transitorio, in alto, che scade (in basso, vicino al pollice, se ha un «Annulla»: F8.106) | `FluidNotificationHost` → [notifiche.md](notifiche.md) |
 | un messaggio che resta nella pagina | **non è di questa famiglia**: `FluidInlineMessage` |
 | un avviso che deve stare sopra *altre finestre di piattaforma* (una tastiera, un foglio di sistema) | `FluidAlert(inHost = false)` (il `Dialog`) |
 | **non così**: `FluidSheet` | deprecato: con un host delega al foglio di vetro, senza è un `ModalBottomSheet` che dipinge |

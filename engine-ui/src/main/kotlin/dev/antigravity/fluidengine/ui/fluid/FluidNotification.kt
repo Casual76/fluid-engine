@@ -50,6 +50,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -123,6 +124,32 @@ enum class FluidNotificationTone {
 }
 
 /**
+ * F8.106 (D-90 di Alessio, M-109 di Pampa Mail) · Dove compare una [FluidNotification].
+ *
+ * Dopo uno scorrimento a metà lista, su un telefono grande e con una mano sola, un «Annulla» in cima allo schermo è
+ * lontano dal pollice. Per questo di serie un avviso con un'azione in linea sta **in basso**, sopra tutto quello che c'è
+ * già lì (la pillola delle schede col mini player, la barra in basso, una capsula, la tastiera, i tasti di sistema), come
+ * in Gmail; uno che informa e basta resta in alto, com'è sempre stato.
+ */
+enum class FluidNotificationPlacement {
+  /** Di serie: [Bottom] se l'avviso ha almeno un'azione in linea ([FluidNotification.inlineActions]), [Top] se no. */
+  Automatic,
+
+  /** In cima, sotto la barra di stato: il banner di sempre. */
+  Top,
+
+  /** In fondo, sopra quello che sta già in basso e sopra la tastiera; nella colonna del contenuto sul tablet. */
+  Bottom,
+}
+
+/** F8.106 · La card va in basso? [FluidNotificationPlacement.Automatic] guarda le azioni in linea. Pura. */
+internal fun fluidNotificationAtBottom(notification: FluidNotification): Boolean = when (notification.placement) {
+  FluidNotificationPlacement.Top -> false
+  FluidNotificationPlacement.Bottom -> true
+  FluidNotificationPlacement.Automatic -> notification.inlineActions.isNotEmpty()
+}
+
+/**
  * Un'azione della notifica: in [FluidNotification.actions] compare all'apertura;
  * in [FluidNotification.inlineActions] e' subito visibile.
  *
@@ -170,6 +197,14 @@ data class FluidNotification(
   val replaceGroup: String? = null,
   /** Punto di partenza letto da [FluidNotificationHostState] al momento della pubblicazione. */
   val source: FluidTransitionSource? = null,
+  /**
+   * F8.106 (D-90, M-109 di Pampa Mail) · Dove compare la card. Di serie ([FluidNotificationPlacement.Automatic]) in basso,
+   * vicino al pollice, se ha un'azione in linea ([inlineActions], l'«Annulla» di «Archiviata · Annulla»), e in alto come
+   * sempre se non ne ha. Si decide quando la card va in scena e non cambia fino alla sua uscita: togliere l'azione scaduta
+   * con [FluidNotificationHostState.updateCurrent] non la sposta. Con una [source] la card nasce dal tasto e il posto non
+   * conta.
+   */
+  val placement: FluidNotificationPlacement = FluidNotificationPlacement.Automatic,
 ) {
   init { require(inlineActions.size <= 2) { "Al massimo due azioni inline" } }
 
@@ -292,6 +327,8 @@ internal data class FluidNotificationPresentation(
   val notification: FluidNotification? = null,
   val visible: Boolean = false,
   val source: FluidNotificationSource? = null,
+  /** F8.106 · In basso: deciso all'entrata in scena ([fluidNotificationAtBottom]) e tenuto fino all'uscita. */
+  val atBottom: Boolean = false,
 )
 
 /**
@@ -328,6 +365,21 @@ class FluidNotificationHostState internal constructor() {
 
   internal val currentNotification: FluidNotification?
     get() = presentation.notification.takeIf { presentation.visible }
+
+  // F8.106 · Quello che sta in basso (la pillola delle schede col mini player, la barra in basso, una capsula, il campo di
+  // ricerca in basso) e la colonna del contenuto, nelle coordinate della finestra. Lo dicono i pezzi stessi
+  // ([fluidNotificationAvoidance]), perché l'host sta alla radice e non li vede; la card in basso li legge in layout.
+  private val areas = mutableStateMapOf<Any, FluidNotificationArea>()
+
+  internal val reportedAreas: Collection<FluidNotificationArea> get() = areas.values
+
+  internal fun reportArea(key: Any, area: FluidNotificationArea) {
+    if (areas[key] != area) areas[key] = area
+  }
+
+  internal fun forgetArea(key: Any) {
+    areas.remove(key)
+  }
 
   /**
    * Suspends until this ID is actually laid out by an active host. Concurrent calls for the same ID
@@ -480,7 +532,10 @@ class FluidNotificationHostState internal constructor() {
       isExpanded = false
       // Payload and visibility change atomically, so the previous FIFO item cannot re-enter for
       // a frame while a LaunchedEffect catches up with the new notification.
-      presentation = FluidNotificationPresentation(notification = notification, visible = true, source = request.source)
+      presentation = FluidNotificationPresentation(
+        notification = notification, visible = true, source = request.source,
+        atBottom = fluidNotificationAtBottom(notification),
+      )
       // markPresented is accepted only when the card has layout, the lifecycle is RESUMED and the
       // window owns focus. The reading budget below is then counted only during the same state.
       coroutineScope {
@@ -516,7 +571,7 @@ class FluidNotificationHostState internal constructor() {
       isTouched = false
       isExpanded = false
       if (!request.replaced.isCompleted && presentation.notification?.id == notification.id) {
-        presentation = FluidNotificationPresentation(notification = notification, visible = false)
+        presentation = FluidNotificationPresentation(notification = notification, visible = false, atBottom = presentation.atBottom)
       }
       withContext(NonCancellable) {
         queueMutex.withLock {
@@ -605,6 +660,10 @@ val LocalFluidNotificationHostState: ProvidableCompositionLocal<FluidNotificatio
 
 /**
  * A top-of-app notice inspired by iOS banners, hosted outside navigation content.
+ *
+ * F8.106 · Un avviso con un'azione in linea («Archiviata · Annulla») sta invece in basso, vicino al pollice, sopra la
+ * tab bar, le barre in basso, la capsula e la tastiera ([FluidNotificationPlacement]); il [modifier] resta quello di
+ * sempre (`Modifier.align(Alignment.TopCenter)`).
  *
  * La card si tocca (2.12.0): con un dito sopra il tempo di lettura si ferma, tirata in giu' si apre
  * (testo intero e azioni, senza scadenza), spinta o lanciata in su se ne va. Da TalkBack le stesse
@@ -714,16 +773,26 @@ fun FluidNotificationHost(
       }
       return@CompositionLocalProvider
     }
+    // F8.106 (D-90): la card con un'azione in linea sta in basso, vicino al pollice, sopra quello che c'è già
+    // ([fluidNotificationBottomArea]); entra ed esce dal basso. Quella senza azione resta in alto, al pixel di prima.
+    val atBottom = presentation.atBottom
     Box(
-      modifier = modifier
-        .fillMaxWidth()
-        .statusBarsPadding()
-        .padding(horizontal = 12.dp, vertical = 8.dp),
-      contentAlignment = Alignment.TopCenter,
+      modifier = if (atBottom) {
+        modifier.fluidNotificationBottomArea(state)
+      } else {
+        modifier
+          .fillMaxWidth()
+          .statusBarsPadding()
+          .padding(horizontal = 12.dp, vertical = 8.dp)
+      },
+      contentAlignment = if (atBottom) Alignment.BottomCenter else Alignment.TopCenter,
     ) {
       // Lanciata via, la card se ne va col dito: niente uscita.
       val exitNone = reducedMotion ||
         thrownNotificationId != null && thrownNotificationId == presentation.notification?.id
+      // Il verso del viaggio: dall'alto per la card in cima, dal basso per quella in fondo (la regola «ciò che sta in basso
+      // entra ed esce dal basso»).
+      val edge = if (atBottom) 1 else -1
       AnimatedVisibility(
         visibleState = visibilityState,
         // Spostamento e opacita' sono un layer *fuori* dal vetro (il vetro li vede come una pagina che scorre). La
@@ -731,7 +800,7 @@ fun FluidNotificationHost(
         // rifrange cio' che non c'e' piu' (`ref/regole.md`, «un ingresso non scala un vetro»). Ora e' la sagoma a
         // nascere piu' piccola e a crescere ([fluidNotificationShapeScale] qui sotto), con la stessa molla.
         enter = if (reducedMotion) EnterTransition.None else slideInVertically(
-          initialOffsetY = { -it / 3 },
+          initialOffsetY = { edge * it / 3 },
           animationSpec = FluidMotion.intOffset(
             dampingRatio = FluidMotion.DampingChrome,
             stiffness = FluidMotion.ResponseSnappy,
@@ -741,7 +810,7 @@ fun FluidNotificationHost(
           ExitTransition.None
         } else {
           slideOutVertically(
-            targetOffsetY = { -it / 4 },
+            targetOffsetY = { edge * it / 4 },
             animationSpec = FluidMotion.intOffset(
               dampingRatio = FluidMotion.DampingChrome,
               stiffness = FluidMotion.ResponseSnappy,
@@ -761,6 +830,7 @@ fun FluidNotificationHost(
           FluidNotificationCard(
             notification = notification,
             shapeScale = { shapeScale.value },
+            atBottom = atBottom,
             onDismiss = { if (state.currentNotification?.id == notification.id) state.dismissCurrent() },
             onAction = { state.performAction(notification.id, it) },
             backdrop = backdrop,
@@ -996,9 +1066,18 @@ internal fun notificationSpringBack(): SpringSpec<Float> =
 @Stable
 internal class FluidNotificationDragState(private val scope: CoroutineScope) {
 
-  /** Spostamento verticale della card dal riposo, in px; positivo e' verso il basso. */
+  /**
+   * Spostamento verticale della card dal riposo, in px; positivo e' **via dal bordo** da cui la card e' entrata: verso il
+   * basso per la card in alto, verso l'alto per quella in basso (F8.106). Lo spostamento a schermo e' [translationPx].
+   */
   var offsetPx by mutableFloatStateOf(0f)
     private set
+
+  /** F8.106 · 1 per la card in alto, -1 per quella in basso: il dito lavora nel verso «via dal bordo». */
+  private var edgeSign = 1f
+
+  /** Lo spostamento a schermo, in px (positivo verso il basso): [offsetPx] nel verso della card. Letto nel layer. */
+  val translationPx: Float get() = offsetPx * edgeSign
 
   var alpha by mutableFloatStateOf(1f)
     private set
@@ -1037,7 +1116,9 @@ internal class FluidNotificationDragState(private val scope: CoroutineScope) {
     onExpandedChanged: (Boolean) -> Unit,
     onThrown: () -> Unit,
     returnToSource: () -> Boolean = { false },
+    atBottom: Boolean = false,
   ) {
+    this.edgeSign = if (atBottom) -1f else 1f
     this.density = density
     this.haptics = haptics
     this.reducedMotion = reducedMotion
@@ -1061,7 +1142,8 @@ internal class FluidNotificationDragState(private val scope: CoroutineScope) {
 
   fun onDelta(delta: Float) {
     if (thrown) return
-    rawPx += delta
+    // In basso (F8.106) «via dal bordo» e' verso l'alto: tirata su la card si apre, spinta giu' se ne va.
+    rawPx += delta * edgeSign
     offsetPx = fluidNotificationOffsetPx(rawPx, dimensionPx)
     if (expanded) return
     val nowArmed = fluidNotificationArmed(armed, rawPx / density)
@@ -1071,8 +1153,9 @@ internal class FluidNotificationDragState(private val scope: CoroutineScope) {
     }
   }
 
-  fun onDragStopped(velocityPx: Float) {
+  fun onDragStopped(screenVelocityPx: Float) {
     if (thrown) return
+    val velocityPx = screenVelocityPx * edgeSign
     when (fluidNotificationRelease(rawPx / density, velocityPx / density, expanded)) {
       FluidNotificationRelease.Expand -> {
         expand()
@@ -1183,12 +1266,15 @@ private fun Modifier.fluidNotificationTouch(onTouchChanged: (Boolean) -> Unit): 
  * Allunga il contenuto di [extraPx] in fondo. E' il *layout* che cambia, non un layer: la card ha una
  * misura sua, il vetro la segue e ricampiona quello che ha dietro. Letto nella misura, quindi tirare
  * rimisura la card e basta, senza ricomporre.
+ *
+ * F8.106 · Con [atBottom] l'allungamento e' in cima: il contenuto resta attaccato al bordo da cui la card e' entrata,
+ * come in alto, e la card cresce dalla parte del dito.
  */
-private fun Modifier.fluidNotificationStretch(extraPx: () -> Float): Modifier =
+private fun Modifier.fluidNotificationStretch(atBottom: Boolean = false, extraPx: () -> Float): Modifier =
   layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     val extra = extraPx().toInt().coerceAtLeast(0)
-    layout(placeable.width, placeable.height + extra) { placeable.place(0, 0) }
+    layout(placeable.width, placeable.height + extra) { placeable.place(0, if (atBottom) extra else 0) }
   }
 
 // -------------------------------------------------------------------------------------------------
@@ -1266,7 +1352,7 @@ internal fun fluidNotificationShapeLayout(width: Int, contentHeight: Int, scale:
  * misura; mentre la sagoma e' piu' bassa, cio' che avanza in fondo lo ritaglia [shape] alla misura della sagoma (un
  * layer letto in disegno, acceso solo durante la crescita: a riposo la colonna non ha un ritaglio in piu').
  */
-private fun Modifier.fluidNotificationShape(shape: Shape, scale: () -> Float): Modifier =
+private fun Modifier.fluidNotificationShape(shape: Shape, scale: () -> Float, atBottom: Boolean = false): Modifier =
   this
     .graphicsLayer {
       val growing = scale() < 1f
@@ -1276,7 +1362,10 @@ private fun Modifier.fluidNotificationShape(shape: Shape, scale: () -> Float): M
     .layout { measurable, constraints ->
       val placeable = measurable.measure(constraints)
       val frame = fluidNotificationShapeLayout(placeable.width, placeable.height, scale())
-      layout(frame.width, constraints.constrainHeight(frame.height)) { placeable.place(0, 0) }
+      val height = constraints.constrainHeight(frame.height)
+      // F8.106 · In basso la sagoma cresce dal bordo di sotto: il contenuto vi resta attaccato (l'«Annulla» si vede dal primo
+      // fotogramma) e cio' che avanza in cima lo ritaglia la sagoma. In alto, com'era: ancorata in cima.
+      layout(frame.width, height) { placeable.place(0, if (atBottom) height - placeable.height else 0) }
     }
 
 @Composable
@@ -1292,6 +1381,8 @@ internal fun FluidNotificationCard(
   onAction: (FluidNotificationAction) -> Unit = {},
   flight: FluidNotificationFlightContent? = null,
   interactive: Boolean = true,
+  /** F8.106 · La card sta in basso: il dito la apre tirandola su e la butta spingendola giu', e cresce verso l'alto. */
+  atBottom: Boolean = false,
 ) {
   val iconColors = fluidNotificationIconColors(notification.tone, MaterialTheme.colorScheme)
   // Le parole per TalkBack vengono dall'app (3.0.1): erano scritte qui in italiano.
@@ -1351,6 +1442,7 @@ internal fun FluidNotificationCard(
       onExpandedChanged = onExpandedChanged,
       onThrown = onThrown,
       returnToSource = flight?.returnToSource ?: { false },
+      atBottom = atBottom,
     )
   }
   val expanded = drag.expanded
@@ -1371,7 +1463,7 @@ internal fun FluidNotificationCard(
     )
     // Traslazione e opacita', mai scala: vedi "tre trappole del vetro in movimento".
     .graphicsLayer {
-      translationY = drag.offsetPx
+      translationY = drag.translationPx
       alpha = drag.alpha
     }
     // Il primo e l'ultimo fotogramma di vita di un nodo possono uscire con le proprieta' di
@@ -1398,7 +1490,7 @@ internal fun FluidNotificationCard(
           modifier = (flight?.contentModifier ?: Modifier)
             // La comparsa: la sagoma di questo fotogramma, per la colonna e quindi per la `Surface`, il vetro, il
             // ritaglio e l'ombra; il contenuto alla sua misura, ritagliato dalla stessa sagoma.
-            .fluidNotificationShape(shape, shapeScale)
+            .fluidNotificationShape(shape, shapeScale, atBottom)
             // La card piena col suo materiale (F1A.13): lo stesso colore che la `Surface` dipinge, ripetuto qui
             // perche' sia anche cio' che i controlli campionano. Solo il fondo, mai il contenuto.
             .then(
@@ -1410,7 +1502,7 @@ internal fun FluidNotificationCard(
             )
             // L'allungamento del dito sta fuori da `animateContentSize`: e' il dito a guidarlo, e
             // passato per una molla seguirebbe con un ritardo che si leggerebbe come elasticita'.
-            .fluidNotificationStretch { drag.stretchPx }
+            .fluidNotificationStretch(atBottom) { drag.stretchPx }
             // L'apertura cambia l'altezza del contenitore, e il vetro la segue: e' layout, non scala.
             // Critica, perche' un contenitore non rimbalza. Il ritaglio comprende i bordi della card,
             // cosi' la crescita dei tasti non viene tagliata a filo.
@@ -1419,6 +1511,9 @@ internal fun FluidNotificationCard(
                 dampingRatio = FluidMotion.DampingChrome,
                 stiffness = FluidMotion.ResponseStandard,
               ),
+              // F8.106 · In basso la card si apre verso l'alto: il contenuto resta attaccato al bordo di sotto (le azioni in
+              // linea non spariscono dietro il ritaglio mentre cresce).
+              alignment = if (atBottom) Alignment.BottomStart else Alignment.TopStart,
             ),
         ) {
           Row(

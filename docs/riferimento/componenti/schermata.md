@@ -895,6 +895,10 @@ visibili in una volta). L'elenco+dettaglio **affiancati** sono `FluidListDetailS
   e dentro gli inset di sistema; contenuto `LazyColumn` (cento voci scorrono, testa e piede stanno fermi). `FluidSidebarSection(title)` titola un gruppo (maiuscolo);
   `FluidSidebarRow(label, selected, onClick, icon, tint, detail, badge, contextActions)` e' una riga da `RowHeight` 44 dp con piastrella d'icona, ruolo `Tab` e
   `selected` per TalkBack. La selezione e' **un velo dell'accento al 14%**, non una pillola di vetro: dentro una barra gia' di vetro un secondo vetro non si vede.
+  Il nome della riga scelta e' **l'inchiostro delle altre righe** in SemiBold, non l'accento (F8.104, M-108 di Pampa Mail): sul vetro scuro sopra un contenuto
+  chiaro (una pagina bianca, un avatar chiaro) l'accento scendeva sotto 3:1 (Iris 2,6:1 nel pannello di Mail), e il vetro tiene a 4,5:1 solo l'inchiostro del
+  tema. L'accento resta sulla piastrella e sul velo. Sullo scuro il velo dell'accento schiarisce la riga e l'inchiostro va un poco oltre quello del tema, fino al
+  bianco pieno col Verde e l'Arancio (`sidebarRowSelectedInk`).
   **Dalla 3.1.0 (Pampa Mail), tutto opt-in:** `FluidSidebarRow(label, selected, onClick, modifier, icon, tint, detail, badge, level = 0, leading = null, trailing = null,
   minHeight = FluidSidebarDefaults.RowHeight, contextActions = null)` è un **overload**: i parametri nuovi stanno prima di `contextActions`, che resta l'ultimo, quindi la lambda finale è il menu in
   tutte e due le firme, e la firma della 3.0 (`contextActions` nono) resta identica (con i valori di serie le due disegnano la stessa riga). `FluidSidebarSection(title, modifier, leading = null,

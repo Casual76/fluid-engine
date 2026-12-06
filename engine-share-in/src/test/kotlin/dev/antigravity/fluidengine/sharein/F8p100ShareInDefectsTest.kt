@@ -175,6 +175,12 @@ class F8p100ShareInDefectsTest {
 
   private fun opens(name: String) = F8p100OtherApp.opened.count { it == name }
 
+  /** F8.108 (E-80) · I file della cartella, visibili o nascosti, che hanno per intero il contenuto di [name]. */
+  private fun wholeIn(folder: File, name: String): List<String> {
+    val whole = F8p100OtherApp.content(name)
+    return folder.listFiles().orEmpty().filter { it.isFile && it.length() == whole.size.toLong() && it.readBytes().contentEquals(whole) }.map { it.name }
+  }
+
   // --- E-74 · Dopo una copia completa, un tentativo che va male --------------------------------------------------------
 
   @Test fun aTruncatedStreamNeverTouchesACompleteCopy() {
@@ -263,17 +269,24 @@ class F8p100ShareInDefectsTest {
       folder.deleteRecursively()
       shot.copyRecursively(folder, overwrite = true)
       val before = visible(folder)
+      // F8.108 (E-80) · Anche i pezzi nascosti: un pezzo intero alla morte può essere l'unica copia del file.
+      val wholeAtDeath = listOf("a.jpg", "b.jpg").filter { wholeIn(folder, it).isNotEmpty() }
       F8p100OtherApp.refuseAll()
       // Si contano le aperture del tentativo dopo la morte, non quelle del tentativo che è morto.
       F8p100OtherApp.opened.clear()
       val where = "punto $at (${events.last()})"
       val again = received(intent, folder)
       before.forEach { assertIntact(folder, it, "$where: una copia completa prima della morte") }
+      wholeAtDeath.forEach {
+        assertTrue("$where: il contenuto intero di $it alla morte non si perde, nemmeno nascosto (${folder.list()?.toList()})", wholeIn(folder, it).isNotEmpty())
+      }
       val kept = again.copies.filter { it.ok }.map { it.file!!.name }
       assertTrue("$where: le copie complete si riprendono ($before, $kept)", kept.containsAll(before))
       again.copies.filter { it.ok }.forEach { assertIntact(folder, it.file!!.name, "$where: una copia ripresa") }
       kept.forEach { assertEquals("$where: $it non si chiede di nuovo all'altra app", 0, opens(it)) }
-      assertTrue("$where: nessun pezzo a metà resta: ${pieces(folder)}", pieces(folder).isEmpty())
+      // F8.108 (E-80) · Un pezzo a metà si toglie; uno intero dall'esito incerto resta finché una copia verificata non lo sostituisce.
+      assertTrue("$where: nessun pezzo a metà resta: ${pieces(folder)}",
+        pieces(folder).all { p -> listOf("a.jpg", "b.jpg").any { File(folder, p).readBytes().contentEquals(F8p100OtherApp.content(it)) } })
       // Il permesso torna (una condivisione nuova della stessa cosa): tutto arriva, coi nomi di sempre.
       F8p100OtherApp.reset()
       val third = received(intent, folder)
@@ -368,15 +381,18 @@ class F8p100ShareInDefectsTest {
     val folder = newFolder()
     val intent = share("a.jpg", "b.jpg")
     received(intent, folder)
-    // La morte ha lasciato un pezzo a metà e il temporaneo dell'indice.
-    File(folder, ".fluid-share-in-part-0123456789abcdef").writeBytes(ByteArray(700) { 9 })
+    // La morte ha lasciato un pezzo e il temporaneo dell'indice. F8.108 (E-80): un pezzo che l'indice non nomina (di una
+    // versione di prima, che lo registrava solo dopo la verifica) può essere l'unica copia di un file, e resta; il
+    // temporaneo dell'indice si toglie. I pezzi a metà che l'indice nomina si tolgono: lo prova F8p108ShareInTest.
+    val piece = File(folder, ".fluid-share-in-part-0123456789abcdef").apply { writeBytes(ByteArray(700) { 9 }) }
     File(folder, ".fluid-share-in-index.tmp").writeText("fluid-share-in-in")
     F8p100OtherApp.refuseAll()
     val again = received(intent, folder)
     assertIntact(folder, "a.jpg", "una ripresa con dei pezzi a metà")
     assertIntact(folder, "b.jpg", "una ripresa con dei pezzi a metà")
     assertEquals(listOf(true, true), again.copies.map { it.ok })
-    assertTrue("i pezzi a metà si tolgono: ${pieces(folder)}", pieces(folder).isEmpty())
+    assertTrue("il pezzo che l'indice non nomina resta, il temporaneo dell'indice si toglie: ${pieces(folder)}", pieces(folder) == listOf(piece.name))
+    assertArrayEquals("il pezzo che l'indice non nomina resta com'è", ByteArray(700) { 9 }, piece.readBytes())
   }
 
   // --- E-74 · L'indice scritto prima di una morte --------------------------------------------------------------------

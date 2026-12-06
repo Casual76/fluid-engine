@@ -120,7 +120,7 @@ UI_FLUID_FILES = {
         "FluidGlassSheet",
         "FluidMenu", "FluidMenuJourney", "FluidMenuBirth", "FluidMenuLayer", "FluidSteadyFrameClock",
         "FluidGlassMenuPanel", "FluidGlassMenuButton", "FluidSheet", "FluidSheetScaffold",
-        "FluidPromptAlert", "FluidNotification", "FluidNotificationSource", "FluidSourceJourney", "FluidUndoCountdown", "FluidDrawer", "FluidDateTimeSheet",
+        "FluidPromptAlert", "FluidNotification", "FluidNotificationPlacement", "FluidNotificationSource", "FluidSourceJourney", "FluidUndoCountdown", "FluidDrawer", "FluidDateTimeSheet",
         "FluidDateTimeMath",
         # le pagine dentro un foglio (F8.10)
         "FluidSheetPages", "FluidSheetPageBar", "FluidSheetPagesTags",

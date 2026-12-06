@@ -229,7 +229,10 @@ class F9p3MemoryUiTest {
     assertFalse(exists(F9p3Tags.card(5)))
     assertTrue(has("scartato 1 (sembra un segreto)"))
     assertEquals(2, book.memories.value.size)
-    // Annulla sull'aggiornamento: torna la 4F, e la card lo dice.
+    // Annulla sull'aggiornamento: torna la 4F, e la card lo dice. F8.106b: dopo il turno 5 la lista e' scorsa fino in fondo
+    // e la card 3 e' sopra lo schermo (riquadro alto zero): esisteva ancora solo finche' la lista la teneva composta, e
+    // secondo i tempi della JVM la toglieva prima (lotti R12, R21, R30). La card si porta in vista, come fa chi la tocca.
+    card(3)
     act(F9p3Tags.card(3), "Annulla")
     waitFor("l'annulla") { book.memories.value.any { it.text == "è in 4F al liceo Galilei" } }
     advance(400)

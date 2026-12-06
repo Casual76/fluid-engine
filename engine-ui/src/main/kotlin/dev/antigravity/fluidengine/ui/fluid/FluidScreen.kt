@@ -242,7 +242,11 @@ internal class FluidBottomReplacement {
    */
   var declaration: FluidToolbarDeclaration? by mutableStateOf(null)
 
-  /** La barra in basso della pagina chiede il posto della tab bar (una selezione `ReplacingTabBar` con delle azioni). */
+  /**
+   * La barra in basso della pagina chiede il posto della tab bar (una selezione `ReplacingTabBar` con delle azioni, un
+   * visore dei file). F8.105: senza tasti in basso nella [declaration] (il visore di una foto) al posto della tab bar non
+   * c'è niente: la tab bar si ritira.
+   */
   var replacesTabBar: Boolean by mutableStateOf(false)
 
   /**

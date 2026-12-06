@@ -131,6 +131,8 @@ class F8BalanceTest {
   @Test fun f8p92() = pack("F8.92")
   /** F8.99 · «Storie» (il visore di storie, FY-10 di Fluidify): col suo metodo (`--tests …F8BalanceTest.f8p99`). */
   @Test fun f8p99() = pack("F8.99")
+  /** F8.106 · «Avvisi in basso» (D-90, M-109 di Pampa Mail): col suo metodo (`--tests …F8BalanceTest.f8p106`). */
+  @Test fun f8p106() = pack("F8.106")
 
   /** I pacchetti arrivati dopo F7.28, che non hanno ancora il loro metodo: si misurano qui, tutti insieme. */
   @Test
@@ -144,7 +146,7 @@ class F8BalanceTest {
      * I pacchetti col loro metodo (F7.29: F8.24, F8.25, F8.26, F9.1, F9.2 e F9.3, arrivati dopo F7.28; F9.16: la sua
      * misura non dipende da quali pacchetti nuovi le passano prima in [pacchettiNuovi]).
      */
-    val Known = (1..26).map { "F8.$it" }.toSet() + setOf("F9.1", "F9.2", "F9.3", "F9.16", "F9.17", "F8.81", "F8.92", "F8.99")
+    val Known = (1..26).map { "F8.$it" }.toSet() + setOf("F9.1", "F9.2", "F9.3", "F9.16", "F9.17", "F8.81", "F8.92", "F8.99", "F8.106")
 
     /**
      * F7.29 · Le scene che arrivano dopo un lavoro su fili veri, e quando sono pronte ([BalanceHarness.awaitReady]).

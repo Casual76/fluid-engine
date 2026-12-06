@@ -110,7 +110,8 @@ class F8p100ShareInTest {
     val entry = FluidIndexEntry(3, uri, "Pagella (2) 東京.pdf", 1234L, "$FluidShareInPartPrefix" + "0123456789abcdef")
     val back = FluidIndexEntry.parse(entry.line())!!
     assertEquals(listOf(3, uri, "Pagella (2) 東京.pdf", 1234L, entry.part), listOf(back.position, back.uri, back.name, back.bytes, back.part))
-    assertTrue("una riga sola, senza a capo né tabulazioni in più", '\n' !in entry.line() && entry.line().count { it == '\t' } == 4)
+    // F8.108 · Il formato 2 ha sette campi: in più lo stato della voce e l'impronta.
+    assertTrue("una riga sola, senza a capo né tabulazioni in più", '\n' !in entry.line() && entry.line().count { it == '\t' } == 6)
     assertNull(FluidIndexEntry.parse(FluidIndexEntry(0, uri, "../fuori.jpg", 1L).line()))
     assertNull(FluidIndexEntry.parse(FluidIndexEntry(0, uri, FluidShareInIndexName, 1L).line()))
     assertNull(FluidIndexEntry.parse(FluidIndexEntry(0, uri, "a.jpg", 1L, "../a.jpg").line()))

@@ -21,7 +21,7 @@ componente, cerca prima qui: quasi tutto quello che serve a una schermata esiste
 | `FluidGlassModalPortal` (+ `FluidGlassModalHost` alla radice), `FluidAlert`, `FluidGrabber` | pop-up e fogli in vetro dentro la composizione, e avvisi (`FluidAlertAction`): dalla 3.0 `FluidAlert` sta nell'host quando c'è (`inHost = false` per il `Dialog`), vedi «I menu liquidi» |
 | `FluidContainerScaffold` | contenitore + dettaglio |
 | `FluidSectionIndex` | indice laterale per liste lunghe (`FluidSectionAnchor`) |
-| `FluidNotificationHost`, `rememberFluidNotificationHostState` | notifiche contestuali dentro l'app (`FluidNotification`, `FluidNotificationTone`, `FluidNotificationAction`); la card si trascina, vedi sotto |
+| `FluidNotificationHost`, `rememberFluidNotificationHostState` | notifiche contestuali dentro l'app (`FluidNotification`, `FluidNotificationTone`, `FluidNotificationAction`); la card si trascina, vedi sotto; con un'azione in linea sta in basso (`FluidNotificationPlacement`, `fluidNotificationAvoidance`, F8.106) |
 | `ProvideFluidChrome`, `rememberFluidChromeController` | registro della barra, inset della tab bar, bus "torna in cima" |
 | `FluidNavHost`, `rememberFluidNavController`, `composable(…)`, `FluidPageHost`, `FluidPageHostState`, `FluidPageTransition`, `FluidBackSwipe` | le pagine (3.0): opache, da destra, il back sotto il dito; vedi «Le pagine e `FluidNavHost`» più sotto |
 | `FluidRouteMotionHost`, `FluidRouteMotion`, `rememberRouteMotionSignals` | il vecchio involucro delle rotte: per chi non migra a `FluidNavHost`; **deprecato**, e dalla 3.0 non sfoca più né arrotonda; dentro un `FluidNavHost` non si mette (non compila) |

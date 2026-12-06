@@ -1,7 +1,9 @@
 # Notifiche in-app
 
 `FluidNotificationHost` è il messaggio transitorio dell'engine: una card di vetro che scende dalla cima dello schermo
-(nello spirito dei banner di iOS), resta il tempo di leggerla e se ne va. Sta **fuori dalla navigazione**, alla radice,
+(nello spirito dei banner di iOS), resta il tempo di leggerla e se ne va. **Dalla F8.106 l'avviso con un'azione in linea
+(«Archiviata · Annulla») sale invece dal basso**, vicino al pollice, sopra la tab bar e le barre in basso (sezione
+«L'avviso con un'azione sta in basso»). Sta **fuori dalla navigazione**, alla radice,
 accanto all'host dei modali ([menu-modali.md](menu-modali.md)): chiunque nell'app può pubblicare, nessuno deve
 possedere la sua interfaccia. È per quello che informa un momento dopo che l'utente ha fatto qualcosa (un
 salvataggio finito, una sincronizzazione, un errore passeggero) — non per quello che deve restare nella pagina
@@ -18,7 +20,9 @@ spariva mentre la si leggeva.
 |---|---|
 | dire «fatto» / «errore» a chi sta guardando l'app, per qualche secondo | `FluidNotification` pubblicata con `FluidNotificationHostState.show` |
 | che la notifica porti uno o due verbi («Annulla», «Apri») | `actions = listOf(FluidNotificationAction(label) { … })`: compaiono a card **aperta** |
-| un verbo che deve essere **subito** toccabile («Annulla invio», «Ripristina»), anche a testo grande | `inlineActions = listOf(…)` (fino a due): sempre visibili (sezione «Azioni in linea, gruppo, esito, aggiornamento») |
+| un verbo che deve essere **subito** toccabile («Annulla invio», «Ripristina»), anche a testo grande | `inlineActions = listOf(…)` (fino a due): sempre visibili (sezione «Azioni in linea, gruppo, esito, aggiornamento»); la card sta **in basso** da sé |
+| scegliere io se l'avviso sta in alto o in basso | `placement = FluidNotificationPlacement.Top` / `.Bottom` (di serie `Automatic`: in basso con un'azione in linea, in alto senza) |
+| che la card in basso non copra un mio pezzo in basso (un tasto flottante) | `Modifier.fluidNotificationAvoidance()` sul pezzo; tab bar, barre in basso, ricerca in basso e capsula lo fanno da sé |
 | che una notifica nuova **prenda il posto** di quella vecchia dello stesso tipo, senza fare la coda | `replaceGroup = "invio"` |
 | sapere come è finita (azione eseguita, chiusa, scaduta, sostituita) | `host.showForResult(n)`: `FluidNotificationResult` |
 | cambiare il testo o le azioni di una card **già a schermo** (il conto alla rovescia di un annulla) | `host.updateCurrent(n.copy(…))`: non rinnova la durata |
@@ -157,7 +161,9 @@ da ferma e chiusa (il dito e l'apertura erano della card di prima). Un'uscita sc
 ## `FluidNotificationHost`
 
 **Cos'è.** L'interfaccia: una colonna in cima (`fillMaxWidth`, `statusBarsPadding`, margini 12/8 dp, allineata in alto al centro) con la card
-in scena. Va montato alla radice **sopra** le altre cose: è sopra le tab, e sta sopra anche i modali se è disegnato dopo.
+in scena; per un avviso che sta in basso (F8.106) la stessa colonna occupa la finestra e posa la card in fondo, sopra quello che c'è in basso.
+Va montato alla radice **sopra** le altre cose: è sopra le tab, e sta sopra anche i modali se è disegnato dopo. Il `modifier` che le app passano
+(`Modifier.align(Alignment.TopCenter)`) resta quello: non serve cambiarlo per la card in basso.
 
 ```kotlin
 @Composable
@@ -190,7 +196,9 @@ fun FluidNotificationHost(
 
 ### Il gesto
 
-Tutte le decisioni sono funzioni pure provate a numeri, in dp e dp/s (il dito si muove in dp, e un numero sbagliato si vede subito in mano e mai in una revisione):
+Tutte le decisioni sono funzioni pure provate a numeri, in dp e dp/s (il dito si muove in dp, e un numero sbagliato si vede subito in mano e mai in una revisione).
+La tabella dice «giù» e «su» per la card in alto; **per la card in basso (F8.106) il gesto è lo specchio**: tirata **in su**, verso il centro dello
+schermo, si apre; spinta **in giù**, verso il bordo da cui è venuta, se ne va. Stessi numeri.
 
 | numero | valore | cosa fa |
 |---|---|---|
@@ -277,6 +285,75 @@ l'app in secondo piano, con la card aperta), mentre la finestra di annullo è un
 **Trappole.** Il callback termina la presentazione: se l'azione deve restare disponibile dopo il tocco (due tentativi), pubblica una nuova card (id nuovo, stesso gruppo) dal callback. `updateCurrent` non cambia la coda: una
 card in coda non si aggiorna, si pubblica di nuovo. `showForResult` aspetta come `show` un host attivo: con uno stato che nessun host disegna non ritorna mai. Lo scadere del `TimedOut` non è lo scadere dell'operazione.
 
+## L'avviso con un'azione sta in basso (F8.106, di serie)
+
+**Cos'è.** Dalla F8.106 (D-90 di Alessio, M-109 di Pampa Mail) un avviso con almeno un'**azione in linea** — «Archiviata ·
+Annulla» — compare **in basso**, vicino al pollice, invece che in cima: dopo uno scorrimento a metà lista, con una mano sola su
+un telefono grande, un «Annulla» in alto è lontano. Un avviso che informa e basta («Posta aggiornata») **resta in alto**, al
+pixel di prima. Nessuna app deve fare niente: Mail pubblica il suo avviso come prima e l'host montato in alto lo posa in basso.
+
+```kotlin
+enum class FluidNotificationPlacement { Automatic, Top, Bottom }
+
+FluidNotification(…, placement = FluidNotificationPlacement.Automatic)   // ultimo parametro, di serie
+fun Modifier.fluidNotificationAvoidance(): Modifier                       // un pezzo in basso che la card non copre
+```
+
+| avviso | dove sta |
+|---|---|
+| con `inlineActions` (l'«Annulla»), `placement` di serie | **in basso** |
+| senza `inlineActions` (anche con `actions`, che si vedono solo a card aperta) | in alto, come sempre |
+| `placement = Top` / `Bottom` | dove dice, azioni o no |
+| con una `source` risolta (l'avviso che nasce dal tasto) | vicino al tasto: il posto non conta |
+
+**Dove si posa in basso.** Il fondo della card sta **8 dp sopra il pezzo più alto** fra quelli in basso che le stanno sotto in
+larghezza; senza niente in basso, **16 dp sopra i tasti di sistema** (dove si posa una capsula), e mai meno di **8 dp sopra la
+tastiera** o un bordo sicuro. Ai lati 12 dp oltre i bordi sicuri, larga al più 560 dp e centrata, come in alto.
+
+| caso | la card |
+|---|---|
+| pillola delle schede (anche piegata nella sua forma piccola) | 8 dp sopra la pillola; scorre la lista, la pillola si piega e la card la segue |
+| mini player sopra la pillola (Fluidify, l'accessorio di `FluidFloatingTabBar`) | 8 dp sopra il mini player: conta tutta la tab bar, accessorio compreso |
+| barra in basso di una pagina (`FluidToolbarBar.Bottom`) o capsula (`FluidFloatingCapsule`, la selezione) | 8 dp sopra la barra o la capsula |
+| tastiera aperta (la barra sopra la tastiera, il campo di ricerca in basso) | 8 dp sopra la barra che sta sulla tastiera, o 8 dp sopra la tastiera se non c'è niente |
+| tasti di sistema a tre tasti, bordi sicuri | sopra di loro (16 dp sopra la barra dei tasti) |
+| telefono in orizzontale | come in verticale; se sopra quello che c'è in basso non c'è posto, scende quanto serve per restare sotto la barra di stato, ma mai sotto la tastiera |
+| tablet con la barra laterale (`FluidAdaptiveNavigation`) | in basso **nella colonna del contenuto**, centrata lì; una colonna più stretta di 280 dp non vale e la card usa la finestra |
+| un tasto flottante dell'app | solo se l'app mette `Modifier.fluidNotificationAvoidance()` sul tasto; e conta solo se sta sotto la card in larghezza |
+
+**Come lo sa.** L'host sta alla radice e non vede la pagina. Sono i pezzi a dirgli dove stanno, nelle coordinate della finestra, sullo
+stato che la radice offre già (`LocalFluidNotificationHostState`): `FluidFloatingTabBar`, `FluidToolbarBar.Bottom` e `.Keyboard`, la
+riga di ricerca in basso (`FluidToolbarSearchOverlay`, non quando è nascosta) e `FluidFloatingCapsule` lo fanno da sé; la navigazione
+adattiva dice la colonna. Un pezzo di una pagina **preparata o nascosta** (`LocalFluidPagePreparing`) o di una rotta che non è davanti
+(`LocalFluidRouteFront`) non dice niente, e un pezzo che esce dalla composizione si toglie. Tutto si legge nel layout della card: una tab
+bar che si piega o una tastiera che sale spostano la card senza ricomporre.
+
+**Comportamento.**
+
+- **Si decide all'entrata e non cambia fino all'uscita.** `updateCurrent` che toglie l'«Annulla» scaduto non sposta la card in alto.
+- **Entra ed esce dal basso** (lo slide di un terzo e di un quarto della sua altezza, ma verso il fondo) e la sagoma cresce dal bordo di sotto:
+  l'«Annulla» si vede dal primo fotogramma. Con il **movimento ridotto** nessun viaggio, come in alto.
+- **Il gesto è lo specchio** di quello in alto: tirata **su** (verso il centro) si apre, spinta **giù** (verso il bordo) se ne va; stessi numeri,
+  stesse soglie e stesso tick. L'allungamento cresce verso l'alto, dalla parte del dito.
+- **Due di fila con lo stesso `replaceGroup`** («Archiviata» due volte): la seconda prende il posto della prima, in basso. Una dopo l'altra
+  senza gruppo (FIFO): ognuna nel suo posto, la prima in basso e la seconda in alto se non ha azioni.
+- **Un dito sopra** ferma il conto come in alto; **TalkBack** la annuncia come in alto (`paneTitle`, `liveRegion` gentile, «Espandi» e
+  «Chiudi»); il tasto «Annulla» è un `FluidGlassButton` da almeno 48 dp.
+- **La lista sotto scorre**: la card non prende i tocchi fuori dalla sua sagoma.
+
+**Trappole.**
+
+- *`fluidNotificationAvoidance` su un contenitore largo quanto lo schermo*: conta il bordo alto, quindi la card salirebbe troppo. Va sul vetro
+  del pezzo. Un riquadro più alto di mezza finestra o nella metà alta è ignorato (non è «in basso»).
+- *La pillola nascosta del tutto* (`FluidFloatingTabBar` sostituita o minimizzata fuori schermo) può ancora contare: il suo riquadro
+  resta quello in cui è posata. Limite noto.
+- *Un visore a tutto schermo sopra la tab bar*: la tab bar della pagina sotto è ancora composta e conta. La card sale un po' più del necessario,
+  non copre niente.
+- *Un'app che vuole la card in alto anche con un «Annulla»*: `placement = FluidNotificationPlacement.Top`.
+
+**Versione.** 4.0.0 (F8.106). Nessuna firma cambiata: `placement` è l'ultimo parametro con default, `FluidNotificationHost` ha la firma di prima.
+**Da sapere (cambia a vista):** un avviso con un'azione in linea che prima stava in alto ora sta in basso.
+
 ## L'avviso che nasce dal tasto (F6B.4, non di serie)
 
 **Cos'è.** Un campo in coda a `FluidNotification`, `source: FluidTransitionSource? = null`, con tre preset. Con la
@@ -319,7 +396,7 @@ scope.launch {
 
 **Trappole.** `rememberFluidToolbarTransitionSource(id)` va chiamata nella composizione della pagina che dichiara la barra:
 in un'altra pagina l'`id` è un altro tasto. Una sorgente che a pubblicazione non si risolve (il tasto non è posato) dà la
-card di sempre, dall'alto.
+card di sempre: dall'alto, o dal basso se ha un'azione in linea (F8.106; i preset `undo` e `reminder` ne hanno una).
 
 ## Il contatore nel tasto (F6B.4, di serie)
 
@@ -371,6 +448,15 @@ sorgente. Quello che un'app può regolare è nel dato: `FluidNotification.durati
   solo annullamento, la ricreazione, l'area viva, le tracce `invia-composto`, `annulla-contatore`, `annulla-scade`.
 - `FluidDynamicElementsUiTest` (sample, F6B.12): la scena «avviso» della galleria (l'avviso dal tasto con «Annulla» e
   l'esito negativo) e la scena «invia».
+- `FluidNotificationPlacementTest` (engine-ui, F8.106): quale avviso va in basso (azione in linea sì, solo `actions` no, la scelta
+  esplicita vince, i preset, le chiamate di prima con `Automatic`), quanto sale (8 dp sopra il pezzo più alto, la tastiera se è più
+  alta, un pezzo che non sta sotto la card o nella metà alta non conta) e in quale colonna sta. `F8p106BottomNoticeTest` (sample,
+  Robolectric, con l'host alla radice come nelle app): in basso 8 dp sopra la pillola col mini player, 8 dp sopra la tastiera, segue
+  la pillola che si piega, il gesto specchiato (giù chiude, su apre), `updateCurrent` non la sposta, due di fila, movimento ridotto,
+  in orizzontale, sul tablet nella colonna; guardie: l'avviso senza azione resta in alto 8 dp sotto la barra di stato, la pillola e il
+  mini player restano toccabili, «Annulla» ≥ 48 dp e area viva, il dito ferma il conto. `F8BalanceTest.f8p106`: il bilancio del
+  vetro della scena (`f8p106.bilancio`, F8.106b). `F8p106NoticeSceneTest`: la scena della
+  galleria «Avvisi in basso».
 
 **Non è provato**: l'aspetto del vetro, i fotogrammi dell'arrivo e dell'uscita, TalkBack su un dispositivo, e il comportamento reale a fotogrammi (è la ragione per cui i
 numeri del gesto sono funzioni pure: il resto si guarda in mano).
@@ -382,5 +468,8 @@ numeri del gesto sono funzioni pure: il resto si guarda in mano).
 `FluidNotificationHost`, i colori dei toni, **le funzioni pure del gesto** (`fluidNotificationRelease`, la curva, l'allungamento, la velocità di ritorno), `FluidNotificationDragState`,
 `FluidNotificationCard`. L'avviso dal tasto è in `FluidNotificationSource.kt` (la lettura della sorgente, la card in viaggio,
 l'anello attorno all'azione) con il viaggio comune `FluidSourceJourney`; il contatore nel tasto in `FluidUndoCountdown.kt`.
+La card in basso (F8.106) è in `FluidNotificationPlacement.kt`: le regole pure (`fluidNotificationBottomRoom`, `fluidNotificationColumnSpan`),
+`fluidNotificationAvoidance` e il layout della card in basso; `FluidNotificationPlacement` e `fluidNotificationAtBottom` stanno in
+`FluidNotification.kt`. Scena della galleria: Elementi nuovi → F8.106 «Avvisi in basso» (`sample/…/novita/F8p106Scenes.kt`).
 Sample che la usano: `ChromeTab.kt` («Notifica in-app», «Notifica da aprire»), `MaterialTab.kt` (una notifica con un'azione e 60 s di durata, per guardarla
 sul vetro), `GalleryActivity.kt` (l'host alla radice). Catalogo delle firme: [api/menu-modali.md](../api/menu-modali.md).

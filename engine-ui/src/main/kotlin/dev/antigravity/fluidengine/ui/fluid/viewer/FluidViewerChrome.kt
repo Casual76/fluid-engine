@@ -465,7 +465,11 @@ internal fun BoxScope.ViewerChrome(
   CompositionLocalProvider(LocalContentColor provides ink, LocalFluidToolbarMinimize provides minimize) {
     // The shell renders these very slots on its existing glass when it has a tab bar (F6B.2).
     replacement.declaration = declaration
-    replacement.replacesTabBar = declaration.hasBottomBar
+    // F8.105 (E-78 di Pampa Archive): il visore chiede sempre il posto della tab bar, anche senza tasti in basso (la foto, il
+    // file sconosciuto). Con i tasti la pillola diventa la sua capsula (F6B.2); senza, la pillola si ritira e al suo posto
+    // non c'è niente, come in Foto di iOS. Fino alla F8.105 lo chiedeva solo con i tasti, e sul telefono la pillola restava
+    // sopra la parte bassa della foto.
+    replacement.replacesTabBar = true
     replacement.context = currentCompositionLocalContext
     replacement.minimize = minimize
     DisposableEffect(chrome, backdrop, replacement) {

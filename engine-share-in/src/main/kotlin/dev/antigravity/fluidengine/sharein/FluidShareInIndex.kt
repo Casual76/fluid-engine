@@ -11,6 +11,7 @@ import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
+import java.security.MessageDigest
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -24,20 +25,28 @@ import java.util.concurrent.ConcurrentHashMap
  * completa, e che l'app magari aspettava.
  *
  * Come è fatto adesso.
- * - Una copia nasce in un **pezzo** nascosto (`.fluid-share-in-part-…`), mai sul nome finale. Solo dopo la verifica
- *   (il flusso finito senza errori, il peso dichiarato raggiunto, lo spazio ancora sopra il margine, i byte sul disco con
- *   `fsync`) si **pubblica**: (1) l'indice scrive la voce «in pubblicazione» col nome del pezzo; (2) il pezzo prende il
- *   nome finale con una rinomina atomica; (3) l'indice scrive la voce «completa». Se il tentativo fallisce, si toglie
- *   solo il pezzo.
+ * - Una copia nasce in un **pezzo** nascosto (`.fluid-share-in-part-…`), mai sul nome finale. F8.108 (E-80): prima di
+ *   scriverlo, l'indice registra la sua identità (la voce «si scrive»: il posto nella lista, l'Uri, il pezzo, il peso
+ *   atteso). Dopo la verifica (il flusso finito senza errori, il peso dichiarato raggiunto, lo spazio ancora sopra il
+ *   margine, i byte sul disco con `fsync`) si **pubblica**: (1) l'indice scrive la voce «verificata» col peso e
+ *   l'impronta (SHA-256) del pezzo; (2) il pezzo prende il nome finale con una rinomina atomica; (3) l'indice scrive la
+ *   voce «completa». Se il tentativo fallisce, si toglie il pezzo e poi la sua voce.
  * - L'indice (`.fluid-share-in-index`) è un file di testo nella cartella, riscritto ogni volta per intero in un
  *   temporaneo, con `fsync`, e messo al suo posto con una rinomina atomica: dopo una morte c'è quello di prima o quello
  *   nuovo, mai uno a metà.
- * - All'inizio di ogni tentativo nella cartella ([fluidOpenSession]) una pubblicazione interrotta da una morte si finisce
- *   (il pezzo verificato prende il nome, o la rinomina già fatta si registra), e i pezzi a metà si tolgono.
+ * - All'inizio di ogni tentativo nella cartella ([fluidOpenSession]) si guarda ogni pezzo lasciato da una morte:
+ *   - **verificato** (la voce «verificata», col peso e l'impronta che il pezzo ha ancora): prende il nome, e si riprende
+ *     senza riaprire l'altra app; se la rinomina era già fatta, la voce diventa completa;
+ *   - **a metà** (più corto del peso atteso o verificato): non è mai stato una copia, si toglie;
+ *   - **dall'esito incerto** (scritto, ma la verifica non è nell'indice; o un pezzo che l'indice non nomina, di una versione
+ *     di prima): **resta**, nascosto, perché può essere l'unica copia del file. Non diventa mai una copia; quando una copia
+ *     verificata dello stesso file arriva, il pezzo incerto che l'indice nomina se ne va.
  * - Un file già completo nella cartella (lo stesso Uri allo stesso posto della lista) non si copia più: si riprende
  *   com'è ([fluidCompleteCopy]) e l'altra app non viene interrogata di nuovo.
  * - Una copia nuova non prende mai il nome di un file che c'è già nella cartella: un file che l'engine non riconosce come
  *   suo resta com'è, e la copia nuova prende «nome (2)».
+ * - F8.108 (E-79) · L'app che prende una copia (per spostarla nella sua cartella) lo dice prima ([fluidRelease]): la voce si
+ *   toglie, il file no. Da lì la copia è dell'app, e una ricopia ne fa una sua.
  *
  * I nomi dell'engine cominciano col punto: quelli delle copie mai (la ripulitura toglie i punti in testa).
  */
@@ -54,33 +63,80 @@ internal const val FluidShareInIndexBad: String = ".fluid-share-in-index.bad"
 /** F8.100 (E-74) · L'inizio del nome dei pezzi: le copie in corso, prima della pubblicazione. */
 internal const val FluidShareInPartPrefix: String = ".fluid-share-in-part-"
 
-/** F8.100 (E-74) · La prima riga dell'indice, con la versione del formato. */
-internal const val FluidShareInIndexHeader: String = "fluid-share-in-index 1"
+/** F8.108 (E-80) · La prima riga dell'indice, con la versione del formato: la 2 ha lo stato della voce e l'impronta. */
+internal const val FluidShareInIndexHeader: String = "fluid-share-in-index 2"
+
+/** F8.100 (E-74) · La prima riga dell'indice della versione 1 (R28), che si legge ancora: voci complete o «in pubblicazione». */
+internal const val FluidShareInIndexHeaderV1: String = "fluid-share-in-index 1"
+
+/** F8.108 (E-80) · A che punto è il file di una voce dell'indice. */
+internal enum class FluidIndexState(val code: String) {
+  /** La copia ha il suo nome ed è verificata. */
+  Complete("c"),
+
+  /** Il pezzo è verificato (il peso e l'impronta sono nella voce) e prende il nome: la voce «in pubblicazione». */
+  Verified("v"),
+
+  /** Il pezzo si sta scrivendo: l'identità è registrata, l'esito no. Il peso della voce è quello atteso (-1 se ignoto). */
+  Writing("w"),
+}
 
 /**
  * F8.100 (E-74) · Una voce dell'indice: il file al posto [position] della lista, con l'Uri [uri], è la copia [name] di
  * [bytes] byte. Con [part] la voce è «in pubblicazione»: il pezzo [part] è verificato e sta per prendere il nome [name].
+ *
+ * F8.108 (E-80) · [state] dice a che punto è; [sha256] è l'impronta del pezzo verificato (vuota nelle voci della versione
+ * 1). Una voce [FluidIndexState.Writing] non ha nome: è il pezzo [part] che si scrive, di [bytes] byte attesi (-1 se il
+ * peso non si sa).
  */
-internal class FluidIndexEntry(val position: Int, val uri: String, val name: String, val bytes: Long, val part: String? = null) {
+internal class FluidIndexEntry(
+  val position: Int,
+  val uri: String,
+  val name: String,
+  val bytes: Long,
+  val part: String? = null,
+  val state: FluidIndexState = if (part == null) FluidIndexState.Complete else FluidIndexState.Verified,
+  val sha256: String = "",
+) {
   fun same(position: Int, uri: String): Boolean = this.position == position && this.uri == uri
-  fun complete(): FluidIndexEntry = FluidIndexEntry(position, uri, name, bytes, null)
-  fun line(): String = listOf(position.toString(), enc(uri), enc(name), bytes.toString(), part?.let(::enc).orEmpty()).joinToString("\t")
+
+  /** F8.108 (E-80) · Vero se la voce nomina una copia (completa, o verificata e in pubblicazione), non un pezzo che si scrive. */
+  val copy: Boolean get() = state != FluidIndexState.Writing
+
+  fun complete(): FluidIndexEntry = FluidIndexEntry(position, uri, name, bytes, null, FluidIndexState.Complete, sha256)
+
+  fun line(): String =
+    listOf(position.toString(), enc(uri), enc(name), bytes.toString(), part?.let(::enc).orEmpty(), state.code, sha256).joinToString("\t")
 
   companion object {
     private fun enc(text: String): String = URLEncoder.encode(text, "UTF-8")
     private fun dec(text: String): String = URLDecoder.decode(text, "UTF-8")
 
-    /** Una riga dell'indice; null se non è una riga valida. */
-    fun parse(line: String): FluidIndexEntry? {
+    /**
+     * Una riga dell'indice della versione [version] (2 di serie; 1 per gli indici della R28); null se non è una riga
+     * valida.
+     */
+    fun parse(line: String, version: Int = 2): FluidIndexEntry? {
       val parts = line.split('\t')
-      if (parts.size != 5) return null
+      if (parts.size != (if (version == 1) 5 else 7)) return null
       val position = parts[0].toIntOrNull()?.takeIf { it >= 0 } ?: return null
-      val bytes = parts[3].toLongOrNull()?.takeIf { it >= 0 } ?: return null
+      val bytes = parts[3].toLongOrNull() ?: return null
       val name = dec(parts[2])
       val part = parts[4].takeIf { it.isNotEmpty() }?.let(::dec)
+      if (part != null && !fluidIsPartName(part)) return null
+      val state = when {
+        version == 1 -> if (part == null) FluidIndexState.Complete else FluidIndexState.Verified
+        else -> FluidIndexState.entries.firstOrNull { it.code == parts[5] } ?: return null
+      }
+      val sha = if (version == 1) "" else parts[6]
+      if (sha.isNotEmpty() && !(sha.length == 64 && sha.all { it in '0'..'9' || it in 'a'..'f' })) return null
       // Un nome con una barra o che comincia col punto non è una copia: l'indice non è il nostro.
-      if (!fluidIsCopyName(name) || (part != null && !(part.startsWith(FluidShareInPartPrefix) && '/' !in part && '\\' !in part))) return null
-      return FluidIndexEntry(position, dec(parts[1]), name, bytes, part)
+      val valid = when (state) {
+        FluidIndexState.Complete -> part == null && bytes >= 0 && fluidIsCopyName(name)
+        FluidIndexState.Verified -> part != null && bytes >= 0 && fluidIsCopyName(name)
+        FluidIndexState.Writing -> part != null && bytes >= -1 && name.isEmpty() && sha.isEmpty()
+      }
+      return if (valid) FluidIndexEntry(position, dec(parts[1]), name, bytes, part, state, sha) else null
     }
   }
 }
@@ -89,17 +145,28 @@ internal class FluidIndexEntry(val position: Int, val uri: String, val name: Str
 internal fun fluidIsCopyName(name: String): Boolean =
   name.isNotEmpty() && !name.startsWith(".") && '/' !in name && '\\' !in name
 
+/** F8.108 (E-80) · Vero per un nome di pezzo dell'engine: col prefisso dei pezzi, senza barre. */
+internal fun fluidIsPartName(name: String): Boolean =
+  name.startsWith(FluidShareInPartPrefix) && '/' !in name && '\\' !in name
+
 /** F8.100 (E-74) · L'indice letto: le voci, e se si è potuto leggere (un indice che non c'è si legge: è vuoto). */
 internal class FluidIndexRead(val entries: List<FluidIndexEntry>, val readable: Boolean)
 
-/** F8.100 (E-74) · Legge l'indice di [folder]. Un indice rovinato o di un formato sconosciuto è «non si legge». */
+/**
+ * F8.100 (E-74) · Legge l'indice di [folder]. Un indice rovinato o di un formato sconosciuto è «non si legge». F8.108: si
+ * leggono la versione 2 e la 1 (della R28).
+ */
 internal fun fluidReadIndex(folder: File): FluidIndexRead {
   val file = File(folder, FluidShareInIndexName)
   if (!file.exists()) return FluidIndexRead(emptyList(), readable = true)
   return try {
     val lines = file.readText(Charsets.UTF_8).split('\n').map { it.trimEnd('\r') }
-    if (lines.firstOrNull() != FluidShareInIndexHeader) return FluidIndexRead(emptyList(), readable = false)
-    val entries = lines.drop(1).filter { it.isNotEmpty() }.map { FluidIndexEntry.parse(it) ?: return FluidIndexRead(emptyList(), readable = false) }
+    val version = when (lines.firstOrNull()) {
+      FluidShareInIndexHeader -> 2
+      FluidShareInIndexHeaderV1 -> 1
+      else -> return FluidIndexRead(emptyList(), readable = false)
+    }
+    val entries = lines.drop(1).filter { it.isNotEmpty() }.map { FluidIndexEntry.parse(it, version) ?: return FluidIndexRead(emptyList(), readable = false) }
     FluidIndexRead(entries, readable = true)
   } catch (_: IOException) {
     FluidIndexRead(emptyList(), readable = false)
@@ -112,20 +179,48 @@ internal fun fluidReadIndex(folder: File): FluidIndexRead {
 /**
  * F8.100 (E-74) · Scrive l'indice di [folder] con [entries]: per intero in un temporaneo, `fsync`, poi la rinomina atomica
  * sopra quello di prima e il `fsync` della cartella. [create] apre il temporaneo (il disco, o un finto nelle prove).
+ *
+ * F8.108 · Senza voci l'indice si toglie invece di restare vuoto (per l'engine un indice che manca è un indice vuoto): una
+ * cartella dove non è arrivato niente resta vuota come prima, anche se ora la voce «si scrive» nasce prima del pezzo. Una
+ * scrittura che non riesce toglie il suo temporaneo; dopo una morte lo toglie il prossimo tentativo.
  */
 internal fun fluidWriteIndex(folder: File, entries: List<FluidIndexEntry>, create: (File) -> OutputStream) {
   val temp = File(folder, FluidShareInIndexTemp)
+  val index = File(folder, FluidShareInIndexName)
+  if (entries.isEmpty()) {
+    val leftover = temp.exists() && temp.delete()
+    val had = index.exists()
+    if (had && !index.delete()) throw IOException("Indice non tolto: ${index.path}")
+    if (had || leftover) fluidSyncFolder(folder)
+    return
+  }
   val text = buildString {
     append(FluidShareInIndexHeader).append('\n')
     entries.forEach { append(it.line()).append('\n') }
   }
-  create(temp).use { out ->
-    out.write(text.toByteArray(Charsets.UTF_8))
-    out.flush()
-    (out as? FileOutputStream)?.fd?.sync()
+  try {
+    create(temp).use { out ->
+      out.write(text.toByteArray(Charsets.UTF_8))
+      out.flush()
+      (out as? FileOutputStream)?.fd?.sync()
+    }
+    Files.move(temp.toPath(), index.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+  } catch (e: Throwable) {
+    runCatching { temp.delete() }
+    throw e
   }
-  Files.move(temp.toPath(), File(folder, FluidShareInIndexName).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
   fluidSyncFolder(folder)
+}
+
+/**
+ * F8.100 (E-74) · Le voci da cui riscrivere l'indice di [folder]: quelle lette, o nessuna se l'indice non si legge. Un
+ * indice che non si legge non si cancella: va da parte (`.fluid-share-in-index.bad`), e quello nuovo comincia da qui.
+ */
+private fun fluidWritableEntries(folder: File, read: FluidIndexRead): List<FluidIndexEntry> {
+  if (read.readable) return read.entries
+  val bad = File(folder, FluidShareInIndexBad)
+  if (!bad.exists()) File(folder, FluidShareInIndexName).renameTo(bad)
+  return emptyList()
 }
 
 /**
@@ -139,6 +234,38 @@ internal fun fluidSyncFolder(folder: File) {
   } catch (_: UnsupportedOperationException) {
   } catch (_: SecurityException) {
   }
+}
+
+/** F8.108 (E-80) · L'impronta SHA-256 di [file], in esadecimale minuscolo. */
+internal fun fluidSha256(file: File): String {
+  val digest = MessageDigest.getInstance("SHA-256")
+  file.inputStream().use { input ->
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+      val n = input.read(buffer)
+      if (n < 0) break
+      digest.update(buffer, 0, n)
+    }
+  }
+  return fluidHex(digest.digest())
+}
+
+/** F8.108 (E-80) · [bytes] in esadecimale minuscolo. */
+internal fun fluidHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
+  bytes.forEach { b ->
+    val v = b.toInt() and 0xFF
+    append("0123456789abcdef"[v ushr 4]).append("0123456789abcdef"[v and 0x0F])
+  }
+}
+
+/**
+ * F8.108 (E-80) · Vero se [file] è il pezzo (o la copia) che [entry] ha verificato: il peso e, se la voce ce l'ha,
+ * l'impronta. Rilegge il file: solo al recupero dopo una morte.
+ */
+private fun fluidMatches(file: File, entry: FluidIndexEntry): Boolean = try {
+  file.isFile && file.length() == entry.bytes && (entry.sha256.isEmpty() || fluidSha256(file) == entry.sha256)
+} catch (_: IOException) {
+  false
 }
 
 /** F8.100 (E-74) · Un lucchetto per cartella d'arrivo, nel processo: gli indici e le pubblicazioni non si accavallano. */
@@ -157,63 +284,117 @@ internal fun fluidReleasePart(part: File) {
   fluidActiveParts -= part.absolutePath
 }
 
+private fun fluidActive(folder: File, part: String): Boolean = File(folder, part).absolutePath in fluidActiveParts
+
 /**
  * Vero se il file di [entry] c'è, col peso scritto. Vale anche per una voce «in pubblicazione»: il suo nome era libero
  * quando la voce è nata, quindi il file c'è solo dopo la rinomina del pezzo verificato (l'ultima scrittura dell'indice
- * non riuscita, o non ancora fatta).
+ * non riuscita, o non ancora fatta). F8.108: mai per un pezzo che si scrive.
  */
 private fun fluidValid(folder: File, entry: FluidIndexEntry): Boolean =
-  File(folder, entry.name).let { it.isFile && it.length() == entry.bytes }
+  entry.copy && File(folder, entry.name).let { it.isFile && it.length() == entry.bytes }
 
 /**
- * F8.100 (E-74) · L'inizio di un tentativo in [folder]: finisce le pubblicazioni interrotte da una morte e toglie i pezzi a
- * metà (quelli che nessuna copia di questo processo sta scrivendo) e il temporaneo dell'indice. Con un indice che non si
- * legge non toglie niente. Sotto il lucchetto di [folder]; fuori dal thread principale.
+ * F8.108 (E-80) · Registra nell'indice di [folder] il pezzo [part] **prima di scriverlo**: è la copia del file al posto
+ * [position] con l'Uri [uri], di [expected] byte attesi (null se il peso non si sa). Dopo una morte il pezzo ha così
+ * un'identità: si distingue da uno a metà e non si cancella per sbaglio. Sotto il lucchetto di [folder]; da chiamare senza
+ * cancellazione.
+ */
+internal fun fluidRegisterPart(folder: File, part: File, position: Int, uri: String, expected: Long?, create: (File) -> OutputStream) {
+  val entries = fluidWritableEntries(folder, fluidReadIndex(folder))
+  fluidWriteIndex(folder, entries + FluidIndexEntry(position, uri, "", expected ?: -1L, part.name, FluidIndexState.Writing), create)
+}
+
+/**
+ * F8.108 (E-80) · Il tentativo sul pezzo [part] è finito senza pubblicarlo (o l'ha pubblicato: allora non c'è più): si toglie
+ * il pezzo, **poi** la sua voce «si scrive». Se il pezzo non si toglie, la voce resta (e il prossimo tentativo decide). Sotto
+ * il lucchetto di [folder]; da chiamare senza cancellazione.
+ */
+internal fun fluidDropPart(folder: File, part: File, create: (File) -> OutputStream) {
+  if (part.exists() && !part.delete()) return
+  val read = fluidReadIndex(folder)
+  if (!read.readable) return
+  val mine = read.entries.filter { it.state == FluidIndexState.Writing && it.part == part.name }
+  if (mine.isNotEmpty()) fluidWriteIndex(folder, read.entries - mine.toSet(), create)
+}
+
+/**
+ * F8.100 (E-74), F8.108 (E-80) · L'inizio di un tentativo in [folder]: guarda i pezzi lasciati da una morte e toglie il
+ * temporaneo dell'indice. Con un indice che non si legge non tocca niente. Sotto il lucchetto di [folder]; fuori dal
+ * thread principale.
  *
- * Una voce «in pubblicazione»: se il file finale c'è col peso giusto la rinomina era fatta, e la voce diventa completa; se
- * c'è il pezzo col peso giusto (verificato prima della voce) prende il nome, e la voce diventa completa; se no la voce si
- * toglie (niente di completo da riprendere).
+ * - Una voce «verificata»: se il file finale c'è e combacia (il peso e l'impronta), la rinomina era fatta e la voce diventa
+ *   completa; se combacia il pezzo, prende il nome (libero) e la voce diventa completa. Un pezzo più corto del peso
+ *   verificato si toglie; uno che non combacia per altro resta, come pezzo dall'esito incerto.
+ * - Una voce «si scrive»: senza il pezzo si toglie; se una copia verificata dello stesso file c'è già, il pezzo non serve e
+ *   si toglie; un pezzo più corto del peso atteso è a metà e si toglie; altrimenti (l'esito incerto) **resta**, con la voce.
+ * - Un pezzo che l'indice non nomina resta com'è: può essere una copia verificata di una versione di prima.
  */
 internal fun fluidOpenSession(folder: File, create: (File) -> OutputStream) {
   val read = fluidReadIndex(folder)
   if (!read.readable) return
   var changed = false
   val out = ArrayList<FluidIndexEntry>(read.entries.size)
+  val writing = ArrayList<FluidIndexEntry>()
   for (entry in read.entries) {
-    val part = entry.part
-    if (part == null) {
-      out += entry
-      continue
+    when (entry.state) {
+      FluidIndexState.Complete -> out += entry
+      FluidIndexState.Writing -> writing += entry
+      FluidIndexState.Verified -> {
+        val partName = entry.part!!
+        if (fluidActive(folder, partName)) {
+          out += entry
+          continue
+        }
+        changed = true
+        val final = File(folder, entry.name)
+        val piece = File(folder, partName)
+        when {
+          fluidMatches(final, entry) -> {
+            // La morte fra la rinomina e la voce completa.
+            out += entry.complete()
+            if (piece.exists()) piece.delete()
+          }
+          fluidMatches(piece, entry) -> {
+            // La morte fra la voce verificata e la rinomina: il pezzo è quello verificato, prende un nome libero.
+            val used = HashSet<String>()
+            folder.list()?.forEach { used += it.lowercase(Locale.ROOT) }
+            out.filter { it.copy }.forEach { used += it.name.lowercase(Locale.ROOT) }
+            val name = fluidUniqueName(entry.name, used)
+            Files.move(piece.toPath(), File(folder, name).toPath(), StandardCopyOption.ATOMIC_MOVE)
+            fluidSyncFolder(folder)
+            out += FluidIndexEntry(entry.position, entry.uri, name, entry.bytes, null, FluidIndexState.Complete, entry.sha256)
+          }
+          // Più corto di quanto verificato: non è la copia, né lo sarà mai.
+          piece.isFile && piece.length() < entry.bytes -> piece.delete()
+          // Cambiato dopo la verifica: l'esito non si sa, e il pezzo resta.
+          piece.exists() -> out += FluidIndexEntry(entry.position, entry.uri, "", -1L, partName, FluidIndexState.Writing)
+          else -> Unit
+        }
+      }
     }
-    changed = true
-    val final = File(folder, entry.name)
-    val piece = File(folder, part)
+  }
+  for (entry in writing) {
+    val piece = File(folder, entry.part!!)
     when {
-      final.isFile && final.length() == entry.bytes -> {
-        out += entry.complete()
-        if (piece.exists()) piece.delete()
+      fluidActive(folder, entry.part) -> out += entry
+      !piece.exists() -> changed = true
+      // Una copia verificata dello stesso file c'è: il pezzo non è più l'unica copia.
+      out.any { it.same(entry.position, entry.uri) && fluidValid(folder, it) } -> {
+        changed = true
+        if (!piece.delete()) out += entry
       }
-      piece.isFile && piece.length() == entry.bytes && piece.absolutePath !in fluidActiveParts -> {
-        // La morte fra la voce e la rinomina: il pezzo è verificato, la rinomina si finisce su un nome libero.
-        // Il nome è libero se non c'è un file né un'altra voce con quel nome.
-        val used = HashSet<String>()
-        folder.list()?.forEach { used += it.lowercase(Locale.ROOT) }
-        out.forEach { used += it.name.lowercase(Locale.ROOT) }
-        val name = fluidUniqueName(entry.name, used)
-        Files.move(piece.toPath(), File(folder, name).toPath(), StandardCopyOption.ATOMIC_MOVE)
-        fluidSyncFolder(folder)
-        out += FluidIndexEntry(entry.position, entry.uri, name, entry.bytes)
+      // Più corto del peso atteso: si è fermato a metà, non è mai stato una copia.
+      entry.bytes >= 0 && piece.length() < entry.bytes -> {
+        changed = true
+        if (!piece.delete()) out += entry
       }
-      else -> Unit
+      // Scritto, ma la verifica non è nell'indice: l'esito non si sa, e il pezzo resta.
+      else -> out += entry
     }
   }
   if (changed) fluidWriteIndex(folder, out, create)
-  // Accanto a un indice messo da parte perché non si leggeva, un pezzo può essere una copia che quell'indice nominava.
-  val keepParts = File(folder, FluidShareInIndexBad).exists()
-  folder.listFiles()?.forEach { file ->
-    val part = file.name.startsWith(FluidShareInPartPrefix) && file.absolutePath !in fluidActiveParts && !keepParts
-    if (part || file.name == FluidShareInIndexTemp) file.delete()
-  }
+  File(folder, FluidShareInIndexTemp).let { if (it.exists()) it.delete() }
 }
 
 /**
@@ -226,60 +407,88 @@ internal fun fluidCompleteCopy(folder: File, position: Int, uri: String): File? 
 }
 
 /**
- * F8.100 (E-74) · Pubblica il pezzo verificato [part] ([bytes] byte) come copia del file al posto [position] con l'Uri
- * [uri], col nome [wanted] o, se c'è già un file con quel nome, «nome (2)»…. Prima la voce «in pubblicazione», poi la
- * rinomina atomica, poi la voce completa. Se nel frattempo un altro tentativo ha già pubblicato una copia completa dello
- * stesso file, tiene quella e toglie il pezzo. Sotto il lucchetto di [folder]; da chiamare senza cancellazione.
+ * F8.100 (E-74) · Pubblica il pezzo verificato [part] ([bytes] byte, impronta [sha256]) come copia del file al posto
+ * [position] con l'Uri [uri], col nome [wanted] o, se c'è già un file con quel nome, «nome (2)»…. Prima la voce
+ * «verificata», poi la rinomina atomica, poi la voce completa. Se nel frattempo un altro tentativo ha già pubblicato una
+ * copia completa dello stesso file, tiene quella e toglie il pezzo. Sotto il lucchetto di [folder]; da chiamare senza
+ * cancellazione.
  *
  * Se la rinomina non riesce l'indice torna com'era e l'errore esce (il pezzo lo toglie chi copia). Se non riesce l'ultima
- * scrittura dell'indice la copia è già al suo posto, e la voce «in pubblicazione» vale già come completa.
+ * scrittura dell'indice la copia è già al suo posto, e la voce «verificata» vale già come completa. F8.108 (E-80): a copia
+ * pubblicata, i pezzi dall'esito incerto dello stesso file (di un tentativo morto prima) si tolgono.
  */
-internal fun fluidPublish(folder: File, part: File, position: Int, uri: String, wanted: String, bytes: Long, create: (File) -> OutputStream): File {
+internal fun fluidPublish(
+  folder: File,
+  part: File,
+  position: Int,
+  uri: String,
+  wanted: String,
+  bytes: Long,
+  sha256: String,
+  create: (File) -> OutputStream,
+): File {
   val read = fluidReadIndex(folder)
   read.entries.firstOrNull { it.same(position, uri) && fluidValid(folder, it) }?.let { kept ->
     part.delete()
     return File(folder, kept.name)
   }
-  if (!read.readable) {
-    // Un indice che non si legge non si cancella: va da parte, e quello nuovo comincia da qui.
-    val bad = File(folder, FluidShareInIndexBad)
-    if (!bad.exists()) File(folder, FluidShareInIndexName).renameTo(bad)
-  }
+  val base = fluidWritableEntries(folder, read)
   // La voce di prima per lo stesso file (il suo file non c'è più: l'app l'ha spostato, o non è più quello) lascia il posto a
-  // quella nuova, e non tiene il nome: lo tiene solo un file che c'è.
-  val others = read.entries.filterNot { it.same(position, uri) }
+  // quella nuova, e non tiene il nome: lo tiene solo un file che c'è. Lascia il posto anche la voce «si scrive» del pezzo.
+  val others = base.filterNot { it.same(position, uri) && (it.copy || it.part == part.name) }
   val used = HashSet<String>()
   folder.list()?.forEach { used += it.lowercase(Locale.ROOT) }
-  others.forEach { used += it.name.lowercase(Locale.ROOT) }
+  others.filter { it.copy }.forEach { used += it.name.lowercase(Locale.ROOT) }
   val name = fluidUniqueName(wanted, used)
-  val entry = FluidIndexEntry(position, uri, name, bytes, part.name)
+  val entry = FluidIndexEntry(position, uri, name, bytes, part.name, FluidIndexState.Verified, sha256)
   fluidWriteIndex(folder, others + entry, create)
   val target = File(folder, name)
   try {
     Files.move(part.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
   } catch (e: IOException) {
-    // La rinomina non c'è stata: l'indice torna com'era, e chi copia toglie il pezzo. Se l'indice non torna, la voce «in
-    // pubblicazione» resta senza pezzo né file, e il prossimo tentativo la toglie.
+    // La rinomina non c'è stata: l'indice torna com'era (con la voce «si scrive»), e chi copia toglie il pezzo e la voce. Se
+    // l'indice non torna, la voce «verificata» col pezzo resta, e il prossimo tentativo la finisce.
     try {
-      fluidWriteIndex(folder, read.entries, create)
+      fluidWriteIndex(folder, base, create)
     } catch (_: IOException) {
     }
     throw e
   }
   fluidSyncFolder(folder)
+  // F8.108 (E-80) · Ora c'è una copia verificata: i pezzi dall'esito incerto dello stesso file non sono più l'unica copia.
+  // Prima si tolgono i pezzi, poi le voci (una voce senza pezzo il prossimo tentativo la toglie).
+  val stale = others.filter {
+    it.state == FluidIndexState.Writing && it.same(position, uri) && !fluidActive(folder, it.part!!) && File(folder, it.part).let { p -> !p.exists() || p.delete() }
+  }
   try {
-    fluidWriteIndex(folder, others + entry.complete(), create)
+    fluidWriteIndex(folder, (others - stale.toSet()) + entry.complete(), create)
   } catch (_: IOException) {
-    // La copia è al suo posto; la voce «in pubblicazione» la ritrova il prossimo tentativo.
+    // La copia è al suo posto; la voce «verificata» la ritrova il prossimo tentativo.
   }
   return target
 }
 
 /**
  * F8.100 (E-74) · Le copie complete di [folder] secondo l'indice: i file che ci sono, col peso scritto. Una voce «in
- * pubblicazione» la cui rinomina è fatta conta (il file è verificato). Non scrive niente.
+ * pubblicazione» la cui rinomina è fatta conta (il file è verificato). Non scrive niente. F8.108: mai un pezzo.
  */
 internal fun fluidIndexedCopies(folder: File): List<File> =
-  fluidReadIndex(folder).entries.sortedBy { it.position }.mapNotNull { entry ->
+  fluidReadIndex(folder).entries.filter { it.copy }.sortedBy { it.position }.mapNotNull { entry ->
     File(folder, entry.name).takeIf { it.isFile && it.length() == entry.bytes }
   }
+
+/**
+ * F8.108 (E-79) · Le copie [names] di [folder] passano all'app: le loro voci si tolgono dall'indice, i file non si toccano.
+ * Da qui l'engine non le riprende più come sue: una ricopia ne fa una sua (con «nome (2)» se il file dell'app è ancora lì),
+ * o dice «non arrivato». Una voce «verificata» il cui pezzo non ha ancora preso il nome non si tocca (l'app non può avere
+ * quel file). Con un indice che non si legge non c'è niente da togliere: l'engine non riprende niente. Sotto il lucchetto
+ * di [folder].
+ */
+internal fun fluidRelease(folder: File, names: Set<String>, create: (File) -> OutputStream) {
+  val read = fluidReadIndex(folder)
+  if (!read.readable) return
+  val drop = read.entries.filter {
+    it.copy && it.name in names && (it.state == FluidIndexState.Complete || File(folder, it.name).isFile)
+  }
+  if (drop.isNotEmpty()) fluidWriteIndex(folder, read.entries - drop.toSet(), create)
+}

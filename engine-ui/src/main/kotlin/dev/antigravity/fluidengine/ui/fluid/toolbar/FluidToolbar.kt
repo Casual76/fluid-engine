@@ -107,6 +107,7 @@ import androidx.compose.ui.semantics.Role
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionPreset
 import dev.antigravity.fluidengine.ui.fluid.action.FluidActionState
 import dev.antigravity.fluidengine.ui.fluid.action.fluidToolbarActionType
+import dev.antigravity.fluidengine.ui.fluid.fluidNotificationAvoidance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
@@ -1524,7 +1525,10 @@ internal fun FluidToolbarBar(
   val retracting = rememberFluidToolbarRetracting(
     if (bar == FluidToolbarBar.Keyboard) null else LocalFluidToolbarMinimize.current ?: LocalFluidToolbarRetraction.current,
   )
-  BoxWithConstraints(modifier.fillMaxWidth().height(metrics.buttonWidthDp.dp).fluidToolbarMinimizeLayer(towardsBottom = bar == FluidToolbarBar.Bottom)) {
+  // F8.106 · La barra in basso (e quella sopra la tastiera) si fa conoscere dall'avviso in basso, che le si posa sopra.
+  val noticeAvoids = if (bar == FluidToolbarBar.Bottom || bar == FluidToolbarBar.Keyboard) Modifier.fluidNotificationAvoidance() else Modifier
+  BoxWithConstraints(modifier.fillMaxWidth().height(metrics.buttonWidthDp.dp).then(noticeAvoids)
+    .fluidToolbarMinimizeLayer(towardsBottom = bar == FluidToolbarBar.Bottom)) {
     val width = if (constraints.hasBoundedWidth) maxWidth.value else FluidToolbarUnboundedWidthDp
     val search = LocalToolbarSearch.current.takeUnless { bar == FluidToolbarBar.Keyboard }
     if (search != null && search.owns(bar) && search.hasDeclaration) {

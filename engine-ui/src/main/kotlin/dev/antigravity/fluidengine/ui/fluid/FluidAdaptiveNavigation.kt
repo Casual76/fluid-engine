@@ -897,7 +897,8 @@ fun FluidAdaptiveNavigation(
           val dx = if (items.isNotEmpty() && fullScreen.widened()) 0 else start().roundToPx().coerceIn(0, constraints.maxWidth)
           val page = measurable.measure(constraints.offset(horizontal = -dx))
           layout(constraints.maxWidth, page.height) { page.placeRelative(dx, 0) }
-        }) {
+        // F8.106 · La colonna del contenuto, accanto alla barra laterale o al rail: l'avviso in basso ci sta dentro.
+        }.fluidNotificationColumn()) {
           val top = if (stage != null) (stage.poses.top.bottom + edge).dp + statusTop else 0.dp
           content(PaddingValues(
             top = if (pageField) maxOf(top, statusTop + pageBand) else top,

@@ -65,6 +65,7 @@ proprio margine.
 | **una vibrazione per momento** | un `Tap` al tocco di una scheda o del tondo; un `Tick` per scheda attraversata trascinando la bolla, niente al rilascio; `Open` quando un campo richiudibile si apre |
 | **movimento ridotto** | tutte le barre leggono `LocalFluidMotionPolicy`: la piega, la bolla, la conversione in barra laterale e il campo vanno alla posa d'arrivo in un fotogramma; la capsula entra ed esce in sola dissolvenza (160/120 ms) |
 | **sopra la tastiera** | `Modifier.fluidCapsuleInsets(placement, avoidKeyboard)` per un vetro posato a mano; la ricerca dichiarata segue da sé l'inset animato dell'IME |
+| **l'avviso in basso** (F8.106) | la tab bar (col mini player o la banda), la barra in basso, la barra sopra la tastiera, la ricerca in basso e la capsula dicono da sé all'host degli avvisi dove stanno: un avviso con «Annulla» si posa 8 dp sopra di loro. Un pezzo in basso dell'app (un tasto flottante) lo dice con `Modifier.fluidNotificationAvoidance()` → [notifiche.md](notifiche.md) |
 
 ## Le misure della barra superiore
 
@@ -715,7 +716,9 @@ e non salta. Il cambio dura `FluidMotion.PlaneResizeMillis` (535 ms, il gruppo c
 analogia: Apple non ha una clip della selezione) sulla curva `FluidMotion.EaseInOut`; il contenuto usa le curve di
 sfocatura e scala di F3.4. Il viaggio inverso percorre le stesse funzioni a ritroso. Durante un gesto indietro non
 confermato niente cambia (D1): in un host la sostituzione resta quella della pagina in cima finché il gesto non è
-confermato. Col movimento ridotto si salta alla destinazione.
+confermato. Col movimento ridotto si salta alla destinazione. Una pagina che chiede il posto senza tasti in basso (il
+visore di una foto, F8.105) non ha capsula: la tab bar si ritira e torna (sotto, «Il visore sul telefono copre sempre la
+pillola»).
 
 **Rail e barra laterale non si trasformano.** Con `FluidAdaptiveNavigation` sopra i 600 dp nessuno prende la
 sostituzione: la barra delle azioni sta nel pannello della lista, larga quanto il pannello (la scelta di Alessio, come in
@@ -887,10 +890,15 @@ FluidAdaptiveNavigation(
 - **Il vetro.** Un vetro solo, `Floating` con la pellicola `GlassDefaults.floatingTint()`, come il rail e la barra
   laterale; grande (scurisce in continuo, `rememberGlassInk(large = true)`). **Niente vetro sopra vetro**: «Scrivi» è una
   capsula tinta (`primaryContainer`), la scelta un velo dell'inchiostro (zone) o dell'accento (sezioni). Il nome della
-  sezione scelta è l'accento **letto sulla riga** (R7-C3): portato verso il nero sul chiaro e verso il bianco sullo scuro
-  quanto serve per 4,5:1 sul velo al 14% sopra la pellicola della barra e il grigio dei riquadri di una pagina, come
-  l'etichetta della pillola. Fino alla R7 era l'accento tal quale: il Verde e l'Arancio di serie in chiaro stavano a
-  1,8:1 sulla riga (W2 l'ha misurato a 2,64:1 col verde di allora). Iris in chiaro non cambia. La sorgente del
+  sezione scelta è **l'inchiostro delle altre righe** (F8.104, M-108 di Pampa Mail), in SemiBold, letto sulla riga
+  peggiore che il vetro permette (`sidebarRowSelectedInk`): il velo dell'accento al 14% sopra il grigio su cui
+  l'inchiostro del tema fa esattamente i 4,5:1 promessi dal soffitto e dal pavimento del vetro (`#6F6F6F` sullo scuro,
+  `#7C7C7C` sul chiaro). Sullo scuro va quindi un poco oltre l'inchiostro del tema, fino al bianco pieno col Verde e
+  l'Arancio. L'accento resta sulla piastrella dell'icona e sul velo. Dalla R7-C3 alla F8.104 era l'accento portato a
+  4,5:1 sul grigio di una pagina scura (Iris in scuro `#A7A9EB`): sopra una pagina bianca faceva 2,4:1; prima della R7
+  l'accento tal quale (il Verde e l'Arancio in chiaro a 1,8:1). La luce del contenuto che la barra raccoglie (il 12% del
+  colore medio dello sfondo) sul lato scuro non supera la luma del soffitto (`sidebarContentLightColor`): sopra il
+  bianco portava il corpo da `#66666A` a `#78787C`, e il testo chiaro del tema a 3,9:1. La sorgente del
   fondale è quella che la navigazione ha già: nessuna sorgente in più. Aperta a mano rifrange la pagina cruda, non il
   velo, come il pannello ☰.
 - **Testo grande.** Dal 130% i nomi vanno **a capo a parola intera**, fino a tre righe (le intestazioni senza limite),
@@ -1003,8 +1011,34 @@ Da 600 dp in su **un visore dei file davanti copre tutta la navigazione** (la ri
 la tab bar in alto, la barra laterale (con l'azione primaria di F8.51 e il campo della ricerca in cima alla pagina) restano
 dove sono, ferme e della loro misura, e `FluidFileViewer` (anche quello che apre `FluidFileBrowser`) ci passa sopra. È
 Quick Look su iPad: il file aperto da File cresce dalla miniatura fino a riempire lo schermo e copre la barra laterale,
-che non scivola via; chiudendolo il file torna nella miniatura e la barra si scopre, ferma dov'era. **Sotto i 600 dp non
-cambia niente**: la capsula del visore prende il posto della pillola, come prima.
+che non scivola via; chiudendolo il file torna nella miniatura e la barra si scopre, ferma dov'era. **Sotto i 600 dp** il
+visore non si allarga oltre la pagina: copre la pillola, sempre (F8.105, sotto). Con i tasti in basso la capsula del
+visore prende il posto della pillola, come prima; senza (la foto, il file sconosciuto) la pillola si ritira.
+
+### Il visore sul telefono copre sempre la pillola (F8.105)
+
+Sotto i 600 dp un `FluidFileViewer` davanti **toglie la pillola**, qualunque file mostri (la richiesta E-78 di Pampa
+Archive): come in Foto di iOS, aprire una foto toglie la barra delle schede. Fino alla F8.105 la toglieva solo un visore
+con dei tasti in basso (PDF, testo, griglia, media, archivi…), perché il suo posto lo chiedeva solo la capsula (F6B.2): la
+foto e il file sconosciuto non hanno tasti in basso, e la pillola restava sopra la parte bassa dell'immagine, visibile,
+toccabile e letta da TalkBack. Ora la regola è una sola, per tutti i visori:
+
+- **Con i tasti in basso** la pillola diventa la capsula del visore (F6B.2), come prima.
+- **Senza tasti in basso** al posto della pillola non c'è niente: si ritira come le barre del visore al tocco (in 200 ms,
+  scivolando in giù sfocata) e torna allo stesso modo in 350 ms quando il visore se ne va. Ritirata non si posa: TalkBack
+  non la trova e il dito arriva al file. Già mentre va via non si legge e non si tocca.
+- **Sfogliando** da un file coi tasti a uno senza (un PDF e una foto nello stesso visore) la capsula si ritira com'è, senza
+  tornare pillola; al contrario la capsula esce dal ritiro già fatta.
+- Il tocco che nasconde e rimostra i comandi del visore non riporta la pillola. Durante un gesto indietro non confermato
+  la pillola resta via (D1); confermato, o chiuso il visore col tasto, col dito in giù o col pizzico, torna al suo posto,
+  con la stessa scheda. Col movimento ridotto salta.
+- Vale per ogni tab bar che prende la capsula del visore (F6B.2): la pillola di `FluidAdaptiveNavigation` e una
+  `FluidFloatingTabBar` composta dentro `ProvideFluidChrome`. Le forme larghe restano come con F8.57. Lo spazio che la
+  pillola riserva alla pagina (`insets.bottom`) non cambia, così sotto niente salta.
+
+Come è fatto: il visore chiede sempre il posto della tab bar (`FluidBottomReplacement.replacesTabBar`); la tab bar, se la
+dichiarazione eletta non ha tasti in basso, invece della capsula mette un velo che la ritira (`fluidToolbarMinimizeLayer`,
+lo stesso delle barre del visore). Prova: `F8p105PhoneViewerPillTest` (sample).
 
 Fase per fase, in una rotta di `FluidNavHost` (`fluidFileViewerRoute`):
 
@@ -1253,6 +1287,12 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   larghezza che cambia (1280 → 800 → 400 → 1280) tiene il visore a tutto schermo; `fullScreenFileViewers = false` lascia
   la barra; una pagina con `FluidAdaptiveNavigationFullScreen { }` copre anche con i visori spenti. Con `F8P57_TAVOLE`
   salva la tavola dei fotogrammi dell'entrata e dell'uscita.
+- `F8p105PhoneViewerPillTest` (sample, F8.105, E-78 di Pampa Archive, 411 dp): una foto e un file sconosciuto aperti nel
+  visore dentro la navigazione adattiva tolgono la pillola: TalkBack non trova le schede, dove stava «Recenti» il dito
+  arriva alla foto e il pixel è della foto; fotogramma per fotogramma, una volta andata la pillola non ricompare
+  all'apertura e una volta tornata non sparisce alla chiusura, e torna al suo posto; il tocco sulle barre del visore, il
+  gesto indietro non confermato e annullato non la riportano; la chiusura col dito sì. Le guardie: il visore del testo
+  tiene la capsula con «Trova» (F6B.2); `F8p105WideViewerTest` a 1280 e 800 dp copre la navigazione come con F8.57.
 - F8.81 (M-97, D-84 di Pampa Mail): `F8p81SidebarRulesTest` (engine-ui): le soglie (pillola sotto i 600 dp, la barra da
   600 a ogni larghezza anche con `keepRailOnWideScreens`, aperta accanto alla pagina da 840), le misure del vetro e della
   colonna, i nomi che arrivano dal 40% della corsa, `railInset`, la molla. `F8p81NavigationSidebarTest` (sample, 1280 ×
@@ -1348,11 +1388,18 @@ Le tracce `tools/glassbench/traces/f4b-5/` portano la geometria dell'engine acca
   frattempo; due tocchi sulla stessa scheda la consegnano una volta. `R7c3PillLabelInkTest` (sample, sui pixel): la
   scritta della scheda scelta fa 4,5:1 sulla bolla coi quattro accenti di serie, in chiaro, in scuro e premuta, e
   l'icona resta l'accento. `R7c3SidebarSelectedInkTest` (sample, sui pixel): il nome della sezione scelta fa 4,5:1 coi
-  quattro accenti in chiaro e in scuro e resta della tinta dell'accento. `R7c3SideSystemBarTest` (sample): 48 dp di tasti
+  quattro accenti in chiaro e in scuro, e dalla F8.104 è l'inchiostro delle righe (grigio), non l'accento.
+  `R7c3SideSystemBarTest` (sample): 48 dp di tasti
   di sistema sul fianco d'inizio spostano di 48 dp il rail, la barra laterale con le sezioni, la pagina e il pannello
   accanto al rail, anche da destra a sinistra; i tasti sul fianco opposto non spostano niente, e quelli già tolti
   dall'app non si contano due volte. `R7c3InkAndDocsTest` (engine-ui): l'inchiostro della scritta a 4,5:1 sulla bolla, e
   le schede del ripiego dell'accento e di `railInset` che dicono quello che fa il codice.
+- F8.104 (M-108 di Pampa Mail). `F8p104SelectedRowInkTest` (sample, sui pixel): il nome della voce scelta del pannello
+  delle cartelle del telefono (`FluidDrawer` con `FluidSidebarRow`) e della barra laterale del tablet fa 4,5:1 coi
+  quattro accenti di serie, in chiaro e in scuro, sulla riga misurata (il vetro di riserva) e sulla riga peggiore del
+  vetro vero, calcolata (il corpo al soffitto sopra il bianco sullo scuro, al pavimento sopra il nero sul chiaro, col velo
+  dell'accento). `F8p104SidebarLightTest` (engine-ui): sul lato scuro la luce del contenuto della barra non porta il
+  corpo sopra il soffitto, e sul chiaro o sopra uno sfondo scuro non cambia.
 - Da guardare in mano (S4): la ricerca con la tastiera vera, la bolla trascinata, la piega durante uno scorrimento, la
   conversione in barra laterale con le inversioni.
 

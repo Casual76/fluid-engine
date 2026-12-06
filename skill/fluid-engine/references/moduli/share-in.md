@@ -33,7 +33,8 @@ Catalogo delle firme: [`../api/share-in.md`](../api/share-in.md) (generato). Il 
 | sapere quando la sessione finisce davvero, a copia ferma (F8.97, E-70) | `rememberFluidShareInState(…, onSessionClosed = { cartella, salvato -> … })`; `state.folder` c'è da subito |
 | il nome finale di un file (F8.97, E-71) | `contenuto.nameOf(file)` (o `contenuto.names`): la copia resta col suo nome |
 | «Riprova» per i file che non si leggevano (F8.88, E-56) | `FluidShareInSheet(…, showRetry = true)`, o `state.retry(context)` dall'app, o `FluidShareIn.retry(context, copie, policy, cartella)` |
-| non perdere mai una copia completa, anche dopo una morte del processo (F8.100, E-74) | niente: è di serie. Le copie complete di una cartella d'arrivo: `FluidShareInFiles.completeCopies(cartella)` |
+| non perdere mai una copia completa, anche dopo una morte del processo (F8.100, E-74; F8.108, E-80: anche quella verificata e non ancora pubblicata) | niente: è di serie. Le copie complete di una cartella d'arrivo: `FluidShareInFiles.completeCopies(cartella)` |
+| dire all'engine che delle copie passano all'app, prima di spostarle (F8.108, E-79) | `FluidShareInFiles.release(cartella, copie)` (sospesa): l'engine non le riprende più come sue |
 
 ## Le forme di Android
 
@@ -145,7 +146,9 @@ una classe che l'app non conosce in un **altro** extra puo' far lanciare la lett
   file di peso ignoto sotto gli 8 MiB (che il controllo a blocchi non raggiunge mai) e lo spazio sceso dopo l'ultimo
   controllo (un'altra app che scrive intanto) danno `NoSpace`, e la copia non si tiene;
 - F8.100 (E-74) · ogni copia nasce in un **pezzo nascosto** della cartella e prende il suo nome solo dopo la verifica
-  (qui sotto, «La ripresa dopo una morte del processo»): un file a metà non ha mai il nome di una copia;
+  (qui sotto, «La ripresa dopo una morte del processo»): un file a metà non ha mai il nome di una copia. F8.108 (E-80): il
+  pezzo è nell'indice prima del primo byte, e la verifica (il peso e l'impronta SHA-256, calcolata mentre si copia) prima
+  della rinomina;
 - l'avanzamento arriva al più ogni 256 KB e alla fine di ogni file.
 
 Il permesso di lettura vale finché l'attività che ha ricevuto vive: per questo la copia parte appena lo stato si compone
@@ -183,38 +186,87 @@ che l'app magari aspettava, andava persa.
   flusso finito senza errori (`checkError`), il peso dichiarato raggiunto, i byte scritti tutti sul disco (`fsync`), lo
   spazio ancora sopra il margine (E-75). Un tentativo che non va a buon fine (troncato, rifiutato, annullato, spazio
   finito) toglie **solo il suo pezzo**.
-- **La pubblicazione**, in tre passi durevoli: (1) l'indice scrive la voce «in pubblicazione» col nome del pezzo; (2) il
-  pezzo prende il nome finale con una rinomina atomica; (3) l'indice scrive la voce completa. **L'indice**
-  (`.fluid-share-in-index`, un file di testo nella cartella dell'arrivo) si riscrive ogni volta per intero in un
-  temporaneo, con `fsync`, e prende il posto di quello di prima con una rinomina atomica: dopo una morte c'è quello di prima
-  o quello nuovo, mai uno a metà.
-- **Dopo una morte in qualunque punto**, il tentativo che riparte nella cartella sistema prima di tutto: una voce «in
-  pubblicazione» col pezzo verificato prende il suo nome (la morte fra 1 e 2), una con la rinomina già fatta si registra
-  (fra 2 e 3), i pezzi a metà e il temporaneo dell'indice si tolgono. Poi le copie complete si riprendono.
+- **La copia, in quattro passi durevoli** (F8.108, E-80): (0) prima di scrivere il pezzo l'indice registra la sua
+  **identità**, la voce «si scrive» (il posto nella lista, l'Uri, il nome del pezzo, il peso atteso se l'altra app lo dice);
+  poi il pezzo si scrive e si verifica; (1) l'indice scrive la voce **«verificata»** col peso e l'**impronta** (SHA-256)
+  del pezzo; (2) il pezzo prende il nome finale con una rinomina atomica; (3) l'indice scrive la voce completa. Un tentativo
+  che non va a buon fine toglie il suo pezzo e **poi** la sua voce. **L'indice** (`.fluid-share-in-index`, un file di testo
+  nella cartella dell'arrivo, formato 2 dalla F8.108; quello della R28 si legge ancora) si riscrive ogni volta per intero
+  in un temporaneo, con `fsync`, e prende il posto di quello di prima con una rinomina atomica: dopo una morte c'è quello di
+  prima o quello nuovo, mai uno a metà. Quando non ha più voci si toglie: una cartella dove non è arrivato niente (un
+  tentativo andato male, con il processo vivo) resta vuota come prima della F8.108.
+- **Dopo una morte in qualunque punto**, il tentativo che riparte nella cartella sistema prima di tutto (qui sotto, «Il
+  pezzo dopo una morte»), e il temporaneo dell'indice si toglie. Poi le copie complete si riprendono.
 - **Una copia nuova non prende mai il nome di un file che c'è già** nella cartella: un file che l'engine non riconosce
-  come suo (scritto dall'app, o da una versione dell'engine di prima di F8.100, senza indice) resta com'è, e la copia
-  nuova prende «nome (2)». Un indice che non si legge non si cancella: va da parte (`.fluid-share-in-index.bad`), nessun
-  pezzo si toglie, e le copie nuove prendono nomi liberi.
+  come suo (scritto dall'app, rilasciato all'app con `release`, o da una versione dell'engine di prima di F8.100, senza
+  indice) resta com'è, e la copia nuova prende «nome (2)». Un indice che non si legge non si cancella: va da parte
+  (`.fluid-share-in-index.bad`), nessun pezzo si toglie, e le copie nuove prendono nomi liberi.
 - **Due tentativi dello stesso file.** In fila, il secondo riprende la copia del primo. Insieme (due stati sulla stessa
   cartella), il primo che pubblica vince: l'altro, se finisce bene, tiene quella copia e toglie il suo pezzo; se finisce
   male, toglie il suo pezzo e basta. Un lucchetto per cartella, nel processo, mette in fila l'indice e le pubblicazioni.
-- **`onSessionClosed`** (E-70) arriva a copia ferma: nella cartella non resta nessun pezzo a metà, le copie complete ci
-  sono, e c'è l'indice.
+- **`onSessionClosed`** (E-70) arriva a copia ferma: nella cartella non resta nessun pezzo della copia in corso, le copie
+  complete ci sono, e c'è l'indice. F8.108 (E-80): può restarci, nascosto, un pezzo dall'esito incerto lasciato da una
+  morte di prima (qui sotto).
+
+**Il pezzo dopo una morte (F8.108, E-80).** Il difetto: un pezzo scritto per intero e controllato, con la morte **dopo i
+controlli e prima della voce «in pubblicazione»**, al riavvio non aveva una voce, e si cancellava come un pezzo a metà; se
+intanto l'altra app aveva tolto il permesso, il file non tornava più. Ora ogni pezzo ha la sua voce prima del primo byte,
+e al riavvio è di uno di tre tipi:
+
+| il pezzo | come si riconosce | cosa fa l'engine |
+|---|---|---|
+| **verificato** | la voce «verificata», e il pezzo ha ancora il peso e l'impronta scritti lì (si rilegge il pezzo) | prende il nome (o, se la rinomina era fatta, la voce diventa completa) e **si riprende senza riaprire l'altra app** |
+| **a metà** | più corto del peso atteso (voce «si scrive») o di quello verificato | si toglie, con la sua voce: non è mai stato una copia |
+| **dall'esito incerto** | scritto, ma la verifica non è nell'indice (la morte fra la fine della scrittura e la voce «verificata», o un peso atteso che non si sapeva); un pezzo verificato che non combacia più; un pezzo che l'indice non nomina (di una versione di prima, che lo registrava solo dopo la verifica) | **resta**, nascosto: può essere l'unica copia del file. Non diventa mai una copia (il foglio dice «non arrivato» se l'altra app non lo dà più). Quando arriva una copia verificata dello stesso file, il pezzo incerto che l'indice nomina se ne va; quello che l'indice non nomina se ne va con la cartella |
+
+Una voce «si scrive» senza il suo pezzo (la morte prima che nascesse) si toglie. La finestra dell'esito incerto è
+piccola: dalla chiusura del pezzo alla voce «verificata» ci sono i controlli e una scrittura dell'indice (qualche
+millisecondo).
 
 **Le copie complete, per l'app.** `FluidShareInFiles.completeCopies(cartella)` dà le copie complete di una cartella
 d'arrivo nell'ordine della lista arrivata, secondo l'indice: quelle che ci sono ancora, col peso di quando sono state
 verificate. Non scrive niente; fuori dal thread principale. Nella cartella **i file che cominciano col punto sono
-dell'engine** (l'indice, i pezzi in corso): un file visibile scritto dall'engine è sempre una copia completa.
+dell'engine** (l'indice, i pezzi in corso o dall'esito incerto): un file visibile scritto dall'engine è sempre una copia
+completa. Un pezzo incerto non è mai fra le copie complete.
+
+### La copia passata all'app (F8.108, E-79)
+
+Un'app che sposta le copie dell'arrivo nella sua cartella, una alla volta, poteva lasciare una copia con **due padroni**:
+se il processo moriva a metà degli spostamenti e il foglio ricreato riceveva di nuovo l'intent, l'engine riprendeva come
+sue le copie ancora nella cartella, che l'app stava già salvando. Ora l'app lo dice prima:
+
+```kotlin
+FluidShareInFiles.release(cartella, copie)   // sospesa, su Dispatchers.IO; anche release(cartella, file)
+```
+
+- **Cosa fa.** Toglie le voci di quelle copie dall'indice, in una scrittura atomica sola, e **non tocca i file**. Da lì
+  l'engine non le riprende più, non le riscrive e non le toglie: per lui sono file dell'app. Un foglio ricreato che riceve
+  di nuovo l'arrivo ne fa una copia sua (con «nome (2)» se il file dell'app è ancora nella cartella, col nome di sempre se
+  l'app l'ha già spostato) oppure dice «non arrivato» se l'altra app non lo dà più. `completeCopies` non le elenca più.
+- **Quando.** **Prima di spostare, e tutte insieme**: rilasciare una copia e spostarla, e poi la seguente, lascerebbe le
+  altre all'engine durante lo spostamento della prima. Dopo lo spostamento il rilascio non serve più: una copia spostata
+  per l'engine non c'è già.
+- **Se l'app muore fra il rilascio e lo spostamento**, il file resta nella cartella com'è e non è più dell'engine:
+  l'app lo ritrova (dalla sua scheda) e finisce lo spostamento. Rilasciare di nuovo non fa niente, come rilasciare un
+  file che l'engine non conosce o di un'altra cartella.
+- **Se l'app muore prima del rilascio**, è come prima della F8.108: le copie sono ancora dell'engine, che le riprende se
+  il foglio riceve di nuovo l'intent.
+- **L'esito.** Vero quando l'engine non tiene più nessuna di quelle copie come sua; falso se l'indice non si è potuto
+  scrivere (un errore del disco): l'app può riprovare, o andare avanti come prima della F8.108. Una voce «verificata» il
+  cui pezzo non ha ancora preso il nome non si tocca (l'app non può avere quel file).
+- **Nella cache** (senza `copiesIn`) una sessione chiusa senza salvare si toglie con tutto quello che c'è (E-59): l'app
+  che rilascia una copia la sposta.
 
 **Cosa resta all'app.**
 - **Il nome finale e lo spostamento** (E-71). Quando l'app sposta o rinomina una copia, per l'engine quella copia non c'è
   più (e la sua copia spostata non la tocca mai). Se dopo una morte l'intent torna all'engine, quel file si copia di nuovo
   nella cartella dell'arrivo, col suo nome, se l'altra app lo dà ancora. Se l'app non vuole un secondo arrivo di un file
-  che ha già preso, non ridà l'intent: lo sa la sua scheda.
+  che ha già preso, non ridà l'intent: lo sa la sua scheda. F8.108 (E-79): le copie che sta per spostare le rilascia
+  prima, tutte insieme (`FluidShareInFiles.release`).
 - **La scelta della persona.** Dopo una morte durante «Salvo…», lo stato rifatto è di nuovo «pronto», con le copie riprese:
   che «Salva» era stato toccato lo sa solo il diario dell'app.
-- **La pulizia della cartella dell'app** (`copiesIn`), come prima: l'indice e i pezzi stanno dentro la cartella
-  dell'arrivo e se ne vanno con lei.
+- **La pulizia della cartella dell'app** (`copiesIn`), come prima: l'indice e i pezzi (anche quelli dall'esito incerto)
+  stanno dentro la cartella dell'arrivo e se ne vanno con lei.
 - **Le sessioni di prima** (senza indice): i file non si riprendono e non si riscrivono; quelli che mancano arrivano con
   «nome (2)» accanto.
 
@@ -356,7 +408,7 @@ e, per le scorciatoie, `res/xml/shortcuts.xml` con `<share-target android:target
 tipi, la `category` passata a `FluidShareInShortcuts.publish`) e il meta-data `android.app.shortcuts` sull'attività di
 lancio. L'ordine dei suggerimenti lo decide Android, non l'app.
 
-## Per Pampa Archive (F8.88, F8.97, F8.100)
+## Per Pampa Archive (F8.88, F8.97, F8.100, F8.108)
 
 ```kotlin
 class SalvaNellArchivio : ComponentActivity() {
@@ -389,6 +441,7 @@ class SalvaNellArchivio : ComponentActivity() {
           state = state,
           destinations = ultimeEPreferite,                 // l'ultima usata in cima, i preferiti, i server di casa
           // E-71 · Il nome finale è contenuto.nameOf(file): la copia resta col suo nome finché l'archivio non ha la scheda.
+          // E-79 · Dentro `salva`: la scheda, poi FluidShareInFiles.release(state.folder!!, contenuto.files), poi gli spostamenti.
           onSave = { dove, contenuto -> archivio.salva(applicationContext, dove, contenuto) },   // D-59: chiede se il nome c'è già
           onClose = { finish() },
           title = "Pampa Archive",
@@ -427,6 +480,31 @@ che l'arrivo aspettava. Questa causa non c'è più.
   perché una morte prima della scheda le lascia intere e l'attività rifatta le riprende. Per la scelta della persona (aveva
   toccato «Salva») resta del diario.
 - Per sapere, senza leggere le impronte, quali copie dell'engine sono complete: `FluidShareInFiles.completeCopies(cartella)`.
+
+**La ricetta di E-79** (F8.108), dentro il salvataggio di Archive:
+1. **la scheda**, che nomina le copie da spostare (lo stato «sposto»);
+2. **`FluidShareInFiles.release(cartella, copie)`**, tutte le copie del salvataggio insieme, prima di spostarne una;
+3. **gli spostamenti**, uno alla volta, e la scheda finita.
+
+Dopo una morte:
+- fra 1 e 2: la scheda c'è, le copie sono ancora dell'engine. Con la scheda leggibile Archive rilascia (di nuovo non fa
+  niente) e finisce gli spostamenti; con la scheda illeggibile, se ridà l'intent, il foglio riprende le copie come prima
+  della F8.108 (la sola finestra rimasta: una scrittura della scheda e una dell'indice);
+- fra 2 e 3 (o a metà degli spostamenti): le copie ancora nella cartella sono di Archive, che finisce gli spostamenti. Se
+  ridà l'intent, il foglio non le riprende: copia i file per conto suo («nome (2)» accanto a quelli di Archive) o dice «non
+  arrivato».
+
+L'ordine contrario (prima il rilascio, poi la scheda) lascerebbe, a una morte nel mezzo, delle copie che nessuno tiene:
+non più dell'engine, non ancora nominate da una scheda.
+
+**Cosa cambia per Archive con E-79 ed E-80** (la scelta e la revisione restano di Archive):
+- **E-80** non chiede niente: il pezzo verificato si riprende da solo, quello incerto resta nascosto nella cartella
+  dell'arrivo e se ne va con la pulizia dei 30 giorni. `dropNow`, che non tocca i nomi col punto, va già bene.
+- **E-79** toglie il caso «scritto e accettato» dell'adozione della R28: una copia non ancora spostata che il foglio
+  vivo **riprendeva** (la stessa copia per l'arrivo interrotto e per il foglio) non c'è più, se la copia è rilasciata
+  prima. Una copia nuova del foglio vivo ha un nome suo («nome (2)») finché il file di Archive è nella cartella; dopo lo
+  spostamento può riavere il nome di prima, quindi la regola dello scarto che non nomina la copia dei file già spostati
+  (`ShareInbox.heldIn`) serve ancora. L'identità del foglio e l'intent trattenuto restano per ricordare «Salva».
 
 ## Verifica
 
@@ -473,4 +551,15 @@ pubblicazione» col pezzo o con la rinomina fatta, un pezzo non intero, un file 
 non si legge, la chiusura definitiva durante una ricopia, la copia spostata dall'app, lo stato ripristinato con
 `StateRestorationTester` in un processo nuovo; zero da `getAllocatableBytes`, il margine a fine copia per un file piccolo
 di peso ignoto e dopo l'ultimo controllo) e `F8p100ShareInTest` (`completeCopies`, due tentativi che finiscono tutti e due
-con una copia sola, il formato dell'indice).
+con una copia sola, il formato dell'indice). F8.108 rende la prova delle morti capace di vedere i pezzi nascosti: un
+contenuto intero alla morte non deve sparire, nemmeno da un pezzo.
+F8.108 (Pampa Archive E-79, E-80), in `engine-share-in/src/test`: `F8p108ShareInDefectsTest` (cade sulla base
+`base-r29i`: la morte in ogni punto dalla fine della scrittura del primo file in poi, col permesso scaduto, guardando
+anche i pezzi nascosti: nessun contenuto intero si perde, dalla voce verificata la copia si riprende senza riaprire
+l'altra app, prima il pezzo incerto resta anche dopo un secondo tentativo, e al permesso tornato tutto arriva senza pezzi;
+un pezzo intero che l'indice non nomina non si cancella; le copie rilasciate all'app, per riflessione, non si riprendono)
+e `F8p108ShareInTest` (la voce «si scrive» prima del primo byte; il pezzo verificato ripreso senza l'altra app; quello
+con l'impronta che non combacia tenuto e mai pubblicato; il pezzo a metà tolto e quello incerto tenuto; il formato 2 e la
+lettura dell'indice della R28; un tentativo andato male, col pezzo che non si chiude o la voce che non si scrive, che
+lascia la cartella vuota come prima; `release` che non tocca i file, ripetuto, estraneo, con l'indice che non si legge, la copia
+rilasciata e spostata che torna col suo nome, la voce verificata non ancora rinominata lasciata stare).

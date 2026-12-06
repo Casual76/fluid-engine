@@ -114,9 +114,48 @@ object FluidShareInFiles {
    *
    * Nella cartella ci sono anche i file dell'engine, che cominciano col punto: l'indice (`.fluid-share-in-index`) e i pezzi
    * di una copia in corso (`.fluid-share-in-part-…`). Non sono copie; un file visibile scritto dall'engine è sempre una
-   * copia completa.
+   * copia completa. F8.108 (E-80): dopo una morte del processo può restare un pezzo dall'esito incerto (scritto per
+   * intero, ma la verifica non era ancora nell'indice): l'engine lo tiene, perché può essere l'unica copia del file, e non lo
+   * dà mai come copia; se ne va quando arriva una copia verificata dello stesso file, o con la cartella.
+   *
+   * F8.108 (E-79) · Una copia data all'app con [release] non è più fra queste.
    */
   fun completeCopies(folder: File): List<File> = fluidIndexedCopies(folder)
+
+  /**
+   * F8.108 (E-79) · Le copie [files] della cartella d'arrivo [folder] **passano all'app**: l'engine le toglie dal suo indice
+   * e non tocca i file. Da qui non le riprende più come sue: un foglio ricreato dopo una morte del processo, che riceve di
+   * nuovo lo stesso arrivo, ne fa una copia sua (con «nome (2)» se il file dell'app è ancora nella cartella) oppure dice «non
+   * arrivato» se l'altra app non lo dà più. Così una copia non ha mai due padroni.
+   *
+   * **Prima di spostare**, e tutte insieme: un'app che sposta le copie una alla volta le rilascia tutte prima di spostarne
+   * una (una sola scrittura atomica dell'indice). Se l'app muore dopo il rilascio e prima dello spostamento, il file resta
+   * nella cartella com'è, e l'engine non lo tocca più (non lo riprende, non lo riscrive, non lo toglie): l'app lo ritrova e
+   * finisce lo spostamento. Rilasciare due volte, o un file che l'engine non conosce (o di un'altra cartella), non fa niente.
+   *
+   * Dà vero quando l'engine non tiene più nessuno di [files] come suo (anche se non li conosceva); falso se l'indice non si
+   * è potuto scrivere (un errore del disco): allora l'engine potrebbe ancora riprenderli, e l'app può riprovare. Su
+   * `Dispatchers.IO`, senza cancellazione (il rilascio si fa tutto o niente). Non tocca le copie della cache che l'engine
+   * toglie quando l'arrivo si chiude senza salvare: l'app che le tiene le sposta.
+   */
+  suspend fun release(folder: File, files: Collection<File>): Boolean = withContext(Dispatchers.IO + NonCancellable) {
+    val home = folder.absoluteFile.normalize()
+    val names = files.filter { it.absoluteFile.normalize().parentFile == home }.map { it.name }.toSet()
+    if (names.isEmpty()) return@withContext true
+    fluidSessionLock(folder).withLock {
+      try {
+        fluidRelease(folder, names) { java.io.FileOutputStream(it) }
+        true
+      } catch (_: IOException) {
+        false
+      } catch (_: SecurityException) {
+        false
+      }
+    }
+  }
+
+  /** F8.108 (E-79) · [release] di una copia sola. */
+  suspend fun release(folder: File, file: File): Boolean = release(folder, listOf(file))
 }
 
 /** F8.88 (E-56) · Com'è andato «Riprova» per un file scartato con «non si legge». */
@@ -182,6 +221,10 @@ class FluidShareInRetry(val copies: List<FluidCopiedFile>, val retried: List<Flu
  *   pezzo. Un file già completo in [into] (lo stesso Uri, allo stesso posto della lista: un tentativo di prima, anche
  *   prima di una morte del processo) si riprende com'è, senza riaprire l'altra app. Una copia nuova non prende mai il nome
  *   di un file che c'è già. [FluidShareInFiles.completeCopies] dice quali sono complete.
+ * - F8.108 (E-80) · **Nemmeno una copia verificata e non ancora pubblicata.** Il pezzo è nell'indice prima di scriverlo, e
+ *   la verifica (il peso e l'impronta SHA-256) prima della rinomina: dopo una morte del processo il pezzo verificato prende
+ *   il nome e si riprende senza riaprire l'altra app; uno a metà si toglie; uno dall'esito incerto (scritto, ma la verifica
+ *   non era ancora nell'indice) resta nascosto finché non arriva una copia verificata dello stesso file.
  * - [onProgress] arriva dal thread della copia, al piu' ogni 256 KB e alla fine di ogni file.
  */
 suspend fun FluidShareIn.copy(
@@ -338,6 +381,27 @@ private suspend fun fluidOpenSessionSafely(io: FluidCopyIo, into: File) {
 }
 
 /**
+ * F8.108 (E-80) · Il tentativo sul pezzo [part] è finito: sotto il lucchetto di [into], senza cancellazione, si toglie il
+ * pezzo (se non ha preso il nome) e poi la sua voce «si scrive»; poi il pezzo non è più in uso. Un errore del disco qui non
+ * esce: una voce rimasta la guarda il prossimo tentativo.
+ */
+private suspend fun fluidDropPartSafely(io: FluidCopyIo, into: File, part: File) {
+  try {
+    withContext(NonCancellable) {
+      fluidSessionLock(into).withLock {
+        try {
+          fluidDropPart(into, part, io.create)
+        } catch (_: IOException) {
+        } catch (_: RuntimeException) {
+        }
+      }
+    }
+  } finally {
+    fluidReleasePart(part)
+  }
+}
+
+/**
  * F8.88 (E-56) · Il tentativo su un file: la copia (o il motivo), i byte che ora contano nel totale, e se a fermarlo è
  * stato il permesso ([denied], una `SecurityException`).
  */
@@ -394,9 +458,16 @@ private suspend fun fluidCopyOne(
   var lastReport = 0L
   var lastSpaceCheck = 0L
   var denied = false
+  var fingerprint = ""
   val result = try {
     val opened = io.open(file.uri)
     opened.input.use { stream ->
+      // F8.108 (E-80) · L'identità del pezzo nell'indice prima di scriverlo, col peso atteso: dopo una morte il pezzo non è
+      // un estraneo da togliere, e uno più corto del peso atteso si riconosce come a metà.
+      val expected = listOfNotNull(file.sizeBytes, opened.declaredLength).maxOrNull()
+      withContext(NonCancellable) { lock.withLock { fluidRegisterPart(into, part, index, uri, expected, io.create) } }
+      // F8.108 (E-80) · L'impronta dei byte scritti, che la voce «verificata» porta e il recupero ricontrolla.
+      val digest = java.security.MessageDigest.getInstance("SHA-256")
       // E-69 · Anche la creazione del file (e l'apertura dell'uscita) può dire «disco pieno».
       val output = try {
         io.create(part)
@@ -421,6 +492,7 @@ private suspend fun fluidCopyOne(
           } catch (e: IOException) {
             if (fluidIsNoSpace(e)) throw FluidNoSpace() else throw e
           }
+          digest.update(buffer, 0, n)
           if (written - lastReport >= FluidShareInProgressStep) {
             lastReport = written
             onProgress(FluidShareInProgress(copied + written, declaredTotal, step, count))
@@ -443,11 +515,12 @@ private suspend fun fluidCopyOne(
       // F8.100 (E-75) · Il margine si ricontrolla a fine copia: anche un flusso di peso ignoto sotto gli 8 MiB (dove il
       // controllo a blocchi non arriva), e lo spazio sceso dopo l'ultimo controllo.
       if (fluidSpaceLeft(io) < policy.minFreeBytes) throw FluidNoSpace()
+      fingerprint = fluidHex(digest.digest())
     }
-    // F8.100 (E-74) · Verificato: si pubblica (la voce nell'indice, la rinomina atomica, la voce completa), senza
-    // cancellazione, sotto il lucchetto della cartella.
+    // F8.100 (E-74) · Verificato: si pubblica (la voce verificata nell'indice col peso e, F8.108, l'impronta; la rinomina
+    // atomica; la voce completa), senza cancellazione, sotto il lucchetto della cartella.
     target = withContext(NonCancellable) {
-      lock.withLock { fluidPublish(into, part, index, uri, fluidIncomingName(file, index), written, io.create) }
+      lock.withLock { fluidPublish(into, part, index, uri, fluidIncomingName(file, index), written, fingerprint, io.create) }
     }
     null
   } catch (_: FluidTooLarge) {
@@ -463,21 +536,21 @@ private suspend fun fluidCopyOne(
   } catch (_: IllegalArgumentException) {
     FluidShareInProblem.Unreadable
   } catch (c: CancellationException) {
-    part.delete()
-    fluidReleasePart(part)
+    fluidDropPartSafely(io, into, part)
     throw c
   } catch (_: RuntimeException) {
     // R2 · Un provider di un'altra app puo' lanciare qualsiasi eccezione che passa il Binder (IllegalStateException,
     // NullPointerException, UnsupportedOperationException…): un arrivo rotto non butta gli altri.
     FluidShareInProblem.Unreadable
   } catch (t: Throwable) {
-    part.delete()
+    // F8.108 (E-80) · Un errore grave (la memoria finita), dopo il quale il processo di solito muore: il pezzo resta com'è
+    // (può essere già verificato), e il prossimo tentativo decide dall'indice se riprenderlo, toglierlo o tenerlo.
     fluidReleasePart(part)
     throw t
   }
-  // F8.100 (E-74) · Si toglie solo il pezzo (dopo la pubblicazione non c'è più): mai il nome finale.
-  part.delete()
-  fluidReleasePart(part)
+  // F8.100 (E-74) · Si toglie solo il pezzo (dopo la pubblicazione non c'è più): mai il nome finale. F8.108 (E-80): poi la
+  // sua voce «si scrive».
+  fluidDropPartSafely(io, into, part)
   val published = target
   return if (result != null || published == null) {
     FluidCopyAttempt(FluidCopiedFile(file, null, result ?: FluidShareInProblem.Unreadable), 0L, denied)

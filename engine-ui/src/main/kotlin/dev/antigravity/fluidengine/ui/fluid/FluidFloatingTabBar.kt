@@ -68,6 +68,7 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.EaseOut
@@ -192,6 +193,8 @@ import dev.antigravity.fluidengine.ui.haptics.FluidHapticEvent
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarBar
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarDeclaration
 import dev.antigravity.fluidengine.ui.fluid.toolbar.fluidToolbarMinimizeLayer
+import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarMinimizeProgress
+import dev.antigravity.fluidengine.ui.fluid.viewer.ViewerChromeMotion
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarElement
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarOverflowId
 import dev.antigravity.fluidengine.ui.fluid.toolbar.FluidToolbarResolved
@@ -231,6 +234,7 @@ import androidx.compose.runtime.Stable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sign
@@ -447,7 +451,11 @@ fun FluidFloatingTabBar(
         onDispose { chrome?.claimBottomReplacement(owner, false) }
     }
     val replacement = chrome?.bottomReplacement?.value?.takeIf { hasTabs && it.replacesTabBar }
-    val declaration = replacement?.declaration
+    // F8.105 (E-78 di Pampa Archive): una pagina che chiede il posto della barra senza tasti in basso da metterci (un
+    // visore dei file con una foto o un file sconosciuto) la toglie e basta, come Foto di iOS, che aprendo una foto toglie
+    // la barra delle schede. Niente capsula da disegnare: la barra si ritira come le barre del visore al tocco ([veil]).
+    val hiding = replacement != null && replacement.declaration?.hasBottomBar != true
+    val declaration = replacement?.declaration?.takeIf { !hiding }
     val selecting = declaration != null
     val selectedGroup = scope.tabs.firstOrNull { it.key == selectedTabKey && it.role != FluidTabRole.Search }
     var previousGroupKey by remember { mutableStateOf<Any?>(null) }
@@ -461,7 +469,7 @@ fun FluidFloatingTabBar(
     val destination = scope.destination(selectedTabKey)
     if (destination != null && destination.role != FluidTabRole.Search) SideEffect { previousDestinationKey = destination.key }
     val returnTab = scope.destination(previousDestinationKey) ?: scope.tabs.firstOrNull { it.role != FluidTabRole.Search }
-    if (activateSearch && !selecting && returnTab != null) FluidBackHandler {
+    if (activateSearch && !selecting && !hiding && returnTab != null) FluidBackHandler {
         keyboard?.hide()
         returnTab.onClick()
     }
@@ -571,11 +579,34 @@ fun FluidFloatingTabBar(
         label = "gooeyProgress"
     ) { _ -> 0f }
 
+    // F8.105: il velo della barra che si ritira davanti a una pagina senza tasti in basso ([hiding]). 0 la barra c'è, 1 è
+    // ritirata: non si posa, TalkBack non la trova e il dito arriva alla pagina. Va e torna coi tempi e con l'aspetto delle
+    // barre del visore al tocco (200 ms per andare, 350 per tornare: il ritiro di `fluidToolbarMinimizeLayer`, verso il
+    // basso); col movimento ridotto salta, come la capsula.
+    val motionScale = LocalFluidMotionPolicy.current.specScale
+    val veil = remember { Animatable(if (hiding) 1f else 0f) }
+    LaunchedEffect(hiding, reducedMotion) {
+        val end = if (hiding) 1f else 0f
+        if (reducedMotion) veil.snapTo(end)
+        else veil.animateTo(end, tween(ViewerChromeMotion.duration(hiding, abs(end - veil.value), motionScale),
+            easing = LinearEasing))
+    }
     val clock = remember { Animatable(if (selecting) 1f else 0f) }
-    LaunchedEffect(selecting, reducedMotion) {
+    LaunchedEffect(selecting, hiding, reducedMotion) {
         val end = if (selecting) 1f else 0f
-        if (reducedMotion) clock.snapTo(end)
-        else clock.animateTo(end, tween((FluidMotion.PlaneResizeMillis * abs(end - clock.value)).roundToInt(), easing = LinearEasing))
+        when {
+            reducedMotion -> clock.snapTo(end)
+            // F8.105: fra la capsula e niente (sfogliando da un PDF a una foto nello stesso visore) la capsula non torna
+            // pillola mentre se ne va: si ritira com'è, e sotto il velo intero la barra si rimette a posto.
+            hiding -> {
+                snapshotFlow { veil.value >= 1f }.first { it }
+                clock.snapTo(end)
+            }
+            // E al contrario la capsula esce dal velo già fatta, senza la pillola che si trasforma dietro.
+            veil.value >= 1f -> clock.snapTo(end)
+            else -> clock.animateTo(end,
+                tween((FluidMotion.PlaneResizeMillis * abs(end - clock.value)).roundToInt(), easing = LinearEasing))
+        }
     }
     val inFlight by remember { derivedStateOf { clock.value > 0f } }
     val replacing = selecting || inFlight
@@ -588,7 +619,17 @@ fun FluidFloatingTabBar(
     // fanno i suoi vetri, e qui non si misura niente.
     val ink = rememberGlassInk()
     val barTint = GlassDefaults.floatingTint()
-    val minimized = modifier.fluidToolbarMinimizeLayer(replacement?.minimize, towardsBottom = true)
+    // F8.105: il ritiro chiesto dalla pagina (le barre del visore nascoste al tocco) e il velo, insieme: vale il più
+    // ritirato dei due. Senza velo e senza pagina che chiede, niente strato in più, come prima.
+    val viewerMinimize = replacement?.minimize
+    val veiled by remember(veil) { derivedStateOf { veil.value > 0f } }
+    val barMinimize = if (!hiding && !veiled) viewerMinimize else remember(viewerMinimize, veil, reducedMotion) {
+        TabBarVeil(viewerMinimize, veil, reducedMotion)
+    }
+    // F8.106 · La barra (col mini player e il tondo che porta) si fa conoscere dall'avviso in basso, che le si posa sopra.
+    // Prima del ritiro: conta il suo posto, anche mentre una selezione la sostituisce.
+    val minimized = modifier.fluidNotificationAvoidance().fluidToolbarMinimizeLayer(barMinimize, towardsBottom = true)
+        .then(if (hiding) Modifier.tabBarWithdrawn() else Modifier)
         .fluidGlassModalObscuredQuietly()
     val shellModifier = if (!planeEnabled && tabBarContentModifier === Modifier && backdropState != null) {
         minimized.tabBarSide(ink, backdropState, barTint, shapes.tabBarShape)
@@ -1709,6 +1750,25 @@ internal class TabSelectionStage(val clock: State<Float>) {
 }
 
 private val LocalTabBarSelection = staticCompositionLocalOf<TabSelectionStage?> { null }
+
+/** F8.105 · Quanto è ritirata la barra: il più avanti fra il ritiro della pagina ([page], le barre del visore) e il velo. */
+private class TabBarVeil(
+    private val page: FluidToolbarMinimizeProgress?,
+    private val veil: Animatable<Float, AnimationVector1D>,
+    override val reducedMotion: Boolean,
+) : FluidToolbarMinimizeProgress {
+    override val progress: Float get() = maxOf(page?.progress ?: 0f, veil.value)
+}
+
+/**
+ * F8.105 · La barra che si ritira davanti a una pagina senza tasti in basso: TalkBack non la legge e il dito non la tocca
+ * già mentre va via. Ritirata del tutto non si posa ([fluidToolbarMinimizeLayer]) e il dito arriva alla pagina sotto.
+ */
+private fun Modifier.tabBarWithdrawn(): Modifier = clearAndSetSemantics { }.pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
 
 @Composable
 private fun TabBarSelectionHost(
@@ -4651,14 +4711,14 @@ internal fun puckRestLabelInk(accent: Color, film: Color, onDarkSide: Boolean): 
  * una pagina del lato) e la bolla vera, col velo e la pagina sfocata, non coincidono al livello: sullo scuro, col Blu, al
  * PC la calcolata era `#28282B` e la vera `#29292D`, e la scritta portata a 4,50:1 sulla prima ne faceva 4,45 sulla
  * seconda. Col decimo la scritta resta sopra 4,5:1 sulla bolla vera (4,55 in quel caso). La barra laterale non ne ha
- * bisogno: il suo fondo calcolato e' gia' piu' severo di quello vero, sui due lati ([sidebarSelectedInk]).
+ * bisogno: dalla F8.104 il suo fondo e' la riga peggiore che il vetro permette ([sidebarRowSelectedInk]).
  */
 internal const val PuckRestLabelContrast = 4.6f
 
 /**
  * R7-C3 · [accent] portato a [PuckLabelMinContrast] (4,5:1, testo) su [background] (opaco), del minimo che serve: la
- * regola dell'etichetta della pillola, per il testo nell'accento fuori dalla pillola (il nome della sezione scelta della
- * barra laterale, [sidebarSelectedInk]).
+ * regola dell'etichetta della pillola, anche per un inchiostro che non e' l'accento: dalla F8.104 il nome della riga
+ * scelta delle barre laterali, l'inchiostro del tema portato a 4,5:1 sulla riga peggiore ([sidebarRowSelectedInk]).
  */
 internal fun accentTextInk(accent: Color, background: Color, onDarkSide: Boolean): Color =
     inkOver(accent, background, onDarkSide, PuckLabelMinContrast)

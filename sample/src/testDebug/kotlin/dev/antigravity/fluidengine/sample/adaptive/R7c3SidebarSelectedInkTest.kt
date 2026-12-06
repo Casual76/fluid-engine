@@ -63,7 +63,8 @@ import org.robolectric.annotation.GraphicsMode
  *
  * Si misura sui pixel, come in F8.83: il fondo è la mediana del riquadro della riga scelta, l'inchiostro la media dei
  * pixel pieni del nome. Il nome deve fare almeno 4,5:1 (mezzo decimo di margine per la misura) coi quattro accenti di
- * serie, in chiaro e in scuro, e restare della tinta dell'accento.
+ * serie, in chiaro e in scuro. Dalla F8.104 il nome è l'inchiostro delle altre righe e non più l'accento portato a
+ * 4,5:1: la riga peggiore del vetro vero sopra un contenuto chiaro la prova `F8p104SelectedRowInkTest`.
  *
  * Con `R7C3_SIDEBAR_DIR` scrive le catture della riga.
  */
@@ -186,14 +187,11 @@ class R7c3SidebarSelectedInkTest {
     rows.forEach { println("R7c3SidebarInk $it") }
     val faint = rows.filter { it.contrast < 4.45f }
     assertTrue("il nome della cartella scelta sotto 4,5:1:\n" + faint.joinToString("\n"), faint.isEmpty())
-    // L'accento resta: il nome scelto non diventa l'inchiostro delle altre righe (grigio): il canale più forte è quello
-    // dell'accento.
-    val grey = rows.filter { r ->
-      val a = floatArrayOf(r.accent.red, r.accent.green, r.accent.blue)
-      val i = floatArrayOf(r.ink.red, r.ink.green, r.ink.blue)
-      a.indices.maxBy { a[it] } != i.indices.maxBy { i[it] }
-    }
-    assertTrue("il nome scelto ha perso la tinta dell'accento:\n" + grey.joinToString("\n"), grey.isEmpty())
+    // F8.104 (M-108 di Pampa Mail): il nome scelto è l'inchiostro delle altre righe, non l'accento (che resta sulla
+    // piastrella e sul velo): sopra un contenuto chiaro il vetro tiene a 4,5:1 solo l'inchiostro del tema. Fino alla F8.104
+    // questa prova chiedeva il contrario (il nome della tinta dell'accento, R7-C3). Un grigio: i tre canali vicini.
+    val tinted = rows.filter { r -> maxOf(r.ink.red, r.ink.green, r.ink.blue) - minOf(r.ink.red, r.ink.green, r.ink.blue) > 0.08f }
+    assertTrue("il nome scelto è ancora nella tinta dell'accento:\n" + tinted.joinToString("\n"), tinted.isEmpty())
   }
 
   @Test fun `in chiaro il nome della cartella scelta fa 4,5 a 1 con ogni accento di serie`() = assertLegible(rows(ThemeMode.LIGHT))

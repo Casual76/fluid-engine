@@ -105,7 +105,8 @@ class FluidNotificationShapeTest {
     // La cornice che restringeva il solo nodo del vetro, con il contenuto misurato pieno, non c'è più: la sagoma e il
     // contenuto hanno una misura sola (`fluidNotificationShape`, sulla colonna della card).
     assertTrue("fluidNotificationShapeFrame" !in source)
-    assertTrue(".fluidNotificationShape(shape, shapeScale)" in source)
+    // F8.106: il terzo argomento dice da quale bordo cresce la sagoma (in basso, dal bordo di sotto).
+    assertTrue(".fluidNotificationShape(shape, shapeScale, atBottom)" in source)
   }
 
   @Test

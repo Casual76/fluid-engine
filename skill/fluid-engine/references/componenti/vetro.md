@@ -1620,8 +1620,10 @@ e sul film del vetro (`FluidFillContrast.kt`); l'icona e l'etichetta della sched
 stesso sulla pillola sopra il grigio dei riquadri di una pagina (l'icona `puckRestInk`, 3:1; fino alla F8.83 contro la pagina peggiore, che sullo
 scuro portava l'accento quasi al bianco; l'etichetta, testo, `puckRestLabelInk`, 4,5:1 dalla R7-C3). I due inchiostri stanno nello stesso
 strato: la fascia delle scritte, misurata dalla riga visibile, è segnata dentro la registrazione e un filtro di colore la tinge con il suo
-(`puckInkSelector`), senza uno strato in più. Il nome della sezione scelta della barra laterale fa lo stesso sul velo dell'accento
-(`sidebarSelectedInk`, 4,5:1). Misurato: alcuni accenti facevano 1,7:1 con la pista, e una barra al 60% non si
+(`puckInkSelector`), senza uno strato in più. Il nome della riga scelta delle barre laterali (il pannello ☰, la colonna, le sezioni
+della barra laterale) invece **non è l'accento** (F8.104): è l'inchiostro delle altre righe portato a 4,5:1 sulla riga peggiore che il
+vetro permette (`sidebarRowSelectedInk`), perché il vetro si adatta allo sfondo e promette il suo soffitto e il suo pavimento solo per
+l'inchiostro del tema; l'accento resta sulla piastrella e sul velo. Misurato: alcuni accenti facevano 1,7:1 con la pista, e una barra al 60% non si
 distingueva da una al 100%. L'accento resta quello se già basta; altrimenti resta riconoscibile come lo stesso colore.
 
 ## Qualità adattiva: `FluidGlassQuality`

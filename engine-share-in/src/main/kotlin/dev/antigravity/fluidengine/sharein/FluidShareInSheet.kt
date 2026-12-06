@@ -343,6 +343,11 @@ class FluidShareInState internal constructor(val policy: FluidShareInPolicy) {
  * Nella cache, una sessione non salvata è già tolta quando arriva. Lavora col `Context` dell'applicazione: l'attività
  * non c'è più. Senza un `ViewModelStoreOwner` (una prova, un'anteprima) non arriva. F8.100 (E-74): quando arriva, nella
  * cartella non resta nessun pezzo a metà; c'è l'indice dell'engine (`.fluid-share-in-index`), che non è una copia.
+ * F8.108 (E-80): può restarci, nascosto, un pezzo dall'esito incerto lasciato da una morte del processo di prima (scritto
+ * per intero, ma la verifica non era nell'indice): l'engine non lo toglie, perché può essere l'unica copia di quel file.
+ *
+ * F8.108 (E-79) · Un'app che sposta le copie nella sua cartella le rilascia prima, tutte insieme
+ * ([FluidShareInFiles.release]): uno stato rifatto dopo una morte non le riprende più come sue.
  */
 @Composable
 fun rememberFluidShareInState(

@@ -13,7 +13,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [Grafici: ciambella, barre, linea, legenda, scrubber e quadrante](grafici.md) | 5 | 76 |
 | [Condivisione: foglio, copia preparata, immagine, PDF e stampa](condivisione.md) | 15 | 186 |
 | [Controlli](controlli.md) | 29 | 372 |
-| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 20 | 186 |
+| [Menu, pop-up, fogli, avvisi, notifiche](menu-modali.md) | 21 | 188 |
 | [Prima volta: benvenuto e novità, permessi, sfondi vivi, primo fotogramma](prima-volta.md) | 5 | 73 |
 | [Pressione, gesto e movimento](movimento.md) | 8 | 231 |
 | [Vetro](vetro.md) | 35 | 286 |
@@ -41,7 +41,7 @@ Per cercare: `grep -rn "NomeComponente" references/api/`.
 | [engine-auth](auth.md) | 9 | 52 |
 | [engine-auth-google](auth-google.md) | 2 | 17 |
 | [engine-qr](qr.md) | 1 | 3 |
-| [engine-share-in](share-in.md) | 3 | 72 |
+| [engine-share-in](share-in.md) | 3 | 74 |
 | [engine-media](media.md) | 13 | 181 |
 | [engine-ink](ink.md) | 12 | 180 |
 | [engine-editor](editor.md) | 14 | 146 |

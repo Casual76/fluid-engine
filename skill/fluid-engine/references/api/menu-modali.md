@@ -115,8 +115,9 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 ## `engine-ui/ui/fluid/FluidNotification.kt`
 
 - `enum class FluidNotificationTone`
+- `enum class FluidNotificationPlacement` — F8.106 (D-90 di Alessio, M-109 di Pampa Mail) · Dove compare una [FluidNotification].
 - `data class FluidNotificationAction(val label: String, val onClick: () -> Unit, val countdown: FluidNotificationCountdown? = null)` — Un'azione della notifica: in [FluidNotification.actions] compare all'apertura; in [FluidNotification.inlineActions] e' subito visibile.
-- `data class FluidNotification(val id: String, val title: String, val message: String, val tone: FluidNotificationTone = FluidNotificationTone.Info, val durationMillis: Long = 6_000L, val actions: List<FluidNotificationAction> = emptyList(), val inlineActions: List<FluidNotificationAction> = emptyList(), val replaceGroup: String? = null, val source: FluidTransitionSource? = null)` — Una notifica in-app.
+- `data class FluidNotification(val id: String, val title: String, val message: String, val tone: FluidNotificationTone = FluidNotificationTone.Info, val durationMillis: Long = 6_000L, val actions: List<FluidNotificationAction> = emptyList(), val inlineActions: List<FluidNotificationAction> = emptyList(), val replaceGroup: String? = null, val source: FluidTransitionSource? = null, val placement: FluidNotificationPlacement = FluidNotificationPlacement.Automatic)` — Una notifica in-app.
   - `companion object`
     - `fun undo(title: String, seconds: Int, onUndo: () -> Unit, source: FluidTransitionSource? = null, group: String? = null, id: String = java.util.UUID.randomUUID().toString(), message: String = title, undoLabel: String = FluidLabels.of(FluidLanguage.current).undo): FluidNotification` — Avviso con un solo Annulla in linea. [seconds] misura l'anello dalla creazione del preset; l'app decide la scadenza reale e può togliere l'azione con [FluidNotificationHostState.updateCurrent]. Il tempo di lettura include quello che serve per mostrare l'esito dopo la scadenza. Per «Annulla invio» in un tasto usare invece [FluidUndoCountdown]. Questo preset è per un avviso con testo che l'app sceglie di mostrare.
     - `fun result(success: Boolean, title: String, message: String = title, source: FluidTransitionSource? = null, id: String = java.util.UUID.randomUUID().toString()): FluidNotification` — Esito positivo o negativo, con il tono corrispondente.
@@ -136,6 +137,10 @@ _Generato sull'engine 4.0.0-dev da `scripts/gen_api_catalog.py`. Non si modifica
 - `@Composable fun rememberFluidNotificationHostState(): FluidNotificationHostState`
 - `val LocalFluidNotificationHostState: ProvidableCompositionLocal<FluidNotificationHostState?>` — Lets any feature publish into the single root host without owning or duplicating its UI.
 - `@Composable fun FluidNotificationHost(state: FluidNotificationHostState, modifier: Modifier = Modifier, backdrop: GlassBackdropState? = null)` — A top-of-app notice inspired by iOS banners, hosted outside navigation content.
+
+## `engine-ui/ui/fluid/FluidNotificationPlacement.kt`
+
+- `@Composable fun Modifier.fluidNotificationAvoidance(): Modifier` — F8.106 · Un pezzo che sta in basso e che l'avviso in basso non deve coprire: la card si posa sopra di lui. La tab bar, la barra in basso, la barra sopra la tastiera, il campo di ricerca in basso e la capsula flottante lo fanno da sé; serve a un pezzo dell'app, come un tasto flottante. Va sul pezzo visibile (il vetro), non su un contenitore largo quanto lo schermo: conta il suo bordo alto.
 
 ## `engine-ui/ui/fluid/FluidNotificationSource.kt`
 

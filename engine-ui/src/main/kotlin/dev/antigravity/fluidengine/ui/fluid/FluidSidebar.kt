@@ -40,18 +40,98 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.pow
+import dev.antigravity.fluidengine.ui.glass.field.GlassLiquidDarkCeiling
 
-/** Il velo raccoglie il colore medio già letto da F2 per l'ombra dello stesso pannello. */
+/**
+ * Il velo raccoglie il colore medio già letto da F2 per l'ombra dello stesso pannello.
+ *
+ * F8.104 (M-108 di Pampa Mail) · Sul lato scuro la luce non porta il corpo sopra il soffitto del vetro
+ * ([sidebarContentLightColor]).
+ */
 internal fun Modifier.sidebarContentLight(host: () -> GlassAdaptiveState?, amount: () -> Float): Modifier =
   drawWithCache {
     val sample = GlassAdaptiveMaterial()
     val radius = CornerRadius(FluidRadius.Group.toPx())
     onDrawBehind {
       if (host()?.fill(sample)?.measured == true) {
-        drawRoundRect(sample.color.copy(alpha = .12f * amount()), cornerRadius = radius)
+        drawRoundRect(sidebarContentLightColor(sample.color, sample.darkness).copy(alpha = .12f * amount()), cornerRadius = radius)
       }
     }
   }
+
+/**
+ * F8.104 (M-108 di Pampa Mail) · Il colore della luce del contenuto ([sidebarContentLight]) sul vetro che ha il lato
+ * [darkness] (0 chiaro, 1 scuro). Sul lato scuro la luce non supera la luma del soffitto del corpo scuro dei grandi
+ * (`GlassLiquidDarkCeiling`, 0,40): il colore medio dello sfondo, se è più chiaro, si scurisce fino a lì, con la sua
+ * tinta. Fino alla F8.104 era il colore medio tal quale: sopra una pagina bianca la barra laterale del tablet in scuro
+ * prendeva il 12% di bianco sopra un corpo già al soffitto (da `#66666A` a `#78787C`), e il testo chiaro del tema
+ * (`#F2F2F5`) scendeva da 5,1 a 3,9:1, sotto i 4,5:1 che il soffitto promette. Sopra uno sfondo scuro, e sul lato
+ * chiaro, non cambia niente. Pura.
+ */
+internal fun sidebarContentLightColor(color: Color, darkness: Float): Color {
+  val side = if (darkness.isFinite()) darkness.coerceIn(0f, 1f) else 0f
+  val luma = 0.2126f * color.red + 0.7152f * color.green + 0.0722f * color.blue
+  val ceiling = GlassLiquidDarkCeiling
+  if (side <= 0f || luma <= ceiling) return color
+  val k = ceiling / luma
+  val capped = Color(color.red * k, color.green * k, color.blue * k, color.alpha)
+  return androidx.compose.ui.graphics.lerp(color, capped, side)
+}
+
+/** Il velo dell'accento sotto la riga scelta delle barre laterali ([FluidSidebarRow], `FluidNavigationSidebar`). */
+internal const val SidebarSelectedWash: Float = 0.14f
+
+/**
+ * F8.104 (M-108 di Pampa Mail) · Il corpo **peggiore** che il vetro di una barra laterale o di un pannello lascia sotto
+ * una riga, sul suo lato ([onDarkSide]): il grigio su cui l'inchiostro del lato ([FluidGlassInkOnDark] `#F2F2F5`,
+ * [FluidGlassInkOnLight] `#121214`) fa **esattamente** i 4,5:1 che il vetro promette. Sullo scuro circa `#6F6F6F`
+ * (luma 0,44), sul chiaro circa `#7C7C7C` (luma 0,49).
+ *
+ * È la promessa del materiale, non un conto sul velo: il soffitto del corpo scuro dei grandi sopra un contenuto chiaro
+ * (`GlassLiquidDarkCeiling`, luma 0,40) è stato scelto perché il testo chiaro stia ad almeno 4,5:1 sul corpo **reso**,
+ * con l'ombreggiatura e la saturazione, e il pavimento del velo chiaro (luma 0,55) fa lo stesso per il testo scuro. Sul
+ * corpo reso il vetro scuro sta più chiaro del soffitto: in Robolectric, sopra una pagina bianca, il pannello ☰ in
+ * scuro sta a circa `#6E6E71`, dove l'inchiostro del tema fa 4,6:1. Pura.
+ */
+internal fun sidebarWorstRowBody(onDarkSide: Boolean): Color {
+  val ink = if (onDarkSide) FluidGlassInkOnDark else FluidGlassInkOnLight
+  val promise = PuckLabelMinContrast
+  val linear = if (onDarkSide) (ink.luminance() + 0.05f) / promise - 0.05f else promise * (ink.luminance() + 0.05f) - 0.05f
+  val l = linear.coerceIn(0f, 1f)
+  val c = if (l <= 0.0031308f) l * 12.92f else 1.055f * l.pow(1f / 2.4f) - 0.055f
+  return Color(c, c, c)
+}
+
+/**
+ * F8.104 (M-108 di Pampa Mail) · L'inchiostro del **nome della riga scelta** di una barra laterale di vetro
+ * ([FluidSidebarRow] nel pannello ☰ e nella colonna, le sezioni di `FluidNavigationSidebar`): l'inchiostro delle altre
+ * righe ([ink]), non l'accento, portato verso il bianco sullo scuro o il nero sul chiaro del minimo che serve per
+ * 4,5:1 sulla riga peggiore: il velo dell'accento ([accent] al 14%) sopra [sidebarWorstRowBody]. L'accento resta
+ * sulla piastrella dell'icona e sul velo; il nome si distingue dal peso (SemiBold) e dal velo.
+ *
+ * **Perché non l'accento.** Il vetro si adatta a quello che ha sotto, e quello che promette (il soffitto sullo scuro,
+ * il pavimento sul chiaro) lo promette per l'inchiostro del tema. Un testo nell'accento sopra lo stesso vetro scuro e
+ * una pagina bianca fa 1,4–2,5:1 coi quattro accenti di serie; portato a 4,5:1 diventerebbe un bianco appena tinto.
+ * Fino alla F8.104 il pannello del telefono scriveva il nome nell'accento pieno (Iris in scuro sopra un avatar chiaro:
+ * 2,6:1, misurato dai critici di Pampa Mail), e la barra laterale del tablet nell'accento portato a 4,5:1 sul grigio
+ * dei riquadri di una pagina scura (R7-C3, Iris `#A7A9EB`): sopra il bianco 2,4:1. Come le zone della stessa barra, che
+ * scrivono già la scelta con l'inchiostro su un velo; e come Apple, per cui il testo sul vetro è un'etichetta che si
+ * adatta allo sfondo e il colore sta sui simboli (WWDC25, «Meet Liquid Glass» e «Build a UIKit app with the new
+ * design»).
+ *
+ * Il velo dell'accento schiarisce la riga sullo scuro (e la scurisce sul chiaro con gli accenti scuri): l'inchiostro
+ * scelto va quindi un poco oltre quello del tema. Sullo scuro il Blu `#F4F4F6`, Iris `#FBFBFC`, il Verde e l'Arancio il
+ * bianco pieno (sul corpo peggiore il bianco ci fa 4,45 e 4,47:1, il massimo possibile); sul chiaro il Blu `#0D0D0F`,
+ * Iris `#060606`, il Verde e l'Arancio l'inchiostro del tema. Pura.
+ */
+internal fun sidebarRowSelectedInk(ink: Color, accent: Color, onDarkSide: Boolean): Color {
+  val row = accent.copy(alpha = SidebarSelectedWash).compositeOver(sidebarWorstRowBody(onDarkSide))
+  return accentTextInk(ink, row, onDarkSide)
+}
 
 object FluidSidebarDefaults {
   /** L'aria fra la barra e i bordi della finestra: galleggia, non e' incollata. */
@@ -290,8 +370,14 @@ fun FluidSidebarRow(
   val shape = ContinuousCornerShape(FluidRadius.Control)
   val accent = tint ?: scheme.primary
   val contextMenu = contextActions?.let { rememberFluidContextMenu(it, tint = tint) }
+  // F8.104 (M-108): il nome scelto nell'inchiostro delle altre righe, letto sulla riga peggiore del vetro del suo lato
+  // ([sidebarRowSelectedInk]); fino alla F8.104 l'accento pieno. L'accento resta sulla piastrella e sul velo.
+  val dark = GlassDefaults.isDarkSurface()
+  val selectedInk = remember(scheme.onSurface, scheme.primary, dark) {
+    sidebarRowSelectedInk(scheme.onSurface, scheme.primary, dark)
+  }
   val wash by animateColorAsState(
-    targetValue = if (selected) scheme.primary.copy(alpha = 0.14f) else Color.Transparent,
+    targetValue = if (selected) scheme.primary.copy(alpha = SidebarSelectedWash) else Color.Transparent,
     animationSpec = FluidMotion.flick(),
     label = "fluidSidebarSelection",
   )
@@ -339,7 +425,7 @@ fun FluidSidebarRow(
       FluidWrappedLabel(
         text = label,
         style = MaterialTheme.typography.bodyLarge,
-        color = if (selected) scheme.primary else scheme.onSurface,
+        color = if (selected) selectedInk else scheme.onSurface,
         modifier = Modifier.weight(1f),
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         maxLines = wrapLines,
@@ -349,7 +435,7 @@ fun FluidSidebarRow(
         text = label,
         style = MaterialTheme.typography.bodyLarge,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        color = if (selected) scheme.primary else scheme.onSurface,
+        color = if (selected) selectedInk else scheme.onSurface,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.weight(1f),
